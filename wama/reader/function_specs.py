@@ -180,6 +180,7 @@ PIPELINE = register_app_pipeline(_APP, (
     ProcessSpec('second_read', label='Seconde lecture', depends_on=('read', 'format'),
                 degree=OPTIONAL, toggle='second_reading', watched=('input_file',), gpu=True, share=8,
                 applies=reads_text, eta='reader.tasks:second_read_eta',
+                launch_models='reader.tasks:second_read_models',
                 result=f'{_SELF}:second_text'),
     # `watched` (2026-11-08) : le texte CORRIGÉ à la main (page « Corriger le texte ») périme
     # l'analyse qui le lit.

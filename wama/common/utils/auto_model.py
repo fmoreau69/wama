@@ -189,6 +189,11 @@ def catalog_fields(app_id: str) -> list:
     return fields
 
 
+#: `options_cloud` d'un select de l'ASSISTANT : il a sa boucle pour l'abonnement Claude Code
+#: (`claude_cli`), que l'appel commun des apps refuse (`llm_utils.chat_with_catalog_model`).
+ASSISTANT_OPENING = 'assistant'
+
+
 def cloud_keys_for(opening, user, *, automatic: bool, when_saturated: bool = False):
     """Les modèles DISTANTS qu'un select de modèle ouvre à `user`, ou None — `opening` est son
     `options_cloud`. LA lecture de ce drapeau, pour la liste du select (`automatic=False`) comme
@@ -202,6 +207,8 @@ def cloud_keys_for(opening, user, *, automatic: bool, when_saturated: bool = Fal
     Une tâche SANS contrat de backend (`captioning`, 2026-12-24 : son client est l'appel commun,
     `vision_probe.describe_image`) garde les sources que cet appel sert
     (`llm_utils.declared_llm_source`) : toutes, sauf l'abonnement Claude Code, qui a sa propre boucle.
+    Vrai (2026-12-25) : la même règle — sept menus d'apps proposaient l'abonnement, que leur appel
+    refusait une fois la tâche lancée. Seul un select de l'assistant (`ASSISTANT_OPENING`) l'ouvre.
 
     `when_saturated` (2026-12-14) : ce que le niveau « cloud si WAMA est saturé » ouvre au tirage
     quand le local est saturé (`cloud_models.saturation_cloud_keys`) — vide à tout autre niveau.
@@ -215,7 +222,7 @@ def cloud_keys_for(opening, user, *, automatic: bool, when_saturated: bool = Fal
                                                               saturation_cloud_keys)
         keys = ((saturation_cloud_keys(user) if when_saturated
                  else allowed_cloud_keys(user, automatic=automatic)) or [])
-        if isinstance(opening, str):
+        if opening != ASSISTANT_OPENING:
             from wama.common.services.backend_inventory import TASK_CONTRACTS, contract_engines
             from wama.common.utils.model_keys import split_key
             if opening in TASK_CONTRACTS:
@@ -273,7 +280,7 @@ def launch_key(item, app_id: str, field: str, relieve: bool = True) -> str:
     par sa glu, un select dont la déclaration ne dit PAS ce que « auto » tire — la règle de sa
     prévision, qui dit vrai ou se tait (`forecast_is_silent` : la règle propre de l'app, une liste
     de tâches qu'elle tranche sur l'élément ; un « auto » de GROUPE, `auto:<tâche>`, nomme la
-    sienne) — et un select qui déclare un DÉTECTEUR (`detected_by`, le type de page du Reader : un
+    sienne) — et un select qui attend son DÉTECTEUR (`awaits_detection`, le type de page du Reader : un
     modèle le détecte, qu'on ne paie pas pour choisir une file). Un tirage vide (catalogue muet)
     reste « auto » : la glu tranche par son repli.
 
@@ -296,7 +303,7 @@ def launch_key(item, app_id: str, field: str, relieve: bool = True) -> str:
         return card_llm_key(value, app_id=app_id, item=item, field=field, relieve=relieve)
     resolution = declared.get('options_resolution') or {}
     from wama.common.utils.model_keys import auto_task
-    if (not declared or resolution.get(DETECTION_KEY)
+    if (not declared or awaits_detection(app_id, field, item)
             or forecast_is_silent(declared.get('options_auto'),
                                   auto_task(value) or query.get('task'), resolution.get('needs'))):
         return value
@@ -415,6 +422,16 @@ def launch_family(app_id: str, item, ctx, detect: bool = True, name: str = None)
     if detect:
         return detected_family(app_id, item, ctx, name)
     return _known_family(ctx) or ''
+
+
+def awaits_detection(app_id: str, name: str, item) -> bool:
+    """« auto » attend-il un DÉTECTEUR (`detected_by`) pour ce select — la famille de l'élément est
+    laissée à « auto » : ce qu'il porte la dira, une fois l'étape commencée. Une famille que l'élément
+    DÉCLARE (« Manuscrit ») n'attend rien (2026-12-25 : elle attendait quand même)."""
+    if not declared_detector(app_id, name):
+        return False
+    field = declared_resolution(app_id, name).get('benchmark_family')
+    return not field or not field_family(getattr(item, field, None))
 
 
 def declared_resolution(app_id: str, name: str = None) -> dict:
@@ -797,10 +814,12 @@ def play_drawn_model(draw, play, console=None, missing=''):
     modèle que l'utilisateur a choisi lui-même : celui-là ne passe qu'au même modèle servi ailleurs
     (`play_chosen_model`, 2026-12-23), puis échoue en le disant.
 
-    Une attente (`ServiceNotReady`), la durée maximale et un arrêt demandé ne sont pas des échecs du
-    modèle : ils remontent. Quand tous échouent, l'erreur rendue est celle du PREMIER — le modèle que
+    Une attente (`ServiceNotReady`, la place sur la carte, le passage sur l'autre file), la durée
+    maximale et un arrêt demandé ne sont pas des échecs du modèle : ils remontent (2026-12-25 : un
+    second lecteur qui attendait sa VRAM était compté en échec, et le suivant essayé à sa place).
+    Quand tous échouent, l'erreur rendue est celle du PREMIER — le modèle que
     WAMA tenait pour le meilleur —, suivie du nom des autres."""
-    from wama.common.utils.task_skeleton import ServiceNotReady, TaskTimeLimitExceeded
+    from wama.common.utils.task_skeleton import WAITS
     failed, first = [], None
     while True:
         key = draw(list(failed)) if len(failed) < MAX_DRAWN_MODELS else None
@@ -813,7 +832,7 @@ def play_drawn_model(draw, play, console=None, missing=''):
             raise first
         try:
             return play(key)
-        except (ServiceNotReady, TaskTimeLimitExceeded):
+        except WAITS:
             raise
         except Exception as exc:
             first = first or exc
@@ -845,6 +864,8 @@ def play_model_choice(requested, play, *, console=None, missing='', **draw):
 
     def play_and_keep(key):
         played.append(key)
+        if field and callable(getattr(ctx, 'place_model', None)):
+            ctx.place_model(field, key)         # l'étape suit son modèle sur la file qu'il demande
         result = play(key)
         if len(played) > 1 and field and callable(getattr(ctx, 'replace_setting_model', None)):
             ctx.replace_setting_model(field, key)

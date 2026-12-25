@@ -17,9 +17,10 @@ pas. Un seul domaine, deux usages : ce que le select PROPOSE et ce que « auto �
 
 `options_cloud` : les modèles DISTANTS que les clés d'API de l'utilisateur ouvrent entrent au
 menu, selon son niveau cloud — jamais ceux d'un autre, jamais sans autorisation.
+L'abonnement Claude Code n'entre qu'ici (`ASSISTANT_OPENING`) : l'appel des apps le refuse.
 """
 from wama.common.tts.constants import VOICE_PAUSE_SETTINGS
-from wama.common.utils.auto_model import AUTO, intent_param
+from wama.common.utils.auto_model import ASSISTANT_OPENING, AUTO, intent_param
 from wama.common.utils.param_schema import (Param, ParamGroup, groups_to_dicts, schema_to_dicts,
                                             seed_param, temperature_param, top_p_param, voices_of)
 
@@ -45,7 +46,7 @@ PARAMS = [
         default=AUTO, dom_id={'panel': 'ai-model', 'item': 'ai-model-modal'}, contexts=SURFACES,
         options_source='catalog',
         options_query={'model_type': 'llm'},
-        options_auto=True, options_cloud=True, options_abilities=True,
+        options_auto=True, options_cloud=ASSISTANT_OPENING, options_abilities=True,
         # Aide CONTEXTUELLE sous le sélecteur (2026-10-04) : la description du modèle choisi et
         # son ORIGINE — local, cloud souverain (Albert), cloud commercial, et à quel prix. Lue du
         # catalogue sur le domaine du select, par la brique commune `WamaModelHelp`.
@@ -107,7 +108,7 @@ PARAMS = [
     Param(name='council_decider', type='select', label='Arbitre du council', icon='fa-gavel',
           default=AUTO, dom_id={'panel': 'ai-council-decider', 'item': 'ai-council-decider-modal'},
           contexts=SURFACES, options_source='catalog', options_query={'model_type': 'llm'},
-          options_auto=True, options_cloud=True,
+          options_auto=True, options_cloud=ASSISTANT_OPENING,
           help="Le modèle qui tranche quand l'assistant réunit plusieurs agents sur une question. "
                "« Automatique » : le meilleur modèle disponible, hors de ceux qui ont donné un "
                "avis. Choisir l'abonnement Claude le fait arbitrer, sans aucun outil."),

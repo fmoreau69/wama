@@ -465,6 +465,9 @@ class TheDrawDecidesWhoHoldsTheCardTest(_Base):
         draws = []
         patches = (self._selector(),
                    mock.patch.object(AppPipeline, 'model_settings', return_value=('llm_model',)),
+                   # A select that opens the remote models : only those say where a step plays.
+                   mock.patch('wama.common.utils.auto_model.catalog_fields',
+                              return_value=[{'name': 'llm_model', 'options_cloud': True}]),
                    mock.patch('wama.common.utils.auto_model.launch_key',
                               side_effect=lambda item, app, field: draws.append(field) or drawn))
         for patch in patches:
@@ -497,6 +500,136 @@ class TheDrawDecidesWhoHoldsTheCardTest(_Base):
         with self.assertRaises(_Resent):
             self._run(self._element('select_auto'), task, free=0.5, model_key=self.LOCAL)
         self.assertEqual('gpu', sent[0]['queue'], 'unknown before the call : the declared flag')
+
+    def _one_step_reading(self, *selects, **spec):
+        """One GPU step without a card model (the Describer, the Reader): it reads its own selects."""
+        self.pipeline = AppPipeline(self.app, (ProcessSpec('describe', gpu=True, **spec),), label='Demo')
+        for patch in (mock.patch.object(AppPipeline, 'model_settings', return_value=selects),
+                      mock.patch('wama.common.utils.auto_model.catalog_fields',
+                                 return_value=[{'name': 'vision_model', 'options_cloud': 'vision'},
+                                               {'name': 'llm_model', 'options_cloud': True},
+                                               {'name': 'turner'}])):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def _drawn(self, **keys):
+        patch = mock.patch('wama.common.utils.auto_model.launch_key',
+                           side_effect=lambda item, app, field: keys.get(field, 'auto'))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_an_app_that_names_no_card_model_leaves_the_gpu_queue_for_a_remote_step(self):
+        """2026-12-25 (Fabien : « l'auto sur du distant, ça ne doit pas attendre en file ») : the
+        Describer and the Reader give no `model_key` to the skeleton — their steps were all taken for
+        the card's model, and a remote one, even CHOSEN, waited in the GPU queue. A helper that opens
+        no remote (the page classifier, on the processor) does not say where the step plays."""
+        self._one_step_reading('vision_model', 'turner')
+        self._drawn(vision_model=self.REMOTE, turner=self.LOCAL)
+        task, sent = _task('gpu')
+        with self.assertRaises(_Resent):
+            self._run(self._element('no_card_model'), task, free=0.5)
+        self.assertEqual(('default', []), (sent[0]['queue'], self.calls))
+
+    def test_counter_test_two_selects_of_which_one_is_local_keep_the_card(self):
+        self._one_step_reading('vision_model', 'llm_model')
+        self._drawn(vision_model=self.REMOTE, llm_model=self.LOCAL)
+        task, sent = _task('gpu')
+        self._run(self._element('one_local'), task)
+        self.assertEqual(([], ['describe']), (sent, self.calls))
+
+    def test_a_step_says_itself_which_models_it_will_play(self):
+        """`ProcessSpec.launch_models` : what the selects alone cannot say (an image is seen by the
+        vision model, a text read by the language one ; an « auto » only the app draws)."""
+        self._one_step_reading('vision_model', 'llm_model',
+                               launch_models=lambda item, ctx: [ctx.setting_model('vision_model')])
+        self._drawn(vision_model=self.REMOTE, llm_model=self.LOCAL)
+        task, sent = _task('gpu')
+        with self.assertRaises(_Resent):
+            self._run(self._element('says_itself'), task)
+        self.assertEqual('default', sent[0]['queue'])
+
+    def _playing(self, task, item, *keys):
+        """Runs the step with a glue that plays `keys` in turn, every remote one failing."""
+        from wama.common.utils.task_skeleton import run_item_task
+
+        def describe(element, ctx):
+            for key in keys:
+                ctx.place_model('vision_model', key)
+                self.calls.append(key)
+            return {}
+        with mock.patch.object(gov, 'effective_free_gb', return_value=24.0):
+            run_item_task(task, app_id=self.app, model=self.model, item_id=item.pk,
+                          pipeline=self.pipeline, processes={'describe': describe})
+
+    def test_a_local_model_that_replaces_a_remote_one_goes_back_to_the_gpu_queue(self):
+        self._one_step_reading('vision_model')
+        self._drawn(vision_model=self.REMOTE)
+        item = self._element('falls_back')
+        task, sent = _task('default')
+        with self.assertRaises(_Resent):
+            self._playing(task, item, self.REMOTE, self.LOCAL)
+        self.assertEqual(([self.REMOTE], 'gpu'), (self.calls, sent[0]['queue']),
+                         'the local one did not load beside the running treatments')
+        # The next delivery keeps the replacement : it stays on the card, and a remote model this
+        # launch has already replaced does not send it back (two failing models would do it for ever).
+        self.calls.clear()
+        task, sent = _task('gpu')
+        self._playing(task, item, self.LOCAL, self.REMOTE)
+        self.assertEqual(([self.LOCAL, self.REMOTE], []), (self.calls, sent))
+
+    def test_a_remote_model_known_once_the_step_has_begun_leaves_the_card(self):
+        """The Reader sorts the pages on the card, then draws : a remote reader does not hold it."""
+        self._one_step_reading('vision_model')
+        self._drawn()
+        task, sent = _task('gpu')
+        with self.assertRaises(_Resent):
+            self._playing(task, self._element('sorted_then_remote'), self.REMOTE)
+        self.assertEqual(('default', []), (sent[0]['queue'], self.calls))
+
+    def _sent_with(self, opened, **values):
+        from wama.common.utils.task_skeleton import send_options
+        self.sendings = getattr(self, 'sendings', 0) + 1
+        item = self._element(f'sent_{self.sendings}')
+        for name, value in values.items():
+            setattr(item, name, value)
+        with mock.patch('wama.common.services.process_pipeline.pipeline_of', return_value=self.pipeline), \
+                mock.patch.object(self.pipeline, 'steps_to_run', return_value=list(self.pipeline.specs)), \
+                mock.patch('wama.common.utils.auto_model.declared_cloud_keys', return_value=opened), \
+                mock.patch('wama.common.utils.auto_model.resolve_model_choice') as draw:
+            options = send_options(item)
+        draw.assert_not_called()                # the request of a click draws nothing
+        return options.get('queue')
+
+    def test_a_launch_that_could_be_remote_is_sent_outside_the_gpu_queue(self):
+        """The route of an app sends everything on the GPU queue : the skeleton only saw a remote model
+        when its turn came. An account without remote models keeps the route."""
+        self._one_step_reading('vision_model')
+        self.assertEqual('default', self._sent_with([self.REMOTE], vision_model='auto'))
+        self.assertEqual('default', self._sent_with([], vision_model=self.REMOTE))
+        self.assertIsNone(self._sent_with([], vision_model='auto'))
+        self.assertIsNone(self._sent_with([self.REMOTE], vision_model=self.LOCAL))
+        with mock.patch('wama.common.utils.auto_model.awaits_detection', return_value=True):
+            self.assertIsNone(self._sent_with([self.REMOTE], vision_model='auto'),
+                              'its pages are sorted on the card first')
+
+    def test_a_local_first_step_is_sent_on_the_gpu_queue(self):
+        self._one_step_reading()
+        self.pipeline = AppPipeline(self.app, (
+            ProcessSpec('transcribe', gpu=True),
+            ProcessSpec('summarize', depends_on=('transcribe',), gpu=True)), label='Demo')
+        reads = lambda spec: ('vision_model',) if spec.key == 'summarize' else ()   # noqa: E731
+        with mock.patch.object(self.pipeline, 'model_settings', side_effect=reads):
+            self.assertIsNone(self._sent_with([self.REMOTE], vision_model='auto'))
+
+    def test_every_sending_of_a_card_asks_for_its_queue(self):
+        """The three sendings (▶, batch, one step) read `send_options` ; none sends with the tier alone."""
+        from pathlib import Path
+
+        from wama.common.utils import batch_views, item_views, process_views
+        for module in (batch_views, item_views, process_views):
+            source = Path(module.__file__).read_text(encoding='utf-8')
+            self.assertIn('send_options(', source, module.__name__)
+            self.assertNotIn('requester_options(', source, module.__name__)
 
     def _step_naming(self, key, degree=process_runs.REQUIRED):
         self.pipeline = AppPipeline(self.app, (
@@ -629,6 +762,22 @@ class TheDrawDecidesWhoHoldsTheCardTest(_Base):
         self.assertFalse(specs['summarize']['card_model'])
         declared = {n['id']: n['process'] for n in PIPELINE.graph()['nodes']}
         self.assertNotIn('card_model', declared['summarize'])
+
+    def test_the_models_a_step_says_it_plays_survive_the_round_trip(self):
+        from wama.common.manifests.codegen.pipeline_decl import process_specs
+        from wama.common.catalog.function_catalog import load_all, resolve_impl
+        from wama.common.services.process_pipeline import app_pipeline
+        load_all()
+        said = {}
+        for app in ('describer', 'reader'):
+            pipeline = app_pipeline(app)
+            back = {s['key']: s['launch_models'] for s in process_specs(pipeline.manifest())}
+            for spec in pipeline.specs:
+                self.assertEqual(spec.launch_models or '', back[spec.key])
+                if spec.launch_models:
+                    self.assertTrue(callable(resolve_impl(spec.launch_models)))
+                    said[f'{app}.{spec.key}'] = spec.launch_models
+        self.assertTrue(said)
 
     def test_the_generator_writes_it_back(self):
         """On the generator's own case (the Writer draft), its first process declared on the

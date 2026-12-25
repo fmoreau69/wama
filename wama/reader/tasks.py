@@ -257,6 +257,8 @@ def _read(item, ctx):
 
         def _play(key):
             ctx.progress(5, f"Backend : {key}")
+            # Tiré après le tri des pages, un lecteur distant quitte la carte ; un local y revient.
+            ctx.place_model('backend', key)
             ctx.ensure_model(key)          # absent : la route l'installe, la tâche attend
             # Sous le contrat de l'OCR, quel que soit le modèle (2026-12-18) : un modèle de
             # conversation qui VOIT est proposé au premier lecteur (`models.MODALITY_TASKS`) et LIT
@@ -268,7 +270,8 @@ def _read(item, ctx):
                 orientation_model=_orientation_model(item, ctx, brought_by_contract=True))
 
         def _draw(failed):
-            key = _select_best_backend(item, failed, ctx)
+            kept = '' if failed else ctx.setting_model('backend')     # retenu avant un changement de file
+            key = kept if kept and not is_auto(kept) else _select_best_backend(item, failed, ctx)
             ctx.console(f"[Reader] Backend auto-sélectionné : {key} "
                         f"(curseur qualité {quality_intent_of(item, 'reader')}/100"
                         + (f", pages « {kind} »" if kind else '') + ")")
@@ -611,6 +614,20 @@ def _draw_second_reader(item, failed=(), family: str = '') -> str:
     return ''
 
 
+def second_read_models(item, ctx) -> list:
+    """Le second lecteur de CE lancement (`ProcessSpec.launch_models`) : celui que la card désigne, ou le
+    tirage « auto » (`_draw_second_reader`), fait UNE fois et retenu — le squelette choisit la file sur
+    lui, l'étape le joue. Un PDF au texte natif n'a rien à relire : aucun modèle."""
+    from wama.common.utils.auto_model import is_auto, launch_family
+    if item.used_backend == 'fitz_direct':
+        return []
+    key = ctx.setting_model('second_model')
+    if is_auto(key):
+        key = _draw_second_reader(item, family=launch_family('reader', item, ctx, detect=False))
+        ctx.replace_setting_model('second_model', key)
+    return [key]
+
+
 #: Ce que le juge des deux lectures sait de la source (`text_proposals.judged`) — les mots du Reader.
 JUDGED_SOURCE = 'page (souvent manuscrite, parfois des notes abrégées)'
 
@@ -649,6 +666,7 @@ def _second_read(item, ctx):
 
     def _play(key):
         ctx.progress(5, f"Second lecteur : {key}")
+        ctx.place_model('second_model', key)
         ctx.ensure_model(key)
         engine = backend_instance_for_key(key, user=item.user, task='ocr')
         return key, engine, run_contract(
@@ -657,7 +675,8 @@ def _second_read(item, ctx):
             orientation_model=_orientation_model(item, ctx, brought_by_contract=True))
 
     if not item.second_model or is_auto(item.second_model):
-        key, engine, raw = play_drawn_model(lambda failed: _draw_second_reader(item, failed, kind),
+        key, engine, raw = play_drawn_model(lambda failed: (_draw_second_reader(item, failed, kind)
+                                                            if failed else second_read_models(item, ctx)[0]),
                                             _play, console=ctx.console)
     else:
         key, engine, raw = _play(item.second_model)

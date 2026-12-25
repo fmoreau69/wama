@@ -86,6 +86,7 @@
           "eta": "reader.tasks:second_read_eta",
           "gpu": true,
           "label": "Seconde lecture",
+          "launch_models": "reader.tasks:second_read_models",
           "result": "reader.function_specs:second_text",
           "share": 8,
           "toggle": "second_reading",

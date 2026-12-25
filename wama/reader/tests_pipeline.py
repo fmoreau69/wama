@@ -414,6 +414,26 @@ class SecondReadingTest(_Cards):
             self._read()
         self.assertEqual(['table', None], families)
 
+    def test_the_second_reader_is_known_before_its_queue_is_chosen(self):
+        """2026-12-25 : its « auto » was only settled inside the step, on the GPU queue, a remote reader
+        included. Drawn once, before the queue ; a PDF read from its own text has no second reader."""
+        from wama.common.utils import task_skeleton
+        from wama.model_manager.models import AIModel
+        from wama.reader.function_specs import PIPELINE
+        AIModel.objects.get_or_create(model_key='albert:seer', defaults={
+            'name': 'm', 'model_type': 'llm', 'source': 'albert', 'execution': 'cloud'})
+        spec = next(s for s in PIPELINE.specs if s.key == 'second_read')
+        for drawn, first, remote, draws in (('albert:seer', 'reader:doctr', True, 1),
+                                            ('ollama:seer:4b', 'reader:doctr', False, 1),
+                                            ('albert:seer', 'fitz_direct', False, 0)):
+            card = self._card(second_reading=True, used_backend=first)
+            with self.subTest(drawn=drawn, first=first), \
+                    mock.patch.object(tasks, '_draw_second_reader', return_value=drawn) as draw:
+                ctx = task_skeleton.TaskContext('reader', ReadingItem, card)
+                self.assertEqual(remote, task_skeleton._plays_remote(PIPELINE, spec, ctx))
+                self.assertEqual(remote, task_skeleton._plays_remote(PIPELINE, spec, ctx))
+                self.assertEqual(draws, draw.call_count)
+
     def test_auto_opens_the_remote_readers_and_never_the_first_one_served_elsewhere(self):
         """2026-12-05 : LightOnOCR lu d'abord dans son GGUF par Ollama, puis par Albert, est le même
         lecteur — rien ne se croise. Et le tirage NOMME son propre select, `second_model` (pas celui du premier) :

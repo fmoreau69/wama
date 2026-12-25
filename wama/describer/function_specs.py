@@ -204,10 +204,11 @@ PIPELINE = register_app_pipeline(_APP, (
                 result=f'{_SELF}:transcript_text', cut_inputs=('work_file',)),
     ProcessSpec('frames', label='Images-clés', watched=('input_file', 'context_document'),
                 applies=_has_frames, gpu=True, share=3, eta='describer.workers:frames_eta',
+                launch_models='describer.workers:frames_models',
                 result=f'{_SELF}:frames_text', cut_inputs=('work_file',)),
     ProcessSpec('describe', label='Description', depends_on=('transcribe', 'frames'),
                 watched=('input_file', 'context_document'), gpu=True, share=3,
-                eta='describer.workers:describe_eta',
+                eta='describer.workers:describe_eta', launch_models='describer.workers:describe_models',
                 result=f'{_SELF}:draft_text', cut_inputs=('work_file',)),
     # Le process COMMUN « Traduction » (2026-12-21) : la langue de sortie, le traducteur et le
     # curseur le périment (`params.py`, `stales`) — jamais la rédaction. Il compte comme GPU, comme

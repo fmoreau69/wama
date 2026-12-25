@@ -259,6 +259,14 @@ class ProcessSpec:
                   VRAM d'un modèle qu'ils n'emploient pas. Avec le réglage du sélecteur de modèle
                   surveillé, il dit aussi quel modèle la LIGNE d'une étape retient
                   (`AppPipeline.employs_card_model`, 2026-12-01) ;
+      launch_models  chemin `module:attribut` (forme d'`eta`) vers `(élément, ctx) -> [clés]` : les
+                  modèles que CETTE étape jouera pour ce lancement, tirés et retenus
+                  (`ctx.place_model` les reprend), lus par le squelette AVANT de choisir la file
+                  (`task_skeleton._plays_remote`, 2026-12-25). À déclarer quand les selects qu'elle
+                  lit ne suffisent pas à le dire : un « auto » que seule l'app sait tirer (le modèle
+                  de vision du Describer), ou un select sur deux selon l'élément (sa description :
+                  vision pour une image, langage sinon). Une clé '' = encore inconnue, l'étape garde
+                  la carte. Vide : les selects de l'étape, tirés par leur déclaration ;
       share       part de la barre de progression de la card (poids relatif) ;
       applies     `(item, model_key) -> bool` : le process a-t-il lieu pour CET élément ? Absent =
                   toujours. C'est ce qui laisse un pipeline à deux process n'en jouer qu'un pour
@@ -465,6 +473,7 @@ class ProcessSpec:
     composes_derived: str = ''
     over_time: object = None
     fuses_variations: bool = False
+    launch_models: object = None
 
 
 def output_fingerprint(ref: str) -> str:
@@ -601,7 +610,7 @@ def item_zone(app: str, item) -> dict:
 _NOT_ADDABLE = ('watched', 'outputs', 'toggle', 'upstream_switch', 'switched_types', 'card_model',
                 'eta', 'result',
                 'result_format', 'writes', 'from_selection', 'required_by_steps', 'cut_inputs',
-                'composes_derived', 'over_time', 'fuses_variations')
+                'composes_derived', 'over_time', 'fuses_variations', 'launch_models')
 
 
 class AppPipeline:
@@ -988,6 +997,10 @@ class AppPipeline:
                              **({'over_time': dict(spec.over_time)} if spec.over_time else {}),
                              # 2026-12-21 : écrit seulement quand il est posé (ajout pur).
                              **({'fuses_variations': True} if spec.fuses_variations else {}),
+                             # 2026-12-25 : écrit seulement quand il est posé (ajout pur).
+                             **({'launch_models': spec.launch_models}
+                                if isinstance(spec.launch_models, str) and spec.launch_models
+                                else {}),
                              # 2026-12-21 : le process détaché d'un aval (« Consigne » de l'imager,
                              # réglages du transcriber) — écrit seulement quand il est posé.
                              **({'split_from': spec.split_from} if spec.split_from else {})}}

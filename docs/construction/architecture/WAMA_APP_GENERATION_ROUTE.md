@@ -7119,6 +7119,16 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > fait DANS la glu, donc APRÈS le choix de file — un résumé tiré distant occupe encore la file
 > GPU (`gpu=True`, `transcriber/function_specs.py`), sans rien déclarer au gouverneur. Reste ce
 > que (a) demandait : que le process résolve son modèle AVANT le choix de file, comme la card.
+> ✅ **(a) soldé le 2026-12-25** (Fabien : *« pour l'auto sur du distant, ça ne doit pas attendre en file »*).
+> Un process dit ce qu'il va jouer AVANT sa file (`task_skeleton._plays_remote`) : par ses selects ouverts
+> aux distants, ou, quand sa glu seule le sait (vision OU langage au describer, second lecteur au reader),
+> par `ProcessSpec.launch_models` — `module:fonction`, `(item, ctx) -> [clés]`, exporté, relu et généré. Le
+> tirage est fait une fois et GARDÉ pour l'appel. Un ▶ qui pourrait être distant part hors de la file GPU
+> (`task_skeleton.send_options`, les trois envois) et y revient si le tirage est local ; un modèle remplacé
+> en cours d'étape change de file (`ctx.place_model`), une fois par lancement et par réglage, sans
+> va-et-vient. Le tirage ne se fait jamais dans la requête du clic : mesuré de 0,1 à 25 s. Gardes :
+> `tests_process_governance.TheDrawDecidesWhoHoldsTheCardTest`, `tests_auto_model`,
+> `describer.tests_pipeline.RemoteVisionTest`, `reader.tests_pipeline.SecondReadingTest`.
 > ⏳ Et ce tirage n'est déclaré par AUCUN select du transcriber (`drawn_llm` sans `app_id` : le
 > domaine `llm` du catalogue, le curseur de la card n'y pèse pas) — au reader et au describer,
 > c'est leur select `llm_model` qui le déclare. Le déclarer au transcriber est une DÉCISION

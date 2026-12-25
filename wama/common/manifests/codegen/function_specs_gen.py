@@ -231,6 +231,9 @@ def render_function_specs(manifest: dict) -> tuple:
         # comme l'ETA — il suit le module de tâches généré.
         if s.get('from_selection'):
             args.append(f"from_selection={generated_task_path(manifest, s['from_selection'])!r}")
+        # Les modèles que l'étape jouera, lus avant de choisir sa file (2026-12-25) : même chemin.
+        if s.get('launch_models'):
+            args.append(f"launch_models={generated_task_path(manifest, s['launch_models'])!r}")
         # Les ports que le process reçoit tels que la card les a COUPÉS (2026-11-29).
         if s.get('cut_inputs'):
             args.append(f"cut_inputs={tuple(s['cut_inputs'])!r}")

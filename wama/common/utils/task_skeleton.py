@@ -228,6 +228,9 @@ class TaskContext:
         #: `ensure_model`, 2026-12-10). None : rien à attendre ici (le squelette a déjà attendu la
         #: place du modèle de la card, ou le process ne tient pas la carte).
         self.await_vram = None
+        #: Re-livre l'étape en cours sur l'autre file quand les modèles retenus pour elle ont changé
+        #: la file qu'elle demande (`place_model`) — posé par le squelette autour de chaque étape.
+        self.change_queue = None
         #: Ce que la vérification « suis-je toujours le lancement ? » a déjà vu (`_superseded`).
         self._seen = {}
         self._checked_at = 0.0
@@ -372,6 +375,31 @@ class TaskContext:
             self.model_key = key
             self.remember('model_key', key)
         self.remember(f'setting_model:{field}', key)
+
+    def place_model(self, field: str, key: str) -> str:
+        """La glu va JOUER `key` pour le select `field` : le lancement le retient, et l'étape passe la
+        main si ce modèle change la file qu'elle demande (2026-12-25) — un distant tiré une fois
+        l'étape commencée (le type des pages du Reader se détecte sur la carte) quitte la file GPU ;
+        un modèle LOCAL qui remplace un distant en échec y revient, au lieu de charger la carte
+        depuis la file par défaut. À appeler juste avant de jouer ; rend la clé.
+
+        Un modèle que ce lancement a déjà REMPLACÉ ne fait plus quitter la carte : une re-livraison
+        oublie ce qui vient d'échouer, et un distant et un local en échec se renverraient l'étape sans
+        fin. Il se rejoue là où elle est."""
+        from wama.common.utils.auto_model import is_auto
+        name = f'replaced_models:{field}'
+        replaced = self.__dict__.setdefault('_replaced', {}).setdefault(
+            field, list(self.recall(name) or []))
+        known = key in replaced
+        kept = self.setting_model(field)
+        if key and kept != key:
+            if kept and not is_auto(kept) and kept not in replaced:
+                replaced.append(kept)
+                self.remember(name, list(replaced))
+            self.replace_setting_model(field, key)
+        if self.change_queue is not None:
+            self.change_queue(may_leave=not known)
+        return key
 
     def output_place(self, ext: str, *, nature: str = '', model: str = '',
                      source_name: str = '', folder: str = 'output', index: int = None,
@@ -822,6 +850,11 @@ class _HandOver(Exception):
         self.signal = signal
 
 
+#: Ce qui sort d'une glu sans être un ÉCHEC du modèle qu'elle jouait : une attente (un service, la
+#: place sur la carte, le passage sur l'autre file), un refus déjà écrit, la durée max.
+WAITS = (ServiceNotReady, TaskTimeLimitExceeded, _HandOver, _StepRefused)
+
+
 def _retry(task, **options):
     """`task.retry(...)`, levé ENVELOPPÉ (`_HandOver`) — le signal de Celery traverse la boucle
     des process sans être compté comme un échec."""
@@ -861,22 +894,102 @@ def _holds_the_card(spec, card_remote: bool) -> bool:
 
 def _plays_remote(pipeline, spec, ctx) -> bool:
     """Une étape qui n'emploie PAS le modèle de la card ne tient pas la carte quand chaque select de
-    modèle qu'elle lit (`AppPipeline.model_settings`) désigne, pour CE lancement, un modèle DISTANT
+    modèle DISTANT qu'elle lit (`_remote_selects`) désigne, pour CE lancement, un modèle DISTANT
     (`ctx.setting_model` : une clé posée, ou le distant tiré pour le compte) — la règle de
     `card_model` (« si la tâche est prévue en distant, il ne faut pas réserver de créneau »,
     Fabien, 2026-10-14) étendue aux autres selects le 2026-12-12 : un résumé confié à un modèle
-    distant occupait encore la file GPU. Sans select lu, ou un « auto » que rien ne tire avant
-    l'appel : la règle d'avant (le drapeau déclaré)."""
-    fields = pipeline.model_settings(spec)
-    if not fields:
-        return False
+    distant occupait encore la file GPU. L'étape qui DÉCLARE ses modèles (`ProcessSpec.launch_models`,
+    2026-12-25) les donne elle-même, tirés pour ce lancement : ceux dont « auto » ne se tranche
+    qu'avec elle. Sans select lu, ou un « auto » que rien ne tire avant l'appel : la règle d'avant
+    (le drapeau déclaré)."""
     try:
         from wama.model_manager.services.cloud_models import is_cloud_key
-        return all(is_cloud_key(ctx.setting_model(field)) for field in fields)
+        if spec.launch_models:
+            from wama.common.catalog.function_catalog import resolve_impl
+            declared = (resolve_impl(spec.launch_models) if isinstance(spec.launch_models, str)
+                        else spec.launch_models)
+            keys = list(declared(ctx.item, ctx))
+        else:
+            keys = [ctx.setting_model(field) for field in _remote_selects(pipeline, spec)]
+        return bool(keys) and all(is_cloud_key(key) for key in keys)
     except Exception:
         logger.debug('[%s] modèle de l\'étape %s illisible avant l\'appel', ctx.app_id, spec.key,
                      exc_info=True)
         return False
+
+
+def _remote_selects(pipeline, spec) -> list:
+    """Les selects de modèle d'une étape qui peuvent désigner un DISTANT (`options_cloud`). Les autres
+    — le classifieur de pages du Reader, le modèle de langue du transcriber — sont des aides locales
+    qui tournent sur le processeur : ils ne disent pas où l'étape se joue."""
+    from wama.common.utils.auto_model import catalog_fields
+    opened = {f.get('name') for f in catalog_fields(pipeline.app) if f.get('options_cloud')}
+    return [name for name in pipeline.model_settings(spec) if name in opened]
+
+
+def _step_needs_the_card(pipeline, spec, ctx, card_remote: bool) -> bool:
+    """CETTE étape tient-elle la carte, pour CE lancement ? Le modèle de la card que le squelette a
+    retenu tranche pour l'étape qui l'emploie (`_holds_the_card`) ; pour toute autre — et pour une
+    app qui ne le nomme pas au squelette (Describer, Reader : chaque étape lit le sien) — ce sont les
+    selects qu'elle lit (`_plays_remote`). Jusqu'au 2026-12-25 cette seconde règle ne valait que hors
+    du modèle de la card : un document décrit par un distant occupait la file GPU."""
+    if not _holds_the_card(spec, card_remote):
+        return False
+    if spec is None or pipeline is None:
+        return True
+    if ctx.model_key and pipeline.employs_card_model(spec):
+        return True
+    return not _plays_remote(pipeline, spec, ctx)
+
+
+def _may_play_remote(pipeline, spec, item) -> bool:
+    """L'étape POURRAIT-elle se jouer à distance — sans rien tirer : un select qu'elle lit désigne un
+    distant, ou reste « auto » quand le compte de la card ouvre des distants à ce tirage (d'emblée,
+    ou quand WAMA est saturé). Un « auto » qui attend un DÉTECTEUR (`detected_by`, le type des pages)
+    commence sur la carte : non."""
+    from wama.common.utils import auto_model
+    from wama.model_manager.services.cloud_models import is_cloud_key
+    owner = getattr(item, 'user', None)
+    for field in _remote_selects(pipeline, spec):
+        value = getattr(item, field, '') or auto_model.AUTO
+        if not auto_model.is_auto(value):
+            if is_cloud_key(value):
+                return True
+            continue
+        if auto_model.awaits_detection(pipeline.app, field, item):
+            continue
+        if any(auto_model.declared_cloud_keys(pipeline.app, owner, field, when_saturated=saturated)
+               for saturated in (False, True)):
+            return True
+    return False
+
+
+def send_options(item, process: str = '') -> dict:
+    """Les options d'ENVOI de la tâche d'une card (▶, lot, étape) : le palier de son compte
+    (`resource_governor.requester_options`), et sa FILE quand elle n'a pas à attendre la carte.
+
+    2026-12-25 (Fabien : « l'auto sur du distant, ça ne doit pas attendre en file ») : la route d'une
+    app envoie TOUT sur la file GPU, et le squelette n'y découvrait un modèle distant qu'une fois son
+    tour venu. Une tâche dont une étape pourrait se jouer à distance part donc sur la file par
+    défaut : le squelette y TIRE le modèle — jamais dans la requête du clic, un tirage a pris de 0,1 à
+    25 s — et ne la passe à la file GPU que si le modèle est local (`_hand_over_to`). Rien ne change
+    pour un compte sans distant. Une première étape locale part sur la file GPU, comme avant."""
+    from wama.common.services.process_pipeline import pipeline_of
+    from wama.common.services.resource_governor import requester_options
+    options = requester_options(item)
+    try:
+        pipeline = pipeline_of(item)
+        if pipeline is None:
+            return options
+        steps = pipeline.steps_to_run(item, pipeline.requested_model(item), only=process or None)
+        remote = [spec for spec in steps if spec.gpu and _may_play_remote(pipeline, spec, item)]
+        if remote and (not steps[0].gpu or steps[0] in remote):
+            options = {**options, 'queue': queue_of(steps[0], gpu=False)}
+    except Exception:            # une file n'est jamais une raison de refuser un lancement
+        logger.warning('[%s] file de départ de #%s illisible : celle de la route',
+                       getattr(getattr(item, '_meta', None), 'app_label', '?'),
+                       getattr(item, 'pk', '?'), exc_info=True)
+    return options
 
 
 def _delivered_on(task) -> str:
@@ -904,6 +1017,20 @@ def _hand_over_to(task, app_id: str, queue: str, ctx) -> None:
     logger.info("[%s] item #%s : re-livré sur la file %s", app_id, ctx.item.pk, queue)
     _retry(task, queue=queue, priority=priority, countdown=0,
            max_retries=WAIT_RETRIES_UNLIMITED)
+
+
+def _follow_the_model(task, ctx, pipeline, spec, holding: bool, may_leave: bool = True) -> None:
+    """L'étape EN COURS passe sur l'autre file quand les modèles que le lancement retient désormais
+    pour elle ne demandent plus celle où elle tourne (`TaskContext.place_model`) ; `holding` : ce que
+    le squelette avait décidé en l'ouvrant ; `may_leave` : faux, elle ne quitte plus la carte. Une
+    re-livraison : l'étape y reprend du début, avec le modèle retenu."""
+    from wama.model_manager.services.cloud_models import is_cloud_key
+    needs = _step_needs_the_card(pipeline, spec, ctx, is_cloud_key(ctx.model_key))
+    if holding and not may_leave:
+        return
+    queue, delivered = queue_of(spec, needs), _delivered_on(task)
+    if needs != holding and queue and delivered and delivered != queue:
+        _hand_over_to(task, ctx.app_id, queue, ctx)
 
 
 def _step_models(res: dict, ctx, spec, pipeline) -> list:
@@ -1818,13 +1945,13 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                 # Une glu sans déclaration (`spec` None) garde la règle d'avant : elle est
                 # comptée GPU, et ne change pas de file.
                 foreign = spec is not None and not pipeline.employs_card_model(spec)
-                gpu = _holds_the_card(spec, card_remote)
-                if gpu and foreign and _plays_remote(pipeline, spec, ctx):
-                    gpu = False
+                gpu = _step_needs_the_card(pipeline, spec, ctx, card_remote)
                 queue = queue_of(spec, gpu)
                 delivered = _delivered_on(task)
                 if queue and delivered and delivered != queue:
                     _hand_over_to(task, app_id, queue, ctx)
+                ctx.change_queue = functools.partial(
+                    _follow_the_model, task, ctx, pipeline, spec, gpu)
                 # Le besoin VRAM d'un process qui emploie le modèle de la card est celui de ce
                 # modèle, attendu ICI. Un process qui en emploie un AUTRE n'en hérite pas (2026-12-10,
                 # lot #3871 : la cohérence attendait 11,6 Go pour Whisper, que son propre LLM
@@ -1888,7 +2015,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                     with model_loads.window() as lived:
                         res = (environment_runner.run_glue(elsewhere, glue, item, ctx) if elsewhere
                                else glue(item, ctx)) or {}
-                except (TaskTimeLimitExceeded, ServiceNotReady, _HandOver, _StepRefused):
+                except WAITS:
                     # Une ATTENTE n'est pas un échec, même d'un process optionnel : la tâche
                     # revient (2026-10-18 — un modèle qu'un résumé tire s'installait, et la card
                     # l'aurait lu comme un résumé en échec).

@@ -209,7 +209,7 @@ class Param:
                                                 # Reader : un modèle qui voit, lancé en OCR) — seuls
                                                 # les distants dont la source a un backend de ce
                                                 # contrat sont proposés (`auto_model.cloud_keys_for`) ;
-                                                # sans contrat (`captioning`), ceux que l'appel
+                                                # sans contrat (`captioning`) ou à vrai, ceux que l'appel
                                                 # commun sert — jamais un abonnement.
     options_resolution: Optional[dict] = None   # select `catalog` à `options_auto` : affinages du
                                                 # TIRAGE « auto » — {"priority": [sous-chaînes de

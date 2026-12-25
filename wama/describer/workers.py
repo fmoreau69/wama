@@ -194,6 +194,44 @@ def _picture_refusing_keys(user) -> list:
     return sorted(key for key in keys if split_key(key)[0] in refusing)
 
 
+def _draw_vision(item, ctx, failed=()) -> str:
+    """Le modèle de vision que « auto » vaut : le tirage commun de ce select, sans les distants à qui le
+    profil n'envoie pas d'image ; BLIP, local, en dernier essai — et à la place d'un modèle LOCAL sous
+    la garde GPU (`WAMA_GPU_SAFE_MODE`). '' quand BLIP aussi a échoué."""
+    from wama.common.utils.auto_model import MAX_DRAWN_MODELS, is_auto, launch_model_choice
+    from .backends.image_backend import _gpu_safe_mode
+    from .backends.model_choice import BLIP_KEY, is_remote
+    key = ''
+    if len(failed) < MAX_DRAWN_MODELS - 1:
+        # Le premier tirage est celui que le lancement a retenu (`frames_models`, `describe_models`) ;
+        # après un échec, un tirage neuf, sans ce qui vient d'échouer.
+        kept = None if failed else ctx
+        key = launch_model_choice('auto', app_id='describer', field='vision_model', item=item, ctx=kept,
+                                  exclude=[*_picture_refusing_keys(item.user), *failed])
+    if not key or is_auto(key) or (_gpu_safe_mode() and not is_remote(key)):
+        key = BLIP_KEY
+    return '' if key in failed else key
+
+
+def frames_models(item, ctx) -> list:
+    """Le modèle de vision de CE lancement (`ProcessSpec.launch_models`) : celui de la card, ou le tirage
+    « auto », fait UNE fois et retenu — le squelette choisit la file sur lui, l'étape le joue."""
+    from wama.common.utils.auto_model import is_auto
+    key = ctx.setting_model('vision_model')
+    if is_auto(key):
+        key = _draw_vision(item, ctx)
+        ctx.replace_setting_model('vision_model', key)
+    return [key]
+
+
+def describe_models(item, ctx) -> list:
+    """Le modèle de la DESCRIPTION : celui de vision pour une image, de langage sinon — le choix même
+    de `function_specs.describe_model`."""
+    from .function_specs import nature_of
+    return (frames_models(item, ctx) if nature_of(item) == 'image'
+            else [ctx.setting_model('llm_model')])
+
+
 def _see(item, ctx, opts, play):
     """`(clé, résultat)` d'une étape qui VOIT (une image, les images-clés d'une vidéo), par le modèle
     de vision de la card — `play(options)` avec ce modèle désigné.
@@ -205,29 +243,17 @@ def _see(item, ctx, opts, play):
     essai est BLIP, local, comme le repli d'avant. La garde GPU (`WAMA_GPU_SAFE_MODE`) y mène aussi
     quand le tirage retient un modèle LOCAL. Un modèle CHOISI ne passe qu'au même modèle servi
     ailleurs (`play_chosen_model`), puis échoue en le disant."""
-    from wama.common.utils.auto_model import (MAX_DRAWN_MODELS, is_auto, launch_model_choice,
-                                              play_chosen_model, play_drawn_model)
-    from .backends.image_backend import _gpu_safe_mode
-    from .backends.model_choice import BLIP_KEY, is_remote
+    from wama.common.utils.auto_model import is_auto, play_chosen_model, play_drawn_model
     requested = opts.get('vision_model')
 
     def run(key):
+        ctx.place_model('vision_model', key)    # un local qui remplace un distant attend la carte
         ctx.ensure_model(key)                   # absent : la route l'installe, la tâche attend
         return key, play({**opts, 'vision_model': key, 'user': item.user})
 
     if not is_auto(requested):
         return play_chosen_model(requested, run, user=item.user, console=ctx.console)
-    refusing = _picture_refusing_keys(item.user)
-
-    def draw(failed):
-        key = ''
-        if len(failed) < MAX_DRAWN_MODELS - 1:
-            key = launch_model_choice(requested, app_id='describer', field='vision_model', item=item,
-                                      ctx=ctx, exclude=[*refusing, *failed])
-        if not key or is_auto(key) or (_gpu_safe_mode() and not is_remote(key)):
-            key = BLIP_KEY
-        return '' if key in failed else key
-    return play_drawn_model(draw, run, console=ctx.console)
+    return play_drawn_model(lambda failed: _draw_vision(item, ctx, failed), run, console=ctx.console)
 
 
 def _frames_step(item, ctx):

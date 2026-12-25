@@ -718,6 +718,29 @@ class RemoteVisionTest(_Cards):
         self.assertEqual('FAILURE', card.status)
         self.assertIn('quota reached', card.error_message)
 
+    def test_the_queue_of_a_description_follows_the_model_it_will_play(self):
+        """2026-12-25 (Fabien : « l'auto sur du distant, ça ne doit pas attendre en file ») : an image is
+        described by the vision model, any other content by the language one — only the one that plays
+        says whether the step holds the card. The draw of « auto » is made once and kept."""
+        from wama.common.utils import task_skeleton
+        from wama.model_manager.models import AIModel
+        AIModel.objects.get_or_create(model_key=self.REMOTE, defaults={
+            'name': 'm', 'model_type': 'llm', 'source': 'ilaas', 'execution': 'cloud'})
+        spec = next(s for s in PIPELINE.specs if s.key == 'describe')
+        local = 'ollama:gemma4:12b'
+        text = self._card('text', 'a.txt', b'one two three')
+        for card, vision, language, remote in (
+                (self._image(), self.REMOTE, local, True), (self._image(), local, self.REMOTE, False),
+                (text, self.REMOTE, local, False), (text, local, self.REMOTE, True)):
+            with self.subTest(kind=card.pk, vision=vision, language=language), \
+                    mock.patch('wama.common.utils.auto_model.resolve_model_choice',
+                               return_value=vision) as draw:
+                ctx = task_skeleton.TaskContext('describer', Description, card)
+                ctx.__dict__['_setting_models'] = {'llm_model': language, 'vision_model': 'auto'}
+                self.assertEqual(remote, task_skeleton._plays_remote(PIPELINE, spec, ctx))
+                task_skeleton._plays_remote(PIPELINE, spec, ctx)
+                self.assertLessEqual(draw.call_count, 1, 'drawn once for the launch')
+
     def test_a_remote_model_that_fails_on_a_key_frame_stops_there(self):
         """Its refusal (quota, key, profile) holds for the next frames : each would wait again."""
         from wama.describer.backends import image_backend, video_backend

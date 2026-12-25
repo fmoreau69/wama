@@ -11,7 +11,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client, SimpleTestCase, TestCase
 
 from wama.common.utils.auto_model import (
-    AUTO_LABEL, catalog_domain, cloud_keys_for, is_auto, predict_model_choice, resolve_model_choice,
+    ASSISTANT_OPENING, AUTO_LABEL, catalog_domain, cloud_keys_for, is_auto, predict_model_choice, resolve_model_choice,
 )
 from wama.model_manager.models import AIModel
 
@@ -431,7 +431,7 @@ class DeclaredCloudModelsInTheAutoDrawTest(TestCase):
 
     def test_a_declared_select_hands_the_profiles_automatic_keys_to_the_draw(self):
         keys, allowed = self._draw(self.CLOUD_FIELD)
-        self.assertEqual({'albert:tts'}, keys)
+        self.assertEqual(['albert:tts'], list(keys))
         self.assertTrue(allowed.call_args.kwargs.get('automatic'),
                         "the automatic draw, never the manual choice's keys")
 
@@ -451,8 +451,8 @@ class DeclaredCloudModelsInTheAutoDrawTest(TestCase):
             self.assertEqual(['albert:gemma-4-31b-it'],
                              cloud_keys_for(field['options_cloud'], self.user, automatic=True))
             self.assertEqual({'albert:gemma-4-31b-it', 'claude_code:sonnet'},
-                             set(cloud_keys_for(True, self.user, automatic=True)),
-                             'a plain opening keeps every key the profile opens')
+                             set(cloud_keys_for(ASSISTANT_OPENING, self.user, automatic=True)),
+                             'the assistant keeps every key the profile opens')
             # The SYSTEM (`user=None`, 2026-12-24) : a select opens what its shared instance keys
             # open, as outside a select — fresh reviewer : it returned None, a card without an owner
             # stayed local while `drawn_llm(None)` drew ILaaS.
@@ -469,6 +469,28 @@ class DeclaredCloudModelsInTheAutoDrawTest(TestCase):
             for automatic in (True, False):
                 self.assertEqual(['ilaas:gemma-4-31b'],
                                  cloud_keys_for('captioning', self.user, automatic=automatic))
+
+    def test_no_select_of_an_app_offers_a_model_the_apps_cannot_call(self):
+        """2026-12-25 : seven selects (`options_cloud=True`) offered the Claude Code subscription, which
+        `chat_with_catalog_model` refuses once the task is launched. On EVERY declared select of the
+        catalogue ; the assistant, which has its loop for it, keeps it."""
+        from unittest import mock
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.utils.auto_model import catalog_fields
+        from wama.common.utils.llm_utils import chat_with_catalog_model
+        answer, error = chat_with_catalog_model('claude_code:sonnet', [{'role': 'user', 'content': 'x'}])
+        self.assertIsNone(answer)
+        self.assertIn('Claude Code', error)
+        seen = {}
+        with mock.patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
+                        return_value={'ilaas:gemma-4-31b', 'claude_code:sonnet'}):
+            for app in [*APP_CATALOG, 'assistant']:
+                for field in catalog_fields(app):
+                    if field.get('options_cloud'):
+                        keys = cloud_keys_for(field['options_cloud'], self.user, automatic=False) or []
+                        seen[f"{app}.{field['name']}"] = 'claude_code:sonnet' in keys
+        self.assertEqual({'assistant'}, {name.split('.')[0] for name, offered in seen.items() if offered})
+        self.assertGreater(len(seen), 5)
 
     def test_a_caller_passing_its_own_keys_keeps_control(self):
         keys, allowed = self._draw(self.CLOUD_FIELD, cloud_keys={'anthropic:x'})
@@ -1729,6 +1751,35 @@ class OneDrawPerLaunchTest(TestCase):
                     self.assertNotIn('saturation_keys', draw.call_args.kwargs, f'{app}.{field}')
                 seen.append(f'{app}.{field}')
         self.assertTrue(seen, 'no declared select of language model')
+
+    def test_a_family_set_on_the_card_awaits_no_detector(self):
+        """2026-12-25 : « Manuscrit » chosen on the card, « auto » still waited for the detector — its
+        reader was drawn once the step had begun on the card. Left to « auto », it awaits."""
+        from wama.common.utils.auto_model import awaits_detection, declared_detector, declared_resolution
+        seen = []
+        for app, field, _declared, item in self._declared_selects():
+            family = declared_resolution(app, field).get('benchmark_family')
+            if not declared_detector(app, field) or not family:
+                continue
+            self.assertTrue(awaits_detection(app, field, item), f'{app}.{field}')
+            setattr(item, family, 'handwriting')
+            self.assertFalse(awaits_detection(app, field, item), f'{app}.{field}')
+            self.assertEqual('family:drawn', self._launch_key(item, app, field)[0], f'{app}.{field}')
+            seen.append(f'{app}.{field}')
+        self.assertTrue(seen)
+
+    def test_a_wait_for_the_card_is_not_a_failure_of_the_model(self):
+        """2026-12-25 : a second reader waiting for its room was counted as failed, the next one tried."""
+        from wama.common.utils import task_skeleton
+        from wama.common.utils.auto_model import play_drawn_model
+        for wait in (task_skeleton._HandOver, task_skeleton._StepRefused):
+            drawn = []
+
+            def play(key):
+                raise wait('wait')
+            with self.assertRaises(wait):
+                play_drawn_model(lambda failed: drawn.append(1) or f'family:{len(drawn)}', play)
+            self.assertEqual(1, len(drawn))
 
     def test_a_field_no_schema_names_stays_auto(self):
         app, field, _declared, item = next(self._declared_selects())

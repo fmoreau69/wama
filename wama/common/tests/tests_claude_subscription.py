@@ -113,7 +113,7 @@ class LEcranEtLaGardeNeDiverjentPasTests(TestCase):
     #: 2026-09-16 : l'abonnement n'est plus une option écrite dans le gabarit — c'est une ligne
     #: DÉCLARÉE du catalogue, servie par le sélecteur COMMUN. L'écran se mesure donc là où il se
     #: remplit : l'endpoint d'options, avec les clés de l'utilisateur.
-    OPTIONS = '/model-manager/api/models/options/?model_type=llm,vlm&cloud=1'
+    OPTIONS = '/model-manager/api/models/options/?model_type=llm,vlm&cloud=assistant'
     MODELE = 'claude_code:default'
 
     def _ouvrir(self, user, jeton=True, niveau='cloud_allowed'):

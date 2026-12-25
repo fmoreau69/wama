@@ -66,6 +66,7 @@
           "eta": "describer.workers:frames_eta",
           "gpu": true,
           "label": "Images-clés",
+          "launch_models": "describer.workers:frames_models",
           "result": "describer.function_specs:frames_text",
           "share": 3,
           "watched": [
@@ -93,6 +94,7 @@
           "eta": "describer.workers:describe_eta",
           "gpu": true,
           "label": "Description",
+          "launch_models": "describer.workers:describe_models",
           "result": "describer.function_specs:draft_text",
           "share": 3,
           "watched": [
