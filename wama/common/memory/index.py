@@ -668,27 +668,23 @@ def _file_sources(paths) -> list:
 
 def source_disk_path(user, rel):
     """Le chemin DISQUE du fichier `rel` de `user` : relatif à `MEDIA_ROOT`, ou l'adresse
-    `mounts/<id>/…` d'un dossier connecté — résolue par la règle du gestionnaire
-    (`resolve_mount_path` : le montage doit être le sien, `..` refusé), sans remonter un distant
-    tombé (une lecture de page ne l'attend pas). `''` quand ce dossier connecté n'existe plus (ou que
-    l'adresse ne désigne rien) ; None quand il ne répond pas — on ne sait pas."""
+    `mounts/<id>/…` d'un dossier connecté — lue par `user_files.live_mount_path` (la règle du
+    gestionnaire : le montage doit être le sien, `..` refusé, « vivant » au sens de `mount_alive`),
+    sans remonter un distant tombé (une lecture de page ne l'attend pas). `''` quand l'adresse ne
+    désigne rien (dossier connecté retiré, `..` qui sort des médias) ; None quand le dossier
+    connecté ne répond pas — on ne sait pas."""
     from django.conf import settings
 
-    from ..services.user_files import MOUNT_PREFIX, is_mount_path
+    from ..services.user_files import is_mount_path, live_mount_path
     rel = str(rel or '').replace('\\', '/').lstrip('/')
     if not is_mount_path(rel):
+        if '..' in rel.split('/'):
+            return ''
         return os.path.join(settings.MEDIA_ROOT, rel)
-    from wama.filemanager.views import resolve_mount_path
-    target, mount = resolve_mount_path(rel, user)
-    if target is None or mount is None:
+    target, mount = live_mount_path(rel, user, remount=False)
+    if mount is None:
         return ''
-    root, _mount = resolve_mount_path(f'{MOUNT_PREFIX}{mount.id}', user)
-    try:
-        if not os.path.isdir(str(root)):
-            return None
-    except OSError:                          # point de montage décroché
-        return None
-    return str(target)
+    return None if target is None else str(target)
 
 
 def _kept_text_sources(user, paths) -> list:
@@ -800,10 +796,11 @@ def sources_gone(user, documents) -> set:
     `file:…` (son chemin en `source_ref`) n'est plus sur le disque. « Mon RAG » le MARQUE, avec
     « Retirer » à côté — rien ne sort du RAG sans geste. Un texte gardé, saisi ou téléversé
     (`adhoc:`) et une page web (`url:`) n'ont pas de source à vérifier : jamais marqués.
-    `documents` : `[{'source_id', 'source_ref'}]` (les lignes de `list_rag`). Une requête par app.
-    Un fichier d'un dossier connecté (`mounts/<id>/…`) se lit là où il est (`source_disk_path`) :
+    `documents` : `[{'source_id', 'source_ref'}]` (les lignes de `list_rag`). Une requête par app,
+    et une par fichier d'un dossier connecté. Un fichier d'un dossier connecté (`mounts/<id>/…`) se lit là où il est (`source_disk_path`) :
     disparu si le fichier n'y est plus ou si le dossier connecté a été retiré ; jamais marqué quand
-    le dossier ne répond pas (un distant tombé n'a rien perdu)."""
+    le dossier ne répond pas (un distant tombé, même si son point de montage vide reste, n'a rien
+    perdu)."""
     from ..utils.detail_registry import DetailRegistry
     gone, by_app = set(), {}
     registered = set(DetailRegistry.registered_apps())

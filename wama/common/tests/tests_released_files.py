@@ -10,7 +10,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
@@ -317,6 +317,8 @@ class RemovalAsksAboutTheRagTest(TestCase):
         (`add_file_to_rag`) : il se lit LÀ (`source_disk_path`), pas sous les médias. Disparu quand
         le fichier n'y est plus ou que le dossier connecté est retiré ; jamais marqué quand le dossier
         ne répond pas."""
+        from unittest import mock
+
         from wama.common.memory.index import add_to_rag, list_rag
         from wama.filemanager.models import MountedFolder
         root = Path(settings.MEDIA_ROOT) / 'mount_probe' / str(self.user.pk)
@@ -330,10 +332,27 @@ class RemovalAsksAboutTheRagTest(TestCase):
         def gone():
             return {d['source_id']: d['source_gone'] for d in list_rag(self.user)}[source_id]
         self.assertFalse(gone(), 'the file is there, in its connected folder')
+        # La confirmation d'une suppression : le fichier se lit sous son adresse (chemin normalisé) ;
+        # le dossier connecté ne se parcourt pas — « vider le dossier » ne le vide pas.
+        self.client.force_login(self.user)
+
+        def asked(**query):
+            return [d['source_id'] for d in
+                    self.client.get(reverse('common:api_rag_from_files'), query).json()['rag']]
+        self.assertEqual([source_id], asked(path=f'mounts/{mount.id}//cours.txt'))
+        self.assertEqual([], asked(path=f'mounts/{mount.id}', folder='1'))
         MountedFolder.objects.filter(pk=mount.pk).update(local_path=str(root / 'unplugged'))
         (root / 'cours.txt').unlink()
         self.assertFalse(gone(), 'a folder that does not answer has lost nothing we know of')
-        MountedFolder.objects.filter(pk=mount.pk).update(local_path=str(root))
+        # Un DISTANT tombé (WSL redémarré) laisse son point de montage, VIDE : lisible, mais plus
+        # monté (`remote_mounts.is_mounted`, la règle d'`ensure_mounted`).
+        MountedFolder.objects.filter(pk=mount.pk).update(local_path=str(root),
+                                                         remote_config={'type': 'sftp'})
+        not_a_mount = mock.Mock(returncode=1)
+        with mock.patch('sys.platform', 'linux'), \
+                mock.patch('wama.filemanager.remote_mounts.subprocess.run', return_value=not_a_mount):
+            self.assertFalse(gone(), 'an empty mount point left by a fallen remote has lost nothing')
+        MountedFolder.objects.filter(pk=mount.pk).update(remote_config={})
         self.assertTrue(gone(), 'the file left its connected folder')
         (root / 'cours.txt').write_text('le cours', encoding='utf-8')
         mount.delete()
@@ -387,6 +406,87 @@ class RemovalAsksAboutTheRagTest(TestCase):
         self.assertEqual(2, page.count('rag-source-gone'), 'two rows marked')
         rows = {r['source_id']: r['source_gone'] for r in tool_api.list_my_rag(self.user)['documents']}
         self.assertTrue(rows[self.item] and rows[self.file] and not rows[self._kept_id()])
+
+
+#: Le minimum de page pour exécuter `wama-app-base.js` dans V8 : `fetch` répond `status`, les
+#: confirmations et les toasts (`document.body.appendChild`) sont relevés.
+_PAGE_STUB = """
+var toasts = [], urls = [], confirms = [], status = 200, answer = {rag: [], retires: 0};
+function el() { return {style: {}, classList: {add: function(){}, remove: function(){}},
+  addEventListener: function(){}, appendChild: function(){}, remove: function(){},
+  setAttribute: function(){}, querySelector: function(){ return null; }}; }
+var window = {confirm: function (t) { confirms.push(t); return true; }};
+var document = {readyState: 'complete', addEventListener: function(){},
+  querySelector: function(){ return null; }, querySelectorAll: function(){ return []; },
+  createElement: el, cookie: 'csrftoken=x', documentElement: {},
+  body: {appendChild: function (e) { toasts.push(e); }}, visibilityState: 'visible'};
+var navigator = {}; var localStorage = {getItem: function(){ return null; }, setItem: function(){}};
+function fetch(url) {
+  urls.push(url);
+  return Promise.resolve({ok: status < 400, status: status,
+                          json: function () { return Promise.resolve(answer); }});
+}
+window.fetch = fetch;
+function setTimeout() {} function clearTimeout() {}
+function URLSearchParams() { this.p = []; }
+URLSearchParams.prototype.append = function (k, v) { this.p.push([k, v]); };
+URLSearchParams.prototype.has = function (k) { return this.p.some(function (e) { return e[0] === k; }); };
+URLSearchParams.prototype.toString = function () {
+  return this.p.map(function (e) { return encodeURIComponent(e[0]) + '=' + encodeURIComponent(e[1]); }).join('&'); };
+function FormData() { this.append = function () {}; }
+"""
+
+
+class RemovalAsksAboutTheRagInThePageTest(SimpleTestCase):
+    """La moitié PAGE de la question du RAG au retrait (`WAMA_MEMORY §7ter`, D6) : `WamaApp.confirmRemoval`
+    lit les documents de ce qui part (`ragFromFiles` : un chemin, un dossier, un asset) et retombe sur
+    la question simple quand il n'y en a pas ; `removeFromRag` dit ce que la route a RETIRÉ, et dit un
+    refus au lieu d'annoncer un succès. Le JS SERVI, dans V8 ; une promesse se règle entre deux `eval`."""
+
+    def setUp(self):
+        from py_mini_racer import MiniRacer
+        self.v8 = MiniRacer()
+        self.v8.eval(_PAGE_STUB + (Path(settings.BASE_DIR) / 'staticfiles/common/js/wama-app-base.js')
+                     .read_text(encoding='utf-8'))
+        self.v8.eval('var app = window.WamaApp; var out = {};')
+
+    def _settle(self):
+        self.v8.eval('1')
+        self.v8.eval('1')
+
+    def _json(self, expr):
+        import json
+        return json.loads(self.v8.eval(f'JSON.stringify({expr})'))
+
+    def test_the_question_reads_what_leaves_and_falls_back_to_the_plain_one(self):
+        self.v8.eval("app.ragFromFiles({paths: ['users/1/temp/a.txt'], folder: true});"
+                     "app.ragFromFiles({asset: 7});"
+                     "app.ragFromFiles({}).then(function (r) { out.nothing = r; });"
+                     "app.confirmRemoval('Supprimer ?', {asset: 8}).then(function (a) { out.answer = a; });")
+        self._settle()
+        self.assertEqual(['/common/api/rag/from-files/?path=users%2F1%2Ftemp%2Fa.txt&folder=1',
+                          '/common/api/rag/from-files/?asset=7',
+                          '/common/api/rag/from-files/?asset=8'], self._json('urls'))
+        self.assertEqual([], self._json('out.nothing'), 'nothing named, nothing asked')
+        self.assertEqual({'ok': True, 'rag': []}, self._json('out.answer'))
+        self.assertEqual(['Supprimer ?'], self._json('confirms'), 'no document: the plain question')
+
+    def _remove(self):
+        self.v8.eval("app.removeFromRag([{source_id: 'a'}, {source_id: 'b'}]);")
+        self._settle()
+        return self._json('toasts.map(function (e) { return e.textContent; })')[-1]
+
+    def test_the_removal_says_what_the_route_removed(self):
+        self.v8.eval("answer = {retires: 1};")
+        self.assertIn('1 document(s) retiré(s)', self._remove())
+
+    def test_a_refused_or_empty_removal_is_said_not_announced_as_done(self):
+        self.v8.eval("status = 500;")
+        self.assertIn('pas été retirés', self._remove())
+        self.v8.eval("status = 200; answer = {retires: 0};")
+        said = self._remove()
+        self.assertIn('pas été retirés', said)
+        self.assertNotIn('retiré(s)', said)
 
 
 class UnusedListTest(TestCase):

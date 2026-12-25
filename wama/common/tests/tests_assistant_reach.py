@@ -196,11 +196,19 @@ class FindUserFilesTest(TestCase):
         self.assertIn('error', tool_api.inspect_user_file(
             self.user, f'mounts/{self.other_mount.id}/rapports/Rapport été.pdf'))
 
-    def test_a_connected_file_can_be_inspected_but_not_moved_to_the_library(self):
+    def test_a_connected_file_can_be_inspected_and_is_copied_to_the_library_never_moved(self):
+        """Since 2026-12-22 (Fabien: the library keeps its files in WAMA, never in a remote folder) a
+        connected file is COPIED in the background (`3c37ee72c`); the copy itself is guarded by
+        `tests_light_inputs` — here, the assistant's answer and the file left in its folder."""
         path = f'mounts/{self.mount.id}/rapports/Rapport été.pdf'
         self.assertNotIn('error', tool_api.inspect_user_file(self.user, path))
-        refused = tool_api.add_to_media_library(self.user, path, 'document')
-        self.assertIn('DÉPLACE', refused['error'])
+        queued = []
+        with mock.patch('wama.media_library.tasks.add_connected_file_task.delay',
+                        side_effect=lambda *args: queued.append(args)), \
+                self.captureOnCommitCallbacks(execute=True):
+            answer = tool_api.add_to_media_library(self.user, path, 'document')
+        self.assertTrue(answer.get('queued'), answer)
+        self.assertEqual(1, len(queued), 'one copy queued')
         self.assertTrue((self.share / 'rapports' / 'Rapport été.pdf').is_file())
 
 

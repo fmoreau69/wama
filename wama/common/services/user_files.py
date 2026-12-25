@@ -30,7 +30,7 @@ import logging
 import os
 import time
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from wama.common.utils.text_fold import fold
 
@@ -54,24 +54,49 @@ def is_mount_path(path) -> bool:
     return str(path or '').replace('\\', '/').lstrip('/').startswith(MOUNT_PREFIX)
 
 
-def live_mount_path(path, user):
+def _mount_root(relative, target) -> Path:
+    """La racine du dossier connecté d'une adresse `mounts/<id>/<sous-chemin>` déjà résolue en
+    `target` (`resolve_mount_path` : `base / sous-chemin`, `..` refusé) — remontée sans seconde
+    résolution."""
+    parts = relative.split('/', 2)
+    sub = parts[2].replace('\\', '/') if len(parts) == 3 else ''
+    root = Path(target)
+    for _part in (PurePosixPath(sub).parts if sub else ()):
+        root = root.parent
+    return root
+
+
+def mount_alive(mount, root) -> bool:
+    """Le dossier connecté `mount` (sa racine `root`) RÉPOND-il ? Local : sa racine est un dossier ;
+    distant : monté et lisible (`remote_mounts.is_mounted` — un point de montage persiste, vide,
+    quand le montage tombe)."""
+    if mount.remote_config:
+        from wama.filemanager.remote_mounts import is_mounted
+        return is_mounted(root)
+    try:
+        return os.path.isdir(str(root))
+    except OSError:                          # point de montage décroché
+        return False
+
+
+def live_mount_path(path, user, remount=True):
     """`(chemin disque, montage)` d'un chemin `mounts/<id>/…` de CET utilisateur — `(None, None)`
     hors de ses montages. La résolution est celle du gestionnaire (`resolve_mount_path` : le montage
     doit appartenir à l'utilisateur, `..` refusé). Un dossier DISTANT tombé (WSL redémarré) se
     remonte d'abord, son secret étant gardé : UNE règle pour l'arbre de la page, les outils de
     l'assistant et le placement des sorties (2026-12-16 — elle vivait dans la vue de l'arbre seule,
-    et l'assistant lisait un dossier tombé comme un dossier VIDE)."""
+    et l'assistant lisait un dossier tombé comme un dossier VIDE). « Tombé » se juge par
+    `mount_alive` : un point de montage vide n'est pas vivant (2026-12-25).
+    `remount=False` (une lecture qui ne doit pas attendre un remontage, « Mon RAG ») : rien ne se
+    remonte, et un dossier connecté qui ne répond pas rend `(None, montage)` — on ne sait pas."""
     from wama.filemanager.views import resolve_mount_path
     relative = str(path).replace('\\', '/').lstrip('/')
     target, mount = resolve_mount_path(relative, user)
-    if target is None or mount is None or not mount.remote_config:
+    if target is None or mount is None:
         return target, mount
-    root, _mount = resolve_mount_path(f'{MOUNT_PREFIX}{mount.id}', user)
-    try:
-        alive = os.path.isdir(str(root))
-    except OSError:                          # point de montage décroché
-        alive = False
-    if not alive:
+    if not remount:
+        return (target if mount_alive(mount, _mount_root(relative, target)) else None), mount
+    if mount.remote_config and not mount_alive(mount, _mount_root(relative, target)):
         from wama.filemanager.remote_mounts import ensure_mounted
         if ensure_mounted(mount):
             target, mount = resolve_mount_path(relative, user)

@@ -248,6 +248,9 @@ def expirations_for(user, start, end):
     Même règle que la purge (`date + rétention`, épinglés exemptés) — c'est ce qui les rend
     affichables au calendrier sans deuxième définition de l'expiration (2026-09-28). Pendant le
     préavis d'une durée imposée, c'est elle qui se montre : rien n'expire avant qu'elle ne s'applique.
+    Une card PARTAGÉE y figure : elle quitte la file de son propriétaire à cette date, cédée et non
+    supprimée (`_relinquished_instead`) — le PRÉAVIS, qui annonce une suppression, la laisse de côté
+    (`_announced`).
     """
     from wama.accounts.limits import MEDIA_DAYS, effective, starts
     days, begins = retention_days_for(user), None
@@ -356,16 +359,22 @@ def upcoming_temp_expirations(days_ahead):
     return out
 
 
-def _announced(Model, entry, user_id, since, until):
-    """Les lignes de `Model` que le préavis ANNONCE pour `user_id` : datées dans `[since, until)`
-    (`_notice_window`), les épinglées exemptées comme à la purge (`purge_expired_media`) — la lecture
-    du compte (`upcoming_expirations`) et de leurs documents du RAG (`expiring_rag_documents`)."""
+def _announced(Model, entry, user_id, since, until) -> list:
+    """Les éléments de `Model` que la purge SUPPRIMERA pour `user_id` et que le préavis annonce :
+    datés dans `[since, until)` (`_notice_window`), sans les épinglées (exemptées comme à la purge,
+    `purge_expired_media` — aucun modèle n'en déclare encore) ni les cards PARTAGÉES, que la purge
+    cède au lieu de les supprimer (`_relinquished_instead` ; `card_transfer.ceded_on_removal`, la
+    même décision lue avant). UNE lecture pour le compte du préavis (`upcoming_expirations`) et
+    pour ses documents du RAG (`expiring_rag_documents`). Au plus `EXPIRATIONS_READ_MAX` lus."""
+    from wama.common.services.card_transfer import ceded_on_removal
     date_field = entry.get('date', 'created_at')
     qs = Model.objects.filter(**{
         f"{entry.get('user', 'user')}_id": user_id, f'{date_field}__lt': until,
         **({f'{date_field}__gte': since} if since else {}),
     })
-    return qs.exclude(**{entry['pin']: True}) if entry.get('pin') else qs
+    if entry.get('pin'):
+        qs = qs.exclude(**{entry['pin']: True})
+    return [obj for obj in qs[:EXPIRATIONS_READ_MAX] if not ceded_on_removal(obj)]
 
 
 def upcoming_expirations(days_ahead):
@@ -384,7 +393,7 @@ def upcoming_expirations(days_ahead):
             continue
         for user_id, days in coming.items():
             since, until = _notice_window(now, days_ahead, current.get(user_id), days)
-            n = _announced(Model, entry, user_id, since, until).count()
+            n = len(_announced(Model, entry, user_id, since, until))
             if n:
                 out.setdefault(user_id, []).append((entry['model'], n))
     return out
@@ -396,12 +405,10 @@ def expiring_rag_documents(user, days_ahead) -> list:
     dans la fenêtre du préavis. Q2 de `WAMA_MEMORY §7ter` (décision de Fabien du 2026-12-25) : la
     purge ne retire rien du RAG ; le PRÉAVIS les nomme, l'utilisateur les retire de « Mon RAG » s'il
     le veut — la lecture de la confirmation d'un retrait (`memory.index.rag_documents_from`).
-    Une card PARTAGÉE n'est pas supprimée : son propriétaire s'en dessaisit (`_relinquished_instead`)
-    et elle vit chez ceux qui l'ont reçue — elle n'est pas nommée (`card_transfer.ceded_on_removal`).
-    `[{'source_id', 'name', 'shared'}]`."""
+    Une card PARTAGÉE n'est pas supprimée : son propriétaire s'en dessaisit et elle vit chez ceux
+    qui l'ont reçue — elle n'est pas nommée (`_announced`). `[{'source_id', 'name', 'shared'}]`."""
     from wama.accounts.limits import MEDIA_DAYS
     from wama.common.memory.index import rag_documents_from
-    from wama.common.services.card_transfer import ceded_on_removal
     from wama.common.services.released_files import freed_by
     now = timezone.now()
     instances, paths = [], []
@@ -413,8 +420,7 @@ def expiring_rag_documents(user, days_ahead) -> list:
                 Model = django_apps.get_model(entry['model'])
             except Exception:
                 continue
-            instances += [obj for obj in _announced(Model, entry, user.pk, since, until)
-                          [:EXPIRATIONS_READ_MAX] if not ceded_on_removal(obj)]
+            instances += _announced(Model, entry, user.pk, since, until)
         paths += freed_by(instances)
     temp_days = _temp_retentions(future=True).get(user.pk)
     if temp_days:

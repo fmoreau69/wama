@@ -505,6 +505,23 @@ def _is_live(path: Path) -> bool:
         return False
 
 
+def is_mounted(path) -> bool:
+    """Le dossier DISTANT de ce chemin répond-il ? Lisible ET monté (`mountpoint -q`) : quand rclone
+    tombe (redémarrage de WSL), le point de montage reste, VIDE — lisible, mais plus monté, et lu
+    comme un dossier vide. La règle de `ensure_mounted`, lue aussi par le gestionnaire
+    (`user_files.live_mount_path`) et par « Mon RAG » (`memory.index.source_disk_path`). Hors Linux,
+    rien ne se monte par rclone : lisible suffit."""
+    import sys
+    if not _is_live(Path(path)):
+        return False
+    if not sys.platform.startswith('linux'):
+        return True
+    try:
+        return subprocess.run(['mountpoint', '-q', str(path)], capture_output=True).returncode == 0
+    except OSError:
+        return False
+
+
 def unmount(path) -> bool:
     """Démonte un montage FUSE (paresseusement s'il est occupé ou mort)."""
     for args in (['fusermount3', '-u', str(path)], ['fusermount3', '-uz', str(path)]):
@@ -584,9 +601,7 @@ def ensure_mounted(mounted_folder) -> bool:
     st = storage_type(config.get('type'))
     if not st:
         return False
-    path = Path(mounted_folder.local_path)
-    if _is_live(path) and subprocess.run(['mountpoint', '-q', str(path)],
-                                         capture_output=True).returncode == 0:
+    if is_mounted(mounted_folder.local_path):
         return True
     secret = mounted_folder.remote_secret or ''
     if st.oauth and secret:

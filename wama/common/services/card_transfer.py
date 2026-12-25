@@ -544,7 +544,7 @@ def _relinquish(target, element_model) -> dict | None:
     rien n'est alors retiré."""
     from django.contrib.auth import get_user_model
     from wama.common.models import ObjectGrant, owner_id_of
-    from wama.common.utils.batch_common import batch_elements, batch_model_for, leave_batch
+    from wama.common.utils.batch_common import batch_model_for, leave_batch
     from wama.common.utils.preview_registry import PreviewRegistry
     owner = get_user_model().objects.filter(pk=owner_id_of(target)).first()
     if owner is None:
@@ -590,7 +590,8 @@ def _relinquish(target, element_model) -> dict | None:
 
 
 def _ceded_objects(target, element_model) -> list:
-    """Ce que le dessaisissement de `target` emporte : un lot avec ses cards, sinon la card seule."""
+    """Ce que la cession de `target` emporte (dessaisissement, reprise acceptée) : un lot avec ses
+    cards, sinon la card seule."""
     from wama.common.utils.batch_common import batch_elements, batch_model_for
     if element_model is not None and type(target) is batch_model_for(element_model):
         return [target, *batch_elements(target, element_model)]
@@ -640,7 +641,7 @@ def answer_cession(user, grant, accept: bool) -> dict:
     from wama.common.services.access_requests import (AccessRequestRefused, _label, close_request,
                                                       target, withdraw_offers)
     from wama.common.services.sharing import _family_label, instance_page
-    from wama.common.utils.batch_common import batch_elements, batch_model_for
+    from wama.common.utils.batch_common import batch_model_for
     from wama.common.utils.notifications import notify_in_app
     from wama.common.utils.preview_registry import PreviewRegistry
     report = {}
@@ -656,7 +657,7 @@ def answer_cession(user, grant, accept: bool) -> dict:
         if accept:
             element_model = PreviewRegistry.get_model(grant.surface) if grant.surface else None
             is_lot = element_model is not None and type(obj) is batch_model_for(element_model)
-            objects = [obj, *batch_elements(obj, element_model)] if is_lot else [obj]
+            objects = _ceded_objects(obj, element_model)
             report = (transfer_lot(owner, obj, element_model, user, keep_shares=True) if is_lot
                       else transfer_card(owner, obj, user, keep_shares=True))
             close_request(grant, owner, ObjectGrant.STATE_GRANTED)

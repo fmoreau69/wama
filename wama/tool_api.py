@@ -9294,8 +9294,9 @@ def list_my_rag(user, level: str = '', query: str = '', limit: int = 50) -> dict
         limit: how many (1-200, default 50), newest first.
 
     `shared_with` names the unit or project a document is shared with, `persons` how many people
-    it is shared with by name; `received` lists the documents OTHER accounts shared with the user
-    (their unit, a project of theirs, or them by name) — the page's « Partagés avec moi » —,
+    it is shared with by name, or offered to and not yet answered; `received` lists the documents
+    OTHER accounts shared with the user (their unit, a project of theirs, or them by name) — the
+    page's « Partagés avec moi » —,
     `set_aside` those the user removed from their recall there. `source_gone` marks a document
     whose item or file was deleted since: it stays in the RAG until the user removes it
     (remove_from_rag) — say so, never remove it on your own.
