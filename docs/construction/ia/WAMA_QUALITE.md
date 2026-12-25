@@ -4893,6 +4893,27 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      (503, délai) reste dans la note avec 100 % d'erreur (texte vide, chrF 0, `bench.py:1553-1557`) :
      une panne compte comme une traduction ratée — à trancher (refaire les phrases en échec avant de
      ranger, ou les sortir de la note).
+     ✅ **(b) tranché le 2026-12-25 par Fabien : « refais les phrases en échec avant de ranger la
+     note »**. `bench._bench_translation` refait, après le passage d'une paire et AVANT le calcul de
+     la note, les phrases tombées sur une PANNE du fournisseur — reconnue par la règle commune
+     (`network_retry.transient_text_reason` : HTTP 408/425/429/5xx, « indisponible », « limite de
+     débit ») — par tours espacés (`network_retry.RATE_LIMIT_WAITS_S`, 60 → 240 s : une panne
+     dure des minutes, 168 phrases de suite pour gemma-4-31b en-zh). Ce que le MODÈLE a rendu reste
+     un résultat, jamais refait : un refus, la réponse vide de gpt-oss-120b, la boucle qu'Ollama
+     coupe (« token repeat limit », translategemma en-pl — ⚠ elle arrive en HTTP 500, donc reconnue
+     comme une panne et refaite, sans effet attendu à température fixe). Une panne qui dure tous les
+     tours reste un échec, compté et dit (« phrases reprises … rendues … » à la sortie de `bench`).
+     Les notes déjà rangées avec des pannes se refont paire par paire (le script des vagues refait
+     toute paire dont le journal ne dit pas « phrases en echec 0 ») : la note ne garde pas le texte
+     des traductions, donc le chrF du corpus d'une paire ne se recalcule pas en ne refaisant que ses
+     phrases en échec. Garde : `TranslationBenchTest.test_a_sentence_lost_to_a_provider_outage…`
+     (cinq contre-épreuves rouges : aucun tour, tout refaire, sans pause, ancienne réponse gardée,
+     un seul tour).
+     **Mêmes phrases pour tous, mesuré le même jour** sur les notes rangées : dans chacune des 28
+     paires, chaque modèle mesuré porte exactement les mêmes 1 012 phrases (aucun écart) ; chacune
+     part entière (la plus longue des 28 336 phrases sources fait 455 caractères, `TranslatorService._chunk`
+     ne coupe qu'au-delà de 4 000), avec la même consigne pour tous. Ce qui diffère d'un modèle à l'autre est le nombre de
+     PAIRES déjà mesurées, pas les phrases d'une paire.
      Gardes : `InternalStageInSelectionTest` (`…pair_asked_ranks_on_its_own_items…`,
      `…pair_reads_only_the_items_named_after_it`), `DefaultTranslatorTest`
      (`…drawn_for_the_pair_of_languages_once_per_pair`, `…designated_translator_is_never_drawn_for_a_pair`),

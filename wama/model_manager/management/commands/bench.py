@@ -242,6 +242,9 @@ class Command(BaseCommand):
                 self.stdout.write(line)
                 for pair, row in sorted((m.get('scores') or {}).items()):
                     self.stdout.write(f"      {pair:<8s} chrF du corpus {row['chrf']}  ({row['sentences']} phrases)")
+                if m.get('retried'):
+                    self.stdout.write(f"      phrases reprises apres une panne du fournisseur "
+                                      f"{m['retried']}, rendues {m.get('recovered', 0)}")
                 if len(m.get('served_by') or {}) > 1:
                     served = ', '.join(f"{key} {count}" for key, count in m['served_by'].items())
                     self.stdout.write(f"      traduit par : {served}")

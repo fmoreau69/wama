@@ -1539,14 +1539,45 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
     service = TranslatorService(model=entry.model_key, user=user, use_cache=False, twins=not record)
     chrf = CHRF()
     per_item, failures, by_pair, elapsed, chars, served_by = {}, {}, {}, 0.0, 0, {}
-    for item in entries:
+
+    def attempt(item):
+        nonlocal elapsed
         start = time.perf_counter()
         try:
             res = service.translate(item['source'], item['source_lang'], item['target_lang'])
         except Exception as exc:
             res = {'ok': False, 'error': f"{type(exc).__name__}: {exc}"}
         elapsed += time.perf_counter() - start
+        return res
+
+    answers = {}
+    for item in entries:
+        answers[item['path']] = attempt(item)
         chars += len(item['source'])
+    # Les phrases tombées sur une PANNE du fournisseur (503, limite de débit, délai) se REFONT avant
+    # que la note se calcule (Fabien, 2026-12-25 : « refais les phrases en échec avant de ranger la
+    # note ») — une panne n'est pas une traduction ratée. Par tours espacés, en fin de passage : une
+    # panne dure des minutes (168 phrases de suite pour gemma-4-31b en-zh le 25/12), une reprise
+    # immédiate tomberait dedans. Les attentes sont celles d'un corpus appelé élément par élément
+    # (`network_retry.RATE_LIMIT_WAITS_S`), la panne reconnue par la règle commune
+    # (`transient_text_reason`). Ce que le MODÈLE a rendu — un refus, une réponse vide, une boucle
+    # coupée par Ollama — reste un résultat : il n'est pas refait.
+    from wama.common.utils.network_retry import RATE_LIMIT_WAITS_S, transient_text_reason
+    retried, recovered = set(), 0
+    for wait in RATE_LIMIT_WAITS_S:
+        again = [item for item in entries if not answers[item['path']].get('ok')
+                 and transient_text_reason(str(answers[item['path']].get('error') or ''))]
+        if not again:
+            break
+        logger.info('[bench] %s : %d phrase(s) en panne du fournisseur, reprises dans %d s',
+                    entry.model_key, len(again), wait)
+        time.sleep(wait)
+        for item in again:
+            retried.add(item['path'])
+            answers[item['path']] = attempt(item)
+            recovered += bool(answers[item['path']].get('ok'))
+    for item in entries:
+        res = answers[item['path']]
         if res.get('ok'):
             served = res.get('model') or entry.model_key
             served_by[served] = served_by.get(served, 0) + 1
@@ -1600,6 +1631,7 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
     return {'outputs': len(entries), 'mean_confidence': None, 'load_s': None,
             'inference_s': round(elapsed, 2), 'saturated': False, 'scores': scores,
             'failures': failures, 'per_item': per_item, 'chrf_gap': rate, 'served_by': served_by,
+            'retried': len(retried), 'recovered': recovered,
             's_per_sentence': round(elapsed / len(entries), 2) if entries else None}
 
 

@@ -730,6 +730,45 @@ class TranslationBenchTest(TestCase):
             self.assertIn('fr-en/1', bench._bench_translation(remote, self.reference,
                                                               user=account)['per_item'])
 
+    def test_a_sentence_lost_to_a_provider_outage_is_translated_again_before_the_note(self):
+        """2026-12-25 (Fabien : « refais les phrases en échec avant de ranger la note ») : a sentence
+        the PROVIDER did not answer (503, rate limit) is asked again, in spaced rounds after the
+        pass, before the note is computed ; what the MODEL answered (a refusal) is a result, never
+        asked again ; an outage that lasts every round stays a failure, said."""
+        try:
+            import sacrebleu  # noqa: F401
+        except ImportError:
+            self.skipTest('sacrebleu is not installed')
+        from wama.common.utils.network_retry import RATE_LIMIT_WAITS_S
+        from wama.model_manager.services import bench
+        outage = 'ILaaS (ESR) (m) a refusé la requête (HTTP 503) sans dire pourquoi.'
+        calls = {}
+
+        class Service:
+            def __init__(self, **_):
+                pass
+
+            def translate(self, text, source_lang, target_lang, **_):
+                calls[text] = calls.get(text, 0) + 1
+                if text == 'Le chat dort.':
+                    return {'ok': False, 'error': 'refus du modèle : « je ne peux pas »'}
+                if text == 'The cat is sleeping.' or (text == 'Il pleut à Paris.' and calls[text] == 1):
+                    return {'ok': False, 'error': outage}
+                return {'ok': True, 'text': {'Il pleut à Paris.': 'It is raining in Paris.'}.get(text, 'x')}
+
+        entry = mock.Mock(model_key='ilaas:m', pk=12, execution='cloud')
+        with mock.patch('wama.common.utils.translator.TranslatorService', Service), \
+                mock.patch.object(bench.time, 'sleep') as pause:
+            measure = bench._bench_translation(entry, self.reference, user=mock.Mock())
+        self.assertEqual(['fr-en/1', 'en-fr/1'], list(measure['failures']),
+                         'the refusal stays, the outage that lasted stays, the recovered one goes')
+        self.assertEqual(1, calls['Le chat dort.'], 'a model refusal is never asked again')
+        self.assertEqual(2, calls['Il pleut à Paris.'])
+        self.assertEqual(1 + len(RATE_LIMIT_WAITS_S), calls['The cat is sleeping.'])
+        self.assertEqual([mock.call(w) for w in RATE_LIMIT_WAITS_S], pause.call_args_list)
+        self.assertEqual([0.0, 100.0], measure['per_item']['fr-en/2'], 'judged on its second answer')
+        self.assertEqual((2, 1), (measure['retried'], measure['recovered']))
+
     def test_a_recorded_note_is_completed_pair_by_pair(self):
         """2026-12-24 (Fabien : un rapport « qui se complète au fur et à mesure des traductions ») :
         `--record --pairs` complète la note du modèle ; une paire remesurée REMPLACE ses phrases ; la
