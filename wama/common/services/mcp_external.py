@@ -405,14 +405,18 @@ _BUILTIN_NAMES = frozenset(dir(builtins))
 _ACTING_BUILTINS = frozenset({'open', 'input', 'breakpoint'})
 #: Des modules sans danger en eux-mêmes, mais qui en exposent d'autres (`json.codecs.open`, `typing.sys`) :
 #: leur import est rendu au modèle, qui s'en passe — l'utilisateur n'a rien à y juger.
+#: `functools` aussi (cinquième relecture à neuf, 2026-12-25) : `update_wrapper(…, updated=('__globals__',))`
+#: lit et écrit un attribut nommé par une CHAÎNE — les globales d'un module versées dans celles du code.
 _NEEDLESS_MODULES = frozenset({'json', 're', 'collections', 'datetime', 'string', 'copy', 'operator', 'typing',
-                               'dataclasses', 'enum', 'statistics', 'numpy', 'textwrap', 'pprint', 'traceback'})
+                               'dataclasses', 'enum', 'statistics', 'numpy', 'textwrap', 'pprint', 'traceback',
+                               'functools'})
 #: Au-delà, un code ne se lit plus en un temps raisonnable : il est rendu au modèle, à découper.
 MAX_CODE_CHARS = 60_000
 #: Rendu au modèle quand son code n'a rien de risqué mais ne se lit pas (`_read_code`).
 REWRITE = ("Non exécuté : ce code ne se lit pas ({reasons}). Récris-le simplement et rappelle l'outil tout de "
            "suite, sans rien demander à l'utilisateur : `import` en tête, un attribut par son nom (`x.y`, "
-           "jamais `getattr` ni `__import__`), des arguments nommés, une syntaxe juste.")
+           "jamais `getattr` ni `__import__`), des arguments nommés, une syntaxe juste, une f-string plutôt "
+           "qu'un gabarit `.format` rangé dans une variable.")
 #: Un CHEMIN écrit dans le code (`/home/…`, `C:\…`, `\\serveur`, `~/…`, le `//` relatif de Blender) :
 #: une API qui lit ou écrit un fichier le reçoit aussi EN POSITION (`sequences.new_movie('m', 'C:/x.mp4',
 #: …)`), où aucun nom risqué ne le voit (troisième relecture à neuf, 2026-12-25) — l'accord est demandé.
@@ -450,13 +454,15 @@ def _named_risky(name: str, risky: tuple) -> bool:
 
 def _bound_names(tree, modules: set) -> tuple:
     """`(noms que le code définit, noms liés à un module, noms qu'il n'a pas le droit de lier)` —
-    `{nom: chemin du module}` pour les seconds. Un module déclaré est lié à son nom sans import (le
-    programme le fournit : Blender passe `bpy` au code). Lier une fonction intégrée hors de
-    `SAFE_BUILTINS` ou un nom `__…` est refusé : la lecture ne suit pas les portées, et un `open = None`
+    `{nom: chemin du module}` pour les seconds. Un module déclaré est tenu pour lié à son nom sans import
+    (sans lui, le programme lève `NameError` : rien ne part). Lier une fonction intégrée hors de
+    `SAFE_BUILTINS` ou un nom privé (`_x`, `__x` — `_` seul reste libre) est refusé : la lecture ne suit pas les portées, et un `open = None`
     jamais exécuté, un paramètre `open` d'une autre fonction, rendaient `open(…)` « défini » (seconde
     relecture à neuf, 2026-12-25). Troisième relecture (même jour), même défaut côté modules : un
     `import bmesh as bpy` jamais exécuté rendait `bpy.ops.render` illisible — un nom lié à un module ne se
-    lie à rien d'autre (un autre module, une affectation, un paramètre)."""
+    lie à rien d'autre (un autre module, une affectation, un paramètre). Cinquième relecture : un `_os`
+    lié dans une branche morte rendait `_os.system` « défini » une fois les globales d'un module versées
+    dans celles du code — un nom privé ne se lie plus."""
     defined, aliases, rebound = set(), {m: m for m in modules}, set()
 
     def bind(name: str, path: str):
@@ -480,7 +486,8 @@ def _bound_names(tree, modules: set) -> tuple:
             for a in node.names:
                 bind(a.asname or a.name, f'{node.module}.{a.name}')
     forbidden = {name for name in defined | set(aliases)
-                 if name.startswith('__') or (name in _BUILTIN_NAMES and name not in SAFE_BUILTINS)}
+                 if (name.startswith('_') and name != '_')
+                 or (name in _BUILTIN_NAMES and name not in SAFE_BUILTINS)}
     return defined - set(aliases), aliases, forbidden | rebound | (defined & set(aliases))
 
 
@@ -623,8 +630,9 @@ def _read_code(source, code) -> tuple:
             literal = isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
             if node.attr.startswith(('_',) + _INTROSPECTION_PREFIXES):
                 unclear.append(f"atteint {node.attr}")
-            elif node.attr in _TEMPLATE_METHODS:
-                # Un gabarit se lit comme des attributs : constant, chacun de ses champs est jugé.
+            elif node.attr in _TEMPLATE_METHODS and isinstance(node.ctx, ast.Load):
+                # Un gabarit se lit comme des attributs : constant, chacun de ses champs est jugé. Écrit
+                # (`ffmpeg.format = 'MPEG4'`), c'est un réglage, pas un gabarit (cinquième relecture).
                 fields = _template_fields(node.value.value) if literal else None
                 if fields is None:
                     unclear.append(f"met en forme par .{node.attr} un gabarit qui ne se lit pas")
@@ -709,7 +717,9 @@ def approval_reasons(user, name: str, arguments=None) -> list:
                 return []  # rien ne sera exécuté : ni accord, ni copie
             path, error = saved_before(source, removing=code)
             return [] if path else [*reasons, f"copie impossible : {error}"]
-    return reasons
+    # L'accord montre AUSSI ce qui ne se lit pas : il l'exécutera tel quel (cinquième relecture à neuf,
+    # 2026-12-25 — « touche .filepath » seul cachait un `__import__('os')` dans le même code).
+    return [*reasons, *(f"ne se lit pas : {u}" for u in unclear)] if reasons else []
 
 
 def saved_before(source, removing: str = '') -> tuple:
@@ -733,8 +743,9 @@ def saved_before(source, removing: str = '') -> tuple:
         inner = said.get('result')
         path = inner.get('saved') if isinstance(inner, dict) else ''
         # Une image jamais enregistrée n'est pas dans la copie : cela ne compte que pour un code qui
-        # retire des images — un objet, lui, y est (la copie échouait pour tous, 2026-12-25).
-        if path and inner.get('images_not_saved') and re.search(r'\bimages\b', removing):
+        # retire des images — un objet, lui, y est (la copie échouait pour tous, 2026-12-25). Une image
+        # s'atteint aussi par `.image`, `batch_remove` ou `user_remap`/`user_map` (cinquième relecture).
+        if path and inner.get('images_not_saved') and _REACHES_IMAGES.search(removing or ''):
             path, said = '', {'error': 'une image non enregistrée manquerait à la copie'}
         found = (path, '') if path else ('', str(said.get('error') or 'aucun chemin rendu')[-200:])
     except Exception as exc:
@@ -744,6 +755,19 @@ def saved_before(source, removing: str = '') -> tuple:
     if copies is not None:
         copies[source.key] = (removing, found)
     return found
+
+
+#: Ce qu'un code qui retire écrit quand il peut atteindre une image (`saved_before`).
+_REACHES_IMAGES = re.compile(r'image|batch_remove|user_', re.I)
+
+
+def _removes(source, code) -> bool:
+    """`code` porte-t-il un retrait qu'une copie rend réversible (`mcp_code_restorable`) ?"""
+    if not (source.mcp_code_restorable and isinstance(code, str)):
+        return False
+    lasting = tuple(n for n in source.mcp_code_risky_names if n not in source.mcp_code_restorable)
+    return _read_code(source, code)[0] != _read_code(dataclasses.replace(source, mcp_code_risky_names=lasting),
+                                                     code)[0]
 
 
 def _changed(source) -> None:
@@ -875,7 +899,10 @@ def call_tool(user, name: str, arguments, approved: bool = False, pictures: list
         return {'error': REWRITE.format(reasons='; '.join(unclear))}
     source, before = external_sources.get(tool['source']), {}
     if source.mcp_backup and not tool['read_only']:
-        path, error = saved_before(source)
+        # Un retrait ACCORDÉ reprend lui aussi sa copie après une écriture (cinquième relecture à neuf) :
+        # le mode auto l'a déjà prise en le lisant (`approval_reasons`), ce cache la rend sans rien refaire.
+        code = dict(arguments or {}).get(dict(source.mcp_code_args).get(tool['remote_name']) or '')
+        path, error = saved_before(source, removing=code if _removes(source, code) else '')
         before = {'copy_made_before': path} if path else {'no_copy_made': error}
 
     async def action(session):

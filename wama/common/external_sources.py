@@ -524,14 +524,16 @@ class ExternalSource:
 
 #: ⚠ ORDRE : par famille, pour la lecture. Aucun code ne dépend de l'ordre.
 #: La copie de la scène de Blender (`mcp_backup`) : à part, le fichier ouvert ne change pas ; les vingt
-#: dernières sont gardées dans le dossier de données de Blender, et la PREMIÈRE du jour de chaque fichier
-#: (quatrième relecture à neuf, 2026-12-25 : une copie est prise avant chaque retrait qui suit une
-#: écriture — une longue demande en prenait plus de vingt, et la rotation effaçait le point de retour
-#: d'avant le premier retrait). Une image peinte et non enregistrée n'y est pas : la copie la NOMME, et seul
-#: un code qui touche aux images attend alors l'accord (jusqu'au 2026-12-25 au soir, une texture dessinée par
+#: dernières sont gardées dans le dossier de données de Blender, la PREMIÈRE du jour de chaque fichier, et
+#: toutes celles des trois dernières heures (quatrième et cinquième relectures à neuf, 2026-12-25 : une copie
+#: est prise avant chaque retrait qui suit une écriture — une longue demande en prenait plus de vingt, et la
+#: rotation effaçait le point de retour d'avant son premier retrait ; une copie qu'on ne peut effacer ne fait
+#: pas échouer la nouvelle). Une image peinte et non enregistrée n'y est pas : la copie la NOMME, et seul
+#: un code qui retire en pouvant atteindre une image (`.image`, `images`, `batch_remove`, `user_…`) attend
+#: alors l'accord (jusqu'au 2026-12-25 au soir, une texture dessinée par
 #: l'assistant faisait refuser toute copie). Éprouvé sur Blender 5.3 (2026-12-25), 0,1 s.
 BLENDER_BACKUP = '''\
-import bpy, datetime, pathlib
+import bpy, datetime, pathlib, time
 folder = pathlib.Path(bpy.utils.user_resource('DATAFILES', path='wama_backups', create=True))
 stem = pathlib.Path(bpy.data.filepath).stem or 'untitled'
 path = folder / f'wama_{datetime.datetime.now():%Y%m%d_%H%M%S_%f}_{stem}.blend'
@@ -539,12 +541,16 @@ bpy.ops.wm.save_as_mainfile(filepath=str(path), copy=True, compress=True)
 if not path.is_file() or not path.stat().st_size:
     raise RuntimeError('the copy was not written')
 copies = sorted(folder.glob('wama_*.blend'))
-today, first = f'wama_{datetime.datetime.now():%Y%m%d}_', {}
+today, first, recent = f'wama_{datetime.datetime.now():%Y%m%d}_', {}, time.time() - 3 * 3600
 for copy in copies:
     if copy.name.startswith(today):
         first.setdefault(copy.name.split('_', 4)[-1], copy)
 for old in set(copies[:-20]) - set(first.values()):
-    old.unlink()
+    try:
+        if old.is_file() and old.stat().st_mtime < recent:
+            old.unlink()
+    except OSError:
+        pass
 result = {'saved': path.name, 'images_not_saved': [i.name for i in bpy.data.images if i.is_dirty]}
 '''
 
@@ -644,11 +650,14 @@ SOURCES: tuple[ExternalSource, ...] = (
         # Quatrième relecture (même jour) : `*cache*` (`simulation_nodes_cache_delete` efface les dossiers
         # de calcul sur le disque, qu'une copie du `.blend` ne contient pas — il n'est donc pas
         # « restaurable ») et les pistes de montage lues d'un chemin passé en position, construit ou non
-        # (`new_movie`, `new_sound`, `new_image`).
+        # (`new_movie`, `new_sound`, `new_image`). Cinquième relecture (même jour) : `path_resolve` lit ou
+        # atteint n'importe quel attribut par une CHAÎNE (`bpy.context.path_resolve('preferences.filepaths')`,
+        # le presse-papiers) — demandé ; `functools` sort des modules admis (`update_wrapper` lit et écrit un
+        # attribut nommé par une chaîne, `mcp_external._NEEDLESS_MODULES`).
         mcp_code_args=(('execute_blender_code', 'code'),),
-        # (Les modules purs admis n'exposent aucun autre module par un nom public ; `json`, si : `json.codecs`.)
-        mcp_code_modules=('bpy', 'bmesh', 'mathutils', 'math', 'random', 'colorsys', 'itertools', 'functools',
-                          'time'),
+        # (Les modules purs admis n'exposent aucun autre module par un nom public, ni n'atteignent un attribut
+        # par une chaîne ; `json`, si : `json.codecs` ; `functools` aussi : `update_wrapper(updated=…)`.)
+        mcp_code_modules=('bpy', 'bmesh', 'mathutils', 'math', 'random', 'colorsys', 'itertools', 'time'),
         mcp_code_risky_names=(
             'wm', 'window_manager*', 'clipboard', 'file', 'filepath*', 'base_path', '*directory*',
             'filename', 'write_still', 'export*', 'import_*', 'load', 'save*', 'pack', '*unpack*',
@@ -656,7 +665,8 @@ SOURCES: tuple[ExternalSource, ...] = (
             'driver_namespace', 'expression', 'script', 'run_script', 'as_module', 'utils',
             'preferences', 'addon_*', '*remove*', '*delete*', '*clear*', '*dissolve*', 'unlink', 'join',
             'orphans_purge', 'user_remap', 'pop', '*bake*', '*paste*', 'copybuffer', 'texts',
-            'use_module', 'props', 'path', '*preset*', '*cache*', 'new_movie', 'new_sound', 'new_image'),
+            'use_module', 'props', 'path', '*preset*', '*cache*', 'new_movie', 'new_sound', 'new_image',
+            'path_resolve'),
         mcp_code_gates=(('bpy.ops', (
             'mesh', 'object', 'transform', 'material', 'curve', 'surface', 'mball', 'font', 'lattice',
             'armature', 'pose', 'constraint', 'uv', 'texture', 'world', 'scene', 'collection',

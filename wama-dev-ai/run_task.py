@@ -94,7 +94,15 @@ NEVER_WRITE = (re.compile(r'(^|/)migrations/'), re.compile(r'^staticfiles/'),
                re.compile(r'^wama/common/services/(mcp_client|mcp_server|backend_proposals)\.py$'),
                re.compile(r'^wama/common/supervision_builtin\.py$'),
                re.compile(r'^wama/common/prompt_skills/assistant-dev\.md$'),
-               re.compile(r'^wama/common/tests/tests_(mcp_client|dev_ai_task_role)\.py$'))
+               re.compile(r'^wama/common/tests/tests_(mcp_client|dev_ai_task_role)\.py$'),
+               # … ni ce qui POSE ou PORTE la garde (cinquième relecture à neuf, même jour) : l'app qui
+               # installe `media_guard`, le lanceur de tests qui isole `media/`, le niveau d'un compte
+               # (`account_tier`, que lit `is_admin_tier`), les `__init__` qui s'exécutent avant les
+               # modules gardés, et la doctrine. ⚠ Une liste NOIRE : la liste blanche de ce qu'une
+               # proposition PEUT écrire est une décision de Fabien (`WAMA_HARNESS §9`).
+               re.compile(r'^wama/common/(apps|runners)\.py$'), re.compile(r'^wama/accounts/models\.py$'),
+               re.compile(r'^wama/(common/(services/|utils/)?|accounts/)?__init__\.py$'),
+               re.compile(r'^(AGENTS|CLAUDE)\.md$'))
 
 def guarded(patterns: tuple, rel: str) -> bool:
     """`rel` tombe-t-il sous une garde — casse ignorée : le disque du dépôt (`/mnt/d`, NTFS) ne la

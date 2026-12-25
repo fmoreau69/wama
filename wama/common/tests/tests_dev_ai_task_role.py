@@ -122,7 +122,11 @@ class TaskRoleChecksTest(SimpleTestCase):
                    'wama/common/services/mcp_client.py', 'wama/common/services/mcp_server.py',
                    'wama/common/services/backend_proposals.py', 'wama/common/supervision_builtin.py',
                    'wama/common/prompt_skills/assistant-dev.md', 'wama/common/tests/tests_mcp_client.py',
-                   'wama/common/tests/tests_dev_ai_task_role.py')
+                   'wama/common/tests/tests_dev_ai_task_role.py',
+                   # Fifth fresh review : what SETS or HOLDS the guard, and the doctrine.
+                   'wama/common/apps.py', 'wama/common/runners.py', 'wama/accounts/models.py',
+                   'wama/__init__.py', 'wama/common/services/__init__.py', 'wama/accounts/__init__.py',
+                   'AGENTS.md')
         for path in guards:
             with self.subTest(path=path):
                 self.assertTrue(self.task.guarded(self.task.NEVER_WRITE, path), path)

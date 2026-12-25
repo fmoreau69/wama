@@ -1398,8 +1398,31 @@ aucune migration, aucun changement de contrat de surface.
 > se LIT pas (rendu au modèle, qui récrit dans le même tour — rien d'exécuté, `REWRITE`) ; un code long se
 > lit comme un autre (60 000 caractères), sa longueur ne compte que s'il faut le montrer ; une image non
 > enregistrée ne fait plus refuser la copie : elle y est nommée, et seul un code qui touche aux images
-> attend. Rejoué sur les 44 codes réels du fil : 0 accord, 4 à récrire. « Toujours demander » reste le mode
+> attend (cinquième relecture : qui RETIRE en pouvant atteindre une image). Rejoué sur les 44 codes réels du fil : 0 accord, 4 à récrire. « Toujours demander » reste le mode
 > manuel, inchangé.
+> ⚠ **Cinquième relecture à neuf, sur `991b264e5` et `789ae301c`** — sondé : `functools`, admis le jour même,
+> ouvrait l'exécution sans accord (`update_wrapper(…, updated=('__globals__',))` verse les globales d'un
+> module dans celles du code, et un `_os` lié dans une branche morte devenait « défini » : `_os.getcwd()` a
+> rendu le dossier de WAMA) ; `bpy.context.path_resolve('preferences.filepaths')` atteignait la
+> configuration (l'exécution automatique des scripts) et le presse-papiers par une CHAÎNE ; un retrait
+> ACCORDÉ (« toujours demander ») après une écriture ne reprenait pas sa copie ; la rotation ne gardait que
+> la première demande du jour, et une copie qu'elle ne pouvait effacer faisait croire la nouvelle ratée ;
+> une image peinte non enregistrée s'atteignait sans le mot `images` (`node.image` + `batch_remove`) ; un
+> accord pour un risque lisible taisait ce qui ne se lit pas dans le même code (« touche .filepath » seul,
+> avec un `__import__('os')` à côté) ; `ffmpeg.format = 'MPEG4'` était lu comme un gabarit. Corrigé :
+> `functools` aux modules à éviter (`_NEEDLESS_MODULES`, rendu au modèle) ; aucun nom privé ne se lie
+> (`_` seul reste libre) ; `path_resolve` aux noms risqués ; `call_tool` reprend la copie de tout code qui
+> retire (`_removes`), accord ou non ; la rotation garde aussi toutes les copies des trois dernières
+> heures et ignore ce qu'elle ne peut effacer ; une image non enregistrée fait demander tout retrait qui
+> peut l'atteindre (`_REACHES_IMAGES` : `image`, `batch_remove`, `user_`) ; l'accord montre aussi ce qui
+> ne se lit pas (« ne se lit pas : … ») — le choix de demander l'accord pour un code à la fois risqué et
+> illisible est gardé ; un `.format` ÉCRIT est un réglage ; `NEVER_WRITE` couvre ce qui POSE ou PORTE la
+> garde (`common/apps.py`, `common/runners.py`, `accounts/models.py`, les `__init__` des paquets gardés,
+> `AGENTS.md`, `CLAUDE.md`). ⚠ Restes, consignés : `*cache*` demande l'accord pour un réglage de cache
+> ordinaire (`point_cache.frame_end`) ; `*remove*` prend une copie inutile pour `o.name.removeprefix(…)` ;
+> `bpy.data.images['x'].scale(…)` écrase des pixels non enregistrés sans rien retirer (la famille « modifie
+> l'existant ») ; `NEVER_WRITE` reste une liste NOIRE — **décision de Fabien attendue** : lister plutôt ce
+> qu'une proposition du dev léger PEUT écrire.
 >
 > ✅ **Même jour — le DEV LÉGER depuis l'assistant** (« jusque-là, l'assistant ne peut que diagnostiquer
 > puis demander à Claude de faire les corrections ») : la proposition du rôle `task` (édits contrôlés,
