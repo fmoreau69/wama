@@ -963,6 +963,8 @@
     function selectItem(id, el) {
       const card = (el && qc.contains(el)) ? el : qc.querySelector(CARD_SEL + '[data-id="' + id + '"]');
       if (!card) return;
+      // Pas encore chargée (`wama-queue.js`, chargement progressif) : ses réglages se liraient vides.
+      if (global.WamaQueue && WamaQueue.afterWhole && WamaQueue.afterWhole(card, function () { selectItem(id); })) return;
       // APRÈS le garde : une sélection qui échoue ne doit pas défaire celle d'à côté.
       _cederLaMain(api);
       snapshotDefaults();
@@ -984,6 +986,8 @@
     function selectBatch(bid) {
       const group = qc.querySelector(BATCH_SEL + '[data-batch-id="' + bid + '"]');
       if (!group) return;
+      // Le volet d'un lot compare les réglages de ses filles : il les lui faut toutes.
+      if (global.WamaQueue && WamaQueue.afterWhole && WamaQueue.afterWhole(group, function () { selectBatch(bid); })) return;
       _cederLaMain(api);                       // cf. selectItem
       snapshotDefaults();
       batchId = bid; itemId = null;

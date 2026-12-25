@@ -4384,9 +4384,14 @@ MECHANISMS = (
               "Depuis le 2026-09-15 l'entrée porte `data-card-url` : quand une suppression réduit "
               "un lot à une card, `queue-actions.js` la redemande au serveur et la file se met à "
               "jour sans rechargement de la page (la vue dit l'état du lot : "
-              "`batch_common.batch_state` ; la position d'une card seule : `is_batch_child`)",
+              "`batch_common.batch_state` ; la position d'une card seule : `is_batch_child`). "
+              "CHARGEMENT PROGRESSIF (2026-12-25, CARD_DESIGN §3bis-0) : une longue file part avec ses "
+              "premières cards entières et le reste en coquilles (`queue_view.defer_cards`), complétées "
+              "au navigateur par groupes (`wama-queue.js`, `card_html?also=…`)",
               'wama/common/templates/common/_queue_entry.html', 'docs/construction/ui/CARD_DESIGN.md §11.2',
-              annexes=('wama/common/tests/tests_queue_delete_contract.py',),
+              annexes=('wama/common/tests/tests_queue_delete_contract.py',
+                       'wama/common/templates/common/_card_shell.html',
+                       'wama/common/templates/common/_cards.html'),
               depends_on=('queue_order', 'batch', 'queue_front')),
     Mechanism('queue_dnd', 'Glisser-déposer et sélection multiple de la file',
               "Les QUATRE gestes de manipulation directe, hérités par les 12 apps sans qu'aucune "

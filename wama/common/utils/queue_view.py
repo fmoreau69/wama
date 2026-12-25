@@ -51,6 +51,55 @@ def chosen_statuses(value) -> str:
     return ','.join(kept) if 0 < len(kept) < len(STATUS_FILTERS) else 'all'
 
 
+#: Les cards que la page rend ENTIÈRES (2026-12-25, accord de Fabien : « chargement progressif des
+#: cards ») : les premières qu'on voit. Une file plus courte n'est jamais différée.
+WHOLE_CARDS = 12
+
+
+def _shown_and_folded(entries):
+    """Les lignes de card d'une file : celles que la page MONTRE à l'ouverture (les cards seules, dans
+    l'ordre), puis celles des lots, REPLIÉS — lots dérivés compris, à toute profondeur."""
+    shown, folded = [], []
+
+    def walk(entry, top):
+        obj = entry.get('obj')
+        alone = obj is None or getattr(obj, 'is_unitary', False)
+        for item in entry.get('items') or ():
+            (shown if top and alone else folded).append(item)
+            for lot in getattr(item, 'derived_lots', None) or ():
+                walk(lot, False)
+    for entry in entries:
+        walk(entry, True)
+    return shown, folded
+
+
+def defer_cards(entries, whole=WHOLE_CARDS):
+    """CHARGEMENT PROGRESSIF (2026-12-25) — dit quelles cards d'une longue file partent en COQUILLE :
+    `item.card_shell`, que `_queue_entry.html` rend par `_card_shell.html` ; la file les complète
+    d'elle-même après l'affichage (`wama-queue.js`, par la route `card_html` de l'app). Mesuré avant :
+    3,6 s pour les 88 cards du composer, dont 63 dans des lots repliés que personne ne voyait.
+
+    La coquille garde la RACINE de sa card — son numéro, son état, son aperçu — à sa place : ordre,
+    comptes, sélection, classeurs et glisser ne changent pas. Partent toujours entières : les `whole`
+    premières, et une card EN COURS (les apps démarrent leur suivi au chargement de la page)."""
+    from wama.common.services.process_runs import OPEN_STATES
+    from wama.common.utils.detail_registry import DetailRegistry
+    shown, folded = _shown_and_folded(entries)
+    surfaces = {}
+    for item in (shown + folded)[whole:]:
+        elem = getattr(item, 'elem', None)
+        states = {getattr(elem, 'status', ''), getattr(elem, 'shown_state', '')}
+        if elem is None or states & set(OPEN_STATES):
+            continue
+        model = type(elem)
+        if model not in surfaces:
+            surfaces[model] = DetailRegistry.surface_of(model)
+        address = DetailRegistry.preview_url(surfaces[model], elem.pk) if surfaces[model] else ''
+        if address:                 # sans aperçu commun, la racine ne se dit pas : card entière
+            item.card_shell = {'preview_url': address}
+    return entries
+
+
 def apply_queue_sort_filter(request, batches_list, *, name_of):
     """Applique le tri + filtrage de file (persistés en session) et renvoie
     (batches_list, q_sort, q_filter). `name_of(entry)` fournit la clé du tri 'name'
@@ -102,4 +151,10 @@ def apply_queue_sort_filter(request, batches_list, *, name_of):
     request.session['q_filter'] = q_filter
     _key, _rev = _sorters[q_sort]
     batches_list.sort(key=_key, reverse=_rev)
+    # Dernier geste commun des dix files (et des pages générées) avant le rendu : l'ordre est connu.
+    # `?cards=all` rend la page entière d'un coup, `?cards=<n>` n'en rend que n (mesure, comparaison,
+    # scénario nocturne : le compte de test n'a pas toujours une longue file).
+    asked = request.GET.get('cards', '')
+    if asked != 'all':
+        defer_cards(batches_list, int(asked) if asked.isdecimal() else WHOLE_CARDS)
     return batches_list, q_sort, q_filter

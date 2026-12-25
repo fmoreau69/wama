@@ -1,0 +1,15 @@
+{% comment %}
+COQUILLE d'une card (2026-12-25, chargement progressif) — la place d'une card d'une longue file, que
+`wama-queue.js` remplace par la vraie (route `card_html`) juste après l'affichage. Posée par
+`queue_view.defer_cards` (`item.card_shell`), rendue par `_queue_entry.html`.
+
+Elle porte ce que la RACINE des cards d'app porte et que le commun lit : les classes, `data-id`, les deux
+états, le domaine, l'adresse d'aperçu. Rien d'autre ne s'y lit : ni réglage, ni bouton.
+{% endcomment %}
+<div class="{{ card_class|default:'synthesis-card' }} wama-card wama-card-shell card bg-body border-secondary {% if in_batch %}mb-1 wcv3--batch-child{% else %}mb-2{% endif %}"
+     data-id="{{ elem.pk }}" data-status="{{ elem.shown_state|default:elem.status }}" data-element-status="{{ elem.status }}"
+     {% if domain %}data-domain="{{ domain }}" {% endif %}data-preview-url="{{ item.card_shell.preview_url }}" aria-busy="true">
+  <div class="wama-card-shell-body"><span class="wama-status-dot" data-s="{{ elem.shown_state|default:elem.status }}"></span>
+    <span class="text-body-secondary">#{{ elem.pk }}{% if card_label %} · {{ card_label }}{% endif %}</span>
+    <span class="wama-card-shell-note small text-body-secondary">Chargement…</span></div>
+</div>

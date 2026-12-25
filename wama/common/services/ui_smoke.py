@@ -7391,6 +7391,187 @@ def _status_filter_adds_up(page, url: str):
         page.goto(f'{url}?filter=all', wait_until='domcontentloaded', timeout=45000)
 
 
+#: Les cards d'une page, dans l'ordre : `adresse#id`, et celles qui sont encore des coquilles.
+_CARDS_AND_SHELLS = """() => {
+    const key = c => (c.closest('[data-card-url]') || {dataset: {}}).dataset.cardUrl + '#' + c.dataset.id;
+    const all = Array.from(document.querySelectorAll('[data-wama-queue] .wama-card[data-id]:not(.is-batch)'));
+    return { all: all.map(key), shells: all.filter(c => c.matches('.wama-card-shell')).map(key),
+             failed: all.filter(c => c.matches('[data-shell-failed]')).length,
+             selected: all.filter(c => c.matches('.inspector-selected')).map(key) };
+}"""
+
+
+#: Un mot que seule une card ENTIÈRE porte (ni son numéro, ni le nom que sa coquille dit) ; '' sinon.
+_WORD_OF_A_CARD_ALONE = """() => {
+    const loose = Array.from(document.querySelectorAll('.wama-queue-entry > .wama-card[data-id]'))
+        .find(c => c.offsetParent !== null);
+    if (!loose) return '';
+    const elsewhere = document.querySelector('.wama-queue-toolbar').textContent.toLowerCase();
+    return (loose.textContent.toLowerCase().match(/[a-zà-ÿ]{5,}/g) || [])
+        .find(w => !elsewhere.includes(w) && w !== 'chargement') || '';
+}"""
+
+
+def _progressive_fill_adds_up(page, url: str):
+    """Le CHARGEMENT PROGRESSIF (2026-12-25) : une page dont toutes les cards partent en coquilles
+    (`?cards=0`) se complète d'elle-même et devient la page entière (`?cards=all`), dans le même ordre.
+    Rend (défaut ou '', phrase).
+
+    Les demandes de cards sont RETENUES dans le navigateur pour voir l'état d'avant : un clic sur une
+    coquille attend sa card, puis la choisit — au lieu d'ouvrir un volet vide. Puis le serveur en échec :
+    la coquille le dit et « Réessayer » amène la card."""
+    held, mode, errors = [], {'now': 'hold'}, []
+
+    def on_card(route):
+        if mode['now'] == 'hold':
+            held.append(route)
+        elif mode['now'] == 'fail':
+            route.fulfill(status=500, body='')
+        else:
+            route.continue_()
+
+    def state():
+        return page.evaluate(_CARDS_AND_SHELLS)
+
+    def open_shells():
+        page.goto(f'{url}?filter=all&cards=0', wait_until='domcontentloaded', timeout=45000)
+        page.wait_for_timeout(500)
+        return state()
+
+    def wait_filled():
+        page.wait_for_function("() => !document.querySelector('.wama-card-shell')", timeout=30000)
+        return state()
+
+    def first_shown(inside=''):
+        """La première coquille qu'on VOIT — une fille se montre en dépliant son lot, qui n'attend pas."""
+        shells = page.locator(f'{_page_scope(page)}[data-wama-queue] .wama-card-shell{inside}')
+
+        def visible():
+            return next((shells.nth(i) for i in range(shells.count()) if shells.nth(i).is_visible()), None)
+        if visible() is None:
+            page.locator(f'{_page_scope(page)}[data-wama-queue] .batch-group [data-bs-toggle="collapse"]').first.click()
+            page.wait_for_timeout(600)
+        return visible()
+
+    page.goto(f'{url}?filter=all&cards=all', wait_until='domcontentloaded', timeout=45000)
+    page.wait_for_timeout(300)
+    whole = state()
+    if whole['shells']:
+        return f"`?cards=all` laisse {len(whole['shells'])} coquille(s)", ''
+    addresses = {key.split('#')[0].replace('/0/', '/N/') for key in whole['all']}
+
+    def is_card(address):
+        path = re.sub(r'/\d+/', '/N/', address.split('?')[0].split('://', 1)[-1].partition('/')[2])
+        return '/' + path in addresses
+    page.on('pageerror', lambda e: errors.append(str(e)[:160]))
+    page.route(is_card, on_card)
+    try:
+        before = open_shells()
+        if before['all'] != whole['all']:
+            return f"la page en coquilles n'a pas les cards de la page entière ({len(before['all'])} / {len(whole['all'])})", ''
+        if not before['shells']:
+            return '', 'aucune card à différer (toutes en cours)'
+        target = first_shown()
+        if target is None:
+            return "le lot déplié ne montre pas ses coquilles : son repli attend ses cards", ''
+        wanted = target.evaluate("c => c.closest('[data-card-url]').dataset.cardUrl + '#' + c.dataset.id")
+        target.locator('.wama-card-shell-body').click(position={'x': 120, 'y': 12})
+        page.wait_for_timeout(300)
+        if state()['selected']:
+            return 'une coquille se laisse choisir : le volet lirait une card vide', ''
+        mode['now'] = 'pass'
+        for route in held:
+            route.continue_()
+        after = wait_filled()
+        page.wait_for_timeout(500)
+        after = state()
+        if after['all'] != whole['all']:
+            return "la file complétée n'est pas la page entière (cards ou ordre)", ''
+        if after['selected'] != [wanted]:
+            return f"le clic sur la coquille {wanted} n'a pas choisi sa card, une fois venue ({after['selected']})", ''
+        mode['now'] = 'fail'
+        broken = open_shells()
+        if not broken['failed']:
+            return "un serveur en échec laisse les coquilles « Chargement… » sans rien dire", ''
+        again = first_shown('[data-shell-failed] button')
+        mode['now'] = 'pass'
+        again.click()
+        try:
+            wait_filled()               # UN clic reprend toutes les cards en échec
+        except Exception:
+            return f"« Réessayer » laisse {len(state()['shells'])} coquille(s) sur {len(broken['shells'])}", ''
+        # Le menu du clic droit lit la card : il attend, lui aussi, et s'ouvre sur la vraie.
+        menu = page.locator('.wama-card-menu .wama-cm-item')
+        mode['now'] = 'hold'
+        held.clear()
+        open_shells()
+        first_shown().click(button='right', position={'x': 120, 'y': 12})
+        page.wait_for_timeout(400)
+        if menu.count() and menu.first.is_visible():
+            return "le clic droit ouvre son menu sur une coquille : il décrirait une card vide", ''
+        mode['now'] = 'pass'
+        for route in held:
+            route.continue_()
+        wait_filled()
+        page.wait_for_timeout(500)
+        if not (menu.count() and menu.first.is_visible()):
+            return "le clic droit sur une coquille est perdu : aucun menu une fois la card venue", ''
+        page.keyboard.press('Escape')
+        # La ⚙ d'un LOT préremplit ses réglages de ce que ses filles PARTAGENT : elle les attend.
+        gear = page.locator(f'{_page_scope(page)}[data-wama-queue] .batch-group .batch-settings-btn')
+        lot_said = ''
+        if gear.count() and gear.first.is_visible():
+            modal = page.locator('.modal.show')
+            mode['now'] = 'hold'
+            held.clear()
+            open_shells()
+            gear.first.click()
+            page.wait_for_timeout(700)
+            if modal.count():
+                return "la ⚙ d'un lot s'ouvre avant que ses cards soient là : réglages lus sur des coquilles", ''
+            mode['now'] = 'pass'
+            for route in held:
+                route.continue_()
+            wait_filled()
+            try:
+                modal.first.wait_for(state='visible', timeout=15000)
+            except Exception:
+                return "la ⚙ d'un lot cliquée pendant le chargement est perdue : aucune fenêtre ensuite", ''
+            lot_said = ', ⚙ du lot attendue'
+        # Une recherche tapée AVANT que les cards soient là les trouve quand elles arrivent.
+        field = page.locator(f'{_page_scope(page)}.wama-queue-toolbar [data-f-role="recherche"]').first
+        word = page.evaluate(_WORD_OF_A_CARD_ALONE)
+        found = ''
+        if word:
+            field.fill(word)
+            page.wait_for_timeout(450)
+            expected = page.evaluate(_ENTREES_VISIBLES)['visibles']
+            mode['now'] = 'hold'
+            held.clear()
+            open_shells()
+            field.fill(word)
+            page.wait_for_timeout(450)
+            early = page.evaluate(_ENTREES_VISIBLES)['visibles']
+            mode['now'] = 'pass'
+            for route in held:
+                route.continue_()
+            wait_filled()
+            page.wait_for_timeout(450)
+            late = page.evaluate(_ENTREES_VISIBLES)['visibles']
+            field.fill('')
+            if late != expected:
+                return (f"la recherche « {word} » tapée pendant le chargement montre {late} entrée(s), "
+                        f"{expected} une fois la page entière"), ''
+            found = f", recherche « {word} » : {early} puis {late} entrée(s)"
+        if errors:
+            return f"erreur de page pendant le chargement progressif : {errors[0]}", ''
+        return '', (f"chargement progressif : {len(before['shells'])} coquille(s) sur {len(before['all'])} "
+                    f"complétées, clic et clic droit retenus puis rejoués, échec dit et repris{lot_said}{found}")
+    finally:
+        page.unroute(is_card)
+        page.goto(f'{url}?filter=all', wait_until='domcontentloaded', timeout=45000)
+
+
 def check_app_queue_search(app: str, url_path: str):
     """La RECHERCHE de la barre de file filtre-t-elle vraiment les entrées ? (ok, detail).
 
@@ -7502,6 +7683,10 @@ def check_app_queue_search(app: str, url_path: str):
             if semes:
                 detail += f" ; {semes} élément(s) semés par la voie de lot"
             wrong, added = _status_filter_adds_up(page, url)
+            if wrong:
+                return False, wrong
+            detail += f" ; {added}"
+            wrong, added = _progressive_fill_adds_up(page, url)
             if wrong:
                 return False, wrong
             detail += f" ; {added}"
@@ -7648,7 +7833,7 @@ def register_queue_search_scenarios():
             id=f"{key}.queue_search", app=label, stage="ui",
             description=(f"File {label} : la RECHERCHE de la barre filtre les entrées, se "
                          f"relâche, préserve `display:contents`, et ne déborde pas sur une "
-                         f"seconde file"),
+                         f"seconde file ; une page en coquilles se complète d'elle-même"),
             run=(lambda p=path, a=label: (lambda ctx: check_app_queue_search(a, p)))(),
             timeout_s=180, vram_gb=0.0,
         )

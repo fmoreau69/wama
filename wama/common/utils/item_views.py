@@ -374,6 +374,10 @@ def start_queue(declaration, user, *, settings=None, apply_settings=None, on_que
     return started, errors, skipped
 
 
+#: Les cards rendues par UNE demande de `card_html` (`?also=`) — une réponse courte, pas une page.
+CARDS_PER_REQUEST = 24
+
+
 def make_card_view(*, work_model, template: str, decorate=None, get_user=request_user):
     """La vue `card_html(request, pk)` d'une app : la card d'UN élément rendue par le serveur
     (le partial de la file, source unique de son markup), que le JS redemande au lieu de
@@ -391,27 +395,45 @@ def make_card_view(*, work_model, template: str, decorate=None, get_user=request
         decorate : callable(élément) — ce que l'app pose sur l'élément avant le rendu (chips du
                    schéma, process de la card) : celle qu'appelle aussi sa file.
 
+    PLUSIEURS cards en une demande (2026-12-25, chargement progressif) : `?also=12,13` rend aussi
+    celles-là, à la suite, dans l'ordre demandé — au plus `CARDS_PER_REQUEST`. Une card que le compte
+    ne voit pas, ou retirée entre-temps, manque à la réponse ; 404 quand il n'en reste aucune.
+
     Onze vues écrites à la main dans les dix apps jusqu'au 2026-11-02 (deux formes de réponse,
     deux noms d'argument de route, l'imager en `generation_id`, des clés mortes) — la forme que
     le générateur émettait déjà pour les jumelles."""
-    from django.http import HttpResponse
+    from django.http import Http404, HttpResponse
     from django.template.loader import render_to_string
 
     @require_GET
     def card_html(request, pk):
         from wama.common.utils.app_modes import element_domain_or_first
         from wama.common.utils.batch_common import card_label_of, is_batch_child
-        from wama.common.utils.scoping import visible_or_404
-        elem = visible_or_404(work_model, get_user(request), pk=pk)    # LECTURE
-        if decorate is not None:
-            decorate(elem)
-        values = {'elem': elem, 'in_batch': is_batch_child(elem),
-                  # Le nom que la file lui donne (`card_label_of` : sa ligne, ou son rôle pour une
-                  # card dérivée rangée sous sa source) — la même règle, la card ne change pas de
-                  # nom en se rafraîchissant.
-                  'card_label': card_label_of(elem),
-                  'domain': element_domain_or_first(elem)}
-        return HttpResponse(render_to_string(template, values, request=request))
+        from wama.common.utils.scoping import listable_by, visible_or_404
+
+        def shown(elem):
+            if decorate is not None:
+                decorate(elem)
+            return {'elem': elem, 'in_batch': is_batch_child(elem),
+                    # Le nom que la file lui donne (`card_label_of` : sa ligne, ou son rôle pour une
+                    # card dérivée rangée sous sa source) — la même règle, la card ne change pas de
+                    # nom en se rafraîchissant.
+                    'card_label': card_label_of(elem),
+                    'domain': element_domain_or_first(elem)}
+
+        also = [int(x) for x in request.GET.get('also', '').split(',') if x.isdecimal()]
+        if not also:
+            elem = visible_or_404(work_model, get_user(request), pk=pk)    # LECTURE
+            return HttpResponse(render_to_string(template, shown(elem), request=request))
+        asked = list(dict.fromkeys([pk, *also]))[:CARDS_PER_REQUEST]
+        found = {e.pk: e for e in listable_by(work_model.objects.all(), get_user(request)).filter(pk__in=asked)}
+        if not found:
+            raise Http404
+        # UN rendu pour le groupe : le contexte de page (droits, thème, menus) se calcule une fois —
+        # une fois par card, il faisait la moitié du temps (mesuré : 12 cards du composer, 0,9 s).
+        return HttpResponse(render_to_string('common/_cards.html', {
+            'card_template': template, 'cards': [shown(found[k]) for k in asked if k in found]},
+            request=request))
     return card_html
 
 

@@ -101,6 +101,75 @@ class CardViewIsTheFactorysTest(_EveryApp):
                 self.assertIn('consigne_sortie_unique.wav', html.content.decode(),
                               'la card rafraîchie perd le nom de sortie que la file lui donne')
 
+    def test_a_deferred_page_filled_by_groups_is_the_whole_page(self):
+        """Progressive loading (2026-12-25), on every surface : a page of shells has the same cards, in
+        the same order, with the same root (what the common bricks read of a card not yet there), and
+        ONE request for the group gives the very cards of the whole page."""
+        import re
+
+        from bs4 import BeautifulSoup
+        from wama.common.tests.tests_queue_delete_contract import _lot_de
+        from wama.common.utils.app_modes import surface_app
+        roots = ('data-id', 'data-status', 'data-element-status', 'data-preview-url')
+
+        def cards(html):
+            return BeautifulSoup(html, 'html.parser').select(
+                '[data-wama-queue] .wama-card[data-id]:not(.is-batch), .loose > .wama-card')
+
+        def plain(card):
+            return re.sub(r'\s+', ' ', re.sub(r'(csrfmiddlewaretoken" value=")[^"]+', r'\1', card.decode()))
+
+        for surface, account, model in self.fleet():
+            with self.subTest(surface=surface):
+                self.client.force_login(account)
+                _lot, made = _lot_de(model, account, 3)
+                page = reverse(f'{surface_app(surface)}:index')
+                address = reverse(_route(surface, 'card_html'), args=[0])
+
+                def mine(query):
+                    found = cards(self.client.get(page, {'cards': query, 'filter': 'all'}).content)
+                    return [c for c in found if c.find_parent(attrs={'data-card-url': address})]
+                whole, deferred = mine('all'), mine('0')
+                self.assertTrue({str(e.pk) for e in made} <= {c['data-id'] for c in whole})
+                self.assertFalse([c for c in whole if 'wama-card-shell' in c['class']])
+                self.assertEqual([[c.get(a) for a in roots] for c in whole],
+                                 [[c.get(a) for a in roots] for c in deferred])
+                shells = [c['data-id'] for c in deferred if 'wama-card-shell' in c['class']]
+                self.assertTrue({str(e.pk) for e in made} <= set(shells), 'the lot is not deferred')
+                shells.reverse()                    # the order ASKED, not the order of the numbers
+                answer = self.client.get(address.replace('/0/', f'/{shells[0]}/'), {'also': ','.join(shells[1:])})
+                filled = cards(b'<div class="loose">' + answer.content + b'</div>')
+                self.assertEqual(shells, [c['data-id'] for c in filled])
+                by_id = {c['data-id']: plain(c) for c in whole}
+                self.assertEqual([by_id[c['data-id']] for c in filled], [plain(c) for c in filled])
+
+    def test_a_group_gives_only_the_cards_the_account_may_see(self):
+        from wama.common.tests.tests_queue_delete_contract import _instance
+        account, model = {s: (a, m) for s, a, m in self.fleet()}['reader']
+        stranger = User.objects.create_user('grouped-cards-stranger')
+        mine, theirs = _instance(model, account), _instance(model, stranger)
+        self.client.force_login(account)
+
+        def ask(pk, *also):
+            return self.client.get(reverse('reader:card_html', args=[pk]), {'also': ','.join(map(str, also))})
+        answer = ask(theirs.pk, mine.pk, 'x', 10 ** 9)
+        self.assertEqual(200, answer.status_code)
+        self.assertIn(f'data-id="{mine.pk}"', answer.content.decode())
+        self.assertNotIn(f'data-id="{theirs.pk}"', answer.content.decode())
+        self.assertEqual(404, ask(theirs.pk, theirs.pk).status_code)
+
+    def test_a_group_is_bounded(self):
+        from unittest import mock
+
+        from wama.common.tests.tests_queue_delete_contract import _instance
+        account, model = {s: (a, m) for s, a, m in self.fleet()}['reader']
+        self.client.force_login(account)
+        pks = [_instance(model, account).pk for _ in range(3)]
+        with mock.patch('wama.common.utils.item_views.CARDS_PER_REQUEST', 2):
+            html = self.client.get(reverse('reader:card_html', args=[pks[0]]),
+                                   {'also': ','.join(map(str, pks[1:]))}).content.decode()
+        self.assertEqual([True, True, False], [f'data-status' in html and f'data-id="{pk}"' in html for pk in pks])
+
     def test_a_refreshed_card_knows_its_domain(self):
         from wama.common.tests.tests_queue_delete_contract import _instance
         account, model = {s: (a, m) for s, a, m in self.fleet()}['imager']

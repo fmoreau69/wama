@@ -308,6 +308,73 @@ class FamilyOfACardTest(SimpleTestCase):
                           'a family born in the lot of its source keeps its place')
 
 
+class LongQueueIsDeferredTest(SimpleTestCase):
+    """Progressive loading (2026-12-25) : `queue_view.defer_cards` says which cards of a long queue
+    leave as a shell. What the page SHOWS first comes first : the cards alone, before the cards of
+    folded lots."""
+
+    def _items(self, *entries):
+        return [i for e in entries for i in e['items']]
+
+    def _defer(self, entries, whole, surface='reader'):
+        from wama.common.utils import queue_view
+        registry = 'wama.common.utils.detail_registry.DetailRegistry'
+        with mock.patch(f'{registry}.surface_of', return_value=surface), \
+             mock.patch(f'{registry}.preview_url', side_effect=lambda s, pk: f'/preview/{s}/{pk}/'):
+            queue_view.defer_cards(entries, whole)
+        return [i.elem.pk for i in self._items(*entries) if getattr(i, 'card_shell', None)]
+
+    def test_the_cards_alone_come_before_the_cards_of_a_folded_lot(self):
+        entries = [_row(1, (11, None), (12, None)), _row(2, (21, None)), _row(3, (31, None))]
+        self.assertEqual([11, 12], self._defer(entries, 2))
+
+    def test_a_short_queue_is_whole(self):
+        entries = [_row(1, (11, None), (12, None)), _row(2, (21, None))]
+        self.assertEqual([], self._defer(entries, 3))
+
+    def test_a_running_card_is_never_deferred(self):
+        """The apps start following a card when the page loads, on the cards they find running."""
+        from wama.common.services.process_runs import OPEN_STATES
+        for state in OPEN_STATES:
+            for field in ('status', 'shown_state'):
+                with self.subTest(state=state, field=field):
+                    entries = [_row(1, (11, None), (12, None))]
+                    setattr(entries[0]['items'][1].elem, field, state)
+                    self.assertEqual([11], self._defer(entries, 0))
+
+    def test_a_card_whose_preview_has_no_address_is_whole(self):
+        self.assertEqual([], self._defer([_row(1, (11, None))], 0, surface=None))
+
+    def test_the_lots_filed_under_a_card_are_deferred_too(self):
+        entry, nested = _row(1, (11, None)), _row(2, (21, 11), (22, 11))
+        entry['items'][0].derived_lots = [nested]
+        self._defer([entry], 1)
+        self.assertFalse(getattr(entry['items'][0], 'card_shell', None))
+        self.assertTrue(all(i.card_shell for i in nested['items']))
+
+    def test_the_page_says_how_many_cards_it_wants_whole(self):
+        from django.test import RequestFactory
+        from wama.common.utils import queue_view
+        for query, asked in (({}, queue_view.WHOLE_CARDS), ({'cards': '0'}, 0), ({'cards': 'all'}, None),
+                             ({'cards': 'x'}, queue_view.WHOLE_CARDS)):
+            with self.subTest(query=query), mock.patch.object(queue_view, 'defer_cards') as deferred:
+                request = RequestFactory().get('/', query)
+                request.session = {}
+                queue_view.apply_queue_sort_filter(request, [], name_of=lambda e: '')
+                self.assertEqual(asked, deferred.call_args[0][1] if deferred.called else None)
+
+    def test_no_shell_where_nothing_could_fill_it(self):
+        """The queue fills a shell through the app's `card_html` route : without one, the card is whole."""
+        for row in (_row(1, (11, None)), _row(2, (21, None), (22, None))):      # alone, then in a lot
+            for item in row['items']:
+                item.card_shell = {'preview_url': f'/p/{item.elem.pk}/'}
+                item.elem.status = 'SUCCESS'
+            with self.subTest(cards=len(row['items'])):
+                self.assertEqual(len(row['items']),
+                                 _render(app='reader', batches=[row]).count('wama-card-shell-body'))
+                self.assertNotIn('wama-card-shell', _render(app='no_such_app', batches=[row]))
+
+
 class EveryQueueIsThePieceTest(SimpleTestCase):
     """No page and no script of an app composes the queue beside the piece."""
 
@@ -383,6 +450,9 @@ class EmptyStateToggleTest(SimpleTestCase):
         addEventListener: function () {},
         querySelector: function () { return null; },
         querySelectorAll: function (sel) { return sel === '[data-wama-queue]' ? [queue] : []; } };
+    function addEventListener() {}
+    function clearTimeout() {}
+    var setTimeout = setTimeout || function () {};
     var window = this, localStorage = { getItem: function () { return null; }, setItem: function () {} };
     var sessionStorage = { getItem: function () { return null; }, removeItem: function () {} };
     '''
@@ -400,7 +470,7 @@ class EmptyStateToggleTest(SimpleTestCase):
                   / 'wama-queue.js').read_text(encoding='utf-8')
         self.assertEqual(source, served, 'staticfiles/ serves another wama-queue.js')
         ctx = self._run(served)
-        self.assertEqual(1, ctx.eval('observed.length'), 'the queue is not observed')
+        self.assertGreater(ctx.eval('observed.length'), 0, 'the queue is not observed')
         self.assertFalse(ctx.eval('empty.hidden'), 'an empty queue must show its message')
         ctx.eval('queue.hasCard = true; observed[0]();')
         self.assertTrue(ctx.eval('empty.hidden'), 'a card arrived : the message must go')

@@ -537,3 +537,9 @@
   background: var(--bs-body-bg); border: 1px solid var(--wama-border-strong); }
 .wama-card-organiser-bar > span:first-child { display: contents; }
 @media (pointer: coarse) { .wama-card-chip { font-size: .85rem; padding: .3rem .7rem; } }
+
+/* ── La COQUILLE d'une card pas encore chargée (`_card_shell.html`, 2026-12-25) : la place d'une card,
+   assez haute pour que la page bouge peu quand la vraie arrive. ──────────────────────────────── */
+.wama-card-shell { min-height: 6.5rem; cursor: progress; }
+.wama-card-shell-body { display: flex; align-items: center; gap: .5rem; padding: .6rem .8rem; }
+.wama-card-shell-note { margin-inline-start: auto; }

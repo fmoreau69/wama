@@ -1,0 +1,4 @@
+{% comment %}Un GROUPE de cards, avec les clés que la file donne à chacune (`_queue_entry.html`) — la réponse
+de `card_html?also=…` (`item_views.make_card_view`, chargement progressif, 2026-12-25).{% endcomment %}
+{% for card in cards %}{% with elem=card.elem in_batch=card.in_batch card_label=card.card_label domain=card.domain %}{% include card_template %}{% endwith %}
+{% endfor %}

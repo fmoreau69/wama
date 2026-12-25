@@ -1837,6 +1837,28 @@
       .catch(function () { return null; });
   }
 
+  /** PLUSIEURS cards en une demande (`?also=`, `item_views.make_card_view`) — `{id: card}`, sans celles
+   *  que le serveur n'a pas rendues ; null quand la demande a échoué. Le chargement progressif d'une
+   *  file (`wama-queue.js`) les prend ainsi, par groupes. */
+  function fetchCards(urlTemplate, ids) {
+    if (!urlTemplate || !ids || !ids.length) return Promise.resolve(null);
+    const rest = ids.slice(1).join(',');
+    return fetch(getUrl(urlTemplate, ids[0]) + (rest ? '?also=' + rest : ''), { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.text() : null; })
+      .then(function (html) {
+        if (html == null) return null;
+        const tpl = document.createElement('template'), found = {};
+        tpl.innerHTML = html;
+        Array.prototype.forEach.call(tpl.content.children, function (card) {
+          if (!card.dataset || !card.dataset.id) return;
+          if (!card.dataset.cardUrl) card.dataset.cardUrl = urlTemplate;      // comme `fetchCard`
+          found[card.dataset.id] = card;
+        });
+        return found;
+      })
+      .catch(function () { return null; });
+  }
+
   /** Card dont l'ENTRÉE se télécharge encore (URL, tâche commune `common.ingest_source`) :
    *  redemandée au serveur toutes les 3 s, et REMPLACÉE dès que son marqueur a changé — fichier
    *  arrivé (vignette, nom, durée) ou échec. Avant le 2026-10-14, il fallait recharger la page.
@@ -2240,6 +2262,7 @@
     uploadProgressDone: uploadProgressDone,
     startCreated: startCreated,
     fetchCard: fetchCard,
+    fetchCards: fetchCards,
     initUrlImport: initUrlImport,
     pauseDomMedia: pauseDomMedia,
     claimAudioChannel: claimAudioChannel,

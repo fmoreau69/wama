@@ -671,6 +671,166 @@
         return { apply: apply, refit: function () { if (on()) spread(); } };
     }
 
+    // ── CHARGEMENT PROGRESSIF (2026-12-25, `queue_view.defer_cards`) ─────────────────────────────
+    // Une longue file arrive avec ses premières cards entières et le reste en COQUILLES
+    // (`_card_shell.html`) : à leur place, avec leur numéro et leur état. La file se complète ici,
+    // d'elle-même, juste après l'affichage — par groupes, UNE demande en vol, et d'abord ce qu'on
+    // attend, ce qu'on voit, ce qui est déplié. Une coquille se remplace comme toute card qui se
+    // rafraîchit : les observateurs de la file n'ont rien à apprendre.
+    // Un geste qui a besoin de cards pas encore là les ATTEND (`whole`, et le clic retenu plus bas) :
+    // rien ne lit un réglage sur une coquille.
+    const SHELL = '.wama-card-shell', FILL_GROUP = 12, FILL_PAUSE = 40;
+    let filling = null, fillTimer = null;
+
+    /** Les coquilles dont `el` dépend : lui-même, ou les filles PROPRES du lot dont il est la mère —
+     *  pas celles des lots rangés dessous (`queue-actions.js::ownCards`). */
+    function shellsOf(el) {
+        if (!el || !el.matches) return [];
+        if (el.matches(SHELL)) return [el];
+        const lot = el.matches('.batch-group') ? el : el.matches('.wama-card.is-batch') ? el.closest('.batch-group') : null;
+        return !lot ? [] : Array.prototype.filter.call(lot.querySelectorAll(SHELL), function (shell) {
+            return shell.closest('.batch-group, .wama-queue-entry') === lot;
+        });
+    }
+
+    /** 0 attendue par un geste, 1 à l'écran, 2 dépliée, 3 le reste (lot replié, autre onglet). */
+    function fillRank(shell) {
+        if (shell._wamaWanted) return 0;
+        if (shell.offsetParent === null) return 3;
+        const box = shell.getBoundingClientRect();
+        return box.bottom > 0 && box.top < window.innerHeight ? 1 : 2;
+    }
+
+    function nextShells() {
+        const ranked = Array.prototype.map.call(document.querySelectorAll(SHELL + ':not([data-shell-failed])'),
+            function (shell) { return { shell: shell, rank: fillRank(shell), url: addressOf(shell) }; })
+            .filter(function (r) { return r.url; })
+            .sort(function (a, b) { return a.rank - b.rank; });      // tri stable : l'ordre de la page
+        return ranked.filter(function (r) { return r.url === ranked[0].url; }).slice(0, FILL_GROUP)
+            .map(function (r) { return r.shell; });
+    }
+
+    function addressOf(shell) {
+        const entry = shell.closest('[data-card-url]');
+        return entry ? entry.dataset.cardUrl : '';
+    }
+
+    function fail(shell) {
+        shell.setAttribute('data-shell-failed', '');
+        shell._wamaWanted = false;
+        const note = shell.querySelector('.wama-card-shell-note');
+        if (!note) return;
+        note.textContent = 'Cette card n’a pas pu être chargée. ';
+        const again = document.createElement('button');
+        again.type = 'button';
+        again.className = 'btn btn-link btn-sm p-0';
+        again.textContent = 'Réessayer';
+        // Une coupure du serveur en touche plusieurs : un clic les reprend TOUTES, celle-ci d'abord.
+        again.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            document.querySelectorAll(SHELL + '[data-shell-failed]').forEach(revive);
+            whole(shell);
+        });
+        note.appendChild(again);
+    }
+
+    function revive(shell) {
+        shell.removeAttribute('data-shell-failed');
+        const note = shell.querySelector('.wama-card-shell-note');
+        if (note) note.textContent = 'Chargement…';
+    }
+
+    /** Un groupe de coquilles remplacé par ses cards ; le suivant part après. */
+    function fill() {
+        if (filling) return filling;
+        const group = nextShells();
+        if (!group.length || !window.WamaApp || !WamaApp.fetchCards) return Promise.resolve(false);
+        const ids = group.map(function (shell) { return shell.dataset.id; });
+        filling = WamaApp.fetchCards(addressOf(group[0]), ids).then(function (cards) {
+            group.forEach(function (shell) {
+                if (!shell.isConnected) return;              // retirée, ou déjà rafraîchie par son app
+                const card = cards && cards[shell.dataset.id];
+                if (card) shell.replaceWith(card); else fail(shell);
+            });
+            // Une recherche en cours lit le TEXTE des cards : elle se relit avec celles qui arrivent.
+            if (window.WamaFilterBar && WamaFilterBar.refresh) {
+                document.querySelectorAll('[data-wama-filter-bar].is-filtered').forEach(WamaFilterBar.refresh);
+            }
+        }).then(function () {
+            filling = null;
+            fillSoon();
+            return true;
+        });
+        return filling;
+    }
+
+    function fillSoon() {
+        clearTimeout(fillTimer);
+        fillTimer = setTimeout(fill, FILL_PAUSE);
+    }
+
+    /** `el` (une card, un lot) a-t-il toutes ses cards ? Promesse : vraie quand elles y sont, fausse
+     *  quand le serveur n'a pas pu les rendre. */
+    function whole(el) {
+        const waiting = shellsOf(el);
+        waiting.forEach(function (shell) { revive(shell); shell._wamaWanted = true; });
+        function wait() {
+            const left = waiting.filter(function (shell) { return shell.isConnected; });
+            if (!left.length) return true;
+            if (left.some(function (shell) { return shell.hasAttribute('data-shell-failed'); })) return false;
+            return fill().then(function (went) { return went ? wait() : false; });
+        }
+        return Promise.resolve(wait());
+    }
+
+    /** Rejouer `gesture` quand les cards de `el` seront là. Faux quand elles y sont déjà : l'appelant
+     *  continue, sans détour. Un geste plus récent l'emporte ; un échec se DIT et ne joue rien. */
+    let lastAwaited = 0;
+    function afterWhole(el, gesture) {
+        if (!shellsOf(el).length) { lastAwaited++; return false; }
+        const turn = ++lastAwaited;
+        whole(el).then(function (ok) {
+            if (turn !== lastAwaited) return;
+            if (ok) gesture();
+            else if (window.WamaApp && WamaApp.toast) WamaApp.toast('Les cards n’ont pas pu être chargées : geste non fait.', 'error');
+        });
+        return true;
+    }
+
+    /** Le clic (gauche ou droit) sur une coquille, ou sur un lot dont les filles arrivent, est RETENU
+     *  puis rejoué au même endroit : ⚙ d'un lot, sa sélection, son menu lisent ses filles. Le repli
+     *  d'un lot, lui, n'attend pas. En tête de tout (fenêtre, capture) : aucun geste n'a à y penser. */
+    function holdGesture(ev) {
+        const target = ev.target;
+        if (!target || !target.closest || target.closest('[data-bs-toggle="collapse"], [data-shell-failed]')) return;
+        const card = target.closest('.wama-card');
+        if (!card || !card.closest('[data-wama-queue]') || !shellsOf(card).length) return;
+        const queue = card.closest('[data-wama-queue]'), id = card.matches(SHELL) ? card.dataset.id : null;
+        const url = id && addressOf(card);
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        afterWhole(card, function () {
+            const at = !id ? target : Array.prototype.filter.call(
+                queue.querySelectorAll('.wama-card[data-id="' + id + '"]:not(.is-batch)'),
+                function (c) { return addressOf(c) === url; })[0];
+            if (!at || !at.isConnected) return;
+            at.dispatchEvent(new MouseEvent(ev.type, {
+                bubbles: true, cancelable: true, view: window, button: ev.button, clientX: ev.clientX,
+                clientY: ev.clientY, ctrlKey: ev.ctrlKey, shiftKey: ev.shiftKey, metaKey: ev.metaKey, altKey: ev.altKey }));
+        });
+    }
+
+    function initProgressiveFill() {
+        window.addEventListener('click', holdGesture, true);
+        window.addEventListener('contextmenu', holdGesture, true);
+        fillSoon();
+        // Un lot posé après le chargement (cards nées sous une card, `queue-actions.js`) peut en porter.
+        document.querySelectorAll('[data-wama-queue]').forEach(function (queue) {
+            new MutationObserver(function () { if (!filling && queue.querySelector(SHELL)) fillSoon(); })
+                .observe(queue, { childList: true, subtree: true });
+        });
+    }
+
     // ── Focus d'une card : scroll centré + halo pulse + (option) sélection ───────
     // Usage commun à l'AJOUT (card unique ou mère de batch) ET à la navigation clavier :
     //   WamaQueue.focusCard('cardId', { scroll:'center', pulse:true, select:true });
@@ -718,6 +878,12 @@
             ? (document.getElementById(idOrEl) || document.querySelector(idOrEl))
             : idOrEl;
         if (!el) return null;
+        // Pas encore chargée : elle se demande d'abord, puis se met au point (l'élément aura changé).
+        if (el.matches && el.matches(SHELL)) {
+            const wanted = '.wama-card[data-id="' + el.dataset.id + '"]:not(.is-batch)', entry = el.parentElement;
+            afterWhole(el, function () { focusCard(entry.querySelector(wanted), opts); });
+            return el;
+        }
         if (window.WamaQueueDepth) WamaQueueDepth.reveal(el);     // la montrer d'abord, à tout étage
         revealInLot(el, function () { bringIntoView(el, opts); });
         return el;
@@ -837,13 +1003,15 @@
 
     // ── Init ─────────────────────────────────────────────────────────────────
 
-    function init() { injectStyle(); initPiles(); initLayoutToggle(); initStatusFilter(); initDesignSelect(); initStackToggle(); initEmptyState(); focusFromSession(); }
+    function init() { injectStyle(); initPiles(); initLayoutToggle(); initStatusFilter(); initDesignSelect(); initStackToggle(); initEmptyState(); initProgressiveFill(); focusFromSession(); }
 
     // API publique
     window.WamaQueue = window.WamaQueue || {};
     window.WamaQueue.focusCard = focusCard;
     window.WamaQueue.clearCards = clearCards;
     window.WamaQueue.masked = masked;
+    window.WamaQueue.whole = whole;                         // toutes les cards d'un lot sont-elles là ?
+    window.WamaQueue.afterWhole = afterWhole;               // rejouer un geste quand elles y seront
     window.WamaQueue.openCard = openCard;
     window.WamaQueue.markFocus = markFocus;
     window.WamaQueue.unmarkFocus = unmarkFocus;

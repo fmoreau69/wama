@@ -340,6 +340,42 @@ Ordre canonique (conventions UI) · style **sobre** : `btn btn-outline-X btn-sm 
   la card au SERVEUR (`WamaApp.fetchCard` sur `data-card-url`, posé par `_queue_entry.html`) : la règle
   ci-dessus tient, le JS ne reconstruit jamais une card. Détail et trou fermé : `ROUTE §10.2`.
 
+### 3bis-0. Chargement PROGRESSIF d'une longue file (✅ 2026-12-25, accord de Fabien)
+
+Mesuré avant, sur le compte réel : la page du composer prenait 2,9 à 3,6 s et pesait 2,4 Mo pour 88 cards, dont
+63 dans des lots REPLIÉS que personne ne voyait. Règle, la même pour toutes les files :
+
+- **les premières cards partent entières, le reste en COQUILLES** (`queue_view.defer_cards`, 12 entières :
+  `WHOLE_CARDS`) — d'abord les cards seules, dans l'ordre de la page, puis celles des lots. Une file plus courte
+  n'est jamais différée. Une card EN COURS part toujours entière : les apps démarrent leur suivi au chargement ;
+- **une coquille est la RACINE de la card, sans son contenu** (`_card_shell.html`) : son numéro, ses deux états, son
+  domaine, l'adresse de son aperçu, à sa place. Ordre, comptes d'un lot, sélection, classeurs, glisser n'y voient
+  pas de différence ;
+- **la file se complète d'elle-même** (`wama-queue.js`) : par groupes de 12, une demande en vol, d'abord ce qu'un geste
+  attend, puis ce qu'on voit, puis ce qui est déplié. Une seule route, celle qui existait : `card_html/<pk>/?also=…`
+  (`item_views.make_card_view`), qui rend le groupe d'un coup ;
+- **un geste qui a besoin de cards pas encore là les ATTEND** : clic, clic droit, ⚙ d'un lot (elle préremplit ses
+  réglages de ce que ses filles partagent) sont retenus puis rejoués ; `WamaQueue.whole` / `afterWhole` pour une
+  brique qui en a besoin. Une recherche tapée pendant le chargement se relit à chaque groupe ;
+- **un échec se dit** sur la coquille ; « Réessayer » reprend toutes celles qui ont échoué.
+
+Décidé en UN endroit, à la fin du tri commun (`apply_queue_sort_filter`) : ni les dix apps, ni le générateur, ni les
+jumelles n'ont changé. `?cards=all` rend la page entière, `?cards=<n>` n'en rend que n (mesure, scénarios).
+
+| page (compte réel) | cards | avant | après | poids avant | après |
+|---|---|---|---|---|---|
+| composer | 88 | 2,9–3,6 s | 1,8–2,2 s | 2 367 Ko | 776 Ko |
+| anonymizer | 54 | 1,6–1,8 s | 1,3–1,5 s | 1 266 Ko | 643 Ko |
+| synthesizer | 94 | 0,6–0,8 s | 0,4 s | 1 015 Ko | 390 Ko |
+| transcriber | 30 | 0,8–1,2 s | 0,7–0,8 s | 906 Ko | 575 Ko |
+
+⏳ **Ce qui reste du temps du composer n'est plus le dessin des cards** : c'est la lecture de l'état de chacune
+(étapes, durées, fichiers présents : environ 1,2 s pour 88), dont la bande d'étapes d'un lot a besoin pour toutes
+ses filles. La réduire est un autre travail.
+
+Gardes : `tests_queue_piece.LongQueueIsDeferredTest`, `tests_queue_page_bricks` (chaque surface : la page en
+coquilles, complétée, est la page entière) ; au navigateur, `<app>.queue_search`.
+
 ## 3ter. Apparence des batchs : card EMPILÉE (style Solitaire) + désempilage au clic
 
 - **Batch unitaire (1 élément)** = card simple. **Batch multi-éléments** = **pile de cards** (effet
