@@ -4533,7 +4533,7 @@ MECHANISMS = (
               "le cache partagé (`source_quota.wait_for_room`), au plus quelques secondes, sinon "
               "il est refusé en le disant au lieu d'être envoyé pour se faire refuser. Les moteurs "
               "de recherche et les bases de publications en héritent ; les connecteurs de la "
-              "médiathèque, en `urllib`, pas encore",
+              "médiathèque n'en partagent que le transport (`guarded_request`, 2026-12-25)",
               'wama/common/utils/source_client.py', 'docs/construction/suivi/ROADMAP.md',
               depends_on=('external_sources', 'source_quota')),
     Mechanism('publication_sources', 'Bases de publications scientifiques',

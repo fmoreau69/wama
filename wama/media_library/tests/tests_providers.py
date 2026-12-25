@@ -1,20 +1,17 @@
 """Les connecteurs de la médiathèque (wikimedia, pixabay, pexels, openverse, jamendo, freesound).
 
 Deux défauts soldés le 2026-09-21, et chacun a sa garde ici :
-  • toute requête sortante passe par l'ouvreur commun, donc par le proxy de WAMA — urllib seul
-    ignorait le réglage `WAMA_OUTBOUND_PROXY` ;
+  • toute requête sortante passe par la porte commune (`open_url`), donc par le proxy de WAMA ;
   • freesound étiquette ses résultats avec le rôle DEMANDÉ, plus `'voice'` en dur.
 
-Aucun test ne touche le réseau : on inspecte l'ouvreur construit, et la réponse des API est
-simulée à la frontière (`open_url`).
+Aucun test ne touche le réseau : la réponse est simulée à la frontière (`open_url`, ou
+`requests`).
 
 ⚠ Identifiants en anglais, noms de tests compris ; commentaires et docstrings en français.
 """
 import ast
 import io
 import json
-import os
-import urllib.request
 from pathlib import Path
 from unittest.mock import patch
 
@@ -24,53 +21,42 @@ from wama.media_library.providers import base
 from wama.media_library.providers.freesound import FreesoundProvider
 
 PROVIDERS_DIR = Path(base.__file__).parent
-PROXY_VARS = ('HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy')
 
 
-def _is_proxy_var(name):
-    """Tout ce qu'urllib lit comme réglage de proxy : `*_proxy` quelle que soit la casse,
-    `no_proxy` et `all_proxy` compris (la liste en dur ci-dessus n'en voyait que quatre)."""
-    low = name.lower()
-    return low.endswith('_proxy') or low in ('no_proxy', 'all_proxy')
-
-
-def _explicit_proxies(opener):
-    """Les proxies EXPLICITEMENT passés à l'ouvreur (urllib ajoute sinon son gestionnaire par
-    défaut, qui lit l'environnement : c'est justement lui qu'on distingue)."""
-    return [h.proxies for h in opener.handlers
-            if isinstance(h, urllib.request.ProxyHandler) and h.proxies]
-
-
-class CommonOpenerTest(SimpleTestCase):
+class CommonTransportTest(SimpleTestCase):
 
     @override_settings(WAMA_OUTBOUND_PROXY='http://proxy.test:3128')
-    def test_the_opener_follows_the_wama_outbound_proxy_setting(self):
-        """Le cœur du défaut : urllib seul lit l'environnement, jamais le réglage Django."""
-        with patch.dict(os.environ, {k: '' for k in PROXY_VARS}):
-            proxies = _explicit_proxies(base.build_opener('pixabay'))
-        self.assertIn({'http': 'http://proxy.test:3128', 'https': 'http://proxy.test:3128'},
-                      proxies)
+    def test_every_request_follows_the_proxy_of_its_source(self):
+        """The WAMA setting for a remote source ; a LOCAL one neutralises the proxy of the environment."""
+        for slug, proxy in (('pixabay', 'http://proxy.test:3128'), ('ollama', None)):
+            provider = FreesoundProvider(api_key='k')
+            provider.slug = slug
+            with self.subTest(slug=slug), patch('wama.common.utils.url_guard.check_host'), \
+                    patch('requests.get', return_value=_answer(b'{}')) as sent:
+                self.assertEqual(b'{}', provider.open_url('https://bank.test/a', timeout=1).read())
+            self.assertEqual({'http': proxy, 'https': proxy}, sent.call_args.kwargs['proxies'])
 
-    @override_settings(WAMA_OUTBOUND_PROXY='')
-    def test_without_any_proxy_the_opener_behaves_as_before(self):
-        """Contre-épreuve : sans réglage, notre ouvreur vaut EXACTEMENT l'ouvreur urllib nu.
+    def test_a_failure_never_quotes_the_address_which_carries_the_key(self):
+        """Pixabay, Jamendo and Freesound take the user's key IN the address, and `requests` quotes it in
+        its errors ; the search shows its error on screen."""
+        import requests
+        from wama.media_library.providers.registry import _REGISTRY
+        cut = requests.exceptions.ChunkedEncodingError('cut at https://bank.test/?key=SECRET-KEY')
+        for slug, cls in _REGISTRY.items():
+            for kind, answer in (('cut', {'side_effect': cut}), ('refused', {'return_value': _answer(b'', 403)})):
+                with self.subTest(slug=slug, kind=kind), patch('wama.common.utils.url_guard.check_host'), \
+                        patch('requests.get', **answer):
+                    error = cls(api_key='SECRET-KEY').search('rain', cls.supported_types[0])['error']
+                    self.assertNotIn('SECRET-KEY', error)
+                    self.assertIn('HTTP 403' if kind == 'refused' else "n'a pas répondu", error)
 
-        ⚠ Ce test a comparé à `[]` jusqu'au 2026-09-26, et il est devenu rouge sans qu'une
-        ligne du code testé ait bougé — deux fois de suite, pour deux raisons emboîtées :
-          1. la machine a reçu un `no_proxy` (API des assistants), que la liste en dur ne
-             neutralisait pas → `getproxies()` rendait `{'no': 'api.anthropic.com,…'}` ;
-          2. une fois l'environnement VRAIMENT vidé, `getproxies()` est allé chercher plus
-             loin — le REGISTRE Windows, où le proxy de l'université est configuré.
-        Comparer à `[]` revenait donc à exiger qu'aucun proxy ne soit configuré SUR LA MACHINE,
-        ce que ce test n'a jamais voulu dire. Ce qu'il affirme — « on ne pose rien de plus
-        qu'urllib » — se mesure par DIFFÉRENCE avec un ouvreur nu construit au même instant :
-        vrai derrière le proxy de l'université comme sur une machine nue.
-        """
-        clean = {k: v for k, v in os.environ.items() if not _is_proxy_var(k)}
-        with patch.dict(os.environ, clean, clear=True):
-            ours = _explicit_proxies(base.build_opener('pixabay'))
-            bare = _explicit_proxies(urllib.request.build_opener())
-        self.assertEqual(bare, ours, "l'ouvreur commun a posé un proxy que urllib n'aurait pas")
+    def test_no_connector_speaks_urllib_request_any_more(self):
+        """2026-12-25 : urllib always sends `Connection: close`, and the proxy of the university then cuts
+        an answer whose size is not announced — « IncompleteRead » at every Openverse search."""
+        for path in sorted(PROVIDERS_DIR.glob('*.py')):
+            names = [a.name for node in ast.walk(ast.parse(path.read_text(encoding='utf-8')))
+                     if isinstance(node, ast.Import) for a in node.names]
+            self.assertNotIn('urllib.request', names, path.name)
 
     def test_every_provider_call_goes_through_the_common_opener(self):
         """La garde de non-retour : un connecteur qui rappellerait `urlopen` lui-même
@@ -80,8 +66,6 @@ class CommonOpenerTest(SimpleTestCase):
         forbidden = {'urlopen', 'urlretrieve'}
         offenders = []
         for path in sorted(PROVIDERS_DIR.glob('*.py')):
-            if path.name == 'base.py':
-                continue
             tree = ast.parse(path.read_text(encoding='utf-8'))
             for node in ast.walk(tree):
                 if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
@@ -128,18 +112,13 @@ class RegistryBindingTest(SimpleTestCase):
             self.assertTrue(opened.call_args[0][0].startswith('https://mirror.test'),
                             f'{slug} -> {opened.call_args[0][0]}')
 
-    def test_a_local_scope_neutralizes_the_proxy_instead_of_crashing(self):
-        """`proxies_for` rend `{'http': None, 'https': None}` pour une source LOCALE : passé tel
-        quel à urllib, il ferait échouer l'ouverture. L'ouvreur le traduit en `ProxyHandler({})`,
-        qui NEUTRALISE aussi le proxy de l'environnement."""
-        env = {'HTTPS_PROXY': 'http://env.test:3128', 'HTTP_PROXY': 'http://env.test:3128'}
-        with patch.dict(os.environ, env):
-            neutral = base.build_opener('ollama')
-            control = urllib.request.build_opener()
-        # Contre-épreuve : l'ouvreur par défaut d'urllib reprend bien le proxy de l'environnement…
-        self.assertTrue(_explicit_proxies(control), "témoin : l'environnement devrait fuir ici")
-        # … celui d'une source LOCALE, non : `ProxyHandler({})` évince le gestionnaire par défaut.
-        self.assertEqual([], _explicit_proxies(neutral))
+
+def _answer(body, status=200):
+    """A `requests` answer, as `guarded_request` reads it."""
+    import requests
+    response = requests.Response()
+    response.status_code, response._content = status, body
+    return response
 
 
 class _FakeResponse(io.BytesIO):

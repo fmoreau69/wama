@@ -6,7 +6,6 @@ Gestion centralisée des assets réutilisables (voix, images, vidéos, documents
 import json
 import mimetypes
 import logging
-import urllib.error
 from pathlib import Path
 
 from django.contrib.auth.decorators import login_required
@@ -747,8 +746,6 @@ def api_provider_download(request):
         file_bytes = provider.download_bytes(download_url)
     except UrlRefusee as e:
         return JsonResponse({'error': str(e)}, status=403)
-    except urllib.error.HTTPError as e:
-        return JsonResponse({'error': f'Erreur HTTP {e.code} lors du téléchargement'}, status=502)
     except Exception as e:
         return JsonResponse({'error': f'Téléchargement échoué : {e}'}, status=502)
 

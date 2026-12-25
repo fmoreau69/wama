@@ -2,13 +2,11 @@
 (2026-11-06, audit de sécurité) : l'adresse vient du navigateur, et un connecteur à
 `download_domains = ()` (Openverse) acceptait `http://127.0.0.1:…`, dont il rendait le corps.
 """
-import urllib.request
 from unittest import mock
 
 from django.test import SimpleTestCase, TestCase
 
 from wama.common.utils.url_guard import UrlRefusee
-from wama.media_library.providers.base import _CheckedRedirects, build_opener
 
 
 class DownloadGuardTest(SimpleTestCase):
@@ -26,10 +24,14 @@ class DownloadGuardTest(SimpleTestCase):
         opened.assert_not_called()
 
     def test_every_redirect_hop_is_judged_before_being_followed(self):
-        handler = _CheckedRedirects()
-        request = urllib.request.Request('https://example.org/a')
-        with self.assertRaises(UrlRefusee):
-            handler.redirect_request(request, None, 302, 'Found', {}, 'http://192.168.1.10/x')
+        import requests
+        hop = requests.Response()
+        hop.status_code, hop.headers['Location'], hop.raw = 302, 'http://192.168.1.10/x', mock.Mock()
+        with mock.patch('wama.common.utils.url_guard.socket.getaddrinfo',
+                        return_value=[(2, 1, 6, '', ('93.184.216.34', 0))]), \
+                mock.patch('requests.get', return_value=hop) as sent, self.assertRaises(UrlRefusee):
+            self._provider().open_url('https://example.org/a', timeout=1)
+        self.assertEqual(1, sent.call_count, 'the internal address is never asked')
 
     def test_the_allowed_domains_are_judged_on_the_host_not_the_string(self):
         # La règle commune (`url_ingest.host_in`, 2026-11-27) : un domaine nu déclaré ne laisse
@@ -41,11 +43,6 @@ class DownloadGuardTest(SimpleTestCase):
                     'https://evil.net/?h=wikimedia.org'):
             with self.subTest(url=url):
                 self.assertFalse(host_in(url, ('wikimedia.org',)))
-
-    def test_the_connector_opener_carries_the_checked_redirects(self):
-        with mock.patch('wama.common.external_sources.proxies_for', return_value=None):
-            opener = build_opener('openverse')
-        self.assertTrue(any(isinstance(h, _CheckedRedirects) for h in opener.handlers))
 
 
 class DownloadRouteDomainsTest(TestCase):

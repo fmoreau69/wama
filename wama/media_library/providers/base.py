@@ -3,49 +3,13 @@ WAMA Media Library — BaseProvider
 Interface abstraite pour tous les connecteurs de sources media externes.
 """
 
-import urllib.request
+import io
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
 #: User-Agent par défaut (téléchargement). Chaque connecteur garde le sien pour ses recherches :
 #: le proxy est la seule chose que le 2026-09-21 a changée, à dessein.
 USER_AGENT = 'WAMA/1.0 (media library; +https://github.com/wama)'
-
-
-class _CheckedRedirects(urllib.request.HTTPRedirectHandler):
-    """Chaque saut d'une redirection est jugé par la garde de sortie AVANT d'être suivi
-    (`url_guard.verifier_url`) : une adresse publique ne mène pas le serveur sur son réseau
-    interne. Juger l'historique après coup laissait la requête interne partir (audit du
-    2026-11-06)."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        from wama.common.utils.url_guard import verifier_url
-        verifier_url(newurl)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
-def build_opener(source_key: str):
-    """L'ouvreur urllib d'un connecteur, avec le proxy que la PORTÉE de sa source déclare.
-
-    Jusqu'au 2026-09-21, chaque connecteur appelait `urllib.request.urlopen` directement.
-    urllib lit bien `HTTP(S)_PROXY` dans l'environnement, mais IGNORE le réglage Django
-    `WAMA_OUTBOUND_PROXY` que la brique commune honore (`common/utils/http_proxy.py`) : derrière
-    le proxy de l'université, la médiathèque était la seule surface sortante à ne pas le suivre.
-
-    Depuis le 2026-09-22 les connecteurs sont des sources du registre (`external_sources`,
-    famille `media`) : le choix du proxy vient de `proxies_for(<clé>)`, comme pour toute source,
-    au lieu d'être supposé ici. Traduction vers urllib, qui ne parle pas le format `requests` :
-      • `None` (aucun proxy configuré) → AUCUN gestionnaire : urllib garde son comportement ;
-      • des valeurs toutes `None` (portée LOCALE : proxy NEUTRALISÉ) → `ProxyHandler({})` — un
-        dictionnaire à valeurs `None` passé tel quel ferait échouer urllib ;
-      • sinon → les proxies déclarés.
-    """
-    from wama.common.external_sources import proxies_for
-    proxies = proxies_for(source_key)
-    if proxies is None:
-        return urllib.request.build_opener(_CheckedRedirects)
-    real = {scheme: url for scheme, url in proxies.items() if url}
-    return urllib.request.build_opener(urllib.request.ProxyHandler(real), _CheckedRedirects)
 
 
 @dataclass
@@ -120,13 +84,31 @@ class BaseProvider(ABC):
         ...
 
     def open_url(self, url: str, timeout: float, headers: dict | None = None):
-        """TOUTE requête sortante d'un connecteur passe ici — recherche comme téléchargement.
+        """TOUTE requête sortante d'un connecteur passe ici — recherche comme téléchargement — et rend le
+        corps, à lire comme un fichier. Le proxy vient de la portée de la source (`proxies_for`), chaque
+        redirection est jugée avant d'être suivie (`url_guard.guarded_request`).
 
-        Une garde le tient (`tests_providers.py`) : un connecteur qui rappellerait `urlopen`
-        lui-même contournerait de nouveau le proxy, sans la moindre erreur.
-        """
-        req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT, **(headers or {})})
-        return build_opener(self.slug).open(req, timeout=timeout)
+        Plus d'`urllib` depuis le 2026-12-25 : il envoie toujours `Connection: close`, et le proxy de
+        l'établissement coupe alors une réponse sans taille annoncée avant sa fin — « IncompleteRead »
+        sur Openverse à chaque recherche, la même requête entière par `requests`. Une garde le tient
+        (`tests_providers.py`).
+
+        L'erreur ne cite JAMAIS l'adresse : elle porte la clé de l'utilisateur chez Pixabay, Jamendo et
+        Freesound, et celles de `requests` la recopient."""
+        import requests
+        from wama.common.external_sources import get, proxies_for
+        from wama.common.utils.source_client import SourceUnavailable
+        from wama.common.utils.url_guard import guarded_request
+        try:
+            response = guarded_request('GET', url, timeout=timeout, proxies=proxies_for(self.slug),
+                                       headers={'User-Agent': USER_AGENT, **(headers or {})})
+        except requests.RequestException as exc:
+            raise SourceUnavailable(
+                f"{get(self.slug).label} n'a pas répondu ({type(exc).__name__}) — réessayer dans un moment"
+            ) from None
+        if not response.ok:
+            raise SourceUnavailable(f"{get(self.slug).label} a répondu HTTP {response.status_code}")
+        return io.BytesIO(response.content)
 
     def base_url(self) -> str:
         """L'adresse de base de ce connecteur, lue au REGISTRE des sources (sa clé = son slug).
@@ -141,7 +123,7 @@ class BaseProvider(ABC):
 
         L'adresse vient du NAVIGATEUR : elle passe la garde de sortie commune avant tout envoi
         (`url_guard.verifier_url` — bouclage, réseau privé, lien-local refusés), ses redirections
-        aussi (`_CheckedRedirects`). Un connecteur à `download_domains = ()` (Openverse) acceptait
+        aussi (`open_url`). Un connecteur à `download_domains = ()` (Openverse) acceptait
         toute adresse, `http://127.0.0.1:…` compris, et en rendait le corps à l'appelant (audit du
         2026-11-06)."""
         from wama.common.utils.url_guard import verifier_url

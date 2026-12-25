@@ -4,8 +4,9 @@ Sorti de la base des moteurs de recherche (`common/search_engines/base.py`) le 2
 les bases de publications scientifiques (`common/publications/`, ROADMAP §33 marche M1) en ont eu
 besoin à leur tour : deux familles de connecteurs qui lisent une API JSON d'une source déclarée
 n'ont pas à écrire deux fois la même lecture (doctrine « zéro duplication »). Les connecteurs de la
-médiathèque n'y passent pas encore : ils parlent `urllib` (`media_library/providers/base.py`), et
-les porter est un chantier à part.
+médiathèque n'y passent pas encore (`media_library/providers/base.py`) : ils n'en partagent que le
+transport, `requests` par `url_guard.guarded_request` (2026-12-25) ; leur compte de débit est un
+chantier à part.
 
 Ce qui vit ICI, et nulle part dans un connecteur :
   • l'ADRESSE et le PROXY, lus au registre (`external_sources.base_url`, `proxies_for`) — jamais

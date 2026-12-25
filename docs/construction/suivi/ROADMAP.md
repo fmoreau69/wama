@@ -11136,7 +11136,8 @@ D5).
 sources de D4 ; le contrat est `common/publications/base.py`. Pour D5, le plus petit geste que la
 doctrine impose (« zéro duplication ») : la lecture HTTP d'une source déclarée est sortie de la base
 des moteurs de recherche vers `common/utils/source_client.py`, que les deux familles empruntent ; les
-connecteurs de la médiathèque, en `urllib`, n'y sont pas portés.
+connecteurs de la médiathèque n'y sont pas portés — sauf leur transport depuis le 2026-12-25 : `requests`
+par `guarded_request`, `urllib` faisait couper les réponses par le proxy (« IncompleteRead »).
 
 **Ce que LitUbik interroge** (son dépôt public lu le 2026-12-01, `backend/app/services/connectors/`,
 `snowballing/`, `dedup/` — pour les idées, aucun code repris, licence AGPL) :
