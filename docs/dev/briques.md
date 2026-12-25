@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**290 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**291 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -246,7 +246,7 @@ Le registre `IMPORTERS` EST le dispatch ET la source du résolveur SERVEUR « En
 
 - **Domicile** : `wama/filemanager/views.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §S2bis](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : FileManager views - API for file browsing and management.
-- **API publique** (46) :
+- **API publique** (47) :
   - `get_user(request)` — Get current user or anonymous user.
   - `local_folder_allowed(user) -> bool` — Connecter un dossier LOCAL du serveur — en parcourir l'arbre, en lire les fichiers — est
   - `user_temp_path(user, rel_path: str)` — Le chemin ABSOLU et RÉSOLU d'un chemin relatif à `MEDIA_ROOT` qui doit vivre dans le dossier
@@ -257,6 +257,7 @@ Le registre `IMPORTERS` EST le dispatch ET la source du résolveur SERVEUR « En
   - `resolve_mount_path(rel_path, user)` — Resolve a virtual 'mounts/<id>[/subpath]' to an absolute Path.
   - `scan_mount_folder(abs_folder, virtual_prefix)` — Scan a mounted folder and return jstree nodes with virtual paths.
   - `api_children(request)` — Lazy-load children of a specific folder node (called by jstree when expanding).
+  - `api_search(request)` — La recherche du volet dans ce qu'il n'a pas encore lu : la brique commune, celle de l'assistant
   - `api_tree(request)` — Get file tree for jstree.
   - `api_fetch_url(request)` — Une ADRESSE déposée dans le sas (Temp), sans créer de card — téléchargée HORS de la requête,
   - `api_upload(request)` — Upload file(s) to user's temp folder, preserving folder structure if provided.
@@ -358,6 +359,17 @@ Mesure unifiée CPU/RAM/GPU/disque (WSL + hôte Windows) — barre de ressources
 - **API publique** (1) :
   - `class SystemMonitor` — Centralized system resource monitor.
 
+### Mémoire d'une page
+
+Une lecture répétée à l'identique pendant une requête GET n'est faite qu'une fois : `@memo_per_page` sur le LECTEUR, à son domicile, aucun appelant ne change ; `file_exists` pour un fichier vu. Ouverte et fermée avec la requête (`RequestMemoMiddleware`), jamais par une écriture ni une tâche : rien à invalider. Ce n'est PAS un cache (2026-12-25, une file repose les mêmes questions card par card)
+
+- **Domicile** : `wama/common/utils/request_memo.py` · **doc** : [docs/construction/ui/WAMA_VOLETS.md](../construction/ui/WAMA_VOLETS.md)
+- **Module** : Mémoire d'UNE PAGE : une lecture répétée à l'identique pendant une requête GET n'est faite qu'une fois.
+- **API publique** (3) :
+  - `page_memo()` — Ouvre la mémoire d'une page ; une page dans la page garde la première.
+  - `memo_per_page(read)` — La réponse de `read`, gardée le temps de la page pour les mêmes arguments. Une exception ne se
+  - `file_exists(path, check=os.path.exists) -> bool` — Le fichier `path` est-il sur le disque ? Une file le demande plusieurs fois par card (sa sortie, son
+
 ### Mémoire GPU
 
 Choisit la stratégie de chargement (plein GPU, déchargement) sur la vue de SON process, garantit la VRAM avant un chargement, la reprend sur les autres modèles, et réessaie après libération sur erreur CUDA
@@ -426,7 +438,7 @@ Avancement d'une tâche Celery HORS file d'items publié dans le cache (F5-proof
 
 ### Retrouver un fichier de l'utilisateur, dossiers connectés compris
 
-Recherche PAR NOM (casse et accents ignorés) dans ce que l'arbre du gestionnaire montre — temporaires, entrées et sorties de chaque app LUES à `_app_folders_config`, dossiers connectés résolus par `resolve_mount_path` : aucune liste de dossiers. Bornée par racine (temps, entrées) et une racine tronquée est DITE (`incomplete`). Porte aussi `mounted_file` : `designate` et les outils acceptent `mounts/…`, COPIÉ à l'entrée d'une app, jamais déplacé (2026-10-11, outil `find_user_files`). Le MÊME périmètre se LIT : `locations` nomme les dossiers de l'arbre, `list_folder` en lit un par le même parcours borné (2026-11-16, outil `list_user_files`). L'ancienne route de recherche du gestionnaire (`api_search`, 25 dossiers écrits à la main, sans les dossiers connectés), sans appelant — la page filtre son arbre —, est retirée le 2026-12-16 (R306)
+Recherche PAR NOM (casse et accents ignorés) dans ce que l'arbre du gestionnaire montre — temporaires, entrées et sorties de chaque app LUES à `_app_folders_config`, dossiers connectés résolus par `resolve_mount_path` : aucune liste de dossiers. Bornée par racine (temps, entrées) et une racine tronquée est DITE (`incomplete`). Porte aussi `mounted_file` : `designate` et les outils acceptent `mounts/…`, COPIÉ à l'entrée d'une app, jamais déplacé (2026-10-11, outil `find_user_files`). Le MÊME périmètre se LIT : `locations` nomme les dossiers de l'arbre, `list_folder` en lit un par le même parcours borné (2026-11-16, outil `list_user_files`). L'ancienne route de recherche du gestionnaire (`api_search`, 25 dossiers écrits à la main, sans les dossiers connectés), sans appelant — la page filtre son arbre —, est retirée le 2026-12-16 (R306) ; le nom sert de nouveau depuis le 2026-12-25, sur ce mécanisme : la recherche du volet y demande ce que l'arbre n'a pas ouvert
 
 - **Domicile** : `wama/common/services/user_files.py` · **doc** : [docs/construction/exploitation/MEDIA_STORAGE_TIERING.md](../construction/exploitation/MEDIA_STORAGE_TIERING.md)
 - **Module** : Retrouver un fichier de l'utilisateur PAR SON NOM, partout où le gestionnaire de fichiers le montre — dossier temporaire, entrées et sorties de chaque app, dossiers CONNECTÉS (locaux, réseau, nuage).
@@ -446,7 +458,7 @@ Enchaînement commun des tâches Celery d'item : gardes, progress, statuts, ETA.
 
 - **Domicile** : `wama/common/utils/task_skeleton.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Squelette COMMUN des tâches Celery d'item (brique F5 — marche A2 de la route §10.3).
-- **API publique** (15) :
+- **API publique** (16) :
   - `class LaunchSuperseded(BaseException)` — Le lancement n'est plus celui de l'élément : l'utilisateur l'a ARRÊTÉ (⏹ — l'élément n'est
   - `set_console_domain(app_id: str, item) -> None` — Les lignes de console de la tâche en cours portent le domaine de son élément ('' pour une app
   - `class TaskContext` — Poignées offertes à la glu : progress + console. `progress_fn` permet à une app de
@@ -460,6 +472,7 @@ Enchaînement commun des tâches Celery d'item : gardes, progress, statuts, ETA.
   - `launch_model_key(model_key, card, app_id: str='')` — La clé que le résolveur DÉCLARÉ par l'app (`run_item_task(model_key=…)` : une chaîne, ou un
   - `launch_fact(app_id: str, card, name: str, draw, launch: str=None)` — Ce que le lancement OUVERT de `card` a retenu sous `name` ; sinon `draw()`, retenu pour lui
   - `queue_of(spec, gpu: bool=None) -> str | None` — La FILE Celery où se joue ce process : la file GPU pour un process qui sollicite la carte
+  - `send_options(item, process: str='') -> dict` — Les options d'ENVOI de la tâche d'une card (▶, lot, étape) : le palier de son compte
   - `model_vram_need(model_key)` — Le besoin VRAM que le squelette retiendra pour `model_key` (`_vram_need`, sans élément ni
   - `run_item_task(task, *, app_id: str, model, item_id: int, process=None, vram_needed=None, model_key=None, error_field: str='error_message', notify_label: str=No…` — Exécute la glu `process` dans le squelette conventionnel. Voir le contrat en tête de
 
@@ -469,7 +482,7 @@ Registre déclaratif de scénarios + runner sérialisé VRAM-aware (wired/ui/con
 
 - **Domicile** : `wama/common/services/nightly_tests.py` · **doc** : [docs/construction/suivi/PROJECT_STATUS.md §Tests fonctionnels nocturnes](../construction/suivi/PROJECT_STATUS.md)
 - **Module** : Charpente des tests fonctionnels nocturnes de WAMA. ============================================================================
-- **API publique** (24) :
+- **API publique** (25) :
   - `class SkipScenario(Exception)` — Levée par un `run` quand une dépendance est absente (modèle/lib non installé) :
   - `class Scenario` — Un test fonctionnel déclaratif. `run(ctx) -> (ok: bool, detail: str)` ; peut lever.
   - `class ScenarioResult`
@@ -483,6 +496,7 @@ Registre déclaratif de scénarios + runner sérialisé VRAM-aware (wired/ui/con
   - `is_test_account(user) -> bool` — Un compte de TEST déclaré (`TEST_USERNAMES`) : ce qu'il exécute ne MESURE pas la machine.
   - `tester_ids() -> set` — Les clés des comptes de TEST déclarés (`TEST_USERNAMES`) — la borne de tout nettoyage automatique :
   - `sweep_test_witnesses() -> int` — Efface les FICHIERS témoins restés dans les dossiers média des comptes de TEST.
+  - `witness_leftovers(now=None) -> dict` — Ce que des scénarios INTERROMPUS ont laissé en base — un RELEVÉ, qui n'efface rien (2026-12-25,
   - `free_vram() -> None` — Téardown VRAM best-effort entre scénarios (réutilise le cleaner du model_manager).
   - `scenario_domain(sc: Scenario) -> str` — Le domaine que nomme l'id d'un scénario (`enhancer.audio.preview` → `audio`,
   - `former_scenario_id(sc: Scenario) -> str` — L'id qu'un scénario portait avant l'étape ⑥ (`ROUTE §10.6 4.5` D4, 2026-12-15) : la page du
@@ -512,7 +526,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
 
 - **Domicile** : `wama/common/utils/auto_model.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Auto-sélection de modèle — brique COMMUNE (valeur « auto » d'un select de modèle).
-- **API publique** (41) :
+- **API publique** (42) :
   - `read_quality_intent(value) -> int` — Valeur 0-100 SÛRE depuis un POST/JSON : bornée, défaut équilibré, ne lève jamais.
   - `posted_quality_intent(source)` — Curseur POSTÉ (POST ou dict JSON) → entier borné, ou **None** s'il n'est pas posté ou
   - `preset_key_for_intent(intent) -> str` — La POSITION NOMMÉE la plus proche d'une valeur de curseur (`QUALITY_PRESETS` du sélecteur :
@@ -529,6 +543,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
   - `declared_detector(app_id: str, name: str=None) -> str` — Le détecteur de famille DÉCLARÉ au schéma de `app_id` (`options_resolution.detected_by`) — du
   - `detected_family(app_id: str, item, ctx, name: str=None) -> str` — La famille que le DÉTECTEUR déclaré reconnaît sur l'élément, quand son champ de famille est
   - `launch_family(app_id: str, item, ctx, detect: bool=True, name: str=None) -> str` — La famille de CE lancement : celle que l'élément déclare (le champ de `benchmark_family`),
+  - `awaits_detection(app_id: str, name: str, item) -> bool` — « auto » attend-il un DÉTECTEUR (`detected_by`) pour ce select — la famille de l'élément est
   - `declared_resolution(app_id: str, name: str=None) -> dict` — Les affinages du tirage « auto » DÉCLARÉS au schéma de `app_id` (`options_resolution`),
   - `forecast_is_silent(auto, task, needs=None, family=None) -> bool` — La prévision sous le select se TAIT-elle ? Elle doit dire vrai ou se taire : elle se tait pour
   - `read_needs(text: str) -> dict` — `needs` tel que le navigateur le transmet (`scale:4,autre:x`) → `{capacité: valeur}`.
@@ -1417,8 +1432,9 @@ Middleware : telecharge/supprime/relance lus de resolver_match — zéro ligne p
 
 - **Domicile** : `wama/common/middleware.py` · **doc** : [docs/construction/ia/WAMA_MEMORY.md §7bis](../construction/ia/WAMA_MEMORY.md)
 - **Module** : Captation GÉNÉRIQUE des gestes utilisateur vers `RunOutcome`. Doc : `WAMA_MEMORY.md §7bis`.
-- **API publique** (4) :
+- **API publique** (5) :
   - `app_of(match) -> str` — L'app d'une route résolue, sous le nom que connaissent les registres (`DetailRegistry`).
+  - `class RequestMemoMiddleware` — Une page qui se LIT ne pose pas deux fois la même question à la base (`utils/request_memo`,
   - `class SecureCookiesOnHttpsMiddleware` — Tout cookie émis pour une requête venue en https ne repartira qu'en https.
   - `class SettingsRefusedMiddleware` — Des réglages que le schéma ne peut pas appliquer (`param_schema.SettingsRefused`) : 400, avec
   - `class RunOutcomeCaptureMiddleware` — Enregistre telecharge / supprime / relance depuis les routes de file, sans code par app.
@@ -1653,7 +1669,7 @@ Un serveur MCP écrit par un tiers : DÉCLARÉ au registre des sources externes 
 
 - **Domicile** : `wama/common/services/mcp_external.py` · **doc** : [docs/construction/suivi/ROADMAP.md §8d](../construction/suivi/ROADMAP.md)
 - **Module** : L'assistant, client MCP de programmes EXTERNES (Blender…) — `ROADMAP §8d` Phase 3 étape 5, l'autre moitié ; demande de Fabien du 2026-12-24 : « que WAMA puisse se connecter à des outils via MCP ».
-- **API publique** (17) :
+- **API publique** (22) :
   - `servers() -> list` — Les serveurs MCP externes, déclarés ou ajoutés, CONFIGURÉS sur cette instance.
   - `is_external_tool(name: str) -> bool`
   - `allowed(user) -> bool`
@@ -1663,8 +1679,13 @@ Un serveur MCP écrit par un tiers : DÉCLARÉ au registre des sources externes 
   - `list_tools(source: str, refresh: bool=False) -> tuple` — `(outils, erreur)` d'un serveur : ce qu'en dit `_described`, plus `read_only`. La liste est gardée
   - `tools_for(user) -> tuple` — `(outils, serveurs injoignables)` que l'assistant peut ANNONCER à `user` — vide pour qui n'est
   - `tools_block(tools: list, down: list=()) -> str` — Le bloc du prompt, même forme que `tool_api.build_tools_list`.
-  - `needs_approval(user, name: str) -> bool` — L'utilisateur doit-il donner son accord ? Un outil inconnu ou interdit au compte n'attend rien :
+  - `program_of(name: str) -> str` — La clé du programme dont `name` est un outil, '' sinon.
+  - `code_risks(source, code) -> list` — Ce que le code Python `code`, envoyé au programme `source`, ferait de RISQUÉ — [] : rien, il peut
+  - `approvals_mode(user) -> str` — Le réglage « Accords » de l'assistant (`assistant.params`, 2026-12-25) : 'auto' ou 'always'.
+  - `approval_reasons(user, name: str, arguments=None) -> list` — POURQUOI cet appel attend l'accord de l'utilisateur — [] : il part sans. LE MODE AUTO des accords
+  - `needs_approval(user, name: str, arguments=None) -> bool` — L'utilisateur doit-il donner son accord ? (`approval_reasons`) Un outil inconnu ou interdit au
   - `look_after(user, steps: list, pictures_for=lambda: None) -> list` — Les VUES prises après les actions accordées de `steps` : une par programme touché dont la source
+  - `view_after(user, name: str, result: dict, pictures: list | None) -> dict` — Le résultat d'une action partie SANS accord (mode auto, `approval_reasons`) complété de la vue de son
   - `call_tool(user, name: str, arguments, approved: bool=False, pictures: list | None=None) -> dict` — Appelle UN outil externe et rend son résultat comme `execute_tool` (un dict ; une erreur porte
   - `probe(source: str) -> dict` — La sonde de la page « Sources externes » : le serveur s'ouvre-t-il, et quels outils annonce-t-il ?
   - `reported_tools(source, report: dict | None) -> list` — Les outils de `source` d'après le dernier relevé de la page (`external_sources.last_report`), avec
@@ -1859,7 +1880,7 @@ Rôles wama-dev-ai (librarian, model, scout, integrator, codegen) et bac à sabl
 
 - **Domicile** : `wama/common/services/dev_tools.py` · **doc** : [docs/construction/suivi/ROADMAP.md §8d](../construction/suivi/ROADMAP.md)
 - **Module** : Outils de DÉVELOPPEMENT de WAMA — la surface du serveur MCP « wama-dev » (ROADMAP §8d Phase 3, étape 3).
-- **API publique** (34) :
+- **API publique** (35) :
   - `class DevToolError(ValueError)` — Refus LISIBLE — rendu comme `{'error': …}`, jamais comme une trace.
   - `base_dir() -> Path`
   - `jobs_dir() -> Path`
@@ -1880,6 +1901,7 @@ Rôles wama-dev-ai (librarian, model, scout, integrator, codegen) et bac à sabl
   - `start_job_watcher() -> None` — Le veilleur des fins de tâche, dans le process du serveur de développement — celui qui
   - `dev_run_role(user, role: str, args: dict=None, provider: str='', model: str='') -> dict` — Lance un rôle wama-dev-ai en tâche de fond ; il écrit une PROPOSITION en attente de validation, n'applique rien.
   - `task_output_plan(data: dict) -> dict` — Ce que `run_task.py --apply` ferait de la sortie `data` du rôle `task` : les fichiers que
+  - `decide_task_output(user, name: str, accept: bool) -> dict` — Le geste de la supervision sur une proposition du rôle `task` (`ROLES['task']['decides']`) :
   - `catalog_argument(value: str) -> dict` — La clé de catalogue qu'un rôle reçoit, EXACTE : `{key, note?, remaining?}`, ou un refus
   - `dev_sandbox(user, action: str, app: str='', target: str='', manifest: str='', confirm: bool=False) -> dict` — Bac à sable d'apps en tâche de fond : create, substitute, revert, remove, list — l'app d'origine n'est jamais modifiée.
   - `dev_regen_check(user, app: str) -> dict` — Harnais de régénération d'une app (app_regen_check) en tâche de fond — refusé sur dev/main par sa propre garde.
@@ -2275,7 +2297,7 @@ Route unique vers les LLM (tiers déclaratifs, sélection catalogue, Ollama loca
 
 - **Domicile** : `wama/common/utils/llm_utils.py`
 - **Module** : WAMA Common — LLM utilities Shared Ollama client for use in Celery workers (transcriber, describer, ...).
-- **API publique** (36) :
+- **API publique** (37) :
   - `get_describer_model(content_type: str, output_style: str) -> str` — Return the Ollama model name to use for a given (content_type, output_style) pair.
   - `designated_local_model(key: str, role: str='langage', owner: str='Cette application') -> str` — Le nom Ollama d'une clé `ollama:<nom>` ; `ValueError` pour toute autre source.
   - `card_llm(key: str, auto=None, owner: str='Cette application', *, app_id: str=None, field: str='llm_model')` — `(nom, fournisseur)` du modèle de langage qu'une card demande : sous « auto », `auto()`
@@ -2297,6 +2319,7 @@ Route unique vers les LLM (tiers déclaratifs, sélection catalogue, Ollama loca
   - `provider_error_text(label: str, model: str, exc) -> str` — L'échec d'un fournisseur distant DIT à l'utilisateur : qui, quoi, que faire (2026-10-30,
   - `note_provider_failure(provider: str, exc, wait_s: float, scope, model: str='') -> None` — Note le fournisseur saturé quand l'échec le dit (`provider_saturation`) — le tirage
   - `llm_chat(messages: list, model: str=None, provider: str=None, num_predict: int=2048, num_ctx: Optional[int]=None, think: bool=True, timeout: float=180.0, api_k…` — Unified LLM chat function — provider-agnostic entry point.
+  - `image_to_b64(image_path: str, max_side: int=0) -> str` — Une image du disque, encodée en base64 pour un appel de modèle. `max_side` : son plus grand
   - `with_image_parts(messages: list) -> list` — Les messages au format d'un fournisseur DISTANT : les images d'un message (`images`, la clé
   - `tool_call_text(name: str, arguments) -> str` — Un appel d'outil NATIF (nom + arguments JSON du fournisseur) rendu dans la forme texte de
   - `chat_with_catalog_model(catalog_key: str, messages: list, *, user=None, num_predict: Optional[int]=None, think: Optional[bool]=None, timeout: Optional[float]=N…` — Un appel LLM désigné par une CLÉ DE CATALOGUE (`ollama:qwen3.8:latest`,
@@ -2648,9 +2671,11 @@ Posture et domaine de l'assistant (science, design, dev) + rappel du contexte de
 
 - **Domicile** : `wama/common/utils/assistant_skills.py` · **doc** : [docs/construction/suivi/ROADMAP.md §19.7](../construction/suivi/ROADMAP.md)
 - **Module** : Skills de RÔLE de l'assistant — qui il est, ce qu'il sait, comment il répond.
-- **API publique** (6) :
+- **API publique** (8) :
   - `class AssistantDomain` — Un domaine d'intervention de l'assistant.
   - `resolve_domain(key: str=None) -> AssistantDomain` — Domaine déclaré, ou le domaine par défaut si la clé est inconnue (fail-safe).
+  - `program_competences(program: str) -> tuple` — Les compétences d'un programme externe (`AssistantDomain.program`), son socle en premier.
+  - `program_announcement(program: str, label: str) -> str` — La ligne qui accompagne les outils d'un programme : ses compétences, et quand les charger — ''
   - `role_instructions(key: str=None) -> str` — Texte du skill de rôle pour ce domaine — '' si le fichier est absent.
   - `competences_announcement(sauf: str=None) -> str` — Ligne d'annonce injectée au prompt système : quelles compétences existent, et comment
   - `laboratory_context(user, question: str, key: str=None) -> str` — Extraits du corpus du laboratoire pertinents pour la question — '' si rien.
@@ -3565,7 +3590,7 @@ Les vues `start`, `start_all` et `clear_all` d'une app — `make_item_views` (20
 
 ### Cards dérivées — la FAMILLE d'une card (une card → N cards sous elle)
 
-Les résultats d'un process deviennent des cards (2026-11-12, demande de Fabien : séparer l'audio d'une card du composer en pistes, chacune une card, pour transcrire un instrument seul). Depuis le 2026-11-23 (décision du 19/11) les cards dérivées d'une card vivent dans un lot à elles (`family_lot`), que la file range SOUS elle (`batch_common.nest_derived_lots`, `_queue_entry.html`) — un lot comme un autre, dont ▶, ⚙, réaligner, ZIP et étapes portent sur les seules dérivées ; nommées par ce qu'elles sont de leur source (`card_label_of`, `derived_label`). À TOUTE PROFONDEUR depuis le 2026-11-24 : la source peut être seule, la fille d'un lot, ou elle-même dérivée (un film, ses séquences, leurs plans) ; les scripts lisent les filles d'un lot par UN lecteur qui laisse les lots rangés dessous (`WamaQueueActions.ownCards`), et ouvrir un lot rangé ne referme pas celui qui le contient (`WamaQueue.pilesToClose`). Réflexion d'ensemble sur le temps et l'imbrication : `ROUTE §10.7`. Copie des réglages sans les résultats (`duplicate_instance`), lien card → card (`DerivedCardMixin` : `derived_from`, `derived_role`, qui fait l'identité — une relance REMPLACE l'entrée des cards existantes), provenance du fichier (`input_provenance`, kind `app`). Une card dérivée ne se lance pas seule. Les familles d'avant : `manage.py split_family_lots`. 1ᵉʳ consommateur : le process `separate` du composer
+Les résultats d'un process deviennent des cards (2026-11-12, demande de Fabien : séparer l'audio d'une card du composer en pistes, chacune une card, pour transcrire un instrument seul). Depuis le 2026-11-23 (décision du 19/11) les cards dérivées d'une card vivent dans un lot à elles (`family_lot`), que la file range SOUS elle (`batch_common.nest_derived_lots`, `_queue_entry.html`) — un lot comme un autre, dont ▶, ⚙, réaligner, ZIP et étapes portent sur les seules dérivées ; nommées par ce qu'elles sont de leur source (`card_label_of`, `derived_label`). À TOUTE PROFONDEUR depuis le 2026-11-24 : la source peut être seule, la fille d'un lot, ou elle-même dérivée (un film, ses séquences, leurs plans) ; les scripts lisent les filles d'un lot par UN lecteur qui laisse les lots rangés dessous (`WamaQueueActions.ownCards`), et ouvrir un lot rangé ne referme pas celui qui le contient (`WamaQueue.pilesToClose`). Nées pendant que la page est ouverte, elles se POSENT EN PLACE sous leur source, sans recharger la page (2026-12-25 : `queue-actions.js::showBornCards` prend leurs lots du rendu serveur de la page, `WamaQueue.initPiles` leur donne repli et accordéon ; le rechargement reste le repli — `ROUTE §10.6`). Réflexion d'ensemble sur le temps et l'imbrication : `ROUTE §10.7`. Copie des réglages sans les résultats (`duplicate_instance`), lien card → card (`DerivedCardMixin` : `derived_from`, `derived_role`, qui fait l'identité — une relance REMPLACE l'entrée des cards existantes), provenance du fichier (`input_provenance`, kind `app`). Une card dérivée ne se lance pas seule. Les familles d'avant : `manage.py split_family_lots`. 1ᵉʳ consommateur : le process `separate` du composer
 
 - **Domicile** : `wama/common/utils/derived_cards.py` · **doc** : [docs/construction/ui/MODES_QUEUE_UX.md](../construction/ui/MODES_QUEUE_UX.md)
 - **Module** : CARDS DÉRIVÉES — les résultats d'une card deviennent des cards, rangées sous elle.
@@ -3958,7 +3983,7 @@ La card, brique COMPOSÉE de sept parts (Entrée, Réglages, Sortie, État, Acti
 
 ### Ajout à la file (mode attache)
 
-Bouton « Ajouter à la file » de la card d'entrée : consigne + réglages du volet + fichier joint ou désigné par port (`appendInput`), URL postée seulement si l'élément la garde (sinon refusée, motif dit), rien n'est lancé (règle des deux temps). Côté serveur : `received_inputs`. Forme d'entrée DÉDUITE de l'obligation des ports (`app_registry.entry_form`, 2026-10-19 — dépôt / attache / mixte), lue par la card v4, le générateur (`views_gen.card_entry`) et `WamaImport({attach: 'card'})`. Adoptée le jour même par imager, avatarizer, composer et synthesizer (leur formulaire maison retiré). `ports: 'card'` (05/10) : les ports relus sur la card v4 à chaque envoi, chacun posté sous son nom — le relevé que le composer et le générateur écrivaient chacun ; lus par la brique de la card (`WamaInputSlots.filePorts`, 2026-10-20), la seule lecture des onglets hors d'elle. GESTE EXPLICITE (Fabien, 2026-11-25) : un dépôt REMPLIT la card v4 de toute app, seuls « Ajouter à la file » et « Lancer » (crée puis ▶, `startCreated`, route `start` de la card) créent ; rendus par la card, actifs quand l'obligation est remplie (`entry_form.needs`, `WamaInputSlots.checkReady`) ; câblés par la page (`data-entry-add="page"`) ou par la voie d'import avec ses réglages d'envoi (`WamaImport`, `data-entry-add="import"`) — progression d'envoi, identifiants tolérants et envoi groupé (`together`) partagés. Le port « En direct » (2026-11-29) : la capture arrêtée REMPLIT la card (`WamaInputSlots.holdLive`), une source à la place du fichier de travail (même groupe de `needs`), postée à SA route par l'ajout — le Speak ne crée plus rien à l'arrêt
+Bouton « Ajouter à la file » de la card d'entrée : consigne + réglages du volet + fichier joint ou désigné par port (`appendInput`), URL postée seulement si l'élément la garde (sinon refusée, motif dit), rien n'est lancé (règle des deux temps). Côté serveur : `received_inputs`. Forme d'entrée DÉDUITE de l'obligation des ports (`app_registry.entry_form`, 2026-10-19 — dépôt / attache / mixte), lue par la card v4, le générateur (`views_gen.card_entry`) et `WamaImport({attach: 'card'})`. Adoptée le jour même par imager, avatarizer, composer et synthesizer (leur formulaire maison retiré). `ports: 'card'` (05/10) : les ports relus sur la card v4 à chaque envoi, chacun posté sous son nom — le relevé que le composer et le générateur écrivaient chacun ; lus par la brique de la card (`WamaInputSlots.filePorts`, 2026-10-20), la seule lecture des onglets hors d'elle. GESTE EXPLICITE (Fabien, 2026-11-25) : un dépôt REMPLIT la card v4 de toute app, seuls « Ajouter à la file » et « Lancer » (crée puis ▶, `startCreated`, route `start` de la card) créent ; rendus par la card, actifs quand l'obligation est remplie (`entry_form.needs`, `WamaInputSlots.checkReady` ; 2026-12-25 : jamais sur une card vide, et une matière dispense de la consigne ; la raison propre à une page passe par `hold`) ; câblés par la page (`data-entry-add="page"`) ou par la voie d'import avec ses réglages d'envoi (`WamaImport`, `data-entry-add="import"`) — progression d'envoi, identifiants tolérants et envoi groupé (`together`) partagés. Le port « En direct » (2026-11-29) : la capture arrêtée REMPLIT la card (`WamaInputSlots.holdLive`), une source à la place du fichier de travail (même groupe de `needs`), postée à SA route par l'ajout — le Speak ne crée plus rien à l'arrêt
 
 - **Domicile** : `wama/common/static/common/js/wama-app-base.js` · **doc** : [docs/construction/ui/CARD_DESIGN.md](../construction/ui/CARD_DESIGN.md)
 
