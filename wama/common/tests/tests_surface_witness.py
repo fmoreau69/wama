@@ -14,6 +14,7 @@ from django.test import TestCase
 from wama.common.services.ui_smoke import (WITNESS_IMAGE_SIZE, WITNESS_OBJECTS, _garde_de_montage,
                                            witness_sample)
 from wama.common.services import ui_smoke_surfaces
+from wama.common.services.nightly_tests import TEST_USERNAME
 from wama.common.services.ui_smoke_surfaces import mount_witness, witness_guard, witness_guards
 from wama.common.surfaces import SURFACES, BrickSlot, Surface, load_all
 
@@ -64,7 +65,8 @@ class WitnessCleanupTest(TestCase):
 
     def setUp(self):
         load_all()
-        self.user = get_user_model().objects.create_user('witness-cleanup', password='x')
+        # A DECLARED test account : since 2026-12-24 a cleanup only sees what a test account created.
+        self.user = get_user_model().objects.create_user(TEST_USERNAME, password='x')
         self.surfaces = ui_smoke_surfaces.witness_surfaces()[0]
 
     def _file_paths(self, item):

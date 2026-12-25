@@ -426,6 +426,7 @@ class PlacementTest(SimpleTestCase):
         with mock.patch.object(nightly_tests, 'get_test_user'), \
                 mock.patch.object(nightly_tests, 'free_vram'), \
                 mock.patch.object(nightly_tests, 'sweep_test_witnesses', return_value=0), \
+                mock.patch.object(nightly_tests, 'witness_leftovers', side_effect=RuntimeError('table')), \
                 mock.patch.object(nightly_tests, 'run_one', side_effect=lambda sc, ctx: ran.append(sc.id)
                                   or seen.update({sc.id: ctx.get('work')})
                                   or nightly_tests.ScenarioResult(
@@ -573,6 +574,7 @@ class PlacementTest(SimpleTestCase):
         with mock.patch.object(nightly_tests, 'get_test_user'), \
                 mock.patch.object(nightly_tests, 'free_vram'), \
                 mock.patch.object(nightly_tests, 'sweep_test_witnesses', return_value=0), \
+                mock.patch.object(nightly_tests, 'witness_leftovers', side_effect=RuntimeError('table')), \
                 mock.patch.object(nightly_tests, 'run_one', side_effect=run_one):
             report = nightly_tests.run_all(
                 [fits, too_long, critical], write=False, deadline=deadline,

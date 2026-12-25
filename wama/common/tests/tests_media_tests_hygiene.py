@@ -218,3 +218,50 @@ class LesTemoinsSeReconnaissentAuNomTest(TestCase):
         finally:
             for p in (notre, autre):
                 p.unlink(missing_ok=True)
+
+    def _asset(self, owner, name, hours=48):
+        """One media library row of `owner`, `hours` old, carrying a file named `name`."""
+        from datetime import timedelta
+        from django.core.files.base import ContentFile
+        from django.utils import timezone
+        from wama.media_library.models import UserAsset
+        row = UserAsset(user=owner, name=name, asset_type='document')
+        row.file.save(name, ContentFile(b'x'), save=True)
+        UserAsset.objects.filter(pk=row.pk).update(created_at=timezone.now() - timedelta(hours=hours))
+        return UserAsset.objects.get(pk=row.pk)
+
+    def _tester(self):
+        from django.contrib.auth import get_user_model
+        from wama.common.services.nightly_tests import TEST_USERNAME
+        return get_user_model().objects.create_user(TEST_USERNAME, password='x')
+
+    def test_the_sweep_never_removes_a_file_a_row_still_carries(self):
+        from wama.common.services.nightly_tests import sweep_test_witnesses
+        row = self._asset(self._tester(), 'wama_temoin_carried.txt')
+        carried = Path(row.file.path)
+        from django.conf import settings
+        orphan = Path(settings.MEDIA_ROOT) / 'users' / str(row.user_id) / 'wama_temoin_orphan.txt'
+        orphan.parent.mkdir(parents=True, exist_ok=True)
+        orphan.write_text('x')
+        sweep_test_witnesses()
+        self.assertTrue(carried.exists(), 'the file leaves with its row, never before it')
+        self.assertFalse(orphan.exists())
+
+    def test_a_leftover_is_a_witness_only_when_every_proof_holds(self):
+        """Belonging to a test account proves nothing : a working copy of a real session and copies of
+        real media lived there on 2026-12-25. Everything short of all the proofs is for a person."""
+        from django.contrib.auth import get_user_model
+        from wama.common.models import ScopedVisibility
+        from wama.common.services.nightly_tests import witness_leftovers
+        tester = self._tester()
+        person = get_user_model().objects.create_user('someone', password='x')
+        proven = self._asset(tester, 'wama_temoin_left.txt')
+        real_media = self._asset(tester, 'holiday.txt')
+        shared = self._asset(tester, 'wama_temoin_shared.txt')
+        type(shared).objects.filter(pk=shared.pk).update(visibility=ScopedVisibility.VIS_PUBLIC)
+        self._asset(tester, 'wama_temoin_running.txt', hours=1)     # a scenario may be playing
+        self._asset(person, 'wama_temoin_theirs.txt')               # not a test account
+        found = witness_leftovers()
+        self.assertEqual([str(proven.pk)], [row['pk'] for row in found['witnesses']])
+        self.assertEqual([str(real_media.pk), str(shared.pk)], [row['pk'] for row in found['to_judge']])
+        self.assertEqual(5, type(proven).objects.count(), 'a listing removes nothing')

@@ -1619,10 +1619,12 @@ moitié du problème**, parce qu'elle raisonne sur des **objets**.
 > l'arriéré — **pas** un `tmp` au sens large : un `tmp_export.csv` nommé par quelqu'un n'est pas à
 > nous et survit (vérifié sur échantillon avant le premier passage).
 
-**Trois bornes cumulatives** — c'est ce qui rend un effacement *automatique* acceptable :
+**Quatre bornes cumulatives** — c'est ce qui rend un effacement *automatique* acceptable :
 1. uniquement les dossiers média des **comptes de test** (liste explicite, les 4 comptes de droits compris) ;
 2. uniquement des fichiers dont le **nom** est celui d'un témoin ;
-3. **jamais un dossier supprimé**, et la récursion ne sort **jamais** de `media/<app>/<uid>/`.
+3. **jamais un dossier supprimé**, et la récursion ne sort **jamais** de `media/<app>/<uid>/` ;
+4. **jamais un fichier qu'une LIGNE porte encore** (2026-12-25) : le balayage laissait des cards
+   pointant sur rien, et pouvait retirer le témoin d'un scénario joué au même moment par une autre session.
 
 Un fichier du compte réel ne peut donc pas être atteint, même par accident.
 
@@ -1632,6 +1634,26 @@ Un fichier du compte réel ne peut donc pas être atteint, même par accident.
 > balayage mentir sur ce qu'il balaie** : il aurait annoncé un travail complet en laissant un
 > dossier entier. Corrigé en `rglob` borné au dossier de l'utilisateur → 16/16, puis **0 résiduel**
 > sur tout `media/`.
+
+**Les LIGNES en base** (question de Fabien, 2026-12-25 : « on supprime dès la fin d'un test, ou à la fin
+d'une campagne ? Il faut tracer les éléments concernés ? Surtout ne pas prendre de risque ») :
+
+| quand | qui | ce qui part |
+|---|---|---|
+| à la fin de CHAQUE scénario | la garde de montage (`ui_smoke`, dans un `finally`) | ce que ce scénario a créé, par ses identifiants |
+| à la fin de la CAMPAGNE | `sweep_test_witnesses` | les fichiers témoins que plus aucune ligne ne porte |
+| à la fin de la CAMPAGNE | `witness_leftovers` | **rien** : il LISTE au rapport (`witness_leftovers`) les lignes qu'un processus tué a laissées |
+
+La TRACE est le NOM du fichier, pas un registre : il survit au processus tué, un registre non. Une ligne
+n'est dite *témoin* que si TOUTES les preuves sont réunies — compte de test déclaré, plus de 24 h, au
+moins un fichier, CHACUN nommé `wama_temoin_…`, ni partagée ni lot. Le reste est « à juger par une
+personne » : **appartenir au compte de test ne prouve rien** — une session du Cam Analyzer, copie de
+travail d'une mesure A/B, lui appartient. Relevé du 2026-12-25 : 12 lignes nommées, vérifiées une à une
+et retirées avec l'accord de Fabien ; il reste 0 témoin prouvé et 62 lignes à juger (juillet à novembre).
+La purge à seuil de durée (`retention.purge_expired_media`) ne remplace pas ce relevé : elle suit l'âge et
+le compte, pas la preuve — et mesurée ce jour-là, elle n'efface rien : aucun compte n'a de durée finie
+(`retention_days_by_user()` vide), les huit comptes de test compris. ⏳ Effacer d'office, en fin de campagne, les seules lignes prouvées : décision de Fabien.
+Gardes : `tests_media_tests_hygiene.LesTemoinsSeReconnaissentAuNomTest`.
 
 ---
 

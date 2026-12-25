@@ -416,10 +416,13 @@ def sweep_test_witnesses() -> int:
     compte de test, invisibles de toute mesure. D'où ce second filet, qui travaille sur le
     DISQUE et non sur la base.
 
-    Trois bornes, cumulatives — c'est ce qui rend un balayage automatique acceptable :
+    Quatre bornes, cumulatives — c'est ce qui rend un balayage automatique acceptable :
       1. uniquement les dossiers média des comptes de TEST (`TEST_USERNAMES`) ;
       2. uniquement des fichiers dont le NOM est celui d'un témoin (`_MOTIF_TEMOIN`) ;
-      3. jamais de dossier supprimé, et la récursion ne sort JAMAIS de `media/<app>/<uid>/`.
+      3. jamais de dossier supprimé, et la récursion ne sort JAMAIS de `media/<app>/<uid>/` ;
+      4. jamais un fichier qu'une LIGNE porte encore (2026-12-25) : le balayage laissait des cards
+         pointant sur rien, et pouvait retirer le témoin d'un scénario joué au même moment par une
+         autre session. Le fichier part avec sa ligne ; celles qui restent, `witness_leftovers` les dit.
     Un fichier du compte réel de Fabien ne peut donc pas être atteint, même par accident.
 
     ⚠ La récursion n'est pas du zèle : une profondeur FIXE (`*/<uid>/*/*`) laissait 16 témoins
@@ -428,9 +431,11 @@ def sweep_test_witnesses() -> int:
     """
     from pathlib import Path
     from django.conf import settings
+    from wama.common.utils.file_references import referenced_paths
 
     ids = sorted(tester_ids())
     racine = Path(settings.MEDIA_ROOT)
+    carried = referenced_paths(excluded=())
     n = 0
     for uid in ids:
         for dossier in racine.glob(f'*/{uid}'):
@@ -438,6 +443,8 @@ def sweep_test_witnesses() -> int:
                 continue
             for chemin in dossier.rglob('*'):
                 if not (chemin.is_file() and _MOTIF_TEMOIN.match(chemin.name)):
+                    continue
+                if chemin.relative_to(racine).as_posix() in carried:
                     continue
                 try:
                     chemin.unlink()
@@ -457,6 +464,55 @@ def sweep_test_witnesses() -> int:
         except OSError as exc:                               # pragma: no cover
             logger.debug("[nightly] témoin temporaire non effacé %s (%s)", chemin, exc)
     return n
+
+
+#: En deçà, une ligne d'un compte de test peut être celle d'un scénario EN COURS (une autre session en
+#: joue de jour) : elle n'est pas encore un reste.
+LEFTOVER_MIN_AGE = timedelta(hours=24)
+
+
+def witness_leftovers(now=None) -> dict:
+    """Ce que des scénarios INTERROMPUS ont laissé en base — un RELEVÉ, qui n'efface rien (2026-12-25,
+    question de Fabien : « surtout ne pas prendre de risque de supprimer des médias involontairement »).
+
+    Un scénario retire à sa fin ce qu'il a créé (`ui_smoke._garde_de_montage`, dans un `finally`) ; un
+    processus TUÉ ne passe pas par là. Le balayage de fin de campagne ne voyait que les fichiers.
+
+    `{'witnesses': [...], 'to_judge': [...]}`, pour les lignes à fichiers des comptes de test déclarés,
+    plus vieilles que `LEFTOVER_MIN_AGE`. Est un TÉMOIN celle qui réunit TOUTES les preuves : elle porte
+    au moins un fichier, CHACUN de ses fichiers est nommé `wama_temoin_…`, elle n'est pas partagée.
+    Tout le reste est `to_judge` (un lot resté VIDE compris) : appartenir au compte de test ne prouve rien — une copie de travail du
+    Cam Analyzer et des copies de vrais médias y vivent (mesuré le 2026-12-25)."""
+    from django.utils import timezone as dj_timezone
+    from wama.common.models import owner_field_of
+    from wama.common.services.sharing import is_shared
+    from wama.common.utils.batch_common import batch_model_for
+    from wama.common.utils.file_references import EXCLUDED_MODELS, card_files, file_field_models
+
+    limit = (now or dj_timezone.now()) - LEFTOVER_MIN_AGE
+    ids, found = tester_ids(), {'witnesses': [], 'to_judge': []}
+    models = [model for model, _fields in file_field_models()]
+    lots = {batch_model_for(model) for model in models}
+    for model in models:
+        names = {f.name: f for f in model._meta.concrete_fields}
+        owner = owner_field_of(model)
+        born = next((n for n, f in names.items() if getattr(f, 'auto_now_add', False)), '')
+        if model._meta.label in EXCLUDED_MODELS or owner not in names or not born:
+            continue
+        try:
+            rows = list(model.objects.filter(**{f'{owner}__in': ids, f'{born}__lt': limit}).order_by('pk'))
+            for row in rows:
+                if model in lots and row.items.exists():
+                    continue                    # un lot part avec sa dernière card : elles le disent
+                files = [rel for _field, rel in card_files(row)]
+                proven = (bool(files) and model not in lots and not is_shared(row)
+                          and all(rel.rsplit('/', 1)[-1].startswith('wama_temoin_') for rel in files))
+                found['witnesses' if proven else 'to_judge'].append({
+                    'model': model._meta.label, 'pk': str(row.pk),
+                    'born': getattr(row, born).isoformat(), 'files': files})
+        except Exception as exc:                # la table d'une jumelle peut manquer : elle se dit
+            logger.warning("[nightly] restes de %s illisibles (%s)", model._meta.label, exc)
+    return found
 
 
 def free_vram() -> None:
@@ -598,6 +654,17 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
 
     report = build_report(results)
     report["witness_files_swept"] = balayes
+    # Ce qu'un scénario interrompu a laissé EN BASE : nommé au rapport, jamais effacé d'ici.
+    # Un relevé illisible se dit : il ne fait jamais perdre le rapport de la campagne.
+    try:
+        left = witness_leftovers()
+    except Exception as exc:
+        logger.warning("[nightly] restes des comptes de test illisibles (%s)", exc)
+        left = {'witnesses': [], 'to_judge': [], 'error': f'{type(exc).__name__}: {exc}'}
+    report["witness_leftovers"] = left
+    if left['witnesses'] or left['to_judge']:
+        logger.info("[nightly] restes des comptes de test : %d témoin(s), %d à juger par une personne",
+                    len(left['witnesses']), len(left['to_judge']))
     if cadence:
         report["cadence"] = cadence
     if planned is not None or deferred_at_run:
