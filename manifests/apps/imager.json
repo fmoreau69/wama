@@ -1871,7 +1871,7 @@
             "group": "modele",
             "help": "",
             "help_fallback": {
-              "auto": "Choisi au lancement selon les notes de traduction : un modèle local, ou distant si votre profil autorise le cloud."
+              "auto": "Choisi au moment de traduire, selon les notes du modèle sur la paire de langues du texte : un modèle local, ou distant si votre profil autorise le cloud."
             },
             "help_html": "",
             "help_source": "imager",
@@ -1893,7 +1893,7 @@
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
-            "options_auto": true,
+            "options_auto": "silent",
             "options_cloud": true,
             "options_from": null,
             "options_group": "",
@@ -2972,7 +2972,7 @@
             "group": "modele",
             "help": "",
             "help_fallback": {
-              "auto": "Choisi au lancement selon les notes de traduction : un modèle local, ou distant si votre profil autorise le cloud."
+              "auto": "Choisi au moment de traduire, selon les notes du modèle sur la paire de langues du texte : un modèle local, ou distant si votre profil autorise le cloud."
             },
             "help_html": "",
             "help_source": "imager",
@@ -2994,7 +2994,7 @@
             "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
-            "options_auto": true,
+            "options_auto": "silent",
             "options_cloud": true,
             "options_from": null,
             "options_group": "",

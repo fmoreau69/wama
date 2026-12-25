@@ -4889,7 +4889,28 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      4 31B garde les 25 autres paires ; sous charge, Qwen 3.8 prend aussi zh-en, it-en et nl-en.
      ⚠ Limites : (a) sous « auto », le modèle qu'un LANCEMENT de card a déjà retenu pour son select
      (`ctx.setting_model`, celui de l'ordonnanceur de lot) prime, et il est tiré sans la paire ; la
-     paire ne sert qu'au tirage fait à la traduction ; (b) une phrase en échec chez le fournisseur
+     paire ne sert qu'au tirage fait à la traduction. ✅ **(a) levée le 2026-12-25** (Fabien : « tout
+     ça est appliqué par cards ? ») par la déclaration qui existait pour ce cas : le select commun du
+     traducteur (`translation_process.translator_param`, Describer et Imager) est `options_auto
+     = "silent"` — un tirage qui dépend de ce que porte chaque élément, ici la langue que l'étape lit
+     dans le texte. `launch_key` le laisse donc à « auto » (`auto_model.py:315-318`), l'étape le tire
+     pour SA paire. Photo sur les 15 dernières cards de chaque app, « auto » : avant, le lancement
+     retenait Gemma 4 31B (20) ou translategemma (9) quelle que soit la langue ; après, « auto »
+     (29/29), tiré à l'étape. La prévision sous le select se tait (elle ne sait pas la langue d'un
+     texte encore à rédiger) ; l'aide le dit. Manifestes d'app (Describer, Imager) : ces seules lignes.
+     Jumelles : `describer_01` régénérée (`app_sandbox substitute … params`, seules ces lignes
+     changent) ; ⏳ `imager_01` NON régénérée — sa régénération emporterait le réglage « Style » en
+     cours dans l'Imager réel, que le modèle de la jumelle ne porte pas : à faire après son commit.
+     Garde : `DefaultTranslatorTest.test_the_translator_of_a_card_waits_for_the_step_that_knows_its_pair`
+     (contre-épreuve rouge : la déclaration remise à `True`), avec la générique
+     `OneDrawPerLaunchTest.test_every_declared_select_is_drawn_at_launch_unless_only_the_call_can_say`.
+     **Où se lit la mesure** : FLORES+ est un BANC (`measures.py:14-15`), comme l'OCR, la détection,
+     l'agrandissement et le code — pas un lot de cards du compte `wama_evaluation`, que seule la
+     transcription déclare (`transcriber/apps.py:148`, `register_evaluation`). Ses notes sont
+     rattachées au MODÈLE (`ResultEvaluation`, `object_id` = sa ligne au catalogue), lues par le
+     tirage, la fiche du modèle et le rapport `/reports/translation/` (`reports.py:54-61`), régénéré
+     après chaque paire. Les distants sont mesurés avec le compte qui porte leurs clés
+     (`ACCOUNT_BOUND`). (b) une phrase en échec chez le fournisseur
      (503, délai) reste dans la note avec 100 % d'erreur (texte vide, chrF 0, `bench.py:1553-1557`) :
      une panne compte comme une traduction ratée — à trancher (refaire les phrases en échec avant de
      ranger, ou les sortir de la note).

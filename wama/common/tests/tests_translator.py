@@ -572,6 +572,37 @@ class DefaultTranslatorTest(SimpleTestCase):
         self.assertEqual(('fr-en', 'fr-en'), (launch.call_args.kwargs['item_group'],
                                               service.call_args.kwargs['pair']))
 
+    def test_the_translator_of_a_card_waits_for_the_step_that_knows_its_pair(self):
+        """2026-12-25 (Fabien : « tout ça est appliqué par cards ? ») : the launch drew the translator
+        select WITHOUT the pair — the language of the text is read by the step — and the step played
+        that draw. Declared `silent` (`translator_param`), « auto » is left to the step, which draws
+        for the pair it read ; for every real card that carries a translator select."""
+        from types import SimpleNamespace
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.sandbox import non_sandbox_apps
+        from wama.common.services import translation_process
+        from wama.common.utils import auto_model
+        from wama.common.utils.detail_registry import DetailRegistry
+        seen = set()
+        for app in sorted(set(non_sandbox_apps(APP_CATALOG)) & set(DetailRegistry.registered_apps())):
+            model = (DetailRegistry.get(app) or {}).get('model')
+            for declared in auto_model.catalog_fields(app):
+                if model is None or (declared.get('options_query') or {}).get('task') != 'translation':
+                    continue
+                field = declared['name']
+                item = model(**{field: 'auto'})
+                with mock.patch.object(auto_model, 'resolve_model_choice', return_value='drawn:plain') as draw:
+                    self.assertEqual('auto', auto_model.launch_key(item, app, field), f'{app}.{field}')
+                    draw.assert_not_called()
+                ctx = SimpleNamespace(app_id=app, setting_model=lambda name, i=item, a=app:
+                                      auto_model.launch_key(i, a, name))
+                with mock.patch.object(auto_model, 'resolve_model_choice', return_value='drawn:pair') as draw:
+                    self.assertEqual('drawn:pair', translation_process.translator_for(
+                        item, ctx, field, pair='en-zh'), f'{app}.{field}')
+                self.assertEqual('en-zh', draw.call_args.kwargs['item_group'], f'{app}.{field}')
+                seen.add(f'{app}.{field}')
+        self.assertEqual({'describer.translation_model', 'imager.translation_model'}, seen)
+
     def test_the_narrow_api_leaves_the_choice_to_the_service(self):
         with mock.patch.object(translator.TranslatorService, 'translate',
                                return_value={'ok': True, 'text': 'Hello'}) as translate, \

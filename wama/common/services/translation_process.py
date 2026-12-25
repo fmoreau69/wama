@@ -39,13 +39,21 @@ def translator_param(**overrides) -> dict:
     d'`auto_model.intent_param`) : les modèles de la tâche `translation` au catalogue, « auto » en
     tête (le tirage du lancement pour le compte, curseur compris), les distants que le profil ouvre.
     Deux process le lisent — la « Traduction » de sortie et la « Consigne » amont ; l'app passe ses
-    `dom_id`, `stales` (le process qui l'emploie) et `help_source`."""
+    `dom_id`, `stales` (le process qui l'emploie) et `help_source`.
+
+    « auto » `silent` (2026-12-25, Fabien : « tout ça est appliqué par cards ? ») : le traducteur se
+    tire pour la PAIRE de langues (`select_model(item_group=)`), et la langue du texte n'est lue
+    qu'à l'étape (`detect_text_language`) — le lancement ne la connaît pas. Tiré au lancement
+    (`launch_key`), il était retenu sans la paire et l'étape jouait ce tirage. Laissé à l'étape,
+    il se tire pour la paire qu'elle a lue ; la prévision sous le select se tait, comme pour tout
+    tirage qui dépend de ce que porte chaque élément (`auto_model.forecast_is_silent`)."""
     base = dict(
         type="select", label="Modèle de traduction", icon="fa-language", chip=True,
         options_source="catalog", options_query={"task": "translation"},
-        options_auto=True, options_cloud=True,
-        help_fallback={"auto": "Choisi au lancement selon les notes de traduction : un "
-                               "modèle local, ou distant si votre profil autorise le cloud."},
+        options_auto="silent", options_cloud=True,
+        help_fallback={"auto": "Choisi au moment de traduire, selon les notes du modèle sur la paire "
+                               "de langues du texte : un modèle local, ou distant si votre profil "
+                               "autorise le cloud."},
     )
     base.update(overrides)
     return base
