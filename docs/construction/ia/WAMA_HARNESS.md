@@ -1301,6 +1301,16 @@ aucune migration, aucun changement de contrat de surface.
 >   écrire un manifeste ou le code de WAMA. Rejoué sur les 12 codes réels : 8 partent seuls (dont 4 qui
 >   DÉPLACENT un objet neuf dans la collection de WAMA), 4 attendent (ils retirent des objets) ; et
 >   39 sondes (les contournements du relecteur compris) attendent toutes.
+> - **les RETRAITS, après une copie (même jour)** — Fabien : *« Wama me demande sans arrêt mon accord. Ce
+>   n'est pas gérable »*. Relevé au fil 79 : trois demandes sur trois pour le seul `.remove`, le modèle
+>   vidant sa propre collection avant de la refaire. WAMA prend une COPIE de la scène avant la première
+>   action qui écrit d'une demande, puis avant chaque code qui retire (`mcp_external.saved_before`,
+>   `mcp_backup` de la source : `save_as_mainfile(copy=True)`, les vingt dernières dans `wama_backups` du
+>   dossier de données de Blender). Un code dont les SEULS risques sont des retraits que cette copie rend
+>   réversibles (`mcp_code_restorable`) part alors seul ; copie manquée (image peinte non enregistrée
+>   comprise), ou tout autre risque, l'accord est demandé. Rejoué sur les 11 codes réels en base : 6
+>   accords avant, 1 après (une erreur de syntaxe). ⏳ Revenir à une copie se fait dans Blender
+>   (Fichier > Ouvrir) : pas de geste dans WAMA ;
 > Gardes : `tests_mcp_client.ExternalProgramsTest` (lecture du code, contournements, déplacement, mode
 > auto et sa vue, « toujours demander », raison montrée), geste navigateur
 > `common.assistant_approvals.ui` (le réglage rendu, enregistré, relu, lu par la règle). ⏳ Un modèle de

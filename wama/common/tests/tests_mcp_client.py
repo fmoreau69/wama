@@ -208,9 +208,11 @@ class DevToolsThroughTheAssistantTest(TestCase):
         self.assertEqual(1, connection.call_count)
 
 
-CODE = "import bpy\nbpy.ops.mesh.primitive_cube_add()\n" + "# ```\n" * 80 + "bpy.data.objects.clear()"
-#: Code that waits for the agreement in auto mode (2026-12-25): it removes an object.
-RISKY = "import bpy\nbpy.data.objects.remove(bpy.data.objects['Cube'])"
+CODE = "import bpy\nbpy.ops.mesh.primitive_cube_add()\n" + "# ```\n" * 80 + "bpy.ops.wm.save_mainfile()"
+#: Code that waits for the agreement in auto mode (2026-12-25): it writes the user's file.
+RISKY = "import bpy\nbpy.ops.wm.save_mainfile()"
+#: Code that removes an object: a copy of the scene makes it reversible.
+REMOVING = "import bpy\nbpy.data.objects.remove(bpy.data.objects['Cube'])"
 #: Code that only builds: it runs at once in auto mode.
 HARMLESS = "import bpy\nbpy.ops.mesh.primitive_cube_add(size=2, location=(0, 0, 1))"
 
@@ -229,7 +231,7 @@ class ExternalProgramsTest(TestCase):
         set_account_tier(cls.dev, 'developpeur')
 
     def setUp(self):
-        self.ran, self.held = [], []
+        self.ran, self.held, self.copies, self.copy_works = [], [], 0, True
         mcp_external._list_cache.clear()
         self.addCleanup(mcp_external._list_cache.clear)
         env = mock.patch.dict(os.environ, {'WAMA_BLENDER_MCP_COMMAND': 'blender-mcp'})
@@ -274,6 +276,10 @@ class ExternalProgramsTest(TestCase):
         @server.tool()
         def execute_blender_code(code: str) -> dict:
             """Runs Python."""
+            if code == external_sources.BLENDER_BACKUP:
+                self.copies += 1
+                return ({'status': 'ok', 'result': {'saved': 'copy.blend'}} if self.copy_works
+                        else {'status': 'error', 'message': 'disk full'})
             self.ran.append(code)
             if code == 'half':
                 return {'status': 'error', 'message': 'must be a dict'}
@@ -330,7 +336,7 @@ class ExternalProgramsTest(TestCase):
         for line in CODE.splitlines():
             self.assertIn(line, asked['response'])
         self.assertIn('````', asked['response'], 'the fence is longer than any run in the code')
-        self.assertIn('accord demandé : touche .clear', asked['response'], 'the agreement says WHY it waits')
+        self.assertIn('accord demandé : touche .save_mainfile', asked['response'], 'the agreement says WHY it waits')
         self._turn('oui')
         self.assertEqual([CODE, 'VIEW_3D'], self.ran, 'the code, then the view the source declares')
 
@@ -340,7 +346,7 @@ class ExternalProgramsTest(TestCase):
         self.assertEqual(3, len(self.held), 'the list, then two calls')
         self.assertEqual(1, len(set(self.held)))
         self._turn('oui', ('get_objects_summary', {}))
-        self.assertEqual(6, len(self.held), 'the agreed action, the view of it, one call')
+        self.assertEqual(7, len(self.held), 'the copy, the agreed action, the view of it, one call')
         self.assertEqual(1, len(set(self.held[3:])))
         self.assertNotIn(None, self.held)
         self.assertIsNone(mcp_external._sessions.get(), 'nothing is held after a turn')
@@ -364,7 +370,7 @@ class ExternalProgramsTest(TestCase):
     def test_the_call_itself_blocks_a_write_nobody_agreed_to(self):
         out = mcp_external.call_tool(self.admin, 'mcp_blender_execute_blender_code', {'code': RISKY})
         self.assertIn('accord', out['error'])
-        self.assertIn('.remove', out['error'], 'the refusal says what it read')
+        self.assertIn('.wm', out['error'], 'the refusal says what it read')
         self.assertEqual([], self.ran)
 
     def test_in_auto_mode_code_that_only_builds_runs_at_once_and_its_view_follows(self):
@@ -384,6 +390,32 @@ class ExternalProgramsTest(TestCase):
         # A setting that cannot be read never takes an agreement away (relecture à neuf).
         with mock.patch.object(assistant_engine, 'assistant_settings', side_effect=RuntimeError('cache')):
             self.assertEqual('always', mcp_external.approvals_mode(self.admin))
+
+    def test_a_removal_leaves_alone_once_the_scene_is_copied(self):
+        """Fabien, 2026-12-25 : « Wama me demande sans arrêt mon accord. Ce n'est pas gérable. » — three
+        requests out of three for a `.remove` of what the assistant had just made. A copy makes it
+        reversible ; without the copy, or for anything it does not undo, WAMA still asks."""
+        self._turn('ajoute', ('execute_blender_code', {'code': HARMLESS}), ('execute_blender_code', {'code': HARMLESS}))
+        self.assertEqual(1, self.copies, 'one copy for the request')
+        self.ran.clear()
+        self._turn('refais les lutins', ('execute_blender_code', {'code': HARMLESS}),
+                   ('execute_blender_code', {'code': REMOVING}))
+        self.assertEqual([HARMLESS, 'VIEW_3D', REMOVING, 'VIEW_3D'], self.ran)
+        self.assertEqual(3, self.copies, 'its own, and a fresh one before what removes')
+        self._turn('que contient la scène ?', ('get_objects_summary', {}))
+        self.assertEqual(3, self.copies, 'reading copies nothing')
+        self.ran.clear()
+        self._turn('retire et enregistre', ('execute_blender_code', {'code': f'{REMOVING}\n{RISKY}'}))
+        self.assertEqual(([], 3), (self.ran, self.copies), 'a file written is not undone by a copy')
+        self.copy_works = False
+        asked = self._turn('refais les lutins', ('execute_blender_code', {'code': REMOVING}))
+        self.assertEqual([], self.ran)
+        self.assertIn('copie impossible : disk full', asked['response'])
+
+    def test_always_ask_asks_for_a_removal_too(self):
+        self._ask_always()
+        self._turn('refais les lutins', ('execute_blender_code', {'code': REMOVING}))
+        self.assertEqual(([], 0), (self.ran, self.copies))
 
     def test_reading_the_code_finds_files_network_code_loading_and_removal(self):
         from wama.common import external_sources as sources

@@ -17,9 +17,10 @@ Work in this order:
 Rules for the code:
 - Put what you create in its own collection, with a readable prefix (`Reindeer_`), and return
   in `result` the names, sizes and lowest points of what you made.
-- Change existing objects in place. Never delete them to rebuild them: build the replacement
-  first, look at it, then ask before removing the old one. Removing waits for the user's
-  agreement, and the user's own edits are kept.
+- Change existing objects in place: colours, lights and sizes never need a rebuild. Remove only
+  what you made yourself, or what the user asked to remove; the user's own edits are kept.
+- WAMA saves a copy of the scene before the first change of each request (`copy_made_before`, in
+  the folder `wama_backups` of Blender's user data). Do not save files yourself.
 - Use the data (`bpy.data`, `bmesh`, object properties) rather than `bpy.ops`, which depends on
   what is selected and on the mode.
 - World positions are out of date after a change until `bpy.context.view_layer.update()`.

@@ -37,6 +37,7 @@ import ast
 import base64
 import builtins
 import contextlib
+import dataclasses
 import functools
 import hashlib
 import json
@@ -94,6 +95,8 @@ VIEW_NEXT_STEP = (
 _list_cache: dict = {}      # (source, liaison, clé) → (expiration monotonic, outils, erreur)
 #: Les sessions ouvertes pendant le tour en cours : `{source: _Session}`, None hors d'un tour.
 _sessions: ContextVar = ContextVar('wama_mcp_sessions', default=None)
+#: Les copies prises pendant le tour (`saved_before`) : `{programme: (code qui retire, (nom, cause d'échec))}`.
+_copies: ContextVar = ContextVar('wama_mcp_copies', default=None)
 
 
 def servers() -> list:
@@ -216,11 +219,12 @@ def turn_sessions():
         yield held
         return
     held = {}
-    token = _sessions.set(held)
+    token, copies = _sessions.set(held), _copies.set({})
     try:
         yield held
     finally:
         _sessions.reset(token)
+        _copies.reset(copies)
         for session in held.values():
             session.close()
 
@@ -622,7 +626,43 @@ def approval_reasons(user, name: str, arguments=None) -> list:
     code_arg = dict(source.mcp_code_args).get(remote)
     if not code_arg:
         return [f"{remote} agit dans le programme, sans lecture de risque déclarée"]
-    return code_risks(source, dict(arguments or {}).get(code_arg))
+    code = dict(arguments or {}).get(code_arg)
+    reasons = code_risks(source, code)
+    if reasons and source.mcp_backup and source.mcp_code_restorable:
+        # Rien d'autre que des retraits qu'une copie rend réversibles ? La même lecture, sans leurs noms.
+        lasting = tuple(n for n in source.mcp_code_risky_names if n not in source.mcp_code_restorable)
+        if not code_risks(dataclasses.replace(source, mcp_code_risky_names=lasting), code):
+            path, error = saved_before(source, removing=code)
+            return [] if path else [*reasons, f"copie impossible : {error}"]
+    return reasons
+
+
+def saved_before(source, removing: str = '') -> tuple:
+    """`(nom du fichier, '')` de la COPIE du travail ouvert dans le programme (`mcp_backup`), prise une fois
+    par demande avant ce qui la changera, et de nouveau avant chaque code qui RETIRE (`removing`) : un tour
+    dure des minutes, l'utilisateur a pu modifier sa scène entre-temps — `('', cause)` si elle n'a pas pu se faire. C'est elle qui rend
+    un retrait réversible (`approval_reasons`)."""
+    from wama.common.services.mcp_client import result_dict
+
+    copies = _copies.get()
+    if copies and source.key in copies and removing in ('', copies[source.key][0]):
+        return copies[source.key][1]
+    remote, args = source.mcp_backup[0], dict(source.mcp_backup[1])
+
+    async def action(session):
+        return await session.call_tool(remote, args)
+    try:
+        said = _own_error(result_dict(_run(source.key, action, CALL_TIMEOUT_S)), read_only=True)
+        inner = said.get('result')
+        path = inner.get('saved') if isinstance(inner, dict) else ''
+        found = (path, '') if path else ('', str(said.get('error') or 'aucun chemin rendu')[-200:])
+    except Exception as exc:
+        found = ('', _reason(exc))
+    if found[1]:
+        logger.warning('[mcp_external] copie avant action impossible pour %s : %s', source.key, found[1])
+    if copies is not None:
+        copies[source.key] = (removing, found)
+    return found
 
 
 def needs_approval(user, name: str, arguments=None) -> bool:
@@ -722,6 +762,7 @@ def view_after(user, name: str, result: dict, pictures: list | None) -> dict:
     return result if seen is None else {**result, 'view_after': {**seen, 'next_step': VIEW_NEXT_STEP}}
 
 
+@one_session_per_turn
 def call_tool(user, name: str, arguments, approved: bool = False, pictures: list | None = None) -> dict:
     """Appelle UN outil externe et rend son résultat comme `execute_tool` (un dict ; une erreur porte
     `error`), jamais d'exception. `approved` : l'utilisateur a donné son accord (`pending_actions`) ;
@@ -739,6 +780,10 @@ def call_tool(user, name: str, arguments, approved: bool = False, pictures: list
     reasons = [] if approved else approval_reasons(user, name, arguments)
     if reasons:
         return {'error': f"{name} : cette action demande l'accord de l'utilisateur ({'; '.join(reasons)})."}
+    source, before = external_sources.get(tool['source']), {}
+    if source.mcp_backup and not tool['read_only']:
+        path, error = saved_before(source)
+        before = {'copy_made_before': path} if path else {'no_copy_made': error}
 
     async def action(session):
         return await session.call_tool(tool['remote_name'], dict(arguments or {}))
@@ -751,7 +796,7 @@ def call_tool(user, name: str, arguments, approved: bool = False, pictures: list
     except Exception as exc:
         return {'error': f"{label} injoignable : {_reason(exc)}"}
     found = [c.data for c in rendered.content or [] if getattr(c, 'type', '') == 'image']
-    return _looked_at(_own_error(result_dict(rendered), tool['read_only']), found, pictures, label)
+    return {**_looked_at(_own_error(result_dict(rendered), tool['read_only']), found, pictures, label), **before}
 
 
 def probe(source: str) -> dict:

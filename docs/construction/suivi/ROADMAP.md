@@ -3124,7 +3124,7 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
      refusé par Albert (429) et la réponse gardée sans rien dire — la bascule du tour joue désormais pour le
      rappel, et sans relais l'utilisateur lit que rien n'a été fait. ⏳ Lutins et décor à refaire.
      ⏳ **Suite acceptée par Fabien (2026-12-25), après cet essai** : une SAUVEGARDE en copie avant chaque
-     demande ; plusieurs VUES par une caméra à part (trois neutres, une en couleur, en une image) ; des CONTRÔLES
+     demande (✅ le jour même, `mcp_backup`, `WAMA_HARNESS §9` chantier 2) ; plusieurs VUES par une caméra à part (trois neutres, une en couleur, en une image) ; des CONTRÔLES
      par script lancés par WAMA et non réécrits par le modèle (objet qui flotte ou s'enfonce, proportions, échelle
      non appliquée, normales) — vues et contrôles partent d'eux-mêmes après l'action, un tour étant borné à huit
      appels d'outils. Écrits en briques communes, pour l'app 3D du §17ter.

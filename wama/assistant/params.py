@@ -97,8 +97,9 @@ PARAMS = [
           choices=APPROVALS_CHOICES, default=APPROVALS_AUTO,
           dom_id={'panel': 'ai-approvals', 'item': 'ai-approvals-modal'}, contexts=SURFACES,
           help="« Auto » : une action dans un programme externe (Blender…) part sans vous demander "
-               "quand son code ne fait que construire dans la scène ; elle attend votre accord "
-               "s'il touche aux fichiers, au réseau ou retire quelque chose. Installer, supprimer, "
+               "quand son code ne fait que construire dans la scène, ou y retirer quelque chose après "
+               "une copie de la scène ; elle attend votre accord s'il touche aux fichiers, au réseau, "
+               "ou si la copie n'a pas pu se faire. Installer, supprimer, "
                "partager ou modifier le code de WAMA vous est toujours demandé."),
     # L'ARBITRE d'un council (2026-10-29, décision de Fabien : « Claude par l'abonnement en
     # arbitre ») — le geste commun du sélecteur de modèle : « auto » tire au curseur Qualité hors

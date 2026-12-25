@@ -448,6 +448,13 @@ class ExternalSource:
     #: et sur une collection nommée sans appel (Blender : `unlink` puis `link`, l'objet change de collection ;
     #: resserré à la seconde relecture à neuf). Mesuré le 2026-12-25 : quatre des douze codes de la veille.
     mcp_code_moves: tuple = ()
+    #: … la COPIE du travail ouvert, prise par WAMA une fois par demande avant la première action qui écrit :
+    #: `(outil, ((argument, valeur), …))`, qui rend `{'saved': <nom du fichier>}` — le nom seul : le chemin
+    #: porte le nom du compte, et le résultat va au modèle, parfois distant (2026-12-25, accord de Fabien).
+    mcp_backup: tuple = ()
+    #: … ceux des noms risqués qu'une copie rend RÉVERSIBLES (retirer un objet) : la copie faite, ils
+    #: n'attendent plus l'accord en mode auto ; sans elle, ils l'attendent.
+    mcp_code_restorable: tuple = ()
     #: Serveur MCP AJOUTÉ par un administrateur (`added_mcp_servers`) : les outils qu'il a validés comme
     #: de simples lectures — `((nom, empreinte), …)`. Tout autre demande l'accord, quoi que le serveur
     #: annonce. None = serveur déclaré ici, lu dans sa source : son annonce vaut, sauf `mcp_ask_first`.
@@ -516,6 +523,24 @@ class ExternalSource:
 
 
 #: ⚠ ORDRE : par famille, pour la lecture. Aucun code ne dépend de l'ordre.
+#: La copie de la scène de Blender (`mcp_backup`) : à part, le fichier ouvert ne change pas ; les vingt
+#: dernières sont gardées dans le dossier de données de Blender. Une image peinte et non enregistrée n'y
+#: serait pas : la copie est alors refusée. Éprouvé sur Blender 5.3 (2026-12-25), 0,1 s.
+BLENDER_BACKUP = '''\
+import bpy, datetime, pathlib
+if any(i.is_dirty for i in bpy.data.images):
+    raise RuntimeError('a painted image is not saved: the copy would miss it')
+folder = pathlib.Path(bpy.utils.user_resource('DATAFILES', path='wama_backups', create=True))
+stem = pathlib.Path(bpy.data.filepath).stem or 'untitled'
+path = folder / f'wama_{datetime.datetime.now():%Y%m%d_%H%M%S_%f}_{stem}.blend'
+bpy.ops.wm.save_as_mainfile(filepath=str(path), copy=True, compress=True)
+if not path.is_file() or not path.stat().st_size:
+    raise RuntimeError('the copy was not written')
+for old in sorted(folder.glob('wama_*.blend'))[:-20]:
+    old.unlink()
+result = {'saved': path.name}
+'''
+
 SOURCES: tuple[ExternalSource, ...] = (
     # ── Services LOCAUX ─────────────────────────────────────────────────────────────────
     ExternalSource(
@@ -625,6 +650,10 @@ SOURCES: tuple[ExternalSource, ...] = (
             'anim', 'view3d', 'rigidbody', 'geometry')),),
         mcp_code_moves=(('unlink', 'link'),),
         mcp_view=('get_screenshot_of_area_as_image', (('area_ui_type', 'VIEW_3D'),)),
+        # Fabien, 2026-12-25 : « Wama me demande sans arrêt mon accord. Ce n'est pas gérable » — trois
+        # demandes sur trois pour un `.remove` de ce que l'assistant venait de créer.
+        mcp_backup=('execute_blender_code', (('code', BLENDER_BACKUP),)),
+        mcp_code_restorable=('*remove*', '*delete*', '*clear*', '*dissolve*', 'unlink', 'join', 'pop'),
         mcp_note="its interface may be in French or any other language, and node names are translated "
                  "with it: find a shader node by its `type` ('BSDF_PRINCIPLED'), never by its name, and "
                  "raise an error when something is missing instead of skipping it",

@@ -1932,7 +1932,8 @@ MECHANISMS = (
               "seul quand `code_risks` — lecture AST par LISTE BLANCHE, comme `source_safety` — n'y "
               "relève rien : constructions et noms en liste blanche (types de nœuds, intégrées pures, "
               "aucune liaison d'une intégrée ni d'attribut d'introspection), modules et espaces d'appels "
-              "déclarés (`mcp_code_gates`), aucun nom risqué hors d'un déplacement déclaré",
+              "déclarés (`mcp_code_gates`), aucun nom risqué hors d'un déplacement déclaré ou d'un retrait "
+              "qu'une COPIE prise avant l'action rend réversible (`saved_before`, `mcp_backup`)",
               'wama/common/services/mcp_external.py',
               'docs/construction/suivi/ROADMAP.md §8d',
               annexes=('wama/common/mcp_views.py', 'wama/common/services/ui_smoke_mcp.py')),
