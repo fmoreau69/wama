@@ -55,8 +55,40 @@ def paired_rate_difference(items: Iterable[Sequence[float]], *, draws: int = BOO
     return low, high
 
 
+#: Écart, en ERREURS TYPES de la différence (approximation linéaire des deux taux de corpus), au-delà
+#: duquel l'intervalle du bootstrap ne peut pas contenir 0 : la différence se dit sans tirer
+#: (2026-12-25, revérification du tirage de traduction : 1 000 tirages sur des dizaines de milliers de
+#: phrases coûtaient plusieurs secondes PAR PAIRE de modèles, à chaque tirage). La marge est huit fois
+#: l'erreur type quand l'intervalle à 95 % en vaut environ deux : le verdict ne change pas ; seuls les
+#: écarts proches, ceux qui comptent, passent par le bootstrap.
+SCREEN_SIGMAS = 8.0
+
+
+def _linear_difference(rows) -> Tuple[float, float]:
+    """`(différence des deux taux de corpus, son erreur type)` par l'approximation linéaire du taux
+    (Σ erreurs / Σ longueurs) — l'écart que le bootstrap apparié rééchantillonne, sans tirer."""
+    n = len(rows)
+    sums = [sum(r[k] for r in rows) for k in range(4)]
+    rate_a, rate_b = sums[0] / sums[1], sums[2] / sums[3]
+    mean_a, mean_b = sums[1] / n, sums[3] / n
+    w = [(e_a - rate_a * l_a) / mean_a - (e_b - rate_b * l_b) / mean_b for e_a, l_a, e_b, l_b in rows]
+    if n < 2:
+        return rate_a - rate_b, 0.0
+    mean_w = sum(w) / n
+    variance = sum((x - mean_w) ** 2 for x in w) / (n - 1)
+    return rate_a - rate_b, (variance / n) ** 0.5
+
+
 def indistinguishable(items: Iterable[Sequence[float]], **options) -> bool:
     """Deux taux mesurés sur les mêmes items sont-ils INDISCERNABLES — l'intervalle apparié de leur
-    différence contient-il 0 ? Faux sans item mesurable : ce qu'on n'a pas mesuré ne se dit pas égal."""
-    interval = paired_rate_difference(items, **options)
+    différence contient-il 0 ? Faux sans item mesurable : ce qu'on n'a pas mesuré ne se dit pas égal.
+    Un écart de plus de `SCREEN_SIGMAS` erreurs types se dit sans tirer."""
+    rows = [tuple(float(v or 0) for v in item) for item in items]
+    rows = [r for r in rows if r[1] > 0 and r[3] > 0]
+    if not rows:
+        return False
+    difference, error = _linear_difference(rows)
+    if abs(difference) > SCREEN_SIGMAS * error:
+        return False
+    interval = paired_rate_difference(rows, **options)
     return interval is not None and interval[0] <= 0.0 <= interval[1]

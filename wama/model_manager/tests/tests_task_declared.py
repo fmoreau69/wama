@@ -158,31 +158,43 @@ class SecondaryTaskSelectAndDrawTest(TestCase):
         # common sentences ; the note is of ONE family, its task (B1) : it admits the chat model to
         # the translator's draw, never to a draw that does not ask for it.
         from ..services.bench import TRANSLATION_FAMILY
-        from ..services.internal_quality import FAMILIES_KEY, PER_ITEM_KEY
+        from ..services.internal_quality import FAMILIES_KEY, ITEM_SPACE_KEY, PER_ITEM_KEY
+        from ..services.model_selector import select_model
         ResultEvaluation.objects.filter(model_key='ollama:blind').delete()
-        fr = {f'{pair}/{k}': [40.0, 100.0] for pair in ('fr-en', 'en-fr') for k in range(4)}
-        for model, reference, items in (
-                (translator, 'translation_flores_plus_fr_en_v1', fr),
-                (AIModel.objects.get(model_key='ollama:seer'), 'translation_flores_plus_en_pivot_v1',
-                 {**fr, **{f'de-en/{k}': [30.0, 100.0] for k in range(4)}})):
+        space = 'flores_plus|flores_jsonl:sacrebleu:chrF2|version:2.6.0'
+
+        def note(model, reference, items, declared=space):
             ResultEvaluation.objects.filter(model_key=model.model_key).delete()
             ResultEvaluation.objects.create(
                 app=RECALL_APP, object_type=TRANSLATION_OBJECT, object_id=model.pk,
                 metric=TRANSLATION_METRIC, model_key=model.model_key, value=0.4,
                 direction='lower', protocol=TRANSLATION_PROTOCOL, reference_sha256=reference,
                 reference_name=reference,
-                detail={'errors': 40.0 * len(items), 'reference_length': 100.0 * len(items),
-                        PER_ITEM_KEY: items, FAMILIES_KEY: {TRANSLATION_FAMILY: sorted(items)}})
+                detail={'errors': sum(e for e, _n in items.values()),
+                        'reference_length': 100.0 * len(items), PER_ITEM_KEY: items,
+                        FAMILIES_KEY: {TRANSLATION_FAMILY: sorted(items)},
+                        **({ITEM_SPACE_KEY: declared} if declared else {})})
+
+        seer = AIModel.objects.get(model_key='ollama:seer')
+        fr = {f'{pair}/{k}': [40.0, 100.0] for pair in ('fr-en', 'en-fr') for k in range(4)}
+        seer_items = {**{k: [20.0, 100.0] for k in fr}, **{f'de-en/{k}': [30.0, 100.0] for k in range(4)}}
+        note(translator, 'translation_flores_plus_fr_en_v1', fr)
+        note(seer, 'translation_flores_plus_en_pivot_v1', seer_items)
         kept = {m.model_key for m in _secondary_task_readings(lot, 'translation',
                                                               family=TRANSLATION_FAMILY)}
         self.assertEqual({'reader:ocr-a', 'ollama:translator', 'ollama:seer'}, kept)
-        # Counter-checks : a draw that does not ask for the family ; the comparison on common
-        # sentences neutralized.
+        # 2026-12-25 (revérification à neuf ; Fabien : « les notes sont par tâche ») : the draw of the
+        # TASK asks for its family by itself (`measures.TASK_FAMILIES`) — the select of an app, which
+        # passes none, draws the chat model measured better on the common sentences, as the service.
+        draw = dict(candidates=['ollama:translator', 'ollama:seer'], task='translation',
+                    prefer_loaded=False, vram_budget_gb=24.0, quality_intent=100)
+        self.assertEqual('ollama:seer', select_model(None, **draw).model_key)
+        # Counter-checks : the bare reading without the family ; no item space declared.
         self.assertNotIn('ollama:seer', {m.model_key for m in _secondary_task_readings(lot, 'translation')})
-        from ..services import internal_quality
-        with mock.patch.object(internal_quality, 'item_space', lambda *a, **k: ''):
-            self.assertNotIn('ollama:seer', {m.model_key for m in _secondary_task_readings(
-                lot, 'translation', family=TRANSLATION_FAMILY)})
+        note(seer, 'translation_flores_plus_en_pivot_v1', seer_items, declared='')
+        self.assertNotIn('ollama:seer', {m.model_key for m in _secondary_task_readings(
+            lot, 'translation', family=TRANSLATION_FAMILY)})
+        self.assertEqual('ollama:translator', select_model(None, **draw).model_key)
 
     def test_a_secondary_task_with_a_note_is_drawn_by_that_note(self):
         from ..services.benchmark_sync import TaskNote

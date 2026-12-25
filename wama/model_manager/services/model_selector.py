@@ -1329,6 +1329,16 @@ def select_model(
     # Une tâche exercée en SECONDAIRE n'entre au tirage automatique qu'avec une NOTE pour elle
     # (2026-12-18, décision de Fabien) ; le choix manuel, lui, reste toujours permis (le select).
     if task:
+        # La FAMILLE que la tâche déclare pour sa note (`measures.TASK_FAMILIES`, décision B1 — Fabien,
+        # 2026-12-25 : « les notes sont par tâche ») : tout tirage de la tâche la demande — le select
+        # d'une app comme le service (`drawn_llm`) —, sauf famille passée par l'appelant.
+        if not benchmark_family:
+            from wama.common.catalog.measures import task_family
+            from ..models import canonical_task
+            benchmark_family = task_family(
+                canonical_task(str(t).strip()) for t in
+                (task if isinstance(task, (list, tuple, set)) else str(task).split(','))
+                if str(t).strip()) or None
         models = _secondary_task_readings(models, task, family=benchmark_family or '')
 
     if not models:
@@ -1459,7 +1469,10 @@ def _measured_alongside(keys, principal_keys, family: str = '') -> set:
         return set()
     try:
         from .internal_quality import internal_scores
-        scores = internal_scores(list(keys) + list(principal_keys), family=family, common=True)
+        # Les modèles dont c'est la tâche principale sortent en DERNIER des items communs (`anchors`) :
+        # un généraliste mesuré sur d'autres phrases ne fait pas sortir le spécialiste.
+        scores = internal_scores(list(keys) + list(principal_keys), family=family, common=True,
+                                 anchors=principal_keys)
     except Exception:
         logger.debug('[model_selector] mesures internes illisibles', exc_info=True)
         return set()

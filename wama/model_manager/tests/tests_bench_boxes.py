@@ -757,7 +757,9 @@ class TranslationBenchTest(TestCase):
         with mock.patch('wama.common.utils.translator.TranslatorService', Service), \
                 mock.patch('wama.common.services.resource_governor.gpu_safe_mode', return_value=False), \
                 mock.patch('wama.model_manager.services.eta_estimator.record_run'), \
-                mock.patch('wama.common.reports.rebuild_reports_reading') as rebuild:
+                mock.patch('wama.common.reports.rebuild_reports_reading') as rebuild, \
+                mock.patch('wama.common.catalog.measures.dataset_of_reference',
+                           side_effect=lambda name, corpus=None: 'tr_corpus' if name == 'tr_set' else ''):
             # A note of ANOTHER set, its sentences inside this reference : carried.
             ResultEvaluation.objects.create(
                 app=bench.RECALL_APP, object_type=bench.TRANSLATION_OBJECT, object_id=11,
@@ -778,6 +780,9 @@ class TranslationBenchTest(TestCase):
             self.assertEqual({'translation': sorted(first.detail[PER_ITEM_KEY])},
                              first.detail[FAMILIES_KEY])
             self.assertEqual('translation', sole_family(first.detail))
+            # 2026-12-25 : the note DECLARES its item space — its set and its judge (library, version).
+            from wama.model_manager.services.internal_quality import ITEM_SPACE_KEY
+            self.assertRegex(first.detail[ITEM_SPACE_KEY], r'^tr_corpus\|.*:sacrebleu:.*version:')
             rebuild.assert_called_with(bench.TRANSLATION_METRIC)
             # The pair measured again replaces its sentences, never adds to them.
             answers['Il pleut à Paris.'] = 'It is raining in Paris.'

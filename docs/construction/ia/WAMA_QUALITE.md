@@ -604,10 +604,11 @@ pas des décisions de Fabien.
   toutes dans le lot de la profondeur, mesuré au banc `depth-order` le même jour
   (`ROADMAP §17quater`, étape 4).
   ✅ **2026-12-24 — deux POPULATIONS d'un même jeu se comparent sur leurs items communs** (décision
-  de Fabien, banc FLORES+ complété paire par paire) : au tirage seulement
+  de Fabien, banc FLORES+ complété paire par paire) : au tirage
   (`internal_scores(common=True)`, `indistinguishable_pairs(common=True)`), pour les lignes de banc
-  dont les références viennent d'un même jeu déclaré. Détail et mesure : §10.13, bloc « Le banc
-  FLORES+ au-delà de fr↔en ».
+  qui DÉCLARENT le même espace d'items — leur jeu et leur juge (`internal_quality.ITEM_SPACE_KEY`,
+  écrit par le banc ; corrigé le 2026-12-25 : l'espace était déduit du jeu pour toute référence).
+  Détail et mesure : §10.13, bloc « Le banc FLORES+ au-delà de fr↔en ».
 - ✅ **2026-12-01 — un SECOND banc pour la même tâche : les mètres** (`bench --task depth-metric`,
   vérité terrain laser DIODE, δ1 manqué en taux par image). Rangé à côté de `depth-order`, il
   aurait fait s'abstenir l'étage interne pour la profondeur (« une échelle ou aucune »,
@@ -4726,19 +4727,61 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      populations sont touchées (mesuré ce jour : la traduction seule ; la transcription, une ligne
      par enregistrement, n'est pas concernée) ; les pages gardent chaque note sur toute sa
      population. ✅ **Et la note de traduction est d'UNE famille, sa tâche** (règle B1 du banc du
-     code, appliquée le même soir) : sans elle, deux modèles de conversation mesurés sur les mêmes
-     phrases auraient été classés à l'ASSISTANT par leur traduction. Le banc l'écrit
-     (`bench.TRANSLATION_FAMILY`), le tirage d'une tâche la demande (`llm_utils.task_family`) ;
-     les notes rangées avant ont reçu la même clé, rien d'autre (copie au scratchpad de la session).
-     Gardes : `InternalStageInSelectionTest.test_two_populations_of_one_set_compare_on_their_common_items`,
-     `SecondaryTaskSelectAndDrawTest.test_a_translation_draw_keeps_the_translator_and_a_chat_model_measured_beside_it`,
-     `TranslationBenchTest.test_a_recorded_note_is_completed_pair_by_pair`,
-     `tests_llm_adoption` (famille demandée).
+     code, appliquée le même soir ; confirmée par Fabien le 2026-12-25 : « les notes sont par
+     tâche, pas globales à un modèle. Sinon, on ne peut plus rien comparer ») : sans elle, deux
+     modèles de conversation mesurés sur les mêmes phrases auraient été classés à l'ASSISTANT par
+     leur traduction. Le banc l'écrit (`bench.TRANSLATION_FAMILY`).
+     ✅ **Revérification à neuf du 2026-12-25** (relecteur au contexte neuf sur `c74cb01d2`, chaque
+     écart confronté au code) — cinq corrections :
+     (1) **le select d'une app ne demandait pas la famille** : seul `drawn_llm(task=…)` la passait,
+     le select « Moteur de traduction » (`translator_param` → `resolve_model_choice` →
+     `select_model(task=…)`) non. La famille d'une tâche se DÉCLARE désormais une fois
+     (`measures.TASK_FAMILIES`), et `select_model` la tire lui-même de la tâche demandée : un seul
+     chemin pour le select et le tirage (`llm_utils.task_family` retiré) ;
+     (2) **le retrait de la comparaison commune** sortait le modèle qui avait mesuré le MOINS
+     d'items, fût-il le traducteur spécialisé : sort désormais celui dont le départ laisse le PLUS
+     d'items communs, et les modèles de la tâche principale ne sortent qu'en dernier
+     (`common_items(anchors=…)`) ;
+     (3) **l'espace des items était déduit du jeu** (`body.benchmarks`) sans le JUGE : deux notes du
+     même jeu sous deux versions de sacrebleu se seraient comparées. La note DÉCLARE son espace,
+     jeu et juge (`internal_quality.ITEM_SPACE_KEY`, `bench.translation_item_space` :
+     `<jeu>|<format>:sacrebleu:<signature chrF>`) ; une ligne qui n'en déclare pas garde l'ancienne
+     règle (toute sa population) — l'OCR et la profondeur ne sont pas touchés ;
+     (4) **le rang et l'égalité se lisaient sur deux ensembles d'items** (commun au lot / commun à
+     la paire) : l'égalité se juge maintenant sur les items du rang ;
+     (5) la clé de famille posée à la main sur les notes d'avant entre dans une migration
+     (`model_manager 0039`, locale comme les autres : migrations ignorées du dépôt), pour qu'une
+     restauration ne la perde pas ; l'espace d'items des quatre notes existantes a été posé par la
+     même lecture que le banc (copie au scratchpad de la session).
+     ⚠ **Ce que la famille ne touche PAS** : la note globale d'un modèle (`AIModel`, « concurrence »
+     de la fiche, `_quality_scalars`) et les pages (`dominance`, `item_measures` sans famille) ne
+     lisent pas une ligne d'une seule famille (`sole_family`) — la traduction n'y range rien, c'est
+     voulu. Et le tirage de traduction a coûté 51 s à la mesure : le bootstrap apparié de dizaines
+     de milliers de phrases, refait pour chaque paire de modèles à chaque tirage. Un écart de plus
+     de huit erreurs types se dit désormais sans tirer (`resampling.SCREEN_SIGMAS`, verdict
+     identique), et le verdict d'égalité se garde au cache sous l'empreinte des items comparés
+     (`internal_quality._remembered_verdict`) : 0,4 s une fois gardé.
+     ⏳ **À trancher par Fabien** : l'intersection prise sur TOUT le lot réduit la comparaison aux
+     paires que tous ont mesurées — tant que translategemma n'a mesuré que fr↔en, les généralistes
+     se comparent sur fr↔en seul, quoi qu'ils aient mesuré d'autre. Une comparaison par paire de
+     modèles garderait plus d'items mais rendrait le classement non transitif. Remarques laissées :
+     le nombre d'items communs retenus n'apparaît pas au rapport du tirage.
+     Gardes : `InternalStageInSelectionTest` (`…compare_on_their_common_items`,
+     `…judged_differently_do_not_compare`, `…leaves_the_common_items_is_the_one_that_empties_them`,
+     `…tie_is_judged_on_the_items_the_rank_was_computed_on`), `RememberedVerdictTest`,
+     `ScreenBeforeTheBootstrapTest`,
+     `SecondaryTaskSelectAndDrawTest.test_a_translation_draw_keeps_the_translator_and_a_chat_model_measured_beside_it`
+     (par `select_model`, sans famille passée),
+     `TranslationBenchTest.test_a_recorded_note_is_completed_pair_by_pair` (famille et espace écrits),
+     `tests_llm_adoption` (le service ne passe plus de famille).
      Modèles à mesurer, distants souverains gratuits : ILaaS
      gemma-4-31b, qwen-3.8-27b, mistral-small-4-119b, mistral-medium, llama-3.1-8b ; Albert
      deepseek-v4-flash, gpt-oss-120b, ministral-3-8b (gemma-4-31b-it d'Albert est le même modèle que
-     celui d'ILaaS). OpenRouter gratuit écarté : non souverain. ⏳ translategemma:12b (local) après le
-     passage SAM3 de la session sœur ; Gemma 4 31B QAT local en `--limit 260` quand la carte est libre.
+     celui d'ILaaS). OpenRouter gratuit écarté : non souverain. 🔄 translategemma:12b (local) lancé le
+     2026-12-25 à 03:15, la carte étant libre (Fabien : « terminer les mesures sur tous les modèles
+     de traduction, spécialisés et généralistes, distants et local ») ; Gemma 4 31B QAT local en
+     `--limit 260` quand la carte est libre. Seul traducteur SPÉCIALISÉ au catalogue :
+     translategemma ; tencent/hy-mt2 (OpenRouter) en est un autre, non souverain, non mesuré.
   4. **Un traducteur du Hub** (NLLB, opus-mt…) entre désormais par le tag `translation`
      (`TASK_TO_PLATFORM_TAGS`), mais `TranslatorService` ne sait servir qu'Ollama ou un modèle de
      conversation du catalogue : tiré, il échouerait vers le repli ; au banc, toutes ses phrases

@@ -129,47 +129,24 @@ def measured_families(min_models: int = 2) -> set:
 
 
 #: L'ESPACE d'items d'une ligne comparable sur ses items COMMUNS (2026-12-24, décision de Fabien :
-#: « comparaison sur les phrases communes ») se marque en tête de la clé d'item : `space:<jeu>`.
+#: « comparaison sur les phrases communes ») se marque en tête de la clé d'item : `space:<espace>`.
 SPACE_TAG = 'space:'
 
-
-def item_space(reference_name: str, corpus: dict) -> str:
-    """L'ESPACE d'items d'une référence : le jeu (manifeste `dataset`) qui la déclare
-    (`measures.dataset_of_reference`), '' sans jeu. Deux lignes de banc (`PER_ITEM_KEY`) de la même
-    échelle dont les références viennent du MÊME jeu nomment leurs items de la même façon (les
-    phrases `<paire>/<id>` de FLORES+, dans le jeu fr↔en comme dans le pivot anglais qui le
-    contient) : elles se comparent sur leurs items communs (`common_items`). Neutralisée (''), la
-    règle des populations identiques revient seule."""
-    from wama.common.catalog.measures import dataset_of_reference
-    return dataset_of_reference(reference_name, corpus)
-
-
-class _ItemSpaces:
-    """`of(reference_name)` → l'espace d'items (`item_space`), le corpus des jeux lu une fois, et
-    seulement si une ligne de banc le demande ; '' quand la comparaison sur les items communs n'est pas
-    demandée."""
-
-    def __init__(self, enabled: bool):
-        self._enabled = enabled
-        self._corpus = None
-        self._known: Dict[str, str] = {}
-
-    def of(self, reference_name: str) -> str:
-        if not self._enabled:
-            return ''
-        name = str(reference_name or '')
-        if name not in self._known:
-            if self._corpus is None:
-                from wama.common.services.datasets import manifests
-                self._corpus = manifests()
-            self._known[name] = item_space(name, self._corpus)
-        return self._known[name]
+#: L'espace d'items que la ligne de banc DÉCLARE (`detail[ITEM_SPACE_KEY]`), écrit par le banc qui la
+#: range (`bench.translation_item_space`) : le JEU d'où viennent ses références et le JUGE de ses items
+#: (format, librairie et sa signature). Deux lignes du même espace nomment et jugent leurs items de la
+#: même façon — les phrases `<paire>/<id>` de FLORES+, dans le jeu fr↔en comme dans le pivot anglais —,
+#: elles se comparent sur leurs items communs (`common_items`). Une ligne qui n'en déclare pas garde la
+#: règle des populations identiques (revérification à neuf du 2026-12-25 : l'espace était DÉDUIT du jeu
+#: pour toute référence, juge ignoré — une autre version de sacrebleu, ou les pages imprimées et
+#: manuscrites d'un jeu d'OCR, s'y seraient comparées).
+ITEM_SPACE_KEY = 'item_space'
 
 
 def _mixed_populations(rows) -> set:
     """Les échelles `(métrique, protocole, sens)` dont les lignes de banc (`PER_ITEM_KEY`) portent
     PLUSIEURS populations (empreintes) : seules celles-là se comparent sur leurs items communs — une
-    échelle d'une seule population se calcule comme avant, sans lire le corpus des jeux."""
+    échelle d'une seule population se calcule comme avant."""
     shas: Dict[tuple, set] = {}
     for r in rows:
         per_item = (r.detail or {}).get(PER_ITEM_KEY)
@@ -178,22 +155,38 @@ def _mixed_populations(rows) -> set:
     return {scale for scale, found in shas.items() if len(found) > 1}
 
 
-def common_items(members: Dict[str, dict]) -> tuple:
+def _declared_space(detail: dict) -> str:
+    """L'espace d'items que la ligne déclare (`ITEM_SPACE_KEY`), '' sans déclaration."""
+    return str((detail or {}).get(ITEM_SPACE_KEY) or '')
+
+
+def common_items(members: Dict[str, dict], anchors=()) -> tuple:
     """`(modèles retenus, noms d'items communs)` d'un ensemble de modèles mesurés dans un même espace
     d'items — `members` : `{clé: {nom d'item: [erreurs, longueur]}}`. Les items que TOUS les retenus
-    ont mesurés, au moins `MIN_PAIRED_ITEMS` ; sinon le modèle qui en a mesuré le moins sort, et l'on
-    recommence tant qu'il en reste deux. `([], [])` quand aucun couple n'atteint le plancher."""
-    keys = sorted(members, key=lambda k: (-len(members[k]), k))
+    ont mesurés, au moins `MIN_PAIRED_ITEMS` ; sinon un modèle sort — celui dont le départ laisse le
+    PLUS d'items communs aux autres (à égalité, celui qui en a mesuré le moins, puis la clé) —, et l'on
+    recommence tant qu'il en reste deux. `anchors` : les modèles qui ne sortent qu'après tous les
+    autres (les modèles dont c'est la tâche principale, `model_selector._measured_alongside`) — un
+    généraliste mesuré sur d'autres paires ne fait pas sortir le spécialiste (revérification à neuf du
+    2026-12-25 : le critère « le moins d'items, puis l'ordre alphabétique » pouvait l'écarter, et avec
+    lui tous les généralistes). `([], [])` quand aucun couple n'atteint le plancher."""
+    keys = sorted(members)
+    sets = {k: set(members[k]) for k in keys}
+    anchored = set(anchors or ())
     while len(keys) >= 2:
-        names = set.intersection(*(set(members[k]) for k in keys))
+        names = set.intersection(*(sets[k] for k in keys))
         if len(names) >= MIN_PAIRED_ITEMS:
             return keys, sorted(names)
-        keys = keys[:-1]
+        movable = [k for k in keys if k not in anchored] or keys
+        leaving = max(movable, key=lambda k: (
+            len(set.intersection(*(sets[o] for o in keys if o != k))), -len(sets[k]), k))
+        keys = [k for k in keys if k != leaving]
     return [], []
 
 
 def internal_scores(model_keys: Optional[Iterable[str]] = None,
-                    family: str = '', usage: str = '', common: bool = False) -> Dict[str, List[dict]]:
+                    family: str = '', usage: str = '', common: bool = False,
+                    anchors=()) -> Dict[str, List[dict]]:
     """Les échelles internes de chaque modèle mesuré : `{model_key: [échelle, …]}`.
 
     `family` (2026-12-06) : ajoute, pour chaque ligne qui range ses items par familles
@@ -214,8 +207,9 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None,
     c'est ce que la sélection vérifie (`model_selector._internal_values`, 2026-10-14). Un modèle
     jamais mesuré est absent du dict.
     `common` (2026-12-24, décision de Fabien : « comparaison sur les phrases communes ») : une ligne
-    de banc (`PER_ITEM_KEY`) dont la référence vient d'un jeu déclaré (`item_space`) se compare aux
-    lignes de la même échelle et du même jeu sur les items que TOUS ont mesurés (`common_items`) —
+    de banc (`PER_ITEM_KEY`) qui déclare son espace d'items (`ITEM_SPACE_KEY` : jeu et juge) se compare
+    aux lignes de la même échelle et du même espace sur les items que TOUS ont mesurés (`common_items`,
+    `anchors` : les modèles qui y sortent en dernier) —
     une note FLORES+ de 28 paires et une de 2 paires, sur les phrases de ces 2 paires. L'échelle est
     alors calculée sur ces seuls items, et `common_items` en dit le nombre. Un modèle dont les items
     ne recoupent pas assez ceux des autres garde son échelle entière, comme sans `common`. Le tirage
@@ -260,7 +254,6 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None,
                           'object_id', 'app', 'reference_sha256', 'reference_name', 'detail',
                           'measured_at'))
     mixed = _mixed_populations(rows) if common else set()
-    spaces = _ItemSpaces(bool(mixed))
     # (métrique, protocole, sens, part, espace) → {modèle: {'items', 'parts', 'detail', 'rows'}} — les
     # parts d'une ligne comparable sur ses items communs, gardées jusqu'à connaître les autres modèles.
     spaced: Dict[tuple, Dict[str, dict]] = {}
@@ -284,7 +277,7 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None,
         if not only and serving and serving.serves(r.reference_name):
             tag = usage_tag(usage)
             parts.append((tag, f'{r.reference_sha256}:{tag}', whole[2], whole[3], per_item))
-        space = (spaces.of(r.reference_name)
+        space = (_declared_space(detail)
                  if per_item and (r.metric, r.protocol, r.direction) in mixed else '')
         seen = ((r.app, r.object_type, r.object_id), r.measured_at)
         for part_family, reference, errors, length, items in parts:
@@ -309,7 +302,7 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None,
     # Les lignes d'un même jeu : sur leurs items communs ; un modèle qui ne les recoupe pas assez
     # garde ses parts entières, comme sans `common`.
     for (metric, protocol, direction, part_family, space), members in spaced.items():
-        kept, names = common_items({k: m['items'] for k, m in members.items()})
+        kept, names = common_items({k: m['items'] for k, m in members.items()}, anchors)
         shared = (f'{SPACE_TAG}{space}:' + hashlib.sha256('\n'.join(names).encode('utf-8'))
                   .hexdigest()[:16]) if kept else ''
         for model_key, member in members.items():
@@ -383,7 +376,7 @@ def item_measures(model_keys: Iterable[str], metric: str, protocol: str,
     n'en a aucun. Une famille `usage:<usage>` (`USAGE_TAG`) : les lignes entières dont la référence
     sert cet usage.
     `common` (2026-12-24) : l'item d'une ligne de banc dont la référence vient d'un jeu déclaré se
-    nomme par ce JEU (`SPACE_TAG`, `item_space`) au lieu de l'empreinte — deux populations du même
+    nomme par l'espace qu'elle DÉCLARE (`SPACE_TAG`, `ITEM_SPACE_KEY`) au lieu de l'empreinte — deux populations du même
     jeu partagent alors leurs items communs (`internal_scores(common=True)`)."""
     from wama.common.models import ResultEvaluation
 
@@ -393,7 +386,7 @@ def item_measures(model_keys: Iterable[str], metric: str, protocol: str,
                                               'reference_sha256', 'reference_name', 'detail'))
     serving = (_UsageRows(family[len(USAGE_TAG):]) if family.startswith(USAGE_TAG) else None)
     rows = list(rows)
-    spaces = _ItemSpaces(common and bool(_mixed_populations(rows)))
+    spaced = common and bool(_mixed_populations(rows))
     measures: Dict[str, Dict[tuple, List[float]]] = {}
     for r in rows:
         detail = r.detail or {}
@@ -408,7 +401,7 @@ def item_measures(model_keys: Iterable[str], metric: str, protocol: str,
             if family and not per_item:
                 continue
         if isinstance(per_item, dict) and per_item:
-            space = spaces.of(r.reference_name)
+            space = _declared_space(detail) if spaced else ''
             origin = f'{SPACE_TAG}{space}' if space else r.reference_sha256
             parts = {(origin, str(name)): counts for name, counts in per_item.items()}
         else:
@@ -517,11 +510,16 @@ def indistinguishable_pairs(model_keys: Iterable[str], metric: str, protocol: st
     paire ne se juge que sur ses items COMMUNS, et seulement s'ils sont exactement les mêmes des
     deux côtés (la règle de population d'`internal_scores`) — sinon elle n'est pas dite égale.
     `common` (2026-12-24, la comparaison sur les items communs d'un même jeu) : deux populations
-    différentes du même jeu se jugent sur les items qu'elles partagent, au moins `MIN_PAIRED_ITEMS`."""
+    différentes du même espace d'items se jugent sur les items que TOUS les modèles de `model_keys`
+    partagent — ceux sur lesquels `internal_scores(common=True)` a calculé leur rang (revérification à
+    neuf du 2026-12-25 : jugée sur les items de la seule paire, l'égalité ne parlait pas des mêmes
+    phrases que le classement) —, au moins `MIN_PAIRED_ITEMS`."""
     from wama_data.functions.uncertainty import indistinguishable
 
     keys = list(model_keys)
     measures = item_measures(keys, metric, protocol, direction, family, common=common)
+    spaced = [{i for i in measures.get(k) or {} if str(i[0]).startswith(SPACE_TAG)} for k in keys]
+    everyone = set.intersection(*spaced) if common and spaced else set()
     pairs = set()
     for position, key_a in enumerate(keys):
         for key_b in keys[position + 1:]:
@@ -530,10 +528,38 @@ def indistinguishable_pairs(model_keys: Iterable[str], metric: str, protocol: st
                 continue
             shared = set(items_a)
             if shared != set(items_b):
-                shared = {i for i in shared & set(items_b) if str(i[0]).startswith(SPACE_TAG)}
+                shared = everyone
                 if not common or len(shared) < MIN_PAIRED_ITEMS:
                     continue
             rows = [(*items_a[item], *items_b[item]) for item in sorted(shared)]
-            if indistinguishable(rows):
+            if _remembered_verdict(rows, indistinguishable):
                 pairs.add(frozenset((key_a, key_b)))
     return pairs
+
+
+#: Durée de vie du verdict d'égalité gardé (`_remembered_verdict`) : les mêmes items, les mêmes
+#: comptes rendent toujours le même verdict (bootstrap à graine fixée) — seule la place compte.
+VERDICT_TTL = 7 * 24 * 3600
+
+
+def _remembered_verdict(rows, judge) -> bool:
+    """Le verdict de `judge(rows)`, gardé au cache sous l'EMPREINTE des items comparés (2026-12-25 :
+    les tirages refont sans cesse les mêmes comparaisons, et le bootstrap de dizaines de milliers de
+    phrases coûtait plusieurs secondes par paire). Une mesure qui change change l'empreinte : rien de
+    périmé n'est relu. Sans cache joignable, le verdict se calcule."""
+    import hashlib
+    key = 'iq:tie:' + hashlib.sha256(repr(rows).encode('utf-8')).hexdigest()
+    try:
+        from django.core.cache import cache
+        known = cache.get(key)
+    except Exception:
+        cache, known = None, None
+    if known is not None:
+        return bool(known)
+    verdict = bool(judge(rows))
+    if cache is not None:
+        try:
+            cache.set(key, int(verdict), VERDICT_TTL)
+        except Exception:
+            pass
+    return verdict

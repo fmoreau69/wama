@@ -30,6 +30,7 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
+from wama.common.catalog.measures import TASK_FAMILIES
 from wama.model_manager.models import AIModel, ModelTask
 
 logger = logging.getLogger(__name__)
@@ -1432,11 +1433,12 @@ TRANSLATION_METRIC = 'translation_chrf_gap'
 TRANSLATION_SCORER = 'sacrebleu'
 #: L'unité du temps appris : le caractère du texte source, comme une synthèse vocale.
 TRANSLATION_UNIT = 'char'
-#: La FAMILLE de la note (`internal_quality.FAMILIES_KEY`) : sa tâche. Une note d'une seule famille ne
-#: classe que les tirages de cette famille (décision B1 du 2026-12-21, celle du banc du code) — le
-#: traducteur la demande (`llm_utils.task_family`), l'assistant non : sans elle, deux modèles de
-#: conversation mesurés sur les mêmes phrases auraient été classés à l'assistant par leur traduction.
-TRANSLATION_FAMILY = ModelTask.TRANSLATION.value
+#: La FAMILLE de la note (`internal_quality.FAMILIES_KEY`), celle que la tâche déclare
+#: (`measures.TASK_FAMILIES`). Une note d'une seule famille ne classe que les tirages de cette famille
+#: (décision B1 du 2026-12-21, celle du banc du code) — tout tirage de la traduction la demande
+#: (`select_model`), l'assistant non : sans elle, deux modèles de conversation mesurés sur les mêmes
+#: phrases auraient été classés à l'assistant par leur traduction.
+TRANSLATION_FAMILY = TASK_FAMILIES[ModelTask.TRANSLATION.value]
 
 
 def read_translation_reference(sample: str) -> dict:
@@ -1565,11 +1567,17 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
         from wama.common.models import ResultEvaluation
         from wama.model_manager.services.eta_estimator import record_run
         record_run(entry.model_key, size=chars, unit=TRANSLATION_UNIT, process_seconds=elapsed)
+        from wama.model_manager.services.internal_quality import ITEM_SPACE_KEY
         line = _merged_translation_line(kept or {}, per_item, scores, failures, elapsed, ref)
         # La population : les phrases mesurées dans l'ordre déclaré, le jugement et sa version.
+        judge = translation_judge(ref, chrf)
         ordered = sorted(line['per_item'], key=lambda p: (declared_order.get(p, len(declared_order)), p))
         digest = hashlib.sha256('\n'.join(ordered).encode('utf-8'))
-        digest.update(f'{ref["format"]}:{TRANSLATION_SCORER}:{chrf.get_signature()}'.encode('utf-8'))
+        digest.update(judge.encode('utf-8'))
+        # L'espace de ses phrases (jeu et juge) : la note se compare au tirage sur les phrases communes.
+        space = translation_item_space(ref.get('name') or '', judge)
+        if space:
+            line[ITEM_SPACE_KEY] = space
         ResultEvaluation.objects.update_or_create(
             app=RECALL_APP, object_type=TRANSLATION_OBJECT, object_id=entry.pk,
             metric=TRANSLATION_METRIC,
@@ -1583,6 +1591,22 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
             'inference_s': round(elapsed, 2), 'saturated': False, 'scores': scores,
             'failures': failures, 'per_item': per_item, 'chrf_gap': rate, 'served_by': served_by,
             's_per_sentence': round(elapsed / len(entries), 2) if entries else None}
+
+
+def translation_judge(ref: dict, chrf) -> str:
+    """Le JUGE des phrases d'une référence de traduction : son format, la librairie qui note et la
+    signature de sa métrique (version comprise) — ce qui, avec les phrases, fait la population."""
+    return f'{ref["format"]}:{TRANSLATION_SCORER}:{chrf.get_signature()}'
+
+
+def translation_item_space(reference_name: str, judge: str) -> str:
+    """L'espace d'items que la note de traduction DÉCLARE (`internal_quality.ITEM_SPACE_KEY`) : le
+    jeu d'où vient la référence (`measures.dataset_of_reference`) et le juge de ses phrases — deux notes
+    du même espace se comparent au tirage sur leurs phrases communes (décision de Fabien du
+    2026-12-24). '' quand la référence ne vient d'aucun jeu déclaré."""
+    from wama.common.catalog.measures import dataset_of_reference
+    dataset = dataset_of_reference(reference_name)
+    return f'{dataset}|{judge}' if dataset else ''
 
 
 def _translation_line_kept(entry: AIModel, ref: dict):

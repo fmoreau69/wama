@@ -42,3 +42,29 @@ class PairedRateDifferenceTest(SimpleTestCase):
         self.assertIsNone(paired_rate_difference([]))
         self.assertIsNone(paired_rate_difference([(0, 0, 0, 0)]), 'no length : nothing measured')
         self.assertFalse(indistinguishable([]))
+
+
+class ScreenBeforeTheBootstrapTest(SimpleTestCase):
+    """2026-12-25 : a gap of more than `SCREEN_SIGMAS` standard errors is told apart without
+    resampling — the translation draw resampled tens of thousands of sentences per pair of models.
+    The verdict must stay the bootstrap's."""
+
+    def test_the_screen_gives_the_verdict_of_the_bootstrap(self):
+        import random
+        from unittest import mock
+
+        from wama_data.functions.uncertainty import resampling
+        rng = random.Random(7)
+        for case in range(40):
+            n = rng.choice([8, 30, 200])
+            shift = rng.choice([0, 0.5, 2, 5, 20])
+            a = [rng.uniform(0, 60) for _ in range(n)]
+            b = [max(0.0, x + shift + rng.uniform(-10, 10)) for x in a]
+            items = _items(a, b)
+            low, high = paired_rate_difference(items)
+            self.assertEqual(low <= 0.0 <= high, indistinguishable(items), f'case {case}')
+        far = _items([2.0] * 300, [60.0 + (k % 7) for k in range(300)])
+        with mock.patch.object(resampling, 'paired_rate_difference') as bootstrap:
+            self.assertFalse(resampling.indistinguishable(far))
+        bootstrap.assert_not_called()
+

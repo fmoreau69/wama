@@ -183,6 +183,23 @@ def _bench_row(object_id, model_key, value, *, metric='lpips', direction='lower'
                                             **({'requirement': requirement} if requirement else {})})
 
 
+class RememberedVerdictTest(SimpleTestCase):
+    """2026-12-25 : the draws repeat the same comparisons ; the tie verdict of the same items is
+    kept under their digest — another count, another digest, judged again."""
+
+    def test_the_same_items_are_judged_once(self):
+        from unittest import mock
+
+        from wama.model_manager.services.internal_quality import _remembered_verdict
+        rows = [(1.0, 100.0, 2.0, 100.0), (3.0, 100.0, 3.5, 100.0), (0.1234, 100.0, 9.0, 100.0)]
+        judge = mock.Mock(return_value=True)
+        self.assertTrue(_remembered_verdict(rows, judge))
+        self.assertTrue(_remembered_verdict(list(rows), judge))
+        self.assertEqual(1, judge.call_count)
+        self.assertTrue(_remembered_verdict(rows[:2], judge))
+        self.assertEqual(2, judge.call_count, 'other items : judged again')
+
+
 class InternalStageInSelectionTest(TestCase):
     """Q3 settled by Fabien on 2026-10-14 — « étage 3 générique »: what WAMA measured itself on a
     reference comes FIRST in the ladder (`model_selector._internal_values`). Seeded on upscalers,
@@ -293,12 +310,17 @@ class InternalStageInSelectionTest(TestCase):
                                                         requires=['task']).model_key,
                          'requiring what no measure decides : the measure tied to nothing')
 
-    #: One declared set (`body.benchmarks`) whose two references name their items alike.
-    SPACE_CORPUS = {'div2k': {'body': {'benchmarks': ['div2k_whole', 'div2k_half', 'div2k_few']}}}
+    #: The item SPACE a bench row declares (`internal_quality.ITEM_SPACE_KEY`) : its set and its judge.
+    SPACE = 'div2k|lpips:alex:v0.1'
 
-    def _population(self, object_id, model_key, errors_per_item, reference):
-        """A bench row of the `div2k` set measured on its own population (`reference`)."""
+    def _population(self, object_id, model_key, errors_per_item, reference, space=SPACE, first=0):
+        """A bench row of the `div2k` set measured on its own population (`reference`), items
+        `img<first>`… ; `space` : the item space it declares ('' : none)."""
+        from wama.model_manager.services.internal_quality import ITEM_SPACE_KEY, PER_ITEM_KEY
         row = self._items_row(object_id, model_key, errors_per_item)
+        row.detail[PER_ITEM_KEY] = {f'img{first + k}': [e, 100] for k, e in enumerate(errors_per_item)}
+        if space:
+            row.detail[ITEM_SPACE_KEY] = space
         row.reference_sha256 = f'{reference}-sha'
         row.reference_name = reference
         row.save()
@@ -309,19 +331,16 @@ class InternalStageInSelectionTest(TestCase):
         items, « small » on the first 10, better there : the draw compares them on those 10 — a
         note of more pairs no longer stops comparing with one of fewer. A model whose items barely
         meet the others' (« mid », 3 items) keeps its own scale and does not empty the comparison ;
-        the same two notes from two UNDECLARED references still do not compare."""
-        from unittest import mock
-
+        the same two notes without a DECLARED item space still do not compare."""
         from wama.model_manager.services.internal_quality import (
             MIN_PAIRED_ITEMS, indistinguishable_pairs,
         )
         self._population(1, 'enhancer:big', [2] * 20, 'div2k_whole')
         self._population(2, 'enhancer:small', [1] * 10, 'div2k_half')
-        self._population(3, 'enhancer:mid', [0] * 3, 'div2k_few')
+        self._population(3, 'enhancer:mid', [0] * 3, 'div2k_few', first=17)
         lot = ['enhancer:big', 'enhancer:small', 'enhancer:mid']
-        with mock.patch('wama.common.services.datasets.manifests', return_value=self.SPACE_CORPUS):
-            scores = internal_scores(lot, common=True)
-            self.assertEqual('enhancer:small', self._drawn(100))
+        scores = internal_scores(lot, common=True)
+        self.assertEqual('enhancer:small', self._drawn(100))
         big, small, mid = (scores[k][0] for k in lot)
         self.assertEqual((10, 10), (big['common_items'], small['common_items']))
         self.assertEqual(big['reference_set'], small['reference_set'])
@@ -331,20 +350,63 @@ class InternalStageInSelectionTest(TestCase):
         self.assertEqual((None, 0.0), (mid['common_items'], mid['value']), 'its own population')
         self.assertEqual(0.02, internal_scores(lot)['enhancer:big'][0]['value'],
                          'the pages : each note on its whole population')
-        # Counter-check : no set declares the references — the populations stay apart.
-        with mock.patch('wama.common.services.datasets.manifests', return_value={}):
-            self.assertIsNone(internal_scores(lot, common=True)['enhancer:big'][0]['common_items'])
-            self.assertEqual('enhancer:big', self._drawn(100), 'not compared : the size decides')
         # Indistinguishable on their common items : a tie (the cheaper one stays).
         ResultEvaluation.objects.filter(model_key__in=lot).delete()
         self._population(1, 'enhancer:big', [4, 5, 3, 6, 4, 5, 4, 3, 5, 4] * 2, 'div2k_whole')
         self._population(2, 'enhancer:small', [5, 4, 4, 5, 3, 6, 4, 4, 4, 5], 'div2k_half')
         pair = {frozenset({'enhancer:big', 'enhancer:small'})}
-        with mock.patch('wama.common.services.datasets.manifests', return_value=self.SPACE_CORPUS):
-            self.assertEqual(pair, indistinguishable_pairs(lot[:2], 'lpips', 'bicubic_x4_v1',
-                                                           'lower', common=True))
-            self.assertEqual(set(), indistinguishable_pairs(lot[:2], 'lpips', 'bicubic_x4_v1',
-                                                            'lower'), 'two populations, no common')
+        self.assertEqual(pair, indistinguishable_pairs(lot[:2], 'lpips', 'bicubic_x4_v1',
+                                                       'lower', common=True))
+        self.assertEqual(set(), indistinguishable_pairs(lot[:2], 'lpips', 'bicubic_x4_v1',
+                                                        'lower'), 'two populations, no common')
+
+    def test_populations_judged_differently_do_not_compare(self):
+        """Revérification à neuf du 2026-12-25 : the item space is DECLARED by the row, judge included
+        (another sacrebleu version, the printed and handwritten pages of an OCR set) — two notes of
+        the same items but another judge, or no declaration at all, keep the rule of identical
+        populations."""
+        lot = ['enhancer:big', 'enhancer:small']
+        self._population(1, 'enhancer:big', [2] * 20, 'div2k_whole')
+        self._population(2, 'enhancer:small', [1] * 10, 'div2k_half', space='div2k|lpips:alex:v0.2')
+        self.assertIsNone(internal_scores(lot, common=True)['enhancer:big'][0]['common_items'])
+        self.assertEqual('enhancer:big', self._drawn(100), 'not compared : the size decides')
+        ResultEvaluation.objects.filter(model_key='enhancer:small').delete()
+        self._population(2, 'enhancer:small', [1] * 10, 'div2k_half', space='')
+        self.assertIsNone(internal_scores(lot, common=True)['enhancer:big'][0]['common_items'])
+        self.assertEqual('enhancer:big', self._drawn(100))
+
+    def test_the_model_that_leaves_the_common_items_is_the_one_that_empties_them(self):
+        """Revérification à neuf du 2026-12-25 : with no item common to all, the model that leaves is
+        the one whose leaving keeps the MOST common items — no longer the one with the fewest items,
+        then the alphabet. And the models of the drawn task (`anchors`) leave last : a generalist
+        measured on other pairs does not push the specialist out."""
+        from wama.model_manager.services.internal_quality import common_items
+        a = {f'a{k}': [1, 1] for k in range(10)}
+        b = {f'b{k}': [1, 1] for k in range(10)}
+        c = {f'c{k}': [1, 1] for k in range(11)}
+        kept, names = common_items({'x': a, 'y': {**a, **b}, 'z': c})
+        self.assertEqual((['x', 'y'], sorted(a)), (kept, names),
+                         'z (11 items, met by nobody) leaves, not x (the fewest)')
+        members = {'gen1': {**a, **b}, 'gen2': {**a, **b}, 'other': b, 'spec': a}
+        self.assertEqual(['gen1', 'gen2', 'other'], common_items(members)[0],
+                         'without anchors, a tie leaves on the key')
+        self.assertEqual((['gen1', 'gen2', 'spec'], sorted(a)), common_items(members, ['spec']))
+
+    def test_a_tie_is_judged_on_the_items_the_rank_was_computed_on(self):
+        """Revérification à neuf du 2026-12-25 : the rank of a group compared on its common items is
+        computed on the items ALL of them share ; the tie between two of them is judged there too,
+        not on the wider items of that pair alone."""
+        from wama.model_manager.services.internal_quality import indistinguishable_pairs
+        noise_a, noise_b = [4, 5, 3, 6, 4, 5, 4, 3, 5, 4], [5, 4, 4, 5, 3, 6, 4, 4, 4, 5]
+        self._population(1, 'enhancer:big', noise_a + [1] * 9, 'div2k_whole')
+        self._population(2, 'enhancer:small', noise_b + [9] * 9 + [9], 'div2k_half')
+        self._population(3, 'enhancer:mid', [4] * 10, 'div2k_few')
+        pair = frozenset({'enhancer:big', 'enhancer:small'})
+        lot = ['enhancer:big', 'enhancer:small', 'enhancer:mid']
+        self.assertIn(pair, indistinguishable_pairs(lot, 'lpips', 'bicubic_x4_v1', 'lower',
+                                                    common=True), 'alike on the 10 common items')
+        self.assertNotIn(pair, indistinguishable_pairs(lot[:2], 'lpips', 'bicubic_x4_v1', 'lower',
+                                                       common=True), 'apart on their 19')
 
     def _family_row(self, object_id, model_key, errors_per_item):
         """A bench row whose items are ranged by FAMILY (`internal_quality.FAMILIES_KEY`) : items

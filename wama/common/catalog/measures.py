@@ -112,6 +112,22 @@ def principal_metric(tasks) -> str:
     return found.pop() if len(found) == 1 else ''
 
 
+#: La FAMILLE d'items (`internal_quality.FAMILIES_KEY`) dans laquelle la mesure WAMA d'une tâche range
+#: sa note — une note d'une SEULE famille, qui ne classe que les tirages de cette famille (décision B1
+#: du 2026-12-21, celle du banc du code). Le banc qui écrit la note la lit ici (`bench.TRANSLATION_FAMILY`)
+#: et le tirage de la tâche la demande (`model_selector.select_model`, 2026-12-25, revérification à
+#: neuf : le select d'une app et le service tiraient la traduction sur deux familles différentes).
+#: Fabien, 2026-12-25 : « les notes sont par tâche, pas globales à un modèle ».
+TASK_FAMILIES = {'translation': 'translation'}
+
+
+def task_family(tasks) -> str:
+    """La famille que les tâches `tasks` (canoniques) déclarent ensemble (`TASK_FAMILIES`), '' quand
+    l'une d'elles n'en déclare pas ou qu'elles en déclarent deux."""
+    found = [TASK_FAMILIES.get(str(t or '').strip()) for t in tasks]
+    return found[0] if found and found[0] and all(f == found[0] for f in found) else ''
+
+
 def dataset_of_reference(reference_name: str, corpus: Optional[dict] = None) -> str:
     """La clé du jeu (manifeste `dataset`) d'où vient une référence mesurée, '' sans jeu déclaré —
     M5, 2026-12-19. Un BANC nommé se rattache au jeu qui le déclare (`body.benchmarks`, la lecture
