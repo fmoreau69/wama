@@ -123,6 +123,11 @@ Une frontière voulue de la route se lit comme une réponse, jamais comme un tro
   (gridstack ne tourne pas sous V8). *Ajouté le 2026-12-21 (Fabien : « il faut bien sûr ajouter
   tous les tests nécessaires, y compris les tests navigateur — c'est bien demandé dans le skill ?
   J'ai un doute ») : le skill ne demandait que de REJOUER les scénarios existants, pas d'en écrire.*
+  🔴 **Écrit n'est pas JOUÉ** (vécu le 2026-12-25, cards nées posées en place) : le geste était
+  écrit, la carte graphique prise toute la nuit, et la doc disait déjà ✅ — relevé par le relecteur
+  neuf. Tant que le geste n'a pas rendu son premier vert sur une vraie page, le statut écrit au
+  domicile est 🔄, « écrit, pas joué » se dit par son nom dans le message de fin, et le scénario
+  se vérifie d'abord sur ce qui le SAUTE (ici : un témoin sans lot rendait le geste muet).
 - **Une brique COMMUNE se rejoue sur TOUS les scénarios qui l'exercent**, pas sur celui que vise
   le livrable (vécu le 2026-12-20, `f50f0de59` : l'insertion sur frontière, vérifiée sur
   `centre_layout` seul, cassait la palette du volet du journal — `panel_layout` — vue au livrable
