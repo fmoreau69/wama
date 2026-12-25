@@ -694,10 +694,10 @@ def _looked_at(answer: dict, pictures: list, attached: list | None, label: str) 
     if not pictures or answer.get('error'):
         return answer
     text = {'result': answer['result']} if answer.get('result') else {}
+    from wama.tool_api import PICTURE_SHOWN, _vision_of
     if attached is not None:
         attached += pictures[:MAX_PICTURES]
-        return {**text, 'picture': "shown to you, as an image, when this result came"}
-    from wama.tool_api import _vision_of
+        return {**text, 'picture': PICTURE_SHOWN}
     seen = []
     for picture in pictures[:MAX_PICTURES]:
         with tempfile.TemporaryDirectory(prefix='wama_mcp_') as folder:

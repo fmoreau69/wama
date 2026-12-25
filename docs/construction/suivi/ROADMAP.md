@@ -3112,7 +3112,15 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
      ✅ **Les selects de LANGAGE ne proposent plus l'abonnement Claude Code (même jour)**, que
      `llm_utils.chat_with_catalog_model` refuse : seul l'assistant l'ouvre (`auto_model.ASSISTANT_OPENING`).
      Photo de tous les selects ouverts aux distants : 7 écarts, un seul compte, chacun −4 modèles ; « auto » et
-     l'assistant inchangés. ⏳ `look_at_image` reste local.
+     l'assistant inchangés. ✅ `look_at_image` ne reste plus local (2026-12-25, demande de Fabien : donner une
+     IMAGE DE RÉFÉRENCE pour la scène de Blender) : au point commun `tool_api._vision_of`, l'image est jointe au
+     message quand le modèle du tour voit et que le profil envoie tout tel quel à son fournisseur — la règle des
+     vues de Blender (`_takes_pictures`) —, réduite à `REMOTE_MAX_SIDE` ; sinon la description locale, comme
+     avant. Les faces d'aperçu regardées suivent, pour tout tour et toute surface. Les compétences Blender
+     demandent de la regarder à nouveau à côté de la vue : une image vue à un tour passé n'est plus devant le
+     modèle. Mesuré sur images fabriquées (chapeau, jambes, soleil) : Qwen et Gemma d'ILaaS disent les trois
+     différences sur trois, avec 2, 6 et 14 images dans la conversation. ⏳ Vues multiples neutres, contrôles
+     par script.
      ✅ **Compétences BLENDER de l'assistant (2026-12-25, accord de Fabien)** : le socle (`blender`), la
      modélisation, le contrôle — `prompt_skills/assistant-blender*.md`, rattachées à la source MCP par
      `AssistantDomain.program`. Annoncées avec les outils du programme, donc à qui peut le piloter et quand il

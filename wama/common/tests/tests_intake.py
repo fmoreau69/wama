@@ -203,6 +203,46 @@ class OutilsChaineAssistantTests(TestCase):
         self.assertEqual(rendu['description'], 'un monstera aux feuilles jaunies')
         self.assertIn('de quelle plante', vlm.call_args.kwargs.get('prompt', ''))
 
+    def test_a_model_that_sees_is_shown_the_picture_and_a_blind_one_its_description(self):
+        """2026-12-25 : a reference picture for a Blender scene was described by the small local model,
+        which loses the proportions. Any surface, any request : the rule is the model of the turn."""
+        import io
+        import json
+        from django.contrib.auth import get_user_model
+        from PIL import Image
+        from wama import tool_api
+        from wama.common.services import assistant_engine
+        user = get_user_model().objects.create_user('seeing_eye_test', password='x')
+        png = io.BytesIO()
+        Image.new('RGB', (3000, 30), 'red').save(png, 'PNG')
+        good = self._creer_temp(user, 'reference.png', png.getvalue())
+        broken = self._creer_temp(user, 'broken.png', b'not a picture')
+
+        def turn(path, sees):
+            sent = []
+
+            def llm(messages, *a, **k):
+                sent.append([dict(m) for m in messages])
+                return (json.dumps({'tool': 'look_at_image', 'args': {'file_path': path}})
+                        if len(sent) == 1 else 'Vu.'), {}
+            with mock.patch.object(assistant_engine, '_llm_call', side_effect=llm), \
+                    mock.patch.object(assistant_engine, '_takes_pictures', return_value=sees), \
+                    mock.patch('wama.model_manager.services.vision_probe.describe_image_ollama',
+                               return_value={'ok': True, 'description': 'du rouge'}) as local:
+                done = assistant_engine.run_assistant_turn(user, 'comme cette image', provider='ollama',
+                                                           model='m')
+            return (done['tool_steps'][0]['result'],
+                    [p for m in sent[-1] for p in m.get('images') or ()], local.called)
+
+        result, shown, local = turn(good, True)
+        self.assertEqual(({'picture': tool_api.PICTURE_SHOWN}, 1, False), (result, len(shown), local))
+        self.assertTrue(shown[0].startswith('/9j/'), 'brought down to the common bound')
+        result, shown, local = turn(good, False)
+        self.assertEqual(('du rouge', [], True), (result['description'], shown, local))
+        result, shown, local = turn(broken, True)
+        self.assertEqual((True, [], False), ('error' in result, shown, local))
+        self.assertIsNone(tool_api._attached_pictures.get(), 'nothing is left open after the turn')
+
     def test_charger_competence_rappelle_sur_la_QUESTION_pas_sur_le_nom_du_domaine(self):
         from django.contrib.auth import get_user_model
         from wama.tool_api import TOOL_REGISTRY

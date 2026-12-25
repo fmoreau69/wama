@@ -15,6 +15,9 @@ measure or a picture for each point, and you never say "perfect".
    the user their own view back at the end. One angle hides a flat or misplaced part.
 3. COMPARE with the request, word by word: every object asked for, their number, their place.
    Would someone who has not read the request name each subject?
+   With a reference picture, call `look_at_image` on it now, then take the view from the same
+   side, and list the differences between the two. A reference is a goal for shapes and colours:
+   it gives no dimension, so sizes still come from the scene.
 
 For each defect: what you see, the measure or picture that shows it, the correction. Correct
 the worst first, in place, then measure and look again at that point. Stop after two attempts

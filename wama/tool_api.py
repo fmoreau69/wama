@@ -14,6 +14,8 @@ Tools available:
 
 """
 
+import contextlib
+import contextvars
 import json
 import logging
 import os
@@ -1575,19 +1577,20 @@ def manage_user_file(user, action: str, path: str = '', new_name: str = '', dest
 @tool_effect(READ)
 def look_at_image(user, file_path: str, question: str = '') -> dict:
     """
-    Look at ONE of the user's images with a vision model and return what it shows.
+    Look at ONE of the user's images: SHOWN to you if you can see pictures, described otherwise.
 
-    Synchronous: the description comes back in this same turn. Use it when the request
-    depends on an image the user deposited (identify something, read a label, describe a
-    scene) — typically BEFORE a web investigation. For long documents or videos, use
+    Synchronous: it comes back in this same turn. Use it when the request depends on an image the
+    user deposited or names (identify something, read a label, follow a REFERENCE picture) —
+    typically BEFORE a web investigation. A picture shown in an earlier turn is no longer before
+    you: call this again to see it or compare with it. For long documents or videos, use
     `add_to_describer` instead (asynchronous, full pipeline).
 
     Args:
-        file_path: the image's `path` (from find_user_files or list_user_files).
+        file_path: the image's `path` (from find_user_files, list_user_files or list_media_assets).
         question:  What to look for, in the user's language (optional).
 
     Returns:
-        {"description", "model"} or {"error"}
+        {"picture"} (shown to you), {"description", "model"} or {"error"}
     """
     # Passe VLM sur le GPU hôte : USER-DÉCLENCHÉE (jamais de boucle de fond), et sous
     # WAMA_GPU_SAFE_MODE le modèle est déchargé sitôt la réponse rendue (keep_alive='0').
@@ -1606,9 +1609,38 @@ def look_at_image(user, file_path: str, question: str = '') -> dict:
         return {'error': f"Analyse impossible : {e}"}
 
 
+#: Dit d'une image jointe au message, pour un modèle qui la voit lui-même.
+PICTURE_SHOWN = "shown to you, as an image, when this result came"
+
+#: La liste où JOINDRE les images qu'un outil regarde ; None hors d'un tour dont le modèle les voit.
+_attached_pictures = contextvars.ContextVar('wama_attached_pictures', default=None)
+
+
+@contextlib.contextmanager
+def pictures_shown(attached: list | None):
+    """Le temps d'un appel d'outil, une image regardée est JOINTE à `attached` au lieu d'être décrite par
+    le modèle local (2026-12-25, demande de Fabien : l'assistant compare la scène de Blender à l'image de
+    référence ; une description perd les proportions). Le moteur décide si le modèle du tour peut la
+    recevoir (`assistant_engine._takes_pictures`) ; None = il ne peut pas."""
+    token = _attached_pictures.set(attached)
+    try:
+        yield
+    finally:
+        _attached_pictures.reset(token)
+
+
 def _vision_of(path: str, question: str = '') -> dict:
-    """UNE passe du modèle de vision sur une image du disque — celle de `look_at_image` et des
-    faces d'aperçu regardées (`get_item_preview(look=true)`). {"description","model"} ou {"error"}."""
+    """UNE image du disque regardée — celle de `look_at_image` et des faces d'aperçu regardées
+    (`get_item_preview(look=true)`) : jointe pour un modèle qui voit (`pictures_shown`), sinon décrite par
+    le modèle de vision local. {"picture"}, {"description","model"} ou {"error"}."""
+    attached = _attached_pictures.get()
+    if attached is not None:
+        from wama.common.utils.llm_utils import REMOTE_MAX_SIDE, image_to_b64
+        try:
+            attached.append(image_to_b64(path, REMOTE_MAX_SIDE))
+        except OSError as exc:
+            return {'error': f"Image illisible : {exc.strerror or type(exc).__name__}"}
+        return {'picture': PICTURE_SHOWN}
     from wama.model_manager.services.vision_probe import describe_image_ollama
     keep_alive = '0' if getattr(settings, 'WAMA_GPU_SAFE_MODE', False) else None
     answer = describe_image_ollama(path, prompt=(question or '').strip() or None,

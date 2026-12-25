@@ -3024,7 +3024,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (227) :
+- **API publique** (228) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -3068,7 +3068,8 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `fetch_url_to_my_files(user, url: str) -> dict` — Put the file or page at an http(s) ADDRESS into the user's Temp folder, without creating any
   - `inspect_user_file(user, file_path: str) -> dict` — Ask WAMA what it can do with one of the user's files: which app PORT can take it
   - `manage_user_file(user, action: str, path: str='', new_name: str='', destination: str='', even_if_used: bool=False) -> dict` — Rename, move or delete one of the user's files or folders, create a folder, or empty a folder,
-  - `look_at_image(user, file_path: str, question: str='') -> dict` — Look at ONE of the user's images with a vision model and return what it shows.
+  - `look_at_image(user, file_path: str, question: str='') -> dict` — Look at ONE of the user's images: SHOWN to you if you can see pictures, described otherwise.
+  - `pictures_shown(attached: list | None)` — Le temps d'un appel d'outil, une image regardée est JOINTE à `attached` au lieu d'être décrite par
   - `add_to_media_library(user, file_path: str, asset_type: str, name: str='', description: str='') -> dict` — Register one of the user's files as a media-library asset with an EXPLICIT role.
   - `search_web(user, query: str, max_results: int=5) -> dict` — Search the public web (no API key) and return result links with snippets.
   - `read_web_page(user, url: str, max_chars: int=8000) -> dict` — Fetch ONE public web page and return its readable text (SSRF-guarded, size-capped).
@@ -6143,7 +6144,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (227) :
+- **API publique** (228) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -6187,7 +6188,8 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `fetch_url_to_my_files(user, url: str) -> dict` — Put the file or page at an http(s) ADDRESS into the user's Temp folder, without creating any
   - `inspect_user_file(user, file_path: str) -> dict` — Ask WAMA what it can do with one of the user's files: which app PORT can take it
   - `manage_user_file(user, action: str, path: str='', new_name: str='', destination: str='', even_if_used: bool=False) -> dict` — Rename, move or delete one of the user's files or folders, create a folder, or empty a folder,
-  - `look_at_image(user, file_path: str, question: str='') -> dict` — Look at ONE of the user's images with a vision model and return what it shows.
+  - `look_at_image(user, file_path: str, question: str='') -> dict` — Look at ONE of the user's images: SHOWN to you if you can see pictures, described otherwise.
+  - `pictures_shown(attached: list | None)` — Le temps d'un appel d'outil, une image regardée est JOINTE à `attached` au lieu d'être décrite par
   - `add_to_media_library(user, file_path: str, asset_type: str, name: str='', description: str='') -> dict` — Register one of the user's files as a media-library asset with an EXPLICIT role.
   - `search_web(user, query: str, max_results: int=5) -> dict` — Search the public web (no API key) and return result links with snippets.
   - `read_web_page(user, url: str, max_chars: int=8000) -> dict` — Fetch ONE public web page and return its readable text (SSRF-guarded, size-capped).

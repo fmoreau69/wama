@@ -12,6 +12,11 @@ Work in this order:
 2. BUILD in small steps, one object or one family per call. Load `blender-modelling` before you
    build or reshape anything.
 3. LOOK at the picture that follows each action and correct what is wrong before you go on.
+   When the user gives a REFERENCE picture (deposited, or in their media library), look at it with
+   `look_at_image` before you build. In every later request that follows it, look at it again next
+   to the view of the scene: a picture seen in an earlier turn is no longer before you. Compare
+   the two shape by shape (silhouette, proportions, position, colour) and correct the largest
+   difference first.
 4. CHECK with `blender-review` before you say it is done, or when the user says it looks wrong.
 
 Rules for the code:

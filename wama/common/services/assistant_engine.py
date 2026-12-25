@@ -3537,7 +3537,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
         _add_tool_exchange(messages, step)
     # Après une action accordée dans un programme externe, le modèle VOIT ce qu'elle a donné
     # (`mcp_external.look_after`, 2026-12-24) : il se trompait de géométrie sans le savoir.
-    sees = bool(external_names) and _takes_pictures(user, provider, llm_model)
+    sees = _takes_pictures(user, provider, llm_model)
     views = (mcp_external.look_after(user, prior_steps, lambda: [] if sees else None)
              if external_names and prior_steps else [])
     for step, pictures in views:
@@ -3591,7 +3591,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
         relays.append(f"{_provider_source(provider)} : {reason}")
         provider, llm_model = new_provider, new_model
         local = provider in _LOCAL_PROVIDERS
-        sees = bool(external_names) and _takes_pictures(user, provider, llm_model)
+        sees = _takes_pictures(user, provider, llm_model)
         for sent in messages if not sees else ():
             if sent.pop('images', None):
                 sent['content'] += _PICTURE_GONE
@@ -3810,7 +3810,8 @@ def run_assistant_turn(user, message: str, provider: str = None,
         logger.info(f"[ai_chat] tool_call: {tool_name}({tool_args})")
 
         sub_agents = None
-        pictures = [] if sees else None     # où un programme externe joint ses images (`_looked_at`)
+        # Où se joignent les images que l'outil regarde ou rend (`tool_api.pictures_shown`, `_looked_at`).
+        pictures = [] if sees else None
         started = time.monotonic()      # la durée de l'étape (`tool_trace.step`, chantier 3)
         if allowed_tools is not None and tool_name not in allowed_tools:
             # Un tour BORNÉ ne passe pas la porte avec un outil qu'on ne lui a pas annoncé : le refus
@@ -3866,10 +3867,12 @@ def run_assistant_turn(user, message: str, provider: str = None,
                 tool_args = quality_intent_args(user, tool_name, tool_args)
             except Exception:
                 logger.debug("[ai_chat] curseur de l'assistant non posé", exc_info=True)
-            tool_result = approval_gate(
-                user, tool_name, tool_args,
-                lambda args: execute_tool(tool_name, args, user, model_call=True),
-                turn=current_turn())
+            from wama.tool_api import pictures_shown
+            with pictures_shown(pictures):
+                tool_result = approval_gate(
+                    user, tool_name, tool_args,
+                    lambda args: execute_tool(tool_name, args, user, model_call=True),
+                    turn=current_turn())
             try:
                 from wama.tool_api import relay_quality_intent
                 tool_result = relay_quality_intent(user, tool_name, tool_result, tool_args)
