@@ -2147,7 +2147,32 @@ def check_people_completion():
     return _bilan(verdicts)
 
 
-def check_discussions_page():
+#: Le flux d'un tour servi PAR LA PAGE (aucun modèle, rien d'écrit) : le tour dit ce qu'il fait,
+#: puis répond.
+_CHAT_STREAM = ''.join('data: ' + json.dumps(event, ensure_ascii=False) + '\n\n' for event in (
+    {'type': 'progress', 'text': 'Concile réuni : 3 avis demandés.'},
+    {'type': 'progress', 'text': 'Avis 1/3 reçu (modèle témoin, 12 s).'},
+    {'type': 'delta', 'text': 'Réponse témoin du flux'},
+    {'type': 'done', 'result': {'success': True, 'response': 'Réponse témoin du flux',
+                                'tool_steps': []}}))
+
+#: Le mot d'attente relevé à CHAQUE chose que le tour dit faire, tel que la page le montre.
+JS_CHAT_PROGRESS_SPY = """() => {
+    const root = document.querySelector('[data-wama-chat]');
+    const chat = root && root._wamaChat;
+    if (!chat || !chat.showProgress) return false;
+    window.__said = [];
+    const show = chat.showProgress;
+    chat.showProgress = function (text) {
+        show.call(chat, text);
+        const word = document.querySelector('#ai-chat .wama-assistant-waiting .wama-assistant-wait-word');
+        window.__said.push(word ? word.textContent : null);
+    };
+    return true;
+}"""
+
+
+def check_discussions_page(neutralize: bool = False):
     """La PAGE DES DISCUSSIONS de l'assistant, famille à auteur (2026-12-23, décision de Fabien :
     « Famille + page »). (ok, detail)
 
@@ -2156,6 +2181,13 @@ def check_discussions_page():
     porte ses gestes de rangée — Renommer, Partager…, Supprimer ; « Lire » montre ses messages sans
     zone de saisie ; à l'accueil, le menu des discussions du chat mène à la page. Rien n'est modifié :
     la discussion témoin part à la fin.
+
+    2026-12-25 (Fabien : « exporter une discussion complète », « explique mieux ce qu'il fait ») :
+    le ⬇ de la tuile rend la discussion ENTIÈRE en fichier, la page de lecture l'offre aussi ; et à
+    l'accueil, un tour dont le flux est servi par la page (aucun modèle) montre ce qu'il FAIT à la
+    place du mot d'attente, puis sa réponse, sans ligne d'attente oubliée. `neutralize` : la brique
+    du chat servie sans la lecture de ce que le tour dit faire, et l'export refusé — la
+    contre-épreuve, qui doit échouer.
     """
     from playwright.sync_api import sync_playwright
 
@@ -2176,6 +2208,12 @@ def check_discussions_page():
         with sync_playwright() as p:
             nav, page, errors = _ouvrir(p, token)
             try:
+                if neutralize:
+                    def chat_script(route):
+                        response = route.fetch()
+                        route.fulfill(response=response, body=response.text().replace(
+                            'self.showProgress(evt.text);', ''))
+                    page.route('**/wama-assistant-chat.js*', chat_script)
                 path = '/common/discussions/'
                 resp = page.goto(BASE_URL + path, wait_until='networkidle', timeout=60000)
                 refused_page = _exiger_la_page(page, resp, path)
@@ -2195,6 +2233,26 @@ def check_discussions_page():
                 verdicts.append(('question témoin' in said and 'réponse témoin' in said
                                  and page.locator('[data-discussion-entries] textarea').count() == 0,
                                  'Lire : ses messages, sans zone de saisie'))
+                # EXPORTER (2026-12-25) : la page de lecture l'offre, et le ⬇ de la tuile rend le
+                # fichier — tous ses messages, dans le format choisi au menu.
+                export = f'/common/discussions/{row.pk}/export/'
+                offered = page.locator(f'#discussionRead a[href^="{export}?format="]').count()
+                verdicts.append((offered >= 4, f'Lire : la discussion s’exporte ({offered} formats)'))
+                if neutralize:
+                    page.route(f'**{export}**', lambda route: route.fulfill(status=404, body=''))
+                page.goto(BASE_URL + path, wait_until='networkidle', timeout=60000)
+                page.locator(f'{tile} .dropdown-toggle-split').first.click()
+                taken = ''
+                try:
+                    with page.expect_download(timeout=20000) as download:
+                        page.locator(f'{tile} .dropdown-menu a[href="{export}?format=md"]').first.click()
+                    taken = Path(download.value.path()).read_text(encoding='utf-8')
+                    name = download.value.suggested_filename
+                except Exception as exc:
+                    name = f'aucun fichier ({type(exc).__name__})'
+                verdicts.append((name.endswith('.md') and '# Témoin des discussions' in taken
+                                 and 'question témoin' in taken and 'réponse témoin' in taken,
+                                 f'⬇ de la tuile : la discussion entière en fichier ({name})'))
                 # L'accueil interroge le serveur en boucle : jamais « networkidle » — on attend le
                 # menu du chat lui-même, comme les scénarios de l'accueil (`ui_smoke_layout`).
                 page.goto(BASE_URL + '/', wait_until='domcontentloaded', timeout=60000)
@@ -2203,6 +2261,28 @@ def check_discussions_page():
                 page.wait_for_selector('#ai-chat [data-thread-all]', timeout=15000)
                 verdicts.append((page.get_attribute('#ai-chat [data-thread-all]', 'href') == path,
                                  'le menu du chat mène à la page'))
+                # CE QUE LE TOUR FAIT (2026-12-25) : son flux, servi par la page, dit deux choses
+                # avant de répondre — chacune remplace le mot d'attente, dans UNE ligne.
+                _fermer_menus(page)
+                page.route('**/api/ai-chat/stream/**', lambda route: route.fulfill(
+                    content_type='text/event-stream', body=_CHAT_STREAM))
+                spied = page.evaluate(JS_CHAT_PROGRESS_SPY)
+                page.fill('#ai-chat textarea', 'question du flux témoin')
+                page.locator('#ai-chat textarea').press('Enter')
+                try:
+                    page.wait_for_function(
+                        "() => document.querySelector('#ai-chat').textContent.includes('Réponse témoin du flux')",
+                        timeout=20000)
+                except Exception:
+                    pass
+                said = page.evaluate('() => window.__said || []')
+                left = page.locator('#ai-chat .wama-assistant-waiting').count()
+                answered = 'Réponse témoin du flux' in page.locator('#ai-chat').inner_text()
+                verdicts.append((bool(spied) and said == ['Concile réuni : 3 avis demandés.',
+                                                         'Avis 1/3 reçu (modèle témoin, 12 s).'],
+                                 f'le tour dit ce qu’il fait à la place du mot d’attente ({said})'))
+                verdicts.append((answered and left == 0,
+                                 f'puis sa réponse, sans attente oubliée (réponse : {answered}, attentes : {left})'))
                 verdicts.append(_console(errors))
             finally:
                 nav.close()
@@ -2777,8 +2857,9 @@ def register_menu_scenarios():
              run=lambda ctx: check_people_completion(), timeout_s=180)
     register(id='common.discussions_page', app='common', stage='ui',
              description="« Mes discussions » : une discussion est une tuile, le clic droit ouvre le "
-                         "menu commun avec ses gestes, « Lire » la montre sans zone de saisie, le "
-                         "menu du chat y mène",
+                         "menu commun avec ses gestes, « Lire » la montre sans zone de saisie, le ⬇ "
+                         "la rend entière en fichier, le menu du chat y mène ; à l'accueil, un tour "
+                         "dit ce qu'il fait à la place du mot d'attente",
              run=lambda ctx: check_discussions_page(), timeout_s=180)
     register(id='common.binders', app='common', stage='ui',
              description="Classeurs : « Classer dans… » et le dépôt sur l'arbre posent la pastille, le "

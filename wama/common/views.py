@@ -3102,7 +3102,7 @@ def discussions_catalog_view(request):
     written = writable(request.user)
     rows = [as_dict(row, request.user, written=written) for row in visible_discussions(request.user)]
     return render(request, 'common/discussions.html', {
-        'discussions': rows,
+        'discussions': rows, 'export_entries': _discussion_export_entries(),
         'counts': {key: sum(1 for row in rows if row['group'] == label)
                    for key, label in PROVENANCE_GROUPS.items()},
         'facets': [{'cle': 'provenance', 'label': 'Provenance', 'tous': 'Toutes',
@@ -3138,9 +3138,33 @@ def discussion_read_view(request, pk):
     except ud.DiscussionRefused:
         raise Http404("Discussion introuvable.")
     return render(request, 'common/discussion_read.html', {
-        'discussion': ud.as_dict(row, request.user),
+        'discussion': ud.as_dict(row, request.user), 'export_entries': _discussion_export_entries(),
         'entries': ud.transcript(request.user, pk),
         'volet': volet(medias=False, actions=False)})
+
+
+def _discussion_export_entries() -> list:
+    """Les entrées du bouton ⬇ d'une discussion (`_download_button.html`) : les formats du rendu
+    commun, au vocabulaire des téléchargements."""
+    from .services.user_discussions import export_formats
+    from .utils.export_formats import entries
+    return entries(export_formats())
+
+
+@login_required
+def discussion_export_view(request, pk):
+    """Une discussion ENTIÈRE en fichier (`?format=` : `user_discussions.export_formats`) — la
+    sienne ou une qu'on lui partage, la règle de `discussion_read_view` ; 404 pour une discussion
+    qu'on ne voit pas, sans confirmer qu'elle existe."""
+    from django.http import Http404
+
+    from .services import user_discussions as ud
+    from .utils.export_formats import attachment
+    try:
+        ext, data, stem = ud.export(request.user, pk, request.GET.get('format') or '')
+    except ud.DiscussionRefused:
+        raise Http404("Discussion introuvable.")
+    return attachment(data, ext, stem)
 
 
 def family_gestures(request, registry, own=None, data=None):

@@ -6728,31 +6728,45 @@ panneau parle `JOB_*`).
 >   Relu deux fois par un relecteur à contexte neuf (avant le commit `0303e7c2e` : geste
 >   navigateur sauté en silence, card née en cours figée ; après : enveloppe la plus proche,
 >   marques jamais levées, page d'avant un retrait).
->   ⏳ **Restes, dits (à la session du Composer)** : (1) **une card AJOUTÉE dans la page n'a pas
->   d'entrée de file** (`composer/js/index.js::insertRenderedCard` la pose nue ; son lot n'existe
->   qu'à l'ouverture de la page, `_auto_wrap_orphans`) et le suivi ne dit ni `batch` ni `derived`
->   sans lot (`progress_views`) : ajouter un morceau, le lancer, puis ▶ « séparer » SANS recharger
->   ne montre aucune piste, ni pose ni rechargement — antérieur au 25/12, **à mesurer au
->   navigateur puis à corriger** (c'est le scénario même de la demande) ; (2) une card née EN
+>   ✅ **Quatre restes soldés le 2026-12-25 (après-midi)** — (1) **une card posée NUE dans la
+>   page** (ajoutée sans rechargement : `composer/js/index.js::insertRenderedCard`) n'a pas d'entrée
+>   de file ; la pose cherchait cette entrée et ne trouvait rien : ajouter un morceau, le lancer,
+>   puis ▶ « séparer » sans recharger ne montrait aucune piste, ni pose ni rechargement. *Constat
+>   corrigé : côté serveur, le composer range bien la card dans un lot dès l'ajout ; le défaut
+>   était au front (la card nue) et au suivi.* Le suivi dit `derived` aussi pour une card sans lot
+>   (`progress_views`), et la pose donne à la card nue l'ENTRÉE que le serveur lui rend
+>   (`queue-actions.js` : `isBare`, `entryIn` — l'enveloppe lue de la page, la card de la page
+>   gardée telle quelle dedans), puis ses lots dessous ; (4) un lot posé TROP PROFOND reste replié,
+>   même retenu « ouvert » (`wama-queue-depth.js::closeDeep`, rejoué quand la file reçoit un
+>   repli — `addsFold`) ; (8) sans stockage de session, la marque « une fois » vit le temps de la
+>   page (`unstored`), et une lecture de page qui ne revient pas est abandonnée après 90 s
+>   (`PAGE_WAIT_MS`) au lieu de retenir les suivantes ; (9, en partie) dix contre-épreuves rouges
+>   dans `APollSaysTheLotOfItsElementTest` (card nue, entrée, enveloppe, file, abandon, marques
+>   sans stockage, levée, suivi sans lot). Gestes navigateur (`ui_smoke_family._bare_card`, le lot
+>   profond dans `_born_in_place`) **joués le 25/12 sur le serveur jetable, carte libre : composer
+>   et transcriber verts** ; contre-épreuves navigateur ROUGES (card nue : « restée sans entrée » ;
+>   lot profond : « ouvert : True »). Le scénario s'arrête sur ses verdicts quand rien n'est posé
+>   (`_NothingPosed`) au lieu de tomber au clic suivant. ⚠ La page du composer, première servie
+>   par un serveur à froid, dépasse le délai d'ouverture du scénario (45 s, `networkidle`) : une
+>   exception, pas un verdict — connue (page lente), rejouée serveur chaud.
+>   ⏳ **Restes, dits** : (2) une card née EN
 >   COURS recharge encore, et coûte alors DEUX rendus (la lecture de fond, jetée, puis le
 >   rechargement) : chaque app ne démarre le suivi de ses cards qu'au chargement (dix copies de la
 >   même boucle, `WamaApp.isCardOpen` → `startPolling`) — une inscription commune du suivi
->   lèverait ce repli ; même rendu perdu au transcriber, qui recharge la page à chaque fin de card
->   (`transcriber/js/index.js`, `location.reload` au SUCCESS) : « pas la page » n'y tient que
->   pendant le traitement ; (3) le serveur paie toujours un rendu de page (la file entière est
->   recalculée) : c'est l'utilisateur qui n'attend plus et garde sa lecture, son défilement, sa
->   fenêtre ouverte ; une route qui ne rendrait que l'entrée reste à écrire si ce rendu pèse ;
->   (4) un lot posé dont le repli retenu vaut « ouvert » s'ouvre même trop profond
->   (`wama-queue-depth.js` ne replie les lots trop profonds qu'au chargement) ; (5) la card SOURCE
+>   lèverait ce repli (à la session du portage des apps) ; même rendu perdu au transcriber, qui
+>   recharge la page à chaque fin de card (`transcriber/js/index.js`, `location.reload` au
+>   SUCCESS) : « pas la page » n'y tient que pendant le traitement ; (3) le serveur paie toujours
+>   un rendu de page (la file entière est recalculée) : c'est l'utilisateur qui n'attend plus et
+>   garde sa lecture, son défilement, sa fenêtre ouverte ; une route qui ne rendrait que l'entrée
+>   reste à écrire si ce rendu pèse ; (5) la card SOURCE
 >   n'est pas redemandée avec ses lots (sa ⚙ dépend de ses dérivées) : elle compte sur le
 >   rafraîchissement de fin de tâche de l'app — à mesurer pour une naissance hors fin de tâche ;
 >   (6) la pose n'a lieu que si la source est SUIVIE (une naissance par l'assistant ou dans un
 >   autre onglet, sur une card au repos, n'est annoncée par rien) ; (7) la card est cherchée par
 >   son numéro dans tout le document et la marque « une fois » ne porte ni l'app ni la page (deux
->   files de même numéro : sans effet sur les modèles porteurs d'aujourd'hui) ; (8) sans stockage
->   de session, ni pose ni rechargement ; une lecture de page qui ne revient jamais retient les
->   suivantes (aucun délai) ; (9) branches sans assertion : les deux `catch`, la card relue après
->   la lecture, les messages autres qu'une erreur, les replis sur la branche « lot ».
+>   files de même numéro : sans effet sur les modèles porteurs d'aujourd'hui) ; (9) branches
+>   encore sans assertion : les deux `catch`, la card relue après la lecture, les messages autres
+>   qu'une erreur, les replis sur la branche « lot ».
 >   Gardes : `tests_process_runs.StaleNodesTest`,
 >   `tests_process_pipeline.WhatALaunchReplaysTest` (la marque, sa fin, la contre-épreuve sans elle).
 >   ⚠ Les étapes rendues AVANT ce jour sur un amont gardé n'ont pas la marque : elles restent

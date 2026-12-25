@@ -1583,6 +1583,7 @@ aucune migration, aucun changement de contrat de surface.
 | **atteste** | un tour avec deux appels d'outil publie deux étapes **avant** la réponse finale ; la clé expire toute seule ; un tour sans outil ne publie rien |
 | **dépend de** | le chantier 3 (les étapes portent déjà leur verdict et leur durée : autant les publier une fois enrichies) |
 | **question ouverte** | le flux **token par token** est un autre sujet, plus coûteux (il change le contrat de réponse de toutes les surfaces). Les étapes suffisent probablement : ce qui est pénible n'est pas d'attendre, c'est d'attendre **sans savoir** |
+| **état (2026-12-25)** | ✅ **ce que le tour FAIT, pendant qu'il le fait** (web) : événement `progress` (`assistant_engine._turn_voice`) — l'outil qui part, puis une vague de sous-agents avis par avis — écrit par la page à la place du mot d'attente, et gardé sur la marque du tour (`conversation_store.note_running`) pour la page rechargée et le tour suivant. Détail et limites : « Relevé du 2026-12-25 » plus bas. ⏳ inchangé : les étapes des sous-agents elles-mêmes, la passerelle et l'API v1 |
 | **état (ajouté le 2026-10-31)** | ✅ **web, 2026-09-26**, câblé AUTREMENT que le contrat ci-dessus : les étapes sont publiées par `on_event({'type': 'step', …})` (`assistant_engine.py:2639`) et portées par le flux SSE du levier 5 (`views.py:513` `ai_chat_stream`, `WAMA_LLM.md` §1bis) avec les fragments de texte — le contrat « pas de SSE, réutiliser `task_progress` » a été écarté au profit du flux de jetons. ⏳ les étapes des SOUS-AGENTS à l'écran (§7.4 étape 4) ; API v1 et Discord sans flux |
 
 ### Chantier 5 — Une seule table de fournisseurs, et des délais déclarés *(écart 5)*
@@ -2244,10 +2245,56 @@ chacune confrontée au code, aucune n'est un défaut qui casse un geste aujourd'
 ce qui est propre à l'écran) ; la ligne « outils » de la fiche d'app et un registre des outils ; une
 vidéo de l'échange par l'assistant.
 
+### Relevé du 2026-12-25 — un concile vu de l'utilisateur (discussion n° 52)
+
+Demande de Fabien, sur un fil réel d'un compte de WAMA : *« améliorer le comportement de l'assistant
+à partir des défauts relevés dans cette conversation […] plus agile, explique mieux ce qu'il fait
+plutôt que de rester muet, guide mieux et puisse renvoyer un document de sortie »*. Le fil est lu
+dans ses ÉTAPES (`/diagnostic-assistant` : outils appelés, verdicts, durées) — son contenu est une
+affaire privée, rien n'en est recopié ici. Ce que la trace mesure : neuf vagues de sous-agents
+(`delegate`) de 430 à 820 s, plusieurs en même temps, sans un signe à l'écran ; le lot du concile
+de ce compte tenait en un couloir distant, un arbitre distant réservé et un modèle local à charger
+sur une carte occupée, dont chaque tâche se perdait après environ 180 s.
+
+| défaut mesuré | cause | ce qui change | garde |
+|---|---|---|---|
+| rien à l'écran pendant une vague (jusqu'à 14 min) | le flux ne portait que les étapes FINIES et les fragments de réponse | le tour DIT ce qu'il fait (`assistant_engine._turn_voice`) : l'outil qui part, le concile réuni et ses modèles, chaque avis reçu ou en échec avec sa durée, l'arbitre. Deux lecteurs d'une même phrase : l'événement `progress` du flux (la page l'écrit à la place du mot d'attente, `showProgress`) et la marque du tour (`conversation_store.note_running`), relue par une page rechargée (`doing`, « depuis 4 min — Avis 3/5 reçu ») | `tests_delegation` (le tour parle, un sous-agent se tait), `tests_assistant_stream`, `tests_assistant_voice_js` ; geste navigateur `common.discussions_page` |
+| un message envoyé pendant la réponse relançait la même demande à côté | le second tour effaçait la marque du premier, puis l'emportait à sa fin : plus rien ne disait que la première réponse arrivait, elle ne se montrait qu'au rechargement | les tours d'une discussion se RANGENT (`turn_running` : une marque par tour, chacun retire la sienne) ; le tour suivant le SAIT dès son ouverture (`_EARLIER_TURN_NOTE`) ; une seconde vague ne part pas tant qu'une première court dans la discussion, et reçoit son état (`_WAVE_ALREADY_RUNNING`) ; la réponse dit qu'un tour d'avant court encore (`running`) et la page le SUIT jusqu'à sa réponse (`followRunning` — seul le dernier message envoyé suit) | `tests_assistant_surfaces` (marques par tour, note d'ouverture, `running` de la réponse), `tests_delegation` (seconde vague), V8 du chat |
+| des avis perdus à chaque vague | un couloir dont le modèle ne répond pas recevait quand même ses tâches suivantes | un couloir MUET n'est interrogé qu'une fois (`_LANE_SILENT`) ; sa tâche va à un modèle neuf, sinon à un couloir distant de la vague qui répond encore — et le résultat DIT quand tous les avis viennent d'un seul modèle (`one_model`) | `tests_delegation` (couloir muet, reprise) |
+| « Claude en arbitre » jamais obtenu | (1) la clé nommée n'était jamais exacte, et le refus ne se lisait qu'APRÈS la vague ; (2) `claude.exe: Invalid argument` — l'invite, passée en ARGUMENT de commande, dépassait ce que la ligne de commande accepte ; (3) seule la dernière erreur d'arbitre était gardée | (1) un arbitre nommé refusé arrête la vague AVANT son départ, une fois par tour, avec le motif et les clés proches ouvertes au compte (`_DECIDER_REFUSED_FIRST`, `_named_like`) ; (2) une invite de plus de 20 000 caractères part par l'entrée standard (`claude_code.prepare(by_stdin=True)`, `PROMPT_ARG_CHARS`) ; (3) chaque arbitre essayé garde son erreur (`errors`, `replaced_errors`) | `tests_delegation`, `tests_claude_subscription` |
+| quatre appels rendus « `task` est requis » | arguments arrivés sous une enveloppe répétée (`{"args": …}`) ou illisibles (`_raw`) | l'enveloppe se déplie, le JSON relisible se relit, sinon le refus le DIT (`_readable_args`, `_UNREADABLE_ARGS`) ; une tâche vide est refusée avant tout tirage | `tests_delegation` |
+| les rapports « perdus » au tour suivant, donc le concile relancé | un résultat passé est coupé à 600 caractères dans l'historique servi, d'un « … » nu | la coupe d'une vague dit sa taille et la voie (`_HISTORY_WAVE_CUT` : `make_document(source='reports')`) — les autres outils gardent la coupe brute, décision inchangée | `tests_tool_result_budget` |
+| aucun moyen de rendre un texte long, ni un fichier | pas d'outil | **`make_document`** : un FICHIER dans les fichiers du compte (`filemanager`), en Markdown, texte, PDF ou Word (`document_export.render_text_document`, le rendu de tout texte que WAMA assemble) — le texte que le modèle écrit, ou une SOURCE recopiée mot pour mot : les rapports entiers de la dernière vague (`reports`, du tour en cours — `tool_trace.during_turn` — ou du fil), sa dernière réponse (`last_answer`), une discussion entière (`discussion`). Le chat montre le lien, la passerelle le joint (`output_url`, `gateway.core._produced_files`). Écriture DIRECTE (un fichier privé de plus, que le compte supprime) | `tests_assistant_surfaces.DiscussionsTest`, `tests_downloads`, `tests_tool_effects` |
+
+**L'export d'une discussion entière** (même demande) vit avec la famille des discussions :
+`ROADMAP §19.5`.
+
+Chaque garde est prouvée par sa contre-épreuve (29 mutations en mémoire, toutes rouges ; trois
+gardes d'abord aveugles — un sous-agent qui écrit sur la marque du tour, le refus d'un document
+vide, le suivi d'un tour dit par la seule réponse du serveur — renforcées puis rejouées). En
+route, deux tests de `tests_claude_subscription` allégés : la porte de confidentialité y tournait
+EN PROCESS sous un `subprocess.run` remplacé pour tout le processus — un rouge qui préexistait
+(le délai lu était celui de la détection) et plusieurs minutes par test.
+
+⚠ **Limites, dites** : (1) ce que le tour dit faire n'arrive qu'aux surfaces qui écoutent le flux —
+le web ; la passerelle (Discord) et l'API v1 n'ont ni flux ni marque de tour (les marques sont
+posées par les vues web) : un concile lancé de Discord reste muet jusqu'à sa réponse ; (2) les
+étapes des SOUS-AGENTS ne sont toujours pas à l'écran (§7.4 étape 4) — seule la vague dit où elle
+en est ; (3) la reprise par un couloir distant peut rendre tous les avis d'UN modèle : c'est dit
+(`one_model`), pas empêché — la règle « deux modèles au moins » ne vaut qu'au départ du concile.
+
+⏳ **À trancher par Fabien** : (a) un message envoyé pendant qu'un tour court — aujourd'hui le
+second tour part, sait que le premier court et la page suit les deux ; l'alternative est « un seul
+tour à la fois par discussion » (le message attend, `ROADMAP §19.5`, point 3 des discussions à
+plusieurs) ; (b) la seconde vague refusée tant qu'une première court dans la même discussion —
+gardé tel quel ou borné par compte ; (c) faut-il un accord avant `make_document` (direct
+aujourd'hui).
+
 ## 10. Journal
 
 | date | ce qui a été fait |
 |---|---|
+| **2026-12-25** | **Un concile vu de l'utilisateur** (§9, « Relevé du 2026-12-25 ») : sept défauts lus dans les étapes d'un fil réel et corrigés — le tour dit ce qu'il fait (événement `progress`, marque du tour), les tours d'une discussion se rangent et la seconde vague ne part pas, un couloir muet n'est interrogé qu'une fois, l'arbitre nommé est refusé avant la vague, l'invite longue de Claude Code part par l'entrée standard, les arguments illisibles se disent, et l'outil `make_document` rend un fichier (texte du modèle, rapports entiers d'une vague, dernière réponse, discussion). |
 | **2026-12-16** (soir) | **Chantier API regroupé ici** (§9, « Chantier API ») : principe, état mesuré (240 outils, 97 adresses sans outil, 15 de coulisse), décisions, reste par famille, reprise ; les points 5 à 8 du bloc « fil web n° 46 » de `WAMA_LLM` déplacés mot pour mot. Le même jour : le remontage des dossiers connectés passe par `dev_run_operation`, les adresses de coulisse sortent du compte, `api_remount_shares` et `api_search` retirées (R302, R306). |
 | **2026-12-16** | **S, revérifié à neuf** : l'élément que l'adresse désigne se lit sur la surface de détail de son DOMAINE, clé entière ou UUID (`navigation._element_at`, `app_modes.domain_surface`) — l'assistant ne propose `get_item_detail` que sur une surface que le registre de détail connaît ; les présentations n'ont plus qu'UNE déclaration (`reports.PRESENTATIONS` : gabarit et forme ; `views.PDF_PAGES` et les routes pdf en dérivent), une page publiée sans route sort du menu au lieu de faire tomber l'accueil (`f6f01d076`). |
 | **2026-12-15** | **S complété** (§9, ligne S) : l'assistant connaît et ouvre les présentations, rapports et archives de l'accueil (menu généré de leur déclaration), les deux pages d'administration hors menu, et sait quel élément l'adresse désigne. |

@@ -336,12 +336,17 @@
    *  question et l'attente s'y remontrent, jusqu'à ce que le serveur ait écrit la réponse. */
   var RUNNING_POLL_MS = 4000;
   var RUNNING_MAX_FAILS = 15;        // une minute sans réponse du serveur : on cesse d'attendre
-  Chat.prototype.followRunning = function (running) {
+  // `quiet` : la question est déjà à l'écran (le tour a été REPRIS par un message envoyé pendant sa
+  // réponse, `send`) — on n'y rajoute que l'attente, et l'on relit la discussion à sa fin.
+  Chat.prototype.followRunning = function (running, quiet) {
     if (!this.cfg.threadUrl) return;
     var self = this, key = this.threadKey || '', fails = 0;
     var watch = this.running = {};
-    this.feed.appendChild(this.bubble(running.content, 'user'));
-    this.startWaiting();
+    if (!quiet) this.feed.appendChild(this.bubble(running.content, 'user'));
+    if (running) {
+      this.startWaiting();
+      this.showProgress(running.doing);
+    }
     function again() {
       if (self.running !== watch) return;
       fetch(self.cfg.threadUrl + '?thread=' + encodeURIComponent(key),
@@ -350,8 +355,9 @@
         .then(function (d) {
           if (self.running !== watch) return;
           fails = 0;
-          var still = (d.entries || []).some(function (e) { return e.type === 'running'; });
-          if (still) { setTimeout(again, RUNNING_POLL_MS); return; }
+          var still = (d.entries || []).filter(function (e) { return e.type === 'running'; })[0];
+          // Ce que le tour FAIT se relit à chaque passage (« depuis 4 min — Avis 3/5 reçu »).
+          if (still) { self.showProgress(still.doing); setTimeout(again, RUNNING_POLL_MS); return; }
           self.takeThread(d);
           self.render(d.entries || []);
         })
@@ -1156,6 +1162,20 @@
     this.countdownTimer = setInterval(draw, 1000);
   };
 
+  // CE QUE LE TOUR FAIT (2026-12-25, événement `progress` du moteur et `doing` d'un tour suivi) :
+  // dit à la place du mot d'attente — un outil en cours, les avis d'un concile qui arrivent un à
+  // un, l'arbitre qui conclut. « Ce qui est pénible n'est pas d'attendre, c'est d'attendre sans
+  // savoir » : une vague de sous-agents durait jusqu'à 14 minutes sans un signe.
+  Chat.prototype.showProgress = function (text) {
+    if (!text) return;
+    if (!this.waitingEl) this.startWaiting();
+    clearTimeout(this.waitTimer);
+    clearInterval(this.countdownTimer);
+    var word = this.waitingEl.querySelector('.wama-assistant-wait-word');
+    if (word) word.textContent = text;
+    this.scrollToEnd();
+  };
+
   Chat.prototype.stopWaiting = function () {
     clearTimeout(this.waitTimer);
     clearInterval(this.countdownTimer);
@@ -1181,7 +1201,10 @@
     // réfléchit, je ne peux plus lui écrire ») : un message envoyé pendant qu'il réfléchit ou
     // parle le REPREND — le tour en cours s'interrompt et celui-ci le remplace, la règle de la
     // conversation vocale. Le nouveau tour attend que l'ancien se soit dénoué.
-    if (this.isBusy()) this.abort();
+    // Le tour REPRIS n'est pas perdu : le serveur le finit et l'écrit au fil. Sa réponse est DUE
+    // à l'écran (`owed`) : elle s'y montrera à la fin du dernier message envoyé, sans recharger.
+    if (this.isBusy()) { this.abort(); this.owed = true; }
+    var seq = this.sendSeq = (this.sendSeq || 0) + 1;
     this.stopRunning();
     this.closeApproval();
     this.dropGreeting();
@@ -1225,6 +1248,16 @@
       self.input.focus();
       if (!failed) self.nameThread(message);
       self.followPendingThread();
+      // Un tour d'avant court encore ici, ou a fini pendant celui-ci (`owed`) : sa réponse
+      // rejoint l'écran — suivie jusqu'à sa fin, puis la discussion relue telle que le fil la garde.
+      // Seul le DERNIER message envoyé la montre : un tour repris se dénoue avant que le suivant
+      // ne parte, et il n'a rien à suivre.
+      var earlier = self.earlierTurn;
+      self.earlierTurn = null;
+      if (seq === self.sendSeq && !self.pendingThread && (earlier || self.owed)) {
+        self.owed = false;
+        self.followRunning(earlier, true);
+      }
       return true;
     });
     return this.turn;
@@ -1400,6 +1433,7 @@
         ? global.WamaApp.jsonOrExplain(r) : r.json();
     }).then(function (data) {
       self.stopWaiting();
+      self.earlierTurn = data.running || null;
       if (data.success === false || (!data.success && data.error)) {
         self.feed.appendChild(self.errorBubble(data, message));
         self.tellTurnFollowUps(data.follow_ups);    // déjà racontées au fil : les montrer aussi
@@ -1435,8 +1469,8 @@
     var bulle = null, texte = '', recu = false;
 
     function ecrire(fragment) {
+      self.stopWaiting();         // l'attente relancée après une étape s'efface au premier mot
       if (!bulle) {
-        self.stopWaiting();
         var ligne = self.bubble('', 'assistant');
         bulle = ligne.querySelector('.wama-assistant-msg');
         self.feed.appendChild(ligne);
@@ -1469,14 +1503,18 @@
         try { evt = JSON.parse(bloc.slice(5).trim()); } catch (e) { return; }
         if (evt.type === 'delta') { recu = true; ecrire(evt.text || ''); }
         else if (evt.type === 'eta') { self.showCountdown(evt.seconds); }
+        else if (evt.type === 'progress') { self.showProgress(evt.text); }
         else if (evt.type === 'step') {
           self.stopWaiting();
           self.feed.insertBefore(self.toolSteps([evt.step]), bulle ? bulle.parentNode : null);
           self.applyActions([evt.step]);
+          // Le tour continue : le modèle lit ce résultat. L'attente revient jusqu'au mot suivant.
+          self.startWaiting();
           self.scrollToEnd();
         } else if (evt.type === 'done') {
           var r = evt.result || {};
           self.stopWaiting();
+          self.earlierTurn = r.running || null;
           if (r.error) {
             self.feed.appendChild(self.errorBubble(r, message));
             self.tellTurnFollowUps(r.follow_ups);   // déjà racontées au fil : les montrer aussi

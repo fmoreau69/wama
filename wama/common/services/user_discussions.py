@@ -112,6 +112,189 @@ def transcript(user, pk, limit: int = 200) -> list:
     return conversation_store.display_entries(_row(user, pk), limite=limit)
 
 
+# ── UNE DISCUSSION EN FICHIER, ET LE DOCUMENT QUE L'ASSISTANT REND (2026-12-25) ────────────────
+# Fabien : « puisse renvoyer un document de sortie » et « exporter une discussion complète depuis la
+# page des discussions ». Dans la discussion n° 52, un concile de neuf vagues n'a jamais pu être
+# rendu en entier : les rapports dépassaient un message, l'historique resservi les coupait à
+# 600 caractères, et l'assistant n'avait aucun moyen d'en faire un fichier. Un seul assemblage
+# (`document_sections`) et un seul rendu (`document_export.render_text_document`) servent la page,
+# l'outil de l'assistant et la passerelle — le fichier est celui de l'espace du compte, comme un dépôt.
+
+#: Ce que l'assistant sait rendre en fichier sans le réécrire : la discussion entière, sa dernière
+#: réponse, les rapports entiers de la dernière vague de sous-agents.
+DOCUMENT_SOURCES = ('discussion', 'last_answer', 'reports')
+#: Longueur gardée du titre dans le nom du fichier.
+_STEM_CHARS = 80
+
+
+def export_formats() -> tuple:
+    """Les formats d'une discussion exportée — ceux du rendu commun, jamais une liste d'ici."""
+    from wama.common.utils.document_export import TEXT_DOCUMENT_FORMATS
+    return TEXT_DOCUMENT_FORMATS
+
+
+def _when(moment) -> str:
+    from django.utils import timezone
+    return timezone.localtime(moment).strftime('%d/%m/%Y %H:%M') if moment else ''
+
+
+def wave_sections(step: dict) -> list:
+    """Les sections d'UNE vague de sous-agents (`delegate`), ENTIÈRES : chaque rapport avec sa tâche
+    et son modèle, un rapport manquant avec sa cause, puis la conclusion de l'arbitre ou le décompte
+    d'un vote. `[]` pour une étape qui n'en est pas une."""
+    result = step.get('result') if isinstance(step, dict) else None
+    reports = [r for r in (result or {}).get('reports') or () if isinstance(r, dict)] \
+        if isinstance(result, dict) else []
+    sections = []
+    for number, report in enumerate(reports, 1):
+        model = str(report.get('model') or '')
+        body = str(report.get('report') or '').strip() or (
+            f"_Sans rapport : {report.get('error') or 'aucune réponse'}_")
+        task = str(report.get('task') or '').strip()
+        sections.append((f"Rapport {number}/{len(reports)}" + (f" — {model}" if model else ''),
+                         (f"_Tâche : {task}_\n\n" if task else '') + body))
+    decision = result.get('decision') if isinstance(result, dict) else None
+    if isinstance(decision, dict) and reports:
+        if decision.get('mode') == 'vote':
+            counts = ', '.join(f"{option} : {count}" for option, count in
+                               (decision.get('counts') or {}).items())
+            body = f"Vote — {counts or 'aucune voix'} ; retenu : {decision.get('winner') or 'aucun'}."
+        else:
+            body = str(decision.get('text') or '').strip() or (
+                f"_Sans conclusion : {decision.get('error') or 'aucune réponse'}_")
+        model = str(decision.get('model') or '')
+        sections.append(("Conclusion" + (f" — {model}" if model else ''), body))
+    return sections
+
+
+def _tools_line(steps) -> str:
+    """Une ligne pour les outils d'un tour : leur nom et leur verdict (`tool_trace.step_ok`)."""
+    from . import tool_trace
+    named = [f"{step.get('tool')} {'✓' if tool_trace.step_ok(step) else '✗'}"
+             for step in steps or () if isinstance(step, dict) and step.get('tool')]
+    return f"_Outils : {', '.join(named)}_" if named else ''
+
+
+def _turn_sections(turn, speaker: str) -> list:
+    """Les sections d'UN tour : pour l'assistant, les rapports entiers de ses vagues de sous-agents
+    d'abord (comme ils sont arrivés), puis sa réponse sous la ligne de ses outils."""
+    from .conversation_store import NOTICE_SOURCE
+    if turn.role != 'assistant':
+        return [(f"{speaker} — {_when(turn.created_at)}", turn.content or '')]
+    sections = [section for step in turn.tool_steps or () for section in wave_sections(step)]
+    who = 'WAMA' if turn.model == NOTICE_SOURCE else (
+        'Assistant' + (f" ({turn.model})" if turn.model else ''))
+    body = '\n\n'.join(part for part in (_tools_line(turn.tool_steps), turn.content or '') if part)
+    return sections + [(f"{who} — {_when(turn.created_at)}", body)]
+
+
+def export_parts(user, pk) -> tuple:
+    """`(titre, en-tête, sections)` d'une discussion ENTIÈRE qu'on voit — la sienne ou une partagée
+    (`_row`, la règle de lecture) : tous ses messages, du premier au dernier, sans la borne
+    d'affichage de `transcript`."""
+    from django.utils import timezone
+    row = _row(user, pk)
+    shown = as_dict(row, user)
+    turns = list(row.turns.order_by('created_at', 'pk'))
+    meta = [('Discussion', f"{shown['ref']} — née {row.get_surface_display()}"),
+            ('Auteur', shown.get('owner') or ''),
+            ('Messages', str(len(turns))),
+            ('Du', _when(turns[0].created_at) if turns else ''),
+            ('Au', _when(turns[-1].created_at) if turns else ''),
+            ('Exportée le', _when(timezone.now()))]
+    speaker = shown.get('owner') or 'Vous'
+    return row.title, meta, [s for turn in turns for s in _turn_sections(turn, speaker)]
+
+
+def _stem(title: str) -> str:
+    from django.utils.text import get_valid_filename
+    try:
+        return get_valid_filename(str(title or '').strip()[:_STEM_CHARS]) or 'document'
+    except Exception:                 # un titre fait de seuls signes refusés
+        return 'document'
+
+
+def export(user, pk, fmt: str = '') -> tuple:
+    """`(extension, octets, souche du nom)` d'une discussion entière, dans `fmt` (`export_formats` ;
+    vide ou inconnu : le premier). Refus motivé d'une discussion qu'on ne voit pas."""
+    from wama.common.utils.document_export import render_text_document
+    formats = export_formats()
+    fmt = str(fmt or '').lower().lstrip('.')
+    fmt = fmt if fmt in formats else formats[0]
+    title, meta, sections = export_parts(user, pk)
+    return fmt, render_text_document(title, sections, fmt, meta), _stem(f"discussion_{int(pk)}_{title}")
+
+
+def _spoken_discussion(user):
+    """La discussion où l'on parle à l'assistant en ce moment (`speaking_place`), ou None."""
+    from . import conversation_store
+    surface, key, _shared = conversation_store.speaking_place(user)
+    return conversation_store.find(user, surface, key)
+
+
+def document_sections(user, source: str, discussion_id=0) -> tuple:
+    """`(titre, en-tête, sections)` de ce que l'assistant rend en fichier SANS le réécrire
+    (`DOCUMENT_SOURCES`) :
+    - `discussion` : la discussion `discussion_id` entière, ou celle où l'on parle ;
+    - `last_answer` : sa dernière réponse rédigée, entière ;
+    - `reports` : les rapports entiers et la conclusion de la dernière vague de sous-agents — du tour
+      en cours (`tool_trace.turn_steps`, rien n'est encore au fil), sinon du fil."""
+    from . import tool_trace
+    if source == 'discussion':
+        number = str(discussion_id or '').strip().lstrip('#')
+        if not number:
+            spoken = _spoken_discussion(user)
+            if spoken is None:
+                raise DiscussionRefused("Aucune discussion ouverte ici : donner son numéro "
+                                        "(list_my_discussions).")
+            number = spoken.pk
+        return export_parts(user, number)
+    spoken = _spoken_discussion(user)
+    past = list(spoken.turns.filter(role='assistant').order_by('-created_at', '-pk')[:40]) \
+        if spoken is not None else []
+    if source == 'last_answer':
+        answer = next((turn for turn in past if (turn.content or '').strip()), None)
+        if answer is None:
+            raise DiscussionRefused("Aucune réponse précédente dans cette discussion.")
+        return '', [('Réponse du', _when(answer.created_at)), ('Modèle', answer.model or '')], [
+            ('', answer.content)]
+    if source == 'reports':
+        waves = [tool_trace.turn_steps()] + [turn.tool_steps or [] for turn in past]
+        for steps in waves:
+            for step in reversed(steps):
+                if sections := wave_sections(step):
+                    return '', [], sections
+        raise DiscussionRefused("Aucune vague de sous-agents dans cette discussion : rien à rendre.")
+    raise DiscussionRefused(f"Source inconnue : {source!r} (connues : {', '.join(DOCUMENT_SOURCES)}).")
+
+
+def write_document(user, title: str, sections, fmt: str = 'md', meta=()) -> dict:
+    """Le document rendu (`render_text_document`) et DÉPOSÉ dans l'espace du compte, comme un fichier
+    qu'il aurait déposé lui-même (`filemanager.enregistrer_fichier_utilisateur`) : `{name, path,
+    size, format, chars, output_url}` — `output_url`, l'adresse du fichier, que le chat montre en lien
+    et que la passerelle joint au message (`gateway.core._produced_files`)."""
+    from django.conf import settings
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    from wama.common.utils.document_export import render_text_document
+    from wama.common.utils.export_formats import VOCABULARY
+    from wama.filemanager.services import enregistrer_fichier_utilisateur
+    formats = export_formats()
+    fmt = str(fmt or '').lower().lstrip('.') or formats[0]
+    if fmt not in formats:
+        raise DiscussionRefused(f"Format inconnu : {fmt!r} (connus : {', '.join(formats)}).")
+    sections = [(heading, text) for heading, text in sections or () if str(text or '').strip()]
+    if not sections:
+        raise DiscussionRefused("Rien à écrire : le document serait vide.")
+    data = render_text_document(title, sections, fmt, meta)
+    mime = (VOCABULARY.get(fmt) or {}).get('mime', 'application/octet-stream').split(';')[0]
+    saved = enregistrer_fichier_utilisateur(
+        user, SimpleUploadedFile(f"{_stem(title)}.{fmt}", data, content_type=mime))
+    return {'name': saved['name'], 'path': saved['path'], 'size': saved['size'], 'format': fmt,
+            'chars': sum(len(str(text)) for _heading, text in sections),
+            'output_url': f"{settings.MEDIA_URL}{saved['path']}"}
+
+
 def as_dict(row, user, *, written=None) -> dict:
     """Ce que la page montre d'une discussion : son titre, son numéro (`#43`, celui qui la désigne
     d'un lieu à l'autre), d'où elle vient, son nombre de messages, sa date, sa provenance et ses

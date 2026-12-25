@@ -73,10 +73,31 @@ def _chat_thread(user, thread_key: str = '') -> list:
         user, pending_actions.thread_of(*conversation_store.identity(user, 'web', thread_key))))
     if waiting:
         entries.append({'type': 'approval', **waiting})
-    running = conversation_store.running_message(user, thread_key)
+    running = _running_entry(user, thread_key)
     if running is not None:
-        entries.append({'type': 'running', 'content': running})
+        entries.append({'type': 'running', **running})
     return entries
+
+
+def _running_entry(user, thread_key: str) -> dict | None:
+    """Le tour qui COURT dans cette discussion, tel que la page le montre : sa question (`content`)
+    et ce qu'il fait en ce moment (`doing` — « depuis 4 min — Avis 3/5 reçu… », dit par le moteur,
+    `conversation_store.note_running`). None quand rien n'y court."""
+    from wama.common.services import conversation_store
+    turns = conversation_store.running_turns(user, thread_key)
+    if not turns:
+        return None
+    return {'content': turns[-1].get('message'),
+            'doing': conversation_store.describe_running(turns[-1])}
+
+
+def _say_earlier_turn(user, thread_key: str, result) -> None:
+    """Le tour vient de finir, et un tour d'AVANT court encore dans la discussion (ce message est
+    parti pendant sa réponse — le serveur la finit) : la réponse le DIT (`running`), la page suit
+    alors ce tour jusqu'à sa réponse au lieu de ne la montrer qu'au rechargement (2026-12-25)."""
+    earlier = _running_entry(user, thread_key)
+    if earlier is not None and isinstance(result, dict):
+        result['running'] = earlier
 
 
 def home(request):
@@ -369,6 +390,7 @@ def ai_chat(request):
             result = conversation_turn(request.user, message, surface='web', thread_key=thread_key,
                                        provider=provider, model=model, domain=domain,
                                        page=data.get('page'), approval=data.get('approval') or None)
+        _say_earlier_turn(request.user, thread_key, result)
         _turn_follow_ups(request, result, thread_key)
 
         # Check for errors
@@ -635,6 +657,7 @@ def ai_chat_stream(request):
                 result = conversation_turn(user, message, surface='web', thread_key=thread_key,
                                            domain=domain, model=model, on_event=events.put,
                                            page=page, approval=approval)
+            _say_earlier_turn(user, thread_key, result)
             _turn_follow_ups(request, result, thread_key)
             events.put({'type': 'done', 'result': result})
         except Exception as e:                      # jamais de trace nue vers le navigateur

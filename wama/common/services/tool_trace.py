@@ -31,6 +31,8 @@ from __future__ import annotations
 import statistics
 import time
 from collections import Counter
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import timedelta
 
 #: Longueur gardée d'un message d'erreur dans l'agrégat : assez pour reconnaître le motif, pas
@@ -48,6 +50,29 @@ FAMILIES = {
     'unknown': 'Inconnu',
     'transverse': 'Transverse',
 }
+
+
+#: Les étapes du tour EN COURS, le temps d'un appel d'outil (`during_turn`).
+_turn_steps: ContextVar = ContextVar('wama_assistant_turn_steps', default=None)
+
+
+@contextmanager
+def during_turn(steps):
+    """Le temps d'un appel d'outil, les étapes déjà jouées du tour se LISENT (`turn_steps`) : elles ne
+    sont écrites au fil qu'à la fin du tour (`conversation_store.record_exchange`), et un outil qui
+    rend en fichier ce que le tour vient de produire (`user_discussions.document_sections` : les
+    rapports d'une vague de sous-agents) ne les trouverait pas au magasin. Comme les images du tour
+    (`tool_api.pictures_shown`)."""
+    token = _turn_steps.set(steps)
+    try:
+        yield
+    finally:
+        _turn_steps.reset(token)
+
+
+def turn_steps() -> list:
+    """Les étapes du tour en cours, dans l'ordre joué ; `[]` hors d'un tour."""
+    return list(_turn_steps.get() or ())
 
 
 def result_error(result) -> str:

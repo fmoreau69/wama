@@ -8598,6 +8598,55 @@ def read_discussion(user, discussion_id: int, limit: int = 40) -> dict:
                          if e['type'] in ('user', 'assistant')]}
 
 
+@tool_effect(WRITE)
+def make_document(user, title: str = '', text: str = '', source: str = '', format: str = 'md',
+                  discussion_id: int = 0) -> dict:
+    """
+    Hand the user a FILE: a document written into their files, that the chat shows as a link and a
+    private message carries as an attachment. Use it whenever an answer is too long for a message,
+    when they ask for "a file", "a document", "the full text", "an export", or to give back IN FULL
+    what a message cut. Never paste a long text in several messages instead.
+
+    What the file holds — give `text`, or name a `source` WAMA copies word for word (nothing is
+    rewritten, nothing is cut):
+    - text: what you write yourself (Markdown).
+    - source='reports': the full reports and the conclusion of the last wave of sub-agents (a
+      council), of this answer or of an earlier one in this discussion.
+    - source='last_answer': your previous answer in this discussion, in full.
+    - source='discussion': a whole discussion — this one, or `discussion_id`.
+    With both, `text` opens the document and the source follows.
+
+    Args:
+        title:         the document's title (its file name is made from it).
+        text:          Markdown text you write.
+        source:        '', 'reports', 'last_answer' or 'discussion'.
+        format:        'md' (default), 'txt', 'pdf' or 'docx'.
+        discussion_id: with source='discussion', its number (list_my_discussions); 0 = this one.
+
+    Returns:
+        {"done": true, "name", "path", "size", "format", "chars", "output_url"} or {"error"} — give
+        the user `output_url` as the link to the file; `path` is the one other tools take
+        (list_user_files, add_to_<app>).
+    """
+    if refusal := _signed_in_refusal(user, "Document"):
+        return refusal
+    from wama.common.services import user_discussions as ud
+    source = str(source or '').strip().lower()
+    text = str(text or '').strip()
+    if not text and not source:
+        return {'error': "Rien à écrire : donner `text`, ou une `source` "
+                         f"({', '.join(ud.DOCUMENT_SOURCES)})."}
+    try:
+        found_title, meta, sections = (ud.document_sections(user, source, discussion_id)
+                                       if source else ('', [], []))
+        written = ud.write_document(
+            user, str(title or '').strip() or found_title or 'Document',
+            ([('', text)] if text else []) + list(sections), format, meta)
+    except ud.DiscussionRefused as exc:
+        return {'error': str(exc)}
+    return {'done': True, **written}
+
+
 # ── Les CLASSEURS du compte (2026-12-24, `WAMA_COLLABORATION §4.9`) — jumeaux de `binder_views` ──
 
 def _binder_call(user, action: str, call):
@@ -9569,6 +9618,7 @@ TOOL_REGISTRY = {
     'file_in_binder': file_in_binder,
     'filter_by_binder': filter_by_binder,
     'read_discussion': read_discussion,
+    'make_document': make_document,
     'set_my_assistant_model': set_my_assistant_model,
     # Ce que le navigateur du compte a vu échouer (T4, 2026-12-01) — `common/services/page_errors`.
     'get_my_page_errors': get_my_page_errors,
@@ -9831,6 +9881,8 @@ TOOL_APP_OVERRIDE = {
     'file_in_binder':        None,
     'filter_by_binder':      None,
     'read_discussion':       None,
+    # Le document rendu en fichier (2026-12-25) : dans l'espace du compte, comme un dépôt.
+    'make_document':         None,
     # The model the assistant thinks with for the caller (2026-12-19, M9) : their own setting.
     'set_my_assistant_model': None,
     'list_my_notifications': None,

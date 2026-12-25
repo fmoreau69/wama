@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load wama_catalog %}
+{% load wama_catalog wama_actions %}
 
 {% comment %}
 Une discussion LUE (registre `discussions`, 2026-12-23) — la sienne ou une qu'on lui partage, en
@@ -18,6 +18,8 @@ zone de saisie. Seul son auteur y parle : il la REPREND depuis la page des discu
     {% if discussion.scope_label %}<div class="wama-cat-stat">{{ discussion.scope_label }}</div>{% endif %}
     <div class="wama-cat-stat">{{ discussion.turns }} message{{ discussion.turns|pluralize }}</div>
     <a class="wama-cat-stat" href="{% url 'common:discussions_catalog' %}">Toutes les discussions</a>
+    {% url 'common:discussion_export' discussion.pk as export_url %}
+    {% if export_url and export_entries %}{% download_button 'discussions' export_url True formats=export_entries title='Exporter la discussion entière' label='Exporter' %}{% endif %}
   </div>
   <div class="d-flex flex-column gap-2 mt-3" data-discussion-entries>
     {% for e in entries %}

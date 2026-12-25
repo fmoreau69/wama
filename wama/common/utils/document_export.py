@@ -166,6 +166,91 @@ def _bullet_list(pdf, items):
 
 
 # ──────────────────────────────────────────────────────────────────────────────
+# DOCUMENT DE TEXTE — un titre, un en-tête, des sections (2026-12-25)
+# ──────────────────────────────────────────────────────────────────────────────
+
+#: Les formats d'un document de texte COMPOSÉ par WAMA — une discussion exportée, le document que
+#: l'assistant rend (`user_discussions`) —, clés du vocabulaire commun (`export_formats.VOCABULARY`).
+TEXT_DOCUMENT_FORMATS = ('md', 'txt', 'pdf', 'docx')
+
+#: Ce qu'un fichier XML refuse (python-docx lève sur un caractère de contrôle).
+_XML_UNSAFE = re.compile('[\x00-\x08\x0b\x0c\x0e-\x1f]')
+#: Un intertitre tient sur UNE ligne du PDF (une cellule ne passe pas à la ligne).
+_PDF_HEADING_CHARS = 90
+
+
+def render_text_document(title: str, sections, fmt: str = 'md', meta=()) -> bytes:
+    """UN document de texte rendu dans `fmt` (`TEXT_DOCUMENT_FORMATS`) : son titre, ses lignes
+    d'en-tête (`meta` : `[(libellé, valeur)]`) et ses sections `[(intertitre, texte)]`, le texte en
+    Markdown, l'intertitre vide pour un texte sans titre. Le Markdown le garde tel quel ; les trois
+    autres formats en retirent la mise en forme (`strip_markdown`, la règle des exports de texte).
+
+    Les trois rendus par app de ce module (description, transcription, lecture) composent chacun un
+    document d'UN élément, avec ses champs ; celui-ci n'en connaît aucun — c'est le rendu de tout
+    texte que WAMA assemble lui-même."""
+    fmt = (fmt or 'md').lower().lstrip('.')
+    if fmt not in TEXT_DOCUMENT_FORMATS:
+        raise ValueError(f"format de document inconnu : {fmt!r} "
+                         f"(connus : {', '.join(TEXT_DOCUMENT_FORMATS)})")
+    title = _XML_UNSAFE.sub('', str(title or '').strip()) or 'Document'
+    meta = [(str(k), _XML_UNSAFE.sub('', str(v))) for k, v in meta or () if str(v or '').strip()]
+    sections = [(_XML_UNSAFE.sub('', str(h or '').strip()), _XML_UNSAFE.sub('', str(t or '').strip()))
+                for h, t in sections or ()]
+    sections = [(h, t) for h, t in sections if h or t]
+    if fmt == 'md':
+        lines = [f'# {title}', '']
+        lines += [f'- **{k}** : {v}' for k, v in meta] + ([''] if meta else [])
+        for heading, text in sections:
+            lines += ([f'## {heading}', ''] if heading else []) + [text, '']
+        return '\n'.join(lines).rstrip('\n').encode('utf-8') + b'\n'
+    if fmt == 'txt':
+        lines = [title, '=' * len(title)] + [f'{k} : {v}' for k, v in meta] + ['']
+        for heading, text in sections:
+            lines += ([heading, '-' * len(heading)] if heading else []) + [strip_markdown(text), '']
+        return '\n'.join(lines).rstrip('\n').encode('utf-8') + b'\n'
+    if fmt == 'pdf':
+        pdf = _make_pdf()
+        pdf.add_page()
+        pdf.set_font(_PDF_FONT, 'B', 16)
+        pdf.set_text_color(20, 20, 20)
+        pdf.multi_cell(0, 9, _sanitize_for_latin1(title), align='C', new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(2)
+        for label, value in meta:
+            _meta_line(pdf, label, value)
+        if meta:
+            pdf.ln(4)
+        for heading, text in sections:
+            if heading:
+                short = heading if len(heading) <= _PDF_HEADING_CHARS else (
+                    heading[:_PDF_HEADING_CHARS - 1] + '…')
+                _section_title(pdf, _sanitize_for_latin1(short))
+            _body_text(pdf, strip_markdown(text))
+        return bytes(pdf.output())
+    try:
+        from docx import Document
+    except ImportError:
+        raise ImportError("python-docx n'est pas installé. Exécutez : pip install python-docx")
+    doc = Document()
+    doc.add_heading(title, 0)
+    if meta:
+        table = doc.add_table(rows=len(meta), cols=2)
+        table.style = 'Table Grid'
+        for i, (label, value) in enumerate(meta):
+            table.rows[i].cells[0].text = label
+            table.rows[i].cells[1].text = value
+        doc.add_paragraph()
+    for heading, text in sections:
+        if heading:
+            doc.add_heading(heading, 1)
+        for paragraph in re.split(r'\n\s*\n', strip_markdown(text)):
+            if paragraph.strip():
+                doc.add_paragraph(paragraph.strip())
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+# ──────────────────────────────────────────────────────────────────────────────
 # DESCRIBER — PDF
 # ──────────────────────────────────────────────────────────────────────────────
 

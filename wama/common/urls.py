@@ -299,6 +299,8 @@ urlpatterns = [
     path('discussions/', views.discussions_catalog_view, name='discussions_catalog'),
     path('discussions/manage/', views.discussions_manage, name='discussions_manage'),
     path('discussions/<int:pk>/', views.discussion_read_view, name='discussion_read'),
+    # La discussion ENTIÈRE en fichier (2026-12-25) : `?format=` md, txt, pdf, docx.
+    path('discussions/<int:pk>/export/', views.discussion_export_view, name='discussion_export'),
     path('registries/<slug:registry>/gestures/', views.registry_gestures,
          name='registry_gestures'),
     # Prononciations (2026-10-27) : comment la voix dit un terme — le fichier système et les

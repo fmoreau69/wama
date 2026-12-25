@@ -1938,6 +1938,36 @@ _DECIDER_REFUSED = ("L'arbitre demandé ({key}) n'est pas retenu : {reason} L'ar
 _ARBITER_FAILED = ("Arbitre en échec ({models}) : {error}. Dis à l'utilisateur que l'arbitre du "
                    "concile a échoué : la conclusion que tu tires des rapports est la TIENNE (le "
                    "modèle du tour), pas celle du concile.")
+#: L'arbitre NOMMÉ refusé AVANT la vague (2026-12-25, discussion n° 52 : neuf vagues de 7 à 13 min
+#: tenues avec un arbitre tiré, la clé de l'abonnement n'ayant jamais été la bonne — le refus
+#: n'arrivait qu'avec le résultat). Une fois par tour : la clé se corrige en une seconde, et un
+#: second refus tient le concile avec l'arbitre tiré, comme avant (`_DECIDER_REFUSED`).
+_DECIDER_REFUSED_FIRST = (
+    "L'arbitre demandé ({key}) n'est pas retenu : {reason} Rien n'a été lancé. Arbitres ouverts à "
+    "ce compte, par leur clé exacte : {open}. Rappelle `delegate` avec l'une de ces clés dans "
+    "`decider`, ou sans `decider` pour un arbitre tiré — et dis à l'utilisateur lequel arbitre.")
+#: Le couloir dont le modèle n'a pas répondu à la tâche d'avant : ses tâches suivantes ne
+#: l'attendent pas une seconde fois (même discussion : un local à charger, carte prise, a coûté
+#: 180 s à CHACUNE de ses deux ou trois tâches).
+_LANE_SILENT = "Sous-agent non lancé : {model} n'a pas répondu à la tâche précédente de son couloir."
+#: Tous les avis rendus viennent d'UN modèle (les autres couloirs muets, leurs tâches reprises par
+#: celui qui répond quand il est distant) : le concile se tient, et le DIT.
+_ONE_MODEL_OPINIONS = (
+    "Les {count} avis viennent d'un seul modèle ({model}) : les autres modèles n'ont pas répondu. "
+    "Dis-le à l'utilisateur.")
+#: Un autre tour de la MÊME discussion tient déjà une vague (un message envoyé pendant qu'elle
+#: tourne lance un second tour, `WAMA_LLM` — règle de la voix) : une seconde vague se disputerait
+#: les mêmes modèles. Refusée avec l'état de la première, que le modèle relaie.
+_WAVE_ALREADY_RUNNING = (
+    "Une vague de sous-agents tourne déjà dans cette discussion ({status}) : rien n'a été relancé. "
+    "Sa réponse s'écrira dans ce fil à sa fin. Dis à l'utilisateur où elle en est, et réponds à "
+    "son message sans la relancer.")
+#: Des arguments que le fournisseur a rendus ILLISIBLES (`llm_utils.tool_call_text`, `_raw` : le
+#: plus souvent un JSON coupé par la limite de longueur de la réponse).
+_UNREADABLE_ARGS = (
+    "Les arguments de `{tool}` sont illisibles ({chars} caractères reçus, JSON incomplet — souvent "
+    "coupé par la limite de longueur de la réponse) : rien n'a été exécuté. Renvoie l'appel "
+    "entier, en plus court.")
 #: L'arbitre en échec est remplacé UNE fois, comme un agent (`_replacement_lane`).
 DECIDER_ATTEMPTS = 2
 #: Ce que reçoit le sous-agent en tête de sa tâche : il rend un RAPPORT au parent, pas une réponse
@@ -2329,7 +2359,35 @@ def _tally(reports: list, options: list) -> dict:
             'abstentions': votes.count(None), 'votes': votes}
 
 
-def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, budget: int) -> tuple:
+def _named_like(user, named: str, limit: int = 8) -> list:
+    """Les clés d'arbitre OUVERTES au compte les plus proches de ce que la demande a nommé (« claude »,
+    « claude-abo:opus-5-6 » → `claude_code:opus`) : les modèles de conversation du catalogue, les
+    distants bornés à ce que ses clés et son profil ouvrent au choix (`allowed_cloud_keys`), classés
+    par le nombre de mots du nom donné qu'ils portent. Sans mot commun, le lot du concile."""
+    try:
+        from wama.model_manager.models import AIModel
+        from wama.model_manager.services.cloud_models import allowed_cloud_keys
+        words = {w for w in re.split(r'[^a-z0-9]+', str(named).lower()) if len(w) >= 3}
+        opened = allowed_cloud_keys(user, automatic=False)
+        scored = []
+        for key, execution, name in AIModel.objects.filter(
+                is_available=True, model_type='llm').values_list('model_key', 'execution', 'name'):
+            if execution == 'cloud' and key not in opened:
+                continue
+            text = f'{key} {name}'.lower()
+            score = sum(1 for w in words if w in text)
+            if score:
+                scored.append((-score, key))
+        if scored:
+            return [key for _, key in sorted(scored)[:limit]]
+        return list(_sub_agent_candidates(user, council=True)[0])[:limit]
+    except Exception:
+        logger.debug("[ai_chat] arbitres ouverts non listés", exc_info=True)
+        return []
+
+
+def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, budget: int,
+                   say=None, retry_decider: bool = False) -> tuple:
     """Une VAGUE de sous-agents : `task` seul, ou `tasks` (plusieurs tâches indépendantes). Chaque
     tâche prend un couloir (`_sub_agent_lanes`) ; les couloirs tournent EN MÊME TEMPS, les tâches
     d'un même couloir l'une après l'autre. Au-delà de `budget` (le reste du plafond du tour), les
@@ -2342,8 +2400,14 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
 
     Rend (résultat pour le MODÈLE, trace des sous-agents, usage). Le modèle ne lit que les
     RAPPORTS (et la décision) ; la trace garde, par sous-agent, sa tâche, son modèle, ses étapes et
-    sa durée."""
+    sa durée.
+
+    `say(texte)` : la vague DIT où elle en est (agents lancés, chaque avis reçu, remplacement,
+    relectures, arbitre) — `WAMA_HARNESS §9` chantier 4, « les étapes des sous-agents à l'écran ».
+    `retry_decider` : un arbitre nommé refusé arrête la vague AVANT qu'elle parte, avec les clés
+    ouvertes au compte (`_DECIDER_REFUSED_FIRST`) — l'appelant ne le demande qu'une fois par tour."""
     args = args or {}
+    say = say or (lambda text: None)
     raw, agents = args.get('tasks'), args.get('agents')
     council = False
     if isinstance(raw, list) and raw:
@@ -2366,8 +2430,17 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
         suffix = _VOTE_SUFFIX.format(options=' | '.join(options))
         tasks = [{**t, 'task': f"{str(t.get('task') or '').strip()}{suffix}"}
                  if str(t.get('task') or '').strip() else t for t in tasks]
+    # Une tâche VIDE n'occupe ni couloir ni remplaçant : l'appel est refusé entier, tout de suite.
+    if any(not str((t or {}).get('task') or '').strip() for t in tasks):
+        return ({'error': f"{DELEGATE_TOOL} : `task` est requis — la tâche entière, compréhensible "
+                          f"sans cette conversation. Rien n'a été lancé."}, [], {})
     # L'arbitre NOMMÉ par la demande (M9) : admis par la porte commune, ou refusé en le disant.
     decider, decider_refused = _named_decider(user, args.get('decider'), decide)
+    if decider_refused and retry_decider and decide in ('synthesis', 'review'):
+        named = str(args.get('decider') or '').strip()
+        return ({'error': _DECIDER_REFUSED_FIRST.format(
+            key=named, reason=_refusal_reason(user, named, decide),
+            open=', '.join(_named_like(user, named)) or 'aucun')}, [], {})
     # Sinon, l'arbitre tiré a sa place RÉSERVÉE avant les couloirs (`_reserved_arbiter`).
     decider = _reserved_arbiter(user, decide, decider)
     # Le décideur est un sous-agent de plus : sa place se réserve avant la vague.
@@ -2382,6 +2455,26 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
     # Les modèles que la vague a pris, et le verrou de leur liste : un agent en panne est REMPLACÉ
     # une fois (`_replacement_lane`), depuis le fil de son couloir.
     taken, lock = {turn_model_key(*lane) for lane in lanes}, threading.Lock()
+    # Les couloirs dont le modèle n'a pas répondu, et le compte des tâches rendues (dit au fil).
+    silent, done = set(), [0]
+    models = ', '.join(dict.fromkeys(turn_model_key(*lane) or '?' for lane in lanes))
+    if council:
+        arbiter = f" ; arbitre : {decider}" if decider and decide in ('synthesis', 'review') else ''
+        say(f"Concile réuni : {len(kept)} avis demandés ({models}){arbiter}.")
+    else:
+        say(f"{len(kept)} sous-agent(s) lancé(s) ({models}).")
+
+    def answering_lane():
+        """Un couloir DISTANT de la vague dont le modèle répond encore : il reprend la tâche d'un
+        couloir muet quand aucun modèle neuf ne reste. Jamais un local : il ne reçoit pas deux
+        appels à la fois (`_run_lanes`)."""
+        try:
+            from wama.model_manager.services.cloud_models import is_cloud_key
+            return next((k for k, lane in enumerate(lanes)
+                         if turn_model_key(*lane) not in silent
+                         and is_cloud_key(turn_model_key(*lane))), None)
+        except Exception:
+            return None
 
     def attempt(i, lane):
         try:
@@ -2394,21 +2487,44 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
 
     def work(i, lane):
         started = time.monotonic()
-        result, steps, usage = attempt(i, lane)
+        own = turn_model_key(*lane)
+        if own in silent:
+            result, steps, usage = {'error': _LANE_SILENT.format(model=own)}, [], {}
+        else:
+            result, steps, usage = attempt(i, lane)
         replaced = None
         if 'error' in result:
             with lock:
+                silent.add(own)
                 spare = _replacement_lane(user, taken, council=council, decider=decider)
                 if spare is not None:
                     taken.add(turn_model_key(*spare))
                     lanes.append(spare)
                     assignment[i] = len(lanes) - 1      # sa relecture suit le remplaçant
+                else:
+                    # Aucun modèle neuf : un couloir de la vague qui répond reprend la tâche.
+                    k = answering_lane()
+                    if k is not None:
+                        spare, assignment[i] = lanes[k], k
             if spare is not None:
                 logger.info("[ai_chat] sous-agent remplacé : %s → %s", lane, spare)
+                say(f"{own} n'a pas répondu : sa tâche est confiée à {turn_model_key(*spare)}.")
                 replaced = result['error']
                 result, steps, more = attempt(i, spare)
                 _add_usage(usage, more)
-        return result, steps, usage, round(time.monotonic() - started, 1), replaced
+                if 'error' in result:
+                    with lock:
+                        silent.add(turn_model_key(*spare))
+        seconds = round(time.monotonic() - started, 1)
+        with lock:
+            done[0] += 1
+            count = done[0]
+        from wama.common.utils.durations import format_elapsed
+        took = format_elapsed(seconds) or "moins d'une seconde"
+        say(f"{'Avis' if council else 'Rapport'} {count}/{len(kept)} "
+            + (f"en échec ({own}, {took})." if 'error' in result
+               else f"reçu ({result.get('model') or own}, {took})."))
+        return result, steps, usage, seconds, replaced
 
     outcomes = _run_lanes(list(lanes), list(assignment), work)
     reports, trace, usage = [], [], {}
@@ -2432,6 +2548,10 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
         tool_result['error'] = (reports[0]['error'] if reports
                                 else _DELEGATIONS_EXHAUSTED.format(limit=MAX_DELEGATIONS_PER_TURN))
         return tool_result, trace, usage
+    opinions = [turn_model_key(*lanes[assignment[i]])
+                for i, report in enumerate(reports) if 'error' not in report]
+    if council and len(opinions) > 1 and len(set(opinions)) == 1 and len(silent) > 0:
+        tool_result['one_model'] = _ONE_MODEL_OPINIONS.format(count=len(opinions), model=opinions[0])
     if decide == 'vote':
         tool_result['decision'] = _tally(reports, options)
         return tool_result, trace, usage
@@ -2440,6 +2560,7 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
         anonymised = _anonymise(reports)
         reviews, ranking = '', None
         if decide == 'review':
+            say(f"{len(opinions)} avis reçus : relectures croisées en cours.")
             ranking, review_trace, review_usage = _peer_review(
                 user, question, anonymised, lanes, assignment, depth=depth, deadline=deadline)
             trace.extend(review_trace)
@@ -2451,11 +2572,14 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
         # distant libre avait siégé comme remplaçant, et l'arbitre tombait sur un local occupé.
         sat = {turn_model_key(*lanes[assignment[i]])
                for i, report in enumerate(reports) if 'error' not in report}
-        failed, decision = [], None
+        # `errors` : l'échec de CHAQUE arbitre, le premier compris (le 2026-12-25, seule l'erreur
+        # du remplaçant était dite — celle de l'arbitre choisi, la cause, restait au journal).
+        failed, errors, decision = [], [], None
         for _ in range(DECIDER_ATTEMPTS):
             lane = _decider_lane(user, provider, llm_model, sat, failed, decider)
             if lane is None:
                 break
+            say(f"L'arbitre ({turn_model_key(*lane)}) lit les avis et conclut.")
             decision, entry, decider_usage = _synthesise(
                 user, question, anonymised, lane=lane,
                 depth=depth, deadline=deadline, reviews=reviews)
@@ -2464,19 +2588,81 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
             if 'error' not in decision:
                 break
             failed.append(turn_model_key(*lane))
+            errors.append(f"{turn_model_key(*lane)} — {decision['error']}")
+            say(f"Arbitre en échec ({turn_model_key(*lane)}).")
             logger.info("[ai_chat] décideur en échec : %s", lane)
         if decision is None:
             decision = {'error': _NO_ARBITER}
         elif 'error' in decision:
             decision = {'error': _ARBITER_FAILED.format(models=', '.join(failed),
-                                                        error=decision['error'])}
+                                                        error=' ; '.join(errors))}
         elif failed:
             decision['replaced'] = failed
+            decision['replaced_errors'] = errors
         decision['mode'] = decide
         if ranking is not None:
             decision['ranking'] = ranking
         tool_result['decision'] = decision
     return tool_result, trace, usage
+
+
+def _turn_voice(on_event, depth: int = 0):
+    """`say(texte, wave=None)` du tour : ce qu'il FAIT, dit pendant qu'il le fait (2026-12-25,
+    demande de Fabien : « explique mieux ce qu'il fait plutôt que de rester muet » — discussion n° 52,
+    jusqu'à 14 minutes sans un signe). Deux lecteurs, une seule phrase : la surface qui écoute le
+    tour (événement `progress`) et la marque du tour en cours (`conversation_store.note_running`),
+    que lisent la page rechargée et le tour SUIVANT de la même discussion. Un sous-agent ne dit
+    rien : il écraserait la phrase du tour qui l'attend."""
+    if depth:
+        return lambda text, wave=None: None
+    from wama.common.services import conversation_store
+    slot = conversation_store.running_slot()
+
+    def say(text: str, wave=None) -> None:
+        conversation_store.note_running(text, wave=wave, slot=slot)
+        if on_event is not None:
+            try:
+                on_event({'type': 'progress', 'text': text})
+            except Exception:
+                logger.debug("[ai_chat] progression non diffusée", exc_info=True)
+    return say
+
+
+def _readable_args(tool_name: str, args) -> tuple:
+    """(arguments, nombre de caractères ILLISIBLES — 0 s'ils se lisent). Deux formes mesurées dans
+    la discussion n° 52 (quatre appels de `delegate` rendus « `task` est requis ») : l'enveloppe
+    répétée (`{"args": {…}}` ou `{"args": "<JSON>"}`), qui se déplie quand l'outil n'a pas de
+    paramètre `args` ; et `_raw`, le JSON que le fournisseur n'a pas su lire
+    (`llm_utils.tool_call_text`) — relu s'il se lit, sinon refusé en le DISANT
+    (`_UNREADABLE_ARGS`) : l'erreur d'un outil sur des arguments absents n'apprenait rien."""
+    def takes_args() -> bool:
+        if tool_name == DELEGATE_TOOL:
+            return False
+        try:
+            import inspect
+
+            from wama.tool_api import TOOL_REGISTRY
+            return 'args' in inspect.signature(TOOL_REGISTRY[tool_name]).parameters
+        except Exception:
+            return True          # outil hors du registre (surface de développement, programme) : intact
+
+    if isinstance(args, dict) and set(args) == {'args'} and not takes_args():
+        inner = args['args']
+        if isinstance(inner, str):
+            try:
+                inner = json.loads(inner)
+            except ValueError:
+                return args, len(args['args'])
+        if isinstance(inner, dict):
+            args = inner
+    if isinstance(args, dict) and set(args) == {'_raw'}:
+        raw = args['_raw']
+        try:
+            parsed = json.loads(raw) if isinstance(raw, str) else None
+        except ValueError:
+            parsed = None
+        return (parsed, 0) if isinstance(parsed, dict) else (args, len(str(raw)))
+    return args, 0
 
 
 def _named_decider(user, value, decide) -> tuple:
@@ -2488,14 +2674,30 @@ def _named_decider(user, value, decide) -> tuple:
     key = str(value or '').strip()
     if not key:
         return '', ''
+    reason = _refusal_reason(user, key, decide)
+    return (key, '') if not reason else ('', _DECIDER_REFUSED.format(key=key, reason=reason))
+
+
+def _refusal_reason(user, key: str, decide) -> str:
+    """Pourquoi l'arbitre nommé `key` n'est pas retenu, '' s'il l'est. La porte reste
+    `check_chat_model` ; pour un distant refusé, la raison PRÉCISE est celle du profil quand il y en
+    a une (`cloud_models.cloud_refusal` : « 100 % local », ou le plafond d'hébergement que sa source
+    dépasse) — le message commun disait « vos clés d'API, ou votre profil », et l'assistant
+    concluait à une clé manquante devant un compte dont la clé était bonne (2026-12-25)."""
     if decide not in ('synthesis', 'review'):
-        reason = "seule une décision `synthesis` ou `review` a un arbitre."
-    else:
-        error, _code = check_chat_model(user, key)
-        if not error:
-            return key, ''
-        reason = error.rstrip('.') + '.'
-    return '', _DECIDER_REFUSED.format(key=key, reason=reason)
+        return "seule une décision `synthesis` ou `review` a un arbitre."
+    error, code = check_chat_model(user, key)
+    if not error:
+        return ''
+    if code == 403:
+        try:
+            from wama.model_manager.services.cloud_models import cloud_refusal
+            precise = cloud_refusal(user, key.partition(':')[0])
+            if precise:
+                return precise
+        except Exception:
+            logger.debug("[ai_chat] raison du refus non précisée", exc_info=True)
+    return error.rstrip('.') + '.'
 
 
 def _add_usage(total: dict, more: dict) -> None:
@@ -2770,6 +2972,9 @@ _LATE_FAILURES_NOTICE = ("⚠ Échec pendant ce tour, après un appel réussi du
 #: Longueur d'un résultat d'outil d'un tour PASSÉ dans l'historique resservi : assez pour que le
 #: modèle voie que la réponse venait d'un outil, pas assez pour noyer la fenêtre.
 _HISTORY_RESULT_CHARS = 600
+#: Suit la coupe d'une vague de sous-agents d'un tour passé : ce qui manque n'est pas perdu.
+_HISTORY_WAVE_CUT = (" [coupé ici : {total} caractères au fil. Les rapports ENTIERS se rendent en "
+                     "fichier par make_document(source='reports'), sans relancer les sous-agents.]")
 #: Budget d'UN résultat d'outil renvoyé au MODÈLE pendant le tour (`WAMA_HARNESS §9` chantier 1).
 #: Jusqu'au 2026-10-28 la boucle le réinjectait ENTIER : `get_item_detail` d'une transcription
 #: pèse 61 642 caractères (mesuré le 22/09), renvoyés à CHAQUE itération suivante. Un FILET
@@ -2922,12 +3127,15 @@ def _tool_result_message(tool_name: str, tool_result, limit: int = None, *,
 
     `announce` : la borne de la BOUCLE (`TOOL_RESULT_CHARS`), dite au modèle par
     `_bounded_payload`. L'historique garde sa coupe brute : à 600 caractères, l'en-tête en
-    mangerait le tiers, et le modèle ne peut plus rappeler l'outil d'un tour passé."""
+    mangerait le tiers, et le modèle ne peut plus rappeler l'outil d'un tour passé — sauf une VAGUE
+    de sous-agents (2026-12-25), dont les rapports entiers se rendent en fichier : sa coupe le dit
+    (`_HISTORY_WAVE_CUT`), le modèle les croyait perdus et relançait le concile."""
     payload = json.dumps(tool_result, ensure_ascii=False, default=str)
     if limit and announce:
         payload = _bounded_payload(payload, limit)
     elif limit and len(payload) > limit:
-        payload = payload[:limit] + '…'
+        payload = payload[:limit] + '…' + (
+            _HISTORY_WAVE_CUT.format(total=len(payload)) if tool_name == DELEGATE_TOOL else '')
     return {"role": "user", "content": f"Résultat du tool {tool_name} : {payload}"}
 
 
@@ -3019,6 +3227,22 @@ def split_deposits(message: str) -> tuple:
         header, _, text = message.partition('\n')
         return header, text
     return '', message
+
+
+#: Joint au tour quand un tour précédent de la même discussion court encore (`other_turns`).
+_EARLIER_TURN_NOTE = (
+    "[WAMA] Un tour précédent de cette discussion court encore — sa réponse s'écrira dans ce fil à "
+    "sa fin, sans que l'utilisateur ait à la redemander :\n{turns}\n"
+    "Ne relance pas la même demande. Dis à l'utilisateur où en est ce tour, en une phrase, puis "
+    "réponds à son nouveau message.")
+
+
+def _other_waves() -> str:
+    """L'état des vagues de sous-agents que d'AUTRES tours de cette discussion tiennent en ce
+    moment, '' s'il n'y en a pas."""
+    from wama.common.services import conversation_store
+    return ' ; '.join(conversation_store.describe_running(mark)
+                      for mark in conversation_store.other_turns() if mark.get('wave'))
 
 
 @one_session_per_turn
@@ -3161,6 +3385,15 @@ def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: s
         for step in granted:
             on_event({'type': 'step', 'step': step})
         on_event({'type': 'delta', 'text': f'{prefix}\n\n'})
+
+    # Un AUTRE tour court encore dans cette discussion (un message envoyé pendant sa réponse : le
+    # serveur le finit, `WAMA_LLM` — règle de la voix) : ce tour-ci le SAIT, au lieu de relancer la
+    # même demande à côté (2026-12-25, discussion n° 52 : neuf conciles lancés, plusieurs à la fois).
+    earlier = conversation_store.other_turns()
+    if earlier:
+        opening = [*opening, {'role': 'user', 'content': _EARLIER_TURN_NOTE.format(turns='\n'.join(
+            f"- « {str(mark.get('message') or '')[:300]} » — {conversation_store.describe_running(mark)}"
+            for mark in earlier))}]
 
     def model_turn():
         if said == 'no' or (late and said):
@@ -3828,17 +4061,26 @@ def run_assistant_turn(user, message: str, provider: str = None,
 
         # Execute the tool
         tool_name = tool_call.get('tool', '')
-        tool_args  = tool_call.get('args', {})
+        tool_args, unreadable = _readable_args(tool_name, tool_call.get('args', {}))
         logger.info(f"[ai_chat] tool_call: {tool_name}({tool_args})")
+        say = _turn_voice(on_event, depth)
+        if tool_name != DELEGATE_TOOL:
+            say(f"Outil en cours : {tool_name}.")
 
         sub_agents = None
         # Où se joignent les images que l'outil regarde ou rend (`tool_api.pictures_shown`, `_looked_at`).
         pictures = [] if sees else None
         started = time.monotonic()      # la durée de l'étape (`tool_trace.step`, chantier 3)
-        if allowed_tools is not None and tool_name not in allowed_tools:
+        if unreadable:
+            tool_result = {'error': _UNREADABLE_ARGS.format(tool=tool_name, chars=unreadable)}
+        elif allowed_tools is not None and tool_name not in allowed_tools:
             # Un tour BORNÉ ne passe pas la porte avec un outil qu'on ne lui a pas annoncé : le refus
             # entre à la trace comme tout refus (`_refusals_notice`), et le modèle continue.
             tool_result = {'error': _TOOL_NOT_ALLOWED.format(tool=tool_name)}
+        elif delegation and tool_name == DELEGATE_TOOL and (waves := _other_waves()):
+            # Une vague tourne déjà dans cette discussion : la seconde ne part pas, et le modèle
+            # reçoit l'état de la première (`_WAVE_ALREADY_RUNNING`).
+            tool_result = {'error': _WAVE_ALREADY_RUNNING.format(status=waves)}
         elif delegation and tool_name == DELEGATE_TOOL:
             # Les sous-agents tournent ICI, le parent attend la vague : leur usage s'ajoute à celui
             # du tour, et leurs étapes vont à la trace (`sub_agents`), jamais au modèle du parent.
@@ -3849,9 +4091,17 @@ def run_assistant_turn(user, message: str, provider: str = None,
             budget = MAX_DELEGATIONS_PER_TURN - sum(
                 1 for step in tool_steps if step['tool'] == DELEGATE_TOOL
                 for agent in step.get('sub_agents') or () if agent.get('role') != 'reviewer')
-            tool_result, sub_agents, sub_usage = _delegate_wave(
-                user, tool_args, provider=provider, llm_model=llm_model, depth=depth,
-                deadline=deadline, budget=budget)
+            # Un arbitre nommé refusé arrête la vague avant son départ UNE fois par tour : au second
+            # refus, elle se tient avec l'arbitre tiré (`_DECIDER_REFUSED_FIRST`).
+            asked_before = any(step['tool'] == DELEGATE_TOOL and 'Arbitres ouverts' in str(
+                (step.get('result') or {}).get('error') or '') for step in tool_steps)
+            say("Sous-agents : tirage des modèles.", wave=True)
+            try:
+                tool_result, sub_agents, sub_usage = _delegate_wave(
+                    user, tool_args, provider=provider, llm_model=llm_model, depth=depth,
+                    deadline=deadline, budget=budget, say=say, retry_decider=not asked_before)
+            finally:
+                say("Je lis les rapports des sous-agents.", wave=False)
             for key in total_usage:
                 total_usage[key] += sub_usage.get(key) or 0
         elif invented := _unsourced_write_facts(tool_name, tool_args, tool_steps, message, history):
@@ -3890,7 +4140,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
             except Exception:
                 logger.debug("[ai_chat] curseur de l'assistant non posé", exc_info=True)
             from wama.tool_api import pictures_shown
-            with pictures_shown(pictures):
+            with pictures_shown(pictures), tool_trace.during_turn(tool_steps):
                 tool_result = approval_gate(
                     user, tool_name, tool_args,
                     lambda args: execute_tool(tool_name, args, user, model_call=True),

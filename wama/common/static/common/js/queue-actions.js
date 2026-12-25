@@ -462,25 +462,41 @@
     // ce retrait : elle compte encore la card retirée, et se lisait comme « des cards sont nées » —
     // la page se rechargeait (`enhancer.delete_from_batch`, 2026-11-21). Elle ne dit rien ; le tour
     // suivant du suivi, parti après, dit le lot tel qu'il est.
+    // ⚠ Une card AJOUTÉE dans la page y est posée NUE (2026-12-25) : les apps la redemandent seule
+    // (`WamaApp.fetchCard`) et la mettent en tête de file, sans son entrée — aucune enveloppe à
+    // comparer, et ses cards nées n'étaient ni posées ni rechargées (ajouter un morceau, le lancer,
+    // « séparer » : aucune piste sans recharger). Dès que le suivi lui compte des cards dérivées,
+    // son entrée est prise du rendu serveur avec elles (`showBornCards`, `entryIn`).
     document.addEventListener('wama:poll-data', function (e) {
         const detail = e.detail || {}, data = detail.data || {}, batch = data.batch;
-        if (!batch || data.id == null) return;
+        if (data.id == null || (!batch && !data.derived)) return;
         if (detail.sentAt != null && detail.sentAt <= lastRemovalAt) return;
-        const holder = holderOf(document.querySelector('.wama-card[data-id="' + data.id + '"]'));
-        if (!holder) return;
+        const card = document.querySelector('.wama-card[data-id="' + data.id + '"]');
+        const holder = holderOf(card);
+        const bare = !holder && isBare(card) && !!data.derived;
+        if (!bare && (!holder || !batch)) return;
         // Les cards DÉRIVÉES de celle-ci, nées dans LEUR lot (`data.derived`, `progress_views`) : la
         // page les montre sous elle, dans `.wama-derived` — card seule ou fille d'un lot. Autant
         // que le serveur en compte, ou la page est à refaire — la même règle, la même fois unique.
-        const derivedOk = data.derived == null || data.derived === derivedShown(holder, data.id);
-        const ownOk = ownCards(holder).length === batch.total;
+        const derivedOk = !bare && (data.derived == null || data.derived === derivedShown(holder, data.id));
+        const ownOk = bare || ownCards(holder).length === batch.total;
         if (ownOk && derivedOk) { settled(data.id); return; }
-        const key = 'wama.queue.reshaped.' + data.id + '.' + batch.total
+        const key = 'wama.queue.reshaped.' + data.id + '.' + (batch ? batch.total : 'alone')
                   + (data.derived == null ? '' : '.' + data.derived);
+        // « Une fois » se retient dans la session (elle survit au rechargement) ; sans stockage, dans
+        // la page seulement — assez pour POSER une fois, jamais pour recharger (rien ne garantirait
+        // qu'on ne recharge pas en boucle).
+        let stored = true;
         try {
             if (sessionStorage.getItem(key)) return;
             sessionStorage.setItem(key, '1');
-        } catch (_) { return; }     // sans stockage, rien ne garantit « une fois » : on ne recharge pas
+        } catch (_) {
+            if (unstored[key]) return;
+            unstored[key] = true;
+            stored = false;
+        }
         const reshape = function () {
+            if (!stored) return;
             if (window.WamaQueue && WamaQueue.markFocus) WamaQueue.markFocus(data.id, false);
             location.reload();
         };
@@ -489,7 +505,10 @@
         if (!ownOk) { reshape(); return; }
         const turn = bornTurn[data.id] = (bornTurn[data.id] || 0) + 1;
         const wanted = function () { return bornTurn[data.id] === turn; };
-        const forget = function () { try { sessionStorage.removeItem(key); } catch (_) { /* rien à retenir */ } };
+        const forget = function () {
+            delete unstored[key];
+            try { sessionStorage.removeItem(key); } catch (_) { /* rien n'y a été retenu */ }
+        };
         showBornCards(data.id, data.derived, wanted).then(function (set) {
             if (!wanted()) { forget(); return; }        // dépassée : la demande suivante dit le présent
             if (set === null) return;                   // la card n'est plus là
@@ -506,9 +525,11 @@
     // tard, sera un fait nouveau (N cards retirées puis N relancées ne restaient pas sans réponse
     // avant cela ; une entrée que la page ne peut pas montrer en entier ne concorde jamais, et
     // garde donc sa marque).
+    const unstored = {};        // les marques « une fois » d'une page sans stockage de session
     function settled(id) {
         if (bornTurn[id]) bornTurn[id]++;
         const prefix = 'wama.queue.reshaped.' + id + '.';
+        Object.keys(unstored).forEach(function (k) { if (k.indexOf(prefix) === 0) delete unstored[k]; });
         try {
             for (let i = sessionStorage.length - 1; i >= 0; i--) {
                 const k = sessionStorage.key(i);
@@ -539,6 +560,25 @@
         return card && card.closest('.batch-group, .wama-queue-entry');
     }
 
+    // Une card de file posée NUE : dans une file, sans enveloppe, avec l'adresse qui la redemande
+    // (`data-card-url`, posée par `WamaApp.fetchCard` — celle de son entrée).
+    function isBare(card) {
+        return !!(card && card.dataset && card.dataset.cardUrl && !holderOf(card)
+                  && card.closest('[data-wama-queue]'));
+    }
+
+    // L'entrée d'une card SEULE dans un autre rendu de la page, retrouvée par la CARD (posée nue,
+    // elle n'a pas de lot à comparer) : même numéro, même adresse de card. Rangée dans un lot de
+    // plusieurs cards, elle n'a pas d'entrée à elle : null.
+    function entryIn(page, id, url) {
+        const cards = page.querySelectorAll('.wama-card[data-id="' + id + '"]');
+        for (let i = 0; i < cards.length; i++) {
+            const holder = holderOf(cards[i]);
+            if (holder && holder.matches('.wama-queue-entry') && (holder.dataset.cardUrl || '') === url) return holder;
+        }
+        return null;
+    }
+
     // La MÊME entrée dans un autre rendu de la page : même forme (lot ou card seule), même lot, même
     // adresse de card (deux files d'une page — image et audio — peuvent porter le même numéro).
     function twinHolder(page, holder) {
@@ -560,10 +600,20 @@
     // (connexions du navigateur, `wama-app-base.js` « suivis qui repartent d'un tour »). Les
     // messages que ce rendu a consommés (`base.html`, `ul.messages`) sont redits en toast : le
     // rechargement les montrait. Rend le document, ou null (refusé, réseau).
+    // Une lecture qui ne revient pas est ABANDONNÉE après `PAGE_WAIT_MS` (elle retenait toutes les
+    // suivantes, sans fin) : rendue null, l'appelant recharge — une fois.
+    const PAGE_WAIT_MS = 90000;
     let pageFlight = null, pageNext = null;
     function askPage() {
         const ask = function () {
-            const flight = fetch(location.href, { credentials: 'same-origin' })
+            const options = { credentials: 'same-origin' };
+            let timer = null;
+            if (typeof AbortController !== 'undefined' && typeof setTimeout !== 'undefined') {
+                const control = new AbortController();
+                options.signal = control.signal;
+                timer = setTimeout(function () { control.abort(); }, PAGE_WAIT_MS);
+            }
+            const flight = fetch(location.href, options)
                 .then(function (r) { return r.ok ? r.text() : null; })
                 .then(function (html) {
                     if (html == null) return null;
@@ -578,7 +628,10 @@
                 })
                 .catch(function () { return null; });
             pageFlight = flight;
-            flight.then(function () { if (pageFlight === flight) pageFlight = null; });
+            flight.then(function () {
+                if (timer !== null) clearTimeout(timer);
+                if (pageFlight === flight) pageFlight = null;
+            });
             return flight;
         };
         if (!pageFlight) return ask();
@@ -605,10 +658,11 @@
             if (lastRemovalAt >= askedAt) return showBornCards(id, expected, wanted);
             // La card a pu être re-rendue pendant la demande (le suivi la remplace) : relue ici.
             const card = document.querySelector(selector), holder = holderOf(card);
-            if (!holder) return null;
-            const twin = page && twinHolder(page, holder);
+            if (!holder && !isBare(card)) return null;
+            // Posée NUE (ajoutée dans la page) : son entrée est celle que le serveur rend pour elle.
+            const twin = page && (holder ? twinHolder(page, holder) : entryIn(page, id, card.dataset.cardUrl));
             if (!twin) return false;
-            const fresh = derivedBlocks(twin, id), old = derivedBlocks(holder, id);
+            const fresh = derivedBlocks(twin, id), old = holder ? derivedBlocks(holder, id) : [];
             // Une card née EN COURS (une variation lancée à sa naissance) : les apps ne démarrent
             // leur suivi qu'au chargement — posée ici, elle resterait figée.
             const open = window.WamaApp && WamaApp.isCardOpen;
@@ -620,6 +674,13 @@
                 return block.matches('.wama-depth-root') || block.querySelector('.wama-depth-root');
             })) return false;
             const counted = fresh.reduce(function (n, block) { return n + ownCards(block).length; }, 0);
+            if (!holder) {
+                // L'enveloppe du serveur, SANS ses enfants (ses attributs n'ont qu'une source, le
+                // gabarit) ; la card de la page y entre telle qu'elle est, son suivi continue.
+                const shell = document.importNode(twin, false);
+                card.insertAdjacentElement('afterend', shell);
+                shell.appendChild(card);
+            }
             old.forEach(function (block) { block.remove(); });
             let last = card;
             fresh.forEach(function (block) {

@@ -7201,6 +7201,22 @@ Reste : ~~l'UI web (liste des fils)~~ (✅ 2026-12-04) ~~et la **projection** ve
 >     (`tests_registry_provenance` : signature des gestes, retrait commun, partage nommé — leur
 >     fixture remplit désormais la clé déclarée `owner_key`, qu'une discussion sans titre n'a pas) ;
 >     geste navigateur `common.discussions_page` (`ui_smoke_menus`).
+>   - ✅ **EXPORTER une discussion entière (2026-12-25)** — Fabien : *« exporter une discussion
+>     complète depuis la page des discussions »* : le bouton ⬇ commun
+>     (`wama_actions.download_button`) sur chaque tuile et sur la page de lecture, un lien par
+>     format — Markdown, texte, PDF, Word (`common:discussion_export`, `user_discussions.export`).
+>     ENTIÈRE : tous ses messages depuis le premier (la page de lecture en montre les 200
+>     derniers), la ligne des outils de chaque tour, et les rapports des sous-agents EN ENTIER avec
+>     la conclusion de l'arbitre — un message et l'historique servi au modèle les coupent. La règle
+>     de lecture est celle de la page (`_row` : la sienne ou une partagée ; une discussion qu'on ne
+>     voit pas rend 404). Le rendu est celui de tout texte que WAMA assemble
+>     (`document_export.render_text_document`), le même que le document de sortie de l'assistant
+>     (`make_document`, `WAMA_HARNESS §9` « Relevé du 2026-12-25 »), qui exporte aussi une
+>     discussion à la demande (`source='discussion'`). Le gabarit, lu à chaud, n'offre le bouton
+>     qu'une fois la route servie (relance du serveur). Gardes : `DiscussionsTest` (export entier,
+>     formats, bouton des deux pages, 404 puis partage) et `tests_downloads` (le rendu), chacune
+>     avec sa contre-épreuve ; geste navigateur dans `common.discussions_page` — le ⬇ de la tuile
+>     rend le fichier —, **joué le 25/12 sur le serveur jetable : 9/9**, contre-épreuve rouge.
 >   - **⏳ Les discussions À PLUSIEURS** (Fabien, même jour : *« parfaitement aligné pour permettre
 >     plus tard le partage en collaboration pour introduire des discussions à plusieurs »*). Posé
 >     pour qu'elles s'ouvrent à UN endroit : QUI ÉCRIT dans une discussion n'a qu'une définition,
@@ -7213,7 +7229,9 @@ Reste : ~~l'UI web (liste des fils)~~ (✅ 2026-12-04) ~~et la **projection** ve
 >     et déclarer `collaborate` aux `share_modes` du registre ; (2) chaque tour dit QUI l'a dit
 >     (`ConversationTurn`, migration additive ; `record_exchange` le reçoit ; l'historique servi au
 >     modèle nomme les voix) ; (3) un seul tour à la fois PAR DISCUSSION (`turn_running` est rangé
->     par compte, comme `answering`) ; (4) le retrait reste à l'auteur (`ownership.remove_row`, E2) —
+>     par compte, comme `answering` — *depuis le 2026-12-25 les tours d'une discussion s'y rangent
+>     un par marque, et le second SAIT que le premier court (`WAMA_HARNESS §9`, « Relevé du
+>     2026-12-25 ») ; « un seul à la fois » reste à décider*) ; (4) le retrait reste à l'auteur (`ownership.remove_row`, E2) —
 >     le menu d'un collaborateur propose « quitter », pas « supprimer ».
 >
 > ✅ **Tranché par Fabien le 2026-12-04** (« Ok pour 1 à 4. Au web uniquement ») — chaque recommandation

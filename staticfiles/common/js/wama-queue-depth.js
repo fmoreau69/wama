@@ -172,6 +172,28 @@
         host.prepend(line);
     }
 
+    /** Un lot trop profond n'est jamais déplié sur place, même si le repli retenu le dit ouvert : au
+     *  chargement, et pour un lot POSÉ ensuite (les cards nées, `queue-actions.js::showBornCards` —
+     *  `WamaQueue.initPiles` lui rend son repli retenu juste après la pose). */
+    function closeDeep(queue) {
+        var root = rootOf(queue);
+        queue.querySelectorAll(FOLD + '.show').forEach(function (el) {
+            if (levelOf(el, root) <= LEVELS) return;
+            el.classList.remove('show');
+            var toggle = queue.querySelector('[data-bs-target="#' + el.id + '"]');
+            if (toggle) toggle.setAttribute('aria-expanded', 'false');
+        });
+    }
+
+    /** Ces changements de la file y ont-ils ajouté un lot repliable ? */
+    function addsFold(mutations) {
+        return mutations.some(function (m) {
+            return Array.prototype.some.call(m.addedNodes, function (n) {
+                return n.nodeType === 1 && (n.matches(FOLD) || !!n.querySelector(FOLD));
+            });
+        });
+    }
+
     // ── Init ─────────────────────────────────────────────────────────────────────────────────────
 
     function init() {
@@ -187,17 +209,15 @@
         document.querySelectorAll('[data-wama-queue]').forEach(function (queue) {
             var kept = null;
             try { kept = sessionStorage.getItem(memory(queue)); } catch (_) { /* rien de retenu */ }
-            // Un lot trop profond n'est jamais déplié sur place, même si le repli retenu le dit ouvert.
-            queue.querySelectorAll(FOLD + '.show').forEach(function (el) {
-                if (levelOf(el, null) <= LEVELS) return;
-                el.classList.remove('show');
-                var toggle = queue.querySelector('[data-bs-target="#' + el.id + '"]');
-                if (toggle) toggle.setAttribute('aria-expanded', 'false');
-            });
+            closeDeep(queue);
             var root = kept && Array.prototype.filter.call(queue.querySelectorAll(DERIVED),
                 function (derived) { return lotOf(derived) === kept; })[0];
             if (root) enter(root); else if (kept) remember(queue, null);
-            new MutationObserver(function () { settle(queue); }).observe(queue, { childList: true, subtree: true });
+            // Après ce qui a changé la file (l'observateur passe une fois le geste fini, repli rendu).
+            new MutationObserver(function (mutations) {
+                if (addsFold(mutations)) closeDeep(queue);
+                settle(queue);
+            }).observe(queue, { childList: true, subtree: true });
         });
     }
 

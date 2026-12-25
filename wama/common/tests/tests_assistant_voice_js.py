@@ -284,7 +284,9 @@ class VoiceNeverStaysAudibleForeverTest(SimpleTestCase):
 
 CHAT_BROWSER = r"""
 var window = this;
-var document = { readyState: 'complete', querySelectorAll: function () { return []; }, cookie: '' };
+var document = { readyState: 'complete', querySelectorAll: function () { return []; }, cookie: '',
+  querySelector: function () { return null; } };      // l'onglet montré d'une page d'app (`turnBody`)
+var clearTimeout = function () {}, clearInterval = function () {};
 window.ReadableStream = function () {};
 window.TextDecoder = function () {};
 window.fetch = function () { return Promise.reject(new TypeError('Failed to fetch')); };
@@ -392,12 +394,112 @@ class TypingWhileItThinksTest(SimpleTestCase):
     def test_a_message_sent_after_the_answer_interrupts_nothing(self):
         """Contre-épreuve : un tour fini ne s'interrompt pas."""
         ctx = self._ctx()
+        ctx.eval("var followed = []; chat.followRunning = function (r, quiet) { followed.push([r, quiet]); };")
         ctx.eval("type('Première question');")
         ctx.eval("answer(0);")
         ctx.eval("type('Deuxième question');")
         ctx.eval("0")
         self.assertEqual(0, ctx.eval("aborts"))
         self.assertEqual(2, ctx.eval("asked.length"))
+        ctx.eval("answer(1);")
+        self.assertEqual('[]', ctx.eval("JSON.stringify(followed)"), 'rien à suivre')
+
+    def test_the_turn_taken_over_is_followed_once_the_new_one_ends(self):
+        """2026-12-25 : the server finishes the turn a new message took over ; its answer joins the
+        screen when the new turn ends — followed if it still runs (`running` of the answer), read
+        again from the thread if it has already ended. It only showed at the next reload."""
+        ctx = self._ctx()
+        ctx.eval("var followed = []; chat.followRunning = function (r, quiet) { followed.push([r, quiet]); };")
+        ctx.eval("type('Première question');")
+        ctx.eval("type('En fait, autre chose');")
+        ctx.eval("0")
+        # The turn taken over unwinds (its own end follows nothing : another one is running).
+        self.assertEqual('[]', ctx.eval("JSON.stringify(followed)"), 'not before the new turn ends')
+        ctx.eval("chat.earlierTurn = {content: 'Première question', doing: 'depuis 2 min'}; answer(1);")
+        self.assertEqual('[[{"content":"Première question","doing":"depuis 2 min"},true]]',
+                         ctx.eval("JSON.stringify(followed)"))
+        ctx.eval("followed = []; type('Troisième');")
+        ctx.eval("type('Quatrième');")
+        ctx.eval("0")
+        ctx.eval("answer(3);")
+        self.assertEqual('[[null,true]]', ctx.eval("JSON.stringify(followed)"),
+                         'ended meanwhile : the thread is read again')
+        # Said by the ANSWER alone : the earlier turn runs from another tab, nothing was taken over here.
+        ctx.eval("followed = []; type('Cinquième');")
+        ctx.eval("0")
+        ctx.eval("chat.earlierTurn = {content: 'ailleurs', doing: ''}; answer(4);")
+        self.assertEqual('[[{"content":"ailleurs","doing":""},true]]', ctx.eval("JSON.stringify(followed)"))
+
+
+#: Un flux d'événements que le test écrit (`chunks`), lu par le vrai `sendStreaming`.
+CHAT_STREAM = r"""
+var word = { textContent: '' }, waits = 0, shown = [], chunks = [];
+var noop = function () {};
+var chat = Object.create(WamaAssistantChat._Chat.prototype);
+chat.cfg = { streamUrl: '/api/ai-chat/stream/' };
+chat.controller = null;
+chat.feed = { appendChild: noop, insertBefore: function () { shown.push('step'); } };
+chat.waitingEl = null;
+chat.dropGreeting = noop;
+chat.startWaiting = function () { waits++; word.textContent = ''; shown.push('wait');
+  this.waitingEl = { querySelector: function () { return word; } }; };
+chat.stopWaiting = function () { if (this.waitingEl) shown.push('stop'); this.waitingEl = null; };
+['scrollToEnd', 'applyActions', 'applyCommand', 'offerApproval', 'appendJobs', 'setStatus',
+ 'markModel', 'followPendingPage'].forEach(function (name) { chat[name] = noop; });
+chat.toolSteps = function () { return {}; };
+chat.bubble = function () { shown.push('answer');
+  return { querySelector: function () { return { innerHTML: '' }; } }; };
+chat.tellTurnFollowUps = function () { return []; };
+window.TextDecoder = function () { this.decode = function (value) { return value; }; };
+fetch = function () {
+  var i = 0;
+  return Promise.resolve({ ok: true, headers: { get: function () { return 'text/event-stream'; } },
+    body: { getReader: function () { return { read: function () {
+      return Promise.resolve(i < chunks.length ? { done: false, value: chunks[i++] } : { done: true });
+    } }; } } });
+};
+function event(data) { return 'data: ' + JSON.stringify(data) + '\n\n'; }
+"""
+
+
+class TheTurnSaysWhatItDoesTest(SimpleTestCase):
+    """Fabien, 2026-12-25 : « explique mieux ce qu'il fait plutôt que de rester muet ». Le flux d'un
+    tour porte ce qu'il FAIT (`progress` : un outil en cours, les avis d'un concile qui arrivent,
+    l'arbitre qui conclut) ; l'attente revient après chaque étape jouée, jusqu'au mot suivant. V8,
+    fichier SERVI."""
+
+    def _stream(self, events):
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv : pas de V8')
+        source = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js'
+                  / 'wama-assistant-chat.js').read_text(encoding='utf-8')
+        ctx = MiniRacer()
+        ctx.eval(CHAT_BROWSER + source)
+        ctx.eval(CHAT_STREAM)
+        ctx.eval(f"chunks = {json.dumps(events)}.map(event); var seen = [];"
+                 "var read = chat.showProgress; chat.showProgress = function (text) {"
+                 "  read.call(chat, text); seen.push(word.textContent); };"
+                 "chat.sendStreaming('Q');")
+        for _ in range(len(events) + 4):
+            ctx.eval("0")                       # one pass of the event loop per block read
+        return ctx
+
+    def test_what_the_turn_does_replaces_the_waiting_word(self):
+        ctx = self._stream([{'type': 'progress', 'text': 'Concile réuni : 3 avis demandés.'},
+                            {'type': 'progress', 'text': 'Avis 1/3 reçu (g, 42 s).'}])
+        self.assertEqual('["Concile réuni : 3 avis demandés.","Avis 1/3 reçu (g, 42 s)."]',
+                         ctx.eval("JSON.stringify(seen)"))
+        self.assertEqual(1, ctx.eval("waits"), 'one waiting line, whose word changes')
+
+    def test_the_waiting_comes_back_after_a_step_and_leaves_at_the_first_word(self):
+        ctx = self._stream([{'type': 'step', 'step': {'tool': 'search_docs', 'result': {}}},
+                            {'type': 'delta', 'text': 'Voilà'},
+                            {'type': 'done', 'result': {'response': 'Voilà', 'running': {'content': 'avant'}}}])
+        self.assertEqual('["step","wait","stop","answer"]', ctx.eval("JSON.stringify(shown)"))
+        self.assertEqual('avant', ctx.eval("chat.earlierTurn.content"),
+                         'the answer says an earlier turn still runs')
 
 
 FAKE_HEAD = r"""

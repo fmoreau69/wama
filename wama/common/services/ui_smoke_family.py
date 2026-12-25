@@ -74,12 +74,91 @@ _SET_JS = """([source, lot, key]) => {
 }"""
 
 
-def _born_in_place(page, source_id, ids, stem, cards) -> list:
+#: Le repli RETENU du lot du 3ᵉ étage mis à « ouvert » (`wama-queue.js`, clé du lot) : un lot posé
+#: retrouve son repli retenu, mais trop profond il ne se déplie jamais sur place. Rend la clé et sa
+#: valeur d'avant, que `_UNKEEP_JS` remet.
+_KEEP_OPEN_JS = """(deep) => {
+    const fold = document.querySelector('#batchItems' + deep);
+    if (!fold || !fold.dataset.wamaBatchKey) return null;
+    const key = 'wama_batch_' + fold.dataset.wamaBatchKey, was = localStorage.getItem(key);
+    localStorage.setItem(key, 'open');
+    return {key: key, was: was};
+}"""
+_UNKEEP_JS = """([key, was]) => { if (was === null) localStorage.removeItem(key); else localStorage.setItem(key, was); }"""
+
+#: La card telle que l'AJOUT la laisse dans la page : NUE — les apps la redemandent seule et la posent en
+#: tête de file, sans son entrée. Ici : l'enveloppe remplacée par sa card (qui garde l'adresse qui la
+#: redemande, comme `WamaApp.fetchCard` la pose), ses lots retirés ; puis la réponse du suivi. Rend ce que
+#: l'enveloppe portait, à comparer à celle que la brique reprend du serveur. Null : pas une card seule.
+_BARE_JS = """([source, derived]) => {
+    const scope = document.querySelector('.tab-pane[data-domain].active') || document;
+    const card = scope.querySelector('.wama-card[data-id="' + source + '"]:not(.is-batch)');
+    const entry = card && card.closest('.batch-group, .wama-queue-entry');
+    if (!entry || !entry.matches('.wama-queue-entry')) return null;
+    const had = {lot: entry.dataset.entryBatchId, url: entry.dataset.cardUrl || '',
+                 settings: entry.dataset.settingsUrl || ''};
+    entry.querySelectorAll('.wama-derived[data-derived-of="' + source + '"]').forEach(b => b.remove());
+    card.dataset.cardUrl = had.url;
+    entry.replaceWith(card);
+    window.__wamaBareCard = card;
+    document.dispatchEvent(new CustomEvent('wama:poll-data', {detail: {id: source, sentAt: Date.now(),
+        data: {id: source, batch: {id: Number(had.lot), total: 1}, derived: derived}}}));
+    return had;
+}"""
+_ENTRY_JS = """([source, lot]) => {
+    const scope = document.querySelector('.tab-pane[data-domain].active') || document;
+    const card = scope.querySelector('.wama-card[data-id="' + source + '"]:not(.is-batch)');
+    const entry = card && card.closest('.batch-group, .wama-queue-entry');
+    if (!entry) return null;
+    return {entry: entry.matches('.wama-queue-entry'), lot: entry.dataset.entryBatchId, url: entry.dataset.cardUrl || '',
+            settings: entry.dataset.settingsUrl || '', first: entry.firstElementChild === card,
+            kept: window.__wamaBareCard === card, same: window.__wamaSamePage === true,
+            under: !!entry.querySelector('.wama-derived[data-derived-of="' + source + '"] .batch-group[data-batch-id="' + lot + '"]')};
+}"""
+
+
+class _NothingPosed(Exception):
+    """Les cards nées ne se sont pas posées : la suite du scénario, qui joue sur leur lot, est sautée."""
+
+
+def _bare_card(page, source_id, ids, cards) -> list:
+    """2026-12-25 — une card AJOUTÉE dans la page y est posée NUE : dès que le suivi lui compte des
+    cards dérivées, son entrée revient telle que le serveur la rend (mêmes attributs), la card de la
+    page dedans, ses lots dessous — sans recharger. Avant, rien ne se passait : ajouter un morceau,
+    le lancer, « séparer » ne montrait aucune piste."""
+    what = 'card ajoutée dans la page (posée nue)'
+    try:
+        had = page.evaluate(_BARE_JS, [source_id, len(cards)])
+        if not had:
+            return [(False, f"{what} : la source du témoin n'est pas une card seule dans son entrée")]
+        try:
+            page.wait_for_function(
+                """([source, lot]) => !!document.querySelector(
+                    '.wama-derived[data-derived-of="' + source + '"] .batch-group[data-batch-id="' + lot + '"]')""",
+                arg=[source_id, ids[1]], timeout=45000)
+        except Exception:
+            pass                            # le verdict ci-dessous le dit
+        page.wait_for_timeout(800)
+        got = page.evaluate(_ENTRY_JS, [source_id, ids[1]])
+    except Exception as exc:
+        return [(False, f'{what} : la page a été rechargée ou perdue ({type(exc).__name__})')]
+    if not got:
+        return [(False, f'{what} : elle est restée sans entrée, ses cards nées ne sont pas montrées')]
+    same = {k: got[k] for k in ('lot', 'url', 'settings')} == had
+    return [(got['entry'] and same and got['first'] and got['kept'] and got['under'] and got['same'],
+             f'{what} : elle reçoit son entrée telle que le serveur la rend et ses cards nées, sans '
+             f'recharger (entrée : {got["entry"]}, mêmes attributs : {same}, la card de la page gardée : '
+             f'{got["kept"]}, lot dessous : {got["under"]}, même page : {got["same"]})')]
+
+
+def _born_in_place(page, source_id, ids, stem, cards, deep_id) -> list:
     """2026-12-25 (Fabien, 24/12 : « il faut la tenir à jour en js local, comme pour le reste, pas la
     page ») — les cards NÉES sous une card se posent en place : la page ne se recharge pas, le lot
     revient à la suite de sa source avec le lot rangé sous une de ses cards, son repli est suivi.
-    Tout ce que le scénario joue ensuite porte donc sur un lot POSÉ, pas sur celui du chargement."""
+    Tout ce que le scénario joue ensuite porte donc sur un lot POSÉ, pas sur celui du chargement.
+    Le lot du 3ᵉ étage, dont le repli retenu vaut « ouvert », reste replié (`wama-queue-depth.js`)."""
     try:
+        memory = page.evaluate(_KEEP_OPEN_JS, deep_id)
         sent = page.evaluate(_BORN_JS, [source_id, len(cards)])
         if not sent:
             return [(False, "cards nées : l'entrée de la source est introuvable dans la page")]
@@ -93,10 +172,18 @@ def _born_in_place(page, source_id, ids, stem, cards) -> list:
         page.wait_for_timeout(800)
         state = page.evaluate(_FAMILY_JS, ids)
         kept = page.evaluate(_SET_JS, [source_id, ids[1], sent['key']])
+        deep = page.evaluate("""(deep) => { const fold = document.querySelector('#batchItems' + deep);
+            return {there: !!fold, followed: !!(fold && fold._wamaPile), open: !!(fold && fold.classList.contains('show'))}; }""",
+                             deep_id)
+        if memory:
+            page.evaluate(_UNKEEP_JS, [memory['key'], memory['was']])
     except Exception as exc:                # la page s'est rechargée pendant la lecture : le repli a joué
         return [(False, f'cards nées : la page a été rechargée ou perdue ({type(exc).__name__})')]
     own = sorted(state['own'])
     return [
+        (bool(memory) and deep['there'] and deep['followed'] and not deep['open'],
+         f'un lot posé trop profond reste replié, même retenu « ouvert » (repli retenu posé : {bool(memory)}, '
+         f'lot du 3ᵉ étage posé : {deep["there"]}, suivi : {deep["followed"]}, ouvert : {deep["open"]})'),
         (sent['removed'] >= 1 and kept['same'] and state['lotUnder'] and own == sorted(str(c.pk) for c in cards),
          f'les cards nées sous une card se posent en place, sans recharger la page (même page : '
          f'{kept["same"]}, lot sous sa source : {state["lotUnder"]}, ses cards : {own})'),
@@ -409,7 +496,14 @@ def _played(surface, field, app, path, jeton):
                 verdicts.append((got['status'] == 200 and got['zip'],
                                  f'« Les entrées » sert un ZIP ({got["status"]}, {got["size"]} o)'))
                 # Les cards NÉES se posent en place : la suite du scénario joue sur ce lot posé.
-                verdicts += _born_in_place(page, source.pk, ids, stem, cards)
+                posed = _born_in_place(page, source.pk, ids, stem, cards, deep.pk)
+                posed += _bare_card(page, source.pk, ids, cards)
+                verdicts += posed
+                if not all(ok for ok, _detail in posed):
+                    # Sans le lot posé, la suite n'a rien sur quoi jouer : le scénario s'arrête sur
+                    # ses verdicts, au lieu de tomber sur son premier clic (une exception ne nomme
+                    # pas le défaut).
+                    raise _NothingPosed()
                 # Ouvrir le lot rangé, puis le lot rangé DANS lui : le premier reste ouvert.
                 for target in (lot.pk, inner.pk):
                     page.locator(f'.batch-group[data-batch-id="{target}"] > .batch-group-header '
@@ -469,6 +563,8 @@ def _played(surface, field, app, path, jeton):
                 keep = [e for e in errors if not any(tok in e for tok in IGNORED_CONSOLE)]
                 verdicts.append((not keep and not failed,
                                  f'console : {len(keep)} erreur(s) {keep[:1]} ; POST en échec : {failed[:2]}'))
+            except _NothingPosed:
+                pass
             finally:
                 browser.close()
     ko = [d for ok, d in verdicts if not ok]

@@ -232,6 +232,8 @@ DIRECT_WRITES = {
     'file_in_binder', 'filter_by_binder',
     # ranger, régler, copier, arrêter ses propres cards
     'duplicate_item', 'duplicate_batch', 'launch_batch', 'stop_item',
+    # un document de sortie : un fichier de plus dans SES fichiers, privé, qu'il supprime (2026-12-25)
+    'make_document',
     # l'ordre d'un lot qui tourne : rien d'interrompu, défait du même geste (2026-12-24)
     'set_batch_order',
     'start_process_on_items', 'request_text_changes', 'update_item_settings', 'update_batch_settings', 'set_card_active',

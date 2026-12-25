@@ -24,6 +24,7 @@ sont trois fils distincts, sans que le moteur ait à en connaître l'existence.
 from __future__ import annotations
 
 import logging
+import time
 import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -402,26 +403,119 @@ def _running_key(user, thread_key: str, surface: str) -> str:
     return f'assistant_running:{user.pk}:{surface}:{thread_key}'
 
 
-def running_message(user, thread_key: str = '', surface: str = 'web') -> str | None:
-    """La question à laquelle l'assistant répond EN CE MOMENT dans cette discussion, sinon None."""
+def running_turns(user, thread_key: str = '', surface: str = 'web') -> list:
+    """Les tours qui COURENT dans cette discussion, du plus ancien au plus récent — chacun
+    `{'message', 'turn', 'started', 'doing', 'since', 'wave'}` (`doing` : ce qu'il fait en ce moment,
+    dit par le moteur — `note_running` ; `wave` : un concile y tourne). Vide le plus souvent, un seul
+    d'ordinaire ; deux quand un message est parti pendant une réponse (le serveur finit l'ancienne)."""
+    return _marks(_running_key(user, thread_key, surface))
+
+
+def _doing_key(turn: str) -> str:
+    return f'assistant_doing:{turn}'
+
+
+def _marks(key: str) -> list:
+    """Les marques rangées sous `key`, chacune avec ce que son tour dit faire. Ce que le tour dit est
+    rangé À PART, par tour (`_doing_key`) : les couloirs d'un concile l'écrivent en même temps, et
+    réécrire la liste à chaque phrase aurait pu effacer la marque d'un tour qui démarre."""
     from django.core.cache import cache
-    return (cache.get(_running_key(user, thread_key, surface)) or {}).get('message')
+    marks = cache.get(key) or []
+    marks = list(marks) if isinstance(marks, list) else [marks]
+    return [{**mark, **(cache.get(_doing_key(mark.get('turn'))) or {})} for mark in marks]
+
+
+def running_message(user, thread_key: str = '', surface: str = 'web') -> str | None:
+    """La question à laquelle l'assistant répond EN CE MOMENT dans cette discussion, sinon None —
+    la plus récente quand deux tours y courent."""
+    marks = running_turns(user, thread_key, surface)
+    return marks[-1].get('message') if marks else None
+
+
+#: Le tour en cours de CE fil d'exécution : `(clé de la marque, tour)` — ce que `note_running` met à
+#: jour. Un fil lancé par le tour (les couloirs d'un concile) le reçoit par `running_slot`.
+_running: ContextVar = ContextVar('wama_assistant_running', default=None)
 
 
 @contextmanager
 def turn_running(user, thread_key: str, message: str, surface: str = 'web'):
     """Le temps d'un tour, la discussion dit qu'il COURT (2026-12-04) : quittée ou rechargée en pleine
     réponse, la page y remontre la question et l'attente — le fil n'est écrit qu'à la fin du tour. Un
-    tour qui en remplace un autre garde sa marque ; un serveur relancé la laisse expirer."""
+    serveur relancé laisse la marque expirer.
+
+    Les tours d'une discussion s'y RANGENT (2026-12-25) : un message envoyé pendant une réponse lance
+    un second tour, et le serveur finit le premier (`WAMA_LLM`, règle de la voix). La marque du
+    second effaçait celle du premier, puis s'effaçait à sa fin : plus rien ne disait que la première
+    réponse arrivait encore — elle ne se montrait qu'au rechargement. Chaque tour retire la SIENNE."""
     from django.core.cache import cache
     key = _running_key(user, thread_key, surface)
-    mark = {'message': message, 'turn': uuid.uuid4().hex}
-    cache.set(key, mark, RUNNING_TTL_S)
+    now = time.time()
+    mark = {'message': message, 'turn': uuid.uuid4().hex, 'started': now, 'doing': '', 'since': now,
+            'wave': False}
+    stored = cache.get(key) or []
+    cache.set(key, [*(stored if isinstance(stored, list) else [stored]), mark], RUNNING_TTL_S)
+    token = _running.set((key, mark['turn']))
     try:
         yield
     finally:
-        if (cache.get(key) or {}).get('turn') == mark['turn']:
+        _running.reset(token)
+        stored = cache.get(key) or []
+        left = [m for m in (stored if isinstance(stored, list) else [stored])
+                if m.get('turn') != mark['turn']]
+        if left:
+            cache.set(key, left, RUNNING_TTL_S)
+        else:
             cache.delete(key)
+        cache.delete(_doing_key(mark['turn']))
+
+
+def running_slot():
+    """Le repère du tour en cours, à passer à un fil d'exécution qu'il lance (`note_running(slot=)`)."""
+    return _running.get()
+
+
+def note_running(doing: str, *, wave: bool | None = None, slot=None) -> None:
+    """Le tour dit CE QU'IL FAIT (« j'attends l'avis de trois agents », 2026-12-25) : lu par la page
+    qui attend sa réponse et par le tour suivant de la même discussion (`other_turns`). Sans tour
+    marqué (un test, une surface qui ne marque pas), rien. Jamais une raison d'échouer.
+
+    Un tour qui parle reste MARQUÉ : sa marque est prolongée à chaque phrase (`RUNNING_TTL_S` — un
+    concile de treize minutes approchait le quart d'heure au bout duquel elle expire)."""
+    slot = slot or _running.get()
+    if not slot:
+        return
+    try:
+        from django.core.cache import cache
+        key, turn = slot
+        said = cache.get(_doing_key(turn)) or {}
+        cache.set(_doing_key(turn), {
+            'doing': str(doing or '')[:300], 'since': time.time(),
+            'wave': bool(said.get('wave')) if wave is None else bool(wave)}, RUNNING_TTL_S)
+        cache.touch(key, RUNNING_TTL_S)
+    except Exception:
+        pass
+
+
+def other_turns(slot=None) -> list:
+    """Les AUTRES tours qui courent dans la discussion du tour en cours — ceux qu'un message parti
+    pendant leur réponse n'a pas arrêtés. Vide hors d'un tour marqué."""
+    slot = slot or _running.get()
+    if not slot:
+        return []
+    try:
+        key, turn = slot
+        return [mark for mark in _marks(key) if mark.get('turn') != turn]
+    except Exception:
+        return []
+
+
+def describe_running(mark: dict) -> str:
+    """Un tour qui court, en une phrase — depuis quand, et ce qu'il fait s'il l'a dit."""
+    from wama.common.utils.durations import format_elapsed
+    waited = format_elapsed(time.time() - (mark.get('started') or time.time())) or "quelques secondes"
+    said = f"depuis {waited}"
+    doing = (mark.get('doing') or '').strip()
+    return f"{said} — {doing}" if doing else said
 
 
 #: Les gestes sur ses discussions : le menu du chat et l'outil de l'assistant, une seule fonction.

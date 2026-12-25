@@ -1350,6 +1350,12 @@ class APollSaysTheLotOfItsElementTest(TestCase):
                 data = json.loads(view(request, members[0].pk).content)
                 self.assertEqual((3, 1), (data['batch']['total'], data['derived']),
                                  'the one kept in its lot is in the total, the other under the card')
+                # A card not ranged in a lot yet (added, launched, the page not opened again) : its
+                # derived cards are said all the same — nothing else announces them (2026-12-25).
+                alone = _instance(model, user)
+                _instance(model, user, derived_from=alone, derived_role='d')
+                data = json.loads(view(request, alone.pk).content)
+                self.assertEqual((None, 1), (data.get('batch'), data['derived']))
         from wama.converter.models import ConversionJob
         _lot, (job,) = _lot_de(ConversionJob, user, 1)
         view = make_progress_views(work_model=ConversionJob, app_id='converter',
@@ -1407,11 +1413,14 @@ class APollSaysTheLotOfItsElementTest(TestCase):
                          return [e.source].concat.apply([e.source], e.blocks.map(function (b) { return b.cards; }));
                      }};
             // A card answers the DOM calls of every follower of the brick (`passes`, 2026-12-04).
+            // `e.bare` : the card was ADDED in the page, set without its entry (in a queue, no envelope).
             e.source = {dataset: {id: '5'}, querySelector: function () { return null; },
-                        closest: function (s) { return NESTED && s === '.batch-group' ? around
+                        closest: function (s) { if (e.bare) return s === '[data-wama-queue]' ? {} : null;
+                                                return NESTED && s === '.batch-group' ? around
                                                      : s.split(', ').indexOf(MARK) !== -1 ? e : null; },
                         insertAdjacentElement: function (where, node) {
                             if (where !== 'afterend') throw new Error(where);
+                            if (node.shell) { e.shells = (e.shells || 0) + 1; return; }
                             e.blocks.unshift(node); }};
             return e;
         }
@@ -1420,7 +1429,10 @@ class APollSaysTheLotOfItsElementTest(TestCase):
         var document = {cookie: '', addEventListener: function (t, f) { (listeners[t] = listeners[t] || []).push(f); },
                         querySelector: function (s) { return !gone && /data-id="5"/.test(s) ? entry.source : null; },
                         querySelectorAll: function () { return []; },
-                        importNode: function (block) {
+                        importNode: function (block, deep) {
+                            // The envelope of the server WITHOUT its children : the card of the page enters it.
+                            if (deep === false) return {shell: true, appendChild: function () {
+                                entry.bare = false; entry.from = block.dataset; }};
                             return makeBlock(entry, block.cards.map(function (c) { return c.dataset.id; })); }};
         var WamaQueue = {initPiles: function () { piles++; }}, WamaFM = {deleted: function () { refreshed++; }};
         var window = {location: location, WamaQueue: WamaQueue, WamaFM: WamaFM};
@@ -1432,8 +1444,12 @@ class APollSaysTheLotOfItsElementTest(TestCase):
             lots.forEach(function (ids) { twin.blocks.push(makeBlock(twin, ids)); });
             if (opts.open) twin.blocks[0].cards[0].open = true;
             var mark = (LOT ? 'data-batch-id="' : 'data-entry-batch-id="') + (opts.lot == null ? 1 : opts.lot) + '"';
+            // `several` : the server renders the card in a lot of SEVERAL ; `absent` : not at all.
+            if (opts.several) twin.matches = function (s) { return s === '.batch-group'; };
+            if (opts.settings) twin.dataset.settingsUrl = opts.settings;
             return {querySelectorAll: function (s) {
                 if (/messages/.test(s)) return opts.said || [];
+                if (/wama-card/.test(s)) return opts.absent ? [] : [twin.source];
                 return s.indexOf(mark) !== -1 ? [twin] : []; }};
         }
         function shown() { return entry.blocks.map(function (b) { return b.cards.map(function (c) { return c.dataset.id; }); }); }
@@ -1479,8 +1495,9 @@ class APollSaysTheLotOfItsElementTest(TestCase):
                     return Promise.resolve({deleted: true}); }});
             }
             fetched.push(url);
-            return new Promise(function (resolve) { waiting.push(resolve); });
+            return new Promise(function (resolve, reject) { waiting.push(resolve); refusing.push(reject); });
         }
+        var refusing = [];
         function FormData() {}
         // 🗑 of a card shown under #5 — the click the queue brick listens to.
         function removeShown(card) {
@@ -1614,6 +1631,109 @@ class APollSaysTheLotOfItsElementTest(TestCase):
         asked = v8.eval('fetched.length')
         v8.eval('reloads = 0; answer(2, 3);')
         self.assertEqual((1, asked), (v8.eval('reloads'), v8.eval('fetched.length')))
+
+    def test_a_card_added_in_the_page_gets_its_entry_with_its_born_cards(self):
+        """2026-12-25 — a card ADDED in the page is set there BARE : the apps ask it alone
+        (`WamaApp.fetchCard`) and put it at the head of the queue, without its entry. Nothing was
+        compared, so its born cards were neither set nor reloaded (add a piece, launch it, « séparer » :
+        no stem until F5). As soon as the follower counts derived cards for it, its entry is taken
+        from the page the server renders — the envelope WITHOUT its children, the card of the page
+        enters it as it is — with the lots under it. With a lot said (ranged at the add) or without
+        (ranged at the next opening of the page : that render does it). Rendered again, once, when
+        the server shows the card in a lot of several, or not at all."""
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv')
+        js = Path(__file__).parent.parent / 'static/common/js'
+        source = (js / 'queue-actions.js').read_text(encoding='utf-8')
+        bare = """entry.blocks.length = 0; entry.bare = true; entry.source.dataset.cardUrl = '/composer/card/0/';
+                  function alone(derived) { (listeners['wama:poll-data'] || []).forEach(function (f) {
+                      f({detail: {id: 5, sentAt: sent, data: {id: 5, derived: derived}}}); }); }"""
+        for said, call in (('a lot said', 'answer(2)'), ('no lot said', 'alone(2)')):
+            with self.subTest(said=said):
+                v8 = MiniRacer()
+                v8.eval(self._FAMILY_DOM_JS + self._PAGE_ASKED_JS)
+                v8.eval(source)
+                v8.eval(bare)
+                v8.eval(f'{call.replace("2", "0")};')
+                self.assertEqual(0, v8.eval('fetched.length'), 'no derived card : nothing is asked')
+                v8.eval(f'{call}; {call};')
+                self.assertEqual(1, v8.eval('fetched.length'), 'the page, asked once')
+                v8.eval("reply(served([['6', '7']], {settings: '/composer/settings/0/'}));")
+                self.assertEqual(
+                    ([['6', '7']], 1, False, '/composer/settings/0/', '1', 0, 0),
+                    ([list(b) for b in v8.eval('shown()')], v8.eval('entry.shells'), v8.eval('entry.bare'),
+                     v8.eval('entry.from.settingsUrl'), v8.eval('entry.from.entryBatchId'),
+                     v8.eval('reloads'), v8.eval('Object.keys(stored).length')),
+                    'the envelope of the server set after the card, the card in it, its lots under it')
+                v8.eval(f'{call};')
+                self.assertEqual((1, 0), (v8.eval('fetched.length'), v8.eval('reloads')), 'an entry like another now')
+        for page, why in (("served([['6', '7']], {several: true})", 'in a lot of several'),
+                          ("served([['6', '7']], {absent: true})", 'not rendered'),
+                          ("served([['6', '7']], {url: '/composer/audio/card/0/'})", 'the same number in the other queue')):
+            with self.subTest(why=why):
+                v8 = MiniRacer()
+                v8.eval(self._FAMILY_DOM_JS + self._PAGE_ASKED_JS)
+                v8.eval(source)
+                v8.eval(bare)
+                v8.eval(f'answer(2); reply({page}); answer(2);')
+                self.assertEqual((1, True, []), (v8.eval('reloads'), v8.eval('entry.bare'),
+                                                 [list(b) for b in v8.eval('shown()')]),
+                                 'rendered again once, nothing set')
+        # A card that is not of a queue, or carries no address to ask it again, is left alone.
+        v8 = MiniRacer()
+        v8.eval(self._FAMILY_DOM_JS + self._PAGE_ASKED_JS)
+        v8.eval(source)
+        v8.eval(bare + "delete entry.source.dataset.cardUrl; answer(2);")
+        self.assertEqual((0, 0), (v8.eval('fetched.length'), v8.eval('reloads')))
+
+    def test_a_page_that_never_answers_and_a_browser_without_storage(self):
+        """2026-12-25 — two holes of the pose. A page read that never came back held every next one,
+        without end : it is given up after a delay, and the page is rendered again, once. And without
+        session storage nothing was done at all : the born cards are now set (« once » is kept in the
+        page), but the page is never reloaded — nothing would keep it from looping."""
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv')
+        js = Path(__file__).parent.parent / 'static/common/js'
+        source = (js / 'queue-actions.js').read_text(encoding='utf-8')
+        v8 = MiniRacer()
+        v8.eval(self._FAMILY_DOM_JS + self._PAGE_ASKED_JS)
+        v8.eval(source)
+        v8.eval("""var timers = [], cleared = 0;
+                   function setTimeout(f, ms) { timers.push([f, ms]); return timers.length; }
+                   function clearTimeout() { cleared++; }
+                   function AbortController() { this.signal = {};
+                       this.abort = function () { waiting.shift(); refusing.shift()(new Error('aborted')); }; }""")
+        v8.eval('answer(3);')
+        self.assertEqual((1, 1), (v8.eval('fetched.length'), v8.eval('timers.length')))
+        self.assertGreaterEqual(v8.eval('timers[0][1]'), 30000, 'a slow page is not given up too early')
+        v8.eval('timers[0][0]();')
+        v8.eval('answer(3);')
+        self.assertEqual((1, 1, [['6', '7']]), (v8.eval('reloads'), v8.eval('fetched.length'),
+                                                [list(b) for b in v8.eval('shown()')]),
+                         'given up : rendered again once, nothing set')
+        v8.eval("answer(4); reply(served([['6', '7', '8', '9']]));")
+        self.assertEqual((2, [['6', '7', '8', '9']]), (v8.eval('cleared'), [list(b) for b in v8.eval('shown()')]),
+                         'the next demand is not held ; a page that came back stops its delay')
+        # Without session storage.
+        v8 = MiniRacer()
+        v8.eval(self._FAMILY_DOM_JS + self._PAGE_ASKED_JS)
+        v8.eval(source)
+        v8.eval("""sessionStorage.getItem = sessionStorage.setItem = sessionStorage.removeItem =
+                       function () { throw new Error('no storage'); };""")
+        v8.eval("answer(3); reply(served([['6', '7', '8']]));")
+        self.assertEqual(([['6', '7', '8']], 0), ([list(b) for b in v8.eval('shown()')], v8.eval('reloads')),
+                         'set in place')
+        v8.eval("answer(5); reply(served([['6', '7', '8']])); answer(5); answer(5);")
+        self.assertEqual(2, v8.eval('fetched.length'), 'a count that still differs : asked once, not at each turn')
+        v8.eval('answer(3);')                   # they agree : the marks of the page are lifted
+        v8.eval('answer(5);')
+        self.assertEqual(3, v8.eval('fetched.length'), 'the same count later is a new fact')
+        v8.eval('reply(null, false); answer(2, 3);')
+        self.assertEqual(0, v8.eval('reloads'), 'never reloaded without a storage to say « once »')
 
     def test_a_lot_set_after_the_page_loaded_gets_its_fold_and_folds_the_others(self):
         """2026-12-25 — the lot of the cards born under a card is set in the page AFTER it loaded :

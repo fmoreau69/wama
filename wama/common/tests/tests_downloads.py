@@ -115,6 +115,41 @@ class OneRenderingPerFormatTest(SimpleTestCase):
         self.assertNotIn('\n', preview)
         self.assertEqual(12, len(_compact_preview(self.MARKDOWN, max_chars=12)))
 
+    def test_a_text_wama_assembles_is_rendered_once_for_every_format(self):
+        """2026-12-25 : a discussion taken away as a file and the document the assistant hands
+        (`user_discussions`) are texts WAMA assembles itself — a title, header lines, sections. ONE
+        rendering for the four formats, by the rule of every text export : the Markdown file keeps
+        the marks, the three others drop them."""
+        import io
+
+        from docx import Document
+
+        from wama.common.utils.document_export import TEXT_DOCUMENT_FORMATS, render_text_document
+        from wama.common.utils.export_formats import VOCABULARY
+        sections = [('Premier avis', '**Gras** et un nom_de_fichier.\n\nSecond paragraphe.'),
+                    ('', 'Texte sans intertitre \x0b propre.'), ('Vide', '')]
+        meta = [('Auteur', 'x'), ('Sans valeur', '')]
+        md = render_text_document('Titre', sections, 'md', meta).decode()
+        self.assertEqual('# Titre\n\n- **Auteur** : x\n\n## Premier avis\n\n**Gras** et un '
+                         'nom_de_fichier.\n\nSecond paragraphe.\n\nTexte sans intertitre  propre.'
+                         '\n\n## Vide\n', md)
+        txt = render_text_document('Titre', sections, 'txt', meta).decode()
+        self.assertTrue(txt.startswith('Titre\n=====\nAuteur : x\n\nPremier avis\n------------\n'))
+        self.assertIn('Gras et un nom_de_fichier.', txt)
+        self.assertNotIn('**', txt)
+        self.assertTrue(render_text_document('Titre', sections, 'pdf', meta).startswith(b'%PDF'))
+        word = Document(io.BytesIO(render_text_document('Titre', sections, 'docx', meta)))
+        said = [p.text for p in word.paragraphs if p.text]
+        self.assertEqual(['Titre', 'Premier avis', 'Gras et un nom_de_fichier.', 'Second paragraphe.',
+                          'Texte sans intertitre  propre.', 'Vide'], said)
+        self.assertEqual('x', word.tables[0].rows[0].cells[1].text)
+        for fmt in TEXT_DOCUMENT_FORMATS:
+            self.assertIn(fmt, VOCABULARY, 'a format the download button cannot name')
+        with self.assertRaises(ValueError):
+            render_text_document('Titre', sections, 'exe')
+        # A long title, an empty one, a heading longer than a PDF line : a file all the same.
+        self.assertTrue(render_text_document('', [('h' * 300, 'é — œ « » ' * 400)], 'pdf').startswith(b'%PDF'))
+
     def test_an_unknown_format_falls_back_on_the_first_declared_and_nothing_is_none(self):
         from wama.common.utils.export_formats import download_response
         response = download_response('reader', self._reading(), {'format': 'exe'}, 'stem')

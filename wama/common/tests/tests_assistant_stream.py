@@ -209,9 +209,11 @@ class TurnEventsTest(TestCase):
         types = [e['type'] for e in events]
         # `model` ouvre le tour depuis le 2026-10-04 : le moteur dit quel modèle il a retenu
         # (`conversation_turn` s'en sert pour annoncer l'attente, et ne le relaie pas).
-        self.assertEqual(['model', 'step', 'delta', 'delta'], types)
+        # `progress` précède l'étape depuis le 2026-12-25 : l'outil se dit AVANT de tourner.
+        self.assertEqual(['model', 'progress', 'step', 'delta', 'delta'], types)
         self.assertEqual('ollama:m', events[0]['model_key'])
-        self.assertEqual('list_user_files', events[1]['step']['tool'])
+        self.assertEqual('Outil en cours : list_user_files.', events[1]['text'])
+        self.assertEqual('list_user_files', events[2]['step']['tool'])
         # L'appel d'outil de la 1ʳᵉ itération n'a PAS été montré : seul le texte final passe.
         self.assertEqual('Vos fichiers.', ''.join(e['text'] for e in events if e['type'] == 'delta'))
         self.assertEqual('Vos fichiers.', result['response'])
@@ -603,6 +605,7 @@ function element() {
            } };
 }
 var document = { readyState: 'complete', querySelectorAll: function () { return []; },
+                 querySelector: function () { return null; },   // l'onglet montré (`turnBody`)
                  cookie: '', createElement: element };
 function ReadableStream() {}
 function TextDecoder() {}
@@ -750,6 +753,36 @@ class DiscussionMenuTest(SimpleTestCase):
                  " {type: 'assistant', content: 'voilà'}]}; timers.shift()();")
         self.assertEqual(['longue question|voilà', None, 0],
                          self._read(ctx, '[said(), chat.waitingEl, timers.length]'))
+
+    def test_a_running_turn_says_what_it_does_while_the_page_waits(self):
+        """2026-12-25 : the waiting word of a followed turn is what the turn SAYS it does (`doing`),
+        read again at each pass — a council ran up to 14 minutes behind a bare spinner."""
+        ctx = self._chat()
+        ctx.eval("var word = { textContent: '' }; clearTimeout = clearInterval = function () {};"
+                 "chat.startWaiting = function () { chat.waitingEl = { querySelector: function () { return word; } }; };"
+                 "chat.render([{type: 'running', content: 'q', doing: 'depuis 2 min — Avis 1/5 reçu.'}]);")
+        self.assertEqual('depuis 2 min — Avis 1/5 reçu.', ctx.eval('word.textContent'))
+        ctx.eval("answer = {thread: 'k1', entries: [{type: 'running', content: 'q', doing: 'depuis 3 min — Avis 4/5 reçu.'}]};"
+                 "timers.shift()();")
+        self.assertEqual('depuis 3 min — Avis 4/5 reçu.', ctx.eval('word.textContent'))
+
+    def test_a_turn_taken_over_by_a_new_message_is_followed_to_its_answer(self):
+        """The server finishes the turn a new message took over, and writes it to the thread
+        (`WAMA_LLM`, the rule of the voice) — its answer only showed at the next reload (« Je n'ai
+        rien reçu »). Once the new turn ends, the page follows the earlier one WITHOUT repeating
+        its question, then reads the discussion again as the thread keeps it."""
+        ctx = self._chat()
+        ctx.eval("chat.followRunning({content: 'première', doing: ''}, true);")
+        self.assertEqual(['', 1, 1], self._read(ctx, '[said(), chat.waitingEl, timers.length]'),
+                         'the question is already on screen')
+        ctx.eval("answer = {thread: 'k1', title: 'Un', entries: [{type: 'user', content: 'seconde'},"
+                 " {type: 'assistant', content: 'b'}, {type: 'user', content: 'première'},"
+                 " {type: 'assistant', content: 'a'}]}; timers.shift()();")
+        self.assertEqual(['seconde|b|première|a', None],
+                         self._read(ctx, '[said(), chat.waitingEl]'))
+        # It had ALREADY ended when the new turn finished : no spinner, the thread is read once.
+        ctx.eval("chat.followRunning(null, true);")
+        self.assertEqual([None, 1], self._read(ctx, '[chat.waitingEl, timers.length]'))
 
     def test_taking_the_floor_back_stops_the_waiting(self):
         ctx = self._chat()

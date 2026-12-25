@@ -192,13 +192,66 @@ class DiscussionsTest(TestCase):
             return _reponse()
         with mock.patch(MOTEUR, side_effect=engine):
             self._post('ai_chat', message='longue question', thread='')
-        self.assertEqual([{'type': 'running', 'content': 'longue question'}], seen['here'])
+        # `doing` (2026-12-25) : depuis quand il court, et ce qu'il fait s'il l'a dit.
+        self.assertEqual([('running', 'longue question')],
+                         [(e['type'], e['content']) for e in seen['here']])
+        self.assertTrue(seen['here'][0]['doing'].startswith('depuis '))
         self.assertEqual([], seen['elsewhere'])
         self.assertEqual(['longue question'], seen['menu'], 'listée dès la question')
         self.assertNotIn('running', [e['type'] for e in self._raw('')])
         with mock.patch(MOTEUR, side_effect=RuntimeError('panne')):
             self._post('ai_chat', message='encore', thread='')
         self.assertNotIn('running', [e['type'] for e in self._raw('')], 'un tour en panne ne court plus')
+
+    def test_two_turns_of_a_discussion_keep_their_own_mark_and_say_what_they_do(self):
+        """2026-12-25 (discussion n° 52) : a message sent while the assistant answers starts a second
+        turn, and the server finishes the first. The mark of the second ERASED the mark of the
+        first, then went away with it : nothing said the first answer was still coming, and the
+        second turn started the same council again. Each turn keeps its own mark ; what a turn
+        says it does is read by the page and by the next turn of the same discussion."""
+        from wama.common.services import assistant_engine, conversation_store as store
+        with store.turn_running(self.user, '', 'première'):
+            store.note_running('Avis 3/5 reçu.', wave=True)
+            store.note_running('Avis 4/5 reçu.')
+            with store.turn_running(self.user, '', 'seconde'):
+                earlier = store.other_turns()
+                self.assertEqual([('première', 'Avis 4/5 reçu.', True)],
+                                 [(m['message'], m['doing'], m['wave']) for m in earlier])
+                self.assertIn('— Avis 4/5 reçu.', store.describe_running(earlier[0]))
+                self.assertEqual('seconde', store.running_message(self.user, ''))
+                self.assertIn('Avis 4/5 reçu.', assistant_engine._other_waves())
+                # The second turn is TOLD, in its opening, and the page is told by its answer.
+                with mock.patch.object(assistant_engine, 'run_assistant_turn',
+                                       return_value=_reponse()) as engine:
+                    assistant_engine.conversation_turn(self.user, 'où en est-on ?', thread_key='')
+                note = engine.call_args.kwargs['opening'][-1]['content']
+                self.assertIn('« première »', note)
+                self.assertIn('Avis 4/5 reçu.', note)
+            self.assertEqual('première', store.running_message(self.user, ''),
+                             'the first turn still runs once the second has ended')
+            self.assertEqual([], store.other_turns())
+            self.assertEqual('', assistant_engine._other_waves())
+            store.note_running('Je lis les rapports.', wave=False)
+            self.assertFalse(store.running_turns(self.user, '')[0]['wave'])
+        self.assertIsNone(store.running_message(self.user, ''))
+        store.note_running('hors de tout tour')             # never a reason to fail
+        with mock.patch.object(assistant_engine, 'run_assistant_turn',
+                               return_value=_reponse()) as engine:
+            assistant_engine.conversation_turn(self.user, 'seul', thread_key='')
+        self.assertEqual([], engine.call_args.kwargs['opening'], 'contre-épreuve : aucun autre tour')
+
+    def test_the_answer_of_a_turn_says_an_earlier_one_still_runs(self):
+        """The page then follows the earlier turn to its answer, instead of showing it at the next
+        reload only (« Envoies-tu bien les messages sur ce fil ? Je n'ai rien reçu »)."""
+        from wama.common.services import conversation_store as store
+        with mock.patch(MOTEUR, side_effect=lambda *a, **k: _reponse()):
+            with store.turn_running(self.user, '', 'première'):
+                store.note_running('Avis 3/5 reçu.')
+                late = self._post('ai_chat', message='seconde', thread='').json()
+            alone = self._post('ai_chat', message='troisième', thread='').json()
+        self.assertEqual('première', late['running']['content'])
+        self.assertIn('Avis 3/5 reçu.', late['running']['doing'])
+        self.assertNotIn('running', alone)
 
     def test_a_cleared_discussion_does_not_bring_its_question_back(self):
         def engine(*args, **kwargs):
@@ -401,6 +454,109 @@ class DiscussionsTest(TestCase):
         self.assertFalse(Conversation.objects.filter(pk=mine.pk).exists())
         self.assertTrue(lines.exists())
         self.assertFalse(ObjectGrant.in_force().filter(pk__in=lines).exists(), 'son partage se clôt')
+
+    #: Une vague de sous-agents telle que la trace la garde : deux rapports, un manquant, une conclusion.
+    WAVE = {'tool': 'delegate', 'args': {'task': 'Q'}, 'ok': True, 'result': {
+        'reports': [{'task': 'Q', 'report': 'avis A ' + 'x' * 5000, 'model': 'ilaas:g'},
+                    {'task': 'Q', 'error': 'Sous-agent en échec : délai'}],
+        'decision': {'mode': 'review', 'text': 'conclusion entière', 'model': 'claude_code:opus'}}}
+
+    def test_a_whole_discussion_is_taken_away_as_a_file(self):
+        """Fabien, 2026-12-25 : « exporter une discussion complète depuis la page des discussions ».
+        ENTIRE : every message from the first (the page reads the last 200), and the reports of the
+        sub-agents in full, which a message and the history cut. The reading rule is the one of the
+        page (one's own, or a shared one) ; the button is the common download button."""
+        from wama.common.services import conversation_store
+        self._say('à exporter')
+        mine = Conversation.objects.get(user=self.user, title='à exporter')
+        conversation_store.record_exchange(mine, 'le concile ?', {
+            'response': 'Voici la conclusion.', 'model': 'modele-test', 'tool_steps': [self.WAVE]})
+        ConversationTurn.objects.bulk_create(
+            ConversationTurn(conversation=mine, role='user', content=f'message {n}') for n in range(210))
+        export = reverse('common:discussion_export', args=[mine.pk])
+        default = self.client.get(export)
+        self.assertEqual(200, default.status_code)
+        self.assertIn(f'discussion_{mine.pk}_', default['Content-Disposition'])
+        self.assertIn('.md', default['Content-Disposition'], 'the first format of the rendering')
+        md = self.client.get(export, {'format': 'md'}).content.decode()
+        for said in ('# à exporter', 'à à exporter', 'le concile ?', 'Voici la conclusion.',
+                     'avis A ' + 'x' * 5000, '## Rapport 1/2 — ilaas:g', '_Tâche : Q_',
+                     '_Sans rapport : Sous-agent en échec : délai_',
+                     '## Conclusion — claude_code:opus', 'conclusion entière', '_Outils : delegate ✓_',
+                     'message 0', 'message 209', '- **Messages** : 214'):
+            self.assertIn(said, md)
+        self.assertLess(md.index('## Rapport 1/2'), md.index('Voici la conclusion.'),
+                        'the reports come before the answer they led to')
+        for fmt, start in (('pdf', b'%PDF'), ('docx', b'PK'), ('txt', 'à exporter'.encode())):
+            self.assertTrue(self.client.get(export, {'format': fmt}).content.startswith(start), fmt)
+        # The button of both pages : the common one, a link per format.
+        for page in ('common:discussions_catalog', ('common:discussion_read', mine.pk)):
+            url = reverse(page) if isinstance(page, str) else reverse(page[0], args=[page[1]])
+            html = self.client.get(url).content.decode()
+            for fmt in ('md', 'txt', 'pdf', 'docx'):
+                self.assertIn(f'{export}?format={fmt}', html)
+        # Another account : nothing, without saying it exists ; shared, it is taken away as it is read.
+        reader = get_user_model().objects.create_user('discussions_export_lecteur', password='x')
+        self.client.force_login(reader)
+        self.assertEqual(404, self.client.get(export).status_code)
+        from wama.common.services import user_discussions
+        user_discussions.share(self.user, mine.pk, 'public')
+        self.assertEqual(200, self.client.get(export).status_code)
+
+    def test_the_assistant_hands_a_document_as_a_file(self):
+        """Fabien, 2026-12-25 : « puisse renvoyer un document de sortie ». In discussion n° 52 the
+        reports of a council never reached the user in full — too long for a message, cut at 600
+        characters in the history served back — and the assistant had no way to make a file. The
+        tool writes into the files of the account ; a SOURCE is copied word for word."""
+        from django.conf import settings as conf
+
+        from wama import tool_api
+        from wama.common.services import conversation_store, tool_trace, user_discussions
+        from wama.filemanager.models import UserFile
+        written = tool_api.execute_tool('make_document', {
+            'title': 'Compte rendu / mars', 'text': '# Un\n\ntexte'}, self.user, model_call=True)
+        self.assertTrue(written['done'], written)
+        self.assertEqual('md', written['format'])
+        self.assertEqual(f"{conf.MEDIA_URL}{written['path']}", written['output_url'])
+        stored = UserFile.objects.get(user=self.user, file=written['path'])
+        self.assertTrue(stored.original_name.endswith('.md'))
+        self.assertNotIn('/', stored.original_name)
+        self.assertIn('# Un\n\ntexte', stored.file.read().decode())
+        # The reports of the wave of THIS turn : nothing is in the thread yet.
+        with tool_trace.during_turn([self.WAVE]):
+            now = tool_api.make_document(self.user, title='Concile', source='reports', format='txt')
+        text = UserFile.objects.get(file=now['path']).file.read().decode()
+        self.assertIn('avis A ' + 'x' * 5000, text)
+        self.assertIn('conclusion entière', text)
+        self.assertGreater(now['chars'], 5000)
+        self.assertEqual([], tool_trace.turn_steps(), 'nothing is left once the call has ended')
+        self.assertIn('error', tool_api.make_document(self.user, source='reports'),
+                      'no wave anywhere : said, nothing written')
+        # Of an EARLIER turn of the discussion one is talking in, and its last answer, and all of it.
+        self._say('sujet')
+        mine = Conversation.objects.get(user=self.user, title='sujet')
+        conversation_store.record_exchange(mine, 'le concile ?', {
+            'response': 'Réponse ' + 'y' * 3000, 'model': 'modele-test', 'tool_steps': [self.WAVE]})
+        later = tool_api.make_document(self.user, source='reports', text='En tête.')
+        body = UserFile.objects.get(file=later['path']).file.read().decode()
+        self.assertLess(body.index('En tête.'), body.index('## Rapport 1/2 — ilaas:g'))
+        answer = tool_api.make_document(self.user, title='Réponse', source='last_answer')
+        self.assertIn('Réponse ' + 'y' * 3000, UserFile.objects.get(file=answer['path']).file.read().decode())
+        whole = tool_api.make_document(self.user, source='discussion', format='docx')
+        self.assertTrue(UserFile.objects.get(file=whole['path']).file.read().startswith(b'PK'))
+        self.assertIn('sujet', whole['name'])
+        # Refusals : said, and nothing is written.
+        count = UserFile.objects.count()
+        other = get_user_model().objects.create_user('discussions_document_autre', password='x')
+        for refused in (tool_api.make_document(self.user),
+                        tool_api.make_document(self.user, text='x', format='exe'),
+                        tool_api.make_document(self.user, source='nowhere'),
+                        tool_api.make_document(other, source='discussion', discussion_id=mine.pk),
+                        tool_api.make_document(None, text='x')):
+            self.assertIn('error', refused)
+        with self.assertRaises(user_discussions.DiscussionRefused):
+            user_discussions.write_document(self.user, 'vide', [('Un titre sans texte', '  ')])
+        self.assertEqual(count, UserFile.objects.count())
 
     def test_who_writes_in_a_discussion_is_decided_once_by_the_store(self):
         """Fabien, 2026-12-23 : « permettre plus tard le partage en collaboration pour introduire des

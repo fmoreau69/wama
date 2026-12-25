@@ -98,6 +98,14 @@ logger = logging.getLogger(__name__)
 DELAI_DEFAUT = 300
 DELAI_MAX = 900
 
+#: Au-delà, l'invite ne part plus en ARGUMENT de la commande mais par l'ENTRÉE STANDARD du CLI
+#: (`claude -p` la lit quand aucune invite ne lui est donnée). Mesuré le 2026-12-25 : l'arbitre d'un
+#: concile — la question, quatre avis et leurs relectures — échouait en « claude.exe: Invalid
+#: argument », la ligne de commande d'un binaire Windows étant bornée à 32 767 caractères ; le
+#: concile se rabattait sur un arbitre local occupé et rendait « Arbitre en échec ». Sous le seuil,
+#: rien ne change : la voie éprouvée reste l'argument.
+PROMPT_ARG_CHARS = 20_000
+
 #: Outils autorisés par défaut : LECTURE SEULE. Un appel déclenché depuis une conversation
 #: (Discord, assistant) ne doit pas pouvoir modifier le dépôt sans une intention explicite.
 #: Les outils absents de cette liste provoquent une demande de permission, qui en mode
@@ -234,12 +242,15 @@ def wama_mcp_config(user) -> tuple:
 
 
 def prepare(prompt: str, *, outils=OUTILS_LECTURE, ecriture: bool = False, user=None,
-            model: str = '', mcp: bool = True) -> dict:
+            model: str = '', mcp: bool = True, by_stdin: bool = False) -> dict:
     """La commande du CLI et son environnement, GARDES COMPRISES — `{'argv', 'env'}` ou
     `{'error'}`. Partagée par l'appel SYNCHRONE (`demander`) et la tâche DÉTACHÉE de la surface
     de développement (`dev_tools.dev_claude_code`, 2026-10-12) : un modèle non déclaré, un profil
     « 100 % local » ou l'absence de jeton personnel se refusent au même endroit, quelle que soit
-    la voie. Les paramètres sont ceux de `demander`."""
+    la voie. Les paramètres sont ceux de `demander`.
+
+    `by_stdin` : l'appelant sait donner l'invite par l'entrée standard — une invite plus longue que
+    `PROMPT_ARG_CHARS` sort alors de la commande et revient dans `'input'` (None sinon)."""
     model = (model or '').strip()
     if model and model not in declared_model_ids():
         return {'error': f"Modèle « {model} » non déclaré pour l'abonnement Claude Code "
@@ -266,7 +277,8 @@ def prepare(prompt: str, *, outils=OUTILS_LECTURE, ecriture: bool = False, user=
                              "`claude setup-token`, puis recollez-le EN ENTIER dans "
                              "« Mes connexions »."}
     cli = chemin_cli()
-    commande = [cli, '-p', prompt, '--output-format', 'json']
+    piped = by_stdin and len(prompt or '') > PROMPT_ARG_CHARS
+    commande = [cli, '-p', *([] if piped else [prompt]), '--output-format', 'json']
     if model and model != 'default':
         # Un ALIAS du CLI (« the latest model ») : il suit les sorties de modèles tout seul.
         commande += ['--model', model]
@@ -285,8 +297,8 @@ def prepare(prompt: str, *, outils=OUTILS_LECTURE, ecriture: bool = False, user=
     elif mcp_tools:
         # En écriture, `--allowedTools` AJOUTE des règles : les outils de WAMA s'y autorisent.
         commande += ['--allowedTools', *mcp_tools]
-    return {'argv': commande, 'env': _environnement(oauth_token, mcp_secrets,
-                                                    windows=_crosses_to_windows(cli))}
+    return {'argv': commande, 'input': prompt if piped else None,
+            'env': _environnement(oauth_token, mcp_secrets, windows=_crosses_to_windows(cli))}
 
 
 def read_output(raw: str) -> dict:
@@ -330,7 +342,8 @@ def demander(prompt: str, *, cwd: str | None = None, delai: int = DELAI_DEFAUT,
             prompt = gate.outgoing_texts([prompt or ''])[0]
         except CloudAccessRefused as refused:
             return {'success': False, 'error': str(refused)}
-    prepared = prepare(prompt, outils=outils, ecriture=ecriture, user=user, model=model, mcp=mcp)
+    prepared = prepare(prompt, outils=outils, ecriture=ecriture, user=user, model=model, mcp=mcp,
+                       by_stdin=True)
     if 'error' in prepared:
         return {'success': False, 'error': prepared['error']}
     racine = str(cwd or settings.BASE_DIR)
@@ -340,9 +353,13 @@ def demander(prompt: str, *, cwd: str | None = None, delai: int = DELAI_DEFAUT,
                 len(prompt or ''), 'écriture' if ecriture else 'lecture seule', delai)
 
     try:
+        # Une invite longue part par l'entrée standard, en UTF-8 dit (`PROMPT_ARG_CHARS`) ; sans
+        # elle, l'appel est celui d'avant, mot pour mot.
+        piped = ({'input': prepared['input'], 'encoding': 'utf-8'}
+                 if prepared.get('input') is not None else {})
         acheve = subprocess.run(
             prepared['argv'], cwd=racine, env=prepared['env'],
-            capture_output=True, text=True, timeout=delai,
+            capture_output=True, text=True, timeout=delai, **piped,
         )
     except subprocess.TimeoutExpired:
         # Le délai est celui de l'APPEL (2026-11-17, relevé de `tool_usage` : 60 et 120 s choisis

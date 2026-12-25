@@ -241,7 +241,12 @@ class AFailureMustBeReadableTests(TestCase):
         from wama.common.services import claude_code
         from wama.tool_api import ask_claude_code
 
-        with patch.object(claude_code, 'prepare', return_value={'argv': ['claude'], 'env': {}}), \
+        # La porte de confidentialité est tenue à l'écart (2026-12-25) : `subprocess.run`, remplacé
+        # ici pour TOUT le processus, levait aussi dans la détection en process des tests — le
+        # refus lu était alors le sien (« détection impossible (TimeoutExpired) »), après une à
+        # trois minutes de chargement des détecteurs.
+        with patch('wama.common.privacy.gate.privacy_gate', return_value=None), \
+                patch.object(claude_code, 'prepare', return_value={'argv': ['claude'], 'env': {}}), \
                 patch.object(claude_code.subprocess, 'run',
                              side_effect=subprocess.TimeoutExpired(cmd='claude', timeout=60)):
             timed_out = claude_code.demander('question', delai=60)
@@ -288,6 +293,30 @@ class SubscriptionModelsTests(TestCase):
         command = run.call_args.args[0]
         self.assertEqual(['--model', 'opus'], command[command.index('--model'):][:2])
         self.assertTrue(result['success'])
+
+    def test_a_long_prompt_goes_by_standard_input_never_in_the_command(self):
+        """2026-12-25 — the arbiter of a council (the question, the opinions, their reviews) failed
+        in « claude.exe: Invalid argument » : the command line of a Windows binary is bounded. Past
+        `PROMPT_ARG_CHARS` the prompt leaves the command and is given on standard input ; under it
+        the call is the one of before. The detached task keeps its command whole (it has no input)."""
+        from unittest.mock import Mock
+        from wama.common.services import claude_code
+        done = Mock(returncode=0, stdout=self.ANSWER, stderr='')
+        long = 'é' * (claude_code.PROMPT_ARG_CHARS + 1)
+        # Sans la porte de confidentialité : sa détection en process, sur 20 000 caractères, coûtait
+        # plusieurs minutes à ce seul test, et lisait elle aussi le faux `subprocess.run`.
+        with patch('wama.common.privacy.gate.privacy_gate', return_value=None), \
+                patch.object(claude_code, 'chemin_cli', return_value='claude'), \
+                patch.object(claude_code.subprocess, 'run', return_value=done) as run:
+            self.assertTrue(claude_code.demander(long, model='opus', mcp=False, outils=())['success'])
+            command, kwargs = run.call_args.args[0], run.call_args.kwargs
+            self.assertEqual((['claude', '-p', '--output-format', 'json', '--model', 'opus'], long, 'utf-8'),
+                             (command, kwargs.get('input'), kwargs.get('encoding')))
+            claude_code.demander('question')
+            command, kwargs = run.call_args.args[0], run.call_args.kwargs
+            self.assertEqual((['claude', '-p', 'question'], False), (command[:3], 'input' in kwargs))
+            detached = claude_code.prepare(long)
+        self.assertEqual((long, None), (detached['argv'][2], detached['input']))
 
     def test_the_default_model_lets_the_cli_choose(self):
         """Contre-épreuve : « défaut » (ou rien) ne passe aucun `--model` — le comportement d'avant."""

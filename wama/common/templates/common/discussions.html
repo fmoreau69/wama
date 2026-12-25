@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load wama_catalog %}
+{% load wama_catalog wama_actions %}
 
 {% comment %}
 DISCUSSIONS — la page du registre `discussions` (décision de Fabien du 2026-12-23 : le menu des
@@ -9,7 +9,8 @@ Données : les discussions que le compte voit (`services/user_discussions.as_dic
 celles qu'on lui partage —, rangées par provenance (`ownership.PROVENANCE_GROUPS`). Gestes de toute
 famille (`_owned_row_gestures.html`) : partager par la modale commune, personne comprise ; supprimer
 par le geste commun. Gestes propres (`discussions_manage`) : renommer, reprendre — l'auteur seul ;
-« Lire » ouvre la discussion sans zone de saisie, pour l'auteur comme pour qui la reçoit.
+« Lire » ouvre la discussion sans zone de saisie, pour l'auteur comme pour qui la reçoit ; ⬇ la rend
+ENTIÈRE en fichier (2026-12-25, `discussion_export_view`), par le bouton commun des téléchargements.
 
 Tuiles de la charte commune (`wama-catalog`), barre de filtrage commune, fiche au volet par
 l'inspecteur de registre, menu « … » et clic droit par `WamaCardMenu.mountRegistry` — montés par la
@@ -52,6 +53,9 @@ déclaration `data-wama-inspecte`, sans rien de plus.
       <div class="wama-cat-actions btn-group-actions">
         {% if d.can_write %}<button type="button" class="btn btn-sm btn-outline-emphasis py-0" data-action="resume">Reprendre</button>{% endif %}
         <a class="btn btn-sm btn-outline-secondary py-0" href="{% url 'common:discussion_read' d.pk %}">Lire</a>
+        {# Sans la route ni ses formats (serveur pas encore relancé), le bouton ne se rend pas. #}
+        {% url 'common:discussion_export' d.pk as export_url %}
+        {% if export_url and export_entries %}{% download_button 'discussions' export_url True formats=export_entries title='Exporter la discussion entière' css_class='btn-outline-info py-0' %}{% endif %}
         {% if d.can_write %}<button type="button" class="btn btn-sm btn-outline-secondary py-0" data-action="rename">Renommer</button>{% endif %}
         {% include 'common/_owned_row_gestures.html' with row=d registry='discussions' delete_confirm="Supprimer cette discussion ? Ses messages sont perdus ; ceux à qui vous l'avez partagée la perdent, et en sont prévenus." %}
       </div>

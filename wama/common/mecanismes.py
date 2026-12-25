@@ -2253,7 +2253,12 @@ MECHANISMS = (
               "Depuis le 2026-12-23, une FAMILLE À AUTEUR (registre `discussions`, "
               "`user_discussions`) : la page « Mes discussions » sur les briques communes (tuiles, "
               "filtre, volet, menu « … »), le partage EN LECTURE par la modale commune "
-              "(`ScopedVisibility`) — lue, jamais reprise par qui la reçoit (`read_discussion`)",
+              "(`ScopedVisibility`) — lue, jamais reprise par qui la reçoit (`read_discussion`). "
+              "Depuis le 2026-12-25 : les tours qui COURENT dans une discussion se rangent, un par "
+              "marque, et disent ce qu'ils font (`turn_running`, `note_running`, `other_turns`) ; "
+              "une discussion s'EXPORTE entière en fichier, rapports des sous-agents compris "
+              "(`user_discussions.export`, bouton ⬇ commun), et l'assistant rend un document de "
+              "sortie dans les fichiers du compte (`write_document`, outil `make_document`)",
               'wama/common/services/conversation_store.py', 'docs/construction/suivi/ROADMAP.md §19.5',
               annexes=('wama/common/tests/tests_conversation.py',
                        'wama/common/services/user_discussions.py'),
@@ -2386,7 +2391,10 @@ MECHANISMS = (
               'wama/common/utils/intake.py', 'docs/construction/ia/WAMA_LLM.md',
               symbol='capabilities_for_path'),
     Mechanism('document_export', 'Export document',
-              "Génère PDF (fpdf2) / DOCX (python-docx) depuis les résultats d'app",
+              "Génère PDF (fpdf2) / DOCX (python-docx) depuis les résultats d'app ; et le rendu de "
+              "tout texte que WAMA assemble lui-même — titre, en-tête, sections — en Markdown, "
+              "texte, PDF ou Word (`render_text_document` : une discussion exportée, le document "
+              "de sortie de l'assistant)",
               'wama/common/utils/document_export.py', ''),
 
     )),
