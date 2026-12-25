@@ -27,7 +27,8 @@ ouvert) ou une ADRESSE (HTTP), pour un serveur déjà lancé. La commande l'empo
 
 UNE IMAGE rendue par un outil est REGARDÉE (2026-12-24) : jointe au message pour un modèle qui voit et à
 qui l'on peut l'envoyer (`assistant_engine._takes_pictures`), sinon décrite par le modèle de vision LOCAL,
-celui de `look_at_image`. Après une action accordée, WAMA prend la vue que la source déclare (`mcp_view`).
+celui de `look_at_image`. Après une action, WAMA prend le REGARD que la source déclare (`mcp_inspect` : un
+script de WAMA, exécuté dans le programme, qui rend des vues et des mesures), sinon sa vue (`mcp_view`).
 
 FAIL-SAFE, comme `mcp_client` : un serveur muet n'empêche pas l'assistant de répondre ; le tour le dit.
 """
@@ -50,6 +51,7 @@ import string
 import tempfile
 import time
 from contextvars import ContextVar
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
@@ -87,17 +89,23 @@ PICTURE_QUESTION = (
 #: et le modèle du tour corrigerait un défaut qui n'existe pas.
 DESCRIBED_ONLY = ("you did not see the picture: a small model described it, reliable for the whole, not for "
                   "details. Confirm a position or a defect with a reading tool before correcting it.")
-#: Ce que le modèle fait d'une vue prise après une action accordée.
+#: Ce que le modèle fait d'une vue prise après une action.
 VIEW_NEXT_STEP = (
     "This is the state AFTER the action. Compare it with what the user asked for: say what matches and what is "
-    "wrong, and if something is wrong propose the correction now. An element missing here may only be out of "
+    "wrong, and correct now what is wrong. An element missing here may only be out of "
     "view: check with a reading tool before calling it missing.")
+#: Le nom, chez l'assistant, du regard de WAMA (`ExternalSource.mcp_inspect`) : `mcp_<source>_inspect`.
+INSPECT = 'inspect'
+#: Les objets nommés dans un regard, au plus.
+MAX_INSPECTED = 20
 
 _list_cache: dict = {}      # (source, liaison, clé) → (expiration monotonic, outils, erreur)
 #: Les sessions ouvertes pendant le tour en cours : `{source: _Session}`, None hors d'un tour.
 _sessions: ContextVar = ContextVar('wama_mcp_sessions', default=None)
 #: Les copies prises pendant le tour (`saved_before`) : `{programme: (code qui retire, (nom, cause d'échec))}`.
 _copies: ContextVar = ContextVar('wama_mcp_copies', default=None)
+#: Les programmes dont l'état d'AVANT la demande est relevé (`_note_state`), None hors d'un tour.
+_noted: ContextVar = ContextVar('wama_mcp_noted', default=None)
 
 
 def servers() -> list:
@@ -220,12 +228,13 @@ def turn_sessions():
         yield held
         return
     held = {}
-    token, copies = _sessions.set(held), _copies.set({})
+    token, copies, noted = _sessions.set(held), _copies.set({}), _noted.set(set())
     try:
         yield held
     finally:
         _sessions.reset(token)
         _copies.reset(copies)
+        _noted.reset(noted)
         for session in held.values():
             session.close()
 
@@ -297,6 +306,42 @@ def _only_reads(source, tool: dict) -> bool:
     return dict(source.mcp_reads).get(tool['remote_name']) == tool['digest']
 
 
+def _inspector(source) -> dict:
+    """L'outil de WAMA qui REGARDE le programme (`mcp_inspect`), décrit comme ceux du serveur (`_described`)."""
+    schema = {'type': 'object', 'properties': {'names': {'type': 'array', 'items': {'type': 'string'}}}}
+    return {'name': tool_name(source.key, INSPECT), 'remote_name': INSPECT, 'source': source.key,
+            'description': source.mcp_inspect[3], 'args': ['names'], 'schema': schema, 'says': 'read',
+            'digest': '', 'read_only': True, 'inspects': True}
+
+
+def _inspection(source, names=(), mark: bool = False) -> tuple:
+    """`(outil du serveur, arguments)` du regard : le script de `common/program_scripts/`, ses entrées posées
+    en tête — `names`, écrits en littéral ; `mark` : relever l'état sans rien regarder."""
+    remote, argument, script, _ = source.mcp_inspect
+    named = [str(n) for n in ([names] if isinstance(names, str) else names or ())][:MAX_INSPECTED]
+    code = (Path(__file__).resolve().parent.parent / 'program_scripts' / script).read_text(encoding='utf-8')
+    return remote, {argument: f'names, mark = {named!r}, {mark!r}\n{code}'}
+
+
+def _note_state(source) -> None:
+    """Relève l'état du programme avant la PREMIÈRE écriture d'une demande : le regard qui la suit montre
+    alors ce que la demande a changé, pas ce que l'utilisateur a fait entre-temps. Manqué, le regard
+    montre plus large : rien d'autre n'en dépend."""
+    noted = _noted.get()
+    if not source.mcp_inspect or (noted is not None and source.key in noted):
+        return
+    remote, args = _inspection(source, mark=True)
+
+    async def action(session):
+        return await session.call_tool(remote, args)
+    try:
+        _run(source.key, action, CALL_TIMEOUT_S)
+    except Exception as exc:
+        logger.warning('[mcp_external] état de %s non relevé : %s', source.key, _reason(exc))
+    if noted is not None:
+        noted.add(source.key)
+
+
 def list_tools(source: str, refresh: bool = False) -> tuple:
     """`(outils, erreur)` d'un serveur : ce qu'en dit `_described`, plus `read_only`. La liste est gardée
     une heure par processus, sous sa liaison et sa clé : en changer la relit ; `read_only` se juge à
@@ -317,7 +362,10 @@ def list_tools(source: str, refresh: bool = False) -> tuple:
             logger.warning("[mcp_external] %s injoignable : %s", source, error)
         cached = (now + (FAILURE_CACHE_S if error else LIST_CACHE_S), tools, error)
         _list_cache[where] = cached
-    return [{**t, 'read_only': _only_reads(declared, t)} for t in cached[1]], cached[2]
+    tools = [{**t, 'read_only': _only_reads(declared, t)} for t in cached[1]]
+    if declared.mcp_inspect and any(t['remote_name'] == declared.mcp_inspect[0] for t in tools):
+        tools = [_inspector(declared), *(t for t in tools if t['remote_name'] != INSPECT)]
+    return tools, cached[2]
 
 
 def tools_for(user) -> tuple:
@@ -830,6 +878,13 @@ def _own_error(result: dict, read_only: bool) -> dict:
     return result
 
 
+def _picture_of(answer: dict) -> list:
+    """L'image que le regard de WAMA a glissée dans son résultat (`image_base64`), RETIRÉE du texte."""
+    found = answer.get('result')
+    picture = found.pop('image_base64', None) if isinstance(found, dict) else None
+    return [picture] if picture else []
+
+
 def _looked_at(answer: dict, pictures: list, attached: list | None, label: str) -> dict:
     """Le résultat d'un outil qui a rendu des images (base64). `attached` : la liste où les JOINDRE, pour un
     modèle qui les voit ; None, elles sont décrites par le modèle de vision local. Le base64 n'entre jamais
@@ -841,13 +896,15 @@ def _looked_at(answer: dict, pictures: list, attached: list | None, label: str) 
     if attached is not None:
         attached += pictures[:MAX_PICTURES]
         return {**text, 'picture': PICTURE_SHOWN}
-    seen = []
+    seen, question = [], PICTURE_QUESTION.format(label=label)
+    if isinstance(answer.get('result'), dict) and answer['result'].get('picture_layout'):
+        question += f" {answer['result']['picture_layout']}"
     for picture in pictures[:MAX_PICTURES]:
         with tempfile.TemporaryDirectory(prefix='wama_mcp_') as folder:
             path = os.path.join(folder, 'picture')
             with open(path, 'wb') as out:
                 out.write(base64.b64decode(picture))
-            seen.append(_vision_of(path, PICTURE_QUESTION.format(label=label)))
+            seen.append(_vision_of(path, question))
     told = [s['description'] for s in seen if s.get('description')]
     if not told:
         return {**answer, 'not_seen_because': seen[0].get('error') or 'description vide'}
@@ -857,7 +914,7 @@ def _looked_at(answer: dict, pictures: list, attached: list | None, label: str) 
 
 def look_after(user, steps: list, pictures_for=lambda: None) -> list:
     """Les VUES prises après les actions accordées de `steps` : une par programme touché dont la source
-    déclare `mcp_view`, `(étape, images à joindre)`. Une vue manquée ne s'ajoute pas à la trace : l'action,
+    déclare un regard ou une vue, `(étape, images à joindre)`. Une vue manquée ne s'ajoute pas à la trace : l'action,
     elle, a déjà dit son sort. `pictures_for` rend la liste où joindre les images, ou None (`_looked_at`)."""
     from wama.common.services import tool_trace
 
@@ -865,7 +922,7 @@ def look_after(user, steps: list, pictures_for=lambda: None) -> list:
                and is_external_tool(step.get('tool')) and (tool := _find(step['tool']))}
     views = []
     for source in servers():
-        if source.key not in touched or not source.mcp_view:
+        if source.key not in touched or not (source.mcp_inspect or source.mcp_view):
             continue
         pictures, started = pictures_for(), time.monotonic()
         name, args, result = _view(user, source, pictures)
@@ -877,8 +934,16 @@ def look_after(user, steps: list, pictures_for=lambda: None) -> list:
 
 
 def _view(user, source, pictures) -> tuple:
-    """`(outil, arguments, résultat)` de la VUE que `source` déclare (`mcp_view`) — résultat None quand elle
-    n'a rien rendu à voir (dit au journal)."""
+    """`(outil, arguments, résultat)` du REGARD que `source` déclare (`mcp_inspect` : ses mesures valent même
+    sans image), sinon de sa VUE (`mcp_view`) — résultat None quand rien n'a été rendu (dit au journal)."""
+    if source.mcp_inspect:
+        name = tool_name(source.key, INSPECT)
+        result = call_tool(user, name, {}, pictures=pictures)
+        if not result.get('error'):
+            return name, {}, result
+        logger.warning('[mcp_external] regard sur %s impossible : %s', source.key, result)
+    if not source.mcp_view:
+        return '', {}, None
     remote, args = source.mcp_view[0], dict(source.mcp_view[1])
     name = tool_name(source.key, remote)
     result = call_tool(user, name, args, pictures=pictures)
@@ -899,7 +964,7 @@ def view_after(user, name: str, result: dict, pictures: list | None) -> dict:
             or result.get('awaiting_user_approval')):
         return result
     source = external_sources.get(tool['source'])
-    if not source.mcp_view:
+    if not (source.mcp_inspect or source.mcp_view):
         return result
     _, _, seen = _view(user, source, pictures)
     return result if seen is None else {**result, 'view_after': {**seen, 'next_step': VIEW_NEXT_STEP}}
@@ -932,9 +997,14 @@ def call_tool(user, name: str, arguments, approved: bool = False, pictures: list
         code = dict(arguments or {}).get(dict(source.mcp_code_args).get(tool['remote_name']) or '')
         path, error = saved_before(source, removing=code if _removes(source, code) else '')
         before = {'copy_made_before': path} if path else {'no_copy_made': error}
+    if not tool['read_only']:
+        _note_state(source)
+    remote, sent = tool['remote_name'], dict(arguments or {})
+    if tool.get('inspects'):
+        remote, sent = _inspection(source, sent.get('names'))
 
     async def action(session):
-        return await session.call_tool(tool['remote_name'], dict(arguments or {}))
+        return await session.call_tool(remote, sent)
 
     label = external_sources.get(tool['source']).label
     try:
@@ -947,7 +1017,10 @@ def call_tool(user, name: str, arguments, approved: bool = False, pictures: list
         if not tool['read_only']:
             _changed(source)
     found = [c.data for c in rendered.content or [] if getattr(c, 'type', '') == 'image']
-    return {**_looked_at(_own_error(result_dict(rendered), tool['read_only']), found, pictures, label), **before}
+    answer = _own_error(result_dict(rendered), tool['read_only'])
+    if tool.get('inspects'):
+        found = _picture_of(answer)
+    return {**_looked_at(answer, found, pictures, label), **before}
 
 
 def probe(source: str) -> dict:

@@ -3144,6 +3144,15 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
      par script lancés par WAMA et non réécrits par le modèle (objet qui flotte ou s'enfonce, proportions, échelle
      non appliquée, normales) — vues et contrôles partent d'eux-mêmes après l'action, un tour étant borné à huit
      appels d'outils. Écrits en briques communes, pour l'app 3D du §17ter.
+     ✅ **Vues et contrôles, le même jour** : un script de WAMA (`common/program_scripts/blender_inspect.py`),
+     déclaré à la source (`mcp_inspect`), qui ne change rien à la scène. Une image de quatre vues (face, côté
+     droit, trois-quarts gris, la même en couleur), la taille et la place de chaque sujet, et les défauts
+     MESURÉS : pièce décollée, en l'air, enfoncée, faces retournées, échelle négative ou étirée, sans matière,
+     deux objets à la même place. Pris après chaque action (l'ancienne capture d'écran en secours) et offert en
+     lecture : `mcp_blender_inspect(names)`. L'état d'avant la demande est relevé avant sa première écriture :
+     le regard montre ce que la demande a changé. Éprouvé sur la scène de Fabien (plus de 300 objets,
+     2,4 s) : les sapins et les collines flottaient, ce que la vue unique cachait. ⏳ Une référence comparée
+     par mesure (silhouettes) ; le même contrat pour un autre programme 3D (`§17ter`).
      ⏳ OAuth pour un serveur MCP (la clé fixe seule est lue ; la mécanique commune existe,
      `common/utils/oauth_client.py`) ; ouvrir aux développeurs ; l'abonnement Claude Code lancé par
      l'assistant ne reçoit que les outils de WAMA.

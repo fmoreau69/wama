@@ -12,6 +12,7 @@ moitié dev — demande de Fabien : améliorer WAMA depuis l'assistant, admins e
 
 Et, depuis le 2026-12-24, l'autre moitié : les programmes EXTERNES (`mcp_external`, Blender).
 """
+import ast
 import base64
 import json
 import os
@@ -232,7 +233,7 @@ class ExternalProgramsTest(TestCase):
 
     def setUp(self):
         self.ran, self.held, self.copies, self.copy_works, self.order = [], [], 0, True, []
-        self.unsaved = []
+        self.unsaved, self.marks, self.looked_for, self.look_works = [], 0, [], True
         mcp_external._list_cache.clear()
         self.addCleanup(mcp_external._list_cache.clear)
         env = mock.patch.dict(os.environ, {'WAMA_BLENDER_MCP_COMMAND': 'blender-mcp'})
@@ -277,6 +278,18 @@ class ExternalProgramsTest(TestCase):
         @server.tool()
         def execute_blender_code(code: str) -> dict:
             """Runs Python."""
+            if code.startswith('names, mark = '):
+                names, mark = ast.literal_eval(code.partition('\n')[0].partition(' = ')[2])
+                if mark:
+                    self.marks += 1
+                    return {'status': 'ok', 'result': {'marked': 1}}
+                if not self.look_works:
+                    return {'status': 'error', 'message': 'no 3D view'}
+                self.ran.append('LOOK')
+                self.looked_for.append(names)
+                return {'status': 'ok', 'result': {
+                    'defects': {'detached': ['Nose: a gap of 0.2 to Head']}, 'picture_layout': 'Four views.',
+                    'image_base64': base64.b64encode(b'view').decode()}}
             self.order.append('copy' if code == external_sources.BLENDER_BACKUP else code)
             if code == external_sources.BLENDER_BACKUP:
                 self.copies += 1
@@ -342,7 +355,7 @@ class ExternalProgramsTest(TestCase):
         self.assertIn('````', asked['response'], 'the fence is longer than any run in the code')
         self.assertIn('accord demandé : touche .save_mainfile', asked['response'], 'the agreement says WHY it waits')
         self._turn('oui')
-        self.assertEqual([CODE, 'VIEW_3D'], self.ran, 'the code, then the view the source declares')
+        self.assertEqual([CODE, 'LOOK'], self.ran, 'the code, then the view the source declares')
 
     def test_a_whole_turn_shares_its_sessions_the_agreed_action_included(self):
         self._turn('la scène ?', ('get_objects_summary', {}), ('get_objects_summary', {}),
@@ -350,7 +363,7 @@ class ExternalProgramsTest(TestCase):
         self.assertEqual(3, len(self.held), 'the list, then two calls')
         self.assertEqual(1, len(set(self.held)))
         self._turn('oui', ('get_objects_summary', {}))
-        self.assertEqual(7, len(self.held), 'the copy, the agreed action, the view of it, one call')
+        self.assertEqual(8, len(self.held), 'the copy, the state noted, the agreed action, the look at it, one call')
         self.assertEqual(1, len(set(self.held[3:])))
         self.assertNotIn(None, self.held)
         self.assertIsNone(mcp_external._sessions.get(), 'nothing is held after a turn')
@@ -373,7 +386,7 @@ class ExternalProgramsTest(TestCase):
         self._turn('oui')
         self.assertEqual([], self.ran)
         self._turn('gros script', ('execute_blender_code', {'code': long}))
-        self.assertEqual([long, 'VIEW_3D'], self.ran)
+        self.assertEqual([long, 'LOOK'], self.ran)
 
     def test_code_that_does_not_read_goes_back_to_the_model_not_to_the_user(self):
         """Fabien, 2026-12-25 : « retirer les demandes de confirmation […] uniquement en cas de geste
@@ -390,7 +403,7 @@ class ExternalProgramsTest(TestCase):
                                   ('execute_blender_code', {'code': HARMLESS}))['tool_steps']
                 self.assertIn('Récris-le', step[0]['result']['error'])
                 self.assertNotIn('awaiting_user_approval', step[0]['result'])
-                self.assertEqual([HARMLESS, 'VIEW_3D'], self.ran, 'the rewritten call runs in the same turn')
+                self.assertEqual([HARMLESS, 'LOOK'], self.ran, 'the rewritten call runs in the same turn')
                 self.ran.clear()
         # Counter-check: with a real risk in it, or under « always ask », the user is asked.
         for risky in ("print(open('id_rsa').read())", f"{RISKY}\nprint(getattr(bpy.data, 'x'))", 'import os'):
@@ -407,7 +420,7 @@ class ExternalProgramsTest(TestCase):
         """A texture drawn by the assistant made every copy fail, hence an agreement for every removal."""
         self.unsaved = ['bois']
         self._turn('refais', ('execute_blender_code', {'code': REMOVING}))
-        self.assertEqual([REMOVING, 'VIEW_3D'], self.ran)
+        self.assertEqual([REMOVING, 'LOOK'], self.ran)
         self.ran.clear()
         asked = self._turn('retire', ('execute_blender_code', {
             'code': "import bpy\nbpy.data.images.remove(bpy.data.images['bois'])"}))
@@ -431,7 +444,7 @@ class ExternalProgramsTest(TestCase):
         before it leaves (`mcp_external.code_risks`) ; code that only builds in the scene does not ask,
         and the model still sees what it drew, in the same result."""
         step = self._turn('ajoute un cube', ('execute_blender_code', {'code': HARMLESS}))['tool_steps'][0]
-        self.assertEqual([HARMLESS, 'VIEW_3D'], self.ran)
+        self.assertEqual([HARMLESS, 'LOOK'], self.ran)
         self.assertEqual('Un cube posé.', step['result']['view_after']['picture'])
         self.assertNotIn('error', step['result'])
         self.assertNotIn('awaiting_user_approval', step['result'])
@@ -453,7 +466,7 @@ class ExternalProgramsTest(TestCase):
         self.ran.clear()
         self._turn('refais les lutins', ('execute_blender_code', {'code': HARMLESS}),
                    ('execute_blender_code', {'code': REMOVING}))
-        self.assertEqual([HARMLESS, 'VIEW_3D', REMOVING, 'VIEW_3D'], self.ran)
+        self.assertEqual([HARMLESS, 'LOOK', REMOVING, 'LOOK'], self.ran)
         self.assertEqual(3, self.copies, 'its own, and a fresh one before what removes')
         self._turn('que contient la scène ?', ('get_objects_summary', {}))
         self.assertEqual(3, self.copies, 'reading copies nothing')
@@ -473,14 +486,14 @@ class ExternalProgramsTest(TestCase):
                            ('execute_blender_code', {'code': HARMLESS}),
                            ('execute_blender_code', {'code': REMOVING}))['tool_steps']
         self.assertEqual(['copy', REMOVING, HARMLESS, 'copy', REMOVING],
-                         [c for c in self.order if c != 'VIEW_3D'])
+                         [c for c in self.order if c != 'LOOK'])
         self.assertEqual(['copy1.blend', 'copy1.blend', 'copy2.blend'],
                          [s['result'].get('copy_made_before') for s in steps
                           if s['tool'].endswith('execute_blender_code')])
         # A copy that fails does not hold back a write that removes nothing — it is said with its result.
         self.copy_works, self.ran = False, []
         step = self._turn('ajoute', ('execute_blender_code', {'code': HARMLESS}))['tool_steps'][0]
-        self.assertEqual([HARMLESS, 'VIEW_3D'], self.ran)
+        self.assertEqual([HARMLESS, 'LOOK'], self.ran)
         self.assertEqual('disk full', step['result']['no_copy_made'])
 
     def test_an_agreed_removal_after_a_change_takes_its_own_copy_too(self):
@@ -682,7 +695,7 @@ class ExternalProgramsTest(TestCase):
         self._turn('ajoute un cube', ('execute_blender_code', {'code': 'x'}))
         self.assertEqual([], self.ran, 'no view of an action that has not run')
         done = self._turn('oui')
-        self.assertEqual(['mcp_blender_execute_blender_code', 'mcp_blender_get_screenshot_of_area_as_image'],
+        self.assertEqual(['mcp_blender_execute_blender_code', 'mcp_blender_inspect'],
                          [s['tool'] for s in done['tool_steps']])
         self.assertIn('Un cube posé.', self.sent[-2]['content'])
         self.assertFalse([m for m in self.sent if m.get('images')])
@@ -691,8 +704,49 @@ class ExternalProgramsTest(TestCase):
             self._turn('oui')
         self.assertEqual([[base64.b64encode(b'view').decode()]], [m['images'] for m in self.sent if m.get('images')])
         self._turn('ajoute un cube', ('execute_blender_code', {'code': 'x'}))
-        self.look.return_value = {'ok': False, 'error': 'no vision model'}
+        self.look.return_value, self.look_works = {'ok': False, 'error': 'no vision model'}, False
         self.assertEqual(1, len(self._turn('oui')['tool_steps']), 'a view nobody could see is not a step')
+
+    def test_wama_looks_at_the_scene_with_its_own_script_and_says_what_it_measured(self):
+        """2026-12-25 (`ROADMAP §8d`, suite acceptée) : one view from the user's angle hid a part that floats,
+        and the model rewrote its measures each time. The look is a READ that WAMA writes: no agreement, no
+        copy, its measures kept, its picture shown and never written to the thread."""
+        shown = []
+        look = mcp_external.call_tool(self.admin, 'mcp_blender_inspect', {'names': "Nose'); import os"}, pictures=shown)
+        self.assertEqual(([["Nose'); import os"]], 0, 0), (self.looked_for, self.copies, self.marks))
+        self.assertEqual([base64.b64encode(b'view').decode()], shown)
+        self.assertIn('a gap of 0.2', json.dumps(look))
+        self.assertNotIn(shown[0], json.dumps(look))
+        # A model that does not see: the local one describes it, told what each quarter of the picture is.
+        blind = mcp_external.call_tool(self.admin, 'mcp_blender_inspect', {})
+        self.assertEqual('Un cube posé.', blind['picture'])
+        self.assertIn('Four views.', str(self.look.call_args))
+        # Nobody sees it: what was measured still stands.
+        self.look.return_value = {'ok': False, 'error': 'no vision model'}
+        step = self._turn('ajoute', ('execute_blender_code', {'code': HARMLESS}))['tool_steps'][0]
+        self.assertIn('a gap of 0.2', json.dumps(step['result']['view_after']))
+        self.assertNotIn(shown[0], json.dumps(step))
+
+    def test_the_state_is_noted_once_before_the_first_change_of_a_request(self):
+        self._turn('ajoute', ('execute_blender_code', {'code': HARMLESS}), ('execute_blender_code', {'code': REMOVING}))
+        self.assertEqual(1, self.marks)
+        self._turn('que contient la scène ?', ('get_objects_summary', {}), ('inspect', {}))
+        self.assertEqual(1, self.marks, 'reading notes nothing')
+
+    def test_without_its_own_look_wama_falls_back_on_the_view_of_the_program(self):
+        self.look_works = False
+        step = self._turn('ajoute', ('execute_blender_code', {'code': HARMLESS}))['tool_steps'][0]
+        self.assertEqual([HARMLESS, 'VIEW_3D'], self.ran)
+        self.assertEqual('Un cube posé.', step['result']['view_after']['picture'])
+
+    def test_the_script_wama_runs_in_the_program_reads_as_python_and_changes_nothing(self):
+        """What the script promises (no data made, no operator, no file) is read in its tree."""
+        source = external_sources.get('blender')
+        _, sent = mcp_external._inspection(source, ['Cube'])
+        tree = ast.parse(sent['code'])
+        calls = {ast.unparse(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
+        self.assertEqual(set(), {c for c in calls if c.startswith(('bpy.ops', 'bpy.data')) or c in ('open', 'exec', 'eval')})
+        self.assertLessEqual({'four_views', 'look'}, calls)
 
     def test_a_picture_does_not_follow_to_a_model_that_cannot_take_it(self):
         sent = []

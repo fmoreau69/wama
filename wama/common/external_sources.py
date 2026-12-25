@@ -423,6 +423,11 @@ class ExternalSource:
     #: Serveur MCP externe : l'outil de LECTURE qui montre l'état du programme en image, et ses arguments —
     #: `(nom, ((argument, valeur), …))`. WAMA l'appelle après une action accordée (`mcp_external.look_after`).
     mcp_view: tuple = ()
+    #: Serveur MCP externe : le REGARD de WAMA sur l'état du programme (2026-12-25) — `(outil qui exécute du
+    #: code, son argument, script, ce qu'il montre et mesure)`, le script étant un fichier de
+    #: `common/program_scripts/` qui ne change rien. Offert à l'assistant comme un outil de LECTURE
+    #: (`mcp_<source>_inspect`) et pris après chaque action, `mcp_view` ne servant plus que s'il échoue.
+    mcp_inspect: tuple = ()
     #: Serveur MCP externe : ce que le modèle doit savoir du programme et que ses outils ne disent pas
     #: (une phrase, en anglais comme le prompt) — chaque ligne vient d'un échec constaté.
     mcp_note: str = ''
@@ -693,6 +698,16 @@ SOURCES: tuple[ExternalSource, ...] = (
             'anim', 'view3d', 'rigidbody', 'geometry')),),
         mcp_code_moves=(('unlink', 'link'),),
         mcp_view=('get_screenshot_of_area_as_image', (('area_ui_type', 'VIEW_3D'),)),
+        # Suite acceptée le 2026-12-25 (`ROADMAP §8d`) : une seule vue, sous l'angle de l'utilisateur, cachait
+        # une pièce plate ou décollée, et le modèle récrivait ses mesures à chaque fois.
+        mcp_inspect=('execute_blender_code', 'code', 'blender_inspect.py',
+                     "WAMA's own look at the scene, which changes nothing: one picture with four views (front, "
+                     "right side, three-quarter in plain grey, the same in colour), the size and place of each "
+                     "subject, and the defects a script MEASURES (a part detached, in the air, sunk in the "
+                     "ground, faces turned inwards, no material, two objects at the same place). `names`: the "
+                     "objects or subjects to look at; without it, what changed since the last look, else the "
+                     "whole scene. It already comes with the result of every action: call it to look closer "
+                     "at one subject"),
         # Fabien, 2026-12-25 : « Wama me demande sans arrêt mon accord. Ce n'est pas gérable » — trois
         # demandes sur trois pour un `.remove` de ce que l'assistant venait de créer.
         mcp_backup=('execute_blender_code', (('code', BLENDER_BACKUP),)),

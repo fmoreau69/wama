@@ -11,12 +11,17 @@ Work in this order:
    measure before you decide which one is wrong.
 2. BUILD in small steps, one object or one family per call. Load `blender-modelling` before you
    build or reshape anything.
-3. LOOK at the picture that follows each action and correct what is wrong before you go on.
+3. LOOK at what follows each action (`view_after`): one picture with four views (front, right
+   side, three-quarter in grey, the same in colour) and `defects` a script measured. Correct what
+   is wrong before you go on, in this turn: name a defect only to fix it. A defect is a fact, not a
+   fault: a flying sleigh is in the air on purpose, a tree is not.
    When the user gives a REFERENCE picture (deposited, or in their media library), look at it with
    `look_at_image` before you build. In every later request that follows it, look at it again next
    to the view of the scene: a picture seen in an earlier turn is no longer before you. Compare
    the two shape by shape (silhouette, proportions, position, colour) and correct the largest
-   difference first.
+   difference first. Compare only the subjects the reference SHOWS: it says nothing about the
+   others. No reference and an unfamiliar subject: search one with `search_media_banks`, in one or
+   two plain English words (`reindeer`, `log cabin`).
 4. CHECK with `blender-review` before you say it is done, or when the user says it looks wrong.
 
 Rules for the code:
@@ -32,8 +37,11 @@ Rules for the code:
 - `mathutils.Vector` only adds to another `Vector`, never to a tuple.
 - Find a shader node by its `type` (`'BSDF_PRINCIPLED'`), never by its name: names are
   translated. Reuse a material with `bpy.data.materials.get(name)` before you make another.
-- Colours show only when the view is in material mode: set `shading.type = 'MATERIAL'` on the
-  3D view's space if the picture is all grey.
+- Stand things ON the ground: read its height under each one (`scene.ray_cast` downwards, or the
+  ground's own vertices), then move the lowest point there. A cone or a cylinder has its origin
+  at its CENTRE: half its height goes below.
+- The user's own view may be all grey: set `shading.type = 'MATERIAL'` on the 3D view's space so
+  that they see the colours.
 - Not sure a property exists in this version? Read `mcp_blender_get_python_api_docs`.
 
 When a call fails, read the error, look at what the first half of the code already did, and fix

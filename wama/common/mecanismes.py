@@ -1936,10 +1936,13 @@ MECHANISMS = (
               "relève rien : constructions et noms en liste blanche (types de nœuds, intégrées pures, "
               "aucune liaison d'une intégrée ni d'attribut d'introspection), modules et espaces d'appels "
               "déclarés (`mcp_code_gates`), aucun nom risqué hors d'un déplacement déclaré ou d'un retrait "
-              "qu'une COPIE prise avant l'action rend réversible (`saved_before`, `mcp_backup`)",
+              "qu'une COPIE prise avant l'action rend réversible (`saved_before`, `mcp_backup`). LE REGARD "
+              "(`mcp_inspect`, 2026-12-25) : un script de WAMA exécuté dans le programme, qui rend des vues "
+              "et des défauts MESURÉS après chaque action, et à la demande (`mcp_<source>_inspect`)",
               'wama/common/services/mcp_external.py',
               'docs/construction/suivi/ROADMAP.md §8d',
-              annexes=('wama/common/mcp_views.py', 'wama/common/services/ui_smoke_mcp.py')),
+              annexes=('wama/common/mcp_views.py', 'wama/common/services/ui_smoke_mcp.py',
+                       'wama/common/program_scripts/blender_inspect.py')),
     Mechanism('identifier_language', 'Langue des identifiants (budget)',
               "Relève par AST les identifiants de code FRANÇAIS (classes, fonctions, arguments, "
               "variables, alias d'import ; accents = signal certain) et les borne par un BUDGET "
