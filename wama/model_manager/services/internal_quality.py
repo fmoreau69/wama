@@ -134,38 +134,48 @@ def measured_families(min_models: int = 2) -> set:
     portée par un seul modèle retombe sur la mesure entière). Un appelant qui chercherait le type
     de ses pages pour rien s'en abstient (relecture du 2026-12-06 : la détection coûte des secondes
     par page)."""
-    from wama.common.models import ResultEvaluation
-    from wama.common.services.result_evaluation import EXTERNAL_PREFIX
-
     carriers: Dict[str, set] = {}
-    rows = (ResultEvaluation.objects.exclude(model_key='')
-            .exclude(model_key__startswith=EXTERNAL_PREFIX)
-            .filter(detail__has_key=FAMILIES_KEY).only('model_key', 'detail'))
-    for r in rows:
-        for family, names in ((r.detail or {}).get(FAMILIES_KEY) or {}).items():
+    for model_key, families in _measured_families_by_row():
+        for family, names in families.items():
             if names:
-                carriers.setdefault(family, set()).add(r.model_key)
+                carriers.setdefault(family, set()).add(model_key)
     return {family for family, keys in carriers.items() if len(keys) >= min_models}
 
 
-def measured_groups(family: str, min_models: int = 2) -> list:
-    """Les GROUPES d'items de `family` (`GROUP_SEP` : les paires de langues de la note de traduction)
-    qu'au moins `min_models` modèles portent — ceux sur lesquels un tirage peut classer
-    (`model_selector._internal_values`), dans l'ordre alphabétique. La photo des tirages en tire un
-    tirage par groupe (`draw_snapshot._service_draws`, 2026-12-25)."""
+def _measured_families_by_row():
+    """`(model_key, {famille: [items]})` de chaque ligne de mesure WAMA qui range des familles — les
+    notes publiées par des tiers (`EXTERNAL_PREFIX`) n'en sont pas. La lecture unique des deux
+    décomptes ci-dessous (relecture du 2026-12-25 : `group_carriers` recopiait la requête)."""
     from wama.common.models import ResultEvaluation
     from wama.common.services.result_evaluation import EXTERNAL_PREFIX
 
-    carriers: Dict[str, set] = {}
     rows = (ResultEvaluation.objects.exclude(model_key='')
             .exclude(model_key__startswith=EXTERNAL_PREFIX)
             .filter(detail__has_key=FAMILIES_KEY).only('model_key', 'detail'))
     for r in rows:
-        for name in ((r.detail or {}).get(FAMILIES_KEY) or {}).get(family) or ():
+        yield r.model_key, (r.detail or {}).get(FAMILIES_KEY) or {}
+
+
+def group_carriers(family: str) -> Dict[str, set]:
+    """`{groupe: {model_key, …}}` — les GROUPES d'items de `family` (`GROUP_SEP` : les paires de
+    langues de la note de traduction) et les modèles mesurés qui les portent. Lu par le tirage
+    (`measured_groups`) et par la fiche des langues (`catalog.languages.measured_pairs`) : un seul
+    décompte de « quelles paires sont mesurées, par qui » (relecture du 2026-12-25 — la fiche lisait
+    les clés `scores` des notes, à part)."""
+    carriers: Dict[str, set] = {}
+    for model_key, families in _measured_families_by_row():
+        for name in families.get(family) or ():
             group, sep, _rest = str(name).partition(GROUP_SEP)
             if sep and group:
-                carriers.setdefault(group, set()).add(r.model_key)
-    return sorted(g for g, keys in carriers.items() if len(keys) >= min_models)
+                carriers.setdefault(group, set()).add(model_key)
+    return carriers
+
+
+def measured_groups(family: str, min_models: int = 2) -> list:
+    """Les groupes de `family` (`group_carriers`) qu'au moins `min_models` modèles portent — ceux sur
+    lesquels un tirage peut classer (`model_selector._internal_values`), dans l'ordre alphabétique.
+    La photo des tirages en tire un tirage par groupe (`draw_snapshot._service_draws`, 2026-12-25)."""
+    return sorted(g for g, keys in group_carriers(family).items() if len(keys) >= min_models)
 
 
 #: L'ESPACE d'items d'une ligne comparable sur ses items COMMUNS (2026-12-24, décision de Fabien :

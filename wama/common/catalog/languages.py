@@ -129,15 +129,11 @@ def _settings() -> dict:
 
 def measured_pairs() -> dict:
     """`{'<source>-<cible>': nombre de modèles notés}` — les paires que le banc de traduction a
-    rangées (`ResultEvaluation`, détail `scores` par paire)."""
-    from wama.common.models import ResultEvaluation
-    from wama.model_manager.services.bench import TRANSLATION_METRIC, TRANSLATION_OBJECT
-    out = Counter()
-    for detail in ResultEvaluation.objects.filter(
-            object_type=TRANSLATION_OBJECT, metric=TRANSLATION_METRIC).values_list('detail', flat=True):
-        for pair in ((detail or {}).get('scores') or {}):
-            out[pair] += 1
-    return dict(out)
+    rangées, lues comme le tirage les lit (`internal_quality.group_carriers` : les phrases de la note,
+    `<paire>/<id>`), une seule lecture depuis la relecture du 2026-12-25."""
+    from wama.model_manager.services.bench import TRANSLATION_FAMILY
+    from wama.model_manager.services.internal_quality import group_carriers
+    return {pair: len(keys) for pair, keys in group_carriers(TRANSLATION_FAMILY).items()}
 
 
 def undeclared() -> dict:

@@ -734,7 +734,9 @@ class TranslationBenchTest(TestCase):
         """2026-12-25 (Fabien : « refais les phrases en échec avant de ranger la note ») : a sentence
         the PROVIDER did not answer (503, rate limit) is asked again, in spaced rounds after the
         pass, before the note is computed ; what the MODEL answered (a refusal) is a result, never
-        asked again ; an outage that lasts every round stays a failure, said."""
+        asked again ; an outage that lasts every round stays a failure, said. The time counted is the
+        RETAINED answer's (fresh review of the same day) : an attempt lost to an outage, then asked
+        again, never slows the speed WAMA learns for the model."""
         try:
             import sacrebleu  # noqa: F401
         except ImportError:
@@ -742,7 +744,7 @@ class TranslationBenchTest(TestCase):
         from wama.common.utils.network_retry import RATE_LIMIT_WAITS_S
         from wama.model_manager.services import bench
         outage = 'ILaaS (ESR) (m) a refusé la requête (HTTP 503) sans dire pourquoi.'
-        calls = {}
+        calls, clock = {}, [0.0]
 
         class Service:
             def __init__(self, **_):
@@ -751,15 +753,22 @@ class TranslationBenchTest(TestCase):
             def translate(self, text, source_lang, target_lang, **_):
                 calls[text] = calls.get(text, 0) + 1
                 if text == 'Le chat dort.':
+                    clock[0] += 10.0
                     return {'ok': False, 'error': 'refus du modèle : « je ne peux pas »'}
                 if text == 'The cat is sleeping.' or (text == 'Il pleut à Paris.' and calls[text] == 1):
+                    clock[0] += 10.0
                     return {'ok': False, 'error': outage}
+                clock[0] += 1.0
                 return {'ok': True, 'text': {'Il pleut à Paris.': 'It is raining in Paris.'}.get(text, 'x')}
 
         entry = mock.Mock(model_key='ilaas:m', pk=12, execution='cloud')
         with mock.patch('wama.common.utils.translator.TranslatorService', Service), \
-                mock.patch.object(bench.time, 'sleep') as pause:
+                mock.patch.object(bench.time, 'sleep') as pause, \
+                mock.patch.object(bench.time, 'perf_counter', side_effect=lambda: clock[0]):
             measure = bench._bench_translation(entry, self.reference, user=mock.Mock())
+        answered = len(measure['per_item']) - len(measure['failures'])
+        self.assertEqual(10.0 * len(measure['failures']) + 1.0 * answered, measure['inference_s'],
+                         'each sentence counts its retained answer only')
         self.assertEqual(['fr-en/1', 'en-fr/1'], list(measure['failures']),
                          'the refusal stays, the outage that lasted stays, the recovered one goes')
         self.assertEqual(1, calls['Le chat dort.'], 'a model refusal is never asked again')
@@ -768,6 +777,16 @@ class TranslationBenchTest(TestCase):
         self.assertEqual([mock.call(w) for w in RATE_LIMIT_WAITS_S], pause.call_args_list)
         self.assertEqual([0.0, 100.0], measure['per_item']['fr-en/2'], 'judged on its second answer')
         self.assertEqual((2, 1), (measure['retried'], measure['recovered']))
+
+    def test_a_pair_has_one_name_for_its_sentences_its_sample_and_its_filter(self):
+        """2026-12-25 review : the sentences were named by the draw's pair name (`translation_group`,
+        `zh-CN` → `zh`), the sample and the `--pairs` filter by the raw keys — both empty, silently,
+        for a reference keyed `zh-CN`. One name : `pair_group`."""
+        from wama.model_manager.services import bench
+        self.assertEqual('zh-en', bench.pair_group('zh-CN', 'en'))
+        self.assertEqual('xx-xx', bench.pair_group('xx', 'xx'), 'a pair the draw does not name : raw')
+        entries = [{'group': 'zh-en', 'path': f'zh-en/{i}'} for i in range(4)]
+        self.assertEqual(2, len(bench.sampled_by_pair(entries, [('zh-CN', 'en')], 2)))
 
     def test_a_recorded_note_is_completed_pair_by_pair(self):
         """2026-12-24 (Fabien : un rapport « qui se complète au fur et à mesure des traductions ») :

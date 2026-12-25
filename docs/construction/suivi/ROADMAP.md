@@ -3602,7 +3602,12 @@ produire le prompt optimisé directement dans la langue/format du modèle cible)
 > ⏳ `enrich_prompt` en outil, brancher `translate_output()`, réglage de langue de sortie. *(2026-12-23 : la sortie passe par le process « Traduction », `translate_output()` est retiré — R318.)*
 > ✅ *(2026-12-20)* le MODÈLE du traducteur n'est plus figé : la traduction est une tâche mesurée
 > (chrF sur FLORES+, `bench --task translation`), et le traducteur commun la TIRE pour le compte
-> (`drawn_translator`) — `WAMA_LLM §2bis`, `WAMA_QUALITE §10.13`. ⏳ paires au-delà de fr↔en.
+> (`drawn_translator`) — `WAMA_LLM §2bis`, `WAMA_QUALITE §10.13`. ~~⏳ paires au-delà de fr↔en.~~
+> ✅ *(2026-12-25)* 28 paires FLORES+ mesurées (translategemma local ; distants ILaaS et Albert en
+> cours), le traducteur se TIRE par paire de langues (`select_model(item_group=)`) et, sur une card,
+> à l'étape qui lit la langue du texte (select `silent`). ⏳ la même chose pour une card qui PORTE
+> ses deux langues (l'app Translator née au bac à sable) : une clé de classement à décider
+> (`WAMA_QUALITE §10.13`, limite (a)).
 
 | Étape | Effort | Fichier / Note |
 |-------|--------|----------------|

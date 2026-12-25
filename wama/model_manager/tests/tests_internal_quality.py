@@ -609,7 +609,7 @@ class InternalStageInSelectionTest(TestCase):
         """The pair part is DERIVED from the item names (nothing new is written to a note) : the items
         of `text/en-fr` are the « text » items that start with « en-fr/ » — never « en-fr-x/… »."""
         from wama.model_manager.services.internal_quality import (
-            group_family, item_measures, measured_groups,
+            group_carriers, group_family, item_measures, measured_groups,
         )
         self._pair_row(1, 'enhancer:big', {'en-fr': [1] * 3, 'en-fr-x': [9] * 3})
         self._pair_row(2, 'enhancer:small', {'en-fr': [2] * 3})
@@ -620,6 +620,10 @@ class InternalStageInSelectionTest(TestCase):
         self.assertEqual({'en-fr/s0', 'en-fr/s1', 'en-fr/s2'},
                          {name for items in measures.values() for _origin, name in items})
         self.assertEqual(['en-fr'], measured_groups('text'), 'en-fr-x : one model alone')
+        # The one count of « which pairs, measured by whom » (2026-12-25 review) : the draw and the
+        # languages registry both read it.
+        self.assertEqual({'en-fr': {'enhancer:big', 'enhancer:small'}, 'en-fr-x': {'enhancer:big'}},
+                         group_carriers('text'))
 
 
 class PrincipalScaleTest(TestCase):

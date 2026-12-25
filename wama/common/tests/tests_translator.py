@@ -601,7 +601,8 @@ class DefaultTranslatorTest(SimpleTestCase):
                         item, ctx, field, pair='en-zh'), f'{app}.{field}')
                 self.assertEqual('en-zh', draw.call_args.kwargs['item_group'], f'{app}.{field}')
                 seen.add(f'{app}.{field}')
-        self.assertEqual({'describer.translation_model', 'imager.translation_model'}, seen)
+        # A contract over the declarations, never an app name (`AGENTS.md`) : one select at least.
+        self.assertTrue(seen, 'no real card carries a translator select')
 
     def test_the_narrow_api_leaves_the_choice_to_the_service(self):
         with mock.patch.object(translator.TranslatorService, 'translate',

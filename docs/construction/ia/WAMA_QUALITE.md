@@ -4904,6 +4904,23 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      Garde : `DefaultTranslatorTest.test_the_translator_of_a_card_waits_for_the_step_that_knows_its_pair`
      (contre-épreuve rouge : la déclaration remise à `True`), avec la générique
      `OneDrawPerLaunchTest.test_every_declared_select_is_drawn_at_launch_unless_only_the_call_can_say`.
+     ⚠ **Deux lectures, relevées par la relecture à neuf du même jour — à trancher par Fabien.**
+     (i) `silent` (retenue) : la paire n'est connue qu'à l'étape (le Describer traduit un texte qu'il
+     vient de rédiger ; l'Imager détecte la langue de la consigne), donc le tirage dépend de ce que
+     porte l'élément ; effets mesurés : la prévision se tait, l'ordonnanceur de lot laisse l'étape
+     à sa place (`batch_plan.py:36-39`, au lieu de la grouper sous un tirage faux), et
+     `unused_models` range les traducteurs parmi les modèles « dont le tirage dépend de
+     l'élément » (protégés d'une proposition de retrait, libellé complété). (ii) une clé de
+     CLASSEMENT déclarée, de même nature que `language`/`usage` (`auto_model.RANKING_RESOLUTION_KEYS`)
+     : elle reproduit le tirage au lancement, mais seulement quand la card PORTE ses deux langues.
+     ⏳ **Le trou de route qui en découle** : aucune clé d'`options_resolution` ne dit « classer par
+     la paire lue sur ces deux champs ». L'app Translator née d'un manifeste au bac à sable
+     (`translator_01`, champs `source_language` / `target_language`) tire donc son modèle SANS la
+     paire : sa glu appelle `resolve_model_choice` sans `item_group`, et aucune glu générée ne peut
+     faire autrement. Proposition : une clé `language_pair: [champ source, champ cible]` (lue comme
+     `language`, `auto_model.py:674-676`, rendant `item_group = translation_group(…)` ; « auto » ou
+     vide : aucune paire), plus la prévision du navigateur, qui lit aujourd'hui UN champ par clé
+     (`wama-params.js:2324`, `FIELD_REFINEMENTS`).
      **Où se lit la mesure** : FLORES+ est un BANC (`measures.py:14-15`), comme l'OCR, la détection,
      l'agrandissement et le code — pas un lot de cards du compte `wama_evaluation`, que seule la
      transcription déclare (`transcriber/apps.py:148`, `register_evaluation`). Ses notes sont
@@ -4911,12 +4928,14 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      tirage, la fiche du modèle et le rapport `/reports/translation/` (`reports.py:54-61`), régénéré
      après chaque paire. Les distants sont mesurés avec le compte qui porte leurs clés
      (`ACCOUNT_BOUND`). (b) une phrase en échec chez le fournisseur
-     (503, délai) reste dans la note avec 100 % d'erreur (texte vide, chrF 0, `bench.py:1553-1557`) :
+     (503, délai) reste dans la note avec 100 % d'erreur (texte vide, chrF 0 — la boucle de jugement
+     de `bench._bench_translation`, constat d'avant la reprise) :
      une panne compte comme une traduction ratée — à trancher (refaire les phrases en échec avant de
      ranger, ou les sortir de la note).
      ✅ **(b) tranché le 2026-12-25 par Fabien : « refais les phrases en échec avant de ranger la
-     note »**. `bench._bench_translation` refait, après le passage d'une paire et AVANT le calcul de
-     la note, les phrases tombées sur une PANNE du fournisseur — reconnue par la règle commune
+     note »**. `bench._bench_translation` refait, une fois TOUTES les phrases du passage traduites
+     (une ou plusieurs paires, selon `--pairs`) et AVANT le calcul de la note, les phrases tombées
+     sur une PANNE du fournisseur — reconnue par la règle commune
      (`network_retry.transient_text_reason` : HTTP 408/425/429/5xx, « indisponible », « limite de
      débit ») — par tours espacés (`network_retry.RATE_LIMIT_WAITS_S`, 60 → 240 s : une panne
      dure des minutes, 168 phrases de suite pour gemma-4-31b en-zh). Ce que le MODÈLE a rendu reste
@@ -4930,6 +4949,24 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      phrases en échec. Garde : `TranslationBenchTest.test_a_sentence_lost_to_a_provider_outage…`
      (cinq contre-épreuves rouges : aucun tour, tout refaire, sans pause, ancienne réponse gardée,
      un seul tour).
+     **Relecture à neuf du 2026-12-25 (trois commits du jour), ce qui en a été corrigé** : (1) le
+     temps compté (`inference_s`, `record_run`, `ms_per_sentence` — l'axe rapide/qualité du tirage)
+     additionnait chaque tentative, pannes comprises : il ne compte plus que la réponse RETENUE de
+     chaque phrase (même garde, horloge simulée) ; (2) le nom d'une paire du banc avait deux
+     graphies — normalisée pour les phrases, brute pour l'échantillon, les paires déclarées et le
+     filtre `--pairs` (vides en silence pour une clé `zh-cn`) : un seul, `bench.pair_group` ;
+     (3) « quelles paires sont mesurées, par qui » se lisait trois fois — le tirage
+     (`measured_groups`), qui recopiait la requête de `measured_families`, et le registre des
+     langues (`languages.measured_pairs`, par les clés `scores`) : une lecture,
+     `internal_quality.group_carriers` (photo avant/après identique : 28 paires, 9 familles, 108
+     fiches de langue) ; (4) le test du traducteur des cards ne nomme plus d'app. **Ouverts, à
+     trancher par Fabien** : ⏳ (A) une panne qui DURE tous les tours entre encore dans la note
+     (`[100, 100]`) — l'autre branche du (b), « les sortir de la note », n'est pas prise ; ⏳ (B) la
+     reprise par tours est propre au banc de traduction : les bancs OCR et code passent aussi des
+     distants (`ACCOUNT_BOUND`) sans reprise — candidate à une brique de `network_retry` (la reprise
+     d'un CORPUS, à côté de `with_retries`, appel par appel) ; ⏳ (C) la boucle coupée par Ollama est
+     refaite à chaque tour (jusqu'à 10 min d'attente pour translategemma), la règle commune lisant
+     son « HTTP 500 » comme une panne.
      **Mêmes phrases pour tous, mesuré le même jour** sur les notes rangées : dans chacune des 28
      paires, chaque modèle mesuré porte exactement les mêmes 1 012 phrases (aucun écart) ; chacune
      part entière (la plus longue des 28 336 phrases sources fait 455 caractères, `TranslatorService._chunk`

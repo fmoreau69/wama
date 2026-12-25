@@ -306,7 +306,8 @@ def evaluate(now=None, coverage=None, dominated=None) -> list:
         key = model.model_key
         blockers = []
         if key in coverage['dependent']:
-            blockers.append("son tirage dépend de l'élément (besoin, voix) : usage non mesurable")
+            blockers.append("son tirage dépend de l'élément (besoin, voix, langue lue à l'étape) : "
+                            "usage non mesurable")
         elif key not in coverage['pooled']:
             blockers.append("aucun select de modèle ne le compare : usage non mesurable ici")
         elif key in coverage['drawn']:

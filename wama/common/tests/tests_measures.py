@@ -481,11 +481,15 @@ class LanguagesRegistryTest(TestCase):
         _model('test:speaker', 'text-to-speech', languages='xq, yz')
         _model('test:mute-llm', 'text-generation')
         _model('test:mute-detector', 'detect')
+        # The note as the bench writes it (`bench._merged_translation_line`) : its sentences named
+        # `<pair>/<id>` under the translation family — what the registry reads since the 2026-12-25
+        # review, the same reading as the draw (`internal_quality.group_carriers`).
         ResultEvaluation.objects.create(
             app='model_manager', object_type='TranslationBench', object_id=1,
             metric='translation_chrf_gap', model_key='test:translator', value=0.4,
             direction='lower', protocol='p', reference_name='r',
-            detail={'scores': {'xq-yz': {'chrf': 60}}})
+            detail={'scores': {'xq-yz': {'chrf': 60}}, 'per_item': {'xq-yz/1': [40.0, 100.0]},
+                    'families': {'translation': ['xq-yz/1']}})
         self.settings = mock.patch('wama.common.catalog.languages._settings',
                                    return_value={'xq': ['app.output_language'],
                                                  'wv': ['app.output_language']})

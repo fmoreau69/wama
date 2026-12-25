@@ -1465,13 +1465,21 @@ def read_translation_reference(sample: str) -> dict:
     texts = {lang: read(os.path.join(root, files[lang])) for lang in {l for p in pairs for l in p}}
     entries = []
     for source, target in pairs:
-        # Le nom de la paire est celui que le tirage d'une traduction demande (`translation_group`).
-        group = translation_group(source, target) or f'{source}-{target}'
+        group = pair_group(source, target)
         entries += [{'path': f'{group}/{sid}', 'group': group, 'source': text,
                      'reference': texts[target][sid], 'source_lang': source, 'target_lang': target}
                     for sid, text in sorted(texts[source].items()) if sid in texts[target]]
     ref['root'], ref['pairs'], ref['entries'] = root, pairs, entries
     return ref
+
+
+def pair_group(source, target) -> str:
+    """Le nom d'une paire de la référence : celui que le tirage d'une traduction demande
+    (`measures.translation_group`), ou `<source>-<cible>` tel quel pour une paire qu'il ne nomme pas.
+    UN nom partout — phrases, échantillon, paires déclarées, filtre `--pairs` (relecture du
+    2026-12-25 : l'échantillon et le filtre gardaient la graphie brute, vides en silence pour une
+    clé comme `zh-cn`)."""
+    return translation_group(source, target) or f'{source}-{target}'
 
 
 def sampled_by_pair(entries: list, pairs: list, limit: int) -> list:
@@ -1481,7 +1489,7 @@ def sampled_by_pair(entries: list, pairs: list, limit: int) -> list:
         return entries
     each = max(1, limit // len(pairs))
     return [e for source, target in pairs
-            for e in _sampled([x for x in entries if x['group'] == f'{source}-{target}'], each)]
+            for e in _sampled([x for x in entries if x['group'] == pair_group(source, target)], each)]
 
 
 def translation_candidates(sample: str) -> list:
@@ -1517,7 +1525,7 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
                          "paire par paire) : ranger sans --limit, ou mesurer un échantillon sans --record")
     ref = read_translation_reference(sample)
     # Les paires de la RÉFÉRENCE, avant que `pairs` ne la restreigne : la note dit ce qui lui reste.
-    ref['pairs_declared'] = sorted(f'{s}-{t}' for s, t in ref['pairs'])
+    ref['pairs_declared'] = sorted(pair_group(s, t) for s, t in ref['pairs'])
     # L'ordre DÉCLARÉ des phrases (paires, puis fichier) : l'empreinte de la population les suit, comme
     # avant la note complétée paire par paire — mêmes phrases, même empreinte qu'une note d'avant.
     declared_order = {e['path']: i for i, e in enumerate(ref['entries'])}
@@ -1527,10 +1535,10 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
             keep_other_set(entry, TRANSLATION_OBJECT, TRANSLATION_METRIC, ref.get('name'))
     if pairs:
         wanted = {str(p).strip() for p in pairs}
-        unknown = wanted - {f'{s}-{t}' for s, t in ref['pairs']}
+        unknown = wanted - {pair_group(s, t) for s, t in ref['pairs']}
         if unknown:
             raise ValueError(f"{sample} : paires absentes de la référence ({', '.join(sorted(unknown))})")
-        ref['pairs'] = [(s, t) for s, t in ref['pairs'] if f'{s}-{t}' in wanted]
+        ref['pairs'] = [(s, t) for s, t in ref['pairs'] if pair_group(s, t) in wanted]
         ref['entries'] = [e for e in ref['entries'] if e['group'] in wanted]
     entries = sampled_by_pair(ref['entries'], ref['pairs'], limit)
     # Un banc qui RANGE mesure SA ligne ; sans ranger, un modèle choisi passe au même modèle servi
@@ -1538,16 +1546,19 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
     # `served_by` dit qui a traduit quoi.
     service = TranslatorService(model=entry.model_key, user=user, use_cache=False, twins=not record)
     chrf = CHRF()
-    per_item, failures, by_pair, elapsed, chars, served_by = {}, {}, {}, 0.0, 0, {}
+    per_item, failures, by_pair, chars, served_by = {}, {}, {}, 0, {}
+    # La durée de la réponse RETENUE de chaque phrase (relecture du 2026-12-25) : une tentative
+    # tombée en panne puis refaite ne compte pas — sinon la vitesse apprise du modèle (`record_run`,
+    # `ms_per_sentence`, l'axe rapide/qualité du tirage) paierait les pannes du fournisseur.
+    seconds = {}
 
     def attempt(item):
-        nonlocal elapsed
         start = time.perf_counter()
         try:
             res = service.translate(item['source'], item['source_lang'], item['target_lang'])
         except Exception as exc:
             res = {'ok': False, 'error': f"{type(exc).__name__}: {exc}"}
-        elapsed += time.perf_counter() - start
+        seconds[item['path']] = time.perf_counter() - start
         return res
 
     answers = {}
@@ -1560,8 +1571,9 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
     # panne dure des minutes (168 phrases de suite pour gemma-4-31b en-zh le 25/12), une reprise
     # immédiate tomberait dedans. Les attentes sont celles d'un corpus appelé élément par élément
     # (`network_retry.RATE_LIMIT_WAITS_S`), la panne reconnue par la règle commune
-    # (`transient_text_reason`). Ce que le MODÈLE a rendu — un refus, une réponse vide, une boucle
-    # coupée par Ollama — reste un résultat : il n'est pas refait.
+    # (`transient_text_reason`). Ce que le MODÈLE a rendu — un refus, une réponse vide — reste un
+    # résultat : il n'est pas refait. ⚠ Une boucle coupée par Ollama arrive en « HTTP 500 », que la
+    # règle commune tient pour une panne : elle est refaite (et refaite en boucle, le plus souvent).
     from wama.common.utils.network_retry import RATE_LIMIT_WAITS_S, transient_text_reason
     retried, recovered = set(), 0
     for wait in RATE_LIMIT_WAITS_S:
@@ -1576,6 +1588,7 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
             retried.add(item['path'])
             answers[item['path']] = attempt(item)
             recovered += bool(answers[item['path']].get('ok'))
+    elapsed = sum(seconds.values())
     for item in entries:
         res = answers[item['path']]
         if res.get('ok'):
@@ -1929,10 +1942,10 @@ def replay(protocol: str, benchmark: str, model_key: str, *, limit: int = 0,
 def translation_pairs_in_common(benchmark: str) -> list:
     """Les paires de langues que TOUTES les notes rangées sur `benchmark` couvrent — celles qu'un
     modèle qui entre dans l'ensemble mesure (une note se complète paire par paire, 2026-12-24). Vide
-    sans note : la référence entière. ⚠ Le tirage ne compare deux notes que sur la MÊME empreinte
-    (les mêmes phrases) : une note qui couvre plus que ces paires communes ne se compare pas encore
-    à celle du modèle entré — la comparaison sur les phrases communes attend une décision
-    (`WAMA_QUALITE`, bloc FLORES+ du 2026-12-24)."""
+    sans note : la référence entière. Deux notes qui ne couvrent pas les mêmes paires se comparent
+    sur leurs phrases COMMUNES (décision de Fabien du 2026-12-24, `internal_quality.ITEM_SPACE_KEY`),
+    et par paire depuis le 2026-12-25 (`group_family`) : ces paires-là ne bornent plus la
+    comparaison, elles disent ce qu'un modèle entrant mesure d'abord."""
     from wama.common.models import ResultEvaluation
     covered = [set((d or {}).get('scores') or {}) for d in ResultEvaluation.objects.filter(
         app=RECALL_APP, object_type=TRANSLATION_OBJECT, metric=TRANSLATION_METRIC,

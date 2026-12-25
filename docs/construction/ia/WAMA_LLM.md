@@ -1823,7 +1823,9 @@ consignes réelles** étaient tapées en anglais par un profil français et part
 pour rien (imager 9, composer 18, anonymizer 25) ; un faux positif relevé (« piano ambiant, passe
 smoke handoff » → italien) ; (2) le traducteur est un modèle d'étape : select `translation_model`
 de la card (`translation_process.translator_param`, « auto » par défaut, curseur rapide/qualité
-offert tant que le modèle OU le traducteur est en auto), surveillé par la Consigne seule ; (3) un
+offert tant que le modèle OU le traducteur est en auto), surveillé par la Consigne seule — son
+« auto » se tire à l'étape, pour la paire de langues qu'elle lit dans le texte (2026-12-25,
+`WAMA_QUALITE §10.13` limite (a)) ; (3) un
 refus de traduction se DIT (ligne de console, face) au lieu de partir en silence. Une card rendue
 avant la Consigne ne se rejoue pas : sa ligne `generate` vaut pour elle (`ProcessSpec.split_from`,
 porté désormais par le manifeste de pipeline et le générateur — la jumelle du transcriber le

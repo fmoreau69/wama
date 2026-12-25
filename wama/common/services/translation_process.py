@@ -18,9 +18,10 @@ Ce que la brique tient pour l'app :
     process écrit `output_field` dans la langue de sortie de la card (`language_field`) ;
   • la langue du texte rédigé est DÉTECTÉE (`text_language.detect_text_language`) : déjà dans la
     langue de sortie, il passe tel quel, sans appel ;
-  • le traducteur est celui du select de la card (`model_field`) — sous « auto », celui que le
-    lancement a tiré pour ce select (curseur rapide/qualité compris), sinon le tirage commun de la
-    tâche `translation` pour le compte (`translator.drawn_translator`). Nommé à la ROUTE et à la
+  • le traducteur est celui du select de la card (`model_field`) — sous « auto », tiré ICI pour la
+    paire de langues que l'étape vient de lire (curseur rapide/qualité compris ; le select est
+    `silent`, le lancement ne le tire pas — 2026-12-25), à défaut le tirage commun de la tâche
+    `translation` pour le compte (`translator.drawn_translator`). Nommé à la ROUTE et à la
     LIGNE du process (`ctx.ensure_model`, `models`) : sa durée s'apprend sous lui ;
   • un échec fait échouer la ligne EN LE DISANT ; le texte rédigé reste, la traduction se rejoue
     seule.
@@ -37,7 +38,7 @@ TRANSLATION_LABEL = 'Traduction'
 def translator_param(**overrides) -> dict:
     """Surcouche STANDARD du select du TRADUCTEUR d'une card (`derive_from_model`, le patron
     d'`auto_model.intent_param`) : les modèles de la tâche `translation` au catalogue, « auto » en
-    tête (le tirage du lancement pour le compte, curseur compris), les distants que le profil ouvre.
+    tête (tiré à l'étape pour le compte et la paire, curseur compris), les distants que le profil ouvre.
     Deux process le lisent — la « Traduction » de sortie et la « Consigne » amont ; l'app passe ses
     `dom_id`, `stales` (le process qui l'emploie) et `help_source`.
 
@@ -66,9 +67,10 @@ def translation_eta(item):
 
 
 def translator_for(item, ctx, model_field: str, pair: str = '') -> str:
-    """La clé du traducteur de CE lancement : celle que la card désigne, ou sous « auto » celle que
-    le lancement a tirée pour le select (`launch_model_choice`), à défaut le tirage commun de la
-    tâche pour le compte. Tiré, il passe au suivant s'il ne répond pas ; désigné, il échoue en le
+    """La clé du traducteur de CE lancement : celle que la card désigne, ou sous « auto » le tirage
+    du select pour la paire (`launch_model_choice` : un select `silent` n'a rien retenu au lancement,
+    il se tire ici avec `item_group`), à défaut le tirage commun de la tâche pour le compte. Tiré,
+    il passe au suivant s'il ne répond pas ; désigné, il échoue en le
     disant (`translator_chosen`, `TranslatorService.relay` — la règle de tout modèle choisi) ; la
     ligne nomme celui qui a répondu. `pair` (2026-12-25) : la paire de la traduction
     (`measures.translation_group`) — le tirage classe sur ses phrases (`select_model(item_group=)`)."""
