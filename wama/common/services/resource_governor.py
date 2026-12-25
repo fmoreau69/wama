@@ -39,7 +39,8 @@ CE QU'IL COUVRE (état au 2026-11-05, point 1 au 2026-12-22)
 
   5. PLACES CPU (2026-12-20) — `cpu_place` / `cpu_places` / `cpu_holders` : un calcul qui
      déclare `cost={'cpu_bound': True}` prend une place partagée avant de tourner
-     (`function_process.run_pure_function`, la porte des fonctions du catalogue).
+     (`function_process.run_pure_function`, la porte des fonctions du catalogue). Mémoire vive
+     haute (`ram_is_high`, 2026-12-25) : un calcul à la fois.
 
 CE QU'IL NE COUVRE PAS ENCORE (cf. ROADMAP §Gouvernance des ressources)
 ======================================================================
@@ -48,8 +49,8 @@ CE QU'IL NE COUVRE PAS ENCORE (cf. ROADMAP §Gouvernance des ressources)
     crée lui-même pour un YOLO `.onnx` (`backends/anonymize.py`) ne reçoit pas d'options de
     fournisseur ; un binaire natif (audio.cpp) a son allocateur. Leur empreinte reste gardée par
     l'admission (annonce au registre), pas par un plafond.
-  - Admission RAM sur la file `default` (`--autoscale=4,1` sans conscience mémoire) ; le CPU
-    n'y est borné que pour les fonctions qui le déclarent.
+  - Une tâche de la file `default` (`--autoscale=4,1`) qui n'est pas une fonction du catalogue — une
+    conversion ffmpeg — part sans regarder ni la mémoire vive ni les places CPU.
   - Équité entre utilisateurs : la file est FIFO strict, un batch de 50 items
     d'un utilisateur affame les autres.
   - Le CHOIX du déchargement : `MemoryManager.get_memory_strategy`, sur la vue de son process
@@ -578,7 +579,10 @@ def vram_reservation(owner: str, gb: float):
 # puis relire, en admettait deux). La ligne porte `<détenteur>|<admis>|<battement>|<espace de pid>` ;
 # un détenteur vivant la rafraîchit, un détenteur MORT sort sans attendre le TTL (même règle que
 # le registre VRAM, `_dead_in_space`), une ligne sans battement sort au TTL.
-# ⏳ La mémoire vive n'entre pas encore dans l'admission (`ROADMAP §Gouvernance`, point 3).
+# LA MÉMOIRE VIVE (2026-12-25 ; décision de Fabien du 2026-12-14 : elle « doit entrer dans l'admission,
+# à côté de la VRAM ») : au-dessus du seuil haut, un calcul n'est plus admis à CÔTÉ d'un autre — il
+# attend que celui-ci finisse. Seul, il part toujours : la mémoire peut être tenue par autre chose que
+# des calculs (des modèles déchargés), et l'attendre bloquerait sans fin.
 
 _CPU_KEY = "wama:cpu:places"
 #: Cœurs laissés au serveur web, à la base et au système quand `WAMA_CPU_PLACES` n'est pas posé.
@@ -595,6 +599,24 @@ def cpu_places() -> int:
     if raw.isdigit() and int(raw) > 0:
         return int(raw)
     return max(1, (os.cpu_count() or 1) - CPU_RESERVED_CORES)
+
+
+def ram_ceiling_percent() -> float:
+    """La part de mémoire vive occupée au-delà de laquelle un seul calcul tourne à la fois :
+    `WAMA_RAM_MAX_PERCENT`, sinon le seuil haut de WAMA (`memory_monitor.RAM_HIGH_PERCENT`)."""
+    from wama.model_manager.services.memory_monitor import RAM_HIGH_PERCENT
+    try:
+        declared = float(os.environ.get("WAMA_RAM_MAX_PERCENT", "").strip())
+    except ValueError:
+        return RAM_HIGH_PERCENT
+    return declared if 0 < declared <= 100 else RAM_HIGH_PERCENT
+
+
+def ram_is_high() -> bool:
+    """La mémoire vive de la machine où tourne ce processus (sous WSL, la VM : c'est elle qui le borne)
+    dépasse-t-elle `ram_ceiling_percent` ? Illisible, elle ne borne rien, comme le registre."""
+    from wama.model_manager.services.memory_monitor import WAMAMemoryMonitor
+    return WAMAMemoryMonitor.get_ram_usage().percent > ram_ceiling_percent()
 
 
 def cpu_holders() -> dict[str, float]:
@@ -634,9 +656,15 @@ def _cpu_live(client, now: float) -> dict[str, tuple[str, float]]:
 
 
 def _cpu_try_take(client, holder: str, places: int) -> str | None:
-    """La place prise par `holder` (son numéro), ou None quand toutes sont tenues."""
+    """La place prise par `holder` (son numéro), ou None quand toutes sont tenues — ou quand la mémoire
+    vive est haute et qu'un autre calcul tourne. Il ne reste alors que la place 0 : deux candidats
+    arrivés ensemble ne la prennent pas tous les deux (`HSETNX`)."""
     now = _now()
     taken = _cpu_live(client, now)
+    if ram_is_high():
+        if taken:
+            return None
+        places = 1
     for slot in map(str, range(places)):
         if slot not in taken and client.hsetnx(_CPU_KEY, slot, _cpu_line(holder, now, now)):
             client.expire(_CPU_KEY, CPU_PLACE_TTL_S * 2)
@@ -690,7 +718,8 @@ def cpu_place(label: str, on_wait=None):
         if slot is not None or not readable:
             break
         if not waited:
-            logger.info(f"[ResourceGovernor] {label} attend une place CPU ({places} tenues)")
+            logger.info(f"[ResourceGovernor] {label} attend une place CPU ({places} au plus"
+                        f"{', une seule : mémoire vive haute' if ram_is_high() else ''})")
             waited = True
         if on_wait is not None:
             on_wait(True)

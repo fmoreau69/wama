@@ -38,6 +38,13 @@ def _torch():
     return torch
 
 
+#: La mémoire vive est HAUTE, puis CRITIQUE, au-delà de ces parts occupées (%). Le résumé affiché, le
+#: nettoyeur (`memory_cleaner`) et l'admission d'un calcul (`resource_governor.ram_is_high`) lisent
+#: celles-ci (2026-12-25 : le résumé et le nettoyeur écrivaient chacun les leurs).
+RAM_HIGH_PERCENT = 80.0
+RAM_CRITICAL_PERCENT = 90.0
+
+
 @dataclass
 class RAMUsage:
     """RAM usage information."""
@@ -296,10 +303,10 @@ class WAMAMemoryMonitor:
         status = 'ok'
         warnings = []
 
-        if ram.percent > 90:
+        if ram.percent > RAM_CRITICAL_PERCENT:
             status = 'critical'
             warnings.append(f'RAM usage critical: {ram.percent}%')
-        elif ram.percent > 80:
+        elif ram.percent > RAM_HIGH_PERCENT:
             status = 'warning'
             warnings.append(f'RAM usage high: {ram.percent}%')
 

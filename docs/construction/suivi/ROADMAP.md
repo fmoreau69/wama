@@ -1081,8 +1081,16 @@ Kokoro ONNX porte 8 précisions dont 7 inatteignables) — plan validé, à cons
    place libre (`resource_governor.cpu_place`, par `function_process.compute_place` — la porte
    `run_pure_function` et, depuis le 2026-12-24, la vue de l'Explorer `wama_data/view.py`) ; places =
    `WAMA_CPU_PLACES`, sinon les cœurs moins 2. ✅ L'attente se dit sur la ligne de l'étape et au
-   canvas depuis le 2026-12-25 (`WAMA_DATA_WORLD §11.8bis` point 8). ⏳ La RAM dans l'admission ; relever la concurrence
-   de la file `default` (`--autoscale=4,1`) quand la RAM y sera.
+   canvas depuis le 2026-12-25 (`WAMA_DATA_WORLD §11.8bis` point 8). 
+   ✅ **LA MÉMOIRE VIVE, 2026-12-25** : au-dessus de `WAMA_RAM_MAX_PERCENT` (sinon le seuil haut que
+   WAMA affiche déjà, 80 %, `memory_monitor.RAM_HIGH_PERCENT` — nettoyeur compris, qui recopiait 80 et
+   90), un calcul n'est plus admis à CÔTÉ d'un autre : il attend et le dit. Seul, il part toujours — la
+   mémoire peut être tenue par autre chose que des calculs. Garde `tests_vram_ledger.CpuPlacesTest`.
+   Limites : deux calculs admis coup sur coup lisent la même mémoire libre (la réserve de 20 % l'absorbe) ;
+   les tâches de `default` qui ne sont pas des fonctions du catalogue (conversions ffmpeg) ne la
+   regardent pas — les faire attendre est un choix : un grand modèle déchargé en mémoire vive pendant
+   des heures arrêterait toutes les conversions. ⏳ La place selon l'empreinte MESURÉE d'un calcul ;
+   relever la concurrence de la file `default` (`--autoscale=4,1`).
 4. ~~Appeler `reserve_vram()` aux points de chargement~~ ✅ 2026-07-29 via `BaseModelBackend`
    (ci-dessus). **Restriction connue** : ne couvre que les backends qui héritent de
    `BaseModelBackend` — **9 sous-classes directes** au 29/07 (imager `ImageGenerationBackend`,

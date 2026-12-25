@@ -509,7 +509,8 @@ class TaskContext:
         from wama.common.services import process_runs
 
         def said(waiting: bool) -> None:
-            self.console("Toutes les places de calcul sont prises : le traitement attend son tour."
+            self.console("Le serveur ne peut pas prendre un calcul de plus (processeur ou mémoire) : "
+                         "le traitement attend son tour."
                          if waiting else "Une place de calcul s'est libérée : le traitement reprend.",
                          level='info')
 

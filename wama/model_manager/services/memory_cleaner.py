@@ -16,6 +16,8 @@ from typing import Dict, List, Optional, Any
 from dataclasses import dataclass
 from datetime import datetime
 
+from wama.model_manager.services.memory_monitor import RAM_CRITICAL_PERCENT, RAM_HIGH_PERCENT
+
 logger = logging.getLogger(__name__)
 
 
@@ -86,8 +88,8 @@ class WAMAMemoryCleaner:
         # Configuration
         self.check_interval = 60  # Check every 60 seconds
         self.idle_threshold = 300  # 5 minutes idle before cleanup
-        self.ram_warning_threshold = 80.0  # Warning at 80%
-        self.ram_critical_threshold = 90.0  # Aggressive cleanup at 90%
+        self.ram_warning_threshold = RAM_HIGH_PERCENT
+        self.ram_critical_threshold = RAM_CRITICAL_PERCENT  # Aggressive cleanup
         self.gpu_warning_threshold = 85.0
         self.gpu_critical_threshold = 95.0
 
@@ -473,7 +475,7 @@ def get_memory_cleaner() -> WAMAMemoryCleaner:
 def start_memory_cleaner(
     check_interval: int = 60,
     idle_threshold: int = 300,
-    ram_critical_threshold: float = 90.0,
+    ram_critical_threshold: float = RAM_CRITICAL_PERCENT,
 ):
     """
     Start the global memory cleaner.

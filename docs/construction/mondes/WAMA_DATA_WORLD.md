@@ -3689,8 +3689,10 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    `--autoscale=4,1` (`scripts/wama_services.sh:103-112`).
    ✅ **Places CPU construites le 2026-12-20** (Fabien : « oui pour le gouverneur avec places CPU ») :
    `resource_governor.cpu_place`, prise par la porte des fonctions du catalogue pour tout calcul qui
-   déclare `cpu_bound` (`ROADMAP §Gouvernance`, point 3). ⏳ La RAM dans l'admission, puis la
-   concurrence de la file relevée pour lancer les cards en parallèle.
+   déclare `cpu_bound` (`ROADMAP §Gouvernance`, point 3). ✅ La RAM dans l'admission,
+   2026-12-25 : mémoire haute (80 %), un calcul de plus attend que l'autre finisse ; seul, il part toujours
+   (même point de `ROADMAP`, limites comprises). ⏳ La concurrence de la file relevée pour lancer les
+   cards en parallèle.
    Revérification du même jour (relecteur à contexte neuf) : la place se prend désormais par un
    champ numéroté (`HSETNX`, deux candidats ne prennent plus la même) et un détenteur au pid mort
    la rend sans attendre l'heure du TTL. ✅ (a) la seconde porte d'exécution, `wama_data/view.py`

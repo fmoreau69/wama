@@ -1168,6 +1168,13 @@ class CpuPlacesTest(_AvecRegistre):
     a computation that declares `cost={'cpu_bound': True}` takes a shared place before it runs and
     gives it back after ; without a free place it waits. Same register as the VRAM ledger."""
 
+    def setUp(self):
+        super().setUp()
+        # The memory of the machine that runs the tests is not theirs : a test that needs one sets it.
+        roomy = self._ram(10.0)
+        roomy.start()
+        self.addCleanup(roomy.stop)
+
     def test_no_more_places_are_taken_than_there_are_and_a_released_one_is_taken_again(self):
         take = gov._cpu_try_take
         slot_a = take(self.redis, 'a', 2)
@@ -1309,6 +1316,43 @@ class CpuPlacesTest(_AvecRegistre):
                             outside.append(f'{path.name}:{node.lineno}')
         self.assertGreaterEqual(seen, 2, 'the reading no longer finds the doors')
         self.assertEqual([], outside)
+
+    def _ram(self, percent):
+        """The machine's memory, as the common reader gives it (0 : unreadable)."""
+        from wama.model_manager.services.memory_monitor import RAMUsage, WAMAMemoryMonitor
+        usage = RAMUsage(total_gb=48, available_gb=0, used_gb=0, percent=percent, process_rss_gb=0,
+                         process_vms_gb=0, process_percent=0)
+        return mock.patch.object(WAMAMemoryMonitor, 'get_ram_usage', return_value=usage)
+
+    def test_when_memory_is_high_one_computation_runs_at_a_time_and_never_none(self):
+        """2026-12-25 (Fabien, 2026-12-14 : memory « must enter the admission, beside the VRAM ») : a
+        second computation waits for the first ; alone, it always leaves — the memory may be held by
+        something no wait would give back."""
+        take = gov._cpu_try_take
+        with self._ram(95.0):
+            first = take(self.redis, 'first', 4)
+            self.assertIsNotNone(first, 'alone, it leaves')
+            self.assertIsNone(take(self.redis, 'second', 4))
+            gov._cpu_give_back(self.redis, first, 'first')
+            self.assertIsNotNone(take(self.redis, 'second', 4))
+            with mock.patch.object(gov, '_cpu_live', side_effect=lambda client, now: {}):
+                self.assertIsNone(take(self.redis, 'third', 4), 'two that saw none running : one leaves')
+        for percent in (50.0, 0.0):
+            with self.subTest(percent=percent), self._ram(percent):
+                self.assertIsNotNone(take(self.redis, f'beside-{percent}', 4))
+
+    def test_the_memory_threshold_is_the_one_shown_or_the_one_declared(self):
+        from wama.model_manager.services import memory_monitor
+        for declared, limit in (('', memory_monitor.RAM_HIGH_PERCENT), ('60', 60.0),
+                                ('much', memory_monitor.RAM_HIGH_PERCENT),
+                                ('0', memory_monitor.RAM_HIGH_PERCENT)):
+            with self.subTest(declared=declared), \
+                    mock.patch.dict(os.environ, {'WAMA_RAM_MAX_PERCENT': declared}):
+                self.assertEqual(limit, gov.ram_ceiling_percent())
+                with self._ram(limit):
+                    self.assertFalse(gov.ram_is_high())
+                with self._ram(limit + 1):
+                    self.assertTrue(gov.ram_is_high())
 
     def test_the_number_of_places_is_declared_or_the_cores_less_a_reserve(self):
         with mock.patch.dict(os.environ, {'WAMA_CPU_PLACES': '3'}):

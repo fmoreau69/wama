@@ -132,7 +132,7 @@ MECHANISMS = (
               annexes=('wama/common/tests/tests_runtime_side.py',)),
     Mechanism('resource_governor', 'Gouverneur de ressources',
               "Arbitre la VRAM entre process : réservation, résidence, attente, libération ; "
-              "priorités de file ; places CPU (aucune admission RAM). Il choisit la PRÉCISION de "
+              "priorités de file ; places CPU, bornées par la mémoire vive. Il choisit la PRÉCISION de "
               "chargement parmi celles qu'un moteur déclare (`chosen_precision`, 2026-11-05), "
               "juge sur ce que la carte peut libérer (`card_ceiling_gb`) et compte un modèle "
               "résident là où il est SERVI (`served_resident_gb`) ; il ne choisit ni le modèle "
@@ -153,8 +153,8 @@ MECHANISMS = (
               "(`function_process.run_pure_function`) ; places = `WAMA_CPU_PLACES`, sinon les "
               "cœurs moins `CPU_RESERVED_CORES`. Une place est un champ numéroté pris par `HSETNX` "
               "(deux candidats ne prennent jamais la même) ; un détenteur au pid mort la rend sans "
-              "attendre le TTL (`_dead_in_space`, la règle du registre VRAM). La RAM n'entre pas "
-              "encore dans l'admission",
+              "attendre le TTL (`_dead_in_space`, la règle du registre VRAM). Mémoire vive haute "
+              "(`ram_is_high`, 2026-12-25) : un seul calcul à la fois, jamais zéro",
               'wama/common/services/resource_governor.py', 'docs/construction/suivi/PROJECT_STATUS.md §0'),
     Mechanism('backend_contract', 'Contrat de backend',
               "Cycle de vie commun des porteurs de modèle — ALIMENTATION du gouverneur "
