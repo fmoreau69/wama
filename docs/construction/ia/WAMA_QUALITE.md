@@ -3741,8 +3741,10 @@ sur décision ; toutes les apps recensées, seules les ADOPTANTES transformées)
 > - **Les lots existants ne sont PAS des produits.** Le plan fait naître le PRODUIT des valeurs
 >   (`derived_cards.variation_parts`) ; sur les 35 lots « même entrée » du Transcriber, 2 seulement le
 >   sont (un seul réglage, deux valeurs). Les autres en sont une partie : 6 combinaisons sur 8
->   (`level_speech` × `preprocess_audio` × `vad_mode`, 9 lots — le nivellement n'a lieu que sous le
->   prétraitement, deux combinaisons se confondent), 14 sur 30, 22 sur 108, 28 sur 352… Cause lue au
+>   (`level_speech` × `preprocess_audio` × `vad_mode`, 9 lots — ~~le nivellement n'a lieu que sous le
+>   prétraitement~~ *corrigé le soir même : c'est l'inverse, le débruitage IMPOSE le nivellement,
+>   `ProcessSpec.required_by_steps`, `transcriber/function_specs.py:222` ; voir la seconde mesure plus
+>   bas*), 14 sur 30, 22 sur 108, 28 sur 352… Cause lue au
 >   code : `asr_eval_corpus` AJOUTE au lot d'un fichier, à chaque appel, une configuration croisée avec
 >   les moteurs demandés (`post_batches`, l.738-790) — un lot est l'accumulation de plusieurs appels.
 >   Anonymizer : 4 lots, de 2 sur 32 à 7 sur 27 648. ⇒ Le script d'alignement ne pourra pas rendre ces
@@ -3756,6 +3758,77 @@ sur décision ; toutes les apps recensées, seules les ADOPTANTES transformées)
 >   oublié lit `[True, False]` comme « vrai » sans rien dire. ⏳ **Décision de Fabien demandée le
 >   2026-12-25 sur l'ENDROIT où la source garde ses listes** (colonne du réglage, réglage par réglage,
 >   ou une colonne commune de la card source) — rien n'est écrit avant.
+>
+> **Seconde mesure, le 2026-12-25 au soir** (Fabien : *« Je ne suis pas sûr de ce que tu indiques. Sois
+> encore plus explicite et demande son avis au concile pour étayer. Vérifies le fonctionnement en
+> profondeur pour ne rien réinventer d'inutile. »*) — code relu en entier (`derived_cards.py`, la porte
+> et la déduction de `param_schema.py`, `batch_plan.py` l.60-160 et 862-972, `batch_settings.py`,
+> `revisions.settings_snapshot`, `batch_views.py` l.60-300), base comptée en lecture seule :
+> - **Deux affirmations du matin étaient FAUSSES, corrigées ici.** ① « Une colonne commune vaut pour
+>   toutes les apps d'un coup, Lab compris » : le lien card → card (`DerivedCardMixin`) n'est que sur
+>   3 des 10 apps média (transcriber, anonymizer, composer), l'étape de fusion sur 2, et le Lab
+>   (cam_analyzer, face_analyzer) comme le monde Data n'ont ni ce lien, ni pipeline de cette sorte
+>   (`APP_PIPELINES` : aucune entrée), ni les briques de card, de lot et de schéma. Toute autre app a
+>   besoin d'abord du lien (migration additive), quel que soit l'endroit des listes ; le Lab, de son
+>   portage. ② « Aucun lecteur à reprendre » : les lecteurs qui AGISSENT restent intacts, mais tout ce
+>   qui MONTRE ou TRANSPORTE la valeur d'un réglage devrait connaître le second endroit (voir plus bas).
+> - **Ce qui est déjà général, donc à ne pas refaire** : tout ce qui suit `several_settings`
+>   (`derived_cards.py:386`, l'accesseur unique). `batch_plan.varies_because` (l.85) fait déjà varier
+>   une étape par un réglage surveillé, par son INTERRUPTEUR (l.102) et par héritage de l'amont ;
+>   `variation_parts` fait le produit, `derive_cards` pose les valeurs de chaque variation dans ses
+>   propres colonnes ; le rôle, le prêt des sorties d'amont, l'attente et la fusion ne lisent pas le
+>   type du réglage. Seule l'ENTRÉE est limitée aux choix : la déduction (`param_schema.py:538`), la
+>   porte (`posted_several`, l.1876 et 2091 : `select` seul), `several_values` (`auto_model.py:769` :
+>   rend des textes, `True` → 'True') et le menu ⚙ (deux lignes « Auto » dès qu'une option `auto`
+>   existe — celle du VAD veut dire autre chose).
+> - **Le chemin construit n'a pas encore servi en vrai** : sur 531 transcriptions, aucune ne tient une
+>   liste et aucune variation n'existe en base ; 36 des 60 cards de l'Anonymizer tiennent `["auto"]`
+>   (la combinaison dans la card, sans variation). Tests et gestes navigateur seulement.
+> - **Les lots existants, comptés sur leur configuration EFFECTIVE** (un interrupteur par ce que le
+>   pipeline en fait — `switched_on`, donc imposé compris —, un réglage lu par aucune étape qui a lieu
+>   compté « sans objet » ; cards fantômes en mémoire, jamais sauvées) : 2 lots sur 34 sont le produit
+>   complet ; les 9 lots `level_speech` × `preprocess_audio` × `vad_mode` tiennent 5 combinaisons
+>   effectives sur 6 (6 cards dont deux équivalentes : nivellement décoché ou coché sous le débruitage) ;
+>   puis 14 sur 30, 22 sur 108, 23 sur 120, 27 sur 186. Aucune configuration hors du produit.
+> - **Le coût réel du côté de l'APP, pour la colonne du réglage** (la voie de `backend`) : le commit qui
+>   l'a construite (`ff8141366`) a touché 8 fichiers communs et 3 du Transcriber (43 lignes). Pour
+>   `preprocess_audio` : `views.py:107` (le choix de la tâche), l.389 et 436 (transport), le gabarit de
+>   card l.54, `workers.py:454` et 679 ; pour `vad_mode` : `workers.py:477`. Une valeur seule se lit
+>   comme avant (`to_jsonb` garde `true`, une clé, un nombre) ; seule une LISTE demande un lecteur
+>   repris. La colonne perd son type au modèle : le schéma ne déduit plus « interrupteur » d'un
+>   `BooleanField` (`_django_field_to_param`, l.461), il faut le déclarer.
+> - **Les autres rangements existants, relus** : `BatchSettings` (`common/models.py:1958`, une ligne
+>   par LOT, la référence que la mère pose sur ses filles) ne convient pas — le lot des variations
+>   naît au lancement (décision du 09/12), et une ligne y veut dire « le lot a une référence »
+>   (`references_for`, le bouton ↓) ; le conteneur `options` (`revisions.OPTIONS_CONTAINER`) garde les
+>   réglages SANS colonne (converter, apps générées), pas une seconde valeur d'un réglage qui en a une.
+>
+> **Avis du concile du 2026-12-25** (six chapeaux, 505 s ; dossier : les cinq décisions écrites et douze
+> faits mesurés ; quatre avis sur cinq — faits et critique par Albert gemma-4-31b-it, intuition et idées
+> par ILaaS gemma-4-31b ; le chapeau jaune en échec, le modèle local n'a pas répondu en 3 min ; arbitre
+> ILaaS qwen-3.8-27b, qui a demandé un outil refusé) :
+> - *Q1, où la source garde ses listes* : unanimes pour une colonne JSON additive sur la card source
+>   (`{réglage: [valeurs]}`), la colonne du réglage gardant une valeur simple, `several_settings` lisant
+>   d'abord la nouvelle colonne. Raisons : pas de migration non additive, aucun lecteur qui prendrait
+>   `[True, False]` pour « vrai ». Ils le disent eux-mêmes : écart à la lettre de la décision du 09/12,
+>   à accepter par Fabien ; risque de désaccord entre la valeur simple et la liste.
+> - *Q2, produit ou configurations choisies* : garder le PRODUIT, et permettre d'en écarter des
+>   combinaisons avant le lancement ; le script d'alignement ne crée pas les combinaisons jamais jouées
+>   (arbitre) — deux avis préféraient les créer désactivées (`card_activity`).
+> - *Q3* : commencer par le VAD (son « auto » est le cas ambigu), puis nivellement et débruitage ;
+>   « universel » = le moteur commun accepte tout réglage, chaque app l'active par son lien additif.
+> - ⚠ **Limites, confrontées au code** : les quatre avis viennent du MÊME modèle servi par deux
+>   fournisseurs — leur accord n'est pas quatre voix. « Convertir la colonne casserait immédiatement
+>   tous les lecteurs » est faux tel quel (une valeur seule se lit comme avant ; c'est l'ÉCRITURE du
+>   code d'avant la relance qui casse, et la lecture d'une LISTE). « Il suffit de rediriger
+>   l'accesseur » est faux aussi : la porte (`held`), l'ouverture et l'enregistrement de la ⚙ (les vues
+>   de l'app écrivent leurs valeurs à la main, `transcriber/views.py:389`), les pastilles
+>   (`card_chips.display_value`), la photo d'une version (`settings_snapshot`), la ⚙ de lot
+>   (`held_settings`), la mesure (`measures.py:322`) et la relève d'un modèle (`succession.py:89`)
+>   lisent aujourd'hui la liste DANS la colonne. Le concile n'a pas pesé que `backend` et
+>   `model_to_use` resteraient alors sur l'autre chemin, ni que Fabien avait choisi « (a) convertir la
+>   colonne en JSON » le 2026-12-21.
+> - ⏳ **Décision de Fabien attendue** — rien n'est écrit dans le code.
 
 **Marches suivantes** : 4 — l'aperçu et la page d'édition (piste d'accord, alternatives au clic) ;
 5 — le Transcriber (vote mot à mot horodaté ; ⚠ un verbatim ne reçoit que des SIGNAUX,
