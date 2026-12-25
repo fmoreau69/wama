@@ -4995,9 +4995,8 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      servie aux lots de cards par l'ordonnanceur (`batch_plan.retake_failures`, appelé par
      `card_issue`) : quand plus aucune card du lot n'est en cours, chaque card en échec passager
      repart par le ▶ commun (`item_views.start_one_item`), au plus le même nombre de fois ; ce qui
-     reste en échec est dit au propriétaire du lot (sa console), avec la raison. ⏳ Les bancs OCR et
-     code ne l'adoptent pas encore (leurs protocoles appellent le modèle élément par élément sans
-     garder de réponse par élément).
+     reste en échec est dit au propriétaire du lot (sa console), avec la raison. Le banc OCR l'adopte
+     depuis la relecture du lendemain (ci-dessous) ; ⏳ le banc de code garde sa propre règle.
      **(4) = (C) corrigé** : la boucle qu'Ollama coupe est une RÉPONSE du modèle, plus une panne
      (`network_retry.MODEL_ANSWER_SIGNATURES`, « token repeat limit », lue par `transient_reason` sur
      l'exception et par `transient_text_reason` sur le texte) — jamais refaite. Effet de bord voulu :
@@ -5036,6 +5035,41 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      `tests_inspecteur_registre.PAGES`, l'outil dans les lectures de `tests_tool_api_lectures` et du
      scénario nocturne des lectures ; geste navigateur `common.languages.ui` (au moins une fiche
      rendue, zéro erreur JS) — 🔄 écrit, pas joué : la page ne sert qu'après la relance de WAMA.
+     **Relecture à neuf de `4989579f0` (2026-12-25 au soir → 26), écarts ramenés** :
+     *(a) un échec se lit par LANCEMENT* — le fait `echec` porte son `lancement` (`task_id`) ; la reprise
+     d'un lot ne lit que l'échec du lancement EN COURS (`batch_plan._failure_class_of`) : une card que
+     l'utilisateur a ARRÊTÉE, ou refusée après un crash, garde son ancien échec et ne repart jamais (dit
+     « arrêtée ou interrompue, non relancée ») ; la fin de passe se dit UNE fois par lancement
+     (`_said_key`) et une décision par fin de passe (clé du lot + lancements) ; la relance garde le MODE
+     du geste qui avait lancé la card (séquentiel, optimisé) ; ce qu'une relance a RATTRAPÉ se dit aussi
+     (« rattrapée après N relances »). *(b) une seule règle d'attribution* — l'échec nomme les modèles
+     comme la réussite (`task_skeleton._run_models` : ceux de l'étape, sinon celui de la card ; la
+     réussite qui ne déclarait rien nomme désormais le modèle de la card) ; un fait à plusieurs modèles
+     ne compte pour personne dans le taux (`failure_counts`, la règle de `by_model`). *(c) les échecs
+     d'évaluation se CUMULENT* (`internal_quality.fold_failed_attempts`) : une paire remesurée ajoute à
+     ce qu'elle gardait au lieu de le remplacer, chaque groupe compte ses items mesurés (`measured`),
+     dénominateur du taux — une note d'avant le cumul garde pour dénominateur ses phrases d'alors.
+     *(d) le banc OCR adopte la reprise* (`_bench_ocr` : une page tombée sur une panne passagère se relit
+     avant la note ; une page illisible est un résultat). *(e) le repli de paire se dit sur tous les
+     chemins* — console de la card quand la glu tire hors du select (`translation_process.translator_for`),
+     `notice` du `TranslatorService` (outil `translate` de l'assistant, pipeline de prompts), journal
+     (`translator.pair_fallback_said`). *(f) la page des langues ne nomme que les modèles que le compte
+     VOIT* (`catalogue_visible_to` ; le registre lit ceux d'un visiteur) — elle nommait les modèles
+     privés d'autrui ; la recherche lit tous les porteurs, plus seulement les douze affichés ; le banc
+     nommé est celui des notes rangées, plus « FLORES+ » écrit au gabarit ; les deux noms prennent une
+     majuscule comme les choix du compte ; `*` se lit par `model_capabilities.ANY_LANGUAGE` (le doublon
+     `ALL_LANGUAGES` retiré). Gardes étendues : `…failure_names_the_models_at_fault…`,
+     `ALotTakesUpItsFailuresAtTheEndOfItsPassTest` (arrêtée, une seule annonce, rattrapée),
+     `…note_keeps_the_failures…` (cumul, dénominateur d'une note ancienne), `…page_lost_to_an_outage…`
+     (OCR), `…sheet_says_how_often…` (fait à deux modèles), `…private_model_of_another_account…`,
+     `…translation_process_names_on_its_line…` (repli dit).
+     ⏳ **Restes, nommés** : le banc de CODE garde sa propre règle de rejeu (`REPLAYED`, la nuit
+     suivante) — à porter sur `retry_rounds` ou à déclarer ; la notification d'échec d'une card de lot
+     propose encore « retenter » alors que la reprise le fera (à aligner) ; un quota épuisé « pour la
+     journée » est repris pour rien par `retry_rounds` (`on_round` n'est branché nulle part) ; une
+     traduction à source « auto » n'a pas de paire, donc pas de repli ; quatre tables de noms de
+     langues coexistent (`tts.constants.LANGUAGE_CHOICES` et `LANGUAGE_NAMES_EN`,
+     `media_library.natures._LANGUAGE_LABELS`, Babel ici) — à réunir, décision à prendre.
      **Mêmes phrases pour tous, mesuré le même jour** sur les notes rangées : dans chacune des 28
      paires, chaque modèle mesuré porte exactement les mêmes 1 012 phrases (aucun écart) ; chacune
      part entière (la plus longue des 28 336 phrases sources fait 455 caractères, `TranslatorService._chunk`

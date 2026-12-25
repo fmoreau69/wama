@@ -56,18 +56,49 @@ FAMILIES_KEY = 'families'
 GROUP_SEP = '/'
 
 #: La clé du détail d'une note qui GARDE les échecs de sa mesure, par groupe d'items (la paire d'une
-#: traduction ; '' pour une note sans groupe) — `{groupe: {sentences, attempts, recovered}}` : les items
-#: tombés au moins une fois, leurs tentatives en échec, ceux qu'une relance a rattrapés
-#: (`network_retry.retry_rounds`). La connaissance des échecs d'un modèle, qu'une reprise réussie
-#: n'efface plus (décision 2 de Fabien, 2026-12-25) ; lue par `evaluation_failures`.
+#: traduction, la catégorie d'une page d'OCR) — `{groupe: {items, attempts, recovered, measured}}` : les
+#: items tombés au moins une fois, leurs tentatives en échec, ceux qu'une relance a rattrapés
+#: (`network_retry.retry_rounds`), et les items MESURÉS — CUMULÉS d'une mesure à l'autre
+#: (`fold_failed_attempts`). La connaissance des échecs d'un modèle, qu'une reprise réussie ni une
+#: nouvelle mesure n'effacent (décision 2 de Fabien, 2026-12-25) ; lue par `evaluation_failures`. Les
+#: notes rangées le 25/12 avant le cumul disent `sentences` pour `items`, sans `measured`.
 FAILED_ATTEMPTS_KEY = 'failed_attempts_by_pair'
+
+
+def fold_failed_attempts(kept: dict, attempts: dict, failures, measured: dict,
+                         kept_items: dict = None) -> dict:
+    """Le `FAILED_ATTEMPTS_KEY` d'une note après une mesure : celui que la note portait (`kept`, la
+    valeur rangée), PLUS la mesure du jour — `attempts` `{item: tentatives en échec}`
+    (`retry_rounds`), `failures` les items encore en échec, `measured` `{groupe: items mesurés}`.
+    Cumulé, jamais remplacé : la connaissance des échecs se CONSERVE (Fabien, 2026-12-25), et chaque
+    groupe compte ses items mesurés, dénominateur du taux (`evaluation_failures`) — même sans échec.
+    `kept_items` : les items que la note portait AVANT cette mesure (`PER_ITEM_KEY`) — le dénominateur
+    d'un groupe rangé avant le cumul (sans `measured`), pour que ses échecs passés gardent les
+    phrases mesurées avec eux. Une même règle pour toute évaluation (traduction, OCR)."""
+    folded = {group: dict(counts) for group, counts in (kept or {}).items()}
+    for group, counts in folded.items():
+        if 'measured' not in counts:
+            counts['measured'] = sum(1 for item in kept_items or ()
+                                     if (item.split(GROUP_SEP, 1)[0] if GROUP_SEP in item else '') == group)
+    for group, n in (measured or {}).items():
+        seen = folded.setdefault(group, {})
+        seen['measured'] = int(seen.get('measured') or 0) + int(n)
+    for item, count in (attempts or {}).items():
+        group = item.split(GROUP_SEP, 1)[0] if GROUP_SEP in item else ''
+        seen = folded.setdefault(group, {})
+        seen['items'] = int(seen.get('items') or seen.pop('sentences', 0) or 0) + 1
+        seen['attempts'] = int(seen.get('attempts') or 0) + int(count)
+        seen['recovered'] = int(seen.get('recovered') or 0) + (item not in failures)
+    return dict(sorted(folded.items()))
 
 
 def evaluation_failures(model_keys=None) -> Dict[str, dict]:
     """`{model_key: {'items', 'failed_items', 'attempts', 'recovered'}}` — ce que les notes de banc
     gardent des échecs de chaque modèle (`FAILED_ATTEMPTS_KEY`), toutes évaluations confondues :
     `items` mesurés, `failed_items` tombés au moins une fois, `attempts` en échec, `recovered` par une
-    relance. Un modèle dont aucune note ne garde d'échec est absent."""
+    relance. Le dénominateur ne compte que les groupes dont la note garde les échecs (`measured`, ou,
+    pour une note d'avant le cumul, ses items de ce groupe) : une paire mesurée avant que les échecs
+    ne se gardent ne sous-estime pas le taux. Un modèle dont aucune note ne garde d'échec est absent."""
     from wama.common.models import ResultEvaluation
     rows = ResultEvaluation.objects.filter(**{f'detail__has_key': FAILED_ATTEMPTS_KEY})
     if model_keys is not None:
@@ -76,9 +107,14 @@ def evaluation_failures(model_keys=None) -> Dict[str, dict]:
     for model_key, detail in rows.values_list('model_key', 'detail'):
         seen = found.setdefault(model_key, {'items': 0, 'failed_items': 0, 'attempts': 0, 'recovered': 0})
         per_item = (detail or {}).get(PER_ITEM_KEY)
-        seen['items'] += len(per_item) if isinstance(per_item, dict) else int((detail or {}).get('sentences') or 0)
-        for counts in ((detail or {}).get(FAILED_ATTEMPTS_KEY) or {}).values():
-            seen['failed_items'] += int(counts.get('sentences') or 0)
+        per_item = per_item if isinstance(per_item, dict) else {}
+        for group, counts in ((detail or {}).get(FAILED_ATTEMPTS_KEY) or {}).items():
+            measured = counts.get('measured')
+            if measured is None:
+                measured = sum(1 for item in per_item
+                               if (item.split(GROUP_SEP, 1)[0] if GROUP_SEP in item else '') == group)
+            seen['items'] += int(measured or 0)
+            seen['failed_items'] += int(counts.get('items') or counts.get('sentences') or 0)
             seen['attempts'] += int(counts.get('attempts') or 0)
             seen['recovered'] += int(counts.get('recovered') or 0)
     return found

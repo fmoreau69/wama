@@ -535,12 +535,14 @@ class LanguagesRegistryTest(TestCase):
         """2026-12-25 (Fabien : « une page dédiée aux langues […] faire le lien entre une langue et les
         modèles qui la portent ») : the card names the language in French and in itself (CLDR, through
         Babel), lists the model keys that declare it and the models scored on each pair, and says
-        whether an account may choose it. An unknown code stays as it is — nothing is invented."""
+        whether an account may choose it. An unknown code stays as it is — nothing is invented. Both
+        names take a capital, like the account's choices (`LANGUAGE_CHOICES` : « Polski »)."""
         from wama.common.catalog import languages
         found = languages.entries()
         self.assertEqual(['test:speaker', 'test:translator'], found['xq']['model_keys'])
         self.assertEqual({'xq-yz': 1}, found['xq']['pair_models'])
-        self.assertEqual(('Polonais', 'polski'), languages.language_names('pl'))
+        self.assertEqual(('Polonais', 'Polski'), languages.language_names('pl'))
+        self.assertEqual(('Toutes les langues', ''), languages.language_names('*'))
         self.assertEqual('Chinois', languages.language_names('zh')[0], 'Django named no base zh')
         self.assertEqual(('xq', ''), languages.language_names('xq'))
         self.assertTrue(found['fr']['account'], 'the profile offers French')
@@ -568,6 +570,36 @@ class LanguagesRegistryTest(TestCase):
         one = tool_api.execute_tool('list_languages', {'code': 'XQ'}, user)
         self.assertEqual(['test:speaker', 'test:translator'], one['language']['model_keys'])
         self.assertIn('error', tool_api.execute_tool('list_languages', {'code': 'zzz'}, user))
+
+    def test_a_private_model_of_another_account_is_never_named(self):
+        """Reverification of 2026-12-25 : the page, the registry and the assistant read the models the
+        account SEES (`catalogue_visible_to`) — a private model of another author stays unnamed. And
+        the search of the page reads every carrier, not only the twelve the card shows."""
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        from wama import tool_api
+        from wama.common.catalog import languages
+        users = get_user_model().objects
+        author, reader = users.create_user('languages-author', password='x'), users.create_user(
+            'languages-reader', password='x')
+        hidden = _model('test:hidden-translator', 'translation', languages=['xq'])
+        hidden.owner, hidden.visibility = author, 'private'
+        hidden.save(update_fields=['owner', 'visibility'])
+        self.assertIn('test:hidden-translator', languages.entries(author)['xq']['model_keys'])
+        self.assertNotIn('test:hidden-translator', languages.entries(reader)['xq']['model_keys'])
+        self.assertNotIn('test:hidden-translator', languages.entries()['xq']['model_keys'])
+        one = tool_api.execute_tool('list_languages', {'code': 'xq'}, reader)
+        self.assertNotIn('test:hidden-translator', one['language']['model_keys'])
+        self.client.force_login(reader)
+        self.assertNotIn('test:hidden-translator',
+                         self.client.get(reverse('common:languages_catalog')).content.decode())
+        for index in range(14):
+            _model(f'test:many-{index:02d}', 'translation', languages=['xq'])
+        self.client.force_login(author)
+        html = self.client.get(reverse('common:languages_catalog')).content.decode()
+        card = html[html.index('data-id="xq"'):]
+        self.assertIn('test:many-13', card[:card.index('>')], 'the 13th carrier and beyond are searchable')
 
     def test_it_is_a_derived_registry_that_counts_its_languages(self):
         from wama.common import registries

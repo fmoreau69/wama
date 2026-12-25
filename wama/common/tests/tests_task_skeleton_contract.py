@@ -747,31 +747,52 @@ class TaskSkeletonOutcomeContractTest(TestCase):
 
     def test_a_failure_names_the_models_at_fault_and_its_class(self):
         """2026-12-25, décision 2 de Fabien (« conserver la connaissance des échecs pour ajouter une
-        mesure de nombre d'échecs des modèles ») : the `echec` fact names the models of the failed
-        step, else the card's model — a failure that named none counted for no model — and carries
-        the class of the failure (`process_supervision.failure_class`)."""
+        mesure de nombre d'échecs des modèles ») : the `echec` fact names its models by the rule of a
+        success (`_run_models`, revérification of the same day — a failure that named the card's model
+        when the success named none made the failure rate of a model climb to « 1 out of 1 »): the
+        models of the steps already done, plus those the failed step loaded if it does NOT employ the
+        card's model, else the card's model ; a secondary model loaded by a step that employs it does
+        not take its place. And it carries the class of the failure (`failure_class`)."""
         from types import SimpleNamespace
 
         from wama.common.utils.task_skeleton import _failure
-        step = SimpleNamespace(step_models=['ollama:a', 'ollama:b'], model_key='ollama:card')
-        self.assertEqual((['ollama:a', 'ollama:b'], {'erreur': 'HTTP 503 : surcharge', 'classe': 'transient'}),
-                         _failure(step, '', 'HTTP 503 : surcharge'))
-        card = SimpleNamespace(step_models=[], model_key='ollama:card')
-        models, detail = _failure(card, 'duree_max', 'trop long')
+        own = SimpleNamespace(step_models=['ollama:a', 'ollama:b'], model_key='ollama:card',
+                              run_models=[], step_uses_card_model=False, launch='task-1')
+        # The fact carries its LAUNCH : the lot's take-up reads the failure of the current launch only.
+        self.assertEqual((['ollama:a', 'ollama:b'], {'erreur': 'HTTP 503 : surcharge', 'classe': 'transient',
+                                                     'lancement': 'task-1'}),
+                         _failure(own, '', 'HTTP 503 : surcharge'))
+        secondary = SimpleNamespace(step_models=['ollama:lang'], model_key='ollama:card',
+                                    run_models=[], step_uses_card_model=True)
+        models, detail = _failure(secondary, 'duree_max', 'trop long')
         self.assertEqual((['ollama:card'], 'duree_max', 'unknown'),
                          (models, detail['erreur'], detail['classe']))
+        later = SimpleNamespace(step_models=[], model_key='ollama:card', run_models=['ollama:up'],
+                                step_uses_card_model=True)
+        self.assertEqual(['ollama:up'], _failure(later, '', 'x')[0])
         self.assertIsNone(_failure(SimpleNamespace(step_models=[], model_key=None), '', 'x')[0])
 
+        seen = {}
+
         def glue(item, ctx):
-            ctx.step_models.append('ollama:a')      # what `ctx.ensure_model` records for its step
+            seen['card'] = ctx.model_key
+            ctx.step_models.append('ollama:lang')   # a secondary model its step loads (`ensure_model`)
             raise RuntimeError('panne du contrat')
+
+        def quiet(item, ctx):
+            return {}                               # a success that declares no model
         from wama.common.models import RunOutcome
         for app, model in _adopters()[:1]:
             item = self._run(app, model, glue)
             fact = RunOutcome.objects.filter(signal='echec', object_id=item.pk).latest('occurred_at')
-            self.assertEqual(['ollama:a'], fact.model_keys)
+            self.assertEqual([seen['card']] if seen['card'] else [], list(fact.model_keys or []))
+            self.assertNotIn('ollama:lang', fact.model_keys or [])
             self.assertEqual('unknown', fact.detail.get('classe'))
             self.assertIn('panne du contrat', fact.detail.get('erreur'))
+            # The same card, succeeding without declaring a model, names the same model.
+            done = self._run(app, model, quiet)
+            produced = RunOutcome.objects.filter(signal='produit', object_id=done.pk).latest('occurred_at')
+            self.assertEqual(list(fact.model_keys or []), list(produced.model_keys or []))
 
     def test_a_failed_task_gives_the_card_back_what_its_computation_held(self):
         """2026-12-16 : a card of the Enhancer ended in « CUDA out of memory » and the GPU worker

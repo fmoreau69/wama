@@ -75,13 +75,20 @@ def translator_for(item, ctx, model_field: str, pair: str = '') -> str:
     ligne nomme celui qui a répondu. `pair` (2026-12-25) : la paire de la traduction
     (`measures.translation_group`) — le tirage classe sur ses phrases (`select_model(item_group=)`)."""
     from wama.common.utils.auto_model import is_auto, launch_model_choice
-    from wama.common.utils.translator import drawn_translator
+    from wama.common.utils.translator import drawn_translator, pair_fallback_said
     requested = (getattr(item, model_field, '') or 'auto') if model_field else 'auto'
     grouped = {'item_group': pair} if pair else {}
     key = (launch_model_choice(requested, app_id=ctx.app_id, field=model_field, item=item,
                                ctx=ctx, fallback='', **grouped) if model_field else '')
     if not key or is_auto(key):
-        key = drawn_translator(getattr(item, 'user', None), **({'pair': pair} if pair else {}))
+        # Le tirage de la tâche, hors select : son repli de paire se DIT aussi à la console de la card
+        # (décision 5 de Fabien, 2026-12-25 — le tirage du select le dit déjà, `resolve_model_choice`).
+        heard = {}
+        key = drawn_translator(getattr(item, 'user', None), report=heard,
+                               **({'pair': pair} if pair else {}))
+        said = pair_fallback_said(pair, heard)
+        if said:
+            ctx.console(said)
     return key
 
 

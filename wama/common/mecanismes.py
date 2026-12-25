@@ -1844,8 +1844,10 @@ MECHANISMS = (
               "la préparation des corpus d'évaluation. Depuis le 2026-12-25 (décision de Fabien) : "
               "la REPRISE D'UNE PASSE en fin de passe (`retry_rounds`, tours espacés, au plus le "
               "réglage « Échecs passagers : relances automatiques » de la page « Seuils et limites », "
-              "défaut 3), adoptée par le banc de traduction et par l'ordonnanceur de lot "
-              "(`batch_plan.retake_failures`) ; et ce que le MODÈLE a répondu n'est jamais une panne, "
+              "défaut 3), adoptée par les bancs de traduction et de lecture (OCR) et par "
+              "l'ordonnanceur de lot (`batch_plan.retake_failures`, échec lu par lancement) ; les "
+              "échecs gardés se cumulent (`internal_quality.fold_failed_attempts`) ; et ce que le "
+              "MODÈLE a répondu n'est jamais une panne, "
               "même en HTTP 500 (la boucle coupée par Ollama, `MODEL_ANSWER_SIGNATURES`)",
               'wama/common/utils/network_retry.py',
               'wama/model_manager/PROSPECTION_PIPELINE.md',

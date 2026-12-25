@@ -586,6 +586,52 @@ class OcrTestsBenchTest(TestCase):
                          (speed.call_args.args[0], speed.call_args.kwargs['size'],
                           speed.call_args.kwargs['unit']))
 
+    def test_a_page_lost_to_an_outage_is_read_again_before_the_note(self):
+        """Reverification of 2026-12-25 (décision 3 de Fabien : « un mécanisme universel […] pour
+        n'importe quelle évaluation de n'importe quel type ») : the reading bench takes up its pages
+        lost to a PASSING outage like the translation bench (`network_retry.retry_rounds`), before the
+        note ; a page the reader cannot read is a result, never asked again ; the note keeps both."""
+        scorer = _scorer_or_none()
+        if scorer is None:
+            self.skipTest('benchpdf2md is not installed (manage.py install_library benchpdf2md)')
+        from wama.common.models import ResultEvaluation
+        from wama.model_manager.services import bench
+        self._page('handwritten_text', 'good', [
+            {'type': 'present', 'text': 'Le Président', 'category': 'handwritten'}])
+        self._page('forms', 'bad', [{'type': 'present', 'text': 'Nom : Dupont', 'category': 'forms'}])
+        reference = os.path.join(self.root, 'reference.json')
+        with open(reference, 'w', encoding='utf-8') as f:
+            json.dump({'name': 'ocr_retry', 'format': 'olmocr_tests', 'root': '.'}, f)
+        calls = {}
+
+        class Backend:
+            def run(self, work_file=None, mode=None, language=None):
+                name = os.path.basename(work_file)
+                calls[name] = calls.get(name, 0) + 1
+                if name == 'bad.pdf':
+                    raise RuntimeError('page unreadable')
+                if calls[name] == 1:
+                    raise RuntimeError('Albert a refusé la requête (HTTP 503).')
+                return '# Le Président'
+
+        entry = mock.Mock(model_key='albert:reader', pk=8, execution='cloud')
+        with mock.patch('wama.common.backends.manager.backend_instance_for_key', return_value=Backend()), \
+                mock.patch('wama.common.backends.manager.run_contract',
+                           side_effect=lambda engine, **values: engine.run(**values)), \
+                mock.patch('wama.common.utils.network_retry.time.sleep'), \
+                mock.patch('wama.common.services.resource_governor.gpu_safe_mode', return_value=False), \
+                mock.patch('wama.model_manager.services.eta_estimator.record_run'), \
+                override_settings(WAMA_FAILED_RETRIES=2):
+            measure = bench._bench_ocr(entry, reference, record=True)
+        self.assertEqual({'good.pdf': 2, 'bad.pdf': 1}, calls, 'the unreadable page is never asked again')
+        self.assertEqual([os.path.join('forms', 'bad', 'bad.pdf')], list(measure['failures']))
+        self.assertEqual((1, 1, 2), (measure['retried'], measure['recovered'],
+                                     measure['failed_attempts']))
+        kept = ResultEvaluation.objects.get(model_key='albert:reader').detail[bench.FAILED_ATTEMPTS_KEY]
+        self.assertEqual({'forms': {'measured': 1, 'items': 1, 'attempts': 1, 'recovered': 0},
+                          'handwritten_text': {'measured': 1, 'items': 1, 'attempts': 1, 'recovered': 1}},
+                         kept)
+
     def test_the_ocr_bench_measures_the_remote_readers_too(self):
         from wama.model_manager.models import EXECUTION_CLOUD
         from wama.model_manager.services import bench
@@ -788,16 +834,24 @@ class TranslationBenchTest(TestCase):
         """2026-12-25 (Fabien : « garder l'information de l'échec […] conserver la connaissance des
         échecs pour ajouter une mesure de nombre d'échecs des modèles ») : the note keeps, per pair,
         the sentences that failed at least once, their failed attempts and how many a relaunch
-        recovered ; a pair measured again replaces its own, the others stay."""
+        recovered. Reverification of the same day : the knowledge ACCUMULATES — a pair measured again
+        adds to what it kept (an older note's `sentences` read as `items`), and each pair counts the
+        sentences it measured, the denominator of the rate, even without a failure."""
         from wama.model_manager.services import bench
+        from wama.model_manager.services.internal_quality import PER_ITEM_KEY
+        # A note recorded before the accumulation : its failed sentences, and the sentences it held
+        # — the denominator its past failures keep (else 11 failed « out of 2 measured »).
         kept = {bench.FAILED_ATTEMPTS_KEY: {'de-en': {'sentences': 2, 'attempts': 5, 'recovered': 1},
-                                            'fr-en': {'sentences': 9, 'attempts': 9, 'recovered': 0}}}
+                                            'fr-en': {'sentences': 9, 'attempts': 9, 'recovered': 0}},
+                PER_ITEM_KEY: {**{f'fr-en/{k}': [0.0, 1.0] for k in range(10, 19)},
+                               **{f'de-en/{k}': [0.0, 1.0] for k in range(3)}}}
         line = bench._merged_translation_line(
-            kept, {'fr-en/1': [0.0, 100.0], 'fr-en/2': [100.0, 100.0]}, {'fr-en': {'chrf': 50.0}},
-            {'fr-en/2': 'HTTP 503'}, 2.0, {'pairs_declared': ['de-en', 'fr-en']},
-            attempts={'fr-en/1': 2, 'fr-en/2': 4})
-        self.assertEqual({'de-en': {'sentences': 2, 'attempts': 5, 'recovered': 1},
-                          'fr-en': {'sentences': 2, 'attempts': 6, 'recovered': 1}},
+            kept, {'fr-en/1': [0.0, 100.0], 'fr-en/2': [100.0, 100.0], 'en-fr/1': [0.0, 100.0]},
+            {'fr-en': {'chrf': 50.0}}, {'fr-en/2': 'HTTP 503'}, 2.0,
+            {'pairs_declared': ['de-en', 'en-fr', 'fr-en']}, attempts={'fr-en/1': 2, 'fr-en/2': 4})
+        self.assertEqual({'de-en': {'sentences': 2, 'attempts': 5, 'recovered': 1, 'measured': 3},
+                          'en-fr': {'measured': 1},
+                          'fr-en': {'items': 11, 'attempts': 15, 'recovered': 1, 'measured': 11}},
                          line[bench.FAILED_ATTEMPTS_KEY])
 
     def test_a_pair_has_one_name_for_its_sentences_its_sample_and_its_filter(self):

@@ -1356,26 +1356,42 @@ def _bench_ocr(entry: AIModel, sample: str, *, record: bool = False, limit: int 
     entries = _sampled(ref['entries'], limit)
     backend = backend_instance_for_key(entry.model_key, user=user, task=ModelTask.OCR.value)
     judged, per_item, texts, failures, elapsed = [], {}, {}, {}, 0.0
+    raws, seconds = {}, {}
+    by_path = {item['path']: item for item in entries}
+
+    def attempt(path):
+        start = time.perf_counter()
+        try:
+            raws[path] = run_contract(backend, work_file=os.path.join(ref['root'], path),
+                                      mode=mode, language=language)
+            failures.pop(path, None)
+        except Exception as exc:              # une page illisible est un résultat : elle échoue ses tests
+            raws[path], failures[path] = '', f"{type(exc).__name__}: {exc}"[:300]
+        seconds[path] = time.perf_counter() - start
+
     try:
         for item in entries:
-            start = time.perf_counter()
-            try:
-                raw = run_contract(backend, work_file=os.path.join(ref['root'], item['path']),
-                                   mode=mode, language=language)
-            except Exception as exc:          # une page illisible est un résultat : elle échoue ses tests
-                raw, failures[item['path']] = '', f"{type(exc).__name__}: {exc}"[:300]
-            elapsed += time.perf_counter() - start
-            text = read_text(raw or '')
-            page = score_page(scorer, item['tests'], text)
-            judged += page
-            counted = [passed for test, passed in page if test.type != OCR_BASELINE]
-            per_item[item['path']] = [len(counted) - sum(counted), len(counted)]
-            if keep_texts:
-                texts[item['path']] = text
+            attempt(item['path'])
+        # Une page tombée sur une PANNE passagère (un lecteur distant saturé ou injoignable) se REFAIT
+        # en fin de passe, avant la note — la règle de toute évaluation (`network_retry.retry_rounds`,
+        # décision 3 de Fabien du 2026-12-25 : « n'importe quelle évaluation de n'importe quel type »).
+        from wama.common.utils.network_retry import retry_rounds
+        taken_up = retry_rounds(list(by_path), attempt, lambda path: failures.get(path, ''),
+                                label=entry.model_key)
     finally:
         unload = getattr(backend, 'unload', None)
         if callable(unload):
             unload()
+    # Le temps d'une page : sa DERNIÈRE tentative — une panne refaite ne paie pas la vitesse du modèle.
+    elapsed = sum(seconds.values())
+    for item in entries:
+        text = read_text(raws.get(item['path']) or '')
+        page = score_page(scorer, item['tests'], text)
+        judged += page
+        counted = [passed for test, passed in page if test.type != OCR_BASELINE]
+        per_item[item['path']] = [len(counted) - sum(counted), len(counted)]
+        if keep_texts:
+            texts[item['path']] = text
     scores = ocr_scores(judged)
     failed = sum(f for f, _n in per_item.values())
     counted = sum(n for _f, n in per_item.values())
@@ -1392,8 +1408,21 @@ def _bench_ocr(entry: AIModel, sample: str, *, record: bool = False, limit: int 
     if record and rate is not None:
         from wama.common.models import ResultEvaluation
         from wama.model_manager.services.eta_estimator import record_run
-        from wama.model_manager.services.internal_quality import FAMILIES_KEY, PER_ITEM_KEY
+        from wama.model_manager.services.internal_quality import (FAMILIES_KEY, PER_ITEM_KEY,
+                                                                   fold_failed_attempts)
         record_run(entry.model_key, size=len(entries), unit=PAGE_UNIT, process_seconds=elapsed)
+        # Les échecs de lecture se CUMULENT d'une mesure à l'autre, par catégorie de page — la règle de
+        # la traduction (`fold_failed_attempts`) : la note remplacée ne les efface pas.
+        kept_failures = (ResultEvaluation.objects.filter(
+            app=RECALL_APP, object_type=OCR_TESTS_OBJECT, object_id=entry.pk, metric=OCR_TESTS_METRIC)
+            .values_list('detail', flat=True).first() or {}).get(FAILED_ATTEMPTS_KEY)
+        group_of = {item['path']: item['group'] for item in entries}
+        measured = {}
+        for item in entries:
+            measured[item['group']] = measured.get(item['group'], 0) + 1
+        tried = fold_failed_attempts(
+            kept_failures, {f"{group_of[p]}/{p}": n for p, n in taken_up['attempts'].items()},
+            {f"{group_of[p]}/{p}" for p in failures}, measured)
         # La population : les pages retenues et leurs tests, le correcteur (commit), les réglages.
         digest = hashlib.sha256('\n'.join(f"{i['path']}:{len(i['tests'])}" for i in entries).encode('utf-8'))
         digest.update(f'{ref["format"]}:{OCR_SCORER_ENGINE}:{mode}:{language}'.encode('utf-8'))
@@ -1405,11 +1434,13 @@ def _bench_ocr(entry: AIModel, sample: str, *, record: bool = False, limit: int 
                       'detail': {'errors': failed, 'reference_length': counted, 'unit': 'test',
                                  'pages': len(entries), 'scores': scores, 'groups': groups,
                                  'failures': len(failures), PER_ITEM_KEY: per_item,
-                                 FAMILIES_KEY: families,
+                                 FAMILIES_KEY: families, FAILED_ATTEMPTS_KEY: tried,
                                  'ms_per_page': round(1000 * elapsed / len(entries), 1)}})
     out = {'outputs': len(entries), 'mean_confidence': None, 'load_s': None,
            'inference_s': round(elapsed, 2), 'saturated': False, 'scores': scores, 'groups': groups,
            'failures': failures, 'per_item': per_item,
+           'retried': len(taken_up['retried']), 'recovered': len(taken_up['recovered']),
+           'failed_attempts': sum(taken_up['attempts'].values()),
            's_per_page': round(elapsed / len(entries), 2) if entries else None}
     if keep_texts:
         out['texts'] = texts
@@ -1711,8 +1742,9 @@ def _merged_translation_line(kept: dict, per_item: dict, scores: dict, failures:
     sur toutes les phrases mesurées). `pairs_declared` : les paires de la référence — la note est
     COMPLÈTE quand `scores` les couvre toutes (le rapport le dit).
     `attempts` : `{phrase: tentatives en échec}` de la mesure du jour (`network_retry.retry_rounds`),
-    rattrapées ou non — gardé par paire (`FAILED_ATTEMPTS_KEY`) : la connaissance des échecs du
-    modèle, que la note ne perd plus quand une reprise les rattrape (Fabien, 2026-12-25)."""
+    rattrapées ou non — CUMULÉ par paire (`FAILED_ATTEMPTS_KEY`, `fold_failed_attempts`) : la
+    connaissance des échecs du modèle, que la note ne perd plus quand une reprise les rattrape ni
+    quand la paire se remesure (Fabien, 2026-12-25)."""
     from wama.model_manager.services.internal_quality import FAMILIES_KEY, PER_ITEM_KEY
     fresh = set(scores)
     old_items = kept.get(PER_ITEM_KEY) or {}
@@ -1730,13 +1762,13 @@ def _merged_translation_line(kept: dict, per_item: dict, scores: dict, failures:
     for path in failures:
         group = path.split('/', 1)[0]
         by_pair[group] = by_pair.get(group, 0) + 1
-    tried = {g: v for g, v in (kept.get(FAILED_ATTEMPTS_KEY) or {}).items() if g not in fresh}
-    for path, count in (attempts or {}).items():
-        group = path.split('/', 1)[0]
-        seen = tried.setdefault(group, {'sentences': 0, 'attempts': 0, 'recovered': 0})
-        seen['sentences'] += 1
-        seen['attempts'] += int(count)
-        seen['recovered'] += path not in failures
+    # Les échecs se CUMULENT d'une mesure à l'autre, paire remesurée comprise (`fold_failed_attempts`).
+    from wama.model_manager.services.internal_quality import fold_failed_attempts
+    measured = {}
+    for path in per_item:
+        measured[path.split('/', 1)[0]] = measured.get(path.split('/', 1)[0], 0) + 1
+    tried = fold_failed_attempts(kept.get(FAILED_ATTEMPTS_KEY), attempts, failures, measured,
+                                 kept_items=old_items)
     # Le temps : celui que la note portait (sa moyenne par phrase × ses phrases gardées) + le jour.
     kept_seconds = (kept.get('ms_per_sentence') or 0) / 1000.0 * len(merged.keys() - per_item.keys())
     seconds = kept_seconds + elapsed

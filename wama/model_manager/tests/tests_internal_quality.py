@@ -183,6 +183,9 @@ class EachScaleLeadsToItsReportTest(TestCase):
         run('echec', ['transcriber:whisper'], 'transient')
         run('echec', [])                                   # names nobody
         run('echec', ['transcriber:other'])               # not his
+        # Two models at fault : nobody's alone — the rule of `by_model` (reverification, 2026-12-25).
+        run('echec', ['transcriber:whisper', 'transcriber:other'], 'transient')
+        run('produit', ['transcriber:whisper', 'transcriber:other'])
         note = _measure(9, 'transcriber:whisper', 1, 10, reference='flores')
         note.detail.update({PER_ITEM_KEY: {f'en-fr/{k}': [0, 10] for k in range(10)},
                             FAILED_ATTEMPTS_KEY: {'en-fr': {'sentences': 2, 'attempts': 5,

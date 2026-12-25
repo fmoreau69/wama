@@ -4185,51 +4185,97 @@ class ALotTakesUpItsFailuresAtTheEndOfItsPassTest(TestCase):
     automatiquement avec réglage du nombre de relances […] et l'information donnée à l'utilisateur à
     la fin de la passe. Par défaut, 3 relances maximum ») : once no card of the lot is running, each
     card in a TRANSIENT failure starts again by the common ▶, at most `failed_retries()` times ; a
-    failure of another class never does ; what is left is said. Held on every surface of a lot."""
+    failure of another class never does ; what is left is said. Held on every surface of a lot.
 
-    def _failed(self, card, cause):
+    Reverification of the same day : the failure is read for the card's CURRENT launch (the squelette
+    writes it, `lancement`) — a card the user STOPPED keeps an old failure and no task : it is never
+    started again ; the end of a pass is said once per launch ; what a retry won back is said too."""
+
+    def _failed(self, app, card, cause, launch):
         from wama.common.models import RunOutcome
-        type(card).objects.filter(pk=card.pk).update(status='FAILURE')
-        RunOutcome.objects.create(app='x', object_type=type(card).__name__, object_id=card.pk,
-                                  signal='echec', detail={'erreur': 'e', 'classe': cause})
+        self.assertTrue(hasattr(card, 'task_id'), 'a card of a lot keeps its launch')
+        type(card).objects.filter(pk=card.pk).update(status='FAILURE', task_id=launch)
+        RunOutcome.objects.create(app=app, object_type=type(card).__name__, object_id=card.pk,
+                                  signal='echec', detail={'erreur': 'e', 'classe': cause,
+                                                          'lancement': launch})
         return type(card).objects.get(pk=card.pk)
 
-    def test_only_the_transient_failures_start_again_up_to_the_setting_then_are_said(self):
+    def _run(self, app, model, outcome_of, calls=3, budget=2):
+        """`calls` ends of pass in a row ; `outcome_of(pk)` : the cause of the RELAUNCH's failure, or
+        None for a relaunch that succeeds. Rend (rounds, said, start)."""
         from unittest import mock
 
-        from django.core.cache import cache
         from django.test import override_settings
 
         from wama.common.services import batch_plan
-        from wama.common.tests.tests_queue_delete_contract import _lot_de
-        app, model = _lot_surfaces()[0]
-        user = get_user_model().objects.create_superuser('lot_retake', password='x')
-        _lot, (a, b, c) = _lot_de(model, user, 3)
-        model.objects.filter(pk=c.pk).update(status='SUCCESS')
-        a, b = self._failed(a, 'transient'), self._failed(b, 'route')
-        said = []
-        cache.clear()
+        said, launches = [], iter(range(100))
 
-        def started(declared, pk, *, user):
-            model.objects.filter(pk=pk).update(status='FAILURE')   # it fails again, transient
+        def started(declared, pk, *, user, batch_mode=None):
+            cause = outcome_of(pk)
+            card = model.objects.get(pk=pk)
+            if cause is None:
+                model.objects.filter(pk=pk).update(status='SUCCESS', task_id=f'ok-{next(launches)}')
+            else:
+                self._failed(app, card, cause, f'again-{next(launches)}')
             return None, None, None
-        with override_settings(WAMA_FAILED_RETRIES=2), \
+        with override_settings(WAMA_FAILED_RETRIES=budget), \
                 mock.patch('wama.accounts.limits.load_rules', return_value={}), \
                 mock.patch('wama.common.utils.item_views.start_one_item', side_effect=started) as start, \
                 mock.patch.object(batch_plan, '_tell_requester',
                                   side_effect=lambda user, app, card, message, level='error':
                                   said.append((card.pk, message))):
-            model.objects.filter(pk=b.pk).update(status='RUNNING')
+            rounds = [[card.pk for card in batch_plan.retake_failures(self.first, app, 'ended')]
+                      for _ in range(calls)]
+        return rounds, said, start
+
+    def test_only_the_transient_failures_start_again_up_to_the_setting_then_are_said(self):
+        from unittest import mock
+
+        from django.core.cache import cache
+
+        from wama.common.services import batch_plan
+        from wama.common.tests.tests_queue_delete_contract import _lot_de
+        app, model = _lot_surfaces()[0]
+        user = get_user_model().objects.create_superuser('lot_retake', password='x')
+        _lot, (a, b, c, d) = _lot_de(model, user, 4)
+        model.objects.filter(pk=c.pk).update(status='SUCCESS')
+        a, b = self._failed(app, a, 'transient', 'a-1'), self._failed(app, b, 'route', 'b-1')
+        # d failed in passing, then the user STOPPED it : its task is gone, its old failure stays.
+        self._failed(app, d, 'transient', 'd-1')
+        model.objects.filter(pk=d.pk).update(task_id='')
+        self.first = a
+        cache.clear()
+        model.objects.filter(pk=b.pk).update(status='RUNNING')
+        with mock.patch('wama.common.utils.item_views.start_one_item') as early:
             self.assertEqual([], batch_plan.retake_failures(a, app, 'ended'), 'the pass goes on')
-            model.objects.filter(pk=b.pk).update(status='FAILURE')
-            rounds = [batch_plan.retake_failures(a, app, 'ended') for _ in range(3)]
-        self.assertEqual([[a.pk], [a.pk], []], [[card.pk for card in r] for r in rounds])
+        early.assert_not_called()
+        model.objects.filter(pk=b.pk).update(status='FAILURE')
+        rounds, said, start = self._run(app, model, lambda pk: 'transient', calls=4)
+        self.assertEqual([[a.pk], [a.pk], [], []], rounds)
         self.assertEqual([a.pk, a.pk], [call.args[1] for call in start.call_args_list],
-                         'the route failure never starts again')
-        lasting = dict(said[-2:])
+                         'neither the route failure nor the stopped card starts again')
+        lasting = {pk: message for pk, message in said if 'Fin de passe' in message}
         self.assertIn('toujours en échec après 2 relances', lasting[a.pk])
         self.assertIn('non passager, non relancé', lasting[b.pk])
+        self.assertIn('arrêtée ou interrompue, non relancée', lasting[d.pk])
+        self.assertEqual(3, sum('Fin de passe' in message for _pk, message in said),
+                         'said once : a later end of the lot says nothing again')
         self.assertIsNone(cache.get(batch_plan._retake_key(a)), 'said : the count starts afresh')
+
+    def test_what_a_retry_won_back_is_said_at_the_end_of_the_pass(self):
+        from django.core.cache import cache
+
+        from wama.common.tests.tests_queue_delete_contract import _lot_de
+        app, model = _lot_surfaces()[0]
+        user = get_user_model().objects.create_superuser('lot_recovered', password='x')
+        _lot, (a, b) = _lot_de(model, user, 2)
+        model.objects.filter(pk=b.pk).update(status='SUCCESS')
+        self.first = self._failed(app, a, 'transient', 'a-1')
+        cache.clear()
+        rounds, said, _start = self._run(app, model, lambda pk: None, calls=3)
+        self.assertEqual([[a.pk], [], []], rounds)
+        ends = [message for pk, message in said if 'Fin de passe' in message]
+        self.assertEqual(['Fin de passe du lot : rattrapée après 1 relance automatique.'], ends)
 
 
 class ALotTurnsItsCardsOffTest(TestCase):

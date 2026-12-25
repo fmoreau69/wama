@@ -594,48 +594,65 @@ def card_issue(item, app_id: str, outcome: str, card_model=None) -> str:
 
 
 #: Les relances automatiques d'une card en échec passager, comptées par card (cache) — remises à
-#: zéro par sa réussite, ou quand elles sont épuisées et dites.
+#: zéro quand la fin de passe les a DITES (rattrapée ou toujours en échec).
 _RETAKE_TTL_S = 3 * 24 * 3600
-_RETAKE_CLAIM_S = 120
 
 
 def _retake_key(card) -> str:
     return f"wama:batch_retake:{type(card)._meta.label_lower}:{card.pk}"
 
 
-def _failure_class_of(app_id: str, card) -> str:
-    """La classe du dernier échec de `card` (`RunOutcome` `echec`, écrite par le squelette,
-    `task_skeleton._failure`) — '' quand le fait ne la porte pas (un échec d'avant le 2026-12-25)."""
+def _said_key(card) -> str:
+    """Le lancement dont la fin de passe a déjà été DITE pour cette card : une issue ultérieure du lot
+    (une voisine arrêtée, supprimée) ne la relance ni ne la redit — un nouveau lancement (l'utilisateur
+    la relance) rouvre la décision."""
+    return f"wama:batch_retake_said:{type(card)._meta.label_lower}:{card.pk}"
+
+
+def _failure_class_of(app_id: str, card):
+    """La classe de l'échec du lancement EN COURS de `card` (`RunOutcome` `echec` écrit par le squelette,
+    `task_skeleton._failure`, qui porte son lancement) — None quand ce lancement n'a écrit aucun échec :
+    une card ARRÊTÉE (`stop_instance` efface sa tâche) ou refusée après un crash (« relancer
+    manuellement ») n'est pas en échec passager, quel qu'ait été son échec d'avant (revérification du
+    2026-12-25). Une card sans champ de tâche lit son dernier échec."""
     from wama.common.models import RunOutcome
-    fact = (RunOutcome.objects.filter(signal='echec', object_type=type(card).__name__,
-                                      object_id=card.pk).order_by('-occurred_at')
-            .values_list('detail', flat=True).first())
-    return str((fact or {}).get('classe') or '')
+    facts = RunOutcome.objects.filter(signal='echec', app=app_id, object_type=type(card).__name__,
+                                      object_id=card.pk)
+    if hasattr(card, 'task_id'):
+        if not card.task_id:
+            return None
+        facts = facts.filter(detail__lancement=card.task_id)
+    fact = facts.order_by('-occurred_at').values_list('detail', flat=True).first()
+    return None if fact is None else str(fact.get('classe') or '')
 
 
 def retake_failures(item, app_id: str, outcome: str) -> list:
     """La REPRISE DES ÉCHECS en fin de passe d'un LOT (décision 3 de Fabien, 2026-12-25 : « à la fin,
     les échecs sont relancés automatiquement avec réglage du nombre de relances sur la page des
     réglages, seuils et limites, et l'information donnée à l'utilisateur à la fin de la passe ») — la
-    règle de toute évaluation (`network_retry.retry_rounds`), servie aux cards d'un lot.
+    règle de toute évaluation (`network_retry.retry_rounds`) : le même réglage (`failed_retries`) et la
+    même lecture de ce qui est passager (`process_supervision.failure_class`, qui y ajoute la place GPU
+    refusée), servie aux cards d'un lot. Une card repart AUSSITÔT : son tour revient derrière la file
+    (le gouverneur l'y place), là où un banc attend entre ses tours (il appelle seul le fournisseur).
 
-    Quand plus AUCUNE card du lot de `item` n'est en cours, chaque card en échec PASSAGER
-    (`process_supervision.failure_class`, la classe que le squelette écrit) repart par le ▶ commun
-    (`item_views.start_one_item`), au plus `network_retry.failed_retries()` fois (défaut 3) ; un refus
-    du modèle, une erreur de la route, ne repartent jamais. Quand rien ne repart plus, ce qui reste en
-    échec est DIT au propriétaire du lot (sa console). Une card sans lot n'est pas concernée. Rend les
+    Quand plus AUCUNE card du lot de `item` n'est en cours, chaque card dont le lancement EN COURS a
+    échoué en PASSAGER (`_failure_class_of` — une card arrêtée par l'utilisateur ou refusée après un
+    crash n'en est pas) repart par le ▶ commun (`item_views.start_one_item`), dans le mode du geste qui
+    l'avait lancée (séquentiel, optimisé), au plus `network_retry.failed_retries()` fois (défaut 3) ;
+    un refus du modèle, une erreur de la route, ne repartent jamais. Quand rien ne repart plus, la fin
+    de passe est DITE au propriétaire (sa console) : ce qui reste en échec, et ce que les relances ont
+    rattrapé — une fois par lancement (`_said_key`). Une card sans lot n'est pas concernée. Rend les
     cards relancées."""
     from django.contrib.auth import get_user_model
     from django.core.cache import cache
 
-    from wama.common.models import JOB_FAILURE
+    from wama.common.models import JOB_FAILURE, JOB_SUCCESS
     from wama.common.services.card_activity import inactive_ids
     from wama.common.services.process_runs import OPEN_STATES
     from wama.common.utils.batch_common import batch_of
     from wama.common.utils.network_retry import failed_retries
+    from wama.common.utils.task_skeleton import launch_facts
 
-    if outcome == 'success':
-        cache.delete(_retake_key(item))
     fresh = type(item).objects.filter(pk=item.pk).first()
     if fresh is None or batch_of(fresh) is None:
         return []
@@ -643,43 +660,73 @@ def retake_failures(item, app_id: str, outcome: str) -> list:
     if any(card.status in OPEN_STATES for card in cards):
         return []                       # la passe continue : la dernière card qui finit décidera
     off = inactive_ids(cards)
-    failed = [card for card in cards if card.status == JOB_FAILURE and str(card.pk) not in off]
-    if not failed:
+
+    def launch_of(card):
+        return str(getattr(card, 'task_id', '') or '')
+
+    def unsaid(card):
+        return cache.get(_said_key(card)) != f'{launch_of(card)}:{card.status}'
+
+    failed = [card for card in cards
+              if card.status == JOB_FAILURE and str(card.pk) not in off and unsaid(card)]
+    recovered = [card for card in cards if card.status == JOB_SUCCESS and cache.get(_retake_key(card))]
+    if not failed and not recovered:
         return []
-    # Une seule décision par fin de passe (deux cards qui finissent ensemble).
+    # Une seule décision par fin de passe : la clé nomme le LANCEMENT de chaque card, lu avec son
+    # statut — deux issues qui ont lu le même état de la passe se la disputent, la seconde s'efface.
     claim = (f"wama:batch_retake_claim:{type(fresh)._meta.label_lower}:{batch_of(fresh).pk}:"
-             + ','.join(f'{card.pk}:{cache.get(_retake_key(card)) or 0}' for card in failed))
-    if not cache.add(claim, 1, _RETAKE_CLAIM_S):
+             + ','.join(f'{card.pk}:{launch_of(card)}' for card in failed + recovered))
+    if not cache.add(claim, 1, _RETAKE_TTL_S):
         return []
     budget = failed_retries()
     retaken, lasting = [], []
     from wama.common.utils.item_views import declaration_for, start_one_item
     declared = declaration_for(type(fresh))
+    users = get_user_model().objects
+    gestures = {}
     for card in failed:
         played = cache.get(_retake_key(card)) or 0
-        transient = _failure_class_of(app_id, card) == 'transient'
-        owner = get_user_model().objects.filter(pk=getattr(card, 'user_id', None)).first()
-        if not transient or played >= budget or declared is None or owner is None:
-            lasting.append((card, played, transient))
+        cause = _failure_class_of(app_id, card)
+        owner = users.filter(pk=getattr(card, 'user_id', None)).first()
+        if cause != 'transient' or played >= budget or declared is None or owner is None:
+            lasting.append((card, played, cause))
             continue
-        _item, _task, denied = start_one_item(declared, card.pk, user=owner)
+        # Le MODE du geste qui avait lancé la card (la mémoire de son lancement, comme le passage
+        # suivant d'une répétition, `_next_pass`) : une relance ne casse pas l'ordre optimisé du lot.
+        mode = launch_facts(app_id, card.pk, launch_of(card)).get(MODE) or SEQUENTIAL
+        if mode not in gestures:
+            gestures[mode] = gesture(mode, owner)
+        _item, _task, denied = start_one_item(declared, card.pk, user=owner, batch_mode=gestures[mode])
         if denied is None:
             cache.set(_retake_key(card), played + 1, _RETAKE_TTL_S)
             retaken.append(card)
             _tell_requester(owner, app_id, card, f"Échec passager : relance automatique {played + 1} "
                                                  f"sur {budget} (fin de passe du lot).", level='info')
         else:
-            lasting.append((card, played, transient))
-    if not retaken and lasting:
-        # La passe est FINIE : ce qui reste en échec se dit, et les compteurs repartent de zéro.
-        for card, played, transient in lasting:
-            cache.delete(_retake_key(card))
-            why = (f"toujours en échec après {played} relance{'s' if played > 1 else ''} automatique"
-                   f"{'s' if played > 1 else ''}" if played
-                   else "échec passager, relances automatiques désactivées" if transient and not budget
-                   else "échec non passager, non relancé")
-            owner = get_user_model().objects.filter(pk=getattr(card, 'user_id', None)).first()
-            _tell_requester(owner, app_id, card, f"Fin de passe du lot : {why}.")
+            lasting.append((card, played, cause))
+    for chosen in gestures.values():
+        gesture_sent(chosen)
+    if retaken:
+        return retaken
+    # La passe est FINIE : ce qu'elle laisse se dit, une fois par lancement, et les compteurs repartent
+    # de zéro (un nouveau lancement par l'utilisateur rouvre la décision).
+    for card in recovered:
+        played = cache.get(_retake_key(card)) or 0
+        cache.delete(_retake_key(card))
+        cache.set(_said_key(card), f'{launch_of(card)}:{card.status}', _RETAKE_TTL_S)
+        _tell_requester(users.filter(pk=getattr(card, 'user_id', None)).first(), app_id, card,
+                        f"Fin de passe du lot : rattrapée après {played} relance{'s' if played > 1 else ''} "
+                        f"automatique{'s' if played > 1 else ''}.", level='info')
+    for card, played, cause in lasting:
+        cache.delete(_retake_key(card))
+        cache.set(_said_key(card), f'{launch_of(card)}:{card.status}', _RETAKE_TTL_S)
+        why = (f"toujours en échec après {played} relance{'s' if played > 1 else ''} automatique"
+               f"{'s' if played > 1 else ''}" if played
+               else "arrêtée ou interrompue, non relancée" if cause is None
+               else "échec passager, relances automatiques désactivées" if cause == 'transient' and not budget
+               else "échec non passager, non relancé")
+        _tell_requester(users.filter(pk=getattr(card, 'user_id', None)).first(), app_id, card,
+                        f"Fin de passe du lot : {why}.")
     return retaken
 
 

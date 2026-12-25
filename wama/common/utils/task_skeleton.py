@@ -223,6 +223,11 @@ class TaskContext:
         #: Les modèles que la glu du process EN COURS a nommés (`ensure_model`) — ceux de SA ligne
         #: d'exécution (2026-12-01 : chaque ligne portait le modèle de la card, nivellement compris).
         self.step_models = []
+        #: Les modèles que les process DÉJÀ rendus ont employés (`_step_models`) et si le process EN
+        #: COURS emploie le modèle de la card — posés par le squelette, lus par `_failure` : un échec
+        #: nomme ses modèles par la même règle qu'une réussite (`_run_models`).
+        self.run_models = []
+        self.step_uses_card_model = True
         #: `(Go) -> None` : attendre la place du modèle que la glu va charger — posé par le
         #: squelette pour un process GPU qui n'emploie PAS le modèle de la card (lu par
         #: `ensure_model`, 2026-12-10). None : rien à attendre ici (le squelette a déjà attendu la
@@ -564,19 +569,37 @@ def _signal(item, app_id: str, signal: str, model_keys=None, detail=None):
         return None
 
 
+def _run_models(declared, card_model) -> list:
+    """Les modèles qu'une EXÉCUTION de card nomme dans son signal (`produit` comme `echec`) : ceux que
+    ses process ont déclarés employer (`_step_models`, la glu), sinon le modèle de la card. UNE règle
+    des deux côtés (revérification du 2026-12-25) : un échec qui nommait le modèle de la card quand la
+    réussite ne le nommait pas comptait des échecs sans les exécutions réussies — le taux d'échec d'un
+    modèle (`run_outcome.failure_counts`) en sortait gonflé jusqu'à « 1 échec sur 1 exécution »."""
+    named = [k for k in (declared or []) if k]
+    return named or ([card_model] if card_model else [])
+
+
 def _failure(ctx, kind: str, message: str) -> tuple:
-    """`(modèles, détail)` du signal `echec` d'une card : les modèles EN CAUSE — ceux de l'étape qui
-    a échoué (`ctx.step_models`), sinon celui de la card (`ctx.model_key`) — et la CLASSE de l'échec
-    (`process_supervision.failure_class` : passagère, défaut de route, indéterminée). Décision 2 de
-    Fabien (2026-12-25) : « conserver la connaissance des échecs pour ajouter une mesure de nombre
-    d'échecs des modèles » — un échec sans modèle ne comptait pour personne (`run_outcome.by_model`)."""
-    models = [k for k in (getattr(ctx, 'step_models', None) or [getattr(ctx, 'model_key', '')]) if k]
+    """`(modèles, détail)` du signal `echec` d'une card : les modèles EN CAUSE, par la règle d'une
+    réussite (`_run_models`) — ceux des process déjà rendus, plus ceux que le process en échec a
+    chargés s'il n'emploie PAS le modèle de la card (un modèle secondaire chargé par une étape qui
+    l'emploie ne le remplace pas, `_step_models`), sinon le modèle de la card — et la CLASSE de
+    l'échec (`process_supervision.failure_class` : passagère, défaut de route, indéterminée).
+    Décision 2 de Fabien (2026-12-25) : « conserver la connaissance des échecs pour ajouter une mesure
+    de nombre d'échecs des modèles » — un échec sans modèle ne comptait pour personne."""
+    declared = list(getattr(ctx, 'run_models', None) or [])
+    if not getattr(ctx, 'step_uses_card_model', True):
+        declared += [k for k in (getattr(ctx, 'step_models', None) or []) if k not in declared]
+    models = _run_models(declared, getattr(ctx, 'model_key', '') or '')
     try:
         from wama.common.services.process_supervision import failure_class
         cause = failure_class(message)
     except Exception:
         cause = ''
-    return models or None, {'erreur': kind or (message or '')[:200], 'classe': cause}
+    # Le LANCEMENT en échec : la reprise d'un lot ne relance que l'échec du lancement EN COURS de la
+    # card (`batch_plan._failure_class_of`) — jamais un échec ancien d'une card arrêtée depuis.
+    return models or None, {'erreur': kind or (message or '')[:200], 'classe': cause,
+                            'lancement': getattr(ctx, 'launch', '') or ''}
 
 
 def _revision(model, item_id: int, app_id: str, outcome, res: dict, measures=None) -> None:
@@ -2033,6 +2056,9 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                         (prior[spec.key].output_summary or {}).get(LAUNCH_KEY) or {}
                         if spec.key in prior else {})
                     ctx.cut_inputs = tuple(spec.cut_inputs)
+                # Ce qu'un échec de ce process nommera (`_failure`) : la règle de la réussite.
+                ctx.run_models = used
+                ctx.step_uses_card_model = spec is None or pipeline.employs_card_model(spec)
                 process_runs.safely(
                     process_runs.start, item, node, process_key=process_key,
                     kind='app' if spec is None else _line_kind(spec),
@@ -2194,11 +2220,14 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         # d'auto-amélioration — sans elle, un « corrigé » ou un « supprimé » plus tard ne se
         # rattache à aucune production. Posée ici, dans le squelette commun, elle couvre d'un
         # coup toutes les apps qui l'ont adopté. La glu DÉCLARE les modèles qu'elle a employés
-        # via `models` (même motif que `eta`) ; sans déclaration on enregistre quand même le
-        # fait, avec une liste vide — un signal sans attribution vaut mieux qu'aucun signal.
+        # via `models` (même motif que `eta`) ; sans déclaration, le fait nomme le modèle de la card
+        # (depuis le 2026-12-25 — il restait vide), et une passe SANS modèle (`no_model`) n'en nomme aucun.
         # Le PASSAGE d'une répétition entre dans ce fait (marche 5 de l'ordonnanceur, 2026-12-14) : la
         # révision s'y rattache, c'est le compte durable que l'ordonnanceur relit (`batch_plan._counted_passes`).
-        outcome = _signal(item, app_id, 'produit', res.get('models'),
+        # Les modèles se nomment par la règle d'un échec (`_run_models`) : le taux d'échec d'un modèle
+        # compte ses réussites et ses échecs de la même façon (revérification du 2026-12-25).
+        outcome = _signal(item, app_id, 'produit',
+                          [] if res.get('no_model') else _run_models(res.get('models'), ctx.model_key),
                           {'secondes': round(done_seconds + time.time() - t0, 1),
                            **batch_plan.pass_detail(app_id, item, ctx.launch)})
         # RÉVISION (marche 8a) : l'état que ce résultat donne à l'élément, rattaché au fait

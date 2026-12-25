@@ -945,7 +945,7 @@ def languages_view(request):
 
     task_labels = dict(ModelTask.choices)
     rows = []
-    for code, card in entries().items():
+    for code, card in entries(request.user).items():
         uses = [label for flag, label in ((card['models'], 'Modèles'), (card['settings'], 'Apps'),
                                           (card['account'], 'Compte'),
                                           (card['translation_measured'], 'Traduction notée'))
@@ -957,6 +957,8 @@ def languages_view(request):
             'models': card['models'],
             'model_keys': card['model_keys'][:LANGUAGE_MODELS_SHOWN],
             'more_models': max(0, len(card['model_keys']) - LANGUAGE_MODELS_SHOWN),
+            # La recherche lit TOUS les modèles porteurs, pas les seuls affichés.
+            'search_models': ' '.join(card['model_keys']),
             'settings': [{'app': app, 'app_label': app_identity(app)['label'], 'setting': setting}
                          for app, _, setting in (s.partition('.') for s in card['settings'])],
             'account': card['account'],
@@ -969,8 +971,14 @@ def languages_view(request):
     present = {use for row in rows for use in row['uses']}
     states = {row['state'] for row in rows}
     task_options = sorted({t['label'] for row in rows for t in row['tasks']}, key=str.lower)
+    # Le banc qui note la traduction : les références des notes rangées, jamais un nom écrit au gabarit.
+    from wama.model_manager.services.bench import TRANSLATION_METRIC
+
+    from .models import ResultEvaluation
+    benches = sorted(set(ResultEvaluation.objects.filter(metric=TRANSLATION_METRIC)
+                         .exclude(reference_name='').values_list('reference_name', flat=True)))
     return render(request, 'common/languages.html', {
-        'rows': rows,
+        'rows': rows, 'translation_bench': ', '.join(benches),
         'stats': {'total': len(rows),
                   'with_models': sum(1 for r in rows if r['models']),
                   'offered': sum(1 for r in rows if r['settings']),

@@ -77,15 +77,24 @@ def handles_language(caps: dict, task: str) -> bool:
     return reads_text(caps, task) or writes_text(task)
 
 
-def _catalog() -> tuple:
+_EVERY_MODEL = object()
+
+
+def _catalog(user=_EVERY_MODEL) -> tuple:
     """(`{langue: Counter(tâche)}`, `Counter(tâche)` des modèles dont la langue compte — ils lisent
     ou écrivent du texte — sans langue déclarée, `{langue: [clé de modèle]}`) — les modèles
     DISPONIBLES du catalogue. Les clés font le lien d'une langue aux modèles qui la portent (page des
-    langues, 2026-12-25, Fabien : « faire le lien entre une langue et les modèles qui la portent »)."""
+    langues, 2026-12-25, Fabien : « faire le lien entre une langue et les modèles qui la portent »).
+    `user` : les seuls modèles que ce compte VOIT (`catalogue_visible_to` — système, publics, les
+    siens ; `None` : ce que voit un visiteur, la lecture du registre) — une fiche ne nomme jamais le
+    modèle privé d'un autre (revérification du 2026-12-25). Sans lui, tout le catalogue : le relevé
+    des modèles sans langue déclarée (`undeclared`), un compte."""
     from wama.model_manager.models import AIModel
     declared, missing, carriers = defaultdict(Counter), Counter(), defaultdict(set)
-    for key, caps, model_type in AIModel.objects.filter(is_available=True).values_list(
-            'model_key', 'capabilities', 'model_type'):
+    rows = AIModel.objects.filter(is_available=True)
+    if user is not _EVERY_MODEL:
+        rows = rows.catalogue_visible_to(user)
+    for key, caps, model_type in rows.values_list('model_key', 'capabilities', 'model_type'):
         caps = caps or {}
         task = str(caps.get('task') or model_type or '?')
         codes = _codes(caps.get('languages') or caps.get('language'))
@@ -97,18 +106,17 @@ def _catalog() -> tuple:
     return declared, missing, {code: sorted(keys) for code, keys in carriers.items()}
 
 
-#: La fiche qui ne nomme pas UNE langue : `*`, « toutes », que déclarent les modèles multilingues
-#: (`fallback_languages`, `lang_routing`).
-ALL_LANGUAGES = '*'
-
-
 @lru_cache(maxsize=None)
 def language_names(code: str) -> tuple:
     """(nom en français, nom dans la langue elle-même) d'un code de langue — lus de la table CLDR
     que porte Babel (déclarée le 2026-12-25 : la table de Django ne nommait pas 35 des 108 langues
     du catalogue, dont le chinois de base et le maltais). Un code que CLDR ne connaît pas se rend
-    tel quel : rien ne s'invente."""
-    if code == ALL_LANGUAGES:
+    tel quel : rien ne s'invente. Les deux noms prennent une majuscule, comme les choix de langue du
+    compte (`tts.constants.LANGUAGE_CHOICES` : « Polski ») — CLDR les écrit en minuscules.
+    `*` (`model_capabilities.ANY_LANGUAGE`, que déclarent les modèles multilingues) : « Toutes les
+    langues »."""
+    from wama.common.utils.model_capabilities import ANY_LANGUAGE
+    if code == ANY_LANGUAGE:
         return 'Toutes les langues', ''
     from babel import Locale
     from babel.core import UnknownLocaleError
@@ -118,7 +126,7 @@ def language_names(code: str) -> tuple:
         native = Locale.parse(base).get_display_name(base) or ''
     except (UnknownLocaleError, ValueError):
         native = ''
-    return (french[:1].upper() + french[1:]) if french else code, native
+    return (french[:1].upper() + french[1:]) if french else code, native[:1].upper() + native[1:]
 
 
 def _account_languages() -> set:
@@ -178,14 +186,15 @@ def undeclared() -> dict:
     return dict(_catalog()[1].most_common())  # (déclarées, sans langue, porteurs)
 
 
-def entries() -> dict:
+def entries(user=None) -> dict:
     """Une fiche par LANGUE — celles que le catalogue, les selects des apps, le banc ou le choix
     d'un compte nomment.
 
     Depuis la page des langues (2026-12-25) : son nom en français et dans la langue elle-même
     (`language_names`), les modèles qui la déclarent (`model_keys`), le nombre de modèles notés par
-    paire (`pair_models`) et le choix offert au compte (`account`)."""
-    declared, _missing, carriers = _catalog()
+    paire (`pair_models`) et le choix offert au compte (`account`). Les modèles sont ceux que `user`
+    voit (`_catalog`) ; sans compte, ceux d'un visiteur (le registre)."""
+    declared, _missing, carriers = _catalog(user)
     settings = _settings()
     pairs = measured_pairs()
     account = _account_languages()

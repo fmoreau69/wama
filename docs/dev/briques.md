@@ -1013,8 +1013,9 @@ Le pendant des modèles inutilisés pour les librairies (multi-venv, étape 5 �
 
 - **Domicile** : `wama/model_manager/services/internal_quality.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Étage 3 de l'échelle des signaux — la MESURE INTERNE d'un modèle (`WAMA_QUALITE.md §4.1`, ⑧).
-- **API publique** (12) :
+- **API publique** (14) :
   - `scale_name(metric: str, protocol: str) -> str`
+  - `fold_failed_attempts(kept: dict, attempts: dict, failures, measured: dict, kept_items: dict=None) -> dict` — Le `FAILED_ATTEMPTS_KEY` d'une note après une mesure : celui que la note portait (`kept`, la
   - `evaluation_failures(model_keys=None) -> Dict[str, dict]` — `{model_key: {'items', 'failed_items', 'attempts', 'recovered'}}` — ce que les notes de banc
   - `group_family(family: str, group: str) -> str` — La part de `family` restreinte au groupe `group` (`GROUP_SEP`), '' sans l'une ou l'autre.
   - `sole_family(detail: dict) -> str` — La famille qui range TOUS les items d'une ligne, quand elle est la seule — '' sinon.
@@ -2111,7 +2112,7 @@ UNE brique pour tout service externe qui limite son débit : la NOTE de saturati
 
 ### Reprise après une panne passagère d'une source
 
-UNE règle pour reprendre un appel à une source externe : ce qui se reprend (connexion impossible, coupée ou trop lente ; `LocalEntryNotFoundError` du Hub ; HTTP 408, 425, 429, 5xx) et ce qui ne se reprend JAMAIS (401, 403, 404, une faute de la demande) ; des pauses courtes et croissantes (10 s puis 30 s) ou l'attente que la source demande (`Retry-After`, plafonnée) ; la dernière erreur remonte telle quelle. Adoptée par chaque pilote de la route d'installation (`model_installer.retrying`, qui dit l'attente à la mesure), la lecture du Hub de la prospection (une reprise) et la préparation des corpus d'évaluation. Depuis le 2026-12-25 (décision de Fabien) : la REPRISE D'UNE PASSE en fin de passe (`retry_rounds`, tours espacés, au plus le réglage « Échecs passagers : relances automatiques » de la page « Seuils et limites », défaut 3), adoptée par le banc de traduction et par l'ordonnanceur de lot (`batch_plan.retake_failures`) ; et ce que le MODÈLE a répondu n'est jamais une panne, même en HTTP 500 (la boucle coupée par Ollama, `MODEL_ANSWER_SIGNATURES`)
+UNE règle pour reprendre un appel à une source externe : ce qui se reprend (connexion impossible, coupée ou trop lente ; `LocalEntryNotFoundError` du Hub ; HTTP 408, 425, 429, 5xx) et ce qui ne se reprend JAMAIS (401, 403, 404, une faute de la demande) ; des pauses courtes et croissantes (10 s puis 30 s) ou l'attente que la source demande (`Retry-After`, plafonnée) ; la dernière erreur remonte telle quelle. Adoptée par chaque pilote de la route d'installation (`model_installer.retrying`, qui dit l'attente à la mesure), la lecture du Hub de la prospection (une reprise) et la préparation des corpus d'évaluation. Depuis le 2026-12-25 (décision de Fabien) : la REPRISE D'UNE PASSE en fin de passe (`retry_rounds`, tours espacés, au plus le réglage « Échecs passagers : relances automatiques » de la page « Seuils et limites », défaut 3), adoptée par les bancs de traduction et de lecture (OCR) et par l'ordonnanceur de lot (`batch_plan.retake_failures`, échec lu par lancement) ; les échecs gardés se cumulent (`internal_quality.fold_failed_attempts`) ; et ce que le MODÈLE a répondu n'est jamais une panne, même en HTTP 500 (la boucle coupée par Ollama, `MODEL_ANSWER_SIGNATURES`)
 
 - **Domicile** : `wama/common/utils/network_retry.py` · **doc** : [wama/model_manager/PROSPECTION_PIPELINE.md](../../wama/model_manager/PROSPECTION_PIPELINE.md)
 - **Module** : Reprendre un appel à une source externe après une panne PASSAGÈRE — une règle, tous les appelants.
@@ -2713,8 +2714,9 @@ Traduit un texte d'une langue à l'autre : passthrough si source = cible, cache 
 
 - **Domicile** : `wama/common/utils/translator.py` · **doc** : [docs/construction/suivi/ROADMAP.md §10](../construction/suivi/ROADMAP.md)
 - **Module** : TranslatorService (ROADMAP §10.B) — exécute une décision de routing langue ([[lang_routing]]).
-- **API publique** (7) :
+- **API publique** (8) :
   - `refusal_reply(source: str, reply: str) -> bool` — `reply` REFUSE-t-il de traduire `source` ? Vrai quand la réponse s'ouvre sur une excuse ou un
+  - `pair_fallback_said(pair: str, report: dict) -> str` — La phrase qui dit qu'un tirage de traducteur pour `pair` s'est rabattu sur un groupe plus large
   - `drawn_translator(user, report: dict=None, exclude=(), pair: str='') -> str` — Le traducteur d'un appel qui n'en désigne aucun : pour un compte CONNU, le tirage commun de
   - `local_chat(prompt: str, *, temperature, timeout) -> tuple` — La consigne `prompt` traduite par le modèle LOCAL (`LOCAL_MODEL`, Ollama hôte) —
   - `class TranslatorService`

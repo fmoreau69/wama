@@ -571,6 +571,24 @@ class DefaultTranslatorTest(SimpleTestCase):
                 item, ctx, 'translation_model', pair='fr-en'))
         self.assertEqual(('fr-en', 'fr-en'), (launch.call_args.kwargs['item_group'],
                                               service.call_args.kwargs['pair']))
+        # Décision 5 de Fabien (2026-12-25 : « pas en silence ») : a draw of the task that fell back
+        # on the target language is SAID on the card's console — and by the service on every path
+        # (the assistant's tool, the prompt pipeline), its `notice`.
+        fell_back = {'stage': 'internal', 'restriction': 'translation/*-en', 'chosen': 'albert:a'}
+
+        def drawn(user, report=None, **_):
+            report.update(fell_back)
+            return 'albert:a'
+        said.clear()
+        with mock.patch('wama.common.utils.auto_model.launch_model_choice', return_value='auto'), \
+                mock.patch.object(translator, 'drawn_translator', side_effect=drawn):
+            translation_process.translator_for(item, ctx, 'translation_model', pair='fr-en')
+            service = translator.TranslatorService(user=_User())
+            with mock.patch.object(service, '_translate_with',
+                                   return_value={'ok': True, 'text': 'Hi', 'model': 'albert:a'}):
+                out = service.translate('Bonjour', 'fr', 'en')
+        self.assertTrue(any('paire fr-en' in one and 'vers en' in one for one in said), said)
+        self.assertIn('paire fr-en', out.get('notice', ''))
 
     def test_the_translator_of_a_card_waits_for_the_step_that_knows_its_pair(self):
         """2026-12-25 (Fabien : « tout ça est appliqué par cards ? ») : the launch drew the translator

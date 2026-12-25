@@ -52,7 +52,7 @@
        (transcrire, traduire, dire, lire un document…), les <b>apps</b> dont un réglage la propose —
        celles de leurs process compris —, et si un <b>compte</b> peut la choisir pour son contenu
        (réponses de l'assistant, voix).</p>
-    <p>La traduction est <b>notée par paire de langues</b> sur le banc FLORES+&nbsp;: une langue
+    <p>La traduction est <b>notée par paire de langues</b>{% if translation_bench %} sur {{ translation_bench }}{% endif %}&nbsp;: une langue
        qu'une app propose sans aucune paire notée est <b>à mesurer</b>. C'est sur ces notes que WAMA
        choisit le traducteur d'une paire.</p>
     <p>Rien ne se saisit ici&nbsp;: la page se lit à chaque affichage dans le catalogue des modèles,
@@ -71,7 +71,7 @@
     <div class="wama-cat-card" data-id="{{ r.code }}" data-f-usage="{{ r.uses|join:' · ' }}"
          data-f-etat="{{ r.state }}" data-f-tache="{% for t in r.tasks %}{% if not forloop.first %} · {% endif %}{{ t.label }}{% endfor %}"
          data-s-name="{{ r.name }}" data-s-models="{{ r.models }}" data-s-pairs="{{ r.pairs|length }}" data-s-code="{{ r.code }}"
-         data-f-text="{{ r.code }} {{ r.name }} {{ r.native_name }}{% for t in r.tasks %} {{ t.label }}{% endfor %}{% for k in r.model_keys %} {{ k }}{% endfor %}{% for s in r.settings %} {{ s.app }} {{ s.app_label }} {{ s.setting }}{% endfor %}{% for p in r.pairs %} {{ p.pair }}{% endfor %}">
+         data-f-text="{{ r.code }} {{ r.name }} {{ r.native_name }}{% for t in r.tasks %} {{ t.label }}{% endfor %} {{ r.search_models }}{% for s in r.settings %} {{ s.app }} {{ s.app_label }} {{ s.setting }}{% endfor %}{% for p in r.pairs %} {{ p.pair }}{% endfor %}">
       <h4>{{ r.name }}{% if r.native_name and r.native_name|lower != r.name|lower %}<span class="lg-native">{{ r.native_name }}</span>{% endif %}
         <span class="wama-cat-badge lg-code">{{ r.code }}</span>
         {% if r.to_measure %}<span class="wama-cat-badge lg-todo">À mesurer</span>{% elif r.pairs %}<span class="wama-cat-badge lg-scored">Traduction notée</span>{% endif %}

@@ -93,6 +93,20 @@ def _draws(user) -> bool:
     return user is None or bool(getattr(user, 'is_authenticated', False))
 
 
+def pair_fallback_said(pair: str, report: dict) -> str:
+    """La phrase qui dit qu'un tirage de traducteur pour `pair` s'est rabattu sur un groupe plus large
+    (`auto_model.group_fallback_said`), '' sinon — et le repli CONSIGNÉ au journal de l'instance
+    (`logger.info`), une ligne par tirage qui se rabat : la décision 5 de Fabien (2026-12-25) le veut
+    dit ET consigné."""
+    if not pair or not report:
+        return ''
+    from wama.common.utils.auto_model import group_fallback_said
+    said = group_fallback_said(pair, report)
+    if said:
+        logger.info('[translator] %s', said)
+    return said
+
+
 def drawn_translator(user, report: dict = None, exclude=(), pair: str = '') -> str:
     """Le traducteur d'un appel qui n'en désigne aucun : pour un compte CONNU, le tirage commun de
     la tâche `translation` (`llm_utils.drawn_llm`, distants que son profil ouvre au tirage
@@ -156,6 +170,10 @@ class TranslatorService:
         #: paire, comme avant.
         self._drawn = not chosen
         self._pair_models = {}
+        #: Ce que le tirage d'une paire a DIT : `{paire: phrase}` quand trop peu de traducteurs sont
+        #: notés sur la paire et que le tirage a classé sur un groupe plus large (décision 5 de Fabien,
+        #: 2026-12-25 : « pas en silence ») — rendu par `translate` (`notice`).
+        self.draw_notices = {}
         self.user = user
         # Un nom Ollama nu (`translategemma:12b`, la forme d'avant) reste accepté.
         self._model = catalog_key(chosen, 'ollama') if chosen else ''
@@ -182,8 +200,12 @@ class TranslatorService:
         service."""
         if pair not in self._pair_models:
             from wama.common.utils.model_keys import catalog_key
+            heard = {}
             self._pair_models[pair] = catalog_key(
-                drawn_translator(self.user, **({'pair': pair} if pair else {})), 'ollama')
+                drawn_translator(self.user, report=heard, **({'pair': pair} if pair else {})), 'ollama')
+            said = pair_fallback_said(pair, heard)
+            if said:
+                self.draw_notices[pair] = said
         return self._pair_models[pair]
 
     # ── public ───────────────────────────────────────────────────────────────
@@ -218,7 +240,8 @@ class TranslatorService:
             if res['ok']:
                 if self._drawn:
                     self._pair_models[pair] = key   # le traducteur qui a répondu sert la suite
-                return {**res, 'relays': relays}
+                notice = self.draw_notices.get(pair) if self._drawn else ''
+                return {**res, 'relays': relays, **({'notice': notice} if notice else {})}
             relays.append({'model': key, 'error': res.get('error') or 'réponse vide'})
             self.relays.append(relays[-1])
             raise RuntimeError(relays[-1]['error'])

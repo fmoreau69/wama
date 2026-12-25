@@ -262,9 +262,10 @@ LIMITS = {limit.key: limit for limit in (
     Limit(FAILED_RETRIES, "Échecs passagers : relances automatiques en fin de passe", 'relances',
           "Un élément tombé sur une panne passagère — fournisseur saturé ou injoignable, délai "
           "dépassé — est relancé à la fin de la passe (bancs d'évaluation, cards d'un lot), au plus "
-          "ce nombre de fois, à quelques minutes d'intervalle. Ce que le modèle a rendu (un refus, "
-          "une boucle) n'est jamais relancé. Ce qui échoue encore est dit à la fin de la passe. "
-          "0 = aucune relance.",
+          "ce nombre de fois (un banc attend quelques minutes entre deux tours ; une card de lot "
+          "repart à son tour dans la file). Ce que le modèle a rendu (un refus, une boucle) et une "
+          "card arrêtée ne sont jamais relancés. Ce qui échoue encore, et ce que les relances ont "
+          "rattrapé, est dit à la fin de la passe. 0 = aucune relance.",
           setting='WAMA_FAILED_RETRIES', erases=False, maximum=10, instance=True,
           section='processing'),
     # 2026-12-23, décision de Fabien (`WAMA_COLLABORATION §4.8`, règle 3) : le délai de réponse à
