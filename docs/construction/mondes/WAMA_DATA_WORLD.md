@@ -5299,12 +5299,16 @@ Mermaid / script du pipeline (§9bis.3) reste une intention.
   **Mesuré sur 120 s d'ECG réel** (1 kHz), une copie décalée de 3 s et dérivant de 0,2 % : recalée par
   tranche, l'écart maximal est de 18 ms, tout entier HORS des paires (la première impulsion trouvée est à
   5,7 s du début) ; d'un bloc, 124 ms.
-  ⚠ **Défaut mesuré de `pulse_detection`, non corrigé** : son seuil par défaut (0,4 × l'amplitude du
-  signal, 1ᵉʳ au 99ᵉ centile) monte avec la DÉRIVE de la ligne de base. Sur quatre minutes de ce même
-  ECG : 67 et 71 battements là où le signal est calme, 17 et 9 là où il dérive (69 et 71 attendus, trouvés
-  à 0,2). `gaps` le laisse deviner (7 et 3), sans le dire. ⏳ Juger l'amplitude sur des fenêtres courtes,
-  ou sur les proéminences elles-mêmes ; à mesurer sur les entrées des Médias qui l'emploient, et contre
-  les intervalles RR déjà calculés dans la base (`ECG_processed`).
+  ✅ **`pulse_detection` ne perd plus les battements quand la ligne de base dérive** (le même jour) : son
+  seuil se déduisait de l'amplitude du signal entier, que la dérive élargit. Il se lit désormais des pics
+  eux-mêmes — la moitié de la proéminence d'une impulsion TYPIQUE (`core/pulses._typical_prominence` : le
+  plus fort pic de chaque fenêtre de dix intervalles minimaux, au 75ᵉ centile). Mesuré contre les
+  intervalles RR de la base réelle (`ECG_processed`, 34 min, 2 299 battements) : manqués 849 → 48, en trop
+  82 → 123 (des ondes T ; à 0,4 s d'intervalle minimal : 50 et 37). Plusieurs règles comparées,
+  aussi sur des signaux construits (marche, amplitude divisée par deux, impulsions rares dans du bruit,
+  respiration) : c'est la seule famille qui les tient tous. ⚠ Une respiration BRUITÉE demande son intervalle minimal
+  (2 s, pas 0,25) : au réglage par défaut elle rend des pics en trop. Le défaut de `prominence_ratio`
+  passe de 0,4 à 0,5 : il ne mesure plus la même chose.
 - **2026-12-24** — **le manifeste et les bases connectées** : brouillon tiré d'une connexion et écart
   d'un ensemble de bases (`draft`, `verify_lots`), types des flux à l'inventaire, attributs du
   participant lus dans un `.trip` → §13.20. Gardes : `tests_dataset.ConnectedCorpusTest`,

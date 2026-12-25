@@ -5,6 +5,7 @@ Le signal de test imite un ECG : une onde R fine et haute à chaque battement, u
 et plus large 0,3 s après — c'est elle qu'une détection naïve compterait comme un second battement.
 """
 import math
+import random
 import unittest
 
 from wama.common.catalog.data_types import DataType, TypedFrame
@@ -38,6 +39,25 @@ class PulseDetectionTest(unittest.TestCase):
         self.assertIsNone(found['pulses'][0]['interval'])
         self.assertAlmostEqual(75.0, found['pulses'][3]['rate'], places=0)
         self.assertEqual((0, 0), (found['irregular'], found['gaps']))
+
+    def test_what_is_not_a_beat_never_moves_the_threshold(self):
+        """Until 2026-12-25 the threshold came from the amplitude of the whole signal : a drifting
+        baseline raised it above the beats (849 missed out of 2 299 on a real ECG)."""
+        beats = [0.5 + 0.8 * k for k in range(36)]
+        times, clean = _ecg(beats, 30)
+        rare = [2.0 + 5 * k for k in range(6)]
+        noise = random.Random(3)
+        cases = {
+            'drift': (beats, [v + 4 * math.sin(2 * math.pi * 0.08 * t) for t, v in zip(times, clean)]),
+            'step': (beats, [v + 5 * (t > 11.05) for t, v in zip(times, clean)]),
+            'half the height from 15 s': (beats, [v * (1 if t < 15 else 0.5) for t, v in zip(times, clean)]),
+            'rare pulses in noise': (rare, [v + noise.gauss(0, 0.03) for v in _ecg(rare, 30, t_wave=0)[1]]),
+        }
+        for name, (expected, values) in cases.items():
+            with self.subTest(name):
+                found = [p['time'] for p in detect_pulses(times, values)['pulses']]
+                self.assertEqual(len(expected), len(found))
+                self.assertLess(max(abs(a - b) for a, b in zip(expected, found)), 0.02)
 
     def test_a_missed_beat_is_flagged_never_added(self):
         beats = [0.5 + 0.8 * k for k in range(12)]

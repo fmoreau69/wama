@@ -68,7 +68,7 @@
       {
         "choices": null,
         "default": 0.0,
-        "description": "Proéminence minimale d'un pic, dans l'unité du signal ; 0 : déduite de l'amplitude du signal (réglage suivant).",
+        "description": "Proéminence minimale d'un pic, dans l'unité du signal ; 0 : déduite des pics eux-mêmes (réglage suivant).",
         "key": "prominence",
         "label": "Proéminence",
         "max": null,
@@ -78,8 +78,8 @@
       },
       {
         "choices": null,
-        "default": 0.4,
-        "description": "Sans proéminence donnée : la part de l'amplitude du signal (1ᵉʳ au 99ᵉ centile) qu'un pic doit dépasser.",
+        "default": 0.5,
+        "description": "Sans proéminence donnée : la part de la proéminence d'une impulsion typique du signal qu'un pic doit atteindre. Une ligne de base qui dérive n'y change rien.",
         "key": "prominence_ratio",
         "label": "Proéminence relative",
         "max": 1.0,

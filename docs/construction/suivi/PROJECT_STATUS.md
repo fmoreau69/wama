@@ -35206,12 +35206,14 @@ non relancées, hors demande. Anonymizer #6857 et #6858 : toujours à rejouer, w
   scénario tué sont listées au rapport (0 témoin prouvé, 62 à juger), rien n'est effacé (`WAMA_VERIFICATION §3`).
 - `647a939da` nature d'un signal déclarée au manifeste, type déclaré confronté à la base (`WAMA_DATA_WORLD §11.8bis` point 2).
 - `b23c1bb99` recaler un flux (`pulse_retime`), joindre des segments (juxtaposer, concaténer, raccorder) (§11.8bis point 5, D12).
-- 🔚 **Sans décision** : seuil de `pulse_detection` sur une ligne de base qui dérive (mesuré, Journal du 25/12) ; filtres à
+- ✅ Le même jour, ensuite : la fin de campagne EFFACE les lignes prouvées témoins (accord de Fabien ; `remove_proven_witnesses`),
+  et `pulse_detection` tient la dérive de la ligne de base (Journal du 25/12).
+- 🔚 **Sans décision** : filtres à
   choix multiple de la file, qui liront relevés et natures ; RAM dans l'admission ; fonctions du Lab `cpu_bound` hors de la
   porte ; attente d'une place dite sur la card ; voie pour qu'un monde déclare un outil d'assistant.
 - 🔚 **Non vérifié** : la facette « Signal » au navigateur (aucun jeu ne déclare encore de nature) ; le relevé de fond de
   bout en bout sur WAMA relancé.
-- ⏳ **Fabien** : effacer d'office, en fin de campagne, les seules lignes prouvées témoins ; que faire des 62 autres.
+- ⏳ **Fabien** : que faire des lignes « à juger » du compte de test (65 le 25/12, dont 23 lots vides du Reader).
 - Rouge d'une autre session : `tests_identifier_language` (1304 > 1302), deux noms neufs de `tests_auto_model.py`.
 
 ## §PALIER — 2026-12-25 (nuit), « ORDONNANCEUR DE LOT : LA CARD ET L'APERÇU « PENDANT » REVÉRIFIÉS APRÈS LE RESTE DE LA MARCHE 6 ; MARCHE 7, VOIE (a) DÉCIDÉE » — 🔚 où la card source garde ses listes : décision de Fabien demandée

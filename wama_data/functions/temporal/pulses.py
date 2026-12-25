@@ -34,7 +34,7 @@ def _frame(rows: list, columns: list, meta: dict) -> TypedFrame:
 
 
 def pulse_detection(signal: TypedFrame, column: str = 'value', min_interval_s: float = 0.25,
-                    prominence: float = 0.0, prominence_ratio: float = 0.4,
+                    prominence: float = 0.0, prominence_ratio: float = 0.5,
                     polarity: str = 'positive', irregularity: float = 0.25,
                     correction: float = 1.5) -> TypedFrame:
     """Les impulsions d'un signal → des événements `pulse` (un par pic)."""
@@ -123,11 +123,12 @@ register(FunctionSpec(
                   label='Intervalle minimal'),
         ParamSpec('prominence', 'float', 0.0, min=0.0,
                   description="Proéminence minimale d'un pic, dans l'unité du signal ; 0 : déduite "
-                              "de l'amplitude du signal (réglage suivant).",
+                              "des pics eux-mêmes (réglage suivant).",
                   label='Proéminence'),
-        ParamSpec('prominence_ratio', 'float', 0.4, min=0.0, max=1.0,
-                  description="Sans proéminence donnée : la part de l'amplitude du signal (1ᵉʳ au "
-                              "99ᵉ centile) qu'un pic doit dépasser.",
+        ParamSpec('prominence_ratio', 'float', 0.5, min=0.0, max=1.0,
+                  description="Sans proéminence donnée : la part de la proéminence d'une impulsion "
+                              "typique du signal qu'un pic doit atteindre. Une ligne de base qui "
+                              "dérive n'y change rien.",
                   label='Proéminence relative'),
         ParamSpec('polarity', 'enum', 'positive',
                   choices=[(v, POLARITY_NAMES.get(v, v)) for v in POLARITIES],

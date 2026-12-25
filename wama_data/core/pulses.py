@@ -50,6 +50,11 @@ POLARITY_NAMES = {'positive': 'Vers le haut', 'negative': 'Vers le bas'}
 TIME_MAP = "linéaire entre deux impulsions appariées ; au-delà des extrêmes, le décalage du bord"
 #: Le nombre d'intervalles PRÉCÉDENTS dont la médiane sert d'intervalle attendu.
 LOCAL_SPAN = 8
+#: La proéminence TYPIQUE d'une impulsion, quand aucune n'est donnée : le plus fort pic de chaque fenêtre
+#: de `TYPICAL_WINDOW` intervalles minimaux, et de ces plus forts le quantile `TYPICAL_QUANTILE` (il
+#: laisse un quart des fenêtres aux artefacts ; un quart AVEC des impulsions suffit).
+TYPICAL_WINDOW = 10
+TYPICAL_QUANTILE = 0.75
 #: Le média qu'une piste de vitesse RECALE sur l'autre : celui de la suite `other` (il suit la
 #: référence), ou celui de la référence (il suit l'autre).
 RETIMED = ('other', 'reference')
@@ -90,16 +95,29 @@ def _quantile(values: Sequence[float], q: float) -> float:
     return kept[lo] + (kept[hi] - kept[lo]) * (pos - lo)
 
 
+def _typical_prominence(times: Sequence[float], prominences: Sequence[float], window_s: float) -> float:
+    """La proéminence d'une impulsion typique, lue des pics eux-mêmes (2026-12-25).
+
+    Le seuil se déduisait de l'AMPLITUDE du signal entier (1ᵉʳ au 99ᵉ centile) : une ligne de base qui
+    dérive l'élargit, et il passait au-dessus des battements. Mesuré sur 34 min d'ECG réel aux battements
+    connus : 849 manqués sur 2 299. La proéminence, elle, est locale : la dérive ne la change pas."""
+    strongest = {}
+    for t, prominence in zip(times, prominences):
+        rank = int((t - times[0]) // window_s) if window_s > 0 else 0
+        strongest[rank] = max(strongest.get(rank, 0.0), prominence)
+    return _quantile(list(strongest.values()), TYPICAL_QUANTILE) if strongest else 0.0
+
+
 def detect_pulses(times: Sequence, values: Sequence, *, min_interval_s: float = 0.25,
-                  prominence: Optional[float] = None, prominence_ratio: float = 0.4,
+                  prominence: Optional[float] = None, prominence_ratio: float = 0.5,
                   polarity: str = 'positive', irregularity: float = 0.25,
                   correction: float = 1.5) -> dict:
     """Les impulsions de `values` (échantillonné aux instants `times`, s, dans l'ordre).
 
     Un pic est un maximum local (le premier d'un plateau) dont la PROÉMINENCE — sa hauteur au-dessus
     du plus haut des deux creux qui l'entourent, cherchés jusqu'à `min_interval_s` de part et
-    d'autre — atteint `prominence` (dans l'unité du signal), sinon `prominence_ratio` × l'amplitude
-    robuste du signal (1ᵉʳ au 99ᵉ centile). Deux pics plus proches que `min_interval_s` : le plus
+    d'autre — atteint `prominence` (dans l'unité du signal), sinon `prominence_ratio` × celle d'une
+    impulsion typique du signal (`_typical_prominence`). Deux pics plus proches que `min_interval_s` : le plus
     proéminent reste. Un échantillon absent ou non numérique est ignoré, jamais comblé.
 
     Pour chaque impulsion : `interval` (s depuis la précédente, None pour la première), `rate`
@@ -122,12 +140,6 @@ def detect_pulses(times: Sequence, values: Sequence, *, min_interval_s: float = 
         return out
     ts = [p[0] for p in pairs]
     vs = [p[1] for p in pairs]
-    if prominence is None:
-        amplitude = _quantile(vs, 0.99) - _quantile(vs, 0.01)
-        threshold = max(0.0, float(prominence_ratio)) * amplitude
-    else:
-        threshold = max(0.0, float(prominence))
-    out['threshold'] = threshold
     span = max(0.0, float(min_interval_s))
 
     candidates = []
@@ -149,11 +161,20 @@ def detect_pulses(times: Sequence, values: Sequence, *, min_interval_s: float = 
                     right = min(right, vs[k])
                     k += 1
                 prom = vs[i] - max(left, right)
-                if prom > 0 and prom >= threshold:
+                if prom > 0:
                     candidates.append((i, prom))
             i = j + 1
         else:
             i += 1
+
+    if prominence is None:
+        typical = _typical_prominence([ts[idx] for idx, _p in candidates], [p for _i, p in candidates],
+                                      TYPICAL_WINDOW * span)
+        threshold = max(0.0, float(prominence_ratio)) * typical
+    else:
+        threshold = max(0.0, float(prominence))
+    out['threshold'] = threshold
+    candidates = [(idx, prom) for idx, prom in candidates if prom >= threshold]
 
     # La distance minimale : du plus proéminent au moins proéminent, un pic trop proche d'un pic
     # gardé part.
