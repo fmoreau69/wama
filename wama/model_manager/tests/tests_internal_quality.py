@@ -198,6 +198,14 @@ class RememberedVerdictTest(SimpleTestCase):
         self.assertEqual(1, judge.call_count)
         self.assertTrue(_remembered_verdict(rows[:2], judge))
         self.assertEqual(2, judge.call_count, 'other items : judged again')
+        # Another setting of the judge : the verdicts kept before are not read again.
+        with mock.patch('wama_data.functions.uncertainty.resampling.SCREEN_SIGMAS', 9.0):
+            self.assertTrue(_remembered_verdict(rows, judge))
+        self.assertEqual(3, judge.call_count)
+        # No cache to reach : the verdict is computed, every time.
+        with mock.patch('django.core.cache.cache.get', side_effect=OSError('no cache')):
+            self.assertTrue(_remembered_verdict(rows, judge))
+        self.assertEqual(4, judge.call_count)
 
 
 class InternalStageInSelectionTest(TestCase):
@@ -407,6 +415,32 @@ class InternalStageInSelectionTest(TestCase):
                                                     common=True), 'alike on the 10 common items')
         self.assertNotIn(pair, indistinguishable_pairs(lot[:2], 'lpips', 'bicubic_x4_v1', 'lower',
                                                        common=True), 'apart on their 19')
+        # Second reading (2026-12-25) : two models of the SAME population in a group compared on its
+        # common items are judged on those items too, not on their whole population.
+        self._population(4, 'enhancer:twin', noise_b + [9] * 9, 'div2k_whole_again')
+        twin = frozenset({'enhancer:big', 'enhancer:twin'})
+        self.assertIn(twin, indistinguishable_pairs(['enhancer:big', 'enhancer:twin', 'enhancer:mid'],
+                                                    'lpips', 'bicubic_x4_v1', 'lower', common=True))
+        self.assertNotIn(twin, indistinguishable_pairs(['enhancer:big', 'enhancer:twin'], 'lpips',
+                                                       'bicubic_x4_v1', 'lower', common=True))
+
+    def test_the_specialist_stays_in_the_common_items_when_the_lot_is_ranked(self):
+        """Second reading (2026-12-25) : the models whose task carries the family asked (the
+        translator for the translation note) leave the common items LAST when the draw RANKS the lot,
+        as they do when a generalist is admitted beside them."""
+        from types import SimpleNamespace
+
+        from wama.model_manager.services.model_selector import _internal_values
+        self._population(1, 'enhancer:gen1', [3] * 20, 'div2k_whole')
+        self._population(2, 'enhancer:gen2', [4] * 20, 'div2k_whole_b')
+        self._population(3, 'enhancer:other', [5] * 10, 'div2k_b', first=10)
+        self._population(4, 'enhancer:spec', [1] * 10, 'div2k_a')
+        batch = [SimpleNamespace(model_key=f'enhancer:{k}', capabilities={'task': task})
+                 for k, task in (('gen1', 'text-generation'), ('gen2', 'text-generation'),
+                                 ('other', 'text-generation'), ('spec', 'translation'))]
+        internal = _internal_values(batch, family='translation')[0]
+        self.assertIn(id(batch[3]), internal, 'the translator is ranked with the generalists')
+        self.assertNotIn(id(batch[2]), internal, 'the generalist that meets it on nothing leaves')
 
     def _family_row(self, object_id, model_key, errors_per_item):
         """A bench row whose items are ranged by FAMILY (`internal_quality.FAMILIES_KEY`) : items

@@ -26,8 +26,8 @@ LES RÈGLES D'UNE ÉCHELLE (celles de `benchmark_sync`, reprises telles quelles)
     de taux — 3 mots ne pèsent pas autant que 3 000 ;
   • une POPULATION : deux modèles ne se comparent que mesurés sur les MÊMES références ; le rang
     ne se lit qu'à l'intérieur de ce groupe, et seulement s'il compte plusieurs modèles — au tirage,
-    deux lignes de banc d'un même jeu déclaré se comparent sur leurs items COMMUNS (2026-12-24,
-    `internal_scores(common=True)`) ;
+    deux lignes de banc qui déclarent le même espace d'items (jeu et juge, `ITEM_SPACE_KEY`) se
+    comparent sur leurs items COMMUNS (2026-12-24, `internal_scores(common=True)`) ;
   • l'ACCUMULATION se dit (éléments, références, mots) : une note sur trois phrases est une
     anecdote, et c'est au lecteur de le voir, pas à un seuil inventé ici de le cacher.
 Les résultats EXTERNES (`external:…`, port `work_result`) sont mesurables mais n'ont pas de note :
@@ -299,7 +299,7 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None,
             add(r.model_key, r.metric, r.protocol, r.direction, part_family, reference, errors,
                 length, detail, [seen])
 
-    # Les lignes d'un même jeu : sur leurs items communs ; un modèle qui ne les recoupe pas assez
+    # Les lignes d'un même espace déclaré : sur leurs items communs ; un modèle qui ne les recoupe pas assez
     # garde ses parts entières, comme sans `common`.
     for (metric, protocol, direction, part_family, space), members in spaced.items():
         kept, names = common_items({k: m['items'] for k, m in members.items()}, anchors)
@@ -509,8 +509,8 @@ def indistinguishable_pairs(model_keys: Iterable[str], metric: str, protocol: st
     (`wama_data.functions.uncertainty`) ; un intervalle qui contient 0 dit « même qualité ». Une
     paire ne se juge que sur ses items COMMUNS, et seulement s'ils sont exactement les mêmes des
     deux côtés (la règle de population d'`internal_scores`) — sinon elle n'est pas dite égale.
-    `common` (2026-12-24, la comparaison sur les items communs d'un même jeu) : deux populations
-    différentes du même espace d'items se jugent sur les items que TOUS les modèles de `model_keys`
+    `common` (2026-12-24, la comparaison sur les items communs d'un même espace déclaré) : les lignes
+    d'un espace d'items — population différente ou non — se jugent sur les items que TOUS les modèles de `model_keys`
     partagent — ceux sur lesquels `internal_scores(common=True)` a calculé leur rang (revérification à
     neuf du 2026-12-25 : jugée sur les items de la seule paire, l'égalité ne parlait pas des mêmes
     phrases que le classement) —, au moins `MIN_PAIRED_ITEMS`."""
@@ -518,7 +518,7 @@ def indistinguishable_pairs(model_keys: Iterable[str], metric: str, protocol: st
 
     keys = list(model_keys)
     measures = item_measures(keys, metric, protocol, direction, family, common=common)
-    spaced = [{i for i in measures.get(k) or {} if str(i[0]).startswith(SPACE_TAG)} for k in keys]
+    spaced = [{i for i in measures[k] if str(i[0]).startswith(SPACE_TAG)} for k in keys if measures.get(k)]
     everyone = set.intersection(*spaced) if common and spaced else set()
     pairs = set()
     for position, key_a in enumerate(keys):
@@ -527,10 +527,15 @@ def indistinguishable_pairs(model_keys: Iterable[str], metric: str, protocol: st
             if not items_a:
                 continue
             shared = set(items_a)
-            if shared != set(items_b):
+            # Une ligne qui déclare son espace se juge sur les items du RANG — même quand la paire a
+            # la même population (relecture à neuf du 2026-12-25 : deux généralistes complets et un
+            # traducteur à 8 paires, classés sur 8 paires, se disaient égaux sur 28).
+            if common and any(str(i[0]).startswith(SPACE_TAG) for i in shared):
                 shared = everyone
-                if not common or len(shared) < MIN_PAIRED_ITEMS:
+                if len(shared) < MIN_PAIRED_ITEMS:
                     continue
+            elif shared != set(items_b):
+                continue
             rows = [(*items_a[item], *items_b[item]) for item in sorted(shared)]
             if _remembered_verdict(rows, indistinguishable):
                 pairs.add(frozenset((key_a, key_b)))
@@ -548,7 +553,10 @@ def _remembered_verdict(rows, judge) -> bool:
     phrases coûtait plusieurs secondes par paire). Une mesure qui change change l'empreinte : rien de
     périmé n'est relu. Sans cache joignable, le verdict se calcule."""
     import hashlib
-    key = 'iq:tie:' + hashlib.sha256(repr(rows).encode('utf-8')).hexdigest()
+    from wama_data.functions.uncertainty.resampling import judge_signature
+    # Le juge fait partie de la clé (relecture à neuf : un réglage du bootstrap changé ne relit pas
+    # les verdicts d'avant).
+    key = 'iq:tie:' + hashlib.sha256(repr((judge_signature(), rows)).encode('utf-8')).hexdigest()
     try:
         from django.core.cache import cache
         known = cache.get(key)

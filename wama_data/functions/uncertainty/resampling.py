@@ -59,9 +59,20 @@ def paired_rate_difference(items: Iterable[Sequence[float]], *, draws: int = BOO
 #: duquel l'intervalle du bootstrap ne peut pas contenir 0 : la différence se dit sans tirer
 #: (2026-12-25, revérification du tirage de traduction : 1 000 tirages sur des dizaines de milliers de
 #: phrases coûtaient plusieurs secondes PAR PAIRE de modèles, à chaque tirage). La marge est huit fois
-#: l'erreur type quand l'intervalle à 95 % en vaut environ deux : le verdict ne change pas ; seuls les
+#: l'erreur type quand l'intervalle à 95 % en vaut environ deux : sur assez d'items, le verdict est
+#: celui du bootstrap (vérifié sur des cas tirés au hasard, longueurs inégales comprises) ; seuls les
 #: écarts proches, ceux qui comptent, passent par le bootstrap.
 SCREEN_SIGMAS = 8.0
+#: Nombre d'items en deçà duquel le filtre ne s'applique pas : l'approximation linéaire sous-estime
+#: l'erreur type sur peu d'items de longueurs inégales (relecture à neuf du 2026-12-25 : deux items,
+#: 1 et 1 000 caractères, filtrés « distincts » à 45 erreurs types quand le bootstrap les dit égaux).
+SCREEN_MIN_ITEMS = 30
+
+
+def judge_signature() -> str:
+    """Ce qui fait le verdict de `indistinguishable` au-delà des items : tirages, niveau, filtre —
+    la clé sous laquelle un verdict gardé reste valable (`internal_quality._remembered_verdict`)."""
+    return f'{BOOTSTRAP_DRAWS}|{BOOTSTRAP_LEVEL}|{SCREEN_SIGMAS}|{SCREEN_MIN_ITEMS}'
 
 
 def _linear_difference(rows) -> Tuple[float, float]:
@@ -82,13 +93,15 @@ def _linear_difference(rows) -> Tuple[float, float]:
 def indistinguishable(items: Iterable[Sequence[float]], **options) -> bool:
     """Deux taux mesurés sur les mêmes items sont-ils INDISCERNABLES — l'intervalle apparié de leur
     différence contient-il 0 ? Faux sans item mesurable : ce qu'on n'a pas mesuré ne se dit pas égal.
-    Un écart de plus de `SCREEN_SIGMAS` erreurs types se dit sans tirer."""
+    Un écart de plus de `SCREEN_SIGMAS` erreurs types, sur `SCREEN_MIN_ITEMS` items au moins, se dit
+    sans tirer."""
     rows = [tuple(float(v or 0) for v in item) for item in items]
     rows = [r for r in rows if r[1] > 0 and r[3] > 0]
     if not rows:
         return False
-    difference, error = _linear_difference(rows)
-    if abs(difference) > SCREEN_SIGMAS * error:
-        return False
+    if len(rows) >= SCREEN_MIN_ITEMS:
+        difference, error = _linear_difference(rows)
+        if abs(difference) > SCREEN_SIGMAS * error:
+            return False
     interval = paired_rate_difference(rows, **options)
     return interval is not None and interval[0] <= 0.0 <= interval[1]

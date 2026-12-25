@@ -802,6 +802,14 @@ class TranslationBenchTest(TestCase):
             self.assertEqual(one_pass.hexdigest(), second.reference_sha256,
                              'the declared order : the digest of the same sentences measured in one pass')
             self.assertEqual(['en-fr', 'fr-en'], bench.translation_pairs_in_common('tr_set'))
+            # Sentences carried from a note judged by ANOTHER judge : the note declares no space (it
+            # is no longer compared on common sentences), and nothing it carried is lost.
+            other = dict(second.detail, **{ITEM_SPACE_KEY: 'tr_corpus|flores_jsonl:sacrebleu:version:0.1'})
+            ResultEvaluation.objects.filter(pk=second.pk).update(detail=other)
+            bench._bench_translation(entry, self.reference, record=True, pairs=['fr-en'])
+            third = row()
+            self.assertNotIn(ITEM_SPACE_KEY, third.detail)
+            self.assertEqual(4, third.detail['sentences'], 'the en-fr sentences stay')
             # A recorded note is made of WHOLE pairs : a sample is refused, with or without pairs.
             for asked in ({'pairs': ['fr-en']}, {}):
                 with self.assertRaisesRegex(ValueError, 'limit'):

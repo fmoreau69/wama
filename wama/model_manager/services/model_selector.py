@@ -197,6 +197,22 @@ def is_loaded(model, residents: set) -> bool:
     return bool(getattr(model, 'is_loaded', False)) or getattr(model, 'model_key', None) in residents
 
 
+def _family_anchors(keyed: dict, family) -> list:
+    """Parmi les clés de `keyed` (clé → modèles), celles dont la tâche PRINCIPALE déclare `family`
+    pour sa note (`measures.task_family`) : les modèles que la comparaison sur les items communs
+    garde en dernier. Vide sans famille."""
+    if not family:
+        return []
+    from wama.common.catalog.measures import task_family
+    from ..models import canonical_task
+
+    def own(m):
+        caps = getattr(m, 'capabilities', None) or {}
+        return canonical_task(str(caps.get('task') or '').strip().lower())
+
+    return [k for k, ms in keyed.items() if any(task_family([own(m)]) == family for m in ms)]
+
+
 def _internal_values(batch, requires=None, family=None, usage=None) -> tuple:
     """Étage MESURE INTERNE — `({id(m): valeur}, paires indiscernables, sens, restriction)` : la valeur (plus
     haut = mieux) des modèles du lot mesurés par WAMA sur la MÊME échelle et le MÊME jeu de
@@ -241,7 +257,12 @@ def _internal_values(batch, requires=None, family=None, usage=None) -> tuple:
         from .internal_quality import internal_scores, usage_tag
         # Sur les items COMMUNS d'un même jeu (2026-12-24, décision de Fabien : « comparaison sur
         # les phrases communes ») : une note de 28 paires se compare à une de 2 sur leurs 2 paires.
-        scores = internal_scores(list(keyed), family=family or '', usage=usage or '', common=True)
+        # Les modèles dont la tâche porte la famille demandée (`measures.TASK_FAMILIES` : le traducteur
+        # pour la note de traduction) sortent en DERNIER des items communs — au classement comme à
+        # l'admission (`_measured_alongside`, relecture à neuf du 2026-12-25).
+        anchors = _family_anchors(keyed, family)
+        scores = internal_scores(list(keyed), family=family or '', usage=usage or '', common=True,
+                                 anchors=anchors)
     except Exception:
         logger.debug('[model_selector] mesures internes illisibles', exc_info=True)
         return {}, set(), '', ''
@@ -1463,7 +1484,7 @@ def _measured_alongside(keys, principal_keys, family: str = '') -> set:
     `internal_quality.internal_scores`) qu'au moins un modèle de `principal_keys`. Seules comptent
     la ligne entière et la part de la famille du tirage : une ligne d'une SEULE famille (le banc du
     code) ne fait pas entrer un modèle dans les tirages des autres (décision B1, revérification du
-    2026-12-21). Deux lignes de banc d'un même jeu comptent sur leurs items COMMUNS (2026-12-24,
+    2026-12-21). Deux lignes de banc d'un même espace déclaré comptent sur leurs items COMMUNS (2026-12-24,
     `internal_scores(common=True)`) : une note FLORES+ de 28 paires est mesurée aux côtés d'une de 2."""
     if not keys or not principal_keys:
         return set()

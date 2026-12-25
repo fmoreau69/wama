@@ -55,14 +55,18 @@ class ScreenBeforeTheBootstrapTest(SimpleTestCase):
 
         from wama_data.functions.uncertainty import resampling
         rng = random.Random(7)
-        for case in range(40):
-            n = rng.choice([8, 30, 200])
+        for case in range(60):
+            n = rng.choice([2, 3, 8, 30, 200])
             shift = rng.choice([0, 0.5, 2, 5, 20])
-            a = [rng.uniform(0, 60) for _ in range(n)]
-            b = [max(0.0, x + shift + rng.uniform(-10, 10)) for x in a]
-            items = _items(a, b)
+            lengths = [rng.choice([1, 10, 100, 1000]) for _ in range(n)]
+            a = [rng.uniform(0, 0.6) * length for length in lengths]
+            b = [max(0.0, x + (shift + rng.uniform(-10, 10)) * length / 100) for x, length in zip(a, lengths)]
+            items = [(e_a, length, e_b, length) for e_a, e_b, length in zip(a, b, lengths)]
             low, high = paired_rate_difference(items)
             self.assertEqual(low <= 0.0 <= high, indistinguishable(items), f'case {case}')
+        # Second reading (2026-12-25) : two items of very unequal lengths, tied for the bootstrap —
+        # the linear error is far too small there, so the screen waits for enough items.
+        self.assertTrue(indistinguishable([(0, 1, 1, 1), (100, 1000, 0, 1000)]))
         far = _items([2.0] * 300, [60.0 + (k % 7) for k in range(300)])
         with mock.patch.object(resampling, 'paired_rate_difference') as bootstrap:
             self.assertFalse(resampling.indistinguishable(far))

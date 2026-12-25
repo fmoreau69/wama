@@ -4758,9 +4758,24 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      lisent pas une ligne d'une seule famille (`sole_family`) — la traduction n'y range rien, c'est
      voulu. Et le tirage de traduction a coûté 51 s à la mesure : le bootstrap apparié de dizaines
      de milliers de phrases, refait pour chaque paire de modèles à chaque tirage. Un écart de plus
-     de huit erreurs types se dit désormais sans tirer (`resampling.SCREEN_SIGMAS`, verdict
-     identique), et le verdict d'égalité se garde au cache sous l'empreinte des items comparés
-     (`internal_quality._remembered_verdict`) : 0,4 s une fois gardé.
+     de huit erreurs types (approximation linéaire du taux) se dit désormais sans tirer, à partir de
+     30 items (`resampling.SCREEN_SIGMAS`, `SCREEN_MIN_ITEMS`), et le verdict d'égalité se garde au
+     cache sous l'empreinte des items comparés ET des réglages du juge
+     (`internal_quality._remembered_verdict`, `resampling.judge_signature`) : 0,4 s une fois gardé.
+     ✅ **Seconde relecture à neuf, le même matin** (sur `2379713d9`) — quatre écarts confirmés et
+     corrigés : (a) le filtre se trompait sur PEU d'items de longueurs très inégales (deux items,
+     1 et 1 000 caractères : « distincts » à 45 erreurs types, égaux pour le bootstrap) — d'où le
+     seuil de 30 items, et une garde tirée au hasard, longueurs inégales comprises ; (b) deux modèles
+     de MÊME population, dans un lot comparé sur ses items communs, se jugeaient encore sur toute
+     leur population — ils se jugent sur les items du rang ; (c) les `anchors` n'étaient passées
+     qu'à l'admission (`_measured_alongside`) : le classement (`_internal_values`) les tire aussi,
+     de la tâche qui porte la famille demandée (`model_selector._family_anchors`) ; (d) une note
+     complétée de phrases jugées par un AUTRE juge (autre version de sacrebleu) déclarait le juge du
+     jour pour toutes : elle ne déclare plus d'espace (règle des populations identiques, rien perdu).
+     ⚠ **L'espace d'items n'est PAS migré** (la famille l'est, `0039`) : il se lit du juge INSTALLÉ,
+     ce qu'une migration ne doit pas faire. Une note restaurée sans lui retombe sur la règle des
+     populations identiques — rien de faux, seulement moins comparé — et le prochain passage du
+     banc le réécrit.
      ⏳ **À trancher par Fabien** : l'intersection prise sur TOUT le lot réduit la comparaison aux
      paires que tous ont mesurées — tant que translategemma n'a mesuré que fr↔en, les généralistes
      se comparent sur fr↔en seul, quoi qu'ils aient mesuré d'autre. Une comparaison par paire de
@@ -4768,7 +4783,8 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      le nombre d'items communs retenus n'apparaît pas au rapport du tirage.
      Gardes : `InternalStageInSelectionTest` (`…compare_on_their_common_items`,
      `…judged_differently_do_not_compare`, `…leaves_the_common_items_is_the_one_that_empties_them`,
-     `…tie_is_judged_on_the_items_the_rank_was_computed_on`), `RememberedVerdictTest`,
+     `…tie_is_judged_on_the_items_the_rank_was_computed_on`,
+     `…specialist_stays_in_the_common_items_when_the_lot_is_ranked`), `RememberedVerdictTest`,
      `ScreenBeforeTheBootstrapTest`,
      `SecondaryTaskSelectAndDrawTest.test_a_translation_draw_keeps_the_translator_and_a_chat_model_measured_beside_it`
      (par `select_model`, sans famille passée),

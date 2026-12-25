@@ -1567,7 +1567,7 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
         from wama.common.models import ResultEvaluation
         from wama.model_manager.services.eta_estimator import record_run
         record_run(entry.model_key, size=chars, unit=TRANSLATION_UNIT, process_seconds=elapsed)
-        from wama.model_manager.services.internal_quality import ITEM_SPACE_KEY
+        from wama.model_manager.services.internal_quality import ITEM_SPACE_KEY, PER_ITEM_KEY
         line = _merged_translation_line(kept or {}, per_item, scores, failures, elapsed, ref)
         # La population : les phrases mesurées dans l'ordre déclaré, le jugement et sa version.
         judge = translation_judge(ref, chrf)
@@ -1576,6 +1576,15 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
         digest.update(judge.encode('utf-8'))
         # L'espace de ses phrases (jeu et juge) : la note se compare au tirage sur les phrases communes.
         space = translation_item_space(ref.get('name') or '', judge)
+        # Des phrases REPRISES d'une note qui déclarait un AUTRE espace (un autre juge : une autre
+        # version de sacrebleu) ne se comparent pas aux phrases du jour : la note complétée ne déclare
+        # plus d'espace et retombe sur la règle des populations identiques — rien n'est perdu, rien
+        # n'est comparé à tort (relecture à neuf du 2026-12-25). Une note d'avant l'espace déclaré
+        # (aucune clé) est du même juge : le banc n'a pas changé de version depuis.
+        kept_space = (kept or {}).get(ITEM_SPACE_KEY)
+        if kept_space and kept_space != space and set((kept or {}).get(PER_ITEM_KEY) or {}) - set(per_item):
+            space = ''
+            line.pop(ITEM_SPACE_KEY, None)
         if space:
             line[ITEM_SPACE_KEY] = space
         ResultEvaluation.objects.update_or_create(
