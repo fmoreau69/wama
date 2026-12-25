@@ -51,6 +51,12 @@ Ni (A) pur ni (B) pur — les deux directions se rencontrent, avec une dominante
 3. **Divulgation progressive** : la card montre les *affordances* (prompt, + fichier, référence,
    médiathèque) légères — pas tous les champs conditionnels dépliés.
 4. **Prompt vide = explicite** : placeholder « Vide = génération aléatoire (le modèle improvise) ».
+   → *2026-12-25 : « Ajouter à la file » et « Lancer » sont grisés tant que RIEN n'est donné, dans toutes les
+   apps (Fabien : « de nouveau actifs même sans fichier déposé »). La consigne que l'app exige s'efface
+   devant une MATIÈRE — une image, un morceau, des paroles donnés sans un mot suffisent
+   (`app_registry.entry_form`, `needs`). Le prompt vide reste donc permis AVEC une autre entrée ; tout vide, il
+   ne se lance plus depuis la card (la vue du composer l'accepte encore ; mesuré : 40 générations sans prompt
+   sur 89, aucune sans rien).*
 
 ## 3. Architecture déclarative (globale — rien par app)
 

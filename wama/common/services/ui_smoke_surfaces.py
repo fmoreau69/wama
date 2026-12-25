@@ -3032,6 +3032,54 @@ def check_panel_layout(page_hook=None):
     return (not failed), detail + (f" — ÉCHECS : {failed}" if failed else '')
 
 
+#: Montre une section masquée et relève, image par image, l'ordre des panneaux du volet À L'ÉCRAN dès
+#: qu'elle y est : une section qui passe d'abord sous sa voisine donne deux ordres.
+_SHOWN_ORDERS_JS = """async (sections) => {
+    const orders = [], until = performance.now() + 1500;
+    const seen = () => [...document.querySelectorAll('.wama-panel-column[data-zone="panel"] > .grid-stack-item[data-panel]')]
+        .filter((e) => e.offsetHeight).map((e) => [e.dataset.panel, e.getBoundingClientRect().top])
+        .sort((a, b) => a[1] - b[1]).map((e) => e[0]).join(' ');
+    const show = (on) => sections.forEach((id) => { document.getElementById(id).style.display = on ? '' : 'none'; });
+    show(false);
+    await new Promise((r) => setTimeout(r, 600));
+    const count = seen().split(' ').length;
+    show(true);
+    while (performance.now() < until) {
+        await new Promise((r) => requestAnimationFrame(r));
+        const now = seen();
+        if (now.split(' ').length === count + sections.length && orders[orders.length - 1] !== now) orders.push(now);
+    }
+    return orders;
+}"""
+
+
+def _unknown_sections_gesture(page, url, uid, key, verdict):
+    """Une section que la disposition gardée ne CONNAÎT pas (2026-12-25, Fabien : « au rafraîchissement,
+    l'ordre des sections change parfois ») se range par ses voisines déclarées, quelles que soient les
+    hauteurs gardées, et se montre à sa place DÈS qu'elle arrive."""
+    from django.contrib.auth import get_user_model
+
+    from wama.common.surfaces import GRID_COLUMNS, ROW_HEIGHT
+    from wama.common.utils.user_settings import save_user_app_settings
+    from wama.common.utils.volet import LAYOUT_SETTING, declaration
+    late = {'preview': 'media-section', 'info': 'info-section'}
+    declared = [s.id for s in declaration(key).slots if s.zone == 'panel']
+    # Des places BASSES : les rangées déclarées des sections manquantes tombent alors après toutes les autres.
+    places = {s: {'x': 0, 'y': 4 * i, 'w': 1, 'h': 4, 'zone': 'panel'}
+              for i, s in enumerate(s for s in declared if s not in late)}
+    _in_plain_thread(lambda: save_user_app_settings(get_user_model().objects.get(pk=uid), key, {LAYOUT_SETTING: {
+        'columns': GRID_COLUMNS, 'row_height': ROW_HEIGHT, 'frozen': False, 'slots': places}}))
+    page.goto(url, wait_until='load', timeout=45000)
+    page.wait_for_function('() => !!(window.WamaLayout && window.WamaLayout.page())', timeout=30000)
+    page.evaluate(_SECTIONS_SETTLED_JS)
+    page.evaluate(_AT_REST_JS)
+    orders = page.evaluate(_SHOWN_ORDERS_JS, list(late.values()))
+    shown = [o.split() for o in orders]
+    verdict(len(shown) == 1 and set(late) < set(shown[0]) and shown[0] == [s for s in declared if s in shown[0]],
+            f"des sections que la disposition gardée ne connaît pas se montrent d'emblée à leur rang "
+            f"({orders} ; déclaré {declared})")
+
+
 #: L'état du volet en briques tel que la page le montre : les panneaux de la colonne dans l'ordre
 #: de la grille, le panneau de chaque section et ce qui est épinglé.
 _PANEL_STATE_JS = """() => {
@@ -3643,6 +3691,13 @@ _PAGE_CONTROLS_JS = """() => {
 }"""
 
 
+#: L'aide de la page OUVERTE (`on`) ou fermée, son fondu fini : Bootstrap ignore Échap tant qu'il dure
+#: (2026-12-25 : sur une machine chargée, une attente fixe laissait l'aide couvrir le cadenas).
+_HELP_AT_REST_JS = """(on) => { const m = document.getElementById('wamaPageHelpModal');
+    const settled = !m || !m.getAnimations({subtree: true}).length;
+    return settled && !!(m && m.classList.contains('show')) === on && !!document.querySelector('.modal-backdrop') === on; }"""
+
+
 def check_page_controls(page_hook=None):
     """Les CONTRÔLES DE PAGE de l'en-tête (2026-10-29, décision de Fabien : « une barre de page »)
     — (ok, détail). Sur une page d'app, avec le compte de test : le cadenas et l'aide sont dans
@@ -3742,7 +3797,7 @@ def check_page_controls(page_hook=None):
                         f"vue une fois : elle ne revient pas, gardée au serveur ({again})")
                 page.evaluate('() => document.activeElement && document.activeElement.blur()')
                 page.keyboard.press('?')
-                page.wait_for_timeout(700)
+                page.wait_for_function(_HELP_AT_REST_JS, arg=True)
                 s = state()
                 verdict(s['modal'] and {names['queue'], names['inspector_panel'], names['media_viewer']}
                         <= set(s['groups']) and 'Ctrl+A' in s['keys'] and '?' in s['keys']
@@ -3750,7 +3805,7 @@ def check_page_controls(page_hook=None):
                         f"« ? » ouvre l'aide : les raccourcis des briques de la page et la disposition "
                         f"({s['groups']})")
                 page.keyboard.press('Escape')
-                page.wait_for_timeout(500)
+                page.wait_for_function(_HELP_AT_REST_JS, arg=False)
                 page.evaluate("() => { const i = document.createElement('input'); i.id = 'smokeTyping'; "
                               "document.body.appendChild(i); i.focus(); }")
                 page.keyboard.press('?')
@@ -4926,6 +4981,49 @@ def _closed_page(page, url, verdict):
         page.unroute(pattern)
 
 
+#: Chaque menu déroulant VISIBLE de la page, ouvert puis refermé (2026-12-25, Fabien : « des tests
+#: systématiques pour savoir si des menus déroulant font scroller leur brique ») : ouvert, il
+#: n'agrandit aucune boîte qui défile ou qui rogne, il tient dans la fenêtre, et ses quatre coins et
+#: son milieu sont À LUI (rien ne le coupe ni ne le recouvre). Rend `[menus ouverts, [défauts]]`.
+#: ⚠ La fenêtre est celle d'un écran ordinaire (`_menus_open_whole`) : sur une fenêtre haute, un menu
+#: trop long tient toujours.
+_DROPDOWNS_JS = """async () => {
+    const settle = (ms) => new Promise((r) => setTimeout(r, ms)), faults = [];
+    let opened = 0;
+    const boxes = (el) => { const out = []; for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+        const o = getComputedStyle(p); if (/(auto|scroll|hidden|clip)/.test(o.overflowX + o.overflowY)) out.push(p); } return out; };
+    for (const toggle of document.querySelectorAll('[data-bs-toggle="dropdown"]')) {
+        if (!toggle.offsetWidth || toggle.disabled) continue;
+        toggle.scrollIntoView({block: 'nearest'}); await settle(20);
+        const name = (toggle.title || toggle.id || toggle.textContent).trim().slice(0, 50);
+        const around = boxes(toggle), room = around.map((p) => [p.scrollHeight, p.scrollWidth]);
+        toggle.click(); await settle(90);
+        const menu = [...document.querySelectorAll('.dropdown-menu.show')].pop();
+        if (!menu) { faults.push(`« ${name} » ne s'ouvre pas`); continue; }
+        opened += 1;
+        const grown = around.filter((p, i) => p.scrollHeight > Math.max(room[i][0], p.clientHeight) + 1
+            || p.scrollWidth > Math.max(room[i][1], p.clientWidth) + 1).map((p) => String(p.className || p.id).slice(0, 40));
+        if (grown.length) faults.push(`« ${name} » fait défiler ${grown.join(', ')}`);
+        const r = menu.getBoundingClientRect(), x = [r.left + 6, r.right - 6], y = [r.top + 6, r.bottom - 6];
+        const lost = [[x[0], y[0]], [x[1], y[0]], [x[0], y[1]], [x[1], y[1]], [(x[0] + x[1]) / 2, (y[0] + y[1]) / 2]]
+            .filter(([px, py]) => { const e = document.elementFromPoint(px, py); return !(e && menu.contains(e)); }).length;
+        if (lost) faults.push(`« ${name} » est coupé ou recouvert (${lost} points sur 5 ; ${Math.round(r.top)}→${Math.round(r.bottom)})`);
+        toggle.click(); await settle(30);
+    }
+    return [opened, faults];
+}"""
+
+
+def _menus_open_whole(page, verdict, when):
+    tall = page.viewport_size
+    page.set_viewport_size({'width': tall['width'], 'height': 900})
+    page.evaluate(_AT_REST_JS)
+    opened, faults = page.evaluate(_DROPDOWNS_JS)
+    page.set_viewport_size(tall)
+    page.evaluate(_AT_REST_JS)
+    verdict(not faults, f"{when}, {opened} menu(s) déroulant(s) s'ouvre(nt) entier(s) sans faire défiler leur brique ({faults})")
+
+
 def _page_layout_gestures(page, verdict):
     """LES MÊMES GESTES PARTOUT (décision de Fabien du 2026-12-23) : au centre comme dans le volet, le
     premier panneau d'une zone (le centre, chaque volet) lâché sur le suivant — entre lui et ce qui suit, au milieu, au bord droit
@@ -5139,6 +5237,7 @@ def check_page_layout(app: str, url_path: str, page_hook=None):
                 raise SkipScenario(f"{app} : page sans disposition — pas encore portée en briques")
             page.evaluate(_SECTIONS_SETTLED_JS)
             try:
+                _menus_open_whole(page, verdict, 'page ouverte')
                 _first_edge_gestures(page, verdict)
                 brick = page.evaluate("() => { const l = window.WamaLayout.page(), at = l.kept().layout.slots || {};"
                                       " return Object.keys(l.places()).find(k => at[k] && at[k].sized) || ''; }")
@@ -5152,10 +5251,13 @@ def check_page_layout(app: str, url_path: str, page_hook=None):
             page.click('.wama-layout-banner [data-page-layout="reset"]')
             page.evaluate(_AT_REST_JS)
             try:
+                _menus_open_whole(page, verdict, 'page rangée')
                 unplayed = _page_layout_gestures(page, verdict)
                 if not page.query_selector('#wama-right-panel'):
                     _absent_panel_kept(page, url, uid, app, stored, verdict)
                 _saving_gestures(page, url, uid, app, stored, verdict)
+                if page.query_selector('#wama-right-panel #info-section'):
+                    _unknown_sections_gesture(page, url, uid, app, verdict)
             except Exception as error:
                 verdict(False, f"geste interrompu : {type(error).__name__} — {(str(error).splitlines() or [''])[0][:200]}")
         finally:

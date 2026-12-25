@@ -590,7 +590,7 @@
      *  ferme, un clic dedans non) — `opts.attr` / `opts.name` : l'attribut qui le nomme ;
      *  `opts.split` : la flèche seule, à côté d'un bouton du métronome qui existe déjà (le
      *  transport), sinon un tambour (la zone temporelle d'un média). Le panneau se construit au
-     *  premier clic ; le menu se place hors des boîtes qui rognent (`strategy: fixed`). */
+     *  premier clic ; il se place sur la fenêtre, comme tout menu (`wama-app-base.js`). */
     function menu(axis, opts) {
         opts = opts || {};
         var wrap = el('span', 'dropdown wama-metronome-menu');
@@ -601,8 +601,7 @@
         var btn = el('button', 'btn btn-sm btn-outline-emphasis dropdown-toggle'
                      + (opts.split ? ' dropdown-toggle-split' : ''),
                      { type: 'button', title: 'Réglages du métronome', 'aria-label': 'Réglages du métronome',
-                       'aria-expanded': 'false', 'data-bs-toggle': 'dropdown', 'data-bs-auto-close': 'outside',
-                       'data-bs-popper-config': '{"strategy":"fixed"}' });
+                       'aria-expanded': 'false', 'data-bs-toggle': 'dropdown', 'data-bs-auto-close': 'outside' });
         btn.setAttribute(opts.attr || 'data-metronome', opts.name || 'menu');
         if (!opts.split) btn.innerHTML = ICON;
         var box = el('div', 'dropdown-menu p-2 wama-metronome-dropdown');

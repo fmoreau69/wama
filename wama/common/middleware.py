@@ -68,6 +68,21 @@ def app_of(match) -> str:
     return raw[1] or raw[0].rsplit('.', 1)[-1]
 
 
+class RequestMemoMiddleware:
+    """Une page qui se LIT ne pose pas deux fois la même question à la base (`utils/request_memo`,
+    2026-12-25). GET et HEAD seulement : une requête qui écrit relit toujours."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if request.method not in ('GET', 'HEAD'):
+            return self.get_response(request)
+        from .utils.request_memo import page_memo
+        with page_memo():
+            return self.get_response(request)
+
+
 class SecureCookiesOnHttpsMiddleware:
     """Tout cookie émis pour une requête venue en https ne repartira qu'en https.
 

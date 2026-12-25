@@ -1039,8 +1039,16 @@ def entry_form(ports) -> dict:
     # groupe par exigence — chaque groupe doit compter au moins un port rempli. La card en déduit
     # QUAND « Ajouter à la file » et « Lancer » deviennent actifs (`wama-input-slots.js`) ; un
     # dépôt ne crée plus rien. Sans obligation déclarée : l'entrée principale seule.
+    # La CONSIGNE exigée s'efface devant la MATIÈRE (2026-12-25) : une image, un morceau ou des
+    # paroles donnés sans un mot suffisent — ce qu'acceptent la vue de dépôt des apps à consigne et
+    # celle que le générateur écrit (`views_gen`, « Rien à ajouter » seulement sans l'un ni l'autre).
+    # Un port de travail exigé pour lui-même n'y remplace rien : les deux sont alors dus. Seule
+    # l'obligation des BOUTONS s'élargit ; ni `creating` ni la forme de la card ne bougent.
+    matter = {i for i, p in by_id.items() if p.get('group') == 'travail' and i not in required}
     groups = []
     for need in needs:
+        if any(by_id[i].get('group') == 'prompt' and i in required for i in need):
+            need = need | matter
         group = sorted(need)
         if group and group not in groups:
             groups.append(group)

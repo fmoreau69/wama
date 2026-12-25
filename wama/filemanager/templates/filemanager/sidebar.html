@@ -20,6 +20,7 @@
                    id="filemanager-tree-filter"
                    class="form-control form-control-sm"
                    placeholder="Rechercher..."
+                   title="Cherche un nom dans toutes les sections, classeurs, dossiers repliés et dossiers connectés compris."
                    autocomplete="off"
                    autocorrect="off"
                    autocapitalize="off"
@@ -31,6 +32,7 @@
                    aria-autocomplete="none"
                    role="searchbox">
         </form>
+        <div id="filemanager-search-said" class="filemanager-search-said" role="status"></div>
     </div>
 
     {% if not user.is_authenticated %}
@@ -71,24 +73,25 @@
         </form>
     </div>
 
-    {% comment %}Les CLASSEURS (2026-12-24, `WAMA_COLLABORATION §4.9`) : l'arbre, rempli et mené par
-       `wama-binders.js`. Un clic filtre la file ; une card ou un classeur s'y dépose. `as` : un
-       serveur pas encore relancé lit ce gabarit sans connaître la route, et ne doit pas tomber.{% endcomment %}
-    {% url 'common:binders' as binders_url %}{% if binders_url %}
-    <details class="wama-binders" data-wama-brick="binders" data-wama-binders data-page-url="{{ binders_url }}">
-        <summary><i class="fas fa-folder-tree me-1"></i>Classeurs
-            <button type="button" class="btn btn-link btn-sm p-0" data-binder-new title="Nouveau classeur"
-                    aria-label="Nouveau classeur"><i class="fas fa-plus"></i></button>
-        </summary>
-        <div data-binder-tree></div>
-    </details>{% endif %}
-
     <!-- File Tree -->
     <div class="filemanager-tree">
         {% comment %}Un arbre par SECTION (2026-12-24, `WAMA_VOLETS §3-ter`, 4.4) : l'identifiant est celui
            de la racine que rend `build_file_tree`.{% endcomment %}
         <div id="filemanager-tree" data-wama-panel-body>
             <div data-fm-section="section_user" data-wama-brick="my_files"></div>
+            {% comment %}Les CLASSEURS (2026-12-24, `WAMA_COLLABORATION §4.9`), une section comme les autres
+               depuis le 2026-12-25 (Fabien : « en brique accordéon comme les autres ») : le même titre qui
+               se replie, défilant avec l'arbre. Rempli et mené par `wama-binders.js` : un clic filtre la
+               file ; une card ou un classeur s'y dépose. `as` : un serveur pas encore relancé lit ce
+               gabarit sans connaître la route, et ne doit pas tomber.{% endcomment %}
+            {% url 'common:binders' as binders_url %}{% if binders_url %}
+            <details class="wama-binders" data-wama-brick="binders" data-wama-binders data-page-url="{{ binders_url }}">
+                <summary class="wama-explorer-section"><i class="fas fa-caret-down wama-binders-caret"></i><i class="fas fa-folder-tree"></i>Classeurs
+                    <button type="button" class="btn btn-link btn-sm p-0" data-binder-new title="Nouveau classeur"
+                            aria-label="Nouveau classeur"><i class="fas fa-plus"></i></button>
+                </summary>
+                <div data-binder-tree></div>
+            </details>{% endif %}
             <div data-fm-section="section_mounts" data-wama-brick="mounted_folders"></div>
             <div data-fm-section="section_apps" data-wama-brick="app_files"></div>
         </div>
@@ -173,6 +176,8 @@
         csrfToken: '{{ csrf_token }}',
         apiTreeUrl: '{% url "filemanager:api_tree" %}',
         apiChildrenUrl: '{% url "filemanager:api_children" %}',
+        {# `as` : un serveur pas encore relancé lit ce gabarit sans connaître la route. #}
+        apiSearchUrl: '{% url "filemanager:api_search" as search_url %}{{ search_url }}',
         apiUploadUrl: '{% url "filemanager:api_upload" %}',
         apiFetchUrlUrl: '{% url "filemanager:api_fetch_url" %}',
         apiDeleteUrl: '{% url "filemanager:api_delete" %}',

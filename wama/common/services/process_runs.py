@@ -288,7 +288,9 @@ def output_lost(row) -> bool:
     if row is None or not row.output_ref:
         return False
     from django.conf import settings
-    return not os.path.exists(os.path.join(settings.MEDIA_ROOT, row.output_ref))
+
+    from wama.common.utils.request_memo import file_exists
+    return not file_exists(os.path.join(settings.MEDIA_ROOT, row.output_ref))
 
 
 #: Ce que l'étape a APPLIQUÉ là où la card laisse le choix au modèle (`{réglage: valeur}`, 2026-12-04,

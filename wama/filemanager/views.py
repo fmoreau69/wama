@@ -479,6 +479,17 @@ def api_children(request):
 
 
 @require_GET
+def api_search(request):
+    """La recherche du volet dans ce qu'il n'a pas encore lu : la brique commune, celle de l'assistant
+    (`user_files.find_user_files` — les dossiers de l'arbre, connectés compris, à budget borné).
+
+    ⚠ Une route de ce nom a existé jusqu'au 2026-12-16 (`REMOVAL_LEDGER R306`) : elle cherchait dans 25
+    dossiers écrits à la main, et plus rien ne l'appelait. Celle-ci n'a pas de liste à elle."""
+    from wama.common.services.user_files import find_user_files
+    return JsonResponse(find_user_files(get_user(request), request.GET.get('q', ''), limit=100))
+
+
+@require_GET
 def api_tree(request):
     """Get file tree for jstree."""
     user = get_user(request)

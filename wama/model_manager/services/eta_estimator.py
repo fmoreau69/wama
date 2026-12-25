@@ -36,6 +36,8 @@ import logging
 from functools import lru_cache
 from typing import Optional, Tuple
 
+from wama.common.utils.request_memo import memo_per_page
+
 logger = logging.getLogger(__name__)
 
 # Lissage EMA : poids des runs récents (s'adapte à la dérive sans surréagir au bruit).
@@ -137,6 +139,7 @@ def is_warm(model_key: str) -> bool:
     return any(key in resident for key in _key_suffixes(model_key))
 
 
+@memo_per_page
 def names_catalogue_model(model_key: str) -> bool:
     """La clé d'ETA nomme-t-elle un modèle du CATALOGUE (elle-même ou après un préfixe d'usage) —
     donc un modèle dont le gouverneur sait dire s'il est résident ? Une clé d'opération
@@ -192,6 +195,7 @@ def make_key(source: str, model_id: str) -> str:
 
 
 # ── A-priori (modèle puis domaine) ───────────────────────────────────────────
+@memo_per_page
 def _apriori(model_key: str, unit: str) -> Tuple[float, float]:
     """(load_seconds, per_unit_seconds) a priori — extra_info['eta'] du modèle sinon défaut domaine."""
     load = _DEFAULT_LOAD.get(unit, _DEFAULT_LOAD['item'])
@@ -253,28 +257,28 @@ def _learn_line(stat, size: float, seconds: float) -> None:
                 else _EMA_ALPHA * value + (1 - _EMA_ALPHA) * previous)
 
 
-def _learned_line(model_key: str) -> Optional[Tuple[float, float]]:
-    """La droite apprise pour ce matériel (`_line`), ou None."""
+@memo_per_page
+def _runtime_stat(model_key: str):
+    """La ligne apprise de cette clé à son lieu de calcul (`compute_place`), ou None — à LIRE seulement."""
     try:
         from wama.model_manager.models import ModelRuntimeStat
-        stat = ModelRuntimeStat.objects.filter(
+        return ModelRuntimeStat.objects.filter(
             model_key=model_key, hardware_fingerprint=compute_place(model_key)).first()
-        return _line(stat) if stat else None
     except Exception:
         return None
 
 
+def _learned_line(model_key: str) -> Optional[Tuple[float, float]]:
+    """La droite apprise pour ce matériel (`_line`), ou None."""
+    stat = _runtime_stat(model_key)
+    return _line(stat) if stat else None
+
+
 def _learned(model_key: str, unit: str) -> Optional[Tuple[Optional[float], float]]:
     """(load, per_unit) APPRIS à son lieu de calcul (`compute_place`), ou None si aucun échantillon."""
-    try:
-        from wama.model_manager.models import ModelRuntimeStat
-        stat = ModelRuntimeStat.objects.filter(
-            model_key=model_key, hardware_fingerprint=compute_place(model_key)
-        ).first()
-        if stat and stat.samples >= 1:
-            return stat.load_ema_seconds, stat.per_unit_ema_seconds
-    except Exception:
-        pass
+    stat = _runtime_stat(model_key)
+    if stat and stat.samples >= 1:
+        return stat.load_ema_seconds, stat.per_unit_ema_seconds
     return None
 
 

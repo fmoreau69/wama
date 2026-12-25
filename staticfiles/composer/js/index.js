@@ -234,8 +234,8 @@
     // fichiers JOINTS ou DÉSIGNÉS par port, URL de mélodie en repli (un fichier joint prime :
     // `ensure_local_input` la télécharge au lancement), refus dit, toast. AJOUTE à la file, ne
     // lance rien (règle des deux temps) : la card arrive en attente, son ▶ la lance.
-    // Prompt VIDE autorisé = génération ALÉATOIRE (le placeholder de la card l'annonce ;
-    // backend generate_unconditional / chroma-seule). Cf. INPUT_MODEL_MATCHING.md.
+    // Consigne facultative quand un morceau, une partition ou des paroles sont donnés : l'obligation
+    // des ports le dit (`app_registry.entry_form`, 2026-12-25). Cf. INPUT_MODEL_MATCHING.md.
     if (generateBtn && window.WamaApp && WamaApp.addToQueue) {
         // Les ports de la card — le morceau à reprendre (cover) : audio `work_audio` (MusicGen
         // Melody), partition `work_score` (YuE2) — sont DÉRIVÉS des capacités des modèles ; chacun

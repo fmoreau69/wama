@@ -431,7 +431,7 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
         D'ENTRÉE se déduit des ports ») : un dépôt REMPLIT la card, il ne crée rien ; « Ajouter à la
         file » crée l'élément (ou le lot : un élément par fichier), « Lancer » le crée et le lance. Les
         deux s'activent quand l'obligation des ports est remplie (`data-wama-needs`,
-        `wama-input-slots.js`). Rendus PAR LA CARD, pour toute app : une page qui câble son propre
+        `wama-input-slots.js`), qui que ce soit qui câble l'envoi. Rendus PAR LA CARD, pour toute app : une page qui câble son propre
         ajout garde son id (`primary_btn_id`, `WamaApp.addToQueue`) ; sinon c'est la voie d'import de la
         card qui les câble (`WamaImport`, ses réglages d'envoi). « Lancer » n'est rendu qu'avec une
         route ▶ (`entry_start_url`). La card du Studio (`compose_only`) compose sans rien créer.{% endcomment %}

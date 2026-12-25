@@ -650,6 +650,26 @@ class PasDeDropdownReconstruitEnJSTests(SimpleTestCase):
             "`download_button` (les formats viennent alors du catalogue) :\n  "
             + "\n  ".join(coupables))
 
+    #: Ce par quoi un menu se donne sa PROPRE façon de se placer.
+    OWN_PLACING = re.compile(r"popperConfig|data-bs-popper-config|data-bs-strategy|data-bs-boundary"
+                             r"|data-bs-display=.static")
+
+    def test_every_menu_is_placed_by_the_one_common_setting(self):
+        """2026-12-25 (Fabien) : ouvert dans une barre, un menu la faisait DÉFILER au lieu de
+        s'afficher par-dessus. Le réglage qui l'en sort vit une fois (`wama-app-base.js`) ; un menu
+        qui se donnait le sien y échappait — trois briques l'avaient fait. Le rendu, lui, se joue au
+        navigateur sur chaque page disposée (`ui_smoke_surfaces._menus_open_whole`)."""
+        root = Path(settings.BASE_DIR)
+        found = sorted(
+            f'{path.relative_to(root).as_posix()}:{number}'
+            for world in ('wama', 'wama_lab', 'wama_data') for kind in ('*.js', '*.html')
+            for path in (root / world).rglob(kind)
+            if 'vendors' not in path.parts and not path.name.endswith('.min.js')
+            for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1)
+            if self.OWN_PLACING.search(line))
+        self.assertEqual(1, len(found), found)
+        self.assertTrue(found[0].startswith('wama/common/static/common/js/wama-app-base.js:'), found)
+
 
 class BatchCardZipButtonTests(SimpleTestCase):
     """The ZIP button of a batch's parent card takes its FORM from the app's declaration, through

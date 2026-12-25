@@ -3316,6 +3316,8 @@ parfaitement aligné avec le fonctionnement de WAMA ; on ne réinvente rien ».
      fichier est tenu par une autre instance.
      → *Soldé le 2026-12-16 : aucun script ne l'appelait (la recherche de la page filtre l'arbre
      dans le navigateur, `filemanager.js` `tree.search`) ; retirée (`REMOVAL_LEDGER R306`).*
+     → *2026-12-25 : l'adresse est REVENUE, sur ce mécanisme-ci (`find_user_files`), appelée par la recherche
+     du volet : l'arbre ne connaît que les dossiers déjà ouverts.*
 4. **`open_page`** — brique `common/services/navigation.py`.
    - Pages du menu (apps du catalogue + surfaces), avec le droit du menu (`accessible_apps`) et
      sans la préférence d'affichage.

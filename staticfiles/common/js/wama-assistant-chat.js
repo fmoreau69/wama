@@ -167,12 +167,7 @@
     bar.querySelector('[data-thread-new]').addEventListener('click', function () {
       self.threadAction({ action: 'new' });
     });
-    // Le menu déborde du volet (étroit, qui défile) : il se place par rapport à la fenêtre.
-    var toggle = bar.querySelector('[data-thread-menu]');
-    if (global.bootstrap && global.bootstrap.Dropdown) {
-      global.bootstrap.Dropdown.getOrCreateInstance(toggle, { popperConfig: { strategy: 'fixed' } });
-    }
-    toggle.addEventListener('show.bs.dropdown', function () { self.listThreads(); });
+    bar.querySelector('[data-thread-menu]').addEventListener('show.bs.dropdown', function () { self.listThreads(); });
     this.paintThread();
   };
 

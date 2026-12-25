@@ -246,7 +246,9 @@
    `--wama-right-room`, wama-panel-toggle.css — et l'en-tête comme le corps la lisent ci-dessous.) */
 
 /* === TREE SECTION HEADERS === */
-/* Nodes with type="section" act as collapsible section headers */
+/* Nodes with type="section" act as collapsible section headers ; `.wama-explorer-section` : the title of
+   a section that is not a file tree (the binders). */
+.wama-explorer-section,
 [data-fm-section] li[id^="section_"] > .jstree-anchor {
     font-weight: 700;
     font-size: 0.7rem;
@@ -257,13 +259,15 @@
     padding-bottom: 4px;
     margin-top: 2px;
 }
+.wama-explorer-section:hover,
 [data-fm-section] li[id^="section_"] > .jstree-anchor:hover {
     color: var(--wama-text-small) !important;
     background: transparent !important;
 }
 /* Une section où la recherche ne trouve rien, quand une autre trouve. */
-[data-fm-section].is-unmatched { display: none; }
+[data-fm-section].is-unmatched, .wama-binders.is-unmatched { display: none; }
 /* Separator line above each section but the first */
+.wama-binders,
 [data-fm-section] li[id^="section_"]:not(#section_user) {
     border-top: 1px solid var(--wama-border);
     margin-top: 4px;
@@ -409,6 +413,9 @@
     border-bottom: 1px solid var(--wama-fm-border);
     flex-shrink: 0;
 }
+
+.filemanager-search-said { margin-top: 4px; font-size: 0.75rem; color: var(--wama-text-label); }
+.filemanager-search-said:empty { display: none; }
 
 .filemanager-search .form-control {
     background: var(--wama-fm-field);

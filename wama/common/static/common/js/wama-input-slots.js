@@ -409,19 +409,18 @@
      *  s'activent quand l'obligation des ports est remplie — `data-wama-needs`, l'obligation que
      *  la forme d'entrée déduit des ports (`app_registry.entry_form`), un groupe par exigence, dont
      *  au moins un port doit être rempli. Un groupe qu'aucun port rendu ne porte ne se juge pas ici
-     *  (le serveur dira). Seul l'ajout câblé par la card (`data-entry-add="import"`) est jugé : une
-     *  page qui câble le sien le juge elle-même (l'appariement de l'imager) — ou lit la même
-     *  obligation par `unmetNeeds` (l'avatarizer, 2026-12-16) —, et « Lancer » suit alors son état
-     *  (`mirrorLaunch`). */
+     *  (le serveur dira). Jugé pour TOUTE card, qui que ce soit qui câble l'envoi (2026-12-25 : les
+     *  cards dont la page câble le sien — composer, imager, synthesizer — gardaient leurs boutons
+     *  actifs sans rien de fourni). Une page qui a une raison de plus la DIT (`hold`). */
     function checkReady(card) {
-        var add = card.querySelector('[data-entry-add="import"]');
+        var add = card.querySelector('[data-entry-add]');
         if (!add) return true;
         var missing = unmetNeeds(card).map(function (group) {
             return group.map(function (id) { return portLabel(card, id); }).join(' ou ');
         });
-        var ready = !missing.length;
-        var why = ready ? '' : 'À fournir : ' + missing.join(' ; ');
-        card.querySelectorAll('[data-entry-add="import"], [data-entry-launch]').forEach(function (b) {
+        var why = missing.length ? 'À fournir : ' + missing.join(' ; ') : (card._wamaHold || '');
+        var ready = !why;
+        card.querySelectorAll('[data-entry-add], [data-entry-launch]').forEach(function (b) {
             b.disabled = !ready;
             if (why) b.setAttribute('data-entry-why', why); else b.removeAttribute('data-entry-why');
             b.title = why || (b.hasAttribute('data-entry-launch') ? 'Ajouter à la file et lancer tout de suite' : '');
@@ -431,9 +430,7 @@
 
     /** Les exigences de la card qu'aucun port rempli ne satisfait encore — un groupe d'ids rendus
      *  par exigence de `data-wama-needs` (`app_registry.entry_form`) ; un groupe qu'aucun port
-     *  rendu ne porte ne se juge pas ici. Lu par `checkReady` et par une page qui câble son ajout
-     *  (2026-12-16 : l'avatarizer écrivait « audio, URL ou texte » à la main — l'obligation dit
-     *  désormais « audio OU texte », dérivée de son pipeline). */
+     *  rendu ne porte ne se juge pas ici. Lu par `checkReady`. */
     function unmetNeeds(card) {
         var needs = [];
         try { needs = JSON.parse(card.getAttribute('data-wama-needs') || '[]'); } catch (e) { needs = []; }
@@ -447,16 +444,14 @@
         return unmet;
     }
 
-    /** Une page qui câble son ajout (`data-entry-add="page"`) en tient l'état : « Lancer » le suit. */
-    function mirrorLaunch(card) {
-        var add = card.querySelector('[data-entry-add="page"]');
-        var launch = card.querySelector('[data-entry-launch]');
-        if (!add || !launch) return;
-        var follow = function () { launch.disabled = add.disabled; };
-        follow();
-        if (typeof global.MutationObserver === 'function') {
-            new global.MutationObserver(follow).observe(add, { attributes: true, attributeFilter: ['disabled'] });
-        }
+    /** Une raison PROPRE À LA PAGE de retenir la card d'entrée qui porte `node` (l'appariement de
+     *  l'imager : le modèle choisi attend une image) — `''` la lève. Elle s'ajoute à l'obligation des
+     *  ports, elle ne la remplace pas. */
+    function hold(node, reason) {
+        var card = node && node.closest ? node.closest('[data-wama-ports]') : null;
+        if (!card) return;
+        card._wamaHold = reason || '';
+        checkReady(card);
     }
 
     /** La card redit ce qu'elle tient (chips, compteurs) et l'état de ses boutons — après un ajout,
@@ -543,7 +538,6 @@
         card.querySelectorAll('textarea[data-port-prompt]').forEach(function (field) {
             wireDocumentDrop(card, field);
         });
-        mirrorLaunch(card);
         wireResultCopy(card);
         card.querySelectorAll('[data-port-tab]').forEach(function (tab) {
             tab.addEventListener('click', function (e) {
@@ -567,7 +561,7 @@
     // (la garde `data-slots-wired` empêche un second câblage).
     global.WamaInputSlots = { renderFiles: renderFiles, showFace: showFace, activate: activate,
                               filePorts: filePorts, wire: wire, restrict: restrict,
-                              refresh: refresh, checkReady: checkReady, unmetNeeds: unmetNeeds,
+                              refresh: refresh, checkReady: checkReady, hold: hold,
                               holdLive: holdLive, heldLive: heldLive,
                               resultZone: resultZone, wakeResult: wakeResult };
 })(window);

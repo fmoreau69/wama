@@ -23,6 +23,8 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List
 
+from wama.common.utils.request_memo import memo_per_page
+
 # Sentinelle « toutes langues / agnostique » — cohérente avec lang_routing (`'*' in langs`).
 ANY_LANGUAGE = "*"
 
@@ -520,12 +522,15 @@ def catalog_capabilities(model_key: str) -> Dict[str, Any]:
     (2026-11-05) : le pipeline d'une app y juge ce qu'un process exige de son modèle
     (`ProcessSpec.needs`), et le composer y lisait chacune à sa manière (`vocals.sings`,
     `model_choice._catalog_task`)."""
-    if not model_key:
-        return {}
+    return dict(_capabilities_row(model_key)) if model_key else {}
+
+
+@memo_per_page
+def _capabilities_row(model_key: str) -> Dict[str, Any]:
     try:
         from wama.model_manager.models import AIModel
         row = AIModel.objects.filter(model_key=model_key).only('capabilities').first()
-        return dict(row.capabilities or {}) if row else {}
+        return (row.capabilities or {}) if row else {}
     except Exception:
         return {}
 

@@ -1365,6 +1365,28 @@ def _confirm_proposals(page, field_selector: str, outstanding, most: int = 4) ->
     return clicks
 
 
+#: Les cards d'entrée de la page où RIEN n'est donné — ni fichier, ni désignation, ni texte, ni
+#: adresse — et dont un bouton d'envoi est pourtant actif. Jugé sur la PAGE, jamais par la règle de
+#: la brique : c'est elle qu'on éprouve. Une card sans obligation (`data-wama-needs` vide) s'envoie
+#: telle quelle.
+_IDLE_ENTRY_CARDS_JS = """() => [...document.querySelectorAll('[data-wama-ports]')].map((card) => {
+    const buttons = [...card.querySelectorAll('[data-entry-add], [data-entry-launch]')];
+    const given = [...card.querySelectorAll('input[type=file]')].some((i) => i.files.length
+            || (window.WamaApp && WamaApp.designationOf && WamaApp.designationOf(i)))
+        || [...card.querySelectorAll('[data-port-prompt], [data-port-url]')].some((f) => (f.value || '').trim());
+    const owed = JSON.parse(card.getAttribute('data-wama-needs') || '[]').length > 0;
+    return {id: card.id || '?', buttons: buttons.length, empty: !given && owed,
+            active: buttons.filter((b) => !b.disabled).map((b) => b.textContent.trim())};
+})"""
+
+
+def _active_without_input(page) -> list:
+    """« Ajouter à la file » et « Lancer » attendent que la card tienne de quoi créer un élément
+    (2026-12-25 : composer, imager et synthesizer les offraient sans rien de fourni)."""
+    return [f"{c['id']} ({', '.join(c['active'])})" for c in page.evaluate(_IDLE_ENTRY_CARDS_JS)
+            if c['empty'] and c['active']]
+
+
 def check_app_import(app: str, url_path: str):
     """L'app sait-elle CRÉER un élément depuis sa card d'entrée ? (ok, detail).
 
@@ -1513,6 +1535,9 @@ def check_app_import(app: str, url_path: str):
                 if mauvaise_page:
                     return mauvaise_page
                 page.wait_for_timeout(1200)
+                eager = _active_without_input(page)
+                if eager:
+                    return False, "bouton d'envoi actif sans rien de fourni : " + ' ; '.join(eager)
                 etat = page.evaluate(ETAT)
 
                 # Le CÂBLAGE n'est pas le verdict — seulement une information. Première

@@ -492,6 +492,33 @@ class DerivedAppTreeTests(TestCase):
         self.assertTrue(nodes['world_lab']['children'][0]['app_node'])
 
 
+    def test_the_search_of_the_panel_reads_the_folders_the_tree_has_not_opened(self):
+        """`api_search` est la recherche de l'assistant (`find_user_files`), dans les seuls dossiers du
+        compte ; chaque chemin rendu mène, dossier après dossier, à un nœud que l'arbre sait charger."""
+        from django.conf import settings
+        from django.urls import reverse
+        from wama.common.utils.media_paths import app_media_dir
+        users = get_user_model().objects
+        mine, other = (users.create_superuser(name, f'{name}@test.local', 'x') for name in ('seeker', 'neighbour'))
+        for user in (mine, other):
+            folder = Path(settings.MEDIA_ROOT) / app_media_dir('converter', user.pk, 'output') / 'deep'
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / f'Réunion du mardi {user.pk}.txt').write_text('x', encoding='utf-8')
+        self.client.force_login(mine)
+        said = self.client.get(reverse('filemanager:api_search'), {'q': 'MARDI reunion'}).json()
+        self.assertEqual([f'Réunion du mardi {mine.pk}.txt'], [file['name'] for file in said['results']])
+
+        def lazy(nodes):
+            for node in nodes:
+                if node['children'] is True:
+                    yield node['data']['path']
+                else:
+                    yield from lazy(node['children'])
+        tree = self.client.get(reverse('filemanager:api_tree')).json()
+        found = said['results'][0]['path']
+        self.assertEqual(1, sum(found.startswith(f'{path}/') for path in lazy(tree)))
+
+
 class NetworkShareMountTests(SimpleTestCase):
     """Montage d'un partage réseau : le nom du serveur, l'identité envoyée, et ce que l'écran dit
     d'un refus (deux défauts mesurés le 2026-10-04 — nom court non résolu depuis WSL2, même

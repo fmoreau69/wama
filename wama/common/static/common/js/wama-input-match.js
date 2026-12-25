@@ -18,7 +18,7 @@
  *     inputLabels: { work_audio: 'Audio de travail' },
  *     slots: { work_audio: { inputId: 'melodyInput', zoneId: 'melodySlot' } },   // chipId facultatif
  *     statusId: 'inputMatchStatus',
- *     onState: (st) => generateBtn.disabled = !st.launchable,
+ *     onState: (st) => WamaInputSlots.hold(generateBtn, st.launchable ? '' : st.reason),
  *   });
  *   m.refresh() après tout changement programmatique ; m.isLaunchable() avant lancement.
  *

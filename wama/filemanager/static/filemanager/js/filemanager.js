@@ -17,19 +17,30 @@
     const tree = {
         get_node: ref => { const t = ownerOf(ref); return t ? t.get_node(ref) : false; },
         get_selected: full => [].concat(...trees.map(t => t.get_selected(full))),
-        /** Une section où rien ne répond à la recherche se retire quand une autre répond ; seule, une
-         *  section sans réponse reste entière (jsTree). */
+        /** Chercher un nom dans TOUTES les sections (2026-12-25) : d'abord ce que la page porte déjà, puis ce
+         *  que le serveur trouve ailleurs — un dossier replié n'est pas lu tant qu'on ne l'ouvre pas, la
+         *  recherche ne le voyait donc pas. Les dossiers qui portent une réponse se chargent, et eux seuls. */
         search: function (query) {
-            const found = trees.map(t => {
-                let count = 0;
-                const note = (e, data) => { count = data.res.length; };
-                t.element.on('search.jstree', note);
-                t.search(query);
-                t.element.off('search.jstree', note);
-                return count;
+            const turn = ++searchTurn;
+            const any = searchLoaded(query);
+            saySearch('');
+            if (query.length < 2 || !config.apiSearchUrl) return;
+            $.getJSON(config.apiSearchUrl, { q: query }).done(said => {
+                if (turn !== searchTurn) return;
+                loadHolders(said.results.map(file => file.path), new Set(), () => {
+                    if (turn !== searchTurn) return;
+                    const all = searchLoaded(query), out = (said.incomplete || []).map(root => root.location);
+                    saySearch([
+                        all ? '' : 'Aucun nom ne répond.',
+                        said.count > said.results.length
+                            ? 'Les ' + said.results.length + ' premiers fichiers sur ' + said.count + '.' : '',
+                        out.length ? 'Pas lu jusqu\'au bout : ' + out.join(', ') + '.' : '',
+                    ].filter(Boolean).join(' '));
+                });
+            }).fail(() => {
+                if (turn === searchTurn) saySearch((any ? '' : 'Aucun nom ne répond ici. ')
+                                                   + 'Les dossiers repliés n\'ont pas pu être lus.');
             });
-            const any = found.some(Boolean);
-            trees.forEach((t, i) => t.element.toggleClass('is-unmatched', any && !found[i]));
         },
         refresh: () => trees.forEach(t => t.refresh()),
         deselect_all: () => trees.forEach(t => t.deselect_all()),
@@ -41,6 +52,43 @@
             return t ? t[name].apply(t, arguments) : false;
         };
     });
+    let searchTurn = 0;
+    /** La recherche dans ce que la page porte : chaque arbre, et les classeurs. Une section où rien ne répond
+     *  se retire quand une autre répond ; seule, elle reste entière (jsTree). Rend si un nom répond. */
+    function searchLoaded(query) {
+        const found = trees.map(t => {
+            let count = 0;
+            const note = (e, data) => { count = data.res.length; };
+            t.element.on('search.jstree', note);
+            t.search(query);
+            t.element.off('search.jstree', note);
+            return count;
+        });
+        const binders = window.WamaBinders && WamaBinders.search ? WamaBinders.search(query) : 0;
+        const any = binders > 0 || found.some(Boolean);
+        trees.forEach((t, i) => t.element.toggleClass('is-unmatched', any && !found[i]));
+        document.querySelectorAll('[data-wama-binders]').forEach(el => el.classList.toggle('is-unmatched', any && !binders));
+        return any;
+    }
+    /** Charge, niveau après niveau, les dossiers pas encore lus qui mènent à `paths` ; `done` à la fin. */
+    function loadHolders(paths, asked, done) {
+        const holders = [];
+        trees.forEach(t => Object.values(t._model.data).forEach(node => {
+            const at = node.data && node.data.path;
+            if (!at || node.state.loaded || asked.has(node.id)) return;
+            if (paths.some(path => path.startsWith(at + '/'))) holders.push([t, node.id]);
+        }));
+        if (!holders.length) { done(); return; }
+        let left = holders.length;
+        holders.forEach(([t, id]) => {
+            asked.add(id);
+            t.load_node(id, () => { if (--left === 0) loadHolders(paths, asked, done); });
+        });
+    }
+    function saySearch(text) {
+        const said = document.getElementById('filemanager-search-said');
+        if (said) said.textContent = text;
+    }
     /** Le squelette (`api_tree`), lu UNE fois pour les sections qui le demandent ensemble. */
     let skeleton = null;
     function loadSkeleton() {
@@ -247,6 +295,7 @@
                 'error':   { 'icon': 'fa fa-exclamation-triangle text-warning' },
             },
             'search': {
+                'search_callback': (query, node) => WamaApp.nameAnswers(node.text, query),
                 'show_only_matches': true,
                 'show_only_matches_children': true
             },

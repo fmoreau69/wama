@@ -596,6 +596,8 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    # Une page qui se lit ne repose pas deux fois la même question à la base (2026-12-25).
+    'wama.common.middleware.RequestMemoMiddleware',
     # Permissions d'app (défense en profondeur) — après auth/messages (request.user requis).
     'wama.accounts.middleware.AppAccessMiddleware',
     # Un réglage illisible se refuse en le disant (400), quelle que soit la vue qui l'a reçu.

@@ -346,6 +346,7 @@ def step_outputs(item, on_disk=True) -> list:
     from pathlib import Path
     from django.conf import settings
     from wama.common.services.process_pipeline import pipeline_of
+    from wama.common.utils.request_memo import file_exists
     try:
         pipeline = pipeline_of(item)
     except Exception:
@@ -367,7 +368,7 @@ def step_outputs(item, on_disk=True) -> list:
                 if field not in shown_as_text:
                     continue
             path = Path(settings.MEDIA_ROOT) / name
-            if on_disk is False or path.is_file():
+            if on_disk is False or file_exists(path, os.path.isfile):
                 found = {'field': field, 'label': spec.label or spec.key,
                          'name': os.path.basename(name), 'path': path}
                 if spec.result_format == 'timed_words' and path.suffix.lower() == '.json':

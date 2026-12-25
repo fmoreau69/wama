@@ -10,7 +10,9 @@ recherche du gestionnaire (`filemanager.views.api_search`) tenait sa propre list
 écrite à la main elle aussi, sans les dossiers connectés. Deux listes du même ensemble, aucune
 juste : *« deux listes du même ensemble finissent par en décrire deux »* (`_app_folders_config`).
 Cette route n'avait plus d'appelant (la page filtre son arbre dans le navigateur) : retirée le
-2026-12-16 (`REMOVAL_LEDGER R306`) — cette brique est la seule recherche par nom.
+2026-12-16 (`REMOVAL_LEDGER R306`) — cette brique est la seule recherche par nom. Le volet la lit
+depuis le 2026-12-25 (`filemanager:api_search`) : l'arbre du navigateur ne portait que les dossiers
+déjà ouverts, et y chercher ne voyait pas les autres.
 
 LE PÉRIMÈTRE N'EST PAS DÉCLARÉ ICI : il est LU là où l'arbre du gestionnaire le lit —
 `_app_folders_config` (dossiers d'app dérivés du registre d'apps), le dossier temporaire, et les

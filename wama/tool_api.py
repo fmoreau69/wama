@@ -12089,6 +12089,7 @@ ROUTE_TOOLS = {
     'media_library:api_system_list': 'list_media_assets',          # `origin='system'`
     'filemanager:api_tree': 'list_user_files',                     # `folder=''` : the folders
     'filemanager:api_children': 'list_user_files',                 # one folder of the tree
+    'filemanager:api_search': 'find_user_files',                   # the same brick, by name
     'filemanager:api_mount_place_outputs': 'place_outputs_in_folder',
     # The File Manager's gestures on a file (2026-12-07, `WAMA_LLM.md` « tri », point 6) : the tool
     # posts the page's view (`manage_user_file`), the « Informations » window extends the inspection.

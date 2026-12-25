@@ -421,10 +421,19 @@ MECHANISMS = (
               "un par le même parcours borné (2026-11-16, outil `list_user_files`). L'ancienne "
               "route de recherche du gestionnaire (`api_search`, 25 dossiers écrits à la main, sans "
               "les dossiers connectés), sans appelant — la page filtre son arbre —, est retirée le "
-              "2026-12-16 (R306)",
+              "2026-12-16 (R306) ; le nom sert de nouveau depuis le 2026-12-25, sur ce "
+              "mécanisme : la recherche du volet y demande ce que l'arbre n'a pas ouvert",
               'wama/common/services/user_files.py',
               'docs/construction/exploitation/MEDIA_STORAGE_TIERING.md',
               annexes=('wama/common/tests/tests_assistant_reach.py',)),
+    Mechanism('request_memo', "Mémoire d'une page",
+              "Une lecture répétée à l'identique pendant une requête GET n'est faite qu'une fois : "
+              "`@memo_per_page` sur le LECTEUR, à son domicile, aucun appelant ne change ; "
+              "`file_exists` pour un fichier vu. Ouverte et fermée avec la requête "
+              "(`RequestMemoMiddleware`), jamais par une écriture ni une tâche : rien à invalider. "
+              "Ce n'est PAS un cache (2026-12-25, une file repose les mêmes questions card par card)",
+              'wama/common/utils/request_memo.py', 'docs/construction/ui/WAMA_VOLETS.md',
+              annexes=('wama/common/tests/tests_request_memo.py',)),
     Mechanism('system_monitor', 'Moniteur système',
               "Mesure unifiée CPU/RAM/GPU/disque (WSL + hôte Windows) — barre de ressources, model manager",
               'wama/common/services/system_monitor.py', '',
@@ -4077,7 +4086,9 @@ MECHANISMS = (
               "lecture des onglets hors d'elle. GESTE EXPLICITE (Fabien, 2026-11-25) : un dépôt "
               "REMPLIT la card v4 de toute app, seuls « Ajouter à la file » et « Lancer » (crée "
               "puis ▶, `startCreated`, route `start` de la card) créent ; rendus par la card, actifs "
-              "quand l'obligation est remplie (`entry_form.needs`, `WamaInputSlots.checkReady`) ; "
+              "quand l'obligation est remplie (`entry_form.needs`, `WamaInputSlots.checkReady` ; "
+              "2026-12-25 : jamais sur une card vide, et une matière dispense de la consigne ; la "
+              "raison propre à une page passe par `hold`) ; "
               "câblés par la page (`data-entry-add=\"page\"`) ou par la voie d'import avec ses "
               "réglages d'envoi (`WamaImport`, `data-entry-add=\"import\"`) — progression d'envoi, "
               "identifiants tolérants et envoi groupé (`together`) partagés. Le port « En direct » "

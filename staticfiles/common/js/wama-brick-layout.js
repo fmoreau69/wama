@@ -237,7 +237,7 @@
         function keptIn(zone) {
             var out = {};
             Object.keys(layout.slots || {}).forEach(function (key) {
-                if (layout.slots[key] && layout.slots[key].zone === zone) out[key] = layout.slots[key];
+                if (layout.slots[key] && (layout.slots[key].zone || 'grid') === zone) out[key] = layout.slots[key];
             });
             return out;
         }
@@ -1443,20 +1443,21 @@
         parking.className = 'wama-brick-parking';
         parking.hidden = true;
         dockFrame.parentNode.appendChild(parking);
-        /** Le RANG d'un panneau dans sa zone : sa rangée dans la disposition gardée, sinon dans la
-         *  déclarée, puis sa colonne et l'ordre de déclaration — ce qui ne bouge pas quand un panneau se retire. */
-        function rankOf(key, across) {
-            var place = (layout.slots && layout.slots[key]) || frames[key].slot;
-            return (across ? Layout.acrossRank(place) : [place.y, place.x, 0]).concat(slots.indexOf(frames[key].slot));
+        /** Le RANG d'un panneau dans sa zone — ce qui ne bouge pas quand un panneau se retire : lu dans la
+         *  disposition gardée de cette zone (`WamaLayout.slotRank`), dans la déclarée quand rien n'y est gardé. */
+        function rankOf(key, across, zone) {
+            var place = frames[key].slot;
+            return Layout.slotRank(key, keptIn(zone), slots.map(function (slot) { return slot.id; }), across)
+                || (across ? Layout.acrossRank(place) : [place.y, place.x, 0]).concat(0, slots.indexOf(place));
         }
-        function before(a, b) { return (a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3] - b[3]) < 0; }
+        var before = Layout.beforeRank;
         /** Les places que la disposition garde au volet de zone `zone` sont-elles celles d'une bande ? */
         function keptAcross(zone) { return Layout.isAcross(keptIn(zone)); }
         /** Les panneaux `keys` de la zone `zone` d'un volet, dans l'ordre que la disposition garde : d'un bord
          *  à l'autre quand elle les a rangés en bande. */
         function inRank(zone, keys) {
             var band = keptAcross(zone);
-            return keys.sort(function (a, b) { return before(rankOf(a, band), rankOf(b, band)) ? -1 : 1; });
+            return keys.sort(function (a, b) { return before(rankOf(a, band, zone), rankOf(b, band, zone)) ? -1 : 1; });
         }
         /** Tous les panneaux de la zone `zone` d'un volet, dans l'ordre : ceux qu'on voit, `shown`, tels qu'ils
          *  sont ; ceux que la page masque, chacun derrière celui qu'il suivait. */
@@ -1483,12 +1484,12 @@
          *  dans sa colonne (la grille écarte ce dernier), sinon sous le dernier. L'ordre ne dépend
          *  donc pas de l'ordre dans lequel la page montre ses sections (l'aperçu, puis les infos). */
         function backAt(key, place) {
-            var across = isColumn(place.grid) && keptAcross(sideZone(place.grid));
-            var mine = rankOf(key, across), next = null, end = 0;
+            var zone = zoneName(place.grid), across = isColumn(place.grid) && keptAcross(zone);
+            var mine = rankOf(key, across, zone), next = null, end = 0;
             place.grid.getGridItems().forEach(function (item) {
                 var n = item.gridstackNode;
                 if (!n || !frames[n.id] || n.x >= place.x + place.w || n.x + n.w <= place.x) return;
-                if (before(mine, rankOf(n.id, across))) next = next === null ? n.y : Math.min(next, n.y);
+                if (before(mine, rankOf(n.id, across, zone))) next = next === null ? n.y : Math.min(next, n.y);
                 else end = Math.max(end, n.y + n.h);
             });
             return next === null ? end : next;
@@ -1524,6 +1525,9 @@
         function syncShown() {
             var was = resetting, moved = false;
             resetting = true;               // la grille qui se referme n'est pas un geste à garder
+            // Une section qui arrive ou s'en va est À SA PLACE tout de suite : glissée en 300 ms, elle se
+            // montrait d'abord SOUS celle qu'elle précède (2026-12-25).
+            zones.forEach(function (g) { g.setAnimation(false); });
             try {
                 containers().forEach(function (key) {
                     var el = containerEl(key), on = shownOf(key);
@@ -1545,13 +1549,17 @@
                         moved = true;
                     }
                 });
-            } finally { resetting = was; }
+            } finally {
+                resetting = was;
+                if (moved) void page.offsetHeight;      // posées, avant que le mouvement ne reprenne
+                zones.forEach(function (g) { g.setAnimation(true); });
+            }
             return moved;
         }
         /** Rend un panneau à sa zone, à son RANG (`backAt`). */
         function bringBack(key, place) {
-            var el = containerEl(key), g = place.grid, at = fit(place, g), were = bandPlaces(g);
-            var next = Object.keys(were).filter(function (id) { return before(rankOf(key, true), rankOf(id, true)); })
+            var el = containerEl(key), g = place.grid, at = fit(place, g), were = bandPlaces(g), zone = zoneName(g);
+            var next = Object.keys(were).filter(function (id) { return before(rankOf(key, true, zone), rankOf(id, true, zone)); })
                 .sort(function (a, b) { return were[a].x - were[b].x; })[0];
             var row = turnRow(g, were, Object.keys(were).concat(key), function () { return Layout.joinRow(were, key, next, at.w, COLUMNS); });
             if (row) {

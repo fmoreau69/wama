@@ -2371,6 +2371,16 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertEqual(list('abc'), sorted(upright, key=lambda k: upright[k]['y']))
         self.assertEqual([0, 9, 13], [self._call(engine, f"{L}.holdHidden({{a:{{x:0,y:0,w:1,h:9}},c:{{x:0,y:9,w:1,h:2}}}},"
                                                           f" {{b:{{w:1,h:4}}}}, ['a', 'b', 'c'], 1)")[k]['y'] for k in 'abc'])
+        # A section the kept layout does NOT know ranks by its DECLARED neighbours, never by its declared
+        # row : right after the closest one before it that is kept, else right before the first one after.
+        ranked = lambda kept, across='false': self._call(engine, (                              # noqa: E731
+            f"(function () {{ var kept = {kept}, declared = ['a', 'b', 'c', 'd'];"
+            f" return declared.slice().sort(function (p, q) {{ return {L}.beforeRank({L}.slotRank(p, kept, declared, {across}),"
+            f" {L}.slotRank(q, kept, declared, {across})) ? -1 : 1; }}).join(''); }})()"))
+        self.assertEqual('dabc', ranked('{d:{x:0,y:0},a:{x:0,y:90}}'), 'b and c follow a, however low it was kept')
+        self.assertEqual('abcd', ranked('{c:{x:0,y:40},d:{x:0,y:60}}'), 'nothing before a and b is kept : before c')
+        self.assertEqual('cabd', ranked('{c:{x:0,y:0},a:{x:16,y:0},d:{x:32,y:0}}', 'true'), 'lying down, by column')
+        self.assertIsNone(self._call(engine, f"{L}.slotRank('a', {{}}, ['a', 'b'], false)"), 'nothing kept : as declared')
         row = '{a:{x:0,y:0,w:24},c:{x:24,y:0,w:24}}'
         self.assertEqual({'a': {'x': 0, 'w': 16}, 'b': {'x': 16, 'w': 16}, 'c': {'x': 32, 'w': 16}},
                          self._call(engine, f"{L}.joinRow({row}, 'b', 'c', 16, 48)"))

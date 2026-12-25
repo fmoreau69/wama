@@ -10,6 +10,7 @@ urlpatterns = [
     # API endpoints
     path('api/tree/', views.api_tree, name='api_tree'),
     path('api/children/', views.api_children, name='api_children'),
+    path('api/search/', views.api_search, name='api_search'),
     path('api/upload/', views.api_upload, name='api_upload'),
     path('api/fetch-url/', views.api_fetch_url, name='api_fetch_url'),
     path('api/delete/', views.api_delete, name='api_delete'),

@@ -13,6 +13,32 @@
 (function (global) {
   'use strict';
 
+  // ── UN MENU DÉROULANT SE POSE SUR LA FENÊTRE ─────────────────────────
+  // (2026-12-25, Fabien : « le bandeau se met en scroll plutôt que d'afficher correctement le menu »).
+  // Une brique défile et rogne ce qui dépasse d'elle : un menu posé DANS elle l'agrandit et s'y fait
+  // couper. Le défaut de Bootstrap se change donc ICI, une fois pour toute la page : le menu se place
+  // par rapport à la fenêtre, suit son bouton, et s'ouvre dans la COUCHE DU DESSUS du navigateur
+  // (`popover`) — aucune brique voisine ne le recouvre. Plus haut que la place qu'il a, au-dessus ou
+  // au-dessous de son bouton, il défile en lui-même. Un bouton n'a rien à déclarer ; le geste nocturne
+  // `<page>.layout` ouvre chaque menu de sa page et refuse celui qui agrandit une boîte ou se coupe.
+  // Les menus du bandeau du site (`navbar`) restent à Bootstrap : il les pose sans calcul.
+  const Dropdown = global.bootstrap && global.bootstrap.Dropdown;
+  if (Dropdown) {
+    Dropdown.Default.popperConfig = { strategy: 'fixed' };
+    const topLayer = function (event, open) {
+      const held = Dropdown.getInstance(event.target), menu = held && held._menu;
+      if (!menu || held._inNavbar || !menu.showPopover) return;
+      if (open && !event.defaultPrevented) {
+        const at = event.target.getBoundingClientRect();
+        menu.style.maxHeight = Math.max(at.top, global.innerHeight - at.bottom) - 12 + 'px';
+        menu.popover = 'manual';
+        if (!menu.matches(':popover-open')) menu.showPopover();
+      } else if (!open && menu.matches(':popover-open')) menu.hidePopover();
+    };
+    document.addEventListener('show.bs.dropdown', function (e) { topLayer(e, true); });
+    document.addEventListener('hidden.bs.dropdown', function (e) { topLayer(e, false); });
+  }
+
   // ── Helpers sans état ────────────────────────────────────────────────
   function escapeHtml(str) {
     // Toute valeur, pas seulement une chaîne (2026-11-11) : un identifiant NUMÉRIQUE levait ici
@@ -2140,8 +2166,20 @@
     return /^https?:\/\//i.test(String(ref == null ? '' : ref).trim());
   }
 
+  /** Un nom COMPARABLE à ce qu'on tape, sans casse ni accents (le pendant de `text_fold.fold`). */
+  function foldText(text) {
+    return String(text || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  }
+  /** Ce nom répond-il à la recherche ? Chaque mot y est, dans n'importe quel ordre : la règle du serveur
+   *  (`user_files.find_user_files`), pour les listes qu'une page filtre elle-même. */
+  function nameAnswers(name, query) {
+    var words = foldText(query).split(/\s+/).filter(Boolean), folded = foldText(name);
+    return !!words.length && words.every(function (word) { return folded.indexOf(word) !== -1; });
+  }
+
   global.WamaApp = {
     isRemote: isRemote,
+    nameAnswers: nameAnswers,
     copyText: copyText,
     loadScript: loadScript,
     loadScripts: loadScripts,

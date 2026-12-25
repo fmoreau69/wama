@@ -63,7 +63,7 @@
 
         // ── Appariement entrée↔modèle (brique commune, capacités catalogue) ──
         // INVARIANT INPUT_MODEL_MATCHING : « requis → lancement GATÉ avec la raison,
-        // jamais d'échec silencieux » → onState pilote l'état du bouton Générer.
+        // jamais d'échec silencieux » → onState retient les boutons de la card, avec sa raison.
         let matcher = null;
         if (window.WamaInputMatch) {
             matcher = WamaInputMatch.init({
@@ -82,8 +82,7 @@
                     clear: function (el) { el.value = ''; if (urlInput) urlInput.value = ''; },
                 } },
                 onState: function (st) {
-                    btn.disabled = !st.launchable;
-                    btn.title = st.launchable ? '' : (st.reason || 'Entrée requise manquante');
+                    WamaInputSlots.hold(btn, st.launchable ? '' : (st.reason || 'Entrée requise manquante'));
                 },
             });
             // La frappe dans le champ URL fournit/retire le slot → re-apparier.

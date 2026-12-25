@@ -492,7 +492,9 @@ def _catalog_index() -> dict:
     from wama.common.services.backend_inventory import resolvable_entries
     entries = resolvable_entries()
     index: dict = {}
-    for ligne in AIModel.objects.only('model_key', 'platform_ref', 'composition'):
+    # Tout ce que `backend_for_model` lit d'une ligne : un champ oublié se relit ligne par ligne —
+    # `capabilities` manquait depuis le 2026-09-29, soit 902 requêtes par index (2026-12-25).
+    for ligne in AIModel.objects.only('model_key', 'platform_ref', 'composition', 'capabilities'):
         classe = backend_for_model(ligne, entries)
         if classe is not None:
             index.setdefault(f"{classe.__module__}.{classe.__name__}", []).append(

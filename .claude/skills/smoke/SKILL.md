@@ -211,6 +211,15 @@ le RENDU RÉEL, pas la structure du code.
 
 ## Jouer un scénario sur du code Python NEUF sans toucher au gunicorn (recette du 2026-09-18)
 
+- 🔴 **Pour rejouer des SCÉNARIOS, le serveur jetable est un gunicorn BORNÉ, plus un `runserver`** (vécu le
+  2026-12-25) : `runserver` ouvre un fil par requête et chaque fil garde sa connexion à Postgres ; deux
+  scénarios en parallèle en ont pris 83 sur 100, et une requête du WAMA en service a répondu 500. ✅ Côté WSL :
+  `venv_linux/bin/gunicorn wama.wsgi:application -b 127.0.0.1:<port à soi> --workers 1 --threads 6`, réglages de
+  `gunicorn.conf.py` non repris. Il se recharge en l'arrêtant par le PID de SON maître (arrêter la tâche de fond ne
+  tue que l'enveloppe). Le `runserver` des points suivants reste valable pour regarder UNE page à la main.
+  🔴 Et deux scénarios d'AGENCEMENT ne se jouent jamais en parallèle : même compte de test, et `common.centre_layout`
+  rend en sortie la disposition de TOUTES les apps — `describer.layout`, joué à côté, s'est arrêté sur « page
+  réorganisée ailleurs » (54/55, vert rejoué seul). En série, comme la nuit.
 - Le serveur live (`127.0.0.1:8000`) sert l'ANCIEN Python tant que le gunicorn WSL2 n'est pas
   rechargé — et `/palier` interdit de le recharger soi-même. Symptôme : une route neuve rend
   **404** pendant que sa voisine rend 302 ; le scénario conclurait à un code cassé.

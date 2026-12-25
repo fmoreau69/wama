@@ -109,7 +109,6 @@
                 return;
             }
             if (hasEntry(avatarInput)) keepOnlyAvatar(avatarInput);
-            updateGenerateButton();
         });
     }
     if (avatar3dInput) {
@@ -121,7 +120,6 @@
                 return;
             }
             if (hasEntry(avatar3dInput)) keepOnlyAvatar(avatar3dInput);
-            updateGenerateButton();
         });
     }
 
@@ -136,7 +134,6 @@
         const z = document.getElementById(id);
         if (z && !z.dataset.wamaApp) z.dataset.wamaApp = 'avatarizer';
     });
-    if (audioInput) audioInput.addEventListener('change', updateGenerateButton);
 
     // (Le dépôt d'un document sur la cellule du texte à dire est le geste COMMUN de la card —
     // `wama-input-slots.js`, `common:document_text`, 2026-12-15 : sa zone et sa vue propres sont
@@ -145,37 +142,19 @@
     // (`handleAudioFile` puis `retenirAudio` — l'état de la card — sont RETIRÉS : l'audio
     // attaché est dans `audio_input`, que la card v4 affiche et que `WamaApp.addToQueue` poste.)
 
-    // -----------------------------------------------------------------------
-    // Update "Generate" button state
-    // -----------------------------------------------------------------------
-    function updateGenerateButton() {
-        const btn = $('#btn-generate');
-        if (!btn) return;
-
-        // L'OBLIGATION de la card (`WamaInputSlots.unmetNeeds`, `app_registry.entry_form`) : l'audio
-        // OU le texte à dire — dérivée du pipeline, la Voix écrit l'audio — et la photo OU l'avatar
-        // 3D (2026-12-16 : la règle « audio, URL ou texte, et un avatar » était écrite ici).
-        const card = btn.closest('[data-wama-ports]');
-        btn.disabled = !card || !window.WamaInputSlots || WamaInputSlots.unmetNeeds(card).length > 0;
-    }
-
-    if (textArea) {
-        textArea.addEventListener('input', updateGenerateButton);
-    }
+    // (L'état des boutons « Ajouter » et « Lancer » est celui de TOUTE card d'entrée depuis le
+    // 2026-12-25 : `WamaInputSlots.checkReady` sur l'obligation des ports — l'audio OU le texte à
+    // dire, la photo OU l'avatar 3D.)
 
     // Import par URL (brique _new_item_card show_url → WAMA_INGEST) : l'URL vaut fichier audio
     const avatarizerUrlInput = $('#avatarizerUrlInput');
     const avatarizerUrlSubmit = $('#avatarizerUrlSubmit');
-    if (avatarizerUrlInput) avatarizerUrlInput.addEventListener('input', updateGenerateButton);
     if (avatarizerUrlSubmit) avatarizerUrlSubmit.addEventListener('click', (e) => {
         e.preventDefault();
         const btn = $('#btn-generate');
         if (btn && !btn.disabled) btn.click();
         else WamaApp.toast("URL prise en compte — choisissez aussi l'avatar (onglet Image ou Objet 3D).", 'info');
     });
-    // État INITIAL du bouton (2026-09-29) : il n'était calculé qu'au premier geste, donc actif au
-    // chargement sans entrée ni avatar — un clic postait une création vouée au refus.
-    updateGenerateButton();
 
     // -----------------------------------------------------------------------
     // Bouton primaire → AJOUTE à la file, ne lance rien
@@ -237,8 +216,6 @@
                 clearPort(audioInput);
                 if (avatarizerUrlInput) avatarizerUrlInput.value = '';
             },
-            // Le bouton rendu, l'app redit s'il doit rester grisé (entrées requises).
-            onSettled: function () { updateGenerateButton(); },
         });
     }
 
@@ -283,7 +260,6 @@
             // la liste audio + avatars vivait ici) : une image déposée sur la zone audio rejoint
             // l'avatar (le premier input dont l'`accept` l'admet), une désignation aussi.
             attach:      'card',
-            afterAttach: function () { updateGenerateButton(); },
         });
     }
 

@@ -2275,6 +2275,58 @@ def check_dataset_replaced():
     return _bilan(verdicts)
 
 
+def _explorer_search_verdicts(page, binder, other, tag) -> list:
+    """La section des Classeurs se replie par son titre et défile avec l'arbre ; la recherche du volet porte sur
+    TOUTES les sections : un classeur, mots en désordre et sans accent, et un fichier d'un dossier que
+    la page n'a pas lu (elle dit lequel). La recherche vidée rend tout."""
+    out, box = [], page.locator('[data-wama-binders]')
+    opened = "e => [e.open, getComputedStyle(e).overflowY, !!e.closest('[data-wama-panel-body]')]"
+    title = box.locator('summary')
+    was = box.evaluate(opened)
+    title.click(position={'x': 60, 'y': 8})
+    folded = box.evaluate(opened)
+    title.click(position={'x': 60, 'y': 8})
+    out.append((was == [True, 'visible', True] and not folded[0] and box.evaluate(opened)[0],
+                f"la section des classeurs se replie par son titre et défile avec l'arbre ({was}, {folded})"))
+    row = '[data-wama-binders] .wama-binder-name:has-text("{}")'.format
+    unread = page.evaluate("""() => { const t = FileManager.tree.get_node('section_apps').children_d
+        .map(id => FileManager.tree.get_node(id)).find(n => n.data && n.data.path && !n.state.loaded);
+        return t ? t.data.path : ''; }""")
+    if not unread:
+        return out + [(False, "aucun dossier non lu à l'écran : la recherche au serveur n'est pas mesurée")]
+    witness = Path(settings.MEDIA_ROOT) / unread / f'wama_smoke_seek_{tag}.txt'
+    file = f'{ARBRE} .jstree-anchor:text-is("{witness.name}")'
+    field, said = '#filemanager-tree-filter', '#filemanager-search-said'
+    page.fill(field, f'{tag} {binder.split()[1]} temoin')
+    out.append((_until(lambda: page.locator(row(binder)).is_visible() and not page.locator(row(other)).is_visible()
+                       and not page.locator('[data-fm-section]:visible').count(), page),
+                "chercher un classeur, mots en désordre et sans accent, ne laisse que lui"))
+    try:
+        witness.parent.mkdir(parents=True, exist_ok=True)
+        witness.write_text('x')
+        page.fill(field, witness.name.upper())
+        try:
+            page.wait_for_selector(file, timeout=20000)
+        except Exception:
+            pass
+        out.append((page.locator(file).count() == 1 and page.locator(file).is_visible() and not box.is_visible(),
+                    f"un fichier d'un dossier jamais ouvert ({unread}) se trouve "
+                    f"({page.locator(file).count()} ; {page.locator(said).inner_text()!r})"))
+    finally:
+        witness.unlink(missing_ok=True)
+    page.fill(field, f'zz{tag}zz')
+    try:
+        page.wait_for_function("sel => document.querySelector(sel).textContent.includes('Aucun nom')", arg=said, timeout=20000)
+    except Exception:
+        pass
+    out.append(('Aucun nom' in page.locator(said).inner_text(), "sans réponse, le volet le dit"))
+    page.fill(field, '')
+    out.append((_until(lambda: page.locator(row(other)).is_visible()
+                       and page.locator('[data-fm-section]:visible').count() >= 3
+                       and not page.locator(said).inner_text(), page), 'la recherche vidée rend toutes les sections'))
+    return out
+
+
 def check_binders():
     """Les CLASSEURS (`WAMA_COLLABORATION §4.9`, 2026-12-24). (ok, detail)
 
@@ -2317,6 +2369,8 @@ def check_binders():
                 if refused_page:
                     return refused_page
                 page.wait_for_selector(row(name_a), timeout=15000)
+                page.wait_for_function(TEMP_READY, timeout=30000)
+                verdicts += _explorer_search_verdicts(page, name_a, name_b, tag)
                 page.evaluate("""ids => ids.forEach(id => {
                     let e = document.querySelector(`#converterQueue .wama-card[data-id='${id}']`);
                     while (e && e.id !== 'converterQueue') { if (e.classList.contains('collapse')) e.classList.add('show'); e = e.parentElement; }

@@ -323,6 +323,7 @@
     function treeRow(binder, tree, state) {
         var row = el('div', 'wama-binder-row');
         row.style.setProperty('--binder-depth', binder.depth);
+        row.dataset.binderDepth = binder.depth;
         row.dataset.binderTone = binder.tone;
         var name = el('button', 'wama-binder-name');
         name.type = 'button';
@@ -394,6 +395,34 @@
         var open = el('a', 'wama-binder-open', 'Mes classeurs');
         open.href = tree.dataset.pageUrl;
         host.appendChild(open);
+        matchTree(tree);
+    }
+
+    // ── La recherche de l'explorateur, dans ses classeurs (2026-12-25) ───────────────────────────
+    var searched = '';
+
+    /** Ne laisse que les classeurs dont le nom porte la recherche, et ceux qui les contiennent ; la section
+     *  repliée se déplie le temps de la recherche. Rend combien de noms répondent. */
+    function matchTree(tree) {
+        var found = 0, parents = 0;                 // lu à rebours : un parent est moins profond, et avant
+        $$('.wama-binder-row', tree).reverse().forEach(function (row) {
+            var depth = Number(row.dataset.binderDepth);
+            var named = !!searched && WamaApp.nameAnswers(row.querySelector('.wama-binder-name > span').textContent, searched);
+            if (named) found += 1;
+            if (named || depth < parents) parents = depth;
+            else if (searched) { row.classList.add('is-unmatched'); return; }
+            row.classList.remove('is-unmatched');
+        });
+        if (searched && found && !tree.open) { tree.open = true; tree.classList.add('is-search-open'); }
+        if (!searched && tree.classList.contains('is-search-open')) {
+            tree.open = false;
+            tree.classList.remove('is-search-open');
+        }
+        return found;
+    }
+    function search(query) {
+        searched = String(query || '').trim();
+        return $$('[data-wama-binders]').reduce(function (sum, tree) { return sum + matchTree(tree); }, 0);
     }
 
     // ── Lecture ──────────────────────────────────────────────────────────────────────────────────
@@ -423,6 +452,7 @@
         $$('[data-wama-binders]').forEach(function (tree) {
             tree.open = localStorage.getItem('wama-binders-open') !== '0';
             tree.addEventListener('toggle', function () {
+                if (searched) return;                   // dépliée par la recherche, pas par vous
                 localStorage.setItem('wama-binders-open', tree.open ? '1' : '0');
             });
         });
@@ -436,7 +466,7 @@
     }
 
     global.WamaBinders = { entry: entry, coordsOf: coordsOf, act: act, create: create, rename: rename,
-                           remove: remove, chooseKind: chooseKind, refresh: refresh, shown: shown };
+                           remove: remove, chooseKind: chooseKind, refresh: refresh, shown: shown, search: search };
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
     else start();

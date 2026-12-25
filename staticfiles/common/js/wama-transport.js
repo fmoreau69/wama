@@ -282,8 +282,7 @@
             rate = el('button', 'btn btn-sm btn-outline-emphasis dropdown-toggle wama-transport-rate',
                       { type: 'button', 'data-transport': 'rate', 'aria-expanded': 'false',
                         title: 'Vitesse de lecture — curseur fin, − / +, vitesses usuelles',
-                        'data-bs-toggle': 'dropdown', 'data-bs-auto-close': 'outside',
-                        'data-bs-popper-config': '{"strategy":"fixed"}' });
+                        'data-bs-toggle': 'dropdown', 'data-bs-auto-close': 'outside' });
             rate.textContent = speedText(axis && axis.speed ? axis.speed() : 1) + '×';
             ratePanel = el('div', 'dropdown-menu p-2 wama-transport-rate-panel');
             rateWrap.appendChild(rate);

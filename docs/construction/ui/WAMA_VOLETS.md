@@ -4207,6 +4207,32 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   `test_a_button_of_an_arranged_page_only_reads_the_queue_of_its_domain`. Les scénarios nocturnes, eux,
   supposent une page jamais disposée : celles qu'un geste coupé a laissées au compte de test sont effacées à
   l'ouverture du suivant (`ui_smoke._drop_left_layouts`).
+- ✅ **SIX DÉFAUTS RELEVÉS PAR FABIEN À L'USAGE** (2026-12-25), chacun corrigé au commun et gardé :
+    - **un menu déroulant ne fait plus défiler sa brique.** Rogné par la boîte qui défile, il l'agrandissait. UN
+      réglage, `wama-app-base.js` : tout menu Bootstrap se place par rapport à la FENÊTRE, dans la couche du
+      dessus du navigateur, borné à sa hauteur. Les trois briques qui se donnaient leur propre placement le
+      perdent. Gardes : au navigateur, CHAQUE menu de CHAQUE page (`<page>.layout`, `_menus_open_whole`), page
+      ouverte puis rangée ; à la source, un placement écrit ailleurs rougit
+      (`test_every_menu_is_placed_by_the_one_common_setting`) ;
+    - **l'ordre des sections du volet ne change plus au rafraîchissement.** Une section masquée (l'aperçu, les
+      infos), absente de la disposition gardée, y revenait à sa rangée DÉCLARÉE, sans rapport avec les hauteurs
+      gardées des autres. Elle se range par ses VOISINES déclarées (`WamaLayout.slotRank`, `beforeRank`), et se
+      montre d'emblée à sa place. Garde : `_unknown_sections_gesture` (`<page>.layout`) ;
+    - **la brique des classeurs est un accordéon** comme les autres sections de l'explorateur
+      (`wama-binders.js`) ;
+    - **la recherche du volet cherche partout** : classeurs, dossiers repliés et dossiers connectés compris.
+      Avant, elle ne filtrait que ce que l'arbre avait déjà chargé, jamais les classeurs. La page filtre ce
+      qu'elle montre (`WamaApp.nameAnswers`) et demande le reste au serveur (`filemanager:api_search`, la
+      recherche de l'assistant `find_user_files`), qui dit ce qu'il n'a pas pu lire à temps. Garde :
+      `_explorer_search_verdicts` ;
+    - **« Ajouter à la file » et « Lancer » attendent une entrée** (consigne ou fichier, selon ce que l'app
+      exige), dans toutes les apps : `INPUT_MODEL_MATCHING §2`, invariant 4 ;
+    - **le temps de chargement** : une page posait des centaines de fois les mêmes questions au catalogue et au
+      disque. Elles se posent une fois par page (`common/utils/request_memo.py`, ouverte pour les seules
+      lectures) et l'index des modèles ne relit plus chaque ligne. Mesuré sur un compte réel, même page rendue à
+      l'octet : composer 5,39 → 3,39 s (2 019 → 397 requêtes), anonymizer 2,77 → 2,08, reader 0,82 → 0,58.
+      ⏳ Ce qui reste est le RENDU d'une longue file, toutes cards d'un coup (88 au composer) : les charger au
+      fur et à mesure est proposé à Fabien, pas construit.
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22
 

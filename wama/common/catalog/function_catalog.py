@@ -340,6 +340,12 @@ def accessible_specs(user, specs) -> list:
     return [spec for spec in specs if not homes[spec.key] or homes[spec.key] in allowed]
 
 
+#: Le module où `resolve_impl` a TROUVÉ chaque désignation. Un nom qui n'existe pas (`composer`, avant
+#: `wama.composer`) se cherche sur tout le chemin d'import, donc sur le disque, à CHAQUE appel : 444
+#: recherches ratées pour une page du composer (2026-12-25). L'objet, lui, se relit toujours.
+_IMPL_HOMES: dict = {}
+
+
 def resolve_impl(impl: str):
     """`module.chemin:attribut` → l'objet désigné (tâche Celery, fonction) — la forme de
     `FunctionSpec.impl`, résolue PARESSEUSEMENT : une déclaration ne charge pas le module qu'elle
@@ -350,11 +356,15 @@ def resolve_impl(impl: str):
     if ':' not in impl:
         raise ValueError(f"impl `{impl}` : forme attendue `module:attribut`")
     mod, attr = impl.split(':', 1)
-    for candidate in (mod, f'wama_lab.{mod}', f'wama.{mod}'):
+    candidates = (mod, f'wama_lab.{mod}', f'wama.{mod}')
+    known = _IMPL_HOMES.get(impl)
+    for candidate in ((known,) if known else ()) + candidates:
         try:
-            return getattr(importlib.import_module(candidate), attr)
+            found = getattr(importlib.import_module(candidate), attr)
         except (ImportError, AttributeError):
             continue
+        _IMPL_HOMES[impl] = candidate
+        return found
     raise ValueError(f"impl `{impl}` introuvable")
 
 

@@ -2308,6 +2308,18 @@ class EntryFormComesFromThePortsTest(TestCase):
         self.assertEqual([['work']], self._form(p('work', 'travail'))[1]['needs'],
                          'sans obligation déclarée : l’entrée principale')
 
+    def test_a_required_instruction_gives_way_to_the_matter_not_to_a_reference(self):
+        """2026-12-25 : une image, un morceau ou des paroles donnés sans consigne suffisent aux boutons
+        — ce qu'acceptent les vues de dépôt. Ni une référence, ni un port de travail exigé pour
+        lui-même n'y remplacent la consigne ; la forme de la card, elle, ne bouge pas."""
+        p = self._port
+        form, entry = self._form(p('prompt', 'prompt', True), p('work_image', 'travail', False),
+                                 p('reference_style', 'reference', False))
+        self.assertEqual([['prompt', 'work_image']], entry['needs'])
+        self.assertEqual(('attach', ['prompt']), (form, entry['creating']))
+        self.assertEqual([['prompt'], ['work_image']], self._form(
+            p('prompt', 'prompt', True), p('work_image', 'travail', True))[1]['needs'])
+
     def test_the_ten_apps_get_the_form_their_pages_wrote_by_hand(self):
         p = self._port
         cases = {

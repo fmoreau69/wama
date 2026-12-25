@@ -27,10 +27,15 @@
                       background: rgba(var(--wama-accent-rgb), .10);
                       border: 1px solid rgba(var(--wama-accent-rgb), .35); }
 
-.wama-binders { flex: 0 0 auto; max-height: 35%; overflow-y: auto; padding: .4rem .6rem;
-                font-size: .8rem; border-bottom: 1px solid var(--wama-border); }
-.wama-binders > summary { display: flex; align-items: center; cursor: pointer; color: var(--wama-text-strong); }
-.wama-binders > summary > button { margin-left: auto; }
+/* Une SECTION de l'explorateur (son titre : `.wama-explorer-section`, filemanager.css) : elle défile avec
+   les autres, sans défilement à elle. Le triangle est à la place de celui des arbres. */
+.wama-binders { font-size: .8rem; }
+.wama-binders > summary { display: flex; align-items: center; gap: .4rem; cursor: pointer; }
+.wama-binders > summary > button { margin-left: auto; margin-right: .35rem; }
+.wama-binders-caret { width: 1.1rem; text-align: center; color: var(--wama-text-strong); transition: transform .15s; }
+.wama-binders:not([open]) .wama-binders-caret { transform: rotate(-90deg); }
+.wama-binders > [data-binder-tree] { padding: 0 .35rem .25rem 1.4rem; }
+.wama-binder-row.is-unmatched { display: none; }
 .wama-binder-row { display: flex; align-items: center; border-radius: 6px;
                    padding-left: calc(var(--binder-depth, 0) * .8rem); }
 .wama-binder-row:hover { background: rgba(var(--wama-overlay-rgb), .06); }

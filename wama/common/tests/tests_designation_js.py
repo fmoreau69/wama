@@ -298,7 +298,7 @@ class DesignationJsTest(SimpleTestCase):
                  " fieldName: 'media'});")
         self.assertEqual('media', ctx.eval('wired.portOptions.fi.field'), 'a given fieldName wins')
 
-    def _ready_card(self, owner='import'):
+    def _ready_card(self):
         """Une card dont l'obligation est `[["work_audio"]]`, ses boutons, et `WamaInputSlots.checkReady`."""
         ctx = _mini_racer(self)
         ctx.eval(FAKE_ENV)
@@ -311,7 +311,7 @@ class DesignationJsTest(SimpleTestCase):
                  "var pane = {dataset: {portInput: 'fi', portPane: 'work_audio'}, querySelector: function () { return null; }};"
                  "var card = {getAttribute: function (k) { return k === 'data-wama-needs' ? '[[\"work_audio\"]]' : null; },"
                  "  querySelector: function (sel) {"
-                 "    if (sel === '[data-entry-add=\"import\"]') return '" + owner + "' === 'import' ? add : null;"
+                 "    if (sel === '[data-entry-add]') return add;"
                  "    if (sel === '[data-port-pane=\"work_audio\"][data-port-kind=\"file\"]') return pane;"
                  "    return null; },"
                  "  querySelectorAll: function () { return [add, launch]; }};")
@@ -333,7 +333,7 @@ class DesignationJsTest(SimpleTestCase):
         ctx.eval("var typed = {value: ''};"
                  "var content = {getAttribute: function (k) { return k === 'data-wama-needs' ? '[[\"work_text\"]]' : null; },"
                  "  querySelector: function (sel) {"
-                 "    if (sel === '[data-entry-add=\"import\"]') return add;"
+                 "    if (sel === '[data-entry-add]') return add;"
                  "    if (sel === '[data-port-prompt=\"work_text\"]') return typed;"
                  "    if (sel === '[data-port-pane=\"work_text\"][data-port-kind=\"file\"]') return pane;"
                  "    return null; },"
@@ -446,7 +446,7 @@ class DesignationJsTest(SimpleTestCase):
                  "  toggle: function (c, v) { this.on = v; }}, closest: function () { return speak; }};"
                  "var speak = {getAttribute: function (k) { return k === 'data-wama-needs' ? '[[\"work_audio\", \"live\"]]' : null; },"
                  "  querySelector: function (sel) {"
-                 "    if (sel === '[data-entry-add=\"import\"]') return add;"
+                 "    if (sel === '[data-entry-add]') return add;"
                  "    if (sel === '[data-port-pane=\"work_audio\"][data-port-kind=\"file\"]') return pane;"
                  "    if (sel === '[data-port-pane=\"live\"][data-port-kind=\"live\"]') return live;"
                  "    if (sel === '[data-port-pane][data-port-kind=\"live\"]') return live;"
@@ -474,11 +474,21 @@ class DesignationJsTest(SimpleTestCase):
         self.assertTrue(ctx.eval('WamaInputSlots.wakeResult(speak) === zone && zone.classList.idle === false'))
         self.assertTrue(ctx.eval('WamaInputSlots.wakeResult(bare) === null'))
 
-    def test_a_page_that_judges_its_own_add_is_left_alone(self):
-        """Contre-épreuve : `data-entry-add="page"` (l'appariement de l'imager) — rien n'est touché."""
-        ctx = self._ready_card(owner='page')
-        self.assertEqual([True, False], json.loads(ctx.eval(
-            "JSON.stringify([WamaInputSlots.checkReady(card), launch.disabled])")))
+    def test_a_page_holds_its_card_for_a_reason_of_its_own_on_top_of_the_obligation(self):
+        """`hold` (2026-12-25) : la raison propre à la page (l'appariement de l'imager) s'AJOUTE à
+        l'obligation des ports, et se lève avec `''`. Jusque-là une page qui câblait son envoi
+        n'était pas jugée du tout : composer, imager et synthesizer offraient « Ajouter » et
+        « Lancer » sans rien de fourni."""
+        ctx = self._ready_card()
+        ctx.eval("var node = {closest: function () { return card; }};")
+        state = ("JSON.stringify([add.disabled, launch.disabled, add.title.indexOf('modèle') !== -1,"
+                 " add.title.indexOf('fournir') !== -1])")
+        ctx.eval("WamaInputSlots.hold(node, 'Ce modèle attend une image');")
+        self.assertEqual([True, True, False, True], json.loads(ctx.eval(state)), 'le manque passe devant')
+        ctx.eval("elements.fi.files = [{name: 'a.wav'}]; WamaInputSlots.checkReady(card);")
+        self.assertEqual([True, True, True, False], json.loads(ctx.eval(state)), 'fourni, encore retenu')
+        ctx.eval("WamaInputSlots.hold(node, '');")
+        self.assertEqual([False, False, False, False], json.loads(ctx.eval(state)))
 
     def test_a_page_that_wires_its_own_add_keeps_it(self):
         """Contre-épreuve : `data-entry-add="page"` (imager, composer…) — la voie d'import ne câble rien."""

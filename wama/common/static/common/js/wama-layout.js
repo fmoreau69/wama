@@ -2955,6 +2955,25 @@
     /** Le rang, d'un bord à l'autre de la bande, d'une place que `holdHidden` y garde : sa colonne, puis
      *  celles qui attendent dessous avant celle qui les suit. Pure. */
     function acrossRank(place) { return [place.x, place.y ? 0 : 1, place.y]; }
+    /** Le RANG d'une brique dans une zone dont la disposition gardée est `kept` (`{id: place}`) : sa place
+     *  gardée. Celle que la disposition ne connaît PAS (déclarée après qu'elle a été gardée, ou masquée ce
+     *  jour-là) se range par ses VOISINES de déclaration (`declared`, les identifiants dans l'ordre) : juste
+     *  derrière la plus proche qui la précède et que la disposition connaît, sinon juste devant la première
+     *  qui la suit. Sa place déclarée, elle, est d'une AUTRE disposition : la comparer aux places gardées
+     *  mettait « Infos » après « Paramètres » selon les hauteurs du jour (2026-12-25). `across` : en bande.
+     *  Null quand la disposition n'en connaît aucune. Se compare terme à terme (`beforeRank`). Pure. */
+    function slotRank(id, kept, declared, across) {
+        var at = declared.indexOf(id), beside = kept[id] ? id : null, side = 0, i;
+        for (i = at - 1; !beside && i >= 0; i--) if (kept[declared[i]]) { beside = declared[i]; side = 1; }
+        for (i = at + 1; !beside && i < declared.length; i++) if (kept[declared[i]]) { beside = declared[i]; side = -1; }
+        if (!beside) return null;
+        var place = kept[beside];
+        return (across ? acrossRank(place) : [place.y, place.x, 0]).concat(side, at);
+    }
+    function beforeRank(a, b) {
+        for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i];
+        return false;
+    }
     /** Les places `places` de la zone du volet sont-elles celles d'une BANDE ? Lu sur elles : quand il
      *  change de bord, le nouveau est déjà écrit et elles sont encore celles de l'ancien. Pure. */
     function isAcross(places) {
@@ -3908,7 +3927,7 @@
         explorerBricks: explorerBricks, elsewhere: elsewhere,
         SIDE_PANELS: SIDE_PANELS, SIDE_PANEL_WIDTHS: SIDE_PANEL_WIDTHS, SIDE_PANEL_HEIGHTS: SIDE_PANEL_HEIGHTS,
         sizeSidePanel: sizeSidePanel, pinSidePanel: pinSidePanel, sidePanelEdge: sidePanelEdge,
-        SIDE_ZONES: SIDE_ZONES, zoneIn: zoneIn, panelColumns: panelColumns, inPanel: inPanel, turnPanel: turnPanel, holdHidden: holdHidden, acrossRank: acrossRank, isAcross: isAcross, joinRow: joinRow, leaveRow: leaveRow, rowMemory: rowMemory, fromPanel: fromPanel,
+        SIDE_ZONES: SIDE_ZONES, zoneIn: zoneIn, panelColumns: panelColumns, inPanel: inPanel, turnPanel: turnPanel, holdHidden: holdHidden, acrossRank: acrossRank, slotRank: slotRank, beforeRank: beforeRank, isAcross: isAcross, joinRow: joinRow, leaveRow: leaveRow, rowMemory: rowMemory, fromPanel: fromPanel,
         treeOf: treeOf, firstLeaf: firstLeaf, leaves: leaves,
         normalize: normalize, bricksOf: bricksOf, prune: prune, leafOf: leafOf,
         contentOf: contentOf, panelOf: panelOf,

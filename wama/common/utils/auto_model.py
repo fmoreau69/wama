@@ -29,6 +29,8 @@ n'est pas lister, le grisage expliqué ne s'applique qu'à l'UI.
 
 import logging
 
+from wama.common.utils.request_memo import memo_per_page
+
 logger = logging.getLogger(__name__)
 
 AUTO = 'auto'
@@ -1001,6 +1003,7 @@ def model_for_task(task: str, requested=None, item=None, ctx=None, field=None,
                                field=field, **refinements) or ''
 
 
+@memo_per_page
 def task_installed(task: str) -> bool:
     """Un modèle de `task` est-il INSTALLÉ ? Requête simple, sans tirage : la disponibilité
     (`ProcessSpec.available`) d'un process, lue pour chaque card. Commun depuis le 2026-11-08

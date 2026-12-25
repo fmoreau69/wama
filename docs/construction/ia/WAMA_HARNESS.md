@@ -1784,7 +1784,8 @@ chacune confrontée au code, aucune n'est un défaut qui casse un geste aujourd'
    commune que lit l'outil (`common/services/user_files.find_user_files`) — deux périmètres pour
    une recherche ; `api_remount_shares` dit dans sa docstring qu'aucune adresse ne l'ouvre plus.
    → *2026-12-16 : `api_search` n'avait aucun appelant — retirée (`REMOVAL_LEDGER R306`) ;
-   `find_user_files` est la seule recherche par nom.*
+   `find_user_files` est la seule recherche par nom.* → *2026-12-25 : elle sert aussi la recherche du volet,
+   par une `api_search` réécrite sur elle.*
    → *2026-12-16 : « adresse » y voulait dire adresse IP (l'exemption `127.0.0.1` retirée le
    2026-11-06), pas « route non branchée ». Le vrai constat : la route n'avait plus d'appelant (le
    démarrage lance `manage.py remount_shares`, aucune page ne l'appelait). Décision de Fabien : un
