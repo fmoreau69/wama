@@ -3077,7 +3077,7 @@ MECHANISMS = (
               "(`WamaQueueActions.ownCards`), et ouvrir un lot rangé ne referme pas celui qui le "
               "contient (`WamaQueue.pilesToClose`). Annoncées par le suivi de leur source pendant "
               "que la page est ouverte, elles se POSENT EN PLACE sous elle, sans recharger "
-              "(🔄 2026-12-25, geste navigateur à jouer : "
+              "(✅ 2026-12-25, joué au navigateur : "
               "`queue-actions.js::showBornCards` prend leurs lots du rendu serveur de la page, "
               "`WamaQueue.initPiles` leur donne repli et accordéon ; le rechargement reste le "
               "repli — `ROUTE §10.6`). Réflexion d'ensemble sur le temps et "

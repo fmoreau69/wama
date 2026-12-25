@@ -35273,3 +35273,12 @@ Demande de Fabien (25/12) : « Wama est relancé, tu peux rejouer la détection 
 - ⏳ Card née en cours : deux rendus au lieu d'un ; lot posé trop profond ouvert ; card source non redemandée ; naissance sur une card au repos ; branches sans assertion (liste au domicile).
 
 **En attente de Fabien** (inchangé) : « ne pas rejouer » sur un LOT, par fille ou pour le lot ; périmètre de la marque `described` ; formes d'onde du mixeur ; SAM en complément de Demucs après les installations. Les copies d'avant relance (pistes du 24/12, images du 25/12) sont retirables quand le résultat est vu.
+
+## §SUITE — 2026-12-25 (matin), « POSE EN PLACE JOUÉE AU NAVIGATEUR » — ✅ composer et transcriber verts, contre-épreuve rouge — 🔚 mesurer la card AJOUTÉE dans la page (sans entrée de file), puis la corriger
+
+Suite du bloc « CARDS NÉES POSÉES EN PLACE, ANONYMIZER REJOUÉ » : son 🔴 « geste navigateur non joué » est levé (carte libre à 10 h 47, services relancés à 10 h 43).
+
+- **Joué** (serveur jetable de la session, compte de test) : `composer.family_gestures` et `transcriber.family_gestures` verts, avec les quatre verdicts de la pose — même page, lot à la suite de SA card, lot rangé sous une de ses cards, repli suivi sans marque retenue ; `composer.batch_actions` vert.
+- **Contre-épreuve navigateur** : la pose neutralisée dans la page seule (le script servi réécrit à la volée, rien sur disque) → scénario ROUGE sur « même page : False », marque retenue ; script réécrit servi six fois.
+- **Anonymizer** : les quatre verdicts de la pose verts, mais `anonymizer.family_gestures` ROUGE sur cinq 404 de l'image de son témoin (dossier d'entrée du compte de test). Antérieur à la pose : même rouge dans les rapports du 24/12 à 10 h 41. À qui tient ce témoin d'image (scénarios des surfaces) ; non corrigé ici.
+- **Statut** : `ROUTE §10.6` et le registre des mécanismes passent de 🔄 à ✅ pour la pose ; les restes y demeurent, le premier en tête — une card AJOUTÉE dans la page n'a pas d'entrée de file et le suivi ne dit rien sans lot : ajouter, lancer, séparer SANS recharger ne montre aucune piste. NON mesuré au navigateur (il faut une génération puis une séparation réelles sur la carte) : c'est le point d'entrée de la suite au Composer.

@@ -6693,9 +6693,9 @@ panneau parle `JOB_*`).
 >   neuf). La card garde son état « périmé » (l'amont l'est) et son ▶ entier rejoue l'amont puis
 >   l'étape : c'est l'étape, sur la bande, qui est dite à jour. L'état arrive à la card par son
 >   rafraîchissement en place (la bande est rendue par `card_rows`, que la relecture d'une card
->   appelle — aucune écriture de page). 🔄 **Les cards NÉES se posent en place (2026-12-25)** — la
->   moitié « pas la page » de la phrase de Fabien ; écrit et gardé en V8, **pas encore joué sur une
->   vraie page** (voir plus bas). Le rechargement ENTIER qui subsistait après le ▶
+>   appelle — aucune écriture de page). ✅ **Les cards NÉES se posent en place (2026-12-25)** — la
+>   moitié « pas la page » de la phrase de Fabien ; gardé en V8 et **joué sur une vraie page le
+>   25/12** (voir plus bas ; reste 1 non mesuré). Le rechargement ENTIER qui subsistait après le ▶
 >   d'une étape qui fait NAÎTRE des cards dérivées (la séparation des pistes) n'est plus que le
 >   repli : quand le compte des cards dérivées montrées sous la card ne correspond plus à celui du
 >   suivi (`derivedOk`), `queue-actions.js::showBornCards` lit la page à sa propre adresse, en
@@ -6718,10 +6718,14 @@ panneau parle `JOB_*`).
 >   rechargement y laisse). Gardes : `tests_queue_delete_contract.APollSaysTheLotOfItsElementTest`
 >   (V8 sur un faux DOM : les deux branches du gabarit et la card seule sous une fille de lot) ;
 >   geste navigateur dans `<app>.family_gestures` (`ui_smoke_family._born_in_place` : la suite du
->   scénario joue sur le lot posé) — ⚠ écrit le 25/12, **PAS ENCORE JOUÉ** (carte graphique prise
->   par la file toute la nuit) : la chaîne réelle — HTML servi, `DOMParser`, sélecteurs,
->   `importNode` — n'a été vue par aucune assertion ; le statut passe à ✅ à son premier passage
->   vert. Relu deux fois par un relecteur à contexte neuf (avant le commit `0303e7c2e` : geste
+>   scénario joue sur le lot posé) — **joué le 25/12 à 10 h 50, carte libre** : composer et
+>   transcriber verts, les quatre verdicts de la pose (même page, lot à la suite de SA card, lot
+>   rangé sous une de ses cards, repli suivi sans marque retenue) ; contre-épreuve navigateur
+>   ROUGE (la pose neutralisée dans la page seule, `page.route` : « même page : False », marque
+>   retenue). Anonymizer : les quatre verdicts verts aussi, mais le scénario y est ROUGE sur cinq
+>   404 de l'image de son témoin (`…/anonymizer/input/` du compte de test) — antérieur à la pose
+>   (même rouge dans les rapports du 24/12 à 10 h 41), à qui tient ce témoin.
+>   Relu deux fois par un relecteur à contexte neuf (avant le commit `0303e7c2e` : geste
 >   navigateur sauté en silence, card née en cours figée ; après : enveloppe la plus proche,
 >   marques jamais levées, page d'avant un retrait).
 >   ⏳ **Restes, dits (à la session du Composer)** : (1) **une card AJOUTÉE dans la page n'a pas
