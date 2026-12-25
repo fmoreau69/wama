@@ -426,6 +426,17 @@ class ExternalSource:
     #: Serveur MCP externe : ce que le modèle doit savoir du programme et que ses outils ne disent pas
     #: (une phrase, en anglais comme le prompt) — chaque ligne vient d'un échec constaté.
     mcp_note: str = ''
+    #: Serveur MCP externe, MODE AUTO des accords (`mcp_external.approval_reasons`, 2026-12-25) : les outils
+    #: qui exécutent du CODE PYTHON et l'argument qui le porte — `((outil, argument), …)`. Leur appel part
+    #: sans accord quand la lecture du code n'y relève aucun risque ; tout autre outil qui écrit demande
+    #: l'accord, comme avant.
+    mcp_code_args: tuple = ()
+    #: … les modules que ce code peut importer sans demander (ceux du programme : `bpy`…).
+    mcp_code_modules: tuple = ()
+    #: … les NOMS d'attribut ou d'argument nommé qui, dans ce programme, touchent aux fichiers, au réseau,
+    #: au code chargé ou retirent ce que l'utilisateur a construit — un nom finissant par `*` est un préfixe.
+    #: Relevés en lisant l'API du programme ; un nom de trop fait demander l'accord, un nom manquant non.
+    mcp_code_risky_names: tuple = ()
     #: Serveur MCP AJOUTÉ par un administrateur (`added_mcp_servers`) : les outils qu'il a validés comme
     #: de simples lectures — `((nom, empreinte), …)`. Tout autre demande l'accord, quoi que le serveur
     #: annonce. None = serveur déclaré ici, lu dans sa source : son annonce vaut, sauf `mcp_ask_first`.
@@ -566,10 +577,23 @@ SOURCES: tuple[ExternalSource, ...] = (
     # au chemin qu'on lui donne (lu dans sa source, commit dbbf836a).
     ExternalSource(
         'blender', 'Blender', 'http://127.0.0.1:9877',
-        "Piloter Blender depuis l'assistant : lire la scène, exécuter du Python (chaque action "
-        "attend l'accord) — réservé aux administrateurs", kind='mcp', scope=LOCAL,
+        "Piloter Blender depuis l'assistant : lire la scène, exécuter du Python (en mode auto, seul le "
+        "code qui touche aux fichiers, au réseau ou retire un objet attend l'accord) — réservé aux "
+        "administrateurs", kind='mcp', scope=LOCAL,
         env='WAMA_BLENDER_MCP_URL', mcp_command_env='WAMA_BLENDER_MCP_COMMAND',
         address_required=True, mcp_ask_first=('render_viewport_to_path',),
+        # Le MODE AUTO (2026-12-25, Fabien : « à chaque nouvelle proposition, je dois valider ») : les 12
+        # appels de son fil du 2026-12-24 n'importaient que `bpy` et `mathutils` et ajoutaient des
+        # primitives — ils partent sans accord. Les noms : l'API de Blender qui ouvre, enregistre,
+        # exporte ou importe un fichier (`bpy.ops.wm`, `export_*`, `filepath`…), charge ou enregistre du
+        # code (`as_module`, `run_script`, `handlers`, `utils`…), ou retire (`remove`, `delete`, `clear`…).
+        mcp_code_args=(('execute_blender_code', 'code'),),
+        mcp_code_modules=('bpy', 'bmesh', 'mathutils', 'math', 'random', 'colorsys'),
+        mcp_code_risky_names=(
+            'wm', 'file', 'filepath', 'filepath_raw', 'directory', 'filename', 'write_still',
+            'export_*', 'import_*', 'load', 'save', 'save_render', 'save_as', 'pack', 'unpack',
+            'reload', 'libraries', 'handlers', 'timers', 'script', 'run_script', 'as_module', 'utils',
+            'preferences', 'addon_*', 'remove', 'delete', 'clear', 'unlink', 'orphans_purge'),
         mcp_view=('get_screenshot_of_area_as_image', (('area_ui_type', 'VIEW_3D'),)),
         mcp_note="its interface may be in French or any other language, and node names are translated "
                  "with it: find a shader node by its `type` ('BSDF_PRINCIPLED'), never by its name, and "

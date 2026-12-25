@@ -210,3 +210,49 @@ class TaskRoleOnTheDevSurfaceTest(SimpleTestCase):
         data = {'task': 'corrige', 'proposal': {'edits': [{'path': 'wama/a.py'}]}}
         self.assertTrue(task_output_plan(data)['applicable'])
         self.assertFalse(task_output_plan({**data, 'root': '/tmp/wama_code_bench/x'})['applicable'])
+
+    def test_deciding_a_proposal_runs_the_terminal_command_for_an_administrator_only(self):
+        """2026-12-25 (Fabien : « débloquer » the code changes proposed in WAMA, light development from
+        the assistant) : `ROLES['task']['decides']` applies through `run_task.py --apply` itself — the
+        same checks, redone on today's files — and refuses before running anything otherwise."""
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from wama.common.services import dev_tools
+        self.assertEqual('wama.common.services.dev_tools:decide_task_output', dev_tools.ROLES['task']['decides'])
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        out = folder / 'task_fix_2026-12-25_10-00.json'
+
+        def write(**data):
+            out.write_text(json.dumps({'role': 'task', 'mode': 'write',
+                                       'status': 'PENDING_HUMAN_VALIDATION', **data}), encoding='utf-8')
+
+        def marked_applied(*args, **kwargs):
+            write(status='APPLIED')
+            return mock.Mock(returncode=0, stderr='',
+                             stdout="[task] écrit : wama/a.py\n[task] appliquée — rien n'est commité")
+        admin, developer = mock.Mock(username='adm'), mock.Mock(username='dev')
+        self.enterContext(mock.patch('wama.common.services.backend_proposals.outputs_dir', return_value=folder))
+        self.enterContext(mock.patch('wama.accounts.permissions.is_admin_tier', side_effect=lambda u: u is admin))
+        run = self.enterContext(mock.patch.object(dev_tools.subprocess, 'run', side_effect=marked_applied))
+        write()
+        self.assertFalse(dev_tools.decide_task_output(developer, out.name, True)['done'], 'administrators only')
+        write(mode='read')
+        self.assertFalse(dev_tools.decide_task_output(admin, out.name, True)['done'], 'a read applies nothing')
+        run.assert_not_called()
+        write()
+        done = dev_tools.decide_task_output(admin, '../../' + out.name, True)
+        self.assertEqual((True, ['wama/a.py']), (done['done'], done['written']))
+        argv = run.call_args.args[0]
+        self.assertEqual(['--apply', str(out)], argv[-2:])
+        self.assertTrue(argv[-3].endswith('run_task.py'))
+        self.assertEqual(('APPLIED', 'adm'), tuple(json.loads(out.read_text())[k] for k in ('status', 'applied_by')))
+        self.assertFalse(dev_tools.decide_task_output(admin, out.name, True)['done'], 'decided once')
+        # The command refuses (its checks redone on today's files) : said, nothing marked.
+        write()
+        run.side_effect = lambda *a, **k: mock.Mock(returncode=2, stdout='', stderr="[task] REFUS d'appliquer — contrôles refaits")
+        refused = dev_tools.decide_task_output(admin, out.name, True)
+        self.assertEqual((False, 'PENDING_HUMAN_VALIDATION'), (refused['done'], json.loads(out.read_text())['status']))
+        self.assertIn('REFUS', refused['reason'])
+        self.assertTrue(dev_tools.decide_task_output(admin, out.name, False)['done'])
+        self.assertEqual(('REJECTED', 'adm'), tuple(json.loads(out.read_text())[k] for k in ('status', 'rejected_by')))

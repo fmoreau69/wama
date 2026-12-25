@@ -34,6 +34,11 @@ SUB_AGENTS_AUTO, SUB_AGENTS_ALWAYS, SUB_AGENTS_NEVER = AUTO, 'always', 'never'
 SUB_AGENTS_CHOICES = [(SUB_AGENTS_AUTO, 'Auto (selon le curseur)'),
                       (SUB_AGENTS_ALWAYS, 'Toujours proposés'), (SUB_AGENTS_NEVER, 'Jamais')]
 
+#: Les ACCORDS (2026-12-25) : « auto » — seul ce qui présente un risque attend — ou toujours demander.
+APPROVALS_AUTO, APPROVALS_ALWAYS = AUTO, 'always'
+APPROVALS_CHOICES = [(APPROVALS_AUTO, 'Auto (seulement les actions à risque)'),
+                     (APPROVALS_ALWAYS, 'Toujours demander')]
+
 PARAMS = [
     Param(
         name='model', type='select', label='Modèle', icon='fa-microchip',
@@ -82,6 +87,18 @@ PARAMS = [
                "agents sur une question de recherche. « Auto » : proposés quand le curseur est sur "
                "Qualité. Plus d'appels au modèle, donc plus lent et plus coûteux sur un modèle "
                "distant."),
+    # Les ACCORDS (2026-12-25, Fabien : « un système de mode auto comme dans Claude, qui identifie
+    # certains risques pour les limiter et ne demande de validation que dans les cas qui le
+    # nécessitent »). Il porte sur les programmes externes (`mcp_external.approval_reasons`) : leur
+    # code se lit avant de partir. Installer, retirer, partager, écrire un manifeste ou le code de
+    # WAMA attendent l'accord dans les deux modes — c'est la marque de l'outil, pas ce réglage.
+    Param(name='approvals', type='select', label='Accords', icon='fa-user-shield',
+          choices=APPROVALS_CHOICES, default=APPROVALS_AUTO,
+          dom_id={'panel': 'ai-approvals', 'item': 'ai-approvals-modal'}, contexts=SURFACES,
+          help="« Auto » : une action dans un programme externe (Blender…) part sans vous demander "
+               "quand son code ne fait que construire dans la scène ; elle attend votre accord "
+               "s'il touche aux fichiers, au réseau ou retire quelque chose. Installer, supprimer, "
+               "partager ou modifier le code de WAMA vous est toujours demandé."),
     # L'ARBITRE d'un council (2026-10-29, décision de Fabien : « Claude par l'abonnement en
     # arbitre ») — le geste commun du sélecteur de modèle : « auto » tire au curseur Qualité hors
     # des modèles qui ont donné un avis (`assistant_engine._decider_lane`) ; un modèle CHOISI arbitre

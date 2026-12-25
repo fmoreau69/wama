@@ -18,9 +18,12 @@ Pilote BORNÉ, comme les autres rôles :
      compiler (Python), se lire (JSON) ou se parser (JS, V8 embarqué) — et le diff est calculé ;
   4. écrit dans `outputs/` avec PENDING_HUMAN_VALIDATION — n'applique JAMAIS rien.
 
-APPLIQUER est un geste SÉPARÉ (`--apply <sortie>`), que la surface de développement n'expose pas :
-il refait tous les contrôles sur les fichiers tels qu'ils sont À CET INSTANT et n'écrit rien si un
-seul échoue. Il ne commite pas.
+APPLIQUER est un geste SÉPARÉ (`--apply <sortie>`) : il refait tous les contrôles sur les fichiers
+tels qu'ils sont À CET INSTANT et n'écrit rien si un seul échoue. Il ne commite pas. Depuis le
+2026-12-25 (Fabien : « débloquer » les propositions de révision du code, « tenter le debug et le dev
+léger depuis l'assistant ») un ADMINISTRATEUR le joue aussi depuis la supervision ou l'assistant,
+après son accord (`dev_tools.decide_task_output`, qui lance cette même commande) ; le rôle, lui,
+n'applique toujours rien.
 
 Usage (racine du repo, venv_linux) :
     python wama-dev-ai/run_task.py --task "Où est calculée la VRAM d'un modèle ?" \
@@ -298,7 +301,8 @@ def main():
     ap.add_argument('--write', action='store_true',
                     help='Proposer des édits (sinon : lecture seule, réponse citée)')
     ap.add_argument('--apply', metavar='SORTIE',
-                    help="Appliquer une proposition validée (jamais exposé à l'assistant)")
+                    help="Appliquer une proposition validée (l'assistant y passe par decide_pending, "
+                         "après l'accord d'un administrateur)")
     add_llm_arguments(ap, role='dev')
     ap.add_argument('--dry-run', action='store_true',
                     help='Contexte seulement, AUCUN appel LLM')

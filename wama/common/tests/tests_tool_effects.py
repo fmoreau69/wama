@@ -204,6 +204,9 @@ DIRECT_WRITES = {
     # le catalogue et ses gardiens : recalculés du disque ou des sources, réservés aux développeurs
     'sync_model_catalog', 'sync_model_benchmarks', 'search_models', 'prospect_models',
     'get_install_options', 'control_memory_cleaner', 'control_model_watcher',
+    # une MESURE de modèle mise en file (réservée aux développeurs, simulable), et le modèle de SON
+    # assistant (le réglage du volet) — posés le 2026-12-19 sans leur ligne, relevés le 2026-12-25
+    'measure_model', 'set_my_assistant_model',
 }
 #: Même règle pour la surface de développement : un rôle PROPOSE, une opération est une lecture longue.
 DIRECT_DEV_WRITES = {'dev_run_role', 'dev_regen_check', 'dev_run_operation'}

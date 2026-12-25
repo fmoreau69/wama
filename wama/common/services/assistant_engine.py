@@ -364,8 +364,10 @@ KEPT_TURN_MODEL_SECONDS = 24 * 3600
 
 def _kept_turn_key(user, family, intent) -> str:
     """La clé du modèle gardé : par compte, par famille de domaine (le code ne tire pas comme la
-    conversation) et par curseur (le déplacer, c'est demander un autre modèle)."""
-    return f'assistant:kept_turn_model:{user.pk}:{family or "general"}:{intent}'
+    conversation) et par curseur (le déplacer, c'est demander un autre modèle). Sans compte : le
+    SYSTÈME, sous sa propre clé (2026-12-25)."""
+    owner = getattr(user, 'pk', None) or 'system'
+    return f'assistant:kept_turn_model:{owner}:{family or "general"}:{intent}'
 
 
 def kept_turn_model(key: str) -> str:
@@ -438,29 +440,29 @@ def resolve_turn_model(user, provider=None, model=None, domain=None, quality_int
             # annonce des tâches qu'il n'a pas lancées (mesuré sur Discord, 22, 23 et 27/09).
             floor, lot, kept_key = {}, [], ''
             intent = reglages.get('quality_intent') if quality_intent is None else quality_intent
-            if user is None:
-                from wama.model_manager.services.cloud_models import allowed_cloud_keys
-                cloud, saturation = allowed_cloud_keys(user), set()
+            # SANS COMPTE (le SYSTÈME), la même lecture (décision de Fabien du 2026-12-25 : « aligne
+            # aussi le tirage du tour système ») : il sautait `agent_draw`, donc son plancher et le lot
+            # « servi sans attendre », et ne gardait pas son modèle. `agent_draw(None)` lit les clés
+            # d'instance partagées (ILaaS) ; le modèle gardé l'est sous la clé « system ».
+            lot, cloud, saturation = agent_draw(user)
+            relief_only = set(saturation) - set(cloud)
+            kept_key = _kept_turn_key(user, family, intent)
+            kept = kept_turn_model(kept_key)
+            # Un local gardé ne ferme pas la porte à un distant admis du lot : « un distant admis
+            # gagne sur un local » (2026-12-24) vaut aussi pour le modèle gardé.
+            remote_waits = kept not in cloud and any(k in cloud for k in lot)
+            if kept and kept in lot and kept not in relief_only and not remote_waits:
+                # L'assistant GARDE le modèle qu'il a tiré tant qu'il reste admissible (au
+                # plancher, pas en panne, servi sans attendre : `responsive_lot`) — décision de
+                # Fabien du 2026-12-24. Les distants « si saturé » restent pour la relève.
+                floor['candidates'] = [kept] + [k for k in lot if k in relief_only]
+                if report is not None:
+                    report['kept'] = kept
+            elif lot:
+                floor['candidates'] = lot
             else:
-                lot, cloud, saturation = agent_draw(user)
-                relief_only = set(saturation) - set(cloud)
-                kept_key = _kept_turn_key(user, family, intent)
-                kept = kept_turn_model(kept_key)
-                # Un local gardé ne ferme pas la porte à un distant admis du lot : « un distant admis
-                # gagne sur un local » (2026-12-24) vaut aussi pour le modèle gardé.
-                remote_waits = kept not in cloud and any(k in cloud for k in lot)
-                if kept and kept in lot and kept not in relief_only and not remote_waits:
-                    # L'assistant GARDE le modèle qu'il a tiré tant qu'il reste admissible (au
-                    # plancher, pas en panne, servi sans attendre : `responsive_lot`) — décision de
-                    # Fabien du 2026-12-24. Les distants « si saturé » restent pour la relève.
-                    floor['candidates'] = [kept] + [k for k in lot if k in relief_only]
-                    if report is not None:
-                        report['kept'] = kept
-                elif lot:
-                    floor['candidates'] = lot
-                else:
-                    logger.warning("[ai_chat] aucun modèle au plancher de l'assistant outillé — "
-                                   "tirage non borné, le contrôle de sortie reste seul garde")
+                logger.warning("[ai_chat] aucun modèle au plancher de l'assistant outillé — "
+                               "tirage non borné, le contrôle de sortie reste seul garde")
             if report is not None:
                 floor['report'] = report
             cle = resolve_model_choice(AUTO, app_id='assistant', requires=['completion'],
@@ -3781,6 +3783,8 @@ def run_assistant_turn(user, message: str, provider: str = None,
                 user, tool_name, tool_args,
                 lambda args: mcp_external.call_tool(user, tool_name, args, pictures=pictures),
                 turn=current_turn(), relay='external')
+            # Partie sans accord (mode auto, 2026-12-25) : la vue suit dans le même résultat.
+            tool_result = mcp_external.view_after(user, tool_name, tool_result, pictures)
         elif dev_down and mcp_client.is_dev_tool(tool_name):
             tool_result = {'error': mcp_client.UNREACHABLE_REFUSAL}
         else:

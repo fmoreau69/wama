@@ -86,7 +86,9 @@ DEV_CODING_FLOOR = 40.0
 #: compte — `accounts.limits.DEVELOPMENT_RANK_FLOOR`, règle générale `WAMA_DEVELOPMENT_RANK_FLOOR`
 #: = 55. Étalonné le 2026-11-08 sur les modèles que le plancher coding jugeait : admis qwen3.8
 #: (75,5), gemma-4-31b (79,5), qwen-3.6-35b (58,1) ; exclus gemma4:12b (50,2), qwen3.5:4b (47,0),
-#: gemma4:e4b (33,3), ministral-3-8b (7,7) — 55 est au milieu. ⚠ Un rang est ordinal et dépend de la
+#: gemma4:e4b (33,3), ministral-3-8b (7,7) — 55 est au milieu. **74 depuis le 2026-12-25** (Fabien :
+#: « imposer la qualité max du curseur — gemma-4-31b ou qwen3.8 minimum ») : mesuré ce jour-là,
+#: gemma-4-31B 78,7 et qwen3.8 74,8 admis, DeepSeek V4 Flash 71,7 écarté. ⚠ Un rang est ordinal et dépend de la
 #: population de son banc (`percentile_rank`) : c'est un seuil d'admission, pas une mesure de qualité.
 #: Modèles SANS score coding admis par DÉCLARATION (Fabien, 22/09). Vide dès qu'ils sont mesurés.
 #: ⚠ Pour gpt-oss-120b ce n'est PAS une resynchronisation qui manque (mesuré le 22/09 en
@@ -95,6 +97,14 @@ DEV_CODING_FLOOR = 40.0
 #: chargées (882 entrées AA, 670 Arena) ne porte d'entrée gpt-oss. Il faudrait un ALIAS de
 #: `benchmark_sync` ET une source qui le liste — d'ici là, la déclaration fait foi.
 DEV_UNSCORED_ALLOWED = ('albert:gpt-oss-120b',)
+#: Modèles admis au niveau développement par DÉCISION, quel que soit leur rang — décision de Fabien du
+#: 2026-12-25 : « gemma-4-31b ou qwen3.8 minimum + qwen4 en local ». La seule note qu'on lit à qwen4
+#: (Artificial Analysis v5.1, dans sa population « frontière » de 93 modèles) le classe au rang 15,1,
+#: quand l'indice unifié des bancs (`unified_index`, famille `text-generation/capacity`) le place EN TÊTE
+#: du lot de développement (−0,94, contre −1,54 pour qwen3.8 d'ILaaS) — mesuré le jour même. Le rang
+#: d'admission ne compare pas encore à travers les échelles ; la déclaration se retire le jour où il
+#: lit l'indice unifié. Gardé par `tests_development_models`.
+DEV_DECLARED_ALLOWED = ('ollama:qwen4:latest',)
 #: Curseur imposé au travail sur le code : « Qualité », réflexion comprise.
 DEV_QUALITY_INTENT = 100
 #: Les distants SOUVERAINS entrent au tirage automatique dès « cloud si WAMA est saturé ».
@@ -161,7 +171,10 @@ def rank_floor(user, key: str) -> float:
 def is_development_grade(model, rank: float | None = None, floor: float | None = None) -> bool:
     """Ce modèle a-t-il le niveau développement ? Un score coding FRAIS d'abord, sinon son rang
     centile (`rank`, cf. `development_candidates`) au seuil `floor` (défaut : la règle générale de
-    `DEVELOPMENT_RANK_FLOOR`), la déclaration ensuite."""
+    `DEVELOPMENT_RANK_FLOOR`), la déclaration ensuite. Un modèle admis par décision
+    (`DEV_DECLARED_ALLOWED`) l'est avant toute mesure."""
+    if getattr(model, 'model_key', '') in DEV_DECLARED_ALLOWED:
+        return True
     score = coding_score(model, fresh=True)
     if score is not None:
         return score >= DEV_CODING_FLOOR
@@ -176,10 +189,16 @@ def is_development_grade(model, rank: float | None = None, floor: float | None =
 def dev_cloud_keys(user, available_only: bool = True) -> set:
     """Modèles distants admis au tirage de DÉVELOPPEMENT pour `user` : la règle commune
     (`allowed_cloud_keys`, automatique), plus les SOUVERAINS ouverts par ses clés dès le niveau
-    « cloud si WAMA est saturé ». Sans utilisateur (rôle en ligne de commande) : aucun.
-    `available_only=False` : sources notées en panne comprises — la population du rang
-    (`development_candidates`)."""
-    if user is None or not getattr(user, 'is_authenticated', False):
+    « cloud si WAMA est saturé ». `available_only=False` : sources notées en panne comprises — la
+    population du rang (`development_candidates`).
+
+    SANS COMPTE (`user=None` : WAMA qui travaille pour lui-même — un rôle lancé en ligne de
+    commande, une tâche planifiée), la même règle : ce que les clés d'instance PARTAGÉES ouvrent
+    (`allowed_cloud_keys(None)`, ILaaS), jamais une clé personnelle — décision de Fabien du
+    2026-12-25 (« aligne aussi les rôles de développement »), à la suite de celle du 2026-12-24 pour
+    le tirage du système. Un rôle sans compte tirait jusque-là le seul local. Un VISITEUR (compte
+    non identifié) n'a rien."""
+    if user is not None and not getattr(user, 'is_authenticated', False):
         return set()
     from wama.model_manager.services.cloud_models import allowed_cloud_keys, drop_unavailable
     keys = set(allowed_cloud_keys(user, automatic=True, available_only=available_only))
@@ -279,7 +298,7 @@ def development_refusal(user=None, source: str = '', requested: str = '') -> str
     from wama.accounts.limits import DEVELOPMENT_RANK_FLOOR
     floor = rank_floor(user, DEVELOPMENT_RANK_FLOOR)
     rule = (f"score coding ≥ {DEV_CODING_FLOOR:g} au banc, sinon rang ≥ {floor:g} sur 100, "
-            f"ou {', '.join(DEV_UNSCORED_ALLOWED)}")
+            f"ou {', '.join(DEV_UNSCORED_ALLOWED + DEV_DECLARED_ALLOWED)}")
     if requested:
         candidates = development_candidates(user, source=source)
         offer = (f" Modèles de ce niveau ouverts à ce compte : {', '.join(candidates)} — ou laisser "

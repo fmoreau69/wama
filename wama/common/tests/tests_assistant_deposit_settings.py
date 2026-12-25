@@ -104,8 +104,9 @@ class AssistantSettingsSurfacesTest(TestCase):
         self.assertIn('voice_clause_pause', d['values'])
         # Les champs de la modale (contexte `item`) : ceux du volet, sous d'autres identifiants.
         shown = [p['name'] for p in d['schema'] if 'item' in (p.get('contexts') or [])]
+        # `approvals` : le mode auto des accords (2026-12-25), sur les deux surfaces comme les autres.
         self.assertEqual(['model', 'quality_intent', 'temperature', 'seed', 'top_p', 'sub_agents',
-                          'council_decider', 'memory_proposals', 'voice_model', 'voice_preset',
+                          'approvals', 'council_decider', 'memory_proposals', 'voice_model', 'voice_preset',
                           'voice_sentence_pause',
                           'voice_clause_pause'], shown)
 

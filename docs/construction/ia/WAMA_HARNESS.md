@@ -1266,6 +1266,41 @@ aucune migration, aucun changement de contrat de surface.
 
 ### Chantier 2 — La marque d'ÉCRITURE, et l'approbation qu'elle déclenche *(écart 1b)*
 
+> ✅ **Le MODE AUTO des accords, le 2026-12-25** (Fabien : *« Je demande d'ajouter un objet en 3d dans
+> Blender et à chaque nouvelle proposition, je dois valider […] un système de mode auto comme dans
+> Claude, qui identifie certains risques pour les limiter et ne demande de validation que dans les cas
+> qui le nécessitent (installation d'app, de librairies, de modèles, génération de manifestes […]) »*).
+> Mesuré avant : 73 des 254 outils de WAMA demandent l'accord, et ce sont déjà les gestes durables de
+> la règle du 01/12 (installer, retirer, partager, droits, valider) ; ce qui fatiguait était l'autre
+> porte, les programmes EXTERNES, où TOUT outil qui écrit demandait (12 appels de Blender dans le fil du
+> 24/12, dont 6 attendaient encore). Livré :
+> - le réglage **« Accords »** de l'assistant (`assistant/params.py`, `approvals` : « Auto » par défaut,
+>   ou « Toujours demander ») ;
+> - en auto, un appel externe se LIT avant de partir (`mcp_external.approval_reasons`) : une lecture
+>   part ; un outil déclaré à demander (`mcp_ask_first`) ou qui écrit sans lecture déclarée attend ;
+>   un outil qui exécute du CODE (déclaré par la source : `mcp_code_args`) part si l'arbre du code
+>   (`code_risks`, AST, jamais exécuté) ne relève ni module hors de ceux que la source déclare
+>   (`mcp_code_modules`), ni `open`/`exec`/`eval`/`getattr`…, ni attribut privé, ni nom que la source
+>   dit risqué (`mcp_code_risky_names` : fichiers, réseau, code chargé, retrait — `remove`, `delete`,
+>   `clear`…). L'accord montre POURQUOI (« touche .remove ») ; `call_tool` refait le même jugement ;
+> - une action partie seule est suivie de la VUE du programme dans son résultat
+>   (`mcp_external.view_after`), comme après un accord (`look_after`) ;
+> - les outils de WAMA gardent leur marque : le mode ne change rien à installer, retirer, partager,
+>   écrire un manifeste ou le code de WAMA. Rejoué sur les 12 codes réels : 8 partent seuls, 4 attendent
+>   (ils retirent des objets).
+> Gardes : `tests_mcp_client.ExternalProgramsTest` (lecture du code, mode auto et sa vue, « toujours
+> demander »). ⏳ Un modèle de la mesure du risque plutôt qu'une liste (classifieur appris) : non
+> décidé ; la liste se complète de chaque nom risqué trouvé.
+>
+> ✅ **Même jour — le DEV LÉGER depuis l'assistant** (« jusque-là, l'assistant ne peut que diagnostiquer
+> puis demander à Claude de faire les corrections ») : la proposition du rôle `task` (édits contrôlés,
+> 8 fichiers au plus) déclare son geste (`ROLES['task']['decides']` → `dev_tools.decide_task_output`,
+> administrateur seul, qui lance `run_task.py --apply`) ; l'assistant l'applique par `decide_pending`
+> (`role_proposal`) après le « oui », puis lance les tests ciblés (`dev_run_operation`, opération
+> `tests`). La boucle est écrite dans `prompt_skills/assistant-dev.md` ; le commit reste humain
+> (`AGENTS.md`, seconde levée). Garde : `tests_dev_ai_task_role` (décider = la commande du terminal,
+> administrateur seul), `tests_supervision`. ⏳ Mesurer la boucle sur des corrections réelles.
+
 > ✅ **L'APPROBATION est livrée le 2026-12-01** (décisions de Fabien : *« destructions + écritures
 > durables »* ; sur un canal sans bouton, *« répondre oui / non »*) — `common/services/pending_actions.py` :
 > - la MARQUE dit l'accord : `tool_effect(..., approval=True)`, toute DESTRUCTION par défaut, une

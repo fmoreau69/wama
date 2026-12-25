@@ -378,7 +378,10 @@ class WhatWaitsInTheSubstrateTest(TestCase):
                     mock.patch('wama.common.management.commands.app_sandbox.glue_plan', plan), \
                     mock.patch('wama.common.management.commands.app_sandbox.decide_glue',
                                side_effect=lambda user, name, accept: decided.append(
-                                   (name, accept)) or {'done': True}):
+                                   (name, accept)) or {'done': True}), \
+                    mock.patch('wama.common.services.dev_tools.decide_task_output',
+                               side_effect=lambda user, name, accept: decided.append(
+                                   ('task', name, accept)) or {'done': True}):
                 rows = [r for r in supervision.waiting(self.admin)
                         if r['kind'] in ('role_output', 'role_proposal')]
                 self.assertEqual([], [r for r in supervision.waiting(self.author)
@@ -388,20 +391,26 @@ class WhatWaitsInTheSubstrateTest(TestCase):
                                             'codegen_app_01_step_2026-10-02_10-00.json', True)
                 terminal = supervision.decide(self.admin, 'role_output',
                                               'task_fix_2026-10-03_10-00.json', True)
+                task_report = supervision.decide(self.admin, 'role_proposal',
+                                                 'task_fix_2026-10-03_10-00.json', False)
         self.assertEqual({'codegen_app_01_step_2026-10-02_10-00.json', 'task_fix_2026-10-03_10-00.json'},
                          {r['id'] for r in rows})
         details = {r['id']: r for r in rows}
         # 2026-12-03 (decision of Fabien) : a role that DECLARES its gesture is decided here, after
-        # inspection, with its own word on the button ; the others stay at the terminal.
+        # inspection, with its own word on the button ; the others stay at the terminal. Since
+        # 2026-12-25 the `task` role declares its own (`dev_tools.decide_task_output` — « débloquer »
+        # the code changes proposed in WAMA) : no role is left at the terminal alone.
         task = details['task_fix_2026-10-03_10-00.json']
         proposal = details['codegen_app_01_step_2026-10-02_10-00.json']
-        self.assertEqual((TERMINAL, False), (task['speed'], task['decidable']))
-        self.assertEqual((INSPECT, True, 'Appliquer'),
-                         (proposal['speed'], proposal['decidable'], proposal['accept_label']))
+        for row in (task, proposal):
+            self.assertEqual((INSPECT, True, 'Appliquer'),
+                             (row['speed'], row['decidable'], row['accept_label']))
         self.assertEqual(reverse('common:role_output', args=[proposal['id']]), proposal['inspect_url'])
         self.assertTrue(report['done'], report)
-        self.assertEqual([('codegen_app_01_step_2026-10-02_10-00.json', True)], decided)
-        self.assertFalse(terminal['done'], 'what applies at the terminal is never decided here')
+        self.assertTrue(task_report['done'], task_report)
+        self.assertEqual([('codegen_app_01_step_2026-10-02_10-00.json', True),
+                          ('task', 'task_fix_2026-10-03_10-00.json', False)], decided)
+        self.assertFalse(terminal['done'], 'a proposal decided here is not a terminal output')
         self.assertIn('wama-dev-ai/run_task.py --apply wama-dev-ai/outputs/task_fix_2026-10-03_10-00.json',
                       details['task_fix_2026-10-03_10-00.json']['detail'])
         # What it DOES is said, and the command is complete: the app, never `<app>`.

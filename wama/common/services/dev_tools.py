@@ -89,10 +89,16 @@ ROLES = {
     # Tâche de DÉVELOPPEMENT (2026-10-15, décision de Fabien : levée progressive de la règle
     # « wama-dev-ai ne touche pas au code ») — l'autre voie, à côté de la génération et de
     # l'intégration. Lecture seule, ou édits PROPOSÉS ; `--apply` n'est volontairement pas admis.
+    # `decides` depuis le 2026-12-25 (Fabien : « les propositions de révision de code en dev dans
+    # wama, que j'aimerais que l'on débloque […] tenter le debug et le dev léger depuis l'assistant
+    # sans passer par Claude ») : la proposition s'applique d'ici, par un ADMINISTRATEUR, après son
+    # accord — le bouton de la supervision ou `decide_pending` dans l'assistant. La commande reste
+    # celle du terminal (`--apply`) : mêmes contrôles refaits, rien n'est commité.
     'task':       {'script': 'run_task.py',
                    'args': {'task': str, 'files': str, 'write': bool},
                    'applies': 'wama-dev-ai/run_task.py --apply <sortie>',
-                   'explains': 'wama.common.services.dev_tools:task_output_plan'},
+                   'explains': 'wama.common.services.dev_tools:task_output_plan',
+                   'decides': 'wama.common.services.dev_tools:decide_task_output'},
     # Brouillon du manifeste `app` d'une app NOUVELLE (2026-10-15, même décision) : le maillon de
     # la route « dépôt → app » qu'aucun rôle ne produisait (ROUTE §10.5). L'app naît ensuite par
     # `dev_sandbox(action="create", manifest=…)`, dans le bac à sable.
@@ -571,8 +577,9 @@ def dev_run_role(user, role: str, args: dict = None, provider: str = '', model: 
     réduite, une requête plus courte pour un fournisseur distant qui coupe les longues), task (tâche de
     DÉVELOPPEMENT par wama-dev-ai : task = la tâche en clair, files = chemins du dépôt séparés par
     des virgules, `chemin:début-fin` pour une tranche, 8 au plus ; sans write, réponse citée
-    ligne par ligne ; write=true, édits PROPOSÉS et contrôlés, appliqués après validation
-    humaine — jamais par toi), app (BROUILLON du manifeste d'une app NOUVELLE : key =
+    ligne par ligne ; write=true, édits PROPOSÉS et contrôlés, appliqués après l'accord de
+    l'utilisateur par decide_pending — kind role_proposal, id = le fichier de la sortie —, jamais
+    par toi seul), app (BROUILLON du manifeste d'une app NOUVELLE : key =
     underscore_case libre, need = ce qu'elle fait, like = app existante la plus proche, requires =
     briques déjà produites `library:<clé>,model:<clé>` ; sa sortie *.manifest.json fait naître
     l'app par dev_sandbox create manifest=…), repo_app (la CHAÎNE entière en une tâche : repo =
@@ -645,6 +652,52 @@ def task_output_plan(data: dict) -> dict:
                          else 'applique les modifications proposées')
                         + (f" — {proposal['summary']}" if proposal.get('summary') else '')
                         + ' ; contrôles refaits sur le fichier du moment, rien n\'est commité')}
+
+
+#: Le temps laissé à `run_task.py --apply` (contrôles refaits, fichiers écrits) : il n'appelle aucun modèle.
+TASK_APPLY_TIMEOUT_S = 300
+
+
+def decide_task_output(user, name: str, accept: bool) -> dict:
+    """Le geste de la supervision sur une proposition du rôle `task` (`ROLES['task']['decides']`) :
+    APPLIQUER — la commande du terminal elle-même, `run_task.py --apply`, qui refait chaque contrôle
+    sur les fichiers d'aujourd'hui et n'écrit rien si un seul échoue — ou REFUSER (la sortie passe
+    `REJECTED`). `{done, reason?, written?, note?}`.
+
+    Qui : un ADMINISTRATEUR seul — la proposition modifie le code de WAMA, pas une app du bac à sable
+    (la règle de `dev_read_code`). Rien n'est commité ; le diff se lit dans la proposition."""
+    from wama.accounts.permissions import is_admin_tier
+    from wama.common.services.backend_proposals import outputs_dir
+    if not is_admin_tier(user):
+        return {'done': False, 'reason': "seul un administrateur applique une modification du code de WAMA"}
+    out_file = outputs_dir() / Path(str(name)).name          # jamais un chemin hors d'outputs/
+    if not out_file.is_file():
+        return {'done': False, 'reason': f'sortie introuvable : {name}'}
+    data = json.loads(out_file.read_text(encoding='utf-8'))
+    if data.get('role') != 'task' or data.get('mode') != 'write':
+        return {'done': False, 'reason': f"{out_file.name} n'est pas une proposition d'écriture du rôle task"}
+    if data.get('status') != 'PENDING_HUMAN_VALIDATION':
+        return {'done': False, 'reason': f"sortie {data.get('status')} : plus rien à décider"}
+    who = getattr(user, 'username', '') or None
+    if not accept:
+        data.update(status='REJECTED', rejected_by=who)
+        out_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+        return {'done': True}
+    run = subprocess.run([sys.executable, str(base_dir() / 'wama-dev-ai' / 'run_task.py'),
+                          '--apply', str(out_file)], cwd=str(base_dir()), capture_output=True,
+                         text=True, timeout=TASK_APPLY_TIMEOUT_S)
+    said = '\n'.join(line for line in (run.stdout + '\n' + run.stderr).splitlines()
+                     if line.startswith('[task]'))
+    if run.returncode != 0:
+        return {'done': False, 'reason': said or (run.stderr or 'échec sans message')[-1500:]}
+    data = json.loads(out_file.read_text(encoding='utf-8'))
+    data.update(applied_by=who)
+    out_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+    written = [line.split(':', 1)[1].strip() for line in said.splitlines()
+               if line.startswith('[task] écrit :')]
+    return {'done': True, 'written': written,
+            'note': ("rien n'est commité : relancer les tests du périmètre (et le service qui sert "
+                     "ce code) avant de le garder")}
 
 
 #: Les rôles lancés sur UN modèle du catalogue (`args.catalog`).

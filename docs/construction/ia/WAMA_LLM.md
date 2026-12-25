@@ -1719,12 +1719,25 @@ distant. Retirées ; toutes leurs lectures acceptent déjà `None` (`assistant_s
 `ilaas:qwen-3.8-27b`). Aucune surface en service ne lance un tour sans compte (web connecté, API
 `request.user`, Discord lié) : l'effet porte sur les tours du système. Gardes : `tests_cloud_failover`
 (tour sans compte tiré puis choisi), `tests_tool_result_budget.WindowRelayTest` (relais de fenêtre) ;
-contre-épreuve rouge (les gardes remises). ⏳ Reste, à décider :
+contre-épreuve rouge (les gardes remises). ~~⏳ Reste, à décider :
 `development_models.dev_cloud_keys` (« Sans utilisateur (rôle en ligne de commande) : aucun »,
 `development_models.py:179-183`) — un rôle de développement lancé en ligne de commande reste local.
 ⚠ Et le tirage du tour sans compte (`resolve_turn_model`, branche `user is None`) ne passe pas par
 `agent_draw` : pas de plancher de l'assistant outillé, quand ses relais le prennent — aujourd'hui
-sans effet mesuré (les deux rendent ILaaS), une seule lecture à faire. La moitié « visiteur » de la règle
+sans effet mesuré (les deux rendent ILaaS), une seule lecture à faire.~~ ✅ **Les deux alignés le
+2026-12-25** (Fabien : « aligne aussi le tirage du tour système et les rôles de développement ») :
+le tour sans compte passe par `agent_draw` (plancher, lot réactif) et GARDE son modèle comme un compte,
+sous la clé `system` (`assistant_engine._kept_turn_key`) ; `dev_cloud_keys(None)` ouvre les clés
+d'instance PARTAGÉES — un visiteur n'a toujours rien. **Même jour, la QUALITÉ MAXIMALE du curseur
+imposée au développement** (« gemma-4-31b ou qwen3.8 minimum + qwen4 en local ») : la règle générale
+du rang passe de 55 à **74** (`WAMA_DEVELOPMENT_RANK_FLOOR`, `settings.py` ; mesuré : gemma-4-31B
+78,7, qwen3.8 74,8 admis, DeepSeek V4 Flash 71,7 écarté) et qwen4 local entre par DÉCLARATION
+(`development_models.DEV_DECLARED_ALLOWED` — sa seule note, AA v5.1, le met au rang 15,1 d'une
+population de frontière, l'indice unifié le classe au-dessus de qwen3.8 : −0,94 contre −1,54). Photo
+après (mesurée sur les comptes actifs) : système et 2 comptes → ILaaS gemma-4-31b et qwen-3.8-27b, les
+deux locaux, qwen4 ; 3 comptes à Albert → gemma-4-31b-it et gpt-oss-120b en plus ; 18 comptes « 100 %
+local » → les trois locaux. Rôle tiré pour le système : `ilaas:qwen-3.8-27b`. Gardes :
+`tests_development_models` (DevelopmentGradeTest, tour sans compte), contre-épreuves rouges. La moitié « visiteur » de la règle
 (un visiteur non connecté n'obtient rien, ni au tirage, ni au select, ni à la bascule) est gardée
 depuis par `tests_api_keys.InstanceKeyTest`.
 **2026-12-21 — le traducteur d'une GLU est un modèle d'étape** (Fabien : « il faut aligner, c'est un

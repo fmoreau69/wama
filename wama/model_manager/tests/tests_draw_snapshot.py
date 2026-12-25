@@ -95,8 +95,10 @@ class DrawSnapshotTest(TestCase):
     def test_the_common_translator_is_photographed_through_its_own_draw(self):
         """2026-12-20 (Fabien : « ajoute le traducteur à la photo des tirages ») : the model the
         common translator takes for an account (`translator.drawn_translator`) is a draw of its own —
-        neither `task|translation` nor the Translator's select. Without an account, the local
-        translator without any draw; for an account, the draw of the task, read once (no cursor)."""
+        neither `task|translation` nor the Translator's select. For an account, the draw of the task,
+        read once (no cursor) ; without an account (the SYSTEM), the same draw since 2026-12-24 (Fabien :
+        « ILaaS pour une utilisation par le système », `43aa2432b`) — it was the local translator
+        without any draw, and this test kept saying so until 2026-12-25."""
         from django.contrib.auth import get_user_model
         from wama.common.utils import translator
         from wama.model_manager.models import default_inputs_for
@@ -110,7 +112,7 @@ class DrawSnapshotTest(TestCase):
             shot = draw_snapshot.take(accounts=[None, user], families=['service'], states=['rest'])
         self.assertEqual({'service|translator|system|rest|-', 'service|translator|snapshot_translator|rest|-'},
                          set(shot['draws']))
-        self.assertEqual(translator.LOCAL_MODEL,
+        self.assertEqual('ollama:translator-test:1b',
                          shot['draws']['service|translator|system|rest|-']['chosen'])
         drawn = shot['draws']['service|translator|snapshot_translator|rest|-']
         self.assertEqual('ollama:translator-test:1b', drawn['chosen'], drawn)

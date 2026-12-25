@@ -1214,8 +1214,11 @@ if ENABLE_CELERY:
     # development_models.py`, 2026-12-14) : la règle générale des seuils `assistant_rank_floor` et
     # `development_rank_floor` tant que la page des seuils n'en pose aucune (0 = sans seuil). 55 est
     # l'étalonnage du 2026-11-08 du niveau développement ; l'assistant outillé n'en avait pas.
+    # 74 depuis le 2026-12-25 (décision de Fabien : « qualité max […] gemma-4-31b ou qwen3.8
+    # minimum ») — mesuré ce jour : gemma-4-31b 78,7, qwen3.8 74,8 admis ; DeepSeek V4 Flash 71,7,
+    # qwen-3.6 et ce qui est plus bas écartés (`development_models`).
     WAMA_ASSISTANT_RANK_FLOOR = int(os.environ.get('WAMA_ASSISTANT_RANK_FLOOR', '0') or 0)
-    WAMA_DEVELOPMENT_RANK_FLOOR = int(os.environ.get('WAMA_DEVELOPMENT_RANK_FLOOR', '55') or 0)
+    WAMA_DEVELOPMENT_RANK_FLOOR = int(os.environ.get('WAMA_DEVELOPMENT_RANK_FLOOR', '74') or 0)
     # Tests automatiques (2026-12-15, décision de Fabien, `WAMA_VERIFICATION §12.9`) : la plage
     # MAXIMALE d'une nuit, 02:00 → 08:00 en semaine, 02:00 → 10:00 le samedi et le dimanche matin, et
     # l'intervalle maximal sans verdict par criticité (critique 1 nuit, haute 2, normale 7, basse 30) —

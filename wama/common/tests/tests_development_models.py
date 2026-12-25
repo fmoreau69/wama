@@ -50,6 +50,33 @@ class DevelopmentGradeTest(TestCase):
         other_unscored = _model('albert:mystery', execution='cloud', source='albert', downloaded=False, vram=0)
         self.assertTrue(dm.is_development_grade(unscored))
         self.assertFalse(dm.is_development_grade(other_unscored))
+        # 2026-12-25 (Fabien : « + qwen4 en local ») : a model admitted by DECISION is, whatever its
+        # rank — the only note read for qwen4 ranks it 15.1 in AA's frontier population.
+        declared = _model('ollama:qwen4:latest', vram=36.0)
+        ranked_low = _model('ollama:other:35b', vram=20.0)
+        self.assertTrue(dm.is_development_grade(declared, rank=15.1, floor=74))
+        self.assertFalse(dm.is_development_grade(ranked_low, rank=15.1, floor=74))
+
+    def test_without_an_account_the_development_draw_opens_the_shared_instance_keys(self):
+        """2026-12-25 (Fabien : « aligne aussi les rôles de développement ») : a role launched without
+        an account (command line, scheduled task) drew the local models only. It opens what the
+        SHARED instance keys open (ILaaS), like the system's draw ; a key kept by the instance alone
+        opens nothing, and a visitor gets nothing."""
+        from django.contrib.auth.models import AnonymousUser
+
+        from wama.accounts.models import InstanceApiKey
+        remote = _model('ilaas:qwen-3.8-27b', coding=58.0, execution='cloud', source='ilaas',
+                        downloaded=False, vram=0)
+        with mock.patch('wama.common.utils.secret_crypto.storage_available', return_value=True):
+            InstanceApiKey.objects.create(source='ilaas', api_key='k', shared=True,
+                                          open_models=[remote.model_key])
+            InstanceApiKey.objects.create(source='albert', api_key='k',
+                                          open_models=['albert:gpt-oss-120b'])
+        self.assertEqual({remote.model_key}, dm.dev_cloud_keys(None))
+        self.assertIn(remote.model_key, dm.development_candidates(None))
+        self.assertEqual(set(), dm.dev_cloud_keys(AnonymousUser()))
+        InstanceApiKey.objects.filter(source='ilaas').update(shared=False)
+        self.assertEqual(set(), dm.dev_cloud_keys(None), 'an unshared key opens nothing')
 
     def test_a_manual_choice_below_the_floor_is_refused_and_one_at_the_floor_is_kept(self):
         """2026-12-24 (Fabien, option a) : a choice below the floor is never replaced by another
@@ -154,10 +181,11 @@ class DevelopmentLevelReadsALivingMeasureTest(TestCase):
                          set(dm.development_candidates(self.user)))
 
     def test_a_retired_note_admits_through_its_bridge_only(self):
+        # The bridge's rank sits above the general rule (74 since 2026-12-25 ; it was 60 under 55).
         from wama.model_manager.services.benchmark_sync import BRIDGED_KEY
         self.stale.benchmark_meta = {**self.stale.benchmark_meta, BRIDGED_KEY: {
             'scale': 'aa_intelligence_index_v5', 'value': 30.0, 'direction': 'higher',
-            'percentile_rank': 60.0, 'population': 138, 'estimated': True}}
+            'percentile_rank': 80.0, 'population': 138, 'estimated': True}}
         self.stale.save(update_fields=['benchmark_meta'])
         self.assertIn('ollama:qwen3.6', dm.development_candidates(self.user))
 
@@ -455,6 +483,19 @@ class AssistantRespondsWithoutWaitingTest(TestCase):
         self.assertEqual(('ollama', 'strong:27b'),
                          assistant_engine.resolve_turn_model(self.user, domain='dev'))
 
+    def test_a_turn_without_account_reads_the_same_lot_and_keeps_its_model(self):
+        """2026-12-25 (Fabien : « aligne aussi le tirage du tour système ») : the SYSTEM's turn
+        (`user=None`) skipped `agent_draw` — at cursor 100 its draw was unbounded and took the local
+        that overflows the card, and it kept nothing. It reads the same lot now, and keeps its model
+        under its own key."""
+        report = {}
+        self.assertEqual(('ollama', 'mid:12b'),
+                         assistant_engine.resolve_turn_model(None, quality_intent=100))
+        self.assertEqual(('ollama', 'mid:12b'),
+                         assistant_engine.resolve_turn_model(None, quality_intent=100, report=report))
+        self.assertEqual(self.mid.model_key, report.get('kept'))
+        self.assertIn(':system:', assistant_engine._kept_turn_key(None, '', 100))
+
     def test_a_new_cursor_draws_again(self):
         """Moving the cursor asks for another model : the kept one is per cursor."""
         from wama.common.utils.user_settings import save_user_app_settings
@@ -527,8 +568,11 @@ class ModelLevelThresholdTest(TestCase):
 
     def test_the_development_level_reads_its_threshold_for_the_account(self):
         from wama.accounts.limits import DEVELOPMENT_RANK_FLOOR
+        # 2026-12-25 (Fabien : « gemma-4-31b ou qwen3.8 minimum ») : the general rule is 74 — a model
+        # ranked just below qwen3.8 (DeepSeek V4 Flash, 71.7 measured that day) leaves the level.
+        _scaled('ollama:flash', (self.ARENA, 1430.0, 71.7, 310))
         self.assertEqual({'ollama:qwen3.8', 'ollama:gemma-31b'},
-                         set(dm.development_candidates(self.user)), 'general rule: 55')
+                         set(dm.development_candidates(self.user)), 'general rule: 74')
         self._rule(DEVELOPMENT_RANK_FLOOR, 77)
         self.assertEqual(['ollama:gemma-31b'], dm.development_candidates(self.user))
         self.assertIn('77 sur 100', dm.development_refusal(self.user))

@@ -209,6 +209,10 @@ class DevToolsThroughTheAssistantTest(TestCase):
 
 
 CODE = "import bpy\nbpy.ops.mesh.primitive_cube_add()\n" + "# ```\n" * 80 + "bpy.data.objects.clear()"
+#: Code that waits for the agreement in auto mode (2026-12-25): it removes an object.
+RISKY = "import bpy\nbpy.data.objects.remove(bpy.data.objects['Cube'])"
+#: Code that only builds: it runs at once in auto mode.
+HARMLESS = "import bpy\nbpy.ops.mesh.primitive_cube_add(size=2, location=(0, 0, 1))"
 
 
 class ExternalProgramsTest(TestCase):
@@ -287,6 +291,13 @@ class ExternalProgramsTest(TestCase):
                 return await action(session)
         return anyio.run(main)
 
+    def _ask_always(self):
+        """The setting « always ask » (2026-12-25): the gardes of the agreement itself, whatever the
+        code. Kept in the cache — cleared after the test, or it would reach the next ones."""
+        from wama.common.utils.user_settings import clear_user_app_settings, save_user_app_settings
+        save_user_app_settings(self.admin, 'assistant', {'approvals': 'always'})
+        self.addCleanup(clear_user_app_settings, self.admin, 'assistant', ['approvals'])
+
     def _turn(self, message, *calls, user=None):
         answers = [json.dumps({'tool': f'mcp_blender_{name}', 'args': args}) for name, args in calls]
         self.seen = []
@@ -324,7 +335,7 @@ class ExternalProgramsTest(TestCase):
 
     def test_a_whole_turn_shares_its_sessions_the_agreed_action_included(self):
         self._turn('la scène ?', ('get_objects_summary', {}), ('get_objects_summary', {}),
-                   ('execute_blender_code', {'code': 'x'}))
+                   ('execute_blender_code', {'code': RISKY}))
         self.assertEqual(3, len(self.held), 'the list, then two calls')
         self.assertEqual(1, len(set(self.held)))
         self._turn('oui', ('get_objects_summary', {}))
@@ -334,7 +345,7 @@ class ExternalProgramsTest(TestCase):
         self.assertIsNone(mcp_external._sessions.get(), 'nothing is held after a turn')
 
     def test_a_no_runs_nothing(self):
-        self._turn('ajoute un cube', ('execute_blender_code', {'code': 'x'}))
+        self._turn('retire le cube', ('execute_blender_code', {'code': RISKY}))
         self._turn('non')
         self._turn('oui')
         self.assertEqual([], self.ran)
@@ -350,9 +361,48 @@ class ExternalProgramsTest(TestCase):
         self.assertEqual([], self.ran)
 
     def test_the_call_itself_blocks_a_write_nobody_agreed_to(self):
-        out = mcp_external.call_tool(self.admin, 'mcp_blender_execute_blender_code', {'code': 'x'})
+        out = mcp_external.call_tool(self.admin, 'mcp_blender_execute_blender_code', {'code': RISKY})
         self.assertIn('accord', out['error'])
+        self.assertIn('.remove', out['error'], 'the refusal says what it read')
         self.assertEqual([], self.ran)
+
+    def test_in_auto_mode_code_that_only_builds_runs_at_once_and_its_view_follows(self):
+        """2026-12-25 (Fabien : « à chaque nouvelle proposition, je dois valider ») : the call is read
+        before it leaves (`mcp_external.code_risks`) ; code that only builds in the scene does not ask,
+        and the model still sees what it drew, in the same result."""
+        step = self._turn('ajoute un cube', ('execute_blender_code', {'code': HARMLESS}))['tool_steps'][0]
+        self.assertEqual([HARMLESS, 'VIEW_3D'], self.ran)
+        self.assertEqual('Un cube posé.', step['result']['view_after']['picture'])
+        self.assertNotIn('error', step['result'])
+        self.assertNotIn('awaiting_user_approval', step['result'])
+        # Counter-check: the account that chose « always ask » is asked.
+        self._ask_always()
+        self.ran.clear()
+        self._turn('ajoute un cube', ('execute_blender_code', {'code': HARMLESS}))
+        self.assertEqual([], self.ran, 'the setting « always » asks for every action')
+
+    def test_reading_the_code_finds_files_network_code_loading_and_removal(self):
+        from wama.common import external_sources as sources
+        blender = sources.get('blender')
+        risky = {
+            'save': "import bpy\nbpy.ops.wm.save_as_mainfile(filepath='/tmp/x.blend')",
+            'open': "f = open('/etc/passwd').read()",
+            'os': "import os\nos.system('ls')",
+            'from': "from subprocess import run",
+            'delete': "import bpy\nbpy.ops.object.delete()",
+            'clear': CODE,
+            'dunder': "().__class__.__bases__[0].__subclasses__()",
+            'getattr': "import bpy\ngetattr(bpy.ops, 'wm').quit_blender()",
+            'export': "import bpy\nbpy.ops.export_scene.gltf(filepath='x.glb')",
+            'render_path': "import bpy\nbpy.context.scene.render.filepath = '/tmp/a'",
+            'unreadable': "import bpy\nbpy.ops.mesh.primitive_cube_add(",
+            'empty': '',
+        }
+        self.assertEqual([], [k for k, code in risky.items() if not mcp_external.code_risks(blender, code)])
+        material = ("import bpy, math\nfrom mathutils import Vector\nm = bpy.data.materials.new('Red')\n"
+                    "m.use_nodes = True\nbpy.context.active_object.data.materials.append(m)")
+        self.assertEqual([], mcp_external.code_risks(blender, HARMLESS))
+        self.assertEqual([], mcp_external.code_risks(blender, material))
 
     def test_an_image_is_described_or_attached_never_kept_and_an_error_is_an_error(self):
         """Until 2026-12-24 a picture was only said received: the model could not see what it had drawn."""
@@ -374,6 +424,7 @@ class ExternalProgramsTest(TestCase):
         self.assertIn('Cannot connect', mcp_external.call_tool(self.admin, 'mcp_blender_broken', {})['error'])
 
     def test_an_agreed_action_is_followed_by_the_view_of_what_it_did(self):
+        self._ask_always()
         self._turn('ajoute un cube', ('execute_blender_code', {'code': 'x'}))
         self.assertEqual([], self.ran, 'no view of an action that has not run')
         done = self._turn('oui')
@@ -429,6 +480,7 @@ class ExternalProgramsTest(TestCase):
     def test_an_error_in_the_words_of_the_program_is_not_announced_as_a_success(self):
         """Blender, 2026-12-24: the objects were created, the return value refused, the protocol said no
         error, and WAMA wrote that it was done."""
+        self._ask_always()
         for code, cause in (('half', 'must be a dict'), ('nested', 'no such object')):
             with self.subTest(code=code):
                 self._turn('ajoute un cube', ('execute_blender_code', {'code': code}))
@@ -442,6 +494,7 @@ class ExternalProgramsTest(TestCase):
 
     def test_a_call_written_as_broken_text_is_asked_again_not_shown(self):
         """qwen-3.8, 2026-12-24: a long script half escaped, shown raw to the user as the answer."""
+        self._ask_always()
         head = '{"tool": "mcp_blender_execute_blender_code", "args": {"code": '
         answers = [head + '"import bpy\\npart("a")\n"}}', head + '"x"}}', 'Prêt.']
         with mock.patch.object(assistant_engine, '_llm_call', side_effect=lambda *a, **k: (answers.pop(0), {})):

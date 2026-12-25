@@ -1160,6 +1160,13 @@ tant que la fiabilité n'est pas éprouvée sur plus de runs.
 > **Appliquer reste un geste du superviseur** (`run_task.py --apply <sortie>`, contrôles refaits sur
 > le fichier du moment) : la surface ne l'expose pas. Rien n'est commité par le rôle. Chaque palier
 > suivant (plus de fichiers, application directe, commit) est une DÉCISION, pas une dérive.
+> → **Palier franchi le 2026-12-25 par décision de Fabien** (*« les propositions de révision de code en
+> dev dans wama, que j'aimerais que l'on débloque […] tenter le debug et le dev léger depuis
+> l'assistant sans passer par Claude »*) : un ADMINISTRATEUR applique une proposition du rôle `task`
+> depuis la supervision ou l'assistant, après son « oui » (`dev_tools.decide_task_output`, qui lance
+> `run_task.py --apply` lui-même : mêmes contrôles refaits). L'assistant mène la boucle — lire le
+> code, proposer, appliquer après accord, lancer les tests ciblés (`dev_run_operation`) — et la
+> consigne le dit (`prompt_skills/assistant-dev.md`). Le commit reste humain.
 >
 > Même jour, même décision : le **manifeste `app` de départ** d'une app nouvelle n'est plus
 > « écrit à la main » (`ROUTE §10.5`) — le rôle **`app`** le PROPOSE, la chaîne **`repo_app`**
