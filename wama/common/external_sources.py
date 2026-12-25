@@ -524,8 +524,11 @@ class ExternalSource:
 
 #: ⚠ ORDRE : par famille, pour la lecture. Aucun code ne dépend de l'ordre.
 #: La copie de la scène de Blender (`mcp_backup`) : à part, le fichier ouvert ne change pas ; les vingt
-#: dernières sont gardées dans le dossier de données de Blender. Une image peinte et non enregistrée n'y
-#: serait pas : la copie est alors refusée. Éprouvé sur Blender 5.3 (2026-12-25), 0,1 s.
+#: dernières sont gardées dans le dossier de données de Blender, et la PREMIÈRE du jour de chaque fichier
+#: (quatrième relecture à neuf, 2026-12-25 : une copie est prise avant chaque retrait qui suit une
+#: écriture — une longue demande en prenait plus de vingt, et la rotation effaçait le point de retour
+#: d'avant le premier retrait). Une image peinte et non enregistrée n'y serait pas : la copie est alors
+#: refusée. Éprouvé sur Blender 5.3 (2026-12-25), 0,1 s.
 BLENDER_BACKUP = '''\
 import bpy, datetime, pathlib
 if any(i.is_dirty for i in bpy.data.images):
@@ -536,7 +539,12 @@ path = folder / f'wama_{datetime.datetime.now():%Y%m%d_%H%M%S_%f}_{stem}.blend'
 bpy.ops.wm.save_as_mainfile(filepath=str(path), copy=True, compress=True)
 if not path.is_file() or not path.stat().st_size:
     raise RuntimeError('the copy was not written')
-for old in sorted(folder.glob('wama_*.blend'))[:-20]:
+copies = sorted(folder.glob('wama_*.blend'))
+today, first = f'wama_{datetime.datetime.now():%Y%m%d}_', {}
+for copy in copies:
+    if copy.name.startswith(today):
+        first.setdefault(copy.name.split('_', 4)[-1], copy)
+for old in set(copies[:-20]) - set(first.values()):
     old.unlink()
 result = {'saved': path.name}
 '''
@@ -614,8 +622,8 @@ SOURCES: tuple[ExternalSource, ...] = (
     ExternalSource(
         'blender', 'Blender', 'http://127.0.0.1:9877',
         "Piloter Blender depuis l'assistant : lire la scène, exécuter du Python (en mode auto, le code "
-        "que sa lecture voit toucher aux fichiers, au réseau, à la configuration ou retirer un objet "
-        "attend l'accord) — réservé aux administrateurs", kind='mcp', scope=LOCAL,
+        "que sa lecture voit toucher aux fichiers, au réseau ou à la configuration attend l'accord ; un "
+        "retrait part seul une fois la scène copiée) — réservé aux administrateurs", kind='mcp', scope=LOCAL,
         env='WAMA_BLENDER_MCP_URL', mcp_command_env='WAMA_BLENDER_MCP_COMMAND',
         address_required=True, mcp_ask_first=('render_viewport_to_path',),
         # Le MODE AUTO (2026-12-25, Fabien : « à chaque nouvelle proposition, je dois valider ») : les 12
@@ -634,6 +642,10 @@ SOURCES: tuple[ExternalSource, ...] = (
         # sort des membres admis (`add_node(settings=…)` ÉVALUE une chaîne Python — les codes réels
         # construisent leurs nœuds par `node_tree.nodes.new`), et `exporter_export`, `cache_directory`,
         # les préréglages (`*_preset_add` écrit un `.py` dans la configuration) demandent l'accord.
+        # Quatrième relecture (même jour) : `*cache*` (`simulation_nodes_cache_delete` efface les dossiers
+        # de calcul sur le disque, qu'une copie du `.blend` ne contient pas — il n'est donc pas
+        # « restaurable ») et les pistes de montage lues d'un chemin passé en position, construit ou non
+        # (`new_movie`, `new_sound`, `new_image`).
         mcp_code_args=(('execute_blender_code', 'code'),),
         mcp_code_modules=('bpy', 'bmesh', 'mathutils', 'math', 'random', 'colorsys'),
         mcp_code_risky_names=(
@@ -643,7 +655,7 @@ SOURCES: tuple[ExternalSource, ...] = (
             'driver_namespace', 'expression', 'script', 'run_script', 'as_module', 'utils',
             'preferences', 'addon_*', '*remove*', '*delete*', '*clear*', '*dissolve*', 'unlink', 'join',
             'orphans_purge', 'user_remap', 'pop', '*bake*', '*paste*', 'copybuffer', 'texts',
-            'use_module', 'props', 'path', '*preset*'),
+            'use_module', 'props', 'path', '*preset*', '*cache*', 'new_movie', 'new_sound', 'new_image'),
         mcp_code_gates=(('bpy.ops', (
             'mesh', 'object', 'transform', 'material', 'curve', 'surface', 'mball', 'font', 'lattice',
             'armature', 'pose', 'constraint', 'uv', 'texture', 'world', 'scene', 'collection',

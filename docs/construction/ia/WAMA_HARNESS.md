@@ -1304,9 +1304,10 @@ aucune migration, aucun changement de contrat de surface.
 > - **les RETRAITS, après une copie (même jour)** — Fabien : *« Wama me demande sans arrêt mon accord. Ce
 >   n'est pas gérable »*. Relevé au fil 79 : trois demandes sur trois pour le seul `.remove`, le modèle
 >   vidant sa propre collection avant de la refaire. WAMA prend une COPIE de la scène avant la première
->   action qui écrit d'une demande, puis avant chaque code qui retire (`mcp_external.saved_before`,
->   `mcp_backup` de la source : `save_as_mainfile(copy=True)`, les vingt dernières dans `wama_backups` du
->   dossier de données de Blender). Un code dont les SEULS risques sont des retraits que cette copie rend
+>   action qui écrit d'une demande, puis avant chaque code qui retire après une écriture
+>   (`mcp_external.saved_before`, `mcp_backup` de la source : `save_as_mainfile(copy=True)`, les vingt
+>   dernières et la première du jour de chaque fichier dans `wama_backups` du dossier de données de
+>   Blender). Un code dont les SEULS risques sont des retraits que cette copie rend
 >   réversibles (`mcp_code_restorable`) part alors seul ; copie manquée (image peinte non enregistrée
 >   comprise), ou tout autre risque, l'accord est demandé. Rejoué sur les 11 codes réels en base : 6
 >   accords avant, 1 après (une erreur de syntaxe). ⏳ Revenir à une copie se fait dans Blender
@@ -1346,7 +1347,7 @@ aucune migration, aucun changement de contrat de surface.
 > ⚠ **Troisième relecture à neuf, sur `f0915c7bd`** — deux contournements de plus, sondés : un
 > `import bmesh as bpy` jamais exécuté (dans un `if False:` ou une fonction) rendait `bpy.ops.render`
 > et `bpy.ops.extensions` illisibles ; `bpy.ops.node.add_node(settings=[{'value': "…"}])` ÉVALUE une
-> chaîne Python (`bl_operators/node.py`, `eval(setting.value)`). Et le déplacement excusait un retrait
+> chaîne Python (le `node.py` des opérateurs de Blender, `bl_operators`, fait `eval(setting.value)`). Et le déplacement excusait un retrait
 > que rien ne garantissait de suivre (`1/0`, `return`, `break` entre les deux, collection lue par un
 > indice qui lève), des chemins passés EN POSITION (`strips.new_movie('m', 'C:/x.mp4', …)`),
 > `exporter_export`, `cache_directory`, les préréglages (`*_preset_add` écrit un `.py`). Corrigé : un
@@ -1365,6 +1366,32 @@ aucune migration, aucun changement de contrat de surface.
 > `list.pop`) ; un `col` lié seulement dans une branche morte lève au `link` après le retrait ;
 > `_chain` reste un nom privé emprunté à `source_safety`, et `_CODE_NODES` recopie le cœur de
 > `_EXPRESSION_NODES` au lieu de le composer.
+> ⚠ **Quatrième relecture à neuf, sur `ba51cce24` et `af4a72b68` (la copie avant retrait)** — sondé :
+> `'{0._os.environ}'.format(random)` (et `format_map`, `{0.__globals__}`) lisait l'environnement du
+> processus SANS accord — les champs d'un gabarit lisent des attributs que la lecture des nœuds ne voit
+> pas ; `bpy.ops.object.simulation_nodes_cache_delete` partait seul après copie (motif `*delete*`) alors
+> qu'il efface les dossiers de calcul sur le DISQUE, que la copie du `.blend` ne contient pas ; un chemin
+> CONSTRUIT (`'C' + ':/x.mp4'`, `chr(47) + …`) passait en position à `strips.new_movie` ; dans une même
+> demande, « vider, refaire, vider » ne prenait qu'UNE copie (le cache la rendait au même code) ; une
+> vingtaine de copies suffisaient à effacer le point de retour ; deux annonces (description de la
+> source, consigne aux modèles `tools_block`) disaient encore qu'un retrait attend. Corrigé : un gabarit
+> `.format`/`.format_map` doit être une chaîne écrite et ses champs se jugent comme des attributs
+> (`_template_fields`) ; une méthode d'une chaîne écrite (`', '.join`) n'est plus un nom risqué ni une
+> copie ; `*cache*`, `new_movie`, `new_sound`, `new_image` aux noms risqués, jamais « restaurables » ;
+> une écriture partie marque la copie périmée (`_changed`), le retrait suivant en reprend une AVANT de
+> partir, et son résultat le dit (`copy_made_before`) ; la rotation garde les vingt dernières ET la
+> première du jour de chaque fichier ; `NEVER_WRITE` couvre ce qui FABRIQUE ce que la garde lit
+> (`mcp_client`, `mcp_server`, `backend_proposals`, `supervision_builtin`, `assistant-dev.md`) et les
+> deux fichiers de tests qui la tiennent. Rejoué : les 12 codes réels inchangés. ⚠ Restes, consignés :
+> un état HORS du `.blend` part seul sans copie possible (`bpy.types.VIEW3D_HT_header.draw = …`,
+> `.append(…)` sur une classe d'interface, `bpy.app.translations.unregister`) ; une image générée par
+> l'assistant et non enregistrée (`is_dirty`) fait refuser TOUTE copie, donc redemander chaque retrait
+> (à mesurer dans Blender) ; `run_task.py --apply` lancé au terminal ne prend pas le verrou de
+> `decide_task_output` (deux applications simultanées possibles) ; `'//note'` demande l'accord (le `//`
+> relatif de Blender) ; `assistant_engine.py` et `tool_api.py` restent écrivables par une proposition
+> alors que toutes les actions de l'assistant y passent par la garde (un `approved=True` ajouté
+> supprimerait les accords) — **décision de Fabien attendue** : les garder ouverts au dev léger, ou les
+> fermer et perdre l'essentiel de ce qu'il peut corriger.
 >
 > ✅ **Même jour — le DEV LÉGER depuis l'assistant** (« jusque-là, l'assistant ne peut que diagnostiquer
 > puis demander à Claude de faire les corrections ») : la proposition du rôle `task` (édits contrôlés,

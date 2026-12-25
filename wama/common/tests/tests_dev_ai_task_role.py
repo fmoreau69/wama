@@ -117,7 +117,12 @@ class TaskRoleChecksTest(SimpleTestCase):
                    'wama-dev-ai/role_utils.py', 'WAMA/Settings.py',
                    # Third fresh review : what the guard DEPENDS on (`_chain`, the floor, its thresholds).
                    'wama/common/manifests/codegen/source_safety.py',
-                   'wama/common/services/development_models.py', 'wama/accounts/limits.py')
+                   'wama/common/services/development_models.py', 'wama/accounts/limits.py',
+                   # Fourth fresh review : what MAKES what the guard reads, and the tests that hold it.
+                   'wama/common/services/mcp_client.py', 'wama/common/services/mcp_server.py',
+                   'wama/common/services/backend_proposals.py', 'wama/common/supervision_builtin.py',
+                   'wama/common/prompt_skills/assistant-dev.md', 'wama/common/tests/tests_mcp_client.py',
+                   'wama/common/tests/tests_dev_ai_task_role.py')
         for path in guards:
             with self.subTest(path=path):
                 self.assertTrue(self.task.guarded(self.task.NEVER_WRITE, path), path)

@@ -84,7 +84,17 @@ NEVER_WRITE = (re.compile(r'(^|/)migrations/'), re.compile(r'^staticfiles/'),
                # développement, le registre des seuils qui les règle.
                re.compile(r'^wama/common/manifests/codegen/source_safety\.py$'),
                re.compile(r'^wama/common/services/development_models\.py$'),
-               re.compile(r'^wama/accounts/limits\.py$'))
+               re.compile(r'^wama/accounts/limits\.py$'),
+               # … ni ce qui fabrique ce qu'elle lit (quatrième relecture à neuf, même jour) : le résultat
+               # d'un serveur (`mcp_client.result_dict`, d'où vient la copie qui rend un retrait
+               # réversible), le serveur MCP, le dossier où une proposition se lit et sa file
+               # (`backend_proposals`, `supervision_builtin`), la consigne du dev léger, et les tests qui
+               # tiennent la garde. ⚠ `assistant_engine.py` et `tool_api.py` passent toutes leurs actions
+               # par la garde mais restent écrivables : décision de Fabien attendue (`WAMA_HARNESS §9`).
+               re.compile(r'^wama/common/services/(mcp_client|mcp_server|backend_proposals)\.py$'),
+               re.compile(r'^wama/common/supervision_builtin\.py$'),
+               re.compile(r'^wama/common/prompt_skills/assistant-dev\.md$'),
+               re.compile(r'^wama/common/tests/tests_(mcp_client|dev_ai_task_role)\.py$'))
 
 def guarded(patterns: tuple, rel: str) -> bool:
     """`rel` tombe-t-il sous une garde — casse ignorée : le disque du dépôt (`/mnt/d`, NTFS) ne la

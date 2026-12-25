@@ -231,7 +231,7 @@ class ExternalProgramsTest(TestCase):
         set_account_tier(cls.dev, 'developpeur')
 
     def setUp(self):
-        self.ran, self.held, self.copies, self.copy_works = [], [], 0, True
+        self.ran, self.held, self.copies, self.copy_works, self.order = [], [], 0, True, []
         mcp_external._list_cache.clear()
         self.addCleanup(mcp_external._list_cache.clear)
         env = mock.patch.dict(os.environ, {'WAMA_BLENDER_MCP_COMMAND': 'blender-mcp'})
@@ -276,6 +276,7 @@ class ExternalProgramsTest(TestCase):
         @server.tool()
         def execute_blender_code(code: str) -> dict:
             """Runs Python."""
+            self.order.append('copy' if code == external_sources.BLENDER_BACKUP else code)
             if code == external_sources.BLENDER_BACKUP:
                 self.copies += 1
                 return ({'status': 'ok', 'result': {'saved': 'copy.blend'}} if self.copy_works
@@ -412,6 +413,31 @@ class ExternalProgramsTest(TestCase):
         self.assertEqual([], self.ran)
         self.assertIn('copie impossible : disk full', asked['response'])
 
+    def test_a_removal_after_a_change_takes_its_own_copy_before_it_runs(self):
+        """Fourth fresh review (2026-12-25) : « empty the collection, rebuild it, empty it » in ONE request
+        took one copy — what the second step built was removed with no copy that held it. A removal that
+        follows a write takes a fresh copy, BEFORE it runs, and its result says which."""
+        steps = self._turn('vide, refais, vide', ('execute_blender_code', {'code': REMOVING}),
+                           ('execute_blender_code', {'code': HARMLESS}),
+                           ('execute_blender_code', {'code': REMOVING}))['tool_steps']
+        self.assertEqual(['copy', REMOVING, HARMLESS, 'copy', REMOVING],
+                         [c for c in self.order if c != 'VIEW_3D'])
+        self.assertEqual(['copy.blend'] * 3, [s['result'].get('copy_made_before') for s in steps
+                                              if s['tool'].endswith('execute_blender_code')])
+        # A copy that fails does not hold back a write that removes nothing — it is said with its result.
+        self.copy_works, self.ran = False, []
+        step = self._turn('ajoute', ('execute_blender_code', {'code': HARMLESS}))['tool_steps'][0]
+        self.assertEqual([HARMLESS, 'VIEW_3D'], self.ran)
+        self.assertEqual('disk full', step['result']['no_copy_made'])
+
+    def test_a_removal_that_a_copy_does_not_hold_still_asks(self):
+        """Fourth fresh review : `simulation_nodes_cache_delete` deletes the bake folders on the disk, which
+        a copy of the `.blend` does not hold — it asks, and no copy is taken for it."""
+        code = "import bpy\nbpy.ops.object.simulation_nodes_cache_delete(selected=False)"
+        reasons = mcp_external.approval_reasons(self.admin, 'mcp_blender_execute_blender_code', {'code': code})
+        self.assertIn('touche .simulation_nodes_cache_delete', reasons)
+        self.assertEqual(0, self.copies)
+
     def test_always_ask_asks_for_a_removal_too(self):
         self._ask_always()
         self._turn('refais les lutins', ('execute_blender_code', {'code': REMOVING}))
@@ -495,6 +521,15 @@ class ExternalProgramsTest(TestCase):
                              "    col.objects.link(obj)"),
             'move_next_values': ("import bpy\ncol = bpy.data.collections[0]\nit = iter(bpy.data.objects)\n"
                                  "col.objects.unlink(next(it))\ncol.objects.link(next(it))"),
+            # Quatrième relecture à neuf (même jour) : un gabarit qui lit des attributs, un chemin construit.
+            'format_env': "import random\nresult = {'env': '{0._os.environ}'.format(random)}",
+            'format_map_env': "import random\nprint('{m._os.environ}'.format_map({'m': random}))",
+            'format_globals': "def f():\n    pass\nprint('{0.__globals__}'.format(f))",
+            'format_nested': "import random\nprint('{0:{1._os}}'.format(1, random))",
+            'format_unread': "import random\nt = '{0._os}'\nprint(t.format(random))",
+            'built_path': "import bpy\nbpy.context.scene.sequence_editor.strips.new_movie('m', 'C' + ':/x.mp4', 1, 1)",
+            'char_path': "import bpy\nbpy.context.scene.sequence_editor.strips.new_image('i', chr(47) + 'x.png', 1, 1)",
+            'cache_delete': "import bpy\nbpy.ops.object.simulation_nodes_cache_delete(selected=False)",
         }
         self.assertEqual([], [k for k, code in risky.items() if not mcp_external.code_risks(blender, code)])
         material = ("import bpy, math\nfrom mathutils import Vector\nm = bpy.data.materials.new('Red')\n"
@@ -520,6 +555,9 @@ class ExternalProgramsTest(TestCase):
             'pure_builtins': ("import bpy\nfor o in bpy.data.objects:\n    if hasattr(o, 'data'):\n"
                               "        print(repr(o.name), format(len(o.name), 'd'), iter([o]))"),
             'rigid_body': "import bpy\nbpy.ops.rigidbody.object_add()",
+            # Une méthode d'une chaîne écrite n'est pas un nom risqué, un gabarit qui lit `name` non plus.
+            'text_methods': ("import bpy\nnames = ', '.join(o.name for o in bpy.data.objects)\n"
+                             "print('{0.name} {1}'.format(bpy.context.active_object, names), 'a b'.split(' '))"),
         }
         self.assertEqual({}, {k: r for k, code in building.items() if (r := mcp_external.code_risks(blender, code))})
 
