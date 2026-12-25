@@ -10,7 +10,7 @@ import unittest
 from wama.common.catalog.data_types import DataType, TypedFrame
 from wama.common.catalog.function_catalog import can_connect, get
 
-from ...core.pulses import SPEED_MAP, TIME_MAP, align_pulses, detect_pulses, map_time, speed_keys
+from ...core.pulses import SPEED_MAP, TIME_MAP, align_pulses, detect_pulses, map_time, retime, speed_keys
 
 RATE = 250.0
 
@@ -102,6 +102,46 @@ class PulseAlignmentTest(unittest.TestCase):
         self.assertEqual(9.0, map_time(pairs, -1.0))
         self.assertEqual(14.0, map_time(pairs, 3.0))
         self.assertIsNone(map_time([], 1.0))
+
+
+class RetimingTest(unittest.TestCase):
+    """Une correspondance APPLIQUÉE à un flux de données (reste de D12)."""
+
+    PAIRS = [{'time': 0.0, 'other_time': 10.0}, {'time': 1.0, 'other_time': 12.0},
+             {'time': 2.0, 'other_time': 13.0}]
+
+    def test_every_pulse_lands_on_its_partner_and_the_reverse_undoes_it(self):
+        there = retime([10.0, 11.0, 12.0, 12.5, 13.0], self.PAIRS)
+        self.assertEqual([0.0, 0.5, 1.0, 1.5, 2.0], there['times'])
+        self.assertEqual([10.0, 11.0, 12.0, 12.5, 13.0],
+                         retime(there['times'], self.PAIRS, retimed='reference')['times'])
+
+    def test_one_offset_keeps_every_interval_and_the_outside_is_counted(self):
+        found = retime([9.0, 10.0, None, 14.0], self.PAIRS, method='offset')
+        self.assertEqual([-2.0, -1.0, None, 3.0], found['times'])
+        self.assertEqual((-11.0, 1, 1), (found['offset'], found['before'], found['after']))
+
+    def test_nothing_to_apply_is_refused_not_returned_unchanged(self):
+        for pairs, reason in (([], 'aucune paire'), (self.PAIRS + [{'time': 3.0, 'other_time': 12.5}], 'croisent')):
+            with self.assertRaisesRegex(ValueError, reason):
+                retime([1.0], pairs)
+
+    def test_a_stream_is_retimed_through_the_catalogue_its_values_untouched(self):
+        import pandas as pd
+        detect, align, apply = get('pulse_detection'), get('pulse_alignment'), get('pulse_retime')
+        self.assertTrue(can_connect(align.outputs[0], apply.inputs[1]))
+        beats = [0.5 + 0.8 * k for k in range(10)]
+        drift = [1.0 + 1.05 * b for b in beats]                   # une autre horloge, qui dérive
+        frames = [TypedFrame(pd.DataFrame(dict(zip(('time', 'ecg'), _ecg(b, d)))), DataType.SIGNAL)
+                  for b, d in ((beats, 8.5), (drift, 10.0))]
+        first, second = (detect.fn(f, column='ecg') for f in frames)
+        out = apply.fn(frames[1], align.fn(first, second))
+        self.assertEqual(list(frames[1].df['ecg']), list(out.df['ecg']))
+        self.assertEqual(list(frames[1].df['time']), list(out.df['source_time']))
+        self.assertEqual(DataType.SIGNAL, out.data_type)
+        for got, want in zip(detect.fn(out, column='ecg').df['time'], first.df['time']):
+            self.assertAlmostEqual(want, got, places=6)
+        self.assertEqual(TIME_MAP, out.meta['retime']['time_map'])
 
 
 class PulseSpeedTrackTest(unittest.TestCase):

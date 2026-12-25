@@ -83,7 +83,7 @@
       "alignement"
     ]
   },
-  "description": "La CORRESPONDANCE de deux suites d'impulsions : l'impulsion de l'autre suite en face de chaque impulsion de la référence, avec leur décalage et le rapport de durée depuis la paire précédente — deux tempos qui s'écartent peu à peu restent appariés ; une impulsion sans vis-à-vis est comptée, jamais inventée. Une DONNÉE, jamais appliquée d'office : la piste de réglage de vitesse la lira pour faire jouer un média au temps d'un autre. Entre deux paires, le temps se répartit en ligne droite — dit dans la méta de la sortie.",
+  "description": "La CORRESPONDANCE de deux suites d'impulsions : l'impulsion de l'autre suite en face de chaque impulsion de la référence, avec leur décalage et le rapport de durée depuis la paire précédente — deux tempos qui s'écartent peu à peu restent appariés ; une impulsion sans vis-à-vis est comptée, jamais inventée. Une DONNÉE, jamais appliquée d'office : « Recaler un flux » l'applique à des données, la piste de vitesse à un média joué au temps d'un autre. Entre deux paires, le temps se répartit en ligne droite — dit dans la méta de la sortie.",
   "key": "pulse_alignment",
   "manifest_kind": "function",
   "name": "Alignement d'impulsions",

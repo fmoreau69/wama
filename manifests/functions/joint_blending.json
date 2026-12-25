@@ -1,0 +1,107 @@
+{
+  "body": {
+    "app": "",
+    "binding": "pure",
+    "category": "enricher",
+    "cost": {
+      "cpu_bound": true
+    },
+    "impl": "",
+    "inputs": [
+      {
+        "cardinality": "one",
+        "data_type": "timeseries",
+        "description": "Des segments joints par « Concaténer des segments ».",
+        "group": "travail",
+        "key": "signal",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": [
+          "time",
+          "from_segment"
+        ]
+      }
+    ],
+    "key": "joint_blending",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "timeseries",
+        "description": "Le signal, augmenté des colonnes « <colonne>_joined » et « <colonne>_joined_changed ».",
+        "key": "signal",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": []
+      }
+    ],
+    "params": [
+      {
+        "choices": null,
+        "default": "value",
+        "description": "Colonne du signal à raccorder.",
+        "key": "column",
+        "label": "Colonne",
+        "max": null,
+        "min": null,
+        "type": "str",
+        "unit": ""
+      },
+      {
+        "choices": null,
+        "default": 1.0,
+        "description": "Largeur de la fenêtre, la moitié de chaque côté de la jonction. Elle ne dépasse jamais les deux segments raccordés.",
+        "key": "window_s",
+        "label": "Largeur du raccord",
+        "max": null,
+        "min": 0.0,
+        "type": "float",
+        "unit": "s"
+      },
+      {
+        "choices": [
+          [
+            "blend",
+            "Fondu (le saut réparti de part et d’autre)"
+          ],
+          [
+            "smooth",
+            "Lissage (moyenne glissante)"
+          ],
+          [
+            "interpolate",
+            "Interpolation (ligne droite)"
+          ]
+        ],
+        "default": "blend",
+        "description": "Le fondu garde la forme du signal, le lissage l'adoucit, l'interpolation la remplace par une droite.",
+        "key": "method",
+        "label": "Raccord",
+        "max": null,
+        "min": null,
+        "type": "enum",
+        "unit": ""
+      }
+    ],
+    "projects": [],
+    "tags": [
+      "temporel",
+      "jointure",
+      "lissage"
+    ]
+  },
+  "description": "Efface le SAUT qu'une concaténation laisse entre deux segments, sur une fenêtre à cheval sur chaque jonction. ⚠ Il CHANGE des valeurs : elles vont dans une colonne de plus (« <colonne>_joined »), la colonne d'origine reste, et chaque ligne dit si elle a été touchée (« <colonne>_joined_changed »). Une valeur absente le reste.",
+  "key": "joint_blending",
+  "manifest_kind": "function",
+  "name": "Raccorder les jonctions",
+  "owner": null,
+  "projects": [],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:joint_blending",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "data"
+}

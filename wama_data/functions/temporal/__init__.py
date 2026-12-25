@@ -15,3 +15,4 @@ from . import coding        # noqa: F401  (le CODAGE est le 5e mode de segmentat
 from . import calculation   # noqa: F401  (Calculator — colonnes dérivées + indicateurs/segment)
 from . import conditions    # noqa: F401  (chaîne conditionnelle — les DEUX ports du même masque)
 from . import pulses        # noqa: F401  (impulsions : détecter, aligner deux suites — 2026-12-06)
+from . import joining       # noqa: F401  (joindre des segments non contigus — 2026-12-25)

@@ -13,8 +13,10 @@ from __future__ import annotations
 from wama.common.catalog.data_types import CANONICAL_FIELDS, DataType, TypedFrame
 from wama.common.catalog.function_catalog import (FunctionCategory, FunctionSpec, ParamSpec,
                                                   PortSpec, register)
-from ...core.pulses import (POLARITIES, POLARITY_NAMES, RETIMED, RETIMED_NAMES, SPEED_MAP, TIME_MAP,
-                            align_pulses, detect_pulses, speed_keys)
+from ...core.pulses import (POLARITIES, POLARITY_NAMES, RETIME_METHOD_NAMES, RETIME_METHODS, RETIMED,
+                            RETIMED_NAMES, SPEED_MAP, TIME_MAP, align_pulses, detect_pulses, retime,
+                            speed_keys)
+from ...core.naming import SOURCE_TIME
 from .segmentation import _colonne
 
 #: Les colonnes d'une suite d'impulsions détectées.
@@ -58,6 +60,25 @@ def pulse_alignment(reference: TypedFrame, other: TypedFrame, max_shift_s: float
                                                       'unmatched_other', 'tolerance')},
             'time_map': TIME_MAP}
     return _frame(rows, MATCH_FIELDS, meta)
+
+
+def pulse_retime(signal: TypedFrame, matches: TypedFrame, retimed: str = 'other',
+                 method: str = 'piecewise') -> TypedFrame:
+    """Un flux relu sur l'horloge d'en face, par une correspondance (`pulse_alignment`). Ses valeurs
+    ne changent pas ; son temps d'origine reste, en colonne."""
+    pairs = [{'time': a, 'other_time': b}
+             for a, b in zip(_colonne(matches, 'time'), _colonne(matches, 'other_time'))]
+    times = _colonne(signal, 'time')
+    found = retime(times, pairs, retimed=retimed, method=method)
+    df = signal.df.copy()
+    if SOURCE_TIME not in df.columns:        # déjà recalé une fois : le temps d'origine est le premier
+        df[SOURCE_TIME] = times
+    df['time'] = found['times']
+    meta = dict(signal.meta or {})
+    meta['retime'] = {'method': method, 'retimed': retimed, 'pairs': len(pairs), 'offset': found['offset'],
+                      'before': found['before'], 'after': found['after'],
+                      **({'time_map': TIME_MAP} if method == 'piecewise' else {})}
+    return TypedFrame(df, signal.data_type, meta=meta)
 
 
 def pulse_speed_track(matches: TypedFrame, retimed: str = 'other') -> TypedFrame:
@@ -130,8 +151,8 @@ register(FunctionSpec(
                 "face de chaque impulsion de la référence, avec leur décalage et le rapport de "
                 "durée depuis la paire précédente — deux tempos qui s'écartent peu à peu restent "
                 "appariés ; une impulsion sans vis-à-vis est comptée, jamais inventée. Une DONNÉE, "
-                "jamais appliquée d'office : la piste de réglage de vitesse la lira pour faire "
-                "jouer un média au temps d'un autre. Entre deux paires, le temps se répartit en "
+                "jamais appliquée d'office : « Recaler un flux » l'applique à des données, la "
+                "piste de vitesse à un média joué au temps d'un autre. Entre deux paires, le temps se répartit en "
                 "ligne droite — dit dans la méta de la sortie.",
     category=FunctionCategory.JOIN,
     tags=['temporel', 'impulsions', 'rythme', 'alignement'],
@@ -150,6 +171,38 @@ register(FunctionSpec(
     ],
     cost={'cpu_bound': True},
     fn=pulse_alignment,
+))
+
+register(FunctionSpec(
+    key='pulse_retime',
+    name="Recaler un flux par ses impulsions",
+    description="Le flux relu sur l'horloge d'un autre, par la correspondance de deux suites "
+                "d'impulsions : deux appareils qui ont chacun leur horloge, mis au même temps par ce "
+                "qu'ils ont vu tous les deux (un déclencheur, un battement). Les VALEURS ne changent "
+                "pas, seul le temps est relu ; le temps d'origine reste dans la colonne « source_time ». "
+                "Par tranche entre deux paires quand les horloges dérivent, d'un bloc quand elles ont "
+                "le même pas. Hors des paires, seul le décalage du bord est connu : le nombre "
+                "d'échantillons concernés est dit dans la méta. Sans aucune paire, refusé.",
+    category=FunctionCategory.RESAMPLER,
+    tags=['temporel', 'impulsions', 'alignement', 'synchronisation'],
+    inputs=[PortSpec('signal', DataType.TIMESERIES, required_fields=CANONICAL_FIELDS[DataType.TIMESERIES],
+                     description="Le flux à recaler, daté par l'horloge de l'une des deux suites."),
+            PortSpec('matches', DataType.EVENTS, required_fields=['time', 'other_time'],
+                     description="Une correspondance (`pulse_alignment`) : `time` et `other_time`.")],
+    outputs=[PortSpec('signal', DataType.TIMESERIES, produced_fields=['time', SOURCE_TIME],
+                      description="Le même flux, au temps de l'autre horloge.")],
+    params=[
+        ParamSpec('retimed', 'enum', 'other',
+                  choices=[(v, RETIMED_NAMES.get(v, v)) for v in RETIMED],
+                  description="L'horloge du flux reçu : celle de l'autre suite (il passe au temps de "
+                              "la référence), ou celle de la référence.", label='Flux recalé'),
+        ParamSpec('method', 'enum', 'piecewise',
+                  choices=[(v, RETIME_METHOD_NAMES.get(v, v)) for v in RETIME_METHODS],
+                  description="Tranche par tranche entre deux paires (les horloges dérivent), ou d'un "
+                              "bloc, du décalage médian (elles ont le même pas).", label='Recalage'),
+    ],
+    cost={'cpu_bound': True},
+    fn=pulse_retime,
 ))
 
 register(FunctionSpec(

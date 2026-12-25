@@ -1,0 +1,75 @@
+{
+  "body": {
+    "app": "",
+    "binding": "pure",
+    "category": "join",
+    "cost": {
+      "cpu_bound": true
+    },
+    "impl": "",
+    "inputs": [
+      {
+        "cardinality": "one",
+        "data_type": "timeseries",
+        "description": "Le flux dont on garde des portions. Il n'est jamais réécrit.",
+        "group": "travail",
+        "key": "signal",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": [
+          "time"
+        ]
+      },
+      {
+        "cardinality": "one",
+        "data_type": "segments",
+        "description": "Les portions à garder, contiguës ou non. Un échantillon que deux segments se partagent n'est pris qu'une fois, par le premier.",
+        "group": "travail",
+        "key": "segments",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": [
+          "start",
+          "end"
+        ]
+      }
+    ],
+    "key": "segment_juxtapose",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "timeseries",
+        "description": "Les lignes gardées, colonnes d'origine comprises.",
+        "key": "signal",
+        "optional": false,
+        "produced_fields": [
+          "time",
+          "from_segment"
+        ],
+        "required_fields": []
+      }
+    ],
+    "params": [],
+    "projects": [],
+    "tags": [
+      "temporel",
+      "segmentation",
+      "jointure"
+    ]
+  },
+  "description": "Les échantillons des segments choisis, à leur temps d'ORIGINE, chacun portant son segment (« from_segment »). Le trou entre deux segments reste un trou : rien n'est perdu, déplacé ni changé — la jointure par défaut. Un calcul par segment se fait ensuite avec « Indicateurs par segment ».",
+  "key": "segment_juxtapose",
+  "manifest_kind": "function",
+  "name": "Juxtaposer des segments",
+  "owner": null,
+  "projects": [],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:segment_juxtapose",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "data"
+}

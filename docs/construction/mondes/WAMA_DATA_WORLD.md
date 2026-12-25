@@ -3590,6 +3590,14 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    jonctions (fenêtre de fondu, lissage, interpolation à travers la jonction) — il CHANGE des
    valeurs : les lignes touchées le disent. Le recollage d'un trou court DANS une série existe déjà
    (`conditional(gap_tolerance=…)`, `core/segmentation.py:234-272`) — c'est un autre geste.
+   ✅ **Les trois fonctions sont au catalogue le 2026-12-25** (`functions/temporal/joining.py`, cœur
+   `core/joining.py`) : `segment_juxtapose`, `segment_concatenate`, `joint_blending` (fondu, lissage ou
+   interpolation, dans une colonne de plus, les lignes changées dites). Deux règles : un échantillon que
+   deux segments se partagent n'est pris qu'UNE fois ; le temps continu ne dépend que des segments, pas
+   du signal — deux flux concaténés sur les mêmes segments restent alignés. Un segment encore ouvert ne
+   se concatène pas. Chaque ligne porte son segment (`from_segment`) et, si le temps a été relu, le temps
+   d'origine (`source_time`). ⏳ Reste le GESTE : l'étape de la card qui porte le lot (patron de la
+   refusion), qui prendra la jointure en paramètre ; et la fusion de BASES (D33), autre sujet.
 6. **Lots imbriqués** (un lot projet qui contient les lots d'expérimentation) : ⚠ contredit ⑪
    (« grouper est une VUE, jamais des lots imbriqués ») — à trancher. Le `.wds` (D26) englobe les
    `.wdat` d'un lot ET les ressources qu'ils citent (médias, vidéos, audios) — ajout du 2026-12-20,
@@ -5235,7 +5243,7 @@ Mermaid / script du pipeline (§9bis.3) reste une intention.
 | ~~D9~~ | ✅ **TRANCHÉE 2026-08-23 (§9quater.3)** — `time` / `start` / `end`, et `timecode` reste un **alias d'entrée** (`core/naming.py:46`, réimporté par `tabular.py`). Ce n'était pas un arbitrage : `timecode` est **déjà pris dans WAMA** au sens AV positionnel (`mm:ss`, une CHAÎNE — Transcriber), là où BIND en fait un flottant en secondes | mesure |
 | D10 | **rééchantillonnage : jamais systématique** (Fabien, 20/08) — mais **TROIS opérations distinctes**, cf. §6.6 : le **ré-horodatage** par fréquence théorique est ✅ à l'import et par flux (il n'interpole pas) ; le **rééchantillonnage sur grille commune** est ❌ ; le **rééchantillonnage à la demande vers une table annexe** est ✅ en option. Le **pas de temps variable est une capacité à porter**, pas un défaut à corriger. ✅ **RESTE CLOS le 2026-08-23 (§9quater.4)** : la table annexe vit **dans le même `.wdat`** que ses sources, porte sa **provenance en méta** (jamais dans son nom — D11), se nomme par règle dérivée, et n'est **jamais créée implicitement**. Et le défaut recommandé pour croiser deux cadences n'est PAS le rééchantillonnage mais l'**agrégation** (`calcul_par_segment`), qui n'invente aucune valeur | ✅ close |
 | D11 | les paramètres de fenêtre d'une situation : **colonnes/métadonnées** (interrogeables) plutôt que dans le NOM de la table comme BIND (`situation_0_15`) ? | ⚠ **MÛRE** — « après A », et A est faite (§9ter.6). Le principe est déjà **appliqué un cran plus bas** par §9quater.4 (le contexte se trace sur la COLONNE) et par la table annexe (provenance en méta, jamais dans le nom). Reste à le ratifier au niveau de la situation elle-même. *(Constat du 2026-12-20 : déjà appliqué — le Segmenter trace la fenêtre EN COLONNES de chaque segment, `origin`, `anchor`, `window` (`wama_data/core/segmentation.py:38-46`), les tables du `.wdat` ne portent que leur nom ; Fabien, le même jour : « en colonne », en restant aligné sur le monde Médias. À clore à sa confirmation.)* |
-| ~~D12~~ | **alignement par TRIGGERS** (§9bis.6) : où vit l'appariement d'événements entre flux — dans l'Importer, ou comme fonction du catalogue applicable après import ? ✅ **RÉPONDUE PAR LE CODE (relevé du 2026-12-20, Fabien : « tu as raté des fonctions déjà existantes »)** : au CATALOGUE, après import — `pulse_alignment` (`wama_data/functions/temporal/pulses.py:126-153`, catégorie JOIN ; moteur `core/pulses.align_pulses`, l.182-202) apparie deux suites d'impulsions, rend le décalage médian, le rapport de durée et la règle du temps entre deux paires (ligne droite) — une DONNÉE, jamais appliquée d'office. Côté Médias elle est APPLIQUÉE par `pulse_speed_track` (piste de vitesse, même fichier l.155). ⏳ Reste : l'appliquer à un FLUX Data — recaler son temps par la correspondance (la même règle, par morceaux entre paires, ou le seul décalage médian comme l'`offset` que `TemporalReferential.add` porte déjà, `core/temporal.py:377`) ; la forme se choisit avec l'Importer v2 | ✅ close (reste ⏳) |
+| ~~D12~~ | **alignement par TRIGGERS** (§9bis.6) : où vit l'appariement d'événements entre flux — dans l'Importer, ou comme fonction du catalogue applicable après import ? ✅ **RÉPONDUE PAR LE CODE (relevé du 2026-12-20, Fabien : « tu as raté des fonctions déjà existantes »)** : au CATALOGUE, après import — `pulse_alignment` (`wama_data/functions/temporal/pulses.py:126-153`, catégorie JOIN ; moteur `core/pulses.align_pulses`, l.182-202) apparie deux suites d'impulsions, rend le décalage médian, le rapport de durée et la règle du temps entre deux paires (ligne droite) — une DONNÉE, jamais appliquée d'office. Côté Médias elle est APPLIQUÉE par `pulse_speed_track` (piste de vitesse, même fichier l.155). ✅ **Appliquée à un FLUX Data le 2026-12-25** : `pulse_retime` (RESAMPLER, cœur `core/pulses.retime`) — par tranche entre deux paires, ou d'un bloc du décalage médian (réglage `method`), le temps d'origine gardé en `source_time`, les échantillons hors des paires comptés, refus sans aucune paire. ⏳ Reste : recaler TOUS les flux d'une base d'un geste (Importer v2, qui choisira la forme par défaut) | ✅ close |
 | ~~D13~~ | ✅ **TRANCHÉE 2026-08-24 (§9undecies.2)** — **un seul kind `pipeline`, étendu** d'un nœud `function`. Décisif : **un protocole réel traverse les mondes** (« transcris la vidéo, puis segmente autour des mots-clés ») — deux kinds le rendraient inexprimable. La différence app/fonction (job asynchrone vs transformation typée) se traite dans l'**exécuteur**, qui dispatche déjà sur `kind` | Fabien |
 | ~~D15~~ | ✅ **TRANCHÉE 2026-08-24 par la MESURE** — `Signal.ends` accepte `None`, mais un seul état non refermé rendait le flux **entier ininterrogeable** (`TypeError` dans `containing`/`overlapping`), et `frames.signal_depuis_frame` en produisait. Corrigé : `Signal._fin()` vaut `+∞` **pour les comparaisons**, `end_at()`/`duration_at()` rendent toujours `None`. ⚠ La convention existait déjà dans `segmentation.py` sans avoir été portée | mesure |
 | D14 | granularité du **script généré** : un fichier plat rejouable, ou un module par fonction + un orchestrateur ? (impacte la lisibilité pour un relecteur académique) — ⚠ **le CADRE est posé (§9undecies.3)** : Python est **exact** (le script appelle `FunctionSpec.fn`), et la couverture des autres langages est **par fonction et mesurable** par contre-épreuve, pas « squelette par principe ». Reste la seule question de forme | avant l'Exporter de pipeline |
@@ -5283,6 +5291,20 @@ Mermaid / script du pipeline (§9bis.3) reste une intention.
 
 ## Journal
 
+- **2026-12-25** — **recaler un flux, joindre des segments, dire ce qu'un signal mesure** : `pulse_retime`
+  (D12), `segment_juxtapose` / `segment_concatenate` / `joint_blending` (§11.8bis point 5),
+  `signals[].nature` et confrontation des types (§11.8bis point 2, §13.20). Gardes :
+  `tests_joining`, `tests_pulses.RetimingTest`, `tests_dataset.ConnectedCorpusTest`,
+  `tests_datasets_registry`.
+  **Mesuré sur 120 s d'ECG réel** (1 kHz), une copie décalée de 3 s et dérivant de 0,2 % : recalée par
+  tranche, l'écart maximal est de 18 ms, tout entier HORS des paires (la première impulsion trouvée est à
+  5,7 s du début) ; d'un bloc, 124 ms.
+  ⚠ **Défaut mesuré de `pulse_detection`, non corrigé** : son seuil par défaut (0,4 × l'amplitude du
+  signal, 1ᵉʳ au 99ᵉ centile) monte avec la DÉRIVE de la ligne de base. Sur quatre minutes de ce même
+  ECG : 67 et 71 battements là où le signal est calme, 17 et 9 là où il dérive (69 et 71 attendus, trouvés
+  à 0,2). `gaps` le laisse deviner (7 et 3), sans le dire. ⏳ Juger l'amplitude sur des fenêtres courtes,
+  ou sur les proéminences elles-mêmes ; à mesurer sur les entrées des Médias qui l'emploient, et contre
+  les intervalles RR déjà calculés dans la base (`ECG_processed`).
 - **2026-12-24** — **le manifeste et les bases connectées** : brouillon tiré d'une connexion et écart
   d'un ensemble de bases (`draft`, `verify_lots`), types des flux à l'inventaire, attributs du
   participant lus dans un `.trip` → §13.20. Gardes : `tests_dataset.ConnectedCorpusTest`,

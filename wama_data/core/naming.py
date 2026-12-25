@@ -94,6 +94,11 @@ def join_name(start_table: str, end_table: str,
             f"_{as_int(offset_start)}_{as_int(offset_end)}")
 
 
+#: Le temps D'ORIGINE d'une ligne dont le temps a été relu (flux recalé, segments concaténés) : un
+#: seul nom, quelle que soit la fonction, sinon deux tables du même corpus ne se rapprochent plus.
+SOURCE_TIME = 'source_time'
+
+
 def annex_name(stream: str, function: str) -> str:
     """Table ANNEXE née d'un calcul qui change la clé temporelle — `vitesse_calcul_par_segment`.
 

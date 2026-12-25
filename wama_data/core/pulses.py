@@ -16,8 +16,10 @@ DEUX GESTES, DEUX FONCTIONS — et le troisième n'est pas ici
   • `align_pulses` : deux suites d'impulsions → leur CORRESPONDANCE (l'impulsion n de l'une en face
     de l'impulsion m de l'autre), avec le décalage et le rapport de durée à chaque paire ; `map_time`
     la lit (un instant de l'une → l'instant correspondant de l'autre).
-  • APPLIQUER la correspondance (faire jouer un média au temps d'un autre, un retour sonore qui
-    suit un cœur) n'est PAS ici : c'est la piste de réglage de vitesse (`ROUTE §10.7.15` ①), qui
+  • `retime` l'APPLIQUE à un flux de DONNÉES (2026-12-25, reste de D12) : ses instants relus sur
+    l'horloge de l'autre suite. Aucune valeur ne change, seul le temps est relu.
+  • L'APPLIQUER à un MÉDIA (le faire jouer au temps d'un autre, un retour sonore qui suit un cœur)
+    n'est PAS ici : c'est la piste de réglage de vitesse (`ROUTE §10.7.15` ①), qui
     garde ses images clés automatiques et manuelles. Ce module en produit seulement la piste
     AUTOMATIQUE (`speed_keys`, 2026-12-07) : la correspondance relue comme les MARQUEURS DE CALAGE
     des stations audio (Ableton, REAPER, Logic — une source épinglée sur la ligne de temps, une
@@ -53,6 +55,11 @@ LOCAL_SPAN = 8
 RETIMED = ('other', 'reference')
 #: Leur nom, comme `POLARITY_NAMES`.
 RETIMED_NAMES = {'other': "Celui de l'autre suite", 'reference': 'Celui de la référence'}
+#: Comment une correspondance recale un flux : tranche par tranche entre deux paires (deux horloges
+#: qui DÉRIVENT l'une de l'autre), ou d'un bloc, du décalage médian (deux horloges de même pas).
+RETIME_METHODS = ('piecewise', 'offset')
+#: Leur nom, comme `POLARITY_NAMES`.
+RETIME_METHOD_NAMES = {'piecewise': 'Par tranche, entre deux paires', 'offset': "D'un bloc, du décalage médian"}
 #: Ce que la piste de vitesse automatique fait, dit dans la méta de sa sortie.
 SPEED_MAP = ("une image clé par paire, au temps SOURCE du média recalé : la vitesse de la tranche "
              "jusqu'à la paire suivante, TENUE (chaque impulsion tombe exactement sur sa paire) ; "
@@ -274,9 +281,14 @@ def map_time(pairs: Sequence[dict], t: float) -> Optional[float]:
     """L'instant de `other` qui correspond à `t` de la référence, selon la correspondance `pairs`
     (`align_pulses`) — EN LIGNE DROITE entre deux paires, et au-delà des extrêmes le décalage du
     bord (`TIME_MAP`). None sans aucune paire."""
+    return _map_time(pairs, [p['time'] for p in pairs], t)
+
+
+def _map_time(pairs: Sequence[dict], times: Sequence[float], t: float) -> Optional[float]:
+    """`map_time`, les instants de la référence déjà relevés : sur un flux de millions de lignes, les
+    relever à chaque instant coûterait autant de fois le nombre de paires."""
     if not pairs:
         return None
-    times = [p['time'] for p in pairs]
     pos = bisect_right(times, t)
     if pos == 0:
         return t + pairs[0]['offset']
@@ -287,6 +299,46 @@ def map_time(pairs: Sequence[dict], t: float) -> Optional[float]:
     if span <= 0:
         return t + a['offset']
     return a['other_time'] + (t - a['time']) * (b['other_time'] - a['other_time']) / span
+
+
+def retime(times: Sequence, pairs: Sequence[dict], *, retimed: str = 'other',
+           method: str = 'piecewise') -> dict:
+    """Les instants `times` d'un flux relus sur l'horloge d'en face, par la correspondance `pairs`
+    (`align_pulses` : au moins `time` et `other_time`).
+
+    `retimed` : l'horloge du flux reçu — celle de l'autre suite (il passe au temps de la référence),
+    ou celle de la référence. `method` : `piecewise`, la règle de `map_time` (`TIME_MAP`) ; `offset`,
+    le seul décalage médian, qui garde tous les écarts entre deux instants — l'`offset` que porte un
+    flux du référentiel (`core/temporal.TemporalReferential.add`).
+
+    Aucun instant n'est inventé : un instant absent le reste. Rend `{'times', 'offset' (médian, à
+    AJOUTER au temps reçu), 'before', 'after'}` — `before`/`after` : combien d'instants tombent hors
+    des paires, où seul le décalage du bord est connu. Sans aucune paire, il n'y a rien à appliquer :
+    `ValueError`, plutôt qu'un flux rendu tel quel sous le nom d'un flux recalé."""
+    if retimed not in RETIMED:
+        raise ValueError(f"flux recalé « {retimed} » inconnu ({', '.join(RETIMED)})")
+    if method not in RETIME_METHODS:
+        raise ValueError(f"recalage « {method} » inconnu ({', '.join(RETIME_METHODS)})")
+    own, theirs = ('other_time', 'time') if retimed == 'other' else ('time', 'other_time')
+    marks = sorted((_number(p.get(own)), _number(p.get(theirs))) for p in pairs or ()
+                   if _number(p.get(own)) is not None and _number(p.get(theirs)) is not None)
+    if not marks:
+        raise ValueError("aucune paire d'impulsions : rien à appliquer à ce flux")
+    if any(b[0] <= a[0] or b[1] <= a[1] for a, b in zip(marks, marks[1:])):
+        raise ValueError("les paires se croisent : le temps recalé reculerait")
+    mapped = [{'time': a, 'other_time': b, 'offset': b - a} for a, b in marks]
+    known = [a for a, _b in marks]
+    offset = _median([p['offset'] for p in mapped])
+    out, before, after = [], 0, 0
+    for raw in times:
+        t = _number(raw)
+        if t is None:
+            out.append(None)
+            continue
+        before += int(t < known[0])
+        after += int(t > known[-1])
+        out.append(t + offset if method == 'offset' else _map_time(mapped, known, t))
+    return {'times': out, 'offset': offset, 'before': before, 'after': after}
 
 
 def speed_keys(pairs: Sequence[dict], *, retimed: str = 'other') -> List[dict]:

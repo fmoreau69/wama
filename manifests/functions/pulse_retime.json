@@ -1,0 +1,117 @@
+{
+  "body": {
+    "app": "",
+    "binding": "pure",
+    "category": "resampler",
+    "cost": {
+      "cpu_bound": true
+    },
+    "impl": "",
+    "inputs": [
+      {
+        "cardinality": "one",
+        "data_type": "timeseries",
+        "description": "Le flux à recaler, daté par l'horloge de l'une des deux suites.",
+        "group": "travail",
+        "key": "signal",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": [
+          "time"
+        ]
+      },
+      {
+        "cardinality": "one",
+        "data_type": "events",
+        "description": "Une correspondance (`pulse_alignment`) : `time` et `other_time`.",
+        "group": "travail",
+        "key": "matches",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": [
+          "time",
+          "other_time"
+        ]
+      }
+    ],
+    "key": "pulse_retime",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "timeseries",
+        "description": "Le même flux, au temps de l'autre horloge.",
+        "key": "signal",
+        "optional": false,
+        "produced_fields": [
+          "time",
+          "source_time"
+        ],
+        "required_fields": []
+      }
+    ],
+    "params": [
+      {
+        "choices": [
+          [
+            "other",
+            "Celui de l'autre suite"
+          ],
+          [
+            "reference",
+            "Celui de la référence"
+          ]
+        ],
+        "default": "other",
+        "description": "L'horloge du flux reçu : celle de l'autre suite (il passe au temps de la référence), ou celle de la référence.",
+        "key": "retimed",
+        "label": "Flux recalé",
+        "max": null,
+        "min": null,
+        "type": "enum",
+        "unit": ""
+      },
+      {
+        "choices": [
+          [
+            "piecewise",
+            "Par tranche, entre deux paires"
+          ],
+          [
+            "offset",
+            "D'un bloc, du décalage médian"
+          ]
+        ],
+        "default": "piecewise",
+        "description": "Tranche par tranche entre deux paires (les horloges dérivent), ou d'un bloc, du décalage médian (elles ont le même pas).",
+        "key": "method",
+        "label": "Recalage",
+        "max": null,
+        "min": null,
+        "type": "enum",
+        "unit": ""
+      }
+    ],
+    "projects": [],
+    "tags": [
+      "temporel",
+      "impulsions",
+      "alignement",
+      "synchronisation"
+    ]
+  },
+  "description": "Le flux relu sur l'horloge d'un autre, par la correspondance de deux suites d'impulsions : deux appareils qui ont chacun leur horloge, mis au même temps par ce qu'ils ont vu tous les deux (un déclencheur, un battement). Les VALEURS ne changent pas, seul le temps est relu ; le temps d'origine reste dans la colonne « source_time ». Par tranche entre deux paires quand les horloges dérivent, d'un bloc quand elles ont le même pas. Hors des paires, seul le décalage du bord est connu : le nombre d'échantillons concernés est dit dans la méta. Sans aucune paire, refusé.",
+  "key": "pulse_retime",
+  "manifest_kind": "function",
+  "name": "Recaler un flux par ses impulsions",
+  "owner": null,
+  "projects": [],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:pulse_retime",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "data"
+}

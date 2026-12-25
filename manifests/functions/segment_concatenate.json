@@ -1,0 +1,88 @@
+{
+  "body": {
+    "app": "",
+    "binding": "pure",
+    "category": "join",
+    "cost": {
+      "cpu_bound": true
+    },
+    "impl": "",
+    "inputs": [
+      {
+        "cardinality": "one",
+        "data_type": "timeseries",
+        "description": "Le flux dont on garde des portions. Il n'est jamais réécrit.",
+        "group": "travail",
+        "key": "signal",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": [
+          "time"
+        ]
+      },
+      {
+        "cardinality": "one",
+        "data_type": "segments",
+        "description": "Les portions à garder, contiguës ou non. Un échantillon que deux segments se partagent n'est pris qu'une fois, par le premier.",
+        "group": "travail",
+        "key": "segments",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": [
+          "start",
+          "end"
+        ]
+      }
+    ],
+    "key": "segment_concatenate",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "timeseries",
+        "description": "Le signal d'un seul tenant ; la méta « joining » dit où est passé chaque segment.",
+        "key": "signal",
+        "optional": false,
+        "produced_fields": [
+          "time",
+          "source_time",
+          "from_segment"
+        ],
+        "required_fields": []
+      }
+    ],
+    "params": [
+      {
+        "choices": null,
+        "default": 0.0,
+        "description": "Le temps laissé entre deux segments ; 0 : bout à bout.",
+        "key": "spacing_s",
+        "label": "Espace entre deux segments",
+        "max": null,
+        "min": 0.0,
+        "type": "float",
+        "unit": "s"
+      }
+    ],
+    "projects": [],
+    "tags": [
+      "temporel",
+      "segmentation",
+      "jointure"
+    ]
+  },
+  "description": "Les segments choisis mis bout à bout sur un temps CONTINU qui part de 0 ; le temps d'origine reste dans « source_time ». Aucune valeur ne change, mais un calcul glissant ou une dérivée lit désormais les deux côtés d'une jonction comme voisins : à préférer quand la suite a besoin d'un signal d'un seul tenant. Le temps continu ne dépend que des segments : deux flux concaténés sur les mêmes segments restent alignés. Un segment encore ouvert est refusé.",
+  "key": "segment_concatenate",
+  "manifest_kind": "function",
+  "name": "Concaténer des segments",
+  "owner": null,
+  "projects": [],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:segment_concatenate",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "data"
+}
