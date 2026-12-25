@@ -182,11 +182,41 @@ class FindUserFilesTest(TestCase):
         self.addCleanup(shutil.rmtree, point, ignore_errors=True)
         remote = MountedFolder.objects.create(user=self.user, name='Nuage', local_path=str(point),
                                               remote_config={'type': 'webdav'})
+        from wama.common.services.user_files import OFFLINE
         with mock.patch('sys.platform', 'linux'), \
                 mock.patch.object(remote_mounts, 'ensure_mounted', return_value=False) as tried:
-            for _ in range(3):
-                tool_api.list_user_files(self.user, f'mounts/{remote.id}')
+            listings = [tool_api.list_user_files(self.user, f'mounts/{remote.id}') for _ in range(3)]
+            found = tool_api.find_user_files(self.user, 'rapport')
         self.assertEqual(1, tried.call_count)
+        # Not remounted: NOT ACCESSIBLE, never an empty folder (it read empty until 2026-12-25).
+        self.assertEqual((False, OFFLINE), (listings[0]['complete'], listings[0].get('unreadable')))
+        self.assertIn({'location': 'Nuage', 'error': OFFLINE}, found['incomplete'])
+
+    def test_a_dropped_system_share_registered_as_local_reads_as_not_accessible(self):
+        """A CIFS share mounted by `/etc/fstab` and registered as a LOCAL connected folder leaves,
+        when it drops, its point empty and readable: the declared point not mounted says it fell —
+        in the assistant's listing and in the file manager's tree alike."""
+        from wama.common.services.user_files import OFFLINE
+        from wama.filemanager import remote_mounts
+        from wama.filemanager.models import MountedFolder
+        point = Path(tempfile.mkdtemp(prefix='wama_share_'))
+        self.addCleanup(shutil.rmtree, point, ignore_errors=True)
+        fstab = point.parent / f'{point.name}.fstab'
+        fstab.write_text(f'# table\n//nas/saves {point} cifs defaults 0 0\n/dev/sda1 / ext4 defaults 0 1\n',
+                         encoding='utf-8')
+        self.addCleanup(fstab.unlink, missing_ok=True)
+        share = MountedFolder.objects.create(user=self.user, name='Partage', local_path=str(point / 'docs'))
+        (point / 'docs').mkdir()
+        self.client.force_login(self.user)
+        with mock.patch('sys.platform', 'linux'), mock.patch.object(remote_mounts, 'FSTAB', str(fstab)):
+            self.assertEqual(str(point), remote_mounts.declared_point(point / 'docs' / 'a.txt'))
+            listing = tool_api.list_user_files(self.user, f'mounts/{share.id}')
+            tree = self.client.get(reverse('filemanager:api_children'),
+                                   {'path': f'mounts/{share.id}'}).json()
+            local = tool_api.list_user_files(self.user, f'mounts/{self.mount.id}')
+        self.assertEqual((False, OFFLINE), (listing['complete'], listing.get('unreadable')))
+        self.assertEqual([OFFLINE], [node['text'] for node in tree])
+        self.assertTrue(local['complete'], 'a folder that no table declares stays a plain folder')
 
     def test_a_root_searched_only_in_part_is_said(self):
         from wama.common.services import user_files

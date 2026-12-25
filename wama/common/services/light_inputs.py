@@ -53,10 +53,6 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-#: Secondes pendant lesquelles un dossier distant qui ne se remonte pas n'est pas redemandé : une page
-#: ouvre plusieurs fois la même entrée.
-REMOUNT_PAUSE = 60
-
 
 class InputUnreachable(RuntimeError):
     """L'entrée d'une card allégée ne peut pas être relue ; le message est pour l'utilisateur."""
@@ -280,23 +276,13 @@ def _source(rel: str) -> tuple:
     if row is None:
         return None, ''
     user, ref, name = row.user, _current_ref(row), os.path.basename(row.ref)
-    from django.core.cache import cache
-
-    from wama.common.services.output_placement import _reachable
     from wama.common.services.user_files import mounted_file
     from wama.filemanager.views import resolve_mount_path
     target, mount = resolve_mount_path(ref, user)
     if target is None:
         return None, (f"« {name} » est resté dans un dossier connecté qui ne l'est plus. Reconnectez ce "
                       f"dossier, ou redonnez le fichier.")
-    path = mounted_file(ref, user)
-    if path is None and mount.remote_config:
-        pause = f'light_inputs:remount:{mount.pk}'
-        if not cache.get(pause):
-            if _reachable(ref, mount, user):
-                path = mounted_file(ref, user)
-            else:
-                cache.set(pause, 1, REMOUNT_PAUSE)
+    path = mounted_file(ref, user)          # un distant tombé s'y remonte, en pause après un échec
     if path is None:
         return None, (f"« {name} » n'est plus joignable dans le dossier connecté « {mount.name} » : dossier "
                       f"déconnecté, ou fichier déplacé.")

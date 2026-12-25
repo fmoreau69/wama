@@ -280,6 +280,33 @@ class TempFolderRetentionTest(TestCase):
                          {d['source_id'] for d in expiring_rag_documents(self.user, 3)})
         self.assertEqual([('describer.Description', 1)], upcoming_expirations(3)[self.user.pk])
 
+    def test_the_notice_counts_every_card_with_no_ceiling(self):
+        """The notice read at most `EXPIRATIONS_READ_MAX` cards per model: an account with more heard
+        that ceiling announced (2026-12-25). It now counts them all, and decides one by one only the
+        cards that CAN be ceded (`card_transfer.maybe_ceded_ids`) — a card alone in a SHARED lot
+        included, which its removal cedes with the lot."""
+        from unittest import mock
+
+        from wama.common.models import ScopedVisibility
+        from wama.common.services import retention
+        from wama.common.tests.tests_queue_delete_contract import _instance
+        from wama.describer.models import BatchDescription, Description
+        from wama.describer.views import _wrap_description_in_batch
+        self.profile.media_retention_days = 10
+        self.profile.save()
+        cards = [_instance(Description, self.user) for _ in range(4)]
+        Description.objects.filter(pk__in=[c.pk for c in cards]).update(
+            created_at=timezone.now() - timedelta(days=9))
+        Description.objects.filter(pk=cards[1].pk).update(visibility=ScopedVisibility.VIS_PUBLIC)
+        lot = _wrap_description_in_batch(cards[2])
+        BatchDescription.objects.filter(pk=lot.pk).update(visibility=ScopedVisibility.VIS_PUBLIC)
+        with mock.patch.object(retention, 'EXPIRATIONS_READ_MAX', 1):
+            counted = retention.upcoming_expirations(3)[self.user.pk]
+            named = retention._announced(Description, {'model': 'describer.Description'},
+                                         self.user.pk, None, timezone.now() - timedelta(days=7))
+        self.assertEqual([('describer.Description', 2)], counted)
+        self.assertEqual({cards[0].pk, cards[3].pk}, {c.pk for c in named})
+
     def test_saving_one_duration_keeps_the_other(self):
         import json
         self.profile.temp_retention_days = 15

@@ -44,6 +44,11 @@ MOUNT_BUDGET_S = 5.0
 MAX_ENTRIES_PER_ROOT = 20000
 #: Préfixe des chemins VIRTUELS d'un dossier connecté (`mounts/<id>/…`), celui du gestionnaire.
 MOUNT_PREFIX = 'mounts/'
+#: Secondes pendant lesquelles un dossier distant qui ne se remonte pas n'est pas redemandé : une
+#: page, un lot, une boucle de l'assistant résolvent le même dossier plusieurs fois.
+REMOUNT_PAUSE = 60
+#: Ce que dit la lecture d'un dossier connecté qui ne répond pas — jamais « vide ».
+OFFLINE = 'Dossier connecté non accessible (hors ligne ?)'
 #: Le nom court du dossier TEMPORAIRE, première racine de l'arbre (`search_roots`) : là où
 #: arrivent les dépôts, et le dossier que `list_folder` lit quand on ne lui en nomme pas d'autre.
 TEMP_FOLDER = 'temp'
@@ -67,14 +72,19 @@ def _mount_root(relative, target) -> Path:
 
 
 def mount_alive(mount, root) -> bool:
-    """Le dossier connecté `mount` (sa racine `root`) RÉPOND-il ? Local : sa racine est un dossier ;
-    distant : monté et lisible (`remote_mounts.is_mounted` — un point de montage persiste, vide,
-    quand le montage tombe)."""
+    """Le dossier connecté `mount` (sa racine `root`) RÉPOND-il ? Distant : monté
+    (`remote_mounts.is_mounted` — un point de montage persiste, vide, quand le montage tombe) ;
+    local : sa racine est un dossier, et le point que le système DÉCLARE pour elle
+    (`remote_mounts.declared_point`, un partage CIFS monté par `/etc/fstab`) est monté — la même
+    règle, pour un partage tombé enregistré en local (2026-12-25)."""
+    from wama.filemanager.remote_mounts import declared_point, is_mounted
     if mount.remote_config:
-        from wama.filemanager.remote_mounts import is_mounted
         return is_mounted(root)
     try:
-        return os.path.isdir(str(root))
+        if not os.path.isdir(str(root)):
+            return False
+        point = declared_point(root)
+        return point is None or os.path.ismount(point)
     except OSError:                          # point de montage décroché
         return False
 
@@ -87,30 +97,29 @@ def live_mount_path(path, user, remount=True):
     l'assistant et le placement des sorties (2026-12-16 — elle vivait dans la vue de l'arbre seule,
     et l'assistant lisait un dossier tombé comme un dossier VIDE). « Tombé » se juge par
     `mount_alive` : un point de montage vide n'est pas vivant (2026-12-25).
+    Un dossier connecté qui ne répond pas — distant que le remontage n'a pas ramené, partage local
+    décroché — rend `(None, montage)` : NON ACCESSIBLE, jamais un dossier vide (2026-12-25 ; il
+    rendait le point vide, que l'arbre et l'assistant lisaient vide). `(None, None)` reste « hors
+    de ses montages ». Un remontage qui échoue ne se retente pas avant `REMOUNT_PAUSE`.
     `remount=False` (une lecture qui ne doit pas attendre un remontage, « Mon RAG ») : rien ne se
-    remonte, et un dossier connecté qui ne répond pas rend `(None, montage)` — on ne sait pas."""
+    remonte."""
     from wama.filemanager.views import resolve_mount_path
     relative = str(path).replace('\\', '/').lstrip('/')
     target, mount = resolve_mount_path(relative, user)
     if target is None or mount is None:
         return target, mount
-    if not remount:
-        return (target if mount_alive(mount, _mount_root(relative, target)) else None), mount
-    if mount.remote_config and not mount_alive(mount, _mount_root(relative, target)):
-        # Un remontage qui échoue ne se retente pas avant `REMOUNT_PAUSE` : une page, un lot, une
-        # boucle de l'assistant résolvent le même dossier plusieurs fois (le délai de
-        # `light_inputs`, la même raison).
+    if mount_alive(mount, _mount_root(relative, target)):
+        return target, mount
+    if remount and mount.remote_config:
         from django.core.cache import cache
 
-        from wama.common.services.light_inputs import REMOUNT_PAUSE
         from wama.filemanager.remote_mounts import ensure_mounted
         pause = f'user_files:remount:{mount.pk}'
         if not cache.get(pause):
-            if ensure_mounted(mount):
-                target, mount = resolve_mount_path(relative, user)
-            else:
-                cache.set(pause, 1, REMOUNT_PAUSE)
-    return target, mount
+            if ensure_mounted(mount):         # sa propre règle de « vivant » (`is_mounted`)
+                return resolve_mount_path(relative, user)
+            cache.set(pause, 1, REMOUNT_PAUSE)
+    return None, mount
 
 
 def mounted_file(path, user):
@@ -179,10 +188,11 @@ def search_roots(user, *, remount: bool = False) -> list:
 
     for mount in MountedFolder.objects.filter(user=user).order_by('name'):
         virtual = f'{MOUNT_PREFIX}{mount.id}'
-        target, _mount = (live_mount_path if remount else resolve_mount_path)(virtual, user)
-        if target is not None:
-            roots.append({'path': virtual, 'location': mount.name, 'abs': Path(target),
-                          'mount': True})
+        target, owned = (live_mount_path if remount else resolve_mount_path)(virtual, user)
+        if target is not None or owned is not None:
+            # Non accessible : nommé, et dit tel quel par le parcours (`_walk_root`), jamais vide.
+            roots.append({'path': virtual, 'location': mount.name,
+                          'abs': Path(target) if target is not None else None, 'mount': True})
     return roots
 
 
@@ -192,6 +202,8 @@ def _walk_root(root, terms, found, budget_s):
     started = time.monotonic()
     visited = 0
     base = root['abs']
+    if base is None:                     # dossier connecté qui ne répond pas (`live_mount_path`)
+        return False, OFFLINE
     try:
         if not base.is_dir():
             return True, ''
@@ -246,10 +258,10 @@ def folder_root(user, folder: str):
         if folder != root['path'] and not folder.startswith(root['path'] + '/'):
             continue
         if root['mount']:
-            target, _mount = live_mount_path(folder, user)
-            if target is None:
+            target, owned = live_mount_path(folder, user)
+            if target is None and owned is None:
                 return None
-            base = Path(target)
+            base = Path(target) if target is not None else None     # non accessible : dit, pas vide
         else:
             base = root['abs'] / folder[len(root['path']):].lstrip('/')
         return {'path': folder, 'location': root['location'], 'abs': base, 'mount': root['mount']}

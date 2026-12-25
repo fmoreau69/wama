@@ -196,14 +196,28 @@
                  output_format: (choix && choix.format) || '' };
     }
 
-    function retirerDeMediatheque(co, choix, nom) {
-        if (!window.confirm('Retirer « ' + (nom || 'cet asset') + ' » de la médiathèque ?\n'
-                            + 'Le résultat de l\'application n\'est pas touché.')) return;
-        var champs = champsDuChoix(choix);
-        champs.action = 'remove';
-        poster(urlMediatheque(co), champs).then(function (res) {
-            if (res && res.success) dire('Retiré de la médiathèque : ' + (nom || ''), 'ok');
-            else dire('Retrait impossible — ' + ((res && res.error) || 'refusé'), 'error');
+    // LA confirmation des retraits hors d'une file (`WamaApp.confirmRemoval`, celle de la page de la
+    // médiathèque) : quand des documents du RAG viennent du fichier qui part avec l'asset, elle le
+    // dit et propose de les en retirer, case décochée (Q2 de `WAMA_MEMORY §7ter`, 2026-12-25 — ce
+    // geste posait un `confirm` nu). Sans la brique : la question seule.
+    function retirerDeMediatheque(co, choix, deja) {
+        var nom = (deja && deja.name) || '';
+        var texte = 'Retirer « ' + (nom || 'cet asset') + ' » de la médiathèque ?\n'
+                    + 'Le résultat de l\'application n\'est pas touché.';
+        var app = global.WamaApp;
+        var question = (app && app.confirmRemoval && deja && deja.asset_id)
+            ? app.confirmRemoval(texte, { asset: deja.asset_id })
+            : Promise.resolve({ ok: window.confirm(texte), rag: [] });
+        question.then(function (reponse) {
+            if (!reponse.ok) return;
+            var champs = champsDuChoix(choix);
+            champs.action = 'remove';
+            poster(urlMediatheque(co), champs).then(function (res) {
+                if (res && res.success) {
+                    dire('Retiré de la médiathèque : ' + nom, 'ok');
+                    if (app && app.removeFromRag) app.removeFromRag(reponse.rag);
+                } else dire('Retrait impossible — ' + ((res && res.error) || 'refusé'), 'error');
+            });
         });
     }
 
@@ -390,7 +404,7 @@
                                 if (deja[cle]) {
                                     return {
                                         icone: 'fas fa-check wama-cm-coche', libelle: libelle,
-                                        agir: function () { retirerDeMediatheque(co, c, deja[cle].name); },
+                                        agir: function () { retirerDeMediatheque(co, c, deja[cle]); },
                                     };
                                 }
                                 return {

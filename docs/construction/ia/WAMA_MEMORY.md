@@ -1456,10 +1456,11 @@ fragments), le retrait ordinaire un CHOIX du seul propriétaire.
 | C6 | suppression d'un compte | ses documents partent (clé en cascade, `RagDocument.user`) | — |
 | C7 | document dont la source a disparu | « Mon RAG » le marque « source disparue », « Retirer » à côté — jamais retiré d'office (`index.sources_gone`, `list_rag` → `source_gone`, `list_my_rag`) ; un fichier d'un dossier connecté se lit là où il est (`index.source_disk_path`), et un dossier qui ne répond pas ne marque rien ; un `adhoc:` ou un `url:` n'a pas de source vérifiable, jamais marqué | ✅ D6 (Q3) |
 
-⚠ **Reste hors de la carte, dit le 2026-12-25** : « Retirer de la médiathèque » depuis le menu « … » d'une
-card (`remove_item_from_library` → `delete_asset`) ne pose AUCUNE question — le fichier revient à sa card
-(`_move_back_to_origin`), donc un document versé depuis le chemin de l'asset perd sa source sans être
-annoncé ; C7 le marque ensuite. À trancher par Fabien (ajouter la case à ce geste, ou s'en tenir à C7).
+✅ **Hors de la carte, dit puis réglé le 2026-12-25** : « Retirer de la médiathèque » depuis le menu « … »
+d'une card (`remove_item_from_library` → `delete_asset`) posait un `confirm` nu ; il passe par la
+confirmation commune (`WamaApp.confirmRemoval`, `{asset}` : la question du RAG quand le fichier PART),
+comme la page de la médiathèque — `wama-card-menu.js`, garde V8
+`tests_released_files.CardMenuLibraryRemovalAsksAboutTheRagTest`.
 
 **Relu à neuf le 2026-12-25** (relecteur sans contexte, sur `94e14edc4`) — corrigé le soir même :
 un fichier versé depuis un DOSSIER CONNECTÉ était toujours marqué « source disparue » (il était cherché
@@ -1471,10 +1472,14 @@ celles que la purge cède ; une proposition de partage en attente ne comptait pa
 (`sharing.persons_of` la compte) ; le texte gardé s'extrayait même pour un compte qui n'en a aucun ;
 un retrait du RAG refusé s'affichait réussi ; deux recopies (le filtre du dossier temporaire du préavis,
 l'enchaînement de la confirmation dans deux JS) ramenées à une brique.
-⏳ **Reste à trancher par Fabien** : (1) après une CESSION (`card_transfer.transfer_card`), le texte
-gardé par le DÉPOSANT n'est pas lu par l'effacement RGPD que fait le nouveau propriétaire — Q1 ne le
-disait pas ; (2) un document `adhoc:` est identifié par son texte : un même texte téléversé à part sur
-« Mon RAG » part avec l'effacement (même donnée, même identifiant) — conséquence de Q1, à confirmer.
+⏳ **Deux points, que Fabien rattache le 2026-12-25 à un mécanisme UNIVERSEL de filiation** (*« toutes
+les questions que tu me poses depuis le début du chantier sont dues au fait qu'on n'a pas mis en place
+un mécanisme unique »*) — cartographie et proposition : `WAMA_APP_GENERATION_ROUTE §10.7.17` :
+(1) après une CESSION (`card_transfer.transfer_card`), le texte gardé par le DÉPOSANT n'est pas lu par
+l'effacement RGPD que fait le nouveau propriétaire (sa clé porte le compte du déposant, la relecture
+se fait sous le propriétaire courant) ; (2) un document `adhoc:` est identifié par son texte : un
+même texte téléversé à part sur « Mon RAG » part avec l'effacement (même identifiant, aucun compte
+de ses origines). Le lien de filiation les tranche tous deux (marche ①).
 Remarques gardées : l'assistant apprend les documents APRÈS la suppression d'un fichier (la page,
 avant) — conforme à D5, la suppression n'en retire aucun ; l'entrée POINTÉE d'une card (un lien) que
 l'on supprime ne retire que le lien, son document passe « source disparue » alors que le fichier vit
@@ -1502,15 +1507,19 @@ d'un dossier connecté sur « Mon RAG ».
 **Relu à neuf une troisième fois le 2026-12-25** (sur `eef250850`) — corrigé : le toast annonçait des
 FRAGMENTS sous le mot « documents » (`remove_from_rag` rend des fragments ; la route rend désormais
 aussi `documents`) ; remonter un point vide se tentait à CHAQUE résolution d'un distant injoignable
-(une page, un lot, une boucle) — un échec attend `light_inputs.REMOUNT_PAUSE`, dans
+(une page, un lot, une boucle) — un échec attend `user_files.REMOUNT_PAUSE`, dans
 `live_mount_path` même ; `is_mounted` listait le nuage et lançait `mountpoint` à chaque appel —
-`os.path.ismount`, un `stat`. ⏳ Restes consignés : un remontage qui ÉCHOUE rend encore le point vide
-comme cible, l'arbre et l'assistant le lisent vide au lieu de « non accessible » (préexistant, la
-même chose qu'avant le 2026-12-25 — rendre `(None, montage)` change tous les appelants) ; un ancien
-partage CIFS enregistré en LOCAL garde « point vide = vivant » ; le compte du préavis est borné à
-`EXPIRATIONS_READ_MAX` par modèle dans la fenêtre (dit dans `expirations_for`) ; la lecture d'un
-FICHIER seul d'un dossier connecté précède une suppression que le gestionnaire n'offre pas (branche
-inerte).
+`os.path.ismount`, un `stat`. Les quatre restes consignés ce jour-là, ✅ soldés le soir même (demande
+de Fabien) : un dossier connecté qui ne répond pas — distant que le remontage n'a pas ramené, ou
+partage monté par le SYSTÈME (`/etc/fstab`, `remote_mounts.declared_point`) et enregistré en LOCAL —
+rend `(None, montage)` (`user_files.live_mount_path`) : l'arbre, la liste et la recherche de
+l'assistant disent « non accessible » (`user_files.OFFLINE`), jamais un dossier vide ; la pause de
+remontage n'a plus qu'un domicile (`user_files.REMOUNT_PAUSE` — `light_inputs` en tentait un second) ;
+le préavis compte TOUT (il lisait au plus 1 000 éléments par modèle : un compte qui en avait plus
+s'entendait annoncer 1 000), et ne décide un à un que les cards qui PEUVENT se céder
+(`card_transfer.maybe_ceded_ids`, lecture groupée) ; la lecture d'un fichier d'un dossier connecté,
+qu'aucune suppression du gestionnaire n'atteint, est retirée. L'outil `remove_from_rag` de
+l'assistant rendait aussi des fragments sous `removed` : il rend les documents.
 
 **Gardes de D6** (toutes contre-éprouvées, brique rendue inerte → rouge) :
 `tests_released_files.RemovalAsksAboutTheRagTest` (partage dit, lecture par fichier et par dossier,
@@ -1524,9 +1533,14 @@ outil `manage_user_file`, marque « source disparue » de la page et de `list_my
 `media_library…ProvenanceEtRetraitTest.test_the_rag_question_names_the_file_only_when_the_removal_takes_it`,
 et la moitié page dans V8, `tests_released_files.RemovalAsksAboutTheRagInThePageTest`
 (`WamaApp.confirmRemoval`, `ragFromFiles`, `removeFromRag` : les documents retirés, un refus dit),
-`tests_assistant_reach.FindUserFilesTest.test_an_empty_mount_point_is_a_fallen_remote_and_a_failed_remount_waits`.
-Geste navigateur `common.released_files` ⑦ (gestionnaire de fichiers) et ⑧ (« Mon RAG ») — 🔄 écrit,
-pas encore joué. La médiathèque (C5, asset) n'a pas de geste navigateur à elle : même brique JS.
+`tests_assistant_reach.FindUserFilesTest.test_an_empty_mount_point_is_a_fallen_remote_and_a_failed_remount_waits`
+et `…test_a_dropped_system_share_registered_as_local_reads_as_not_accessible`,
+`tests_retention.TempFolderRetentionTest.test_the_notice_counts_every_card_with_no_ceiling`,
+`tests_released_files.CardMenuLibraryRemovalAsksAboutTheRagTest`.
+Geste navigateur `common.released_files` ⑦ (gestionnaire de fichiers) et ⑧ (« Mon RAG ») — ✅ joués
+le 2026-12-25 au soir sur le serveur relancé (19/21 ; les deux rouges sont étrangers : la liste
+« Inutilisés » de 747 fichiers ne charge pas en 60 s, et deux cards témoins d'un passage de 13 h 07
+du geste de lot (`temoin_lot_nocturne_1/2.wav`) dont le fichier n'existe plus font des 404). La médiathèque (C5, asset) n'a pas de geste navigateur à elle : même brique JS.
 
 Base réelle le 2026-12-25 (lecture seule) : **3 documents** au RAG (un E1, un E2, une page web),
 aucun sans sa source — l'enjeu est la règle, pas un stock.

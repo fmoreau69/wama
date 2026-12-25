@@ -3547,9 +3547,11 @@ def api_rag_from_files(request):
     Un chemin passe la garde du gestionnaire (`is_path_allowed` : SES fichiers et ses dossiers
     connectés, `..` refusé), celle des deux suppressions que cette lecture précède — jamais une copie.
     Un dossier s'énumère comme « vider le dossier » le vide (`api_delete_all` : les fichiers et les
-    liens) — sous les médias seuls : un dossier connecté ne se vide pas (`api_delete_all` le cherche
-    sous `MEDIA_ROOT`), son parcours ne précéderait aucune suppression. Un asset : le fichier que son retrait supprimera (`media_library.services.freed_file`) —
-    aucun quand il est rendu à sa card ou gardé pour un autre porteur."""
+    liens). Rien d'un dossier CONNECTÉ : le gestionnaire n'y supprime ni un fichier ni un dossier
+    (`api_delete` et `api_delete_all` lisent sous `MEDIA_ROOT`) — sa lecture ne précéderait aucune
+    suppression (branche inerte retirée le 2026-12-25). Un asset : le fichier que son retrait
+    supprimera (`media_library.services.freed_file`) — aucun quand il est rendu à sa card ou gardé
+    pour un autre porteur."""
     import os
     import posixpath
 
@@ -3573,12 +3575,10 @@ def api_rag_from_files(request):
     folder = request.GET.get('folder') in ('1', 'true')
     for raw in request.GET.getlist('path'):
         rel = posixpath.normpath(str(raw or '').replace('\\', '/')).strip('/')
-        if rel in ('', '.') or not is_path_allowed(rel, user):
+        if rel in ('', '.') or is_mount_path(rel) or not is_path_allowed(rel, user):
             continue
         if not folder:
             paths.append(rel)
-            continue
-        if is_mount_path(rel):
             continue
         disk = source_disk_path(user, rel)
         for base, dirs, names in os.walk(disk or ''):

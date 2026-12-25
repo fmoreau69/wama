@@ -13144,6 +13144,111 @@ brique (`by_frame` nomme la clé d'identité ; `_links` relie d'abord par elle, 
 place, avec son seuil), sans effet par défaut — détail : `CAM_ANALYZER_CHAINE_TRAITEMENT.md`, « Repris
 le 2026-12-17 », point 2. Elle s'écrit avec son premier consommateur, pas avant.
 
+#### 10.7.17 La FILIATION — ce qui est issu de quoi, une lecture pour tout WAMA (cartographie du 2026-12-25 ; ⏳ proposition, décision de Fabien attendue)
+
+**La demande (Fabien, 2026-12-25)** : *« Ne faut-il pas faire un mécanisme universel, global et commun
+dans tout WAMA pour les éléments dérivés afin de tracer ce qui est dérivé via le RAG, etc. […] Toutes
+les questions que tu me poses depuis le début du chantier sont dues au fait qu'on n'a pas mis en
+place un mécanisme unique et universel pour tout ce suivi. Il doit être global et rejoindre
+l'inspection générale des fichiers. […] Il faut cartographier tous les mécanismes qui se relient. »*
+Les questions dont il parle : `WAMA_MEMORY §7ter` (le RAG quand la source disparaît, D0–D6, et ses
+trois points restés ouverts), `WAMA_COLLABORATION` V2 (« ⧉ garde-t-il sa parenté ? »), la survie
+d'un élément partagé.
+
+**Mots.** « Dérivé » est pris (`WAMA_CONCEPTS` : *déclaré / dérivé / mesuré*, et l'avertissement de
+la *piste dérivée*) ; « inspecteur » aussi (le volet droit, `INSPECTOR_DETAIL_FIELDS`) ; « lignée »
+sert dans le code à la remontée des cards découpées (`derived_cards`). Mot proposé : la **FILIATION**
+(un élément *issu de* un autre) — libre dans le code et la doc (mesuré : il n'y paraît que dans
+*affiliation*) ; identifiants anglais `lineage`.
+
+##### Ce qui existe — mesuré (trois relevés en lecture seule, chaque ligne ouverte)
+
+Aucun registre commun. **Dix écritures** d'une relation « issu de », sous **au moins neuf formes
+d'adresse** d'un élément, et **six remontées** écrites chacune à part :
+
+| relation | où elle s'écrit | adresse | ce qu'elle ne voit pas |
+|---|---|---|---|
+| partie / variation / extrait (card → card) | `DerivedCardMixin.derived_from` (`common/models.py:262`, clé vers le MÊME modèle), écrit par `derived_cards.derive_cards` | clé étrangère | une source d'un autre modèle ; ⧉ ; « Envoyer vers » ; le Studio |
+| entrée d'une card ← sa source (téléversement, asset, temp, app, dossier connecté, url) | `InputProvenance` (`models.py:2838`), `provenance.record_provenance` | label + nom de classe + id entier + champ | la card source (le `ref` est un CHEMIN) ; jamais oubliée au retrait de la card |
+| copie ⧉ | `queue_duplication.duplicate_instance` | — | **rien** ne désigne la card copiée (clone de la provenance amont, ou provenance `app` sur le fichier) |
+| version d'une card | `ItemRevision` (`models.py:1765`), `revisions` | `surface_app` + id entier | vit DANS la card |
+| sortie d'un nœud | `ProcessRun.output_ref` | label + nom + id en texte | ses entrées |
+| card née d'un run du Studio | `StudioRun.node_states[nid]['item_id']`, `StudioRun.parent` | JSON | la card ne sait pas de quel run elle vient |
+| asset ← sortie d'une card | `UserAsset.source_app/source_pk`, `attributes['moved_from']`, drapeau `exported_to_library` | clé du registre de détail | un asset déposé ou copié d'un dossier connecté n'a aucune origine |
+| document du RAG ← élément ou fichier | `RagDocument.source_id` (`<clé>:<pk>`, `file:<uid>:<sha16(chemin)>`) | clé reconstruite | — |
+| texte gardé au RAG (« Garder aussi dans mon RAG ») | `adhoc:<uid>:<empreinte du texte>` (`memory/index.py:220`) | **aucune** : on le RETROUVE en relisant le fichier sous le compte courant (`_kept_text_sources`, l.690) | son origine ; ses autres origines |
+| fichier libéré ← sa card | `ReleasedFile.origin` | texte libre `label#pk · champ` | — |
+| copie de lecture, relevé de fond, marques ← média | `video_compat.derived_rel` | le NOM du fichier sous `.preview/` | un déplacement |
+| partage, cession, copie faite par un autre | `ObjectGrant`, `card_transfer`, `share_removal.copies_by_others` | `app.Modèle` + id | les dérivées du propriétaire, ses assets |
+
+Les **lectures** qui en dépendent — chacune refait la sienne : « qui utilise ce fichier ? »
+(`file_references.usage`, le noyau ; `check_media_integrity` sans les listes de chemins, l.98 ;
+`send_to.item_for_output_path` ; `light_inputs`) ; « que libère ce retrait ? » (`released_files.freed_by`) ;
+« quels documents du RAG en viennent ? » (`memory.index.rag_documents_from`, `erase_items_from_rag`,
+`sources_gone` — trois règles de compte différentes) ; « d'où vient cette card ? » (`origin_of`,
+`part_source`, `time_origin`, `card_activity`, `light_inputs._family`, `nest_derived_lots`) ; « qui en a
+une copie ? » (`share_removal.copies_by_others`, le seul parcours transitif). Et la **fenêtre
+« Informations »** du gestionnaire (`filemanager.api_info`, outil `inspect_user_file`), qui ne dit ni
+les copies, ni le RAG, ni les fichiers qui en sont issus, ni rien d'un dossier connecté.
+
+##### Ce que l'absence produit — chaque question posée depuis le 20/12 en vient
+
+1. **Le texte gardé du déposant après une cession** n'est pas trouvé par l'effacement RGPD : sa clé
+   porte le compte du DÉPOSANT, et la relecture se fait sous le PROPRIÉTAIRE courant
+   (`memory/index.py:702`, l.852). Question (a) de `§7ter`.
+2. **Un même texte téléversé à part sur « Mon RAG » part avec la card** : même clé par construction
+   (empreinte du texte), un seul document, aucun compte de ses origines. Question (b).
+3. **« Retirer de la médiathèque » du menu d'une card** ne posait pas la question du RAG — ✅ corrigé
+   le 2026-12-25 (`wama-card-menu.js`, la confirmation commune) ; mais elle ne voit que le fichier qui
+   part, pas ce qui en est issu.
+4. **`repoint` ne suit pas le RAG** (aucune occurrence de `RagDocument` dans `file_references.py`) :
+   renommer, déplacer, ranger en médiathèque marque un document « source disparue » à tort ; ni
+   `ElementInput.edits['file']` (`port_fields.py:745` : la coupe et les masques d'une card tombent en
+   silence — lu, non éprouvé) ; ni les copies de lecture.
+5. **⧉ ne garde aucune parenté** (V2) ; une copie d'une piste garde le `derived_from` de l'original
+   (`composer/views.py:220`, relevé, non éprouvé) ; une copie d'une card REÇUE garde un `derived_from`
+   vers la card d'un autre compte (`queue_duplication._make_own`).
+6. **L'effacement RGPD, le partage et la cession ignorent les éléments issus** du même propriétaire
+   (pistes d'un morceau effacé, assets) : `share_removal` ne lit ni `derived_from` ni `UserAsset`.
+7. **Les provenances ne s'oublient jamais** (absentes de `forget_traces`).
+
+##### La proposition — UNE table de filiation, la convention de D12
+
+Pas un mécanisme de plus à côté des dix : le **lien** qu'ils écrivent tous, sous une forme, et une
+lecture.
+
+- **Le lien** : `source` (une ADRESSE : élément ou fichier) → `issu` (une adresse), la **relation**
+  (une liste fermée : *copie, version, partie, variation, extrait, sortie, entrée, asset, document du
+  RAG, texte gardé, fichier libéré, copie de lecture*), le **geste** qui l'a posé, le compte, la date.
+  Un GRAPHE (un texte du RAG a plusieurs origines ; une source, plusieurs issus).
+- **L'adresse** : UNE, celle que D12 nomme (`app`, `object_type`, `object_id`) pour un élément, le
+  chemin relatif pour un fichier — et `process_runs.address` ramené à elle (aujourd'hui l'`app`
+  d'`ItemRevision` et celle d'`InputProvenance` ne viennent pas de la même source : le constat de
+  10.7.11 qui les dit communes est à corriger).
+- **La composition de D12 (10.7.11, pièce 1) en est la relation *partie***, l'enfant unique par une
+  contrainte partielle — une table au lieu de deux, la convention déjà décidée. ⚠ D12 disait « deux
+  tables distinctes » (une partie a UN parent, une entrée en nourrit plusieurs) : la contrainte
+  partielle tient les deux dans une seule ; à trancher.
+- **Écrite au geste** par les dix écrivains existants (chacun, une ligne : `lineage.record(...)`),
+  sans retirer leurs champs d'abord : le lecteur d'abord, les tables ensuite (la règle de 10.7.11).
+- **Lue par UNE brique** (un service commun du substrat, à côté de `file_references`) : *ce qui est issu de X* (transitivement,
+  `WITH RECURSIVE … CYCLE`), *d'où vient X*. Ses consommateurs : la confirmation d'un retrait (RAG
+  compris, un seul inventaire au lieu des deux dialogues successifs du gestionnaire), l'effacement
+  RGPD, la cession, le préavis de rétention, `repoint` (le lien suit le fichier), « source disparue »,
+  et la **vue de filiation** — dans la fenêtre « Informations » d'un fichier et le menu d'une card :
+  *d'où il vient, ce qui en est issu*, chaque ligne avec son geste.
+- **Ce qu'il tranche, une fois** : (a) l'effacement suit le lien quel que soit le propriétaire
+  courant ; (b) un texte du RAG à plusieurs origines ne part qu'avec la dernière, et la confirmation
+  le dit ; ⧉ garde sa parenté (V2) ; `repoint` déplace aussi les liens.
+
+**Marches** (chacune additive, chacune prouvée) : ① la table, sa brique, et son premier écrivain et
+premier lecteur — le RAG (texte gardé et document), qui solde (a) et (b) ; ② les écrivains de fichiers
+(provenance, médiathèque, fichiers libérés, `repoint`) et la vue de filiation dans « Informations » ;
+③ les cards (⧉, dérivées, Studio, « Envoyer vers ») — la composition de D12 ; ④ l'effacement, la
+cession, le partage lisent le lien ; ⑤ les anciens champs deviennent des projections du lien.
+`tests_marks.DatabaseDoesNotDriftTest` : une table de lien adressée par `app/type/id` lui échappe
+aujourd'hui — à lui faire lire avec la marche ①.
+
 ### §10.8 — LA SUPERVISION DES PROCESS ET DES ROUTES : un état des lieux, des échecs qui disent leur cause, un assistant qui en est prévenu (plan acté le 2026-12-09 ; 🔄 S1 et S2 amorcés le 2026-12-10, S3 à S5 ⏳ — état au 10.8.8)
 
 > **Statut : plan ACTÉ par Fabien le 2026-12-09** (« Ok, tu peux dérouler, ça me va »), à la suite

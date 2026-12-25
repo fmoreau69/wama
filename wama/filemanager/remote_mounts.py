@@ -519,6 +519,37 @@ def is_mounted(path) -> bool:
     return os.path.ismount(str(path))
 
 
+#: La table des montages DÉCLARÉS du système (Linux).
+FSTAB = '/etc/fstab'
+
+
+def declared_point(path):
+    """Le point de montage que `/etc/fstab` déclare pour ce chemin (le plus profond qui le couvre),
+    ou None. Un partage réseau monté par le SYSTÈME (CIFS, drvfs d'un lecteur réseau) et enregistré
+    comme dossier connecté LOCAL laisse, quand il tombe, son point VIDE et lisible : sans cette
+    lecture, il passait pour un dossier vide (2026-12-25). Hors Linux : None."""
+    import sys
+    if not sys.platform.startswith('linux'):
+        return None
+    target = os.path.normpath(str(path))
+    best = None
+    try:
+        with open(FSTAB, encoding='utf-8', errors='replace') as fh:
+            for line in fh:
+                fields = line.split()
+                if len(fields) < 2 or fields[0].startswith('#'):
+                    continue
+                point = os.path.normpath(fields[1])
+                if point in ('/', 'none', 'swap'):
+                    continue
+                if (target == point or target.startswith(point.rstrip('/') + '/')) \
+                        and (best is None or len(point) > len(best)):
+                    best = point
+    except OSError:
+        return None
+    return best
+
+
 def unmount(path) -> bool:
     """Démonte un montage FUSE (paresseusement s'il est occupé ou mort)."""
     for args in (['fusermount3', '-u', str(path)], ['fusermount3', '-uz', str(path)]):

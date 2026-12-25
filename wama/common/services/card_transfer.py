@@ -611,6 +611,35 @@ def ceded_on_removal(element) -> bool:
     return _shared_now(_ceded_objects(_entry_to_cede(element), type(element)))
 
 
+def maybe_ceded_ids(qs, user_id) -> set:
+    """Les éléments de `qs` (à `user_id`) que leur retrait PEUT céder (`ceded_on_removal`) : partagés
+    eux-mêmes, ou rangés dans un LOT partagé de ce compte — la lecture de `_shared_now`, faite en
+    groupe. Hors de cet ensemble, aucun ne se cède : le préavis de la rétention compte le reste en SQL
+    et ne décide un à un que ceux-là (2026-12-25 — il lisait au plus 1 000 cards par modèle)."""
+    from django.db.models import Q
+
+    from wama.common.models import ObjectGrant, ScopedVisibility, owner_field_of
+    from wama.common.utils.batch_common import batch_elements, batch_model_for
+
+    def shared(model, base):
+        granted = ObjectGrant.in_force().filter(
+            object_type=model._meta.label, beneficiary__isnull=False,
+            level__in=ObjectGrant.VISIBLE_LEVELS).values('object_id')
+        q = Q(pk__in=granted)
+        if any(f.name == 'visibility' for f in model._meta.concrete_fields):
+            q |= ~Q(visibility=ScopedVisibility.VIS_PRIVATE)
+        return base.filter(q)
+
+    ids = set(shared(qs.model, qs).values_list('pk', flat=True))
+    lot_model = batch_model_for(qs.model)
+    if lot_model is not None:
+        lots = lot_model._default_manager.filter(**{f'{owner_field_of(lot_model)}_id': user_id})
+        in_lots = {e.pk for lot in shared(lot_model, lots) for e in batch_elements(lot, qs.model)}
+        if in_lots:
+            ids |= set(qs.filter(pk__in=in_lots).values_list('pk', flat=True))
+    return ids
+
+
 def relinquish_lot(lot, element_model) -> dict | None:
     """Le retrait d'un LOT partagé (`batch_views.batch_delete`) : lot et cards ensemble."""
     return _relinquish(lot, element_model)

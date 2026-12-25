@@ -64,7 +64,7 @@ Monte un stockage distant comme un dossier du filemanager : nuage WebDAV, partag
 
 - **Domicile** : `wama/filemanager/remote_mounts.py` · **doc** : [docs/construction/suivi/ROADMAP.md](../construction/suivi/ROADMAP.md)
 - **Module** : remote_mounts — dossiers DISTANTS montés par rclone sous le « dossier connecté » du filemanager : nuage de fichiers (WebDAV, Nextcloud), partage réseau (SMB), Google Drive, OneDrive.
-- **API publique** (29) :
+- **API publique** (30) :
   - `class Field` — Un champ de la fenêtre « Connecter un dossier ».
   - `class StorageType`
   - `storage_type(key: str) -> StorageType | None`
@@ -83,6 +83,7 @@ Monte un stockage distant comme un dossier du filemanager : nuage WebDAV, partag
   - `target_refusal(config: dict) -> str` — Pourquoi le serveur ne doit PAS contacter la cible de ce dossier — '' si elle est admise.
   - `check_access(config: dict, password: str)` — `(ok, erreur)` — les identifiants ouvrent-ils le dossier ? Liste un niveau, sans monter.
   - `is_mounted(path) -> bool` — Le dossier DISTANT de ce chemin répond-il ? Un point de montage VIVANT : quand rclone tombe
+  - `declared_point(path)` — Le point de montage que `/etc/fstab` déclare pour ce chemin (le plus profond qui le couvre),
   - `unmount(path) -> bool` — Démonte un montage FUSE (paresseusement s'il est occupé ou mort).
   - `mount(config: dict, password: str)` — `(ok, chemin, erreur)` — monte le dossier distant et rend son chemin local.
   - `ensure_mounted(mounted_folder) -> bool` — Remonte un dossier distant dont le montage est tombé (redémarrage de WSL). Vrai si le
@@ -447,7 +448,7 @@ Recherche PAR NOM (casse et accents ignorés) dans ce que l'arbre du gestionnair
 - **Module** : Retrouver un fichier de l'utilisateur PAR SON NOM, partout où le gestionnaire de fichiers le montre — dossier temporaire, entrées et sorties de chaque app, dossiers CONNECTÉS (locaux, réseau, nuage).
 - **API publique** (10) :
   - `is_mount_path(path) -> bool` — Ce chemin désigne-t-il un dossier CONNECTÉ (`mounts/<id>/…`) ?
-  - `mount_alive(mount, root) -> bool` — Le dossier connecté `mount` (sa racine `root`) RÉPOND-il ? Local : sa racine est un dossier ;
+  - `mount_alive(mount, root) -> bool` — Le dossier connecté `mount` (sa racine `root`) RÉPOND-il ? Distant : monté
   - `live_mount_path(path, user, remount=True)` — `(chemin disque, montage)` d'un chemin `mounts/<id>/…` de CET utilisateur — `(None, None)`
   - `mounted_file(path, user)` — Le chemin DISQUE d'un fichier `mounts/<id>/…` de CET utilisateur, ou None.
   - `mount_address(path, user_id)` — `(adresse mounts/<id>/…, dossier connecté)` du fichier disque `path` quand il vit dans un dossier

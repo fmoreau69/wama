@@ -420,24 +420,18 @@ def api_children(request):
     # Handle mounted folder paths
     if rel_path.startswith('mounts/'):
         # Un dossier DISTANT tombé se remonte de lui-même : la règle des outils de l'assistant.
-        from wama.common.services.user_files import live_mount_path
+        from wama.common.services.user_files import OFFLINE, live_mount_path
         abs_path, mount = live_mount_path(rel_path, user)
-        if abs_path is None:
+        if abs_path is None and mount is None:
             return JsonResponse([{
                 'id': f'err_access_{rel_path.replace("/", "_")}',
                 'text': 'Accès refusé', 'icon': 'fa fa-lock text-danger',
                 'type': 'error', 'children': False,
             }], safe=False)
-        try:
-            import os
-            path_ok = os.path.isdir(str(abs_path))
-        except OSError as e:
-            logger.warning(f"[Filemanager] Mount path check failed for '{abs_path}': {e}")
-            path_ok = False
-        logger.warning(f"[Filemanager] api_children mount: path='{abs_path}' ok={path_ok}")
-        if not path_ok:
+        # `(None, montage)` : il ne répond pas (distant non remonté, partage décroché) — jamais vide.
+        if abs_path is None:
             import sys
-            abs_str = str(abs_path)
+            abs_str = str(_resolve_path(mount.local_path))
             if sys.platform.startswith('linux') and abs_str.startswith('//'):
                 err_text = (
                     f'Partage réseau inaccessible depuis WSL2 : {abs_str} — '
@@ -445,11 +439,21 @@ def api_children(request):
                     'avec le chemin Linux (ex: /mnt/shares/SAVES)'
                 )
             else:
-                err_text = 'Dossier non accessible (hors ligne ?)'
+                err_text = OFFLINE
             return JsonResponse([{
                 'id': f'err_offline_{rel_path.replace("/", "_")}',
                 'text': err_text,
                 'icon': 'fa fa-exclamation-triangle text-warning',
+                'type': 'error', 'children': False,
+            }], safe=False)
+        try:
+            folder_ok = os.path.isdir(str(abs_path))
+        except OSError:
+            folder_ok = False
+        if not folder_ok:                    # le dossier connecté répond, ce sous-dossier n'y est plus
+            return JsonResponse([{
+                'id': f'err_missing_{rel_path.replace("/", "_")}',
+                'text': 'Dossier introuvable', 'icon': 'fa fa-exclamation-triangle text-warning',
                 'type': 'error', 'children': False,
             }], safe=False)
         nodes = scan_mount_folder(abs_path, rel_path)

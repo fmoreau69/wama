@@ -334,14 +334,14 @@ class RemovalAsksAboutTheRagTest(TestCase):
         def gone():
             return {d['source_id']: d['source_gone'] for d in list_rag(self.user)}[source_id]
         self.assertFalse(gone(), 'the file is there, in its connected folder')
-        # La confirmation d'une suppression : le fichier se lit sous son adresse (chemin normalisé) ;
-        # le dossier connecté ne se parcourt pas — « vider le dossier » ne le vide pas.
+        # La confirmation d'une suppression ne lit rien d'un dossier connecté : le gestionnaire n'y
+        # supprime ni un fichier ni un dossier (`api_delete`, `api_delete_all` : sous les médias seuls).
         self.client.force_login(self.user)
 
         def asked(**query):
             return [d['source_id'] for d in
                     self.client.get(reverse('common:api_rag_from_files'), query).json()['rag']]
-        self.assertEqual([source_id], asked(path=f'mounts/{mount.id}//cours.txt'))
+        self.assertEqual([], asked(path=f'mounts/{mount.id}//cours.txt'))
         self.assertEqual([], asked(path=f'mounts/{mount.id}', folder='1'))
         MountedFolder.objects.filter(pk=mount.pk).update(local_path=str(root / 'unplugged'))
         (root / 'cours.txt').unlink()
@@ -487,6 +487,48 @@ class RemovalAsksAboutTheRagInThePageTest(SimpleTestCase):
         said = self._remove()
         self.assertIn('pas été retirés', said)
         self.assertNotIn('retiré(s)', said)
+
+
+class CardMenuLibraryRemovalAsksAboutTheRagTest(SimpleTestCase):
+    """« Retirer de la médiathèque » from a card's « … » menu (`wama-card-menu.js`) asked with a bare
+    `confirm`: the RAG question of D6 (`WAMA_MEMORY §7ter`, Q2) was not asked there (2026-12-25). It
+    now goes through `WamaApp.confirmRemoval` with the asset already shelved, posts the removal only
+    when the answer is yes, and takes out of the RAG what the ticked box named. The served JS, in V8."""
+
+    def setUp(self):
+        from py_mini_racer import MiniRacer
+        self.v8 = MiniRacer()
+        self.v8.eval(_PAGE_STUB + """
+            window.addEventListener = function () {};
+            var asked = [], removed = [], say = 'yes';
+            var WamaApp = window.WamaApp = {toast: function () {},
+              confirmRemoval: function (text, what) { asked.push(what);
+                return Promise.resolve({ok: say === 'yes', rag: [{source_id: 'file:1:abc'}]}); },
+              removeFromRag: function (rag) { removed.push(rag); }};
+            answer = {success: true, in_library: {audio_music: {asset_id: 9, name: 'chant.wav'}},
+                      candidates: [], choices: {}, labels: {}};
+        """ + (Path(settings.BASE_DIR) / 'staticfiles/common/js/wama-card-menu.js').read_text(encoding='utf-8'))
+
+    def _remove_shelved(self, say):
+        import json
+        self.v8.eval(f"say = '{say}'; urls.length = 0;"
+                     "var entry = window.WamaCardMenu.entreesPourElement({surface: 'composer', pk: 4}, 'x')"
+                     "  .filter(function (e) { return e.charger; })[0];"
+                     "entry.charger().then(function (items) { items[0].agir(); });")
+        for _ in range(4):                                  # one promise settles per `eval`
+            self.v8.eval('1')
+        return json.loads(self.v8.eval('JSON.stringify({asked: asked, removed: removed, urls: urls})'))
+
+    def test_the_shelved_asset_is_asked_about_its_rag_documents_then_removed(self):
+        seen = self._remove_shelved('yes')
+        self.assertEqual([{'asset': 9}], seen['asked'], 'the question reads the asset that leaves')
+        self.assertEqual(['/media-library/api/export/composer/4/'] * 2, seen['urls'], 'read, then removed')
+        self.assertEqual([[{'source_id': 'file:1:abc'}]], seen['removed'])
+
+    def test_a_no_removes_nothing(self):
+        seen = self._remove_shelved('no')
+        self.assertEqual(['/media-library/api/export/composer/4/'], seen['urls'], 'nothing posted')
+        self.assertEqual([], seen['removed'])
 
 
 class UnusedListTest(TestCase):

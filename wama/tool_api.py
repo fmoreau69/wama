@@ -7944,7 +7944,7 @@ def remove_from_rag(user, source_ids: list) -> dict:
         source_ids: the documents to remove.
 
     Returns:
-        {"removed": n} (fragments removed) or {"error"}
+        {"removed": n, "fragments": m} (documents removed, their fragments) or {"error"}
     """
     # MÊME geste que « Retirer » de « Mon RAG » et que la seconde case de la confirmation d'un
     # retrait : la route `common:rag_retirer`, qui appelle `memory.index.remove_from_rag`.
@@ -7955,7 +7955,8 @@ def remove_from_rag(user, source_ids: list) -> dict:
         return {'error': "Aucun document : donner au moins un source_id (list_my_rag)."}
     failure, payload = _page_view(user, 'common:rag_retirer', 'Retrait du RAG', method='post',
                                   data={'source_id': sources})
-    return failure or {'removed': payload.get('retires', 0)}
+    # `documents` : ce qui se dit à l'utilisateur ; `retires` compte des FRAGMENTS (2026-12-25).
+    return failure or {'removed': payload.get('documents', 0), 'fragments': payload.get('retires', 0)}
 
 
 @tool_effect(WRITE, approval='Ajouter au RAG en le partageant', when=_shares_in_rag)

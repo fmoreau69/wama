@@ -237,8 +237,8 @@ def retention_days_for(user):
     return by_user(MEDIA_DAYS, only=user).get(getattr(user, 'pk', None), 0)
 
 
-#: Les lignes lues au plus par modèle quand on énumère ce qui va expirer — le calendrier
-#: (`expirations_for`) et les documents du RAG d'un préavis (`expiring_rag_documents`).
+#: Les lignes lues au plus par modèle quand on MONTRE ce qui va expirer au calendrier
+#: (`expirations_for`, une page) — le préavis, lui, compte et nomme tout (`_announced`).
 EXPIRATIONS_READ_MAX = 1000
 
 
@@ -250,8 +250,8 @@ def expirations_for(user, start, end):
     préavis d'une durée imposée, c'est elle qui se montre : rien n'expire avant qu'elle ne s'applique.
     Une card PARTAGÉE y figure : à cette date, elle est cédée au lieu d'être supprimée — ou reste
     chez son propriétaire quand elle ne peut changer de main (`_relinquished_instead`) ; le PRÉAVIS,
-    qui annonce une suppression, la laisse de côté (`_announced`). Au-delà d'`EXPIRATIONS_READ_MAX`
-    éléments d'un modèle dans la fenêtre, le compte du préavis est borné.
+    qui annonce une suppression, la laisse de côté (`_announced`). Au plus `EXPIRATIONS_READ_MAX`
+    éléments par modèle : une page de calendrier ne montre pas davantage ; le préavis compte tout.
     """
     from wama.accounts.limits import MEDIA_DAYS, effective, starts
     days, begins = retention_days_for(user), None
@@ -360,14 +360,17 @@ def upcoming_temp_expirations(days_ahead):
     return out
 
 
-def _announced(Model, entry, user_id, since, until) -> list:
+def _announced(Model, entry, user_id, since, until, count=False):
     """Les éléments de `Model` que la purge SUPPRIMERA pour `user_id` et que le préavis annonce :
     datés dans `[since, until)` (`_notice_window`), sans les épinglées (exemptées comme à la purge,
     `purge_expired_media` — aucun modèle n'en déclare encore) ni les cards PARTAGÉES, que la purge
     cède au lieu de les supprimer (`_relinquished_instead` ; `card_transfer.ceded_on_removal`, la
-    même décision lue avant). UNE lecture pour le compte du préavis (`upcoming_expirations`) et
-    pour ses documents du RAG (`expiring_rag_documents`). Au plus `EXPIRATIONS_READ_MAX` lus."""
-    from wama.common.services.card_transfer import ceded_on_removal
+    même décision lue avant). UNE lecture pour le compte du préavis (`upcoming_expirations`,
+    `count=True` : un nombre) et pour ses documents du RAG (`expiring_rag_documents`, la liste).
+    Sans plafond (2026-12-25 — il lisait au plus 1 000 éléments par modèle, et un compte qui en
+    avait davantage s'entendait annoncer 1 000) : seuls ceux qui PEUVENT se céder
+    (`card_transfer.maybe_ceded_ids`, une lecture groupée) se décident un à un, le reste se compte."""
+    from wama.common.services.card_transfer import ceded_on_removal, maybe_ceded_ids
     date_field = entry.get('date', 'created_at')
     qs = Model.objects.filter(**{
         f"{entry.get('user', 'user')}_id": user_id, f'{date_field}__lt': until,
@@ -375,7 +378,10 @@ def _announced(Model, entry, user_id, since, until) -> list:
     })
     if entry.get('pin'):
         qs = qs.exclude(**{entry['pin']: True})
-    return [obj for obj in qs[:EXPIRATIONS_READ_MAX] if not ceded_on_removal(obj)]
+    ceded = {obj.pk for obj in qs.filter(pk__in=maybe_ceded_ids(qs, user_id)) if ceded_on_removal(obj)}
+    if count:
+        return qs.count() - len(ceded)
+    return list(qs.exclude(pk__in=ceded))
 
 
 def upcoming_expirations(days_ahead):
@@ -394,7 +400,7 @@ def upcoming_expirations(days_ahead):
             continue
         for user_id, days in coming.items():
             since, until = _notice_window(now, days_ahead, current.get(user_id), days)
-            n = len(_announced(Model, entry, user_id, since, until))
+            n = _announced(Model, entry, user_id, since, until, count=True)
             if n:
                 out.setdefault(user_id, []).append((entry['model'], n))
     return out
