@@ -658,12 +658,30 @@ def task_output_plan(data: dict) -> dict:
 
 
 def _review_reasons(data: dict) -> list:
-    """Pourquoi la proposition `data` du rôle `task` se relit par Claude avant d'être appliquée
-    (`dev_write_rules.doubts` : un fichier relu, une ligne qui nomme une garde) — `[]` sinon."""
-    from wama.common.services.dev_write_rules import doubts
-    proposal = data.get('proposal') if isinstance(data.get('proposal'), dict) else {}
-    paths = [str(e['path']) for e in proposal.get('edits') or [] if isinstance(e, dict) and e.get('path')]
-    return doubts(paths, str(data.get('diff') or ''))
+    """Pourquoi la proposition `data` du rôle `task` se relira par Claude, telle que le rôle l'a écrit
+    (`doubts`, calculés par `run_task` au moment de la proposition) — ce que la liste des décisions
+    annonce. La décision, elle, se prend sur ce qu'appliquer ferait À CET INSTANT (`_task_plan`)."""
+    return [str(reason) for reason in data.get('doubts') or []]
+
+
+def _task_plan(out_file: Path) -> dict:
+    """Ce que `run_task.py --apply` ferait maintenant de `out_file` (`--plan` : contrôles, doutes, diff,
+    empreinte) — LE calcul de l'application, fait par la commande elle-même, sans Django : la relecture de
+    Claude porte sur le diff qui sera écrit (sixième relecture à neuf, 2026-12-25 : elle portait sur le
+    diff STOCKÉ, et un fichier qui avait bougé laissait la proposition sans issue). `{'error'}` si la
+    commande ne répond pas."""
+    try:
+        run = subprocess.run([sys.executable, str(base_dir() / 'wama-dev-ai' / 'run_task.py'),
+                              '--plan', str(out_file)], cwd=str(base_dir()), capture_output=True,
+                             text=True, timeout=TASK_APPLY_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        return {'error': "le calcul de ce qu'appliquer ferait n'a pas répondu"}
+    try:
+        return json.loads(run.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError, TypeError, AttributeError):
+        said = '\n'.join(line for line in (str(run.stdout) + '\n' + str(run.stderr)).splitlines()
+                         if line.startswith('[task]'))
+        return {'error': said or str(run.stderr or 'sans réponse')[-500:]}
 
 
 #: Le temps laissé à `run_task.py --apply` (contrôles refaits, fichiers écrits) : il n'appelle aucun modèle,
@@ -696,7 +714,7 @@ def decide_task_output(user, name: str, accept: bool) -> dict:
         return {'done': False, 'reason': f'sortie introuvable : {name}'}
     lock = f'wama:task_decision:{out_file.name}'
     if not cache.add(lock, 1, TASK_APPLY_TIMEOUT_S + 30):
-        return {'done': False, 'reason': "une décision sur cette proposition est déjà en cours"}
+        return {'done': False, 'retry': True, 'reason': "une décision sur cette proposition est déjà en cours"}
     try:
         return _decide_task_output(user, out_file, accept)
     finally:
@@ -716,8 +734,9 @@ def _decide_task_output(user, out_file: Path, accept: bool) -> dict:
         out_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
         return {'done': True}
     if running := running_write_job():
-        return {'done': False, 'reason': f"une tâche Claude Code écrit dans le dépôt ({running.get('id')}) : "
-                                         "deux écritures se croiseraient — appliquer après sa fin"}
+        return {'done': False, 'retry': True,
+                'reason': f"une tâche Claude Code écrit dans le dépôt ({running.get('id')}) : "
+                          "deux écritures se croiseraient — appliquer après sa fin"}
     if (waiting := _claude_review(user, out_file, data)) is not None:
         return waiting
     try:
@@ -762,13 +781,16 @@ def _claude_review(user, out_file: Path, data: dict):
     ou son refus, raison comprise — la proposition est alors close, le rôle se relance avec elle.
 
     Le « oui » de l'administrateur VAUT pour la suite : à la fin de la relecture, WAMA applique de
-    lui-même ce que Claude approuve (`advance_claude_reviews`, la ronde du veilleur)."""
+    lui-même ce que Claude approuve (`advance_claude_reviews`, la ronde du veilleur).
+
+    Ce qui est relu est ce qu'appliquer écrirait À CET INSTANT (`_task_plan`) : un fichier qui a bougé
+    depuis le verdict fait relancer la relecture d'elle-même, sur le nouveau diff."""
     from wama.common.services import dev_write_rules as rules
-    reasons = _review_reasons(data)
-    if not reasons:
-        return None
-    diff = str(data.get('diff') or '')
-    digest, review = rules.diff_digest(diff), dict(data.get('claude_review') or {})
+    plan = _task_plan(out_file)
+    if plan.get('error') or plan.get('concerns') or not plan.get('doubts'):
+        return None             # l'application dira son refus, ou s'applique sans doute
+    reasons, diff, digest = plan['doubts'], str(plan.get('diff') or ''), plan['diff_sha']
+    review = dict(data.get('claude_review') or {})
     if review.get('diff_sha') == digest and review.get('verdict') == 'apply':
         return None
 
@@ -804,13 +826,17 @@ def _claude_review(user, out_file: Path, data: dict):
                 'reason': (f"la relecture de Claude ({review['job']}, {state['status']}) n'a pas rendu de "
                            "verdict : redemander « Appliquer » la relance")}
     asked = rules.review_request(str(data.get('task') or ''), f'{OUTPUTS_PATH}{out_file.name}', reasons, diff)
-    started = dev_claude_code(user, asked, write=False)
+    # Un JUGE, comme l'arbitre d'un concile : en lecture, sans les outils de WAMA (`mcp=False`) — avec eux,
+    # lancé d'un tour de l'assistant, ses écritures entraient au brouillon que le même « oui » couvre
+    # (sixième relecture à neuf).
+    started = _start_claude_code(user, asked, write=False, mcp=False)
     if 'job_id' not in started:
         return {'done': False, 'reason': ("relecture de Claude impossible : "
                                           f"{started.get('error') or started.get('detail') or started} — "
                                           "ce changement se fait alors par une session de développement")}
     data['claude_review'] = {'job': started['job_id'], 'diff_sha': digest, 'doubts': reasons,
-                             'asked_by': getattr(user, 'username', '') or None}
+                             'asked_by': getattr(user, 'username', '') or None,
+                             **({'pseudonymised': True} if started.get('pseudonymised') else {})}
     save()
     return {'done': False, 'review': 'started', 'review_job': started['job_id'],
             'reason': ("Claude relit la proposition avant de l'appliquer (" + '; '.join(reasons) + "). WAMA "
@@ -824,6 +850,7 @@ def advance_claude_reviews() -> int:
     est retenue : elle dirait la même fin). Rend le nombre de propositions avancées."""
     from django.contrib.auth import get_user_model
 
+    from wama.accounts.permissions import is_admin_tier
     from wama.common.services.backend_proposals import outputs_dir
     from wama.common.utils.notifications import DEV_JOB_APP, DEV_JOB_TYPE, notify_in_app
     moved = 0
@@ -835,14 +862,29 @@ def advance_claude_reviews() -> int:
                 continue
             if job_state(review['job'], with_log=False)['status'] == 'running':
                 continue
-            user = get_user_model().objects.filter(username=review.get('asked_by') or '').first()
-            if user is None:
-                continue
             meta = jobs_dir() / f"{review['job']}.json"
+            user = get_user_model().objects.filter(username=review.get('asked_by') or '').first()
+            if user is None or not is_admin_tier(user):
+                # Le « oui » ne vaut plus (compte retiré ou qui n'administre plus) : la relecture s'arrête
+                # là, une fois — un nouveau « Appliquer » d'un administrateur la relance.
+                data['claude_review'] = {**review, 'job': None, 'last_job': review['job'],
+                                         'last_state': 'asker_not_admin'}
+                out_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+                if user is not None:
+                    notify_in_app([user], 'job_failed', "Proposition de code relue par Claude : non appliquée",
+                                  body=f"{out_file.name} — votre compte n'administre plus WAMA : un "
+                                       "administrateur la décide", url=job_open_url([]), app=DEV_JOB_APP,
+                                  object_type=DEV_JOB_TYPE, object_id=review['job'])
+                moved += 1
+                continue
+            result = decide_task_output(user, out_file.name, True)
+            if result.get('retry'):
+                # Une attente passagère (une écriture de Claude Code, une décision en cours) : la ronde
+                # suivante réessaie, sans rien dire — la sixième relecture a vu une notification par ronde.
+                continue
             card = json.loads(meta.read_text(encoding='utf-8'))
             card['notified'] = True
             meta.write_text(json.dumps(card, ensure_ascii=False, indent=1), encoding='utf-8')
-            result = decide_task_output(user, out_file.name, True)
             done = bool(result.get('done'))
             title = ("Proposition de code relue par Claude et appliquée" if done else
                      "Proposition de code relue par Claude : non appliquée")
@@ -1004,8 +1046,7 @@ def dev_claude_code(user, task: str, write: bool = False, model: str = '',
     Code : la confier ICI telle quelle (task="/reverif …", write=true) — jamais la traduire en
     dev_sandbox, dev_regen_check ou un rôle.
     """
-    from wama.common.services.claude_code import (ClaudeCodeIndisponible, prepare,
-                                                  subscription_allowed)
+    from wama.common.services.claude_code import subscription_allowed
 
     if not subscription_allowed(user):
         return {'error': 'forbidden', 'detail': "Claude Code est réservé aux développeurs et "
@@ -1036,6 +1077,18 @@ def dev_claude_code(user, task: str, write: bool = False, model: str = '',
             # Le refus COMMUN d'un geste à confirmer (`tool_api._unconfirmed`), jamais une variante.
             from wama.tool_api import _unconfirmed
             return _unconfirmed("Modifier le dépôt par Claude Code", task=task[:300])
+    return _start_claude_code(user, task, write=bool(write), model=model)
+
+
+def _start_claude_code(user, task: str, *, write: bool, model: str = '', mcp: bool = True) -> dict:
+    """La tâche de fond Claude Code elle-même — `dev_claude_code` (l'outil du modèle, ses contrôles faits)
+    et la relecture de garde (`_claude_review`, `mcp=False` : un juge n'a pas les outils de WAMA).
+    `pseudonymised` : la porte de confidentialité a changé le texte envoyé."""
+    from wama.common.services.claude_code import (ClaudeCodeIndisponible, prepare,
+                                                  subscription_allowed)
+    if not subscription_allowed(user):
+        return {'error': 'forbidden', 'detail': "Claude Code est réservé aux développeurs et "
+                                                "administrateurs."}
     # La porte de confidentialité sur la tâche (`common/privacy/gate`). ⚠ En tâche de fond, la
     # réponse arrive au journal sans repasser par la porte : les pseudonymes y restent.
     from wama.common.privacy.gate import privacy_gate
@@ -1048,7 +1101,7 @@ def dev_claude_code(user, task: str, write: bool = False, model: str = '',
         except CloudAccessRefused as refused:
             return {'error': str(refused)}
     try:
-        prepared = prepare(task, ecriture=bool(write), user=user, model=model)
+        prepared = prepare(task, ecriture=bool(write), user=user, model=model, mcp=mcp)
     except ClaudeCodeIndisponible as e:
         return {'error': str(e)}
     if 'error' in prepared:
@@ -1056,8 +1109,9 @@ def dev_claude_code(user, task: str, write: bool = False, model: str = '',
     argv = ['timeout', str(CLAUDE_CODE_JOB_TIMEOUT_S), *prepared['argv']]
     # La fiche montre la tâche, pas les options du CLI ; le jeton reste dans `env`.
     shown = [f"write={bool(write)}", f"model={model or 'défaut'}", shown_task[:300]]
-    return start_job(user, CLAUDE_CODE_TOOL + (':write' if write else ''), argv,
-                     env=prepared['env'], shown=shown)
+    started = start_job(user, CLAUDE_CODE_TOOL + (':write' if write else ''), argv,
+                        env=prepared['env'], shown=shown)
+    return {**started, 'pseudonymised': True} if task != shown_task and isinstance(started, dict) else started
 
 
 @tool_effect(READ)

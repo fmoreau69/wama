@@ -30,6 +30,11 @@ Usage (racine du repo, venv_linux) :
         --files wama/common/utils/auto_model.py --dry-run
     python wama-dev-ai/run_task.py --write --task "…" --files wama/x.py:100-220,wama/y.py
     python wama-dev-ai/run_task.py --apply wama-dev-ai/outputs/task_….json
+    python wama-dev-ai/run_task.py --plan wama-dev-ai/outputs/task_….json   # ce qu'appliquer ferait
+
+`--apply` et `--plan` ne chargent NI Django NI aucun module du dépôt hors de ce fichier et de la règle
+(`dev_write_rules`, chargée seule) — deux fichiers relus : un module libre chargé par `django.setup()`
+pouvait remplacer la règle avant qu'elle juge (sixième relecture à neuf, 2026-12-25).
 """
 import argparse
 import ast
@@ -43,16 +48,22 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import importlib.util  # noqa: E402
 import os  # noqa: E402
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'wama.settings')
-import django  # noqa: E402
-django.setup()
+import time  # noqa: E402
 
-from role_utils import (  # noqa: E402
-    REPO_ROOT, add_llm_arguments, call_llm, consigne_role, extract_json, local_llm_guard,
-    resolve_model, write_output)
+# `role_utils` n'importe que la bibliothèque standard à son chargement : ses lectures qui touchent à
+# WAMA (consigne, modèle, sortie) se font après `django_side()`, dans la seule voie qui appelle un modèle.
+from role_utils import REPO_ROOT, extract_json  # noqa: E402
 
-PROMPT = consigne_role('task')
+
+def django_side():
+    """Django et les outils du rôle — la voie qui appelle un modèle, jamais `--apply` ni `--plan`."""
+    os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'wama.settings')
+    import django
+    django.setup()
+    import role_utils
+    return role_utils
 
 #: Plafonds du contexte : un fichier entier au-delà se demande par tranche (`chemin:début-fin`).
 MAX_FILES = 8
@@ -69,7 +80,18 @@ NEVER_READ = (re.compile(r'(^|/)\.env'), re.compile(r'(^|/)\.git/'), re.compile(
 #: `staticfiles/`, sorties des rôles — la route le produit), le RELU s'écrit après la relecture de
 #: Claude, le reste est LIBRE. Elle remplace la liste noire `NEVER_WRITE`, qui fermait au dev depuis
 #: l'assistant ce qu'il devait pouvoir corriger (cinq extensions en un jour, une par relecture à neuf).
-from wama.common.services.dev_write_rules import diff_digest, doubts, rule_for  # noqa: E402
+#: Chargée SEULE, par son fichier : ni `wama/__init__` ni les modules qu'il importe ne s'exécutent avant
+#: elle, et un module qui la remplacerait dans `sys.modules` ne touche pas cette copie.
+_spec = importlib.util.spec_from_file_location(
+    '_run_task_write_rules', REPO_ROOT / 'wama' / 'common' / 'services' / 'dev_write_rules.py')
+_rules = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_rules)
+diff_digest, rule_for = _rules.diff_digest, _rules.rule_for
+
+
+def doubts(results: dict) -> list:
+    """`dev_write_rules.doubts` sur les textes entiers, les imports lus dans l'arbre où l'on écrit."""
+    return _rules.doubts(results, tree_root())
 
 
 def guarded(patterns: tuple, rel: str) -> bool:
@@ -143,6 +165,16 @@ def parse_scope(spec: str) -> list:
 
 def read_text(rel: str) -> str:
     return (tree_root() / rel).read_text(encoding='utf-8')
+
+
+def write_text(rel: str, text: str) -> None:
+    """Écrit `text` dans `rel` avec les fins de ligne du fichier tel qu'il est : un fichier en CRLF le
+    reste (`read_text` les replie — sans ce geste, il était réécrit ENTIER en LF, sans que le diff relu
+    ni l'empreinte le montrent ; sixième relecture à neuf)."""
+    target = tree_root() / rel
+    crlf = target.is_file() and b'\r\n' in target.read_bytes()
+    with open(target, 'w', encoding='utf-8', newline='\r\n' if crlf else '\n') as handle:
+        handle.write(text)
 
 
 def numbered(entry: dict) -> str:
@@ -277,29 +309,74 @@ def unified(results: dict) -> str:
         for path, (before, after) in results.items())
 
 
-def apply_output(output: str) -> None:
-    """Applique une proposition VALIDÉE — contrôles refaits sur les fichiers d'aujourd'hui."""
+def load_output(output: str) -> tuple:
+    """`(chemin, données)` d'une proposition d'écriture du rôle task faite pour l'arbre de ce processus."""
     out_path = Path(output)
     if not out_path.is_absolute():
         out_path = REPO_ROOT / output
     data = json.loads(out_path.read_text(encoding='utf-8'))
     if data.get('role') != 'task' or data.get('mode') != 'write':
         raise TaskRefused(f"[task] REFUS : {output} n'est pas une proposition d'écriture du rôle task")
-    if data.get('status') != 'PENDING_HUMAN_VALIDATION':
-        raise TaskRefused(f"[task] REFUS : statut {data.get('status')!r} (déjà appliquée ?)")
-    # Une proposition faite dans un arbre jetable ne s'applique qu'à LUI (revérification du
-    # 2026-12-21 : sans ce contrôle, `--apply` sans `--root` l'aurait posée sur le dépôt).
     made_in = Path(data['root']).resolve() if data.get('root') else REPO_ROOT.resolve()
     if made_in != tree_root().resolve():
         raise TaskRefused(f"[task] REFUS : proposée pour l'arbre {str(made_in)!r}, pas pour celui-ci")
-    # UNE application à la fois, d'où qu'elle vienne — la supervision, l'assistant ou ce terminal :
-    # le verrou de `dev_tools.decide_task_output` ne voyait pas une commande lancée à la main
-    # (quatrième relecture à neuf, 2026-12-25). Un fichier créé en exclusif, retiré à la fin.
-    lock = out_path.with_name(out_path.name + '.lock')
-    try:
-        os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-    except FileExistsError:
-        raise TaskRefused(f"[task] REFUS : une application de {out_path.name} est déjà en cours")
+    return out_path, data
+
+
+def plan_output(output: str) -> dict:
+    """Ce qu'appliquer ferait À CET INSTANT, sans rien écrire : `{concerns, doubts, diff, diff_sha}` —
+    LE calcul que `--apply` refera, et sur lequel `dev_tools` fait relire Claude (sixième relecture à
+    neuf : la relecture portait sur le diff STOCKÉ, l'application sur le diff du moment ; un fichier qui
+    avait bougé entre les deux laissait la proposition sans issue)."""
+    _, data = load_output(output)
+    scope = parse_scope(','.join(e['path'] for e in data['files']))
+    concerns, results = check_edits(data['proposal'], scope)
+    diff = unified(results)
+    return {'concerns': concerns, 'doubts': [] if concerns else doubts(results), 'diff': diff,
+            'diff_sha': diff_digest(diff), 'disposable': bool(TREE)}
+
+
+#: Un verrou plus vieux que ce délai est celui d'une application tuée en route (elle ne charge rien et
+#: dure quelques secondes ; `dev_tools.TASK_APPLY_TIMEOUT_S`, 90 s, la tue au-delà) : il se reprend.
+STALE_LOCK_S = 120
+#: Où vivent les verrous d'application (un par arbre).
+LOCK_DIR = REPO_ROOT / 'wama-dev-ai' / 'outputs'
+
+
+def _take_lock() -> Path:
+    """LE verrou des applications dans cet arbre — une seule à la fois, d'où qu'elle vienne et quelle
+    que soit la proposition : deux propositions sur le même fichier s'écrasaient (sixième relecture)."""
+    import hashlib
+    name = 'apply_' + hashlib.sha256(str(tree_root().resolve()).encode()).hexdigest()[:12] + '.lock'
+    lock = LOCK_DIR / name
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    for _ in range(2):
+        try:
+            handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            age = time.time() - lock.stat().st_mtime if lock.exists() else 0
+            if age < STALE_LOCK_S:
+                raise TaskRefused("[task] REFUS : une autre application est en cours dans cet arbre — "
+                                  "réessayer après elle")
+            print(f'[task] verrou laissé par une application interrompue il y a {int(age)} s : repris')
+            lock.unlink(missing_ok=True)
+            continue
+        os.write(handle, f'{os.getpid()} {time.time():.0f}'.encode())
+        os.close(handle)
+        return lock
+    raise TaskRefused("[task] REFUS : verrou d'application impossible à prendre")
+
+
+def apply_output(output: str) -> None:
+    """Applique une proposition VALIDÉE — contrôles refaits sur les fichiers d'aujourd'hui."""
+    out_path, data = load_output(output)
+    if data.get('status') != 'PENDING_HUMAN_VALIDATION':
+        raise TaskRefused(f"[task] REFUS : statut {data.get('status')!r} (déjà appliquée ?)")
+    # Une proposition faite dans un arbre jetable ne s'applique qu'à LUI (revérification du
+    # 2026-12-21 : sans ce contrôle, `--apply` sans `--root` l'aurait posée sur le dépôt) — `load_output`.
+    # UNE application à la fois dans l'arbre, d'où qu'elle vienne — la supervision, l'assistant ou ce
+    # terminal (quatrième relecture à neuf, 2026-12-25), et quelle que soit la proposition (sixième).
+    lock = _take_lock()
     try:
         _apply_locked(out_path, data)
     finally:
@@ -318,7 +395,10 @@ def _apply_locked(out_path: Path, data: dict) -> None:
     # Un doute (un fichier relu, une ligne qui nomme une garde) s'applique sur le verdict de Claude,
     # rendu pour CE diff-là : les fichiers ont pu bouger depuis sa relecture (`dev_write_rules`).
     diff = unified(results)
-    reasons = doubts(results, diff)
+    # L'arbre JETABLE de la mesure du code (`--root`, M7) s'écrit sans geste humain, relecture comprise :
+    # la décision de Fabien du 2026-12-21 (« ok pour M7 en copie jetable ») — personne n'y lancerait la
+    # relecture, et le banc comptait les refus comme des fautes du modèle (sixième relecture à neuf).
+    reasons = [] if TREE else doubts(results)
     review = data.get('claude_review') or {}
     if reasons and (review.get('verdict') != 'apply' or review.get('diff_sha') != diff_digest(diff)):
         raise TaskRefused("[task] REFUS d'appliquer — relecture de Claude requise ("
@@ -330,7 +410,7 @@ def _apply_locked(out_path: Path, data: dict) -> None:
     data['status'] = 'APPLYING'
     out_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
     for path, (_, after) in results.items():
-        (tree_root() / path).write_text(after, encoding='utf-8')
+        write_text(path, after)
         print(f'[task] écrit : {path}')
     data['status'] = 'APPLIED'
     out_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -352,7 +432,12 @@ def main():
     ap.add_argument('--apply', metavar='SORTIE',
                     help="Appliquer une proposition validée (l'assistant y passe par decide_pending, "
                          "après l'accord d'un administrateur)")
-    add_llm_arguments(ap, role='dev')
+    ap.add_argument('--plan', metavar='SORTIE',
+                    help="Ce qu'appliquer ferait maintenant, en JSON (contrôles, doutes, diff) — rien n'est écrit")
+    llm_args = '--apply' not in sys.argv and '--plan' not in sys.argv
+    tools = django_side() if llm_args else None
+    if tools:
+        tools.add_llm_arguments(ap, role='dev')
     ap.add_argument('--dry-run', action='store_true',
                     help='Contexte seulement, AUCUN appel LLM')
     ap.add_argument('--root', metavar='ARBRE',
@@ -363,6 +448,8 @@ def main():
     if args.root:
         global TREE
         TREE = disposable_tree(args.root)
+    if args.plan:
+        return print(json.dumps(plan_output(args.plan), ensure_ascii=False))
     if args.apply:
         return apply_output(args.apply)
     if not args.task:
@@ -381,11 +468,12 @@ def main():
         print(user_msg[:3000])
         return
 
-    model = resolve_model(args.provider, 'dev', args.model)
+    prompt = tools.consigne_role('task')
+    model = tools.resolve_model(args.provider, 'dev', args.model)
     print(f'[task] {args.provider} / {model} | mode {mode} | {", ".join(e["path"] for e in scope)}')
-    keep_alive = local_llm_guard(args.provider, model, force=args.force, wait_max=args.wait_max,
-                                 log=lambda m: print(f'[task] {m}'))
-    raw = call_llm(args.provider, model, PROMPT, user_msg, keep_alive=keep_alive, timeout=900)
+    keep_alive = tools.local_llm_guard(args.provider, model, force=args.force, wait_max=args.wait_max,
+                                       log=lambda m: print(f'[task] {m}'))
+    raw = tools.call_llm(args.provider, model, prompt, user_msg, keep_alive=keep_alive, timeout=900)
     try:
         proposal = extract_json(raw)
     except ValueError as e:
@@ -399,8 +487,8 @@ def main():
             if checks:
                 print(f'[task] contrôles refusent : {checks} — une reprise')
                 proposal, checks, results = reprise_on_checks(
-                    lambda text: call_llm(args.provider, model, PROMPT, text,
-                                          keep_alive=keep_alive, timeout=900),
+                    lambda text: tools.call_llm(args.provider, model, prompt, text,
+                                                keep_alive=keep_alive, timeout=900),
                     user_msg, proposal, checks, scope)
             diff = unified(results)
 
@@ -414,8 +502,8 @@ def main():
     if mode == 'write' and 'raw' not in proposal:
         payload['diff'] = diff
         # Ce que la relecture de Claude devra lever avant d'appliquer (`dev_write_rules.doubts`).
-        payload['doubts'] = doubts(results, diff) if not checks else []
-    out = write_output('task', slug_of(args.task), payload)
+        payload['doubts'] = doubts(results) if not checks else []
+    out = tools.write_output('task', slug_of(args.task), payload)
     print(f'[task] → {out.relative_to(REPO_ROOT)}')
     print(f"[task] verdict : {payload['verdict']}")
     for c in checks:

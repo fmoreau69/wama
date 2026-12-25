@@ -669,6 +669,10 @@ def _read_code(source, code) -> tuple:
                     isinstance(parent, ast.Call) and parent.func is node
                     and node.attr in ('append', 'prepend', 'remove'))):
                 return True, f"modifie {path.rsplit('.', 1)[0]}, hors du fichier (aucune copie ne le rend)"
+            if depth >= 2 and node.attr in ('append', 'prepend', 'remove'):
+                # Rangée (`hook = ….append`) ou passée (`map(….append, …)`), l'accroche ne se lirait plus
+                # (sixième relecture à neuf, 2026-12-25) : rendue au modèle, qui l'appelle en direct.
+                return False, f"manie {path} hors d'un appel direct"
         return None
 
     for node in ast.walk(tree):
@@ -835,6 +839,10 @@ def saved_before(source, removing: str = '') -> tuple:
 
 #: Ce qu'un code qui retire écrit quand il peut atteindre une image (`saved_before`).
 _REACHES_IMAGES = re.compile(r'image|batch_remove|user_', re.I)
+#: Ce qu'un code écrit quand il RÉÉCRIT les pixels d'une image (`img.scale(…)`, `img.pixels = …`,
+#: `foreach_set`) : comme un retrait, il prend une copie neuve après une écriture de la même demande —
+#: sans elle, une peinture faite par un appel précédent puis réduite était perdue (sixième relecture).
+_OVERWRITES_PIXELS = re.compile(r'\.scale\s*\(|\.pixels\b|\.foreach_set\s*\(')
 
 
 def _removes(source, code) -> bool:
@@ -995,7 +1003,8 @@ def call_tool(user, name: str, arguments, approved: bool = False, pictures: list
         # Un retrait ACCORDÉ reprend lui aussi sa copie après une écriture (cinquième relecture à neuf) :
         # le mode auto l'a déjà prise en le lisant (`approval_reasons`), ce cache la rend sans rien refaire.
         code = dict(arguments or {}).get(dict(source.mcp_code_args).get(tool['remote_name']) or '')
-        path, error = saved_before(source, removing=code if _removes(source, code) else '')
+        overwrites = isinstance(code, str) and bool(_OVERWRITES_PIXELS.search(code))
+        path, error = saved_before(source, removing=code if overwrites or _removes(source, code) else '')
         before = {'copy_made_before': path} if path else {'no_copy_made': error}
     if not tool['read_only']:
         _note_state(source)

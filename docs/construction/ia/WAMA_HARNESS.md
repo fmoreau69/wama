@@ -1448,8 +1448,8 @@ aucune migration, aucun changement de contrat de surface.
 > garde de vérification et d'accompagnement systématique de Claude dans les cas de doute »*). La question
 > posée (fermer `assistant_engine.py` et `tool_api.py`) partait d'une lecture fausse du dev léger : un dev
 > BORNÉ. Elle tombe. `NEVER_WRITE` est remplacée par UNE règle, `wama/common/services/dev_write_rules.py` :
-> le GÉNÉRÉ est refusé (migrations, `staticfiles/`, sorties des rôles, `.git`, venvs — une frontière de la
-> route, pas une méfiance) ; le RELU (`REVIEWED` : ce qui pose, porte ou déclare une garde, la doctrine,
+> le GÉNÉRÉ est refusé (migrations, `staticfiles/`, sorties des rôles, `.git`, venvs, `media/`, `AI-models/`
+> — une frontière de la route, pas une méfiance) ; le RELU (`REVIEWED` : ce qui pose, porte ou déclare une garde, la doctrine,
 > le harnais, cette déclaration) et le LIBRE (`WRITABLE`, et tout ce qu'aucun motif ne nomme) se précisent
 > l'un l'autre — le motif le plus précis l'emporte, une égalité va à la relecture (`.claude/**` relu,
 > `.claude/skills/*/SKILL.md` libre : WAMA améliore ses propres procédures). Le DOUTE vient aussi du
@@ -1475,6 +1475,51 @@ aucune migration, aucun changement de contrat de surface.
 > (`scale`, `pixels`) n'en perd plus rien, et seule une image dont la copie échoue fait encore demander un
 > retrait qui peut l'atteindre. `'//note'` reste demandé : `//` est le chemin RELATIF de Blender, il écrit à
 > côté du fichier ouvert — un choix, pas un faux positif.
+> ✅ **Sixième relecture à neuf (même jour, sur `58d945943`), corrigée** — trois bloquants, dix à corriger,
+> confirmés à la ligne :
+> - **Le doute par les noms ne voyait pas la porte des accords** : `assistant_engine.py:3596` importe
+>   `gate as approval_gate` ; retirer l'appel `approval_gate(…)` ne nommait aucun mot listé. Les noms gardés
+>   sont désormais aussi DÉRIVÉS de `REVIEWED` : tout nom qu'un fichier importe d'un module relu, sous son
+>   alias, et le module relu lui-même (`guard_names_of`) — déclarer un fichier relu suffit. `GUARD_NAMES`
+>   gagne les portes nommées hors des fichiers relus (`tool_accessible`, `tool_effect`, `held_args`,
+>   `model_call`, `privacy_gate`…) et les exécutions (`exec`, `eval`, `importlib`, `os.popen`, `sys.modules`) ;
+>   un `_` ne coupe plus un nom (`create_subprocess_exec`), les espaces autour de `=` non plus
+>   (`shell = True`) ; les lignes changées se lisent des textes avant/après, plus du diff (une ligne
+>   retirée `-- confirm` passait pour un en-tête) ; l'en-tête d'un `.md` (`allowed-tools`, `hooks`) est un doute.
+> - **Un module libre chargé par `django.setup()` pouvait remplacer la règle avant qu'elle juge** :
+>   `run_task.py --apply` (et `--plan`) ne charge plus ni Django ni aucun module du dépôt hors de lui-même et
+>   de la règle, chargée seule par son fichier. ⚠ **Ce que la règle ne peut pas** : rendre inoffensif un
+>   fichier Python LIBRE — tout code chargé par WAMA s'exécute avec ses droits, et un détour écrit pour ne
+>   nommer aucune garde n'est vu que par l'administrateur qui lit le diff (rien n'est commité). Elle attrape
+>   l'affaiblissement par MÉGARDE ; faire relire par Claude TOUTE proposition de code exécutable est
+>   l'autre lecture — **décision de Fabien attendue**.
+> - **Ce qui fabrique le verdict n'était pas relu** : `claude_code.py` entre au relu, avec
+>   `program_scripts/**` (exécuté dans Blender comme lecture, sans accord — `c2b99da05`), la confidentialité,
+>   l'accès (`middleware`, `api_keys`, `tool_declarations`), les secrets (`.gitleaks.toml`,
+>   `check_secret_leaks`), l'isolation des tests et les tests-gardes (route d'installation, médias, cache,
+>   langue).
+> - **La relecture porte sur ce qui sera écrit** : `run_task.py --plan` rend contrôles, doutes, diff et
+>   empreinte À CET INSTANT ; `dev_tools` fait relire CE diff (`_task_plan`) — un fichier qui bouge après le
+>   verdict fait relancer la relecture d'elle-même (une impasse avant). Le relecteur est un JUGE : lecture
+>   seule, SANS les outils de WAMA (`mcp=False`, comme l'arbitre d'un concile) ; tâche et diff lui sont
+>   donnés comme DONNÉES, dans une clôture plus longue que tout ce qu'ils portent ; seul compte un verdict
+>   sur la DERNIÈRE ligne, sans condition. Un texte pseudonymisé par la porte de confidentialité est noté
+>   (`pseudonymised`) — l'empreinte reste celle de l'original.
+> - **Le veilleur** ne notifie plus à chaque ronde une attente passagère (écriture de Claude Code en cours,
+>   décision en cours : `retry`) ; le « oui » d'un compte qui n'administre plus s'arrête, dit une fois.
+> - **Une application à la fois par ARBRE**, quelle que soit la proposition (deux propositions sur un même
+>   fichier s'écrasaient) ; un verrou laissé par une application tuée se reprend après 120 s.
+> - **L'arbre jetable du banc (M7)** s'applique sans relecture : décision du 2026-12-21, « les édits s'y
+>   appliquent sans geste humain » — le banc comptait le refus comme une faute du modèle.
+> - **Un fichier en CRLF le reste** (il était réécrit entier en LF, sans que le diff relu le montre).
+> - **Blender** : une accroche rangée ou passée (`hook = bpy.types.X.append`, `map(…append, …)`) est rendue
+>   au modèle ; `use_disk_cache`/`use_external` demandent l'accord ; une réécriture de pixels (`.scale(`,
+>   `.pixels`, `foreach_set`) prend une copie neuve après une écriture de la même demande ; la copie des
+>   pixels est SANS PERTE (PNG, OpenEXR pour une image flottante — elle reprenait le format de l'image, un
+>   JPEG) et numérotée (`Tex.001` et `Tex 001` s'écrasaient) — éprouvé sur un Blender 5.3 séparé : JPEG
+>   repeint, image flottante, noms jumeaux, état de la scène inchangé, pixels relus égaux.
+> - Restés tels quels : `translations` met aussi en doute `pgettext_iface` (faux positif sans gravité) ;
+>   `free_*`/`cachefile_*` ne s'atteignent aujourd'hui que par `bpy.ops`, déjà gardé.
 >
 > ✅ **Même jour — le DEV LÉGER depuis l'assistant** (« jusque-là, l'assistant ne peut que diagnostiquer
 > puis demander à Claude de faire les corrections ») : la proposition du rôle `task` (édits contrôlés,

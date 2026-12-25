@@ -508,6 +508,18 @@ class ExternalProgramsTest(TestCase):
         self.assertEqual(('copy1.blend', 'copy2.blend'),
                          (built['copy_made_before'], removed['copy_made_before']))
 
+    def test_rewriting_pixels_after_a_change_takes_its_own_copy(self):
+        """Sixth fresh review : a painting done by an earlier call of the same request, then shrunk by
+        `img.scale(…)`, was lost — the copy of the request was the one taken before the painting."""
+        self._ask_always()
+        code = mcp_external.tool_name('blender', 'execute_blender_code')
+        shrink = "import bpy\nbpy.data.images['Bois'].scale(8, 8)"
+        with mcp_external.turn_sessions():
+            mcp_external.call_tool(self.admin, code, {'code': HARMLESS}, approved=True)
+            shrunk = mcp_external.call_tool(self.admin, code, {'code': shrink}, approved=True)
+        self.assertEqual(['copy', HARMLESS, 'copy', shrink], self.order)
+        self.assertEqual('copy2.blend', shrunk['copy_made_before'])
+
     def test_a_removal_that_a_copy_does_not_hold_still_asks(self):
         """Fourth fresh review : `simulation_nodes_cache_delete` deletes the bake folders on the disk, which
         a copy of the `.blend` does not hold — it asks, and no copy is taken for it."""
@@ -632,6 +644,10 @@ class ExternalProgramsTest(TestCase):
             'classes_by_name': "import bpy\nt = bpy.types\nt.VIEW3D_HT_header.draw = None",
             'translations': "import bpy\nbpy.app.translations.unregister('wama')",
             'cache_free': "import bpy\nbpy.ops.ptcache.free_bake_all()",
+            # Sixth fresh review : a hook kept in a variable or passed along, and the disk cache switched.
+            'hook_stored': "import bpy\ndef d(self, ctx):\n    pass\nhook = bpy.types.VIEW3D_MT_add.append\nhook(d)",
+            'hook_mapped': "import bpy\ndef d(self, ctx):\n    pass\nlist(map(bpy.types.VIEW3D_MT_add.append, [d]))",
+            'disk_cache': "import bpy\nbpy.context.object.modifiers['Cloth'].point_cache.use_disk_cache = False",
         }
         self.assertEqual([], [k for k, code in risky.items() if not mcp_external.code_risks(blender, code)])
         material = ("import bpy, math\nfrom mathutils import Vector\nm = bpy.data.materials.new('Red')\n"

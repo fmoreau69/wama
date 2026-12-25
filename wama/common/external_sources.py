@@ -556,14 +556,19 @@ bpy.ops.wm.save_as_mainfile(filepath=str(path), copy=True, compress=True)
 if not path.is_file() or not path.stat().st_size:
     raise RuntimeError('the copy was not written')
 result = {'saved': path.name, 'images_beside': [], 'images_not_saved': []}
-for image in bpy.data.images:
-    if image.is_dirty:
-        beside = folder / f'{path.stem}__{bpy.path.clean_name(image.name)}.{image.file_format.lower()}'
-        try:
-            image.save(filepath=str(beside), save_copy=True)
-            result['images_beside'].append(beside.name)
-        except Exception:
-            result['images_not_saved'].append(image.name)
+for index, image in enumerate(i for i in bpy.data.images if i.is_dirty):
+    # Sans perte : OpenEXR pour une image flottante, PNG sinon (le format de l'image, un JPEG, perdrait) ;
+    # un numéro dans le nom (`Tex.001` et `Tex 001` y donnent le même).
+    kept, fmt = image.file_format, ('OPEN_EXR' if image.is_float else 'PNG')
+    beside = folder / f"{path.stem}__{index:02d}_{bpy.path.clean_name(image.name)}.{'exr' if image.is_float else 'png'}"
+    try:
+        image.file_format = fmt
+        image.save(filepath=str(beside), save_copy=True)
+        result['images_beside'].append(beside.name)
+    except Exception:
+        result['images_not_saved'].append(image.name)
+    finally:
+        image.file_format = kept
 copies = sorted(folder.glob('wama_*.blend'))
 today, first, recent = f'wama_{datetime.datetime.now():%Y%m%d}_', {}, time.time() - 3 * 3600
 for copy in copies:
@@ -691,7 +696,8 @@ SOURCES: tuple[ExternalSource, ...] = (
             'preferences', 'addon_*', '*remove*', '*delete*', '*clear*', '*dissolve*', 'unlink', 'join',
             'orphans_purge', 'user_remap', 'pop', '*bake*', '*paste*', 'copybuffer', 'texts',
             'use_module', 'props', 'path', '*preset*', 'ptcache', 'simulation_nodes_cache_*', 'free_*',
-            'cachefile_*', 'new_movie', 'new_sound', 'new_image', 'path_resolve', 'translations'),
+            'cachefile_*', 'use_disk_cache', 'use_external', 'new_movie', 'new_sound', 'new_image',
+            'path_resolve', 'translations'),
         mcp_code_gates=(('bpy.ops', (
             'mesh', 'object', 'transform', 'material', 'curve', 'surface', 'mball', 'font', 'lattice',
             'armature', 'pose', 'constraint', 'uv', 'texture', 'world', 'scene', 'collection',
