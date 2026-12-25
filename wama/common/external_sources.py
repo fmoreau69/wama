@@ -455,6 +455,11 @@ class ExternalSource:
     #: … ceux des noms risqués qu'une copie rend RÉVERSIBLES (retirer un objet) : la copie faite, ils
     #: n'attendent plus l'accord en mode auto ; sans elle, ils l'attendent.
     mcp_code_restorable: tuple = ()
+    #: … les espaces de CLASSES du programme (Blender : `bpy.types`) : y écrire un membre (`VIEW3D_HT_header.draw
+    #: = …`, `bpy.types.Scene.x = …`) ou y accrocher une fonction (`VIEW3D_MT_add.append(f)`) change le
+    #: programme lui-même, HORS du fichier — aucune copie ne le rend : l'accord est demandé (reste de la
+    #: quatrième relecture à neuf, soldé le 2026-12-25). Une classe rangée sous un autre nom ne se lit plus.
+    mcp_code_classes: tuple = ()
     #: Serveur MCP AJOUTÉ par un administrateur (`added_mcp_servers`) : les outils qu'il a validés comme
     #: de simples lectures — `((nom, empreinte), …)`. Tout autre demande l'accord, quoi que le serveur
     #: annonce. None = serveur déclaré ici, lu dans sa source : son annonce vaut, sauf `mcp_ask_first`.
@@ -531,10 +536,12 @@ class ExternalSource:
 #: toutes celles des trois dernières heures (quatrième et cinquième relectures à neuf, 2026-12-25 : une copie
 #: est prise avant chaque retrait qui suit une écriture — une longue demande en prenait plus de vingt, et la
 #: rotation effaçait le point de retour d'avant son premier retrait ; une copie qu'on ne peut effacer ne fait
-#: pas échouer la nouvelle). Une image peinte et non enregistrée n'y est pas : la copie la NOMME, et seul
-#: un code qui retire en pouvant atteindre une image (`.image`, `images`, `batch_remove`, `user_…`) attend
-#: alors l'accord (jusqu'au 2026-12-25 au soir, une texture dessinée par
-#: l'assistant faisait refuser toute copie). Éprouvé sur Blender 5.3 (2026-12-25), 0,1 s.
+#: pas échouer la nouvelle). Une image peinte et non enregistrée n'est pas dans le `.blend` : ses PIXELS sont
+#: copiés à côté (`Image.save(save_copy=True)` — éprouvé le 2026-12-25 sur Blender 5.3 séparé : image
+#: générée et image lue d'un fichier, `is_dirty`, `filepath` et `source` inchangés, pixels relus égaux),
+#: et partent avec leur copie à la rotation. Seule une image dont la copie ÉCHOUE est nommée
+#: (`images_not_saved`) : un code qui retire en pouvant l'atteindre (`.image`, `images`, `batch_remove`,
+#: `user_…`) attend alors l'accord. Éprouvé sur Blender 5.3 (2026-12-25), 0,1 s.
 BLENDER_BACKUP = '''\
 import bpy, datetime, pathlib, time
 folder = pathlib.Path(bpy.utils.user_resource('DATAFILES', path='wama_backups', create=True))
@@ -543,6 +550,15 @@ path = folder / f'wama_{datetime.datetime.now():%Y%m%d_%H%M%S_%f}_{stem}.blend'
 bpy.ops.wm.save_as_mainfile(filepath=str(path), copy=True, compress=True)
 if not path.is_file() or not path.stat().st_size:
     raise RuntimeError('the copy was not written')
+result = {'saved': path.name, 'images_beside': [], 'images_not_saved': []}
+for image in bpy.data.images:
+    if image.is_dirty:
+        beside = folder / f'{path.stem}__{bpy.path.clean_name(image.name)}.{image.file_format.lower()}'
+        try:
+            image.save(filepath=str(beside), save_copy=True)
+            result['images_beside'].append(beside.name)
+        except Exception:
+            result['images_not_saved'].append(image.name)
 copies = sorted(folder.glob('wama_*.blend'))
 today, first, recent = f'wama_{datetime.datetime.now():%Y%m%d}_', {}, time.time() - 3 * 3600
 for copy in copies:
@@ -551,10 +567,11 @@ for copy in copies:
 for old in set(copies[:-20]) - set(first.values()):
     try:
         if old.is_file() and old.stat().st_mtime < recent:
+            for beside in [b for b in folder.iterdir() if b.name.startswith(old.stem + '__')]:
+                beside.unlink()
             old.unlink()
     except OSError:
         pass
-result = {'saved': path.name, 'images_not_saved': [i.name for i in bpy.data.images if i.is_dirty]}
 '''
 
 SOURCES: tuple[ExternalSource, ...] = (
@@ -668,8 +685,8 @@ SOURCES: tuple[ExternalSource, ...] = (
             'driver_namespace', 'expression', 'script', 'run_script', 'as_module', 'utils',
             'preferences', 'addon_*', '*remove*', '*delete*', '*clear*', '*dissolve*', 'unlink', 'join',
             'orphans_purge', 'user_remap', 'pop', '*bake*', '*paste*', 'copybuffer', 'texts',
-            'use_module', 'props', 'path', '*preset*', '*cache*', 'new_movie', 'new_sound', 'new_image',
-            'path_resolve'),
+            'use_module', 'props', 'path', '*preset*', 'ptcache', 'simulation_nodes_cache_*', 'free_*',
+            'cachefile_*', 'new_movie', 'new_sound', 'new_image', 'path_resolve', 'translations'),
         mcp_code_gates=(('bpy.ops', (
             'mesh', 'object', 'transform', 'material', 'curve', 'surface', 'mball', 'font', 'lattice',
             'armature', 'pose', 'constraint', 'uv', 'texture', 'world', 'scene', 'collection',
@@ -680,6 +697,7 @@ SOURCES: tuple[ExternalSource, ...] = (
         # demandes sur trois pour un `.remove` de ce que l'assistant venait de créer.
         mcp_backup=('execute_blender_code', (('code', BLENDER_BACKUP),)),
         mcp_code_restorable=('*remove*', '*delete*', '*clear*', '*dissolve*', 'unlink', 'join', 'pop'),
+        mcp_code_classes=('bpy.types',),
         mcp_note="its interface may be in French or any other language, and node names are translated "
                  "with it: find a shader node by its `type` ('BSDF_PRINCIPLED'), never by its name, and "
                  "raise an error when something is missing instead of skipping it",

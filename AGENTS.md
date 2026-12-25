@@ -1166,7 +1166,11 @@ tant que la fiabilité n'est pas éprouvée sur plus de runs.
 > depuis la supervision ou l'assistant, après son « oui » (`dev_tools.decide_task_output`, qui lance
 > `run_task.py --apply` lui-même : mêmes contrôles refaits). L'assistant mène la boucle — lire le
 > code, proposer, appliquer après accord, lancer les tests ciblés (`dev_run_operation`) — et la
-> consigne le dit (`prompt_skills/assistant-dev.md`). Le commit reste humain.
+> consigne le dit (`prompt_skills/assistant-dev.md`). Le commit reste humain. Ce qu'une proposition
+> ÉCRIT suit une seule règle, sans fichier fermé (même jour : *« le dev léger, c'est du dev qui a besoin de
+> tous les outils »*) : le généré refusé, tout le reste écrit — et ce qui porte une garde, ou un diff qui en
+> nomme une, après le verdict de Claude Code sur ce diff (`common/services/dev_write_rules.py`,
+> `WAMA_HARNESS §9`).
 >
 > Même jour, même décision : le **manifeste `app` de départ** d'une app nouvelle n'est plus
 > « écrit à la main » (`ROUTE §10.5`) — le rôle **`app`** le PROPOSE, la chaîne **`repo_app`**

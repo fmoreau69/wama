@@ -1438,6 +1438,40 @@ aucune migration, aucun changement de contrat de surface.
 > `bpy.data.images['x'].scale(…)` écrase des pixels non enregistrés sans rien retirer (la famille « modifie
 > l'existant ») ; `NEVER_WRITE` reste une liste NOIRE — **décision de Fabien attendue** : lister plutôt ce
 > qu'une proposition du dev léger PEUT écrire.
+> ✅ **Tranché le même jour — deux listes qui s'échangent, et Claude dans les cas de doute** (Fabien : *« Le
+> dev léger, c'est du dev qui a besoin de tous les outils […] élargir progressivement les capacités de WAMA à
+> s'auto-maintenir puis s'auto-améliorer. Pourquoi proposes-tu de restreindre ? […] deux listes dont le
+> contenu pourrait s'échanger […] une règle universelle et qui ne restreint pas trop. On peut ajouter une
+> garde de vérification et d'accompagnement systématique de Claude dans les cas de doute »*). La question
+> posée (fermer `assistant_engine.py` et `tool_api.py`) partait d'une lecture fausse du dev léger : un dev
+> BORNÉ. Elle tombe. `NEVER_WRITE` est remplacée par UNE règle, `wama/common/services/dev_write_rules.py` :
+> le GÉNÉRÉ est refusé (migrations, `staticfiles/`, sorties des rôles, `.git`, venvs — une frontière de la
+> route, pas une méfiance) ; le RELU (`REVIEWED` : ce qui pose, porte ou déclare une garde, la doctrine,
+> le harnais, cette déclaration) et le LIBRE (`WRITABLE`, et tout ce qu'aucun motif ne nomme) se précisent
+> l'un l'autre — le motif le plus précis l'emporte, une égalité va à la relecture (`.claude/**` relu,
+> `.claude/skills/*/SKILL.md` libre : WAMA améliore ses propres procédures). Le DOUTE vient aussi du
+> contenu : une ligne changée qui nomme une garde (`GUARD_NAMES` : `approved`, `confirm`, `is_admin_tier`,
+> `rmtree`, `subprocess`…), où qu'elle soit — c'est ce qui laisse `assistant_engine.py` et `tool_api.py`
+> libres. Une proposition en doute s'applique sur le « oui » de l'administrateur PUIS le verdict de Claude
+> Code, en lecture, sur CE diff (`dev_tools._claude_review`, empreinte du diff contrôlée par
+> `run_task.apply_output`, y compris au terminal) ; le « oui » vaut pour la suite : la ronde du veilleur
+> applique ce que Claude approuve et prévient une fois (`advance_claude_reviews`), ou close la proposition
+> avec sa raison, que le rôle reprend. Échanger une ligne d'une liste à l'autre, c'est écrire ce fichier :
+> relu, donc. Une application à la fois, d'où qu'elle vienne (fichier `.lock` exclusif — le reste « le
+> terminal ne prend pas le verrou » est soldé). Garde : `tests_dev_ai_task_role` (règle, verdict,
+> application sur le verdict de CE diff, relecture puis application sans redemander), huit contre-épreuves.
+> ✅ **Restes Blender soldés (même jour)** : `*cache*` remplacé par les seuls caches du DISQUE (`ptcache`,
+> `simulation_nodes_cache_*`, `free_*`, `cachefile_*`) — `point_cache.frame_end` part seul ; une méthode de
+> `str` qu'un MOTIF atteint (`o.name.removeprefix`) n'est plus un retrait, un nom risqué exact (`join`) le
+> reste (`_TEXT_METHODS`) ; ce qui change le PROGRAMME hors du fichier demande l'accord, jamais rendu par une
+> copie — un membre écrit ou une fonction accrochée à une classe de `bpy.types` (déclaré :
+> `mcp_code_classes`), `bpy.types` ou une de ses classes rangée sous un autre nom (rendu au modèle),
+> `translations` ; et les PIXELS d'une image peinte non enregistrée sont copiés à côté du `.blend`
+> (`Image.save(save_copy=True)`, éprouvé sur un Blender 5.3 séparé, dossier de données redirigé : scène
+> inchangée, pixels relus égaux, la rotation les emporte avec leur copie) — retoucher une image
+> (`scale`, `pixels`) n'en perd plus rien, et seule une image dont la copie échoue fait encore demander un
+> retrait qui peut l'atteindre. `'//note'` reste demandé : `//` est le chemin RELATIF de Blender, il écrit à
+> côté du fichier ouvert — un choix, pas un faux positif.
 >
 > ✅ **Même jour — le DEV LÉGER depuis l'assistant** (« jusque-là, l'assistant ne peut que diagnostiquer
 > puis demander à Claude de faire les corrections ») : la proposition du rôle `task` (édits contrôlés,

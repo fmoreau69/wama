@@ -11,6 +11,8 @@ from pathlib import Path
 
 from django.test import SimpleTestCase
 
+from wama.common.services.dev_write_rules import diff_digest as dev_tools_digest
+
 from wama.common.tests.tests_dev_ai_bridge import _charger as load_dev_ai_module
 
 
@@ -103,35 +105,54 @@ class TaskRoleChecksTest(SimpleTestCase):
         self.assertTrue(any('non montré' in c for c in concerns), concerns)
         self.assertTrue(any("ne s'écrit pas" in c for c in concerns), concerns)
 
-    def test_what_guards_the_loop_is_never_written_by_a_proposal(self):
-        """2026-12-25 (relecture à neuf du dev léger depuis l'assistant) : une proposition acceptée sur
-        son résumé ne réécrit ni qui décide, ni qui accorde, ni ce qui protège les médias, ni les hooks."""
-        guards = ('wama-dev-ai/run_task.py', 'wama/accounts/permissions.py', '.claude/settings.json',
-                  'wama/common/services/pending_actions.py', 'wama/common/services/mcp_external.py',
-                  'wama/common/services/dev_tools.py', 'wama/common/utils/media_guard.py',
-                  'scripts/git-hooks/commit-msg')
-        for path in guards:
+    def test_what_holds_the_guards_is_reviewed_by_claude_the_generated_refused_the_rest_free(self):
+        """Fabien, 2026-12-25 : « le dev léger, c'est du dev qui a besoin de tous les outils […] deux listes
+        dont le contenu pourrait s'échanger […] une règle universelle et qui ne restreint pas trop […] une
+        garde de vérification et d'accompagnement systématique de Claude dans les cas de doute ». The
+        blacklist `NEVER_WRITE` (five extensions in a day, one per fresh review) gives way to ONE rule,
+        `dev_write_rules` : what holds a guard is written after Claude's review, nothing is closed."""
+        from wama.common.services import dev_write_rules as rules
+        reviewed = ('wama-dev-ai/run_task.py', 'wama/accounts/permissions.py', '.claude/settings.json',
+                    'wama/common/services/pending_actions.py', 'wama/common/services/mcp_external.py',
+                    'wama/common/services/dev_tools.py', 'wama/common/utils/media_guard.py',
+                    'scripts/git-hooks/commit-msg', 'wama/common/external_sources.py', 'wama/assistant/params.py',
+                    'wama/settings.py', 'WAMA/Settings.py', 'wama-dev-ai/role_utils.py',
+                    'wama/common/manifests/codegen/source_safety.py', 'wama/common/services/development_models.py',
+                    'wama/accounts/limits.py', 'wama/common/services/mcp_client.py',
+                    'wama/common/services/mcp_server.py', 'wama/common/services/backend_proposals.py',
+                    'wama/common/supervision_builtin.py', 'wama/common/prompt_skills/assistant-dev.md',
+                    'wama/common/tests/tests_mcp_client.py', 'wama/common/tests/tests_dev_ai_task_role.py',
+                    'wama/common/apps.py', 'wama/common/runners.py', 'wama/accounts/models.py', 'wama/__init__.py',
+                    'wama/common/services/__init__.py', 'wama/accounts/__init__.py', 'AGENTS.md',
+                    'patches/apply_patches.py', 'wama/common/services/dev_write_rules.py',
+                    '.claude/skills/commit-partiel/stage_by_oldlines.py')
+        for path in reviewed:
             with self.subTest(path=path):
-                self.assertTrue(any(p.search(path) for p in self.task.NEVER_WRITE), path)
-        guards += ('wama/common/external_sources.py', 'wama/assistant/params.py', 'wama/settings.py',
-                   'wama-dev-ai/role_utils.py', 'WAMA/Settings.py',
-                   # Third fresh review : what the guard DEPENDS on (`_chain`, the floor, its thresholds).
-                   'wama/common/manifests/codegen/source_safety.py',
-                   'wama/common/services/development_models.py', 'wama/accounts/limits.py',
-                   # Fourth fresh review : what MAKES what the guard reads, and the tests that hold it.
-                   'wama/common/services/mcp_client.py', 'wama/common/services/mcp_server.py',
-                   'wama/common/services/backend_proposals.py', 'wama/common/supervision_builtin.py',
-                   'wama/common/prompt_skills/assistant-dev.md', 'wama/common/tests/tests_mcp_client.py',
-                   'wama/common/tests/tests_dev_ai_task_role.py',
-                   # Fifth fresh review : what SETS or HOLDS the guard, and the doctrine.
-                   'wama/common/apps.py', 'wama/common/runners.py', 'wama/accounts/models.py',
-                   'wama/__init__.py', 'wama/common/services/__init__.py', 'wama/accounts/__init__.py',
-                   'AGENTS.md')
-        for path in guards:
+                self.assertEqual('reviewed', rules.rule_for(path))
+        for path in ('wama/common/migrations/0001_initial.py', 'staticfiles/common/js/x.js',
+                     'wama-dev-ai/outputs/task_x.json', 'venv_linux/lib/x.py'):
             with self.subTest(path=path):
-                self.assertTrue(self.task.guarded(self.task.NEVER_WRITE, path), path)
-        # Contre-épreuve : un module voisin s'écrit.
-        self.assertFalse(self.task.guarded(self.task.NEVER_WRITE, 'wama/common/services/tool_trace.py'))
+                self.assertEqual('generated', rules.rule_for(path))
+        # What the assistant's actions pass through stays free : the doubt comes from what a diff NAMES.
+        for path in ('wama/common/services/tool_trace.py', 'wama/common/services/assistant_engine.py',
+                     'wama/tool_api.py', 'docs/construction/ia/WAMA_HARNESS.md', 'wama/common/prompt_skills/x.md',
+                     # The two lists refine each other : a skill's text leaves `.claude/**` by name.
+                     '.claude/skills/commit-partiel/SKILL.md'):
+            with self.subTest(path=path):
+                self.assertEqual('writable', rules.rule_for(path))
+        free = ' x = 1\n-y = 2\n+y = 3\n'
+        self.assertEqual([], rules.doubts(['wama/tool_api.py'], free))
+        named = ' def f(confirm):\n-    return run(approved=False)\n+    return run(approved=True)\n'
+        self.assertEqual(['une ligne changée nomme approved'], rules.doubts(['wama/tool_api.py'], named),
+                         'a context line naming a guard (confirm) is no doubt ; a changed one is')
+        self.assertEqual(["wama/settings.py est relu avant d'être écrit"], rules.doubts(['wama/settings.py'], free))
+
+    def test_claude_s_verdict_is_its_last_line(self):
+        from wama.common.services.dev_write_rules import read_verdict
+        self.assertEqual(('apply', ''), read_verdict('Lu, rien ne casse.\nVERDICT: APPLIQUER'))
+        self.assertEqual(('refuse', "retire l'accord du retrait"),
+                         read_verdict("**VERDICT : APPLIQUER** d'abord ?\nNon.\n**VERDICT: REFUSER** — retire l'accord du retrait"))
+        self.assertEqual((None, ''), read_verdict("je l'appliquerais volontiers"))
 
     def test_a_guarded_file_named_by_a_detour_is_judged_by_its_real_path(self):
         """Second fresh review, 2026-12-25 : `pkg//migrations/x.py`, `pkg/./…`, `pkg/../pkg/…` named the
@@ -148,13 +169,13 @@ class TaskRoleChecksTest(SimpleTestCase):
                 self.assertTrue(any("ne s'écrit pas" in c for c in concerns), concerns)
         # Third fresh review : `migrations/` is not anchored, so the detour above was refused even on the
         # raw text — an ANCHORED guard (`^wama/settings\.py$`) is the one the raw text passed.
+        # Since the two lists (2026-12-25), an anchored path is REVIEWED : judged on its canonical path.
+        from wama.common.services.dev_write_rules import rule_for
         (self.root / 'wama').mkdir()
         (self.root / 'wama' / 'settings.py').write_text('DEBUG = False\n', encoding='utf-8')
-        self.assertFalse(self.task.guarded(self.task.NEVER_WRITE, 'wama//settings.py'), 'the raw text passes')
+        self.assertEqual('writable', rule_for('wama//settings.py'), 'the raw text passes')
         scope = self.task.parse_scope('wama//settings.py')
-        concerns, _ = self.task.check_edits(
-            {'edits': [{'path': 'wama/settings.py', 'old': 'DEBUG = False', 'new': 'DEBUG = True'}]}, scope)
-        self.assertTrue(any("ne s'écrit pas" in c for c in concerns), concerns)
+        self.assertEqual(['reviewed'], [rule_for(e['path']) for e in scope])
 
     def test_one_file_named_twice_keeps_one_spelling(self):
         """Third fresh review, 2026-12-25 : under WSL the case is not folded — `PKG/mod.py` and `pkg/mod.py`
@@ -230,6 +251,34 @@ class TaskRoleChecksTest(SimpleTestCase):
         self.assertEqual('APPLIED', json.loads(out.read_text())['status'])
         with self.assertRaises(self.task.TaskRefused):
             self.task.apply_output(str(out))
+
+    def test_a_proposal_in_doubt_applies_only_on_claude_s_verdict_for_this_very_diff(self):
+        """2026-12-25 : a reviewed file (or a changed line naming a guard) is written on Claude's
+        « APPLIQUER » — given for the diff applied : files that moved since are reviewed again. The
+        terminal command holds to it too, and one application runs at a time, wherever it comes from."""
+        from wama.common.services.dev_write_rules import diff_digest
+        out = self._proposal_file()
+        data = json.loads(out.read_text())
+        data['proposal']['edits'][0]['new'] = '    return sum(values, approved=True)'
+        out.write_text(json.dumps(data), encoding='utf-8')
+        with self.assertRaisesRegex(self.task.TaskRefused, 'relecture de Claude requise.*nomme approved'):
+            self.task.apply_output(str(out))
+        _, results = self.task.check_edits(data['proposal'], self._scope())
+        diff = self.task.unified(results)
+        out.write_text(json.dumps({**data, 'claude_review': {'verdict': 'apply', 'diff_sha': diff_digest(diff + ' ')}}),
+                       encoding='utf-8')
+        with self.assertRaisesRegex(self.task.TaskRefused, 'le diff a changé'):
+            self.task.apply_output(str(out))
+        out.write_text(json.dumps({**data, 'claude_review': {'verdict': 'apply', 'diff_sha': diff_digest(diff)}}),
+                       encoding='utf-8')
+        lock = out.with_name(out.name + '.lock')
+        lock.write_text('')
+        with self.assertRaisesRegex(self.task.TaskRefused, 'déjà en cours'):
+            self.task.apply_output(str(out))
+        lock.unlink()
+        self.task.apply_output(str(out))
+        self.assertIn('approved=True', (self.root / 'pkg' / 'mod.py').read_text())
+        self.assertFalse(lock.exists(), 'the lock is given back')
 
     def test_a_disposable_tree_is_a_registered_worktree_never_the_repository(self):
         """`--root` (2026-12-21, mesure interne du code M7, « ok pour M7 en copie jetable ») : the
@@ -347,6 +396,76 @@ class TaskRoleOnTheDevSurfaceTest(SimpleTestCase):
         write()
         self.assertTrue(dev_tools.decide_task_output(admin, out.name, False)['done'])
         self.assertEqual(('REJECTED', 'adm'), tuple(json.loads(out.read_text())[k] for k in ('status', 'rejected_by')))
+
+    def test_a_proposal_in_doubt_is_reviewed_by_claude_then_applied_or_closed_without_asking_again(self):
+        """Fabien, 2026-12-25 : « une garde de vérification et d'accompagnement systématique de Claude dans
+        les cas de doute ». The administrator's « oui » launches Claude Code in READ, then stands : on
+        « APPLIQUER » WAMA applies by itself (the watcher's round) and notifies once ; on « REFUSER » the
+        proposal is closed with Claude's reason. Without doubt, nothing changes."""
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from wama.common.services import dev_tools
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        jobs = folder / 'jobs'
+        jobs.mkdir()
+        out = folder / 'task_guard_2026-12-25_12-00.json'
+        diff = '--- a/wama/settings.py\n+++ b/wama/settings.py\n-DEBUG = False\n+DEBUG = True\n'
+
+        def write(**data):
+            out.write_text(json.dumps({'role': 'task', 'mode': 'write', 'status': 'PENDING_HUMAN_VALIDATION',
+                                       'task': 'active le débogage', 'diff': diff,
+                                       'proposal': {'edits': [{'path': 'wama/settings.py'}]}, **data}),
+                           encoding='utf-8')
+        admin = mock.Mock(username='adm')
+        self.enterContext(mock.patch('wama.common.services.backend_proposals.outputs_dir', return_value=folder))
+        self.enterContext(mock.patch.object(dev_tools, 'jobs_dir', return_value=jobs))
+        self.enterContext(mock.patch('wama.accounts.permissions.is_admin_tier', return_value=True))
+        self.enterContext(mock.patch.object(dev_tools, 'running_write_job', return_value=None))
+        run = self.enterContext(mock.patch.object(dev_tools.subprocess, 'run', return_value=mock.Mock(
+            returncode=0, stderr='', stdout='[task] écrit : wama/settings.py')))
+        asked = self.enterContext(mock.patch.object(dev_tools, 'dev_claude_code',
+                                                    return_value={'job_id': '20261225-120000-abcdef'}))
+        state = {'status': 'running'}
+        self.enterContext(mock.patch.object(dev_tools, 'job_state', side_effect=lambda *a, **k: dict(state)))
+        (jobs / '20261225-120000-abcdef.json').write_text('{}', encoding='utf-8')
+        write()
+        self.assertIn('relu avant', dev_tools.task_output_plan(json.loads(out.read_text()))['summary'])
+        started = dev_tools.decide_task_output(admin, out.name, True)
+        self.assertEqual((False, 'started'), (started['done'], started['review']))
+        self.assertFalse(asked.call_args.kwargs['write'], 'Claude reads, it writes nothing')
+        self.assertIn('VERDICT: APPLIQUER', asked.call_args.args[1])
+        self.assertIn('+DEBUG = True', asked.call_args.args[1])
+        self.assertEqual('running', dev_tools.decide_task_output(admin, out.name, True)['review'])
+        self.assertEqual(0, dev_tools.advance_claude_reviews(), 'nothing moves while Claude reads')
+        run.assert_not_called()
+        asked.assert_called_once()
+        # Claude approves : the watcher applies by itself, says it once, and holds back the job's own notice.
+        state.update(status='done', response='Rien ne casse.\nVERDICT: APPLIQUER')
+        user_model = self.enterContext(mock.patch('django.contrib.auth.get_user_model'))
+        user_model.return_value.objects.filter.return_value.first.return_value = admin
+        notify = self.enterContext(mock.patch('wama.common.utils.notifications.notify_in_app', return_value=1))
+        self.assertEqual(1, dev_tools.advance_claude_reviews())
+        self.assertEqual(['--apply', str(out)], run.call_args.args[0][-2:])
+        self.assertIn('appliquée', notify.call_args.args[2])
+        self.assertTrue(json.loads((jobs / '20261225-120000-abcdef.json').read_text())['notified'])
+        self.assertEqual('apply', json.loads(out.read_text())['claude_review']['verdict'])
+        # Claude refuses : closed with its reason, nothing run.
+        run.reset_mock()
+        write(claude_review={'job': '20261225-120000-abcdef', 'diff_sha': dev_tools_digest(diff)})
+        state.update(response="VERDICT: REFUSER — DEBUG ne s'active pas en service")
+        refused = dev_tools.decide_task_output(admin, out.name, True)
+        self.assertIn("DEBUG ne s'active pas", refused['reason'])
+        self.assertEqual(('REJECTED', 'claude'), tuple(json.loads(out.read_text())[k] for k in ('status', 'rejected_by')))
+        run.assert_not_called()
+        # No doubt : applied on the « oui » alone, Claude not asked.
+        asked.reset_mock()
+        out.write_text(json.dumps({'role': 'task', 'mode': 'write', 'status': 'PENDING_HUMAN_VALIDATION',
+                                   'diff': '-a = 1\n+a = 2\n', 'proposal': {'edits': [{'path': 'wama/x.py'}]}}),
+                       encoding='utf-8')
+        self.assertTrue(dev_tools.decide_task_output(admin, out.name, True)['done'])
+        asked.assert_not_called()
 
     def test_one_decision_at_a_time_and_none_while_claude_code_writes(self):
         """2026-12-25 (relecture à neuf) : two « Appliquer » close together (supervision + assistant)

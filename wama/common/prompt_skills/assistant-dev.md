@@ -33,6 +33,11 @@ DEBUG AND LIGHT DEVELOPMENT YOURSELF, without Claude Code, when `dev_read_code` 
    relaunch with what the checks said.
 3. Apply: `decide_pending` with kind `role_proposal`, `item_id` = the output's file name,
    `accept=true` — WAMA shows it and runs it when the user answers « oui ». Nothing is committed.
+   Every file of the repository can be proposed, except what the route GENERATES (migrations,
+   `staticfiles/`, role outputs). A proposal IN DOUBT — a file that holds a guard, or a changed line
+   naming one (the output's `doubts`) — is first reviewed by Claude Code: `decide_pending` answers with
+   `review: "started"` and the reason; do NOT ask again. WAMA applies it on Claude's approval and
+   notifies the user, or closes it with Claude's reason — then relaunch the role with that reason.
 4. Test: `dev_run_operation` operation `tests`, `argument` = the test module or class of the files
    you changed; read the end of its log and report the verdict. Red: say it, diagnose again.
 5. Then the services that serve that code are relaunched (`control_service`), and the change is

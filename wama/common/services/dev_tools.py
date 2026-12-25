@@ -549,7 +549,8 @@ def start_job_watcher() -> None:
     def watch():
         while True:
             try:
-                for gesture in (notify_finished_jobs, advance_model_routes):
+                # Les relectures de Claude D'ABORD : elles retiennent la notification de leur tâche.
+                for gesture in (advance_claude_reviews, notify_finished_jobs, advance_model_routes):
                     try:
                         gesture()
                     except Exception:
@@ -645,13 +646,24 @@ def task_output_plan(data: dict) -> dict:
         # vise pas le dépôt : rien à décider ici, la commande la refuserait (revérification 2026-12-21).
         return {'applicable': False, 'app': '', 'title': 'Tâche de développement (arbre jetable)',
                 'summary': '', 'reason': "proposée dans un arbre jetable de la mesure du code, pas pour le dépôt"}
+    reviewed = _review_reasons(data)
     return {'applicable': True, 'reason': '', 'app': '',
             'title': 'Tâche de développement' + (f" : {asked[:110]}" if asked else ''),
             'summary': ((f"applique {len(edits)} modification(s) proposée(s) à "
                          f"{', '.join(paths) or 'ses fichiers'}" if edits or paths
                          else 'applique les modifications proposées')
                         + (f" — {proposal['summary']}" if proposal.get('summary') else '')
+                        + (f" ; Claude la relit d'abord ({'; '.join(reviewed)})" if reviewed else '')
                         + ' ; contrôles refaits sur le fichier du moment, rien n\'est commité')}
+
+
+def _review_reasons(data: dict) -> list:
+    """Pourquoi la proposition `data` du rôle `task` se relit par Claude avant d'être appliquée
+    (`dev_write_rules.doubts` : un fichier relu, une ligne qui nomme une garde) — `[]` sinon."""
+    from wama.common.services.dev_write_rules import doubts
+    proposal = data.get('proposal') if isinstance(data.get('proposal'), dict) else {}
+    paths = [str(e['path']) for e in proposal.get('edits') or [] if isinstance(e, dict) and e.get('path')]
+    return doubts(paths, str(data.get('diff') or ''))
 
 
 #: Le temps laissé à `run_task.py --apply` (contrôles refaits, fichiers écrits) : il n'appelle aucun modèle,
@@ -706,6 +718,8 @@ def _decide_task_output(user, out_file: Path, accept: bool) -> dict:
     if running := running_write_job():
         return {'done': False, 'reason': f"une tâche Claude Code écrit dans le dépôt ({running.get('id')}) : "
                                          "deux écritures se croiseraient — appliquer après sa fin"}
+    if (waiting := _claude_review(user, out_file, data)) is not None:
+        return waiting
     try:
         run = subprocess.run([sys.executable, str(base_dir() / 'wama-dev-ai' / 'run_task.py'),
                               '--apply', str(out_file)], cwd=str(base_dir()), capture_output=True,
@@ -738,6 +752,109 @@ def _decide_task_output(user, out_file: Path, accept: bool) -> dict:
     return {'done': True, 'written': written,
             'note': ("rien n'est commité : relancer les tests du périmètre (et le service qui sert "
                      "ce code) avant de le garder")}
+
+
+def _claude_review(user, out_file: Path, data: dict):
+    """La relecture de Claude d'une proposition en DOUTE (`dev_write_rules`, décision de Fabien du
+    2026-12-25 : « une garde de vérification et d'accompagnement systématique de Claude dans les cas
+    de doute »). None : rien à relire, ou Claude a approuvé CE diff — l'application suit. Sinon ce que
+    le geste rend : la relecture lancée (Claude Code en LECTURE, `dev_claude_code`), encore en cours,
+    ou son refus, raison comprise — la proposition est alors close, le rôle se relance avec elle.
+
+    Le « oui » de l'administrateur VAUT pour la suite : à la fin de la relecture, WAMA applique de
+    lui-même ce que Claude approuve (`advance_claude_reviews`, la ronde du veilleur)."""
+    from wama.common.services import dev_write_rules as rules
+    reasons = _review_reasons(data)
+    if not reasons:
+        return None
+    diff = str(data.get('diff') or '')
+    digest, review = rules.diff_digest(diff), dict(data.get('claude_review') or {})
+    if review.get('diff_sha') == digest and review.get('verdict') == 'apply':
+        return None
+
+    def save():
+        out_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+    if review.get('job') and review.get('diff_sha') == digest and not review.get('verdict'):
+        try:
+            state = job_state(review['job'])
+        except DevToolError:
+            state = {'status': 'interrupted'}
+        if state['status'] == 'running':
+            return {'done': False, 'review': 'running', 'review_job': review['job'],
+                    'reason': "Claude relit encore la proposition ; WAMA l'appliquera de lui-même s'il "
+                              "l'approuve, ou dira pourquoi il la refuse"}
+        verdict, why = rules.read_verdict(state.get('response') or '') if state['status'] == 'done' else (None, '')
+        if verdict == 'apply':
+            data['claude_review'] = {**review, 'verdict': 'apply', 'reason': why}
+            save()
+            return None
+        if verdict == 'refuse':
+            data.update(status='REJECTED', rejected_by='claude',
+                        claude_review={**review, 'verdict': 'refuse', 'reason': why})
+            save()
+            return {'done': False, 'review': 'refused', 'review_job': review['job'],
+                    'reason': (f"Claude refuse de l'appliquer : {why or 'sans raison dite'} — la proposition "
+                               "est close ; relancer le rôle `task` avec cette raison")}
+        # Une relecture sans verdict lisible (échec, interruption) n'est pas un accord : la suivante se
+        # relance au prochain « Appliquer ».
+        data['claude_review'] = {**review, 'job': None, 'last_job': review['job'],
+                                 'last_state': state['status']}
+        save()
+        return {'done': False, 'review': 'unread', 'review_job': review['job'],
+                'reason': (f"la relecture de Claude ({review['job']}, {state['status']}) n'a pas rendu de "
+                           "verdict : redemander « Appliquer » la relance")}
+    asked = rules.review_request(str(data.get('task') or ''), f'{OUTPUTS_PATH}{out_file.name}', reasons, diff)
+    started = dev_claude_code(user, asked, write=False)
+    if 'job_id' not in started:
+        return {'done': False, 'reason': ("relecture de Claude impossible : "
+                                          f"{started.get('error') or started.get('detail') or started} — "
+                                          "ce changement se fait alors par une session de développement")}
+    data['claude_review'] = {'job': started['job_id'], 'diff_sha': digest, 'doubts': reasons,
+                             'asked_by': getattr(user, 'username', '') or None}
+    save()
+    return {'done': False, 'review': 'started', 'review_job': started['job_id'],
+            'reason': ("Claude relit la proposition avant de l'appliquer (" + '; '.join(reasons) + "). WAMA "
+                       "l'applique dès qu'il l'approuve, ou dit pourquoi il la refuse — rien à redemander")}
+
+
+def advance_claude_reviews() -> int:
+    """La ronde du veilleur : une relecture de Claude TERMINÉE fait avancer sa proposition — appliquée
+    si Claude l'approuve (le « oui » de l'administrateur a été donné), close avec sa raison s'il la
+    refuse —, et l'administrateur en est prévenu par UNE notification (celle de la tâche de relecture
+    est retenue : elle dirait la même fin). Rend le nombre de propositions avancées."""
+    from django.contrib.auth import get_user_model
+
+    from wama.common.services.backend_proposals import outputs_dir
+    from wama.common.utils.notifications import DEV_JOB_APP, DEV_JOB_TYPE, notify_in_app
+    moved = 0
+    for out_file in outputs_dir().glob('task_*.json'):
+        try:
+            data = json.loads(out_file.read_text(encoding='utf-8'))
+            review = data.get('claude_review') or {}
+            if data.get('status') != 'PENDING_HUMAN_VALIDATION' or not review.get('job') or review.get('verdict'):
+                continue
+            if job_state(review['job'], with_log=False)['status'] == 'running':
+                continue
+            user = get_user_model().objects.filter(username=review.get('asked_by') or '').first()
+            if user is None:
+                continue
+            meta = jobs_dir() / f"{review['job']}.json"
+            card = json.loads(meta.read_text(encoding='utf-8'))
+            card['notified'] = True
+            meta.write_text(json.dumps(card, ensure_ascii=False, indent=1), encoding='utf-8')
+            result = decide_task_output(user, out_file.name, True)
+            done = bool(result.get('done'))
+            title = ("Proposition de code relue par Claude et appliquée" if done else
+                     "Proposition de code relue par Claude : non appliquée")
+            body = (f"{out_file.name} — fichiers écrits : {', '.join(result.get('written') or [])}. "
+                    f"{result.get('note', '')}" if done else f"{out_file.name} — {result.get('reason', '')}")
+            notify_in_app([user], 'job_done' if done else 'job_failed', title, body=body[:1500],
+                          url=job_open_url([]), app=DEV_JOB_APP, object_type=DEV_JOB_TYPE,
+                          object_id=review['job'])
+            moved += 1
+        except Exception:
+            logger.exception("[dev_tools] relecture de Claude non suivie : %s", out_file.name)
+    return moved
 
 
 #: Les rôles lancés sur UN modèle du catalogue (`args.catalog`).

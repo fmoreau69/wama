@@ -64,45 +64,13 @@ NEVER_READ = (re.compile(r'(^|/)\.env'), re.compile(r'(^|/)\.git/'), re.compile(
               re.compile(r'^AI-models/'), re.compile(r'^media/'),
               re.compile(r'\.(pem|key|p12|pfx|sqlite3|db)$'),
               re.compile(r'(^|/)(secrets?|credentials?)[^/]*$', re.I))
-#: Lisible, jamais ÉCRIT par une proposition : une migration se génère, `staticfiles/` est une
-#: COPIE servie (on corrige la source), les sorties des rôles ne s'éditent pas.
-#: Ni ce qui GARDE la boucle elle-même (2026-12-25, relecture à neuf du dev léger depuis l'assistant :
-#: une proposition acceptée sur son résumé ne réécrit pas qui décide, qui accorde, ce qui protège les
-#: médias, ni les hooks de l'agent et de git) — ceux-là se changent par une session de développement.
-NEVER_WRITE = (re.compile(r'(^|/)migrations/'), re.compile(r'^staticfiles/'),
-               re.compile(r'^wama-dev-ai/outputs/'), re.compile(r'^patches/'),
-               re.compile(r'^wama-dev-ai/run_task\.py$'), re.compile(r'^\.claude/'), re.compile(r'^\.git/'),
-               re.compile(r'^scripts/git-hooks/'), re.compile(r'^wama/accounts/permissions\.py$'),
-               re.compile(r'^wama/common/services/(pending_actions|mcp_external|dev_tools)\.py$'),
-               re.compile(r'^wama/common/utils/media_guard\.py$'),
-               # … ni ce qui DÉCLARE la garde (seconde relecture à neuf, même jour) : les noms risqués et
-               # espaces d'un programme, le réglage « Accords », le plancher de développement, les rôles.
-               re.compile(r'^wama/common/external_sources\.py$'), re.compile(r'^wama/assistant/params\.py$'),
-               re.compile(r'^wama/settings\.py$'), re.compile(r'^wama-dev-ai/role_utils\.py$'),
-               # … ni ce dont la garde DÉPEND (troisième relecture à neuf, même jour) : la lecture des
-               # chaînes d'attributs qu'emprunte `code_risks`, le plancher et la déclaration du
-               # développement, le registre des seuils qui les règle.
-               re.compile(r'^wama/common/manifests/codegen/source_safety\.py$'),
-               re.compile(r'^wama/common/services/development_models\.py$'),
-               re.compile(r'^wama/accounts/limits\.py$'),
-               # … ni ce qui fabrique ce qu'elle lit (quatrième relecture à neuf, même jour) : le résultat
-               # d'un serveur (`mcp_client.result_dict`, d'où vient la copie qui rend un retrait
-               # réversible), le serveur MCP, le dossier où une proposition se lit et sa file
-               # (`backend_proposals`, `supervision_builtin`), la consigne du dev léger, et les tests qui
-               # tiennent la garde. ⚠ `assistant_engine.py` et `tool_api.py` passent toutes leurs actions
-               # par la garde mais restent écrivables : décision de Fabien attendue (`WAMA_HARNESS §9`).
-               re.compile(r'^wama/common/services/(mcp_client|mcp_server|backend_proposals)\.py$'),
-               re.compile(r'^wama/common/supervision_builtin\.py$'),
-               re.compile(r'^wama/common/prompt_skills/assistant-dev\.md$'),
-               re.compile(r'^wama/common/tests/tests_(mcp_client|dev_ai_task_role)\.py$'),
-               # … ni ce qui POSE ou PORTE la garde (cinquième relecture à neuf, même jour) : l'app qui
-               # installe `media_guard`, le lanceur de tests qui isole `media/`, le niveau d'un compte
-               # (`account_tier`, que lit `is_admin_tier`), les `__init__` qui s'exécutent avant les
-               # modules gardés, et la doctrine. ⚠ Une liste NOIRE : la liste blanche de ce qu'une
-               # proposition PEUT écrire est une décision de Fabien (`WAMA_HARNESS §9`).
-               re.compile(r'^wama/common/(apps|runners)\.py$'), re.compile(r'^wama/accounts/models\.py$'),
-               re.compile(r'^wama/(common/(services/|utils/)?|accounts/)?__init__\.py$'),
-               re.compile(r'^(AGENTS|CLAUDE)\.md$'))
+#: Ce qu'une proposition ÉCRIT se décide par UNE règle, déclarée à part (décision de Fabien,
+#: 2026-12-25, `wama/common/services/dev_write_rules.py`) : le GÉNÉRÉ est refusé (migrations,
+#: `staticfiles/`, sorties des rôles — la route le produit), le RELU s'écrit après la relecture de
+#: Claude, le reste est LIBRE. Elle remplace la liste noire `NEVER_WRITE`, qui fermait au dev depuis
+#: l'assistant ce qu'il devait pouvoir corriger (cinq extensions en un jour, une par relecture à neuf).
+from wama.common.services.dev_write_rules import diff_digest, doubts, rule_for  # noqa: E402
+
 
 def guarded(patterns: tuple, rel: str) -> bool:
     """`rel` tombe-t-il sous une garde — casse ignorée : le disque du dépôt (`/mnt/d`, NTFS) ne la
@@ -253,8 +221,9 @@ def check_edits(proposal: dict, scope: list) -> tuple:
         if path not in shown:
             concerns.append(f"édit {i} : fichier non montré {path!r}")
             continue
-        if guarded(NEVER_WRITE, path):
-            concerns.append(f"édit {i} : {path} ne s'écrit pas par proposition")
+        if rule_for(path) == 'generated':
+            concerns.append(f"édit {i} : {path} est généré — il ne s'écrit pas par proposition, la route "
+                            "le produit (une migration se génère, `staticfiles/` se recopie de la source)")
             continue
         if new is None or old == '':
             concerns.append(f"édit {i} : `old` vide ou `new` absent")
@@ -323,10 +292,38 @@ def apply_output(output: str) -> None:
     made_in = Path(data['root']).resolve() if data.get('root') else REPO_ROOT.resolve()
     if made_in != tree_root().resolve():
         raise TaskRefused(f"[task] REFUS : proposée pour l'arbre {str(made_in)!r}, pas pour celui-ci")
+    # UNE application à la fois, d'où qu'elle vienne — la supervision, l'assistant ou ce terminal :
+    # le verrou de `dev_tools.decide_task_output` ne voyait pas une commande lancée à la main
+    # (quatrième relecture à neuf, 2026-12-25). Un fichier créé en exclusif, retiré à la fin.
+    lock = out_path.with_name(out_path.name + '.lock')
+    try:
+        os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except FileExistsError:
+        raise TaskRefused(f"[task] REFUS : une application de {out_path.name} est déjà en cours")
+    try:
+        _apply_locked(out_path, data)
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+def _apply_locked(out_path: Path, data: dict) -> None:
+    """`apply_output`, son verrou pris."""
+    data = json.loads(out_path.read_text(encoding='utf-8'))      # relue sous le verrou
+    if data.get('status') != 'PENDING_HUMAN_VALIDATION':
+        raise TaskRefused(f"[task] REFUS : statut {data.get('status')!r} (déjà appliquée ?)")
     scope = parse_scope(','.join(e['path'] for e in data['files']))
     concerns, results = check_edits(data['proposal'], scope)
     if concerns:
         raise TaskRefused("[task] REFUS d'appliquer — contrôles refaits :\n  " + '\n  '.join(concerns))
+    # Un doute (un fichier relu, une ligne qui nomme une garde) s'applique sur le verdict de Claude,
+    # rendu pour CE diff-là : les fichiers ont pu bouger depuis sa relecture (`dev_write_rules`).
+    diff = unified(results)
+    reasons = doubts(results, diff)
+    review = data.get('claude_review') or {}
+    if reasons and (review.get('verdict') != 'apply' or review.get('diff_sha') != diff_digest(diff)):
+        raise TaskRefused("[task] REFUS d'appliquer — relecture de Claude requise ("
+                          + '; '.join(reasons) + ") : `dev_tools.decide_task_output` la lance"
+                          + (" — le diff a changé depuis sa relecture" if review.get('verdict') == 'apply' else ''))
     # Marquée AVANT la première écriture : une application coupée en route (délai, plantage, processus
     # tué) laisse `APPLYING`, que rien ne rejoue — une insertion passerait deux fois (troisième
     # relecture à neuf, 2026-12-25 ; seul le délai dépassé la fermait).
@@ -416,6 +413,8 @@ def main():
                **({'root': str(TREE)} if TREE else {})}
     if mode == 'write' and 'raw' not in proposal:
         payload['diff'] = diff
+        # Ce que la relecture de Claude devra lever avant d'appliquer (`dev_write_rules.doubts`).
+        payload['doubts'] = doubts(results, diff) if not checks else []
     out = write_output('task', slug_of(args.task), payload)
     print(f'[task] → {out.relative_to(REPO_ROOT)}')
     print(f"[task] verdict : {payload['verdict']}")

@@ -1884,11 +1884,11 @@ Distance d'une sortie texte à sa RÉFÉRENCE (port `reference_result`) : substi
 
 ### Outils de DÉVELOPPEMENT (surface MCP « wama-dev »)
 
-Rôles wama-dev-ai (librarian, model, scout, integrator, codegen) et bac à sable d'apps, exposés à un client MCP. ⚠ JAMAIS chargé dans le process de PRODUCTION (ROADMAP §16 : défense en profondeur > scope de jeton) — ni dans `TOOL_REGISTRY` ni importé par `tool_api` ; seul `run_mcp_server --surface dev` l'importe, et `tests_mcp_dev_tools` le garde. Les rôles écrivent une PROPOSITION dans `wama-dev-ai/outputs/` et n'appliquent rien. Outils d'INSPECTION réservés aux administrateurs (`dev_inspect` : base en lecture, logs, code ; colonnes sensibles jamais rendues)
+Rôles wama-dev-ai (librarian, model, scout, integrator, codegen) et bac à sable d'apps, exposés à un client MCP. ⚠ JAMAIS chargé dans le process de PRODUCTION (ROADMAP §16 : défense en profondeur > scope de jeton) — ni dans `TOOL_REGISTRY` ni importé par `tool_api` ; seul `run_mcp_server --surface dev` l'importe, et `tests_mcp_dev_tools` le garde. Les rôles écrivent une PROPOSITION dans `wama-dev-ai/outputs/` et n'appliquent rien. Outils d'INSPECTION réservés aux administrateurs (`dev_inspect` : base en lecture, logs, code ; colonnes sensibles jamais rendues). Depuis le 2026-12-25, ce qu'une proposition du rôle `task` ÉCRIT suit UNE règle, deux listes qui s'échangent (`dev_write_rules` : le généré refusé, le relu après le verdict de Claude Code, le reste libre)
 
 - **Domicile** : `wama/common/services/dev_tools.py` · **doc** : [docs/construction/suivi/ROADMAP.md §8d](../construction/suivi/ROADMAP.md)
 - **Module** : Outils de DÉVELOPPEMENT de WAMA — la surface du serveur MCP « wama-dev » (ROADMAP §8d Phase 3, étape 3).
-- **API publique** (35) :
+- **API publique** (36) :
   - `class DevToolError(ValueError)` — Refus LISIBLE — rendu comme `{'error': …}`, jamais comme une trace.
   - `base_dir() -> Path`
   - `jobs_dir() -> Path`
@@ -1910,6 +1910,7 @@ Rôles wama-dev-ai (librarian, model, scout, integrator, codegen) et bac à sabl
   - `dev_run_role(user, role: str, args: dict=None, provider: str='', model: str='') -> dict` — Lance un rôle wama-dev-ai en tâche de fond ; il écrit une PROPOSITION en attente de validation, n'applique rien.
   - `task_output_plan(data: dict) -> dict` — Ce que `run_task.py --apply` ferait de la sortie `data` du rôle `task` : les fichiers que
   - `decide_task_output(user, name: str, accept: bool) -> dict` — Le geste de la supervision sur une proposition du rôle `task` (`ROLES['task']['decides']`) :
+  - `advance_claude_reviews() -> int` — La ronde du veilleur : une relecture de Claude TERMINÉE fait avancer sa proposition — appliquée
   - `catalog_argument(value: str) -> dict` — La clé de catalogue qu'un rôle reçoit, EXACTE : `{key, note?, remaining?}`, ou un refus
   - `dev_sandbox(user, action: str, app: str='', target: str='', manifest: str='', confirm: bool=False) -> dict` — Bac à sable d'apps en tâche de fond : create, substitute, revert, remove, list — l'app d'origine n'est jamais modifiée.
   - `dev_regen_check(user, app: str) -> dict` — Harnais de régénération d'une app (app_regen_check) en tâche de fond — refusé sur dev/main par sa propre garde.

@@ -444,6 +444,11 @@ def _template_fields(template: str):
     return found
 
 
+#: Les méthodes de `str` : un motif (`*remove*`) qui n'atteint qu'elles (`o.name.removeprefix('tmp_')`) ne
+#: désigne pas un retrait ; un nom risqué EXACT (`join`) le reste (reste de la cinquième relecture, soldé).
+_TEXT_METHODS = frozenset(name for name in dir(str) if not name.startswith('_'))
+
+
 def _named_risky(name: str, risky: tuple) -> bool:
     """`name` est-il un des noms risqués : exact, préfixe (`export_*`), suffixe (`*_remove`) ou contenu
     (`*delete*`) ?"""
@@ -598,6 +603,26 @@ def _read_code(source, code) -> tuple:
             return ''
         return f'{aliases[root]}.{rest}' if rest else aliases[root]
 
+    def class_change(node):
+        """`(risqué ?, raison)` quand `node` change une classe du programme (`mcp_code_classes`), ou la range
+        hors d'un accès direct (seul `isinstance`/`issubclass` la reçoit) ; None sinon."""
+        path = dotted(node)
+        for space in source.mcp_code_classes:
+            if path == space and not isinstance(parents.get(node), ast.Attribute):
+                return False, f"manie {space} hors d'un accès direct"
+            if not path.startswith(space + '.'):
+                continue
+            depth, parent = path.count('.') - space.count('.'), parents.get(node)
+            if depth == 1 and not isinstance(parent, ast.Attribute) and not (
+                    isinstance(parent, ast.Call) and node in parent.args and isinstance(parent.func, ast.Name)
+                    and parent.func.id in ('isinstance', 'issubclass')):
+                return False, f"manie la classe {path} hors d'un accès direct"
+            if depth >= 2 and (isinstance(node.ctx, (ast.Store, ast.Del)) or (
+                    isinstance(parent, ast.Call) and parent.func is node
+                    and node.attr in ('append', 'prepend', 'remove'))):
+                return True, f"modifie {path.rsplit('.', 1)[0]}, hors du fichier (aucune copie ne le rend)"
+        return None
+
     for node in ast.walk(tree):
         if not isinstance(node, _CODE_NODES):
             unclear.append(f"construit un {type(node).__name__}")
@@ -641,7 +666,10 @@ def _read_code(source, code) -> tuple:
                         unclear.append(f"lit {field} par un gabarit")
             elif literal:
                 pass  # une méthode d'une chaîne écrite (`', '.join`) : un calcul sur du texte
-            elif _named_risky(node.attr, risky) and not moved(node):
+            elif (changed := class_change(node)):
+                (reasons if changed[0] else unclear).append(changed[1])
+            elif (_named_risky(node.attr, risky) and not moved(node)
+                  and not (node.attr in _TEXT_METHODS and node.attr not in risky)):
                 reasons.append(f"touche .{node.attr}")
             elif (path := dotted(node)) in gates:
                 # `bpy.ops` suivi de son membre : le membre se juge à son propre nœud. Seul (rangé, passé,

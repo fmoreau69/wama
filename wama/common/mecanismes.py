@@ -1883,10 +1883,13 @@ MECHANISMS = (
               "`tests_mcp_dev_tools` le garde. Les rôles écrivent une PROPOSITION dans "
               "`wama-dev-ai/outputs/` et n'appliquent rien. Outils d'INSPECTION réservés aux "
               "administrateurs (`dev_inspect` : base en lecture, logs, code ; colonnes "
-              "sensibles jamais rendues)",
+              "sensibles jamais rendues). Depuis le 2026-12-25, ce qu'une proposition du rôle `task` "
+              "ÉCRIT suit UNE règle, deux listes qui s'échangent (`dev_write_rules` : le généré "
+              "refusé, le relu après le verdict de Claude Code, le reste libre)",
               'wama/common/services/dev_tools.py',
               'docs/construction/suivi/ROADMAP.md §8d',
               annexes=('wama/common/services/dev_inspect.py',
+                       'wama/common/services/dev_write_rules.py',
                        'wama/common/tests/tests_mcp_dev_tools.py',
                        'wama/common/tests/tests_dev_inspect.py')),
     Mechanism('development_models', 'Modèles de NIVEAU DÉVELOPPEMENT (bridage « qualité max »)',

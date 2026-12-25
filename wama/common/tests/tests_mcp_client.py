@@ -502,6 +502,11 @@ class ExternalProgramsTest(TestCase):
         reasons = mcp_external.approval_reasons(self.admin, 'mcp_blender_execute_blender_code', {'code': code})
         self.assertIn('touche .simulation_nodes_cache_delete', reasons)
         self.assertEqual(0, self.copies)
+        # Nor does it hold what changes the program itself (a menu entry taken away).
+        code = "import bpy\ndef d(self, context):\n    pass\nbpy.types.VIEW3D_MT_add.remove(d)"
+        reasons = mcp_external.approval_reasons(self.admin, 'mcp_blender_execute_blender_code', {'code': code})
+        self.assertIn("modifie bpy.types.VIEW3D_MT_add, hors du fichier (aucune copie ne le rend)", reasons)
+        self.assertEqual(0, self.copies)
 
     def test_always_ask_asks_for_a_removal_too(self):
         self._ask_always()
@@ -605,6 +610,15 @@ class ExternalProgramsTest(TestCase):
             'resolve_prefs': ("import bpy\nfp = bpy.context.path_resolve('preferences.filepaths')\n"
                               "fp.use_scripts_auto_execute = True"),
             'resolve_clipboard': "import bpy\nprint(bpy.context.path_resolve('window_manager.clipboard'))",
+            # Restes soldés (même jour) : ce qui change le programme HORS du fichier, et les caches du disque.
+            'ui_draw': "import bpy\ndef d(self, context):\n    pass\nbpy.types.VIEW3D_HT_header.draw = d",
+            'ui_append': "import bpy\ndef d(self, context):\n    pass\nbpy.types.VIEW3D_MT_add.append(d)",
+            'ui_remove': "import bpy\ndef d(self, context):\n    pass\nbpy.types.VIEW3D_MT_add.remove(d)",
+            'scene_property': "import bpy\nbpy.types.Scene.wama_note = 1",
+            'class_by_name': "import bpy\nheader = bpy.types.VIEW3D_HT_header\nheader.draw = None",
+            'classes_by_name': "import bpy\nt = bpy.types\nt.VIEW3D_HT_header.draw = None",
+            'translations': "import bpy\nbpy.app.translations.unregister('wama')",
+            'cache_free': "import bpy\nbpy.ops.ptcache.free_bake_all()",
         }
         self.assertEqual([], [k for k, code in risky.items() if not mcp_external.code_risks(blender, code)])
         material = ("import bpy, math\nfrom mathutils import Vector\nm = bpy.data.materials.new('Red')\n"
@@ -636,6 +650,11 @@ class ExternalProgramsTest(TestCase):
             # Un réglage nommé `format` n'est pas un gabarit, et `_` reste un nom libre.
             'video_format': ("import bpy\nbpy.context.scene.render.ffmpeg.format = 'MPEG4'\n"
                              "for _ in range(2):\n    bpy.ops.mesh.primitive_cube_add()"),
+            # Restes soldés (même jour) : un réglage de cache, une méthode de texte, un test de type.
+            'point_cache': "import bpy\nbpy.context.object.modifiers['Cloth'].point_cache.frame_end = 250",
+            'text_prefix': "import bpy\nfor o in bpy.data.objects:\n    o.name = o.name.removeprefix('tmp_')",
+            'type_check': ("import bpy\nprint([o.name for o in bpy.data.objects "
+                           "if isinstance(o.data, bpy.types.Mesh)])"),
         }
         self.assertEqual({}, {k: r for k, code in building.items() if (r := mcp_external.code_risks(blender, code))})
 
