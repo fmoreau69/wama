@@ -21,8 +21,14 @@
     //   - Bouton toggle    : <div data-bs-toggle="collapse"
     //                             data-bs-target="#batchItemsXX"
     //                             aria-expanded="false">
+    //
+    // REJOUABLE (2026-12-25) : un lot posé APRÈS le chargement — les cards nées d'une étape, rangées
+    // sous leur source sans recharger la page (`queue-actions.js::showBornCards`) — reçoit son repli
+    // retenu ; un lot déjà suivi ne l'est pas deux fois (`_wamaPile`).
     function initBatchCollapse() {
-        document.querySelectorAll('.collapse[data-wama-batch-key]').forEach(function (collapseEl) {
+        batchPiles().forEach(function (collapseEl) {
+            if (collapseEl._wamaPile) return;
+            collapseEl._wamaPile = true;
             const key = 'wama_batch_' + collapseEl.dataset.wamaBatchKey;
             const stored = localStorage.getItem(key);
 
@@ -44,6 +50,14 @@
         });
     }
 
+    // Les piles de la page : les blocs repliables des lots, ceux du moment.
+    function batchPiles() {
+        return Array.prototype.slice.call(document.querySelectorAll('.collapse[data-wama-batch-key]'));
+    }
+
+    // Le repli et l'accordéon des lots posés depuis le chargement (`showBornCards`).
+    function initPiles() { initBatchCollapse(); initOnePileOpen(); }
+
     // Les piles qu'OUVRIR `opened` doit refermer : les autres piles ouvertes, SAUF celles de sa
     // lignée — le lot qui la contient, et ceux qu'elle contient (2026-11-24 : le lot des cards
     // dérivées d'une fille se range sous elle, DANS le lot ; l'ouvrir ne referme pas son parent).
@@ -59,13 +73,16 @@
     // Quand on ouvre un batch, les autres piles ouvertes se replient. No-op si <2 batchs
     // ou si Bootstrap Collapse indisponible. La persistance localStorage reste cohérente
     // (la fermeture déclenche hide.bs.collapse → 'closed').
+    // Rejouable, comme le repli : les piles se lisent à l'OUVERTURE (celles du moment), un lot posé
+    // après le chargement referme les autres et se referme comme elles.
     function initOnePileOpen() {
-        const all = Array.prototype.slice.call(document.querySelectorAll('.collapse[data-wama-batch-key]'));
-        if (all.length < 2 || !window.bootstrap || !bootstrap.Collapse) return;
-        all.forEach(function (collapseEl) {
+        if (!window.bootstrap || !bootstrap.Collapse) return;
+        batchPiles().forEach(function (collapseEl) {
+            if (collapseEl._wamaOnePile) return;
+            collapseEl._wamaOnePile = true;
             collapseEl.addEventListener('show.bs.collapse', function (e) {
                 if (e.target !== collapseEl) return;    // l'ouverture d'un lot rangé dedans
-                pilesToClose(all, collapseEl).forEach(function (other) {
+                pilesToClose(batchPiles(), collapseEl).forEach(function (other) {
                     const inst = bootstrap.Collapse.getInstance(other)
                         || new bootstrap.Collapse(other, { toggle: false });
                     inst.hide();
@@ -763,7 +780,7 @@
 
     // ── Init ─────────────────────────────────────────────────────────────────
 
-    function init() { injectStyle(); initBatchCollapse(); initOnePileOpen(); initLayoutToggle(); initDesignSelect(); initStackToggle(); initEmptyState(); focusFromSession(); }
+    function init() { injectStyle(); initPiles(); initLayoutToggle(); initDesignSelect(); initStackToggle(); initEmptyState(); focusFromSession(); }
 
     // API publique
     window.WamaQueue = window.WamaQueue || {};
@@ -774,6 +791,7 @@
     window.WamaQueue.markFocus = markFocus;
     window.WamaQueue.unmarkFocus = unmarkFocus;
     window.WamaQueue.pilesToClose = pilesToClose;
+    window.WamaQueue.initPiles = initPiles;                 // le repli des lots, rejouable
     window.WamaQueue.initLayoutToggle = initLayoutToggle;   // la bascule Ligne / Mosaïque, rejouable
     window.WamaQueue.stackLevel = stackLevel;               // la pile : le cran d'une card,
     window.WamaQueue.stackStrip = stackStrip;               // la part visible d'une card,

@@ -1357,11 +1357,214 @@ class APollSaysTheLotOfItsElementTest(TestCase):
         self.assertNotIn('derived', json.loads(view(request, job.pk).content),
                          'a model without the link says nothing')
 
+    #: A queue entry holding card #5 (lot 1) and the lots of its derived cards shown under it — the
+    #: DOM calls the queue brick makes, and the page the SERVER would render now (`served`). The
+    #: entry is a card alone, or a lot (`KIND = 'lot'`, set before) : the two branches of the
+    #: template. A block is SET where it is asked (`afterend` only, after its anchor).
+    _FAMILY_DOM_JS = """
+        var reloads = 0, stored = {}, listeners = {}, fetched = [], waiting = [], piles = 0, refreshed = 0;
+        var gone = false, toasts = [];
+        var LOT = typeof KIND !== 'undefined' && KIND === 'lot', MARK = LOT ? '.batch-group' : '.wama-queue-entry';
+        var location = {reload: function () { reloads++; }, href: 'http://t/composer/'};
+        var sessionStorage = {getItem: function (k) { return stored[k] || null; },
+                              setItem: function (k, v) { stored[k] = v; },
+                              removeItem: function (k) { delete stored[k]; }};
+        function makeBlock(home, ids) {
+            var b = {home: home, cards: [], entered: false, contains: function (n) { return n === b; },
+                     matches: function () { return false; },
+                     querySelector: function (s) { return b.entered && /wama-depth-root/.test(s) ? {} : null; },
+                     querySelectorAll: function () { return b.cards.slice(); },
+                     remove: function () { home.blocks.splice(home.blocks.indexOf(b), 1); },
+                     insertAdjacentElement: function (where, node) {
+                         if (where !== 'afterend') throw new Error(where);
+                         home.blocks.splice(home.blocks.indexOf(b) + 1, 0, node); }};
+            b.parentElement = {closest: function () { return home; }};
+            ids.forEach(function (id) {
+                b.cards.push({dataset: {id: id}, closest: function (s) { return s === '.wama-derived' ? b : null; }});
+            });
+            return b;
+        }
+        function makeEntry(lot, url) {
+            var e = {blocks: [], dataset: LOT ? {batchId: String(lot), cardUrl: url}
+                                              : {entryBatchId: String(lot), cardUrl: url},
+                     matches: function (s) { return s === MARK; },
+                     contains: function (n) { return n === e || e.blocks.indexOf(n) !== -1; },
+                     querySelectorAll: function (s) {
+                         if (/wama-derived/.test(s)) return e.blocks.slice();
+                         return [e.source].concat.apply([e.source], e.blocks.map(function (b) { return b.cards; }));
+                     }};
+            // A card answers the DOM calls of every follower of the brick (`passes`, 2026-12-04).
+            e.source = {dataset: {id: '5'}, querySelector: function () { return null; },
+                        closest: function (s) { return s === MARK ? e : null; },
+                        insertAdjacentElement: function (where, node) {
+                            if (where !== 'afterend') throw new Error(where);
+                            e.blocks.unshift(node); }};
+            return e;
+        }
+        var entry = makeEntry(1, '/composer/card/0/');
+        entry.blocks.push(makeBlock(entry, ['6', '7']));
+        var document = {cookie: '', addEventListener: function (t, f) { (listeners[t] = listeners[t] || []).push(f); },
+                        querySelector: function (s) { return !gone && /data-id="5"/.test(s) ? entry.source : null; },
+                        querySelectorAll: function () { return []; },
+                        importNode: function (block) {
+                            return makeBlock(entry, block.cards.map(function (c) { return c.dataset.id; })); }};
+        var WamaQueue = {initPiles: function () { piles++; }}, WamaFM = {deleted: function () { refreshed++; }};
+        var window = {location: location, WamaQueue: WamaQueue, WamaFM: WamaFM};
+        // The page as the server renders it : the entry of a lot and a card address, its lots under #5 ;
+        // `open` : its first card is running ; `said` : the messages this render consumed.
+        function served(lots, opts) {
+            opts = opts || {};
+            var twin = makeEntry(opts.lot == null ? 1 : opts.lot, opts.url || '/composer/card/0/');
+            lots.forEach(function (ids) { twin.blocks.push(makeBlock(twin, ids)); });
+            if (opts.open) twin.blocks[0].cards[0].open = true;
+            var mark = (LOT ? 'data-batch-id="' : 'data-entry-batch-id="') + (opts.lot == null ? 1 : opts.lot) + '"';
+            return {querySelectorAll: function (s) {
+                if (/messages/.test(s)) return opts.said || [];
+                return s.indexOf(mark) !== -1 ? [twin] : []; }};
+        }
+        function shown() { return entry.blocks.map(function (b) { return b.cards.map(function (c) { return c.dataset.id; }); }); }
+        function answer(derived, total) {
+            (listeners['wama:poll-data'] || []).forEach(function (f) {
+                f({detail: {id: 5, sentAt: 10, data: {id: 5, batch: {id: 1, total: total || 1}, derived: derived}}}); });
+        }
+    """
+
     def test_the_cards_of_a_family_are_not_counted_with_their_source(self):
         """The queue brick counts the cards of an ENTRY (`ownCards`) : the lot shown under a source
         card (`.wama-derived`) is another lot. Counting its cards with the source would read every
-        answer as « the lot changed » and reload the page at each turn of the follower. And a
-        derived card born since the page was rendered (`derived`) reshapes it — once."""
+        answer as « the lot changed » and reload the page at each turn of the follower ; nor are the
+        lots shown under ANOTHER entry counted as its own. And a derived card born since the page was
+        rendered (`derived`) reshapes it — once. Here the page cannot be read again (no
+        `DOMParser`) : the reload is the FALLBACK since 2026-12-25, the born cards are set in place
+        otherwise (the test below)."""
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv')
+        js = Path(__file__).parent.parent / 'static/common/js'
+        v8 = MiniRacer()
+        v8.eval(self._FAMILY_DOM_JS)
+        v8.eval((js / 'queue-actions.js').read_text(encoding='utf-8'))
+        v8.eval("entry.blocks.push(makeBlock({blocks: []}, ['9']));")      # the block of another entry
+        v8.eval('answer(2); answer(2);')
+        self.assertEqual(0, v8.eval('reloads'), 'a lot of one and its two stems under it : all shown')
+        v8.eval('answer(3);')
+        self.assertEqual(1, v8.eval('reloads'), 'a stem born since, no page to read : rendered again')
+        v8.eval('answer(3); answer(3);')
+        self.assertEqual(1, v8.eval('reloads'), 'once per count')
+
+    #: The page asked again in the background : each demand waits until the test lets it answer.
+    _PAGE_ASKED_JS = """
+        var pages = {}, serial = 0;
+        function DOMParser() {}
+        DOMParser.prototype.parseFromString = function (html) { return pages[html]; };
+        function fetch(url) {
+            fetched.push(url);
+            return new Promise(function (resolve) { waiting.push(resolve); });
+        }
+        function reply(page, ok) {
+            var name = 'page' + (serial++);
+            pages[name] = page;
+            waiting.shift()({ok: ok !== false, text: function () { return Promise.resolve(name); }});
+        }
+    """
+
+    def test_cards_born_under_a_card_are_set_in_place_without_reloading(self):
+        """2026-12-25 (Fabien, 2026-12-24 : « il faut la tenir à jour en js local, comme pour le reste,
+        pas la page ») — the lots of the cards born under a card are taken from the page the SERVER
+        renders now, asked again in the background at its own address, and set after the card, in
+        the order of the server : no reload, the fold of the new lot replayed. What the server shows
+        is set even when the count still differs (a reload would show nothing else) — the mark is
+        then kept, the page is not asked at each turn. One demand flies at a time, those arriving
+        meanwhile share the next ; an older answer sets nothing ; the messages the render consumed
+        are said. The reload stays the fallback — once — when the page is refused or does not hold
+        the entry, when a born card is RUNNING (no follower starts for a node set here), when one
+        has ENTERED a lot to replace, or when the lot of the card itself changed."""
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv')
+        js = Path(__file__).parent.parent / 'static/common/js'
+        source = (js / 'queue-actions.js').read_text(encoding='utf-8')
+        lots = lambda: [list(b) for b in v8.eval('shown()')]
+        for kind in ('entry', 'lot'):       # the two branches of `_queue_entry.html`
+            with self.subTest(holder=kind):
+                v8 = MiniRacer()
+                v8.eval(f"var KIND = '{kind}';" + self._FAMILY_DOM_JS + self._PAGE_ASKED_JS)
+                v8.eval(source)
+                v8.eval('answer(3);')
+                v8.eval("reply(served([['6', '7', '8'], ['9']]));")
+                self.assertEqual(([['6', '7', '8'], ['9']], 0), (lots(), v8.eval('reloads')))
+        v8 = MiniRacer()
+        v8.eval(self._FAMILY_DOM_JS + self._PAGE_ASKED_JS)
+        v8.eval(source)
+        v8.eval("""var WamaApp = {isCardOpen: function (c) { return !!c.open; },
+                                  toast: function (m, k) { toasts.push([m, k]); }};
+                   window.WamaApp = WamaApp;""")
+        v8.eval('answer(2);')
+        self.assertEqual(0, v8.eval('fetched.length'), 'all shown : nothing is asked')
+        v8.eval('answer(3); answer(3);')
+        self.assertEqual(['http://t/composer/'], list(v8.eval('fetched')), 'the page itself, asked once')
+        v8.eval("reply(served([['6', '7', '8']]));")
+        self.assertEqual([['6', '7', '8']], lots(), 'the lot the server renders')
+        self.assertEqual((0, 1, 1, 0), (v8.eval('reloads'), v8.eval('piles'), v8.eval('refreshed'),
+                                        v8.eval('Object.keys(stored).length')),
+                         'no reload ; the fold of the new lot replayed, the file tree told, no mark kept')
+        v8.eval('answer(3);')
+        self.assertEqual(1, v8.eval('fetched.length'), 'shown now : nothing more is asked')
+        # A second lot born under the same card : both are set, in the order of the server.
+        v8.eval("answer(5); reply(served([['6', '7', '8'], ['9', '10']]));")
+        self.assertEqual([['6', '7', '8'], ['9', '10']], lots())
+        # The derived cards are gone (deleted elsewhere) : their lots leave, still no reload.
+        v8.eval("answer(0); reply(served([]));")
+        self.assertEqual(([], 0), (lots(), v8.eval('reloads')))
+        # Three answers while ONE demand flies : they share the next. The demand that left first
+        # says the page of BEFORE — its answer, superseded, sets nothing.
+        asked = v8.eval('fetched.length')
+        v8.eval("answer(1); answer(2); answer(3);")
+        self.assertEqual(asked + 1, v8.eval('fetched.length'), 'one demand in flight')
+        v8.eval("reply(served([['6']]));")
+        self.assertEqual(([], asked + 2), (lots(), v8.eval('fetched.length')),
+                         'the older answer sets nothing ; the shared demand leaves after it')
+        v8.eval("reply(served([['6', '7', '8']]));")
+        self.assertEqual(([['6', '7', '8']], asked + 2, 0), (lots(), v8.eval('fetched.length'), v8.eval('reloads')),
+                         'the last count announced wins, two renders for three answers')
+        # The server shows FEWER than the follower counts (a derived card put away elsewhere) : what
+        # it shows is set, the mark is kept — the page is asked once, never at each turn.
+        v8.eval("answer(4); reply(served([['6', '7']]));")
+        v8.eval('answer(4); answer(4);')
+        self.assertEqual(([['6', '7']], asked + 3, 0, ['wama.queue.reshaped.5.1.4']),
+                         (lots(), v8.eval('fetched.length'), v8.eval('reloads'), list(v8.eval('Object.keys(stored)'))))
+        # The messages this render consumed are said : a reload showed them.
+        v8.eval("""answer(3); reply(served([['6', '7', '8']], {said: [{className: 'error', textContent: ' Refusé '}]}));""")
+        self.assertEqual(([['Refusé', 'danger']], [['6', '7', '8']]), ([list(t) for t in v8.eval('toasts')], lots()))
+        # The source card removed while the page was asked : nothing to do, and no reload.
+        v8.eval("answer(9); gone = true; reply(served([['1', '2', '3', '4', '5', '6', '7', '8', '9']]));")
+        v8.eval('gone = false;')
+        self.assertEqual(([['6', '7', '8']], 0), (lots(), v8.eval('reloads')))
+        # Fallbacks — rendered again ONCE each, nothing set.
+        for count, page, why in (
+                (10, "served([['6', '7', '8', '9']], {lot: 2})", 'another lot'),
+                (11, "served([['1', '2', '3']], {url: '/composer/audio/card/0/'})", 'the same number in the other queue'),
+                (12, 'null, false', 'the page is refused'),
+                (13, "served([['6', '7', '8']], {open: true})", 'a born card is running'),
+                (14, "(entry.blocks[0].entered = true, served([['6', '7', '8']]))", 'one has entered a lot to replace')):
+            with self.subTest(why=why):
+                before = (v8.eval('reloads'), lots())
+                v8.eval(f'answer({count}); reply({page});')         # the answers are read once it returned
+                v8.eval(f'answer({count}); entry.blocks[0].entered = false;')
+                self.assertEqual((before[0] + 1, before[1]), (v8.eval('reloads'), lots()),
+                                 'rendered again once, nothing set')
+        # The lot of the card ITSELF changed : the page is rendered again, nothing is asked.
+        asked = v8.eval('fetched.length')
+        v8.eval('reloads = 0; answer(2, 3);')
+        self.assertEqual((1, asked), (v8.eval('reloads'), v8.eval('fetched.length')))
+
+    def test_a_lot_set_after_the_page_loaded_gets_its_fold_and_folds_the_others(self):
+        """2026-12-25 — the lot of the cards born under a card is set in the page AFTER it loaded :
+        `WamaQueue.initPiles` is replayable. The new lot gets the fold kept for it, opening it folds
+        the others (the piles of the MOMENT, not those of the load), and a lot already followed is
+        not followed twice."""
         try:
             from py_mini_racer import MiniRacer
         except ImportError:
@@ -1369,39 +1572,41 @@ class APollSaysTheLotOfItsElementTest(TestCase):
         js = Path(__file__).parent.parent / 'static/common/js'
         v8 = MiniRacer()
         v8.eval("""
-            var reloads = 0, stored = {}, listeners = {};
-            var location = {reload: function () { reloads++; }, href: 'http://t/composer/'};
-            var sessionStorage = {getItem: function (k) { return stored[k] || null; },
-                                  setItem: function (k, v) { stored[k] = v; }};
-            var block = {stems: [], contains: function (n) { return n === block; },
-                         querySelectorAll: function () { return block.stems.slice(); }};
-            var entry = {querySelectorAll: function () { return [source].concat(block.stems); },
-                         querySelector: function (s) { return /wama-derived\\[data-derived-of="5"\\]/.test(s) ? block : null; },
-                         contains: function (n) { return n === block || n === entry; }};
-            // A card answers the DOM calls of every follower of the brick (`passes`, 2026-12-04).
-            var source = {dataset: {id: '5'}, querySelector: function () { return null; },
-                          closest: function (s) { return s === '.wama-queue-entry' ? entry : null; }};
-            function stem(id) {
-                var c = {dataset: {id: id}, closest: function (s) { return s === '.wama-derived' ? block : null; }};
-                block.stems.push(c);
+            var kept = {wama_batch_app_2: 'open'}, piles = [], hidden = [];
+            var localStorage = {getItem: function (k) { return kept[k] || null; },
+                                setItem: function (k, v) { kept[k] = v; }};
+            function pile(id) {
+                var p = {id: 'batchItems' + id, dataset: {wamaBatchKey: 'app_' + id}, on: {}, shown: false,
+                         classList: {add: function (c) { if (c === 'show') p.shown = true; },
+                                     contains: function (c) { return c === 'show' && p.shown; }},
+                         contains: function (o) { return o === p; },
+                         addEventListener: function (t, f) { (p.on[t] = p.on[t] || []).push(f); },
+                         fire: function (t) { (p.on[t] || []).forEach(function (f) { f({target: p}); }); }};
+                piles.push(p);
+                return p;
             }
-            stem('6'); stem('7');
-            var document = {cookie: '', addEventListener: function (t, f) { (listeners[t] = listeners[t] || []).push(f); },
-                            querySelector: function (s) { return /data-id="5"/.test(s) ? source : null; },
-                            querySelectorAll: function () { return []; }};
-            var window = {location: location};
-            function answer(derived) {
-                (listeners['wama:poll-data'] || []).forEach(function (f) {
-                    f({detail: {id: 5, sentAt: 10, data: {id: 5, batch: {id: 1, total: 1}, derived: derived}}}); });
-            }
+            var document = {cookie: '', readyState: 'loading', addEventListener: function () {},
+                            querySelector: function () { return null; },
+                            querySelectorAll: function (s) { return /data-wama-batch-key/.test(s) ? piles.slice() : []; }};
+            var bootstrap = {Collapse: function (el) { this.hide = function () { hidden.push(el.id); el.shown = false; }; }};
+            bootstrap.Collapse.getInstance = function () { return null; };
+            var window = {location: {href: 'http://t/'}, bootstrap: bootstrap};
+            var first = pile(1);
         """)
-        v8.eval((js / 'queue-actions.js').read_text(encoding='utf-8'))
-        v8.eval('answer(2); answer(2);')
-        self.assertEqual(0, v8.eval('reloads'), 'a lot of one and its two stems under it : all shown')
-        v8.eval('answer(3);')
-        self.assertEqual(1, v8.eval('reloads'), 'a stem born since : the page is rendered again')
-        v8.eval('answer(3); answer(3);')
-        self.assertEqual(1, v8.eval('reloads'), 'once per count')
+        v8.eval((js / 'wama-queue.js').read_text(encoding='utf-8'))
+        v8.eval('window.WamaQueue.initPiles(); first.shown = true;')
+        listeners = "function (p) { return (p.on['show.bs.collapse'] || []).length; }"
+        self.assertEqual(2, v8.eval(f'({listeners})(first)'), 'the fold kept and the accordion')
+        # A lot set since : the fold kept for it (« open »), and its own listeners.
+        v8.eval('var born = pile(2); window.WamaQueue.initPiles();')
+        self.assertEqual((True, 2, 2), (v8.eval('born.shown'), v8.eval(f'({listeners})(born)'),
+                                        v8.eval(f'({listeners})(first)')),
+                         'the new lot is restored and followed ; the first is not followed twice')
+        v8.eval("born.fire('show.bs.collapse');")
+        self.assertEqual(['batchItems1'], list(v8.eval('hidden')), 'opening the new lot folds the other')
+        v8.eval("hidden = []; first.shown = true; born.shown = true; first.fire('show.bs.collapse');")
+        self.assertEqual(['batchItems2'], list(v8.eval('hidden')),
+                         'and a lot of the load folds the one set since')
 
     def test_a_lot_reads_its_own_daughters_and_opening_a_lot_keeps_its_lineage_open(self):
         """2026-11-24 — the lot of the cards derived from a DAUGHTER is shown under her, inside the

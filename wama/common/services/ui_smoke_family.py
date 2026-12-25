@@ -42,6 +42,72 @@ _FAMILY_JS = """([source, lot, inner]) => {
 }"""
 
 
+#: La page telle qu'elle était AVANT la naissance des cards dérivées — leurs lots retirés du DOM —, puis
+#: la réponse du suivi qui les compte (`wama:poll-data`, la forme de `progress_views` : le lot de la
+#: card, lu sur SON entrée — le témoin n'est rangé dans un lot qu'à l'ouverture de la page —, et ses
+#: cards dérivées) : la brique de file les reprend du rendu serveur. Le repère posé sur `window` ne
+#: survit pas à un rechargement. Rend null quand l'entrée de la source est introuvable.
+_BORN_JS = """([source, derived]) => {
+    window.__wamaSamePage = true;
+    const scope = document.querySelector('.tab-pane[data-domain].active') || document;
+    const card = scope.querySelector('.wama-card[data-id="' + source + '"]:not(.is-batch)');
+    const holder = card && (card.closest('.batch-group') || card.closest('.wama-queue-entry'));
+    const lot = holder && (holder.dataset.batchId || holder.dataset.entryBatchId);
+    if (!lot) return null;
+    const total = window.WamaQueueActions.ownCards(holder).length;
+    const blocks = [...holder.querySelectorAll('.wama-derived[data-derived-of="' + source + '"]')];
+    blocks.forEach(b => b.remove());
+    document.dispatchEvent(new CustomEvent('wama:poll-data', {detail: {id: source, sentAt: Date.now(),
+        data: {id: source, batch: {id: Number(lot), total: total}, derived: derived}}}));
+    return {removed: blocks.length, key: 'wama.queue.reshaped.' + source + '.' + total + '.' + derived};
+}"""
+
+#: Après la pose : la même page ? le bloc à sa place du gabarit (à la suite de SA card, sous le même
+#: parent — le contrat de `wama-queue-depth.js::sourceOf`) ? son repli suivi ? une marque retenue ?
+_SET_JS = """([source, lot, key]) => {
+    const scope = document.querySelector('.tab-pane[data-domain].active') || document;
+    const block = scope.querySelector('.wama-derived[data-derived-of="' + source + '"]');
+    const before = block && block.previousElementSibling, fold = scope.querySelector('#batchItems' + lot);
+    return {same: window.__wamaSamePage === true,
+            placed: !!(before && before.matches('.wama-card:not(.is-batch)') && before.dataset.id === String(source)),
+            followed: !!(fold && fold._wamaPile), marked: sessionStorage.getItem(key)};
+}"""
+
+
+def _born_in_place(page, source_id, ids, stem, cards) -> list:
+    """2026-12-25 (Fabien, 24/12 : « il faut la tenir à jour en js local, comme pour le reste, pas la
+    page ») — les cards NÉES sous une card se posent en place : la page ne se recharge pas, le lot
+    revient à la suite de sa source avec le lot rangé sous une de ses cards, son repli est suivi.
+    Tout ce que le scénario joue ensuite porte donc sur un lot POSÉ, pas sur celui du chargement."""
+    try:
+        sent = page.evaluate(_BORN_JS, [source_id, len(cards)])
+        if not sent:
+            return [(False, "cards nées : l'entrée de la source est introuvable dans la page")]
+        try:
+            page.wait_for_function(
+                """([source, lot]) => !!document.querySelector(
+                    '.wama-derived[data-derived-of="' + source + '"] .batch-group[data-batch-id="' + lot + '"]')""",
+                arg=[source_id, ids[1]], timeout=45000)
+        except Exception:
+            pass                            # les verdicts ci-dessous le disent
+        page.wait_for_timeout(800)
+        state = page.evaluate(_FAMILY_JS, ids)
+        kept = page.evaluate(_SET_JS, [source_id, ids[1], sent['key']])
+    except Exception as exc:                # la page s'est rechargée pendant la lecture : le repli a joué
+        return [(False, f'cards nées : la page a été rechargée ou perdue ({type(exc).__name__})')]
+    own = sorted(state['own'])
+    return [
+        (sent['removed'] >= 1 and kept['same'] and state['lotUnder'] and own == sorted(str(c.pk) for c in cards),
+         f'les cards nées sous une card se posent en place, sans recharger la page (même page : '
+         f'{kept["same"]}, lot sous sa source : {state["lotUnder"]}, ses cards : {own})'),
+        (kept['placed'], 'le lot posé suit SA card, sous le même parent (la place du gabarit)'),
+        (state['innerUnder'] == str(stem.pk) and state['innerInsideLot'] and len(state['innerOwn']) == 2,
+         'le lot posé porte le lot rangé sous une de ses cards'),
+        (kept['followed'] and kept['marked'] is None,
+         f'le repli du lot posé est suivi ({kept["followed"]}), rien n\'est retenu pour un rechargement '
+         f'({kept["marked"]})')]
+
+
 def _carriers():
     """`[(surface, champ d'entrée)]` — une surface à témoin par modèle qui porte le lien de
     dérivation, avec le champ FICHIER de l'entrée que sa spec de détail déclare (`source_file`)."""
@@ -342,6 +408,8 @@ def _played(surface, field, app, path, jeton):
                                     next((h for h in z.get('links', []) if 'content=inputs' in h), ''))
                 verdicts.append((got['status'] == 200 and got['zip'],
                                  f'« Les entrées » sert un ZIP ({got["status"]}, {got["size"]} o)'))
+                # Les cards NÉES se posent en place : la suite du scénario joue sur ce lot posé.
+                verdicts += _born_in_place(page, source.pk, ids, stem, cards)
                 # Ouvrir le lot rangé, puis le lot rangé DANS lui : le premier reste ouvert.
                 for target in (lot.pk, inner.pk):
                     page.locator(f'.batch-group[data-batch-id="{target}"] > .batch-group-header '
@@ -417,7 +485,8 @@ def register_family_scenarios():
         register(
             id=f'{surface.app}.family_gestures', app=surface.app, stage='ui',
             description=(f'File {surface.app} : les gestes d\'un lot rangé sous sa source et d\'un lot '
-                         f'rangé sous une de ses cards (ZIP, ⚙, ouverture, ⧉, 🗑 — rien n\'est lancé)'),
+                         f'rangé sous une de ses cards (posé en place, ZIP, ⚙, ouverture, ⧉, 🗑 — rien '
+                         f'n\'est lancé)'),
             run=(lambda s=surface, f=field: (lambda ctx: check_family_gestures(s, f)))(),
             timeout_s=300, vram_gb=0.0,
         )

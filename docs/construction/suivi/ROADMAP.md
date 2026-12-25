@@ -5513,6 +5513,17 @@ sont souvent les mêmes »*) ; puis B.
   les visages (déclaré, pour ne pas laisser un visage net) ; les mandarines (#6857, classe « orange » de
   YOLO) : quatre vraies à 0,72–0,96, et trois faux à 0,33–0,47 (une pomme, un petit fruit, une banane) floutés
   avec elles — un seuil à 0,5 ne gardait que les mandarines. Réglage de la card, pas un défaut de la route.
+  **Éprouvé en service le 2026-12-25** (worker `gpu` relancé à 1 h 05, les deux cards rejouées ENTIÈRES par
+  l'outil de l'assistant, copies et photo avant/après) : #6858 — le plan écrit à la détection porte
+  `described`, les 7 détections sont les mêmes (6 visages, la fille à 0,827), 1 visage choisi et peint au lieu
+  de 5 (celui que tient sa boîte, 0,862), une seule zone changée (0,16 % de l'image, contre 2,4 % en 8 zones),
+  aucun pixel changé dans les cinq autres boîtes de visage, et le floutage dit « 4 détection(s) hors de
+  « little girl wearing red », laissée(s) nette(s) ». Témoin #6857 (par classes, hors de la règle) : 12
+  détections, 7 choisies, les quatre mêmes zones. Entrées inchangées. ⚠ Vu, non corrigé : le document d'une
+  UNION garde le plancher le plus HAUT de ses modèles (`detections.py`, `union['conf_floor'] = max(floors)` —
+  0,3 ici, celui du modèle à description, quand la card demande 0,05) alors que le détecteur de visages est
+  bien descendu à 0,05 (un visage à 0,07 est au document) : l'avertissement « seuil 0,15 sous celui de cette
+  détection (0,3) » est donc faux pour les visages de cette card.
 - **B — fin** ✅ (même jour, question de Fabien : « as-tu regardé tout ce qui est en place dans le
   cam analyzer ? » — en partie seulement : le moteur commun `depth_engine` et son défaut, pas
   pourquoi ce défaut ni ses briques) :

@@ -6693,11 +6693,39 @@ panneau parle `JOB_*`).
 >   neuf). La card garde son état « périmé » (l'amont l'est) et son ▶ entier rejoue l'amont puis
 >   l'étape : c'est l'étape, sur la bande, qui est dite à jour. L'état arrive à la card par son
 >   rafraîchissement en place (la bande est rendue par `card_rows`, que la relecture d'une card
->   appelle — aucune écriture de page). ⏳ **Un rechargement ENTIER de la page subsiste** après le
->   ▶ d'une étape qui fait NAÎTRE des cards dérivées (la séparation des pistes) : `queue-actions.js`
->   recharge quand le nombre de cards dérivées montrées ne correspond plus (`derivedOk`) — antérieur
->   à ce jour, non traité, et c'est la moitié « pas la page » de la phrase de Fabien, qui signale
->   dans le même message un chargement très long : insérer les cards nées en place est à faire.
+>   appelle — aucune écriture de page). ✅ **Les cards NÉES se posent en place (2026-12-25)** — la
+>   moitié « pas la page » de la phrase de Fabien. Le rechargement ENTIER qui subsistait après le ▶
+>   d'une étape qui fait NAÎTRE des cards dérivées (la séparation des pistes) n'est plus que le
+>   repli : quand le compte des cards dérivées montrées sous la card ne correspond plus à celui du
+>   suivi (`derivedOk`), `queue-actions.js::showBornCards` lit la page à sa propre adresse, en
+>   arrière-plan (`askPage` — le rendu du rechargement, filtre et tri compris, aucune route par
+>   app, le markup garde sa seule source), en prend les lots rangés sous CETTE card (`.wama-derived`
+>   de la même entrée : même lot, même adresse de card) et les pose à leur place du gabarit, à la
+>   suite de la card ; `WamaQueue.initPiles`, rejouable, leur donne le repli retenu et l'accordéon
+>   (les piles se lisent à l'ouverture). Ce que le serveur montre est posé même si le compte
+>   diffère encore (une card dérivée rangée ailleurs : la marque est gardée, la page n'est pas
+>   redemandée à chaque tour). Une demande en vol à la fois, celles qui arrivent entre-temps
+>   partagent la suivante (N sources → deux rendus) ; une réponse dépassée ne pose rien ; les
+>   messages que ce rendu a consommés sont redits en toast. **La page se recharge encore — une
+>   fois — quand** : le lot de la card elle-même a changé de taille ; la page est refusée ou ne
+>   porte pas l'entrée (session expirée) ; **une card née est EN COURS** ; on est ENTRÉ dans un des
+>   lots à remplacer (`wama-queue-depth.js`, le rechargement y laisse). Gardes :
+>   `tests_queue_delete_contract.APollSaysTheLotOfItsElementTest` (V8, les deux branches du
+>   gabarit) ; geste navigateur dans `<app>.family_gestures` (`ui_smoke_family._born_in_place` : la
+>   suite du scénario joue sur le lot posé) — ⚠ écrit le 25/12, PAS ENCORE JOUÉ (carte graphique
+>   prise par la file). Relu par un relecteur à contexte neuf avant le commit (deux bloquants
+>   corrigés : le geste navigateur était sauté en silence, une card née en cours restait figée).
+>   ⏳ **Restes, dits** : (1) une card née EN COURS recharge encore, parce que chaque app ne
+>   démarre le suivi de ses cards qu'au chargement (dix copies de la même boucle,
+>   `WamaApp.isCardOpen` → `startPolling`) — une inscription commune du suivi lèverait ce repli ;
+>   (2) le serveur paie toujours un rendu de page (la file entière est recalculée) : c'est
+>   l'utilisateur qui n'attend plus et garde sa lecture, son défilement, sa fenêtre ouverte ; une
+>   route qui ne rendrait que l'entrée reste à écrire si ce rendu pèse ; (3) cette écoute lit
+>   l'entrée d'une card par le lot d'abord (`holderOf`) — une card SEULE rangée sous une fille de
+>   lot est comparée au lot autour et recharge encore, une fois (le retrait d'une card lit
+>   l'enveloppe la plus proche depuis le 24/12 ; le faux DOM du test de retrait n'y répond pas) ;
+>   (4) le transcriber recharge la page à chaque fin de card (`transcriber/js/index.js`,
+>   `location.reload` au SUCCESS) : « pas la page » n'y tient que pendant le traitement.
 >   Gardes : `tests_process_runs.StaleNodesTest`,
 >   `tests_process_pipeline.WhatALaunchReplaysTest` (la marque, sa fin, la contre-épreuve sans elle).
 >   ⚠ Les étapes rendues AVANT ce jour sur un amont gardé n'ont pas la marque : elles restent

@@ -419,6 +419,13 @@
     // est marquée pour être retrouvée (`WamaQueue.markFocus`, le geste du ⧉) et la page se
     // recharge. Une fois par (élément, total) : une entrée que la page ne peut pas montrer en
     // entier (une file filtrée) ne fait jamais boucler le rechargement.
+    // ⚠ Les cards DÉRIVÉES nées sous la card (les pistes séparées, rangées dans LEUR lot) ne
+    // rechargent plus la page (2026-12-25, décision de Fabien du 24/12 : « il faut la tenir à jour
+    // en js local, comme pour le reste, pas la page ») : leur lot est pris du rendu serveur et posé
+    // sous la card (`showBornCards`). Le rechargement ne reste que le REPLI : le lot de la card
+    // elle-même a changé de taille ; la page redemandée est refusée ou ne porte pas l'entrée ; une
+    // card née est EN COURS (son suivi ne démarre qu'au chargement) ; on est entré dans un des lots
+    // à remplacer (le rechargement y laisse).
     // ⚠ Une réponse dont la requête est partie AVANT le dernier retrait appliqué dit le lot d'avant
     // ce retrait : elle compte encore la card retirée, et se lisait comme « des cards sont nées » —
     // la page se rechargeait (`enhancer.delete_from_batch`, 2026-11-21). Elle ne dit rien ; le tour
@@ -427,25 +434,153 @@
         const detail = e.detail || {}, data = detail.data || {}, batch = data.batch;
         if (!batch || data.id == null) return;
         if (detail.sentAt != null && detail.sentAt <= lastRemovalAt) return;
-        const card = document.querySelector('.wama-card[data-id="' + data.id + '"]');
-        const holder = card && (card.closest('.batch-group') || card.closest('.wama-queue-entry'));
+        const holder = holderOf(document.querySelector('.wama-card[data-id="' + data.id + '"]'));
         if (!holder) return;
         // Les cards DÉRIVÉES de celle-ci, nées dans LEUR lot (`data.derived`, `progress_views`) : la
         // page les montre sous elle, dans `.wama-derived` — card seule ou fille d'un lot. Autant
         // que le serveur en compte, ou la page est à refaire — la même règle, la même fois unique.
-        const block = holder.querySelector('.wama-derived[data-derived-of="' + data.id + '"]');
-        const derivedShown = block ? ownCards(block).length : 0;
-        const derivedOk = data.derived == null || data.derived === derivedShown;
-        if (ownCards(holder).length === batch.total && derivedOk) return;
+        const derivedOk = data.derived == null || data.derived === derivedShown(holder, data.id);
+        const ownOk = ownCards(holder).length === batch.total;
+        if (ownOk && derivedOk) return;
         const key = 'wama.queue.reshaped.' + data.id + '.' + batch.total
                   + (data.derived == null ? '' : '.' + data.derived);
         try {
             if (sessionStorage.getItem(key)) return;
             sessionStorage.setItem(key, '1');
         } catch (_) { return; }     // sans stockage, rien ne garantit « une fois » : on ne recharge pas
-        if (window.WamaQueue && WamaQueue.markFocus) WamaQueue.markFocus(data.id, false);
-        location.reload();
+        const reshape = function () {
+            if (window.WamaQueue && WamaQueue.markFocus) WamaQueue.markFocus(data.id, false);
+            location.reload();
+        };
+        // Seules les cards dérivées diffèrent : elles se posent en place. Le dernier compte annoncé
+        // l'emporte — une réponse plus ancienne, arrivée après, ne repose rien.
+        if (!ownOk) { reshape(); return; }
+        const turn = bornTurn[data.id] = (bornTurn[data.id] || 0) + 1;
+        const wanted = function () { return bornTurn[data.id] === turn; };
+        const forget = function () { try { sessionStorage.removeItem(key); } catch (_) { /* rien à retenir */ } };
+        showBornCards(data.id, data.derived, wanted).then(function (set) {
+            if (!wanted()) { forget(); return; }        // dépassée : la demande suivante dit le présent
+            if (set === null) return;                   // la card n'est plus là
+            if (!set) { reshape(); return; }
+            // Posé tel que le serveur le rend. Un compte qui diffère encore (une card dérivée que
+            // l'utilisateur a rangée ailleurs) GARDE sa marque : la page n'est pas redemandée à
+            // chaque tour du suivi — un rechargement ne montrerait rien d'autre.
+            if (set.exact) forget();
+        });
     });
+
+    // Les blocs des cards dérivées de la card `id` qui sont ceux de CETTE entrée (`.wama-derived`,
+    // `_queue_entry.html`) — pas ceux d'une card homonyme d'un lot rangé plus bas.
+    function derivedBlocks(holder, id) {
+        return Array.prototype.filter.call(
+            holder.querySelectorAll('.wama-derived[data-derived-of="' + id + '"]'), function (block) {
+                const home = block.parentElement && block.parentElement.closest('.batch-group, .wama-queue-entry');
+                return home === holder;
+            });
+    }
+
+    // Combien de cards dérivées la page montre sous la card `id` — dans tous ses lots rangés.
+    function derivedShown(holder, id) {
+        return derivedBlocks(holder, id).reduce(function (n, block) { return n + ownCards(block).length; }, 0);
+    }
+
+    // L'entrée de file d'une card : le lot qui la tient, ou son enrobage seul. ⚠ Le lot D'ABORD :
+    // une card SEULE rangée sous une fille de lot est lue dans le lot autour (écart connu, ROUTE
+    // §10.6 ; le retrait d'une card lit l'enveloppe la plus proche — `standardFollowUp`).
+    function holderOf(card) {
+        return card && (card.closest('.batch-group') || card.closest('.wama-queue-entry'));
+    }
+
+    // La MÊME entrée dans un autre rendu de la page : même forme (lot ou card seule), même lot, même
+    // adresse de card (deux files d'une page — image et audio — peuvent porter le même numéro).
+    function twinHolder(page, holder) {
+        const lot = holder.matches('.batch-group');
+        const id = lot ? holder.dataset.batchId : holder.dataset.entryBatchId;
+        if (!id) return null;
+        const found = page.querySelectorAll(lot ? '.batch-group[data-batch-id="' + id + '"]'
+                                                : '.wama-queue-entry[data-entry-batch-id="' + id + '"]');
+        for (let i = 0; i < found.length; i++) {
+            if ((found[i].dataset.cardUrl || '') === (holder.dataset.cardUrl || '')) return found[i];
+        }
+        return null;
+    }
+
+    // La page telle que le serveur la rend MAINTENANT, lue en arrière-plan à sa propre adresse (le
+    // rendu du rechargement, son filtre et son tri compris — aucune route par app). UNE demande en
+    // vol à la fois : celles qui arrivent pendant ce temps partagent la SUIVANTE, partie après
+    // elles — N cards sources dont les dérivées naissent ensemble coûtent deux rendus, pas N
+    // (connexions du navigateur, `wama-app-base.js` « suivis qui repartent d'un tour »). Les
+    // messages que ce rendu a consommés (`base.html`, `ul.messages`) sont redits en toast : le
+    // rechargement les montrait. Rend le document, ou null (refusé, réseau).
+    let pageFlight = null, pageNext = null;
+    function askPage() {
+        const ask = function () {
+            const flight = fetch(location.href, { credentials: 'same-origin' })
+                .then(function (r) { return r.ok ? r.text() : null; })
+                .then(function (html) {
+                    if (html == null) return null;
+                    const page = new DOMParser().parseFromString(html, 'text/html');
+                    Array.prototype.forEach.call(page.querySelectorAll('ul.messages > li'), function (li) {
+                        const tags = li.className || '';
+                        const kind = /error/.test(tags) ? 'danger' : /warning/.test(tags) ? 'warning'
+                                   : /success/.test(tags) ? 'success' : 'info';
+                        if (window.WamaApp && WamaApp.toast) WamaApp.toast((li.textContent || '').trim(), kind);
+                    });
+                    return page;
+                })
+                .catch(function () { return null; });
+            pageFlight = flight;
+            flight.then(function () { if (pageFlight === flight) pageFlight = null; });
+            return flight;
+        };
+        if (!pageFlight) return ask();
+        if (!pageNext) pageNext = pageFlight.then(function () { pageNext = null; return ask(); });
+        return pageNext;
+    }
+
+    // Les cards NÉES sous la card `id` se posent EN PLACE (2026-12-25). Le markup n'a qu'une source,
+    // le serveur (CARD_DESIGN §3) : les lots rangés sous CETTE card sont pris de la page redemandée
+    // (`askPage`) et posés à leur place du gabarit — à la suite de la card, sous le même parent.
+    // Rend `{exact}` quand c'est posé (`exact` : autant de cards que le suivi en compte) ; null quand
+    // il n'y a rien à faire (demande dépassée, card retirée entre-temps) ; faux, et rien n'est
+    // changé, quand seul le rechargement est juste (l'appelant recharge, une fois).
+    // `wanted` : la demande est-elle encore la dernière ? Relu juste avant de poser.
+    const bornTurn = {};
+    function showBornCards(id, expected, wanted) {
+        const selector = '.wama-card[data-id="' + id + '"]';
+        if (typeof DOMParser === 'undefined') return Promise.resolve(false);
+        return askPage().then(function (page) {
+            if (wanted && !wanted()) return null;
+            // La card a pu être re-rendue pendant la demande (le suivi la remplace) : relue ici.
+            const card = document.querySelector(selector), holder = holderOf(card);
+            if (!holder) return null;
+            const twin = page && twinHolder(page, holder);
+            if (!twin) return false;
+            const fresh = derivedBlocks(twin, id), old = derivedBlocks(holder, id);
+            // Une card née EN COURS (une variation lancée à sa naissance) : les apps ne démarrent
+            // leur suivi qu'au chargement — posée ici, elle resterait figée.
+            const open = window.WamaApp && WamaApp.isCardOpen;
+            if (open && fresh.some(function (block) {
+                return Array.prototype.some.call(block.querySelectorAll('.wama-card[data-id]'), open);
+            })) return false;
+            // Le lot où l'on est ENTRÉ (`wama-queue-depth.js`) : le retirer en ferait sortir.
+            if (old.some(function (block) {
+                return block.matches('.wama-depth-root') || block.querySelector('.wama-depth-root');
+            })) return false;
+            const counted = fresh.reduce(function (n, block) { return n + ownCards(block).length; }, 0);
+            old.forEach(function (block) { block.remove(); });
+            let last = card;
+            fresh.forEach(function (block) {
+                const own = document.importNode(block, true);
+                last.insertAdjacentElement('afterend', own);
+                last = own;
+            });
+            // Un lot posé après le chargement retrouve son repli retenu, et l'accordéon.
+            if (window.WamaQueue && WamaQueue.initPiles) WamaQueue.initPiles();
+            notifyFileManager();
+            return { exact: counted === expected };
+        }).catch(function () { return false; });
+    }
 
     // Une card qu'on RÉPÈTE (`passes` du suivi, 2026-12-04) dit où elle en est, à côté de son état.
     document.addEventListener('wama:poll-data', function (e) {
