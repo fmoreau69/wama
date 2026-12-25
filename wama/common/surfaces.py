@@ -275,6 +275,10 @@ LAYOUT_HELP = ("Glissez un panneau par son titre pour le déplacer — sur le ti
                "d’un titre prend ce que ce titre porte et le mène d’une place à l’autre, les mêmes. "
                "Un volet entier va à un autre bord de la page de la même façon, tiré par son titre ou "
                "par son épingle ; tirez sa frontière pour régler sa taille.")
+#: Ce que la page en dit À L'OUVERTURE du cadenas (2026-12-25, accord de Fabien : le texte entier couvrait la
+#: page) : de quoi commencer ; chaque cible se nomme d'elle-même pendant le glisser, et tout est dans l'aide.
+LAYOUT_HINT = ("Tirez un panneau par son titre : la place où il ira se montre. Retaillez-le par son bord. "
+               "Tous les gestes sont dans l’aide de la page.")
 #: …et comment on y entre : le cadenas de l'en-tête (contrôles de page), la même source.
 LAYOUT_CONTROLS = ("Un panneau, un volet se retaillent à tout moment, par leur bord. Le cadenas de "
                    "l’en-tête rend la disposition modifiable : on y déplace les panneaux, la croix du titre d’un "

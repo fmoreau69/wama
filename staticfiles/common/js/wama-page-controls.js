@@ -190,10 +190,11 @@
             host.appendChild(banner);
             hint = document.createElement('div');
             hint.className = 'wama-layout-hint';
-            hint.setAttribute('aria-hidden', 'true');      // le même texte est dans l'aide de la page
+            hint.setAttribute('aria-hidden', 'true');      // l'aide de la page dit les gestes en entier
             document.body.appendChild(hint);
         }
-        var text = config.layout_help || '';
+        // La phrase COURTE (2026-12-25 : le texte entier couvrait la page) ; le détail est dans l'aide.
+        var text = config.layout_hint || config.layout_help || '';
         banner.title = text;
         banner.querySelector('[data-page-layout="palette"]').hidden =
             !layoutProvider.palette || global.innerWidth < narrow();

@@ -2014,6 +2014,12 @@ class PageControlsTest(TestCase):
         from wama.common.utils.volet import page_controls_config
         config = page_controls_config()
         self.assertEqual((LAYOUT_HELP, LAYOUT_CONTROLS), (config['layout_help'], config['layout_controls']))
+        # What the page says when the padlock opens is SHORT (2026-12-25, Fabien : the whole text covered
+        # the page), and sends to the help, which keeps every gesture.
+        from wama.common.surfaces import LAYOUT_HINT
+        self.assertEqual(LAYOUT_HINT, config['layout_hint'])
+        self.assertLess(len(LAYOUT_HINT), 160)
+        self.assertIn('aide de la page', LAYOUT_HINT)
         for rel in ('common/js/wama-brick-layout.js', 'common/js/wama-page-controls.js',
                     'common/js/wama-panel-layout.js', 'common/js/surfaces/wama-surface.js'):
             code = self._js(rel)

@@ -3827,6 +3827,8 @@ _PAGE_CONTROLS_JS = """() => {
             banner: shown(banner), inHeader: !!banner && !!banner.closest('.wama-header'),
             logo: shown(document.querySelector('.wama-header .wama-logo')),
             hint: hint && !hint.hidden ? hint.textContent : '',
+            hintHeight: hint && !hint.hidden ? Math.round(hint.getBoundingClientRect().height) : 0,
+            told: modal ? modal.querySelector('.wama-help-layout').textContent : '',
             hintPassesClicks: !!hint && getComputedStyle(hint).pointerEvents === 'none',
             modal: !!modal,
             groups: modal ? [...modal.querySelectorAll('.wama-keys-group > b')].map(b => b.textContent) : [],
@@ -3945,7 +3947,7 @@ def check_page_controls(page_hook=None):
                 s = state()
                 verdict(s['modal'] and {names['queue'], names['inspector_panel'], names['media_viewer']}
                         <= set(s['groups']) and 'Ctrl+A' in s['keys'] and '?' in s['keys']
-                        and s['layoutSection'],
+                        and s['layoutSection'] and 'Glissez un panneau' in s['told'],
                         f"« ? » ouvre l'aide : les raccourcis des briques de la page et la disposition "
                         f"({s['groups']})")
                 page.keyboard.press('Escape')
@@ -3962,9 +3964,11 @@ def check_page_controls(page_hook=None):
                 page.wait_for_timeout(1500)
                 s = state()
                 verdict(s['open'] and s['banner'] and s['inHeader'] and not s['logo']
-                        and 'Glissez' in s['hint'] and s['hintPassesClicks'],
+                        and 'Tirez un panneau' in s['hint'] and s['hintPassesClicks'],
                         f"le cadenas : bandeau dans l'en-tête à la place du logo, gestes dessous "
                         f"sans prendre le pointeur ({s})")
+                # Le texte entier couvrait la page (Fabien, 2026-12-25) : deux lignes au plus, le reste dans l'aide.
+                verdict(0 < s['hintHeight'] <= 60, f"l'aide montrée au cadenas tient en deux lignes ({s['hintHeight']} px)")
                 page.wait_for_timeout(500)
                 kept = _in_plain_thread(stored) or {}
                 verdict(kept.get('frozen') is False, f"rendue modifiable, gardé au serveur ({kept})")

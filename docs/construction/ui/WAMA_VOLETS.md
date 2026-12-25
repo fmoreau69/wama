@@ -4133,7 +4133,10 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   toutes les questions à la fin du chantier. On les note bien. C'est à tester à l'usage. »*). Rien ne se
   construit dessus d'ici là :
   1. **un seul volet par bord** : épingler un volet là où est l'autre les échange (4.4 c). Fabien, 2026-12-25 :
-     « peux-tu expliciter ? » — expliqué ce jour-là, sa réponse est attendue ;
+     « peux-tu expliciter ? » — expliqué ce jour-là. Sa réponse, le même jour : *« je ne comprends pas, ce sont des
+     briques UI comme les autres qui doivent avoir les comportements des briques UI. Pourquoi c'est différent ? »*
+     — la règle vient d'un choix fait ici (4.3), pas d'une décision de Fabien. L'écart et l'alignement proposé lui
+     sont dits ; son GO est attendu avant de construire ;
   2. **la taille et le bord d'un volet sont gardés par page ET par compte** (4.3), pas une fois pour toutes
      (Fabien, 2026-12-25 : « je ne suis pas sûr encore ») ;
   3. ✅ **la forme de la palette rangée** : tranchée le 2026-12-25, la proposition ci-dessous acceptée et livrée le
@@ -4153,6 +4156,11 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   (`5a2f5fdf1` à `1b514fe24`) s'annulent sans conflit sur le HEAD du jour, et le code d'avant relit une
   disposition gardée par celui d'aujourd'hui (les briques qu'il connaît ; il ignore le volet gauche, les bords et
   les tailles). Son verdict à l'essai : *« c'est du bon boulot. ça me plaît dans le fonctionnement. »*
+- ✅ **L'AIDE DU CADENAS EST COURTE** (2026-12-25, accord de Fabien) : à l'ouverture, la page n'affiche plus le texte
+  entier des gestes (une vingtaine de lignes, qui la couvraient neuf secondes) mais `surfaces.LAYOUT_HINT`, deux
+  phrases : tirer par le titre, retailler par le bord, le reste dans l'aide de la page. `LAYOUT_HELP` reste le texte
+  complet, montré par l'aide (« ? ») et dit par l'assistant. Gardes : `tests_volet`, `common.page_controls` (deux
+  lignes au plus à l'écran, l'aide garde tous les gestes) ;
 - ✅ **LA PALETTE EST UNE BRIQUE, EN ONGLET D'UN VOLET** (2026-12-25, accord de Fabien) — et avec elle un geste que
   toute brique gagne :
     - **un volet a des ONGLETS** : un panneau lâché sur le TITRE d'un volet s'y superpose (« Superposer à

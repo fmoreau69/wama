@@ -605,7 +605,7 @@ def page_controls_config(request=None) -> dict:
     MÈRE (la zone centrale, un volet), dont chaque fille dit déjà les siennes."""
     from types import SimpleNamespace
 
-    from wama.common.surfaces import (BRICKS, LAYOUT_CONTROLS, LAYOUT_HELP, PAGE_HELP_SHORTCUT,
+    from wama.common.surfaces import (BRICKS, LAYOUT_CONTROLS, LAYOUT_HELP, LAYOUT_HINT, PAGE_HELP_SHORTCUT,
                                       key_priorities, keys_of, offered, shortcut_rows)
     from wama.common.utils.user_keys import user_keymap
 
@@ -643,6 +643,7 @@ def page_controls_config(request=None) -> dict:
             groups.append({'brick': brick.key, 'title': brick.name, 'present': present,
                            'items': shortcut_rows(brick.key, shortcuts, priorities.get(brick.key, []))})
     config = {'shortcuts': groups, 'layout_help': LAYOUT_HELP, 'layout_controls': LAYOUT_CONTROLS,
+              'layout_hint': LAYOUT_HINT,
               'help_shortcut': PAGE_HELP_SHORTCUT.to_dict(),
               # Le PRÉRÉGLAGE qu'une brique de toutes les pages donne à ce qu'elle contient
               # (`UIBrick.part_keys` — la visionneuse : ←/→ sautent pendant la lecture), lu par son
