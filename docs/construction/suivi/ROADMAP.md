@@ -3118,7 +3118,10 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
      répond ; la boucle charge le socle au premier appel d'un de ses outils, et le fil s'en souvient. Un autre
      programme en reçoit de la même façon, sans code. Sources lues et reformulées (MIT) : EL4CTEO/blender-skills,
      Randroids-Dojo/skills, vladmdgolam/agent-skills ; Hermes n'a pas de skill Blender. Recettes éprouvées dans un
-     Blender 5.3.1 séparé. ⏳ Essai sur un tour réel, avec Fabien.
+     Blender 5.3.1 séparé. 🔄 Essai avec Fabien (2026-12-25, fil 79) : les rennes créés ; puis une action
+     ANNONCÉE sans appel d'outil — le moteur la redemande une fois (`_PROGRAM_IDLE_PROMPT`) ; puis ce rappel
+     refusé par Albert (429) et la réponse gardée sans rien dire — la bascule du tour joue désormais pour le
+     rappel, et sans relais l'utilisateur lit que rien n'a été fait. ⏳ Lutins et décor à refaire.
      ⏳ **Suite acceptée par Fabien (2026-12-25), après cet essai** : une SAUVEGARDE en copie avant chaque
      demande ; plusieurs VUES par une caméra à part (trois neutres, une en couleur, en une image) ; des CONTRÔLES
      par script lancés par WAMA et non réécrits par le modèle (objet qui flotte ou s'enfonce, proportions, échelle

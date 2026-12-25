@@ -593,10 +593,20 @@ class ExternalProgramsTest(TestCase):
         self.assertEqual('Les lutins sont là.', result['response'])
 
     def test_a_question_keeps_its_answer_and_the_check_is_never_shown(self):
-        for second in (assistant_engine._NO_ACTION_ANSWER, None):
-            with self.subTest(second=second):
-                result, said = self._driving('Trois objets.', second, message='combien ?')
-                self.assertEqual(('Trois objets.', 'Trois objets.'), (result['response'], said))
+        result, said = self._driving('Trois objets.', assistant_engine._NO_ACTION_ANSWER, message='combien ?')
+        self.assertEqual(('Trois objets.', 'Trois objets.'), (result['response'], said))
+
+    def test_a_check_that_fails_is_relayed_or_said_not_done(self):
+        """Thread 79, 2026-12-25 : Albert refused the check (429), and « Réponds oui » was kept without a
+        word. The relay of the turn plays first ; with none left, the answer says nothing was done."""
+        call = json.dumps({'tool': 'mcp_blender_execute_blender_code', 'args': {'code': 'elves = 3'}})
+        with mock.patch.object(assistant_engine, '_twin_target', return_value=('saturé', 'ollama', 'twin')):
+            result, _said = self._driving('Je lance les lutins.', None, call, 'Les lutins sont là.')
+        self.assertIn('mcp_blender_execute_blender_code', [s['tool'] for s in result['tool_steps']])
+        self.assertIn('Les lutins sont là.', result['response'])
+        result, _said = self._driving('Je lance les lutins.', None)
+        self.assertIn('Je lance les lutins.', result['response'])
+        self.assertIn(assistant_engine._PROGRAM_IDLE_NOTICE, result['response'])
 
     def test_an_action_still_only_announced_is_said_not_done(self):
         result, _said = self._driving('Je lance les lutins.', 'Je les lance maintenant.')

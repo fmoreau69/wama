@@ -3650,8 +3650,6 @@ def run_assistant_turn(user, message: str, provider: str = None,
                                  **sampling, **no_wait, **native_kwargs, **tool_free)
         if gate is not None:
             gate.close()
-        if text is None and idle_answer:
-            text, result = _NO_ACTION_ANSWER, {}      # le rappel a échoué : la réponse, elle, était là
         if text is None and result.get('malformed_call') and not malformed_retried:
             # APPEL MAL FORMÉ refusé par l'ANALYSEUR d'Ollama (2026-12-14, défaut relevé le 09/12
             # par une session sœur) : le tour mourait en erreur 500. C'est le cas du renvoi
@@ -3683,6 +3681,10 @@ def run_assistant_turn(user, message: str, provider: str = None,
                 f"{_provider_source(provider)} : {reason}. Le modèle choisi dans vos réglages ne "
                 f"répond pas pour l'instant ; le choix automatique répondrait avec {proposed}."),
                 fallback={'model_key': turn_model_key(new_provider, new_model), 'label': proposed})
+        if text is None and idle_answer is not None:
+            # Le RAPPEL n'a eu aucune réponse, relais compris : la réponse d'avant était là, et ce qu'elle
+            # annonce n'est pas fait (2026-12-25, fil 79 : un 429 d'Albert, gardé sans rien dire).
+            text, result = idle_answer, {}
         if text is None:
             # L'erreur EMPORTE ce qui a déjà été fait (2026-10-12, fil Discord #43) : un tour qui
             # avait lancé deux tâches `dev_run_role` puis butait sur le LLM rendait une erreur nue,
