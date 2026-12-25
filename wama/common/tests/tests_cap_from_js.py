@@ -3269,6 +3269,48 @@ class FaceViewerTest(SimpleTestCase):
                          'the chosen face stays ; one tab bar, with the step that ended')
         self.assertTrue(out[3], 'after a change of state the next step shows again')
 
+    def test_a_step_that_ends_leaves_the_pending_face_followed(self):
+        """2026-12-25 (Fabien : « as-tu relu le fonctionnement de la card et de la during preview ? ») —
+        the item FOLLOWS its Pending face and one of its steps ends : the face of that step shows,
+        the follow goes on, the NEXT partial takes the host back (the live preview of the step that
+        now runs), the same partial asked again changes nothing, and the end gives the Output."""
+        v8 = self._v8()
+        out = json.loads(v8.eval("""JSON.stringify((function () {
+            var status = 'RUNNING', host = el('div');
+            function sides(keys, during) { return {has_input: true, during_capable: true, has_during: during,
+                faces: keys.map(function (k) { return {key: k, label: k, icon: 'fa-eye'}; })}; }
+            payloads = [face('input', 'in.jpg', sides([], true)), face('during', 'part1.jpg', sides([], true))];
+            var viewer = window.WamaMediaPreview.faceViewer(host, '/common/preview/anonymizer/4/', {
+              compact: true, status: function () { return status; }});
+            viewer.refresh();
+            var out = [[host.innerHTML.indexOf('part1.jpg') >= 0, viewer.following()]];
+            payloads = [face('detect', 'det.jpg', sides(['detect'], false))];
+            viewer.advance();                                  // « detect » ends, « blur » not started
+            out.push([host.innerHTML.indexOf('det.jpg') >= 0, viewer.following(), tabs(host)]);
+            payloads = [{sides: sides(['detect'], false)}];
+            tick();                                            // nothing published between two steps
+            out.push([host.innerHTML.indexOf('det.jpg') >= 0, viewer.following()]);
+            payloads = [face('during', 'part2.jpg', sides(['detect'], true))];
+            tick();                                            // « blur » publishes : the live face is back
+            out.push([host.innerHTML.indexOf('part2.jpg') >= 0, viewer.following(), tabs(host)]);
+            var before = host.innerHTML;
+            payloads = [face('during', 'part2.jpg', sides(['detect'], true))];
+            tick();                                            // the same partial : nothing is rebuilt
+            out.push(host.innerHTML === before);
+            payloads = [face('output', 'out.jpg', sides(['detect'], false))];
+            status = 'SUCCESS'; tick();
+            out.push([host.innerHTML.indexOf('out.jpg') >= 0, viewer.following()]);
+            return out;
+        })())"""))
+        self.assertEqual([True, True], out[0], 'the partial of the running step, followed')
+        self.assertEqual([True, True, ['input', 'detect']], out[1],
+                         'the step that ended shows, and the Pending face is still followed')
+        self.assertEqual([True, True], out[2], 'between two steps the step done stays, the follow too')
+        self.assertEqual([True, True, ['input', 'detect', 'during']], out[3],
+                         'the next partial takes the host back')
+        self.assertTrue(out[4], 'an unchanged partial rebuilds nothing')
+        self.assertEqual([True, False], out[5], 'done : the Output, nothing followed any more')
+
     def test_a_host_gone_from_the_page_follows_nothing(self):
         """The assistant's thread cleared : its job lines leave the page — their follow ends."""
         v8 = self._v8()

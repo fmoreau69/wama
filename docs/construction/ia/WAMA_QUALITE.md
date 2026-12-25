@@ -3712,6 +3712,42 @@ sur décision ; toutes les apps recensées, seules les ADOPTANTES transformées)
 > script tel quel, qui liste sans transformer ; (c) laisser les lots existants dans leur forme — ils sont
 > déjà mesurés et comparés par la même ligne « Évaluation » — et ne faire naître en plan que les lots
 > neufs où seul le modèle varie. Rien n'est écrit en attendant.
+>
+> → **Décision de Fabien du 2026-12-25 : la voie (a).** *« C'était prévu qu'un lot d'évaluation permette
+> aussi d'évaluer des pré-traitements différents et/ou post-traitements différents. La card source
+> permet dans ce cas, pour les exemples du nivellement, de l'enhancement, du VAD, d'activer/désactiver
+> (avec/sans), voire d'appliquer des valeurs différentes de certains réglages, ce qui pourra être
+> sûrement très utile dans le monde Lab. »* — universel, aligné, schéma-driven.
+>
+> **Mesuré le même jour, en lecture seule, avant d'écrire** :
+> - **La règle écrite le 2026-12-09 couvre le réel.** « Les réglages qui peuvent prendre plusieurs
+>   valeurs se DÉDUISENT : ceux qui périment un process (`Param.stales`) ou en sont l'interrupteur
+>   (`ProcessSpec.toggle`) » : sur les 39 lots « même entrée » du Transcriber et de l'Anonymizer, AUCUN
+>   réglage qui diffère n'échappe à cette règle (`AppPipeline.watched_of` + `spec.toggle`, rejoués sur
+>   chaque lot).
+> - **Ce que la règle désigne, sur les dix apps réelles** : 15 à 36 réglages par app — 39 interrupteurs
+>   ou cases (colonne booléenne), 39 choix fixes et 28 choix de catalogue (colonne texte), une
+>   soixantaine de nombres (entier, décimal), des textes ; seuls deux gardent déjà une liste
+>   (`Transcript.backend`, `Media.model_to_use`, colonne JSON). `Param.several` ne se déduit aujourd'hui
+>   que d'un `select` en colonne JSON (`param_schema.py:538`).
+> - **Les lots existants ne sont PAS des produits.** Le plan fait naître le PRODUIT des valeurs
+>   (`derived_cards.variation_parts`) ; sur les 35 lots « même entrée » du Transcriber, 2 seulement le
+>   sont (un seul réglage, deux valeurs). Les autres en sont une partie : 6 combinaisons sur 8
+>   (`level_speech` × `preprocess_audio` × `vad_mode`, 9 lots — le nivellement n'a lieu que sous le
+>   prétraitement, deux combinaisons se confondent), 14 sur 30, 22 sur 108, 28 sur 352… Cause lue au
+>   code : `asr_eval_corpus` AJOUTE au lot d'un fichier, à chaque appel, une configuration croisée avec
+>   les moteurs demandés (`post_batches`, l.738-790) — un lot est l'accumulation de plusieurs appels.
+>   Anonymizer : 4 lots, de 2 sur 32 à 7 sur 27 648. ⇒ Le script d'alignement ne pourra pas rendre ces
+>   lots par un plan « produit » sans faire naître les combinaisons jamais jouées : à trancher au
+>   moment du script, pas avant.
+> - **Le coût de « la liste à la place de la valeur »** (Q2 du 2026-12-09, nuit) : la colonne d'un
+>   interrupteur ou d'un nombre ne garde pas une liste. La rendre capable, comme `backend`, c'est une
+>   migration NON additive par réglage (`to_jsonb` : le code en service n'écrit plus tant qu'il n'est
+>   pas relancé) et chaque lecteur du champ à reprendre — 16 à 26 lignes par réglage pour les quatre
+>   du Transcriber (`level_speech`, `preprocess_audio`, `vad_mode`, `language_mode`), et un lecteur
+>   oublié lit `[True, False]` comme « vrai » sans rien dire. ⏳ **Décision de Fabien demandée le
+>   2026-12-25 sur l'ENDROIT où la source garde ses listes** (colonne du réglage, réglage par réglage,
+>   ou une colonne commune de la card source) — rien n'est écrit avant.
 
 **Marches suivantes** : 4 — l'aperçu et la page d'édition (piste d'accord, alternatives au clic) ;
 5 — le Transcriber (vote mot à mot horodaté ; ⚠ un verbatim ne reçoit que des SIGNAUX,

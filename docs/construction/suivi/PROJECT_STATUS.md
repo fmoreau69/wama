@@ -35213,3 +35213,42 @@ non relancées, hors demande. Anonymizer #6857 et #6858 : toujours à rejouer, w
   bout en bout sur WAMA relancé.
 - ⏳ **Fabien** : effacer d'office, en fin de campagne, les seules lignes prouvées témoins ; que faire des 62 autres.
 - Rouge d'une autre session : `tests_identifier_language` (1304 > 1302), deux noms neufs de `tests_auto_model.py`.
+
+## §PALIER — 2026-12-25 (nuit), « ORDONNANCEUR DE LOT : LA CARD ET L'APERÇU « PENDANT » REVÉRIFIÉS APRÈS LE RESTE DE LA MARCHE 6 ; MARCHE 7, VOIE (a) DÉCIDÉE » — 🔚 où la card source garde ses listes : décision de Fabien demandée
+
+Question de Fabien : *« as-tu relu le fonctionnement de la card et de la during preview ? J'espère que tu n'as
+rien cassé, rien perdu, ni introduit de régression ? »* — relu (`ROUTE §F3b`, `media-preview.js`
+`followDuring` / `faceViewer` / `mountCardFaces`, `preview_utils._latest_side`), puis rejoué.
+
+- **Un défaut de ma main, trouvé et corrigé** : le reste de la marche 6 (`86c5714a0`) faisait rougir la garde
+  `tests_card_pending_face.EveryCardShowsItsFacesTest.test_the_card_viewer_watches_the_status_every_app_writes`
+  — elle figeait l'écriture `attributeFilter: ['data-status']`, et l'observateur des cards surveille depuis
+  aussi les pastilles d'étape (`data-s`). Aucun comportement perdu (le statut de la card reste surveillé) : la
+  garde dit désormais CE QUI doit rester surveillé (les deux attributs, un seul observateur), contre-épreuves
+  rouges pour chacun des deux retirés. Elle n'avait pas été rejouée au livrable.
+- **Un trou de preuve comblé** : rien ne gardait « une étape finit PENDANT que la face Pendant est suivie ».
+  Test V8 ajouté (`tests_cap_from_js.FaceViewerTest.test_a_step_that_ends_leaves_the_pending_face_followed`) :
+  l'aperçu avance sur l'étape rendue, le suivi continue, le partiel suivant reprend la main, la Sortie arrive à
+  la fin ; contre-épreuve rouge (un arrêt du suivi glissé dans `advance`).
+- **Rejoué** : les 37 modules de tests qui lisent la brique d'aperçu ou son code serveur (1 785 tests) — après
+  correction, aucun rouge sur mes fichiers ; les sept gestes communs `common.preview_*` verts (dont
+  `preview_during` et `preview_step_end`) ; la famille `<app>.preview` : 17 verts, 6 sans objet.
+- **Rouges de la famille `.preview` qui ne viennent pas de ce livrable** (rapports nocturnes relus) :
+  `composer.preview` et `synthesizer.preview` (« aucune visionneuse ne s'ouvre ») rouges au moins depuis le 16/12
+  et le 12/12, donc avant le livrable du 24/12 ; `anonymizer.document.preview` rouge pendant une saturation de la base
+  (« too many clients », 01 h 56), vert rejoué seul, 0 réponse 500 ; jumelles `anonymizer_01` (page en 500),
+  `composer_01`, `synthesizer_01`, `translator_01`, `writer_01` (non régénérées).
+- **Rouges d'autres sessions relevés en rejouant, par nom** : `tests_preview_entry…no_page_copies_a_text_into_its_title`
+  (`wama-queue-depth.js:171`, `166a2af3d` ; `brick-object-tracking.js:115`, `ad6390f76`) ;
+  `reader.tests_glm_ocr` et `reader.tests_model_keys` (`_Ctx` sans `place_model`, `20fc6ed5f`) ;
+  `tests_task_skeleton_contract…no_glue_composes_its_output_place_by_hand` (`avatarizer/workers.py::_restore_face`) ;
+  `tests_volet` ×2 (`brick-segment-list.js`, page des utilisateurs) ; `tests_surfaces.TrackLanesTest` (`earlier`,
+  `later`) ; `tests_touch` (deux règles `:hover`) ; `tests_light_inputs` (`ObjectGrant`) ;
+  `tests_process_pipeline…fusion…` pour `transcriber_01` (constat du 21/12).
+
+**Marche 7** — décision de Fabien : la voie (a), le plan d'essais porte aussi les réglages de pré- et
+post-traitement (avec/sans une étape, plusieurs valeurs d'un réglage), pour toute app et le monde Lab.
+Mesuré avant d'écrire, consigné à `WAMA_QUALITE §10.12.1` « Marche 3 » : la règle écrite le 09/12 couvre tous
+les réglages qui diffèrent dans les lots réels ; 2 lots sur 35 seulement sont le produit de leurs valeurs ;
+garder la liste dans la colonne du réglage demande une migration non additive par réglage. ⏳ Rien n'est écrit
+avant la réponse de Fabien sur l'endroit où la source garde ses listes.

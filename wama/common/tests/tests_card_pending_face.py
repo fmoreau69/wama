@@ -104,8 +104,15 @@ class EveryCardShowsItsFacesTest(SimpleTestCase):
                     encoding='utf-8'))
 
     def test_the_card_viewer_watches_the_status_every_app_writes(self):
+        """`data-status` is what every app writes on its card. Since 2026-12-24 the SAME observer also
+        watches the dots of the step band (`data-s`), so that the face advances at each step end
+        (`_cardStatusChanged`, ROUTE §10.6 4.5) : this guard pinned the one-attribute list and went
+        red on that change without being replayed — it now says what must stay watched."""
         js = (ROOT / 'wama/common/static/common/js/media-preview.js').read_text(encoding='utf-8')
-        self.assertIn("attributeFilter: ['data-status']", js)
+        watched = re.findall(r"attributeFilter: \[([^\]]*)\]", js)
+        self.assertEqual(1, len(watched), 'one observer watches the cards')
+        self.assertIn("'data-status'", watched[0])
+        self.assertIn("'data-s'", watched[0])
         self.assertIn("const PREVIEW_HOST = '[data-card-preview]';", js)
         self.assertIn('const viewer = faceViewer(host, base, {', js)
         self.assertEqual(js, (ROOT / 'staticfiles/common/js/media-preview.js').read_text(
