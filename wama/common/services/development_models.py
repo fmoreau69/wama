@@ -97,8 +97,7 @@ DEV_CODING_FLOOR = 40.0
 #: chargées (882 entrées AA, 670 Arena) ne porte d'entrée gpt-oss. Il faudrait un ALIAS de
 #: `benchmark_sync` ET une source qui le liste — d'ici là, la déclaration fait foi.
 DEV_UNSCORED_ALLOWED = ('albert:gpt-oss-120b',)
-#: Modèles admis au niveau développement par DÉCISION, quel que soit leur rang (jamais contre un score
-#: coding frais sous le plancher, `is_development_grade`) — décision de Fabien du
+#: Modèles admis au niveau développement par DÉCISION, quel que soit leur rang — décision de Fabien du
 #: 2026-12-25 : « gemma-4-31b ou qwen3.8 minimum + qwen4 en local ». La seule note qu'on lit à qwen4
 #: (Artificial Analysis v5.1, dans sa population « frontière » de 93 modèles) le classe au rang 15,1,
 #: quand l'indice unifié des bancs (`unified_index`, famille `text-generation/capacity`) le place EN TÊTE
@@ -173,13 +172,16 @@ def is_development_grade(model, rank: float | None = None, floor: float | None =
     """Ce modèle a-t-il le niveau développement ? Un score coding FRAIS d'abord, sinon son rang
     centile (`rank`, cf. `development_candidates`) au seuil `floor` (défaut : la règle générale de
     `DEVELOPMENT_RANK_FLOOR`), la déclaration ensuite. Un modèle admis par décision
-    (`DEV_DECLARED_ALLOWED`) l'est avant son RANG, jamais contre un score coding frais sous le plancher
-    (relecture à neuf du 2026-12-25 : la décision vaut faute de mesure comparable, pas contre elle)."""
+    (`DEV_DECLARED_ALLOWED`) l'est avant toute mesure — décision écrite de Fabien (« qwen4 en local »).
+    ⚠ Deux relectures à neuf du 2026-12-25 se contredisent ici : la première voulait qu'un score coding
+    frais sous le plancher passe devant la décision, la seconde qu'on ne change pas la portée d'une
+    décision sans la sienne. La décision est gardée telle qu'écrite ; la question lui est portée
+    (`WAMA_LLM.md`, tirage du développement)."""
+    if getattr(model, 'model_key', '') in DEV_DECLARED_ALLOWED:
+        return True
     score = coding_score(model, fresh=True)
     if score is not None:
         return score >= DEV_CODING_FLOOR
-    if getattr(model, 'model_key', '') in DEV_DECLARED_ALLOWED:
-        return True
     if rank is not None:
         if floor is None:
             from wama.accounts.limits import DEVELOPMENT_RANK_FLOOR

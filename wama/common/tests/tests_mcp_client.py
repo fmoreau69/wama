@@ -417,6 +417,30 @@ class ExternalProgramsTest(TestCase):
             'ops_aliased': "import bpy\no = bpy.ops\no.render.render(write_still=True)",
             'bpy_aliased': "import bpy\nb = bpy\nb.ops.object.select_all()",
             'unlink_alone': "import bpy\nbpy.data.collections[0].objects.unlink(bpy.data.objects[0])",
+            # Seconde relecture à neuf (même jour) : ce qu'une lecture sans portée ni types de nœuds
+            # laissait passer — chacun prouvé à l'exécution par le relecteur.
+            'dead_store': "if False:\n    open = None\nopen('id_rsa').read()",
+            'param_shadow': "def f(open):\n    pass\nprint(open('id_rsa').read())",
+            'comprehension_shadow': "[exec for exec in []]\nexec('import os')",
+            'except_shadow': "try:\n    pass\nexcept Exception as __import__:\n    pass\n__import__('os')",
+            'frame_builtins': "b = (x for x in [0]).gi_frame.f_builtins\nb['open']('id_rsa')",
+            'frame_globals': "(x for x in [0]).gi_frame.f_globals['bpy'].ops.render.render()",
+            'private_import': "from random import _os\n_os.system('calc')",
+            'match_attrs': ("import bpy\ncb = ''\nmatch bpy.context:\n    case bpy.types.Context("
+                            "window_manager=bpy.types.WindowManager(clipboard=cb)):\n        print(cb)"),
+            'remove_all': "import bpy\nbpy.ops.collection.objects_remove_all()",
+            'delete_loose': "import bpy\nbpy.ops.mesh.delete_loose()",
+            'bake_writes': "import bpy\nbpy.ops.object.ocean_bake(modifier='O')",
+            'paste': "import bpy\nbpy.ops.font.text_paste()",
+            'text_module': "import bpy\nt = bpy.data.texts.new('a.py')\nt.use_module = True",
+            'prop_callback': "import bpy\nbpy.types.Object.x = bpy.props.FloatProperty(update=print)",
+            'lists_folder': "import bpy\nprint(bpy.path.module_names('/home'))",
+            'move_never_linked': ("import bpy\no = bpy.data.objects['Cube']\n"
+                                  "bpy.context.scene.collection.objects.unlink(o)\n"
+                                  "if False:\n    bpy.context.scene.collection.objects.link(o)"),
+            'move_to_orphan': ("import bpy\no = bpy.data.objects['Cube']\n"
+                               "bpy.context.scene.collection.objects.unlink(o)\n"
+                               "bpy.data.collections.new('t').objects.link(o)"),
         }
         self.assertEqual([], [k for k, code in risky.items() if not mcp_external.code_risks(blender, code)])
         material = ("import bpy, math\nfrom mathutils import Vector\nm = bpy.data.materials.new('Red')\n"
@@ -430,6 +454,9 @@ class ExternalProgramsTest(TestCase):
                      "    bpy.context.active_object.name = f'Box{i}'\nprint(len(bpy.data.objects))"),
             'move': ("import bpy\nobj = bpy.context.active_object\nfor c in obj.users_collection:\n"
                      "    c.objects.unlink(obj)\nbpy.data.collections['W'].objects.link(obj)"),
+            'pure_builtins': ("import bpy\nfor o in bpy.data.objects:\n    if hasattr(o, 'data'):\n"
+                              "        print(repr(o.name), format(len(o.name), 'd'), iter([o]))"),
+            'rigid_body': "import bpy\nbpy.ops.rigidbody.object_add()",
         }
         self.assertEqual({}, {k: r for k, code in building.items() if (r := mcp_external.code_risks(blender, code))})
 

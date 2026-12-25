@@ -1308,6 +1308,31 @@ aucune migration, aucun changement de contrat de surface.
 > le réglage est montré à tous les comptes alors qu'il ne change rien hors administrateur (le schéma
 > n'a pas de réglage réservé par niveau) ; « Auto » est le défaut pour tous ; une action partie seule
 > coûte une vue, décrite par le modèle de vision local quand le modèle du tour ne voit pas les images.
+> ⚠ **Seconde relecture à neuf, sur la correction elle-même (`f4e816d70`)** : la liste blanche des NOMS
+> ne suffisait pas — un `open = None` jamais exécuté, un paramètre `open`, `except … as __import__`
+> rendaient la fonction « définie » ; `(x for x in [0]).gi_frame.f_builtins['open']` atteignait les
+> intégrées sans un nom privé ; `from random import _os`, et un `match` dont les motifs lisent des
+> attributs par des CHAÎNES (`clipboard=cb`) — quatre contournements prouvés à l'exécution. Corrigé :
+> la liste blanche des TYPES de nœuds (`_CODE_NODES`, le cœur de `expression_error` étendu aux
+> instructions : `match`, `class`, `global`, `del`, `async`, `yield` demandent), aucune liaison d'une
+> intégrée non pure ni d'un `__…`, aucun import d'un nom privé, les attributs d'introspection
+> (`gi_`, `f_`, `tb_`, `co_`…) refusés ; la suite d'attributs se lit par `source_safety._chain` (plus
+> de recopie). Côté Blender, les opérateurs qui retirent ou écrivent dans un membre admis
+> (`objects_remove_all`, `delete_loose`, `ocean_bake`, `text_paste`, `copybuffer`) : noms CONTENUS
+> (`*remove*`, `*delete*`, `*clear*`, `*bake*`…), plus `texts`/`use_module`, `props`, `bpy.path`. Le
+> déplacement n'excuse plus le retrait que si le `link` le SUIT sans condition, sur une collection
+> nommée sans appel. Rejoué : 8 codes réels sur 12 partent toujours seuls ; des 65 sondes du relecteur,
+> restent sans accord le vidage d'un maillage existant par `bmesh.to_mesh` (l'idiome de construction
+> d'un maillage NEUF — la lecture ne sait pas lequel), et une boucle sans fin, qui gèle Blender.
+> ⚠ Restes non tranchés : un `link` vers une collection nommée mais orpheline (`t = …new(); t.objects.link(o)`)
+> sort l'objet de la scène ; les faux positifs (`nodes.clear()` d'un matériau neuf, `', '.join`,
+> `list.remove`) demandent l'accord — la lecture ne suit pas d'où vient une valeur ; un administrateur
+> qui accepte une proposition du rôle `task` peut encore réécrire `tool_api.py`, où vivent les marques
+> d'accord des outils de WAMA (bloquer ce fichier fermerait l'essentiel du dev léger) ; le verrou d'une
+> décision tient par Redis, côté WSL seulement (un processus Windows a un cache local). Une proposition
+> interrompue est close (`APPLY_INTERRUPTED`) : rejouée, une insertion passerait deux fois. Les chemins
+> d'une proposition se jugent CANONIQUES et sans casse (`run_task.guarded`), et `NEVER_WRITE` couvre ce
+> qui déclare la garde (`external_sources.py`, `assistant/params.py`, `settings.py`, `role_utils.py`).
 >
 > ✅ **Même jour — le DEV LÉGER depuis l'assistant** (« jusque-là, l'assistant ne peut que diagnostiquer
 > puis demander à Claude de faire les corrections ») : la proposition du rôle `task` (édits contrôlés,

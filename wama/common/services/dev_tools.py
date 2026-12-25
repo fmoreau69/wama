@@ -711,9 +711,14 @@ def _decide_task_output(user, out_file: Path, accept: bool) -> dict:
                               '--apply', str(out_file)], cwd=str(base_dir()), capture_output=True,
                              text=True, timeout=TASK_APPLY_TIMEOUT_S)
     except subprocess.TimeoutExpired:
+        # Plus rien à décider sur cette proposition : rejouée sur des fichiers à moitié écrits, une
+        # insertion passerait deux fois (seconde relecture à neuf, 2026-12-25). `subprocess.run` a tué
+        # la commande ; on relit le `git diff` et on relance le rôle.
+        data.update(status='APPLY_INTERRUPTED', interrupted_for=who)
+        out_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
         return {'done': False, 'reason': (f"application interrompue après {TASK_APPLY_TIMEOUT_S} s : une "
-                                          "partie des fichiers a pu être écrite — relire leur `git diff` "
-                                          "avant toute nouvelle tentative")}
+                                          "partie des fichiers a pu être écrite — relire leur `git diff` ; "
+                                          "la proposition est close, relancer le rôle pour en refaire une")}
     said = '\n'.join(line for line in (run.stdout + '\n' + run.stderr).splitlines()
                      if line.startswith('[task]'))
     if run.returncode != 0:

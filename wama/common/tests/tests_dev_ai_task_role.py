@@ -113,8 +113,27 @@ class TaskRoleChecksTest(SimpleTestCase):
         for path in guards:
             with self.subTest(path=path):
                 self.assertTrue(any(p.search(path) for p in self.task.NEVER_WRITE), path)
+        guards += ('wama/common/external_sources.py', 'wama/assistant/params.py', 'wama/settings.py',
+                   'wama-dev-ai/role_utils.py', 'WAMA/Settings.py')
+        for path in guards:
+            with self.subTest(path=path):
+                self.assertTrue(self.task.guarded(self.task.NEVER_WRITE, path), path)
         # Contre-épreuve : un module voisin s'écrit.
-        self.assertFalse(any(p.search('wama/common/services/tool_trace.py') for p in self.task.NEVER_WRITE))
+        self.assertFalse(self.task.guarded(self.task.NEVER_WRITE, 'wama/common/services/tool_trace.py'))
+
+    def test_a_guarded_file_named_by_a_detour_is_judged_by_its_real_path(self):
+        """Second fresh review, 2026-12-25 : `pkg//migrations/x.py`, `pkg/./…`, `pkg/../pkg/…` named the
+        guarded file and passed `NEVER_WRITE`, judged on the raw text. The scope keeps the CANONICAL path."""
+        (self.root / 'pkg' / 'migrations').mkdir()
+        (self.root / 'pkg' / 'migrations' / '0001_x.py').write_text('A = 1\n', encoding='utf-8')
+        for spec in ('pkg//migrations/0001_x.py', 'pkg/./migrations/0001_x.py',
+                     'pkg/../pkg/migrations/0001_x.py'):
+            with self.subTest(spec=spec):
+                scope = self.task.parse_scope(spec)
+                self.assertEqual(['pkg/migrations/0001_x.py'], [e['path'] for e in scope])
+                concerns, _ = self.task.check_edits(
+                    {'edits': [{'path': 'pkg/migrations/0001_x.py', 'old': 'A = 1', 'new': 'A = 2'}]}, scope)
+                self.assertTrue(any("ne s'écrit pas" in c for c in concerns), concerns)
 
     def test_secrets_and_paths_outside_the_repo_are_never_read(self):
         (self.root / '.env').write_text('SECRET=1\n', encoding='utf-8')
@@ -308,3 +327,10 @@ class TaskRoleOnTheDevSurfaceTest(SimpleTestCase):
         self.assertFalse(late['done'])
         self.assertIn('git diff', late['reason'])
         self.assertLess(dev_tools.TASK_APPLY_TIMEOUT_S, 120, 'under the web request timeout (gunicorn_conf.py)')
+        # Second fresh review : replayed on half-written files, an insertion went in twice. Interrupted,
+        # the proposal is closed — a second « Appliquer » launches nothing.
+        self.assertEqual('APPLY_INTERRUPTED', json.loads(out.read_text(encoding='utf-8'))['status'])
+        run.reset_mock()
+        again = dev_tools.decide_task_output(admin, out.name, True)
+        self.assertFalse(again['done'])
+        run.assert_not_called()

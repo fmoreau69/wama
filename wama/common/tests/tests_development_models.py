@@ -56,10 +56,10 @@ class DevelopmentGradeTest(TestCase):
         ranked_low = _model('ollama:other:35b', vram=20.0)
         self.assertTrue(dm.is_development_grade(declared, rank=15.1, floor=74))
         self.assertFalse(dm.is_development_grade(ranked_low, rank=15.1, floor=74))
-        # The decision stands for want of a comparable measure, never against one (relecture à neuf) :
-        # a fresh coding score under the floor refuses the declared model too.
+        # Fabien's written decision stands before any measure, a fresh coding score under the floor
+        # included : two fresh reviews read it both ways, the question is his (WAMA_LLM.md).
         declared.benchmark_meta = {'family_scores': {'coding': dm.DEV_CODING_FLOOR - 10}}
-        self.assertFalse(dm.is_development_grade(declared, rank=99, floor=74))
+        self.assertTrue(dm.is_development_grade(declared, rank=15.1, floor=74))
 
     def test_without_an_account_the_development_draw_opens_the_shared_instance_keys(self):
         """2026-12-25 (Fabien : « aligne aussi les rôles de développement ») : a role launched without

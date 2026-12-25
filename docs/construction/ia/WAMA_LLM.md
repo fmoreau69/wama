@@ -1733,9 +1733,12 @@ imposée au développement** (« gemma-4-31b ou qwen3.8 minimum + qwen4 en local
 du rang passe de 55 à **74** (`WAMA_DEVELOPMENT_RANK_FLOOR`, `settings.py` ; mesuré : gemma-4-31B
 78,7, qwen3.8 74,8 admis, DeepSeek V4 Flash 71,7 écarté) et qwen4 local entre par DÉCLARATION
 (`development_models.DEV_DECLARED_ALLOWED` — sa seule note, AA v5.1, le met au rang 15,1 d'une
-population de frontière, l'indice unifié le classe au-dessus de qwen3.8 : −0,94 contre −1,54 ; jamais
-contre un score coding frais sous le plancher, ni un rôle lancé pour un compte désactivé avec les clés du
-système — relecture à neuf du même jour). ⚠ Le seuil 74 tient qwen3.8 à 0,8 point près (74,8 ; 75,5 le
+population de frontière, l'indice unifié le classe au-dessus de qwen3.8 : −0,94 contre −1,54 ; un rôle
+lancé pour un compte désactivé n'a pas les clés du système — relecture à neuf du même jour). ⚠ **Deux
+relectures à neuf se contredisent, décision de Fabien attendue** : la première a fait passer un score
+coding FRAIS sous le plancher devant la déclaration (`f4e816d70`), la seconde a relevé que c'était
+changer la portée de sa décision sans elle (si un sous-indice coding de qwen4 paraît sous 40, qwen4 sort
+en silence) — la déclaration est remise AVANT toute mesure, telle qu'écrite. ⚠ Le seuil 74 tient qwen3.8 à 0,8 point près (74,8 ; 75,5 le
 08/11) : un modèle de plus au banc peut le sortir en silence — aucune garde ne nomme encore « qwen3.8 et
 gemma-4-31b admis ». Photo
 après (mesurée sur les comptes actifs) : système et 2 comptes → ILaaS gemma-4-31b et qwen-3.8-27b, les

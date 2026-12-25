@@ -74,7 +74,17 @@ NEVER_WRITE = (re.compile(r'(^|/)migrations/'), re.compile(r'^staticfiles/'),
                re.compile(r'^wama-dev-ai/run_task\.py$'), re.compile(r'^\.claude/'), re.compile(r'^\.git/'),
                re.compile(r'^scripts/git-hooks/'), re.compile(r'^wama/accounts/permissions\.py$'),
                re.compile(r'^wama/common/services/(pending_actions|mcp_external|dev_tools)\.py$'),
-               re.compile(r'^wama/common/utils/media_guard\.py$'))
+               re.compile(r'^wama/common/utils/media_guard\.py$'),
+               # … ni ce qui DÉCLARE la garde (seconde relecture à neuf, même jour) : les noms risqués et
+               # espaces d'un programme, le réglage « Accords », le plancher de développement, les rôles.
+               re.compile(r'^wama/common/external_sources\.py$'), re.compile(r'^wama/assistant/params\.py$'),
+               re.compile(r'^wama/settings\.py$'), re.compile(r'^wama-dev-ai/role_utils\.py$'))
+
+def guarded(patterns: tuple, rel: str) -> bool:
+    """`rel` tombe-t-il sous une garde — casse ignorée : le disque du dépôt (`/mnt/d`, NTFS) ne la
+    distingue pas, `WAMA/Settings.py` y est `wama/settings.py`."""
+    return any(re.search(p.pattern, rel, re.I) for p in patterns)
+
 
 _RANGE = re.compile(r'^(?P<path>.+?):(?P<start>\d+)-(?P<end>\d+)$')
 
@@ -115,11 +125,13 @@ def parse_scope(spec: str) -> list:
     for raw in [s.strip() for s in (spec or '').split(',') if s.strip()]:
         m = _RANGE.match(raw)
         path, start, end = (m['path'], int(m['start']), int(m['end'])) if m else (raw, None, None)
-        rel = path.replace('\\', '/').removeprefix('./')
-        full = (tree_root() / rel).resolve()
+        full = (tree_root() / path.replace('\\', '/')).resolve()
         if tree_root().resolve() not in full.parents:
             raise TaskRefused(f"[task] REFUS : {path!r} sort du dépôt")
-        if any(p.search(rel) for p in NEVER_READ):
+        # Le chemin CANONIQUE, celui que les gardes jugent : `wama//x`, `wama/./x`, `a/../x` désignent le
+        # même fichier que `x` (seconde relecture à neuf, 2026-12-25 — ils passaient `NEVER_WRITE`).
+        rel = full.relative_to(tree_root().resolve()).as_posix()
+        if guarded(NEVER_READ, rel):
             raise TaskRefused(f"[task] REFUS : {rel!r} n'est jamais lu (secret, poids ou données)")
         if not full.is_file():
             raise TaskRefused(f"[task] REFUS : {rel!r} n'est pas un fichier du dépôt")
@@ -213,7 +225,7 @@ def check_edits(proposal: dict, scope: list) -> tuple:
         if path not in shown:
             concerns.append(f"édit {i} : fichier non montré {path!r}")
             continue
-        if any(p.search(path) for p in NEVER_WRITE):
+        if guarded(NEVER_WRITE, path):
             concerns.append(f"édit {i} : {path} ne s'écrit pas par proposition")
             continue
         if new is None or old == '':
