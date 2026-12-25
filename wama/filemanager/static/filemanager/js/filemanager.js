@@ -1664,28 +1664,45 @@
         return detached > 0 ? `${base} — ${detached} card(s) à qui redonner un fichier` : base;
     }
 
+    // La question de la page — et, quand des documents du RAG viennent de ce qui va partir, la case
+    // « l'en retirer aussi », DÉCOCHÉE (`WAMA_MEMORY §7ter` « Quand la source disparaît »,
+    // 2026-12-25) : la brique commune (`WamaApp.ragFromFiles` / `ragRemovalExtras`), celle de la
+    // confirmation d'une card. Rend `{ok, rag}` — `rag` : ce qu'il faudra retirer APRÈS une
+    // suppression réussie ([] si la case n'est pas cochée).
+    function confirmDeletion(text, path, folder) {
+        const app = window.WamaApp;
+        if (!app || !app.ragFromFiles || !app.ask) return Promise.resolve({ ok: confirm(text), rag: [] });
+        return app.ragFromFiles([path], folder).then(rag => {
+            if (!rag.length) return { ok: confirm(text), rag: [] };
+            return app.ask({ text: text, okLabel: 'Supprimer', extras: app.ragRemovalExtras(rag) })
+                .then(a => ({ ok: a.ok, rag: a.ok && a.extras && a.extras.rag ? rag : [] }));
+        });
+    }
+
     function deleteFile(node) {
         const path = node.data?.path;
         if (!path) return;
 
-        if (!confirm(`Supprimer "${node.text}" ?`)) return;
-
-        // D20 : un fichier qu'une card utilise revient avec `in_use` et le compte de cards — on le
-        // DIT, et la suppression ne part qu'après une seconde confirmation (`confirm: true`).
-        postDeletion(config.apiDeleteUrl || '/filemanager/api/delete/', { path: path })
-            .then(data => {
-                if (!data) return;
-                if (data.deleted) {
-                    showToast(detachedMessage('Fichier supprimé', data.detached), 'success');
-                    tree.delete_node(node);
-                } else {
-                    showToast(data.error || 'Erreur lors de la suppression', 'danger');
-                }
-            })
-            .catch(err => {
-                console.error('Delete error:', err);
-                showToast('Erreur lors de la suppression', 'danger');
-            });
+        confirmDeletion(`Supprimer "${node.text}" ?`, path, false).then(answer => {
+            if (!answer.ok) return;
+            // D20 : un fichier qu'une card utilise revient avec `in_use` et le compte de cards — on le
+            // DIT, et la suppression ne part qu'après une seconde confirmation (`confirm: true`).
+            postDeletion(config.apiDeleteUrl || '/filemanager/api/delete/', { path: path })
+                .then(data => {
+                    if (!data) return;
+                    if (data.deleted) {
+                        showToast(detachedMessage('Fichier supprimé', data.detached), 'success');
+                        tree.delete_node(node);
+                        window.WamaApp?.removeFromRag?.(answer.rag);
+                    } else {
+                        showToast(data.error || 'Erreur lors de la suppression', 'danger');
+                    }
+                })
+                .catch(err => {
+                    console.error('Delete error:', err);
+                    showToast('Erreur lors de la suppression', 'danger');
+                });
+        });
     }
 
     function deleteAllInFolder(node) {
@@ -1704,26 +1721,29 @@
         }
 
         const message = `Supprimer ${childCount} fichier(s) dans "${node.text}" et ses sous-dossiers ?\n\nCette action est irréversible.`;
-        if (!confirm(message)) return;
+        confirmDeletion(message, path, true).then(answer => {
+            if (!answer.ok) return;
 
-        postDeletion(config.apiDeleteAllUrl || '/filemanager/api/delete-all/', { path: path })
-            .then(data => {
-                if (!data) return;
-                if (data.deleted_count !== undefined) {
-                    let message = `${data.deleted_count} fichier(s) supprimé(s)`;
-                    if (data.deleted_folders > 0) {
-                        message += `, ${data.deleted_folders} dossier(s) vide(s) supprimé(s)`;
+            postDeletion(config.apiDeleteAllUrl || '/filemanager/api/delete-all/', { path: path })
+                .then(data => {
+                    if (!data) return;
+                    if (data.deleted_count !== undefined) {
+                        let message = `${data.deleted_count} fichier(s) supprimé(s)`;
+                        if (data.deleted_folders > 0) {
+                            message += `, ${data.deleted_folders} dossier(s) vide(s) supprimé(s)`;
+                        }
+                        showToast(detachedMessage(message, data.detached), 'success');
+                        refreshTree();
+                        window.WamaApp?.removeFromRag?.(answer.rag);
+                    } else {
+                        showToast(data.error || 'Erreur lors de la suppression', 'danger');
                     }
-                    showToast(detachedMessage(message, data.detached), 'success');
-                    refreshTree();
-                } else {
-                    showToast(data.error || 'Erreur lors de la suppression', 'danger');
-                }
-            })
-            .catch(err => {
-                console.error('Delete all error:', err);
-                showToast('Erreur lors de la suppression', 'danger');
-            });
+                })
+                .catch(err => {
+                    console.error('Delete all error:', err);
+                    showToast('Erreur lors de la suppression', 'danger');
+                });
+        });
     }
 
     function countFilesRecursive(node) {
@@ -2508,6 +2528,11 @@
         showToast: showToast,
         // Les informations d'un fichier désigné par son CHEMIN (pas par un nœud de l'arbre) : ce
         // que lit le geste nocturne `common.released_files` (usage en rouge, 2026-10-01).
-        showInfo: function (path) { showFileInfo({ data: { path: path } }); }
+        showInfo: function (path) { showFileInfo({ data: { path: path } }); },
+        // « Supprimer » d'un fichier désigné par son CHEMIN, la confirmation comprise (case RAG) : ce
+        // que joue le même geste nocturne, étape ⑦ (2026-12-25).
+        deleteFile: function (path) {
+            deleteFile({ data: { path: path }, text: String(path).split('/').pop() });
+        }
     };
 })();

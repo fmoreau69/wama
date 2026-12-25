@@ -217,6 +217,46 @@ class TempFolderRetentionTest(TestCase):
         self.assertTrue(recent.exists() and soon.exists(), 'un fichier récent a été supprimé')
         self.assertTrue(elsewhere.exists(), 'la purge du temp a touché HORS du temp')
 
+    def test_the_notice_names_the_rag_documents_of_what_will_go(self):
+        """Q2 de `WAMA_MEMORY §7ter` (décision de Fabien du 2026-12-25) : la purge ne retire rien du
+        RAG ; le PRÉAVIS nomme les documents tirés de ce qui va partir — cards et dossier temporaire
+        —, une fois pour un compte qui reçoit les deux préavis."""
+        from unittest import mock
+
+        from wama.common import tasks
+        from wama.common.memory.index import add_to_rag
+        from wama.common.services.retention import expiring_rag_documents
+        from wama.common.tests.tests_queue_delete_contract import _instance
+        from wama.describer.models import Description
+        self.profile.temp_retention_days = 10
+        self.profile.media_retention_days = 10
+        self.profile.notify_email = True
+        self.profile.save()
+        soon = f'users/{self.user.id}/temp/notes_bientot.txt'
+        self._file(soon, 9)
+        add_to_rag(self.user, 'les notes qui vont partir', source_ref=soon,
+                   source_id=f'file:{self.user.pk}:soon')
+        later = f'users/{self.user.id}/temp/notes_recentes.txt'
+        self._file(later, 1)
+        add_to_rag(self.user, 'des notes récentes', source_ref=later,
+                   source_id=f'file:{self.user.pk}:later')
+        card = _instance(Description, self.user)
+        Description.objects.filter(pk=card.pk).update(created_at=timezone.now() - timedelta(days=9))
+        add_to_rag(self.user, 'la description qui va partir', source_ref=f'describer:{card.pk}',
+                   source_id=f'describer:{card.pk}')
+        self.assertEqual({f'file:{self.user.pk}:soon', f'describer:{card.pk}'},
+                         {d['source_id'] for d in expiring_rag_documents(self.user, 3)})
+        with mock.patch('wama.common.utils.notifications.notify_user') as sent:
+            told = tasks._send_retention_notices({self.user.pk: [('describer.Description', 1)]}, 3)
+        body = sent.call_args.args[2]
+        self.assertIn('notes_bientot.txt', body)
+        self.assertNotIn('notes_recentes.txt', body)
+        self.assertIn('« Mon RAG »', body)
+        self.assertEqual({self.user.pk}, told)
+        with mock.patch('wama.common.utils.notifications.notify_user') as sent:
+            tasks._send_temp_notices({self.user.pk: 1}, 3, told)
+        self.assertNotIn('notes_bientot.txt', sent.call_args.args[2], 'said once, not twice')
+
     def test_saving_one_duration_keeps_the_other(self):
         import json
         self.profile.temp_retention_days = 15

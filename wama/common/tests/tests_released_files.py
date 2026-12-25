@@ -260,6 +260,75 @@ class RemovalAsksAboutTheRagTest(TestCase):
         self.assertFalse(RagDocument.objects.filter(user=self.user, source_id=self.item).exists())
         self.assertIn('error', tool_api.remove_from_rag(self.user, []))
 
+    def test_a_shared_document_says_with_whom_before_it_is_removed(self):
+        """Remarque du concile du 2026-12-25, retenue par Fabien : cocher « retirer aussi » retire le
+        document à ceux qui le reçoivent — la confirmation le DIT (`shared`), « Mon RAG » aussi."""
+        from wama.common.models import RagDocument
+        RagDocument.objects.filter(user=self.user, source_id=self.item).update(
+            visibility=RagDocument.VIS_PUBLIC)
+        self.client.force_login(self.user)
+        found = self.client.get(reverse('common:api_released_files_preview'),
+                                {'surface': 'synthesizer', 'nature': 'element',
+                                 'pk': self.synthesis.pk}).json()['rag']
+        shared = {d['source_id']: d['shared'] for d in found}
+        self.assertTrue(shared[self.item], found)
+        self.assertEqual('', shared[self.file], 'a private document says nothing')
+        page = self.client.get(reverse('common:rag')).content.decode()
+        self.assertIn(f'data-shared="{shared[self.item]}"', page, 'the row the confirmation reads')
+
+    def test_a_file_deletion_reads_the_rag_documents_of_the_file_or_of_the_folder(self):
+        """Q2 (2026-12-25) : le gestionnaire de fichiers et la médiathèque posent la même question
+        que la confirmation d'une card — la lecture est la même (`rag_documents_from`, sans élément)."""
+        self.client.force_login(self.user)
+        url = reverse('common:api_rag_from_files')
+        notes = self.notes.relative_to(settings.MEDIA_ROOT).as_posix()
+        one = self.client.get(url, {'path': notes}).json()['rag']
+        self.assertEqual({self._kept_id()}, {d['source_id'] for d in one}, 'the text kept from it')
+        out = self.client.get(url, {'path': self.rel}).json()['rag']
+        self.assertEqual({self.file}, {d['source_id'] for d in out}, 'the file added for itself')
+        folder = self.client.get(url, {'path': Path(notes).parent.as_posix(), 'folder': '1'}).json()
+        self.assertEqual({self._kept_id()}, {d['source_id'] for d in folder['rag']})
+        self.assertEqual([], self.client.get(url, {'path': '../' + notes}).json()['rag'])
+        other = get_user_model().objects.create_user('rag_from_files_other', password='x')
+        self.client.force_login(other)
+        self.assertEqual([], self.client.get(url, {'path': notes}).json()['rag'],
+                         "someone else's documents are never offered")
+
+    def test_the_assistant_deleting_a_file_names_what_stays_in_the_rag(self):
+        from wama import tool_api
+        from wama.common.models import RagDocument
+        notes = self.notes.relative_to(settings.MEDIA_ROOT).as_posix()
+        self.synthesis.text_file.name = ''
+        self.synthesis.save(update_fields=['text_file'])     # plus aucune card ne l'utilise
+        done = tool_api.manage_user_file(self.user, 'delete', path=notes)
+        self.assertTrue(done.get('done'), done)
+        self.assertFalse(self.notes.exists())
+        self.assertEqual({self._kept_id()}, {d['source_id'] for d in done.get('rag', [])}, done)
+        self.assertTrue(RagDocument.objects.filter(source_id=self._kept_id()).exists(),
+                        'deleting the file takes nothing out of the RAG')
+
+    def test_my_rag_marks_a_document_whose_source_is_gone_and_keeps_it(self):
+        """Q3 (2026-12-25) : « Mon RAG » marque « source disparue » l'élément ou le fichier
+        supprimé ; le document reste — « Retirer » est à côté. Un texte gardé n'a pas de source à
+        vérifier : jamais marqué."""
+        from wama import tool_api
+        from wama.common.memory.index import list_rag
+        before = {d['source_id']: d['source_gone'] for d in list_rag(self.user)}
+        self.assertFalse(any(before.values()), before)
+        release_card_file(self.synthesis, 'audio_output')
+        self.synthesis.delete()
+        Path(settings.MEDIA_ROOT, self.rel).unlink()
+        after = {d['source_id']: d['source_gone'] for d in list_rag(self.user)}
+        self.assertEqual({self.item: True, self.file: True, self._kept_id(): False},
+                         {k: after[k] for k in (self.item, self.file, self._kept_id())})
+        self.assertFalse(any(v for k, v in after.items()
+                             if k not in (self.item, self.file, self._kept_id())))
+        self.client.force_login(self.user)
+        page = self.client.get(reverse('common:rag')).content.decode()
+        self.assertEqual(2, page.count('rag-source-gone'), 'two rows marked')
+        rows = {r['source_id']: r['source_gone'] for r in tool_api.list_my_rag(self.user)['documents']}
+        self.assertTrue(rows[self.item] and rows[self.file] and not rows[self._kept_id()])
+
 
 class UnusedListTest(TestCase):
     """L'onglet « Inutilisés » de la médiathèque (2026-10-01) : TOUS les fichiers libérés, avec taille

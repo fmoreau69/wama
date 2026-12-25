@@ -540,7 +540,7 @@
         // Edit
         card.querySelector('.edit-btn')?.addEventListener('click', () => openEdit(asset, card));
         // Delete
-        card.querySelector('.delete-btn')?.addEventListener('click', () => deleteAsset(asset.id, card));
+        card.querySelector('.delete-btn')?.addEventListener('click', () => deleteAsset(asset.id, card, asset.path));
         // Partage — la MÊME route que les cards de file (`/common/api/partage/<surface>/…`).
         // `WamaShare.ouvrir` prend des coordonnées explicites : aucun contrat DOM à imiter, et
         // rien à réécrire ici (la modale, les portées offrables et le POST viennent du commun).
@@ -682,8 +682,22 @@
 
     // ── Suppression ───────────────────────────────────────────────────────────
 
-    async function deleteAsset(id, card) {
-        if (!confirm('Supprimer cet asset définitivement ?')) return;
+    // La confirmation dit aussi les documents du RAG qui viennent du fichier de l'asset et propose de
+    // les retirer, case décochée (`WAMA_MEMORY §7ter` « Quand la source disparaît », 2026-12-25) — la
+    // brique commune de la confirmation d'une card et du gestionnaire de fichiers.
+    async function deleteAsset(id, card, path) {
+        const question = 'Supprimer cet asset définitivement ?';
+        const app = window.WamaApp;
+        const rag = app && app.ragFromFiles && app.ask && path ? await app.ragFromFiles([path]) : [];
+        let removeRag = [];
+        if (rag.length) {
+            const answer = await app.ask({ text: question, okLabel: 'Supprimer',
+                                           extras: app.ragRemovalExtras(rag) });
+            if (!answer.ok) return;
+            if (answer.extras && answer.extras.rag) removeRag = rag;
+        } else if (!confirm(question)) {
+            return;
+        }
         try {
             const resp = await fetch(`${ML_URLS.delete}${id}/delete/`, {
                 method: 'POST',
@@ -699,6 +713,7 @@
                     loadCounts();
                 }, 250);
                 toast('Asset supprimé');
+                if (removeRag.length) app.removeFromRag(removeRag);
             } else {
                 toast(data.error || 'Erreur', 'error');
             }

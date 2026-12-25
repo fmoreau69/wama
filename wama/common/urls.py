@@ -184,6 +184,9 @@ urlpatterns = [
     # retrait libérerait, puis « supprimer aussi » ou « garder » sur ces chemins.
     path('api/released-files/preview/', views.api_released_files_preview,
          name='api_released_files_preview'),
+    # …et, pour une suppression de FICHIER (gestionnaire, médiathèque), les documents du RAG qui en
+    # viennent (2026-12-25, `WAMA_MEMORY §7ter`).
+    path('api/rag/from-files/', views.api_rag_from_files, name='api_rag_from_files'),
     path('api/released-files/keep/', views.api_released_files_keep,
          name='api_released_files_keep'),
     # …et la LISTE complète, où l'utilisateur les gère (onglet « Inutilisés » de la médiathèque).

@@ -143,8 +143,9 @@ du 2026-08-21 (le balayage a été purgé), pas une fonctionnalité oubliée.
       {% comment %}Les FAITS du document en facettes (`data-f-*`), que le volet lit (2026-11-26 :
       il n'avait que le texte brut de la ligne).{% endcomment %}
       <div class="rag-doc" data-id="{{ d.source_id }}" data-source-id="{{ d.source_id }}"
+           data-shared="{{ d.shared }}"{% if d.source_gone %} data-source-gone="1"{% endif %}
            data-f-niveau="{{ d.niveau_libelle }}{% if d.personnes %} · {{ d.personnes }} personne{{ d.personnes|pluralize }}{% endif %}"
-           data-f-origine="{{ d.origine }}" data-f-source="{{ d.source_ref }}"
+           data-f-origine="{{ d.origine }}" data-f-source="{{ d.source_ref }}{% if d.source_gone %} (disparue){% endif %}"
            data-f-fragments="{{ d.fragments }} ({{ d.vectorises }} vectorisé{% if d.vectorises > 1 %}s{% endif %})"
            data-f-date="{{ d.ajoute_le|date:'d/m/Y H:i' }}">
         <span class="rag-niveau {{ d.niveau }}">{{ d.niveau_libelle }}</span>
@@ -156,6 +157,10 @@ du 2026-08-21 (le balayage a été purgé), pas une fonctionnalité oubliée.
           {% if d.personnes %}· partagé à {{ d.personnes }} personne{{ d.personnes|pluralize }}{% endif %}
           {% if d.en_attente %}<span class="rag-attente">· non vectorisé</span>{% endif %}
           · ajouté le {{ d.ajoute_le|date:"d/m/Y H:i" }}
+          {% comment %}SOURCE DISPARUE (2026-12-25, `WAMA_MEMORY §7ter` Q3) : l'élément ou le fichier
+          dont vient le document n'existe plus. Le document reste — rien ne sort du RAG sans geste —,
+          la ligne le DIT, « Retirer » est à côté.{% endcomment %}
+          {% if d.source_gone %}<span class="rag-attente rag-source-gone" title="L'élément ou le fichier dont vient ce document a été supprimé ; l'IA s'en sert encore tant que vous ne le retirez pas">· source disparue</span>{% endif %}
         </span>
         {% comment %}La RANGÉE d'actions d'une card (`.btn-group-actions`, 2026-12-08) : le menu des
         registres la relit au clic droit et en fait le « … » (`wama-card-menu.js::mountRegistry`).
@@ -173,7 +178,7 @@ du 2026-08-21 (le balayage a été purgé), pas une fonctionnalité oubliée.
                   data-wama-share="{{ share_surface }}" data-pk="{{ d.pk }}"
                   title="Partager ce document"><i class="fas fa-share-nodes me-1"></i>Partager…</button>
           {% include 'common/_filing_button.html' with registry=share_surface filed=d.pk %}{% endif %}
-          {% if d.url_item %}
+          {% if d.url_item and not d.source_gone %}
           <a class="btn btn-sm btn-outline-secondary" href="{{ d.url_item }}" aria-label="Voir l'élément d'origine"
              title="Voir l'élément d'origine dans son application">→</a>
           {% endif %}
@@ -249,7 +254,11 @@ du 2026-08-21 (le balayage a été purgé), pas une fonctionnalité oubliée.
     if (remove) {
       var row = remove.closest('.rag-doc');
       if (!row) { return; }
-      if (!window.confirm('Retirer ce document du RAG ? Il ne sera plus utilisé par l\'IA.')) { return; }
+      // Partagé : le retirer le retire aussi à ceux qui le reçoivent (ils en sont prévenus) — la
+      // confirmation le dit (2026-12-25, remarque du concile retenue par Fabien).
+      var shared = row.dataset.shared || '';
+      if (!window.confirm('Retirer ce document du RAG ? Il ne sera plus utilisé par l\'IA.'
+                          + (shared ? '\n\nIl est partagé (' + shared + ') : ceux qui le reçoivent le perdront aussi.' : ''))) { return; }
       remove.disabled = true;
       var body = new FormData();
       body.append('source_id', row.dataset.sourceId);

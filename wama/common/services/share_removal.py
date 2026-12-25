@@ -774,12 +774,18 @@ def _withdraw_person(objects, person, owner, *, by=None, why='', told=False) -> 
 
 
 def _withdraw_scope(objects, owner) -> None:
-    """La PORTÉE retirée : chacun de `objects` qui la porte redevient privé."""
+    """La PORTÉE retirée : chacun de `objects` qui la porte redevient privé — et l'élément qui porte
+    une personne (une voix) garde la trace du RETRAIT de son consentement, comme le faisait
+    `sharing.partager` avant que le retrait passe par ici (M3 ; trou vu le 2026-12-25)."""
     from wama.common.models import ScopedVisibility
-    from wama.common.services.sharing import _porte_la_visibilite, _poser
+    from wama.common.services.sharing import (_porte_la_visibilite, _poser, _record_consent,
+                                              consent_subject)
     for o in objects:
         if _porte_la_visibilite(o) and getattr(o, 'visibility', '') != ScopedVisibility.VIS_PRIVATE:
             _poser(o, ScopedVisibility.VIS_PRIVATE, None, None, owner)
+            subject = consent_subject(o)
+            if subject:
+                _record_consent(owner, o, ScopedVisibility.VIS_PRIVATE, None, None, subject)
 
 
 def _withdraw_level(entry, objects, owner) -> None:
@@ -1232,7 +1238,8 @@ def erase(owner, entry, element_model, *, by=None, expired=False, copies=False,
     l'administrateur qui l'a validé ; `expired` : faute de décision dans le délai.
 
     Ce qui nommait l'élément part aussi (2026-12-24) : les fichiers versés au RAG POUR EUX-MÊMES
-    (`erase_items_from_rag(paths=…)`) et les notifications qui le désignaient, chez tout le monde
+    (`erase_items_from_rag(paths=…)`), le texte de ses fichiers gardé par « Garder aussi dans mon
+    RAG » (`owner=…`, 2026-12-25) et les notifications qui le désignaient, chez tout le monde
     (`_forget_notifications`) — seuls restent les avis de cet effacement. `copies` : les copies faites
     par d'autres (`copies_by_others`) sont effacées ensuite, chacune par ce même geste, au nom de
     l'élément d'origine (`origin`) ; une copie qui résiste se dit au journal ; `stopped` : la copie
@@ -1263,7 +1270,9 @@ def erase(owner, entry, element_model, *, by=None, expired=False, copies=False,
             _withdraw_person(objects, person, owner)
         _withdraw_scope(objects, owner)
         files = freed_by(objects)
-        rag = erase_items_from_rag(objects, paths=files)
+        # Le texte gardé par « Garder aussi dans mon RAG » part aussi (Q1, 2026-12-25) : lu sur
+        # ses fichiers, avant qu'ils partent.
+        rag = erase_items_from_rag(objects, paths=files, owner=owner)
         _forget_notifications(objects)
         discard_entry(entry, element_model)
     # Les fichiers en DERNIER, la base déjà effacée : un fichier qui résiste se dit au journal, il ne

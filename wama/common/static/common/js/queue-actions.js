@@ -336,12 +336,9 @@
                            : 'Supprimer aussi les ' + files.length + ' fichiers que plus aucune card n’utilisera',
                 checked: false,
             } : null;
-            const extras = rag.length ? [{
-                key: 'rag', checked: false,
-                label: (rag.length === 1 ? 'Il est dans votre RAG : l’en retirer aussi'
-                                         : rag.length + ' documents de votre RAG en viennent : les en retirer aussi'),
-                details: rag.map(function (d) { return d.name; }),
-            }] : [];
+            // La case du RAG : la brique commune (`WamaApp.ragRemovalExtras`), la même que le
+            // gestionnaire de fichiers et la médiathèque — elle dit aussi quand il est partagé.
+            const extras = WamaApp.ragRemovalExtras(rag);
             return WamaApp.ask({ text: text, okLabel: 'Supprimer', option: option, extras: extras,
                                  details: files.map(function (f) { return f.name; }) })
                 .then(function (a) {
@@ -352,21 +349,10 @@
     }
 
     // Après le retrait : les documents du RAG que l'utilisateur a demandé de retirer aussi — par la
-    // route du geste « Retirer du RAG » (`common:rag_retirer`). Toujours résolue.
+    // route du geste « Retirer du RAG » (`WamaApp.removeFromRag`). Toujours résolue.
     function settleRag(answer) {
         if (!answer || !answer.removeRag || !answer.rag.length) return Promise.resolve();
-        const fd = new FormData();
-        answer.rag.forEach(function (d) { fd.append('source_id', d.source_id); });
-        return fetch('/common/api/rag/retirer/',
-                     { method: 'POST', body: fd, credentials: 'same-origin',
-                       headers: { 'X-CSRFToken': getCsrf() } })
-            .then(function (r) { return r.json(); })
-            .then(function () {
-                if (window.WamaApp && WamaApp.toast) {
-                    WamaApp.toast(answer.rag.length + ' document(s) retiré(s) de votre RAG', 'success');
-                }
-            })
-            .catch(function () {});
+        return WamaApp.removeFromRag(answer.rag);
     }
 
     // Après le retrait : appliquer la décision sur les fichiers libérés. Toujours résolue — un

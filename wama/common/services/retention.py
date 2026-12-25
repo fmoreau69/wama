@@ -344,6 +344,17 @@ def upcoming_temp_expirations(days_ahead):
     return out
 
 
+def _announced(Model, entry, user_id, since, until):
+    """Les lignes de `Model` que le préavis ANNONCE pour `user_id` : datées dans `[since, until)`
+    (`_notice_window`) — la lecture du compte (`upcoming_expirations`) et de leurs documents du RAG
+    (`expiring_rag_documents`)."""
+    date_field = entry.get('date', 'created_at')
+    return Model.objects.filter(**{
+        f"{entry.get('user', 'user')}_id": user_id, f'{date_field}__lt': until,
+        **({f'{date_field}__gte': since} if since else {}),
+    })
+
+
 def upcoming_expirations(days_ahead):
     """
     {user_id: [(model_label, count), ...]} des médias expirant dans <= days_ahead jours.
@@ -358,14 +369,46 @@ def upcoming_expirations(days_ahead):
             Model = django_apps.get_model(entry['model'])
         except Exception:
             continue
-        date_field = entry.get('date', 'created_at')
-        user_field = entry.get('user', 'user')
         for user_id, days in coming.items():
             since, until = _notice_window(now, days_ahead, current.get(user_id), days)
-            n = Model.objects.filter(**{
-                f'{user_field}_id': user_id, f'{date_field}__lt': until,
-                **({f'{date_field}__gte': since} if since else {}),
-            }).count()
+            n = _announced(Model, entry, user_id, since, until).count()
             if n:
                 out.setdefault(user_id, []).append((entry['model'], n))
     return out
+
+
+#: Les cards lues par modèle pour trouver les documents du RAG d'un préavis — le plafond de
+#: `expirations_for` (le calendrier).
+RAG_NOTICE_MAX_PER_MODEL = 1000
+
+
+def expiring_rag_documents(user, days_ahead) -> list:
+    """Les documents du RAG de `user` tirés de ce que la rétention supprimera d'ici `days_ahead`
+    jours — ses cards (et les fichiers qu'elles libèrent) et les fichiers de son dossier temporaire,
+    dans la fenêtre du préavis. Q2 de `WAMA_MEMORY §7ter` (décision de Fabien du 2026-12-25) : la
+    purge ne retire rien du RAG ; le PRÉAVIS les nomme, l'utilisateur les retire de « Mon RAG » s'il
+    le veut — la lecture de la confirmation d'un retrait (`memory.index.rag_documents_from`).
+    `[{'source_id', 'name', 'shared'}]`."""
+    from wama.accounts.limits import MEDIA_DAYS
+    from wama.common.memory.index import rag_documents_from
+    from wama.common.services.released_files import freed_by
+    from wama.common.utils.file_references import is_referenced_elsewhere
+    now = timezone.now()
+    instances, paths = [], []
+    days = _retentions(MEDIA_DAYS, future=True).get(user.pk)
+    if days:
+        since, until = _notice_window(now, days_ahead, _users_with_retention().get(user.pk), days)
+        for entry in RETENTION_MODELS:
+            try:
+                Model = django_apps.get_model(entry['model'])
+            except Exception:
+                continue
+            instances += list(_announced(Model, entry, user.pk, since, until)[:RAG_NOTICE_MAX_PER_MODEL])
+        paths += freed_by(instances)
+    temp_days = _temp_retentions(future=True).get(user.pk)
+    if temp_days:
+        since, until = _notice_window(now, days_ahead, _temp_retentions().get(user.pk), temp_days)
+        paths += [rel for _path, rel, mtime in _temp_files(user.pk)
+                  if (since is None or since <= mtime) and mtime < until
+                  and not is_referenced_elsewhere(rel)]
+    return rag_documents_from(user, instances, paths)

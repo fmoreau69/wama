@@ -495,6 +495,55 @@
     });
   }
 
+  // ── Une suppression qui emporte la source d'un document du RAG (2026-12-25) ──────────
+  // LA règle (`WAMA_MEMORY §7ter` « Quand la source disparaît ») : la confirmation le DIT et
+  // PROPOSE de le retirer aussi, case DÉCOCHÉE — la même pour la file (`queue-actions.js`), le
+  // gestionnaire de fichiers et la médiathèque. `rag` : `[{source_id, name, shared}]`
+  // (`memory.index.rag_documents_from`) ; `shared` dit avec qui il est partagé : cocher le retire
+  // aussi à ceux qui le reçoivent (ils en sont prévenus), la case le dit.
+  function ragRemovalExtras(rag) {
+    if (!rag || !rag.length) return [];
+    const one = rag.length === 1;
+    const shared = rag.filter(function (d) { return d.shared; }).length;
+    const label = (one ? 'Il est dans votre RAG : l’en retirer aussi'
+                       : rag.length + ' documents de votre RAG en viennent : les en retirer aussi')
+      + (!shared ? ''
+         : one ? ' — il est partagé : ceux qui le reçoivent le perdront aussi'
+         : shared === 1 ? ' — l’un est partagé : ceux qui le reçoivent le perdront aussi'
+         : ' — ' + shared + ' sont partagés : ceux qui les reçoivent les perdront aussi');
+    return [{ key: 'rag', checked: false, label: label,
+              details: rag.map(function (d) {
+                return d.name + (d.shared ? ' (partagé : ' + d.shared + ')' : '');
+              }) }];
+  }
+
+  // Les documents du RAG tirés de FICHIERS qui vont partir (`common:api_rag_from_files`) —
+  // `folder` : tout ce que le dossier contient. Toujours résolue (`[]` en cas d'échec : la
+  // suppression reste possible, la question n'est simplement pas posée).
+  function ragFromFiles(paths, folder) {
+    const q = new URLSearchParams();
+    (paths || []).forEach(function (p) { if (p) q.append('path', p); });
+    if (folder) q.append('folder', '1');
+    if (!q.has('path')) return Promise.resolve([]);
+    return fetch('/common/api/rag/from-files/?' + q.toString(), { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : {}; })
+      .then(function (d) { return d.rag || []; })
+      .catch(function () { return []; });
+  }
+
+  // Retire `rag` du RAG par la route du geste « Retirer » de « Mon RAG » (`common:rag_retirer`),
+  // après une suppression RÉUSSIE dont la case était cochée. Toujours résolue.
+  function removeFromRag(rag) {
+    if (!rag || !rag.length) return Promise.resolve();
+    const fd = new FormData();
+    rag.forEach(function (d) { fd.append('source_id', d.source_id); });
+    return csrfFetch('/common/api/rag/retirer/', csrfToken(),
+                     { method: 'POST', body: fd, credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function () { toast(rag.length + ' document(s) retiré(s) de votre RAG', 'success'); })
+      .catch(function () {});
+  }
+
   // ── Import par URL : câble le bloc URL de la carte commune (_new_item_card.html) ──
   // Élimine le handler fetch/CSRF/spinner/erreur dupliqué dans chaque app. L'app
   // déclare la capacité dans son template (show_url=True + url_input_id/url_submit_id)
@@ -2244,6 +2293,9 @@
     Poller: Poller,
     toast: toast,
     ask: ask,
+    ragRemovalExtras: ragRemovalExtras,
+    ragFromFiles: ragFromFiles,
+    removeFromRag: removeFromRag,
     filesFromServerPaths: filesFromServerPaths,
     injectFiles: injectFiles,
     keptByPort: keptByPort,

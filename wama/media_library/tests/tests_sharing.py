@@ -236,6 +236,12 @@ class SharingAPersonRequiresConsentTest(TestCase):
         self.assertIn(self.voice.share_consent_subject(), record.statement)
 
     def test_withdrawing_the_share_needs_no_consent_and_is_recorded(self):
+        # Retirer un partage PUBLIC demande l'accord du niveau, qui répond par les administrateurs de
+        # la sorte du propriétaire (M3, puis `administrators(like=…)`, 2026-12-24) ; un administrateur
+        # n'a pas à se le demander. Le propriétaire l'est ici : le retrait est immédiat, et c'est sa
+        # TRACE de consentement que ce test garde, pas la voie de l'accord (`tests_person_sharing`).
+        from wama.accounts.permissions import set_account_tier
+        set_account_tier(self.owner, 'admin')
         partager(self.owner, self.voice, ScopedVisibility.VIS_PUBLIC, consent=True)
         response = self.client_owner.post(self.url, {'visibility': ScopedVisibility.VIS_PRIVATE})
         self.assertEqual(200, response.status_code, response.content[:200])

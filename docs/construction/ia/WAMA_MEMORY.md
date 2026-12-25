@@ -1448,13 +1448,26 @@ fragments), le retrait ordinaire un CHOIX du seul propriétaire.
 
 | | cas | le RAG | décision |
 |---|---|---|---|
-| C1 | retrait ordinaire (🗑 card, lot, « Tout effacer ») ; une card partagée dont on se dessaisit compte aussi | la confirmation NOMME les E1/E2/E3 du compte et propose « l'en retirer aussi », DÉCOCHÉE (`rag_documents_from`, `api_released_files_preview`) ; l'assistant pareil (`preview_freed_files`, `remove_from_rag`) | ✅ D4 + D5 |
+| C1 | retrait ordinaire (🗑 card, lot, « Tout effacer ») ; une card partagée dont on se dessaisit compte aussi | la confirmation NOMME les E1/E2/E3 du compte et propose « l'en retirer aussi », DÉCOCHÉE (`rag_documents_from`, `api_released_files_preview`), et dit avec qui un document est PARTAGÉ (`shared`) ; l'assistant pareil (`preview_freed_files`, `remove_from_rag`) | ✅ D4 + D5 + D6 |
 | C2 | « fichiers libérés » supprimés ensuite (`released_files.delete_released`) | rien, aucune mention | ✅ D4 (la question a déjà été posée en C1) |
-| C3 | effacement RGPD (`share_removal.erase`) | E1 et E2 partent D'OFFICE chez tout le monde (`erase_items_from_rag`) ; **E3 reste** | ✅ D2 + D3 ; E3 : ⏳ Q1 |
-| C4 | purge de la RÉTENTION (`retention.purge_element`) | rien, aucune mention | ⏳ Q2, jamais décidé |
-| C5 | suppression dans le gestionnaire de fichiers ou la médiathèque (`delete_asset`) | rien, aucune mention | ⏳ Q2, jamais décidé |
+| C3 | effacement RGPD (`share_removal.erase`) | E1 et E2 partent D'OFFICE chez tout le monde, **E3 du propriétaire aussi** (`erase_items_from_rag(owner=…)`, lu sur ses fichiers avant qu'ils partent) | ✅ D2 + D3 + D6 (Q1) |
+| C4 | purge de la RÉTENTION (`retention.purge_element`) | la purge ne retire rien ; le PRÉAVIS (courriel J-N) nomme les documents tirés de ce qui va partir, cards et dossier temporaire (`retention.expiring_rag_documents`, `tasks._rag_notice`), une seule fois par compte | ✅ D6 (Q2) |
+| C5 | suppression dans le gestionnaire de fichiers (fichier, dossier vidé) ou la médiathèque (asset) | la confirmation nomme les documents et propose « l'en retirer aussi », décochée — la même brique que C1 (`common:api_rag_from_files`, `WamaApp.ragFromFiles` / `ragRemovalExtras` / `removeFromRag`) ; l'assistant les rend (`manage_user_file`, `manage_media_asset` : `rag`) | ✅ D6 (Q2) |
 | C6 | suppression d'un compte | ses documents partent (clé en cascade, `RagDocument.user`) | — |
-| C7 | document dont la source a disparu | lisible au rappel, citant une référence morte ; « Mon RAG » ne le signale pas | ⏳ Q3 |
+| C7 | document dont la source a disparu | « Mon RAG » le marque « source disparue », « Retirer » à côté — jamais retiré d'office (`index.sources_gone`, `list_rag` → `source_gone`, `list_my_rag`) ; un `adhoc:` ou un `url:` n'a pas de source vérifiable, jamais marqué | ✅ D6 (Q3) |
+
+⚠ **Reste hors de la carte, dit le 2026-12-25** : « Retirer de la médiathèque » depuis le menu « … » d'une
+card (`remove_item_from_library` → `delete_asset`) ne pose AUCUNE question — le fichier revient à sa card
+(`_move_back_to_origin`), donc un document versé depuis le chemin de l'asset perd sa source sans être
+annoncé ; C7 le marque ensuite. À trancher par Fabien (ajouter la case à ce geste, ou s'en tenir à C7).
+
+**Gardes de D6** (toutes contre-éprouvées, brique rendue inerte → rouge) :
+`tests_released_files.RemovalAsksAboutTheRagTest` (partage dit, lecture par fichier et par dossier,
+outil `manage_user_file`, marque « source disparue » de la page et de `list_my_rag`) ;
+`tests_person_sharing.GdprErasureTest.test_the_text_its_owner_kept_in_the_rag_goes_with_it` (C3) ;
+`tests_retention.TempFolderRetentionTest.test_the_notice_names_the_rag_documents_of_what_will_go` (C4).
+Geste navigateur `common.released_files` ⑦ (gestionnaire de fichiers) et ⑧ (« Mon RAG ») — 🔄 écrit,
+pas encore joué. La médiathèque (C5, asset) n'a pas de geste navigateur à elle : même brique JS.
 
 Base réelle le 2026-12-25 (lecture seule) : **3 documents** au RAG (un E1, un E2, une page web),
 aucun sans sa source — l'enjeu est la règle, pas un stock.
@@ -1469,6 +1482,8 @@ aucun sans sa source — l'enjeu est la règle, pas un stock.
 - **D4** (2026-12-24 soir) : au retrait ordinaire, « garder au RAG » — verser est un geste à part.
 - **D5** (2026-12-25) : « il suffit d'en informer l'utilisateur et lui demander la suppression aussi
   du fichier au RAG » → C1, `a5c29b961`.
+- **D6** (2026-12-25 après-midi, « Oui pour les trois », après le concile) : Q1 A, Q2 A, Q3 A, et la
+  confirmation dit quand un document est partagé → C1, C3, C4, C5, C7.
 
 **Avis du concile du 2026-12-25** (forme « review », deux passages : 4 avis sur 7 agents —
 `albert:gemma-4-31b-it` et `ilaas:gemma-4-31b` deux fois ; en échec : `albert:gpt-oss-120b`, limite
@@ -1492,8 +1507,9 @@ pas une mesure.
   `_file_sources`). La réserve du contradicteur (« un administrateur qui a versé la card d'un autre
   ne peut plus la retirer ») est **infirmée** : il est l'auteur de son document, et l'effacement le
   retire chez tout le monde. Remarque retenue : quand le document est PARTAGÉ, la case retire aussi
-  l'accès des autres (ils sont prévenus, `close_all`), et la confirmation ne le dit pas.
-- ⏳ **Décision de Fabien attendue** sur Q1, Q2, Q3.
+  l'accès des autres (ils sont prévenus, `close_all`), et la confirmation ne le disait pas — elle le
+  dit depuis D6 (`index._sharing_of`, la case et la confirmation de « Mon RAG »).
+- ✅ **Tranché par Fabien le 2026-12-25 (D6)** : A, A, A, et la mention du partage.
 
 ### Les NIVEAUX de RAG — écriture ET lecture (décision Fabien 2026-08-21)
 

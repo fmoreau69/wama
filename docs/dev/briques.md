@@ -5694,7 +5694,7 @@ Purge automatique des cards et du dossier temporaire au-delà de la durée qui v
 
 - **Domicile** : `wama/common/services/retention.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : Rétention des médias — purge automatique au-delà de la durée qui vaut pour le compte : son choix, ou celle qu'un administrateur lui impose, préavis écoulé (`accounts.limits`, qui porte la règle).
-- **API publique** (9) :
+- **API publique** (10) :
   - `register_retention_model(label: str, *, path_lists=(), date: str=None, user: str=None)` — Déclare `label` à la rétention depuis le `ready()` de SON app — la forme d'une app GÉNÉRÉE,
   - `purge_element(obj)` — EFFACE une card et tout ce qu'elle porte — ses champs fichier, ses listes de chemins, les
   - `purge_expired_media(dry_run=False)` — Purge les médias expirés de tous les modèles enregistrés, par utilisateur (selon sa rétention).
@@ -5704,6 +5704,7 @@ Purge automatique des cards et du dossier temporaire au-delà de la durée qui v
   - `purge_expired_temp(dry_run=False)` — Supprime, pour chaque utilisateur à durée finie, les fichiers de son dossier temporaire plus
   - `upcoming_temp_expirations(days_ahead)` — {user_id: n} des fichiers du temp qui seront supprimés dans <= days_ahead jours (pré-avis).
   - `upcoming_expirations(days_ahead)` — {user_id: [(model_label, count), ...]} des médias expirant dans <= days_ahead jours.
+  - `expiring_rag_documents(user, days_ahead) -> list` — Les documents du RAG de `user` tirés de ce que la rétention supprimera d'ici `days_ahead`
 
 ### Sauvegarde & tirage
 

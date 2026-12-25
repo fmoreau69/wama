@@ -1405,6 +1405,31 @@ class GdprErasureTest(TestCase):
         self.assertTrue(ObjectGrant.objects.filter(beneficiary=self.bob, level='read').exists(),
                         'the dated trace of its shares stays, without content')
 
+    def test_the_text_its_owner_kept_in_the_rag_goes_with_it(self):
+        """Q1 de `WAMA_MEMORY §7ter` (décision de Fabien du 2026-12-25) : le texte d'un de ses
+        fichiers gardé par « Garder aussi dans mon RAG » est une copie mot pour mot de la donnée
+        effacée — il part aussi. Le reste du RAG de son propriétaire reste."""
+        import os
+
+        from django.conf import settings
+        from django.core.files.base import ContentFile
+
+        from wama.common.memory.index import add_document_text_to_rag, add_to_rag
+        from wama.common.models import RagDocument
+        self.job.input_file.save('rgpd_notes.txt',
+                                 ContentFile('le protocole des essais, à effacer'.encode()), save=True)
+        add_document_text_to_rag(self.owner, os.path.join(settings.MEDIA_ROOT,
+                                                          self.job.input_file.name), 'rgpd_notes.txt')
+        kept = RagDocument.objects.get(user=self.owner, source_ref='rgpd_notes.txt').source_id
+        self.assertTrue(kept.startswith('adhoc:'), kept)
+        add_to_rag(self.owner, 'un autre document, sans lien', source_ref='ailleurs')
+        report = self._erase()
+        self.assertTrue(report['erased'], report)
+        self.assertFalse(RagDocument.objects.filter(source_id=kept).exists(),
+                         'the text kept from its file outlives the erasure')
+        self.assertTrue(RagDocument.objects.filter(user=self.owner, source_ref='ailleurs').exists(),
+                        'nothing else leaves')
+
     def test_a_used_element_waits_for_one_administrator_then_goes_everywhere(self):
         from wama.common.services.access_requests import AccessRequestRefused, answer_any
         from wama.common.services.share_removal import ERASURE_KIND, pending_state

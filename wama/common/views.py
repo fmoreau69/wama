@@ -3493,6 +3493,37 @@ def api_released_files_preview(request):
 
 
 @login_required
+def api_rag_from_files(request):
+    """Les documents du RAG du compte tirés de FICHIERS qu'une suppression va emporter — le
+    gestionnaire de fichiers (un fichier, ou `folder=1` : tout ce que le dossier contient) et la
+    médiathèque (le fichier d'un asset). La lecture de la confirmation d'un retrait de card
+    (`rag_documents_from`, sans élément) : la confirmation DIT ce qui en vient et PROPOSE de les
+    retirer aussi, case décochée (Q2 de `WAMA_MEMORY §7ter`, décision de Fabien du 2026-12-25). Ne
+    lit que les documents de l'utilisateur ; un chemin hors des médias est ignoré.
+    `GET ?path=<relatif à MEDIA_ROOT>[&path=…][&folder=1]` → `{'rag': [{'source_id', 'name', 'shared'}]}`."""
+    import os
+
+    from django.conf import settings
+
+    from wama.common.memory.index import rag_documents_from
+
+    root = os.path.realpath(settings.MEDIA_ROOT)
+    paths = []
+    for raw in request.GET.getlist('path'):
+        rel = os.path.normpath(str(raw or '').replace('\\', '/')).replace('\\', '/').strip('/')
+        if not rel or rel == '.' or rel.startswith('..') or os.path.isabs(str(raw or '')):
+            continue
+        if request.GET.get('folder') in ('1', 'true'):
+            folder = os.path.join(root, rel)
+            for base, _dirs, names in os.walk(folder):
+                paths += [os.path.relpath(os.path.join(base, n), root).replace('\\', '/')
+                          for n in names]
+        else:
+            paths.append(rel)
+    return JsonResponse({'rag': rag_documents_from(request.user, [], paths)})
+
+
+@login_required
 def api_envoyer_vers(request, surface: str, pk: int):
     """ENVOYER VERS — quelles apps peuvent recevoir la sortie de cet élément, et par où.
 

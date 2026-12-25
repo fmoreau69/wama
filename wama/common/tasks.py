@@ -543,10 +543,11 @@ def purge_expired_media_task(dry_run=False):
             logger.warning("préavis des limites imposées a échoué : %s", e)
 
     # Pré-avis (J-N) — réutilise la brique notifications.
+    rag_told = set()
     try:
         notice_days = int(getattr(settings, 'WAMA_RETENTION_NOTICE_DAYS', 3) or 0)
         if notice_days > 0 and not dry_run:
-            _send_retention_notices(upcoming_expirations(notice_days), notice_days)
+            rag_told = _send_retention_notices(upcoming_expirations(notice_days), notice_days)
     except Exception as e:  # pragma: no cover
         logger.debug("retention notice a échoué : %s", e)
 
@@ -558,7 +559,7 @@ def purge_expired_media_task(dry_run=False):
         from wama.common.services.retention import purge_expired_temp, upcoming_temp_expirations
         notice_days = int(getattr(settings, 'WAMA_RETENTION_NOTICE_DAYS', 3) or 0)
         if notice_days > 0 and not dry_run:
-            _send_temp_notices(upcoming_temp_expirations(notice_days), notice_days)
+            _send_temp_notices(upcoming_temp_expirations(notice_days), notice_days, rag_told)
         res['temp'] = purge_expired_temp(dry_run=dry_run)
     except Exception as e:  # pragma: no cover
         logger.warning("purge du dossier temporaire a échoué : %s", e)
@@ -584,10 +585,33 @@ def purge_expired_media_task(dry_run=False):
     return res
 
 
-def _send_retention_notices(upcoming, days):
+def _rag_notice(user, days) -> str:
+    """Le paragraphe d'un préavis qui NOMME les documents du RAG tirés de ce qui va partir
+    (`retention.expiring_rag_documents`) — '' s'il n'y en a pas. La purge ne les retire pas : le
+    préavis le dit, et dit où les retirer (Q2 de `WAMA_MEMORY §7ter`, décision de Fabien du
+    2026-12-25). Un échec de cette lecture ne prive pas l'utilisateur du préavis."""
+    from wama.common.services.retention import expiring_rag_documents
+    try:
+        rag = expiring_rag_documents(user, days)
+    except Exception:  # pragma: no cover
+        logger.exception("[retention] documents du RAG du préavis de %s illisibles", user.pk)
+        return ''
+    if not rag:
+        return ''
+    names = ', '.join(f"« {d['name']} »" + (f" (partagé : {d['shared']})" if d['shared'] else '')
+                      for d in rag)
+    return (f"{len(rag)} document(s) de votre RAG en viennent : {names}. Ils restent dans votre RAG, "
+            "marqués « source disparue » sur la page « Mon RAG » une fois la source supprimée : "
+            "retirez-les de là si vous ne voulez plus que l'IA s'en serve.\n\n")
+
+
+def _send_retention_notices(upcoming, days) -> set:
+    """Rend les comptes prévenus : leurs documents du RAG y sont nommés, le préavis du dossier
+    temporaire ne les répète pas."""
     from django.contrib.auth.models import User
     from wama.accounts.limits import MEDIA_DAYS, effective, raise_hint
     from wama.common.utils.notifications import notify_user
+    told = set()
     for user_id, items in (upcoming or {}).items():
         try:
             user = User.objects.get(pk=user_id)
@@ -601,16 +625,20 @@ def _send_retention_notices(upcoming, days):
                 f"Bonjour {user.username},\n\n"
                 f"{total} de vos médias seront supprimés dans {days} jour(s) (rétention de "
                 f"{effective(user, MEDIA_DAYS)} j).\n\n"
+                + _rag_notice(user, days) +
                 f"Téléchargez ce que vous souhaitez conserver{raise_hint(user, MEDIA_DAYS)}."
                 "\n\n— WAMA"
             )
             notify_user(user, "[WAMA] Médias bientôt supprimés", body)
+            told.add(user_id)
         except Exception:  # pragma: no cover
             continue
+    return told
 
 
-def _send_temp_notices(upcoming, days):
-    """Pré-avis du DOSSIER TEMPORAIRE — même canal que celui des cards (`notify_user`)."""
+def _send_temp_notices(upcoming, days, rag_told=()):
+    """Pré-avis du DOSSIER TEMPORAIRE — même canal que celui des cards (`notify_user`). `rag_told` :
+    les comptes dont le préavis des cards a déjà nommé les documents du RAG."""
     from django.contrib.auth.models import User
     from wama.accounts.limits import TEMP_DAYS, effective, raise_hint
     from wama.common.utils.notifications import notify_user
@@ -625,6 +653,7 @@ def _send_temp_notices(upcoming, days):
                 f"{count} fichier(s) de votre dossier temporaire seront supprimés dans {days} "
                 f"jour(s) (conservation de {effective(user, TEMP_DAYS)} j). Ceux qu'une "
                 "card ou la médiathèque utilise sont épargnés.\n\n"
+                + ('' if user_id in rag_told else _rag_notice(user, days)) +
                 "Rangez dans la médiathèque ce que vous souhaitez garder (elle n'est jamais purgée)"
                 f"{raise_hint(user, TEMP_DAYS)}.\n\n— WAMA"
             )

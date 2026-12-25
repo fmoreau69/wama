@@ -513,7 +513,9 @@ def manage_media_asset(user, action: str, asset_id: int, name: str = '', descrip
 
     'edit' changes only what is given: the name (unique per nature), the description, the tags,
     or attributes declared by the asset's nature (merged key by key; an empty value removes one).
-    'delete' removes the asset and its file, like the card's « … » menu.
+    'delete' removes the asset and its file, like the card's « … » menu. When documents of the
+    user's RAG came from that file, `rag` names them: deleting never takes them out of the RAG —
+    tell the user and ask; remove_from_rag does it if they want.
 
     Args:
         action:      'edit' or 'delete'.
@@ -522,7 +524,8 @@ def manage_media_asset(user, action: str, asset_id: int, name: str = '', descrip
         attributes:  'edit' — e.g. {"gender": "female"} for a voice.
 
     Returns:
-        the asset as list_media_assets shows it, {"deleted": id}, or {"error"}
+        the asset as list_media_assets shows it, {"deleted": id[, "rag": [{"source_id", "name",
+        "shared"}]]}, or {"error"}
     """
     if refusal := _signed_in_refusal(user, "Geste sur un asset"):
         return refusal
@@ -532,8 +535,16 @@ def manage_media_asset(user, action: str, asset_id: int, name: str = '', descrip
         failure, payload = _page_view(user, 'media_library:api_edit', "Modification de l'asset",
                                       args=(int(asset_id),), data=body, json_body=True)
     elif action == 'delete':
+        # Les documents du RAG tirés du fichier de l'asset, lus AVANT qu'il parte — la page les
+        # nomme et propose de les retirer (`WAMA_MEMORY §7ter`, 2026-12-25).
+        from wama.media_library.models import UserAsset
+        path = (UserAsset.objects.owned_by(user).filter(pk=int(asset_id))
+                .values_list('file', flat=True).first())
+        rag = _rag_from_files(user, [path]) if path else []
         failure, payload = _page_view(user, 'media_library:api_delete', "Suppression de l'asset",
                                       args=(int(asset_id),))
+        if not failure and rag:
+            payload = {**payload, 'rag': rag}
     else:
         return {'error': f"Action inconnue : {action!r} ('edit', 'delete')."}
     return failure or payload
@@ -592,7 +603,9 @@ def preview_freed_files(user, app: str, pk: int = None, batch_id: int = None,
         scope:       with whole_queue, the « Tout effacer » scope chosen in its ▾ menu.
 
     Returns:
-        {"files": [{"path", "name"}], "rag": [{"source_id", "name"}]} or {"error"}
+        {"files": [{"path", "name"}], "rag": [{"source_id", "name", "shared"}]} or {"error"} —
+        `shared` says with whom a document is shared ('' if private): removing it takes it from
+        them too.
     """
     if refusal := _signed_in_refusal(user, "Fichiers libérés par un retrait"):
         return refusal
@@ -1531,6 +1544,8 @@ def manage_user_file(user, action: str, path: str = '', new_name: str = '', dest
     Moving and creating a folder happen in the temporary folder only, as on the page. Deleting a
     file that cards use answers `in_use` first (how many, which): tell the user they will have to
     give those cards another file, and call again with even_if_used=true only once they agree.
+    When documents of the user's RAG came from what was deleted, `rag` names them: deleting never
+    takes them out of the RAG — tell the user and ask; remove_from_rag does it if they want.
 
     Args:
         action:       'rename', 'move', 'mkdir', 'delete' (a file) or 'empty' (every file of a folder).
@@ -1541,14 +1556,18 @@ def manage_user_file(user, action: str, path: str = '', new_name: str = '', dest
         even_if_used: 'delete' / 'empty': go on although cards use the file(s).
 
     Returns:
-        {"done": true, "action", ...the page's answer}, {"done": false, "reason", "in_use": true,
-        "count", "cards"} (nothing deleted) or {"error"}
+        {"done": true, "action", ...the page's answer[, "rag": [{"source_id", "name", "shared"}]]},
+        {"done": false, "reason", "in_use": true, "count", "cards"} (nothing deleted) or {"error"}
     """
     if refusal := _signed_in_refusal(user, "Geste sur un fichier"):
         return refusal
     if action not in _FILE_GESTURES:
         return {'error': f"Action inconnue : {action!r} ({', '.join(_FILE_GESTURES)})."}
     route, what = _FILE_GESTURES[action]
+    # Les documents du RAG tirés de ce qui va partir, lus AVANT (le texte gardé se retrouve en
+    # relisant le fichier) : la page les nomme et propose de les retirer, l'outil les rend
+    # (`WAMA_MEMORY §7ter`, 2026-12-25).
+    rag = _rag_from_files(user, [path], folder=action == 'empty') if action in ('delete', 'empty') else []
     # La vue de création lit le parent RELATIF au dossier temporaire ; les autres chemins (et
     # list_user_files) partent de la racine des médias — la page retire le préfixe, l'outil aussi.
     parent = str(path or '').replace('\\', '/').strip('/')
@@ -1571,7 +1590,17 @@ def manage_user_file(user, action: str, path: str = '', new_name: str = '', dest
         return {**payload, 'done': False,
                 'reason': f"{payload.get('message', '')} Rien n'est supprimé : rappelez avec "
                           "even_if_used=true si l'utilisateur le veut quand même."}
-    return {'done': True, 'action': action, **payload}
+    return {'done': True, 'action': action, **payload, **({'rag': rag} if rag else {})}
+
+
+def _rag_from_files(user, paths, folder=False) -> list:
+    """Les documents du RAG de `user` tirés de FICHIERS qu'une suppression va emporter — la lecture
+    de la confirmation de la page (`common:api_rag_from_files`). `[]` si elle échoue : la
+    suppression n'en dépend pas."""
+    failure, payload = _page_view(user, 'common:api_rag_from_files', 'Documents du RAG concernés',
+                                  method='get',
+                                  data={'path': [p for p in paths if p], **({'folder': '1'} if folder else {})})
+    return [] if failure else (payload or {}).get('rag', [])
 
 
 @tool_effect(READ)
@@ -9154,11 +9183,13 @@ def list_my_rag(user, level: str = '', query: str = '', limit: int = 50) -> dict
     `shared_with` names the unit or project a document is shared with, `persons` how many people
     it is shared with by name; `received` lists the documents OTHER accounts shared with the user
     (their unit, a project of theirs, or them by name) — the page's « Partagés avec moi » —,
-    `set_aside` those the user removed from their recall there.
+    `set_aside` those the user removed from their recall there. `source_gone` marks a document
+    whose item or file was deleted since: it stays in the RAG until the user removes it
+    (remove_from_rag) — say so, never remove it on your own.
 
     Returns:
         {"documents": [{"source_id","source_ref","level","shared_with","persons","fragments",
-                        "vectorised","reindex_due","added_at"}], "total", "returned",
+                        "vectorised","reindex_due","source_gone","added_at"}], "total", "returned",
          "received": [{"source_ref","owner","shared_with","to_me","set_aside","fragments"}]}
         or {"error"}
     """
@@ -9181,6 +9212,7 @@ def list_my_rag(user, level: str = '', query: str = '', limit: int = 50) -> dict
         'fragments': d['fragments'],
         'vectorised': d['vectorises'],
         'reindex_due': d['vectorises'] < d['fragments'],
+        'source_gone': d['source_gone'],
         'added_at': d['ajoute_le'].isoformat() if d['ajoute_le'] else None,
     } for d in docs[:limit]]
     received = [{'document_id': r['pk'], 'source_ref': r['source_ref'], 'owner': r['owner'],
@@ -12191,6 +12223,9 @@ ROUTE_TOOLS = {
     'common:api_released_files_all': 'list_unused_files',
     'common:api_released_files': 'list_unused_files',
     'common:api_released_files_preview': 'preview_freed_files',
+    # The RAG documents a file deletion would take the source of (2026-12-25) : read by the deletion
+    # tools before they delete (`_rag_from_files`), as the page's confirmation does.
+    'common:api_rag_from_files': 'manage_user_file',
     'common:api_released_files_delete': 'manage_unused_files',
     'common:api_released_files_keep': 'manage_unused_files',
     'common:api_released_files_renew': 'manage_unused_files',

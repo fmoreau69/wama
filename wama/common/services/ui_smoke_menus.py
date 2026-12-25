@@ -856,7 +856,10 @@ def check_released_files():
       ④ retrait HORS confirmation (POST direct, comme l'assistant) → annonce → « Supprimer » ;
       ⑤ card dont le fichier est AU RAG (décision de Fabien du 2026-12-25 : la confirmation le dit et
         demande, seconde case décochée), case RAG COCHÉE → le document sort du RAG ;
-      ⑥ idem, case RAG laissée → le document RESTE au RAG (un retrait seul n'y touche pas).
+      ⑥ idem, case RAG laissée → le document RESTE au RAG (un retrait seul n'y touche pas) ;
+      ⑦ ce fichier supprimé dans le GESTIONNAIRE DE FICHIERS → la même question (Q2 de
+        `WAMA_MEMORY §7ter`, 2026-12-25), case laissée : le document reste ;
+      ⑧ « Mon RAG » le marque « source disparue », « Retirer » à côté (Q3) — et « Retirer » le sort.
     Les cards sans document au RAG (① à ③) ne proposent pas la seconde case.
     """
     from django.contrib.auth import get_user_model
@@ -909,7 +912,7 @@ def check_released_files():
         rag_sources.append(added.get('source_id') or '')
     ((gone_job, gone_path, _r1), (kept_job, kept_path, kept_rel),
      (ref_job, ref_path, _r3), (direct_job, direct_path, _r4),
-     (rag_gone_job, _p5, _r5), (rag_kept_job, _p6, _r6)) = witnesses
+     (rag_gone_job, _p5, _r5), (rag_kept_job, rag_kept_path, rag_kept_rel)) = witnesses
     in_rag = (lambda source: _in_plain_thread(
         lambda: RagDocument.objects.filter(user=user, source_id=source).exists()))
     before, verdicts = _session_keys(), []
@@ -1030,6 +1033,29 @@ def check_released_files():
                 page.evaluate(seen)
                 verdicts.append((in_rag(rag_sources[1]),
                                  'case RAG laissée : le document reste au RAG (un retrait n’y touche pas)'))
+
+                # ⑦ Le même fichier, supprimé dans le gestionnaire de fichiers : la confirmation pose la
+                # même question (Q2 de `WAMA_MEMORY §7ter`, 2026-12-25) ; case laissée, il reste au RAG.
+                page.evaluate('(path) => FileManager.deleteFile(path)', rag_kept_rel)
+                page.wait_for_function("() => (window.__wamaConfirmSeen || []).length", timeout=15000)
+                asked = page.evaluate(seen)
+                _until(lambda: not rag_kept_path.exists(), page)
+                verdicts.append((len(asked) == 1 and asked[0].get('extras') == ['rag']
+                                 and 'RAG' in asked[0]['text'],
+                                 f'gestionnaire de fichiers : la confirmation propose de l’en retirer ({asked})'))
+                verdicts.append((not rag_kept_path.exists() and in_rag(rag_sources[1]),
+                                 'fichier supprimé, case laissée : le document reste au RAG'))
+
+                # ⑧ « Mon RAG » le MARQUE « source disparue », « Retirer » à côté (Q3) — sans le retirer.
+                row = f'.rag-doc[data-source-id="{rag_sources[1]}"]'
+                page.goto(BASE_URL + '/common/rag/', wait_until='domcontentloaded', timeout=60000)
+                page.wait_for_selector(row, timeout=30000)
+                verdicts.append((page.locator(f'{row}[data-source-gone="1"] .rag-source-gone').count() == 1
+                                 and page.locator(f'{row} .rag-retirer').count() == 1,
+                                 '« Mon RAG » : « source disparue », « Retirer » à côté'))
+                page.locator(f'{row} .rag-retirer').click()
+                page.wait_for_selector(row, state='detached', timeout=15000)
+                verdicts.append((not in_rag(rag_sources[1]), '« Retirer » le sort du RAG'))
                 verdicts.append(_console(errors))
             finally:
                 nav.close()
