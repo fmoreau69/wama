@@ -766,9 +766,9 @@ SOURCES: tuple[ExternalSource, ...] = (
         api_key_help_url='https://www.ilaas.fr/demande-de-cles-ilaas/',
         hosting='sovereign', cost_tier='free', protocol='openai',
         default_remote_type='text-generation',
-        # 2 052 Ko acceptés, 3 929 Ko refusés (« 413 Request Entity Too Large »), le 2026-12-25 ; Albert
-        # accepte les deux.
-        max_request_bytes=2_000_000,
+        # Plusieurs serveurs d'entrée, dont un plus strict : 1 881 Ko refusés 2 fois sur 10 (« 413 Request
+        # Entity Too Large »), 942 Ko acceptés 19 fois sur 19, le 2026-12-25 ; Albert accepte 3 929 Ko.
+        max_request_bytes=960_000,
         # Identifiant SERVI, mesuré le 2026-10-12 (`llm_gateway_check --provider ilaas`).
         default_model='mistral-small-4-119b',
         # Outils déclarés nativement (décision de Fabien, 2026-10-26) : les CINQ modèles qui ont

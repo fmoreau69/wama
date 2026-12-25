@@ -38,7 +38,9 @@ Rules for the code:
 - Find a shader node by its `type` (`'BSDF_PRINCIPLED'`), never by its name: names are
   translated. Reuse a material with `bpy.data.materials.get(name)` before you make another.
 - Stand things ON the ground: read its height under each one (`scene.ray_cast` downwards, or the
-  ground's own vertices), then move the lowest point there. A cone or a cylinder has its origin
+  ground's own vertices), then move the lowest point there. Move a subject as ONE: every object
+  of it by the same amount (group them by parent or by the common start of their names, one
+  tree = its trunk and its branches). Lowering each object to the ground flattens it. A cone or a cylinder has its origin
   at its CENTRE: half its height goes below.
 - The user's own view may be all grey: set `shading.type = 'MATERIAL'` on the 3D view's space so
   that they see the colours.

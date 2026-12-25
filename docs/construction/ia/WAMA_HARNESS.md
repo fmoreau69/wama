@@ -1222,6 +1222,9 @@ de sa doc), c'est une passe `/cartographie` à part entière, avec son corpus d�
 > - **Le POIDS d'un envoi (même jour)** : ILaaS accepte 2 052 Ko et refuse 3 929 Ko (« 413 »), Albert accepte
 >   les deux. Déclaré par la source (`max_request_bytes`) ; au-delà, les images sont réécrites en JPEG, puis
 >   les plus anciennes retirées, en le disant à leur place (`llm_utils._pictures_within`).
+>   *Corrigé le soir même* : ILaaS a plusieurs serveurs d'entrée et l'un est plus strict (1 881 Ko refusés
+>   2 fois sur 10 ; 942 Ko, jamais). Une seule mesure par taille ne le voyait pas : la limite passe de 2 Mo à
+>   960 000 octets. Un tour de six regards sur Blender y était refusé.
 > - **Reste** : la coupe intelligente À L'OUTIL de `get_item_detail` (second commit prévu
 >   ci-dessous) ; un budget par modèle tiré du catalogue, comme Codex (plus tard).
 

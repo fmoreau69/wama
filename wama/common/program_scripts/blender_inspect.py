@@ -150,6 +150,16 @@ def signature(obj) -> tuple:
             *(round(v, 3) for row in obj.matrix_world for v in row), *(tint(s.material) for s in obj.material_slots))
 
 
+def heights() -> dict:
+    """Par sujet : le nombre d'objets, la hauteur de l'ensemble et celle de sa plus haute pièce."""
+    held = {}
+    for obj in visible_shapes():
+        levels = [(obj.matrix_world @ Vector(corner)).z for corner in obj.bound_box]
+        held.setdefault(subject_of(obj), []).append((min(levels), max(levels)))
+    return {subject: (len(some), max(h for _, h in some) - min(l for l, _ in some), max(h - l for l, h in some))
+            for subject, some in held.items()}
+
+
 def visible_shapes():
     return [o for o in bpy.context.view_layer.objects if o.type in SHAPES and o.visible_get()]
 
@@ -420,6 +430,13 @@ def look(seen, now) -> dict:
         if twin != shape.name:
             defect('same_place', f'{shape.name} is exactly where {twin} is')
 
+    # Un sujet nettement moins haut qu'avant la demande, aux mêmes pièces : elles ont été posées une à une.
+    for subject, (count, height, tallest) in heights().items():
+        was = (bpy.app.driver_namespace.get('wama_heights') or {}).get(subject)
+        if was and count == was[0] > 1 and height < 0.7 * was[1] and tallest > 0.9 * was[2]:
+            defect('flattened', f'{subject}: {metres(was[1])} high before this request, {metres(height)} now, with the '
+                                'same parts: they were lowered one by one. Put them back, then move the subject as one')
+
     defects = {kind: lines[:MOST] + ([f'and {len(lines) - MOST} more'] if len(lines) > MOST else [])
                for kind, lines in found.items()}
 
@@ -440,7 +457,8 @@ def look(seen, now) -> dict:
     }
     if defects:
         result['about_defects'] = ('measured facts, not judgements: keep the ones the request wants (a flying '
-                                   'sleigh is in the air), correct the others')
+                                   'sleigh is in the air), correct the others. To put a subject on the ground, '
+                                   'move ALL its objects by the same amount: its parts lowered one by one collapse')
     if unknown:
         result['not_found'] = unknown
     if unread or not measured:
@@ -459,4 +477,6 @@ bpy.context.view_layer.update()
 seen = bpy.app.driver_namespace.get('wama_seen')
 now = {o.name: signature(o) for o in visible_shapes()}
 bpy.app.driver_namespace['wama_seen'] = now
+if mark:
+    bpy.app.driver_namespace['wama_heights'] = heights()
 result = {'marked': len(now)} if mark else look(seen, now)
