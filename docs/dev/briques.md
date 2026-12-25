@@ -610,6 +610,8 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
   - `read_translation_reference(sample: str) -> dict` — Une référence de traduction : `format` (`dataset_formats.TRANSLATION_READERS`), `root` (le
   - `sampled_by_pair(entries: list, pairs: list, limit: int) -> list` — L'échantillon régulier (`_sampled`) pris DANS chaque paire, `limit` étant le total : autant de
   - `translation_candidates(sample: str) -> list` — Les modèles dont la TÂCHE est la traduction : installés, ou servis par un fournisseur. Un modèle
+  - `translation_judge(ref: dict, chrf) -> str` — Le JUGE des phrases d'une référence de traduction : son format, la librairie qui note et la
+  - `translation_item_space(reference_name: str, judge: str) -> str` — L'espace d'items que la note de traduction DÉCLARE (`internal_quality.ITEM_SPACE_KEY`) : le
   - `boxes_candidates(sample: str) -> list` — Detecteurs installes qui cherchent la classe d'une reference « vraies boites ».
   - `recall_candidates(sample: str) -> list` — Les modeles a mesurer pour une reference : detecteurs installes qui cherchent sa classe.
   - `protocol_task(protocol: str) -> str` — La tâche de modèle que mesure le protocole `protocol`, '' quand il n'en nomme pas une (une
@@ -1008,9 +1010,8 @@ Le pendant des modèles inutilisés pour les librairies (multi-venv, étape 5 �
   - `sole_family(detail: dict) -> str` — La famille qui range TOUS les items d'une ligne, quand elle est la seule — '' sinon.
   - `usage_tag(usage: str) -> str`
   - `measured_families(min_models: int=2) -> set` — Les familles qu'au moins `min_models` modèles portent dans leur mesure (`FAMILIES_KEY`) —
-  - `item_space(reference_name: str, corpus: dict) -> str` — L'ESPACE d'items d'une référence : le jeu (manifeste `dataset`) qui la déclare
-  - `common_items(members: Dict[str, dict]) -> tuple` — `(modèles retenus, noms d'items communs)` d'un ensemble de modèles mesurés dans un même espace
-  - `internal_scores(model_keys: Optional[Iterable[str]]=None, family: str='', usage: str='', common: bool=False) -> Dict[str, List[dict]]` — Les échelles internes de chaque modèle mesuré : `{model_key: [échelle, …]}`.
+  - `common_items(members: Dict[str, dict], anchors=()) -> tuple` — `(modèles retenus, noms d'items communs)` d'un ensemble de modèles mesurés dans un même espace
+  - `internal_scores(model_keys: Optional[Iterable[str]]=None, family: str='', usage: str='', common: bool=False, anchors=()) -> Dict[str, List[dict]]` — Les échelles internes de chaque modèle mesuré : `{model_key: [échelle, …]}`.
   - `item_measures(model_keys: Iterable[str], metric: str, protocol: str, direction: str, family: str='', common: bool=False) -> Dict[str, Dict[tuple, List[float]]]` — Les mesures d'une échelle, ITEM par ITEM : `{model_key: {item: [erreurs, longueur]}}`.
   - `dominance(model_keys: Iterable[str], cost) -> Dict[str, dict]` — Les modèles DOMINÉS du lot — `{clé: {'by', 'measures': [{metric, protocol, items, low,
   - `indistinguishable_pairs(model_keys: Iterable[str], metric: str, protocol: str, direction: str, family: str='', common: bool=False) -> set` — Les paires de modèles que l'échelle ne DISTINGUE pas — `{frozenset({clé_a, clé_b})}`.
@@ -2307,7 +2308,6 @@ Route unique vers les LLM (tiers déclaratifs, sélection catalogue, Ollama loca
   - `card_llm(key: str, auto=None, owner: str='Cette application', *, app_id: str=None, field: str='llm_model')` — `(nom, fournisseur)` du modèle de langage qu'une card demande : sous « auto », `auto()`
   - `card_llm_key(key: str, *, app_id: str, item=None, user=None, field: str='llm_model', relieve: bool=True) -> str` — La clé que le select de modèle de langage `field` d'une card vaut AU LANCEMENT : une clé
   - `card_llm_choice(item, *, app_id: str, ctx=None, user=None, field: str='llm_model', owner: str='Cette application', auto=None, requested=None) -> tuple` — `(clé, nom, fournisseur)` du modèle de langage d'une card — UNE lecture pour toutes les apps
-  - `task_family(task: str) -> str` — La famille d'épreuves que le tirage d'une TÂCHE de langage demande (`select_model(
   - `drawn_llm(user, *, app_id: str=None, field: str='llm_model', item=None, task: str='', report: dict=None, exclude=(), relieve: bool=True) -> str` — La clé de catalogue du modèle de langage qu'un process tire sous « auto » POUR `user` — le
   - `llm_catalog_key(model: str, provider) -> str` — La clé de catalogue d'un modèle de langage appelé — ce que la ligne d'exécution du process
   - `llm_of_key(key: str) -> tuple` — `(nom, fournisseur)` d'une clé de catalogue de modèle de langage — `('', None)` pour une clé
