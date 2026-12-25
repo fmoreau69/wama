@@ -35181,3 +35181,21 @@ commits ne changent aucun modèle de base) ; onglet « séparation des pistes »
 
 **Reste.** Les paroles de ces quatre pistes sont marquées périmées (elles l'étaient avant la relance) :
 non relancées, hors demande. Anonymizer #6857 et #6858 : toujours à rejouer, worker `gpu` de 17 h 36.
+
+## §PALIER — 2026-12-25, « ORDONNANCEUR DE LOT : GARDE NAVIGATEUR DES PASSAGES (marche 8) + MESURE AVANT LA MARCHE 7 » — 🔚 décision attendue sur l'alignement des lots existants
+
+- **Marche 8, garde au navigateur du dialogue « Lancer plusieurs passages… »** : étape « 3 ter » du geste
+  `<app>.batch_actions` (`ui_smoke._batch_passes_round_trip`). Le lot est rendu MESURÉ à la main (une ligne de
+  mesure par card, sans modèle, retirée quoi qu'il arrive), le menu de sa card mère offre l'entrée, le dialogue
+  s'ouvre, et le ▶ confirmé — INTERCEPTÉ, rien n'est lancé — porte `passes` et `keep_versions`. Jouée sur les
+  surfaces évaluables (le Transcriber seul aujourd'hui, `evaluable_surfaces()`), muette ailleurs. Contre-épreuve
+  `passes` (la règle retirée de `queue-actions.js` servi) : ROUGE. Famille `.batch_actions` rejouée sur serveur
+  jetable : 27 verts, 3 sans lot, 2 rouges sur le défaut CONNU du ⚙ de lot « document » de l'Anonymizer
+  (`ocr_scanned_pages` non enregistré) ; 0 réponse 500 ; 0 ligne de mesure fictive restée en base. Tests du
+  périmètre : 270 OK. Reste de la marche 8 : le générateur et les jumelles régénérées (`ROUTE §10.6` 4.5, table).
+- **Marche 7, script d'alignement des lots existants** : mesuré AVANT d'écrire (`c67a9c44e`,
+  `WAMA_QUALITE §10.12.1`) — aucun des 35 lots « même entrée » du Transcriber ni des 4 de l'Anonymizer ne tient
+  dans un plan qui ne porte que le modèle. Trois voies écrites là-bas ; rien n'est écrit en attendant.
+- Rouge d'une AUTRE session relevé : `tests_domain_page…instruments_read_cards_in_the_shown_pane`
+  (`ui_smoke_matching.py:631` `161cfb02e`, `ui_smoke_preview.py:2813` `194c5ea92`, `ui_smoke_surfaces.py:5428`
+  `cf3d5690e` — trois lectures de cards hors du volet montré).

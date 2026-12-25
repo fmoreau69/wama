@@ -5032,7 +5032,130 @@ BATCH_ORDER_RULES = {
                "    }\n"),
     'switch': ("                node.click();\n                copy.disabled = node.disabled;",
                "                copy.disabled = true;"),
+    # `passes` — the ▶ confirmed at the dialog « Lancer plusieurs passages… » no longer carries its count.
+    'passes': ("                body.append('passes', btn.dataset.passes);\n", ""),
 }
+
+
+#: What the mother card of lot `id` holds for the dialog « Lancer plusieurs passages… » (marche 8 of
+#: the lot scheduler) : the ▶ and its bounds, whether the lot shows a MEASURE, its cards.
+BATCH_PASSES_JS = """(id) => {
+    const group = """ + PAGE_ROOT_JS + """.querySelector('.batch-group[data-batch-id="' + id + '"]');
+    const start = group && group.querySelector('.batch-start-btn[data-batch-start-url]');
+    if (!start) return null;
+    return {start: start.getAttribute('data-batch-start-url'),
+            maxPasses: parseInt(start.getAttribute('data-max-passes') || '0', 10) || 0,
+            versions: start.hasAttribute('data-kept-versions'),
+            measured: !!group.querySelector('.wama-batch-evaluation[data-measured]'),
+            cards: [...group.querySelectorAll('.wama-card[data-id]:not(.is-batch)')].map((c) => c.dataset.id)};
+}"""
+
+
+def _lot_measured(app: str, ids) -> list:
+    """Give each card of `ids` ONE measure line, so that their lot is a MEASURED lot (the line
+    « Évaluation » of its mother card, the condition of « Lancer plusieurs passages… »). Nothing is
+    computed nor launched. Returns the ids of the lines written, [] on a surface that measures
+    nothing ; `_lot_measures_forgotten` removes them. The lines name NO model (`model_key` empty) :
+    the internal quality of the models never reads them (`internal_quality` excludes that key)."""
+    from wama.common.models import ResultEvaluation
+    from wama.common.services import result_evaluation
+    model = _element_model(app)
+    surface = result_evaluation.evaluable_surface_of(model) if model is not None else None
+    spec = result_evaluation.evaluation_spec(surface) if surface else None
+    if spec is None:
+        return []
+    return [ResultEvaluation.objects.create(
+                app=surface, object_type=model.__name__, object_id=card.pk, user_id=card.user_id,
+                metric=spec.metrics[0], value=0.1, protocol=spec.protocol,
+                reference_sha256='0' * 64, reference_name='ui_smoke',
+                detail={'errors': 1, 'reference_length': 10}).pk
+            for card in model.objects.filter(pk__in=ids)]
+
+
+def _lot_measures_forgotten(row_ids) -> int:
+    """Undo `_lot_measured` : the lines it wrote, by their ids."""
+    from wama.common.models import ResultEvaluation
+    return ResultEvaluation.objects.filter(pk__in=list(row_ids)).delete()[0]
+
+
+def _batch_passes_round_trip(page, app: str, batch_id) -> tuple:
+    """(what is said, what is broken) : « Lancer plusieurs passages… » of a MEASURED lot (marche 8 of
+    the lot scheduler, `ROUTE §10.6` 4.5 ; the entry of the menu of its mother card,
+    `wama-card-menu.js::batchPassesEntry`) — the dialog opens, and confirming it IS the ▶ of the lot
+    with the number of passes (and the choice of keeping each as a version, where the cards have
+    versions) : the request is INTERCEPTED, nothing starts. The lot is made a measured lot by hand
+    (one line per card, removed whatever happens). A surface that measures nothing says nothing."""
+    import re
+    seen = page.evaluate(BATCH_PASSES_JS, str(batch_id))
+    if not seen or not seen['start'] or not seen['cards']:
+        return '', ''
+    rows = _in_plain_thread(_lot_measured, app, seen['cards'])
+    if not rows:
+        return '', ''
+    broken, said = '', ''
+    try:
+        page.reload(wait_until='load')
+        page.wait_for_timeout(1500)
+        seen = page.evaluate(BATCH_PASSES_JS, str(batch_id)) or {}
+        if not seen.get('measured'):
+            return '', (f"lot #{batch_id} mesuré ({len(rows)} cards) : sa card mère ne montre pas la ligne "
+                        "« Évaluation » (`.wama-batch-evaluation[data-measured]`)")
+        if not seen.get('maxPasses'):
+            return '', f"lot #{batch_id} mesuré : son ▶ ne porte pas la borne des passages (`data-max-passes`)"
+        posted = []
+
+        def intercept(route):
+            posted.append(route.request.post_data or '')
+            route.fulfill(status=200, content_type='application/json',
+                          body='{"nothing": "geste intercepté par le scénario : rien n\'est lancé"}')
+        pattern = '**' + seen['start'].split('?')[0] + '*'
+        page.route(pattern, intercept)
+        try:
+            page.evaluate("() => { window.__wamaConfirmSeen = []; }")
+            page.locator(f'.batch-group[data-batch-id="{batch_id}"] .wama-card.is-batch').first.click(
+                button='right', position={'x': 12, 'y': 12}, timeout=8000)
+            page.wait_for_selector('.wama-card-menu:visible', timeout=8000)
+            entry = page.locator('.wama-card-menu .wama-cm-item:has-text("Lancer plusieurs passages")')
+            if not entry.count():
+                labels = page.evaluate(
+                    "() => [...document.querySelectorAll('.wama-card-menu .wama-cm-item')]"
+                    ".map(a => a.textContent.trim()).filter(Boolean).slice(0, 14)")
+                return '', (f"lot #{batch_id} mesuré : le menu de sa card mère n'offre pas « Lancer plusieurs "
+                            f"passages… » — entrées vues : {labels}")
+            entry.first.click(timeout=8000)
+            # La confirmation commune est acceptée par le harnais (`accept_dialogs`) : la valeur
+            # proposée part telle quelle, la case suit le harnais.
+            page.wait_for_timeout(1500)
+        except Exception as exc:
+            return '', f"lot #{batch_id} mesuré : le menu de sa card mère ne s'ouvre pas ({str(exc)[:140]})"
+        finally:
+            page.unroute(pattern)
+        asked = page.evaluate("() => (window.__wamaConfirmSeen || []).slice(-1)[0] || null")
+        if not asked or 'plusieurs fois' not in (asked.get('text') or ''):
+            return '', (f"lot #{batch_id} : « Lancer plusieurs passages… » n'ouvre pas son dialogue "
+                        f"(vu : {str((asked or {}).get('text', ''))[:100]!r})")
+        if len(posted) != 1:
+            return '', (f"lot #{batch_id} : le dialogue des passages confirmé a envoyé {len(posted)} "
+                        "lancement(s) au lieu d'un seul")
+        count = re.search(r'name="passes"\s+(\d+)|passes=(\d+)', posted[0])
+        count = int(next(g for g in count.groups() if g)) if count else 0
+        if not 2 <= count <= seen['maxPasses']:
+            return '', (f"lot #{batch_id} : le lancement confirmé au dialogue ne porte pas son nombre de "
+                        f"passages (`passes`, 2 à {seen['maxPasses']}) : {posted[0][:160]!r}")
+        if seen.get('versions') != ('keep_versions' in posted[0]) or seen.get('versions') != bool(asked.get('option')):
+            return '', (f"lot #{batch_id} : des cards {'à' if seen.get('versions') else 'sans'} versions, et le "
+                        f"dialogue {'offre' if asked.get('option') else 'offre pas'} de garder chaque passage, "
+                        f"le lancement {'porte' if 'keep_versions' in posted[0] else 'ne porte pas'} `keep_versions`")
+        said = (f" ; passages : dialogue du menu du lot mesuré, {count} passages postés"
+                + (' avec le choix des versions' if seen.get('versions') else ''))
+    finally:
+        _in_plain_thread(_lot_measures_forgotten, rows)
+        try:
+            page.reload(wait_until='load')
+            page.wait_for_timeout(1200)
+        except Exception:
+            pass
+    return said, broken
 
 
 def _lot_launch_modes(kept) -> list:
@@ -5384,6 +5507,12 @@ def check_app_batch_actions(app: str, url_path: str, neutralize: str = ''):
             if broken:
                 return False, broken
             said += said_order
+
+            # 3 ter. « Lancer plusieurs passages… » d'un lot MESURÉ (marche 8 de l'ordonnanceur)
+            said_passes, broken = _batch_passes_round_trip(page, app, cible)
+            if broken:
+                return False, broken
+            said += said_passes
 
             # 4. 🗑 de LOT, sur le doublon SEULEMENT
             # Le 🗑 porte lui-même l'id : on vise le BOUTON, pas la mère (qui ne l'a pas).
