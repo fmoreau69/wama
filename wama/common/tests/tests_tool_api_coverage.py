@@ -140,7 +140,9 @@ from wama.tool_api import ROUTE_TOOLS, action_routes  # noqa: E402
 #: 97 → 96 on 2026-12-22 : « Partager… » of an item or a batch (`common:api_partage` → `share_item`).
 #: 96 → 95 on 2026-12-23 : « retirer » one share (`common:api_grant_revoke` → `share_item(unshare=…)`,
 #: both through `share_removal.request_unshare`).
-ROUTES_WITHOUT_TOOL_BUDGET = 95
+#: 95 → 94 on 2026-12-25 : « Retirer » a document of the RAG (`common:rag_retirer` →
+#: `remove_from_rag`), offered when a removal takes what a RAG document was drawn from.
+ROUTES_WITHOUT_TOOL_BUDGET = 94
 
 
 def factory_gestures(path: str, function: str) -> set:

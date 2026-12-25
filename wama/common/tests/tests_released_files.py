@@ -186,6 +186,81 @@ class AskingBeforeRemovalTest(TestCase):
         self.assertEqual(404, r.status_code)
 
 
+class RemovalAsksAboutTheRagTest(TestCase):
+    """Décision de Fabien du 2026-12-25 : retirer une card ne retire RIEN du RAG — verser au RAG est
+    un geste à part, que « Mon RAG » défait. La confirmation le DIT et DEMANDE (seconde case,
+    décochée) : l'aperçu du retrait nomme les documents du RAG du compte tirés de ce qui part — la
+    card versée par « Ajouter au RAG », un fichier libéré versé pour lui-même, le texte gardé par
+    « Garder aussi dans mon RAG » —, et « Retirer du RAG » les retire, page ou assistant."""
+
+    def setUp(self):
+        from wama.common.memory.index import add_document_text_to_rag, add_to_rag
+        from wama.common.utils.media_paths import app_media_dir
+        self.user = get_user_model().objects.create_user('rag_asked', password='x')
+        self.synthesis, self.rel, _path = _owned_output(self.user, 'rag_out.wav')
+        notes = f"{app_media_dir('synthesizer', self.user.id, 'input')}/rag_notes.txt"
+        self.notes = Path(settings.MEDIA_ROOT) / notes
+        self.notes.parent.mkdir(parents=True, exist_ok=True)
+        self.notes.write_text('le protocole des essais, gardé au RAG', encoding='utf-8')
+        self.synthesis.text_file.name = notes
+        self.synthesis.save(update_fields=['text_file'])
+        self.item = f'synthesizer:{self.synthesis.pk}'
+        add_to_rag(self.user, 'le texte de la synthèse', source_ref=self.item, source_id=self.item)
+        self.file = f'file:{self.user.pk}:rag_out'
+        add_to_rag(self.user, 'la sortie versée pour elle-même', source_ref=self.rel,
+                   source_id=self.file)
+        self.kept = add_document_text_to_rag(self.user, str(self.notes), 'rag_notes.txt')
+        add_to_rag(self.user, 'un autre document, sans lien', source_ref='ailleurs')
+
+    def _kept_id(self):
+        from wama.common.models import RagDocument
+        return RagDocument.objects.get(user=self.user, source_ref='rag_notes.txt').source_id
+
+    def test_the_preview_names_the_rag_documents_drawn_from_what_goes(self):
+        self.client.force_login(self.user)
+        found = self.client.get(reverse('common:api_released_files_preview'),
+                                {'surface': 'synthesizer', 'nature': 'element',
+                                 'pk': self.synthesis.pk}).json()
+        self.assertEqual({self.item, self.file, self._kept_id()},
+                         {d['source_id'] for d in found['rag']}, found)
+        self.assertIn('rag_out.wav', {d['name'] for d in found['rag']}, 'a file is named by its name')
+
+    def test_only_the_accounts_own_documents_are_offered(self):
+        from wama.common.memory.index import rag_documents_from
+        other = get_user_model().objects.create_user('rag_other', password='x')
+        self.assertEqual([], rag_documents_from(other, [self.synthesis],
+                                                released_files.freed_by([self.synthesis])))
+
+    def test_removing_the_card_leaves_the_rag_and_the_second_box_takes_them_out(self):
+        from wama.common.models import RagDocument
+        ids = {self.item, self.file, self._kept_id()}
+        release_card_file(self.synthesis, 'audio_output')
+        self.synthesis.delete()
+        self.assertEqual(ids, set(RagDocument.objects.filter(user=self.user, source_id__in=ids)
+                                  .values_list('source_id', flat=True)),
+                         'a removal alone takes nothing out of the RAG')
+        self.client.force_login(self.user)
+        done = self.client.post(reverse('common:rag_retirer'), {'source_id': sorted(ids)}).json()
+        self.assertGreaterEqual(done['retires'], 3)
+        self.assertFalse(RagDocument.objects.filter(user=self.user, source_id__in=ids).exists())
+        self.assertTrue(RagDocument.objects.filter(user=self.user, source_ref='ailleurs').exists(),
+                        'nothing else leaves')
+
+    def test_the_assistant_previews_and_removes_like_the_page(self):
+        from unittest import mock
+
+        from wama import tool_api
+        from wama.common.models import RagDocument
+        with mock.patch('wama.accounts.permissions.accessible', return_value=True):
+            preview = tool_api.preview_freed_files(self.user, 'synthesizer', pk=self.synthesis.pk)
+        self.assertEqual({self.item, self.file, self._kept_id()},
+                         {d['source_id'] for d in preview['rag']}, preview)
+        done = tool_api.remove_from_rag(self.user, [self.item])
+        self.assertEqual(1, done.get('removed'), done)
+        self.assertFalse(RagDocument.objects.filter(user=self.user, source_id=self.item).exists())
+        self.assertIn('error', tool_api.remove_from_rag(self.user, []))
+
+
 class UnusedListTest(TestCase):
     """L'onglet « Inutilisés » de la médiathèque (2026-10-01) : TOUS les fichiers libérés, avec taille
     et ancienneté, sans les marquer annoncés ; un fichier repris par une card n'y figure plus."""

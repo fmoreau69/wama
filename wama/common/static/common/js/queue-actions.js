@@ -293,28 +293,36 @@
         return null;
     }
 
+    // Rend `{files, rag}` : les fichiers que le retrait libérera, et les documents du RAG du compte
+    // tirés de ce qui part (2026-12-25).
     function previewFreedFiles(target) {
-        if (!target) return Promise.resolve([]);
+        const none = { files: [], rag: [] };
+        if (!target) return Promise.resolve(none);
         const q = new URLSearchParams({ surface: target.surface, nature: target.nature, pk: target.pk,
                                         scope: target.scope || '' });
         const address = RELEASED_API + 'preview/?' + q.toString();
         return (target.shown ? post(address, { shown: target.shown.ids })
                              : fetch(address, { credentials: 'same-origin' }))
-            .then(function (r) { return r.ok ? r.json() : { files: [] }; })
-            .then(function (d) { return d.files || []; })
-            .catch(function () { return []; });
+            .then(function (r) { return r.ok ? r.json() : none; })
+            .then(function (d) { return { files: d.files || [], rag: d.rag || [] }; })
+            .catch(function () { return none; });
     }
 
-    // Rend `{ok, files, deleteFiles}` — `files` : ce que le retrait libérera, `deleteFiles` : la case.
+    // Rend `{ok, files, deleteFiles, rag, removeRag}` — `files` : ce que le retrait libérera,
+    // `deleteFiles` : la case ; `rag` : les documents du RAG tirés de ce qui part, `removeRag` : la
+    // seconde case. Décision de Fabien du 2026-12-25 : retirer une card ne retire rien du RAG (c'est
+    // un geste à part) — la confirmation le DIT et DEMANDE, case décochée.
     function confirmRemoval(btn, nature, defaultText) {
         const confirmAttr = btn.dataset.confirm;
-        if (confirmAttr === 'false') return Promise.resolve({ ok: true, files: [], deleteFiles: false });
+        const nothing = { ok: true, files: [], deleteFiles: false, rag: [], removeRag: false };
+        if (confirmAttr === 'false') return Promise.resolve(nothing);
         const seen = nature === 'queue' ? shownInQueue(btn) : null;
         const text = (confirmAttr || defaultText) + (seen ? '\n\nSeulement parmi ce que montre le classeur « '
             + seen.name + ' » : ce que le filtre masque reste dans la file.' : '');
-        return previewFreedFiles(removalTarget(btn, nature)).then(function (files) {
+        return previewFreedFiles(removalTarget(btn, nature)).then(function (found) {
+            const files = found.files, rag = found.rag;
             if (!(window.WamaApp && WamaApp.ask)) {
-                return { ok: window.confirm(text), files: [], deleteFiles: false };
+                return Object.assign({}, nothing, { ok: window.confirm(text) });
             }
             const one = files.length === 1;
             const option = files.length ? {
@@ -322,15 +330,47 @@
                            : 'Supprimer aussi les ' + files.length + ' fichiers que plus aucune card n’utilisera',
                 checked: false,
             } : null;
-            return WamaApp.ask({ text: text, okLabel: 'Supprimer', option: option,
+            const extras = rag.length ? [{
+                key: 'rag', checked: false,
+                label: (rag.length === 1 ? 'Il est dans votre RAG : l’en retirer aussi'
+                                         : rag.length + ' documents de votre RAG en viennent : les en retirer aussi'),
+                details: rag.map(function (d) { return d.name; }),
+            }] : [];
+            return WamaApp.ask({ text: text, okLabel: 'Supprimer', option: option, extras: extras,
                                  details: files.map(function (f) { return f.name; }) })
-                .then(function (a) { return { ok: a.ok, files: files, deleteFiles: a.ok && a.option }; });
+                .then(function (a) {
+                    return { ok: a.ok, files: files, deleteFiles: a.ok && a.option, rag: rag,
+                             removeRag: !!(a.ok && a.extras && a.extras.rag) };
+                });
         });
+    }
+
+    // Après le retrait : les documents du RAG que l'utilisateur a demandé de retirer aussi — par la
+    // route du geste « Retirer du RAG » (`common:rag_retirer`). Toujours résolue.
+    function settleRag(answer) {
+        if (!answer || !answer.removeRag || !answer.rag.length) return Promise.resolve();
+        const fd = new FormData();
+        answer.rag.forEach(function (d) { fd.append('source_id', d.source_id); });
+        return fetch('/common/api/rag/retirer/',
+                     { method: 'POST', body: fd, credentials: 'same-origin',
+                       headers: { 'X-CSRFToken': getCsrf() } })
+            .then(function (r) { return r.json(); })
+            .then(function () {
+                if (window.WamaApp && WamaApp.toast) {
+                    WamaApp.toast(answer.rag.length + ' document(s) retiré(s) de votre RAG', 'success');
+                }
+            })
+            .catch(function () {});
     }
 
     // Après le retrait : appliquer la décision sur les fichiers libérés. Toujours résolue — un
     // échec ici laisse les fichiers en place (ils seront annoncés), jamais la file à moitié à jour.
+    // Le RAG d'abord (la seconde case), puis les fichiers — les deux après un retrait RÉUSSI.
     function settleFreedFiles(answer) {
+        return settleRag(answer).then(function () { return settleFiles(answer); });
+    }
+
+    function settleFiles(answer) {
         if (!answer || !answer.files.length) return Promise.resolve();
         const fd = new FormData();
         answer.files.forEach(function (f) { fd.append('paths', f.path); });

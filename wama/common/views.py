@@ -2082,13 +2082,14 @@ def rag_level(request):
 @require_POST
 def rag_retirer(request):
     """Retire un document du RAG. Le pendant du geste d'ajout — condition posée dès l'objection :
-    ce qui entre par un geste doit pouvoir sortir par un geste."""
+    ce qui entre par un geste doit pouvoir sortir par un geste. Plusieurs `source_id` d'un coup : la
+    confirmation d'un retrait qui propose de les retirer aussi (2026-12-25)."""
     from .memory.index import remove_from_rag
 
-    source_id = (request.POST.get('source_id') or '').strip()
-    if not source_id:
+    sources = [s.strip() for s in request.POST.getlist('source_id') if s.strip()]
+    if not sources:
         return JsonResponse({'erreur': 'source_id requis'}, status=400)
-    return JsonResponse({'retires': remove_from_rag(request.user, source_id)})
+    return JsonResponse({'retires': sum(remove_from_rag(request.user, s) for s in sources)})
 
 
 @login_required
@@ -3484,7 +3485,11 @@ def api_released_files_preview(request):
             if batch_model is not None:
                 instances += list(batch_model.objects.filter(user=request.user))
     paths = freed_by(instances)
-    return JsonResponse({'files': [{'path': p, 'name': p.rsplit('/', 1)[-1]} for p in paths]})
+    # Les documents du RAG tirés de ce qui part : la confirmation demande s'il faut les retirer
+    # aussi, case décochée (décision de Fabien du 2026-12-25 — un retrait ne les retire pas seul).
+    from wama.common.memory.index import rag_documents_from
+    return JsonResponse({'files': [{'path': p, 'name': p.rsplit('/', 1)[-1]} for p in paths],
+                         'rag': rag_documents_from(request.user, instances, paths)})
 
 
 @login_required

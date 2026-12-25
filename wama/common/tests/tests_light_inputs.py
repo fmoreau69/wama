@@ -760,9 +760,10 @@ class AConnectedFileIsPointedTest(LightInputCase):
 
     def test_another_account_reads_the_pointed_file_only_while_it_is_shared(self):
         """Revérification du 2026-12-22 — `/media/<link>` is judged on the card's address: a stranger is
-        refused, a person the card is shared with reads it, and is refused again once it is withdrawn."""
+        refused, a person the card is shared with reads it, and is refused again once it is withdrawn.
+        Reading a file is not a USE (`share_removal.used_by`) : since 2026-12-23 the share is withdrawn
+        at once, without asking her (« autant commencer le plus léger possible »)."""
         from wama.common.models import ObjectGrant
-        from wama.common.services.access_requests import answer_any
         from wama.common.services.share_removal import request_unshare
         from wama.common.services.sharing import share_with_person
         card, rel, _link = self._pointed()
@@ -773,9 +774,9 @@ class AConnectedFileIsPointedTest(LightInputCase):
                           consent=True)
         served = self.client.get(f'/media/{rel}')
         self.assertEqual((200, self.SOUND), (served.status_code, b''.join(served.streaming_content)))
-        request_unshare(self.user, card, self.model, persons=[reader])     # with its consent
-        answer_any(reader, ObjectGrant.objects.get(level=ObjectGrant.LEVEL_UNSHARE, beneficiary=reader),
-                   True)
+        done = request_unshare(self.user, card, self.model, persons=[reader])
+        self.assertEqual((1, False), (done['withdrawn'], ObjectGrant.objects.filter(
+            level=ObjectGrant.LEVEL_UNSHARE, beneficiary=reader).exists()), done)
         self.assertEqual(403, self.client.get(f'/media/{rel}').status_code)
 
     def test_the_media_library_copies_it_never_moves_it(self):

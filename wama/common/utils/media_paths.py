@@ -641,10 +641,14 @@ class ReceivedInput:
 
     def record(self, instance, field):
         """La PROVENANCE, une fois l'élément créé. Rien pour un téléversement : il n'a pas de
-        source dans WAMA (`MEDIA_STORAGE_TIERING §8.6` D21)."""
+        source dans WAMA (`MEDIA_STORAGE_TIERING §8.6` D21) — et la trace de l'entrée qu'il
+        REMPLACE s'oublie (`forget_provenance`), sinon elle désignerait encore l'ancienne source
+        (restes du 2026-12-25 : seules les entrées des ports s'oubliaient)."""
+        from wama.common.utils.provenance import (designated_origin, forget_provenance,
+                                                  record_provenance)
         if not self.designated:
+            forget_provenance(instance, field)
             return
-        from wama.common.utils.provenance import designated_origin, record_provenance
         kind, ref, name = designated_origin(self.designation)
         record_provenance(instance, field, kind=kind, ref=ref, original_name=name or self.name,
                           source_path=Path(self.local_path))

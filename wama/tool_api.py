@@ -578,6 +578,10 @@ def preview_freed_files(user, app: str, pk: int = None, batch_id: int = None,
     deletes them. Give exactly one target: `pk` (an item), `batch_id` (a batch and its items), or
     whole_queue=true (what « Tout effacer » removes, within `scope` when the app offers one).
 
+    `rag` names the user's RAG documents drawn from what goes (the item added to the RAG, a freed
+    file added for itself, the text kept by « Garder aussi dans mon RAG »): removing never takes
+    them out of the RAG — tell the user and ask; remove_from_rag does it if they want.
+
     Args:
         app:         the app (or domain key, e.g. 'enhancer.audio') the item belongs to.
         pk:          an item id.
@@ -586,7 +590,7 @@ def preview_freed_files(user, app: str, pk: int = None, batch_id: int = None,
         scope:       with whole_queue, the « Tout effacer » scope chosen in its ▾ menu.
 
     Returns:
-        {"files": [{"path", "name"}]} or {"error"}
+        {"files": [{"path", "name"}], "rag": [{"source_id", "name"}]} or {"error"}
     """
     if refusal := _signed_in_refusal(user, "Fichiers libérés par un retrait"):
         return refusal
@@ -604,7 +608,7 @@ def preview_freed_files(user, app: str, pk: int = None, batch_id: int = None,
     failure, payload = _page_view(user, 'common:api_released_files_preview',
                                   'Fichiers libérés par un retrait', method='get',
                                   data={'surface': app, **query})
-    return failure or {'files': payload.get('files', [])}
+    return failure or {'files': payload.get('files', []), 'rag': payload.get('rag', [])}
 
 
 @tool_effect(WRITE, approval='Supprimer les fichiers inutilisés',
@@ -6097,7 +6101,9 @@ def delete_item(user, app: str, pk: int) -> dict:
     Shared input files are preserved when another item still points at them — the app's own
     delete path is used, so this behaves exactly like the delete button in the interface. The files
     the item alone used stay on disk as unused files: preview_freed_files names them beforehand, and
-    manage_unused_files deletes them if the user wants them gone too.
+    manage_unused_files deletes them if the user wants them gone too. The same preview names the
+    user's RAG documents drawn from the item: they stay in the RAG — say so and ask;
+    remove_from_rag takes them out.
 
     A SHARED item is not removed: its owner relinquishes it — it leaves their queue, lives on for
     those who received it, and one of them is offered to take it over (`relinquished`, `heirs`,
@@ -7855,6 +7861,34 @@ def set_rag_document_level(user, source_id: str, level: str, org_unit: str = '',
     return res
 
 
+@tool_effect(DESTROY, approval='Retirer du RAG')
+def remove_from_rag(user, source_ids: list) -> dict:
+    """
+    Take one or more documents out of the user's RAG — their fragments and their shares — as the
+    « Retirer » button of « Mon RAG » does. Only the user's own documents go.
+
+    Removing an item or a file never takes it out of the RAG: preview_freed_files names the RAG
+    documents drawn from what a removal takes; ask the user, and call this only if they want them
+    gone too. Each `source_id` is one that list_my_rag or preview_freed_files returns.
+
+    Args:
+        source_ids: the documents to remove.
+
+    Returns:
+        {"removed": n} (fragments removed) or {"error"}
+    """
+    # MÊME geste que « Retirer » de « Mon RAG » et que la seconde case de la confirmation d'un
+    # retrait : la route `common:rag_retirer`, qui appelle `memory.index.remove_from_rag`.
+    if refusal := _signed_in_refusal(user, "Retrait du RAG"):
+        return refusal
+    sources = [str(s).strip() for s in (source_ids or []) if str(s).strip()]
+    if not sources:
+        return {'error': "Aucun document : donner au moins un source_id (list_my_rag)."}
+    failure, payload = _page_view(user, 'common:rag_retirer', 'Retrait du RAG', method='post',
+                                  data={'source_id': sources})
+    return failure or {'removed': payload.get('retires', 0)}
+
+
 @tool_effect(WRITE, approval='Ajouter au RAG en le partageant', when=_shares_in_rag)
 def add_url_to_rag(user, url: str, level: str = '', org_unit: str = '',
                    project: str = '') -> dict:
@@ -9501,6 +9535,8 @@ TOOL_REGISTRY = {
     'add_text_to_rag': add_text_to_rag,
     # …et le NIVEAU d'un document déjà au RAG (2026-11-26), privé ↔ labo.
     'set_rag_document_level': set_rag_document_level,
+    # …et le RETRAIT (2026-12-25) : « Retirer » de « Mon RAG », et la seconde case d'un retrait.
+    'remove_from_rag': remove_from_rag,
     # La doc de WAMA elle-même (corpus SYSTÈME, WAMA_MEMORY §7quinquies) — LECTURE SEULE,
     # gardée par le prédicat du lecteur de docs. Jamais les fichiers de l'utilisateur.
     'search_docs':    search_docs,
@@ -12079,6 +12115,7 @@ ROUTE_TOOLS = {
     'common:api_notifications_recent': 'list_my_notifications',   # the bell's poller of that list
     'common:rag_ajouter': 'add_item_to_rag',     # `memory.index` ; by path : `add_file_to_rag`
     'common:rag_level': 'set_rag_document_level',               # `memory.index.set_rag_level`
+    'common:rag_retirer': 'remove_from_rag',                    # `memory.index.remove_from_rag`
     'common:rag_documents': 'read_rag_document',     # `memory.index.rag_document_text` (« Depuis mon RAG »)
     'common:document_text': 'read_document_text',   # un document déposé sur la cellule de saisie (R300)
     'common:registres_etat': 'list_registries',                   # `registries.overview`

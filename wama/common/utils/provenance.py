@@ -164,6 +164,26 @@ def record_provenance(instance, field, *, kind, ref='', original_name='',
         return None
 
 
+def forget_provenance(instance, field, *, ranks: bool = False) -> int:
+    """Oublie la trace de `instance.<field>` : son entrée est REMPLACÉE par un fichier sans source
+    dans WAMA (un téléversement, D21) — une trace restée là désignerait encore l'ancien, et
+    l'effacement « copies comprises » retrouverait une card qui ne porte plus ce fichier
+    (`share_removal.copies_by_others`). Le pendant de `record_provenance`, à la même adresse.
+    `ranks` : aussi les entrées suivantes d'un port de la table commune (`<jeton>:<rang>`,
+    `port_fields.port_provenance_field`). Rend combien ; ne lève jamais (restes du 2026-12-25)."""
+    try:
+        from django.db.models import Q
+
+        from wama.common.models import InputProvenance
+        where = Q(field=field) | Q(field__startswith=f'{field}:') if ranks else Q(field=field)
+        return InputProvenance.objects.filter(
+            where, app=instance._meta.app_label, object_type=type(instance).__name__,
+            object_id=instance.pk).delete()[0]
+    except Exception as exc:                       # cf. l'avertissement en tête de module
+        logger.warning("forget_provenance ignoré (%s.%s) : %s", type(instance).__name__, field, exc)
+        return 0
+
+
 def ref_for(source_path):
     """Adresse d'une source : son chemin relatif à `MEDIA_ROOT` s'il y vit, sinon son chemin brut.
 

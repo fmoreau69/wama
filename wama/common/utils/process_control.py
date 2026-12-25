@@ -428,6 +428,7 @@ def stop_instance(instance, *, status_field: str = "status", task_field: str = "
         error_field   : champ message d'erreur optionnel à renseigner (pour distinguer « interrompu »).
         error_message : message si error_field fourni.
     """
+    from django.db import transaction
     task_id = getattr(instance, task_field, "") or ""
     if task_id:
         def revoke(task_id=task_id):
@@ -440,7 +441,6 @@ def stop_instance(instance, *, status_field: str = "status", task_field: str = "
         # À la VALIDATION de ce qui arrête (relecture du 2026-12-24) : un arrêt fait dans une
         # transaction qui s'annule (l'effacement d'une copie qui résiste) ne tue pas une tâche dont la
         # card reste « en cours ». Hors transaction, c'est immédiat.
-        from django.db import transaction
         transaction.on_commit(revoke)
 
     end_passes(instance)
@@ -456,9 +456,14 @@ def stop_instance(instance, *, status_field: str = "status", task_field: str = "
         instance.save()  # repli si update_fields incompatible
     _close_process_lines(instance, to_status, error_message)
     # Une card arrêtée quitte son lot : celles qui lui avaient cédé le tour repartent (`ROUTE §10.6`
-    # 4.5, marche 4 — l'arrêt n'est pas une issue que sa tâche annonce elle-même).
+    # 4.5, marche 4 — l'arrêt n'est pas une issue que sa tâche annonce elle-même). À la validation,
+    # comme la révocation : l'issue réveille des cards (messages au broker), ce qu'un arrêt annulé —
+    # l'effacement d'une copie qui résiste — ne doit pas faire (restes du 2026-12-25).
+    # La card TELLE QU'ARRÊTÉE : effacée avant la validation (une copie), sa clé serait None.
+    from copy import copy as shallow_copy
+
     from wama.common.services.batch_plan import card_left, stop_variations
-    card_left(instance)
+    transaction.on_commit(lambda stopped=shallow_copy(instance): card_left(stopped), robust=True)
     # La SOURCE d'un plan d'essais arrêtée arrête ses variations en cours (`WAMA_QUALITE §10.12.1`).
     try:
         stop_variations(instance, status_field=status_field, task_field=task_field,

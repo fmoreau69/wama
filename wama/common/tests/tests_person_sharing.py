@@ -8,6 +8,7 @@ d'autre ne voit, que le retrait défait ce que le partage a fait — aux deux ni
 lot —, et que le destinataire est prévenu.
 """
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.test import TestCase
 from django.urls import reverse
 
@@ -65,6 +66,27 @@ def _job(user, batch=None, name='witness.png'):
 def _job_model():
     from wama.converter.models import ConversionJob
     return ConversionJob
+
+
+class _WitnessedStop:
+    """Le temps du bloc, la fabrique rend `watched` (une copie de la déclaration du converter qui
+    porte un témoin d'`on_stop`) ; rend le témoin. La déclaration est figée : on ne peut pas
+    remplacer son crochet en place."""
+
+    def __init__(self, item_views, watched, witness):
+        from unittest import mock
+        real = item_views.declaration_for
+        self.patch = mock.patch.object(
+            item_views, 'declaration_for',
+            side_effect=lambda model: watched if model is _job_model() else real(model))
+        self.witness = witness
+
+    def __enter__(self):
+        self.patch.__enter__()
+        return self.witness
+
+    def __exit__(self, *exc):
+        return self.patch.__exit__(*exc)
 
 
 def _sees(user, obj) -> bool:
@@ -1623,13 +1645,36 @@ class GdprErasureTest(TestCase):
         bob_copy = self._copy(self.job, self.bob)
         _job_model().objects.filter(pk=bob_copy.pk).update(status=JOB_RUNNING, task_id='ge-task')
         self._erase()
-        with mock.patch('celery.current_app.control.revoke') as revoke:
+        progress, on_stop, card_left = self._stop_watchers(bob_copy)
+        with mock.patch('celery.current_app.control.revoke') as revoke, on_stop as stopped, \
+                card_left as left:
             with self.captureOnCommitCallbacks(execute=True):
                 answer_any(self.admin, self._erase_rows().get(), True)
         revoke.assert_called_once_with('ge-task', terminate=True, signal='SIGTERM')
         self.assertFalse(_job_model().objects.filter(pk=bob_copy.pk).exists())
         self.assertIn('Son traitement en cours a été arrêté', Notification.objects.get(
             recipient=self.bob, kind='access_revoked', title__contains='votre copie').body)
+        # Le geste ⏹ entier (restes du 2026-12-25 : seul l'arrêt était éprouvé dans l'effacement) :
+        # sa progression oubliée, l'`on_stop` de son app, l'issue dite à son lot.
+        self.assertIsNone(cache.get(progress), 'the progress of the stopped copy is forgotten')
+        self.assertEqual([bob_copy.pk], [c.args[0].pk for c in stopped.call_args_list])
+        self.assertIn(bob_copy.pk, [c.args[0].pk for c in left.call_args_list])
+
+    def _stop_watchers(self, card):
+        """La progression de `card` posée au cache, et deux témoins du geste ⏹ (`stop_element`) :
+        l'`on_stop` de son app (la déclaration de la fabrique, figée, remplacée par une copie qui
+        porte un témoin) et l'issue dite à son lot (`batch_plan.card_left`)."""
+        import dataclasses
+        from unittest import mock
+
+        from wama.common.utils import item_views
+        declaration = item_views.declaration_for(_job_model())
+        key = declaration.progress_cache_key(card.pk)
+        cache.set(key, 40, 60)
+        witness = mock.Mock()
+        watched = dataclasses.replace(declaration, on_stop=witness)
+        return (key, _WitnessedStop(item_views, watched, witness),
+                mock.patch('wama.common.services.batch_plan.card_left'))
 
     def test_a_running_copy_that_resists_keeps_its_task(self):
         """Relecture du 2026-12-24 : l'arrêt partait DANS la transaction de l'effacement — une copie
@@ -1650,13 +1695,20 @@ class GdprErasureTest(TestCase):
             if kwargs.get('origin'):
                 raise RuntimeError('copie verrouillée')
             return real(owner, entry, element_model, **kwargs)
+        progress, on_stop, card_left = self._stop_watchers(bob_copy)
         with mock.patch('celery.current_app.control.revoke') as revoke, \
-                mock.patch.object(share_removal, 'erase', flaky):
+                mock.patch.object(share_removal, 'erase', flaky), on_stop as stopped, \
+                card_left as left:
             with self.captureOnCommitCallbacks(execute=True):
                 answer_any(self.admin, self._erase_rows().get(), True)
         revoke.assert_not_called()
         kept = _job_model().objects.get(pk=bob_copy.pk)
         self.assertEqual((JOB_RUNNING, 'kept-task'), (kept.status, kept.task_id))
+        # Restes du 2026-12-25 : rien du geste ⏹ ne part pour une copie qui reste « en cours » —
+        # ni sa progression, ni l'`on_stop` de son app, ni l'issue qui réveillerait son lot.
+        self.assertEqual(40, cache.get(progress), 'the progress of a copy that resists is kept')
+        stopped.assert_not_called()
+        self.assertNotIn(bob_copy.pk, [c.args[0].pk for c in left.call_args_list])
 
     def test_a_copy_that_resists_is_told_to_the_owner(self):
         from unittest import mock

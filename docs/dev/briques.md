@@ -2021,11 +2021,12 @@ D'OÙ vient le fichier qu'une card consomme. La frontière était déjà tracée
 
 - **Domicile** : `wama/common/utils/provenance.py` · **doc** : [docs/construction/exploitation/MEDIA_STORAGE_TIERING.md](../construction/exploitation/MEDIA_STORAGE_TIERING.md)
 - **Module** : PROVENANCE D'UNE ENTRÉE — d'où vient le fichier qu'une card consomme.
-- **API publique** (13) :
+- **API publique** (14) :
   - `sha256_of(chemin, *, limite=SEUIL_EMPREINTE_OCTETS)` — Empreinte d'un fichier, ou `''` s'il est trop gros / illisible. Ne lève jamais. Un
   - `fresh_sha256(path) -> str` — Empreinte relue sur le disque, sans cache ni seuil : pour le geste qu'on ne défait pas (effacer
   - `git_blob_sha1(path) -> str` — Identifiant git d'un fichier — `sha1("blob <taille>\0" + contenu)`, l'empreinte que le Hub
   - `record_provenance(instance, field, *, kind, ref='', original_name='', source_path=None, user=None)` — Enregistre d'où vient `instance.<field>`. Remplace la trace existante, ne l'empile pas.
+  - `forget_provenance(instance, field, *, ranks: bool=False) -> int` — Oublie la trace de `instance.<field>` : son entrée est REMPLACÉE par un fichier sans source
   - `ref_for(source_path)` — Adresse d'une source : son chemin relatif à `MEDIA_ROOT` s'il y vit, sinon son chemin brut.
   - `record_import(instance, field, source_path, *, kind='temp')` — La moitié complémentaire de `copy_into_app_input`, pour le motif « copier PUIS créer ».
   - `record_origin(copy_path, *, kind, ref, source_path=None)` — La provenance de TOUTES les cards qui portent cette copie, retrouvées par son chemin.
@@ -3023,7 +3024,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (226) :
+- **API publique** (227) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -3193,6 +3194,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `add_item_to_media_library(user, app: str, pk: int, asset_type: str='', name: str='', output_format: str='') -> dict` — Keep the RESULT of one of the user's items in their media library, so it can be reused as
   - `add_file_to_rag(user, path: str, level: str='', org_unit: str='', project: str='') -> dict` — Add one of the user's FILES to their RAG, so `memory_recall` (and the lab context of every
   - `set_rag_document_level(user, source_id: str, level: str, org_unit: str='', project: str='') -> dict` — Change the level of one document already in the user's RAG — private ('user'), shared with
+  - `remove_from_rag(user, source_ids: list) -> dict` — Take one or more documents out of the user's RAG — their fragments and their shares — as the
   - `add_url_to_rag(user, url: str, level: str='', org_unit: str='', project: str='') -> dict` — Add the text of one public WEB PAGE to the user's RAG, given its address — for instance the
   - `add_text_to_rag(user, text: str, title: str='', level: str='', org_unit: str='', project: str='') -> dict` — Add a TEXT the user gives (a note, a glossary, a paragraph they pasted) to their RAG — the same
   - `add_item_to_rag(user, app: str, pk: int, level: str='', org_unit: str='', project: str='') -> dict` — Add the TEXT of one of the user's items (a transcription, an OCR, a description…) to their
@@ -6141,7 +6143,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (226) :
+- **API publique** (227) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -6311,6 +6313,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `add_item_to_media_library(user, app: str, pk: int, asset_type: str='', name: str='', output_format: str='') -> dict` — Keep the RESULT of one of the user's items in their media library, so it can be reused as
   - `add_file_to_rag(user, path: str, level: str='', org_unit: str='', project: str='') -> dict` — Add one of the user's FILES to their RAG, so `memory_recall` (and the lab context of every
   - `set_rag_document_level(user, source_id: str, level: str, org_unit: str='', project: str='') -> dict` — Change the level of one document already in the user's RAG — private ('user'), shared with
+  - `remove_from_rag(user, source_ids: list) -> dict` — Take one or more documents out of the user's RAG — their fragments and their shares — as the
   - `add_url_to_rag(user, url: str, level: str='', org_unit: str='', project: str='') -> dict` — Add the text of one public WEB PAGE to the user's RAG, given its address — for instance the
   - `add_text_to_rag(user, text: str, title: str='', level: str='', org_unit: str='', project: str='') -> dict` — Add a TEXT the user gives (a note, a glossary, a paragraph they pasted) to their RAG — the same
   - `add_item_to_rag(user, app: str, pk: int, level: str='', org_unit: str='', project: str='') -> dict` — Add the TEXT of one of the user's items (a transcription, an OCR, a description…) to their

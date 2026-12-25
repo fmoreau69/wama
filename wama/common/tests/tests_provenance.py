@@ -65,6 +65,25 @@ class EnregistrementTest(ProvenanceMixin, TestCase):
         self.assertEqual(1, lignes.count())
         self.assertEqual('b.txt', lignes.first().original_name)
 
+    def test_an_upload_that_replaces_an_entry_forgets_its_former_source(self):
+        """Restes du 2026-12-25 : un téléversement n'a pas de source dans WAMA (D21) — la trace de
+        l'entrée qu'il REMPLACE restait, et l'effacement « copies comprises » aurait emporté une
+        card qui ne porte plus ce fichier (`share_removal.copies_by_others`). Seules les entrées
+        des ports s'oubliaient ; la colonne voisine garde la sienne."""
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        from wama.common.utils.media_paths import ReceivedInput
+        from wama.common.utils.provenance import provenance_of, record_import
+
+        elem = self._element()
+        record_import(elem, 'input_file', self._fichier('original.txt'))
+        record_import(elem, 'output_file', self._fichier('voisine.txt'))
+        upload = SimpleUploadedFile('nouveau.txt', b'remplace')
+        with override_settings(MEDIA_ROOT=str(self.racine)):
+            ReceivedInput('nouveau.txt', upload).assign(elem, 'input_file')
+        self.assertIsNone(provenance_of(elem, 'input_file'), 'the replaced entry kept its source')
+        self.assertIsNotNone(provenance_of(elem, 'output_file'), 'only the replaced field forgets')
+
     def test_deux_CHAMPS_du_meme_element_ont_chacun_leur_provenance(self):
         """L'avatarizer a un visage ET une voix : la clé porte le champ, sinon la seconde
         entrée écraserait la première."""

@@ -60,6 +60,19 @@ class FirstLoginModerationTests(TestCase):
         self.assertEqual(1, len(mail.outbox))
         self.assertEqual(['moderation@test.local'], mail.outbox[0].to)
 
+    def test_the_set_moderator_addresses_are_for_people_never_for_a_test_account(self):
+        """Restes du 2026-12-25 : la liste réglée (`WAMA_MODERATOR_EMAILS`) court-circuitait la
+        règle des sortes de compte — un compte de test à valider écrivait aux vraies personnes. Il
+        écrit à ses administrateurs de test ; un compte de personne garde la liste réglée."""
+        from wama.accounts.permissions import TEST_ACCOUNT_PREFIX
+        test_admin = User.objects.create_user(f'{TEST_ACCOUNT_PREFIX}mod_admin', password='x',
+                                              email='test-admin@test.local')
+        set_account_tier(test_admin, 'admin')
+        candidate = User(username=f'{TEST_ACCOUNT_PREFIX}candidate')
+        self.assertEqual(['test-admin@test.local'], moderation._moderator_emails(like=candidate))
+        person = User(username='a.person')
+        self.assertEqual(['moderation@test.local'], moderation._moderator_emails(like=person))
+
     def test_the_request_goes_only_to_those_who_can_activate(self):
         user = self._first_login()
         self.assertNotIn(self.dev, {n.recipient for n in self._pending(user)})

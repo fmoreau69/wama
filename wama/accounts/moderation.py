@@ -31,9 +31,13 @@ def _moderator_emails(like=None):
     """Destinataires des notifications de modération : WAMA_MODERATOR_EMAILS,
     sinon les emails des ADMINISTRATEURS actifs (`permissions.administrators`, le niveau du
     profil — il lisait le drapeau superutilisateur, une autre définition, 2026-10-21) de la même
-    sorte de compte que `like`, le compte à valider (2026-12-24)."""
-    from wama.accounts.permissions import administrators
+    sorte de compte que `like`, le compte à valider (2026-12-24). La liste réglée est celle des
+    PERSONNES qui modèrent : un compte de test ne la reçoit pas, ses administrateurs de test si
+    (restes du 2026-12-25 — elle court-circuitait la règle)."""
+    from wama.accounts.permissions import account_kind, administrators
     emails = list(getattr(settings, 'WAMA_MODERATOR_EMAILS', []) or [])
+    if like is not None and account_kind(like) != 'person':
+        emails = []
     if not emails:
         emails = [u.email for u in administrators(like=like) if u.email]
     return [e for e in emails if e]

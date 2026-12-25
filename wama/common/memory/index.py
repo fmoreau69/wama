@@ -643,6 +643,75 @@ def remove_from_rag(user, source_id):
     return n
 
 
+def _item_sources(instances) -> list:
+    """Les `source_id` sous lesquels `instances` sont entrées au RAG : `<clé>:<pk>`, la référence
+    que pose `add_item_to_rag`, sous chaque clé qui déclare leur modèle (`DetailRegistry`)."""
+    from ..utils.detail_registry import DetailRegistry
+    keys = [(name, DetailRegistry.get(name)['model']) for name in DetailRegistry.registered_apps()]
+    return [f'{name}:{o.pk}' for o in instances for name, model in keys if model is type(o)]
+
+
+def _file_sources(paths) -> list:
+    """Les `source_id` des fichiers `paths` (relatifs à `MEDIA_ROOT`) versés au RAG POUR EUX-MÊMES
+    (`add_file_to_rag`, `file:<uid>:<empreinte>`, leur chemin en `source_ref`) — chez tout compte.
+    La référence vit sur l'ancre ET sur les fragments (`add_to_rag`) : un fragment sans ancre
+    (document d'avant l'ancre) se retrouve aussi."""
+    from ..models import RagChunk, RagDocument
+    refs = sorted({str(path) for path in paths if path})
+    if not refs:
+        return []
+    return sorted(set(RagDocument.objects.filter(source_id__startswith='file:', source_ref__in=refs)
+                      .values_list('source_id', flat=True))
+                  | set(RagChunk.objects.filter(source_id__startswith='file:', source_ref__in=refs)
+                        .values_list('source_id', flat=True)))
+
+
+def _kept_text_sources(user, paths) -> list:
+    """Les `source_id` du TEXTE de ces fichiers gardé au RAG de `user` par « Garder aussi dans mon
+    RAG » d'un port de contexte (`port_fields.store_received_ports` → `add_document_text_to_rag`) :
+    un document identifié par son texte (`adhoc:<uid>:<empreinte>`, la règle d'`add_to_rag`), que
+    son nom ne relie à aucune card — il se retrouve en relisant le fichier. Seuls les documents
+    texte se relisent (`_document_text`) ; un fichier illisible n'en a pas."""
+    from django.conf import settings
+
+    from .store import content_hash
+    found = []
+    for path in paths or ():
+        disk = os.path.join(settings.MEDIA_ROOT, str(path))
+        if not os.path.isfile(disk):
+            continue
+        text, _rejection = _document_text(disk, os.path.basename(str(path)))
+        if (text or '').strip():
+            found.append(f'adhoc:{user.pk}:{content_hash(text.strip())[:12]}')
+    return found
+
+
+def rag_documents_from(user, instances, paths=()) -> list:
+    """Les documents du RAG de `user` tirés de ce qu'un retrait ORDINAIRE emporte — `instances` (les
+    cards, le lot), et `paths`, les fichiers qu'il libère (`released_files.freed_by`) : l'élément
+    versé par « Ajouter au RAG », un fichier versé pour lui-même, le texte gardé par « Garder aussi
+    dans mon RAG ». Décision de Fabien du 2026-12-25 : un retrait ne les retire pas du RAG (c'est un
+    geste à part, que « Mon RAG » défait) ; il en INFORME l'utilisateur et lui DEMANDE s'il faut les
+    retirer aussi — la confirmation de suppression le propose, case décochée.
+    Rend `[{'source_id', 'name'}]`, triés ; seuls ceux de `user` (on ne retire pas le document d'un
+    autre, `remove_from_rag`). L'effacement RGPD a sa propre lecture (`erase_items_from_rag`)."""
+    from ..models import RagChunk, RagDocument
+    if user is None or not getattr(user, 'pk', None):
+        return []
+    sources = set(_item_sources(instances)) | set(_file_sources(paths)) \
+        | set(_kept_text_sources(user, paths))
+    if not sources:
+        return []
+    found = dict(RagDocument.objects.filter(user=user, source_id__in=sources)
+                 .values_list('source_id', 'source_ref'))
+    for source_id, source_ref in (RagChunk.objects.filter(user=user, source_id__in=sources)
+                                  .exclude(source_id__in=list(found))
+                                  .order_by().values_list('source_id', 'source_ref').distinct()):
+        found.setdefault(source_id, source_ref)        # un document d'avant l'ancre
+    return [{'source_id': source_id, 'name': citable_ref(source_id, source_ref)}
+            for source_id, source_ref in sorted(found.items())]
+
+
 def erase_items_from_rag(instances, paths=()) -> int:
     """L'EFFACEMENT RGPD d'un élément (2026-12-24, décision de Fabien : « le propriétaire efface
     partout ») : les documents du RAG tirés de `instances` — leur référence `<clé>:<pk>`, celle que
@@ -658,18 +727,8 @@ def erase_items_from_rag(instances, paths=()) -> int:
     from django.contrib.auth import get_user_model
 
     from ..models import RagChunk, RagDocument
-    from ..utils.detail_registry import DetailRegistry
 
-    keys = [(name, DetailRegistry.get(name)['model']) for name in DetailRegistry.registered_apps()]
-    sources = [f'{name}:{o.pk}' for o in instances for name, model in keys if model is type(o)]
-    refs = sorted({str(path) for path in paths if path})
-    if refs:
-        # La référence d'un fichier vit sur son ancre ET sur ses fragments (`add_to_rag`) : un fragment
-        # sans ancre (document d'avant l'ancre) se retrouve aussi.
-        sources += sorted(set(RagDocument.objects.filter(source_id__startswith='file:', source_ref__in=refs)
-                              .values_list('source_id', flat=True))
-                          | set(RagChunk.objects.filter(source_id__startswith='file:', source_ref__in=refs)
-                                .values_list('source_id', flat=True)))
+    sources = _item_sources(instances) + _file_sources(paths)
     if not sources:
         return 0
     pairs = (set(RagDocument.objects.filter(source_id__in=sources).values_list('user_id', 'source_id'))

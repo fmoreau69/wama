@@ -2888,11 +2888,14 @@ class InputProvenance(models.Model):
     #: plusieurs entrées de provenances différentes. `field` : le nom du FileField, ou, pour une
     #: entrée de la TABLE des ports, le jeton du port (`<jeton>:<rang>` au-delà de la première —
     #: `port_fields.port_provenance_field`, 2026-12-24) : un lecteur qui lit le fichier par
-    #: `getattr` ne le trouve pas sur la card (le `help_text` ne le dit pas encore : une migration).
+    #: `getattr` ne le trouve pas sur la card.
     app = models.CharField(max_length=64, db_index=True)
     object_type = models.CharField(max_length=64)
     object_id = models.IntegerField(db_index=True)
-    field = models.CharField(max_length=64, help_text="Nom du FileField porteur de l'entrée")
+    field = models.CharField(
+        max_length=64,
+        help_text="Nom du FileField porteur de l'entrée, ou jeton du port de la table commune "
+                  "(<jeton>:<rang> au-delà de la première entrée)")
 
     kind = models.CharField(max_length=8, choices=KIND_CHOICES, db_index=True)
 

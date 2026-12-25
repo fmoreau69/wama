@@ -388,9 +388,13 @@
   //            details: ['nom', …],                      // ce que l'option concerne (5 montrés)
   //            input: {label, placeholder, value,         // champ texte (« Transférer à… »)
   //                    attach: fn(champ),                 // ex. une complétion (2026-10-07)
-  //                    secret: true} | null }             // un MOT DE PASSE (2026-11-11) : masqué,
+  //                    secret: true} | null,              // un MOT DE PASSE (2026-11-11) : masqué,
   //                                                       // ni rogné, ni demandé en clair sans Bootstrap
-  // Rend `{ok, option, value}` — `value` : le texte saisi (champ `input`), '' sinon.
+  //            extras: [{key, label, checked=false,       // d'AUTRES cases, chacune avec ce qu'elle
+  //                      details: ['nom', …]}] }          // concerne (2026-12-25 : « retirer aussi
+  //                                                       // de mon RAG » à côté du fichier)
+  // Rend `{ok, option, value, extras}` — `value` : le texte saisi (champ `input`), '' sinon ;
+  // `extras` : `{clé: cochée}` de chaque case supplémentaire.
   // Repli sur `window.confirm` si Bootstrap manque : la question reste posée, l'option tombe.
   // ⚠ Le harnais nocturne y répond par `ui_smoke.accept_dialogs` (comme il accepte un
   // `confirm` natif) : ne pas renommer `.wama-confirm` / `[data-confirm-ok]` / `[data-confirm-option]`
@@ -422,11 +426,23 @@
           (opts.input.secret ? 'current-password' : 'off') + '" placeholder="' +
           escapeHtml(opts.input.placeholder || '') + '" value="' + escapeHtml(opts.input.value || '') + '">' +
         '</div>') : '';
-      const names = (opts.details || []).slice(0, 5).map(function (n) {
-        return '<li class="text-truncate">' + escapeHtml(n) + '</li>';
+      function listed(details) {
+        const shown = (details || []).slice(0, 5).map(function (n) {
+          return '<li class="text-truncate">' + escapeHtml(n) + '</li>';
+        }).join('');
+        return shown + ((details || []).length > 5
+          ? '<li>… et ' + ((details || []).length - 5) + ' autre(s)</li>' : '');
+      }
+      const names = listed(opts.details), more = '';
+      const extras = (opts.extras || []).map(function (extra, i) {
+        const id = optionId + '-x' + i, items = listed(extra.details);
+        return '<div class="form-check mt-3">' +
+          '<input class="form-check-input" type="checkbox" id="' + id + '" data-confirm-extra="' +
+            escapeHtml(extra.key || String(i)) + '"' + (extra.checked ? ' checked' : '') + '>' +
+          '<label class="form-check-label" for="' + id + '">' + escapeHtml(extra.label || '') + '</label>' +
+          (items ? '<ul class="small mb-0 mt-1 ps-4 text-body-emphasis">' + items + '</ul>' : '') +
+        '</div>';
       }).join('');
-      const more = (opts.details || []).length > 5
-        ? '<li>… et ' + ((opts.details || []).length - 5) + ' autre(s)</li>' : '';
       const option = opts.option ? (
         '<div class="form-check mt-3">' +
           '<input class="form-check-input" type="checkbox" id="' + optionId + '" data-confirm-option' +
@@ -437,14 +453,14 @@
       modal.innerHTML =
         '<div class="modal-dialog modal-dialog-centered"><div class="modal-content bg-body text-body-emphasis border-secondary">' +
           '<div class="modal-body"><div style="white-space:pre-wrap">' + escapeHtml(opts.text || '') + '</div>' +
-            input + option + '</div>' +
+            input + option + extras + '</div>' +
           '<div class="modal-footer border-secondary py-2">' +
             '<button type="button" class="btn btn-sm btn-outline-emphasis" data-confirm-cancel>Annuler</button>' +
             '<button type="button" class="btn btn-sm ' + (opts.danger === false ? 'btn-primary' : 'btn-danger') +
               '" data-confirm-ok>' + escapeHtml(opts.okLabel || 'Confirmer') + '</button>' +
           '</div></div></div>';
       document.body.appendChild(modal);
-      let answer = { ok: false, option: false, value: '' };
+      let answer = { ok: false, option: false, value: '', extras: {} };
       const bs = global.bootstrap.Modal.getOrCreateInstance(modal);
       const field = modal.querySelector('[data-confirm-input]');
       // Ce que l'appelant branche sur le champ (la complétion des personnes de `WamaShare`) : la
@@ -453,8 +469,12 @@
       modal.querySelector('[data-confirm-ok]').addEventListener('click', function () {
         const box = modal.querySelector('[data-confirm-option]');
         const typed = field ? field.value : '';
+        const ticked = {};
+        modal.querySelectorAll('[data-confirm-extra]').forEach(function (b) {
+          ticked[b.getAttribute('data-confirm-extra')] = b.checked;
+        });
         answer = { ok: true, option: !!(box && box.checked),
-                   value: opts.input && opts.input.secret ? typed : typed.trim() };
+                   value: opts.input && opts.input.secret ? typed : typed.trim(), extras: ticked };
         bs.hide();
       });
       if (field) {

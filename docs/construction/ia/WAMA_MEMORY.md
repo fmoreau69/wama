@@ -1405,6 +1405,11 @@ idempotent par `source_id`, `embedding=NULL` au geste (les vecteurs viennent par
 (changer la portée d'un document ne doit pas coûter un réindex). Ses pendants :
 `remove_from_rag()` — ce qui entre par un geste sort par un geste — et `list_rag()`, la matière
 de la future page de gestion (documents, niveau, `vectorises < fragments` ⇒ réindex à faire).
+⚠ Retirer une card ou un fichier ne retire RIEN du RAG (décisions de Fabien du 2026-12-24 et du
+2026-12-25) : la confirmation du retrait le DIT et DEMANDE, case décochée — les documents tirés de
+ce qui part se lisent par `rag_documents_from` et sortent par la route du geste « Retirer »
+(`common:rag_retirer`, outil `remove_from_rag`). Seul l'effacement RGPD les retire d'office
+(`erase_items_from_rag`) — détail : `WAMA_COLLABORATION §4.8`.
 
 **Ce qui survit de la première version** : le découpage sur frontière de phrase avec 120
 caractères de recouvrement (sans lui, une phrase coupée en deux devient introuvable) ; la

@@ -30,6 +30,7 @@ juge pour TOUTES ses routes (R215, garde `tests_access_points`).
 """
 import logging
 import sys
+from copy import copy as shallow_copy
 from dataclasses import dataclass
 
 from django.core.cache import cache
@@ -227,7 +228,13 @@ def stop_element(item, declaration=None):
     déclare oublier (`on_stop`). `declaration` : celle de son app (`declaration_for`, par défaut) — une
     app sans fabrique d'éléments n'a que l'arrêt. La vue ⏹ et l'effacement d'une copie en cours
     (`share_removal._erase_copies`) font ce même geste (relecture du 2026-12-24 : l'effacement n'en
-    recopiait que l'arrêt). Rend le statut ; ne touche pas une card qui n'est ni en attente ni en vol."""
+    recopiait que l'arrêt). Rend le statut ; ne touche pas une card qui n'est ni en attente ni en vol.
+
+    La purge et l'`on_stop` (le cache, hors de la base) se font à la VALIDATION de l'arrêt, comme la
+    révocation de sa tâche (`stop_instance`) : hors transaction, c'est immédiat — la vue ⏹ ne change
+    pas ; dans l'effacement d'une copie qui résiste, rien ne part (restes du 2026-12-25)."""
+    from django.db import transaction
+
     from wama.common.utils.process_control import stop_instance
     if getattr(item, 'status', '') not in (JOB_PENDING, *IN_FLIGHT):
         return getattr(item, 'status', '')
@@ -235,11 +242,17 @@ def stop_element(item, declaration=None):
     status = stop_instance(item, error_field='error_message' if hasattr(item, 'error_message')
                            else None)
     if declaration is not None:
-        # La trace du run arrêté : sinon une valeur périmée (ex. 20 %) « collait » à la card et au
-        # run suivant jusqu'à sa première écriture — la purge du transcriber, faite pour tous.
-        _purge_traces(declaration, item.pk)
-        if declaration.on_stop is not None:
-            declaration.on_stop(item)
+        # La card TELLE QU'ARRÊTÉE : l'effacement d'une copie la supprime avant la validation, et
+        # Django remet alors sa clé à None — la purge et l'`on_stop` viseraient une autre card.
+        stopped = shallow_copy(item)
+
+        def forget(stopped=stopped, declaration=declaration):
+            # La trace du run arrêté : sinon une valeur périmée (ex. 20 %) « collait » à la card et au
+            # run suivant jusqu'à sa première écriture — la purge du transcriber, faite pour tous.
+            _purge_traces(declaration, stopped.pk)
+            if declaration.on_stop is not None:
+                declaration.on_stop(stopped)
+        transaction.on_commit(forget, robust=True)
     return status
 
 

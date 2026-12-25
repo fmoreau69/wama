@@ -311,7 +311,9 @@ class SkeletonWritesTheLineTest(TestCase):
 
     def test_a_stop_and_a_reconciliation_close_the_open_line_and_tell_the_lot(self):
         """… and both are an ISSUE for the lot (marche 4 of the batch scheduler, 2026-12-14) : no
-        task announces it, and the cards of the lot that had yielded may be waiting for it."""
+        task announces it, and the cards of the lot that had yielded may be waiting for it. A stop
+        tells it when it COMMITS (2026-12-25 : a stop rolled back must wake nobody), hence the
+        callbacks run here."""
         from wama.common.utils.process_control import _mark_reconciled, stop_instance
         for app, model in _adopters():
             for name, close in (
@@ -324,7 +326,8 @@ class SkeletonWritesTheLineTest(TestCase):
                     model.objects.filter(pk=item.pk).update(status='RUNNING')
                     item.refresh_from_db()
                     process_runs.start(item, process_key=app)
-                    with mock.patch('wama.common.services.batch_plan.card_issue') as issue:
+                    with mock.patch('wama.common.services.batch_plan.card_issue') as issue, \
+                            self.captureOnCommitCallbacks(execute=True):
                         close(item)
                     self.assertFalse(has_open_line_while_not_running(item))
                     self.assertEqual(process_runs.line(item).status, JOB_FAILURE)

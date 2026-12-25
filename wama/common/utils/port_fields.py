@@ -517,19 +517,10 @@ def forget_port_provenance(element, port) -> int:
     """Oublie les traces de provenance des entrées du port `port` de `element` (tous rangs) : elles
     sont remplacées — un fichier téléversé n'a pas de source dans WAMA, et une trace restée là
     désignerait encore l'ancien (l'effacement « copies comprises » retrouverait une card qui ne
-    porte plus ce fichier, `share_removal.copies_by_others`). Rend combien ; ne lève jamais."""
-    try:
-        from django.db.models import Q
-
-        from wama.common.models import InputProvenance
-        return InputProvenance.objects.filter(
-            Q(field=port) | Q(field__startswith=f'{port}:'), app=element._meta.app_label,
-            object_type=type(element).__name__, object_id=element.pk).delete()[0]
-    except Exception:
-        import logging
-        logging.getLogger(__name__).warning('[port_fields] traces de %s non oubliées', port,
-                                            exc_info=True)
-        return 0
+    porte plus ce fichier, `share_removal.copies_by_others`). Rend combien ; ne lève jamais. L'oubli
+    est celui de toute entrée (`provenance.forget_provenance`), tous rangs du port."""
+    from wama.common.utils.provenance import forget_provenance
+    return forget_provenance(element, port, ranks=True)
 
 
 def copy_inputs(source, target, *, own_files: bool = False) -> int:

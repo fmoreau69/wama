@@ -229,7 +229,10 @@ class StopEndsInFailureInEveryAppTest(_EveryApp):
                 model.objects.filter(pk=card.pk).update(status='PENDING')
                 key = declaration_for(model).progress_cache_key(card.pk)
                 cache.set(key, 40, 60)
-                response = self.post(surface, 'stop', card.pk)
+                # La purge se fait à la validation de l'arrêt (`stop_element`) : une requête valide
+                # aussitôt, le test la rejoue ainsi.
+                with self.captureOnCommitCallbacks(execute=True):
+                    response = self.post(surface, 'stop', card.pk)
                 self.assertEqual(200, response.status_code, response.content[:300])
                 self.assertEqual('FAILURE', response.json()['status'])
                 card.refresh_from_db()
@@ -255,7 +258,8 @@ class StopEndsInFailureInEveryAppTest(_EveryApp):
                 self.client.force_login(account)
                 card = _instance(model, account)
                 cache.set(key.format(pk=card.pk), 'x', 60)
-                self.post(surface, 'stop', card.pk)
+                with self.captureOnCommitCallbacks(execute=True):
+                    self.post(surface, 'stop', card.pk)
                 self.assertIsNone(cache.get(key.format(pk=card.pk)))
 
 

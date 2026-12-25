@@ -19,7 +19,7 @@ from django.conf import settings
 
 from .ui_smoke import (BASE_URL, IGNORED_CONSOLE, TEMP_READY, _drop_new_sessions, _exiger_la_page,
                        _fichier_temoin, _in_plain_thread, _session_keys, _test_account_id,
-                       _test_session_key, accept_dialogs, set_delete_files)
+                       _test_session_key, accept_dialogs, set_confirm_extra, set_delete_files)
 from .ui_smoke_matching import _bilan, _cookie, _retirer
 
 ARBRE = '#filemanager-tree'
@@ -853,12 +853,18 @@ def check_released_files():
       ① card qui POSSÈDE son fichier, case COCHÉE → fichier supprimé, rien d'annoncé ensuite ;
       ② idem, case laissée DÉCOCHÉE → fichier gardé, pas ré-annoncé, informations EN ROUGE ;
       ③ card qui ne fait que DÉSIGNER un fichier du temp → aucune case proposée, fichier intact ;
-      ④ retrait HORS confirmation (POST direct, comme l'assistant) → annonce → « Supprimer ».
+      ④ retrait HORS confirmation (POST direct, comme l'assistant) → annonce → « Supprimer » ;
+      ⑤ card dont le fichier est AU RAG (décision de Fabien du 2026-12-25 : la confirmation le dit et
+        demande, seconde case décochée), case RAG COCHÉE → le document sort du RAG ;
+      ⑥ idem, case RAG laissée → le document RESTE au RAG (un retrait seul n'y touche pas).
+    Les cards sans document au RAG (① à ③) ne proposent pas la seconde case.
     """
     from django.contrib.auth import get_user_model
+    from playwright.sync_api import TimeoutError as PlaywrightTimeout
     from playwright.sync_api import sync_playwright
 
-    from wama.common.models import ReleasedFile
+    from wama.common.memory.index import add_file_to_rag, remove_from_rag
+    from wama.common.models import RagDocument, ReleasedFile
     from wama.common.services.nightly_tests import SkipScenario
     from wama.common.utils.media_paths import app_media_dir
     from wama.converter.models import ConversionJob
@@ -887,8 +893,25 @@ def check_released_files():
         job.input_file.name = f'{rel_dir}/{name}'
         job.save(update_fields=['input_file'])
         witnesses.append((job, path, f'{rel_dir}/{name}'))
+    # ⑤ ⑥ : deux cards dont le fichier (un texte) a été versé au RAG pour lui-même.
+    rag_sources, rag_refused = [], []
+    for name in ('wama_temoin_rag_retire.txt', 'wama_temoin_rag_garde.txt'):
+        path = folder / name
+        path.write_text(f'témoin du RAG au retrait — {name}', encoding='utf-8')
+        job = ConversionJob.objects.create(user=user, input_filename=name, media_type='document',
+                                           output_format='', status='PENDING')
+        job.input_file.name = f'{home}/{name}'
+        job.save(update_fields=['input_file'])
+        witnesses.append((job, path, f'{home}/{name}'))
+        added = add_file_to_rag(user, f'{home}/{name}')
+        if added.get('erreur'):
+            rag_refused.append(f"{name} : {added['erreur']}")
+        rag_sources.append(added.get('source_id') or '')
     ((gone_job, gone_path, _r1), (kept_job, kept_path, kept_rel),
-     (ref_job, ref_path, _r3), (direct_job, direct_path, _r4)) = witnesses
+     (ref_job, ref_path, _r3), (direct_job, direct_path, _r4),
+     (rag_gone_job, _p5, _r5), (rag_kept_job, _p6, _r6)) = witnesses
+    in_rag = (lambda source: _in_plain_thread(
+        lambda: RagDocument.objects.filter(user=user, source_id=source).exists()))
     before, verdicts = _session_keys(), []
     announce = '#wama-released-files [data-released-files]'
     button = "`.wama-card[data-id='${pk}'] .delete-btn[data-delete-url]`"
@@ -908,6 +931,8 @@ def check_released_files():
                 if refused_page:
                     return refused_page
                 page.evaluate(seen)
+                verdicts.append((not rag_refused and all(rag_sources),
+                                 f'témoins versés au RAG ({rag_refused or "ok"})'))
                 # ① Dernière card du fichier, case COCHÉE : le fichier part avec elle.
                 set_delete_files(page, True)
                 page.evaluate(remove, gone_job.pk)
@@ -915,6 +940,8 @@ def check_released_files():
                 asked = page.evaluate(seen)
                 verdicts.append((len(asked) == 1 and asked[0]['option'],
                                  f'la confirmation propose « supprimer aussi le fichier » ({asked})'))
+                verdicts.append((len(asked) == 1 and not asked[0].get('extras'),
+                                 'rien au RAG : aucune case « retirer aussi de mon RAG »'))
                 verdicts.append((not gone_path.exists(), 'case cochée : le fichier est supprimé'))
                 verdicts.append((page.locator(announce).count() == 0, 'rien d’annoncé ensuite'))
 
@@ -939,14 +966,27 @@ def check_released_files():
                 # Playwright context refusing the ORM (`SynchronousOnlyOperation`, red on 2026-10-12).
                 released_pk = _in_plain_thread(lambda: ReleasedFile.objects.get(path=kept_rel).pk)
                 kept_row = f'#unusedList [data-unused-row="{released_pk}"]'
-                page.goto(BASE_URL + '/media-library/?tab=unused', wait_until='networkidle', timeout=60000)
-                page.wait_for_selector(kept_row, timeout=15000)
-                verdicts.append((kept_path.name in page.inner_text(kept_row),
-                                 'onglet « Inutilisés » de la médiathèque : le fichier y figure'))
-                page.click(f'{kept_row} [data-unused-delete]')
-                page.wait_for_selector(kept_row, state='detached', timeout=15000)
-                verdicts.append((not kept_path.exists(), 'supprimé depuis la liste, un par un'))
-                page.goto(BASE_URL + PAGE, wait_until='networkidle', timeout=60000)
+                # La médiathèque ne se tait jamais (ses rafraîchissements s'enchaînent) : « réseau au
+                # repos » n'y arrive pas — rouge à chaque nuit du 11/12 au 24/12. On attend la LIGNE.
+                # Une liste qui ne vient pas est un verdict ROUGE, pas une exception : les gestes qui
+                # suivent rendent le leur (mesuré le 2026-12-25 : 711 lignes au compte de test, la liste
+                # revérifie l'usage de chacune — 459 requêtes, 0,16 s par fichier, ~111 s en tout).
+                try:
+                    page.goto(BASE_URL + '/media-library/?tab=unused', wait_until='domcontentloaded',
+                              timeout=60000)
+                    page.wait_for_selector(kept_row, timeout=60000)
+                    verdicts.append((kept_path.name in page.inner_text(kept_row),
+                                     'onglet « Inutilisés » de la médiathèque : le fichier y figure'))
+                    page.click(f'{kept_row} [data-unused-delete]')
+                    page.wait_for_selector(kept_row, state='detached', timeout=15000)
+                    verdicts.append((not kept_path.exists(), 'supprimé depuis la liste, un par un'))
+                except PlaywrightTimeout as exc:
+                    count = _in_plain_thread(lambda: ReleasedFile.objects.filter(user=user).count())
+                    verdicts.append((False, f'onglet « Inutilisés » : la liste n’a pas chargé ({count} '
+                                            f'fichier(s) inutilisé(s) au compte) — {str(exc)[:80]}'))
+                page.goto(BASE_URL + PAGE, wait_until='domcontentloaded', timeout=60000)
+                page.wait_for_function(f"(pk) => !!document.querySelector({button})", arg=ref_job.pk,
+                                       timeout=60000)
 
                 # ③ Card qui ne fait que DÉSIGNER : rien à proposer, rien de touché.
                 set_delete_files(page, True)
@@ -971,6 +1011,25 @@ def check_released_files():
                 page.click(f'{announce} [data-released-delete]')
                 page.wait_for_selector(announce, state='detached', timeout=10000)
                 verdicts.append((not direct_path.exists(), '« Supprimer » de l’annonce supprime le fichier'))
+
+                # ⑤ Le fichier de la card est AU RAG, seconde case COCHÉE : il en sort.
+                set_delete_files(page, False)
+                set_confirm_extra(page, 'rag', True)
+                page.evaluate(remove, rag_gone_job.pk)
+                removed(page, rag_gone_job.pk)
+                asked = page.evaluate(seen)
+                verdicts.append((len(asked) == 1 and asked[0].get('extras') == ['rag']
+                                 and 'RAG' in asked[0]['text'],
+                                 f'au RAG : la confirmation le dit et propose de l’en retirer ({asked})'))
+                verdicts.append((not in_rag(rag_sources[0]), 'case RAG cochée : le document sort du RAG'))
+
+                # ⑥ Seconde case laissée DÉCOCHÉE : le document reste au RAG.
+                set_confirm_extra(page, 'rag', False)
+                page.evaluate(remove, rag_kept_job.pk)
+                removed(page, rag_kept_job.pk)
+                page.evaluate(seen)
+                verdicts.append((in_rag(rag_sources[1]),
+                                 'case RAG laissée : le document reste au RAG (un retrait n’y touche pas)'))
                 verdicts.append(_console(errors))
             finally:
                 nav.close()
@@ -980,6 +1039,8 @@ def check_released_files():
             ConversionJob.objects.filter(pk=job.pk).delete()
             ReleasedFile.objects.filter(path=rel).delete()
             path.unlink(missing_ok=True)
+        for source in filter(None, rag_sources):
+            remove_from_rag(user, source)
     return _bilan(verdicts)
 
 

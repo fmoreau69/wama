@@ -158,10 +158,17 @@ _ANSWER_COMMON_CONFIRM = """(tick) => {
         const modal = e.target;
         if (!modal.classList || !modal.classList.contains('wama-confirm')) return;
         const box = modal.querySelector('[data-confirm-option]');
+        // Les cases SUPPLÉMENTAIRES (« retirer aussi de mon RAG », 2026-12-25) : décochées sauf si
+        // le geste en demande une (`set_confirm_extra`) — le harnais ne retire rien par défaut.
+        const extras = Array.from(modal.querySelectorAll('[data-confirm-extra]'));
         // Ce que la confirmation a PROPOSÉ, relu par les gestes qui en font leur objet.
         (window.__wamaConfirmSeen = window.__wamaConfirmSeen || []).push(
-            {option: !!box, text: (modal.innerText || '').slice(0, 300)});
+            {option: !!box, extras: extras.map((b) => b.getAttribute('data-confirm-extra')),
+             text: (modal.innerText || '').slice(0, 300)});
         if (box) box.checked = !!window.__wamaConfirmTick;
+        extras.forEach((b) => {
+            b.checked = !!(window.__wamaConfirmExtras || {})[b.getAttribute('data-confirm-extra')];
+        });
         const ok = modal.querySelector('[data-confirm-ok]');
         if (ok) ok.click();
     });
@@ -189,6 +196,13 @@ def set_delete_files(page, delete_files: bool):
         page.evaluate(f'({_ANSWER_COMMON_CONFIRM})({"true" if delete_files else "false"})')
     except Exception:
         pass
+
+
+def set_confirm_extra(page, key: str, tick: bool):
+    """La réponse à une case SUPPLÉMENTAIRE de la confirmation commune (`data-confirm-extra`, ex.
+    `rag`), pour les confirmations SUIVANTES de la page courante. Décochée tant qu'on ne dit rien."""
+    page.evaluate("([key, tick]) => { (window.__wamaConfirmExtras = window.__wamaConfirmExtras "
+                  "|| {})[key] = tick; }", [key, bool(tick)])
 
 
 def _exercise_page(url, png_path, jeton=None, selector=None, timeout_ms=45000):
