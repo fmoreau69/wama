@@ -1405,11 +1405,9 @@ idempotent par `source_id`, `embedding=NULL` au geste (les vecteurs viennent par
 (changer la portée d'un document ne doit pas coûter un réindex). Ses pendants :
 `remove_from_rag()` — ce qui entre par un geste sort par un geste — et `list_rag()`, la matière
 de la future page de gestion (documents, niveau, `vectorises < fragments` ⇒ réindex à faire).
-⚠ Retirer une card ou un fichier ne retire RIEN du RAG (décisions de Fabien du 2026-12-24 et du
-2026-12-25) : la confirmation du retrait le DIT et DEMANDE, case décochée — les documents tirés de
-ce qui part se lisent par `rag_documents_from` et sortent par la route du geste « Retirer »
-(`common:rag_retirer`, outil `remove_from_rag`). Seul l'effacement RGPD les retire d'office
-(`erase_items_from_rag`) — détail : `WAMA_COLLABORATION §4.8`.
+⚠ Ce que devient un document quand sa SOURCE disparaît (retrait, effacement RGPD, rétention…) :
+la règle et sa carte complète sont plus bas, « Quand la source disparaît » — le SEUL endroit où
+elle s'écrit.
 
 **Ce qui survit de la première version** : le découpage sur frontière de phrase avec 120
 caractères de recouvrement (sans lui, une phrase coupée en deux devient introuvable) ; la
@@ -1418,6 +1416,84 @@ un `MemoryItem` serait une faute) ; et le piège de vérification : tester un RA
 du **corpus** (« consentement »), pas du domaine technique (« transcription » rendait 0 sur 907
 fragments de transcriptions — ce sont des mots *méta*, ils décrivent le traitement, pas le
 contenu).
+
+### Quand la source disparaît — LA règle et sa carte (2026-12-25)
+
+> Écrit le 2026-12-25 à la demande de Fabien (*« ça fait 4 fois qu'on me pose des questions sur la
+> même chose […] fais la cartographie de tous les comportements concernés, des consignations et
+> décisions prises »*). Les questions avaient été posées cas par cas (un fichier à l'effacement
+> RGPD, puis au retrait ordinaire, puis le texte gardé deux fois) sans que la règle d'ensemble soit
+> écrite nulle part : c'est ce qui donnait l'impression d'aller-retours. Le CODE, lui, n'a jamais
+> fait marche arrière (`git log -S erase_items_from_rag`, `-S rag_documents_from` : 8a4aa6c37,
+> 05c08918c, e242037d5, a5c29b961, chacun ajoute un cas).
+
+**La règle** (décisions D0 à D5 ci-dessous ; concile du 2026-12-25 unanime sur sa forme) :
+*un document du RAG est indépendant de sa source dès son entrée et ne sort que par un geste qui le
+nomme ; toute suppression qui emporte la source d'un document du RAG de l'utilisateur le lui DIT et
+lui PROPOSE de le retirer, case décochée ; seul l'effacement RGPD retire d'office, chez tout le
+monde, ce qui est tiré de l'élément.* Deux natures d'acte, pas deux règles : l'effacement RGPD est
+un DROIT de la personne (la donnée disparaît partout, y compris le texte mot pour mot des
+fragments), le retrait ordinaire un CHOIX du seul propriétaire.
+
+**Ce qui entre** (`memory/index.py`) :
+
+| | geste | identifiant |
+|---|---|---|
+| E1 | « Ajouter au RAG » sur une card — ou sur un FICHIER GÉNÉRÉ, sortie d'une card, qui devient le même geste (`add_file_to_rag` cas ①) : le texte produit par l'app | `<app>:<pk>` (`add_item_to_rag`) |
+| E2 | « Ajouter au RAG » sur un fichier texte qui n'est la sortie d'aucune card | `file:<compte>:<empreinte du chemin>` (`add_file_to_rag` cas ②) |
+| E3 | case « Garder aussi dans mon RAG » d'un port de CONTEXTE au dépôt (décochée par défaut) : le texte d'un document de référence | `adhoc:<compte>:<empreinte du texte>` (`port_fields.store_received_ports`) |
+| E4 | texte saisi, téléversement sur « Mon RAG », page web — aucune card ni fichier du compte derrière | `adhoc:…`, `url:…` |
+
+**Ce qui se passe quand la source disparaît** (mesuré le 2026-12-25) :
+
+| | cas | le RAG | décision |
+|---|---|---|---|
+| C1 | retrait ordinaire (🗑 card, lot, « Tout effacer ») ; une card partagée dont on se dessaisit compte aussi | la confirmation NOMME les E1/E2/E3 du compte et propose « l'en retirer aussi », DÉCOCHÉE (`rag_documents_from`, `api_released_files_preview`) ; l'assistant pareil (`preview_freed_files`, `remove_from_rag`) | ✅ D4 + D5 |
+| C2 | « fichiers libérés » supprimés ensuite (`released_files.delete_released`) | rien, aucune mention | ✅ D4 (la question a déjà été posée en C1) |
+| C3 | effacement RGPD (`share_removal.erase`) | E1 et E2 partent D'OFFICE chez tout le monde (`erase_items_from_rag`) ; **E3 reste** | ✅ D2 + D3 ; E3 : ⏳ Q1 |
+| C4 | purge de la RÉTENTION (`retention.purge_element`) | rien, aucune mention | ⏳ Q2, jamais décidé |
+| C5 | suppression dans le gestionnaire de fichiers ou la médiathèque (`delete_asset`) | rien, aucune mention | ⏳ Q2, jamais décidé |
+| C6 | suppression d'un compte | ses documents partent (clé en cascade, `RagDocument.user`) | — |
+| C7 | document dont la source a disparu | lisible au rappel, citant une référence morte ; « Mon RAG » ne le signale pas | ⏳ Q3 |
+
+Base réelle le 2026-12-25 (lecture seule) : **3 documents** au RAG (un E1, un E2, une page web),
+aucun sans sa source — l'enjeu est la règle, pas un stock.
+
+**Les décisions de Fabien, datées** :
+- **D0** (2026-08-21) : rien n'entre sans geste ; ce qui entre par un geste sort par un geste.
+- **D1** (2026-12-01) : la case E3, décochée par défaut.
+- **D2** (2026-12-24) : effacement RGPD, « le propriétaire efface partout », un administrateur valide
+  si d'autres s'en servent (`WAMA_COLLABORATION §4.8`).
+- **D3** (2026-12-24 matin) : à l'effacement RGPD, les fichiers versés au RAG pour eux-mêmes (E2)
+  « effacer aussi » — un fragment garde le texte mot pour mot.
+- **D4** (2026-12-24 soir) : au retrait ordinaire, « garder au RAG » — verser est un geste à part.
+- **D5** (2026-12-25) : « il suffit d'en informer l'utilisateur et lui demander la suppression aussi
+  du fichier au RAG » → C1, `a5c29b961`.
+
+**Avis du concile du 2026-12-25** (forme « review », deux passages : 4 avis sur 7 agents —
+`albert:gemma-4-31b-it` et `ilaas:gemma-4-31b` deux fois ; en échec : `albert:gpt-oss-120b`, limite
+de débit, et `ollama:qwen4` trois fois sans réponse ; arbitre `ilaas:qwen-3.8-27b`, qui n'a pas
+siégé). ⚠ Les quatre avis viennent d'une seule famille de modèles : leur unanimité est un accord,
+pas une mesure.
+- Cohérence : aucune contradiction entre D3 et D4/D5 (droit vs choix) — unanime.
+- Règle : celle écrite ci-dessus, avec la clause d'indépendance ajoutée par le contradicteur.
+- **Q1** (E3 à l'effacement RGPD) : **A**, E3 part d'office — le RGPD ne demande pas si l'on a
+  voulu garder ; une copie mot pour mot de la donnée effacée est une faille. Unanime.
+- **Q2** (rétention, gestionnaire, médiathèque) : **A**, informer et proposer — la case dans la
+  confirmation du gestionnaire et de la médiathèque, la liste des documents du RAG dans la
+  notification d'échéance de la rétention. Unanime.
+- **Q3** : **A**, marque « source disparue » sur « Mon RAG », geste « Retirer » à côté, jamais de
+  retrait seul. Unanime.
+- Un seul chemin : une seule lecture « documents tirés de ce qui part » pour toutes les
+  suppressions, une seule sortie (`remove_from_rag`).
+- Relu contre le code : la sortie est DÉJÀ unique (`erase_items_from_rag` appelle `remove_from_rag`,
+  l.740) ; les lectures sont deux (`rag_documents_from` pour le compte, E3 compris ;
+  `erase_items_from_rag` pour tous, sans E3) sur les mêmes briques (`_item_sources`,
+  `_file_sources`). La réserve du contradicteur (« un administrateur qui a versé la card d'un autre
+  ne peut plus la retirer ») est **infirmée** : il est l'auteur de son document, et l'effacement le
+  retire chez tout le monde. Remarque retenue : quand le document est PARTAGÉ, la case retire aussi
+  l'accès des autres (ils sont prévenus, `close_all`), et la confirmation ne le dit pas.
+- ⏳ **Décision de Fabien attendue** sur Q1, Q2, Q3.
 
 ### Les NIVEAUX de RAG — écriture ET lecture (décision Fabien 2026-08-21)
 
