@@ -196,7 +196,7 @@ def locations(user) -> list:
             for r in search_roots(user)]
 
 
-def _folder_root(user, folder: str):
+def folder_root(user, folder: str):
     """Le dossier `folder` de l'arbre de `user`, sous la forme d'une racine de parcours
     (`{'path', 'location', 'abs', 'mount'}`), ou None : une racine de `search_roots` ou l'un de ses
     sous-dossiers, jamais un chemin hors de l'arbre (`..` refusé ; un dossier connecté se résout
@@ -227,7 +227,7 @@ def list_folder(user, folder: str, *, limit: int = 200) -> dict:
     la forme de `find_user_files`. Même parcours BORNÉ que la recherche : `complete: False` dit
     qu'un dossier trop grand ou injoignable n'a pas été lu jusqu'au bout. Un dossier hors de
     l'arbre rend `{'error', 'locations'}` — les dossiers qu'on peut nommer."""
-    root = _folder_root(user, folder)
+    root = folder_root(user, folder)
     if root is None:
         return {'error': f"Dossier inconnu ou hors de votre espace : {folder!r}.",
                 'locations': locations(user)}

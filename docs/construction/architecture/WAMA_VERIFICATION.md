@@ -1652,7 +1652,8 @@ pas un lot, rien d'un autre nom ni d'un autre compte emporté en CASCADE, aucune
 désigne. Chaque ligne est relue et rejugée au moment de partir. Le reste est « à juger par une
 personne » : **appartenir au compte de test ne prouve rien** — une session du Cam Analyzer, copie de
 travail d'une mesure A/B, lui appartient. Relevé du 2026-12-25 : 12 lignes nommées, vérifiées une à une
-et retirées avec l'accord de Fabien ; il reste 0 témoin prouvé et 62 lignes à juger (juillet à novembre).
+et retirées avec l'accord de Fabien ; il restait 0 témoin prouvé et 62 lignes à juger (juillet à novembre) ; 65 au relevé suivant, **42** depuis que
+les 23 lots VIDES du Reader sont retirés (accord de Fabien, 2026-12-25 : aucune card, aucun fichier).
 La purge à seuil de durée (`retention.purge_expired_media`) ne remplace pas ce relevé : elle suit l'âge et
 le compte, pas la preuve — et mesurée ce jour-là, elle n'efface rien : aucun compte n'a de durée finie
 (`retention_days_by_user()` vide), les huit comptes de test compris. ✅ L'effacement d'office des

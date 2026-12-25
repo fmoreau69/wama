@@ -11,7 +11,10 @@ l'importer MESURE L'ÉCART** — jamais l'inverse, qui serait circulaire.
 import csv
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
+
+from django.test import TestCase
 
 from wama.common.manifests.builtin.dataset import validate_dataset_body
 
@@ -523,3 +526,92 @@ class ConnectedCorpusTest(unittest.TestCase):
                          stdout=out)
         self.assertIn('1 base(s) sur 4', out.getvalue())
         self.assertIn('P01_ville : ecg', out.getvalue())
+
+
+class DescribeDatabasesToolTest(TestCase):
+    """The assistant's tool of the Data world (`assistant_tools.describe_databases`, 2026-12-25), through the
+    real gate. Its answer may be read by a REMOTE model: it holds the structure, never a value (§13.6)."""
+
+    VALUES = ('P01', 'P02', 'ville', 'route', 'nuit', 'jeunes', 'seniors')
+    _base = ConnectedCorpusTest._base
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+        from wama.filemanager.models import MountedFolder
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name) / 'essai'
+        self.root.mkdir()
+        self._base('P01', 'ville', 'jeunes', cardiac=True)
+        self._base('P01', 'route', 'jeunes')
+        self._base('P02', 'ville', 'seniors')
+        self.user = User.objects.create_user('data-tool')
+        self.stranger = User.objects.create_user('data-stranger')
+        mount = MountedFolder.objects.create(user=self.user, name='Essais', local_path=folder.name)
+        self.place = f'mounts/{mount.pk}/essai'
+
+    def _ask(self, user=None, **args):
+        from wama.tool_api import execute_tool
+        return execute_tool('describe_databases', {'path': self.place, **args}, user or self.user)
+
+    def _save_dataset(self, **extra):
+        import json
+        from .functions.io.connector import connect
+        from wama.common.services import user_datasets
+        manifest = draft(connect(self.root), 'essai-outil', axes=ConnectedCorpusTest.AXES).manifest
+        manifest['body'].update(extra)
+        user_datasets.save(self.user, json.dumps(manifest))
+
+    def _holds_no_value(self, answer):
+        import json
+        text = json.dumps(answer, ensure_ascii=False)
+        self.assertEqual([], [v for v in self.VALUES if v in text], text)
+
+    def test_a_folder_is_described_without_any_value(self):
+        answer = self._ask()
+        self.assertEqual((3, ['wdat']), (answer['databases'], answer['formats']), answer)
+        self.assertEqual([{'id': 'vitesse', 'data_type': 'timeseries'}], answer['signals'])
+        self.assertEqual({'ecg': 1}, answer['partial_signals'])
+        counted = {a['name']: a['distinct_values'] for a in answer['attributes']}
+        self.assertEqual((2, 2, 2), tuple(counted[k] for k in ('participant_id', 'scenario', 'groupe')))
+        self._holds_no_value(answer)
+
+    def test_the_comparison_names_signals_and_counts_the_rest(self):
+        self._save_dataset()
+        self._base('P02', 'nuit', 'jeunes')
+        answer = self._ask(dataset='essai-outil')
+        gap = answer['comparison']
+        self.assertFalse(gap['compliant'])
+        self.assertEqual({'scenario': 1}, gap['missing_crossings'], gap)
+        self.assertEqual({'scenario': 1}, gap['unknown_levels'])
+        self.assertEqual({'groupe': 1}, gap['contradictions'])
+        self._holds_no_value(answer)
+
+    def test_the_databases_holding_a_nature_are_counted_and_an_undeclared_nature_is_said(self):
+        self._save_dataset(signals=[{'id': 'ecg', 'data_type': 'timeseries', 'nature': 'cardiac'}])
+        found = self._ask(dataset='essai-outil', nature='cardiac')
+        self.assertEqual((1, True), (found['containing']['count'], found['declared']), found)
+        absent = self._ask(dataset='essai-outil', nature='gaze')
+        self.assertEqual((0, False), (absent['containing']['count'], absent['declared']), absent)
+        for wrong in ({'nature': 'cardiac'}, {'dataset': 'essai-outil', 'nature': 'zzz'}):
+            self.assertIn('error', self._ask(**wrong))
+
+    def test_only_its_owner_reads_a_connected_folder_and_a_dataset(self):
+        from django.contrib.auth.models import AnonymousUser
+        self._save_dataset()
+        for user in (self.stranger, AnonymousUser()):
+            self.assertIn('error', self._ask(user))
+        self.assertIn('essai-outil', self._ask(self.stranger, dataset='essai-outil')['error'])
+        self.assertIn('error', self._ask(path=self.place + '/../..'))
+
+    def test_one_database_answers_and_a_folder_too_large_or_a_damaged_file_says_so(self):
+        self.assertEqual(1, self._ask(path=self.place + '/P01_ville.wdat')['databases'])
+        with mock.patch('wama_data.assistant_tools.MAX_BASES', 2):
+            self.assertIn('3 bases', self._ask()['error'])
+        (self.root / 'cassee.wdat').write_bytes(b'not a database')
+        answer = self._ask()
+        self.assertEqual((3, ['cassee.wdat']), (answer['databases'], answer['not_readable']))
+        with mock.patch('wama_data.functions.io.connector.connect', side_effect=OSError(str(self.root))):
+            refused = self._ask()['error']
+        self.assertIn('illisible', refused)
+        self.assertNotIn(str(self.root), refused)

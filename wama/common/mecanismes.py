@@ -5730,9 +5730,12 @@ MECHANISMS = (
               "Chaque outil DÉCLARE son effet sur sa fonction (`tool_effect` : lecture / écriture / destruction, 2026-10-28) — "
               "les outils d'un sous-agent (`sub_agent_tools`) et les annotations MCP en DÉRIVENT. "
               "Tout ajout fonctionnel la complète (2026-11-02) : chaque app du catalogue a sa triade, "
-              "chaque geste des fabriques de vues son outil (`tests_tool_api_coverage`, skill `/api-outils`)",
+              "chaque geste des fabriques de vues son outil (`tests_tool_api_coverage`, skill `/api-outils`). "
+              "Un MONDE y apporte les siens depuis son `ready()` (`tool_declarations.register_tool`, "
+              "2026-12-25 ; premier : `describe_databases` du monde Data) : `tool_api` n'en nomme aucun",
               'wama/tool_api.py', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
-              annexes=('wama/common/tests/tests_tool_effects.py',
+              annexes=('wama/common/utils/tool_declarations.py',
+                       'wama/common/tests/tests_tool_effects.py',
                        'wama/common/tests/tests_tool_api_coverage.py')),
     Mechanism('api_v1', 'API REST v1',
               "Passerelle générique (token+session) sur TOOL_REGISTRY : lister/exécuter, gating F7 à l'annonce ET à l'exécution",

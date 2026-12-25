@@ -50,6 +50,13 @@ class WamaDataConfig(AppConfig):
         except Exception:
             log.warning('wama_data relevé des bases non déclaré', exc_info=True)
         try:
+            # L'outil de l'assistant qui décrit des bases (2026-12-25, `WAMA_DATA_WORLD §13.15`) : la
+            # déclaration le NOMME, son module n'est chargé qu'avec le registre des outils.
+            from wama.common.utils.tool_declarations import register_tool
+            register_tool('wama_data.assistant_tools:describe_databases')
+        except Exception:
+            log.warning('wama_data outils non déclarés', exc_info=True)
+        try:
             # Le FICHIER DE TRAVAIL des process ajoutés à une card (`.wdat` transitoire, décision de
             # Fabien du 2026-11-11) : le substrat en décide l'emplacement, le monde Data le format.
             from wama.common.services.function_process import register_work_store

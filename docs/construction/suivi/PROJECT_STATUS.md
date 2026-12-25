@@ -35210,12 +35210,14 @@ non relancées, hors demande. Anonymizer #6857 et #6858 : toujours à rejouer, w
   et `pulse_detection` tient la dérive de la ligne de base (Journal du 25/12) ; un calcul qui attend sa
   place sur le processeur le dit sur sa card et au canvas (`WAMA_DATA_WORLD §11.8bis` point 8) ; le filtre
   par statut des files est à choix multiple (point 3).
-- 🔚 **Sans décision** : RAM dans l'admission ; voie pour qu'un monde déclare un outil d'assistant. Viennent avec
-  leur porteur : les facettes de la file (nature, contenu, projet) avec le Data Analyzer, les passes `cpu_bound` du Lab
+- ✅ Ensuite, le même jour : la mémoire vive entre dans l'admission des calculs (`e8169a5da`, `ROADMAP §Gouvernance`
+  point 3) ; un monde déclare ses outils à l'assistant, premier usage `describe_databases` (`WAMA_DATA_WORLD §13.15`).
+- 🔚 Viennent avec leur porteur : les facettes de la file (nature, contenu, projet) avec le Data Analyzer, les passes `cpu_bound` du Lab
   avec leur portage au squelette.
 - 🔚 **Non vérifié** : la facette « Signal » au navigateur (aucun jeu ne déclare encore de nature) ; le relevé de fond de
   bout en bout sur WAMA relancé.
-- ⏳ **Fabien** : que faire des lignes « à juger » du compte de test (65 le 25/12, dont 23 lots vides du Reader).
+- ⏳ **Fabien** : que faire des lignes « à juger » du compte de test (42 le 25/12, après le retrait des 23 lots vides
+  du Reader) ; les conversions doivent-elles attendre quand la mémoire est haute ?
 - Rouge d'une autre session : `tests_identifier_language` (1304 > 1302), deux noms neufs de `tests_auto_model.py`.
 
 ## §PALIER — 2026-12-25 (nuit), « ORDONNANCEUR DE LOT : LA CARD ET L'APERÇU « PENDANT » REVÉRIFIÉS APRÈS LE RESTE DE LA MARCHE 6 ; MARCHE 7, VOIE (a) DÉCIDÉE » — 🔚 où la card source garde ses listes : décision de Fabien demandée

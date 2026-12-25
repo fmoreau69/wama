@@ -15,7 +15,8 @@ attribut dans le plan d'expérience : le manifeste le dit, `dataset.locate` l'y 
 
 ⚠ Les attributs peuvent décrire une PERSONNE (âge, groupe). Le relevé est rangé chez l'utilisateur, à
 côté des fichiers dérivés de ses médias, servi à qui peut lire la base et effacé avec elle ; ce qui sort
-vers l'assistant est la ligne seule, sans aucun attribut.
+vers l'assistant est la ligne seule, sans aucun attribut (l'outil `assistant_tools.describe_databases` dit
+le NOM des attributs et combien de valeurs ils prennent, jamais une valeur).
 """
 from __future__ import annotations
 

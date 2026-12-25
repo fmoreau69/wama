@@ -48,6 +48,14 @@ def manifests() -> dict:
     return {m['key']: m for _path, m in corpus_manifests('dataset') if m.get('key')}
 
 
+def manifest_seen_by(key: str, user) -> dict | None:
+    """Le manifeste du jeu `key` tel que `user` le voit — le sien, un jeu partagé avec lui, ou celui du
+    corpus (la même préséance que `cards`) ; None s'il n'en voit aucun de ce nom."""
+    from .user_datasets import account_rows
+    row = account_rows(user).get(key)
+    return row.as_manifest() if row is not None else manifests().get(key)
+
+
 def _source(manifest: dict) -> dict:
     return (manifest.get('body') or {}).get('source') or {}
 

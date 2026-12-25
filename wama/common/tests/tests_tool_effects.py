@@ -21,13 +21,17 @@ CE QUE CETTE GARDE TIENT :
      (`SUB_AGENT_META`), que lit le moteur de prod sans importer ces outils (T3, 2026-12-01).
 """
 import ast
+import importlib
 import inspect
 import json
+from unittest import mock
 
 from django.contrib.auth.models import User
 from django.test import SimpleTestCase, TestCase
 
 from wama import tool_api
+from wama.common.utils import tool_declarations
+from wama.common.utils.tool_declarations import declared_tools, register_tool
 from wama.tool_api import (
     DESTROY, READ, TOOL_REGISTRY, WRITE, effect_of, sub_agent_tools, tool_effect,
 )
@@ -46,9 +50,14 @@ def _effect(name):
     return (effect_of(name) or {}).get('effect')
 
 
+def _world_modules():
+    """The modules in which the worlds write the tools they declare (`tool_declarations`)."""
+    return {importlib.import_module(t.ref.partition(':')[0]) for t in declared_tools()}
+
+
 def _module_functions(*modules):
     functions = {}
-    for module in modules or (tool_api,):
+    for module in modules or (*_world_modules(), tool_api):
         tree = ast.parse(inspect.getsource(module))
         functions.update({n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)})
     return functions
@@ -112,6 +121,47 @@ class ToolEffectMarkTest(SimpleTestCase):
             tool_effect('maybe')
         with self.assertRaises(ValueError):
             tool_effect(READ, sub_agent=False)
+
+
+class ToolsOfTheWorldsTest(SimpleTestCase):
+    """A WORLD brings its tools to the assistant from its own `ready()` (2026-12-25) : the substrate names
+    none, and a world's tool never takes a name the substrate holds nor breaks the registry."""
+
+    def test_every_declared_tool_is_in_the_registry_under_its_gate(self):
+        self.assertTrue(declared_tools())
+        for declared in declared_tools():
+            tool = TOOL_REGISTRY.get(declared.name)
+            self.assertEqual(declared.ref, f'{tool.__module__}:{tool.__name__}')
+            self.assertEqual(declared.app, tool_api.app_id_for_tool(declared.name))
+
+    def test_the_substrate_imports_no_world_for_its_tools(self):
+        worlds = {t.ref.split('.')[0].partition(':')[0] for t in declared_tools()} - {'wama'}
+        self.assertTrue(worlds)
+        imported = {(getattr(n, 'module', None) or '').split('.')[0]
+                    for n in ast.walk(ast.parse(inspect.getsource(tool_api))) if isinstance(n, ast.ImportFrom)}
+        self.assertEqual(set(), worlds & imported)
+
+    def test_a_taken_name_and_a_broken_module_leave_the_registry_as_it_was(self):
+        with mock.patch.dict(tool_declarations._DECLARED, clear=True), \
+                mock.patch.dict(TOOL_REGISTRY), mock.patch.dict(tool_api.TOOL_APP_OVERRIDE), \
+                self.assertLogs('wama.tool_api', 'ERROR') as said:
+            before = dict(TOOL_REGISTRY)
+            register_tool('os.path:join')                       # free: it enters
+            register_tool('wama_nowhere.tools:lost_tool')
+            register_tool('json:list_user_files')
+            with mock.patch.object(json, 'list_user_files', print, create=True):
+                tool_api._register_world_tools()
+            self.assertEqual({'join'}, TOOL_REGISTRY.keys() - before.keys())
+            self.assertIs(before['list_user_files'], TOOL_REGISTRY['list_user_files'])
+        self.assertEqual(2, len(said.output), said.output)
+
+    def test_one_name_has_one_declaration(self):
+        with mock.patch.dict(tool_declarations._DECLARED, clear=True):
+            register_tool('os.path:join')
+            register_tool('os.path:join')
+            for wrong in ('posixpath:join', 'os.path', 'os.path:'):
+                with self.assertRaises(ValueError):
+                    register_tool(wrong)
 
 
 class SubAgentToolsTest(SimpleTestCase):

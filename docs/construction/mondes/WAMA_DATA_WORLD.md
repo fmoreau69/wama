@@ -4838,9 +4838,16 @@ ses attributs `participant_id`, `scenario` et `groupe`.
   UN fichier, un dossier de bases passe par `verify_lots`.
 - **Surface** : `manage.py draft_dataset <dossier> [--axis clé:rôle[:attribut][:relation=axe]] [--against <manifeste>]`,
   `--nature FLUX[:COLONNE]=NATURE` (déclarée au brouillon) et `--containing NATURE` avec `--against`,
-  lecture seule. ⏳ Le geste d'utilisateur (card d'entrée du Data Analyzer) et l'outil de
-  l'assistant : le substrat ne cite pas un monde, et un monde n'a pas encore de voie pour déclarer
-  un outil à `tool_api`. ✅ Le relevé en tâche de fond : 2026-12-24 (§11.8bis, point 2).
+  lecture seule. ⏳ Le geste d'utilisateur (card d'entrée du Data Analyzer).
+  ✅ Le relevé en tâche de fond : 2026-12-24 (§11.8bis, point 2).
+- ✅ **L'outil de l'assistant, 2026-12-25** : `describe_databases` (`wama_data/assistant_tools.py`) — une base ou
+  un dossier de bases de l'utilisateur, dossier connecté compris ; avec `dataset`, la confrontation à un jeu
+  qu'il voit ; avec `nature`, les bases qui en portent un signal. Le monde le déclare depuis son `ready()`
+  (`common/utils/tool_declarations.register_tool`), le substrat ne le nomme pas (`WAMA_HARNESS §9`).
+  🔴 **Aucune VALEUR ne sort** (§13.6 : la réponse peut être lue par un modèle distant) : les attributs sont
+  nommés et comptés, un croisement absent ou une contradiction est compté par axe ; la commande locale
+  `draft_dataset` nomme les participants. Un fichier abîmé que la connexion écarte en silence est nommé
+  (`not_readable`). Cent bases au plus par appel. Base réelle de 2019 : 0,13 s, aucune valeur sortie.
 
 ### 13.16 RGPD et SI de laboratoire — non bloquant, mais UNE chose est gratuite maintenant
 

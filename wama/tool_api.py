@@ -75,51 +75,11 @@ def _signed_in_refusal(user, action: str = 'Lecture') -> dict | None:
     return None
 
 
-# ---------------------------------------------------------------------------
-# EFFET d'un outil — DÉCLARÉ SUR SA FONCTION (`WAMA_HARNESS §9` chantier 2, sa moitié déclarative,
-# 2026-10-28). ⚠ Surtout pas une table à côté du registre : un outil ne peut pas exister sans dire
-# ce qu'il fait — `tests_tool_effects` refuse un outil non marqué. Trois effets, ceux que Codex
-# calcule hors de l'outil et que MCP publie (`readOnlyHint` / `destructiveHint`) :
-#   READ    — rien ne change pour l'utilisateur (une lecture, une recherche, une traduction) ;
-#   WRITE   — crée, lance, range ou propose : défaire est possible, ou rien n'est perdu ;
-#   DESTROY — retire ce que l'utilisateur possède, sans retour.
-# L'effet dit la NATURE de l'outil, pas sa garde : les droits restent ceux du registre et des
-# corps (`tool_accessible`, `_refus_app`). Ce qu'il porte : la liste des outils d'un sous-agent
-# (`sub_agent_tools`), les annotations MCP, et demain l'approbation de la boucle.
-# ---------------------------------------------------------------------------
-READ, WRITE, DESTROY = 'read', 'write', 'destroy'
-TOOL_EFFECTS = (READ, WRITE, DESTROY)
-
-
-def tool_effect(effect: str, *, sub_agent: bool = True, reason: str = '', approval=None, when=None):
-    """Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
-    sous-agent peut appeler, et `reason` le justifie (obligatoire) ; une écriture n'y entre de
-    toute façon jamais (sous-agents en lecture seule, décision de Fabien du 28/10).
-
-    `approval` : la boucle de l'assistant n'exécute pas l'outil sans l'ACCORD de l'utilisateur
-    (`common/services/pending_actions`, chantier 2 — décision de Fabien du 2026-12-01 : « les
-    destructions et les écritures durables »). Toute DESTRUCTION par défaut ; une écriture durable
-    le déclare ; une lecture jamais. Sa valeur est le GESTE montré à l'utilisateur (« Installer la
-    librairie ») — obligatoire pour un outil sans `confirm`, que la boucle garde avant l'appel ;
-    `True` suffit à un outil qui nomme lui-même son geste dans son refus (`_unconfirmed`).
-    `when(args, user)` : l'accord dépend de l'APPEL — simuler une installation n'en demande pas, ranger
-    un document dans son propre RAG non plus, le partager si. Il rend faux, vrai, ou les arguments
-    qu'un DÉFAUT DU COMPTE remplirait : ils sont alors montrés, et exécutés tels que montrés."""
-    if effect not in TOOL_EFFECTS:
-        raise ValueError(f"effet d'outil inconnu : {effect!r} (connus : {', '.join(TOOL_EFFECTS)})")
-    if not sub_agent and not reason:
-        raise ValueError("un outil retiré aux sous-agents dit pourquoi (`reason`)")
-    if approval is None:
-        approval = effect == DESTROY
-    if approval and effect == READ:
-        raise ValueError("une lecture ne demande pas d'accord (`approval`)")
-
-    def mark(fn):
-        fn.wama_effect = {'effect': effect, 'sub_agent': sub_agent, 'reason': reason,
-                          'approval': bool(approval), 'when': when,
-                          'gesture': approval if isinstance(approval, str) else ''}
-        return fn
-    return mark
+# L'EFFET d'un outil (READ / WRITE / DESTROY) se déclare sur sa fonction. La marque vit dans un module
+# léger depuis le 2026-12-25 : un MONDE marque aussi ses outils, et il ne peut pas importer ce fichier.
+from wama.common.utils.tool_declarations import (  # noqa: E402
+    DESTROY, READ, TOOL_EFFECTS, WRITE, declared_tools, tool_effect,
+)
 
 
 def held_args(tool_name: str, args: dict, user=None) -> dict | None:
@@ -11077,9 +11037,28 @@ def _register_card_creators():
         globals()[creator.__name__] = TOOL_REGISTRY[creator.__name__] = creator
 
 
+def _register_world_tools():
+    """Les outils que les MONDES déclarent depuis leur `ready()` (`tool_declarations.register_tool`) :
+    aucun n'est nommé ici. Ils entrent au registre après ceux du substrat, dont ils ne prennent jamais le
+    nom. Un outil qui ne se charge pas manque et le journal le dit : l'assistant ne tombe pas pour lui."""
+    from wama.common.catalog.function_catalog import resolve_impl
+    for declared in declared_tools():
+        try:
+            tool = resolve_impl(declared.ref)
+        except Exception:
+            logger.exception(f"[outils] {declared.ref} : outil d'un monde non chargé")
+            continue
+        if TOOL_REGISTRY.get(declared.name, tool) is not tool:
+            logger.error(f"[outils] {declared.ref} : le nom « {declared.name} » est déjà pris, outil écarté")
+            continue
+        TOOL_REGISTRY[declared.name] = tool
+        TOOL_APP_OVERRIDE[declared.name] = declared.app
+
+
 _register_triads()
 _register_card_creators()
 _register_twin_creators()
+_register_world_tools()
 
 
 def _split_triad(tool_name):
