@@ -1246,7 +1246,10 @@ class CpuPlacesTest(_AvecRegistre):
             raise Stopped()
 
         self.assertIsNotNone(gov._cpu_try_take(self.redis, 'other', 1))
-        with mock.patch.object(gov, 'cpu_places', return_value=1), self.assertRaises(Stopped):
+        # Bounded : a wait that no longer asks fails here, instead of waiting for ever.
+        endless = mock.patch('time.sleep', side_effect=AssertionError('it waits without asking'))
+        with mock.patch.object(gov, 'cpu_places', return_value=1), endless, \
+                self.assertRaises(Stopped):
             with gov.cpu_place('probe', on_wait=on_wait):
                 self.fail('the computation must not run')
         self.assertEqual(['other'], list(gov.cpu_holders()))
