@@ -471,6 +471,28 @@ class ConnectedCorpusTest(unittest.TestCase):
         gap = verify_lots({'axes': [self.AXES[0], window]}, self._lots())
         self.assertEqual(gap.missing_crossings, ())
 
+    def test_two_bases_of_the_same_place_in_the_design_are_named_without_being_a_fault(self):
+        # A recording and the base drawn from it, or a session deposited twice.
+        body = draft(self._lots(), 'essai', axes=self.AXES).manifest['body']
+        self.assertEqual((), verify_lots(body, self._lots()).same_coordinates)
+        (self.root / 'copie.wdat').write_bytes((self.root / 'P01_ville.wdat').read_bytes())
+        gap = verify_lots(body, self._lots())
+        self.assertEqual([('P01_ville', 'copie')], [tuple(sorted(n)) for _, n in gap.same_coordinates])
+        self.assertTrue(gap.compliant, gap.render())
+        self.assertIn('mêmes coordonnées', gap.render())
+        # Bases the manifest places nowhere are not « the same » : nothing was compared.
+        self.assertEqual((), verify_lots({'signals': []}, self._lots()).same_coordinates)
+
+    def test_levels_declared_as_numbers_are_compared_as_numbers_and_only_those(self):
+        self._base('P03', '50', 'jeunes')
+        self._base('P04', '50,0', 'jeunes')
+        lots = [lot for lot in self._lots() if lot.name[:3] in ('P03', 'P04')]
+        def gap(levels):
+            return verify_lots({'axes': [self.AXES[0], {**self.AXES[1], 'levels': levels}]}, lots)
+        self.assertEqual(((), ()), (gap([50.0]).unknown_levels, gap([50.0]).missing_crossings))
+        self.assertEqual((('scenario', '50', 'P03_50'),), gap([70, 50.5, 5]).unknown_levels[:1])
+        self.assertEqual((('scenario', '50,0', 'P04_50,0'),), gap(['50']).unknown_levels)
+
     def test_the_bases_holding_a_declared_nature_are_named_with_the_place(self):
         body = {'signals': [{'id': 'ecg', 'data_type': 'timeseries', 'nature': {'v': 'cardiac'}},
                             {'id': 'vitesse', 'data_type': 'timeseries', 'nature': 'vehicle'}]}
@@ -585,6 +607,7 @@ class DescribeDatabasesToolTest(TestCase):
         self.assertEqual({'scenario': 1}, gap['missing_crossings'], gap)
         self.assertEqual({'scenario': 1}, gap['unknown_levels'])
         self.assertEqual({'groupe': 1}, gap['contradictions'])
+        self.assertEqual([], gap['same_place_in_design'])
         self._holds_no_value(answer)
 
     def test_the_databases_holding_a_nature_are_counted_and_an_undeclared_nature_is_said(self):

@@ -4,7 +4,7 @@ apporte un.
 Le registre des outils reste `wama/tool_api.py::TOOL_REGISTRY` ; ce module ne porte que ce qu'un monde
 doit importer pour y entrer, sans charger `tool_api` (qui, lui, charge les outils déclarés).
 
-`WAMA_DATA_WORLD §13.15` : l'outil qui décrit des bases connectées ne pouvait pas s'écrire. Le substrat
+`WAMA_DATA_WORLD §13.20` : l'outil qui décrit des bases connectées ne pouvait pas s'écrire. Le substrat
 ne cite pas un monde (`AGENTS.md`, « le registre ne connaît JAMAIS ses producteurs »), et un monde
 n'avait aucune voie pour déclarer un outil. C'est celle des relevés, des sondes et des fonctions : le
 monde POUSSE sa déclaration depuis son `apps.py:ready()`.

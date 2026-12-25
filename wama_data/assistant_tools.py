@@ -121,7 +121,9 @@ def _comparison(body: dict, lots: list, dataset: str) -> dict:
             'missing_crossings': dict(Counter(axis for _unit, axis, _level in gap.missing_crossings)),
             'unknown_levels': dict(Counter(axis for axis, _value, _base in gap.unknown_levels)),
             'contradictions': dict(Counter(axis for _unit, axis, _values in gap.contradictions)),
-            'axes_not_checked': [axis for axis, _names in gap.unlocated]}
+            'axes_not_checked': [axis for axis, _names in gap.unlocated],
+            # Des fichiers que le plan ne distingue pas, sans leurs coordonnées (ce sont des valeurs).
+            'same_place_in_design': [list(names) for _coords, names in gap.same_coordinates]}
 
 
 def _containing(body: dict, lots: list, dataset: str, nature: str) -> dict:

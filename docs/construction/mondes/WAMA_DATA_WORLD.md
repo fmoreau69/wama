@@ -4833,9 +4833,13 @@ ses attributs `participant_id`, `scenario` et `groupe`.
   un écart n'est nommé que si les deux types s'EXCLUENT ; une déclaration plus fine que la base
   (`signal` pour une `timeseries`) est ce qu'on attend d'une personne. Base réelle contre le manifeste
   écrit à la main : aucun écart.
-- **Non fait** ⏳ : signaler deux bases de
-  mêmes coordonnées ; comparer des niveaux numériques autrement qu'en texte ; `verify` / `load` ouvrent
-  UN fichier, un dossier de bases passe par `verify_lots`.
+- ✅ **Deux bases de mêmes coordonnées sont nommées** (2026-12-25, `LotsDiscrepancy.same_coordinates`), sans être
+  une faute : l'enregistrement d'origine et la base qui en est tirée sont le cas normal ; les compter comme
+  deux passations fausserait un effectif.
+- ✅ **Un niveau se compare en NOMBRE quand le manifeste le déclare en nombre** (2026-12-25 : `50`, `50.0` et
+  `50,0` sont alors le même). Déclaré en texte, il se compare en texte : rien ne dit que « 01 » et « 1 » sont
+  la même personne. Le brouillon écrit les niveaux tels que les bases les portent, en texte.
+- `verify` / `load` ouvrent UN fichier, un dossier de bases passe par `verify_lots`.
 - **Surface** : `manage.py draft_dataset <dossier> [--axis clé:rôle[:attribut][:relation=axe]] [--against <manifeste>]`,
   `--nature FLUX[:COLONNE]=NATURE` (déclarée au brouillon) et `--containing NATURE` avec `--against`,
   lecture seule. ⏳ Le geste d'utilisateur (card d'entrée du Data Analyzer).

@@ -50,7 +50,7 @@ class WamaDataConfig(AppConfig):
         except Exception:
             log.warning('wama_data relevé des bases non déclaré', exc_info=True)
         try:
-            # L'outil de l'assistant qui décrit des bases (2026-12-25, `WAMA_DATA_WORLD §13.15`) : la
+            # L'outil de l'assistant qui décrit des bases (2026-12-25, `WAMA_DATA_WORLD §13.20`) : la
             # déclaration le NOMME, son module n'est chargé qu'avec le registre des outils.
             from wama.common.utils.tool_declarations import register_tool
             register_tool('wama_data.assistant_tools:describe_databases')

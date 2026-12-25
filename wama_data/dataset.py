@@ -370,6 +370,10 @@ class LotsDiscrepancy:
     #: d'analyse indexe des lignes —, mais toujours dit : sans lui, un attribut mal nommé se lisait
     #: « conforme » alors que rien du plan n'avait été confronté.
     unlocated: Tuple[Tuple[str, Tuple[str, ...]], ...] = ()
+    #: `(coordonnées communes, bases)` : ce que le plan ne distingue pas. Informatif — l'enregistrement
+    #: d'origine et la base qui en est tirée sont le cas normal —, mais dit : compter ces bases comme
+    #: deux passations fausserait tout effectif.
+    same_coordinates: Tuple[Tuple[Tuple[Tuple[str, str], ...], Tuple[str, ...]], ...] = ()
 
     @property
     def compliant(self) -> bool:
@@ -390,6 +394,8 @@ class LotsDiscrepancy:
         parts += [f"« {name} » : « {signal} » déclaré {declared}, la base dit {found}"
                   for name, gap in self.bases for signal, declared, found in gap.mistyped]
         parts = parts or [f"{len(self.bases)} base(s) : aucun écart avec le manifeste"]
+        parts += [f"mêmes coordonnées ({', '.join(f'{k}={v}' for k, v in coords)}) : {', '.join(names)}"
+                  for coords, names in self.same_coordinates]
         parts += [f"axe « {axis} » : "
                   + ("situé par aucune base" if len(names) == len(self.bases)
                      else f"non situé par {', '.join(names)}") + ", non contrôlé"
@@ -403,7 +409,26 @@ def _declared_levels(axis: Mapping[str, Any], body: Mapping[str, Any]) -> Tuple[
     if isinstance(levels, str):
         table = (body.get('reference_tables') or {}).get(levels[len('ref:'):]) or {}
         levels = table.get('values') or list(table.get('mapping') or ())
+    if _is_numeric(axis):
+        return tuple(_as_number(v) for v in levels)
     return tuple(str(v) for v in (levels or ()))
+
+
+def _as_number(value: Any) -> str:
+    """L'écriture unique d'un nombre (`50`, `50.0` et `50,0` : le même niveau) ; un texte reste ce qu'il est."""
+    try:
+        number = float(str(value).strip().replace(',', '.'))
+    except ValueError:
+        return str(value)
+    return str(int(number)) if number.is_integer() else str(number)
+
+
+def _is_numeric(axis: Mapping[str, Any]) -> bool:
+    """Les niveaux de ce facteur sont-ils DÉCLARÉS en nombres ? Écrits en texte, ils se comparent en texte :
+    rien ne dit que les participants « 01 » et « 1 » sont la même personne."""
+    levels = axis.get('levels')
+    return (isinstance(levels, (list, tuple)) and bool(levels)
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in levels))
 
 
 def verify_lots(body: Mapping[str, Any], lots: Sequence[Any]) -> LotsDiscrepancy:
@@ -411,7 +436,13 @@ def verify_lots(body: Mapping[str, Any], lots: Sequence[Any]) -> LotsDiscrepancy
     axes = declared_axes(body)
     bases = tuple((lot.name, _confront(body, lot.streams, lot.meta, lot.format, lot.data_types))
                   for lot in lots)
-    located = [(name, {k: v for k, v in gap.coordinates if v}) for name, gap in bases]
+    numeric = {axis['key'] for axis in axes if _is_numeric(axis)}
+    located = [(name, {k: _as_number(v) if k in numeric else v for k, v in gap.coordinates if v})
+               for name, gap in bases]
+    places: Dict[Tuple[Tuple[str, str], ...], List[str]] = {}
+    for name, coords in located:
+        if coords:
+            places.setdefault(tuple(coords.items()), []).append(name)
 
     unknown, contradictions, crossings = [], [], []
     for axis in axes:
@@ -451,6 +482,8 @@ def verify_lots(body: Mapping[str, Any], lots: Sequence[Any]) -> LotsDiscrepancy
                  for a in axes]
     return LotsDiscrepancy(bases=bases, unlocated=tuple(u for u in unlocated if u[1]),
                            missing_crossings=tuple(sorted(crossings)),
+                           same_coordinates=tuple((coords, tuple(names)) for coords, names in places.items()
+                                                  if len(names) > 1),
                            unknown_levels=tuple(unknown), contradictions=tuple(contradictions))
 
 

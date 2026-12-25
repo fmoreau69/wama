@@ -35211,11 +35211,13 @@ non relancées, hors demande. Anonymizer #6857 et #6858 : toujours à rejouer, w
   place sur le processeur le dit sur sa card et au canvas (`WAMA_DATA_WORLD §11.8bis` point 8) ; le filtre
   par statut des files est à choix multiple (point 3).
 - ✅ Ensuite, le même jour : la mémoire vive entre dans l'admission des calculs (`e8169a5da`, `ROADMAP §Gouvernance`
-  point 3) ; un monde déclare ses outils à l'assistant, premier usage `describe_databases` (`WAMA_DATA_WORLD §13.15`).
+  point 3) ; un monde déclare ses outils à l'assistant, premier usage `describe_databases` (`538dcc23d`, `WAMA_DATA_WORLD §13.20`) ;
+  deux bases de mêmes coordonnées sont nommées, un niveau déclaré en nombre se compare en nombre (§13.20).
+- ✅ Le relevé de fond joué par le worker en service (fichier témoin, retiré) : 2,7 s, ligne juste.
 - 🔚 Viennent avec leur porteur : les facettes de la file (nature, contenu, projet) avec le Data Analyzer, les passes `cpu_bound` du Lab
   avec leur portage au squelette.
-- 🔚 **Non vérifié** : la facette « Signal » au navigateur (aucun jeu ne déclare encore de nature) ; le relevé de fond de
-  bout en bout sur WAMA relancé.
+- 🔚 **Non vérifié** : la facette « Signal » au navigateur (aucun jeu ne déclare encore de nature) ; l'attente d'une
+  place de calcul vue sur une card ; `describe_databases` appelé par l'assistant lui-même (après relance).
 - ⏳ **Fabien** : que faire des lignes « à juger » du compte de test (42 le 25/12, après le retrait des 23 lots vides
   du Reader) ; les conversions doivent-elles attendre quand la mémoire est haute ?
 - Rouge d'une autre session : `tests_identifier_language` (1304 > 1302), deux noms neufs de `tests_auto_model.py`.
@@ -35330,82 +35332,3 @@ spécialisé d'OpenRouter, non souverain, non mesuré ; 346 erreurs LiteLLM de d
 d'avant, cause non écrite au journal). **Hérités** : admission au niveau dev, F5, proposition
 d'identité, levier B, FreeLLM, règle du traducteur choisi à reposer à Fabien, #3199 ; le libellé
 « Mes connexions » fait rougir un test de jeton de téléchargement (à l'auteur de `8d42dbca6`).
-
-## §SUITE — 2026-12-25 (après-midi), « L'ASSISTANT DIT CE QU'IL FAIT, DOCUMENT DE SORTIE, EXPORT D'UNE DISCUSSION, RESTES DES CARDS NÉES » — commité `5d419502f`, non poussé — 🔚 relancer, puis les six points à trancher ci-dessous
-
-**Demande de Fabien** (trois livrables, sous `/implementation`) : finir les restes des cards nées posées
-en place ; améliorer l'assistant à partir d'un concile vu de l'utilisateur (discussion n° 52, lue par sa
-structure seule — outils appelés, verdicts, durées ; son contenu est privé et n'est écrit nulle part) :
-« plus agile, explique mieux ce qu'il fait plutôt que de rester muet, guide mieux et puisse renvoyer un
-document de sortie » ; exporter une discussion entière depuis la page des discussions.
-
-**Livré, un commit (`5d419502f`, 34 fichiers)** — le détail vit à son domicile, pas ici :
-- **L'assistant** → `WAMA_HARNESS §9`, « Relevé du 2026-12-25 » (sept défauts mesurés, leur correction,
-  les limites) et la ligne d'état du chantier 4 : le tour DIT ce qu'il fait (événement `progress`, marque
-  du tour), les tours d'une discussion se rangent un par marque et le second sait que le premier court,
-  une seconde vague ne part pas pendant la première, un arbitre nommé refusé l'est AVANT la vague avec
-  les clés ouvertes proches, un couloir muet n'est plus redemandé, des arguments illisibles sont dits,
-  Claude Code reçoit une longue consigne par l'entrée standard, la coupe d'une vague passée renvoie au
-  fichier.
-- **Le document de sortie** (outil `make_document`) et **l'export d'une discussion** (bouton ⬇ commun,
-  quatre formats) → `ROADMAP §19.5`, puce « EXPORTER une discussion entière ». Un seul rendu :
-  `document_export.render_text_document`.
-- **Cards nées posées en place** → `ROUTE §10.6`, « Quatre restes soldés le 2026-12-25 (après-midi) » :
-  la card posée nue dans la page, le lot trop profond, la page sans stockage de session, la lecture de
-  page abandonnée après 90 s.
-
-**Mesuré dans cette session**
-- Périmètre du commun après la dernière écriture de code : **1 963 tests, 10 échecs et 1 erreur, aucun de
-  cette session** — par nom : `TimedLyricsAreTakenAwayAsSubtitlesTest` (erreur), `PageBrickTest`
-  (prose `queue_front`), `CheminDeLotTest…stale_instance`, `TheNightlyGesturesSweepEveryDomainTest`,
-  `TrackLanesTest`, `OneFileOneOwnerTest`, les deux de `NoTemplateRecopiesItsMenuEntryTest` (gabarit des
-  sorties de rôle, non touché ici), et les trois sous-cas du budget de langue — passagers : rejoué seul
-  juste après, `check_identifier_language` rend « les trois budgets sont tenus, sans marge », et aucun
-  symbole de ce commit n'y figure.
-- **39 contre-épreuves en mémoire, toutes rouges** (10 pour les cards nées, 29 pour l'assistant et les
-  documents) ; trois gardes d'abord aveugles, renforcées puis rejouées (un sous-agent qui écrit la marque
-  du tour ; le refus d'un document vide ; le suivi d'un tour dit par la seule réponse du serveur).
-- **Navigateur, serveur jetable, carte graphique libre** : `common.discussions_page` **9/9** (⬇ de la
-  tuile, attente parlante) et sa contre-épreuve rouge (6/9) ; cards nées **vertes sur composer et
-  transcriber** ; contre-épreuves rouges (card nue : « restée sans entrée » ; lot profond : « ouvert »).
-  ⚠ La première page servie par un serveur à froid dépasse les 45 s d'ouverture du scénario (composer,
-  transcriber) : une exception, pas un verdict — rejouée serveur chaud.
-
-**Pendings système**
-- 🔴 **Relancer gunicorn, les workers, la passerelle Discord et le serveur MCP** (geste de Fabien) : le
-  Python de ce commit ne sert qu'après. Déjà servi : le JS du chat et des files (il tolère l'ancien
-  serveur — sans événement `progress`, l'attente reste le mot d'avant). Le bouton d'export ne s'affiche
-  qu'une fois sa route servie (gabarit gardé).
-- Non poussé.
-
-**À trancher par Fabien (choix pris par défaut, chacun réversible)**
-1. Un couloir distant qui répond reprend les tâches d'un couloir muet : tous les avis peuvent alors venir
-   d'UN modèle — le résultat le dit (`one_model`) ; la règle « deux modèles au départ d'un concile » est
-   inchangée. Garder, ou refuser la vague ?
-2. Un message envoyé pendant une réponse démarre un second tour, qui sait que le premier court, et la page
-   suit les deux. L'alternative est « un seul tour à la fois par discussion » (`ROADMAP §19.5`, point 3).
-3. Une seconde vague de sous-agents est refusée tant qu'une première court dans la même discussion.
-4. La coupe d'un résultat passé reste brute (décision antérieure), sauf pour une vague de sous-agents,
-   dont la coupe renvoie à `make_document`.
-5. Les lignes « ce que je fais » et les marques de tour ne vivent que sur le web : Discord et l'API v1
-   restent muets pendant un tour (⏳ au chantier 4).
-6. `make_document` écrit sans demander d'accord (un fichier de plus dans les fichiers du compte, privé).
-
-**Restes de cette session (à elle)** : `docs/dev/briques.md` porte mes entrées dans l'arbre mais n'est pas
-commitée (dérivée, périmée par d'autres sessions : à qui la régénère) ; aucune relecture à contexte neuf
-n'a été lancée sur `5d419502f` (ni sur `36206e6ec` et `afd327a1c`, hérités) ; restes des cards nées,
-dits à `ROUTE §10.6` (2 — inscription commune du suivi, à la session du portage des apps ; 3, 5, 6, 7 et
-le reste du 9). **Non traité** : le plancher de confiance du document dans l'Anonymizer (le plus haut des
-modèles, d'où un avertissement faux pour les visages) — déjà consigné, à décider avec le périmètre de la
-marque « décrit ».
-
-**Vu, pas à moi** : un fichier JavaScript non suivi à la racine du dépôt, daté du 20/12 ; les deux rouges
-du gabarit des sorties de rôle ; `doc_facts --check` dit deux blocs périmés (aller-retour des manifestes,
-doc des briques). En route, deux tests de `tests_claude_subscription` allégés — l'un était rouge avant
-(la porte de confidentialité tournait en process sous un `subprocess.run` remplacé).
-
-**Contrôles attendus au prochain /reprise** : `tests_delegation`, `tests_assistant_surfaces`,
-`tests_assistant_stream`, `tests_assistant_voice_js`, `tests_claude_subscription`, `tests_downloads`,
-`tests_tool_effects`, `tests_tool_result_budget`, `tests_queue_delete_contract` verts ; les rouges nommés
-ci-dessus sont ceux d'autres chantiers ; après relance, `common.discussions_page` se rejoue sur le serveur
-en service.

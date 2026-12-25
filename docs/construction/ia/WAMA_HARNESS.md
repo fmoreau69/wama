@@ -1866,7 +1866,7 @@ d'effet (`tool_effect`, descendue de `tool_api`, qui la réexporte) et `register
 appelé par le monde dans son `apps.py:ready()`. `tool_api._register_world_tools` les prend après les siens : un
 nom déjà pris ou un module cassé écarte l'outil et le journal le dit, l'assistant ne tombe pas. API REST, MCP,
 sous-agents et page des registres en dérivent sans une ligne. Premier usage : `describe_databases` du monde Data
-(`WAMA_DATA_WORLD §13.15`). Garde : `tests_tool_effects.ToolsOfTheWorldsTest`.
+(`WAMA_DATA_WORLD §13.20`). Garde : `tests_tool_effects.ToolsOfTheWorldsTest`.
 
 **Remarques de la revérification du 2026-12-16, non tranchées** (relecteur à contexte neuf ;
 chacune confrontée au code, aucune n'est un défaut qui casse un geste aujourd'hui) :
