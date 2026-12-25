@@ -7401,6 +7401,18 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >   anonymizer `ocr` ; composer `extract_score`, `write_lyrics`, `rendered_score`) restent à leur
 >   place, jamais regroupées, jusqu'à leur alignement (fin du chantier : déclarer la tâche qu'elles
 >   tirent).
+>   ⚠ *Remesuré le 2026-12-25 (lecture seule, `AppPipeline.model_settings` et `employs_card_model`
+>   sur chaque étape des pipelines déclarés) : il n'en reste que TROIS sur les apps réelles —
+>   transcriber `align` et `diarize`, anonymizer `ocr`. Les quatre autres lisent depuis un select
+>   de modèle du catalogue, que l'ordonnanceur connaît avant qu'elles jouent : `denoise`
+>   (`denoise_model`), `extract_score` et `rendered_score` (`score_model`), `write_lyrics`
+>   (`llm_model`). Ce que les trois restantes chargent : `align`, l'aligneur du catalogue (tâche
+>   `alignment`, langue de l'audio) et, sans repère, Whisper (`transcriber/workers.py:1447`) ;
+>   `diarize`, le modèle du réglage `diarization_model`, un select à choix fixes et non un select de
+>   catalogue (`transcriber/params.py:240`, `workers.py:1000`) ; `ocr`, la glu `anonymizer/tasks.py`
+>   `_ocr`. Les jumelles non régénérées en gardent davantage (`transcriber_01` : `denoise`,
+>   `summarize`, `coherence` ; `composer_01` : `extract_score`, `write_lyrics`, `rendered_score`) :
+>   c'est le reste de la marche 8, pas une étape de glu.*
 >
 > **Deux modes, et l'auto.** Séquentiel (chaque card de bout en bout, l'ordre d'aujourd'hui) et
 > optimisé (par cycles de lot). Par défaut AUTO : l'optimisé s'applique d'office quand le gain
@@ -8107,9 +8119,9 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > | (5) lot répété | ✅ 14/12 | `84f09ba11`, `e23837721` | les « limites connues » du bloc (5) |
 > | préalable à (6) : domaines `app.domaine` (D1-D6) | ✅ 24/12 | ①-④ `8f577eae7`, ⑤ `11fe75eaa`, ⑥ `465365331` (écarts `bd66fe09e`, `ccd51adee`) | ✅ ⑦ le 2026-12-24, un nœud du Studio par domaine (bloc « ⑦ » ci-dessus) ; ✅ ⑧ le 2026-12-24, la lecture tolérante retirée (`REMOVAL_LEDGER R323`, bloc « ⑧ » ci-dessus) ; D5 en piste à part |
 > | (6) ce que l'utilisateur voit | ✅ 24/12 | `ce7e3c655`, puis le reste le soir même | l'état du lot, la bascule, le choix à côté du ▶, AUTO par défaut, AWAITING dans `lot_overview`, l'outil de bascule (bloc « Marche (6) »), l'aperçu d'une card à chaque fin d'étape et l'ordre du lot dans le volet (bloc « Reste de la marche 6 ») ; reste : la bande d'étapes mise à jour en place par cinq apps sur dix (relevé (a) du même bloc) |
-> | (7) types de lots | 🔄 21/12 | plan d'essais, paliers 1-4 : `63ff644fd`, `ff8141366`, `b27eabee1`, `cd01f9018`, puis la fusion (palier 4, `076c56089`) devenue UNE étape commune qui tire la sous-fonction du type de donnée (`fusion_process`, accord mot à mot — palier 4 bis), la piste déclarée « Accord des versions », puis l'Anonymizer porté au plan d'essais, ses détections réunies par la même étape (l'union de `DetectorSet` devenue la sous-fonction du type « détections ») — détail `WAMA_QUALITE §10.12.1`, bloc « Construit le 2026-12-21 » | plan d'essais : les restes du palier 4 (mesure de la meilleure version, select multiple, jumelles `transcriber_01` et `anonymizer_01`) et la transformation des lots d'évaluation existants, Transcriber compris, par un script d'alignement non écrit ; composition, imbrication |
+> | (7) types de lots | 🔄 21/12 | plan d'essais, paliers 1-4 : `63ff644fd`, `ff8141366`, `b27eabee1`, `cd01f9018`, puis la fusion (palier 4, `076c56089`) devenue UNE étape commune qui tire la sous-fonction du type de donnée (`fusion_process`, accord mot à mot — palier 4 bis), la piste déclarée « Accord des versions », puis l'Anonymizer porté au plan d'essais, ses détections réunies par la même étape (l'union de `DetectorSet` devenue la sous-fonction du type « détections ») — détail `WAMA_QUALITE §10.12.1`, bloc « Construit le 2026-12-21 » | plan d'essais : ~~mesure de la meilleure version~~ (✅ 2026-12-22) et ~~select multiple~~ (✅ 2026-12-23, `WAMA_QUALITE §10.12.1` — ce résumé les disait encore à faire, corrigé le 2026-12-25) ; restent les jumelles `transcriber_01` et `anonymizer_01`, et la transformation des lots d'évaluation existants par un script d'alignement non écrit — ⏳ décision de Fabien : mesuré le 2026-12-24, aucun des lots existants ne tient dans un plan qui ne porte que le modèle (`WAMA_QUALITE §10.12.1`, « Marche 3 ») ; composition, imbrication |
 > | (8) assistant, générateur, navigateur | 🔄 25/12 | — | ~~l'outil de bascule~~ (fait à la marche 6, `set_batch_order`) ; ~~une garde au navigateur du dialogue « Lancer plusieurs passages… »~~ (✅ 2026-12-25 : étape « 3 ter » du geste `<app>.batch_actions`, `ui_smoke._batch_passes_round_trip` — le lot rendu MESURÉ à la main, l'entrée du menu de sa card mère, le dialogue, le ▶ INTERCEPTÉ qui porte `passes` et `keep_versions` ; contre-épreuve `passes` rouge ; jouée sur les surfaces évaluables, muette ailleurs) ; reste : le générateur et les jumelles régénérées |
-> | (9) les 7 étapes de glu | ⏳ | — | déclarer la tâche qu'elles tirent (liste au « calcul de l'ordre ») |
+> | (9) les étapes de glu | ⏳ | — | déclarer la tâche qu'elles tirent — TROIS restent au 2026-12-25 (transcriber `align`, `diarize` ; anonymizer `ocr`), les quatre autres des sept lisent un select de catalogue (mesure au « calcul de l'ordre ») |
 >
 > 🔚 **Reprise** : ⑦, ⑧ puis la marche 6 entière faits le 2026-12-24 ; suivent le reste de la marche 7, puis 8, 9. Relire d'abord ce bloc, les marches (4) à (6), les
 > pièges ci-dessous et `WAMA_QUALITE §10.12.1` ; remesurer avant d'écrire (`batch_plan.lot_state` sur
