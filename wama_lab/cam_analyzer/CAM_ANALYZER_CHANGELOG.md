@@ -119,6 +119,12 @@ pas de tests destructifs (user id=1 = Fabien réel, `transaction.atomic()`) · p
 
 ---
 
+## 2026-12-25
+
+| Commit | Quoi | Pourquoi | Validation/annulation |
+|---|---|---|---|
+| (données, aucun code) | **Base de `4da52df3` alignée sur les réglages actuels du profil n° 4** : retrait des marquages SAM3 de 2 474 images de la caméra AVANT que la passe du 2026-12-24 n'a pas analysées — 1 205 `crossing` et 6 886 `stop_line`, toutes HORS des fenêtres d'intersection, au pas de base (2 i/s), sous les anciens textes de prompt (« black and white pedestrian crossing zebra stripes on road surface », « white stop line painted on road surface ») : restes d'une passe plus ancienne à l'étendue plus large. Seules les entrées `sam3_marking` de ces images sont retirées (détections YOLO intactes), en une transaction. Gauche, arrière, droite : aucun reste. | Accord de Fabien du 2026-12-25 (« c'est aligner la bdd sur les réglages du profil… ok j'accepte ») : sans cela, le contrôle, la calibration et la vue relisaient des marquages d'une autre époque de réglages, et l'A/B de l'étape 3 aurait mêlé deux passes. | Avant : la sélection reconstituée par les fonctions de la tâche égale `scanned` sur les 4 caméras (8 609 / 6 080 / 8 550 / 2 952), sinon rien n'était écrit. Après : 0 reste sur les 4 caméras ; images marquées avant 8 517, gauche 5 322, arrière 8 512, droite 1 134. Rien d'aval recalculé (étape 3, avec photos). Annulation : `D:/WAMA/_backup_cam_analyzer_2026-12-24/after_resample/sam3_front.json.gz` (tous les marquages SAM3 d'avant le retrait). |
+
 ## 2026-12-24
 
 | Commit | Quoi | Pourquoi | Validation/annulation |
