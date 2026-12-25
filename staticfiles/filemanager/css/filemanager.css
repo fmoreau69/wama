@@ -219,6 +219,12 @@
     z-index: 1050 !important;
     margin-top: 2px !important;
 }
+/* Celui qui se déclare aligné à DROITE le reste quand son bouton se réduit à son icône (page en cours de
+   rangement) : tenu par sa gauche, il sortait de la fenêtre sur une page sans volet droit (2026-12-25). */
+.wama-header .dropdown-menu-end {
+    left: auto !important;
+    right: 0 !important;
+}
 
 /* Top nav wrapper - matches header height.
    Les bords lisent les MARGES de volet (`--wama-*-gutter`, wama-panel-toggle.css) et non la

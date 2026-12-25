@@ -143,7 +143,8 @@ PANEL_COLUMNS = 1
 #: défilant entre elles — le jour même, à la demande de Fabien.
 DOCK_EDGES = ('top', 'bottom', 'left', 'right')
 #: Le bord dit en français, pour qui lit une disposition (`volet.layout_changes`, « Agencements »).
-DOCK_EDGE_NAMES = {'top': 'en haut', 'bottom': 'en bas', 'left': 'à gauche', 'right': 'à droite'}
+DOCK_EDGE_NAMES = {'top': 'en haut', 'bottom': 'en bas', 'left': 'à gauche', 'right': 'à droite',
+                   'left_panel': 'en onglet du volet gauche', 'right_panel': 'en onglet du volet droit'}
 #: Les VOLETS de la page (2026-12-23, `WAMA_VOLETS §3-ter`, marche 4.3), briques mères comme la zone
 #: centrale : leur nom, et les largeurs qu'un compte peut leur donner, en px (le plancher est le plus
 #: étroit que la feuille leur donne ; l'écran borne le reste, `wama-panel-toggle.js`).
@@ -1550,7 +1551,7 @@ def clean_layout(surface: Surface, payload) -> dict:
                          row_factor(payload.get('row_height')), renamed, lone_groups)
     tabs = _clean_tabs(payload.get('tabs'), movable, {i for node in nests.values() for i in nest_ids(node)[1:]},
                        renamed, lone_groups)
-    side_panels = _clean_side_panels(payload.get('side_panels'))
+    side_panels = _clean_side_panels(payload.get('side_panels'), declared)
     raw = payload.get('slots')
     slots = None
     if raw is not None:
@@ -1619,11 +1620,19 @@ def clean_layout(surface: Surface, payload) -> dict:
     # Un panneau dont TOUTES les briques sont retirées n'a plus rien à épingler (la règle du noyau,
     # `wama-brick-layout.js` `undockEmpty`) ; la tête d'une brique composée — ou d'un groupe
     # d'onglets — garde l'épinglage du panneau tant que le groupe montre une autre brique.
+    # Un onglet que la page DÉCLARE dans un volet (`dock`) y garde sa place, même retiré : il y revient.
     lone = (set(removed) - set(groups)) | {
         head for head, ids in groups.items() if all(i in removed for i in ids)}
+    homes = {s.id: s.dock for s in slots_here if getattr(s, 'dock', '')}
     docked = {edge: kept for edge, kept in (
-        (edge, [r for r in ([i for i in row if i not in lone] for row in rows) if r])
+        (edge, [r for r in ([i for i in row if i not in lone or homes.get(i) == edge] for row in rows) if r])
         for edge, rows in docked.items()) if kept}
+    # Une forme unique : les onglets d'un volet tels que la page les déclare ne se disent pas.
+    for panel in set(homes.values()):
+        own = [i for i, dock in homes.items() if dock == panel]
+        if [i for row in docked.get(panel, ()) for i in row] == own and not set(own) & (set(groups) | members):
+            del docked[panel]
+            slots = {i: place for i, place in (slots or {}).items() if i not in own} or None
     return {'slots': slots, 'columns': GRID_COLUMNS, 'row_height': ROW_HEIGHT,
             'frozen': payload.get('frozen') is True,
             'docked': docked, 'nests': nests, 'tabs': tabs, 'removed': removed, 'added': added,
@@ -1692,12 +1701,14 @@ def _clean_collapsed(raw, declared: dict) -> dict:
     return {i: on for i, on in raw.items() if i in declared and on != declared[i]}
 
 
-def _clean_side_panels(raw) -> dict:
+def _clean_side_panels(raw, declared=()) -> dict:
     """Les VOLETS réglés par le compte (2026-12-23, `WAMA_VOLETS §3-ter`, marche 4.3 ; Fabien : « les
     volets étant étroits par défaut, mais ajustables à volonté ») : `{volet: {'width', 'height', 'edge'}}`,
     les seuls `SIDE_PANELS` — la largeur qu'il a à gauche ou à droite, la hauteur qu'il a en haut ou en bas
     (entières, en px, dans `SIDE_PANEL_WIDTHS` et `SIDE_PANEL_HEIGHTS`), et le bord où il est épinglé
-    (2026-12-24). Absent : ce que la page en dit, son bord à lui compris. Un volet par bord."""
+    (2026-12-24). Absent : ce que la page en dit, son bord à lui compris. Un volet par bord. `front`
+    (2026-12-25) : le panneau posé en onglet du volet (`_clean_docked`) qu'il montre, un des emplacements
+    `declared` ; absent, le volet lui-même. Un état de LECTURE, comme l'onglet ouvert d'un groupe."""
     if not raw:
         return {}
     if not isinstance(raw, dict):
@@ -1716,6 +1727,13 @@ def _clean_side_panels(raw) -> dict:
             if said['edge'] not in DOCK_EDGES:
                 raise ValueError(f'volet illisible : {panel}')
             kept['edge'] = said['edge']
+        front = said.get('front') if isinstance(said, dict) else None
+        if front is not None and (not isinstance(front, str) or front not in declared):
+            front = None                              # un onglet que la page ne porte plus : le volet lui-même
+            if not kept:
+                continue
+        if front is not None:
+            kept['front'] = front
         if not kept:
             raise ValueError(f'volet illisible : {panel}')
         out[panel] = kept
@@ -1747,7 +1765,9 @@ def _clean_docked(raw, declared: set, members: set, renamed: dict) -> dict:
     et en bas, des panneaux côte à côte ; à gauche et à droite, des colonnes. Une liste, pas l'ordre
     des clés d'un objet : le stockage (jsonb) ne garde pas cet ordre-là.
     L'ancienne forme `{id: bord}` est relue (une ligne par panneau). Seuls les emplacements
-    déclarés ; une brique COMPOSÉE suit son groupe — c'est sa tête qui s'épingle, celle qui la
+    déclarés. Depuis le 2026-12-25 (Fabien : la palette « en onglet avec l'explorateur ») la clé peut
+    aussi être un VOLET (`SIDE_PANELS`) : ses panneaux y sont des onglets, dans l'ordre, à côté du sien.
+    Une brique COMPOSÉE suit son groupe — c'est sa tête qui s'épingle, celle qui la
     remplace quand elle a quitté la page (`renamed`, `clean_layout`) ; un bord inconnu
     ou un panneau épinglé deux fois est refusé."""
     if not raw:
@@ -1760,7 +1780,7 @@ def _clean_docked(raw, declared: set, members: set, renamed: dict) -> dict:
             raw.setdefault(edge, []).append([slot_id])
     docked, seen = {}, set()
     for edge, rows in raw.items():
-        if edge not in DOCK_EDGES:
+        if edge not in DOCK_EDGES and edge not in SIDE_PANELS:
             raise ValueError(f'bord inconnu : {edge}')
         if not isinstance(rows, list) or not all(isinstance(row, list) for row in rows):
             raise ValueError(f'épinglage illisible : {edge}')
@@ -2807,6 +2827,17 @@ register_brick(UIBrick(
                 "section. La recherche, en tête, porte sur toutes ; c'est lui qui défile, jamais une section.",
     mount=EXPLORER_MOUNT, declarations=('app',),
     contains=('my_files', 'binders', 'mounted_folders', 'app_files')))
+
+# 2026-12-25 (accord de Fabien : « une vraie brique, en onglet avec l'explorateur par défaut et déplaçable ») :
+# la PALETTE est une brique comme les autres — déplacée, imbriquée, épinglée, mise dans sa fenêtre par les mêmes
+# gestes. Elle n'est là que disposition modifiable ; sa place de départ est `volet.left_slots`.
+PALETTE_BRICK = 'brick_palette'
+register_brick(UIBrick(
+    key=PALETTE_BRICK, name='Briques', height='scroll',
+    description="La palette des briques : celles qu'on peut poser sur la page, celles qu'on en a retirées, celles "
+                "qui y sont. Un clic pose ou retrouve une brique, un glisser la met où l'on veut. Elle s'ouvre avec "
+                "la disposition modifiable, en onglet du volet gauche.",
+    mount=EXPLORER_MOUNT, declarations=('app',)))
 
 # Les deux autres mères (4.5, 2026-12-24) contiennent ce que `volet.py` range dans leur zone : lu, jamais redit.
 register_brick(UIBrick(

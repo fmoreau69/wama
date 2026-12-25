@@ -3,11 +3,14 @@
  * marches ② et ③ ; Fabien, 2026-12-01 : « une fenêtre qui contient toutes les briques ; on drag&drop
  * une brique UI depuis la fenêtre pour l'ajouter dans une page de WAMA »).
  *
- * Un panneau ouvert avec la disposition (« Modifier la disposition », le cadenas de l'en-tête) et
- * refermé avec elle : figée, la page n'en porte rien. Il s'ouvre RANGÉ au bas du volet gauche, l'explorateur
- * au-dessus (replié, il en tient toute la place) — il ne recouvre aucun panneau ; saisi par son titre, il
- * FLOTTE où on le pose, et son bouton le range de nouveau. Il se ferme, se rouvre par le bouton
- * « Briques » du bandeau ; sa place et son état se gardent dans ce navigateur.
+ * Elle est une BRIQUE de la page depuis le 2026-12-25 (accord de Fabien : « une vraie brique, en onglet
+ * avec l'explorateur par défaut et déplaçable ») : montée comme les autres dans `[data-wama-brick]` du
+ * volet gauche (`WamaLayout.explorerBricks`), elle se met ailleurs, s'imbrique, s'épingle, s'ouvre dans sa
+ * fenêtre et se ferme par les gestes de toutes. Elle n'a quelque chose à montrer que disposition modifiable
+ * (le cadenas de l'en-tête) : figée, la page n'en porte rien. Le bouton « Briques » du bandeau l'amène au
+ * premier plan, la remet si on l'avait retirée, et rend l'explorateur quand elle y est déjà.
+ * Elle peut aussi FLOTTER au-dessus de la page (décision du 2026-12-01) : sa place et cet état se gardent
+ * dans ce navigateur. C'est sa seule forme sur une page sans explorateur en briques.
  *
  * Il ne tient AUCUNE liste : le serveur rend le registre des briques et ce que la page peut en porter
  * (`volet.palette`), la disposition dit ce que la page porte déjà ou a perdu (`layout.bricks()`,
@@ -15,11 +18,9 @@
  * page, pas sur cette page (avec la raison du serveur). Une brique se pose d'un clic, ou d'un glisser
  * aux mêmes repères que les panneaux de la page (`layout.dragIn`).
  *
- * Marche ④ (2026-12-05) : elle s'ouvre aussi dans SA FENÊTRE (`WamaLayout.popup`, celle des
- * panneaux), qu'on pose à côté de la page — un clic y pose toujours une brique, et on la GLISSE
- * d'une fenêtre à l'autre : le glisser natif du navigateur, seul à traverser les fenêtres, arrive
- * sur les mêmes repères (`layout.dragIn`). « Remettre dans la page », ou la fenêtre fermée, la
- * ramène à sa place. Rien ne se garde : un navigateur n'ouvre une fenêtre qu'au geste.
+ * Dans sa fenêtre (marche ④, 2026-12-05 ; celle de toute brique), un clic pose toujours une brique, et on
+ * la GLISSE d'une fenêtre à l'autre : le glisser natif du navigateur, seul à traverser les fenêtres, arrive
+ * sur les mêmes repères (`layout.dragIn`).
  *
  * Chargé au premier besoin par les contrôles de page (`wama-page-controls.js`), qui le montent :
  *     WamaBrickPalette.show(provider);   // provider : ce que la page a donné à `offerLayout` —
@@ -31,11 +32,11 @@
     'use strict';
 
     var STORE = 'wama.palette';
-    var EDGE = 8;                       // px gardés entre le panneau et les bords de la fenêtre
+    var BRICK = 'brick_palette';        // la sienne au registre (`surfaces.PALETTE_BRICK`)
+    var EDGE = 8;                       // px gardés entre la palette flottante et les bords de la fenêtre
 
-    var box = null, list = null, provider = null, entries = null, loading = '', busy = false;
-    var windowed = null;                // la fenêtre où la palette est partie (marche ④)
-    var carried = null;                 // la brique glissée depuis cette fenêtre vers la page
+    var box = null, list = null, provider = null, entries = null, loading = '', busy = false, opened = false;
+    var carried = null;                 // la brique glissée depuis sa fenêtre vers la page
 
     function App() { return global.WamaApp || {}; }
     /** En deçà, la disposition n'a qu'une colonne et ne se garde pas : pas de palette. Le seuil est
@@ -77,65 +78,81 @@
         return out;
     }
 
-    // ── Le panneau ────────────────────────────────────────────────────────────────────────────
-    var LABEL = 'Briques';
+    // ── Où elle est ───────────────────────────────────────────────────────────────────────────
+    function layoutNow() { return (provider && provider.layout && provider.layout()) || null; }
+    /** Sa brique telle que la page la porte ({removed…}), null si elle n'en a pas. */
+    function own() {
+        var layout = layoutNow();
+        return (layout && layout.bricks().filter(function (b) { return b.id === BRICK; })[0]) || null;
+    }
+    /** La fenêtre où sa brique est partie, null si elle est dans la page. */
+    function windowed() {
+        var doc = box && box.ownerDocument;
+        return doc && doc !== document ? doc.defaultView : null;
+    }
+    function floats() { return !host || !own() || !!kept().floating; }
+    /** Le volet dont elle est un onglet : `{id, side}`, null ailleurs. */
+    function volet() {
+        var region = box.closest('.wama-side-region'), id = region && region.dataset.edge;
+        return id ? { id: id, side: global.WamaLayout.SIDE_PANELS[id] } : null;
+    }
+
+    var host = null;                    // la pièce du volet gauche que sa brique porte
     function build() {
         box = document.createElement('section');
         box.className = 'wama-palette';
         box.setAttribute('aria-label', 'Briques de la page');
-        box.hidden = true;
         box.innerHTML =
             '<header class="wama-palette-head"><i class="fas fa-puzzle-piece"></i>' +
-            '<span class="wama-palette-title">' + LABEL + '</span>' +
-            '<button type="button" class="btn btn-xs" data-palette="window" title="Ouvrir dans sa fenêtre, ' +
-            'à poser à côté de la page : on y glisse les briques vers la page">' +
-            '<i class="fas fa-up-right-from-square"></i></button>' +
-            '<button type="button" class="btn btn-xs" data-palette="dock" title="Ranger dans le volet gauche">' +
+            '<span class="wama-palette-title">Briques</span>' +
+            '<button type="button" class="btn btn-xs" data-palette="float" title="Faire flotter au-dessus de la page">' +
+            '<i class="fas fa-window-restore"></i></button>' +
+            '<button type="button" class="btn btn-xs" data-palette="dock" title="Remettre à sa place dans la page">' +
             '<i class="fas fa-table-columns"></i></button>' +
             '<button type="button" class="btn btn-xs" data-palette="close" title="Fermer la palette">' +
             '<i class="fas fa-xmark"></i></button></header>' +
             '<div class="wama-palette-list"></div>';
         list = box.querySelector('.wama-palette-list');
-        document.body.appendChild(box);
+        host = document.querySelector('[data-wama-brick="' + BRICK + '"]');
         box.addEventListener('click', function (ev) {
             if (ev.target.closest('[data-palette="close"]')) { keep({ closed: true }); hide(); return; }
-            if (ev.target.closest('[data-palette="dock"]')) { keep({ floating: false }); arrange(); return; }
-            if (ev.target.closest('[data-palette="window"]')) { detach(); return; }
+            if (ev.target.closest('[data-palette="float"]')) { keep({ floating: true, closed: false }); settleIn(); return; }
+            if (ev.target.closest('[data-palette="dock"]')) { keep({ floating: false }); settleIn(); bringForward(); return; }
             var button = ev.target.closest('[data-palette="place"]');
             if (button) place(itemOf(button));
         });
         document.addEventListener('wama:bricks', render);
         global.addEventListener('resize', function () {
-            if (box.hidden || windowed) return;
-            if (global.innerWidth < narrow()) hide(); else if (kept().floating) settle();
+            if (!opened) return;
+            if (global.innerWidth < narrow()) hide(); else if (floats()) settle();
         });
-        global.addEventListener('wama:panel-edges', function () { if (!box.hidden && !windowed && !kept().floating) docked(true); });
         gestures();
         carry();
     }
 
-    /** RANGÉE (le départ) : dans le volet gauche (`body` `wama-palette-docked`, qui fixe la marge commune de
-     *  son côté, et `wama-palette-over`, le volet qui lui laisse son bas) ; FLOTTANTE : où on l'a posée. */
-    function arrange() {
-        if (windowed) return;
-        var floating = !!kept().floating;
-        box.classList.toggle('is-docked', !floating);
-        docked(!floating && !box.hidden);
-        if (floating) settle();
-        else { box.style.left = ''; box.style.top = ''; }
-        global.dispatchEvent(new Event('resize'));     // la page a changé de largeur
+    /** La met où elle est : flottante, sur la page ; sinon dans sa brique, qui se montre dès qu'elle a
+     *  quelque chose à montrer (`hidden`, que suit `explorerBricks`). */
+    function settleIn() {
+        var over = floats();
+        if (over && windowed()) layoutNow().closeWindow(BRICK);
+        box.classList.toggle('is-floating', over);
+        box.querySelector('[data-palette="dock"]').hidden = !own();
+        if (host) host.hidden = over || !opened;
+        box.hidden = !opened;
+        if (over) { if (box.parentNode !== document.body) document.body.appendChild(box); settle(); return; }
+        box.style.left = ''; box.style.top = '';
+        if (box.parentNode !== host) host.appendChild(box);
     }
-    /** Rangée ou non. Son côté est celui du volet gauche ; s'il est en haut ou en bas, le
-     *  côté qu'aucun volet ne tient (2026-12-24). */
-    function docked(on) {
-        var body = document.body, context = global.WamaPanelsContext;
-        var left = context ? context.edgeOf('left') : 'left', right = context ? context.edgeOf('right') : 'right';
-        var beside = left === 'left' || left === 'right', edge = beside ? left : right === 'left' ? 'right' : 'left';
-        body.classList.toggle('wama-palette-docked', on);
-        body.classList.toggle('wama-palette-over', on && beside);
-        if (on) body.dataset.paletteEdge = edge;
-        else delete body.dataset.paletteEdge;
-        if (global.WamaPanels) global.WamaPanels.refresh();
+    /** La montre : remise si on l'avait retirée, son onglet au premier plan, son volet déplié ; ailleurs dans la
+     *  page, on y mène l'œil. */
+    function bringForward() {
+        var layout = layoutNow();
+        if (own().removed) layout.putBack(BRICK);
+        layout.setShown(BRICK, true);              // sans attendre l'observateur de sa pièce
+        layout.showTab(BRICK);
+        var at = volet();
+        if (!at) { locate(BRICK); return; }
+        if (global.WamaPanels.isCollapsed(at.side)) global.WamaPanels.setCollapsed(at.side, false);
     }
     /** Sa place, flottante : celle que ce navigateur a gardée ; toujours entière dans la fenêtre. */
     function settle(x, y) {
@@ -156,7 +173,7 @@
             ? (kind === 'back' ? 'Se montrera quand elle aura quelque chose à montrer.' : 'Rien à montrer pour l’instant.')
             : '');
         return '<li class="wama-palette-item' + (can ? ' is-placeable' : '') + '"' +
-            (can && windowed ? ' draggable="true"' : '') + ' data-kind="' + kind +
+            (can && windowed() ? ' draggable="true"' : '') + ' data-kind="' + kind +
             '" data-id="' + esc(item.id) + '" title="' + esc(item.description) + '">' +
             (item.thumbnail ? '<img src="' + esc(item.thumbnail) + '" alt="" draggable="false" loading="lazy">'
                             : '<span class="wama-palette-noshot"><i class="fas fa-puzzle-piece"></i></span>') +
@@ -171,8 +188,8 @@
     var shown = null;                   // les groupes affichés : le clic et le glisser y relisent leur brique
     var folded = { here: true, not: true };
     function render() {
-        if (!box || box.hidden || !provider) return;
-        var layout = provider.layout && provider.layout();
+        if (!box || !opened) return;
+        var layout = layoutNow();
         if (!layout) return;
         if (!entries) {
             list.innerHTML = '<p class="wama-palette-empty">' + esc(loading || 'Chargement…') + '</p>';
@@ -180,7 +197,7 @@
         }
         list.querySelectorAll('details').forEach(function (d) { folded[d.dataset.group] = !d.open; });
         var top = list.scrollTop;
-        shown = groups(entries, layout.bricks());
+        shown = groups(entries, layout.bricks().filter(function (b) { return b.id !== BRICK; }));
         var html = '';
         [['back', 'Retirées de la page'], ['add', 'À ajouter']].forEach(function (g) {
             if (shown[g[0]].length) html += '<h6>' + g[1] + '</h6><ul>' +
@@ -247,35 +264,31 @@
     function gestures() {
         var Gestures = global.WamaGestures;
         if (!Gestures) return;
-        // Déplacer la palette : par son titre.
+        // Flottante, elle se déplace par son titre ; dans la page, comme toute brique.
         Gestures.track(box.querySelector('.wama-palette-head'), {
             threshold: 3,
             start: function (ev) {
-                if (windowed || ev.target.closest('button')) return false;
+                if (!floats() || ev.target.closest('button')) return false;
                 var r = box.getBoundingClientRect();
-                return { x: r.left, y: r.top, docked: !kept().floating };
+                return { x: r.left, y: r.top };
             },
-            move: function (ev, c, d) {
-                if (c.docked) {                   // saisie rangée : elle se détache et flotte
-                    c.docked = false;
-                    keep({ floating: true, x: c.x, y: c.y });
-                    arrange();
-                }
-                c.at = settle(c.x + d.dx, c.y + d.dy);
-            },
+            move: function (ev, c, d) { c.at = settle(c.x + d.dx, c.y + d.dy); },
             end: function (ev, c) { if (c.at) keep(c.at); },
         });
         // Glisser une brique vers la page : au doigt, la liste défile — le bouton + la pose.
         Gestures.track(list, {
             touchAction: false, threshold: 6,
             start: function (ev) {
-                if (windowed || busy || ev.pointerType === 'touch' || ev.target.closest('button, summary')) return false;
+                if (windowed() || busy || ev.pointerType === 'touch' || ev.target.closest('button, summary')) return false;
                 var item = itemOf(ev.target);
                 return item ? { item: item } : false;
             },
             move: function (ev, c) {
                 if (!c.drag) {
-                    c.drag = provider.layout().dragIn(c.item.id, c.item.name, c.item.size);
+                    // Dans la page, la brique qu'on relâche sur la palette d'où elle vient ne se pose pas ;
+                    // flottante, la palette s'efface : on vise ce qu'elle couvre.
+                    c.drag = provider.layout().dragIn(c.item.id, c.item.name, c.item.size, floats() ? null
+                        : function () { return box.getBoundingClientRect(); });
                     if (!c.drag) return;
                     c.ready = prepared(c.item);
                     c.ready.catch(function () { /* dit au lâcher */ });
@@ -296,13 +309,13 @@
         });
     }
 
-    /** D'une fenêtre à l'autre (marche ④) : la brique saisie dans la fenêtre de la palette
+    /** D'une fenêtre à l'autre (marche ④) : la brique saisie dans la palette partie dans sa fenêtre
      *  (`dragstart`, qui ne porte que son identifiant), suivie sur la page (`dragover`, aux mêmes
      *  repères que le glisser au pointeur), posée au lâcher (`drop`) ; un glisser abandonné ne pose
      *  rien. Les deux écoutes vivent dans CE module : la fenêtre ne fait que porter la liste. */
     function carry() {
         list.addEventListener('dragstart', function (ev) {
-            var item = windowed && !busy ? itemOf(ev.target) : null;
+            var item = windowed() && !busy ? itemOf(ev.target) : null;
             if (!item) { ev.preventDefault(); return; }
             carried = { item: item };
             ev.dataTransfer.effectAllowed = 'copy';
@@ -348,37 +361,6 @@
         }, true);
     }
 
-    /** Dans SA fenêtre (marche ④), par le geste des panneaux (`WamaLayout.popup`) — la page
-     *  reprend sa largeur ; la fenêtre fermée (« Remettre dans la page », ou sa croix) la ramène. */
-    function detach() {
-        var Layout = global.WamaLayout;
-        if (windowed || !Layout || !Layout.popup) return;
-        // Sa taille dans la page, comme un panneau qui part (`openWindow`) ; la barre de la fenêtre
-        // porte son nom, d'où son titre effacé là-bas.
-        var r = box.getBoundingClientRect();
-        var opened = Layout.popup('wama-brick-palette', LABEL, Math.max(300, Math.round(r.width)),
-                                  Math.max(420, Math.round(r.height) + 40));
-        if (!opened) return;
-        windowed = opened.win;
-        box.classList.remove('is-docked');
-        box.classList.add('is-windowed');
-        box.style.left = ''; box.style.top = '';
-        opened.carry(box, reattach);
-        docked(false);
-        global.dispatchEvent(new Event('resize'));
-        render();
-    }
-    function reattach() {
-        if (!windowed) return;
-        var win = windowed;
-        windowed = null;
-        box.classList.remove('is-windowed');
-        document.body.appendChild(box);
-        arrange();
-        render();
-        try { if (!win.closed) win.close(); } catch (e) { /* déjà fermée */ }
-    }
-
     // ── Ouvrir, fermer ────────────────────────────────────────────────────────────────────────
     function load() {
         if (entries || !provider.palette) return;
@@ -394,32 +376,42 @@
     function open(with_) {
         provider = with_;
         if (!box) build();
-        box.hidden = false;
+        if (floats() && kept().closed) return;
+        opened = true;
+        settleIn();
         render();
-        arrange();
         load();
     }
+    /** La disposition se fige (ou la page devient étroite) : sa fenêtre se ferme, sa brique n'a plus rien à
+     *  montrer. */
     function hide() {
-        if (!box || box.hidden) return;
+        if (!opened) return;
+        opened = false;
+        if (windowed()) layoutNow().closeWindow(BRICK);
+        if (host) host.hidden = true;
         box.hidden = true;
-        if (windowed) { reattach(); return; }      // revenue cachée : la page ne bouge qu'une fois
-        if (document.body.classList.contains('wama-palette-docked')) {
-            docked(false);
-            global.dispatchEvent(new Event('resize'));
-        }
     }
 
     global.WamaBrickPalette = {
-        /** La disposition s'ouvre : la palette aussi, sauf si on l'avait fermée. */
-        show: function (with_) { if (!kept().closed) open(with_); },
+        /** La disposition s'ouvre : la palette aussi (flottante, sauf si on l'avait fermée). */
+        show: open,
         hide: hide,
+        /** Le bouton du bandeau. */
         toggle: function (with_) {
-            var on = !box || box.hidden;
-            keep({ closed: !on });
-            if (on) open(with_); else hide();
+            provider = with_;
+            if (!box) build();
+            if (floats()) {
+                keep({ closed: opened });
+                if (opened) hide(); else open(with_);
+                return;
+            }
+            open(with_);
+            var at = volet();
+            if (at && box.offsetHeight && !global.WamaPanels.isCollapsed(at.side)) layoutNow().showTab(at.id);
+            else bringForward();
         },
         groups: groups,
         /** La fenêtre où elle est partie, ou null (les scénarios du navigateur la lisent). */
-        windowed: function () { return windowed; },
+        windowed: windowed,
     };
 })(window);

@@ -12,7 +12,7 @@
 /* Grille gridstack : chaque brique = un panneau à titre (poignée de déplacement). La COLONNE du
    volet (2026-10-21) est une seconde zone, mêmes panneaux. */
 .wama-surface-grid .grid-stack-item-content, .wama-surface-panel .grid-stack-item-content,
-.wama-dock-frame .grid-stack-item-content, .wama-panel-window .grid-stack-item-content {
+.wama-dock-frame .grid-stack-item-content, .wama-side-region .grid-stack-item-content, .wama-panel-window .grid-stack-item-content {
   display: flex; flex-direction: column; background: var(--wama-edit-grid); border: 1px solid var(--wama-edit-border);
   border-radius: .45rem; overflow: hidden; inset: 3px;
 }
@@ -154,6 +154,24 @@
 .wama-dock-row > .grid-stack-item > .grid-stack-item-content {
   position: absolute; inset: 0; border-radius: 0; box-shadow: 0 0 .75rem rgba(var(--wama-overlay-rgb), .25);
 }
+/* Des panneaux EN ONGLETS d'un VOLET (2026-12-25, `WamaLayout.edges`, `docked` au nom du volet) : son titre
+   devient une barre d'onglets, le sien d'abord, et la région sous lui montre le panneau choisi. Couvert, le
+   volet garde sa mise en page (ses sections, mesurées à zéro, y perdraient leur hauteur) : il n'est
+   qu'invisible. L'onglet dit le nom d'une brique seule : son titre n'y garde que ses outils. */
+.wama-side-region { position: absolute; left: 0; right: 0; bottom: 0; }
+.wama-side-region[hidden], .wama-side-region > .grid-stack-item:not(.is-front) { display: none; }
+.is-covered > :not([data-wama-panel-head]):not(.wama-side-region) { visibility: hidden; }
+.wama-side-region > .grid-stack-item {
+  position: absolute !important; inset: 0 !important; transform: none !important; transition: none !important;
+  width: auto !important; height: auto !important; }
+.wama-side-region > .grid-stack-item > .grid-stack-item-content { position: absolute; inset: 0; border: 0; border-radius: 0; }
+.wama-side-region > .grid-stack-item > .grid-stack-item-content > .wama-brick-section:not(.is-collapsed) > .wama-brick-head > .wama-brick-title { visibility: hidden; }
+.wama-side-region > .grid-stack-item > .grid-stack-item-content > .wama-brick-section:not(.is-collapsed) > .wama-brick-head > .wama-brick-fold,
+.wama-side-region.is-frozen .wama-brick-layout-tools,
+.wama-side-region.is-frozen > .grid-stack-item > .grid-stack-item-content > .wama-brick-section > .wama-brick-head:not(.has-tools) { display: none; }
+.wama-side-tabs { align-self: flex-end; min-width: 0; padding: 0; }
+.wama-side-tabs:empty, [data-wama-panel-head].has-tabs > h5 { display: none; }
+.wama-side-tabs > .wama-brick-tab { font-size: .82rem; padding: .3rem .6rem; color: inherit; }
 /* GLISSER-DÉPOSER (2026-10-27 ; grammaire unique le 2026-12-21, `WAMA_VOLETS §3-ter`) : pendant
    qu'on glisse un panneau, les ZONES DE BORD de la zone centrale s'éclairent (celle qui y placerait,
    plus fort — rétablies le soir même, Fabien : « il faut garder les zones et les afficher comme
@@ -326,7 +344,7 @@ body.wama-panel-arranged > .container {
 .wama-brick-tools { display: flex; align-items: center; gap: .25rem; cursor: default;
   flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 .wama-brick-tools .btn-xs, .wama-surface-grid .btn-xs, .wama-surface-panel .btn-xs,
-.wama-dock-frame .btn-xs {
+.wama-dock-frame .btn-xs, .wama-side-region .btn-xs {
   padding: .1rem .35rem; font-size: .75rem; line-height: 1.2; color: var(--wama-edit-brick-text);
   border: 1px solid var(--wama-edit-border-strong); background: transparent;
 }

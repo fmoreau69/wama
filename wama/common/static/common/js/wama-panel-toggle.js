@@ -53,7 +53,7 @@
  *   WamaPanels.panelOf(side)        — son élément
  *   WamaPanels.follow({adjustable(), movable(), keep(side, px)}) — la disposition qui garde les tailles ;
  *                                     `movable` : les volets changent-ils de bord en ce moment ?
- *   WamaPanels.refresh()            — le cadenas a changé, ou la palette s'est rangée
+ *   WamaPanels.refresh()            — le cadenas a changé
  *   événement `wama:panel-edges`    — un volet vient de changer de bord
  */
 (function (global) {
@@ -107,7 +107,7 @@
   /** `px` dans ce que l'écran permet ; 0 près de la taille de la page (`own`). */
   function fitting(side, px, own) {
     var by = axis(side), edge = edgeOf(side), root = document.documentElement, view = root[by.view];
-    // Ce que l'autre bord occupe vraiment : son volet, sa bande, ou la palette rangée à sa place ; en
+    // Ce que l'autre bord occupe vraiment : son volet, ou sa bande ; en
     // hauteur, l'en-tête ou le pied avec.
     var centre = document.querySelector('body > .container, body > .container-fluid');
     var across = 'margin' + OPPOSITE[edge].charAt(0).toUpperCase() + OPPOSITE[edge].slice(1);
@@ -128,7 +128,7 @@
     if (edgeOf(side) !== was) moved();
     announce([side]);
   }
-  /** Un volet a changé de bord : ce qui se cale dessus (la palette, la grille du volet) le suit aussitôt. */
+  /** Un volet a changé de bord : ce qui se cale dessus (la grille du volet) le suit aussitôt. */
   function moved() {
     refresh();
     sayWhere();
@@ -213,10 +213,9 @@
     if (!edge) return;
     var s = SIDES[side], collapsed = isCollapsed(side), at = edgeOf(side);
     var label = (collapsed ? 'Afficher ' : 'Masquer ') + s.what;
-    var covered = side === 'left' && document.body.classList.contains('wama-palette-over');
     edge.dataset.edge = at;
     edge.dataset.shut = collapsed ? 'true' : 'false';
-    edge.dataset.band = collapsed && !isNarrow() && !covered ? 'true' : 'false';
+    edge.dataset.band = collapsed && !isNarrow() ? 'true' : 'false';
     edge.title = label + (adjustable() ? ' — tirez pour régler sa ' + (axis(side) === ROW ? 'hauteur' : 'largeur') : '');
     edge.setAttribute('aria-label', label);
     edge.setAttribute('aria-expanded', collapsed ? 'false' : 'true');

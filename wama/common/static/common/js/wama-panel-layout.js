@@ -255,7 +255,7 @@
             if (slot.zone !== 'left' || !explorer) return;
             var pieces = Array.prototype.filter.call(explorer.querySelectorAll('[data-wama-brick="' + slot.kind + '"]'),
                 function (el) { return el.offsetHeight > 0; });
-            out.push({ id: slot.id, el: pieces[pieces.length - 1], sides: ['s'] });
+            if (pieces.length) out.push({ id: slot.id, el: pieces[pieces.length - 1], sides: ['s'] });
         });
         centreBricks().forEach(function (b) { out.push({ id: b.slot.id, el: b.el, sides: ['e', 'w'] }); });
         return out;

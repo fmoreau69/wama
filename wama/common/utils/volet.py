@@ -114,6 +114,9 @@ class PanelSlot:
     brick: str = ''
     #: Se replie-t-elle à son titre, disposition figée ? La déclaration de `surfaces.BrickSlot`.
     collapsed: bool | None = None
+    #: Le VOLET (`surfaces.SIDE_PANELS`) dont elle est un ONGLET tant que le compte ne l'a pas mise ailleurs
+    #: (2026-12-25, la palette) ; vide : elle est dans sa zone.
+    dock: str = ''
 
     def to_dict(self) -> dict:
         from wama.common.surfaces import brick_height, brick_limits
@@ -121,6 +124,7 @@ class PanelSlot:
                 'h': self.h, 'zone': self.zone, 'kind': self.kind, 'domain': self.domain,
                 'title': self.title, 'fit': self.fit, 'brick': self.brick,
                 **({'collapsed': self.collapsed} if self.collapsed is not None else {}),
+                **({'dock': self.dock} if self.dock else {}),
                 # Sa nature de hauteur (`surfaces.brick_height`, 2026-12-19) et ce que la brique du
                 # registre refuse (`surfaces.brick_limits`, 2026-12-16).
                 'height': brick_height(self.brick or self.kind),
@@ -218,10 +222,12 @@ def centre_slots(page: str) -> tuple:
 def left_slots() -> tuple:
     """Les briques du volet GAUCHE (2026-12-24, `WAMA_VOLETS §3-ter`, 4.4) : ce que CONTIENT la brique
     composée « Explorateur » (`surfaces.EXPLORER_BRICK`), dans son ordre, l'une sous l'autre — les mêmes sur
-    toute page. Une hauteur de départ : chacune suit son contenu."""
-    from wama.common.surfaces import BRICKS, EXPLORER_BRICK
-    return tuple(PanelSlot(key, '', i * 24, 24, zone='left', kind=key, brick=key, title=BRICKS[key].name)
-                 for i, key in enumerate(BRICKS[EXPLORER_BRICK].contains))
+    toute page. Une hauteur de départ : chacune suit son contenu. Et la PALETTE des briques (2026-12-25), en
+    onglet de ce volet."""
+    from wama.common.surfaces import BRICKS, EXPLORER_BRICK, PALETTE_BRICK
+    keys = (*BRICKS[EXPLORER_BRICK].contains, PALETTE_BRICK)
+    return tuple(PanelSlot(key, '', i * 24, 24, zone='left', kind=key, brick=key, title=BRICKS[key].name,
+                           dock='left_panel' if key == PALETTE_BRICK else '') for i, key in enumerate(keys))
 
 
 @dataclass(frozen=True)
@@ -460,12 +466,16 @@ def keep_layout(user, home: dict, raw: dict) -> dict:
 
 def layout_mark(layout: dict) -> str:
     """L'EMPREINTE de la disposition qu'un compte garde, telle qu'on vient de la lire ; '' quand il n'en garde
-    pas. La page la renvoie avec son enregistrement (`keep_sent`). L'onglet ouvert et le cadenas n'en sont pas :
+    pas. La page la renvoie avec son enregistrement (`keep_sent`). L'onglet ouvert — d'un groupe, d'un volet — et
+    le cadenas n'en sont pas :
     un état de lecture, qu'une autre page ouverte peut avoir changé sans rien ranger."""
     from wama.common.surfaces import nest_shape
     if not layout.get('stored'):
         return ''
     kept = {key: layout.get(key) or None for key in ('slots', 'docked', 'removed', 'added', 'collapsed', 'side_panels')}
+    kept['side_panels'] = {panel: said for panel, said in (
+        (panel, {k: v for k, v in said.items() if k != 'front'})
+        for panel, said in (layout.get('side_panels') or {}).items()) if said} or None
     kept['nests'] = [nest_shape(node) for node in (layout.get('nests') or {}).values()]
     kept['tabs'] = [group['ids'] for group in (layout.get('tabs') or {}).values()]
     return hashlib.sha1(json.dumps(kept, sort_keys=True).encode()).hexdigest()[:16]
@@ -1235,8 +1245,9 @@ def arrange_brick(user, page: str, gesture: str, brick: str, target: str = '', *
     (`layout_engine`), gardé par l'écriture commune. Le cadenas se lève le temps du geste et se
     referme comme il était. `brick`, `target` : un emplacement, ou une clé du registre qui n'en a
     qu'un sur la page ; plusieurs, séparés par des virgules, désignent la composition ou l'onglet
-    qu'ils forment (pour `insert`, `target` : les deux voisines) ; un volet (`SIDE_PANELS`) se retaille et
-    s'épingle à un autre bord. `how` : `{side, index, zone, width, rows}`. Rend
+    qu'ils forment (pour `insert`, `target` : les deux voisines) ; un volet (`SIDE_PANELS`) se retaille,
+    s'épingle à un autre bord et passe devant ses onglets ; au bord `left_panel` ou `right_panel`, un
+    panneau en devient un. `how` : `{side, index, zone, width, rows}`. Rend
     `{'arrangement'}` ou `{'error'}`."""
     from wama.common.surfaces import SIDE_PANELS, arranging
     from wama.common.utils.layout_engine import GESTURES, play
@@ -1267,7 +1278,7 @@ def arrange_brick(user, page: str, gesture: str, brick: str, target: str = '', *
         return out
 
     try:
-        side = gesture in ('resize', 'pin') and str(brick).strip() in SIDE_PANELS
+        side = gesture in ('resize', 'pin', 'showTab') and str(brick).strip() in SIDE_PANELS
         moving, aimed = [brick.strip()] if side else named(brick), named(target)
     except ValueError as error:
         return {'error': str(error)}
@@ -1315,7 +1326,7 @@ def palette(page: str, user) -> dict | None:
     `reason` qui l'en empêche. Ce qui est SUR la page ou en a été retiré, la page le sait déjà
     (`wama-brick-layout.js`, `bricks()`) : rien n'en est redit ici. None si rien ne nomme la page."""
     from wama.common.surface_views import page_scripts
-    from wama.common.surfaces import BRICKS, resolve_shortcuts, thumbnail
+    from wama.common.surfaces import BRICKS, PALETTE_BRICK, resolve_shortcuts, thumbnail
     from wama.common.templatetags.wama_static import static_v
     from wama.common.utils.user_keys import user_keymap
     home = layout_home(page, user)
@@ -1327,6 +1338,8 @@ def palette(page: str, user) -> dict | None:
               if surface is not None and signed_in else ())
     rows = []
     for brick in sorted(BRICKS.values(), key=lambda b: b.name.lower()):
+        if brick.key == PALETTE_BRICK:                  # elle ne se propose pas elle-même
+            continue
         shot = thumbnail(brick.key)
         row = {'key': brick.key, 'name': brick.name, 'description': brick.description,
                'thumbnail': shot['url'] if shot else '',

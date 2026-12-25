@@ -175,6 +175,7 @@
         function showFrozen(on) {
             page.classList.toggle('is-frozen', on);
             SIDES.forEach(function (zone) { sideRoots[zone].classList.toggle('is-frozen', on); });
+            if (pins) Object.keys(pins.covers).forEach(function (id) { pins.covers[id].region.classList.toggle('is-frozen', on); });
         }
         showFrozen(!!layout.frozen);
         /** Ce que la page permet en ce moment (`WamaLayout.may`). */
@@ -731,7 +732,7 @@
         // 2026-12-21). Ce moteur pose un panneau seul (`putSolo`) ou composé (`buildShell`) dans sa
         // zone, et l'en retire (`take`).
         layout.nests = layout.nests || {};
-        layout.docked = layout.docked || {};
+        layout.docked = Layout.homeDocks(layout, slots);
         // RETIRER une brique de la page (2026-12-01, `WAMA_VOLETS §3-ter` marche ①) : un geste de
         // DISPOSITION, gardé avec elle (`removed`, `surfaces._clean_removed`). La brique reste
         // montée, garée hors des zones comme un panneau dont le contenu s'est retiré (`syncShown`) :
@@ -941,6 +942,7 @@
         /** D'où part la part qu'on tire — son onglet, son titre : relâchée là, elle y reste. */
         function homeOf(id) {
             if (!isPart(id)) return null;
+            if (pulled.home) return pulled.home();
             var shell = shells[panelOf(id)], mine = JSON.stringify(mineOf(id)), tab = pulled.as === 'tab';
             // Un groupe d'onglets se tire par sa barre, une brique par son titre.
             var el = shell && Array.prototype.filter.call(
@@ -952,10 +954,11 @@
         }
         /** Le glisser de la PALETTE (`pins.dragIn`). Une brique RETIRÉE garde sa part dans sa composition,
          *  ou son onglet : cliquée, elle y revient ; TIRÉE, elle en sort et va, SEULE, où on la lâche —
-         *  tout son panneau partait avec elle (revérification du 2026-12-22). */
-        function dragFromPalette(id, label, size) {
+         *  tout son panneau partait avec elle (revérification du 2026-12-22). `home()` : le rectangle de la
+         *  palette quand elle est une brique de la page, null sinon — relâchée là, rien ne se pose. */
+        function dragFromPalette(id, label, size, home) {
             var stayed = false;
-            pulled = { id: id, as: 'brick' };
+            pulled = { id: id, as: 'brick', home: home };
             var drag = pins.dragIn(id, label, size);
             if (!drag) { pulled = null; return null; }
             return {
@@ -1228,11 +1231,12 @@
             emit('resize');
         }
         /** Un panneau dont TOUTES les briques sont retirées n'a plus rien à épingler — la règle du
-         *  serveur (`clean_layout`), après une croix comme après un « Détacher ». Vrai si l'un d'eux a
-         *  quitté son bord. */
+         *  serveur (`clean_layout`), après une croix comme après un « Détacher » —, sauf celui que la page
+         *  DÉCLARE là (`slot.dock`, la palette) : il y reviendra. Vrai si l'un d'eux a quitté son bord. */
         function undockEmpty() {
             var left = containers().filter(function (key) {
-                return Docks.edgeOf(layout.docked, key) && membersOf(key).every(isRemoved);
+                var edge = Docks.edgeOf(layout.docked, key);
+                return edge && frames[key].slot.dock !== edge && membersOf(key).every(isRemoved);
             });
             left.forEach(function (key) { layout.docked = Docks.without(layout.docked, key); });
             return left.length > 0;
@@ -1272,8 +1276,8 @@
             elementOf: containerEl, labelOf: labelOf, lift: lift, bringBack: bringBack,
             docked: function (key) { return !!pins.docked(key); },
             quietly: quietly,
-            opened: function () { syncLayoutTools(); pins.apply(); },
-            closed: function () { syncShown(); pins.apply(); syncLayoutTools(); },
+            opened: function () { syncLayoutTools(); pins.apply(); tellBricks(); },
+            closed: function () { syncShown(); pins.apply(); syncLayoutTools(); tellBricks(); },
             resized: function () { emit('resize'); },
         });
 
@@ -1302,6 +1306,10 @@
             },
             sections: pageSections, room: room, reaches: inPanel, view: seenArea, pinSide: pinSide, homeOf: homeOf, mineOf: mineOf, lets: lets, mayPin: mayPin,
             moveTo: moveTo,
+            // Un VOLET reçoit des panneaux en onglets, dans son titre ; l'onglet qu'il montre est une lecture.
+            sideEl: function (id) { return global.WamaPanels ? global.WamaPanels.panelOf(Layout.SIDE_PANELS[id]) : null; },
+            fronted: function () { queueBands(); persistLayout(); emit('resize'); },
+            showTab: function (ids) { return tabbing.show(ids); },
             seams: seamTargets, insert: insertAt,
             keyOf: panelOf,
             quietly: quietly,
@@ -1311,7 +1319,9 @@
             resized: function () { emit('resize'); },
         });
         var dockFrame = pins.frame;
-        [root].concat(SIDES.map(function (zone) { return sideRoots[zone]; }), dockFrame).filter(Boolean).forEach(function (zone) { dragMembers(zone); dragBorders(zone); });
+        showFrozen(!!layout.frozen);
+        [root].concat(SIDES.map(function (zone) { return sideRoots[zone]; }), dockFrame,
+                      Object.keys(pins.covers).map(function (id) { return pins.covers[id].region; })).filter(Boolean).forEach(function (zone) { dragMembers(zone); dragBorders(zone); });
 
         /** Un bouton de titre. `pulls` : il se TIRE aussi (le geste commun lit l'appui, qu'il laisse donc
          *  passer ; la grille, elle, ne part jamais d'un bouton). */
@@ -2120,6 +2130,7 @@
             });
             zones.forEach(function (g) { g.batchUpdate(false); });
             resetting = false;
+            layout.docked = Layout.homeDocks(layout, slots);     // la palette, sortie de son volet, y revient
             syncLayoutTools();
             syncShown();
             refitAll();                          // comme à l'ouverture : contenus suivis, replis déclarés
@@ -2476,12 +2487,14 @@
                 if (global.WamaGestures) global.WamaGestures.track(head, {
                     touchAction: false, threshold: 6,
                     start: function (ev) {
-                        if (!may('pin') || global.WamaPanels.isNarrow() || ev.target.closest('button, a, input')) return false;
-                        return {};
+                        // Un de ses ONGLETS tire le panneau qu'il porte ; le sien, comme le vide du titre, le volet.
+                        var tab = ev.target.closest('[data-side-tab]'), key = tab && tab.dataset.sideTab !== id ? tab.dataset.sideTab : '';
+                        if (!may('pin') || global.WamaPanels.isNarrow() || (!tab && ev.target.closest('button, a, input'))) return false;
+                        return key && !lets(key, 'move') ? false : { key: key };
                     },
                     move: function (ev, c) {
-                        if (!c.drag) c.drag = pins.dragSide(id, head.textContent.trim());
-                        document.body.classList.add('wama-panel-moving');
+                        if (!c.drag) c.drag = c.key ? pins.dragPanel(c.key) : pins.dragSide(id, pins.covers[id].name);
+                        if (!c.key) document.body.classList.add('wama-panel-moving');
                         if (c.drag) c.drag.move(ev.clientX, ev.clientY);
                     },
                     end: function (ev, c, how) {
@@ -2530,7 +2543,7 @@
         // Imbriquer, sortir, ranger, superposer et les onglets : les gestes communs à tout moteur.
         var arranging = Layout.arranging({ layout: layout, nesting: nesting, tabbing: tabbing, isShown: isShown,
                                            keyOf: keyOf, canArrange: canArrange,
-                                           folds: folds, refolded: refolded, mayFold: mayFold });
+                                           folds: folds, refolded: refolded, mayFold: mayFold, showSide: pins.showSide });
         /** Épingler le panneau de `id` au bord `edge` — à côté du panneau de `beside` quand on le
          *  donne (après lui, avant si `before`) ; `edge` vide : il revient dans la page. Une
          *  préférence de LECTURE : vaut aussi disposition figée (le menu de l'épingle le permet), pas
@@ -2540,8 +2553,8 @@
             var key = keyOf(id);
             if (!key || windows.has(key) || !mayPin(key) || !keepsFrozen(key)) return false;
             if (edge && !pins.allowed(edge)) return false;
-            pins.pin(edge ? Docks.put(layout.docked, key, edge, beside ? keyOf(beside) : undefined, !!before)
-                        : Docks.without(layout.docked, key));
+            if (edge) pins.dock(key, edge, beside ? keyOf(beside) : undefined, !!before);
+            else pins.pin(Docks.without(layout.docked, key));
             return true;
         }
         /** Le panneau de `id` dans une AUTRE FENÊTRE — le menu de l'épingle, à ses conditions (pas sur
@@ -2599,7 +2612,7 @@
             });
             return {
                 engine: 'grid', frozen: !!layout.frozen, zones: found,
-                edges: Layout.edgeNodes(layout.docked, leafOf, keep),
+                edges: Layout.edgeNodes(layout.docked, leafOf, keep), sides: Layout.sideNodes(layout.docked, leafOf, keep),
                 away: windows.keys(),
             };
         }
@@ -2616,7 +2629,7 @@
                               nests: layout.nests || {}, tabs: layout.tabs || {}, removed: layout.removed || [],
                               collapsed: layout.collapsed, side_panels: layout.side_panels || {} },
                     slots: slots.map(function (s) {
-                        return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, zone: s.zone };
+                        return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, zone: s.zone, dock: s.dock };
                     }),
                     has: has(),
                 };

@@ -108,31 +108,12 @@
 .wama-page-help kbd { font-size: .75rem; white-space: nowrap; }
 .wama-page-help .wama-help-gestures { font-size: .85rem; padding-left: 1.1rem; }
 
-/* La PALETTE des briques (2026-12-05, `wama-brick-palette.js`) : ouverte avec la disposition,
-   RANGÉE dans le volet gauche, dont elle prend le BAS (2026-12-24 : il porte des briques lui aussi, elle
-   n'en couvre aucune) ; volet replié, elle en tient toute la place (la page s'en écarte : la marge commune
-   vaut la largeur du volet). Saisie par son titre, elle flotte. Pendant un glisser elle s'efface : on
-   voit, et on vise, ce qu'elle couvre. */
-body.wama-palette-docked[data-palette-edge="left"] { --wama-left-gutter: var(--fm-sidebar-width, 280px); }
-body.wama-palette-docked[data-palette-edge="right"] { --wama-right-gutter: var(--fm-sidebar-width, 280px); }
-/* La frontière du volet replié suit : au bord de la fenêtre, la palette la recouvrait et le volet ne se
-   rouvrait plus (2026-12-23). Le volet gauche déplacé (2026-12-24), la palette le suit de l'autre côté ;
-   s'il est en haut ou en bas, elle prend le côté libre (`arrange`). */
-body.wama-palette-over .wama-panel-edge[data-side="left"][data-shut="true"][data-edge="left"] { left: calc(var(--wama-left-gutter) - 1px); }
-body.wama-palette-over .wama-panel-edge[data-side="left"][data-shut="true"][data-edge="right"] { right: calc(var(--wama-right-gutter) - 1px); }
-.wama-palette.is-docked {
-    left: 0; top: var(--fm-header-height, 50px); bottom: var(--fm-footer-height, 40px);
-    width: var(--fm-sidebar-width, 280px); max-height: none;
-    border-radius: 0; border-width: 0 1px 0 0;
-    box-shadow: none;
-}
-body[data-palette-edge="right"] .wama-palette.is-docked { left: auto; right: 0; border-width: 0 0 0 1px; }
-body.wama-palette-over:not(.wama-left-collapsed) { --wama-explorer-share: calc((100vh - var(--fm-footer-height, 40px)) * .55); }
-body.wama-palette-over:not(.wama-left-collapsed) #filemanager-sidebar { height: var(--wama-explorer-share); }
-body.wama-palette-over:not(.wama-left-collapsed) .wama-palette.is-docked { top: var(--wama-explorer-share); border-top-width: 1px; }
-.wama-palette.is-docked .wama-palette-head { cursor: grab; }
-.wama-palette.is-docked [data-palette="dock"] { display: none; }
-.wama-palette {
+/* La PALETTE des briques (2026-12-05, `wama-brick-palette.js`) : une brique de la page depuis le 2026-12-25,
+   en onglet du volet gauche au départ — sa brique la cadre et la fait défiler. FLOTTANTE, elle porte son
+   propre cadre et son titre, par où on la déplace ; pendant un glisser elle s'efface alors : on voit, et on
+   vise, ce qu'elle couvre. */
+.wama-palette { color: var(--wama-text-ui); font-size: .8rem; }
+.wama-palette.is-floating {
     position: fixed;
     z-index: 1032;
     display: flex; flex-direction: column;
@@ -142,29 +123,25 @@ body.wama-palette-over:not(.wama-left-collapsed) .wama-palette.is-docked { top: 
     border: 1px solid var(--wama-app-color, var(--wama-link));
     background: var(--wama-edge-pill-bg);
     box-shadow: 0 6px 20px rgba(var(--wama-shadow-rgb), .5);
-    color: var(--wama-text-ui);
-    font-size: .8rem;
 }
 .wama-palette[hidden] { display: none; }
-/* Dans SA fenêtre (marche ④) : elle la remplit sous la barre ; la fermer la remet à sa place. */
-.wama-palette.is-windowed {
-    position: static; flex: 1 1 auto; min-height: 0;
-    width: auto; max-height: none;
-    border: 0; border-radius: 0; box-shadow: none;
-}
-/* La barre de la fenêtre porte son nom et « Remettre dans la page » : le titre de la palette s'efface. */
-.wama-palette.is-windowed .wama-palette-head { display: none; }
+.wama-palette.is-floating.is-dragging { opacity: .3; pointer-events: none; }
+.wama-palette-head { display: none; }
 .wama-palette.is-dragging { opacity: .3; pointer-events: none; }
 .wama-palette-head {
     display: flex; align-items: center; gap: .45rem;
     padding: .35rem .6rem;
     border-bottom: 1px solid var(--wama-border-subtle);
-    cursor: move;
     user-select: none;
 }
+.is-floating > .wama-palette-head { cursor: move; }
+/* Dans sa brique, l'onglet dit déjà son nom : il ne reste que le bouton qui la fait flotter. */
+.wama-palette:not(.is-floating) > .wama-palette-head { justify-content: flex-end; border-bottom: 0; padding: 0; }
+.wama-palette:not(.is-floating) > .wama-palette-head > :not([data-palette="float"]),
+.is-floating > .wama-palette-head > [data-palette="float"], .wama-palette-head > [hidden] { display: none; }
 .wama-palette-title { flex: 1; font-weight: 600; }
 .wama-palette-head .btn { color: inherit; }
-.wama-palette-list { overflow-y: auto; padding: .4rem .5rem .5rem; }
+.is-floating > .wama-palette-list { overflow-y: auto; padding: .4rem .5rem .5rem; }
 .wama-palette-list h6, .wama-palette-list summary {
     margin: .35rem 0 .25rem; font-size: .75rem; font-weight: 600; color: var(--wama-text-muted);
 }

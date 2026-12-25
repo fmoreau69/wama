@@ -21,7 +21,7 @@
         var COLUMNS = opts.columns || Layout.COLUMNS, MAX_ROWS = opts.maxRows || Infinity;
         var byId = {}, known = {}, handSizes = {}, away = {};
         slots.forEach(function (s) { byId[s.id] = s; known[s.id] = true; });
-        layout.docked = layout.docked || {};
+        layout.docked = Layout.homeDocks(layout, slots);
         layout.removed = layout.removed || [];
         var lone = {};                      // ce qui n'est plus qu'un groupe d'onglets est un panneau
         layout.nests = Layout.cleanNests(layout.nests, known, null, lone);
@@ -104,6 +104,7 @@
         /** Un panneau épinglé, ou dont toutes les briques sont retirées, quitte sa zone et y garde sa
          *  place ; il y revient quand il ne l'est plus. */
         function sync() {
+            Layout.settleFronts(layout, keyOf);
             containers().forEach(function (key) {
                 var out = !!Docks.edgeOf(layout.docked, key) || !membersOf(key).some(isShown);
                 if (out && nodeOf(key)) {
@@ -153,7 +154,13 @@
         var tabbing = Layout.superposing(Object.assign({}, placer, { shown: function () {}, retabbed: sync }));
         function canArrange(key, gesture) { return !!key && Layout.may(layout, gesture || 'move') && membersOf(key).some(isShown); }
         var api = Layout.arranging({ layout: layout, nesting: nesting, tabbing: tabbing, keyOf: keyOf, canArrange: canArrange, isShown: isShown,
-                                     folds: folds, refolded: function () {} });
+                                     folds: folds, refolded: function () {},
+                                     showSide: function (side, key) {
+                                         var row = (layout.docked[side] || [])[0] || [];
+                                         if (key === (keyOf(((layout.side_panels || {})[side] || {}).front) || '') || (key && row.indexOf(key) < 0)) return false;
+                                         Layout.frontSidePanel(layout, side, key);
+                                         return true;
+                                     } });
 
         function fixed(id) { return !Layout.allows(byId[id], 'move') || !Layout.allows(byId[id], 'resize'); }
         function unpinned(key) {
@@ -179,6 +186,7 @@
             if (Layout.SIDE_PANELS[id]) return Layout.sizeSidePanel(layout, id, how);
             var key = keyOf(id), edge = key && Docks.edgeOf(layout.docked, key);
             if (!canArrange(key, 'resize')) return false;
+            if (Layout.SIDE_PANELS[edge]) return false;           // en onglet d'un volet, il en prend toute la place
             if (edge) {
                 var row = layout.docked[edge].filter(function (r) { return r.indexOf(key) >= 0; })[0];
                 var field = Layout.isSide(edge) ? 'w' : 'h';
@@ -240,14 +248,16 @@
             engines[zone].batchUpdate(false);
             return true;
         };
-        /** Épingler le panneau de `id` au bord `edge`, à côté de `beside` ; `edge` vide : dans la page. */
+        /** Épingler le panneau de `id` au bord `edge` — le nom d'un volet : en onglet, qui passe au premier
+         *  plan —, à côté de `beside` ; `edge` vide : dans la page. */
         api.pin = function (id, edge, beside) {
             if (Layout.SIDE_PANELS[id]) return pinSide(id, edge);
             var key = keyOf(id);
-            if (!canArrange(key) || (edge && (opts.dockEdges || []).indexOf(edge) < 0)) return false;
+            if (!canArrange(key) || (edge && !Layout.SIDE_PANELS[edge] && (opts.dockEdges || []).indexOf(edge) < 0)) return false;
             if (!edge && !Docks.edgeOf(layout.docked, key)) return false;
             layout.docked = edge ? Docks.put(layout.docked, key, edge, beside ? keyOf(beside) : undefined)
                                  : Docks.without(layout.docked, key);
+            if (Layout.SIDE_PANELS[edge]) Layout.frontSidePanel(layout, edge, key);
             sync();
             return true;
         };
@@ -372,6 +382,7 @@
             var stored = kept(''), found = Layout.fromStored(stored, slots, has), out = {};
             Object.keys(found.zones).forEach(function (zone) { out[zone] = Layout.show(found.zones[zone]); });
             Object.keys(found.edges).forEach(function (edge) { out[edge] = Layout.show(found.edges[edge]); });
+            Object.keys(found.sides).forEach(function (id) { out[id] = found.sides[id].map(Layout.show).join(' | '); });
             return out;
         }
         return Object.assign(api, { play: play, kept: kept, describe: describe });

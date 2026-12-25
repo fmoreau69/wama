@@ -301,12 +301,13 @@
         var tabbed = cleanTabs(stored.tabs, known, composed, lone);
         var layout = { nests: composed, tabs: tabbed };
         function panel(id) { return leafOf(composed, tabbed, id); }
-        var pinned = {};
-        var edges = edgeNodes(stored.docked, function (id) {
+        var pinned = {}, docked = homeDocks(stored, slots);
+        function pin(id) {
             if (!known[id]) return null;
             pinned[id] = true;
             return panel(panelOf(layout, id));
-        }, keep);
+        }
+        var edges = edgeNodes(docked, pin, keep), sides = sideNodes(docked, pin, keep);
         var inZone = { centre: [], panel: [], left: [] }, columns = {};
         Object.keys(SIDE_ZONES).forEach(function (zone) { columns[zone] = panelColumns(stored, COLUMNS, zone); });
         slots.forEach(function (s) {
@@ -320,10 +321,10 @@
         Object.keys(SIDE_ZONES).forEach(function (zone) {
             if (zone === 'panel' || has[zone]) zones[zone] = prune(fromPanel(inZone[zone], panel, columns[zone]), keep);
         });
-        return { frozen: !!stored.frozen, zones: zones, edges: edges, away: [] };
+        return { frozen: !!stored.frozen, zones: zones, edges: edges, sides: sides, away: [] };
     }
 
-    /** L'inverse : une description (`{frozen, zones, edges}`) remise au FORMAT GARDÉ, pour un moteur
+    /** L'inverse : une description (`{frozen, zones, edges, sides}`) remise au FORMAT GARDÉ, pour un moteur
      *  qui pense en arbre. `sizeOf(id)` → `{w, h}` : la largeur relative et la hauteur en rangées
      *  de chaque brique (celles que le moteur mesure) ; `previous`, la disposition gardée d'avant
      *  — une brique hors des zones (épinglée, garée) y garde sa place. Les colonnes se partagent
@@ -416,10 +417,19 @@
                 return heads;
             });
         });
+        var covering = [];                  // ce que les volets portent en onglets
+        Object.keys(desc.sides || {}).forEach(function (id) {
+            docked[id] = [desc.sides[id].map(function (n) {
+                n = normalize(n);
+                group(n);
+                covering.push(n);
+                return headOf(n);
+            })];
+        });
         // Ce qui n'est plus dans la disposition : épinglé (sa place d'avant reste la sienne),
         // dans une autre fenêtre, ou RETIRÉ.
         var present = {};
-        [zones.centre].concat(sides.map(function (zone) { return zones[zone]; }), EDGES.map(function (e) { return desc.edges && desc.edges[e]; }))
+        [zones.centre].concat(sides.map(function (zone) { return zones[zone]; }), EDGES.map(function (e) { return desc.edges && desc.edges[e]; }), covering)
             .forEach(function (n) { bricksOf(n).forEach(function (id) { present[id] = true; }); });
         var away = desc.away || [], removed = [];
         var before = previous.slots || {};
@@ -465,10 +475,42 @@
         return out;
     }
 
+    /** Ce que chaque VOLET porte en ONGLETS à côté du sien (2026-12-25, `docked` au nom d'un volet), dans
+     *  l'ordre : `{volet: [nœud, …]}`. Une liste, pas un nœud `tabs` : un panneau peut être lui-même un groupe
+     *  d'onglets, et les deux se confondraient. */
+    function sideNodes(docked, leafOf, keep) {
+        var out = {};
+        Object.keys(SIDE_PANELS).forEach(function (id) {
+            var kept = [].concat.apply([], (docked || {})[id] || []).map(leafOf).filter(Boolean)
+                .map(function (node) { return prune(node, keep); }).filter(Boolean);
+            if (kept.length) out[id] = kept;
+        });
+        return out;
+    }
+    /** Les bords de la disposition `layout`, où chaque emplacement que la page déclare en onglet d'un volet
+     *  (`slot.dock`, la palette) est à cette place de DÉPART tant que la disposition n'en dit rien — ni place,
+     *  ni bord, ni composition, ni onglet. Pure. */
+    function homeDocks(layout, slots) {
+        var docked = layout.docked || {}, said = {};
+        [].concat(Object.keys(layout.slots || {}),
+                  [].concat.apply([], Object.keys(layout.nests || {}).map(function (head) {
+                      return nestIds(nestRoot(layout.nests[head]));
+                  })),
+                  [].concat.apply([], Object.keys(layout.tabs || {}).map(function (key) {
+                      return (layout.tabs[key] || {}).ids || [];
+                  })),
+                  [].concat.apply([], Object.keys(docked).map(function (edge) { return [].concat.apply([], docked[edge]); }))
+        ).forEach(function (id) { said[id] = true; });
+        return slots.reduce(function (out, slot) {
+            return slot.dock && !said[slot.id] ? Docks.put(out, slot.id, slot.dock) : out;
+        }, docked);
+    }
+
     /** L'ÉPINGLAGE en LIGNES (2026-10-27, Fabien : un petit élément « se placerait à côté, collé
      *  au transport ») : `{bord: [[panneau, …], …]}` — en haut et en bas des lignes de panneaux
-     *  côte à côte, à gauche et à droite des colonnes (`surfaces._clean_docked`). Chaque fonction
-     *  rend un NOUVEL objet. Pures (testées en V8). */
+     *  côte à côte, à gauche et à droite des colonnes (`surfaces._clean_docked`) ; au nom d'un VOLET
+     *  (`SIDE_PANELS`, 2026-12-25), une seule ligne : ses onglets. Chaque fonction rend un NOUVEL objet.
+     *  Pures (testées en V8). */
     var Docks = {
         /** Le bord d'un panneau, '' s'il n'est pas épinglé. */
         edgeOf: function (docked, key) {
@@ -508,7 +550,9 @@
                 var at = rows[i].indexOf(beside);
                 if (at >= 0) { rows[i].splice(before ? at : at + 1, 0, key); return out; }
             }
-            if (edge === 'bottom' || edge === 'right') rows.push([key]); else rows.unshift([key]);
+            if (SIDE_PANELS[edge] && rows.length) rows[0].push(key);
+            else if (edge === 'bottom' || edge === 'right') rows.push([key]);
+            else rows.unshift([key]);
             return out;
         },
         /** `edge` est-il un des quatre bords ? (Un côté où imbriquer se dit des mêmes mots.) */
@@ -538,7 +582,8 @@
         ['', 'fa-arrows-up-down', 'Dans la page — défile avec elle'],
     ];
     var EDGE_SAID = { top: 'Épinglé en haut de la fenêtre', bottom: 'Épinglé en bas de la fenêtre',
-                      left: 'Épinglé à gauche', right: 'Épinglé à droite' };
+                      left: 'Épinglé à gauche', right: 'Épinglé à droite',
+                      left_panel: 'En onglet du volet gauche', right_panel: 'En onglet du volet droit' };
     /** Une colonne (gauche, droite) n'a pas sa place sur une fenêtre de téléphone. */
     function isSide(edge) { return edge === 'left' || edge === 'right'; }
 
@@ -573,6 +618,9 @@
      *    view()                  `{top, bottom}` : ce qui se voit de la page entre l'en-tête et le pied, un
      *                            volet en bande compris — facultatif, le cadre à défaut ;
      *    pinSide(id, edge)       épingler un VOLET (`SIDE_PANELS`) à un autre bord — facultatif ;
+     *    sideEl(id)              l'élément du volet `id`, dont le titre (`[data-wama-panel-head]`) reçoit
+     *                            des panneaux en onglets — facultatif ; `fronted()`, son onglet ouvert a changé ;
+     *    showTab(ids)            ouvrir l'onglet que forment ces briques (un glisser s'y attarde) ;
      *    homeOf(key)             le rectangle d'où part une PART qu'on tire (son onglet, son titre) :
      *                            relâchée là, elle reste — facultatif ;
      *    lets(key, geste), mayPin(key)   ce que le panneau permet (`allows` ; s'épingler) — facultatifs ;
@@ -582,8 +630,9 @@
      *    reopen(key, px)         une bande qu'on retaille à `px` rouvre le panneau REPLIÉ qui la commande
      *                            (`folds`) ; faux s'il reste replié (trop bas) — facultatif ;
      *    resized()               les bords ont changé de taille.
-     *  Rend `{frame, regions, apply, release, releaseAll, docked(key), places(), forget(key),
-     *  pin(docked), resize(key, cases), menu(key, btn), allowed(edge), said(edge), margins, startDrop,
+     *  Rend `{frame, regions, covers, apply, release, releaseAll, docked(key), places(), forget(key),
+     *  pin(docked), dock(key, bord, à côté de?, avant?), showSide(volet, key), sideOf(key), resize(key, cases),
+     *  menu(key, btn), allowed(edge), said(edge), margins, startDrop,
      *  moveDrop, endDrop, dragIn, dragPanel, dragSide, sideMenu, place, dropping}`. */
     function edges(host) {
         var layout = host.layout;
@@ -611,6 +660,82 @@
             regions[edge] = region;
         });
         host.frameHost.appendChild(frame);
+        // Les VOLETS reçoivent des panneaux EN ONGLETS (2026-12-25, accord de Fabien : la palette « en onglet
+        // avec l'explorateur ») : `docked` au nom d'un volet. Leur région est DANS le volet, sous son titre,
+        // où une barre d'onglets commence par le volet lui-même. Hors du cadre et de ses quatre bords : rien
+        // ne s'écarte pour eux. Le volet couvert garde sa mise en page dessous (la feuille le rend invisible) :
+        // ses sections, mesurées à zéro, y perdraient leur hauteur.
+        var covers = {};
+        Object.keys(SIDE_PANELS).forEach(function (id) {
+            var el = host.sideEl ? host.sideEl(id) : null, head = el && el.querySelector('[data-wama-panel-head]');
+            if (!head) return;
+            var region = document.createElement('div'), bar = document.createElement('div');
+            region.className = 'wama-side-region';
+            region.dataset.edge = id;
+            region.hidden = true;
+            head.parentNode.insertBefore(region, head.nextSibling);
+            bar.className = 'wama-brick-tabbar wama-side-tabs';
+            bar.setAttribute('role', 'tablist');
+            covers[id] = { el: el, head: head, region: region, bar: bar,
+                           name: (head.querySelector('h5') || head).textContent.trim() };
+            bar.addEventListener('click', function (ev) {
+                var tab = ev.target.closest('[data-side-tab]');
+                if (tab) showSide(id, tab.dataset.sideTab);
+            });
+            head.insertBefore(bar, head.firstChild);
+        });
+        /** Les panneaux en onglets du volet `id`, ceux qui ont quelque chose à montrer, dans l'ordre. */
+        function tabsIn(id) {
+            return Array.prototype.map.call(covers[id].region.children, function (el) { return el.dataset.panel; })
+                .filter(host.shownOf);
+        }
+        /** Celui qu'il montre ; '' : le volet lui-même — le choix gardé (`side_panels`, `front`) n'a plus rien
+         *  à montrer (la palette, disposition figée), ou il n'y en a pas. */
+        function frontIn(id) {
+            var said = ((layout.side_panels || {})[id] || {}).front, key = said ? host.keyOf(said) : '';
+            return key && tabsIn(id).indexOf(key) >= 0 ? key : '';
+        }
+        function paintSide(id) {
+            var c = covers[id], keys = tabsIn(id), front = frontIn(id), tabs = keys.length ? [''].concat(keys) : [];
+            c.el.classList.toggle('is-covered', !!front);
+            c.region.hidden = !front;
+            var below = c.head.offsetTop + c.head.offsetHeight;
+            c.region.style.top = below + 'px';
+            Array.prototype.forEach.call(c.region.children, function (el) {
+                el.classList.toggle('is-front', el.dataset.panel === front);
+            });
+            c.head.classList.toggle('has-tabs', !!tabs.length);
+            while (c.bar.children.length > tabs.length) c.bar.removeChild(c.bar.lastChild);
+            tabs.forEach(function (key, i) {
+                var tab = c.bar.children[i];
+                if (!tab) {
+                    tab = c.bar.appendChild(document.createElement('button'));
+                    tab.type = 'button';
+                    tab.className = 'wama-brick-tab';
+                    tab.setAttribute('role', 'tab');
+                }
+                tab.dataset.sideTab = key || id;
+                tab.textContent = key ? host.labelOf(key) : c.name;
+                tab.classList.toggle('is-active', key === front);
+                tab.setAttribute('aria-selected', key === front ? 'true' : 'false');
+            });
+        }
+        /** Le volet `id` montre son onglet `key` (le nom du volet : lui-même) — une LECTURE, comme l'onglet
+         *  ouvert d'un groupe : figée aussi. Vrai s'il a changé. */
+        function showSide(id, key) {
+            if (!covers[id]) return false;
+            if (key === id) key = '';
+            if (key === frontIn(id) || (key && tabsIn(id).indexOf(key) < 0)) return false;
+            frontSidePanel(layout, id, key);
+            paintSide(id);
+            if (host.fronted) host.fronted();
+            return true;
+        }
+        /** Le volet dont le panneau `key` est un onglet, '' sinon. */
+        function sideOf(key) {
+            var edge = Docks.edgeOf(layout.docked, key);
+            return covers[edge] ? edge : '';
+        }
         // La page s'écarte de ce que chaque bord occupe — relu quand une région change de taille
         // (une bande plafonnée à la hauteur de la fenêtre, une colonne bornée par sa largeur).
         if (global.ResizeObserver) {
@@ -619,7 +744,7 @@
         }
 
         function clear(el) {
-            el.classList.remove('is-docked', 'is-fit');
+            el.classList.remove('is-docked', 'is-fit', 'is-front');
             choices.forEach(function (c) { if (c[0]) el.classList.remove('is-docked-' + c[0]); });
             el.style.removeProperty('--wama-fit-width');
             delete el.dataset.docked;
@@ -661,14 +786,15 @@
                 host.panels().forEach(function (key) {
                     var el = host.elementOf(key);
                     var edge = Docks.edgeOf(layout.docked, key);
-                    if (narrow && isSide(edge)) edge = '';
+                    if (narrow && (isSide(edge) || SIDE_PANELS[edge])) edge = '';
+                    if (SIDE_PANELS[edge] && !covers[edge]) edge = '';      // cette page n'a pas ce volet
                     if (!edge) { release(key, el); return; }
                     if (!places[key]) {
                         var place = host.lift(key);
                         if (place) places[key] = place;
                     }
                     if (!places[key]) return;   // hors de toute zone : rien à épingler
-                    var fit = isSide(edge) ? '' : fitWidthOf(key);
+                    var fit = isSide(edge) || SIDE_PANELS[edge] ? '' : fitWidthOf(key);
                     el.classList.toggle('is-fit', !!fit);
                     if (fit) el.style.setProperty('--wama-fit-width', fit);
                     else el.style.removeProperty('--wama-fit-width');
@@ -709,7 +835,19 @@
                     while (region.firstChild) region.removeChild(region.firstChild);
                     rows.forEach(function (row) { region.appendChild(row); });
                 });
+                Object.keys(covers).forEach(function (id) {
+                    var region = covers[id].region;
+                    var wanted = [].concat.apply([], layout.docked[id] || [])
+                        .filter(function (key) { return placed[key] === id; }).map(host.elementOf);
+                    // Déjà rangés ainsi : les déplacer leur ferait perdre où ils défilent.
+                    if (wanted.length === region.children.length
+                        && wanted.every(function (el, i) { return region.children[i] === el; })) return;
+                    while (region.firstChild) region.removeChild(region.firstChild);
+                    wanted.forEach(function (el) { region.appendChild(el); });
+                });
             });
+            settleFronts(layout, host.keyOf);
+            Object.keys(covers).forEach(paintSide);
             margins();
             host.resized();
         }
@@ -790,6 +928,7 @@
 
         /** Un bord que la page offre, là où elle est (une colonne : pas sur un téléphone). */
         function allowed(edge) {
+            if (SIDE_PANELS[edge]) return !!covers[edge] && host.wide();
             return choices.some(function (c) { return c[0] === edge; }) && !(isSide(edge) && !host.wide());
         }
         /** Le panneau change de bord : `docked` est la disposition des bords d'après. */
@@ -797,6 +936,12 @@
             layout.docked = docked;
             apply();
             host.pinned();
+        }
+        /** Le panneau `key` épinglé au bord `edge`, à côté de `beside` ; en onglet d'un volet, il passe au
+         *  premier plan, comme tout ce qu'on superpose. */
+        function dock(key, edge, beside, before) {
+            if (SIDE_PANELS[edge]) frontSidePanel(layout, edge, key);
+            pin(Docks.put(layout.docked, key, edge, beside, before));
         }
         /** Le menu de l'épingle d'un titre : un bord, la page, une autre fenêtre, ou À CÔTÉ d'un
          *  panneau déjà épinglé (2026-10-27) — dans sa ligne, une bande en haut ou en bas, sa
@@ -813,6 +958,11 @@
                     },
                 };
             });
+            // En ONGLET d'un volet (2026-12-25), à côté de ce qu'il montre.
+            Object.keys(covers).forEach(function (id) {
+                entries.push({ icone: 'fas ' + (current === id ? 'fa-check' : 'fa-folder'), libelle: EDGE_SAID[id],
+                               desactive: current === id || narrow, agir: function () { dock(key, id); } });
+            });
             // Dans une AUTRE FENÊTRE (2026-10-28) — un second écran ; pas sur un téléphone.
             entries.push({
                 icone: 'fas fa-up-right-from-square', libelle: 'Dans une autre fenêtre',
@@ -820,7 +970,7 @@
             });
             host.panels().forEach(function (other) {
                 var edge = Docks.edgeOf(layout.docked, other);
-                if (other === key || !edge || !host.shownOf(other) || (narrow && isSide(edge))) return;
+                if (other === key || !edge || SIDE_PANELS[edge] || !host.shownOf(other) || (narrow && isSide(edge))) return;
                 entries.push({
                     icone: 'fas fa-table-columns',
                     libelle: (isSide(edge) ? 'Dans la colonne de « ' : 'À côté de « ') + host.labelOf(other) + ' »',
@@ -854,7 +1004,9 @@
         //     la même grammaire, la bande extérieure de sa ligne posant À CÔTÉ ; côte à côte,
         //     chacune garde sa largeur s'il y a la place à côté (`host.room`), sinon elles la
         //     partagent, et sous la taille minimale d'une brique le côté n'est pas offert ;
-        //   • dans le vide de la page, POSER (le moteur, le magnétisme).
+        //   • sur le TITRE d'un VOLET, SUPERPOSER à lui en onglet (2026-12-25) ;
+        //   • dans le vide de la page, POSER (le moteur, le magnétisme) ;
+        //   • ATTARDÉ sur un onglet qui n'est pas ouvert, il l'OUVRE, et vise ce qu'il porte (`lingerOn`).
         // Les zones de bord ont été retirées puis RÉTABLIES le 2026-12-21 (Fabien : « il faut garder
         // les zones et les afficher comme c'était déjà le cas ») — le cadre est la zone centrale,
         // bornée par l'en-tête, le pied et les volets : y placer un panneau, c'est déjà l'imbriquer
@@ -896,7 +1048,36 @@
         /** Le bord `edge` s'offre-t-il à ce qu'on glisse — un bord de la page, une brique qui s'épingle ? */
         function offered(edge) { return allowed(edge) && (!dropping || dropping.pins); }
         function pointIn(r, x, y) { return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; }
-        /** Ce qu'un lâcher ferait en (x, y) : `{kind: 'edge' | 'tabs' | 'nest' | 'seam' | 'beside'
+        /** Superposer à un VOLET : l'onglet visé de son titre, avant ou après lui ; ailleurs sur le titre, après
+         *  le dernier. Son propre onglet reste le premier. */
+        function sideTarget(x, y, key, f) {
+            var id = !dropping.pins ? '' : Object.keys(covers).filter(function (one) {
+                var r = covers[one].head.getBoundingClientRect();
+                return r.width > 0 && pointIn(r, x, y);
+            })[0];
+            if (!id) return null;
+            var c = covers[id], keys = tabsIn(id).filter(function (k) { return k !== key; });
+            var tab = Array.prototype.filter.call(c.bar.children, function (one) {
+                return pointIn(one.getBoundingClientRect(), x, y);
+            })[0];
+            var aimed = tab ? tab.dataset.sideTab : '', r = (tab || c.bar.lastElementChild || c.head.querySelector('h5') || c.head).getBoundingClientRect();
+            if (aimed === key || (sideOf(key) === id && !keys.length)) return { kind: 'stay', said: dropping.label || host.labelOf(key) };
+            var before = !!tab && aimed !== id && x < r.left + r.width / 2, head = c.head.getBoundingClientRect();
+            return { kind: 'over', edge: id, line: true,
+                     other: aimed === id ? keys[0] || '' : aimed || keys[keys.length - 1] || '',
+                     before: before || aimed === id,
+                     rect: { left: (before ? r.left : r.right) - f.left - TAB_LINE / 2, top: head.top - f.top,
+                             width: TAB_LINE, height: head.height },
+                     said: 'Superposer à « ' + (aimed && aimed !== id ? host.labelOf(aimed) : c.name) + ' » (onglets)' };
+        }
+        /** Le panneau que montre, sous le pointeur, un volet couvert. */
+        function coverAt(x, y) {
+            var id = Object.keys(covers).filter(function (one) {
+                return !covers[one].region.hidden && pointIn(covers[one].region.getBoundingClientRect(), x, y);
+            })[0];
+            return id ? frontIn(id) : '';
+        }
+        /** Ce qu'un lâcher ferait en (x, y) : `{kind: 'edge' | 'tabs' | 'over' | 'nest' | 'seam' | 'beside'
          *  | 'stay', …, rect, said}`, ou null (dans la page). Les rectangles sont relatifs au cadre.
          *  Dans un VOLET (`host.reaches`), la même grammaire que dans la page (Fabien, 2026-12-23 : « une
          *  règle universelle dépendant de la largeur de la brique ») ; il n'a pas de bord où épingler.
@@ -904,13 +1085,14 @@
          *  brique de la page, la zone d'un bord. */
         function dropTarget(x, y, key) {
             var f = frame.getBoundingClientRect();
-            var framed = pointIn(f, x, y);
-            if (!framed && !(host.reaches && host.reaches(x, y))) return null;
+            var framed = pointIn(f, x, y), cover = coverAt(x, y), side = sideTarget(x, y, key, f);
+            if (!framed && !cover && !side && !(host.reaches && host.reaches(x, y))) return null;
             // Une PART relâchée là d'où on l'a tirée — son onglet, son titre — reste où elle est
             // (2026-12-22) : un titre à peine bougé ne la sort pas de son panneau.
             if (dropping.home && pointIn(dropping.home, x, y)) {
                 return { kind: 'stay', said: dropping.label || host.labelOf(key) };
             }
+            if (side) return side;
             var dist = framed ? { top: y - f.top, bottom: f.bottom - y, left: x - f.left, right: f.right - x }
                 : { top: Infinity, bottom: Infinity, left: Infinity, right: Infinity };
             var near = '';
@@ -918,6 +1100,12 @@
                 if (offered(edge) && dist[edge] <= EDGE_ZONE && (!near || dist[edge] < dist[near])) near = edge;
             });
             if (near && dist[near] <= EDGE_FIRST) return edgeTarget(near);
+            // Le panneau que montre un volet couvert : ses briques, aux mêmes gestes ; rien de ce qu'il couvre.
+            if (cover) {
+                var over = cover === key && dropping.fromDock ? null : titleUnder(x, y, key, cover);
+                return (over ? tabsTarget(over, x, y, f) : cover === key && dropping.fromDock ? null : sectionTarget(x, y, f, dist, cover))
+                    || { kind: 'stay', said: dropping.label || host.labelOf(key) };
+            }
             // Le TITRE (l'onglet) sous le pointeur, épinglé ou dans la page : c'est lui qui superpose.
             var title = titleUnder(x, y, key);
             var items = frame.querySelectorAll('.wama-dock-row > [data-panel]');
@@ -987,7 +1175,7 @@
         function levelsOf(s, side, dist) {
             var out = [];
             if (!s.docked && offered(side) && dist[side] <= EDGE_ZONE) out.push({ frame: true });
-            if (s.docked && dropping.pins && isSide(s.docked) !== isSide(side)
+            if (s.docked && !SIDE_PANELS[s.docked] && dropping.pins && isSide(s.docked) !== isSide(side)
                 && (s.levels || {}).outer && s.levels.outer[side]) {
                 out.push({ beside: true });
             }
@@ -1151,16 +1339,17 @@
         }
         /** Le TITRE (l'onglet) d'un panneau sous le pointeur — de la page ou épinglé (2026-10-28 pour
          *  la page ; tout panneau depuis le 2026-12-21). Le titre et non le corps : le moteur écarte
-         *  le panneau qu'on survole, son corps se déroberait sous le pointeur. */
-        function titleUnder(x, y, key) {
-            var live = host.titles(key);
+         *  le panneau qu'on survole, son corps se déroberait sous le pointeur. `only` : ceux de ce panneau. */
+        function titleUnder(x, y, key, only) {
+            var mine = function (t) { return !only || t.key === only; };
+            var live = host.titles(key).filter(mine);
             // Un titre EN CHEMIN n'est pas une cible : le moteur fait glisser les panneaux qu'on survole, et
             // celui qui passe sous le pointeur prenait la place de la brique visée (2026-12-23).
             for (var i = 0; i < live.length; i++) if (pointIn(live[i].rect, x, y) && !inMotion(live[i].head)) return live[i];
             // …ou là où le titre ÉTAIT au début du geste (`dropping.titles`) : c'est là que
             // l'utilisateur vise, et le moteur a pu écarter le panneau entre-temps. Le repère se
             // dessine sur le titre RÉEL.
-            var then = (dropping && dropping.titles) || [];
+            var then = ((dropping && dropping.titles) || []).filter(mine);
             for (var j = 0; j < then.length; j++) {
                 if (pointIn(then[j].rect, x, y)) {
                     return Object.assign({}, then[j], { seen: then[j].rect, rect: then[j].head.getBoundingClientRect() });
@@ -1181,8 +1370,10 @@
             dropHint.classList.toggle('is-line', !!(t && (t.kind === 'tabs' || t.line)));
             var f = frame.getBoundingClientRect();
             if (t && t.rect) {
-                // Une brique plus haute que l'écran : le repère ne passe ni sous l'en-tête ni sous le pied.
-                var area = seenArea(), least = area.top - f.top, most = area.bottom - f.top;
+                // Une brique plus haute que l'écran : le repère ne passe ni sous l'en-tête ni sous le pied. (Le
+                // titre d'un volet est à la hauteur de l'en-tête, à côté de lui.)
+                var area = t.kind === 'over' ? { top: -Infinity, bottom: Infinity } : seenArea();
+                var least = area.top - f.top, most = area.bottom - f.top;
                 var from = Math.max(least, Math.min(t.rect.top, most)), to = Math.min(most, t.rect.top + t.rect.height);
                 dropHint.style.left = t.rect.left + 'px';
                 dropHint.style.top = from + 'px';
@@ -1239,8 +1430,44 @@
             if (t && dropping.fromDock) t.said = 'Remettre dans la page, ici';
             return t;
         }
+        // ms : un glisser qui s'attarde sur un onglet fermé l'ouvre.
+        var TAB_OPENS = 600;
+        /** L'onglet FERMÉ sous le pointeur, et ce qui l'ouvre : `{el, open}` — celui d'un volet, ou d'un groupe.
+         *  Le volet d'où le moteur tire le panneau ne se couvre pas : il masquerait ce qu'on tient. */
+        function closedTabUnder(x, y) {
+            var found = null;
+            Object.keys(covers).forEach(function (id) {
+                if (!dropping.led && !dropping.fromDock && covers[id].el.contains(host.elementOf(dropping.key))) return;
+                Array.prototype.forEach.call(covers[id].bar.children, function (tab) {
+                    if (tab.classList.contains('is-active') || !pointIn(tab.getBoundingClientRect(), x, y)) return;
+                    found = { el: tab, open: function () { return showSide(id, tab.dataset.sideTab); } };
+                });
+            });
+            var title = found || !host.showTab ? null : titleUnder(x, y, dropping.key, coverAt(x, y));
+            if (title && title.tabIds && !title.head.classList.contains('is-active')) {
+                found = { el: title.head, open: function () { return host.showTab(title.tabIds); } };
+            }
+            return found;
+        }
+        /** Un glisser S'ATTARDE sur un onglet fermé (2026-12-25, accord de Fabien) : il l'ouvre, et ce qu'il
+         *  montre devient une cible. Une seule règle pour tous les onglets, à la souris comme au clavier. */
+        function lingerOn(x, y) {
+            var tab = closedTabUnder(x, y), was = dropping.linger;
+            if (was && tab && was.el === tab.el) return;
+            if (was) clearTimeout(was.timer);
+            dropping.linger = tab;
+            if (!tab) return;
+            tab.timer = setTimeout(function () {
+                if (!dropping || dropping.linger !== tab || !tab.open()) return;
+                dropping.lock = null;
+                readTargets();
+                moveDrop(dropping.at.x, dropping.at.y);
+            }, TAB_OPENS);
+        }
         function moveDrop(x, y) {
             if (!dropping) return;
+            dropping.at = { x: x, y: y };
+            lingerOn(x, y);
             var t = dropTarget(x, y, dropping.key), lock = dropping.lock;
             if (t && t.page) {
                 // La place de la cible au moment où on la SAISIT : le groupe s'y posera, pas là où le
@@ -1255,7 +1482,11 @@
             dropping.target = t || cellUnder(x, y);
             showDrop(x, y);
         }
-        function cancelDrop() { dropping = null; frame.classList.remove('is-dropping'); }
+        function cancelDrop() {
+            if (dropping && dropping.linger) clearTimeout(dropping.linger.timer);
+            dropping = null;
+            frame.classList.remove('is-dropping');
+        }
         // ÉCHAP pendant un glisser que mène le moteur : il remet le panneau à sa place, mais annonce le même
         // `dragstop` qu'un lâcher — sans ceci, la cible visée était jouée quand même (2026-12-24).
         global.addEventListener('keydown', function (e) {
@@ -1276,6 +1507,7 @@
             else if (t.kind === 'nest') host.nest(t.other, d.key, t.place, t.target, t.side);
             else if (t.kind === 'seam') host.insert(d.key, t.plan);
             else if (t.kind === 'beside') pin(Docks.put(layout.docked, d.key, t.edge, t.other, t.before));
+            else if (t.kind === 'over') dock(d.key, t.edge, t.other || undefined, t.before);
             else pin(Docks.put(layout.docked, d.key, t.edge));
         }
         // ── Un glisser venu de la PALETTE (2026-12-05) : la brique n'est pas encore sur la page, le
@@ -1411,13 +1643,23 @@
          *  points qui y mènent ; `near`, le panneau où elle est ; `edge`, un bord de la page. */
         function aims() {
             var f = frame.getBoundingClientRect(), area = seenArea(), found = {}, key = dropping.key;
-            function probe(x, y, near, empty) {
-                if (y < area.top || y > area.bottom) return;
+            function probe(x, y, near, empty, over) {
+                if (!over && (y < area.top || y > area.bottom)) return;
                 var t = dropTarget(x, y, key) || (empty ? cellUnder(x, y) : null);
                 if (!t || t.kind === 'stay' || t.kind === 'edge') return;
                 var r = t.rect, id = [t.kind, t.said].concat(r ? [r.left, r.top, r.width, r.height].map(Math.round) : []).join('|');
                 (found[id] = found[id] || []).push({ x: x, y: y, near: near });
             }
+            // Le titre de chaque volet : ses onglets, ou lui seul.
+            Object.keys(covers).forEach(function (id) {
+                var c = covers[id];
+                (c.bar.children.length ? Array.prototype.slice.call(c.bar.children) : [c.head]).forEach(function (one) {
+                    var r = one.getBoundingClientRect(), own = one.dataset.sideTab;
+                    if (r.width) [0.25, 0.75].forEach(function (part) {
+                        probe(r.left + part * r.width, r.top + r.height / 2, own && own !== id ? own : '', false, true);
+                    });
+                });
+            });
             dropping.titles.forEach(function (t) {
                 var count = (t.levels || []).length || 1;
                 for (var level = 0; level < count; level++) {
@@ -1525,16 +1767,17 @@
                 return true;
             } });
         }
-        // Un panneau ÉPINGLÉ : par son titre (ni ses boutons ni ses champs), au geste commun.
-        if (global.WamaGestures) {
-            global.WamaGestures.track(frame, {
+        // Un panneau ÉPINGLÉ : par son titre (ni ses boutons ni ses champs), au geste commun — au bord de la
+        // page, ou sous le titre d'un volet.
+        if (global.WamaGestures) [frame].concat(Object.keys(covers).map(function (id) { return covers[id].region; })).forEach(function (zone) {
+            global.WamaGestures.track(zone, {
                 touchAction: false, threshold: 6,
                 start: function (ev) {
                     if (!may(layout, 'move') || ev.target.closest('button, select, input, textarea, a')) return false;
                     var head = ev.target.closest('.wama-brick-head');
                     // (Le titre d'une brique FILLE la sort de sa composition : le geste du moteur.)
                     if (head && head.classList.contains('is-member')) return false;
-                    var el = head && head.closest('.wama-dock-row > [data-panel]');
+                    var el = head && head.closest('.wama-dock-row > [data-panel], .wama-side-region > [data-panel]');
                     return el ? { el: el } : false;
                 },
                 move: function (ev, c) {
@@ -1547,10 +1790,11 @@
                     if (how.moved) endDrop();
                 },
             });
-        }
+        });
 
         return {
-            frame: frame, regions: regions, apply: apply, release: release, releaseAll: releaseAll,
+            frame: frame, regions: regions, covers: covers, apply: apply, release: release, releaseAll: releaseAll,
+            dock: dock, showSide: showSide, sideOf: sideOf,
             margins: margins, pin: pin, resize: resize, menu: menu, allowed: allowed,
             startDrop: startDrop, moveDrop: moveDrop, endDrop: endDrop, dragIn: dragIn, dragPanel: dragPanel,
             dragSide: dragSide, sideMenu: sideMenu, place: place,
@@ -2748,7 +2992,8 @@
      *  le moteur sans écran (`wama-layout-headless.js`, l'assistant) joue les mêmes. `host` :
      *  `{layout, nesting, tabbing (les deux briques ci-dessus), keyOf(id) — le panneau de la brique,
      *  null si la page ne la porte pas —, canArrange(key), folds (`WamaLayout.folds`), refolded(ids) —
-     *  ces briques viennent de se replier ou de se déplier —, mayFold(id), facultatif}`. Chacun rend vrai
+     *  ces briques viennent de se replier ou de se déplier —, showSide(volet, key) — le volet montre cet
+     *  onglet, '' lui-même ; vrai s'il a changé —, mayFold(id), facultatif}`. Chacun rend vrai
      *  s'il a eu lieu. */
     function arranging(host) {
         var layout = host.layout, nesting = host.nesting, tabbing = host.tabbing;
@@ -2812,7 +3057,14 @@
              *  lâcher d'un onglet sur la barre d'où il vient. */
             reorderTab: function (id, index) { return canArrange(keyOf([].concat(id)[0])) && tabbing.reorder(id, index); },
             /** L'onglet `id` au premier plan de son groupe — figée aussi : c'est une lecture. */
-            showTab: function (id) { return !!keyOf([].concat(id)[0]) && tabbing.show(id); },
+            showTab: function (id) {
+                // Dans son groupe, et dans le VOLET dont son panneau est un onglet (2026-12-25) ; le nom d'un
+                // volet : le volet lui-même.
+                var one = [].concat(id)[0], key = SIDE_PANELS[one] ? '' : keyOf(one);
+                if (SIDE_PANELS[one]) return host.showSide(one, '');
+                var opened = !!key && tabbing.show(id), side = key && Docks.edgeOf(layout.docked, key);
+                return (!!SIDE_PANELS[side] && host.showSide(side, key)) || opened;
+            },
             /** REPLIER la brique `id` à son titre (le chevron) — une LISTE : toutes, leurs titres restant
              *  visibles (« il faut toujours laisser les onglets de ses filles repliées visibles », Fabien,
              *  2026-12-22). Une lecture, comme l'onglet ouvert : figée aussi, là où la page le permet. */
@@ -2870,14 +3122,29 @@
     function sidePanelEdge(layout, id) {
         return ((layout.side_panels || {})[id] || {}).edge || SIDE_PANELS[id];
     }
-    /** Écrit ce que le compte garde du volet `id` (`{width?, height?, edge?}`) : sans rien de vide, ni son
-     *  bord à lui. */
+    /** Écrit ce que le compte garde du volet `id` (`{width?, height?, edge?, front?}`) : sans rien de vide, ni
+     *  son bord à lui. */
     function keepSidePanel(layout, id, said) {
         var out = {};
-        ['width', 'height', 'edge'].forEach(function (k) { if (said[k] && said[k] !== SIDE_PANELS[id]) out[k] = said[k]; });
+        ['width', 'height', 'edge', 'front'].forEach(function (k) { if (said[k] && said[k] !== SIDE_PANELS[id]) out[k] = said[k]; });
         layout.side_panels = Object.assign({}, layout.side_panels);
         if (Object.keys(out).length) layout.side_panels[id] = out;
         else delete layout.side_panels[id];
+    }
+    /** Le volet `id` montre, parmi ses onglets, celui de la brique `brick` ('' : lui-même). Écrit
+     *  `layout.side_panels` ; vrai s'il a changé. */
+    function frontSidePanel(layout, id, brick) {
+        var was = (layout.side_panels || {})[id] || {};
+        if ((was.front || '') === (brick || '')) return false;
+        keepSidePanel(layout, id, Object.assign({}, was, { front: brick || '' }));
+        return true;
+    }
+    /** Un volet oublie l'onglet qu'il montrait quand son panneau l'a quitté. */
+    function settleFronts(layout, keyOf) {
+        Object.keys(layout.side_panels || {}).forEach(function (id) {
+            var front = layout.side_panels[id].front, key = front && keyOf(front);
+            if (front && Docks.edgeOf(layout.docked, key || front) !== id) frontSidePanel(layout, id, '');
+        });
     }
     /** RETAILLER le volet `id` : `how.w` px à gauche ou à droite, `how.h` px en haut ou en bas, ou la taille
      *  de la page (`h: 'content'` — ce qu'une brique appelle « suivre son contenu » —, 0). Écrit
@@ -3297,12 +3564,14 @@
      *                                      panneau ou un onglet, par sa tête ; à une brique d'une
      *                                      composition, dedans ; à une part, une LISTE (2026-12-23) ;
      *    showTab(id)                       l'onglet qui porte `id` au premier plan ; ici comme dessous, une
-     *                                      LISTE désigne l'onglet que ces briques forment ;
+     *                                      LISTE désigne l'onglet que ces briques forment ; en onglet d'un
+     *                                      volet aussi, et le nom d'un volet le montre lui-même (2026-12-25) ;
      *    reorderTab(id, index)             l'onglet qui porte `id` à la place `index` de son groupe ;
      *    leaveTab(id)                      sortir de son groupe l'onglet qui porte `id`, ENTIER —
      *                                      avec sa composition (2026-12-22) ;
      *    pin(id, bord, à côté de?, avant?) épingler à un bord ('' : revenir dans la page) — un volet aussi
-     *                                      (2026-12-24 ; '' : son bord à lui) ;
+     *                                      (2026-12-24 ; '' : son bord à lui). Le bord `left_panel` ou
+     *                                      `right_panel` : en onglet de ce volet (2026-12-25) ;
      *    collapse(id) / expand(id)         replier la brique à son titre, la déplier (2026-12-23) ;
      *                                      une LISTE : toutes ;
      *    remove(id) / putBack(id) / add(slot)   retirer, remettre, ajouter ;
@@ -3900,7 +4169,7 @@
             /** Les sections qu'on retaille tant qu'elles n'y sont pas encore (`wama-edge-grip.js`) : le bas de
              *  la dernière pièce montrée de chacune. */
             loose: function () {
-                return awake ? [] : found.map(function (slot) {
+                return awake ? [] : found.filter(function (slot) { return !slot.dock; }).map(function (slot) {
                     var seen = pieces[slot.id].filter(function (el) { return el.offsetHeight > 0; });
                     return { id: slot.id, el: seen[seen.length - 1], sides: ['s'] };
                 });
@@ -3926,7 +4195,7 @@
     global.WamaLayout = {
         explorerBricks: explorerBricks, elsewhere: elsewhere,
         SIDE_PANELS: SIDE_PANELS, SIDE_PANEL_WIDTHS: SIDE_PANEL_WIDTHS, SIDE_PANEL_HEIGHTS: SIDE_PANEL_HEIGHTS,
-        sizeSidePanel: sizeSidePanel, pinSidePanel: pinSidePanel, sidePanelEdge: sidePanelEdge,
+        sizeSidePanel: sizeSidePanel, pinSidePanel: pinSidePanel, sidePanelEdge: sidePanelEdge, frontSidePanel: frontSidePanel, settleFronts: settleFronts,
         SIDE_ZONES: SIDE_ZONES, zoneIn: zoneIn, panelColumns: panelColumns, inPanel: inPanel, turnPanel: turnPanel, holdHidden: holdHidden, acrossRank: acrossRank, slotRank: slotRank, beforeRank: beforeRank, isAcross: isAcross, joinRow: joinRow, leaveRow: leaveRow, rowMemory: rowMemory, fromPanel: fromPanel,
         treeOf: treeOf, firstLeaf: firstLeaf, leaves: leaves,
         normalize: normalize, bricksOf: bricksOf, prune: prune, leafOf: leafOf,
@@ -3940,7 +4209,7 @@
         follows: follows, floorOf: floorOf, seams: seams, insertAt: insertAt, putAll: putAll, DETACH_KEY: DETACH_KEY, detaching: detaching, MIN_SIZE: MIN_SIZE, ROW_HEIGHT: ROW_HEIGHT, LEGACY_ROW_HEIGHT: LEGACY_ROW_HEIGHT, inRows: inRows, reduces: reduces, bandsOf: bandsOf, collapsedOf: collapsedOf,
         narrows: narrows,
         joinedBy: joinedBy, joints: joints,
-        docks: Docks, edges: edges, edgeNodes: edgeNodes, isSide: isSide, menuAt: menuAt,
+        docks: Docks, homeDocks: homeDocks, edges: edges, edgeNodes: edgeNodes, sideNodes: sideNodes, isSide: isSide, menuAt: menuAt,
         nests: nests, nestIds: nestIds, nestTidy: nestTidy, nestRoot: nestRoot, nestPut: nestPut, nestAt: nestAt, nestFind: nestFind, levelAt: levelAt, nextAim: nextAim,
         nestPathOf: nestPathOf, nestPartAt: nestPartAt, nestBlocks: nestBlocks, nestHeld: nestHeld, nestSplit: nestSplit,
         nestOpen: nestOpen, nestTab: nestTab, frontTab: frontTab, visibleIds: visibleIds, titleLevels: titleLevels,

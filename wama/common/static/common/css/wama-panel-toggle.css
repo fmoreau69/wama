@@ -232,8 +232,7 @@ body.wama-panel-moving, body.wama-panel-moving * { cursor: grabbing !important; 
 
 /* ── La BANDE d'un volet replié (2026-12-24, B14 ; Fabien : « une brique trop étroite se réduit à son seul
       onglet, comme le volet des plugins d'Ableton »). C'est la frontière elle-même, élargie : un clic la
-      rouvre, et tant que la disposition se modifie on la TIRE pour rouvrir le volet à la largeur voulue.
-      La palette rangée tient la place du volet gauche replié : il n'y a alors pas de bande à montrer. */
+      rouvre, et tant que la disposition se modifie on la TIRE pour rouvrir le volet à la largeur voulue. */
 .wama-panel-edge-name { display: none; }
 .wama-panel-edge[data-band="true"] {
     top: 0; width: var(--wama-panel-band);

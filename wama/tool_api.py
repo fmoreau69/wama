@@ -1312,18 +1312,19 @@ def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = 
                  neighbours of `target`, 'a,b': side by side, or one under the other), 'nest' (inside `target`, on its `side`), 'unnest'
                  (out of its composition or tabs, one level), 'shift' (`index` -1 / 1 among its
                  sisters), 'superpose' (as a tab of `target`; of a brick inside a composition: in
-                 place, the tabs stay in it), 'showTab', 'leaveTab', 'reorderTab'
+                 place, the tabs stay in it), 'showTab' (bring a tab to the front), 'leaveTab', 'reorderTab'
                  (to `index`), 'pin' (to the window edge `side`, beside `target` if given; empty
-                 `side`: back in the page), 'resize', 'collapse' (fold to its title), 'expand'
+                 `side`: back in the page; `side` 'left_panel' or 'right_panel': as a tab of that
+                 side panel), 'resize', 'collapse' (fold to its title), 'expand'
                  (unfold).
         brick:   a panel id, or a brick key the page shows once; several ids separated by commas:
-                 the composition, or the tab, they form, as one block. For 'resize' and 'pin' also
+                 the composition, or the tab, they form, as one block. For 'resize', 'pin' and 'showTab' also
                  a side panel of the page: 'left_panel' or 'right_panel' (pinned at the top or the
                  bottom, its sections stand side by side; the other panel gives way if it was there;
                  empty `side`: its own edge again).
         target:  the panel id the gesture aims at; several, separated by commas: the composition
                  they form.
-        side:    'top', 'bottom', 'left' or 'right'.
+        side:    'top', 'bottom', 'left' or 'right'; for 'pin' also 'left_panel' or 'right_panel'.
         index:   a position (0 first), or -1 / 1 for 'shift'.
         zone:    'centre', 'panel' (the right panel) or 'left' (the left one, the file explorer), for
                  'move' without a target.
@@ -1340,8 +1341,10 @@ def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = 
         return refusal
     # Le geste COMMUN (`volet.arrange_brick`) : celui que joue la page (`wama-layout.js`), sous V8.
     from wama.common.utils.volet import arrange_brick
-    if side not in ('', 'top', 'bottom', 'left', 'right') or zone not in ('', 'centre', 'panel', 'left'):
-        return {'error': "side : top, bottom, left ou right ; zone : centre, panel ou left."}
+    from wama.common.surfaces import DOCK_EDGE_NAMES, DOCK_EDGES
+    if side not in ('', *(DOCK_EDGE_NAMES if gesture == 'pin' else DOCK_EDGES)) or zone not in ('', 'centre', 'panel', 'left'):
+        return {'error': "side : top, bottom, left ou right (pour pin, aussi left_panel ou right_panel) ; "
+                         "zone : centre, panel ou left."}
     done = arrange_brick(user, page, gesture, brick, target, side=side, index=index, zone=zone,
                          width=max(float(width or 0), 0),
                          rows=int(rows or 0) or (0 if width else 'content'))

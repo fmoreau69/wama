@@ -629,7 +629,7 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   - **Code** : depuis le 2026-12-15 (sixième marche de l'interface d'agencement, plus bas), dans
     l'interface commune `wama-layout.js` : `WamaLayout.windows` (ouvrir, garder, rendre à sa place)
     et le trajet `WamaLayout.popup` — fenêtre, `carry` qui y déplace l'élément, `relay`, retour à
-    la fermeture —, que la palette des briques emprunte aussi (§3-ter marche ④) ; le moteur ne
+    la fermeture ; la palette des briques, brique comme les autres depuis le 2026-12-25, en hérite ; le moteur ne
     fournit que `lift` / `bringBack`. `wama-surface.css` (`body.wama-panel-window`). *(Corrigé le
     2026-12-16 : la ligne citait `wama-brick-layout.js` et `WamaBrickLayout.popup`.)*
   - **Vu au navigateur** : le transport de l'éditeur du transcriber dans une fenêtre — Espace frappé
@@ -1598,9 +1598,10 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   ✅ **Marches ② et ③ — la PALETTE, REMETTRE et AJOUTER, le 2026-12-05** (Fabien : *« il faut
   commencer par la palette des briques tirées depuis le registre des briques »*).
   · **La palette** (`wama-brick-palette.js`, chargée au premier besoin par `wama-page-controls.js`) s'ouvre avec la
-    disposition et se ferme avec elle ; le bandeau a un bouton « Briques » pour la rouvrir. Elle s'ouvre RANGÉE à la
-    place du volet gauche (au bas de ce volet depuis le 2026-12-24, 4.4 c : il porte des briques) — la page s'écarte
-    d'autant (la marge commune `--wama-left-gutter`), elle ne recouvre aucun panneau, épinglé compris ; saisie par son titre, elle flotte, et un bouton la range. Pas sur un téléphone.
+    disposition et se ferme avec elle ; le bandeau a un bouton « Briques » pour la montrer. Depuis le 2026-12-25 elle
+    est une BRIQUE, en onglet du volet gauche derrière l'explorateur (« La palette est une brique », plus bas) ; un
+    bouton de son titre la fait flotter, un autre la range. Pas sur un téléphone. *(Du 2026-12-05 au 2026-12-24 elle
+    prenait la place du volet gauche, puis son bas : `REMOVAL_LEDGER R326`.)*
     Elle ne tient aucune liste : le serveur rend le registre vu de la page (`volet.palette`, route
     `common:brick_palette`), la disposition ce que la page porte (`layout.bricks()`). Quatre groupes : retirées de la
     page, à ajouter, sur la page, pas sur cette page (avec la raison du serveur).
@@ -1635,7 +1636,8 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   largeur lu de la grille (`WamaBrickLayout.narrow`) au lieu de trois recopies ; le test de contrat sans nom
   d'app. ⏳ Reste : une touche que le compte règle APRÈS avoir ajouté une brique n'est confrontée qu'aux pages
   déclarées (`user_keys.account_conflicts`) — à prendre avec la marche ⑤.
-  ✅ **Marche ④ (2026-12-05, le soir)** : la palette s'ouvre dans SA fenêtre (bouton de son titre), à poser à
+  ✅ **Marche ④ (2026-12-05, le soir)** : la palette s'ouvre dans SA fenêtre (bouton de son titre ; depuis le
+  2026-12-25 l'épingle, « Dans une autre fenêtre », comme toute brique), à poser à
   côté de la page, qui reprend sa largeur. Un clic y pose toujours une brique ; on la GLISSE d'une fenêtre à
   l'autre par le glisser natif du navigateur, seul à traverser les fenêtres, qui arrive sur les mêmes repères
   (`layout.dragIn`) ; « Remettre dans la page » ou la fenêtre fermée la ramène, rangée. Rien ne se garde (un
@@ -2374,7 +2376,7 @@ Ce que veulent dire les valeurs de la colonne « persistance » :
 | A37 | Ajouter une brique que la page ne déclare pas (pages d'édition seulement, grille pleine seulement, posée à `y = getRow()`) ; la retirer lui rend son emplacement | BL:647-656, BL:685-705 ; S:686, S:1317-1334 ; V:899-942 | compte (`added`, emplacement `added-<clé>`) | TV `test_the_palette_shows_the_whole_registry_and_places_what_the_page_can_carry` (641) ; `common.surface_palette` | oui (`getRow`) | partiel : `add` existe, pas le glisser |
 | A38 | Les touches d'une brique ajoutée sont confrontées à celles du compte (`Surface.fit(keys=)`) | V:899-927 ; DOC:1573-1575 | compte | TV `test_the_keys_of_an_account_are_judged_with_the_bricks_it_added` (1095) | non | non concerné (côté serveur) |
 | A39 | Glisser une brique depuis la palette vers une case visée (`dragIn`, `cellTarget`, `bricksOnPage`) | BL:1186-1255 | compte | `common.panel_layout` (remettre en glissant) ; `common.surface_palette` | oui | non : `dragIn` rend `null` (DL:333) |
-| A40 | Palette : quatre groupes (retirées, à ajouter, sur la page, pas sur cette page avec la raison) ; rangée à la place du volet gauche ou flottante ; déplaçable par son titre ; animation à la pose | PAL:33-285 ; V:945-980 ; PC:151-206 (bouton « Briques ») | navigateur (`wama.palette`) | TV 1132 et 641 ; `common.surface_palette` (`_surface_palette_gestures`, UIS:476-545) | non | partiel : la palette s'ouvre, le « + » pose |
+| A40 | Palette : quatre groupes (retirées, à ajouter, sur la page, pas sur cette page avec la raison) ; brique en onglet du volet gauche (2026-12-25), ou flottante ; déplaçable par son titre ; animation à la pose | PAL ; V:945-980 ; PC:151-206 (bouton « Briques ») | navigateur (`wama.palette`) | TV 1132 et 641 ; `common.surface_palette` (`_surface_palette_gestures`, UIS:476-545) | oui (`pin`, `showTab`) | partiel : la palette s'ouvre, le « + » pose |
 | A41 | Palette dans sa propre fenêtre ; glisser natif d'une fenêtre à l'autre (`carry`), retour à la fermeture | PAL:291-368 | aucune | `common.surface_palette` (`_windowed_palette_gestures` + `_CARRY_JS`, UIS:580-640) | partiel (`dragIn`) | non |
 | A42 | Ouvrir un panneau dans une autre fenêtre (`openWindow`, `closeWindow`, `popup`, `carry`) | BL:1334-1389, BL:1599-1644 ; CSS:158-169 | aucune | TV `test_a_panel_opens_in_another_window_and_keeps_working` (1211) ; `common.panel_layout` (`_window_gestures`, UIS:1460) | non | non (DOC:2148) |
 | A43 | Les identifiants restent trouvables dans la fenêtre détachée (`findInWindows` remplace `document.getElementById`) | BL:1334-1347 | — | TV 1211 | non | non |
@@ -4130,9 +4132,12 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
 - ⏳ **QUESTIONS OUVERTES, à reprendre avec Fabien à la FIN du chantier** (2026-12-24 : *« On reviendra sur
   toutes les questions à la fin du chantier. On les note bien. C'est à tester à l'usage. »*). Rien ne se
   construit dessus d'ici là :
-  1. **un seul volet par bord** : épingler un volet là où est l'autre les échange (4.4 c) ;
-  2. **la taille et le bord d'un volet sont gardés par page ET par compte** (4.3), pas une fois pour toutes ;
-  3. **la forme de la palette rangée.** Aujourd'hui elle est SOUS l'explorateur (45 % du volet, sans onglet) ;
+  1. **un seul volet par bord** : épingler un volet là où est l'autre les échange (4.4 c). Fabien, 2026-12-25 :
+     « peux-tu expliciter ? » — expliqué ce jour-là, sa réponse est attendue ;
+  2. **la taille et le bord d'un volet sont gardés par page ET par compte** (4.3), pas une fois pour toutes
+     (Fabien, 2026-12-25 : « je ne suis pas sûr encore ») ;
+  3. ✅ **la forme de la palette rangée** : tranchée le 2026-12-25, la proposition ci-dessous acceptée et livrée le
+     jour même (« La palette est une brique », plus bas). Elle était SOUS l'explorateur (45 % du volet, sans onglet) ;
      avant le 2026-12-24 elle le recouvrait entier. Fabien : *« j'ai peur que ce ne soit pas esthétique […]
      Est-ce une imbrication superposée à onglets (filemanager + palette) ou une brique UI l'une au-dessus de
      l'autre ? […] Comment faire ça au mieux ? »* Le partage était un correctif : recouvert, l'explorateur
@@ -4148,6 +4153,25 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   (`5a2f5fdf1` à `1b514fe24`) s'annulent sans conflit sur le HEAD du jour, et le code d'avant relit une
   disposition gardée par celui d'aujourd'hui (les briques qu'il connaît ; il ignore le volet gauche, les bords et
   les tailles). Son verdict à l'essai : *« c'est du bon boulot. ça me plaît dans le fonctionnement. »*
+- ✅ **LA PALETTE EST UNE BRIQUE, EN ONGLET D'UN VOLET** (2026-12-25, accord de Fabien) — et avec elle un geste que
+  toute brique gagne :
+    - **un volet a des ONGLETS** : un panneau lâché sur le TITRE d'un volet s'y superpose (« Superposer à
+      « Explorateur » »), comme sur le titre d'une brique. L'onglet ouvert prend toute la place sous le titre ; le volet
+      garde ses briques derrière lui. Mêmes voies que partout : le glisser, l'épingle (« En onglet du volet gauche »,
+      « … droit »), le clavier, l'assistant (`pin` avec `side='left_panel'`, `showTab`) ;
+    - **un onglet fermé s'ouvre quand un glisser s'y attarde** (0,6 s) : ce qu'il montre se vise ensuite. C'est ce qui
+      laisse glisser une brique de la palette vers l'explorateur ;
+    - **ce qui est gardé** : `docked` sous le nom du volet (une seule rangée), et `side_panels.<volet>.front`, l'onglet
+      ouvert — un état de LECTURE, hors de la marque de la disposition (`volet.layout_mark`). La place de départ se
+      DÉCLARE (`PanelSlot.dock`, lue par `WamaLayout.homeDocks`) : gardée seulement quand le compte en change ;
+    - **la palette** (`brick_palette` au registre, `volet.left_slots`) n'existe qu'avec la disposition modifiable : figée,
+      son onglet se retire, les autres se lisent encore. Une brique de volet n'a ni hauteur à tirer ni repli ;
+    - **la flottante reste** (décision du 2026-12-01), par un bouton de son titre ; sa fenêtre à elle est celle de toute
+      brique, par l'épingle. « Par défaut » la remet derrière l'explorateur.
+    Gardes : `CentreBricksTest.test_a_brick_is_a_tab_of_a_side_panel_and_the_palette_starts_there` (quatre
+    contre-épreuves rouges), `Docks.put` et `homeDocks` sous V8 (`tests_surfaces`) ; au navigateur
+    `_side_tab_gestures` (`common.panel_layout` 33/33 ; contre-épreuves : l'attente neutralisée, l'onglet qui ne passe
+    plus devant → rouges) et `_windowed_palette_gestures` (`common.surface_palette` 25/25).
 - ✅ **LES QUATRE NIVEAUX DE MANIPULATION** (2026-12-24, décision de Fabien : *« Différents niveaux de
   manipulation des briques UI », « pas seulement tout ou rien »*) — le premier usage du seul verrou à options
   (décision 5 du 2026-12-21) :

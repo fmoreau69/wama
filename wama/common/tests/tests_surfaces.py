@@ -1046,6 +1046,14 @@ class SurfaceLayoutTest(TestCase):
         self.assertEqual({'bottom': [['writing', 'transport']]}, json.loads(engine.eval(
             "JSON.stringify(window.WamaLayout.docks.put({bottom: [['transport']]}, 'writing', "
             "'bottom', 'transport', true))")), 'dropped on the left side: before it')
+        # Under the name of a side panel (2026-12-25) : ONE row, its tabs ; what the page declares there
+        # (`dock`) is there as long as the layout says nothing of it.
+        self.assertEqual([[['a', 'b']], [['b', 'a']], [['p']], None, None], json.loads(engine.eval("""(function () {
+            var L = window.WamaLayout, slots = [{id: 'a'}, {id: 'p', dock: 'left_panel'}], at = function (l) {
+                return L.homeDocks(l, slots).left_panel || null; };
+            return JSON.stringify([L.docks.put({left_panel: [['a']]}, 'b', 'left_panel').left_panel,
+                L.docks.put({left_panel: [['a']]}, 'b', 'left_panel', 'a', true).left_panel,
+                at({docked: {}}), at({docked: {top: [['p']]}}), at({docked: {}, slots: {p: {x: 0}}})]); })()""")))
         writing = _js('common/js/surfaces/brick-playback-writing.js')
         self.assertIn("rowWidth: '17rem'", writing, 'a menu does not need the whole row')
 
@@ -1147,7 +1155,8 @@ class SurfaceLayoutTest(TestCase):
         self.assertIn("rec.head.classList.toggle('is-member', !!tree && (tabbed || !lead));", engine)
         self.assertIn('function () { nesting.detach(ids); return true; });',
                       engine.split('function pullPart(ids)', 1)[1].split('\n        }\n', 1)[0])
-        self.assertIn('[root].concat(SIDES.map(function (zone) { return sideRoots[zone]; }), dockFrame).filter(Boolean)'
+        self.assertIn('[root].concat(SIDES.map(function (zone) { return sideRoots[zone]; }), dockFrame,\n'
+                      '                      Object.keys(pins.covers).map(function (id) { return pins.covers[id].region; })).filter(Boolean)'
                       '.forEach(function (zone) { dragMembers(zone); dragBorders(zone); });', engine)
         self.assertIn("if (head && head.classList.contains('is-member')) return false;", common)
         # …and so is the tab group (`WamaLayout.superposing`), whose order, open tab and head the
@@ -1186,7 +1195,7 @@ class SurfaceLayoutTest(TestCase):
         # where it is or where it WAS when the gesture began, and the group lands at that place —
         # as the pile of the menu does.
         self.assertIn('var title = titleUnder(x, y, key);', common)
-        self.assertIn('var then = (dropping && dropping.titles) || [];', common)
+        self.assertIn('var then = ((dropping && dropping.titles) || []).filter(mine);', common)
         self.assertIn('var where = at && at.grid === t.grid ? at : t.at;', common)
         self.assertIn('var where = at && at.grid === ta.grid ? at : ta.at;', common)
 
@@ -3231,7 +3240,7 @@ class LayoutInterfaceTest(SimpleTestCase):
                                ('resizePartGesture', 'nesting.resize(id, how || {})'),
                                ('insertGesture', 'insertAt(key, seam.plan)'),
                                ('openWindowGesture', 'windows.open(key)'), ('closeWindowGesture', 'windows.close(key)'),
-                               ('pinGesture', 'pins.pin('), ('removeGesture', 'removeBrick(id)')):
+                               ('pinGesture', 'pins.dock('), ('removeGesture', 'removeBrick(id)')):
             body = grid[grid.index('function %s(' % gesture):]
             self.assertIn(inner, body[:body.index('\n        }\n')], gesture)
         # Those that depend on no engine are the interface's (2026-12-23, `arranging`) : the page and

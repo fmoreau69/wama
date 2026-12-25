@@ -1006,7 +1006,7 @@ class PanelBricksTest(TestCase):
     def test_the_palette_shows_the_whole_registry_and_places_what_the_page_can_carry(self):
         """2026-12-05 (`WAMA_VOLETS §3-ter`, steps ② and ③, Fabien: « il faut commencer par la palette
         des briques tirées depuis le registre des briques ») — on EVERY declared surface and on an
-        app page: each brick of the registry, once, either placeable or with the reason that keeps
+        app page: each brick of the registry but itself, once, either placeable or with the reason that keeps
         it out ; what is placeable gets options from the declaration alone and loads no script the
         page already has. Adding is kept as a KEY, an added brick is taken off like any other, and
         the assistant does the same gesture."""
@@ -1027,7 +1027,7 @@ class PanelBricksTest(TestCase):
             served = self.client.get(reverse('common:brick_palette', args=[page]))
             self.assertEqual(200, served.status_code, page)
             rows = served.json()['bricks']
-            self.assertEqual(sorted(BRICKS), sorted(row['key'] for row in rows), page)
+            self.assertEqual(sorted(set(BRICKS) - {'brick_palette'}), sorted(row['key'] for row in rows), page)
             for row in rows:
                 self.assertNotEqual(bool(row['reason']), bool(row['add']), (page, row['key']))
                 if not row['add']:
@@ -1618,13 +1618,13 @@ class PanelBricksTest(TestCase):
         self.assertIn("global.WamaKeys.focusKeeps(e.target, e)) return;", common)
         self.assertIn('document.body.dispatchEvent(new Kind(type, e));', common)
         self.assertIn('document.getElementById = function (id)', common)
-        # Le trajet de la fenêtre est UN geste (`popup().carry`), que la palette des briques emprunte
-        # aussi (2026-12-05) : poser l'élément, relayer ses gestes, le reprendre à la fermeture.
+        # Le trajet de la fenêtre est UN geste (`popup().carry`) : poser l'élément, relayer ses gestes, le reprendre à la fermeture.
         self.assertIn("opened.carry(el, function () { close(key); });", common)
         self.assertIn("win.addEventListener('pagehide', onClose);", common)
         palette = (served / 'js' / 'wama-brick-palette.js').read_text(encoding='utf-8')
-        self.assertIn('opened.carry(box, reattach);', palette)
-        self.assertIn('var Layout = global.WamaLayout;', palette)
+        # Depuis le 2026-12-25 la palette est une brique : sa fenêtre est celle de toute brique.
+        self.assertNotIn('popup(', palette)
+        self.assertNotIn('wama-palette-docked', palette)
         self.assertIn('if (!host.docked(key) && w.place) host.bringBack(key, w.place);', common)
         # La fenêtre a l'allure de WAMA : la barre, le panneau qui l'occupe, ses menus de page absents.
         for rule in ('body.wama-panel-window {', '.wama-window-bar {',
@@ -1703,7 +1703,9 @@ class CentreBricksTest(TestCase):
         self.assertEqual({'grid', *SIDE_ZONES}, set(MOTHER_BRICKS))
         for page in APP_CATALOG:
             for zone, mother in MOTHER_BRICKS.items():
-                carried = dict.fromkeys(s.brick or s.kind for s in declaration(page).slots if s.zone == zone)
+                # An OPTIONAL tab of a side panel (`dock`, the palette) is beside what the panel contains.
+                carried = dict.fromkeys(s.brick or s.kind for s in declaration(page).slots
+                                        if s.zone == zone and not getattr(s, 'dock', ''))
                 carried.pop('', None)                    # the head block, each page's own
                 self.assertEqual(list(BRICKS[mother].contains), list(carried), f'{page} : {zone}')
                 self.assertTrue(BRICKS[mother].is_page)
@@ -1719,7 +1721,9 @@ class CentreBricksTest(TestCase):
         from wama.common.surfaces import BRICKS, EXPLORER_BRICK
         from wama.common.utils.volet import declaration, left_slots
         slots = left_slots()
-        self.assertEqual(BRICKS[EXPLORER_BRICK].contains, tuple(s.id for s in slots))
+        # … and beside them, as a TAB of the panel, the palette of the bricks (2026-12-25).
+        self.assertEqual((*BRICKS[EXPLORER_BRICK].contains, 'brick_palette'), tuple(s.id for s in slots))
+        self.assertEqual({'brick_palette': 'left_panel'}, {s.id: s.dock for s in slots if s.dock})
         self.assertEqual({'left'}, {s.zone for s in slots})
         self.assertEqual([BRICKS[s.id].name for s in slots], [s.title for s in slots])
         self.assertEqual([0] + [s.y + s.h for s in slots[:-1]], [s.y for s in slots], 'one under the other')
@@ -1734,6 +1738,52 @@ class CentreBricksTest(TestCase):
         self.assertGreaterEqual(len(pieces), 7, pieces)
         for piece in pieces:
             self.assertIn('data-wama-brick=', piece)
+
+    def test_a_brick_is_a_tab_of_a_side_panel_and_the_palette_starts_there(self):
+        """2026-12-25 (Fabien : the palette « une vraie brique, en onglet avec l'explorateur par défaut et
+        déplaçable ») : `docked` under the name of a side panel, played by the engine without a screen, as on
+        the page. A panel put there opens ; what the page declares there is not kept ; the open tab is a state of
+        reading (it says no change of the arrangement), forgotten with the panel that leaves."""
+        from wama.common.utils.layout_engine import play
+        from wama.common.utils.volet import _arranged_slots, layout_changes, layout_home, layout_mark
+        from wama.common.surfaces import clean_layout
+        from wama.tool_api import arrange_page_brick
+        home = layout_home('common', self.account)
+        slots = _arranged_slots(home, home['layout']())
+        said = lambda: play([s.to_dict() for s in slots], home['layout']())['said']            # noqa: E731
+        do = lambda gesture, brick, **how: arrange_page_brick(self.account, 'common', gesture, brick, **how)  # noqa: E731
+        self.assertEqual('brick_palette', said()['left_panel'], 'where the page puts it')
+        self.assertNotIn('error', do('pin', 'assistant', side='left_panel'))
+        kept = home['layout']()
+        self.assertEqual({'left_panel': [['brick_palette', 'assistant']]}, kept['docked'])
+        self.assertEqual({'left_panel': {'front': 'assistant'}}, kept['side_panels'])
+        self.assertEqual('brick_palette | assistant', said()['left_panel'])
+        self.assertIn('en onglet du volet gauche', str(layout_changes(home['declaration'], kept)))
+        mark = layout_mark({**kept, 'stored': True})
+        self.assertNotIn('error', do('showTab', 'left_panel'))
+        read = home['layout']()
+        self.assertEqual({}, read['side_panels'])
+        self.assertEqual(mark, layout_mark({**read, 'stored': True}), 'reading a tab moves nothing')
+        self.assertNotIn('error', do('showTab', 'assistant'))
+        self.assertIn('error', do('showTab', 'assistant'), 'already open')
+        self.assertIn('error', do('resize', 'assistant', rows=20), 'it fills the panel')
+        self.assertIn('error', do('move', 'assistant', side='left_panel', zone='centre'), 'an edge is for a pin')
+        # (A width kept too : a page where nothing is arranged any more forgets everything, the tab with it.)
+        self.assertNotIn('error', do('resize', 'left_panel', width=400))
+        self.assertNotIn('error', do('pin', 'assistant', side=''))
+        kept = home['layout']()
+        self.assertEqual(({}, {'left_panel': {'width': 400}}), (kept['docked'], kept['side_panels']),
+                         'back where the page declares it, the open tab forgotten with it')
+
+        clean = lambda **said: clean_layout(home['declaration'], {'columns': 48, 'row_height': 11.5, **said})  # noqa: E731
+        away = clean(docked={'left_panel': [['brick_palette']]}, removed=['brick_palette'])
+        self.assertEqual((['brick_palette'], {}), (away['removed'], away['docked']), 'taken off, it keeps its home')
+        self.assertEqual({}, clean(side_panels={'left_panel': {'front': 'gone'}})['side_panels'])
+        with self.assertRaises(ValueError):
+            clean(docked={'middle_panel': [['assistant']]})
+        again = play([s.to_dict() for s in slots], clean(docked={'bottom': [['brick_palette']]}))['said']
+        self.assertEqual('brick_palette', again['bottom'])
+        self.assertNotIn('left_panel', again, 'put elsewhere, it stays there')
 
     def test_every_page_with_the_explorer_arranges_it_edit_pages_and_pages_without_a_right_panel(self):
         """2026-12-24 (`WAMA_VOLETS §3-ter`, step 5). An edit page declares ITS bricks only ; what arranges it
@@ -2125,6 +2175,7 @@ class PageControlsTest(TestCase):
         from django.conf import settings
         root = Path(settings.BASE_DIR)
         for rel in ('js/wama-page-controls.js', 'css/wama-page-controls.css', 'js/wama-panel-layout.js',
+                    'js/wama-brick-palette.js', 'js/wama-layout.js',
                     'js/surfaces/brick-card-history.js', 'js/surfaces/wama-surface.js',
                     'js/wama-brick-layout.js'):
             served = root / 'staticfiles' / 'common' / rel

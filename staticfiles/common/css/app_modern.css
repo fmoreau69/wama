@@ -88,13 +88,6 @@ footer .container {
     position: absolute !important;
 }
 
-/* Celui qui se déclare aligné à DROITE le reste quand son bouton se réduit à son icône (page en cours de
-   rangement) : calé des deux côtés, il gardait sa gauche et sortait de la fenêtre (2026-12-25). */
-.top_nav .dropdown-menu-end {
-    left: auto !important;
-    right: 0 !important;
-}
-
 .top_nav .dropdown {
     position: relative;
 }

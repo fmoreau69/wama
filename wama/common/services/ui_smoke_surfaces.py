@@ -491,6 +491,34 @@ def _on_layout_witness(gestures, page_hook=None, pick=None, missing=''):
     return (not failed), detail + (f" — ÉCHECS : {failed}" if failed else '')
 
 
+#: Les VOLETS et leurs onglets (2026-12-25) : les noms de la barre, celui qui est ouvert, le panneau qu'un volet
+#: couvert montre (toute la place sous le titre), ce que le milieu du volet touche, et si la page le recouvre.
+_SIDE_TABS_JS = """() => Object.fromEntries([['left', 'filemanager-sidebar'], ['right', 'wama-right-panel']].map(([side, id]) => {
+    const el = document.getElementById(id), bar = el && el.querySelector('.wama-side-tabs');
+    if (!bar) return [side, null];
+    const region = el.querySelector('.wama-side-region'), box = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); };
+    const front = [...region.children].filter(e => e.offsetHeight), head = box(el.querySelector('[data-wama-panel-head]')), all = box(el);
+    const hit = document.elementFromPoint((all[0] + all[2]) / 2, head[3] + 60), at = front[0] && box(front[0]);
+    return [side, {tabs: [...bar.children].map(t => t.dataset.sideTab), open: (bar.querySelector('.is-active') || {dataset: {}}).dataset.sideTab || '',
+        front: front.map(e => e.dataset.panel), under: !!(hit && region.contains(hit)),
+        whole: !!at && Math.abs(at[1] - head[3]) <= 1 && Math.abs(at[3] - all[3]) <= 1 && at[2] - at[0] >= el.clientWidth - 2}]; }))"""
+
+
+def _side_tab(name):
+    return f'.wama-side-tabs [data-side-tab="{name}"]'
+
+
+def _show_palette(page):
+    """La PALETTE au premier plan, par le clic de qui s'en sert : elle s'ouvre avec la disposition en onglet du
+    volet gauche, derrière l'explorateur (2026-12-25)."""
+    page.wait_for_function("(tab) => { const p = document.querySelector('.wama-palette');"
+                           " return !!(p && p.offsetHeight) || !!document.querySelector(tab); }",
+                           arg=_side_tab('brick_palette'), timeout=10000)
+    if not page.is_visible('.wama-palette'):
+        page.click(_side_tab('brick_palette'))
+        page.wait_for_selector('.wama-palette', state='visible', timeout=5000)
+
+
 def _surface_palette_gestures(page, url, surface, declared, stored, verdict, errors):
     """Les gestes de `check_surface_palette`, dans l'ordre ; un geste impossible est rouge."""
     def open_page():
@@ -521,6 +549,7 @@ def _surface_palette_gestures(page, url, surface, declared, stored, verdict, err
     open_page()
     page.click('#wamaLayoutToggle')
     try:
+        _show_palette(page)
         page.wait_for_selector(item, state='visible', timeout=8000)
     except Exception as exc:
         verdict(False, f"disposition modifiable : la palette ne propose rien à ajouter ({exc})")
@@ -549,7 +578,7 @@ def _surface_palette_gestures(page, url, surface, declared, stored, verdict, err
     verdict(not mounted(slot_id) and not at.get('added') and not at.get('removed') and offered,
             f"retirée, elle n'est plus ajoutée et la palette la repropose ({at}, proposée : {offered})")
     start = page.locator(f'{item}[data-id="{slot_id}"] .wama-palette-text').bounding_box()
-    grid = page.locator('.grid-stack').first.bounding_box()
+    grid = page.locator('.wama-surface-grid').first.bounding_box()
     page.mouse.move(start['x'] + 20, start['y'] + 8)
     page.mouse.down()
     # Dans le cadre de la page (la grille peut descendre sous le pied, où rien ne se pose).
@@ -588,6 +617,7 @@ def _palette_grammar_gestures(page, item, slot_id, key, surface, kept, mounted, 
         return nest_ids(tree) if tree else []
 
     def drag_from_palette(to):
+        _show_palette(page)                                  # « Par défaut » rend l'explorateur
         start = page.locator(f'{item}[data-id="{slot_id}"] .wama-palette-text').bounding_box()
         page.mouse.move(start['x'] + 20, start['y'] + 8)
         page.mouse.down()
@@ -672,6 +702,7 @@ def _added_head_gestures(page, item, slot_id, target, surface, kept, reset, verd
     from wama.common.surfaces import nest_ids
     other = next((s.id for s in surface.slots if s.zone == 'grid' and s.id != target), None)
     call = lambda name, *args: page.evaluate(_CALL_JS, [name, list(args)])
+    _show_palette(page)
     page.click(f'{item}[data-id="{slot_id}"] [data-palette="place"]')
     kept()
     done = [call('nest', target, slot_id, 'bottom'), call('nest', other, target, 'bottom'),
@@ -913,49 +944,35 @@ _CARRY_JS = """([id, x, y]) => {
 
 
 def _windowed_palette_gestures(page, item, slot_id, key, kept, mounted, verdict):
-    """La palette dans SA fenêtre (2026-12-05, `WAMA_VOLETS §3-ter` marche ④) : elle y part et la
-    page reprend sa largeur ; un clic y pose la brique ; « Par défaut » la retire ; un glisser
-    d'une fenêtre à l'autre la pose sur la page ; la fenêtre fermée, la palette revient rangée."""
-    page_left = lambda: page.locator('.grid-stack').first.bounding_box()['x']
-    # Le volet gauche replié (le geste de son bord, `WamaPanels`) : la palette rangée écarte alors la
-    # page, et c'est ce que sa fenêtre doit lui rendre. Remis comme il était à la fin.
-    left_was_open = page.evaluate("() => !WamaPanels.isCollapsed('left')")
-    if left_was_open:
-        page.evaluate("() => WamaPanels.setCollapsed('left', true)")
-        page.wait_for_timeout(700)
-    left = page_left()
-    # Rangée, la palette est dans le volet gauche : la page ne s'en écartait que si le volet
-    # était replié (`wama-left-collapsed`, la marge commune `--wama-left-gutter`).
-    pushed = page.evaluate("() => document.body.classList.contains('wama-palette-docked')"
-                           " && document.body.classList.contains('wama-left-collapsed')")
+    """La palette dans SA fenêtre (2026-12-05, `WAMA_VOLETS §3-ter` marche ④) — celle de toute brique, par
+    l'épingle de son titre, depuis le 2026-12-25 : elle y part et l'explorateur reprend le volet ; un clic y
+    pose la brique ; sa croix la retire ; un glisser d'une fenêtre à l'autre la pose sur la page ; la fenêtre
+    fermée, la palette retrouve son onglet."""
+    _show_palette(page)
     try:
+        page.click('.wama-brick-section[data-slot="brick_palette"] > .wama-brick-head .wama-brick-dock')
         with page.context.expect_page(timeout=8000) as opened:
-            page.click('.wama-palette [data-palette="window"]')
+            page.locator('.wama-card-menu button.wama-cm-item', has_text='Dans une autre fenêtre').first.click()
         win = opened.value
         win.wait_for_selector(item, state='visible', timeout=8000)
     except Exception as exc:
         verdict(False, f"la palette ne part pas dans sa fenêtre ({exc})")
         return
-    state = page.evaluate("() => ({windowed: !!WamaBrickPalette.windowed(),"
-                          " inPage: !!document.querySelector('.wama-palette'),"
-                          " docked: document.body.classList.contains('wama-palette-docked')})")
-    page.wait_for_timeout(600)
-    now = page_left()
-    # Si elle écartait la page, la page reprend sa largeur ; sinon la page ne bouge pas.
-    widened = now < left - 50 if pushed else abs(now - left) < 2
-    verdict(state['windowed'] and not state['inPage'] and not state['docked'] and widened,
-            f"la palette part dans sa fenêtre, la page reprend sa largeur ({state}, page écartée : {pushed},"
-            f" bord gauche de la page {left:.0f} → {now:.0f})")
+    state = page.evaluate("() => ({windowed: !!WamaBrickPalette.windowed(), inPage: !!document.querySelector('.wama-palette')})")
+    side = page.evaluate(_SIDE_TABS_JS)['left']
+    verdict(state == {'windowed': True, 'inPage': False} and not side['tabs'] and not side['front'],
+            f"la palette part dans sa fenêtre, l'explorateur reprend le volet ({state}, {side})")
     win.click(f'{item}[data-id="{slot_id}"] [data-palette="place"]')
     page.wait_for_timeout(1500)
     at = kept()
     verdict(mounted(slot_id) and at.get('added') == [key],
             f"dans sa fenêtre, un clic pose « {key} » ({at.get('added')})")
-    page.click('.wama-layout-banner [data-page-layout="reset"]')
+    page.locator(f'.wama-brick-section[data-slot="{slot_id}"] > .wama-brick-head '
+                 'button[title^="Retirer"]').first.click()
     at = kept()
-    verdict(not mounted(slot_id) and not at.get('added'),
-            f"« Par défaut » la retire de nouveau, avant de la glisser ({at.get('added')})")
-    grid = page.locator('.grid-stack').first.bounding_box()
+    verdict(not mounted(slot_id) and not at.get('added') and not win.is_closed(),
+            f"sa croix la retire de nouveau, avant de la glisser ({at.get('added')})")
+    grid = page.locator('.wama-surface-grid').first.bounding_box()
     point = (grid['x'] + grid['width'] * 0.6,
              min(grid['y'] + grid['height'] - 20, page.viewport_size['height'] - 140))
     carried = page.evaluate(_CARRY_JS, [slot_id, point[0], point[1]])
@@ -964,14 +981,11 @@ def _windowed_palette_gestures(page, item, slot_id, key, kept, mounted, verdict)
     verdict(carried == 'glissée' and mounted(slot_id) and at.get('added') == [key],
             f"glissée de la fenêtre sur la page, « {key} » s'y pose ({carried}, {at.get('added')})")
     win.close()
-    page.wait_for_timeout(600)
-    back = page.evaluate("() => ({windowed: !!WamaBrickPalette.windowed(),"
-                         " shown: !!document.querySelector('.wama-palette:not([hidden])')})")
-    verdict(not back['windowed'] and back['shown'],
-            f"la fenêtre fermée, la palette revient dans la page ({back})")
+    page.wait_for_timeout(900)
+    back, side = page.evaluate("() => !!WamaBrickPalette.windowed()"), page.evaluate(_SIDE_TABS_JS)['left']
+    verdict(not back and side['front'] == ['brick_palette'],
+            f"la fenêtre fermée, la palette retrouve son onglet ({side})")
     page.click('.wama-layout-banner [data-page-layout="reset"]')
-    if left_was_open:
-        page.evaluate("() => WamaPanels.setCollapsed('left', false)")
     page.wait_for_timeout(900)
 
 
@@ -1453,6 +1467,7 @@ def _interface_gestures(page, state, settle, press, drag, open_page, verdict):
     item = f'.wama-palette .wama-palette-item[data-id="{c}"]'
     press(c, 'fa-xmark')
     kept, label = settle('retirer une brique d’un onglet'), page.evaluate(_TAB_LABEL_JS, b)
+    _show_palette(page)
     page.wait_for_selector(item, state='visible', timeout=5000)
     page.click(f'{item} [data-palette="place"]')
     settle('la remettre d’un clic')
@@ -1462,6 +1477,7 @@ def _interface_gestures(page, state, settle, press, drag, open_page, verdict):
             f"({kept.get('removed')}, « {label} », {tabs})")
     press(c, 'fa-xmark')
     settle('la retirer de nouveau')
+    _show_palette(page)
     page.wait_for_selector(item, state='visible', timeout=5000)
     grip, to = page.locator(f'{item} .wama-palette-text').bounding_box(), _page_void(page, state)
     page.mouse.move(grip['x'] + 20, grip['y'] + 8)
@@ -3196,6 +3212,7 @@ def _panel_gestures(page, url, stored, verdict, errors):
     verdict(target in s['panels'] and not s['docked'], f"« Dans la page » le rend à la colonne ({s})")
     _window_gestures(page, target, state, verdict, errors)
     _remove_gestures(page, open_page, state, stored, verdict)
+    _side_tab_gestures(page, open_page, stored, verdict)
     lock()
     page.wait_for_timeout(500)
     kept = _in_plain_thread(stored) or {}
@@ -3254,6 +3271,7 @@ def _palette_gestures(page, target, state, stored, verdict, remove):
     nouveau, un glisser de la palette sur la colonne la remet aussi."""
     item = f'.wama-palette .wama-palette-item[data-id="{target}"]'
     try:
+        _show_palette(page)
         page.wait_for_selector(item, state='visible', timeout=5000)
     except Exception as exc:
         verdict(False, f"la palette, ouverte avec la disposition, ne propose pas « {target} » ({exc})")
@@ -3288,6 +3306,132 @@ def _palette_gestures(page, target, state, stored, verdict, remove):
     verdict(target in s['panels'] and not kept.get('removed'),
             f"glissée de la palette sur la colonne, « {target} » revient ({s['panels']}, gardé : {kept.get('removed')})")
     remove()
+
+
+def _side_tab_gestures(page, open_page, stored, verdict):
+    """Des panneaux EN ONGLETS d'un volet (2026-12-25, accord de Fabien : la palette « une vraie brique, en onglet
+    avec l'explorateur par défaut et déplaçable. L'onglet survolé s'ouvrirait pendant un glisser »), sur une page
+    disposée et modifiable : la palette derrière l'explorateur ; un clic l'ouvre, sous le titre, à toute la
+    hauteur ; le bouton du bandeau mène de l'un à l'autre et rouvre un volet replié ; une brique de la page
+    lâchée sur ce titre y devient un onglet, gardé, rechargé, lisible figée (la palette, elle, se retire) ;
+    attardée sur l'onglet fermé, elle l'ouvre et s'y pose ; au clavier, la même cible ; flottante, la palette se
+    déplace puis se range ; « Dans la page » en rend le panneau."""
+    look = lambda: page.evaluate(_SIDE_TABS_JS)                                              # noqa: E731
+    call = lambda name, *args: page.evaluate(_CALL_JS, [name, list(args)])                   # noqa: E731
+    where = lambda: (_in_plain_thread(stored) or {}).get('docked') or {}                     # noqa: E731
+    middle = lambda sel: (lambda b: (b['x'] + b['width'] / 2, b['y'] + b['height'] / 2))(page.locator(sel).first.bounding_box())  # noqa: E731
+    P, V = 'brick_palette', 'left_panel'
+
+    def settle():
+        page.evaluate(_AT_REST_JS)
+        _saved(page)
+        return look()
+
+    first = settle()
+    page.click(_side_tab(P))
+    opened = look()
+    page.click(_side_tab(V))
+    back = look()
+    verdict(first['left']['tabs'] == [V, P] and [s['left']['open'] for s in (first, opened, back)] == [V, P, V]
+            and opened['left']['front'] == [P] and opened['left']['under'] and opened['left']['whole']
+            and not back['left']['front'] and first['right']['tabs'] == [],
+            f"la palette est un onglet du volet gauche, derrière l'explorateur ; un clic ouvre l'un ou l'autre ({first} → {opened})")
+    button, ways = '.wama-layout-banner [data-page-layout="palette"]', []
+    for fold in (False, False, True):
+        if fold:
+            page.evaluate("() => WamaPanels.setCollapsed('left', true)")
+            _panels_at_rest(page)
+        page.click(button)
+        _panels_at_rest(page)
+        ways.append([look()['left']['open'], page.evaluate("() => WamaPanels.isCollapsed('left')")])
+    verdict(ways == [[P, False], [V, False], [P, False]],
+            f"« Briques » ouvre la palette, rend l'explorateur, rouvre le volet replié ({ways})")
+
+    # FLOTTANTE : elle se déplace par son titre, l'explorateur revient ; rangée, elle reprend son onglet.
+    page.click('.wama-palette [data-palette="float"]')
+    page.wait_for_timeout(300)
+    was, over = page.locator('.wama-palette').bounding_box(), look()['left']
+    page.mouse.move(was['x'] + 60, was['y'] + 14)
+    page.mouse.down()
+    page.mouse.move(was['x'] + 360, was['y'] + 134, steps=6)
+    page.mouse.up()
+    now = page.locator('.wama-palette').bounding_box()
+    page.click('.wama-palette [data-palette="dock"]')
+    page.wait_for_timeout(300)
+    home = look()['left']
+    verdict([round(now['x'] - was['x']), round(now['y'] - was['y'])] == [300, 120] and not over['tabs'] and home['open'] == P,
+            f"flottante, elle se déplace par son titre ; rangée, elle reprend son onglet ({was} → {now}, {over}, {home})")
+
+    # Une brique de la page, sur le titre du volet : un onglet de plus, qui s'ouvre.
+    a = page.evaluate(_PANEL_STATE_JS)['panels'][0]
+    page.click(_side_tab(V))
+    x, y = page.evaluate(_AIM_JS, [a, 'hold'])
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(*middle(_side_tab(V)), steps=10)
+    page.wait_for_timeout(120)
+    shown = page.evaluate(_DROP_SHOWN_JS)
+    page.mouse.up()
+    now, kept = settle(), where()
+    verdict('Superposer à « Explorateur »' in shown['chip'] and shown['line'] and now['left']['tabs'] == [V, a, P]
+            and now['left']['front'] == [a] and now['left']['whole'] and kept == {V: [[a, P]]},
+            f"« {a} » lâché sur le titre du volet en devient un onglet, ouvert ({shown}, {now['left']}, gardé {kept})")
+    open_page()
+    page.wait_for_function('() => !!(window.WamaLayout && window.WamaLayout.page())', timeout=30000)
+    page.wait_for_selector(_side_tab(P), state='visible', timeout=10000)
+    again = settle()['left']
+    page.click('#wamaLayoutToggle')
+    page.wait_for_timeout(900)
+    frozen = look()['left']
+    page.click(_side_tab(V))
+    read = look()['left']
+    page.click('#wamaLayoutToggle')
+    page.wait_for_selector(_side_tab(P), state='visible', timeout=10000)
+    verdict(again['tabs'] == [V, a, P] and again['front'] == [a] and frozen['tabs'] == [V, a] and frozen['front'] == [a]
+            and read['open'] == V, f"rechargée, l'onglet est là ; figée, il se lit encore, la palette se retire ({again} / {frozen} / {read})")
+
+    # ATTARDÉ sur l'onglet fermé : il s'ouvre, et ce qu'il montre se vise.
+    page.click(_side_tab(a))
+    page.mouse.move(*middle(_side_tab(a)))
+    page.mouse.down()
+    page.mouse.move(*middle(_side_tab(V)), steps=6)
+    page.wait_for_timeout(200)
+    soon = look()['left']['open']
+    page.wait_for_timeout(700)
+    late = look()['left']['open']
+    into = page.evaluate(_AIM_JS, ['my_files', 'title'])
+    page.mouse.move(*into, steps=6)
+    page.wait_for_timeout(120)
+    shown = page.evaluate(_DROP_SHOWN_JS)
+    page.mouse.up()
+    now, kept = settle(), page.evaluate('() => window.WamaLayout.show(window.WamaLayout.page().describe().zones.left)')
+    verdict([soon, late] == [a, V] and 'Superposer à « Mes fichiers »' in shown['chip'] and now['left']['tabs'] == [V, P]
+            and re.search(rf'tabs\((?:my_files,{a}|{a},my_files)\)', kept) and where() == {},
+            f"attardé sur l'onglet fermé, le glisser l'ouvre et s'y pose ({soon} → {late}, « {shown['chip']} », {kept})")
+
+    # Au CLAVIER : le bouton « Placer » trouve le même titre.
+    call('leaveTab', a)
+    settle()
+    page.focus(f'.wama-brick-section[data-slot="{a}"] > .wama-brick-head .wama-brick-place')
+    page.keyboard.press('Enter')
+    said, key = '', 'ArrowUp'
+    for _ in range(40):                                     # jusqu'au titre du volet, puis au premier de ses onglets
+        page.keyboard.press(key)
+        said = page.evaluate(_DROP_SHOWN_JS)['chip']
+        if 'Explorateur' in said:
+            break
+        key = 'ArrowLeft' if '« Briques »' in said else key
+    page.keyboard.press('Enter')
+    now = settle()['left']
+    verdict('Superposer à « Explorateur »' in said and now['tabs'] == [V, a, P] and now['front'] == [a],
+            f"au clavier, la même place (« {said} » → {now})")
+    named = [call('showTab', V), look()['left']['open'], call('showTab', a), look()['left']['open'], call('showTab', a),
+             call('pin', a, 'right_panel'), look()['right']['front'], call('pin', a, '')]
+    now = settle()
+    verdict(named == [True, V, True, a, False, True, [a], True] and now['left']['tabs'] == [V, P] and not now['right']['tabs']
+            and where() == {}, f"nommés, les mêmes gestes : ouvrir un onglet, le poser dans l'autre volet, le rendre à la page ({named}, {now})")
+    page.click('.wama-layout-banner [data-page-layout="reset"]')
+    settle()
 
 
 #: Un panneau du volet mesuré : sa hauteur, et ce que son corps cache (défilement).
@@ -4563,7 +4707,7 @@ def _side_panel_gestures(page, verdict):
     se tire, la zone centrale suit, la disposition la garde ; un clic replie toujours, à sa BANDE qui le
     nomme (2026-12-24, B14), et rouvre à cette largeur ; tirée trop loin elle le réduit à sa bande, et la
     bande tirée le rouvre ; au clavier aussi ; « Par défaut » rend celle de la page. Le même geste pour
-    les deux. Le volet gauche replié, la palette rangée en tient la place : il n'a pas de bande."""
+    les deux."""
     look = lambda: page.evaluate(_SIDE_PANELS_JS)                                            # noqa: E731
     first = look()
     verdict(not first['bar'], "la barre de défilement du centre n'est sous aucune frontière de volet")
@@ -4581,9 +4725,8 @@ def _side_panel_gestures(page, verdict):
         _panels_at_rest(page)
         shut = look()
         now, view = shut['panels'][side], page.viewport_size['width']
-        bare = side == 'left' and page.evaluate("() => document.body.classList.contains('wama-palette-docked')")
         reach = shut['centre'][0] if side == 'left' else view - shut['centre'][1]
-        verdict(now['shut'] and (bare or (now['name'] and reach == now['band'] == 28)),
+        verdict(now['shut'] and now['name'] and reach == now['band'] == 28,
                 f"le volet {side} replié : sa bande, nommée, la zone centrale contre elle ({reach} px, {now})")
         page.mouse.click(now['x'], now['y'])
         _panels_at_rest(page)
@@ -4768,12 +4911,9 @@ def _side_edge_gestures(page, verdict):
             f"l'explorateur en haut : ses sections côte à côte ({band[0]}, {sections} → {band[2]}), de retour en colonne ({column})")
     _saved(page)
     was_edges, was_said = look(), lay()['said']['panel']
-    palette = page.evaluate("() => document.body.classList.contains('wama-palette-docked')")
     page.reload(wait_until='domcontentloaded', timeout=45000)
     early = page.evaluate("() => ['left', 'right'].map(s => document.body.getAttribute('data-' + s + '-edge'))")
     page.wait_for_function('() => !!(window.WamaLayout && window.WamaLayout.page())', timeout=30000)
-    # La palette, ouverte avant, revient un peu après la page : sa place compte dans celle des volets.
-    page.wait_for_function("on => document.body.classList.contains('wama-palette-docked') === on", arg=palette, timeout=30000)
     page.evaluate(_SECTIONS_SETTLED_JS)
     _avatar_here(page)
     page.evaluate(_AT_REST_JS)
@@ -4794,30 +4934,29 @@ def _side_edge_gestures(page, verdict):
             f"« Par défaut » rend les volets à leur bord ({now['at']}, {back['said']})")
 
 
-#: L'explorateur en briques : chaque section dans la sienne, visible ou non, le volet seul à défiler, et rien
-#: sous la palette rangée.
+#: L'explorateur en briques : chaque section dans la sienne, visible ou non, le volet seul à défiler, et aucun
+#: onglet du volet devant lui.
 _EXPLORER_JS = """() => {
-    const bar = document.getElementById('filemanager-sidebar'), palette = document.querySelector('.wama-palette.is-docked');
+    const bar = document.getElementById('filemanager-sidebar'), pieces = [...bar.querySelectorAll('[data-wama-brick]')].filter(e => e.offsetHeight);
     const brick = el => { const s = el.closest('.wama-brick-section'); return s && s.dataset.slot; };
     const scrolls = [...bar.querySelectorAll('.wama-brick-body')].filter(e => e.offsetHeight
         && e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY));
-    const b = bar.getBoundingClientRect(), p = palette && !palette.hidden && palette.getBoundingClientRect();
     return {marked: [...document.querySelectorAll('#filemanager-sidebar [data-wama-brick]')].map(e => [e.dataset.wamaBrick, brick(e)]),
             sections: Object.fromEntries([...document.querySelectorAll('[data-fm-section]')].map(e =>
                 [e.dataset.fmSection, [brick(e), !!e.offsetHeight, e.querySelectorAll('.jstree-node').length]])),
             inner: scrolls.length,
-            covered: !!p && p.left < b.right - 1 && b.left < p.right - 1 && p.top < b.bottom - 1 && b.top < p.bottom - 1}; }"""
+            covered: pieces.some(e => getComputedStyle(e).visibility === 'hidden')}; }"""
 
 
 def _explorer_gestures(page, verdict):
     """L'EXPLORATEUR reste l'explorateur une fois en briques (2026-12-24, `WAMA_VOLETS §3-ter`, 4.4) : chaque
-    pièce est dans la brique qu'elle nomme, le volet seul défile, la palette rangée n'en couvre rien ; un
+    pièce est dans la brique qu'elle nomme, le volet seul défile, il est l'onglet ouvert au départ ; un
     dossier s'ouvre et la brique suit ; le clic droit ouvre le menu de l'élément ; la recherche retire ce qui n'a rien, puis rend tout à sa place."""
     look, lay = (lambda js=js: page.evaluate(js) for js in (_EXPLORER_JS, _PAGE_LAYOUT_JS))
     first, was = look(), lay()
     verdict(first['marked'] and all(kind == brick for kind, brick in first['marked'])
             and all(brick for brick, _seen, _n in first['sections'].values()) and not first['inner'] and not first['covered'],
-            f"l'explorateur en briques : chaque pièce dans la sienne, le volet seul défile, la palette à côté ({first})")
+            f"l'explorateur en briques : chaque pièce dans la sienne, le volet seul défile, devant la palette ({first})")
     tall = lambda: page.evaluate("() => window.WamaLayout.page().elementOf('app_files').offsetHeight")   # noqa: E731
     apps, before = page.locator('[data-fm-section="section_apps"] .jstree-node.jstree-closed > .jstree-ocl'), tall()
     apps.first.click()
@@ -4935,9 +5074,10 @@ def _first_edge_gestures(page, verdict):
     # Le volet droit, sinon la file, sinon l'explorateur, que toute page porte.
     selector, side, by = ((found['section'], 's', 58) if found['section'] else (found['queue'], 'e', -200) if found['queue']
                           else ('#filemanager-sidebar [data-wama-brick="my_files"]', 's', 58))
-    # (Une section de l'explorateur est faite de plusieurs pièces : sa hauteur est la leur.)
-    was = page.evaluate("s => { const a = [...document.querySelectorAll(s)].filter(e => e.offsetHeight);"
-                        " return [a[0].offsetWidth, a.reduce((h, e) => h + e.offsetHeight, 0)]; }", selector)
+    # (Une section de l'explorateur est faite de plusieurs pièces : sa hauteur est la leur, marges comprises.)
+    was = page.evaluate("s => { const a = [...document.querySelectorAll(s)].filter(e => e.offsetHeight), px = parseFloat;"
+                        " const tall = e => { const c = getComputedStyle(e); return e.offsetHeight + px(c.marginTop) + px(c.marginBottom); };"
+                        " return [a[0].offsetWidth, a.length > 1 ? Math.round(a.reduce((h, e) => h + tall(e), 0)) : a[0].offsetHeight]; }", selector)
     near = _pull_loose(page, selector, side, by)
     now = page.evaluate("""([s, i]) => { const a = [...document.querySelectorAll(s)].filter(e => e.offsetHeight), e = a[a.length - 1];
         const item = e.closest('.grid-stack-item'), lay = window.WamaLayout.page(), at = lay.kept().layout.slots || {};
@@ -5138,6 +5278,13 @@ def _saving_gestures(page, url, uid, app, stored, verdict):
     def fold(brick):
         page.locator(f'.wama-brick-section[data-slot="{brick}"] > .wama-brick-head > .wama-brick-fold').click()
 
+    def until(reached):
+        """Attend le FAIT, pas un délai : la réponse tarde quand le serveur calcule autre chose (2026-12-25)."""
+        for _ in range(40):
+            page.wait_for_timeout(250)
+            if reached():
+                return
+
     ids = page.evaluate("() => window.WamaLayout.page().bricks().map(b => b.id).filter(id => {"
                         " const f = document.querySelector('.wama-brick-section[data-slot=\"' + id + '\"] > .wama-brick-head > .wama-brick-fold');"
                         " return f && f.offsetWidth; })")
@@ -5157,18 +5304,18 @@ def _saving_gestures(page, url, uid, app, stored, verdict):
     lost = []
     page.route(route, lambda r: (lost.append(1), r.abort()) if r.request.method == 'POST' else r.continue_())
     fold(other)
-    page.wait_for_timeout(900)
+    until(lambda: 'non enregistrée' in toasts())
     said, during = toasts(), folded()
     page.unroute(route)
     fold(one)
-    page.wait_for_timeout(900)
+    until(lambda: folded() == {other})
     verdict(lost and 'non enregistrée' in said and during == {one} and folded() == {other},
             f"serveur injoignable : c'est dit, et le geste suivant renvoie tout (« {said} » ; {during} → {folded()})")
 
     done = _in_plain_thread(lambda: arrange_brick(account, app, 'collapse', one))
     page.locator('.wama-toast').first.wait_for(state='detached', timeout=20000)
     fold(other)
-    page.wait_for_timeout(900)
+    until(lambda: 'réorganisée ailleurs' in toasts())
     verdict('error' not in done and 'réorganisée ailleurs' in toasts() and folded() == {one, other},
             f"rangée ailleurs entre-temps : la page le dit et n'écrase rien (« {toasts()} » ; {folded()})")
     _in_plain_thread(lambda: reset_layout(account, app))
