@@ -2226,7 +2226,7 @@ Range le RÉSULTAT d'un élément comme asset, lu au schéma canonique du détai
 
 - **Domicile** : `wama/media_library/services.py` · **doc** : [docs/construction/ui/CARD_DESIGN.md §2bis](../construction/ui/CARD_DESIGN.md)
 - **Module** : Le GESTE « ranger une sortie d'app dans ma médiathèque » — brique COMMUNE.
-- **API publique** (24) :
+- **API publique** (25) :
   - `enrich_asset_from_file(asset) -> None` — Ce que le FICHIER dit de l'asset — MIME, taille, et les `attributes` que la sonde commune
   - `candidate_asset_types(nom_fichier: str) -> list` — Rôles d'asset admissibles pour cette extension, dans l'ordre de `ASSET_TYPES`.
   - `class LibraryAddRefused(ValueError)` — Ajout refusé (nature inconnue, format non admis, nom déjà pris, déplacement impossible) —
@@ -2240,6 +2240,7 @@ Range le RÉSULTAT d'un élément comme asset, lu au schéma canonique du détai
   - `export_item_to_library(user, app: str, pk: int, asset_type: str='', name: str='', output_format: str='') -> dict` — Range le RÉSULTAT d'un élément d'app dans la médiathèque de son propriétaire.
   - `move_into_library(asset, source, nom_fichier: str)` — DÉPLACE `source` dans le domicile de la médiathèque et fait SUIVRE tous ses porteurs.
   - `assets_of_item(user, app: str, pk: int)` — Les assets de `user` rangés depuis l'élément `app#pk` — par la PROVENANCE, jamais par le nom
+  - `freed_file(asset) -> str` — Le fichier (relatif à `MEDIA_ROOT`) que `delete_asset` SUPPRIMERA avec `asset` — '' quand il
   - `delete_asset(asset) -> None` — Supprime un asset ET son fichier, puis libère le drapeau d'app si plus rien n'en provient.
   - `in_library_by_choice(user, app: str, pk: int) -> dict` — Ce qui est DÉJÀ rangé depuis `app#pk`, indexé par la CLÉ de choix du menu — le rôle
   - `remove_item_from_library(user, app: str, pk: int, asset_type: str='', output_format: str='') -> dict` — Retire de la médiathèque ce qui a été rangé depuis `app#pk` (un rôle, un format, ou tout).

@@ -760,6 +760,18 @@ def _release_app_flag(app: str, pk) -> None:
         instance.save(update_fields=['exported_to_library'])
 
 
+def freed_file(asset) -> str:
+    """Le fichier (relatif à `MEDIA_ROOT`) que `delete_asset` SUPPRIMERA avec `asset` — '' quand il
+    reste : une autre ligne le désigne, donc il est rendu à sa card (`_move_back_to_origin`) ou gardé
+    pour son autre porteur (`delete_file_unless_shared`). Lu AVANT le geste par la confirmation de la
+    page et par l'assistant : on ne propose de retirer du RAG que ce dont la source part (2026-12-25)."""
+    from wama.common.utils.file_references import is_referenced_elsewhere
+    name = asset.file.name if getattr(asset, 'file', None) else ''
+    if not name or is_referenced_elsewhere(name, label=asset._meta.label, pk=asset.pk, field='file'):
+        return ''
+    return name
+
+
 def delete_asset(asset) -> None:
     """Supprime un asset ET son fichier, puis libère le drapeau d'app si plus rien n'en provient.
 

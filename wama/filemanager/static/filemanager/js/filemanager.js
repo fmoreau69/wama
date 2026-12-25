@@ -1666,17 +1666,12 @@
 
     // La question de la page — et, quand des documents du RAG viennent de ce qui va partir, la case
     // « l'en retirer aussi », DÉCOCHÉE (`WAMA_MEMORY §7ter` « Quand la source disparaît »,
-    // 2026-12-25) : la brique commune (`WamaApp.ragFromFiles` / `ragRemovalExtras`), celle de la
-    // confirmation d'une card. Rend `{ok, rag}` — `rag` : ce qu'il faudra retirer APRÈS une
-    // suppression réussie ([] si la case n'est pas cochée).
+    // 2026-12-25) : la confirmation commune (`WamaApp.confirmRemoval`), celle de la médiathèque.
+    // Rend `{ok, rag}` — `rag` : ce qu'il faudra retirer APRÈS une suppression réussie.
     function confirmDeletion(text, path, folder) {
         const app = window.WamaApp;
-        if (!app || !app.ragFromFiles || !app.ask) return Promise.resolve({ ok: confirm(text), rag: [] });
-        return app.ragFromFiles([path], folder).then(rag => {
-            if (!rag.length) return { ok: confirm(text), rag: [] };
-            return app.ask({ text: text, okLabel: 'Supprimer', extras: app.ragRemovalExtras(rag) })
-                .then(a => ({ ok: a.ok, rag: a.ok && a.extras && a.extras.rag ? rag : [] }));
-        });
+        if (!app || !app.confirmRemoval) return Promise.resolve({ ok: confirm(text), rag: [] });
+        return app.confirmRemoval(text, { paths: [path], folder: folder });
     }
 
     function deleteFile(node) {

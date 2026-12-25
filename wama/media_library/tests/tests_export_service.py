@@ -284,6 +284,30 @@ class ProvenanceEtRetraitTest(TestCase):
                         'le résultat de l’app ne doit JAMAIS être perdu')
         self.assertFalse(rangee.exists(), 'plus rien ne doit rester dans la médiathèque')
 
+    def test_the_rag_question_names_the_file_only_when_the_removal_takes_it(self):
+        """`WAMA_MEMORY §7ter` (2026-12-25) : la confirmation propose de retirer du RAG ce dont la
+        source PART. Rangé depuis une card, le fichier lui revient au retrait (`freed_file` = '') :
+        son document n'est pas proposé ; un asset que rien d'autre ne désigne emporte son fichier."""
+        from django.urls import reverse
+
+        from wama.common.memory.index import add_to_rag
+        from wama.media_library.services import freed_file
+        out = export_item_to_library(self.moi, 'composer', self.gen.pk, asset_type='audio_music')
+        asset = UserAsset.objects.get(pk=out['asset_id'])
+        self.assertEqual('', freed_file(asset), 'the card designates it: the file goes back')
+        add_to_rag(self.moi, 'le morceau versé pour lui-même', source_ref=asset.file.name,
+                   source_id=f'file:{self.moi.pk}:ranged')
+        url = reverse('common:api_rag_from_files')
+        self.assertEqual([], self.client.get(url, {'asset': asset.pk}).json()['rag'])
+        self.gen.audio_output.name = ''
+        self.gen.save(update_fields=['audio_output'])            # plus aucune card ne le désigne
+        self.assertEqual(asset.file.name, freed_file(asset))
+        self.assertEqual([f'file:{self.moi.pk}:ranged'],
+                         [d['source_id'] for d in self.client.get(url, {'asset': asset.pk}).json()['rag']])
+        self.client.force_login(self.autre)
+        self.assertEqual(404, self.client.get(url, {'asset': asset.pk}).status_code,
+                         "someone else's asset is never read")
+
     def test_le_retrait_rend_l_element_de_nouveau_exportable(self):
         """Le drapeau d'app (composer) suit : sinon sa route refuserait « Déjà exporté » à vie."""
         export_item_to_library(self.moi, 'composer', self.gen.pk, asset_type='audio_music')

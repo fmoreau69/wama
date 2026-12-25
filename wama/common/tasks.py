@@ -600,9 +600,9 @@ def _rag_notice(user, days) -> str:
         return ''
     names = ', '.join(f"« {d['name']} »" + (f" (partagé : {d['shared']})" if d['shared'] else '')
                       for d in rag)
-    return (f"{len(rag)} document(s) de votre RAG en viennent : {names}. Ils restent dans votre RAG, "
-            "marqués « source disparue » sur la page « Mon RAG » une fois la source supprimée : "
-            "retirez-les de là si vous ne voulez plus que l'IA s'en serve.\n\n")
+    return (f"{len(rag)} document(s) de votre RAG en viennent : {names}. La suppression ne les retire "
+            "pas de votre RAG : retirez-les de la page « Mon RAG » si vous ne voulez plus que l'IA "
+            "s'en serve.\n\n")
 
 
 def _send_retention_notices(upcoming, days) -> set:

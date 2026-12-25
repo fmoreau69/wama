@@ -540,7 +540,7 @@
         // Edit
         card.querySelector('.edit-btn')?.addEventListener('click', () => openEdit(asset, card));
         // Delete
-        card.querySelector('.delete-btn')?.addEventListener('click', () => deleteAsset(asset.id, card, asset.path));
+        card.querySelector('.delete-btn')?.addEventListener('click', () => deleteAsset(asset.id, card));
         // Partage — la MÊME route que les cards de file (`/common/api/partage/<surface>/…`).
         // `WamaShare.ouvrir` prend des coordonnées explicites : aucun contrat DOM à imiter, et
         // rien à réécrire ici (la modale, les portées offrables et le POST viennent du commun).
@@ -682,22 +682,17 @@
 
     // ── Suppression ───────────────────────────────────────────────────────────
 
-    // La confirmation dit aussi les documents du RAG qui viennent du fichier de l'asset et propose de
-    // les retirer, case décochée (`WAMA_MEMORY §7ter` « Quand la source disparaît », 2026-12-25) — la
-    // brique commune de la confirmation d'une card et du gestionnaire de fichiers.
-    async function deleteAsset(id, card, path) {
+    // La confirmation dit aussi les documents du RAG qui viennent de l'asset et du fichier que son
+    // retrait supprime, et propose de les retirer, case décochée (`WAMA_MEMORY §7ter` « Quand la
+    // source disparaît », 2026-12-25) — la confirmation commune (`WamaApp.confirmRemoval`), celle du
+    // gestionnaire de fichiers.
+    async function deleteAsset(id, card) {
         const question = 'Supprimer cet asset définitivement ?';
         const app = window.WamaApp;
-        const rag = app && app.ragFromFiles && app.ask && path ? await app.ragFromFiles([path]) : [];
-        let removeRag = [];
-        if (rag.length) {
-            const answer = await app.ask({ text: question, okLabel: 'Supprimer',
-                                           extras: app.ragRemovalExtras(rag) });
-            if (!answer.ok) return;
-            if (answer.extras && answer.extras.rag) removeRag = rag;
-        } else if (!confirm(question)) {
-            return;
-        }
+        const answer = app && app.confirmRemoval ? await app.confirmRemoval(question, { asset: id })
+                                                 : { ok: confirm(question), rag: [] };
+        if (!answer.ok) return;
+        const removeRag = answer.rag;
         try {
             const resp = await fetch(`${ML_URLS.delete}${id}/delete/`, {
                 method: 'POST',

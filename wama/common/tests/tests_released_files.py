@@ -294,6 +294,65 @@ class RemovalAsksAboutTheRagTest(TestCase):
         self.assertEqual([], self.client.get(url, {'path': notes}).json()['rag'],
                          "someone else's documents are never offered")
 
+    def test_the_reading_never_walks_another_accounts_files(self):
+        """La garde est celle du gestionnaire (`is_path_allowed`), celle des suppressions que la
+        lecture précède : un chemin d'un autre compte, ou la racine des médias, n'est jamais relu
+        (l'extraction du texte gardé s'y ferait sinon, et servirait d'oracle)."""
+        from unittest import mock
+
+        from wama.common.memory import index
+        other = get_user_model().objects.create_user('rag_walker', password='x')
+        self.client.force_login(other)
+        notes = self.notes.relative_to(settings.MEDIA_ROOT).as_posix()
+        url = reverse('common:api_rag_from_files')
+        with mock.patch.object(index, 'rag_documents_from', wraps=index.rag_documents_from) as read:
+            for query in ({'path': notes}, {'path': f'users/{self.user.pk}', 'folder': '1'},
+                          {'path': 'users', 'folder': '1'}, {'path': '/' + notes}):
+                self.assertEqual([], self.client.get(url, query).json()['rag'], query)
+        self.assertEqual([[]] * 4, [c.args[2] for c in read.call_args_list],
+                         'no path of another account reaches the reading')
+
+    def test_a_file_of_a_connected_folder_is_marked_only_when_it_is_gone(self):
+        """Un fichier d'un dossier connecté est versé sous son adresse `mounts/<id>/…`
+        (`add_file_to_rag`) : il se lit LÀ (`source_disk_path`), pas sous les médias. Disparu quand
+        le fichier n'y est plus ou que le dossier connecté est retiré ; jamais marqué quand le dossier
+        ne répond pas."""
+        from wama.common.memory.index import add_to_rag, list_rag
+        from wama.filemanager.models import MountedFolder
+        root = Path(settings.MEDIA_ROOT) / 'mount_probe' / str(self.user.pk)
+        root.mkdir(parents=True, exist_ok=True)
+        (root / 'cours.txt').write_text('le cours', encoding='utf-8')
+        mount = MountedFolder.objects.create(user=self.user, name='NAS', local_path=str(root))
+        source_id = f'file:{self.user.pk}:mounted'
+        add_to_rag(self.user, 'le cours du dossier connecté', source_ref=f'mounts/{mount.id}/cours.txt',
+                   source_id=source_id)
+
+        def gone():
+            return {d['source_id']: d['source_gone'] for d in list_rag(self.user)}[source_id]
+        self.assertFalse(gone(), 'the file is there, in its connected folder')
+        MountedFolder.objects.filter(pk=mount.pk).update(local_path=str(root / 'unplugged'))
+        (root / 'cours.txt').unlink()
+        self.assertFalse(gone(), 'a folder that does not answer has lost nothing we know of')
+        MountedFolder.objects.filter(pk=mount.pk).update(local_path=str(root))
+        self.assertTrue(gone(), 'the file left its connected folder')
+        (root / 'cours.txt').write_text('le cours', encoding='utf-8')
+        mount.delete()
+        self.assertTrue(gone(), 'the connected folder was removed')
+
+    def test_a_document_offered_to_a_person_says_so_before_it_is_removed(self):
+        """Une proposition encore sans réponse compte comme un partage (`sharing.persons_of`) : le
+        retrait du document la clôt aussi (`close_all`), la confirmation le dit."""
+        from wama.common.models import ObjectGrant, RagDocument
+        from wama.common.memory.index import rag_documents_from
+        other = get_user_model().objects.create_user('rag_offered', password='x')
+        document = RagDocument.objects.get(user=self.user, source_id=self.item)
+        ObjectGrant.objects.create(object_type=RagDocument._meta.label, object_id=document.pk,
+                                   beneficiary=other, level=ObjectGrant.LEVEL_READ,
+                                   state=ObjectGrant.STATE_OFFERED, offered=True,
+                                   granted_by=self.user)
+        shared = {d['source_id']: d['shared'] for d in rag_documents_from(self.user, [self.synthesis])}
+        self.assertEqual('1 personne', shared[self.item])
+
     def test_the_assistant_deleting_a_file_names_what_stays_in_the_rag(self):
         from wama import tool_api
         from wama.common.models import RagDocument

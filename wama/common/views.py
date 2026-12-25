@@ -3523,28 +3523,46 @@ def api_rag_from_files(request):
     médiathèque (le fichier d'un asset). La lecture de la confirmation d'un retrait de card
     (`rag_documents_from`, sans élément) : la confirmation DIT ce qui en vient et PROPOSE de les
     retirer aussi, case décochée (Q2 de `WAMA_MEMORY §7ter`, décision de Fabien du 2026-12-25). Ne
-    lit que les documents de l'utilisateur ; un chemin hors des médias est ignoré.
-    `GET ?path=<relatif à MEDIA_ROOT>[&path=…][&folder=1]` → `{'rag': [{'source_id', 'name', 'shared'}]}`."""
+    lit que les documents de l'utilisateur.
+    `GET ?path=<chemin du gestionnaire>[&path=…][&folder=1]` ou `?asset=<id>` →
+    `{'rag': [{'source_id', 'name', 'shared'}]}`.
+    Un chemin passe la garde du gestionnaire (`is_path_allowed` : SES fichiers et ses dossiers
+    connectés, `..` refusé), celle des deux suppressions que cette lecture précède — jamais une copie.
+    Un dossier s'énumère comme « vider le dossier » le vide (`api_delete_all` : les fichiers et les
+    liens). Un asset : le fichier que son retrait supprimera (`media_library.services.freed_file`) —
+    aucun quand il est rendu à sa card ou gardé pour un autre porteur."""
     import os
 
-    from django.conf import settings
+    from wama.common.memory.index import rag_documents_from, source_disk_path
+    from wama.filemanager.views import is_path_allowed
 
-    from wama.common.memory.index import rag_documents_from
-
-    root = os.path.realpath(settings.MEDIA_ROOT)
-    paths = []
+    user = request.user
+    instances, paths = [], []
+    asset_id = request.GET.get('asset') or ''
+    if asset_id:
+        from wama.media_library.models import UserAsset
+        from wama.media_library.services import freed_file
+        # L'accesseur de la route de suppression (`media_library.views.api_delete`).
+        asset = (UserAsset.objects.owned_by(user).filter(pk=asset_id).first()
+                 if asset_id.isdigit() else None)
+        if asset is None:
+            return JsonResponse({'error': 'asset introuvable'}, status=404)
+        instances = [asset]
+        paths = [p for p in [freed_file(asset)] if p]
+    folder = request.GET.get('folder') in ('1', 'true')
     for raw in request.GET.getlist('path'):
-        rel = os.path.normpath(str(raw or '').replace('\\', '/')).replace('\\', '/').strip('/')
-        if not rel or rel == '.' or rel.startswith('..') or os.path.isabs(str(raw or '')):
+        rel = str(raw or '').replace('\\', '/').strip('/')
+        if not rel or not is_path_allowed(rel, user):
             continue
-        if request.GET.get('folder') in ('1', 'true'):
-            folder = os.path.join(root, rel)
-            for base, _dirs, names in os.walk(folder):
-                paths += [os.path.relpath(os.path.join(base, n), root).replace('\\', '/')
-                          for n in names]
-        else:
+        if not folder:
             paths.append(rel)
-    return JsonResponse({'rag': rag_documents_from(request.user, [], paths)})
+            continue
+        disk = source_disk_path(user, rel)
+        for base, dirs, names in os.walk(disk or ''):
+            links = [d for d in dirs if os.path.islink(os.path.join(base, d))]
+            paths += [f"{rel}/{os.path.relpath(os.path.join(base, n), disk)}".replace('\\', '/')
+                      for n in names + links]
+    return JsonResponse({'rag': rag_documents_from(user, instances, paths)})
 
 
 @login_required

@@ -517,31 +517,49 @@
               }) }];
   }
 
-  // Les documents du RAG tirés de FICHIERS qui vont partir (`common:api_rag_from_files`) —
-  // `folder` : tout ce que le dossier contient. Toujours résolue (`[]` en cas d'échec : la
-  // suppression reste possible, la question n'est simplement pas posée).
-  function ragFromFiles(paths, folder) {
+  // Les documents du RAG tirés de ce qu'une suppression va emporter (`common:api_rag_from_files`) —
+  // `what` : `{paths, folder}` (des fichiers du gestionnaire ; `folder` : tout ce que le dossier
+  // contient) ou `{asset}` (un asset de la médiathèque, et son fichier s'il part). Toujours résolue
+  // (`[]` en cas d'échec : la suppression reste possible, la question n'est simplement pas posée).
+  function ragFromFiles(what) {
     const q = new URLSearchParams();
-    (paths || []).forEach(function (p) { if (p) q.append('path', p); });
-    if (folder) q.append('folder', '1');
-    if (!q.has('path')) return Promise.resolve([]);
+    ((what && what.paths) || []).forEach(function (p) { if (p) q.append('path', p); });
+    if (what && what.folder) q.append('folder', '1');
+    if (what && what.asset) q.append('asset', String(what.asset));
+    if (!q.has('path') && !q.has('asset')) return Promise.resolve([]);
     return fetch('/common/api/rag/from-files/?' + q.toString(), { credentials: 'same-origin' })
       .then(function (r) { return r.ok ? r.json() : {}; })
       .then(function (d) { return d.rag || []; })
       .catch(function () { return []; });
   }
 
+  // LA confirmation d'une suppression hors d'une file (gestionnaire de fichiers, médiathèque) : la
+  // question de la page, et — quand des documents du RAG viennent de ce qui part — la case « l'en
+  // retirer aussi », décochée. Rend `{ok, rag}` : `rag`, ce qu'il faudra retirer APRÈS une
+  // suppression réussie (`removeFromRag`), `[]` si la case n'est pas cochée.
+  function confirmRemoval(text, what) {
+    return ragFromFiles(what).then(function (rag) {
+      if (!rag.length) return { ok: window.confirm(text), rag: [] };
+      return ask({ text: text, okLabel: 'Supprimer', extras: ragRemovalExtras(rag) })
+        .then(function (a) { return { ok: a.ok, rag: a.ok && a.extras && a.extras.rag ? rag : [] }; });
+    });
+  }
+
   // Retire `rag` du RAG par la route du geste « Retirer » de « Mon RAG » (`common:rag_retirer`),
-  // après une suppression RÉUSSIE dont la case était cochée. Toujours résolue.
+  // après une suppression RÉUSSIE dont la case était cochée. Toujours résolue ; un refus de la
+  // route se DIT (la suppression a eu lieu, les documents restent : « Mon RAG » les retire).
   function removeFromRag(rag) {
     if (!rag || !rag.length) return Promise.resolve();
     const fd = new FormData();
     rag.forEach(function (d) { fd.append('source_id', d.source_id); });
     return csrfFetch('/common/api/rag/retirer/', csrfToken(),
                      { method: 'POST', body: fd, credentials: 'same-origin' })
-      .then(function (r) { return r.json(); })
+      .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
       .then(function () { toast(rag.length + ' document(s) retiré(s) de votre RAG', 'success'); })
-      .catch(function () {});
+      .catch(function () {
+        toast('Les documents n’ont pas été retirés de votre RAG : retirez-les depuis « Mon RAG »',
+              'warning');
+      });
   }
 
   // ── Import par URL : câble le bloc URL de la carte commune (_new_item_card.html) ──
@@ -2295,6 +2313,7 @@
     ask: ask,
     ragRemovalExtras: ragRemovalExtras,
     ragFromFiles: ragFromFiles,
+    confirmRemoval: confirmRemoval,
     removeFromRag: removeFromRag,
     filesFromServerPaths: filesFromServerPaths,
     injectFiles: injectFiles,

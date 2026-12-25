@@ -237,6 +237,11 @@ def retention_days_for(user):
     return by_user(MEDIA_DAYS, only=user).get(getattr(user, 'pk', None), 0)
 
 
+#: Les lignes lues au plus par modèle quand on énumère ce qui va expirer — le calendrier
+#: (`expirations_for`) et les documents du RAG d'un préavis (`expiring_rag_documents`).
+EXPIRATIONS_READ_MAX = 1000
+
+
 def expirations_for(user, start, end):
     """Médias de `user` qui EXPIRENT dans `[start, end)` : `[{app, model, id, expires_at}]`.
 
@@ -268,7 +273,7 @@ def expirations_for(user, start, end):
         })
         if entry.get('pin'):
             qs = qs.exclude(**{entry['pin']: True})
-        for pk, created in qs.values_list('pk', date_field)[:1000]:
+        for pk, created in qs.values_list('pk', date_field)[:EXPIRATIONS_READ_MAX]:
             out.append({'app': Model._meta.app_label, 'model': entry['model'], 'id': pk,
                         'expires_at': max(created + delta, begins) if begins else created + delta})
     return out
@@ -328,17 +333,24 @@ def purge_expired_temp(dry_run=False):
     return summary
 
 
+def _announced_temp(user_id, since, until) -> list:
+    """Les fichiers du temp de `user_id` que le préavis ANNONCE : datés dans `[since, until)`
+    (`_notice_window`) et qu'aucune card n'utilise — la lecture du compte
+    (`upcoming_temp_expirations`) et de leurs documents du RAG (`expiring_rag_documents`)."""
+    from wama.common.utils.file_references import is_referenced_elsewhere
+    return [rel for _path, rel, mtime in _temp_files(user_id)
+            if (since is None or since <= mtime) and mtime < until
+            and not is_referenced_elsewhere(rel)]
+
+
 def upcoming_temp_expirations(days_ahead):
     """{user_id: n} des fichiers du temp qui seront supprimés dans <= days_ahead jours (pré-avis)."""
-    from wama.common.utils.file_references import is_referenced_elsewhere
     out = {}
     now = timezone.now()
     current = _temp_retentions()
     for user_id, days in _temp_retentions(future=True).items():
         since, until = _notice_window(now, days_ahead, current.get(user_id), days)
-        n = sum(1 for _path, rel, mtime in _temp_files(user_id)
-                if (since is None or since <= mtime) and mtime < until
-                and not is_referenced_elsewhere(rel))
+        n = len(_announced_temp(user_id, since, until))
         if n:
             out[user_id] = n
     return out
@@ -346,13 +358,14 @@ def upcoming_temp_expirations(days_ahead):
 
 def _announced(Model, entry, user_id, since, until):
     """Les lignes de `Model` que le préavis ANNONCE pour `user_id` : datées dans `[since, until)`
-    (`_notice_window`) — la lecture du compte (`upcoming_expirations`) et de leurs documents du RAG
-    (`expiring_rag_documents`)."""
+    (`_notice_window`), les épinglées exemptées comme à la purge (`purge_expired_media`) — la lecture
+    du compte (`upcoming_expirations`) et de leurs documents du RAG (`expiring_rag_documents`)."""
     date_field = entry.get('date', 'created_at')
-    return Model.objects.filter(**{
+    qs = Model.objects.filter(**{
         f"{entry.get('user', 'user')}_id": user_id, f'{date_field}__lt': until,
         **({f'{date_field}__gte': since} if since else {}),
     })
+    return qs.exclude(**{entry['pin']: True}) if entry.get('pin') else qs
 
 
 def upcoming_expirations(days_ahead):
@@ -377,22 +390,19 @@ def upcoming_expirations(days_ahead):
     return out
 
 
-#: Les cards lues par modèle pour trouver les documents du RAG d'un préavis — le plafond de
-#: `expirations_for` (le calendrier).
-RAG_NOTICE_MAX_PER_MODEL = 1000
-
-
 def expiring_rag_documents(user, days_ahead) -> list:
     """Les documents du RAG de `user` tirés de ce que la rétention supprimera d'ici `days_ahead`
     jours — ses cards (et les fichiers qu'elles libèrent) et les fichiers de son dossier temporaire,
     dans la fenêtre du préavis. Q2 de `WAMA_MEMORY §7ter` (décision de Fabien du 2026-12-25) : la
     purge ne retire rien du RAG ; le PRÉAVIS les nomme, l'utilisateur les retire de « Mon RAG » s'il
     le veut — la lecture de la confirmation d'un retrait (`memory.index.rag_documents_from`).
+    Une card PARTAGÉE n'est pas supprimée : son propriétaire s'en dessaisit (`_relinquished_instead`)
+    et elle vit chez ceux qui l'ont reçue — elle n'est pas nommée (`card_transfer.ceded_on_removal`).
     `[{'source_id', 'name', 'shared'}]`."""
     from wama.accounts.limits import MEDIA_DAYS
     from wama.common.memory.index import rag_documents_from
+    from wama.common.services.card_transfer import ceded_on_removal
     from wama.common.services.released_files import freed_by
-    from wama.common.utils.file_references import is_referenced_elsewhere
     now = timezone.now()
     instances, paths = [], []
     days = _retentions(MEDIA_DAYS, future=True).get(user.pk)
@@ -403,12 +413,11 @@ def expiring_rag_documents(user, days_ahead) -> list:
                 Model = django_apps.get_model(entry['model'])
             except Exception:
                 continue
-            instances += list(_announced(Model, entry, user.pk, since, until)[:RAG_NOTICE_MAX_PER_MODEL])
+            instances += [obj for obj in _announced(Model, entry, user.pk, since, until)
+                          [:EXPIRATIONS_READ_MAX] if not ceded_on_removal(obj)]
         paths += freed_by(instances)
     temp_days = _temp_retentions(future=True).get(user.pk)
     if temp_days:
         since, until = _notice_window(now, days_ahead, _temp_retentions().get(user.pk), temp_days)
-        paths += [rel for _path, rel, mtime in _temp_files(user.pk)
-                  if (since is None or since <= mtime) and mtime < until
-                  and not is_referenced_elsewhere(rel)]
+        paths += _announced_temp(user.pk, since, until)
     return rag_documents_from(user, instances, paths)

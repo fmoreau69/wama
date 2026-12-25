@@ -257,6 +257,27 @@ class TempFolderRetentionTest(TestCase):
             tasks._send_temp_notices({self.user.pk: 1}, 3, told)
         self.assertNotIn('notes_bientot.txt', sent.call_args.args[2], 'said once, not twice')
 
+    def test_the_notice_leaves_out_a_card_the_purge_lets_live(self):
+        """Une card PARTAGÉE n'est pas supprimée à l'échéance : son propriétaire s'en dessaisit et
+        elle vit chez ceux qui l'ont reçue (`_relinquished_instead`). Le préavis ne la nomme pas
+        (`card_transfer.ceded_on_removal`, la décision du dessaisissement lue avant)."""
+        from wama.common.memory.index import add_to_rag
+        from wama.common.models import ScopedVisibility
+        from wama.common.services.retention import expiring_rag_documents
+        from wama.common.tests.tests_queue_delete_contract import _instance
+        from wama.describer.models import Description
+        self.profile.media_retention_days = 10
+        self.profile.save()
+        cards = [_instance(Description, self.user) for _ in range(2)]
+        Description.objects.filter(pk__in=[c.pk for c in cards]).update(
+            created_at=timezone.now() - timedelta(days=9))
+        Description.objects.filter(pk=cards[1].pk).update(visibility=ScopedVisibility.VIS_PUBLIC)
+        for card in cards:
+            add_to_rag(self.user, f'la description {card.pk}', source_ref=f'describer:{card.pk}',
+                       source_id=f'describer:{card.pk}')
+        self.assertEqual({f'describer:{cards[0].pk}'},
+                         {d['source_id'] for d in expiring_rag_documents(self.user, 3)})
+
     def test_saving_one_duration_keeps_the_other(self):
         import json
         self.profile.temp_retention_days = 15

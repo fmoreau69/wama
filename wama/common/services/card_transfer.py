@@ -550,7 +550,7 @@ def _relinquish(target, element_model) -> dict | None:
     if owner is None:
         return None
     is_lot = element_model is not None and type(target) is batch_model_for(element_model)
-    objects = [target, *batch_elements(target, element_model)] if is_lot else [target]
+    objects = _ceded_objects(target, element_model)
     if not _shared_now(objects):
         return None
     from wama.common.services.share_removal import removal_pending
@@ -589,10 +589,25 @@ def _relinquish(target, element_model) -> dict | None:
                         f"{names} peut le reprendre (proposition envoyée).")}
 
 
+def _ceded_objects(target, element_model) -> list:
+    """Ce que le dessaisissement de `target` emporte : un lot avec ses cards, sinon la card seule."""
+    from wama.common.utils.batch_common import batch_elements, batch_model_for
+    if element_model is not None and type(target) is batch_model_for(element_model):
+        return [target, *batch_elements(target, element_model)]
+    return [target]
+
+
 def relinquish_element(element) -> dict | None:
     """Le retrait d'une card PARTAGÉE (`item_views.discard_element`) : son propriétaire s'en
     dessaisit — avec son lot quand elle en est la seule card. None si rien n'est partagé."""
     return _relinquish(_entry_to_cede(element), type(element))
+
+
+def ceded_on_removal(element) -> bool:
+    """Le retrait de `element` le CÈDE-t-il au lieu de l'effacer : ce qu'il emporte (`_entry_to_cede`)
+    est-il partagé en ce moment ? La décision de `relinquish_element`, lue AVANT le geste — le
+    préavis de la rétention ne nomme pas ce que la purge laissera vivre chez d'autres (2026-12-25)."""
+    return _shared_now(_ceded_objects(_entry_to_cede(element), type(element)))
 
 
 def relinquish_lot(lot, element_model) -> dict | None:

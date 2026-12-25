@@ -495,12 +495,9 @@ def manage_media_asset(user, action: str, asset_id: int, name: str = '', descrip
         failure, payload = _page_view(user, 'media_library:api_edit', "Modification de l'asset",
                                       args=(int(asset_id),), data=body, json_body=True)
     elif action == 'delete':
-        # Les documents du RAG tirés du fichier de l'asset, lus AVANT qu'il parte — la page les
-        # nomme et propose de les retirer (`WAMA_MEMORY §7ter`, 2026-12-25).
-        from wama.media_library.models import UserAsset
-        path = (UserAsset.objects.owned_by(user).filter(pk=int(asset_id))
-                .values_list('file', flat=True).first())
-        rag = _rag_from_files(user, [path]) if path else []
+        # Les documents du RAG tirés de ce que le retrait emporte (l'asset, et son fichier s'il part),
+        # lus AVANT — la page les nomme et propose de les retirer (`WAMA_MEMORY §7ter`, 2026-12-25).
+        rag = _rag_from_files(user, asset=int(asset_id))
         failure, payload = _page_view(user, 'media_library:api_delete', "Suppression de l'asset",
                                       args=(int(asset_id),))
         if not failure and rag:
@@ -1600,13 +1597,14 @@ def manage_user_file(user, action: str, path: str = '', new_name: str = '', dest
     return {'done': True, 'action': action, **payload, **({'rag': rag} if rag else {})}
 
 
-def _rag_from_files(user, paths, folder=False) -> list:
-    """Les documents du RAG de `user` tirés de FICHIERS qu'une suppression va emporter — la lecture
-    de la confirmation de la page (`common:api_rag_from_files`). `[]` si elle échoue : la
-    suppression n'en dépend pas."""
+def _rag_from_files(user, paths=(), folder=False, asset=None) -> list:
+    """Les documents du RAG de `user` tirés de FICHIERS qu'une suppression va emporter (ou d'un asset
+    de la médiathèque et du fichier que son retrait supprime) — la lecture de la confirmation de la
+    page (`common:api_rag_from_files`). `[]` si elle échoue : la suppression n'en dépend pas."""
+    data = {'path': [p for p in paths if p], **({'folder': '1'} if folder else {}),
+            **({'asset': str(asset)} if asset else {})}
     failure, payload = _page_view(user, 'common:api_rag_from_files', 'Documents du RAG concernés',
-                                  method='get',
-                                  data={'path': [p for p in paths if p], **({'folder': '1'} if folder else {})})
+                                  method='get', data=data)
     return [] if failure else (payload or {}).get('rag', [])
 
 

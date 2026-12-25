@@ -666,23 +666,59 @@ def _file_sources(paths) -> list:
                         .values_list('source_id', flat=True)))
 
 
+def source_disk_path(user, rel):
+    """Le chemin DISQUE du fichier `rel` de `user` : relatif à `MEDIA_ROOT`, ou l'adresse
+    `mounts/<id>/…` d'un dossier connecté — résolue par la règle du gestionnaire
+    (`resolve_mount_path` : le montage doit être le sien, `..` refusé), sans remonter un distant
+    tombé (une lecture de page ne l'attend pas). `''` quand ce dossier connecté n'existe plus (ou que
+    l'adresse ne désigne rien) ; None quand il ne répond pas — on ne sait pas."""
+    from django.conf import settings
+
+    from ..services.user_files import MOUNT_PREFIX, is_mount_path
+    rel = str(rel or '').replace('\\', '/').lstrip('/')
+    if not is_mount_path(rel):
+        return os.path.join(settings.MEDIA_ROOT, rel)
+    from wama.filemanager.views import resolve_mount_path
+    target, mount = resolve_mount_path(rel, user)
+    if target is None or mount is None:
+        return ''
+    root, _mount = resolve_mount_path(f'{MOUNT_PREFIX}{mount.id}', user)
+    try:
+        if not os.path.isdir(str(root)):
+            return None
+    except OSError:                          # point de montage décroché
+        return None
+    return str(target)
+
+
 def _kept_text_sources(user, paths) -> list:
     """Les `source_id` du TEXTE de ces fichiers gardé au RAG de `user` par « Garder aussi dans mon
     RAG » d'un port de contexte (`port_fields.store_received_ports` → `add_document_text_to_rag`) :
     un document identifié par son texte (`adhoc:<uid>:<empreinte>`, la règle d'`add_to_rag`), que
     son nom ne relie à aucune card — il se retrouve en relisant le fichier. Seuls les documents
-    texte se relisent (`_document_text`) ; un fichier illisible n'en a pas."""
-    from django.conf import settings
-
+    texte se relisent (`_document_text`) ; un fichier illisible n'en a pas.
+    Ne relit RIEN quand le compte n'a aucun texte gardé : l'extraction (PDF, DOCX) coûte, et elle
+    précède l'ouverture d'une confirmation ou tourne chaque nuit (préavis de la rétention)."""
+    from ..models import RagChunk, RagDocument
     from .store import content_hash
+    if user is None or not getattr(user, 'pk', None) or not paths:
+        return []
+    prefix = f'adhoc:{user.pk}:'
+    kept = (set(RagDocument.objects.filter(user=user, source_id__startswith=prefix)
+                .values_list('source_id', flat=True))
+            | set(RagChunk.objects.filter(user=user, source_id__startswith=prefix)
+                  .order_by().values_list('source_id', flat=True).distinct()))
+    if not kept:
+        return []
     found = []
-    for path in paths or ():
-        disk = os.path.join(settings.MEDIA_ROOT, str(path))
-        if not os.path.isfile(disk):
+    for path in paths:
+        disk = source_disk_path(user, path)
+        if not disk or not os.path.isfile(disk):
             continue
         text, _rejection = _document_text(disk, os.path.basename(str(path)))
-        if (text or '').strip():
-            found.append(f'adhoc:{user.pk}:{content_hash(text.strip())[:12]}')
+        source_id = f'{prefix}{content_hash(text.strip())[:12]}' if (text or '').strip() else ''
+        if source_id in kept:
+            found.append(source_id)
     return found
 
 
@@ -720,16 +756,20 @@ def rag_documents_from(user, instances, paths=()) -> list:
 
 
 def _persons_by_document(pks) -> dict:
-    """`{pk de l'ancre: n}` — à combien de personnes chaque document est partagé EN PERSONNE (les
-    accords en vigueur qui le rendent visible). La lecture de « Mon RAG » (`list_rag`) et de la
-    confirmation d'une suppression (`rag_documents_from`)."""
-    from django.db.models import Count
+    """`{pk de l'ancre: n}` — à combien de personnes chaque document est partagé EN PERSONNE : les
+    accords en vigueur et les propositions qui attendent leur réponse, la lecture de
+    `sharing.persons_of` (ce que montrent la modale et « Mes partages ») — un retrait les clôt
+    toutes deux (`remove_from_rag` → `close_all`). La lecture de « Mon RAG » (`list_rag`) et de la
+    confirmation d'une suppression (`rag_documents_from`), en une requête pour toute la liste."""
+    from django.db.models import Count, Q
 
     from ..models import ObjectGrant, RagDocument
     pks = [pk for pk in pks if pk]
     if not pks:
         return {}
-    return dict(ObjectGrant.in_force()
+    offered = getattr(ObjectGrant, 'STATE_OFFERED', 'offered')
+    return dict(ObjectGrant.objects
+                .filter(Q(pk__in=ObjectGrant.in_force().values('pk')) | Q(state=offered))
                 .filter(object_type=RagDocument._meta.label, beneficiary__isnull=False,
                         level__in=ObjectGrant.VISIBLE_LEVELS, object_id__in=pks)
                 .values('object_id').annotate(n=Count('beneficiary', distinct=True))
@@ -760,9 +800,10 @@ def sources_gone(user, documents) -> set:
     `file:…` (son chemin en `source_ref`) n'est plus sur le disque. « Mon RAG » le MARQUE, avec
     « Retirer » à côté — rien ne sort du RAG sans geste. Un texte gardé, saisi ou téléversé
     (`adhoc:`) et une page web (`url:`) n'ont pas de source à vérifier : jamais marqués.
-    `documents` : `[{'source_id', 'source_ref'}]` (les lignes de `list_rag`). Une requête par app."""
-    from django.conf import settings
-
+    `documents` : `[{'source_id', 'source_ref'}]` (les lignes de `list_rag`). Une requête par app.
+    Un fichier d'un dossier connecté (`mounts/<id>/…`) se lit là où il est (`source_disk_path`) :
+    disparu si le fichier n'y est plus ou si le dossier connecté a été retiré ; jamais marqué quand
+    le dossier ne répond pas (un distant tombé n'a rien perdu)."""
     from ..utils.detail_registry import DetailRegistry
     gone, by_app = set(), {}
     registered = set(DetailRegistry.registered_apps())
@@ -770,9 +811,11 @@ def sources_gone(user, documents) -> set:
         source_id = d.get('source_id') or ''
         head, _, rest = source_id.partition(':')
         if head == 'file':
-            # `exists` suit un lien : celui d'un dossier connecté qui ne mène plus à rien compte aussi.
             ref = str(d.get('source_ref') or '')
-            if ref and not os.path.exists(os.path.join(settings.MEDIA_ROOT, ref)):
+            disk = source_disk_path(user, ref) if ref else None
+            # `exists` suit un lien : l'entrée POINTÉE d'une card dont la cible ne mène plus à rien
+            # compte aussi comme disparue.
+            if disk == '' or (disk and not os.path.exists(disk)):
                 gone.add(source_id)
         elif head in registered and rest.isdigit():
             by_app.setdefault(head, {})[int(rest)] = source_id
@@ -799,9 +842,11 @@ def erase_items_from_rag(instances, paths=(), owner=None) -> int:
     `owner` : le propriétaire de l'élément — le TEXTE de ses fichiers qu'il a gardé par « Garder aussi
     dans mon RAG » (`_kept_text_sources`, lu AVANT que les fichiers partent) sort aussi (Q1 de
     `WAMA_MEMORY §7ter`, décision de Fabien du 2026-12-25 : une copie mot pour mot de la donnée
-    effacée serait une faille ; le RGPD ne demande pas si l'on a voulu la garder). Il n'est que chez
-    lui : la case n'existe qu'au dépôt, et le dépôt est le sien. Le document est identifié par son
-    texte : un même texte téléversé à part sur « Mon RAG » est la même donnée, et part aussi."""
+    effacée serait une faille ; le RGPD ne demande pas si l'on a voulu la garder). Seul le RAG de
+    `owner` est lu : la case n'existe qu'au dépôt. ⚠ Après une CESSION (`card_transfer`), le
+    propriétaire n'est plus le déposant : le texte gardé par celui-ci n'est pas lu (à trancher par
+    Fabien, `WAMA_MEMORY §7ter`). Le document est identifié par son texte : un même texte téléversé
+    à part sur « Mon RAG » est la même donnée, et part aussi (signalé à Fabien le 2026-12-25)."""
     from django.contrib.auth import get_user_model
 
     from ..models import RagChunk, RagDocument

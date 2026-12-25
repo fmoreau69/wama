@@ -3071,7 +3071,11 @@ MECHANISMS = (
               "`file_references.listed_paths` ; release_card_file() = le même geste pour un champ) et "
               "safe_delete_file() (relance) — fichiers partagés entre items ; la confirmation "
               "commune d'un retrait (`WamaApp.ask`) demande d'avance « supprimer aussi le "
-              "fichier ? », case décochée (`released_files.freed_by`)",
+              "fichier ? », case décochée (`released_files.freed_by`) — et « retirer aussi du "
+              "RAG ? » quand des documents du RAG viennent de ce qui part (2026-12-25, `WAMA_MEMORY "
+              "§7ter` : `memory.index.rag_documents_from`, `WamaApp.ragRemovalExtras` / "
+              "`removeFromRag`) ; hors d'une file, le gestionnaire de fichiers et la médiathèque "
+              "posent la même par `WamaApp.confirmRemoval` (`common:api_rag_from_files`)",
               'wama/common/utils/queue_duplication.py', 'docs/construction/architecture/WAMA_APP_CONVENTIONS.md',
               annexes=('wama/common/services/released_files.py',
                        'wama/common/static/common/js/released-files.js')),
