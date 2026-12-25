@@ -285,6 +285,136 @@ class PromotionRequestTest(_Accounts):
         self.assertContains(self.client.get(reverse('common:skills_catalog')), f'href="{url}"')
 
 
+class StyleTest(_Accounts):
+    """A style (2026-12-25, « personnaliser un style, une époque, un courant artistique ») is a prompt
+    skill named `style-…` that the USER picks on a card. Picked, it always applies."""
+
+    MINE = 'zz-look — zz woodcut look, thick lines'
+
+    def _process(self, prompt='a cat', *, answers=None, enabled=True, enrich=True, name='style-zz', **kw):
+        """`process_prompt_for` on an Imager-like element, the language model answering `answers`."""
+        from types import SimpleNamespace
+
+        from wama.common.utils.app_metadata import process_prompt_for
+        asked = []
+
+        def chat(messages, **_):
+            asked.append(messages[0]['content'])
+            return (answers.pop(0), None) if answers else (None, 'unreachable')
+        with mock.patch('wama.common.utils.prompt_enrichment._cache_get', return_value=None), \
+                mock.patch('wama.common.utils.prompt_enrichment._cache_set'), \
+                mock.patch('wama.common.utils.prompt_enrichment.enrichment_enabled',
+                           return_value=enabled), \
+                mock.patch('wama.common.utils.prompt_pipeline._user_lang', return_value='en'), \
+                mock.patch('wama.common.utils.llm_utils.llm_chat', side_effect=chat):
+            item = SimpleNamespace(model='', output_type='image', style=name, user=self.author)
+            return process_prompt_for('imager', 'prompt', prompt, instance=item, user=self.author,
+                                      enrich=enrich, full=True, **kw), asked
+
+    def test_the_menu_holds_the_systems_styles_and_the_accounts_own(self):
+        from wama.common.utils.prompt_skills import load_style, style_groups, styles_for
+        us.create(self.author, 'style-zz', self.MINE)
+        mine = [s['name'] for s in styles_for(self.author) if s['mine']]
+        self.assertEqual(['style-zz'], mine)
+        self.assertNotIn('style-zz', [s['name'] for s in styles_for(self.other)])
+        self.assertIsNone(load_style('style-zz', self.other), 'a private style is its author\'s')
+        self.assertIsNone(load_style(FILE_SKILL, self.author), 'a skill of an app is no style')
+        self.client.force_login(self.author)
+        groups = self.client.get(reverse('common:api_styles')).json()['groups']
+        self.assertEqual(style_groups(self.author), groups)
+        self.assertEqual({'value': '', 'label': 'Aucun'}, groups[0]['options'][0], 'none by default')
+        self.assertEqual(['zz-look'], [o['label'] for o in groups[-1]['options']])
+
+    def test_the_style_joins_the_enrichment_before_the_contract_of_the_model(self):
+        from wama.common.utils.prompt_enrichment import build_system
+        us.create(self.author, 'style-zz', self.MINE)
+        out, asked = self._process(answers=['a cat as a thick woodcut, bold black lines'])
+        self.assertEqual((True, True, 1), (out['enriched'], out['styled'], len(asked)))
+        self.assertIn(load_skill('imager-image'), asked[0], 'the app keeps its method')
+        self.assertIn(self.MINE, asked[0])
+        system = build_system('S', style='LOOK', contract='CONTRACT')
+        self.assertLess(system.index('LOOK'), system.index('CONTRACT'), 'the contract has the last word')
+        self.assertNotIn('STYLE', build_system('S', contract='CONTRACT'), 'no style : nothing said')
+
+    def test_a_prompt_already_enriched_is_put_in_the_style_without_a_second_enrichment(self):
+        us.create(self.author, 'style-zz', self.MINE)
+        out, asked = self._process('a cat, photorealistic, sharp', enrich=False,
+                                   answers=['a cat, thick woodcut'])
+        self.assertEqual(('a cat, thick woodcut', True, False),
+                         (out['prompt'], out['styled'], out['enriched']))
+        self.assertEqual(1, len(asked))
+        self.assertNotIn(load_skill('imager-image'), asked[0])
+
+    def test_a_chosen_style_applies_without_a_language_model(self):
+        us.create(self.author, 'style-zz', self.MINE)
+        for label, kw in (('switched off', {'enabled': False}), ('unreachable', {}),
+                          ('collapsed answer', {'enrich': False, 'answers': ['x']})):
+            with self.subTest(label):
+                out, _asked = self._process('a red cat sleeping.', **kw)
+                self.assertEqual('zz woodcut look, thick lines. a red cat sleeping.', out['prompt'])
+                self.assertTrue(out['styled'])
+
+    def test_no_style_changes_nothing_and_a_removed_one_is_said(self):
+        said = []
+        out, asked = self._process(name='', enabled=False)
+        self.assertEqual(('a cat', False, []), (out['prompt'], out['styled'], asked))
+        out, _asked = self._process(name='style-gone', enabled=False, console=said.append)
+        self.assertEqual(('a cat', 'style-gone'), (out['prompt'], out['style_missing']))
+        self.assertIn('style-gone', ' '.join(said))
+
+    def test_every_app_that_takes_a_style_offers_the_common_setting(self):
+        """The contract, on the declarations : the target's `style_field` is a column of its model and
+        a « styles » menu of every schema of the app, that makes the instruction stale."""
+        from django.apps import apps
+
+        from wama.common.services.instruction_process import INSTRUCTION_KEY
+        from wama.common.utils.app_metadata import PROMPT_TARGETS
+        from wama.common.utils.app_modes import domain_schema, get_domains
+        seen = 0
+        for app, targets in PROMPT_TARGETS.items():
+            for target in (t for t in targets if t.get('style_field')):
+                seen += 1
+                name = target['style_field']
+                apps.get_model(target['model'])._meta.get_field(name)
+                for domain in [d['id'] for d in get_domains(app)] or ['']:
+                    with self.subTest(app=app, domain=domain):
+                        field = next(p for p in domain_schema(app, domain) if p['name'] == name)
+                        self.assertEqual(('styles', ''), (field['options_source'], field['default']))
+                        self.assertIn(INSTRUCTION_KEY, field['stales'])
+        self.assertTrue(seen)
+
+    def test_every_system_style_can_be_shown_and_applied_as_it_is(self):
+        from wama.common.utils.prompt_skills import file_skill_names, is_style, load_style
+        names = [n for n in file_skill_names() if is_style(n)]
+        self.assertTrue(names)
+        for name in names:
+            with self.subTest(style=name):
+                first = load_skill(name).splitlines()[0]
+                self.assertEqual(1, first.count(' — '), 'first line : « Label — short description »')
+                self.assertGreater(len(load_style(name)['line'].split()), 4, 'enough on its own')
+                self.assertIn('Palette:', load_skill(name))
+
+    def test_the_card_names_its_style_by_its_label(self):
+        from types import SimpleNamespace
+
+        from wama.common.utils.card_chips import display_value
+        us.create(self.author, 'style-zz', self.MINE)
+        item = SimpleNamespace(user=self.author)
+        self.assertEqual('zz-look', display_value({'type': 'select', 'options_source': 'styles'},
+                                                  'style-zz', item))
+
+    def test_the_assistant_lists_the_styles_and_writes_one_for_the_account(self):
+        from wama.tool_api import execute_tool
+        made = execute_tool('save_my_style', {'name': 'zz', 'text': self.MINE}, self.author)
+        self.assertEqual('style-zz', made['style']['name'], made)
+        again = {'name': 'zz', 'text': 'zz-two — another look'}
+        self.assertIn('error', execute_tool('save_my_style', again, self.author))
+        self.assertIn('style', execute_tool('save_my_style', {**again, 'replace': True}, self.author))
+        listed = execute_tool('list_styles', {}, self.author)['styles']
+        self.assertEqual([('style-zz', 'zz-two')],
+                         [(s['name'], s['label']) for s in listed if s['mine']])
+
+
 class PageAndCallersTest(_Accounts):
 
     def test_the_skills_page_shows_the_account_section_and_the_endpoint_obeys(self):

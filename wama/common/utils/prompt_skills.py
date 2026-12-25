@@ -26,6 +26,9 @@ Résolution du plus spécifique au plus générique :
     default-<kind>  (ex. default-generative)
 → (name, text) ou (None, None) si rien (l'appelant garde son fallback intégré — fail-safe).
 
+Une famille échappe à cette résolution : les STYLES (`style-<slug>`, plus bas), que l'utilisateur
+choisit lui-même sur sa card.
+
 À CHAQUE NOM, trois sources, dans cet ordre (`ROADMAP §29`, 2026-10-20 — piste 2 de Fabien) :
 le skill de L'AUTEUR (`common.PromptSkill`, `user=`), le skill SYSTÈME promu (même table, sans
 propriétaire), le FICHIER du dépôt. Un skill PARTAGÉ par un autre compte ne s'applique pas tout
@@ -143,6 +146,76 @@ def resolve_skill(app: str = None, domain: str = None, kind: str = 'generative',
         if text:
             return name, text
     return None, None
+
+
+# ── Les STYLES (2026-12-25, demande de Fabien) ───────────────────────────────────────────────
+# « Les skills pourraient prendre des prompts d'enrichissement de style […] personnaliser un style,
+# une époque, un courant artistique ». Un style EST un skill de prompt : un fichier du dépôt, ou la
+# ligne d'un compte, nommé `style-<slug>` — il se crée, se partage, se copie et se promeut comme les
+# autres. Ce qui l'en distingue : c'est l'UTILISATEUR qui le choisit, sur sa card, et il s'AJOUTE au
+# skill de l'app au lieu de le remplacer (`prompt_enrichment.build_system`).
+STYLE_PREFIX = 'style-'
+
+
+def is_style(name: str) -> bool:
+    """Le nom `name` désigne-t-il un style ?"""
+    name = str(name or '')
+    return name.startswith(STYLE_PREFIX) and len(name) > len(STYLE_PREFIX)
+
+
+def style_heading(name: str, text: str) -> tuple:
+    """(libellé, description courte) d'un style, lus sur sa PREMIÈRE ligne : « Libellé — short
+    description ». La description, en anglais, est aussi ce qui s'ajoute tel quel à une consigne
+    quand aucun modèle de langage ne l'a réécrite. Sans tiret : le libellé vient du nom."""
+    first = next((line.strip().lstrip('#').strip() for line in (text or '').splitlines()
+                  if line.strip().lstrip('#').strip()), '')
+    label, dash, line = first.partition(' — ')
+    if dash and label.strip() and line.strip():
+        return label.strip(), line.strip()
+    return name[len(STYLE_PREFIX):].replace('-', ' ').capitalize(), first
+
+
+def _style(name: str, text: str, mine: bool = False) -> dict:
+    label, line = style_heading(name, text)
+    return {'name': name, 'label': label, 'line': line, 'text': text, 'mine': mine}
+
+
+def load_style(name: str, user=None):
+    """Le style `name` tel qu'il s'applique pour `user` — le sien, puis le système : la règle de
+    `resolve_skill` —, en `{name, label, line, text}`, ou None (retiré, ou jamais écrit)."""
+    if not is_style(name):
+        return None
+    text = _row_texts([name], user).get(name) or load_skill(name)
+    return _style(name, text) if text else None
+
+
+def styles_for(user=None) -> list:
+    """Les styles que `user` peut choisir, par libellé : ceux du système et les siens (le sien passe
+    devant le système du même nom). Un style PARTAGÉ par un autre compte se copie d'abord, comme
+    tout skill."""
+    found = {name: _style(name, text) for name, text in skills_catalog().items() if is_style(name)}
+    if getattr(user, 'is_authenticated', False):
+        try:
+            from wama.common.models import PromptSkill
+            for name, text in PromptSkill.objects.filter(
+                    owner=user, name__startswith=STYLE_PREFIX).values_list('name', 'text'):
+                if is_style(name) and text and text.strip():
+                    found[name] = _style(name, text.strip(), mine=True)
+        except Exception as e:
+            logger.debug(f"[prompt_skills] styles du compte illisibles : {e}")
+    return sorted(found.values(), key=lambda s: s['label'].casefold())
+
+
+def style_groups(user=None) -> list:
+    """Les options du réglage « Style » (source `styles` de WamaParams) : « Aucun » d'abord, puis
+    ceux de WAMA, puis les siens. La description courte est l'info-bulle de l'option."""
+    def options(mine):
+        return [{'value': s['name'], 'label': s['label'], 'title': s['line']}
+                for s in styles_for(user) if s['mine'] == mine]
+    groups = [{'group': '', 'options': [{'value': '', 'label': 'Aucun'}]},
+              {'group': 'Styles de WAMA', 'key': 'system', 'options': options(False)},
+              {'group': 'Mes styles', 'key': 'mine', 'options': options(True)}]
+    return [g for g in groups if g['options']]
 
 
 def file_skill_names() -> list:

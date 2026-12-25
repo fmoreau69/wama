@@ -46,6 +46,20 @@ def _inventaire_voix(user) -> list:
     return valeur
 
 
+def _style_options(user) -> list:
+    """[(nom, libellé)] des styles que `user` peut choisir — mémoïsé par compte, comme les voix."""
+    import time
+
+    key = ('styles', getattr(user, 'pk', None))
+    entry = _CATALOGUE_MEMO.get(key)
+    if entry and (time.monotonic() - entry[0]) < _CATALOGUE_TTL:
+        return entry[1]
+    from wama.common.utils.prompt_skills import styles_for
+    options = [(s['name'], s['label']) for s in styles_for(user)]
+    _CATALOGUE_MEMO[key] = (time.monotonic(), options)
+    return options
+
+
 def _inventaire_catalogue(options_query: dict) -> list:
     """[(clé, libellé)] du domaine déclaré — mémoïsé, jamais fatal.
 
@@ -283,6 +297,8 @@ def display_value(field, value, instance=None):
     # utilisateur et par 30 s (mémo), quelle que soit la taille de la file.
     if field.get('options_source') == 'voices':
         _plates += _inventaire_voix(getattr(instance, 'user', None))
+    if field.get('options_source') == 'styles':
+        _plates += _style_options(getattr(instance, 'user', None))
     for opt in _plates:
         ov, ol = (opt if isinstance(opt, (list, tuple)) else (opt.get('value'), opt.get('label')))
         if str(ov) == str(value):

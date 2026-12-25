@@ -234,6 +234,8 @@ DIRECT_WRITES = {
     'duplicate_item', 'duplicate_batch', 'launch_batch', 'stop_item',
     # un document de sortie : un fichier de plus dans SES fichiers, privé, qu'il supprime (2026-12-25)
     'make_document',
+    # un style dans SON compte, privé ; remplacer le sien exige replace=true (2026-12-25)
+    'save_my_style',
     # l'ordre d'un lot qui tourne : rien d'interrompu, défait du même geste (2026-12-24)
     'set_batch_order',
     'start_process_on_items', 'request_text_changes', 'update_item_settings', 'update_batch_settings', 'set_card_active',

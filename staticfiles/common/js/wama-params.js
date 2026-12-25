@@ -2329,6 +2329,8 @@
     avatar_gallery: '/avatarizer/api/avatar-gallery/',
     // Les classes qu'on peut demander à un détecteur (2026-12-03, `classes2blur` de l'anonymizer).
     detection_classes: '/anonymizer/api/class-choices/',
+    // Les styles d'une consigne (2026-12-25) : ceux de WAMA et ceux du compte.
+    styles: '/common/api/styles/',
   };
   var _optionSourceCache = {};
 

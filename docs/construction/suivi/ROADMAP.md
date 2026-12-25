@@ -4567,6 +4567,17 @@ plein texte*).
 
 **Séquencement** : fondation (métadonnée + `PromptPipeline` commune) AVANT les interfaces méta.
 
+**Les STYLES d'une consigne (ouvert le 2026-12-25, demande de Fabien)** — une époque, un courant, une
+technique, choisis sur la card ; un style est un skill de prompt (mécanisme : `WAMA_LLM.md § Les styles`).
+1. ✅ Le mécanisme commun, la famille « Style » au registre des skills, les outils de l'assistant, et
+   l'Imager en premier adoptant (image et vidéo). Geste navigateur `imager.style_menu`, 8/8.
+2. ⏳ Le Composer (la fiche dira aussi le son), puis le Writer et le Describer (le ton d'un texte).
+   La jumelle de l'Imager prend le réglage à sa prochaine régénération.
+3. ⏳ Des images de référence attachées à un style, pour les modèles qui en acceptent.
+4. ⏳ Le style comme part de la « bible » du Studio (`STUDIO_VISION`, couche de constance) : un seul
+   style tenu sur tous les plans d'un film.
+5. ⏳ **L'interface accordée au style** : `§28`.
+
 ### 16.7 Hermes Agent (Nous Research) — évaluation + décision (2026-07-29)
 
 > **DÉPLACÉ le 2026-09-19** vers **`docs/construction/ia/WAMA_HARNESS.md §7.1`** — le corps de
@@ -9994,6 +10005,12 @@ listes déroulantes.
    contre-épreuves rouges sur les vrais blocs altérés en mémoire, une sur le `base.html` d'avant.
    *Mesuré* (serveur éphémère) : scénario de contraste, 90 pages sous Sombre, Clair et UGE, aucun
    texte illisible ; captures : sombre et La Suite inchangés.
+   ⏳ **Le thème accordé au STYLE d'une consigne (2026-12-25, demande de Fabien)** : *« éventuellement
+   le lier au thème de wama qui s'ajusterait au style demandé (avec bascule on/off pour ne pas
+   l'imposer à l'utilisateur, off par défaut) »*. Rien d'écrit. La matière existe : un style
+   (`§16.6`) porte sa palette en hexadécimal dans sa fiche, ce que lit déjà la voie d'une charte. La
+   bascule « Accorder l'interface au style » est un réglage du compte, **désactivée par défaut**, et la
+   garde de contraste des thèmes s'applique au thème obtenu.
 
 ## 29. PROVENANCE de tout ce qui entre dans WAMA — privé à son auteur, « Système » une fois promu (ouvert le 2026-10-18, demande de Fabien)
 

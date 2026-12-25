@@ -117,6 +117,7 @@ urlpatterns = [
 
     # Options de voix communes (optgroups) — consommé par WamaParams options_source='voices'
     path('api/voices/', views.api_voices, name='api_voices'),
+    path('api/styles/', views.api_styles, name='api_styles'),
     # Ce qu'écrit un curseur (`Param.effect_source`) — la note sous lui (`WamaParams`).
     path('api/intent-effect/<str:source>/', views.api_intent_effect, name='intent_effect'),
     # Les tailles d'image du modèle choisi (`cap_from` de mode `sizes`) — le choix de taille.

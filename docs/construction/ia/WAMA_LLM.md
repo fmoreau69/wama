@@ -52,7 +52,7 @@ et la méta-app.
 ## Câblages en place (`PROMPT_TARGETS`)
 | App | Champ | KIND | Notes |
 |-----|-------|------|-------|
-| imager | `prompt` | generative | `enrich=True` |
+| imager | `prompt` | generative | `enrich=True`, `style_field='style'` (2026-12-25, § Les styles) |
 | imager | `negative_prompt` | generative | pas d'enrich |
 | anonymizer | `sam3_prompt` | concept | `when={'field': 'target_mode', 'equals': 'description'}` (le mode de l'élément, 2026-09-27). **Depuis le 2026-11-24, ce qui a été COMPRIS est gardé et montré** (décision de Fabien) : `sam3_prompt_processed` + `prompt_trace`, posés au lancement (`app_metadata.keep_processed_prompt`) ou par le bouton (`enrich_prompt_value` : une cible `concept` passe par la pipeline du lancement, jamais par l'enrichissement génératif) ; le champ à deux états commun (`WamaPromptEnrich`, libellé « Compris »), son état posté par le cycle commun de la modale (`WamaParams`, copies de l'imager et du composer retirées) ; concepts routés vers leurs détecteurs (`ROADMAP §17quater` A.2). **`vocabulary` (2026-11-24, A.5)** : les cibles PROPOSÉES d'office (visages, plaques, textes, logos, écrans cochés ; tatouages, badges… offerts), chacune avec son concept — une déclaration lue par le défaut du champ (`default_prompt`), la palette `WamaPromptChips` sous lui (`Param.keywords`, mots-clés système semés par `seed_prompt_keywords`, domaine seul `only`) et la COMPRÉHENSION : un terme déclaré se comprend sans LLM (`_vocabulary_split`, à côté des paroles épargnées), seul le texte libre part à la pipeline. **2026-11-25 (B)** : le skill `anonymizer-detection` GARDE une couleur, une taille, un plan dits par l'utilisateur, dans les mots des vocabulaires de `detection_attributes` (« la voiture rouge » → `red car`) ; lus sans LLM après la pipeline (`read_concept`), ils vont au plan du routeur, pas au détecteur à classes. Même jour : le RANG en tête (`nearest`, `largest`…) et la RELATION par `of` / `on` (« le visage de la personne au pull rouge » → `face of red person`), lus par `read_request` |
 | cam_analyzer | `sam3_markings_prompts` | concept | `when='sam3_markings_enabled'` (corrigé le 2026-09-27 : `use_sam3` n'existe pas sur la session), `domain='transport'`, `list_item_field='prompt'` (liste `{label,prompt}`) |
@@ -330,7 +330,7 @@ Trois notions distinctes portent le mot « niveau » ; elles se croisent mais ne
 | **B. Niveaux de PARTAGE du RAG** | qui peut rappeler ce document ? | `ScopedVisibility` porté par chaque fragment : `user` / `unit` / `project` / `public` | écriture `user`+`unit` ✅ (`project` ANNONCÉ, `public` plus tard) · lecture `rag_niveaux` ✅ : son RAG / labo / les deux / **rien** |
 | **C. Niveaux d'ENRICHISSEMENT du prompt** (vision §10) | qu'ajoute-t-on au prompt avant le modèle ? | global (règles DANS le code : langue d'émission, glossaire verbatim) · métier (skills `<app>-<domaine>.md`) · organisationnel · utilisateur | global ✅ · métier ✅ · **organisationnel ❌** · **utilisateur 🔄** (2026-10-20 : son skill de prompt passe devant le système pour lui, `§0bis` ; un skill partagé à l'unité se copie, il ne s'applique pas tout seul aux membres — l'opt-in du RAG) |
 
-### 0bis. Les SKILLS — deux natures de contrat, cinq familles (vision §9), état mesuré
+### 0bis. Les SKILLS — deux natures de contrat, six familles (vision §9), état mesuré
 
 **Rôle vs skill** (transversal) : le RÔLE fixe *qui répond* — un seul actif, `assistant-*.md`,
 appliqué au prompt système ; les SKILLS disent *comment traiter* — composables, appliqués à
@@ -386,12 +386,39 @@ inutile ou un assistant sans posture.
 > chaque famille telle que son consommateur la lit, on ne la convertit pas. Contexte et
 > mesures : `WAMA_HARNESS §7.5`.
 
+#### Les styles — la sixième famille (2026-12-25, demande de Fabien)
+
+> *« Les skills pourraient prendre des prompts d'enrichissement de style. C'est quelque chose que
+> [l'on] pourrait rendre général dans wama pour personnaliser un style, une époque, un courant
+> artistique. »*
+
+Un **style** EST un skill de prompt, nommé `style-<slug>` : même fichier nu, même table pour ceux
+d'un compte (`common.PromptSkill`), même partage par COPIE, même page. Il diffère par son mécanisme
+de sélection, le critère de ce chapitre : **l'UTILISATEUR le choisit, sur sa card** — ni le code
+(skills d'app), ni un agent (skills de dev). Il s'AJOUTE au skill de l'app, il ne le remplace pas.
+
+- **Contrat du texte** : première ligne « Libellé — description courte », puis la fiche (technique,
+  palette, lumière, composition, à éviter). Écrire un style : `prompt_skills/README.md`.
+- **Adoption par une app, déclarative** : un champ `style`, `style_param(...)` au schéma
+  (`services/instruction_process.py`), `style_field` sur la cible de `PROMPT_TARGETS`. Rien d'autre :
+  le menu (source `styles` de `WamaParams`), la puce de card, l'étape « Préparation de la consigne »
+  périmée au changement et la trace (`styled`) en dérivent.
+- **Il s'applique toujours**, par la voie la moins coûteuse : dans la passe d'enrichissement quand
+  elle a lieu ; sinon une passe à part (`prompt_enrichment.restyle`) ; sinon, sans modèle de langage
+  joignable, sa description courte est placée devant la consigne (`with_style_line`). La technique vient
+  EN TÊTE dans les trois cas : un modèle d'image qui coupe une consigne longue en perdrait la fin.
+- **Un style disparu se dit** (console et trace `style_missing`), la consigne part sans lui.
+- **Assistant** : `list_styles`, `save_my_style` ; le style d'une card est un réglage comme un autre.
+- ✅ Imager (image et vidéo), cinq styles livrés : impressionnisme, Art déco, ukiyo-e, film noir,
+  aquarelle. ⏳ Les autres apps et la suite : `ROADMAP §16.6`.
+
 | Famille (vision §9) | Réalité dans le code | État |
 |---|---|---|
 | **Spécialisés MODÈLE** (format exact attendu par un modèle) | les KINDs de `PROMPT_TARGETS` (`concept` → concepts EN pour SAM3, `generative`…) + résolution du modèle cible par target | partiel — les KINDs couvrent le cas langue/forme, pas un gabarit par modèle |
 | **DOMAINE** (app × métier) | `prompt_skills/<app>-<domaine>.md` (imager-image, composer-music, cam-analyzer-transport…) + rôles assistant `assistant-*` (`DOMAINES` : general, science, design, dev) ; depuis le 2026-12-25, les compétences d'un PROGRAMME externe (`AssistantDomain.program` : `blender`, `blender-modelling`, `blender-review`), annoncées avec ses outils MCP et non dans la liste générale, le socle chargé par la boucle au premier appel | ✅ les deux registres vivent (`PROMPT_TARGETS`, `assistant_skills.DOMAINES`) |
 | **DÉVELOPPEUR / workflow** | rôle `assistant-dev` ✅ ; outil `ask_claude_code` ✅ ; wama-dev-ai a ses PROPRES consignes (`wama-dev-ai/prompts/*.txt`) ~~— il **n'importe PAS** `PROMPT_SKILLS_DIR`~~ et, depuis le 2026-09-09, un pont réel vers les skills de prompt : `role_utils.skill_wama()` / `catalogue_skills()` (`PROMPT_SKILLS_DIR` retiré ; cf. §« Skills de prompt » — corrigé le 2026-10-31) | ✅ |
 | **INSTITUTIONNELS** (université, instances — « souvent couplés au RAG organisationnel ») | — | ❌ **substrat désormais prêt** (RAG niveau `unit`) ; aucun skill écrit, aucun contenu org indexé |
+| **STYLE** (époque, courant, technique) | `prompt_skills/style-*.md` + ceux d'un compte ; choisi par l'utilisateur sur la card (`Param` `style`) | ✅ depuis le 2026-12-25, sur l'Imager (§ Les styles ci-dessus) |
 | **UTILISATEUR** (préférences, habitudes, formats favoris) | langue du profil + enrich on/off ; depuis le 2026-10-20, ses **skills de prompt** (`common.PromptSkill`, page `/common/skills/`) | 🔄 **un skill par utilisateur existe** (`ROADMAP §29`, piste 2 de Fabien) : il porte le NOM d'un skill de prompt et passe devant le système POUR SON AUTEUR (`resolve_skill(…, user=)`) ; il naît privé, se partage par une portée et se COPIE (il ne s'impose à personne), un admin seul le rend système (`services/user_skills`). ⏳ Les skills de RÔLE de l'assistant (`assistant_skills.DOMAINES`) restent des fichiers seuls |
 
 ### 1. Assistant — UN cerveau, N surfaces (web `home.html`, API v1, canaux Discord/Matrix)

@@ -48,8 +48,30 @@ SENT = 'sent'
 TRANSLATOR_FIELD = 'translation_model'
 #: Les étapes de la pipeline de prompts qu'une consigne a pu recevoir APRÈS la traduction, telles
 #: que la face les dit : (clé de l'entrée gardée, mot affiché).
-HARNESS_STEPS = (('enriched', 'enrichie'), ('references', 'références jointes'),
+HARNESS_STEPS = (('enriched', 'enrichie'), ('styled', 'mise au style'),
+                 ('style_missing', 'style introuvable'), ('references', 'références jointes'),
                  ('rag', 'documents rappelés'))
+
+
+#: Le réglage du STYLE sur la card : un skill `style-<slug>` (`prompt_skills.load_style`).
+STYLE_FIELD = 'style'
+
+
+def style_param(**overrides) -> dict:
+    """Surcouche STANDARD du réglage « Style » d'une card (`derive_from_model`, le patron de
+    `translation_process.translator_param`) : les styles de WAMA et ceux du compte (source `styles`),
+    « Aucun » par défaut. Le process « Préparation de la consigne » l'applique : il ne périme que lui
+    et ce qui en dépend. L'app passe ses `dom_id` et son `group`, et déclare `style_field` sur la
+    consigne visée (`app_metadata.PROMPT_TARGETS`)."""
+    base = dict(
+        type="select", label="Style", icon="fa-palette", chip=True, default="",
+        options_source="styles", stales=(INSTRUCTION_KEY,),
+        help="Une époque, un courant artistique, une technique : la consigne est réécrite dans ce "
+             "style avant la génération, sans changer le sujet. Vos propres styles s'écrivent à la "
+             "page Skills.",
+    )
+    base.update(overrides)
+    return base
 
 
 def instruction_eta(item):
@@ -162,6 +184,8 @@ def process_instruction(item, ctx, app: str = None, console=None) -> dict:
         out[field] = {'text': res.get('prompt') if res.get('prompt') is not None else value,
                       'translated': bool(res.get('translated')),
                       'enriched': bool(res.get('enriched')),
+                      'styled': bool(res.get('styled')),
+                      'style_missing': bool(res.get('style_missing')),
                       'references': bool(res.get('reference_context')),
                       'rag': bool(res.get('rag')),
                       'from': res.get('input_lang') or '',

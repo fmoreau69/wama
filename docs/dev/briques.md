@@ -2308,7 +2308,7 @@ Route unique vers les LLM (tiers déclaratifs, sélection catalogue, Ollama loca
 
 - **Domicile** : `wama/common/utils/llm_utils.py`
 - **Module** : WAMA Common — LLM utilities Shared Ollama client for use in Celery workers (transcriber, describer, ...).
-- **API publique** (37) :
+- **API publique** (36) :
   - `get_describer_model(content_type: str, output_style: str) -> str` — Return the Ollama model name to use for a given (content_type, output_style) pair.
   - `designated_local_model(key: str, role: str='langage', owner: str='Cette application') -> str` — Le nom Ollama d'une clé `ollama:<nom>` ; `ValueError` pour toute autre source.
   - `card_llm(key: str, auto=None, owner: str='Cette application', *, app_id: str=None, field: str='llm_model')` — `(nom, fournisseur)` du modèle de langage qu'une card demande : sous « auto », `auto()`
@@ -2654,14 +2654,16 @@ Les pages du menu Applications — apps du catalogue et surfaces déclarées, lu
 
 ### Pipeline de prompts
 
-Traduction/enrichissement centralisés, déclarés par PROMPT_TARGETS ; fichiers de référence compris et repliés (`reference_field`), lus pour leur CONTENU ou leur FORME (`reference_reading`, 05/10 — le modèle de mise en page du Writer). Le CONTEXTE d'une card (port `context_document`, 2026-12-02 : fichiers joints ou choisis « Depuis mon RAG ») se lit par la même compréhension (`card_context`) et se donne aux process qui rédigent (`llm_utils.with_context` — images-clés, description, résumé et cohérence du Describer ; `CONTEXT_RULE`, la règle qu'une consigne suit aussi) ; `reference_field` nomme un champ, un PORT ou une liste des deux (2026-12-03 : le document de référence ET le contexte du Writer). Une section `[[when <connecteur>]]` d'un skill n'est envoyée qu'à la phrase qui dit ce mot logique (`prompt_skills.applicable`, `natural_logic.WORDS`, 2026-12-03)
+Traduction/enrichissement centralisés, déclarés par PROMPT_TARGETS ; fichiers de référence compris et repliés (`reference_field`), lus pour leur CONTENU ou leur FORME (`reference_reading`, 05/10 — le modèle de mise en page du Writer). Le CONTEXTE d'une card (port `context_document`, 2026-12-02 : fichiers joints ou choisis « Depuis mon RAG ») se lit par la même compréhension (`card_context`) et se donne aux process qui rédigent (`llm_utils.with_context` — images-clés, description, résumé et cohérence du Describer ; `CONTEXT_RULE`, la règle qu'une consigne suit aussi) ; `reference_field` nomme un champ, un PORT ou une liste des deux (2026-12-03 : le document de référence ET le contexte du Writer). Une section `[[when <connecteur>]]` d'un skill n'est envoyée qu'à la phrase qui dit ce mot logique (`prompt_skills.applicable`, `natural_logic.WORDS`, 2026-12-03). Un STYLE choisi sur la card (`style_field`, skill `style-<slug>`, 2026-12-25) s'ajoute au skill de l'app, enrichissement coupé compris (`prompt_enrichment.restyle`)
 
 - **Domicile** : `wama/common/utils/prompt_enrichment.py` · **doc** : [docs/construction/ia/WAMA_LLM.md](../construction/ia/WAMA_LLM.md)
 - **Module** : Enrichissement de prompt génératif (ROADMAP §16.6, hook « A » de la PromptPipeline).
-- **API publique** (4) :
+- **API publique** (6) :
   - `enrichment_enabled(user=None) -> bool` — L'enrichissement automatique est-il actif pour cet utilisateur ?
-  - `build_system(skill_text: str=None, *, language: str='en', contract: str=None) -> str` — System prompt d'enrichissement : skill d'app (ou `_SYSTEM` générique) + clause de langue
+  - `build_system(skill_text: str=None, *, language: str='en', contract: str=None, style: str=None) -> str` — System prompt d'enrichissement : skill d'app (ou `_SYSTEM` générique) + clause de langue
   - `enrich_generative(prompt: str, *, language: str='en', model: str=None, provider: str='ollama', glossary=None, console=None, timeout: int=60, skill_name: str=No…` — Étoffe un prompt génératif. Retourne l'enrichi, ou `prompt` inchangé si rien à faire / erreur.
+  - `restyle(prompt: str, style: dict, *, language: str='en', glossary=None, timeout: int=60, contract: str=None) -> str` — Met au `style` (`prompt_skills.load_style`) une consigne DÉJÀ étoffée, ou trop détaillée pour
+  - `with_style_line(prompt: str, style: dict) -> str` — La consigne précédée de la description courte du style — le style s'applique même quand aucun
   - `enrich_on_demand(prompt: str, *, app: str=None, domain: str=None, language: str='en', model: str=None, glossary=None, timeout: int=60, keep_alive: str=_KEEP_AL…` — Enrichissement EXPLICITE (bouton ✨) : le clic vaut demande → pas d'interrupteur maître.
 
 ### Recherche & lecture web
@@ -3053,8 +3055,8 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `manage_unused_files(user, action: str, ids: list=None, paths: list=None) -> dict` — Delete, keep or renew some of the user's unused files, as the media library and the deletion
   - `list_prompt_keywords(user, domain: str='', manage: bool=False) -> dict` — List the prompt keywords by category — those of the palette the apps' prompt fields offer
   - `manage_prompt_keyword(user, action: str, keyword_id: int=0, text: str='', category: str='style', domain: str='', scope: str='') -> dict` — Add a prompt keyword (private to the user), copy one another account shares, share or delete
-  - `search_media_banks(user, query: str='', asset_type: str='', provider: str='', page: int=1) -> dict` — Search an external media bank (Wikimedia, Pexels, Freesound…) from the media library, or —
-  - `import_from_media_bank(user, provider: str, provider_id: str, title: str, asset_type: str, download_url: str, license: str='', author: str='', tags: str='', so…` — Import one result of search_media_banks into the user's media library, as the page's
+  - `search_media_banks(user, query: str='', asset_type: str='', provider: str='', page: int=1) -> dict` — Search the external media banks (Wikimedia, Openverse, Pexels, Freesound…) of the media library.
+  - `import_from_media_bank(user, provider: str, provider_id: str, title: str='', asset_type: str='', download_url: str='', license: str='', author: str='', tags: s…` — Import one result of search_media_banks into the user's media library, as the page's
   - `fold_side_panels(user, folded: bool=True) -> dict` — Fold or unfold the two side panels of the page (file explorer on the left, panel on the
   - `use_hand_mode(user, on: bool=True) -> dict` — Turn the HAND mode on or off — driving a 3D scene with the hands, through the webcam ("active
   - `open_page(user, page: str, domain: str='', tab: str='', item: int=0, view: str='') -> dict` — Take the user to a WAMA page — an application ("emmène-moi sur l'Anonymizer", "ouvre la
@@ -3206,6 +3208,8 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `add_text_to_rag(user, text: str, title: str='', level: str='', org_unit: str='', project: str='') -> dict` — Add a TEXT the user gives (a note, a glossary, a paragraph they pasted) to their RAG — the same
   - `add_item_to_rag(user, app: str, pk: int, level: str='', org_unit: str='', project: str='') -> dict` — Add the TEXT of one of the user's items (a transcription, an OCR, a description…) to their
   - `list_registries(user) -> dict` — List what WAMA knows how to NAME: its registries (apps, models, backends, functions,
+  - `list_styles(user) -> dict` — List the styles (a period, an art movement, a technique) the user can give to a prompt: pass a
+  - `save_my_style(user, name: str, text: str, replace: bool=False) -> dict` — Write a new style in the user's account, private to them: it then appears in the « Style » menu of
   - `list_datasets(user, query: str='', key: str='') -> dict` — List the datasets WAMA knows (experiments, training and evaluation sets), with the licence that
   - `save_my_dataset(user, manifest: str, confirm: bool=False) -> dict` — Add one of the user's datasets to WAMA's dataset registry, or update it: a `dataset` manifest that
   - `manage_registry_entry(user, registry: str, entry: str, action: str, scope: str='', pk: int=0) -> dict` — Share, remove or make system one entry of a registry that accounts write to (`list_registries`
@@ -3376,7 +3380,8 @@ Le process COMMUN AMONT d'une app dont un champ est une consigne déclarée (`PR
 
 - **Domicile** : `wama/common/services/instruction_process.py` · **doc** : [docs/construction/ia/WAMA_LLM.md §2bis](../construction/ia/WAMA_LLM.md)
 - **Module** : Le process « Préparation de la consigne » d'une card — commun aux apps dont un champ est une CONSIGNE déclarée (`app_metadata.PROMPT_TARGETS`) : ce que l'utilisateur a tapé devient ce que le modèle de génération reçoit (2026-12-21, décision de Fabien : « un process Consigne, parfaitement aligné sur l'existant, parfaitement schéma-driven, sans rien réinventer » ; l'Imager d'abord). Renommé le 2026-12-22 (Fabien : « ça mélange l'entrée Prompt/consigne et le harnais qui s'y applique ») : la CONSIGNE est l'entrée de la card ; ce process est le HARNAIS de prompt qui s'y applique — toute la pipelin…
-- **API publique** (9) :
+- **API publique** (10) :
+  - `style_param(**overrides) -> dict` — Surcouche STANDARD du réglage « Style » d'une card (`derive_from_model`, le patron de
   - `instruction_eta(item)` — L'ETA du process (`ProcessSpec.eta`) : une clé par app, la taille d'un élément.
   - `instruction_watched(app: str) -> tuple` — Ce que la Consigne surveille HORS schéma : les champs-consigne déclarés de l'app, leur enrichi
   - `instruction_spec(app: str, *, depends_on=(), share: int=1, **spec)` — Le `ProcessSpec` de la Consigne de `app` (le patron d'`output_spec`) : il surveille les
@@ -6174,8 +6179,8 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `manage_unused_files(user, action: str, ids: list=None, paths: list=None) -> dict` — Delete, keep or renew some of the user's unused files, as the media library and the deletion
   - `list_prompt_keywords(user, domain: str='', manage: bool=False) -> dict` — List the prompt keywords by category — those of the palette the apps' prompt fields offer
   - `manage_prompt_keyword(user, action: str, keyword_id: int=0, text: str='', category: str='style', domain: str='', scope: str='') -> dict` — Add a prompt keyword (private to the user), copy one another account shares, share or delete
-  - `search_media_banks(user, query: str='', asset_type: str='', provider: str='', page: int=1) -> dict` — Search an external media bank (Wikimedia, Pexels, Freesound…) from the media library, or —
-  - `import_from_media_bank(user, provider: str, provider_id: str, title: str, asset_type: str, download_url: str, license: str='', author: str='', tags: str='', so…` — Import one result of search_media_banks into the user's media library, as the page's
+  - `search_media_banks(user, query: str='', asset_type: str='', provider: str='', page: int=1) -> dict` — Search the external media banks (Wikimedia, Openverse, Pexels, Freesound…) of the media library.
+  - `import_from_media_bank(user, provider: str, provider_id: str, title: str='', asset_type: str='', download_url: str='', license: str='', author: str='', tags: s…` — Import one result of search_media_banks into the user's media library, as the page's
   - `fold_side_panels(user, folded: bool=True) -> dict` — Fold or unfold the two side panels of the page (file explorer on the left, panel on the
   - `use_hand_mode(user, on: bool=True) -> dict` — Turn the HAND mode on or off — driving a 3D scene with the hands, through the webcam ("active
   - `open_page(user, page: str, domain: str='', tab: str='', item: int=0, view: str='') -> dict` — Take the user to a WAMA page — an application ("emmène-moi sur l'Anonymizer", "ouvre la
@@ -6327,6 +6332,8 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `add_text_to_rag(user, text: str, title: str='', level: str='', org_unit: str='', project: str='') -> dict` — Add a TEXT the user gives (a note, a glossary, a paragraph they pasted) to their RAG — the same
   - `add_item_to_rag(user, app: str, pk: int, level: str='', org_unit: str='', project: str='') -> dict` — Add the TEXT of one of the user's items (a transcription, an OCR, a description…) to their
   - `list_registries(user) -> dict` — List what WAMA knows how to NAME: its registries (apps, models, backends, functions,
+  - `list_styles(user) -> dict` — List the styles (a period, an art movement, a technique) the user can give to a prompt: pass a
+  - `save_my_style(user, name: str, text: str, replace: bool=False) -> dict` — Write a new style in the user's account, private to them: it then appears in the « Style » menu of
   - `list_datasets(user, query: str='', key: str='') -> dict` — List the datasets WAMA knows (experiments, training and evaluation sets), with the licence that
   - `save_my_dataset(user, manifest: str, confirm: bool=False) -> dict` — Add one of the user's datasets to WAMA's dataset registry, or update it: a `dataset` manifest that
   - `manage_registry_entry(user, registry: str, entry: str, action: str, scope: str='', pk: int=0) -> dict` — Share, remove or make system one entry of a registry that accounts write to (`list_registries`

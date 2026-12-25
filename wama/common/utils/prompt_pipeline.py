@@ -101,7 +101,7 @@ def process_prompt(prompt, *, kind='generative', model_capabilities=None, model_
                    reference_files=None, console=None, timeout=120,
                    app=None, domain=None, rag=False, rag_k=3, rag_semantic=False,
                    prompt_contract=None, reference_reading='content', context_files=None,
-                   translator=None):
+                   translator=None, style=None):
     """
     Traite un prompt selon les métadonnées (KIND + capacités du modèle cible).
 
@@ -117,6 +117,11 @@ def process_prompt(prompt, *, kind='generative', model_capabilities=None, model_
     porté par son manifeste — doctrine 2026-08-26 : le skill d'app = la méthode, le modèle = son
     contrat). Ajouté au system prompt d'enrichissement, il PRIME sur les règles de longueur/format
     du skill. Data-gated : None (aucun modèle ne déclare) = comportement d'avant, à l'octet.
+
+    `style` : le style choisi sur la card (`prompt_skills.load_style`), pour une consigne
+    'generative' : donné à l'enrichissement quand il a lieu ; sinon une passe met la consigne à ce
+    style (`prompt_enrichment.restyle`) ; à défaut de modèle de langage, sa description courte
+    s'ajoute à la consigne. Choisi, un style s'applique donc toujours.
 
     `reference_files` : chemin(s) de fichier(s) de référence fournis par l'utilisateur. S'ils
     existent, ils sont compris (image/doc/texte) et repliés dans le prompt comme contexte de
@@ -148,11 +153,13 @@ def process_prompt(prompt, *, kind='generative', model_capabilities=None, model_
     (`instruction_process._translator`), `TranslatorService.relay`.
 
     Retourne {'prompt': traité, 'original': prompt, 'translated': bool, 'enriched': bool,
+              'styled': bool,
               'reference_context': bool, 'rag': bool, 'rag_sources': list,
               'routing': dict|None, 'reason': str, 'input_lang': str, 'translator': str}.
     `console` : callback(msg) optionnel (transparence).
     """
     result = {'prompt': prompt, 'original': prompt, 'translated': False, 'enriched': False,
+              'styled': False,
               'reference_context': False, 'rag': False, 'rag_sources': [],
               'routing': None, 'reason': 'direct'}
     if not prompt or not str(prompt).strip():
@@ -247,10 +254,27 @@ def process_prompt(prompt, *, kind='generative', model_capabilities=None, model_
                 enriched = enrich_generative(result['prompt'], language=enr_lang or 'en',
                                              glossary=glossary, console=console, timeout=timeout,
                                              skill_name=sk_name, skill_text=sk_text,
-                                             contract=prompt_contract, said=str(prompt))
+                                             contract=prompt_contract, said=str(prompt),
+                                             style=(style or {}).get('text'))
                 if enriched and enriched != result['prompt']:
                     result['prompt'] = enriched
                     result['enriched'] = True
+                    result['styled'] = bool(style)
+
+        # ── Le STYLE choisi, quand l'enrichissement ne l'a pas porté (2026-12-25) ──
+        if kind == 'generative' and style:
+            from .prompt_enrichment import enrichment_enabled, restyle, with_style_line
+            if not result['styled'] and enrichment_enabled(user):
+                spoken = routing.get('input_pivot') if result['translated'] else lang
+                styled = restyle(result['prompt'], style, language=spoken or 'en',
+                                 glossary=glossary, timeout=timeout, contract=prompt_contract)
+                result['styled'] = bool(styled) and styled != result['prompt']
+                result['prompt'] = styled or result['prompt']
+            if not result['styled']:
+                result['prompt'] = with_style_line(result['prompt'], style)
+                result['styled'] = True
+            if console:
+                console(f"🎨 Consigne mise au style « {style['label']} ».")
 
         # ── Hook A bis : ADAPTATION « concept » — la phrase devient des CONCEPTS ──
         # ⚠⚠ CE HOOK MANQUAIT, et c'est ce qui rendait l'anonymisation SAM3 vide (mesuré le

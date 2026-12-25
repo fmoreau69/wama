@@ -222,6 +222,28 @@ class ImageTaskOnSkeletonTest(_OnSkeleton):
         self.assertEqual((False, '', 'en'), (kept['translated'], kept['translator'], kept['from']),
                          'no translator drawn, none named')
 
+    def test_the_style_of_the_card_reaches_the_engine_and_changing_it_replays_the_instruction(self):
+        """2026-12-25 : the style is applied by the instruction step, said on its face, and never
+        touches what the user typed."""
+        from wama.common.services.instruction_process import instruction_result
+        sent = []
+
+        class Engine(_FakeImageBackend):
+            def generate(self, params, progress):
+                sent.append(params.prompt)
+                return super().generate(params, progress)
+
+        english = 'a red fox lying in the snow at sunrise'
+        generation = self._generation(prompt=english, num_images=1, style='style-film-noir')
+        self._run_with_real_prompts(generation, Engine(), None)
+        self.assertEqual('SUCCESS', generation.status, generation.error_message)
+        self.assertIn('film noir', sent[0])
+        self.assertTrue(sent[0].endswith(english))
+        self.assertEqual(english, generation.prompt)
+        self.assertIn('mise au style', instruction_result(generation))
+        self._relaunch_with(generation, Engine(), None, style='')
+        self.assertEqual(english, sent[1], 'no style any more : the instruction played again')
+
     def test_a_kept_version_says_the_values_used_where_the_card_leaves_them_to_the_model(self):
         """2026-12-04 : the card keeps « empty » (the choice) ; the step keeps what it passed to the
         engine, and so does the version — even after a run whose model recommends something else."""

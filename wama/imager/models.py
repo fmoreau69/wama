@@ -131,6 +131,11 @@ class ImageGeneration(KeptOutputsMixin, ProcessingTimeMixin, NativeOutputsMixin,
         max_length=200, blank=True, default='auto', db_default='auto',
         help_text="Clé de catalogue du modèle qui traduit la consigne, ou « auto ».")
 
+    # Le STYLE de la consigne (2026-12-25) : le nom d'un skill `style-<slug>`, vide = aucun. Lu par
+    # la pipeline de prompts (`PROMPT_TARGETS['imager']`, `style_field`).
+    style = models.CharField(max_length=64, blank=True, default='', db_default='',
+                             help_text="Nom du style appliqué à la consigne, vide = aucun.")
+
     # (`prompt_file`, l'ancien champ du fichier de LOT, est retiré le 2026-12-16 — décision de
     # Fabien, REMOVAL_LEDGER R305 : le lot vit sur le BATCH depuis le 2026-09-10, le champ n'était
     # plus rempli. Sa colonne quitte la base à la migration suivant la relance, `0033`.)

@@ -8085,6 +8085,65 @@ def list_registries(user) -> dict:
 
 
 @tool_effect(READ)
+def list_styles(user) -> dict:
+    """
+    List the styles (a period, an art movement, a technique) the user can give to a prompt: pass a
+    `name` as the `style` setting of an element whose app has one, such as add_to_imager.
+
+    Returns:
+        {"styles": [{"name", "label", "description", "mine"}], "page"} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user):
+        return refusal
+    from django.urls import reverse
+    from wama.common.utils.prompt_skills import styles_for
+    return {'styles': [{'name': s['name'], 'label': s['label'], 'description': s['line'],
+                        'mine': s['mine']} for s in styles_for(user)],
+            'page': reverse('common:skills_catalog')}
+
+
+@tool_effect(WRITE)
+def save_my_style(user, name: str, text: str, replace: bool = False) -> dict:
+    """
+    Write a new style in the user's account, private to them: it then appears in the « Style » menu of
+    their cards. Rewriting one of their styles needs replace=true, once they agreed.
+
+    Args:
+        name:    short lowercase name, words joined by dashes ("bauhaus", "japanese-print").
+        text:    first line "Label — short description in English" (the label in the user's language),
+                 then one line per aspect, in English: Period and movement, Palette (each colour in
+                 words then its hex code), Medium, Light, Shapes, Composition, Avoid. It describes the
+                 look only: no subject, no character, no place, no living artist.
+        replace: true to rewrite the style of that name the user already has.
+
+    Returns:
+        {"style": {"name", "label", "description"}, "page"} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user, 'Enregistrement'):
+        return refusal
+    from django.urls import reverse
+    from wama.common.models import PromptSkill
+    from wama.common.services import user_skills
+    from wama.common.utils.prompt_skills import STYLE_PREFIX, style_heading
+    slug = str(name or '').strip()
+    slug = slug if slug.startswith(STYLE_PREFIX) else f'{STYLE_PREFIX}{slug}'
+    try:
+        held = PromptSkill.objects.filter(owner=user, name=slug).first()
+        if held is not None and _truthy(replace):
+            row = user_skills.update(user, held.pk, text)
+        elif held is not None:
+            return {'error': f"Vous avez déjà un style « {slug} » : le remplacer demande votre accord, "
+                             f"puis replace=true."}
+        else:
+            row = user_skills.create(user, slug, text)
+    except user_skills.SkillRefused as exc:
+        return {'error': str(exc)}
+    label, line = style_heading(row.name, row.text)
+    return {'style': {'name': row.name, 'label': label, 'description': line},
+            'page': reverse('common:skills_catalog')}
+
+
+@tool_effect(READ)
 def list_datasets(user, query: str = '', key: str = '') -> dict:
     """
     List the datasets WAMA knows (experiments, training and evaluation sets), with the licence that
@@ -9598,6 +9657,9 @@ TOOL_REGISTRY = {
     'add_item_to_media_library': add_item_to_media_library,
     'list_registries':  list_registries,
     # Les jeux de données (2026-12-04) : les fiches que montre la page du registre.
+    # Les styles d'une consigne (2026-12-25) : les lire, en écrire un dans son compte.
+    'list_styles':      list_styles,
+    'save_my_style':    save_my_style,
     'list_datasets':    list_datasets,
     'save_my_dataset':  save_my_dataset,
     # Partager, retirer, rendre système une ligne d'auteur (2026-12-06) — toute famille dont le
@@ -9874,6 +9936,8 @@ TOOL_APP_OVERRIDE = {
     'manage_my_discussion':  None,
     'list_my_binders':       None,
     'list_binder_kinds':     None,
+    'list_styles':           None,
+    'save_my_style':         None,
     'read_binder':           None,
     'manage_my_binder':      None,
     'file_in_binder':        None,
@@ -12231,6 +12295,7 @@ ROUTE_TOOLS = {
     'common:api_marks_edit': 'edit_item_marks',
     # The history of an item (2026-12-09) : both sides call `card_history` (GET : `get_item_history`).
     'common:api_card_history': 'undo_item_gestures',
+    'common:api_styles': 'list_styles',            # both : `prompt_skills.styles_for`
     'common:api_binders_act': 'manage_my_binder',
     'common:api_binders_kinds': 'list_binder_kinds',
     'common:api_binders': 'list_my_binders',

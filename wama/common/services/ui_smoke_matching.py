@@ -328,6 +328,82 @@ def check_imager_enrich_trigger():
     return _bilan(verdicts)
 
 
+def check_imager_style_menu():
+    """Le réglage « Style » d'une consigne (2026-12-25) : « Aucun » par défaut au volet des deux
+    domaines, les styles de WAMA proposés avec leur description, et le style choisi dans la ⚙ d'une
+    card est gardé, relu et nommé sur elle. Aucune génération n'est lancée. (ok, detail)."""
+    from playwright.sync_api import sync_playwright
+    from wama.common.services.nightly_tests import SkipScenario, get_test_user
+    from wama.common.utils.prompt_skills import file_skill_names, is_style, load_style
+    from wama.imager.models import ImageGeneration
+
+    token = _test_session_key('imager')
+    if not token:
+        raise SkipScenario('aucun compte de test disponible')
+    style = load_style(next(n for n in file_skill_names() if is_style(n)))
+    # Née sans consigne (l'enrichissement à l'ingestion ne part pas), puis munie d'une consigne sans
+    # signal : la ⚙ de l'imager refuse d'enregistrer une génération qui n'en a pas.
+    element = ImageGeneration.objects.create(user=get_test_user(), prompt='', status='PENDING')
+    ImageGeneration.objects.filter(pk=element.pk).update(prompt='witness')
+    menu = ("id => { const s = document.getElementById(id); return s && {value: s.value, "
+            "options: [...s.options].map(o => [o.value, o.text, o.title])}; }")
+    verdicts = []
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                ctx = browser.new_context(viewport={'width': 1500, 'height': 1100})
+                ctx.add_cookies(_cookie(token))
+                page = ctx.new_page()
+                errors = []
+                # Un fichier média absent est celui d'une AUTRE card de la file : pas de ce geste.
+                page.on('console', lambda m: errors.append(m.text) if m.type == 'error'
+                        and '/media/' not in (m.location or {}).get('url', '') else None)
+                resp = page.goto(BASE_URL + '/imager/', wait_until='networkidle')
+                v = _verdict_d_arrivee(page.url, _messages_a_l_ecran(page),
+                                       resp.status if resp else None, '/imager/')
+                if v is not None:
+                    return v
+                page.wait_for_timeout(1500)
+                for select in ('style', 'panel_video_style'):
+                    shown = page.evaluate(menu, select) or {'value': None, 'options': []}
+                    verdicts.append((shown['value'] == '' and shown['options'][:1] == [['', 'Aucun', '']],
+                                     f'{select} : « Aucun » par défaut'))
+                    verdicts.append(([style['name'], style['label'], style['line']] in shown['options'],
+                                     f'{select} : « {style["label"]} » proposé, décrit au survol'))
+
+                def open_gear():
+                    page.locator(f'.settings-btn[data-id="{element.pk}"]').first.click(timeout=15000)
+                    page.wait_for_selector('.modal.show #settings_style', state='attached', timeout=8000)
+                    page.wait_for_timeout(1500)
+                    # Le style est un réglage de l'étape « Préparation de la consigne » : sa section
+                    # est repliée à l'ouverture, on la déplie comme le ferait l'utilisateur.
+                    page.locator('.modal.show details.wama-proc-section:not([open]):has(#settings_style)'
+                                 ' > summary').click(timeout=5000)
+                open_gear()
+                page.select_option('.modal.show #settings_style', style['name'])
+                with page.expect_response(lambda r: r.request.method == 'POST'
+                                          and f'/{element.pk}/' in r.url, timeout=15000):
+                    page.locator('.modal.show .save-settings-btn').first.click()
+                page.wait_for_timeout(1500)
+                page.reload(wait_until='networkidle')
+                page.wait_for_timeout(1200)
+                card = page.locator(f'.imager-card[data-id="{element.pk}"]').first.text_content()
+                verdicts.append((style['label'] in card, 'la card nomme son style'))
+                open_gear()
+                verdicts.append((page.evaluate(menu, 'settings_style')['value'] == style['name'],
+                                 '⚙ rouverte : le style tenu est sélectionné'))
+                keep = [x for x in errors if not any(tok in x for tok in IGNORED_CONSOLE)]
+                verdicts.append((not keep, f'console : {len(keep)} erreur(s) {keep[:1]}'))
+            finally:
+                browser.close()
+        element.refresh_from_db()      # la base ne se lit pas pendant la session Playwright
+        verdicts.append((element.style == style['name'], f'gardé en base ({element.style!r})'))
+    finally:
+        ImageGeneration.objects.filter(pk=element.pk).delete()
+    return _bilan(verdicts)
+
+
 def register_vocals_scenarios():
     from wama.common.services.nightly_tests import register
     register(id='composer.vocals_matching', app='composer', stage='ui',
@@ -337,6 +413,10 @@ def register_vocals_scenarios():
     register(id='imager.prompt_enrich_trigger', app='imager', stage='ui',
              description='imager : le ✨ du prompt est celui de la brique WamaPromptEnrich',
              run=lambda ctx: check_imager_enrich_trigger(), timeout_s=180)
+    register(id='imager.style_menu', app='imager', stage='ui',
+             description='imager : le réglage « Style » propose les styles, « Aucun » par défaut ; '
+                         'choisi dans la ⚙, il est gardé et nommé sur la card',
+             run=lambda ctx: check_imager_style_menu(), timeout_s=180)
 
 
 def check_voice_library_pick(app: str, url_path: str, ids: dict):

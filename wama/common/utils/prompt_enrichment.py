@@ -63,6 +63,28 @@ _SYSTEM = (
 )
 
 
+# Le STYLE choisi sur la card (`prompt_skills.load_style`), ajouté à la consigne de l'app.
+_STYLE_CLAUSE = (
+    "\n\nSTYLE chosen by the user. It decides how the result LOOKS (medium, period, palette, light, "
+    "shapes, composition) and REPLACES any other style suggested by the prompt, the rules or the "
+    "example above. It never changes the subject and never adds people, objects or places the user "
+    "did not ask for. OPEN the result with the medium and the period of the style in a few words (some "
+    "models only read the beginning). Say colours in words, never as codes, and use no colour outside "
+    "the palette:\n")
+
+# La consigne de l'app a déjà été étoffée (à l'ingestion, sans style) : elle se met au style, sans
+# être étoffée une seconde fois.
+_RESTYLE = (
+    "You adapt a generation prompt to a STYLE.\n"
+    "Rules:\n"
+    "- KEEP every subject, action, place, object and number the prompt names.\n"
+    "- REPLACE only what describes the look, so that it follows the style; remove any other style "
+    "the prompt states (photorealistic, 3D render, another art movement...).\n"
+    "- Keep about the same length, ONE paragraph: no lists, no line breaks, no headings.\n"
+    "- Output ONLY the adapted prompt, with no preamble, no quotes, no explanation.")
+_MAX_STYLED_CHARS = 2000
+
+
 def enrichment_enabled(user=None) -> bool:
     """
     L'enrichissement automatique est-il actif pour cet utilisateur ?
@@ -89,10 +111,12 @@ def enrichment_enabled(user=None) -> bool:
     return True if pref is None else bool(pref)
 
 
-def build_system(skill_text: str = None, *, language: str = 'en', contract: str = None) -> str:
+def build_system(skill_text: str = None, *, language: str = 'en', contract: str = None,
+                 style: str = None) -> str:
     """
     System prompt d'enrichissement : skill d'app (ou `_SYSTEM` générique) + clause de langue
-    (règle du MÉCANISME, jamais dans les fichiers de skill) + contrat de sortie du modèle cible.
+    (règle du MÉCANISME, jamais dans les fichiers de skill) + style choisi sur la card + contrat de
+    sortie du modèle cible.
 
     Factorisé hors de `enrich_generative` pour être PROUVABLE sans appel LLM (l'assemblage est
     la seule logique ; le reste est du transport). Le contrat PRIME sur le skill : MusicGen veut
@@ -103,6 +127,8 @@ def build_system(skill_text: str = None, *, language: str = 'en', contract: str 
         system = skill_text + (f"\n- Emit the enriched prompt{lang_clause}." if lang_clause else "")
     else:
         system = _SYSTEM.format(lang_clause=lang_clause)
+    if style:
+        system += _STYLE_CLAUSE + style.strip()
     if contract:
         system += ("\n\nOutput contract of the TARGET model — it OVERRIDES any conflicting "
                    "length, structure or format rule above:\n" + contract.strip())
@@ -114,7 +140,8 @@ def enrich_generative(prompt: str, *, language: str = 'en', model: str = None,
                       timeout: int = 60, skill_name: str = None, skill_text: str = None,
                       max_input_chars: int = _MAX_INPUT_CHARS,
                       keep_alive: str = _KEEP_ALIVE, contract: str = None,
-                      allow_shorter: bool = False, said: str = '') -> str:
+                      allow_shorter: bool = False, said: str = '', style: str = None,
+                      num_predict: int = _NUM_PREDICT) -> str:
     """
     Étoffe un prompt génératif. Retourne l'enrichi, ou `prompt` inchangé si rien à faire / erreur.
 
@@ -127,6 +154,7 @@ def enrich_generative(prompt: str, *, language: str = 'en', model: str = None,
     (doctrine 2026-08-26 : skill d'app = la méthode, modèle = son contrat).
     `said` : la phrase telle que l'utilisateur l'a ÉCRITE, avant traduction — les sections
     conditionnelles d'un skill se décident sur elle et sur `prompt` (`prompt_skills.applicable`).
+    `style` : le texte du style choisi sur la card (`prompt_skills.load_style`).
     """
     text = (prompt or '').strip()
     if not text or len(text) > max_input_chars:
@@ -143,7 +171,7 @@ def enrich_generative(prompt: str, *, language: str = 'en', model: str = None,
     if skill_text:
         from wama.common.utils.prompt_skills import applicable
         skill_text = applicable(skill_text, f'{said}\n{text}')
-    system = build_system(skill_text, language=language, contract=contract)
+    system = build_system(skill_text, language=language, contract=contract, style=style)
     # Le system prompt ENTIER entre dans la clé (hachée, la longueur importe peu) : le contrat — deux
     # modèles cibles aux contrats différents ne se servent jamais leur enrichi —, et le TEXTE du skill
     # (2026-12-02 : seul son NOM y était — un skill corrigé, ou édité par l'utilisateur, servait
@@ -165,7 +193,7 @@ def enrich_generative(prompt: str, *, language: str = 'en', model: str = None,
             messages=[{"role": "system", "content": system},
                       {"role": "user", "content": user}],
             provider=provider, model=model,
-            num_predict=_NUM_PREDICT, num_ctx=_NUM_CTX, think=False, timeout=timeout,
+            num_predict=num_predict, num_ctx=_NUM_CTX, think=False, timeout=timeout,
             keep_alive=keep_alive, temperature=STEADY_TEMPERATURE,   # sans réglage
         )
     except Exception as e:
@@ -187,6 +215,29 @@ def enrich_generative(prompt: str, *, language: str = 'en', model: str = None,
     if console:
         console(f"✨ Prompt enrichi ({len(text)}→{len(enriched)} caractères) pour une meilleure génération.")
     return enriched
+
+
+def restyle(prompt: str, style: dict, *, language: str = 'en', glossary=None, timeout: int = 60,
+            contract: str = None) -> str:
+    """Met au `style` (`prompt_skills.load_style`) une consigne DÉJÀ étoffée, ou trop détaillée pour
+    l'être. Rend `prompt` inchangé si le modèle de langage n'a rien rendu d'utilisable : l'appelant
+    ajoute alors la description courte du style (`with_style_line`)."""
+    text = (prompt or '').strip()
+    out = enrich_generative(text, language=language, glossary=glossary, timeout=timeout,
+                            skill_name='restyle', skill_text=_RESTYLE, style=style['text'],
+                            contract=contract, allow_shorter=True,
+                            max_input_chars=_MAX_STYLED_CHARS,
+                            # À longueur égale, ~3 caractères par jeton : jamais coupée en route.
+                            num_predict=max(_NUM_PREDICT, len(text) // 3 + 200))
+    # Une réponse effondrée a perdu des sujets : la consigne d'origine vaut mieux.
+    return out if len(out) >= len(text) // 2 else prompt
+
+
+def with_style_line(prompt: str, style: dict) -> str:
+    """La consigne précédée de la description courte du style — le style s'applique même quand aucun
+    modèle de langage ne la réécrit (enrichissement coupé, modèle injoignable). EN TÊTE : un modèle
+    d'image qui coupe une consigne trop longue (SDXL, 77 jetons) en perdrait la fin."""
+    return f"{style['line'].rstrip('. ')}. {(prompt or '').strip()}"
 
 
 def enrich_on_demand(prompt: str, *, app: str = None, domain: str = None,

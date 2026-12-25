@@ -23,6 +23,7 @@
   .sk-resume { font-size: .8rem; color: var(--wama-cat-hero-text); line-height: 1.4; }
 
   .sk-enrichissement { background: var(--wama-tone-blue); color: var(--wama-tone-blue-text); }
+  .sk-style          { background: var(--wama-tone-ochre); color: var(--wama-tone-ochre-text); }
   .sk-role           { background: var(--wama-tone-purple); color: var(--wama-tone-purple-text); }
   .sk-repli          { background: var(--wama-tone-grey); color: var(--wama-tone-grey-text); }
 
@@ -82,12 +83,15 @@
       des apps, l'assistant et l'agent de développement — aucune app n'en écrit.
     </p>
     <p>
-      <strong>Cinq familles, et c'est QUI CHOISIT la consigne qui les sépare</strong> — pas
+      <strong>Six familles, et c'est QUI CHOISIT la consigne qui les sépare</strong> — pas
       l'outil qui la lit. Quatre d'entre elles sont choisies <em>par le code</em> : le
       destinataire final (un modèle de diffusion, SAM3, une TTS) n'encaisse qu'une chaîne et ne
       sait rien sélectionner, donc le fichier est <em>nu</em> et c'est la résolution qui décide.
       La cinquième — les skills de <em>développement</em> — est choisie <em>par un agent</em>,
       d'après une description : d'où son format à frontmatter, dans un dossier par skill.
+      La sixième — les <em>styles</em> (une époque, un courant artistique, une technique) — est
+      choisie <em>par vous</em>, dans le réglage « Style » d'une card : il s'ajoute à la consigne
+      de l'app, sans la remplacer ni changer le sujet.
     </p>
     <p>
       Dans les familles choisies par le code, ne pas confondre l'<em>enrichissement</em> (qui
@@ -155,6 +159,13 @@
       skill système du même nom. Il naît <strong>privé</strong> ; partagé, il se <em>copie</em>, il
       ne s'impose à personne. Un administrateur peut le rendre système. Tout ce que vous partagez,
       skills compris, se retrouve dans <a href="{% url 'common:shares' %}">Mes partages</a>.
+    </p>
+    <p class="sk-resume mb-2">
+      Pour écrire <strong>un style</strong>, nommez-le <code>style-…</code> (<code>style-bauhaus</code>).
+      Sa première ligne dit son nom puis sa description courte en anglais (<code>Bauhaus — Bauhaus
+      poster, primary colours, strict geometry</code>) ; la suite précise l'époque, la palette, la
+      matière, la lumière, les formes, ce qu'il faut éviter. Il apparaît aussitôt dans le réglage
+      « Style » de vos cards.
     </p>
     <form id="skNew" class="d-flex flex-column gap-1">
       <input name="name" class="form-control form-control-sm" maxlength="64" required
@@ -242,6 +253,9 @@
         {% if s.selection == 'agent' %}
         <span class="sk-selection" title="Choisi par un agent d'après sa description (frontmatter)">
           <i class="fas fa-robot me-1"></i>choisi par l'agent</span>
+        {% elif s.selection == 'user' %}
+        <span class="sk-selection" title="Choisi sur une card, dans le réglage « Style »">
+          <i class="fas fa-palette me-1"></i>choisi par vous</span>
         {% else %}
         <span class="sk-selection" title="Résolu par le code — le destinataire ne sait pas choisir">
           <i class="fas fa-code me-1"></i>résolu par le code</span>
@@ -277,7 +291,7 @@
       </details>
       {% comment %}« Personnaliser » : une copie PRIVÉE du skill système, que le résolveur préfère
       pour son auteur — seulement pour les familles que `resolve_skill` résout (pas les rôles).{% endcomment %}
-      {% if skills_api %}{% if s.famille == 'enrichissement' or s.famille == 'repli' %}
+      {% if skills_api %}{% if s.famille == 'enrichissement' or s.famille == 'repli' or s.famille == 'style' %}
       <div class="wama-cat-actions btn-group-actions"><button type="button" class="btn btn-sm btn-outline-secondary py-0 sk-customize"
               data-name="{{ s.nom }}">Personnaliser</button></div>
       {% endif %}{% endif %}

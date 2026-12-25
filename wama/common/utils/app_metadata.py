@@ -23,6 +23,8 @@ Chaque target : {field, kind, [model_field, source, default_model_type, when, do
 - reference_reading : `content` (défaut — ce que la référence DIT) ou `form` (comment elle est
                       FAITE : styles, squelette, mise en page — la référence de mise en page du
                       Writer, 2026-10-01). Lue avec une consigne vide aussi.
+- style_field       : le champ de l'élément qui nomme le STYLE choisi (`prompt_skills.load_style`,
+                      un skill `style-<slug>`), appliqué à la consigne au lancement. Vide = aucun.
 - lyrics            : le prompt peut porter des PAROLES balisées après sa description
                       (`[Verse]`, `[Chorus]`… — `tagged_lyrics`). Traduction et enrichissement
                       ne touchent que la DESCRIPTION ; les paroles sont rendues telles quelles
@@ -52,7 +54,7 @@ PROMPT_TARGETS = {
         # tâche Celery ; il suffit que le modèle hérite du mixin `PromptScoped`.
         {'field': 'prompt',          'kind': 'generative', 'model_field': 'model',
          'source': 'imager', 'default_model_type': 'diffusion', 'enrich': True,
-         'model': 'imager.ImageGeneration',
+         'model': 'imager.ImageGeneration', 'style_field': 'style',
          'domain_field': 'output_type'},   # image|video → skill imager-image / imager-video
         {'field': 'negative_prompt', 'kind': 'generative', 'model_field': 'model',
          'source': 'imager', 'default_model_type': 'diffusion'},
@@ -295,7 +297,10 @@ def process_prompt_for(app: str, field: str, value, instance=None, user=None, co
             console(f"🎯 Concepts de détection : « {res['prompt']} » (termes proposés, compris "
                     f"sans LLM).")
         return res if full else res['prompt']
-    res = process_prompt(value or '', kind=tgt.get('kind', 'text'),
+    style, missing = _style_for(instance, tgt, user)
+    if missing and console:
+        console(f"⚠ Le style « {missing} » n'existe plus : la consigne part sans lui.")
+    res = process_prompt(value or '', kind=tgt.get('kind', 'text'), style=style,
                          model_capabilities=caps, model_type=mtype,
                          enrich=tgt.get('enrich', False) if enrich is None else enrich,
                          reference_files=references,
@@ -304,6 +309,8 @@ def process_prompt_for(app: str, field: str, value, instance=None, user=None, co
                          user=user, console=console, glossary=glossary,
                          app=app, domain=domain, prompt_contract=contract,
                          translator=translator)
+    if missing:
+        res = dict(res, style_missing=missing)
     if lyrics:
         res = _rejoin_lyrics(res, original, lyrics, user, console)
     if known:
@@ -311,6 +318,17 @@ def process_prompt_for(app: str, field: str, value, instance=None, user=None, co
                    prompt=', '.join(known + [str(res.get('prompt') or '').strip()]).strip(', '),
                    enriched=True)
     return res if full else res['prompt']
+
+
+def _style_for(instance, tgt, user=None) -> tuple:
+    """(style choisi sur l'élément, nom d'un style qui n'existe plus) pour une cible qui déclare
+    `style_field` ; `(None, '')` sans élément ni choix. Le style est celui du compte de l'élément."""
+    name = str(getattr(instance, (tgt or {}).get('style_field') or '', '') or '').strip()
+    if not name:
+        return None, ''
+    from .prompt_skills import load_style
+    style = load_style(name, user or getattr(instance, 'user', None))
+    return (style, '') if style else (None, name)
 
 
 def _spared_lyrics(tgt, value):

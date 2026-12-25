@@ -8,6 +8,8 @@
 > | **Enrichissement** | `imager-image.md`, `composer-music.md`, `default-generative.md`… | le LLM d'**enrichissement**, au lancement d'une tâche d'app | transforme un prompt ; **sortie = le prompt enrichi SEUL** |
 > | **Rôle** (2026-08-21) | `assistant-*.md` | l'**assistant lui-même**, dans son prompt système | ne transforme rien ; définit une posture, un domaine, des interdits |
 >
+> | **Style** (2026-12-25) | `style-*.md` | le LLM d'enrichissement, EN PLUS du skill de l'app | choisi par l'utilisateur dans le réglage « Style » d'une card ; dit l'allure, jamais le sujet |
+>
 > Les skills de rôle sont déclarés dans `common/utils/assistant_skills.py::DOMAINES` (avec
 > leur besoin de contexte RAG) et injectés par `assistant_engine`. **Ajouter un domaine =
 > une entrée au registre + un fichier `assistant-<clé>.md`** — aucune vue à modifier.
@@ -80,6 +82,19 @@ reçoivent leur consigne au caractère près. Pourquoi : **une règle de plus se
 — mesuré le 2026-12-03, la règle de l'exception donnée à tout le monde faisait passer « les petits
 visages » de 3 à 1 compréhension juste sur 4. Avant d'ajouter une règle à un skill, la mesurer avec le
 vrai modèle sur les phrases qui marchent déjà, pas seulement sur celles qu'elle vise.
+
+## Écrire un style (`style-<slug>.md`, 2026-12-25)
+
+- **Première ligne : `Libellé — short description`.** Le libellé (français) s'affiche dans le menu ;
+  la description (anglais) est aussi ce qui s'ajoute tel quel à la consigne quand aucun modèle de
+  langage ne la réécrit : elle doit suffire à elle seule.
+- Ensuite, une ligne par aspect : `Period and movement`, `Palette`, `Medium`, `Light`, `Shapes`,
+  `Composition`, `Avoid`. La palette donne chaque couleur en mots PUIS son code (`gold (#C9A227)`) :
+  le code sert à WAMA, la consigne n'en reprend que les mots.
+- Ne nommer ni sujet, ni personnage, ni lieu : un style se combine à n'importe quelle demande.
+  Ne pas nommer d'artiste vivant.
+- Rien à déclarer : le fichier paraît dans le menu de toute card dont la consigne déclare
+  `style_field` (`PROMPT_TARGETS`). Un compte écrit les siens à la page des skills.
 
 ## Nommage
 

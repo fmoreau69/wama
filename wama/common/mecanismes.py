@@ -2032,7 +2032,9 @@ MECHANISMS = (
               "se donne aux process qui rédigent (`llm_utils.with_context` — images-clés, description, "
               "résumé et cohérence du Describer ; `CONTEXT_RULE`, la règle qu'une consigne suit aussi) ; `reference_field` nomme un champ, un PORT ou une liste des "
               "deux (2026-12-03 : le document de référence ET le contexte du Writer). Une section `[[when <connecteur>]]` d'un skill n'est envoyée qu'à la phrase "
-              "qui dit ce mot logique (`prompt_skills.applicable`, `natural_logic.WORDS`, 2026-12-03)",
+              "qui dit ce mot logique (`prompt_skills.applicable`, `natural_logic.WORDS`, 2026-12-03). "
+              "Un STYLE choisi sur la card (`style_field`, skill `style-<slug>`, 2026-12-25) s'ajoute "
+              "au skill de l'app, enrichissement coupé compris (`prompt_enrichment.restyle`)",
               'wama/common/utils/prompt_enrichment.py', 'docs/construction/ia/WAMA_LLM.md',
               annexes=('wama/common/utils/app_metadata.py',
                        'wama/common/utils/prompt_pipeline.py',
@@ -5793,7 +5795,7 @@ ASSUMED_LOCAL = {
     # 2026-08-27 : la page du registre `skills`. Le service ne porte AUCUN mécanisme propre — il
     # dérive `prompt_skills/*.md` × PROMPT_TARGETS × DOMAINES pour un seul gabarit. Les mécanismes
     # qu'il donne à VOIR sont déjà déclarés (`prompt_pipeline`, `assistant_skills`, `registres`).
-    'wama/common/services/skills_catalog.py': "lecture des skills des cinq familles — consommée par la vue `skills_catalog`, les fiches du registre `skills` et l'outil `dev_read_skill`",
+    'wama/common/services/skills_catalog.py': "lecture des skills des six familles — consommée par la vue `skills_catalog`, les fiches du registre `skills` et l'outil `dev_read_skill`",
     # 2026-10-29 : la lecture de l'en-tête `---` … `---` que recopiaient le catalogue des skills et
     # `check_skills`, et dont la réponse d'olmOCR-2 avait besoin — plomberie de texte, pas un mécanisme.
     'wama/common/utils/front_matter.py': "en-tête `---` d'un texte (SKILL.md, réponse d'olmOCR-2) — trois lecteurs, une lecture",

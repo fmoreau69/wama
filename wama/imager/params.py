@@ -23,7 +23,7 @@ Sélecteurs de MODÈLE (route F4b, 2026-09-29) : options tirées du CATALOGUE pa
 (`options_source="catalog"`), valeurs = CLÉS entières, aide et `cap_from` lus sur le même domaine
 (`WamaParams._catalogDomain`) — plus aucune liste ni remplissage propre à l'imager.
 """
-from wama.common.services.instruction_process import INSTRUCTION_KEY
+from wama.common.services.instruction_process import INSTRUCTION_KEY, style_param
 from wama.common.services.translation_process import translator_param
 from wama.common.utils.auto_model import intent_param
 from wama.common.utils.output_formats import output_format_params_for_app
@@ -314,8 +314,17 @@ _VIDEO_TRANSLATOR = derive_from_model(ImageGeneration, include=["translation_mod
                 "panel": "panel_video_translation_model"},
         stales=(INSTRUCTION_KEY,)),
 })
-IMAGE_PARAMS = IMAGE_PARAMS + _TRANSLATOR
-VIDEO_PARAMS = VIDEO_PARAMS + _VIDEO_TRANSLATOR
+# Le STYLE de la consigne (2026-12-25) : le réglage commun, un par domaine (ids distincts).
+_STYLE = derive_from_model(ImageGeneration, include=["style"], overrides={
+    "style": style_param(group="modele",
+                         dom_id={"item": "settings_style", "panel": "style"}),
+})
+_VIDEO_STYLE = derive_from_model(ImageGeneration, include=["style"], overrides={
+    "style": style_param(group="modele",
+                         dom_id={"item": "video_settings_style", "panel": "panel_video_style"}),
+})
+IMAGE_PARAMS = IMAGE_PARAMS + _STYLE + _TRANSLATOR
+VIDEO_PARAMS = VIDEO_PARAMS + _VIDEO_STYLE + _VIDEO_TRANSLATOR
 
 
 # ── Format de sortie (brique commune) ──────────────────────────────────────────

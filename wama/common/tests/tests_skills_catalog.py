@@ -79,6 +79,14 @@ class SyntheseTests(SimpleTestCase):
                 self.skipTest(f"skill {nom} retiré du dépôt")
             self.assertTrue(any('output_type' in c for c in s['consommateurs']), s)
 
+    def test_a_style_is_its_own_family_read_by_every_target_that_takes_one(self):
+        # Chosen by the USER : no name resolves it, so « orphan » would be a permanent false alarm.
+        styles = [s for s in self.cat['skills'] if s['nom'].startswith('style-')]
+        self.assertTrue(styles)
+        for s in styles:
+            self.assertEqual(('style', 'user', False), (s['famille'], s['selection'], s['orphelin']))
+            self.assertTrue(any('imager' in c for c in s['consommateurs']), s)
+
     def test_un_repli_n_est_jamais_compte_comme_orphelin(self):
         # Il est atteint PAR DÉFAUT : le marquer en alerte produirait un rouge permanent, donc
         # un rouge que plus personne ne lit.
@@ -151,16 +159,17 @@ class CinqFamillesTest(TestCase):
     tests le figent pour qu'une session suivante ne re-propose pas la fusion.
     """
 
-    def test_les_cinq_familles_sont_declarees(self):
+    def test_the_six_families_are_declared(self):
         self.assertEqual(
-            ['enrichissement', 'role', 'repli', 'role_dev', 'dev_agent'], list(FAMILLES))
+            ['enrichissement', 'style', 'role', 'repli', 'role_dev', 'dev_agent'], list(FAMILLES))
 
-    def test_seule_la_famille_des_agents_est_choisie_par_un_agent(self):
-        """L'invariant CENTRAL : la sélection découle de la famille, jamais du dossier."""
+    def test_who_chooses_a_skill_follows_from_its_family(self):
+        """L'invariant CENTRAL : la sélection découle de la famille, jamais du dossier — un agent
+        choisit les siens, l'utilisateur choisit un style (2026-12-25), le code choisit le reste."""
+        chosen_by = {'dev_agent': 'agent', 'style': 'user'}
         for s in synthese()['skills']:
             with self.subTest(skill=s['nom']):
-                attendu = 'agent' if s['famille'] == 'dev_agent' else 'code'
-                self.assertEqual(attendu, s['selection'])
+                self.assertEqual(chosen_by.get(s['famille'], 'code'), s['selection'])
 
     def test_les_gabarits_sont_REPERES_et_seulement_chez_les_roles_dev(self):
         """Un gabarit à `{placeholders}` n'est pas une consigne prête à l'emploi.

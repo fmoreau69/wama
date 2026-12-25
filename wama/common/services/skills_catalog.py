@@ -61,8 +61,11 @@ _PLACEHOLDER = re.compile(r'\{(\w+)\}')
 #: L'objet traité (le code) rapprochait les deux familles ; le mécanisme de sélection les
 #: sépare, et c'est le mécanisme qui décide. *Elles se rejoignent sur cette PAGE, pas sur le
 #: disque.*
+#: `style` (2026-12-25, demande de Fabien) : un skill `style-<slug>` que l'UTILISATEUR choisit sur sa
+#: card et que le code ajoute à la consigne d'enrichissement (`prompt_skills.load_style`).
 FAMILLES = {
     'enrichissement': "Enrichissement de prompt",
+    'style': "Style d'une consigne",
     'role': "Rôle de l'assistant",
     'repli': "Repli générique",
     'role_dev': "Rôle wama-dev-ai",
@@ -127,6 +130,15 @@ def _consommateurs_enrichissement(presents: set) -> dict:
                 orphelins_de_target.append({'app': app, 'champ': champ, 'kind': kind})
 
     return par_skill, orphelins_de_target
+
+
+def _style_consumers() -> list:
+    """Les champs-consigne qui acceptent un style (`style_field` de `PROMPT_TARGETS`) — les mêmes
+    pour tous les styles : c'est l'utilisateur qui en choisit un."""
+    from ..utils.app_metadata import PROMPT_TARGETS
+    return [f"{app} · <code>{t['field']}</code> (réglage « Style » de la card)"
+            for app, targets in sorted(PROMPT_TARGETS.items())
+            for t in targets if t.get('style_field')]
 
 
 def _consommateurs_role() -> dict:
@@ -260,6 +272,16 @@ def _frontmatter(texte: str):
             body.lstrip('\n') if body is not texte else body)
 
 
+def _family(name: str, roles) -> str:
+    """La famille d'un skill de prompt : un rôle déclaré par l'assistant, sinon ce que dit son nom."""
+    from ..utils.prompt_skills import is_style
+    if name in roles:
+        return 'role'
+    if is_style(name):
+        return 'style'
+    return 'repli' if name.startswith('default-') else 'enrichissement'
+
+
 def synthese() -> dict:
     """Le catalogue complet, prêt à rendre. Aucun argument : les skills ne sont pas scopés."""
     from ..utils.prompt_skills import skills_catalog
@@ -272,30 +294,25 @@ def synthese() -> dict:
 
     skills = []
     for nom, texte in sorted(catalogue.items()):
-        if nom in role:
-            famille = 'role'
-        elif nom.startswith('default-'):
-            famille = 'repli'
-        else:
-            famille = 'enrichissement'
-
+        family = _family(nom, role)
         app, _, domaine = nom.partition('-')
-        conso = role.get(nom) or par_skill.get(nom, [])
+        conso = (role.get(nom) or par_skill.get(nom, []) if family != 'style'
+                 else _style_consumers())
         skills.append({
             'nom': nom,
-            'famille': famille,
-            'famille_label': FAMILLES[famille],
+            'famille': family,
+            'famille_label': FAMILLES[family],
             'app': app,
             'domaine': domaine,
             'resume': _resume(texte),
             'texte': texte,
             'lignes': len((texte or '').splitlines()),
             'consommateurs': conso,
-            'selection': 'code',
+            'selection': 'user' if family == 'style' else 'code',
             'gabarit': False,
             # Un skill de repli n'a pas de consommateur NOMMÉ : il est atteint par défaut,
             # donc l'absence de lien y est normale et ne doit pas s'afficher en alerte.
-            'orphelin': not conso and famille != 'repli',
+            'orphelin': not conso and family != 'repli',
         })
 
     # Les deux familles ajoutées le 2026-09-09. Elles ne passent PAS par `skills_catalog()` :
@@ -326,7 +343,7 @@ def synthese() -> dict:
     # skills de dev entrent dans le registre des skills » — il ne comptait que ceux de prompt, et
     # la page et la carte des registres affichaient deux nombres pour la même chose).
     # `total_prompt` reste une statistique de la page : les consignes que choisit le CODE de WAMA.
-    total_prompt = sum(1 for s in skills if s['famille'] in ('enrichissement', 'role', 'repli'))
+    total_prompt = sum(1 for s in skills if s['famille'] in ('enrichissement', 'style', 'role', 'repli'))
 
     return {
         'skills': skills,
@@ -357,7 +374,7 @@ def entries() -> dict:
     (garde `tests_skills_catalog`) — c'est lui qu'on donne pour lire un skill.
     `description` est le texte sur lequel on CHOISIT le skill (la `description` du frontmatter
     pour un skill d'agent, la première phrase utile sinon) ; `selection` dit qui le choisit
-    (`code` : WAMA par sa déclaration ; `agent` : un agent sur sa description).
+    (`code` : WAMA par sa déclaration ; `user` : l'utilisateur, sur sa card — un style ; `agent` : un agent sur sa description).
     """
     return {s['nom']: {'family': s['famille'], 'family_label': s['famille_label'],
                        'selection': s['selection'], 'description': s['resume'],

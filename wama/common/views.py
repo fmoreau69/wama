@@ -35,6 +35,16 @@ def api_voices(request):
 
 
 @require_GET
+def api_styles(request):
+    """GET : les styles qu'on peut donner à une consigne (source `styles` de WamaParams) — « Aucun »,
+    ceux de WAMA, ceux du compte (`prompt_skills.style_groups`)."""
+    from wama.common.utils.param_schema import sole_payload
+    from wama.common.utils.prompt_skills import style_groups
+    groups = style_groups(request.user)
+    return JsonResponse({'groups': groups, 'sole': sole_payload(groups)})
+
+
+@require_GET
 def api_intent_effect(request, source):
     """Ce qu'écrit la position d'un curseur de source `source` (`Param.effect_source`) —
     `{effect}`, lu par la note sous le curseur (`WamaParams`). `position` : la position ; les autres
