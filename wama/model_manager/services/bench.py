@@ -1445,9 +1445,10 @@ def read_translation_reference(sample: str) -> dict:
     """Une référence de traduction : `format` (`dataset_formats.TRANSLATION_READERS`), `root` (le
     dossier publié, relatif au fichier de référence), `files` — `{langue ISO 639-1: fichier sous
     root}` — et `pairs` — `[[source, cible], …]`, les langues de `files`. Rend la référence avec ses
-    `entries` : une par phrase et par paire, `{'path': '<source>-<cible>/<id>', 'group':
-    '<source>-<cible>', 'source', 'reference', 'source_lang', 'target_lang'}` — seules les phrases
-    présentes dans les deux langues."""
+    `entries` : une par phrase et par paire, `{'path': '<paire>/<id>', 'group': '<paire>', 'source',
+    'reference', 'source_lang', 'target_lang'}`, `<paire>` étant `pair_group` (`fr-FR` → `fr-en`)
+    — seules les phrases présentes dans les deux langues. Deux paires de même nom (`pt-BR` et
+    `pt-PT` vers `en`) se refusent : leurs phrases se confondraient."""
     import json
     from wama.common.utils.dataset_formats import TRANSLATION_READERS
     with open(sample, encoding='utf-8') as f:
@@ -1461,6 +1462,11 @@ def read_translation_reference(sample: str) -> dict:
     unknown = sorted({lang for pair in pairs for lang in pair} - set(files))
     if not pairs or unknown:
         raise ValueError(f"{sample} : paires absentes ou langues sans fichier ({unknown})")
+    names = [pair_group(source, target) for source, target in pairs]
+    twice = sorted({name for name in names if names.count(name) > 1})
+    if twice:
+        raise ValueError(f"{sample} : paires de même nom ({', '.join(twice)}) — leurs phrases "
+                         f"se confondraient")
     read = TRANSLATION_READERS[ref['format']]
     texts = {lang: read(os.path.join(root, files[lang])) for lang in {l for p in pairs for l in p}}
     entries = []
@@ -1478,7 +1484,7 @@ def pair_group(source, target) -> str:
     (`measures.translation_group`), ou `<source>-<cible>` tel quel pour une paire qu'il ne nomme pas.
     UN nom partout — phrases, échantillon, paires déclarées, filtre `--pairs` (relecture du
     2026-12-25 : l'échantillon et le filtre gardaient la graphie brute, vides en silence pour une
-    clé comme `zh-cn`)."""
+    clé comme `zh-CN`)."""
     return translation_group(source, target) or f'{source}-{target}'
 
 
@@ -1550,6 +1556,9 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
     # La durée de la réponse RETENUE de chaque phrase (relecture du 2026-12-25) : une tentative
     # tombée en panne puis refaite ne compte pas — sinon la vitesse apprise du modèle (`record_run`,
     # `ms_per_sentence`, l'axe rapide/qualité du tirage) paierait les pannes du fournisseur.
+    # ⚠ Une phrase en panne à TOUS les tours garde la durée de son dernier échec (un délai entier) :
+    # elle reste dans la note, donc au dénominateur de `ms_per_sentence` — l'en sortir suit la
+    # question ouverte (A) de `WAMA_QUALITE §10.13`.
     seconds = {}
 
     def attempt(item):

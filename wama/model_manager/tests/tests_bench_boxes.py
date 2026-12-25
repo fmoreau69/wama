@@ -787,6 +787,48 @@ class TranslationBenchTest(TestCase):
         self.assertEqual('xx-xx', bench.pair_group('xx', 'xx'), 'a pair the draw does not name : raw')
         entries = [{'group': 'zh-en', 'path': f'zh-en/{i}'} for i in range(4)]
         self.assertEqual(2, len(bench.sampled_by_pair(entries, [('zh-CN', 'en')], 2)))
+        # The whole pass (second fresh review) : a reference keyed `fr-FR`, recorded with
+        # `--pairs fr-en` — the filter knows the name, measures that pair only, and the note declares
+        # its pairs under the same name.
+        try:
+            import sacrebleu  # noqa: F401
+        except ImportError:
+            self.skipTest('sacrebleu is not installed')
+        from wama.common.models import ResultEvaluation
+        regional = os.path.join(self.root, 'regional.json')
+        with open(regional, 'w', encoding='utf-8') as f:
+            json.dump({'name': 'tr_regional', 'format': 'flores_jsonl', 'root': '.',
+                       'files': {'fr-FR': 'devtest/fra_Latn.jsonl', 'en': 'devtest/eng_Latn.jsonl'},
+                       'pairs': [['fr-FR', 'en'], ['en', 'fr-FR']]}, f)
+
+        class Service:
+            def __init__(self, **_):
+                pass
+
+            def translate(self, text, source_lang, target_lang, **_):
+                return {'ok': True, 'text': text}
+
+        entry = mock.Mock(model_key='ollama:regional', pk=13, execution='local')
+        with mock.patch('wama.common.utils.translator.TranslatorService', Service), \
+                mock.patch('wama.common.services.resource_governor.gpu_safe_mode', return_value=False), \
+                mock.patch('wama.model_manager.services.eta_estimator.record_run'), \
+                mock.patch('wama.common.reports.rebuild_reports_reading'), \
+                mock.patch('wama.common.catalog.measures.dataset_of_reference', return_value=''):
+            measure = bench._bench_translation(entry, regional, record=True, pairs=['fr-en'])
+            # A sampled pass (no record) : the filtered pairs are what the sample is taken in.
+            sampled = bench._bench_translation(entry, regional, pairs=['fr-en'], limit=1)
+        self.assertEqual(['fr-en/1', 'fr-en/2'], sorted(measure['per_item']))
+        self.assertEqual(['fr-en/1'], sorted(sampled['per_item']))
+        note = ResultEvaluation.objects.get(model_key='ollama:regional')
+        self.assertEqual(['en-fr', 'fr-en'], note.detail['pairs_declared'])
+        # Two pairs of one name would mix their sentences : refused.
+        with open(regional, 'w', encoding='utf-8') as f:
+            json.dump({'name': 'tr_twice', 'format': 'flores_jsonl', 'root': '.',
+                       'files': {'fr-FR': 'devtest/fra_Latn.jsonl', 'fr-CA': 'devtest/fra_Latn.jsonl',
+                                 'en': 'devtest/eng_Latn.jsonl'},
+                       'pairs': [['fr-FR', 'en'], ['fr-CA', 'en']]}, f)
+        with self.assertRaisesRegex(ValueError, 'fr-en'):
+            bench.read_translation_reference(regional)
 
     def test_a_recorded_note_is_completed_pair_by_pair(self):
         """2026-12-24 (Fabien : un rapport « qui se complète au fur et à mesure des traductions ») :

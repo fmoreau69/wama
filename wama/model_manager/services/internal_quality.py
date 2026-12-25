@@ -142,16 +142,20 @@ def measured_families(min_models: int = 2) -> set:
     return {family for family, keys in carriers.items() if len(keys) >= min_models}
 
 
-def _measured_families_by_row():
+def _measured_families_by_row(family: str = ''):
     """`(model_key, {famille: [items]})` de chaque ligne de mesure WAMA qui range des familles — les
     notes publiées par des tiers (`EXTERNAL_PREFIX`) n'en sont pas. La lecture unique des deux
-    décomptes ci-dessous (relecture du 2026-12-25 : `group_carriers` recopiait la requête)."""
+    décomptes ci-dessous (relecture du 2026-12-25 : `measured_groups` recopiait la requête).
+    `family` : les seules lignes qui rangent cette famille — sans elle, toutes."""
     from wama.common.models import ResultEvaluation
     from wama.common.services.result_evaluation import EXTERNAL_PREFIX
 
     rows = (ResultEvaluation.objects.exclude(model_key='')
             .exclude(model_key__startswith=EXTERNAL_PREFIX)
             .filter(detail__has_key=FAMILIES_KEY).only('model_key', 'detail'))
+    if family:
+        # La seule famille demandée : la fiche des langues ne lit plus les notes d'OCR ni de code.
+        rows = rows.filter(**{f'detail__{FAMILIES_KEY}__has_key': family})
     for r in rows:
         yield r.model_key, (r.detail or {}).get(FAMILIES_KEY) or {}
 
@@ -163,7 +167,7 @@ def group_carriers(family: str) -> Dict[str, set]:
     décompte de « quelles paires sont mesurées, par qui » (relecture du 2026-12-25 — la fiche lisait
     les clés `scores` des notes, à part)."""
     carriers: Dict[str, set] = {}
-    for model_key, families in _measured_families_by_row():
+    for model_key, families in _measured_families_by_row(family):
         for name in families.get(family) or ():
             group, sep, _rest = str(name).partition(GROUP_SEP)
             if sep and group:

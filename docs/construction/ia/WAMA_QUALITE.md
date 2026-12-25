@@ -4959,9 +4959,13 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      (`measured_groups`), qui recopiait la requête de `measured_families`, et le registre des
      langues (`languages.measured_pairs`, par les clés `scores`) : une lecture,
      `internal_quality.group_carriers` (photo avant/après identique : 28 paires, 9 familles, 108
-     fiches de langue) ; (4) le test du traducteur des cards ne nomme plus d'app. **Ouverts, à
+     fiches de langue). Les clés `scores` d'une note restent lues là où elles portent le chrF d'une
+     paire — `translation_pairs_in_common`, le rapport, `_merged_translation_line` —, toutes sous le
+     nom normalisé ; (4) le test du traducteur des cards ne nomme plus d'app. **Ouverts, à
      trancher par Fabien** : ⏳ (A) une panne qui DURE tous les tours entre encore dans la note
-     (`[100, 100]`) — l'autre branche du (b), « les sortir de la note », n'est pas prise ; ⏳ (B) la
+     (`[100, 100]`), avec la durée de son dernier échec dans la vitesse apprise (un délai entier) —
+     l'autre branche du (b), « les sortir de la note », n'est pas prise ; si elle l'est, leur durée
+     et leurs caractères en sortent avec elles (`ms_per_sentence` les compte au dénominateur) ; ⏳ (B) la
      reprise par tours est propre au banc de traduction : les bancs OCR et code passent aussi des
      distants (`ACCOUNT_BOUND`) sans reprise — candidate à une brique de `network_retry` (la reprise
      d'un CORPUS, à côté de `with_retries`, appel par appel) ; ⏳ (C) la boucle coupée par Ollama est

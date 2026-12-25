@@ -580,7 +580,7 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
 
 - **Domicile** : `wama/model_manager/services/bench.py` · **doc** : [docs/construction/suivi/ROADMAP.md §16.2](../construction/suivi/ROADMAP.md)
 - **Module** : Banc de comparaison de modeles, indexe sur la TACHE et non sur l'app.
-- **API publique** (40) :
+- **API publique** (43) :
   - `models_for_task(task: str, *, installed_only: bool=True, secondary: bool=False)` — Modeles du catalogue qui declarent cette tache. Le catalogue est la seule source.
   - `beside_reference(sample: str, path: str) -> str` — Un chemin d'une référence de banc : RELATIF au fichier de référence (la règle des références
   - `keep_other_set(entry, object_type: str, metric: str, set_name: str) -> None` — Refuse de RANGER une mesure qui effacerait celle d'un AUTRE jeu (2026-12-02, l'arrivée de KITTI
@@ -610,6 +610,7 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
   - `runnable_for_task(task: str, *, secondary: bool=False) -> list` — Les modèles de `task` que le banc peut faire tourner : installés en local, et ceux servis par
   - `ocr_candidates(sample: str) -> list` — Les modèles d'OCR du catalogue que le banc peut faire tourner (`runnable_for_task`).
   - `read_translation_reference(sample: str) -> dict` — Une référence de traduction : `format` (`dataset_formats.TRANSLATION_READERS`), `root` (le
+  - `pair_group(source, target) -> str` — Le nom d'une paire de la référence : celui que le tirage d'une traduction demande
   - `sampled_by_pair(entries: list, pairs: list, limit: int) -> list` — L'échantillon régulier (`_sampled`) pris DANS chaque paire, `limit` étant le total : autant de
   - `translation_candidates(sample: str) -> list` — Les modèles dont la TÂCHE est la traduction : installés, ou servis par un fournisseur. Un modèle
   - `translation_judge(ref: dict, chrf) -> str` — Le JUGE des phrases d'une référence de traduction : son format, la librairie qui note et la
@@ -1007,13 +1008,14 @@ Le pendant des modèles inutilisés pour les librairies (multi-venv, étape 5 �
 
 - **Domicile** : `wama/model_manager/services/internal_quality.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Étage 3 de l'échelle des signaux — la MESURE INTERNE d'un modèle (`WAMA_QUALITE.md §4.1`, ⑧).
-- **API publique** (11) :
+- **API publique** (12) :
   - `scale_name(metric: str, protocol: str) -> str`
   - `group_family(family: str, group: str) -> str` — La part de `family` restreinte au groupe `group` (`GROUP_SEP`), '' sans l'une ou l'autre.
   - `sole_family(detail: dict) -> str` — La famille qui range TOUS les items d'une ligne, quand elle est la seule — '' sinon.
   - `usage_tag(usage: str) -> str`
   - `measured_families(min_models: int=2) -> set` — Les familles qu'au moins `min_models` modèles portent dans leur mesure (`FAMILIES_KEY`) —
-  - `measured_groups(family: str, min_models: int=2) -> list` — Les GROUPES d'items de `family` (`GROUP_SEP` : les paires de langues de la note de traduction)
+  - `group_carriers(family: str) -> Dict[str, set]` — `{groupe: {model_key, …}}` — les GROUPES d'items de `family` (`GROUP_SEP` : les paires de
+  - `measured_groups(family: str, min_models: int=2) -> list` — Les groupes de `family` (`group_carriers`) qu'au moins `min_models` modèles portent — ceux sur
   - `common_items(members: Dict[str, dict], anchors=()) -> tuple` — `(modèles retenus, noms d'items communs)` d'un ensemble de modèles mesurés dans un même espace
   - `internal_scores(model_keys: Optional[Iterable[str]]=None, family: str='', usage: str='', common: bool=False, anchors=(), group: str='') -> Dict[str, List[dict]]` — Les échelles internes de chaque modèle mesuré : `{model_key: [échelle, …]}`.
   - `item_measures(model_keys: Iterable[str], metric: str, protocol: str, direction: str, family: str='', common: bool=False) -> Dict[str, Dict[tuple, List[float]]]` — Les mesures d'une échelle, ITEM par ITEM : `{model_key: {item: [erreurs, longueur]}}`.
