@@ -35252,3 +35252,22 @@ Mesuré avant d'écrire, consigné à `WAMA_QUALITE §10.12.1` « Marche 3 » : 
 les réglages qui diffèrent dans les lots réels ; 2 lots sur 35 seulement sont le produit de leurs valeurs ;
 garder la liste dans la colonne du réglage demande une migration non additive par réglage. ⏳ Rien n'est écrit
 avant la réponse de Fabien sur l'endroit où la source garde ses listes.
+
+## §SUITE — 2026-12-25 (fin de nuit), « CARDS NÉES POSÉES EN PLACE, ANONYMIZER REJOUÉ » — 🔄 écrit, gardé, relu deux fois à neuf ; geste navigateur NON joué — 🔚 jouer `composer.family_gestures` carte libre, puis mesurer la card ajoutée sans entrée
+
+Demande de Fabien (25/12) : « Wama est relancé, tu peux rejouer la détection des 2 cards. Puis on revient au Composer ». Commits `0303e7c2e` puis `36206e6ec` (corrections de la relecture à neuf), non poussés.
+
+**1. Anonymizer — détection rejouée sur #6857 et #6858** (copie et photo avant/après ; `ROADMAP §17quater`, « Éprouvé en service le 2026-12-25 »). #6858, « le visage de la petite fille vêtue de rouge » : le plan porte la marque du contenant décrit, mêmes 7 détections, visages estompés 5 → 1 (celui de la fillette), pixels changés 2,4 % → 0,16 %, rien dans les cinq autres boîtes de visage ; la card le dit (« 4 détection(s) hors de … laissée(s) nette(s) »). #6857 (témoin, classes) : inchangée. ⏳ Écart vu, non corrigé (à la session de l'Anonymizer) : le document de détection garde le plancher le plus haut de ses modèles — l'avertissement « seuil sous celui de la détection » est faux pour les visages de #6858.
+
+**2. Composer — « il faut la tenir à jour en js local, comme pour le reste, pas la page »** (décision du 24/12, `ROUTE §10.6`, bloc « 🔄 Les cards NÉES se posent en place »). Le rechargement entier après le ▶ d'une étape qui fait naître des cards dérivées devient le repli : la brique de file lit la page en arrière-plan, en prend les lots rangés sous la card et les pose à la suite de la card ; repli et accordéon des lots sont rejouables. Replis gardés (rechargement, une fois) : lot de la card changé, page refusée, card née en cours, lot à remplacer où l'on est entré.
+
+**Mesuré.** Classe `APollSaysTheLotOfItsElementTest` : 8 tests verts ; 23 contre-épreuves en mémoire, toutes rouges. Périmètre (24 modules du commun qui lisent ces fichiers, plus les gardes transverses) : 1 388 tests, 10 rouges, aucun ne lit un fichier de cette session — `tests_downloads.TimedLyricsAreTakenAwayAsSubtitlesTest`, `tests_codegen_lot.CheminDeLotTest` (suppression de lot), `tests_domain_page.TheNightlyGesturesSweepEveryDomainTest` (trois scénarios d'autres sessions), `tests_surfaces` (`TrackLanesTest`, `SurfaceLayoutTest` ×2, `LayoutInterfaceTest`), `tests_ui_bricks_page.PageBrickTest` ×2, `tests_mecanismes_scan.OneFileOneOwnerTest` : à leurs sessions (agencement, pistes, registre des briques, sous-titres).
+
+**Relu à neuf deux fois.** Avant le premier commit : le geste navigateur était sauté en silence (le témoin n'a de lot qu'à l'ouverture de la page) et une card née en cours restait figée — corrigés. Sur `0303e7c2e` : l'entrée d'une card lue « le lot d'abord » à côté de la règle du retrait, la marque « une fois » jamais levée, une page lue avant un retrait posée après lui — corrigés dans `36206e6ec`, qui n'a pas été relu à neuf.
+
+**Restes de CETTE session (au Composer), écrits à `ROUTE §10.6`.**
+- 🔴 Le geste navigateur de `<app>.family_gestures` (pose en place) n'a PAS été joué : la carte graphique a été prise toute la nuit. Rien n'a donc vu la chaîne réelle (HTML servi, lecture du document, pose). Les scripts sont SERVIS depuis leur écriture : en cas de défaut la brique retombe sur le rechargement.
+- ⏳ Une card AJOUTÉE dans la page n'a pas d'entrée de file et le suivi ne dit rien sans lot : ajouter un morceau, le lancer, séparer SANS recharger ne montre aucune piste (antérieur à ce chantier ; à mesurer au navigateur, puis à corriger — c'est le scénario de la demande).
+- ⏳ Card née en cours : deux rendus au lieu d'un ; lot posé trop profond ouvert ; card source non redemandée ; naissance sur une card au repos ; branches sans assertion (liste au domicile).
+
+**En attente de Fabien** (inchangé) : « ne pas rejouer » sur un LOT, par fille ou pour le lot ; périmètre de la marque `described` ; formes d'onde du mixeur ; SAM en complément de Demucs après les installations. Les copies d'avant relance (pistes du 24/12, images du 25/12) sont retirables quand le résultat est vu.
