@@ -1740,7 +1740,10 @@ coding FRAIS sous le plancher devant la déclaration (`f4e816d70`), la seconde a
 changer la portée de sa décision sans elle (si un sous-indice coding de qwen4 paraît sous 40, qwen4 sort
 en silence) — la déclaration est remise AVANT toute mesure, telle qu'écrite. ⚠ Le seuil 74 tient qwen3.8 à 0,8 point près (74,8 ; 75,5 le
 08/11) : un modèle de plus au banc peut le sortir en silence — aucune garde ne nomme encore « qwen3.8 et
-gemma-4-31b admis ». Photo
+gemma-4-31b admis ». ⚠ Troisième relecture à neuf (même jour) : un score coding FRAIS au plancher (40)
+admet SEUL, quel que soit le rang — « qwen3.8 minimum » ne tient donc que tant qu'aucun modèle n'en
+porte ; mesuré ce jour (`is_development_grade` sur la population du système et de trois comptes
+administrateurs) : aucun modèle n'a de score coding frais, la question reste latente et lui est portée. Photo
 après (mesurée sur les comptes actifs) : système et 2 comptes → ILaaS gemma-4-31b et qwen-3.8-27b, les
 deux locaux, qwen4 ; 3 comptes à Albert → gemma-4-31b-it et gpt-oss-120b en plus ; 18 comptes « 100 %
 local » → les trois locaux. Rôle tiré pour le système : `ilaas:qwen-3.8-27b`. Gardes :

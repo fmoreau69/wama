@@ -114,7 +114,10 @@ class TaskRoleChecksTest(SimpleTestCase):
             with self.subTest(path=path):
                 self.assertTrue(any(p.search(path) for p in self.task.NEVER_WRITE), path)
         guards += ('wama/common/external_sources.py', 'wama/assistant/params.py', 'wama/settings.py',
-                   'wama-dev-ai/role_utils.py', 'WAMA/Settings.py')
+                   'wama-dev-ai/role_utils.py', 'WAMA/Settings.py',
+                   # Third fresh review : what the guard DEPENDS on (`_chain`, the floor, its thresholds).
+                   'wama/common/manifests/codegen/source_safety.py',
+                   'wama/common/services/development_models.py', 'wama/accounts/limits.py')
         for path in guards:
             with self.subTest(path=path):
                 self.assertTrue(self.task.guarded(self.task.NEVER_WRITE, path), path)
@@ -134,6 +137,31 @@ class TaskRoleChecksTest(SimpleTestCase):
                 concerns, _ = self.task.check_edits(
                     {'edits': [{'path': 'pkg/migrations/0001_x.py', 'old': 'A = 1', 'new': 'A = 2'}]}, scope)
                 self.assertTrue(any("ne s'écrit pas" in c for c in concerns), concerns)
+        # Third fresh review : `migrations/` is not anchored, so the detour above was refused even on the
+        # raw text — an ANCHORED guard (`^wama/settings\.py$`) is the one the raw text passed.
+        (self.root / 'wama').mkdir()
+        (self.root / 'wama' / 'settings.py').write_text('DEBUG = False\n', encoding='utf-8')
+        self.assertFalse(self.task.guarded(self.task.NEVER_WRITE, 'wama//settings.py'), 'the raw text passes')
+        scope = self.task.parse_scope('wama//settings.py')
+        concerns, _ = self.task.check_edits(
+            {'edits': [{'path': 'wama/settings.py', 'old': 'DEBUG = False', 'new': 'DEBUG = True'}]}, scope)
+        self.assertTrue(any("ne s'écrit pas" in c for c in concerns), concerns)
+
+    def test_one_file_named_twice_keeps_one_spelling(self):
+        """Third fresh review, 2026-12-25 : under WSL the case is not folded — `PKG/mod.py` and `pkg/mod.py`
+        made two entries of one file, each edited on the original, the last written erasing the other."""
+        from unittest import mock
+        # A case-insensitive disk : `PKG/mod.py` is a file there, and `resolve` keeps the spelling given.
+        with mock.patch.object(self.task.Path, 'is_file', return_value=True):
+            scope = self.task.parse_scope('pkg/mod.py,PKG/mod.py:1-2')
+        self.assertEqual(['pkg/mod.py', 'pkg/mod.py'], [e['path'] for e in scope])
+        concerns, results = self.task.check_edits({'edits': [
+            {'path': 'pkg/mod.py', 'old': 'return sum(values)', 'new': 'return sum(values or ())'},
+            {'path': 'pkg/mod.py', 'old': 'return values[0]', 'new': 'return values[-1]'}]}, scope)
+        self.assertEqual([], concerns)
+        after = results['pkg/mod.py'][1]
+        self.assertIn('sum(values or ())', after)
+        self.assertIn('values[-1]', after, 'both edits land on ONE text')
 
     def test_secrets_and_paths_outside_the_repo_are_never_read(self):
         (self.root / '.env').write_text('SECRET=1\n', encoding='utf-8')
@@ -176,7 +204,19 @@ class TaskRoleChecksTest(SimpleTestCase):
 
     def test_apply_writes_then_marks_the_proposal_applied_once(self):
         out = self._proposal_file()
-        self.task.apply_output(str(out))
+        # Third fresh review : the proposal is marked `APPLYING` BEFORE the first write — a command that
+        # dies in between leaves a status nothing replays.
+        seen = []
+        real_write = self.task.Path.write_text
+
+        def watch(path, *args, **kwargs):
+            if path.name == 'mod.py':
+                seen.append(json.loads(out.read_text())['status'])
+            return real_write(path, *args, **kwargs)
+        from unittest import mock
+        with mock.patch.object(self.task.Path, 'write_text', autospec=True, side_effect=watch):
+            self.task.apply_output(str(out))
+        self.assertEqual(['APPLYING'], seen)
         self.assertIn('sum(values or ())', (self.root / 'pkg' / 'mod.py').read_text())
         self.assertEqual('APPLIED', json.loads(out.read_text())['status'])
         with self.assertRaises(self.task.TaskRefused):
@@ -286,6 +326,16 @@ class TaskRoleOnTheDevSurfaceTest(SimpleTestCase):
         refused = dev_tools.decide_task_output(admin, out.name, True)
         self.assertEqual((False, 'PENDING_HUMAN_VALIDATION'), (refused['done'], json.loads(out.read_text())['status']))
         self.assertIn('REFUS', refused['reason'])
+        # Third fresh review : the command dies AFTER its first write (`APPLYING`, set by `apply_output`) —
+        # closed like a command past its time, never replayed on half-written files.
+        def died_while_writing(*args, **kwargs):
+            write(status='APPLYING')
+            return mock.Mock(returncode=1, stdout='[task] écrit : wama/a.py', stderr='OSError')
+        run.side_effect = died_while_writing
+        died = dev_tools.decide_task_output(admin, out.name, True)
+        self.assertEqual((False, 'APPLY_INTERRUPTED'), (died['done'], json.loads(out.read_text())['status']))
+        self.assertIn('git diff', died['reason'])
+        write()
         self.assertTrue(dev_tools.decide_task_output(admin, out.name, False)['done'])
         self.assertEqual(('REJECTED', 'adm'), tuple(json.loads(out.read_text())[k] for k in ('status', 'rejected_by')))
 

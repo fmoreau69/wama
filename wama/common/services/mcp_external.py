@@ -393,6 +393,10 @@ _CODE_NODES = (
 #: les fonctions intégrées et les globales sans un seul nom privé (seconde relecture à neuf, 2026-12-25).
 _INTROSPECTION_PREFIXES = ('gi_', 'cr_', 'ag_', 'f_', 'tb_', 'co_', 'func_', 'im_')
 _BUILTIN_NAMES = frozenset(dir(builtins))
+#: Un CHEMIN écrit dans le code (`/home/…`, `C:\…`, `\\serveur`, `~/…`, le `//` relatif de Blender) :
+#: une API qui lit ou écrit un fichier le reçoit aussi EN POSITION (`sequences.new_movie('m', 'C:/x.mp4',
+#: …)`), où aucun nom risqué ne le voit (troisième relecture à neuf, 2026-12-25) — l'accord est demandé.
+_ABSOLUTE_PATH = re.compile(r'^(?:[/\\](?![\s/\\]?$)|[A-Za-z]:[/\\]|~[/\\])')
 
 
 def _named_risky(name: str, risky: tuple) -> bool:
@@ -409,8 +413,16 @@ def _bound_names(tree, modules: set) -> tuple:
     programme le fournit : Blender passe `bpy` au code). Lier une fonction intégrée hors de
     `SAFE_BUILTINS` ou un nom `__…` est refusé : la lecture ne suit pas les portées, et un `open = None`
     jamais exécuté, un paramètre `open` d'une autre fonction, rendaient `open(…)` « défini » (seconde
-    relecture à neuf, 2026-12-25)."""
-    defined, aliases = set(), {m: m for m in modules}
+    relecture à neuf, 2026-12-25). Troisième relecture (même jour), même défaut côté modules : un
+    `import bmesh as bpy` jamais exécuté rendait `bpy.ops.render` illisible — un nom lié à un module ne se
+    lie à rien d'autre (un autre module, une affectation, un paramètre)."""
+    defined, aliases, rebound = set(), {m: m for m in modules}, set()
+
+    def bind(name: str, path: str):
+        if aliases.get(name, path) != path:
+            rebound.add(name)
+        aliases[name] = path
+
     for node in ast.walk(tree):
         if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
             defined.add(node.id)
@@ -422,13 +434,13 @@ def _bound_names(tree, modules: set) -> tuple:
             defined.add(node.name)
         elif isinstance(node, ast.Import):
             for a in node.names:
-                aliases[a.asname or a.name.split('.')[0]] = a.name if a.asname else a.name.split('.')[0]
+                bind(a.asname or a.name.split('.')[0], a.name if a.asname else a.name.split('.')[0])
         elif isinstance(node, ast.ImportFrom) and node.module:
             for a in node.names:
-                aliases[a.asname or a.name] = f'{node.module}.{a.name}'
+                bind(a.asname or a.name, f'{node.module}.{a.name}')
     forbidden = {name for name in defined | set(aliases)
                  if name.startswith('__') or (name in _BUILTIN_NAMES and name not in SAFE_BUILTINS)}
-    return defined - set(aliases), aliases, forbidden
+    return defined - set(aliases), aliases, forbidden | rebound | (defined & set(aliases))
 
 
 def _gate_refusal(path: str, gates: dict) -> str:
@@ -454,8 +466,10 @@ def code_risks(source, code) -> list:
     retrait d'un déplacement qu'elle déclare (`mcp_code_moves`). Seconde relecture à neuf (même jour) :
     les constructions hors de `_CODE_NODES`, la liaison d'une fonction intégrée non pure ou d'un `__…`,
     l'import d'un nom privé et les attributs d'introspection (`gi_frame`, `f_builtins`…) demandent aussi
-    l'accord ; le déplacement n'excuse le retrait que si le `link` le SUIT sans condition. Ce qui ne se
-    lit pas (vide, trop long, syntaxe fausse) demande l'accord."""
+    l'accord ; le déplacement n'excuse le retrait que si le `link` le SUIT sans condition. Troisième
+    relecture (même jour) : un nom de module relié ailleurs, un chemin écrit dans une chaîne, et le
+    déplacement réduit à la forme des codes réels (`moved`). Ce qui ne se lit pas (vide, trop long,
+    syntaxe fausse) demande l'accord."""
 
     if not isinstance(code, str) or not code.strip():
         return ["aucun code lisible dans l'appel"]
@@ -479,37 +493,43 @@ def code_risks(source, code) -> list:
     reasons = [f"lie le nom {name}" for name in sorted(forbidden)]
 
     def named(node) -> bool:
-        """Une collection désignée sans appel : des attributs et des indices constants sur un nom."""
-        while isinstance(node, ast.Attribute) or (isinstance(node, ast.Subscript)
-                                                  and isinstance(node.slice, ast.Constant)):
+        """Une suite d'attributs sur un nom, sans appel ni indice — rien qui puisse lever en la lisant."""
+        while isinstance(node, ast.Attribute):
             node = node.value
         return isinstance(node, ast.Name)
 
-    def later_links(statement, attr: str, value: str) -> bool:
-        """Un `<collection nommée>.<attr>(value)` en instruction, sans condition, APRÈS `statement` dans
-        son bloc ou dans un bloc qui le contient (jusqu'à la fonction ou au module)."""
-        while statement is not None:
-            holder = parents.get(statement)
-            for block in (getattr(holder, field, None) for field in ('body', 'orelse', 'finalbody')):
-                if isinstance(block, list) and statement in block:
-                    for later in block[block.index(statement) + 1:]:
-                        call = later.value if isinstance(later, ast.Expr) else None
-                        if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
-                                and call.func.attr == attr and call.args and ast.dump(call.args[0]) == value
-                                and named(call.func.value)):
-                            return True
-            if isinstance(holder, (ast.FunctionDef, ast.Module)):
-                return False
-            statement = holder
-        return False
+    def listed(node) -> bool:
+        """Ce que parcourt le `for` d'un déplacement : une suite d'attributs, ou sa copie par `list`/`tuple`
+        intégrés (non redéfinis par le code)."""
+        return named(node) or (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                               and node.func.id in ('list', 'tuple') and node.func.id not in defined
+                               and len(node.args) == 1 and not node.keywords and named(node.args[0]))
 
     def moved(node) -> bool:
-        """`node` est le `.unlink(v)` d'une instruction que suit, sans condition, le `.link(v)` déclaré."""
+        """`node` est le `.unlink(v)` d'un DÉPLACEMENT déclaré (`mcp_code_moves`) — la forme des codes réels
+        du 2026-12-24, et elle seule : le retrait seul dans son instruction (ou seul dans le corps d'un `for`
+        sur une suite d'attributs, d'un `if` sans `else`), suivi IMMÉDIATEMENT de `<nom>.<attr>.link(v)`.
+        Troisième relecture à neuf (même jour) : « suivi sans condition » ne disait pas « exécuté » — un
+        `1/0`, un `return`, un `break` entre les deux, ou une collection lue par un indice qui lève,
+        laissaient l'objet hors de la scène sans accord."""
         call = parents.get(node)
         statement = parents.get(call)
-        return (node.attr in moves and isinstance(call, ast.Call) and call.func is node and bool(call.args)
-                and isinstance(statement, ast.Expr)
-                and later_links(statement, moves[node.attr], ast.dump(call.args[0])))
+        if not (node.attr in moves and isinstance(call, ast.Call) and call.func is node
+                and len(call.args) == 1 and not call.keywords and isinstance(call.args[0], ast.Name)
+                and isinstance(statement, ast.Expr)):
+            return False
+        holder = parents.get(statement)
+        while (isinstance(holder, (ast.For, ast.If)) and holder.body == [statement] and not holder.orelse
+               and (isinstance(holder, ast.If) or listed(holder.iter))):
+            statement, holder = holder, parents.get(holder)
+        block = next((b for b in (getattr(holder, f, None) for f in ('body', 'orelse', 'finalbody'))
+                      if isinstance(b, list) and statement in b), [])
+        following = block[block.index(statement) + 1:block.index(statement) + 2] if block else []
+        link = following[0].value if following and isinstance(following[0], ast.Expr) else None
+        return (isinstance(link, ast.Call) and isinstance(link.func, ast.Attribute)
+                and link.func.attr == moves[node.attr] and named(link.func.value) and len(link.args) == 1
+                and not link.keywords and isinstance(link.args[0], ast.Name)
+                and link.args[0].id == call.args[0].id)
 
     def dotted(node) -> str:
         """`bpy.ops.mesh` pour une suite d'attributs sur un nom lié à un module, sinon '' (`_chain` de
@@ -557,6 +577,8 @@ def code_risks(source, code) -> list:
             elif path and path.rsplit('.', 1)[0] in gates:
                 if (refusal := _gate_refusal(path, gates)):
                     reasons.append(refusal)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and _ABSOLUTE_PATH.match(node.value):
+            reasons.append(f"écrit le chemin {node.value[:60]}")
         elif isinstance(node, ast.keyword):
             if node.arg is None:
                 reasons.append("passe des arguments par **")

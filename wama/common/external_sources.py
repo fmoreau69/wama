@@ -588,9 +588,9 @@ SOURCES: tuple[ExternalSource, ...] = (
     # au chemin qu'on lui donne (lu dans sa source, commit dbbf836a).
     ExternalSource(
         'blender', 'Blender', 'http://127.0.0.1:9877',
-        "Piloter Blender depuis l'assistant : lire la scène, exécuter du Python (en mode auto, seul le "
-        "code qui touche aux fichiers, au réseau ou retire un objet attend l'accord) — réservé aux "
-        "administrateurs", kind='mcp', scope=LOCAL,
+        "Piloter Blender depuis l'assistant : lire la scène, exécuter du Python (en mode auto, le code "
+        "que sa lecture voit toucher aux fichiers, au réseau, à la configuration ou retirer un objet "
+        "attend l'accord) — réservé aux administrateurs", kind='mcp', scope=LOCAL,
         env='WAMA_BLENDER_MCP_URL', mcp_command_env='WAMA_BLENDER_MCP_COMMAND',
         address_required=True, mcp_ask_first=('render_viewport_to_path',),
         # Le MODE AUTO (2026-12-25, Fabien : « à chaque nouvelle proposition, je dois valider ») : les 12
@@ -605,20 +605,23 @@ SOURCES: tuple[ExternalSource, ...] = (
         # aussi des opérateurs qui retirent ou écrivent sans les anciens suffixes (`objects_remove_all`,
         # `delete_loose`, `keyframe_clear_v3d`, `ocean_bake`, `text_paste`, `copybuffer`) — d'où les noms
         # CONTENUS (`*x*`) ; et ce qui programme sans nom risqué (`texts` + `use_module`, `props` et son
-        # rappel `update`, `bpy.path` qui liste un dossier).
+        # rappel `update`, `bpy.path` qui liste un dossier). Troisième relecture (même jour) : `bpy.ops.node`
+        # sort des membres admis (`add_node(settings=…)` ÉVALUE une chaîne Python — les codes réels
+        # construisent leurs nœuds par `node_tree.nodes.new`), et `exporter_export`, `cache_directory`,
+        # les préréglages (`*_preset_add` écrit un `.py` dans la configuration) demandent l'accord.
         mcp_code_args=(('execute_blender_code', 'code'),),
         mcp_code_modules=('bpy', 'bmesh', 'mathutils', 'math', 'random', 'colorsys'),
         mcp_code_risky_names=(
-            'wm', 'window_manager*', 'clipboard', 'file', 'filepath*', 'base_path', 'directory',
-            'filename', 'write_still', 'export_*', 'import_*', 'load', 'save*', 'pack', '*unpack*',
+            'wm', 'window_manager*', 'clipboard', 'file', 'filepath*', 'base_path', '*directory*',
+            'filename', 'write_still', 'export*', 'import_*', 'load', 'save*', 'pack', '*unpack*',
             'reload', 'libraries', 'handlers', 'timers', 'msgbus', 'draw_handler_add', 'driver_add',
             'driver_namespace', 'expression', 'script', 'run_script', 'as_module', 'utils',
             'preferences', 'addon_*', '*remove*', '*delete*', '*clear*', '*dissolve*', 'unlink', 'join',
             'orphans_purge', 'user_remap', 'pop', '*bake*', '*paste*', 'copybuffer', 'texts',
-            'use_module', 'props', 'path'),
+            'use_module', 'props', 'path', '*preset*'),
         mcp_code_gates=(('bpy.ops', (
             'mesh', 'object', 'transform', 'material', 'curve', 'surface', 'mball', 'font', 'lattice',
-            'armature', 'pose', 'constraint', 'uv', 'node', 'texture', 'world', 'scene', 'collection',
+            'armature', 'pose', 'constraint', 'uv', 'texture', 'world', 'scene', 'collection',
             'anim', 'view3d', 'rigidbody', 'geometry')),),
         mcp_code_moves=(('unlink', 'link'),),
         mcp_view=('get_screenshot_of_area_as_image', (('area_ui_type', 'VIEW_3D'),)),

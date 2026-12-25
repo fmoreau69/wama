@@ -78,7 +78,13 @@ NEVER_WRITE = (re.compile(r'(^|/)migrations/'), re.compile(r'^staticfiles/'),
                # … ni ce qui DÉCLARE la garde (seconde relecture à neuf, même jour) : les noms risqués et
                # espaces d'un programme, le réglage « Accords », le plancher de développement, les rôles.
                re.compile(r'^wama/common/external_sources\.py$'), re.compile(r'^wama/assistant/params\.py$'),
-               re.compile(r'^wama/settings\.py$'), re.compile(r'^wama-dev-ai/role_utils\.py$'))
+               re.compile(r'^wama/settings\.py$'), re.compile(r'^wama-dev-ai/role_utils\.py$'),
+               # … ni ce dont la garde DÉPEND (troisième relecture à neuf, même jour) : la lecture des
+               # chaînes d'attributs qu'emprunte `code_risks`, le plancher et la déclaration du
+               # développement, le registre des seuils qui les règle.
+               re.compile(r'^wama/common/manifests/codegen/source_safety\.py$'),
+               re.compile(r'^wama/common/services/development_models\.py$'),
+               re.compile(r'^wama/accounts/limits\.py$'))
 
 def guarded(patterns: tuple, rel: str) -> bool:
     """`rel` tombe-t-il sous une garde — casse ignorée : le disque du dépôt (`/mnt/d`, NTFS) ne la
@@ -121,7 +127,7 @@ class TaskRefused(SystemExit):
 
 def parse_scope(spec: str) -> list:
     """`a.py,b.py:10-80` → `[{'path', 'start', 'end'}]` ; refuse ce qui sort du périmètre."""
-    scope = []
+    scope, spelled = [], {}
     for raw in [s.strip() for s in (spec or '').split(',') if s.strip()]:
         m = _RANGE.match(raw)
         path, start, end = (m['path'], int(m['start']), int(m['end'])) if m else (raw, None, None)
@@ -131,6 +137,10 @@ def parse_scope(spec: str) -> list:
         # Le chemin CANONIQUE, celui que les gardes jugent : `wama//x`, `wama/./x`, `a/../x` désignent le
         # même fichier que `x` (seconde relecture à neuf, 2026-12-25 — ils passaient `NEVER_WRITE`).
         rel = full.relative_to(tree_root().resolve()).as_posix()
+        # UNE graphie par fichier : sous WSL la casse n'est pas repliée, `WAMA/x.py` et `wama/x.py`
+        # faisaient deux entrées du même fichier, chacune éditée sur l'original — la dernière écrite
+        # effaçait l'autre (troisième relecture à neuf, 2026-12-25).
+        rel = spelled.setdefault(rel.casefold(), rel)
         if guarded(NEVER_READ, rel):
             raise TaskRefused(f"[task] REFUS : {rel!r} n'est jamais lu (secret, poids ou données)")
         if not full.is_file():
@@ -299,6 +309,11 @@ def apply_output(output: str) -> None:
     concerns, results = check_edits(data['proposal'], scope)
     if concerns:
         raise TaskRefused("[task] REFUS d'appliquer — contrôles refaits :\n  " + '\n  '.join(concerns))
+    # Marquée AVANT la première écriture : une application coupée en route (délai, plantage, processus
+    # tué) laisse `APPLYING`, que rien ne rejoue — une insertion passerait deux fois (troisième
+    # relecture à neuf, 2026-12-25 ; seul le délai dépassé la fermait).
+    data['status'] = 'APPLYING'
+    out_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
     for path, (_, after) in results.items():
         (tree_root() / path).write_text(after, encoding='utf-8')
         print(f'[task] écrit : {path}')

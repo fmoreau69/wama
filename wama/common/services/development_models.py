@@ -171,7 +171,10 @@ def rank_floor(user, key: str) -> float:
 def is_development_grade(model, rank: float | None = None, floor: float | None = None) -> bool:
     """Ce modèle a-t-il le niveau développement ? Un score coding FRAIS d'abord, sinon son rang
     centile (`rank`, cf. `development_candidates`) au seuil `floor` (défaut : la règle générale de
-    `DEVELOPMENT_RANK_FLOOR`), la déclaration ensuite. Un modèle admis par décision
+    `DEVELOPMENT_RANK_FLOOR`), et sans l'un ni l'autre la liste des admis sans mesure
+    (`DEV_UNSCORED_ALLOWED`). ⚠ Un score coding frais au plancher (`DEV_CODING_FLOOR`) admet seul, quel
+    que soit le rang : aucun modèle n'en porte au 2026-12-25 (mesuré, troisième relecture à neuf), la
+    question de son niveau face aux références du développement est portée à Fabien. Un modèle admis par décision
     (`DEV_DECLARED_ALLOWED`) l'est avant toute mesure — décision écrite de Fabien (« qwen4 en local »).
     ⚠ Deux relectures à neuf du 2026-12-25 se contredisent ici : la première voulait qu'un score coding
     frais sous le plancher passe devant la décision, la seconde qu'on ne change pas la portée d'une

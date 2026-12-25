@@ -441,6 +441,28 @@ class ExternalProgramsTest(TestCase):
             'move_to_orphan': ("import bpy\no = bpy.data.objects['Cube']\n"
                                "bpy.context.scene.collection.objects.unlink(o)\n"
                                "bpy.data.collections.new('t').objects.link(o)"),
+            # Troisième relecture à neuf (même jour) : un module relié ailleurs, un opérateur qui évalue
+            # une chaîne, un chemin passé en position, un retrait que rien ne garantit de suivre.
+            'dead_module_alias': ("if False:\n    import bmesh as bpy\n"
+                                  "bpy.ops.extensions.package_install(repo_index=0, pkg_id='x')"),
+            'function_module_alias': "def f():\n    import bmesh as bpy\nbpy.ops.render.render(animation=True)",
+            'module_param': "def f(bpy):\n    pass\nbpy.ops.render.render(animation=True)",
+            'node_eval': ("import bpy\nbpy.ops.node.add_node(type='NodeFrame', settings=[{'name': 'label', "
+                          "'value': \"__import__('os').getcwd()\"}])"),
+            'exporter': "import bpy\nbpy.ops.collection.exporter_export(index=0)",
+            'cache_folder': "import bpy\nbpy.data.objects[0].modifiers[0].domain_settings.cache_directory = 'x'",
+            'positional_path': "import bpy\nbpy.context.scene.sequence_editor.strips.new_movie('m', 'C:/x.mp4', 1, 1)",
+            'preset_writes': "import bpy\nbpy.ops.scene.gpencil_material_preset_add(name='x')",
+            'move_raises_between': ("import bpy\nobj = bpy.data.objects['Cube']\ncol = bpy.data.collections[0]\n"
+                                    "for c in obj.users_collection:\n    c.objects.unlink(obj)\nx = 1 / 0\n"
+                                    "col.objects.link(obj)"),
+            'move_to_missing': ("import bpy\nobj = bpy.data.objects['Cube']\nfor c in obj.users_collection:\n"
+                                "    c.objects.unlink(obj)\nbpy.data.collections['nope'].objects.link(obj)"),
+            'move_returns': ("import bpy\ncol = bpy.data.collections[0]\ndef f(obj):\n"
+                             "    for c in obj.users_collection:\n        c.objects.unlink(obj)\n        return\n"
+                             "    col.objects.link(obj)"),
+            'move_next_values': ("import bpy\ncol = bpy.data.collections[0]\nit = iter(bpy.data.objects)\n"
+                                 "col.objects.unlink(next(it))\ncol.objects.link(next(it))"),
         }
         self.assertEqual([], [k for k, code in risky.items() if not mcp_external.code_risks(blender, code)])
         material = ("import bpy, math\nfrom mathutils import Vector\nm = bpy.data.materials.new('Red')\n"
@@ -452,8 +474,17 @@ class ExternalProgramsTest(TestCase):
             'no_import': "bpy.ops.mesh.primitive_uv_sphere_add(radius=1)",
             'loop': ("import bpy\nfor i in range(3):\n    bpy.ops.mesh.primitive_cube_add(location=(i, 0, 0))\n"
                      "    bpy.context.active_object.name = f'Box{i}'\nprint(len(bpy.data.objects))"),
-            'move': ("import bpy\nobj = bpy.context.active_object\nfor c in obj.users_collection:\n"
-                     "    c.objects.unlink(obj)\nbpy.data.collections['W'].objects.link(obj)"),
+            # La forme exacte des codes réels 6 à 9 (fonction `add_cube`), relue à la troisième relecture.
+            'move': ("import bpy\ncol = bpy.data.collections.new('Traineau')\n"
+                     "bpy.context.scene.collection.children.link(col)\n"
+                     "def add_cube(name, loc):\n    bpy.ops.mesh.primitive_cube_add(size=1, location=loc)\n"
+                     "    obj = bpy.context.active_object\n    obj.name = name\n"
+                     "    for c in obj.users_collection:\n        c.objects.unlink(obj)\n"
+                     "    col.objects.link(obj)\n    return obj\nadd_cube('Box', (0, 0, 0))"),
+            'move_listed': ("import bpy\no = bpy.data.objects['Cube']\ncoll = bpy.data.collections.new('Props')\n"
+                            "bpy.context.scene.collection.children.link(coll)\nfor c in list(o.users_collection):\n"
+                            "    c.objects.unlink(o)\ncoll.objects.link(o)"),
+            'relative_texts': ("import bpy\nfor o in bpy.data.objects:\n    print(o.name + ' / ' + f'{o.name}/{1}')"),
             'pure_builtins': ("import bpy\nfor o in bpy.data.objects:\n    if hasattr(o, 'data'):\n"
                               "        print(repr(o.name), format(len(o.name), 'd'), iter([o]))"),
             'rigid_body': "import bpy\nbpy.ops.rigidbody.object_add()",

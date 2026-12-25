@@ -1333,6 +1333,28 @@ aucune migration, aucun changement de contrat de surface.
 > interrompue est close (`APPLY_INTERRUPTED`) : rejouée, une insertion passerait deux fois. Les chemins
 > d'une proposition se jugent CANONIQUES et sans casse (`run_task.guarded`), et `NEVER_WRITE` couvre ce
 > qui déclare la garde (`external_sources.py`, `assistant/params.py`, `settings.py`, `role_utils.py`).
+> ⚠ **Troisième relecture à neuf, sur `f0915c7bd`** — deux contournements de plus, sondés : un
+> `import bmesh as bpy` jamais exécuté (dans un `if False:` ou une fonction) rendait `bpy.ops.render`
+> et `bpy.ops.extensions` illisibles ; `bpy.ops.node.add_node(settings=[{'value': "…"}])` ÉVALUE une
+> chaîne Python (`bl_operators/node.py`, `eval(setting.value)`). Et le déplacement excusait un retrait
+> que rien ne garantissait de suivre (`1/0`, `return`, `break` entre les deux, collection lue par un
+> indice qui lève), des chemins passés EN POSITION (`strips.new_movie('m', 'C:/x.mp4', …)`),
+> `exporter_export`, `cache_directory`, les préréglages (`*_preset_add` écrit un `.py`). Corrigé : un
+> nom lié à un module ne se lie à rien d'autre (`_bound_names`) ; `bpy.ops.node` sort des membres admis ;
+> un CHEMIN écrit dans une chaîne demande l'accord (`_ABSOLUTE_PATH`, règle commune) ; `export*`,
+> `*directory*`, `*preset*` ; le déplacement réduit à la forme des codes réels (`moved` : le retrait
+> seul, au besoin dans un `for` sur une suite d'attributs, suivi IMMÉDIATEMENT du `link` sur un nom).
+> Côté dev léger : une proposition est marquée `APPLYING` avant sa première écriture, et close
+> (`APPLY_INTERRUPTED`) si la commande meurt en route, pas seulement après le délai ; `NEVER_WRITE`
+> couvre ce dont la garde DÉPEND (`source_safety.py`, `development_models.py`, `accounts/limits.py`) ;
+> un fichier nommé sous deux casses n'a qu'une graphie. Rejoué : les 12 codes réels inchangés (8 seuls,
+> 4 attendent pour `.remove`). ⚠ Restes, consignés : la collection orpheline (inchangé) ; ce qui MODIFIE
+> l'existant sans le retirer part seul — `bmesh.to_mesh`, `obj.data = <neuf>`, `mesh.merge`,
+> `edge_collapse`, `convert(keep_original=False)` ; une boucle sans fin et une allocation géante
+> (`[0] * 10**12`) gèlent Blender ; faux positifs (`', '.join`, `nodes.clear()`, `list.remove`,
+> `list.pop`) ; un `col` lié seulement dans une branche morte lève au `link` après le retrait ;
+> `_chain` reste un nom privé emprunté à `source_safety`, et `_CODE_NODES` recopie le cœur de
+> `_EXPRESSION_NODES` au lieu de le composer.
 >
 > ✅ **Même jour — le DEV LÉGER depuis l'assistant** (« jusque-là, l'assistant ne peut que diagnostiquer
 > puis demander à Claude de faire les corrections ») : la proposition du rôle `task` (édits contrôlés,

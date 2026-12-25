@@ -721,9 +721,16 @@ def _decide_task_output(user, out_file: Path, accept: bool) -> dict:
                                           "la proposition est close, relancer le rôle pour en refaire une")}
     said = '\n'.join(line for line in (run.stdout + '\n' + run.stderr).splitlines()
                      if line.startswith('[task]'))
-    if run.returncode != 0:
-        return {'done': False, 'reason': said or (run.stderr or 'échec sans message')[-1500:]}
     data = json.loads(out_file.read_text(encoding='utf-8'))
+    if run.returncode != 0:
+        if data.get('status') == 'APPLYING':
+            # Les écritures avaient commencé (`run_task.apply_output`) : close, comme après le délai.
+            data.update(status='APPLY_INTERRUPTED', interrupted_for=who)
+            out_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+            said = (said + '\n' if said else '') + ("application interrompue en route : une partie des fichiers "
+                                                    "a pu être écrite — relire leur `git diff` ; la proposition "
+                                                    "est close, relancer le rôle pour en refaire une")
+        return {'done': False, 'reason': said or (run.stderr or 'échec sans message')[-1500:]}
     data.update(applied_by=who)
     out_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
     written = [line.split(':', 1)[1].strip() for line in said.splitlines()
