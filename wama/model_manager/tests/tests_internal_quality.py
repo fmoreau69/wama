@@ -570,6 +570,57 @@ class InternalStageInSelectionTest(TestCase):
         self._family_row(2, 'enhancer:small', [2] * 20)
         self.assertEqual({'faces', 'text'}, measured_families())
 
+    def _pair_row(self, object_id, model_key, errors_by_pair):
+        """A row whose items are named `<pair>/<id>` and all belong to one family (« text ») — the
+        shape of the FLORES+ note (`bench.read_translation_reference`)."""
+        from wama.model_manager.services.internal_quality import FAMILIES_KEY, PER_ITEM_KEY
+        row = self._items_row(object_id, model_key, [0])
+        row.detail[PER_ITEM_KEY] = {f'{pair}/s{k}': [e, 100] for pair, errors in errors_by_pair.items()
+                                    for k, e in enumerate(errors)}
+        row.detail[FAMILIES_KEY] = {'text': list(row.detail[PER_ITEM_KEY])}
+        row.save()
+        return row
+
+    def test_the_pair_asked_ranks_on_its_own_items_when_two_models_carry_it(self):
+        """2026-12-25, Fabien : « la comparaison devrait se faire par couple de langues ». « big » is
+        better on en-fr, « small » on en-pl and on the whole family : a draw for en-fr ranks on the
+        en-fr items ; a pair carried by one model alone (en-de), or by nobody, ranks on the family ;
+        the forecast says the pair it ranked on."""
+        from wama.model_manager.services.model_selector import select_model
+        self._pair_row(1, 'enhancer:big', {'en-fr': [1] * 10, 'en-pl': [9] * 10, 'en-de': [9] * 10})
+        self._pair_row(2, 'enhancer:small', {'en-fr': [5] * 10, 'en-pl': [2] * 10})
+
+        def drawn(pair):
+            report = {}
+            key = select_model(model_type='upscaling', quality_intent=100, benchmark_family='text',
+                               item_group=pair, report=report).model_key
+            return key, report.get('basis', '')
+        key, basis = drawn('en-fr')
+        self.assertEqual('enhancer:big', key)
+        self.assertIn(', en-fr', basis)
+        self.assertEqual('enhancer:small', drawn('en-pl')[0])
+        self.assertEqual('enhancer:small', drawn(None)[0], 'no pair : the whole family')
+        key, basis = drawn('en-de')
+        self.assertEqual('enhancer:small', key, 'one model alone on the pair : the whole family')
+        self.assertNotIn(', en-de', basis)
+        self.assertEqual('enhancer:small', drawn('de-fr')[0], 'a pair nobody carries : the family')
+
+    def test_a_pair_reads_only_the_items_named_after_it(self):
+        """The pair part is DERIVED from the item names (nothing new is written to a note) : the items
+        of `text/en-fr` are the « text » items that start with « en-fr/ » — never « en-fr-x/… »."""
+        from wama.model_manager.services.internal_quality import (
+            group_family, item_measures, measured_groups,
+        )
+        self._pair_row(1, 'enhancer:big', {'en-fr': [1] * 3, 'en-fr-x': [9] * 3})
+        self._pair_row(2, 'enhancer:small', {'en-fr': [2] * 3})
+        self.assertEqual('text/en-fr', group_family('text', 'en-fr'))
+        self.assertEqual('', group_family('text', ''))
+        measures = item_measures(['enhancer:big', 'enhancer:small'], 'lpips', 'bicubic_x4_v1',
+                                 'lower', group_family('text', 'en-fr'))
+        self.assertEqual({'en-fr/s0', 'en-fr/s1', 'en-fr/s2'},
+                         {name for items in measures.values() for _origin, name in items})
+        self.assertEqual(['en-fr'], measured_groups('text'), 'en-fr-x : one model alone')
+
 
 class PrincipalScaleTest(TestCase):
     """Décision ④ of `WAMA_QUALITE §10.13` (2026-12-20) — two scales of ONE task on the same lots

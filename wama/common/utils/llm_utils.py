@@ -176,7 +176,8 @@ def card_llm_choice(item, *, app_id: str, ctx=None, user=None, field: str = 'llm
 
 
 def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None,
-              task: str = '', report: dict = None, exclude=(), relieve: bool = True) -> str:
+              task: str = '', report: dict = None, exclude=(), relieve: bool = True,
+              item_group: str = '') -> str:
     """La clé de catalogue du modèle de langage qu'un process tire sous « auto » POUR `user` — le
     tirage COMMUN (`resolve_model_choice`, celui de l'assistant et de la prévision) ; un distant quand
     son profil ouvre le tirage automatique au cloud (`allowed_cloud_keys(automatic=True)` : niveau, plafond
@@ -223,7 +224,10 @@ def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None,
     `user=None` (2026-12-24, décision de Fabien : « ILaaS pour une utilisation par le système ») : le
     tirage du SYSTÈME — un service, une card sans propriétaire —, avec les distants qu'il ouvre
     (`cloud_models.allowed_cloud_keys(None)`, les clés d'instance partagées), sous un select comme
-    hors select ; un visiteur non connecté, lui, ne tire rien."""
+    hors select ; un visiteur non connecté, lui, ne tire rien.
+    `item_group` (2026-12-25, tirage d'une tâche — décision de Fabien : « la comparaison devrait se
+    faire par couple de langues ») : le groupe d'items de la note de la tâche sur lequel classer
+    d'abord — la paire d'une traduction (`measures.translation_group`, `select_model(item_group=)`)."""
     if user is not None and not getattr(user, 'is_authenticated', False):
         return ''
     try:
@@ -245,7 +249,8 @@ def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None,
                                        saturation_keys=saturation_cloud_keys(user),
                                        user=user, fallback='',
                                        **({'report': report} if report is not None else {}),
-                                       **({'exclude': list(exclude)} if exclude else {}))
+                                       **({'exclude': list(exclude)} if exclude else {}),
+                                       **({'item_group': item_group} if item_group else {}))
             return '' if is_auto(key) else str(key or '')
         if not cloud:
             return ''

@@ -213,7 +213,7 @@ def _family_anchors(keyed: dict, family) -> list:
     return [k for k, ms in keyed.items() if any(task_family([own(m)]) == family for m in ms)]
 
 
-def _internal_values(batch, requires=None, family=None, usage=None) -> tuple:
+def _internal_values(batch, requires=None, family=None, usage=None, item_group='') -> tuple:
     """Étage MESURE INTERNE — `({id(m): valeur}, paires indiscernables, sens, restriction)` : la valeur (plus
     haut = mieux) des modèles du lot mesurés par WAMA sur la MÊME échelle et le MÊME jeu de
     références (`internal_quality.internal_scores`, `reference_set`), `({}, set(), '', '')` si rien ne
@@ -246,7 +246,11 @@ def _internal_values(batch, requires=None, family=None, usage=None) -> tuple:
     tire sur la mesure de son usage, à défaut sur le jeu entier ») : la mesure restreinte aux
     références des jeux qui le servent (`internal_quality.usage_tag`) passe après la famille et
     devant la mesure entière, aux mêmes conditions (deux modèles au moins). `restriction` : la
-    famille ou l'usage retenu, '' pour la mesure entière — la prévision le dit."""
+    famille ou l'usage retenu, '' pour la mesure entière — la prévision le dit.
+    Et le GROUPE d'items demandé dans la famille (2026-12-25, décision de Fabien : « la comparaison
+    devrait se faire par couple de langues ») — `item_group` de `select_model`, la paire d'une
+    traduction (`measures.translation_group`) : sa part (`internal_quality.group_family`) passe devant
+    la famille entière quand au moins deux modèles la portent ; sinon la famille entière compte."""
     keyed = {}
     for m in batch:
         if getattr(m, 'model_key', ''):
@@ -254,7 +258,7 @@ def _internal_values(batch, requires=None, family=None, usage=None) -> tuple:
     if len(keyed) < 2:
         return {}, set(), '', ''
     try:
-        from .internal_quality import internal_scores, usage_tag
+        from .internal_quality import group_family, internal_scores, usage_tag
         # Sur les items COMMUNS d'un même jeu (2026-12-24, décision de Fabien : « comparaison sur
         # les phrases communes ») : une note de 28 paires se compare à une de 2 sur leurs 2 paires.
         # Les modèles dont la tâche porte la famille demandée (`measures.TASK_FAMILIES` : le traducteur
@@ -262,7 +266,8 @@ def _internal_values(batch, requires=None, family=None, usage=None) -> tuple:
         # l'admission (`_measured_alongside`, relecture à neuf du 2026-12-25).
         anchors = _family_anchors(keyed, family)
         scores = internal_scores(list(keyed), family=family or '', usage=usage or '', common=True,
-                                 anchors=anchors)
+                                 anchors=anchors, group=item_group or '')
+        grouped = group_family(family or '', item_group or '')
     except Exception:
         logger.debug('[model_selector] mesures internes illisibles', exc_info=True)
         return {}, set(), '', ''
@@ -273,10 +278,11 @@ def _internal_values(batch, requires=None, family=None, usage=None) -> tuple:
                      e.get('requirement') or '', e.get('family') or '')
             groups.setdefault(group, {})[key] = e['value']
     comparable = [(g, values) for g, values in groups.items() if len(values) >= 2]
-    # La famille demandée, si au moins deux modèles la portent ; sinon l'usage de la card ; sinon
-    # les mesures entières.
+    # Le groupe demandé (la paire d'une traduction), puis la famille demandée, si au moins deux
+    # modèles les portent ; sinon l'usage de la card ; sinon les mesures entières.
     tag = usage_tag(usage or '')
-    comparable = ([(g, values) for g, values in comparable if family and g[6] == family]
+    comparable = ([(g, values) for g, values in comparable if grouped and g[6] == grouped]
+                  or [(g, values) for g, values in comparable if family and g[6] == family]
                   or [(g, values) for g, values in comparable if tag and g[6] == tag]
                   or [(g, values) for g, values in comparable if not g[6]])
     if len(comparable) > 1:
@@ -368,13 +374,17 @@ STAGE_LABELS = {
 
 def _restriction_label(ladder) -> str:
     """L'usage sur lequel la mesure interne retenue est restreinte, en clair (« , usage Réunion »,
-    `USAGE_PROFILES`) ; '' pour la mesure entière ou une famille (non dite, comme avant)."""
-    from .internal_quality import USAGE_TAG
+    `USAGE_PROFILES`), ou son GROUPE d'items (« , en-pl » : la paire d'une traduction,
+    `internal_quality.group_family`) ; '' pour la mesure entière ou une famille (non dite, comme
+    avant)."""
+    from .internal_quality import GROUP_SEP, USAGE_TAG
     restriction = getattr(ladder, 'restriction', '') or ''
     if getattr(ladder, 'stage', '') == 'unified' and restriction:
         # La FAMILLE de l'indice unifié qui a classé le lot (`unified_index.family_label`) : un lot
         # de transcription se classe en anglais OU en français, et la prévision le dit.
         return f', {restriction}'
+    if GROUP_SEP in restriction and not restriction.startswith(USAGE_TAG):
+        return f', {restriction.rpartition(GROUP_SEP)[2]}'
     if not restriction.startswith(USAGE_TAG):
         return ''
     from wama.common.manifests.builtin.dataset import USAGE_PROFILES
@@ -426,12 +436,14 @@ class QualityLadder(NamedTuple):
 
 
 def _quality_ladder(pool, family=None, requires=None, usage=None, language='',
-                    place=False) -> QualityLadder:
+                    place=False, item_group='') -> QualityLadder:
     """L'échelle des signaux de `_quality_scalars`, avec l'étage et les bornes (cf. `QualityLadder`).
     Les règles des étages sont celles de `_quality_scalars` — elles vivent ICI (`_ladder_stages`).
     `requires` : ce que le tirage exige des modèles (`select_model`) — il choisit la mesure interne
     qui compte quand le lot en a plusieurs (`_internal_values`). `language` : la langue que la card
     déclare — elle choisit la famille de l'indice unifié (`unified_index.lot_capacities`).
+    `item_group` : le groupe d'items de la famille que la mesure interne lit d'abord (la paire d'une
+    traduction, `_internal_values`).
 
     ⚠ UN ÉTAGE CLASSE S'IL COMPARE (2026-11-10, régression du Composer relevée par Fabien : « on ne
     laisse pas un tel piège en suspens »). La règle de la mesure interne — au moins DEUX modèles,
@@ -453,7 +465,7 @@ def _quality_ladder(pool, family=None, requires=None, usage=None, language='',
     batch = list(pool)
     if not batch:
         return QualityLadder({}, False, 'none')
-    stages = _ladder_stages(batch, family, requires, usage, language)
+    stages = _ladder_stages(batch, family, requires, usage, language, item_group)
     single = None
     for ladder in stages:
         if ladder.stage == 'internal' or len(ladder.values) >= 2:
@@ -560,7 +572,7 @@ def _gap_order(placed: dict, key) -> tuple:
     return place[3] if place else ()
 
 
-def _ladder_stages(batch, family=None, requires=None, usage=None, language=''):
+def _ladder_stages(batch, family=None, requires=None, usage=None, language='', item_group=''):
     """Les ÉTAGES de l'échelle des signaux, dans leur ordre — un `QualityLadder` par étage qui note
     au moins un modèle du lot, calculés à la demande (un générateur : `_quality_ladder` s'arrête au
     premier qui compare, et ne lit les étages inférieurs que pour placer les modèles sans note)."""
@@ -595,7 +607,8 @@ def _ladder_stages(batch, family=None, requires=None, usage=None, language=''):
     # Étage MESURE INTERNE — celui qui « primera toujours » (contrainte `qc.py`, ROADMAP §16.5),
     # en tête depuis le 2026-10-14 (Q3) : ce que WAMA a mesuré lui-même, sur une référence,
     # passe devant tout banc tiers et tout a priori (`_internal_values`).
-    internal, ties, direction, restriction = _internal_values(batch, requires, family, usage)
+    internal, ties, direction, restriction = _internal_values(batch, requires, family, usage,
+                                                              item_group)
     if internal:
         yield QualityLadder(internal, False, 'internal', ties=frozenset(ties), direction=direction,
                             restriction=restriction)
@@ -793,7 +806,8 @@ def domain_q(domain: dict):
 
 
 def _best_by_vram(models, budget_gb: Optional[float], family=None, quality_intent=None,
-                  report: Optional[dict] = None, requires=None, usage=None, language=''):
+                  report: Optional[dict] = None, requires=None, usage=None, language='',
+                  item_group=''):
     """
     Parmi `models`, le meilleur compromis QUALITÉ/COÛT au poids du CURSEUR (0-100) :
 
@@ -831,7 +845,8 @@ def _best_by_vram(models, budget_gb: Optional[float], family=None, quality_inten
     # L'échelle ne couvre que les modèles COMPARABLES entre eux (2026-09-26) : le classement
     # se fait sur eux, pas sur le lot entier. Un modèle que rien ne mesure ne gagne pas par
     # défaut — et il ne fait plus tomber les autres d'un étage.
-    ladder = _quality_ladder(pool, family, requires, usage, language, place=True)
+    ladder = _quality_ladder(pool, family, requires, usage, language, place=True,
+                             item_group=item_group)
     values = ladder.values
     rankable = [m for m in pool if id(m) in values] or pool
 
@@ -1196,6 +1211,7 @@ def select_model(
     user=None,
     report: Optional[dict] = None,
     task=None,
+    item_group: Optional[str] = None,
 ):
     """
     Choisit le meilleur `AIModel` pour `source` (valeur ModelSource), ou None.
@@ -1261,6 +1277,12 @@ def select_model(
                          quelle que soit sa catégorie (`_category_anchor`), et celui qui ne les
                          exerce qu'en SECONDAIRE n'y reste qu'avec une note pour elles
                          (`_secondary_task_readings`).
+        item_group:      le GROUPE d'items de la famille sur lequel la mesure WAMA classe d'abord
+                         (2026-12-25, décision de Fabien : « la comparaison devrait se faire par
+                         couple de langues ») — la paire d'une traduction, `en-pl`
+                         (`measures.translation_group`) ; la famille entière quand moins de deux
+                         modèles portent ce groupe (`_internal_values`). Il ne change ni l'admission
+                         au lot ni les étages des bancs tiers.
 
     Returns:
         AIModel | None.
@@ -1398,9 +1420,9 @@ def select_model(
             loaded = [m for m in pool if is_loaded(m, residents)]
             if loaded:
                 return _best_by_vram(loaded, budget, benchmark_family, quality_intent, report,
-                                     requires, usage, language or '')
+                                     requires, usage, language or '', item_group or '')
         return _best_by_vram(pool, budget, benchmark_family, quality_intent, report, requires,
-                             usage, language or '')
+                             usage, language or '', item_group or '')
 
     # Priorité explicite : le 1er palier ayant des candidats l'emporte (domine la VRAM).
     if priority:

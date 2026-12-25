@@ -236,7 +236,12 @@ class RemoteCallForTheUserTest(SimpleTestCase):
                 patch('wama.common.utils.auto_model.resolve_model_choice',
                       return_value='albert:other') as draw:
             llm_utils.drawn_llm(_User(), task='translation', exclude={'ilaas:gemma-4-31b'})
-        self.assertEqual(['ilaas:gemma-4-31b'], draw.call_args.kwargs['exclude'])
+            self.assertNotIn('item_group', draw.call_args.kwargs, 'no pair asked : none passed')
+            # 2026-12-25 (Fabien : « par couple de langues ») : the pair of a translation reaches the
+            # draw, which ranks on its items (`select_model(item_group=)`).
+            llm_utils.drawn_llm(_User(), task='translation', item_group='fr-en')
+            self.assertEqual('fr-en', draw.call_args.kwargs['item_group'])
+        self.assertEqual(['ilaas:gemma-4-31b'], draw.call_args_list[0].kwargs['exclude'])
         with patch('wama.model_manager.services.cloud_models.allowed_cloud_keys', return_value=set()), \
                 patch('wama.common.utils.auto_model.resolve_model_choice', return_value=''):
             self.assertEqual('', llm_utils.drawn_llm(_User(), task='translation'))

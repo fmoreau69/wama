@@ -30,7 +30,7 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
-from wama.common.catalog.measures import TASK_FAMILIES
+from wama.common.catalog.measures import TASK_FAMILIES, translation_group
 from wama.model_manager.models import AIModel, ModelTask
 
 logger = logging.getLogger(__name__)
@@ -1465,7 +1465,8 @@ def read_translation_reference(sample: str) -> dict:
     texts = {lang: read(os.path.join(root, files[lang])) for lang in {l for p in pairs for l in p}}
     entries = []
     for source, target in pairs:
-        group = f'{source}-{target}'
+        # Le nom de la paire est celui que le tirage d'une traduction demande (`translation_group`).
+        group = translation_group(source, target) or f'{source}-{target}'
         entries += [{'path': f'{group}/{sid}', 'group': group, 'source': text,
                      'reference': texts[target][sid], 'source_lang': source, 'target_lang': target}
                     for sid, text in sorted(texts[source].items()) if sid in texts[target]]

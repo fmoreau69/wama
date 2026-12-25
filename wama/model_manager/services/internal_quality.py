@@ -48,15 +48,35 @@ def scale_name(metric: str, protocol: str) -> str:
 #: clés de `PER_ITEM_KEY` (le banc OCR : les pages manuscrites, les tableaux…, `bench.page_families`).
 FAMILIES_KEY = 'families'
 
+#: Le GROUPE d'items dans une famille (2026-12-25, décision de Fabien : « la comparaison devrait se
+#: faire par couple de langues ») : un item nommé `<groupe>/<id>` en fait partie — les phrases d'une
+#: paire de langues de la note de traduction (`en-pl/17`, `bench.read_translation_reference`, nom du
+#: groupe : `measures.translation_group`). La part d'une famille restreinte à un groupe se nomme
+#: `<famille>/<groupe>` (`group_family`) : elle se DÉRIVE des noms d'items, rien de plus n'est rangé.
+GROUP_SEP = '/'
+
+
+def group_family(family: str, group: str) -> str:
+    """La part de `family` restreinte au groupe `group` (`GROUP_SEP`), '' sans l'une ou l'autre."""
+    return f'{family}{GROUP_SEP}{group}' if family and group else ''
+
 
 def _family_items(detail: dict, family: str):
     """Les items de `family` dans le détail d'une ligne, avec leurs comptes — `{item: [erreurs,
-    longueur]}`, None quand la ligne ne range pas cette famille (ou ne porte pas ses items)."""
-    names = ((detail.get(FAMILIES_KEY) or {}).get(family)) if family else None
+    longueur]}`, None quand la ligne ne range pas cette famille (ou ne porte pas ses items). Une
+    famille que la ligne ne range pas sous ce nom et qui en nomme un GROUPE (`group_family`) : ses
+    items nommés `<groupe>/…`."""
+    families = (detail.get(FAMILIES_KEY) or {}) if family else {}
+    names = families.get(family)
+    prefix = ''
+    if not names and family and GROUP_SEP in family:
+        base, _sep, group = family.rpartition(GROUP_SEP)
+        names, prefix = families.get(base), f'{group}{GROUP_SEP}'
     per_item = detail.get(PER_ITEM_KEY)
     if not names or not isinstance(per_item, dict):
         return None
-    return {str(name): per_item[name] for name in names if name in per_item}
+    return {str(name): per_item[name] for name in names
+            if name in per_item and str(name).startswith(prefix)}
 
 
 def sole_family(detail: dict) -> str:
@@ -128,6 +148,26 @@ def measured_families(min_models: int = 2) -> set:
     return {family for family, keys in carriers.items() if len(keys) >= min_models}
 
 
+def measured_groups(family: str, min_models: int = 2) -> list:
+    """Les GROUPES d'items de `family` (`GROUP_SEP` : les paires de langues de la note de traduction)
+    qu'au moins `min_models` modèles portent — ceux sur lesquels un tirage peut classer
+    (`model_selector._internal_values`), dans l'ordre alphabétique. La photo des tirages en tire un
+    tirage par groupe (`draw_snapshot._service_draws`, 2026-12-25)."""
+    from wama.common.models import ResultEvaluation
+    from wama.common.services.result_evaluation import EXTERNAL_PREFIX
+
+    carriers: Dict[str, set] = {}
+    rows = (ResultEvaluation.objects.exclude(model_key='')
+            .exclude(model_key__startswith=EXTERNAL_PREFIX)
+            .filter(detail__has_key=FAMILIES_KEY).only('model_key', 'detail'))
+    for r in rows:
+        for name in ((r.detail or {}).get(FAMILIES_KEY) or {}).get(family) or ():
+            group, sep, _rest = str(name).partition(GROUP_SEP)
+            if sep and group:
+                carriers.setdefault(group, set()).add(r.model_key)
+    return sorted(g for g, keys in carriers.items() if len(keys) >= min_models)
+
+
 #: L'ESPACE d'items d'une ligne comparable sur ses items COMMUNS (2026-12-24, décision de Fabien :
 #: « comparaison sur les phrases communes ») se marque en tête de la clé d'item : `space:<espace>`.
 SPACE_TAG = 'space:'
@@ -186,7 +226,7 @@ def common_items(members: Dict[str, dict], anchors=()) -> tuple:
 
 def internal_scores(model_keys: Optional[Iterable[str]] = None,
                     family: str = '', usage: str = '', common: bool = False,
-                    anchors=()) -> Dict[str, List[dict]]:
+                    anchors=(), group: str = '') -> Dict[str, List[dict]]:
     """Les échelles internes de chaque modèle mesuré : `{model_key: [échelle, …]}`.
 
     `family` (2026-12-06) : ajoute, pour chaque ligne qui range ses items par familles
@@ -215,6 +255,11 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None,
     ne recoupent pas assez ceux des autres garde son échelle entière, comme sans `common`. Le tirage
     le demande (`model_selector._internal_values`, `_measured_alongside`) ; les pages, non : elles
     disent la note de chaque modèle sur toute sa population.
+    `group` (2026-12-25, décision de Fabien : « la comparaison devrait se faire par couple de
+    langues ») : ajoute, à côté de la part de `family`, sa part restreinte aux items de ce groupe
+    (`group_family` : les phrases `en-pl/…` de la note de traduction), marquée `<famille>/<groupe>`
+    — comparée elle aussi sur ses items communs. La sélection la lit avant la famille entière
+    (`model_selector._internal_values`).
     """
     import hashlib
     from wama.common.models import ResultEvaluation
@@ -267,7 +312,7 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None,
         whole = ('', r.reference_sha256, float(detail.get('errors') or 0),
                  float(detail.get('reference_length') or 0), per_item)
         parts = [] if only else [whole]
-        for wanted in dict.fromkeys(f for f in (family, only) if f):
+        for wanted in dict.fromkeys(f for f in (group_family(family, group), family, only) if f):
             items = _family_items(detail, wanted)
             if items:
                 counts = [(float(c[0] or 0), float(c[1] or 0)) for c in items.values()]

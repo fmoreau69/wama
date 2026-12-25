@@ -128,6 +128,20 @@ def task_family(tasks) -> str:
     return found[0] if found and found[0] and all(f == found[0] for f in found) else ''
 
 
+def translation_group(source, target) -> str:
+    """Le GROUPE d'items d'une traduction de `source` vers `target` : `'<source>-<cible>'`, chaque
+    langue par sa base (`model_capabilities.language_base` : `pt-BR` → `pt`) — le nom sous lequel la
+    note de traduction range ses phrases (`<groupe>/<id>`, `bench.read_translation_reference`) et
+    celui que le tirage d'une traduction demande (`internal_quality.group_family`, décision de Fabien
+    du 2026-12-25 : « la comparaison devrait se faire par couple de langues »). '' quand l'une des deux
+    langues est inconnue (« auto », vide) ou qu'elles sont les mêmes."""
+    from wama.common.utils.model_capabilities import language_base
+    src, tgt = language_base(source), language_base(target)
+    if not src or not tgt or 'auto' in (src, tgt) or src == tgt:
+        return ''
+    return f'{src}-{tgt}'
+
+
 def dataset_of_reference(reference_name: str, corpus: Optional[dict] = None) -> str:
     """La clé du jeu (manifeste `dataset`) d'où vient une référence mesurée, '' sans jeu déclaré —
     M5, 2026-12-19. Un BANC nommé se rattache au jeu qui le déclare (`body.benchmarks`, la lecture

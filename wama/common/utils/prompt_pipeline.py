@@ -140,7 +140,8 @@ def process_prompt(prompt, *, kind='generative', model_capabilities=None, model_
     trois apps : 52 étaient tapées en anglais par un profil français, donc « traduites » vers
     l'anglais pour rien ; un seul verdict douteux (« piano ambiant, passe smoke handoff » → `it`).
     `translator` : le traducteur, quand l'appelant en tient un — sa clé de catalogue ou une fonction
-    qui la rend, appelée seulement si une traduction est due (le process « Préparation de la
+    qui la rend (`pair=` : la paire de la traduction, 2026-12-25), appelée seulement si une
+    traduction est due (le process « Préparation de la
     consigne » le tire alors, et le nomme à sa ligne) ; None = le tirage du service pour le compte.
     Tiré, il passe au suivant s'il ne répond pas ; une clé passée telle quelle est un CHOIX, qui
     échoue en le disant — une fonction dit le sien par son attribut `relay`
@@ -193,7 +194,10 @@ def process_prompt(prompt, *, kind='generative', model_capabilities=None, model_
         if routing.get('input_translate') and parts:
             # Le compte : le traducteur se tire pour lui (distants que son profil ouvre, sa garde) —
             # sauf quand l'appelant tient le sien (le select de la card, process « Consigne »).
-            key = translator() if callable(translator) else translator
+            # La PAIRE de la traduction (2026-12-25) : la fonction de l'appelant tire sur ses phrases.
+            from wama.common.catalog.measures import translation_group
+            key = (translator(pair=translation_group(lang, routing.get('input_pivot')))
+                   if callable(translator) else translator)
             service = TranslatorService(model=key or '', user=user,
                                         relay=getattr(translator, 'relay', None))
             done = [one if len(parts) > 1 and already_english(one) else

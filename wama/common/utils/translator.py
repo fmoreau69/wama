@@ -30,6 +30,9 @@ import hashlib
 import logging
 import re
 
+# La paire d'une traduction, telle que la note de traduction la range (2026-12-25).
+from wama.common.catalog.measures import translation_group
+
 logger = logging.getLogger(__name__)
 
 #: Une balise de mise en forme de `document_text` (`<t1>`, `</t1>`) — la même forme, sans
@@ -90,7 +93,7 @@ def _draws(user) -> bool:
     return user is None or bool(getattr(user, 'is_authenticated', False))
 
 
-def drawn_translator(user, report: dict = None, exclude=()) -> str:
+def drawn_translator(user, report: dict = None, exclude=(), pair: str = '') -> str:
     """Le traducteur d'un appel qui n'en désigne aucun : pour un compte CONNU, le tirage commun de
     la tâche `translation` (`llm_utils.drawn_llm`, distants que son profil ouvre au tirage
     automatique) — et pour le système (`user=None`, ses clés d'instance partagées, 2026-12-24) ;
@@ -99,12 +102,16 @@ def drawn_translator(user, report: dict = None, exclude=()) -> str:
     figé pour les 4 comptes que la garde acceptait, le local pour les 18 en « 100 % local », qui
     n'essaient plus d'abord un distant refusé. `report` : celui du tirage (la photo des tirages,
     famille `service`). `exclude` : les traducteurs déjà essayés pour ce texte (la bascule,
-    `TranslatorService.translate`) — le local n'est rendu que s'il n'y est pas, '' sinon."""
+    `TranslatorService.translate`) — le local n'est rendu que s'il n'y est pas, '' sinon.
+    `pair` (2026-12-25, décision de Fabien : « la comparaison devrait se faire par couple de
+    langues ») : la paire de la traduction (`translation_group`, `en-pl`) — le tirage classe sur les
+    phrases de CETTE paire quand deux traducteurs au moins y sont notés, sur toute la note sinon."""
     exclude = set(exclude or ())
     drawn = ''
     if _draws(user):
         from wama.common.utils.llm_utils import drawn_llm
-        drawn = drawn_llm(user, task=TRANSLATION_TASK, report=report, exclude=exclude)
+        drawn = drawn_llm(user, task=TRANSLATION_TASK, report=report, exclude=exclude,
+                          **({'item_group': pair} if pair else {}))
     if drawn and drawn not in exclude:
         return drawn
     return LOCAL_MODEL if LOCAL_MODEL not in exclude else ''
@@ -141,16 +148,43 @@ class TranslatorService:
         self.twins = bool(twins)
         #: Les traducteurs qui n'ont pas servi : `[{'model', 'error'}]`, dans l'ordre.
         self.relays = []
-        if not chosen:
-            chosen = drawn_translator(user)
+        #: Le service TIRE-t-il son traducteur (aucun modèle désigné) ? Le tirage se fait alors à la
+        #: TRADUCTION, pour sa paire de langues (2026-12-25, décision de Fabien : « la comparaison
+        #: devrait se faire par couple de langues ») — une fois par paire (`_pair_models`, '' pour une
+        #: langue inconnue : le tirage sans paire), et le traducteur qui a répondu reste celui de la
+        #: paire pour les textes suivants. Lu avant toute traduction, `model` est le tirage sans
+        #: paire, comme avant.
+        self._drawn = not chosen
+        self._pair_models = {}
+        self.user = user
         # Un nom Ollama nu (`translategemma:12b`, la forme d'avant) reste accepté.
-        self.model = catalog_key(chosen, 'ollama')
+        self._model = catalog_key(chosen, 'ollama') if chosen else ''
         self.glossary = list(glossary or [])
         self.use_cache = use_cache
-        self.user = user
         # `STEADY_TEMPERATURE` pour la traduction de prompts (sans réglage) ; une app dont la card
         # porte le réglage passe la sienne, None = celle du modèle (2026-10-21).
         self.temperature = temperature
+
+    @property
+    def model(self) -> str:
+        """La clé du traducteur : le modèle désigné, celui qui a servi la dernière traduction, ou
+        — lu avant toute traduction — le tirage sans paire (`drawn_translator`)."""
+        if not self._model:
+            self._model = self._drawn_for('')
+        return self._model
+
+    @model.setter
+    def model(self, key):
+        self._model = key
+
+    def _drawn_for(self, pair: str) -> str:
+        """Le traducteur tiré pour la paire `pair` ('' : sans paire) — une fois par paire pour ce
+        service."""
+        if pair not in self._pair_models:
+            from wama.common.utils.model_keys import catalog_key
+            self._pair_models[pair] = catalog_key(
+                drawn_translator(self.user, **({'pair': pair} if pair else {})), 'ollama')
+        return self._pair_models[pair]
 
     # ── public ───────────────────────────────────────────────────────────────
     def translate(self, text: str, source_lang: str, target_lang: str, glossary=None,
@@ -174,17 +208,22 @@ class TranslatorService:
 
         gloss = list(self.glossary) + list(glossary or [])
         relays = []
+        # La paire de CETTE traduction (« auto » : aucune) — le tirage et sa bascule classent sur ses
+        # phrases (`drawn_translator(pair=)`, 2026-12-25).
+        pair = translation_group(source_lang, target_lang)
 
         def play(key):
             self.model = key
             res = self._translate_with(key, text, source_lang, target_lang, gloss, timeout, on_chunk)
             if res['ok']:
+                if self._drawn:
+                    self._pair_models[pair] = key   # le traducteur qui a répondu sert la suite
                 return {**res, 'relays': relays}
             relays.append({'model': key, 'error': res.get('error') or 'réponse vide'})
             self.relays.append(relays[-1])
             raise RuntimeError(relays[-1]['error'])
 
-        first = self.model
+        first = self._drawn_for(pair) if self._drawn else self.model
         try:
             if not self.relay:
                 if not self.twins:
@@ -193,7 +232,9 @@ class TranslatorService:
                 return play_chosen_model(first, play, user=self.user)
             from wama.common.utils.auto_model import play_drawn_model
             return play_drawn_model(
-                lambda failed: drawn_translator(self.user, exclude=failed) if failed else first, play)
+                lambda failed: (drawn_translator(self.user, exclude=failed,
+                                                 **({'pair': pair} if pair else {}))
+                                if failed else first), play)
         except RuntimeError:
             if not relays:          # pas un traducteur qui n'a pas répondu : une panne d'ailleurs
                 raise

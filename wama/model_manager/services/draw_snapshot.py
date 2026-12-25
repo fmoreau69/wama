@@ -173,11 +173,21 @@ def _assistant_draws() -> list:
 
 
 def _service_draws() -> list:
-    from wama.common.utils.translator import drawn_translator
+    from wama.common.catalog.measures import TASK_FAMILIES
+    from wama.common.utils.translator import TRANSLATION_TASK, drawn_translator
+    from wama.model_manager.services.internal_quality import measured_groups
 
     def translator_call(user, intent, report):
         return drawn_translator(user, report=report)
-    return [Draw('service', 'translator', translator_call, uses_cursor=False)]
+    draws = [Draw('service', 'translator', translator_call, uses_cursor=False)]
+    # Un tirage PAR PAIRE de langues mesurée (2026-12-25, décision de Fabien : « la comparaison
+    # devrait se faire par couple de langues ») : celles que deux traducteurs au moins portent —
+    # une paire que rien ne départage tire comme le tirage sans paire.
+    for pair in measured_groups(TASK_FAMILIES[TRANSLATION_TASK]):
+        def pair_call(user, intent, report, _pair=pair):
+            return drawn_translator(user, report=report, pair=_pair)
+        draws.append(Draw('service', f'translator:{pair}', pair_call, uses_cursor=False))
+    return draws
 
 
 #: Les familles de tirages, dans l'ordre de la photo (`development` naît avec `assistant`).

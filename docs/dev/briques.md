@@ -1005,13 +1005,15 @@ Le pendant des modèles inutilisés pour les librairies (multi-venv, étape 5 �
 
 - **Domicile** : `wama/model_manager/services/internal_quality.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Étage 3 de l'échelle des signaux — la MESURE INTERNE d'un modèle (`WAMA_QUALITE.md §4.1`, ⑧).
-- **API publique** (10) :
+- **API publique** (11) :
   - `scale_name(metric: str, protocol: str) -> str`
+  - `group_family(family: str, group: str) -> str` — La part de `family` restreinte au groupe `group` (`GROUP_SEP`), '' sans l'une ou l'autre.
   - `sole_family(detail: dict) -> str` — La famille qui range TOUS les items d'une ligne, quand elle est la seule — '' sinon.
   - `usage_tag(usage: str) -> str`
   - `measured_families(min_models: int=2) -> set` — Les familles qu'au moins `min_models` modèles portent dans leur mesure (`FAMILIES_KEY`) —
+  - `measured_groups(family: str, min_models: int=2) -> list` — Les GROUPES d'items de `family` (`GROUP_SEP` : les paires de langues de la note de traduction)
   - `common_items(members: Dict[str, dict], anchors=()) -> tuple` — `(modèles retenus, noms d'items communs)` d'un ensemble de modèles mesurés dans un même espace
-  - `internal_scores(model_keys: Optional[Iterable[str]]=None, family: str='', usage: str='', common: bool=False, anchors=()) -> Dict[str, List[dict]]` — Les échelles internes de chaque modèle mesuré : `{model_key: [échelle, …]}`.
+  - `internal_scores(model_keys: Optional[Iterable[str]]=None, family: str='', usage: str='', common: bool=False, anchors=(), group: str='') -> Dict[str, List[dict]]` — Les échelles internes de chaque modèle mesuré : `{model_key: [échelle, …]}`.
   - `item_measures(model_keys: Iterable[str], metric: str, protocol: str, direction: str, family: str='', common: bool=False) -> Dict[str, Dict[tuple, List[float]]]` — Les mesures d'une échelle, ITEM par ITEM : `{model_key: {item: [erreurs, longueur]}}`.
   - `dominance(model_keys: Iterable[str], cost) -> Dict[str, dict]` — Les modèles DOMINÉS du lot — `{clé: {'by', 'measures': [{metric, protocol, items, low,
   - `indistinguishable_pairs(model_keys: Iterable[str], metric: str, protocol: str, direction: str, family: str='', common: bool=False) -> set` — Les paires de modèles que l'échelle ne DISTINGUE pas — `{frozenset({clé_a, clé_b})}`.
@@ -2308,7 +2310,7 @@ Route unique vers les LLM (tiers déclaratifs, sélection catalogue, Ollama loca
   - `card_llm(key: str, auto=None, owner: str='Cette application', *, app_id: str=None, field: str='llm_model')` — `(nom, fournisseur)` du modèle de langage qu'une card demande : sous « auto », `auto()`
   - `card_llm_key(key: str, *, app_id: str, item=None, user=None, field: str='llm_model', relieve: bool=True) -> str` — La clé que le select de modèle de langage `field` d'une card vaut AU LANCEMENT : une clé
   - `card_llm_choice(item, *, app_id: str, ctx=None, user=None, field: str='llm_model', owner: str='Cette application', auto=None, requested=None) -> tuple` — `(clé, nom, fournisseur)` du modèle de langage d'une card — UNE lecture pour toutes les apps
-  - `drawn_llm(user, *, app_id: str=None, field: str='llm_model', item=None, task: str='', report: dict=None, exclude=(), relieve: bool=True) -> str` — La clé de catalogue du modèle de langage qu'un process tire sous « auto » POUR `user` — le
+  - `drawn_llm(user, *, app_id: str=None, field: str='llm_model', item=None, task: str='', report: dict=None, exclude=(), relieve: bool=True, item_group: str='') ->…` — La clé de catalogue du modèle de langage qu'un process tire sous « auto » POUR `user` — le
   - `llm_catalog_key(model: str, provider) -> str` — La clé de catalogue d'un modèle de langage appelé — ce que la ligne d'exécution du process
   - `llm_of_key(key: str) -> tuple` — `(nom, fournisseur)` d'une clé de catalogue de modèle de langage — `('', None)` pour une clé
   - `chat_for_user(messages: list, *, model=None, provider=None, user=None, num_predict: Optional[int]=None, think: Optional[bool]=None, timeout: Optional[float]=No…` — L'appel des aides de haut niveau (résumé, compte-rendu, cohérence, juge des lectures) et
@@ -2694,7 +2696,7 @@ Traduit un texte d'une langue à l'autre : passthrough si source = cible, cache 
 - **Module** : TranslatorService (ROADMAP §10.B) — exécute une décision de routing langue ([[lang_routing]]).
 - **API publique** (7) :
   - `refusal_reply(source: str, reply: str) -> bool` — `reply` REFUSE-t-il de traduire `source` ? Vrai quand la réponse s'ouvre sur une excuse ou un
-  - `drawn_translator(user, report: dict=None, exclude=()) -> str` — Le traducteur d'un appel qui n'en désigne aucun : pour un compte CONNU, le tirage commun de
+  - `drawn_translator(user, report: dict=None, exclude=(), pair: str='') -> str` — Le traducteur d'un appel qui n'en désigne aucun : pour un compte CONNU, le tirage commun de
   - `local_chat(prompt: str, *, temperature, timeout) -> tuple` — La consigne `prompt` traduite par le modèle LOCAL (`LOCAL_MODEL`, Ollama hôte) —
   - `class TranslatorService`
   - `glossary_terms(glossary) -> list` — Les termes d'un glossaire : une liste telle quelle, un TEXTE un terme par ligne (la forme
@@ -3406,7 +3408,7 @@ Le process COMMUN d'une app qui rend un TEXTE dans une langue de sortie (2026-12
 - **API publique** (5) :
   - `translator_param(**overrides) -> dict` — Surcouche STANDARD du select du TRADUCTEUR d'une card (`derive_from_model`, le patron
   - `translation_eta(item)` — L'ETA du process (`ProcessSpec.eta`) : une clé par app, la taille d'un élément — la durée
-  - `translator_for(item, ctx, model_field: str) -> str` — La clé du traducteur de CE lancement : celle que la card désigne, ou sous « auto » celle que
+  - `translator_for(item, ctx, model_field: str, pair: str='') -> str` — La clé du traducteur de CE lancement : celle que la card désigne, ou sous « auto » celle que
   - `translator_chosen(item, model_field: str) -> bool` — La card DÉSIGNE-t-elle son traducteur (un modèle, pas « auto ») ? Ce que lit
   - `translate_step(source_field: str, output_field: str, *, language_field: str='output_language', model_field: str='translation_model')` — La GLU du process de traduction, au contrat du squelette (`glu(item, ctx) -> dict`).
 

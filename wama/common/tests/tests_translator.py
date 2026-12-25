@@ -122,6 +122,8 @@ class PromptLanguageIsDetectedTest(SimpleTestCase):
         self.assertEqual('a red fox in the snow', out['prompt'])
         self.assertEqual('ilaas:gemma-4-31b', out['translator'])
         drawn.assert_called_once()
+        # 2026-12-25 : drawn for the pair of the translation due (« par couple de langues »).
+        self.assertEqual('fr-en', drawn.call_args.kwargs['pair'])
 
     def test_a_short_prompt_takes_the_profile_language(self):
         out, _run = self._process('renard')                # too short to judge (`MIN_CHARS`)
@@ -199,9 +201,10 @@ class InstructionBrickTest(SimpleTestCase):
     @staticmethod
     def _pipeline(app, field, value, *, translator=None, **kw):
         """The prompt pipeline as it behaves : the translator drawn only when a translation is due,
-        and any error swallowed into `reason` (`prompt_pipeline.process_prompt`)."""
+        and any error swallowed into `reason` (`prompt_pipeline.process_prompt`) ; the pair of the
+        translation due passed to the caller's draw (2026-12-25)."""
         try:
-            key = translator()
+            key = translator(pair='fr-en')
             return {'prompt': f'[{key}] {value}', 'translated': True, 'input_lang': 'fr',
                     'routing': {'input_pivot': 'en'}, 'translator': key}
         except Exception as e:
@@ -213,7 +216,7 @@ class InstructionBrickTest(SimpleTestCase):
                 mock.patch('wama.common.utils.app_metadata.process_prompt_for',
                            side_effect=self._pipeline), \
                 mock.patch('wama.common.services.translation_process.translator_for',
-                           return_value='demo:translator'):
+                           return_value='demo:translator') as self.translator_for:
             return instruction_process.process_instruction(item or self._Item(), ctx)
 
     def test_a_translator_still_installing_makes_the_step_wait(self):
@@ -230,6 +233,8 @@ class InstructionBrickTest(SimpleTestCase):
     def test_the_target_model_is_the_one_the_launch_retains_for_its_select(self):
         sent, used = self._process(self._Ctx(selects={'model': 'demo:retained'}))
         self.assertEqual(('demo:retained', ['demo:translator']), (sent['prompt']['model'], used))
+        # The translator is drawn for the pair of the translation due (2026-12-25).
+        self.assertEqual('fr-en', self.translator_for.call_args.kwargs['pair'])
 
     def test_the_card_says_whether_its_translator_may_hand_over(self):
         """Relecteur neuf du 2026-12-23 : the translator a card CHOSE does not hand over (the rule of
@@ -335,6 +340,46 @@ class DefaultTranslatorTest(SimpleTestCase):
         with mock.patch.object(llm_utils, 'drawn_llm', return_value=''):
             self.assertEqual(translator.LOCAL_MODEL, self._service(user=_User()).model)
 
+    def test_the_translator_is_drawn_for_the_pair_of_languages_once_per_pair(self):
+        """2026-12-25, Fabien : « la comparaison devrait se faire par couple de langues ». A service
+        that draws its translator draws it at the TRANSLATION, for its pair (`item_group` of the
+        task draw), once per pair ; a source language left to the model (« auto ») takes the draw
+        without a pair, the one `model` gives before any translation. The relay keeps the pair."""
+        by_pair = {'fr-en': 'albert:a', 'fr-de': 'albert:b', None: 'albert:z'}
+        with mock.patch.object(llm_utils, 'drawn_llm',
+                               side_effect=lambda *a, **k: by_pair[k.get('item_group')]) as draw, \
+                mock.patch.object(llm_utils, 'chat_with_catalog_model',
+                                  side_effect=lambda key, m, **kw: (f'[{key}]', None)):
+            service = self._service(user=_User())
+            outs = [service.translate(text, src, tgt) for text, src, tgt in (
+                ('Bonjour', 'fr', 'en'), ('Bonsoir', 'fr', 'en'), ('Bonjour', 'fr-FR', 'de'),
+                ('Bonjour', 'auto', 'en'))]
+        self.assertEqual(['albert:a', 'albert:a', 'albert:b', 'albert:z'], [o['model'] for o in outs])
+        self.assertEqual(['fr-en', 'fr-de', None],
+                         [c.kwargs.get('item_group') for c in draw.call_args_list])
+        with mock.patch.object(llm_utils, 'drawn_llm', return_value='albert:z') as draw:
+            self.assertEqual('albert:z', self._service(user=_User()).model)
+        self.assertNotIn('item_group', draw.call_args.kwargs, 'before any translation : no pair')
+        # The relay of a pair draws again on the same pair, without the one that failed.
+        drawn = iter(['albert:a', 'albert:b'])
+        with mock.patch.object(llm_utils, 'drawn_llm',
+                               side_effect=lambda *a, **k: next(drawn, '')) as draw, \
+                mock.patch.object(llm_utils, 'chat_with_catalog_model',
+                                  side_effect=lambda key, m, **kw: (
+                                      ('Hello', None) if key == 'albert:b' else (None, 'limite'))):
+            out = self._service(user=_User()).translate('Bonjour', 'fr', 'en')
+        self.assertEqual('albert:b', out['model'])
+        self.assertEqual([('fr-en', set()), ('fr-en', {'albert:a'})],
+                         [(c.kwargs.get('item_group'), set(c.kwargs.get('exclude') or ()))
+                          for c in draw.call_args_list])
+
+    def test_a_designated_translator_is_never_drawn_for_a_pair(self):
+        with mock.patch.object(llm_utils, 'drawn_llm') as draw, \
+                mock.patch.object(llm_utils, 'chat_with_catalog_model', return_value=('Hello', None)):
+            out = self._service(model='ilaas:gemma-4-31b', user=_User()).translate('Bonjour', 'fr', 'en')
+        self.assertEqual('ilaas:gemma-4-31b', out['model'])
+        draw.assert_not_called()
+
     def test_the_task_named_here_is_the_catalogue_task(self):
         from wama.model_manager.models import ModelTask
         self.assertEqual(ModelTask.TRANSLATION.value, translator.TRANSLATION_TASK)
@@ -423,9 +468,11 @@ class DefaultTranslatorTest(SimpleTestCase):
         self.assertIn("aucun traducteur n'a répondu", out['error'])
 
     def test_a_draw_that_ignores_the_exclusion_cannot_loop(self):
+        # `pair` (2026-12-25) : the draw of a known pair of languages receives it.
         from wama.common.utils.auto_model import MAX_DRAWN_MODELS
         with mock.patch.object(translator, 'drawn_translator',
-                               side_effect=lambda user, report=None, exclude=(): f'albert:m{len(exclude)}'), \
+                               side_effect=lambda user, report=None, exclude=(), pair='':
+                               f'albert:m{len(exclude)}'), \
                 mock.patch.object(llm_utils, 'chat_with_catalog_model', return_value=(None, 'x')):
             out = self._service(user=_User()).translate('Bonjour', 'fr', 'en')
         self.assertEqual(MAX_DRAWN_MODELS, len(out['relays']))
@@ -508,12 +555,22 @@ class DefaultTranslatorTest(SimpleTestCase):
         answer = {'ok': True, 'text': 'The fox sleeps.', 'model': 'albert:mistral',
                   'relays': [{'model': 'ilaas:gemma-4-31b', 'error': 'limite de débit'}]}
         with mock.patch('wama.common.utils.text_language.detect_text_language', return_value='fr'), \
-                mock.patch.object(translation_process, 'translator_for', return_value='ilaas:gemma-4-31b'), \
+                mock.patch.object(translation_process, 'translator_for',
+                                  return_value='ilaas:gemma-4-31b') as chosen, \
                 mock.patch.object(translator.TranslatorService, 'translate', return_value=answer), \
                 mock.patch('wama.common.utils.preview_utils.publish_partial_text'):
             line = translation_process.translate_step('draft', 'result')(item, ctx)
         self.assertEqual((['albert:mistral'], 'The fox sleeps.'), (line['models'], line['fields']['result']))
         self.assertTrue(any('ilaas:gemma-4-31b' in one and 'albert:mistral' in one for one in said), said)
+        # 2026-12-25 : the translator is drawn for the pair detected → asked (« par couple de langues »).
+        self.assertEqual('fr-en', chosen.call_args.kwargs['pair'])
+        # And `translator_for` passes it on, to the launch draw and to the service draw.
+        with mock.patch('wama.common.utils.auto_model.launch_model_choice', return_value='auto') as launch, \
+                mock.patch.object(translator, 'drawn_translator', return_value='albert:a') as service:
+            self.assertEqual('albert:a', translation_process.translator_for(
+                item, ctx, 'translation_model', pair='fr-en'))
+        self.assertEqual(('fr-en', 'fr-en'), (launch.call_args.kwargs['item_group'],
+                                              service.call_args.kwargs['pair']))
 
     def test_the_narrow_api_leaves_the_choice_to_the_service(self):
         with mock.patch.object(translator.TranslatorService, 'translate',

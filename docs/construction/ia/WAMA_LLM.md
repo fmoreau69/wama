@@ -1673,6 +1673,9 @@ lui-même. Coût : un tirage par service construit (~50 ms sans distant, ~0,7 s 
 `tests_translator.DefaultTranslatorTest`, `tests_llm_adoption` (tirage d'une tâche), contre-épreuves
 rouges. ⏳ Le multilingue au-delà de fr↔en (Fabien, même jour : « plus tard ») : des paires de plus
 dans la référence, aucun code.
+→ *2026-12-25 : la référence porte 28 paires (FLORES+), et le tirage se fait PAR PAIRE et À LA
+TRADUCTION — plus à la construction du service (`drawn_translator(pair=)`, `select_model(item_group=)`) ;
+décision, photo et limites : `WAMA_QUALITE.md §10.13`, bloc FLORES+.*
 **2026-12-24 — le SYSTÈME tire avec ILaaS** (Fabien : « oui ILaaS pour une utilisation par le
 système »). « Sans compte » = un tirage où aucun utilisateur n'est passé (`user=None`) : un service
 lancé par l'ordonnanceur ou une brique commune appelée hors d'une requête, et la ligne « system »

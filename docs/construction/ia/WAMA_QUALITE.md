@@ -4865,6 +4865,40 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      (par `select_model`, sans famille passée),
      `TranslationBenchTest.test_a_recorded_note_is_completed_pair_by_pair` (famille et espace écrits),
      `tests_llm_adoption` (le service ne passe plus de famille).
+     ✅ **Par couple de langues — décision de Fabien le 2026-12-25** (« La comparaison devrait se
+     faire par couple de langues, comme tu me donnais les résultats ») : chaque phrase gardait déjà
+     sa paire (`per_item` `<paire>/<id>`), mais le tirage ne lisait que la note entière, et
+     l'intersection sur tout le lot la réduisait à fr-en seul — mesuré : `albert:gpt-oss-120b`, rangé
+     sur fr-en seulement, ramenait les sept traducteurs à 1 012 phrases communes. Le tirage d'une
+     traduction classe désormais sur les phrases de SA paire : la part `translation/<paire>` se
+     DÉRIVE du nom des items (`internal_quality.group_family`, `_family_items`) — rien de neuf n'est
+     écrit dans une note, aucune migration ; elle passe devant la famille entière quand deux modèles
+     au moins la portent (`model_selector._internal_values`, `select_model(item_group=)`), sinon la
+     famille entière décide, comme avant (repli retenu faute de réponse : passer d'abord par les
+     paires de même langue cible reste une question ouverte). La paire se nomme une fois
+     (`measures.translation_group`, que le banc emprunte aussi) et suit chaque chemin :
+     `drawn_llm(item_group=)` ← `drawn_translator(pair=)` ← `TranslatorService.translate` (le tirage
+     se fait À LA TRADUCTION, une fois par paire, la bascule garde la paire ; une langue inconnue,
+     « auto », tire sans paire comme avant) ; le process « Traduction » (`translate_step` →
+     `translator_for(pair=)`, langue détectée) ; la consigne d'une app (`prompt_pipeline` → la
+     fonction d'`instruction_process`). Le résumé du tirage nomme la paire (« mesure WAMA, en-zh »).
+     Photo avant/après (levier neutralisé sur l'arbre ; `draw_snapshot` porte désormais un tirage par
+     paire que deux traducteurs mesurent, `internal_quality.measured_groups` : 28) : 435 tirages des
+     deux côtés, aucun vide, aucune erreur ; le tirage sans paire ne bouge pas ; 72 tirages par paire
+     changent — au repos, Qwen 3.8 passe devant pour en-zh et es-en, Mistral Medium pour en-cs, Gemma
+     4 31B garde les 25 autres paires ; sous charge, Qwen 3.8 prend aussi zh-en, it-en et nl-en.
+     ⚠ Limites : (a) sous « auto », le modèle qu'un LANCEMENT de card a déjà retenu pour son select
+     (`ctx.setting_model`, celui de l'ordonnanceur de lot) prime, et il est tiré sans la paire ; la
+     paire ne sert qu'au tirage fait à la traduction ; (b) une phrase en échec chez le fournisseur
+     (503, délai) reste dans la note avec 100 % d'erreur (texte vide, chrF 0, `bench.py:1553-1557`) :
+     une panne compte comme une traduction ratée — à trancher (refaire les phrases en échec avant de
+     ranger, ou les sortir de la note).
+     Gardes : `InternalStageInSelectionTest` (`…pair_asked_ranks_on_its_own_items…`,
+     `…pair_reads_only_the_items_named_after_it`), `DefaultTranslatorTest`
+     (`…drawn_for_the_pair_of_languages_once_per_pair`, `…designated_translator_is_never_drawn_for_a_pair`),
+     et la paire transmise dans `…task_draw_keeps_a_local_model…` (`tests_llm_adoption`),
+     `…translation_process_names_on_its_line…`, `…french_prompt_goes_through_the_translator…`,
+     `…target_model_is_the_one_the_launch_retains…` ; dix contre-épreuves rouges.
      Modèles à mesurer, distants souverains gratuits : ILaaS
      gemma-4-31b, qwen-3.8-27b, mistral-small-4-119b, mistral-medium, llama-3.1-8b ; Albert
      deepseek-v4-flash, gpt-oss-120b, ministral-3-8b (gemma-4-31b-it d'Albert est le même modèle que
@@ -4891,6 +4925,9 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   5. **Le tirage du service se fait AVANT le passthrough et le cache** (`TranslatorService.__init__`) :
      ~50 ms sans distant, ~0,7 s avec — payés aussi par une recherche de médiathèque déjà en cache.
      La clé de cache porte le modèle tiré, d'où l'ordre.
+     → *2026-12-25, tirage par paire : un service qui tire le fait désormais à la traduction, APRÈS
+     le passthrough (texte vide, même langue) ; le cache, lui, le paie toujours (sa clé porte le
+     modèle).*
 - ⚠ Relevé en passant, pas à moi : `tests_task_skeleton_contract.test_no_glue_composes_its_output_place_by_hand`
   rouge sur HEAD (`avatarizer/workers.py::_restore_face`, `67ec0a489`/`2745d2840`) ;
   `tests_inspecteur_registre` rouge sur `_supervision.html` (sans l'hôte de l'inspecteur).

@@ -112,10 +112,11 @@ def _translator(item, ctx, used: list, raised: list):
     from wama.common.services.translation_process import translator_chosen
     field = TRANSLATOR_FIELD if hasattr(item, TRANSLATOR_FIELD) else ''
 
-    def draw():
+    def draw(pair: str = ''):
+        # `pair` : la paire de la traduction due (`prompt_pipeline`), sur laquelle le tirage classe.
         from wama.common.services.translation_process import translator_for
         try:
-            key = translator_for(item, ctx, field)
+            key = translator_for(item, ctx, field, pair=pair)
             ctx.ensure_model(key, room=False)   # servi hors du worker : Ollama hôte ou distant
         except Exception as exc:
             raised.append(exc)
