@@ -1871,7 +1871,9 @@ def translate_text(user, text, source_lang='fr', target_lang='en', glossary=None
     if not res.get('ok'):
         return {'error': res.get('error', 'échec traduction')}
     return {'text': res['text'], 'source_lang': source_lang, 'target_lang': target_lang,
-            'cached': res.get('cached', False), 'model': res.get('model', '')}
+            'cached': res.get('cached', False), 'model': res.get('model', ''),
+            # Le repli du tirage sur un groupe de langues plus large, dit (décision 5, 2026-12-25).
+            **({'notice': res['notice']} if res.get('notice') else {})}
 
 
 # Les alias historiques (`create_image`, `synthesize_text`, `compose_music`, `convert_file`) et
@@ -4672,6 +4674,24 @@ def read_doc(user, doc: str, section: str = '') -> dict:
         return refusal
     from wama.common.memory.docs_corpus import read
     return read(user, doc, section)
+
+
+@tool_effect(READ)
+def describe_tools(user, names: list) -> dict:
+    """
+    The full instructions of the tools you name (a list): what each does, every argument, its accepted values.
+
+    Your tool list is an INDEX. Call this before the first use of a tool whose line is cut (« … ») or whose
+    argument values are not obvious — name every tool you will need in ONE call.
+
+    Args:
+        names: tool names, copied from the index.
+
+    Returns:
+        {"tools": {name: {"description", "args", "details"}}} ; `unknown` lists names that are not tools
+        you can call, with the closest ones ; `not_shown`, those to ask for in a second call.
+    """
+    return tool_instructions(user, names)
 
 
 @tool_effect(READ)
@@ -8198,7 +8218,8 @@ def list_languages(user, query: str = '', code: str = '') -> dict:
     """
     List the languages WAMA serves: for each, the models that declare it (by task), the app settings
     that offer it (their processes' included), whether an account may choose it, and the translation
-    pairs the FLORES+ bench has scored (a language an app offers with no scored pair is `to_measure`).
+    pairs the translation bench has scored (a language an app offers with no scored pair is
+    `to_measure`). Only the models this account can see are named.
 
     Call it to answer "which models handle Polish?", "which apps offer Japanese?", "is the en-ko
     translation measured?" — before guessing. The page of the same list is `page`.
@@ -8215,7 +8236,7 @@ def list_languages(user, query: str = '', code: str = '') -> dict:
         return refusal
     from django.urls import reverse
     from wama.common.catalog.languages import entries
-    found = entries()
+    found = entries(user)                 # the models this account sees, never another's private one
     page = reverse('common:languages_catalog')
     if code:
         wanted = str(code).strip().lower()
@@ -9845,6 +9866,7 @@ TOOL_REGISTRY = {
     # Compétences spécialisées de l'assistant (ROADMAP §19.7) — LECTURE SEULE, transverse.
     # C'est l'assistant qui décide d'en charger une, jamais la surface qui l'appelle.
     'charger_competence': charger_competence,
+    'describe_tools': describe_tools,
     # Investigation web (WAMA_LLM.md §Investigation web) — LECTURE SEULE, transverse ;
     # sortie réseau gardée (url_guard, redirections comprises) et PLAFONNÉE (octets +
     # caractères) ; refus des non-identifiés écrit DANS les corps (cf. leur commentaire).
@@ -10097,6 +10119,7 @@ TOOL_APP_OVERRIDE = {
     # Transverse et LECTURE SEULE : charger une posture ne donne accès à rien. Le contexte
     # de laboratoire qu'il rend est scopé par `recall()` (`scoped_visible_q`).
     'charger_competence':  None,
+    'describe_tools':      None,
     # Studio : list/run/status (le run FUSIONNE add+start — un run = création + dispatch),
     # gardés par l'app `studio` comme la navigation.
     'list_studio_pipelines': 'studio',
@@ -11532,17 +11555,19 @@ def tool_descriptions():
     Exhaustive par construction (elle itère `TOOL_REGISTRY`), là où le dict manuel qu'elle
     remplace pouvait en oublier — et en oubliait trois.
     """
-    out = {}
-    for name, fn in TOOL_REGISTRY.items():
-        index = {p['name']: p for p in tool_param_schema(name)}
-        noms, params = _tool_arg_names(fn, index)
-        arrivals = arrival_arguments(name)
-        out[name] = {
-            'description': _tool_sentence(name, fn),
-            'args': {n: _arg_text(index.get(n), params.get(n))
-                        + (f' {ARRIVAL_NOTE}' if n in arrivals else '') for n in noms},
-        }
-    return out
+    return {name: _tool_description(name, fn) for name, fn in TOOL_REGISTRY.items()}
+
+
+def _tool_description(name: str, fn) -> dict:
+    """Celle d'UN outil : `{'description', 'args': {nom: texte}}`."""
+    index = {p['name']: p for p in tool_param_schema(name)}
+    noms, params = _tool_arg_names(fn, index)
+    arrivals = arrival_arguments(name)
+    return {
+        'description': _tool_sentence(name, fn),
+        'args': {n: _arg_text(index.get(n), params.get(n))
+                    + (f' {ARRIVAL_NOTE}' if n in arrivals else '') for n in noms},
+    }
 
 
 def _tool_arg_names(fn, index) -> tuple:
@@ -12132,6 +12157,11 @@ def execute_tool(tool_name: str, args: dict, user, *, model_call: bool = False) 
     """
     fn = TOOL_REGISTRY.get(tool_name)
     if fn is None:
+        if model_call:
+            # Les plus proches, pas les deux cent soixante noms : le modèle a l'index sous les yeux.
+            near = _closest_names(tool_name, callable_tools(user))
+            return {'error': f"Outil inconnu : '{tool_name}'."
+                             + (f" Les plus proches : {', '.join(near)}." if near else '')}
         available = ', '.join(TOOL_REGISTRY.keys())
         return {'error': f"Outil inconnu : '{tool_name}'. Disponibles : {available}"}
 
@@ -12161,7 +12191,8 @@ def execute_tool(tool_name: str, args: dict, user, *, model_call: bool = False) 
         if ignored:
             logger.info(f"[tool_api] {tool_name} : arguments hors signature ignorés : {ignored}")
             if model_call and _changes_something(tool_name):
-                return _ignored_arguments_answer(tool_name, ignored, refused=True)
+                return _with_instructions(_ignored_arguments_answer(tool_name, ignored, refused=True),
+                                          tool_name)
         # La PORTE du schéma, au point d'exécution UNIQUE (`param_schema.schema_refusals`, la
         # même que le Studio et l'exécution d'une fonction, 2026-10-12) : un choix hors liste
         # (les selects des 43 outils, sans validation recopiée par app — les listes en dur
@@ -12176,8 +12207,9 @@ def execute_tool(tool_name: str, args: dict, user, *, model_call: bool = False) 
             from wama.common.utils.param_schema import describe_refusals, schema_refusals
             refusals = schema_refusals(schema, args or {})
             if refusals:
-                return {'error': f"Valeur hors schéma pour '{tool_name}' : "
-                                 f"{describe_refusals(refusals)}"}
+                refused = {'error': f"Valeur hors schéma pour '{tool_name}' : "
+                                    f"{describe_refusals(refusals)}"}
+                return _with_instructions(refused, tool_name) if model_call else refused
         # `user` n'est passé que si l'outil le déclare — remplace le cas spécial
         # `if tool_name == 'sam3_examples'` codé en dur : la signature le dit déjà.
         sig = _tool_signature(fn)
@@ -12188,7 +12220,8 @@ def execute_tool(tool_name: str, args: dict, user, *, model_call: bool = False) 
             result = {**result, **_ignored_arguments_answer(tool_name, ignored)}
         return _local_times(result) if model_call else result
     except TypeError as e:
-        return {'error': f"Mauvais arguments pour '{tool_name}' : {e}"}
+        wrong = {'error': f"Mauvais arguments pour '{tool_name}' : {e}"}
+        return _with_instructions(wrong, tool_name) if model_call else wrong
     except Exception as e:
         logger.error(f'[tool_api] execute_tool({tool_name}) error: {e}', exc_info=True)
         return {'error': str(e)}
@@ -12598,11 +12631,12 @@ def build_tools_list(names=None) -> str:
     if _TOOLS_LIST_CACHE.get('signature') != signature:
         # Ordre alphabétique systématique (convention WAMA : applications listées par ordre
         # alphabétique) — l'ordre de définition reflétait l'ordre d'implémentation, sans logique.
-        lines = {}
+        lines, index = {}, {}
         for name, meta in sorted(tool_descriptions().items()):
             args = ', '.join((meta.get('args') or {}).keys())
             lines[name] = f"- {name}({args}): {meta.get('description', '')}"
-        _TOOLS_LIST_CACHE.update(signature=signature, lines=lines,
+            index[name] = index_line(name, meta.get('args'), meta.get('description', ''))
+        _TOOLS_LIST_CACHE.update(signature=signature, lines=lines, index=index,
                                  text='\n'.join(['Available tools:', *lines.values()]))
     if names is None:
         return _TOOLS_LIST_CACHE['text']
@@ -12612,3 +12646,109 @@ def build_tools_list(names=None) -> str:
 
 #: Mémoire de `build_tools_list` — par processus, invalidée par un changement du registre.
 _TOOLS_LIST_CACHE: dict = {}
+
+
+# ── L'INDEX des outils, et leur mode d'emploi À LA DEMANDE (2026-12-25, demande de Fabien) ──────
+# Le modèle recevait à chaque appel la liste complète (93 000 caractères, 259 outils) et, pour les modèles
+# déclarés `native_tools`, la même une seconde fois en schémas (262 000) : la fenêtre de gemma-4-31b
+# (131 072 jetons) débordait, et ILaaS rendait des réponses vides. Il reçoit désormais ce qui lui dit
+# qu'un outil EXISTE ; `describe_tools` lui donne comment s'en servir, pour ceux qu'il va employer.
+# Comparaison sur ses tours réels : `docs/construction/ia/WAMA_HARNESS.md §9`, B2.
+
+#: Longueur d'une phrase d'index, et nombre d'arguments qu'elle nomme.
+INDEX_SENTENCE_CHARS = 110
+INDEX_ARGS = 8
+#: Le nom de l'outil qui rend le mode d'emploi.
+DESCRIBE_TOOL = 'describe_tools'
+#: Budget d'une réponse de `describe_tools` — sous la borne d'un résultat d'outil
+#: (`assistant_engine.TOOL_RESULT_CHARS`), qui la couperait au milieu d'une fiche.
+INSTRUCTIONS_CHARS = 20_000
+#: Part gardée du détail d'une docstring (six outils sur dix en ont un ; le plus long fait 6 200).
+INSTRUCTION_DETAILS_CHARS = 3_000
+
+TOOLS_INDEX_RULE = (
+    "The list below is an INDEX: one line per tool — its name, its arguments, what it does in short. "
+    "Before the first use of a tool whose line ends or whose arguments end with « … », or when an "
+    'argument\'s values are not obvious, call {"tool": "describe_tools", "args": {"names": ["<tool>", …]}} '
+    "— name every tool you will need in ONE call — then call the tool itself.\n")
+
+
+def index_line(name: str, args, description: str, mark: str = '') -> str:
+    """La ligne d'index d'UN outil — la même forme pour ceux de WAMA, ceux de la surface de
+    développement et ceux d'un programme externe. « … » dit qu'il y a davantage à lire."""
+    args = list(args or [])
+    shown = ', '.join(args[:INDEX_ARGS]) + (', …' if len(args) > INDEX_ARGS else '')
+    whole = ' '.join((description or '').split())
+    sentence = re.split(r'(?<=[.!?])\s| — ', whole)[0]
+    if len(sentence) > INDEX_SENTENCE_CHARS:
+        sentence = sentence[:INDEX_SENTENCE_CHARS].rsplit(' ', 1)[0]
+    more = '' if sentence == whole else ' …'
+    return f"- {name}({shown}){mark}: {sentence}{more}"
+
+
+def build_tools_index(names=None) -> str:
+    """Le pendant COURT de `build_tools_list` : l'existence de chaque outil, une ligne chacun."""
+    build_tools_list()                                   # construit ou rafraîchit la mémoire commune
+    lines = _TOOLS_LIST_CACHE['index']
+    return '\n'.join(['Available tools:', *(lines[n] for n in (lines if names is None else sorted(names))
+                                            if n in lines)])
+
+
+def callable_tools(user) -> list:
+    """Les outils du registre que ce compte peut appeler, par ordre alphabétique."""
+    from wama.accounts.permissions import accessible_tools
+    return list(accessible_tools(user, sorted(TOOL_REGISTRY)))
+
+
+def _closest_names(name: str, names) -> list:
+    import difflib
+    return difflib.get_close_matches(str(name), list(names), n=4, cutoff=0.5)
+
+
+def _instructions_of(name: str) -> dict:
+    """Le mode d'emploi d'un outil du registre : ce que `tool_descriptions` en dérive, et le détail
+    que sa docstring écrit au-delà du premier paragraphe."""
+    import inspect
+    fn = TOOL_REGISTRY[name]
+    sheet = _tool_description(name, fn)
+    details = (inspect.getdoc(fn) or '').strip().partition('\n\n')[2].strip()
+    if details:
+        sheet['details'] = details[:INSTRUCTION_DETAILS_CHARS] + (
+            '…' if len(details) > INSTRUCTION_DETAILS_CHARS else '')
+    return sheet
+
+
+def tool_instructions(user, names, relayed=(), allowed=None) -> dict:
+    """Les modes d'emploi demandés par `describe_tools`. `relayed` : les outils que le tour relaie
+    (développement, programme externe), hors du registre ; `allowed` : les seuls permis à un tour
+    borné. Un outil inaccessible au compte est « inconnu », comme dans la liste qu'il a reçue."""
+    if isinstance(names, str):
+        names = re.split(r'[\s,]+', names.strip('[] '))
+    names = list(dict.fromkeys(str(n).strip('"\' ') for n in (names or []) if n))
+    others = {t['name']: t for t in relayed}
+    callable_names = [n for n in callable_tools(user) if allowed is None or n in allowed]
+    known = set(callable_names) | set(others)
+    answer, spent = {'tools': {}}, 0
+    for name in names:
+        if name not in known:
+            answer.setdefault('unknown', {})[name] = _closest_names(name, sorted(known))
+            continue
+        tool = others.get(name)
+        sheet = (_instructions_of(name) if tool is None else
+                 {'description': tool.get('details') or tool.get('description') or '',
+                  'args': (tool.get('schema') or {}).get('properties') or list(tool.get('args') or [])})
+        size = len(json.dumps(sheet, ensure_ascii=False, default=str))
+        if answer['tools'] and spent + size > INSTRUCTIONS_CHARS:
+            answer.setdefault('not_shown', []).append(name)
+            continue
+        answer['tools'][name] = sheet
+        spent += size
+    if not names:
+        answer['error'] = "`names` : la liste des outils dont tu veux le mode d'emploi."
+    return answer
+
+
+def _with_instructions(refusal: dict, tool_name: str) -> dict:
+    """Un appel mal formé reçoit le mode d'emploi de l'outil AVEC son refus : le modèle corrige au
+    tour suivant, sans dépenser une requête à le demander (certains services comptent les requêtes)."""
+    return {**refusal, 'instructions': _instructions_of(tool_name)}

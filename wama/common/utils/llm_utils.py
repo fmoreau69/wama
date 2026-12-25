@@ -761,11 +761,24 @@ def note_provider_failure(provider: str, exc, wait_s: float, scope, model: str =
             source_quota.note_saturation(provider, scope=source_quota.ALL_KEYS, seconds=seconds,
                                          reason=reason, model=model if reach == 'model' else '')
             return
-        scope = _scope_of(scope)
-        source_quota.note_saturation(provider, scope=scope, seconds=seconds, reason=reason)
-        source_quota.learn_from_refusal(provider, scope, model, retry_after_s=_retry_after_asked(exc))
+        source_quota.note_refusal(provider, _scope_of(scope), model, wait_s=seconds, reason=reason,
+                                  retry_after_s=_retry_after_asked(exc), headers=_headers_of(exc))
     except Exception:
         logger.debug('[llm_utils] note de saturation impossible (%s)', provider, exc_info=True)
+
+
+def _headers_of(answer) -> dict:
+    """Les en-têtes du fournisseur, sur une réponse LiteLLM (`_response_headers`) ou sur l'échec qu'il
+    lève (`litellm_response_headers`, sinon ceux de sa réponse) ; {} quand rien ne les porte."""
+    for found in (getattr(answer, '_response_headers', None),
+                  getattr(answer, 'litellm_response_headers', None),
+                  getattr(getattr(answer, 'response', None), 'headers', None)):
+        try:
+            if found:
+                return dict(found)
+        except (TypeError, ValueError):
+            continue
+    return {}
 
 
 def _retry_after_asked(exc) -> float:
@@ -782,10 +795,12 @@ def _record_served(provider: str, scope, model: str, response=None) -> None:
     """Compte UN appel servi par le fournisseur (et ses jetons quand la réponse les dit) — le
     compte commun des services externes (`source_quota`, étape 3)."""
     try:
-        from wama.common.services.source_quota import record
+        from wama.common.services.source_quota import learn_announced, record
         usage = getattr(response, 'usage', None)
-        record(provider, _scope_of(scope), model or '',
+        scope = _scope_of(scope)
+        record(provider, scope, model or '',
                tokens=int(getattr(usage, 'total_tokens', 0) or 0))
+        learn_announced(provider, scope, model or '', _headers_of(response))
     except Exception:
         logger.debug('[llm_utils] appel non compté (%s)', provider, exc_info=True)
 
@@ -998,14 +1013,22 @@ def llm_chat(
     wait_s = declared.rate_limit_wait_s or RATE_LIMIT_WAIT_S
     retries = None if rate_limit_wait else 0
 
+    # Un travail de FOND (banc) laisse aux échanges la dernière part du plafond de cette clé : il
+    # attend la minute suivante, ou s'arrête là pour le jour — dit comme une limite de débit, que
+    # l'appelant reconnaît (`network_retry.transient_text_reason`).
+    from wama.common.services.source_quota import background_room
+    if not background_room(provider, saturation_scope, model):
+        return None, (f"{declared.label or provider} ({model}) {PROVIDER_RATE_LIMITED_TEXT} — le reste "
+                      f"du jour est laissé aux échanges")
+
     try:
         if on_delta is not None:
             # FLUX (2026-10-04) : le fournisseur rend son premier texte en ~0,5 s et sa fin en
             # 1 à 2 s (mesuré sur Albert) — sans flux, l'écran et la voix attendaient la fin.
             pieces = []
             calls: dict = {}                 # appel d'outil reçu par morceaux, par `index`
-            finish = None
-            for chunk in _completion(litellm, wait_s, retries, stream=True, **kwargs):
+            finish, stream = None, _completion(litellm, wait_s, retries, stream=True, **kwargs)
+            for chunk in stream:
                 choices = getattr(chunk, 'choices', None) or []
                 delta = getattr(choices[0], 'delta', None) if choices else None
                 finish = (getattr(choices[0], 'finish_reason', None) if choices else None) or finish
@@ -1018,11 +1041,24 @@ def llm_chat(
                     fn = getattr(part, 'function', None)
                     slot[0] += getattr(fn, 'name', None) or ''
                     slot[1] += getattr(fn, 'arguments', None) or ''
-            _record_served(provider, saturation_scope, model)
+            _record_served(provider, saturation_scope, model, stream)
             _note_finish(outcome, finish)
             if calls:
                 return tool_call_text(*calls[min(calls)]), None
             text = ''.join(pieces)
+            if not text.strip() and finish is None:
+                # Un flux clos sans texte NI fin n'est pas une réponse vide (2026-12-25, fils 79 et 52 :
+                # onze « Le modèle n'a rédigé aucune réponse » en un soir) : ILaaS refuse une
+                # conversation trop longue par un HTTP 200 dont le corps est l'erreur, que le flux ne
+                # sait pas lire. Redemandé UNE fois hors flux, le même refus est levé, et se dit.
+                again = _completion(litellm, wait_s, retries, **kwargs)
+                message = again.choices[0].message
+                for call in _listed(getattr(message, 'tool_calls', None))[:1]:
+                    return tool_call_text(call.function.name, call.function.arguments), None
+                text = message.content or ''
+                _note_finish(outcome, getattr(again.choices[0], 'finish_reason', None))
+                if text.strip():
+                    on_delta(text)
             if not text.strip():
                 return None, EMPTY_RESPONSE_ERROR
             return text.strip(), None

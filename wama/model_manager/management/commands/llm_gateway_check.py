@@ -318,6 +318,7 @@ class Command(BaseCommand):
     def _native_tools(self, options):
         from wama.common import external_sources
         from wama.common.services.assistant_engine import native_tool_list
+        from wama.tool_api import TOOLS_INDEX_RULE, build_tools_index, callable_tools
         from wama.common.utils.llm_utils import chat_with_source, default_cloud_model
         from wama.model_manager.services.cloud_models import CloudAccessRefused
 
@@ -333,7 +334,7 @@ class Command(BaseCommand):
         specs = native_tool_list(user)
         from wama.common.services.assistant_engine import _accepts_native_tools
         declared = _accepts_native_tools(source, model)
-        self.stdout.write(f"Outils déclarés nativement : {len(specs)} (ceux du serveur MCP pour "
+        self.stdout.write(f"Outils déclarés nativement : {len(specs)} (ceux que l'assistant annonce à "
                           f"{user.username}) → {provider} / {model} — "
                           f"{'déjà' if declared else 'pas encore'} déclaré `native_tools`.")
         # Le second temps, comme la boucle de l'assistant le joue (`assistant_engine`, après
@@ -355,7 +356,9 @@ class Command(BaseCommand):
                 raise CommandError(f"Refusé par le profil de {user.username} : {refused}")
 
         for attempt in range(1, repeat + 1):
-            messages = [{'role': 'user', 'content': PROBE_PROMPT.format(tool=PROBE_TOOL)}]
+            # L'index accompagne les noms déclarés, comme dans un tour de l'assistant.
+            messages = [{'role': 'system', 'content': TOOLS_INDEX_RULE + build_tools_index(callable_tools(user))},
+                        {'role': 'user', 'content': PROBE_PROMPT.format(tool=PROBE_TOOL)}]
             text, err = ask(messages)
             outcome = probe_outcome(text, err)
             named += outcome[0] == 'named'

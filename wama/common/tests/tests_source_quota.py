@@ -115,6 +115,76 @@ class LearnedCeilingTest(QuotaTestCase):
         self.assertEqual('', q.exhausted('albert', 'user:1', 'chat', T0))
 
 
+def _announce(unit, limit, left, reset):
+    return {f'x-ratelimit-limit-{unit}': str(limit), f'x-ratelimit-remaining-{unit}': str(left),
+            f'x-ratelimit-reset-{unit}': reset}
+
+
+class AnnouncedLimitsTest(QuotaTestCase):
+    """2026-12-25: a bench had used the 1 000 daily requests of gpt-oss at Albert, and the note closed the
+    WHOLE source to the assistant while gemma and deepseek answered in 0.4 s. Headers read that day."""
+
+    DAY_USED_UP = {**_announce('requests', 1000, 0, '1h27m22s'), **_announce('tokens', 128000, 128000, '1m0s')}
+
+    def _refuse(self, source='albert', model='gpt-oss', headers=None):
+        q.note_refusal(source, 'user:1', model, wait_s=60, reason='limite de débit', headers=headers)
+
+    def test_a_refusal_leaves_the_other_models_of_the_source_open(self):
+        self._refuse()
+        out = q.unavailable_keys(['albert:gpt-oss', 'albert:gemma'], lambda source: 'user:1')
+        self.assertEqual({'albert:gpt-oss': 'limite de débit'}, out)
+
+    def test_a_counter_shared_by_the_models_closes_the_source(self):
+        """Counter-test: the free models of OpenRouter are one counter."""
+        self._refuse('openrouter', 'v/a:free')
+        self.assertEqual({'openrouter': 'limite de débit'}, q.saturated_sources({'openrouter': 'user:1'}))
+
+    def test_the_announced_ceiling_is_kept_and_the_most_used_limit_is_read_first(self):
+        self.assertEqual((q.REQUESTS, 1000, 0, 5242.0), q.announced_limits(self.DAY_USED_UP)[0])
+        self._refuse(headers=self.DAY_USED_UP)
+        self.assertIn((1000, q.DAY, q.REQUESTS),
+                      [(l.count, l.window_s, l.unit) for l in q._learned('albert', 'user:1', 'gpt-oss')])
+        self.assertEqual([], q.announced_limits({'content-type': 'x'}))
+
+    def test_the_note_lasts_until_the_announced_reset(self):
+        with mock.patch.object(q, 'note_saturation') as note:
+            self._refuse(headers=self.DAY_USED_UP)
+        self.assertEqual(5242.0, note.call_args.kwargs['seconds'])
+
+    def test_a_served_answer_teaches_the_token_ceiling_too(self):
+        """128 000 tokens a minute for gemma: a single turn of the former 113 000-token prompt filled it."""
+        q.learn_announced('albert', 'user:1', 'gemma', _announce('tokens', 128000, 9000, '40s'))
+        q.record('albert', 'user:1', 'gemma', tokens=120000, now=T0)
+        self.assertEqual('', q.exhausted('albert', 'user:1', 'gemma', T0))
+        q.record('albert', 'user:1', 'gemma', tokens=9000, now=T0)
+        self.assertEqual(q.QUOTA_REACHED, q.exhausted('albert', 'user:1', 'gemma', T0))
+
+
+class BackgroundLeavesRoomTest(QuotaTestCase):
+    """A bench uses the key of the account that launches it: its assistant's."""
+
+    def _room(self, served, window, clock):
+        reset = '1h0m0s' if window == q.DAY else '30s'
+        q.learn_announced('albert', 'user:1', 'm', _announce('requests', 10, 1, reset))
+        for _ in range(served):
+            q.record('albert', 'user:1', 'm', now=clock.now)
+        with q.in_background():
+            return q.background_room('albert', 'user:1', 'm', sleep=clock.sleep, clock=clock)
+
+    def test_the_last_share_of_the_day_is_left_to_the_exchanges(self):
+        self.assertTrue(self._room(7, q.DAY, _Clock(T0)))
+        clock = _Clock(T0)
+        self.assertFalse(self._room(1, q.DAY, clock))
+        self.assertEqual([], clock.slept, 'hours are not waited for')
+        # Counter-test: an exchange is never held.
+        self.assertTrue(q.background_room('albert', 'user:1', 'm', clock=clock))
+
+    def test_a_full_minute_is_waited_for(self):
+        clock = _Clock(T0)
+        self.assertTrue(self._room(8, q.MINUTE, clock))
+        self.assertTrue(clock.slept)
+
+
 class UnavailableKeysTest(QuotaTestCase):
 
     def test_the_draw_leaves_out_a_noted_source_and_a_used_up_model(self):
@@ -194,9 +264,11 @@ class AlbertTranscriptionCountsTest(QuotaTestCase):
 
     def test_a_refusal_is_noted_for_the_key(self):
         self._post(429)
-        self.assertEqual('limite de débit', q.saturated_sources({'albert': 'user:3'}).get('albert'))
+        keys = ['albert:whisper', 'albert:chat']
+        # The refused MODEL (2026-12-25): the assistant's chat stays open while a batch transcribes.
+        self.assertEqual({'albert:whisper': 'limite de débit'}, q.saturated_models(keys, {'albert': 'user:3'}))
         # Counter-test: another key is not concerned.
-        self.assertEqual({}, q.saturated_sources({'albert': 'user:4'}))
+        self.assertEqual({}, q.saturated_models(keys, {'albert': 'user:4'}))
 
 
 class _Clock:

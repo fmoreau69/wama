@@ -499,6 +499,11 @@ class ExternalSource:
     #: --model <id> --tools --user <compte> --repeat 3` (la liste même que l'assistant envoie, la clé
     #: et le profil du compte) — elle rejoue le cas deepseek (muet) et gpt-oss (nommé).
     native_tools: tuple = ()
+    #: …et ceux d'entre eux MESURÉS aussi sûrs par l'index du prompt SEUL, sans rien déclarer (2026-12-25 :
+    #: 18 tours réels rejoués, mêmes choix d'outils) : ils reçoivent un quart de jetons de moins et
+    #: répondent plus vite. Les autres de `native_tools` reçoivent en plus les NOMS déclarés, sans quoi
+    #: gpt-oss perd son appel, deepseek rend vide et mistral-small écrit des arguments faux.
+    tools_from_index: tuple = ()
     #: Fournisseur LLM : l'effort de raisonnement (`reasoning_effort`, protocole OpenAI) qui coupe
     #: le plus la réflexion d'un modèle qui raisonne par défaut — `((identifiant, effort), …)`,
     #: lu par `llm_utils.llm_chat` quand l'appelant demande `think=False` (une sortie JSON, que la
@@ -745,12 +750,16 @@ SOURCES: tuple[ExternalSource, ...] = (
         # deepseek y rendait des réponses vides au concile (2026-12-12). `ministral-3-8b-instruct-
         # 2512` : 2/3 (une réponse inventée sans appel) — la liste du prompt reste la sienne.
         native_tools=('gpt-oss-120b', 'deepseek-v4-flash-0731', 'gemma-4-31b-it'),
+        tools_from_index=('gemma-4-31b-it',),
         # gpt-oss raisonne toujours ; « low » est son plus bas (« minimal » : HTTP 400, « Input
         # should be 'low', 'medium' or 'high' ») — 539 → 398 caractères de réflexion sur un
         # problème d'horaires, mesuré le 2026-11-02.
         lowest_reasoning_effort=(('gpt-oss-120b', 'low'),),
-        # 10 requêtes par minute et par clé, sans `Retry-After` : une fenêtre ENTIÈRE (mesuré le
-        # 2026-10-10 — trois essais à 20 s d'écart tous refusés).
+        # L'attente quand le refus ne dit rien : une fenêtre ENTIÈRE (mesuré le 2026-10-10 — trois
+        # essais à 20 s d'écart tous refusés). Depuis, Albert ANNONCE ses limites dans ses en-têtes, PAR
+        # MODÈLE, en requêtes et en jetons (mesuré le 2026-12-25 : gpt-oss 10/min et 1 000/jour, gemma
+        # 25/min et 128 000 jetons/min, deepseek 50/min et 246 000) : `source_quota.announced_limits` les
+        # lit, rien ne se recopie ici.
         rate_limit_wait_s=60.0,
         doc='docs/construction/ia/WAMA_LLM.md'),
     # 2026-10-07 : ILaaS, fédération d'inférence de l'ESR (MESRE, CINES ; datacenters labellisés
@@ -788,6 +797,7 @@ SOURCES: tuple[ExternalSource, ...] = (
         # `qwen-3.6-35b-instruct` RETIRÉ de la déclaration : ILaaS ne le sert plus (absent de sa
         # liste ce jour-là).
         native_tools=('gemma-4-31b', 'llama-3.1-8b', 'mistral-small-4-119b', 'qwen-3.8-27b'),
+        tools_from_index=('gemma-4-31b', 'qwen-3.8-27b'),
         # qwen-3.8 raisonne par défaut (« xhigh ») ; « low » ne réduit RIEN (372 jetons de
         # réflexion contre 316 sans effort, 507 contre 361 le 2026-10-31), « none » la coupe
         # (0 jeton, 0,8 s contre 1,8 s) — accepté bien que son message d'erreur ne cite que

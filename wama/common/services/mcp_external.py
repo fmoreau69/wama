@@ -74,6 +74,8 @@ LIST_CACHE_S = 3600
 FAILURE_CACHE_S = 60
 #: Longueur gardée d'une description écrite par le serveur : elle entre au prompt de chaque tour.
 DESCRIPTION_CHARS = 300
+#: …et celle que rend `describe_tools`, à la demande.
+DETAILS_CHARS = 3_000
 #: Images regardées par appel, au plus.
 MAX_PICTURES = 2
 #: Ce qu'on demande au modèle de vision local, quand celui du tour ne voit pas l'image. Il ne connaît pas
@@ -292,6 +294,8 @@ def _described(source: str, binding: str, tool) -> dict:
     return {
         'name': tool_name(source, tool.name), 'remote_name': tool.name, 'source': source,
         'description': text if len(text) <= DESCRIPTION_CHARS else text[:DESCRIPTION_CHARS] + '…',
+        # Le texte au-delà de la description courte : rendu par `describe_tools`, à la demande.
+        'details': text[:DETAILS_CHARS],
         'args': list((schema.get('properties') or {}).keys()), 'schema': schema,
         #: Ce que le SERVEUR dit de l'outil : 'read', 'write', ou '' s'il n'en dit rien.
         'says': '' if hint is None else 'read' if hint else 'write',
@@ -383,8 +387,9 @@ def tools_for(user) -> tuple:
 
 
 def tools_block(tools: list, down: list = ()) -> str:
-    """Le bloc du prompt, même forme que `tool_api.build_tools_list`."""
+    """Le bloc du prompt, même ligne d'index que les outils de WAMA (`tool_api.index_line`)."""
     from wama.common.utils.assistant_skills import program_announcement
+    from wama.tool_api import index_line
     lines = []
     if tools:
         lines = ['', "External programs (MCP servers written by third parties, on the host machine). "
@@ -397,8 +402,8 @@ def tools_block(tools: list, down: list = ()) -> str:
                      "at once, without asking the user. Keep code plain (no aliases of the program's "
                      "modules, no private names, no getattr, no **kwargs), call the tool without announcing "
                      "or asking first, and look before you change."]
-        lines += [f"- {t['name']}({', '.join(t['args'])}){'' if t['read_only'] else ' [asks]'}: "
-                  f"{t['description']}" for t in tools]
+        lines += [index_line(t['name'], t['args'], t['description'], '' if t['read_only'] else ' [asks]')
+                  for t in tools]
         announced = {t['source'] for t in tools}
         lines += [f"About {s.label}: {s.mcp_note}." for s in servers() if s.key in announced and s.mcp_note]
         lines += [line for s in servers() if s.key in announced

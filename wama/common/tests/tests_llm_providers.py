@@ -458,18 +458,20 @@ class ProviderSaturationNoteTest(SimpleTestCase):
                                         **kwargs)
         return result, sleep
 
-    def _noted(self, scope):
-        from wama.common.services.source_quota import saturated_sources
-        return saturated_sources({'albert': scope}).get('albert', '')
+    def _noted(self, scope, model=False):
+        from wama.common.services.source_quota import saturated_models, saturated_sources
+        return (saturated_sources({'albert': scope}).get('albert', '')
+                or (saturated_models(['albert:m'], {'albert': scope}).get('albert:m', '') if model else ''))
 
     def test_a_rate_limit_without_waiting_fails_at_once_and_notes_the_key(self):
         (text, _error), sleep = self._fail(self.RateLimitError(), rate_limit_wait=False,
                                            saturation_scope='user:7')
         self.assertIsNone(text)
         sleep.assert_not_called()
-        self.assertEqual(llm_utils.RATE_LIMITED, self._noted('user:7'))
+        self.assertEqual(llm_utils.RATE_LIMITED, self._noted('user:7', model=True))
+        self.assertEqual('', self._noted('user:7'), 'the other models of the source stay open (2026-12-25)')
         # The limit belongs to THAT key: another key is not concerned.
-        self.assertEqual('', self._noted('instance'))
+        self.assertEqual('', self._noted('instance', model=True))
 
     def test_a_served_call_is_counted_for_the_key_that_made_it(self):
         """2026-10-14 (ROADMAP §8d step 3): the scope is computed on success too — it is the one
@@ -484,7 +486,7 @@ class ProviderSaturationNoteTest(SimpleTestCase):
         self.assertEqual(0, source_quota.used('albert', 'instance', 'm:m', source_quota.REQUESTS,
                                               source_quota.MINUTE))
         self._fail(self.RateLimitError(), rate_limit_wait=False, saturation_scope=scope)
-        self.assertEqual(llm_utils.RATE_LIMITED, self._noted('user:8'))
+        self.assertEqual(llm_utils.RATE_LIMITED, self._noted('user:8', model=True))
 
     def test_a_rate_limit_teaches_the_ceiling_of_that_key_for_that_model(self):
         """The refusal turns what was served into the ceiling: once the note is gone, the count
@@ -499,6 +501,38 @@ class ProviderSaturationNoteTest(SimpleTestCase):
         self.assertEqual(source_quota.QUOTA_REACHED, source_quota.exhausted('albert', 'user:5', 'm'))
         # Counter-test: another model of the same key is not concerned.
         self.assertEqual('', source_quota.exhausted('albert', 'user:5', 'other'))
+
+    def _stream(self, *answers):
+        """`llm_chat` streaming, each call of LiteLLM giving the next of `answers`."""
+        answers, told = list(answers), []
+
+        def completion(**kwargs):
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        with patch.dict(sys.modules, {'litellm': MagicMock(completion=completion)}):
+            result = llm_utils.llm_chat(MESSAGES, provider='ilaas', model='m', api_key='k',
+                                        on_delta=told.append)
+        return result, told, answers
+
+    def test_a_stream_closed_without_a_word_nor_an_end_is_asked_again_without_streaming(self):
+        """2026-12-25, threads 79 and 52: ILaaS refuses a conversation too long by an HTTP 200 whose body
+        is the error; the stream read nothing, and WAMA said « le modèle n'a rédigé aucune réponse »."""
+        too_long = type('BadRequestError', (Exception,), {'status_code': 400})(
+            "This model's maximum context length is 131072 tokens")
+        (text, error), _, _ = self._stream(iter(()), too_long)
+        self.assertIsNone(text)
+        self.assertIn('maximum context length', error)
+        served = MagicMock(choices=[MagicMock(message=MagicMock(content='Bonjour', tool_calls=None),
+                                              finish_reason='stop')])
+        (text, _), told, _ = self._stream(iter(()), served)
+        self.assertEqual(('Bonjour', ['Bonjour']), (text, told))
+        # Counter-test: a stream that ENDS empty is the model's answer, not asked again.
+        ended = MagicMock(choices=[MagicMock(delta=MagicMock(content='', tool_calls=None),
+                                             finish_reason='stop')])
+        (_, error), _, left = self._stream(iter((ended,)), served)
+        self.assertEqual((llm_utils.EMPTY_RESPONSE_ERROR, 1), (error, len(left)))
 
     def test_an_outage_is_noted_for_every_key_on_the_model_that_failed(self):
         """2026-12-19 (Fabien: « essayer jusqu'à retrouver un modèle qui tourne »): a provider that

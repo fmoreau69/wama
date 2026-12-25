@@ -67,7 +67,7 @@ class UnboundedTurnTest(TestCase):
         # Tous les outils que CE compte peut exécuter (2026-11-18), sans autre borne.
         from wama.accounts.permissions import accessible_tools
         user = User.objects.get(username__startswith='bounds_')
-        self.assertIn(tool_api.build_tools_list(accessible_tools(user, tool_api.TOOL_REGISTRY)), _system(seen))
+        self.assertIn(tool_api.build_tools_index(accessible_tools(user, tool_api.TOOL_REGISTRY)), _system(seen))
         self.assertIn('charger_competence', _system(seen))
 
     def test_the_whole_development_relay_is_offered_only_to_an_unbounded_turn(self):
@@ -129,6 +129,75 @@ class AllowedToolsTest(TestCase):
                  for s in assistant_engine.native_tool_list(user, names={'search_docs'})}
         self.assertEqual({'search_docs'}, names)
         self.assertGreater(len(assistant_engine.native_tool_list(user)), 1)
+
+
+class ToolIndexTest(TestCase):
+    """2026-12-25 (Fabien: « fournir seulement ce qui sert au modèle à connaître l'existence de ses
+    outils »): the turn announces an INDEX, `describe_tools` gives the instructions on demand. The full
+    list and its native twin overflowed the window of gemma-4-31b, and ILaaS answered nothing."""
+
+    def test_every_tool_is_announced_once_and_shortly(self):
+        lines = tool_api.build_tools_index().splitlines()[1:]
+        self.assertEqual(sorted(tool_api.TOOL_REGISTRY), sorted(l[2:].split('(')[0] for l in lines))
+        self.assertLess(max(map(len, lines)), 330)
+        self.assertLess(len(tool_api.build_tools_index()), len(tool_api.build_tools_list()) / 2)
+
+    def test_a_line_that_leaves_something_out_says_so(self):
+        cut = tool_api.index_line('t', list('abcdefghij'), 'First sentence. Second one.')
+        self.assertEqual('- t(a, b, c, d, e, f, g, h, …): First sentence. …', cut)
+        self.assertEqual('- t(a) [asks]: Whole.', tool_api.index_line('t', ['a'], 'Whole.', ' [asks]'))
+
+    def test_the_instructions_carry_every_argument_of_the_tool(self):
+        user = User.objects.create(username='index_reader', is_superuser=True)
+        for name in ('add_to_anonymizer', 'import_from_media_bank'):
+            sheet = tool_api.execute_tool('describe_tools', {'names': [name]}, user)['tools'][name]
+            self.assertEqual(tool_api.tool_descriptions()[name]['args'], sheet['args'])
+        self.assertIn('WAMA remembers the rest', sheet['details'], 'what the docstring adds is given too')
+
+    def test_an_unknown_name_gets_the_closest_ones_and_a_relayed_tool_is_described(self):
+        user = User.objects.create(username='index_reader', is_superuser=True)
+        answer = tool_api.tool_instructions(user, 'search_doc, dev_read_output', relayed=DEV_SURFACE)
+        self.assertIn('search_docs', answer['unknown']['search_doc'])
+        self.assertEqual('Lit une proposition.', answer['tools']['dev_read_output']['description'])
+
+    def test_a_bounded_turn_only_reads_the_instructions_of_its_tools(self):
+        user = User.objects.create(username='index_reader', is_superuser=True)
+        answer = tool_api.tool_instructions(user, ['delete_item'], allowed={'search_docs'})
+        self.assertEqual({}, answer['tools'])
+        self.assertEqual([], answer['unknown']['delete_item'])
+
+    def test_too_many_names_are_answered_in_part_and_it_is_said(self):
+        user = User.objects.create(username='index_reader', is_superuser=True)
+        with mock.patch.object(tool_api, 'INSTRUCTIONS_CHARS', 100):
+            answer = tool_api.tool_instructions(user, ['search_docs', 'delete_item'])
+        self.assertEqual((['search_docs'], ['delete_item']), (list(answer['tools']), answer['not_shown']))
+
+    def test_reading_instructions_does_not_use_up_the_actions_of_the_turn(self):
+        _, seen, executed = _turn(['describe_tools', 'search_docs', 'search_docs'], max_iterations=2)
+        self.assertEqual(['search_docs', 'search_docs'], executed)
+        # Counter-test: beyond FREE_LOOKUPS they count, the loop always ends.
+        _, seen, _ = _turn(['describe_tools'] * 50, max_iterations=2)
+        self.assertEqual(2 + assistant_engine.FREE_LOOKUPS + 1, len(seen))
+
+    def test_a_lookup_is_neither_an_action_nor_an_example_served_again(self):
+        steps = [{'tool': 'describe_tools', 'args': {}, 'result': {'tools': {}}},
+                 {'tool': 'search_docs', 'args': {}, 'result': {'ok': 1}}]
+        self.assertEqual(' Actions exécutées : search_docs.', assistant_engine._done_notice(steps))
+        served = assistant_engine._sanitize_history([{'role': 'assistant', 'content': 'x', 'tool_steps': steps}])
+        self.assertNotIn('describe_tools', str(served))
+        self.assertIn('search_docs', str(served))
+
+    def test_a_badly_formed_call_gets_the_instructions_with_its_refusal(self):
+        """One request saved: some services count them."""
+        user = User.objects.create(username='index_reader', is_superuser=True)
+        for args in ({}, {'nope': 1}):
+            refused = tool_api.execute_tool('import_from_media_bank', args, user, model_call=True)
+            self.assertIn('error', refused)
+            self.assertIn('provider_id', refused['instructions']['args'])
+        self.assertNotIn('instructions', tool_api.execute_tool('import_from_media_bank', {}, user))
+        unknown = tool_api.execute_tool('search_doc', {}, user, model_call=True)['error']
+        self.assertIn('search_docs', unknown)
+        self.assertLess(len(unknown), 300)
 
 
 class LoopEndTest(TestCase):

@@ -170,8 +170,8 @@ def dev_surface_unreachable(user) -> bool:
 
 
 def tools_block(tools: list, unreachable: bool = False) -> str:
-    """Bloc de prompt des outils de dev — MÊME forme que `tool_api.build_tools_list`
-    (`- nom(args): description`), précédé de ce qu'un modèle doit savoir de cette surface.
+    """Bloc de prompt des outils de dev — MÊME ligne d'index que ceux de WAMA (`tool_api.index_line`, le
+    mode d'emploi entier par `describe_tools`), précédé de ce qu'un modèle doit savoir de cette surface.
     Sans outils, la ligne qui dit la surface injoignable — jamais un silence pour un développeur."""
     if not tools:
         return f'\n{UNREACHABLE_NOTICE}' if unreachable else ''
@@ -185,8 +185,8 @@ def tools_block(tools: list, unreachable: bool = False) -> str:
         "where a job stands; read proposals with dev_read_output and say what the developer "
         "should check.",
     ]
-    for t in tools:
-        lines.append(f"- {t['name']}({', '.join(t.get('args') or [])}): {t.get('description', '')}")
+    from wama.tool_api import index_line
+    lines += [index_line(t['name'], t.get('args'), t.get('description', '')) for t in tools]
     return '\n'.join(lines)
 
 

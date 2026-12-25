@@ -27,6 +27,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
 
+from wama import tool_api
 from wama.common import external_sources
 from wama.common.services import assistant_engine, mcp_client, mcp_external, mcp_server
 from wama.common.services.ui_smoke_mcp import ProbeMcpServer, served
@@ -932,12 +933,14 @@ class ExternalProgramsTest(TestCase):
         self.connect.assert_not_called()
         self.assertNotIn('External programs', self.seen[0])
 
-    def test_the_native_declaration_carries_the_full_schema(self):
+    def test_the_instructions_carry_the_full_schema(self):
+        """2026-12-25: the native declaration only names the tool; its schema comes with `describe_tools`."""
         tools, _ = mcp_external.tools_for(self.admin)
-        with mock.patch.object(mcp_server, 'tools_for', return_value=[]):
-            specs = {s['function']['name']: s['function']['parameters']
-                     for s in assistant_engine.native_tool_list(self.admin, tools)}
-        self.assertEqual(['code'], specs['mcp_blender_execute_blender_code']['required'])
+        name = 'mcp_blender_execute_blender_code'
+        self.assertIn(name, [s['function']['name'] for s in assistant_engine.native_tool_list(self.admin, tools)])
+        sheet = tool_api.tool_instructions(self.admin, [name], relayed=tools)['tools'][name]
+        self.assertIn('code', sheet['args'])
+        self.assertIn('type', sheet['args']['code'])
 
 
 #: A server in a few lines of standard library: fast to start, and it reports its own environment.

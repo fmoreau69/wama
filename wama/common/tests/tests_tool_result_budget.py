@@ -185,7 +185,9 @@ class WindowRelayTest(TestCase):
 
     def test_a_refusal_for_length_is_relayed_even_when_only_the_tools_overflow(self):
         """2026-12-25, thread 79: the conversation alone fitted, not with the 256 declared tools; ILaaS
-        answered a BARE 400, the thread kept its model and every later turn failed the same way."""
+        answered a BARE 400, the thread kept its model and every later turn failed the same way.
+        Same evening: the declared tools count in the judgement made BEFORE sending, so a known window
+        that cannot hold them is never asked; the refusal is still read when the window is unknown."""
         def turn(refusal, *, drawn=True, window=10 ** 5, tools=10 ** 6):
             asked = []
 
@@ -205,7 +207,7 @@ class WindowRelayTest(TestCase):
         for refusal in ({'bad_request': True}, {'too_long': True}):
             with self.subTest(refusal=refusal):
                 asked, result, wider = turn(refusal)
-                self.assertEqual(['small', 'big'], asked)
+                self.assertEqual(['big'], asked, 'judged before sending')
                 self.assertIn('trop longue pour sa fenêtre', result['model'])
                 self.assertGreater(wider.call_args.args[2], 10 ** 6, 'the tools count in what must hold')
         self.assertEqual(['small', 'big'], turn({'too_long': True}, window=None)[0], 'the provider said it')
@@ -213,7 +215,7 @@ class WindowRelayTest(TestCase):
         for name, asked in (('small enough', turn({'bad_request': True}, tools=10)[0]),
                             ('unknown window', turn({'bad_request': True}, window=None)[0]),
                             ('chosen', turn({'too_long': True}, drawn=False)[0]),
-                            ('other', turn({})[0])):
+                            ('other', turn({}, tools=10)[0])):
             with self.subTest(name=name):
                 self.assertNotIn('big', asked)
 

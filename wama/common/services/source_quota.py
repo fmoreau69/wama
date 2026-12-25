@@ -24,6 +24,14 @@ Trois choses vivent ici, et seulement ici :
      n'est donc jamais bloqué par le compte — jusqu'au jour où il refuse, et alors une seule fois ;
    - le plafond le plus BAS l'emporte.
 
+Un refus de débit vise le MODÈLE appelé (`note_refusal`, 2026-12-25), sauf quand la source déclare un
+compteur PARTAGÉ qui le couvre (les gratuits d'OpenRouter). Mesuré chez Albert ce jour-là : un banc
+avait pris les 1 000 requêtes du jour de `gpt-oss-120b`, et la note fermait la source ENTIÈRE à
+l'assistant pendant que `gemma-4-31b-it` (25/min) et `deepseek` (50/min) répondaient en 0,4 s.
+
+Une MESURE (banc) laisse de la place aux échanges (`in_background`, `background_room`) : elle emploie
+la même clé que l'assistant de celui qui la lance, et ne prend jamais la dernière part d'un plafond.
+
 Portée : la CLÉ, pas l'utilisateur — la sienne s'il l'a posée (`user:<pk>`), sinon la clé
 d'instance (`instance`), partagée par tous ceux qui n'ont pas la leur (ILaaS : tout le labo sur un
 seul quota). Une panne vaut pour toutes les clés (`ALL_KEYS`).
@@ -40,7 +48,11 @@ ici ne lève : sans cache, on perd la mémoire du débit, jamais l'appel.
 from __future__ import annotations
 
 import logging
+import math
+import re
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from wama.common.external_sources import Quota
 
@@ -66,8 +78,13 @@ REQUESTS = 'requests'
 TOKENS = 'tokens'
 #: Un plafond appris se réapprend : la clé peut changer de palier, le service relever sa limite.
 LEARNED_TTL_S = DAY
+#: Un plafond ANNONCÉ par le service (ses en-têtes) est exact : gardé plus longtemps qu'un plafond
+#: déduit, qu'un refus tombé en début de fenêtre peut avoir pris trop bas.
+ANNOUNCED_TTL_S = 7 * DAY
 #: Motif affiché quand le COMPTE (et non un refus) écarte la source.
 QUOTA_REACHED = 'quota atteint'
+#: La part d'un plafond qu'un travail de FOND (un banc) laisse aux échanges.
+KEPT_FOR_EXCHANGES = 0.2
 
 
 # ── Portée et note de saturation ───────────────────────────────────────────────────────────
@@ -152,6 +169,26 @@ def saturation_reason(user, source: str, model: str = '') -> str:
                 if model else ''))
 
 
+def _shares_a_counter(source: str, model: str) -> bool:
+    """La source déclare-t-elle un compteur COMMUN à plusieurs modèles, dont celui-ci ?"""
+    return any(not quota.per_model and quota.applies_to(model) for quota in _declared(source))
+
+
+def note_refusal(source: str, scope: str, model: str = '', *, wait_s: float, reason: str,
+                 retry_after_s: float = 0.0, headers=None) -> None:
+    """Un refus de DÉBIT réel, noté et appris — UNE règle pour le chat et la transcription : la note
+    vise le modèle appelé (la source entière sans modèle nommé, ou quand son compteur est partagé),
+    jusqu'à la remise à zéro que le service annonce, sinon `wait_s`."""
+    announced = announced_limits(headers)
+    if announced:
+        learn_announced(source, scope, model, headers)
+        wait_s = max(wait_s, announced[0][3])
+    else:
+        learn_from_refusal(source, scope, model, retry_after_s=retry_after_s)
+    note_saturation(source, scope=scope, seconds=wait_s,
+                    reason=reason, model='' if _shares_a_counter(source, model) else model)
+
+
 # ── Compte ─────────────────────────────────────────────────────────────────────────────────
 
 def _declared(source: str) -> tuple:
@@ -215,8 +252,47 @@ def used(source: str, scope: str, bucket: str, unit: str, window_s: int, now: fl
 
 # ── Plafonds appris ────────────────────────────────────────────────────────────────────────
 
-def _learned_key(source, scope, model, window_s) -> str:
-    return f'{LEARNED_PREFIX}{source}:{scope}:m:{model or ""}:{window_s}'
+def _learned_key(source, scope, model, window_s, unit=REQUESTS) -> str:
+    return (f'{LEARNED_PREFIX}{source}:{scope}:m:{model or ""}:{window_s}'
+            + ('' if unit == REQUESTS else f':{unit}'))
+
+
+_SPAN = re.compile(r'(\d+(?:\.\d+)?)(ms|h|m|s)')
+_SPAN_S = {'h': 3600.0, 'm': 60.0, 's': 1.0, 'ms': 0.001}
+
+
+def announced_limits(headers) -> list:
+    """Les plafonds que le service ANNONCE dans ses en-têtes (`x-ratelimit-*`, la forme d'OpenAI) —
+    `[(unité, plafond, restant, secondes avant la remise à zéro)]`, le plus ENTAMÉ d'abord : après un
+    refus, c'est lui qui a été heurté. Albert les pose sur chaque réponse, servie ou refusée (mesuré le
+    2026-12-25 ; il n'en posait aucun le 14/10), en requêtes ET en jetons ; ILaaS n'en pose pas."""
+    found = {str(k).lower(): str(v) for k, v in dict(headers or {}).items()}
+    limits = []
+    for unit in (REQUESTS, TOKENS):
+        try:
+            count = int(found[f'x-ratelimit-limit-{unit}'])
+            left = int(found.get(f'x-ratelimit-remaining-{unit}', count))
+        except (KeyError, ValueError):
+            continue
+        spans = _SPAN.findall(found.get(f'x-ratelimit-reset-{unit}', ''))
+        if count > 0 and spans:
+            limits.append((unit, count, left, sum(float(n) * _SPAN_S[u] for n, u in spans)))
+    return sorted(limits, key=lambda limit: limit[2] / limit[1])
+
+
+def learn_announced(source: str, scope: str, model: str, headers) -> bool:
+    """Retient les plafonds qu'une réponse, servie ou refusée, annonce : le tirage écarte alors le
+    modèle AVANT le refus. Une remise à zéro dans plus d'une minute dit un plafond du JOUR. Rend
+    Faux sans annonce."""
+    from django.core.cache import cache
+    limits = announced_limits(headers)
+    try:
+        for unit, count, _left, reset_s in limits:
+            cache.set(_learned_key(source, scope, model, DAY if reset_s > MINUTE else MINUTE, unit),
+                      count, timeout=ANNOUNCED_TTL_S)
+    except Exception:
+        logger.debug('[quota] plafond annoncé non écrit (%s)', source, exc_info=True)
+    return bool(limits)
 
 
 def learn_from_refusal(source: str, scope: str, model: str = '', *, retry_after_s: float = 0.0,
@@ -224,17 +300,16 @@ def learn_from_refusal(source: str, scope: str, model: str = '', *, retry_after_
     """Un refus de débit RÉEL : ce qui a été servi sur la fenêtre devient le plafond de cette
     clé pour ce modèle. La fenêtre se lit à l'attente demandée — au-delà d'une minute, c'est la
     limite du jour qui a été heurtée. Le DERNIER refus fait foi (jamais le plus bas des refus :
-    un plafond qui ne fait que descendre finirait à 1). Rend le plafond retenu (0 : rien servi,
-    rien appris)."""
+    un plafond qui ne fait que descendre finirait à 1). Pour un service qui n'ANNONCE rien
+    (`learn_announced`). Rend le plafond retenu (0 : rien servi, rien appris)."""
     from django.core.cache import cache
     now = time.time() if now is None else now
     window = DAY if float(retry_after_s or 0) > MINUTE else MINUTE
     ceiling = used(source, scope, f'm:{model or ""}', REQUESTS, window, now)
     if ceiling <= 0:
         return 0
-    key = _learned_key(source, scope, model, window)
     try:
-        cache.set(key, ceiling, timeout=LEARNED_TTL_S)
+        cache.set(_learned_key(source, scope, model, window), ceiling, timeout=LEARNED_TTL_S)
         logger.warning('[quota] %s (%s, portée %s) : plafond appris %d requêtes / %s',
                        source, model or '—', scope, ceiling, 'jour' if window == DAY else 'minute')
         return ceiling
@@ -245,12 +320,13 @@ def learn_from_refusal(source: str, scope: str, model: str = '', *, retry_after_
 
 def _learned(source: str, scope: str, model: str) -> list:
     from django.core.cache import cache
-    names = {_learned_key(source, scope, model, w): w for w in COUNTED_WINDOWS}
+    names = {_learned_key(source, scope, model, w, unit): (w, unit)
+             for w in COUNTED_WINDOWS for unit in (REQUESTS, TOKENS)}
     try:
         found = cache.get_many(list(names))
     except Exception:
         return []
-    return [Quota(int(v), names[k], REQUESTS, per_model=True) for k, v in found.items() if v]
+    return [Quota(int(v), *names[k], per_model=True) for k, v in found.items() if v]
 
 
 # ── Ce que le tirage lit ───────────────────────────────────────────────────────────────────
@@ -264,6 +340,43 @@ def exhausted(source: str, scope: str, model: str = '', now: float = None) -> st
         if used(source, scope, quota.bucket(model), quota.unit, quota.window_s, now) >= quota.count:
             return QUOTA_REACHED
     return ''
+
+
+# ── Un travail de FOND laisse de la place aux échanges (2026-12-25) ─────────────────────────
+
+_in_background: ContextVar = ContextVar('wama_quota_background', default=False)
+
+
+@contextmanager
+def in_background():
+    """Le temps d'un travail que personne n'attend (un banc) : ses appels passent par
+    `background_room`. Il emploie la clé du compte qui le lance — celle de son assistant."""
+    token = _in_background.set(True)
+    try:
+        yield
+    finally:
+        _in_background.reset(token)
+
+
+def background_room(source: str, scope, model: str = '', *, sleep=time.sleep,
+                    clock=time.time) -> bool:
+    """Vrai si l'appel peut partir : toujours hors d'un travail de fond. En fond, un plafond CONNU
+    (déclaré, annoncé ou appris) garde `KEPT_FOR_EXCHANGES` de sa part aux échanges : la minute
+    pleine s'attend, le jour entamé jusque-là rend Faux — l'attendre bloquerait des heures. `scope` :
+    la portée de la clé, ou la fonction qui la calcule (lue en fond seulement)."""
+    if not _in_background.get():
+        return True
+    scope = scope() if callable(scope) else (scope or 'instance')
+    limits = [q for q in _declared(source) if q.applies_to(model)] + _learned(source, scope, model)
+    for quota in limits:
+        room = max(1, quota.count - math.ceil(quota.count * KEPT_FOR_EXCHANGES))
+        waited = 0.0
+        while used(source, scope, quota.bucket(model), quota.unit, quota.window_s, clock()) >= room:
+            if quota.window_s > MINUTE or waited > 2 * MINUTE:
+                return False
+            sleep(2.0)
+            waited += 2.0
+    return True
 
 
 # ── Le ralentisseur (2026-12-01, ROADMAP §33 marche M1) ────────────────────────────────────

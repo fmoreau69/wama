@@ -1179,42 +1179,44 @@ def _accepts_native_tools(source, model: str | None) -> bool:
     return bool(model_id) and model_id in (source.native_tools or ())
 
 
+def _reads_the_index(source, model: str | None) -> bool:
+    """Ce modèle appelle-t-il ses outils aussi sûrement par l'index du prompt seul (mesuré) ?"""
+    return source.catalogue_model_id(model or source.default_model or '') in (source.tools_from_index or ())
+
+
 def _native_tool_specs(user, provider: str, dev_tools: list, model: str | None = None,
                        names=None) -> list | None:
     """Les outils de l'assistant au format standard (`tools=`), pour un modèle d'un fournisseur
-    DÉCLARÉ qui les accepte (`ExternalSource.native_tools`, liste de modèles MESURÉS) — None
-    sinon, et le modèle lit la liste du prompt seule, comme avant.
+    DÉCLARÉ qui en a besoin (`ExternalSource.native_tools`, liste de modèles MESURÉS, hors ceux que
+    l'index du prompt suffit à servir, `tools_from_index`) — None sinon.
 
     POURQUOI (2026-10-11) : gpt-oss (Albert) appelle ses outils par un canal à part. Non déclarés,
     le serveur rangeait l'appel dans le raisonnement, sans son nom : réponse vide environ 2 fois
     sur 3 au premier appel (rejeu du fil n° 37). Déclarés, l'appel revient nommé.
-    La liste est CELLE du serveur MCP (`mcp_server.tools_for` : le registre filtré par les droits
-    du compte, schémas dérivés des signatures) ; les outils de développement relayés n'y portent
-    que leurs noms d'arguments. La liste texte du prompt reste en place, pour tout fournisseur.
+    Depuis le 2026-12-25, les NOMS seuls : les schémas entiers doublaient la liste du prompt (262 000
+    caractères) et débordaient la fenêtre de gemma. L'index du prompt dit le reste, pour tout modèle.
     `names` : les seuls outils permis au tour (un sous-agent) ; None = tous."""
     from wama.common import external_sources
     source = external_sources.by_key().get(_PROVIDER_ALIAS.get(provider, provider))
-    if user is None or source is None or not _accepts_native_tools(source, model):
+    if (user is None or source is None or not _accepts_native_tools(source, model)
+            or _reads_the_index(source, model)):
         return None
     return native_tool_list(user, dev_tools, names=names)
 
 
 def native_tool_list(user, dev_tools: list = (), names=None) -> list:
-    """La liste des outils au format standard (`tools=`) que reçoit un modèle déclaré
-    `native_tools` — celle du serveur MCP pour `user`, plus les outils de développement relayés.
-    Publique pour la MESURE (`llm_gateway_check --tools`, 2026-10-23) : on éprouve un modèle avec la
-    liste même qu'il recevra, avant de le déclarer. `names` : comme `build_tools_list`."""
-    from wama.common.services.mcp_server import tools_for
-    specs = [{'type': 'function', 'function': {'name': t.name, 'description': t.description,
-                                               'parameters': t.inputSchema}}
-             for t in tools_for(user) if names is None or t.name in names]
-    specs += [{'type': 'function', 'function': {
-        'name': t['name'], 'description': t.get('description') or '',
-        # Un outil externe apporte son schéma complet (`mcp_external`) ; le relais dev, ses noms.
-        'parameters': t.get('schema') or {'type': 'object',
-                                          'properties': {a: {} for a in t.get('args') or []}}}}
-        for t in dev_tools]
-    return specs
+    """Les outils déclarés (`tools=`) à un modèle qui perd un appel non déclaré : leur NOM, celui des
+    outils que le compte peut appeler puis celui des outils relayés — l'index du prompt porte leurs
+    arguments, `describe_tools` leur mode d'emploi. Publique pour la MESURE
+    (`llm_gateway_check --tools`, 2026-10-23) : on éprouve un modèle avec la liste même qu'il recevra,
+    avant de le déclarer. `names` : comme `build_tools_list`."""
+    from wama.tool_api import DESCRIBE_TOOL, callable_tools
+    declared = [n for n in callable_tools(user) if names is None or n in names]
+    asked = {'names': {'type': 'array', 'items': {'type': 'string'}}}
+    return [{'type': 'function', 'function': {
+        'name': name, 'description': '',
+        'parameters': {'type': 'object', 'properties': asked if name == DESCRIBE_TOOL else {}}}}
+        for name in [*declared, *(tool['name'] for tool in dev_tools)]]
 
 
 # ---------------------------------------------------------------------------
@@ -1317,8 +1319,8 @@ def _warm_backend_inventory():
 
 
 def _warm_tools_prompt():
-    from wama.tool_api import build_tools_list
-    build_tools_list()
+    from wama.tool_api import build_tools_index
+    build_tools_index()
 
 
 def _warm_dev_client():
@@ -1889,6 +1891,8 @@ def _malformed_call(text: str, known) -> bool:
 #: (inspection → ajout → lancement → statut) en prend 4, une seule correction de réglage refusé
 #: par le schéma épuisait la boucle avant la réponse (Discord, card #1036).
 MAX_TOOL_ITERATIONS = 8
+#: Lectures de mode d'emploi (`describe_tools`) qui ne comptent pas dans cette limite.
+FREE_LOOKUPS = 3
 #: Le dernier tour, quand la limite est atteinte : répondre, plus d'outil.
 _TOOL_LIMIT_PROMPT = (
     "Limite d'appels d'outils atteinte pour ce tour. N'appelle plus aucun outil : réponds "
@@ -3011,11 +3015,17 @@ TOOL_RESULT_CHARS = 24_000
 _TOOL_RESULT_TAIL = 4_000
 
 
+#: Les outils qui préparent le modèle sans rien faire pour l'utilisateur : ni une action exécutée, ni un
+#: exemple à lui resservir au tour suivant.
+_LOOKUPS = ('describe_tools',)
+
+
 def _done_notice(tool_steps: list) -> str:
     """« Actions exécutées : … » par la trace — sans celles GARDÉES jusqu'à l'accord (`pending_actions`),
     que la réponse montre elle-même comme n'étant pas faites."""
     done = ', '.join(dict.fromkeys(step['tool'] for step in tool_steps or ()
-                                   if not tool_trace.step_held(step)))
+                                   if not tool_trace.step_held(step)
+                                   and step['tool'] not in _LOOKUPS))
     return f" Actions exécutées : {done}." if done else ''
 
 
@@ -3121,7 +3131,7 @@ def _drives_idly(domain, tool_steps: list, external_tools: list) -> bool:
     """Le tour pilote-t-il un programme externe OUVERT au compte sans en avoir appelé un seul outil — ni
     aucun autre ? Piloter : la compétence du tour, ou celle qu'il vient de charger, est la sienne."""
     from wama.common.utils.assistant_skills import resolve_domain
-    if any(step.get('tool') != 'charger_competence' for step in tool_steps):
+    if any(step.get('tool') not in ('charger_competence', *_LOOKUPS) for step in tool_steps):
         return False
     keys = [domain, *((step.get('args') or {}).get('domaine') for step in tool_steps)]
     programs = {resolve_domain(key).program for key in keys if key} - {'', None}
@@ -3204,7 +3214,8 @@ def _sanitize_history(history, limit: int = 20) -> list:
         content = turn['content']
         if turn['role'] == 'assistant':
             steps = [s for s in (turn.get('tool_steps') or [])
-                     if isinstance(s, dict) and isinstance(s.get('tool'), str)]
+                     if isinstance(s, dict) and isinstance(s.get('tool'), str)
+                     and s['tool'] not in _LOOKUPS]
             for step in steps:
                 call = {'tool': step['tool'], 'args': step.get('args') or {}}
                 clean.append({'role': 'assistant',
@@ -3625,7 +3636,8 @@ def run_assistant_turn(user, message: str, provider: str = None,
         dict succès : {success, response, model, usage, tool_steps}
         dict erreur : {error, status}
     """
-    from wama.tool_api import execute_tool, build_tools_list
+    from wama.tool_api import (DESCRIBE_TOOL, TOOLS_INDEX_RULE, build_tools_index, build_tools_list,
+                               execute_tool, tool_instructions)
 
     # Un sous-agent est en LECTURE SEULE par construction (décision de Fabien du 28/10) : ses
     # outils sont ceux que les marques lui ouvrent, jamais plus, quoi que l'appelant demande.
@@ -3725,7 +3737,11 @@ def run_assistant_turn(user, message: str, provider: str = None,
         from wama.tool_api import TOOL_REGISTRY
         announced = frozenset(accessible_tools(
             user, TOOL_REGISTRY if allowed_tools is None else sorted(allowed_tools)))
-    tools_prompt = (WAMA_TOOLS_PROMPT.replace('{TOOLS}', build_tools_list(announced)
+    # L'INDEX, et le mode d'emploi à la demande (`describe_tools`, 2026-12-25) ; la liste entière reste
+    # à un tour borné à quelques outils qui n'a pas celui-là.
+    indexed = allowed_tools is None or DESCRIBE_TOOL in allowed_tools
+    tools_prompt = (WAMA_TOOLS_PROMPT.replace('{TOOLS}', (TOOLS_INDEX_RULE + build_tools_index(announced)
+                                                          if indexed else build_tools_list(announced))
                                               + delegate_line
                                               + mcp_client.tools_block(dev_tools, dev_down)
                                               + (mcp_external.tools_block(external_tools, external_down)
@@ -3896,6 +3912,11 @@ def run_assistant_turn(user, message: str, provider: str = None,
             on_event({'type': 'model', 'model_key': turn_model_key(provider, llm_model),
                       'label': etiquette})
 
+    def _sent_chars():
+        # Ce que la fenêtre doit tenir : les messages ET les outils déclarés à côté (2026-12-25, fil 79 :
+        # seuls les messages comptaient, et la conversation débordait sans qu'aucun relais ne joue).
+        return _context_chars(messages) + len(json.dumps(native_tools or [], ensure_ascii=False, default=str))
+
     def _window_relay():
         # BASCULE DE FENÊTRE (2026-12-14 pour un distant, `_wider_model`) : un modèle TIRÉ dont la
         # fenêtre connue ne tient plus la conversation passe au relais, en le disant ; un modèle
@@ -3909,7 +3930,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
         key = turn_model_key(provider, llm_model)
         if key not in context_windows:
             context_windows[key] = _window_chars(key, downloaded=local) or 0
-        needed = _context_chars(messages)
+        needed = _sent_chars()
         if not context_windows[key] or needed <= context_windows[key]:
             return None
         wider = _wider_model(user, key, needed, domain)
@@ -3923,8 +3944,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
         if not drawn or not llm_model:
             return None
         key = turn_model_key(provider, llm_model)
-        whole = _context_chars(messages) + len(json.dumps(native_tools or [], ensure_ascii=False,
-                                                          default=str))
+        whole = _sent_chars()
         window = context_windows.get(key) or 0
         if not refusal.get('too_long') and not (refusal.get('bad_request') and 0 < window < whole):
             return None
@@ -3938,7 +3958,11 @@ def run_assistant_turn(user, message: str, provider: str = None,
         _take_relay(window_relay)
 
     stop_prompt = _TOOL_LIMIT_PROMPT
-    for _ in range(max_iterations):
+    # Lire un mode d'emploi n'est pas une ACTION : il ne prend pas la place d'un appel d'outil du tour,
+    # dans la limite de `FREE_LOOKUPS`.
+    calls_left, lookups_left = max_iterations, FREE_LOOKUPS
+    while calls_left > 0:
+        calls_left -= 1
         if deadline is not None and time.monotonic() >= deadline:
             stop_prompt = _DEADLINE_PROMPT
             break
@@ -4131,6 +4155,11 @@ def run_assistant_turn(user, message: str, provider: str = None,
             # Un tour BORNÉ ne passe pas la porte avec un outil qu'on ne lui a pas annoncé : le refus
             # entre à la trace comme tout refus (`_refusals_notice`), et le modèle continue.
             tool_result = {'error': _TOOL_NOT_ALLOWED.format(tool=tool_name)}
+        elif tool_name == DESCRIBE_TOOL:
+            if lookups_left:
+                calls_left, lookups_left = calls_left + 1, lookups_left - 1
+            tool_result = tool_instructions(user, (tool_args or {}).get('names'),
+                                            relayed=dev_tools + external_tools, allowed=allowed_tools)
         elif delegation and tool_name == DELEGATE_TOOL and (waves := _other_waves()):
             # Une vague tourne déjà dans cette discussion : la seconde ne part pas, et le modèle
             # reçoit l'état de la première (`_WAVE_ALREADY_RUNNING`).

@@ -181,6 +181,10 @@ class TheMeasuredToolListIsTheAssistantsTest(TestCase):
         from wama.common.services.assistant_engine import _native_tool_specs, native_tool_list
         user = _developer('measurer')
         self.assertEqual(native_tool_list(user), _native_tool_specs(user, 'albert', [], 'gpt-oss-120b'))
+        # 2026-12-25: the NAMES only — the prompt's index carries the rest, never the list twice.
+        self.assertLess(len(str(native_tool_list(user))), 50_000)
+        for provider, model in (('albert', 'gemma-4-31b-it'), ('ilaas', 'qwen-3.8-27b')):
+            self.assertIsNone(_native_tool_specs(user, provider, [], model), 'the index alone, measured')
         self.assertIsNone(_native_tool_specs(user, 'albert', [], 'ministral-3-8b-instruct-2512'),
                           'measured 2/3: not declared')
 

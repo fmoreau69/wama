@@ -551,9 +551,7 @@ class NativeToolCallTest(SimpleTestCase):
 
     def test_only_a_source_that_states_it_receives_the_tools(self):
         user = mock.Mock(pk=1, is_authenticated=True)
-        tool = mock.Mock(description='d', inputSchema={'type': 'object', 'properties': {}})
-        tool.name = 'get_install_options'
-        with mock.patch('wama.common.services.mcp_server.tools_for', return_value=[tool]):
+        with mock.patch('wama.tool_api.callable_tools', return_value=['get_install_options']):
             specs = assistant_engine._native_tool_specs(user, 'albert',
                                                         [{'name': 'dev_x', 'args': ['action']}])
             self.assertEqual(['get_install_options', 'dev_x'],
@@ -563,7 +561,7 @@ class NativeToolCallTest(SimpleTestCase):
             self.assertIsNone(assistant_engine._native_tool_specs(user, 'openrouter', []))
             self.assertIsNone(assistant_engine._native_tool_specs(user, 'ilaas', [],
                                                                   'mistral-medium-latest'))
-            self.assertTrue(assistant_engine._native_tool_specs(user, 'ilaas', [], 'qwen-3.8-27b'))
+            self.assertTrue(assistant_engine._native_tool_specs(user, 'ilaas', [], 'mistral-small-4-119b'))
             self.assertIsNone(assistant_engine._native_tool_specs(user, 'wama-dev-ai', []))
             self.assertIsNone(assistant_engine._native_tool_specs(None, 'albert', []))
 
@@ -573,12 +571,11 @@ class NativeToolCallTest(SimpleTestCase):
         par la liste du prompt. Seul gpt-oss, mesuré, les reçoit.
         Remesuré le 2026-12-14 sur les versions entrées au catalogue d'Albert le 2026-12-01,
         aller-retour complet : deepseek-v4-flash-0731 et gemma-4-31b-it 3/3, déclarés ;
-        ministral-3-8b 2/3, non déclaré — c'est lui qui garde la liste du prompt."""
+        ministral-3-8b 2/3, non déclaré — c'est lui qui garde la liste du prompt.
+        2026-12-25 : gemma, aussi sûr par l'index seul (`tools_from_index`), ne reçoit plus rien à côté."""
         user = mock.Mock(pk=1, is_authenticated=True)
-        tool = mock.Mock(description='d', inputSchema={'type': 'object', 'properties': {}})
-        tool.name = 'list_user_files'
-        with mock.patch('wama.common.services.mcp_server.tools_for', return_value=[tool]):
-            for model in ('gpt-oss-120b', 'deepseek-v4-flash-0731', 'gemma-4-31b-it'):
+        with mock.patch('wama.tool_api.callable_tools', return_value=['list_user_files']):
+            for model in ('gpt-oss-120b', 'deepseek-v4-flash-0731'):
                 self.assertTrue(assistant_engine._native_tool_specs(user, 'albert', [], model),
                                 model)
             self.assertIsNone(assistant_engine._native_tool_specs(

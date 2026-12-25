@@ -54,7 +54,7 @@
     start_describer: '▶️', get_describer_status: '📊', add_to_transcriber: '🎤',
     start_transcriber: '▶️', get_transcriber_status: '📊', add_to_reader: '📄',
     start_reader: '▶️', get_reader_status: '📊', list_media_assets: '🗃️',
-    get_media_asset_url: '🔗', charger_competence: '🎓', ask_claude_code: '🧑‍💻',
+    get_media_asset_url: '🔗', charger_competence: '🎓', describe_tools: '📖', ask_claude_code: '🧑‍💻',
     find_user_files: '🔎', remember_fact: '🧠', open_page: '🧭',
   };
 

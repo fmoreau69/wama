@@ -171,14 +171,15 @@ class AlbertTranscriptionBackend(SpeechToTextBackend):
             if response.status_code == 429:
                 # Le refus se note et s'apprend comme celui du chat (brique commune des services
                 # externes, `ROADMAP §8d` étapes 2-3) : la dictée et le tirage le voient.
-                source_quota.learn_from_refusal(self.ENGINE, self._scope, model, retry_after_s=wait)
-                source_quota.note_saturation(self.ENGINE, scope=self._scope, seconds=wait,
-                                             reason='limite de débit')
+                source_quota.note_refusal(self.ENGINE, self._scope, model, wait_s=wait,
+                                          reason='limite de débit', retry_after_s=wait,
+                                          headers=response.headers)
                 if attempt < retries:
                     time.sleep(wait)
                     continue
             elif response.status_code == 200:
                 source_quota.record(self.ENGINE, self._scope, model)
+                source_quota.learn_announced(self.ENGINE, self._scope, model, response.headers)
             if response.status_code != 200:
                 try:
                     detail = response.json().get('detail') or response.text

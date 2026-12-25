@@ -2019,9 +2019,12 @@ def run_bench(task: str, sample: str, *, models: Optional[list] = None, **option
                              'error': f"pas un candidat de la tâche '{task}' (catalogue : tâche, "
                                       f"installation ou accès)"})
 
+    # Un banc appelle les distants avec la clé de qui le lance : il laisse de la place à ses échanges.
+    from wama.common.services.source_quota import in_background
     for m in candidates:
         try:
-            measure = protocol(m, sample, **options)
+            with in_background():
+                measure = protocol(m, sample, **options)
             measure['error'] = None
         except Exception as e:
             measure = {'outputs': None, 'mean_confidence': None, 'load_s': None,
