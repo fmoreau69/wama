@@ -11,7 +11,13 @@ La brique ne connaît aucune app : l'appelant donne ses types (`{valeur: ce qu'e
 mode de lecture du Reader) et le document ; elle rend le type retenu et la réponse de chaque page.
 Le modèle est celui de la sonde vision commune (`vision_probe.describe_image_ollama`), résolu par
 elle au tier rapide (`vision_probe.vision_model('fast')`) : un modèle LOCAL qui voit les images — les
-pages ne quittent pas la machine pour être triées.
+pages d'une lecture LOCALE ne quittent pas la machine pour être triées.
+
+Une lecture qu'un modèle DISTANT fera se trie à distance aussi (`remote`, 2026-12-25 — Fabien : « pour
+l'auto sur du distant, ça ne doit pas attendre en file ») : ses pages partent de toute façon, et le tri
+sur la carte faisait attendre la file GPU à une lecture qui n'en avait pas besoin. Le modèle est tiré
+pour le COMPTE, sous la porte de confidentialité (`vision_probe.remote_vision_model`) ; sans réponse,
+rien ne se rabat sur la carte : le tirage classe sur la mesure entière.
 """
 from __future__ import annotations
 
@@ -38,6 +44,8 @@ KEEP_ALIVE = '30s'
 #: ou figé ne coûte pas trente délais. Le délai d'une question reste celui de la sonde (180 s) :
 #: mesuré le 2026-12-07, la PREMIÈRE question, chargement du modèle compris, a pris 140 s.
 GIVE_UP_AFTER = 2
+#: Délai d'une question posée à un modèle DISTANT : aucun chargement à attendre.
+REMOTE_TIMEOUT_S = 60
 
 
 def asked_pages(count: int, limit: int = MAX_ASKED_PAGES) -> List[int]:
@@ -85,25 +93,27 @@ def majority(answers: List[Optional[str]], kinds) -> Optional[str]:
 
 
 def document_kind(path: str, kinds: Dict[str, str], work_folder: str, *, model: str = '',
-                  progress=None) -> dict:
+                  progress=None, remote: str = '', user=None) -> dict:
     """Le type du document `path` (un PDF, ou une image : une page) parmi `kinds`.
 
     Rend `{'kind': valeur ou None, 'pages': [(n° de page, valeur ou None)], 'model': modèle,
     'error': raison quand rien n'a pu être demandé}`. Ne lève jamais : un tri impossible laisse le
     tirage classer sur la mesure entière. `work_folder` : dossier de l'appelant où les pages d'un
-    PDF sont rendues (il le nettoie). `progress(fait, total)` : facultatif.
+    PDF sont rendues (il le nettoie). `progress(fait, total)` : facultatif. `remote` : la clé d'un
+    modèle DISTANT à interroger pour `user`, à la place du modèle local.
 
     Un chargement GPU que personne n'a demandé : sauté en mode dépannage GPU, comme le triage du
     smoke et la cascade du Describer (`resource_governor.gpu_safe_mode`)."""
     from wama.common.services.resource_governor import gpu_safe_mode
     from wama.common.utils.pdf_pages import pdf_page_count, pdf_page_images
-    from wama.model_manager.services.vision_probe import describe_image_ollama, vision_model
+    from wama.model_manager.services.vision_probe import (describe_image, describe_image_ollama,
+                                                          vision_model)
 
     out = {'kind': None, 'pages': [], 'model': '', 'error': ''}
-    if gpu_safe_mode():
+    if not remote and gpu_safe_mode():
         out['error'] = 'mode dépannage GPU actif (WAMA_GPU_SAFE_MODE)'
         return out
-    model = model or vision_model('fast')
+    model = remote or model or vision_model('fast')
     if not model:
         out['error'] = 'aucun modèle de vision local'
         return out
@@ -120,10 +130,14 @@ def document_kind(path: str, kinds: Dict[str, str], work_folder: str, *, model: 
     question = kind_question(kinds)
     unanswered = 0
     for done, (number, image) in enumerate(pages, start=1):
-        answer = describe_image_ollama(
-            image, model=model, prompt=question,
-            keep_alive='0' if done == len(pages) else KEEP_ALIVE,
-            num_predict=ANSWER_TOKENS, temperature=0.0, think=False)
+        if remote:
+            answer = describe_image(image, remote, question, user=user, timeout=REMOTE_TIMEOUT_S,
+                                    num_predict=ANSWER_TOKENS, temperature=0.0)
+        else:
+            answer = describe_image_ollama(
+                image, model=model, prompt=question,
+                keep_alive='0' if done == len(pages) else KEEP_ALIVE,
+                num_predict=ANSWER_TOKENS, temperature=0.0, think=False)
         if not answer.get('ok'):
             logger.info('[page_kind] page %s : %s', number, answer.get('error'))
             unanswered += 1
@@ -140,22 +154,35 @@ def document_kind(path: str, kinds: Dict[str, str], work_folder: str, *, model: 
     return out
 
 
-def card_kind(item, kinds: Dict[str, str], ctx) -> str:
+def card_kind(item, kinds: Dict[str, str], ctx, remote: bool = False) -> str:
     """Le détecteur `page_kind` qu'un schéma nomme (`options_resolution.detected_by`,
     `auto_model.FAMILY_DETECTORS`, 2026-12-07) : le type du PREMIER fichier que la card a reçu
     (`port_fields.card_inputs`), dit à la console du lancement (`ctx.console`) et page par page sur
     sa barre, à la position où le lancement l'a laissée (`ctx.last_pct` : l'annulation se voit entre
-    deux questions). '' quand rien n'est reconnu."""
+    deux questions). '' quand rien n'est reconnu.
+
+    `remote` : le modèle qui lira sera distant (`auto_model.choice_before_detection`) — les pages sont
+    demandées à un modèle distant du compte. Aucun ne reçoit ses images : rien n'est demandé, jamais à la
+    carte depuis une file qui ne l'a pas."""
     from wama.common.utils.port_fields import card_inputs
     from wama.common.utils.work_dir import work_dir
 
     paths = [value.path for _port, value in card_inputs(item) if getattr(value, 'name', '')]
     if not paths:
         return ''
+    asked = {}
+    if remote:
+        from wama.model_manager.services.vision_probe import remote_vision_model
+        owner = getattr(item, 'user', None)
+        asked = {'remote': remote_vision_model(owner), 'user': owner}
+        if not asked['remote']:
+            ctx.console("Type des pages non demandé (aucun modèle distant ne reçoit d'image) : moteur "
+                        "choisi sur l'ensemble des mesures.")
+            return ''
     at = ctx.last_pct
     ctx.progress(at, "Type des pages…")
     with work_dir('page_kind') as folder:
-        found = document_kind(paths[0], kinds, str(folder),
+        found = document_kind(paths[0], kinds, str(folder), **asked,
                               progress=lambda done, total: ctx.progress(
                                   at, f"Type des pages… {done}/{total}"))
     if found['kind']:

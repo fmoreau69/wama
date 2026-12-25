@@ -609,8 +609,21 @@ class TheDrawDecidesWhoHoldsTheCardTest(_Base):
         self.assertIsNone(self._sent_with([], vision_model='auto'))
         self.assertIsNone(self._sent_with([self.REMOTE], vision_model=self.LOCAL))
         with mock.patch('wama.common.utils.auto_model.awaits_detection', return_value=True):
-            self.assertIsNone(self._sent_with([self.REMOTE], vision_model='auto'),
-                              'its pages are sorted on the card first')
+            self.assertEqual('default', self._sent_with([self.REMOTE], vision_model='auto'),
+                             'a remote reading has its pages sorted remotely')
+
+    def test_a_select_that_awaits_its_detector_is_placed_by_the_draw_made_without_it(self):
+        """2026-12-25 : a remote reading waited for the card only to have its pages sorted. The draw made
+        before the detector says where the step plays ; a local one still takes the card."""
+        self._one_step_reading('vision_model')
+        self._drawn()
+        for before, delivered, queue in ((self.REMOTE, 'gpu', 'default'), (self.LOCAL, 'default', 'gpu')):
+            task, sent = _task(delivered)
+            with mock.patch('wama.common.utils.auto_model.awaits_detection', return_value=True), \
+                    mock.patch('wama.common.utils.auto_model.choice_before_detection', return_value=before), \
+                    self.assertRaises(_Resent):
+                self._run(self._element(f'awaits_{queue}'), task, free=0.5)
+            self.assertEqual((queue, []), (sent[0]['queue'], self.calls))
 
     def test_a_local_first_step_is_sent_on_the_gpu_queue(self):
         self._one_step_reading()

@@ -116,6 +116,14 @@ def picture_refusal(user, source: str) -> str:
     return '' if privacy_gate(user, source) is None else picture_refused_text(source)
 
 
+def picture_refusing_keys(user, keys) -> list:
+    """Parmi des clés de catalogue DISTANTES, celles à qui le profil de `user` n'envoie pas d'image : un
+    tirage les écarte, les retenir ferait échouer l'appel (Describer, 2026-12-24 ; tri des pages, 2026-12-25)."""
+    from wama.common.utils.model_keys import split_key
+    refusing = {source for source in {split_key(key)[0] for key in keys} if picture_refusal(user, source)}
+    return sorted(key for key in keys if split_key(key)[0] in refusing)
+
+
 def _refused(reason: str, target: str):
     from wama.model_manager.services.cloud_models import CloudAccessRefused
     return CloudAccessRefused(

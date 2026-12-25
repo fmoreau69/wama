@@ -1252,7 +1252,8 @@ MECHANISMS = (
               'wama/model_manager/services/vision_probe.py', ''),
     Mechanism('page_kind', "Type des pages d'un document",
               "Le TYPE des pages (manuscrit, tableau, graphique…) demandé page par page à un petit "
-              "modèle de vision LOCAL (la sonde vision, tier rapide), celui du document par la "
+              "modèle de vision — LOCAL (la sonde vision, tier rapide), ou DISTANT quand la lecture "
+              "le sera (2026-12-25, `auto_model.choice_before_detection`) —, celui du document par la "
               "majorité ; un long document sur un échantillon régulier. L'appelant donne ses types, "
               "la brique ne connaît aucune app. Né le 2026-12-06 (décision de Fabien : « adapter la "
               "sélection automatique du modèle en fonction de ce qu'il fait le mieux ») : le type "

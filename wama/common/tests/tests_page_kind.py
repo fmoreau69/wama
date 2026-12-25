@@ -99,6 +99,40 @@ class DocumentKindTest(SimpleTestCase):
             self.assertEqual(([], None), (asked, found['kind']))
             self.assertIn('WAMA_GPU_SAFE_MODE', found['error'])
 
+    def test_a_reading_a_remote_model_will_do_is_sorted_remotely_and_never_on_the_card(self):
+        """2026-12-25 (Fabien : « l'auto sur du distant, ça ne doit pas attendre en file ») : the sorting
+        of its pages alone kept a remote reading in the GPU queue. The troubleshooting GPU mode does
+        not concern it, and a silent provider is not replaced by a local model."""
+        def remote(image, key, prompt=None, *, user=None, **kwargs):
+            asked.append((key, user))
+            return {'ok': answers is not None, 'description': answers or '', 'error': 'down'}
+        with tempfile.TemporaryDirectory() as folder, self.settings(WAMA_GPU_SAFE_MODE=True), \
+                mock.patch('wama.model_manager.services.vision_probe.describe_image', side_effect=remote), \
+                mock.patch('wama.model_manager.services.vision_probe.describe_image_ollama') as local:
+            path = _pdf(folder, 3)
+            for answers, kind, count in (('table', 'table', 3), (None, None, page_kind.GIVE_UP_AFTER)):
+                asked = []
+                found = page_kind.document_kind(path, {'table': 'Tableaux'}, folder, remote='far:sees', user='me')
+                self.assertEqual((kind, [('far:sees', 'me')] * count), (found['kind'], asked))
+        local.assert_not_called()
+
+    def test_without_a_remote_model_that_takes_pictures_nothing_is_asked(self):
+        from types import SimpleNamespace
+        said = []
+        ctx = SimpleNamespace(last_pct=4, progress=lambda *a: None, console=lambda text, **k: said.append(text))
+        card = SimpleNamespace(user='me')
+        with mock.patch('wama.common.utils.port_fields.card_inputs',
+                        return_value=[('p', SimpleNamespace(name='a.png', path='a.png'))]), \
+                mock.patch('wama.model_manager.services.vision_probe.remote_vision_model',
+                           side_effect=['', 'far:sees']), \
+                mock.patch.object(page_kind, 'document_kind', return_value={
+                    'kind': 'printed', 'pages': [1], 'model': 'far:sees', 'error': ''}) as asked:
+            self.assertEqual('', page_kind.card_kind(card, KINDS, ctx, remote=True))
+            asked.assert_not_called()
+            self.assertIn('non demandé', said[0])
+            self.assertEqual('printed', page_kind.card_kind(card, KINDS, ctx, remote=True))
+        self.assertEqual(('far:sees', 'me'), (asked.call_args.kwargs['remote'], asked.call_args.kwargs['user']))
+
     def test_an_image_is_one_page(self):
         with tempfile.TemporaryDirectory() as folder:
             image = f'{folder}/note.png'
@@ -111,6 +145,25 @@ class DocumentKindTest(SimpleTestCase):
             found, asked = self._kind(_pdf(folder, 1), [], folder, model='')
         self.assertEqual((None, []), (found['kind'], asked))
         self.assertTrue(found['error'])
+
+
+class RemoteVisionModelTest(SimpleTestCase):
+
+    def test_it_is_drawn_among_the_remote_models_that_receive_the_pictures_of_the_account(self):
+        from wama.model_manager.services.vision_probe import remote_vision_model
+        for opened, refusing, expected in ((['albert:a', 'ilaas:b'], ['albert'], ['ilaas:b']),
+                                           (['albert:a'], ['albert'], None), (None, [], None)):
+            with mock.patch('wama.common.utils.auto_model.cloud_keys_for', return_value=opened), \
+                    mock.patch('wama.common.privacy.gate.picture_refusal',
+                               side_effect=lambda user, source: 'no' if source in refusing else ''), \
+                    mock.patch('wama.common.utils.auto_model.resolve_model_choice',
+                               return_value='ilaas:b') as draw:
+                self.assertEqual('ilaas:b' if expected else '', remote_vision_model('me'))
+            if expected:
+                self.assertEqual((expected, expected), (draw.call_args.kwargs['candidates'],
+                                                        draw.call_args.kwargs['cloud_keys']))
+            else:
+                draw.assert_not_called()
 
 
 class VisionModelTest(SimpleTestCase):

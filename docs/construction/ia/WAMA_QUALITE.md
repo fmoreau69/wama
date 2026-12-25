@@ -805,6 +805,13 @@ pas des décisions de Fabien.
   plus de repli sur un modèle sans vision ; `measured_families` compte la base entière, pas le lot tirable du compte
   (au pire trente questions pour rien) ; la correspondance famille → catégories ne vit que dans le
   `reference.json` du jeu, pas dans son manifeste.
+  ✅ **Le tri à distance d'une lecture distante (2026-12-25, `ROUTE §10.6`)** — le « modèle de vision LOCAL »
+  ci-dessus ne vaut plus que pour une lecture locale. Mesuré le même jour sur 30 pages du jeu (5 par type),
+  par ILaaS : `qwen-3.8-27b`, celui que le tirage retient, 21/30 (manuscrit, formulaire, imprimé 5/5,
+  tableaux 4/5, graphiques 2/5, petit texte 0/5, lu « imprimé ») ; `gemma-4-31b` 16/30 ; 0,7 s par page en
+  médiane. Même ordre que le modèle local (74 % sur 721 pages), sur un échantillon bien plus petit. Pour le
+  compte mesuré, six types sur sept (« auto » compris) donnent le même lecteur (LightOnOCR par Albert), les
+  graphiques Gemma par Albert : une erreur de tri y change rarement le lecteur.
   **Avis du concile du 2026-12-05** (six chapeaux, puis le chapeau vert relancé ; Albert et ILaaS :
   deepseek-v4-flash, gemma-4-31b, qwen-3.8-27b, mistral-small-4 en arbitre ; question de Fabien :
   améliorer le Reader sur les notes manuscrites abrégées, pistes A incohérences + RAG/web sourcés,

@@ -258,6 +258,13 @@ def declared_cloud_keys(app_id: str, user, name: str = None, when_saturated: boo
                           when_saturated=when_saturated)
 
 
+def opens_remote(app_id: str, user, name: str = None) -> bool:
+    """« auto » peut-il retenir un DISTANT pour `user` à ce select — d'emblée, ou quand WAMA est saturé ?
+    Sans rien tirer."""
+    return any(declared_cloud_keys(app_id, user, name, when_saturated=saturated)
+               for saturated in (False, True))
+
+
 def named_catalog_field(app_id: str, name: str = None):
     """Le select de catalogue `name` de l'app (`catalog_fields`), ou son premier sans nom
     (`catalog_field`) ; None s'il n'existe pas. Lu par le tirage d'un select NOMMÉ
@@ -372,7 +379,8 @@ def declared_detector(app_id: str, name: str = None) -> str:
 
 
 def detected_family(app_id: str, item, ctx, name: str = None) -> str:
-    """La famille que le DÉTECTEUR déclaré reconnaît sur l'élément, quand son champ de famille est
+    """La famille que le DÉTECTEUR déclaré reconnaît sur l'élément — à distance quand le modèle qui suivra
+    est distant (`choice_before_detection`), sur la machine sinon —, quand son champ de famille est
     laissé à « auto » (2026-12-07 : la détection du Reader passe au commun, déclarée au schéma,
     donc héritée par le générateur et la jumelle). '' sans détecteur, sans lancement (`ctx`), sans
     famille que deux modèles au moins portent dans leur mesure (`internal_quality.measured_families` :
@@ -396,10 +404,34 @@ def detected_family(app_id: str, item, ctx, name: str = None) -> str:
         return ''
     import importlib
     module, function = FAMILY_DETECTORS[detector].rsplit('.', 1)
-    found = getattr(importlib.import_module(module), function)(item, kinds, ctx) or ''
+    from wama.model_manager.services.cloud_models import is_cloud_key
+    remote = is_cloud_key(choice_before_detection(app_id, name, item, ctx))
+    found = getattr(importlib.import_module(module), function)(item, kinds, ctx, remote=remote) or ''
     ctx.remember(DETECTED_FAMILY_FACT, found)
     ctx.__dict__[DETECTED_FAMILY_FACT] = found     # hors worker, `remember` ne garde rien
     return found
+
+
+def choice_before_detection(app_id: str, name: str, item, ctx) -> str:
+    """Le modèle que « auto » vaut pour le select `name` TANT QUE son détecteur n'a rien dit : le tirage
+    déclaré, sans famille — un par lancement (`ctx.remember`). Il ne se joue pas : il dit OÙ l'étape se
+    jouera, donc où le détecteur regarde l'élément et quelle file l'étape demande.
+
+    2026-12-25 (Fabien : « pour l'auto sur du distant, ça ne doit pas attendre en file ») : une lecture
+    qu'un distant ferait attendait la carte pour le seul tri de ses pages. Si le type trouvé rend
+    finalement un modèle local, l'étape repasse sur la file de la carte (`TaskContext.place_model`).
+    '' quand aucun distant ne s'ouvre au compte : l'étape est locale, rien n'est tiré pour le savoir."""
+    if not opens_remote(app_id, getattr(item, 'user', None), name):
+        return ''
+    field = (named_catalog_field(app_id, name) or {}).get('name') or ''
+    fact = f'choice_before_detection:{field}'
+    known = ctx.__dict__.get(fact) or ctx.recall(fact)
+    if not known:
+        known = resolve_model_choice(AUTO, app_id=app_id, field=field, item=item, ctx=ctx, fallback='',
+                                     benchmark_family='') or ''
+        ctx.remember(fact, known)
+    ctx.__dict__[fact] = known                 # hors worker, `remember` ne garde rien
+    return known
 
 
 def _known_family(ctx):

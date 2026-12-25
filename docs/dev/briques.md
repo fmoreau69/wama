@@ -538,10 +538,12 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
   - `catalog_fields(app_id: str) -> list` — TOUS les paramètres `options_source='catalog'` de l'app — ceux de chacun de ses schémas
   - `cloud_keys_for(opening, user, *, automatic: bool, when_saturated: bool=False)` — Les modèles DISTANTS qu'un select de modèle ouvre à `user`, ou None — `opening` est son
   - `declared_cloud_keys(app_id: str, user, name: str=None, when_saturated: bool=False)` — Les modèles DISTANTS que le tirage AUTOMATIQUE de `app_id` peut retenir pour `user`, ou
+  - `opens_remote(app_id: str, user, name: str=None) -> bool` — « auto » peut-il retenir un DISTANT pour `user` à ce select — d'emblée, ou quand WAMA est saturé ?
   - `named_catalog_field(app_id: str, name: str=None)` — Le select de catalogue `name` de l'app (`catalog_fields`), ou son premier sans nom
   - `launch_key(item, app_id: str, field: str, relieve: bool=True) -> str` — La clé que le select de catalogue `field` d'un élément vaut AU LANCEMENT, avant qu'un process
   - `declared_detector(app_id: str, name: str=None) -> str` — Le détecteur de famille DÉCLARÉ au schéma de `app_id` (`options_resolution.detected_by`) — du
-  - `detected_family(app_id: str, item, ctx, name: str=None) -> str` — La famille que le DÉTECTEUR déclaré reconnaît sur l'élément, quand son champ de famille est
+  - `detected_family(app_id: str, item, ctx, name: str=None) -> str` — La famille que le DÉTECTEUR déclaré reconnaît sur l'élément — à distance quand le modèle qui suivra
+  - `choice_before_detection(app_id: str, name: str, item, ctx) -> str` — Le modèle que « auto » vaut pour le select `name` TANT QUE son détecteur n'a rien dit : le tirage
   - `launch_family(app_id: str, item, ctx, detect: bool=True, name: str=None) -> str` — La famille de CE lancement : celle que l'élément déclare (le champ de `benchmark_family`),
   - `awaits_detection(app_id: str, name: str, item) -> bool` — « auto » attend-il un DÉTECTEUR (`detected_by`) pour ce select — la famille de l'élément est
   - `declared_resolution(app_id: str, name: str=None) -> dict` — Les affinages du tirage « auto » DÉCLARÉS au schéma de `app_id` (`options_resolution`),
@@ -1248,8 +1250,9 @@ Décrit une image via un modèle multimodal — Ollama local, ou DISTANT par sa 
 
 - **Domicile** : `wama/model_manager/services/vision_probe.py`
 - **Module** : Sonde vision — décrire une image avec un modèle multimodal : local par Ollama (gemma4:12b, e4b…), ou distant par sa clé de catalogue (`describe_image`, 2026-12-24). Sert au bench (d) : comparer des modèles candidats sur de vraies images WAMA, en français.
-- **API publique** (3) :
+- **API publique** (4) :
   - `vision_model(tier: str='default') -> str` — Le modèle de vision LOCAL d'un tier (`default` : ≤16 Go, triage et description ; `fast` :
+  - `remote_vision_model(user) -> str` — La clé d'un modèle de vision DISTANT pour une question courte posée au nom de `user`, '' quand son
   - `describe_image_ollama(image_path: str, model: str='', prompt: str | None=None, timeout: int=180, keep_alive: str | None=None, num_predict: int | None=None, tem…` — Décrit une image via un modèle vision Ollama LOCAL. Retourne {'ok', 'description'|'error'}.
   - `describe_image(image_path: str, model_key: str, prompt: str | None=None, *, user=None, timeout: int=180, num_predict: int | None=None, temperature: float | Non…` — Décrit une image avec le modèle d'une CLÉ DE CATALOGUE — local (`ollama:<nom>` :
 
@@ -1347,8 +1350,8 @@ Le TYPE des pages (manuscrit, tableau, graphique…) demandé page par page à u
   - `kind_question(kinds: Dict[str, str]) -> str` — La question posée pour chaque page : un seul mot parmi les valeurs de `kinds`.
   - `read_answer(answer: str, kinds) -> Optional[str]` — La valeur de `kinds` que la réponse nomme en premier, None si elle n'en nomme aucune.
   - `majority(answers: List[Optional[str]], kinds) -> Optional[str]` — Le type le plus fréquent des pages reconnues ; à égalité, le premier dans l'ordre de `kinds`
-  - `document_kind(path: str, kinds: Dict[str, str], work_folder: str, *, model: str='', progress=None) -> dict` — Le type du document `path` (un PDF, ou une image : une page) parmi `kinds`.
-  - `card_kind(item, kinds: Dict[str, str], ctx) -> str` — Le détecteur `page_kind` qu'un schéma nomme (`options_resolution.detected_by`,
+  - `document_kind(path: str, kinds: Dict[str, str], work_folder: str, *, model: str='', progress=None, remote: str='', user=None) -> dict` — Le type du document `path` (un PDF, ou une image : une page) parmi `kinds`.
+  - `card_kind(item, kinds: Dict[str, str], ctx, remote: bool=False) -> str` — Le détecteur `page_kind` qu'un schéma nomme (`options_resolution.detected_by`,
 
 ## Qualité & auto-amélioration
 

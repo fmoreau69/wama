@@ -7157,6 +7157,14 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > va-et-vient. Le tirage ne se fait jamais dans la requête du clic : mesuré de 0,1 à 25 s. Gardes :
 > `tests_process_governance.TheDrawDecidesWhoHoldsTheCardTest`, `tests_auto_model`,
 > `describer.tests_pipeline.RemoteVisionTest`, `reader.tests_pipeline.SecondReadingTest`.
+> ✅ **Un select à DÉTECTEUR aussi, le même jour** (Fabien : « il faut corriger le Reader ») : une lecture
+> distante attendait la carte pour le seul tri de ses pages. Le tirage fait SANS le type
+> (`auto_model.choice_before_detection`, un par lancement, rien pour un compte sans distant) dit où
+> l'étape se jouera : distant, elle part hors de la file GPU et ses pages sont triées par un modèle de
+> vision distant du compte (`vision_probe.remote_vision_model`, sous `privacy.gate`) ; local, rien ne
+> change, les pages restent sur la machine. Si le type trouvé rend un modèle local, l'étape revient sur la
+> carte (`ctx.place_model`). Un fournisseur muet ne se rabat pas sur la carte : le tirage classe sur la
+> mesure entière. Porté par `detected_by` au schéma, donc hérité par une jumelle.
 > ⏳ Et ce tirage n'est déclaré par AUCUN select du transcriber (`drawn_llm` sans `app_id` : le
 > domaine `llm` du catalogue, le curseur de la card n'y pèse pas) — au reader et au describer,
 > c'est leur select `llm_model` qui le déclare. Le déclarer au transcriber est une DÉCISION
@@ -7276,7 +7284,8 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >   les quatre jumelles.
 > - **Le générateur** et **`launch_key` pour tout select déclaré** : soldés par la marche 3b de
 >   l'ordonnanceur de lot (`58d16bd56`, autre session — `launch_model_choice`, `tasks_gen`). Le
->   select à DÉTECTEUR (le type de page du Reader) reste tiré à l'appel, et c'est juste : la
+>   select à DÉTECTEUR (le type de page du Reader) reste tiré à l'appel, et c'est juste *(→ plus pour une
+>   lecture DISTANTE depuis le 2026-12-25 : « un select à DÉTECTEUR aussi », plus haut)* : la
 >   détection elle-même tourne sur un modèle de vision LOCAL (`page_kind.py`, en-tête : les pages ne
 >   quittent pas la machine), l'étape a donc besoin de la carte quel que soit le lecteur retenu.
 > - **Un Ollama désigné puis retiré** : nommé à la route par `card_llm_choice` (`ctx.ensure_model`,

@@ -275,6 +275,36 @@ class ReadingRunTest(_Cards):
                                            for c in draw.call_args_list])
         self.assertEqual(('table', 1), (found, len(self.pages_seen)))
 
+    def test_the_pages_are_sorted_where_the_reading_will_be_done(self):
+        """2026-12-25 : the draw made without the type says remote or local, once per launch ; an account
+        without remote models draws nothing for it and its pages stay on the machine."""
+        from types import SimpleNamespace
+        from wama.common.utils.auto_model import launch_family
+        asked = []
+
+        def sort(item, kinds, ctx, remote=False):
+            asked.append(remote)
+            return 'table'
+        for opened, drawn, remote, draws in ((True, 'far', True, 1), (True, 'near', False, 1),
+                                             (False, 'far', False, 0)):
+            ctx = SimpleNamespace(progress=lambda *a: None, console=lambda *a, **k: None, last_pct=3,
+                                  recall=lambda name, default=None: default, remember=lambda *a: None)
+            card = self._card(backend='auto', mode='auto')
+            with mock.patch('wama.common.services.page_kind.card_kind', side_effect=sort), \
+                    mock.patch('wama.model_manager.services.internal_quality.measured_families',
+                               side_effect=lambda: self.measured), \
+                    mock.patch('wama.common.utils.auto_model.opens_remote', return_value=opened), \
+                    mock.patch('wama.common.utils.auto_model.declared_cloud_keys', return_value=None), \
+                    mock.patch('wama.model_manager.services.cloud_models.is_cloud_key',
+                               side_effect=lambda key: key == 'far'), \
+                    mock.patch('wama.model_manager.services.select_model_id', return_value=drawn) as draw:
+                self.assertEqual('table', launch_family('reader', card, ctx))
+                self.assertEqual('table', launch_family('reader', card, ctx))
+            self.assertEqual((remote, draws), (asked.pop(), draw.call_count))
+            self.assertEqual([], asked)
+            if draws:
+                self.assertFalse(draw.call_args.kwargs.get('benchmark_family'), 'drawn without the type')
+
     def test_the_layout_an_engine_renders_is_not_reworked_by_a_model_that_sees_no_page(self):
         """Measured on a real note: the struck-out words came back in bold."""
         class Structured(_FakeOCR):

@@ -183,15 +183,12 @@ def _picture_refusing_keys(user) -> list:
     """Les modèles DISTANTS que « auto » pourrait tirer et auxquels le profil de `user` n'envoie pas
     d'image (`privacy.gate.picture_refusal` : ses données y sont pseudonymisées, et une image ne se
     pseudonymise pas). Le tirage les écarte : les retenir ferait échouer l'appel."""
-    from wama.common.privacy.gate import picture_refusal
+    from wama.common.privacy.gate import picture_refusing_keys
     from wama.common.utils.auto_model import declared_cloud_keys
-    from wama.common.utils.model_keys import split_key
-    keys = {key for saturated in (False, True)
-            for key in declared_cloud_keys('describer', user, name='vision_model',
-                                           when_saturated=saturated) or ()}
-    refusing = {source for source in {split_key(key)[0] for key in keys}
-                if picture_refusal(user, source)}
-    return sorted(key for key in keys if split_key(key)[0] in refusing)
+    return picture_refusing_keys(user, {
+        key for saturated in (False, True)
+        for key in declared_cloud_keys('describer', user, name='vision_model',
+                                       when_saturated=saturated) or ()})
 
 
 def _draw_vision(item, ctx, failed=()) -> str:

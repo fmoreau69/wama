@@ -3105,8 +3105,9 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
      pas répondu (fournisseur indisponible), et l'erreur l'a dit.
      ✅ **Un distant tiré sous « auto » n'attend plus dans la file GPU (2026-12-25, demande de Fabien)** :
      l'étape dit quels modèles elle va jouer AVANT le choix de sa file, et un lancement qui pourrait être
-     distant part hors de la file GPU (`ROUTE §10.6`, reste (a) de la gouvernance des process). ⚠ Le Reader en
-     « auto » passe encore par la carte pour reconnaître le type de page (local, décision écrite), puis la quitte.
+     distant part hors de la file GPU (`ROUTE §10.6`, reste (a) de la gouvernance des process) — le Reader en
+     « auto » compris, le même jour : une lecture distante a ses pages triées par un modèle de vision distant
+     du compte ; une lecture locale garde le tri local (mesures : `WAMA_QUALITE §0`).
      ✅ **Les selects de LANGAGE ne proposent plus l'abonnement Claude Code (même jour)**, que
      `llm_utils.chat_with_catalog_model` refuse : seul l'assistant l'ouvre (`auto_model.ASSISTANT_OPENING`).
      Photo de tous les selects ouverts aux distants : 7 écarts, un seul compte, chacun −4 modèles ; « auto » et

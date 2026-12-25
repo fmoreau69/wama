@@ -379,7 +379,7 @@ class TaskContext:
     def place_model(self, field: str, key: str) -> str:
         """La glu va JOUER `key` pour le select `field` : le lancement le retient, et l'étape passe la
         main si ce modèle change la file qu'elle demande (2026-12-25) — un distant tiré une fois
-        l'étape commencée (le type des pages du Reader se détecte sur la carte) quitte la file GPU ;
+        l'étape commencée (le type des pages du Reader a changé le tirage) quitte la file GPU ;
         un modèle LOCAL qui remplace un distant en échec y revient, au lieu de charger la carte
         depuis la file par défaut. À appeler juste avant de jouer ; rend la clé.
 
@@ -910,12 +910,23 @@ def _plays_remote(pipeline, spec, ctx) -> bool:
                         else spec.launch_models)
             keys = list(declared(ctx.item, ctx))
         else:
-            keys = [ctx.setting_model(field) for field in _remote_selects(pipeline, spec)]
+            keys = [_model_before_the_step(pipeline.app, field, ctx)
+                    for field in _remote_selects(pipeline, spec)]
         return bool(keys) and all(is_cloud_key(key) for key in keys)
     except Exception:
         logger.debug('[%s] modèle de l\'étape %s illisible avant l\'appel', ctx.app_id, spec.key,
                      exc_info=True)
         return False
+
+
+def _model_before_the_step(app_id: str, field: str, ctx) -> str:
+    """Ce que le select `field` vaut quand on choisit la file : le modèle retenu pour ce lancement — ou,
+    s'il attend un DÉTECTEUR (`detected_by`, le type des pages), le tirage sans lui (2026-12-25)."""
+    from wama.common.utils import auto_model
+    key = ctx.setting_model(field)
+    if auto_model.is_auto(key) and auto_model.awaits_detection(app_id, field, ctx.item):
+        return auto_model.choice_before_detection(app_id, field, ctx.item, ctx)
+    return key
 
 
 def _remote_selects(pipeline, spec) -> list:
@@ -945,8 +956,8 @@ def _step_needs_the_card(pipeline, spec, ctx, card_remote: bool) -> bool:
 def _may_play_remote(pipeline, spec, item) -> bool:
     """L'étape POURRAIT-elle se jouer à distance — sans rien tirer : un select qu'elle lit désigne un
     distant, ou reste « auto » quand le compte de la card ouvre des distants à ce tirage (d'emblée,
-    ou quand WAMA est saturé). Un « auto » qui attend un DÉTECTEUR (`detected_by`, le type des pages)
-    commence sur la carte : non."""
+    ou quand WAMA est saturé). Un « auto » qui attend un DÉTECTEUR aussi (2026-12-25) : le détecteur
+    regarde à distance quand la lecture s'y fera (`auto_model.choice_before_detection`)."""
     from wama.common.utils import auto_model
     from wama.model_manager.services.cloud_models import is_cloud_key
     owner = getattr(item, 'user', None)
@@ -956,10 +967,7 @@ def _may_play_remote(pipeline, spec, item) -> bool:
             if is_cloud_key(value):
                 return True
             continue
-        if auto_model.awaits_detection(pipeline.app, field, item):
-            continue
-        if any(auto_model.declared_cloud_keys(pipeline.app, owner, field, when_saturated=saturated)
-               for saturated in (False, True)):
+        if auto_model.opens_remote(pipeline.app, owner, field):
             return True
     return False
 
