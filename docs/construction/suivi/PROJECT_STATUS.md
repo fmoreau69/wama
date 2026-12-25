@@ -35199,3 +35199,17 @@ non relancées, hors demande. Anonymizer #6857 et #6858 : toujours à rejouer, w
 - Rouge d'une AUTRE session relevé : `tests_domain_page…instruments_read_cards_in_the_shown_pane`
   (`ui_smoke_matching.py:631` `161cfb02e`, `ui_smoke_preview.py:2813` `194c5ea92`, `ui_smoke_surfaces.py:5428`
   `cf3d5690e` — trois lectures de cards hors du volet montré).
+
+## §PALIER — 2026-12-25, « PRÉALABLES DU DATA ANALYZER, SUITE » — livré, WAMA à relancer — 🔚 suite ci-dessous
+
+- `86deab569` restes des tests : un fichier qu'une ligne porte encore n'est plus balayé ; les lignes laissées par un
+  scénario tué sont listées au rapport (0 témoin prouvé, 62 à juger), rien n'est effacé (`WAMA_VERIFICATION §3`).
+- `647a939da` nature d'un signal déclarée au manifeste, type déclaré confronté à la base (`WAMA_DATA_WORLD §11.8bis` point 2).
+- `b23c1bb99` recaler un flux (`pulse_retime`), joindre des segments (juxtaposer, concaténer, raccorder) (§11.8bis point 5, D12).
+- 🔚 **Sans décision** : seuil de `pulse_detection` sur une ligne de base qui dérive (mesuré, Journal du 25/12) ; filtres à
+  choix multiple de la file, qui liront relevés et natures ; RAM dans l'admission ; fonctions du Lab `cpu_bound` hors de la
+  porte ; attente d'une place dite sur la card ; voie pour qu'un monde déclare un outil d'assistant.
+- 🔚 **Non vérifié** : la facette « Signal » au navigateur (aucun jeu ne déclare encore de nature) ; le relevé de fond de
+  bout en bout sur WAMA relancé.
+- ⏳ **Fabien** : effacer d'office, en fin de campagne, les seules lignes prouvées témoins ; que faire des 62 autres.
+- Rouge d'une autre session : `tests_identifier_language` (1304 > 1302), deux noms neufs de `tests_auto_model.py`.
