@@ -2364,7 +2364,7 @@ EN PROCESS sous un `subprocess.run` remplacé pour tout le processus — un roug
 | écart confirmé | ce qui change | garde |
 |---|---|---|
 | un tour tué sans sa fin (serveur relancé en pleine réponse) laissait sa marque, que chaque tour suivant de la discussion PROLONGEAIT : « un tour d'avant court encore » à chaque message, discussion impossible à supprimer | une marque n'est crue que tant que SON tour donne signe de vie (`conversation_store._stored` : l'entrée du tour, posée à son départ, prolongée par ses seuls `note_running`, retirée à sa fin) ; un seul écrivain à la fois sur la liste (`_one_writer`) | `tests_assistant_surfaces` (tour mort non cru, liste nettoyée ; contre-cas : signe vivant cru) |
-| la marque d'un tour n'était posée que par les deux vues web : Discord, l'API et le MCP ne savaient pas qu'un tour courait, la même vague y repartait | le MOTEUR la pose, pour toute surface (`assistant_engine._marked_running` sur `conversation_turn`) ; les vues web n'en posent plus | `tests_assistant_surfaces` (discord, api, web) |
+| la marque d'un tour n'était posée que par les deux vues web : Discord et l'API (fil tenu côté serveur) ne savaient pas qu'un tour courait, la même vague y repartait | le MOTEUR la pose, pour toute surface qui ouvre un tour (`assistant_engine._marked_running` sur `conversation_turn` — web, passerelle, API ; le MCP n'ouvre pas de tour, il appelle des outils) ; les vues web n'en posent plus | `tests_assistant_surfaces` (discord, api, web) |
 | la note d'ouverture citait aussi un tour qui ne faisait qu'écrire sa réponse — celui que le nouveau message venait d'interrompre | seul un tour qui FAIT quelque chose (`doing`) est dit au suivant | `tests_assistant_surfaces` |
 | une vague trop longue pour le tour disait « rappelle l'outil avec un filtre » : le concile relancé | le résultat coupé d'une vague nomme le document (`_BOUNDED_WAVE_REST`) ; les autres outils gardent leur phrase | `tests_delegation` |
 | un couloir qui rendait UN rapport vide était tenu pour muet, ses tâches suivantes lui étaient retirées | « sans rapport » se dit en donnée (`unanswered`) et n'écarte pas le couloir | `tests_delegation` |
@@ -2375,8 +2375,27 @@ EN PROCESS sous un `subprocess.run` remplacé pour tout le processus — un roug
 | dans un salon lu par d'autres, `make_document(source='discussion', discussion_id=…)` y joignait une AUTRE discussion du compte | refusé (`_SHARED_PLACE`, la règle des outils des discussions) ; ce qui se dit dans le salon s'y rend | `tests_assistant_surfaces` |
 
 Chaque garde rougit sur sa mutation (17 mutations en deux jeux, défaites une à une). ⚠ **Écrit,
-pas joué en service** : ces corrections attendent une relance (web, workers, passerelle, MCP) ;
+pas joué en service** : ces corrections attendent une relance (web, workers, passerelle) ;
 les gestes navigateur de la page des discussions et des cards nées se rejouent après elle.
+
+**Seconde relecture à neuf, sur la correction elle-même** (`9a5c05950`, aucun bloquant) — ce
+qu'elle a ramené et qui est corrigé : (1) UN seul avis rendu sur plusieurs demandés gardait
+arbitre et vote, quand deux avis d'un même modèle les perdaient : la borne est celle du départ
+(plus d'une tâche demandée), un avis seul n'est pas davantage un concile ; (2) un vote écarté
+pour cette raison s'exportait « aucune voix » : la cause d'une décision se lit avant son mode
+(`user_discussions.wave_sections`), et elle est dite au LECTEUR (`_ONE_MODEL_NO_DECISION`), pas
+recopiée de la consigne adressée au modèle ; (3) retirer la marque d'un tour pouvait faire perdre
+sa réponse quand le cache tombait pendant le tour : jamais une raison d'échouer, au départ comme
+à la fin, et le journal le dit en avertissement ; (4) le verrou d'écriture des marques ne se
+retire que par celui qui le tient (jeton) et une écriture sans lui se journalise — la règle de
+`task_skeleton.change_launch` ; (5) une entrée sans lot posée en place prend le numéro de lot que
+le serveur lui donne désormais. ⚖ **Deux lectures opposées, la plus sûre retenue** : la première
+relecture demandait UNE liste des formats de texte (`TEXT_JOINS` et `TEXT_DOCUMENT_FORMATS`
+portent les mêmes quatre valeurs), la seconde les sépare — l'une dit ce que le rendu d'un
+document sait écrire, l'autre ce qu'un lot sait réunir, et un format de plus au rendu serait
+devenu un format de réunion rendu faux. Elles restent deux déclarations, la raison écrite à côté
+de `export_formats.TEXT_JOINS`. Six mutations de plus, toutes rouges ; cette correction-ci
+n'a pas été relue à neuf (la chaîne s'arrête ici : trois relectures, la dernière sans bloquant).
 
 ⚠ **Limites, dites** : (1) ce que le tour dit faire ne s'AFFICHE qu'aux surfaces qui écoutent le
 flux — le web ; la marque du tour, elle, est posée sur toute surface, donc un second message y
@@ -2392,7 +2411,20 @@ n'a pas de borne de reprises dans le tour (`_UNREADABLE_ARGS`) ; deux tours part
 peuvent chacun lire « aucune vague en cours » avant que l'autre pose la sienne ; un rôle lancé
 détaché par la surface de développement ne porte pas de marque de tour ; l'export d'une
 discussion n'a pas de borne de taille ; `read_discussion` ne regarde pas si le lieu est partagé
-(plus ancien que `make_document`, même question).
+(plus ancien que `make_document`, même question) ; (6) relevés de la seconde relecture, non
+corrigés : la marque d'un tour est rangée par LIEU (surface, fil) quand l'accord en attente l'est
+par fil — un fil du web repris en message privé a deux clés, un tour de l'un n'est pas vu de
+l'autre (seul `answering` parcourt les surfaces) ; `doing` n'est pas vidé après un outil : un tour
+qui a joué un outil puis écrit sa réponse reste annoncé au suivant ; un tour vivant mais muet plus
+d'un quart d'heure perd sa marque si un autre tour réécrit la liste entre-temps (son signe
+revient à sa phrase suivante, pas sa marque) ; la porte d'un modèle (`check_chat_model`) admet
+plus que la liste des clés proches (`development_models.launchable` : visible du compte, non
+proposé, installé) ; le chat lit `output_url` au premier niveau du résultat, la passerelle six
+clés en profondeur (`gateway.core._OUTPUT_KEYS`) ; un tour dû (`owed`) n'est pas oublié au
+changement de discussion ; une entrée sans lot dont le compte dérivé retombe à zéro ne lève pas
+sa marque « une fois » ; et le verrou d'écriture d'une entrée de cache existe en DEUX copies de
+même règle (`task_skeleton.change_launch`, `conversation_store._one_writer`) — une brique commune
+à extraire (`/brique`), pas faite ici : elle touche la mémoire de lancement de l'ordonnanceur.
 
 ⏳ **À trancher par Fabien** : (a) un message envoyé pendant qu'un tour court — aujourd'hui le
 second tour part, sait que le premier court et la page suit les deux ; l'alternative est « un seul

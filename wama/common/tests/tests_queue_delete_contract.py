@@ -1697,6 +1697,8 @@ class APollSaysTheLotOfItsElementTest(TestCase):
         self.assertEqual(1, v8.eval('fetched.length'), 'one more born : the page, asked once')
         v8.eval("reply(served([['6', '7', '8']]));")
         self.assertEqual(([['6', '7', '8']], 0), ([list(b) for b in v8.eval('shown()')], v8.eval('reloads')))
+        self.assertEqual('1', v8.eval('entry.dataset.entryBatchId'),
+                         'the lot the server now gives the entry : the queue names its entries by it')
         v8.eval('alone(3);')
         self.assertEqual(1, v8.eval('fetched.length'), 'shown now')
         # A card that is not of a queue, or carries no address to ask it again, is left alone.

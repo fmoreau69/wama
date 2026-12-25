@@ -35507,3 +35507,53 @@ fichiers ; aucun identifiant français neuf.
 
 🔚 **POINT D'ENTRÉE** : relancer les services, jouer `run_nightly_tests --id common.released_files`
 (gestes ⑦⑧) sur le compte de test, puis trancher les trois points RAG ci-dessus.
+
+## §SUITE — 2026-12-26 (nuit), « REVÉRIFICATION À NEUF DE L'ASSISTANT QUI DIT CE QU'IL FAIT » — ✅ `5d419502f` relu trois fois à neuf, corrigé, commité, non poussé ; 🔄 écrit, pas joué en service — 🔚 relancer web, workers et passerelle, puis rejouer les gestes navigateur
+
+**Périmètre** : la demande de Fabien du 2026-12-25 au soir (« /reverif complète. Tout doit être
+parfaitement aligné, universel, schéma-driven ») sur `5d419502f` (le tour dit ce qu'il fait,
+`make_document`, export d'une discussion, restes des cards nées). Détail et gardes :
+`WAMA_HARNESS §9`, « Relevé du 2026-12-25 » (blocs « Revérification à neuf du même jour » et
+« Seconde relecture à neuf »).
+
+**Ce qui a été fait** — deux relecteurs sans le raisonnement de la session sur `5d419502f`, un
+troisième sur la correction (`9a5c05950`) ; chaque écart confronté au code avant d'être corrigé.
+- *Première correction (`9a5c05950`)* : une marque de tour n'est crue que tant que SON tour donne
+  signe de vie (un tour tué par une relance ne bloque plus sa discussion) ; la marque est posée
+  par le moteur pour toute surface qui ouvre un tour (web, passerelle, API) ; la note d'ouverture
+  ne cite qu'un tour qui fait quelque chose ; le motif d'un modèle refusé vit dans la porte
+  commune ; un rapport vide n'écarte pas son couloir ; des avis d'un seul modèle ne font pas un
+  concile ; une vague trop longue nomme le document ; le lien du fichier rendu se montre dans le
+  chat ; `make_document` ne joint pas une autre discussion dans un lieu partagé ; une entrée sans
+  lot suit ses cards nées.
+- *Seconde correction (le commit qui porte ce bloc)* : un seul avis rendu sur plusieurs demandés
+  n'a ni arbitre ni vote ; un vote écarté ne s'exporte plus « aucune voix » ; retirer la marque
+  n'est jamais une raison de perdre la réponse ; le verrou des marques a son jeton ; les deux
+  listes de formats de texte restent deux déclarations (deux lectures opposées des relecteurs,
+  la plus sûre retenue) ; l'entrée sans lot prend le numéro de lot que le serveur lui donne.
+- 23 mutations en cinq jeux, toutes rouges. La seconde correction n'a PAS été relue à neuf.
+
+**Contrôles mesurés** : périmètre et gardes transverses, 1186 tests puis les modules rejoués
+après chaque écriture ; `check_docs` 0 cassée sur 5418 ; `doc_facts --check` propre ;
+`check_identifier_language` 1300/1300 noms de tests, 2523/2523 code, aucun nom neuf de la
+session. **Un rouge étranger** : `tests_downloads.TimedLyricsAreTakenAwayAsSubtitlesTest` — la
+jumelle `composer_01` déclare deux briques de surface que le registre refuse, ses surfaces ne se
+chargent plus : à régénérer par le chantier de l'agencement.
+
+**Pendings système** : 🔴 relancer gunicorn, les workers et la passerelle Discord (le Python de
+`9a5c05950` et du commit de ce bloc n'est pas servi) ; puis rejouer `common.discussions_page`,
+`composer.family_gestures` et `transcriber.family_gestures` — non rejoués, la carte graphique
+était prise ; rien n'est poussé.
+
+**À trancher par Fabien** (`WAMA_HARNESS §9`, « À trancher ») : (d) des avis d'un seul modèle —
+rendus sans conclusion (retenu), ou conclus par un arbitre d'un autre modèle ; (e) Discord
+pendant un tour : « écrit… » seul, ou un message d'étape ; (f) `read_discussion` dans un lieu
+partagé ; et les trois d'avant (second tour pendant une réponse, seconde vague refusée, accord
+avant `make_document`).
+
+**Restes de la session, consignés à leur domicile** (`WAMA_HARNESS §9`, Limites 5 et 6) : le
+verrou d'écriture d'une entrée de cache existe en deux copies de même règle (mémoire de
+lancement, marques d'une discussion) — une brique commune à extraire ; la marque d'un tour est
+rangée par lieu et non par fil ; `doing` n'est pas vidé après un outil ; la porte d'un modèle
+admet plus que la liste des clés proches ; le chat et la passerelle ne lisent pas la même
+déclaration d'un fichier rendu.

@@ -440,19 +440,24 @@ def _marks(key: str) -> list:
 @contextmanager
 def _one_writer(key: str):
     """UNE écriture à la fois de la liste des marques d'une discussion : un tour qui s'ouvre pendant
-    qu'un autre se ferme relisait la liste d'avant, et l'un effaçait la marque de l'autre. Une
-    seconde d'attente au plus — un tour ne se bloque jamais pour sa marque."""
+    qu'un autre se ferme relisait la liste d'avant, et l'un effaçait la marque de l'autre. La règle
+    de `task_skeleton.change_launch` (une modification à la fois d'une entrée de cache) : attente
+    bornée — une seconde, un tour ne se bloque jamais pour sa marque —, le verrou ne se retire que
+    par CELUI qui le tient (un jeton : expiré puis repris par un autre, il n'est pas le nôtre), et
+    une écriture faite sans lui se dit au journal."""
     from django.core.cache import cache
-    lock, held = f'{key}:writer', False
+    lock, token, held = f'{key}:writer', uuid.uuid4().hex, False
     for _ in range(40):
-        held = bool(cache.add(lock, 1, 5))
+        held = bool(cache.add(lock, token, 5))
         if held:
             break
         time.sleep(0.025)
+    if not held:
+        logger.warning("[conversation] marques d'une discussion écrites sans verrou")
     try:
         yield
     finally:
-        if held:
+        if held and cache.get(lock) == token:
             cache.delete(lock)
 
 
@@ -480,7 +485,9 @@ def turn_running(user, thread_key: str, message: str, surface: str = 'web'):
     réponse arrivait encore — elle ne se montrait qu'au rechargement. Chaque tour retire la SIENNE.
 
     Posée par le MOTEUR (`assistant_engine.conversation_turn`, le point commun à toutes les
-    surfaces), jamais par une surface : Discord, l'API et le MCP rangent leurs tours comme la page."""
+    surfaces), jamais par une surface : Discord et l'API (fil tenu côté serveur) rangent leurs tours
+    comme la page. Retirer la marque n'est jamais une raison de perdre la réponse : un cache qui
+    tombe PENDANT le tour se dit au journal, la marque s'éteint d'elle-même (`_stored`)."""
     from django.core.cache import cache
     key = _running_key(user, thread_key, surface)
     now = time.time()
@@ -494,13 +501,16 @@ def turn_running(user, thread_key: str, message: str, surface: str = 'web'):
         yield
     finally:
         _running.reset(token)
-        cache.delete(sign)          # plus de signe : `_stored` ne rend plus sa marque
-        with _one_writer(key):
-            left = [m for m, _sign in _stored(key)]
-            if left:
-                cache.set(key, left, RUNNING_TTL_S)
-            else:
-                cache.delete(key)
+        try:
+            cache.delete(sign)          # plus de signe : `_stored` ne rend plus sa marque
+            with _one_writer(key):
+                left = [m for m, _sign in _stored(key)]
+                if left:
+                    cache.set(key, left, RUNNING_TTL_S)
+                else:
+                    cache.delete(key)
+        except Exception:
+            logger.warning("[conversation] marque d'un tour non retirée", exc_info=True)
 
 
 def running_slot():

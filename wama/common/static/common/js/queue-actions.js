@@ -477,7 +477,8 @@
         // Une entrée que le suivi ne dit dans AUCUN lot (une card rangée seule, ou posée nue puis
         // enveloppée ici) n'a que ses cards dérivées à comparer — elle n'attend pas qu'un rendu
         // de la page l'ait rangée dans un lot pour suivre ses cards nées.
-        if (!bare && (!holder || (!batch && data.derived == null))) return;
+        // (Sans lot NI card dérivée, le suivi n'a rien à comparer : sorti plus haut.)
+        if (!bare && !holder) return;
         // Les cards DÉRIVÉES de celle-ci, nées dans LEUR lot (`data.derived`, `progress_views`) : la
         // page les montre sous elle, dans `.wama-derived` — card seule ou fille d'un lot. Autant
         // que le serveur en compte, ou la page est à refaire — la même règle, la même fois unique.
@@ -687,6 +688,10 @@
                 card.insertAdjacentElement('afterend', shell);
                 shell.appendChild(card);
             }
+            // Une entrée restée SANS lot dans la page, que le serveur range désormais dans un lot :
+            // elle prend son numéro (ses attributs n'ont qu'une source, le gabarit — c'est par lui
+            // que la file nomme ses entrées, `_queue_entry.html`).
+            if (lotless && twin.dataset.entryBatchId) holder.dataset.entryBatchId = twin.dataset.entryBatchId;
             old.forEach(function (block) { block.remove(); });
             let last = card;
             fresh.forEach(function (block) {

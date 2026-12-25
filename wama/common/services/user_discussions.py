@@ -159,7 +159,7 @@ def wave_sections(step: dict) -> list:
                          (f"_Tâche : {task}_\n\n" if task else '') + body))
     decision = result.get('decision') if isinstance(result, dict) else None
     if isinstance(decision, dict) and reports:
-        if decision.get('mode') == 'vote':
+        if decision.get('mode') == 'vote' and not decision.get('error'):
             counts = ', '.join(f"{option} : {count}" for option, count in
                                (decision.get('counts') or {}).items())
             body = f"Vote — {counts or 'aucune voix'} ; retenu : {decision.get('winner') or 'aucun'}."

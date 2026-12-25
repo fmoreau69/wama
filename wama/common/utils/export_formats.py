@@ -296,9 +296,12 @@ _LOT_FORMATS: dict = {}
 PAGES_FORMAT = 'pdf'
 #: Les formats qui se réunissent, parmi ceux que l'app déclare : pas les sous-titres (`srt`, `vtt`, dont
 #: les temps repartent de zéro à chaque élément), ni le brut d'un moteur (`json`).
-#: UNE déclaration : ceux que le rendu commun sait écrire (`document_export.TEXT_DOCUMENT_FORMATS`,
-#: que lisent aussi le document rendu par l'assistant et l'export d'une discussion).
-from wama.common.utils.document_export import TEXT_DOCUMENT_FORMATS as TEXT_JOINS  # noqa: E402
+#: ⚠ Ce n'est PAS `document_export.TEXT_DOCUMENT_FORMATS`, bien que les valeurs soient les mêmes
+#: aujourd'hui : celle-là dit ce que le rendu d'un document COMPOSÉ sait écrire ; celle-ci ce que
+#: `_joined_texts` sait RÉUNIR (le builder de l'app par élément, puis `join_docx`, les pages d'un
+#: PDF, sinon du texte mis bout à bout). Un format de plus au rendu commun n'est pas un format de
+#: réunion : fondues le 2026-12-25, séparées le soir même (seconde relecture à neuf).
+TEXT_JOINS = ('txt', 'md', 'pdf', 'docx')
 
 
 def register_lot_builder(app_name: str, builder, formats) -> None:

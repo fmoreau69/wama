@@ -1972,6 +1972,10 @@ _ONE_MODEL_OPINIONS = (
     "Ce n'est pas un concile, qui en demande au moins deux : ni relectures croisées, ni arbitre, ni "
     "vote. Dis-le à l'utilisateur ; la conclusion que tu tires de ces avis est la TIENNE (le modèle "
     "du tour), pas celle d'un concile.")
+#: La même chose dite au LECTEUR, là où une décision était demandée (`decision.error` : le document
+#: exporté et la page la montrent telle quelle — jamais une consigne adressée au modèle).
+_ONE_MODEL_NO_DECISION = ("les avis rendus ({count}) viennent d'un seul modèle ({model}) : ce n'est pas "
+                          "un concile, aucune conclusion n'en est tirée")
 #: Un autre tour de la MÊME discussion tient déjà une vague (un message envoyé pendant qu'elle
 #: tourne lance un second tour, `WAMA_LLM` — règle de la voix) : une seconde vague se disputerait
 #: les mêmes modèles. Refusée avec l'état de la première, que le modèle relaie.
@@ -2571,13 +2575,15 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
         return tool_result, trace, usage
     opinions = [turn_model_key(*lanes[assignment[i]])
                 for i, report in enumerate(reports) if 'error' not in report]
-    if council and len(opinions) > 1 and len(set(opinions)) == 1:
+    if council and len(kept) > 1 and len(set(opinions)) == 1:
         # Tous les avis RENDUS viennent d'un modèle (les autres muets, sans réponse, ou leurs tâches
-        # reprises par lui) : ils sont rendus, sans conclusion « du concile » — ni relectures
-        # croisées, ni arbitre, ni vote.
+        # reprises par lui) — un seul avis rendu sur plusieurs demandés compris : ils sont rendus,
+        # sans conclusion « du concile » — ni relectures croisées, ni arbitre, ni vote. La borne est
+        # celle du départ (`len(kept) > 1`, `_COUNCIL_NEEDS_MODELS`) : une tâche seule se conclut.
         tool_result['one_model'] = _ONE_MODEL_OPINIONS.format(count=len(opinions), model=opinions[0])
         if decide:
-            tool_result['decision'] = {'mode': decide, 'error': tool_result['one_model']}
+            tool_result['decision'] = {'mode': decide, 'error': _ONE_MODEL_NO_DECISION.format(
+                count=len(opinions), model=opinions[0])}
         return tool_result, trace, usage
     if decide == 'vote':
         tool_result['decision'] = _tally(reports, options)
@@ -3268,10 +3274,11 @@ def _other_waves() -> str:
 def _marked_running(turn):
     """Décorateur du tour commun : la discussion dit qu'il COURT, quelle que soit la surface
     (`conversation_store.turn_running`). Posée ici et non par une surface (relecture à neuf du
-    2026-12-25 : seules les deux vues du web la posaient — sur Discord, par l'API et le MCP, un
-    second message relançait le même concile à côté du premier, et rien ne disait ce que le tour
-    faisait). Jamais une raison d'échouer : sans marque (cache en panne, appel sans compte), le
-    tour répond."""
+    2026-12-25 : seules les deux vues du web la posaient — sur Discord et par l'API quand le fil est
+    tenu côté serveur, un second message relançait le même concile à côté du premier, et rien ne
+    disait ce que le tour faisait ; le MCP n'ouvre pas de tour, il appelle des outils). Jamais une
+    raison d'échouer : sans marque (cache en panne, appel sans compte), le tour répond, et le
+    journal le DIT — sans elle, ni « un tour court », ni le refus d'une seconde vague."""
     import contextlib
     import functools
 
@@ -3283,7 +3290,7 @@ def _marked_running(turn):
                 stack.enter_context(conversation_store.turn_running(
                     user, kwargs.get('thread_key') or '', message, kwargs.get('surface') or 'web'))
             except Exception:
-                logger.debug("[ai_chat] tour non marqué « en cours »", exc_info=True)
+                logger.warning("[ai_chat] tour non marqué « en cours »", exc_info=True)
             return turn(user, message, **kwargs)
     return wrapped
 

@@ -1080,13 +1080,42 @@ class CouncilUnderTrialTest(TestCase):
         # applied to what the wave RENDERED) : neither cross-reviews (the model would rank its own
         # opinions), nor arbiter, nor vote. The opinions are kept, and the result says whose the
         # conclusion is.
-        for decide in ('review', 'synthesis'):
-            result, _, _, _ = wave([('ilaas', 'g'), ('ollama', 'local')], 'ollama', decide=decide)
-            self.assertEqual((False, False), decided[-1], decide)
-            self.assertEqual((decide, result['one_model']),
-                             (result['decision']['mode'], result['decision']['error']))
+        from wama.common.services import user_discussions
+        for decide in ('review', 'synthesis', 'vote'):
+            with mock.patch.object(assistant_engine, '_tally') as tally:
+                result, _, _, _ = wave([('ilaas', 'g'), ('ollama', 'local')], 'ollama', decide=decide,
+                                       **({'options': ['oui', 'non']} if decide == 'vote' else {}))
+            self.assertEqual((False, False, False), (*decided[-1], tally.called), decide)
+            self.assertEqual(decide, result['decision']['mode'])
             self.assertIn("pas un concile", result['decision']['error'])
+            # What the READER is told (the exported document shows it) is not the note to the model.
+            self.assertNotIn("Dis-le", result['decision']['error'])
+            self.assertIn("Dis-le", result['one_model'])
             self.assertEqual(5, sum('report' in r for r in result['reports']), 'the opinions are kept')
+            conclusion = user_discussions.wave_sections({'tool': DELEGATE_TOOL, 'result': result})[-1]
+            self.assertIn("pas un concile", conclusion[1], decide)
+            self.assertNotIn('aucune voix', conclusion[1], 'a vote set aside is not a vote without voices')
+        # ONE opinion rendered out of several asked (the other lanes failed, nothing took their
+        # tasks) is one model too : no « decision of the council » on a single opinion.
+        lone = {'a': 'ilaas'}
+
+        def one_answers(u, task_args, *, provider, llm_model, **kw):
+            if lone.get(task_args['domain']) == provider:
+                return {'report': 'avis a', 'model': llm_model}, [], {}
+            return {'error': 'Sous-agent en échec : délai'}, [], {}
+
+        with mock.patch.object(assistant_engine, '_sub_agent_lanes',
+                               return_value=[('ilaas', 'g'), ('albert', 'm')]), \
+                mock.patch.object(assistant_engine, '_delegate', side_effect=one_answers), \
+                mock.patch.object(assistant_engine, '_replacement_lane', return_value=None), \
+                mock.patch.object(assistant_engine, '_reserved_arbiter', return_value=''), \
+                mock.patch.object(assistant_engine, '_synthesise') as arbiter, \
+                mock.patch('wama.model_manager.services.cloud_models.is_cloud_key', return_value=True):
+            result, _, _ = assistant_engine._delegate_wave(
+                user, {'task': 'Q', 'agents': ['a', 'b'], 'decide': 'synthesis'}, provider='ilaas',
+                llm_model='g', depth=0, deadline=None, budget=6)
+        self.assertEqual((False, 1), (arbiter.called, sum('report' in r for r in result['reports'])))
+        self.assertIn("pas un concile", result['decision']['error'])
         # Contre-épreuve : two models gave opinions — the council decides as before.
         wave([('ilaas', 'g'), ('albert', 'm')], None, decide='synthesis')
         self.assertEqual((False, True), decided[-1])

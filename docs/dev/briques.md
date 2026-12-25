@@ -1795,6 +1795,7 @@ UN domicile pour « quel modèle a le droit de travailler sur le code » : planc
   - `rank_floor(user, key: str) -> float` — Le seuil de niveau `key` (`accounts.limits` : `ASSISTANT_RANK_FLOOR`,
   - `is_development_grade(model, rank: float | None=None, floor: float | None=None) -> bool` — Ce modèle a-t-il le niveau développement ? Un score coding FRAIS d'abord, sinon son rang
   - `dev_cloud_keys(user, available_only: bool=True) -> set` — Modèles distants admis au tirage de DÉVELOPPEMENT pour `user` : la règle commune
+  - `launchable(cloud: set, user=None) -> list` — Les modèles de conversation lançables (locaux installés, distants de `cloud`) — le lot
   - `development_candidates(user, source: str='') -> list` — `model_key` des modèles de conversation de niveau dev que `user` peut lancer : locaux
   - `development_model(user, requested: str=None, source: str='', report: dict=None) -> str | None` — Le modèle de niveau dev pour ce travail — `model_key` complet (`ollama:…`, `albert:…`), ou
   - `development_refusal(user=None, source: str='', requested: str='') -> str` — La raison, lisible, quand aucun modèle de niveau dev n'est disponible — ou quand le modèle

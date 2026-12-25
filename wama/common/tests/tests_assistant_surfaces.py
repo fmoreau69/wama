@@ -251,8 +251,8 @@ class DiscussionsTest(TestCase):
 
     def test_the_engine_marks_its_turn_on_every_surface_and_a_dead_turn_is_not_believed(self):
         """Fresh review of 2026-12-25. The mark of a running turn was set by the two web views only :
-        on Discord, by the API and the MCP nothing said a turn was running — a second message there
-        started the same council again. The ENGINE sets it (`conversation_turn`), under the surface
+        on Discord and by the API (thread kept by the server) nothing said a turn was running — a
+        second message there started the same council again. The ENGINE sets it (`conversation_turn`), under the surface
         and the thread it is given. And a turn killed without its end (server restarted in mid
         answer) left its mark, that every following turn of the discussion kept alive : each one
         was told another turn was running, and the discussion could not be deleted. A mark is
@@ -292,6 +292,37 @@ class DiscussionsTest(TestCase):
                   store.RUNNING_TTL_S)
         self.assertEqual('vivante', store.running_message(self.user, ''))
         cache.delete_many([slot, store._doing_key('alive')])
+        # The mark is never a reason to lose the answer : a cache that falls DURING the turn (its
+        # mark cannot be removed) is logged, and the answer is returned.
+        def falls(*a, **k):
+            raise ConnectionError('cache')
+
+        fallen = mock.patch.object(cache, 'delete', side_effect=falls)
+
+        def answers(*a, **k):
+            fallen.start()
+            return _reponse()
+
+        try:
+            with mock.patch.object(assistant_engine, 'run_assistant_turn', side_effect=answers), \
+                    self.assertLogs('wama.common.services.conversation_store', level='WARNING'):
+                result = assistant_engine.conversation_turn(self.user, 'question', thread_key='panne')
+        finally:
+            fallen.stop()
+        self.assertTrue(result)
+        left = store._running_key(self.user, 'panne', 'web')
+        cache.delete_many([left, *(store._doing_key(m['turn']) for m in cache.get(left) or ())])
+        # One writer at a time, and the lock is removed by its HOLDER only : expired then taken by
+        # another turn, it is not ours to remove.
+        with store._one_writer(slot):
+            mine = cache.get(f'{slot}:writer')
+            self.assertTrue(mine)
+            cache.set(f'{slot}:writer', 'another', 5)
+        self.assertEqual('another', cache.get(f'{slot}:writer'))
+        cache.delete(f'{slot}:writer')
+        with store._one_writer(slot):
+            pass
+        self.assertIsNone(cache.get(f'{slot}:writer'), 'contre-épreuve : its own lock is removed')
 
     def test_the_answer_of_a_turn_says_an_earlier_one_still_runs(self):
         """The page then follows the earlier turn to its answer, instead of showing it at the next
