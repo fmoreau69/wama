@@ -1,0 +1,37 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [
+      "pytz"
+    ],
+    "entry_points": {
+      "console_scripts": [
+        "pybabel"
+      ]
+    },
+    "identity": {
+      "author": "Armin Ronacher",
+      "license": "BSD-3-Clause",
+      "repository": "https://github.com/python-babel/babel",
+      "role": "platform",
+      "summary": "Internationalization utilities",
+      "version": "2.17.0"
+    },
+    "install": {
+      "pip": "babel==2.17.0",
+      "requires_python": ">=3.8"
+    }
+  },
+  "description": "Internationalization utilities",
+  "key": "babel",
+  "manifest_kind": "library",
+  "name": "babel",
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "importlib.metadata:babel==2.17.0",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

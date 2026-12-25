@@ -73,6 +73,8 @@ DEVELOPMENT_CARD_WAIT = 'development_card_wait_minutes'
 TASK_ETA_PERCENT, TASK_FLOOR_MINUTES = 'task_eta_percent', 'task_floor_minutes'
 TASK_FALLBACK_MINUTES = 'task_fallback_minutes'
 UPSTREAM_ASK_SECONDS = 'upstream_ask_seconds'
+#: Les relances automatiques d'un échec passager, en fin de passe (2026-12-25, `network_retry`).
+FAILED_RETRIES = 'failed_retries'
 SHARE_ANSWER_DAYS, SHARE_REMINDER_DAYS = 'share_answer_days', 'share_reminder_days'
 SHARE_ARBITRATION_DAYS = 'share_arbitration_days'
 #: L'effacement RGPD d'un élément partagé (2026-12-24) : le délai d'un administrateur pour le valider.
@@ -254,6 +256,17 @@ LIMITS = {limit.key: limit for limit in (
           "0 = toujours demander.",
           setting='WAMA_UPSTREAM_ASK_SECONDS', erases=False, maximum=24 * 3600,
           instance=True, section='processing'),
+    # 2026-12-25, décision de Fabien : « les échecs sont relancés automatiquement avec réglage du
+    # nombre de relances sur la page des réglages, seuils et limites […] par défaut 3 relances
+    # maximum par échec » — pour toute évaluation et pour les lots (`network_retry.retry_rounds`).
+    Limit(FAILED_RETRIES, "Échecs passagers : relances automatiques en fin de passe", 'relances',
+          "Un élément tombé sur une panne passagère — fournisseur saturé ou injoignable, délai "
+          "dépassé — est relancé à la fin de la passe (bancs d'évaluation, cards d'un lot), au plus "
+          "ce nombre de fois, à quelques minutes d'intervalle. Ce que le modèle a rendu (un refus, "
+          "une boucle) n'est jamais relancé. Ce qui échoue encore est dit à la fin de la passe. "
+          "0 = aucune relance.",
+          setting='WAMA_FAILED_RETRIES', erases=False, maximum=10, instance=True,
+          section='processing'),
     # 2026-12-23, décision de Fabien (`WAMA_COLLABORATION §4.8`, règle 3) : le délai de réponse à
     # une proposition qui ne se tranche pas d'elle-même — reprendre un élément dont le propriétaire
     # se dessaisit (`card_transfer.answer_deadlines`). 30 jours et une relance à 15 : le mois que le

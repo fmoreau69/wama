@@ -1439,6 +1439,9 @@ TRANSLATION_UNIT = 'char'
 #: (`select_model`), l'assistant non : sans elle, deux modèles de conversation mesurés sur les mêmes
 #: phrases auraient été classés à l'assistant par leur traduction.
 TRANSLATION_FAMILY = TASK_FAMILIES[ModelTask.TRANSLATION.value]
+#: La clé de la note qui GARDE les échecs d'une mesure, par paire (domicile : `internal_quality`, où
+#: vivent les clés du détail d'une note, et sa lecture `evaluation_failures`).
+from .internal_quality import FAILED_ATTEMPTS_KEY  # noqa: E402
 
 
 def read_translation_reference(sample: str) -> dict:
@@ -1581,22 +1584,21 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
     # immédiate tomberait dedans. Les attentes sont celles d'un corpus appelé élément par élément
     # (`network_retry.RATE_LIMIT_WAITS_S`), la panne reconnue par la règle commune
     # (`transient_text_reason`). Ce que le MODÈLE a rendu — un refus, une réponse vide — reste un
-    # résultat : il n'est pas refait. ⚠ Une boucle coupée par Ollama arrive en « HTTP 500 », que la
-    # règle commune tient pour une panne : elle est refaite (et refaite en boucle, le plus souvent).
-    from wama.common.utils.network_retry import RATE_LIMIT_WAITS_S, transient_text_reason
-    retried, recovered = set(), 0
-    for wait in RATE_LIMIT_WAITS_S:
-        again = [item for item in entries if not answers[item['path']].get('ok')
-                 and transient_text_reason(str(answers[item['path']].get('error') or ''))]
-        if not again:
-            break
-        logger.info('[bench] %s : %d phrase(s) en panne du fournisseur, reprises dans %d s',
-                    entry.model_key, len(again), wait)
-        time.sleep(wait)
-        for item in again:
-            retried.add(item['path'])
-            answers[item['path']] = attempt(item)
-            recovered += bool(answers[item['path']].get('ok'))
+    # résultat : il n'est pas refait — une boucle coupée par Ollama non plus, bien qu'elle arrive en
+    # « HTTP 500 » (`network_retry.MODEL_ANSWER_SIGNATURES`, 2026-12-25). La reprise est la brique
+    # COMMUNE de tout WAMA (`network_retry.retry_rounds`, même jour), son nombre de tours le réglage
+    # « Échecs passagers : relances automatiques » de la page « Seuils et limites ».
+    from wama.common.utils.network_retry import retry_rounds
+    by_path = {item['path']: item for item in entries}
+
+    def retake(path):
+        answers[path] = attempt(by_path[path])
+
+    def failure_of(path):
+        res = answers[path]
+        return '' if res.get('ok') else str(res.get('error') or 'échec sans message')
+    taken_up = retry_rounds(list(by_path), retake, failure_of, label=entry.model_key)
+    retried, recovered = taken_up['retried'], len(taken_up['recovered'])
     elapsed = sum(seconds.values())
     for item in entries:
         res = answers[item['path']]
@@ -1622,7 +1624,8 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
         from wama.model_manager.services.eta_estimator import record_run
         record_run(entry.model_key, size=chars, unit=TRANSLATION_UNIT, process_seconds=elapsed)
         from wama.model_manager.services.internal_quality import ITEM_SPACE_KEY, PER_ITEM_KEY
-        line = _merged_translation_line(kept or {}, per_item, scores, failures, elapsed, ref)
+        line = _merged_translation_line(kept or {}, per_item, scores, failures, elapsed, ref,
+                                        attempts=taken_up['attempts'])
         # La population : les phrases mesurées dans l'ordre déclaré, le jugement et sa version.
         judge = translation_judge(ref, chrf)
         ordered = sorted(line['per_item'], key=lambda p: (declared_order.get(p, len(declared_order)), p))
@@ -1654,6 +1657,7 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
             'inference_s': round(elapsed, 2), 'saturated': False, 'scores': scores,
             'failures': failures, 'per_item': per_item, 'chrf_gap': rate, 'served_by': served_by,
             'retried': len(retried), 'recovered': recovered,
+            'failed_attempts': sum(taken_up['attempts'].values()),
             's_per_sentence': round(elapsed / len(entries), 2) if entries else None}
 
 
@@ -1701,11 +1705,14 @@ def _translation_line_kept(entry: AIModel, ref: dict):
 
 
 def _merged_translation_line(kept: dict, per_item: dict, scores: dict, failures: dict,
-                             elapsed: float, ref: dict) -> dict:
+                             elapsed: float, ref: dict, attempts: dict = None) -> dict:
     """La note COMPLÉTÉE : ce que `kept` portait, ses paires remesurées remplacées par la mesure du
     jour (`per_item`, `scores`, `failures`). Rend le `detail` à ranger, plus `rate` (l'écart chrF
     sur toutes les phrases mesurées). `pairs_declared` : les paires de la référence — la note est
-    COMPLÈTE quand `scores` les couvre toutes (le rapport le dit)."""
+    COMPLÈTE quand `scores` les couvre toutes (le rapport le dit).
+    `attempts` : `{phrase: tentatives en échec}` de la mesure du jour (`network_retry.retry_rounds`),
+    rattrapées ou non — gardé par paire (`FAILED_ATTEMPTS_KEY`) : la connaissance des échecs du
+    modèle, que la note ne perd plus quand une reprise les rattrape (Fabien, 2026-12-25)."""
     from wama.model_manager.services.internal_quality import FAMILIES_KEY, PER_ITEM_KEY
     fresh = set(scores)
     old_items = kept.get(PER_ITEM_KEY) or {}
@@ -1723,6 +1730,13 @@ def _merged_translation_line(kept: dict, per_item: dict, scores: dict, failures:
     for path in failures:
         group = path.split('/', 1)[0]
         by_pair[group] = by_pair.get(group, 0) + 1
+    tried = {g: v for g, v in (kept.get(FAILED_ATTEMPTS_KEY) or {}).items() if g not in fresh}
+    for path, count in (attempts or {}).items():
+        group = path.split('/', 1)[0]
+        seen = tried.setdefault(group, {'sentences': 0, 'attempts': 0, 'recovered': 0})
+        seen['sentences'] += 1
+        seen['attempts'] += int(count)
+        seen['recovered'] += path not in failures
     # Le temps : celui que la note portait (sa moyenne par phrase × ses phrases gardées) + le jour.
     kept_seconds = (kept.get('ms_per_sentence') or 0) / 1000.0 * len(merged.keys() - per_item.keys())
     seconds = kept_seconds + elapsed
@@ -1732,6 +1746,7 @@ def _merged_translation_line(kept: dict, per_item: dict, scores: dict, failures:
             'errors': round(gap, 3), 'reference_length': length, 'unit': 'chrf_point',
             'sentences': len(merged), 'scores': dict(sorted(merged_scores.items())),
             'failures': sum(by_pair.values()), 'failures_by_pair': dict(sorted(by_pair.items())),
+            FAILED_ATTEMPTS_KEY: dict(sorted(tried.items())),
             'pairs_declared': ref['pairs_declared'],
             PER_ITEM_KEY: merged, FAMILIES_KEY: {TRANSLATION_FAMILY: sorted(merged)},
             'ms_per_sentence': round(1000 * seconds / len(merged), 1) if merged else None}

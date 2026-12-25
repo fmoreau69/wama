@@ -564,6 +564,21 @@ def _signal(item, app_id: str, signal: str, model_keys=None, detail=None):
         return None
 
 
+def _failure(ctx, kind: str, message: str) -> tuple:
+    """`(modèles, détail)` du signal `echec` d'une card : les modèles EN CAUSE — ceux de l'étape qui
+    a échoué (`ctx.step_models`), sinon celui de la card (`ctx.model_key`) — et la CLASSE de l'échec
+    (`process_supervision.failure_class` : passagère, défaut de route, indéterminée). Décision 2 de
+    Fabien (2026-12-25) : « conserver la connaissance des échecs pour ajouter une mesure de nombre
+    d'échecs des modèles » — un échec sans modèle ne comptait pour personne (`run_outcome.by_model`)."""
+    models = [k for k in (getattr(ctx, 'step_models', None) or [getattr(ctx, 'model_key', '')]) if k]
+    try:
+        from wama.common.services.process_supervision import failure_class
+        cause = failure_class(message)
+    except Exception:
+        cause = ''
+    return models or None, {'erreur': kind or (message or '')[:200], 'classe': cause}
+
+
 def _revision(model, item_id: int, app_id: str, outcome, res: dict, measures=None) -> None:
     """Révision de l'élément au succès (marche 8a, `WAMA_COLLABORATION §7.1`), best-effort.
     L'élément est RELU : les champs de résultat viennent d'être écrits par `update()` — ou par la
@@ -2233,7 +2248,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
             process_runs.safely(process_runs.fail, item, node, msg, process_key=process_key)
         nom = _item_label(item, item_id)
         ctx.console(f"✗ {msg}", level='error')
-        _signal(item, app_id, 'echec', None, {'erreur': 'duree_max'})
+        _signal(item, app_id, 'echec', *_failure(ctx, 'duree_max', msg))
         end_passes(item)
         _notify(item, label_app, nom, False, detail=msg, app_id=app_id)
     except ServiceNotReady as wait:
@@ -2272,7 +2287,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
             if node is not None:
                 process_runs.safely(process_runs.fail, item, node, msg, process_key=process_key)
             ctx.console(f"✗ {msg}", level='error')
-            _signal(item, app_id, 'echec', None, {'erreur': 'service_indisponible'})
+            _signal(item, app_id, 'echec', *_failure(ctx, 'service_indisponible', msg))
             end_passes(item)
             _notify(item, label_app, _item_label(item, item_id), False, detail=msg, app_id=app_id)
     except Exception as exc:
@@ -2288,8 +2303,10 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         nom = _item_label(item, item_id)
         ctx.console(f"✗ Erreur ({nom}) : {msg}", level='error')
         # Un échec est un fait aussi informatif qu'un succès : un modèle qui échoue souvent sur
-        # un type d'entrée doit finir par se voir. On garde le message tel quel, sans le classer.
-        _signal(item, app_id, 'echec', None, {'erreur': msg[:200]})
+        # un type d'entrée doit finir par se voir. Le message reste tel quel ; le modèle en cause et
+        # la classe de l'échec s'y ajoutent (2026-12-25, `_failure`) : sans modèle, il ne comptait pour
+        # aucun modèle.
+        _signal(item, app_id, 'echec', *_failure(ctx, '', msg))
         end_passes(item)
         _notify(item, label_app, nom, False, detail=msg, app_id=app_id)
     finally:

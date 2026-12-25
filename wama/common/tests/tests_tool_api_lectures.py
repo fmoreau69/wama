@@ -1632,7 +1632,7 @@ class AddItemToMediaLibraryTest(TestCase):
 
 _LECTURES = ('list_my_items', 'get_item_detail', 'get_item_preview', 'get_item_result',
              'get_item_marks', 'get_file_marks', 'list_registries',
-             'get_my_access', 'list_my_memories', 'list_datasets')
+             'get_my_access', 'list_my_memories', 'list_datasets', 'list_languages')
 _ECRITURES = ('delete_item', 'duplicate_item', 'clear_my_queue',
               'add_item_to_media_library')
 
@@ -1657,5 +1657,5 @@ class PorteTest(TestCase):
         moi = _utilisateur('moi4')
         _item(moi)
         for nom in ('list_my_items', 'list_registries', 'get_my_access', 'list_my_memories',
-                    'list_datasets'):
+                    'list_datasets', 'list_languages'):
             self.assertNotIn('error', T.execute_tool(nom, {}, moi) or {}, nom)

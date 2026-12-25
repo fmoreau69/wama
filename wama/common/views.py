@@ -919,6 +919,75 @@ def input_ports_view(request):
     })
 
 
+#: Combien de modèles une fiche de langue nomme sur la page ; le reste se compte (le détail entier
+#: est rendu par l'outil de l'assistant, `tool_api.list_languages`).
+LANGUAGE_MODELS_SHOWN = 12
+
+
+def languages_view(request):
+    """
+    Page du registre `languages` — l'inventaire des langues de WAMA (2026-12-25, demande de Fabien :
+    « une page dédiée aux langues […] l'inventaire des langues disponibles partout dans wama, avec
+    tri/filtrage/recherche, […] quels process et modèles bénéficient de quelle langue, y compris la
+    future traduction complète de wama […] le lien entre une langue et les modèles qui la portent »).
+
+    Tout vient de `catalog.languages.entries()`, la lecture que le registre et l'outil de l'assistant
+    font aussi : les modèles qui la déclarent (par tâche), les réglages de langue des apps et de leurs
+    process, le choix d'un compte, les paires notées par le banc de traduction. Registre DÉRIVÉ, donc
+    aucun bouton d'actualisation. La langue de l'INTERFACE n'est pas encore déclarée (`ROADMAP §10.A`) :
+    la page le dit au lieu d'inventer une colonne.
+    """
+    from wama.model_manager.models import ModelTask, canonical_task
+
+    from .app_registry import app_identity
+    from .catalog.languages import entries, undeclared
+    from .services.journal import TRIS
+
+    task_labels = dict(ModelTask.choices)
+    rows = []
+    for code, card in entries().items():
+        uses = [label for flag, label in ((card['models'], 'Modèles'), (card['settings'], 'Apps'),
+                                          (card['account'], 'Compte'),
+                                          (card['translation_measured'], 'Traduction notée'))
+                if flag]
+        rows.append({
+            'code': code, 'name': card['name'], 'native_name': card['native_name'],
+            'tasks': [{'task': task, 'label': task_labels.get(canonical_task(task), task), 'count': n}
+                      for task, n in card['tasks'].items()],
+            'models': card['models'],
+            'model_keys': card['model_keys'][:LANGUAGE_MODELS_SHOWN],
+            'more_models': max(0, len(card['model_keys']) - LANGUAGE_MODELS_SHOWN),
+            'settings': [{'app': app, 'app_label': app_identity(app)['label'], 'setting': setting}
+                         for app, _, setting in (s.partition('.') for s in card['settings'])],
+            'account': card['account'],
+            'pairs': [{'pair': pair, 'models': n} for pair, n in card['pair_models'].items()],
+            'to_measure': card['to_measure'],
+            'uses': uses,
+            'state': ('À mesurer' if card['to_measure'] else
+                      'Traduction notée' if card['translation_measured'] else 'Sans paire notée'),
+        })
+    present = {use for row in rows for use in row['uses']}
+    states = {row['state'] for row in rows}
+    task_options = sorted({t['label'] for row in rows for t in row['tasks']}, key=str.lower)
+    return render(request, 'common/languages.html', {
+        'rows': rows,
+        'stats': {'total': len(rows),
+                  'with_models': sum(1 for r in rows if r['models']),
+                  'offered': sum(1 for r in rows if r['settings']),
+                  'to_measure': sum(1 for r in rows if r['to_measure']),
+                  'undeclared': sum(undeclared().values())},
+        'facets': [
+            {'cle': 'usage', 'label': 'Servie par', 'tous': 'Tout',
+             'options': {u: u for u in ('Modèles', 'Apps', 'Compte', 'Traduction notée') if u in present}},
+            {'cle': 'etat', 'label': 'Évaluation', 'tous': 'Toutes',
+             'options': {s: s for s in ('À mesurer', 'Traduction notée', 'Sans paire notée') if s in states}},
+            {'cle': 'tache', 'label': 'Tâche', 'tous': 'Toutes', 'options': {t: t for t in task_options}},
+        ],
+        'sort_options': [('name:asc', TRIS['name']), ('models:desc', 'Le plus de modèles'),
+                         ('pairs:desc', 'Le plus de paires notées'), ('code:asc', 'Code')],
+    })
+
+
 def datasets_view(request):
     """
     Page du registre `datasets` — tous les jeux que WAMA sait nommer, d'expérimentation,

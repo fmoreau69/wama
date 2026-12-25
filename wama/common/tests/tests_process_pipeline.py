@@ -4179,6 +4179,59 @@ def _lot_surfaces() -> list:
             and batch_model_for(PreviewRegistry.get_model(app)) is not None]
 
 
+class ALotTakesUpItsFailuresAtTheEndOfItsPassTest(TestCase):
+    """2026-12-25, décision 3 de Fabien (« un mécanisme universel, commun servi partout et
+    réutilisable dans les lots de tâches d'un utilisateur aussi. A la fin, les échecs sont relancés
+    automatiquement avec réglage du nombre de relances […] et l'information donnée à l'utilisateur à
+    la fin de la passe. Par défaut, 3 relances maximum ») : once no card of the lot is running, each
+    card in a TRANSIENT failure starts again by the common ▶, at most `failed_retries()` times ; a
+    failure of another class never does ; what is left is said. Held on every surface of a lot."""
+
+    def _failed(self, card, cause):
+        from wama.common.models import RunOutcome
+        type(card).objects.filter(pk=card.pk).update(status='FAILURE')
+        RunOutcome.objects.create(app='x', object_type=type(card).__name__, object_id=card.pk,
+                                  signal='echec', detail={'erreur': 'e', 'classe': cause})
+        return type(card).objects.get(pk=card.pk)
+
+    def test_only_the_transient_failures_start_again_up_to_the_setting_then_are_said(self):
+        from unittest import mock
+
+        from django.core.cache import cache
+        from django.test import override_settings
+
+        from wama.common.services import batch_plan
+        from wama.common.tests.tests_queue_delete_contract import _lot_de
+        app, model = _lot_surfaces()[0]
+        user = get_user_model().objects.create_superuser('lot_retake', password='x')
+        _lot, (a, b, c) = _lot_de(model, user, 3)
+        model.objects.filter(pk=c.pk).update(status='SUCCESS')
+        a, b = self._failed(a, 'transient'), self._failed(b, 'route')
+        said = []
+        cache.clear()
+
+        def started(declared, pk, *, user):
+            model.objects.filter(pk=pk).update(status='FAILURE')   # it fails again, transient
+            return None, None, None
+        with override_settings(WAMA_FAILED_RETRIES=2), \
+                mock.patch('wama.accounts.limits.load_rules', return_value={}), \
+                mock.patch('wama.common.utils.item_views.start_one_item', side_effect=started) as start, \
+                mock.patch.object(batch_plan, '_tell_requester',
+                                  side_effect=lambda user, app, card, message, level='error':
+                                  said.append((card.pk, message))):
+            model.objects.filter(pk=b.pk).update(status='RUNNING')
+            self.assertEqual([], batch_plan.retake_failures(a, app, 'ended'), 'the pass goes on')
+            model.objects.filter(pk=b.pk).update(status='FAILURE')
+            rounds = [batch_plan.retake_failures(a, app, 'ended') for _ in range(3)]
+        self.assertEqual([[a.pk], [a.pk], []], [[card.pk for card in r] for r in rounds])
+        self.assertEqual([a.pk, a.pk], [call.args[1] for call in start.call_args_list],
+                         'the route failure never starts again')
+        lasting = dict(said[-2:])
+        self.assertIn('toujours en échec après 2 relances', lasting[a.pk])
+        self.assertIn('non passager, non relancé', lasting[b.pk])
+        self.assertIsNone(cache.get(batch_plan._retake_key(a)), 'said : the count starts afresh')
+
+
 class ALotTurnsItsCardsOffTest(TestCase):
     """2026-12-20 (Fabien : « un fonctionnement général et commun dans tout WAMA, pour toutes les
     cards, même imbriquées » ; l'activation PORTÉE PAR LE LOT) : the rule of `ACardTurnedOffTest`

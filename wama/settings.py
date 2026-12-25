@@ -1252,6 +1252,10 @@ if ENABLE_CELERY:
     # générale du seuil `upstream_ask_seconds`). Mesuré le 2026-12-24 sur les lignes rendues : la
     # séparation la plus courte du composer dure 13 s, une mise en forme ou une sortie moins de 2 s.
     WAMA_UPSTREAM_ASK_SECONDS = int(os.environ.get('WAMA_UPSTREAM_ASK_SECONDS', '10') or 0)
+    # Les relances automatiques d'un échec PASSAGER en fin de passe — bancs et lots (2026-12-25,
+    # décision de Fabien : « par défaut 3 relances maximum par échec » ; règle générale du réglage
+    # `failed_retries`, `network_retry.retry_rounds`). 0 = aucune relance.
+    WAMA_FAILED_RETRIES = int(os.environ.get('WAMA_FAILED_RETRIES', '3') or 0)
     # Délai de réponse à une proposition de partage et sa relance (2026-12-23, décision de Fabien ;
     # `accounts/limits.py` `share_answer_days` / `share_reminder_days`) : 30 jours, relance à 15.
     WAMA_SHARE_ANSWER_DAYS = int(os.environ.get('WAMA_SHARE_ANSWER_DAYS', '30') or 30)

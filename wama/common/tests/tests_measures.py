@@ -531,6 +531,44 @@ class LanguagesRegistryTest(TestCase):
         self.assertTrue(languages.writes_text('captioning'))
         self.assertFalse(languages.writes_text('upscale'))
 
+    def test_each_language_names_itself_and_the_models_that_carry_it(self):
+        """2026-12-25 (Fabien : « une page dédiée aux langues […] faire le lien entre une langue et les
+        modèles qui la portent ») : the card names the language in French and in itself (CLDR, through
+        Babel), lists the model keys that declare it and the models scored on each pair, and says
+        whether an account may choose it. An unknown code stays as it is — nothing is invented."""
+        from wama.common.catalog import languages
+        found = languages.entries()
+        self.assertEqual(['test:speaker', 'test:translator'], found['xq']['model_keys'])
+        self.assertEqual({'xq-yz': 1}, found['xq']['pair_models'])
+        self.assertEqual(('Polonais', 'polski'), languages.language_names('pl'))
+        self.assertEqual('Chinois', languages.language_names('zh')[0], 'Django named no base zh')
+        self.assertEqual(('xq', ''), languages.language_names('xq'))
+        self.assertTrue(found['fr']['account'], 'the profile offers French')
+        self.assertFalse(found['xq']['account'])
+
+    def test_the_page_and_the_assistant_read_the_same_list(self):
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        from wama import tool_api
+        from wama.common.catalog import languages
+        user = get_user_model().objects.create_user('languages-page', password='x')
+        self.client.force_login(user)
+        page = self.client.get(reverse('common:languages_catalog'))
+        self.assertEqual(200, page.status_code)
+        html = page.content.decode()
+        for code in languages.entries():
+            self.assertIn(f'data-id="{code}"', html, f'{code} missing from the page')
+        self.assertIn('data-f-role="sort"', html)
+        self.assertIn('data-s-models="2"', html, 'xq is declared by two models')
+        self.assertIn('test:translator', html)
+        listed = tool_api.execute_tool('list_languages', {'query': 'test:translator'}, user)
+        self.assertEqual(['fr', 'xq'], [row['code'] for row in listed['languages']],
+                         'the two languages the translator declares')
+        one = tool_api.execute_tool('list_languages', {'code': 'XQ'}, user)
+        self.assertEqual(['test:speaker', 'test:translator'], one['language']['model_keys'])
+        self.assertIn('error', tool_api.execute_tool('list_languages', {'code': 'zzz'}, user))
+
     def test_it_is_a_derived_registry_that_counts_its_languages(self):
         from wama.common import registries
         import wama.common.registries_builtin  # noqa: F401 — the declarations

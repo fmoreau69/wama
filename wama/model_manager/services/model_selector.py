@@ -250,7 +250,11 @@ def _internal_values(batch, requires=None, family=None, usage=None, item_group='
     Et le GROUPE d'items demandé dans la famille (2026-12-25, décision de Fabien : « la comparaison
     devrait se faire par couple de langues ») — `item_group` de `select_model`, la paire d'une
     traduction (`measures.translation_group`) : sa part (`internal_quality.group_family`) passe devant
-    la famille entière quand au moins deux modèles la portent ; sinon la famille entière compte."""
+    la famille entière quand au moins deux modèles la portent ; sinon la famille entière compte.
+    Et, entre les deux, les REPLIS du groupe (même jour, décision 5 de Fabien : « oui, mais pas en
+    silence ») — `measures.group_fallbacks`, les paires de la même langue cible : un repli se DIT (la
+    `restriction` rendue nomme le groupe retenu, la prévision et la console de la card la lisent) et
+    se CONSIGNE (journal)."""
     keyed = {}
     for m in batch:
         if getattr(m, 'model_key', ''):
@@ -258,7 +262,9 @@ def _internal_values(batch, requires=None, family=None, usage=None, item_group='
     if len(keyed) < 2:
         return {}, set(), '', ''
     try:
+        from wama.common.catalog.measures import group_fallbacks
         from .internal_quality import group_family, internal_scores, usage_tag
+        wider = group_fallbacks(item_group or '') if family else []
         # Sur les items COMMUNS d'un même jeu (2026-12-24, décision de Fabien : « comparaison sur
         # les phrases communes ») : une note de 28 paires se compare à une de 2 sur leurs 2 paires.
         # Les modèles dont la tâche porte la famille demandée (`measures.TASK_FAMILIES` : le traducteur
@@ -266,8 +272,9 @@ def _internal_values(batch, requires=None, family=None, usage=None, item_group='
         # l'admission (`_measured_alongside`, relecture à neuf du 2026-12-25).
         anchors = _family_anchors(keyed, family)
         scores = internal_scores(list(keyed), family=family or '', usage=usage or '', common=True,
-                                 anchors=anchors, group=item_group or '')
+                                 anchors=anchors, group=[item_group or '', *wider])
         grouped = group_family(family or '', item_group or '')
+        fallbacks = [group_family(family or '', g) for g in wider]
     except Exception:
         logger.debug('[model_selector] mesures internes illisibles', exc_info=True)
         return {}, set(), '', ''
@@ -281,7 +288,16 @@ def _internal_values(batch, requires=None, family=None, usage=None, item_group='
     # Le groupe demandé (la paire d'une traduction), puis la famille demandée, si au moins deux
     # modèles les portent ; sinon l'usage de la card ; sinon les mesures entières.
     tag = usage_tag(usage or '')
-    comparable = ([(g, values) for g, values in comparable if grouped and g[6] == grouped]
+    taken = [(g, values) for g, values in comparable if grouped and g[6] == grouped]
+    for wider_family in fallbacks if grouped and not taken else ():
+        taken = [(g, values) for g, values in comparable if g[6] == wider_family]
+        if taken:
+            logger.info('[model_selector] paire %s : moins de deux modèles notés — repli sur %s',
+                        item_group, wider_family.rpartition('/')[2])
+            break
+    if grouped and not taken:
+        logger.info('[model_selector] paire %s : aucun repli noté — la note entière classe', item_group)
+    comparable = (taken
                   or [(g, values) for g, values in comparable if family and g[6] == family]
                   or [(g, values) for g, values in comparable if tag and g[6] == tag]
                   or [(g, values) for g, values in comparable if not g[6]])
@@ -384,7 +400,9 @@ def _restriction_label(ladder) -> str:
         # de transcription se classe en anglais OU en français, et la prévision le dit.
         return f', {restriction}'
     if GROUP_SEP in restriction and not restriction.startswith(USAGE_TAG):
-        return f', {restriction.rpartition(GROUP_SEP)[2]}'
+        # La paire (« , en-pl »), ou son repli dit en clair (« , vers pl, même langue cible »).
+        from wama.common.catalog.measures import group_label
+        return f', {group_label(restriction.rpartition(GROUP_SEP)[2])}'
     if not restriction.startswith(USAGE_TAG):
         return ''
     from wama.common.manifests.builtin.dataset import USAGE_PROFILES
@@ -952,6 +970,9 @@ def _best_by_vram(models, budget_gb: Optional[float], family=None, quality_inten
             'placed': {m.model_key: (ladder.placed or {})[id(m)][2] for m in pool
                        if id(m) in (ladder.placed or {})},
             'chosen': choice.model_key,
+            # La part de la mesure qui a classé (une famille, une paire, son repli — 2026-12-25) :
+            # ce qu'un lancement dit à la console de la card (`auto_model.resolve_model_choice`).
+            'restriction': ladder.restriction or '',
             'basis': (_unrated_win_label(ladder, choice) if id(choice) in verdicts
                       else STAGE_LABELS.get(ladder.stage, '') + _restriction_label(ladder)),
             # Le lot n'est pas CHRONOMÉTRÉ (2026-12-19, `WAMA_QUALITE §10.13` M4) : le coût a été lu

@@ -562,6 +562,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
   - `intent_field_for(app_id: str)` — Nom du champ « curseur » déclaré au schéma de l'app (`type='intent'`), ou None.
   - `quality_intent_of(item=None, app_id=None, user=None) -> int` — La valeur du curseur qui vaut pour CE lancement, en UN endroit (chantier C, 2026-09-20).
   - `resolve_model_choice(requested, *, app_id=None, spec=None, fallback=None, item=None, user=None, ctx=None, field=None, **overrides)` — Valeur finale du modèle pour un lancement : `requested` explicite, sinon tirage.
+  - `group_fallback_said(group: str, report: dict) -> str` — La phrase qui dit qu'un tirage demandé sur le groupe `group` (la paire `en-pl`) a été classé
   - `relieved_by_cloud(key, saturation, domain: dict, ctx=None, item=None, app_id=None)` — Le niveau « cloud si WAMA est saturé » (décision de Fabien du 2026-10-14, `ROADMAP §8d`
   - `several_values(value)` — Les valeurs d'un réglage qui en tient PLUSIEURS (une liste à la place de la valeur unique),
   - `single_value(value)` — La valeur UNIQUE d'un réglage — None quand il en tient plusieurs (`several_values`) : un
@@ -1014,6 +1015,7 @@ Le pendant des modèles inutilisés pour les librairies (multi-venv, étape 5 �
 - **Module** : Étage 3 de l'échelle des signaux — la MESURE INTERNE d'un modèle (`WAMA_QUALITE.md §4.1`, ⑧).
 - **API publique** (12) :
   - `scale_name(metric: str, protocol: str) -> str`
+  - `evaluation_failures(model_keys=None) -> Dict[str, dict]` — `{model_key: {'items', 'failed_items', 'attempts', 'recovered'}}` — ce que les notes de banc
   - `group_family(family: str, group: str) -> str` — La part de `family` restreinte au groupe `group` (`GROUP_SEP`), '' sans l'une ou l'autre.
   - `sole_family(detail: dict) -> str` — La famille qui range TOUS les items d'une ligne, quand elle est la seule — '' sinon.
   - `usage_tag(usage: str) -> str`
@@ -2108,14 +2110,17 @@ UNE brique pour tout service externe qui limite son débit : la NOTE de saturati
 
 ### Reprise après une panne passagère d'une source
 
-UNE règle pour reprendre un appel à une source externe : ce qui se reprend (connexion impossible, coupée ou trop lente ; `LocalEntryNotFoundError` du Hub ; HTTP 408, 425, 429, 5xx) et ce qui ne se reprend JAMAIS (401, 403, 404, une faute de la demande) ; des pauses courtes et croissantes (10 s puis 30 s) ou l'attente que la source demande (`Retry-After`, plafonnée) ; la dernière erreur remonte telle quelle. Adoptée par chaque pilote de la route d'installation (`model_installer.retrying`, qui dit l'attente à la mesure), la lecture du Hub de la prospection (une reprise) et la préparation des corpus d'évaluation
+UNE règle pour reprendre un appel à une source externe : ce qui se reprend (connexion impossible, coupée ou trop lente ; `LocalEntryNotFoundError` du Hub ; HTTP 408, 425, 429, 5xx) et ce qui ne se reprend JAMAIS (401, 403, 404, une faute de la demande) ; des pauses courtes et croissantes (10 s puis 30 s) ou l'attente que la source demande (`Retry-After`, plafonnée) ; la dernière erreur remonte telle quelle. Adoptée par chaque pilote de la route d'installation (`model_installer.retrying`, qui dit l'attente à la mesure), la lecture du Hub de la prospection (une reprise) et la préparation des corpus d'évaluation. Depuis le 2026-12-25 (décision de Fabien) : la REPRISE D'UNE PASSE en fin de passe (`retry_rounds`, tours espacés, au plus le réglage « Échecs passagers : relances automatiques » de la page « Seuils et limites », défaut 3), adoptée par le banc de traduction et par l'ordonnanceur de lot (`batch_plan.retake_failures`) ; et ce que le MODÈLE a répondu n'est jamais une panne, même en HTTP 500 (la boucle coupée par Ollama, `MODEL_ANSWER_SIGNATURES`)
 
 - **Domicile** : `wama/common/utils/network_retry.py` · **doc** : [wama/model_manager/PROSPECTION_PIPELINE.md](../../wama/model_manager/PROSPECTION_PIPELINE.md)
 - **Module** : Reprendre un appel à une source externe après une panne PASSAGÈRE — une règle, tous les appelants.
 - **API publique** (5) :
   - `status_of(exc)` — Le statut HTTP que porte l'erreur (ou celle qu'elle enveloppe), sinon None.
+  - `model_answer(text: str) -> bool` — L'échec que dit `text` est-il ce que le MODÈLE a rendu (`MODEL_ANSWER_SIGNATURES`) ?
   - `transient_reason(exc) -> str` — Pourquoi l'échec est PASSAGER (« HTTP 503 », « ConnectTimeout »), ou '' s'il ne l'est pas.
   - `transient_text_reason(text: str) -> str` — Pourquoi l'échec que DIT `text` est passager, ou '' — la même règle que `transient_reason`, lue
+  - `failed_retries() -> int` — Combien de fois un échec PASSAGER se relance à la fin d'une passe — le réglage d'instance
+  - `retry_rounds(keys, attempt, failure_of, *, label: str='', rounds=None, waits=RATE_LIMIT_WAITS_S, on_round=None) -> dict` — Refaire, à la FIN d'une passe, les éléments d'un ensemble — phrases d'un banc, pages, problèmes,
   - `asked_wait_s(exc)` — L'attente que la source DEMANDE (`Retry-After`, en secondes), plafonnée — None si elle ne dit rien.
   - `with_retries(call, label: str, *, waits=RETRY_WAITS_S, on_retry=None, retry_if=None, max_wait_s: float=MAX_WAIT_S)` — `call()`, repris après chaque attente de `waits` tant que l'échec est PASSAGER ; la dernière
 
@@ -2225,6 +2230,7 @@ Journal append-only des FAITS observés sur un résultat (produit/corrigé/relan
   - `is_real_correction(measure: dict) -> bool` — La correction a-t-elle CHANGÉ quelque chose ? Garde-fou du signal `corrige`.
   - `count_signals(app: str='', since=None) -> dict` — Répartition brute des signaux, éventuellement filtrée. Sans interprétation.
   - `by_model(signal: str='', app: str='', single_model: bool=True) -> dict` — `{model_key: {signal: n}}` — de quoi ORDONNER des modèles quand le volume le permettra.
+  - `failure_counts(model_keys=None) -> dict` — `{model_key: {'runs', 'failed', 'transient'}}` — les exécutions de cards où le modèle a servi
 
 ### Sortie d’app → médiathèque
 
@@ -3217,6 +3223,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `list_styles(user) -> dict` — List the styles (a period, an art movement, a technique) the user can give to a prompt: pass a
   - `save_my_style(user, name: str, text: str, replace: bool=False) -> dict` — Write a new style in the user's account, private to them: it then appears in the « Style » menu of
   - `list_datasets(user, query: str='', key: str='') -> dict` — List the datasets WAMA knows (experiments, training and evaluation sets), with the licence that
+  - `list_languages(user, query: str='', code: str='') -> dict` — List the languages WAMA serves: for each, the models that declare it (by task), the app settings
   - `save_my_dataset(user, manifest: str, confirm: bool=False) -> dict` — Add one of the user's datasets to WAMA's dataset registry, or update it: a `dataset` manifest that
   - `manage_registry_entry(user, registry: str, entry: str, action: str, scope: str='', pk: int=0) -> dict` — Share, remove or make system one entry of a registry that accounts write to (`list_registries`
   - `get_my_access(user) -> dict` — What the current user is allowed to do: account tier, business roles, and which apps they
@@ -3899,6 +3906,7 @@ Ce qu'un lot jouera, DÉDUIT des déclarations : une étape est COMMUNE aux card
   - `must_yield(item, app_id: str, next_step: str, card_model=None) -> str` — La card `item` doit-elle CÉDER avant son étape `next_step` — appartient-elle à un cycle de
   - `yield_card(task, ctx, item, *, error_field: str, message: str, queue: str='') -> bool` — La card CÈDE à la frontière de deux étapes : en attente (`AWAITING_RESOURCES`), le message
   - `card_issue(item, app_id: str, outcome: str, card_model=None) -> str` — L'ISSUE d'une card — appelée par le squelette une fois par livraison qui s'achève :
+  - `retake_failures(item, app_id: str, outcome: str) -> list` — La REPRISE DES ÉCHECS en fin de passe d'un LOT (décision 3 de Fabien, 2026-12-25 : « à la fin,
   - `mode_asked(value) -> str` — Le mode que demande `value` (un champ du geste qui lance) ; '' → AUTO, le défaut du ▶ d'un
   - `gesture(mode: str, user) -> dict` — Le GESTE d'un clic qui lance des cards : son mode, un id partagé par toutes, le compte qui
   - `gesture_sent(chosen) -> None` — Le geste a lancé TOUTES ses cards (appelé par la vue après sa boucle) : AUTO peut trancher.
@@ -6341,6 +6349,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `list_styles(user) -> dict` — List the styles (a period, an art movement, a technique) the user can give to a prompt: pass a
   - `save_my_style(user, name: str, text: str, replace: bool=False) -> dict` — Write a new style in the user's account, private to them: it then appears in the « Style » menu of
   - `list_datasets(user, query: str='', key: str='') -> dict` — List the datasets WAMA knows (experiments, training and evaluation sets), with the licence that
+  - `list_languages(user, query: str='', code: str='') -> dict` — List the languages WAMA serves: for each, the models that declare it (by task), the app settings
   - `save_my_dataset(user, manifest: str, confirm: bool=False) -> dict` — Add one of the user's datasets to WAMA's dataset registry, or update it: a `dataset` manifest that
   - `manage_registry_entry(user, registry: str, entry: str, action: str, scope: str='', pk: int=0) -> dict` — Share, remove or make system one entry of a registry that accounts write to (`list_registries`
   - `get_my_access(user) -> dict` — What the current user is allowed to do: account tier, business roles, and which apps they

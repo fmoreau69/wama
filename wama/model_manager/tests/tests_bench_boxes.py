@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 from unittest import mock
 
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 
 WIDER = """0--Parade/a.jpg
 2
@@ -762,9 +762,12 @@ class TranslationBenchTest(TestCase):
                 return {'ok': True, 'text': {'Il pleut à Paris.': 'It is raining in Paris.'}.get(text, 'x')}
 
         entry = mock.Mock(model_key='ilaas:m', pk=12, execution='cloud')
+        # The number of rounds is the instance setting of the « Seuils et limites » page (Fabien,
+        # 2026-12-25 : « par défaut 3 relances maximum par échec ») — two here, to see it is read.
         with mock.patch('wama.common.utils.translator.TranslatorService', Service), \
                 mock.patch.object(bench.time, 'sleep') as pause, \
-                mock.patch.object(bench.time, 'perf_counter', side_effect=lambda: clock[0]):
+                mock.patch.object(bench.time, 'perf_counter', side_effect=lambda: clock[0]), \
+                override_settings(WAMA_FAILED_RETRIES=2):
             measure = bench._bench_translation(entry, self.reference, user=mock.Mock())
         answered = len(measure['per_item']) - len(measure['failures'])
         self.assertEqual(10.0 * len(measure['failures']) + 1.0 * answered, measure['inference_s'],
@@ -773,10 +776,29 @@ class TranslationBenchTest(TestCase):
                          'the refusal stays, the outage that lasted stays, the recovered one goes')
         self.assertEqual(1, calls['Le chat dort.'], 'a model refusal is never asked again')
         self.assertEqual(2, calls['Il pleut à Paris.'])
-        self.assertEqual(1 + len(RATE_LIMIT_WAITS_S), calls['The cat is sleeping.'])
-        self.assertEqual([mock.call(w) for w in RATE_LIMIT_WAITS_S], pause.call_args_list)
+        self.assertEqual(1 + 2, calls['The cat is sleeping.'], 'one attempt, then the two relaunches')
+        self.assertEqual([mock.call(w) for w in RATE_LIMIT_WAITS_S[:2]], pause.call_args_list)
         self.assertEqual([0.0, 100.0], measure['per_item']['fr-en/2'], 'judged on its second answer')
         self.assertEqual((2, 1), (measure['retried'], measure['recovered']))
+        # The knowledge of the failures is KEPT (Fabien, same day : « conserver la connaissance des
+        # échecs ») : the refusal 1, the recovered sentence 1, the lasting outage 3.
+        self.assertEqual(1 + 1 + 3, measure['failed_attempts'])
+
+    def test_the_note_keeps_the_failures_of_each_pair_recovered_or_not(self):
+        """2026-12-25 (Fabien : « garder l'information de l'échec […] conserver la connaissance des
+        échecs pour ajouter une mesure de nombre d'échecs des modèles ») : the note keeps, per pair,
+        the sentences that failed at least once, their failed attempts and how many a relaunch
+        recovered ; a pair measured again replaces its own, the others stay."""
+        from wama.model_manager.services import bench
+        kept = {bench.FAILED_ATTEMPTS_KEY: {'de-en': {'sentences': 2, 'attempts': 5, 'recovered': 1},
+                                            'fr-en': {'sentences': 9, 'attempts': 9, 'recovered': 0}}}
+        line = bench._merged_translation_line(
+            kept, {'fr-en/1': [0.0, 100.0], 'fr-en/2': [100.0, 100.0]}, {'fr-en': {'chrf': 50.0}},
+            {'fr-en/2': 'HTTP 503'}, 2.0, {'pairs_declared': ['de-en', 'fr-en']},
+            attempts={'fr-en/1': 2, 'fr-en/2': 4})
+        self.assertEqual({'de-en': {'sentences': 2, 'attempts': 5, 'recovered': 1},
+                          'fr-en': {'sentences': 2, 'attempts': 6, 'recovered': 1}},
+                         line[bench.FAILED_ATTEMPTS_KEY])
 
     def test_a_pair_has_one_name_for_its_sentences_its_sample_and_its_filter(self):
         """2026-12-25 review : the sentences were named by the draw's pair name (`translation_group`,

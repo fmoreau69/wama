@@ -8192,6 +8192,45 @@ def list_datasets(user, query: str = '', key: str = '') -> dict:
             'page': reverse('common:datasets_catalog')}
 
 
+@tool_effect(READ)
+def list_languages(user, query: str = '', code: str = '') -> dict:
+    """
+    List the languages WAMA serves: for each, the models that declare it (by task), the app settings
+    that offer it (their processes' included), whether an account may choose it, and the translation
+    pairs the FLORES+ bench has scored (a language an app offers with no scored pair is `to_measure`).
+
+    Call it to answer "which models handle Polish?", "which apps offer Japanese?", "is the en-ko
+    translation measured?" — before guessing. The page of the same list is `page`.
+
+    Args:
+        query: words that the code, the names (French or native), a task, a model key, an app or a
+               pair must all contain.
+        code:  one language in full (its code, "pl", "zh"): every model key that carries it.
+
+    Returns:
+        {"languages": [...], "count", "total", "page"} or {"language": {...}} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user):
+        return refusal
+    from django.urls import reverse
+    from wama.common.catalog.languages import entries
+    found = entries()
+    page = reverse('common:languages_catalog')
+    if code:
+        wanted = str(code).strip().lower()
+        card = found.get(wanted)
+        return {'language': {'code': wanted, **card}, 'page': page} if card else {
+            'error': f"Langue inconnue : {code}. Appeler list_languages sans `code` pour les codes."}
+    rows = []
+    for key, card in found.items():
+        row = {'code': key, **{k: v for k, v in card.items() if k != 'model_keys'}}
+        text = ' '.join([key, card['name'], card['native_name'], *card['tasks'], *card['settings'],
+                         *card['translation_measured'], *card['model_keys']]).lower()
+        if all(word in text for word in str(query or '').lower().split()):
+            rows.append(row)
+    return {'languages': rows, 'count': len(rows), 'total': len(found), 'page': page}
+
+
 @tool_effect(WRITE, approval=True)
 def save_my_dataset(user, manifest: str, confirm: bool = False) -> dict:
     """
@@ -9672,6 +9711,8 @@ TOOL_REGISTRY = {
     'save_my_style':    save_my_style,
     'list_datasets':    list_datasets,
     'save_my_dataset':  save_my_dataset,
+    # Les langues de WAMA (2026-12-25) : la liste que montre la page du registre `languages`.
+    'list_languages':   list_languages,
     # Partager, retirer, rendre système une ligne d'auteur (2026-12-06) — toute famille dont le
     # registre déclare ses gestes (`Registry.gestures`) : jeux de données, skills, prononciations.
     'manage_registry_entry': manage_registry_entry,

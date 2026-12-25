@@ -585,7 +585,102 @@ def card_issue(item, app_id: str, outcome: str, card_model=None) -> str:
             _wake_source(item, app_id)
         except Exception:
             logger.exception("réveil de la source de %s #%s", app_id, item.pk)
+        # La passe du lot a fini : ses échecs PASSAGERS repartent (2026-12-25, `retake_failures`).
+        try:
+            retake_failures(item, app_id, outcome)
+        except Exception:
+            logger.exception("reprise des échecs du lot de %s #%s", app_id, item.pk)
     return said
+
+
+#: Les relances automatiques d'une card en échec passager, comptées par card (cache) — remises à
+#: zéro par sa réussite, ou quand elles sont épuisées et dites.
+_RETAKE_TTL_S = 3 * 24 * 3600
+_RETAKE_CLAIM_S = 120
+
+
+def _retake_key(card) -> str:
+    return f"wama:batch_retake:{type(card)._meta.label_lower}:{card.pk}"
+
+
+def _failure_class_of(app_id: str, card) -> str:
+    """La classe du dernier échec de `card` (`RunOutcome` `echec`, écrite par le squelette,
+    `task_skeleton._failure`) — '' quand le fait ne la porte pas (un échec d'avant le 2026-12-25)."""
+    from wama.common.models import RunOutcome
+    fact = (RunOutcome.objects.filter(signal='echec', object_type=type(card).__name__,
+                                      object_id=card.pk).order_by('-occurred_at')
+            .values_list('detail', flat=True).first())
+    return str((fact or {}).get('classe') or '')
+
+
+def retake_failures(item, app_id: str, outcome: str) -> list:
+    """La REPRISE DES ÉCHECS en fin de passe d'un LOT (décision 3 de Fabien, 2026-12-25 : « à la fin,
+    les échecs sont relancés automatiquement avec réglage du nombre de relances sur la page des
+    réglages, seuils et limites, et l'information donnée à l'utilisateur à la fin de la passe ») — la
+    règle de toute évaluation (`network_retry.retry_rounds`), servie aux cards d'un lot.
+
+    Quand plus AUCUNE card du lot de `item` n'est en cours, chaque card en échec PASSAGER
+    (`process_supervision.failure_class`, la classe que le squelette écrit) repart par le ▶ commun
+    (`item_views.start_one_item`), au plus `network_retry.failed_retries()` fois (défaut 3) ; un refus
+    du modèle, une erreur de la route, ne repartent jamais. Quand rien ne repart plus, ce qui reste en
+    échec est DIT au propriétaire du lot (sa console). Une card sans lot n'est pas concernée. Rend les
+    cards relancées."""
+    from django.contrib.auth import get_user_model
+    from django.core.cache import cache
+
+    from wama.common.models import JOB_FAILURE
+    from wama.common.services.card_activity import inactive_ids
+    from wama.common.services.process_runs import OPEN_STATES
+    from wama.common.utils.batch_common import batch_of
+    from wama.common.utils.network_retry import failed_retries
+
+    if outcome == 'success':
+        cache.delete(_retake_key(item))
+    fresh = type(item).objects.filter(pk=item.pk).first()
+    if fresh is None or batch_of(fresh) is None:
+        return []
+    cards = lot_cards(fresh)
+    if any(card.status in OPEN_STATES for card in cards):
+        return []                       # la passe continue : la dernière card qui finit décidera
+    off = inactive_ids(cards)
+    failed = [card for card in cards if card.status == JOB_FAILURE and str(card.pk) not in off]
+    if not failed:
+        return []
+    # Une seule décision par fin de passe (deux cards qui finissent ensemble).
+    claim = (f"wama:batch_retake_claim:{type(fresh)._meta.label_lower}:{batch_of(fresh).pk}:"
+             + ','.join(f'{card.pk}:{cache.get(_retake_key(card)) or 0}' for card in failed))
+    if not cache.add(claim, 1, _RETAKE_CLAIM_S):
+        return []
+    budget = failed_retries()
+    retaken, lasting = [], []
+    from wama.common.utils.item_views import declaration_for, start_one_item
+    declared = declaration_for(type(fresh))
+    for card in failed:
+        played = cache.get(_retake_key(card)) or 0
+        transient = _failure_class_of(app_id, card) == 'transient'
+        owner = get_user_model().objects.filter(pk=getattr(card, 'user_id', None)).first()
+        if not transient or played >= budget or declared is None or owner is None:
+            lasting.append((card, played, transient))
+            continue
+        _item, _task, denied = start_one_item(declared, card.pk, user=owner)
+        if denied is None:
+            cache.set(_retake_key(card), played + 1, _RETAKE_TTL_S)
+            retaken.append(card)
+            _tell_requester(owner, app_id, card, f"Échec passager : relance automatique {played + 1} "
+                                                 f"sur {budget} (fin de passe du lot).", level='info')
+        else:
+            lasting.append((card, played, transient))
+    if not retaken and lasting:
+        # La passe est FINIE : ce qui reste en échec se dit, et les compteurs repartent de zéro.
+        for card, played, transient in lasting:
+            cache.delete(_retake_key(card))
+            why = (f"toujours en échec après {played} relance{'s' if played > 1 else ''} automatique"
+                   f"{'s' if played > 1 else ''}" if played
+                   else "échec passager, relances automatiques désactivées" if transient and not budget
+                   else "échec non passager, non relancé")
+            owner = get_user_model().objects.filter(pk=getattr(card, 'user_id', None)).first()
+            _tell_requester(owner, app_id, card, f"Fin de passe du lot : {why}.")
+    return retaken
 
 
 def _ready(card, app_id: str, facts: dict, first_round) -> bool:
@@ -1224,9 +1319,10 @@ def _next_pass(app_id: str, members, own=None) -> dict:
     return told
 
 
-def _tell_requester(user, app_id: str, card, message: str) -> None:
-    """Une ligne dans la console de qui a demandé la répétition, qui nomme la card — à l'adresse de
-    la card (`console_utils.line_address` : son app et son domaine). Ne lève jamais."""
+def _tell_requester(user, app_id: str, card, message: str, level: str = 'error') -> None:
+    """Une ligne dans la console de qui a demandé la répétition (ou du propriétaire du lot, la reprise
+    des échecs — `retake_failures`), qui nomme la card — à l'adresse de la card
+    (`console_utils.line_address` : son app et son domaine). Ne lève jamais."""
     if user is None:
         return
     try:
@@ -1234,7 +1330,7 @@ def _tell_requester(user, app_id: str, card, message: str) -> None:
         from wama.common.utils.console_utils import line_address, push_console_line
         app, domain = line_address(app_id, card)
         push_console_line(user.pk, f"« {element_label(card) or f'#{card.pk}'} » : {message}",
-                          level='error', app=app, domain=domain)
+                          level=level, app=app, domain=domain)
     except Exception:
         logger.debug("console du lot répété indisponible", exc_info=True)
 

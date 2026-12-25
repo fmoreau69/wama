@@ -745,6 +745,34 @@ class TaskSkeletonOutcomeContractTest(TestCase):
                 if message is not None:
                     self.assertIn('panne du contrat', message)
 
+    def test_a_failure_names_the_models_at_fault_and_its_class(self):
+        """2026-12-25, décision 2 de Fabien (« conserver la connaissance des échecs pour ajouter une
+        mesure de nombre d'échecs des modèles ») : the `echec` fact names the models of the failed
+        step, else the card's model — a failure that named none counted for no model — and carries
+        the class of the failure (`process_supervision.failure_class`)."""
+        from types import SimpleNamespace
+
+        from wama.common.utils.task_skeleton import _failure
+        step = SimpleNamespace(step_models=['ollama:a', 'ollama:b'], model_key='ollama:card')
+        self.assertEqual((['ollama:a', 'ollama:b'], {'erreur': 'HTTP 503 : surcharge', 'classe': 'transient'}),
+                         _failure(step, '', 'HTTP 503 : surcharge'))
+        card = SimpleNamespace(step_models=[], model_key='ollama:card')
+        models, detail = _failure(card, 'duree_max', 'trop long')
+        self.assertEqual((['ollama:card'], 'duree_max', 'unknown'),
+                         (models, detail['erreur'], detail['classe']))
+        self.assertIsNone(_failure(SimpleNamespace(step_models=[], model_key=None), '', 'x')[0])
+
+        def glue(item, ctx):
+            ctx.step_models.append('ollama:a')      # what `ctx.ensure_model` records for its step
+            raise RuntimeError('panne du contrat')
+        from wama.common.models import RunOutcome
+        for app, model in _adopters()[:1]:
+            item = self._run(app, model, glue)
+            fact = RunOutcome.objects.filter(signal='echec', object_id=item.pk).latest('occurred_at')
+            self.assertEqual(['ollama:a'], fact.model_keys)
+            self.assertEqual('unknown', fact.detail.get('classe'))
+            self.assertIn('panne du contrat', fact.detail.get('erreur'))
+
     def test_a_failed_task_gives_the_card_back_what_its_computation_held(self):
         """2026-12-16 : a card of the Enhancer ended in « CUDA out of memory » and the GPU worker
         kept 22 GB with no task running — the card stayed full for everyone. A failure empties the

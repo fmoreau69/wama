@@ -55,6 +55,34 @@ FAMILIES_KEY = 'families'
 #: `<famille>/<groupe>` (`group_family`) : elle se DÉRIVE des noms d'items, rien de plus n'est rangé.
 GROUP_SEP = '/'
 
+#: La clé du détail d'une note qui GARDE les échecs de sa mesure, par groupe d'items (la paire d'une
+#: traduction ; '' pour une note sans groupe) — `{groupe: {sentences, attempts, recovered}}` : les items
+#: tombés au moins une fois, leurs tentatives en échec, ceux qu'une relance a rattrapés
+#: (`network_retry.retry_rounds`). La connaissance des échecs d'un modèle, qu'une reprise réussie
+#: n'efface plus (décision 2 de Fabien, 2026-12-25) ; lue par `evaluation_failures`.
+FAILED_ATTEMPTS_KEY = 'failed_attempts_by_pair'
+
+
+def evaluation_failures(model_keys=None) -> Dict[str, dict]:
+    """`{model_key: {'items', 'failed_items', 'attempts', 'recovered'}}` — ce que les notes de banc
+    gardent des échecs de chaque modèle (`FAILED_ATTEMPTS_KEY`), toutes évaluations confondues :
+    `items` mesurés, `failed_items` tombés au moins une fois, `attempts` en échec, `recovered` par une
+    relance. Un modèle dont aucune note ne garde d'échec est absent."""
+    from wama.common.models import ResultEvaluation
+    rows = ResultEvaluation.objects.filter(**{f'detail__has_key': FAILED_ATTEMPTS_KEY})
+    if model_keys is not None:
+        rows = rows.filter(model_key__in=list(model_keys))
+    found: Dict[str, dict] = {}
+    for model_key, detail in rows.values_list('model_key', 'detail'):
+        seen = found.setdefault(model_key, {'items': 0, 'failed_items': 0, 'attempts': 0, 'recovered': 0})
+        per_item = (detail or {}).get(PER_ITEM_KEY)
+        seen['items'] += len(per_item) if isinstance(per_item, dict) else int((detail or {}).get('sentences') or 0)
+        for counts in ((detail or {}).get(FAILED_ATTEMPTS_KEY) or {}).values():
+            seen['failed_items'] += int(counts.get('sentences') or 0)
+            seen['attempts'] += int(counts.get('attempts') or 0)
+            seen['recovered'] += int(counts.get('recovered') or 0)
+    return found
+
 
 def group_family(family: str, group: str) -> str:
     """La part de `family` restreinte au groupe `group` (`GROUP_SEP`), '' sans l'une ou l'autre."""
@@ -65,18 +93,21 @@ def _family_items(detail: dict, family: str):
     """Les items de `family` dans le détail d'une ligne, avec leurs comptes — `{item: [erreurs,
     longueur]}`, None quand la ligne ne range pas cette famille (ou ne porte pas ses items). Une
     famille que la ligne ne range pas sous ce nom et qui en nomme un GROUPE (`group_family`) : ses
-    items nommés `<groupe>/…`."""
+    items nommés `<groupe>/…` — un groupe MOTIF (`fnmatch`, le repli `*-pl` de
+    `measures.group_fallbacks`, 2026-12-25) : les items de tous les groupes qu'il désigne."""
+    import fnmatch
     families = (detail.get(FAMILIES_KEY) or {}) if family else {}
     names = families.get(family)
-    prefix = ''
+    group = None
     if not names and family and GROUP_SEP in family:
         base, _sep, group = family.rpartition(GROUP_SEP)
-        names, prefix = families.get(base), f'{group}{GROUP_SEP}'
+        names = families.get(base)
     per_item = detail.get(PER_ITEM_KEY)
     if not names or not isinstance(per_item, dict):
         return None
     return {str(name): per_item[name] for name in names
-            if name in per_item and str(name).startswith(prefix)}
+            if name in per_item and (group is None or fnmatch.fnmatchcase(
+                str(name).partition(GROUP_SEP)[0] if GROUP_SEP in str(name) else '', group))}
 
 
 def sole_family(detail: dict) -> str:
@@ -273,7 +304,8 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None,
     langues ») : ajoute, à côté de la part de `family`, sa part restreinte aux items de ce groupe
     (`group_family` : les phrases `en-pl/…` de la note de traduction), marquée `<famille>/<groupe>`
     — comparée elle aussi sur ses items communs. La sélection la lit avant la famille entière
-    (`model_selector._internal_values`).
+    (`model_selector._internal_values`). Plusieurs groupes (une liste) : une part par groupe — la
+    paire, puis ses replis (`measures.group_fallbacks`, la même langue cible, décision 5 du même jour).
     """
     import hashlib
     from wama.common.models import ResultEvaluation
@@ -309,6 +341,8 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None,
                 g['measured_until'] = measured_at
 
     serving = _UsageRows(usage)
+    grouped_parts = [group_family(family, g)
+                     for g in ([group] if isinstance(group, str) else list(group or ()))]
     rows = list(rows.only('model_key', 'metric', 'protocol', 'direction', 'object_type',
                           'object_id', 'app', 'reference_sha256', 'reference_name', 'detail',
                           'measured_at'))
@@ -326,7 +360,7 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None,
         whole = ('', r.reference_sha256, float(detail.get('errors') or 0),
                  float(detail.get('reference_length') or 0), per_item)
         parts = [] if only else [whole]
-        for wanted in dict.fromkeys(f for f in (group_family(family, group), family, only) if f):
+        for wanted in dict.fromkeys(f for f in (*grouped_parts, family, only) if f):
             items = _family_items(detail, wanted)
             if items:
                 counts = [(float(c[0] or 0), float(c[1] or 0)) for c in items.values()]

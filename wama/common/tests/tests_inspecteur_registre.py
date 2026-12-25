@@ -36,6 +36,8 @@ PAGES = {
     'rag.html': ('.rag-doc',),
     # 2026-10-16 : la page des briques UI naît avec son volet de détail.
     'ui_bricks.html': ('.wama-cat-card',),
+    # 2026-12-25 : la page des langues naît avec son volet de détail.
+    'languages.html': ('.wama-cat-card',),
 }
 
 

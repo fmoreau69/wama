@@ -702,10 +702,37 @@ def resolve_model_choice(requested, *, app_id=None, spec=None, fallback=None, it
     # nomme pour une voix propre — même geste au lancement et pour la prévision.
     fallback = narrow_by_voice(domain, domain.pop('voice', None), fallback)
     source = domain.pop('source', None)
+    # Un tirage par GROUPE d'items (la paire d'une traduction) qui se rabat sur un groupe plus large
+    # se DIT à la console de la card (décision 5 de Fabien, 2026-12-25 : « pas en silence ») — le
+    # sélecteur le consigne au journal, le rapport du tirage dit lequel a classé.
+    console = getattr(ctx, 'console', None) if domain.get('item_group') else None
+    heard = {} if callable(console) and 'report' not in domain else None
+    if heard is not None:
+        domain['report'] = heard
     from wama.model_manager.services import select_model_id
     key = select_model_id(source, requested=AUTO, fallback=fallback, **domain)
+    if heard:
+        said = group_fallback_said(domain['item_group'], heard)
+        if said:
+            console(said, level='info')
     return (relieved_by_cloud(key, saturation, domain, ctx=ctx, item=item, app_id=app_id)
             if saturation and not source else key)
+
+
+def group_fallback_said(group: str, report: dict) -> str:
+    """La phrase qui dit qu'un tirage demandé sur le groupe `group` (la paire `en-pl`) a été classé
+    sur un groupe PLUS LARGE (son repli `*-pl`, ou la note entière) — '' quand la paire elle-même a
+    classé, ou quand aucune mesure interne n'a classé (rien à dire de plus que la prévision)."""
+    from wama.common.catalog.measures import group_label
+    restriction = str(report.get('restriction') or '')
+    if report.get('stage') != 'internal' or not group:
+        return ''
+    measured = restriction.rpartition('/')[2] if '/' in restriction else ''
+    if measured == group:
+        return ''
+    on = (f"les phrases {group_label(measured)}" if measured else 'toutes les paires mesurées')
+    return (f"Trop peu de modèles sont notés sur la paire {group} : le modèle a été choisi sur "
+            f"{on} ({report.get('chosen') or '?'}).")
 
 
 def relieved_by_cloud(key, saturation, domain: dict, ctx=None, item=None, app_id=None):

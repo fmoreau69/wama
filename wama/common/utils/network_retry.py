@@ -38,6 +38,11 @@ MAX_WAIT_S = 60
 RATE_LIMIT_WAITS_S = (60, 120, 180, 240)
 #: Statuts HTTP d'une source passagèrement indisponible ou saturée.
 TRANSIENT_STATUSES = frozenset({408, 425, 429, 500, 502, 503, 504})
+#: Ce qu'un échec dit du MODÈLE, pas de la source — quel que soit le statut qui le porte. Ollama coupe
+#: un modèle qui répète le même passage (« token repeat limit reached ») et le rend en HTTP 500 :
+#: la même demande rebouclerait, la reprendre attend pour rien (jusqu'à 10 min par phrase pour
+#: translategemma en-pl, le 2026-12-25 ; Fabien : « il faut corriger »). C'est un résultat du modèle.
+MODEL_ANSWER_SIGNATURES = ('token repeat limit',)
 #: Classes d'erreur d'une connexion (par NOM : `requests`, `urllib3`, `httpx` et `huggingface_hub`
 #: ne s'importent pas tous partout, et la lecture ne doit rien importer).
 TRANSIENT_ERRORS = frozenset({
@@ -70,9 +75,18 @@ def status_of(exc):
     return None
 
 
+def model_answer(text: str) -> bool:
+    """L'échec que dit `text` est-il ce que le MODÈLE a rendu (`MODEL_ANSWER_SIGNATURES`) ?"""
+    text = (text or '').lower()
+    return any(signature in text for signature in MODEL_ANSWER_SIGNATURES)
+
+
 def transient_reason(exc) -> str:
     """Pourquoi l'échec est PASSAGER (« HTTP 503 », « ConnectTimeout »), ou '' s'il ne l'est pas.
-    Un statut HTTP tranche d'abord : une 404 enveloppée dans une erreur de connexion reste une 404."""
+    Ce que le modèle a rendu ne l'est jamais (`model_answer`), puis un statut HTTP tranche : une 404
+    enveloppée dans une erreur de connexion reste une 404."""
+    if any(model_answer(str(link)) for link in _chain(exc)):
+        return ''
     status = status_of(exc)
     if status is not None:
         return f'HTTP {status}' if status in TRANSIENT_STATUSES else ''
@@ -95,6 +109,8 @@ def transient_text_reason(text: str) -> str:
 
     from wama.common.utils.llm_utils import PROVIDER_RATE_LIMITED_TEXT, PROVIDER_UNAVAILABLE_TEXT
     text = text or ''
+    if model_answer(text):
+        return ''
     for phrase in (PROVIDER_UNAVAILABLE_TEXT, PROVIDER_RATE_LIMITED_TEXT):
         if phrase in text:
             return phrase
@@ -102,6 +118,65 @@ def transient_text_reason(text: str) -> str:
     if found:
         return f'HTTP {found.group(1)}' if int(found.group(1)) in TRANSIENT_STATUSES else ''
     return next((name for name in sorted(TRANSIENT_ERRORS) if re.search(rf'\b{name}\b', text)), '')
+
+
+def failed_retries() -> int:
+    """Combien de fois un échec PASSAGER se relance à la fin d'une passe — le réglage d'instance
+    `failed_retries` de la page « Seuils et limites » (décision de Fabien, 2026-12-25 : « réglage du
+    nombre de relances sur la page des réglages, seuils et limites […] par défaut 3 relances maximum
+    par échec »). 0 = aucune relance."""
+    try:
+        from wama.accounts.limits import FAILED_RETRIES, general_rule
+        return max(0, int(general_rule(FAILED_RETRIES)))
+    except Exception:  # noqa: BLE001 — sans base (un script), le réglage d'instance
+        from django.conf import settings
+        return max(0, int(getattr(settings, 'WAMA_FAILED_RETRIES', 3) or 0))
+
+
+def retry_rounds(keys, attempt, failure_of, *, label: str = '', rounds=None,
+                 waits=RATE_LIMIT_WAITS_S, on_round=None) -> dict:
+    """Refaire, à la FIN d'une passe, les éléments d'un ensemble — phrases d'un banc, pages, problèmes,
+    cards d'un lot — tombés sur une panne PASSAGÈRE, par tours espacés : une règle, tout WAMA
+    (décision de Fabien, 2026-12-25 : « un mécanisme universel, commun, servi partout et réutilisable
+    dans les lots de tâches d'un utilisateur aussi »). Né dans le banc de traduction le même jour.
+
+    `keys` : les éléments de la passe, dans leur ordre ; `failure_of(clé) -> str` : le texte de son
+    échec, '' s'il a réussi — relu après chaque tour ; `attempt(clé)` : le rejoue (il range son
+    résultat lui-même). Un échec se reprend s'il est PASSAGER (`transient_text_reason` : fournisseur
+    saturé ou injoignable, délai, 5xx) — ce que le MODÈLE a rendu (un refus, une boucle) ne se reprend
+    jamais. Un tour par relance (`rounds`, défaut : `failed_retries()`), après l'attente de `waits`
+    (le dernier délai se répète : une panne dure des minutes, une reprise immédiate tomberait dedans).
+    `on_round(tour, tours, n, attente)` : ce que l'appelant DIT pendant l'attente.
+
+    Rend `{'retried': [clés reprises], 'recovered': [reprises qui ont réussi], 'attempts': {clé:
+    tentatives en échec}, 'failed': {clé: échec restant}, 'rounds': tours joués}` — la connaissance
+    des échecs se GARDE (Fabien, même jour : « conserver la connaissance des échecs pour ajouter une
+    mesure de nombre d'échecs des modèles »), qu'ils aient été rattrapés ou non."""
+    rounds = failed_retries() if rounds is None else max(0, int(rounds))
+    keys = list(keys)
+    attempts = {key: 1 for key in keys if failure_of(key)}
+    retried, played = [], 0
+    for index in range(rounds):
+        again = [key for key in keys if transient_text_reason(failure_of(key) or '')]
+        if not again:
+            break
+        wait = waits[min(index, len(waits) - 1)] if waits else 0
+        logger.info('[network_retry] %s : %d élément(s) en échec passager, tour %d/%d dans %g s',
+                    label, len(again), index + 1, rounds, wait)
+        if on_round is not None:
+            on_round(index + 1, rounds, len(again), wait)
+        if wait:
+            time.sleep(wait)
+        for key in again:
+            if key not in retried:
+                retried.append(key)
+            attempt(key)
+            if failure_of(key):
+                attempts[key] = attempts.get(key, 1) + 1
+        played += 1
+    failed = {key: failure_of(key) for key in keys if failure_of(key)}
+    return {'retried': retried, 'recovered': [key for key in retried if key not in failed],
+            'attempts': attempts, 'failed': failed, 'rounds': played}
 
 
 def asked_wait_s(exc):

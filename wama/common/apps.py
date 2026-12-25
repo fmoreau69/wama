@@ -292,6 +292,12 @@ class CommonConfig(AppConfig):
                  url_name='common:input_ports_catalog', order=72)
             page('datasets', section='wama', label='Jeux de données', icon='fa-database',
                  tone='success', access='public', url_name='common:datasets_catalog', order=73)
+            # Les LANGUES (registre `languages`, 2026-12-25, demande de Fabien) : l'inventaire de
+            # toutes les langues de WAMA, et le lien d'une langue aux modèles et apps qui la portent.
+            page('languages', section='wama', label='Langues', icon='fa-language',
+                 tone='info', access='public', url_name='common:languages_catalog', order=74,
+                 description="Les langues que WAMA sert : les modèles qui les déclarent, les apps "
+                             "qui les proposent, et les paires de traduction notées.")
             page('ui_bricks', section='wama', label='Briques UI', icon='fa-puzzle-piece',
                  tone='info', access='public', url_name='common:ui_bricks_catalog', order=75)
             # Les Registres : une SURFACE (outil gardé, 2026-10-13), dont la page est aussi le

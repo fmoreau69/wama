@@ -4971,6 +4971,71 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      d'un CORPUS, à côté de `with_retries`, appel par appel) ; ⏳ (C) la boucle coupée par Ollama est
      refaite à chaque tour (jusqu'à 10 min d'attente pour translategemma), la règle commune lisant
      son « HTTP 500 » comme une panne.
+     ✅ **Tranchés par Fabien le 2026-12-25 au soir** (cinq réponses, une par question de la clôture) :
+     **(1) `silent` gardé** pour le traducteur des cards : les langues d'entrée et de sortie se
+     choisissent à la main, la détection n'est qu'un confort. Rien à coder.
+     **(2) = (A) : l'échec se GARDE, se rejoue, et se COMPTE** — « conserver la connaissance des échecs
+     pour ajouter une mesure de nombre d'échecs des modèles ». La note garde, par paire, les phrases
+     tombées au moins une fois, leurs tentatives en échec et celles qu'une relance a rattrapées
+     (`internal_quality.FAILED_ATTEMPTS_KEY`, fusionnée comme `scores` dans `_merged_translation_line`) ;
+     le fait `echec` d'une card nomme désormais les modèles en cause et la classe de l'échec
+     (`task_skeleton._failure` : ceux de l'étape, sinon celui de la card ; jusque-là il n'en nommait
+     aucun et ne comptait pour personne). Une ligne « Échecs » de la fiche de qualité
+     (`quality_facts.QUALITY_FACTS`, donc la gestion des modèles, la constellation et l'assistant)
+     dit les deux : échecs sur exécutions de cards (`run_outcome.failure_counts`, part des passagers)
+     et éléments d'évaluation tombés / rattrapés / restés (`internal_quality.evaluation_failures`).
+     Les échecs écrits avant ce jour ne nomment aucun modèle : ils ne comptent pas.
+     **(3) = (B) : la reprise est UNE brique commune** — « un mécanisme universel, commun servi partout
+     et réutilisable dans les lots de tâches d'un utilisateur aussi […] 3 relances maximum par défaut ».
+     `network_retry.retry_rounds` reprend, en fin de passe, les échecs PASSAGERS d'un corpus par tours
+     espacés, au plus `failed_retries()` tours — le réglage d'instance « Échecs passagers : relances
+     automatiques en fin de passe » de la page « Seuils et limites » (`accounts.limits.FAILED_RETRIES`,
+     défaut `WAMA_FAILED_RETRIES = 3`, 0 = aucune) — et rend ce qui a été repris, rattrapé, tenté et
+     ce qui reste. Adoptée par le banc de traduction (la boucle d'avant, quatre tours fixes, retirée) ;
+     servie aux lots de cards par l'ordonnanceur (`batch_plan.retake_failures`, appelé par
+     `card_issue`) : quand plus aucune card du lot n'est en cours, chaque card en échec passager
+     repart par le ▶ commun (`item_views.start_one_item`), au plus le même nombre de fois ; ce qui
+     reste en échec est dit au propriétaire du lot (sa console), avec la raison. ⏳ Les bancs OCR et
+     code ne l'adoptent pas encore (leurs protocoles appellent le modèle élément par élément sans
+     garder de réponse par élément).
+     **(4) = (C) corrigé** : la boucle qu'Ollama coupe est une RÉPONSE du modèle, plus une panne
+     (`network_retry.MODEL_ANSWER_SIGNATURES`, « token repeat limit », lue par `transient_reason` sur
+     l'exception et par `transient_text_reason` sur le texte) — jamais refaite. Effet de bord voulu :
+     la supervision la classe « indéterminée », non plus « passagère » (`failure_class`).
+     **(5) repli par la langue cible, DIT et CONSIGNÉ** : une paire que moins de deux modèles portent
+     se classe d'abord sur les phrases de la même langue cible (`measures.group_fallbacks` : `*-pl`
+     pour `en-pl`, un groupe MOTIF que `internal_quality._family_items` lit), puis sur la note entière.
+     Le repli se dit dans le résumé du tirage (« mesure WAMA, vers pl, même langue cible »,
+     `measures.group_label`), dans la console de la card (`auto_model.group_fallback_said`, quand le
+     tirage se fait au lancement d'une card), et s'écrit au journal (`model_selector`, « repli sur… »).
+     Gardes : `RetryRoundsTest`, `WhatIsRetriedTest.test_a_loop_ollama_cut…`,
+     `TranslationBenchTest` (`…provider_outage…`, `…note_keeps_the_failures…`),
+     `InternalStageInSelectionTest.test_a_pair_too_few_models_carry_falls_back…`,
+     `EachScaleLeadsToItsReportTest.test_the_sheet_says_how_often_the_model_failed`,
+     `TaskSkeletonOutcomeContractTest.test_a_failure_names_the_models_at_fault_and_its_class`,
+     `ALotTakesUpItsFailuresAtTheEndOfItsPassTest` ; treize contre-épreuves rouges. Photo des tirages
+     avant/après le repli (levier neutralisé, famille `service`, 435 tirages des deux côtés, aucun vide
+     ni erreur) : aucune différence due au repli — les 28 paires mesurées sont toutes portées par deux
+     modèles au moins ; les 6 écarts relevés touchent fr-en et le tirage sans paire, que le levier ne
+     lit pas, et viennent des notes que les vagues ILaaS et Albert écrivaient entre les deux photos.
+     **(6) Page des langues** demandée le même jour (inventaire de toutes les langues de WAMA, tri,
+     filtre, recherche ; langue ↔ modèles, process, apps, paires mesurées, future traduction de WAMA)
+     : `/common/languages/` (`views.languages_view`, menu « WAMA » → Langues), la page du registre
+     `languages` existant — une fiche par langue, lue à chaque affichage de `catalog.languages.entries()`
+     : son nom en français et dans la langue elle-même (table CLDR de Babel, `language_names` — Babel
+     était déjà dans les deux venvs comme dépendance de csvw et gruut, DÉCLARÉ ce jour : requirements
+     et manifeste `library`, car la table de Django ne nommait pas 35 des 108 langues), les modèles
+     qui la déclarent par tâche (`model_keys`), les réglages de langue des apps et de leurs process,
+     le choix offert au compte (`tts.constants.LANGUAGE_CHOICES`), les paires notées et le nombre de
+     modèles de chacune ; facettes (servie par, évaluation, tâche), tri (nom, modèles, paires, code),
+     recherche, détail au clic (inspecteur de registre). L'assistant lit la même liste
+     (`tool_api.list_languages`, `code=` pour une langue entière). ⏳ La langue de l'INTERFACE n'y
+     est pas : rien ne la déclare encore (`ROADMAP §10.A`) — la page le dit. Gardes :
+     `LanguagesRegistryTest` (`…names_itself_and_the_models_that_carry_it`,
+     `…page_and_the_assistant_read_the_same_list`, trois contre-épreuves rouges), la page dans
+     `tests_inspecteur_registre.PAGES`, l'outil dans les lectures de `tests_tool_api_lectures` et du
+     scénario nocturne des lectures ; geste navigateur `common.languages.ui` (au moins une fiche
+     rendue, zéro erreur JS) — 🔄 écrit, pas joué : la page ne sert qu'après la relance de WAMA.
      **Mêmes phrases pour tous, mesuré le même jour** sur les notes rangées : dans chacune des 28
      paires, chaque modèle mesuré porte exactement les mêmes 1 012 phrases (aucun écart) ; chacune
      part entière (la plus longue des 28 336 phrases sources fait 455 caractères, `TranslatorService._chunk`

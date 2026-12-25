@@ -586,7 +586,11 @@ def register_ui_scenarios():
     from django.urls import reverse
     for key, url_name, selector in (
             ('calendar', 'common:calendar', '#wama-calendar .fc-event'),
-            ('journal', 'common:journal', '.journal-page')):
+            ('journal', 'common:journal', '.journal-page'),
+            # La page des langues (2026-12-25) : au moins une fiche RENDUE — le catalogue des
+            # modèles en déclare toujours ; sa barre (filtre, tri, recherche) est la brique commune
+            # que les scénarios des autres listes exercent déjà.
+            ('languages', 'common:languages_catalog', '#languagesGrid .wama-cat-card')):
         register(
             id=f"common.{key}.ui", app='common', stage="ui",
             description=f"Page {key} : HTTP 200, zéro erreur console JS, contenu rendu",

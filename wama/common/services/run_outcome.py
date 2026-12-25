@@ -172,3 +172,37 @@ def by_model(signal: str = '', app: str = '', single_model: bool = True) -> dict
         for key in (keys or []):
             result[key][sig] += 1
     return {k: dict(v) for k, v in result.items()}
+
+
+def failure_counts(model_keys=None) -> dict:
+    """`{model_key: {'runs', 'failed', 'transient'}}` — les exécutions de cards où le modèle a servi
+    (`produit` ou `echec`), celles qui ont échoué, et parmi elles les échecs PASSAGERS (classe écrite
+    par le squelette, `task_skeleton._failure`). Décision 2 de Fabien (2026-12-25) : savoir
+    statistiquement si un modèle échoue souvent, et le dire à l'utilisateur. Chaque modèle nommé par
+    l'exécution compte (un échec d'étape nomme les modèles DE l'étape). Les échecs écrits avant le
+    2026-12-25 ne nomment aucun modèle : ils ne comptent pour personne."""
+    from wama.common.models import RunOutcome
+
+    from django.db.models import Q
+
+    qs = RunOutcome.objects.exclude(model_keys=[]).filter(signal__in=('produit', 'echec'))
+    wanted = set(model_keys) if model_keys is not None else None
+    if wanted is not None and len(wanted) <= 20:
+        # Quelques modèles (une fiche) : le filtre en base ; un catalogue entier : une lecture.
+        if not wanted:
+            return {}
+        named = Q()
+        for key in wanted:
+            named |= Q(model_keys__contains=[key])
+        qs = qs.filter(named)
+    result: dict = {}
+    for keys, sig, detail in qs.values_list('model_keys', 'signal', 'detail'):
+        for key in (keys or []):
+            if wanted is not None and key not in wanted:
+                continue
+            seen = result.setdefault(key, {'runs': 0, 'failed': 0, 'transient': 0})
+            seen['runs'] += 1
+            if sig == 'echec':
+                seen['failed'] += 1
+                seen['transient'] += (detail or {}).get('classe') == 'transient'
+    return result

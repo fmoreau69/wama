@@ -209,6 +209,31 @@ def _speed(m, ctx):
     return [(f"{seconds:.3g} s par {unit} ({samples} relevé{'s' if samples > 1 else ''}, {where})", [])]
 
 
+def _failures(m, ctx):
+    """Le nombre d'échecs du modèle (décision 2 de Fabien, 2026-12-25 : « on saurait statistiquement
+    si le modèle échoue souvent ou non et on pourrait en donner l'info à l'utilisateur ») — dans les
+    cards (`run_outcome.failure_counts`), et dans les évaluations, rattrapés ou non par une relance
+    (`internal_quality.evaluation_failures`)."""
+    out = []
+    cards = ctx['card_failures'].get(m.model_key)
+    if cards and cards['runs']:
+        rate = 100.0 * cards['failed'] / cards['runs']
+        out.append((f"{cards['failed']} échec{'s' if cards['failed'] > 1 else ''} sur {cards['runs']} "
+                    f"exécution{'s' if cards['runs'] > 1 else ''} de cards ({rate:.1f} %)"
+                    + (f", dont {cards['transient']} passager{'s' if cards['transient'] > 1 else ''}"
+                       if cards['transient'] else ''), []))
+    bench = ctx['evaluation_failures'].get(m.model_key)
+    if bench and bench['items']:
+        lasting = bench['failed_items'] - bench['recovered']
+        out.append((f"évaluations : {bench['failed_items']} élément{'s' if bench['failed_items'] > 1 else ''} "
+                    f"tombé{'s' if bench['failed_items'] > 1 else ''} au moins une fois sur {bench['items']} "
+                    f"({100.0 * bench['failed_items'] / bench['items']:.1f} %, {bench['attempts']} "
+                    f"tentative{'s' if bench['attempts'] > 1 else ''} en échec), {bench['recovered']} "
+                    f"rattrapé{'s' if bench['recovered'] > 1 else ''} par une relance, {lasting} "
+                    f"resté{'s' if lasting > 1 else ''} en échec", []))
+    return out
+
+
 def _removal(m, ctx):
     from .unused_models import UNUSED_KEY
     proposed = (m.extra_info or {}).get(UNUSED_KEY)
@@ -236,6 +261,7 @@ QUALITY_FACTS: tuple = (
     ('prior', 'Indice a priori', _prior),
     ('reserve', 'Réserve', _reserve),
     ('speed', 'Vitesse apprise', _speed),
+    ('failures', 'Échecs', _failures),
     ('removal', 'Retrait', _removal),
 )
 
@@ -249,9 +275,22 @@ def quality_facts_for(models, internal: Dict[str, List[dict]] = None) -> Dict[st
     keys = [m.model_key for m in models]
     internal = internal_readings(keys) if internal is None else internal
     speeds = learned_speeds(keys)
+    # Les échecs du lot (2026-12-25), deux lectures pour tout le lot — une lecture illisible n'ôte
+    # que sa ligne.
+    try:
+        from wama.common.services.run_outcome import failure_counts
+        card_failures = failure_counts(keys)
+    except Exception:
+        card_failures = {}
+    try:
+        from .internal_quality import evaluation_failures
+        bench_failures = evaluation_failures(keys)
+    except Exception:
+        bench_failures = {}
     out = {}
     for m in models:
-        ctx = {'internal': internal.get(m.model_key) or [], 'speeds': speeds}
+        ctx = {'internal': internal.get(m.model_key) or [], 'speeds': speeds,
+               'card_failures': card_failures, 'evaluation_failures': bench_failures}
         facts = []
         for key, label, read in QUALITY_FACTS:
             try:

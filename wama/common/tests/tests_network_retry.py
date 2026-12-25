@@ -124,6 +124,73 @@ class AWrittenFailureIsReadByTheSameRuleTest(SimpleTestCase):
         self.assertEqual('', nr.transient_text_reason("[backend] REFUS : anatomie non déclarée"))
         self.assertEqual('', nr.transient_text_reason(''))
 
+    def test_a_loop_ollama_cut_is_what_the_model_answered_not_an_outage(self):
+        """2026-12-25 (Fabien : « il faut corriger ») : Ollama cuts a model that repeats itself and
+        says it in an HTTP 500 — asked again, it loops again (translategemma en-pl waited up to 10
+        min a sentence). Written or raised, it is never transient ; a bare 500 still is."""
+        said = 'Ollama HTTP 500: prediction aborted, token repeat limit reached'
+        self.assertEqual('', nr.transient_text_reason(said))
+        self.assertEqual('', nr.transient_reason(_LoopError()))
+        self.assertEqual('HTTP 500', nr.transient_text_reason('Ollama HTTP 500: internal error'))
+        self.assertEqual('HTTP 500', nr.transient_reason(_HttpError(500)))
+
+
+class _LoopError(_HttpError):
+    def __init__(self):
+        super().__init__(500)
+        self.args = ('Ollama: token repeat limit reached',)
+
+
+class RetryRoundsTest(SimpleTestCase):
+    """`retry_rounds` : the failures of a WHOLE pass taken up in spaced rounds — one rule for every
+    evaluation and every batch (Fabien, 2026-12-25), its number of rounds the instance setting
+    `failed_retries` (default 3), the knowledge of the failures kept."""
+
+    def _pass(self, plan):
+        """`plan` : `{key: [result of each attempt]}` — '' succeeds, a text is the failure."""
+        state = {key: results[0] for key, results in plan.items()}
+        seen = {key: 1 for key in plan}
+
+        def attempt(key):
+            seen[key] += 1
+            state[key] = plan[key][min(seen[key], len(plan[key])) - 1]
+        return state, seen, attempt
+
+    @mock.patch('time.sleep')
+    def test_only_a_transient_failure_is_taken_up_and_the_count_is_kept(self, sleep):
+        outage = 'albert : HTTP 503'
+        state, seen, attempt = self._pass({
+            'ok': [''], 'refused': ['refus du modèle'], 'back': [outage, ''],
+            'lasting': [outage] * 9, 'loop': ['Ollama HTTP 500: token repeat limit reached']})
+        out = nr.retry_rounds(list(state), attempt, state.get, rounds=3, waits=(60, 120))
+        self.assertEqual({'ok': 1, 'refused': 1, 'back': 2, 'lasting': 4, 'loop': 1}, seen)
+        self.assertEqual(['back', 'lasting'], out['retried'])
+        self.assertEqual(['back'], out['recovered'])
+        self.assertEqual({'refused', 'lasting', 'loop'}, set(out['failed']))
+        self.assertEqual({'refused': 1, 'back': 1, 'lasting': 4, 'loop': 1}, out['attempts'])
+        self.assertEqual(3, out['rounds'])
+        self.assertEqual([mock.call(60), mock.call(120), mock.call(120)], sleep.call_args_list,
+                         'the last wait repeats')
+
+    @mock.patch('time.sleep')
+    def test_the_number_of_rounds_is_the_setting_and_zero_takes_nothing_up(self, sleep):
+        from django.test import override_settings
+        for rounds in (0, 1, 3):
+            with self.subTest(rounds), override_settings(WAMA_FAILED_RETRIES=rounds), \
+                    mock.patch('wama.accounts.limits.load_rules', return_value={}):
+                state, seen, attempt = self._pass({'lasting': ['HTTP 429'] * 9})
+                out = nr.retry_rounds(['lasting'], attempt, state.get)
+                self.assertEqual(1 + rounds, seen['lasting'])
+                self.assertEqual(rounds, out['rounds'])
+
+    def test_the_default_is_three_relaunches(self):
+        from django.conf import settings
+
+        from wama.accounts.limits import FAILED_RETRIES, LIMITS
+        self.assertEqual(3, settings.WAMA_FAILED_RETRIES)
+        self.assertEqual(('processing', True), (LIMITS[FAILED_RETRIES].section,
+                                                LIMITS[FAILED_RETRIES].instance))
+
 
 @mock.patch('time.sleep')
 class TheInstallDriversRetryTest(SimpleTestCase):

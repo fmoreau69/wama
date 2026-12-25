@@ -1,0 +1,106 @@
+{% extends 'base.html' %}
+{% load static %}
+{% load wama_static %}
+{% load wama_catalog %}
+{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
+{% block console_app_name %}common{% endblock %}
+
+{% comment %}
+  Page du registre `languages` (2026-12-25, demande de Fabien : « une page dédiée aux langues »).
+  Charte commune des catalogues (`wama-catalog.css`), barre commune (facettes, tri, recherche),
+  détail au clic dans le volet (inspecteur de registre). Tout vient de la vue, qui lit à chaque
+  affichage `common/catalog/languages.py` — registre DÉRIVÉ, donc aucun bouton d'actualisation.
+  Une facette à plusieurs valeurs les sépare par « · » (`wama-filter-bar.js`, `facetHas`).
+{% endcomment %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static_v 'common/css/wama-inspector-autofill.css' %}">
+<style>
+  /* Squelette = brique COMMUNE `wama-catalog.css` — restent les spécificités. */
+  .lg-code    { background: var(--wama-tone-slate); color: var(--wama-cat-path); font-family: monospace; }
+  .lg-todo    { background: var(--wama-tone-ochre); color: var(--wama-tone-ochre-text); }
+  .lg-scored  { background: var(--wama-tone-green); color: var(--wama-tone-green-text); }
+  .lg-native  { color: var(--wama-cat-quiet); font-weight: 400; margin-left: .35rem; }
+  .lg-chip    { display: inline-block; margin: 2px 4px 2px 0; padding: 1px 8px; border-radius: 10px;
+                background: rgba(var(--wama-overlay-rgb), .07); font-size: .78rem; }
+  .lg-chip small { color: var(--wama-cat-quiet); margin-left: .3rem; }
+  .lg-row     { font-size: .8rem; color: var(--wama-cat-path); margin-top: .35rem; }
+  .lg-row > b { color: var(--wama-tone-grey-text); font-weight: 600; margin-right: .3rem; }
+  .lg-none    { color: var(--wama-cat-quiet); font-size: .78rem; }
+</style>
+{% endblock %}
+
+{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail de la langue{% endblock %}
+{% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
+
+{% block content %}
+<div class="wama-cat-wrap">
+
+  {% include 'common/_catalog_header.html' with registre='languages' %}
+
+  <div class="wama-cat-stats">
+    <span class="wama-cat-stat"><b>{{ stats.total }}</b> langue{{ stats.total|pluralize }}</span>
+    <span class="wama-cat-stat"><b>{{ stats.with_models }}</b> portée{{ stats.with_models|pluralize }} par des modèles</span>
+    <span class="wama-cat-stat"><b>{{ stats.offered }}</b> offerte{{ stats.offered|pluralize }} par une app</span>
+    {% if stats.to_measure %}<span class="wama-cat-stat"><b>{{ stats.to_measure }}</b> à mesurer en traduction</span>{% endif %}
+    {% if stats.undeclared %}<span class="wama-cat-stat lg-none"><b>{{ stats.undeclared }}</b> modèle{{ stats.undeclared|pluralize }} de texte sans langue déclarée</span>{% endif %}
+  </div>
+
+  <div class="wama-cat-hero">
+    <h3>Les langues que WAMA sert</h3>
+    <p>Chaque langue dit <b>qui la porte</b>&nbsp;: les <b>modèles</b> qui la déclarent, par tâche
+       (transcrire, traduire, dire, lire un document…), les <b>apps</b> dont un réglage la propose —
+       celles de leurs process compris —, et si un <b>compte</b> peut la choisir pour son contenu
+       (réponses de l'assistant, voix).</p>
+    <p>La traduction est <b>notée par paire de langues</b> sur le banc FLORES+&nbsp;: une langue
+       qu'une app propose sans aucune paire notée est <b>à mesurer</b>. C'est sur ces notes que WAMA
+       choisit le traducteur d'une paire.</p>
+    <p>Rien ne se saisit ici&nbsp;: la page se lit à chaque affichage dans le catalogue des modèles,
+       les réglages des apps et les notes du banc. La langue de l'<b>interface</b> de WAMA n'y paraît
+       pas encore&nbsp;: sa traduction est un chantier à venir.</p>
+  </div>
+
+  {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' sort_options=sort_options sort_value='name:asc' placeholder='Rechercher (langue, code, modèle, app…)' %}
+
+  {% comment %}`data-id` = le code de la langue, lu par l'inspecteur au clic ; `data-f-*` = les
+  facettes ; `data-s-*` = les tris ; `data-f-text` = l'index de recherche (nom, nom propre, code,
+  tâches, modèles nommés, apps et réglages, paires).{% endcomment %}
+  <div class="wama-cat-grid" id="languagesGrid" style="--cat-card-min: 320px;"
+       data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+    {% for r in rows %}
+    <div class="wama-cat-card" data-id="{{ r.code }}" data-f-usage="{{ r.uses|join:' · ' }}"
+         data-f-etat="{{ r.state }}" data-f-tache="{% for t in r.tasks %}{% if not forloop.first %} · {% endif %}{{ t.label }}{% endfor %}"
+         data-s-name="{{ r.name }}" data-s-models="{{ r.models }}" data-s-pairs="{{ r.pairs|length }}" data-s-code="{{ r.code }}"
+         data-f-text="{{ r.code }} {{ r.name }} {{ r.native_name }}{% for t in r.tasks %} {{ t.label }}{% endfor %}{% for k in r.model_keys %} {{ k }}{% endfor %}{% for s in r.settings %} {{ s.app }} {{ s.app_label }} {{ s.setting }}{% endfor %}{% for p in r.pairs %} {{ p.pair }}{% endfor %}">
+      <h4>{{ r.name }}{% if r.native_name and r.native_name|lower != r.name|lower %}<span class="lg-native">{{ r.native_name }}</span>{% endif %}
+        <span class="wama-cat-badge lg-code">{{ r.code }}</span>
+        {% if r.to_measure %}<span class="wama-cat-badge lg-todo">À mesurer</span>{% elif r.pairs %}<span class="wama-cat-badge lg-scored">Traduction notée</span>{% endif %}
+      </h4>
+      <div class="wama-cat-desc">{% if r.models %}{{ r.models }} modèle{{ r.models|pluralize }} la déclare{{ r.models|pluralize:"nt" }}{% else %}Aucun modèle ne la déclare{% endif %}{% if r.settings %}, {{ r.settings|length }} réglage{{ r.settings|length|pluralize }} d'app la propose{{ r.settings|length|pluralize:"nt" }}{% endif %}{% if r.account %}, un compte peut la choisir{% endif %}.</div>
+
+      <div class="lg-row"><b>Tâches</b>
+        {% for t in r.tasks %}<span class="lg-chip">{{ t.label }}<small>{{ t.count }}</small></span>{% empty %}<span class="lg-none">aucune</span>{% endfor %}
+      </div>
+      {% if r.model_keys %}
+      <div class="lg-row"><b>Modèles</b>
+        {% for k in r.model_keys %}<span class="lg-chip">{{ k }}</span>{% endfor %}{% if r.more_models %}<span class="lg-none">et {{ r.more_models }} autre{{ r.more_models|pluralize }}</span>{% endif %}
+      </div>
+      {% endif %}
+      <div class="lg-row"><b>Apps</b>
+        {% for s in r.settings %}<span class="lg-chip" title="{{ s.app }}.{{ s.setting }}">{{ s.app_label }}<small>{{ s.setting }}</small></span>{% empty %}<span class="lg-none">aucun réglage ne la propose</span>{% endfor %}
+      </div>
+      {% if r.pairs %}
+      <div class="lg-row"><b>Paires notées</b>
+        {% for p in r.pairs %}<span class="lg-chip">{{ p.pair }}<small>{{ p.models }} modèle{{ p.models|pluralize }}</small></span>{% endfor %}
+      </div>
+      {% endif %}
+
+      <div class="wama-cat-meta">{{ r.uses|join:' · '|default:'Nommée par le banc seulement' }}</div>
+    </div>
+    {% empty %}
+    <p class="text-body-secondary">Aucune langue nommée.</p>
+    {% endfor %}
+  </div>
+
+</div>
+{% endblock %}

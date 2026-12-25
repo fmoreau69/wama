@@ -742,7 +742,7 @@ register(Registry(
     source="Le catalogue des modèles (`capabilities['languages']`, par tâche), les selects de langue "
            "des schémas d'app, et les paires notées par le banc de traduction (`ResultEvaluation`)",
     count=lambda: len(_entries_languages()), entries=_entries_languages,
-    permission='auth', provenance=SYSTEM,
+    permission='auth', provenance=SYSTEM, url_name='common:languages_catalog',
     doc='docs/construction/ia/WAMA_QUALITE.md §10.13',
     description="Les langues que WAMA sert : pour chacune, les tâches dont des modèles la déclarent, "
                 "les réglages des apps qui l'offrent, et les paires de traduction déjà notées. Une "

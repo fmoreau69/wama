@@ -164,6 +164,37 @@ class EachScaleLeadsToItsReportTest(TestCase):
         self.assertEqual('internal', node['cats']['signal'])
         self.assertIn('internal', scene['colorings']['signal']['palette'])
 
+    def test_the_sheet_says_how_often_the_model_failed(self):
+        """2026-12-25, décision 2 de Fabien (« conserver la connaissance des échecs pour ajouter une
+        mesure de nombre d'échecs des modèles […] en donner l'info en complément à l'utilisateur ») :
+        the failed runs of cards that NAME the model (`task_skeleton._failure`), and the failed
+        attempts an evaluation note keeps, recovered or not — on the same sheet as the measure. A
+        failure that names no model counts for nobody ; another model's failures are not his."""
+        from wama import tool_api
+        from wama.common.models import RunOutcome
+        from wama.model_manager.services.internal_quality import FAILED_ATTEMPTS_KEY, PER_ITEM_KEY
+
+        def run(signal, keys, cause=''):
+            RunOutcome.objects.create(app='transcriber', object_type='Transcript', object_id=1,
+                                      signal=signal, model_keys=keys,
+                                      detail={'classe': cause} if cause else {})
+        for _ in range(3):
+            run('produit', ['transcriber:whisper'])
+        run('echec', ['transcriber:whisper'], 'transient')
+        run('echec', [])                                   # names nobody
+        run('echec', ['transcriber:other'])               # not his
+        note = _measure(9, 'transcriber:whisper', 1, 10, reference='flores')
+        note.detail.update({PER_ITEM_KEY: {f'en-fr/{k}': [0, 10] for k in range(10)},
+                            FAILED_ATTEMPTS_KEY: {'en-fr': {'sentences': 2, 'attempts': 5,
+                                                            'recovered': 1}}})
+        note.save()
+        lines = [f['text'] for f in tool_api.get_ai_model(self.user, 'transcriber:whisper')['quality']
+                 if f['label'] == 'Échecs']
+        self.assertEqual(2, len(lines), lines)
+        self.assertIn("1 échec sur 4 exécutions de cards (25.0 %), dont 1 passager", lines[0])
+        self.assertIn('2 éléments tombés au moins une fois sur 10', lines[1])
+        self.assertIn('1 rattrapé par une relance, 1 resté en échec', lines[1])
+
 
 def _upscaler(key, vram_gb):
     from wama.model_manager.models import AIModel
@@ -603,7 +634,43 @@ class InternalStageInSelectionTest(TestCase):
         key, basis = drawn('en-de')
         self.assertEqual('enhancer:small', key, 'one model alone on the pair : the whole family')
         self.assertNotIn(', en-de', basis)
-        self.assertEqual('enhancer:small', drawn('de-fr')[0], 'a pair nobody carries : the family')
+        self.assertEqual('enhancer:small', drawn('de-pt')[0], 'a pair nobody carries, nor its target')
+
+    def test_a_pair_too_few_models_carry_falls_back_on_its_target_language_and_says_so(self):
+        """2026-12-25, décision 5 de Fabien (« oui, mais il ne faut pas le faire en silence ») : de-fr
+        is carried by nobody, en-fr by both — « big » wins on the French it writes, where the whole
+        family would have chosen « small ». The forecast says it, the card console too ; a pair that
+        ranks on itself says nothing more."""
+        from types import SimpleNamespace
+
+        from wama.common.catalog.measures import group_fallbacks
+        from wama.common.utils.auto_model import group_fallback_said
+        from wama.model_manager.services.model_selector import select_model
+        self.assertEqual((['*-pl'], [], []),
+                         (group_fallbacks('en-pl'), group_fallbacks(''), group_fallbacks('*-pl')))
+        self._pair_row(1, 'enhancer:big', {'en-fr': [1] * 10, 'en-pl': [9] * 10})
+        self._pair_row(2, 'enhancer:small', {'en-fr': [5] * 10, 'en-pl': [2] * 10})
+        report = {}
+        key = select_model(model_type='upscaling', quality_intent=100, benchmark_family='text',
+                           item_group='de-fr', report=report).model_key
+        self.assertEqual('enhancer:big', key)
+        self.assertIn('vers fr, même langue cible', report['basis'])
+        said = group_fallback_said('de-fr', report)
+        self.assertIn('paire de-fr', said)
+        self.assertIn('vers fr', said)
+        report = {}
+        select_model(model_type='upscaling', quality_intent=100, benchmark_family='text',
+                     item_group='en-fr', report=report)
+        self.assertEqual('', group_fallback_said('en-fr', report), 'the pair itself ranked')
+        # Through the common resolution with a launch context : the console receives it.
+        heard = []
+        ctx = SimpleNamespace(console=lambda text, level='info': heard.append(text))
+        from wama.common.utils.auto_model import resolve_model_choice
+        resolve_model_choice('auto', spec={'model_type': 'upscaling', 'quality_intent': 100,
+                                           'benchmark_family': 'text', 'item_group': 'de-fr'},
+                             ctx=ctx)
+        self.assertEqual(1, len(heard))
+        self.assertIn('vers fr', heard[0])
 
     def test_a_pair_reads_only_the_items_named_after_it(self):
         """The pair part is DERIVED from the item names (nothing new is written to a note) : the items

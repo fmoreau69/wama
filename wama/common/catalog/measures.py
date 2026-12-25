@@ -142,6 +142,32 @@ def translation_group(source, target) -> str:
     return f'{src}-{tgt}'
 
 
+#: Le groupe qui vaut « n'importe quelle langue source » dans un repli (`group_fallbacks`) — un MOTIF
+#: de groupe (`fnmatch`), que la mesure interne lit comme tel (`internal_quality._family_items`).
+ANY_SOURCE = '*'
+
+
+def group_fallbacks(group: str) -> list:
+    """Les groupes, du plus proche au plus large, sur lesquels le tirage d'une traduction se rabat
+    quand trop peu de modèles sont notés sur la paire `group` (`<source>-<cible>`) : les paires de la
+    MÊME LANGUE CIBLE (`*-<cible>`), avant la note entière (décision 5 de Fabien, 2026-12-25 :
+    traduire vers le polonais se juge d'abord sur ce que le modèle écrit en polonais). [] pour un
+    groupe qui n'est pas une paire."""
+    source, sep, target = str(group or '').partition('-')
+    if not sep or not source or not target or ANY_SOURCE in group:
+        return []
+    return [f'{ANY_SOURCE}-{target}']
+
+
+def group_label(group: str) -> str:
+    """Le groupe d'items en clair : une paire telle quelle (`en-pl`), un repli sur la langue cible en
+    toutes lettres (« vers pl, même langue cible ») — la prévision et la console le disent."""
+    group = str(group or '')
+    if group.startswith(f'{ANY_SOURCE}-'):
+        return f'vers {group[len(ANY_SOURCE) + 1:]}, même langue cible'
+    return group
+
+
 def dataset_of_reference(reference_name: str, corpus: Optional[dict] = None) -> str:
     """La clé du jeu (manifeste `dataset`) d'où vient une référence mesurée, '' sans jeu déclaré —
     M5, 2026-12-19. Un BANC nommé se rattache au jeu qui le déclare (`body.benchmarks`, la lecture

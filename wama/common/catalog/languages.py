@@ -27,6 +27,7 @@ seule ; aucune table.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from functools import lru_cache
 
 
 def _codes(value) -> list:
@@ -78,11 +79,13 @@ def handles_language(caps: dict, task: str) -> bool:
 
 def _catalog() -> tuple:
     """(`{langue: Counter(tâche)}`, `Counter(tâche)` des modèles dont la langue compte — ils lisent
-    ou écrivent du texte — sans langue déclarée) — les modèles DISPONIBLES du catalogue."""
+    ou écrivent du texte — sans langue déclarée, `{langue: [clé de modèle]}`) — les modèles
+    DISPONIBLES du catalogue. Les clés font le lien d'une langue aux modèles qui la portent (page des
+    langues, 2026-12-25, Fabien : « faire le lien entre une langue et les modèles qui la portent »)."""
     from wama.model_manager.models import AIModel
-    declared, missing = defaultdict(Counter), Counter()
-    for caps, model_type in AIModel.objects.filter(is_available=True).values_list(
-            'capabilities', 'model_type'):
+    declared, missing, carriers = defaultdict(Counter), Counter(), defaultdict(set)
+    for key, caps, model_type in AIModel.objects.filter(is_available=True).values_list(
+            'model_key', 'capabilities', 'model_type'):
         caps = caps or {}
         task = str(caps.get('task') or model_type or '?')
         codes = _codes(caps.get('languages') or caps.get('language'))
@@ -90,7 +93,41 @@ def _catalog() -> tuple:
             missing[task] += 1
         for code in set(codes):
             declared[code][task] += 1
-    return declared, missing
+            carriers[code].add(key)
+    return declared, missing, {code: sorted(keys) for code, keys in carriers.items()}
+
+
+#: La fiche qui ne nomme pas UNE langue : `*`, « toutes », que déclarent les modèles multilingues
+#: (`fallback_languages`, `lang_routing`).
+ALL_LANGUAGES = '*'
+
+
+@lru_cache(maxsize=None)
+def language_names(code: str) -> tuple:
+    """(nom en français, nom dans la langue elle-même) d'un code de langue — lus de la table CLDR
+    que porte Babel (déclarée le 2026-12-25 : la table de Django ne nommait pas 35 des 108 langues
+    du catalogue, dont le chinois de base et le maltais). Un code que CLDR ne connaît pas se rend
+    tel quel : rien ne s'invente."""
+    if code == ALL_LANGUAGES:
+        return 'Toutes les langues', ''
+    from babel import Locale
+    from babel.core import UnknownLocaleError
+    base = str(code or '').replace('-', '_').split('_')[0].lower()
+    french = Locale('fr').languages.get(base) or ''
+    try:
+        native = Locale.parse(base).get_display_name(base) or ''
+    except (UnknownLocaleError, ValueError):
+        native = ''
+    return (french[:1].upper() + french[1:]) if french else code, native
+
+
+def _account_languages() -> set:
+    """Les langues qu'un COMPTE peut choisir pour son contenu (profil : réponses de l'assistant,
+    voix — `tts.constants.LANGUAGE_CHOICES`). La langue de l'INTERFACE n'est pas encore déclarée :
+    sa traduction est le chantier `ROADMAP §10.A`."""
+    from wama.common.tts.constants import LANGUAGE_CHOICES
+    from wama.common.utils.model_capabilities import language_base
+    return {language_base(code) for code, _label in LANGUAGE_CHOICES}
 
 
 def _choice_value(choice) -> str:
@@ -138,21 +175,33 @@ def measured_pairs() -> dict:
 
 def undeclared() -> dict:
     """`{tâche: nombre de modèles disponibles qui lisent du texte et ne déclarent aucune langue}`."""
-    return dict(_catalog()[1].most_common())
+    return dict(_catalog()[1].most_common())  # (déclarées, sans langue, porteurs)
 
 
 def entries() -> dict:
-    """Une fiche par LANGUE — celles que le catalogue, les selects des apps ou le banc nomment."""
-    declared, _missing = _catalog()
+    """Une fiche par LANGUE — celles que le catalogue, les selects des apps, le banc ou le choix
+    d'un compte nomment.
+
+    Depuis la page des langues (2026-12-25) : son nom en français et dans la langue elle-même
+    (`language_names`), les modèles qui la déclarent (`model_keys`), le nombre de modèles notés par
+    paire (`pair_models`) et le choix offert au compte (`account`)."""
+    declared, _missing, carriers = _catalog()
     settings = _settings()
     pairs = measured_pairs()
+    account = _account_languages()
     out = {}
-    for code in sorted(set(declared) | set(settings) | {lang for p in pairs for lang in p.split('-')}):
+    for code in sorted(set(declared) | set(settings) | account
+                       | {lang for p in pairs for lang in p.split('-')}):
         touching = sorted(p for p in pairs if code in p.split('-'))
         offered = settings.get(code, [])
-        out[code] = {'tasks': dict(declared.get(code, Counter()).most_common()),
+        name, native = language_names(code)
+        out[code] = {'name': name, 'native_name': native,
+                     'tasks': dict(declared.get(code, Counter()).most_common()),
                      'models': sum(declared.get(code, Counter()).values()),
+                     'model_keys': carriers.get(code, []),
                      'settings': offered,
+                     'account': code in account,
                      'translation_measured': touching,
+                     'pair_models': {pair: pairs[pair] for pair in touching},
                      'to_measure': bool(offered) and not touching}
     return out
