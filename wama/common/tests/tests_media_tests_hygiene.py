@@ -265,3 +265,60 @@ class LesTemoinsSeReconnaissentAuNomTest(TestCase):
         self.assertEqual([str(proven.pk)], [row['pk'] for row in found['witnesses']])
         self.assertEqual([str(real_media.pk), str(shared.pk)], [row['pk'] for row in found['to_judge']])
         self.assertEqual(5, type(proven).objects.count(), 'a listing removes nothing')
+
+    def test_only_the_proven_witnesses_are_removed(self):
+        """Fabien, 2026-12-25 : the proven ones leave by themselves, nothing else ever does."""
+        from unittest import mock
+        from wama.common.services import nightly_tests
+        from wama.common.services.nightly_tests import remove_proven_witnesses, sweep_test_witnesses
+        tester = self._tester()
+        proven = self._asset(tester, 'wama_temoin_left.txt')
+        kept = [self._asset(tester, 'holiday.txt'), self._asset(tester, 'wama_temoin_running.txt', hours=1)]
+        removed = remove_proven_witnesses()
+        self.assertEqual([str(proven.pk)], [row['pk'] for row in removed])
+        self.assertEqual(['wama_temoin_left.txt'], [Path(f).name for f in removed[0]['files']], 'the trace')
+        sweep_test_witnesses()
+        self.assertFalse(Path(proven.file.path).exists())
+        self.assertEqual({r.pk for r in kept}, set(type(proven).objects.values_list('pk', flat=True)))
+        self.assertTrue(all(Path(r.file.path).exists() for r in kept))
+        # Judged AGAIN when it leaves : a listing already out of date removes nothing.
+        stale = {'witnesses': [{'model': kept[0]._meta.label, 'pk': str(kept[0].pk)}], 'to_judge': []}
+        with mock.patch.object(nightly_tests, 'witness_leftovers', return_value=stale):
+            self.assertEqual([], remove_proven_witnesses())
+        self.assertTrue(type(proven).objects.filter(pk=kept[0].pk).exists())
+
+    def _card(self, tester, **fields):
+        """One two-day-old card of `tester`, whose only file bears a witness name."""
+        from datetime import timedelta
+        from django.core.files.base import ContentFile
+        from django.utils import timezone
+        from wama.composer.models import ComposerGeneration
+        card = ComposerGeneration(user=tester, prompt='x', **fields)
+        card.audio_output.save('wama_temoin_card.wav', ContentFile(b'x'), save=True)
+        ComposerGeneration.objects.filter(pk=card.pk).update(created_at=timezone.now() - timedelta(days=2))
+        return card
+
+    def test_what_a_removal_would_carry_away_must_be_a_witness_too(self):
+        """A name proves the row, not what hangs on it : a real file in the common table of inputs, a card
+        derived from it, a shared batch — each one leaves the row to a person."""
+        from unittest import mock
+        from django.core.files.base import ContentFile
+        from wama.common.models import ElementInput
+        from wama.common.services import nightly_tests, sharing
+        from wama.common.services.process_runs import address
+        from wama.common.utils import batch_common
+        tester = self._tester()
+        plain, holding, origin = self._card(tester), self._card(tester), self._card(tester)
+        entry = ElementInput(**address(holding), user=tester, port='reference')
+        entry.file.save('my_song.wav', ContentFile(b'x'), save=True)
+        derived = self._card(tester, derived_from=origin)
+        type(derived).objects.filter(pk=derived.pk).update(audio_output='users/1/composer/output/real.wav')
+        found = nightly_tests.witness_leftovers()
+        self.assertEqual([str(plain.pk)], [row['pk'] for row in found['witnesses']])
+        self.assertEqual({str(c.pk) for c in (holding, origin, derived)},
+                         {row['pk'] for row in found['to_judge']})
+        lot = object()
+        with mock.patch.object(batch_common, 'batch_of', return_value=lot), \
+                mock.patch.object(sharing, 'is_shared', side_effect=lambda element: element is lot):
+            self.assertEqual([], nightly_tests.remove_proven_witnesses())
+        self.assertTrue(type(plain).objects.filter(pk=plain.pk).exists())

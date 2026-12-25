@@ -1641,18 +1641,22 @@ d'une campagne ? Il faut tracer les éléments concernés ? Surtout ne pas prend
 | quand | qui | ce qui part |
 |---|---|---|
 | à la fin de CHAQUE scénario | la garde de montage (`ui_smoke`, dans un `finally`) | ce que ce scénario a créé, par ses identifiants |
-| à la fin de la CAMPAGNE | `sweep_test_witnesses` | les fichiers témoins que plus aucune ligne ne porte |
-| à la fin de la CAMPAGNE | `witness_leftovers` | **rien** : il LISTE au rapport (`witness_leftovers`) les lignes qu'un processus tué a laissées |
+| à la fin de la CAMPAGNE | `remove_proven_witnesses` | les lignes laissées par un processus tué, PROUVÉES témoins, par la purge commune (`retention.purge_element`) — nommées au rapport (`witness_rows_removed`) |
+| puis | `sweep_test_witnesses` | les fichiers témoins que plus aucune ligne ne porte |
+| enfin | `witness_leftovers` | **rien** : il LISTE au rapport (`witness_leftovers`) ce qui reste, à juger par une personne |
 
 La TRACE est le NOM du fichier, pas un registre : il survit au processus tué, un registre non. Une ligne
 n'est dite *témoin* que si TOUTES les preuves sont réunies — compte de test déclaré, plus de 24 h, au
-moins un fichier, CHACUN nommé `wama_temoin_…`, ni partagée ni lot. Le reste est « à juger par une
+moins un fichier (ceux de ses ports compris), CHACUN nommé `wama_temoin_…`, ni elle ni son lot partagés,
+pas un lot, rien d'un autre nom ni d'un autre compte emporté en CASCADE, aucune ligne restante qui la
+désigne. Chaque ligne est relue et rejugée au moment de partir. Le reste est « à juger par une
 personne » : **appartenir au compte de test ne prouve rien** — une session du Cam Analyzer, copie de
 travail d'une mesure A/B, lui appartient. Relevé du 2026-12-25 : 12 lignes nommées, vérifiées une à une
 et retirées avec l'accord de Fabien ; il reste 0 témoin prouvé et 62 lignes à juger (juillet à novembre).
 La purge à seuil de durée (`retention.purge_expired_media`) ne remplace pas ce relevé : elle suit l'âge et
 le compte, pas la preuve — et mesurée ce jour-là, elle n'efface rien : aucun compte n'a de durée finie
-(`retention_days_by_user()` vide), les huit comptes de test compris. ⏳ Effacer d'office, en fin de campagne, les seules lignes prouvées : décision de Fabien.
+(`retention_days_by_user()` vide), les huit comptes de test compris. ✅ L'effacement d'office des
+seules lignes prouvées est DÉCIDÉ (Fabien, 2026-12-25 : « Ok pour l'effacement des témoins prouvés »).
 Gardes : `tests_media_tests_hygiene.LesTemoinsSeReconnaissentAuNomTest`.
 
 ---

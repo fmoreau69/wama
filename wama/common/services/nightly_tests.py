@@ -471,23 +471,90 @@ def sweep_test_witnesses() -> int:
 LEFTOVER_MIN_AGE = timedelta(hours=24)
 
 
+def _held_files(row) -> list:
+    """TOUS les fichiers d'une ligne, chemins relatifs à `MEDIA_ROOT` : ses champs et ses listes
+    (`card_files`), et ceux de ses ports sans colonne, dans la table commune des entrées."""
+    from wama.common.utils.file_references import card_files
+    from wama.common.utils.port_fields import input_rows
+    return [rel for _field, rel in card_files(row)] + [r.file.name for r in input_rows(row) if r.file]
+
+
+def _only_witness_files(files) -> bool:
+    return all(rel.replace('\\', '/').rsplit('/', 1)[-1].startswith('wama_temoin_') for rel in files)
+
+
+def _is_proven_witness(row, lots) -> bool:
+    """La ligne `row` d'un compte de test est-elle un TÉMOIN — toutes les preuves réunies ? `lots` : les
+    modèles de lot. Au moindre doute, non : la ligne reste, et une personne juge.
+
+      1. elle porte au moins un fichier, et CHACUN est nommé `wama_temoin_…` ;
+      2. ni elle ni son lot ne sont partagés, et elle n'est pas un lot ;
+      3. ce que son effacement emporterait en CASCADE est à elle : aucun fichier d'un autre nom, aucune
+         ligne d'un autre compte ;
+      4. aucune ligne qui RESTERAIT ne la désigne (une card dérivée perdrait son origine)."""
+    from django.contrib.admin.utils import NestedObjects
+    from wama.common.models import owner_id_of
+    from wama.common.services.sharing import is_shared
+    from wama.common.utils.batch_common import batch_of
+    files = _held_files(row)
+    if not files or not _only_witness_files(files) or type(row) in lots or is_shared(row):
+        return False
+    lot = batch_of(row)
+    if lot is not None and is_shared(lot):
+        return False
+    taken = NestedObjects(using=row._state.db or 'default')
+    taken.collect([row])
+    if taken.protected or any(True for groups in taken.field_updates.values()
+                              for rows in groups for _row in rows):
+        return False
+    return all(owner_id_of(other) in (None, owner_id_of(row)) and _only_witness_files(_held_files(other))
+               for others in taken.model_objs.values() for other in others)
+
+
+def remove_proven_witnesses() -> list:
+    """Efface les lignes que des scénarios INTERROMPUS ont laissées, quand TOUTES les preuves sont réunies
+    (`_is_proven_witness`) — accord de Fabien, 2026-12-25 : « Ok pour l'effacement des témoins prouvés ».
+    Ce que `witness_leftovers` range en `to_judge` n'est jamais touché.
+
+    Chaque ligne est RELUE et rejugée au moment de partir (elle a pu être partagée, reprise, retirée), et
+    part par la purge commune (`retention.purge_element` : jamais un fichier qu'elle ne fait que désigner,
+    ni qu'une autre ligne porte) ; son lot, vide, la suit (`batch_sync`). Rend ce qui est parti, dans la
+    forme du relevé : la trace, au rapport de la campagne."""
+    from django.apps import apps as django_apps
+    from wama.common.models import owner_id_of
+    from wama.common.services.retention import purge_element
+    from wama.common.utils.batch_common import batch_model_for
+    from wama.common.utils.file_references import file_field_models
+    ids, removed = tester_ids(), []
+    lots = {batch_model_for(model) for model, _fields in file_field_models()}
+    for entry in witness_leftovers()['witnesses']:
+        try:
+            row = django_apps.get_model(entry['model']).objects.filter(pk=entry['pk']).first()
+            if row is None or owner_id_of(row) not in ids or not _is_proven_witness(row, lots):
+                continue
+            purge_element(row)
+            removed.append(entry)
+        except Exception as exc:
+            logger.warning("[nightly] témoin %s #%s non effacé (%s)", entry['model'], entry['pk'], exc)
+    return removed
+
+
 def witness_leftovers(now=None) -> dict:
     """Ce que des scénarios INTERROMPUS ont laissé en base — un RELEVÉ, qui n'efface rien (2026-12-25,
-    question de Fabien : « surtout ne pas prendre de risque de supprimer des médias involontairement »).
+    question de Fabien : « surtout ne pas prendre de risque de supprimer des médias involontairement ») ;
+    `remove_proven_witnesses` n'efface que ses `witnesses`.
 
     Un scénario retire à sa fin ce qu'il a créé (`ui_smoke._garde_de_montage`, dans un `finally`) ; un
     processus TUÉ ne passe pas par là. Le balayage de fin de campagne ne voyait que les fichiers.
 
     `{'witnesses': [...], 'to_judge': [...]}`, pour les lignes à fichiers des comptes de test déclarés,
-    plus vieilles que `LEFTOVER_MIN_AGE`. Est un TÉMOIN celle qui réunit TOUTES les preuves : elle porte
-    au moins un fichier, CHACUN de ses fichiers est nommé `wama_temoin_…`, elle n'est pas partagée.
-    Tout le reste est `to_judge` (un lot resté VIDE compris) : appartenir au compte de test ne prouve rien — une copie de travail du
+    plus vieilles que `LEFTOVER_MIN_AGE`. Est un TÉMOIN celle qui réunit TOUTES les preuves
+    (`_is_proven_witness`). Tout le reste est `to_judge` (un lot resté VIDE compris) : appartenir au compte de test ne prouve rien — une copie de travail du
     Cam Analyzer et des copies de vrais médias y vivent (mesuré le 2026-12-25)."""
     from django.utils import timezone as dj_timezone
     from wama.common.models import owner_field_of
-    from wama.common.services.sharing import is_shared
     from wama.common.utils.batch_common import batch_model_for
-    from wama.common.utils.file_references import EXCLUDED_MODELS, card_files, file_field_models
+    from wama.common.utils.file_references import EXCLUDED_MODELS, file_field_models
 
     limit = (now or dj_timezone.now()) - LEFTOVER_MIN_AGE
     ids, found = tester_ids(), {'witnesses': [], 'to_judge': []}
@@ -504,12 +571,9 @@ def witness_leftovers(now=None) -> dict:
             for row in rows:
                 if model in lots and row.items.exists():
                     continue                    # un lot part avec sa dernière card : elles le disent
-                files = [rel for _field, rel in card_files(row)]
-                proven = (bool(files) and model not in lots and not is_shared(row)
-                          and all(rel.rsplit('/', 1)[-1].startswith('wama_temoin_') for rel in files))
-                found['witnesses' if proven else 'to_judge'].append({
+                found['witnesses' if _is_proven_witness(row, lots) else 'to_judge'].append({
                     'model': model._meta.label, 'pk': str(row.pk),
-                    'born': getattr(row, born).isoformat(), 'files': files})
+                    'born': getattr(row, born).isoformat(), 'files': _held_files(row)})
         except Exception as exc:                # la table d'une jumelle peut manquer : elle se dit
             logger.warning("[nightly] restes de %s illisibles (%s)", model._meta.label, exc)
     return found
@@ -647,6 +711,16 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
         results.append(run_one(sc, dict(ctx, work=list(work.get(sc.id) or ()))))
         free_vram()                       # libère la VRAM APRÈS (pour le suivant)
 
+    # Les LIGNES prouvées témoins d'abord : leurs fichiers, que plus rien ne porte, partent au balayage.
+    try:
+        removed = remove_proven_witnesses()
+    except Exception as exc:                 # un nettoyage qui échoue ne perd jamais le rapport
+        logger.warning("[nightly] témoins des comptes de test non effacés (%s)", exc)
+        removed = []
+    if removed:
+        logger.info("[nightly] %d ligne(s) témoin effacée(s) : %s", len(removed),
+                    ', '.join(f"{r['model']} #{r['pk']}" for r in removed))
+
     # Filet de SORTIE — le pendant fichiers du filet ORM des scénarios. Voir `sweep_test_witnesses`.
     balayes = sweep_test_witnesses()
     if balayes:
@@ -654,7 +728,8 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
 
     report = build_report(results)
     report["witness_files_swept"] = balayes
-    # Ce qu'un scénario interrompu a laissé EN BASE : nommé au rapport, jamais effacé d'ici.
+    report["witness_rows_removed"] = removed
+    # Ce qui RESTE en base après l'effacement des témoins prouvés : nommé au rapport, à juger.
     # Un relevé illisible se dit : il ne fait jamais perdre le rapport de la campagne.
     try:
         left = witness_leftovers()
