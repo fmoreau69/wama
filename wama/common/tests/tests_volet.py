@@ -134,7 +134,7 @@ class PageFrameTest(TestCase):
         from wama.common.utils.volet import FRAME
         self.assertEqual(set(FRAME), set(self.PARTS))
         whole = _rendu()
-        self.assertNotIn('data-hides', whole, 'a page that says nothing keeps the whole frame')
+        self.assertNotIn('data-hides="', whole, 'a page that says nothing keeps the whole frame')
         for hidden in [(part,) for part in FRAME] + [FRAME]:
             html = _rendu(volet(**{part: False for part in hidden}))
             self.assertIn(f'data-hides="{" ".join(hidden)}"', html)
@@ -149,7 +149,7 @@ class PageFrameTest(TestCase):
         from wama.common.utils.volet import FRAME
         css = Path(finders.find('common/css/wama-panel-toggle.css')).read_text(encoding='utf-8')
         for part in FRAME:
-            self.assertRegex(css, rf'body\[data-hides~="{part}"\] \{{ --[\w-]+: 0px; \}}')
+            self.assertRegex(css, rf'body\[data-hides~="{part}"\](?:,[^{{}}]*)? \{{ --[\w-]+: 0px; \}}')
 
     def test_a_context_that_says_nothing_shows_the_whole_frame(self):
         """The template read by a process whose Python is older (no `hides` key) loses nothing."""
@@ -784,7 +784,7 @@ class PanelBricksTest(TestCase):
 
         from wama.common.app_registry import APP_CATALOG
         from wama.common.surfaces import SURFACES, brick_limits, load_all
-        from wama.common.utils.volet import _arranged_slots, is_arranged, layout_home
+        from wama.common.utils.volet import _arranged_slots, is_arranged, layout_changes, layout_home
         from wama.tool_api import TOOL_REGISTRY, arrange_page_brick, get_page_bricks, reset_page_layout
         self.assertIs(TOOL_REGISTRY['arrange_page_brick'], arrange_page_brick)
         load_all()
@@ -834,7 +834,8 @@ class PanelBricksTest(TestCase):
                 self.assertIn('composition', refused.get('error', ''), refused)
                 self.assertTrue(is_arranged(home['layout']()))
                 # A SIDE PANEL goes to another edge of the page and back (2026-12-24, step 4.3) : on
-                # every page too, its bricks kept, the panel that was there taking the edge left.
+                # every page too, its bricks kept, the panel that was there keeping its place (2026-12-25 : they
+                # stand side by side, or one is a tab of the other — like any pinned brick, no swap).
                 bricks = lambda: sorted(re.findall(r'[^(),]+(?=[,)])', ' '.join(             # noqa: E731
                     get_page_bricks(self.account, page)['arrangement'].values())))
                 held = bricks()
@@ -844,12 +845,31 @@ class PanelBricksTest(TestCase):
                 self.assertEqual({'left_panel': 'left', 'right_panel': 'bottom'}, edges())
                 self.assertEqual(held, bricks())
                 play('pin', 'left_panel', side='bottom')
-                self.assertEqual({'left_panel': 'bottom', 'right_panel': 'left'}, edges())
+                self.assertEqual({'left_panel': 'bottom', 'right_panel': 'bottom'}, edges())
+                self.assertEqual({'left_panel': {'edge': 'bottom', 'inner': True}, 'right_panel': {'edge': 'bottom'}},
+                                 home['layout']()['side_panels'], 'against the other, on the side of the centre')
+                self.assertIn("à côté de l'autre volet", str(layout_changes(home['declaration'], home['layout']())))
+                play('pin', 'left_panel', side='bottom', target='right_panel')
+                self.assertEqual({'right_panel'}, {p for p, own in home['layout']()['side_panels'].items() if own.get('inner')})
+                play('pin', 'left_panel', side='bottom', target='right_panel', index=0)
+                self.assertEqual(held, bricks())
+                tabs = lambda: {side['id']: side.get('tab_of') for side in               # noqa: E731
+                                get_page_bricks(self.account, page)['side_panels']}
+                play('superpose', 'left_panel', target='right_panel')
+                self.assertEqual({'left_panel': 'right_panel', 'right_panel': None}, tabs())
+                self.assertEqual({'left_panel': 'bottom', 'right_panel': 'bottom'}, edges(), 'its tab stands where it stands')
+                self.assertEqual('left_panel', home['layout']()['side_panels']['right_panel']['front'])
+                self.assertIn('en onglet du volet droit', str(layout_changes(home['declaration'], home['layout']())))
+                play('showTab', 'right_panel')
+                for refused in (('pin', 'right_panel', {'side': 'left_panel'}), ('superpose', 'left_panel', {'target': 'left_panel'}),
+                                ('resize', 'left_panel', {'width': 300})):
+                    self.assertIn('error', arrange_page_brick(self.account, page, *refused[:2], **refused[2]), refused)
                 play('pin', 'left_panel')
                 self.assertEqual({'left_panel': 'left', 'right_panel': 'bottom'}, edges())
+                self.assertEqual({'left_panel': None, 'right_panel': None}, tabs())
                 play('pin', 'right_panel')
                 self.assertEqual({}, home['layout']()['side_panels'])
-                self.assertEqual(held, bricks())
+                self.assertEqual(sorted(brick for brick in held if not brick.endswith('_panel')), bricks())
                 self.assertIn('bord', arrange_page_brick(self.account, page, 'pin', 'right_panel', side='right')
                               .get('error', ''))
                 reset_page_layout(self.account, page)
@@ -1602,7 +1622,9 @@ class PanelBricksTest(TestCase):
         # `WamaLayout.windows`, 2026-12-15) : le moteur ne fait que sortir le panneau et l'y remettre.
         common = (served / 'js' / 'wama-layout.js').read_text(encoding='utf-8')
         self.assertIn("libelle: 'Dans une autre fenêtre'", common)
-        self.assertIn('openWindow: windows.open,', engine)
+        # Une brique ou un VOLET (2026-12-25) : le même gestionnaire, deux tenues.
+        self.assertIn('openWindow: openWindowGesture,', engine)
+        self.assertEqual(engine.count('Layout.windows('), 2)
         self.assertIn('elementOf: containerEl, labelOf: labelOf, lift: lift, bringBack: bringBack,', engine)
         for gone in ('function popup(', 'function relay(', 'document.getElementById = function',
                      'Object.keys(windows)'):
@@ -1610,9 +1632,9 @@ class PanelBricksTest(TestCase):
         # Ni rappel ni appel d'une fonction du moteur qui n'existe plus (vécu : `forEach(closeWindow)`
         # restait dans « Disposition par défaut ») : seules les clés de l'objet rendu les nomment.
         import re
-        self.assertEqual([], re.findall(r'[^.\w](?:open|close)Window\b(?!:)', engine))
+        self.assertEqual([], re.findall(r"[^.\w'](?:open|close)Window\b(?!:)", engine))
         self.assertIn('windows.closeAll();', engine)
-        self.assertIn('away: windows.keys(),', engine)
+        self.assertIn('away: windows.keys().concat(sideWindows.keys()),', engine)
         self.assertIn('doc.body.appendChild(el);', common, 'déplacé, jamais recréé')
         # Une frappe que garde l'élément qui a le focus lui reste : la règle du clavier commun.
         self.assertIn("global.WamaKeys.focusKeeps(e.target, e)) return;", common)

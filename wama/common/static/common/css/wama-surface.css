@@ -294,7 +294,11 @@ body.wama-panel-window > .grid-stack-item {
   position: relative !important; inset: auto !important; transform: none !important;
   width: auto !important; height: auto !important; flex: 1 1 auto; min-height: 0; }
 body.wama-panel-window > .grid-stack-item > .grid-stack-item-content { position: absolute; inset: 0; border-radius: 0; }
-body.wama-panel-window .wama-brick-dock, body.wama-panel-window .wama-brick-layout-tools { display: none; }
+/* … ou un VOLET entier (2026-12-25), qui y remplit la fenêtre où qu'il soit épinglé dans la page. */
+body.wama-panel-window > aside {
+  position: relative !important; inset: auto !important; transform: none !important; margin: 0 !important;
+  width: auto !important; max-width: none !important; height: auto !important; flex: 1 1 auto; min-height: 0; }
+body.wama-panel-window .wama-panel-pin, body.wama-panel-window .wama-brick-dock, body.wama-panel-window .wama-brick-layout-tools { display: none; }
 
 /* Le VOLET d'une page en briques (2026-10-28, `wama-panel-layout.js`) : chaque section, déplacée
    telle quelle, dans un panneau de la colonne. Figée, la colonne garde l'allure du volet d'avant

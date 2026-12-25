@@ -1334,15 +1334,16 @@ def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = 
                  place, the tabs stay in it), 'showTab' (bring a tab to the front), 'leaveTab', 'reorderTab'
                  (to `index`), 'pin' (to the window edge `side`, beside `target` if given; empty
                  `side`: back in the page; `side` 'left_panel' or 'right_panel': as a tab of that
-                 side panel), 'resize', 'collapse' (fold to its title), 'expand'
+                 side panel; `index` 0: before `target` instead of after it), 'resize', 'collapse' (fold to its title), 'expand'
                  (unfold).
         brick:   a panel id, or a brick key the page shows once; several ids separated by commas:
-                 the composition, or the tab, they form, as one block. For 'resize', 'pin' and 'showTab' also
-                 a side panel of the page: 'left_panel' or 'right_panel' (pinned at the top or the
-                 bottom, its sections stand side by side; the other panel gives way if it was there;
-                 empty `side`: its own edge again).
+                 the composition, or the tab, they form, as one block. For 'resize', 'pin', 'superpose' and
+                 'showTab' also a side panel of the page: 'left_panel' or 'right_panel' (pinned at the top
+                 or the bottom, its sections stand side by side; at the edge of the other panel, next to
+                 it; `side` the name of the other panel: as its tab; empty `side`: its own edge again).
+                 A side panel folds (fold_side_panels), it is never taken off the page.
         target:  the panel id the gesture aims at; several, separated by commas: the composition
-                 they form.
+                 they form. For 'pin' and 'superpose' also a side panel.
         side:    'top', 'bottom', 'left' or 'right'; for 'pin' also 'left_panel' or 'right_panel'.
         index:   a position (0 first), or -1 / 1 for 'shift'.
         zone:    'centre', 'panel' (the right panel) or 'left' (the left one, the file explorer), for

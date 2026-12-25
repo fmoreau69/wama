@@ -33,7 +33,9 @@
  * le cadenas n'y est plus pour rien depuis le 2026-12-24), la frontière se
  * TIRE ; sans glisser, le clic replie toujours. Au clavier, les flèches de son axe. Près de la taille
  * de la page, elle la reprend. LE BORD (2026-12-24) : un volet s'épingle à tout bord, comme un panneau ;
- * en haut ou en bas il est une bande, dont se règle la hauteur. Ce module MESURE et montre ; la taille et
+ * en haut ou en bas il est une bande, dont se règle la hauteur. AU MÊME BORD, ou EN ONGLET (2026-12-25, Fabien :
+ * ils « doivent avoir les comportements des briques UI ») : côte à côte, chacun sa frontière et son repli ; en
+ * onglet de l'autre, un volet n'a plus de frontière — il se replie avec lui, et le rouvrir le montre. Ce module MESURE et montre ; la taille et
  * le bord se gardent avec la disposition de la page, qui s'y déclare (`follow`) et qui porte le geste
  * (wama-brick-layout.js) — le contexte étroit garde les siens.
  *
@@ -48,13 +50,19 @@
  *   WamaPanels.setAll(bool)         — les deux volets d'un geste (en étroit : n'en rouvre qu'un)
  *   WamaPanels.allOpen()            — « déployés » : aucun volet présent n'est replié
  *   WamaPanels.isNarrow()           — le contexte étroit est-il actif ?
- *   WamaPanels.place(side, {edge, width, height}) — le bord et la taille du volet ; absents : ceux de la page
+ *   WamaPanels.place({left, right, inner, tab, front}) — où sont les deux volets et leur taille (`left`, `right` :
+ *                                     `{edge, width, height}`, absents : ceux de la page) ; `inner` : au même
+ *                                     bord, celui du côté du centre ; `tab` : celui qui est un onglet de
+ *                                     l'autre, `front` s'il est montré
+ *   WamaPanels.sendAway(side, bool) — il est parti dans une autre fenêtre, ou en revient
+ *   WamaPanels.tabOf(side)          — le volet dont il est un onglet, '' sinon
  *   WamaPanels.edgeOf(side)         — le bord où il est (étroit : le sien)
  *   WamaPanels.panelOf(side)        — son élément
- *   WamaPanels.follow({adjustable(), movable(), keep(side, px)}) — la disposition qui garde les tailles ;
- *                                     `movable` : les volets changent-ils de bord en ce moment ?
+ *   WamaPanels.follow({adjustable(), movable(), keep(side, px), show(side)}) — la disposition qui garde les
+ *                                     tailles ; `movable` : les volets changent-ils de bord en ce moment ?
+ *                                     `show` : montrer le volet parmi ses onglets, ou le sien
  *   WamaPanels.refresh()            — le cadenas a changé
- *   événement `wama:panel-edges`    — un volet vient de changer de bord
+ *   événement `wama:panel-edges`    — un volet vient de changer de place
  */
 (function (global) {
   'use strict';
@@ -112,23 +120,55 @@
     var centre = document.querySelector('body > .container, body > .container-fluid');
     var across = 'margin' + OPPOSITE[edge].charAt(0).toUpperCase() + OPPOSITE[edge].slice(1);
     var taken = centre ? parseFloat(getComputedStyle(centre)[across]) || 0 : 0;
+    // …et au même bord, l'autre volet, ou sa bande.
+    var other = SIDES[side].other, beside = context && context.inner() ? edges[other] : null;
+    if (beside) taken += !isCollapsed(other) ? shownSize(other) : by === ROW ? beside.offsetHeight : beside.offsetWidth;
     var bar = by === ROW ? parseFloat(getComputedStyle(document.body).getPropertyValue(edge === 'top' ? '--fm-header-height' : '--fm-footer-height')) || 0 : 0;
     var most = Math.max(by.least, Math.min(view * SCREEN_SHARE, view - taken - bar - by.centre));
     px = Math.round(Math.min(Math.max(px, by.least), most));
     return Math.abs(px - own) <= SNAP ? 0 : px;
   }
-  /** Le volet tel que la disposition le garde : `said`, `{edge, width, height}`, chacun facultatif — ce
-   *  qui n'y est pas est celui de la page. */
-  function place(side, said) {
-    if (!SIDES[side] || !document.getElementById(SIDES[side].panel)) return;
-    var was = edgeOf(side);
-    said = said || {};
-    ['width', 'height'].forEach(function (field) { paintSize(side, field, said[field] || 0); });
-    if (context) { context.edges[side] = said.edge || side; context.apply(); }
-    if (edgeOf(side) !== was) moved();
+  /** Les volets tels que la disposition les garde, d'UN coup : `{left, right, inner, tab, front}` — ce qui n'y
+   *  est pas est celui de la page. Rien n'a bougé (seul l'onglet d'une brique a changé) : rien ne s'annonce —
+   *  le `resize` fermerait un menu qu'on vient d'ouvrir. */
+  var placed = '';
+  function place(said) {
+    var next = JSON.stringify([said.inner, said.tab, !!said.front].concat(present().map(function (side) {
+      var one = said[side] || {};
+      return [one.edge, one.width, one.height];
+    })));
+    present().forEach(function (side) {
+      ['width', 'height'].forEach(function (field) { paintSize(side, field, (said[side] || {})[field] || 0); });
+    });
+    changing(function () {
+      context.edges = { inner: said.inner || '', tab: said.tab || '', front: !!said.front };
+      Object.keys(SIDES).forEach(function (side) { context.edges[side] = (said[side] || {}).edge || side; });
+    });
+    if (next === placed) return;
+    placed = next;
+    announce(present());
+  }
+  /** Le volet `side` est parti dans une autre fenêtre, ou en revient : la page prend sa place, ou la lui rend. */
+  function sendAway(side, on) {
+    changing(function () { context.windows[side] = !!on; });
     announce([side]);
   }
-  /** Un volet a changé de bord : ce qui se cale dessus (la grille du volet) le suit aussitôt. */
+  /** `fn` change la place des volets : la page suit, et ce qui se cale sur eux s'ils ont bougé. */
+  function changing(fn) {
+    if (!context) return;
+    var was = where();
+    fn();
+    context.apply();
+    if (where() !== was) moved(); else refresh();
+    paintSwitch();
+  }
+  function where() {
+    return JSON.stringify([context.inner()].concat(Object.keys(SIDES).map(function (side) {
+      return [edgeOf(side), context.tabOf(side), !!context.windows[side]];
+    })));
+  }
+  function tabOf(side) { return context ? context.tabOf(side) : ''; }
+  /** Un volet a changé de place : ce qui se cale dessus (la grille du volet) le suit aussitôt. */
   function moved() {
     refresh();
     sayWhere();
@@ -214,6 +254,7 @@
     var s = SIDES[side], collapsed = isCollapsed(side), at = edgeOf(side);
     var label = (collapsed ? 'Afficher ' : 'Masquer ') + s.what;
     edge.dataset.edge = at;
+    edge.hidden = !!tabOf(side) || !!(context && context.windows[side]);
     edge.dataset.shut = collapsed ? 'true' : 'false';
     edge.dataset.band = collapsed && !isNarrow() ? 'true' : 'false';
     edge.title = label + (adjustable() ? ' — tirez pour régler sa ' + (axis(side) === ROW ? 'hauteur' : 'largeur') : '');
@@ -237,6 +278,12 @@
   function setCollapsed(side, collapsed) {
     var s = SIDES[side];
     if (!s || !document.getElementById(s.panel)) return;
+    // En onglet, c'est le volet qui le porte qu'on ouvre ou replie ; ouvert, il le montre.
+    if (tabOf(side)) {
+      setCollapsed(tabOf(side), collapsed);
+      if (!collapsed) show(side);
+      return;
+    }
     if (isCollapsed(side) === !!collapsed) return;
     var changed = [side];
     document.body.classList.toggle(s.cls, !!collapsed);
@@ -250,10 +297,18 @@
       }
       remember(s.other, true);
     }
+    // L'onglet qu'il porte suit.
+    if (tabOf(s.other)) {
+      document.body.classList.toggle(SIDES[s.other].cls, !!collapsed || !context.edges.front);
+      changed.push(s.other);
+    }
     changed.forEach(paint);
     paintSwitch();
     announce(changed);
   }
+  /** Le volet `side` au premier plan de ses onglets (`follow`) : couvert par l'un d'eux, il est ouvert
+   *  sans qu'on le voie. */
+  function show(side) { if (keeper && keeper.show) keeper.show(side); }
 
   function toggle(side) { setCollapsed(side, !isCollapsed(side)); }
 
@@ -261,11 +316,15 @@
   function present() {
     return ['left', 'right'].filter(function (side) { return !!document.getElementById(SIDES[side].panel); });
   }
+  /** … ceux qui s'ouvrent et se replient par eux-mêmes : ni un onglet de l'autre, ni dans une autre fenêtre. */
+  function standing() {
+    return present().filter(function (side) { return !tabOf(side) && !(context && context.windows[side]); });
+  }
 
   /** Les deux volets d'un geste. Déployer, en contexte étroit, n'en ouvre qu'un — la règle d'un
    *  seul ouvert : le volet droit, celui de l'assistant. */
   function setAll(collapsed) {
-    var sides = present();
+    var sides = standing();
     if (collapsed) { sides.forEach(function (side) { setCollapsed(side, true); }); return; }
     if (isNarrow()) { if (sides.length) setCollapsed(sides.indexOf('right') >= 0 ? 'right' : sides[0], false); return; }
     sides.forEach(function (side) { setCollapsed(side, false); });
@@ -274,7 +333,7 @@
   /** « Déployés » : aucun volet présent n'est replié — en contexte étroit, où un seul s'ouvre,
    *  l'un d'eux est ouvert. */
   function allOpen() {
-    var sides = present();
+    var sides = standing();
     if (!sides.length) return false;
     return isNarrow() ? sides.some(function (side) { return !isCollapsed(side); })
                       : sides.every(function (side) { return !isCollapsed(side); });
@@ -282,7 +341,7 @@
 
   /** Le bouton de l'en-tête dit l'état : volets déployés (un clic les replie) ou repliés. */
   function paintSwitch() {
-    var open = allOpen(), shown = present().length > 0;
+    var open = allOpen(), shown = standing().length > 0;
     var label = open ? 'Replier les volets' : 'Déployer les volets';
     document.querySelectorAll('[data-wama-panels-switch]').forEach(function (btn) {
       btn.hidden = !shown;
@@ -356,10 +415,12 @@
     if (!link) return;
     e.preventDefault();
     e.stopPropagation();
-    setCollapsed(link.getAttribute('data-wama-panel-open'), false);
+    var side = link.getAttribute('data-wama-panel-open');
+    setCollapsed(side, false);
+    show(side);
   }, true);
 
   global.WamaPanels = { toggle: toggle, setCollapsed: setCollapsed, isCollapsed: isCollapsed, isNarrow: isNarrow,
-                        setAll: setAll, allOpen: allOpen, place: place, edgeOf: edgeOf, follow: follow, refresh: refresh,
+                        setAll: setAll, allOpen: allOpen, place: place, sendAway: sendAway, tabOf: tabOf, edgeOf: edgeOf, follow: follow, refresh: refresh,
                         panelOf: function (side) { return SIDES[side] ? document.getElementById(SIDES[side].panel) : null; } };
 })(window);

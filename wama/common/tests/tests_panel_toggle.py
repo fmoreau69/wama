@@ -111,9 +111,13 @@ var classList = {
                                 if (force) classes[c] = true; else delete classes[c]; return force; } };
 function el() { return { dataset: {}, style: { setProperty: function () {} }, setAttribute: function () {},
                          addEventListener: function () {}, querySelector: function () { return {}; } }; }
-var document = { readyState: 'complete', documentElement: {}, addEventListener: function () {},
-                 body: { classList: classList, attrs: {}, appendChild: function () {},
-                         setAttribute: function (k, v) { this.attrs[k] = v; } },
+var borders = {}, sizes = {};       // les frontières montées, par volet ; les tailles posées
+var document = { readyState: 'complete', addEventListener: function () {},
+                 documentElement: { style: { setProperty: function (k, v) { sizes[k] = v; } } },
+                 body: { classList: classList, attrs: {}, appendChild: function (e) { borders[e.dataset.side] = e; },
+                         getAttribute: function (k) { return k in this.attrs ? this.attrs[k] : null; },
+                         setAttribute: function (k, v) { this.attrs[k] = v; },
+                         removeAttribute: function (k) { delete this.attrs[k]; } },
                  querySelectorAll: function (sel) { return sel === '[data-wama-panels-switch]' ? [switchBtn] : []; },
                  getElementById: function (id) { return (id === 'filemanager-sidebar' || id === 'wama-right-panel') ? {} : null; },
                  createElement: el };
@@ -200,6 +204,81 @@ class TwoWidthContextsTest(TestCase):
         ctx.eval('setWidth(false)')
         self.assertEqual(['left', 'bottom', 'bottom'], edges())
 
+    def _frame(self, ctx):
+        """What the sheet reads on <body> : the edge, the tab and the window of each one, the inner one ; then
+        who is folded, and whose border shows."""
+        import json
+        return json.loads(ctx.eval(
+            "(function () { var a = document.body.attrs; return JSON.stringify([['left', 'right'].map(function (s) {"
+            " return [a['data-' + s + '-edge'], a['data-' + s + '-tab'] || '', a['data-' + s + '-window'] || '',"
+            " WamaPanels.isCollapsed(s), !borders[s].hidden]; }), a['data-panels-inner'] || '']); })()"))
+
+    def test_two_panels_stand_side_by_side_at_one_edge_each_with_its_border(self):
+        """2026-12-25 (Fabien : a side panel has the behaviours of the UI bricks) : at one edge the page says
+        which one is on the centre's side, before the first paint ; each keeps its border and folds alone.
+        A narrow screen, or a page without one of the two, keeps each at its own edge."""
+        both = "window.WamaPanelEdges = {right: 'left', inner: 'right'};"
+        ctx, _ = self._context(narrow=False, before=both)
+        side_by_side = [[['left', '', '', False, True], ['left', '', '', False, True]], 'right']
+        self.assertEqual(side_by_side, self._frame(ctx))
+        ctx.eval("WamaPanels.setCollapsed('left', true)")
+        self.assertEqual([[['left', '', '', True, True], ['left', '', '', False, True]], 'right'], self._frame(ctx))
+        ctx.eval("WamaPanels.setCollapsed('left', false); setWidth(true)")
+        self.assertEqual([['left', 'right'], ''], [[side[0] for side in self._frame(ctx)[0]], self._frame(ctx)[1]])
+        ctx.eval('setWidth(false)')
+        self.assertEqual(side_by_side, self._frame(ctx))
+        alone, _ = self._context(narrow=False, before=both + "classes['wama-sans-volet'] = true;")
+        self.assertEqual('', self._frame(alone)[1], 'no other panel on this page')
+
+    def test_a_panel_is_a_tab_of_the_other_and_goes_to_another_window(self):
+        """Same decision : a TAB has the edge of the panel that carries it, no border of its own, and is folded
+        with it — or when another tab hides it ; opened by name, the carrier opens and shows it. In another
+        window it takes no room, and what it carried stands where it was."""
+        tab = "window.WamaPanelEdges = {left: 'bottom', tab: 'right', front: true};"
+        ctx, _ = self._context(narrow=False, before=tab)
+        ctx.eval("var asked = []; WamaPanels.follow({adjustable: function () { return true; },"
+                 " movable: function () { return true; }, keep: function () {}, show: function (s) { asked.push(s); }})")
+        shown = [[['bottom', '', '', False, True], ['bottom', 'front', '', False, False]], '']
+        self.assertEqual(shown, self._frame(ctx))
+        ctx.eval("WamaPanels.setCollapsed('left', true)")
+        self.assertEqual([[['bottom', '', '', True, True], ['bottom', 'front', '', True, False]], ''], self._frame(ctx))
+        ctx.eval("WamaPanels.setCollapsed('right', false)")
+        self.assertEqual((shown, 'right'), (self._frame(ctx), ctx.eval('asked.join()')), 'opened by name')
+        ctx.eval("WamaPanels.place({left: {edge: 'bottom', height: 200}, tab: 'right'})")
+        self.assertEqual([[['bottom', '', '', False, True], ['bottom', 'back', '', True, False]], ''], self._frame(ctx))
+        self.assertEqual('200px', ctx.eval("sizes['--wama-left-height']"))
+        self.assertEqual('fas fa-table-columns', self._switch(ctx)['icon'], 'a tab does not count as folded')
+        ctx.eval("WamaPanels.sendAway('left', true)")
+        self.assertEqual([[['bottom', '', 'open', False, False], ['bottom', '', '', False, True]], ''], self._frame(ctx))
+        ctx.eval("WamaPanels.sendAway('left', false); setWidth(true)")
+        self.assertEqual([['left', ''], ['right', '']], [side[:2] for side in self._frame(ctx)[0]])
+        # Told only when a panel moved : showing the tab of a brick must not close the menu one just opened.
+        place = "WamaPanels.place({left: {edge: 'top', height: 200, front: '%s'}, inner: 'left'})"
+        ctx.eval('var told = 0; setTimeout = function () { told += 1; }; ' + place % '')
+        self.assertEqual(1, ctx.eval('told'))
+        ctx.eval(place % 'brick_palette')
+        self.assertEqual(1, ctx.eval('told'))
+        absent, _ = self._context(narrow=False, before=tab + "document.body.attrs['data-hides'] = 'header left';")
+        self.assertEqual(['right', '', '', False, True], self._frame(absent)[0][1], 'no carrier on this page : home')
+
+    def test_the_page_says_the_places_of_its_panels_before_the_first_paint(self):
+        """`_side_panels.html` writes for the boot script what `clean_layout` keeps — every shape of it."""
+        import json
+        from py_mini_racer import MiniRacer
+        for layout, said in (
+                ({'side_panels': {'left_panel': {'edge': 'right', 'inner': True}}}, {'left': 'right', 'inner': 'left'}),
+                ({'side_panels': {'right_panel': {'edge': 'left', 'inner': True, 'width': 300}}},
+                 {'right': 'left', 'inner': 'right'}),
+                ({'side_panels': {}, 'docked': {'left_panel': [['x', 'right_panel']]}}, {'tab': 'right', 'front': False}),
+                ({'side_panels': {'right_panel': {'front': 'left_panel'}}, 'docked': {'right_panel': [['left_panel']]}},
+                 {'tab': 'left', 'front': True}),
+                ({'side_panels': {}, 'docked': {'top': [['x']]}}, None), ({}, None)):
+            html = render_to_string('common/_side_panels.html', {'sides': layout.get('side_panels'),
+                                                                 'docked': layout.get('docked')})
+            script = html[html.index('<script>') + 8:html.index('</script>')] if '<script>' in html else ''
+            ctx = MiniRacer()
+            self.assertEqual(said, json.loads(ctx.eval(
+                f'var window = globalThis; {script}; JSON.stringify(window.WamaPanelEdges || null)')), layout)
 
     # ── Le bouton de l'en-tête (2026-10-27, Fabien : il remplace « Simplifié ») ──────────────
     def _switch(self, ctx):
@@ -303,6 +382,16 @@ class OneSourceForPanelRoomTest(SimpleTestCase):
                 if edge != own:
                     self.assertRegex(css, rf'body\[data-{side}-edge="{edge}"\]\s+'
                                           rf'\{{ --wama-{edge}-gutter: var\(--wama-{side}-room\); \}}')
+
+    def test_the_margin_of_an_edge_is_the_sum_of_the_panels_that_stand_there(self):
+        """2026-12-25 : as two pinned bricks do. A panel that is a tab, or in another window, takes none."""
+        css = _read(COMMON / 'css' / 'wama-panel-toggle.css')
+        for edge in ('left', 'right', 'top', 'bottom'):
+            self.assertRegex(css, rf'body\[data-left-edge="{edge}"\]\[data-right-edge="{edge}"\]\s+\{{ --wama-{edge}-gutter: '
+                                  r'calc\(var\(--wama-left-room\) \+ var\(--wama-right-room\)\); \}')
+        for side, other in (('left', 'right'), ('right', 'left')):
+            self.assertRegex(css, rf'body\[data-{side}-tab\], body\[data-{side}-window\] \{{ --wama-{side}-room: 0px; \}}')
+            self.assertRegex(css, rf'body\[data-panels-inner="{side}"\]\s+\{{ --wama-{side}-off: var\(--wama-{other}-room\); \}}')
 
     def test_the_central_area_and_the_header_read_the_gutters(self):
         css = _read(BASE / 'wama' / 'filemanager' / 'static' / 'filemanager' / 'css' / 'filemanager.css')

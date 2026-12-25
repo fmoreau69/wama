@@ -185,8 +185,10 @@
         function applyLevel() {
             var fixed = !may('resize') || (!!layout.frozen && !onFullGrid());
             zones.forEach(function (g) {
-                g.setStatic(fixed);
-                if (!fixed) g.enableMove(may('move') && onFullGrid());   // sur une colonne, rien ne se garderait
+                // Dans une autre fenêtre, ses poignées suivraient le pointeur de la page.
+                var still = fixed || (sideWindows && sideWindows.has(Layout.SIDE_ZONES[sideZone(g)]));
+                g.setStatic(still);
+                if (!still) g.enableMove(may('move') && onFullGrid());   // sur une colonne, rien ne se garderait
             });
             // Rien à tirer : la feuille retire aussi les frontières des briques composées.
             [page].concat(SIDES.map(function (zone) { return sideRoots[zone]; })).forEach(function (el) {
@@ -1280,6 +1282,31 @@
             closed: function () { syncShown(); pins.apply(); syncLayoutTools(); tellBricks(); },
             resized: function () { emit('resize'); },
         });
+        // Un VOLET aussi (2026-12-25) : l'élément entier, ses sections et ses onglets avec lui. Sa place dans la
+        // page est celle qu'il avait dans le document ; son bord, lui, est dans la disposition.
+        var sideWindows = Layout.windows({
+            elementOf: sideEl, labelOf: function (id) { return pins.covers[id].name; }, quietly: quietly,
+            docked: function () { return false; },
+            lift: function (id) { return { parent: sideEl(id).parentNode, next: sideEl(id).nextSibling }; },
+            bringBack: function (id, at) { at.parent.insertBefore(sideEl(id), at.next); },
+            opened: movedAway, closed: movedAway,
+            resized: function () { emit('resize'); },
+        });
+        /** Un volet est parti dans une autre fenêtre, ou en revient : la page prend sa place, ou la lui rend. */
+        function movedAway() {
+            Object.keys(pins.covers).forEach(function (id) { global.WamaPanels.sendAway(Layout.SIDE_PANELS[id], sideWindows.has(id)); });
+            applyLevel();
+            pins.apply();
+            tellBricks();
+        }
+        /** L'élément du volet `id` : retenu, pour le retrouver aussi parti dans une autre fenêtre. */
+        function sideEl(id) { return pins && pins.covers[id] ? pins.covers[id].el : global.WamaPanels ? global.WamaPanels.panelOf(Layout.SIDE_PANELS[id]) : null; }
+        /** La zone `g` est-elle là où l'on peut viser : ni dans une autre fenêtre, ni dans un volet qu'un onglet
+         *  couvre ? */
+        function inSight(g) {
+            var id = Layout.SIDE_ZONES[sideZone(g)];
+            return !id || !pins.covers[id] || pins.sideShown(id);
+        }
 
         // ── Les BORDS d'épinglage (cadre fixe, lignes, poignée, menu de l'épingle) : communs à tout
         // moteur depuis le 2026-12-15 (`WamaLayout.edges`). Ce moteur ne fournit que de quoi SORTIR
@@ -1295,7 +1322,8 @@
             },
             wide: function () { return onFullGrid(); },
             rowWidthOf: function (id) { return frames[id].def.rowWidth; },
-            labelOf: labelOf, shownOf: shownOf, openWindow: windows.open,
+            labelOf: labelOf, shownOf: shownOf,
+            openWindow: openWindowGesture, sideAway: sideWindows.has,
             titles: pageTitles, cellAt: cellTarget, placeOf: placeOf, superpose: tabbing.superpose,
             // IMBRIQUER (marche 4, 2026-12-21) : du côté visé d'une brique, de la page ou épinglée
             // (`target`, `side`) — dans un groupe d'onglets, en l'onglet montré (2026-12-22) ; sous le
@@ -1307,13 +1335,13 @@
             sections: pageSections, room: room, reaches: inPanel, view: seenArea, pinSide: pinSide, homeOf: homeOf, mineOf: mineOf, lets: lets, mayPin: mayPin,
             moveTo: moveTo,
             // Un VOLET reçoit des panneaux en onglets, dans son titre ; l'onglet qu'il montre est une lecture.
-            sideEl: function (id) { return global.WamaPanels ? global.WamaPanels.panelOf(Layout.SIDE_PANELS[id]) : null; },
-            fronted: function () { queueBands(); persistLayout(); emit('resize'); },
+            sideEl: sideEl,
+            fronted: function () { showSidePanels(); queueBands(); persistLayout(); emit('resize'); },
             showTab: function (ids) { return tabbing.show(ids); },
             seams: seamTargets, insert: insertAt,
             keyOf: panelOf,
             quietly: quietly,
-            pinned: function () { syncLayoutTools(); persistLayout(); },
+            pinned: function () { showSidePanels(); syncLayoutTools(); persistLayout(); },
             keep: function () { if (onFullGrid()) layout.slots = layoutNow(); persistLayout(); },
             reopen: reopen,
             resized: function () { emit('resize'); },
@@ -1798,7 +1826,7 @@
             var f = dockFrame.getBoundingClientRect(), found = null;
             zones.forEach(function (g) {
                 var r = g.el.getBoundingClientRect(), bottom = sideZone(g) ? panelBox(g).bottom : f.bottom;
-                if (found || !r.width || x < r.left || x > r.right || y < r.top || y > bottom) return;
+                if (found || !inSight(g) || !r.width || x < r.left || x > r.right || y < r.top || y > bottom) return;
                 var columns = g.getColumn(), cw = g.cellWidth(), ch = g.getCellHeight(true);
                 var w = Math.min(size.grid ? widthIn(size.w, size.grid, g) : size.w, columns), h = size.h;
                 var cx = Math.max(0, Math.min(columns - w, Math.floor((x - r.left) / cw)));
@@ -1838,7 +1866,7 @@
         function inPanel(x, y) {
             return SIDES.some(function (zone) {
                 var g = sides[zone], r = g.el.getBoundingClientRect(), seen = panelBox(g);
-                return !!r.width && x >= r.left && x <= r.right && y >= seen.top && y <= seen.bottom;
+                return inSight(g) && !!r.width && x >= r.left && x <= r.right && y >= seen.top && y <= seen.bottom;
             });
         }
         /** Ce qui se VOIT de la zone `g` d'un volet, `{top, bottom}` : ce qui la fait défiler — en colonne,
@@ -1856,7 +1884,7 @@
         function seenArea() {
             var f = dockFrame.getBoundingClientRect(), out = { top: f.top, bottom: f.bottom };
             SIDES.forEach(function (zone) {
-                if (isColumn(sides[zone])) return;
+                if (isColumn(sides[zone]) || !inSight(sides[zone])) return;
                 var side = panelBox(sides[zone]);
                 out = { top: Math.min(out.top, side.top), bottom: Math.max(out.bottom, side.bottom) };
             });
@@ -1874,7 +1902,7 @@
             var live = livePlaces(), skip = isPart(key) ? null : key, out = [];
             var width = own && isColumn(own.grid) ? FROM_PANEL_W : (own && own.w) || FROM_PANEL_W;
             var fixed = function (id) { return !lets(id, 'move') || !lets(id, 'resize'); };
-            zones.forEach(function (g) {
+            zones.filter(inSight).forEach(function (g) {
                 var places = {}, zone = zoneName(g);
                 Object.keys(live).forEach(function (id) { if (live[id].zone === zone) places[id] = live[id]; });
                 var r = g.el.getBoundingClientRect(), cw = g.cellWidth(), ch = g.getCellHeight(true);
@@ -2098,7 +2126,10 @@
             syncRemoved();
             sizedByHand = {};                    // chaque brique du volet suit de nouveau son contenu
             folds.clear();                       // repliée ou non : ce que la page en déclare
-            layout.side_panels = {};             // chaque volet, son bord et sa taille de la page
+            // Chaque volet, son bord et sa taille de la page, ni en onglet ni dans une autre fenêtre.
+            layout.side_panels = {};
+            Object.keys(Layout.SIDE_PANELS).forEach(function (id) { layout.docked = Docks.without(layout.docked, id); });
+            sideWindows.closeAll();
             turnPanels();
             showSidePanels();
             openRows = {};
@@ -2408,17 +2439,22 @@
         /** Les VOLETS au bord et à la taille de la disposition (`WamaPanels`). */
         function showSidePanels() {
             if (!global.WamaPanels) return;
+            var kept = layout.side_panels || {}, said = { inner: Layout.SIDE_PANELS[Layout.innerSidePanel(layout)] };
             Object.keys(Layout.SIDE_PANELS).forEach(function (id) {
-                global.WamaPanels.place(Layout.SIDE_PANELS[id], (layout.side_panels || {})[id]);
+                var at = Layout.sideHost(layout, id);
+                said[Layout.SIDE_PANELS[id]] = kept[id];
+                if (at) { said.tab = Layout.SIDE_PANELS[id]; said.front = (kept[at] || {}).front === id; }
             });
+            global.WamaPanels.place(said);
         }
-        /** ÉPINGLER le volet `id` à un autre bord (2026-12-24, marche 4.3) ; '' : le sien. Les sections d'un
+        /** ÉPINGLER le volet `id` (2026-12-24, marche 4.3) : à un bord ('' : le sien), à côté de l'autre volet, ou
+         *  en onglet de lui (2026-12-25, `WamaLayout.pinSidePanel`). Les sections d'un
          *  volet se rangent côte à côte quand il devient une bande, l'une sous l'autre quand il
          *  redevient une colonne. Rien en étroit, où chaque volet est à son bord. */
-        function pinSide(id, edge) {
+        function pinSide(id, edge, beside, before) {
             var context = global.WamaPanelsContext;
             if (!onFullGrid() || (context && context.narrow()) || (edge && !pins.allowed(edge))) return false;
-            if (!Layout.pinSidePanel(layout, id, edge)) return false;
+            if (sideWindows.has(id) || !Layout.pinSidePanel(layout, id, edge, beside, before)) return false;
             turnPanels();
             showSidePanels();
             pins.apply();
@@ -2472,8 +2508,9 @@
                 keep: function (side, px) {
                     if (!api.resize(side + '_panel', { w: px, h: px })) showSidePanels();
                 },
+                show: function (side) { api.showTab(side + '_panel'); },
             });
-            // Le TITRE d'un volet le déplace d'un bord à l'autre, et son épingle en ouvre le menu — au clavier
+            // Le TITRE d'un volet le déplace, et son épingle en ouvre le menu — au clavier
             // aussi : les gestes d'un panneau.
             Object.keys(Layout.SIDE_PANELS).forEach(function (id) {
                 var side = Layout.SIDE_PANELS[id], el = global.WamaPanels.panelOf(side);
@@ -2489,11 +2526,13 @@
                     start: function (ev) {
                         // Un de ses ONGLETS tire le panneau qu'il porte ; le sien, comme le vide du titre, le volet.
                         var tab = ev.target.closest('[data-side-tab]'), key = tab && tab.dataset.sideTab !== id ? tab.dataset.sideTab : '';
-                        if (!may('pin') || global.WamaPanels.isNarrow() || (!tab && ev.target.closest('button, a, input'))) return false;
-                        return key && !lets(key, 'move') ? false : { key: key };
+                        if (!may('pin') || global.WamaPanels.isNarrow() || sideWindows.has(id) || (!tab && ev.target.closest('button, a, input'))) return false;
+                        // (L'autre volet peut être un de ces onglets.)
+                        if (!key || Layout.SIDE_PANELS[key]) return { side: key || id };
+                        return lets(key, 'move') ? { key: key } : false;
                     },
                     move: function (ev, c) {
-                        if (!c.drag) c.drag = c.key ? pins.dragPanel(c.key) : pins.dragSide(id, pins.covers[id].name);
+                        if (!c.drag) c.drag = c.key ? pins.dragPanel(c.key) : pins.dragSide(c.side, pins.covers[c.side].name);
                         if (!c.key) document.body.classList.add('wama-panel-moving');
                         if (c.drag) c.drag.move(ev.clientX, ev.clientY);
                     },
@@ -2543,29 +2582,36 @@
         // Imbriquer, sortir, ranger, superposer et les onglets : les gestes communs à tout moteur.
         var arranging = Layout.arranging({ layout: layout, nesting: nesting, tabbing: tabbing, isShown: isShown,
                                            keyOf: keyOf, canArrange: canArrange,
-                                           folds: folds, refolded: refolded, mayFold: mayFold, showSide: pins.showSide });
+                                           folds: folds, refolded: refolded, mayFold: mayFold, showSide: pins.showSide, pin: pinGesture });
         /** Épingler le panneau de `id` au bord `edge` — à côté du panneau de `beside` quand on le
          *  donne (après lui, avant si `before`) ; `edge` vide : il revient dans la page. Une
          *  préférence de LECTURE : vaut aussi disposition figée (le menu de l'épingle le permet), pas
          *  sur une colonne. */
         function pinGesture(id, edge, beside, before) {
-            if (Layout.SIDE_PANELS[id]) return pinSide(id, edge);
+            var near = Layout.SIDE_PANELS[beside] ? beside : beside ? keyOf(beside) : undefined;
+            if (Layout.SIDE_PANELS[id]) return pinSide(id, edge, near, !!before);
             var key = keyOf(id);
             if (!key || windows.has(key) || !mayPin(key) || !keepsFrozen(key)) return false;
             if (edge && !pins.allowed(edge)) return false;
-            if (edge) pins.dock(key, edge, beside ? keyOf(beside) : undefined, !!before);
+            if (edge) pins.dock(key, edge, near, !!before);
             else pins.pin(Docks.without(layout.docked, key));
             return true;
         }
         /** Le panneau de `id` dans une AUTRE FENÊTRE — le menu de l'épingle, à ses conditions (pas sur
          *  une colonne) —, puis de retour. Vrai s'il est parti (le navigateur peut bloquer), revenu. */
         function openWindowGesture(id) {
+            if (Layout.SIDE_PANELS[id]) {
+                if (!pins.covers[id] || sideWindows.has(id) || !onFullGrid() || global.WamaPanels.isNarrow() || !may('openWindow')) return false;
+                sideWindows.open(id);
+                return sideWindows.has(id);
+            }
             var key = keyOf(id);
             if (!key || windows.has(key) || !onFullGrid() || !shownOf(key) || !mayPin(key) || !keepsFrozen(key)) return false;
             windows.open(key);
             return windows.has(key);
         }
         function closeWindowGesture(id) {
+            if (sideWindows.has(id)) { sideWindows.close(id); return true; }
             var key = keyOf(id);
             if (!key || !windows.has(key)) return false;
             windows.close(key);
@@ -2613,7 +2659,7 @@
             return {
                 engine: 'grid', frozen: !!layout.frozen, zones: found,
                 edges: Layout.edgeNodes(layout.docked, leafOf, keep), sides: Layout.sideNodes(layout.docked, leafOf, keep),
-                away: windows.keys(),
+                away: windows.keys().concat(sideWindows.keys()),
             };
         }
 

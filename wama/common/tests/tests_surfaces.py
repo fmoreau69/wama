@@ -837,7 +837,9 @@ class SurfaceLayoutTest(TestCase):
         `WAMA_VOLETS §3-ter`, step 4.3) : a width in px, kept with the layout of the page, served
         BEFORE the first paint, said among the changes ; alone, it asks no grid. Since 2026-12-24 the
         EDGE of the page where each one is, and its height once it lies along the top or the bottom :
-        one panel per edge, and the right one lying down is a grid like the centre's."""
+        the right one lying down is a grid like the centre's. Since 2026-12-25 (Fabien : a side panel « doit
+        avoir les comportements des briques UI ») the two stand SIDE BY SIDE at one edge — `inner` says which
+        one is on the centre's side — or one is a TAB of the other ; two at one edge were refused before."""
         from wama.common.surfaces import (GRID_COLUMNS, SIDE_PANEL_HEIGHTS, SIDE_PANEL_WIDTHS, SIDE_PANELS,
                                           clean_layout, surface)
         from wama.common.utils.volet import is_arranged, layout_changes
@@ -867,9 +869,36 @@ class SurfaceLayoutTest(TestCase):
         self.assertNotIn('--wama-right-width', self.client.get(self.base).content.decode())
         low, high = SIDE_PANEL_HEIGHTS
         for bad in ({'right_panel': {'height': low - 1}}, {'right_panel': {'height': high + 1}},
-                    {'right_panel': {'edge': 'middle'}}, {'right_panel': {'edge': 'left'}},
-                    {'right_panel': {'edge': 'top'}, 'left_panel': {'edge': 'top'}}):
+                    {'right_panel': {'edge': 'middle'}}, {'right_panel': {'edge': 'left', 'inner': 'yes'}}):
             self.assertEqual(400, self._post({'slots': None, 'side_panels': bad}).status_code, bad)
+        kept = lambda **said: {k: v for k, v in clean_layout(found, {'frozen': True, **said}).items()   # noqa: E731
+                               if k in ('side_panels', 'docked')}
+        # One form : exactly one of the two says it is the inner one, none when they are apart.
+        self.assertEqual({'right_panel': {'edge': 'left'}, 'left_panel': {'inner': True}},
+                         kept(side_panels={'right_panel': {'edge': 'left'}})['side_panels'])
+        self.assertEqual({'right_panel': {'edge': 'top', 'inner': True}, 'left_panel': {'edge': 'top'}},
+                         kept(side_panels={'right_panel': {'edge': 'top', 'inner': True},
+                                           'left_panel': {'edge': 'top'}})['side_panels'])
+        self.assertEqual({'left_panel': {'width': 300}},
+                         kept(side_panels={'left_panel': {'width': 300, 'inner': True}})['side_panels'])
+        # A TAB of the other : no edge of its own, its own tabs follow it in the one row, and the host may
+        # show it ; a loop is refused, itself or a real edge under its name is not an edge.
+        tabbed = kept(docked={'right_panel': [['left_panel']], 'left_panel': [['image']]},
+                      side_panels={'left_panel': {'edge': 'top', 'width': 300, 'inner': True},
+                                   'right_panel': {'edge': 'bottom', 'front': 'left_panel'}})
+        self.assertEqual({'docked': {'right_panel': [['left_panel', 'image']]},
+                          'side_panels': {'left_panel': {'width': 300},
+                                          'right_panel': {'edge': 'bottom', 'front': 'left_panel'}}}, tabbed)
+        self.assertEqual({'docked': {}, 'side_panels': {}},
+                         kept(docked={'right_panel': [['right_panel']], 'top': [['left_panel']]},
+                              side_panels={'right_panel': {'front': 'left_panel'}}), 'not its tab : itself')
+        self.assertEqual(400, self._post({'slots': None, 'docked': {'left_panel': [['right_panel']],
+                                                                    'right_panel': [['left_panel']]}}).status_code)
+        # …and the sections of a tab have the columns of the panel that carries it.
+        self.assertEqual(200, self._post({'slots': {'image': {'x': 24, 'y': 0, 'w': 24, 'h': 8, 'zone': 'panel'}},
+                                          'columns': GRID_COLUMNS, 'row_height': 11.5, 'frozen': True,
+                                          'docked': {'left_panel': [['right_panel']]},
+                                          'side_panels': {'left_panel': {'edge': 'top'}}}).status_code)
         at_home = self._post({'slots': None, 'frozen': True, 'side_panels': {'right_panel': {'edge': 'right'}}})
         self.assertEqual({}, at_home.json()['layout']['side_panels'], 'its own edge is not a choice')
         swapped = {'left_panel': {'edge': 'right'}, 'right_panel': {'edge': 'left'}}
@@ -1115,7 +1144,8 @@ class SurfaceLayoutTest(TestCase):
                      "if (side && !fitsBeside(s, lv, side, whole.width)) side = '';",
                      "return { kind: 'nest', other: s.key, target: target, side: side || 'bottom', page: !s.docked,"):
             self.assertIn(rule, inside)
-        self.assertIn('dropping.sections = host.sections ? host.sections(key) : [];', common)
+        # What is not on screen (behind the other tab of a side panel, in another window) offers nothing.
+        self.assertIn('dropping.sections = (host.sections ? host.sections(key) : []).filter(function (s) { return !s.el || inSight(s.el); });', common)
         self.assertIn('s.levels = s.el ? nestLevels(s.el, s.rect, dropping.sections) : {};', common)
         # the old word for a nest is gone ; the centre is no longer a no-op
         for gone in ("kind: 'stack'", 'Empiler', "kind: 'none'"):
@@ -1612,8 +1642,9 @@ class SurfaceLayoutTest(TestCase):
 
     def test_the_layout_freezes_both_zones_and_the_actions_offer_it(self):
         engine = _js(LAYOUT_JS)
-        self.assertIn('g.setStatic(fixed);', engine)
-        self.assertIn("if (!fixed) g.enableMove(may('move') && onFullGrid());", engine, 'frozen, or on one column, it does not move')
+        self.assertIn("var still = fixed || (sideWindows && sideWindows.has(Layout.SIDE_ZONES[sideZone(g)]));", engine)
+        self.assertIn('g.setStatic(still);', engine)
+        self.assertIn("if (!still) g.enableMove(may('move') && onFullGrid());", engine, 'frozen, or on one column, it does not move')
         self.assertIn("page.classList.toggle('is-frozen'", engine)
         self.assertIn("sideRoots[zone].classList.toggle('is-frozen', on)", engine)
         self.assertIn('if (resetting || building || !onFullGrid()) return;', engine)
@@ -2345,12 +2376,14 @@ class LayoutInterfaceTest(SimpleTestCase):
                                     f".map(function (a) {{ return [{L}.sizeSidePanel(layout, a[0], a[1]),"
                                     " (layout.side_panels.right_panel || {}).width || null]; }); })()"))
         # PINNED to another edge (2026-12-24) : a height there, the width kept for the day it stands
-        # again ; the one already at that edge takes the edge left ; its own edge is not written.
+        # again ; its own edge is not written. The other one already there (2026-12-25 — they swapped until
+        # then) stays, the newcomer stands on the centre's side ; it goes, nothing is said of it any more.
         self.assertEqual(
             [[True, {'right_panel': {'width': 480, 'edge': 'bottom'}}],
              [True, {'right_panel': {'width': 480, 'height': 120, 'edge': 'bottom'}}],
              [False, {'right_panel': {'width': 480, 'height': 120, 'edge': 'bottom'}}],
-             [True, {'right_panel': {'width': 480, 'height': 120, 'edge': 'left'}, 'left_panel': {'edge': 'bottom'}}],
+             [True, {'right_panel': {'width': 480, 'height': 120, 'edge': 'bottom'},
+                     'left_panel': {'edge': 'bottom', 'inner': True}}],
              [True, {'right_panel': {'width': 480, 'height': 120, 'edge': 'bottom'}}],
              [False, {'right_panel': {'width': 480, 'height': 120, 'edge': 'bottom'}}],
              [False, {'right_panel': {'width': 480, 'height': 120, 'edge': 'bottom'}}]],
@@ -2361,6 +2394,56 @@ class LayoutInterfaceTest(SimpleTestCase):
                                f".map(function (a) {{ var ok = {L}[a[0] + 'SidePanel'](layout, a[1], a[2]);"
                                " return [ok, JSON.parse(JSON.stringify(layout.side_panels))]; }); })()"))
         self.assertFalse(self._call(engine, f"{L}.pinSidePanel({{frozen: true}}, 'left_panel', 'top')"))
+        # The places of the two, gesture after gesture : `[changed, inner, edges, tabs of each, fronts]`. What
+        # the server keeps of each one is what the page wrote — the two ends say the same thing.
+        from wama.common.surfaces import (SIDE_PANELS, clean_layout, inner_side_panel, panel_columns,
+                                          side_panel_edge, side_panel_host, surface)
+        places = self._call(engine, "(function () { var layout = {docked: {left_panel: [['image']]}, side_panels: {}};"
+                                    " return [['right_panel', 'left'], ['right_panel', 'left'],"
+                                    " ['right_panel', 'left', 'left_panel', true], ['right_panel', 'left', 'left_panel'],"
+                                    " ['right_panel', 'top'], ['left_panel', 'top', 'right_panel', true],"
+                                    " ['left_panel', 'right_panel'], ['right_panel', 'left_panel'], ['left_panel', 'left_panel'],"
+                                    " ['left_panel', 'right_panel', 'image'], ['right_panel', 'bottom'], ['left_panel', 'bottom'],"
+                                    " ['right_panel', 'left_panel', 'image', true], ['right_panel', '']]"
+                                    f".map(function (a) {{ var ok = {L}.pinSidePanel(layout, a[0], a[1], a[2], a[3]);"
+                                    f" return [ok, {L}.innerSidePanel(layout), JSON.parse(JSON.stringify(layout))]; }}); }})()")
+        found, seen = surface('anonymizer', 'review'), []
+        for ok, inner, layout in places:
+            clean = clean_layout(found, {'frozen': True, **layout})
+            self.assertEqual((layout['docked'], layout['side_panels']), (clean['docked'], clean['side_panels']))
+            self.assertEqual(inner, inner_side_panel(clean['side_panels'], clean['docked']))
+            for panel in SIDE_PANELS:
+                self.assertEqual(self._call(engine, f"[{L}.sidePanelEdge({json.dumps(layout)}, '{panel}'),"
+                                                    f" {L}.sideHost({json.dumps(layout)}, '{panel}')]"),
+                                 [side_panel_edge(clean['side_panels'], panel, clean['docked']),
+                                  side_panel_host(clean['docked'], panel)])
+            for zone in SIDE_ZONES:
+                self.assertEqual(self._call(engine, f"{L}.panelColumns({json.dumps(layout)}, 48, '{zone}')"),
+                                 panel_columns(clean['side_panels'], zone, clean['docked']))
+            seen.append((ok, inner[:-6], *(side_panel_edge(clean['side_panels'], p, clean['docked']) for p in SIDE_PANELS),
+                         {k: v[0] for k, v in clean['docked'].items()},
+                         {p: v['front'] for p, v in clean['side_panels'].items() if 'front' in v}))
+        own, both = {'left_panel': ['image']}, {'right_panel': ['left_panel', 'image']}
+        turned = {'right_panel': ['image', 'left_panel']}
+        shown = {'right_panel': 'left_panel'}
+        self.assertEqual([
+            (True, 'right', 'left', 'left', own, {}),          # the newcomer, on the centre's side
+            (False, 'right', 'left', 'left', own, {}),         # already there : stays
+            (True, 'left', 'left', 'left', own, {}),           # just BEFORE the other on screen : the border
+            (True, 'right', 'left', 'left', own, {}),          # just AFTER it : the centre's side
+            (True, '', 'left', 'top', own, {}),                # alone at an edge : no inner one
+            (True, 'right', 'top', 'top', own, {}),            # above the other
+            (True, '', 'top', 'top', both, shown),             # a TAB of the other, its own tabs following
+            (False, '', 'top', 'top', both, shown),            # …which does not become a tab of its tab
+            (False, '', 'top', 'top', both, shown),
+            (True, '', 'top', 'top', turned, shown),           # beside another tab
+            (True, '', 'bottom', 'bottom', turned, shown),     # the panel that carries it moves with it
+            (True, 'left', 'bottom', 'bottom', {'right_panel': ['image']}, {}),   # out of the tabs, beside it
+            (True, '', 'bottom', 'bottom', {'left_panel': ['right_panel', 'image']}, {'left_panel': 'right_panel'}),
+            (True, '', 'bottom', 'right', {'left_panel': ['image']}, {}),         # home
+        ], seen)
+        self.assertFalse(self._call(engine, f"{L}.sizeSidePanel({{docked: {{left_panel: [['right_panel']]}}}},"
+                                            " 'right_panel', {w: 300})"), 'a tab has the size of its panel')
         # Lying down, the sections go side by side in their order, in equal shares ; standing again, one
         # under the other in reading order, their heights kept, nothing overlapping.
         self.assertEqual([1, 48], self._call(engine, f"[{L}.panelColumns({{}}), "
@@ -3056,7 +3139,7 @@ class LayoutInterfaceTest(SimpleTestCase):
         # In every ZONE of the page, the panel included (Fabien, 2026-12-23) — a page without a centre
         # grid has its panel alone, whose palette once threw on a null `grid` (`check_panel_layout`).
         self.assertIn("if (!onFullGrid()) return [];", layout)
-        self.assertIn("zones.forEach(function (g) {\n                var places = {}, zone = zoneName(g);", layout)
+        self.assertIn("zones.filter(inSight).forEach(function (g) {\n                var places = {}, zone = zoneName(g);", layout)
         self.assertIn("reaches: inPanel,", layout)
         self.assertIn("onGesture(g, 'resizestop', function () { emit('resize'); });", layout)
 

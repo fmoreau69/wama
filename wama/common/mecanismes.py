@@ -4272,7 +4272,9 @@ MECHANISMS = (
               "conteneur) ; mesuré chaque nuit par `common.layout.tablet`. LA LARGEUR (2026-12-23) : "
               "disposition déverrouillée, la frontière se TIRE (ou ← →), la largeur est gardée avec la "
               "disposition de la page (`follow`, `surfaces.SIDE_PANELS`) et posée avant le premier "
-              "rendu (`_side_panels.html`)",
+              "rendu (`_side_panels.html`). LA PLACE (`place`, 2026-12-25) : un volet se range comme une "
+              "brique épinglée — à tout bord, contre l'autre volet (`inner`), en onglet de l'autre, dans une "
+              "autre fenêtre (`sendAway`)",
               'wama/common/static/common/js/wama-panel-toggle.js', 'docs/construction/ui/WAMA_VOLETS.md',
               annexes=('wama/common/static/common/css/wama-panel-toggle.css',
                        'wama/common/services/ui_smoke_layout.py'),

@@ -3993,15 +3993,15 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
         sections du volet droit s'y rangent CÔTE À CÔTE et s'y retaillent, comme au centre ; sa frontière
         règle sa HAUTEUR (120 px au moins, 40 % de la fenêtre au plus, 240 px laissés au centre) ; replié,
         il se réduit à une bande de 28 px couchée ;
-      - **un seul volet par bord** (choix fait ici, à confirmer par l'usage) : posé sur le bord de
-        l'autre, ils ÉCHANGENT leurs places, et la pastille l'annonce ;
+      - ~~un seul volet par bord : posé sur le bord de l'autre, ils échangent leurs places~~ — un choix fait
+        ici, retiré le 2026-12-25 (`R328`) : « Les volets sont des briques comme les autres », plus bas ;
       - **les sections que la page masque** (l'aperçu, les infos, tant qu'aucune card n'est choisie) ne
         prennent pas de part de la bande ; celle qui se montre prend la sienne à son rang, et la rend en
         se retirant (`WamaLayout.joinRow`, `leaveRow`) — au colonne près : les parts arrondies dérivaient
         d'un cran à chaque card regardée, la rangée se souvient désormais de ce qu'elle était
         (`rowMemory`, trouvé par la série des 32 pages) ; de retour en colonne, l'ordre d'avant ;
       - **gardé avec la disposition** : `side_panels: {left_panel|right_panel: {width, height, edge}}`
-        (`surfaces.SIDE_PANEL_EDGES`, un par bord, refus 400 sinon) ; posé avant le premier rendu
+        (`surfaces.SIDE_PANEL_EDGES`) ; posé avant le premier rendu
         (`WamaPanelsContext.edges`), donc sans saut ; dit dans « Mes agencements » ;
       - **`pin` au contrat**, avec un volet pour objet : l'assistant l'a donc aussi
         (`arrange_page_brick`, `get_page_bricks` → `side_panels[].edge`) ;
@@ -4132,11 +4132,9 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
 - ⏳ **QUESTIONS OUVERTES, à reprendre avec Fabien à la FIN du chantier** (2026-12-24 : *« On reviendra sur
   toutes les questions à la fin du chantier. On les note bien. C'est à tester à l'usage. »*). Rien ne se
   construit dessus d'ici là :
-  1. **un seul volet par bord** : épingler un volet là où est l'autre les échange (4.4 c). Fabien, 2026-12-25 :
-     « peux-tu expliciter ? » — expliqué ce jour-là. Sa réponse, le même jour : *« je ne comprends pas, ce sont des
-     briques UI comme les autres qui doivent avoir les comportements des briques UI. Pourquoi c'est différent ? »*
-     — la règle vient d'un choix fait ici (4.3), pas d'une décision de Fabien. L'écart et l'alignement proposé lui
-     sont dits ; son GO est attendu avant de construire ;
+  1. ✅ **un seul volet par bord** : tranchée le 2026-12-25 et livrée dans la foulée. Fabien : *« je ne comprends pas,
+     ce sont des briques UI comme les autres qui doivent avoir les comportements des briques UI. Pourquoi c'est
+     différent ? »*, puis son GO — « Les volets sont des briques comme les autres », plus bas ;
   2. **la taille et le bord d'un volet sont gardés par page ET par compte** (4.3), pas une fois pour toutes
      (Fabien, 2026-12-25 : « je ne suis pas sûr encore ») ;
   3. ✅ **la forme de la palette rangée** : tranchée le 2026-12-25, la proposition ci-dessous acceptée et livrée le
@@ -4180,6 +4178,32 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     contre-épreuves rouges), `Docks.put` et `homeDocks` sous V8 (`tests_surfaces`) ; au navigateur
     `_side_tab_gestures` (`common.panel_layout` 33/33 ; contre-épreuves : l'attente neutralisée, l'onglet qui ne passe
     plus devant → rouges) et `_windowed_palette_gestures` (`common.surface_palette` 25/25).
+- ✅ **LES VOLETS SONT DES BRIQUES COMME LES AUTRES** (2026-12-25, GO de Fabien) — ils se placent par les gestes d'une
+  brique épinglée, au lieu d'échanger leurs places :
+    - **au même bord, l'un CONTRE l'autre** : lâché sur la moitié du volet visé, avant ou après lui (« À côté de
+      « Explorateur » ») ; tiré au bord déjà pris, du côté du centre. Le centre commence à la somme des deux ; chacun
+      garde sa frontière, qui se tire et se replie sans toucher l'autre — il glisse avec elle ;
+    - **en ONGLET l'un de l'autre, dans les deux sens** : lâché sur le titre, il rejoint la barre d'onglets, où l'on
+      passe de l'un à l'autre (et à la palette). Tiré par son onglet, il en ressort. Ce qui rouvre un volet (un bouton,
+      l'assistant) met son onglet devant ;
+    - **dans une AUTRE FENÊTRE**, par le menu de l'épingle : ses sections et ses onglets avec lui ; la page reprend la
+      place, « Remettre dans la page » le rend à son bord ;
+    - **ce qu'un volet ne montre pas n'offre rien** : derrière l'autre onglet ou dans une autre fenêtre, ses sections ne
+      se visent pas (`inSight`) ; l'onglet où l'on s'attarde s'ouvre d'abord ;
+    - **mêmes voies que partout** : le glisser, le menu, le clavier, l'assistant (`pin`, avec `target` et `index: 0`
+      pour « avant » ; `superpose` ; il ne peut pas ouvrir de fenêtre, il faut un navigateur) ;
+    - **ce qui est gardé**, dans les mots déjà là : `side_panels.<volet>.edge`, `inner` (celui des deux qui est du côté
+      du centre), et `docked` sous le nom du volet qui le porte. Posé avant le premier rendu (`data-panels-inner`,
+      `data-left-tab`…), donc sans saut ; la fenêtre ouverte n'est pas gardée, comme pour une brique.
+    **Deux exceptions gardées**, dites à Fabien avant son GO : un volet se REPLIE et ne se retire pas de la page ; sous
+    992 px, chacun est à son propre bord et un seul s'ouvre à la fois. Aucune brique ne FLOTTE aujourd'hui hors la
+    palette (décision du 2026-12-01) : un volet non plus.
+    Gardes : `tests_surfaces` (moteur commun sous V8), `tests_panel_toggle` (place posée, marges, bascule),
+    `tests_volet.test_the_assistant_arranges_any_page_by_the_gestures_of_the_page` ; au navigateur, sur toute page qui a
+    ses deux volets, `_side_edge_gestures` et `_side_places_gestures` (scénarios `<page>.layout` : describer et
+    transcriber 77/77, model manager et Studio 66/66). Neuf contre-épreuves rouges, dont deux au navigateur. Trouvé
+    en route : la pose des volets annonçait un `resize` même quand aucun ne bougeait, ce qui fermait le menu qu'on
+    venait d'ouvrir (`common.surface_palette`) ; `WamaPanels.place` n'annonce plus que ce qui a changé.
 - ✅ **LES QUATRE NIVEAUX DE MANIPULATION** (2026-12-24, décision de Fabien : *« Différents niveaux de
   manipulation des briques UI », « pas seulement tout ou rien »*) — le premier usage du seul verrou à options
   (décision 5 du 2026-12-21) :

@@ -4825,7 +4825,7 @@ def _side_edge_gestures(page, verdict):
     """Un VOLET s'épingle à tout bord (2026-12-24, `WAMA_VOLETS §3-ter`, marche 4.3) : tiré par son titre en
     bas, il devient une bande ; ses sections se rangent côte à côte et se retaillent comme au centre, qui
     reprend la largeur laissée ; sa hauteur se règle, un clic le replie à une bande qui le nomme ;
-    l'autre volet tiré au même bord échange avec lui ; le menu de l'épingle le mène à chaque bord, où
+    l'autre volet tiré au même bord s'y range contre lui (2026-12-25) ; le menu de l'épingle le mène à chaque bord, où
     rien ne se recouvre ; rechargée, la page s'ouvre ainsi ; « Par défaut » la rend."""
     look = lambda: page.evaluate(_SIDE_EDGES_JS)                                            # noqa: E731
     lay = lambda: page.evaluate(_PAGE_LAYOUT_JS)                                            # noqa: E731
@@ -4892,8 +4892,9 @@ def _side_edge_gestures(page, verdict):
             and again == tall, f"replié d'un clic à sa bande, couchée, puis rouvert ({box['height']} px → {again})")
     shown = _move_side(page, 'left', 'bottom')
     now = look()
-    verdict('échangent' in shown['chip'] and now['edges'] == {'left': 'bottom', 'right': 'left'} and not now['over'],
-            f"l'autre volet tiré au même bord : ils échangent (« {shown['chip']} » → {now['edges']}, {now['over']})")
+    verdict('à côté de' in shown['chip'] and now['edges'] == {'left': 'bottom', 'right': 'bottom'} and not now['over']
+            and now['at']['left'][3] == now['at']['right'][1] and now['at']['centre'][3] <= now['at']['left'][1] + 1,
+            f"l'autre volet tiré au même bord : contre lui, du côté du centre (« {shown['chip']} » → {now['at']}, {now['over']})")
     seen = {}
     for side, target in (('left', 'top'), ('right', 'top'), ('left', 'right'), ('right', 'right'), ('right', 'bottom')):
         page.locator(f"#{'filemanager-sidebar' if side == 'left' else 'wama-right-panel'} .wama-panel-pin").click()
@@ -4937,6 +4938,202 @@ def _side_edge_gestures(page, verdict):
     now, back = look(), lay()
     verdict(now['at'] == first['at'] and back['said'] == was['said'] and not kept(),
             f"« Par défaut » rend les volets à leur bord ({now['at']}, {back['said']})")
+
+
+#: Les deux volets l'un par rapport à l'autre : leur nom, la place de chacun, leurs onglets et celui qu'on voit, ce
+#: que touche le milieu de chacun, celui qui est dans une autre fenêtre, les entrées de l'agencement gardé.
+_SIDE_PAIR_JS = """() => {
+    const ids = {left: 'filemanager-sidebar', right: 'wama-right-panel'}, out = {name: {}, tabs: {}, open: {}, seen: {}, border: {}};
+    for (const [side, id] of Object.entries(ids)) {
+        const el = document.getElementById(id), head = el && el.querySelector('[data-wama-panel-head]'), bar = head && head.querySelector('.wama-side-tabs');
+        if (!head) continue;
+        out.name[side] = head.querySelector('h5').textContent.trim();
+        out.tabs[side] = [...bar.children].map(t => t.dataset.sideTab);
+        out.open[side] = (bar.querySelector('.is-active') || {dataset: {}}).dataset.sideTab || '';
+        const r = el.getBoundingClientRect(), hit = el.ownerDocument === document
+            && document.elementFromPoint((r.left + r.right) / 2, Math.min(r.bottom, innerHeight) - 30);
+        out.seen[side] = !!(hit && el.contains(hit) && !hit.closest('.wama-side-region'));
+        const edge = document.querySelector('.wama-panel-edge[data-side="' + side + '"]');
+        out.border[side] = !!edge && !edge.hidden && edge.offsetWidth > 0;
+    }
+    const kept = window.WamaLayout.page().kept().layout;
+    return Object.assign(out, {away: window.WamaLayout.page().describe().away, docked: kept.docked, sides: kept.side_panels}); }"""
+
+
+def _side_places_gestures(page, verdict):
+    """Les VOLETS se placent comme les autres briques (2026-12-25, GO de Fabien : ils « doivent avoir les
+    comportements des briques UI ») : au même bord, l'un contre l'autre, dans l'ordre que dit la moitié visée ;
+    chacun sa frontière, repliée ou tirée sans toucher l'autre ; en onglet l'un de l'autre, dans les deux sens, où
+    un clic, un glisser qui s'attarde et le menu mènent ; dans une autre fenêtre, d'où il revient à sa place ;
+    rechargée, la page s'ouvre ainsi avant même que ses scripts tournent. Il se replie, il ne se retire pas."""
+    look, pair = (lambda: page.evaluate(_SIDE_EDGES_JS)), (lambda: page.evaluate(_SIDE_PAIR_JS))
+    lay = lambda: page.evaluate(_PAGE_LAYOUT_JS)                                            # noqa: E731
+    L, R, IDS = 'left_panel', 'right_panel', {'left': 'filemanager-sidebar', 'right': 'wama-right-panel'}
+    first, was = look(), lay()
+    if not (first['at']['right'] and first['at']['left']):
+        return
+    name = pair()['name']
+
+    def settle():
+        _panels_at_rest(page)
+        page.evaluate(_AT_REST_JS)
+        return look(), pair()
+
+    def drag(side, to, grip=None):
+        """Le volet `side` tiré par son titre (ou par `grip`) jusqu'au point `to` ; ce que dit la pastille."""
+        head = page.locator(grip or f'#{IDS[side]} [data-wama-panel-head]').first.bounding_box()
+        page.mouse.move(head['x'] + min(head['width'] / 2, 60), head['y'] + head['height'] / 2)
+        page.mouse.down()
+        page.mouse.move(*to, steps=10)
+        page.wait_for_timeout(120)
+        shown = page.evaluate(_DROP_SHOWN_JS)
+        page.mouse.up()
+        return shown, *settle()
+
+    def menu(side, text):
+        page.locator(f'#{IDS[side]} .wama-panel-pin').click()
+        return page.locator('.wama-card-menu button.wama-cm-item').filter(has_text=text).first
+
+    on_title = lambda side: (lambda b: (b['x'] + b['width'] / 2, b['y'] + b['height'] / 2))(  # noqa: E731
+        page.locator(f'#{IDS[side]} [data-wama-panel-head] h5').bounding_box())
+
+    # ── CÔTE À CÔTE : la moitié de l'autre volet qui est du côté du centre, puis l'autre moitié.
+    box = first['at']['left']
+    shown, now, two = drag('right', (box[2] - 30, (box[1] + box[3]) / 2))
+    a, b = now['at']['left'], now['at']['right']
+    verdict(f"À côté de « {name['left']} »" in shown['chip'] and now['edges'] == {'left': 'left', 'right': 'left'} and not now['over']
+            and a[0] == 0 and b[0] == a[2] and now['at']['centre'][0] == b[2] and now['at']['centre'][2] == now['view'][0]
+            and two['border'] == {'left': True, 'right': True} and lay()['bricks'] == was['bricks'],
+            f"le volet droit lâché sur la moitié intérieure du gauche se range contre lui (« {shown['chip']} » → {now['at']}, {two})")
+    pill = page.evaluate(_SIDE_PANELS_JS)['panels']['left']
+    page.mouse.move(pill['x'], pill['y'])
+    page.mouse.down()
+    page.mouse.move(pill['x'] + 50, pill['y'], steps=6)
+    page.mouse.up()
+    wide = settle()[0]['at']
+    pill = page.evaluate(_SIDE_PANELS_JS)['panels']['left']
+    page.mouse.click(pill['x'], pill['y'])
+    shut = settle()[0]
+    pill = page.evaluate(_SIDE_PANELS_JS)['panels']['left']
+    page.mouse.click(pill['x'], pill['y'])
+    again = settle()[0]['at']
+    verdict(wide['left'][2] == a[2] + 50 and wide['right'][2] - wide['right'][0] == b[2] - b[0] == shut['at']['right'][2] - shut['at']['right'][0]
+            and wide['right'][0] == wide['left'][2] and shut['at']['right'][0] < 60 and shut['at']['centre'][0] == shut['at']['right'][2]
+            and again == wide, f"la frontière de l'un ne touche pas l'autre, qui glisse avec lui ({wide} → {shut['at']} → {again})")
+    shown, now, two = drag('left', (wide['right'][2] - 30, (box[1] + box[3]) / 2))
+    a, b = now['at']['left'], now['at']['right']
+    verdict(f"À côté de « {name['right']} »" in shown['chip'] and b[0] == 0 and a[0] == b[2] and not now['over'] and two['sides'][L].get('inner'),
+            f"l'autre moitié les met dans l'autre ordre (« {shown['chip']} » → {now['at']}, {two['sides']})")
+    shown, now, two = drag('left', (30, (box[1] + box[3]) / 2))
+    a, b = now['at']['left'], now['at']['right']
+    verdict(f"À côté de « {name['right']} »" in shown['chip'] and a[0] == 0 and b[0] == a[2] and not now['over'],
+            f"la moitié du côté de la fenêtre le met avant (« {shown['chip']} » → {now['at']}, {two['sides']})")
+    drag('left', (b[2] - 30, (box[1] + box[3]) / 2))
+    page.locator(f'#{IDS["left"]} .wama-panel-pin').click()
+    entries = page.evaluate("() => [...document.querySelectorAll('.wama-card-menu button.wama-cm-item')].map(b => [b.textContent.trim(), b.disabled])")
+    page.keyboard.press('Escape')
+    verdict(len(entries) == 7 and [text for text, off in entries if off] == ['À gauche — une colonne fixe', f"À côté de « {name['right']} »"]
+            and not any('dans la page' in text.lower() for text, _ in entries),
+            f"le menu de son épingle : quatre bords, l'autre volet, une autre fenêtre, à côté ({entries})")
+
+    def reopened(what):
+        """Rechargée, la page est ainsi avant ses scripts, puis après."""
+        _saved(page)
+        before = look()['at'], pair()
+        page.reload(wait_until='commit', timeout=45000)
+        page.wait_for_selector('#wama-right-panel', state='attached', timeout=45000)
+        page.wait_for_function("() => document.readyState !== 'loading'", timeout=45000)
+        early = page.evaluate("() => ['left', 'right'].map(s => document.body.getAttribute('data-' + s + '-edge')"
+                              " + '/' + (document.body.getAttribute('data-' + s + '-tab') || '')).concat(document.body.dataset.panelsInner || '')")
+        page.wait_for_function('() => !!(window.WamaLayout && window.WamaLayout.page())', timeout=30000)
+        page.evaluate(_SECTIONS_SETTLED_JS)
+        _avatar_here(page)
+        now, two = settle()
+        same = [now['at'][k] == before[0][k] for k in ('left', 'right', 'centre')], two['open'] == before[1]['open'], two['docked'] == before[1]['docked']
+        verdict(all(same[0]) and all(same[1:]), f"rechargée, {what} ({early}, {same}, {now['at']})")
+        return early
+
+    early = reopened('les deux volets côte à côte')
+    verdict(early == ['left/', 'left/', 'left'], f"dits avant la première image ({early})")
+
+    # ── EN ONGLET de l'autre, dans les deux sens.
+    shown, now, two = drag('left', on_title('right'))
+    inside = now['at']['left'], now['at']['right']
+    verdict(f"Superposer à « {name['right']} »" in shown['chip'] and shown['line'] and two['tabs']['right'][:2] == [R, L] and two['open']['right'] == L
+            and two['seen'] == {'left': True, 'right': False} and inside[0][0] == inside[1][0] and inside[0][2] == inside[1][2]
+            and inside[0][3] == inside[1][3] and now['at']['centre'][0] == inside[1][2] and two['border'] == {'left': False, 'right': True},
+            f"le volet gauche lâché sur le titre du droit en devient un onglet, ouvert, à sa place (« {shown['chip']} » → {now['at']}, {two})")
+    tab = lambda key: f'#{IDS["right"]} [data-side-tab="{key}"]'                              # noqa: E731
+    page.click(tab(R))
+    back = settle()[1]
+    page.click(tab(L))
+    on = settle()[1]
+    pill = page.evaluate(_SIDE_PANELS_JS)['panels']['right']
+    page.mouse.click(pill['x'], pill['y'])
+    shut = settle()[0]
+    page.evaluate("() => WamaPanels.setCollapsed('left', false)")           # ce que fait un bouton qui ouvre l'explorateur
+    here = settle()[1]
+    verdict([s['open']['right'] for s in (back, on, here)] == [R, L, L] and back['seen'] == {'left': False, 'right': True}
+            and shut['at']['centre'][0] < 60 and here['seen']['left'],
+            f"un clic passe de l'un à l'autre ; repliés ensemble, ce qui ouvre l'un le montre ({back['seen']}, {on['seen']}, {shut['at']['centre']}, {here['seen']})")
+    early = reopened("l'un est l'onglet de l'autre")
+    verdict(early == ['left/front', 'left/', ''], f"dit avant la première image ({early})")
+    f = page.evaluate(_FRAME_BOX_JS)
+    shown, now, two = drag('left', (f['x'] + f['w'] - 12, f['y'] + f['h'] / 2), grip=tab(L))
+    verdict('droite' in shown['chip'] and now['edges'] == {'left': 'right', 'right': 'left'} and L not in two['tabs']['right'] and not now['over']
+            and lay()['bricks'] == was['bricks'], f"tiré par son onglet, il en sort et s'épingle à un bord (« {shown['chip']} » → {now['at']}, {two['docked']})")
+    menu('right', 'En onglet du volet gauche').click()
+    now, two = settle()
+    verdict(R in two['tabs']['left'] and two['open']['left'] == R and two['seen'] == {'left': False, 'right': True},
+            f"et l'autre, par le menu : le volet droit en onglet du gauche ({two})")
+
+    # Une brique de la page qui s'ATTARDE sur l'onglet du volet couvert l'ouvre, et se pose dans ses sections ;
+    # couvert, il n'offre rien : ses titres sont dessous. (Une section du volet qui couvre, elle, se cacherait.)
+    own = f'#{IDS["left"]} [data-side-tab="{L}"]'
+    a = page.evaluate("() => { const p = window.WamaLayout.page().places(); return Object.keys(p).find(k => p[k].zone === 'grid') || ''; }")
+    if a:                                                # une page sans brique au centre n'a rien à y mener
+        below = page.evaluate(_AIM_JS, ['my_files', 'title'])
+        page.mouse.move(*page.evaluate(_AIM_JS, [a, 'hold']))
+        page.mouse.down()
+        page.mouse.move(*below, steps=10)
+        page.wait_for_timeout(120)
+        hidden = page.evaluate(_DROP_SHOWN_JS)['chip']
+        b = page.locator(own).bounding_box()
+        page.mouse.move(b['x'] + b['width'] / 2, b['y'] + b['height'] / 2, steps=8)
+        page.wait_for_timeout(900)
+        opened_tab = pair()['open']['left']
+        page.mouse.move(*page.evaluate(_AIM_JS, ['my_files', 'title']), steps=6)
+        page.wait_for_timeout(120)
+        shown = page.evaluate(_DROP_SHOWN_JS)
+        page.mouse.up()
+        settle()
+        held = page.evaluate('() => window.WamaLayout.show(window.WamaLayout.page().describe().zones.left)')
+        verdict('Mes fichiers' not in hidden and opened_tab == L and 'Superposer à « Mes fichiers »' in shown['chip']
+                and re.search(rf'tabs\((?:my_files,{a}|{a},my_files)\)', held) and lay()['bricks'] == was['bricks'],
+                f"« {a} » attardée sur l'onglet du volet couvert l'ouvre et s'y pose (« {hidden} », {opened_tab}, « {shown['chip']} », {held})")
+        page.click(f'#{IDS["left"]} [data-side-tab="{R}"]')
+
+    # ── Dans une AUTRE FENÊTRE, puis de retour.
+    out = menu('left', 'Dans une autre fenêtre')
+    with page.expect_popup(timeout=10000) as opened:
+        out.click()
+    window = opened.value
+    window.wait_for_function("() => document.body && getComputedStyle(document.body).marginTop === '0px'", timeout=10000)   # ses feuilles
+    now, two = settle()
+    held = window.evaluate("() => { const e = document.getElementById('filemanager-sidebar'), r = e && e.getBoundingClientRect(), b = document.querySelector('.wama-window-bar');"
+                           " return r && [Math.round(r.left), Math.round(r.top - b.offsetHeight), Math.round(r.width - innerWidth), Math.round(r.bottom - innerHeight)]; }")
+    verdict(held == [0, 0, 0, 0] and now['at']['left'] is None and L in two['away'] and two['seen']['right'] and not now['over']
+            and now['at']['centre'][0] == 0 and now['at']['right'][0] >= now['at']['centre'][2] - 1,
+            f"le volet qui portait l'autre part dans sa fenêtre et la remplit ; l'autre reste, la page reprend la place ({held}, {now['at']}, {two['away']})")
+    window.click('.wama-window-bar button')
+    page.wait_for_function("() => !window.WamaLayout.page().describe().away.length", timeout=10000)
+    now, two = settle()
+    verdict(two['open']['left'] == R and now['edges']['left'] == 'right' and two['seen'] == {'left': False, 'right': True} and lay()['bricks'] == was['bricks'],
+            f"« Remettre dans la page » : il reprend son bord et son onglet ({now['at']}, {two})")
+    page.click('.wama-layout-banner [data-page-layout="reset"]')
+    now, two = settle()
+    verdict(now['at'] == first['at'] and lay()['said'] == was['said'] and not two['sides'] and L not in str(two['docked'].values()),
+            f"« Par défaut » les rend chacun à son bord ({now['at']}, {two['docked']})")
 
 
 #: L'explorateur en briques : chaque section dans la sienne, visible ou non, le volet seul à défiler, et aucun
@@ -5176,7 +5373,7 @@ def _page_layout_gestures(page, verdict):
     titre ; puis d'une zone à l'autre, dans les deux sens ; au clavier dans le volet ; puis replié et
     rouvert. Chaque geste est annoncé avant le lâcher, ne perd aucune brique, n'en recouvre aucune, et
     « Par défaut » rend la page. Et les volets : l'explorateur en briques (`_explorer_gestures`), leur largeur
-    (`_side_panel_gestures`), leur bord (`_side_edge_gestures`). Rend ce qui n'a pas pu se jouer (une zone d'une seule brique) : dit,
+    (`_side_panel_gestures`), leur bord (`_side_edge_gestures`), l'un par rapport à l'autre (`_side_places_gestures`). Rend ce qui n'a pas pu se jouer (une zone d'une seule brique) : dit,
     jamais tu."""
     look = lambda: page.evaluate(_PAGE_LAYOUT_JS)                                            # noqa: E731
     first, unplayed, zones = look(), [], ('centre', 'panel', 'left')
@@ -5259,6 +5456,7 @@ def _page_layout_gestures(page, verdict):
     _explorer_gestures(page, verdict)
     _side_panel_gestures(page, verdict)
     _side_edge_gestures(page, verdict)
+    _side_places_gestures(page, verdict)
     faults = page.evaluate(_SAFE_AREA_JS)
     verdict(not faults, f"rien d'épinglé hors de la zone sûre ({faults})")
     return unplayed

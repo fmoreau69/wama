@@ -328,7 +328,7 @@ def beyond_level(page: str, declared, layout: dict) -> str:
     contre son défaut ; '' quand elle s'y tient. Lue à l'ÉCRITURE (`keep_layout`) et à la LECTURE
     (`kept_or_default`) : une page qui ne laisse que redimensionner montre sa disposition, aux tailles du compte.
     L'ORDRE seul n'y est pas confronté : grandir une brique le change aussi, celles du dessous descendent."""
-    from wama.common.surfaces import NEST_DIRECTIONS, side_panel_edge
+    from wama.common.surfaces import NEST_DIRECTIONS, inner_side_panel, side_panel_edge
     if lets_arrange(declared, 'all'):
         return ''
 
@@ -346,7 +346,8 @@ def beyond_level(page: str, declared, layout: dict) -> str:
                 {i for i, on in (kept.get('collapsed') or {}).items() if on},
                 {i: place['zone'] for i, place in (kept.get('slots') or {}).items()
                  if place.get('zone') and place['zone'] != declared_zone.get(i, place['zone'])},
-                [side_panel_edge(kept.get('side_panels'), panel) for panel in ('left_panel', 'right_panel')])
+                [side_panel_edge(kept.get('side_panels'), panel) for panel in ('left_panel', 'right_panel')],
+                inner_side_panel(kept.get('side_panels'), kept.get('docked')))
 
     declared_zone = {slot.id: getattr(slot, 'zone', 'grid') for slot in declared.slots}
     base = default_layout(page, declared)
@@ -910,7 +911,8 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
     retaillés, et le cadenas laissé ouvert. Vide : rien ne change, la page n'est pas disposée. Dans la colonne d'un volet, une brique suit son contenu : seul
     l'ORDRE y est une place, et seule une hauteur réglée à la main (`sized`) une taille."""
     from wama.common.surfaces import (ADDED_PREFIX, BRICKS, DOCK_EDGE_NAMES, SIDE_PANELS, SIDE_ZONES, ZONES, nest_ids,
-                                      nest_label, nest_shape, page_slots, side_panel_edge)
+                                      inner_side_panel, nest_label, nest_shape, page_slots, side_panel_edge,
+                                      side_panel_host)
     base = base or declared_layout_of(declared)
     slots = {s.id: s for s in page_slots(declared)}
 
@@ -960,7 +962,7 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
 
     def pins(kept):
         return {(edge, i) for edge, rows in (kept.get('docked') or {}).items()
-                for row in rows for i in row}
+                for row in rows for i in row if i not in SIDE_PANELS}
 
     def composed(kept):
         """Les briques composées : leur FORME (sens, sous-compositions, poids — une forme
@@ -990,10 +992,16 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
         return [f"{title(i)} {DOCK_EDGE_NAMES.get(edge, edge)}" for edge, i in sorted(found)]
 
     def side_panel_said(panel, name):
-        """Ce qui change d'un volet : son bord, sa largeur, sa hauteur (en bande)."""
+        """Ce qui change d'un volet : sa place (son bord, contre l'autre du côté du centre, ou en onglet de
+        l'autre), sa largeur, sa hauteur (en bande)."""
+        def place(kept):
+            sides, docked = kept.get('side_panels') or {}, kept.get('docked') or {}
+            host = side_panel_host(docked, panel)
+            return DOCK_EDGE_NAMES[host or side_panel_edge(sides, panel)] + (
+                ", à côté de l'autre volet" if inner_side_panel(sides, docked) == panel else '')
+
         own, old = ((kept.get('side_panels') or {}) for kept in (layout, base))
-        edge = side_panel_edge(own, panel)
-        out = [DOCK_EDGE_NAMES[edge]] if edge != side_panel_edge(old, panel) else []
+        out = [place(layout)] if place(layout) != place(base) else []
         for field, unit in (('width', 'px'), ('height', 'px de haut')):
             size, was_size = ((kept.get(panel) or {}).get(field) for kept in (own, old))
             if size != was_size:
@@ -1189,12 +1197,13 @@ GESTURE_NEEDS = {
     'nest': "il faut deux panneaux distincts",
     'unnest': "la brique doit être dans une composition ou dans un groupe d'onglets",
     'shift': "la brique doit être dans une composition, avec une voisine de ce côté",
-    'superpose': "il faut deux panneaux distincts ; plusieurs briques visées doivent former une même partie",
+    'superpose': "il faut deux panneaux distincts ; plusieurs briques visées doivent former une même partie ; un "
+                 "volet n'est l'onglet que de l'autre volet",
     'showTab': "la brique doit être dans un onglet qui n'est pas déjà ouvert",
     'leaveTab': "la brique doit être dans un groupe d'onglets",
     'reorderTab': "la brique doit être dans un groupe d'onglets",
     'pin': "la brique doit pouvoir se déplacer ; la rendre à la page demande qu'elle soit épinglée, et un "
-           "volet va à un bord où il n'est pas déjà",
+           "volet va là où il n'est pas déjà : un bord, contre l'autre volet, en onglet de lui",
     'resize': "la taille doit changer ; une brique qui suit son contenu ne se règle qu'en largeur, et un "
               "volet aussi (en pixels)",
     'collapse': "la brique doit être sur la page, et dépliée",
@@ -1217,9 +1226,10 @@ def _arranged_slots(home: dict, current: dict) -> list:
 def arrangement(page: str, user) -> dict:
     """Comment la page `page` est DISPOSÉE pour `user`, dite pour l'assistant (2026-12-23) : ses
     `panels` (l'id et le nom de chaque emplacement, `collapsed` quand il est replié à son titre), ses
-    `side_panels` (les volets : leur bord, et leur taille quand le compte l'a réglée) et l'`arrangement` par endroit (le centre, le volet, les bords), au vocabulaire de l'interface
+    `side_panels` (les volets : leur bord, `tab_of` quand l'un est un onglet de l'autre, `inner` pour celui
+    qui, au même bord, est du côté du centre, et leur taille quand le compte l'a réglée) et l'`arrangement` par endroit (le centre, le volet, les bords), au vocabulaire de l'interface
     (`WamaLayout.show`). {} si rien ne la nomme."""
-    from wama.common.surfaces import BRICKS, SIDE_PANELS, side_panel_edge
+    from wama.common.surfaces import BRICKS, SIDE_PANELS, side_panel_edge, side_panel_host
     from wama.common.utils.layout_engine import play
     home = layout_home(page, user)
     if home is None:
@@ -1235,7 +1245,8 @@ def arrangement(page: str, user) -> dict:
     return {'panels': [{'id': s.id, 'name': name(s),
                         **({'collapsed': True} if s.id in played['collapsed'] else {})} for s in slots],
             'side_panels': [{'id': p, 'name': name, **((current.get('side_panels') or {}).get(p) or {}),
-                             'edge': side_panel_edge(current.get('side_panels'), p)}
+                             'edge': side_panel_edge(current.get('side_panels'), p, current.get('docked')),
+                             **({'tab_of': host} if (host := side_panel_host(current.get('docked'), p)) else {})}
                             for p, name in SIDE_PANELS.items() if not getattr(home['declaration'], 'nests', None)],
             'arrangement': played['said']}
 
@@ -1247,8 +1258,8 @@ def arrange_brick(user, page: str, gesture: str, brick: str, target: str = '', *
     referme comme il était. `brick`, `target` : un emplacement, ou une clé du registre qui n'en a
     qu'un sur la page ; plusieurs, séparés par des virgules, désignent la composition ou l'onglet
     qu'ils forment (pour `insert`, `target` : les deux voisines) ; un volet (`SIDE_PANELS`) se retaille,
-    s'épingle à un autre bord et passe devant ses onglets ; au bord `left_panel` ou `right_panel`, un
-    panneau en devient un. `how` : `{side, index, zone, width, rows}`. Rend
+    s'épingle à un autre bord, à côté de l'autre volet (`target`) ou en onglet de lui, et passe devant ses
+    onglets ; au bord `left_panel` ou `right_panel`, un panneau en devient un. `how` : `{side, index, zone, width, rows}`. Rend
     `{'arrangement'}` ou `{'error'}`."""
     from wama.common.surfaces import SIDE_PANELS, arranging
     from wama.common.utils.layout_engine import GESTURES, play
@@ -1279,8 +1290,9 @@ def arrange_brick(user, page: str, gesture: str, brick: str, target: str = '', *
         return out
 
     try:
-        side = gesture in ('resize', 'pin', 'showTab') and str(brick).strip() in SIDE_PANELS
-        moving, aimed = [brick.strip()] if side else named(brick), named(target)
+        side = gesture in ('resize', 'pin', 'showTab', 'superpose') and str(brick).strip() in SIDE_PANELS
+        beside = gesture in ('pin', 'superpose') and str(target or '').strip() in SIDE_PANELS
+        moving, aimed = [brick.strip()] if side else named(brick), [target.strip()] if beside else named(target)
     except ValueError as error:
         return {'error': str(error)}
     if not moving:

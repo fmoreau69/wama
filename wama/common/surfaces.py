@@ -273,8 +273,9 @@ LAYOUT_HELP = ("Glissez un panneau par son titre pour le déplacer — sur le ti
                "contenu. Le triangle d’un titre replie la brique à ce titre, puis la rouvre à sa hauteur. L’épingle de son titre fait de même par un menu, même "
                "figée, ou l’ouvre dans une autre fenêtre. Sans souris, le bouton « Placer au clavier » "
                "d’un titre prend ce que ce titre porte et le mène d’une place à l’autre, les mêmes. "
-               "Un volet entier va à un autre bord de la page de la même façon, tiré par son titre ou "
-               "par son épingle ; tirez sa frontière pour régler sa taille.")
+               "Un volet entier se place de la même façon, tiré par son titre ou par son épingle : à un autre "
+               "bord de la page, contre l’autre volet, en onglet de lui ou dans une autre fenêtre ; tirez "
+               "sa frontière pour régler sa taille.")
 #: Ce que la page en dit À L'OUVERTURE du cadenas (2026-12-25, accord de Fabien : le texte entier couvrait la
 #: page) : de quoi commencer ; chaque cible se nomme d'elle-même pendant le glisser, et tout est dans l'aide.
 LAYOUT_HINT = ("Tirez un panneau par son titre : la place où il ira se montre. Retaillez-le par son bord. "
@@ -1519,7 +1520,7 @@ def clean_layout(surface: Surface, payload) -> dict:
     chacun dispose ses panneaux puis FIGE sa disposition) : `{'slots': {id: {x, y, w, h, zone}}
     | None, 'frozen': bool, 'docked': {bord: [[id, …]]}, 'nests': {tête: composition},
     'tabs': {tête: {ids, active}}, 'removed': [id, …], 'added': [brique, …], 'collapsed': {id: bool},
-    'side_panels': {volet: {width, height, edge}}}` (`side_panels` le 2026-12-23, `_clean_side_panels`)
+    'side_panels': {volet: {width, height, edge, inner, front}}}` (`side_panels` le 2026-12-23, `_clean_side_panels`)
     (`collapsed` le 2026-12-23, `_clean_collapsed` ; `docked` le
     2026-10-26, `_clean_docked` ; `removed` le 2026-12-01, `_clean_removed` ; `added` le 2026-12-05,
     `_clean_added` ; `tabs` le 2026-12-21, `_clean_tabs` ; `nests` le même soir, `_clean_nests`, à la
@@ -1555,7 +1556,17 @@ def clean_layout(surface: Surface, payload) -> dict:
                          row_factor(payload.get('row_height')), renamed, lone_groups)
     tabs = _clean_tabs(payload.get('tabs'), movable, {i for node in nests.values() for i in nest_ids(node)[1:]},
                        renamed, lone_groups)
-    side_panels = _clean_side_panels(payload.get('side_panels'), declared)
+    # Chaque PANNEAU à plusieurs briques, sous sa tête : un groupe d'onglets avec les briques des
+    # compositions qu'il porte (2026-12-22), une composition qui n'est pas un onglet.
+    bricks_in = {head: nest_ids(node) for head, node in nests.items()}
+    tabbed = {i for group in tabs.values() for i in group['ids']}
+    groups = {**{head: ids for head, ids in bricks_in.items() if head not in tabbed},
+              **{head: [i for tab in group['ids'] for i in bricks_in.get(tab, [tab])]
+                 for head, group in tabs.items()}}
+    members = {i for ids in groups.values() for i in ids[1:]}
+    # Les bords AVANT les places : un volet en onglet de l'autre a le bord — donc les colonnes — de l'autre.
+    docked = _clean_docked(payload.get('docked'), dockable, members, renamed)
+    side_panels = _clean_side_panels(payload.get('side_panels'), declared, docked)
     raw = payload.get('slots')
     slots = None
     if raw is not None:
@@ -1571,7 +1582,7 @@ def clean_layout(surface: Surface, payload) -> dict:
         # Et l'unité de ses RANGÉES (2026-12-21, 46 → 11,5 px) : celle que la disposition dit, des
         # rangées de 46 px sinon (`row_factor`) — dans les deux zones.
         rows = row_factor(payload.get('row_height'))
-        columns_of = {'grid': GRID_COLUMNS, **{zone: panel_columns(side_panels, zone) for zone in SIDE_ZONES}}
+        columns_of = {'grid': GRID_COLUMNS, **{zone: panel_columns(side_panels, zone, docked) for zone in SIDE_ZONES}}
         for slot_id, place in raw.items():
             if slot_id not in movable and slot_id not in resizable:
                 continue
@@ -1611,16 +1622,7 @@ def clean_layout(surface: Surface, payload) -> dict:
                     raise ValueError(f'place hors de sa zone : {slot_id}')
                 slots[slot_id]['open'] = opened
         slots = slots or None
-    # Chaque PANNEAU à plusieurs briques, sous sa tête : un groupe d'onglets avec les briques des
-    # compositions qu'il porte (2026-12-22), une composition qui n'est pas un onglet.
-    bricks_in = {head: nest_ids(node) for head, node in nests.items()}
-    tabbed = {i for group in tabs.values() for i in group['ids']}
-    groups = {**{head: ids for head, ids in bricks_in.items() if head not in tabbed},
-              **{head: [i for tab in group['ids'] for i in bricks_in.get(tab, [tab])]
-                 for head, group in tabs.items()}}
-    members = {i for ids in groups.values() for i in ids[1:]}
     removed = _clean_removed(payload.get('removed'), removable)
-    docked = _clean_docked(payload.get('docked'), dockable, members, renamed)
     # Un panneau dont TOUTES les briques sont retirées n'a plus rien à épingler (la règle du noyau,
     # `wama-brick-layout.js` `undockEmpty`) ; la tête d'une brique composée — ou d'un groupe
     # d'onglets — garde l'épinglage du panneau tant que le groupe montre une autre brique.
@@ -1705,14 +1707,16 @@ def _clean_collapsed(raw, declared: dict) -> dict:
     return {i: on for i, on in raw.items() if i in declared and on != declared[i]}
 
 
-def _clean_side_panels(raw, declared=()) -> dict:
+def _clean_side_panels(raw, declared=(), docked=None) -> dict:
     """Les VOLETS réglés par le compte (2026-12-23, `WAMA_VOLETS §3-ter`, marche 4.3 ; Fabien : « les
-    volets étant étroits par défaut, mais ajustables à volonté ») : `{volet: {'width', 'height', 'edge'}}`,
+    volets étant étroits par défaut, mais ajustables à volonté ») : `{volet: {'width', 'height', 'edge', 'inner'}}`,
     les seuls `SIDE_PANELS` — la largeur qu'il a à gauche ou à droite, la hauteur qu'il a en haut ou en bas
     (entières, en px, dans `SIDE_PANEL_WIDTHS` et `SIDE_PANEL_HEIGHTS`), et le bord où il est épinglé
-    (2026-12-24). Absent : ce que la page en dit, son bord à lui compris. Un volet par bord. `front`
-    (2026-12-25) : le panneau posé en onglet du volet (`_clean_docked`) qu'il montre, un des emplacements
-    `declared` ; absent, le volet lui-même. Un état de LECTURE, comme l'onglet ouvert d'un groupe."""
+    (2026-12-24). Absent : ce que la page en dit, son bord à lui compris. Au MÊME bord (2026-12-25, GO de
+    Fabien ; ils y échangeaient leurs places), ils se rangent côte à côte : `inner`, celui qui est du côté
+    du centre. En ONGLET de l'autre (`docked`, `_clean_docked`), un volet n'a pas de bord à lui. `front`
+    (même jour) : le panneau posé en onglet du volet qu'il montre, un des emplacements `declared` ou
+    l'autre volet ; absent, le volet lui-même. Un état de LECTURE, comme l'onglet ouvert d'un groupe."""
     if not raw:
         return {}
     if not isinstance(raw, dict):
@@ -1731,8 +1735,13 @@ def _clean_side_panels(raw, declared=()) -> dict:
             if said['edge'] not in DOCK_EDGES:
                 raise ValueError(f'volet illisible : {panel}')
             kept['edge'] = said['edge']
+        if isinstance(said, dict) and 'inner' in said:
+            if said['inner'] is not True:
+                raise ValueError(f'volet illisible : {panel}')
+            kept['inner'] = True
         front = said.get('front') if isinstance(said, dict) else None
-        if front is not None and (not isinstance(front, str) or front not in declared):
+        if front is not None and (not isinstance(front, str) or not (
+                side_panel_host(docked, front) == panel if front in SIDE_PANELS else front in declared)):
             front = None                              # un onglet que la page ne porte plus : le volet lui-même
             if not kept:
                 continue
@@ -1741,24 +1750,49 @@ def _clean_side_panels(raw, declared=()) -> dict:
         if not kept:
             raise ValueError(f'volet illisible : {panel}')
         out[panel] = kept
-    if len({side_panel_edge(out, panel) for panel in SIDE_PANELS}) < len(SIDE_PANELS):
-        raise ValueError('deux volets au même bord')
-    # Une forme unique : son bord à lui ne se dit pas.
-    out = {panel: {k: v for k, v in kept.items() if k != 'edge' or v != SIDE_PANEL_EDGES[panel]}
-           for panel, kept in out.items()}
-    return {panel: kept for panel, kept in out.items() if kept}
+    # Une forme unique : ni son bord à lui, ni celui d'un onglet ; `inner` au seul des deux qui l'est.
+    inner = inner_side_panel(out, docked)
+    for panel in SIDE_PANELS:
+        kept = {k: v for k, v in out.pop(panel, {}).items() if k != 'inner'}
+        if kept.get('edge') == SIDE_PANEL_EDGES[panel] or side_panel_host(docked, panel):
+            kept.pop('edge', None)
+        if panel == inner:
+            kept['inner'] = True
+        if kept:
+            out[panel] = kept
+    return out
 
 
-def side_panel_edge(side_panels: dict, panel: str) -> str:
-    """Le bord où est épinglé le volet `panel` : celui que le compte a choisi, sinon le sien."""
+def side_panel_host(docked: dict, panel: str) -> str:
+    """Le volet dont le volet `panel` est un ONGLET (2026-12-25), '' s'il se tient seul — la jumelle de
+    `WamaLayout.sideHost`."""
+    return next((host for host in SIDE_PANELS if panel in SIDE_PANELS
+                 and any(panel in row for row in (docked or {}).get(host, ()))), '')
+
+
+def inner_side_panel(side_panels: dict, docked: dict = None) -> str:
+    """Les deux volets au même bord : celui qui est du côté du centre ; '' quand ils n'y sont pas — la
+    jumelle de `WamaLayout.innerSidePanel`."""
+    if (any(side_panel_host(docked, panel) for panel in SIDE_PANELS)
+            or len({side_panel_edge(side_panels, panel) for panel in SIDE_PANELS}) > 1):
+        return ''
+    return next((panel for panel in SIDE_PANELS if ((side_panels or {}).get(panel) or {}).get('inner')),
+                next(iter(SIDE_PANELS)))
+
+
+def side_panel_edge(side_panels: dict, panel: str, docked: dict = None) -> str:
+    """Le bord où est épinglé le volet `panel` : celui que le compte a choisi, sinon le sien ; en onglet
+    de l'autre (`docked`), le bord de l'autre."""
+    panel = side_panel_host(docked, panel) or panel
     return ((side_panels or {}).get(panel) or {}).get('edge') or SIDE_PANEL_EDGES[panel]
 
 
-def panel_columns(side_panels: dict, zone: str = 'panel') -> int:
+def panel_columns(side_panels: dict, zone: str = 'panel', docked: dict = None) -> int:
     """Les colonnes de la zone `zone` d'un volet (celle du droit à défaut) : une, à gauche ou à droite ;
     celles de la GRILLE quand ce volet est une bande en haut ou en bas (2026-12-24) — ses sections s'y
     rangent côte à côte et s'y retaillent, aux mêmes gestes qu'au centre."""
-    return GRID_COLUMNS if side_panel_edge(side_panels, SIDE_ZONES[zone]) in ('top', 'bottom') else PANEL_COLUMNS
+    banded = side_panel_edge(side_panels, SIDE_ZONES[zone], docked) in ('top', 'bottom')
+    return GRID_COLUMNS if banded else PANEL_COLUMNS
 
 
 def _clean_docked(raw, declared: set, members: set, renamed: dict) -> dict:
@@ -1770,7 +1804,9 @@ def _clean_docked(raw, declared: set, members: set, renamed: dict) -> dict:
     des clés d'un objet : le stockage (jsonb) ne garde pas cet ordre-là.
     L'ancienne forme `{id: bord}` est relue (une ligne par panneau). Seuls les emplacements
     déclarés. Depuis le 2026-12-25 (Fabien : la palette « en onglet avec l'explorateur ») la clé peut
-    aussi être un VOLET (`SIDE_PANELS`) : ses panneaux y sont des onglets, dans l'ordre, à côté du sien.
+    aussi être un VOLET (`SIDE_PANELS`) : ses panneaux y sont des onglets, dans l'ordre, à côté du sien —
+    l'AUTRE volet peut en être un, ses propres onglets le suivent alors dans la même ligne ; deux volets en
+    onglet l'un de l'autre sont refusés.
     Une brique COMPOSÉE suit son groupe — c'est sa tête qui s'épingle, celle qui la
     remplace quand elle a quitté la page (`renamed`, `clean_layout`) ; un bord inconnu
     ou un panneau épinglé deux fois est refusé."""
@@ -1795,7 +1831,8 @@ def _clean_docked(raw, declared: set, members: set, renamed: dict) -> dict:
                 if not isinstance(slot_id, str):
                     raise ValueError(f'épinglage illisible : {edge}')
                 slot_id = renamed.get(slot_id, slot_id)
-                if slot_id not in declared or slot_id in members:
+                is_tab = slot_id in SIDE_PANELS and edge in SIDE_PANELS and slot_id != edge
+                if not is_tab and (slot_id not in declared or slot_id in members):
                     continue
                 if slot_id in seen:
                     raise ValueError(f'panneau épinglé deux fois : {slot_id}')
@@ -1805,6 +1842,15 @@ def _clean_docked(raw, declared: set, members: set, renamed: dict) -> dict:
                 kept_rows.append(kept)
         if kept_rows:
             docked[edge] = kept_rows
+    # Un volet en onglet de l'autre n'a pas de ligne à lui : ses onglets suivent le sien.
+    for panel in SIDE_PANELS:
+        host = side_panel_host(docked, panel)
+        if host and side_panel_host(docked, host):
+            raise ValueError('deux volets en onglet l’un de l’autre')
+        if host and panel in docked:
+            own = [i for row in docked.pop(panel) for i in row]
+            docked[host] = [[i for tab in row for i in ([tab, *own] if tab == panel else [tab])]
+                            for row in docked[host]]
     return docked
 
 

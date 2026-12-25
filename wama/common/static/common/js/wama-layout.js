@@ -477,12 +477,13 @@
 
     /** Ce que chaque VOLET porte en ONGLETS à côté du sien (2026-12-25, `docked` au nom d'un volet), dans
      *  l'ordre : `{volet: [nœud, …]}`. Une liste, pas un nœud `tabs` : un panneau peut être lui-même un groupe
-     *  d'onglets, et les deux se confondraient. */
+     *  d'onglets, et les deux se confondraient. L'AUTRE volet peut en être un : il s'y dit par son nom. */
     function sideNodes(docked, leafOf, keep) {
         var out = {};
         Object.keys(SIDE_PANELS).forEach(function (id) {
-            var kept = [].concat.apply([], (docked || {})[id] || []).map(leafOf).filter(Boolean)
-                .map(function (node) { return prune(node, keep); }).filter(Boolean);
+            var kept = [].concat.apply([], (docked || {})[id] || []).map(function (key) {
+                return SIDE_PANELS[key] ? { brick: key } : prune(leafOf(key), keep);
+            }).filter(Boolean);
             if (kept.length) out[id] = kept;
         });
         return out;
@@ -502,14 +503,15 @@
                   [].concat.apply([], Object.keys(docked).map(function (edge) { return [].concat.apply([], docked[edge]); }))
         ).forEach(function (id) { said[id] = true; });
         return slots.reduce(function (out, slot) {
-            return slot.dock && !said[slot.id] ? Docks.put(out, slot.id, slot.dock) : out;
+            return slot.dock && !said[slot.id] ? Docks.put(out, slot.id, sideHost({ docked: out }, slot.dock) || slot.dock) : out;
         }, docked);
     }
 
     /** L'ÉPINGLAGE en LIGNES (2026-10-27, Fabien : un petit élément « se placerait à côté, collé
      *  au transport ») : `{bord: [[panneau, …], …]}` — en haut et en bas des lignes de panneaux
      *  côte à côte, à gauche et à droite des colonnes (`surfaces._clean_docked`) ; au nom d'un VOLET
-     *  (`SIDE_PANELS`, 2026-12-25), une seule ligne : ses onglets. Chaque fonction rend un NOUVEL objet.
+     *  (`SIDE_PANELS`, 2026-12-25), une seule ligne : ses onglets, dont peut être l'autre volet. Chaque
+     *  fonction rend un NOUVEL objet.
      *  Pures (testées en V8). */
     var Docks = {
         /** Le bord d'un panneau, '' s'il n'est pas épinglé. */
@@ -617,7 +619,8 @@
      *                            voit (2026-12-23) : la même grammaire y vaut, sauf épingler — facultatif ;
      *    view()                  `{top, bottom}` : ce qui se voit de la page entre l'en-tête et le pied, un
      *                            volet en bande compris — facultatif, le cadre à défaut ;
-     *    pinSide(id, edge)       épingler un VOLET (`SIDE_PANELS`) à un autre bord — facultatif ;
+     *    pinSide(id, edge, beside, before)   épingler un VOLET (`SIDE_PANELS`) ailleurs (`pinSidePanel`) —
+     *                            facultatif ; `sideAway(id)`, il est dans une autre fenêtre ;
      *    sideEl(id)              l'élément du volet `id`, dont le titre (`[data-wama-panel-head]`) reçoit
      *                            des panneaux en onglets — facultatif ; `fronted()`, son onglet ouvert a changé ;
      *    showTab(ids)            ouvrir l'onglet que forment ces briques (un glisser s'y attarde) ;
@@ -632,7 +635,7 @@
      *    resized()               les bords ont changé de taille.
      *  Rend `{frame, regions, covers, apply, release, releaseAll, docked(key), places(), forget(key),
      *  pin(docked), dock(key, bord, à côté de?, avant?), showSide(volet, key), sideOf(key), resize(key, cases),
-     *  menu(key, btn), allowed(edge), said(edge), margins, startDrop,
+     *  menu(key, btn), allowed(edge), said(edge), sideShown(volet), margins, startDrop,
      *  moveDrop, endDrop, dragIn, dragPanel, dragSide, sideMenu, place, dropping}`. */
     function edges(host) {
         var layout = host.layout;
@@ -684,21 +687,45 @@
             });
             head.insertBefore(bar, head.firstChild);
         });
-        /** Les panneaux en onglets du volet `id`, ceux qui ont quelque chose à montrer, dans l'ordre. */
+        /** Le volet `id` est-il dans une autre fenêtre ? */
+        function awaySide(id) { return !!(host.sideAway && host.sideAway(id)); }
+        /** Le volet que porte EN CE MOMENT celui dont `id` est un onglet : sur cette page, en large, aucun des
+         *  deux dans une autre fenêtre ; '' sinon — `id` se tient seul. */
+        function carrierOf(id) {
+            var at = covers[id] && host.wide() ? sideHost(layout, id) : '';
+            return at && covers[at] && !awaySide(id) && !awaySide(at) ? at : '';
+        }
+        /** Les onglets du volet `id`, dans l'ordre : ses panneaux, ceux qui ont quelque chose à montrer, et
+         *  l'autre volet s'il en est un (2026-12-25). */
         function tabsIn(id) {
-            return Array.prototype.map.call(covers[id].region.children, function (el) { return el.dataset.panel; })
-                .filter(host.shownOf);
+            var here = Array.prototype.map.call(covers[id].region.children, function (el) { return el.dataset.panel; });
+            return [].concat.apply([], layout.docked[id] || []).filter(function (key) {
+                return SIDE_PANELS[key] ? carrierOf(key) === id : here.indexOf(key) >= 0 && host.shownOf(key);
+            });
+        }
+        /** Le nom de ce qu'on épingle : un panneau, ou un volet. */
+        function nameOf(key) { return covers[key] ? covers[key].name : host.labelOf(key); }
+        /** Voit-on le volet `id` LUI-MÊME — ni sous un de ses onglets, ni sous un autre du volet qui le porte ? */
+        function sideShown(id) {
+            var at = carrierOf(id);
+            return !awaySide(id) && (at ? frontIn(at) === id : !frontIn(id));
+        }
+        /** `el` est-il là où l'on peut viser : ni dans une autre fenêtre, ni dans un volet qu'un onglet couvre ? */
+        function inSight(el) {
+            return el.ownerDocument === document && !Object.keys(covers).some(function (id) {
+                return covers[id].el.contains(el) && !covers[id].region.contains(el) && !sideShown(id);
+            });
         }
         /** Celui qu'il montre ; '' : le volet lui-même — le choix gardé (`side_panels`, `front`) n'a plus rien
          *  à montrer (la palette, disposition figée), ou il n'y en a pas. */
         function frontIn(id) {
-            var said = ((layout.side_panels || {})[id] || {}).front, key = said ? host.keyOf(said) : '';
+            var said = ((layout.side_panels || {})[id] || {}).front, key = said && !SIDE_PANELS[said] ? host.keyOf(said) : said;
             return key && tabsIn(id).indexOf(key) >= 0 ? key : '';
         }
         function paintSide(id) {
             var c = covers[id], keys = tabsIn(id), front = frontIn(id), tabs = keys.length ? [''].concat(keys) : [];
             c.el.classList.toggle('is-covered', !!front);
-            c.region.hidden = !front;
+            c.region.hidden = !front || !!SIDE_PANELS[front];       // l'autre volet se pose lui-même dessus (la feuille)
             var below = c.head.offsetTop + c.head.offsetHeight;
             c.region.style.top = below + 'px';
             Array.prototype.forEach.call(c.region.children, function (el) {
@@ -715,7 +742,7 @@
                     tab.setAttribute('role', 'tab');
                 }
                 tab.dataset.sideTab = key || id;
-                tab.textContent = key ? host.labelOf(key) : c.name;
+                tab.textContent = nameOf(key || id);
                 tab.classList.toggle('is-active', key === front);
                 tab.setAttribute('aria-selected', key === front ? 'true' : 'false');
             });
@@ -928,7 +955,7 @@
 
         /** Un bord que la page offre, là où elle est (une colonne : pas sur un téléphone). */
         function allowed(edge) {
-            if (SIDE_PANELS[edge]) return !!covers[edge] && host.wide();
+            if (SIDE_PANELS[edge]) return !!covers[edge] && host.wide() && !awaySide(sideHost(layout, edge) || edge);
             return choices.some(function (c) { return c[0] === edge; }) && !(isSide(edge) && !host.wide());
         }
         /** Le panneau change de bord : `docked` est la disposition des bords d'après. */
@@ -940,6 +967,7 @@
         /** Le panneau `key` épinglé au bord `edge`, à côté de `beside` ; en onglet d'un volet, il passe au
          *  premier plan, comme tout ce qu'on superpose. */
         function dock(key, edge, beside, before) {
+            edge = sideHost(layout, edge) || edge;      // un volet lui-même en onglet : à côté de lui, chez qui le porte
             if (SIDE_PANELS[edge]) frontSidePanel(layout, edge, key);
             pin(Docks.put(layout.docked, key, edge, beside, before));
         }
@@ -959,7 +987,7 @@
                 };
             });
             // En ONGLET d'un volet (2026-12-25), à côté de ce qu'il montre.
-            Object.keys(covers).forEach(function (id) {
+            Object.keys(covers).filter(function (id) { return !carrierOf(id) && !awaySide(id); }).forEach(function (id) {
                 entries.push({ icone: 'fas ' + (current === id ? 'fa-check' : 'fa-folder'), libelle: EDGE_SAID[id],
                                desactive: current === id || narrow, agir: function () { dock(key, id); } });
             });
@@ -1052,6 +1080,7 @@
          *  le dernier. Son propre onglet reste le premier. */
         function sideTarget(x, y, key, f) {
             var id = !dropping.pins ? '' : Object.keys(covers).filter(function (one) {
+                if (one === key || carrierOf(one) || awaySide(one)) return false;
                 var r = covers[one].head.getBoundingClientRect();
                 return r.width > 0 && pointIn(r, x, y);
             })[0];
@@ -1061,14 +1090,14 @@
                 return pointIn(one.getBoundingClientRect(), x, y);
             })[0];
             var aimed = tab ? tab.dataset.sideTab : '', r = (tab || c.bar.lastElementChild || c.head.querySelector('h5') || c.head).getBoundingClientRect();
-            if (aimed === key || (sideOf(key) === id && !keys.length)) return { kind: 'stay', said: dropping.label || host.labelOf(key) };
+            if (aimed === key || (sideOf(key) === id && !keys.length)) return { kind: 'stay', said: dropping.label || nameOf(key) };
             var before = !!tab && aimed !== id && x < r.left + r.width / 2, head = c.head.getBoundingClientRect();
             return { kind: 'over', edge: id, line: true,
                      other: aimed === id ? keys[0] || '' : aimed || keys[keys.length - 1] || '',
                      before: before || aimed === id,
                      rect: { left: (before ? r.left : r.right) - f.left - TAB_LINE / 2, top: head.top - f.top,
                              width: TAB_LINE, height: head.height },
-                     said: 'Superposer à « ' + (aimed && aimed !== id ? host.labelOf(aimed) : c.name) + ' » (onglets)' };
+                     said: 'Superposer à « ' + nameOf(aimed || id) + ' » (onglets)' };
         }
         /** Le panneau que montre, sous le pointeur, un volet couvert. */
         function coverAt(x, y) {
@@ -1342,7 +1371,7 @@
          *  le panneau qu'on survole, son corps se déroberait sous le pointeur. `only` : ceux de ce panneau. */
         function titleUnder(x, y, key, only) {
             var mine = function (t) { return !only || t.key === only; };
-            var live = host.titles(key).filter(mine);
+            var live = seenTitles(key).filter(mine);
             // Un titre EN CHEMIN n'est pas une cible : le moteur fait glisser les panneaux qu'on survole, et
             // celui qui passe sous le pointeur prenait la place de la brique visée (2026-12-23).
             for (var i = 0; i < live.length; i++) if (pointIn(live[i].rect, x, y) && !inMotion(live[i].head)) return live[i];
@@ -1372,7 +1401,7 @@
             if (t && t.rect) {
                 // Une brique plus haute que l'écran : le repère ne passe ni sous l'en-tête ni sous le pied. (Le
                 // titre d'un volet est à la hauteur de l'en-tête, à côté de lui.)
-                var area = t.kind === 'over' ? { top: -Infinity, bottom: Infinity } : seenArea();
+                var area = t.kind === 'over' || t.whole ? { top: -Infinity, bottom: Infinity } : seenArea();
                 var least = area.top - f.top, most = area.bottom - f.top;
                 var from = Math.max(least, Math.min(t.rect.top, most)), to = Math.min(most, t.rect.top + t.rect.height);
                 dropHint.style.left = t.rect.left + 'px';
@@ -1402,13 +1431,15 @@
             readTargets();
             frame.classList.add('is-dropping');
         }
+        /** Les titres qu'on voit : un volet qu'un onglet couvre garde les siens dessous. */
+        function seenTitles(key) { return host.titles(key).filter(function (t) { return inSight(t.head); }); }
         /** Ce que le geste peut viser, là où c'est à l'écran : au début du geste — et de nouveau quand la
          *  page a défilé sous un placement au clavier (`place`). */
         function readTargets() {
             var key = dropping.key;
-            dropping.titles = host.titles(key);
+            dropping.titles = seenTitles(key);
             dropping.home = host.homeOf ? host.homeOf(key) : null;
-            dropping.sections = host.sections ? host.sections(key) : [];
+            dropping.sections = (host.sections ? host.sections(key) : []).filter(function (s) { return !s.el || inSight(s.el); });
             // Les briques mères qui partagent un bord avec chaque section (2026-12-22).
             dropping.sections.forEach(function (s) {
                 s.levels = s.el ? nestLevels(s.el, s.rect, dropping.sections) : {};
@@ -1437,7 +1468,10 @@
         function closedTabUnder(x, y) {
             var found = null;
             Object.keys(covers).forEach(function (id) {
-                if (!dropping.led && !dropping.fromDock && covers[id].el.contains(host.elementOf(dropping.key))) return;
+                // (Celui qu'il porte en onglet compte : l'autre onglet ouvert le cacherait aussi.)
+                if (!dropping.led && !dropping.fromDock && [id].concat(tabsIn(id)).some(function (one) {
+                    return covers[one] && covers[one].el.contains(host.elementOf(dropping.key));
+                })) return;
                 Array.prototype.forEach.call(covers[id].bar.children, function (tab) {
                     if (tab.classList.contains('is-active') || !pointIn(tab.getBoundingClientRect(), x, y)) return;
                     found = { el: tab, open: function () { return showSide(id, tab.dataset.sideTab); } };
@@ -1577,48 +1611,92 @@
             };
         }
 
-        // ── Un VOLET change de bord (2026-12-24, marche 4.3 ; B14 : « les volets deviennent des régions de la
-        // même disposition ») : par son titre, vers les mêmes zones de bord que les panneaux, ou par le menu
-        // de son épingle. Il ne vise que des bords ; lâché ailleurs, ou sur le sien, il reste.
-        /** Ce que fera le lâcher du volet `id` au bord `edge` : l'autre, s'il y est, prend la place laissée. */
+        // ── Un VOLET se place (2026-12-24, marche 4.3 ; B14 : « les volets deviennent des régions de la même
+        // disposition ») : par son titre, ou par le menu de son épingle. Depuis le 2026-12-25 (GO de Fabien :
+        // ils « doivent avoir les comportements des briques UI »), la grammaire est celle d'un panneau épinglé :
+        // un bord de la page, À CÔTÉ de l'autre volet — la moitié visée dit avant ou après lui —, ou son TITRE, en
+        // onglet. Lâché ailleurs, ou là où il est, il reste. Il ne quitte pas la page, il se replie.
+        /** Placer ainsi le volet `id` changerait-il quelque chose ? Essayé sur une copie. */
+        function sideMoves(id, edge, beside, before) {
+            var trial = Object.assign({}, layout, { side_panels: JSON.parse(JSON.stringify(layout.side_panels || {})) });
+            return pinSidePanel(trial, id, edge, beside, before);
+        }
+        /** L'autre volet que `id`, s'il se tient à un bord de cette page ; '' sinon. */
+        function sideBeside(id) {
+            var other = otherSide(id);
+            return covers[other] && !awaySide(other) && !carrierOf(other) ? other : '';
+        }
+        /** Ce que fera le lâcher du volet `id` au bord `edge` : l'autre, s'il y est, garde sa place. */
         function sideSaid(id, edge) {
-            var there = Object.keys(SIDE_PANELS).some(function (o) { return o !== id && sidePanelEdge(layout, o) === edge; });
-            return EDGE_SAID[edge].replace('Épinglé', 'Épingler') + (there ? ' — les deux volets échangent leur bord' : '');
+            var other = sideBeside(id);
+            return EDGE_SAID[edge].replace('Épinglé', 'Épingler')
+                + (other && sidePanelEdge(layout, other) === edge ? ', à côté de « ' + nameOf(other) + ' »' : '');
+        }
+        /** Ce que vise en (x, y) le volet `id`, nommé `label`. */
+        function sideDrop(id, label, x, y) {
+            var f = frame.getBoundingClientRect(), other = sideBeside(id), stay = { kind: 'stay', said: label };
+            var over = sideTarget(x, y, id, f);
+            if (over) return over.kind === 'stay' || !sideMoves(id, over.edge, over.other || undefined, over.before) ? stay : over;
+            var tabbed = carrierOf(id), own = (tabbed ? covers[id].head : covers[id].el).getBoundingClientRect();
+            if (own.width && pointIn(own, x, y)) return stay;
+            // Le corps de l'autre volet : la moitié du côté de la fenêtre, ou celle du côté du centre.
+            var r = other ? covers[other].el.getBoundingClientRect() : null;
+            if (r && !(global.WamaPanels && global.WamaPanels.isCollapsed(SIDE_PANELS[other])) && pointIn(r, x, y)) {
+                var edge = sidePanelEdge(layout, other), column = isSide(edge);
+                var before = column ? x < r.left + r.width / 2 : y < r.top + r.height / 2;
+                if (!sideMoves(id, edge, other, before)) return stay;
+                var box = { left: r.left - f.left, top: r.top - f.top, width: r.width, height: r.height };
+                var side = column ? 'width' : 'height';
+                box[side] /= 2;
+                if (!before) box[column ? 'left' : 'top'] += box[side];
+                return { kind: 'beside', edge: edge, other: other, before: before, rect: box, whole: true,
+                         said: 'À côté de « ' + nameOf(other) + ' »' };
+            }
+            // Au bord le plus DÉPASSÉ : hors du cadre — sur une bande de volet —, ou dans sa zone de bord.
+            var dist = { top: y - f.top, bottom: f.bottom - y, left: x - f.left, right: f.right - x };
+            var aimed = Object.keys(dist).filter(offered)
+                .reduce(function (best, edge) { return !best || dist[edge] < dist[best] ? edge : best; }, '');
+            if (!aimed || dist[aimed] > EDGE_ZONE) return null;
+            return sideMoves(id, aimed) ? { kind: 'edge', edge: aimed, said: sideSaid(id, aimed) } : stay;
         }
         /** Le glisser du volet `id`, nommé `label`, que son appelant mène — au même contrat que `dragIn`. */
         function dragSide(id, label) {
-            if (!may(layout, 'pin') || !host.wide() || !host.pinSide) return null;
+            if (!may(layout, 'pin') || !host.wide() || !host.pinSide || awaySide(id)) return null;
             dropping = { key: id, target: null, label: label, led: true, pins: true };
             frame.classList.add('is-dropping');
-            var aimed = '';
             return {
                 move: function (x, y) {
                     if (!dropping) return;
-                    // Au bord le plus DÉPASSÉ : hors du cadre — sur un volet —, ou dans sa zone de bord.
-                    var f = frame.getBoundingClientRect();
-                    var dist = { top: y - f.top, bottom: f.bottom - y, left: x - f.left, right: f.right - x };
-                    aimed = Object.keys(dist).filter(offered)
-                        .reduce(function (best, edge) { return !best || dist[edge] < dist[best] ? edge : best; }, '');
-                    if (aimed && dist[aimed] > EDGE_ZONE) aimed = '';
-                    var own = aimed === sidePanelEdge(layout, id);
-                    dropping.target = !aimed ? null : own ? { kind: 'stay', said: label }
-                        : { kind: 'edge', edge: aimed, said: sideSaid(id, aimed) };
+                    dropping.target = sideDrop(id, label, x, y);
                     showDrop(x, y);
                 },
                 end: function () {
+                    var t = dropping && dropping.target;
                     cancelDrop();
-                    return !!aimed && host.pinSide(id, aimed);
+                    return !!t && t.kind !== 'stay' && host.pinSide(id, t.edge, t.other || undefined, t.before);
                 },
                 cancel: cancelDrop,
             };
         }
-        /** Le menu de l'épingle du volet `id` : les bords de la page, le sien coché. */
+        /** Le menu de l'épingle du volet `id` : les lieux de celui d'un panneau (`menu`), sauf la page — les
+         *  bords, en onglet de l'autre volet, une autre fenêtre, à côté de l'autre ; le sien coché. */
         function sideMenu(id, btn) {
-            var at = sidePanelEdge(layout, id);
-            menuAt(btn, choices.filter(function (c) { return !!c[0]; }).map(function (c) {
-                return { icone: 'fas ' + (c[0] === at ? 'fa-check' : c[1]), libelle: c[2], desactive: c[0] === at,
-                         agir: function () { host.pinSide(id, c[0]); } };
-            }), 'Garder ce volet à l’écran');
+            var tabbed = carrierOf(id), at = tabbed || sidePanelEdge(layout, id), other = tabbed || sideBeside(id);
+            var entry = function (edge, icon, label, beside) {
+                var off = !sideMoves(id, edge, beside);
+                return { icone: 'fas ' + (!beside && edge === at ? 'fa-check' : icon), libelle: label, desactive: off,
+                         agir: function () { host.pinSide(id, edge, beside); } };
+            };
+            var entries = choices.filter(function (c) { return !!c[0]; }).map(function (c) { return entry(c[0], c[1], c[2]); });
+            if (other) entries.push(entry(other, 'fa-folder', EDGE_SAID[other]));
+            entries.push({ icone: 'fas fa-up-right-from-square', libelle: 'Dans une autre fenêtre',
+                           agir: function () { host.openWindow(id); } });
+            if (other) {
+                var beside = entry(sidePanelEdge(layout, other), 'fa-table-columns', 'À côté de « ' + nameOf(other) + ' »', other);
+                beside.desactive = !!innerSidePanel(layout);
+                entries.push(beside);
+            }
+            menuAt(btn, entries, 'Garder ce volet à l’écran');
         }
 
         // ── PLACER AU CLAVIER (proposition acceptée par Fabien le 2026-12-23) : le bouton « Placer… »
@@ -1653,6 +1731,7 @@
             // Le titre de chaque volet : ses onglets, ou lui seul.
             Object.keys(covers).forEach(function (id) {
                 var c = covers[id];
+                if (carrierOf(id) || awaySide(id)) return;
                 (c.bar.children.length ? Array.prototype.slice.call(c.bar.children) : [c.head]).forEach(function (one) {
                     var r = one.getBoundingClientRect(), own = one.dataset.sideTab;
                     if (r.width) [0.25, 0.75].forEach(function (part) {
@@ -1684,7 +1763,7 @@
             });
             // Le vide qui borde un panneau — et, dans une colonne, la place avant lui.
             host.panels().forEach(function (other) {
-                if (Docks.edgeOf(layout.docked, other) || !host.shownOf(other)) return;
+                if (Docks.edgeOf(layout.docked, other) || !host.shownOf(other) || !inSight(host.elementOf(other))) return;
                 var r = host.elementOf(other).getBoundingClientRect();
                 if (!r.width) return;
                 probe(r.left + AIM_GAP, r.bottom + AIM_GAP, other, true);
@@ -1794,7 +1873,7 @@
 
         return {
             frame: frame, regions: regions, covers: covers, apply: apply, release: release, releaseAll: releaseAll,
-            dock: dock, showSide: showSide, sideOf: sideOf,
+            dock: dock, showSide: showSide, sideOf: sideOf, sideShown: sideShown,
             margins: margins, pin: pin, resize: resize, menu: menu, allowed: allowed,
             startDrop: startDrop, moveDrop: moveDrop, endDrop: endDrop, dragIn: dragIn, dragPanel: dragPanel,
             dragSide: dragSide, sideMenu: sideMenu, place: place,
@@ -2993,7 +3072,8 @@
      *  `{layout, nesting, tabbing (les deux briques ci-dessus), keyOf(id) — le panneau de la brique,
      *  null si la page ne la porte pas —, canArrange(key), folds (`WamaLayout.folds`), refolded(ids) —
      *  ces briques viennent de se replier ou de se déplier —, showSide(volet, key) — le volet montre cet
-     *  onglet, '' lui-même ; vrai s'il a changé —, mayFold(id), facultatif}`. Chacun rend vrai
+     *  onglet, '' lui-même ; vrai s'il a changé —, pin(id, bord, à côté de?, avant?) — le geste nommé
+     *  du moteur —, mayFold(id), facultatif}`. Chacun rend vrai
      *  s'il a eu lieu. */
     function arranging(host) {
         var layout = host.layout, nesting = host.nesting, tabbing = host.tabbing;
@@ -3049,7 +3129,16 @@
              *  le lâcher sur un titre ; la brique passe au premier plan. La tête d'un panneau le désigne tout
              *  entier, une autre brique elle seule dans sa composition, une LISTE la part qu'elles forment. */
             superpose: function (into, id, index) {
-                var key = keyOf(id), own = keyOf([].concat(into)[0]);
+                // À un VOLET (2026-12-25) : dans sa barre d'onglets, où son propre onglet reste le premier.
+                var aimed = [].concat(into)[0];
+                if (SIDE_PANELS[aimed]) {
+                    var own = SIDE_PANELS[id] ? id : keyOf([].concat(id)[0]);
+                    var tabs = [].concat.apply([], (layout.docked || {})[sideHost(layout, aimed) || aimed] || [])
+                        .filter(function (key) { return key !== own; });
+                    var next = index == null ? undefined : tabs[Math.max(0, index - 1)];
+                    return host.pin([].concat(id)[0], aimed, next, !!next);
+                }
+                var key = keyOf(id), own = keyOf(aimed);
                 if (!canArrange(key) || !canArrange(own) || !tabbing.can(own, key)) return false;
                 return tabbing.superpose(into, key, index);
             },
@@ -3061,7 +3150,7 @@
                 // Dans son groupe, et dans le VOLET dont son panneau est un onglet (2026-12-25) ; le nom d'un
                 // volet : le volet lui-même.
                 var one = [].concat(id)[0], key = SIDE_PANELS[one] ? '' : keyOf(one);
-                if (SIDE_PANELS[one]) return host.showSide(one, '');
+                if (SIDE_PANELS[one]) return host.showSide(sideHost(layout, one) || one, sideHost(layout, one) ? one : '');
                 var opened = !!key && tabbing.show(id), side = key && Docks.edgeOf(layout.docked, key);
                 return (!!SIDE_PANELS[side] && host.showSide(side, key)) || opened;
             },
@@ -3118,20 +3207,37 @@
         return ['centre'].concat(Object.keys(SIDE_ZONES)).filter(function (z) { return has[z]; })[0] || 'centre';
     }
     var SIDE_PANEL_WIDTHS = [200, 1600], SIDE_PANEL_HEIGHTS = [120, 1200];
-    /** Le bord où est épinglé le volet `id` : celui que le compte a choisi, sinon le sien. Pure. */
+    /** L'autre volet que `id`. */
+    function otherSide(id) { return Object.keys(SIDE_PANELS).filter(function (one) { return one !== id; })[0]; }
+    /** Le volet dont le volet `id` est un ONGLET (2026-12-25), '' s'il se tient seul. Pure. */
+    function sideHost(layout, id) {
+        var at = SIDE_PANELS[id] ? Docks.edgeOf(layout.docked, id) : '';
+        return SIDE_PANELS[at] ? at : '';
+    }
+    /** Le bord où est épinglé le volet `id` : celui que le compte a choisi, sinon le sien ; en onglet de
+     *  l'autre, le bord de l'autre. Pure. */
     function sidePanelEdge(layout, id) {
+        id = sideHost(layout, id) || id;
         return ((layout.side_panels || {})[id] || {}).edge || SIDE_PANELS[id];
     }
-    /** Écrit ce que le compte garde du volet `id` (`{width?, height?, edge?, front?}`) : sans rien de vide, ni
-     *  son bord à lui. */
+    /** Les deux volets au MÊME bord (2026-12-25, GO de Fabien : ils s'y rangent côte à côte, comme les
+     *  briques épinglées) : celui qui est du côté du centre ; '' quand ils n'y sont pas. Pure. */
+    function innerSidePanel(layout) {
+        var ids = Object.keys(SIDE_PANELS);
+        if (ids.some(function (id) { return !!sideHost(layout, id); })
+            || sidePanelEdge(layout, ids[0]) !== sidePanelEdge(layout, ids[1])) return '';
+        return ids.filter(function (id) { return !!((layout.side_panels || {})[id] || {}).inner; })[0] || ids[0];
+    }
+    /** Écrit ce que le compte garde du volet `id` (`{width?, height?, edge?, inner?, front?}`) : sans rien de
+     *  vide, ni son bord à lui. */
     function keepSidePanel(layout, id, said) {
         var out = {};
-        ['width', 'height', 'edge', 'front'].forEach(function (k) { if (said[k] && said[k] !== SIDE_PANELS[id]) out[k] = said[k]; });
+        ['width', 'height', 'edge', 'inner', 'front'].forEach(function (k) { if (said[k] && said[k] !== SIDE_PANELS[id]) out[k] = said[k]; });
         layout.side_panels = Object.assign({}, layout.side_panels);
         if (Object.keys(out).length) layout.side_panels[id] = out;
         else delete layout.side_panels[id];
     }
-    /** Le volet `id` montre, parmi ses onglets, celui de la brique `brick` ('' : lui-même). Écrit
+    /** Le volet `id` montre, parmi ses onglets, celui de la brique `brick` — ou l'autre volet — ('' : lui-même). Écrit
      *  `layout.side_panels` ; vrai s'il a changé. */
     function frontSidePanel(layout, id, brick) {
         var was = (layout.side_panels || {})[id] || {};
@@ -3148,9 +3254,9 @@
     }
     /** RETAILLER le volet `id` : `how.w` px à gauche ou à droite, `how.h` px en haut ou en bas, ou la taille
      *  de la page (`h: 'content'` — ce qu'une brique appelle « suivre son contenu » —, 0). Écrit
-     *  `layout.side_panels` ; vrai si elle a changé. */
+     *  `layout.side_panels` ; vrai si elle a changé. En onglet, il a la taille du volet qui le porte. */
     function sizeSidePanel(layout, id, how) {
-        if (!SIDE_PANELS[id] || !may(layout, 'resize')) return false;
+        if (!SIDE_PANELS[id] || !may(layout, 'resize') || sideHost(layout, id)) return false;
         var band = isBand(sidePanelEdge(layout, id)), field = band ? 'height' : 'width';
         var bounds = band ? SIDE_PANEL_HEIGHTS : SIDE_PANEL_WIDTHS, asked = how && (band ? how.h : how.w);
         var px = how && how.h !== 'content' && asked > 0
@@ -3162,19 +3268,44 @@
         return true;
     }
     /** ÉPINGLER le volet `id` au bord `edge` (2026-12-24, marche 4.3 : « épinglables à tout bord par le cadre
-     *  existant ») ; '' : le sien. Un volet par bord : celui qui y était prend le bord laissé. Écrit
-     *  `layout.side_panels` ; vrai s'il a changé. */
-    function pinSidePanel(layout, id, edge) {
+     *  existant ») ; '' : le sien. Comme une brique épinglée (2026-12-25, Fabien : les volets « doivent avoir
+     *  les comportements des briques UI ») : l'autre volet y est déjà, il se range CONTRE LUI, du côté du centre —
+     *  ou, `beside` le nommant, juste après lui à l'écran, juste avant si `before` ; et `edge` au nom de
+     *  l'autre volet : en ONGLET de lui, à côté de l'onglet `beside`, ses propres onglets le suivant.
+     *  Écrit `layout.side_panels` et `layout.docked` ; vrai s'il a changé. */
+    function pinSidePanel(layout, id, edge, beside, before) {
+        if (!SIDE_PANELS[id] || !may(layout, 'pin')) return false;
+        var other = otherSide(id), was = sidePlaces(layout), said = function (one) { return (layout.side_panels || {})[one] || {}; };
+        var keep = function (one, change) { keepSidePanel(layout, one, Object.assign({}, said(one), change)); };
         edge = edge || SIDE_PANELS[id];
-        var was = SIDE_PANELS[id] && sidePanelEdge(layout, id);
-        if (!was || !may(layout, 'pin') || EDGES.indexOf(edge) < 0 || edge === was) return false;
-        var there = Object.keys(SIDE_PANELS).filter(function (o) { return o !== id && sidePanelEdge(layout, o) === edge; })[0];
-        var put = function (one, at) {
-            keepSidePanel(layout, one, Object.assign({}, (layout.side_panels || {})[one], { edge: at }));
-        };
-        put(id, edge);
-        if (there) put(there, was);
-        return true;
+        if (SIDE_PANELS[edge]) {
+            if (edge !== other || sideHost(layout, other)) return false;       // lui-même, ou celui qu'il porte
+            var mine = [].concat.apply([], (layout.docked || {})[id] || []);
+            layout.docked = Docks.put(layout.docked, id, edge, beside, before);
+            mine.reduce(function (last, key) {
+                layout.docked = Docks.put(layout.docked, key, edge, last);
+                return key;
+            }, id);
+            keep(id, { edge: '', inner: false, front: '' });
+            keep(edge, { inner: false, front: id });
+            return sidePlaces(layout) !== was;
+        }
+        if (EDGES.indexOf(edge) < 0) return false;
+        var arrives = !!sideHost(layout, id) || sidePanelEdge(layout, id) !== edge;
+        var meets = sideHost(layout, other) !== id && sidePanelEdge(layout, other) === edge;
+        // À droite et en bas, le premier à l'écran est du côté du centre ; à gauche et en haut, le second.
+        var inner = !meets ? '' : beside === other ? (!!before === (edge === 'right' || edge === 'bottom') ? id : other)
+            : arrives ? id : innerSidePanel(layout);
+        layout.docked = Docks.without(layout.docked, id);
+        keep(id, { edge: edge, inner: inner === id });
+        keep(other, { inner: inner === other, front: said(other).front === id ? '' : said(other).front });
+        return sidePlaces(layout) !== was;
+    }
+    /** Où sont les deux volets, d'un coup : ce qui change quand l'un d'eux bouge. */
+    function sidePlaces(layout) {
+        return JSON.stringify([innerSidePanel(layout)].concat(Object.keys(SIDE_PANELS).map(function (id) {
+            return [sidePanelEdge(layout, id), [].concat.apply([], (layout.docked || {})[id] || [])];
+        })));
     }
     /** Les colonnes de la zone d'un volet (`zone`, celle du volet droit à défaut) : une, à gauche ou à
      *  droite ; celles de la grille (`columns`) quand ce volet est une bande en haut ou en bas — ses sections
@@ -3562,7 +3693,8 @@
      *    shift(id, delta)                  la ranger parmi ses sœurs (-1 : avant, 1 : après) ;
      *    superpose(into, id, index?)       superposer en onglet, à la place `index` (2026-12-21) : à un
      *                                      panneau ou un onglet, par sa tête ; à une brique d'une
-     *                                      composition, dedans ; à une part, une LISTE (2026-12-23) ;
+     *                                      composition, dedans ; à une part, une LISTE (2026-12-23) ; à un
+     *                                      VOLET, en onglet du sien — l'autre volet aussi (2026-12-25) ;
      *    showTab(id)                       l'onglet qui porte `id` au premier plan ; ici comme dessous, une
      *                                      LISTE désigne l'onglet que ces briques forment ; en onglet d'un
      *                                      volet aussi, et le nom d'un volet le montre lui-même (2026-12-25) ;
@@ -3570,12 +3702,13 @@
      *    leaveTab(id)                      sortir de son groupe l'onglet qui porte `id`, ENTIER —
      *                                      avec sa composition (2026-12-22) ;
      *    pin(id, bord, à côté de?, avant?) épingler à un bord ('' : revenir dans la page) — un volet aussi
-     *                                      (2026-12-24 ; '' : son bord à lui). Le bord `left_panel` ou
+     *                                      (2026-12-24 ; '' : son bord à lui ; au bord de l'autre, il se range
+     *                                      contre lui, 2026-12-25). Le bord `left_panel` ou
      *                                      `right_panel` : en onglet de ce volet (2026-12-25) ;
      *    collapse(id) / expand(id)         replier la brique à son titre, la déplier (2026-12-23) ;
      *                                      une LISTE : toutes ;
      *    remove(id) / putBack(id) / add(slot)   retirer, remettre, ajouter ;
-     *    openWindow(id) / closeWindow(id)  une autre fenêtre.
+     *    openWindow(id) / closeWindow(id)  une autre fenêtre — un volet aussi (2026-12-25).
      *  Un geste vaut pour le PANNEAU de la brique. Tirer une PART — un onglet, une fille — se dit en
      *  deux gestes, ceux que fait le glisser : la sortir (`leaveTab`, `unnest`), puis la poser.
      *  Ce qu'il manque à un moteur se lit par `missing(moteur)` (une garde le liste). */
@@ -4195,7 +4328,7 @@
     global.WamaLayout = {
         explorerBricks: explorerBricks, elsewhere: elsewhere,
         SIDE_PANELS: SIDE_PANELS, SIDE_PANEL_WIDTHS: SIDE_PANEL_WIDTHS, SIDE_PANEL_HEIGHTS: SIDE_PANEL_HEIGHTS,
-        sizeSidePanel: sizeSidePanel, pinSidePanel: pinSidePanel, sidePanelEdge: sidePanelEdge, frontSidePanel: frontSidePanel, settleFronts: settleFronts,
+        sizeSidePanel: sizeSidePanel, pinSidePanel: pinSidePanel, sidePanelEdge: sidePanelEdge, sideHost: sideHost, innerSidePanel: innerSidePanel, frontSidePanel: frontSidePanel, settleFronts: settleFronts,
         SIDE_ZONES: SIDE_ZONES, zoneIn: zoneIn, panelColumns: panelColumns, inPanel: inPanel, turnPanel: turnPanel, holdHidden: holdHidden, acrossRank: acrossRank, slotRank: slotRank, beforeRank: beforeRank, isAcross: isAcross, joinRow: joinRow, leaveRow: leaveRow, rowMemory: rowMemory, fromPanel: fromPanel,
         treeOf: treeOf, firstLeaf: firstLeaf, leaves: leaves,
         normalize: normalize, bricksOf: bricksOf, prune: prune, leafOf: leafOf,

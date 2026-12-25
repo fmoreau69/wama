@@ -155,9 +155,10 @@
         function canArrange(key, gesture) { return !!key && Layout.may(layout, gesture || 'move') && membersOf(key).some(isShown); }
         var api = Layout.arranging({ layout: layout, nesting: nesting, tabbing: tabbing, keyOf: keyOf, canArrange: canArrange, isShown: isShown,
                                      folds: folds, refolded: function () {},
+                                     pin: function (id, edge, beside, before) { return api.pin(id, edge, beside, before); },
                                      showSide: function (side, key) {
-                                         var row = (layout.docked[side] || [])[0] || [];
-                                         if (key === (keyOf(((layout.side_panels || {})[side] || {}).front) || '') || (key && row.indexOf(key) < 0)) return false;
+                                         var row = (layout.docked[side] || [])[0] || [], open = ((layout.side_panels || {})[side] || {}).front;
+                                         if (key === (keyOf(open) || open || '') || (key && row.indexOf(key) < 0)) return false;
                                          Layout.frontSidePanel(layout, side, key);
                                          return true;
                                      } });
@@ -249,23 +250,26 @@
             return true;
         };
         /** Épingler le panneau de `id` au bord `edge` — le nom d'un volet : en onglet, qui passe au premier
-         *  plan —, à côté de `beside` ; `edge` vide : dans la page. */
-        api.pin = function (id, edge, beside) {
-            if (Layout.SIDE_PANELS[id]) return pinSide(id, edge);
+         *  plan —, à côté de `beside`, avant lui si `before` ; `edge` vide : dans la page. */
+        api.pin = function (id, edge, beside, before) {
+            var near = Layout.SIDE_PANELS[beside] ? beside : beside ? keyOf(beside) : undefined;
+            if (Layout.SIDE_PANELS[id]) return pinSide(id, edge, near, before);
+            edge = Layout.sideHost(layout, edge) || edge;         // un volet lui-même en onglet : chez qui le porte
             var key = keyOf(id);
             if (!canArrange(key) || (edge && !Layout.SIDE_PANELS[edge] && (opts.dockEdges || []).indexOf(edge) < 0)) return false;
             if (!edge && !Docks.edgeOf(layout.docked, key)) return false;
-            layout.docked = edge ? Docks.put(layout.docked, key, edge, beside ? keyOf(beside) : undefined)
+            layout.docked = edge ? Docks.put(layout.docked, key, edge, near, before)
                                  : Docks.without(layout.docked, key);
             if (Layout.SIDE_PANELS[edge]) Layout.frontSidePanel(layout, edge, key);
             sync();
             return true;
         };
-        /** Épingler un VOLET à un autre bord ('' : le sien) : la zone de chaque volet déplacé (deux, quand ils
-         *  échangent) y prend ses colonnes, ses panneaux leurs places (`WamaLayout.turnPanel`), ceux qui en
-         *  sont sortis aussi. */
-        function pinSide(id, edge) {
-            if ((edge && (opts.dockEdges || []).indexOf(edge) < 0) || !Layout.pinSidePanel(layout, id, edge)) return false;
+        /** Épingler un VOLET (`WamaLayout.pinSidePanel` : un bord, '' le sien ; à côté de l'autre volet ; en
+         *  onglet de lui) : sa zone y prend ses colonnes — celle du volet qui en devient l'onglet aussi —, ses
+         *  panneaux leurs places (`WamaLayout.turnPanel`), ceux qui en sont sortis aussi. */
+        function pinSide(id, edge, beside, before) {
+            if (edge && !Layout.SIDE_PANELS[edge] && (opts.dockEdges || []).indexOf(edge) < 0) return false;
+            if (!Layout.pinSidePanel(layout, id, edge, beside, before)) return false;
             SIDES.forEach(turnZone);
             return true;
         }
@@ -321,7 +325,7 @@
                 return api.nest(id, target, how.side);
             }
             if (name === 'superpose') return api.superpose(target, id, how.index);
-            if (name === 'pin') return api.pin(id, how.side, target);
+            if (name === 'pin') return api.pin(id, how.side, target, how.index === 0);
             if (name === 'shift' || name === 'reorderTab') return api[name](id, how.index);
             if (name === 'resize' && Layout.SIDE_PANELS[id]) {
                 // (La largeur dite, en px : sa hauteur quand il est en haut ou en bas.)

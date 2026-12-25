@@ -104,7 +104,7 @@
     l'incluaient (accueil, médiathèque) ne doivent PAS la ré-inclure.{% endcomment %}
     {% include 'common/_three_importmap.html' %}
     {% block extra_css %}{% endblock %}
-    {% block side_panels %}{% if volet.arrangeable %}{% include 'common/_side_panels.html' with sides=panel_layout.layout.side_panels only %}{% endif %}{% endblock %}
+    {% block side_panels %}{% if volet.arrangeable %}{% include 'common/_side_panels.html' with sides=panel_layout.layout.side_panels docked=panel_layout.layout.docked only %}{% endif %}{% endblock %}
     <!-- Shims IE<9 (html5shiv/respond) retirés 2026-06-29 : obsolètes + c'étaient des liens CDN. -->
 
   </head>
@@ -146,19 +146,50 @@
           // Le BORD de chaque volet (2026-12-24) : celui que la disposition de la page garde
           // (`_side_panels.html`), le sien sinon — toujours le sien en étroit. La feuille en déduit
           // toutes les marges (`data-left-edge`, `data-right-edge`, wama-panel-toggle.css).
+          // Les volets se rangent comme les autres briques (2026-12-25) : au même bord, côte à côte
+          // (`edges.inner`, celui du côté du centre) ; l'un en ONGLET de l'autre (`edges.tab`, `edges.front`
+          // s'il est montré) ; ou dans une autre fenêtre (`windows`), le temps qu'elle est ouverte.
           edges: window.WamaPanelEdges || {},
-          edgeOf: function (side) { return (!panels.narrow() && panels.edges[side]) || side; },
+          windows: {},
+          other: function (side) { return side === 'left' ? 'right' : 'left'; },
+          has: function (side) {
+            return side === 'right' ? !document.body.classList.contains('wama-sans-volet')
+              : (' ' + (document.body.getAttribute('data-hides') || '') + ' ').indexOf(' left ') < 0;
+          },
+          carrier: function (side) { return panels.edges.tab === side && panels.has(panels.other(side)) ? panels.other(side) : ''; },
+          edgeOf: function (side) {
+            var at = panels.carrier(side) || side;
+            return (!panels.narrow() && panels.edges[at]) || (panels.narrow() ? side : at);
+          },
+          // Le volet dont `side` est un onglet EN CE MOMENT : ni en étroit, ni l'un des deux parti.
+          tabOf: function (side) {
+            var at = panels.narrow() || panels.windows.left || panels.windows.right ? '' : panels.carrier(side);
+            return at;
+          },
+          // Les deux au même bord : celui du côté du centre.
+          inner: function () {
+            var together = panels.has('left') && panels.has('right') && !panels.windows.left && !panels.windows.right
+              && !panels.tabOf('left') && !panels.tabOf('right') && panels.edgeOf('left') === panels.edgeOf('right');
+            return together ? panels.edges.inner || 'left' : '';
+          },
           apply: function () {
-            var narrow = panels.narrow(), c = document.body.classList;
-            c.toggle('wama-narrow', narrow);
-            ['left', 'right'].forEach(function (side) {
-              document.body.setAttribute('data-' + side + '-edge', panels.edgeOf(side));
-            });
-            ['left', 'right'].forEach(function (side) {
+            var narrow = panels.narrow(), body = document.body, c = body.classList;
+            var say = function (name, value) { if (value) body.setAttribute(name, value); else body.removeAttribute(name); };
+            var shut = function (side) {
               var v = null;
               try { v = localStorage.getItem(panels.key(side, narrow)); } catch (e) { /* stockage indisponible */ }
-              c.toggle('wama-' + side + '-collapsed', v === 'collapsed' || (narrow && v !== 'open'));
+              return v === 'collapsed' || (narrow && v !== 'open');
+            };
+            c.toggle('wama-narrow', narrow);
+            ['left', 'right'].forEach(function (side) {
+              var at = panels.tabOf(side), back = !!at && !panels.edges.front;
+              say('data-' + side + '-edge', panels.edgeOf(side));
+              say('data-' + side + '-tab', at && (back ? 'back' : 'front'));
+              say('data-' + side + '-window', panels.windows[side] && 'open');
+              // Un onglet qu'on ne voit pas est replié pour qui le demande ; sinon il suit le volet qui le porte.
+              c.toggle('wama-' + side + '-collapsed', back || shut(at || side));
             });
+            say('data-panels-inner', panels.inner());
             return narrow;
           }
         };

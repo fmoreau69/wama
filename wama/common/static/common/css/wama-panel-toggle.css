@@ -11,7 +11,10 @@
  * tout bord (2026-12-24, marche 4.3) : chacun dit la PLACE qu'il prend (`--wama-left-room` pour
  * l'explorateur, `--wama-right-room` pour le panneau : sa taille, sa bande replié, 0 sur un écran étroit
  * ou une page sans volet), et la marge d'un bord est la place du volet qui y est — `data-left-edge` et
- * `data-right-edge` du corps, posés avant le premier rendu (base.html).
+ * `data-right-edge` du corps, posés avant le premier rendu (base.html). Deux volets au même bord
+ * (2026-12-25) s'y rangent côte à côte, comme deux panneaux épinglés : la marge est la SOMME de leurs places,
+ * et celui du côté du centre (`data-panels-inner`) commence où l'autre finit (`--wama-<volet>-off`). Un
+ * volet en onglet de l'autre (`data-<volet>-tab`) ou dans une autre fenêtre (`-window`) n'en prend aucune.
  * Le corps, l'en-tête, le cadre des panneaux épinglés et toute barre fixe calée sur les volets lisent CES
  * marges — jamais plus la taille du volet elle-même, qui ne dit pas s'il est là. `filemanager.css` porte
  * encore la structure (WAMA_VOLETS §1) et lit ces marges.
@@ -25,6 +28,7 @@ body {
     --wama-right-room: var(--fm-right-panel-width, 360px);
     --wama-left-gutter: var(--wama-left-room); --wama-right-gutter: var(--wama-right-room);
     --wama-top-gutter: 0px; --wama-bottom-gutter: 0px;
+    --wama-left-off: 0px; --wama-right-off: 0px;
 }
 body[data-left-edge="top"], body[data-left-edge="bottom"] { --wama-left-room: var(--fm-sidebar-height, 220px); }
 body[data-right-edge="top"], body[data-right-edge="bottom"] { --wama-right-room: var(--fm-right-panel-height, 300px); }
@@ -39,7 +43,9 @@ body.wama-sans-volet.wama-right-collapsed { --wama-right-room: 0px; }
    cale plus sur une barre absente. */
 body[data-hides~="header"] { --fm-header-height: 0px; }
 body[data-hides~="footer"] { --fm-footer-height: 0px; }
-body[data-hides~="left"] { --wama-left-room: 0px; }
+body[data-hides~="left"],
+body[data-left-tab], body[data-left-window] { --wama-left-room: 0px; }
+body[data-right-tab], body[data-right-window] { --wama-right-room: 0px; }
 /* Le bord qu'un volet a quitté se libère… */
 body[data-left-edge="right"], body[data-left-edge="top"], body[data-left-edge="bottom"] { --wama-left-gutter: 0px; }
 body[data-right-edge="left"], body[data-right-edge="top"], body[data-right-edge="bottom"] { --wama-right-gutter: 0px; }
@@ -50,11 +56,23 @@ body[data-left-edge="bottom"]  { --wama-bottom-gutter: var(--wama-left-room); }
 body[data-right-edge="left"]   { --wama-left-gutter: var(--wama-right-room); }
 body[data-right-edge="top"]    { --wama-top-gutter: var(--wama-right-room); }
 body[data-right-edge="bottom"] { --wama-bottom-gutter: var(--wama-right-room); }
+/* Les deux au même bord : la somme. */
+body[data-left-edge="left"][data-right-edge="left"]     { --wama-left-gutter: calc(var(--wama-left-room) + var(--wama-right-room)); }
+body[data-left-edge="right"][data-right-edge="right"]   { --wama-right-gutter: calc(var(--wama-left-room) + var(--wama-right-room)); }
+body[data-left-edge="top"][data-right-edge="top"]       { --wama-top-gutter: calc(var(--wama-left-room) + var(--wama-right-room)); }
+body[data-left-edge="bottom"][data-right-edge="bottom"] { --wama-bottom-gutter: calc(var(--wama-left-room) + var(--wama-right-room)); }
+body[data-panels-inner="left"]  { --wama-left-off: var(--wama-right-room); }
+body[data-panels-inner="right"] { --wama-right-off: var(--wama-left-room); }
 
 /* ── Où se tient un volet DÉPLACÉ. À gauche ou à droite, une colonne sur toute la hauteur, comme à
       l'origine ; en haut ou en bas, une bande ENTRE les colonnes, sous l'en-tête ou sur le pied. */
-body[data-left-edge="right"] #filemanager-sidebar { left: auto; right: 0; border-width: 0 0 0 1px; border-style: solid; border-color: var(--wama-fm-border); }
-body[data-right-edge="left"] #wama-right-panel { right: auto; left: 0; border-width: 0 1px 0 0; border-style: solid; border-color: var(--wama-fm-border); }
+#filemanager-sidebar { left: var(--wama-left-off); }
+#wama-right-panel { right: var(--wama-right-off); }
+/* Celui du côté du centre se replie SOUS l'autre. */
+body[data-panels-inner="left"] #filemanager-sidebar,
+body[data-panels-inner="right"] #wama-right-panel { z-index: 1024; transition: transform var(--wama-panel-anim), visibility 0s linear 0s, inset var(--wama-panel-anim); }
+body[data-left-edge="right"] #filemanager-sidebar { left: auto; right: var(--wama-left-off); border-width: 0 0 0 1px; border-style: solid; border-color: var(--wama-fm-border); }
+body[data-right-edge="left"] #wama-right-panel { right: auto; left: var(--wama-right-off); border-width: 0 1px 0 0; border-style: solid; border-color: var(--wama-fm-border); }
 body:is([data-left-edge="top"], [data-left-edge="bottom"]) #filemanager-sidebar,
 body:is([data-right-edge="top"], [data-right-edge="bottom"]) #wama-right-panel {
     left: var(--wama-left-gutter); right: var(--wama-right-gutter); width: auto;
@@ -62,10 +80,10 @@ body:is([data-right-edge="top"], [data-right-edge="bottom"]) #wama-right-panel {
 }
 body:is([data-left-edge="top"], [data-left-edge="bottom"]) #filemanager-sidebar { height: var(--fm-sidebar-height, 220px); }
 body:is([data-right-edge="top"], [data-right-edge="bottom"]) #wama-right-panel { height: var(--fm-right-panel-height, 300px); }
-body[data-left-edge="top"] #filemanager-sidebar,
-body[data-right-edge="top"] #wama-right-panel { top: var(--fm-header-height, 50px); border-width: 0 0 1px; }
-body[data-left-edge="bottom"] #filemanager-sidebar,
-body[data-right-edge="bottom"] #wama-right-panel { top: auto; bottom: var(--fm-footer-height, 40px); border-width: 1px 0 0; }
+body[data-left-edge="top"] #filemanager-sidebar { top: calc(var(--fm-header-height, 50px) + var(--wama-left-off)); border-width: 0 0 1px; }
+body[data-right-edge="top"] #wama-right-panel { top: calc(var(--fm-header-height, 50px) + var(--wama-right-off)); border-width: 0 0 1px; }
+body[data-left-edge="bottom"] #filemanager-sidebar { top: auto; bottom: calc(var(--fm-footer-height, 40px) + var(--wama-left-off)); border-width: 1px 0 0; }
+body[data-right-edge="bottom"] #wama-right-panel { top: auto; bottom: calc(var(--fm-footer-height, 40px) + var(--wama-right-off)); border-width: 1px 0 0; }
 /* Son titre y est une barre mince : la hauteur d'une bande va à ce qu'elle montre. */
 body:is([data-left-edge="top"], [data-left-edge="bottom"]) .filemanager-header,
 body:is([data-right-edge="top"], [data-right-edge="bottom"]) .right-panel-header { height: 28px; min-height: 28px; }
@@ -83,6 +101,23 @@ body:is([data-left-edge="top"], [data-left-edge="bottom"]) .filemanager-tree { g
 #filemanager-sidebar.is-bricks > .filemanager-sources { display: none; }
 body:is([data-left-edge="top"], [data-left-edge="bottom"]) #filemanager-sidebar.is-bricks { grid-template-columns: minmax(160px, 220px) minmax(0, 1fr); }
 body:is([data-left-edge="top"], [data-left-edge="bottom"]) .is-bricks > .filemanager-tree { grid-area: 2 / 2 / span 2 / auto; }
+
+/* ── Un volet en ONGLET de l'autre (2026-12-25) : à sa place et à sa taille, sous sa barre de titre — qui
+      porte les onglets. L'autre onglet montré, il n'est qu'invisible : rien ne s'y remesure. Il garde son
+      titre, donc son épingle, tant que la disposition se modifie. */
+body[data-left-tab]  { --fm-sidebar-width: var(--fm-right-panel-width); --fm-sidebar-height: var(--fm-right-panel-height); }
+body[data-right-tab] { --fm-right-panel-width: var(--fm-sidebar-width); --fm-right-panel-height: var(--fm-sidebar-height); }
+body[data-left-tab="front"] #filemanager-sidebar,
+body[data-right-tab="front"] #wama-right-panel { z-index: 1026; }
+body[data-left-tab]:is([data-left-edge="left"], [data-left-edge="right"]) #filemanager-sidebar,
+body[data-right-tab]:is([data-right-edge="left"], [data-right-edge="right"]) #wama-right-panel {
+    top: var(--fm-header-height, 50px); height: calc(100vh - var(--fm-footer-height, 40px) - var(--fm-header-height, 50px)); }
+body[data-left-tab]:is([data-left-edge="top"], [data-left-edge="bottom"]) #filemanager-sidebar { height: calc(var(--fm-sidebar-height, 220px) - 28px); }
+body[data-right-tab]:is([data-right-edge="top"], [data-right-edge="bottom"]) #wama-right-panel { height: calc(var(--fm-right-panel-height, 300px) - 28px); }
+body[data-left-tab][data-left-edge="top"] #filemanager-sidebar,
+body[data-right-tab][data-right-edge="top"] #wama-right-panel { top: calc(var(--fm-header-height, 50px) + 28px); }
+body[data-left-tab]:not(.wama-panels-movable) .filemanager-header,
+body[data-right-tab]:not(.wama-panels-movable) .right-panel-header { display: none; }
 
 /* ── Le volet glisse hors de la fenêtre, par SON bord ; il devient invisible APRÈS l'animation (ni focus
       clavier ni lecteur d'écran dans un volet replié), et visible AVANT celle d'ouverture. */
@@ -103,6 +138,9 @@ body.wama-right-collapsed #wama-right-panel {
     transform: var(--wama-right-away); visibility: hidden;
     transition: transform var(--wama-panel-anim), visibility 0s linear .22s;
 }
+/* L'onglet qu'on ne montre pas ne glisse nulle part : il s'efface sous l'autre. */
+body[data-left-tab="back"] #filemanager-sidebar,
+body[data-right-tab="back"] #wama-right-panel { transform: none; transition: none; }
 /* La zone centrale et l'en-tête suivent, au même rythme. */
 body > .container,
 body > .container-fluid { transition: margin var(--wama-panel-anim), width var(--wama-panel-anim), max-width var(--wama-panel-anim); }
@@ -128,12 +166,16 @@ body > .container-fluid { transition: margin var(--wama-panel-anim), width var(-
     transition: left var(--wama-panel-anim), right var(--wama-panel-anim), top var(--wama-panel-anim), bottom var(--wama-panel-anim);
     -webkit-tap-highlight-color: transparent;
 }
-.wama-panel-edge[data-edge="left"]  { left: calc(var(--wama-left-gutter) - 1px); }
-.wama-panel-edge[data-edge="right"] { right: calc(var(--wama-right-gutter) - var(--edge-in)); }
+/* Où commence le volet de cette frontière, et où il finit, comptés depuis son bord. */
+.wama-panel-edge[data-side="left"]  { --off: var(--wama-left-off); --end: calc(var(--wama-left-off) + var(--wama-left-room)); }
+.wama-panel-edge[data-side="right"] { --off: var(--wama-right-off); --end: calc(var(--wama-right-off) + var(--wama-right-room)); }
+.wama-panel-edge[data-edge="left"]  { left: calc(var(--end) - 1px); }
+.wama-panel-edge[data-edge="right"] { right: calc(var(--end) - var(--edge-in)); }
+.wama-panel-edge[hidden] { display: none !important; }      /* en onglet, ou dans une autre fenêtre */
 .wama-panel-edge:is([data-edge="top"], [data-edge="bottom"]) {
     left: var(--wama-left-gutter); right: var(--wama-right-gutter); width: auto; height: 10px; }
-.wama-panel-edge[data-edge="top"]    { top: calc(var(--fm-header-height, 50px) + var(--wama-top-gutter) - 1px); bottom: auto; }
-.wama-panel-edge[data-edge="bottom"] { bottom: calc(var(--fm-footer-height, 40px) + var(--wama-bottom-gutter) - 1px); top: auto; }
+.wama-panel-edge[data-edge="top"]    { top: calc(var(--fm-header-height, 50px) + var(--end) - 1px); bottom: auto; }
+.wama-panel-edge[data-edge="bottom"] { bottom: calc(var(--fm-footer-height, 40px) + var(--end) - 1px); top: auto; }
 .wama-panel-edge:focus { outline: none; }
 
 /* La ligne : le liseré qui s'allume. */
@@ -204,10 +246,10 @@ body.wama-panel-moving, body.wama-panel-moving * { cursor: grabbing !important; 
 
 /* Volet REPLIÉ : la frontière se colle au bord de la fenêtre — sa bande, ou sur un écran étroit une
    trace discrète. La pastille rentre dans la fenêtre. */
-.wama-panel-edge[data-shut="true"][data-edge="left"]  { left: 0; }
-.wama-panel-edge[data-shut="true"][data-edge="right"] { right: 0; }
-.wama-panel-edge[data-shut="true"][data-edge="top"]    { top: var(--fm-header-height, 50px); }
-.wama-panel-edge[data-shut="true"][data-edge="bottom"] { bottom: var(--fm-footer-height, 40px); }
+.wama-panel-edge[data-shut="true"][data-edge="left"]  { left: var(--off); }
+.wama-panel-edge[data-shut="true"][data-edge="right"] { right: var(--off); }
+.wama-panel-edge[data-shut="true"][data-edge="top"]    { top: calc(var(--fm-header-height, 50px) + var(--off)); }
+.wama-panel-edge[data-shut="true"][data-edge="bottom"] { bottom: calc(var(--fm-footer-height, 40px) + var(--off)); }
 .wama-panel-edge[data-shut="true"]::before { opacity: .3; }
 .wama-panel-edge[data-shut="true"]:hover::before { opacity: .75; }
 .wama-panel-edge[data-shut="true"][data-edge="left"]  .wama-panel-edge-pill { transform: translate(2px, -50%); }
@@ -245,7 +287,7 @@ body.wama-panel-moving, body.wama-panel-moving * { cursor: grabbing !important; 
 /* En haut, en bas : une barre, son nom se lit à l'horizontale. */
 .wama-panel-edge[data-band="true"]:is([data-edge="top"], [data-edge="bottom"]) {
     width: auto; height: var(--wama-panel-band); justify-content: flex-start; align-items: center; padding: 0 .8rem; }
-.wama-panel-edge[data-band="true"][data-edge="top"]    { top: var(--fm-header-height, 50px); border-bottom-width: 1px; }
+.wama-panel-edge[data-band="true"][data-edge="top"]    { top: calc(var(--fm-header-height, 50px) + var(--off)); border-bottom-width: 1px; }
 .wama-panel-edge[data-band="true"][data-edge="bottom"] { top: auto; border-top-width: 1px; }
 .wama-panel-edge[data-band="true"] .wama-panel-edge-name {
     display: block; writing-mode: vertical-rl; white-space: nowrap;
