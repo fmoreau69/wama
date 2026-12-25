@@ -226,7 +226,7 @@ def dev_cloud_keys(user, available_only: bool = True) -> set:
     return keys | (drop_unavailable(user, opened) if available_only else opened)
 
 
-def _launchable(cloud: set, user=None) -> list:
+def launchable(cloud: set, user=None) -> list:
     """Les modèles de conversation lançables (locaux installés, distants de `cloud`) — le lot
     commun aux deux planchers. `user` : seuls les modèles qu'il voit (`ROADMAP §29` étape 3)."""
     from django.db.models import Q
@@ -257,7 +257,7 @@ def development_candidates(user, source: str = '') -> list:
     from wama.model_manager.services.benchmark_sync import admission_percentile_values
 
     possible = dev_cloud_keys(user, available_only=False)
-    population = _launchable(possible, user)
+    population = launchable(possible, user)
     ranks = admission_percentile_values(population)
     floor = rank_floor(user, DEVELOPMENT_RANK_FLOOR)
     available = dev_cloud_keys(user) if possible else set()
@@ -319,8 +319,8 @@ def development_refusal(user=None, source: str = '', requested: str = '') -> str
         # n'être pas lançable pour ce compte, ou venir d'une source notée en panne (mêmes lectures
         # que `development_candidates`).
         possible = dev_cloud_keys(user, available_only=False)
-        launchable = {m.model_key for m in _launchable(possible, user)}
-        if requested not in launchable:
+        open_keys = {m.model_key for m in launchable(possible, user)}
+        if requested not in open_keys:
             why = ("n'est pas lançable pour ce compte (absent du catalogue, non installé, ou "
                    "distant non admis à ce compte)")
         elif requested in possible and requested not in dev_cloud_keys(user):
@@ -402,7 +402,7 @@ def agent_candidates(user, cloud_keys=None) -> list:
     if cloud_keys is None:
         from wama.model_manager.services.cloud_models import allowed_cloud_keys
         cloud_keys = allowed_cloud_keys(user)
-    population = _launchable(set(cloud_keys or ()), user)
+    population = launchable(set(cloud_keys or ()), user)
     floor = rank_floor(user, ASSISTANT_RANK_FLOOR)
     ranks = admission_percentile_values(population) if floor else {}
     return [m.model_key for m in population if is_agent_grade(m, ranks.get(id(m)), floor)]

@@ -7230,7 +7230,9 @@ Reste : ~~l'UI web (liste des fils)~~ (✅ 2026-12-04) ~~et la **projection** ve
 >     complète depuis la page des discussions »* : le bouton ⬇ commun
 >     (`wama_actions.download_button`) sur chaque tuile et sur la page de lecture, un lien par
 >     format — Markdown, texte, PDF, Word (`common:discussion_export`, `user_discussions.export`).
->     ENTIÈRE : tous ses messages depuis le premier (la page de lecture en montre les 200
+>     ENTIÈRE (l'en-tête du fichier dit ce que portent les outils : leur nom et leur verdict,
+>     les rapports des sous-agents entiers ; une vague se reconnaît à son OUTIL) :
+>     tous ses messages depuis le premier (la page de lecture en montre les 200
 >     derniers), la ligne des outils de chaque tour, et les rapports des sous-agents EN ENTIER avec
 >     la conclusion de l'arbitre — un message et l'historique servi au modèle les coupent. La règle
 >     de lecture est celle de la page (`_row` : la sienne ou une partagée ; une discussion qu'on ne

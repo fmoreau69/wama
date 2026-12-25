@@ -141,8 +141,12 @@ def _when(moment) -> str:
 def wave_sections(step: dict) -> list:
     """Les sections d'UNE vague de sous-agents (`delegate`), ENTIÈRES : chaque rapport avec sa tâche
     et son modèle, un rapport manquant avec sa cause, puis la conclusion de l'arbitre ou le décompte
-    d'un vote. `[]` pour une étape qui n'en est pas une."""
-    result = step.get('result') if isinstance(step, dict) else None
+    d'un vote. `[]` pour une étape qui n'en est pas une — reconnue à son OUTIL (le nom déclaré par
+    le moteur), jamais à la seule forme de son résultat."""
+    from .assistant_engine import DELEGATE_TOOL
+    if not isinstance(step, dict) or step.get('tool') != DELEGATE_TOOL:
+        return []
+    result = step.get('result')
     reports = [r for r in (result or {}).get('reports') or () if isinstance(r, dict)] \
         if isinstance(result, dict) else []
     sections = []
@@ -201,7 +205,8 @@ def export_parts(user, pk) -> tuple:
             ('Messages', str(len(turns))),
             ('Du', _when(turns[0].created_at) if turns else ''),
             ('Au', _when(turns[-1].created_at) if turns else ''),
-            ('Exportée le', _when(timezone.now()))]
+            ('Exportée le', _when(timezone.now())),
+            ('Outils', "leur nom et leur verdict ; les rapports des sous-agents sont entiers")]
     speaker = shown.get('owner') or 'Vous'
     return row.title, meta, [s for turn in turns for s in _turn_sections(turn, speaker)]
 
@@ -272,7 +277,8 @@ def write_document(user, title: str, sections, fmt: str = 'md', meta=()) -> dict
     """Le document rendu (`render_text_document`) et DÉPOSÉ dans l'espace du compte, comme un fichier
     qu'il aurait déposé lui-même (`filemanager.enregistrer_fichier_utilisateur`) : `{name, path,
     size, format, chars, output_url}` — `output_url`, l'adresse du fichier, que le chat montre en lien
-    et que la passerelle joint au message (`gateway.core._produced_files`)."""
+    (`wama-assistant-chat.js`, `toolSteps`) et que la passerelle joint au message
+    (`gateway.core._produced_files`)."""
     from django.conf import settings
     from django.core.files.uploadedfile import SimpleUploadedFile
 

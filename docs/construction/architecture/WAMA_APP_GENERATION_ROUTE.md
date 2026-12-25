@@ -6736,7 +6736,9 @@ panneau parle `JOB_*`).
 >   était au front (la card nue) et au suivi.* Le suivi dit `derived` aussi pour une card sans lot
 >   (`progress_views`), et la pose donne à la card nue l'ENTRÉE que le serveur lui rend
 >   (`queue-actions.js` : `isBare`, `entryIn` — l'enveloppe lue de la page, la card de la page
->   gardée telle quelle dedans), puis ses lots dessous ; (4) un lot posé TROP PROFOND reste replié,
+>   gardée telle quelle dedans), puis ses lots dessous — et l'entrée SANS lot qui en résulte suit
+>   la même règle à la naissance suivante (relecteur neuf du soir : la branche ne valait que pour
+>   la card nue, une piste née ensuite attendait un rechargement) ; (4) un lot posé TROP PROFOND reste replié,
 >   même retenu « ouvert » (`wama-queue-depth.js::closeDeep`, rejoué quand la file reçoit un
 >   repli — `addsFold`) ; (8) sans stockage de session, la marque « une fois » vit le temps de la
 >   page (`unstored`), et une lecture de page qui ne revient pas est abandonnée après 90 s

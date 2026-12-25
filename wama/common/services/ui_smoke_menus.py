@@ -2237,7 +2237,11 @@ def check_discussions_page(neutralize: bool = False):
                 # fichier — tous ses messages, dans le format choisi au menu.
                 export = f'/common/discussions/{row.pk}/export/'
                 offered = page.locator(f'#discussionRead a[href^="{export}?format="]').count()
-                verdicts.append((offered >= 4, f'Lire : la discussion s’exporte ({offered} formats)'))
+                # Autant de liens que de formats DÉCLARÉS (`user_discussions.export_formats`) —
+                # jamais un compte écrit ici : un format de plus au rendu commun se voit.
+                from wama.common.services.user_discussions import export_formats
+                verdicts.append((offered == len(export_formats()),
+                                 f'Lire : la discussion s’exporte ({offered} formats)'))
                 if neutralize:
                     page.route(f'**{export}**', lambda route: route.fulfill(status=404, body=''))
                 page.goto(BASE_URL + path, wait_until='networkidle', timeout=60000)

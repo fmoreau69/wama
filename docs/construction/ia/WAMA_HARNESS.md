@@ -2346,7 +2346,7 @@ sur une carte occupée, dont chaque tâche se perdait après environ 180 s.
 | « Claude en arbitre » jamais obtenu | (1) la clé nommée n'était jamais exacte, et le refus ne se lisait qu'APRÈS la vague ; (2) `claude.exe: Invalid argument` — l'invite, passée en ARGUMENT de commande, dépassait ce que la ligne de commande accepte ; (3) seule la dernière erreur d'arbitre était gardée | (1) un arbitre nommé refusé arrête la vague AVANT son départ, une fois par tour, avec le motif et les clés proches ouvertes au compte (`_DECIDER_REFUSED_FIRST`, `_named_like`) ; (2) une invite de plus de 20 000 caractères part par l'entrée standard (`claude_code.prepare(by_stdin=True)`, `PROMPT_ARG_CHARS`) ; (3) chaque arbitre essayé garde son erreur (`errors`, `replaced_errors`) | `tests_delegation`, `tests_claude_subscription` |
 | quatre appels rendus « `task` est requis » | arguments arrivés sous une enveloppe répétée (`{"args": …}`) ou illisibles (`_raw`) | l'enveloppe se déplie, le JSON relisible se relit, sinon le refus le DIT (`_readable_args`, `_UNREADABLE_ARGS`) ; une tâche vide est refusée avant tout tirage | `tests_delegation` |
 | les rapports « perdus » au tour suivant, donc le concile relancé | un résultat passé est coupé à 600 caractères dans l'historique servi, d'un « … » nu | la coupe d'une vague dit sa taille et la voie (`_HISTORY_WAVE_CUT` : `make_document(source='reports')`) — les autres outils gardent la coupe brute, décision inchangée | `tests_tool_result_budget` |
-| aucun moyen de rendre un texte long, ni un fichier | pas d'outil | **`make_document`** : un FICHIER dans les fichiers du compte (`filemanager`), en Markdown, texte, PDF ou Word (`document_export.render_text_document`, le rendu de tout texte que WAMA assemble) — le texte que le modèle écrit, ou une SOURCE recopiée mot pour mot : les rapports entiers de la dernière vague (`reports`, du tour en cours — `tool_trace.during_turn` — ou du fil), sa dernière réponse (`last_answer`), une discussion entière (`discussion`). Le chat montre le lien, la passerelle le joint (`output_url`, `gateway.core._produced_files`). Écriture DIRECTE (un fichier privé de plus, que le compte supprime) | `tests_assistant_surfaces.DiscussionsTest`, `tests_downloads`, `tests_tool_effects` |
+| aucun moyen de rendre un texte long, ni un fichier | pas d'outil | **`make_document`** : un FICHIER dans les fichiers du compte (`filemanager`), en Markdown, texte, PDF ou Word (`document_export.render_text_document`, le rendu de tout texte que WAMA assemble) — le texte que le modèle écrit, ou une SOURCE recopiée (mot pour mot en Markdown ; les formats nus en retirent les marques) : les rapports entiers de la dernière vague (`reports`, du tour en cours — `tool_trace.during_turn` — ou du fil), sa dernière réponse (`last_answer`), une discussion entière (`discussion`). Le chat montre le lien, la passerelle le joint (`output_url`, `gateway.core._produced_files`). Écriture DIRECTE (un fichier privé de plus, que le compte supprime) | `tests_assistant_surfaces.DiscussionsTest`, `tests_downloads`, `tests_tool_effects` |
 
 **L'export d'une discussion entière** (même demande) vit avec la famille des discussions :
 `ROADMAP §19.5`.
@@ -2358,25 +2358,59 @@ route, deux tests de `tests_claude_subscription` allégés : la porte de confide
 EN PROCESS sous un `subprocess.run` remplacé pour tout le processus — un rouge qui préexistait
 (le délai lu était celui de la détection) et plusieurs minutes par test.
 
-⚠ **Limites, dites** : (1) ce que le tour dit faire n'arrive qu'aux surfaces qui écoutent le flux —
-le web ; la passerelle (Discord) et l'API v1 n'ont ni flux ni marque de tour (les marques sont
-posées par les vues web) : un concile lancé de Discord reste muet jusqu'à sa réponse ; (2) les
-étapes des SOUS-AGENTS ne sont toujours pas à l'écran (§7.4 étape 4) — seule la vague dit où elle
-en est ; (3) la reprise par un couloir distant peut rendre tous les avis d'UN modèle : c'est dit
-(`one_model`), pas empêché — la règle « deux modèles au moins » ne vaut qu'au départ du concile.
+**Revérification à neuf du même jour** (deux relecteurs sans le raisonnement de la session, sur
+`5d419502f` ; chaque écart confronté au code avant d'être corrigé) :
+
+| écart confirmé | ce qui change | garde |
+|---|---|---|
+| un tour tué sans sa fin (serveur relancé en pleine réponse) laissait sa marque, que chaque tour suivant de la discussion PROLONGEAIT : « un tour d'avant court encore » à chaque message, discussion impossible à supprimer | une marque n'est crue que tant que SON tour donne signe de vie (`conversation_store._stored` : l'entrée du tour, posée à son départ, prolongée par ses seuls `note_running`, retirée à sa fin) ; un seul écrivain à la fois sur la liste (`_one_writer`) | `tests_assistant_surfaces` (tour mort non cru, liste nettoyée ; contre-cas : signe vivant cru) |
+| la marque d'un tour n'était posée que par les deux vues web : Discord, l'API et le MCP ne savaient pas qu'un tour courait, la même vague y repartait | le MOTEUR la pose, pour toute surface (`assistant_engine._marked_running` sur `conversation_turn`) ; les vues web n'en posent plus | `tests_assistant_surfaces` (discord, api, web) |
+| la note d'ouverture citait aussi un tour qui ne faisait qu'écrire sa réponse — celui que le nouveau message venait d'interrompre | seul un tour qui FAIT quelque chose (`doing`) est dit au suivant | `tests_assistant_surfaces` |
+| une vague trop longue pour le tour disait « rappelle l'outil avec un filtre » : le concile relancé | le résultat coupé d'une vague nomme le document (`_BOUNDED_WAVE_REST`) ; les autres outils gardent leur phrase | `tests_delegation` |
+| un couloir qui rendait UN rapport vide était tenu pour muet, ses tâches suivantes lui étaient retirées | « sans rapport » se dit en donnée (`unanswered`) et n'écarte pas le couloir | `tests_delegation` |
+| le motif d'un arbitre refusé vivait à côté de la porte commune, la liste des clés proches relisait le catalogue à sa façon, et la boucle reconnaissait le refus à sa PHRASE | le motif précis est celui de `check_chat_model` (réglages, API et `!modele` le lisent aussi) ; les clés proches viennent du lot lançable du compte (`development_models.launchable`) ; le refus porte une donnée (`DECIDER_RETRY`) | `tests_delegation` |
+| un tour SUIVI à l'écran, abandonné par un nouvel envoi, ne revenait qu'au rechargement | il reste dû (`owed`) et rejoint l'écran à la fin du nouveau tour | V8 du chat |
+| le lien du fichier rendu n'existait que si le modèle l'écrivait | le chat le montre sous l'étape de tout outil qui rend un `output_url` (`toolSteps`) ; la passerelle le joint déjà — gardé sur le résultat RÉEL de l'outil | V8 du chat, `tests_assistant_surfaces` |
+| « recopié mot pour mot » était faux hors Markdown | dit tel que c'est : `md` garde le texte exactement ; texte, PDF et Word sont du texte nu (`strip_markdown` : titres, code et tableaux perdent leurs marques, jamais leurs mots) | `tests_assistant_surfaces` |
+| dans un salon lu par d'autres, `make_document(source='discussion', discussion_id=…)` y joignait une AUTRE discussion du compte | refusé (`_SHARED_PLACE`, la règle des outils des discussions) ; ce qui se dit dans le salon s'y rend | `tests_assistant_surfaces` |
+
+Chaque garde rougit sur sa mutation (17 mutations en deux jeux, défaites une à une). ⚠ **Écrit,
+pas joué en service** : ces corrections attendent une relance (web, workers, passerelle, MCP) ;
+les gestes navigateur de la page des discussions et des cards nées se rejouent après elle.
+
+⚠ **Limites, dites** : (1) ce que le tour dit faire ne s'AFFICHE qu'aux surfaces qui écoutent le
+flux — le web ; la marque du tour, elle, est posée sur toute surface, donc un second message y
+sait qu'un tour court et une seconde vague n'y part plus, mais la passerelle (Discord) ne montre
+toujours que « écrit… » pendant un tour ; (2) les étapes des SOUS-AGENTS ne sont toujours pas à
+l'écran (§7.4 étape 4) — seule la vague dit où elle en est ; (3) des avis venus d'UN seul modèle
+(reprise d'un couloir muet par le seul couloir qui répond) ne sont pas un concile : ils sont
+gardés et dits (`one_model`), sans relectures croisées, ni arbitre, ni vote — la règle du
+2026-12-07 appliquée à ce que la vague a RENDU, pas seulement à son départ ; (4) les formats nus
+(texte, PDF, Word) d'un document perdent la mise en forme Markdown — un tableau y devient des
+lignes ; le Converter, lui, la rend ; (5) relevés non corrigés : un appel aux arguments illisibles
+n'a pas de borne de reprises dans le tour (`_UNREADABLE_ARGS`) ; deux tours partis au même instant
+peuvent chacun lire « aucune vague en cours » avant que l'autre pose la sienne ; un rôle lancé
+détaché par la surface de développement ne porte pas de marque de tour ; l'export d'une
+discussion n'a pas de borne de taille ; `read_discussion` ne regarde pas si le lieu est partagé
+(plus ancien que `make_document`, même question).
 
 ⏳ **À trancher par Fabien** : (a) un message envoyé pendant qu'un tour court — aujourd'hui le
 second tour part, sait que le premier court et la page suit les deux ; l'alternative est « un seul
 tour à la fois par discussion » (le message attend, `ROADMAP §19.5`, point 3 des discussions à
 plusieurs) ; (b) la seconde vague refusée tant qu'une première court dans la même discussion —
 gardé tel quel ou borné par compte ; (c) faut-il un accord avant `make_document` (direct
-aujourd'hui).
+aujourd'hui) ; (d) **des avis d'un seul modèle** — deux lectures, la première retenue parce
+qu'elle ne rend aucun résultat faux : *les avis sont rendus, dits d'un seul modèle, et la
+conclusion revient au modèle du tour, qui le dit* ; ou *un arbitre d'un AUTRE modèle peut encore
+conclure* (deux modèles en jeu, mais des avis qui n'en confrontent qu'un — la décision du
+2026-12-07 dit que ce n'est pas un concile) ; (e) Discord pendant un tour : « écrit… » seul, ou
+un message d'étape édité au fil du tour ; (f) `read_discussion` dans un lieu partagé.
 
 ## 10. Journal
 
 | date | ce qui a été fait |
 |---|---|
-| **2026-12-25** | **Un concile vu de l'utilisateur** (§9, « Relevé du 2026-12-25 ») : sept défauts lus dans les étapes d'un fil réel et corrigés — le tour dit ce qu'il fait (événement `progress`, marque du tour), les tours d'une discussion se rangent et la seconde vague ne part pas, un couloir muet n'est interrogé qu'une fois, l'arbitre nommé est refusé avant la vague, l'invite longue de Claude Code part par l'entrée standard, les arguments illisibles se disent, et l'outil `make_document` rend un fichier (texte du modèle, rapports entiers d'une vague, dernière réponse, discussion). |
+| **2026-12-25** | **Un concile vu de l'utilisateur** (§9, « Relevé du 2026-12-25 ») : sept défauts lus dans les étapes d'un fil réel et corrigés — le tour dit ce qu'il fait (événement `progress`, marque du tour), les tours d'une discussion se rangent et la seconde vague ne part pas, un couloir muet n'est interrogé qu'une fois, l'arbitre nommé est refusé avant la vague, l'invite longue de Claude Code part par l'entrée standard, les arguments illisibles se disent, et l'outil `make_document` rend un fichier (texte du modèle, rapports entiers d'une vague, dernière réponse, discussion). Revérifié à neuf le soir : dix écarts confirmés et corrigés (marque d'un tour mort, marque posée par le moteur sur toute surface, avis d'un seul modèle sans arbitre, lien du fichier dans le chat, discussion privée dans un salon partagé…). |
 | **2026-12-16** (soir) | **Chantier API regroupé ici** (§9, « Chantier API ») : principe, état mesuré (240 outils, 97 adresses sans outil, 15 de coulisse), décisions, reste par famille, reprise ; les points 5 à 8 du bloc « fil web n° 46 » de `WAMA_LLM` déplacés mot pour mot. Le même jour : le remontage des dossiers connectés passe par `dev_run_operation`, les adresses de coulisse sortent du compte, `api_remount_shares` et `api_search` retirées (R302, R306). |
 | **2026-12-16** | **S, revérifié à neuf** : l'élément que l'adresse désigne se lit sur la surface de détail de son DOMAINE, clé entière ou UUID (`navigation._element_at`, `app_modes.domain_surface`) — l'assistant ne propose `get_item_detail` que sur une surface que le registre de détail connaît ; les présentations n'ont plus qu'UNE déclaration (`reports.PRESENTATIONS` : gabarit et forme ; `views.PDF_PAGES` et les routes pdf en dérivent), une page publiée sans route sort du menu au lieu de faire tomber l'accueil (`f6f01d076`). |
 | **2026-12-15** | **S complété** (§9, ligne S) : l'assistant connaît et ouvre les présentations, rapports et archives de l'accueil (menu généré de leur déclaration), les deux pages d'administration hors menu, et sait quel élément l'adresse désigne. |

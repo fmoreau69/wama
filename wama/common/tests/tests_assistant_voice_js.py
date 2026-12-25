@@ -430,6 +430,63 @@ class TypingWhileItThinksTest(SimpleTestCase):
         ctx.eval("chat.earlierTurn = {content: 'ailleurs', doing: ''}; answer(4);")
         self.assertEqual('[[{"content":"ailleurs","doing":""},true]]', ctx.eval("JSON.stringify(followed)"))
 
+    def test_a_followed_turn_given_up_by_a_new_message_stays_owed(self):
+        """Fresh review of 2026-12-25 : a turn FOLLOWED on screen (the page was reloaded during its
+        answer, or it was taken over one message earlier) was dropped by the next send with nothing
+        owed — its answer showed at the next reload only, the defect the follow-up was written for.
+        Contre-épreuve : nothing followed, nothing owed."""
+        ctx = self._ctx()
+        ctx.eval("var followed = []; chat.followRunning = function (r, quiet) { followed.push([r, quiet]); };")
+        ctx.eval("chat.running = {}; type('Nouvelle question');")
+        ctx.eval("0")
+        self.assertIsNone(ctx.eval("chat.running"), 'the new message takes the screen')
+        ctx.eval("answer(0);")
+        self.assertEqual('[[null,true]]', ctx.eval("JSON.stringify(followed)"),
+                         'its answer joins the screen once the new turn has ended')
+        ctx.eval("followed = []; type('Encore');")
+        ctx.eval("0")
+        ctx.eval("answer(1);")
+        self.assertEqual('[]', ctx.eval("JSON.stringify(followed)"))
+
+
+class ToolFileIsShownAsALinkTest(SimpleTestCase):
+    """A tool that HANDS a file (`output_url` of its result — `make_document`) : the chat shows its
+    link under the step, whether the model wrote it in its answer or not (fresh review of
+    2026-12-25 : the link only existed when the model wrote it). V8, served file."""
+
+    def test_the_file_a_tool_hands_is_linked_under_its_step(self):
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv : pas de V8')
+        source = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js'
+                  / 'wama-assistant-chat.js').read_text(encoding='utf-8')
+        ctx = MiniRacer()
+        ctx.eval(CHAT_BROWSER + source)
+        ctx.eval("""
+            document.createElement = function (tag) {
+              return { tag: tag, children: [], appendChild: function (c) { this.children.push(c); } }; };
+            var chat = Object.create(WamaAssistantChat._Chat.prototype);
+            function links(steps, full) {
+              chat.full = full;
+              var found = [];
+              (function walk(node) { (node.children || []).forEach(function (c) {
+                if (c.tag === 'a') found.push([c.href, c.textContent]); walk(c); }); })(chat.toolSteps(steps));
+              return JSON.stringify(found);
+            }
+            var made = { tool: 'make_document', ok: true,
+                         result: { done: true, name: 'Concile.md', output_url: '/media/users/1/temp/Concile.md' } };
+        """)
+        for full in ('false', 'true'):
+            self.assertEqual('[["/media/users/1/temp/Concile.md","📎 Concile.md"]]',
+                             ctx.eval(f"links([made], {full})"), full)
+        # Neither a refused step, nor an address that is not a path of this site, nor a step without file.
+        for step in ("{tool: 'make_document', ok: false, result: {error: 'refus', output_url: '/media/x.md'}}",
+                     "{tool: 'x', result: {output_url: '//ailleurs.example/x.md'}}",
+                     "{tool: 'x', result: {output_url: 'https://ailleurs.example/x.md'}}",
+                     "{tool: 'search_docs', result: {results: []}}"):
+            self.assertEqual('[]', ctx.eval(f"links([{step}], true)"), step)
+
 
 #: Un flux d'événements que le test écrit (`chunks`), lu par le vrai `sendStreaming`.
 CHAT_STREAM = r"""

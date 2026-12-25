@@ -328,8 +328,17 @@ def check_chat_model(user, model_key: str) -> tuple:
     if row is None:
         return f"Modèle inconnu du catalogue : {model_key}", 400
     if row.execution == 'cloud' and model_key not in allowed_cloud_keys(user, automatic=False):
-        return ("Ce modèle distant n'est pas ouvert par vos clés d'API, ou votre profil est en "
-                "« 100 % local »."), 403
+        # La raison PRÉCISE quand le profil en donne une (`cloud_models.cloud_refusal` : « 100 %
+        # local », ou le plafond d'hébergement que la source dépasse) — le message commun faisait
+        # conclure à une clé manquante devant un compte dont la clé était bonne (2026-12-25).
+        try:
+            from wama.model_manager.services.cloud_models import cloud_refusal
+            precise = cloud_refusal(user, model_key.partition(':')[0])
+        except Exception:
+            logger.debug("[ai_chat] raison du refus non précisée", exc_info=True)
+            precise = ''
+        return (precise or "Ce modèle distant n'est pas ouvert par vos clés d'API, ou votre profil "
+                           "est en « 100 % local »."), 403
     return None, 0
 
 
@@ -1946,15 +1955,23 @@ _DECIDER_REFUSED_FIRST = (
     "L'arbitre demandé ({key}) n'est pas retenu : {reason} Rien n'a été lancé. Arbitres ouverts à "
     "ce compte, par leur clé exacte : {open}. Rappelle `delegate` avec l'une de ces clés dans "
     "`decider`, ou sans `decider` pour un arbitre tiré — et dis à l'utilisateur lequel arbitre.")
+#: Une délégation sans tâche (la vague la refuse entière avant de partir, un sous-agent seul aussi).
+_TASK_REQUIRED = (f"{DELEGATE_TOOL} : `task` est requis — la tâche entière, compréhensible sans cette "
+                  f"conversation.")
 #: Le couloir dont le modèle n'a pas répondu à la tâche d'avant : ses tâches suivantes ne
 #: l'attendent pas une seconde fois (même discussion : un local à charger, carte prise, a coûté
 #: 180 s à CHACUNE de ses deux ou trois tâches).
 _LANE_SILENT = "Sous-agent non lancé : {model} n'a pas répondu à la tâche précédente de son couloir."
 #: Tous les avis rendus viennent d'UN modèle (les autres couloirs muets, leurs tâches reprises par
-#: celui qui répond quand il est distant) : le concile se tient, et le DIT.
+#: celui qui répond) : ce n'est PAS un concile — la règle de `_COUNCIL_NEEDS_MODELS` (Fabien,
+#: 2026-12-07 : cinq avis d'un même modèle ne sont pas un concile), appliquée à ce que la vague a
+#: RENDU et plus seulement à ce qu'elle a tiré. Ni relectures croisées (le modèle classerait ses
+#: propres avis), ni arbitre, ni vote : les avis sont rendus, et le DISENT.
 _ONE_MODEL_OPINIONS = (
     "Les {count} avis viennent d'un seul modèle ({model}) : les autres modèles n'ont pas répondu. "
-    "Dis-le à l'utilisateur.")
+    "Ce n'est pas un concile, qui en demande au moins deux : ni relectures croisées, ni arbitre, ni "
+    "vote. Dis-le à l'utilisateur ; la conclusion que tu tires de ces avis est la TIENNE (le modèle "
+    "du tour), pas celle d'un concile.")
 #: Un autre tour de la MÊME discussion tient déjà une vague (un message envoyé pendant qu'elle
 #: tourne lance un second tour, `WAMA_LLM` — règle de la voix) : une seconde vague se disputerait
 #: les mêmes modèles. Refusée avec l'état de la première, que le modèle relaie.
@@ -1968,6 +1985,9 @@ _UNREADABLE_ARGS = (
     "Les arguments de `{tool}` sont illisibles ({chars} caractères reçus, JSON incomplet — souvent "
     "coupé par la limite de longueur de la réponse) : rien n'a été exécuté. Renvoie l'appel "
     "entier, en plus court.")
+#: Marque le résultat d'une vague arrêtée par `_DECIDER_REFUSED_FIRST` : la boucle y lit que ce refus
+#: a déjà eu lieu dans le tour (une donnée, jamais la phrase à reconnaître).
+DECIDER_RETRY = 'decider_retry'
 #: L'arbitre en échec est remplacé UNE fois, comme un agent (`_replacement_lane`).
 DECIDER_ATTEMPTS = 2
 #: Ce que reçoit le sous-agent en tête de sa tâche : il rend un RAPPORT au parent, pas une réponse
@@ -2361,20 +2381,19 @@ def _tally(reports: list, options: list) -> dict:
 
 def _named_like(user, named: str, limit: int = 8) -> list:
     """Les clés d'arbitre OUVERTES au compte les plus proches de ce que la demande a nommé (« claude »,
-    « claude-abo:opus-5-6 » → `claude_code:opus`) : les modèles de conversation du catalogue, les
-    distants bornés à ce que ses clés et son profil ouvrent au choix (`allowed_cloud_keys`), classés
-    par le nombre de mots du nom donné qu'ils portent. Sans mot commun, le lot du concile."""
+    « claude-abo:opus-5-6 » → `claude_code:opus`) : les modèles de conversation LANÇABLES qu'il voit
+    (`development_models.launchable` — locaux installés, distants que ses clés et son profil ouvrent
+    au choix, `allowed_cloud_keys(automatic=False)` ; ni un modèle proposé non validé, ni une ligne
+    qu'il ne voit pas), classés par le nombre de mots du nom donné qu'ils portent. Sans mot commun,
+    le lot du concile."""
     try:
-        from wama.model_manager.models import AIModel
+        from wama.common.services.development_models import launchable
         from wama.model_manager.services.cloud_models import allowed_cloud_keys
         words = {w for w in re.split(r'[^a-z0-9]+', str(named).lower()) if len(w) >= 3}
-        opened = allowed_cloud_keys(user, automatic=False)
         scored = []
-        for key, execution, name in AIModel.objects.filter(
-                is_available=True, model_type='llm').values_list('model_key', 'execution', 'name'):
-            if execution == 'cloud' and key not in opened:
-                continue
-            text = f'{key} {name}'.lower()
+        for row in launchable(allowed_cloud_keys(user, automatic=False), user):
+            key = row.model_key
+            text = f'{key} {row.name}'.lower()
             score = sum(1 for w in words if w in text)
             if score:
                 scored.append((-score, key))
@@ -2432,15 +2451,14 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
                  if str(t.get('task') or '').strip() else t for t in tasks]
     # Une tâche VIDE n'occupe ni couloir ni remplaçant : l'appel est refusé entier, tout de suite.
     if any(not str((t or {}).get('task') or '').strip() for t in tasks):
-        return ({'error': f"{DELEGATE_TOOL} : `task` est requis — la tâche entière, compréhensible "
-                          f"sans cette conversation. Rien n'a été lancé."}, [], {})
+        return {'error': f"{_TASK_REQUIRED} Rien n'a été lancé."}, [], {}
     # L'arbitre NOMMÉ par la demande (M9) : admis par la porte commune, ou refusé en le disant.
     decider, decider_refused = _named_decider(user, args.get('decider'), decide)
     if decider_refused and retry_decider and decide in ('synthesis', 'review'):
         named = str(args.get('decider') or '').strip()
         return ({'error': _DECIDER_REFUSED_FIRST.format(
             key=named, reason=_refusal_reason(user, named, decide),
-            open=', '.join(_named_like(user, named)) or 'aucun')}, [], {})
+            open=', '.join(_named_like(user, named)) or 'aucun'), DECIDER_RETRY: True}, [], {})
     # Sinon, l'arbitre tiré a sa place RÉSERVÉE avant les couloirs (`_reserved_arbiter`).
     decider = _reserved_arbiter(user, decide, decider)
     # Le décideur est un sous-agent de plus : sa place se réserve avant la vague.
@@ -2458,20 +2476,20 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
     # Les couloirs dont le modèle n'a pas répondu, et le compte des tâches rendues (dit au fil).
     silent, done = set(), [0]
     models = ', '.join(dict.fromkeys(turn_model_key(*lane) or '?' for lane in lanes))
-    if council:
+    if council and kept:
         arbiter = f" ; arbitre : {decider}" if decider and decide in ('synthesis', 'review') else ''
         say(f"Concile réuni : {len(kept)} avis demandés ({models}){arbiter}.")
-    else:
+    elif kept:
         say(f"{len(kept)} sous-agent(s) lancé(s) ({models}).")
 
-    def answering_lane():
-        """Un couloir DISTANT de la vague dont le modèle répond encore : il reprend la tâche d'un
-        couloir muet quand aucun modèle neuf ne reste. Jamais un local : il ne reçoit pas deux
-        appels à la fois (`_run_lanes`)."""
+    def answering_lane(own):
+        """Un AUTRE couloir DISTANT de la vague dont le modèle répond encore : il reprend la tâche
+        d'un couloir en échec quand aucun modèle neuf ne reste. Jamais un local : il ne reçoit pas
+        deux appels à la fois (`_run_lanes`)."""
         try:
             from wama.model_manager.services.cloud_models import is_cloud_key
             return next((k for k, lane in enumerate(lanes)
-                         if turn_model_key(*lane) not in silent
+                         if turn_model_key(*lane) not in silent | {own}
                          and is_cloud_key(turn_model_key(*lane))), None)
         except Exception:
             return None
@@ -2495,15 +2513,18 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
         replaced = None
         if 'error' in result:
             with lock:
-                silent.add(own)
+                # Muet = le MODÈLE n'a pas répondu (délai, panne). Une réponse vide à CETTE tâche
+                # (`unanswered`) ne dit rien de la suivante : son couloir garde ses tâches.
+                if not result.get('unanswered'):
+                    silent.add(own)
                 spare = _replacement_lane(user, taken, council=council, decider=decider)
                 if spare is not None:
                     taken.add(turn_model_key(*spare))
                     lanes.append(spare)
                     assignment[i] = len(lanes) - 1      # sa relecture suit le remplaçant
                 else:
-                    # Aucun modèle neuf : un couloir de la vague qui répond reprend la tâche.
-                    k = answering_lane()
+                    # Aucun modèle neuf : un autre couloir de la vague, qui répond, reprend la tâche.
+                    k = answering_lane(own)
                     if k is not None:
                         spare, assignment[i] = lanes[k], k
             if spare is not None:
@@ -2512,7 +2533,7 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
                 replaced = result['error']
                 result, steps, more = attempt(i, spare)
                 _add_usage(usage, more)
-                if 'error' in result:
+                if 'error' in result and not result.get('unanswered'):
                     with lock:
                         silent.add(turn_model_key(*spare))
         seconds = round(time.monotonic() - started, 1)
@@ -2550,8 +2571,14 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
         return tool_result, trace, usage
     opinions = [turn_model_key(*lanes[assignment[i]])
                 for i, report in enumerate(reports) if 'error' not in report]
-    if council and len(opinions) > 1 and len(set(opinions)) == 1 and len(silent) > 0:
+    if council and len(opinions) > 1 and len(set(opinions)) == 1:
+        # Tous les avis RENDUS viennent d'un modèle (les autres muets, sans réponse, ou leurs tâches
+        # reprises par lui) : ils sont rendus, sans conclusion « du concile » — ni relectures
+        # croisées, ni arbitre, ni vote.
         tool_result['one_model'] = _ONE_MODEL_OPINIONS.format(count=len(opinions), model=opinions[0])
+        if decide:
+            tool_result['decision'] = {'mode': decide, 'error': tool_result['one_model']}
+        return tool_result, trace, usage
     if decide == 'vote':
         tool_result['decision'] = _tally(reports, options)
         return tool_result, trace, usage
@@ -2639,10 +2666,8 @@ def _readable_args(tool_name: str, args) -> tuple:
         if tool_name == DELEGATE_TOOL:
             return False
         try:
-            import inspect
-
-            from wama.tool_api import TOOL_REGISTRY
-            return 'args' in inspect.signature(TOOL_REGISTRY[tool_name]).parameters
+            from wama.tool_api import TOOL_REGISTRY, _tool_signature
+            return 'args' in _tool_signature(TOOL_REGISTRY[tool_name]).parameters
         except Exception:
             return True          # outil hors du registre (surface de développement, programme) : intact
 
@@ -2679,25 +2704,12 @@ def _named_decider(user, value, decide) -> tuple:
 
 
 def _refusal_reason(user, key: str, decide) -> str:
-    """Pourquoi l'arbitre nommé `key` n'est pas retenu, '' s'il l'est. La porte reste
-    `check_chat_model` ; pour un distant refusé, la raison PRÉCISE est celle du profil quand il y en
-    a une (`cloud_models.cloud_refusal` : « 100 % local », ou le plafond d'hébergement que sa source
-    dépasse) — le message commun disait « vos clés d'API, ou votre profil », et l'assistant
-    concluait à une clé manquante devant un compte dont la clé était bonne (2026-12-25)."""
+    """Pourquoi l'arbitre nommé `key` n'est pas retenu, '' s'il l'est : la porte commune
+    (`check_chat_model`) et SA raison — celle que lisent aussi les réglages, l'API et `!modele`."""
     if decide not in ('synthesis', 'review'):
         return "seule une décision `synthesis` ou `review` a un arbitre."
-    error, code = check_chat_model(user, key)
-    if not error:
-        return ''
-    if code == 403:
-        try:
-            from wama.model_manager.services.cloud_models import cloud_refusal
-            precise = cloud_refusal(user, key.partition(':')[0])
-            if precise:
-                return precise
-        except Exception:
-            logger.debug("[ai_chat] raison du refus non précisée", exc_info=True)
-    return error.rstrip('.') + '.'
+    error, _code = check_chat_model(user, key)
+    return error.rstrip('.') + '.' if error else ''
 
 
 def _add_usage(total: dict, more: dict) -> None:
@@ -2907,8 +2919,7 @@ def _delegate(user, args: dict, *, provider, llm_model, depth, deadline,
 
     task = str((args or {}).get('task') or '').strip()
     if not task:
-        return ({'error': f"{DELEGATE_TOOL} : `task` est requis — la tâche entière, compréhensible "
-                          f"sans cette conversation."}, [], {})
+        return {'error': _TASK_REQUIRED}, [], {}
     domain = resolve_domain((args or {}).get('domain'))
     brief = _COUNCIL_AGENT_BRIEF if council else _SUB_AGENT_BRIEF
     sub = run_assistant_turn(user, brief + task, provider=provider, model=llm_model,
@@ -2921,8 +2932,10 @@ def _delegate(user, args: dict, *, provider, llm_model, depth, deadline,
     if 'error' in sub:
         return {'error': f"Sous-agent en échec : {sub['error']}"}, steps, usage
     if sub.get('unanswered'):
+        # `unanswered` : le modèle a RÉPONDU, vide — une donnée que lit la vague (`_delegate_wave` :
+        # son couloir n'est pas muet), jamais la phrase à reconnaître.
         return ({'error': f"Sous-agent sans rapport : {sub.get('response', '')}",
-                 'model': sub.get('model', '')}, steps, usage)
+                 'model': sub.get('model', ''), 'unanswered': True}, steps, usage)
     return ({'report': sub.get('response', ''), 'model': sub.get('model', ''),
              'tools_used': [step['tool'] for step in steps],
              **({'cut': True} if sub.get('cut') else {})}, steps, usage)
@@ -2975,6 +2988,11 @@ _HISTORY_RESULT_CHARS = 600
 #: Suit la coupe d'une vague de sous-agents d'un tour passé : ce qui manque n'est pas perdu.
 _HISTORY_WAVE_CUT = (" [coupé ici : {total} caractères au fil. Les rapports ENTIERS se rendent en "
                      "fichier par make_document(source='reports'), sans relancer les sous-agents.]")
+#: Le « reste » d'un résultat borné PENDANT le tour (`_bounded_payload`) : rappeler l'outil plus
+#: étroitement — sauf une vague de sous-agents, qu'on ne « rappelle » qu'en la relançant.
+_BOUNDED_REST = "Pour le reste, rappelle l'outil avec un filtre, une limite ou un identifiant."
+_BOUNDED_WAVE_REST = ("Ne relance PAS les sous-agents pour le reste : leurs rapports ENTIERS se rendent "
+                      "en fichier par make_document(source='reports').")
 #: Budget d'UN résultat d'outil renvoyé au MODÈLE pendant le tour (`WAMA_HARNESS §9` chantier 1).
 #: Jusqu'au 2026-10-28 la boucle le réinjectait ENTIER : `get_item_detail` d'une transcription
 #: pèse 61 642 caractères (mesuré le 22/09), renvoyés à CHAQUE itération suivante. Un FILET
@@ -3041,15 +3059,16 @@ _HISTORY_INVENTED_PLACEHOLDER = (
     "n'avait été appelé.)")
 
 
-def _bounded_payload(payload: str, limit: int) -> str:
+def _bounded_payload(payload: str, limit: int, rest: str = _BOUNDED_REST) -> str:
     """Un résultat trop long, borné en le DISANT : la taille d'origine en tête, puis le début et la
-    fin. Le modèle sait qu'il ne voit qu'une partie et peut rappeler l'outil plus étroitement —
-    une coupe muette le laisserait conclure sur un texte qu'il croit complet."""
+    fin. Le modèle sait qu'il ne voit qu'une partie et comment avoir le `rest`e (rappeler l'outil
+    plus étroitement, par défaut) — une coupe muette le laisserait conclure sur un texte qu'il croit
+    complet."""
     if len(payload) <= limit:
         return payload
     head, tail = payload[:limit - _TOOL_RESULT_TAIL], payload[-_TOOL_RESULT_TAIL:]
     return (f"[Résultat tronqué : {limit} caractères montrés sur {len(payload)}, le début et la "
-            f"fin. Pour le reste, rappelle l'outil avec un filtre, une limite ou un identifiant.]\n"
+            f"fin. {rest}]\n"
             f"{head}\n[… {len(payload) - limit} caractères omis …]\n{tail}")
 
 
@@ -3132,7 +3151,8 @@ def _tool_result_message(tool_name: str, tool_result, limit: int = None, *,
     (`_HISTORY_WAVE_CUT`), le modèle les croyait perdus et relançait le concile."""
     payload = json.dumps(tool_result, ensure_ascii=False, default=str)
     if limit and announce:
-        payload = _bounded_payload(payload, limit)
+        payload = _bounded_payload(payload, limit, *(
+            (_BOUNDED_WAVE_REST,) if tool_name == DELEGATE_TOOL else ()))
     elif limit and len(payload) > limit:
         payload = payload[:limit] + '…' + (
             _HISTORY_WAVE_CUT.format(total=len(payload)) if tool_name == DELEGATE_TOOL else '')
@@ -3245,6 +3265,30 @@ def _other_waves() -> str:
                       for mark in conversation_store.other_turns() if mark.get('wave'))
 
 
+def _marked_running(turn):
+    """Décorateur du tour commun : la discussion dit qu'il COURT, quelle que soit la surface
+    (`conversation_store.turn_running`). Posée ici et non par une surface (relecture à neuf du
+    2026-12-25 : seules les deux vues du web la posaient — sur Discord, par l'API et le MCP, un
+    second message relançait le même concile à côté du premier, et rien ne disait ce que le tour
+    faisait). Jamais une raison d'échouer : sans marque (cache en panne, appel sans compte), le
+    tour répond."""
+    import contextlib
+    import functools
+
+    @functools.wraps(turn)
+    def wrapped(user, message, **kwargs):
+        from wama.common.services import conversation_store
+        with contextlib.ExitStack() as stack:
+            try:
+                stack.enter_context(conversation_store.turn_running(
+                    user, kwargs.get('thread_key') or '', message, kwargs.get('surface') or 'web'))
+            except Exception:
+                logger.debug("[ai_chat] tour non marqué « en cours »", exc_info=True)
+            return turn(user, message, **kwargs)
+    return wrapped
+
+
+@_marked_running
 @one_session_per_turn
 def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: str = '',
                          provider: str = None, model: str = None,
@@ -3389,7 +3433,10 @@ def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: s
     # Un AUTRE tour court encore dans cette discussion (un message envoyé pendant sa réponse : le
     # serveur le finit, `WAMA_LLM` — règle de la voix) : ce tour-ci le SAIT, au lieu de relancer la
     # même demande à côté (2026-12-25, discussion n° 52 : neuf conciles lancés, plusieurs à la fois).
-    earlier = conversation_store.other_turns()
+    # Seulement un tour qui FAIT quelque chose (un outil, un concile : il l'a dit, `doing`). Un tour
+    # qui ne faisait qu'écrire sa réponse a été REPRIS par ce message (`WAMA_LLM`, règle de la voix :
+    # une interruption, une question retapée) — en parler à chaque reprise serait du bruit.
+    earlier = [mark for mark in conversation_store.other_turns() if mark.get('doing')]
     if earlier:
         opening = [*opening, {'role': 'user', 'content': _EARLIER_TURN_NOTE.format(turns='\n'.join(
             f"- « {str(mark.get('message') or '')[:300]} » — {conversation_store.describe_running(mark)}"
@@ -4093,15 +4140,17 @@ def run_assistant_turn(user, message: str, provider: str = None,
                 for agent in step.get('sub_agents') or () if agent.get('role') != 'reviewer')
             # Un arbitre nommé refusé arrête la vague avant son départ UNE fois par tour : au second
             # refus, elle se tient avec l'arbitre tiré (`_DECIDER_REFUSED_FIRST`).
-            asked_before = any(step['tool'] == DELEGATE_TOOL and 'Arbitres ouverts' in str(
-                (step.get('result') or {}).get('error') or '') for step in tool_steps)
+            asked_before = any(step['tool'] == DELEGATE_TOOL and isinstance(step.get('result'), dict)
+                               and step['result'].get(DECIDER_RETRY) for step in tool_steps)
             say("Sous-agents : tirage des modèles.", wave=True)
             try:
                 tool_result, sub_agents, sub_usage = _delegate_wave(
                     user, tool_args, provider=provider, llm_model=llm_model, depth=depth,
                     deadline=deadline, budget=budget, say=say, retry_decider=not asked_before)
             finally:
-                say("Je lis les rapports des sous-agents.", wave=False)
+                # La marque de vague tombe quoi qu'il arrive ; la phrase ne se dit que si des
+                # sous-agents ont tourné (un appel refusé avant de partir n'a rien à lire).
+                say("Je lis les rapports des sous-agents." if sub_agents else '', wave=False)
             for key in total_usage:
                 total_usage[key] += sub_usage.get(key) or 0
         elif invented := _unsourced_write_facts(tool_name, tool_args, tool_steps, message, history):

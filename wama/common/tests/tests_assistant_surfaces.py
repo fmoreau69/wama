@@ -227,6 +227,9 @@ class DiscussionsTest(TestCase):
                 note = engine.call_args.kwargs['opening'][-1]['content']
                 self.assertIn('« première »', note)
                 self.assertIn('Avis 4/5 reçu.', note)
+                # Only a turn that DOES something is told : one that merely writes its answer was
+                # taken over by this message (the rule of the voice) — not a thing to talk about.
+                self.assertNotIn('« seconde »', note)
             self.assertEqual('première', store.running_message(self.user, ''),
                              'the first turn still runs once the second has ended')
             self.assertEqual([], store.other_turns())
@@ -239,6 +242,56 @@ class DiscussionsTest(TestCase):
                                return_value=_reponse()) as engine:
             assistant_engine.conversation_turn(self.user, 'seul', thread_key='')
         self.assertEqual([], engine.call_args.kwargs['opening'], 'contre-épreuve : aucun autre tour')
+        with store.turn_running(self.user, '', 'reprise'):
+            with mock.patch.object(assistant_engine, 'run_assistant_turn',
+                                   return_value=_reponse()) as engine:
+                assistant_engine.conversation_turn(self.user, 'autre chose', thread_key='')
+            self.assertEqual([], engine.call_args.kwargs['opening'],
+                             'a turn that only writes its answer was taken over : nothing to say')
+
+    def test_the_engine_marks_its_turn_on_every_surface_and_a_dead_turn_is_not_believed(self):
+        """Fresh review of 2026-12-25. The mark of a running turn was set by the two web views only :
+        on Discord, by the API and the MCP nothing said a turn was running — a second message there
+        started the same council again. The ENGINE sets it (`conversation_turn`), under the surface
+        and the thread it is given. And a turn killed without its end (server restarted in mid
+        answer) left its mark, that every following turn of the discussion kept alive : each one
+        was told another turn was running, and the discussion could not be deleted. A mark is
+        believed while ITS turn gives a sign of life (`_stored`), that nobody else prolongs."""
+        from django.core.cache import cache
+
+        from wama.common.services import assistant_engine, conversation_store as store
+        for surface, key in (('discord', 'dm-9'), ('api', ''), ('web', 'onglet')):
+            with self.subTest(surface=surface):
+                seen = []
+
+                def engine(*a, **k):
+                    seen.extend(store.running_turns(self.user, key, surface))
+                    store.note_running('Outil en cours : x.')
+                    seen.extend(store.running_turns(self.user, key, surface))
+                    return _reponse()
+
+                with mock.patch.object(assistant_engine, 'run_assistant_turn', side_effect=engine):
+                    assistant_engine.conversation_turn(self.user, 'question', surface=surface,
+                                                       thread_key=key)
+                self.assertEqual([('question', ''), ('question', 'Outil en cours : x.')],
+                                 [(m['message'], m['doing']) for m in seen])
+                self.assertEqual([], store.running_turns(self.user, key, surface), 'removed at its end')
+        # A turn killed without its end : its mark is there, its sign of life has expired.
+        slot = store._running_key(self.user, '', 'web')
+        cache.set(slot, [{'message': 'tuée', 'turn': 'dead', 'started': 1.0}], store.RUNNING_TTL_S)
+        self.assertEqual([], store.running_turns(self.user, ''))
+        self.assertIsNone(store.running_message(self.user, ''))
+        with store.turn_running(self.user, '', 'suivante'):
+            self.assertEqual([], store.other_turns(), 'the next turn is not told a dead one runs')
+            self.assertEqual(['suivante'], [m['message'] for m in cache.get(slot)],
+                             'and does not carry its mark along')
+        self.assertIsNone(cache.get(slot))
+        # Contre-épreuve : a turn that still gives a sign is believed.
+        cache.set(slot, [{'message': 'vivante', 'turn': 'alive', 'started': 1.0}], store.RUNNING_TTL_S)
+        cache.set(store._doing_key('alive'), {'doing': '', 'since': 1.0, 'wave': False},
+                  store.RUNNING_TTL_S)
+        self.assertEqual('vivante', store.running_message(self.user, ''))
+        cache.delete_many([slot, store._doing_key('alive')])
 
     def test_the_answer_of_a_turn_says_an_earlier_one_still_runs(self):
         """The page then follows the earlier turn to its answer, instead of showing it at the next
@@ -530,6 +583,22 @@ class DiscussionsTest(TestCase):
         self.assertIn('conclusion entière', text)
         self.assertGreater(now['chars'], 5000)
         self.assertEqual([], tool_trace.turn_steps(), 'nothing is left once the call has ended')
+        # A wave is known by its TOOL, never by the shape of a result alone.
+        self.assertEqual([], user_discussions.wave_sections({**self.WAVE, 'tool': 'get_x_status'}))
+        # The file travels : a private message carries it (the reader of the gateway, on the REAL
+        # result of the tool), the chat shows its link (`toolSteps`, `tests_assistant_voice_js`).
+        from wama.gateway.core import _produced_files
+        self.assertEqual(([written['path']], []),
+                         _produced_files({'tool_steps': [{'tool': 'make_document', 'result': written}]}))
+        # 'md' keeps the text EXACTLY ; the plain formats drop the Markdown marks, never the words.
+        marked = "```python\ndef __init__(self, *args, **kwargs): pass\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |"
+        kept = tool_api.make_document(self.user, title='Code', text=marked)
+        self.assertIn(marked, UserFile.objects.get(file=kept['path']).file.read().decode())
+        plain = tool_api.make_document(self.user, title='Code', text=marked, format='txt')
+        plain = UserFile.objects.get(file=plain['path']).file.read().decode()
+        self.assertNotIn('```', plain)
+        for word in ('def', 'init', 'args', 'kwargs', 'pass'):
+            self.assertIn(word, plain)
         self.assertIn('error', tool_api.make_document(self.user, source='reports'),
                       'no wave anywhere : said, nothing written')
         # Of an EARLIER turn of the discussion one is talking in, and its last answer, and all of it.
@@ -545,6 +614,12 @@ class DiscussionsTest(TestCase):
         whole = tool_api.make_document(self.user, source='discussion', format='docx')
         self.assertTrue(UserFile.objects.get(file=whole['path']).file.read().startswith(b'PK'))
         self.assertIn('sujet', whole['name'])
+        # In a channel others read, ANOTHER discussion is not handed as a file (it would be attached
+        # there) — the rule of the tools of the discussions ; what is said in the channel is.
+        with conversation_store.speaking('discord', 'salon-1', True):
+            self.assertEqual({'error': tool_api._SHARED_PLACE}, tool_api.make_document(
+                self.user, source='discussion', discussion_id=mine.pk))
+            self.assertTrue(tool_api.make_document(self.user, text='pour le salon')['done'])
         # Refusals : said, and nothing is written.
         count = UserFile.objects.count()
         other = get_user_model().objects.create_user('discussions_document_autre', password='x')

@@ -415,14 +415,45 @@ def _doing_key(turn: str) -> str:
     return f'assistant_doing:{turn}'
 
 
-def _marks(key: str) -> list:
-    """Les marques rangées sous `key`, chacune avec ce que son tour dit faire. Ce que le tour dit est
-    rangé À PART, par tour (`_doing_key`) : les couloirs d'un concile l'écrivent en même temps, et
-    réécrire la liste à chaque phrase aurait pu effacer la marque d'un tour qui démarre."""
+def _stored(key: str) -> list:
+    """Les marques rangées sous `key` dont le tour donne encore SIGNE DE VIE, chacune avec ce signe
+    (`(marque, signe)`). Le signe d'un tour est SA clé (`_doing_key`), posée à son départ, prolongée à
+    chacune de ses phrases et retirée à sa fin : un tour tué sans sa fin (serveur relancé en pleine
+    réponse) cesse d'être cru quand elle expire — jamais prolongé par les tours suivants de la
+    discussion, qui réécrivent la liste (relecture à neuf du 2026-12-25 : sa marque vivait tant
+    qu'on écrivait dans la discussion, et chaque tour s'entendait dire qu'un autre courait). La règle
+    de `task_progress` : on ne croit « en cours » que ce qui donne encore signe de vie."""
     from django.core.cache import cache
     marks = cache.get(key) or []
     marks = list(marks) if isinstance(marks, list) else [marks]
-    return [{**mark, **(cache.get(_doing_key(mark.get('turn'))) or {})} for mark in marks]
+    signs = [(mark, cache.get(_doing_key(mark.get('turn')))) for mark in marks]
+    return [(mark, sign) for mark, sign in signs if sign]
+
+
+def _marks(key: str) -> list:
+    """Les tours VIVANTS rangés sous `key`, chacun avec ce qu'il dit faire. Ce que le tour dit est
+    rangé À PART, par tour (`_doing_key`) : les couloirs d'un concile l'écrivent en même temps, et
+    réécrire la liste à chaque phrase aurait pu effacer la marque d'un tour qui démarre."""
+    return [{**mark, **sign} for mark, sign in _stored(key)]
+
+
+@contextmanager
+def _one_writer(key: str):
+    """UNE écriture à la fois de la liste des marques d'une discussion : un tour qui s'ouvre pendant
+    qu'un autre se ferme relisait la liste d'avant, et l'un effaçait la marque de l'autre. Une
+    seconde d'attente au plus — un tour ne se bloque jamais pour sa marque."""
+    from django.core.cache import cache
+    lock, held = f'{key}:writer', False
+    for _ in range(40):
+        held = bool(cache.add(lock, 1, 5))
+        if held:
+            break
+        time.sleep(0.025)
+    try:
+        yield
+    finally:
+        if held:
+            cache.delete(lock)
 
 
 def running_message(user, thread_key: str = '', surface: str = 'web') -> str | None:
@@ -446,27 +477,30 @@ def turn_running(user, thread_key: str, message: str, surface: str = 'web'):
     Les tours d'une discussion s'y RANGENT (2026-12-25) : un message envoyé pendant une réponse lance
     un second tour, et le serveur finit le premier (`WAMA_LLM`, règle de la voix). La marque du
     second effaçait celle du premier, puis s'effaçait à sa fin : plus rien ne disait que la première
-    réponse arrivait encore — elle ne se montrait qu'au rechargement. Chaque tour retire la SIENNE."""
+    réponse arrivait encore — elle ne se montrait qu'au rechargement. Chaque tour retire la SIENNE.
+
+    Posée par le MOTEUR (`assistant_engine.conversation_turn`, le point commun à toutes les
+    surfaces), jamais par une surface : Discord, l'API et le MCP rangent leurs tours comme la page."""
     from django.core.cache import cache
     key = _running_key(user, thread_key, surface)
     now = time.time()
-    mark = {'message': message, 'turn': uuid.uuid4().hex, 'started': now, 'doing': '', 'since': now,
-            'wave': False}
-    stored = cache.get(key) or []
-    cache.set(key, [*(stored if isinstance(stored, list) else [stored]), mark], RUNNING_TTL_S)
+    mark = {'message': message, 'turn': uuid.uuid4().hex, 'started': now}
+    sign = _doing_key(mark['turn'])
+    cache.set(sign, {'doing': '', 'since': now, 'wave': False}, RUNNING_TTL_S)
+    with _one_writer(key):
+        cache.set(key, [*(m for m, _sign in _stored(key)), mark], RUNNING_TTL_S)
     token = _running.set((key, mark['turn']))
     try:
         yield
     finally:
         _running.reset(token)
-        stored = cache.get(key) or []
-        left = [m for m in (stored if isinstance(stored, list) else [stored])
-                if m.get('turn') != mark['turn']]
-        if left:
-            cache.set(key, left, RUNNING_TTL_S)
-        else:
-            cache.delete(key)
-        cache.delete(_doing_key(mark['turn']))
+        cache.delete(sign)          # plus de signe : `_stored` ne rend plus sa marque
+        with _one_writer(key):
+            left = [m for m, _sign in _stored(key)]
+            if left:
+                cache.set(key, left, RUNNING_TTL_S)
+            else:
+                cache.delete(key)
 
 
 def running_slot():
@@ -479,8 +513,9 @@ def note_running(doing: str, *, wave: bool | None = None, slot=None) -> None:
     qui attend sa réponse et par le tour suivant de la même discussion (`other_turns`). Sans tour
     marqué (un test, une surface qui ne marque pas), rien. Jamais une raison d'échouer.
 
-    Un tour qui parle reste MARQUÉ : sa marque est prolongée à chaque phrase (`RUNNING_TTL_S` — un
-    concile de treize minutes approchait le quart d'heure au bout duquel elle expire)."""
+    Un tour qui parle reste MARQUÉ : son signe de vie est prolongé à chaque phrase (`RUNNING_TTL_S`
+    — un concile de treize minutes approchait le quart d'heure au bout duquel il expire), le sien
+    seul (`_stored`)."""
     slot = slot or _running.get()
     if not slot:
         return

@@ -615,9 +615,15 @@
   Chat.prototype.toolSteps = function (steps) {
     var div = document.createElement('div');
     div.className = 'wama-assistant-steps';
-    var full = this.full;
+    var full = this.full, files = [];
     (steps || []).forEach(function (step) {
       var icon = TOOL_ICONS[step.tool] || '🔧';
+      // Un outil qui REND un fichier (`output_url` de son résultat — `make_document`) : son lien se
+      // montre sous l'étape, que le modèle l'ait écrit dans sa réponse ou non.
+      var out = step.result && !step.result.error && step.result.output_url;
+      if (typeof out === 'string' && /^\/[^\/]/.test(out)) {
+        files.push({ url: out, name: step.result.name || out.split('/').pop() });
+      }
       // `ok` : la règle du serveur (`tool_trace.result_error`). Une action gardée jusqu'à l'accord de
       // l'utilisateur n'est ni faite ni refusée.
       var failed = step.ok === false || !!(step.result && step.result.error);
@@ -643,6 +649,17 @@
       details.appendChild(summary);
       details.appendChild(pre);
       div.appendChild(details);
+    });
+    files.forEach(function (file) {
+      var line = document.createElement('div');
+      var link = document.createElement('a');
+      link.className = 'wama-assistant-output';
+      link.href = file.url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.textContent = '📎 ' + file.name;
+      line.appendChild(link);
+      div.appendChild(line);
     });
     return div;
   };
@@ -1204,6 +1221,9 @@
     // Le tour REPRIS n'est pas perdu : le serveur le finit et l'écrit au fil. Sa réponse est DUE
     // à l'écran (`owed`) : elle s'y montrera à la fin du dernier message envoyé, sans recharger.
     if (this.isBusy()) { this.abort(); this.owed = true; }
+    // Un tour d'avant SUIVI à l'écran (`followRunning`) n'est pas fini parce qu'on reprend la
+    // parole : sa réponse reste due, comme celle d'un tour repris.
+    if (this.running) this.owed = true;
     var seq = this.sendSeq = (this.sendSeq || 0) + 1;
     this.stopRunning();
     this.closeApproval();

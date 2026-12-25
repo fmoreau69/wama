@@ -8665,8 +8665,10 @@ def make_document(user, title: str = '', text: str = '', source: str = '', forma
     when they ask for "a file", "a document", "the full text", "an export", or to give back IN FULL
     what a message cut. Never paste a long text in several messages instead.
 
-    What the file holds — give `text`, or name a `source` WAMA copies word for word (nothing is
-    rewritten, nothing is cut):
+    What the file holds — give `text`, or name a `source` WAMA copies itself, in full (nothing is
+    summarised, nothing is cut). 'md' keeps the text exactly; 'txt', 'pdf' and 'docx' are plain
+    text: the Markdown marks (titles, emphasis, tables, code fences) are removed, say so when the
+    text holds code or tables:
     - text: what you write yourself (Markdown).
     - source='reports': the full reports and the conclusion of the last wave of sub-agents (a
       council), of this answer or of an earlier one in this discussion.
@@ -8691,6 +8693,12 @@ def make_document(user, title: str = '', text: str = '', source: str = '', forma
     from wama.common.services import user_discussions as ud
     source = str(source or '').strip().lower()
     text = str(text or '').strip()
+    # Dans un salon, une AUTRE discussion ne se rend pas en fichier : il serait joint au salon, que
+    # d'autres lisent (la règle des outils des discussions, `_SHARED_PLACE`). Celle du salon, oui.
+    if source == 'discussion' and str(discussion_id or '').strip().lstrip('#') not in ('', '0'):
+        from wama.common.services import conversation_store
+        if conversation_store.speaking_place(user)[2]:
+            return {'error': _SHARED_PLACE}
     if not text and not source:
         return {'error': "Rien à écrire : donner `text`, ou une `source` "
                          f"({', '.join(ud.DOCUMENT_SOURCES)})."}

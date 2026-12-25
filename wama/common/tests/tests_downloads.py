@@ -145,6 +145,10 @@ class OneRenderingPerFormatTest(SimpleTestCase):
         self.assertEqual('x', word.tables[0].rows[0].cells[1].text)
         for fmt in TEXT_DOCUMENT_FORMATS:
             self.assertIn(fmt, VOCABULARY, 'a format the download button cannot name')
+        # ONE list of the text formats : the texts of a lot join in the formats the common
+        # rendering writes (two lists said the same four, in two orders).
+        from wama.common.utils import export_formats
+        self.assertIs(TEXT_DOCUMENT_FORMATS, export_formats.TEXT_JOINS)
         with self.assertRaises(ValueError):
             render_text_document('Titre', sections, 'exe')
         # A long title, an empty one, a heading longer than a PDF line : a file all the same.

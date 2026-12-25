@@ -382,14 +382,14 @@ def ai_chat(request):
         # Moteur commun (assistant_engine) : cette vue n'est plus qu'une surface
         # cliente parmi N — même boucle à outils pour local ET cloud, même store.
         from wama.common.services.assistant_engine import conversation_turn
-        from wama.common.services.conversation_store import remember_open, turn_running
+        from wama.common.services.conversation_store import remember_open
         thread_key = remember_open(request.user, _thread_key(request.user, data))
         # La page où se trouve l'utilisateur (le chat la poste, 2026-11-28) : le tour s'en sert
-        # pour préciser, jamais pour restreindre (`assistant_engine._page_line`).
-        with turn_running(request.user, thread_key, message):
-            result = conversation_turn(request.user, message, surface='web', thread_key=thread_key,
-                                       provider=provider, model=model, domain=domain,
-                                       page=data.get('page'), approval=data.get('approval') or None)
+        # pour préciser, jamais pour restreindre (`assistant_engine._page_line`). Le tour se dit
+        # « en cours » lui-même (`conversation_turn`, pour toutes les surfaces).
+        result = conversation_turn(request.user, message, surface='web', thread_key=thread_key,
+                                   provider=provider, model=model, domain=domain,
+                                   page=data.get('page'), approval=data.get('approval') or None)
         _say_earlier_turn(request.user, thread_key, result)
         _turn_follow_ups(request, result, thread_key)
 
@@ -646,17 +646,16 @@ def ai_chat_stream(request):
     model = data.get('model') or None
     page = data.get('page')       # où se trouve l'utilisateur — même paramètre que le tour synchrone
     approval = data.get('approval') or None       # le bouton d'une demande d'accord (son jeton)
-    from wama.common.services.conversation_store import remember_open, turn_running
+    from wama.common.services.conversation_store import remember_open
     thread_key = remember_open(user, _thread_key(user, data))      # la discussion que la page affiche
     events: 'queue.Queue' = queue.Queue()
 
     def engine():
         from wama.common.services.assistant_engine import conversation_turn
         try:
-            with turn_running(user, thread_key, message):
-                result = conversation_turn(user, message, surface='web', thread_key=thread_key,
-                                           domain=domain, model=model, on_event=events.put,
-                                           page=page, approval=approval)
+            result = conversation_turn(user, message, surface='web', thread_key=thread_key,
+                                       domain=domain, model=model, on_event=events.put,
+                                       page=page, approval=approval)
             _say_earlier_turn(user, thread_key, result)
             _turn_follow_ups(request, result, thread_key)
             events.put({'type': 'done', 'result': result})

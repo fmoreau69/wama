@@ -664,12 +664,16 @@ class CouncilTest(TestCase):
         BEFORE it leaves : nothing runs, nothing counts under the cap, the reason is the precise one
         of the profile and the open keys closest to the name are given. Once per turn : the second
         time, the council is held with the drawn arbiter, as before."""
+        from wama.model_manager.models import AIModel
         user = User.objects.create(username='council_named_before')
         args = {'task': 'Q', 'agents': ['facts', 'critique'], 'decide': 'review',
                 'decider': 'claude-abo:opus-5-6'}
-        closed = ("Ce modèle distant n'est pas ouvert par vos clés d'API, ou votre profil est en "
-                  "« 100 % local ».", 403)
-        with mock.patch.object(assistant_engine, 'check_chat_model', return_value=closed), \
+        # The precise reason is the one of the COMMON door (`check_chat_model`) : the settings, the
+        # API and `!modele` read it too — it lived beside the door, for the arbiter alone.
+        AIModel.objects.create(model_key='claude-abo:opus-5-6', name='Opus', model_type='llm',
+                               execution='cloud', is_available=True, source='claude-abo')
+        with mock.patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
+                        return_value=set()), \
                 mock.patch('wama.model_manager.services.cloud_models.cloud_refusal',
                            return_value='Le plafond de votre profil ne va pas jusque-là.') as why, \
                 mock.patch.object(assistant_engine, '_named_like',
@@ -686,16 +690,31 @@ class CouncilTest(TestCase):
                      "Rien n'a été lancé"):
             self.assertIn(said, result['error'])
         self.assertEqual('claude-abo', why.call_args.args[1], 'the source of the named key')
+        self.assertIs(True, result[assistant_engine.DECIDER_RETRY], 'said as DATA to the loop')
+        with mock.patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
+                        return_value=set()), \
+                mock.patch('wama.model_manager.services.cloud_models.cloud_refusal',
+                           return_value='Le plafond de votre profil ne va pas jusque-là.'):
+            self.assertEqual(('Le plafond de votre profil ne va pas jusque-là.', 403),
+                             assistant_engine.check_chat_model(user, 'claude-abo:opus-5-6'))
+        with mock.patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
+                        return_value=set()), \
+                mock.patch('wama.model_manager.services.cloud_models.cloud_refusal', return_value=''):
+            self.assertIn("n'est pas ouvert par vos clés",
+                          assistant_engine.check_chat_model(user, 'claude-abo:opus-5-6')[0],
+                          'no precise reason : the common sentence')
         # A key the catalogue does not know keeps the reason of the common door.
         self.assertIn('inconnu', assistant_engine._refusal_reason(user, 'nowhere:none', 'review'))
-        # The loop asks for it ONCE per turn.
-        refused = ({'error': assistant_engine._DECIDER_REFUSED_FIRST.format(
-            key='k', reason='r', open='claude_code:opus')}, [], {})
+        # The loop asks for it ONCE per turn — read from the DATA of the refused result, never from
+        # its sentence : a refusal that only looks like it (the same words, no mark) asks again.
+        sentence = assistant_engine._DECIDER_REFUSED_FIRST.format(key='k', reason='r', open='o')
         call = json.dumps({'tool': DELEGATE_TOOL, 'args': args})
-        with mock.patch.object(assistant_engine, '_delegate_wave',
-                               side_effect=[refused, ({'reports': []}, [], {})]) as wave:
-            _turn(parent=(call, call), can_delegate=True)
-        self.assertEqual([True, False], [c.kwargs['retry_decider'] for c in wave.call_args_list])
+        for refused, asked in (({'error': 'refus', assistant_engine.DECIDER_RETRY: True}, [True, False]),
+                               ({'error': sentence}, [True, True])):
+            with mock.patch.object(assistant_engine, '_delegate_wave', side_effect=[
+                    (refused, [], {}), ({'reports': []}, [], {})]) as wave:
+                _turn(parent=(call, call), can_delegate=True)
+            self.assertEqual(asked, [c.kwargs['retry_decider'] for c in wave.call_args_list])
 
     def test_the_open_arbiters_are_the_ones_closest_to_the_name_given(self):
         from wama.model_manager.models import AIModel
@@ -704,8 +723,14 @@ class CouncilTest(TestCase):
                                ('anthropic:claude-opus', 'cloud'), ('ollama:qwen', 'local')):
             AIModel.objects.create(model_key=key, name=key, model_type='llm', execution=execution,
                                    is_available=True, source=key.partition(':')[0])
+        # Neither a model PROPOSED and not validated, nor a local one that is not installed : the
+        # lot is the LAUNCHABLE one the account sees (`development_models.launchable`).
+        AIModel.objects.create(model_key='claude_code:opus-proposed', name='p', model_type='llm',
+                               execution='cloud', is_available=True, is_proposed=True, source='claude_code')
+        AIModel.objects.create(model_key='ollama:claude-like', name='l', model_type='llm',
+                               execution='local', is_available=True, is_downloaded=False, source='ollama')
         with mock.patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
-                        return_value={'claude_code:opus', 'claude_code:sonnet'}):
+                        return_value={'claude_code:opus', 'claude_code:sonnet', 'claude_code:opus-proposed'}):
             near = assistant_engine._named_like(user, 'claude-abo:opus-5-6')
             self.assertEqual(['claude_code:opus', 'claude_code:sonnet'], near,
                              'both words first, never a remote the account has not opened')
@@ -1004,23 +1029,33 @@ class CouncilUnderTrialTest(TestCase):
         answers takes its tasks, and the result SAYS that every opinion comes from one model."""
         user = User.objects.create(username='trial_silent_lane')
 
-        def wave(lanes, failing):
+        decided = []
+
+        def wave(lanes, failing, empty=None, **more):
             served, said = [], []
 
             def delegate(user, task_args, *, provider, llm_model, **k):
                 served.append((task_args['domain'], provider))
                 if provider == failing:
                     return {'error': 'Sous-agent en échec : délai'}, [], {}
+                if (task_args['domain'], provider) == empty:
+                    return {'error': 'Sous-agent sans rapport : ⚠ vide', 'unanswered': True}, [], {}
                 return {'report': f"avis {task_args['domain']}", 'model': llm_model}, [], {}
 
             with mock.patch.object(assistant_engine, '_sub_agent_lanes', return_value=list(lanes)), \
                     mock.patch.object(assistant_engine, '_delegate', side_effect=delegate), \
                     mock.patch.object(assistant_engine, '_replacement_lane', return_value=None), \
+                    mock.patch.object(assistant_engine, '_reserved_arbiter', return_value=''), \
+                    mock.patch.object(assistant_engine, '_decider_lane', return_value=('albert', 'arb')), \
+                    mock.patch.object(assistant_engine, '_peer_review') as review, \
+                    mock.patch.object(assistant_engine, '_synthesise', return_value=(
+                        {'text': 'conclusion', 'model': 'albert:arb'}, {'role': 'decider'}, {})) as arbiter, \
                     mock.patch('wama.model_manager.services.cloud_models.is_cloud_key',
-                               side_effect=lambda key: key.startswith('ilaas')):
+                               side_effect=lambda key: not key.startswith('ollama')):
                 result, trace, _ = assistant_engine._delegate_wave(
-                    user, {'task': 'Q', 'agents': ['a', 'b', 'c', 'd', 'e']}, provider='ilaas',
+                    user, {'task': 'Q', 'agents': ['a', 'b', 'c', 'd', 'e'], **more}, provider='ilaas',
                     llm_model='g', depth=0, deadline=None, budget=6, say=said.append)
+            decided.append((review.called, arbiter.called))
             return result, trace, served, said
 
         result, trace, served, said = wave([('ilaas', 'g'), ('ollama', 'local')], 'ollama')
@@ -1040,6 +1075,28 @@ class CouncilUnderTrialTest(TestCase):
         self.assertEqual(['error' in r for r in result['reports']], [False, True, False, True, False])
         self.assertEqual(1, [provider for _, provider in served].count('ilaas'))
         self.assertIn('ollama:local', result['one_model'], 'three opinions, one model : said too')
+        self.assertNotIn('decision', result, 'no decision was asked : the opinions and the note')
+        # Opinions of ONE model are not a council (Fabien, 2026-12-07 — `_COUNCIL_NEEDS_MODELS`,
+        # applied to what the wave RENDERED) : neither cross-reviews (the model would rank its own
+        # opinions), nor arbiter, nor vote. The opinions are kept, and the result says whose the
+        # conclusion is.
+        for decide in ('review', 'synthesis'):
+            result, _, _, _ = wave([('ilaas', 'g'), ('ollama', 'local')], 'ollama', decide=decide)
+            self.assertEqual((False, False), decided[-1], decide)
+            self.assertEqual((decide, result['one_model']),
+                             (result['decision']['mode'], result['decision']['error']))
+            self.assertIn("pas un concile", result['decision']['error'])
+            self.assertEqual(5, sum('report' in r for r in result['reports']), 'the opinions are kept')
+        # Contre-épreuve : two models gave opinions — the council decides as before.
+        wave([('ilaas', 'g'), ('albert', 'm')], None, decide='synthesis')
+        self.assertEqual((False, True), decided[-1])
+        # A lane that answered EMPTY to one task is not silent (the model answers : `unanswered`,
+        # as data) : this task goes to the other lane, and ITS next ones are still asked to it.
+        result, trace, served, _ = wave([('ilaas', 'g'), ('albert', 'm')], None, empty=('b', 'albert'))
+        self.assertEqual([('b', 'albert'), ('b', 'ilaas'), ('d', 'albert')],
+                         [call for call in served if call[0] in 'bd'])
+        self.assertEqual([f'avis {d}' for d in 'abcde'], [r.get('report') for r in result['reports']])
+        self.assertNotIn('one_model', result)
 
     def test_a_second_wave_in_the_same_discussion_is_turned_down_with_the_state_of_the_first(self):
         """A message sent while a council runs starts a second turn (the server finishes the first,
@@ -1057,6 +1114,55 @@ class CouncilUnderTrialTest(TestCase):
         # Contre-épreuve : nothing else runs in the discussion — the wave leaves.
         result, _, _ = _turn(parent=(call,), can_delegate=True)
         self.assertIn('reports', result['tool_steps'][0]['result'])
+
+    def test_the_engine_marks_the_wave_of_its_turn_and_lifts_the_mark_whatever_happens(self):
+        """Fresh review of 2026-12-25 : the guards replaced `_other_waves` and `note_running` — none
+        saw the mark the ENGINE sets. A real turn under its mark : the wave is said while it runs
+        (what refuses a second one, `_other_waves`), lifted once it has returned — or failed, or
+        was turned down before leaving, which says nothing to read."""
+        from wama.common.services import conversation_store as store
+        marker = User.objects.create(username='trial_wave_mark')
+        call = json.dumps({'tool': DELEGATE_TOOL, 'args': {'task': 'Q'}})
+
+        def mark():
+            return store.running_turns(marker, 't')[0]
+
+        for outcome, said in ((({'reports': [{'task': 'Q', 'report': 'r'}]}, [{'task': 'Q'}], {}),
+                               'Je lis les rapports des sous-agents.'),
+                              (({'error': 'refus'}, [], {}), ''),
+                              (RuntimeError('panne'), '')):
+            with self.subTest(outcome=type(outcome).__name__, said=said):
+                during = []
+
+                def wave(*a, **k):
+                    during.append((mark()['wave'], mark()['doing']))
+                    if isinstance(outcome, Exception):
+                        raise outcome
+                    return outcome
+
+                with store.turn_running(marker, 't', 'question'):
+                    with mock.patch.object(assistant_engine, '_delegate_wave', side_effect=wave):
+                        try:
+                            _turn(parent=(call,), can_delegate=True)
+                        except RuntimeError:
+                            pass
+                    self.assertEqual([(True, 'Sous-agents : tirage des modèles.')], during)
+                    self.assertEqual((False, said), (mark()['wave'], mark()['doing']))
+        self.assertEqual([], store.running_turns(marker, 't'))
+
+    def test_a_wave_too_long_for_the_turn_points_to_the_document_not_to_a_new_wave(self):
+        """Fresh review of 2026-12-25 : the cut of a wave was said in the HISTORY only. In the turn
+        itself, a result over the bound told the model to « call the tool again with a filter » —
+        for sub-agents, to start the council again. It names the document instead."""
+        long = {'reports': [{'task': 'Q', 'report': 'x' * (assistant_engine.TOOL_RESULT_CHARS + 10)}]}
+        said = assistant_engine._tool_result_message(
+            DELEGATE_TOOL, long, limit=assistant_engine.TOOL_RESULT_CHARS, announce=True)['content']
+        self.assertIn("make_document(source='reports')", said)
+        self.assertNotIn("rappelle l'outil", said)
+        other = assistant_engine._tool_result_message(
+            'search_web', long, limit=assistant_engine.TOOL_RESULT_CHARS, announce=True)['content']
+        self.assertIn("rappelle l'outil", other, 'contre-épreuve : another tool is called again')
+        self.assertNotIn('make_document', other)
 
     def test_the_turn_says_what_it_does_and_a_sub_agent_stays_quiet(self):
         """Fabien, 2026-12-25 : « explique mieux ce qu'il fait plutôt que de rester muet ». The turn

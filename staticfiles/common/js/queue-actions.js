@@ -474,12 +474,15 @@
         const card = document.querySelector('.wama-card[data-id="' + data.id + '"]');
         const holder = holderOf(card);
         const bare = !holder && isBare(card) && !!data.derived;
-        if (!bare && (!holder || !batch)) return;
+        // Une entrée que le suivi ne dit dans AUCUN lot (une card rangée seule, ou posée nue puis
+        // enveloppée ici) n'a que ses cards dérivées à comparer — elle n'attend pas qu'un rendu
+        // de la page l'ait rangée dans un lot pour suivre ses cards nées.
+        if (!bare && (!holder || (!batch && data.derived == null))) return;
         // Les cards DÉRIVÉES de celle-ci, nées dans LEUR lot (`data.derived`, `progress_views`) : la
         // page les montre sous elle, dans `.wama-derived` — card seule ou fille d'un lot. Autant
         // que le serveur en compte, ou la page est à refaire — la même règle, la même fois unique.
         const derivedOk = !bare && (data.derived == null || data.derived === derivedShown(holder, data.id));
-        const ownOk = bare || ownCards(holder).length === batch.total;
+        const ownOk = bare || !batch || ownCards(holder).length === batch.total;
         if (ownOk && derivedOk) { settled(data.id); return; }
         const key = 'wama.queue.reshaped.' + data.id + '.' + (batch ? batch.total : 'alone')
                   + (data.derived == null ? '' : '.' + data.derived);
@@ -660,7 +663,10 @@
             const card = document.querySelector(selector), holder = holderOf(card);
             if (!holder && !isBare(card)) return null;
             // Posée NUE (ajoutée dans la page) : son entrée est celle que le serveur rend pour elle.
-            const twin = page && (holder ? twinHolder(page, holder) : entryIn(page, id, card.dataset.cardUrl));
+            // Une entrée sans lot se retrouve comme une card nue : par sa card et son adresse.
+            const lotless = holder && holder.matches('.wama-queue-entry') && !holder.dataset.entryBatchId;
+            const twin = page && (!holder ? entryIn(page, id, card.dataset.cardUrl)
+                : lotless ? entryIn(page, id, holder.dataset.cardUrl || '') : twinHolder(page, holder));
             if (!twin) return false;
             const fresh = derivedBlocks(twin, id), old = holder ? derivedBlocks(holder, id) : [];
             // Une card née EN COURS (une variation lancée à sa naissance) : les apps ne démarrent

@@ -1681,6 +1681,24 @@ class APollSaysTheLotOfItsElementTest(TestCase):
                 self.assertEqual((1, True, []), (v8.eval('reloads'), v8.eval('entry.bare'),
                                                  [list(b) for b in v8.eval('shown()')]),
                                  'rendered again once, nothing set')
+        # An entry the follower says in NO lot (fresh review of 2026-12-25 : the branch was read for
+        # a bare card only — once set in its envelope, its born cards waited for a render of the
+        # page to have put it in a lot) : its derived cards alone are compared, its entry found by
+        # its card and its address.
+        v8 = MiniRacer()
+        v8.eval("var KIND = 'entry';" + self._FAMILY_DOM_JS + self._PAGE_ASKED_JS)
+        v8.eval(source)
+        v8.eval("""delete entry.dataset.entryBatchId;
+                   function alone(derived) { (listeners['wama:poll-data'] || []).forEach(function (f) {
+                       f({detail: {id: 5, sentAt: sent, data: {id: 5, derived: derived}}}); }); }""")
+        v8.eval('alone(2); alone(2);')
+        self.assertEqual(0, v8.eval('fetched.length'), 'its two stems are shown : nothing is asked')
+        v8.eval('alone(3); alone(3);')
+        self.assertEqual(1, v8.eval('fetched.length'), 'one more born : the page, asked once')
+        v8.eval("reply(served([['6', '7', '8']]));")
+        self.assertEqual(([['6', '7', '8']], 0), ([list(b) for b in v8.eval('shown()')], v8.eval('reloads')))
+        v8.eval('alone(3);')
+        self.assertEqual(1, v8.eval('fetched.length'), 'shown now')
         # A card that is not of a queue, or carries no address to ask it again, is left alone.
         v8 = MiniRacer()
         v8.eval(self._FAMILY_DOM_JS + self._PAGE_ASKED_JS)

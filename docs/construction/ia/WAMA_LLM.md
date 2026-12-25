@@ -979,6 +979,9 @@ avait tiré `ollama:gemma4:12b` (résident, donc préféré par `prefer_loaded`)
   serveur finit l'ancien tour et l'enregistre au fil, comme pour une interruption à la voix.
   Garde : `tests_assistant_voice_js.TypingWhileItThinksTest` — brique servie remise à HEAD,
   2 rouges, le contre-cas « message après la réponse » reste vert.
+  ↳ *Suite du 2026-12-25* : l'ancien tour ne se perd plus à l'écran — sa marque est posée par le
+  moteur sur toute surface, le tour suivant le sait s'il FAIT encore quelque chose, et la page
+  le suit jusqu'à sa réponse (`WAMA_HARNESS §9`, « Relevé du 2026-12-25 »).
 - 🔄 **2026-10-28 — la FIN DE TOUR, et une ligne de journal par réplique** (Fabien : *« On
   commence par les quick wins »* après la veille « voix rapides » ; *« attention aux benchmarks
   qui sur-estiment souvent les modèles »* ; puis *« mes derniers essais n'ont pas montré de souci

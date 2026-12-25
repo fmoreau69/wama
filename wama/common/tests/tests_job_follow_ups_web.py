@@ -259,6 +259,7 @@ FAKE_BROWSER = r"""
 var window = this;
 var listeners = {};
 var document = { readyState: 'complete', querySelectorAll: function () { return []; },
+  querySelector: function () { return null; },   // l'onglet montré d'une page d'app (`turnBody`)
                  cookie: '', addEventListener: function (name, fn) { listeners[name] = fn; } };
 var posted = [];
 function fetch(url, options) {

@@ -132,6 +132,7 @@ class AssistantSettingsSurfacesTest(TestCase):
 FAKE_BROWSER = r"""
 var window = this;
 var document = { readyState: 'complete', querySelectorAll: function () { return []; },
+  querySelector: function () { return null; },   // l'onglet montré d'une page d'app (`turnBody`)
                  cookie: '', addEventListener: function () {},
                  createElement: function () { return { style: {}, appendChild: function () {},
                                                         addEventListener: function () {} }; } };
