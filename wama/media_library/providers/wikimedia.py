@@ -50,6 +50,10 @@ class WikimediaProvider(BaseProvider):
         try:
             with self.open_url(url, timeout=15, headers={'User-Agent': self._UA}) as r:
                 data = json.loads(r.read())
+            # L'API dit ses refus dans un corps en HTTP 200 (« Search is currently too busy ») : lus comme
+            # une réponse, ils passaient pour « aucun résultat » (2026-12-25).
+            if data.get('error'):
+                raise RuntimeError(f"Wikimedia Commons : {data['error'].get('info') or 'recherche refusée'}")
         except Exception as exc:
             return {'results': [], 'total': 0, 'has_more': False, 'error': str(exc)}
 

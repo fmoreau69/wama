@@ -748,35 +748,66 @@ def manage_prompt_keyword(user, action: str, keyword_id: int = 0, text: str = ''
     return failure or payload
 
 
+#: Résultats gardés par banque quand elles sont toutes interrogées : de quoi choisir, sans noyer le tour.
+RESULTS_PER_BANK = 5
+#: Ce qu'un choix demande de voir ; le reste est retenu pour l'import (`_bank_result_key`).
+_BANK_RESULT_SHOWN = ('provider_id', 'title', 'tags', 'license', 'width', 'height', 'duration')
+BANK_RESULT_KEPT_S = 3600
+
+
+def _bank_result_key(user, provider, provider_id) -> str:
+    import hashlib
+    mark = hashlib.sha256(f'{provider}:{provider_id}'.encode()).hexdigest()[:32]
+    return f'media_bank_result:{user.pk}:{mark}'
+
+
 @tool_effect(READ)
 def search_media_banks(user, query: str = '', asset_type: str = '', provider: str = '',
                        page: int = 1) -> dict:
     """
-    Search an external media bank (Wikimedia, Pexels, Freesound…) from the media library, or —
-    with no provider — list the banks that serve a nature and whether the user's key is set.
+    Search the external media banks (Wikimedia, Openverse, Pexels, Freesound…) of the media library.
+    A query with no provider searches EVERY bank the user can use, in one call: start there. With no
+    query either, it lists the banks that serve a nature and whether the user's key is set.
+
+    A bank matches words, not sentences: one or two plain English words ("reindeer", "winter cabin"),
+    never a description — a long query finds nothing.
 
     The search runs on the server with the user's own key; the results can then be imported into
     the user's library by import_from_media_bank. Never ask for a key in the conversation: the user
     sets it on the media library page.
 
     Args:
-        query:      the words to search (with a provider).
+        query:      one or two words to search.
         asset_type: the nature: 'image', 'video', 'audio_music', 'audio_sfx', 'voice'…
-        provider:   a bank's `slug` from the list ('' = the list).
+        provider:   a bank's `slug`, to go further in ONE bank ('' = every usable bank).
         page:       page of results.
 
     Returns:
         {"providers": [{"slug", "name", "supported_types", "has_key"}]} or
         {"results": [{"provider_id", "title", "download_url", "license", "author", "source_url",
-         ...}], "total",
-         "has_more"} or {"error"}
+         ...}], "total", "has_more"} or {"error"} ; every bank at once: {"results": a few from each,
+         with their "provider", "banks_that_failed": {name: why}}
     """
     if refusal := _signed_in_refusal(user, "Banques de médias"):
         return refusal
     if not provider:
         failure, payload = _page_view(user, 'media_library:api_providers_list', 'Banques de médias',
                                       method='get', data={'type': asset_type or ''})
-        return failure or payload
+        if failure or not (query or '').strip():
+            return failure or payload
+        # Une seule action pour toutes les banques (2026-12-25) : essayées une à une, sans clé pour
+        # certaines, elles épuisaient les huit actions du tour sans une image.
+        found, failed = [], {}
+        for bank in payload.get('providers') or []:
+            if not bank.get('has_key'):
+                continue
+            answer = search_media_banks(user, query, asset_type, bank['slug'], page)
+            if answer.get('error'):
+                failed[bank['name']] = answer['error']
+            found += [{'provider': bank['slug'], **{k: r[k] for k in _BANK_RESULT_SHOWN if r.get(k)}}
+                      for r in (answer.get('results') or [])[:RESULTS_PER_BANK]]
+        return {'results': found, **({'banks_that_failed': failed} if failed else {}),
+                **({} if found else {'next_step': 'Nothing found: try ONE more common English word.'})}
     failure, payload = _page_view(user, 'media_library:api_provider_search', 'Recherche dans la banque',
                                   method='get', data={'provider': provider, 'type': asset_type or '',
                                                       'q': query or '', 'page': max(1, int(page or 1))})
@@ -788,12 +819,16 @@ def search_media_banks(user, query: str = '', asset_type: str = '', provider: st
     # l'outil la rend sous le nom de l'argument que prend import_from_media_bank.
     results = [{('download_url' if k == '_download_url' else k): v for k, v in r.items()}
                for r in payload.get('results') or []]
+    # Retenus pour l'import, qui n'a plus besoin que du numéro : un modèle recopiait mal une adresse signée
+    # de 150 caractères (2026-12-25).
+    from django.core.cache import cache
+    cache.set_many({_bank_result_key(user, provider, r['provider_id']): r for r in results}, BANK_RESULT_KEPT_S)
     return {'results': results, 'total': payload.get('total'), 'has_more': payload.get('has_more')}
 
 
 @tool_effect(WRITE)
-def import_from_media_bank(user, provider: str, provider_id: str, title: str, asset_type: str,
-                           download_url: str, license: str = '', author: str = '',
+def import_from_media_bank(user, provider: str, provider_id: str, title: str = '', asset_type: str = '',
+                           download_url: str = '', license: str = '', author: str = '',
                            tags: str = '', source_url: str = '') -> dict:
     """
     Import one result of search_media_banks into the user's media library, as the page's
@@ -801,9 +836,11 @@ def import_from_media_bank(user, provider: str, provider_id: str, title: str, as
     with its licence, author and page of origin kept on the asset.
 
     Args:
-        provider, provider_id, title, download_url, license, author, source_url: as the search
-                    result gives them (source_url = the work's page at the bank, cited with it).
-        asset_type: the nature the asset takes in the library.
+        provider, provider_id: as the search result gives them — enough within the hour that follows
+                    the search: WAMA remembers the rest (address, licence, author, page of origin).
+        title:      the name the asset takes ('' = the bank's).
+        asset_type, download_url, license, author, source_url: only for a result WAMA no longer
+                    remembers, exactly as the search gave them.
         tags:       extra tags.
 
     Returns:
@@ -811,6 +848,16 @@ def import_from_media_bank(user, provider: str, provider_id: str, title: str, as
     """
     if refusal := _signed_in_refusal(user, "Import dans la médiathèque"):
         return refusal
+    from django.core.cache import cache
+    known = cache.get(_bank_result_key(user, provider, provider_id)) or {}
+    if not known and not download_url:
+        return {'error': f"Résultat {provider_id} de {provider} oublié ou inconnu : refaire la recherche."}
+    # Ce que la BANQUE a dit prime sur ce que le modèle recopie ; le titre et les mots-clés sont à lui.
+    asset_type, download_url, license, author, source_url = (
+        known.get(k) or given for k, given in (
+            ('asset_type', asset_type), ('download_url', download_url), ('license', license),
+            ('author', author), ('source_url', source_url)))
+    title, tags = title or known.get('title') or str(provider_id), tags or known.get('tags') or ''
     failure, payload = _page_view(
         user, 'media_library:api_provider_download', 'Import depuis la banque', json_body=True,
         data={'provider': provider, 'provider_id': str(provider_id), 'title': title,

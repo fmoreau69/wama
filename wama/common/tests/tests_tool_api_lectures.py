@@ -326,6 +326,28 @@ class MediaLibraryGesturesTest(TestCase):
 
     def test_the_banks_are_listed_and_an_import_reaches_the_page_s_domain_check(self):
         self.assertIn('providers', T.search_media_banks(self.me, asset_type='image'))
+        # A query with no bank searches every bank the account can use, in one call (2026-12-25: tried one
+        # by one, they used up the eight actions of a turn) ; a bank that refuses is said, not taken for empty.
+        from wama.media_library.providers import base
+        busy, asked = b'{"error": {"info": "Search is currently too busy."}}', []
+
+        def answer(provider, url, *a, **k):
+            asked.append(provider.slug)
+            import io
+            return io.BytesIO(busy if provider.slug == 'wikimedia' else json.dumps({'results': [
+                {'id': str(i), 'title': 'deer', 'url': 'https://x.example/d.jpg'} for i in range(9)]}).encode())
+        with mock.patch.object(base.BaseProvider, 'open_url', answer):
+            found = T.search_media_banks(self.me, 'reindeer', 'image')
+        self.assertEqual({'wikimedia', 'openverse'}, set(asked), 'a bank whose key is missing is not tried')
+        self.assertEqual(['openverse'] * T.RESULTS_PER_BANK, [r['provider'] for r in found['results']])
+        self.assertIn('too busy', found['banks_that_failed']['Wikimedia Commons'])
+        # The import needs the number only: WAMA remembers the address, which a model copied wrong.
+        self.assertNotIn('download_url', found['results'][0])
+        with mock.patch.object(T, '_page_view', return_value=(None, {'id': 1})) as view:
+            T.import_from_media_bank(self.me, 'openverse', '3', 'Un renne', download_url='https://wrong.example')
+        self.assertEqual(('https://x.example/d.jpg', 'Un renne', 'image'), tuple(
+            view.call_args.kwargs['data'][k] for k in ('_download_url', 'title', 'asset_type')))
+        self.assertIn('refaire la recherche', T.import_from_media_bank(self.me, 'openverse', '999')['error'])
         # The import's arguments reach the view : the bank's declared domains judge the address.
         out = T.import_from_media_bank(self.me, 'wikimedia', '1', 'x', 'image',
                                        'https://elsewhere.example/x.jpg')

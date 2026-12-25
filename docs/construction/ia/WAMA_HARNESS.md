@@ -2131,6 +2131,11 @@ chacune confrontée au code, aucune n'est un défaut qui casse un geste aujourd'
    `import_from_media_bank` (le bouton « Importer », domaines déclarés par le connecteur, licence et
    auteur gardés ; direct comme `add_item_to_media_library` : la page ne le fait pas confirmer,
    l'asset est privé et se retire). Garde : `tests_tool_api_lectures.MediaLibraryGesturesTest`.
+   *Le 2026-12-25 (essai avec l'assistant, fil 79)* : une requête sans banque les interroge TOUTES en un appel
+   (essayées une à une, sans clé pour certaines, elles épuisaient les huit actions du tour) et dit celles qui
+   ont refusé (`banks_that_failed`) ; l'import n'a plus besoin que de la banque et du numéro, WAMA retient le
+   reste une heure (`_bank_result_key` : le modèle recopiait mal une adresse signée). Deux défauts des banques
+   corrigés : `pixabay.com` manquait à `download_domains` ; Wikimedia dit ses refus en HTTP 200.
    Restent propres à l'écran : compteurs, estimation avant ajout, clés des banques (une clé ne
    passe pas par une conversation).
    ⏳ **Les mots-clés rejoindront `manage_registry_entry`** (l'outil des gestes d'auteur de toutes
