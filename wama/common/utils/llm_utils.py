@@ -969,7 +969,8 @@ def llm_chat(
 
     kwargs: dict = {
         'model':      litellm_model,
-        'messages':   with_image_parts(messages),
+        'messages':   with_image_parts(messages, max_bytes=declared.max_request_bytes,
+                                       beside=tools),
         'timeout':    timeout,
     }
     # `None` = pas de plafond : un manifeste ou une glu de code dépassent vite 2 048 jetons, et
@@ -1040,6 +1041,7 @@ def llm_chat(
         logger.error(f"[llm_utils] LiteLLM error ({provider}/{model}) "
                      f"{type(e).__name__} status={getattr(e, 'status_code', None)}: {e}")
         note_provider_failure(provider, e, wait_s, saturation_scope, model)
+        _note_too_long(outcome, e)
         return None, provider_error_text(declared.label or provider, model, e)
 
 
@@ -1082,13 +1084,64 @@ _IMAGE_SIGNATURES = (('/9j/', 'image/jpeg'), ('iVBOR', 'image/png'), ('UklGR', '
                      ('R0lGOD', 'image/gif'))
 
 
-def with_image_parts(messages: list) -> list:
+#: Ce que lit le modèle à la place d'une image retirée d'un envoi trop lourd.
+PICTURE_LEFT_OUT = (" [WAMA] An earlier picture is no longer attached: this conversation holds more pictures "
+                    "than the provider accepts. Look again if you need it.")
+
+
+def _lighter(image: str) -> str:
+    """Une image base64 réécrite en JPEG, bornée à `REMOTE_MAX_SIDE` ; telle quelle si elle ne se lit pas
+    ou n'y gagne rien."""
+    import base64
+    import io
+
+    from PIL import Image
+    try:
+        with Image.open(io.BytesIO(base64.b64decode(image))) as source:
+            picture = source.convert('RGB')
+        picture.thumbnail((REMOTE_MAX_SIDE, REMOTE_MAX_SIDE), Image.LANCZOS)
+        buffer = io.BytesIO()
+        picture.save(buffer, format='JPEG', quality=90)
+    except Exception:
+        return image
+    return min(image, base64.b64encode(buffer.getvalue()).decode('utf-8'), key=len)
+
+
+def _pictures_within(messages: list, max_bytes: int, beside=None) -> list:
+    """Les messages dont les images tiennent dans `max_bytes` avec le texte et `beside` (les outils
+    déclarés) : réécrites en JPEG d'abord, puis les plus ANCIENNES retirées, en le disant à leur place
+    (2026-12-25 : trois vues de Blender dans un tour, « 413 Request Entity Too Large »). La dernière
+    image reste toujours : c'est elle qu'on demande de regarder. Les messages reçus ne changent pas."""
+    def weight():
+        return sum(len(image) for m in out for image in m.get('images') or ())
+
+    out = [dict(m) if isinstance(m, dict) else {'content': m} for m in messages]
+    text = json.dumps([[m.get('content') for m in out], beside], ensure_ascii=False, default=str)
+    room = max_bytes - len(text.encode('utf-8'))
+    if weight() <= room:
+        return messages
+    for m in out:
+        if m.get('images'):
+            m['images'] = [_lighter(image) for image in m['images']]
+    holders = [m for m in out if m.get('images')]
+    for m in holders:
+        while m['images'] and weight() > room and (m is not holders[-1] or len(m['images']) > 1):
+            m['images'] = m['images'][1:]
+            if PICTURE_LEFT_OUT not in str(m.get('content')):
+                m['content'] = f"{m.get('content') or ''}{PICTURE_LEFT_OUT}"
+    return out
+
+
+def with_image_parts(messages: list, max_bytes: int = 0, beside=None) -> list:
     """Les messages au format d'un fournisseur DISTANT : les images d'un message (`images`, la clé
     d'Ollama, base64 brut) deviennent des parties `image_url` de son contenu, après son texte.
 
     La forme que WAMA écrit est celle d'Ollama ; LiteLLM ne la traduit pas — jusqu'au 2026-12-05, une
     image envoyée chez Albert partait sans erreur et n'arrivait pas : le modèle répondait sans
-    l'avoir vue. Un message sans image est rendu tel quel."""
+    l'avoir vue. Un message sans image est rendu tel quel. `max_bytes` : la plus grosse requête que le
+    fournisseur accepte (`ExternalSource.max_request_bytes`, 0 = inconnue) — `_pictures_within`."""
+    if max_bytes and any(isinstance(m, dict) and m.get('images') for m in messages or []):
+        messages = _pictures_within(messages, max_bytes, beside)
     out = []
     for message in messages or []:
         images = message.get('images') if isinstance(message, dict) else None
@@ -1103,6 +1156,19 @@ def with_image_parts(messages: list) -> list:
             parts.append({'type': 'image_url', 'image_url': {'url': f'data:{mime};base64,{image}'}})
         out.append({k: v for k, v in message.items() if k != 'images'} | {'content': parts})
     return out
+
+
+def _note_too_long(outcome: Optional[dict], exc) -> None:
+    """Remplit `outcome` (`llm_chat`) quand le fournisseur a refusé la requête elle-même : `too_long` quand
+    il le dit, `bad_request` pour un refus HTTP 400 qui ne dit rien (en flux, ILaaS rend un 400 VIDE là
+    où il écrit « maximum context length » hors flux, mesuré le 2026-12-25). L'appelant, qui connaît la
+    taille envoyée, tranche."""
+    if outcome is None:
+        return
+    if type(exc).__name__ == 'ContextWindowExceededError':
+        outcome['too_long'] = True
+    elif getattr(exc, 'status_code', None) == 400:
+        outcome['bad_request'] = True
 
 
 def _note_finish(outcome: Optional[dict], finish_reason) -> None:

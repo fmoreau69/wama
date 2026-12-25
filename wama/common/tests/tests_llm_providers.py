@@ -106,6 +106,62 @@ class AlbertRoutageTest(SimpleTestCase):
                          'an empty prompt (LightOnOCR asks for none) sends the image alone')
         self.assertEqual(MESSAGES, llm_utils.with_image_parts(MESSAGES), 'no image, nothing changes')
 
+    def test_the_pictures_of_a_call_fit_what_the_provider_accepts(self):
+        """2026-12-25: three views of a Blender scene in one turn, and ILaaS answered « 413 Request Entity
+        Too Large » — over its measured weight the pictures are rewritten, then the oldest leave, said."""
+        import base64
+        import io
+        import json
+
+        from PIL import Image
+        noise = Image.effect_noise((700, 700), 60).convert('RGB')
+        buffer = io.BytesIO()
+        noise.save(buffer, format='PNG')
+        view = base64.b64encode(buffer.getvalue()).decode()
+        turn = [{'role': 'user', 'content': f'vue {i}', 'images': [view]} for i in range(3)]
+
+        def sent(limit, beside=None):
+            return llm_utils.with_image_parts(turn, max_bytes=limit, beside=beside)
+
+        def shown(messages):
+            return [sum(p['type'] == 'image_url' for p in m['content']) if isinstance(m['content'], list)
+                    else 0 for m in messages]
+        self.assertEqual(llm_utils.with_image_parts(turn), sent(10 ** 9), 'under the limit, nothing changes')
+        light = sent(len(view) * 2)
+        self.assertEqual([1, 1, 1], shown(light), 'rewritten pictures are enough: none is lost')
+        self.assertLessEqual(len(json.dumps(light)), len(view) * 2)
+        jpeg = len(light[0]['content'][1]['image_url']['url'])
+        tight = sent(int(jpeg * 1.5))
+        self.assertEqual([0, 0, 1], shown(tight), 'the oldest leave first, the last one stays')
+        self.assertIn('no longer attached', json.dumps(tight[0]))
+        self.assertNotIn('no longer attached', json.dumps(tight[2]))
+        self.assertEqual([0, 0, 1], shown(sent(jpeg * 4, beside=['x' * jpeg * 3])), 'the tools weigh too')
+        self.assertEqual([view], turn[0]['images'], "the caller's messages are not rewritten")
+        # The call reads the limit where it is declared.
+        fake = _fake_litellm()
+        source = external_sources.get('ilaas')
+        self.assertGreater(source.max_request_bytes, 0)
+        with patch.dict(sys.modules, {'litellm': fake}), patch.dict(os.environ, {'ILAAS_API_KEY': 'k'}), \
+                patch.object(llm_utils, '_pictures_within', side_effect=lambda m, limit, beside: m) as fitted:
+            llm_utils.llm_chat(turn, provider='ilaas', model='x', tools=[{'t': 1}])
+        self.assertEqual((source.max_request_bytes, [{'t': 1}]), fitted.call_args.args[1:])
+
+    def test_a_refused_request_tells_its_caller_which_kind(self):
+        class ContextWindowExceededError(Exception):
+            status_code = 400
+
+        class Refused(Exception):
+            def __init__(self, status):
+                super().__init__('')
+                self.status_code = status
+        for exc, noted in ((ContextWindowExceededError(), {'too_long': True}), (Refused(400), {'bad_request': True}),
+                           (Refused(500), {})):
+            with self.subTest(exc=type(exc).__name__, noted=noted):
+                outcome = {}
+                llm_utils._note_too_long(outcome, exc)
+                self.assertEqual(noted, outcome)
+        llm_utils._note_too_long(None, Refused(400))
+
     def test_num_predict_None_ne_plafonne_pas_et_la_temperature_est_transmise(self):
         (_, _), fake = self._call(env={'ALBERT_API_KEY': 'k'}, provider='albert', model='x',
                                   num_predict=None, temperature=0.2)

@@ -1046,7 +1046,7 @@ def _llm_call(messages: list, llm_model: str | None, provider: str, user=None,
             # Répondu SANS texte n'est pas une panne : la boucle le traite comme une réponse vide
             # (un nouvel essai). Jusqu'au 2026-10-10, un 502 terminait le tour.
             return '', {'input_tokens': 0, 'output_tokens': 0}
-        return None, {'error': err or 'LLM error', 'status': 502}
+        return None, {'error': err or 'LLM error', 'status': 502, **outcome}
     # `cut` : la réponse s'est arrêtée au plafond de 4 096 jetons (réflexion comprise) — le tour
     # demande la suite (`run_assistant_turn`).
     return text, {'input_tokens': 0, 'output_tokens': 0, **outcome}
@@ -3628,6 +3628,24 @@ def run_assistant_turn(user, message: str, provider: str = None,
         wider = _wider_model(user, key, needed, domain)
         return ("conversation trop longue pour sa fenêtre", *wider) if wider else None
 
+    def _refused_too_long(refusal):
+        # Le même relais, APRÈS un refus (2026-12-25, fil 79) : la conversation seule tenait dans la
+        # fenêtre, pas avec les outils déclarés à côté (283 000 caractères) — le fournisseur refuse
+        # chaque tour, le fil gardait son modèle, et rien ne repartait. Un refus qui ne dit pas sa
+        # raison ne compte que si la taille réelle dépasse la fenêtre CONNUE.
+        if not drawn or not llm_model:
+            return None
+        key = turn_model_key(provider, llm_model)
+        whole = _context_chars(messages) + len(json.dumps(native_tools or [], ensure_ascii=False,
+                                                          default=str))
+        window = context_windows.get(key) or 0
+        if not refusal.get('too_long') and not (refusal.get('bad_request') and 0 < window < whole):
+            return None
+        wider = _wider_model(user, key, whole, domain)
+        if wider is None or turn_model_key(*wider) in tried:
+            return None
+        return ("conversation trop longue pour sa fenêtre", *wider)
+
     window_relay = _window_relay()
     if window_relay is not None:
         _take_relay(window_relay)
@@ -3658,6 +3676,10 @@ def run_assistant_turn(user, message: str, provider: str = None,
             logger.warning("[ai_chat] appel d'outil refusé par Ollama pour %s — renvoi demandé",
                            etiquette)
             messages.append({"role": "user", "content": _MALFORMED_CALL_PROMPT})
+            continue
+        too_long = _refused_too_long(result) if text is None else None
+        if too_long is not None:
+            _take_relay(too_long)
             continue
         # BASCULE SUR PANNE (`ROADMAP §8d` étape 2, 2026-10-13) : le fournisseur vient d'être noté
         # saturé. Modèle TIRÉ → le tirage est rejoué sans lui et le tour CONTINUE, en le disant —

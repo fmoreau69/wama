@@ -24,7 +24,7 @@ from django.test import TestCase
 
 from wama.common.services import assistant_engine
 from wama.common.services.assistant_engine import (
-    TOOL_RESULT_CHARS, _bounded_payload, _tool_result_message,
+    DELEGATE_TOOL, TOOL_RESULT_CHARS, _bounded_payload, _tool_result_message,
 )
 
 CALL = '{"tool": "get_item_detail", "args": {"app": "transcriber", "pk": 1}}'
@@ -102,6 +102,12 @@ class ToolResultBudgetTest(TestCase):
         message = _tool_result_message('t', {'blob': 'x' * 5000}, limit=600)
         self.assertNotIn('tronqué', message['content'])
         self.assertTrue(message['content'].endswith('…'))
+        # Une vague de sous-agents dit, après sa coupe, que ses rapports se rendent ENTIERS en
+        # fichier (2026-12-25, discussion n° 52 : crus perdus, le concile était relancé).
+        wave = _tool_result_message(DELEGATE_TOOL, {'reports': [{'report': 'x' * 5000}]}, limit=600)
+        self.assertIn("make_document(source='reports')", wave['content'])
+        self.assertIn('caractères au fil', wave['content'])
+        self.assertLess(len(wave['content']), 900)
 
 
 class WindowRelayTest(TestCase):
@@ -176,6 +182,40 @@ class WindowRelayTest(TestCase):
                 self.assertEqual(['small'] * 4, models)
                 self.assertEqual(1, read.call_count)
                 wider_model.assert_not_called()
+
+    def test_a_refusal_for_length_is_relayed_even_when_only_the_tools_overflow(self):
+        """2026-12-25, thread 79: the conversation alone fitted, not with the 256 declared tools; ILaaS
+        answered a BARE 400, the thread kept its model and every later turn failed the same way."""
+        def turn(refusal, *, drawn=True, window=10 ** 5, tools=10 ** 6):
+            asked = []
+
+            def llm(messages, llm_model, *a, **k):
+                asked.append(llm_model)
+                return (None, {'error': 'refus', 'status': 502, **refusal}) if llm_model == 'small' else ('Voici.', {})
+            wider = mock.Mock(return_value=('albert', 'big'))
+            with mock.patch.multiple(assistant_engine, _native_tool_specs=mock.Mock(
+                    return_value=[{'type': 'function', 'function': {'name': 'x' * tools}}]),
+                    _failover_target=mock.Mock(return_value=None)):
+                result, _, _ = _turn({}, tool_calls=0, model='small', provider='albert', _llm_call=llm,
+                                     _turn_is_drawn=mock.Mock(return_value=drawn), _wider_model=wider,
+                                     _context_chars=mock.Mock(return_value=50),
+                                     _window_chars=mock.Mock(side_effect=lambda key, **k: (
+                                         window if key == 'albert:small' else 10 ** 9)))
+            return asked, result, wider
+        for refusal in ({'bad_request': True}, {'too_long': True}):
+            with self.subTest(refusal=refusal):
+                asked, result, wider = turn(refusal)
+                self.assertEqual(['small', 'big'], asked)
+                self.assertIn('trop longue pour sa fenêtre', result['model'])
+                self.assertGreater(wider.call_args.args[2], 10 ** 6, 'the tools count in what must hold')
+        self.assertEqual(['small', 'big'], turn({'too_long': True}, window=None)[0], 'the provider said it')
+        # Counter-cases: a 400 the size does not explain, an unknown window, a chosen model, another failure.
+        for name, asked in (('small enough', turn({'bad_request': True}, tools=10)[0]),
+                            ('unknown window', turn({'bad_request': True}, window=None)[0]),
+                            ('chosen', turn({'too_long': True}, drawn=False)[0]),
+                            ('other', turn({})[0])):
+            with self.subTest(name=name):
+                self.assertNotIn('big', asked)
 
     def test_the_wider_draw_keeps_only_models_whose_window_holds_the_conversation(self):
         """`_wider_model` rejoue le tirage du tour sur le lot outillé, borné aux fenêtres connues qui

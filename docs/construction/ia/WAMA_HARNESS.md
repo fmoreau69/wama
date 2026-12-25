@@ -1207,6 +1207,21 @@ de sa doc), c'est une passe `/cartographie` à part entière, avec son corpus d�
 >   et par tour, la sélection ne tourne qu'au dépassement. Jamais vers une fenêtre plus petite.
 > - **Atteste** : `tests_tool_result_budget` (9), contre-épreuves faites (borne retirée → 3
 >   rouges ; coupe du seul début → 1 rouge).
+> - **Après un REFUS aussi (2026-12-25, fil 79)** : la bascule ne compte que la conversation ; les outils
+>   déclarés à côté pèsent davantage (256 outils natifs : 282 931 caractères, contre 122 063 pour le prompt
+>   système, qui en porte déjà la liste en texte — environ 127 000 jetons par tour avant le premier mot). Gemma
+>   (128 000 chez ILaaS) refusait donc CHAQUE tour, par un HTTP 400 vide en flux, et le fil gardait son modèle.
+>   Un modèle TIRÉ qui refuse un tour trop long passe au relais, outils comptés (`_refused_too_long`) ; un
+>   refus muet ne compte que si la taille réelle dépasse la fenêtre connue. Les fenêtres d'ILaaS, qu'il ne
+>   publie pas, sont mesurées et DÉCLARÉES aux manifestes (`context_length` : gemma-4-31b 128 000, qwen-3.8-27b
+>   262 144, llama-3.1-8b 131 072, mistral-small-4-119b 65 536 ; mistral-medium-latest non donnée).
+>   Le jugement d'avant l'appel ne change pas : y compter les outils écarterait d'un coup tous les modèles à
+>   131 000 jetons de tous les tours — à décider avec la piste ci-dessous, photo des tirages à l'appui.
+>   ⏳ **À trancher par Fabien** : ne plus envoyer la liste d'outils DEUX fois (texte et déclaration native) à
+>   un modèle qui reçoit la déclaration.
+> - **Le POIDS d'un envoi (même jour)** : ILaaS accepte 2 052 Ko et refuse 3 929 Ko (« 413 »), Albert accepte
+>   les deux. Déclaré par la source (`max_request_bytes`) ; au-delà, les images sont réécrites en JPEG, puis
+>   les plus anciennes retirées, en le disant à leur place (`llm_utils._pictures_within`).
 > - **Reste** : la coupe intelligente À L'OUTIL de `get_item_detail` (second commit prévu
 >   ci-dessous) ; un budget par modèle tiré du catalogue, comme Codex (plus tard).
 

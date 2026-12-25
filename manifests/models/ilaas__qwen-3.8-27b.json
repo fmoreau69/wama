@@ -2,6 +2,7 @@
   "body": {
     "capabilities": {
       "completion": true,
+      "context_length": 262144,
       "inputs_optional": [
         "work_image"
       ],

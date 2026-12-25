@@ -467,6 +467,9 @@ class ExternalSource:
     #: reprise est le seul profil qui diffère d'un fournisseur à l'autre ; le DÉLAI, lui, reste
     #: celui de l'appelant (un tour interactif n'attend pas comme une tâche).
     rate_limit_wait_s: float = 0.0
+    #: Fournisseur LLM : la plus grosse requête qu'il ait ACCEPTÉE, en octets — MESURÉE ; 0 = non mesuré,
+    #: rien n'est allégé. Au-delà, les images d'un appel s'allègent (`llm_utils.with_image_parts`).
+    max_request_bytes: int = 0
     #: Limites de débit DOCUMENTÉES ou MESURÉES (`Quota`) — la source les porte par défaut, un
     #: `Quota` peut ne viser que certains modèles. Vide = rien d'annoncé : le compte commun
     #: (`source_quota`) n'écarte alors la source qu'après un premier refus réel, dont il apprend
@@ -730,6 +733,9 @@ SOURCES: tuple[ExternalSource, ...] = (
         api_key_help_url='https://www.ilaas.fr/demande-de-cles-ilaas/',
         hosting='sovereign', cost_tier='free', protocol='openai',
         default_remote_type='text-generation',
+        # 2 052 Ko acceptés, 3 929 Ko refusés (« 413 Request Entity Too Large »), le 2026-12-25 ; Albert
+        # accepte les deux.
+        max_request_bytes=2_000_000,
         # Identifiant SERVI, mesuré le 2026-10-12 (`llm_gateway_check --provider ilaas`).
         default_model='mistral-small-4-119b',
         # Outils déclarés nativement (décision de Fabien, 2026-10-26) : les CINQ modèles qui ont
