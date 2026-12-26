@@ -1489,53 +1489,10 @@ bonjour_monde      | Bonjour le monde !
 presentation.wav   | Bienvenue dans WAMA | voix_claire | 1.2 | fr
 ```
 
-**Schémas par app :**
-
-| App | Type | Col 1 (req) | Col 2 (req) | Col 3 | Col 4 | Col 5 |
-|-----|------|------------|------------|-------|-------|-------|
-| Synthesizer | B | `output_filename` | `text` | `voice` | `speed` (0.5–2.0) | `language` |
-| Composer | B | `output_filename` | `prompt` | `model` | `duration` (1–30s) | — |
-| Imager | B | `output_filename` | `prompt` | `model` | `resolution` | `steps` |
-| Transcriber | A | `source` (path/url) | `backend` | `language` | `format` | — |
-| Describer | A | `source` (path/url) | `model` | `language` | `format` | — |
-| Enhancer | A | `source` (path/url) | `backend` | `mode` | — | — |
-| Anonymizer | A | `source` (path/url) | `model` | `classes` | — | — |
-| Reader | A | `source` (path/url) | `backend` | `mode` | `output_format` | `language` |
-
-### 9.5 Parseur générique (`parse_pipe_batch`)
-
-`wama/common/utils/batch_parsers.py` fournit désormais `parse_pipe_batch(file_path, schema)`.
-Chaque app déclare son schéma de colonnes — plus besoin de dupliquer la logique de parsing.
-
-```python
-# Exemple : schéma Synthesizer
-SYNTH_SCHEMA = [
-    {'name': 'output_filename', 'required': True,  'type': 'str',   'add_ext': '.wav'},
-    {'name': 'text',            'required': True,  'type': 'str'},
-    {'name': 'voice',           'required': False, 'type': 'str',   'default': None},
-    {'name': 'speed',           'required': False, 'type': 'float', 'default': 1.0, 'min': 0.5, 'max': 2.0},
-    {'name': 'language',        'required': False, 'type': 'str',   'default': ''},
-]
-
-tasks, warnings = parse_pipe_batch(file_path, SYNTH_SCHEMA)
-```
-
-**Descripteur de colonne :**
-```python
-{
-    'name':    str,          # Clé dans le dict résultat
-    'required': bool,        # Ligne ignorée si vide
-    'type':    'str'|'float'|'int',
-    'default': any,          # Valeur si colonne absente ou vide
-    'min':     num,          # Clamp min (types numériques)
-    'max':     num,          # Clamp max (types numériques)
-    'choices': list|None,    # Valeurs autorisées
-    'add_ext': str|None,     # Extension auto si absente (ex: '.wav')
-}
-```
-
-> **État actuel :** ✅ `parse_pipe_batch()` disponible dans `batch_parsers.py`.
-> Migration progressive des parseurs app-spécifiques vers ce schéma.
+**Colonnes et options par app** : [`BATCH_FORMAT.md`](../ui/BATCH_FORMAT.md), domicile du format et
+de sa matrice par app ; tout réglage du schéma de l'app passe en option.
+*(2026-12-26 : la table des schémas par colonne tenue ici, et le §9.5 `parse_pipe_batch`, décrivaient un
+parseur qu'aucune app n'appelle.)*
 
 ### 9.6 Batch transparent — Détection automatique à l'import
 
@@ -2325,18 +2282,7 @@ comme `?app=<nom_app>` à l'endpoint `{% url 'common:console' %}`.
 
 #### Conformité par app
 
-| App | Import top-level | `app=` passé | Level auto | Conforme |
-|-----|-----------------|-------------|-----------|---------|
-| Anonymizer | ✅ | ✅ | ✅ | ✅ |
-| Avatarizer | ✅ | ✅ | ✅ | ✅ |
-| Composer | ✅ | ✅ | ✅ | ✅ |
-| Converter | — (`ctx.console`) | ✅ (par le squelette) | ✅ | ✅ — ligne ajoutée le 2026-10-31 (`converter/tasks.py:115`) |
-| Describer | ✅ | ✅ | ✅ | ✅ |
-| Enhancer | ✅ | ✅ | ✅ | ✅ |
-| Imager | ✅ | ✅ | ✅ | ✅ |
-| Reader | ✅ | ✅ | ✅ | ✅ |
-| Synthesizer | ✅ | ✅ | ✅ | ✅ |
-| Transcriber | ✅ | ✅ | ✅ | ✅ |
+Mesurée : critère `console` de la grille, sur `/apps/` (`manage.py check_app_conformity`).
 
 ### 12.5 Caméra et micro — une seule brique (`WamaCapture`, 2026-10-26)
 
@@ -2703,26 +2649,9 @@ défaut 🔧 si absente — corrigé le 2026-10-31 : `TOOL_ICONS` n'est plus dan
 
 ### 17.6 État de conformité API
 
-> ⚠ **Table historique (2026-07-25), périmée** (relevé le 2026-10-31) : les colonnes `start_*` et
-> `get_*_status` sont désormais construites de `TRIAD_SPECS` pour les 10 apps (« ⚠️ (intégré) »
-> du composer et du converter, et le renvoi `tool_api.py:2053-2055` de l'avatarizer, ne valent
-> plus) ; la source vivante est le critère `triad_specs` sur `/apps/`. Les noms de la colonne
-> `add_to_*` (`compose_music`, `convert_file`, `create_image`, `synthesize_text`) sont RETIRÉS
-> depuis le 2026-11-26 (`REMOVAL_LEDGER R250`) : chaque `add_to_<app>` est dérivé de la card
-> (constat ajouté le 2026-12-15).
-
-| App | `add_to_*` | `start_*` | `get_*_status` | HTTP views | TOOL_REGISTRY |
-|-----|-----------|----------|----------------|------------|---------------|
-| Anonymizer | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Composer | ⚠️ compose_music | ⚠️ (intégré) | ✅ | — | ✅ |
-| Converter | ✅ convert_file | ⚠️ (intégré) | ✅ | ✅ | ✅ (2026-06-02) |
-| Describer | ✅ | ✅ | ✅ | — | ✅ |
-| Enhancer | ✅ (img+audio) | ✅ | ✅ | — | ✅ |
-| Imager | ✅ create_image | ✅ | ✅ | — | ✅ |
-| Reader | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Synthesizer | ✅ synthesize_text | ✅ | ✅ | — | ✅ |
-| Transcriber | ✅ | ✅ | ✅ | — | ✅ |
-| **Avatarizer** | ✅ | ✅ | ✅ | — | ✅ (`tool_api.py:2053-2055`, vérifié 2026-07-25) |
+Mesuré : critère `triad_specs` sur `/apps/`. `start_*` et `get_*_status` sont construits de `TRIAD_SPECS`,
+chaque `add_to_<app>` est dérivé de la card ; les anciens noms (`compose_music`, `convert_file`,
+`create_image`, `synthesize_text`) sont retirés depuis le 2026-11-26 (`REMOVAL_LEDGER R250`).
 
 ---
 
@@ -2880,14 +2809,20 @@ document.addEventListener('wama:fileimported', e => {
 
 ### Extensions acceptées par app (pour le submenu "Envoyer vers…")
 
+<!-- WAMA:FAITS(app_extensions) — généré par « python manage.py doc_facts », ne pas éditer -->
 | App | Extensions |
 |---|---|
-| reader | pdf, jpg, jpeg, png, tiff, tif, webp, bmp |
-| anonymizer | mp4, webm, mkv, avi, mov, jpg, jpeg, png, webp, gif, bmp |
-| transcriber | mp3, wav, flac, ogg, m4a, aac, opus, wma, mp4, webm, mkv, avi, mov |
-| describer | jpg, jpeg, png, webp, gif, bmp, mp4, webm, mov, avi, mkv |
-| enhancer | images + vidéos + audio |
-| synthesizer | txt, csv |
+| anonymizer | 3gp, avi, avif, bmp, docx, flv, gif, heic, heif, jpeg, jpg, m4v, mkv, mov, mp4, mpeg, mpg, pdf, png, qt, tif, tiff, ts, webm, webp, wmv |
+| avatarizer | aac, aif, aiff, avif, bmp, flac, gif, glb, heic, heif, jpeg, jpg, m4a, mp3, ogg, opus, png, tif, tiff, wav, webp, wma |
+| composer | aac, aif, aiff, csv, docx, flac, m4a, md, mp3, ogg, opus, pdf, txt, wav, wma |
+| converter | 3gp, 7z, aac, aif, aiff, avi, avif, azw, azw3, bmp, bz2, docx, epub, fb2, flac, flv, gif, gz, heic, heif, htm, html, jpeg, jpg, latex, m4a, m4v, markdown, md, mkv, mobi, mov, mp3, mp4, mpeg, mpg, odt, ogg, opus, pdf, png, qt, rar, rtf, tar, tbz2, tex, tgz, tif, tiff, ts, txt, txz, wav, webm, webp, wma, wmv, xz, zip |
+| describer | 3gp, aac, aif, aiff, avi, avif, bmp, csv, docx, flac, flv, gif, heic, heif, htm, html, jpeg, jpg, m4a, m4v, md, mkv, mov, mp3, mp4, mpeg, mpg, ogg, opus, pdf, png, qt, tif, tiff, ts, txt, wav, webm, webp, wma, wmv |
+| enhancer | 3gp, aac, aif, aiff, avi, avif, bmp, flac, flv, gif, heic, heif, jpeg, jpg, m4a, m4v, mkv, mov, mp3, mp4, mpeg, mpg, ogg, opus, png, qt, tif, tiff, ts, wav, webm, webp, wma, wmv |
+| imager | avif, bmp, csv, docx, gif, heic, heif, jpeg, jpg, md, pdf, png, tif, tiff, txt, webp |
+| reader | bmp, jpeg, jpg, pdf, png, tif, tiff, webp |
+| synthesizer | csv, docx, md, pdf, txt |
+| transcriber | 3gp, aac, aif, aiff, avi, flac, flv, m4a, m4v, mkv, mov, mp3, mp4, mpeg, mpg, ogg, opus, qt, ts, wav, webm, wma, wmv |
+<!-- /WAMA:FAITS(app_extensions) -->
 
 ### Conformité par app
 
@@ -2897,17 +2832,7 @@ document.addEventListener('wama:fileimported', e => {
 > OBJET ; ne pas ajouter de drop zone au volet dans les nouvelles apps, et retirer celle du Reader
 > lors de son prochain passage.
 
-| App | ~~Drop zone volet droit~~ (supprimée du cahier des charges) | Menu "Envoyer vers…" | Event `wama:fileimported` |
-|---|---|---|---|
-| Reader | ✅ retirée le 2026-09-30 (`reader/index.html:11`, relevé le 2026-10-31) | ✅ | ✅ |
-| Anonymizer | sans objet | ✅ (existant) | ✅ (`right_panel.js`) |
-| Transcriber | sans objet | ✅ (existant) | ✅ (`index.js`) |
-| Describer | sans objet | ✅ (existant) | ✅ (`index.js`) |
-| Enhancer | sans objet | ✅ (existant) | ✅ (`index.js`) |
-| Synthesizer | sans objet | ✅ (existant) | ✅ (`index.js`) |
-
-> MAJ 2026-07-25 : colonne Event vérifiée par grep `wama:fileimported` (listeners présents dans les
-> 5 apps + converter/reader) — cohérent avec §8.3 « TOUTES les apps ».
+Mesurée : critère `filemanager_import` sur `/apps/` (réception de l'événement `wama:fileimported`).
 
 ---
 
@@ -3099,20 +3024,8 @@ Pas de changement par rapport à §6.1. Les boutons globaux ne remplacent pas le
 
 ### 21.4 Table de conformité — Boutons globaux
 
-> ⚠ **Table historique** (relevé le 2026-10-31) : les trois boutons globaux sont rendus par la
-> barre de file commune dans les 10 apps (§21.1) ; la source vivante est le critère
-> `queue_actions_common` sur `/apps/`.
-
-| App | Démarrer | Télécharger tout | Tout effacer | Bouton Réinitialiser | Barre détection batch |
-|-----|----------|-----------------|-------------|----------------------|-----------------------|
-| Synthesizer | ✅ btn-success | ✅ btn-info | ✅ btn-outline-danger | ✅ | ✅ |
-| Describer | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Transcriber | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Enhancer | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Reader | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Anonymizer | ✅ | ✅ | ✅ | ✅ | N/A |
-| Imager | ✅ | ✅ | ✅ | ✅ | N/A (génération) |
-| Composer | ✅ | ✅ | ✅ | ✅ | ✅ |
+Mesurée : critère `queue_actions_common` sur `/apps/` ; les trois boutons globaux sont rendus par la barre
+de file commune (§21.1).
 
 ---
 

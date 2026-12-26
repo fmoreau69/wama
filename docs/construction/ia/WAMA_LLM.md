@@ -50,15 +50,24 @@ et la méta-app.
 | `text` | texte brut | non | non |
 
 ## Câblages en place (`PROMPT_TARGETS`)
-| App | Champ | KIND | Notes |
-|-----|-------|------|-------|
-| imager | `prompt` | generative | `enrich=True`, `style_field='style'` (2026-12-25, § Les styles) |
-| imager | `negative_prompt` | generative | pas d'enrich |
-| anonymizer | `sam3_prompt` | concept | `when={'field': 'target_mode', 'equals': 'description'}` (le mode de l'élément, 2026-09-27). **Depuis le 2026-11-24, ce qui a été COMPRIS est gardé et montré** (décision de Fabien) : `sam3_prompt_processed` + `prompt_trace`, posés au lancement (`app_metadata.keep_processed_prompt`) ou par le bouton (`enrich_prompt_value` : une cible `concept` passe par la pipeline du lancement, jamais par l'enrichissement génératif) ; le champ à deux états commun (`WamaPromptEnrich`, libellé « Compris »), son état posté par le cycle commun de la modale (`WamaParams`, copies de l'imager et du composer retirées) ; concepts routés vers leurs détecteurs (`ROADMAP §17quater` A.2). **`vocabulary` (2026-11-24, A.5)** : les cibles PROPOSÉES d'office (visages, plaques, textes, logos, écrans cochés ; tatouages, badges… offerts), chacune avec son concept — une déclaration lue par le défaut du champ (`default_prompt`), la palette `WamaPromptChips` sous lui (`Param.keywords`, mots-clés système semés par `seed_prompt_keywords`, domaine seul `only`) et la COMPRÉHENSION : un terme déclaré se comprend sans LLM (`_vocabulary_split`, à côté des paroles épargnées), seul le texte libre part à la pipeline. **2026-11-25 (B)** : le skill `anonymizer-detection` GARDE une couleur, une taille, un plan dits par l'utilisateur, dans les mots des vocabulaires de `detection_attributes` (« la voiture rouge » → `red car`) ; lus sans LLM après la pipeline (`read_concept`), ils vont au plan du routeur, pas au détecteur à classes. Même jour : le RANG en tête (`nearest`, `largest`…) et la RELATION par `of` / `on` (« le visage de la personne au pull rouge » → `face of red person`), lus par `read_request` |
-| cam_analyzer | `sam3_markings_prompts` | concept | `when='sam3_markings_enabled'` (corrigé le 2026-09-27 : `use_sam3` n'existe pas sur la session), `domain='transport'`, `list_item_field='prompt'` (liste `{label,prompt}`) |
-| composer | `prompt` | generative | `default_model_type='music'` (MusicGen EN), `model='composer.ComposerGeneration'` et `lyrics=True` (2026-10-04 : paroles balisées jamais traduites ni enrichies) |
-| assistant | `message` | intent | `model_id=` dynamique (modèle Ollama résolu) |
-| synthesizer | — | — | **aucun target** : `text_content` = contenu à dire (jamais traduit) |
+<!-- WAMA:FAITS(prompt_targets) — généré par « python manage.py doc_facts », ne pas éditer -->
+| App | Champ | KIND | Seulement si | Enrichi | Domaine |
+|---|---|---|---|---|---|
+| anonymizer | `sam3_prompt` | concept | `target_mode` = `description` | oui | detection |
+| assistant | `message` | intent | — | non | — |
+| cam_analyzer | `sam3_markings_prompts` | concept | `sam3_markings_enabled` | non | transport |
+| composer | `prompt` | generative | — | oui | music |
+| imager | `prompt` | generative | — | oui | lu sur `output_type` |
+| imager | `negative_prompt` | generative | — | non | — |
+<!-- /WAMA:FAITS(prompt_targets) -->
+
+Ce que la table ne dit pas :
+- imager `prompt` : `style_field='style'` (2026-12-25, § Les styles)
+- anonymizer `sam3_prompt` : la condition lit le mode de l'élément (2026-09-27). **Depuis le 2026-11-24, ce qui a été COMPRIS est gardé et montré** (décision de Fabien) : `sam3_prompt_processed` + `prompt_trace`, posés au lancement (`app_metadata.keep_processed_prompt`) ou par le bouton (`enrich_prompt_value` : une cible `concept` passe par la pipeline du lancement, jamais par l'enrichissement génératif) ; le champ à deux états commun (`WamaPromptEnrich`, libellé « Compris »), son état posté par le cycle commun de la modale (`WamaParams`, copies de l'imager et du composer retirées) ; concepts routés vers leurs détecteurs (`ROADMAP §17quater` A.2). **`vocabulary` (2026-11-24, A.5)** : les cibles PROPOSÉES d'office (visages, plaques, textes, logos, écrans cochés ; tatouages, badges… offerts), chacune avec son concept — une déclaration lue par le défaut du champ (`default_prompt`), la palette `WamaPromptChips` sous lui (`Param.keywords`, mots-clés système semés par `seed_prompt_keywords`, domaine seul `only`) et la COMPRÉHENSION : un terme déclaré se comprend sans LLM (`_vocabulary_split`, à côté des paroles épargnées), seul le texte libre part à la pipeline. **2026-11-25 (B)** : le skill `anonymizer-detection` GARDE une couleur, une taille, un plan dits par l'utilisateur, dans les mots des vocabulaires de `detection_attributes` (« la voiture rouge » → `red car`) ; lus sans LLM après la pipeline (`read_concept`), ils vont au plan du routeur, pas au détecteur à classes. Même jour : le RANG en tête (`nearest`, `largest`…) et la RELATION par `of` / `on` (« le visage de la personne au pull rouge » → `face of red person`), lus par `read_request`
+- cam_analyzer `sam3_markings_prompts` : `list_item_field='prompt'` (liste `{label,prompt}`)
+- composer `prompt` : `default_model_type='music'` (MusicGen EN), `model='composer.ComposerGeneration'` et `lyrics=True` (2026-10-04 : paroles balisées jamais traduites ni enrichies)
+- assistant `message` : `model_id=` dynamique (modèle Ollama résolu)
+- synthesizer : **aucun champ câblé** : `text_content` = contenu à dire (jamais traduit)
 
 ## Garde-fous ressources (récurrent)
 - **Traduction** : seulement si le modèle ne gère pas la langue ; passthrough/`direct` sinon → aucun chargement.

@@ -1244,33 +1244,31 @@ corrigé le 2026-10-31, mesuré : ce champ n'existe que dans le format archivé
 
 ## Modèles imager actifs (RTX 4090 24GB)
 
-> ⚠ Liste INDICATIVE (dérive) — source vivante : `wama/imager/utils/model_config.py` + catalogue
-> `AIModel` (model_manager). D'autres modèles y sont déclarés (SD 1.5, flux2-klein-4b,
-> flux-1-dev…) sans figurer ici.
-> *(Corrigé le 2026-10-31, mesuré dans `imager/utils/model_config.py` : SD 2.1 et dreamshaper-8
-> sont RETIRÉS depuis le 2026-07-28 (l.434) ; les VRAM ci-dessous sont les `vram_gb` déclarés —
-> une SOMME de composants, pas le jeu de travail en déchargement.)*
+Tirés de `imager/utils/model_config.py` ; la VRAM déclarée est une SOMME de composants, pas le jeu de
+travail en déchargement.
 
-### Images
-| Modèle | VRAM | Dir |
-|--------|------|-----|
-| hunyuan-image-2.1 | 16GB | `diffusion/hunyuan/` |
-| qwen-image-2 | 38GB | `diffusion/qwen-image/` |
-| qwen-image-edit | 38GB | `diffusion/qwen-image/` |
-| stable-diffusion-xl | 10GB | `diffusion/stable-diffusion/` |
+<!-- WAMA:FAITS(imager_models) — généré par « python manage.py doc_facts », ne pas éditer -->
+| Modèle | Produit | VRAM déclarée | Provenance |
+|---|---|---|---|
+| flux-1-dev | image | 24 Go | `huggingface:black-forest-labs/FLUX.1-dev` |
+| flux-lora-logo-design | image | 24 Go | `huggingface:Shakker-Labs/FLUX.1-dev-LoRA-Logo-Design` |
+| flux2-klein-4b | image | 13 Go | `huggingface:black-forest-labs/FLUX.2-klein-4B` |
+| hunyuan-image-2.1 | image | 16 Go | `huggingface:hunyuanvideo-community/HunyuanImage-2.1-Diffusers` |
+| qwen-image-2 | image | 38 Go | `huggingface:Qwen/Qwen-Image-2512` |
+| qwen-image-edit | image | 38 Go | `huggingface:Qwen/Qwen-Image-Edit-2511` |
+| stable-diffusion-v1-5 | image | 4 Go | `huggingface:stable-diffusion-v1-5/stable-diffusion-v1-5` |
+| stable-diffusion-xl | image | 10 Go | `huggingface:stabilityai/stable-diffusion-xl-base-1.0` |
+| cogvideox-5b-i2v | video | 21 Go | `huggingface:THUDM/CogVideoX-5b-I2V` |
+| fastwan-2.2-ti2v-5b | video | 23 Go | `huggingface:FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers` |
+| ltx-video-13b-0.9.8-distilled | video | 14 Go | `huggingface:Lightricks/LTX-Video-0.9.8-13B-distilled` |
+| ltx-video-13b-0.9.8-distilled-fp8 | video | 8 Go | `huggingface:Lightricks/LTX-Video-0.9.8-13B-distilled` |
+| mochi-1-preview | video | 22 Go | `huggingface:genmo/mochi-1-preview` |
+<!-- /WAMA:FAITS(imager_models) -->
 
-### Logos
-| Modèle | VRAM | Dir | Notes |
-|--------|------|-----|-------|
-| flux-lora-logo-design | 24GB | `diffusion/logo/` | Shakker-Labs FLUX LoRA — guidance=3.5, steps=24, 768×768 max déclaré (`imager/utils/model_config.py:565-567` ; corrigé le 2026-11-05) |
-
-### Vidéos
-| Modèle | VRAM | Dir |
-|--------|------|-----|
-| mochi-1-preview | 22GB | `diffusion/mochi/` |
-| ltx-video-13b-0.9.8-distilled (+ variante fp8) | 14GB (fp8 : 8GB) | `diffusion/ltx/` |
-| cogvideox-5b-i2v | 21GB (somme ; ~11 Go de jeu de travail en déchargement, l.186-189) | `diffusion/cogvideox/` |
-| fastwan-2.2-ti2v-5b | 23GB (somme des composants, déchargement CPU) | `diffusion/FastWan2.2-TI2V-5B-FullAttn-Diffusers/` — T2V seul, DMD 3 pas ; génération GPU pas encore validée *(relevé du 2026-12-26 : texte→vidéo ET image→vidéo depuis le 16/09 ; reste une génération validée sur la carte.)* |
+- `cogvideox-5b-i2v` : ~11 Go de jeu de travail en déchargement.
+- `fastwan-2.2-ti2v-5b` : texte → vidéo ET image → vidéo depuis le 2026-09-16, DMD 3 pas, déchargement CPU ;
+  ⏳ reste une génération validée sur la carte.
+- `flux-lora-logo-design` : guidance 3.5, 24 pas, 768×768 au plus.
 
 ### Supprimés (obsolètes/redondants)
 - OpenJourney v4 (obsolète 2022)

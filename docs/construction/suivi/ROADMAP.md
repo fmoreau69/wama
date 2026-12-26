@@ -9514,7 +9514,11 @@ datés vieillissent bien — mais il n'en fait pas la preuve.
   bloque rien) ; ④ ✅ le même jour (`1a1ead07f`, `§25.1bis`) ; ② ✅ le même jour : une décision
   s'écrit ⏳ suivi de son identifiant, à la ligne qui pose la question ; `check_docs` refuse le doublon et la
   citation dans le vide, `--closes` met en tête ce qu'un commit cite, et le point de reprise en porte la
-  liste GÉNÉRÉE ; ③ 🔄.
+  liste GÉNÉRÉE (`3fba6c308`) ; ③ ✅ le même jour : cinq tableaux de conformité ou de schémas retirés de
+  `WAMA_APP_CONVENTIONS` au profit de `/apps/` et de `BATCH_FORMAT`, quatre autres tirés des registres par
+  `doc_facts` (extensions acceptées, champs-prompt, modèles de l'enhancer, modèles de l'imager). La matrice
+  des colonnes de lot reste écrite à la main : la lecture propre à chaque app n'est dans aucun registre
+  (essayé, la projection rendait des ports faux pour le composer et l'imager).
 
 **Décisions qui attendent Fabien, relues le 2026-12-26** (le détail vit à la section nommée ; cette
 table est un INDEX daté, elle ne se met pas à jour, la ligne d'origine si ; **la liste vivante est celle du

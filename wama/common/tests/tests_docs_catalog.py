@@ -157,6 +157,31 @@ class MonthlyArchiveTest(SimpleTestCase):
         self.assertLessEqual({doc_journal.month_path(m) for m in months} | {STATUS_PATH}, journal_paths())
 
 
+class RegistryTablesTest(SimpleTestCase):
+    """`ROADMAP §24.11` ③: a table a registry can write is written by it, sandbox left out."""
+
+    def _rows(self, fact):
+        from ..management.commands.doc_facts import FAITS
+        _header, rule, *rows = FAITS[fact][1]().splitlines()
+        self.assertEqual(set(rule), {'|', '-'})
+        return [[cell.strip(' `*') for cell in row.strip('|').split(' | ')] for row in rows]
+
+    def test_each_table_says_what_its_registry_holds(self):
+        from wama.enhancer.utils.model_config import ENHANCER_MODELS
+        from wama.imager.utils.model_config import IMAGER_MODELS
+
+        from ..app_registry import APP_CATALOG, declared_extensions
+        from ..sandbox import non_sandbox_apps
+        from ..utils.app_metadata import PROMPT_TARGETS
+
+        self.assertEqual({app: set(found.split(', ')) for app, found in self._rows('app_extensions')},
+                         {app: set(declared_extensions(app)) for app in non_sandbox_apps(APP_CATALOG)})
+        self.assertEqual(sorted((app, field) for app, field, *_ in self._rows('prompt_targets')),
+                         sorted((app, t['field']) for app, targets in PROMPT_TARGETS.items() for t in targets))
+        for fact, declared in (('enhancer_models', ENHANCER_MODELS), ('imager_models', IMAGER_MODELS)):
+            self.assertEqual(sorted(row[0] for row in self._rows(fact)), sorted(declared), fact)
+
+
 class RenduTest(SimpleTestCase):
 
     def test_le_html_brut_des_md_est_echappe(self):

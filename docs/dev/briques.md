@@ -1470,7 +1470,7 @@ Middleware : telecharge/supprime/relance lus de resolver_match — zéro ligne p
 
 ### Catalogue & lecteur de docs
 
-Déclare les docs de référence (famille, AUDIENCE, journal) et les rend lisibles depuis WAMA en lecture seule (page `docs`, admins) ; `check_docs` en dérive sa liste, et un test refuse que la table d'AGENTS.md cite un doc non déclaré. Sert aussi la doc DÉVELOPPEUR : ses faits (`dev_docs.py` : parcours, registres, API des briques lue par AST), écrits en `.md` par les plans
+Déclare les docs de référence (famille, AUDIENCE, journal) et les rend lisibles depuis WAMA en lecture seule (page `docs`, admins) ; `check_docs` en dérive sa liste, et un test refuse que la table d'AGENTS.md cite un doc non déclaré. Sert aussi la doc DÉVELOPPEUR : ses faits (`dev_docs.py` : parcours, registres, API des briques lue par AST), écrits en `.md` par les plans. Le JOURNAL y entre seul, un fichier par mois : `manage.py roll_status` y range, mot pour mot, les blocs anciens du point d'étape
 
 - **Domicile** : `wama/common/docs_catalog.py` · **doc** : [AGENTS.md §Trois docs, trois publics](../../AGENTS.md)
 - **Module** : Catalogue des DOCS — les documents de WAMA, déclarés UNE fois, lisibles depuis WAMA.

@@ -529,6 +529,61 @@ def _open_decisions():
     return '\n'.join([f"**{total}** décision(s) en attente.", '', *lines])
 
 
+def _table(header, rows):
+    """Une table Markdown ; une barre dans une cellule s'échappe."""
+    def line(cells):
+        return '| ' + ' | '.join(str(c).replace('|', '\\|') for c in cells) + ' |'
+    return '\n'.join([line(header), '|' + '---|' * len(header), *map(line, rows)])
+
+
+def _real_apps():
+    """Les apps du catalogue hors bac à sable : il est propre au poste, un fait qui le compte mentirait."""
+    from wama.common.app_registry import APP_CATALOG
+    from wama.common.sandbox import non_sandbox_apps
+
+    return sorted(non_sandbox_apps(APP_CATALOG))
+
+
+def _app_extensions():
+    """Ce que chaque app accepte (« Envoyer vers », dépôt) — `app_registry.declared_extensions`."""
+    from wama.common.app_registry import declared_extensions
+
+    return _table(('App', 'Extensions'),
+                  [(app, ', '.join(sorted(declared_extensions(app)))) for app in _real_apps()])
+
+
+def _prompt_targets():
+    """Les champs-prompt câblés — `app_metadata.PROMPT_TARGETS`."""
+    from wama.common.utils.app_metadata import PROMPT_TARGETS
+
+    def condition(target):
+        when = target.get('when')
+        return f"`{when['field']}` = `{when['equals']}`" if isinstance(when, dict) else f"`{when}`" if when else '—'
+
+    rows = [(app, f"`{t['field']}`", t['kind'], condition(t), 'oui' if t.get('enrich') else 'non',
+             t.get('domain') or (f"lu sur `{t['domain_field']}`" if t.get('domain_field') else '—'))
+            for app, targets in sorted(PROMPT_TARGETS.items()) for t in targets]
+    return _table(('App', 'Champ', 'KIND', 'Seulement si', 'Enrichi', 'Domaine'), rows)
+
+
+def _enhancer_models():
+    """Les modèles d'image de l'enhancer — `ENHANCER_MODELS`."""
+    from wama.enhancer.utils.model_config import ENHANCER_MODELS
+
+    return _table(('Modèle', 'Tâche', 'Échelle', 'VRAM déclarée'),
+                  [(f"**{name}**", m['type'], f"{m['scale']}x", f"{m['vram_usage']} Go")
+                   for name, m in ENHANCER_MODELS.items()])
+
+
+def _imager_models():
+    """Les modèles de l'imager — `IMAGER_MODELS`."""
+    from wama.imager.utils.model_config import IMAGER_MODELS
+
+    return _table(('Modèle', 'Produit', 'VRAM déclarée', 'Provenance'),
+                  [(name, m['type'], f"{m['vram_gb']} Go", f"`{m['platform_ref']}`")
+                   for name, m in sorted(IMAGER_MODELS.items(), key=lambda kv: (kv[1]['type'], kv[0]))])
+
+
 # fait → (fichier de référence, fonction). Un fait vit dans UN doc (un domaine = un fichier).
 # ⚠ Un skill EST un fichier de référence recevable : le chemin est relatif à BASE_DIR, rien
 # d'autre n'est requis. Ouvert aux skills le 2026-08-27 — c'est là que les chiffres périmés
@@ -540,6 +595,10 @@ FAITS = {
     'roundtrip': ('docs/construction/architecture/WAMA_MANIFEST_ARCHITECTURE.md', _fait_roundtrip),
     'mecanismes': ('docs/construction/architecture/WAMA_MECANISMES.md', _fait_mecanismes),
     'wama_data': ('docs/construction/mondes/WAMA_DATA_WORLD.md', _fait_wama_data),
+    'app_extensions': ('docs/construction/architecture/WAMA_APP_CONVENTIONS.md', _app_extensions),
+    'enhancer_models': ('wama/enhancer/README.md', _enhancer_models),
+    'imager_models': ('AGENTS.md', _imager_models),
+    'prompt_targets': ('docs/construction/ia/WAMA_LLM.md', _prompt_targets),
     'decisions': ('docs/construction/suivi/PROJECT_STATUS.md', _open_decisions),
     'journal': ('docs/construction/suivi/PROJECT_STATUS.md', _archive_index),
     'conformite': ('.claude/skills/conformite/SKILL.md', _fait_conformite),

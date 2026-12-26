@@ -346,15 +346,17 @@ celery -A wama worker -l info --pool=solo
 
 ## 🎨 Modèles AI Disponibles
 
-| Modèle | Échelle | VRAM | Vitesse | Qualité | Usage |
-|--------|---------|------|---------|---------|-------|
-| **RealESR_Gx4** | 4x | 2.5GB | ⚡⚡⚡ | ⭐⭐⭐ | Photos générales |
-| **RealESR_Animex4** | 4x | 2.5GB | ⚡⚡⚡ | ⭐⭐⭐ | Anime/Manga |
-| **BSRGANx2** | 2x | 0.75GB | ⚡⚡ | ⭐⭐⭐⭐ | Haute qualité 2x |
-| **BSRGANx4** | 4x | 0.75GB | ⚡⚡ | ⭐⭐⭐⭐ | Haute qualité 4x |
-| **RealESRGANx4** | 4x | 2.5GB | ⚡ | ⭐⭐⭐⭐⭐ | Qualité maximale |
-| **IRCNN_Mx1** | 1x | 4GB | ⚡⚡ | - | Débruitage moyen |
-| **IRCNN_Lx1** | 1x | 4GB | ⚡ | - | Débruitage fort |
+<!-- WAMA:FAITS(enhancer_models) — généré par « python manage.py doc_facts », ne pas éditer -->
+| Modèle | Tâche | Échelle | VRAM déclarée |
+|---|---|---|---|
+| **RealESR_Gx4** | upscaling | 4x | 2.5 Go |
+| **RealESR_Animex4** | upscaling | 4x | 2.5 Go |
+| **BSRGANx2** | upscaling | 2x | 0.75 Go |
+| **BSRGANx4** | upscaling | 4x | 0.75 Go |
+| **RealESRGANx4** | upscaling | 4x | 2.5 Go |
+| **IRCNN_Mx1** | denoising | 1x | 4.0 Go |
+| **IRCNN_Lx1** | denoising | 1x | 4.0 Go |
+<!-- /WAMA:FAITS(enhancer_models) -->
 
 ### Recommandations
 
