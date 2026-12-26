@@ -3405,7 +3405,7 @@ def _side_tab_gestures(page, open_page, stored, verdict):
     shown = page.evaluate(_DROP_SHOWN_JS)
     page.mouse.up()
     now, kept = settle(), page.evaluate('() => window.WamaLayout.show(window.WamaLayout.page().describe().zones.left)')
-    verdict([soon, late] == [a, V] and 'Superposer à « Mes fichiers »' in shown['chip'] and now['left']['tabs'] == [V, P]
+    verdict([soon, late] == [a, V] and 'Superposer à « Fichiers »' in shown['chip'] and now['left']['tabs'] == [V, P]
             and re.search(rf'tabs\((?:my_files,{a}|{a},my_files)\)', kept) and where() == {},
             f"attardé sur l'onglet fermé, le glisser l'ouvre et s'y pose ({soon} → {late}, « {shown['chip']} », {kept})")
 
@@ -3844,6 +3844,57 @@ _HELP_AT_REST_JS = """(on) => { const m = document.getElementById('wamaPageHelpM
     return settled && !!(m && m.classList.contains('show')) === on && !!document.querySelector('.modal-backdrop') === on; }"""
 
 
+#: L'ALLURE de chaque brique de la page, cadenas fermé (2026-12-26), montée ou non : la place de son contenu, les
+#: bords de son cadre, la couleur du cadre et du fond. Les hauteurs n'y sont pas : la grille compte en rangées.
+_LOCKED_LOOK_JS = """() => {
+    const config = JSON.parse(document.getElementById('wama-panel-layout').textContent), out = {};
+    const seen = el => el && el.offsetHeight > 0;
+    for (const slot of config.slots) {
+        const el = slot.zone === 'panel' ? document.getElementById(slot.element)
+            : [...document.querySelectorAll('[data-wama-brick="' + slot.kind + '"]')].find(seen);
+        if (!seen(el) || (slot.zone === 'panel' && !el.classList.contains('right-panel-section'))) continue;
+        const own = getComputedStyle(el), r = el.getBoundingClientRect(), px = v => parseFloat(v) || 0;
+        const held = el.closest('.grid-stack-item-content, .wama-brick-part, .right-panel-content > .right-panel-section');
+        let left, right, drawn;
+        if (held) { drawn = getComputedStyle(held); const b = held.getBoundingClientRect(); left = b.left; right = b.right; }
+        else { drawn = getComputedStyle(el, '::before'); left = r.left + px(drawn.left); right = r.right - px(drawn.right); }
+        out[slot.kind || slot.id] = [r.left + px(own.paddingLeft) + px(own.borderLeftWidth),
+            r.right - px(own.paddingRight) - px(own.borderRightWidth), left, right].map(Math.round)
+            .concat(drawn.borderLeftWidth, drawn.borderLeftColor, drawn.backgroundColor); }
+    return out; }"""
+
+
+def _opacity_gestures(page, verdict, frame, kept):
+    """Le réglage du CADRE des briques (2026-12-26, décision de Fabien), sur la page Agencements : il se voit pendant
+    qu'on le glisse, se garde pour le compte quand on le lâche, vaut à la page suivante dès son ouverture ; à zéro,
+    ni cadre ni fond ; « Par défaut » le rend."""
+    from django.urls import reverse
+    layouts, profile = _in_plain_thread(lambda: (reverse('common:page_layouts_catalog'), reverse('accounts:profile')))
+    open_page = lambda path: (page.goto(BASE_URL.rstrip('/') + path, wait_until='load', timeout=45000),  # noqa: E731
+                              page.wait_for_selector('[data-wama-brick-opacity] input'))
+    clear = lambda looks: all(look[-1].endswith(('0)', '/ 0)')) and look[-2].endswith(('0)', '/ 0)')) for look in looks.values())  # noqa: E731
+    open_page(layouts)
+    drawn, box = frame(), page.locator('[data-wama-brick-opacity] input')
+    box.evaluate("e => { e.value = 0; e.dispatchEvent(new Event('input', {bubbles: true})); }")
+    held, unsaved = frame(), _in_plain_thread(kept)
+    verdict(drawn and not clear(drawn) and clear(held) and unsaved is None,
+            f"le cadre des briques se règle à vue, rien n'est gardé tant qu'on le glisse ({drawn} → {held}, {unsaved})")
+    box.focus()
+    with page.expect_response(lambda r: 'bricks/opacity' in r.url):
+        page.keyboard.press('ArrowRight')
+    saved = _in_plain_thread(kept)
+    open_page(profile)
+    there = page.evaluate("() => [document.documentElement.style.getPropertyValue('--wama-brick-opacity').trim(), "
+                          "document.querySelector('[data-wama-brick-opacity] input').value]")
+    verdict(saved == 5 and there == ['5%', '5'], f"lâché, il est gardé pour le compte : la page suivante s'ouvre ainsi ({saved}, {there})")
+    with page.expect_response(lambda r: 'bricks/opacity' in r.url):
+        page.click('[data-wama-brick-opacity] [data-default]')
+    page.wait_for_timeout(200)
+    back = frame()
+    verdict(_in_plain_thread(kept) is None and all(back[key][-2:] == drawn[key][-2:] for key in back if key in drawn),
+            f"« Par défaut » rend celui de WAMA, au Profil comme aux Agencements ({back})")
+
+
 def check_page_controls(page_hook=None):
     """Les CONTRÔLES DE PAGE de l'en-tête (2026-10-29, décision de Fabien : « une barre de page »)
     — (ok, détail). Sur une page d'app, avec le compte de test : le cadenas et l'aide sont dans
@@ -3851,7 +3902,8 @@ def check_page_controls(page_hook=None):
     l'inspecteur, la visionneuse — lus au registre) et la disposition ; « ? » tapé dans un champ ne
     l'ouvre pas ; le cadenas rend la disposition modifiable : son bandeau prend la place du logo
     DANS l'en-tête et les gestes s'affichent dessous sans prendre le pointeur ; « Figer » le
-    referme et le garde. Sur une page sans volet droit (les notifications), le cadenas est celui de
+    referme et le garde, et chaque brique a l'allure qu'elle avait avant d'ouvrir (2026-12-26 : même cadre,
+    même place) ; le cadre se règle (`_opacity_gestures`). Sur une page sans volet droit (les notifications), le cadenas est celui de
     l'explorateur (2026-12-24, marche 5) et l'aide ne liste que ses briques. Les réglages du compte sont
     rendus en sortie. `page_hook(page)` : contre-épreuve. La page sans volet est une page du COMPTE (les notifications, sans volet) : le substrat
     ne cite aucun monde (elle était celle du face_analyzer jusqu'à la revérification du 29/10)."""
@@ -3862,7 +3914,7 @@ def check_page_controls(page_hook=None):
     from wama.common.surfaces import BRICKS
     from wama.common.utils.user_settings import (clear_user_app_settings, get_user_app_setting,
                                                  save_user_app_settings)
-    from wama.common.utils.volet import HINT_APP, HINT_SETTING, LAYOUT_SETTING
+    from wama.common.utils.volet import HINT_APP, HINT_SETTING, LAYOUT_SETTING, OPACITY_SETTING
 
     from .ui_smoke import discoverable_apps
 
@@ -3898,7 +3950,16 @@ def check_page_controls(page_hook=None):
         else:
             save_user_app_settings(account(), HINT_APP, {HINT_SETTING: value})
 
-    before, hint_before = _in_plain_thread(stored), _in_plain_thread(hint_seen)
+    def opacity():
+        return get_user_app_setting(account(), 'common', OPACITY_SETTING)
+
+    def restore_opacity(value):
+        if value is None:
+            clear_user_app_settings(account(), 'common', [OPACITY_SETTING])
+        else:
+            save_user_app_settings(account(), 'common', {OPACITY_SETTING: value})
+
+    before, hint_before, opacity_before = (_in_plain_thread(read) for read in (stored, hint_seen, opacity))
     verdicts = []
 
     def verdict(ok, text):
@@ -3908,6 +3969,7 @@ def check_page_controls(page_hook=None):
     try:
         _in_plain_thread(restore, None)                # la page part jamais disposée
         _in_plain_thread(restore_hint, None)           # …et la bulle jamais vue
+        _in_plain_thread(restore_opacity, None)
         with sync_playwright() as p:
             browser = p.chromium.launch()
             try:
@@ -3960,6 +4022,8 @@ def check_page_controls(page_hook=None):
                                       "const v = i.value; i.remove(); return v; }")
                 verdict(not state()['modal'] and typed == '?',
                         f"« ? » tapé dans un champ reste au champ ({typed!r})")
+                page.evaluate(_SECTIONS_SETTLED_JS)
+                looked = page.evaluate(_LOCKED_LOOK_JS)
                 page.click('#wamaLayoutToggle')
                 page.wait_for_timeout(1500)
                 s = state()
@@ -3981,6 +4045,14 @@ def check_page_controls(page_hook=None):
                 verdict(not s['open'] and not s['banner'] and s['logo'] and not s['hint']
                         and (kept.get('frozen') is True or not kept),
                         f"« Figer » referme le bandeau ; figée, gardée ou rendue au défaut ({s}, {kept})")
+                page.evaluate(_AT_REST_JS)
+                now = page.evaluate(_LOCKED_LOOK_JS)
+                moved = {key: (look, now.get(key)) for key, look in looked.items() if not now.get(key) or look[4:] != now[key][4:]
+                         or any(abs(a - b) > 1 for a, b in zip(look[:4], now[key][:4]))}
+                verdict(len(looked) > 6 and not moved and all(look[4] == '1px' for look in looked.values()),
+                        f"ouvrir puis refermer le cadenas ne change ni le cadre ni la place d'une brique "
+                        f"({len(looked)} briques, {moved})")
+                _opacity_gestures(page, verdict, lambda: page.evaluate(_LOCKED_LOOK_JS), opacity)
                 page.goto(BASE_URL.rstrip('/') + _in_plain_thread(reverse, 'common:notifications'),
                           wait_until='load', timeout=45000)
                 page.wait_for_timeout(1000)
@@ -4000,6 +4072,7 @@ def check_page_controls(page_hook=None):
     finally:
         _in_plain_thread(restore, before)
         _in_plain_thread(restore_hint, hint_before)
+        _in_plain_thread(restore_opacity, opacity_before)
         _drop_new_sessions(sessions_before)
     failed = [text for ok, text in verdicts if not ok]
     detail = f"contrôles de page ({label}, notifications) : {len(verdicts) - len(failed)}/{len(verdicts)} gestes"
@@ -5145,7 +5218,7 @@ def _side_places_gestures(page, verdict):
         page.mouse.up()
         settle()
         held = page.evaluate('() => window.WamaLayout.show(window.WamaLayout.page().describe().zones.left)')
-        verdict('Mes fichiers' not in hidden and opened_tab == L and 'Superposer à « Mes fichiers »' in shown['chip']
+        verdict('Fichiers' not in hidden and opened_tab == L and 'Superposer à « Fichiers »' in shown['chip']
                 and re.search(rf'tabs\((?:my_files,{a}|{a},my_files)\)', held) and lay()['bricks'] == was['bricks'],
                 f"« {a} » attardée sur l'onglet du volet couvert l'ouvre et s'y pose (« {hidden} », {opened_tab}, « {shown['chip']} », {held})")
         page.click(f'#{IDS["left"]} [data-side-tab="{R}"]')
@@ -5191,7 +5264,7 @@ _EXPLORER_JS = """() => {
             covered: pieces.some(e => getComputedStyle(e).visibility === 'hidden')}; }"""
 
 
-#: Les TRAITS entre les zones de l'explorateur, de haut en bas : [brique, un trait au-dessus d'elle, combien
+#: Les TRAITS entre les zones de l'explorateur, de haut en bas : [brique, le cadre au-dessus d'elle, combien
 #: au milieu d'elle, un trait sous la zone de dépôt].
 _EXPLORER_LINES_JS = """() => {
     const line = el => { const c = getComputedStyle(el); return !!el.offsetHeight && parseFloat(c.borderTopWidth) > 0
@@ -5241,9 +5314,9 @@ def _explorer_gestures(page, verdict):
     lines = page.evaluate(_EXPLORER_LINES_JS)
     page.click('#wamaLayoutToggle')
     page.evaluate(_AT_REST_JS)
-    verdict(len(lines) > 1 and all(above == (n > 0) and not inside and under == (kind == 'my_files')
-                                   for n, (kind, above, inside, under) in enumerate(lines)),
-            f"cadenas fermé, un trait sépare chaque zone de l'explorateur, aucun au milieu d'une zone ({lines})")
+    verdict(len(lines) > 1 and all(above and not inside and under == (kind == 'my_files')
+                                   for kind, above, inside, under in lines),
+            f"cadenas fermé, un cadre sépare chaque zone de l'explorateur, aucun trait au milieu d'une zone ({lines})")
 
 
 #: Une brique à l'écran : sa taille (celle de son élément, en briques ou non) et celle de toutes les autres,

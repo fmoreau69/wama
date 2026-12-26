@@ -136,14 +136,15 @@ def build_file_tree(user):
     """
     Build a file tree structure for jstree with three collapsible sections, each shown by its own
     tree (`sidebar.html`, `[data-fm-section]`; 2026-12-24, `WAMA_VOLETS §3-ter`, 4.4):
-    - Mes fichiers : temp folder
+    - Fichiers : temp folder
     - Dossiers connectés : user-mounted folders
     - Applications : app-specific input/output folders
     """
+    from wama.common.surfaces import BRICKS       # a section is titled by its brick
     media_root = Path(settings.MEDIA_ROOT)
     user_id = user.id
 
-    # ── Section 1 : Mes fichiers ─────────────────────────────────────────
+    # ── Section 1 : Fichiers ─────────────────────────────────────────
     user_children = []
 
     temp_node = build_folder_node({
@@ -180,7 +181,7 @@ def build_file_tree(user):
     return [
         {
             'id': 'section_user',
-            'text': 'Mes fichiers',
+            'text': BRICKS['my_files'].name,
             'icon': 'fa fa-home text-body-emphasis',
             'type': 'section',
             'state': {'opened': True},
@@ -189,7 +190,7 @@ def build_file_tree(user):
         },
         {
             'id': 'section_mounts',
-            'text': 'Dossiers connectés',
+            'text': BRICKS['mounted_folders'].name,
             'icon': 'fa fa-plug text-info',
             'type': 'section',
             'state': {'opened': True},
@@ -198,7 +199,7 @@ def build_file_tree(user):
         },
         {
             'id': 'section_apps',
-            'text': 'Applications',
+            'text': BRICKS['app_files'].name,
             'icon': 'fa fa-th-large text-secondary',
             'type': 'section',
             'state': {'opened': False},

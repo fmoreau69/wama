@@ -1760,6 +1760,49 @@ class CentreBricksTest(TestCase):
         self.assertGreaterEqual(len(pieces), 7, pieces)
         for piece in pieces:
             self.assertIn('data-wama-brick=', piece)
+        # Not arranged yet, the panel already reads as its bricks (2026-12-26): the pieces of one brick are
+        # together, in the order of the bricks, and a section is titled by the name of its brick.
+        parts = [re.findall(r'data-wama-brick="(\w+)"', part) for part in bar.split('class="wama-brick-part"')[1:]]
+        self.assertEqual([{key} for key in BRICKS[EXPLORER_BRICK].contains],
+                         [set(part) - {'brick_palette'} for part in parts])
+        from wama.filemanager.views import build_file_tree
+        titles = [root['text'] for root in build_file_tree(self.account)]
+        titles += re.findall(r'<summary class="wama-explorer-section">(?:<i[^>]*></i>)*([^<]+)', bar)
+        self.assertCountEqual([BRICKS[key].name for key in BRICKS[EXPLORER_BRICK].contains], [t.strip() for t in titles])
+
+    def test_the_look_of_a_brick_while_locked_is_one_setting_of_the_account(self):
+        """2026-12-26 (Fabien: « un cadre léger partout », and « un réglage pour le modifier manuellement »):
+        one percentage, on `<html>` of every page before its first paint; the same control in the Profile and
+        on the Agencements page, and the tool of the assistant. The sheet draws both states of a locked brick
+        from it — mounted or not — and the gestures are played in the browser (`common.page_controls`)."""
+        import re
+        from pathlib import Path
+
+        from django.conf import settings
+        from django.urls import reverse
+        from wama.common.utils.volet import DEFAULT_OPACITY, brick_opacity
+        from wama.tool_api import TOOL_REGISTRY
+        route, tool = reverse('common:brick_opacity'), TOOL_REGISTRY['set_brick_opacity']
+        shown = lambda path: re.search(r'<html[^>]*--wama-brick-opacity: (\d+)%', self.client.get(path).content.decode())[1]  # noqa: E731
+        paths = [path for _app, path in self._apps()][:2] + [reverse('common:page_layouts_catalog'), reverse('accounts:profile')]
+        self.assertEqual({str(DEFAULT_OPACITY)}, {shown(path) for path in paths})
+        self.assertEqual({'ok': True, 'opacity': 0}, self.client.post(route, {'opacity': '0'}).json())
+        self.assertEqual({'0'}, {shown(path) for path in paths}, 'zero is a choice, not an absence')
+        for path in paths[2:]:
+            self.assertIn(f'data-wama-brick-opacity="{route}"', self.client.get(path).content.decode(), path)
+        for wrong in ('-1', '101', 'nan', 'x'):
+            self.assertEqual(400, self.client.post(route, {'opacity': wrong}).status_code, wrong)
+            self.assertIn('error', tool(self.account, wrong), wrong)
+        self.assertEqual(0, brick_opacity(self.account))
+        self.assertEqual(60, tool(self.account, 60)['opacity'])
+        self.assertEqual(60, brick_opacity(self.account))
+        self.assertEqual(DEFAULT_OPACITY, self.client.post(route, {'opacity': ''}).json()['opacity'])
+        self.assertIn('error', tool(None, 20))
+        self.assertEqual(DEFAULT_OPACITY, brick_opacity(None))
+        sheets = Path(settings.BASE_DIR, 'staticfiles', 'common', 'css')
+        for sheet in ('wama-brick-rest.css', 'wama-surface.css'):
+            text = (sheets / sheet).read_text(encoding='utf-8')
+            self.assertTrue('var(--wama-brick-edge' in text and 'var(--wama-brick-ground' in text, sheet)
 
     def test_a_brick_is_a_tab_of_a_side_panel_and_the_palette_starts_there(self):
         """2026-12-25 (Fabien : the palette « une vraie brique, en onglet avec l'explorateur par défaut et

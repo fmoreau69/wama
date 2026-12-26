@@ -208,6 +208,38 @@
         hint.classList.add('is-fading');
     }
 
+    // ── L'allure des briques, cadenas fermé (2026-12-26, `_brick_opacity.html`) : le réglage du compte se voit
+    // pendant qu'on le glisse, et se garde quand on le lâche. Refusé, il revient à ce qui est gardé.
+    function setOpacity(box, value) {
+        document.documentElement.style.setProperty('--wama-brick-opacity', value + '%');
+        box.querySelector('input').value = value;
+        box.querySelector('output').textContent = value;
+    }
+    function keepOpacity(box, value) {
+        var App = global.WamaApp, range = box.querySelector('input'), body = new FormData();
+        body.append('opacity', value);
+        App.csrfFetch(box.dataset.wamaBrickOpacity, App.csrfToken(), { method: 'POST', body: body })
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (!d.ok) throw new Error(d.error);
+                range.defaultValue = d.opacity;
+                setOpacity(box, d.opacity);
+            }).catch(function (e) {
+                setOpacity(box, range.defaultValue);
+                App.toast('Cadre des briques non gardé : ' + (e && e.message || e), 'danger');
+            });
+    }
+    ['input', 'change', 'click'].forEach(function (kind) {
+        document.addEventListener(kind, function (ev) {
+            var box = ev.target.closest && ev.target.closest('[data-wama-brick-opacity]');
+            if (!box) return;
+            var back = kind === 'click' && ev.target.closest('[data-default]');
+            if (kind === 'input') setOpacity(box, ev.target.value);
+            else if (kind === 'change') keepOpacity(box, ev.target.value);
+            else if (back) { setOpacity(box, back.dataset.default); keepOpacity(box, ''); }
+        });
+    });
+
     // ── Les raccourcis de la page ────────────────────────────────────────────────────────────
     /** Une brique de page est-elle sur la page ? `always` (chargée par la page de base), sinon
      *  un sélecteur que le serveur a dérivé de sa déclaration. */

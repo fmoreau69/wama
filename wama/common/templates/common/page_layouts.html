@@ -61,6 +61,8 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
     {% endif %}
   </div>
 
+  <div class="my-3">{% include 'common/_brick_opacity.html' %}</div>
+
   {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' placeholder='Filtrer (page, brique…)' %}
 
   {% comment %}`data-f-<facette>` : la provenance, la nature de la page, son app, la portée, puis une

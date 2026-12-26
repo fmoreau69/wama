@@ -270,6 +270,39 @@ CHOICE_SETTING_PREFIX = 'layout_choice.'
 #: Réglage du compte, sous la clé `card` : il a choisi une DENSITÉ après avoir agencé ses cards — elle passe
 #: devant, son agencement reste gardé (`card_layout.card_state`). Agencer, ou choisir un agencement, le retire.
 DENSITY_FIRST = 'density_first'
+#: Réglage du compte (2026-12-26, décision de Fabien : « un cadre léger partout », modifiable à la main) :
+#: l'opacité du cadre et du fond des briques, cadenas fermé, en pour cent — UNE valeur pour toutes les pages et
+#: toutes les briques, lue par `wama-brick-rest.css` (`--wama-brick-opacity`).
+OPACITY_SETTING, DEFAULT_OPACITY = 'brick_opacity', 35
+
+
+def brick_opacity(user) -> int:
+    """L'opacité des briques de ce compte, cadenas fermé (0 à 100) ; `DEFAULT_OPACITY` sans compte ou sans
+    choix. Lue sur toute page : une panne du store rend le défaut, jamais une page en erreur."""
+    if not getattr(user, 'is_authenticated', False):
+        return DEFAULT_OPACITY
+    try:
+        from wama.common.utils.user_settings import get_user_app_setting
+        value = get_user_app_setting(user, 'common', OPACITY_SETTING, DEFAULT_OPACITY)
+        return value if isinstance(value, int) and 0 <= value <= 100 else DEFAULT_OPACITY
+    except Exception:
+        return DEFAULT_OPACITY
+
+
+def save_brick_opacity(user, value) -> int:
+    """Garde l'opacité choisie, `None` revient au défaut ; `ValueError` pour ce qui n'est pas de 0 à 100."""
+    from wama.common.utils.user_settings import clear_user_app_settings, save_user_app_settings
+    if value is None:
+        clear_user_app_settings(user, 'common', [OPACITY_SETTING])
+        return DEFAULT_OPACITY
+    try:
+        percent = round(float(value))
+    except (TypeError, ValueError, OverflowError):
+        percent = -1
+    if isinstance(value, bool) or not 0 <= percent <= 100:
+        raise ValueError("L'opacité des briques va de 0 à 100 %.")
+    save_user_app_settings(user, 'common', {OPACITY_SETTING: percent})
+    return percent
 
 
 def page_key(request) -> str:

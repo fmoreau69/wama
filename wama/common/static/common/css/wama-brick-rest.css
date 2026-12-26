@@ -1,0 +1,31 @@
+/* L'ALLURE D'UNE BRIQUE, CADENAS FERMÉ (2026-12-26, décision de Fabien : « un cadre léger partout », réglable à la
+   main) — UNE définition pour ses deux états : la brique d'une page jamais agencée, qui n'est pas encore montée
+   (ce fichier), et celle que la grille tient figée (`wama-surface.css`, `.is-frozen`). Les deux se confondent :
+   même cadre, même fond, même place du contenu — ouvrir puis refermer le cadenas ne change rien à l'écran.
+   `--wama-brick-opacity` est le réglage du COMPTE (`volet.brick_opacity`), posé par `base.html` sur `<html>` :
+   0 %, ni cadre ni fond ; 100 %, le fond plein. Sans lui (une page servie d'avant), rien, comme avant. */
+:root {
+  --wama-brick-edge: color-mix(in srgb, rgb(var(--wama-overlay-rgb)) calc(var(--wama-brick-opacity, 0%) * .3), transparent);
+  --wama-brick-ground: color-mix(in srgb, var(--wama-edit-grid) var(--wama-brick-opacity, 0%), transparent);
+}
+
+/* Le volet droit : le cadre se dessine dans la marge que le volet avait déjà, le contenu ne bouge pas. */
+.right-panel-content > .right-panel-section, .wama-brick-part {
+  border: 1px solid var(--wama-brick-edge); border-radius: .6rem; background: var(--wama-brick-ground);
+  margin: 0 -8px 6px; padding: .4rem 7px;
+}
+/* Le volet gauche : `.wama-brick-part` réunit les pièces d'une brique de l'explorateur (`sidebar.html`), dans
+   l'ordre où la grille les prendra. Vidée par elle, ou par la recherche, elle s'efface. */
+.wama-brick-part { margin: 0 -5px 6px; overflow-x: clip; }
+.wama-brick-part:not(:has(> :not([hidden], .is-unmatched))) { display: none; }
+
+/* Le centre : ses briques gardent leur propre habillage, le cadre se pose autour. `:where` : une brique qui a sa
+   position (une barre collante) la garde. */
+:where([data-wama-brick]:not(#filemanager-sidebar *, .wama-centre-body > *)) { position: relative; }
+[data-wama-brick]:not(#filemanager-sidebar *, .wama-centre-body > *)::before {
+  content: ''; position: absolute; inset: -4px -8px; z-index: -1; pointer-events: none;
+  border: 1px solid var(--wama-brick-edge); border-radius: .6rem; background: var(--wama-brick-ground);
+}
+/* L'enveloppe d'une page qui coupe ce qui déborde en largeur couperait ce cadre : sa coupe recule d'autant. Le
+   retrait que certaines y ajoutaient (`container-fluid`) disparaissait dès que la page se montait. */
+div[style*="overflow-x:clip"]:has([data-wama-brick]) { width: auto; margin-inline: -9px; padding-inline: 9px; }

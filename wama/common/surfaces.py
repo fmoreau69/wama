@@ -2869,7 +2869,9 @@ EXPLORER_BRICK, CENTRE_BRICK, PANEL_BRICK = 'file_explorer', 'page_centre', 'sid
 #: zone centrale »), par zone de la disposition : chacune contient ce que sa zone porte par défaut.
 MOTHER_BRICKS = {'grid': CENTRE_BRICK, 'panel': PANEL_BRICK, 'left': EXPLORER_BRICK}
 for _key, _name, _what in (
-        ('my_files', 'Mes fichiers',
+        # Leurs noms (2026-12-26, Fabien : « un peu plus homogènes ») : ce qu'elles rangent, sans possessif — un
+        # classeur reçu ou un dossier du réseau ne sont pas « à moi ». La section affichée porte ce nom-là.
+        ('my_files', 'Fichiers',
          "Les fichiers du compte, par application, et les Temporaires ; la zone où l'on dépose des fichiers, un "
          "dossier ou une adresse. Un fichier se glisse vers une card, son menu l'envoie vers une application."),
         ('binders', 'Classeurs',

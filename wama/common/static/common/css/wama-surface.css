@@ -31,13 +31,17 @@
 
 /* La colonne du volet : une zone de dépôt quand la disposition est modifiable, rien de plus. */
 .wama-surface-panel { margin: 0 -6px .5rem; }
+.right-panel-content .wama-surface-panel { margin: 0 -9px .5rem; }
 .wama-surface-panel:not(.is-frozen) { outline: 1px dashed var(--wama-edit-border-strong); outline-offset: -2px; border-radius: .45rem; }
 .wama-surface-panel.is-frozen:not(:has(.grid-stack-item)) { display: none; }
 
-/* Disposition FIGÉE (2026-10-21) : plus rien ne bouge, les panneaux perdent leur habit d'atelier.
-   Un titre sans outils disparaît ; celui qui porte des outils devient une bande discrète. */
+/* Disposition FIGÉE (2026-10-21) : plus rien ne bouge, les panneaux perdent leur habit d'atelier et prennent
+   l'allure d'une brique cadenas fermé (`wama-brick-rest.css`, 2026-12-26), à la place qu'elle avait non montée. Un titre sans outils disparaît ; celui qui porte des outils devient une bande discrète. */
 .wama-surface-page.is-frozen .grid-stack-item-content, .wama-centre-grid.is-frozen .grid-stack-item-content,
-.wama-surface-panel.is-frozen .grid-stack-item-content { border-color: transparent; border-radius: .6rem; }
+.wama-surface-panel.is-frozen .grid-stack-item-content {
+  border-color: var(--wama-brick-edge, transparent); background: var(--wama-brick-ground, transparent); border-radius: .6rem; }
+.wama-surface-panel.is-frozen > .grid-stack-item > .grid-stack-item-content,
+.wama-centre-grid.is-frozen > .grid-stack-item > .grid-stack-item-content { inset: 3px 1px; }
 .wama-surface-page.is-frozen .wama-brick-head, .wama-surface-panel.is-frozen .wama-brick-head,
 .wama-centre-grid.is-frozen .wama-brick-head {
   cursor: default; background: transparent; border-bottom-color: transparent; min-height: 1.7rem; padding: .1rem .5rem;
@@ -301,13 +305,11 @@ body.wama-panel-window > aside {
 body.wama-panel-window .wama-panel-pin, body.wama-panel-window .wama-brick-dock, body.wama-panel-window .wama-brick-layout-tools { display: none; }
 
 /* Le VOLET d'une page en briques (2026-10-28, `wama-panel-layout.js`) : chaque section, déplacée
-   telle quelle, dans un panneau de la colonne. Figée, la colonne garde l'allure du volet d'avant
-   (ni fond ni cadre, le titre de la section) ; chaque panneau est à la hauteur de son contenu
+   telle quelle, dans un panneau de la colonne ; chaque panneau est à la hauteur de son contenu
    (2026-10-30) et la colonne défile d'un seul tenant. `.wama-panel-body` est l'ENVELOPPE que mesure
    la brique, marges comprises. */
-.wama-panel-body { padding: .5rem .6rem; color: inherit; }
+.wama-panel-body { padding: .4rem 7px; color: inherit; }
 .wama-panel-body > .right-panel-section { margin-bottom: 0; }
-.wama-panel-column.is-frozen .grid-stack-item-content { background: transparent; }
 /* La colonne du volet ne se retaille qu'en hauteur ; le volet en BANDE (2026-12-24), en largeur aussi. */
 .wama-surface-panel:not(.is-row) > .grid-stack-item > .ui-resizable-handle:not(.ui-resizable-s) { display: none !important; }
 /* FIGÉE, une brique se retaille aussi (2026-12-24, décision de Fabien : « on pourrait au moins laisser le
@@ -321,20 +323,12 @@ body.wama-panel-window .wama-panel-pin, body.wama-panel-window .wama-brick-dock,
 .is-frozen > .grid-stack-item > .ui-resizable-handle:hover { background: rgba(var(--wama-accent-rgb), .45); }
 @media (pointer: coarse) { .is-frozen > .grid-stack-item > .ui-resizable-handle { display: none !important; } }
 /* Le CENTRE d'une page d'app en briques (2026-10-28, étape ④) : la card d'entrée, la progression,
-   la barre de la file et la file, chacune déplacée telle quelle dans son panneau. Figée, la grille
-   garde l'allure de la page d'avant (ni fond ni cadre) ; modifiable, elle se dessine comme la
-   colonne du volet. */
-.wama-centre-grid { margin: 0 -6px .5rem; }
+   la barre de la file et la file, chacune déplacée telle quelle dans son panneau. */
+.wama-centre-grid { margin: 0 -9px .5rem; }
 .wama-centre-grid:not(.is-frozen) { outline: 1px dashed var(--wama-edit-border-strong); outline-offset: -2px; border-radius: .45rem; }
-.wama-centre-grid.is-frozen .grid-stack-item-content { background: transparent; }
-/* Figée, ni marge verticale ni cadre : une brique à la hauteur de son contenu y tient au plus juste
-   (mesuré : la marge de gridstack et le cadre coûtaient 14 px, la barre de la file passait sur
-   deux rangées). */
-.wama-centre-grid.is-frozen > .grid-stack-item > .grid-stack-item-content { inset: 0 3px; border-width: 0; }
 /* L'enveloppe d'une brique du centre, celle que mesure une brique à la hauteur de son contenu : une
-   marge mince — la hauteur se compte en rangées de 46 px, et la progression comme la barre de la
-   file doivent tenir dans une seule, figées. */
-.wama-centre-body { padding: .15rem .4rem; color: inherit; }
+   marge mince, celle du cadre. */
+.wama-centre-body { padding: .2rem 7px; color: inherit; }
 .wama-centre-body > .wama-new-item-card, .wama-centre-body > .wama-global-progress,
 .wama-centre-body > .wama-queue-toolbar { margin-bottom: 0 !important; }
 /* La page s'écarte de ce que les bords occupent, comme la page d'une surface. */

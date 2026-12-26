@@ -1395,6 +1395,29 @@ def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = 
 
 
 @tool_effect(WRITE)
+def set_brick_opacity(user, opacity: int = None) -> dict:
+    """
+    Set how visible the frame and the background of the bricks are on every page of this user while the
+    layout is locked: 0 (no frame, no background) to 100 (a full background). One value for all the pages.
+
+    Args:
+        opacity: 0 to 100, in percent. Omitted: back to the default of WAMA.
+
+    Returns:
+        {"opacity", "message"} or {"error"}.
+    """
+    if refusal := _signed_in_refusal(user, "Modification"):
+        return refusal
+    from wama.common.utils.volet import save_brick_opacity
+    try:
+        kept = save_brick_opacity(user, opacity)
+    except ValueError as exc:
+        return {'error': str(exc)}
+    return {'opacity': kept, 'message': f"Cadre des briques à {kept} %, cadenas fermé, sur toutes vos pages — "
+                                        "rechargez la page pour le voir."}
+
+
+@tool_effect(WRITE)
 def set_card_density(user, density: str) -> dict:
     """
     Set how much the cards of every queue of this user show. Whatever the density, the card one touches is shown
@@ -10002,6 +10025,7 @@ TOOL_REGISTRY = {
     'remove_page_brick':      remove_page_brick,
     'add_page_brick':         add_page_brick,
     'arrange_page_brick':     arrange_page_brick,
+    'set_brick_opacity':      set_brick_opacity,
     'set_card_density':       set_card_density,
     # Les touches d'une brique réglées par un compte (2026-11-15) — le geste de la page des briques.
     'set_brick_keys':         set_brick_keys,
@@ -10072,6 +10096,7 @@ TOOL_APP_OVERRIDE = {
     'remove_page_brick':   None,
     'add_page_brick':      None,
     'arrange_page_brick':  None,
+    'set_brick_opacity':   None,
     'set_card_density':    None,
     'set_brick_keys':      None,
     'set_overlay_layers':  None,

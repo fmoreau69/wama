@@ -87,20 +87,14 @@ body[data-right-edge="bottom"] #wama-right-panel { top: auto; bottom: calc(var(-
 /* Son titre y est une barre mince : la hauteur d'une bande va à ce qu'elle montre. */
 body:is([data-left-edge="top"], [data-left-edge="bottom"]) .filemanager-header,
 body:is([data-right-edge="top"], [data-right-edge="bottom"]) .right-panel-header { height: 28px; min-height: 28px; }
-/* L'explorateur en bande : ses parties côte à côte, l'arbre au bout. */
+/* L'explorateur en bande : la recherche, puis la rangée de ses briques. */
 body:is([data-left-edge="top"], [data-left-edge="bottom"]) #filemanager-sidebar {
-    display: grid; grid-template-columns: minmax(180px, 280px) minmax(160px, 260px) minmax(0, 1fr);
+    display: grid; grid-template-columns: minmax(160px, 220px) minmax(0, 1fr);
     grid-template-rows: auto auto minmax(0, 1fr);
 }
 body:is([data-left-edge="top"], [data-left-edge="bottom"]) .filemanager-header { grid-column: 1 / -1; }
 body:is([data-left-edge="top"], [data-left-edge="bottom"]) .filemanager-search { grid-area: 2 / 1; border-bottom: 0; }
-body:is([data-left-edge="top"], [data-left-edge="bottom"]) .filemanager-dropzone { grid-area: 2 / 2 / span 2 / auto; align-self: start; }
-body:is([data-left-edge="top"], [data-left-edge="bottom"]) .filemanager-sources { grid-area: 3 / 1; overflow-y: auto; }
-body:is([data-left-edge="top"], [data-left-edge="bottom"]) .filemanager-tree { grid-area: 2 / 3 / span 2 / auto; min-height: 0; }
-/* … et en BRIQUES (`wama-panel-layout.js`), ce sont elles qui se rangent : la recherche, puis leur rangée. */
-#filemanager-sidebar.is-bricks > .filemanager-sources { display: none; }
-body:is([data-left-edge="top"], [data-left-edge="bottom"]) #filemanager-sidebar.is-bricks { grid-template-columns: minmax(160px, 220px) minmax(0, 1fr); }
-body:is([data-left-edge="top"], [data-left-edge="bottom"]) .is-bricks > .filemanager-tree { grid-area: 2 / 2 / span 2 / auto; }
+body:is([data-left-edge="top"], [data-left-edge="bottom"]) .filemanager-tree { grid-area: 2 / 2 / span 2 / auto; min-height: 0; }
 
 /* ── Un volet en ONGLET de l'autre (2026-12-25) : à sa place et à sa taille, sous sa barre de titre — qui
       porte les onglets. L'autre onglet montré, il n'est qu'invisible : rien ne s'y remesure. Il garde son

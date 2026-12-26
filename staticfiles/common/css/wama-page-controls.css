@@ -16,6 +16,9 @@
 /* À gauche, après « Applications » : la barre reste équilibrée et le logo au centre. */
 .wama-header-left .wama-page-controls { margin-left: .6rem; }
 
+/* Le réglage du cadre des briques (`_brick_opacity.html`), au Profil et à la page Agencements. */
+.wama-brick-opacity { max-width: 320px; }
+
 /* Le BANDEAU de la disposition modifiable : DANS l'en-tête, à la place du logo (la colonne du
    milieu de sa grille, `filemanager.css`) — il ne recouvre jamais un panneau, et on ne cherche pas
    comment sortir du mode. Ses libellés s'effacent derrière leur icône quand la barre manque de

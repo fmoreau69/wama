@@ -3,6 +3,7 @@ chacun donne aux sections du volet d'une page, gardée par compte comme celle d'
 (`surface_views.surface_layout`) et validée par la même règle (`surfaces.clean_layout`).
 
   layout  POST  /common/panel/layout/<page>/     places, piles, épinglage, figé ou non
+  opacity POST  /common/bricks/opacity/          l'opacité des briques cadenas fermé, pour tout le compte
   hint    POST  /common/panel/hint/              la bulle du premier passage a été montrée
   palette GET   /common/bricks/palette/<page>/   les briques du registre, et ce que la page peut en
                                                  porter (2026-12-05) — page d'app ou surface
@@ -188,6 +189,19 @@ def overlay_layers(request):
     kept = user_layers(request.user)
     return JsonResponse({'ok': True, 'set': kept, 'on': resolve(kept),
                          'family_set': user_family_layers(request.user)})
+
+
+@login_required
+@require_POST
+def brick_opacity(request):
+    """L'opacité des briques cadenas fermé, pour tout le compte (2026-12-26) : `opacity` de 0 à 100, vide pour
+    revenir à celle de WAMA. Rend la valeur retenue."""
+    from wama.common.utils.volet import save_brick_opacity
+    try:
+        kept = save_brick_opacity(request.user, request.POST.get('opacity') or None)
+    except ValueError as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
+    return JsonResponse({'ok': True, 'opacity': kept})
 
 
 @login_required

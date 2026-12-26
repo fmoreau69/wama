@@ -296,10 +296,10 @@
             'plugins': ['search', 'wholerow', 'dnd', 'types', 'state'],
             // Persistance de l'état plié/déplié (gère le lazy-loading nativement,
             // contrairement à l'ancienne restauration manuelle). La section
-            // "Mes fichiers" conserve ainsi son état entre apps et rafraîchissements.
+            // « Fichiers » conserve ainsi son état entre apps et rafraîchissements.
             'state': {
                 'key': stateKey,
-                // Ne restaure QUE la section "Mes fichiers" + l'app courante.
+                // Ne restaure QUE la section « Fichiers » + l'app courante.
                 // Sinon le plugin rouvre tous les dossiers jamais dépliés de TOUTES
                 // les apps → un api_children par dossier → cascade de requêtes (~10 s
                 // au changement d'app). Or autoExpandCurrentAppFolder referme de toute

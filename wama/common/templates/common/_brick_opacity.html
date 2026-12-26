@@ -1,0 +1,13 @@
+{% comment %}L'OPACITÉ des briques cadenas fermé (2026-12-26, décision de Fabien : un cadre léger partout, qu'on règle à la
+main). UN réglage du compte (`volet.brick_opacity`), le même pour toutes les pages ; la même pièce au Profil
+(« Apparence ») et à la page Agencements. Il se voit pendant qu'on le glisse, il se garde quand on le lâche
+(`wama-page-controls.js`).{% endcomment %}
+<div class="wama-brick-opacity" data-wama-brick-opacity="{% url 'common:brick_opacity' %}">
+  <label class="form-label small mb-1" for="brickOpacity">Cadre des briques, cadenas fermé&nbsp;:
+    <output for="brickOpacity">{{ brick_opacity }}</output>&nbsp;%</label>
+  <div class="d-flex align-items-center gap-2">
+    <input type="range" class="form-range" id="brickOpacity" min="0" max="100" step="5" value="{{ brick_opacity }}">
+    <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap" data-default="{{ default_brick_opacity }}">Par défaut</button>
+  </div>
+  <div class="form-text">Pour toutes vos pages. À 0&nbsp;%, les briques n'ont ni cadre ni fond.</div>
+</div>

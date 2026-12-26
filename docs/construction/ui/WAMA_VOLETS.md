@@ -4098,7 +4098,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
         · l'assistant : `arrange_page_brick(…, zone='left')` ;
         · ⚠ **la palette rangée recouvrait tout le volet gauche**, donc ses briques : elle en prend le BAS
           (45 %), l'explorateur garde le haut ; volet replié, elle en tient toute la place, comme avant ;
-        · une page JAMAIS disposée ne change pas. Disposée, l'explorateur y suit l'ordre des briques : la zone
+        · une page JAMAIS disposée ne change pas *(plus vrai depuis le 2026-12-26 : les deux se lisent pareil,
+          « UNE SEULE ALLURE » plus bas)*. Disposée, l'explorateur y suit l'ordre des briques : la zone
           de dépôt défile avec « Mes fichiers » au lieu de rester en tête.
         Gardes : `test_the_left_panel_is_the_explorer_brick_and_every_piece_is_in_one_of_its_bricks`, le geste
         de l'assistant dans les trois zones ; au navigateur, dans chaque `<page>.layout`, les gestes communs
@@ -4379,8 +4380,31 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
         posée exprès à un bord revient dans son volet. L'exception est voulue, la règle générale ne la disait pas ;
       - six commits d'avant l'alignement des volets (`6b172f539`, `c45429fba`, `2b7bc07cf`, `935ebb3e0`, `cf3d5690e`,
         `3527f4603`) n'ont été relus à neuf qu'en partie.
-    ⏳ **À trancher par Fabien** : un cadre LÉGER autour des briques, cadenas fermé, sur toute page — aujourd'hui rien
-    ne le dessine.
+    ✅ **Tranché par Fabien le 2026-12-26** : un cadre LÉGER autour des briques, cadenas fermé, sur toute page, avec un
+    réglage — livré le même jour, ci-dessous.
+  - ✅ **UNE SEULE ALLURE, CADENAS FERMÉ** (2026-12-26, Fabien : « quand je charge la page, j'ai l'impression que tu as
+    remis l'esthétique d'avant […] quand je délock/relock le cadenas, je retrouve le retrait augmenté »). Ce n'était pas
+    le cache du navigateur : une page jamais agencée ne monte pas la grille ; ouvrir puis fermer le cadenas la laissait
+    montée, avec les marges de l'atelier (6 px de gridstack, 1 px de cadre, 9,6 px d'enveloppe), jusqu'au rechargement.
+    Mesuré : 11 px de chaque côté dans les volets, 3 px au centre. Les deux états ont désormais UNE définition :
+      - `wama-brick-rest.css` : le cadre et le fond (`--wama-brick-edge`, `--wama-brick-ground`), dessinés dans la marge que
+        la page avait déjà. Montée ou non, une brique a le même cadre, à la même place, et la même largeur utile ; cadenas
+        ouvert, il reste 5 px de plus, ceux des poignées. Les HAUTEURS diffèrent encore de quelques pixels par brique (la
+        grille compte en rangées de 11,5 px) : 17 px de décalage au plus sur le Describer, 37 px au bas du Converter ;
+      - dans l'explorateur, les pièces d'une brique sont réunies dès le gabarit (`.wama-brick-part`, `sidebar.html`) : la
+        zone de dépôt et l'adresse avec les fichiers, « Connecter un dossier… » avec les dossiers connectés. La zone de
+        dépôt défile donc avec l'arbre sur toute page, comme elle le faisait déjà une fois la page agencée ;
+      - **l'opacité se règle** (`volet.brick_opacity`, 0 à 100 %, 35 % par défaut) : au Profil, « Apparence », et sur la
+        page Agencements, la même pièce (`_brick_opacity.html`) ; elle se voit pendant qu'on la glisse. UNE valeur pour le
+        compte, ni par page ni par brique : la même allure partout. L'assistant l'a (`set_brick_opacity`) ;
+      - **les noms des sections** : « Fichiers », « Classeurs », « Dossiers connectés », « Applications » — ce qu'elles
+        rangent, sans possessif (un classeur peut avoir été reçu). Le titre affiché est le nom de la brique au registre.
+        Le lien « Mes classeurs », qui se lisait comme un sous-titre, dit « Ouvrir la page des classeurs ».
+    Gardes : `test_the_look_of_a_brick_while_locked_is_one_setting_of_the_account`, l'ordre et les noms dans
+    `test_the_left_panel_is_the_explorer_brick_and_every_piece_is_in_one_of_its_bricks` ; au navigateur,
+    `common.page_controls` (l'allure avant et après le cadenas, `_opacity_gestures`).
+    ⚠ Une page à domaines (Imager, Anonymizer) garde le titre « File d'attente images » entre deux cadres tant qu'elle
+    n'est pas montée ; montée, il est dans celui de sa barre.
 - 🧭 **CARTOGRAPHIE : CE QUI N'EST PAS ENCORE EN BRIQUES** (2026-12-26, demande de Fabien ; chaque page ouverte au
   navigateur, cadenas ouvert, ses briques comptées) — **le point d'entrée d'une session neuve sur le portage** :
 
@@ -4417,7 +4441,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
        même domaine, et pose la grille de briques devant lui : ce qui n'est pas marqué passe DESSOUS. Or les classeurs,
        les opérations, les skills et les prononciations ont plusieurs grilles, les licences et d'autres un bandeau et des
        compteurs entre l'en-tête et le filtre, et le registre des licences est un tableau. Il faut dire ce que devient
-       chaque partie AVANT de marquer : une brique par partie (un domaine chacune), ou une brique « contenu » par page.
+       chaque partie AVANT de marquer. ✅ **Décidé par Fabien le 2026-12-26 : UNE BRIQUE PAR PARTIE** (un domaine
+       chacune), les mêmes gestes partout ; pas de brique « contenu ». Reste à l'écrire avec le portage.
 
   **Le filtre est déjà une brique** : `_filter_bar.html` n'est qu'une façade de `_toolbar.html`, inscrite sous `toolbar` et
   décrite comme « celle des registres et des catalogues ». Il ne lui manque que la marque dans son enveloppe `registre`.

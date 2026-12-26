@@ -272,21 +272,9 @@
 }
 /* Une section où la recherche ne trouve rien, quand une autre trouve. */
 [data-fm-section].is-unmatched, .wama-binders.is-unmatched { display: none; }
-/* Separator line above each section but the first */
-.wama-binders,
-[data-fm-section] li[id^="section_"]:not(#section_user) {
-    border-top: 1px solid var(--wama-border);
-    margin-top: 4px;
-    padding-top: 2px;
-}
-/* En BRIQUES (2026-12-26), le trait est celui de la brique, au-dessus de TOUT ce qu'elle porte : sur le titre de
-   la section, il passait sous « Connecter un dossier… », et celui qui fermait la zone de dépôt s'était perdu. */
-.wama-brick-body .wama-binders,
-.wama-brick-body [data-fm-section] li[id^="section_"]:not(#section_user) { border-top: 0; margin-top: 0; }
-.wama-brick-body [data-fm-section="section_user"] { border-top: 1px solid var(--wama-border); margin-top: 4px; padding-top: 2px; }
-#filemanager-sidebar .wama-surface-panel.is-frozen > .grid-stack-item:not([gs-y="0"]) > .grid-stack-item-content {
-    border-top-color: var(--wama-border); border-radius: 0;
-}
+/* Ce qui sépare deux sections est le CADRE de leur brique (`wama-brick-rest.css`, 2026-12-26). Un seul trait :
+   sous la zone de dépôt, entre elle et l'arbre de la même brique. */
+[data-fm-section="section_user"] { border-top: 1px solid var(--wama-border); margin-top: 4px; padding-top: 2px; }
 
 /* === LEFT SIDEBAR (FILE EXPLORER) - ALWAYS VISIBLE === */
 #filemanager-sidebar {
@@ -587,6 +575,9 @@
     color: var(--wama-fm-drop-icon);
     margin-bottom: 10px;
 }
+
+/* Dans l'arbre, la brique qui la porte lui donne sa marge. */
+.filemanager-tree .filemanager-dropzone { margin: 2px 0 8px; }
 
 /* === TOGGLE BUTTON - HIDDEN (sidebar always visible) === */
 #filemanager-toggle {

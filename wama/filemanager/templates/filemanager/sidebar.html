@@ -46,54 +46,58 @@
 </aside>
     {% else %}
     {% comment %}`data-wama-brick` (2026-12-24, `WAMA_VOLETS §3-ter`, 4.4) : la brique du volet à laquelle
-       chaque pièce appartient (`surfaces.EXPLORER_BRICK`, `contains`). Disposée, la page les réunit dans
-       `data-wama-panel-body`, l'arbre, qui défile avec elles ; sinon, rien ne bouge.{% endcomment %}
-    <!-- Drop Zone for Upload + Connect folder -->
-    <div id="filemanager-dropzone" class="filemanager-dropzone" data-wama-brick="my_files">
-        <i class="fas fa-cloud-upload-alt"></i>
-        <p>Glissez fichiers ou dossiers<br><small>Clic = fichiers | Shift+Clic = dossier</small></p>
-    </div>
-    <div class="filemanager-sources px-2 pb-1" style="border-bottom:1px solid var(--wama-border);">
-        <button id="btnAddMount" data-wama-brick="mounted_folders"
-                class="btn btn-link btn-sm text-muted w-100 text-start px-1"
-                style="font-size:0.75rem; text-decoration:none;"
-                title="Connecter un dossier distant ou réseau (aucune copie)">
-            <i class="fas fa-plug me-1 text-info"></i>Connecter un dossier…
-        </button>
-        {% comment %}Une adresse déposée dans Temp sans créer de card (2026-12-15,
-           `filemanager:api_fetch_url`) — téléchargée hors de la requête, notification à l'arrivée.{% endcomment %}
-        <form id="fmFetchUrlForm" data-wama-brick="my_files" class="input-group input-group-sm mb-1" autocomplete="off">
-            <input type="url" id="fmFetchUrlInput" required
-                   class="form-control form-control-sm bg-body text-body-emphasis border-secondary"
-                   placeholder="Depuis une adresse (https://…)" spellcheck="false"
-                   title="Déposer dans Temp le fichier ou la page à cette adresse">
-            <button type="submit" class="btn btn-outline-secondary" title="Déposer dans Temp">
-                <i class="fas fa-link"></i>
-            </button>
-        </form>
-    </div>
-
+       chaque pièce appartient (`surfaces.EXPLORER_BRICK`, `contains`). `.wama-brick-part` (2026-12-26) réunit
+       celles d'une même brique, dans l'ordre où la page disposée les prend, dans `data-wama-panel-body`, l'arbre,
+       qui défile avec elles : agencée ou non, le volet se lit pareil (`wama-brick-rest.css`).{% endcomment %}
     <!-- File Tree -->
     <div class="filemanager-tree">
         {% comment %}Un arbre par SECTION (2026-12-24, `WAMA_VOLETS §3-ter`, 4.4) : l'identifiant est celui
            de la racine que rend `build_file_tree`.{% endcomment %}
         <div id="filemanager-tree" data-wama-panel-body>
-            <div data-fm-section="section_user" data-wama-brick="my_files"></div>
-            {% comment %}Les CLASSEURS (2026-12-24, `WAMA_COLLABORATION §4.9`), une section comme les autres
-               depuis le 2026-12-25 (Fabien : « en brique accordéon comme les autres ») : le même titre qui
-               se replie, défilant avec l'arbre. Rempli et mené par `wama-binders.js` : un clic filtre la
-               file ; une card ou un classeur s'y dépose. `as` : un serveur pas encore relancé lit ce
-               gabarit sans connaître la route, et ne doit pas tomber.{% endcomment %}
-            {% url 'common:binders' as binders_url %}{% if binders_url %}
-            <details class="wama-binders" data-wama-brick="binders" data-wama-binders data-page-url="{{ binders_url }}">
-                <summary class="wama-explorer-section"><i class="fas fa-caret-down wama-binders-caret"></i><i class="fas fa-folder-tree"></i>Classeurs
-                    <button type="button" class="btn btn-link btn-sm p-0" data-binder-new title="Nouveau classeur"
-                            aria-label="Nouveau classeur"><i class="fas fa-plus"></i></button>
-                </summary>
-                <div data-binder-tree></div>
-            </details>{% endif %}
-            <div data-fm-section="section_mounts" data-wama-brick="mounted_folders"></div>
-            <div data-fm-section="section_apps" data-wama-brick="app_files"></div>
+            <div class="wama-brick-part">
+                <div id="filemanager-dropzone" class="filemanager-dropzone" data-wama-brick="my_files">
+                    <i class="fas fa-cloud-upload-alt"></i>
+                    <p>Glissez fichiers ou dossiers<br><small>Clic = fichiers | Shift+Clic = dossier</small></p>
+                </div>
+                {# … et le reste de la brique : une adresse, puis l'arbre des fichiers. #}
+                {% comment %}Une adresse déposée dans Temp sans créer de card (2026-12-15,
+                   `filemanager:api_fetch_url`) — téléchargée hors de la requête, notification à l'arrivée.{% endcomment %}
+                <form id="fmFetchUrlForm" data-wama-brick="my_files" class="input-group input-group-sm mb-1" autocomplete="off">
+                    <input type="url" id="fmFetchUrlInput" required
+                           class="form-control form-control-sm bg-body text-body-emphasis border-secondary"
+                           placeholder="Depuis une adresse (https://…)" spellcheck="false"
+                           title="Déposer dans Temp le fichier ou la page à cette adresse">
+                    <button type="submit" class="btn btn-outline-secondary" title="Déposer dans Temp">
+                        <i class="fas fa-link"></i>
+                    </button>
+                </form>
+                <div data-fm-section="section_user" data-wama-brick="my_files"></div>
+            </div>
+            <div class="wama-brick-part">
+                {% comment %}Les CLASSEURS (2026-12-24, `WAMA_COLLABORATION §4.9`), une section comme les autres
+                   depuis le 2026-12-25 (Fabien : « en brique accordéon comme les autres ») : le même titre qui
+                   se replie, défilant avec l'arbre. Rempli et mené par `wama-binders.js` : un clic filtre la
+                   file ; une card ou un classeur s'y dépose. `as` : un serveur pas encore relancé lit ce
+                   gabarit sans connaître la route, et ne doit pas tomber.{% endcomment %}
+                {% url 'common:binders' as binders_url %}{% if binders_url %}
+                <details class="wama-binders" data-wama-brick="binders" data-wama-binders data-page-url="{{ binders_url }}">
+                    <summary class="wama-explorer-section"><i class="fas fa-caret-down wama-binders-caret"></i><i class="fas fa-folder-tree"></i>Classeurs
+                        <button type="button" class="btn btn-link btn-sm p-0" data-binder-new title="Nouveau classeur"
+                                aria-label="Nouveau classeur"><i class="fas fa-plus"></i></button>
+                    </summary>
+                    <div data-binder-tree></div>
+                </details>{% endif %}
+            </div>
+            <div class="wama-brick-part">
+                <button id="btnAddMount" data-wama-brick="mounted_folders"
+                        class="btn btn-link btn-sm text-muted w-100 text-start px-1"
+                        style="font-size:0.75rem; text-decoration:none;"
+                        title="Connecter un dossier distant ou réseau (aucune copie)">
+                    <i class="fas fa-plug me-1 text-info"></i>Connecter un dossier…
+                </button>
+                <div data-fm-section="section_mounts" data-wama-brick="mounted_folders"></div>
+            </div>
+            <div class="wama-brick-part"><div data-fm-section="section_apps" data-wama-brick="app_files"></div></div>
             {% comment %}La PALETTE des briques (2026-12-25) : en onglet de ce volet, disposition modifiable
                seulement — `wama-brick-palette.js` la remplit et la montre.{% endcomment %}
             <div data-wama-brick="brick_palette" hidden></div>

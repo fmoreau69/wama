@@ -633,7 +633,7 @@ def _gestures_tree_and_bell(browser, token, url, faults, steps):
         page.wait_for_timeout(1500)
         finger = _Finger(page)
         _edge(page, 'left', True)                       # en portrait, l'explorateur est replié
-        # « Temporaires », comme le scénario du menu de l'arbre : la racine « Mes fichiers » n'a pas de menu.
+        # « Temporaires », comme le scénario du menu de l'arbre : la racine « Fichiers » n'a pas de menu.
         anchor = page.locator('#filemanager-tree .jstree-anchor:text-is("Temporaires")').first
         # Les attentes des scénarios de l'arbre (`ui_smoke_menus`) : l'arbre se charge à la
         # demande, lentement sur un serveur chargé. Son CHARGEMENT est leur affaire ; ici, s'il

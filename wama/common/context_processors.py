@@ -23,7 +23,8 @@ def volet_defaut(request):
     from functools import lru_cache, partial
 
     from wama.common.app_registry import account_page_of
-    from wama.common.utils.volet import VOLET_AUCUN, layout_config, page_controls_config
+    from wama.common.utils.volet import (DEFAULT_OPACITY, VOLET_AUCUN, brick_opacity, layout_config,
+                                         page_controls_config)
     match = getattr(request, 'resolver_match', None)
     url_name = getattr(match, 'view_name', '') if match is not None else ''
     # La disposition du volet en briques (2026-10-28) : une fonction, que le gabarit n'appelle
@@ -31,6 +32,8 @@ def volet_defaut(request):
     # (2026-10-29) : une fonction aussi, lue par la page de base. Lue deux fois (la largeur des volets
     # avant le premier rendu, la grille ensuite), la disposition ne se calcule qu'une.
     return {'volet': VOLET_AUCUN if account_page_of(url_name) else VOLET_DEFAUT,
+            # L'allure des briques, cadenas fermé (2026-12-26) : posée sur `<html>` par la page de base.
+            'brick_opacity': brick_opacity(getattr(request, 'user', None)), 'default_brick_opacity': DEFAULT_OPACITY,
             'panel_layout': lru_cache(maxsize=1)(partial(layout_config, request)),
             'page_controls': partial(page_controls_config, request)}
 

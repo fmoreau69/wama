@@ -435,7 +435,7 @@
             return;
         }
         state.binders.forEach(function (binder) { host.appendChild(treeRow(binder, tree, state)); });
-        var open = el('a', 'wama-binder-open', 'Mes classeurs');
+        var open = el('a', 'wama-binder-open', 'Ouvrir la page des classeurs');
         open.href = tree.dataset.pageUrl;
         host.appendChild(open);
         matchTree(tree);

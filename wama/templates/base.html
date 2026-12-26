@@ -2,7 +2,7 @@
 {% load static %}
 {% load wama_static %}
 {% load wama_json %}
-<html lang="fr" data-wama-theme="{{ theme.key }}" data-bs-theme="{{ theme.bootstrap }}">
+<html lang="fr" data-wama-theme="{{ theme.key }}" data-bs-theme="{{ theme.bootstrap }}"{% if brick_opacity is not None %} style="--wama-brick-opacity: {{ brick_opacity|stringformat:"d" }}%"{% endif %}>
   <head>
     <meta charset="utf-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
@@ -94,6 +94,7 @@
     <link href="{% static_v 'filemanager/css/filemanager.css' %}" rel="stylesheet">
     {# Repli des volets par leur FRONTIÈRE + marges dérivées --wama-*-gutter (wama-panel-toggle.js) #}
     <link href="{% static_v 'common/css/wama-panel-toggle.css' %}" rel="stylesheet">
+    <link href="{% static_v 'common/css/wama-brick-rest.css' %}" rel="stylesheet">  {# l'allure des briques cadenas fermé, montées ou non #}
     <link href="{% static_v 'common/css/wama-page-controls.css' %}" rel="stylesheet">
     {# Au DOIGT : cibles agrandies + convention « révélé au survol » (.wama-reveal) — EN DERNIER : ses planchers priment #}
     <link href="{% static_v 'common/css/wama-touch.css' %}" rel="stylesheet">

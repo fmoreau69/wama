@@ -4329,6 +4329,9 @@ MECHANISMS = (
               "autre fenêtre (`sendAway`)",
               'wama/common/static/common/js/wama-panel-toggle.js', 'docs/construction/ui/WAMA_VOLETS.md',
               annexes=('wama/common/static/common/css/wama-panel-toggle.css',
+                       # l'allure d'une brique cadenas fermé, montée ou non, et son réglage de compte
+                       'wama/common/static/common/css/wama-brick-rest.css',
+                       'wama/common/templates/common/_brick_opacity.html',
                        'wama/common/services/ui_smoke_layout.py'),
               symbol='WamaPanels'),         # global de base.html : compté par son symbole
     Mechanism('touch', "WAMA au doigt (écrans tactiles)",

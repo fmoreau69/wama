@@ -252,7 +252,7 @@ DIRECT_WRITES = {
     'place_outputs_in_folder', 'run_studio_pipeline',
     # son calendrier, son affichage, ses demandes
     'schedule_items', 'reschedule_action', 'cancel_scheduled_action', 'remove_page_brick',
-    'add_page_brick', 'arrange_page_brick',
+    'add_page_brick', 'arrange_page_brick', 'set_brick_opacity',
     'reset_page_layout', 'set_brick_keys', 'set_overlay_layers', 'request_app_access', 'request_role',
     'set_card_density',
     'remember_fact',               # une proposition, inactive jusqu'à sa validation
