@@ -112,6 +112,21 @@ PROMPT_ARG_CHARS = 20_000
 #: non-interactif se solde par un refus — c'est exactement le comportement voulu.
 OUTILS_LECTURE = ('Read', 'Grep', 'Glob')
 
+#: Git en LECTURE pour toute tâche Claude Code que WAMA lance (décision de Fabien, 2026-12-26 : « pour
+#: git, l'assistant ne sait que consulter, pas commiter ni pusher »). Deux barrières :
+#:   1. le CLI refuse ces commandes (`--disallowedTools` l'emporte sur toute règle d'autorisation, celles
+#:      du dépôt comprises : `Bash(git -C *)` y laissait passer `git -C . commit`) ;
+#:   2. git lui-même refuse de bouger une référence et de pousser : l'environnement de la tâche branche
+#:      les hooks de `scripts/git-hooks-read-only/` (`core.hooksPath`, par variables — rien n'est
+#:      installé, et un `git` lancé hors de WAMA ne les voit jamais).
+#: Ce qui reste : écrire dans l'INDEX par une forme que la liste ne connaît pas — aucun commit n'en sort.
+GIT_WRITE_RULES = tuple(f'Bash(git {verb}:*)' for verb in (
+    '-C', '-c', '--git-dir', '--work-tree', 'add', 'am', 'apply', 'branch', 'checkout', 'cherry-pick',
+    'clean', 'commit', 'commit-tree', 'fetch', 'merge', 'mv', 'pull', 'push', 'rebase', 'reset', 'restore',
+    'revert', 'rm', 'stash', 'switch', 'tag', 'update-index', 'update-ref', 'worktree'))
+GIT_READ_ONLY_ENV = {'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'core.hooksPath',
+                     'GIT_CONFIG_VALUE_0': 'scripts/git-hooks-read-only'}
+
 #: Emplacements où chercher le CLI, dans l'ordre. Le `.exe` Windows est cité parce que
 #: c'est la configuration réelle de cet hôte ; une installation WSL native le supplanterait.
 _CANDIDATS = (
@@ -206,7 +221,8 @@ def _environnement(oauth_token: str | None = None, secrets: dict | None = None,
     if jeton:
         env['CLAUDE_CODE_OAUTH_TOKEN'] = jeton
     env.update({k: v for k, v in (secrets or {}).items() if v})
-    passed = [k for k in ('CLAUDE_CODE_OAUTH_TOKEN', *(secrets or {})) if env.get(k)]
+    env.update(GIT_READ_ONLY_ENV)
+    passed = [k for k in ('CLAUDE_CODE_OAUTH_TOKEN', *(secrets or {}), *GIT_READ_ONLY_ENV) if env.get(k)]
     if windows and passed:
         env['WSLENV'] = ':'.join(passed)
     # ⚠ NE JAMAIS ajouter ANTHROPIC_API_KEY ici. Voir l'en-tête du module.
@@ -282,6 +298,8 @@ def prepare(prompt: str, *, outils=OUTILS_LECTURE, ecriture: bool = False, user=
     if model and model != 'default':
         # Un ALIAS du CLI (« the latest model ») : il suit les sorties de modèles tout seul.
         commande += ['--model', model]
+    # Git en lecture (`GIT_WRITE_RULES`), AVANT `--allowedTools` : les deux listes sont variadiques.
+    commande += ['--disallowedTools', *GIT_WRITE_RULES]
     # Les outils de WAMA, pour le compte (cf. l'en-tête) : la surface `wama`, seule config MCP lue.
     # `mcp=False` : AUCUN outil de WAMA — l'arbitre d'un council (`WAMA_HARNESS §7.4`, décision de
     # Fabien du 29/10) juge ce qu'on lui donne, il n'agit sur rien.

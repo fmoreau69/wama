@@ -1176,11 +1176,16 @@ tant que la fiabilité n'est pas éprouvée sur plus de runs.
 > depuis la supervision ou l'assistant, après son « oui » (`dev_tools.decide_task_output`, qui lance
 > `run_task.py --apply` lui-même : mêmes contrôles refaits). L'assistant mène la boucle — lire le
 > code, proposer, appliquer après accord, lancer les tests ciblés (`dev_run_operation`) — et la
-> consigne le dit (`prompt_skills/assistant-dev.md`). Le commit reste humain. Ce qu'une proposition
-> ÉCRIT suit une seule règle, sans fichier fermé (même jour : *« le dev léger, c'est du dev qui a besoin de
-> tous les outils »*) : le généré refusé, tout le reste écrit — et ce qui porte une garde, ou un diff qui en
-> nomme une, après le verdict de Claude Code sur ce diff (`common/services/dev_write_rules.py`,
-> `WAMA_HARNESS §9`).
+> consigne le dit (`prompt_skills/assistant-dev.md`). Le commit reste humain.
+> → **Par PALIERS depuis le 2026-12-26 (décision de Fabien)** : *« commencer par ne permettre du dev depuis
+> l'assistant qu'en bac à sable, diagnostique + debug, dev prévu dans la route (app, lib, models) […] Pas
+> du dev profond de WAMA […] Pour git, l'assistant ne sait que consulter […] Pas de relecture systématique
+> de Claude »*, puis *« permettre le débug par wama […] sur proposition et après explications »*. Palier 1 :
+> une ZONE par fichier (`common/services/dev_write_rules.py`) — généré, route (ce qu'un rôle écrit :
+> manifestes, backends) et dev profond (gardes, harnais, doctrine) refusés ; jumelle du bac à sable et
+> correctif écrits après l'explication et le « oui » ; chaque modification de code vient avec son test, lancé
+> après l'application, et s'annule (`dev_undo_task`) ; Claude relit à la demande seulement ; git en lecture
+> pour tout ce que WAMA lance, Claude Code compris (`WAMA_HARNESS §9`).
 >
 > Même jour, même décision : le **manifeste `app` de départ** d'une app nouvelle n'est plus
 > « écrit à la main » (`ROUTE §10.5`) — le rôle **`app`** le PROPOSE, la chaîne **`repo_app`**

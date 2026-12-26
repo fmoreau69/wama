@@ -1,0 +1,5 @@
+#!/bin/sh
+# Git en LECTURE pour toute tâche Claude Code que WAMA lance (décision de Fabien, 2026-12-26) : rien ne
+# se pousse. Branché comme `reference-transaction`, à côté (voir son en-tête).
+echo "git en lecture pour une tâche lancée par WAMA : rien ne se pousse — un développeur pousse." >&2
+exit 1

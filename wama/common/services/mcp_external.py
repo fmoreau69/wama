@@ -802,6 +802,14 @@ def approval_reasons(user, name: str, arguments=None) -> list:
                 return []  # rien ne sera exécuté : ni accord, ni copie
             path, error = saved_before(source, removing=code)
             return [] if path else [*reasons, f"copie impossible : {error}"]
+    if (not reasons and not unclear and source.mcp_backup and isinstance(code, str)
+            and _OVERWRITES_PIXELS.search(code)):
+        # Une réécriture de pixels part sans accord SUR SA copie (septième relecture à neuf, 2026-12-26 :
+        # une copie qui échouait la laissait partir quand même, `no_copy_made`). Prise ici, `call_tool` la
+        # retrouve au cache de la demande ; sans elle — ou sans une image peinte qu'elle atteint —, l'accord.
+        path, error = saved_before(source, removing=code)
+        if not path:
+            return [f"réécrit des pixels, copie impossible : {error}"]
     # L'accord montre AUSSI ce qui ne se lit pas : il l'exécutera tel quel (cinquième relecture à neuf,
     # 2026-12-25 — « touche .filepath » seul cachait un `__import__('os')` dans le même code).
     return [*reasons, *(f"ne se lit pas : {u}" for u in unclear)] if reasons else []

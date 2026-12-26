@@ -80,7 +80,9 @@ class TheSubscriptionSeesWamaToolsTest(TestCase):
 
     def test_the_windows_cli_gets_its_secrets_through_wslenv(self):
         env = self._prepare(_developer(), cli=WINDOWS_CLI)['env']
-        self.assertEqual({'CLAUDE_CODE_OAUTH_TOKEN', TOKEN_ENV}, set(env['WSLENV'].split(':')))
+        # Git in reading (2026-12-26) crosses to the Windows binary too : its hooks path is a variable.
+        from wama.common.services.claude_code import GIT_READ_ONLY_ENV
+        self.assertEqual({'CLAUDE_CODE_OAUTH_TOKEN', TOKEN_ENV, *GIT_READ_ONLY_ENV}, set(env['WSLENV'].split(':')))
         self.assertEqual('sk-ant-oat01-personal-token', env['CLAUDE_CODE_OAUTH_TOKEN'])
         # Counter-check: a native CLI inherits nothing more, and needs no WSLENV.
         self.assertNotIn('WSLENV', self._prepare(_developer('native'), cli='claude')['env'])

@@ -496,6 +496,21 @@ class ExternalProgramsTest(TestCase):
         step = self._turn('ajoute', ('execute_blender_code', {'code': HARMLESS}))['tool_steps'][0]
         self.assertEqual([HARMLESS, 'LOOK'], self.ran)
         self.assertEqual('disk full', step['result']['no_copy_made'])
+        # Seventh fresh review (2026-12-26) : a PIXEL rewrite whose copy fails ran all the same
+        # (`no_copy_made`) — it waits for the agreement now, like a removal ; and so does one that reaches a
+        # painted image the copy could not hold.
+        self.ran = []
+        shrink = "import bpy\nbpy.data.images['Bois'].scale(8, 8)"
+        asked = self._turn('réduis la texture', ('execute_blender_code', {'code': shrink}))
+        self.assertEqual([], self.ran)
+        self.assertIn('réécrit des pixels, copie impossible : disk full', asked['response'])
+        self.copy_works, self.unsaved = True, ['Bois']
+        asked = self._turn('réduis la texture', ('execute_blender_code', {'code': shrink}))
+        self.assertEqual([], self.ran)
+        self.assertIn('une image non enregistrée manquerait à la copie', asked['response'])
+        self.unsaved = []
+        self._turn('réduis la texture', ('execute_blender_code', {'code': shrink}))
+        self.assertEqual([shrink, 'LOOK'], self.ran, 'a copy that holds everything lets it go')
 
     def test_an_agreed_removal_after_a_change_takes_its_own_copy_too(self):
         """Fifth fresh review : under « always ask », the agreed actions of a turn ran on one copy — the

@@ -15,7 +15,8 @@ CE QU'IL OUVRE (décision Fabien du 2026-09-15 : « rôles + bac à sable ») :
   • le HARNAIS `app_regen_check`, SANS `--force` : sa garde (refus sur dev/main) reste entière ;
   • le RECHARGEMENT de gunicorn, qu'exigent create/remove/revert.
 
-CE QU'IL NE FAIT PAS : appliquer une proposition (write_back, écriture dans `wama/`), commiter,
+CE QU'IL NE FAIT PAS : appliquer une proposition sans l'accord d'un administrateur (write_back,
+écriture dans `wama/` : `decide_task_output`, palier 1 du 2026-12-26), commiter — git y est en lecture —,
 installer une librairie. La règle écrite en tête des outils de plan de `tool_api` vaut ici :
 l'agent propose, l'humain valide.
 
@@ -93,7 +94,9 @@ ROLES = {
     # wama, que j'aimerais que l'on débloque […] tenter le debug et le dev léger depuis l'assistant
     # sans passer par Claude ») : la proposition s'applique d'ici, par un ADMINISTRATEUR, après son
     # accord — le bouton de la supervision ou `decide_pending` dans l'assistant. La commande reste
-    # celle du terminal (`--apply`) : mêmes contrôles refaits, rien n'est commité.
+    # celle du terminal (`--apply`) : mêmes contrôles refaits, rien n'est commité. Depuis le 2026-12-26
+    # (palier 1) : une ZONE par fichier (`dev_write_rules`), un test qui prouve chaque modification de
+    # code, lancé après l'application, et une annulation (`dev_undo_task`).
     'task':       {'script': 'run_task.py',
                    'args': {'task': str, 'files': str, 'write': bool},
                    'applies': 'wama-dev-ai/run_task.py --apply <sortie>',
@@ -399,8 +402,8 @@ CLAUDE_CODE_WRITE_NOTE = (
     "Rien à valider ni à appliquer : ce que Claude Code a modifié est DÉJÀ dans les fichiers du "
     "dépôt, non commité. Pour le servir, chaque processus se relance par control_service, après "
     "l'accord de l'utilisateur : 'web' (gunicorn), 'workers', 'gateway_discord', 'wama_mcp_dev' "
-    "— un geste d'administrateur, exécuté par la surveillance des services. Une "
-    "revérification (/reverif) ou un commit se confient à dev_claude_code.")
+    "— un geste d'administrateur, exécuté par la surveillance des services. Rien ne se commite "
+    "depuis WAMA : git y est en lecture (décision de Fabien, 2026-12-26), un développeur commite.")
 
 
 def _write_note(state: dict) -> str:
@@ -549,8 +552,7 @@ def start_job_watcher() -> None:
     def watch():
         while True:
             try:
-                # Les relectures de Claude D'ABORD : elles retiennent la notification de leur tâche.
-                for gesture in (advance_claude_reviews, notify_finished_jobs, advance_model_routes):
+                for gesture in (notify_finished_jobs, advance_model_routes):
                     try:
                         gesture()
                     except Exception:
@@ -574,12 +576,12 @@ def dev_run_role(user, role: str, args: dict = None, provider: str = '', model: 
     integrator (manifest | candidate, need, dry_run), codegen (app = id d'une app du catalogue, task = NOM
     de sa tâche Celery comme read_document_task, truth = module:fonction de référence — écrit la
     GLU de cette seule tâche ; ce n'est PAS un rôle de modification générale du code : pour cela,
-    dev_claude_code avec write=true), backend (catalog, dry_run, no_smoke, compact = matière
+    le rôle task avec write=true), backend (catalog, dry_run, no_smoke, compact = matière
     réduite, une requête plus courte pour un fournisseur distant qui coupe les longues), task (tâche de
     DÉVELOPPEMENT par wama-dev-ai : task = la tâche en clair, files = chemins du dépôt séparés par
     des virgules, `chemin:début-fin` pour une tranche, 8 au plus ; sans write, réponse citée
-    ligne par ligne ; write=true, édits PROPOSÉS et contrôlés, appliqués après l'accord de
-    l'utilisateur par decide_pending — kind role_proposal, id = le fichier de la sortie —, jamais
+    ligne par ligne ; write=true, édits PROPOSÉS et contrôlés — avec le fichier de tests montré et
+    les tests à lancer —, appliqués après l'explication et l'accord de l'utilisateur par decide_pending — kind role_proposal, id = le fichier de la sortie —, jamais
     par toi seul), app (BROUILLON du manifeste d'une app NOUVELLE : key =
     underscore_case libre, need = ce qu'elle fait, like = app existante la plus proche, requires =
     briques déjà produites `library:<clé>,model:<clé>` ; sa sortie *.manifest.json fait naître
@@ -631,10 +633,18 @@ def dev_run_role(user, role: str, args: dict = None, provider: str = '', model: 
     return job
 
 
+#: Ce que dit la zone d'un fichier à l'administrateur (`dev_write_rules.rule_for`).
+ZONE_WORDS = {'sandbox': 'bac à sable', 'fix': 'correctif', 'generated': 'généré, refusé',
+              'route': 'écrit par un rôle de la route, refusé', 'deep': 'dev profond, refusé'}
+
+
 def task_output_plan(data: dict) -> dict:
-    """Ce que `run_task.py --apply` ferait de la sortie `data` du rôle `task` : les fichiers que
-    ses édits touchent et ce que la proposition dit d'elle-même. Les contrôles (texte à remplacer
-    encore unique, fichier qui se compile) sont REFAITS par la commande sur le fichier du moment."""
+    """Ce que `run_task.py --apply` ferait de la sortie `data` du rôle `task` — l'EXPLICATION que
+    l'administrateur lit avant son « oui » (décision de Fabien du 2026-12-26 : « sur proposition et après
+    explications ») : les fichiers et leur zone, ce que la proposition dit d'elle-même, les lignes qui
+    touchent une garde, les tests lancés ensuite, l'annulation. Les contrôles (texte à remplacer encore
+    unique, fichier qui se compile, diff inchangé) sont REFAITS par la commande sur le fichier du moment."""
+    from wama.common.services import dev_write_rules as rules
     proposal = data.get('proposal') if isinstance(data.get('proposal'), dict) else {}
     edits = [e for e in proposal.get('edits') or [] if isinstance(e, dict)]
     paths = sorted({str(e.get('path')) for e in edits if e.get('path')}
@@ -646,58 +656,58 @@ def task_output_plan(data: dict) -> dict:
         # vise pas le dépôt : rien à décider ici, la commande la refuserait (revérification 2026-12-21).
         return {'applicable': False, 'app': '', 'title': 'Tâche de développement (arbre jetable)',
                 'summary': '', 'reason': "proposée dans un arbre jetable de la mesure du code, pas pour le dépôt"}
-    reviewed = _review_reasons(data)
-    return {'applicable': True, 'reason': '', 'app': '',
-            'title': 'Tâche de développement' + (f" : {asked[:110]}" if asked else ''),
+    title = 'Tâche de développement' + (f" : {asked[:110]}" if asked else '')
+    refused = [why for path in paths if (why := rules.refusal(path, base_dir()))]
+    checks = [str(c) for c in data.get('mechanical_checks') or []]
+    if refused or checks:
+        # Une sortie que sa commande REFUSERAIT n'attend plus de décision (`supervision_builtin`).
+        return {'applicable': False, 'app': '', 'title': title, 'summary': '',
+                'reason': '; '.join(refused or checks)}
+    zones = sorted({ZONE_WORDS[rules.rule_for(path, base_dir())] for path in paths})
+    notes = [str(note) for note in data.get('guard_notes') or []]
+    tests = [str(label) for label in proposal.get('tests') or [] if str(label).strip()]
+    return {'applicable': True, 'reason': '', 'app': '', 'title': title,
             'summary': ((f"applique {len(edits)} modification(s) proposée(s) à "
                          f"{', '.join(paths) or 'ses fichiers'}" if edits or paths
                          else 'applique les modifications proposées')
+                        + (f" ({', '.join(zones)})" if zones else '')
                         + (f" — {proposal['summary']}" if proposal.get('summary') else '')
-                        + (f" ; Claude la relit d'abord ({'; '.join(reviewed)})" if reviewed else '')
-                        + ' ; contrôles refaits sur le fichier du moment, rien n\'est commité')}
+                        + (f" ; ⚠ à lire avant de dire oui : {'; '.join(notes)}" if notes else '')
+                        + (f" ; tests lancés ensuite : {', '.join(tests)}" if tests else '')
+                        + " ; contrôles refaits sur le fichier du moment, annulable tant qu'il n'a pas "
+                          "bougé (dev_undo_task), rien n'est commité")}
 
 
-def _review_reasons(data: dict) -> list:
-    """Pourquoi la proposition `data` du rôle `task` se relira par Claude, telle que le rôle l'a écrit
-    (`doubts`, calculés par `run_task` au moment de la proposition) — ce que la liste des décisions
-    annonce. La décision, elle, se prend sur ce qu'appliquer ferait À CET INSTANT (`_task_plan`)."""
-    return [str(reason) for reason in data.get('doubts') or []]
-
-
-def _task_plan(out_file: Path) -> dict:
-    """Ce que `run_task.py --apply` ferait maintenant de `out_file` (`--plan` : contrôles, doutes, diff,
-    empreinte) — LE calcul de l'application, fait par la commande elle-même, sans Django : la relecture de
-    Claude porte sur le diff qui sera écrit (sixième relecture à neuf, 2026-12-25 : elle portait sur le
-    diff STOCKÉ, et un fichier qui avait bougé laissait la proposition sans issue). `{'error'}` si la
-    commande ne répond pas."""
-    try:
-        run = subprocess.run([sys.executable, str(base_dir() / 'wama-dev-ai' / 'run_task.py'),
-                              '--plan', str(out_file)], cwd=str(base_dir()), capture_output=True,
-                             text=True, timeout=TASK_APPLY_TIMEOUT_S)
-    except subprocess.TimeoutExpired:
-        return {'error': "le calcul de ce qu'appliquer ferait n'a pas répondu"}
-    try:
-        return json.loads(run.stdout.strip().splitlines()[-1])
-    except (ValueError, IndexError, TypeError, AttributeError):
-        said = '\n'.join(line for line in (str(run.stdout) + '\n' + str(run.stderr)).splitlines()
-                         if line.startswith('[task]'))
-        return {'error': said or str(run.stderr or 'sans réponse')[-500:]}
-
-
-#: Le temps laissé à `run_task.py --apply` (contrôles refaits, fichiers écrits) : il n'appelle aucun modèle,
-#: son coût est le démarrage de Django (~11 s mesurées). Sous le délai d'une requête web (`gunicorn_conf.py`,
-#: 120 s) : la supervision appelle ce geste dans une requête, qui serait tuée avant lui (relecture à neuf).
+#: Le temps laissé à `run_task.py --apply` et `--undo` (contrôles refaits, fichiers écrits) : ni Django ni
+#: modèle, une à quelques secondes. Sous le délai d'une requête web (`gunicorn_conf.py`, 120 s) : la
+#: supervision appelle ce geste dans une requête, qui serait tuée avant lui (relecture à neuf).
 TASK_APPLY_TIMEOUT_S = 90
+
+
+def _run_task_command(flag: str, out_file: Path):
+    """`run_task.py <flag> <sortie>` — la commande du terminal elle-même, sans Django : `subprocess.run`."""
+    return subprocess.run([sys.executable, str(base_dir() / 'wama-dev-ai' / 'run_task.py'),
+                           flag, str(out_file)], cwd=str(base_dir()), capture_output=True,
+                          text=True, timeout=TASK_APPLY_TIMEOUT_S)
+
+
+def _said(run) -> str:
+    """Les lignes `[task]` d'une commande `run_task` — ce qu'elle dit d'elle-même."""
+    return '\n'.join(line for line in (str(run.stdout) + '\n' + str(run.stderr)).splitlines()
+                     if line.startswith('[task]'))
 
 
 def decide_task_output(user, name: str, accept: bool) -> dict:
     """Le geste de la supervision sur une proposition du rôle `task` (`ROLES['task']['decides']`) :
     APPLIQUER — la commande du terminal elle-même, `run_task.py --apply`, qui refait chaque contrôle
-    sur les fichiers d'aujourd'hui et n'écrit rien si un seul échoue — ou REFUSER (la sortie passe
-    `REJECTED`). `{done, reason?, written?, note?}`.
+    sur les fichiers d'aujourd'hui et n'écrit rien si un seul échoue, puis les tests que la proposition
+    nomme, lancés en tâche de fond (`_verify_applied`) — ou REFUSER (la sortie passe `REJECTED`).
+    `{done, reason?, written?, verification?, note?}`.
 
-    Qui : un ADMINISTRATEUR seul — la proposition modifie le code de WAMA, pas une app du bac à sable
-    (la règle de `dev_read_code`). Rien n'est commité ; le diff se lit dans la proposition.
+    Qui : un ADMINISTRATEUR seul — la proposition modifie le code de WAMA (la règle de `dev_read_code`).
+    Rien n'est commité ; le diff se lit dans la proposition, l'application s'annule (`dev_undo_task`).
+    Aucune relecture de Claude : l'administrateur lit l'explication (`task_output_plan`) et décide ; il
+    demande la relecture quand il en doute (décision de Fabien du 2026-12-26).
 
     UNE décision à la fois par proposition (verrou du cache, relecture à neuf du 2026-12-25 : deux
     « Appliquer » rapprochés — supervision et assistant — lançaient deux `--apply`, et une insertion
@@ -721,6 +731,10 @@ def decide_task_output(user, name: str, accept: bool) -> dict:
         cache.delete(lock)
 
 
+def _save_output(out_file: Path, data: dict) -> None:
+    out_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+
+
 def _decide_task_output(user, out_file: Path, accept: bool) -> dict:
     """`decide_task_output`, son verrou pris."""
     data = json.loads(out_file.read_text(encoding='utf-8'))
@@ -731,172 +745,99 @@ def _decide_task_output(user, out_file: Path, accept: bool) -> dict:
     who = getattr(user, 'username', '') or None
     if not accept:
         data.update(status='REJECTED', rejected_by=who)
-        out_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+        _save_output(out_file, data)
         return {'done': True}
     if running := running_write_job():
         return {'done': False, 'retry': True,
                 'reason': f"une tâche Claude Code écrit dans le dépôt ({running.get('id')}) : "
                           "deux écritures se croiseraient — appliquer après sa fin"}
-    if (waiting := _claude_review(user, out_file, data)) is not None:
-        return waiting
     try:
-        run = subprocess.run([sys.executable, str(base_dir() / 'wama-dev-ai' / 'run_task.py'),
-                              '--apply', str(out_file)], cwd=str(base_dir()), capture_output=True,
-                             text=True, timeout=TASK_APPLY_TIMEOUT_S)
+        run = _run_task_command('--apply', out_file)
     except subprocess.TimeoutExpired:
         # Plus rien à décider sur cette proposition : rejouée sur des fichiers à moitié écrits, une
         # insertion passerait deux fois (seconde relecture à neuf, 2026-12-25). `subprocess.run` a tué
         # la commande ; on relit le `git diff` et on relance le rôle.
         data.update(status='APPLY_INTERRUPTED', interrupted_for=who)
-        out_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+        _save_output(out_file, data)
         return {'done': False, 'reason': (f"application interrompue après {TASK_APPLY_TIMEOUT_S} s : une "
                                           "partie des fichiers a pu être écrite — relire leur `git diff` ; "
                                           "la proposition est close, relancer le rôle pour en refaire une")}
-    said = '\n'.join(line for line in (run.stdout + '\n' + run.stderr).splitlines()
-                     if line.startswith('[task]'))
+    said = _said(run)
     data = json.loads(out_file.read_text(encoding='utf-8'))
     if run.returncode != 0:
         if data.get('status') == 'APPLYING':
             # Les écritures avaient commencé (`run_task.apply_output`) : close, comme après le délai.
             data.update(status='APPLY_INTERRUPTED', interrupted_for=who)
-            out_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+            _save_output(out_file, data)
             said = (said + '\n' if said else '') + ("application interrompue en route : une partie des fichiers "
                                                     "a pu être écrite — relire leur `git diff` ; la proposition "
                                                     "est close, relancer le rôle pour en refaire une")
         return {'done': False, 'reason': said or (run.stderr or 'échec sans message')[-1500:]}
-    data.update(applied_by=who)
-    out_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+    verification = _verify_applied(user, data)
+    data.update(applied_by=who, **({'verification': verification} if verification else {}))
+    _save_output(out_file, data)
     written = [line.split(':', 1)[1].strip() for line in said.splitlines()
                if line.startswith('[task] écrit :')]
-    return {'done': True, 'written': written,
-            'note': ("rien n'est commité : relancer les tests du périmètre (et le service qui sert "
-                     "ce code) avant de le garder")}
+    return {'done': True, 'written': written, 'verification': verification,
+            'note': ("rien n'est commité. Les tests nommés tournent en tâche de fond (leur fin est annoncée) : "
+                     "rouges, annuler (dev_undo_task) ou proposer une correction ; verts, le service qui sert "
+                     "ce code se relance (control_service) avant qu'un développeur ne commite")}
 
 
-def _claude_review(user, out_file: Path, data: dict):
-    """La relecture de Claude d'une proposition en DOUTE (`dev_write_rules`, décision de Fabien du
-    2026-12-25 : « une garde de vérification et d'accompagnement systématique de Claude dans les cas
-    de doute »). None : rien à relire, ou Claude a approuvé CE diff — l'application suit. Sinon ce que
-    le geste rend : la relecture lancée (Claude Code en LECTURE, `dev_claude_code`), encore en cours,
-    ou son refus, raison comprise — la proposition est alors close, le rôle se relance avec elle.
-
-    Le « oui » de l'administrateur VAUT pour la suite : à la fin de la relecture, WAMA applique de
-    lui-même ce que Claude approuve (`advance_claude_reviews`, la ronde du veilleur).
-
-    Ce qui est relu est ce qu'appliquer écrirait À CET INSTANT (`_task_plan`) : un fichier qui a bougé
-    depuis le verdict fait relancer la relecture d'elle-même, sur le nouveau diff."""
-    from wama.common.services import dev_write_rules as rules
-    plan = _task_plan(out_file)
-    if plan.get('error') or plan.get('concerns') or not plan.get('doubts'):
-        return None             # l'application dira son refus, ou s'applique sans doute
-    reasons, diff, digest = plan['doubts'], str(plan.get('diff') or ''), plan['diff_sha']
-    review = dict(data.get('claude_review') or {})
-    if review.get('diff_sha') == digest and review.get('verdict') == 'apply':
-        return None
-
-    def save():
-        out_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
-    if review.get('job') and review.get('diff_sha') == digest and not review.get('verdict'):
-        try:
-            state = job_state(review['job'])
-        except DevToolError:
-            state = {'status': 'interrupted'}
-        if state['status'] == 'running':
-            return {'done': False, 'review': 'running', 'review_job': review['job'],
-                    'reason': "Claude relit encore la proposition ; WAMA l'appliquera de lui-même s'il "
-                              "l'approuve, ou dira pourquoi il la refuse"}
-        verdict, why = rules.read_verdict(state.get('response') or '') if state['status'] == 'done' else (None, '')
-        if verdict == 'apply':
-            data['claude_review'] = {**review, 'verdict': 'apply', 'reason': why}
-            save()
-            return None
-        if verdict == 'refuse':
-            data.update(status='REJECTED', rejected_by='claude',
-                        claude_review={**review, 'verdict': 'refuse', 'reason': why})
-            save()
-            return {'done': False, 'review': 'refused', 'review_job': review['job'],
-                    'reason': (f"Claude refuse de l'appliquer : {why or 'sans raison dite'} — la proposition "
-                               "est close ; relancer le rôle `task` avec cette raison")}
-        # Une relecture sans verdict lisible (échec, interruption) n'est pas un accord : la suivante se
-        # relance au prochain « Appliquer ».
-        data['claude_review'] = {**review, 'job': None, 'last_job': review['job'],
-                                 'last_state': state['status']}
-        save()
-        return {'done': False, 'review': 'unread', 'review_job': review['job'],
-                'reason': (f"la relecture de Claude ({review['job']}, {state['status']}) n'a pas rendu de "
-                           "verdict : redemander « Appliquer » la relance")}
-    asked = rules.review_request(str(data.get('task') or ''), f'{OUTPUTS_PATH}{out_file.name}', reasons, diff)
-    # Un JUGE, comme l'arbitre d'un concile : en lecture, sans les outils de WAMA (`mcp=False`) — avec eux,
-    # lancé d'un tour de l'assistant, ses écritures entraient au brouillon que le même « oui » couvre
-    # (sixième relecture à neuf).
-    started = _start_claude_code(user, asked, write=False, mcp=False)
-    if 'job_id' not in started:
-        return {'done': False, 'reason': ("relecture de Claude impossible : "
-                                          f"{started.get('error') or started.get('detail') or started} — "
-                                          "ce changement se fait alors par une session de développement")}
-    data['claude_review'] = {'job': started['job_id'], 'diff_sha': digest, 'doubts': reasons,
-                             'asked_by': getattr(user, 'username', '') or None,
-                             **({'pseudonymised': True} if started.get('pseudonymised') else {})}
-    save()
-    return {'done': False, 'review': 'started', 'review_job': started['job_id'],
-            'reason': ("Claude relit la proposition avant de l'appliquer (" + '; '.join(reasons) + "). WAMA "
-                       "l'applique dès qu'il l'approuve, ou dit pourquoi il la refuse — rien à redemander")}
+def _verify_applied(user, data: dict) -> dict:
+    """Lance les tests que la proposition nomme, par le lanceur de WAMA, en tâche de fond — l'écriture
+    PROUVÉE (décision de Fabien du 2026-12-26 : « ajouter systématiquement les tests nécessaires à
+    s'assurer que rien ne casse »). Le lanceur joue d'abord les contrôles système de Django : une jumelle
+    qui ne se charge plus s'y voit avant toute relance de service. Les labels suivent le motif de
+    l'opération `tests` (`common/operations.py`), qui les lance un par un ; `{job_id, labels}`, `{}` sans
+    test nommé (une modification qui n'est pas du code), `{error}`."""
+    from wama.common.operations import OPERATIONS
+    from wama.common.services.dev_inspect import OPERATION_TOOL
+    pattern = OPERATIONS['tests']['argument']['pattern']
+    proposal = data.get('proposal') if isinstance(data.get('proposal'), dict) else {}
+    labels = [str(label).strip() for label in proposal.get('tests') or []]
+    labels = [label for label in labels if re.match(pattern, label)]
+    if not labels:
+        return {}
+    try:
+        started = start_job(user, OPERATION_TOOL + 'tests',
+                            [sys.executable, str(base_dir() / 'manage.py'), 'test', *labels, '--keepdb'])
+    except (DevToolError, OSError) as e:
+        return {'error': f"tests non lancés : {e}", 'labels': labels}
+    return {'job_id': started['job_id'], 'labels': labels}
 
 
-def advance_claude_reviews() -> int:
-    """La ronde du veilleur : une relecture de Claude TERMINÉE fait avancer sa proposition — appliquée
-    si Claude l'approuve (le « oui » de l'administrateur a été donné), close avec sa raison s'il la
-    refuse —, et l'administrateur en est prévenu par UNE notification (celle de la tâche de relecture
-    est retenue : elle dirait la même fin). Rend le nombre de propositions avancées."""
-    from django.contrib.auth import get_user_model
+@tool_effect(WRITE)
+def dev_undo_task(user, output: str, confirm: bool = False) -> dict:
+    """ANNULE une proposition du rôle `task` déjà APPLIQUÉE : rend à chaque fichier le texte d'avant, si aucun n'a bougé depuis l'application (sinon rien n'est rendu, et la raison le dit). ADMIN. À proposer quand les tests lancés après l'application sont rouges, ou que l'utilisateur le demande.
 
+    output : le nom du fichier de la proposition (wama-dev-ai/outputs/task_….json).
+    confirm : l'accord EXPLICITE de l'utilisateur, que WAMA recueille — appeler sans.
+    """
     from wama.accounts.permissions import is_admin_tier
     from wama.common.services.backend_proposals import outputs_dir
-    from wama.common.utils.notifications import DEV_JOB_APP, DEV_JOB_TYPE, notify_in_app
-    moved = 0
-    for out_file in outputs_dir().glob('task_*.json'):
-        try:
-            data = json.loads(out_file.read_text(encoding='utf-8'))
-            review = data.get('claude_review') or {}
-            if data.get('status') != 'PENDING_HUMAN_VALIDATION' or not review.get('job') or review.get('verdict'):
-                continue
-            if job_state(review['job'], with_log=False)['status'] == 'running':
-                continue
-            meta = jobs_dir() / f"{review['job']}.json"
-            user = get_user_model().objects.filter(username=review.get('asked_by') or '').first()
-            if user is None or not is_admin_tier(user):
-                # Le « oui » ne vaut plus (compte retiré ou qui n'administre plus) : la relecture s'arrête
-                # là, une fois — un nouveau « Appliquer » d'un administrateur la relance.
-                data['claude_review'] = {**review, 'job': None, 'last_job': review['job'],
-                                         'last_state': 'asker_not_admin'}
-                out_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
-                if user is not None:
-                    notify_in_app([user], 'job_failed', "Proposition de code relue par Claude : non appliquée",
-                                  body=f"{out_file.name} — votre compte n'administre plus WAMA : un "
-                                       "administrateur la décide", url=job_open_url([]), app=DEV_JOB_APP,
-                                  object_type=DEV_JOB_TYPE, object_id=review['job'])
-                moved += 1
-                continue
-            result = decide_task_output(user, out_file.name, True)
-            if result.get('retry'):
-                # Une attente passagère (une écriture de Claude Code, une décision en cours) : la ronde
-                # suivante réessaie, sans rien dire — la sixième relecture a vu une notification par ronde.
-                continue
-            card = json.loads(meta.read_text(encoding='utf-8'))
-            card['notified'] = True
-            meta.write_text(json.dumps(card, ensure_ascii=False, indent=1), encoding='utf-8')
-            done = bool(result.get('done'))
-            title = ("Proposition de code relue par Claude et appliquée" if done else
-                     "Proposition de code relue par Claude : non appliquée")
-            body = (f"{out_file.name} — fichiers écrits : {', '.join(result.get('written') or [])}. "
-                    f"{result.get('note', '')}" if done else f"{out_file.name} — {result.get('reason', '')}")
-            notify_in_app([user], 'job_done' if done else 'job_failed', title, body=body[:1500],
-                          url=job_open_url([]), app=DEV_JOB_APP, object_type=DEV_JOB_TYPE,
-                          object_id=review['job'])
-            moved += 1
-        except Exception:
-            logger.exception("[dev_tools] relecture de Claude non suivie : %s", out_file.name)
-    return moved
+    if not is_admin_tier(user):
+        return {'error': 'forbidden', 'detail': "Outil réservé aux administrateurs."}
+    out_file = outputs_dir() / Path(str(output or '')).name
+    if not out_file.is_file():
+        raise DevToolError(f"proposition introuvable : {output!r}")
+    if running := running_write_job():
+        raise DevToolError(f"une tâche Claude Code écrit dans le dépôt ({running.get('id')}) : annuler après sa fin")
+    if not confirm:
+        # Le refus COMMUN d'un geste à confirmer (`tool_api._unconfirmed`), jamais une variante.
+        from wama.tool_api import _unconfirmed
+        return _unconfirmed("Annuler une modification du code de WAMA", output=out_file.name)
+    try:
+        run = _run_task_command('--undo', out_file)
+    except subprocess.TimeoutExpired:
+        raise DevToolError(f"annulation interrompue après {TASK_APPLY_TIMEOUT_S} s : relire le `git diff` "
+                           "des fichiers de la proposition")
+    said = _said(run)
+    if run.returncode != 0:
+        return {'done': False, 'reason': said or (run.stderr or 'échec sans message')[-1500:]}
+    return {'done': True, 'restored': [line.split(':', 1)[1].strip() for line in said.splitlines()
+                                       if line.startswith('[task] rendu :')],
+            'note': "le service qui sert ce code se relance (control_service) pour servir le texte d'avant"}
 
 
 #: Les rôles lancés sur UN modèle du catalogue (`args.catalog`).
@@ -1044,7 +985,9 @@ def dev_claude_code(user, task: str, write: bool = False, model: str = '',
     lui-même vaut accord.
     Une demande « /<nom> » (/reverif, /palier, /cloture, /conformite…) est un SKILL de Claude
     Code : la confier ICI telle quelle (task="/reverif …", write=true) — jamais la traduire en
-    dev_sandbox, dev_regen_check ou un rôle.
+    dev_sandbox, dev_regen_check ou un rôle. Claude Code lancé par WAMA ne commite ni ne pousse (git en
+    lecture, décision de Fabien du 2026-12-26) : un skill qui commite (/palier, /cloture) s'arrête avant,
+    et le dit.
     """
     from wama.common.services.claude_code import subscription_allowed
 
@@ -1080,10 +1023,9 @@ def dev_claude_code(user, task: str, write: bool = False, model: str = '',
     return _start_claude_code(user, task, write=bool(write), model=model)
 
 
-def _start_claude_code(user, task: str, *, write: bool, model: str = '', mcp: bool = True) -> dict:
-    """La tâche de fond Claude Code elle-même — `dev_claude_code` (l'outil du modèle, ses contrôles faits)
-    et la relecture de garde (`_claude_review`, `mcp=False` : un juge n'a pas les outils de WAMA).
-    `pseudonymised` : la porte de confidentialité a changé le texte envoyé."""
+def _start_claude_code(user, task: str, *, write: bool, model: str = '') -> dict:
+    """La tâche de fond Claude Code elle-même, les contrôles de `dev_claude_code` faits. Elle ne commite
+    pas et ne pousse pas : git en lecture pour toute tâche que WAMA lance (`claude_code.prepare`)."""
     from wama.common.services.claude_code import (ClaudeCodeIndisponible, prepare,
                                                   subscription_allowed)
     if not subscription_allowed(user):
@@ -1101,7 +1043,7 @@ def _start_claude_code(user, task: str, *, write: bool, model: str = '', mcp: bo
         except CloudAccessRefused as refused:
             return {'error': str(refused)}
     try:
-        prepared = prepare(task, ecriture=bool(write), user=user, model=model, mcp=mcp)
+        prepared = prepare(task, ecriture=bool(write), user=user, model=model)
     except ClaudeCodeIndisponible as e:
         return {'error': str(e)}
     if 'error' in prepared:
@@ -1109,9 +1051,8 @@ def _start_claude_code(user, task: str, *, write: bool, model: str = '', mcp: bo
     argv = ['timeout', str(CLAUDE_CODE_JOB_TIMEOUT_S), *prepared['argv']]
     # La fiche montre la tâche, pas les options du CLI ; le jeton reste dans `env`.
     shown = [f"write={bool(write)}", f"model={model or 'défaut'}", shown_task[:300]]
-    started = start_job(user, CLAUDE_CODE_TOOL + (':write' if write else ''), argv,
-                        env=prepared['env'], shown=shown)
-    return {**started, 'pseudonymised': True} if task != shown_task and isinstance(started, dict) else started
+    return start_job(user, CLAUDE_CODE_TOOL + (':write' if write else ''), argv,
+                     env=prepared['env'], shown=shown)
 
 
 @tool_effect(READ)
@@ -1172,7 +1113,7 @@ def dev_read_output(user, path: str) -> dict:
 
 @tool_effect(READ)
 def dev_read_skill(user, name: str = '') -> dict:
-    """Les SKILLS de WAMA — ses procédures (diagnostiquer une réponse fausse : `diagnostic-assistant` ; revérifier : `reverif` ; prouver une garde : `contre-epreuve`…), ses compétences, ses consignes de rôle. Sans `name` : la LISTE (nom, famille, description sur laquelle on choisit). Avec `name` : le texte du skill. Lire celui qui s'applique AVANT d'agir. Un skill de développement est écrit pour un agent qui a le dépôt et le shell : en suivre la méthode avec tes outils, et déléguer à Claude Code ce qui exige le shell (lancer des tests, commiter)."""
+    """Les SKILLS de WAMA — ses procédures (diagnostiquer une réponse fausse : `diagnostic-assistant` ; revérifier : `reverif` ; prouver une garde : `contre-epreuve`…), ses compétences, ses consignes de rôle. Sans `name` : la LISTE (nom, famille, description sur laquelle on choisit). Avec `name` : le texte du skill. Lire celui qui s'applique AVANT d'agir. Un skill de développement est écrit pour un agent qui a le dépôt et le shell : en suivre la méthode avec tes outils : les tests se lancent par dev_run_operation (operation=tests), et un commit ne se fait jamais depuis WAMA — git y est en lecture, un développeur commite."""
     from wama.common.services import skills_catalog
     if not (name or '').strip():
         listed = skills_catalog.entries()
@@ -1252,7 +1193,7 @@ from wama.common.services.dev_inspect import (  # noqa: E402 — après DevToolE
 
 DEV_TOOLS = {fn.__name__: fn for fn in (dev_run_role, dev_sandbox, dev_regen_check,
                                          dev_claude_code, dev_job_status, dev_read_report,
-                                         dev_list_jobs, dev_read_output, dev_read_skill,
+                                         dev_list_jobs, dev_read_output, dev_read_skill, dev_undo_task,
                                          dev_db_query, dev_db_schema,
                                          dev_read_log, dev_read_code, dev_list_code,
                                          dev_search_code, dev_git, dev_list_operations,
@@ -1260,7 +1201,7 @@ DEV_TOOLS = {fn.__name__: fn for fn in (dev_run_role, dev_sandbox, dev_regen_che
 
 #: Outils d'inspection (`dev_inspect`) réservés aux ADMINISTRATEURS : ni annoncés ni appelables
 #: par un développeur qui ne l'est pas — chacun double la garde dans son corps (`@admin_only`).
-ADMIN_ONLY = frozenset({'dev_db_query', 'dev_db_schema', 'dev_read_log', 'dev_read_code',
+ADMIN_ONLY = frozenset({'dev_undo_task', 'dev_db_query', 'dev_db_schema', 'dev_read_log', 'dev_read_code',
                         'dev_list_code', 'dev_search_code', 'dev_git', 'dev_list_operations',
                         'dev_run_operation'})
 

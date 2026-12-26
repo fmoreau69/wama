@@ -1925,7 +1925,7 @@ Distance d'une sortie texte à sa RÉFÉRENCE (port `reference_result`) : substi
 
 ### Outils de DÉVELOPPEMENT (surface MCP « wama-dev »)
 
-Rôles wama-dev-ai (librarian, model, scout, integrator, codegen) et bac à sable d'apps, exposés à un client MCP. ⚠ JAMAIS chargé dans le process de PRODUCTION (ROADMAP §16 : défense en profondeur > scope de jeton) — ni dans `TOOL_REGISTRY` ni importé par `tool_api` ; seul `run_mcp_server --surface dev` l'importe, et `tests_mcp_dev_tools` le garde. Les rôles écrivent une PROPOSITION dans `wama-dev-ai/outputs/` et n'appliquent rien. Outils d'INSPECTION réservés aux administrateurs (`dev_inspect` : base en lecture, logs, code ; colonnes sensibles jamais rendues). Depuis le 2026-12-25, ce qu'une proposition du rôle `task` ÉCRIT suit UNE règle, deux listes qui s'échangent (`dev_write_rules` : le généré refusé, le relu après le verdict de Claude Code, le reste libre)
+Rôles wama-dev-ai (librarian, model, scout, integrator, codegen) et bac à sable d'apps, exposés à un client MCP. ⚠ JAMAIS chargé dans le process de PRODUCTION (ROADMAP §16 : défense en profondeur > scope de jeton) — ni dans `TOOL_REGISTRY` ni importé par `tool_api` ; seul `run_mcp_server --surface dev` l'importe, et `tests_mcp_dev_tools` le garde. Les rôles écrivent une PROPOSITION dans `wama-dev-ai/outputs/` et n'appliquent rien. Outils d'INSPECTION réservés aux administrateurs (`dev_inspect` : base en lecture, logs, code ; colonnes sensibles jamais rendues). Depuis le 2026-12-26 (palier 1), ce qu'une proposition du rôle `task` ÉCRIT se lit à la ZONE de son fichier (`dev_write_rules` : généré, route et dev profond refusés, jumelle du bac à sable et correctif écrits après l'explication et le « oui » d'un administrateur), se prouve par un test lancé après l'application, s'annule (`dev_undo_task`) ; git en lecture pour tout ce que WAMA lance
 
 - **Domicile** : `wama/common/services/dev_tools.py` · **doc** : [docs/construction/suivi/ROADMAP.md §8d](../construction/suivi/ROADMAP.md)
 - **Module** : Outils de DÉVELOPPEMENT de WAMA — la surface du serveur MCP « wama-dev » (ROADMAP §8d Phase 3, étape 3).
@@ -1949,9 +1949,9 @@ Rôles wama-dev-ai (librarian, model, scout, integrator, codegen) et bac à sabl
   - `notify_finished_jobs() -> int` — Annonce, une fois, chaque tâche de développement TERMINÉE : une notification DANS WAMA
   - `start_job_watcher() -> None` — Le veilleur des fins de tâche, dans le process du serveur de développement — celui qui
   - `dev_run_role(user, role: str, args: dict=None, provider: str='', model: str='') -> dict` — Lance un rôle wama-dev-ai en tâche de fond ; il écrit une PROPOSITION en attente de validation, n'applique rien.
-  - `task_output_plan(data: dict) -> dict` — Ce que `run_task.py --apply` ferait de la sortie `data` du rôle `task` : les fichiers que
+  - `task_output_plan(data: dict) -> dict` — Ce que `run_task.py --apply` ferait de la sortie `data` du rôle `task` — l'EXPLICATION que
   - `decide_task_output(user, name: str, accept: bool) -> dict` — Le geste de la supervision sur une proposition du rôle `task` (`ROLES['task']['decides']`) :
-  - `advance_claude_reviews() -> int` — La ronde du veilleur : une relecture de Claude TERMINÉE fait avancer sa proposition — appliquée
+  - `dev_undo_task(user, output: str, confirm: bool=False) -> dict` — ANNULE une proposition du rôle `task` déjà APPLIQUÉE : rend à chaque fichier le texte d'avant, si aucun n'a bougé depuis l'application (sinon rien n'est rendu, et la raison le dit). ADMIN. À proposer quand les tests lancés après l'applicat…
   - `catalog_argument(value: str) -> dict` — La clé de catalogue qu'un rôle reçoit, EXACTE : `{key, note?, remaining?}`, ou un refus
   - `dev_sandbox(user, action: str, app: str='', target: str='', manifest: str='', confirm: bool=False) -> dict` — Bac à sable d'apps en tâche de fond : create, substitute, revert, remove, list — l'app d'origine n'est jamais modifiée.
   - `dev_regen_check(user, app: str) -> dict` — Harnais de régénération d'une app (app_regen_check) en tâche de fond — refusé sur dev/main par sa propre garde.

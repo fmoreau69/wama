@@ -1549,8 +1549,57 @@ aucune migration, aucun changement de contrat de surface.
 > refusé, le PALIER déclarant ce qui s'écrit) et retire la relecture AUTOMATIQUE de Claude (le doute
 > redevient une information montrée à l'administrateur). Ce qui en reste à écrire est le plan du
 > palier 1, ci-dessous — ⏳, aucune ligne écrite à cette date.
+> Précisé par Fabien le même jour : *« pour les bugs, c'est déjà le cas […] Je voulais au contraire
+> permettre le débug par wama sans forcément passer par Claude […] On améliore la route de diagnostic de
+> l'assistant, mais on lui permet de faire les modifications lui-même sur proposition et après
+> explications »* ; deux recommandations retenues : l'assistant passe par les RÔLES de la route (le rôle
+> `task` n'écrit ni `manifests/` ni `wama/common/backends/`), et le débogage de WAMA par WAMA est un
+> correctif comme un autre.
 >
-> ⏳ **Septième relecture à neuf (2026-12-26, sur `9b169e56b`), écarts confirmés à la ligne, NON corrigés**
+> 🔄 **PALIER 1 — écrit le 2026-12-26 (non commité à l'écriture de ce bloc)** :
+> - **Une ZONE par fichier** (`dev_write_rules.rule_for`) — *généré* (migrations, `staticfiles/`, sorties des
+>   rôles, venvs, `media/`, poids, `wama/sandbox_apps.json`) refusé ; *route* (`ROUTE` : `manifests/**`,
+>   `wama/common/backends/**`) refusé, le refus NOMME le rôle qui l'écrit ; *profond* (`DEEP`, l'ancienne
+>   liste `REVIEWED` + `dev_inspect`, `operations`, `sandbox`, `prompts/task.txt`, les hooks de lecture)
+>   refusé au palier 1 ; *bac à sable* — une jumelle DÉCLARÉE au registre de l'arbre — écrit ; *correctif*
+>   — tout le reste — écrit après l'explication et le « oui ». `.claude/**` est profond : WAMA n'améliore
+>   plus ses skills de Claude à ce palier. `WRITABLE` (vide) sort nommément un fichier d'une zone refusée.
+> - **Le doute devient une INFORMATION** (`guard_notes`, ex-`doubts`) lue avant le « oui » ; plus de
+>   relecture automatique (`_claude_review`, `advance_claude_reviews`, `--plan`, `read_verdict`,
+>   `review_request` retirés) — Claude relit à la demande (`dev_claude_code` en lecture).
+> - **Une écriture se PROUVE** : une modification de code (`.py`, `.js`) vient avec un fichier de tests
+>   modifié dans la même proposition et ses labels (`proof_problems` ; un label sous un paquet qui n'en
+>   est pas un module n'existe pas) ; après l'application, WAMA lance ces tests en tâche de fond par le
+>   lanceur de WAMA (`_verify_applied`, opération `tests` ; le lanceur joue aussi les contrôles système,
+>   `manage.py check` seul coûtant 64 s mesurées) ; `dev_undo_task` (administrateur, accord) rend le texte
+>   d'avant, à l'octet, tant qu'aucun fichier n'a bougé ; l'application exige que ce qui s'écrit soit le
+>   diff ACCEPTÉ (empreinte sans les numéros de `@@`).
+> - **Git en LECTURE pour tout ce que WAMA lance** : le CLI de Claude Code reçoit `--disallowedTools` sur
+>   les verbes qui écrivent (`claude_code.GIT_WRITE_RULES`), et git lui-même refuse de déplacer une
+>   référence ou de pousser (`GIT_READ_ONLY_ENV` : `core.hooksPath` = `scripts/git-hooks-read-only`, hooks
+>   `reference-transaction` et `pre-push` — éprouvés sous git 2.43 WSL et 2.45 Windows).
+> - **Les écarts de la septième relecture** : verrou du NOYAU (`flock`/`msvcrt`, rendu à la mort du
+>   détenteur, même nom vu de WSL et de Windows — ⚠ un processus Windows et un WSL ne se voient pas :
+>   l'assistant et la supervision appliquent depuis WSL) ; `--apply=x` et les abréviations ne chargent
+>   plus Django (`writes_only`, `allow_abbrev=False`) ; fins de ligne gardées ligne par ligne ;
+>   `GUARD_NAMES` gagne `unlink`, `os.remove`, `rmdir`, `delete` et ne note plus `model.eval()` ;
+>   `assistant-dev.md` ne confie plus de commit à Claude Code ; une RÉÉCRITURE DE PIXELS dont la copie
+>   échoue (ou qui atteint une image peinte que la copie n'emporte pas) demande l'accord
+>   (`mcp_external.approval_reasons`). ⏳ restent : `cursor.execute` et l'alias court `r` (bruit) ;
+>   `BLENDER_BACKUP` change encore `file_format` de l'image originale (voie envisagée : une image
+>   TEMPORAIRE), UDIM non traité ; trois listes « jamais touché » (`NEVER_READ`, `DENIED_PARTS`,
+>   `GENERATED`) ; la lecture AST des imports à déclarer à côté de `download_calls` / `library_index`.
+> - **La route de DIAGNOSTIC de l'assistant** (`prompt_skills/assistant-dev.md`) : du symptôme à la ligne
+>   (`get_supervision_state`, `dev_read_log`, `tool_usage`, `dev_search_code`/`dev_read_code`, `dev_git`,
+>   `dev_db_query`, un test qui reproduit), ce qui est MESURÉ distingué de ce qui est INFÉRÉ ; puis
+>   expliquer (cause, correctif, test, zone), proposer (rôle `task`, fichier de tests compris), montrer
+>   diff et notes, appliquer au « oui », lire les tests, annuler ou relancer le service.
+> - Garde : `tests_dev_ai_task_role` (zones, preuve, notes, diff accepté, annulation, verrou du noyau,
+>   Django non chargé, fins de ligne, explication, tests lancés, git en lecture) et `tests_mcp_client`
+>   (pixels). ⏳ **l'essai réel** : une tâche de débogage menée par l'assistant de bout en bout, la
+>   consigne ajustée à ce qu'il fait réellement (`tool_steps`).
+>
+> 🔄 **Septième relecture à neuf (2026-12-26, sur `9b169e56b`), écarts confirmés à la ligne** — leur sort : « PALIER 1 » ci-dessus
 > — ceux que la décision ci-dessus rend sans objet en retirant la relecture automatique sont marqués (∅) :
 > - (∅) un diff de plus de 12 000 caractères était relu dans la sortie STOCKÉE (`dev_write_rules.review_request`),
 >   pas dans le diff du plan ; le veilleur notifiait encore à chaque ronde un plan en échec ou une relecture

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Git en LECTURE pour toute tâche Claude Code que WAMA lance (décision de Fabien, 2026-12-26 : « pour
+# git, l'assistant ne sait que consulter, pas commiter ni pusher »). Branché par l'environnement de la
+# tâche (`claude_code.GIT_READ_ONLY_ENV` : `core.hooksPath` vers ce dossier), jamais installé dans
+# .git/hooks : un `git` lancé hors de WAMA ne le voit pas.
+# Toute transaction de RÉFÉRENCE est refusée avant d'être écrite — commit, commit-tree + update-ref,
+# reset, rebase, merge, branch, tag, stash : chacune passe par ici, quel que soit le chemin pris.
+[ "$1" = "prepared" ] || exit 0
+echo "git en lecture pour une tâche lancée par WAMA : aucune référence ne bouge — un développeur commite." >&2
+exit 1

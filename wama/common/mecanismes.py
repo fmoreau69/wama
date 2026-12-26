@@ -1917,9 +1917,11 @@ MECHANISMS = (
               "`tests_mcp_dev_tools` le garde. Les rôles écrivent une PROPOSITION dans "
               "`wama-dev-ai/outputs/` et n'appliquent rien. Outils d'INSPECTION réservés aux "
               "administrateurs (`dev_inspect` : base en lecture, logs, code ; colonnes "
-              "sensibles jamais rendues). Depuis le 2026-12-25, ce qu'une proposition du rôle `task` "
-              "ÉCRIT suit UNE règle, deux listes qui s'échangent (`dev_write_rules` : le généré "
-              "refusé, le relu après le verdict de Claude Code, le reste libre)",
+              "sensibles jamais rendues). Depuis le 2026-12-26 (palier 1), ce qu'une proposition du "
+              "rôle `task` ÉCRIT se lit à la ZONE de son fichier (`dev_write_rules` : généré, route et "
+              "dev profond refusés, jumelle du bac à sable et correctif écrits après l'explication et "
+              "le « oui » d'un administrateur), se prouve par un test lancé après l'application, "
+              "s'annule (`dev_undo_task`) ; git en lecture pour tout ce que WAMA lance",
               'wama/common/services/dev_tools.py',
               'docs/construction/suivi/ROADMAP.md §8d',
               annexes=('wama/common/services/dev_inspect.py',

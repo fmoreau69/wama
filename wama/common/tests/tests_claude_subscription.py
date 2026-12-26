@@ -310,7 +310,8 @@ class SubscriptionModelsTests(TestCase):
                 patch.object(claude_code.subprocess, 'run', return_value=done) as run:
             self.assertTrue(claude_code.demander(long, model='opus', mcp=False, outils=())['success'])
             command, kwargs = run.call_args.args[0], run.call_args.kwargs
-            self.assertEqual((['claude', '-p', '--output-format', 'json', '--model', 'opus'], long, 'utf-8'),
+            self.assertEqual((['claude', '-p', '--output-format', 'json', '--model', 'opus',
+                               '--disallowedTools', *claude_code.GIT_WRITE_RULES], long, 'utf-8'),
                              (command, kwargs.get('input'), kwargs.get('encoding')))
             claude_code.demander('question')
             command, kwargs = run.call_args.args[0], run.call_args.kwargs
