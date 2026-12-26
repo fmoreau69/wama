@@ -2084,6 +2084,9 @@ def check_notification_open_marks_read():
 
     Compte de test : une notification surgit en bas à droite ; « Ouvrir » mène à son lien, et elle
     est lue — la cloche ne la compte plus. Même chose depuis la page des notifications.
+
+    2026-12-26 (rapport d'une tâche coupé partout) : un long texte est borné dans la fenêtre, qui dit où
+    lire la suite, et ENTIER sur la page, dans une zone qui défile.
     """
     from playwright.sync_api import sync_playwright
 
@@ -2096,7 +2099,8 @@ def check_notification_open_marks_read():
     if not (token and uid):
         raise SkipScenario('compte de test absent')
     user = get_user_model().objects.get(pk=uid)
-    notify_in_app([user], 'smoke_open', 'Témoin : ouvrir marque lu', url='/describer/')
+    report = '\n'.join(f'ligne témoin {i}' for i in range(300)) + '\nfin du rapport témoin'
+    notify_in_app([user], 'smoke_open', 'Témoin : ouvrir marque lu', body=report, url='/describer/')
     popup_note = Notification.objects.filter(recipient=user, kind='smoke_open').latest('pk')
     notify_in_app([user], 'smoke_open', 'Témoin : ouvrir depuis la page', url='/describer/')
     page_note = Notification.objects.filter(recipient=user, kind='smoke_open').latest('pk')
@@ -2110,6 +2114,14 @@ def check_notification_open_marks_read():
                 page.goto(BASE_URL + '/common/notifications/', wait_until='networkidle', timeout=60000)
                 popup = page.locator(f'.wama-notif-popup[data-notification-id="{popup_note.pk}"]')
                 popup.wait_for(timeout=15000)
+                shown = popup.inner_text()
+                verdicts.append(('page Notifications' in shown and 'fin du rapport témoin' not in shown,
+                                 'un long texte est borné dans la fenêtre, qui dit où lire la suite'))
+                box = page.evaluate("""() => { const b = [...document.querySelectorAll('.notif-body')]
+                    .find(e => e.textContent.includes('fin du rapport témoin'));
+                    return b && {high: b.clientHeight, whole: b.scrollHeight, room: innerHeight}; }""")
+                verdicts.append((bool(box) and box['whole'] > box['high'] and box['high'] < box['room'],
+                                 f'la page le porte entier, dans une zone qui défile ({box})'))
                 popup.locator('a:has-text("Ouvrir")').click()
                 page.wait_for_url('**/describer/**', timeout=20000)
                 verdicts.append(('/describer/' in page.url, 'la fenêtre mène à l’élément'))
@@ -2252,6 +2264,8 @@ def check_discussions_page(neutralize: bool = False):
     ConversationTurn.objects.create(conversation=row, role='user', content='question témoin')
     ConversationTurn.objects.create(conversation=row, role='assistant',
                                     content='réponse témoin\n\n| Relu | **En forme** |\n|---|---|\n| a | b |')
+    ConversationTurn.objects.create(conversation=row, role='assistant', model='notification WAMA',
+                                    content='\n\n'.join(f'ligne {i} du rapport témoin' for i in range(120)))
     tile = f".wama-cat-card[data-pk='{row.pk}']"
     menu_js = "() => [...document.querySelectorAll('.wama-card-menu .wama-cm-item')].map(b => b.textContent.trim())"
     before, verdicts = _session_keys(), []
@@ -2287,6 +2301,14 @@ def check_discussions_page(neutralize: bool = False):
                                  'Lire : ses messages, sans zone de saisie'))
                 cells = page.locator('[data-discussion-entries] table :is(th, td)').all_inner_texts()
                 verdicts.append((cells == ['Relu', 'En forme', 'a', 'b'], f'Lire : la réponse est mise en forme ({cells})'))
+                # Un canal renvoie à la FIN de la discussion (`gateway.core.bounded_end`, 2026-12-26).
+                page.goto(BASE_URL + f'{path}{row.pk}/#end', wait_until='networkidle', timeout=60000)
+                last = page.evaluate("""() => { const all = document.querySelectorAll('[data-entry]');
+                    const r = all[all.length - 1].getBoundingClientRect();
+                    const f = all[0].getBoundingClientRect();
+                    return {bottom: Math.round(r.bottom), first: Math.round(f.top), room: innerHeight}; }""")
+                verdicts.append((0 < last['bottom'] <= last['room'] + 40 and last['first'] < 0,
+                                 f'« lire la suite » mène à la fin de la discussion ({last})'))
                 # EXPORTER (2026-12-25) : la page de lecture l'offre, et le ⬇ de la tuile rend le
                 # fichier — tous ses messages, dans le format choisi au menu.
                 export = f'/common/discussions/{row.pk}/export/'

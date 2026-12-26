@@ -20,7 +20,7 @@ from pathlib import Path
 from unittest import mock
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from wama.common.services import dev_tools
@@ -188,14 +188,15 @@ class FinishedJobIsAnnouncedOnceTest(TestCase):
 
     def test_a_claude_code_write_job_says_there_is_nothing_to_validate_before_the_cut(self):
         """2026-11-01, fil n° 43 : le rapport coupé avait perdu « relancer gunicorn », et le
-        modèle a inventé une proposition « à valider en base ». La note passe AVANT la coupure."""
+        modèle a inventé une proposition « à valider en base ». La note passe AVANT le rapport, que la
+        notification porte entier depuis le 2026-12-26 : c'est l'affichage qui le borne."""
         long_answer = 'Le Writer est joignable. ' + 'détail ' * 600 + 'Relancer gunicorn.'
         answer = json.dumps({'result': long_answer, 'total_cost_usd': 0.9, 'modelUsage': {}})
         _job(self.tmp, '20261101-143154-d135ab', 'dev_follow', log=answer, tool='claude_code:write')
         dev_tools.notify_finished_jobs()
         body = self._notes().get().body
         self.assertTrue(body.startswith(dev_tools.CLAUDE_CODE_WRITE_NOTE))
-        self.assertIn('rapport tronqué', body)
+        self.assertTrue(body.endswith('Relancer gunicorn.'))
         status = dev_tools.dev_job_status(self.user, '20261101-143154-d135ab')
         self.assertEqual(dev_tools.CLAUDE_CODE_WRITE_NOTE, status['next_step'])
 
@@ -269,6 +270,39 @@ class ChannelFollowUpOfADevJobTest(TestCase):
         self.assertIn('x.json', follow_up.reply.text)
         self.assertEqual('dev_job_status', follow_up.step['tool'])
         status.assert_called_once()
+
+    def test_a_channel_says_the_whole_report_and_past_its_bound_where_to_read_the_rest(self):
+        """2026-12-26, essai de Fabien : le fil garde le rapport ENTIER ; le salon aussi jusqu'à sa borne,
+        puis l'adresse de la discussion — celle des notifications pour un salon partagé."""
+        from wama.common.services import conversation_store
+        from wama.common.utils.notifications import notify_in_app
+        from wama.gateway import core
+        from wama.gateway.models import ChannelCursor
+
+        ChannelCursor.objects.update_or_create(channel='discord', defaults={'last_notification_id': 0})
+        fits, long = 'ligne\n' * 1200 + 'fin du rapport', 'ligne\n' * 3000 + 'fin du rapport'
+        for shared, report, page in ((False, fits, None), (False, long, '/common/discussions/{}/#end'),
+                                     (True, long, '/common/notifications/')):
+            job = f'J-{shared}-{len(report)}'
+            thread = conversation_store.thread(self.user, surface='discord', thread_key=job)
+            type(thread).objects.filter(pk=thread.pk).update(shared=shared)
+            conversation_store.record_exchange(thread, 'audite', {
+                'response': 'lancé', 'model': 'm',
+                'tool_steps': [{'tool': 'dev_claude_code', 'args': {},
+                                'result': {'job_id': job, 'status': 'running'}}]})
+            notify_in_app([self.user], 'job_done', f'Tâche {job} terminée', body=report, app='dev',
+                          object_type='DevJob', object_id=job)
+            with self.subTest(job=job), override_settings(WAMA_PUBLIC_URL='https://wama.test'), \
+                    mock.patch('wama.common.services.mcp_client.call_dev_tool',
+                               return_value={'id': job, 'status': 'done'}):
+                follow_up, = core.collect_job_follow_ups('discord')
+                self.assertTrue(thread.turns.last().content.endswith(report), 'le fil garde tout')
+                said = follow_up.reply.text
+                if page is None:
+                    self.assertTrue(said.endswith('fin du rapport'))
+                else:
+                    self.assertLess(len(said), core.END_TEXT_CHARS + 300)
+                    self.assertIn(f'(https://wama.test{page.format(thread.pk)})', said)
 
     def test_the_end_goes_where_the_task_was_asked_not_where_the_thread_was_born(self):
         """Un fil né au web, repris en message privé (`ROADMAP §19.5` marche 2) : la tâche lancée du

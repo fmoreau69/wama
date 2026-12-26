@@ -3521,6 +3521,13 @@ solde par ce que la PORTE ou la DONNÉE dit, pas par une consigne.
    `dev_job_status`), puis une « suite » INVENTÉE au tour suivant, sans outil. La coupure est dite
    avec le geste qui donne la suite (`dev_tools.cut_with_notice`) ; outil de dev
    `dev_read_report` (le rapport entier par tranches).
+   ↳ *Revu le 2026-12-26 (essai de Fabien sur Discord) : la coupure était dite, mais au modèle — « `dev_read_report`
+   avec job_id=… » affiché à une personne —, et le fil comme la page de la discussion gardaient la version
+   coupée (37 des 39 rapports gardés dépassaient 1 500 caractères). La notification porte désormais le
+   rapport ENTIER, donc le fil et la page « Lire » aussi ; c'est l'AFFICHAGE qui borne : la cloche et la
+   bulle (`notification_panel.shown_body`, 1 500, suite sur la page Notifications), un canal
+   (`gateway.core.bounded_end`, 8 000 — cinq messages de Discord au plus, 28 rapports sur 39 y tiennent —, puis un lien vers la fin de la
+   discussion). Un bloc de code coupé entre deux messages se referme et se rouvre (`_chunk_text`).*
 8. **Compétence `models`** (`assistant-models.md`) : la méthode côté usage — portée par l'app,
    recherche UNE famille par appel, budget disque mesuré ; l'intégration renvoie au skill `dev`,
    qui portait déjà la chaîne `model` → validation → `backend` mais n'était pas chargé.

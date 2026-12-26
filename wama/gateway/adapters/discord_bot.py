@@ -104,15 +104,20 @@ async def _drop_step(step) -> None:
 
 
 def _chunk_text(text: str, limite: int = LIMITE_DISCORD):
-    """Découpe une réponse longue en messages, en coupant de préférence sur un saut de ligne."""
+    """Découpe une réponse longue en messages, en coupant de préférence sur un saut de ligne. Un bloc
+    de code coupé se referme et se rouvre : sinon tout le message suivant s'affiche à l'envers."""
     text = text or '(réponse vide)'
+    fence = '```'
+    room = limite - len(fence) - 1       # la place de la clôture ajoutée
     morceaux = []
     while len(text) > limite:
-        coupe = text.rfind('\n', 0, limite)
+        coupe = text.rfind('\n', 0, room)
         if coupe < limite // 2:          # pas de saut de ligne exploitable
-            coupe = limite
-        morceaux.append(text[:coupe])
-        text = text[coupe:].lstrip('\n')
+            coupe = room
+        piece, text = text[:coupe], text[coupe:].lstrip('\n')
+        if sum(line.lstrip().startswith(fence) for line in piece.split('\n')) % 2:
+            piece, text = f'{piece}\n{fence}', f'{fence}\n{text}'
+        morceaux.append(piece)
     morceaux.append(text)
     return morceaux
 

@@ -225,13 +225,25 @@ class DevReportTest(SimpleTestCase):
         self.addCleanup(reader.stop)
 
     def test_a_cut_report_says_so_and_names_the_tool_that_gives_the_rest(self):
-        summary = self.dev_tools._job_summary(self.dev_tools.job_state(self.job_id))
-        self.assertLess(len(summary), len(self.report))
-        self.assertIn('rapport tronqué', summary)
-        self.assertIn(f'dev_read_report` avec job_id={self.job_id}', summary)
         status = self.dev_tools.dev_job_status(None, self.job_id)
+        self.assertLess(len(status['response']), len(self.report))
         self.assertIn('rapport tronqué', status['response'])
+        self.assertIn(f'dev_read_report` avec job_id={self.job_id}', status['response'])
         self.assertNotIn('log_tail', status, 'the answer stands for the raw JSON log')
+
+    def test_the_notification_carries_the_whole_report_and_the_bell_bounds_it(self):
+        """2026-12-26, essai de Fabien : coupé dans la notification, le rapport l'était aussi dans le
+        fil et dans sa page — la suite n'existait nulle part pour lui."""
+        from wama.common.models import Notification
+        from wama.common.services.notification_panel import BODY_SHOWN_CHARS, notification_payload
+        body = self.dev_tools._job_summary(self.dev_tools.job_state(self.job_id))
+        self.assertTrue(body.endswith(self.report), 'entier, la note de ce qui est écrit en tête')
+        self.assertTrue(body.startswith(self.dev_tools.CLAUDE_CODE_WRITE_NOTE))
+        shown = notification_payload(Notification(pk=1, kind='job_done', title='t', body=body), None)['body']
+        self.assertLess(len(shown), BODY_SHOWN_CHARS + 100)
+        self.assertIn('page Notifications', shown)
+        short = notification_payload(Notification(pk=1, kind='job_done', title='t', body='court'), None)
+        self.assertEqual('court', short['body'])
 
     def test_the_whole_report_is_read_page_by_page(self):
         pages, offset = [], 0

@@ -203,6 +203,21 @@ def notification_actions(notification, user) -> list:
         return []
 
 
+#: Ce que la cloche et la bulle montrent du texte ; la page des notifications le montre entier.
+BODY_SHOWN_CHARS = 1500
+
+
+def shown_body(notification) -> str:
+    """Le texte d'une notification là où la place manque : borné, la coupure DITE avec l'endroit où
+    lire la suite (2026-12-26 : la notification porte désormais un rapport entier)."""
+    text = notification.body or ''
+    if len(text) <= BODY_SHOWN_CHARS:
+        return text
+    cut = text[:BODY_SHOWN_CHARS]
+    cut = cut.rsplit('\n', 1)[0] if '\n' in cut else cut
+    return f"{cut}\n\n… ({len(text) - len(cut)} caractères de plus : page Notifications)"
+
+
 def notification_payload(notification, user) -> dict:
     """La notification telle que le panneau la rend : texte, état, style, gestes."""
     icon, tone = STYLE_BY_KIND.get(notification.kind, DEFAULT_STYLE)
@@ -210,7 +225,7 @@ def notification_payload(notification, user) -> dict:
         'id': notification.pk,
         'kind': notification.kind,
         'title': notification.title,
-        'body': notification.body,
+        'body': shown_body(notification),
         'app': notification.app,
         # « Ouvrir » passe par la route qui MARQUE LUE avant de mener au lien (2026-10-07).
         'open_url': (reverse('common:notification_open', args=[notification.pk])

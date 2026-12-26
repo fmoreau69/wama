@@ -186,7 +186,10 @@ il vaut mieux déjà centraliser qu'ajouter des boutons dans toutes les scènes 
 - PROPRE à une page, DÉCLARÉ (`registerHandTarget`) : une scène 3D y déclare la rotation (un poing),
   le zoom (deux poings), le clic (l'étoile sous le doigt) et le survol (son infobulle). Les deux
   premières versions (une puce parmi les couches, puis une icône par scène) sont retirées.
-⏳ Suite (intention de Fabien) : d'autres pages se déclarent cibles — l'interface est prête.
+⏳ Suite (intention de Fabien) : d'autres pages se déclarent cibles — l'interface est prête. Précisée le
+2026-12-26 : faire DÉFILER à la main les onglets de la modale d'accueil (`PROFILES_PERMISSIONS §1.12`), *« à
+généraliser aussi par exemple aux previews et pages à onglets, app à domaines »*. Il y manque un geste : le
+balayage d'une main n'est pas reconnu aujourd'hui (pointeur, pincement, un et deux poings).
 - MediaPipe Gesture Recognizer (Apache-2.0), exécuté DANS LE NAVIGATEUR (`common/js/wama-hands.js`,
   librairie vendorisée `mediapipe-tasks-vision-1.1.1`, chargée seulement à l'allumage) : aucune
   image de la webcam ne quitte la page ;

@@ -2764,6 +2764,21 @@ deux fois par seconde ; « Effacer » pendant une réponse laisse son texte en c
 la ligne d'un LOT ouvre encore sa file en haut de page, quand celle d'un élément mène à sa card ; le
 retrait d'un verrou de cache lit puis efface en deux temps.
 
+**Essai de Fabien sur Discord (2026-12-26, fil n° 43)** — discuter des idées neuves, les faire relire par un
+concile et par Claude Code à la fois. Ce qui a tenu : la doc réellement lue avant de proposer, rien d'écrit
+sans accord, les deux avis rendus sans s'influencer. Ce que l'essai a montré :
+- ✅ le rapport de Claude Code coupé partout (`WAMA_LLM`, point 7 « Rapport de Claude Code coupé en silence ») ;
+- 🔄 *« je vous ferai la confrontation des deux avis »* : une promesse que rien ne pouvait tenir, la fin d'une
+  tâche publiant son rapport sans rappeler le modèle. Le résultat d'un lancement le lui dit désormais
+  (`dev_tools.JOB_STARTED_NOTICE`) : inviter l'utilisateur à le demander — pas encore vu en service ;
+- ⏳ `decision:assistant-suite-d-une-tache` faut-il qu'une fin de tâche RAPPELLE le modèle quand l'utilisateur a
+  demandé une suite (« confronte », « puis résume ») ? Un tour de plus sans personne devant, à borner : une
+  seule fois, lecture seule, et seulement si la suite a été demandée ;
+- les deux relectures : le concile (653 s) a validé les quatre emplacements et nuancé trois formulations ;
+  Claude Code, qui a ouvert le code, a corrigé deux emplacements et trois prémisses (une modale d'accueil
+  existe déjà, l'accueil est déjà public, l'app publiée n'est pas la page Direct). L'accord entre avis n'est
+  pas une mesure.
+
 ✅ **Une discussion rouverte pendant une réponse remontre ce qui était déjà écrit (2026-12-26)** : le
 détail vit dans `WAMA_LLM`, « Le texte survit aussi à un changement de page ».
 
@@ -2771,6 +2786,7 @@ détail vit dans `WAMA_LLM`, « Le texte survit aussi à un changement de page �
 
 | date | ce qui a été fait |
 |---|---|
+| **2026-12-26** (soir) | **Un rapport entier dans le fil** (§9, « Essai de Fabien sur Discord ») : la notification le porte, la cloche et les canaux le bornent en disant où lire la suite ; l'assistant ne promet plus une suite que rien ne déclenche. |
 | **2026-12-26** (après-midi) | **Une réponse mise en forme, un échec dépassé** : le chat et la page « Lire » d'une discussion rendent tableaux, titres, listes, citations et code (`WAMA_LLM`, « La réponse mise en forme ») ; l'état des lieux distingue les échecs ouverts de ceux qu'une réussite a dépassés (§9, « Premier essai dans la page »). |
 | **2026-12-26** (après-midi) | **Un modèle non installé : la question au moment du choix** (§9, (g) et (a) tranchés) ; les réglages de l'assistant au volet de l'accueil ne s'enregistrent plus qu'au GESTE — le remplissage des menus les envoyait quatre fois au chargement, avec des valeurs pas encore posées. |
 | **2026-12-26** | **Trois décisions et les relevés soldés** (§9, « Trois décisions prises ») : l'arbitre choisi conclut quand un seul modèle a rendu les avis ; Discord tient un message d'étape mis à jour sur place ; `read_discussion` refuse dans un lieu partagé ; porte d'un modèle = liste (mesurée), marque d'un tour rangée au fil, vague prise en un geste, bornes des arguments illisibles et de l'export, fichiers rendus lus d'une déclaration, verrou d'une entrée de cache en brique commune ; la ligne d'une tâche dans l'échange mène à sa card et offre ses téléchargements (`ROUTE`, l'échange de l'assistant). |

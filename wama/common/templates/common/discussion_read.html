@@ -38,6 +38,7 @@ zone de saisie. Seul son auteur y parle : il la REPREND depuis la page des discu
     {% empty %}
       <div class="wama-cat-empty">Aucun message.</div>
     {% endfor %}
+    <div id="end"></div>{# où mène « lire la suite » d'un canal (`gateway.core.bounded_end`) #}
   </div>
 </div>
 {% endblock %}

@@ -3579,7 +3579,9 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     - ⏳ non joués au navigateur : replacer un onglet dans son groupe PAR LE GLISSER, tirer le groupe
       par l'espace vide de sa barre (tirer un onglet hors du groupe l'est depuis le 2026-12-22) ;
     - ✅ une composition entre dans un groupe d'onglets depuis le 2026-12-22 (marche 4 ci-dessous) ;
-    - ⏳ les options d'affichage d'un groupe (onglets à gauche, accordéon) ;
+    - ⏳ les options d'affichage d'un groupe (onglets à gauche, accordéon, et depuis le 2026-12-26 un
+      **menu déroulant** des briques superposées — Fabien : *« pouvoir choisir entre les 2 présentations
+      onglets ou menu déroulant »*, « dans certains cas ») ;
     - ⏳ le moteur dockview (en attente) n'offre ni `superpose` ni `showTab` (`DOCK_GAPS`), et ne lit
       pas `tabs` ;
     - ✅ *(relevé du 2026-12-26 : livré le 23/12 (`705f613ff`, `arrange_page_brick`).)* l'assistant DIT

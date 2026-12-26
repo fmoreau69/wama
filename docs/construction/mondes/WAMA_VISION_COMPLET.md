@@ -792,6 +792,12 @@ douze images) : le musicien filmé au-dessus d'une partition qui défile sur une
 lecture ; un instrument dessiné qui montre le geste (positions de coulisse numérotées d'un trombone,
 touches enfoncées d'un clavier de piano, accords sur le cycle des quintes).
 
+*Deux familles à ne pas confondre (Fabien, 2026-12-26) : « les vidéos pour illustrer, présenter et
+démontrer WAMA et celles dédiées à l'enseignement et la pédagogie » — la même forme, deux usages. Ce
+paragraphe porte la SECONDE : enseigner dans WAMA, par l'application Teacher ; la question de son domicile
+reste ouverte. La première, qui montre WAMA lui-même, vit avec la page de présentation : §10.4 et
+`ROADMAP §30.5`.*
+
 **Ce qui existe et sur quoi ce volet s'appuierait** (✅, à vérifier au moment de construire) : l'axe de
 temps et le transport communs, la brique partition et la lecture MIDI d'une partition, le mixeur des
 pistes séparées du Composer, la composition de pages par briques déclarées (surfaces), l'avatar et
@@ -1139,6 +1145,11 @@ Ce que la doctrine en dit déjà, et qui borne l'intention :
 C'est la suite naturelle de la garantie §1.5 (fiche de méthode citable) et de §10.3 (évaluation
 continue) : ce que le laboratoire mesure pour choisir ses modèles devient une connaissance
 partageable. Plan et ordre : `ROADMAP §30`.
+
+**La présentation n'attend pas la notation** (intention de Fabien, 2026-12-26, à confronter au réel) :
+une page d'accueil et de présentation — une card stylisée par application, avec son illustration, des
+vidéos de démonstration et des tutoriels, et l'accès aux applications — filmée et montée par WAMA
+lui-même. Contenu, limites et questions ouvertes : `ROADMAP §30.5`.
 
 ---
 

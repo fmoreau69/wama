@@ -302,7 +302,9 @@ def regen_check_command(app: str) -> list:
 JOB_STARTED_NOTICE = ("Tâche lancée en ARRIÈRE-PLAN. Ne la suis pas dans ce tour : réponds "
                       "maintenant à l'utilisateur. Sa fin sera annoncée dans ce fil et dans les "
                       "notifications de WAMA ; dev_job_status ne sert que si l'utilisateur "
-                      "demande où elle en est.")
+                      "demande où elle en est. Son rapport y arrivera TEL QUEL, sans que tu sois "
+                      "rappelé : ne promets pas d'y revenir de toi-même — si l'utilisateur attend que "
+                      "tu le commentes ou le compares, dis-lui de te le demander à son arrivée.")
 
 
 def start_job(user, tool: str, argv: list, env: dict = None, shown: list = None,
@@ -400,7 +402,7 @@ NOTIFY_MAX_AGE_S = 6 * 3600
 WATCH_INTERVAL_S = 15
 
 
-#: Le corps d'une notification de fin de tâche (cloche, fil du canal).
+#: Le corps d'une notification de fin de tâche SANS rapport (journal, tests rouges, propositions).
 SUMMARY_CHARS = 1500
 
 
@@ -489,12 +491,16 @@ def failed_tests(log: str) -> list:
 
 def _job_summary(state: dict) -> str:
     """Le corps de la notification : la réponse (Claude Code), les propositions écrites (rôles),
-    sinon la fin du journal — de quoi décider sans rouvrir la tâche."""
+    sinon la fin du journal — de quoi décider sans rouvrir la tâche.
+
+    Un rapport y est ENTIER (2026-12-26, essai de Fabien sur Discord) : coupé ici à 1 500 caractères
+    — 37 des 39 rapports gardés les dépassaient —, il l'était aussi dans le fil et dans la page de la
+    discussion, et la suite n'existait nulle part pour lui. Qui l'affiche le borne
+    (`notification_panel.shown_body`, `gateway.core`)."""
     if state.get('response'):
         note = _write_note(state)
-        # La note EN TÊTE : c'est la fin du rapport que la coupure emporte.
-        return (f"{note}\n\n" if note else '') + cut_with_notice(
-            state['response'], SUMMARY_CHARS, state.get('id', ''))
+        # La note EN TÊTE : c'est la fin du rapport qu'un affichage borné emporte.
+        return (f"{note}\n\n" if note else '') + state['response']
     lines = [proof] if (proof := _proof_line(state)) else []
     lines += state.get('failures') or []
     if state.get('outputs'):

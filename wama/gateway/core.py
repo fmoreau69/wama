@@ -277,7 +277,7 @@ def _turn_follow_ups(resultat: dict, channel: str) -> tuple:
             continue
         if outcome is None:
             continue
-        texts.append(outcome[1])
+        texts.append(bounded_end(outcome[1], outcome[0]))
         # Une tâche de développement n'a pas de sorties DÉCLARÉES (aucune spec de détail), la fin
         # d'un LOT donne son ZIP en lien : vide.
         urls = job_follow_ups.outputs_to_join(note, outcome[2])
@@ -559,6 +559,28 @@ def _follow_up(note, channel: str):
                               told_at=timezone.now(), address=address)
 
 
+#: Une fin de tâche se publie ENTIÈRE jusque-là (cinq messages de Discord au plus) ; au-delà, son début
+#: et l'adresse où la lire. Mesuré le 2026-12-26 sur les 39 rapports de Claude Code gardés : 28 y
+#: tiennent, les autres vont de 8 700 à 25 000 caractères.
+END_TEXT_CHARS = 8000
+
+
+def bounded_end(text: str, conversation) -> str:
+    """La fin de tâche telle qu'un canal la publie. Le FIL la garde entière : c'est la page de la
+    discussion qui donne la suite — la page des notifications pour un salon, dont le fil n'est pas une
+    discussion qu'on relit (`conversation_store.discussion_rows`)."""
+    if len(text) <= END_TEXT_CHARS:
+        return text
+    from django.urls import reverse
+
+    from wama.common.services.navigation import absolute_url
+    cut = text[:END_TEXT_CHARS].rsplit('\n', 1)[0]
+    url = absolute_url(reverse('common:notifications') if conversation.shared
+                       else reverse('common:discussion_read', args=[conversation.pk]) + '#end')
+    where = f'[lire la suite]({url})' if url else 'la suite se lit dans WAMA'
+    return f"{cut}\n\n… ({len(text) - len(cut)} caractères de plus : {where})"
+
+
 def _channel_follow_up(note, channel, conversation, text, step, external_id, told_at=None,
                        address=''):
     """Une fin RACONTÉE, dans la forme d'un canal : le texte et les sorties DÉCLARÉES de
@@ -568,7 +590,8 @@ def _channel_follow_up(note, channel, conversation, text, step, external_id, tol
     sa clé n'est plus une adresse) ; à défaut, la clé du fil, comme avant."""
     from wama.common.services import job_follow_ups
     urls = job_follow_ups.outputs_to_join(note, step)
-    reply = _reply_with_outputs(text, [{'result': {'output_urls': urls}}] if urls else [])
+    reply = _reply_with_outputs(bounded_end(text, conversation),
+                                [{'result': {'output_urls': urls}}] if urls else [])
     return FollowUp(channel=channel, thread=address or conversation.thread_key,
                     external_id=external_id,
                     reply=reply, conversation_id=conversation.pk,

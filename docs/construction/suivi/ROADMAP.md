@@ -11137,6 +11137,30 @@ au moment venu.
 MODES plutôt que deux domaines, si leurs réglages divergent (`WAMA_QUALITE §0`, à rapprocher de
 `composer/utils/model_choice.py:13-14`).
 
+**30.5 La page de présentation et les vidéos de démonstration** — 💡 intention de Fabien (2026-12-26),
+rien de décidé, « des intentions à confronter au réel ». Elle prend de §30.3 la seule PRÉSENTATION, qui
+ne dépend pas de la notation (vision `WAMA_VISION_COMPLET §10.4`).
+- **La page** : *« une page web d'accueil et de présentation de WAMA avec des cards par app stylisées
+  (image d'illustration de chaque app à construire), des vidéos de démonstration et tutoriels, etc. et qui
+  donne accès aux applications de WAMA (à voir jusqu'où aller sans être redondant avec la page d'accueil
+  actuelle) »*. *Mesuré :* l'accueil actuel s'ouvre déjà SANS compte (`wama/views.py`, `home`) et porte
+  une partie visiteur, « Découvrir WAMA » (`home.html`) : la page neuve la complète ou la remplace, elle
+  ne s'ajoute pas à côté. Ce qu'une card dit d'une app se lit d'`APP_CATALOG` et des onglets
+  À-propos / Aide, jamais recopié (vision §10.4 : une publication est dérivée).
+- ⏳ `decision:vitrine-instance-ou-site` La présentation est-elle une page de l'instance (l'accueil des
+  visiteurs, enrichi) ou une partie du site séparé de §30.3, qui n'expose pas l'instance ?
+- ⏳ `decision:vitrine-ouvrir-une-app` « Ouvrir » une app depuis sa card : son onglet Direct (il faut un
+  compte), ou l'app PUBLIÉE à sa propre adresse (`WAMA_VOLETS §3-ter`, dont la route n'est pas construite) ?
+  L'accès suit de toute façon les niveaux de partage, sans règle propre à la page.
+- **Les vidéos** : *« un prompt détaillé cas d'usage pour chaque app et l'aperçu de ce qu'il se passe
+  automatiquement dans l'app lorsqu'on envoie une requête à l'assistant […], les gestes sur la file
+  d'attente, la during preview sur la card puis passage à la page d'édition »*, filmées *« directement avec
+  Playwright dans le navigateur et montage vidéo dans l'Editor »*. *Mesuré :* le skill `video-gestes` filme
+  déjà les scénarios nocturnes et les monte par script (`record_gestures.py`, `edit_video.py`) ; il
+  manque la requête à l'assistant, le cas d'usage DÉCLARÉ par app et le montage dans l'Editor. Rejouées
+  par la même route, elles se refont quand l'interface change.
+- **À ne pas confondre** avec les vidéos qui ENSEIGNENT (§32.2, vision §6.4).
+
 ## 31. EXPLOITER et DÉVELOPPER WAMA depuis WAMA — idées consignées, rien de décidé (ouvert le 2026-11-12, Fabien) 💡
 
 > Consignation de VISION, volontairement peu précisée (« très exploratoire pour le moment »). Rien
@@ -11375,6 +11399,9 @@ Les questions posées, telles quelles :
   s'y retrouve plus. *Mesuré :* « Mon atelier » compte trois pages (Skills, Prononciations, Fonctions) ;
   le reste de ce qui se personnalise est ailleurs (« Mon profil », « Briques UI », dispositions de
   page — `reset_page_layout` —, thèmes `UserTheme`, pipelines du Studio `StudioPipeline`).
+- **Une porte d'ENTRÉE vers ces mêmes réglages : l'accueil d'un nouvel utilisateur** (Fabien, 2026-12-26) —
+  un moment, la première connexion, et non une seconde page : il lit les mêmes déclarations que la page
+  ci-dessus. Détail : `PROFILES_PERMISSIONS §1.12`, « Intention — l'accueil d'un nouvel utilisateur ».
 - **La cartographie COMPLÈTE**, actuelle et à venir — Studio (pipelines réorganisés par chacun) et la
   future application de création d'interfaces par assemblage de briques UI (`WAMA_VOLETS §3-ter`)
   compris —, pour vérifier que tout ce qui touche à la personnalisation suit le même fonctionnement
@@ -11398,7 +11425,8 @@ formats et qualités.
   partition composées par l'utilisateur ; domicile (Composer ou autre app) à décider. Demande à la
   brique partition un **défilement continu sur une ligne**, et au mixeur la **gestion du MIDI**
   (volume par piste) — consignés aussi au chantier des pistes (`PROSPECTION_PIPELINE`, bloc du
-  2026-11-19).
+  2026-11-19). *Ce point porte les vidéos qui ENSEIGNENT (Teacher) ; celles qui présentent WAMA : §30.5
+  (Fabien, 2026-12-26).*
 - **32.3 Instruments 3D jouables, méta-instrument virtuel** ⏳ → vision §6.5 : instruments virtuels
   qui montrent le jeu (contrôleur MIDI ou corporel), contrôle par le corps, les mains, les yeux, la
   tête ; casque de réalité virtuelle ou projection. Domicile à décider.
