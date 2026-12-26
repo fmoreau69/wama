@@ -1359,6 +1359,13 @@
     return (v && typeof v === 'object') ? JSON.stringify(v) : v;
   }
 
+  /** Le texte qui tient `v` sur un menu : une LISTE de valeurs par son option cachée, créée ici. */
+  function choiceText(el, v) {
+    if (!_isSeveral(el)) return fieldText(v);
+    _ensureSeveralOption(el, severalText(v));
+    return severalText(v) || fieldText(v);
+  }
+
   function _listValue(v) {
     if (typeof v === 'string') { try { v = JSON.parse(v || '[]'); } catch (e) { v = [v]; } }
     return Array.isArray(v) ? v.map(String) : [];
@@ -2462,9 +2469,9 @@
   }
 
   // ── LES LISTES D'UN VOLET SONT-ELLES LÀ ? (2026-12-26) ─────────────────────────────────────────
-  // Une valeur posée sur un menu dont la liste n'est pas arrivée ne prend pas : une card ouverte au
-  // chargement (journal, calendrier) montrait « auto » au lieu de son modèle, et le premier réglage
-  // touché l'aurait enregistré. Le pendant de `WamaQueue.afterWhole` : `gesture` est rejoué quand
+  // Une valeur posée sur un menu dont la liste n'est pas arrivée ne prend pas : une card ouverte dès
+  // l'arrivée sur la page de son app (depuis le journal, le calendrier) montrait « auto » au lieu de son
+  // modèle, et le premier réglage touché l'aurait enregistré. Le pendant de `WamaQueue.afterWhole` : `gesture` est rejoué quand
   // les listes de `root` sont là ; faux quand elles y sont déjà — l'appelant continue, sans détour.
   const _filling = new Set();        // champs dont la liste est demandée
   const _afterFill = [];             // gestes en attente : {root, gesture}
@@ -4251,12 +4258,7 @@
         _showSwitch(el, on || holdsBoth(v));                           // imposé : la valeur gardée
       }
       else if (el.type === 'radio') el.checked = (String(el.value) === String(v));
-      else if (_isSeveral(el)) {
-        // Une liste se tient par son option cachée ; une valeur seule la retire.
-        _ensureSeveralOption(el, severalText(v));
-        el.value = severalText(v) || fieldText(v);
-      }
-      else el.value = fieldText(v);
+      else el.value = choiceText(el, v);
     });
     // Re-sync l'affichage des sliders (range) : un set programmatique ne déclenche pas l'oninput.
     container.querySelectorAll('.wama-range').forEach(function (r) {
@@ -4725,8 +4727,8 @@
                         registerRenderer: registerRenderer,
                         // Un `change` est-il une DÉCISION de l'utilisateur (geste, choix dans
                         // la médiathèque) ou un remplissage du moteur ? Pour qui enregistre.
-                        isGesture: isGesture,
-                        fieldText: fieldText,
+                        isGesture: isGesture, gestureEvent: gestureEvent,
+                        fieldText: fieldText, choiceText: choiceText,
                         choiceRank: choiceRank,
                         // Sources d'options adossées à une donnée de page (cf. PAGE_OPTION_SOURCES) —
                         // exposé pour qu'un optionsResolver (d'app ou GÉNÉRÉ) délègue au registre

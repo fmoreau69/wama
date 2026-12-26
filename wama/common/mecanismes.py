@@ -3692,7 +3692,8 @@ MECHANISMS = (
               "clonées (cloneActions) + PARAMÈTRES reflétés (initFromSchema : panel "
               "read/apply dérivés du schéma, cardSettings via card_gear) ; son aperçu (rendu, "
               "faces, visionneuse) vient de la brique `preview` (`media-preview.js`, 2026-10-13 — "
-              "il l'hébergeait, et recopiait la bascule des faces)",
+              "il l'hébergeait, et recopiait la bascule des faces). Depuis le 2026-12-26 les réglages "
+              "seuls attendent les listes du volet (`WamaParams.afterOptions`), inertes jusque-là",
               'wama/common/static/common/js/wama-inspector.js', 'docs/construction/ui/WAMA_VOLETS.md',
               annexes=('wama/common/templates/common/_inspector_actions.html',),
               symbol='WamaInspector',

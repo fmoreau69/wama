@@ -20,6 +20,7 @@ SERVED = Path(settings.BASE_DIR) / 'staticfiles/common/js'
 FAKE_DOM = """
 var window = this; var listeners = [];
 function Event(type) { this.type = type; }
+window.WamaParams = {gestureEvent: function (t) { var e = new Event(t); e.wamaGesture = true; return e; }};
 function CustomEvent(type) { this.type = type; }
 function option(value, label) {
   return { value: value, textContent: label || value, dataset: {}, disabled: false, title: '' };

@@ -214,9 +214,7 @@
           // La bascule SUIT un geste (une entrée fournie a exclu le modèle) : elle se marque comme
           // telle (`WamaParams.isGesture`, 2026-10-21) — le Studio n'enregistre que les gestes, et
           // sans ce marquage son volet montrait le modèle basculé quand le nœud gardait l'exclu.
-          const changed = new Event('change', { bubbles: true });
-          changed.wamaGesture = true;
-          select.dispatchEvent(changed);
+          select.dispatchEvent(global.WamaParams.gestureEvent('change'));
         }
       }
       // Direction MODÈLE→ENTRÉES : mettre en évidence les slots attendus.

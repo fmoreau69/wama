@@ -12,7 +12,10 @@ CE QU'IL MESURE, sans connaître aucun schéma : les champs GÉNÉRÉS du volet 
   1. relevé du volet avant toute sélection (réglages de file) ;
   2. sélection d'une card : chaque champ qui a son pendant dans le ⚙ de la card (lecteur commun
      `WamaInspector.gearValues`) en montre la valeur ;
-  3. désélection par le ✕ : le volet revient à son relevé.
+  3. désélection par le ✕ : le volet revient à son relevé ;
+  4. la même card choisie AVANT que les listes de modèles arrivent (page rechargée, leur réponse
+     retenue — 2026-12-26) : elle est choisie aussitôt, les réglages du volet attendent, inertes,
+     puis montrent les siens ; le ✕ rend le relevé.
 ⚠ Il ne MODIFIE aucun réglage : changer un champ du volet écrirait les préférences du compte de
 test chez les apps qui enregistrent au geste. La card témoin porte donc les réglages de file —
 la mesure dit qu'une valeur est APPLIQUÉE et RENDUE, pas qu'elle diffère. Le cas « card ≠ file »
@@ -108,8 +111,72 @@ def _same(shown, expected) -> bool:
         return False
 
 
-def check_app_panel_reflect(app: str, url_path: str):
-    """Card sélectionnée → ses réglages au volet ; ✕ → les réglages de file. (ok, détail)."""
+#: Clique la card `id`, son lot déplié ; faux si elle n'est pas là (ou pas encore chargée).
+JS_CLICK_CARD = """(id) => {
+    const card = document.querySelector('.wama-card[data-id="' + id + '"]:not(.is-batch):not(.wama-card-shell)');
+    if (!card) return false;
+    const fold = card.closest('.batch-group .collapse');
+    if (fold) fold.classList.add('show');
+    card.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+    return true;
+}"""
+
+JS_CHOSEN = """(id) => { const c = document.querySelector('.inspector-selected');
+                       return !!(c && c.dataset.id === id); }"""
+#: Un menu du volet attend-il encore sa liste ? (`_wpSole` se pose à chaque remplissage)
+JS_LISTS_AWAITED = """() => Array.from(document.querySelectorAll('#wama-right-panel select'))
+    .some(s => s._wpOptionsBound && s._wpSole === undefined)"""
+JS_INERT = "() => !!document.querySelector('#wama-right-panel [inert]')"
+
+
+def _early_selection(page, url, card_id, gear, before):
+    """(faute, mesuré) — la card choisie pendant que les listes de modèles arrivent. `mesuré` : faux si
+    la page n'en demande aucune."""
+    from django.urls import reverse
+    options = reverse('model_manager:api_model_options')
+    held, freed = [], []
+
+    def asked(address):
+        return address.split('?')[0].endswith(options)
+
+    page.route(asked, lambda route: route.continue_() if freed else held.append(route))
+    try:
+        page.goto(url, wait_until='load', timeout=PAGE_TIMEOUT_MS)
+        for _ in range(40):
+            if held and _evaluate(page, JS_CLICK_CARD, card_id):
+                break
+            page.wait_for_timeout(250)
+        if not held:
+            return '', False
+        page.wait_for_timeout(300)
+        if not _evaluate(page, JS_CHOSEN, card_id):
+            return f"card #{card_id} cliquée avant ses listes : elle n'est pas choisie aussitôt", True
+        awaited, inert = _evaluate(page, JS_LISTS_AWAITED), _evaluate(page, JS_INERT)
+    finally:
+        freed.append(True)             # relâchées AVANT `unroute`, qui les relâcherait lui-même (« already handled »)
+        for route in held:
+            route.continue_()
+        page.unroute(asked)
+    if not awaited:                    # les menus attendus ne sont pas ceux du volet (dépôt, assistant)
+        return '', False
+    if not inert:
+        return f"card #{card_id} choisie avant ses listes : le volet se laisse modifier sans montrer ses réglages", True
+    page.wait_for_function(f"() => !({JS_INERT})()", timeout=PAGE_TIMEOUT_MS)
+    page.wait_for_timeout(1500)
+    shown = _evaluate(page, JS_PANEL)
+    wrong = {k: (shown.get(k), v) for k, v in gear.items() if not _same(shown.get(k), v)}
+    if wrong:
+        return f"card #{card_id} choisie avant ses listes : {wrong} (affiché, réglage de la card)", True
+    page.keyboard.press('Escape')
+    page.wait_for_timeout(1200)
+    after = _evaluate(page, JS_PANEL)
+    drift = {k: (after.get(k), v) for k, v in before.items() if not _same(after.get(k), v)}
+    return (f"refermée : {drift} (affiché, réglages de file)" if drift else ''), True
+
+
+def check_app_panel_reflect(app: str, url_path: str, page_hook=None):
+    """Card sélectionnée → ses réglages au volet ; ✕ → les réglages de file ; puis la même card choisie
+    avant l'arrivée des listes. (ok, détail). `page_hook(page)` : contre-épreuve, dans ce navigateur."""
     from playwright.sync_api import sync_playwright
 
     from wama.common.services.nightly_tests import SkipScenario
@@ -126,6 +193,8 @@ def check_app_panel_reflect(app: str, url_path: str):
                 context = browser.new_context(viewport={'width': 1600, 'height': 1000})
                 context.add_cookies(_cookie(token))
                 page = context.new_page()
+                if page_hook:
+                    page_hook(page)
                 js_errors = []
                 page.on('pageerror', lambda e: js_errors.append(str(e)[:160]))
                 resp = page.goto(url, wait_until='networkidle', timeout=PAGE_TIMEOUT_MS)
@@ -176,11 +245,15 @@ def check_app_panel_reflect(app: str, url_path: str):
                 drifted = _evaluate(page, JS_COMPACT_DRIFT)
                 if drifted:
                     return False, f"✕ : {' | '.join(drifted)}"
+                fault, measured = _early_selection(page, url, selection['id'], gear, before)
+                if fault:
+                    return False, fault
                 if js_errors:
                     return False, f"volet juste mais JS en erreur : {' | '.join(js_errors)}"
                 detail = (f"card #{selection['id']} : {len(gear)}/{len(before)} champ(s) du volet "
                           f"reflètent son ⚙, puis ✕ → réglages de file retrouvés"
-                          + ('' if mode == 'clic réel' else f" [{mode}]"))
+                          + ('' if mode == 'clic réel' else f" [{mode}]")
+                          + (' ; de même choisie avant ses listes' if measured else ''))
             except SkipScenario:
                 raise
             except Exception as exc:

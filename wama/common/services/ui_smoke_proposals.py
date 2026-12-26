@@ -19,6 +19,7 @@ une décision ce soir-là. Le niveau administrateur est PRÊTÉ au compte de tes
 (`ui_smoke_accounts._admin_session`).
 """
 import json
+import re
 
 from .ui_smoke import BASE_URL, _drop_new_sessions, _exiger_la_page, _session_keys
 from .ui_smoke_accounts import PAGE_TIMEOUT_MS, _admin_session
@@ -325,10 +326,11 @@ def check_absent_model_reload(neutralize=False):
         except Timeout:
             return faults.append(f"{words} : le choix est perdu "
                                  f"({page.evaluate(JS_PICK_STATE, menu)['value']})")
-        page.wait_for_timeout(700)                 # l'enregistrement du volet part à 250 ms
-        if not saved or ABSENT_KEY not in saved[-1]:
-            return faults.append(f"{words} : choisi, mais pas enregistré ({len(saved)} envois)")
-        steps.append(words)
+        for _ in range(40):                        # le volet enregistre 250 ms après, plus sur une page qui charge
+            if saved and ABSENT_KEY in saved[-1]:
+                return steps.append(words)
+            page.wait_for_timeout(250)
+        faults.append(f"{words} : choisi, mais pas enregistré ({len(saved)} envois)")
 
     try:
         with sync_playwright() as p:
@@ -379,14 +381,16 @@ def check_absent_model_reload(neutralize=False):
                 page.wait_for_function("() => document.getElementById('modelSelect').value === 'imager:probe'",
                                        timeout=15000)
                 install_from('modelSelect')
-                _finish_install(state)              # finie pendant que la page se recharge
+                # Finie pendant que la page se recharge : dès que la neuve est engagée. Avant, l'ancienne,
+                # encore vivante si le serveur tarde, lirait la fin et poserait le modèle elle-même.
+                page.once('framenavigated', lambda _: _finish_install(state))
                 page.reload(wait_until='domcontentloaded', timeout=PAGE_TIMEOUT_MS)
                 chosen('modelSelect', "card rechargée, installation finie entre-temps : elle se rouvre, "
                                       "son modèle est posé")
-                shown = page.evaluate("() => WamaInspector.shown()")
+                shown = page.evaluate("() => WamaInspector.shown(document.getElementById('modelSelect'))")
                 if not shown.endswith(f':item:{card.pk}'):
                     faults.append(f"la card n'est pas rouverte ({shown!r})")
-                elif saved and 'wama-probe' not in ''.join(saved) and '17' not in saved[-1]:
+                elif saved and not re.search(r'name="duration"\s+17\b', saved[-1]):
                     faults.append("la card a perdu ses autres réglages à l'enregistrement")
                 page.keyboard.press('Escape')
                 page.wait_for_timeout(500)

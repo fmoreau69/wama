@@ -1912,7 +1912,8 @@ def api_prospect_install(request):
         if not res.get('ok'):
             if res.get('reason') == 'insufficient_storage':
                 return JsonResponse(res['blocked'], status=507)   # 507 Insufficient Storage
-            return JsonResponse({'success': False, 'error': res.get('error', 'échec')},
+            return JsonResponse({'success': False, 'error': res.get('error', 'échec'),
+                                 'reason': res.get('reason', '')},
                                 status=CODES.get(res.get('reason'), 500))
         if res.get('restored'):
             # Ses poids étaient là : il est seulement rendu aux choix (`AIModel.is_restorable`).

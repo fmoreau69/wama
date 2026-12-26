@@ -506,6 +506,18 @@ class SoleMeansTest(SimpleTestCase):
                       "modelSelect.dispatchEvent(new Event('change'));")
         self.assertEqual([False, None, False, 'app:b'], self._shown())
 
+    def test_the_text_that_holds_a_value_makes_the_option_of_a_list(self):
+        """`choiceText`, read by the ⚙ (`apply`) and by the panel: a menu of several models holds a LIST by a
+        hidden option, made for the occasion ; another menu takes the value as it is."""
+        text = self.ctx.eval("""
+            var added = [], severalMenu = {hasAttribute: function (n) { return n === 'data-several'; },
+              getAttribute: function () { return '1'; }, options: [], querySelectorAll: function () { return []; },
+              appendChild: function (o) { added.push(o.value); }};
+            JSON.stringify([WamaParams.choiceText(severalMenu, '["a", "b"]'), added,
+                            WamaParams.choiceText(severalMenu, 'auto'), added.length,
+                            WamaParams.choiceText(modelSelect, 'auto')])""")
+        self.assertEqual(['["a","b"]', ['["a","b"]'], 'auto', 1, 'auto'], json.loads(text))
+
     def test_a_refreshed_forecast_that_leaves_the_means_brings_the_menu_back(self):
         """Écart 2 : « auto » ne mène au moyen que si la prévision le désigne (`held`). Le curseur
         bouge, la prévision revient ailleurs : la phrase part, l'« auto » se lit « auto »."""

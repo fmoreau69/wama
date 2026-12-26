@@ -452,18 +452,20 @@
   function _cederLaMain(courante) {
     _coexistantes.forEach(function (autre) {
       if (autre === courante) return;
-      autre.cancelWait();
       var s = autre.state();
       if (s.itemId !== null || s.batchId !== null) autre.deselect();
     });
   }
 
-  // CE QUE LE VOLET MONTRE, en un mot (`''` : rien d'inspecté, les réglages du compte) — ce que retient
-  // une brique dont la suite arrive plus tard, et ce que `show` remet après un rechargement
-  // (`wama-model-install.js`, un choix de modèle qui attend son installation, 2026-12-26).
-  function shown() {
-    var at = '';
+  // CE QUE MONTRE LE VOLET où se trouve `field`, en un mot (`''` : rien d'inspecté, les réglages du
+  // compte ; `null` : ce champ n'est au volet d'aucun inspecteur) — ce que retient une brique dont la
+  // suite arrive plus tard, et ce que `show` remet après un rechargement (`wama-model-install.js`, un
+  // choix de modèle qui attend son installation, 2026-12-26).
+  function shown(field) {
+    var at = null;
     _coexistantes.forEach(function (one, i) {
+      if (!one.holds(field)) return;
+      if (at === null) at = '';
       var s = one.state();
       if (s.itemId !== null) at = i + ':item:' + s.itemId;
       else if (s.batchId !== null) at = i + ':batch:' + s.batchId;
@@ -472,8 +474,7 @@
   }
   function show(what) {
     var parts = String(what || '').split(':'), one = _coexistantes[parts[0]], id = parts.slice(2).join(':');
-    if (!one || !id) return;
-    if (parts[1] === 'batch') one.selectBatch(id); else one.selectItem(id);
+    if (one && id) one.show(parts[1], id);
   }
 
   function init(cfg) {
@@ -576,10 +577,43 @@
       if (b) { b.classList.add('d-none'); b.classList.remove('d-flex'); }
     }
 
-    function snapshotDefaults() {
-      // Mémorise les valeurs par défaut UNE fois (à la 1re sélection), pour les restaurer ensuite.
-      if (itemId === null && batchId === null && panel.read) defaults = panel.read();
+    // LES RÉGLAGES D'UNE SÉLECTION attendent les LISTES du volet (`WamaParams.afterOptions`, 2026-12-26) :
+    // avant elles, le modèle de la card ne prend pas et les réglages du compte se liraient vides. Eux
+    // seuls : la card est choisie aussitôt (surlignage, aperçu, détail, actions). Pendant l'attente le
+    // volet montre encore les réglages d'avant : il est INERTE (`panel.hold`), rien ne s'y change ni ne
+    // s'enregistre. Le dernier geste l'emporte.
+    let turn = 0, waiting = false;
+    let ofAccount = true;                    // le volet montre les réglages du compte
+    function hold(on) {
+      if (on === waiting) return;
+      waiting = on;
+      if (panel.hold) panel.hold(on);
     }
+    function settings(gesture) {
+      const mine = ++turn;
+      const play = function () { if (mine === turn) { hold(false); gesture(); } };
+      const held = !!(panel.after && panel.after(play));
+      hold(held);
+      if (!held) play();
+    }
+    /** Avant de poser ceux d'une card ou d'un lot : ceux du compte sont retenus, pour y revenir. */
+    function leaveAccount() {
+      if (ofAccount && panel.read) defaults = panel.read();
+      ofAccount = false;
+      if (panel.releaseHolds) panel.releaseHolds();
+    }
+    /** Plus rien d'inspecté (ou plusieurs à la fois) : le volet rend les réglages du compte. */
+    function backToAccount() {
+      const rest = function () {
+        if (panel.releaseHolds) panel.releaseHolds();
+        if (panel.idle) panel.idle(null);
+        if (!ofAccount && defaults && panel.apply) panel.apply(defaults);
+        ofAccount = true;
+      };
+      if (ofAccount) { turn++; hold(false); rest(); } else settings(rest);
+    }
+    /** Un réglage qui vient de changer s'enregistre là où il a été fait, avant que le volet change. */
+    function flush() { if (cfg.flush) cfg.flush(); }
 
     function fillActions(renderFn, arg) {
       const host = $(ids.actions);
@@ -859,6 +893,7 @@
     function showMultiInfo(cards) {
       setMediaSection(false);
       if (!infoHost) return;
+      flush();
       itemId = null; batchId = null;
       clearHighlight();
       // ⚠ Le volet RÉGLAGES doit lâcher les valeurs du dernier élément inspecté. Sans ça il
@@ -866,8 +901,7 @@
       // interrupteurs d'UNE card pendant que N sont sélectionnées — un volet qui ment sur ce
       // qu'il édite, et dont un Enregistrer aurait écrit on ne sait où. Vu à la capture du
       // smoke, pas au code.
-      if (panel.idle) panel.idle(null);
-      if (defaults && panel.apply) panel.apply(defaults);
+      backToAccount();
       var n = cards.length;
       var dansLot = cards.filter(function (c) { return !!c.closest('.batch-group'); }).length;
       var q = cards[0] && cards[0].closest('[data-wama-dnd]');
@@ -975,21 +1009,6 @@
       });
     }
 
-    // Les LISTES du volet d'abord (`WamaParams.afterOptions`, 2026-12-26) : avant elles, le modèle de la
-    // card ne prend pas, et les réglages du compte se retiendraient vides (`snapshotDefaults`). La card
-    // est surlignée aussitôt ; un geste plus récent l'emporte (autre card, désélection).
-    let turn = 0;
-    function afterLists(el, gesture) {
-      const mine = ++turn;
-      if (!panel.after || !panel.after(function () { if (mine === turn) gesture(); })) return false;
-      clearHighlight(); el.classList.add(HL);
-      return true;
-    }
-    function cancelWait() {
-      turn++;
-      if (itemId === null && batchId === null) clearHighlight();
-    }
-
     // `el` : la card VISÉE, quand l'appelant la tient (clic, flèches, visionneuse). Le journal et le
     // calendrier mêlent les éléments de dix apps : deux cards y portent le même `data-id` (le n° 5
     // du transcriber et celui de l'imager), et la recherche par numéro prenait la première
@@ -999,17 +1018,20 @@
       if (!card) return;
       // Pas encore chargée (`wama-queue.js`, chargement progressif) : ses réglages se liraient vides.
       if (global.WamaQueue && WamaQueue.afterWhole && WamaQueue.afterWhole(card, function () { selectItem(id); })) return;
-      if (afterLists(card, function () { selectItem(id, card.isConnected ? card : null); })) return;
+      flush();
       // APRÈS le garde : une sélection qui échoue ne doit pas défaire celle d'à côté.
       _cederLaMain(api);
-      snapshotDefaults();
-      if (panel.releaseHolds) panel.releaseHolds();
       itemId = id; batchId = null;
       clearHighlight(); card.classList.add(HL);
-      if (panel.idle) panel.idle(card);
-      if (panel.apply && cfg.cardSettings) panel.apply(cfg.cardSettings(card));
-      // Une FILLE d'un lot : « faire de ses réglages la référence du lot », à côté de ses réglages.
-      if (panel.align) panel.align(card.closest ? card.closest(BATCH_SEL) : null, card);
+      settings(function () {
+        leaveAccount();
+        // Rendue à neuf pendant l'attente (son résultat arrivé) : ses réglages se lisent sur la neuve.
+        const now = (card.isConnected === false && qc.querySelector(CARD_SEL + '[data-id="' + id + '"]')) || card;
+        if (panel.idle) panel.idle(now);
+        if (panel.apply && cfg.cardSettings) panel.apply(cfg.cardSettings(now));
+        // Une FILLE d'un lot : « faire de ses réglages la référence du lot », à côté de ses réglages.
+        if (panel.align) panel.align(now.closest ? now.closest(BATCH_SEL) : null, now);
+      });
       fillActions(cfg.renderItemActions, card);
       fillPreview(card, 'Aperçu');
       setMediaSection(true);
@@ -1023,20 +1045,21 @@
       if (!group) return;
       // Le volet d'un lot compare les réglages de ses filles : il les lui faut toutes.
       if (global.WamaQueue && WamaQueue.afterWhole && WamaQueue.afterWhole(group, function () { selectBatch(bid); })) return;
-      if (afterLists(group, function () { selectBatch(bid); })) return;
+      flush();
       _cederLaMain(api);                       // cf. selectItem
-      snapshotDefaults();
       batchId = bid; itemId = null;
       clearHighlight(); group.classList.add(HL);
-      if (panel.releaseHolds) panel.releaseHolds();
-      if (panel.idle) panel.idle(null);
-      const first = group.querySelector(CARD_SEL);   // réglages = ceux du 1er item
-      if (first && panel.apply && cfg.cardSettings) panel.apply(cfg.cardSettings(first));
-      // Le volet montre le 1er élément, mais il parle pour le LOT : ce que les filles ne partagent
-      // pas n'est pas posté tant qu'on n'y touche pas (toucher un curseur reposte tout le volet).
-      if (panel.holdDivergences) panel.holdDivergences(group);
-      // Les valeurs PROPRES des filles sous chaque ligne, et « réaligner » (2026-11-05).
-      if (panel.align) panel.align(group, null);
+      settings(function () {
+        leaveAccount();
+        if (panel.idle) panel.idle(null);
+        const first = group.querySelector(CARD_SEL);   // réglages = ceux du 1er item
+        if (first && panel.apply && cfg.cardSettings) panel.apply(cfg.cardSettings(first));
+        // Le volet montre le 1er élément, mais il parle pour le LOT : ce que les filles ne partagent
+        // pas n'est pas posté tant qu'on n'y touche pas (toucher un curseur reposte tout le volet).
+        if (panel.holdDivergences) panel.holdDivergences(group);
+        // Les valeurs PROPRES des filles sous chaque ligne, et « réaligner » (2026-11-05).
+        if (panel.align) panel.align(group, null);
+      });
       fillActions(cfg.renderBatchActions, bid);
       showBatchInfo(bid, group);
       toggleSections(true);
@@ -1044,11 +1067,10 @@
     }
 
     function deselect() {
+      flush();
       itemId = null; batchId = null;
-      cancelWait();
-      if (panel.releaseHolds) panel.releaseHolds();
-      if (panel.idle) panel.idle(null);
-      if (defaults && panel.apply) panel.apply(defaults);
+      clearHighlight();
+      backToAccount();
       const host = $(ids.actions);
       if (host) host.innerHTML = '';
       toggleSections(false);
@@ -1064,6 +1086,7 @@
     }
 
     function save() {
+      if (waiting) return;           // le volet ne montre pas encore les réglages de la sélection
       if (batchId) { if (cfg.saveBatch) cfg.saveBatch(batchId); return; }
       if (itemId)  { if (cfg.saveItem)  cfg.saveItem(itemId);  return; }
       if (cfg.saveGlobal) cfg.saveGlobal();
@@ -1237,7 +1260,13 @@
       deselect: deselect,
       save: save,
       state: function () { return { itemId: itemId, batchId: batchId }; },
-      cancelWait: cancelWait,
+      holds: function (field) { return !!(field && panel.contains && panel.contains(field)); },
+      // Remise sous les yeux, son lot ouvert s'il est replié — comme les flèches (`moveSelection`).
+      show: function (kind, id) {
+        if (kind === 'batch') selectBatch(id); else selectItem(id);
+        const at = qc.querySelector('.' + HL);
+        if (at) _reveal(at.matches(BATCH_SEL) ? (at.querySelector('.is-batch') || at) : at);
+      },
     };
     _coexistantes.push(api);
     return api;
@@ -1277,10 +1306,20 @@
     }
     // Panel read/apply ROBUSTE (id OU name OU radios OU checkbox) — marche que les champs soient
     // rendus par WamaParams (id=dom_id) ou des champs maison (compose). Surchargable via cfg.panel.
-    // Une valeur qui n'a pas pris attend sa liste (`apply`) — sauf si une autre card, ou l'utilisateur,
-    // a parlé entre-temps.
+    // Une valeur qui n'a pas pris attend sa liste (`apply`) — sauf si une autre card a parlé
+    // entre-temps, ou l'utilisateur SUR CE CHAMP.
     let applied = 0;
-    if (ph && ph.addEventListener) ph.addEventListener('change', function (e) { if (e.isTrusted) applied++; });
+    const answered = new Map();              // champ → la pose à laquelle un geste a répondu
+    if (ph && ph.addEventListener) ph.addEventListener('change', function (e) {
+      if (WP && WP.isGesture ? WP.isGesture(e) : e.isTrusted) answered.set(e.target, applied);
+    });
+    /** Pose `val` sur un menu ; faux, sans rien changer, si sa liste ne la propose pas. */
+    function choose(el, val) {
+      const text = String(WP && WP.choiceText ? WP.choiceText(el, val) : val);
+      if (!Array.prototype.some.call(el.options, function (o) { return o.value === text; })) return false;
+      el.value = text;
+      return true;
+    }
     const panel = cfg.panel || {
       read: function () {
         const out = {};
@@ -1352,6 +1391,7 @@
           }
           const el = fieldEl(key);
           if (!el) return;
+          let took = true;
           const val = (WP && WP.fieldText) ? WP.fieldText(vals[p.name]) : vals[p.name];
           if (el.type === 'checkbox') {
             // val vient d'un data-* (string) → "false"/"0" doivent décocher (!!"false" valait true).
@@ -1366,9 +1406,11 @@
             const emptyIdx = Array.prototype.findIndex.call(el.options, function (o) { return o.value === ''; });
             if (emptyIdx >= 0) el.selectedIndex = emptyIdx;
             else if (el.selectedIndex < 0 && el.options.length) el.selectedIndex = 0;
+          } else if (el.tagName === 'SELECT') {
+            took = choose(el, val);
+            if (!took && el.options.length) el.selectedIndex = 0;
           } else {
             el.value = val;
-            if (el.tagName === 'SELECT' && el.selectedIndex < 0 && el.options.length) el.selectedIndex = 0;
           }
           // 'input' (sliders/affichages de valeur qui écoutent input) ET 'change' (WamaModelCaps, etc.).
           el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1376,11 +1418,10 @@
           // Select à options ASYNC (ex. voix filtrées par WamaModelCaps après le change du modèle) :
           // si la valeur n'a pas pris (option pas encore présente), re-essai au tick suivant — ou quand
           // la liste arrive (un mode qui change la redemande).
-          if (el.tagName === 'SELECT' && val != null && val !== '' && String(el.value) !== String(val)) {
+          if (!took) {
             const retry = function () {
-              if (mine !== applied) return;
-              el.value = val;
-              if (String(el.value) === String(val)) el.dispatchEvent(new Event('change', { bubbles: true }));
+              if (mine !== applied || answered.get(el) === mine) return;
+              if (choose(el, val)) el.dispatchEvent(new Event('change', { bubbles: true }));
             };
             setTimeout(function () { if (!panel.after || !panel.after(retry)) retry(); }, 200);
           }
@@ -1391,6 +1432,10 @@
     if (!panel.after && WP && WP.afterOptions && ph) {
       panel.after = function (gesture) { return WP.afterOptions(ph, gesture); };
     }
+    if (!panel.hold && ph) {
+      panel.hold = function (on) { ph.inert = on; ph.classList.toggle('opacity-50', on); };
+    }
+    if (!panel.contains && ph) panel.contains = function (field) { return ph.contains(field); };
 
     const cardSettings = cfg.cardSettings || function (card) { return gearValues(card, names); };
 
@@ -1498,9 +1543,13 @@
         });
     };
 
+    let timer = null;                        // un réglage changé, pas encore enregistré (`autoSave`)
+    function saveNow() { clearTimeout(timer); timer = null; api.save(); }
+    function saveSoon() { clearTimeout(timer); timer = setTimeout(saveNow, 250); }
     const api = init(Object.assign({}, cfg, { panel: panel, cardSettings: cardSettings,
                                               saveGlobal: saveGlobal, saveItem: saveItem,
-                                              saveBatch: saveBatch }));
+                                              saveBatch: saveBatch,
+                                              flush: function () { if (timer !== null) saveNow(); } }));
 
     // `autoSave` : un réglage changé au volet s'enregistre là où il doit (élément, lot ou
     // préférences — `save()` route). Seuls les gestes RÉELS comptent (`isTrusted`) : l'inspecteur
@@ -1513,20 +1562,12 @@
     // sur le reader, le curseur bougeait et rien ne partait. Huit apps (et leurs jumelles)
     // montraient un volet modifiable qui n'enregistrait rien. `autoSave: false` s'en dispense.
     if (cfg.autoSave !== false && ph) {
-      let timer = null;
-      const onEdit = function (e) {
-        if (!e.isTrusted) return;
-        clearTimeout(timer);
-        timer = setTimeout(function () { api.save(); }, 250);
-      };
+      const onEdit = function (e) { if (e.isTrusted) saveSoon(); };
       ph.addEventListener('input', onEdit);
       ph.addEventListener('change', onEdit);
       // Un widget qui traduit un geste en valeur (switch de mode `WamaModes`) le dit par
       // `wama:user-edit` : son `change` est émis par code, donc non « trusted ».
-      ph.addEventListener('wama:user-edit', function () {
-        clearTimeout(timer);
-        timer = setTimeout(function () { api.save(); }, 250);
-      });
+      ph.addEventListener('wama:user-edit', saveSoon);
     }
     // Le lecteur et l'applicateur DÉRIVÉS du schéma, exposés (2026-09-26) : l'app en a besoin
     // hors inspection — au dépôt, pour ses défauts utilisateur, pour « ↺ Par défaut ». Sans

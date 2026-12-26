@@ -178,6 +178,10 @@
     hooks.busy('Installation…');
     return clock().then(function () { return post(body); }).then(function (res) {
       if (res.data.success) return started(res.data);
+      // Installé d'ailleurs depuis que la page est ouverte (autre onglet, tâche, collègue) : il est là.
+      if (res.data.reason === 'already_downloaded') {
+        return started({ restored: true, note: 'Ce modèle vient d\'être installé : il est prêt.' });
+      }
       hooks.idle();
       if (res.status !== 507 || !res.data.force_possible) {
         global.alert('Échec : ' + (res.data.error || 'inconnu'));
@@ -373,17 +377,14 @@
     } else {
       sel.value = value;
     }
-    var changed = new Event('change', { bubbles: true });
-    changed.wamaGesture = true;
-    target.dispatchEvent(changed);
+    target.dispatchEvent(global.WamaParams.gestureEvent('change'));
     sel.dispatchEvent(new CustomEvent('wama:user-edit', { bubbles: true }));
     return true;
   }
 
-  // Ce qui a bougé sur un menu depuis qu'on a posé la question. `card` : sa valeur posée par du CODE —
-  // une autre card inspectée, dont le choix en attente ne doit JAMAIS changer le modèle ; `choice` : un
-  // autre choix de l'utilisateur, qui l'emporte (sauf un menu à cases, où les choix s'ajoutent). Une
-  // liste qui se remplit n'est ni l'un ni l'autre.
+  // Ce qui a bougé sur un menu depuis qu'on a posé la question. `card` : sa valeur posée par du CODE ;
+  // `choice` : un autre choix de l'utilisateur, qui l'emporte (sauf un menu à cases, où les choix
+  // s'ajoutent). Une liste qui se remplit n'est ni l'un ni l'autre.
   var moves = new WeakMap();      // select → {card, choice}
   var before = new WeakMap();     // select → sa valeur avant le geste en cours
   var swallowed = new WeakSet();  // contrôles dont le `change` qui suit ne doit pas atteindre la page
@@ -394,11 +395,21 @@
     if (!moves.has(sel)) moves.set(sel, { card: 0, choice: 0 });
     return moves.get(sel);
   }
-  /** L'état d'un menu, à comparer plus tard. La VALEUR en fait partie : `WamaParams.apply` en pose une
-   *  sans `change` (la ⚙ de l'assistant enregistrée pendant l'installation). */
+  /** DE QUI ce menu règle le modèle : un choix en attente ne change JAMAIS celui d'une autre card. Le
+   *  volet le dit (`WamaInspector.shown`) ; un réglage de l'assistant est celui du compte, partout ;
+   *  ailleurs (la ⚙ d'une card, un nœud du Studio : le même menu sert à tous) rien ne le dit — null. */
+  function subjectOf(sel) {
+    if (sel.hasAttribute(INSTALL_FIRST_ATTR)) return '';
+    var inspector = global.WamaInspector;
+    return inspector && inspector.shown && !sel.closest('.modal') ? inspector.shown(sel) : null;
+  }
+  /** L'état d'un menu, à comparer plus tard. Sans sujet connu, toute valeur posée par du code compte
+   *  pour une autre card. La VALEUR en fait partie : `WamaParams.apply` en pose une sans `change` (la ⚙
+   *  de l'assistant enregistrée pendant l'installation). */
   function stateOf(sel, several) {
-    var m = movesOf(sel);
-    return several ? String(m.card) : (m.card + m.choice) + '|' + sel.value;
+    var m = movesOf(sel), subject = subjectOf(sel);
+    var whose = subject === null ? 'moves:' + m.card : subject;
+    return several ? whose : whose + '|' + m.choice + '|' + sel.value;
   }
 
   /** La question, puis ce qu'elle décide. `at` : l'état du menu au moment du GESTE — tout ce qui suit
@@ -420,11 +431,10 @@
     }).then(done, function (err) { done(); throw err; });
   }
 
-  /** Le choix posé si le menu est encore là, n'a pas bougé et le propose. Rend vrai s'il l'est. `at` :
-   *  l'état du menu au geste, ou — repris après un rechargement — la question « est-ce toujours lui ? ». */
+  /** Le choix posé si le menu est encore là, montre bien SES réglages (un volet inerte attend ceux de sa
+   *  card), n'a pas bougé et le propose. Rend vrai s'il l'est. `at` : l'état du menu au geste. */
   function settle(sel, value, several, at) {
-    var same = typeof at === 'function' ? at() : stateOf(sel, several) === at;
-    return sel.isConnected && same && pick(sel, value, several);
+    return sel.isConnected && !sel.closest('[inert]') && stateOf(sel, several) === at && pick(sel, value, several);
   }
   function ready(sel, value, absent, several, at) {
     if (!settle(sel, value, several, at)) {
@@ -457,13 +467,16 @@
 
   // ── LE CHOIX RETENU ───────────────────────────────────────────────────────────────────────────
   // Fabien, 2026-12-26 : recharger la page pendant l'installation perdait le choix (pas l'installation).
-  // Il est rangé dans l'ONGLET, par compte, avec ce qui permet de le reconnaître : le menu, sa page (un
-  // réglage de l'assistant vaut partout), ce que montrait le volet (`WamaInspector.shown`) et la valeur
-  // d'avant. Une page qui se charge reprend les siens : le volet remontre la card, la barre revient sous
-  // le réglage, et la fin pose le choix — même finie entre-temps (`?since=`, l'heure de la demande).
-  // La card rouverte sur une autre valeur garde la sienne : le modèle est dit prêt, jamais posé.
+  // Il est rangé dans l'ONGLET, par compte, avec ce qui permet de le reconnaître : le menu, sa page, de
+  // qui il règle le modèle (`subjectOf`) et la valeur d'avant. Une page qui se charge reprend les siens :
+  // le volet remontre la card, la barre revient sous le réglage, et la fin pose le choix — même finie
+  // entre-temps (`?since=`, l'heure de la demande). La card rouverte sur une autre valeur garde la
+  // sienne : le modèle est dit prêt, jamais posé. Un réglage de l'assistant vaut sur toute page, sous
+  // l'identifiant de chacune (volet de l'accueil, ⚙ du chat) : reconnu à son nom, il attend son menu.
   var STORE = 'wama.model-pick:' + (((document.currentScript || {}).dataset || {}).account || '');
   var resumed = [];         // les choix que CETTE page a repris
+  var kept = [];            // ceux qui y ont été faits
+  var reopened = false;     // la card d'un choix repris a déjà été rouverte
   function stored() {
     try { return JSON.parse(global.sessionStorage.getItem(STORE)) || []; } catch (e) { return []; }
   }
@@ -474,57 +487,83 @@
     entry.over = true;
     store(stored().filter(function (e) { return e.id !== entry.id; }));
   }
-  function shown() { return global.WamaInspector && global.WamaInspector.shown ? global.WamaInspector.shown() : ''; }
+  function amend(entry, change) {
+    Object.assign(entry, change);
+    store(stored().map(function (e) { return e.id === entry.id ? Object.assign(e, change) : e; }));
+  }
   function here() { return (global.location || {}).pathname || ''; }
+  /** Ce qui désigne un menu d'une page à l'autre. */
+  function addressOf(sel) {
+    return sel.hasAttribute(INSTALL_FIRST_ATTR) ? 'assistant:' + (sel.name || sel.getAttribute('data-param'))
+                                                : sel.id || '';
+  }
 
   function keep(sel, value, absent, several, at) {
-    var anywhere = sel.hasAttribute(INSTALL_FIRST_ATTR);
-    // Sans adresse sûre — un menu sans identifiant, la ⚙ d'une card (la même fenêtre sert à toutes), un
-    // menu qui a déjà bougé —, la fin se DIT après un rechargement, elle ne se pose pas.
-    var known = sel.id && stateOf(sel, several) === at && (anywhere || !sel.closest('.modal'));
+    var anywhere = sel.hasAttribute(INSTALL_FIRST_ATTR), subject = subjectOf(sel);
+    // Sans adresse sûre — un menu sans identifiant, dont on ne sait pas de qui il règle le modèle, ou qui
+    // a déjà bougé —, la fin se DIT après un rechargement, elle ne se pose pas.
+    var known = subject !== null && stateOf(sel, several) === at;
     var entry = { id: absent.key + '|' + Date.now(), key: absent.key, name: absent.name, value: value,
-                  several: several, menu: known ? sel.id : '', page: anywhere ? '' : here(),
-                  subject: anywhere ? '' : shown(), anywhere: anywhere, held: sel.value, since: since };
-    var sameMenu = function (e) { return e.menu === entry.menu && e.page === entry.page && e.subject === entry.subject; };
-    store(stored().filter(function (e) { return !(e.key === entry.key && sameMenu(e)); }).map(function (e) {
-      if (!several && sameMenu(e)) e.menu = '';      // le dernier choix d'un menu l'emporte
-      return e;
+                  several: several, menu: known ? addressOf(sel) : '', page: anywhere ? '' : here(),
+                  subject: subject || '', anywhere: anywhere, held: sel.value, since: since };
+    // Le même modèle re-choisi au même endroit : une seule attente, la dernière.
+    store(stored().filter(function (e) {
+      return !(e.key === entry.key && e.page === entry.page && e.subject === entry.subject);
     }).concat(entry));
+    kept.push(entry);
     return entry;
+  }
+
+  /** L'utilisateur vient de choisir AUTRE CHOSE dans ce menu : ce qu'on y attendait se dira prêt, il ne
+   *  se posera plus — même s'il revient ensuite au modèle d'avant. Un menu à cases ajoute ses choix. */
+  function outdate(sel) {
+    resumed.concat(kept).forEach(function (e) {
+      if (e.over || e.several || !e.menu || e.menu !== addressOf(sel) || e.subject !== subjectOf(sel)) return;
+      if (e.ended) forget(e); else amend(e, { menu: '' });
+    });
   }
 
   /** Les choix de cette page, repris au chargement : leurs installations se suivent. */
   function resume() {
     resumed = stored().filter(function (e) { return !e.page || e.page === here(); });
     resumed.forEach(function (e) {
+      if (e.ended) { settled[e.key] = { ok: true, model_key: e.key }; return; }
       asked[e.key] = true;
       if (e.since && (!since || e.since < since)) since = e.since;
     });
-    if (resumed.length) follow();
+    if (Object.keys(asked).length) follow();
   }
 
   /** Un menu vient d'être rempli, ou une card de s'y montrer : est-ce celui d'un choix repris ? */
   function rejoin(sel) {
-    resumed.forEach(function (e) {
-      if (e.over || e.bound || !e.menu || e.menu !== sel.id) return;
-      var still = function () {
-        return (e.anywhere || shown() === e.subject) && (e.several || sel.value === e.held);
-      };
-      if (e.subject && !shown() && !e.reopened) { e.reopened = true; global.WamaInspector.show(e.subject); }
-      if (!still()) return;
+    var mine = resumed.filter(function (e) { return !e.over && !e.bound && e.menu && e.menu === addressOf(sel); });
+    // La card du DERNIER choix se rouvre, une fois, au chargement : une card ouverte (d'un clic, en
+    // arrivant du journal) l'emporte, et rien ne s'ouvre plus tard sans geste.
+    var last = mine.filter(function (e) { return e.subject; }).pop();
+    if (last && !reopened) {
+      reopened = true;
+      if (!subjectOf(sel)) global.WamaInspector.show(last.subject);
+    }
+    mine.forEach(function (e) {
+      if (subjectOf(sel) !== e.subject || (!e.several && sel.value !== e.held)) return;
       e.bound = true;
-      awaitInstall(sel, e.value, { key: e.key, name: e.name }, e.several, still, e);
+      awaitInstall(sel, e.value, { key: e.key, name: e.name }, e.several, stateOf(sel, e.several), e);
     });
   }
 
   // Un tour plus tard : la card dont on pose les réglages finit de se montrer d'abord.
   function rejoinSoon(sel) { if (resumed.length) setTimeout(function () { rejoin(sel); }, 0); }
 
-  /** Finie sans que son menu se soit montré : la page finit de se charger, puis on le dit. */
+  /** Finie sans que son menu se soit montré : la page finit de se charger, puis on le dit. Un réglage de
+   *  l'assistant attend son menu, ici ou sur une autre page. */
   function endedUnseen(row) {
     resumed.forEach(function (e) {
       if (e.over || e.bound || e.key !== row.model_key) return;
       if (!row.ok) { forget(e); return; }
+      if (e.anywhere && e.menu) {
+        amend(e, { ended: true });
+        return;
+      }
       setTimeout(function () {
         if (e.over) return;
         forget(e);
@@ -536,13 +575,14 @@
   /** Une installation reprise que le serveur ne connaît pas (ou plus) : on cesse de l'attendre. */
   function dropUnknown(rows) {
     resumed.forEach(function (e) {
-      if (e.over || e.checked) return;
+      if (e.over || e.ended || e.checked) return;
       e.checked = true;
       if (rows.some(function (r) { return r.model_key === e.key; })) return;
       delete asked[e.key];
       delete awaited[e.key];
       slotsOf(e.key).forEach(function (slot) { slot.remove(); });
       forget(e);
+      toast('« ' + e.name + ' » : son installation n\'est plus suivie. Choisissez-le de nouveau.', 'info');
     });
   }
 
@@ -569,6 +609,7 @@
       return true;
     }
     movesOf(sel).choice += 1;      // le dernier choix l'emporte sur un choix encore en attente
+    outdate(sel);
     ask(sel, value, absent, several, stateOf(sel, several));
     return true;
   }
@@ -596,7 +637,9 @@
       }
       remember(e);
       if (!e.target || e.target.tagName !== 'SELECT' || filling.has(e.target)) return;
-      movesOf(e.target)[e.isTrusted || e.wamaGesture ? 'choice' : 'card'] += 1;
+      var chosen = e.isTrusted || e.wamaGesture;
+      movesOf(e.target)[chosen ? 'choice' : 'card'] += 1;
+      if (chosen) outdate(e.target);
       rejoinSoon(e.target);
     }, true);
     resume();

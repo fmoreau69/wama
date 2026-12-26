@@ -23,6 +23,7 @@ SERVED = Path(settings.BASE_DIR) / 'staticfiles/common/js'
 FAKE_DOM = """
 var window = this;
 function Event(type) { this.type = type; }
+window.WamaParams = {gestureEvent: function (t) { var e = new Event(t); e.wamaGesture = true; return e; }};
 function option(value) { return { value: value, textContent: value, dataset: {}, disabled: false, title: '' }; }
 var options = [option('auto'), option('describer:blip'), option('ollama:qwen3.8:latest'),
                option('ollama:mute:1b')];

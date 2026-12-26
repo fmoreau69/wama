@@ -3327,10 +3327,14 @@ complètement faite, proprement et alignée sur la route. »*
   - ✅ **Recharger la page pendant l'installation ne perd plus le choix** (2026-12-26 au soir, demande de
     Fabien ; la limite écrite ici l'après-midi). L'onglet retient le choix en attente, par compte ; au
     chargement suivant la card se rouvre, la barre revient sous le réglage, et le modèle est posé à la fin —
-    même si l'installation a fini pendant le rechargement. Les mêmes règles valent : un réglage changé
-    entre-temps, une autre card, un choix plus récent l'emportent, et un message le dit. Un réglage de
-    l'assistant se retrouve sur toute page ; ailleurs, sur la page du choix. Dans la fenêtre ⚙ d'une card, le
-    menu est le même pour toutes : la fin se dit, rien n'est posé. Fermer l'onglet perd le choix.
+    même si l'installation a fini pendant le rechargement. Les mêmes règles valent avant et après : un choix
+    plus récent (même revenu au modèle d'avant), une autre card l'emportent, et un message le dit ; la même
+    card revue entre-temps garde son choix en attente. Une card déjà ouverte n'est jamais remplacée. Un
+    réglage de l'assistant se reconnaît à son nom sur toute page et attend que son menu s'affiche ; ailleurs,
+    sur la page du choix. Là où un même menu sert à plusieurs — la fenêtre ⚙ des cards, les nœuds du
+    Studio —, rien ne dit de qui il parle : la fin se dit, rien n'est posé. Fermer l'onglet perd le choix.
+  - Un modèle installé d'ailleurs depuis l'ouverture de la page (autre onglet, tâche, collègue) est choisi
+    aussitôt, et la liste se relit (la demande répondait « déjà téléchargé », le choix restait impossible).
   - ⚠ Hors de ce chemin (relecture à neuf du 2026-12-26) : un domaine dont le SEUL modèle est absent se
     dit en une phrase (`sole_means`), sans menu donc sans question — la tâche l'installe et attend ;
     les modèles d'un profil du cam_analyzer et ceux des réglages d'utilisateur de l'anonymizer, dont

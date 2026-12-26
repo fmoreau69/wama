@@ -1366,7 +1366,7 @@ Choisit UN modèle : capacités, entrées, priorités, budget VRAM, qualité —
 
 - **Domicile** : `wama/model_manager/services/model_selector.py` · **doc** : [docs/construction/ui/INPUT_MODEL_MATCHING.md](../construction/ui/INPUT_MODEL_MATCHING.md)
 - **Module** : Sélection intelligente de modèles — centralisée pour toutes les apps WAMA.
-- **API publique** (17) :
+- **API publique** (18) :
   - `get_free_vram_gb() -> Optional[float]` — VRAM libre (Go) du GPU le plus libre, MOINS ce que d'autres process ont réservé.
   - `is_cloud(model) -> bool` — Ce modèle s'exécute-t-il CHEZ UN TIERS ? Lit le champ DÉCLARÉ (`AIModel.execution`),
   - `resident_keys() -> set` — Les clés de catalogue RÉSIDENTES sur la carte, lues une fois au registre VRAM partagé
@@ -1382,6 +1382,7 @@ Choisit UN modèle : capacités, entrées, priorités, budget VRAM, qualité —
   - `matches_inputs(model, available_inputs=None, task: Optional[str]=None, consumes=None) -> bool` — Ce modèle est-il utilisable avec les entrées dont on dispose ? (appariement entrée↔modèle)
   - `full_gpu_budget_gb(headroom_gb: float=4.0) -> Optional[float]` — Budget VRAM au-delà duquel un modèle imposerait de l'offload CPU.
   - `select_model_id(source: Optional[str]=None, requires=None, requested: Optional[str]=None, fallback: Optional[str]=None, avoid_offload: bool=True, modality: Opt…` — Tirage d'un modèle pour une app, rendu comme un `model_id` nu (sans le préfixe "source:").
+  - `install_offer(row) -> Optional[dict]` — `{key, name, size_gb}` d'un modèle ABSENT que la route sait installer (`is_installable`, la
   - `get_registry_models(source: Optional[str]=None, allowed_ids=None, downloaded_only: bool=False, requires=None, modality: Optional[str]=None, task: Optional[str]…` — (choices, info) pour le <select> d'une app, PILOTÉ par le registre AIModel (verrou n°1).
   - `describe_model(model_key: str, tier: str='short') -> str` — Description d'un modèle. tier='short' → une ligne (fallback long) ; 'long' → paragraphe.
 
@@ -4384,7 +4385,7 @@ Traversée récursive d'un drop/webkitdirectory — brique F2 montée globale (b
 
 ### Inspecteur contextuel (volet droit)
 
-Trois étages (card / lot / file) : sélection → Infos + preview + actions clonées (cloneActions) + PARAMÈTRES reflétés (initFromSchema : panel read/apply dérivés du schéma, cardSettings via card_gear) ; son aperçu (rendu, faces, visionneuse) vient de la brique `preview` (`media-preview.js`, 2026-10-13 — il l'hébergeait, et recopiait la bascule des faces)
+Trois étages (card / lot / file) : sélection → Infos + preview + actions clonées (cloneActions) + PARAMÈTRES reflétés (initFromSchema : panel read/apply dérivés du schéma, cardSettings via card_gear) ; son aperçu (rendu, faces, visionneuse) vient de la brique `preview` (`media-preview.js`, 2026-10-13 — il l'hébergeait, et recopiait la bascule des faces). Depuis le 2026-12-26 les réglages seuls attendent les listes du volet (`WamaParams.afterOptions`), inertes jusque-là
 
 - **Domicile** : `wama/common/static/common/js/wama-inspector.js` · **doc** : [docs/construction/ui/WAMA_VOLETS.md](../construction/ui/WAMA_VOLETS.md)
 

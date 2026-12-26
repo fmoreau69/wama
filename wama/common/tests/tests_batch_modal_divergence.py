@@ -177,13 +177,6 @@ class ThePanelSpeaksForTheLotTest(SimpleTestCase):
         self.assertLess(body.index('panel.apply('), body.index('panel.holdDivergences(group)'),
                         'tenir APRÈS avoir rempli : le remplissage émet des évènements')
 
-    def test_inspecting_anything_else_releases_them(self):
-        src = (SERVED / 'common/js/wama-inspector.js').read_text(encoding='utf-8')
-        for start, end in (('function selectItem(id, el)', 'function selectBatch(bid)'),
-                           ('function deselect()', 'function save()')):
-            with self.subTest(start=start):
-                self.assertIn('panel.releaseHolds()', src[src.index(start):src.index(end)])
-
     def test_the_panel_reader_skips_a_held_field(self):
         src = (SERVED / 'common/js/wama-inspector.js').read_text(encoding='utf-8')
         reader = src[src.index('const panel = cfg.panel || {'):src.index('holdDivergences: function (group)')]

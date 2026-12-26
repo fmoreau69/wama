@@ -831,7 +831,7 @@ function build(offer, first) {
   select.options = [option('auto'), option('here'), option('absent', JSON.stringify(offer))];
   select.first = !!first; select.value = 'here'; select.reached = []; select.isConnected = true;
 }
-var select = {tagName: 'SELECT', id: 'm', getAttribute: function () { return null; }, focus: function () {},
+var select = {tagName: 'SELECT', id: 'm', name: 'model', getAttribute: function () { return null; }, focus: function () {},
               hasAttribute: function (n) { return n === 'data-install-first' && select.first; },
               closest: function () { return null; },
               insertAdjacentHTML: function () { select.nextElementSibling = {dataset: {}, remove: function () {
@@ -854,6 +854,7 @@ function choose(value) {
 }
 function inspect(value) { select.value = value; travel({type: 'change'}); }      // another card shown
 function fill() { travel({type: 'wama:options-filled'}); travel({type: 'change'}); }   // a list arrives
+window.WamaParams = {gestureEvent: function (t) { var e = new Event(t); e.wamaGesture = true; return e; }};
 var routes = {};
 function fetch(url, o) {
   if (o && o.method === 'POST') sent.push(JSON.parse(o.body));
@@ -975,10 +976,98 @@ class AbsentModelQuestionTest(SimpleTestCase):
         self.assertIn('vous pouvez le choisir', self._js('toasts')[-1])
 
     def test_a_setting_changed_after_the_reload_is_not_overwritten(self):
-        self._reload_during_install()
-        self.v8.eval("choose('auto');")
+        # Even back on the model of before, and even reloaded once more: a newer choice was made.
+        for gestures, value in (("choose('auto');", 'auto'), ("choose('auto'); choose('here');", 'here')):
+            for again in (False, True):
+                with self.subTest(gestures=gestures, again=again):
+                    self._reload_during_install()
+                    self.v8.eval(gestures)
+                    if again:
+                        self._open(self.v8.eval('JSON.stringify(tab)'))
+                        self.v8.eval(f'select.value = {json.dumps(value)};')
+                    self._end(ok=True)
+                    self.v8.eval('elapse(60000);')
+                    self.assertEqual((value, []), (self.v8.eval('select.value'), self._js('select.reached')))
+                    self.assertIn('vous pouvez le choisir', self._js('toasts')[-1])
+
+    def test_a_card_that_comes_back_with_another_model_keeps_it(self):
+        self._reload_during_install(menu='another')
+        self.v8.eval("select.id = 'm'; select.value = 'auto'; fill(); elapse(0);")
         self._end(ok=True)
+        self.v8.eval('elapse(60000);')
         self.assertEqual(('auto', []), (self.v8.eval('select.value'), self._js('select.reached')))
+        self.assertIn('vous pouvez le choisir', self._js('toasts')[-1])
+
+    def test_a_menu_set_again_by_code_may_be_the_one_of_another_card(self):
+        """The ⚙ window serves every card: opened on another one that has the SAME model, it is not this one."""
+        self._install()
+        self.v8.eval("inspect('here');")
+        self._end(ok=True)
+        self.assertEqual(('here', []), (self.v8.eval('select.value'), self._js('select.reached')))
+
+    def test_a_menu_that_serves_several_subjects_is_not_an_address(self):
+        """Fresh review, 2026-12-26 : two nodes of the Studio share the id of their menu, and no inspector says
+        which one is shown. After a reload the model went to — and was saved in — the other node."""
+        self._open()
+        self.v8.eval('at = null;')
+        self._install()
+        self._open(self.v8.eval('JSON.stringify(tab)'), at=None)
+        self._end(ok=True)
+        self.v8.eval('elapse(60000);')
+        self.assertEqual(('here', []), (self.v8.eval('select.value'), self._js('select.reached')))
+        self.assertIn('vous pouvez le choisir', self._js('toasts')[-1])
+
+    def test_the_card_opened_by_the_user_is_never_replaced(self):
+        """Fresh review, 2026-12-26 : a card clicked while the page loads, or closed later, had the card of the
+        pending pick opened over it, without a gesture."""
+        self._open(at='0:item:12')
+        self._install()
+        self._open(self.v8.eval('JSON.stringify(tab)'), at='0:item:13')
+        self.v8.eval("at = ''; inspect('here'); elapse(0);")
+        self.assertEqual([], self._js('reopened'))
+
+    def test_the_same_card_shown_again_keeps_its_pending_pick(self):
+        self._open(at='0:item:12')
+        self._install()
+        self.v8.eval("at = '0:item:13'; inspect('auto'); at = '0:item:12'; inspect('here');")
+        self._end(ok=True)
+        self.assertEqual('absent', self.v8.eval('select.value'))
+
+    def test_a_panel_still_waiting_for_its_card_receives_nothing(self):
+        self._open(at='0:item:12')
+        self._install()
+        self.v8.eval("select.closest = function (s) { return s === '[inert]' ? {} : null; };")
+        self._end(ok=True)
+        self.assertEqual('here', self.v8.eval('select.value'))
+        self.assertIn('vous pouvez le choisir', self._js('toasts')[-1])
+
+    def test_a_setting_of_the_assistant_waits_for_its_menu_on_any_page(self):
+        """Its menu has one id per place (the panel of the home page, the ⚙ of the chat): known by its name, and
+        ended while no such menu was on screen, it is set when one is."""
+        self._reload_during_install(first='true', page='other', menu='m-modal')
+        self._end(ok=True)
+        self.assertEqual('absent', self.v8.eval('select.value'))
+        self._open(first='true')
+        self._install()
+        tab = self.v8.eval('JSON.stringify(tab)')
+        self._open(tab, page='other')                 # a page whose only model menu is a card's
+        self._end(ok=True)
+        self.v8.eval('elapse(60000);')
+        self.assertEqual('here', self.v8.eval('select.value'), 'the menu of a card is not the assistant')
+        self.assertFalse([t for t in self._js('toasts') if 'vous pouvez le choisir' in t])
+        self._open(self.v8.eval('JSON.stringify(tab)'), first='true')
+        self.assertIsNone(self._js('polled'), 'nothing is followed any more')
+        self.assertEqual('absent', self.v8.eval('select.value'))
+        self.assertTrue(self._is_forgotten())
+
+    def test_a_model_installed_elsewhere_meanwhile_is_chosen(self):
+        """Fresh review, 2026-12-26 : the page still says it is absent (installed from another tab, by a task) ;
+        the request was refused as « already there », and the model could not be chosen until a reload."""
+        self._install(gesture="routes.install = {success: false, reason: 'already_downloaded', error: 'non'};"
+                              " choose('absent');")
+        self.assertEqual('absent', self.v8.eval('select.value'))
+        self.assertEqual(['wama:model-installed:app:absent'], self._js('fired'))
+        self.assertFalse([t for t in self._js('toasts') if 'Échec' in t])
 
     def test_what_is_not_this_page_or_this_account_is_left_alone(self):
         for elsewhere in ({'page': 'other'}, {'account': '8'}):
@@ -996,6 +1085,7 @@ class AbsentModelQuestionTest(SimpleTestCase):
         self.v8.eval("polled.onData('installs', {now: 't1', installs: []});")
         self.assertTrue(self.v8.eval('polled.stopped === true'))
         self.assertTrue(self._is_forgotten())
+        self.assertIn("n'est plus suivie", self._js('toasts')[-1])
 
     def test_a_failed_install_forgets_the_pick(self):
         for menu in ('m', 'another'):          # its menu shown, or not yet
@@ -1021,6 +1111,14 @@ class AbsentModelQuestionTest(SimpleTestCase):
         self.v8.eval('elapse(0);')
         self.assertEqual('here', self.v8.eval('select.value'), 'an earlier pick is announced, not applied')
         self.assertIn('vous pouvez le choisir', self._js('toasts')[-1])
+        self._end(ok=True, model_key='app:other', label='Other')
+        self.assertEqual('other', self.v8.eval('select.value'))
+        # Picked AFTER the reload, the newer one wins as well.
+        self._reload_during_install()
+        self.v8.eval(f"select.options.push({other});")
+        self._install(gesture="choose('other');")
+        self._end(ok=True)
+        self.assertEqual('here', self.v8.eval('select.value'))
         self._end(ok=True, model_key='app:other', label='Other')
         self.assertEqual('other', self.v8.eval('select.value'))
 
