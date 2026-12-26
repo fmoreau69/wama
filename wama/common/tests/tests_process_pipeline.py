@@ -1462,6 +1462,61 @@ class WhatTheCardShowsTest(TestCase):
         self.assertEqual(['prepare', 'render'], _keys(pipeline.applicable(item)),
                          'the user switches it on alone')
 
+    def test_a_step_imposed_in_part_of_a_trial_plan_is_played_by_the_variations(self):
+        """2026-12-26 (several values of a pre-processing switch, « with AND without »): the step
+        another one imposes takes place only in the variations where that one is switched on. Played
+        by the source, its output would be LENT to the variations « without » — so it varies with
+        the imposing switch, unless its own switch already turns it on everywhere."""
+        from wama.common.services.batch_plan import variation_steps
+        pipeline = self._with_an_imposed_step()
+        item = _Element(status=JOB_PENDING, wants_prepare=False, wants_clean=[True, False])
+        with mock.patch('wama.common.utils.derived_cards.several_settings',
+                        return_value={'wants_clean': [True, False]}):
+            self.assertEqual({'prepare', 'clean', 'render'}, variation_steps(pipeline, item))
+            item.wants_prepare = True
+            self.assertEqual({'clean', 'render'}, variation_steps(pipeline, item),
+                             'switched on by itself: common upstream, played once by the source')
+        with mock.patch('wama.common.utils.derived_cards.several_settings', return_value={}):
+            self.assertEqual(set(), variation_steps(pipeline, item), 'no list held: no trial plan')
+
+    def test_two_combinations_that_do_the_same_make_one_variation(self):
+        """2026-12-26: the trial plan is the PRODUCT of the lists, read through the rules of the
+        pipeline (`derived_cards.effective_combination`) — a switch is worth what its step will do
+        (imposed: on), a setting only switched-off steps read distinguishes nothing. Two variations
+        doing the same would count twice in the best version."""
+        from wama.common.utils import derived_cards as d
+        pipeline = AppPipeline('demo_pipeline', (
+            ProcessSpec('prepare', label='Préparation', degree='optional', toggle='wants_prepare',
+                        required_by_steps=('clean',)),
+            ProcessSpec('clean', label='Nettoyage', depends_on=('prepare',), degree='optional',
+                        toggle='wants_clean', watched=('cleaner',)),
+            ProcessSpec('render', label='Rendu', depends_on=('prepare', 'clean')),
+        ), label='Demo')
+        schema = [{'name': 'wants_prepare', 'type': 'toggle', 'several': True},
+                  {'name': 'wants_clean', 'type': 'toggle', 'several': True},
+                  {'name': 'cleaner', 'type': 'select', 'several': True}]
+        source = _Element(status=JOB_PENDING, wants_prepare=[True, False],
+                          wants_clean=[True, False], cleaner=['a', 'b'])
+        with mock.patch('wama.common.services.process_pipeline.pipeline_of', return_value=pipeline):
+            self.assertEqual(
+                ({'wants_prepare': True, 'wants_clean': True, 'cleaner': 'b'}, set()),
+                d.effective_combination(source, {'wants_prepare': False, 'wants_clean': True,
+                                                 'cleaner': 'b'}, None, {'cleaner': 'a'}))
+            parts = d.variation_parts(source, schema)
+        self.assertEqual(
+            [{'wants_prepare': True, 'wants_clean': True, 'cleaner': 'a'},
+             {'wants_prepare': True, 'wants_clean': True, 'cleaner': 'b'},
+             {'wants_prepare': True, 'wants_clean': False, 'cleaner': 'a'},
+             {'wants_prepare': False, 'wants_clean': False, 'cleaner': 'a'}],
+            [values for _role, values in parts])
+        self.assertEqual('variation:&wants_prepare=True&wants_clean=False', parts[2][0],
+                         'a setting nothing reads is not said by the role')
+        self.assertEqual([True, False], [source.wants_prepare, source.wants_clean][0],
+                         'the source keeps its lists: the combinations are judged on a copy')
+        # Counter-proof: without the rules of a pipeline, the whole product.
+        with mock.patch('wama.common.services.process_pipeline.pipeline_of', return_value=None):
+            self.assertEqual(8, len(d.variation_parts(source, schema)))
+
     def test_what_a_step_imposes_is_declared_on_the_graph_and_read_back(self):
         """Exported to the `pipeline` manifest and read back by the generator's reader
         (`pipeline_decl.process_specs`) : a regenerated twin imposes the same step."""

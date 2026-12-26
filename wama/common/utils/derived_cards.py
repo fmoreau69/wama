@@ -445,17 +445,72 @@ def variation_parts(source, schema=None, *, user=None) -> list:
             axes.append([(name, catalog, value) for value in values])
     if not axes:
         return []
+    # Le modèle du rôle : le sélecteur de modèle de la card quand il varie, sinon le premier réglage
+    # de catalogue (2026-12-26 : un autre choix de catalogue peut varier — le modèle de débruitage).
+    from wama.common.utils.detail_registry import DetailRegistry
+    catalogs = [axis[0][0] for axis in axes if axis[0][1]]
+    engine = DetailRegistry.engine_field(app_id)
+    model_name = engine if engine in catalogs else next(iter(catalogs), None)
+    first = {axis[0][0]: axis[0][2] for axis in axes}
     parts, seen = [], set()
     for combination in product(*axes):
-        model = next((value for _name, catalog, value in combination if catalog), '')
-        model_name = next((name for name, catalog, _value in combination if catalog), None)
-        settings = [(name, value) for name, _catalog, value in combination if name != model_name]
-        role = variation_role(model, settings)
+        values = {name: value for name, _catalog, value in combination}
+        model = values.get(model_name, '') if model_name else ''
+        # Ce que la combinaison FAIT (`effective_combination`) : deux combinaisons qui font la même
+        # chose rendent le même rôle, donc UNE variation — la « Meilleure version » ne compte pas
+        # deux fois la même.
+        values, unread = effective_combination(source, values, model_name, first)
+        role = variation_role(model, [(name, value) for name, value in values.items()
+                                      if name != model_name and name not in unread])
         if role not in seen:
             seen.add(role)
             parts.append((role, {name: ([AUTO] if name in combined and is_auto(value) else value)
-                                 for name, _catalog, value in combination}))
+                                 for name, value in values.items()}))
     return parts
+
+
+def effective_combination(source, values: dict, model_name=None, first=None) -> tuple:
+    """`(valeurs, réglages non lus)` — ce qu'une combinaison de valeurs du plan d'essais de `source`
+    FAIT réellement, par les règles du pipeline (2026-12-26, plusieurs valeurs d'un pré- ou
+    post-traitement) : l'interrupteur d'une étape y vaut ce que l'étape fera — activée par lui,
+    par le modèle ou par une autre étape qui l'impose (`AppPipeline.switched_on` : le débruitage
+    impose le nivellement) ; un réglage que ne lisent que des étapes éteintes n'est LU par rien —
+    il prend la première valeur de sa liste (`first`) et ne distingue pas la variation. Le réglage
+    qui nomme le modèle de la variation (`model_name`) n'est jamais touché. Sans pipeline, ou si la
+    règle ne se lit pas : les valeurs telles quelles — jamais une variation de moins par erreur.
+
+    La combinaison se juge sur une COPIE EN MÉMOIRE de la source qui porte ses valeurs, jamais
+    enregistrée."""
+    import copy
+
+    from wama.common.services.process_pipeline import pipeline_of
+    from wama.common.utils.auto_model import is_auto
+    try:
+        pipeline = pipeline_of(source)
+        if pipeline is None:
+            return dict(values), set()
+        ghost = copy.copy(source)
+        for name, value in values.items():
+            setattr(ghost, name, value)
+        model = values.get(model_name) if model_name else None
+        model_key = model if isinstance(model, str) and model and not is_auto(model) else None
+        toggles = {spec.toggle for spec in pipeline.specs if spec.toggle}
+        out, read = dict(values), {}
+        for spec in pipeline.ordered():
+            on = pipeline.switched_on(spec, ghost, model_key)
+            if spec.toggle in values and spec.toggle != model_name:
+                out[spec.toggle] = on
+            for name in pipeline.watched_of(spec):
+                if name in values:
+                    read[name] = read.get(name, False) or on
+        unread = {name for name, lit in read.items()
+                  if not lit and name != model_name and name not in toggles}
+        for name in unread:
+            out[name] = (first or {}).get(name, out[name])
+        return out, unread
+    except Exception:
+        logger.exception("combinaison effective de #%s", getattr(source, 'pk', None))
+        return dict(values), set()
 
 
 def derive_variations(source, *, user=None) -> list:

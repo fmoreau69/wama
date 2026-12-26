@@ -191,7 +191,7 @@
 
   registerRenderer('toggle', function (p, api) {
     const id = api.id, idA = api.idAttr, v = api.value;
-    const on = (v === true || v === 'true' || v === 1 || v === '1');
+    const on = switchShown(v);      // allumé, ou tenant ses deux états (`Param.several`)
     const tic = p.icon ? '<i class="fas ' + esc(p.icon) + ' me-1"></i>' : '';
     // pills=[off,on] : sélecteur segmenté (2 radios btn-check) — read()/show_if voient la même
     // valeur 'true'/'false' qu'un switch (radios de même name → la cochée gagne dans read()).
@@ -215,6 +215,7 @@
     return '<div class="form-check form-switch">' +
       '<input class="form-check-input" type="checkbox" id="' + id + '" ' + idA + ' ' + checked + '>' +
       '<label class="form-check-label" for="' + id + '">' + tic + esc(p.label) + '</label></div>' +
+      _bothHtml(id, p, v) +
       api.helpEl;   // l'aide du toggle (manquait → bug corrigé)
   }, { standalone: true });
 
@@ -359,13 +360,25 @@
   // serveur la relit (`param_schema.posted_several` — une liste d'un modèle est ce modèle,
   // `["auto"]` l'auto à plusieurs modèles). Une valeur que les options ne portent pas a sa case, comme
   // dans toute multi-sélection : la perdre au premier geste changerait le réglage sans le dire.
+  //
+  // 2026-12-26 (Fabien : « la voie 1 », plusieurs valeurs de TOUT réglage à valeur unique, comme les
+  // modèles) : un choix FIXE — hors catalogue — tient plusieurs valeurs par la même vue, SOBRE
+  // (`data-several="plain"`) : son « auto » est une valeur comme une autre, les deux lignes « Auto »
+  // et les mots « modèle » restent aux choix du catalogue. Jumeau serveur : `posted_several`
+  // (`options_source == 'catalog'`).
   var SEVERAL_ATTR = 'data-several';
+  var SEVERAL_PLAIN = 'plain';
   var SEVERAL_OPTION = 'data-several-option';
   var AUTO_VALUE = 'auto';
 
   /** Le select d'un choix à plusieurs valeurs (rendu par le renderer `select` ci-dessous). */
   function _isSeveral(el) {
     return !!(el && el.hasAttribute && el.hasAttribute(SEVERAL_ATTR));
+  }
+
+  /** Un choix FIXE à plusieurs valeurs : pas de ligne « Auto », pas de tirage de modèles. */
+  function _isPlainSeveral(el) {
+    return !!(el && el.getAttribute && el.getAttribute(SEVERAL_ATTR) === SEVERAL_PLAIN);
   }
 
   /** Le JSON d'une LISTE de valeurs (une liste, ou le texte JSON d'une liste), sinon null. Pure. */
@@ -384,9 +397,14 @@
   }
 
   /** Ce que choisit une valeur : `one` (l'auto à un modèle), `many` (l'auto à plusieurs), `models`
-   *  (les modèles désignés, dans l'ordre). Pure. */
-  function severalState(v) {
+   *  (les modèles désignés, dans l'ordre). `plain` : un choix fixe — toute valeur, « auto » comprise,
+   *  est une valeur désignée. Pure. */
+  function severalState(v, plain) {
     var list = severalList(v);
+    if (plain) {
+      return { one: false, many: false,
+               models: list || ((v === null || v === undefined || v === '') ? [] : [String(v)]) };
+    }
     if (list) {
       return { one: false, many: list.indexOf(AUTO_VALUE) !== -1,
                models: list.filter(function (x) { return x !== AUTO_VALUE; }) };
@@ -425,7 +443,12 @@
   /** Ce que dira le lancement, sous le menu (Q3 du 2026-12-09) : rien pour un seul modèle. `combines` :
    *  le réglage COMBINE son « Auto (plusieurs modèles) » dans la card (`Param.auto_combines`,
    *  2026-12-23 — l'Anonymizer : plusieurs détecteurs par objet, unis en une tâche). Pure. */
-  function severalNote(state, combines) {
+  function severalNote(state, combines, plain) {
+    if (plain) {
+      return state.models.length > 1
+        ? 'Au lancement : une variation par valeur cochée — croisée avec les autres réglages qui en ' +
+          'tiennent plusieurs —, puis la « Meilleure version ».' : '';
+    }
     if (state.many && combines) {
       return 'Au lancement : ' + (state.models.length
         ? 'une variation par modèle coché, et une qui combine ' : 'la card combine ') +
@@ -456,7 +479,7 @@
   function _severalOptionLabel(sel, text) {
     var labels = {};
     _severalOptions(sel).forEach(function (o) { labels[o.value] = o.label; });
-    var state = severalState(text);
+    var state = severalState(text, _isPlainSeveral(sel));
     return state.models.map(function (m) { return labels[m] || m; })
       .concat(state.many ? ['Auto (plusieurs modèles)'] : []).join(' + ');
   }
@@ -486,14 +509,15 @@
       '<label class="form-check-label" for="' + rid + '">' + esc(o.label) + '</label></div>';
   }
 
-  function _severalBoxHtml(id, p) {
+  function _severalBoxHtml(id, p, plain) {
+    var what = plain ? 'une valeur' : 'un modèle';
     return '<div class="wama-param-multiselect is-compact wama-several" data-several-for="' + id + '"' +
       (p.auto_combines ? ' data-auto-combines="1"' : '') +
       ' data-empty-label="' + esc(p.empty_label || 'Rien de choisi') + '">' +
       '<div class="wama-multi-picked"></div>' +
       '<div class="input-group input-group-sm">' +
       '<input type="text" class="form-control" data-multiselect-search autocomplete="off"' +
-      ' placeholder="Ajouter un modèle…" aria-label="Chercher un modèle à ajouter">' +
+      ' placeholder="Ajouter ' + what + '…" aria-label="Chercher ' + what + ' à ajouter">' +
       '<button type="button" class="btn btn-outline-secondary" data-multiselect-all' +
       ' aria-expanded="false" title="Voir tous les choix"><i class="fas fa-chevron-down"></i></button></div>' +
       '<div class="wama-multi-list" hidden></div>' +
@@ -502,10 +526,11 @@
 
   /** La VUE refaite depuis le select : ses options (grisées comme lui), la valeur qu'il tient. */
   function _paintSeveral(box, sel) {
-    var state = severalState(sel.value);
+    var plain = _isPlainSeveral(sel);
+    var state = severalState(sel.value, plain);
     var id = sel.id || 'several', n = 0, groups = [], byGroup = {}, hasAuto = false, offered = {};
     _severalOptions(sel).forEach(function (o) {
-      if (o.value === AUTO_VALUE) { hasAuto = true; return; }
+      if (!plain && o.value === AUTO_VALUE) { hasAuto = true; return; }
       offered[o.value] = true;
       var g = byGroup[o.group];
       if (!g) { g = byGroup[o.group] = { group: o.group, options: [] }; groups.push(g); }
@@ -531,7 +556,7 @@
     if (list) list.innerHTML = html;
     var note = box.querySelector('.wama-several-note');
     if (note) {
-      note.textContent = severalNote(state, box.getAttribute('data-auto-combines') === '1');
+      note.textContent = severalNote(state, box.getAttribute('data-auto-combines') === '1', plain);
       note.hidden = !note.textContent;
     }
     // Un seul moyen pour ce compte (`_showSoleMeans`) : la phrase dit le choix, la vue se retire.
@@ -554,9 +579,11 @@
         if (!inp || !inp.getAttribute || !inp.getAttribute('data-several-kind')) return;
         e.stopPropagation();
         var kind = inp.getAttribute('data-several-kind');
-        var next = severalPick(severalState(sel.value),
+        var plain = _isPlainSeveral(sel);
+        var next = severalPick(severalState(sel.value, plain),
                                kind === 'model' ? inp.getAttribute('data-multiselect-value') : kind, inp.checked);
-        var hasAuto = _severalOptions(sel).some(function (o) { return o.value === AUTO_VALUE; });
+        // Un choix fixe dont on décoche la dernière valeur garde celle d'avant : rien ne le remplace.
+        var hasAuto = !plain && _severalOptions(sel).some(function (o) { return o.value === AUTO_VALUE; });
         var value = next ? severalValue(next) : (kind !== 'one' && hasAuto ? AUTO_VALUE : null);
         if (value === null) { paint(); return; }
         _ensureSeveralOption(sel, severalText(value));
@@ -582,6 +609,71 @@
     });
   }
 
+  // ── UNE CASE « AVEC ET SANS » (`Param.several` d'un interrupteur, 2026-12-26) ─────────────────
+  // Plusieurs valeurs d'un interrupteur, ce sont ses deux états. La case reste l'UNIQUE porteuse du
+  // réglage (son nom, les conditions, le verrou d'une étape imposée) ; une seconde case, sans nom,
+  // lui fait tenir les deux (`_wpBoth`) : `read` poste alors la liste, que le serveur relit
+  // (`param_schema.posted_several` — chaque valeur dans le type du réglage). Tenant les deux,
+  // l'interrupteur se montre allumé : ce qui dépend de lui reste réglable, une variation s'en sert.
+  var BOTH_ATTR = 'data-several-both';
+  var BOTH_VALUE = '[true,false]';
+  var BOTH_LABEL = 'Essayer avec et sans';
+  var BOTH_NOTE = 'Au lancement : une variation avec, une variation sans — croisées avec les autres ' +
+    'réglages qui tiennent plusieurs valeurs —, puis la « Meilleure version ».';
+
+  function _isOn(v) { return v === true || v === 'true' || v === 1 || v === '1'; }
+
+  /** Les deux états d'un interrupteur tenus ENSEMBLE : une liste (ou son JSON) qui porte un état
+   *  allumé et un état éteint. Pure. */
+  function holdsBoth(v) {
+    var list = v;
+    if (typeof v === 'string' && v.trim().charAt(0) === '[') {
+      try { list = JSON.parse(v); } catch (e) { return false; }
+    }
+    return Array.isArray(list) && list.some(_isOn) && list.some(function (x) { return !_isOn(x); });
+  }
+
+  /** L'état MONTRÉ d'un interrupteur : allumé, ou tenant les deux. Pure. */
+  function switchShown(v) { return _isOn(v) || holdsBoth(v); }
+
+  /** La seconde case d'un interrupteur qui peut tenir ses deux états ('' sinon). */
+  function _bothHtml(id, p, value) {
+    if (!p || !p.several) return '';
+    return '<div class="form-check wama-several-both" title="' + esc(BOTH_NOTE) + '">' +
+      '<input class="form-check-input" type="checkbox" id="' + id + '-both" ' + BOTH_ATTR + '="' + id + '"' +
+      (holdsBoth(value) ? ' checked' : '') + '>' +
+      '<label class="form-check-label small" for="' + id + '-both">' + BOTH_LABEL + '</label></div>';
+  }
+
+  /** Pose l'état MONTRÉ d'un interrupteur — sur la valeur gardée de l'utilisateur quand une étape
+   *  l'impose (`_settleImposed`). */
+  function _showSwitch(box, on) {
+    if (box._wpUserChecked !== undefined) box._wpUserChecked = on;
+    else box.checked = on;
+  }
+
+  function _bindBoth(container) {
+    container.querySelectorAll('[' + BOTH_ATTR + ']').forEach(function (both) {
+      var box = document.getElementById(both.getAttribute(BOTH_ATTR));
+      if (!box || both._wpBothBound) return;
+      both._wpBothBound = true;
+      box._wpBoth = both.checked;
+      box._wpBothBox = both;
+      both.addEventListener('change', function (e) {
+        e.stopPropagation();        // la seconde case n'est pas un réglage : l'interrupteur le dit
+        box._wpBoth = both.checked;
+        if (both.checked) _showSwitch(box, true);
+        box.dispatchEvent(gestureEvent('change'));
+      });
+      // Un geste sur l'interrupteur lui-même choisit UN état : il ne tient plus les deux.
+      box.addEventListener('change', function (e) {
+        if (!e || !e.isTrusted || !box._wpBoth) return;
+        box._wpBoth = false;
+        both.checked = false;
+      });
+    });
+  }
+
   registerRenderer('select', function (p, api) {
     const lib = p.options_source && LIBRARY_SOURCES[p.options_source];
     // Choix FIXES (ou d'une donnée de page) : tranchés ici ; ceux d'un endpoint le sont à leur
@@ -592,10 +684,11 @@
     const sole = soleOpts.length ? soleMeans(soleOpts) : null;
     // Plusieurs valeurs possibles : le select, caché, porte la valeur ; la liste à cocher la montre.
     const several = !!p.several && !lib && !sole;
+    const plain = several && p.options_source !== 'catalog';
     const held = several ? severalText(api.value) : null;
     const select = '<select class="form-select form-select-sm" id="' + api.id + '" ' + api.idAttr +
       (lib ? ' data-library-source="' + esc(p.options_source) + '"' : '') +
-      (several ? ' ' + SEVERAL_ATTR + '="1" hidden' : '') +
+      (several ? ' ' + SEVERAL_ATTR + '="' + (plain ? SEVERAL_PLAIN : '1') + '" hidden' : '') +
       (sole ? ' hidden ' + SOLE_ATTR + '="' + esc(sole.value) + '"' : '') + '>' +
       api.selectOptionsHtml(p) +
       // L'option qui tient une liste passe par le rendu UNIQUE d'une option (`optionHtml`).
@@ -603,7 +696,7 @@
                          (function () { var a = {}; a[held] = { 'several-option': '1' }; return a; })(),
                          held) : '') + '</select>';
     if (sole) { api.sole = true; return select + _soleLineHtml(sole, api.id, p.label); }
-    if (several) return select + _severalBoxHtml(api.id, p);
+    if (several) return select + _severalBoxHtml(api.id, p, plain);
     if (!lib) return select;
     return '<div class="input-group input-group-sm">' + select +
       '<button type="button" class="btn btn-outline-secondary" data-library-pick="' + api.id + '"' +
@@ -2112,11 +2205,12 @@
   // le verrouille.
   function _processSectionHtml(section, toggleP, inner, ctx, value, proc) {
     const key = section.key;
-    let sw = '', help = '', on = true;
+    let sw = '', help = '', both = '', on = true;
     if (toggleP) {
       const id = perCtx(toggleP.dom_id, ctx) || ('wp-' + ctx + '-' + toggleP.name);
       const v = (value !== undefined && value !== null) ? value : toggleP.default;
-      on = (v === true || v === 'true' || v === 1 || v === '1');
+      on = switchShown(v);
+      both = _bothHtml(id, toggleP, v);
       const field = proc && proc.model_field;
       let attrs = '';
       if (field && proc.needs) attrs += ' data-needs="' + esc(JSON.stringify(proc.needs)) + '"';
@@ -2143,7 +2237,7 @@
       '<summary class="wama-param-group-title wama-proc-head"><span class="wama-proc-title">' +
       '<i class="fas fa-diagram-project me-1"></i>' + esc(section.label) +
       '<small class="wama-proc-note" hidden></small></span>' + sw + '</summary>' +
-      '<div class="wama-param-group-body">' + help + inner + '</div></details>';
+      '<div class="wama-param-group-body">' + help + both + inner + '</div></details>';
   }
 
   function render(container, schema, opts) {
@@ -2277,6 +2371,7 @@
     _bindMapping(container);
     _bindMultiselect(container);
     _bindSeveral(container);
+    _bindBoth(container);
     _bindInterval(container, opts.imageTime);
     _bindPlaceBox(container);
     _bindModelHelp(container, schema, ctx);
@@ -4065,7 +4160,11 @@
     // Un interrupteur qu'impose le modèle choisi ou une autre étape (`_bindProcessNeeds`,
     // `required_by`, `required_by_steps`) est coché
     // pour l'œil : c'est la valeur de l'UTILISATEUR qui part — le serveur impose de lui-même.
-    if (el.type === 'checkbox') return el._wpUserChecked !== undefined ? el._wpUserChecked : el.checked;
+    if (el.type === 'checkbox') {
+      // Un interrupteur qui tient ses DEUX états (`_bindBoth`) : la liste, que le serveur relit.
+      if (el._wpBoth) return BOTH_VALUE;
+      return el._wpUserChecked !== undefined ? el._wpUserChecked : el.checked;
+    }
     return el.value;
   }
 
@@ -4103,8 +4202,9 @@
       const v = values[n];
       const on = (v === true || v === 'true' || v === 1 || v === '1');
       if (el.type === 'checkbox') {
-        if (el._wpUserChecked !== undefined) el._wpUserChecked = on;   // imposé : la valeur gardée
-        else el.checked = on;
+        // « Avec et sans » (`_bindBoth`) : la seconde case suit la valeur posée.
+        if (el._wpBothBox) { el._wpBoth = holdsBoth(v); el._wpBothBox.checked = el._wpBoth; }
+        _showSwitch(el, on || holdsBoth(v));                           // imposé : la valeur gardée
       }
       else if (el.type === 'radio') el.checked = (String(el.value) === String(v));
       else if (_isSeveral(el)) {
@@ -4534,6 +4634,7 @@
                         applyCapFrom: _applyCap,
                         // Un choix à PLUSIEURS valeurs (`Param.several`) : sa règle, pure, pour
                         // sa garde V8 (`tests_cap_from_js`) — lire, choisir, écrire, borner.
+                        holdsBoth: holdsBoth, switchShown: switchShown,
                         severalState: severalState, severalValue: severalValue,
                         severalPick: severalPick, severalNote: severalNote, severalCaps: severalCaps,
                         // …et son CÂBLAGE (champ modèle absent du rendu → dit ; valeurs posées

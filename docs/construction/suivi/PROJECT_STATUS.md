@@ -35659,3 +35659,35 @@ servir `4fb2966b0` ; push = Fabien.
 périmés : mecanismes, outils, roundtrip, wama_data, dev-briques — tous par le travail en cours d'autres
 sessions (`mecanismes.py`, `tool_api.py`), ma seule ligne (`card_left`) commitée. `manifest_export
 --check` NON joué (WSL).
+
+## §PALIER — 2026-12-26, « ORDONNANCEUR DE LOT, MARCHE 7 : PLUSIEURS VALEURS DE TOUT RÉGLAGE (voie 1), livrable 1 sur 3 » — 🔄 entrée commune élargie, gardée, sans effet sur la base ; ⏳ lecteurs du Transcriber, puis le changement de type des colonnes WAMA ARRÊTÉ — 🔚 livrable 2
+
+**Décision de Fabien (2026-12-26)** : la voie 1 — les listes d'un réglage de pré-/post-traitement vivent
+dans la colonne du réglage, convertie en JSON, comme le modèle (`backend`, 21/12). Domicile :
+`WAMA_QUALITE §10.12.1`, « Ce que la voie 1 exige, et l'ordre retenu ».
+
+**Livrable 1 (ce palier)** — rien ne change pour un réglage existant (photo avant/après sur la base
+réelle : 24 modèles de card, la porte, les plans de tous les lots — 0 différence) :
+- `param_schema` : `SEVERAL_TYPES`, la déduction de `Param.several`, `posted_several` typé, les refus
+  valeur par valeur ; `auto_model.several_values` garde le type ; `batch_views._within_choices` ;
+- `derived_cards.effective_combination` (deux combinaisons qui font la même chose = une variation) ;
+  `batch_plan.variation_steps` (une étape imposée en partie est jouée par les variations) ;
+- `card_chips` (« avec et sans ») ; `wama-params.js` (choix fixe en vue sobre, seconde case
+  « Essayer avec et sans » d'un interrupteur, simple ou d'étape).
+- Gardes ÉTENDUES, aucun fichier de test neuf : `tests_item_settings_contract.SeveralValuesOfAnySettingTest`,
+  `tests_auto_model.SeveralModelsTest`, `tests_process_pipeline.WhatTheCardShowsTest` (2),
+  `tests_detail_spec`, `tests_cap_from_js.SeveralValuesMenuTest` (2) ; douze contre-épreuves en
+  mémoire, toutes rouges.
+
+**Ce qui reste, dans l'ordre** : (2) les lecteurs du Transcriber sûrs devant une liste ; (3) le
+changement de type des cinq colonnes, validé dans un arbre à part, posé au signal de Fabien, WAMA
+arrêté — une colonne booléenne lue par un champ JSON lève `TypeError` (`JSONField.from_db_value`) : ce
+livrable ne se pose jamais dans l'arbre d'un WAMA en service. Les gestes navigateur de la ⚙ (cocher
+« avec et sans ») s'écrivent et se jouent avec le premier réglage réel, au livrable 3.
+
+**Phasage dit à Fabien (réversible)** : la ⚙ ne coche pas encore plusieurs valeurs d'un nombre, d'un
+curseur, de boutons radio ni d'un interrupteur en deux pastilles ; le serveur les accepte.
+
+**Rouges vus, pas de cette session** : `tests_display_format…test_no_duration_is_written_by_hand_outside_the_brick`
+(six fichiers d'autres sessions) ; `tests_process_pipeline…exported_manifest…` (`imager`, manifeste
+d'une autre session) et `…fusion_is_one_common_step…` (`transcriber_01`, jumelle non régénérée).

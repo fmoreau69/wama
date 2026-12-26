@@ -790,11 +790,14 @@ def relieved_by_cloud(key, saturation, domain: dict, ctx=None, item=None, app_id
 
 def several_values(value):
     """Les valeurs d'un réglage qui en tient PLUSIEURS (une liste à la place de la valeur unique),
-    dans l'ordre, sans doublon ni vide — None pour une valeur unique (texte, nombre, None)."""
+    dans l'ordre, sans doublon ni vide — None pour une valeur unique (texte, nombre, None).
+    Un booléen ou un nombre y GARDE son type (2026-12-26 : `[True, False]`, « avec ET sans » — rendu
+    en texte, `'False'` se lirait « vrai ») ; toute autre valeur est son texte, sans ses blancs."""
     if not isinstance(value, (list, tuple)):
         return None
-    out = list(dict.fromkeys(str(v).strip() for v in value if str(v if v is not None else '').strip()))
-    return out or None
+    kept = (v if isinstance(v, (bool, int, float)) else str(v).strip()
+            for v in value if str(v if v is not None else '').strip())
+    return list(dict.fromkeys(kept)) or None
 
 
 def single_value(value):

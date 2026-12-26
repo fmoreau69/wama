@@ -1061,15 +1061,28 @@ def variation_steps(pipeline, item) -> set:
     La FUSION ferme ce qui varie (`ROUTE §10.6` 4.5, palier 4 du 2026-12-21) : un process qui fusionne
     les variations (`ProcessSpec.fuses_variations`) et son aval (`AppPipeline.from_fusion`) sont joués
     par la source, sur sa meilleure version — jamais par ses variations, même quand ils dépendent d'un
-    process qui varie."""
+    process qui varie.
+
+    Une étape qu'une autre IMPOSE quand elle est activée (`ProcessSpec.required_by_steps` : le
+    débruitage impose le nivellement) varie avec l'interrupteur de celle-ci (2026-12-26, « avec ET
+    sans » un prétraitement) : elle n'a lieu que dans les variations où l'étape qui l'impose est
+    activée — sauf quand son propre interrupteur l'active déjà partout. Jouée par la source, sa
+    sortie serait prêtée aux variations « sans ». Son aval varie avec elle."""
     from wama.common.utils.derived_cards import several_settings
     from wama.common.utils.detail_registry import DetailRegistry
     held = set(several_settings(item))
     if not held:
         return set()
     because = varies_because(pipeline, held, DetailRegistry.engine_field(pipeline.app) in held)
-    closed = pipeline.from_fusion()
-    return {key for key, why in because.items() if why and key not in closed}
+    varied = {key for key, why in because.items() if why}
+    for spec in pipeline.ordered():
+        if spec.key in varied:
+            continue
+        imposed_in_part = (any(pipeline.spec(key).toggle in held for key in spec.required_by_steps)
+                           and not pipeline.enabled(spec, item))
+        if imposed_in_part or any(up in varied for up in spec.depends_on):
+            varied.add(spec.key)
+    return varied - pipeline.from_fusion()
 
 
 def await_variations(item, app_id: str, pipeline, launch: str) -> str:

@@ -629,6 +629,29 @@ class AFactIsShownOnceTest(SimpleTestCase):
         self.assertEqual({'Durée': '1:35', 'Mode': 'Rapide', 'Vitesse': '1.5 x', 'Étapes': 'Étapes 30'},
                          card)
 
+    def test_several_values_of_a_switch_or_a_number_read_in_words(self):
+        """2026-12-26 (several values of any setting, « la voie 1 »): a switch tried « with AND
+        without » reads in words, named on the card — never « True + False »; numbers keep their
+        unit, or their name. Counter-proof: a setting of one value reads as before."""
+        from types import SimpleNamespace
+        from wama.common.utils.card_chips import chips_for
+        from wama.common.utils.detail_registry import settings_from_schema
+        schema = [{'name': 'level', 'label': 'Nivellement', 'type': 'toggle', 'chip': True,
+                   'several': True},
+                  {'name': 'speed', 'label': 'Vitesse', 'type': 'number', 'unit': 'x', 'chip': True,
+                   'several': True},
+                  {'name': 'steps', 'label': 'Étapes', 'type': 'number', 'chip': True, 'several': True},
+                  {'name': 'plain', 'label': 'Simple', 'type': 'toggle', 'chip': True}]
+        element = SimpleNamespace(level=[True, False], speed=[1, 1.5], steps=[20, 30], plain=True)
+        self.assertEqual({'Nivellement': 'avec et sans', 'Vitesse': '1 x + 1.5 x', 'Étapes': '20 + 30',
+                          'Simple': True}, settings_from_schema(element, schema))
+        self.assertEqual({'Nivellement': 'Nivellement : avec et sans', 'Vitesse': '1 x + 1.5 x',
+                          'Étapes': 'Étapes 20 + 30', 'Simple': 'Simple'},
+                         {chip['title']: chip['label'] for chip in chips_for(element, schema)})
+        alone = SimpleNamespace(level=True, speed=1.5, steps=30, plain=False)
+        self.assertEqual({'Nivellement': 'Nivellement', 'Vitesse': '1.5 x', 'Étapes': 'Étapes 30'},
+                         {chip['title']: chip['label'] for chip in chips_for(alone, schema)})
+
     def test_every_number_type_reads_with_its_unit(self):
         """The types come from the schema (`param_schema.NUMERIC_TYPES`) : two lists written in the
         brick knew only « number » and « range », and the imager's « 20 steps » read « 20 » the day its

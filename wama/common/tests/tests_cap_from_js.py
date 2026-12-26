@@ -492,6 +492,56 @@ class SeveralValuesMenuTest(SimpleTestCase):
         self.assertIsNone(bound(['a', 'unknown']))
         self.assertIsNone(bound(['a', 'b'], {'field': 'model', 'capability': 'max_duration_s'}))
 
+    # ── several values of ANY single-value setting (2026-12-26, Fabien: « la voie 1 ») ──────────
+    def test_a_fixed_choice_holds_its_auto_as_a_value_like_another(self):
+        """A choice outside the catalogue (`data-several="plain"`): no « Auto (plusieurs modèles) »,
+        its « auto » is a value one ticks — and the server reads the posted value the same way
+        (`posted_several`, `options_source`). Counter-check: the catalogue choice keeps its autos."""
+        from wama.common.utils.param_schema import posted_several
+        fixed = {'name': 'gate', 'type': 'select', 'several': True}
+        state = lambda value, plain: self._js(  # noqa: E731
+            f'window.WamaParams.severalState({json.dumps(value)}, {json.dumps(plain)})')
+        self.assertEqual({'one': False, 'many': False, 'models': ['auto']}, state('auto', True))
+        self.assertEqual({'one': False, 'many': False, 'models': ['auto', 'off']},
+                         state('["auto","off"]', True))
+        self.assertEqual({'one': True, 'many': False, 'models': []}, state('auto', False))
+        for chosen, server in ((['auto'], 'auto'), (['auto', 'off'], ['auto', 'off'])):
+            posted = self._js('window.WamaParams.severalValue(%s)' % json.dumps(
+                {'one': False, 'many': False, 'models': chosen}))
+            self.assertEqual(server, posted_several({'gate': posted}, 'gate', fixed) or posted)
+        note = lambda models, plain: self._js(  # noqa: E731
+            'window.WamaParams.severalNote(%s, false, %s)' % (
+                json.dumps({'one': False, 'many': False, 'models': models}), json.dumps(plain)))
+        self.assertEqual('', note(['auto'], True))
+        self.assertIn('par valeur', note(['auto', 'off'], True))
+        self.assertNotIn('modèle', note(['auto', 'off'], True))
+        self.assertIn('par modèle', note(['a', 'b'], False))
+        source = (JS / 'wama-params.js').read_text(encoding='utf-8')
+        self.assertIn("p.options_source !== 'catalog'", source)
+
+    def test_a_switch_holds_both_its_states_and_posts_what_the_server_reads(self):
+        """« Essayer avec et sans »: the switch keeps its name and shows ON while it holds both; what
+        `read` posts is the list the server reads back as two booleans."""
+        from wama.common.utils.param_schema import posted_several
+        switch = {'name': 'level', 'type': 'toggle', 'several': True}
+        both = lambda value: self._js(f'window.WamaParams.holdsBoth({json.dumps(value)})')  # noqa: E731
+        shown = lambda value: self._js(f'window.WamaParams.switchShown({json.dumps(value)})')  # noqa: E731
+        self.assertEqual([True, True, True, False, False, False, False],
+                         [both(v) for v in ([True, False], '[true,false]', ['false', 'true'],
+                                            True, 'true', [True], 'not json [')])
+        self.assertEqual([True, True, False, False], [shown(v) for v in ([True, False], True, False, None)])
+        posted = self.v8.eval("""(function () {
+            var box = {type: 'checkbox', checked: true, _wpBoth: true, dataset: {},
+                       getAttribute: function (n) { return n === 'name' ? 'level' : null; }};
+            var plain = {type: 'checkbox', checked: true, dataset: {},
+                         getAttribute: function (n) { return n === 'name' ? 'other' : null; }};
+            return JSON.stringify(window.WamaParams.read(
+                {querySelectorAll: function (sel) { return sel === '[name],[data-param]' ? [box, plain] : []; }}));
+        })()""")
+        posted = json.loads(posted)
+        self.assertIs(True, posted['other'], 'counter-check: a switch alone posts its state')
+        self.assertEqual([True, False], posted_several(posted, 'level', switch))
+
 
 #: A container holding a duration slider and (optionally) its model select, a catalogue stub that
 #: answers at once, and what the brick needs around them. The binding is the REAL one.

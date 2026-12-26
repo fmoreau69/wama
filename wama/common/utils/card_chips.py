@@ -194,11 +194,15 @@ def chips_for(instance, params_json, extra=None, values=None):
             display = libelle
         else:
             display = display_value(field, value, instance)
-            if display == value and _shows_a_number(field) and not field_unit(field):
+            several = bool(field.get('several')) and isinstance(value, (list, tuple))
+            if several and field.get('type') == 'toggle':
+                # « avec et sans » ne dit rien seul : la case se nomme, comme cochée (2026-12-26).
+                display = f"{libelle} : {display}"
+            elif (display == value or several) and _shows_a_number(field) and not field_unit(field):
                 # SEUL cas légitimement préfixé : « 85 » nu ne dit rien sur une card (constat de
                 # Fabien, 31/08 — la card disait « 85 », l'inspecteur « Qualité 85 ») ; le volet,
                 # lui, a le libellé en regard.
-                display = f"{libelle} {value}"
+                display = f"{libelle} {display}"
         chips.append({
             'label': str(display),
             'icon': field.get('icon') or '',
@@ -244,6 +248,11 @@ def auto_choice_label(value) -> str:
     return f"{AUTO_SHORT_LABEL} ({task})"
 
 
+# Les deux états d'une case, quand un réglage les tient TOUS LES DEUX (`Param.several`, un plan
+# d'essais « avec et sans ») — seule, une case cochée se dit par son nom et décochée ne se dit pas.
+SWITCH_WORDS = {True: 'avec', False: 'sans'}
+
+
 def display_value(field, value, instance=None):
     """La valeur d'un réglage telle que WAMA la MONTRE — UNE écriture pour les chips de la card et
     la section INFOS du volet (`detail_registry.settings_from_schema`, 2026-11-19, décision de
@@ -253,6 +262,9 @@ def display_value(field, value, instance=None):
     unité ; la valeur telle quelle sinon (jamais préfixée : c'est à l'appelant de nommer).
     `field` : un réglage du schéma SÉRIALISÉ (`Param.to_dict`)."""
     if field.get('several') and isinstance(value, (list, tuple)):
+        if field.get('type') == 'toggle':
+            # Une case essayée dans ses DEUX états (2026-12-26) : « avec et sans », dans l'ordre tenu.
+            return ' et '.join(dict.fromkeys(SWITCH_WORDS[bool(v)] for v in value))
         # PLUSIEURS valeurs d'un choix unique (2026-12-21, `WAMA_QUALITE §10.12.1`) : chacune par
         # son libellé, comme si elle était seule — « Whisper large v3 + Automatique ».
         return ' + '.join(str(display_value(field, v, instance)) for v in value if v not in (None, ''))

@@ -733,6 +733,102 @@ class NumericMappingCoercionTest(SimpleTestCase):
         self.assertIsNone(coerce_schema_values(self.SCHEMA, {'names': '{}'})['names'])
 
 
+class SeveralValuesOfAnySettingTest(SimpleTestCase):
+    """2026-12-26 (Fabien: « la voie 1 […] l'alignement avec ce qu'on a fait pour les modèles en
+    modifiant le type de colonne des réglages pour porter plusieurs valeurs ») — a switch, a fixed
+    choice or a number whose column keeps a list holds SEVERAL values like the model does
+    (`Param.several`, deduced; `WAMA_QUALITE §10.12.1`): each value in the TYPE of its setting, a list
+    of one value is that value, and « auto » means « several models » for a catalogue choice only."""
+
+    SCHEMA = [
+        {'name': 'level', 'type': 'toggle', 'several': True},
+        {'name': 'gate', 'type': 'select', 'several': True,
+         'choices': [('auto', 'Auto'), ('on', 'On'), ('off', 'Off')]},
+        {'name': 'engine', 'type': 'select', 'several': True, 'options_source': 'catalog'},
+        {'name': 'strength', 'type': 'number', 'several': True, 'min': 0, 'max': 1, 'default': 0.5},
+        {'name': 'kernel', 'type': 'number', 'several': True, 'min': 1, 'max': 9, 'step': 2,
+         'default': 3},
+        {'name': 'plain', 'type': 'toggle'},
+    ]
+
+    def _column_stub(self, **columns):
+        """A model stand-in for `derive_from_model`: real unbound fields, no table."""
+        for name, field in columns.items():
+            field.set_attributes_from_name(name)
+
+        class _Meta:
+            @staticmethod
+            def get_field(name):
+                return columns[name]
+        return type('Stub', (), {'_meta': _Meta})
+
+    def test_a_setting_holds_several_values_where_its_column_keeps_a_list(self):
+        from wama.common.utils.param_schema import SEVERAL_TYPES, derive_from_model
+        stub = self._column_stub(
+            level=models.JSONField(default=False), gate=models.JSONField(default='auto'),
+            strength=models.JSONField(default=0.5), classes=models.JSONField(default=list),
+            flat=models.BooleanField(default=False), text=models.CharField(max_length=8))
+        derived = {p.name: p for p in derive_from_model(
+            stub, include=['level', 'gate', 'strength', 'classes', 'flat', 'text'],
+            overrides={'level': {'type': 'toggle'}, 'gate': {'type': 'select'},
+                       'strength': {'type': 'number'}, 'classes': {'type': 'multiselect'},
+                       'text': {'type': 'select'}})}
+        self.assertEqual({'level': True, 'gate': True, 'strength': True, 'classes': False,
+                          'flat': False, 'text': False},
+                         {name: p.several for name, p in derived.items()})
+        self.assertNotIn('multiselect', SEVERAL_TYPES)
+        self.assertNotIn('mapping', SEVERAL_TYPES)
+
+    def test_each_value_is_read_in_the_type_of_its_setting(self):
+        from wama.common.utils.param_schema import coerce_schema_values
+        read = lambda data: coerce_schema_values(self.SCHEMA, data)   # noqa: E731
+        self.assertEqual({'level': [True, False]}, read({'level': [True, False]}))
+        both = read({'level': '["true", "false"]'})['level']
+        self.assertEqual([True, False], both)
+        self.assertIs(False, both[1], "« without » is the boolean, never the text 'false'")
+        self.assertIs(True, read({'level': ['on', 'true']})['level'], 'twice the same value: one')
+        self.assertIs(False, read({'level': '[false]'})['level'], 'a list of one value is that value')
+        self.assertIs(True, read({'level': 'true'})['level'], 'a value alone, as before')
+        self.assertEqual({'strength': [0.3, 1]}, read({'strength': ['0.3', 7]}),
+                         'each number bounded by the setting')
+        self.assertEqual({'gate': ['on', 'off']}, read({'gate': ['on', 'off']}))
+
+    def test_auto_means_several_models_for_a_catalogue_choice_only(self):
+        from wama.common.utils.param_schema import coerce_schema_values
+        self.assertEqual({'engine': ['auto']}, coerce_schema_values(self.SCHEMA, {'engine': ['auto']}))
+        self.assertEqual({'gate': 'auto'}, coerce_schema_values(self.SCHEMA, {'gate': ['auto']}),
+                         'the « auto » of a fixed choice is a value like another')
+        self.assertEqual({'gate': ['auto', 'off']},
+                         coerce_schema_values(self.SCHEMA, {'gate': ['auto', 'off']}))
+
+    def test_the_door_judges_each_value_and_names_the_one_it_turns_down(self):
+        from wama.common.utils.param_schema import schema_refusals
+        self.assertEqual({}, schema_refusals(self.SCHEMA, {
+            'level': [True, False], 'gate': ['auto', 'off'], 'strength': [0.2, '0.4'],
+            'kernel': [3, 5]}))
+        self.assertIn('perhaps', schema_refusals(self.SCHEMA, {'level': ['true', 'perhaps']})['level'])
+        self.assertIn('never', schema_refusals(self.SCHEMA, {'gate': ['on', 'never']})['gate'])
+        self.assertIn('beaucoup', schema_refusals(self.SCHEMA, {'strength': [0.2, 'beaucoup']})['strength'])
+        self.assertIn('4', schema_refusals(self.SCHEMA, {'kernel': [3, 4]})['kernel'],
+                      'a number off the grid of its setting, in a list as alone')
+
+    def test_counterproof_a_setting_of_one_value_still_takes_one(self):
+        from wama.common.utils.param_schema import coerce_schema_values, schema_refusals
+        self.assertIn('plain', schema_refusals(self.SCHEMA, {'plain': [True, False]}))
+        self.assertIs(True, coerce_schema_values(self.SCHEMA, {'plain': 'true'})['plain'])
+
+    def test_a_closed_list_judges_each_value_before_the_column_keeps_them(self):
+        from wama.common.utils.batch_views import _holds, _within_choices
+        choices = [('auto', 'Auto'), ('on', 'On'), ('off', 'Off')]
+        kept, text = models.JSONField(choices=choices), models.CharField(max_length=8, choices=choices)
+        item = type('Item', (), {'_meta': self._column_stub(gate=kept, mode=text)._meta})()
+        self.assertTrue(_within_choices(item, 'gate', ['on', 'off']))
+        self.assertFalse(_within_choices(item, 'gate', ['on', 'never']))
+        self.assertTrue(_within_choices(item, 'gate', 'on'))
+        self.assertTrue(_holds(item, 'gate', ['on', 'off']))
+        self.assertFalse(_holds(item, 'mode', ['on', 'off']), 'a text column keeps one value')
+
+
 class IntervalCoercionTest(SimpleTestCase):
     """`param_schema._coerce_interval` (2026-11-28, the `interval` type — a slider with two
     handles) : two bounds brought inside the setting's, put back in order ; the whole range is

@@ -395,12 +395,18 @@ class Param:
                                                 # `show_*` de l'anonymizer). `None` = non déclaré : la garde
                                                 # `tests_process_watched` le refuse, sauf interrupteur d'un
                                                 # process (`toggle`) ou réglage de sortie (`output_spec`).
-    several: bool = False                       # Choix à valeur unique qui peut en tenir PLUSIEURS
+    several: bool = False                       # Réglage à valeur unique qui peut en tenir PLUSIEURS
                                                 # (2026-12-21, `WAMA_QUALITE §10.12.1`) : DÉDUIT, jamais
-                                                # déclaré — un `select` gardé dans une colonne JSON
-                                                # (`derive_from_model`). Plusieurs valeurs y sont
-                                                # encapsulées en liste ; au lancement, chacune devient une
-                                                # VARIATION de la card. Ailleurs, une liste est refusée.
+                                                # déclaré — un réglage d'un type à valeur unique
+                                                # (`SEVERAL_TYPES` : choix, interrupteur, nombre) gardé
+                                                # dans une colonne JSON (`derive_from_model`). Plusieurs
+                                                # valeurs y sont encapsulées en liste, chacune dans le
+                                                # type du réglage (`[true, false]` : avec ET sans) ; au
+                                                # lancement, chaque combinaison devient une VARIATION de
+                                                # la card. Ailleurs, une liste est refusée. Le modèle
+                                                # seul le 2026-12-21 ; tout réglage dont la colonne est
+                                                # convertie depuis le 2026-12-26 (décision de Fabien :
+                                                # « la voie 1 », comme pour les modèles).
     auto_combines: bool = False                 # « Auto (plusieurs modèles) » COMBINE ses modèles DANS
                                                 # la card au lieu d'une variation par modèle : l'app les
                                                 # tire et unit leurs résultats en une tâche — sa
@@ -448,6 +454,13 @@ def format_display(value, display_format: str) -> Optional[str]:
     except (TypeError, ValueError):
         return None
     return None
+
+
+#: Les types de réglage À VALEUR UNIQUE qui peuvent en tenir PLUSIEURS quand leur colonne garde une
+#: liste (`Param.several`, `WAMA_QUALITE §10.12.1`) : un choix, un interrupteur (« avec ET sans »), un
+#: nombre. Les réglages de tirage (température, graine…) et le curseur d'intention n'y sont pas : leur
+#: vide est une valeur (`EMPTY_IS_NONE_TYPES`), à décider le jour où l'un d'eux doit varier.
+SEVERAL_TYPES = ('select', 'radio', 'toggle', 'number', 'range')
 
 
 # ── Dérivation depuis un modèle Django ───────────────────────────────────────
@@ -532,10 +545,12 @@ def derive_from_model(model_class, include: List[str], overrides: dict = None) -
         # dont un neuf (le redressement des pages du reader). Une aide DÉCLARÉE reste.
         if p.options_source == 'catalog' and 'help' not in ov:
             p.help = ''
-        # PLUSIEURS valeurs (2026-12-21) : un choix unique dont la colonne garde une liste.
+        # PLUSIEURS valeurs (2026-12-21) : un réglage à valeur unique dont la colonne garde une liste.
+        # Un type dont la valeur est déjà une liste ou un objet (`multiselect`, `mapping`,
+        # `interval`) a sa colonne JSON pour LUI : il n'en tient jamais plusieurs.
         try:
             from django.db.models import JSONField
-            p.several = p.type == 'select' and isinstance(meta.get_field(name), JSONField)
+            p.several = p.type in SEVERAL_TYPES and isinstance(meta.get_field(name), JSONField)
         except Exception:
             p.several = False
         params.append(p)
@@ -1768,18 +1783,41 @@ def _coerce_list(raw):
     return out
 
 
-def posted_several(data, name):
-    """Les valeurs d'un choix à valeur UNIQUE posté avec PLUSIEURS valeurs (2026-12-21,
+def _typed_value(p, raw):
+    """UNE valeur d'un réglage qui en tient plusieurs, dans le TYPE de ce réglage — la règle de
+    `coerce_schema_values` pour une valeur seule : un interrupteur en booléen, un nombre BORNÉ par le
+    schéma (`coerce_params`, la borne unique), un choix tel quel."""
+    ptype = _pget(p, 'type')
+    if ptype == 'toggle':
+        return raw if isinstance(raw, bool) else str(raw).strip().lower() in TRUTHY
+    if ptype in NUMERIC_TYPES:
+        name = _pget(p, 'name')
+        val = coerce_params([p], {name: raw}).get(name)
+        return int(val) if val is not None and float(val).is_integer() else val
+    return raw
+
+
+def posted_several(data, name, p=None):
+    """Les valeurs d'un réglage à valeur UNIQUE posté avec PLUSIEURS valeurs (2026-12-21,
     `WAMA_QUALITE §10.12.1`) — une liste (appel d'outil, JSON), un champ répété (`QueryDict`) ou le
     JSON d'une liste ; None pour une valeur unique postée comme telle. Une liste d'UNE valeur est
-    cette valeur — sauf « auto », qui y dit l'auto à PLUSIEURS modèles (`auto_model.draw_several`)."""
+    cette valeur — sauf « auto », qui y dit l'auto à PLUSIEURS modèles (`auto_model.draw_several`).
+
+    `p` : le réglage (2026-12-26, plusieurs valeurs d'un interrupteur, d'un choix fixe, d'un nombre) —
+    chaque valeur est alors rendue dans SON type (`_typed_value` : `[true, false]`, des nombres
+    bornés), les doublons une fois typés retirés ; et « auto » ne dit l'auto à plusieurs modèles que
+    pour un choix du CATALOGUE : ailleurs c'est une valeur comme une autre (le mode « auto » du VAD),
+    et la liste d'une valeur est cette valeur. Sans `p` : des textes, la lecture d'un choix de modèle."""
     from wama.common.utils.auto_model import is_auto
     many = data.getlist(name) if hasattr(data, 'getlist') else None
     raw = many if many is not None and len(many) > 1 else (data.get(name) if hasattr(data, 'get') else None)
     if not (isinstance(raw, (list, tuple)) or (isinstance(raw, str) and raw.lstrip().startswith('['))):
         return None
     values = _coerce_list(raw)
-    if len(values) == 1 and not is_auto(values[0]):
+    models = p is None or _pget(p, 'options_source') == 'catalog'
+    if p is not None:
+        values = list(dict.fromkeys(_typed_value(p, value) for value in values))
+    if len(values) == 1 and not (models and is_auto(values[0])):
         return values[0]
     return values or None
 
@@ -1873,11 +1911,12 @@ def coerce_schema_values(schema, data, only_present: bool = True) -> dict:
             # Un formulaire (`QueryDict`) répète le champ : `get` n'en rend que la DERNIÈRE valeur.
             out[name] = _coerce_list(data.getlist(name) if hasattr(data, 'getlist') else raw)
             continue
-        if ptype == 'select' and raw is not None and _pget(p, 'several'):
-            several = posted_several(data, name)
+        if raw is not None and _pget(p, 'several'):
+            several = posted_several(data, name, p)
             if several is not None:
-                # PLUSIEURS valeurs d'un choix à valeur unique (2026-12-21, `WAMA_QUALITE §10.12.1`) :
-                # encapsulées en liste au même endroit ; la colonne qui la garde en juge à l'écriture.
+                # PLUSIEURS valeurs d'un réglage à valeur unique (2026-12-21, `WAMA_QUALITE §10.12.1`) :
+                # encapsulées en liste au même endroit, chacune dans le type du réglage (2026-12-26) ;
+                # la colonne qui la garde en juge à l'écriture.
                 out[name] = several
                 continue
         if ptype == 'interval' and raw is not None:
@@ -2088,8 +2127,11 @@ def schema_refusals(schema, data, held=None) -> dict:
             value = _coerce_list(data.getlist(name) if hasattr(data, 'getlist') else data[name])
             known = {str(v) for v in _coerce_list(held.get(name))} if held.get(name) else set()
             value = [v for v in value if v not in known]
-        elif _pget(p, 'type') == 'select' and posted_several(data, name) is not None:
-            value = posted_several(data, name)      # plusieurs valeurs : chacune jugée
+        elif ((_pget(p, 'type') == 'select' or _pget(p, 'several'))
+              and posted_several(data, name) is not None):
+            # Plusieurs valeurs : chacune jugée, telle que REÇUE (en texte — la coercition les type
+            # ensuite, et une valeur illisible n'y deviendrait pas le défaut du réglage en silence).
+            value = posted_several(data, name)
             if not _pget(p, 'several') and isinstance(value, list):
                 given_several_refused[name] = value
                 continue
@@ -2111,6 +2153,18 @@ def schema_refusals(schema, data, held=None) -> dict:
     for p in schema:
         name = _pget(p, 'name')
         if name in out or name not in given:
+            continue
+        if _pget(p, 'several') and isinstance(given[name], list):
+            # Plusieurs valeurs (2026-12-26) : chacune se lit dans le type du réglage, et un nombre
+            # tombe sur sa grille — la première qui ne passe pas refuse la liste, en la nommant.
+            for one in given[name]:
+                why = _unreadable(p, one)
+                if not why and _pget(p, 'type') in NUMERIC_TYPES:
+                    off_grid = unapplicable_numeric_values([p], coerce_params([p], {name: one}))
+                    why = '{!r} — {}'.format(*off_grid[name]) if name in off_grid else ''
+                if why:
+                    out[name] = why
+                    break
             continue
         why = _unreadable(p, given[name])
         if why:

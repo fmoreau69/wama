@@ -170,7 +170,9 @@ def _settings_only(data: dict) -> dict:
 
 
 def _within_choices(item, name, value) -> bool:
-    """Vrai si le champ `name` du modèle n'a pas de liste fermée, ou si `value` en fait partie."""
+    """Vrai si le champ `name` du modèle n'a pas de liste fermée, ou si `value` en fait partie —
+    chacune de ses valeurs, quand le réglage en tient PLUSIEURS (`auto_model.several_values`,
+    2026-12-26 : un choix fixe dont la colonne garde une liste)."""
     try:
         field = item._meta.get_field(name)
     except Exception:
@@ -178,7 +180,9 @@ def _within_choices(item, name, value) -> bool:
     choices = getattr(field, 'choices', None)
     if not choices:
         return True
-    return str(value) in {str(c[0]) for c in choices}
+    from wama.common.utils.auto_model import several_values
+    known = {str(c[0]) for c in choices}
+    return all(str(one) in known for one in several_values(value) or [value])
 
 
 def _holds(item, name, value) -> bool:

@@ -3872,7 +3872,62 @@ sur décision ; toutes les apps recensées, seules les ADOPTANTES transformées)
 >   lisent aujourd'hui la liste DANS la colonne. Le concile n'a pas pesé que `backend` et
 >   `model_to_use` resteraient alors sur l'autre chemin, ni que Fabien avait choisi « (a) convertir la
 >   colonne en JSON » le 2026-12-21.
-> - ⏳ **Décision de Fabien attendue** — rien n'est écrit dans le code.
+> - ✅ **Décision de Fabien du 2026-12-26 : la voie 1** — *« Ok pour la voie 1. C'est l'alignement avec ce
+>   qu'on a fait pour les modèles en modifiant le type de colonne des réglages pour porter plusieurs
+>   valeurs […] On ne prend pas de risque, on vérifie systématiquement avant/après pour n'introduire
+>   aucune régression, ne rien casser, ne rien perdre, ne rien oublier »*. Les listes vivent DANS la
+>   colonne du réglage, convertie en JSON, comme `backend` le 21/12 : un seul chemin, celui des modèles.
+>
+> **Ce que la voie 1 exige, et l'ordre retenu (2026-12-26).** Une colonne dont le TYPE change ne se lit
+> pas des deux côtés d'une relance : Django relit une colonne JSON par `json.loads`
+> (`JSONField.from_db_value`), qui lève `TypeError` sur le booléen d'une colonne pas encore migrée ; et
+> le code d'avant écrit un booléen dans une colonne devenue JSON. Le changement de type d'une colonne se
+> pose donc WAMA ARRÊTÉ (modèle et migration ensemble, puis `migrate`, puis relance), jamais dans
+> l'arbre d'un WAMA en service. D'où trois livrables :
+> 1. 🔄 **l'entrée commune élargie, sans effet sur la base** (2026-12-26, écrit et gardé ; les gestes
+>    navigateur attendent un réglage réel, livrable 3) :
+>    - *la déduction* — `Param.several` vaut pour tout réglage à UNE valeur (`param_schema.SEVERAL_TYPES` :
+>      choix, bouton radio, interrupteur, nombre, curseur) dont la colonne garde une liste (`JSONField`) ;
+>      les réglages qui tiennent déjà une liste ou un dictionnaire (`multiselect`, `mapping`, `interval`)
+>      n'en sont pas. Mesuré avant d'écrire : des 13 réglages déjà en colonne JSON, seuls
+>      `model_to_use` et `backend` sont des choix — aucun autre ne bascule ;
+>    - *la porte* — chaque valeur d'une liste est lue dans le TYPE de son réglage (`posted_several`,
+>      `_typed_value` : « avec et sans » est `[true, false]`, jamais le texte `'false'`, qui vaudrait
+>      vrai), jugée une à une (`schema_refusals` : la valeur refusée est nommée ; `_within_choices`) ;
+>      une liste d'une valeur est cette valeur ; `["auto"]` ne veut dire « plusieurs modèles » que pour
+>      un choix du CATALOGUE (`options_source`), l'« auto » d'un choix fixe est une valeur comme une
+>      autre ; `several_values` garde le type ;
+>    - *le plan* — le produit des listes est lu par les règles du pipeline
+>      (`derived_cards.effective_combination`, sur une copie jamais enregistrée) : un interrupteur vaut ce
+>      que son étape fera (imposée : allumée), un réglage que seules des étapes éteintes lisent ne
+>      distingue rien et ne se dit pas dans le rôle ; deux combinaisons qui font la même chose font UNE
+>      variation (elles auraient compté deux fois dans la meilleure version). Le réglage qui nomme le
+>      modèle n'est jamais fusionné ; une erreur de lecture laisse la combinaison telle quelle ;
+>    - *qui joue quoi* — une étape imposée par une autre dont l'interrupteur tient plusieurs valeurs
+>      (`required_by_steps`) est jouée par les VARIATIONS quand son propre interrupteur ne l'allume pas
+>      partout (`batch_plan.variation_steps`) : jouée par la source, sa sortie aurait été prêtée aux
+>      variations « sans » ;
+>    - *l'affichage* — une case qui tient ses deux états se lit « avec et sans » au volet et
+>      « <réglage> : avec et sans » sur la card (`card_chips.SWITCH_WORDS`), jamais « True + False » ;
+>    - *la ⚙* — un choix FIXE à plusieurs valeurs prend la vue des modèles en version sobre (pas de
+>      ligne « Auto », « une variation par valeur cochée ») ; un interrupteur reçoit une seconde case
+>      « Essayer avec et sans », dans le rendu simple comme en tête de la section de son étape
+>      (`wama-params.js`, `_bindBoth` — l'interrupteur reste le seul porteur du réglage).
+>    Photo avant/après sur la base réelle (24 modèles de card, la porte sur cinq formes postées de
+>    chaque réglage tenu, les plans de tous les lots) : **0 différence**.
+>    ⚠ **Phasage, réversible** : la ⚙ ne sait pas encore cocher plusieurs valeurs d'un NOMBRE, d'un
+>    curseur, de boutons radio ni d'un interrupteur en deux pastilles (`pills`) — le serveur les
+>    accepte (assistant, API, fichier de lot). Les réglages d'échantillonnage (`sampling_*`) et le
+>    curseur d'intention restent hors de la déduction : leur vide est une valeur.
+> 2. ⏳ **les lecteurs du Transcriber rendus sûrs devant une liste**, toujours sans effet sur la base
+>    (`views.py:107`, 389, 436, 1129 ; `_transcript_card.html:54` ; `workers.py:454`, 477, 679).
+> 3. ⏳ **le changement de type** de `preprocess_audio`, `denoise_model`, `level_speech`, `vad_mode`,
+>    `language_mode` (migration `to_jsonb`, types déclarés dans `params.py`), validé dans un arbre à
+>    part sur sa propre base de test, posé seulement au signal de Fabien, WAMA arrêté. Ensuite : geste
+>    navigateur, outil de l'assistant, générateur et jumelles, `align_variation_lots`,
+>    `asr_eval_corpus` sur le plan, `EvaluationSpec.config_params` ramené à la déduction, le libellé
+>    d'une variation (`role_label` dit encore `level_speech=True`), et l'interrupteur de la bande de
+>    la card devant une liste.
 
 **Marches suivantes** : 4 — l'aperçu et la page d'édition (piste d'accord, alternatives au clic) ;
 5 — le Transcriber (vote mot à mot horodaté ; ⚠ un verbatim ne reçoit que des SIGNAUX,

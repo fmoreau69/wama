@@ -1605,6 +1605,19 @@ class SeveralModelsTest(SimpleTestCase):
         self.assertIsNone(single_value(['a', 'b']))
         self.assertEqual('a', single_value('a'))
 
+    def test_a_switch_or_a_number_keeps_its_type_in_a_list(self):
+        """2026-12-26, several values of ANY single-value setting (Fabien: « la voie 1 », like the
+        models): « with AND without » is `[True, False]` — read as text, `'False'` would be truthy
+        for the variation that receives it. A value alone stays what it was."""
+        from wama.common.utils.auto_model import several_values, single_value
+        with_and_without = several_values([True, False, True])
+        self.assertEqual([True, False], with_and_without)
+        self.assertIs(False, with_and_without[1])
+        self.assertEqual([0.3, 2], several_values([0.3, 2, 0.3]))
+        self.assertIs(True, single_value(True))
+        self.assertIs(False, single_value(False))
+        self.assertIsNone(single_value([True, False]))
+
     def test_the_number_of_models_follows_the_slider(self):
         from wama.common.utils.auto_model import several_count
         self.assertEqual(2, several_count(6, 0))
