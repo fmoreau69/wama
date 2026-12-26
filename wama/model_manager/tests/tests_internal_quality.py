@@ -3,6 +3,8 @@
 Mesures SEMÉES directement dans `ResultEvaluation` : le calcul se juge sur des comptes connus,
 pas sur ce que le parc a mesuré ce jour-là.
 """
+from unittest import mock
+
 from django.contrib.auth.models import User
 from django.test import SimpleTestCase, TestCase
 
@@ -78,6 +80,75 @@ class ReadOnlyByConstructionTest(TestCase):
         model.refresh_from_db()
         self.assertIsNone(model.benchmark_index)
         self.assertNotIn('internal', model.benchmark_meta or {})
+
+
+class ABenchKeepsTheMeasuresItReplacesTest(TestCase):
+    """2026-12-26 (Fabien : « un rejeu ultérieur du lot pourrait agréger les données d'évaluation sous
+    forme de versions dans les données directement » ; the council of the same day : add a measure at
+    each replay) : a bench has no card, so its NOTE carries the measures it replaced."""
+
+    WHERE = dict(app='model_manager', object_type='AnyBench', object_id=7, metric='any_rate')
+
+    def _write(self, value, detail, protocol='any_v1', **options):
+        from wama.common.models import ResultEvaluation
+        from wama.model_manager.services.internal_quality import write_bench_note
+        write_bench_note(self.WHERE, {'model_key': 'ollama:any', 'value': value, 'direction': 'lower',
+                                      'protocol': protocol, 'reference_sha256': 'a' * 64,
+                                      'detail': detail}, **options)
+        return ResultEvaluation.objects.get(**self.WHERE)
+
+    def test_each_replay_adds_a_measure_and_loses_none(self):
+        from wama.model_manager.services import internal_quality as iq
+        conditions = 'wama.common.services.pass_conditions.conditions_of'
+        with mock.patch(conditions, return_value={'hardware': 'card A'}):
+            first = self._write(0.4, {'errors': 4, iq.PER_ITEM_KEY: {'p/1': [4, 10]}})
+        self.assertNotIn(iq.EARLIER_KEY, first.detail, 'nothing was replaced')
+        with mock.patch(conditions, side_effect=RuntimeError('no card')):
+            self._write(0.3, {'errors': 3, iq.FAILED_ATTEMPTS_KEY: {'p': {'items': 1}}})
+        row = self._write(0.2, {'errors': 2}, protocol='any_v2')
+        earlier = row.detail[iq.EARLIER_KEY]
+        self.assertEqual([(0.4, 'any_v1', 4), (0.3, 'any_v1', 3)],
+                         [(one['value'], one['protocol'], one['errors']) for one in earlier])
+        self.assertEqual([{'hardware': 'card A'}, None], [one.get(iq.CONDITIONS_KEY) for one in earlier])
+        self.assertEqual(first.measured_at.isoformat(timespec='seconds'), earlier[0]['at'])
+        self.assertFalse({iq.PER_ITEM_KEY, iq.FAILED_ATTEMPTS_KEY, iq.EARLIER_KEY}
+                         & {name for one in earlier for name in one}, 'the lists per item stay out')
+        # A note completed group by group : only the groups measured AGAIN were replaced.
+        self.assertEqual(2, len(self._write(0.2, {}, remeasured={}).detail[iq.EARLIER_KEY]))
+        row = self._write(0.1, {}, remeasured={'en-fr': {'chrf': 60.0}})
+        self.assertEqual((None, {'en-fr': {'chrf': 60.0}}),
+                         tuple(row.detail[iq.EARLIER_KEY][-1][k] for k in ('value', 'groups')))
+
+    def test_the_sheet_of_the_model_shows_them(self):
+        from wama.model_manager.models import AIModel
+        from wama.model_manager.services.quality_facts import facts_by_key, quality_facts
+        model = AIModel.objects.create(model_key='ollama:any', name='any', source='ollama', model_type='llm')
+        self._write(0.4, {})
+        self.assertNotIn('history', facts_by_key(quality_facts(model)))
+        self._write(0.3, {})
+        self._write(0.3, {}, remeasured={'en-fr': {'chrf': 60.0}})
+        told = facts_by_key(quality_facts(model))['history']
+        self.assertEqual(2, len(told))
+        self.assertIn('any_rate : 1 groupe remesuré (en-fr)', ' '.join(told))
+        self.assertIn('any_rate : 0.4', ' '.join(told))
+
+    def test_no_bench_ranges_its_note_any_other_way(self):
+        """Read in the code (AST) : a bench written tomorrow that calls the table itself would replace
+        its measure in silence."""
+        import ast
+        from pathlib import Path
+
+        from django.conf import settings
+        writers = []
+        for path in sorted((Path(settings.BASE_DIR) / 'wama' / 'model_manager').rglob('*.py')):
+            if {'tests', 'migrations'} & set(path.parts):
+                continue
+            for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+                if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                        and node.func.attr in ('update_or_create', 'create', 'bulk_create', 'get_or_create')
+                        and ast.unparse(node.func.value) == 'ResultEvaluation.objects'):
+                    writers.append(path.name)
+        self.assertEqual(['internal_quality.py'], writers)
 
 
 class EachScaleLeadsToItsReportTest(TestCase):

@@ -54,7 +54,7 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:qualite-auto-amelioration` — gouvernance de l'auto-amélioration : humain toujours pour les consignes ; auto-ajustement borné pour les paramètres numériques ?
   - `decision:qualite-accord-entre-familles` — la consistance de lignée dans M6 : pondérer l'accord par la diversité des familles (deux YOLO ≠ un YOLO + un DETR) — déclarer la famille où…
   - `decision:modele-neuf-face-aux-mesures` — Modèle neuf face aux modèles mesurés — piste de Fabien, ⏳ à discuter : sur les modèles qui ont À LA FOIS une mesure interne et des notes a…
-  - `decision:lots-evaluation-termines` — proposé à Fabien : (a) garder les cards des lots terminés ; (b) donner aux bancs l'historique de leurs mesures, dans la note elle-même…
+  - `decision:lots-evaluation-termines` — proposé à Fabien : garder les cards des lots terminés (rien n'est supprimé aujourd'hui)…
   - `decision:transcriber-manifeste-translategemma` — Décision de Fabien attendue : ce modèle ne figure plus parmi ceux que les menus du Transcriber proposent — retrait voulu (le manifeste se…
 - **[Harnais d'agents — état de l'art](../ia/WAMA_HARNESS.md)**
   - `decision:assistant-liste-outils-une-fois` — ne plus envoyer la liste d'outils DEUX fois (texte et déclaration native) à un modèle qui reçoit la déclaration
@@ -1066,5 +1066,7 @@ Réponses de Fabien au bloc du matin ; détail et avis du concile : `WAMA_QUALIT
 - 📏 Tests : périmètre de 2 559, sept rouges, aucun de ce livrable — `DownloadTokenTest`,
   `EntreesParDefautDeLaTacheTest` (tâche `character-creation`, sans modalité), `AdjustmentBasisTest`, le budget
   des noms de classes de test (136 > 135), et la durée des registres (verte rejouée seule). 17 contre-épreuves rouges.
+- ✅ Les bancs gardent les mesures qu'ils remplacent, dans la note (`internal_quality.write_bench_note`, seule
+  écriture) : date, valeur, protocole, comptes, conditions ; la fiche montre les trois dernières.
 - 🔴 Relancer gunicorn et les workers : la page des sources et le rejeu de la nuit servent le code d'avant.
 - ⏳ Vagues d'Albert (Ministral, gpt-oss, deepseek) ; question (ii) du modèle LOCAL qui dépasse son délai.

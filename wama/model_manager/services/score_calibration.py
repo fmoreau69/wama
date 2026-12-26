@@ -52,11 +52,11 @@ def record_sweep(entry, *, label: str, sweep: dict, reference_name: str, referen
                  floor=None) -> None:
     """Garde le balayage d'UN modèle sur UN jeu, pour une classe (①) — valeur nulle : rien n'entre
     dans le choix des modèles."""
-    from wama.common.models import ResultEvaluation
-    ResultEvaluation.objects.update_or_create(
-        app='model_manager', object_type=f'{CALIBRATION_OBJECT}:{reference_name}'[:64],
-        object_id=entry.pk, metric=metric_for(label),
-        defaults={'model_key': entry.model_key, 'value': None, 'direction': 'higher',
+    from .internal_quality import write_bench_note
+    write_bench_note(
+        dict(app='model_manager', object_type=f'{CALIBRATION_OBJECT}:{reference_name}'[:64],
+             object_id=entry.pk, metric=metric_for(label)),
+        {'model_key': entry.model_key, 'value': None, 'direction': 'higher',
                   'protocol': CALIBRATION_PROTOCOL, 'reference_sha256': reference_sha256,
                   'reference_name': reference_name,
                   'detail': {'sweep': sweep, 'floor': floor, 'label': label}})

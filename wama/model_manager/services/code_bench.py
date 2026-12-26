@@ -651,17 +651,17 @@ def bench_code_fix(entry, sample: str, *, record: bool = False, limit: int = 0, 
     failed = sum(e for e, _n in per_item.values())
     rate = round(failed / len(per_item), 4) if per_item else None
     if record and rate is not None and not unfinished:
-        from wama.common.models import ResultEvaluation
-        from wama.model_manager.services.internal_quality import FAMILIES_KEY, PER_ITEM_KEY
+        from wama.model_manager.services.internal_quality import (FAMILIES_KEY, PER_ITEM_KEY,
+                                                                   write_bench_note)
         from .bench import RECALL_APP
         # Aucune VITESSE apprise (revérification du 2026-12-21) : la durée d'une tâche est surtout
         # celle du harnais (arbre, deux lancements de Django), et l'unité « tâche » écraserait celle
         # que le modèle a apprise ailleurs (le jeton) — `eta_estimator._learn`.
         digest = hashlib.sha256('\n'.join(t['sha'] for t in tasks).encode('utf-8'))
         digest.update(CODE_FIX_PROTOCOL.encode('utf-8'))
-        ResultEvaluation.objects.update_or_create(
-            app=RECALL_APP, object_type=CODE_FIX_OBJECT, object_id=entry.pk, metric=CODE_FIX_METRIC,
-            defaults={'model_key': entry.model_key, 'value': rate, 'direction': 'lower',
+        write_bench_note(
+            dict(app=RECALL_APP, object_type=CODE_FIX_OBJECT, object_id=entry.pk, metric=CODE_FIX_METRIC),
+            {'model_key': entry.model_key, 'value': rate, 'direction': 'lower',
                       'protocol': CODE_FIX_PROTOCOL, 'reference_sha256': digest.hexdigest(),
                       'reference_name': ref.get('name') or CODE_FIX_BENCHMARK,
                       'detail': {'errors': failed, 'reference_length': len(per_item), 'unit': TASK_UNIT,

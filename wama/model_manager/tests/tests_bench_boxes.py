@@ -1159,6 +1159,12 @@ class TranslationBenchTest(TestCase):
                 return super().translate(text, source_lang, target_lang, **options)
         run('albert:at-once', service=Meanwhile)
         self.assertEqual(['en-fr', 'fr-en'], sorted(note('albert:at-once').detail['scores']))
+        # A pair measured AGAIN keeps the measure it replaces ; the other pair, untouched, is not one.
+        self.assertNotIn('earlier_measures', note('albert:at-once').detail)
+        before = note('albert:at-once').detail['scores']['fr-en']
+        run('albert:at-once')
+        self.assertEqual([{'fr-en': before}],
+                         [one['groups'] for one in note('albert:at-once').detail['earlier_measures']])
         # The sentence changed between the two days : its answer is no longer the answer to it.
         closed.add('Il pleut à Paris.')
         run('albert:changed')

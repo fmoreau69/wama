@@ -156,11 +156,25 @@ def _other_benches(m, ctx):
 
 
 def _history(m, ctx):
+    """Les notes d'avant : celles des bancs tiers (`benchmark_sync.HISTORY_KEY`), puis les mesures de WAMA
+    qu'un rejeu a remplacées (`internal_quality.earlier_measures`, 2026-12-26), les trois dernières."""
     history = (m.benchmark_meta or {}).get('history') or {}
-    if not history:
-        return []
-    return [(' · '.join(f"{scale} : {_value(h.get('value'))} ({h.get('at')})"
-                        for scale, h in history.items() if isinstance(h, dict)), [])]
+    out = [(' · '.join(f"{scale} : {_value(h.get('value'))} ({h.get('at')})"
+                       for scale, h in history.items() if isinstance(h, dict)), [])] if history else []
+    earlier = ctx['earlier_measures'].get(m.model_key) or []
+    for one in earlier[:SHOWN_EARLIER]:
+        groups = one.get('groups') or {}
+        said = (f"{len(groups)} groupe{'s' if len(groups) > 1 else ''} remesuré{'s' if len(groups) > 1 else ''} "
+                f"({', '.join(sorted(groups)[:4])}{'…' if len(groups) > 4 else ''})" if groups
+                else _value(one['value']) if one.get('value') is not None else '')
+        if said:
+            out.append((f"mesure WAMA {one['metric']} : {said}, remplacée depuis (rangée le {str(one['at'])[:10]})",
+                        []))
+    return out
+
+
+#: Les mesures remplacées que la fiche montre : la note les garde toutes.
+SHOWN_EARLIER = 3
 
 
 def _matched(m, ctx):
@@ -356,10 +370,16 @@ def quality_facts_for(models, internal: Dict[str, List[dict]] = None) -> Dict[st
         bench_failures = evaluation_failures(keys)
     except Exception:
         bench_failures = {}
+    try:
+        from .internal_quality import earlier_measures
+        earlier = earlier_measures(keys)
+    except Exception:
+        earlier = {}
     out = {}
     for m in models:
         ctx = {'internal': internal.get(m.model_key) or [], 'speeds': speeds,
-               'card_failures': card_failures, 'evaluation_failures': bench_failures}
+               'card_failures': card_failures, 'evaluation_failures': bench_failures,
+               'earlier_measures': earlier}
         facts = []
         for key, label, read in QUALITY_FACTS:
             try:

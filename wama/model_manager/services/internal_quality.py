@@ -35,7 +35,10 @@ ce ne sont pas des modèles du parc.
 """
 from __future__ import annotations
 
+import logging
 from typing import Dict, Iterable, List, Optional
+
+logger = logging.getLogger(__name__)
 
 SCALE_PREFIX = 'internal'
 
@@ -70,6 +73,75 @@ GROUP_SEP = '/'
 #: panne a empêchés jusqu'au bout — ceux-là n'ont pas de résultat, ils ne se rangent pas.
 FAILED_ATTEMPTS_KEY = 'failed_attempts_by_pair'
 FAILURE_SPLIT_KEYS = ('model', 'provider', 'provider_lasting')
+
+
+#: La clé du détail d'une note de banc qui garde ses mesures REMPLACÉES, la plus ancienne d'abord —
+#: `[{'at', 'value', 'protocol', 'reference', 'conditions', …}]` (`write_bench_note`).
+EARLIER_KEY = 'earlier_measures'
+#: Les conditions de la mesure rangée (`pass_conditions.conditions_of` : machine, librairies,
+#: quantification) — les mêmes que celles d'un passage de card (`ItemRevision.conditions`).
+CONDITIONS_KEY = 'conditions'
+#: Ce qu'une mesure remplacée garde de son détail : ses comptes, jamais ses listes par item (1,2 Mo pour
+#: une note de traduction de 28 paires), que la note courante porte seule.
+MAX_EARLIER_CHARS = 2000
+
+
+def write_bench_note(where: dict, values: dict, remeasured=None) -> None:
+    """Range la note d'un banc (`where` : la ligne ; `values` : ses champs, `detail` compris) en GARDANT la
+    mesure qu'elle remplace (Fabien, 2026-12-26 : « un rejeu ultérieur du lot pourrait agréger les données
+    d'évaluation sous forme de versions dans les données directement » ; avis du concile du même jour :
+    ajouter une mesure à chaque rejeu). Un lot de cards a déjà cet historique (`ItemRevision.measures`) ;
+    un banc n'a pas de card, sa note le porte.
+    `remeasured` : pour une note COMPLÉTÉE groupe par groupe (la traduction, paire par paire), `{groupe:
+    mesure d'avant}` des groupes que ce passage refait — vide, rien n'est remplacé. None : la note entière
+    est remplacée."""
+    import json
+
+    from django.db import transaction
+    from wama.common.models import ResultEvaluation
+    from wama.common.services.pass_conditions import conditions_of
+    detail = dict(values.get('detail') or {})
+    try:
+        conditions = conditions_of([values.get('model_key')])
+    except Exception as exc:  # noqa: BLE001 — une mesure se range même sans ses conditions
+        logger.debug('[bench] conditions de la mesure non lues (%s: %s)', type(exc).__name__, exc)
+        conditions = None
+    with transaction.atomic():
+        old = ResultEvaluation.objects.select_for_update().filter(**where).first()
+        old_detail = (old.detail or {}) if old else {}
+        earlier = list(old_detail.get(EARLIER_KEY) or [])
+        if old is not None and remeasured != {}:
+            kept = {'at': old.measured_at.isoformat(timespec='seconds'), 'value': old.value,
+                    'protocol': old.protocol, 'reference': old.reference_sha256}
+            if remeasured is not None:
+                kept.update(value=None, groups=dict(remeasured))
+            else:
+                kept.update({name: v for name, v in old_detail.items()
+                             if name not in (EARLIER_KEY, FAILED_ATTEMPTS_KEY, PER_ITEM_KEY, FAMILIES_KEY)
+                             and len(json.dumps(v)) <= MAX_EARLIER_CHARS})
+            if old_detail.get(CONDITIONS_KEY):
+                kept[CONDITIONS_KEY] = old_detail[CONDITIONS_KEY]
+            earlier.append(kept)
+        if earlier:
+            detail[EARLIER_KEY] = earlier
+        if conditions:
+            detail[CONDITIONS_KEY] = conditions
+        ResultEvaluation.objects.update_or_create(**where, defaults={**values, 'detail': detail})
+
+
+def earlier_measures(model_keys=None) -> Dict[str, List[dict]]:
+    """`{model_key: [{'metric', 'direction', 'at', 'value', 'groups', …}]}` — les mesures REMPLACÉES des
+    notes de banc, la plus récente d'abord. Lit la seule clé, pas le détail entier."""
+    from wama.common.models import ResultEvaluation
+    rows = ResultEvaluation.objects.filter(detail__has_key=EARLIER_KEY)
+    if model_keys is not None:
+        rows = rows.filter(model_key__in=list(model_keys))
+    found: Dict[str, List[dict]] = {}
+    for model_key, metric, direction, earlier in rows.values_list(
+            'model_key', 'metric', 'direction', f'detail__{EARLIER_KEY}'):
+        found.setdefault(model_key, []).extend(
+            {**one, 'metric': metric, 'direction': direction} for one in earlier or ())
+    return {key: sorted(rows, key=lambda one: str(one.get('at')), reverse=True) for key, rows in found.items()}
 
 
 def failure_split(counts: dict) -> dict:

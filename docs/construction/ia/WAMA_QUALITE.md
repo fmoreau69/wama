@@ -5448,15 +5448,23 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      les lots l'ont déjà (`ItemRevision` garde la mesure de chaque passage, tant que la card vit) ; ce
      sont les BANCS qui n'ont aucun historique. Rien dans les avis ne chiffre la croissance à un an ni
      le rythme des changements de protocole.
-     ⏳ `decision:lots-evaluation-termines` — proposé à Fabien : (a) garder les cards des lots terminés ;
-     (b) donner aux bancs l'historique de leurs mesures, dans la note elle-même (date, valeur, version du
-     protocole, durée, conditions).
+     ✅ *Les bancs gardent les mesures qu'ils remplacent* (`internal_quality.write_bench_note`, la seule
+     écriture d'une note de banc, tenue par une garde) : `earlier_measures`, dans la note elle-même — date,
+     valeur, protocole, empreinte de la référence, comptes, et les CONDITIONS du passage (`conditions_of` :
+     machine, librairies, quantification, comme une card). Une traduction, complétée paire par paire, garde
+     la mesure des seules paires REFAITES. La fiche du modèle montre les trois dernières (« Historique des
+     notes »). Les listes par phrase ou par page n'y vont pas (1,2 Mo pour 28 paires) : on relit les scores
+     d'avant, on ne recompare pas phrase à phrase avec une mesure remplacée. Rien d'avant le 2026-12-26 :
+     ces mesures-là étaient déjà écrasées.
+     ⏳ `decision:lots-evaluation-termines` — proposé à Fabien : garder les cards des lots terminés (rien
+     n'est supprimé aujourd'hui). Sans elles : plus de texte à renoter, plus d'entrée pour un modèle neuf.
      ⏳ La reprise d'un modèle DISTANT part de la commande `bench` : le rejeu de la nuit
      (`replay_bench_task`) ne porte pas de compte, donc aucun modèle distant.
      Gardes : `TranslationBenchTest.test_an_interrupted_pair_ends_over_the_days_without_asking_twice`,
      `…provider_outage…` (comptes sans doublon), `OcrTestsBenchTest.test_a_page_lost_to_an_outage…`,
      `test_a_source_shows_the_availability_of_its_models`, `InterruptedPassJournalTest`,
-     `RetryRoundsTest.test_what_left_the_question_without_an_answer_is_never_the_model_s`.
+     `RetryRoundsTest.test_what_left_the_question_without_an_answer_is_never_the_model_s`,
+     `ABenchKeepsTheMeasuresItReplacesTest`.
      **Mêmes phrases pour tous, mesuré le même jour** sur les notes rangées : dans chacune des 28
      paires, chaque modèle mesuré porte exactement les mêmes 1 012 phrases (aucun écart) ; chacune
      part entière (la plus longue des 28 336 phrases sources fait 455 caractères, `TranslatorService._chunk`

@@ -405,13 +405,12 @@ def _bench_recall(entry: AIModel, sample: str, *, conf: float = 0.25, record: bo
     counts = by_threshold[round(float(conf), 3)]
     miss = round(counts['missed'] / counts['near'], 4) if counts['near'] else None
     if record and miss is not None:
-        from wama.common.models import ResultEvaluation
         with open(sample, 'rb') as f:
             digest = hashlib.sha256(f.read()).hexdigest()
-        ResultEvaluation.objects.update_or_create(
-            app=RECALL_APP, object_type=RECALL_OBJECT, object_id=entry.pk,
-            metric=miss_metric(ref['class']),
-            defaults={'model_key': entry.model_key, 'value': miss, 'direction': 'lower',
+        write_bench_note(
+            dict(app=RECALL_APP, object_type=RECALL_OBJECT, object_id=entry.pk,
+                 metric=miss_metric(ref['class'])),
+            {'model_key': entry.model_key, 'value': miss, 'direction': 'lower',
                       'protocol': RECALL_PROTOCOL, 'reference_sha256': digest,
                       'reference_name': os.path.basename(sample),
                       'detail': {'errors': counts['missed'], 'reference_length': counts['near'],
@@ -700,13 +699,12 @@ def _bench_boxes(entry: AIModel, sample: str, *, conf: float = 0.25, record: boo
     # Un BALAYAGE ne range que son étalonnage : sa mesure principale (souvent sur un échantillon,
     # `--limit`) ne remplace pas celle qu'emploie le choix des modèles.
     if record and miss is not None and not sweep:
-        from wama.common.models import ResultEvaluation
         from wama.common.utils.dataset_formats import annotations_digest
         digest = annotations_digest(ref['annotations'])
-        ResultEvaluation.objects.update_or_create(
-            app=RECALL_APP, object_type=BOXES_OBJECT, object_id=entry.pk,
-            metric=miss_metric(ref['class']),
-            defaults={'model_key': entry.model_key, 'value': miss, 'direction': 'lower',
+        write_bench_note(
+            dict(app=RECALL_APP, object_type=BOXES_OBJECT, object_id=entry.pk,
+                 metric=miss_metric(ref['class'])),
+            {'model_key': entry.model_key, 'value': miss, 'direction': 'lower',
                       'protocol': BOXES_PROTOCOL, 'reference_sha256': digest,
                       'reference_name': ref.get('name') or os.path.basename(sample),
                       'detail': {'errors': missed, 'reference_length': totals['truth'],
@@ -909,16 +907,15 @@ def _bench_upscale(entry: AIModel, sample: str, *, record: bool = False, limit: 
         record_run(entry.model_key, size=megapixels, unit=MEGAPIXEL_UNIT, process_seconds=elapsed)
     mean = round(total / count, 4)
     if record:
-        from wama.common.models import ResultEvaluation
         # L'identité de la référence : son fichier ET les images retenues (un échantillon `limit`
         # est une autre population que le jeu entier).
         digest = hashlib.sha256()
         with open(sample, 'rb') as f:
             digest.update(f.read())
         digest.update('\n'.join(entries).encode('utf-8'))
-        ResultEvaluation.objects.update_or_create(
-            app=RECALL_APP, object_type=object_type, object_id=entry.pk, metric=UPSCALE_METRIC,
-            defaults={'model_key': entry.model_key, 'value': mean, 'direction': metric.direction,
+        write_bench_note(
+            dict(app=RECALL_APP, object_type=object_type, object_id=entry.pk, metric=UPSCALE_METRIC),
+            {'model_key': entry.model_key, 'value': mean, 'direction': metric.direction,
                       'protocol': protocol,
                       'reference_sha256': digest.hexdigest(),
                       'reference_name': ref.get('name') or os.path.basename(sample),
@@ -1021,17 +1018,16 @@ def _bench_depth_order(entry: AIModel, sample: str, *, record: bool = False, lim
         from wama.model_manager.services.eta_estimator import record_run
         record_run(entry.model_key, size=len(entries), unit=IMAGE_UNIT, process_seconds=elapsed)
     if record and rate is not None:
-        from wama.common.models import ResultEvaluation
         from wama.common.utils.dataset_formats import annotations_digest
         from wama.model_manager.services.internal_quality import PER_ITEM_KEY
         # La population : le jeu annoté, les images retenues ET la règle de l'arbitre.
         digest = hashlib.sha256(annotations_digest(ref['annotations']).encode('utf-8'))
         digest.update('\n'.join(item['path'] for item in entries).encode('utf-8'))
         digest.update(f'{DEPTH_ORDER_MIN_HEIGHT}:{DEPTH_ORDER_RATIO}'.encode('utf-8'))
-        ResultEvaluation.objects.update_or_create(
-            app=RECALL_APP, object_type=DEPTH_ORDER_OBJECT, object_id=entry.pk,
-            metric=DEPTH_ORDER_METRIC,
-            defaults={'model_key': entry.model_key, 'value': rate, 'direction': 'lower',
+        write_bench_note(
+            dict(app=RECALL_APP, object_type=DEPTH_ORDER_OBJECT, object_id=entry.pk,
+                 metric=DEPTH_ORDER_METRIC),
+            {'model_key': entry.model_key, 'value': rate, 'direction': 'lower',
                       'protocol': DEPTH_ORDER_PROTOCOL, 'reference_sha256': digest.hexdigest(),
                       'reference_name': ref.get('name') or os.path.basename(os.path.dirname(sample)),
                       'detail': {'errors': errors, 'reference_length': judged, 'unit': PAIR_UNIT,
@@ -1188,15 +1184,14 @@ def _bench_depth_metric(entry: AIModel, sample: str, *, record: bool = False, li
         from wama.model_manager.services.eta_estimator import record_run
         record_run(entry.model_key, size=len(entries), unit=IMAGE_UNIT, process_seconds=elapsed)
     if record and rate is not None:
-        from wama.common.models import ResultEvaluation
         from wama.model_manager.services.internal_quality import PER_ITEM_KEY
         # La population : le jeu publié (ses fichiers de vérité), les images retenues, la règle.
         digest = hashlib.sha256('\n'.join(f"{i['path']}:{i['depth']}" for i in entries).encode('utf-8'))
         digest.update(f'{ref["format"]}:{DEPTH_DELTA}:{DEPTH_RANGE_M}'.encode('utf-8'))
-        ResultEvaluation.objects.update_or_create(
-            app=RECALL_APP, object_type=DEPTH_METRIC_OBJECT, object_id=entry.pk,
-            metric=DEPTH_METRIC_METRIC,
-            defaults={'model_key': entry.model_key, 'value': rate, 'direction': 'lower',
+        write_bench_note(
+            dict(app=RECALL_APP, object_type=DEPTH_METRIC_OBJECT, object_id=entry.pk,
+                 metric=DEPTH_METRIC_METRIC),
+            {'model_key': entry.model_key, 'value': rate, 'direction': 'lower',
                       'protocol': DEPTH_METRIC_PROTOCOL, 'reference_sha256': digest.hexdigest(),
                       'reference_name': ref.get('name') or os.path.basename(os.path.dirname(sample)),
                       'detail': {'errors': missed, 'reference_length': judged, 'unit': PIXEL_UNIT,
@@ -1468,9 +1463,9 @@ def _bench_ocr(entry: AIModel, sample: str, *, record: bool = False, limit: int 
         # La population : les pages retenues et leurs tests, le correcteur (commit), les réglages.
         digest = hashlib.sha256('\n'.join(f"{i['path']}:{len(i['tests'])}" for i in entries).encode('utf-8'))
         digest.update(f'{ref["format"]}:{OCR_SCORER_ENGINE}:{mode}:{language}'.encode('utf-8'))
-        ResultEvaluation.objects.update_or_create(
-            **note_rows,
-            defaults={'model_key': entry.model_key, 'value': rate, 'direction': 'lower',
+        write_bench_note(
+            note_rows,
+            {'model_key': entry.model_key, 'value': rate, 'direction': 'lower',
                       'protocol': OCR_TESTS_PROTOCOL, 'reference_sha256': digest.hexdigest(),
                       'reference_name': ref.get('name') or os.path.basename(os.path.dirname(sample)),
                       'detail': {'errors': failed, 'reference_length': counted, 'unit': 'test',
@@ -1522,7 +1517,7 @@ TRANSLATION_UNIT = 'char'
 TRANSLATION_FAMILY = TASK_FAMILIES[ModelTask.TRANSLATION.value]
 #: La clé de la note qui GARDE les échecs d'une mesure, par paire (domicile : `internal_quality`, où
 #: vivent les clés du détail d'une note, et sa lecture `evaluation_failures`).
-from .internal_quality import FAILED_ATTEMPTS_KEY  # noqa: E402
+from .internal_quality import FAILED_ATTEMPTS_KEY, write_bench_note  # noqa: E402
 
 
 def read_translation_reference(sample: str) -> dict:
@@ -1763,7 +1758,6 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
                 detail=dict(kept, **{FAILED_ATTEMPTS_KEY: line[FAILED_ATTEMPTS_KEY]}))
         pending.count(waiting, failures=None if kept else line[FAILED_ATTEMPTS_KEY])
     if record and rate is not None:
-        from wama.common.models import ResultEvaluation
         from wama.model_manager.services.eta_estimator import record_run
         from wama.model_manager.services.internal_quality import ITEM_SPACE_KEY, PER_ITEM_KEY
         line = _merged_translation_line(kept or {FAILED_ATTEMPTS_KEY: pending.failures}, per_item, scores,
@@ -1778,6 +1772,9 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
                 since[group] = min(since.get(group, kept_answer['at']), kept_answer['at'])
         if since:
             line[ANSWERED_FROM_KEY] = dict(sorted(since.items()))
+        # Les paires que ce passage REFAIT : leur mesure d'avant reste dans l'historique de la note.
+        # Rien de repris (un autre protocole) : c'est la note entière qui est remplacée.
+        remeasured = {g: s for g, s in (kept.get('scores') or {}).items() if g in scores} if kept else None
         # La population : les phrases mesurées dans l'ordre déclaré, le jugement et sa version.
         judge = translation_judge(ref, chrf)
         ordered = sorted(line['per_item'], key=lambda p: (declared_order.get(p, len(declared_order)), p))
@@ -1796,12 +1793,12 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
             line.pop(ITEM_SPACE_KEY, None)
         if space:
             line[ITEM_SPACE_KEY] = space
-        ResultEvaluation.objects.update_or_create(
-            **note_rows,
-            defaults={'model_key': entry.model_key, 'value': line.pop('rate'), 'direction': 'lower',
+        write_bench_note(
+            note_rows,
+            {'model_key': entry.model_key, 'value': line.pop('rate'), 'direction': 'lower',
                       'protocol': TRANSLATION_PROTOCOL, 'reference_sha256': digest.hexdigest(),
                       'reference_name': ref.get('name') or os.path.basename(os.path.dirname(sample)),
-                      'detail': line})
+                      'detail': line}, remeasured=remeasured)
         # La note d'abord, puis seulement ce qu'elle rend inutile : un arrêt entre les deux ne perd rien.
         if waiting:
             pending.count(waiting)
