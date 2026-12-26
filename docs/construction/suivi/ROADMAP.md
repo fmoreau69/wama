@@ -455,7 +455,8 @@ Bloc d'état 2026-07-11 archivé (`docs/construction/archive/ROADMAP_ARCHIVE_202
 > *2026-11-06* : ✅ les notes des modèles DISTANTS complétées par la route — les parenthèses d'un
 > nom de banc qualifient la variante, pas le modèle (série Claude 5), aucun mot étranger dans les
 > deux sens (« GLM 5.3 Prime » ne prend plus la note du GLM 5.3), deux `ALIAS` à taille unique
-> (Mistral Small 3.2 et 4) : 213 → 224 lignes notées. ⏳ À décider : le tirage de l'assistant passe à
+> (Mistral Small 3.2 et 4) : 213 → 224 lignes notées. ✅ *(relevé du 2026-12-26 : décidé le soir même,
+> plus bas.)* À décider : le tirage de l'assistant passe à
 > `deepseek-v4-flash`, AA v5 notant gemma-4-31b au 2,2ᵉ centile — le rang centile compare deux
 > populations. Détail : `PROSPECTION_PIPELINE.md §Session du 2026-11-06`.
 > ✅ Tranché le soir même : le rang centile se lit dans la population la plus partagée du lot
@@ -555,6 +556,9 @@ Celery beat : 0 2 * * *
 - **(c) Normaliser les tags `:latest`** dans la découverte Ollama (canon = sans `:latest`)
   pour éliminer les doublons (`mxbai-embed-large` + `mxbai-embed-large:latest`). ⏳
   (entremêlé avec la gestion des orphelins → à faire ensemble)
+  ↳ *(relevé du 2026-12-26 : la forme retenue est l'inverse, le tag COMPLET, `:latest` compris (20/10,
+  `5faf73a7b`, `ollama_host.full_tag`) ; reste le repli par répertoire de `model_registry.py`, qui nomme
+  encore sans suffixe.)*
 - **Modèles RECOMMANDÉS / non téléchargés à conserver** : la veille wama-dev-ai (§5/§6)
   produira des cartes de modèles **recommandés** (non présents sur disque, à télécharger à
   la demande admin). Le catalogue doit les **conserver** malgré la réconciliation → prévoir
@@ -579,7 +583,9 @@ les doublons en gardant ≥1 copie ; `--move-misplaced` déplace, jamais supprim
 ~9,56 Go récupérés (musicgen/t5/kokoro doublons) + 4 pyannote déplacés `speech/kokoro`→
 `speech/diarization` (là où le diariseur les attend). ✅
 
-**Fix durable systémique (⏳ — à faire délibérément, design validé 2026-06-17)** — distinguer :
+**Fix durable systémique (🔄 *(relevé du 2026-12-26 : mutations d'environnement et snapshots étrangers à
+zéro ; reste l'adoption de `model_dir()` au chargement.)* — à faire délibérément, design validé
+2026-06-17)** — distinguer :
 - **Modèles principaux (catalogue)** → restent **catégorisés** `models/{category}/{family}/`
   via `cache_dir=` explicite (thread-safe). La catégorisation est PRÉSERVÉE.
 - **Sous-dépendances transitoires** (t5, bert, tokenizers tirées en interne par un pipeline,
@@ -681,7 +687,10 @@ son adoption au CHARGEMENT, ① ci-dessus) : `models/{category}/{family}/` où `
 
 ### 🎛 Gouvernance des ressources (GPU/CPU/RAM) — `common/services/resource_governor.py`
 
-> ✅ **2026-11-03** : décharger UN modèle atteint enfin le process qui le tient (`unload_resident`, demande ciblée du canal des tenants) ; le service privacy est tenant. ⏳ Libre vu du worker GPU à mesurer (`PROJECT_STATUS §PALIER 2026-11-03 (nuit, suite)`).
+> ✅ **2026-11-03** : décharger UN modèle atteint enfin le process qui le tient (`unload_resident`,
+> demande ciblée du canal des tenants) ; le service privacy est tenant. ✅ *(relevé du 2026-12-26 :
+> mesuré le 04/11 (`resource_governor.card_free_gb`).)* Libre vu du worker GPU à mesurer
+> (`PROJECT_STATUS §PALIER 2026-11-03 (nuit, suite)`).
 
 > **DOMICILE UNIQUE de toute logique d'allocation.** Créé 2026-07-29 pour arrêter la dispersion
 > (plafond CUDA posé sur UN chemin de chargement, registre d'unloaders local à un process,
@@ -1066,7 +1075,9 @@ Kokoro ONNX porte 8 précisions dont 7 inatteignables) — plan validé, à cons
      recompose ceux de la source (`audio_enhancement_base.restore_audio`,
      `audio_decode.split_channels` / `merge_channels`) — origine, mesure et garde :
      `enhancer/README.md §Audio`. Le mono du Transcriber (son fichier de travail) reste un geste
-     de la porte. ⏳ fréquence et format de la source, décision de Fabien (même endroit) ;
+     de la porte. ✅ *(relevé du 2026-12-26 : décidé le 14/12 et livré le 15/12 (`7f3691e27`), le son
+     restauré garde la fréquence et la quantification de sa source.)* fréquence et format de la source,
+     décision de Fabien (même endroit) ;
    - **la coupe** (`media_cut.cut_graph`) : sa mémoire ne suit plus la durée mais le nombre de
      plages (`ROUTE §10.7.14 ⑳`) ;
    - **le worker `default`** : jusqu'à quatre tâches à la fois sans regarder la RAM
@@ -1075,7 +1086,9 @@ Kokoro ONNX porte 8 précisions dont 7 inatteignables) — plan validé, à cons
    est corrigé à la source (`ROUTE §10.7.14 ⑳`).
    **Décision de Fabien (2026-12-14)** : en production (beaucoup d'utilisateurs sur un serveur), la
    mémoire vive DOIT être surveillée et entrer dans l'admission des tâches, à côté de la VRAM ; pas
-   urgent sur le poste actuel. ⏳ à construire.*
+   urgent sur le poste actuel. 🔄 *(relevé du 2026-12-26 : places CPU (20/12) et mémoire vive (25/12)
+   livrées ; reste la place selon l'empreinte mesurée ; les conversions de la file `default` restent
+   ainsi par décision du 25/12.)* à construire.*
    ✅ **PLACES CPU, 2026-12-20** (Fabien : « oui pour le gouverneur avec places CPU ») : un calcul qui
    déclare `cost={'cpu_bound': True}` prend une place partagée avant de tourner, et attend sans
    place libre (`resource_governor.cpu_place`, par `function_process.compute_place` — la porte
@@ -1337,7 +1350,9 @@ Kokoro ONNX porte 8 précisions dont 7 inatteignables) — plan validé, à cons
    `common/services/service_jobs.py`) ; *2026-12-07* l'exécuteur d'`ISOLATION` (`§Exécuteur
    d'ISOLATION` : la glu part dans le service de l'environnement, le squelette garde l'ordonnancement)
    et le point de ce que bloque `transformers` (même section : 5.22.2 débloque FLUX 3, PP-DocLayoutV3,
-   openai/privacy-filter, les positions de PaddleOCR-VL) ; ⏳ restent le second venv RÉEL et les
+   openai/privacy-filter, les positions de PaddleOCR-VL) ; 🔄 *(relevé du 2026-12-26 : le second venv
+   existe depuis le 07/12 (`775f2ba5c`) ; restent les backends PP-DocLayoutV3 et FLUX 3.)* restent le
+   second venv RÉEL et les
    tests du contrat dedans, les deux conditions d'une app (passer `model_key` — six apps ne le font
    pas, dont le reader — et ne rien garder du lancement en mémoire de processus), puis FLUX 3 et
    PP-DocLayoutV3 par la route — aucun venv secondaire n'existe encore.
@@ -1370,6 +1385,8 @@ Kokoro ONNX porte 8 précisions dont 7 inatteignables) — plan validé, à cons
    * **le contrat de backend ne déclare aucun périphérique** (`base.py:528-670` : `REQUIRED_PACKAGES`,
      `ENGINE`, `OFFLOADS`, `SERVED_BY`… — `ISOLATION` retirée le 2026-12-07, `R291` ; rien ne dit « sait tourner sur processeur »),
      et le processeur n'est pas une ressource gouvernée (`prospect_agents.py:427`) ;
+     ↳ *(relevé du 2026-12-26 : processeur et mémoire vive sont gouvernés depuis les 20 et 25/12 ;
+     restent le périphérique déclaré au contrat, le registre sans Redis et une carte non NVIDIA.)*
    * **l'admission CPU/RAM** (point 3) est précisément ce qui compte sur un poste sans carte.
    ⏳ Restes, dans l'ordre proposé : un périphérique DÉCLARÉ au contrat de backend (lu par le
    verdict d'exécutabilité et par le tirage) ; l'admission CPU/RAM ; un registre en mémoire du
@@ -1390,7 +1407,8 @@ au lieu d'attendre le relevé de 10 min, et une libération ACCORDÉE le déchar
 (`release_ollama_host`, appelée par `obtain_vram`) ; ④ les détenteurs sans modèle du catalogue
 sont NOMMÉS (`other_holders`) dans la card en attente (`holders_summary`) et comptés au total du
 panneau du model manager (`api_tracked_models`). Gardes : `common/tests/tests_out_of_process_holders.py`
-(l'enfant est un vrai processus, avec un faux torch). ⏳ Restent, nommés : le service privacy et
+(l'enfant est un vrai processus, avec un faux torch). ✅ *(relevé du 2026-12-26 : soldés le 04/11,
+ci-dessous.)* Restent, nommés : le service privacy et
 gunicorn ne sont pas TENANTS (« Libérer la carte » ne les décharge pas) ; un enfant en cours ne se
 libère ni ne s'annule (⏹ n'atteint pas le sous-processus) ; les trois services uvicorn démarrent
 AVANT `wama_worker_env` (`start_wama_prod.sh`). Le multi-venv lui-même :
@@ -1464,6 +1482,8 @@ covers en `AWAITING_RESOURCES`, le worker se voyant 1,2 Go libres quand `nvidia-
   ~~le budget WDDM d'un process est d'environ 0,5 Go sous ce que la carte dit libre~~ cause jamais
   mesurée : `SystemMonitor.get_gpu_info` rend total − used et ignore `memory.reserved`, soit 422 Mio
   au-dessus de `memory.free` (17,76 Go pour 17,35).
+  ↳ *(relevé du 2026-12-26 : corrigé le 05/11 (`cff828598`, lecture de `memory.free`) ; un docstring de
+  `resource_governor.py` répète encore l'ancien constat.)*
 - Gardes : `tests_vram_ledger.CardProbeTest` et `EnveloppeTest` (moteur hors de torch),
   `tests_budget_vram`, `tests_ollama_vram_measure`. Dix neutralisations, toutes rouges.
 
@@ -1564,7 +1584,8 @@ chaud, traduction→Ollama.
   *Relevé du 2026-11-10* : `select_model` reçoit aussi `benchmark_family`, `specialization`, `quality_intent`, `cloud_keys`, `user` ; le tirage pondère qualité et légèreté au curseur, le budget VRAM est un filtre, levé à curseur haut (`_best_by_vram`).
   🔄 *2026-11-12, Q10* : un modèle sans note n'est plus écarté d'office — ✅ le tirage borne
   l'inconnu (trois verdicts, `model_selector.unrated_verdicts`) ; ✅ la prévision dit sur quoi le
-  choix repose et ce qu'elle n'a pas comparé (13/11) ; ⏳ l'aide `WamaModelHelp` montrera les notes
+  choix repose et ce qu'elle n'a pas comparé (13/11) ; ✅ *(relevé du 2026-12-26 : livré le 14/11
+  (`54444c34d`).)* l'aide `WamaModelHelp` montrera les notes
   calculées → **§30.1** (méthode : `WAMA_QUALITE §0`).
 - **Descriptions à deux tiers** : `AIModel.description` (long) + `description_short` (court),
   dérivation auto, migration 0003. `WamaModelHelp` : court sous le sélecteur + long en ⓘ.
@@ -1629,6 +1650,8 @@ dépendants au `change` du modèle. Lié à [[project-assistant-vision]] (TTS au
 > Le besoin (smoke par app, la nuit) est servi par la campagne COMMUNE (`common/services/nightly_tests.py`,
 > tâche planifiée `common.run_nightly_tests`), pas par wama-dev-ai ; ⏳ restent l'outil, le compte
 > DRF dédié et le rapport ci-dessous.
+> ↳ *(relevé du 2026-12-26 : la tâche planifiée est `common.start_planned_tests` depuis le 16/12
+> (`2323e700d`), elle lance la campagne.)*
 - Outil `wama_api_call(endpoint, method, params)` dans AuditToolRegistry
 - Auth wama-dev-ai via token DRF (compte dédié `wama-dev-ai`)
 - Smoke tests par app : add → start → poll → verify result
@@ -2036,7 +2059,10 @@ PDF
 | Navigation sync | Clic section → scroll PDF (via anchor page) |
 | Chaque section | Résumé LLM + texte original expandable + bouton "Copier" |
 
-### Phase 2 — Enrichissement externe ⏳
+### Phase 2 — Enrichissement externe 🔄
+
+*(relevé du 2026-12-26 : OpenAlex, Crossref, HAL, arXiv et Semantic Scholar déclarés depuis le 01/12
+(`55e1bd89a`, outil `search_publications`) ; restent Isidore et l'usage dans le Describer.)*
 - **Semantic Scholar API** (gratuite) : papiers liés, nb citations, abstract, DOI
 - **Isidore API** (SHS francophones) : source complémentaire pour corpus Lescot
 - Affichage "Références" avec liens DOI cliquables
@@ -2290,7 +2316,10 @@ WAMA utilise alors le provider cloud à la place d'Ollama pour les tâches séle
      façon (`llm_utils`, `albert_asr_backend`, `search_engines/base`, `prospector` pour le Hub et
      Artificial Analysis, GitHub). La note de saturation de l'étape 2 y déménage. Un service sans
      quota annoncé n'est jamais bloqué par le compte ; le 1ᵉʳ 429 réel apprend le plafond.
-  4. ⏳ **Ordre de préférence décidé par le profil** (demande de Fabien) : au dernier cran
+  4. 🔄 *(relevé du 2026-12-26 : livrés, le cloud si saturé (14/12) et le distant avant le local (24/12,
+     `10d2923c6`) ; restent l'ordre « gratuit commercial avant souverain » au dernier cran et le
+     classement des distants par temps de réponse.)* **Ordre de préférence décidé par le profil**
+     (demande de Fabien) : au dernier cran
      (« commercial, même s'il garde mes données »), les modèles GRATUITS commerciaux passent
      d'abord, pour épargner le GPU local et les quotas souverains ; puis le souverain ; puis le
      local ; le payant seulement sur consentement. En dessous, l'ordre ③ (`local → cloud gratuit
@@ -2321,6 +2350,8 @@ WAMA utilise alors le provider cloud à la place d'Ollama pour les tâches séle
      - le coût d'un distant au curseur : la VITESSE MESURÉE pour une tâche d'app, le TEMPS DE
        RÉPONSE (délai avant le 1ᵉʳ mot, chargement compris) pour l'assistant — ce dernier n'est
        pas encore chronométré ;
+       ↳ *(relevé du 2026-12-26 : ce délai est appris par modèle depuis le 04/10 (`9b89995ae`,
+       `assistant_engine.expected_wait`) ; reste à l'employer pour classer les distants entre eux.)*
      - un modèle tiré en DISTANT ne prend ni la file GPU, ni de place au planning, ni de VRAM.
        ⚠ Mesuré : la file et la déclaration au gouverneur suivent aujourd'hui le PROCESS
        (`task_skeleton.queue_of`, `spec.gpu`, l. 726-743), pas le modèle tiré, et
@@ -2421,7 +2452,9 @@ WAMA utilise alors le provider cloud à la place d'Ollama pour les tâches séle
      Ollama le plus capable sans borne de carte~~ *(soldé le 2026-12-24, `REMOVAL_LEDGER R321` : la
      bascule de fenêtre est UNE pour tout tour, `_window_relay` → `_wider_model`, et ne bouge qu'un
      modèle TIRÉ ; un modèle choisi reste le même — garde `tests_tool_result_budget.WindowRelayTest`)*.
-     ⏳ ne le suivent pas : le tirage SANS select de `drawn_llm` (aucun modèle local
+     🔄 *(relevé du 2026-12-26 : le tirage d'une TÂCHE suit la bascule depuis le 20/12 (`705e69835`) ;
+     restent `drawn_llm` sans select ni tâche, l'écoute distante et la prévision sous un select.)* ne le
+     suivent pas : le tirage SANS select de `drawn_llm` (aucun modèle local
      nommé à juger : le repli d'Ollama décide) ; l'écoute distante (`speech_input.remote_stt_key`,
      qui ne tire aucun modèle local) ; la prévision sous un select (`predict_model_choice`, sans
      `field` : elle dit le tirage, pas la bascule).
@@ -2442,7 +2475,9 @@ WAMA utilise alors le provider cloud à la place d'Ollama pour les tâches séle
   6. ⏳ **Médias générés par un distant** (images) : OpenRouter sert 12 modèles qui rendent des
      images, **aucun gratuit** (mesuré sur sa liste le 12/10) ; aucune vidéo. À ouvrir après
      2-5, comme une capacité de la source, et sur consentement « payant ».
-  7. ⏳ **Embeddings distants** (2026-10-13, demande de Fabien : à reprendre ICI). **État mesuré :**
+  7. 🔄 *(relevé du 2026-12-26 : tranché le 27/10 pour les embeddings, `qwen3-embedding:4b` reste ; le
+     reclassement distant n'est pas tranché.)* **Embeddings distants** (2026-10-13, demande de Fabien :
+     à reprendre ICI). **État mesuré :**
      - ⚠ *État au 2026-10-20* : deux espaces déclarés (`common/vectors/spaces.py` — `text` =
        qwen3-embedding:4b, `media` = embeddinggemma-2), servis par le service de vectorisation
        commun (`5b7243fb`). Relevé du 13/10 :
@@ -2625,7 +2660,9 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
   emploie à son tour depuis le 2026-10-22 (`WAMA_APP_GENERATION_ROUTE §10.6 P1`). Un groupe déjà nommé
   (tâche, catégorie) garde son nom suivi de l'origine ; « auto » reste en tête, hors groupe.
   Une règle, donc l'assistant et les dix sélecteurs de modèle des apps (tous sur la source
-  `catalog`). ⏳ Seule liste encore écrite en dur : `diarization_model` du transcriber.
+  `catalog`). 🔄 *(relevé du 2026-12-26 : tirée des modèles déclarés par le backend
+  (`pyannote_diarizer.pipeline_choices`) ; reste à la lire au catalogue.)* Seule liste encore écrite en
+  dur : `diarization_model` du transcriber.
   ⚠ Non vu au navigateur : vérifié par la route réelle (4 groupes pour l'assistant) et par V8.
   ✅ **Abonnement Claude Code : le modèle se CHOISIT et se DIT** (2026-10-03, décision de Fabien).
   Le protocole `claude_cli` n'a toujours pas de liste : c'est la ligne DÉCLARÉE qui s'étend, pas
@@ -2646,7 +2683,9 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
   tâches planifiées) ; lancé par le serveur MCP dev, un rôle utilise la clé du développeur qui le
   lance.
 - 🔄 *(2026-10-26 : B1 livré le 20/09, `1a8c4451` — attente sans plafond, accord explicite depuis la
-  card — et C le 20-21/09 ; ⏳ B3, l'option cloud, et le message d'attente relié au gouverneur)*
+  card — et C le 20-21/09 ; 🔄 *(relevé du 2026-12-26 : option cloud livrée (14 et 24/12), message
+  d'attente aussi sur le web (20/09) ; reste Discord.)* B3, l'option cloud, et le message d'attente
+  relié au gouverneur)*
   **Curseur « informe de la saturation » = INTENTION ACTÉE, pas encore construite** (corrigé le
   15/09 : je l'avais d'abord écrit « croyance corrigée », à tort). Le cahier des charges de Fabien
   du 14/09 soir (`PROJECT_STATUS` §PALIER « GOUVERNEUR : la CLÉ publiée rejoint le catalogue ») :
@@ -2691,7 +2730,9 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
   TOUS les modèles de la VRAM, l'assistant MET L'UTILISATEUR EN ATTENTE avec un message d'attente.
   ÉTAT MESURÉ : un mot d'attente GÉNÉRIQUE existe, affiché après un délai sur l'accueil seulement
   (`assistant_skills.py:220-237` → `home.html`) ; Discord n'a que l'indicateur « écrit… »
-  (`discord_bot.py:132`). Rien ne relie ce message au déchargement décidé par le gouverneur ⏳.
+  (`discord_bot.py:132`). Rien ne relie ce message au déchargement décidé par le gouverneur 🔄 *(relevé
+  du 2026-12-26 : relié sur le web depuis le 20/09 (`1a8c44517`,
+  `resource_governor.release_in_progress`) ; reste Discord.)* .
   ② toutes les apps passent au squelette de tâche commun, de toute façon : l'attente s'active avec
   ce portage. ③ une tâche NON DÉMARRÉE ne consomme aucun délai : le délai ne court qu'une fois le job
   démarré, et ne sert qu'à vérifier qu'il n'a pas échoué (pour ne pas rester bloqué). ⚠ Écart avec
@@ -2847,7 +2888,8 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
    non-régression). ✅ *Relevé du 2026-10-26* : l'assistant (15/09) et les apps (`options_cloud`,
    30/09) passent `cloud_keys` ; redécouverte nocturne `model_manager.refresh_cloud_keys`
    (`16843d06`) ; coût distant : question tranchée le 26/09 (`model_selector.py:484`) ; OpenRouter
-   déclaré ; ⏳ reste le signal de saturation. Texte du 15/09 : ⏳ Reste : les apps et l'assistant ne PASSENT pas encore `cloud_keys` (le
+   déclaré ; ✅ *(relevé du 2026-12-26 : livré le 14/12 (`9af844ab9`).)* reste le signal de saturation.
+   Texte du 15/09 : ⏳ Reste : les apps et l'assistant ne PASSENT pas encore `cloud_keys` (le
    sélecteur de l'assistant liste toujours ses fournisseurs à la main) ; redécouverte périodique ;
    coût distant dans `_best_by_vram` (VRAM 0 = pire coût aujourd'hui) ; le signal de saturation du
    niveau « cloud si WAMA est saturé » ; OpenRouter (types absents du `/models` OpenAI standard).
@@ -2928,8 +2970,15 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
    sera envoyé ») ; (b) au lancement, la console de la card dit « exécuté chez Albert », et la
    RAISON quand le tirage a basculé (« GPU saturé → Albert »). Le cas « cloud si saturé »
    attend le signal de saturation, qui n'existe pas encore.
+   ↳ *(relevé du 2026-12-26 : le signal existe depuis le 14/12 (`9af844ab9`,
+   `cloud_models.saturation_cloud_keys`), le tirage est rejoué parmi les distants permis quand le local
+   est saturé ; reste à vérifier le message « exécuté chez X » quand le distant est choisi sans
+   bascule.)*
+   ↳ *(relevé du 2026-12-26 : les apps les passent depuis le 30/09, par `options_cloud`.)*
 4. 🔄 **Lever le verrou du catalogue** (✅ découverte, inventaire, `select_model(cloud_keys)`, profil,
-   clés chiffrées — 4a/4b, 15/09 ; tables à la main retirées, R113 ; ⏳ curseur → cloud, B3)
+   clés chiffrées — 4a/4b, 15/09 ; tables à la main retirées, R113 ; ✅ *(relevé du 2026-12-26 : livré,
+   bascule si saturé le 14/12 (`9af844ab9`), puis un distant admis gagne sur un local le 24/12
+   (`10d2923c6`, décision de Fabien).)* curseur → cloud, B3)
    (§8d ①②, ordre fixé par Fabien le 15/09) — modèles cloud
    au catalogue par découverte, moteurs cloud à l'inventaire, `select_model` (VRAM/`is_downloaded`
    pour les locaux seulement, cloud seulement autorisé), réglage de profil, clés chiffrées par
@@ -2975,7 +3024,8 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
    **Fait le 15/09 (après accord de Fabien, « schéma-driven, sans chemin parallèle »)** : historique en
    base pour le web (fil `web`, relu à l'accueil, « Effacer » = `conversation_store.clear`) et l'API
    (surface `api` ; `history` fourni = chemin sans état conservé) ; garde des fournisseurs non
-   déclarés ; tests dans un cache séparé ; `tests_assistant_surfaces`. ⏳ Reste, dans cet ordre : le
+   déclarés ; tests dans un cache séparé ; `tests_assistant_surfaces`. ✅ *(relevé du 2026-12-26 : fait
+   le 16/09, lignes suivantes.)* Reste, dans cet ordre : le
    modèle choisi en réglage durable lu par toutes les surfaces + sélecteur COMMUN (schéma, source
    `catalog`, « auto » + curseur + manuel) — ✅ FAIT le 16/09 : `wama/assistant/params.py` (domaine
    `llm`), réglage durable
@@ -3004,7 +3054,9 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
    `options_cloud` ; dérivation dans `model_selector.abilities_of` (`model_selector.py:346` ;
    ex-`aptitudes_of`, renommé le 19/09 — corrigé ici le 2026-10-31), donc un modèle qui gagne une
    capacité l'affiche au sync suivant. Les bancs restent HORS du libellé : ils pèsent déjà dans le
-   tirage « auto », les afficher ferait un second vocabulaire. ⏳ Restent : gestes nocturnes de l'assistant
+   tirage « auto », les afficher ferait un second vocabulaire. 🔄 *(relevé du 2026-12-26 : le dépôt de
+   fichier (18/10), les accords et la dictée ont leur geste nocturne ; reste un envoi réel au modèle.)*
+   Restent : gestes nocturnes de l'assistant
    déclarés au harnais `ui_smoke` (envoyer = charge Ollama → `vram_gb` déclaré, écarté du passage
    sans GPU).
    **Question de Fabien (15/09) : le choix automatique du modèle change-t-il la chaîne LLM ?**
@@ -3030,7 +3082,9 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
 5. 🔄 **Moteur de l'assistant client MCP** — même chemin pour Ollama, Albert et Claude Code
    (`--mcp-config`) *(✅ Ollama/Albert/API Anthropic par la porte commune `execute_tool` ; ✅
    abonnement Claude Code par `--mcp-config`, 2026-10-23, `claude_code.py:215` `wama_mcp_config`,
-   `:273` ; ✅ serveurs MCP externes, 2026-12-24, ci-dessous ; ⏳ mesures ILaaS/Anthropic, décision d'hébergement de
+   `:273` ; ✅ serveurs MCP externes, 2026-12-24, ci-dessous ; 🔄 *(relevé du 2026-12-26 : ILaaS mesuré le
+   26/10 ; restent la mesure d'Anthropic, `mistral-medium-latest` et la décision d'hébergement de
+   l'abonnement Claude.)* mesures ILaaS/Anthropic, décision d'hébergement de
    l'abonnement — statut corrigé le 2026-10-31)* ; sélecteurs UI, API et Discord lus du catalogue
    (~~Discord est aujourd'hui figé sur `wama-dev-ai`, `gateway/core.py:208`~~ *✅ 16/09 : Discord
    suit le réglage durable puis « auto » — `gateway/core.py:245` appelle `conversation_turn` sans
@@ -3132,7 +3186,9 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
      avant. Les faces d'aperçu regardées suivent, pour tout tour et toute surface. Les compétences Blender
      demandent de la regarder à nouveau à côté de la vue : une image vue à un tour passé n'est plus devant le
      modèle. Mesuré sur images fabriquées (chapeau, jambes, soleil) : Qwen et Gemma d'ILaaS disent les trois
-     différences sur trois, avec 2, 6 et 14 images dans la conversation. ⏳ Vues multiples neutres, contrôles
+     différences sur trois, avec 2, 6 et 14 images dans la conversation. ✅ *(relevé du 2026-12-26 :
+     livrés le 25/12 (`c2b99da05`, quatre vues en une image et contrôles mesurés).)* Vues multiples
+     neutres, contrôles
      par script.
      ✅ **Compétences BLENDER de l'assistant (2026-12-25, accord de Fabien)** : le socle (`blender`), la
      modélisation, le contrôle — `prompt_skills/assistant-blender*.md`, rattachées à la source MCP par
@@ -3144,7 +3200,9 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
      ANNONCÉE sans appel d'outil — le moteur la redemande une fois (`_PROGRAM_IDLE_PROMPT`) ; puis ce rappel
      refusé par Albert (429) et la réponse gardée sans rien dire — la bascule du tour joue désormais pour le
      rappel, et sans relais l'utilisateur lit que rien n'a été fait. ⏳ Lutins et décor à refaire.
-     ⏳ **Suite acceptée par Fabien (2026-12-25), après cet essai** : une SAUVEGARDE en copie avant chaque
+     🔄 *(relevé du 2026-12-26 : sauvegarde, vues et contrôles livrés le 25/12 (`c2b99da05`) ; restent la
+     comparaison par silhouettes et le contrat pour un autre programme 3D.)* **Suite acceptée par Fabien
+     (2026-12-25), après cet essai** : une SAUVEGARDE en copie avant chaque
      demande (✅ le jour même, `mcp_backup`, `WAMA_HARNESS §9` chantier 2) ; plusieurs VUES par une caméra à part (trois neutres, une en couleur, en une image) ; des CONTRÔLES
      par script lancés par WAMA et non réécrits par le modèle (objet qui flotte ou s'enfonce, proportions, échelle
      non appliquée, normales) — vues et contrôles partent d'eux-mêmes après l'action, un tour étant borné à huit
@@ -3198,7 +3256,9 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
      <compte> --repeat 3` (appel d'outil DÉCLARÉ NATIVEMENT, la liste même de l'assistant,
      `native_tool_list`) — trois issues, seules les mesurées concluent. Elle a rejoué le 11/10 :
      gpt-oss (Albert) nommé 2/2, deepseek-v4-flash muet 2/2.
-   - ⏳ **ILaaS** (le principal cloud souverain) : `mistral-small-4-119b` et `qwen-3.8-27b` nommés
+   - 🔄 *(relevé du 2026-12-26 : cinq modèles sur six déclarés le 26/10 ; reste `mistral-medium-latest` à
+     rejouer.)* **ILaaS** (le principal cloud souverain) : `mistral-small-4-119b` et `qwen-3.8-27b`
+     nommés
      5/5 chacun le 2026-10-23, mais la plateforme est en MAINTENANCE — rien n'est déclaré
      `native_tools`. À sa sortie : rejouer la série sur ses SIX modèles (`gemma-4-31b`,
      `llama-3.1-8b`, `mistral-medium-latest`, `mistral-small-4-119b`, `qwen-3.6-35b-instruct`,
@@ -3213,6 +3273,8 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
      (`external_sources` ILaaS `native_tools`, garde `tests_tool_access`) ; reste à rejouer
      `mistral-medium-latest`. Le service RAG d'ILaaS (`ilaas_rag`, autre clé) publie trois autres
      modèles — `bge-m3`, `bge-reranker-v2-m3`, `gpt-oss-120b` — que WAMA ne lit pas encore.
+     ↳ *(relevé du 2026-12-26 : non branché par décision du 27/10, ce n'est pas un oubli ; seul le
+     reclassement reste ouvert.)*
    - ⏳ **API Anthropic** : mesure impossible le 2026-10-23 (crédit de la clé épuisé) ; sans
      déclaration native, ses modèles lisent la liste du prompt, comme avant. **OpenRouter** : la clé
      n'ouvre aucun modèle de conversation pour le compte mesuré — rien à mesurer.
