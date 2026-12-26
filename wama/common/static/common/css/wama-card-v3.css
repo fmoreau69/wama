@@ -409,9 +409,9 @@
     :is(.wcv3-preview, .wama-card-preview) { display: none; }
 
     &:not(.is-kept) {
-      padding: .2rem .4rem .2rem 1.1rem;          /* la place du bouton de dépliage, en tête de ligne */
+      padding: .2rem .4rem .2rem var(--wcv3-unfold-room, 1.1rem);   /* la place du bouton de dépliage, en tête de ligne */
       align-self: start;                          /* en mosaïque, une voisine dépliée ne l'étire pas */
-      --wama-share-top: -.5rem;                   /* « Partagée » passe sur le bord : la ligne porte les gestes */
+      &:not([data-stack]) { --wama-share-top: -.5rem; }   /* « Partagée » passe sur le bord : la ligne porte les gestes (une card de la pile, elle, est rognée) */
       &.wama-card-shell { min-height: 2.1rem; .wama-card-shell-body { padding: .2rem .4rem; } }
       .wcv3-unfold { inset: .3rem auto auto .1rem; }
       :is(.wcv3-lbl, .wcv3-head, .wcv3-in-props, .wcv3-processes) { display: none; }
@@ -478,7 +478,8 @@
   padding: .1rem .3rem; font-size: .7rem; line-height: 1.2; color: var(--wama-text-label); }
 .wcv3-unfold:hover, .wcv3-unfold[aria-expanded="true"] { color: var(--wama-text-strong); }
 .wcv3-unfold[aria-expanded="true"] i { transform: rotate(90deg); }
-@media (pointer: coarse) { .wcv3-unfold { min-width: var(--wama-touch-min); min-height: var(--wama-touch-min); padding: 0; } }
+@media (pointer: coarse) { :root { --wcv3-unfold-room: 1.75rem; }
+  .wcv3-unfold { min-width: var(--wama-touch-min); min-height: var(--wama-touch-min); padding: 0; } }
 
 /* Le sélecteur de densité s'insère dans un toolbar déjà chargé (tri, filtre, disposition,
    pile, puis les actions de file) : à taille normale il le faisait passer à la ligne sur les

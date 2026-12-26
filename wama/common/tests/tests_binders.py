@@ -839,6 +839,41 @@ class BinderSharingTest(TestCase):
         self.assertEqual(409, moved.status_code)
         self.assertFalse(self._sees(self.third, low)[0])
 
+    def test_a_binder_moved_in_brings_what_had_been_withdrawn_from_its_own_share(self):
+        """Shared on its own, a card taken back by hand, then filed in another shared binder : that one gives the
+        rest, never the card — at once, nor at its next change, by a person as by a scope."""
+        from datetime import timedelta
+        from django.utils import timezone
+        from wama.common.services.binder_sharing import notice
+        from wama.common.services.share_removal import _withdraw_scope, request_unshare
+        kept, gone = self._card(), self._card()
+        low, top = self._box(kept, gone, name='low'), self._box(name='top')
+        self._share(low)
+        self._share(top)
+        request_unshare(self.me, gone, self.model, persons=[self.other])
+        binders.move(self.me, low.pk, top.pk)
+        self.assertEqual([True, True, False], self._sees(self.other, low, kept, gone))
+        self._share(top, level='collaborate')
+        self.assertEqual([True, False], self._sees(self.other, kept, gone))
+        # By a scope.
+        kept, gone = self._card(), self._card()
+        low, top = self._box(kept, gone, name='low 2'), self._box(name='top 2')
+        self._share_project(low)
+        self._share_project(top)
+        gone.refresh_from_db()
+        _withdraw_scope([gone], self.me)
+        binders.move(self.me, low.pk, top.pk)
+        self._share_project(top)
+        self.assertEqual(['project', 'private'], self._scope(kept, gone))
+        # A share that ends sooner than the binder's is not « already seen ».
+        dated, box = self._card(), self._box(name='lasting')
+        self._share(self._box(dated, name='until'), until=timezone.now() + timedelta(days=1))
+        self._share(box)
+        coords = [(self.surface, 'element', dated.pk)]
+        self.assertIn('partager', notice(self.me, box, coords))
+        self._share(box, until=timezone.now() + timedelta(hours=1))
+        self.assertEqual('', notice(self.me, box, coords))
+
     def test_what_shows_a_person_waits_for_the_consent_of_any_share(self):
         """Sharing the binder, then filing in it once shared : both ask, nothing is written before."""
         from unittest import mock
@@ -1074,6 +1109,8 @@ class BinderLaunchTest(TestCase):
         done = binder_launch.launch(self.me, box.pk)
         self.assertEqual([(model, mine.pk)], self.sent)
         self.assertEqual(expected, {(r['why'], r['count']) for r in done['left']})
+        failed = binder_launch.launch(self.me, box.pk, 'failure')             # what is said follows what is asked
+        self.assertNotIn('désactivées', {r['why'] for r in failed['left']})
         for call in (binder_launch.plan, binder_launch.launch):
             with self.assertRaises(binders.BinderRefused):
                 call(self.other, box.pk)

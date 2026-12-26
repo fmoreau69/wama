@@ -52,6 +52,15 @@ def _density_gestures(page, stored, verdict):
     verdict(all(folded(c) and c['unfold'] for c in line), f"Compact : chaque card, mère comprise, sur une ligne ({[c for c in line if not folded(c)][:3]})")
     verdict(all(narrow_line(c) for c in line), f"Compact : une ligne étroite ({[c['h'] for c in line][:8]} px)")
 
+    pill = page.evaluate("""() => { const card = document.querySelector('[data-card-design] .wama-queue-entry > .wama-card:not(.is-batch)');
+        if (!card) return null; const entry = card.parentElement, had = entry.hasAttribute('data-shared'), bar = card.querySelector('.wcv3-actions .btn');
+        entry.setAttribute('data-shared', ''); const at = () => { const s = getComputedStyle(card, '::before'); return [parseFloat(s.top), parseFloat(s.height)]; };
+        const line = at(); card.setAttribute('data-stack', '1'); const pile = at(); card.removeAttribute('data-stack');
+        if (!had) entry.removeAttribute('data-shared');
+        return {line: line, pile: pile, actions: bar ? bar.getBoundingClientRect().top - card.getBoundingClientRect().top : 0}; }""")
+    if pill:
+        verdict(pill['line'][0] + pill['line'][1] / 2 <= pill['actions'] and pill['pile'][0] >= 0,
+                f"« Partagée » laisse les gestes libres, et reste lisible dans la pile ({pill})")
     if page.locator('.wama-layout-btn[data-layout="grid"]:visible').count():
         page.locator('.wama-layout-btn[data-layout="grid"]:visible').first.click()
         tiles = cards()

@@ -3646,7 +3646,8 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    d'origine (`source_time`). ⏳ Reste le GESTE : l'étape de la card qui porte le lot (patron de la
    refusion), qui prendra la jointure en paramètre ; et la fusion de BASES (D33), autre sujet.
 6. **Lots imbriqués** (un lot projet qui contient les lots d'expérimentation) : ⚠ contredit ⑪
-   (« grouper est une VUE, jamais des lots imbriqués ») — à trancher. Le `.wds` (D26) englobe les
+   (« grouper est une VUE, jamais des lots imbriqués ») — ✅ tranché le 2026-12-24 : le lot reste plat, le CLASSEUR range
+   (`WAMA_COLLABORATION §4.9`). Le `.wds` (D26) englobe les
    `.wdat` d'un lot ET les ressources qu'ils citent (médias, vidéos, audios) — ajout du 2026-12-20,
    D26 ne parlait pas des médias ; chargé dans la card d'entrée, il rend son arborescence. La
    forme de la card d'entrée attend la décision de `CARD_DESIGN` (l.1638-1717).

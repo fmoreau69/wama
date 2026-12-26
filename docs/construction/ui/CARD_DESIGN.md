@@ -1463,8 +1463,8 @@ Deux pièges rencontrés, tous deux visibles seulement à l'écran :
   « Partagée » par-dessus les gestes, coquille trois fois plus haute que sa card en Compact, téléchargement distant
   caché, bouton sous la taille tactile. Le bouton vit maintenant dans le bloc de sa densité : il ne peut plus
   s'écarter de ce qu'elle replie. Le geste joue aussi Affiné, le lot choisi et la mosaïque.
-- ⏳ L'étage 2 d'« Adaptatif » (Compact au plus profond), le lot ENTRÉ et « Partagée » ne sont tenus que par la feuille
-  (garde textuelle) et une page d'essai : aucune file du compte de test n'en porte en permanence.
+- ⏳ L'étage 2 d'« Adaptatif » (Compact au plus profond) et le lot ENTRÉ ne sont tenus que par la feuille (garde
+  textuelle) et une page d'essai : aucune file du compte de test n'en porte en permanence.
 - ⏳ Petits restes : l'étage d'une card se lit à deux endroits (la feuille, et `levelOf` de `wama-queue-depth.js`) ; les
   densités qui gardent l'aperçu d'un seul tenant sont listées dans `wama-card-layout.js` (`UNSPLIT`), à côté de
   `card_layout.DENSITY_HIDES` ; le bouton change de place entre la card pliée (en tête) et ouverte (à droite).

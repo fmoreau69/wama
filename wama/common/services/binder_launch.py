@@ -26,9 +26,10 @@ logger = logging.getLogger(__name__)
 
 
 class _Queue:
-    """Les cards d'UNE famille que le classeur contient et que le compte peut lancer."""
+    """Les cards d'UNE famille que le classeur contient et que le compte peut lancer ; ce qui reste à part se compte
+    dans le périmètre `scope`."""
 
-    def __init__(self, family, declared, user, cards: dict):
+    def __init__(self, family, declared, user, cards: dict, scope: str = 'all'):
         from wama.common.services.card_activity import inactive_ids
         from wama.common.utils.item_views import IN_FLIGHT
         self.family, self.declared, self.user, self.ids = family, declared, user, list(cards)
@@ -37,7 +38,10 @@ class _Queue:
         rest = {pk: card for pk, card in cards.items() if pk in queued}
         running = sum(card.status in IN_FLIGHT for pk, card in cards.items() if pk not in queued)
         self._leave(running, 'en cours', 'en cours')
-        self._leave(len(cards) - len(rest) - running, "absente de votre file", 'absentes de votre file')
+        self._leave(len(cards) - len(queued) - running, "absente de votre file", 'absentes de votre file')
+        if scope != 'all':
+            asked = self._listed(scope)
+            rest = {pk: card for pk, card in rest.items() if pk in asked}
         off = inactive_ids(rest.values())
         self._leave(len(off), 'désactivée', 'désactivées')
         rest = {pk: card for pk, card in rest.items() if str(pk) not in off}
@@ -58,7 +62,7 @@ class _Queue:
         return {pk: status for pk, status in self._listed(scope).items() if pk in self.ready}
 
 
-def _queues(user, pk) -> tuple[list, list]:
+def _queues(user, pk, scope: str = 'all') -> tuple[list, list]:
     """`([_Queue], ce qui ne part pas : [{label, count, why}])` du classeur `pk`."""
     from wama.accounts.permissions import accessible_apps
     from wama.common.utils.batch_common import batch_elements, visible_members
@@ -87,7 +91,7 @@ def _queues(user, pk) -> tuple[list, list]:
             left.append({'label': family.label, 'count': len(mine), 'why': 'sans lancement' if declared is None
                          else 'app fermée à votre compte'})
             continue
-        queues.append(_Queue(family, declared, user, mine))
+        queues.append(_Queue(family, declared, user, mine, scope))
         left += queues[-1].left
     return queues, left
 
@@ -140,7 +144,7 @@ def launch(user, pk, scope: str = '') -> dict:
     autres : ce qui est parti est parti, et l'échec est dit."""
     from wama.common.utils.item_views import start_queue
     scope = _checked(scope)
-    queues, left = _queues(user, pk)
+    queues, left = _queues(user, pk, scope)
     families, errors = [], []
     for queue in queues:
         family = queue.family

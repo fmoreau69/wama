@@ -238,6 +238,16 @@ def _hand_down(binder, inside, holding) -> None:
                                      for line in marks.select_related('through_binder') for pk in inside])
 
 
+def _bring_marks(source, rows, person, named) -> None:
+    """Des classeurs (`rows`) entrent sous `source` : ce qu'on avait retiré à la main de LEUR partage, `source` doit
+    le savoir aussi, ou il le redonnerait — à l'instant, ou à son prochain changement."""
+    inside = {pk for row in rows for pk in binders.with_descendants(row.user, row.pk)}
+    known = _withheld(source, person) | named
+    marks = {(g.object_type, g.object_id): g for g in ObjectGrant.objects.filter(
+        through_binder__in=inside, beneficiary=person, state=ObjectGrant.STATE_REVOKED)} if inside else {}
+    ObjectGrant.objects.bulk_create([_mark(line, source, key[1]) for key, line in marks.items() if key not in known])
+
+
 def _filed_in(obj) -> list:
     """Les classeurs de son propriétaire où `obj` est classé, lui, son lot ou une de ses cards — lu depuis
     l'ÉLÉMENT : relire le contenu de chaque classeur coûtait une lecture complète par card d'un lot retiré."""
@@ -641,24 +651,29 @@ def gate(user, binder, coords=(), rows=(), consent=False) -> None:
 
 
 def _seen_already(sources, objects) -> set:
-    """Les clés de `objects` que TOUS les destinataires de `sources` voient déjà, dans un mode au moins aussi large :
-    classer là ne donne rien de neuf. Lu sur leurs partages en vigueur, donc ce qu'on a retiré à la main de l'un
-    d'eux n'y est pas — le classer le lui rendrait."""
+    """Les clés de `objects` que TOUS les destinataires de `sources` voient déjà, dans un mode au moins aussi large et
+    au moins aussi longtemps : classer là ne donne rien de neuf. Lu sur leurs partages en vigueur, donc ce qu'on a
+    retiré à la main de l'un d'eux n'y est pas — le classer le lui rendrait. Une card vue par sa seule PORTÉE reste
+    demandée : le classeur donne un partage à la personne, qui restera si la card redevient privée."""
     from .share_removal import scope_covers
-    rank, wanted, scopes = ObjectGrant.VISIBLE_LEVELS.index, {}, {scope for _b, _l, scope in sources if scope}
-    for line in (line for _binder, lines, _scope in sources for line in lines):
-        wanted[line.beneficiary_id] = max(rank(line.level), wanted.get(line.beneficiary_id, 0))
-    by_type, held = {}, {}
+    rank, held, by_type = ObjectGrant.VISIBLE_LEVELS.index, {}, {}
+    wanted = {(line.beneficiary_id, rank(line.level), line.expires_at)
+              for _binder, lines, _scope in sources for line in lines}
+    scopes = {scope for _binder, _lines, scope in sources if scope}
+
+    def covered(key, person, level, until) -> bool:
+        return any(have >= level and (end is None or until is not None and end >= until)
+                   for have, end in held.get(key, {}).get(person, ()))
     for obj in objects:
         by_type.setdefault(obj._meta.label, {})[obj.pk] = obj
     for label, found in by_type.items():
-        for pk, person, level in (ObjectGrant.in_force().filter(
-                object_type=label, object_id__in=found, beneficiary__in=wanted, level__in=ObjectGrant.VISIBLE_LEVELS)
-                .values_list('object_id', 'beneficiary_id', 'level')):
-            seen = held.setdefault((label, pk), {})
-            seen[person] = max(rank(level), seen.get(person, 0))
+        for pk, person, level, until in (ObjectGrant.in_force().filter(
+                object_type=label, object_id__in=found, beneficiary__in={person for person, _l, _u in wanted},
+                level__in=ObjectGrant.VISIBLE_LEVELS)
+                .values_list('object_id', 'beneficiary_id', 'level', 'expires_at')):
+            held.setdefault((label, pk), {}).setdefault(person, []).append((rank(level), until))
     return {_key(obj) for obj in objects
-            if all(held.get(_key(obj), {}).get(person, -1) >= level for person, level in wanted.items())
+            if all(covered(_key(obj), *line) for line in wanted)
             and all(scope_covers((obj.visibility, *scope_ids(obj)), scope) for scope in scopes)}
 
 
@@ -711,6 +726,7 @@ def filed(binder, coords=(), rows=()) -> None:
 
     def entering(source, person=None) -> tuple:
         _forget_withheld(source, person, set(named))
+        _bring_marks(source, rows, person, set(named))
         cut, objects = _cut(source, person), dict(named)
         for row in rows:
             objects.update(_content(row, cut)[0])
