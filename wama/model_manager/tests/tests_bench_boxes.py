@@ -1161,10 +1161,14 @@ class TranslationBenchTest(TestCase):
         self.assertEqual(['en-fr', 'fr-en'], sorted(note('albert:at-once').detail['scores']))
         # A pair measured AGAIN keeps the measure it replaces ; the other pair, untouched, is not one.
         self.assertNotIn('earlier_measures', note('albert:at-once').detail)
-        before = note('albert:at-once').detail['scores']['fr-en']
+        before = note('albert:at-once').detail
         run('albert:at-once')
-        self.assertEqual([{'fr-en': before}],
-                         [one['groups'] for one in note('albert:at-once').detail['earlier_measures']])
+        replaced, = [one['replaced_groups'] for one in note('albert:at-once').detail['earlier_measures']]
+        self.assertEqual(['fr-en'], list(replaced))
+        own = [v for path, v in before['per_item'].items() if path.startswith('fr-en/')]
+        self.assertEqual({**before['scores']['fr-en'], **before['group_marks']['fr-en'],
+                          'value': round(sum(e for e, _n in own) / sum(n for _e, n in own), 4)},
+                         {k: v for k, v in replaced['fr-en'].items() if k not in ('failures', 'item_space')})
         # The sentence changed between the two days : its answer is no longer the answer to it.
         closed.add('Il pleut à Paris.')
         run('albert:changed')
@@ -1456,7 +1460,10 @@ class CodeFixBenchTest(TestCase):
                 mock.patch('wama.model_manager.services.eta_estimator.record_run') as speed:
             measure = cb.bench_code_fix(entry, sample)
             cb.bench_code_fix(entry, sample, record=True)
+            cb.bench_code_fix(entry, sample, record=True)
         attempt.assert_not_called()             # a pass already played is never replayed
+        # … and its note, written again, replaced no measure.
+        self.assertNotIn('earlier_measures', ResultEvaluation.objects.get(model_key='ilaas:m').detail)
         # No speed learned : the time of a task is mostly the harness's, and the unit « task » would
         # overwrite the one the model learned elsewhere (revérification 2026-12-21).
         speed.assert_not_called()

@@ -40,6 +40,11 @@ def _value(v) -> str:
         return str(v)
 
 
+def _rate(v) -> str:
+    """Une mesure WAMA, un taux de 0 à 1, telle qu'elle se lit partout dans la fiche."""
+    return f'{float(v) * 100:.1f} %'
+
+
 def internal_readings(model_keys: Iterable[str]) -> Dict[str, List[dict]]:
     """Les MESURES WAMA de chaque modèle (`internal_quality.internal_scores`), chaque échelle avec
     les rapports qui la présentent (`common.reports.reports_evaluating`, `{label, date, url}`) — la
@@ -104,7 +109,7 @@ def _internal(m, ctx):
     for s in ctx['internal']:
         rank = (f" · {s['rank']}/{s['population']} sur les mêmes références"
                 if s.get('rank') is not None else '')
-        text = (f"{str(s.get('metric') or s.get('scale') or '').upper()} {float(s['value']) * 100:.1f} %"
+        text = (f"{str(s.get('metric') or s.get('scale') or '').upper()} {_rate(s['value'])}"
                 + (' (plus bas = mieux)' if s.get('direction') == 'lower' else '')
                 + f" — {s['items']} élément{'s' if s['items'] > 1 else ''}, {s['references']} "
                 f"référence{'s' if s['references'] > 1 else ''}, {round(s['reference_words'])} "
@@ -161,20 +166,27 @@ def _history(m, ctx):
     history = (m.benchmark_meta or {}).get('history') or {}
     out = [(' · '.join(f"{scale} : {_value(h.get('value'))} ({h.get('at')})"
                        for scale, h in history.items() if isinstance(h, dict)), [])] if history else []
-    earlier = ctx['earlier_measures'].get(m.model_key) or []
-    for one in earlier[:SHOWN_EARLIER]:
-        groups = one.get('groups') or {}
-        said = (f"{len(groups)} groupe{'s' if len(groups) > 1 else ''} remesuré{'s' if len(groups) > 1 else ''} "
-                f"({', '.join(sorted(groups)[:4])}{'…' if len(groups) > 4 else ''})" if groups
-                else _value(one['value']) if one.get('value') is not None else '')
+    told = []
+    for one in ctx['earlier_measures'].get(m.model_key) or []:
+        groups = one.get('replaced_groups') or {}
+        if groups:
+            said = [f"{name} {_rate(g['value'])}" + (f" ({str(g['at'])[:10]})" if g.get('at') else '')
+                    for name, g in sorted(groups.items()) if g.get('value') is not None]
+            said = ', '.join(said[:SHOWN_GROUPS]) + (f" et {len(said) - SHOWN_GROUPS} autres"
+                                                     if len(said) > SHOWN_GROUPS else '')
+        else:
+            said = (f"{_rate(one['value'])} (rangée le {str(one['at'])[:10]})"
+                    if one.get('value') is not None else '')
         if said:
-            out.append((f"mesure WAMA {one['metric']} : {said}, remplacée depuis (rangée le {str(one['at'])[:10]})",
-                        []))
-    return out
+            told.append((f"mesure WAMA {str(one['metric']).upper()} remplacée : {said}", []))
+    # Un balayage d'étalonnage n'a pas de valeur : il ne prend pas la place d'une mesure.
+    return out + told[:SHOWN_EARLIER]
 
 
 #: Les mesures remplacées que la fiche montre : la note les garde toutes.
 SHOWN_EARLIER = 3
+#: Et les groupes (paires de langues) nommés dans chacune.
+SHOWN_GROUPS = 4
 
 
 def _matched(m, ctx):

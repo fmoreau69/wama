@@ -622,7 +622,7 @@ def bench_code_fix(entry, sample: str, *, record: bool = False, limit: int = 0, 
     ref = read_reference(sample)
     tasks = sampled_tasks(ref['tasks'], limit)
     done = _load_attempts()
-    per_item, verdicts, elapsed, unfinished = {}, {}, 0.0, 0
+    per_item, verdicts, elapsed, unfinished, played = {}, {}, 0.0, 0, 0
     for task in tasks:
         result = (done.get(task['id']) or {}).get(entry.model_key)
         # Une ERREUR (le harnais, le fournisseur) n'est pas un résultat : jamais gardée, rejouée au
@@ -635,6 +635,7 @@ def bench_code_fix(entry, sample: str, *, record: bool = False, limit: int = 0, 
                 continue
             previous = result
             result = attempt_task(task, entry.model_key, user_id=getattr(user, 'pk', None))
+            played += 1
             if result['verdict'] == 'timeout' and (previous or {}).get('verdict') == 'timeout':
                 result = {**result, 'verdict': 'no_answer'}
             if result['verdict'] != 'error':
@@ -668,7 +669,8 @@ def bench_code_fix(entry, sample: str, *, record: bool = False, limit: int = 0, 
                                  'tasks': len(per_item), PER_ITEM_KEY: per_item,
                                  FAMILIES_KEY: {CODE_FAMILY: sorted(per_item)},
                                  'verdicts': verdicts, 'released_on': released_on(entry),
-                                 'task_dates': {t['id']: t['date'][:10] for t in tasks}}})
+                                 'task_dates': {t['id']: t['date'][:10] for t in tasks}}},
+            played=bool(played))
     return {'outputs': len(tasks), 'mean_confidence': None, 'load_s': None,
             'inference_s': round(elapsed, 1), 'saturated': False, 'verdicts': verdicts,
             'failed_rate': rate, 'per_item': per_item, 'unfinished': unfinished}

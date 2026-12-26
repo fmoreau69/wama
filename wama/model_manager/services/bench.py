@@ -1772,9 +1772,9 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
                 since[group] = min(since.get(group, kept_answer['at']), kept_answer['at'])
         if since:
             line[ANSWERED_FROM_KEY] = dict(sorted(since.items()))
-        # Les paires que ce passage REFAIT : leur mesure d'avant reste dans l'historique de la note.
-        # Rien de repris (un autre protocole) : c'est la note entière qui est remplacée.
-        remeasured = {g: s for g, s in (kept.get('scores') or {}).items() if g in scores} if kept else None
+        # Les paires mesurées, avec la mesure d'avant de celles que ce passage REFAIT : ses phrases seront
+        # écrasées, l'écart de l'échelle se calcule donc maintenant.
+        measured_groups = {group: _pair_before(kept or {}, group) for group in scores}
         # La population : les phrases mesurées dans l'ordre déclaré, le jugement et sa version.
         judge = translation_judge(ref, chrf)
         ordered = sorted(line['per_item'], key=lambda p: (declared_order.get(p, len(declared_order)), p))
@@ -1798,7 +1798,7 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
             {'model_key': entry.model_key, 'value': line.pop('rate'), 'direction': 'lower',
                       'protocol': TRANSLATION_PROTOCOL, 'reference_sha256': digest.hexdigest(),
                       'reference_name': ref.get('name') or os.path.basename(os.path.dirname(sample)),
-                      'detail': line}, remeasured=remeasured)
+                      'detail': line}, groups=measured_groups)
         # La note d'abord, puis seulement ce qu'elle rend inutile : un arrêt entre les deux ne perd rien.
         if waiting:
             pending.count(waiting)
@@ -1820,6 +1820,22 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
 #: La clé du détail d'une note finie en PLUSIEURS passages (`pending_passes`) : la date de sa première
 #: réponse — d'une note d'OCR, ou par paire d'une note de traduction. Absente d'une note faite d'un trait.
 ANSWERED_FROM_KEY = 'answered_from'
+
+
+def _pair_before(kept: dict, group: str):
+    """La mesure que la note `kept` porte de la paire `group`, telle que l'historique la garde
+    (`internal_quality.write_bench_note`) : son chrF du corpus, `value` (l'écart moyen par phrase, l'échelle
+    de la note), ses échecs, le jeu et le juge de ses phrases. None pour une paire jamais mesurée."""
+    from wama.model_manager.services.internal_quality import ITEM_SPACE_KEY, PER_ITEM_KEY
+    score = (kept.get('scores') or {}).get(group)
+    if score is None:
+        return None
+    items = [v for path, v in (kept.get(PER_ITEM_KEY) or {}).items() if path.split('/', 1)[0] == group]
+    length = sum(n for _e, n in items)
+    failed = (kept.get('failures_by_pair') or {}).get(group)
+    return {**score, 'value': round(sum(e for e, _n in items) / length, 4) if length else None,
+            **({'failures': failed} if failed else {}),
+            **({ITEM_SPACE_KEY: kept[ITEM_SPACE_KEY]} if kept.get(ITEM_SPACE_KEY) else {})}
 
 
 def _attempts_of_the_day(taken_up: dict, resumed: dict, failures: dict) -> dict:

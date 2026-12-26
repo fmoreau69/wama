@@ -5432,7 +5432,7 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      (`ModelRuntimeStat`, une moyenne), le journal `RunOutcome`. PARTENT avec la card : le résultat, ses
      réglages, ses passages (`ItemRevision` : mesure, conditions machine et librairies de chacun), sa
      place dans le lot. La note ne dit pas les réglages qui l'ont produite, et une nouvelle mesure la
-     REMPLACE : l'« Historique des notes » de la fiche ne lit que les bancs tiers. Un modèle neuf entre
+     REMPLACE (celle d'un banc garde la précédente depuis le même soir, ci-dessous). Un modèle neuf entre
      dans un lot en dupliquant sa card de référence (`model_evaluation._enter_lot`) : sans card, le lot
      ne s'agrandit plus. L'audio : UN fichier par enregistrement dans la médiathèque (76, 3,7 Go), que
      jusqu'à 29 cards POINTENT ; il est fabriqué depuis l'archive du corpus (`asr_eval_corpus.ingest`), il
@@ -5446,16 +5446,23 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      supposant que l'historique des passages survit à la card : le dossier disait l'inverse. Tous :
      AJOUTER une mesure à chaque rejeu au lieu de remplacer la note, bancs compris. Confronté au code :
      les lots l'ont déjà (`ItemRevision` garde la mesure de chaque passage, tant que la card vit) ; ce
-     sont les BANCS qui n'ont aucun historique. Rien dans les avis ne chiffre la croissance à un an ni
+     sont les BANCS qui n'avaient aucun historique (fait le soir même, ci-dessous). Rien dans les avis ne chiffre la croissance à un an ni
      le rythme des changements de protocole.
      ✅ *Les bancs gardent les mesures qu'ils remplacent* (`internal_quality.write_bench_note`, la seule
      écriture d'une note de banc, tenue par une garde) : `earlier_measures`, dans la note elle-même — date,
      valeur, protocole, empreinte de la référence, comptes, et les CONDITIONS du passage (`conditions_of` :
      machine, librairies, quantification, comme une card). Une traduction, complétée paire par paire, garde
-     la mesure des seules paires REFAITES. La fiche du modèle montre les trois dernières (« Historique des
-     notes »). Les listes par phrase ou par page n'y vont pas (1,2 Mo pour 28 paires) : on relit les scores
+     la mesure des seules paires REFAITES — écart, chrF, échecs, jeu et juge —, chaque paire ayant SA date et
+     SES conditions (`group_marks` ; relecture à neuf du soir : celles de la note, réécrites à chaque
+     passage, étaient dites d'une paire mesurée des jours avant). Un passage du banc du code qui ne rejoue
+     rien ne remplace rien. Une clé trop longue est écartée et nommée (`left_out`). La fiche du modèle
+     montre les trois dernières (« Historique des notes »). Les listes par phrase ou par page n'y vont pas (1,2 Mo pour 28 paires) : on relit les scores
      d'avant, on ne recompare pas phrase à phrase avec une mesure remplacée. Rien d'avant le 2026-12-26 :
-     ces mesures-là étaient déjà écrasées.
+     ces mesures-là étaient déjà écrasées. ⏳ Limites : la garde AST ne voit ni un `.save()` ni un
+     `.update(value=…)`, ni un banc hors de `wama/model_manager` ; le banc du code garde son propre journal
+     de reprise (`attempts_path`) à côté de `pending_passes` ; l'empreinte d'une page d'OCR ne porte pas de
+     version de la consigne du lecteur (une traduction, si) : la changer entre deux passages mêlerait deux
+     lectures.
      ⏳ `decision:lots-evaluation-termines` — proposé à Fabien : garder les cards des lots terminés (rien
      n'est supprimé aujourd'hui). Sans elles : plus de texte à renoter, plus d'entrée pour un modèle neuf.
      ⏳ La reprise d'un modèle DISTANT part de la commande `bench` : le rejeu de la nuit

@@ -76,31 +76,45 @@ FAILURE_SPLIT_KEYS = ('model', 'provider', 'provider_lasting')
 
 
 #: La clé du détail d'une note de banc qui garde ses mesures REMPLACÉES, la plus ancienne d'abord —
-#: `[{'at', 'value', 'protocol', 'reference', 'conditions', …}]` (`write_bench_note`).
+#: `[{'at', 'replaced_at', 'value', 'protocol', 'reference', 'conditions', …}]` (`write_bench_note`).
 EARLIER_KEY = 'earlier_measures'
 #: Les conditions de la mesure rangée (`pass_conditions.conditions_of` : machine, librairies,
 #: quantification) — les mêmes que celles d'un passage de card (`ItemRevision.conditions`).
 CONDITIONS_KEY = 'conditions'
+#: Une note COMPLÉTÉE groupe par groupe (la traduction, paire par paire) : la date et les conditions de
+#: CHAQUE groupe — `{groupe: {'at', 'conditions'}}`. La date de la note est celle du dernier passage,
+#: elle ne dit rien d'une paire mesurée avant.
+GROUP_MARKS_KEY = 'group_marks'
+#: Dans une mesure remplacée, les seuls groupes que le passage a REFAITS — `{groupe: mesure d'avant}`.
+#: Une clé à elle : le détail d'un banc a parfois un `groups` d'une autre nature (les catégories de
+#: pages d'OCR), recopié à côté.
+REPLACED_GROUPS_KEY = 'replaced_groups'
 #: Ce qu'une mesure remplacée garde de son détail : ses comptes, jamais ses listes par item (1,2 Mo pour
-#: une note de traduction de 28 paires), que la note courante porte seule.
+#: une note de traduction de 28 paires), que la note courante porte seule. Une clé plus longue est
+#: écartée, et la mesure le dit (`left_out`).
 MAX_EARLIER_CHARS = 2000
 
 
-def write_bench_note(where: dict, values: dict, remeasured=None) -> None:
+def write_bench_note(where: dict, values: dict, groups: dict = None, played: bool = True) -> None:
     """Range la note d'un banc (`where` : la ligne ; `values` : ses champs, `detail` compris) en GARDANT la
     mesure qu'elle remplace (Fabien, 2026-12-26 : « un rejeu ultérieur du lot pourrait agréger les données
     d'évaluation sous forme de versions dans les données directement » ; avis du concile du même jour :
     ajouter une mesure à chaque rejeu). Un lot de cards a déjà cet historique (`ItemRevision.measures`) ;
     un banc n'a pas de card, sa note le porte.
-    `remeasured` : pour une note COMPLÉTÉE groupe par groupe (la traduction, paire par paire), `{groupe:
-    mesure d'avant}` des groupes que ce passage refait — vide, rien n'est remplacé. None : la note entière
-    est remplacée."""
+    `groups` : pour une note COMPLÉTÉE groupe par groupe (la traduction, paire par paire), les groupes que
+    ce passage a mesurés, `{groupe: mesure d'avant, ou None s'il est neuf}` — seuls les groupes refaits
+    sont remplacés, et chacun garde SA date et SES conditions. Sans `groups`, ou sous un autre protocole
+    (rien n'est repris), la note entière est remplacée.
+    `played` : False quand le passage n'a RIEN rejoué (les tentatives gardées du banc du code) — la même
+    mesure rangée de nouveau n'en remplace aucune."""
     import json
 
     from django.db import transaction
+    from django.utils import timezone
     from wama.common.models import ResultEvaluation
     from wama.common.services.pass_conditions import conditions_of
     detail = dict(values.get('detail') or {})
+    now = timezone.now().isoformat(timespec='seconds')
     try:
         conditions = conditions_of([values.get('model_key')])
     except Exception as exc:  # noqa: BLE001 — une mesure se range même sans ses conditions
@@ -110,28 +124,49 @@ def write_bench_note(where: dict, values: dict, remeasured=None) -> None:
         old = ResultEvaluation.objects.select_for_update().filter(**where).first()
         old_detail = (old.detail or {}) if old else {}
         earlier = list(old_detail.get(EARLIER_KEY) or [])
-        if old is not None and remeasured != {}:
-            kept = {'at': old.measured_at.isoformat(timespec='seconds'), 'value': old.value,
-                    'protocol': old.protocol, 'reference': old.reference_sha256}
-            if remeasured is not None:
-                kept.update(value=None, groups=dict(remeasured))
+        same_protocol = old is not None and old.protocol == values.get('protocol')
+        completed = groups is not None and same_protocol
+        repeated = not played and same_protocol and old.reference_sha256 == values.get('reference_sha256')
+        marks = dict(old_detail.get(GROUP_MARKS_KEY) or {}) if completed else {}
+        if old is not None and not repeated:
+            kept = {'at': old.measured_at.isoformat(timespec='seconds'), 'replaced_at': now,
+                    'value': old.value, 'protocol': old.protocol, 'reference': old.reference_sha256}
+            if completed:
+                again = {group: {**before, **(marks.get(group) or {})}
+                         for group, before in groups.items() if before is not None}
+                kept = {**kept, 'value': None, REPLACED_GROUPS_KEY: again} if again else None
             else:
-                kept.update({name: v for name, v in old_detail.items()
-                             if name not in (EARLIER_KEY, FAILED_ATTEMPTS_KEY, PER_ITEM_KEY, FAMILIES_KEY)
-                             and len(json.dumps(v)) <= MAX_EARLIER_CHARS})
-            if old_detail.get(CONDITIONS_KEY):
-                kept[CONDITIONS_KEY] = old_detail[CONDITIONS_KEY]
-            earlier.append(kept)
+                # Les échecs gardés suivent la note (`fold_failed_attempts`) — sauf vers un autre protocole.
+                carried = {EARLIER_KEY, PER_ITEM_KEY, FAMILIES_KEY} | (
+                    {FAILED_ATTEMPTS_KEY} if same_protocol else set())
+                left_out = []
+                for name, value in old_detail.items():
+                    if name in carried or name in kept:
+                        continue
+                    if len(json.dumps(value)) > MAX_EARLIER_CHARS:
+                        left_out.append(name)
+                    else:
+                        kept[name] = value
+                if left_out:
+                    kept['left_out'] = sorted(left_out)
+            if kept:
+                earlier.append(kept)
         if earlier:
             detail[EARLIER_KEY] = earlier
-        if conditions:
+        if groups is not None:
+            mark = {'at': now, **({CONDITIONS_KEY: conditions} if conditions else {})}
+            detail[GROUP_MARKS_KEY] = dict(sorted({**marks, **{group: mark for group in groups}}.items()))
+        elif repeated:
+            if old_detail.get(CONDITIONS_KEY):
+                detail[CONDITIONS_KEY] = old_detail[CONDITIONS_KEY]
+        elif conditions:
             detail[CONDITIONS_KEY] = conditions
         ResultEvaluation.objects.update_or_create(**where, defaults={**values, 'detail': detail})
 
 
 def earlier_measures(model_keys=None) -> Dict[str, List[dict]]:
-    """`{model_key: [{'metric', 'direction', 'at', 'value', 'groups', …}]}` — les mesures REMPLACÉES des
-    notes de banc, la plus récente d'abord. Lit la seule clé, pas le détail entier."""
+    """`{model_key: [{'metric', 'direction', 'at', 'value', 'replaced_groups', …}]}` — les mesures
+    REMPLACÉES des notes de banc, la dernière remplacée d'abord. Lit la seule clé, pas le détail entier."""
     from wama.common.models import ResultEvaluation
     rows = ResultEvaluation.objects.filter(detail__has_key=EARLIER_KEY)
     if model_keys is not None:
@@ -140,8 +175,9 @@ def earlier_measures(model_keys=None) -> Dict[str, List[dict]]:
     for model_key, metric, direction, earlier in rows.values_list(
             'model_key', 'metric', 'direction', f'detail__{EARLIER_KEY}'):
         found.setdefault(model_key, []).extend(
-            {**one, 'metric': metric, 'direction': direction} for one in earlier or ())
-    return {key: sorted(rows, key=lambda one: str(one.get('at')), reverse=True) for key, rows in found.items()}
+            {**one, 'metric': metric, 'direction': direction} for one in reversed(earlier or []))
+    return {key: sorted(rows, key=lambda one: str(one.get('replaced_at')), reverse=True)
+            for key, rows in found.items()}
 
 
 def failure_split(counts: dict) -> dict:
@@ -217,7 +253,14 @@ def evaluation_failures(model_keys=None) -> Dict[str, dict]:
         rows = rows.filter(model_key__in=list(model_keys))
     found: Dict[str, dict] = {}
     waiting = [(key, {FAILED_ATTEMPTS_KEY: groups}) for key, groups in waiting_failures(model_keys)]
-    for model_key, detail in [*rows.values_list('model_key', 'detail'), *waiting]:
+    # La seule clé des échecs ; les items (jusqu'à 1,2 Mo) ne se lisent que pour une note d'avant le cumul.
+    noted = []
+    for pk, model_key, groups in rows.values_list('pk', 'model_key', f'detail__{FAILED_ATTEMPTS_KEY}'):
+        detail = {FAILED_ATTEMPTS_KEY: groups}
+        if any(counts.get('measured') is None for counts in (groups or {}).values()):
+            detail[PER_ITEM_KEY] = rows.filter(pk=pk).values_list(f'detail__{PER_ITEM_KEY}', flat=True).first()
+        noted.append((model_key, detail))
+    for model_key, detail in [*noted, *waiting]:
         seen = found.setdefault(model_key, {'items': 0, 'failed_items': 0, 'attempts': 0, 'recovered': 0,
                                             'model': 0, 'provider': 0, 'provider_lasting': 0, 'calls': 0})
         per_item = (detail or {}).get(PER_ITEM_KEY)

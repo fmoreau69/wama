@@ -101,10 +101,11 @@ class ABenchKeepsTheMeasuresItReplacesTest(TestCase):
         from wama.model_manager.services import internal_quality as iq
         conditions = 'wama.common.services.pass_conditions.conditions_of'
         with mock.patch(conditions, return_value={'hardware': 'card A'}):
-            first = self._write(0.4, {'errors': 4, iq.PER_ITEM_KEY: {'p/1': [4, 10]}})
+            first = self._write(0.4, {'errors': 4, iq.PER_ITEM_KEY: {'p/1': [4, 10]},
+                                      iq.FAILED_ATTEMPTS_KEY: {'p': {'items': 1}}})
         self.assertNotIn(iq.EARLIER_KEY, first.detail, 'nothing was replaced')
         with mock.patch(conditions, side_effect=RuntimeError('no card')):
-            self._write(0.3, {'errors': 3, iq.FAILED_ATTEMPTS_KEY: {'p': {'items': 1}}})
+            self._write(0.3, {'errors': 3})
         row = self._write(0.2, {'errors': 2}, protocol='any_v2')
         earlier = row.detail[iq.EARLIER_KEY]
         self.assertEqual([(0.4, 'any_v1', 4), (0.3, 'any_v1', 3)],
@@ -114,23 +115,59 @@ class ABenchKeepsTheMeasuresItReplacesTest(TestCase):
         self.assertFalse({iq.PER_ITEM_KEY, iq.FAILED_ATTEMPTS_KEY, iq.EARLIER_KEY}
                          & {name for one in earlier for name in one}, 'the lists per item stay out')
         # A note completed group by group : only the groups measured AGAIN were replaced.
-        self.assertEqual(2, len(self._write(0.2, {}, remeasured={}).detail[iq.EARLIER_KEY]))
-        row = self._write(0.1, {}, remeasured={'en-fr': {'chrf': 60.0}})
-        self.assertEqual((None, {'en-fr': {'chrf': 60.0}}),
-                         tuple(row.detail[iq.EARLIER_KEY][-1][k] for k in ('value', 'groups')))
+        self._write(0.2, {iq.FAILED_ATTEMPTS_KEY: {'en-fr': {'items': 1}}}, protocol='any_v3')
+        row = self._write(0.2, {}, protocol='any_v4')
+        self.assertEqual({'en-fr': {'items': 1}}, row.detail[iq.EARLIER_KEY][-1][iq.FAILED_ATTEMPTS_KEY],
+                         'towards another protocol the kept failures stay with the replaced measure')
+
+    def test_a_note_completed_by_group_dates_each_group(self):
+        """Second reading of the same day : the date and the conditions of the NOTE are those of the last
+        pass, and were told of a pair measured days before."""
+        from wama.model_manager.services import internal_quality as iq
+        conditions = 'wama.common.services.pass_conditions.conditions_of'
+        with mock.patch(conditions, return_value={'hardware': 'card A'}):
+            first = self._write(0.4, {}, groups={'fr-en': None}).detail
+        with mock.patch(conditions, return_value={'hardware': 'card B'}):
+            both = self._write(0.3, {}, groups={'en-de': None}).detail
+        self.assertNotIn(iq.EARLIER_KEY, both, 'a new group replaces nothing')
+        self.assertEqual({'fr-en': 'card A', 'en-de': 'card B'},
+                         {g: mark[iq.CONDITIONS_KEY]['hardware'] for g, mark in both[iq.GROUP_MARKS_KEY].items()})
+        again = self._write(0.2, {}, groups={'fr-en': {'value': 0.4}}).detail[iq.EARLIER_KEY]
+        self.assertEqual([{'fr-en': {'value': 0.4, **first[iq.GROUP_MARKS_KEY]['fr-en']}}],
+                         [one[iq.REPLACED_GROUPS_KEY] for one in again])
+        # Another protocol takes nothing back : the whole note is replaced, its marks with it.
+        other = self._write(0.1, {}, protocol='any_v2', groups={'fr-en': None}).detail
+        self.assertEqual((0.2, ['fr-en']), (other[iq.EARLIER_KEY][-1]['value'], list(other[iq.GROUP_MARKS_KEY])))
+
+    def test_a_pass_that_played_nothing_replaces_no_measure(self):
+        from wama.model_manager.services import internal_quality as iq
+        conditions = 'wama.common.services.pass_conditions.conditions_of'
+        with mock.patch(conditions, return_value={'hardware': 'card A'}):
+            self._write(0.4, {})
+        with mock.patch(conditions, return_value={'hardware': 'card B'}):
+            detail = self._write(0.4, {}, played=False).detail
+        self.assertEqual(({'hardware': 'card A'}, False), (detail[iq.CONDITIONS_KEY], iq.EARLIER_KEY in detail))
+
+    def test_what_is_too_long_to_keep_is_named(self):
+        from wama.model_manager.services import internal_quality as iq
+        self._write(0.4, {'verdicts': {str(n): 'passed' for n in range(500)}, 'errors': 1})
+        kept = self._write(0.3, {}).detail[iq.EARLIER_KEY][0]
+        self.assertEqual((['verdicts'], 1), (kept['left_out'], kept['errors']))
 
     def test_the_sheet_of_the_model_shows_them(self):
         from wama.model_manager.models import AIModel
         from wama.model_manager.services.quality_facts import facts_by_key, quality_facts
         model = AIModel.objects.create(model_key='ollama:any', name='any', source='ollama', model_type='llm')
-        self._write(0.4, {})
+        # A detail with a `groups` of its own (the page categories of an OCR note) is not a pair redone.
+        self._write(0.213, {'groups': {'forms': {'pages': 3}}})
         self.assertNotIn('history', facts_by_key(quality_facts(model)))
-        self._write(0.3, {})
-        self._write(0.3, {}, remeasured={'en-fr': {'chrf': 60.0}})
-        told = facts_by_key(quality_facts(model))['history']
-        self.assertEqual(2, len(told))
-        self.assertIn('any_rate : 1 groupe remesuré (en-fr)', ' '.join(told))
-        self.assertIn('any_rate : 0.4', ' '.join(told))
+        self._write(0.187, {})
+        self._write(0.187, {}, groups={'en-fr': {'value': 0.382, 'chrf': 60.0}})
+        for _sweep in range(5):
+            self._write(None, {})
+        told = ' '.join(facts_by_key(quality_facts(model))['history'])
+        for expected in ('ANY_RATE remplacée : 21.3 %', 'ANY_RATE remplacée : en-fr 38.2 %'):
+            self.assertIn(expected, told)
 
     def test_no_bench_ranges_its_note_any_other_way(self):
         """Read in the code (AST) : a bench written tomorrow that calls the table itself would replace

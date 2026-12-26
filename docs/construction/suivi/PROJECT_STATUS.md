@@ -1068,5 +1068,8 @@ Réponses de Fabien au bloc du matin ; détail et avis du concile : `WAMA_QUALIT
   des noms de classes de test (136 > 135), et la durée des registres (verte rejouée seule). 17 contre-épreuves rouges.
 - ✅ Les bancs gardent les mesures qu'ils remplacent, dans la note (`internal_quality.write_bench_note`, seule
   écriture) : date, valeur, protocole, comptes, conditions ; la fiche montre les trois dernières.
+  Relue à neuf le soir même (huit écarts, tous corrigés) : une paire de traduction garde SA date, SES
+  conditions et son écart ; un passage qui ne rejoue rien ne remplace rien.
+- 📏 En service : Ministral (Albert) arrêté au plafond du jour, 641 réponses sur 1 012 gardées (en-fr).
 - 🔴 Relancer gunicorn et les workers : la page des sources et le rejeu de la nuit servent le code d'avant.
 - ⏳ Vagues d'Albert (Ministral, gpt-oss, deepseek) ; question (ii) du modèle LOCAL qui dépasse son délai.
