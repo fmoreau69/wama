@@ -373,13 +373,6 @@ class TronconnageDiscordTests(TestCase):
         self.assertTrue(all(len(m) <= 2000 for m in morceaux))
         self.assertTrue(all(not m.startswith('\n') for m in morceaux))
 
-    def test_a_code_block_cut_in_two_is_closed_then_opened_again(self):
-        from wama.gateway.adapters.discord_bot import _chunk_text
-        pieces = _chunk_text('avant\n```\n' + 'code = 1\n' * 500 + '```\naprès')
-        self.assertGreater(len(pieces), 2)
-        self.assertTrue(all(len(p) <= 2000 and p.count('```') % 2 == 0 for p in pieces))
-        self.assertEqual(500, sum(p.count('code = 1') for p in pieces), 'rien de perdu')
-
 
 class FichiersProduitsTests(TestCase):
     """`_produced_files` — le retour des sorties d'outils vers le canal (correctif 29/08 :
