@@ -1480,6 +1480,7 @@ images utiles → mesure des latérales → cocher les deux
 bascules et relancer la chaîne (photo avant/après). ✅ `stable_ground_calib` cochée sur `4da52df3` le 2026-12-26
 (accord de Fabien), calibration d'origine remise, six passes relancées : chiffres au CHANGELOG du jour.
 ⏳ `decision:cam-deux-bascules-de-calibration` Fabien : cocher aussi `marking_pitch` sur `4da52df3`.
+
 ⏳ `decision:cam-mesures-apprises-figees` Fabien : figer aussi, par une bascule, les deux mesures que chaque
 tracking garde pour le suivant (inclinaison par l'écartement des garés `offset_pitch`, courbes de distance
 `range_bias`). Mesuré le 2026-12-26 par rejeux sans écrire : elles ne se posent pas d'un calcul à l'autre
