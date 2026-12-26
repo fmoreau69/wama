@@ -2151,11 +2151,13 @@ UNE règle pour reprendre un appel à une source externe : ce qui se reprend (co
 
 - **Domicile** : `wama/common/utils/network_retry.py` · **doc** : [wama/model_manager/PROSPECTION_PIPELINE.md](../../wama/model_manager/PROSPECTION_PIPELINE.md)
 - **Module** : Reprendre un appel à une source externe après une panne PASSAGÈRE — une règle, tous les appelants.
-- **API publique** (5) :
+- **API publique** (10) :
   - `status_of(exc)` — Le statut HTTP que porte l'erreur (ou celle qu'elle enveloppe), sinon None.
   - `model_answer(text: str) -> bool` — L'échec que dit `text` est-il ce que le MODÈLE a rendu (`MODEL_ANSWER_SIGNATURES`) ?
   - `transient_reason(exc) -> str` — Pourquoi l'échec est PASSAGER (« HTTP 503 », « ConnectTimeout »), ou '' s'il ne l'est pas.
   - `transient_text_reason(text: str) -> str` — Pourquoi l'échec que DIT `text` est passager, ou '' — la même règle que `transient_reason`, lue
+  - `held_back(text: str) -> bool` — L'échec que dit `text` est-il un refus de WAMA LUI-MÊME — la part du plafond de la clé qu'il garde
+  - `source_refused(text: str) -> bool` — L'échec que dit `text` est-il un REFUS du fournisseur qui ne tient pas au modèle — la clé refusée,
   - `failed_retries() -> int` — Combien de fois un échec PASSAGER se relance à la fin d'une passe — le réglage d'instance
   - `retry_rounds(keys, attempt, failure_of, *, label: str='', rounds=None, waits=RATE_LIMIT_WAITS_S, on_round=None) -> dict` — Refaire, à la FIN d'une passe, les éléments d'un ensemble — phrases d'un banc, pages, problèmes,
   - `asked_wait_s(exc)` — L'attente que la source DEMANDE (`Retry-After`, en secondes), plafonnée — None si elle ne dit rien.
@@ -2261,13 +2263,13 @@ Journal append-only des FAITS observés sur un résultat (produit/corrigé/relan
 
 - **Domicile** : `wama/common/services/run_outcome.py` · **doc** : [docs/construction/suivi/ROADMAP.md §16.7](../construction/suivi/ROADMAP.md)
 - **Module** : Capture des signaux d'exécution — la brique `RunOutcome` de la ROADMAP §16.7.
-- **API publique** (5) :
+- **API publique** (6) :
   - `record(app: str, item, signal: str, *, model_keys=None, detail=None, user=None)` — Consigne un signal sur `item`. Retourne la ligne créée, ou None si rien n'a pu être écrit.
   - `correction_magnitude(before, after) -> dict` — Mesure une correction humaine sans l'interpréter : combien de segments, quelle distance.
   - `is_real_correction(measure: dict) -> bool` — La correction a-t-elle CHANGÉ quelque chose ? Garde-fou du signal `corrige`.
   - `count_signals(app: str='', since=None) -> dict` — Répartition brute des signaux, éventuellement filtrée. Sans interprétation.
   - `by_model(signal: str='', app: str='', single_model: bool=True) -> dict` — `{model_key: {signal: n}}` — de quoi ORDONNER des modèles quand le volume le permettra.
-  - `failure_counts(model_keys=None) -> dict` — `{model_key: {'runs', 'failed', 'transient'}}` — les exécutions de cards où le modèle a servi
+  - `failure_counts(model_keys=None) -> dict` — `{model_key: {'runs', 'failed', 'transient', 'elsewhere'}}` — les exécutions de cards où le modèle
 
 ### Sortie d’app → médiathèque
 
