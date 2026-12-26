@@ -21,8 +21,12 @@
       .then(function (data) {
         if (data.done) {
           // La suite de la route d'un modèle, quand le domaine la dit (`decide_proposal`).
+          // Et ce que le geste laisse à savoir (`note`) : une modification de code appliquée dont les
+          // tests ne sont pas partis se lisait « Fait » (2026-12-26).
+          var unproven = accept && data.verification && data.verification.error;
           app.toast(!accept ? 'Refusé' : 'Fait' + (data.human_gesture
-            ? '. Étape suivante : ' + data.next_step + ' → ' + data.human_gesture : ''), 'success');
+            ? '. Étape suivante : ' + data.next_step + ' → ' + data.human_gesture : '')
+            + (data.note ? ' — ' + data.note : ''), unproven ? 'warning' : 'success');
           card.remove();
           if (!host.querySelector('.wama-cat-card')) {
             var empty = document.createElement('p');

@@ -1925,7 +1925,7 @@ MECHANISMS = (
               "rôle `task` ÉCRIT se lit à la ZONE de son fichier (`dev_write_rules` : généré, route et "
               "dev profond refusés, jumelle du bac à sable et correctif écrits après l'explication et "
               "le « oui » d'un administrateur), se prouve par un test lancé après l'application, "
-              "s'annule (`dev_undo_task`) ; git en lecture pour tout ce que WAMA lance",
+              "s'annule (`dev_undo_task`) ; git en lecture pour l'assistant et Claude Code lancé par WAMA",
               'wama/common/services/dev_tools.py',
               'docs/construction/suivi/ROADMAP.md §8d',
               annexes=('wama/common/services/dev_inspect.py',

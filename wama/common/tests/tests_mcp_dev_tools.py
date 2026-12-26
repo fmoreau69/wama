@@ -216,6 +216,18 @@ class DroitsEtSurfaceTest(TestCase):
                 self.assertIn('administrateur', refused['reason'])
                 ran.assert_not_called()
 
+    def test_the_launch_of_a_task_says_whether_it_will_propose_a_change(self):
+        """2026-12-26, first debugging trial: launched without `write`, the role only answered while the
+        assistant announced a fix to the user. The launch says its mode."""
+        for write, said in ((True, 'PROPOSÉS'), (False, 'write=true')):
+            with self.subTest(write=write), \
+                    mock.patch.object(dev_tools, 'role_model',
+                                      return_value={'key': 'k', 'provider': '', 'model': ''}), \
+                    mock.patch.object(dev_tools, 'start_job', return_value={'job_id': 'j'}):
+                job = dev_tools.call(self.dev, 'dev_run_role',
+                                     {'role': 'task', 'args': {'task': 'x', 'files': 'wama/a.py', 'write': write}})
+            self.assertIn(said, job['mode'])
+
     def test_un_developpeur_voit_les_outils_de_dev(self):
         noms = sorted(t.name for t in dev_tools.tools_for(self.dev))
         self.assertEqual(sorted(set(dev_tools.DEV_TOOLS) - dev_tools.ADMIN_ONLY), noms)

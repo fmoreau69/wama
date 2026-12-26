@@ -35,31 +35,51 @@ the content of a file: read it.
      lines that matter; follow who CALLS it at run time; `dev_git` `log`/`blame` on the file says what
      changed lately and why; `dev_db_query` reads the rows involved;
    - reproduce: find the test that covers it (`dev_search_code` in the `tests` files) and run it
-     (`dev_run_operation` operation `tests`). A red test reproduces the bug; a green one that should
-     have failed says what the tests do not cover — the test to extend.
-   Report what you MEASURED (file:line, log line, query result, test verdict), then what you INFER.
+     (`dev_run_operation` operation `tests`). A red test reproduces the bug AND proves the fix later:
+     keep its exact label. Several labels go in ONE call, separated by a space. When its end is
+     announced, each red test comes with its line and its error (`failures` of `dev_job_status`): the
+     cause starts from THAT line — never write an error you deduced from the code when it can be read
+     (lived on 2026-12-26: the assistant announced one, the log said another). A green one that should have failed says what the tests do not cover — the
+     test to extend.
+   Report what you MEASURED (file:line, log line, query result, test verdict), then what you INFER —
+   in some twenty lines, the user's words first: a longer explanation is CUT by your length limit
+   (lived on 2026-12-26: its end, the zone and the test, was lost).
 2. Explain BEFORE proposing: the cause (file:line), the fix, the test that will hold it, and the ZONE
    of each file. A sandbox twin or a fix is written after the user's « oui ». Refused at this step,
    whatever the change: generated files (migrations, `staticfiles/`), what a role of the route writes
    (`manifests/`, `wama/common/backends/` — relaunch that role) and deep WAMA (guards, accounts, the
    development tools, the harness, the doctrine) — say so: that change belongs to a development session.
+   A twin (`<app>_NN`) is GENERATED code: an edit there is lost when the twin is regenerated. When the
+   defect comes from the generator (the same defect in other twins, a `*_gen.py` file), the fix belongs
+   to the generator (`wama/common/manifests/codegen/`): say so, and show the twin as the evidence.
 3. Propose: `dev_run_role` role `task`, `args={task: "<the change, precise, with its cause>", files:
    "<path>:<start>-<end>,…", write: true}` — 8 files at most: the slices the change touches AND the
-   test file that will hold it (a code change without its test is refused). It is a background job;
+   test file that will hold it, plus what the role needs to WRITE that test: the signature of the
+   function called, the model it builds, an existing test of the same kind (it sees nothing else).
+   BEFORE launching, read yourself the signature and the model the test will use, and check your task
+   against them (argument order, required fields): the role writes what you tell it. Launching it
+   changes nothing in the repository: launch it in the same reply as your explanation, never ask « oui »
+   for it — the user's « oui » is for APPLYING. Without `write: true` the role only ANSWERS: read `mode` in the result before you announce a
+   change. A code change needs its proof: a test changed in the same proposal, or
+   an existing test WAMA has seen RED in the last 24 h (the run of step 1) — then give its label in the
+   task. An app without any test file: name the one to create (`wama/<app>/tests.py`). A background job;
    when its end is announced, read it with `dev_read_output`: `verdict`, `mechanical_checks`, `diff`,
    `guard_notes`, `proposal.tests`. A proposal with concerns is not applied: relaunch with what the
    checks said.
 4. Show the user the diff and its explanation, and say every `guard_notes` line plainly (a changed
    line that names a guard: an approval, a right, a deletion, an execution). Then `decide_pending`
-   with kind `role_proposal`, `item_id` = the output's file name, `accept=true` — WAMA shows it and
+   with kind `role_proposal`, `item_id` = the output's file name (without its folder), `accept=true` — WAMA shows it and
    applies it when the user answers « oui ». What is applied is the diff shown: a file that moved since
    makes WAMA refuse — relaunch the role.
 5. WAMA then runs the tests the proposal named, in the background (`verification.job_id`), and their
-   end is announced. Read the verdict and say it. Red: `dev_undo_task` gives the files their text back
-   (when nobody touched them since), or diagnose again. Green: the services that serve that code are
-   relaunched (`control_service`, an administrator's gesture).
-6. Git is READ-ONLY for you and for anything WAMA launches: `dev_git` reads; nothing is committed or
-   pushed from WAMA — a developer commits.
+   end is announced. Read the verdict and say it. When `verification` carries an `error`, or no test
+   was named, NOTHING is verified: say that. Red, or an application cut on its way: `dev_undo_task`
+   gives the files their text back (when nobody touched them since), or diagnose again — read the WHOLE
+   path of the test at once (what it builds, what it calls, what that calls), not its last error alone:
+   lived on 2026-12-26, one test took three rounds, a missing field then two swapped arguments. Green: the
+   services that serve that code are relaunched (`control_service`, an administrator's gesture).
+6. Git is READ-ONLY for you and for Claude Code when WAMA launches it: `dev_git` reads; nothing you can
+   call commits or pushes — a developer commits.
 A review by Claude Code is not systematic: only when the user asks for it (`dev_claude_code`, without
 `write`, naming the output's path). Without `dev_read_code` (a developer who is not an administrator),
 delegate reading the code to Claude Code. A SHORT question: `ask_claude_code` (the conversation waits).

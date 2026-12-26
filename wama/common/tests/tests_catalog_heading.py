@@ -17,8 +17,9 @@ from wama.common.app_registry import account_page_of, account_pages
 ROOT = Path(settings.BASE_DIR)
 HEADER = "common/_catalog_header.html"
 #: The pages that READ one element, outside the menu, named by that element (« an explicit title still
-#: wins for a page outside the menu ») : a document (2026-10-16), a discussion (2026-12-23).
-READ_PAGES = ('doc_read.html', 'discussion_read.html')
+#: wins for a page outside the menu ») : a document (2026-10-16), a discussion (2026-12-23), the output
+#: of a role (2026-12-03, declared here on 2026-12-26).
+READ_PAGES = ('doc_read.html', 'discussion_read.html', 'role_output.html')
 
 
 def _templates_with_the_header():

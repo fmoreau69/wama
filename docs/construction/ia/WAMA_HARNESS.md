@@ -1550,7 +1550,10 @@ aucune migration, aucun changement de contrat de surface.
 > Elle RENVERSE le défaut de `dev_write_rules` (tout ce qui n'est pas listé était libre : ce sera
 > refusé, le PALIER déclarant ce qui s'écrit) et retire la relecture AUTOMATIQUE de Claude (le doute
 > redevient une information montrée à l'administrateur). Ce qui en reste à écrire est le plan du
-> palier 1, ci-dessous — ⏳, aucune ligne écrite à cette date.
+> palier 1, ci-dessous — ⏳, aucune ligne écrite à cette date. → *Le défaut n'est PAS renversé dans le
+> code (constat du 2026-12-26, huitième relecture) : un fichier que rien ne liste est un « correctif », écrit
+> après le « oui ». C'est la précision de Fabien, juste en dessous, qui le fonde — déboguer WAMA suppose
+> de pouvoir en corriger les fichiers ; la zone profonde, elle, se liste.*
 > Précisé par Fabien le même jour : *« pour les bugs, c'est déjà le cas […] Je voulais au contraire
 > permettre le débug par wama sans forcément passer par Claude […] On améliore la route de diagnostic de
 > l'assistant, mais on lui permet de faire les modifications lui-même sur proposition et après
@@ -1576,7 +1579,9 @@ aucune migration, aucun changement de contrat de surface.
 >   `manage.py check` seul coûtant 64 s mesurées) ; `dev_undo_task` (administrateur, accord) rend le texte
 >   d'avant, à l'octet, tant qu'aucun fichier n'a bougé ; l'application exige que ce qui s'écrit soit le
 >   diff ACCEPTÉ (empreinte sans les numéros de `@@`).
-> - **Git en LECTURE pour tout ce que WAMA lance** : le CLI de Claude Code reçoit `--disallowedTools` sur
+> - **Git en LECTURE pour l'assistant et pour Claude Code lancé par WAMA** (la ligne disait « pour tout ce
+>   que WAMA lance » : trop large — le banc de code crée ses worktrees, `app_regen_check` fait un `checkout`
+>   sur une branche de régénération, l'installeur de dépôts tiers aussi) : le CLI de Claude Code reçoit `--disallowedTools` sur
 >   les verbes qui écrivent (`claude_code.GIT_WRITE_RULES`), et git lui-même refuse de déplacer une
 >   référence ou de pousser (`GIT_READ_ONLY_ENV` : `core.hooksPath` = `scripts/git-hooks-read-only`, hooks
 >   `reference-transaction` et `pre-push` — éprouvés sous git 2.43 WSL et 2.45 Windows).
@@ -1598,8 +1603,57 @@ aucune migration, aucun changement de contrat de surface.
 >   diff et notes, appliquer au « oui », lire les tests, annuler ou relancer le service.
 > - Garde : `tests_dev_ai_task_role` (zones, preuve, notes, diff accepté, annulation, verrou du noyau,
 >   Django non chargé, fins de ligne, explication, tests lancés, git en lecture) et `tests_mcp_client`
->   (pixels). ⏳ **l'essai réel** : une tâche de débogage menée par l'assistant de bout en bout, la
->   consigne ajustée à ce qu'il fait réellement (`tool_steps`).
+>   (pixels). ✅ **l'essai réel** : joué deux fois le 2026-12-26, ci-dessous.
+>
+> ✅ **Essai réel (2026-12-26) — deux défauts débogués par l'assistant de bout en bout**, modèle
+> `ilaas:qwen-3.8-27b`, l'utilisateur ne donnant que le symptôme et les « oui » :
+> - *bac à sable*, `writer_01` : un document de référence illisible, sans consigne, donnait un document
+>   INVENTÉ (`tasks.py`, une condition). Diagnostic juste dès la première réponse ; vingt tours pour arriver au
+>   vert, la plupart à cause des OUTILS, puis un test que le rôle a écrit faux deux fois. La jumelle n'est pas
+>   versionnée : la correction se perd à sa régénération ;
+> - *correctif*, Reader : deux tests rouges depuis `place_model`. Sept tours, une seule proposition, 7 tests
+>   verts. L'assistant a d'abord annoncé une erreur DÉDUITE du code, fausse ; mis devant le journal, il l'a dit
+>   et a corrigé.
+> - Ce qu'il fait bien : il distingue le mesuré de l'inféré quand il y pense, il refuse d'appliquer une
+>   proposition qu'il juge mauvaise (une fois, pour trois raisons exactes), il n'annonce pas vert avant le
+>   verdict. Ce qui reste faible : l'ordre qu'il donne au rôle n'est pas toujours confronté à la signature
+>   réelle, et il lit la dernière erreur d'un test plutôt que tout son chemin.
+> - Ce que l'essai a fait corriger dans les outils : la tâche d'un rôle bornée à 500 caractères (4 000) ; le mode
+>   (lecture ou écriture) rendu au lancement ; une citation qui ne diffère du fichier que par la typographie ;
+>   la signature au-dessus d'une tranche ; une proposition qui CRÉE un fichier de tests, perdue après la réponse
+>   du modèle ; l'annonce de tests rouges, qui donnait leur compte et pas leur erreur (`failed_tests`) ;
+>   `dev_search_code` sur un seul fichier, et de 145 s à 24 s sur tout le dépôt ; plusieurs labels en une suite ;
+>   l'accord redit en entier au-dessus de la réponse (`pending_actions.report`).
+> - ⏳ non éprouvé : un correctif sur du code en service (les deux essais touchent une jumelle et un double de
+>   test), et la même boucle dans la page web et sur Discord — l'essai appelait le tour de conversation
+>   directement, l'outil de développement dans le même processus.
+>
+> 🔄 **Huitième relecture à neuf (2026-12-26, sur `46b57206c` et `8f36a95d4`)** — aucun bloquant, douze
+> écarts confirmés à la ligne et corrigés :
+> - l'accord demandé dans le fil coupait l'explication à 300 caractères (120 propositions réelles sur 135 y
+>   perdaient les gardes touchées ou les tests) : ce que l'OUTIL calcule se montre en entier
+>   (`pending_actions._computed`), les gardes en tête ; ce que le modèle écrit reste borné ;
+> - un correctif dont le test est DÉJÀ rouge était refusé, un commentaire dans un test suffisait, une classe
+>   inexistante passait : la preuve est un test qui change vraiment, ou un test existant que l'opération
+>   `tests` a vu rouge depuis 24 h (`dev_write_rules.red_labels`, lu des fiches de tâche) ;
+> - un correctif de JS ou de CSS n'était jamais servi : l'application recopie vers `staticfiles/`
+>   (`run_task.refresh_served_copy`), l'annulation aussi ; un gabarit se compile avant d'être proposé ;
+> - un fichier de tests ABSENT se crée (deux jumelles sur douze n'en ont pas) — aucun autre ;
+> - une application coupée en route s'annule (`UNDOABLE`) ; l'annulation prend le verrou de la décision et
+>   dit qui (`undone_by`) ;
+> - la fin des tests nomme la proposition et son annulation (`proves`), une tâche interrompue s'annonce, et
+>   des tests non partis ne se lisent plus « Fait » (note, page de la proposition, supervision) ;
+> - `dev_claude_code` et `ask_claude_code` ne disent plus de confier un correctif à Claude Code ;
+> - la barrière git couvre les deux shells du CLI et `rtk`. ⚠ Elle reste une liste par PRÉFIXE : un script
+>   lancé par une tâche EN ÉCRITURE peut encore remplacer un fichier (`git checkout -- f`) ou pousser en
+>   retirant les hooks ; un commit ordinaire, lui, reste refusé par git ;
+> - zone profonde complétée (registre des décisions, accès aux apps, demandes de rôle, services, routes
+>   menées, bac à sable, installeur, démarrage) — la garde exige que chaque entrée EXISTE ; `requirements*`
+>   relève de la route des librairies ;
+> - ⏳ restent, non corrigés : les tests d'une application partent du serveur web quand la supervision
+>   l'applique (les autres tâches appartiennent au serveur de développement) ; deux suites lancées
+>   ensemble partagent la base de test ; un `.sh` ne passe par aucun contrôle de syntaxe ;
+>   `scripts/git-hooks-read-only` est lu relativement au dépôt, absent d'un worktree plus ancien.
 >
 > 🔄 **Septième relecture à neuf (2026-12-26, sur `9b169e56b`), écarts confirmés à la ligne** — leur sort : « PALIER 1 » ci-dessus
 > — ceux que la décision ci-dessus rend sans objet en retirant la relecture automatique sont marqués (∅) :
@@ -1639,7 +1693,7 @@ aucune migration, aucun changement de contrat de surface.
 > qu'une tâche Claude Code écrit (`running_write_job`), un délai sous celui d'une requête web (90 s,
 > `gunicorn_conf.py` : 120), et une proposition n'écrit jamais ce qui garde la boucle (`run_task.py`,
 > `permissions.py`, `pending_actions`, `mcp_external`, `dev_tools`, `media_guard`, `.claude/`,
-> `scripts/git-hooks/` — `run_task.NEVER_WRITE`). Garde : `tests_dev_ai_task_role` (décider = la
+> `scripts/git-hooks/` — `run_task.NEVER_WRITE`, devenue `dev_write_rules.DEEP` le 26/12). Garde : `tests_dev_ai_task_role` (décider = la
 > commande du terminal, administrateur seul, une à la fois), `tests_supervision`,
 > `tests_mcp_dev_tools` (un visiteur ou un appel sans compte ne voit ni ne lance rien). ⚠ « Sans
 > compte » désigne le SYSTÈME (une tâche planifiée, un rôle lancé en ligne de commande, le banc de code

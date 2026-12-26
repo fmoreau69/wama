@@ -32,9 +32,15 @@ Rules for `edits`:
 - keep each edit small; never rewrite a whole file; never edit a file that was not shown;
 - a change to CODE (.py, .js) comes with the TEST that holds it, in the same proposal: extend an
   existing test of a test file shown (`tests.py`, `tests_*.py`, or under `tests/`) — a test that would
-  fail without the change. Name in `tests` the module or class that runs it. If no test file is shown,
-  return "edits": [] and say in `concerns` which test file to show;
+  fail without the change; a comment added to a test proves nothing. Name in `tests` the module or class
+  that runs it. When the task says that an existing test is RED, name it in `tests` and leave it as it
+  is: that test proves the fix. A test file shown as « n'existe pas encore » is created by ONE edit with
+  "old": "" and its whole text in `new`. If no test file is shown and no red test is named, return
+  "edits": [] and say in `concerns` which test file to show;
 - some files are refused whatever the change, and WAMA says why: generated files (migrations,
   `staticfiles/`), what a role of the route writes (`manifests/`, `wama/common/backends/`), and deep
   WAMA (guards, harness, doctrine). Do not propose an edit there: say it in `concerns`;
+- the code SHOWN wins over what the task says of it: a signature, an argument order or a field name
+  that differs is read from the file (the line `… | def f(item, ctx):` above a slice is its signature),
+  and the difference is said in `concerns`;
 - if the task cannot be done safely with the files shown, return "edits": [] and explain in `concerns`.

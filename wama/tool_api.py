@@ -4823,9 +4823,9 @@ def ask_claude_code(user, task: str, write: bool = False, timeout: int = 300,
     Delegate a DEVELOPMENT task to Claude Code, running on the owner's subscription.
 
     SYNCHRONOUS and read-only (Read/Grep/Glob): a SHORT question — "where does X live", "why
-    does Y break". The conversation waits for the answer. Anything long, and ANY change to the
-    repository, goes through the background tool `dev_claude_code` (its end is announced in the
-    thread). Reserved to developers and admins.
+    does Y break". The conversation waits for the answer. Anything long goes through the background
+    tool `dev_claude_code` (its end is announced in the thread). To FIX something, an administrator
+    does not need Claude Code: `dev_run_role` role `task` proposes, the user agrees, WAMA applies. Reserved to developers and admins.
 
     Args:
         task:    The development task, in plain language.

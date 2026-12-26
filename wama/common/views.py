@@ -279,6 +279,7 @@ def role_output_view(request, name):
         'warnings': (checks.get('warnings') if isinstance(checks, dict) else None) or [],
         'body': data.get('code') or data.get('diff') or '',
         'asked': data.get('task') or '',
+        'verification': data.get('verification') or {},
     })
 
 

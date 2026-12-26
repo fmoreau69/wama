@@ -20,11 +20,14 @@ from __future__ import annotations
 
 import fnmatch
 import functools
+import io
+import itertools
 import logging
 import os
 import re
 import subprocess
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from django.apps import apps
@@ -475,6 +478,9 @@ def _code_files(base: Path, recursive: bool = True):
     des outils de code (lister, chercher), avec les refus de `_refused_code_path` appliqués aux
     dossiers comme aux fichiers. `recursive=False` : le seul dossier `base`."""
     root = base_dir().resolve()
+    if base.is_file():
+        yield base, base.relative_to(root)      # `_code_path` l'a déjà admis
+        return
     for dirpath, dirnames, filenames in os.walk(base):
         dirnames[:] = sorted(d for d in dirnames
                              if not _refused_code_path(Path(dirpath, d).relative_to(root)))
@@ -509,6 +515,35 @@ def dev_list_code(user, path: str = '.', pattern: str = '*', limit: int = 100) -
     return {'paths': found, 'truncated': False}
 
 
+#: Fichiers lus à la fois par une recherche, et par paquet. Le dépôt vit sur un disque Windows monté
+#: sous WSL, où ouvrir un fichier est lent et s'attend en parallèle. Mesuré le 2026-12-26 sur 240
+#: fichiers : 8,6 s un par un (ouverts deux fois), 0,2 s ouverts une fois à huit — l'essai de débogage
+#: du jour avait attendu 145, 62 et 53 s pour trois recherches.
+SEARCH_THREADS = 8
+SEARCH_BATCH = 64
+
+
+def _matching_lines(full: Path, matcher, literal: bytes, cap: int):
+    """[(n° de ligne, texte)] des lignes que `matcher` reconnaît, `cap` au plus ; None pour un fichier
+    qui ne se lit pas (lien, trop gros, binaire, illisible). `literal` absent des octets : rien à décoder."""
+    try:
+        if full.is_symlink():
+            return None
+        with full.open('rb') as handle:
+            if os.fstat(handle.fileno()).st_size > MAX_STREAM_BYTES:
+                return None
+            data = handle.read()
+    except OSError:
+        return None
+    if b'\x00' in data[:4096]:
+        return None
+    if literal not in data:
+        return []
+    lines = io.TextIOWrapper(io.BytesIO(data), encoding='utf-8', errors='replace', newline='')
+    hits = ((n, line) for n, line in enumerate(lines, 1) if matcher.search(line))
+    return list(itertools.islice(hits, cap))
+
+
 @tool_effect(READ)
 @admin_only
 def dev_search_code(user, pattern: str, path: str = '.', glob: str = '*.py', regex: bool = False,
@@ -516,7 +551,7 @@ def dev_search_code(user, pattern: str, path: str = '.', glob: str = '*.py', reg
     """Cherche un texte dans les fichiers du dépôt et rend « chemin:ligne: texte » (mêmes refus que dev_read_code) — ADMIN. Pour trouver d'où vient un message d'erreur, où une fonction est définie ou appelée, avant de lire le fichier avec dev_read_code.
 
     pattern : le texte cherché (sous-chaîne, casse respectée) ; regex=true le lit comme une
-    expression régulière. path : dossier de départ, relatif au dépôt. glob : motif sur le NOM des
+    expression régulière (« a|b »). path : dossier de départ, ou un seul fichier, relatif au dépôt. glob : motif sur le NOM des
     fichiers (« *.py », « *.html », « *.js », « * »), ou, avec un « / », sur leur chemin relatif à
     `path` (« **/*.py », « tests/*.py ») — le même que dev_list_code. limit : 1..100 correspondances.
     """
@@ -527,33 +562,26 @@ def dev_search_code(user, pattern: str, path: str = '.', glob: str = '*.py', reg
         matcher = re.compile(pattern if regex else re.escape(pattern))
     except re.error as e:
         raise DevToolError(f"expression régulière illisible : {e}")
-    root = base_dir().resolve()
     base = _code_path(path)
-    if not base.is_dir():
-        raise DevToolError(f"dossier introuvable : {path!r}")
+    if not base.exists():
+        raise DevToolError(f"dossier ou fichier introuvable : {path!r}")
     cap = _clamp(limit, 1, MAX_MATCHES, 50)
+    literal = b'' if regex else pattern.encode('utf-8', errors='replace')
     matches, scanned = [], 0
-    for full, rel in _code_files(base):
-            if not _pattern_hit(full.name, full.relative_to(base).as_posix(), glob) \
-                    or full.is_symlink():
-                continue
-            try:
-                if full.stat().st_size > MAX_STREAM_BYTES:
+    chosen = (item for item in _code_files(base)
+              if base.is_file() or _pattern_hit(item[0].name, item[0].relative_to(base).as_posix(), glob))
+    with ThreadPoolExecutor(SEARCH_THREADS) as pool:
+        # Par paquets, dans l'ordre du parcours : le plafond atteint arrête la lecture du reste.
+        while batch := list(itertools.islice(chosen, SEARCH_BATCH)):
+            found = pool.map(lambda item: _matching_lines(item[0], matcher, literal, cap), batch)
+            for (_full, rel), lines in zip(batch, found):
+                if lines is None:
                     continue
-                with full.open('rb') as handle:
-                    if b'\x00' in handle.read(4096):
-                        continue
                 scanned += 1
-                # Ligne à ligne : un gros document (la route, le suivi) se cherche aussi.
-                with full.open('r', encoding='utf-8', errors='replace', newline='') as handle:
-                    for n, line in enumerate(handle, 1):
-                        if matcher.search(line):
-                            matches.append(f"{rel.as_posix()}:{n}: {line.strip()[:MAX_MATCH_CHARS]}")
-                            if len(matches) >= cap:
-                                return {'matches': matches, 'files_scanned': scanned,
-                                        'truncated': True}
-            except OSError:
-                continue
+                for n, line in lines:
+                    matches.append(f"{rel.as_posix()}:{n}: {line.strip()[:MAX_MATCH_CHARS]}")
+                    if len(matches) >= cap:
+                        return {'matches': matches, 'files_scanned': scanned, 'truncated': True}
     out = {'matches': matches, 'files_scanned': scanned, 'truncated': False}
     if not scanned:
         # Aucune correspondance parce qu'aucun FICHIER n'a été lu se dit : sans cela, « rien
@@ -582,7 +610,8 @@ def dev_run_operation(user, operation: str, argument: str = '') -> dict:
     """Lance UNE opération d'exploitation de WAMA en TÂCHE DE FOND (manage.py, arguments figés) — ADMIN : un contrôle (doc, manifestes, conformité, langue des identifiants, tests d'un module ou d'une classe — jamais la suite entière) ou un geste d'exploitation, comme remonter les dossiers connectés de tous les comptes (remount_shares) ; dev_list_operations les liste toutes. La fin du journal donne le verdict ; la même opération se lance depuis la page « Exploitation ».
 
     operation : sa clé (dev_list_operations les décrit). argument : pour `tests` seulement, le
-    chemin pointé du module ou de la classe (wama.common.tests.tests_user_settings).
+    chemin pointé du module ou de la classe (wama.common.tests.tests_user_settings) ; plusieurs,
+    séparés par une espace, tournent en UNE suite (deux suites à la fois partagent la base de test).
     """
     import sys
     from wama.common.operations import command

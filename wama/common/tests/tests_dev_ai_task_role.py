@@ -35,11 +35,12 @@ class TaskRoleChecksTest(SimpleTestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
-        saved = {name: getattr(self.task, name) for name in ('REPO_ROOT', 'LOCK_DIR', 'UNDO_DIR')}
+        saved = {name: getattr(self.task, name) for name in ('REPO_ROOT', 'LOCK_DIR', 'UNDO_DIR', 'JOBS_DIR')}
         self.addCleanup(lambda: [setattr(self.task, n, v) for n, v in saved.items()])
         self.task.REPO_ROOT = self.root
         self.task.LOCK_DIR = self.root
         self.task.UNDO_DIR = self.root / 'undo'
+        self.task.JOBS_DIR = self.root / 'jobs'
         (self.root / 'pkg').mkdir()
         (self.root / 'pkg' / 'mod.py').write_text(
             "def total(values):\n    return sum(values)\n\n\ndef first(values):\n"
@@ -85,6 +86,23 @@ class TaskRoleChecksTest(SimpleTestCase):
         self.assertIn('+    return values[-1]', self.task.unified(results))
         mixed = '    5| def first(values):\n    return values[0]'
         self.assertEqual(mixed, self.task.without_gutter(mixed))
+
+    def test_a_quote_copied_with_the_keyboard_s_characters_finds_the_file_s_own(self):
+        """2026-12-26, first debugging trial: a right fix and its test were refused for one curly
+        apostrophe of a comment, copied straight. The file's characters win, the diff shows the change
+        alone; two places, or another word, stay refused."""
+        rel = 'wama/_quote_case.py'
+        text = "# l\u2019un \u2014 l\u2019autre\nx = 1\ny = 'l\u2019eau'\n"
+        scope = [{'path': rel, 'start': None, 'end': None}]
+
+        def checked(old, new, current=text):
+            with mock.patch.object(self.task, 'text_now', return_value=current), \
+                    mock.patch.object(self.task, 'refusal', return_value=''):
+                return self.task.check_edits({'edits': [{'path': rel, 'old': old, 'new': new}]}, scope)
+        concerns, results = checked("# l'un - l'autre\nx = 1", "# l'un - l'autre\nx = 2")
+        self.assertEqual(([], text.replace('x = 1', 'x = 2')), (concerns, results[rel][1]))
+        self.assertIn('trouvé 0 fois', checked("# l'une - l'autre\nx = 1", 'x = 2')[0][0])
+        self.assertIn('trouvé 0 fois', checked("# l'un - l'autre\nx = 1", 'x = 2', text + text)[0][0])
 
     def test_refused_edits_get_one_reprise_kept_only_if_less_refused(self):
         """Comme les rôles `model` et `backend` : les refus rendus au modèle, UNE reprise, gardée
@@ -153,7 +171,17 @@ class TaskRoleChecksTest(SimpleTestCase):
                 'wama/common/utils/tool_declarations.py', 'wama/accounts/middleware.py',
                 'wama/common/privacy/gate.py', 'wama/model_manager/services/cloud_models.py',
                 'wama/common/services/runtime_side.py', '.gitleaks.toml',
-                'wama/common/tests/tests_install_route.py', 'wama/common/tests/tests_media_tests_hygiene.py')
+                'wama/common/tests/tests_install_route.py', 'wama/common/tests/tests_media_tests_hygiene.py',
+                # Eighth fresh review (2026-12-26) : what decides, opens, relaunches, installs or gives birth.
+                'wama/common/supervision.py', 'wama/accounts/app_access.py', 'wama/accounts/role_requests.py',
+                'wama/accounts/supervision.py', 'wama/common/utils/service_supervision.py', 'scripts/wama_services.sh',
+                'start_wama_prod.sh', 'gunicorn_conf.py', 'manage.py', 'wama/common/services/dev_routes.py',
+                'wama/common/management/commands/app_sandbox.py', 'wama/model_manager/services/model_installer.py',
+                'wama/common/tests/tests_tool_access.py', 'wama/common/tests/tests_tool_api_coverage.py',
+                'wama/common/tests/tests_claude_subscription.py')
+        # Every entry of the list names something that EXISTS : a renamed guard would leave the zone silently.
+        missing = [entry for entry in rules.DEEP if not any(Path(settings.BASE_DIR).glob(entry.replace('/**', '')))]
+        self.assertEqual([], missing)
         for path in deep:
             with self.subTest(path=path):
                 self.assertEqual('deep', rules.rule_for(path))
@@ -163,7 +191,8 @@ class TaskRoleChecksTest(SimpleTestCase):
             with self.subTest(path=path):
                 self.assertEqual('generated', rules.rule_for(path))
         # Recommendation retained by Fabien : what a role of the route writes is relaunched by the role.
-        for path, role in (('manifests/models/x.json', '`model`'), ('wama/common/backends/x_backend.py', '`backend`')):
+        for path, role in (('manifests/models/x.json', '`model`'), ('wama/common/backends/x_backend.py', '`backend`'),
+                           ('requirements_linux.txt', '`librarian`')):
             with self.subTest(path=path):
                 self.assertEqual('route', rules.rule_for(path))
                 self.assertIn(role, rules.refusal(path))
@@ -236,6 +265,13 @@ class TaskRoleChecksTest(SimpleTestCase):
         # Seventh fresh review : `model.eval()` (torch) executes no text ; the built-in still is said.
         self.assertEqual([], rules.guard_notes({'wama/x.py': ('a = 1\n', 'model.eval()\nnet . exec()\n')}))
         self.assertIn('une ligne changée nomme eval', rules.guard_notes({'wama/x.py': ('a = 1\n', 'eval(text)\n')}))
+        # Eighth : what closes a view or a card ; and the ordinary gestures of a page are not guards.
+        for line in ('@require_POST', 'if not user.is_staff:', 'rows = Card.objects.filter(user=request.user)'):
+            with self.subTest(line=line):
+                self.assertTrue(rules.guard_notes({'wama/x.py': (f'a = 1\n{line}\n', 'a = 1\n')}))
+        page = ('a();\n', "if (confirm('x')) { formData.delete('y'); }\n")
+        self.assertEqual([], rules.guard_notes({'wama/x.js': page}))
+        self.assertTrue(rules.guard_notes({'wama/x.py': page}))
         # The header of a `.md` configures the harness (`allowed-tools`, `hooks`) : its body is not said.
         skill = '---\nname: x\n---\nbody\n'
         self.assertEqual([], rules.guard_notes({'wama/common/prompt_skills/x.md': (skill, skill + 'more\n')}))
@@ -251,7 +287,7 @@ class TaskRoleChecksTest(SimpleTestCase):
         self.assertEqual(OPERATIONS['tests']['argument']['pattern'], rules.TEST_LABEL,
                          'the twin of the `tests` operation pattern (the rule is loaded alone)')
         code = {MODULE: ('a\n', 'b\n')}
-        both = {**code, TESTS: ('a\n', 'b\n')}
+        both = {**code, TESTS: ('a\n', 'b\nTotalTest\n')}
         self.assertTrue(any('sans test' in p for p in rules.proof_problems(code, ['wama.demo.tests'], self.root)))
         self.assertTrue(any('aucun test à lancer' in p for p in rules.proof_problems(both, [], self.root)))
         self.assertEqual([], rules.proof_problems(both, ['wama.demo.tests'], self.root))
@@ -260,15 +296,142 @@ class TaskRoleChecksTest(SimpleTestCase):
         self.assertEqual([], rules.proof_problems(both, ['wama.demo'], self.root), 'a package that holds it')
         # A name under a PACKAGE that is none of its modules does not exist (`wama/__init__.py` let
         # `wama.anything` pass).
-        for label in ('wama.demo.missing', 'wama.demo.missing.SomeTest', 'pkg.mod', 'wama.demo.tests; rm -rf /'):
+        for label in ('wama.demo.missing', 'wama.demo.missing.SomeTest', 'pkg.mod', 'wama.demo.tests; rm -rf /',
+                      'wama.demo.tests.NowhereTest'):
             with self.subTest(label=label):
                 self.assertTrue(any(label in p for p in rules.proof_problems(both, [label], self.root)))
         (self.root / 'wama' / 'other').mkdir()
         (self.root / 'wama' / 'other' / 'tests.py').write_text('x = 1\n', encoding='utf-8')
         self.assertTrue(any('aucun test nommé ne le lance' in p
                             for p in rules.proof_problems(both, ['wama.other.tests'], self.root)))
+        # Eighth fresh review : a comment added to a test proves nothing.
+        commented = {**code, TESTS: ('x = 1\n', 'x = 1  # TotalTest\n')}
+        self.assertTrue(any('sans test' in p for p in rules.proof_problems(commented, ['wama.demo.tests'], self.root)))
+        # An EXISTING test WAMA has seen red proves the fix — it alone, not any test, and nothing else.
+        self.assertEqual([], rules.proof_problems(code, ['wama.demo.tests'], self.root, red={'wama.demo.tests'}))
+        self.assertTrue(rules.proof_problems(code, ['wama.demo.tests'], self.root, red={'wama.other.tests'}))
         # What is not code needs no test.
         self.assertEqual([], rules.proof_problems({'docs/x.md': ('a', 'b'), 'wama/x/a.html': ('a', 'b')}, [], self.root))
+
+    def test_a_red_test_is_read_from_the_job_cards_of_wama(self):
+        """The defect reproduced BEFORE the fix is a verdict of WAMA's runner, never what the proposal says :
+        a run that played nothing, an old one, another operation and a label green since are not red."""
+        import time
+
+        from wama.common.services import dev_write_rules as rules
+        jobs = self.root / 'jobs'
+        jobs.mkdir()
+        now = time.time()
+
+        def job(order, label, log, code='1', tool='operation:tests', age=0):
+            card = jobs / f'20261226-10000{order}-aaaaaa.json'
+            card.write_text(json.dumps({'tool': tool, 'command': ['manage.py', 'test', label, '--keepdb']}),
+                            encoding='utf-8')
+            card.with_suffix('.log').write_text(log, encoding='utf-8')
+            card.with_suffix('.rc').write_text(code + '\n', encoding='utf-8')
+            os.utime(card.with_suffix('.rc'), (now - age, now - age))
+        job(0, 'wama.demo.tests', 'Ran 1 test\n\nFAILED (failures=1)\n')
+        job(1, 'wama.demo.unplayed', 'OperationalError: database is being accessed\n')
+        job(2, 'wama.demo.old', 'FAILED (errors=1)\n', age=rules.RED_WITHIN_S + 60)
+        job(3, 'wama.demo.role', 'FAILED (errors=1)\n', tool='role:task')
+        job(4, 'wama.demo.fixed', 'FAILED (errors=1)\n')
+        job(5, 'wama.demo.fixed', 'OK\n', code='0')
+        self.assertEqual({'wama.demo.tests'}, rules.red_labels(jobs, now))
+        # And the role reads them : the fix alone, its red test named, passes.
+        fix = {'edits': [{'path': MODULE, 'old': 'sum(values)', 'new': 'sum(values or ())'}], 'tests': ['wama.demo.tests']}
+        self.assertEqual([], self.task.write_checks(fix, self._scope(f'{MODULE},{TESTS}'))[0])
+        (jobs / '20261226-100000-aaaaaa.rc').write_text('0\n', encoding='utf-8')
+        self.assertTrue(self.task.write_checks(fix, self._scope(f'{MODULE},{TESTS}'))[0])
+
+    def test_the_test_file_an_app_lacks_is_created_and_undone(self):
+        """Eighth fresh review : « étendre ou ajouter » a test, but no file could be created — a twin born
+        without tests (two of the twelve) could never be fixed. Only a TEST file is created."""
+        (self.root / TESTS).unlink()
+        with self.assertRaises(self.task.TaskRefused):
+            self.task.parse_scope('wama/demo/helpers.py')
+        scope = self._scope(f'{MODULE},{TESTS}')
+        self.assertIn("n'existe pas encore", self.task.numbered(scope[1]))
+        proposal = {'edits': [{'path': MODULE, 'old': 'sum(values)', 'new': 'sum(values or ())'},
+                              {'path': TESTS, 'old': '', 'new': 'class TotalTest:\n    pass\n'}],
+                    'tests': ['wama.demo.tests.TotalTest']}
+        concerns, results = self.task.write_checks(proposal, scope)
+        self.assertEqual([], concerns)
+        # The whole role, the model alone being faked : it died on the created file AFTER the model had
+        # answered, and the right proposal was lost (2026-12-26, first debugging trial).
+        import role_utils as tools      # `load_dev_ai_module` puts wama-dev-ai on the path
+        kept = {}
+        argv = ['run_task.py', '--task', 'x', '--files', f'{MODULE},{TESTS}', '--write', '--provider', 'ilaas']
+        with mock.patch.multiple(tools, consigne_role=mock.DEFAULT, resolve_model=mock.DEFAULT,
+                                 local_llm_guard=mock.DEFAULT, call_llm=mock.DEFAULT, write_output=mock.DEFAULT) as fake, \
+                mock.patch.object(self.task, 'django_side', return_value=tools), \
+                mock.patch.object(sys, 'argv', argv):
+            fake['call_llm'].return_value = json.dumps(proposal)
+            fake['write_output'].side_effect = lambda role, slug, payload: (
+                kept.update(payload), self.task.REPO_ROOT / 'out.json')[1]
+            self.task.main()
+        self.assertEqual(('clean', [], self.task.unified(results)),
+                         (kept['verdict'], kept['guard_notes'], kept['diff']))
+        out = self.root / 'task_new.json'
+        out.write_text(json.dumps({'status': 'PENDING_HUMAN_VALIDATION', 'role': 'task', 'mode': 'write', 'files': scope,
+                                   'proposal': proposal, 'diff': self.task.unified(results)}), encoding='utf-8')
+        self.task.apply_output(str(out))
+        self.assertIn('TotalTest', (self.root / TESTS).read_text())
+        self.task.undo_output(str(out))
+        self.assertFalse((self.root / TESTS).exists(), 'the file it created is gone')
+        self.assertIn('return sum(values)\n', (self.root / MODULE).read_text())
+
+    def test_an_application_cut_on_its_way_is_given_back(self):
+        """Eighth fresh review : the text before was on disk, and `--undo` refused the only case where a half-
+        written file needs it."""
+        out = self._proposal_file()
+        before = {p: (self.root / p).read_bytes() for p in (MODULE, TESTS)}
+        real_write, written = self.task.write_text, []
+
+        def dies_on_the_second(rel, text):
+            if written:
+                raise OSError('killed')
+            written.append(rel)
+            return real_write(rel, text)
+        with mock.patch.object(self.task, 'write_text', side_effect=dies_on_the_second), self.assertRaises(OSError):
+            self.task.apply_output(str(out))
+        self.assertNotEqual(before[written[0]], (self.root / written[0]).read_bytes())
+        for status in ('APPLYING', 'APPLY_INTERRUPTED'):
+            with self.subTest(status=status):
+                data = json.loads(out.read_text())
+                out.write_text(json.dumps({**data, 'status': status}), encoding='utf-8')
+                self.task.undo_output(str(out))
+                self.assertEqual(before, {p: (self.root / p).read_bytes() for p in (MODULE, TESTS)})
+
+    def test_a_static_file_reaches_its_served_copy_and_a_template_must_compile(self):
+        """Eighth fresh review : `collectstatic` runs at a full start only — a JS or CSS fix was applied and
+        never served ; and an HTML edit went through no check at all."""
+        source = self.root / 'wama' / 'demo' / 'static' / 'demo' / 'x.css'
+        source.parent.mkdir(parents=True)
+        source.write_text('a { color: red; }\n', encoding='utf-8')
+        served = self.root / 'staticfiles' / 'demo' / 'x.css'
+        self.task.write_text('wama/demo/static/demo/x.css', 'a { color: blue; }\n')
+        self.assertFalse(served.exists(), 'no served folder in this tree : nothing invented')
+        (self.root / 'staticfiles').mkdir()
+        self.task.write_text('wama/demo/static/demo/x.css', 'a { color: green; }\n')
+        self.assertEqual(source.read_bytes(), served.read_bytes())
+        self.task.write_text(MODULE, 'A = 1\n')
+        self.assertEqual([served], [p for p in (self.root / 'staticfiles').rglob('*') if p.is_file()])
+        page = self.root / 'wama' / 'demo' / 'page.html'
+        page.write_text('{% if a %}x{% endif %}\n', encoding='utf-8')
+        scope = self._scope('wama/demo/page.html')
+        broken, _ = self.task.check_edits(
+            {'edits': [{'path': 'wama/demo/page.html', 'old': '{% endif %}', 'new': ''}]}, scope)
+        self.assertTrue(any('ne se lit plus' in c for c in broken), broken)
+        self.assertEqual([], self.task.check_edits(
+            {'edits': [{'path': 'wama/demo/page.html', 'old': 'x', 'new': 'y'}]}, scope)[0])
+
+    def test_the_rule_loaded_alone_knows_a_test_file_as_the_sandbox_does(self):
+        from wama.common.sandbox import is_test_module
+        from wama.common.services.dev_write_rules import is_test_file
+        for path in ('wama/x/tests.py', 'wama/x/tests_a.py', 'wama/x/test_a.py', 'wama/x/tests/helpers.py',
+                     'wama/x/testset.py', 'wama/x/views.py', 'wama/tests_x/views.py'):
+            with self.subTest(path=path):
+                self.assertEqual(bool(is_test_module(path.split('/'))), is_test_file(path))
 
     def test_a_guarded_file_named_by_a_detour_is_judged_by_its_real_path(self):
         """Second fresh review, 2026-12-25 : `pkg//migrations/x.py`, `pkg/./…`, `pkg/../pkg/…` named the
@@ -316,6 +479,16 @@ class TaskRoleChecksTest(SimpleTestCase):
         text = self.task.numbered(self._scope('pkg/mod.py:5-6')[0])
         self.assertIn('    5| def first(values):', text)
         self.assertNotIn('def total', text)
+
+    def test_a_slice_starting_inside_a_function_shows_its_signature(self):
+        """2026-12-26, first debugging trial: shown the middle of a function, the role wrote a test that
+        called it without `ctx` — the signature was the one thing it could not see."""
+        (self.root / 'pkg' / 'mod.py').write_text(
+            'class Card:\n    def write(\n            self, item, ctx):\n        a = 1\n        b = 2\n\n\ndef other():\n    pass\n',
+            encoding='utf-8')
+        text = self.task.numbered(self._scope('pkg/mod.py:5-5')[0])
+        self.assertEqual(['    1| class Card:', '    2|     def write(', '    3|             self, item, ctx):',
+                          '     | …', '    5|         b = 2'], text.split('\n')[1:])
 
     def test_a_citation_must_name_a_real_line_carrying_the_quote(self):
         scope = self._scope()
@@ -517,6 +690,13 @@ class TaskRoleOnTheDevSurfaceTest(SimpleTestCase):
         for flag in ('apply', 'undo'):
             with self.assertRaises(DevToolError):
                 role_command('task', {flag: 'wama-dev-ai/outputs/task_x.json'})
+        # 2026-12-26 : a cause, a change and its test do not fit in 500 characters nor on one line; the
+        # other values keep their bound.
+        prose = 'la cause\n\n' + 'x' * 3000
+        self.assertEqual('la cause ' + 'x' * 3000, role_command('task', {'task': prose})[3])
+        for refused in ({'task': 'x' * 4001}, {'files': 'x' * 501}, {'files': 'a\nb'}):
+            with self.subTest(refused=list(refused)), self.assertRaises(DevToolError):
+                role_command('task', refused)
 
     def test_the_explanation_says_the_zones_the_guards_touched_the_tests_and_the_way_back(self):
         """Fabien, 2026-12-26 : the assistant modifies « sur proposition et après explications ». What the
@@ -531,6 +711,20 @@ class TaskRoleOnTheDevSurfaceTest(SimpleTestCase):
         for said in ('correctif', 'la cause, a.py:3', 'nomme unlink', 'wama.tests_a', 'dev_undo_task',
                      "rien n'est commité"):
             self.assertIn(said, plan['summary'])
+        # The approval of the assistant shows it WHOLE (120 of 135 real explanations lost their warnings at 300).
+        from wama.common.services.pending_actions import summary_of
+        long = task_output_plan({**data, 'proposal': {**data['proposal'], 'summary': 'x' * 900}})['summary']
+        shown = summary_of('decide_pending', {'kind': 'role_proposal', 'item_id': 'y' * 900}, 'Appliquer', {'detail': long})
+        self.assertIn(' '.join(long.split()), shown)
+        self.assertNotIn('y' * 400, shown, 'an argument written by the model stays bounded')
+        # Once agreed, the action is NAMED, not explained again above the answer.
+        from wama.common.services.pending_actions import report
+        for result in ({'done': True}, {'error': 'refusé'}):
+            told = report([{'action': shown, 'result': result}])
+            self.assertLess(len(told), 400)
+            self.assertIn('Appliquer', told)
+        untested = task_output_plan({**data, 'proposal': {'edits': [{'path': 'docs/x.md'}]}})
+        self.assertIn('rien ne vérifiera', untested['summary'])
         self.assertFalse(task_output_plan({**data, 'root': '/tmp/wama_code_bench/x'})['applicable'])
         deep = task_output_plan({**data, 'proposal': {'edits': [{'path': 'wama/settings.py'}]}})
         self.assertEqual(False, deep['applicable'])
@@ -584,6 +778,17 @@ class TaskRoleOnTheDevSurfaceTest(SimpleTestCase):
         self.assertEqual(('operation:tests', ['test', 'wama.common.tests.tests_x', '--keepdb']),
                          (tool, command[2:]))
         self.assertTrue(command[1].endswith('manage.py'))
+        self.assertEqual(out.name, started.call_args.kwargs['proves'], 'the end of the tests names what they prove')
+        self.assertIn('en tâche de fond', done['note'])
+        # Tests that did not start, or none : the note says that NOTHING is verified.
+        write()
+        with mock.patch.object(dev_tools, 'start_job', side_effect=OSError('no process')):
+            unproven = dev_tools.decide_task_output(admin, out.name, True)
+        self.assertTrue(unproven['done'])
+        self.assertIn("RIEN N'EST VÉRIFIÉ", unproven['note'])
+        self.assertIn("Aucun test n'accompagne", dev_tools._applied_note({}))
+        write()
+        dev_tools.decide_task_output(admin, out.name, True)
         stored = json.loads(out.read_text())
         self.assertEqual(('APPLIED', 'adm', 'job-1'), (stored['status'], stored['applied_by'],
                                                       stored['verification']['job_id']))
@@ -602,7 +807,7 @@ class TaskRoleOnTheDevSurfaceTest(SimpleTestCase):
         run.side_effect = died_while_writing
         died = dev_tools.decide_task_output(admin, out.name, True)
         self.assertEqual((False, 'APPLY_INTERRUPTED'), (died['done'], json.loads(out.read_text())['status']))
-        self.assertIn('git diff', died['reason'])
+        self.assertIn('dev_undo_task', died['reason'])
         write()
         self.assertTrue(dev_tools.decide_task_output(admin, out.name, False)['done'])
         self.assertEqual(('REJECTED', 'adm'), tuple(json.loads(out.read_text())[k] for k in ('status', 'rejected_by')))
@@ -626,6 +831,22 @@ class TaskRoleOnTheDevSurfaceTest(SimpleTestCase):
         undone = dev_tools.dev_undo_task(admin, '../' + out.name, confirm=True)
         self.assertEqual((True, ['wama/a.py']), (undone['done'], undone['restored']))
         self.assertEqual(['--undo', str(out)], run.call_args.args[0][-2:])
+        self.assertEqual('adm', json.loads(out.read_text())['undone_by'])
+        # The lock of the decision : an undo never crosses an application of the same proposal.
+        from django.core.cache import cache
+        lock = f'wama:task_decision:{out.name}'
+        self.assertIsNone(cache.get(lock), 'given back')
+        self.addCleanup(cache.delete, lock)
+        cache.add(lock, 1, 60)
+        run.reset_mock()
+        self.assertFalse(dev_tools.dev_undo_task(admin, out.name, confirm=True)['done'])
+        run.assert_not_called()
+        cache.delete(lock)
+        with mock.patch.object(dev_tools, 'running_write_job', return_value={'id': 'job-7'}), \
+                self.assertRaises(dev_tools.DevToolError):
+            dev_tools.dev_undo_task(admin, out.name, confirm=True)
+        run.return_value = mock.Mock(returncode=2, stdout='', stderr="[task] REFUS d'annuler — modifié depuis")
+        self.assertIn('modifié depuis', dev_tools.dev_undo_task(admin, out.name, confirm=True)['reason'])
 
     def test_one_decision_at_a_time_and_none_while_claude_code_writes(self):
         """2026-12-25 (relecture à neuf) : two « Appliquer » close together (supervision + assistant)
@@ -682,8 +903,13 @@ class GitStaysReadOnlyForWhatWamaLaunchesTest(SimpleTestCase):
                 argv = claude_code.prepare('x', ecriture=writing)['argv']
                 start = argv.index('--disallowedTools') + 1
                 refused = argv[start:argv.index('--allowedTools') if '--allowedTools' in argv else len(argv)]
-                for rule in ('Bash(git commit:*)', 'Bash(git push:*)', 'Bash(git -C:*)', 'Bash(git update-ref:*)'):
-                    self.assertIn(rule, refused)
+                # Both shells of the CLI, and `rtk`, the relay the repository allows (eighth fresh review).
+                for shell in ('Bash', 'PowerShell'):
+                    for relay in ('', 'rtk '):
+                        for verb in ('commit', 'push', '-C', '-c', 'update-ref', 'checkout', 'config'):
+                            self.assertIn(f'{shell}({relay}git {verb}:*)', refused)
+                    self.assertIn(f'{shell}(rtk proxy git:*)', refused)
+                self.assertFalse([r for r in refused if 'git log' in r or 'git diff' in r], 'reading stays open')
         env = claude_code._environnement()
         self.assertEqual(claude_code.GIT_READ_ONLY_ENV, {k: env[k] for k in claude_code.GIT_READ_ONLY_ENV})
         windows = claude_code._environnement(oauth_token='t', windows=True)

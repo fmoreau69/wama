@@ -47,9 +47,13 @@ class OperationsAreFixedCommandsTest(SimpleTestCase):
         self.assertEqual(['doc_facts', '--check'], operations.command('doc_facts'))
         self.assertEqual(['test', 'wama.common.tests.tests_operations', '--keepdb'],
                          operations.command('tests', ' wama.common.tests.tests_operations '))
+        # Several labels are ONE suite: two at once would share the test database.
+        self.assertEqual(['test', 'wama.a.tests', 'wama.b.tests.C', '--keepdb'],
+                         operations.command('tests', 'wama.a.tests  wama.b.tests.C'))
         for key, argument in (('no_such', ''), ('doc_facts', '--force'), ('tests', ''),
                               ('tests', 'wama'), ('tests', 'os.system'), ('tests', '--help'),
-                              ('tests', 'wama.common; rm -rf x'), ('manifest_export', 'x')):
+                              ('tests', 'wama.common; rm -rf x'),
+                              ('tests', 'wama.a.tests --failfast'), ('manifest_export', 'x')):
             with self.subTest(operation=key, argument=argument):
                 with self.assertRaises(ValueError):
                     operations.command(key, argument)

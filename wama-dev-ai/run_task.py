@@ -159,7 +159,9 @@ def parse_scope(spec: str) -> list:
         rel = spelled.setdefault(rel.casefold(), rel)
         if guarded(NEVER_READ, rel):
             raise TaskRefused(f"[task] REFUS : {rel!r} n'est jamais lu (secret, poids ou données)")
-        if not full.is_file():
+        if not full.is_file() and not (_rules.is_test_file(rel) and full.parent.is_dir() and not full.exists()):
+            # Seul un fichier de TESTS se crée : le test d'une app qui n'en a pas (les apps nées au bac à
+            # sable) ne s'écrivait nulle part (huitième relecture à neuf, 2026-12-26).
             raise TaskRefused(f"[task] REFUS : {rel!r} n'est pas un fichier du dépôt")
         if start is not None and (start < 1 or end < start):
             raise TaskRefused(f"[task] REFUS : tranche {start}-{end} invalide pour {rel!r}")
@@ -206,17 +208,54 @@ def write_text(rel: str, text: str) -> None:
     raw = target.read_bytes().decode('utf-8') if target.is_file() else ''
     with open(target, 'w', encoding='utf-8', newline='') as handle:
         handle.write(with_line_endings(raw, text))
+    refresh_served_copy(rel)
+
+
+def refresh_served_copy(rel: str) -> None:
+    """Recopie un fichier statique vers sa copie SERVIE (`staticfiles/`, « Static files » d'`AGENTS.md`) :
+    `collectstatic` ne passe qu'au démarrage complet, un correctif de JS ou de CSS n'atteignait jamais la
+    page (huitième relecture à neuf, 2026-12-26)."""
+    found = re.search(r'(?:^|/)static/(.+)$', rel)
+    if not found or TREE or not (tree_root() / 'staticfiles').is_dir():
+        return
+    served = tree_root() / 'staticfiles' / found.group(1)
+    served.parent.mkdir(parents=True, exist_ok=True)
+    served.write_bytes((tree_root() / rel).read_bytes())
+    print(f'[task] copie servie : {served.relative_to(tree_root()).as_posix()}')
+
+
+def enclosing_lines(path: str, text: str, start: int) -> list:
+    """Les numéros des lignes d'en-tête des classes et fonctions Python dans lesquelles la ligne `start`
+    tombe — la SIGNATURE que la tranche seule ne montre pas. Vécu le 2026-12-26 : montré à partir du
+    milieu d'une fonction, le rôle l'a appelée dans son test sans son argument `ctx`, en disant ne pas
+    pouvoir connaître son nom."""
+    if not path.endswith('.py'):
+        return []
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return []
+    return sorted({n for node in ast.walk(tree)
+                   if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+                   and node.lineno < start <= node.end_lineno
+                   for n in range(node.lineno, max(node.lineno + 1, node.body[0].lineno)) if n < start})
 
 
 def numbered(entry: dict) -> str:
-    """Le fichier (ou sa tranche) numéroté — refuse un fichier entier trop long."""
-    lines = read_text(entry['path']).splitlines()
+    """Le fichier (ou sa tranche, sous l'en-tête de ce qui la contient) numéroté — refuse un fichier
+    entier trop long."""
+    if not (tree_root() / entry['path']).is_file():
+        return f"=== {entry['path']} (n'existe pas encore : un édit, `old` vide, le crée) ==="
+    text = read_text(entry['path'])
+    lines = text.splitlines()
     start = entry['start'] or 1
     end = min(entry['end'] or len(lines), len(lines))
     body = '\n'.join(f'{n:>5}| {lines[n - 1]}' for n in range(start, end + 1))
     if len(body) > MAX_FILE_CHARS:
         raise TaskRefused(f"[task] REFUS : {entry['path']} fait {len(body)} caractères numérotés "
                           f"(> {MAX_FILE_CHARS}) — nommer une tranche `chemin:début-fin`")
+    if heads := enclosing_lines(entry['path'], text, start):
+        body = '\n'.join([*(f'{n:>5}| {lines[n - 1]}' for n in heads), '     | …', body])
     span = f" (lignes {start}-{end} sur {len(lines)})" if entry['start'] else ''
     return f"=== {entry['path']}{span} ===\n{body}"
 
@@ -250,6 +289,11 @@ def syntax_error(path: str, text: str) -> str:
             from py_mini_racer import MiniRacer
             # Parse SANS exécuter (AGENTS.md §JS) : vaut aussi pour un module qui touche au DOM.
             MiniRacer().eval('(function(){' + text + '\n})')
+        elif path.endswith('.html') and 'django' in sys.modules:
+            # Un gabarit se COMPILE par Django : à la proposition seulement (l'application ne le charge
+            # pas, et n'écrit que le diff accepté).
+            from django.template import engines
+            engines['django'].from_string(text)
     except ImportError:
         return ''
     except Exception as e:
@@ -273,8 +317,35 @@ def without_gutter(text: str) -> str:
     return '\n'.join(_GUTTER.sub('', line, count=1) for line in lines)
 
 
+#: Un caractère typographique et sa forme au clavier, UN pour UN (les positions ne bougent pas).
+_KEYBOARD = str.maketrans({**dict.fromkeys('\u2018\u2019\u02bc', "'"), **dict.fromkeys('\u201c\u201d', '"'),
+                           **dict.fromkeys('\u2010\u2011\u2012\u2013\u2014\u2212', '-'),
+                           **dict.fromkeys('\u00a0\u2009\u202f', ' ')})
+
+
+def as_written(current: str, old: str, new: str) -> tuple:
+    """`(old, new)` avec les caractères du FICHIER, quand `old` n'en diffère que par la typographie
+    (apostrophe, guillemet, tiret, espace insécable) et ne désigne qu'UN endroit ; sinon tels quels. Une
+    ligne de `new` reprise de `old` garde elle aussi les caractères du fichier : le diff ne montre que le
+    changement voulu. Vécu le 2026-12-26 (premier débogage mené par l'assistant) : un correctif juste et
+    son test refusés pour une apostrophe courbe d'un commentaire, recopiée droite."""
+    plain = old.translate(_KEYBOARD)
+    if current.translate(_KEYBOARD).count(plain) != 1:
+        return old, new
+    start = current.translate(_KEYBOARD).index(plain)
+    real = current[start:start + len(old)]
+    kept = {line.translate(_KEYBOARD): line for line in real.split('\n')}
+    return real, '\n'.join(kept.get(line.translate(_KEYBOARD), line) for line in new.split('\n'))
+
+
+def text_now(rel: str) -> str | None:
+    """Le texte de `rel`, None quand le fichier n'existe pas (un fichier de tests à créer)."""
+    return read_text(rel) if (tree_root() / rel).is_file() else None
+
+
 def check_edits(proposal: dict, scope: list) -> tuple:
-    """`(concerns, {path: (avant, après)})` — les édits appliqués EN MÉMOIRE, dans l'ordre."""
+    """`(concerns, {path: (avant, après)})` — les édits appliqués EN MÉMOIRE, dans l'ordre ; `avant` vaut
+    None pour un fichier de tests que la proposition CRÉE (`parse_scope` n'en admet pas d'autre)."""
     concerns, results, shown = [], {}, {e['path'] for e in scope}
     edits = proposal.get('edits') or []
     if not edits:
@@ -287,14 +358,22 @@ def check_edits(proposal: dict, scope: list) -> tuple:
         if why := refusal(path):
             concerns.append(f"édit {i} : {why}")
             continue
-        if new is None or old == '':
-            concerns.append(f"édit {i} : `old` vide ou `new` absent")
+        before, current = results.get(path) or (text_now(path),) * 2
+        if current is None and old == '' and new:
+            results[path] = (None, new)
             continue
-        before, current = results.get(path, (read_text(path),) * 2)
+        if new is None or old == '' or current is None:
+            concerns.append(f"édit {i} : `old` vide ou `new` absent"
+                            + (f" — {path} n'existe pas encore : un seul édit, `old` vide, le crée"
+                               if current is None else ''))
+            continue
         count = current.count(old)
         if count == 0 and without_gutter(old) != old:
             # La gouttière recopiée : `old` et `new` se lisent sans elle (`without_gutter`).
             old, new = without_gutter(old), without_gutter(new)
+            count = current.count(old)
+        if count == 0:
+            old, new = as_written(current, old, new)
             count = current.count(old)
         if count != 1:
             concerns.append(f"édit {i} ({path}) : `old` trouvé {count} fois, il faut exactement 1")
@@ -314,7 +393,8 @@ def write_checks(proposal: dict, scope: list) -> tuple:
     façon, dans son arbre jetable."""
     concerns, results = check_edits(proposal, scope)
     if not TREE:
-        concerns += _rules.proof_problems(results, proposal.get('tests'), tree_root())
+        concerns += _rules.proof_problems(results, proposal.get('tests'), tree_root(),
+                                          red=_rules.red_labels(JOBS_DIR, time.time()))
     return concerns, results
 
 
@@ -345,8 +425,8 @@ def reprise_on_checks(ask, user_msg: str, proposal: dict, checks: list, scope: l
 
 def unified(results: dict) -> str:
     return ''.join(
-        ''.join(difflib.unified_diff(before.splitlines(True), after.splitlines(True),
-                                     f'a/{path}', f'b/{path}'))
+        ''.join(difflib.unified_diff((before or '').splitlines(True), after.splitlines(True),
+                                     '/dev/null' if before is None else f'a/{path}', f'b/{path}'))
         for path, (before, after) in results.items())
 
 
@@ -372,6 +452,10 @@ def _digest(text: str) -> str:
 #: Où vivent les verrous d'application (un par arbre) et le texte d'avant de chaque application.
 LOCK_DIR = REPO_ROOT / 'wama-dev-ai' / 'outputs'
 UNDO_DIR = LOCK_DIR / 'undo'
+#: Les fiches des tâches de fond (`dev_tools.jobs_dir`) : où se lit un test vu rouge.
+JOBS_DIR = REPO_ROOT / 'logs' / 'dev_jobs'
+#: Ce qui s'annule : une application faite, ou coupée en route — le texte d'avant est écrit avant elle.
+UNDOABLE = ('APPLIED', 'APPLYING', 'APPLY_INTERRUPTED', 'UNDOING')
 
 
 def _lock_name() -> str:
@@ -450,8 +534,9 @@ def _apply_locked(out_path: Path) -> None:
         # `--undo` ne rend un fichier que s'il est encore tel que l'application l'a laissé.
         UNDO_DIR.mkdir(parents=True, exist_ok=True)
         undo_path(out_path).write_text(json.dumps(
-            {path: {'before': (tree_root() / path).read_bytes().decode('utf-8'), 'after_sha': _digest(after)}
-             for path, (_, after) in results.items()}, ensure_ascii=False), encoding='utf-8')
+            {path: {'before': None if before is None else (tree_root() / path).read_bytes().decode('utf-8'),
+                    'after_sha': _digest(after)}
+             for path, (before, after) in results.items()}, ensure_ascii=False), encoding='utf-8')
     # Marquée AVANT la première écriture : une application coupée en route (délai, plantage, processus
     # tué) laisse `APPLYING`, que rien ne rejoue — une insertion passerait deux fois (troisième
     # relecture à neuf, 2026-12-25 ; seul le délai dépassé la fermait).
@@ -467,10 +552,11 @@ def _apply_locked(out_path: Path) -> None:
 
 
 def undo_output(output: str) -> None:
-    """Rend le texte d'avant d'une proposition APPLIQUÉE — fichier par fichier s'ils sont tous encore tels
-    que l'application les a laissés ; rien sinon (un fichier repris depuis se relit à son `git diff`)."""
+    """Rend le texte d'avant d'une proposition APPLIQUÉE, ou dont l'application (l'annulation) a été coupée
+    en route — si chaque fichier est encore tel que l'application l'a laissé, ou déjà tel qu'avant ; rien
+    sinon (un fichier repris depuis se relit à son `git diff`)."""
     out_path, data = load_output(output)
-    if data.get('status') != 'APPLIED':
+    if data.get('status') not in UNDOABLE:
         raise TaskRefused(f"[task] REFUS : statut {data.get('status')!r} — seule une proposition "
                           "appliquée s'annule")
     lock = _take_lock()
@@ -483,7 +569,7 @@ def undo_output(output: str) -> None:
 def _undo_locked(out_path: Path) -> None:
     """`undo_output`, son verrou pris."""
     data = json.loads(out_path.read_text(encoding='utf-8'))
-    if data.get('status') != 'APPLIED':
+    if data.get('status') not in UNDOABLE:      # `APPLYING` sous le verrou : son application est morte
         raise TaskRefused(f"[task] REFUS : statut {data.get('status')!r} — seule une proposition "
                           "appliquée s'annule")
     try:
@@ -492,15 +578,25 @@ def _undo_locked(out_path: Path) -> None:
         raise TaskRefused("[task] REFUS : aucun texte d'avant gardé pour cette application")
     # Les chemins se relisent par la même porte que les fichiers montrés : dans l'arbre, jamais un secret.
     paths = [e['path'] for e in parse_scope(','.join(record))]
-    moved = [path for path in paths if _digest(read_text(path)) != record[path]['after_sha']]
+
+    def as_left(path: str) -> bool:
+        now, before = text_now(path), record[path]['before']
+        return now == (before.replace('\r\n', '\n') if before is not None else None) or (
+            now is not None and _digest(now) == record[path]['after_sha'])
+    moved = [path for path in paths if not as_left(path)]
     if moved:
         raise TaskRefused("[task] REFUS d'annuler — modifié depuis l'application : " + ', '.join(moved)
-                          + " ; rien n'est rendu (relire leur `git diff`)")
+                          + " ; rien n'est rendu (relire leur `git diff` ; leur texte d'avant est dans "
+                          + f"{undo_path(out_path).name}, dossier `{UNDO_DIR.name}` des sorties)")
     data['status'] = 'UNDOING'
     _save(out_path, data)
     for path in paths:
-        with open(tree_root() / path, 'w', encoding='utf-8', newline='') as handle:
-            handle.write(record[path]['before'])
+        if record[path]['before'] is None:
+            (tree_root() / path).unlink(missing_ok=True)     # un fichier de tests que l'application a créé
+        else:
+            with open(tree_root() / path, 'w', encoding='utf-8', newline='') as handle:
+                handle.write(record[path]['before'])
+            refresh_served_copy(path)
         print(f'[task] rendu : {path}')
     data['status'] = 'UNDONE'
     _save(out_path, data)

@@ -787,7 +787,7 @@ au développement (`WAMA_VERIFICATION §12.12`) ; lire le rapport de la premièr
 | tests (`wama.common.tests` sauf mention) | cause lue |
 |---|---|
 | `tests_global_queue.AutoPlacementTest` ×2 ; `tests_scheduled_actions` : `PlacementTest` ×3, `BatchFileScheduleTest`, `ScheduleRoutesTest`, `ScheduleToolsTest` | ✅ soldés par `631deb1df` (rejoués le 26/12 : 43 tests, tous verts) |
-| `reader.tests_glm_ocr.TheOcrContractReadsUprightTests`, `reader.tests_model_keys.LaunchThroughTheCommonDoorTest` | leur faux contexte n'a pas `place_model` |
+| `reader.tests_glm_ocr.TheOcrContractReadsUprightTests`, `reader.tests_model_keys.LaunchThroughTheCommonDoorTest` | leur faux contexte n'a pas `place_model` — ✅ le 2026-12-26, corrigé par l'assistant (`WAMA_HARNESS §9`, essai réel) |
 | `tests_pipeline_provenance` : `ReadingFollowsTheScopeTest`, `OnlyTheAuthorDeletesTest` | le faux lancement ignore `warnings=` ; le refus rend 404, le test attend 403 |
 | `media_library.tests.tests_export_service.LateBindingTest` ×3 | format `vtt` ajouté |
 | `tests_surfaces.TrackLanesTest` | gestes `earlier` et `later` ajoutés |
@@ -797,7 +797,7 @@ au développement (`WAMA_VERIFICATION §12.12`) ; lire le rapport de la premièr
 | `accounts.tests.tests_account_tier.NoDecisionReadsADjangoFlagTest` | `model_manager/services/draw_snapshot.py:265` |
 | `tests_unbound_names.UnboundNamesTest` | un nom non lié dans un module `tests_tool_item_contra…` |
 | `tests_mecanismes_scan.OneFileOneOwnerTest` | `tests_translator.py` cité par deux mécanismes |
-| `tests_catalog_heading.NoTemplateRecopiesItsMenuEntryTest` ×2 ; `tests_inspecteur_registre.CablageDeLInspecteurDeRegistreTest` | gabarits `role_output.html` ; `_supervision.html` |
+| `tests_catalog_heading.NoTemplateRecopiesItsMenuEntryTest` ×2 ; `tests_inspecteur_registre.CablageDeLInspecteurDeRegistreTest` | gabarits `role_output.html` — ✅ le 2026-12-26, déclaré page de lecture ; `_supervision.html` |
 | `tests_preview_entry.FullTextOnHoverTest` ; `tests_touch.NothingRevealedOnHoverAloneTest` | un `wama-queue-….js` ; `app_modern.css` |
 | `tests_volet.PageControlsTest` ×2 ; `tests_touch.TouchServedCopiesTest` | `Ctrl+` écrit dans `brick-segment-list.js` ; copies servies en retard sur leur source |
 | `tests_volet.PagesDeclarantesTest` ; `tests_ui_bricks_page.PageBrickTest` ; `tests_batch_modal_divergence.ThePanelSpeaksForTheLotTest` | volet droit rendu sans section ; `queue_front` compté ; texte cherché absent |
@@ -805,6 +805,7 @@ au développement (`WAMA_VERIFICATION §12.12`) ; lire le rapport de la premièr
 | `tests_tool_effects.ApprovalMarkTest` | `file_in_binder` est gardé : le retirer de la liste des écritures directes — ✅ `dc995a8e9` |
 | `tests_task_skeleton_contract.TaskSkeletonOutcomeContractTest` | sortie composée à la main dans `avatarizer/workers.py`, `_restore_face` |
 | `tests_codegen_lot.CheminDeLotTest` ; `tests_downloads.TimedLyricsAreTakenAwayAsSubtitlesTest` ; `tests_manifest_losses.AnUninstalledModelLeavesTheAppsThatCitedItTest` | forme du retrait changée dans `make_batch_views` ; cause non lue ; `converter.json` absent du dossier de test |
+| `tests_hf_cache_routing` : `AudioCraftLocalWeightsTest` (et `CoquiWeightsHomeTest` à sa suite), vus le 2026-12-26 | `mock.patch.dict(sys.modules)` retire torch importé pendant le test, le modèle suivant le réimporte (« already has a docstring ») : importer torch avant le patch |
 
 Rouges sous Windows et verts sous WSL (14 : `tests_claude_subscription` ×6, `tests_light_inputs` ×5, `tests_identifier_language`
 ×2, `ScheduleScriptsTest`) : du poste ou réparés entre-temps, pas des défauts connus.

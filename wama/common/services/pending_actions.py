@@ -157,6 +157,17 @@ def _shown(value) -> str:
     return text if len(text) <= VALUE_CHARS else f"{text[:VALUE_CHARS]}… ({len(text)} caractères)"
 
 
+def _computed(value) -> str:
+    """Une valeur que l'OUTIL a calculée (`found`) : ce que WAMA dit de l'action — gardes touchées, tests,
+    cible. Montrée en entier : coupée à `VALUE_CHARS`, l'explication d'une modification de code perdait
+    ses avertissements dans 120 propositions sur 135 (huitième relecture à neuf, 2026-12-26)."""
+    if isinstance(value, bool):
+        return _shown(value)
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
+    text = ' '.join(text.split())
+    return text if len(text) <= WHOLE_CHARS else f"{text[:WHOLE_CHARS]}… ({len(text)} caractères)"
+
+
 def _whole(value) -> str:
     """Une valeur ENTIÈRE, lignes gardées : un bloc de code pour un texte de plusieurs lignes, dont la
     clôture dépasse toute suite d'accents graves du texte (il ne peut pas en sortir)."""
@@ -174,9 +185,9 @@ def summary_of(tool: str, args: dict, gesture: str = '', found: dict = None, sho
     que l'outil a CALCULÉE (les comptes d'une unité, leur nombre), moins ce que disent les arguments."""
     args = args or {}
     told = {str(v) for v in args.values()}
-    shown = {**args, **{k: v for k, v in (found or {}).items() if str(v) not in told}}
-    target = ' · '.join(f"{k} : {(show or _shown)(v)}" for k, v in shown.items()
-                        if v not in (None, '', [], {}))
+    computed = {k: v for k, v in (found or {}).items() if str(v) not in told}
+    target = ' · '.join(f"{k} : {(show or (_computed if k in computed else _shown))(v)}"
+                        for k, v in {**args, **computed}.items() if v not in (None, '', [], {}))
     return f"{gesture or tool} — {target}" if target else (gesture or tool)
 
 
@@ -427,13 +438,17 @@ def _run(user, action: dict) -> dict:
 
 def report(steps: list) -> str:
     """Ce qui a été demandé AVEC l'accord, par la trace : l'échec est un échec, et rien ici ne dit
-    « fait » — une installation ou une tâche de fond n'est que lancée à cet instant."""
+    « fait » — une installation ou une tâche de fond n'est que lancée à cet instant. L'action y est
+    NOMMÉE, bornée : son explication entière vient d'être lue dans la question (essai du 2026-12-26 :
+    tout le texte revenait au-dessus de la réponse)."""
     from wama.common.services import tool_trace
     lines = []
     for step in steps:
         error = tool_trace.result_error(step.get('result'))
-        lines.append(f"{FAILED_MARK} : {step['action']} — {error}" if error
-                     else f"{GRANTED_MARK} : {step['action']}")
+        action = step['action']
+        if len(action) > VALUE_CHARS:
+            action = f'{action[:VALUE_CHARS]}…'
+        lines.append(f"{FAILED_MARK} : {action} — {error}" if error else f"{GRANTED_MARK} : {action}")
     return '\n'.join(lines)
 
 

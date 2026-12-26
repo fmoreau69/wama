@@ -71,6 +71,8 @@ OPERATIONS = {
         'argv': ['test', '{argument}', '--keepdb'],
         'argument': {'label': 'Module ou classe de tests',
                      'pattern': r'^(wama|wama_lab|wama_data)(\.\w+)+$',
+                     # Plusieurs, séparés par une espace : UNE suite, une seule prise de la base de test.
+                     'many': True,
                      'example': 'wama.common.tests.tests_user_settings'},
     },
 }
@@ -121,7 +123,8 @@ def command(key: str, argument: str = '') -> list:
         if argument:
             raise ValueError(f"« {spec['label']} » ne prend pas d'argument")
         return list(spec['argv'])
-    if not re.match(declared['pattern'], argument):
+    words = argument.split() if declared.get('many') else [argument]
+    if not words or not all(re.match(declared['pattern'], word) for word in words):
         raise ValueError(f"{declared['label']} attendu (par exemple {declared['example']}) : "
                          f"{argument!r} refusé")
-    return [argument if part == '{argument}' else part for part in spec['argv']]
+    return [word for part in spec['argv'] for word in (words if part == '{argument}' else [part])]

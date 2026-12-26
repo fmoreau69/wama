@@ -1191,7 +1191,7 @@ tant que la fiabilité n'est pas éprouvée sur plus de runs.
 > manifestes, backends) et dev profond (gardes, harnais, doctrine) refusés ; jumelle du bac à sable et
 > correctif écrits après l'explication et le « oui » ; chaque modification de code vient avec son test, lancé
 > après l'application, et s'annule (`dev_undo_task`) ; Claude relit à la demande seulement ; git en lecture
-> pour tout ce que WAMA lance, Claude Code compris (`WAMA_HARNESS §9`).
+> pour l'assistant et pour Claude Code lancé par WAMA (`WAMA_HARNESS §9`).
 >
 > Même jour, même décision : le **manifeste `app` de départ** d'une app nouvelle n'est plus
 > « écrit à la main » (`ROUTE §10.5`) — le rôle **`app`** le PROPOSE, la chaîne **`repo_app`**

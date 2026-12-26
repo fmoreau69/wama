@@ -29,6 +29,12 @@
   {% elif plan.reason %}
   <p class="mb-2 text-danger"><strong>Elle ne s'applique pas :</strong> {{ plan.reason }}</p>
   {% endif %}
+  {% if verification.job_id %}
+  <p class="mb-2"><strong>Tests lancés après l'application :</strong> {{ verification.labels|join:', ' }}
+    — tâche <code>{{ verification.job_id }}</code>, sa fin est annoncée.</p>
+  {% elif verification.error %}
+  <p class="mb-2 text-danger"><strong>Rien n'a été vérifié après l'application :</strong> {{ verification.error }}</p>
+  {% endif %}
   {% if asked %}<p class="mb-2"><strong>La tâche demandée :</strong> {{ asked }}</p>{% endif %}
   {% if command %}<p class="small mb-2">Commande équivalente au terminal : <code>{{ command }}</code></p>{% endif %}
 

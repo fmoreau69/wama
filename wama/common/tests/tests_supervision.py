@@ -623,6 +623,15 @@ class TheSurfacesReadTheRegistryTest(TestCase):
                                            card, true, null);
         """)
         self.assertIn('trial → validate it', ctx.eval('toasts[toasts.length - 1]'))
+        # What the gesture leaves to know (a code change applied whose tests did not start) is said too.
+        ctx.eval("""
+            fetch = function () { return { then: function () { return { then: function (told) {
+                told({ done: true, note: 'nothing is verified', verification: { error: 'x' } });
+                return { catch: function () {} }; } }; } }; };
+            window.WamaSupervision._decide({ dataset: {}, querySelector: function () { return card; } },
+                                           card, true, null);
+        """)
+        self.assertIn('nothing is verified', ctx.eval('toasts[toasts.length - 1]'))
 
 
 def _two_running(user):

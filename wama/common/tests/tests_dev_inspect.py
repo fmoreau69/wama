@@ -199,6 +199,16 @@ class DatabaseTest(_Base):
 
 class FilesTest(_Base):
 
+    def test_a_search_reads_one_named_file_whatever_its_extension_and_no_forbidden_one(self):
+        (self.root / 'pkg' / 'page.html').write_text('one\nneedle\n', encoding='utf-8')
+        (self.root / 'pkg' / 'other.py').write_text('needle\n', encoding='utf-8')
+        (self.root / '.env').write_text('needle\n', encoding='utf-8')
+        self.assertEqual(['pkg/page.html:2: needle'],
+                         self._call(self.admin, 'dev_search_code', pattern='needle', path='pkg/page.html')['matches'])
+        for refused in ('.env', 'pkg/absent.py'):
+            with self.subTest(refused=refused):
+                self.assertIn('error', self._call(self.admin, 'dev_search_code', pattern='needle', path=refused))
+
     def test_dev_read_log_masks_secrets_and_filters(self):
         (self.root / 'logs' / 'gunicorn.log').write_text(
             'ok 1\nAuthorization: Bearer abc123\nerr 2\n', encoding='utf-8')
@@ -249,6 +259,31 @@ class FilesTest(_Base):
                         {'pattern': 'x', 'glob': '../*'}, {'pattern': ''}):
             with self.subTest(refused=refused):
                 self.assertIn('error', self._call(self.admin, 'dev_search_code', **refused))
+
+    def test_dev_search_code_reads_files_together_and_answers_in_the_order_of_the_walk(self):
+        """2026-12-26: searches of 145 s, one file after the other. Read together, the answer keeps the
+        order of the walk, its cap and its count; a binary file and a line number stay what they were."""
+        import threading
+        import time
+        for n in range(150):
+            (self.root / 'pkg' / f'f{n:03}.py').write_bytes(f'one\r\nneedle {n}\n'.encode())
+        (self.root / 'pkg' / 'g.py').write_bytes(b'needle\x00')
+        found = self._call(self.admin, 'dev_search_code', pattern='needle', path='pkg', limit=100)
+        self.assertEqual([f'pkg/f{n:03}.py:2: needle {n}' for n in range(100)], found['matches'])
+        self.assertTrue(found['truncated'])
+        binary = self._call(self.admin, 'dev_search_code', pattern='needle', path='pkg', glob='g.py')
+        self.assertEqual(([], 0), (binary['matches'], binary['files_scanned']))
+        last = self._call(self.admin, 'dev_search_code', pattern='needle 14[0-9]', path='pkg', regex=True)
+        self.assertEqual([f'pkg/f{n}.py:2: needle {n}' for n in range(140, 150)], last['matches'])
+        threads, real = set(), dev_inspect._matching_lines
+
+        def seen(*args):
+            threads.add(threading.get_ident())
+            time.sleep(0.002)
+            return real(*args)
+        with mock.patch.object(dev_inspect, '_matching_lines', seen):
+            self._call(self.admin, 'dev_search_code', pattern='absent', path='pkg')
+        self.assertGreater(len(threads), 1)
 
     def test_dev_search_code_reads_a_path_pattern_as_dev_list_code_does(self):
         """2026-11-17, relevé de `tool_usage` : 4 de ses 7 appels réels refusés (`**/*.py`,

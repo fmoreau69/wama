@@ -115,15 +115,21 @@ OUTILS_LECTURE = ('Read', 'Grep', 'Glob')
 #: Git en LECTURE pour toute tâche Claude Code que WAMA lance (décision de Fabien, 2026-12-26 : « pour
 #: git, l'assistant ne sait que consulter, pas commiter ni pusher »). Deux barrières :
 #:   1. le CLI refuse ces commandes (`--disallowedTools` l'emporte sur toute règle d'autorisation, celles
-#:      du dépôt comprises : `Bash(git -C *)` y laissait passer `git -C . commit`) ;
+#:      du dépôt comprises : `Bash(git -C *)` y laissait passer `git -C . commit`), sur ses DEUX shells et
+#:      par `rtk`, le relais qu'autorise le dépôt (huitième relecture à neuf, 2026-12-26) ;
 #:   2. git lui-même refuse de bouger une référence et de pousser : l'environnement de la tâche branche
 #:      les hooks de `scripts/git-hooks-read-only/` (`core.hooksPath`, par variables — rien n'est
 #:      installé, et un `git` lancé hors de WAMA ne les voit jamais).
-#: Ce qui reste : écrire dans l'INDEX par une forme que la liste ne connaît pas — aucun commit n'en sort.
-GIT_WRITE_RULES = tuple(f'Bash(git {verb}:*)' for verb in (
-    '-C', '-c', '--git-dir', '--work-tree', 'add', 'am', 'apply', 'branch', 'checkout', 'cherry-pick',
-    'clean', 'commit', 'commit-tree', 'fetch', 'merge', 'mv', 'pull', 'push', 'rebase', 'reset', 'restore',
-    'revert', 'rm', 'stash', 'switch', 'tag', 'update-index', 'update-ref', 'worktree'))
+#: Ce qui reste, et se DIT : la liste est par préfixe. Un script lancé par la tâche peut appeler git
+#: autrement — un commit y est encore refusé par la barrière 2, un `checkout` de fichier ou une option
+#: qui retire les hooks (`-c core.hooksPath=`, `push --no-verify`) ne l'est plus par aucune.
+_GIT_WRITING = ('-C', '-c', '--git-dir', '--work-tree', '--exec-path', 'add', 'am', 'apply', 'branch',
+                'checkout', 'cherry-pick', 'clean', 'commit', 'commit-tree', 'config', 'fetch', 'merge', 'mv',
+                'pull', 'push', 'rebase', 'reset', 'restore', 'revert', 'rm', 'stash', 'switch', 'tag',
+                'update-index', 'update-ref', 'worktree')
+GIT_WRITE_RULES = tuple(f'{shell}({relay}git {verb}:*)' for shell in ('Bash', 'PowerShell')
+                        for relay in ('', 'rtk ') for verb in _GIT_WRITING
+                        ) + ('Bash(rtk proxy git:*)', 'PowerShell(rtk proxy git:*)')
 GIT_READ_ONLY_ENV = {'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'core.hooksPath',
                      'GIT_CONFIG_VALUE_0': 'scripts/git-hooks-read-only'}
 

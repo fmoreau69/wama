@@ -30,8 +30,9 @@ le plus long), une égalité va à la zone la plus fermée ; `WRITABLE` sort nom
 refusée. Changer une liste, c'est écrire ce fichier : profond, donc.
 
 Une écriture se PROUVE : une modification de CODE (`.py`, `.js`) vient avec le test qui la tient —
-un fichier de test modifié dans la même proposition — et les tests à lancer, nommés (`proof_problems`) ;
-WAMA les lance après l'application, et l'application s'annule.
+un test modifié ou ajouté dans la même proposition, ou un test EXISTANT que WAMA a vu ROUGE (le défaut
+reproduit, `red_labels`) — et les tests à lancer, nommés (`proof_problems`) ; WAMA les lance après
+l'application, et l'application s'annule.
 
 Ce qui reste du doute de la règle du 2026-12-25 est une INFORMATION (`guard_notes`) : une ligne changée
 qui nomme une garde (un accord, un droit, un effacement, une exécution, ou un nom importé d'un fichier
@@ -66,6 +67,7 @@ ROUTE = {
     'manifests/**': ("un rôle de la route l'écrit (`model`, `librarian`, `app`) et « Valider » le pose ; "
                      "un manifeste en place se régénère de son registre (`manifest_export`)"),
     'wama/common/backends/**': "le rôle `backend` l'écrit et « Valider » le pose",
+    'requirements*.txt': "une librairie s'installe par sa route (rôle `librarian`, puis `install_library`)",
 }
 
 #: Le dev PROFOND de WAMA — refusé au palier 1 (une session de développement). Ce qui était relu par
@@ -75,8 +77,13 @@ DEEP = (
     'wama-dev-ai/run_task.py', 'wama-dev-ai/role_utils.py', 'wama/common/services/dev_write_rules.py',
     'wama/common/services/pending_actions.py', 'wama/common/services/mcp_external.py',
     'wama/common/services/dev_tools.py', 'wama/common/services/dev_inspect.py',
-    'wama/common/utils/media_guard.py', 'wama/common/operations.py',
+    'wama/common/utils/media_guard.py', 'wama/common/operations.py', 'wama/common/supervision.py',
     'wama/accounts/permissions.py', 'wama/accounts/models.py', 'wama/accounts/limits.py',
+    'wama/accounts/app_access.py', 'wama/accounts/role_requests.py', 'wama/accounts/supervision.py',
+    # Ce qui lance, relance, installe ou fait naître (huitième relecture à neuf, 2026-12-26).
+    'wama/common/utils/service_supervision.py', 'wama/common/services/dev_routes.py',
+    'wama/common/management/commands/app_sandbox.py', 'wama/model_manager/services/model_installer.py',
+    'scripts/wama_services.sh', 'start_wama_*.sh', 'gunicorn_conf.py', 'manage.py',
     # Ce qui déclare les gardes : noms risqués d'un programme, réglage « Accords », plancher, rôles.
     'wama/common/external_sources.py', 'wama/assistant/params.py', 'wama/settings.py',
     'wama/common/manifests/codegen/source_safety.py', 'wama/common/services/development_models.py',
@@ -100,6 +107,8 @@ DEEP = (
     'wama/common/management/commands/check_identifier_language.py',
     'wama/common/tests/tests_install_route.py', 'wama/common/tests/tests_media_tests_hygiene.py',
     'wama/common/tests/tests_hf_cache_routing.py', 'wama/common/tests/tests_identifier_language.py',
+    'wama/common/tests/tests_claude_subscription.py', 'wama/common/tests/tests_tool_access.py',
+    'wama/common/tests/tests_tool_api_coverage.py',
     # Le harnais des agents (skills compris), les hooks de git, les correctifs de venv, la doctrine.
     '.claude/**', 'scripts/git-hooks/**', 'scripts/git-hooks-read-only/**', 'patches/**', 'AGENTS.md', 'CLAUDE.md',
 )
@@ -117,11 +126,16 @@ GUARD_NAMES = ('approved', 'approval_reasons', 'code_risks', 'approvals_mode', '
                'privacy_gate', 'cloud_refusal', 'subscription_allowed', 'login_required',
                # Septième relecture à neuf (2026-12-26) : ce qui EFFACE n'était pas nommé.
                'unlink', 'os.remove', 'rmdir', 'delete',
+               # Huitième : ce qui FERME une vue ou une card n'était pas nommé.
+               'admin_only', 'require_POST', 'is_staff', 'is_superuser', 'card_readable', 'user=request.user',
                'GENERATED', 'ROUTE', 'DEEP', 'WRITABLE', 'GUARD_NAMES')
 
 #: Noms qui, précédés d'un point, sont la méthode d'un OBJET et non la fonction intégrée :
 #: `model.eval()` (torch) n'exécute aucun texte (septième relecture à neuf).
 METHOD_LOOKALIKES = frozenset({'eval', 'exec'})
+
+#: Gestes ordinaires d'une page, pas des gardes du serveur (`formData.delete(…)`, `confirm(…)`).
+JS_ORDINARY = frozenset({'delete', 'confirm'})
 
 #: Un label de test que WAMA sait lancer — le motif de l'opération `tests` (`common/operations.py`),
 #: recopié parce que ce module se charge SEUL ; `tests_dev_ai_task_role` exige qu'ils restent égaux.
@@ -211,9 +225,11 @@ def refusal(path: str, root: Path | None = None) -> str:
 
 
 def is_test_file(path: str) -> bool:
-    """Un fichier de tests de WAMA : `tests.py`, `tests_*.py`, ou rangé sous un dossier `tests/`."""
-    parts = path.replace('\\', '/').split('/')
-    return parts[-1].endswith('.py') and (parts[-1].startswith('tests') or 'tests' in parts[:-1])
+    """Un fichier de tests Python de WAMA — la règle de `common/sandbox.is_test_module`, recopiée parce
+    que ce module se charge SEUL ; `tests_dev_ai_task_role` exige qu'elles restent d'accord."""
+    *folders, name = path.replace('\\', '/').split('/')
+    return name.endswith('.py') and ('tests' in folders or name == 'tests.py'
+                                     or name.startswith(('tests_', 'test_')))
 
 
 def _module_of(path: str) -> str:
@@ -221,36 +237,83 @@ def _module_of(path: str) -> str:
     return path.replace('\\', '/')[:-len('.py')].replace('/', '.')
 
 
-def _label_exists(label: str, root: Path) -> bool:
-    """Le label désigne-t-il un paquet, un module, ou une classe ou une méthode d'un MODULE de l'arbre ?
-    Un nom sous un PAQUET qui n'en est pas un module n'existe pas : `wama/__init__.py` ferait passer
-    `wama.n_importe_quoi`."""
+def _label_exists(label: str, root: Path, changes: dict) -> bool:
+    """Le label désigne-t-il un paquet, un module, ou une classe ou une méthode d'un MODULE — tel que la
+    proposition le laisse ? Un nom sous un PAQUET qui n'en est pas un module n'existe pas
+    (`wama/__init__.py` ferait passer `wama.n_importe_quoi`), ni un nom que le module n'écrit nulle part."""
     parts = label.split('.')
     for end in range(len(parts), 0, -1):
         base = Path(root, *parts[:end])
-        if base.with_suffix('.py').is_file() or (end == len(parts) and (base / '__init__.py').is_file()):
+        rel = '/'.join(parts[:end]) + '.py'
+        if rel in changes or base.with_suffix('.py').is_file():
+            text = changes[rel][1] if rel in changes else base.with_suffix('.py').read_text(encoding='utf-8')
+            return all(re.search(rf'\b{re.escape(name)}\b', text) for name in parts[end:end + 1])
+        if end == len(parts) and (base / '__init__.py').is_file():
             return True
     return False
 
 
-def proof_problems(changes: dict, labels, root: Path) -> list:
+def _covers(label: str, other: str) -> bool:
+    """Lancer `label` lance-t-il `other`, ou une partie de `other` ?"""
+    return label == other or other.startswith(label + '.') or label.startswith(other + '.')
+
+
+def _same_code(before: str | None, after: str) -> bool:
+    """Les deux textes portent-ils le même code — un commentaire ajouté à un test ne prouve rien."""
+    try:
+        return before is not None and ast.dump(ast.parse(before)) == ast.dump(ast.parse(after))
+    except (SyntaxError, ValueError):
+        return False
+
+
+#: Un rouge plus ancien ne reproduit plus rien : le code a pu bouger.
+RED_WITHIN_S = 24 * 3600
+
+
+def red_labels(jobs: Path, now: float) -> set:
+    """Les labels que l'opération `tests` de WAMA a vus ROUGES depuis `RED_WITHIN_S` — la preuve qu'un
+    défaut est reproduit par un test existant. Lu des fiches de tâche (`dev_tools.start_job` : la fiche,
+    le code de retour, le journal). Un lancement qui n'a pas joué ses tests (base prise, import
+    cassé avant eux) n'est pas un rouge : le bilan de Django doit le dire. Le DERNIER verdict compte."""
+    last = {}
+    for card in sorted(Path(jobs).glob('*.json')):
+        code = card.with_suffix('.rc')
+        try:
+            if now - code.stat().st_mtime > RED_WITHIN_S:
+                continue
+            state = json.loads(card.read_text(encoding='utf-8'))
+            if state.get('tool') != 'operation:tests':
+                continue
+            text = card.with_suffix('.log').read_text(encoding='utf-8', errors='replace')
+        except (OSError, ValueError):
+            continue
+        red = code.read_text(encoding='utf-8').strip() != '0' and re.search(r'^FAILED \(', text, re.M)
+        for word in state.get('command') or []:
+            if re.match(TEST_LABEL, str(word)):
+                last[str(word)] = bool(red)
+    return {label for label, red in last.items() if red}
+
+
+def proof_problems(changes: dict, labels, root: Path, red=()) -> list:
     """Ce qui manque pour que la proposition se PROUVE — `[]` quand rien ne manque. Une modification de
-    code vient avec un fichier de test modifié et les labels des tests à lancer, chacun couvrant les
-    fichiers de test modifiés ; un label se lance par l'opération `tests` (module, classe ou méthode)."""
+    code vient avec un test qui change dans la même proposition, ou avec un test existant vu ROUGE
+    (`red` : `red_labels`), et les labels des tests à lancer, couvrant les fichiers de test modifiés ; un
+    label se lance par l'opération `tests` (module, classe ou méthode)."""
     labels = [str(label).strip() for label in (labels or []) if str(label).strip()]
     problems = [f"test {label!r} : ce n'est pas un module ni une classe de tests que WAMA sait lancer"
-                for label in labels if not re.match(TEST_LABEL, label) or not _label_exists(label, root)]
+                for label in labels if not re.match(TEST_LABEL, label) or not _label_exists(label, root, changes)]
     code = [p for p in changes if p.endswith(CODE_SUFFIXES) and not is_test_file(p)]
     tests = [p for p in changes if is_test_file(p)]
-    if code and not tests:
-        problems.append("une modification de code sans test : étendre (ou ajouter) le test qui la tient, "
-                        f"dans un fichier de tests montré ({', '.join(code)})")
+    proving = [p for p in tests if not _same_code(*changes[p])]
+    if code and not proving and not any(_covers(label, seen) for label in labels for seen in red):
+        problems.append("une modification de code sans test : étendre ou ajouter le test qui la tient, dans "
+                        "un fichier de tests montré — ou nommer un test existant que WAMA a vu rouge "
+                        f"(opération `tests`) depuis 24 h ({', '.join(code)})")
     if (code or tests) and not labels:
         problems.append("aucun test à lancer : nommer dans `tests` le module ou la classe qui la prouve")
     for path in tests:
         module = _module_of(path)
-        if labels and not any(module == label or module.startswith(label + '.')
-                              or label.startswith(module + '.') for label in labels):
+        if labels and not any(_covers(label, module) for label in labels):
             problems.append(f"{path} est modifié mais aucun test nommé ne le lance")
     return problems
 
@@ -341,14 +404,17 @@ def guard_notes(changes: dict, root: Path | None = None) -> list:
     `-- confirm…` y passait pour un en-tête, sixième relecture)."""
     found, named = [], []
     for path, (before, after) in changes.items():
+        before = before or ''            # un fichier de tests que la proposition crée
         derived = guard_names_of(path, before, root) | guard_names_of(path, after, root)
         pattern = _names_regex([*GUARD_NAMES, *derived])
+        ordinary = JS_ORDINARY if path.endswith('.js') else frozenset()
         # Les deux lignes d'en-tête du diff d'UN fichier se sautent par leur RANG, jamais par leur forme.
         changed = [line[1:] for line in list(difflib.unified_diff(before.splitlines(), after.splitlines(),
                                                                   lineterm='', n=0))[2:]
                    if line[:1] in '+-']
         for line in changed:
-            named += _named(pattern, line) + _named(_NAMES, _SPACED.sub(r'\1', line))
+            named += [name for name in _named(pattern, line) + _named(_NAMES, _SPACED.sub(r'\1', line))
+                      if name not in ordinary]
         if path.lower().endswith('.md') and _front_matter(before) != _front_matter(after):
             found.append(f"l'en-tête de {path} change (il configure le harnais : outils, hooks)")
     found += [f"une ligne changée nomme {name}" for name in dict.fromkeys(named)]

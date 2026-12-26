@@ -148,17 +148,21 @@ def outputs_dir() -> Path:
 
 #: Longueur maximale d'une valeur passée en option de ligne de commande à un rôle.
 MAX_VALUE_CHARS = 500
+#: La tâche en clair du rôle `task` : une cause, un changement et son test ne tiennent pas en 500
+#: caractères. Essai du 2026-12-26 : trois refus de suite, et l'assistant, à force de raccourcir, a
+#: perdu `write=true` au quatrième appel — il annonçait un correctif, le rôle n'a fait que lire.
+MAX_TASK_CHARS = 4000
 
 
-def _clean(value, name: str) -> str:
+def _clean(value, name: str, most: int = MAX_VALUE_CHARS) -> str:
     # Le refus dit POURQUOI (2026-10-12, fil Discord #43) : « valeur refusée : 'Permettre à
     # l'API assistant de lire le contenu texte des sor' » ne disait ni la longueur ni la règle,
     # et le modèle a dû deviner en raccourcissant au hasard.
     text = str(value)
     if not text:
         reason = "valeur vide"
-    elif len(text) > MAX_VALUE_CHARS:
-        reason = f"{len(text)} caractères, {MAX_VALUE_CHARS} au plus"
+    elif len(text) > most:
+        reason = f"{len(text)} caractères, {most} au plus"
     elif _UNSAFE_CHARS.search(text):
         reason = "saut de ligne ou caractère de contrôle — une seule ligne"
     elif text.startswith('-'):
@@ -204,6 +208,10 @@ def role_command(role: str, args=None, provider: str = '', model: str = '') -> l
                 raise DevToolError(f"« {name} » : un nombre entier attendu, pas {value!r}") from None
             if value < 0:
                 raise DevToolError(f"« {name} » : {value} — un nombre positif (0 = aucune limite)")
+        if (role, name) == ('task', 'task'):
+            # Une prose : ses retours à la ligne deviennent des espaces, au lieu d'un refus.
+            argv += [option, _clean(' '.join(str(value).split()), name, MAX_TASK_CHARS)]
+            continue
         argv += [option, _clean(value, name)]
     if provider:
         argv += ['--provider', _clean(provider, 'provider')]
@@ -297,12 +305,14 @@ JOB_STARTED_NOTICE = ("Tâche lancée en ARRIÈRE-PLAN. Ne la suis pas dans ce t
                       "demande où elle en est.")
 
 
-def start_job(user, tool: str, argv: list, env: dict = None, shown: list = None) -> dict:
+def start_job(user, tool: str, argv: list, env: dict = None, shown: list = None,
+              proves: str = '') -> dict:
     """Lance `argv` détaché ; le journal et le code de retour sont écrits à côté de la fiche.
 
     `env` : l'environnement du process (sinon celui du serveur) — un SECRET y passe (jeton
     personnel de Claude Code), jamais dans `argv`, qui est écrit dans la fiche et le script.
-    `shown` : la commande telle que la fiche la montre (par défaut `argv` sans l'exécutable)."""
+    `shown` : la commande telle que la fiche la montre (par défaut `argv` sans l'exécutable).
+    `proves` : la proposition APPLIQUÉE que cette tâche vérifie — sa fin le dit (`_proof_line`)."""
     job_id = datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S-') + uuid.uuid4().hex[:6]
     directory = jobs_dir()
     log, rc = directory / f'{job_id}.log', directory / f'{job_id}.rc'
@@ -312,7 +322,8 @@ def start_job(user, tool: str, argv: list, env: dict = None, shown: list = None)
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     meta = {'id': job_id, 'tool': tool, 'command': shown if shown is not None else argv[1:],
             'user': getattr(user, 'username', ''), 'pid': proc.pid,
-            'started_at': datetime.now(timezone.utc).isoformat(timespec='seconds')}
+            'started_at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+            **({'proves': proves} if proves else {})}
     (directory / f'{job_id}.json').write_text(json.dumps(meta, ensure_ascii=False, indent=1),
                                               encoding='utf-8')
     return {'job_id': job_id, 'status': 'running', 'tool': tool, 'next_step': JOB_STARTED_NOTICE}
@@ -356,6 +367,8 @@ def job_state(job_id: str, with_log: bool = True) -> dict:
         text = log_path.read_text(encoding='utf-8', errors='replace')
         state['log_tail'] = text[-LOG_TAIL_CHARS:]
         state['outputs'] = sorted(set(_OUTPUT_LINE.findall(text)))
+        if state.get('tool') == 'operation:tests' and state['status'] == 'failed':
+            state['failures'] = failed_tests(text)
         if str(state.get('tool', '')).startswith(CLAUDE_CODE_TOOL) and state['status'] != 'running':
             # Le journal d'une tâche Claude Code EST sa réponse JSON : on la lit comme l'appel
             # synchrone (`claude_code.read_output`), pas comme une fin de journal brute.
@@ -413,6 +426,41 @@ def _write_note(state: dict) -> str:
     return ''
 
 
+def _proof_line(state: dict) -> str:
+    """Le verdict des tests lancés après une application, avec le geste qui le suit — la fin annoncée ne
+    nommait ni la proposition ni son annulation (huitième relecture à neuf, 2026-12-26)."""
+    if not state.get('proves'):
+        return ''
+    name = state['proves']
+    if state.get('status') == 'done':
+        return f"Les tests de la modification appliquée ({name}) sont VERTS ; rien n'est commité."
+    verdict = 'ROUGES' if state.get('status') == 'failed' else 'INTERROMPUS, sans verdict'
+    return (f"Les tests de la modification appliquée ({name}) sont {verdict} : le code modifié est en place. "
+            f"L'annuler : dev_undo_task, output={name} ; sinon les relancer ou proposer une correction.")
+
+
+#: Un test rouge, son traceback, et ce qui le ferme (le trait du test suivant ou du bilan).
+_RED_TEST = re.compile(r'^(?:ERROR|FAIL): \S+ \(([\w.]+)\).*?\n-{70}\n(.*?)(?=^={70}$|^-{70}$|\Z)', re.M | re.S)
+_RED_CAUSE = re.compile(r'^[\w.]*(?:Error|Exception|Violation|Exit|Interrupt)\b.*', re.M)
+_RED_LINE = re.compile(r'File "(?:[^"]*/)?((?:wama|wama_lab|wama_data)/[^"]+)", line (\d+)')
+#: Au plus : une suite entière au rouge a une cause, pas cent.
+MAX_RED_TESTS = 8
+
+
+def failed_tests(log: str) -> list:
+    """Les tests ROUGES d'un journal, chacun avec sa ligne et son erreur — « <test> — <fichier:ligne> :
+    <erreur> ». Essai du 2026-12-26 : l'annonce ne donnait que le bilan (« errors=1 »), et l'assistant a
+    DÉDUIT une erreur qui n'était pas celle du journal."""
+    found = []
+    for label, body in _RED_TEST.findall(_ANSI.sub('', log)):
+        causes, places = _RED_CAUSE.findall(body), _RED_LINE.findall(body)
+        cause = causes[-1] if causes else (body.strip().splitlines() or ['cause non lue'])[-1]
+        place = f"{places[-1][0]}:{places[-1][1]} : " if places else ''
+        found.append(f"{label} — {place}{cause.strip()[:300]}")
+    more = len(found) - MAX_RED_TESTS
+    return found[:MAX_RED_TESTS] + ([f"… et {more} autre(s)"] if more > 0 else [])
+
+
 def _job_summary(state: dict) -> str:
     """Le corps de la notification : la réponse (Claude Code), les propositions écrites (rôles),
     sinon la fin du journal — de quoi décider sans rouvrir la tâche."""
@@ -421,7 +469,8 @@ def _job_summary(state: dict) -> str:
         # La note EN TÊTE : c'est la fin du rapport que la coupure emporte.
         return (f"{note}\n\n" if note else '') + cut_with_notice(
             state['response'], SUMMARY_CHARS, state.get('id', ''))
-    lines = []
+    lines = [proof] if (proof := _proof_line(state)) else []
+    lines += state.get('failures') or []
     if state.get('outputs'):
         lines.append("Propositions écrites (en attente de validation) : "
                      + ', '.join(state['outputs']))
@@ -519,16 +568,25 @@ def notify_finished_jobs() -> int:
         try:
             meta = json.loads(meta_path.read_text(encoding='utf-8'))
             rc_path = meta_path.with_suffix('.rc')
-            if meta.get('notified') or not rc_path.exists():
+            if meta.get('notified'):
                 continue
+            if not rc_path.exists():
+                # Une tâche INTERROMPUE (machine ou serveur arrêtés) finit sans code de retour : elle ne
+                # s'annonçait jamais (2026-12-26). Le code se relit après l'état : une fin entre les deux
+                # n'est pas une interruption.
+                if job_state(meta['id'], with_log=False)['status'] != 'interrupted' or rc_path.exists():
+                    continue
+                ended = meta_path.stat().st_mtime
+            else:
+                ended = rc_path.stat().st_mtime
             meta['notified'] = True
-            if time.time() - rc_path.stat().st_mtime <= NOTIFY_MAX_AGE_S:
+            if time.time() - ended <= NOTIFY_MAX_AGE_S:
                 user = get_user_model().objects.filter(username=meta.get('user', '')).first()
                 if user is not None:
                     state = job_state(meta['id'])
                     success = state['status'] == 'done'
                     title = (f"Tâche de développement « {meta.get('tool', '')} » "
-                             f"{'terminée' if success else 'en échec'}")
+                             f"{'terminée' if success else 'interrompue' if state['status'] == 'interrupted' else 'en échec'}")
                     created += notify_in_app([user], 'job_done' if success else 'job_failed',
                                              title, body=_job_summary(state),
                                              url=job_open_url(state.get('outputs')),
@@ -580,15 +638,15 @@ def dev_run_role(user, role: str, args: dict = None, provider: str = '', model: 
     réduite, une requête plus courte pour un fournisseur distant qui coupe les longues), task (tâche de
     DÉVELOPPEMENT par wama-dev-ai : task = la tâche en clair, files = chemins du dépôt séparés par
     des virgules, `chemin:début-fin` pour une tranche, 8 au plus ; sans write, réponse citée
-    ligne par ligne ; write=true, édits PROPOSÉS et contrôlés — avec le fichier de tests montré et
-    les tests à lancer —, appliqués après l'explication et l'accord de l'utilisateur par decide_pending — kind role_proposal, id = le fichier de la sortie —, jamais
+    ligne par ligne ; write=true, édits PROPOSÉS et contrôlés — avec le fichier de tests montré (ou à
+    créer) et les tests à lancer —, appliqués après l'explication et l'accord de l'utilisateur par decide_pending — kind role_proposal, id = le fichier de la sortie —, jamais
     par toi seul), app (BROUILLON du manifeste d'une app NOUVELLE : key =
     underscore_case libre, need = ce qu'elle fait, like = app existante la plus proche, requires =
     briques déjà produites `library:<clé>,model:<clé>` ; sa sortie *.manifest.json fait naître
     l'app par dev_sandbox create manifest=…), repo_app (la CHAÎNE entière en une tâche : repo =
     owner/name, key, need, like — librarian, brouillon app, naissance au bac à sable et
     rechargement ; no_sandbox = s'arrêter au brouillon). Valeurs d'une ligne,
-    500 caractères au plus. Intégrer un modèle INSTALLÉ : model d'abord (manifeste : moteur,
+    500 caractères au plus (4 000 pour la tâche du rôle task). Intégrer un modèle INSTALLÉ : model d'abord (manifeste : moteur,
     composants), validation au model manager, PUIS backend (il exige le moteur déclaré).
     Modèle : laisser vide = tirage du niveau développement pour ton compte (local, ou souverain
     selon ton profil). provider borne ce tirage à un fournisseur (ollama = local, charge le GPU ;
@@ -617,11 +675,17 @@ def dev_run_role(user, role: str, args: dict = None, provider: str = '', model: 
     # Le COMPTE suit le rôle dans son process : sa clé et sa garde cloud servent l'appel.
     from wama.common.services.development_models import ROLE_USER_ENV
     env = {**os.environ, ROLE_USER_ENV: str(user.pk)}
-    job = start_job(user, f'role:{role}',
-                    role_command(role, args, chosen['provider'], chosen['model']), env=env)
+    argv = role_command(role, args, chosen['provider'], chosen['model'])
+    job = start_job(user, f'role:{role}', argv, env=env)
     if target:
         _record_participation(user, target)
     job['model'] = chosen['key']
+    if role == 'task':
+        # Le mode se DIT au lancement : une tâche de correction partie sans `write` ne rend qu'une
+        # réponse, et l'utilisateur attendait un changement (essai du 2026-12-26).
+        job['mode'] = ("écriture : des changements PROPOSÉS" if '--write' in argv else
+                       "LECTURE SEULE : une réponse citée, aucun changement proposé — pour une "
+                       "correction, relancer avec write=true")
     if resolved:
         job['catalog'] = resolved['key']
         if resolved.get('note'):
@@ -666,14 +730,19 @@ def task_output_plan(data: dict) -> dict:
     zones = sorted({ZONE_WORDS[rules.rule_for(path, base_dir())] for path in paths})
     notes = [str(note) for note in data.get('guard_notes') or []]
     tests = [str(label) for label in proposal.get('tests') or [] if str(label).strip()]
+    twin = ZONE_WORDS['sandbox'] in zones
     return {'applicable': True, 'reason': '', 'app': '', 'title': title,
-            'summary': ((f"applique {len(edits)} modification(s) proposée(s) à "
-                         f"{', '.join(paths) or 'ses fichiers'}" if edits or paths
-                         else 'applique les modifications proposées')
+            # Les gardes touchées EN TÊTE : une surface qui coupe un texte coupe sa fin.
+            'summary': ((f"⚠ à lire avant de dire oui : {'; '.join(notes)} ; " if notes else '')
+                        + (f"applique {len(edits)} modification(s) proposée(s) à "
+                           f"{', '.join(paths) or 'ses fichiers'}" if edits or paths
+                           else 'applique les modifications proposées')
                         + (f" ({', '.join(zones)})" if zones else '')
                         + (f" — {proposal['summary']}" if proposal.get('summary') else '')
-                        + (f" ; ⚠ à lire avant de dire oui : {'; '.join(notes)}" if notes else '')
-                        + (f" ; tests lancés ensuite : {', '.join(tests)}" if tests else '')
+                        + (f" ; tests lancés ensuite : {', '.join(tests)}" if tests else
+                           " ; ⚠ aucun test nommé : rien ne vérifiera cette modification")
+                        + (" ; perdue si la jumelle est régénérée (un défaut du code GÉNÉRÉ se corrige au "
+                           "générateur)" if twin else '')
                         + " ; contrôles refaits sur le fichier du moment, annulable tant qu'il n'a pas "
                           "bougé (dev_undo_task), rien n'est commité")}
 
@@ -689,6 +758,12 @@ def _run_task_command(flag: str, out_file: Path):
     return subprocess.run([sys.executable, str(base_dir() / 'wama-dev-ai' / 'run_task.py'),
                            flag, str(out_file)], cwd=str(base_dir()), capture_output=True,
                           text=True, timeout=TASK_APPLY_TIMEOUT_S)
+
+
+#: Ce qui reste possible quand la commande meurt en route : le texte d'avant est écrit AVANT la première
+#: écriture (`run_task._write_undo`), l'annulation l'accepte.
+INTERRUPTED_ADVICE = ("une partie des fichiers a pu être écrite — dev_undo_task rend leur texte d'avant, ou "
+                      "relire leur `git diff` ; la proposition est close, relancer le rôle pour en refaire une")
 
 
 def _said(run) -> str:
@@ -759,9 +834,8 @@ def _decide_task_output(user, out_file: Path, accept: bool) -> dict:
         # la commande ; on relit le `git diff` et on relance le rôle.
         data.update(status='APPLY_INTERRUPTED', interrupted_for=who)
         _save_output(out_file, data)
-        return {'done': False, 'reason': (f"application interrompue après {TASK_APPLY_TIMEOUT_S} s : une "
-                                          "partie des fichiers a pu être écrite — relire leur `git diff` ; "
-                                          "la proposition est close, relancer le rôle pour en refaire une")}
+        return {'done': False,
+                'reason': f"application interrompue après {TASK_APPLY_TIMEOUT_S} s : {INTERRUPTED_ADVICE}"}
     said = _said(run)
     data = json.loads(out_file.read_text(encoding='utf-8'))
     if run.returncode != 0:
@@ -769,27 +843,37 @@ def _decide_task_output(user, out_file: Path, accept: bool) -> dict:
             # Les écritures avaient commencé (`run_task.apply_output`) : close, comme après le délai.
             data.update(status='APPLY_INTERRUPTED', interrupted_for=who)
             _save_output(out_file, data)
-            said = (said + '\n' if said else '') + ("application interrompue en route : une partie des fichiers "
-                                                    "a pu être écrite — relire leur `git diff` ; la proposition "
-                                                    "est close, relancer le rôle pour en refaire une")
+            said = (said + '\n' if said else '') + f"application interrompue en route : {INTERRUPTED_ADVICE}"
         return {'done': False, 'reason': said or (run.stderr or 'échec sans message')[-1500:]}
-    verification = _verify_applied(user, data)
+    verification = _verify_applied(user, data, out_file.name)
     data.update(applied_by=who, **({'verification': verification} if verification else {}))
     _save_output(out_file, data)
     written = [line.split(':', 1)[1].strip() for line in said.splitlines()
                if line.startswith('[task] écrit :')]
     return {'done': True, 'written': written, 'verification': verification,
-            'note': ("rien n'est commité. Les tests nommés tournent en tâche de fond (leur fin est annoncée) : "
-                     "rouges, annuler (dev_undo_task) ou proposer une correction ; verts, le service qui sert "
-                     "ce code se relance (control_service) avant qu'un développeur ne commite")}
+            'note': _applied_note(verification)}
 
 
-def _verify_applied(user, data: dict) -> dict:
+def _applied_note(verification: dict) -> str:
+    """Ce que lit celui qui vient d'appliquer : si les tests sont PARTIS, partis en échec, ou absents —
+    une seule phrase les disait toujours en cours (huitième relecture à neuf, 2026-12-26)."""
+    if verification.get('job_id'):
+        return ("rien n'est commité. Les tests nommés tournent en tâche de fond (leur fin est annoncée) : "
+                "rouges, annuler (dev_undo_task) ou proposer une correction ; verts, le service qui sert "
+                "ce code se relance (control_service) avant qu'un développeur ne commite")
+    if verification.get('error'):
+        return (f"rien n'est commité, et RIEN N'EST VÉRIFIÉ : {verification['error']}. Les lancer "
+                "(dev_run_operation, operation=tests), ou annuler (dev_undo_task)")
+    return ("rien n'est commité. Aucun test n'accompagne cette modification : la vérifier à l'usage, ou "
+            "l'annuler (dev_undo_task)")
+
+
+def _verify_applied(user, data: dict, name: str = '') -> dict:
     """Lance les tests que la proposition nomme, par le lanceur de WAMA, en tâche de fond — l'écriture
     PROUVÉE (décision de Fabien du 2026-12-26 : « ajouter systématiquement les tests nécessaires à
     s'assurer que rien ne casse »). Le lanceur joue d'abord les contrôles système de Django : une jumelle
     qui ne se charge plus s'y voit avant toute relance de service. Les labels suivent le motif de
-    l'opération `tests` (`common/operations.py`), qui les lance un par un ; `{job_id, labels}`, `{}` sans
+    l'opération `tests` (`common/operations.py`), dont la commande est reprise ; `{job_id, labels}`, `{}` sans
     test nommé (une modification qui n'est pas du code), `{error}`."""
     from wama.common.operations import OPERATIONS
     from wama.common.services.dev_inspect import OPERATION_TOOL
@@ -801,7 +885,9 @@ def _verify_applied(user, data: dict) -> dict:
         return {}
     try:
         started = start_job(user, OPERATION_TOOL + 'tests',
-                            [sys.executable, str(base_dir() / 'manage.py'), 'test', *labels, '--keepdb'])
+                            [sys.executable, str(base_dir() / 'manage.py'),
+                             *(word for part in OPERATIONS['tests']['argv']
+                               for word in (labels if part == '{argument}' else [part]))], proves=name)
     except (DevToolError, OSError) as e:
         return {'error': f"tests non lancés : {e}", 'labels': labels}
     return {'job_id': started['job_id'], 'labels': labels}
@@ -809,7 +895,7 @@ def _verify_applied(user, data: dict) -> dict:
 
 @tool_effect(WRITE)
 def dev_undo_task(user, output: str, confirm: bool = False) -> dict:
-    """ANNULE une proposition du rôle `task` déjà APPLIQUÉE : rend à chaque fichier le texte d'avant, si aucun n'a bougé depuis l'application (sinon rien n'est rendu, et la raison le dit). ADMIN. À proposer quand les tests lancés après l'application sont rouges, ou que l'utilisateur le demande.
+    """ANNULE une proposition du rôle `task` déjà APPLIQUÉE, ou dont l'application a été interrompue : rend à chaque fichier le texte d'avant, si aucun n'a bougé depuis l'application (sinon rien n'est rendu, et la raison le dit). ADMIN. À proposer quand les tests lancés après l'application sont rouges, ou que l'utilisateur le demande.
 
     output : le nom du fichier de la proposition (wama-dev-ai/outputs/task_….json).
     confirm : l'accord EXPLICITE de l'utilisateur, que WAMA recueille — appeler sans.
@@ -827,14 +913,23 @@ def dev_undo_task(user, output: str, confirm: bool = False) -> dict:
         # Le refus COMMUN d'un geste à confirmer (`tool_api._unconfirmed`), jamais une variante.
         from wama.tool_api import _unconfirmed
         return _unconfirmed("Annuler une modification du code de WAMA", output=out_file.name)
+    from django.core.cache import cache
+    lock = f'wama:task_decision:{out_file.name}'             # le verrou de `decide_task_output`
+    if not cache.add(lock, 1, TASK_APPLY_TIMEOUT_S + 30):
+        return {'done': False, 'reason': "une décision sur cette proposition est déjà en cours"}
     try:
         run = _run_task_command('--undo', out_file)
+        said = _said(run)
+        if run.returncode != 0:
+            return {'done': False, 'reason': said or (run.stderr or 'échec sans message')[-1500:]}
+        data = json.loads(out_file.read_text(encoding='utf-8'))
+        data['undone_by'] = getattr(user, 'username', '') or None
+        _save_output(out_file, data)
     except subprocess.TimeoutExpired:
-        raise DevToolError(f"annulation interrompue après {TASK_APPLY_TIMEOUT_S} s : relire le `git diff` "
-                           "des fichiers de la proposition")
-    said = _said(run)
-    if run.returncode != 0:
-        return {'done': False, 'reason': said or (run.stderr or 'échec sans message')[-1500:]}
+        raise DevToolError(f"annulation interrompue après {TASK_APPLY_TIMEOUT_S} s : la relancer (elle "
+                           "reprend où elle s'est arrêtée), ou relire le `git diff` des fichiers")
+    finally:
+        cache.delete(lock)
     return {'done': True, 'restored': [line.split(':', 1)[1].strip() for line in said.splitlines()
                                        if line.startswith('[task] rendu :')],
             'note': "le service qui sert ce code se relance (control_service) pour servir le texte d'avant"}
@@ -975,7 +1070,7 @@ def running_write_job():
 @tool_effect(WRITE)
 def dev_claude_code(user, task: str, write: bool = False, model: str = '',
                     confirm: bool = False) -> dict:
-    """Confie une tâche de développement à Claude Code (abonnement du demandeur) en TÂCHE DE FOND : audit, explication, ou modification du dépôt avec write=true. Réponds aussitôt à l'utilisateur ; la réponse de Claude Code arrive dans le fil à la fin. Devant une PANNE, diagnostique d'abord toi-même quand tu as les outils d'inspection (dev_read_log sans chemin puis le journal récent, dev_search_code sur le message d'erreur, dev_read_code, dev_db_query) et confie ICI la correction en disant ce que tu as trouvé — fichier, ligne, message du journal. Une MODIFICATION (write=true) demande l'accord explicite de l'utilisateur (confirm=true ensuite), et une seule tourne à la fois.
+    """Confie une tâche de développement à Claude Code (abonnement du demandeur) en TÂCHE DE FOND : audit, explication, ou modification du dépôt avec write=true. Réponds aussitôt à l'utilisateur ; la réponse de Claude Code arrive dans le fil à la fin. Devant une PANNE, un administrateur la corrige SANS Claude Code : diagnostic par les outils d'inspection (dev_read_log, dev_search_code, dev_read_code, dev_db_query), puis dev_run_role role=task write=true. N'appelle cet outil en écriture que si l'utilisateur demande Claude Code, ou si la correction est refusée au rôle `task` (dev profond) et qu'il le veut — en disant ce que tu as trouvé : fichier, ligne, message du journal. Une MODIFICATION (write=true) demande l'accord explicite de l'utilisateur (confirm=true ensuite), et une seule tourne à la fois.
 
     task : la tâche en clair. write : autoriser la modification du dépôt (sinon lecture seule).
     model : un modèle déclaré de l'abonnement (opus, sonnet…) — vide = choix du CLI.
