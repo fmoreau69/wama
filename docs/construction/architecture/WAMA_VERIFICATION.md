@@ -2667,4 +2667,7 @@ de finir passe après eux (relecture à neuf du même jour : le plan comptait la
 pouvait faire reporter tous les autres).
 ⚠ Laissé tel quel : une relance ordinaire (`start_wama_prod.sh`) n'interrompt pas la campagne, le worker la finit sur le code
 d'avant pendant que le reste de WAMA redémarre ; un geste joué à ce moment peut sortir rouge, et compte comme joué.
+⚠ Laissés aussi (seconde relecture à neuf, 2026-12-26) : une campagne arrêtée par une EXCEPTION ne repart pas (sa tâche est en
+échec, pas coupée) ; si la marque de la nuit est posée et que l'envoi de la tâche échoue juste après, la nuit est tenue pour
+jouée ; l'écriture du rapport d'un seul geste (`write_report`) n'a pas de garde à elle.
 ⏳ À vérifier sur le premier rapport d'une vraie nuit (`planned.waited`, `planned.held`, `unfinished`).
