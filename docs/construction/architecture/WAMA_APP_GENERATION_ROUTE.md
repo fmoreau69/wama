@@ -13375,9 +13375,11 @@ les copies, ni le RAG, ni les fichiers qui en sont issus, ni rien d'un dossier c
 4. **`repoint` ne suit pas le RAG** — ✅ par la filiation le 2026-12-26 (marche ②, ci-dessous) pour un
    fichier versé au RAG après la marche ① ; un document d'avant (aucun lien) lit toujours son adresse de
    dépôt. Constat d'origine (aucune occurrence de `RagDocument` dans `file_references.py`) :
-   renommer, déplacer, ranger en médiathèque marque un document « source disparue » à tort ; ni
-   `ElementInput.edits['file']` (`port_fields.py:745` : la coupe et les masques d'une card tombent en
-   silence — lu, non éprouvé) ; ni les copies de lecture.
+   renommer, déplacer, ranger en médiathèque marque un document « source disparue » à tort. Ni
+   `ElementInput.edits['file']` (la coupe et les masques d'une card tombaient en silence), ni les copies
+   de lecture — ✅ les deux le 2026-12-26 (marche ②, « Restes soldés »). Éprouvé alors, et plus grave que
+   noté : le « défaire » suivant RETIRAIT de l'historique les gestes posés sous l'ancien nom
+   (`media_marks._adopt`), et une version gardée perdait ses entrées.
 5. **⧉ ne garde aucune parenté** (V2) ; une copie d'une piste garde le `derived_from` de l'original
    (`composer/views.py:220`, relevé, non éprouvé) ; une copie d'une card REÇUE garde un `derived_from`
    vers la card d'un autre compte (`queue_duplication._make_own`).
@@ -13464,10 +13466,26 @@ sont PAS recopiées en liens, la vue les lit là où elles sont (le lecteur d'ab
   (la source de la copie qu'une card porte, la card d'où un asset est rangé, celle qui a libéré le
   fichier) et « En sont issus » (cards dont l'entrée en a été copiée, assets, documents du RAG) ; les
   éléments d'autres comptes sont comptés, jamais nommés ; l'outil `inspect_user_file` la reçoit par la
-  même vue. Geste navigateur : `ui_smoke_menus` (fichier libéré, « Vient de ») — **écrit, pas joué** ;
-- ⏳ restent de la marche : l'asset COPIÉ d'un dossier connecté (aucune adresse `mounts/<id>/…` n'arrive
-  jusqu'au geste d'ajout en tâche de fond), les copies de lecture (`video_compat.derived_rel`),
-  `ElementInput.edits['file']` que `repoint` ne suit pas (point 4, sans rapport avec la filiation).
+  même vue. Geste navigateur « Vient de » (fichier libéré, `common.released_files`) : ✅ joué le
+  2026-12-26 à 08:26, vert ; le scénario entier reste rouge pour deux raisons antérieures (l'onglet
+  « Inutilisés », `MEDIA_STORAGE_TIERING` D39, et des 404 à la console).
+- ✅ **Restes soldés le 2026-12-26** :
+  - l'asset COPIÉ d'un dossier connecté dit son origine (`library.add_connected`) : `mount_address` rend
+    l'adresse `mounts/<id>/…` depuis le chemin réel (ce paragraphe disait à tort qu'aucune adresse
+    n'arrivait jusqu'au geste), et la vue la montre par le NOM du dossier (« NAS › album/son.wav ») ; un
+    fichier CONVERTI au rangement (webm → wav) garde lui aussi son origine, trou trouvé en route ;
+  - ce que WAMA TIRE d'un média pour son aperçu (copie de lecture, onde, pistes automatiques, relevés) :
+    relation `preview` (migration `common/0084`, sans effet SQL), écrite par les deux écrivains du dossier
+    caché (`video_compat.note_derived`) ; `repoint` DÉPLACE ces fichiers avec leur média
+    (`move_derived`) au lieu de les laisser recalculer ; retirés ou balayés, leurs liens partent ; la vue
+    les dit en deux lignes au plus, ceux d'avant les liens compris (lus sur le disque) ;
+  - ce qui NOMME le fichier sans le porter le suit (`file_references._follow_names`) : l'emploi d'un port
+    (`ElementInput.edits`), les gestes de l'historique (`CardGesture`), les entrées d'une version gardée
+    (`ItemRevision.kept` : `inputs`, `facts`, `linked` — pas ses `runs`, qui se lisent par l'adresse
+    d'origine du résultat).
+  - Limites dites : un dossier connecté reconnecté reçoit un autre numéro, l'adresse d'origine d'avant ne
+    s'y résout plus (elle s'affiche telle quelle) ; un fichier renommé AVANT ce correctif garde ses gestes
+    sous l'ancien nom. Geste navigateur « Copie de lecture » : **écrit, pas joué** (serveur à relancer).
 
 ### §10.8 — LA SUPERVISION DES PROCESS ET DES ROUTES : un état des lieux, des échecs qui disent leur cause, un assistant qui en est prévenu (plan acté le 2026-12-09 ; 🔄 S1 et S2 amorcés le 2026-12-10, S3 à S5 ⏳ — état au 10.8.8)
 

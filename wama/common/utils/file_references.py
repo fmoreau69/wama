@@ -32,8 +32,10 @@ relance la refait.
 gestes (chaque vue le met à jour à côté). Le compter ferait dire « utilisé par une card » à tout
 fichier du temp.
 
-⚠ Ce module ne supprime ni ne déplace AUCUN fichier : il lit les liens et les réécrit. Le geste
-sur le disque reste à la vue qui le fait, qui appelle ceci dans la même transaction.
+⚠ Ce module ne supprime ni ne déplace AUCUN fichier de l'utilisateur : il lit les liens et les
+réécrit. Le geste sur le disque reste à la vue qui le fait, qui appelle ceci dans la même transaction.
+Seuls SUIVENT ici les fichiers cachés que WAMA a tirés du fichier déplacé (copie de lecture, onde,
+pistes, relevés : `video_compat.move_derived`, 2026-12-26).
 """
 from django.db import transaction
 
@@ -416,15 +418,59 @@ def usage(path, *, folder=False) -> dict:
     }
 
 
+def _renamed(value, old: str, folder: bool, moved):
+    """`value` (un JSON) où chaque chaîne qui EST le chemin `old` — ou, `folder`, un chemin sous lui —
+    est réécrite par `moved`. Pure."""
+    if isinstance(value, str):
+        return moved(value) if _designates(_normalized(value), {old}, folder) else value
+    if isinstance(value, dict):
+        return {key: _renamed(one, old, folder, moved) for key, one in value.items()}
+    if isinstance(value, list):
+        return [_renamed(one, old, folder, moved) for one in value]
+    return value
+
+
+#: Ce qu'une VERSION gardée (`ItemRevision.kept`) nomme par son chemin d'entrée. Pas ses `runs` ni ses
+#: `outputs` : ils se répondent par l'adresse d'ORIGINE du résultat (`revisions`, clé `source`).
+_KEPT_NAMING = ('inputs', 'facts', 'linked')
+
+
+def _follow_names(old: str, folder: bool, moved) -> tuple:
+    """Ce qui NOMME le fichier sans le porter suit aussi (2026-12-26) : la ligne d'EMPLOI d'un port
+    (`ElementInput.edits` — la coupe, les masques d'une card), les GESTES de l'historique
+    (`CardGesture.gesture`) et les entrées d'une VERSION gardée. Ils ne valent que pour le fichier qu'ils
+    nomment (`port_fields.port_edits`) : renommer l'entrée d'une card faisait taire sa coupe, et le
+    premier « défaire » retirait ses gestes de l'historique pour de bon (`media_marks._adopt`). Rend
+    `(gestes, versions)`."""
+    from wama.common.models import CardGesture, ElementInput, ItemRevision
+    gestures = versions = 0
+    for model, name in ((ElementInput, 'edits'), (CardGesture, 'gesture')):
+        rows = _tolerated(lambda: list(model.objects.filter(**_lookup(f'{name}__file', old, folder))
+                                       .values_list('pk', name)), default=[])
+        for pk, value in rows:
+            model.objects.filter(pk=pk).update(**{name: {**value, 'file': moved(value['file'])}})
+            gestures += 1
+    rows = _tolerated(lambda: list(ItemRevision.objects.filter(kept__icontains=old.rsplit('/', 1)[-1])
+                                   .values_list('pk', 'kept')), default=[])
+    for pk, kept in rows:
+        after = {key: _renamed(value, old, folder, moved) if key in _KEPT_NAMING else value
+                 for key, value in kept.items()} if isinstance(kept, dict) else kept
+        if after != kept:
+            ItemRevision.objects.filter(pk=pk).update(kept=after)
+            versions += 1
+    return gestures, versions
+
+
 def repoint(old_path, new_path, *, folder=False) -> dict:
     """Le fichier (ou le dossier) a bougé : chaque lien suit, directs, sources et lignes
     d'exécution.
 
     À appeler APRÈS le déplacement réussi sur le disque. Rend
-    `{'direct': n, 'sources': m, 'lines': k, 'versions': v, 'lineage': l}`.
+    `{'direct': n, 'sources': m, 'lines': k, 'versions': v, 'gestures': g, 'lineage': l, 'derived': d}`.
     """
     old, new = _normalized(old_path), _normalized(new_path)
-    counts = {'direct': 0, 'sources': 0, 'lines': 0, 'versions': 0, 'lineage': 0}
+    counts = {'direct': 0, 'sources': 0, 'lines': 0, 'versions': 0, 'gestures': 0, 'lineage': 0,
+              'derived': 0}
     if not old or not new or old == new:
         return counts
 
@@ -489,11 +535,15 @@ def repoint(old_path, new_path, *, folder=False) -> dict:
                 value[i] = _entry_moved(value[i], _moved(_entry_rel(value[i])))
             model.objects.filter(pk=pk).update(**{name: value})
             counts['versions'] += len(hits)
+        counts['gestures'], kept = _follow_names(old, folder, _moved)
+        counts['versions'] += kept
         # Les liens de FILIATION suivent aussi (2026-12-26, `ROUTE §10.7.17` marche ②) : un fichier versé
         # au RAG puis renommé, déplacé ou rangé en médiathèque n'est plus dit « source disparue », et
         # ce qui en est issu se lit à sa nouvelle adresse.
         from wama.common.services import lineage
         counts['lineage'] = lineage.follow(old, new, folder=folder)
+    from wama.common.utils.video_compat import move_derived
+    counts['derived'] = move_derived(old, new, folder=folder)
     return counts
 
 

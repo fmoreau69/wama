@@ -1753,11 +1753,11 @@ Les résultats déposés à côté de la source, WAMA efface SA copie de travail
 
 ### La filiation : ce qui est issu de quoi
 
-UNE table (`LineageLink`, décision de Fabien du 2026-12-26, `ROUTE §10.7.17`) : un lien va d'une SOURCE — un élément à l'adresse commune (`process_runs.address`), un fichier ou une adresse (`source_path`), ou les deux — vers ce qui en est ISSU, écrit au geste qui le produit (`record`) et lu par une brique (`issued_from`, `origins`, `still_issued` : un issu ne perd sa source qu'avec la DERNIÈRE origine vivante). Marche ① : les documents du RAG — l'élément versé, le fichier, la page, le texte saisi ou téléversé, le texte gardé au dépôt d'une card (`memory.index.kept_text_origin`) ; l'effacement RGPD, la confirmation d'une suppression (`others`) et « source disparue » le lisent, une cession ne le coupe plus. Marche ② : l'entrée d'une card (`provenance.sync_input_lineage`), l'asset rangé, le fichier libéré (issu-fichier, `derived_path`) ; `repoint` fait suivre les liens (`follow`) ; la vue « Vient de / En sont issus » de la fenêtre « Informations » (`of_file`). ⏳ Marche ③ (cards, ⧉, Studio, la composition de D12)
+UNE table (`LineageLink`, décision de Fabien du 2026-12-26, `ROUTE §10.7.17`) : un lien va d'une SOURCE — un élément à l'adresse commune (`process_runs.address`), un fichier ou une adresse (`source_path`), ou les deux — vers ce qui en est ISSU, écrit au geste qui le produit (`record`) et lu par une brique (`issued_from`, `origins`, `still_issued` : un issu ne perd sa source qu'avec la DERNIÈRE origine vivante). Marche ① : les documents du RAG — l'élément versé, le fichier, la page, le texte saisi ou téléversé, le texte gardé au dépôt d'une card (`memory.index.kept_text_origin`) ; l'effacement RGPD, la confirmation d'une suppression (`others`) et « source disparue » le lisent, une cession ne le coupe plus. Marche ② : l'entrée d'une card (`provenance.sync_input_lineage`), l'asset rangé, le fichier libéré (issu-fichier, `derived_path`), ce qui est tiré d'un média pour son aperçu (`video_compat.note_derived`) ; `repoint` fait suivre les liens (`follow`) ; la vue « Vient de / En sont issus » de la fenêtre « Informations » (`of_file`). ⏳ Marche ③ (cards, ⧉, Studio, la composition de D12)
 
 - **Domicile** : `wama/common/services/lineage.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.7.17](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : La FILIATION — ce qui est issu de quoi, une lecture pour tout WAMA (`ROUTE §10.7.17`).
-- **API publique** (11) :
+- **API publique** (12) :
   - `address(obj) -> dict` — L'adresse d'un élément — celle de `process_runs.address`, la convention commune
   - `record(derived, *, relation, source=None, path='', derived_path='', gesture='', user=None)` — Écrit « `derived` (un élément) ou `derived_path` (un fichier) est issu de `source` (un
   - `replace_sources(derived, relation, wanted, *, user=None) -> None` — Les liens `relation` de `derived` deviennent EXACTEMENT `wanted` (`{(chemin, geste)}`) : une
@@ -1766,6 +1766,7 @@ UNE table (`LineageLink`, décision de Fabien du 2026-12-26, `ROUTE §10.7.17`) 
   - `source_alive(link) -> bool` — La source de ce lien vit-elle encore ? Un élément se cherche ; une origine sans élément (un
   - `still_issued(links, leaving=()) -> list` — Parmi `links` (les origines d'UN issu), celles qui le portent encore quand les liens
   - `forget(derived) -> int` — L'issu `derived` n'existe plus : ses liens partent (ce qui le désignait ne désigne plus rien).
+  - `forget_files(paths) -> int` — Ces fichiers tirés d'un média n'existent plus (`video_compat`) : leurs liens partent.
   - `follow(old, new, *, folder=False) -> int` — Le fichier (ou le dossier) `old` est devenu `new` : les liens qui le désignent — comme source
   - `connect_signals()` — Un issu qui part emporte ses liens (`CommonConfig.ready`) : un document du RAG — par son
   - `of_file(path, user) -> dict` — La VUE DE FILIATION de `path` (relatif à `media/`, ou `mounts/<id>/…`), pour `user` :
@@ -5020,7 +5021,7 @@ Une vidéo qu'une card porte et que le navigateur ne lit pas (conteneur, profil 
 
 - **Domicile** : `wama/common/utils/video_compat.py` · **doc** : [docs/construction/exploitation/MEDIA_STORAGE_TIERING.md](../construction/exploitation/MEDIA_STORAGE_TIERING.md)
 - **Module** : Browser-compatibility helpers for video files.
-- **API publique** (21) :
+- **API publique** (24) :
   - `get_video_codec(file_path: str, *, timeout: int=10) -> Optional[str]` — Return the codec name of the first video stream, lowercased
   - `is_browser_compatible_codec(codec: Optional[str]) -> bool` — True when the codec is one HTML5 ``<video>`` can play directly.
   - `ensure_h264(file_path: str, *, timeout: int=1800) -> Union[bool, str]` — Ensure a video is browser-compatible. When the codec is already in
@@ -5034,6 +5035,9 @@ Une vidéo qu'une card porte et que le navigateur ne lit pas (conteneur, profil 
   - `audio_copy_args(codec: str) -> list` — La recette ffmpeg de la copie de lecture d'un audio : AAC en M4A, index en tête (faststart).
   - `copy_verdict(rel: str, source: str) -> tuple` — `(copie à faire, raison, recette ffmpeg)` d'un média présent sur le disque — LA décision,
   - `make_playback_copy(rel: str, *, timeout: int=3600) -> str` — Crée la copie de lecture d'un média si le navigateur ne le lit pas — ou, pour un audio, ne
+  - `note_derived(rel: str, copy: str, gesture: str) -> None` — La FILIATION d'un fichier dérivé (`ROUTE §10.7.17`, marche ② — 2026-12-26) : `copy` est tiré du
+  - `derived_files(rel: str) -> list` — Les fichiers dérivés d'un média présents sur le disque (relatifs à MEDIA_ROOT) : sa copie de
+  - `move_derived(old: str, new: str, *, folder: bool=False) -> int` — Le média (ou le dossier) `old` est devenu `new` : ce qui en est tiré le SUIT, fichiers et liens de
   - `drop_playback_copy(rel: str) -> bool` — Retire les fichiers DÉRIVÉS d'un média — sa copie de lecture et, depuis le 2026-10-21, ses
   - `original_of_copy(copy_rel: str) -> str` — L'original (chemin relatif) d'un fichier dérivé — l'inverse de `derived_rel`, pour chacun
   - `sweep_orphan_playback_copies(dry_run: bool=False) -> dict` — Retire les fichiers dérivés (copies de lecture, pics fins) dont l'original n'existe plus, ou

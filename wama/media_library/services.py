@@ -317,9 +317,17 @@ def add_file_to_library(user, asset_type: str, *, uploaded=None, source=None, na
                                     f"{exc.strerror or exc}")
         with handle:
             from django.core.files import File
-            return add_file_to_library(user, asset_type, uploaded=File(handle, name=filename), name=name,
-                                       description=description, tags=tags, attributes=attributes,
-                                       license=license, author=author, source_url=source_url)
+            asset = add_file_to_library(user, asset_type, uploaded=File(handle, name=filename), name=name,
+                                        description=description, tags=tags, attributes=attributes,
+                                        license=license, author=author, source_url=source_url)
+        # Son ORIGINE est l'adresse du dossier connecté (`mounts/<id>/…`, 2026-12-26), jamais un chemin
+        # du disque : un fichier hors de tout dossier connecté de ce compte n'en écrit pas.
+        from wama.common.services.user_files import mount_address
+        address = mount_address(resolved, user.pk)[0]
+        if address:
+            _record_origin(asset, path=address, gesture='library.add_connected', user=user)
+        return asset
+    rel = ''
     if source is not None:
         # Un fichier des médias ne se DÉPLACE que s'il est dans l'arbre de CET utilisateur, et pas déjà un
         # asset — la règle de la card d'ajout de la page, écrite ici pour TOUT appelant (revérification du
@@ -356,7 +364,9 @@ def add_file_to_library(user, asset_type: str, *, uploaded=None, source=None, na
         if move_into_library(asset, Path(str(source)), filename) is None:
             asset.delete()
             raise LibraryAddRefused("Ajout impossible : le fichier n'a pas pu rejoindre la médiathèque.")
-        # Écrit APRÈS le déplacement : `repoint` ne doit pas emmener l'adresse d'origine.
+    if rel:
+        # Écrit APRÈS le déplacement : `repoint` ne doit pas emmener l'adresse d'origine. Un fichier
+        # CONVERTI vers le pivot vient aussi de l'espace de l'utilisateur (2026-12-26).
         _record_origin(asset, path=rel, gesture='library.add_file', user=user)
     # MIME, taille et `attributes` lus du FICHIER (sonde commune), quel que soit le chemin d'entrée.
     enrich_asset_from_file(asset)
@@ -654,8 +664,9 @@ def export_item_to_library(user, app: str, pk: int, asset_type: str = '', name: 
 
 
 def _record_origin(asset, *, source=None, path='', gesture='', user=None) -> None:
-    """La FILIATION d'un asset (`ROUTE §10.7.17`, marche ②) : la card d'où il a été rangé, ou le
-    fichier de l'espace de l'utilisateur qu'il était. Une trace : un échec ne défait pas l'ajout."""
+    """La FILIATION d'un asset (`ROUTE §10.7.17`, marche ②) : la card d'où il a été rangé, le fichier
+    de l'espace de l'utilisateur qu'il était, ou celui du dossier connecté dont il est la copie. Une
+    trace : un échec ne défait pas l'ajout."""
     try:
         from wama.common.models import LineageLink
         from wama.common.services import lineage

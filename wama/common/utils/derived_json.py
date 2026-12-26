@@ -141,4 +141,6 @@ class DerivedJson:
         with open(partial, 'w', encoding='utf-8') as out:
             json.dump(data, out)
         os.replace(partial, target)
+        from .video_compat import note_derived
+        note_derived(rel, self.rel(rel), self.name)      # la filiation (`ROUTE §10.7.17`, marche ②)
         return True

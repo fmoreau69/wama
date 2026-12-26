@@ -351,24 +351,96 @@ def make_playback_copy(rel: str, *, timeout: int = 3600) -> str:
     if not _transcode(source, target, recipe, timeout=timeout):
         return ''
     logger.info(f"[lecture] copie de lecture de {rel} ({reason}) → {copy}")
+    note_derived(rel, copy, 'playback')
     return copy
+
+
+def note_derived(rel: str, copy: str, gesture: str) -> None:
+    """La FILIATION d'un fichier dérivé (`ROUTE §10.7.17`, marche ② — 2026-12-26) : `copy` est tiré du
+    média `rel`. Ses deux écrivains l'appellent : la copie de lecture (ci-dessus) et tout fait rangé en
+    JSON (`derived_json.DerivedJson.store` — onde, pistes automatiques, relevés). Une trace : ne lève
+    jamais."""
+    try:
+        from wama.common.models import LineageLink
+        from wama.common.services import lineage
+        lineage.record(None, relation=LineageLink.RELATION_PREVIEW, derived_path=copy,
+                       path=str(rel or '').replace('\\', '/').lstrip('/'), gesture=f'preview.{gesture}')
+    except Exception as exc:
+        logger.debug(f"[lecture] filiation de {copy} non écrite : {exc}")
+
+
+def _forget_derived(copies) -> None:
+    try:
+        from wama.common.services import lineage
+        lineage.forget_files(copies)
+    except Exception as exc:
+        logger.debug(f"[lecture] filiation non oubliée : {exc}")
+
+
+def derived_files(rel: str) -> list:
+    """Les fichiers dérivés d'un média présents sur le disque (relatifs à MEDIA_ROOT) : sa copie de
+    lecture, son onde, ses pistes automatiques et ses relevés. UNE énumération pour les retirer
+    (`drop_playback_copy`), les déplacer (`move_derived`) et les dire (`lineage.of_file`)."""
+    import glob
+    rel = str(rel or '').replace('\\', '/').lstrip('/')
+    if not rel:
+        return []
+    stem = derived_rel(rel, '')
+    keyed = [stem + path[len(_absolute(stem)):].replace('\\', '/') for family in KEYED_SUFFIXES
+             for path in glob.glob(f'{glob.escape(_absolute(stem))}.*{family}')]
+    # Un voisin dont le nom PROLONGE celui-ci (`a.wav` et `a.wav.bis.wav`) répond au même motif.
+    return [copy for copy in [stem + suffix for suffix in DERIVED_SUFFIXES] + sorted(keyed)
+            if os.path.isfile(_absolute(copy)) and original_of_copy(copy) == rel]
+
+
+def move_derived(old: str, new: str, *, folder: bool = False) -> int:
+    """Le média (ou le dossier) `old` est devenu `new` : ce qui en est tiré le SUIT, fichiers et liens de
+    filiation (2026-12-26 — un média renommé perdait sa copie de lecture, son onde et ses pistes, toutes
+    à recalculer ; le balayage effaçait les anciennes). Appelé par `file_references.repoint`, après le
+    déplacement. Un `old` encore en place garde les siens. Un fichier qui ne se déplace pas reste, et
+    sera balayé. Rend combien ont suivi ; ne lève jamais."""
+    from wama.common.services import lineage
+    old, new = (str(p or '').replace('\\', '/').strip('/') for p in (old, new))
+    if not old or not new or old == new or os.path.lexists(_absolute(old)):
+        return 0
+    before, after = derived_rel(old, ''), derived_rel(new, '')
+    if folder:
+        top = _absolute(before)
+        copies = [before + os.path.join(where, name)[len(top):].replace('\\', '/')
+                  for where, _dirs, names in os.walk(top) for name in names]
+    else:
+        copies = derived_files(old)
+    moved = 0
+    for copy in copies:
+        target = after + copy[len(before):]
+        try:
+            os.makedirs(os.path.dirname(_absolute(target)), exist_ok=True)
+            os.replace(_absolute(copy), _absolute(target))
+        except OSError as exc:
+            logger.warning(f"[lecture] {copy} n'a pas suivi son média : {exc}")
+            continue
+        moved += 1
+        try:
+            lineage.follow(copy, target)
+        except Exception as exc:
+            logger.debug(f"[lecture] filiation de {copy} non suivie : {exc}")
+    return moved
 
 
 def drop_playback_copy(rel: str) -> bool:
     """Retire les fichiers DÉRIVÉS d'un média — sa copie de lecture et, depuis le 2026-10-21, ses
     pics fins (`DERIVED_SUFFIXES`) : l'original part, ce qu'on en tirait aussi. Rend True si l'un
     d'eux a été retiré. Ne lève jamais."""
-    import glob
-    removed = False
-    stem = glob.escape(_absolute(derived_rel(rel, '')))
-    keyed = [path for family in KEYED_SUFFIXES for path in glob.glob(f'{stem}.*{family}')]
-    for path in [_absolute(derived_rel(rel, suffix)) for suffix in DERIVED_SUFFIXES] + keyed:
+    removed = []
+    for copy in derived_files(rel):
         try:
-            os.remove(path)
-            removed = True
+            os.remove(_absolute(copy))
+            removed.append(copy)
         except OSError:
             pass
-    return removed
+    if removed:
+        _forget_derived(removed)
+    return bool(removed)
 
 
 def original_of_copy(copy_rel: str) -> str:
@@ -410,6 +482,7 @@ def sweep_orphan_playback_copies(dry_run: bool = False) -> dict:
     if os.path.isdir(users):
         roots += [os.path.join(users, u, PLAYBACK_DIR) for u in os.listdir(users)]
     seen = removed = 0
+    gone = []
     for top in roots:
         if not os.path.isdir(top):
             continue
@@ -426,7 +499,10 @@ def sweep_orphan_playback_copies(dry_run: bool = False) -> dict:
                         os.remove(path)
                     except OSError:
                         continue
+                    gone.append(copy)
                 removed += 1
+    if gone:
+        _forget_derived(gone)
     return {'seen': seen, 'removed': removed}
 
 

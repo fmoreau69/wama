@@ -121,6 +121,67 @@ class DensePeaksServiceTest(TestCase):
         self.assertTrue(vc.drop_playback_copy(self.rel))
         self.assertFalse(os.path.exists(stored))
 
+    def _links(self):
+        from wama.common.models import LineageLink
+        return set(LineageLink.objects.filter(relation=LineageLink.RELATION_PREVIEW)
+                   .values_list('source_path', 'derived_path', 'gesture'))
+
+    def test_a_derived_file_is_linked_to_its_media_follows_it_and_goes_with_it(self):
+        """Lineage, marche ② (2026-12-26, `ROUTE §10.7.17`): both writers of the hidden folder write
+        their link; renaming the media, or its folder, carries the files (the peaks are served, nothing is
+        computed again) and the links; the media gone, or swept, its links go. An address still held by
+        its media keeps its files, and a longer neighbour name is not taken along."""
+        from wama.common.utils.file_references import repoint
+        neighbour = self.rel + '.bis.wav'
+        shutil.copy(self._abs(self.rel), self._abs(neighbour))
+        with mock.patch.object(waveform, 'compute_peaks', return_value=([1, 2], 1.0)):
+            for rel in (self.rel, neighbour):
+                waveform.make_dense_peaks(rel)
+        copy = vc.playback_copy_rel(self.rel)
+        tracks = [vc.derived_rel(rel, vc.keyed_suffix('shots')) for rel in (self.rel, neighbour)]
+        for track in tracks:
+            with open(self._abs(track), 'w') as out:
+                out.write('{}')
+
+        def transcode(_source, target, _recipe, timeout):
+            with open(target, 'wb') as out:
+                out.write(b'copy')
+            return True
+        with mock.patch.object(vc, '_transcode', side_effect=transcode), \
+                mock.patch.object(vc, 'copy_verdict', return_value=(True, 'reason', [])):
+            self.assertEqual(copy, vc.make_playback_copy(self.rel))
+        peaks = (self.rel, waveform.dense_peaks_rel(self.rel), 'preview.dense_peaks')
+        aside = (neighbour, waveform.dense_peaks_rel(neighbour), 'preview.dense_peaks')
+        self.assertEqual({peaks, aside, (self.rel, copy, 'preview.playback')}, self._links())
+
+        self.assertEqual(0, vc.move_derived(self.rel, 'users/7/transcriber/input/else.wav'),
+                         'the media is still there: its files stay')
+        moved = 'users/7/transcriber/input/renamed.wav'
+        os.rename(self._abs(self.rel), self._abs(moved))
+        self.assertEqual(3, repoint(self.rel, moved)['derived'], 'the copy, the peaks and the tracks')
+        self.assertEqual([False, True], [os.path.exists(self._abs(track)) for track in tracks],
+                         'the tracks of the longer name stay with it')
+        self.assertTrue(vc.playback_copy_for(moved), 'served at the new address')
+        self.assertEqual('ready', waveform.dense_peaks(moved)['status'])
+        self.assertFalse(os.path.exists(self._abs(peaks[1])))
+        self.assertIn((moved, waveform.dense_peaks_rel(moved), 'preview.dense_peaks'), self._links())
+        self.assertIn(aside, self._links(), 'the neighbour kept its own')
+
+        os.rename(self._abs('users/7/transcriber/input'), self._abs('users/7/transcriber/kept'))
+        repoint('users/7/transcriber/input', 'users/7/transcriber/kept', folder=True)
+        moved, neighbour = (rel.replace('/input/', '/kept/') for rel in (moved, neighbour))
+        self.assertEqual(['ready', 'ready'],
+                         [waveform.dense_peaks(rel)['status'] for rel in (moved, neighbour)])
+        self.assertEqual({moved, neighbour}, {source for source, _copy, _gesture in self._links()})
+
+        vc.drop_playback_copy(moved)
+        self.assertEqual({neighbour}, {source for source, _copy, _gesture in self._links()})
+        os.remove(self._abs(neighbour))
+        vc.sweep_orphan_playback_copies(dry_run=True)
+        self.assertEqual(1, len(self._links()), 'a dry run forgets nothing')
+        vc.sweep_orphan_playback_copies()
+        self.assertEqual(set(), self._links())
+
     def test_a_scenario_witness_holds_its_peaks_without_a_task(self):
         waveform.hold_dense_peaks(self.rel)
         state, delay = self._ask()

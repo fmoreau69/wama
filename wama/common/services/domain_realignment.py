@@ -153,6 +153,7 @@ def _files(keys: dict, apply: bool) -> dict:
     from django.conf import settings
     from django.db import transaction
     from wama.common.utils.file_references import repoint
+    from wama.common.utils.video_compat import move_derived
     root = Path(settings.MEDIA_ROOT)
     report = {'moved': [], 'refused': [], 'emptied': []}
     for old, (app, _domain) in keys.items():
@@ -172,6 +173,7 @@ def _files(keys: dict, apply: bool) -> dict:
                         entry['references'] = repoint(old_rel, new_rel)
                         target.parent.mkdir(parents=True, exist_ok=True)
                         os.rename(source, target)
+                    move_derived(old_rel, new_rel)      # le fichier parti, sa copie de lecture le suit
                     entry['sha256_after'] = sha256(target)
                     if entry['sha256_after'] != entry['sha256_before']:
                         raise RuntimeError(f"empreinte changée au déplacement : {entry}")

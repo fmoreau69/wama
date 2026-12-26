@@ -67,6 +67,29 @@ class RecordedVoiceIsStoredAsWavTest(TestCase):
             self.assertEqual(fh.read(4), b'RIFF')
         self.assertAlmostEqual(asset.duration or 0, 1.0, delta=0.3)
 
+    def test_a_converted_file_of_the_user_space_keeps_its_origin(self):
+        """Lineage (2026-12-26, `ROUTE §10.7.17`): converted to the pivot or moved as is, an asset made
+        from a file of the user's space says which one; a file straight from the browser has none."""
+        from django.test import override_settings
+        from wama.common.models import LineageLink
+        from wama.media_library.services import add_file_to_library
+
+        def origins(asset):
+            return list(LineageLink.objects.filter(derived_object_type='UserAsset',
+                                                   derived_object_id=str(asset.pk))
+                        .values_list('source_path', 'gesture'))
+        with tempfile.TemporaryDirectory() as media, override_settings(MEDIA_ROOT=media):
+            rel = f'users/{self.user.pk}/temp/said.webm'
+            source = Path(media) / rel
+            source.parent.mkdir(parents=True)
+            source.write_bytes(_webm_bytes())
+            asset = add_file_to_library(self.user, 'voice', name='Said', source=source)
+            self.assertTrue(asset.file.name.endswith('.wav'), asset.file.name)
+            self.assertEqual([(rel, 'library.add_file')], origins(asset))
+            sent = add_file_to_library(self.user, 'voice', name='Sent',
+                                       uploaded=SimpleUploadedFile('sent.webm', _webm_bytes()))
+            self.assertEqual([], origins(sent))
+
     def test_an_unreadable_recording_is_refused_with_a_message(self):
         from wama.media_library.services import LibraryAddRefused, add_file_to_library
         with self.assertRaises(LibraryAddRefused):

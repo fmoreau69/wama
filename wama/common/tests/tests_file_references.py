@@ -213,6 +213,50 @@ class FileReferencesBrickTest(_TempMediaMixin, TestCase):
                 self.assertEqual(self._temp(account, f'moved_version_{surface}/renamed.bin'),
                                  revision.outputs[0]['path'])
 
+    def test_what_names_the_file_of_a_card_follows_it_too(self):
+        """2026-12-26 (`ROUTE §10.7.17`, marche ②): the use row of a port (the cut, the masks), the
+        gestures of the history and the inputs of a kept version NAME their file. Left behind by a rename,
+        the cut fell silent and the version lost its inputs. The runs and the outputs of a version answer
+        each other by the ORIGINAL address of the result: they keep it."""
+        from wama.common.models import CardGesture, ElementInput, ItemRevision
+        from wama.common.services.process_runs import address
+        from wama.common.utils.file_references import repoint
+        for surface, account, model in self._fleet():
+            with self.subTest(surface=surface):
+                old = self._temp(account, f'named_{surface}/été 1.bin')
+                other = self._temp(account, f'named_{surface}/été 1.bin.bis')
+                el, field = self._card_pointing_at(model, account, old)
+                where = address(el)
+                use = ElementInput.objects.create(**where, port='p', rank=0, user=account,
+                                                  edits={'file': old, 'tracks': {'cuts': [{'mark': 1}]}})
+                gestures = [CardGesture.objects.create(**where, seq=i, acted=i, target='work.cuts', gesture=g)
+                            for i, g in enumerate(({'edit': {'mark': 1}, 'file': old},
+                                                   {'edit': {'mark': 2}, 'file': other}, {'set': old}))]
+                kept = {'inputs': [{'file': old, 'edits': {'file': old}}, {'file': other}],
+                        'facts': {field: old, 'note': 'n'}, 'linked': {'rows': [{'media': old}]},
+                        'runs': [{'output_ref': old}]}
+                revision = ItemRevision.objects.create(
+                    app=where['app'], object_type=where['object_type'], object_id=el.pk, number=1, kept=kept)
+
+                def named():
+                    for row in (use, revision, *gestures):
+                        row.refresh_from_db()
+                    return [use.edits['file'], gestures[0].gesture['file'], revision.kept['inputs'][0]['file'],
+                            revision.kept['inputs'][0]['edits']['file'], revision.kept['facts'][field],
+                            revision.kept['linked']['rows'][0]['media']]
+                moved = self._temp(account, f'named_{surface}/renamed.bin')
+                counts = repoint(old, moved)
+                self.assertEqual([moved] * 6, named())
+                self.assertEqual((2, 1), (counts['gestures'], counts['versions']))
+                self.assertEqual({'cuts': [{'mark': 1}]}, use.edits['tracks'], 'the gestures are untouched')
+                self.assertEqual((other, {'set': old}, other),
+                                 (gestures[1].gesture['file'], gestures[2].gesture,
+                                  revision.kept['inputs'][1]['file']), 'a neighbour does not move')
+                self.assertEqual([{'output_ref': old}], revision.kept['runs'])
+                repoint(self._temp(account, f'named_{surface}'), self._temp(account, f'nm_{surface}'),
+                        folder=True)
+                self.assertEqual([self._temp(account, f'nm_{surface}/renamed.bin')] * 6, named())
+
     def test_referenced_paths_reads_every_card_of_the_fleet(self):
         """The read shared by the media audit and the bounded pull (`referenced_paths`)."""
         from wama.common.utils.file_references import referenced_paths

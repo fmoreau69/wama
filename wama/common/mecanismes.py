@@ -1613,7 +1613,8 @@ MECHANISMS = (
               "au dépôt d'une card (`memory.index.kept_text_origin`) ; l'effacement RGPD, la "
               "confirmation d'une suppression (`others`) et « source disparue » le lisent, une cession "
               "ne le coupe plus. Marche ② : l'entrée d'une card (`provenance.sync_input_lineage`), l'asset "
-              "rangé, le fichier libéré (issu-fichier, `derived_path`) ; `repoint` fait suivre les liens "
+              "rangé, le fichier libéré (issu-fichier, `derived_path`), ce qui est tiré d'un média pour son "
+              "aperçu (`video_compat.note_derived`) ; `repoint` fait suivre les liens "
               "(`follow`) ; la vue « Vient de / En sont issus » de la fenêtre « Informations » "
               "(`of_file`). ⏳ Marche ③ (cards, ⧉, Studio, la composition de D12)",
               'wama/common/services/lineage.py',

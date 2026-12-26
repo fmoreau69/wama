@@ -2953,7 +2953,8 @@ class LineageLink(models.Model):
     Un lien va d'une SOURCE — un élément (`source_app`, `source_object_type`, `source_object_id`,
     l'adresse de `process_runs.address`), un fichier ou une adresse (`source_path`), ou les deux (le
     fichier d'entrée d'une card) — vers ce qui en est ISSU, un élément à la même adresse ou un fichier
-    (`derived_path` : un fichier libéré par une card, marche ②). Un issu peut avoir plusieurs sources
+    (`derived_path` : un fichier libéré par une card, la copie de lecture d'un média, marche ②). Un issu
+    peut avoir plusieurs sources
     (un texte du RAG versé par deux gestes) : c'est un graphe, que lit UNE brique
     (`services/lineage.py`). Marche ① : les documents du RAG ; marche ② : les entrées des cards, les
     assets de la médiathèque, les fichiers libérés ; les cards et le Studio viendront l'écrire
@@ -2967,12 +2968,14 @@ class LineageLink(models.Model):
     RELATION_INPUT = 'input'
     RELATION_ASSET = 'asset'
     RELATION_RELEASED = 'released'
+    RELATION_PREVIEW = 'preview'
     RELATIONS = (
         (RELATION_RAG, 'Versé au RAG'),
         (RELATION_KEPT_TEXT, "Texte gardé au RAG au dépôt d'une card"),
         (RELATION_INPUT, "Entrée d'une card"),
         (RELATION_ASSET, 'Rangé dans la médiathèque'),
         (RELATION_RELEASED, 'Libéré par une card'),
+        (RELATION_PREVIEW, "Tiré d'un média pour son aperçu"),
     )
 
     source_app = models.CharField(max_length=50, blank=True, default='')

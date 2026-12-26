@@ -830,6 +830,33 @@ class TheCommonTableKeepsAPortWithoutColumnTest(TestCase):
         self.card.refresh_from_db()
         self.assertEqual({}, port_edits(self.card, kept))
 
+    def test_a_renamed_file_keeps_its_gestures_and_undoing_still_finds_them(self):
+        """2026-12-26: a file renamed in the file manager left the gestures under its former name — the
+        cut read as none, and the next undo (`media_marks._adopt`) DELETED them from the history."""
+        from types import SimpleNamespace
+
+        from wama.common.services import card_history
+        from wama.common.utils.file_references import repoint
+        from wama.common.utils.media_marks import _adopt
+        from wama.common.utils.port_fields import (input_rows, port_edits, port_field, store_port_edits,
+                                                   store_port_inputs)
+        store_port_inputs(self.card, self.port, [self._received('a.bin')])
+        kept = self._column_port()
+        for port, name in ((self.port, input_rows(self.card, self.port)[0].file.name),
+                           (kept, getattr(self.card, port_field(self.model, kept)).name)):
+            with self.subTest(port=port):
+                store_port_edits(self.card, port, 'cuts', [self.MASK])
+                card_history.record(self.card, f'{port}.cuts', {'edit': self.MASK, 'file': name},
+                                    user=self.user)
+                repoint(name, name.replace('.bin', ' renamed.bin'))
+                self.card.refresh_from_db()
+                self.assertEqual({'cuts': [self.MASK]}, port_edits(self.card, port), 'the cut still holds')
+                self.assertEqual(0, _adopt(self.card, f'{port}.cuts', {'port': port, 'rank': 0},
+                                           SimpleNamespace(key='cuts')))
+                self.assertEqual([self.MASK], [g['edit'] for g in
+                                               card_history.done(self.card, f'{port}.cuts')],
+                                 'nothing left the history')
+
     def test_a_use_row_without_file_follows_the_card_through_its_gestures(self):
         """Copied with the card (its gestures with it), forgotten with it, never taken for a file :
         the removal, its announce, the purge and the transfer go on as before."""

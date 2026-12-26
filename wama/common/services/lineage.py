@@ -14,7 +14,8 @@ gestes ne part qu'avec sa DERNIÈRE origine vivante (`still_issued`).
 
 Marche ② (2026-12-26) : les écrivains de FICHIERS — l'entrée d'une card (projection de ses traces de
 provenance, `utils/provenance.py`), l'asset rangé dans la médiathèque, le fichier qu'une card libère
-(un issu-FICHIER, `derived_path`) ; les liens SUIVENT un fichier déplacé (`follow`, appelé par
+(un issu-FICHIER, `derived_path`), ce que WAMA tire d'un média pour son aperçu (copie de lecture, onde,
+pistes, relevés : `video_compat.note_derived`) ; les liens SUIVENT un fichier déplacé (`follow`, appelé par
 `file_references.repoint`) ; et la VUE DE FILIATION d'un fichier (`of_file`), que lisent la fenêtre
 « Informations » du gestionnaire et l'outil `inspect_user_file`. Les écritures d'avant la marche
 (traces, `UserAsset.source_app`, `ReleasedFile.origin`) se lisent là où elles sont quand aucun lien
@@ -139,6 +140,14 @@ def forget(derived) -> int:
     return n
 
 
+def forget_files(paths) -> int:
+    """Ces fichiers tirés d'un média n'existent plus (`video_compat`) : leurs liens partent."""
+    from wama.common.models import LineageLink
+    n, _ = LineageLink.objects.filter(derived_path__in=[_norm(p) for p in paths],
+                                      relation=LineageLink.RELATION_PREVIEW).delete()
+    return n
+
+
 def follow(old, new, *, folder=False) -> int:
     """Le fichier (ou le dossier) `old` est devenu `new` : les liens qui le désignent — comme source
     ou comme issu — le suivent (`file_references.repoint`, dans sa transaction). Un lien déjà présent
@@ -224,15 +233,43 @@ _INPUT_KINDS = {'url': 'Téléchargé depuis', 'mount': 'Copié du dossier conne
                 'app': "Copié d'un fichier de card"}
 
 
-def _input_text(kind, ref) -> str:
-    return f"{_INPUT_KINDS.get(kind, 'Copié depuis')} : {ref}"
+def _input_text(kind, ref, user) -> str:
+    return f"{_INPUT_KINDS.get(kind, 'Copié depuis')} : {_place(ref, user)}"
+
+
+def _place(ref, user) -> str:
+    """L'adresse telle que la personne la connaît : un dossier connecté par son NOM (« NAS › son.wav »),
+    jamais par son numéro (`mounts/3/…`) ; toute autre adresse telle quelle."""
+    from wama.common.services.user_files import is_mount_path
+    if not is_mount_path(ref):
+        return str(ref)
+    from wama.filemanager.models import MountedFolder
+    number, _, rest = _norm(ref).split('/', 1)[1].partition('/')
+    mount = MountedFolder.objects.filter(user=user, pk=number).first() if number.isdigit() else None
+    return f'{mount.name} › {rest}' if mount is not None else str(ref)
+
+
+def _preview_files(path) -> list:
+    """Ce que WAMA a tiré de ce média pour son aperçu, en deux lignes au plus : sa copie de lecture, et
+    les données d'aperçu. Les liens, plus les fichiers d'avant eux (le disque les nomme)."""
+    from wama.common.models import LineageLink
+    from wama.common.utils.video_compat import derived_files
+    copies = {*LineageLink.objects.filter(source_path=path, relation=LineageLink.RELATION_PREVIEW)
+              .values_list('derived_path', flat=True), *derived_files(path)}
+    said = []
+    if any(not copy.endswith('.json') for copy in copies):
+        said.append("Copie de lecture pour l'aperçu")
+    if any(copy.endswith('.json') for copy in copies):
+        said.append("Données d'aperçu (onde, pistes automatiques, relevés)")
+    return [{'relation': LineageLink.RELATION_PREVIEW, 'text': text} for text in said]
 
 
 def of_file(path, user) -> dict:
     """La VUE DE FILIATION de `path` (relatif à `media/`, ou `mounts/<id>/…`), pour `user` :
     `{'origins': [{'relation', 'text'}], 'issued': [...], 'others': n}` — D'OÙ il vient (la source de
     la copie qu'une card en porte, la card d'où un asset a été rangé, la card qui l'a libéré) et CE
-    QUI EN EST ISSU (les cards dont l'entrée en a été copiée, ses assets, les documents de son RAG).
+    QUI EN EST ISSU (les cards dont l'entrée en a été copiée, ses assets, les documents de son RAG, ce
+    que WAMA en a tiré pour l'aperçu).
     `others` : les issus qui appartiennent à d'autres comptes — comptés, jamais nommés. Lit les liens
     de filiation, et les écritures d'avant eux quand aucun lien ne les double (le lecteur d'abord)."""
     from wama.common.models import InputProvenance, LineageLink, ReleasedFile
@@ -253,7 +290,10 @@ def of_file(path, user) -> dict:
         for link in links:
             if link.relation == LineageLink.RELATION_INPUT and link.source_path != path:
                 origins.append({'relation': link.relation, 'text': _input_text(
-                    link.gesture.partition('.')[2], link.source_path)})
+                    link.gesture.partition('.')[2], link.source_path, user)})
+            elif link.relation == LineageLink.RELATION_ASSET and link.gesture == 'library.add_connected':
+                origins.append({'relation': link.relation,
+                                'text': _input_text('mount', link.source_path, user)})
             elif link.relation == LineageLink.RELATION_ASSET:
                 source = _element(link.source_app, link.source_object_type, link.source_object_id)
                 origins.append({'relation': link.relation, 'text': 'Rangé depuis ' + (
@@ -267,7 +307,7 @@ def of_file(path, user) -> dict:
             field=ref['field']).exclude(ref='').exclude(ref=path).first()
         if row is not None:
             origins.append({'relation': LineageLink.RELATION_INPUT,
-                            'text': _input_text(row.kind, row.ref)})
+                            'text': _input_text(row.kind, row.ref, user)})
         if getattr(holder, 'source_app', '') and getattr(holder, 'source_pk', None):
             origins.append({'relation': LineageLink.RELATION_ASSET,
                             'text': f'Rangé depuis {holder.source_app} #{holder.source_pk}'})
@@ -288,7 +328,8 @@ def of_file(path, user) -> dict:
 
     # CE QUI EN EST ISSU — par les liens, puis les traces d'avant eux.
     seen = set()
-    for link in issued_from(paths=[path]).exclude(relation__in=in_rag)[:VIEW_LIMIT]:
+    aside = [*in_rag, LineageLink.RELATION_PREVIEW]
+    for link in issued_from(paths=[path]).exclude(relation__in=aside)[:VIEW_LIMIT]:
         obj = _element(link.derived_app, link.derived_object_type, link.derived_object_id)
         seen.add((link.derived_app, link.derived_object_type, link.derived_object_id))
         if not _visible(obj, user):
@@ -308,4 +349,5 @@ def of_file(path, user) -> dict:
     for doc in rag_documents_from(user, [], [path]):
         issued.append({'relation': LineageLink.RELATION_RAG,
                        'text': f"Document de votre RAG : {doc['name']}"})
+    issued += _preview_files(path)
     return {'origins': origins, 'issued': issued, 'others': others}

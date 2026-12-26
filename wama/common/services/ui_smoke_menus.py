@@ -904,6 +904,7 @@ def check_released_files():
     from wama.common.models import RagDocument, ReleasedFile
     from wama.common.services.nightly_tests import SkipScenario
     from wama.common.utils.media_paths import app_media_dir
+    from wama.common.utils.video_compat import derived_rel, drop_playback_copy
     from wama.converter.models import ConversionJob
 
     session_token, uid = _test_session_key('converter'), _test_account_id('converter')
@@ -990,6 +991,10 @@ def check_released_files():
                 verdicts.append((kept_path.exists(), 'case décochée : le fichier est gardé'))
                 verdicts.append((page.locator(announce).count() == 0,
                                  'gardé à la confirmation : pas annoncé une seconde fois'))
+                # Sa copie de lecture, posée à la main : la fenêtre la dit issue du fichier (plus bas).
+                preview_copy = Path(settings.MEDIA_ROOT) / derived_rel(kept_rel, '.mp4')
+                preview_copy.parent.mkdir(parents=True, exist_ok=True)
+                preview_copy.write_bytes(kept_path.read_bytes())
                 page.evaluate('(path) => FileManager.showInfo(path)', kept_rel)
                 page.wait_for_selector('#fileInfoModal.show', timeout=10000)
                 red = page.locator('#fileInfoModal .file-info-table td.text-danger')
@@ -1000,6 +1005,9 @@ def check_released_files():
                                                   has_text='Vient de').all_inner_texts())
                 verdicts.append(('Libéré par' in came_from and str(kept_job.pk) in came_from,
                                  f'informations du fichier : la card qui l’a libéré ({came_from!r})'))
+                came_of_it = page.inner_text('#fileInfoModal .file-info-table')
+                verdicts.append(('Copie de lecture' in came_of_it,
+                                 'informations du fichier : sa copie de lecture en est issue'))
                 page.click('#fileInfoModal [data-bs-dismiss="modal"]')
                 page.wait_for_selector('#fileInfoModal', state='hidden', timeout=10000)
                 # …et il figure dans l'onglet « Inutilisés » de la médiathèque, d'où on le supprime
@@ -1104,6 +1112,7 @@ def check_released_files():
             ConversionJob.objects.filter(pk=job.pk).delete()
             ReleasedFile.objects.filter(path=rel).delete()
             path.unlink(missing_ok=True)
+            drop_playback_copy(rel)
         for source in filter(None, rag_sources):
             remove_from_rag(user, source)
     return _bilan(verdicts)

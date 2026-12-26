@@ -368,6 +368,16 @@ class TheProbeOfADesignatedFileTest(TestCase):
         self.assertEqual([f'Copié du dossier temporaire : {src}'],
                          [o['text'] for o in lineage['origins']])
         self.assertEqual(lineage, tool_api.inspect_user_file(self.me, copy).get('lineage'))
+        # What WAMA drew from it for its preview, in two lines at most — a file from before the links too.
+        from wama.common.utils import video_compat as vc
+        for name in (vc.derived_rel(src, '.mp4'), vc.derived_rel(src, '.peaks.json')):
+            (Path(self.media) / name).parent.mkdir(parents=True, exist_ok=True)
+            (Path(self.media) / name).write_bytes(b'x')
+        lineage = self.client.get(reverse('filemanager:api_info'), {'path': src}).json()['lineage']
+        self.assertEqual(["Copie de lecture pour l'aperçu",
+                          "Données d'aperçu (onde, pistes automatiques, relevés)"],
+                         [i['text'] for i in lineage['issued']][1:])
+        self.assertEqual(1, lineage['others'])
 
     def test_the_file_manager_properties_say_what_the_media_is(self):
         """« Compléter les infos des médias depuis le filemanager » (Fabien, 2026-10-04) : la

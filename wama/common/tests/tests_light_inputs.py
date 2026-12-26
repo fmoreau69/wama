@@ -800,6 +800,11 @@ class AConnectedFileIsPointedTest(LightInputCase):
         asset = UserAsset.objects.get(user=self.user, name='pointed')
         kept = self.media / asset.file.name
         self.assertEqual((False, self.SOUND, True), (kept.is_symlink(), kept.read_bytes(), link.is_symlink()))
+        # Its origin is the ADDRESS of the connected folder (2026-12-26), told by its name, both ways.
+        from wama.common.services.lineage import of_file
+        self.assertEqual(['Copié du dossier connecté : Mes sons › album/song.wav'],
+                         [o['text'] for o in of_file(asset.file.name, self.user)['origins']])
+        self.assertTrue(any('pointed' in one['text'] for one in of_file(self.ref, self.user)['issued']))
         self.assertEqual(self.SOUND, self.source.read_bytes())
         told = Notification.objects.get(recipient=self.user, kind='connected_copy_done')
         self.assertEqual('/media-library/', told.url)
