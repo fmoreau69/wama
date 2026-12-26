@@ -1798,7 +1798,7 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
             {'model_key': entry.model_key, 'value': line.pop('rate'), 'direction': 'lower',
                       'protocol': TRANSLATION_PROTOCOL, 'reference_sha256': digest.hexdigest(),
                       'reference_name': ref.get('name') or os.path.basename(os.path.dirname(sample)),
-                      'detail': line}, groups=measured_groups)
+                      'detail': line}, groups=measured_groups, completes=bool(kept))
         # La note d'abord, puis seulement ce qu'elle rend inutile : un arrêt entre les deux ne perd rien.
         if waiting:
             pending.count(waiting)
@@ -1825,7 +1825,8 @@ ANSWERED_FROM_KEY = 'answered_from'
 def _pair_before(kept: dict, group: str):
     """La mesure que la note `kept` porte de la paire `group`, telle que l'historique la garde
     (`internal_quality.write_bench_note`) : son chrF du corpus, `value` (l'écart moyen par phrase, l'échelle
-    de la note), ses échecs, le jeu et le juge de ses phrases. None pour une paire jamais mesurée."""
+    de la note), ses échecs, le jeu et le juge de ses phrases, la date de sa première
+    réponse quand elle s'est finie en plusieurs jours. None pour une paire jamais mesurée."""
     from wama.model_manager.services.internal_quality import ITEM_SPACE_KEY, PER_ITEM_KEY
     score = (kept.get('scores') or {}).get(group)
     if score is None:
@@ -1833,8 +1834,9 @@ def _pair_before(kept: dict, group: str):
     items = [v for path, v in (kept.get(PER_ITEM_KEY) or {}).items() if path.split('/', 1)[0] == group]
     length = sum(n for _e, n in items)
     failed = (kept.get('failures_by_pair') or {}).get(group)
+    since = (kept.get(ANSWERED_FROM_KEY) or {}).get(group)
     return {**score, 'value': round(sum(e for e, _n in items) / length, 4) if length else None,
-            **({'failures': failed} if failed else {}),
+            **({'failures': failed} if failed else {}), **({ANSWERED_FROM_KEY: since} if since else {}),
             **({ITEM_SPACE_KEY: kept[ITEM_SPACE_KEY]} if kept.get(ITEM_SPACE_KEY) else {})}
 
 

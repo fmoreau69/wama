@@ -89,11 +89,11 @@ class ABenchKeepsTheMeasuresItReplacesTest(TestCase):
 
     WHERE = dict(app='model_manager', object_type='AnyBench', object_id=7, metric='any_rate')
 
-    def _write(self, value, detail, protocol='any_v1', **options):
+    def _write(self, value, detail, protocol='any_v1', reference='a' * 64, **options):
         from wama.common.models import ResultEvaluation
         from wama.model_manager.services.internal_quality import write_bench_note
         write_bench_note(self.WHERE, {'model_key': 'ollama:any', 'value': value, 'direction': 'lower',
-                                      'protocol': protocol, 'reference_sha256': 'a' * 64,
+                                      'protocol': protocol, 'reference_sha256': reference,
                                       'detail': detail}, **options)
         return ResultEvaluation.objects.get(**self.WHERE)
 
@@ -115,10 +115,13 @@ class ABenchKeepsTheMeasuresItReplacesTest(TestCase):
         self.assertFalse({iq.PER_ITEM_KEY, iq.FAILED_ATTEMPTS_KEY, iq.EARLIER_KEY}
                          & {name for one in earlier for name in one}, 'the lists per item stay out')
         # A note completed group by group : only the groups measured AGAIN were replaced.
-        self._write(0.2, {iq.FAILED_ATTEMPTS_KEY: {'en-fr': {'items': 1}}}, protocol='any_v3')
-        row = self._write(0.2, {}, protocol='any_v4')
-        self.assertEqual({'en-fr': {'items': 1}}, row.detail[iq.EARLIER_KEY][-1][iq.FAILED_ATTEMPTS_KEY],
-                         'towards another protocol the kept failures stay with the replaced measure')
+        # Towards another protocol the kept failures stay with the replaced measure, whatever their number.
+        many = {f'g{n}': {'items': 1, 'attempts': 2, 'recovered': 0, 'measured': 1012} for n in range(60)}
+        self._write(0.2, {iq.FAILED_ATTEMPTS_KEY: many, iq.GROUP_MARKS_KEY: many}, protocol='any_v3')
+        last = self._write(0.2, {}, protocol='any_v4').detail[iq.EARLIER_KEY][-1]
+        self.assertEqual((many, many), (last[iq.FAILED_ATTEMPTS_KEY], last[iq.GROUP_MARKS_KEY]))
+        # Read back, the last replaced comes first.
+        self.assertEqual([0.2, 0.2, 0.3, 0.4], [one['value'] for one in iq.earlier_measures()['ollama:any']])
 
     def test_a_note_completed_by_group_dates_each_group(self):
         """Second reading of the same day : the date and the conditions of the NOTE are those of the last
@@ -138,15 +141,22 @@ class ABenchKeepsTheMeasuresItReplacesTest(TestCase):
         # Another protocol takes nothing back : the whole note is replaced, its marks with it.
         other = self._write(0.1, {}, protocol='any_v2', groups={'fr-en': None}).detail
         self.assertEqual((0.2, ['fr-en']), (other[iq.EARLIER_KEY][-1]['value'], list(other[iq.GROUP_MARKS_KEY])))
+        # … and so is it when the pass took nothing back of the note (another set, under no name).
+        other = self._write(0.5, {}, protocol='any_v2', groups={'es-en': None}, completes=False).detail
+        self.assertEqual((0.1, ['es-en']), (other[iq.EARLIER_KEY][-1]['value'], list(other[iq.GROUP_MARKS_KEY])))
 
     def test_a_pass_that_played_nothing_replaces_no_measure(self):
         from wama.model_manager.services import internal_quality as iq
         conditions = 'wama.common.services.pass_conditions.conditions_of'
         with mock.patch(conditions, return_value={'hardware': 'card A'}):
-            self._write(0.4, {})
+            first = self._write(0.4, {})
         with mock.patch(conditions, return_value={'hardware': 'card B'}):
-            detail = self._write(0.4, {}, played=False).detail
-        self.assertEqual(({'hardware': 'card A'}, False), (detail[iq.CONDITIONS_KEY], iq.EARLIER_KEY in detail))
+            row = self._write(0.4, {}, played=False)
+        self.assertEqual(({'hardware': 'card A'}, False, first.measured_at),
+                         (row.detail[iq.CONDITIONS_KEY], iq.EARLIER_KEY in row.detail, row.measured_at))
+        # The same attempts read over ANOTHER set of tasks make another measure : the first one is kept.
+        row = self._write(0.6, {}, played=False, reference='b' * 64)
+        self.assertEqual([0.4], [one['value'] for one in row.detail[iq.EARLIER_KEY]])
 
     def test_what_is_too_long_to_keep_is_named(self):
         from wama.model_manager.services import internal_quality as iq

@@ -1047,7 +1047,7 @@ Le pendant des modèles inutilisés pour les librairies (multi-venv, étape 5 �
 - **Module** : Étage 3 de l'échelle des signaux — la MESURE INTERNE d'un modèle (`WAMA_QUALITE.md §4.1`, ⑧).
 - **API publique** (14) :
   - `scale_name(metric: str, protocol: str) -> str`
-  - `write_bench_note(where: dict, values: dict, groups: dict=None, played: bool=True) -> None` — Range la note d'un banc (`where` : la ligne ; `values` : ses champs, `detail` compris) en GARDANT la
+  - `write_bench_note(where: dict, values: dict, groups: dict=None, completes: bool=True, played: bool=True) -> None` — Range la note d'un banc (`where` : la ligne ; `values` : ses champs, `detail` compris) en GARDANT la
   - `earlier_measures(model_keys=None) -> Dict[str, List[dict]]` — `{model_key: [{'metric', 'direction', 'at', 'value', 'groups', …}]}` — les mesures REMPLACÉES des
   - `fold_failed_attempts(kept: dict, attempts: dict, failures, measured: dict, kept_items: dict=None) -> dict` — Le `FAILED_ATTEMPTS_KEY` d'une note après une mesure : celui que la note portait (`kept`, la
   - `evaluation_failures(model_keys=None) -> Dict[str, dict]` — `{model_key: {'items', 'failed_items', 'attempts', 'recovered'}}` — ce que les notes de banc

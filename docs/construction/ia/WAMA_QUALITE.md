@@ -5462,7 +5462,8 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      `.update(value=…)`, ni un banc hors de `wama/model_manager` ; le banc du code garde son propre journal
      de reprise (`attempts_path`) à côté de `pending_passes` ; l'empreinte d'une page d'OCR ne porte pas de
      version de la consigne du lecteur (une traduction, si) : la changer entre deux passages mêlerait deux
-     lectures.
+     lectures. Un arrêt net entre l'écriture d'une note et le ménage de son journal la ferait ranger deux
+     fois à la relance, la seconde comme une remesure (fenêtre d'un instant, laissée).
      ⏳ `decision:lots-evaluation-termines` — proposé à Fabien : garder les cards des lots terminés (rien
      n'est supprimé aujourd'hui). Sans elles : plus de texte à renoter, plus d'entrée pour un modèle neuf.
      ⏳ La reprise d'un modèle DISTANT part de la commande `bench` : le rejeu de la nuit

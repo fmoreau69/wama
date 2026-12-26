@@ -1161,14 +1161,19 @@ class TranslationBenchTest(TestCase):
         self.assertEqual(['en-fr', 'fr-en'], sorted(note('albert:at-once').detail['scores']))
         # A pair measured AGAIN keeps the measure it replaces ; the other pair, untouched, is not one.
         self.assertNotIn('earlier_measures', note('albert:at-once').detail)
-        before = note('albert:at-once').detail
+        row = note('albert:at-once')
+        row.detail.update(answered_from={'fr-en': '2026-12-20'}, item_space='a_set|a_judge',
+                          failures_by_pair={'fr-en': 1})
+        row.save()
+        before = row.detail
         run('albert:at-once')
         replaced, = [one['replaced_groups'] for one in note('albert:at-once').detail['earlier_measures']]
         self.assertEqual(['fr-en'], list(replaced))
         own = [v for path, v in before['per_item'].items() if path.startswith('fr-en/')]
         self.assertEqual({**before['scores']['fr-en'], **before['group_marks']['fr-en'],
-                          'value': round(sum(e for e, _n in own) / sum(n for _e, n in own), 4)},
-                         {k: v for k, v in replaced['fr-en'].items() if k not in ('failures', 'item_space')})
+                          'value': round(sum(e for e, _n in own) / sum(n for _e, n in own), 4),
+                          'answered_from': '2026-12-20', 'item_space': 'a_set|a_judge', 'failures': 1},
+                         replaced['fr-en'])
         # The sentence changed between the two days : its answer is no longer the answer to it.
         closed.add('Il pleut à Paris.')
         run('albert:changed')

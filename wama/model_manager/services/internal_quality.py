@@ -95,7 +95,8 @@ REPLACED_GROUPS_KEY = 'replaced_groups'
 MAX_EARLIER_CHARS = 2000
 
 
-def write_bench_note(where: dict, values: dict, groups: dict = None, played: bool = True) -> None:
+def write_bench_note(where: dict, values: dict, groups: dict = None, completes: bool = True,
+                     played: bool = True) -> None:
     """Range la note d'un banc (`where` : la ligne ; `values` : ses champs, `detail` compris) en GARDANT la
     mesure qu'elle remplace (Fabien, 2026-12-26 : « un rejeu ultérieur du lot pourrait agréger les données
     d'évaluation sous forme de versions dans les données directement » ; avis du concile du même jour :
@@ -103,10 +104,10 @@ def write_bench_note(where: dict, values: dict, groups: dict = None, played: boo
     un banc n'a pas de card, sa note le porte.
     `groups` : pour une note COMPLÉTÉE groupe par groupe (la traduction, paire par paire), les groupes que
     ce passage a mesurés, `{groupe: mesure d'avant, ou None s'il est neuf}` — seuls les groupes refaits
-    sont remplacés, et chacun garde SA date et SES conditions. Sans `groups`, ou sous un autre protocole
-    (rien n'est repris), la note entière est remplacée.
+    sont remplacés, et chacun garde SA date et SES conditions. Sans `groups`, sous un autre protocole, ou
+    quand le passage n'a rien REPRIS de la note (`completes` faux), la note entière est remplacée.
     `played` : False quand le passage n'a RIEN rejoué (les tentatives gardées du banc du code) — la même
-    mesure rangée de nouveau n'en remplace aucune."""
+    mesure rangée de nouveau n'en remplace aucune et garde sa date."""
     import json
 
     from django.db import transaction
@@ -125,7 +126,7 @@ def write_bench_note(where: dict, values: dict, groups: dict = None, played: boo
         old_detail = (old.detail or {}) if old else {}
         earlier = list(old_detail.get(EARLIER_KEY) or [])
         same_protocol = old is not None and old.protocol == values.get('protocol')
-        completed = groups is not None and same_protocol
+        completed = groups is not None and completes and same_protocol
         repeated = not played and same_protocol and old.reference_sha256 == values.get('reference_sha256')
         marks = dict(old_detail.get(GROUP_MARKS_KEY) or {}) if completed else {}
         if old is not None and not repeated:
@@ -143,7 +144,10 @@ def write_bench_note(where: dict, values: dict, groups: dict = None, played: boo
                 for name, value in old_detail.items():
                     if name in carried or name in kept:
                         continue
-                    if len(json.dumps(value)) > MAX_EARLIER_CHARS:
+                    # Ces deux-là grandissent avec les paires (28 en dépassent le plafond) et ne sont nulle
+                    # part ailleurs : toujours gardées.
+                    if (name not in (FAILED_ATTEMPTS_KEY, GROUP_MARKS_KEY)
+                            and len(json.dumps(value)) > MAX_EARLIER_CHARS):
                         left_out.append(name)
                     else:
                         kept[name] = value
@@ -161,7 +165,11 @@ def write_bench_note(where: dict, values: dict, groups: dict = None, played: boo
                 detail[CONDITIONS_KEY] = old_detail[CONDITIONS_KEY]
         elif conditions:
             detail[CONDITIONS_KEY] = conditions
-        ResultEvaluation.objects.update_or_create(**where, defaults={**values, 'detail': detail})
+        if repeated:
+            # `update` laisse `measured_at` (auto_now) : la mesure date de quand elle a été JOUÉE.
+            ResultEvaluation.objects.filter(pk=old.pk).update(**{**values, 'detail': detail})
+        else:
+            ResultEvaluation.objects.update_or_create(**where, defaults={**values, 'detail': detail})
 
 
 def earlier_measures(model_keys=None) -> Dict[str, List[dict]]:
