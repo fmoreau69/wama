@@ -1959,9 +1959,9 @@ def import_to_cam_analyzer(source_path, user, app_label='cam_analyzer'):
 # arbre de fichiers depuis le 2026-09-14), donc le menu ne peut plus proposer ce que le serveur
 # refuse : une app sans importeur n'apparaît tout simplement pas.
 #
-# ⏳ Reste dû : avatarizer et composer n'ont toujours PAS d'importeur — ils ne mentent
-# plus, c'est tout. Tous deux sont prompt-primaires (le fichier y est une RÉFÉRENCE : voix à
-# cloner, mélodie) : leur importeur attend le contrat d'import PAR RÔLE (`CARD_DESIGN §11.8`).
+# ✅ Avatarizer et composer n'ont PAS d'importeur, et n'en auront pas : un fichier seul n'y crée
+# rien (il faut aussi une consigne ou un son). Depuis le 2026-12-26, « Envoyer vers » y JOINT le
+# fichier au port de la card d'entrée qui le prend (`send_to.attaching_apps`), et l'utilisateur complète.
 # ✅ Le 3ᵉ trou (converter_01, app GÉNÉRÉE) est fermé le 2026-08-30 par la voie que ce
 # commentaire réclamait : l'importeur d'une jumelle est DÉRIVÉ de sa source (`importer_for()`
 # ci-dessous, via `generated_from` + le paramètre `app_label`), jamais une ligne écrite ici.
@@ -2010,8 +2010,12 @@ def _born_importer(label):
     l'emprunte aussi : le fichier va au PREMIER port de la card qui prend sa nature
     (`app_registry.file_ports_for`, la lecture de l'intake et des naissances), pointé ou copié
     comme par tout importeur (`reference_or_copy`), puis désigné à ce port. Les gardes et les refus
-    sont ceux du dépôt sur la card. None : aucun outil de création dérivable — l'app n'est pas offerte."""
+    sont ceux du dépôt sur la card. None : aucun outil de création dérivable, ou une app qui déclare
+    n'avoir aucune entrée (ses réglages suffisent) — l'app n'est pas offerte."""
+    from wama.common.app_registry import APP_CATALOG, takes_no_input
     from wama.tool_api import TOOL_REGISTRY, creator_derivable
+    if takes_no_input(APP_CATALOG.get(label)):
+        return None
     if not creator_derivable(label) or f'add_to_{label}' not in TOOL_REGISTRY:
         return None
 

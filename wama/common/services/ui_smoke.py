@@ -1903,8 +1903,38 @@ def register_add_scenarios():
 #     un `import_to_<app>` écrit à la main.
 # Une app peut donc être OFFERTE sans être RECEVABLE. Un test qui posterait sur l'endpoint ne
 # le verrait jamais : il faut passer par le menu, c'est-à-dire par le geste.
+def _extensions_joined_to_the_card(app: str, uid, exts) -> list:
+    """Celles de `exts` que « Envoyer vers… » offre de JOINDRE à la card de l'app, faute d'en créer un
+    élément (`send_to.attaching_apps`, 2026-12-26) ; [] pour toute autre app."""
+    from django.contrib.auth import get_user_model
+    from wama.common.services.send_to import attaching_apps
+    user = get_user_model().objects.get(pk=uid)
+    return [e for e in exts if app in {a for a, _paths in attaching_apps(user, ['x.' + e.lstrip('.')])}]
+
+
+#: Où un fichier envoyé s'est joint : le port de la card qui le désigne.
+_JOINED_PORT = """(name) => { const i = [...document.querySelectorAll('input[type=file]')]
+  .find(i => (i.dataset.designatedPath || '').split('/').pop() === name); return i ? i.id : null; }"""
+
+
+def _joined_to_the_card(page, name: str, url_path: str, posted, label: str):
+    """(ok, detail) — la page de l'app s'est ouverte, le fichier est sur un port, rien n'est importé."""
+    try:
+        page.wait_for_function(_JOINED_PORT, arg=name, timeout=30000)
+    except Exception:
+        return False, (f"« Envoyer vers {label} » : aucun port de la card ne porte {name} "
+                       f"(page ouverte : {page.url}) — l'écran dit « {_messages_a_l_ecran(page)[:160]} »")
+    if url_path.rstrip('/') not in page.url:
+        return False, f"le fichier est joint, mais sur {page.url} et non sur {url_path}"
+    if posted:
+        return False, f"le fichier est joint ET importé ({posted[0]}) : deux arrivées pour un envoi"
+    return True, (f"menu → {label} : sa page s'ouvre, le fichier joint au port "
+                  f"#{page.evaluate(_JOINED_PORT, name)}, rien n'est importé ni créé")
+
+
 def check_app_send_to(app: str, url_path: str):
-    """« Envoyer vers <app> » depuis le gestionnaire de fichiers crée-t-il un élément ? (ok, detail)."""
+    """« Envoyer vers <app> » depuis le gestionnaire de fichiers crée-t-il un élément — ou, pour une
+    app qu'un fichier seul ne lance pas, le JOINT-il à sa card ? (ok, detail)."""
     from wama.common.services.nightly_tests import SkipScenario
     from playwright.sync_api import sync_playwright
 
@@ -1945,6 +1975,9 @@ def check_app_send_to(app: str, url_path: str):
     uid = _test_account_id(app)
     if not uid:
         raise SkipScenario("id du compte de test illisible — sans lui, aucun dossier à peupler")
+
+    joined = [] if recevable else _extensions_joined_to_the_card(app, uid, exts)
+    exts = joined or exts
 
     # Le témoin est déposé dans le dossier TEMPORAIRE du compte de test — le seul emplacement
     # que `is_path_allowed` ouvre hors dossiers d'app, donc celui d'un vrai fichier utilisateur.
@@ -1990,9 +2023,11 @@ def check_app_send_to(app: str, url_path: str):
                 # inclus par `base.html` sur TOUTES les pages (`filemanager/sidebar.html`).
                 # On l'atteint donc depuis la page de l'app elle-même — ce qui est aussi le
                 # geste réel : on est dans l'app, on va chercher un fichier dans l'explorateur.
-                resp = page.goto(f"{BASE_URL.rstrip('/')}{url_path}",
+                # Une app qui JOINT s'ouvre d'elle-même : le geste part alors d'une AUTRE page.
+                start_path = '/' if joined else url_path
+                resp = page.goto(f"{BASE_URL.rstrip('/')}{start_path}",
                                  wait_until='networkidle', timeout=45000)
-                mauvaise_page = _exiger_la_page(page, resp, url_path)
+                mauvaise_page = _exiger_la_page(page, resp, start_path)
                 if mauvaise_page:
                     return mauvaise_page
                 page.wait_for_selector(f'{ARBRE} .jstree-anchor', timeout=20000)
@@ -2055,6 +2090,12 @@ def check_app_send_to(app: str, url_path: str):
                 # le `<span>` du libellé : `:text-is` retient le plus PETIT élément porteur du
                 # texte, donc jamais le bouton qui l'enveloppe avec son icône.
                 choix = page.query_selector(f'{menu} .wama-cm-item > span:text-is("{libelle}")')
+                if joined:
+                    if not choix:
+                        return False, (f"« Envoyer vers… » n'offre pas {libelle}, dont la card prend "
+                                       f"pourtant {temoin.suffix}")
+                    choix.click()
+                    return _joined_to_the_card(page, temoin.name, url_path, poste, libelle)
                 if not recevable:
                     # Le contrôle INVERSE, et c'est lui qui garde la porte fermée : une app que
                     # le serveur ne sait pas remplir ne doit PAS être proposée. Le mesurer ici
@@ -3097,9 +3138,13 @@ def check_app_folder_import(app: str, url_path: str):
     """
     import tempfile
 
+    from wama.common.app_registry import APP_CATALOG, takes_no_input
     from wama.common.services.nightly_tests import SkipScenario
     from playwright.sync_api import sync_playwright
 
+    if takes_no_input(APP_CATALOG.get(app) or {}):
+        raise SkipScenario("l'app ne déclare aucune entrée : un dossier n'a rien à y apporter — "
+                           "geste non applicable")
     jeton = _test_session_key(app)
     if not jeton:
         raise SkipScenario("aucun compte de test disponible (wama_nightly_test / wama_ui_smoke_v3) "

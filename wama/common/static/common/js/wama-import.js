@@ -583,7 +583,7 @@
     }
 
     var api = { handleFiles: handleFiles, handleDesignations: handleDesignations,
-                ingestText: ingestText, brancher: brancher };
+                ingestText: ingestText, brancher: brancher, takes: takenByAPort };
     if (cfg.fileInputId) REGISTRY[cfg.fileInputId] = api;
     if (cfg.dropZoneId) REGISTRY[cfg.dropZoneId] = api;
     return api;
@@ -597,6 +597,39 @@
   // vivent dans wama-app-base.js (`WamaApp.filesFromServerPaths` / `injectFiles`) : ce
   // fichier-ci n'est chargé que par les apps GÉNÉRÉES, l'explorateur est sur toutes les pages.
 
+  // ── ARRIVÉE d'un « Envoyer vers » (2026-12-26) ─────────────────────────────────────────────
+  // Une app qui ne crée rien d'un fichier seul s'ouvre avec ce fichier JOINT : la source le laisse
+  // sous l'adresse de la page (`wama-send-to.js`), la voie d'import dont un port le prend le reçoit
+  // comme un fichier glissé depuis l'arbre. Lu UNE fois : un rechargement ne le rejoint pas.
+  var ARRIVAL = 'wama.arrival:';
+  function arrive(items) {
+    var voies = Object.keys(REGISTRY).map(function (id) { return REGISTRY[id]; })
+      .filter(function (api, i, all) { return all.indexOf(api) === i; });
+    var left = (items || []).filter(function (i) { return i && i.path; });
+    voies.forEach(function (api) {
+      var mine = left.filter(function (item) { return api.takes(toDesignation(item)); });
+      if (!mine.length) return;
+      left = left.filter(function (item) { return mine.indexOf(item) < 0; });
+      api.handleDesignations(mine);
+    });
+    if (left.length && global.WamaApp && WamaApp.toast) {
+      WamaApp.toast('Fichier non attendu ici : '
+                    + left.map(function (i) { return i.name || i.path; }).join(', '), 'warning');
+    }
+  }
+  function takeArrival() {
+    var held = null;
+    try {
+      held = sessionStorage.getItem(ARRIVAL + location.pathname);
+      if (held) sessionStorage.removeItem(ARRIVAL + location.pathname);
+      held = held && JSON.parse(held);
+    } catch (e) { held = null; }
+    if (held && held.length) arrive(held);
+  }
+  // Après `load` : la card et ses ports sont câblés (briques et page chargées), quel que soit l'ordre.
+  if (global.addEventListener) global.addEventListener('load', function () { setTimeout(takeArrival, 0); });
+
+  WamaImport.arrive = arrive;
   WamaImport.accepts = accepts;
   global.WamaImport = WamaImport;
 })(window);

@@ -324,6 +324,48 @@ def _apps_receveuses(user):
         yield app, (APP_CATALOG.get(app) or {})
 
 
+def attaching_apps(user, paths) -> list:
+    """`[(app, chemins)]` des apps qui ne CRÉENT rien d'un fichier seul mais dont la card d'entrée le
+    PREND (2026-12-26) : un personnage 3D attend un son avant d'être une vidéo, une mélodie une consigne.
+    Déduit, jamais listé : aucun importeur (`importer_for`), l'extension déclarée (`accepts_file`), un port
+    de la card pour cette nature (`file_ports_for`), et l'accès à la page. La page de l'app s'ouvre alors
+    avec le fichier JOINT à ce port (`WamaImport`) : rien n'est copié, rien n'est créé, l'utilisateur
+    complète et ajoute."""
+    from wama.accounts.permissions import accessible
+    from wama.common.app_registry import APP_CATALOG, accepts_file, category_of_path, file_ports_for
+    from wama.filemanager.views import importer_for
+    found = []
+    for app, spec in APP_CATALOG.items():
+        taken = [p for p in paths if spec.get('url_name') and accepts_file(app, p)]
+        if not taken or importer_for(app) is not None or not accessible(user, 'app', app):
+            continue
+        taken = [p for p in taken if file_ports_for(app, category_of_path(p))]
+        if taken:
+            found.append((app, taken))
+    return found
+
+
+def _attaching(user, paths, partial: bool) -> list:
+    """Les destinations de `attaching_apps`, à la règle de `destinations` (tout, ou une partie annoncée).
+    `attach` : l'adresse de la page et les fichiers, leur type compris — le navigateur ne le devine pas
+    d'un chemin, et un port audio se reconnaît à lui."""
+    from django.urls import NoReverseMatch, reverse
+    from wama.common.app_registry import APP_CATALOG
+    from wama.common.utils.mime_utils import guess_mime_type
+    found = []
+    for app, taken in attaching_apps(user, [p for p in paths if designable(user, p)]):
+        if not partial and len(taken) < len(paths):
+            continue
+        spec = APP_CATALOG[app]
+        try:
+            url = reverse(spec['url_name'])
+        except NoReverseMatch:
+            continue
+        files = [{'path': p, 'name': PurePosixPath(p).name, 'type': guess_mime_type(p) or ''} for p in taken]
+        found.append(_destination(app, spec, acceptes=taken, attach={'url': url, 'files': files}))
+    return found
+
+
 def designation_receivers(user) -> list:
     """Les apps SANS PAGE qui reçoivent des fichiers DÉSIGNÉS (`register_pageless_tool(
     receives_designations=True)` — l'assistant) et que CE compte ouvre (`accessible`, le portier de
@@ -383,6 +425,9 @@ def destinations(user, chemins, partiel: bool = False) -> list:
     de l'arbre de fichiers, 2026-09-14) : une app qui en prend une partie est offerte, et le menu
     DIT combien — un envoi partiel ANNONCÉ n'est plus silencieux.
 
+    S'y ajoutent les apps dont la card d'entrée prend le fichier sans pouvoir en créer un élément
+    (`attaching_apps`, 2026-12-26) : `attach`, la page de l'app s'ouvre avec le fichier joint.
+
     Viennent ensuite les apps qui reçoivent par DÉSIGNATION (`designation_receivers`, 2026-11-17 —
     l'assistant) : `designate: true`, la page leur livre les chemins au lieu de les importer.
 
@@ -403,7 +448,7 @@ def destinations(user, chemins, partiel: bool = False) -> list:
         if not partiel and len(acceptes) < len(avec_extension):
             continue
         sortie.append(_destination(app, spec, acceptes=acceptes))
-    return sortie + _receiving(user, avec_extension, partiel)
+    return sortie + _attaching(user, avec_extension, partiel) + _receiving(user, avec_extension, partiel)
 
 
 def destinations_dossier(user, folder: str = '') -> list:

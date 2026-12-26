@@ -110,8 +110,8 @@ class DestinationsTest(TestCase):
                           f"{app} est offerte alors qu'elle ne déclare pas .png")
 
     def test_une_app_est_offerte_seulement_si_elle_a_un_IMPORTEUR(self):
-        """`avatarizer` et `composer` n'en ont pas (prompt-primaires) : ils ne doivent pas
-        apparaître, même si leurs extensions correspondent. Ils ne mentent plus, c'est tout.
+        """Une app sans importeur (un fichier seul n'y crée rien) n'est offerte que pour JOINDRE le
+        fichier à sa card (`attaching_apps`, 2026-12-26) — jamais pour un import que le serveur refuse.
         Seule autre voie : une app sans page qui DÉCLARE recevoir par désignation (2026-11-17),
         livrée par la page, jamais importée."""
         from wama.common.services.send_to import designation_receivers
@@ -119,6 +119,9 @@ class DestinationsTest(TestCase):
         for d in destinations(self.u, ['converter/1/output/x.png']):
             if d.get('designate'):
                 self.assertIn(d['app'], designation_receivers(self.u))
+                continue
+            if d.get('attach'):
+                self.assertIsNone(importer_for(d['app']), f"{d['app']} : importer ET joindre")
                 continue
             self.assertIsNotNone(importer_for(d['app']),
                                  f"{d['app']} offerte sans importeur")
@@ -1026,3 +1029,131 @@ class AssistantSectionRevealsWhatItReceivesUnderV8Test(SimpleTestCase):
         self.assertEqual([{'avatar': True}, {'avatar_collapsed': False}], self._read('__persisted'))
         self.assertEqual('', self._read("nodes['assistant-avatar-section'].style.display"))
         self.assertFalse(self._read("nodes['assistant-body'].hidden"))
+
+
+class AFileAloneIsJoinedToTheCardTest(TestCase):
+    """An app that creates nothing from a file alone, but whose entry card TAKES it (`attaching_apps`,
+    2026-12-26 — a 3D character waits for a sound before it is a video) : offered with the address of its
+    page and the file to join. Read on the whole catalogue, no app named."""
+
+    def setUp(self):
+        self.u = _utilisateur('envoi_joindre')
+
+    def _own(self, name):
+        from django.conf import settings
+        rel = f'users/{self.u.pk}/temp/{name}'
+        path = Path(settings.MEDIA_ROOT) / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b'x')
+        self.addCleanup(path.unlink, missing_ok=True)
+        return rel
+
+    def test_every_app_of_the_catalogue_is_imported_into_joined_or_takes_nothing(self):
+        """The two ways exclude each other, and no app with a file port is left without one."""
+        from wama.accounts.permissions import accessible
+        from wama.common.app_registry import (APP_CATALOG, accepts_file, category_of_path,
+                                              file_ports_for, takes_no_input)
+        from wama.common.services.send_to import attaching_apps
+        from wama.filemanager.views import importer_for
+        joined = 0
+        for app, spec in APP_CATALOG.items():
+            if not accessible(self.u, 'app', app):
+                continue
+            for ext in dict.fromkeys(spec.get('input_extensions') or ()):
+                name = 'x.' + ext.lstrip('.')
+                offered = app in {a for a, _p in attaching_apps(self.u, [name])}
+                expected = (importer_for(app) is None and accepts_file(app, name)
+                            and bool(file_ports_for(app, category_of_path(name))))
+                with self.subTest(app=app, ext=ext):
+                    self.assertEqual(expected, offered)
+                joined += offered
+            if takes_no_input(spec):
+                with self.subTest(app=app):
+                    self.assertIsNone(importer_for(app), 'nothing is sent to an app without input')
+        self.assertGreater(joined, 0, 'an app takes a file it cannot create from')
+
+    def test_the_destination_carries_the_page_and_the_type_of_each_file(self):
+        from wama.common.services.send_to import attaching_apps
+        rel = self._own('voice.wav')
+        self.assertTrue(attaching_apps(self.u, [rel]))
+        for app, _paths in attaching_apps(self.u, [rel]):
+            found = next(d for d in destinations(self.u, [rel]) if d['app'] == app)
+            with self.subTest(app=app):
+                self.assertEqual([{'path': rel, 'name': 'voice.wav', 'type': found['attach']['files'][0]['type']}],
+                                 found['attach']['files'])
+                self.assertTrue(found['attach']['files'][0]['type'].startswith('audio/'))
+                self.assertTrue(found['attach']['url'].startswith('/'))
+
+    def test_what_the_account_may_not_designate_is_not_offered_for_joining(self):
+        from wama.common.services.send_to import attaching_apps
+        self.assertTrue(attaching_apps(self.u, ['users/999999/temp/voice.wav']), 'the extension alone would do')
+        self.assertFalse([d for d in destinations(self.u, ['users/999999/temp/voice.wav']) if d.get('attach')])
+
+
+class JoiningUnderV8Test(SimpleTestCase):
+    """The two ends of the gesture : `WamaSendTo` leaves the file to the page it opens, `WamaImport` of
+    that page gives it to the import way whose port takes it, once."""
+
+    PAGE = """
+    var window = this, __store = {}, __gone = [], __toasts = [], __loaded = [];
+    var location = { pathname: '/here/', href: 'http://w/here/', assign: function (u) { __gone.push(u); } };
+    function URL(u) { this.pathname = u; }
+    function setTimeout(f) { f(); }
+    function addEventListener(t, f) { if (t === 'load') __loaded.push(f); }
+    var sessionStorage = { getItem: function (k) { return __store[k] || null; },
+      setItem: function (k, v) { __store[k] = v; }, removeItem: function (k) { delete __store[k]; } };
+    function CustomEvent(t, o) { this.type = t; this.detail = (o || {}).detail; }
+    var INPUTS = {};
+    function input(id, accept) { return { id: id, dataset: {}, files: [], getAttribute: function () { return accept; },
+      addEventListener: function () {}, dispatchEvent: function () {} }; }
+    INPUTS.sound = input('sound', 'audio/*'); INPUTS.shape = input('shape', '.glb');
+    var __joined = [];
+    var document = { readyState: 'complete', cookie: '', addEventListener: function () {}, dispatchEvent: function () {},
+      getElementById: function (id) { return INPUTS[id] || null; }, querySelector: function () { return null; } };
+    var WamaApp = { toast: function (m) { __toasts.push(m); },
+      designateInto: function (inp, list) { list.forEach(function (f) { __joined.push([inp.id, f.designation]); }); } };
+    var __resolved = null;
+    function fetch() { return Promise.resolve({ ok: true, json: function () { return Promise.resolve(__resolved); } }); }
+    """
+    FILES = [{'path': 'users/1/a.glb', 'name': 'a.glb', 'type': 'model/gltf-binary'}]
+
+    def setUp(self):
+        if not _V8:
+            self.skipTest('py_mini_racer absent de ce venv : pas de V8 pour exécuter la brique')
+        from py_mini_racer import MiniRacer
+        self.v8 = MiniRacer()
+        self.v8.eval(self.PAGE)
+        for name in ('wama-import.js', 'wama-send-to.js'):
+            self.v8.eval((_JS / name).read_text(encoding='utf-8'))
+        self.v8.eval("WamaImport({ fileInputId: 'sound', attach: ['sound', 'shape'] });")
+
+    def _read(self, expression):
+        import json
+        return json.loads(self.v8.eval('JSON.stringify(' + expression + ')'))
+
+    def _send(self, url):
+        import json
+        resolved = {'chemins': ['users/1/a.glb'], 'endpoint': '/import/', 'destinations': [
+            {'app': 'x', 'libelle': 'X', 'acceptes': ['users/1/a.glb'],
+             'attach': {'url': url, 'files': self.FILES}}]}
+        self.v8.eval(f'__resolved = {json.dumps(resolved)}; WamaSendTo.entreesPourChemins(["users/1/a.glb"])'
+                     '.then(function (l) { l[0].agir(); });')
+
+    def test_the_page_of_the_app_opens_with_the_file_joined_to_the_port_that_takes_it(self):
+        self._send('/there/')
+        self.assertEqual(['/there/'], self._read('__gone'))
+        self.assertEqual([], self._read('__joined'))
+        self.v8.eval("location.pathname = '/there/'; __loaded.forEach(function (f) { f(); });")
+        self.assertEqual([['shape', 'users/1/a.glb']], self._read('__joined'))
+        self.v8.eval('__loaded.forEach(function (f) { f(); });')
+        self.assertEqual(1, len(self._read('__joined')), 'read once : a reload does not join it again')
+
+    def test_on_the_page_itself_it_is_joined_at_once(self):
+        self._send('/here/')
+        self.assertEqual([], self._read('__gone'))
+        self.assertEqual([['shape', 'users/1/a.glb']], self._read('__joined'))
+
+    def test_a_file_no_port_takes_is_said(self):
+        self.v8.eval("WamaImport.arrive([{path: 'users/1/b.csv', name: 'b.csv'}]);")
+        self.assertEqual([], self._read('__joined'))
+        self.assertIn('b.csv', ' '.join(self._read('__toasts')))

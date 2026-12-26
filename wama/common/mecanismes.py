@@ -1532,7 +1532,11 @@ MECHANISMS = (
               "DÉSIGNÉS (`register_pageless_tool(receives_designations=True)` — l'assistant, "
               "2026-11-17) est offerte par déclaration, accès et règle de la désignation "
               "(`check_designation`) : la page lui livre les chemins par l'événement du glisser "
-              "(`filemanager:designate`), rien n'est importé. Porte aussi l'INVERSE (2026-09-18) : "
+              "(`filemanager:designate`), rien n'est importé. Une app qu'un fichier seul ne lance pas, "
+              "mais dont la card le PREND (`attaching_apps`, 2026-12-26 — l'Avatarizer attend un son, le "
+              "Composer une consigne), est offerte pour le JOINDRE : sa page s'ouvre, le fichier désigné "
+              "sur le port de sa nature (`WamaImport.arrive`), rien n'est copié ni créé. "
+              "Porte aussi l'INVERSE (2026-09-18) : "
               "`item_for_output_path` — de quel élément un chemin de `media/` est la SORTIE "
               "(candidats par requête, CONFIRMATION par l'adapter), route "
               "`api/element-pour-chemin/` — ce qui donne à l'arbre les gestes d'élément",
