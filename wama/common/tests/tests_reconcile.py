@@ -19,10 +19,10 @@ Ces tests fixent les deux gardes. Sans eux, la correction se reperdrait au premi
 c'est le genre de défaut qu'on ne retrouve qu'en le cherchant.
 """
 
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from django.contrib.auth.models import User
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 
 from wama.common.utils import process_control
 
@@ -145,6 +145,46 @@ class PageCallDoesNotWaitForTheFleetTest(TestCase):
             process_control.reconcile_orphaned_running([self.job])
             process_control.reconcile_orphaned_running([self.job])
         self.assertEqual(1, len(_HeldThread.held))
+
+
+class FleetPhotoTrustsOnlyWhoAnsweredBothTest(SimpleTestCase):
+    """2026-12-26 — the second card of a lot was killed 7 s after it started: on a loaded machine the
+    worker answered `reserved` in time and `active` too late, and the photo held it a reliable
+    witness of a task it was running. Being quoted once is not having answered."""
+
+    TASK = [{'id': 'tid-running'}]
+
+    def _photo(self, active, reserved):
+        asked = []
+        inspect = Mock()
+        inspect.active.side_effect = lambda: asked.append('active') or active
+        inspect.reserved.side_effect = lambda: asked.append('reserved') or reserved
+        with patch('celery.current_app.control.inspect', return_value=inspect):
+            return process_control.collect_worker_snapshot(), asked
+
+    def _orphaned(self, snapshot):
+        _FakeResult.states = ['STARTED']
+        with patch('celery.result.AsyncResult', _FakeResult), \
+             patch.object(process_control, 'task_owner', return_value='default@host'):
+            return process_control.is_task_orphaned('tid-running', snapshot)
+
+    def test_a_worker_silent_on_one_question_proves_nothing(self):
+        for active, reserved in ((None, {'default@host': []}), ({'default@host': []}, None),
+                                 ({'gpu@host': []}, {'default@host': [], 'gpu@host': []})):
+            photo, _asked = self._photo(active, reserved)
+            self.assertNotIn('default@host', photo['workers'])
+            self.assertFalse(self._orphaned(photo), (active, reserved))
+
+    def test_a_worker_that_answered_both_without_the_task_still_proves_its_death(self):
+        photo, _asked = self._photo({'default@host': []}, {'default@host': []})
+        self.assertTrue(self._orphaned(photo))
+        photo, _asked = self._photo({'default@host': self.TASK}, {'default@host': []})
+        self.assertFalse(self._orphaned(photo))
+
+    def test_the_queue_is_asked_before_the_running_tasks(self):
+        """A task only moves from the queue to running: asked the other way round, one that moves
+        between the two answers is in neither."""
+        self.assertEqual(['reserved', 'active'], self._photo({}, {})[1])
 
 
 class _FakeResult:

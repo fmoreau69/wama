@@ -550,9 +550,9 @@ def reconcile_if_stuck(instance, *, status_field: str = "status", task_field: st
 
 def collect_worker_snapshot(timeout: float = 2.0):
     """
-    Photo de la flotte Celery en UNE interrogation :
+    Photo de la flotte Celery, en deux questions (`reserved`, puis `active`) :
 
-        {'workers':  {noms des workers AYANT RÉPONDU},
+        {'workers':  {noms des workers AYANT RÉPONDU AUX DEUX},
          'task_ids': {task_id actifs + réservés SUR CES workers}}
 
     Renvoie None si aucun worker ne répond (broker injoignable / flotte à l'arrêt) :
@@ -565,20 +565,27 @@ def collect_worker_snapshot(timeout: float = 2.0):
 
     Conséquence, à ne jamais oublier : **`task_ids` ne prouve JAMAIS une absence.** Seul
     `workers` dit de qui la photo est fiable. Voir `is_task_orphaned`.
+
+    ⚠ Un worker qui n'a répondu qu'à UNE question n'y figure pas (2026-12-26, vécu : le second
+    personnage d'un lot, tué 7 s après son départ). Les deux questions ont chacune leur délai :
+    machine chargée, `active` restait sans réponse et `reserved` en avait une — SANS la tâche,
+    puisqu'elle était en cours —, et le worker passait pour un témoin fiable. Mesuré sur un worker
+    jetable au délai trop court : 14 lectures sur 52 dans ce cas. Et la file se demande d'ABORD :
+    une tâche ne va que de la file vers « en cours », l'ordre inverse la manque des deux côtés.
     """
     try:
         from celery import current_app
         insp = current_app.control.inspect(timeout=timeout)
-        active = insp.active()
         reserved = insp.reserved()
+        active = insp.active()
     except Exception:
         return None
     if active is None and reserved is None:
         return None
-    workers, ids = set(), set()
+    workers = set(active or {}) & set(reserved or {})
+    ids = set()
     for group in (active or {}, reserved or {}):
-        for worker, tasks in group.items():
-            workers.add(worker)
+        for tasks in group.values():
             for t in (tasks or []):
                 tid = t.get("id") if isinstance(t, dict) else None
                 if tid:

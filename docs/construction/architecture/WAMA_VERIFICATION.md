@@ -332,6 +332,15 @@ voir aucun palier : il faudra une entrée plus longue) **et le câblage transcri
 > `wama/common/tests/tests_reconcile.py` (4 tests), parce qu'un défaut pareil ne se retrouve qu'en le
 > cherchant.
 >
+> **Le même geste en a trouvé un autre le 2026-12-26** (lot de l'app Modeler, workers chargés) : une card
+> VIVANTE déclarée « worker arrêté » 7 s après son départ. La photo de la flotte
+> (`process_control.collect_worker_snapshot`) pose deux questions, chacune avec son délai ; un worker qui ne
+> répondait qu'à la seconde passait pour témoin fiable d'une tâche qu'il exécutait. Seul compte désormais celui
+> qui a répondu aux DEUX, et la file se demande avant les tâches en cours
+> (`FleetPhotoTrustsOnlyWhoAnsweredBothTest`). Même effet sur la relance d'un worker occupé, qui pouvait ne plus
+> demander le mot de passe. Et une app SANS ENTRÉE monte ici son lot par le tableur de réglages qu'elle publie,
+> au lieu d'être sautée.
+>
 > ⚠ Et il a fallu **trois** corrections d'instrument avant d'y arriver — le scénario visait le
 > premier lot de la page au lieu du sien, ne laissait pas la page se recharger, et montait son
 > lot par le gabarit à URL fictive. *Chacune accusait l'app à la place du harnais ; c'est le

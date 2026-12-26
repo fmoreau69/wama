@@ -8690,30 +8690,38 @@ def check_app_batch_processing(app: str, url_path: str):
             # créent alors deux éléments voués à l'échec, et le scénario conclut « la chaîne de
             # production est cassée » sur un défaut d'instrument. Le dépôt ordinaire, lui, est
             # exactement ce que `<app>.processing` valide déjà.
-            exclus = '[id*="atch"], [id*="elody"], [id*="eference"], [id*="voice"], [id*="avatar"]'
-            champ = page.query_selector(f'{_page_scope(page)}[data-wama-nic] input[type=file]:not({exclus})')
-            if not champ:
-                raise SkipScenario("aucun champ d'import au contrat de la card commune — "
-                                   "impossible de monter un lot")
-            # A single-file field takes no multi-drop: Playwright REFUSES to set two files on it
-            # (« Non-multiple file input can only accept single file »), which was reported as an
-            # error of the app (composer, writer_01, 2026-10-12). Same verdict as the one below.
-            if champ.get_attribute('multiple') is None:
-                raise SkipScenario("le champ d'import n'accepte qu'un fichier — cette app n'offre "
-                                   "pas le multi-dépôt, il n'y a pas de lot à démarrer")
+            #
+            # Une app SANS ENTRÉE (`takes_no_input`, 2026-12-26) n'a aucun fichier à déposer : son lot
+            # EST le tableur de réglages qu'elle publie, et sa ligne d'exemple ne désigne aucune source
+            # — la réserve ci-dessus ne la concerne pas.
             IDS = IDS_CARDS_JS
             avant_ids = set(page.evaluate(IDS))
-            temoins = [_fichier_temoin(champ.get_attribute('accept') or '') for _ in range(2)]
-            try:
-                champ.set_input_files([str(x) for x in temoins])
-                _add_after_deposit(page, champ)
-                page.wait_for_timeout(6000)
-            finally:
-                for x in temoins:
-                    try:
-                        x.unlink()
-                    except OSError:
-                        pass
+            from wama.common.app_registry import APP_CATALOG, takes_no_input
+            if takes_no_input(APP_CATALOG.get(app) or {}):
+                _monter_par_la_voie_de_lot(page, "l'app n'a pas d'entrée à déposer", app)
+            else:
+                exclus = '[id*="atch"], [id*="elody"], [id*="eference"], [id*="voice"], [id*="avatar"]'
+                champ = page.query_selector(f'{_page_scope(page)}[data-wama-nic] input[type=file]:not({exclus})')
+                if not champ:
+                    raise SkipScenario("aucun champ d'import au contrat de la card commune — "
+                                       "impossible de monter un lot")
+                # A single-file field takes no multi-drop: Playwright REFUSES to set two files on it
+                # (« Non-multiple file input can only accept single file »), which was reported as an
+                # error of the app (composer, writer_01, 2026-10-12). Same verdict as the one below.
+                if champ.get_attribute('multiple') is None:
+                    raise SkipScenario("le champ d'import n'accepte qu'un fichier — cette app n'offre "
+                                       "pas le multi-dépôt, il n'y a pas de lot à démarrer")
+                temoins = [_fichier_temoin(champ.get_attribute('accept') or '') for _ in range(2)]
+                try:
+                    champ.set_input_files([str(x) for x in temoins])
+                    _add_after_deposit(page, champ)
+                    page.wait_for_timeout(6000)
+                finally:
+                    for x in temoins:
+                        try:
+                            x.unlink()
+                        except OSError:
+                            pass
             page.goto(url, wait_until='networkidle', timeout=45000)
             page.wait_for_timeout(1500)
             # Les ids que CE passage a créés — la seule prise qui distingue notre lot des lots

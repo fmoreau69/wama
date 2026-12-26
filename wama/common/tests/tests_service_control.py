@@ -861,7 +861,7 @@ class ProcessOrdersTest(_WithLogs):
             for active, busy in ((None, True), ({'other@h': []}, True), ({node: []}, False),
                                  ({node: [{'id': 't'}]}, True)):
                 inspect.active.return_value = active
-                inspect.reserved.return_value = {}
+                inspect.reserved.return_value = {node: []}
                 self.assertEqual(busy, supervision._worker_busy('gpu'), active)
         self.assertFalse(supervision._worker_busy('beat'))
 

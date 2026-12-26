@@ -6768,8 +6768,12 @@ programmes 3D (Blender, Unreal…), et un outil comme MakeHuman — des corps r�
   · Le GLB s'envoie à l'Avatarizer par « Envoyer vers » : sa page s'ouvre, le personnage joint, il reste à donner
   la voix. Il porte la mention « synthétique » et les réglages qui le refont.
   · Mesuré : un vrai personnage par la tâche de la card, 4,8 Mo, 59 s ; 15 gestes navigateur verts sur la page ;
-  conformité 96 % (Writer 91, Translator 95). ⏳ Restent : ▶, lot lancé, nœud du Studio et outil de l'assistant
-  joués par les VRAIS workers (après une relance) ; le regard et le jean (essai du même jour) ; quatre critères
+  conformité 96 % (Writer 91, Translator 95).
+  · ✅ Joué par les VRAIS workers après la relance du soir : ▶ (72 s, fichier téléchargé), mort d'un worker, lot
+  de deux lancé (2/2, ZIP), demande en clair à l'assistant (ajout, lancement, suivi), et la chaîne du Studio
+  Modeler → Avatarizer avec un texte à dire (le personnage parle, vidéo de 5,6 s). Le lot a d'abord tué son second
+  personnage : défaut COMMUN de la photo des workers, corrigé (`WAMA_VERIFICATION §3`, 26/12), servi à la relance.
+  ⏳ Restent : le regard et le jean (essai du même jour) ; quatre critères
   que n'a aucune app née d'un manifeste ou presque (descriptif moteur, aperçu pendant, durée apprise, messages).
 - **Essai suivant** : le même personnage, de Blender à Unreal, squelette ANIMABLE à l'arrivée. Epic documente
   un serveur MCP officiel et expérimental à partir d'Unreal 5.8 ; des imports en série iraient mieux par un script fixe.
