@@ -1521,6 +1521,49 @@ aucune migration, aucun changement de contrat de surface.
 > - Restés tels quels : `translations` met aussi en doute `pgettext_iface` (faux positif sans gravité) ;
 >   `free_*`/`cachefile_*` ne s'atteignent aujourd'hui que par `bpy.ops`, déjà gardé.
 >
+> 🔴 **DÉCISION DE FABIEN DU 2026-12-26 — le dev depuis l'assistant avance PAR PALIERS** (après la
+> septième relecture à neuf) : *« Rien n'est commité automatiquement […] il faut soit que le code soit
+> correct et ne casse rien, soit que l'on puisse se rendre compte d'erreurs ajoutées involontairement et
+> donc ajouter systématiquement les tests nécessaires […] Ce que j'imagine, c'est avancer par paliers.
+> Par exemple, commencer par ne permettre du dev depuis l'assistant qu'en bac à sable, diagnostique +
+> debug, dev prévu dans la route (app, lib, models). Donc du dev plutôt d'intégration, d'ajouts et de
+> debug. Pas du dev profond de WAMA comme on fait ici. Pour git, l'assistant ne sait que consulter, pas
+> commiter ni pusher. Pas de relecture systématique de Claude. Je le demanderai explicitement en cas de
+> doute. Mais il faut vraiment que WAMA commence à être éprouvé sur le code […] améliorer ses
+> compétences, capacités, son guidage lors de tâches de dev […] reprendre la supervision de Claude pour
+> lancer des tâches de dev depuis l'assistant au lieu de les faire lui-même. »*
+> Elle RENVERSE le défaut de `dev_write_rules` (tout ce qui n'est pas listé était libre : ce sera
+> refusé, le PALIER déclarant ce qui s'écrit) et retire la relecture AUTOMATIQUE de Claude (le doute
+> redevient une information montrée à l'administrateur). Ce qui en reste à écrire est le plan du
+> palier 1, ci-dessous — ⏳, aucune ligne écrite à cette date.
+>
+> ⏳ **Septième relecture à neuf (2026-12-26, sur `9b169e56b`), écarts confirmés à la ligne, NON corrigés**
+> — ceux que la décision ci-dessus rend sans objet en retirant la relecture automatique sont marqués (∅) :
+> - (∅) un diff de plus de 12 000 caractères était relu dans la sortie STOCKÉE (`dev_write_rules.review_request`),
+>   pas dans le diff du plan ; le veilleur notifiait encore à chaque ronde un plan en échec ou une relecture
+>   relancée (`dev_tools._claude_review`) ; budget de temps « sous 120 s » faux (`_task_plan` + `--apply`) ;
+>   `pseudonymised` écrit, jamais lu.
+> - `mcp_external.call_tool` : une RÉÉCRITURE DE PIXELS part sans copie et sans accord quand la copie échoue
+>   (`no_copy_made`) — `_OVERWRITES_PIXELS` est aussi une lecture par motif dans un module qui lit par AST.
+> - `run_task._take_lock` : deux reprises d'un verrou périmé se croisent (le second `unlink` retire celui du
+>   premier), un verrou libéré entre `exists()` et `stat()` lève, et le `finally` retire le verrou d'un autre ;
+>   le nom hache le chemin, différent sous WSL et sous Windows pour le même arbre.
+> - `run_task.main` : « sans Django » se décide sur `'--apply' not in sys.argv` — `--apply=x` ou une abréviation
+>   (`--appl`) charge Django ; aucun test ne l'atteste.
+> - `run_task.write_text` : un fichier aux fins de ligne MÉLANGÉES est réécrit entier en CRLF.
+> - `BLENDER_BACKUP` : changer `image.file_format` remet les options d'enregistrement de l'image à celles du
+>   format (qualité JPEG, profondeur) — à vérifier sur Blender ; une image UDIM n'est pas traitée. Voie
+>   envisagée : copier les pixels dans une image TEMPORAIRE, sans toucher l'originale.
+> - `GUARD_NAMES` attrape trop (`model.eval()`, un alias court `r` contre `r'…'`) et pas assez (`unlink`,
+>   `os.remove`, `.delete()`, `cursor.execute`) ; sans `root`, `from wama.common import X` lie toute `X` —
+>   la branche de production (`root` donné) n'est pas testée.
+> - Les tests des accroches Blender rangées ne distinguent pas « rendue au modèle » de « demande l'accord ».
+> - `assistant-dev.md:48` confie encore « un commit » à Claude Code, et rien n'empêche `dev_claude_code(write)`
+>   de commiter — contraire à « l'assistant ne sait que consulter » git.
+> - Trois listes disent ce qu'un agent ne touche jamais (`run_task.NEVER_READ`, `dev_inspect.DENIED_PARTS`,
+>   `dev_write_rules.GENERATED`) ; la lecture AST des imports rejoint celles de `download_calls` et
+>   `library_index` (écart justifié — la règle se charge seule — mais à déclarer).
+>
 > ✅ **Même jour — le DEV LÉGER depuis l'assistant** (« jusque-là, l'assistant ne peut que diagnostiquer
 > puis demander à Claude de faire les corrections ») : la proposition du rôle `task` (édits contrôlés,
 > 8 fichiers au plus) déclare son geste (`ROLES['task']['decides']` → `dev_tools.decide_task_output`,
