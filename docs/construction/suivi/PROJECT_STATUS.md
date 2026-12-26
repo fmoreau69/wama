@@ -35570,7 +35570,7 @@ Fabien ; supervision : neuf services, aucun en retard sur le dépôt.
 - Restes inchangés : ceux du bloc précédent (seconde correction non relue à neuf ; brique commune
   du verrou de cache ; jumelle `composer_01` à régénérer, chantier de l'agencement).
 
-## §SUITE — 2026-12-26 (nuit), « MONDE DATA : REVÉRIFICATION À NEUF DES PRÉALABLES DU DATA ANALYZER » — ✅ deux relecteurs neufs, écarts corrigés ; 🔚 la page du Data Analyzer attend Q9
+## §SUITE — 2026-12-26 (nuit), « MONDE DATA : REVÉRIFICATION À NEUF DES PRÉALABLES DU DATA ANALYZER » — ✅ deux relecteurs neufs, écarts corrigés ; 🔚 partage des classeurs, puis card et lot universels, puis la page (Fabien, 2026-12-26)
 
 **Périmètre** : `/reverif` de Fabien sur les commits `3b154a04b` … `122041e96` (jonctions, impulsions, outil de
 l'assistant, fenêtre d'un enregistrement et son graphe). Aucun modèle touché, aucune migration.
@@ -35579,8 +35579,8 @@ l'assistant, fenêtre d'un enregistrement et son graphe). Aucun modèle touché,
 - une colonne nommée `b` faisait grouper la courbe par ses VALEURS et non par le temps, sans rien dire ;
 - `.csv` et bases SQL ne rendaient pas la même courbe (valeur manquante, dernier échantillon) : comparés désormais ;
 - le temps continu de deux segments mis bout à bout pouvait reculer d'un arrondi, et le calcul suivant le refusait ;
-- l'assistant nommait des bases (« P01_ville » dit un participant) : il les compte. ⚠ Choix le plus strict,
-  réversible, à confirmer par Fabien ;
+- l'assistant nommait des bases (« P01_ville » dit un participant) : il les compte. ❌ Annulé le jour même
+  par Fabien : les bases se nomment, et le réglage de confidentialité du profil décide (ci-dessous) ;
 - le graphe : un refus se lit, ce qui n'est pas tracé se dit, la fenêtre se relit en lecture et à l'agrandissement.
 
 **Mesuré** : `wama_data` 1129 tests, sous Windows et sous WSL ; scénario `wama_data.timeseries_window` 18/18 en
@@ -35595,16 +35595,19 @@ faisait refuser la fenêtre, deux bases du même nom comptaient pour une. Corrig
 contre-épreuves de plus. Cette dernière correction n'a pas été relue à neuf. ⏳ Le balayage des fichiers témoins
 n'attend 24 h que dans le dossier temporaire : dans les dossiers des comptes de test, il peut retirer le témoin
 d'un scénario joué au même moment par une autre session (jamais un média d'utilisateur).
-**À trancher par Fabien** : les noms de fichiers de bases que `list_user_files` montre à un modèle distant
-(`WAMA_DATA_WORLD §13.20`).
+✅ **Tranché par Fabien (2026-12-26)** : un nom de base suit le réglage de confidentialité du profil, à la porte
+commune, comme tout ce que l'assistant lit ; `describe_databases` nomme de nouveau les bases, et la porte lit les
+noms écrits à tirets bas (`WAMA_DATA_WORLD §13.20`).
 
 **Rouges d'autres sessions** : `tests_downloads…test_every_step_of_dated_words_is_offered_as_subtitles_by_the_card_and_the_lot`
 (cause non cherchée) ; `tests_domain_page…test_the_instruments_read_cards_in_the_shown_pane` — quatre
 lectures de cards dans la page entière (`ui_smoke.py`, `ui_smoke_matching.py`, `ui_smoke_preview.py`,
 `ui_smoke_surfaces.py` ; commits `2b7bc07cf`, `161cfb02e`, `194c5ea92`, `cf3d5690e`).
 
-**Reste** : 🔚 la page du Data Analyzer (Q9 : son ergonomie, l'Explorer en premier onglet de l'aperçu), puis le
-partage des classeurs (étape 3), puis l'étape 4 après la refonte de la card et du lot.
+**Reste, dans cet ordre (Fabien, 2026-12-26)** : 🔚 (1) le partage des classeurs (étape 3, `WAMA_COLLABORATION §4.9`) ;
+(2) la refonte de la card et du lot universels, puis l'étape 4 des classeurs ; (3) la page du Data Analyzer. Sa
+première version est une page de file comme les autres apps communes, avec tout ce qui est consigné à son sujet ;
+son aperçu (Q9, l'Explorer en premier onglet) attend l'organisation du pipeline et la card universelle.
 
 ## §CLÔTURE — 2026-12-26 (nuit), « QUALITÉ : ÉCHECS COMPTÉS, REPRISE DES LOTS, PAGE DES LANGUES (décisions 2 à 6 du 25/12) » — ✅ livré, relu trois fois à neuf, commité, non poussé — 🔚 WSL ne lit plus `/mnt/d` : à réparer par Fabien, puis relancer WAMA
 

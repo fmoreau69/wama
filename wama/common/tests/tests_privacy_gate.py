@@ -71,6 +71,23 @@ class PseudonymizationTest(GateTestCase):
         sent = self._gate().outgoing_texts(['Marie Dupont, puis encore Marie Dupont.'])
         self.assertEqual(['[PERSONNE_1], puis encore [PERSONNE_1].'], sent)
 
+    def test_a_person_in_a_file_name_is_replaced_and_a_tool_name_is_not(self):
+        """« Marie_Dupont_ville.wdat » (Fabien, 2026-12-26): the detector does not read a person through
+        underscores; the text is read again with spaces, and only a PERSON of that reading is kept."""
+        tool = {'label': 'ID_NUMBER', 'span': [0, 9], 'conf': 0.9}
+
+        def detect(segments, language='', **kwargs):
+            answer = _fake_detect(segments, language)
+            answer['frames'] += [{'i': i, 'd': [tool]} for i, text in enumerate(segments)
+                                 if text == 'list user files']
+            return answer
+        self.detect.side_effect = detect
+        gate = self._gate()
+        sent = gate.outgoing_texts(['{"names": ["Marie_Dupont_ville.wdat"]}', 'list_user_files'])
+        self.assertEqual(['{"names": ["[PERSONNE_1]_ville.wdat"]}', 'list_user_files'], sent)
+        self.assertEqual('Marie_Dupont_ville.wdat', gate.incoming('[PERSONNE_1]_ville.wdat'))
+        self.assertEqual(1, self.detect.call_count)
+
     def test_the_same_data_keeps_its_pseudonym_across_messages_and_turns(self):
         history = ['Marie Dupont a écrit.', 'Bonjour.\n\nMarie Dupont relance.']
         first = self._gate().outgoing_texts(history)

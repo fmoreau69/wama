@@ -171,16 +171,29 @@ def declared_natures(body: Mapping[str, Any]) -> List[Tuple[str, str, str]]:
             if isinstance(s, Mapping) and s.get('id') for column, nature in signal_natures(s)]
 
 
+def lot_names(lots: Sequence[Any]) -> List[str]:
+    """Le nom de chaque base, dans l'ordre. Deux bases du même nom (`P01/essai`, `P02/essai`) se nomment par
+    leur chemin dans le dossier connecté : elles restent deux, et l'emplacement du dossier ne sort pas."""
+    count = Counter(lot.name for lot in lots)
+    return [lot.name if count[lot.name] == 1 else _place_in_folder(lot) for lot in lots]
+
+
+def _place_in_folder(lot) -> str:
+    try:
+        inside = Path(lot.path).relative_to(lot.root).as_posix() if lot.root else '.'
+    except ValueError:
+        inside = '.'
+    return str(lot.path) if inside == '.' else inside
+
+
 def lots_with(body: Mapping[str, Any], lots: Sequence[Any],
               nature: str) -> Dict[str, List[Tuple[str, str]]]:
     """Les bases connectées qui CONTIENNENT un signal de cette nature, et où : `{base: [(flux, colonne)]}`
     (question de Fabien du 2026-12-20 : « les bases contenant un signal cardiaque »). Le manifeste dit la
-    nature, l'inventaire de chaque base dit si le flux y est : aucune donnée n'est lue. Deux bases du même
-    nom (`P01/essai`, `P02/essai`) se nomment par leur chemin : elles restent deux."""
+    nature, l'inventaire de chaque base dit si le flux y est : aucune donnée n'est lue."""
     wanted = [(stream, column) for stream, column, kind in declared_natures(body) if kind == nature]
-    names = Counter(lot.name for lot in lots)
-    found = {lot.name if names[lot.name] == 1 else lot.path: [w for w in wanted if w[0] in lot.streams and not _lacks(lot.columns, *w)]
-             for lot in lots}
+    found = {name: [w for w in wanted if w[0] in lot.streams and not _lacks(lot.columns, *w)]
+             for name, lot in zip(lot_names(lots), lots)}
     return {name: places for name, places in found.items() if places}
 
 
@@ -450,9 +463,9 @@ def _is_numeric(axis: Mapping[str, Any]) -> bool:
 def verify_lots(body: Mapping[str, Any], lots: Sequence[Any]) -> LotsDiscrepancy:
     """Confronte un manifeste EXISTANT à des bases connectées, sans lire leurs données."""
     axes = declared_axes(body)
-    bases = tuple((lot.name, _confront(body, lot.streams, lot.meta, lot.format, lot.data_types,
-                                       lot.columns))
-                  for lot in lots)
+    bases = tuple((name, _confront(body, lot.streams, lot.meta, lot.format, lot.data_types,
+                                   lot.columns))
+                  for name, lot in zip(lot_names(lots), lots))
     numeric = {axis['key'] for axis in axes if _is_numeric(axis)}
     located = [(name, {k: _as_number(v) if k in numeric else v for k, v in gap.coordinates if v})
                for name, gap in bases]

@@ -53,6 +53,10 @@ STRICTEST = 'pseudonymize'
 MIN_PROPAGATED = 3
 #: Ce qu'un flux retient en fin de fragment, le temps de savoir si c'est un pseudonyme coupé.
 _HELD_TAIL = re.compile(r'\[?[\w]{0,40}$')
+#: Deux mots collés par un tiret bas, dans un nom de fichier (« Dupont_Marie_ville.wdat ») : le détecteur
+#: n'y reconnaît pas une personne. Ces textes se relisent avec des espaces (mêmes positions), et seul un nom
+#: de PERSONNE en est retenu — un nom d'outil ou de champ (`list_user_files`) ne se remplace pas (2026-12-26).
+_JOINED_NAME = re.compile(r'[^\W\d_]{2,}_[^\W\d_]{2,}')
 #: Les paragraphes d'un texte, séparateurs gardés (indices impairs du découpage).
 _PARAGRAPHS = re.compile(r'(\n\s*\n)')
 
@@ -143,7 +147,9 @@ def _spans_of(texts: list, language: str, target: str) -> list:
     if missing:
         from wama.common.privacy import service_client
         try:
-            doc = service_client.detect_segments(missing, language)
+            named = [t for t in missing if _JOINED_NAME.search(t)]
+            # Les textes, puis ceux dont un mot est écrit à tirets bas, relus avec des espaces — en un appel.
+            doc = service_client.detect_segments(missing + [t.replace('_', ' ') for t in named], language)
         except service_client.PrivacyUnavailable as e:
             raise _refused(str(e), target) from e
         except Exception as e:                         # moteur en process qui casse : même règle
@@ -152,10 +158,16 @@ def _spans_of(texts: list, language: str, target: str) -> list:
         if doc.get('unavailable'):
             raise _refused('détecteur non chargé : ' + ', '.join(doc['unavailable']), target)
         frames = {int(f['i']): f.get('d') or [] for f in doc.get('frames') or []}
+        spans = {text: [(d['span'][0], d['span'][1], d['label']) for d in frames.get(index, []) if 'span' in d]
+                 for index, text in enumerate(missing)}
+        for index, text in enumerate(named, start=len(missing)):
+            for d in frames.get(index, []):
+                if 'span' in d and d['label'] == 'PERSON' and '_' in text[d['span'][0]:d['span'][1]]:
+                    start, end = d['span']
+                    spans[text] = [s for s in spans[text] if s[1] <= start or s[0] >= end] + [(start, end, 'PERSON')]
         with _cache_lock:
-            for index, text in enumerate(missing):
-                _cache[_key(language, text)] = [(d['span'][0], d['span'][1], d['label'])
-                                                for d in frames.get(index, []) if 'span' in d]
+            for text in missing:
+                _cache[_key(language, text)] = spans[text]
                 _cache.move_to_end(_key(language, text))
             while len(_cache) > _CACHE_MAX:
                 _cache.popitem(last=False)

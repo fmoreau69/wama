@@ -572,9 +572,11 @@ class ConnectedCorpusTest(unittest.TestCase):
 
 class DescribeDatabasesToolTest(TestCase):
     """The assistant's tool of the Data world (`assistant_tools.describe_databases`, 2026-12-25), through the
-    real gate. Its answer may be read by a REMOTE model: it holds the structure, never a value (§13.6)."""
+    real gate. Its answer may be read by a REMOTE model: it holds the structure and the NAME of the databases
+    (Fabien, 2026-12-26: the profile's privacy setting decides what a name may tell), never a value (§13.6)."""
 
     VALUES = ('P01', 'P02', 'ville', 'route', 'nuit', 'jeunes', 'seniors')
+    NAMES = ('P01_ville', 'P01_route', 'P02_ville', 'P02_nuit', 'P09_cassee')
     _base = ConnectedCorpusTest._base
 
     def setUp(self):
@@ -607,13 +609,17 @@ class DescribeDatabasesToolTest(TestCase):
     def _holds_no_value(self, answer):
         import json
         text = json.dumps(answer, ensure_ascii=False)
+        for name in self.NAMES:
+            text = text.replace(name, '')
         self.assertEqual([], [v for v in self.VALUES if v in text], text)
+        self.assertNotIn(str(self.root.parent), text, 'where the folder stands on the server is not said')
 
     def test_a_folder_is_described_without_any_value(self):
         answer = self._ask()
         self.assertEqual((3, ['wdat']), (answer['databases'], answer['formats']), answer)
         self.assertEqual([{'id': 'vitesse', 'data_type': 'timeseries'}], answer['signals'])
-        self.assertEqual({'ecg': 1}, answer['partial_signals'])
+        self.assertEqual(['P01_route', 'P01_ville', 'P02_ville'], sorted(answer['names']))
+        self.assertEqual({'ecg': ['P01_ville']}, answer['partial_signals'])
         counted = {a['name']: a['distinct_values'] for a in answer['attributes']}
         self.assertEqual((2, 2, 2), tuple(counted[k] for k in ('participant_id', 'scenario', 'groupe')))
         self._holds_no_value(answer)
@@ -630,31 +636,34 @@ class DescribeDatabasesToolTest(TestCase):
         self.assertEqual([], gap['same_place_in_design'])
         self._holds_no_value(answer)
 
-    def test_the_name_of_a_database_never_leaves_it_names_a_participant(self):
-        """« P01_ville » says a participant and a scenario: every answer that concerns databases COUNTS them."""
+    def test_every_gap_names_the_databases_it_concerns(self):
+        """Without their names, nobody knows which database is spoken of (Fabien, 2026-12-26)."""
         self._save_dataset(signals=[{'id': 'ecg', 'data_type': 'events', 'nature': 'cardiac'},
                                     {'id': 'vitesse', 'data_type': 'timeseries', 'nature': {'zz': 'cardiac'}}])
         (self.root / 'P09_cassee.wdat').write_bytes(b'not a database')
         answer = self._ask(dataset='essai-outil')
         gap = answer['comparison']
         self.assertFalse(gap['compliant'])
-        self.assertEqual({'ecg': 2}, gap['missing_signals'])
-        self.assertEqual([('ecg', 1)], [(m['signal'], m['databases']) for m in gap['mistyped_signals']])
-        self.assertEqual([{'signal': 'vitesse', 'column': 'zz', 'databases': 3}], gap['misplaced_natures'],
+        self.assertEqual(['P01_route', 'P02_ville'], sorted(gap['missing_signals']['ecg']))
+        self.assertEqual([('ecg', ['P01_ville'])], [(m['signal'], m['databases']) for m in gap['mistyped_signals']])
+        self.assertEqual([{'signal': 'vitesse', 'column': 'zz', 'databases': 'all'}], gap['misplaced_natures'],
                          'whatever makes it not compliant is told')
+        self.assertEqual(['P09_cassee.wdat'], answer['not_readable'])
         for said in (answer, self._ask(dataset='essai-outil', nature='cardiac')):
             self._holds_no_value(said)
-            self.assertNotIn('P09', str(said))
 
-    def test_the_databases_holding_a_nature_are_counted_and_an_undeclared_nature_is_said(self):
+    def test_the_databases_holding_a_nature_are_named_and_an_undeclared_nature_is_said(self):
         self._save_dataset(signals=[{'id': 'ecg', 'data_type': 'timeseries', 'nature': 'cardiac'}])
         found = self._ask(dataset='essai-outil', nature='cardiac')
-        self.assertEqual((1, True), (found['containing']['count'], found['declared']), found)
+        self.assertEqual((['P01_ville'], True), (found['containing']['names'], found['declared']), found)
         twin = self.root / 'autre' / 'P01_ville.wdat'
         twin.parent.mkdir()
         twin.write_bytes((self.root / 'P01_ville.wdat').read_bytes())
         both = self._ask(dataset='essai-outil', nature='cardiac')
         self.assertEqual((4, 2), (both['databases'], both['containing']['count']), 'two databases of one name are two')
+        self.assertEqual(['P01_ville.wdat', 'autre/P01_ville.wdat'], sorted(both['containing']['names']))
+        same = self._ask(dataset='essai-outil')['comparison']['same_place_in_design']
+        self.assertEqual([['P01_ville.wdat', 'autre/P01_ville.wdat']], [sorted(names) for names in same])
         absent = self._ask(dataset='essai-outil', nature='gaze')
         self.assertEqual((0, False), (absent['containing']['count'], absent['declared']), absent)
         for wrong in ({'nature': 'cardiac'}, {'dataset': 'essai-outil', 'nature': 'zzz'}):
@@ -674,7 +683,7 @@ class DescribeDatabasesToolTest(TestCase):
             self.assertIn('3 bases', self._ask()['error'])
         (self.root / 'cassee.wdat').write_bytes(b'not a database')
         answer = self._ask()
-        self.assertEqual((3, 1), (answer['databases'], answer['not_readable']))
+        self.assertEqual((3, ['cassee.wdat']), (answer['databases'], answer['not_readable']))
         with mock.patch('wama_data.functions.io.connector.connect', side_effect=OSError(str(self.root))):
             refused = self._ask()['error']
         self.assertIn('illisible', refused)
