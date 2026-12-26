@@ -35709,7 +35709,9 @@ sont dans la file de ce compte.
 **Relu à neuf deux fois** : `ef91f9a4e` corrige le livrable, puis un second relecteur a trouvé dans cette correction un
 défaut bloquant et une règle posée contre une décision de Fabien (l'accord du niveau étendu à toutes les familles à
 auteur) ; `87f4d8c04` les corrige. Un troisième, sur ce commit, a trouvé un défaut d'origine : ce qu'on classait dans
-un sous-classeur retiré à une personne lui était donné. Corrigé à la cause (`_cut`). Détail au domicile.
+un sous-classeur retiré à une personne lui était donné. Corrigé à la cause (`e0a65b093`, `_cut`). Un quatrième, sur
+cette correction, y a trouvé une fausse trace de retrait (portée élargie) et deux cas rares, corrigés et gardés. Cette
+dernière correction n'a pas été relue à neuf. Détail au domicile.
 
 **Reste, dans l'ordre de Fabien** : 🔚 (1) la refonte de la card et du lot universels, puis l'étape 4 des classeurs
 (« Tout lancer ») ; (2) la page du Data Analyzer, en page de file, sans aperçu.

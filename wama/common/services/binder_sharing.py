@@ -72,9 +72,10 @@ def delete(user, pk) -> dict:
         raise binders.BinderRefused(reason, status=403)
     with transaction.atomic():
         sources = [b for b in sharing_binders(row) if b.pk != row.pk]
+        holding = [b.pk for b in _holders(row)[1:]]
         remaining = _take(row)
         holder, inside = binders.take_out(row)
-        _hand_down(row, inside)
+        _hand_down(row, inside, holding)
         remove_row(user, row)
         binders.put_in(holder, inside)
         remaining |= set(left(sources))
@@ -227,11 +228,12 @@ def withhold_scope(obj, line) -> None:
     ObjectGrant.objects.bulk_create([_mark(line, row, obj.pk) for row in others.values() if _own_scope(row)])
 
 
-def _hand_down(binder, inside) -> None:
+def _hand_down(binder, inside, holding) -> None:
     """`binder` va être supprimé, ses sous-classeurs (`inside`) remontent d'un cran : ce dont on l'avait retiré à
-    la main ne leur revient pas."""
+    la main ne leur revient pas — par ceux qui le contiennent (`holding`) : la trace d'un classeur dont il est
+    sorti depuis ne vaut plus."""
     marks = ObjectGrant.objects.filter(object_type=Binder._meta.label, object_id=binder.pk,
-                                       through_binder__isnull=False, state=ObjectGrant.STATE_REVOKED)
+                                       through_binder__in=holding, state=ObjectGrant.STATE_REVOKED)
     ObjectGrant.objects.bulk_create([_mark(line, line.through_binder, int(pk))
                                      for line in marks.select_related('through_binder') for pk in inside])
 
@@ -301,6 +303,40 @@ def _sources(binder) -> list:
 def sharing_binders(binder) -> list:
     """Les classeurs dont le partage atteint ce qu'on classe dans `binder`."""
     return [source[0] for source in _sources(binder)]
+
+
+def _person_paths(obj, person_id) -> list:
+    """`[(classeur, son partage)]` — ceux dont le partage à cette personne atteint `obj`, sans celui dont elle a
+    REFUSÉ la proposition."""
+    refused = set(ObjectGrant.objects.filter(
+        object_type=obj._meta.label, object_id=obj.pk, beneficiary=person_id, state=ObjectGrant.STATE_REFUSED,
+        through_binder__isnull=False).values_list('through_binder_id', flat=True))
+    found = {}
+    for binder in _filed_in(obj):
+        for source, lines, _scope in _sources(binder):
+            for line in lines:
+                if (line.beneficiary_id == person_id and source.pk not in refused
+                        and _key(obj) not in _withheld(source, person_id)):
+                    found[source.pk] = (source, line)
+    return list(found.values())
+
+
+def accepted(obj, person) -> None:
+    """`person` vient d'ACCEPTER `obj` (`access_requests.answer_offer`) : sa réponse vaut pour chaque classeur qui
+    le lui propose — une seule question a été posée. Sinon, sorti du premier, elle le perdrait."""
+    for source, line in _person_paths(obj, person.pk):
+        _give_person(source, [obj], line)
+
+
+def _pass_on(offer, binder) -> bool:
+    """La proposition sans réponse que `binder` ne porte plus passe à un autre classeur qui la donne."""
+    from .access_requests import target
+    obj = target(offer)
+    other = next(((source, line) for source, line in _person_paths(obj, offer.beneficiary_id)
+                  if source.pk != binder.pk), None) if obj is not None else None
+    if other is not None:
+        ObjectGrant.objects.filter(pk=offer.pk).update(through_binder=other[0], expires_at=other[1].expires_at)
+    return other is not None
 
 
 def audiences(rows) -> dict:
@@ -436,7 +472,7 @@ def _take(binder, *, still=False, persons=None, scope=True, agreed=False) -> set
         if cut not in kept_by_cut:
             kept_by_cut[cut] = _still_filed(binder, cut)
         return not {line.object_type, (line.object_type, line.object_id)} & kept_by_cut[cut]
-    unanswered = [g.pk for g in offers if concerned(g)]
+    unanswered = [g.pk for g in offers if concerned(g) and not _pass_on(g, binder)]
     withdraw_offers(offers.filter(pk__in=unanswered))
     ObjectGrant.objects.filter(pk__in=unanswered).update(through_binder=None)
     left: dict = {}

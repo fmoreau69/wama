@@ -510,6 +510,31 @@ class BinderSharingTest(TestCase):
         _withdraw_scope([Binder.objects.get(pk=wide.pk)], self.me)
         self.assertEqual(['project'], self._scope(held))
 
+    def test_a_sub_binder_shared_more_widely_is_not_withdrawn_from_the_one_that_holds_it(self):
+        """Widening replaces the line the holder had given : nobody withdrew anything, the holder still reaches it."""
+        from wama.common.services.binder_sharing import _cut, sharing_binders
+        from wama.common.services.sharing import partager
+        top = self._box(name='top')
+        low = self._box(self._card(), name='low', parent=top.pk)
+        self._share_project(top)
+        low.refresh_from_db()
+        partager(self.me, low, 'public')
+        self.assertEqual(frozenset(), _cut(top))
+        self.assertEqual({top.pk, low.pk}, {b.pk for b in sharing_binders(low)})
+
+    def test_a_deleted_binder_hands_down_only_what_still_holds_it(self):
+        """Withdrawn from `top`, then moved out and `top` moved into it : deleting it does not cut `top` from itself."""
+        card, spare = self._card(), self._card()
+        top = self._box(card, spare, name='top')
+        low = self._box(name='low', parent=top.pk)
+        self._share(top)
+        self._unshare(low, self.other)
+        binders.move(self.me, low.pk, None)
+        binders.move(self.me, top.pk, low.pk)
+        binders.delete(self.me, low.pk)
+        binders.unfile(self.me, top.pk, [(self.surface, 'element', spare.pk)])
+        self.assertEqual([True, True, False], self._sees(self.other, top, card, spare))
+
     def test_what_was_withdrawn_by_hand_stays_out_until_filed_again(self):
         """A date or a mode that changes does not give it back ; filing it again, or a new share, does."""
         from datetime import timedelta
@@ -850,6 +875,22 @@ class BinderSharingTest(TestCase):
                 self._share(third)
                 self.assertEqual(1, ObjectGrant.objects.filter(object_type=late._meta.label, object_id=late.pk,
                                                                state='offered').count())
+                # Offered by two binders before any answer : one question, one answer for both ; and taken out of
+                # the one that asked, the question stays asked by the other.
+                for answered in (True, False):
+                    both = _authored_row(model, registry, self.me)
+                    boxes = [self._box(name=f'{n} {answered} {key}') for n in (4, 5)]
+                    for box in boxes:
+                        binders.file(self.me, box.pk, [(key, 'element', both.pk)])
+                        self._share(box)
+                    of_both = ObjectGrant.objects.filter(object_type=both._meta.label, object_id=both.pk)
+                    if answered:
+                        answer_offer(self.other, of_both.get(), True)
+                    binders.unfile(self.me, boxes[0].pk, [(key, 'element', both.pk)])
+                    self.assertEqual([('granted' if answered else 'offered', boxes[1].pk)], list(
+                        of_both.exclude(state='revoked').values_list('state', 'through_binder_id')))
+                    binders.unfile(self.me, boxes[1].pk, [(key, 'element', both.pk)])
+                    self.assertFalse(of_both.exclude(state='revoked').exists())
 
     def test_the_window_says_what_the_content_shows_and_where_a_right_comes_from(self):
         from unittest import mock

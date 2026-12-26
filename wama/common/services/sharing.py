@@ -715,9 +715,9 @@ def _record_scope_share(user, obj, visibility, unite, projet, through=None) -> N
         from .binder_sharing import withhold_scope
         withhold_scope(obj, line)
     # Une ligne retirée qui porte encore son classeur dit un retrait À LA MAIN (`binder_sharing._withheld`) :
-    # celle qu'un classeur remplace ou reprend ne le garde pas.
+    # celle qu'un classeur reprend, ou qu'une AUTRE portée remplace, ne le garde pas.
     current.update(state=ObjectGrant.STATE_REVOKED, answered_at=now,
-                   **({'through_binder': None} if through is not None else {}))
+                   **({'through_binder': None} if shared or through is not None else {}))
     if shared:
         ObjectGrant.objects.create(object_type=obj._meta.label, object_id=obj.pk,
                                    visibility=visibility, scope_org_unit_id=unite,

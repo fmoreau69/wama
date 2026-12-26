@@ -339,6 +339,9 @@ def answer_offer(user, grant: ObjectGrant, accept: bool, reason: str = '') -> di
             raise AccessRequestRefused("l'échéance de ce partage est passée")
         close_request(grant, grant.granted_by,
                       ObjectGrant.STATE_GRANTED if accept else ObjectGrant.STATE_REFUSED)
+        if accept:
+            from wama.common.services.binder_sharing import accepted
+            accepted(obj, user)
     if grant.granted_by_id:
         notify_in_app([grant.granted_by], 'share_accepted' if accept else 'share_declined',
                       f"{user.username} a {'accepté' if accept else 'refusé'} votre proposition",
