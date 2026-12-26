@@ -1523,9 +1523,39 @@ class CardContextTest(TestCase):
         self.assertEqual('', deposit(other, keep=True))
         self.assertTrue(RagChunk.objects.filter(user=self.u, content__contains='SIMU').exists())
         # Une seconde card du même lot porte sa copie du fichier : le RAG garde UN document.
-        self.assertEqual('', deposit(self._card(), keep=True))
+        third = self._card()
+        self.assertEqual('', deposit(third, keep=True))
         self.assertEqual(1, RagChunk.objects.filter(user=self.u, content__contains='SIMU')
                          .values('source_id').distinct().count())
+        # … tiré de DEUX cards : la filiation écrit l'origine de chacune, sa card et son fichier
+        # (`kept_text_origin`, 2026-12-26) — c'est elle que l'effacement et la confirmation lisent.
+        from wama.common.models import LineageLink, RagDocument
+        [document] = RagDocument.objects.filter(user=self.u, source_ref='notes.md')
+        links = LineageLink.objects.filter(derived_object_type='RagDocument',
+                                           derived_object_id=str(document.pk))
+        self.assertEqual({(str(other.pk), 'kept_text'), (str(third.pk), 'kept_text')},
+                         {(link.source_object_id, link.relation) for link in links})
+        self.assertEqual({r.file.name for card in (other, third)
+                          for r in input_rows(card, self.port)},
+                         {link.source_path for link in links})
+
+    def test_a_document_that_leaves_takes_its_lineage_with_it(self):
+        """La filiation ne garde pas de lien vers un document parti — retiré par son geste ou emporté
+        avec son compte (`lineage.connect_signals`) ; le même geste refait ne pose pas un second lien."""
+        from wama.common.memory.index import add_to_rag, remove_from_rag
+        from wama.common.models import LineageLink
+        card = self._card()
+        first = add_to_rag(self.u, 'un texte', source_ref='x', origin={'source': card})
+        add_to_rag(self.u, 'un texte', source_ref='x', origin={'source': card})
+        self.assertEqual(1, LineageLink.objects.filter(source_object_id=str(card.pk)).count(),
+                         'the same gesture twice : one link')
+        remove_from_rag(self.u, first['source_id'])
+        self.assertFalse(LineageLink.objects.filter(source_object_id=str(card.pk)).exists())
+        other = User.objects.create_user('lineage_gone', password='x')
+        add_to_rag(other, 'son texte', source_ref='y', origin={'source': card})
+        other.delete()
+        self.assertFalse(LineageLink.objects.filter(source_object_id=str(card.pk)).exists(),
+                         'the documents of a deleted account leave no link behind')
 
     def test_the_process_that_reads_the_context_watches_each_of_its_files(self):
         from wama.common.sandbox import sandbox_labels

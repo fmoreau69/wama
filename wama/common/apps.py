@@ -30,6 +30,9 @@ class CommonConfig(AppConfig):
         # Un projet supprimé emporte son manifeste, un membre retiré en sort (`services/projects.py`).
         from wama.common.services.projects import connect_signals
         connect_signals()
+        # Un document du RAG qui part emporte ses liens de filiation (`services/lineage.py`).
+        from wama.common.services.lineage import connect_signals as connect_lineage_signals
+        connect_lineage_signals()
 
         # INVENTAIRE DES MOTEURS, dérivé des déclarations `ENGINE` des backends (2026-09-04).
         # ⚠ Pourquoi c'est nécessaire, mesuré : `known_engines()` n'agrégeait que les 2

@@ -510,7 +510,9 @@
   // PROPOSE de le retirer aussi, case DÉCOCHÉE — la même pour la file (`queue-actions.js`), le
   // gestionnaire de fichiers et la médiathèque. `rag` : `[{source_id, name, shared}]`
   // (`memory.index.rag_documents_from`) ; `shared` dit avec qui il est partagé : cocher le retire
-  // aussi à ceux qui le reçoivent (ils en sont prévenus), la case le dit.
+  // aussi à ceux qui le reçoivent (ils en sont prévenus), la case le dit ; `others` : combien
+  // d'autres origines le document garde (la filiation, 2026-12-26) — il ne vient pas que de ce qui
+  // part, la ligne le dit.
   function ragRemovalExtras(rag) {
     if (!rag || !rag.length) return [];
     const one = rag.length === 1;
@@ -523,7 +525,10 @@
          : ' — ' + shared + ' sont partagés : ceux qui les reçoivent les perdront aussi');
     return [{ key: 'rag', checked: false, label: label,
               details: rag.map(function (d) {
-                return d.name + (d.shared ? ' (partagé : ' + d.shared + ')' : '');
+                return d.name + (d.shared ? ' (partagé : ' + d.shared + ')' : '')
+                  + (!d.others ? ''
+                     : d.others === 1 ? ' — il vient aussi d’une autre source'
+                     : ' — il vient aussi de ' + d.others + ' autres sources');
               }) }];
   }
 

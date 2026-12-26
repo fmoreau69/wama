@@ -1594,6 +1594,20 @@ MECHANISMS = (
               'docs/construction/exploitation/MEDIA_STORAGE_TIERING.md',
               annexes=('wama/common/tests/tests_file_references.py',
                        'wama/common/tests/tests_card_listed_files.py')),
+    Mechanism('lineage', "La filiation : ce qui est issu de quoi",
+              "UNE table (`LineageLink`, décision de Fabien du 2026-12-26, `ROUTE §10.7.17`) : un lien "
+              "va d'une SOURCE — un élément à l'adresse commune (`process_runs.address`), un fichier ou "
+              "une adresse (`source_path`), ou les deux — vers ce qui en est ISSU, écrit au geste qui le "
+              "produit (`record`) et lu par une brique (`issued_from`, `origins`, `still_issued` : un "
+              "issu ne perd sa source qu'avec la DERNIÈRE origine vivante). Marche ① : les documents du "
+              "RAG — l'élément versé, le fichier, la page, le texte saisi ou téléversé, le texte gardé "
+              "au dépôt d'une card (`memory.index.kept_text_origin`) ; l'effacement RGPD, la "
+              "confirmation d'une suppression (`others`) et « source disparue » le lisent, une cession "
+              "ne le coupe plus. ⏳ Marches ② (fichiers, `repoint`, « Informations ») et ③ (cards, ⧉, "
+              "Studio, la composition de D12)",
+              'wama/common/services/lineage.py',
+              'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.7.17',
+              depends_on=('file_references',)),
     Mechanism('journal', "Journal transversal de l'utilisateur",
               "Tout ce qu'il a lancé, toutes apps — DÉRIVÉ de detail_registry, aucune ligne par app",
               'wama/common/services/journal.py', 'docs/construction/ia/WAMA_MEMORY.md §9bis'),

@@ -1147,6 +1147,27 @@ def schema_writings(model_classes=None):
     return times, links
 
 
+#: The tables that link two ELEMENTS, each by its address (`app`, `object_type`, `object_id`, the
+#: convention of `process_runs.address`) : the LINEAGE, and only it (`ROUTE §10.7.17`, decision of
+#: Fabien of 2026-12-26 — « une seule table »). A second one would be a second writing of « what
+#: comes from what » ; its links are written in the lineage (`services/lineage.record`).
+ELEMENT_LINK_TABLES = {'common.LineageLink'}
+
+
+def element_link_tables(model_classes=None) -> set:
+    """The models that carry TWO element addresses or more — a prefix `p` with `p_app`,
+    `p_object_type` and `p_object_id` (the bare one included, `app` / `object_type` / `object_id`)."""
+    found = set()
+    for model in (django_apps.get_models() if model_classes is None else model_classes):
+        names = {f.name for f in model._meta.concrete_fields}
+        prefixes = {name[:-len('object_type')] for name in names if name.endswith('object_type')}
+        addresses = [p for p in prefixes
+                     if {f'{p}app', f'{p}object_type', f'{p}object_id'} <= names]
+        if len(addresses) >= 2:
+            found.add(model._meta.label)
+    return found
+
+
 class DatabaseDoesNotDriftTest(SimpleTestCase):
     """The writings of time and nesting in the database can only shrink (`ROUTE §10.7.11`)."""
 
@@ -1169,6 +1190,38 @@ class DatabaseDoesNotDriftTest(SimpleTestCase):
                          "le lien de composition commun (ROUTE §10.7.11) ; un arbre d'une autre nature "
                          "entre dans SELF_LINKS_OF_ANOTHER_NATURE avec sa raison, sur décision")
         self.assertEqual([], sorted(known - links), "réaligné ou retiré : le retirer de la liste")
+
+    def test_only_the_lineage_links_two_elements(self):
+        self.assertEqual(ELEMENT_LINK_TABLES, element_link_tables(),
+                         "une seconde table qui relie deux éléments par leur adresse : « ce qui est issu "
+                         "de quoi » s'écrit dans la filiation (`services/lineage.record`, ROUTE §10.7.17)")
+
+    def test_the_measure_sees_a_table_with_two_addresses(self):
+        from django.apps.registry import Apps
+        from django.db import models
+
+        class Pair(models.Model):
+            app = models.CharField(max_length=9)
+            object_type = models.CharField(max_length=9)
+            object_id = models.CharField(max_length=9)
+            other_app = models.CharField(max_length=9)
+            other_object_type = models.CharField(max_length=9)
+            other_object_id = models.CharField(max_length=9)
+
+            class Meta:
+                app_label = 'common'
+                apps = Apps()
+
+        class Single(models.Model):
+            app = models.CharField(max_length=9)
+            object_type = models.CharField(max_length=9)
+            object_id = models.CharField(max_length=9)
+            source_object_type = models.CharField(max_length=9)
+
+            class Meta:
+                app_label = 'common'
+                apps = Apps()
+        self.assertEqual({'common.Pair'}, element_link_tables([Pair, Single]))
 
     def test_the_measure_sees_a_new_interval_and_a_new_link(self):
         from django.apps.registry import Apps

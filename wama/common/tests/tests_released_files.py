@@ -194,7 +194,7 @@ class RemovalAsksAboutTheRagTest(TestCase):
     « Garder aussi dans mon RAG » —, et « Retirer du RAG » les retire, page ou assistant."""
 
     def setUp(self):
-        from wama.common.memory.index import add_document_text_to_rag, add_to_rag
+        from wama.common.memory.index import add_document_text_to_rag, add_to_rag, kept_text_origin
         from wama.common.utils.media_paths import app_media_dir
         self.user = get_user_model().objects.create_user('rag_asked', password='x')
         self.synthesis, self.rel, _path = _owned_output(self.user, 'rag_out.wav')
@@ -209,7 +209,9 @@ class RemovalAsksAboutTheRagTest(TestCase):
         self.file = f'file:{self.user.pk}:rag_out'
         add_to_rag(self.user, 'la sortie versée pour elle-même', source_ref=self.rel,
                    source_id=self.file)
-        self.kept = add_document_text_to_rag(self.user, str(self.notes), 'rag_notes.txt')
+        # Le texte gardé au dépôt, avec l'origine que le dépôt écrit (la card et son fichier).
+        self.kept = add_document_text_to_rag(self.user, str(self.notes), 'rag_notes.txt',
+                                             origin=kept_text_origin(self.synthesis, notes))
         add_to_rag(self.user, 'un autre document, sans lien', source_ref='ailleurs')
 
     def _kept_id(self):
@@ -387,8 +389,9 @@ class RemovalAsksAboutTheRagTest(TestCase):
 
     def test_my_rag_marks_a_document_whose_source_is_gone_and_keeps_it(self):
         """Q3 (2026-12-25) : « Mon RAG » marque « source disparue » l'élément ou le fichier
-        supprimé ; le document reste — « Retirer » est à côté. Un texte gardé n'a pas de source à
-        vérifier : jamais marqué."""
+        supprimé ; le document reste — « Retirer » est à côté. Depuis la filiation (2026-12-26), le
+        texte gardé au dépôt a sa source, la card : il est marqué quand elle est partie (il ne l'était
+        jamais, faute de lien). Un texte sans élément (saisi, téléversé) ne l'est jamais."""
         from wama import tool_api
         from wama.common.memory.index import list_rag
         before = {d['source_id']: d['source_gone'] for d in list_rag(self.user)}
@@ -397,15 +400,31 @@ class RemovalAsksAboutTheRagTest(TestCase):
         self.synthesis.delete()
         Path(settings.MEDIA_ROOT, self.rel).unlink()
         after = {d['source_id']: d['source_gone'] for d in list_rag(self.user)}
-        self.assertEqual({self.item: True, self.file: True, self._kept_id(): False},
+        self.assertEqual({self.item: True, self.file: True, self._kept_id(): True},
                          {k: after[k] for k in (self.item, self.file, self._kept_id())})
         self.assertFalse(any(v for k, v in after.items()
                              if k not in (self.item, self.file, self._kept_id())))
         self.client.force_login(self.user)
         page = self.client.get(reverse('common:rag')).content.decode()
-        self.assertEqual(2, page.count('rag-source-gone'), 'two rows marked')
+        self.assertEqual(3, page.count('rag-source-gone'), 'three rows marked')
         rows = {r['source_id']: r['source_gone'] for r in tool_api.list_my_rag(self.user)['documents']}
-        self.assertTrue(rows[self.item] and rows[self.file] and not rows[self._kept_id()])
+        self.assertTrue(rows[self.item] and rows[self.file] and rows[self._kept_id()])
+
+    def test_a_document_drawn_from_something_else_too_says_so_and_is_not_gone(self):
+        """Le même texte TÉLÉVERSÉ à part sur « Mon RAG » : le document garde une seconde origine
+        (la filiation, 2026-12-26). La confirmation le dit (`others`) ; la card partie, il n'est pas
+        « source disparue »."""
+        from wama.common.memory.index import add_document_text_to_rag, list_rag, rag_documents_from
+        add_document_text_to_rag(self.user, str(self.notes), 'rag_notes.txt',
+                                 origin={'gesture': 'rag.upload'})
+        rows = {d['source_id']: d['others']
+                for d in rag_documents_from(self.user, [self.synthesis],
+                                            released_files.freed_by([self.synthesis]))}
+        self.assertEqual({self.item: 0, self.file: 0, self._kept_id(): 1}, rows)
+        release_card_file(self.synthesis, 'audio_output')
+        self.synthesis.delete()
+        after = {d['source_id']: d['source_gone'] for d in list_rag(self.user)}
+        self.assertEqual((True, False), (after[self.item], after[self._kept_id()]))
 
 
 #: Le minimum de page pour exécuter `wama-app-base.js` dans V8 : `fetch` répond `status`, les
@@ -470,6 +489,14 @@ class RemovalAsksAboutTheRagInThePageTest(SimpleTestCase):
         self.assertEqual([], self._json('out.nothing'), 'nothing named, nothing asked')
         self.assertEqual({'ok': True, 'rag': []}, self._json('out.answer'))
         self.assertEqual(['Supprimer ?'], self._json('confirms'), 'no document: the plain question')
+
+    def test_the_box_says_a_document_that_comes_from_elsewhere_too(self):
+        """`others` (la filiation, 2026-12-26) : le document ne vient pas que de ce qui part."""
+        details = self._json("app.ragRemovalExtras([{name: 'a.txt', shared: '', others: 0},"
+                             " {name: 'b.txt', shared: '', others: 1},"
+                             " {name: 'c.txt', shared: 'LESCOT', others: 2}])[0].details")
+        self.assertEqual(['a.txt', 'b.txt — il vient aussi d’une autre source',
+                          'c.txt (partagé : LESCOT) — il vient aussi de 2 autres sources'], details)
 
     def _remove(self):
         self.v8.eval("app.removeFromRag([{source_id: 'a'}, {source_id: 'b'}]);")

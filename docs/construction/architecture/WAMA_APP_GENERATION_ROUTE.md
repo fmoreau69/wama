@@ -11154,7 +11154,10 @@ du temps. **La cible, en trois pièces** — chacune additive, chacune derrière
 1. **Un lien de composition COMMUN à tous les modèles.** Une table : le parent (n'importe quel
    modèle de card), l'enfant (n'importe lequel, UNIQUE : un arbre), le rôle, le rang, la plage
    couverte. L'adresse d'une card y sera celle que les tables communes emploient déjà (`app`,
-   `object_type`, `object_id` : `InputProvenance`, `RunOutcome`, `ItemRevision`), et le vocabulaire
+   `object_type`, `object_id` : `InputProvenance`, `RunOutcome`, `ItemRevision` — *corrigé le
+   2026-12-26, mesuré : l'`app` d'`ItemRevision` est l'identifiant de l'app au catalogue
+   (`revisions.py`, `surface_app`), celle d'`InputProvenance` le label Django ; la convention est
+   `process_runs.address`, que la filiation emploie*), et le vocabulaire
    rôle / rang celui de la table des ENTRÉES d'un élément proposée le même jour
    (`INPUT_MODEL_MATCHING §6.13`) — deux tables distinctes pour une raison mesurée (une partie a
    UN parent, un fichier d'entrée peut nourrir plusieurs cards), une seule convention. Elle remplace le lien d'un modèle vers lui-même, et permet qu'un plan de l'Imager soit
@@ -13147,7 +13150,7 @@ brique (`by_frame` nomme la clé d'identité ; `_links` relie d'abord par elle, 
 place, avec son seuil), sans effet par défaut — détail : `CAM_ANALYZER_CHAINE_TRAITEMENT.md`, « Repris
 le 2026-12-17 », point 2. Elle s'écrit avec son premier consommateur, pas avant.
 
-#### 10.7.17 La FILIATION — ce qui est issu de quoi, une lecture pour tout WAMA (cartographie du 2026-12-25 ; ⏳ proposition, décision de Fabien attendue)
+#### 10.7.17 La FILIATION — ce qui est issu de quoi, une lecture pour tout WAMA (cartographie du 2026-12-25 ; ✅ décidée le 2026-12-26 — une seule table — ; 🔄 marche ① livrée, ② à ⑤ ⏳)
 
 **La demande (Fabien, 2026-12-25)** : *« Ne faut-il pas faire un mécanisme universel, global et commun
 dans tout WAMA pour les éléments dérivés afin de tracer ce qui est dérivé via le RAG, etc. […] Toutes
@@ -13251,6 +13254,30 @@ premier lecteur — le RAG (texte gardé et document), qui solde (a) et (b) ; �
 cession, le partage lisent le lien ; ⑤ les anciens champs deviennent des projections du lien.
 `tests_marks.DatabaseDoesNotDriftTest` : une table de lien adressée par `app/type/id` lui échappe
 aujourd'hui — à lui faire lire avec la marche ①.
+
+**✅ Décision de Fabien du 2026-12-26** : *« Oui, une seule table, ta proposition me convient. »* La
+contrainte « une partie a UN parent » de D12 sera une contrainte partielle de cette table (marche ③).
+
+**🔄 Marche ① livrée le 2026-12-26** — le RAG :
+- la table `common.LineageLink` (migration `common/0081`, création pure) et la brique
+  `common/services/lineage.py` : `record` (au geste, idempotent), `issued_from` (ce qui est issu de ces
+  éléments ou fichiers), `origins`, `still_issued` (les origines qui portent encore un issu : vivantes,
+  hors de celles qui partent), `forget` (branché sur la suppression d'un document, cascade d'un compte
+  comprise) ;
+- les écrivains : chaque geste de `memory.index` dit son origine (`add_to_rag(origin=…)`) — l'élément
+  (`rag.item`), le fichier (`rag.file`), la page (`rag.url`), le texte saisi (`rag.text`), le
+  téléversement (`rag.upload`) et le texte gardé au dépôt d'une card (`kept_text_origin` : la card ET
+  son fichier, écrit par `port_fields.store_received_ports`) ;
+- les lecteurs : l'effacement RGPD (`erase_items_from_rag`) suit le lien — (a) le texte gardé par le
+  déposant part même après une cession ; (b) un document tiré de plusieurs gestes ne part qu'avec sa
+  dernière origine vivante, les liens des éléments effacés partent ; la confirmation d'une suppression
+  (`rag_documents_from`) dit les autres origines (`others`, « il vient aussi d'une autre source ») ;
+  « source disparue » marque aussi un texte gardé dont toutes les cards sont parties ;
+- les documents d'avant la filiation (aucun lien) se lisent par les règles d'avant
+  (`_legacy_documents`, par document) : la base réelle en compte trois, aucun lien n'a été recréé à la
+  main ;
+- la base n'empire pas : `DatabaseDoesNotDriftTest.test_only_the_lineage_links_two_elements` — seule
+  `common.LineageLink` relie deux éléments par leur adresse.
 
 ### §10.8 — LA SUPERVISION DES PROCESS ET DES ROUTES : un état des lieux, des échecs qui disent leur cause, un assistant qui en est prévenu (plan acté le 2026-12-09 ; 🔄 S1 et S2 amorcés le 2026-12-10, S3 à S5 ⏳ — état au 10.8.8)
 

@@ -1742,6 +1742,22 @@ Les résultats déposés à côté de la source, WAMA efface SA copie de travail
   - `lighten(card) -> list` — Efface la copie de travail des entrées de `card`, dont les résultats viennent d'être déposés, et de
   - `restore(card) -> list` — Remet dans WAMA les entrées allégées que `card` va lire — avant un traitement, un transfert — et
 
+### La filiation : ce qui est issu de quoi
+
+UNE table (`LineageLink`, décision de Fabien du 2026-12-26, `ROUTE §10.7.17`) : un lien va d'une SOURCE — un élément à l'adresse commune (`process_runs.address`), un fichier ou une adresse (`source_path`), ou les deux — vers ce qui en est ISSU, écrit au geste qui le produit (`record`) et lu par une brique (`issued_from`, `origins`, `still_issued` : un issu ne perd sa source qu'avec la DERNIÈRE origine vivante). Marche ① : les documents du RAG — l'élément versé, le fichier, la page, le texte saisi ou téléversé, le texte gardé au dépôt d'une card (`memory.index.kept_text_origin`) ; l'effacement RGPD, la confirmation d'une suppression (`others`) et « source disparue » le lisent, une cession ne le coupe plus. ⏳ Marches ② (fichiers, `repoint`, « Informations ») et ③ (cards, ⧉, Studio, la composition de D12)
+
+- **Domicile** : `wama/common/services/lineage.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.7.17](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
+- **Module** : La FILIATION — ce qui est issu de quoi, une lecture pour tout WAMA (`ROUTE §10.7.17`).
+- **API publique** (8) :
+  - `address(obj) -> dict` — L'adresse d'un élément — celle de `process_runs.address`, la convention commune
+  - `record(derived, *, relation, source=None, path='', gesture='', user=None)` — Écrit « `derived` est issu de `source` (un élément) et/ou de `path` » — au geste, dans la
+  - `issued_from(instances=(), paths=(), *, model=None)` — Les liens dont la SOURCE est l'un de ces éléments ou l'un de ces fichiers — ce qui en est
+  - `origins(derived_model, ids)` — `{id de l'issu (texte): [liens]}` — d'où vient chacun de ces éléments, en une requête.
+  - `source_alive(link) -> bool` — La source de ce lien vit-elle encore ? Un élément se cherche ; une origine sans élément (un
+  - `still_issued(links, leaving=()) -> list` — Parmi `links` (les origines d'UN issu), celles qui le portent encore quand les liens
+  - `forget(derived) -> int` — L'issu `derived` n'existe plus : ses liens partent (ce qui le désignait ne désigne plus rien).
+  - `connect_signals()` — Un document du RAG qui part — par son geste ou en cascade avec son compte — emporte ses
+
 ### Langue des identifiants (budget)
 
 Relève par AST les identifiants de code FRANÇAIS (classes, fonctions, arguments, variables, alias d'import ; accents = signal certain) et les borne par un BUDGET QUI NE PEUT QUE DESCENDRE : aucun chantier de renommage exigé, mais l'AJOUT devient impossible. Les méthodes `test_*` sont la seule exemption de doctrine ; les noms de classes de test le sont par défaut (zone grise, `--strict-classes` en donne le chiffre). Le test refuse aussi un budget qui garde de la MARGE — une marge est une autorisation d'en ajouter
@@ -3813,7 +3829,7 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
 
 - **Domicile** : `wama/common/models.py` · **doc** : [docs/construction/ui/CARD_DESIGN.md §3bis](../construction/ui/CARD_DESIGN.md)
 - **Module** : Briques de modèles COMMUNES (cf. BATCH_MODEL_AUDIT.md).
-- **API publique** (67) :
+- **API publique** (68) :
   - `job_status_values() -> list` — Les VALEURS des cinq états de FILE, dans l'ordre du vocabulaire.
   - `normalize_job_status(value) -> str` — Un état QUELCONQUE (base, JSON, littéral d'app) → le vocabulaire commun.
   - `class ProcessingTimeMixin(models.Model)` — Durée RÉELLE de traitement, en secondes. Le worker la CALCULE déjà (il la passe au learner
@@ -3879,6 +3895,7 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
   - `class Conversation(ScopedVisibility)` — Un fil de dialogue avec l'assistant, quelle que soit la surface qui le porte.
   - `class ConversationTurn(models.Model)` — Un tour de conversation — ce que l'utilisateur a dit, ou ce que l'assistant a répondu.
   - `class InputProvenance(models.Model)` — D'OÙ vient le fichier d'entrée d'un élément — le LIEN qui manquait.
+  - `class LineageLink(models.Model)` — La FILIATION : « ceci est issu de cela », écrit au geste qui le produit (`ROUTE §10.7.17`,
   - `element_input_upload_to(instance, filename)` — Où se range un fichier TÉLÉVERSÉ sur un port sans colonne : le dossier d'entrée de l'app de
   - `class ElementInput(models.Model)` — La VALEUR d'un port d'entrée d'une card, quand aucune colonne ne la garde — la table commune
 
@@ -6019,7 +6036,7 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
 
 - **Domicile** : `wama/common/models.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : Briques de modèles COMMUNES (cf. BATCH_MODEL_AUDIT.md).
-- **API publique** (67) :
+- **API publique** (68) :
   - `job_status_values() -> list` — Les VALEURS des cinq états de FILE, dans l'ordre du vocabulaire.
   - `normalize_job_status(value) -> str` — Un état QUELCONQUE (base, JSON, littéral d'app) → le vocabulaire commun.
   - `class ProcessingTimeMixin(models.Model)` — Durée RÉELLE de traitement, en secondes. Le worker la CALCULE déjà (il la passe au learner
@@ -6085,6 +6102,7 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
   - `class Conversation(ScopedVisibility)` — Un fil de dialogue avec l'assistant, quelle que soit la surface qui le porte.
   - `class ConversationTurn(models.Model)` — Un tour de conversation — ce que l'utilisateur a dit, ou ce que l'assistant a répondu.
   - `class InputProvenance(models.Model)` — D'OÙ vient le fichier d'entrée d'un élément — le LIEN qui manquait.
+  - `class LineageLink(models.Model)` — La FILIATION : « ceci est issu de cela », écrit au geste qui le produit (`ROUTE §10.7.17`,
   - `element_input_upload_to(instance, filename)` — Où se range un fichier TÉLÉVERSÉ sur un port sans colonne : le dossier d'entrée de l'app de
   - `class ElementInput(models.Model)` — La VALEUR d'un port d'entrée d'une card, quand aucune colonne ne la garde — la table commune
 

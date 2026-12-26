@@ -450,12 +450,15 @@ def store_received_ports(request, user, element, app_name: str, ports=None) -> s
             store_port_inputs(element, port, received)
             if not (is_context_token(port) and request.POST.get(keep_in_rag_field(port))):
                 continue
-            from wama.common.memory.index import add_document_text_to_rag
+            from wama.common.memory.index import add_document_text_to_rag, kept_text_origin
             for row in input_rows(element, port):
                 if not getattr(row.file, 'name', ''):
                     continue
                 name = row.original_name or os.path.basename(row.file.name)
-                res = add_document_text_to_rag(user, row.file.path, name)
+                # La FILIATION dit de quelle card et de quel fichier vient le texte : l'effacement de
+                # la card le retrouve quel que soit son propriétaire (`services/lineage.py`).
+                res = add_document_text_to_rag(user, row.file.path, name,
+                                               origin=kept_text_origin(element, row.file.name))
                 if res.get('erreur'):
                     said.append(f"{name} : {res['erreur']}")
         except Exception as e:                     # la card existe : on DIT ce qui manque

@@ -183,7 +183,7 @@ def split_text(texte, taille=CHUNK_SIZE, recouvrement=CHUNK_OVERLAP):
 
 
 def add_to_rag(user, texte, *, source_ref, source_id=None, source_kind='doc',
-                   niveau=None, org_unit=None, project=None):
+                   niveau=None, org_unit=None, project=None, origin=None):
     """
     Ajoute UN document au RAG, au niveau choisi par l'utilisateur. Rend un résumé `{...}`.
 
@@ -203,10 +203,17 @@ def add_to_rag(user, texte, *, source_ref, source_id=None, source_kind='doc',
     SANS niveau (`niveau` vide — un geste qui n'en choisit pas : le nœud du Studio, un re-ajout), un
     document DÉJÀ au RAG GARDE le sien ; un nouveau entre en privé (2026-12-23 : un re-ajout sans
     niveau rendait privé, en silence, un document partagé à l'unité).
+
+    `origin` : D'OÙ vient le document — `{'source': élément, 'path': fichier ou adresse, 'relation',
+    'gesture'}` —, écrit en FILIATION dans la même transaction (`services/lineage.py`, 2026-12-26) :
+    c'est ce lien que lisent l'effacement, la confirmation d'une suppression et « source disparue ».
+    Un même document versé par deux gestes a deux origines. Absent : aucun lien — le document se lit
+    par les règles d'avant la filiation (`_legacy_documents`) ; chaque geste de ce module dit la sienne.
     """
     from django.db import transaction
 
-    from ..models import RagChunk, RagDocument
+    from ..models import LineageLink, RagChunk, RagDocument
+    from ..services import lineage
     from ..services.sharing import RefusDePartage, _verifier_cible, scope_value
     from .store import content_hash
 
@@ -260,6 +267,10 @@ def add_to_rag(user, texte, *, source_ref, source_id=None, source_kind='doc',
                     scope_project_id=document.scope_project_id)
                 for i, (frag, emp) in enumerate(zip(fragments, empreintes))
             ])
+        if origin is not None:
+            lineage.record(document, relation=origin.get('relation') or LineageLink.RELATION_RAG,
+                           source=origin.get('source'), path=origin.get('path', ''),
+                           gesture=origin.get('gesture', ''), user=user)
         denial = _share(user, document, visibility, unit_id, project_id)
         if denial:
             transaction.set_rollback(True)
@@ -342,7 +353,7 @@ def add_item_to_rag(user, app_name, pk, *, level='', org_unit='', project=''):
                      # Référence CITABLE : c'est elle que le rappel affiche à côté de l'extrait.
                      source_ref=f'{app_name}:{pk}', source_id=f'{app_name}:{pk}',
                      source_kind=app_name, niveau=level if chosen else None, org_unit=unit,
-                     project=project)
+                     project=project, origin={'source': instance, 'gesture': 'rag.item'})
     if res.get('erreur'):
         return _refusal(res['erreur'])
     res['origine'] = origin
@@ -384,23 +395,34 @@ def add_upload_to_rag(user, received, *, level='', org_unit='', project=''):
     name = os.path.basename(getattr(received, 'name', '') or 'document')
     with received.readable_path() as disk_path:
         return add_document_text_to_rag(user, disk_path, name, level=level, org_unit=org_unit,
-                                        project=project)
+                                        project=project, origin={'gesture': 'rag.upload'})
 
 
-def add_document_text_to_rag(user, disk_path, name, *, level='', org_unit='', project=''):
+def add_document_text_to_rag(user, disk_path, name, *, level='', org_unit='', project='',
+                             origin=None):
     """Le TEXTE d'un document lu sur le disque entre au RAG sous son nom (`name`), par les règles
     d'un document texte (`_document_text`) : le même texte re-ajouté met le document à jour
     (`adhoc:<uid>:<empreinte>`, `add_text_to_rag`) — d'où son usage par le téléversement de « Mon
     RAG » et par « garder aussi dans mon RAG » d'un port de contexte, où N cards portent chacune
-    sa copie du même fichier (`port_fields.store_received_ports`) : un seul document au RAG."""
+    sa copie du même fichier (`port_fields.store_received_ports`) : un seul document au RAG, autant
+    d'origines (`origin`, la filiation de chaque card) que de gestes."""
     text, rejection = _document_text(disk_path, name)
     if rejection:
         return rejection
     res = add_text_to_rag(user, text, source_ref=name, level=level, org_unit=org_unit,
-                          project=project)
+                          project=project, origin=origin)
     if not res.get('erreur'):
         res['origine'] = 'fichier'
     return res
+
+
+def kept_text_origin(element, path) -> dict:
+    """L'origine d'un texte gardé au RAG au dépôt d'une card (« Garder aussi dans mon RAG » d'un
+    port de contexte, `port_fields.store_received_ports`) : la card et le fichier dont il vient — la
+    FILIATION que l'effacement, la confirmation et « source disparue » lisent."""
+    from ..models import LineageLink
+    return {'relation': LineageLink.RELATION_KEPT_TEXT, 'source': element, 'path': path,
+            'gesture': 'card.keep_in_rag'}
 
 
 def add_file_to_rag(user, path, *, level='', org_unit='', project=''):
@@ -451,7 +473,7 @@ def add_file_to_rag(user, path, *, level='', org_unit='', project=''):
     level, unit = gesture_level(user, level, org_unit)
     res = add_to_rag(user, text, source_ref=rel, source_id=_file_source_id(user, rel),
                      source_kind='doc', niveau=level if chosen else None, org_unit=unit,
-                     project=project)
+                     project=project, origin={'path': rel, 'gesture': 'rag.file'})
     if res.get('erreur'):
         return _refusal(res['erreur'])
     res['origine'] = 'fichier'
@@ -499,7 +521,7 @@ def rag_levels(user, source_id='') -> dict:
 
 
 def add_text_to_rag(user, text, *, source_ref, source_id=None, level='', org_unit='',
-                    project=''):
+                    project='', origin=None):
     """Ajoute au RAG un TEXTE qui n'est ni un élément d'app ni un fichier — le geste, avec le
     niveau du geste ou le défaut du profil, et le refus à la forme des deux autres (`status`).
 
@@ -511,7 +533,8 @@ def add_text_to_rag(user, text, *, source_ref, source_id=None, level='', org_uni
     chosen = bool((level or '').strip())
     level, unit = gesture_level(user, level, org_unit)
     res = add_to_rag(user, text, source_ref=source_ref, source_id=source_id, source_kind='doc',
-                     niveau=level if chosen else None, org_unit=unit, project=project)
+                     niveau=level if chosen else None, org_unit=unit, project=project,
+                     origin=origin if origin is not None else {'gesture': 'rag.text'})
     if res.get('erreur'):
         return _refusal(res['erreur'])
     res['origine'] = 'texte'
@@ -563,7 +586,7 @@ def add_url_to_rag(user, url, *, level='', org_unit='', project=''):
     res = add_to_rag(user, text, source_ref=page.get('final_url') or url,
                      source_id=f'url:{user.pk}:{fingerprint}', source_kind='doc',
                      niveau=level if chosen else None, org_unit=unit,
-                     project=project)
+                     project=project, origin={'path': url, 'gesture': 'rag.url'})
     if res.get('erreur'):
         return _refusal(res['erreur'])
     res['origine'] = 'page web'
@@ -728,14 +751,20 @@ def rag_documents_from(user, instances, paths=()) -> list:
     Le même geste vaut pour toute suppression qui emporte un fichier : le gestionnaire de fichiers et
     la médiathèque (`instances` vide, `common:api_rag_from_files`), le préavis de la rétention
     (`retention.expiring_rag_documents`) — Q2 de `WAMA_MEMORY §7ter`, décision du 2026-12-25.
-    Rend `[{'source_id', 'name', 'shared'}]`, triés — `shared` : avec qui il est partagé (`_sharing_of`,
-    '' s'il est privé) ; seuls ceux de `user` (on ne retire pas le document d'un
-    autre, `remove_from_rag`). L'effacement RGPD a sa propre lecture (`erase_items_from_rag`)."""
+    Rend `[{'source_id', 'name', 'shared', 'others'}]`, triés — `shared` : avec qui il est partagé
+    (`_sharing_of`, '' s'il est privé) ; `others` : combien d'AUTRES origines vivantes le document garde
+    (un autre geste, une autre card — la FILIATION, `services/lineage.py`), ce que la confirmation dit ;
+    seuls ceux de `user` (on ne retire pas le document d'un autre, `remove_from_rag`). L'effacement
+    RGPD a sa propre lecture (`erase_items_from_rag`).
+
+    Les documents se trouvent par leurs liens de filiation ; ceux d'avant la filiation (aucun lien,
+    2026-12-26) par les règles qui les retrouvaient avant (`_legacy_documents`)."""
     from ..models import RagChunk, RagDocument
     if user is None or not getattr(user, 'pk', None):
         return []
-    sources = set(_item_sources(instances)) | set(_file_sources(paths)) \
-        | set(_kept_text_sources(user, paths))
+    linked, others = _linked_documents(instances, paths, user=user)
+    legacy, _sources = _legacy_documents(instances, paths, user)
+    sources = set(linked) | {source for owner, source in legacy if owner == user.pk}
     if not sources:
         return []
     anchors = {d.source_id: d for d in RagDocument.objects.filter(user=user, source_id__in=sources)
@@ -747,8 +776,54 @@ def rag_documents_from(user, instances, paths=()) -> list:
         found.setdefault(source_id, source_ref)        # un document d'avant l'ancre
     shared = _sharing_of(list(anchors.values()))
     return [{'source_id': source_id, 'name': citable_ref(source_id, source_ref),
-             'shared': shared.get(source_id, '')}
+             'shared': shared.get(source_id, ''), 'others': others.get(source_id, 0)}
             for source_id, source_ref in sorted(found.items())]
+
+
+def _linked_documents(instances, paths, user=None):
+    """`({source_id: document}, {source_id: autres origines vivantes})` — les documents du RAG
+    ISSUS de ces éléments ou de ces fichiers (leurs liens de filiation), de `user` seul s'il est
+    donné ; « autres » : les origines qui les portent encore si ceux-là partent."""
+    from ..models import RagDocument
+    from ..services import lineage
+    links = list(lineage.issued_from(instances, paths, model=RagDocument))
+    ids = sorted({int(link.derived_object_id) for link in links if link.derived_object_id.isdigit()})
+    if not ids:
+        return {}, {}
+    documents = RagDocument.objects.filter(pk__in=ids)
+    if user is not None:
+        documents = documents.filter(user=user)
+    by_id = lineage.origins(RagDocument, ids)
+    found, others = {}, {}
+    for document in documents:
+        found[document.source_id] = document
+        others[document.source_id] = len(lineage.still_issued(by_id.get(str(document.pk), []),
+                                                               leaving=links))
+    return found, others
+
+
+def _legacy_documents(instances, paths, user):
+    """`({(compte, source_id)}, [source_id])` — les documents que les règles d'AVANT la filiation
+    retrouvent (la clé de l'élément, le chemin du fichier, le texte gardé relu dans le fichier) et
+    qui n'ont AUCUN lien : un document qui en a un, la filiation seule en décide. Par document, pas
+    par `source_id` : le même `<app>:<pk>` vit au RAG de plusieurs comptes. `user` : le RAG où
+    chercher le texte gardé (None : nulle part). Disparaît quand plus aucun document d'avant le
+    2026-12-26 ne vit."""
+    from ..models import RagChunk, RagDocument
+    from ..services import lineage
+    sources = sorted(set(_item_sources(instances)) | set(_file_sources(paths))
+                     | (set(_kept_text_sources(user, paths)) if user is not None else set()))
+    if not sources:
+        return set(), []
+    rows = list(RagDocument.objects.filter(source_id__in=sources)
+                .values_list('pk', 'user_id', 'source_id'))
+    with_links = lineage.origins(RagDocument, [pk for pk, _owner, _source in rows])
+    pairs = {(owner, source) for pk, owner, source in rows if str(pk) not in with_links}
+    anchored = {(owner, source) for _pk, owner, source in rows}
+    pairs |= {pair for pair in RagChunk.objects.filter(source_id__in=sources, user__isnull=False)
+              .order_by().values_list('user_id', 'source_id').distinct()
+              if pair not in anchored}             # des fragments d'avant l'ancre
+    return pairs, sources
 
 
 def _persons_by_document(pks) -> dict:
@@ -820,7 +895,24 @@ def sources_gone(user, documents) -> set:
         model = DetailRegistry.get(app)['model']
         alive = set(model.objects.filter(pk__in=list(wanted)).values_list('pk', flat=True))
         gone.update(source_id for pk, source_id in wanted.items() if pk not in alive)
+    gone.update(_gone_by_lineage(user, documents))
     return gone
+
+
+def _gone_by_lineage(user, documents) -> set:
+    """Les documents de `user` (hors fichiers, que leur chemin dit) dont AUCUNE origine ne vit plus
+    (`lineage.still_issued`) — le texte gardé au dépôt de cards toutes retirées. Un document versé par
+    un geste sans élément (un texte, un téléversement, une page) garde toujours une origine."""
+    from ..models import RagDocument
+    from ..services import lineage
+    wanted = [d.get('source_id') for d in documents
+              if d.get('source_id') and not str(d.get('source_id')).startswith('file:')]
+    if user is None or not wanted:
+        return set()
+    by_pk = dict(RagDocument.objects.filter(user=user, source_id__in=wanted)
+                 .values_list('pk', 'source_id'))
+    return {by_pk[int(pk)] for pk, links in lineage.origins(RagDocument, list(by_pk)).items()
+            if not lineage.still_issued(links)}
 
 
 def erase_items_from_rag(instances, paths=(), owner=None) -> int:
@@ -839,30 +931,37 @@ def erase_items_from_rag(instances, paths=(), owner=None) -> int:
     `owner` : le propriétaire de l'élément — le TEXTE de ses fichiers qu'il a gardé par « Garder aussi
     dans mon RAG » (`_kept_text_sources`, lu AVANT que les fichiers partent) sort aussi (Q1 de
     `WAMA_MEMORY §7ter`, décision de Fabien du 2026-12-25 : une copie mot pour mot de la donnée
-    effacée serait une faille ; le RGPD ne demande pas si l'on a voulu la garder). Seul le RAG de
-    `owner` est lu : la case n'existe qu'au dépôt. ⚠ Après une CESSION (`card_transfer`), le
-    propriétaire n'est plus le déposant : le texte gardé par celui-ci n'est pas lu (à trancher par
-    Fabien, `WAMA_MEMORY §7ter`). Le document est identifié par son texte : un même texte téléversé
-    à part sur « Mon RAG » est la même donnée, et part aussi (signalé à Fabien le 2026-12-25)."""
+    effacée serait une faille ; le RGPD ne demande pas si l'on a voulu la garder).
+
+    Depuis le 2026-12-26 (décision de Fabien, `ROUTE §10.7.17`), la FILIATION en décide
+    (`services/lineage.py`) : le lien d'un document à la card qui l'a produit ou gardé ne dépend pas du
+    propriétaire courant — le texte gardé par le DÉPOSANT part aussi après une CESSION (a) — et un
+    document tiré de plusieurs origines (le même texte téléversé à part sur « Mon RAG », la même card
+    en deux exemplaires d'un lot) ne part qu'avec la DERNIÈRE qui vit (b) : les liens des éléments
+    effacés partent, le document reste s'il en garde un. Les documents d'avant la filiation suivent
+    les règles d'avant (`_legacy_documents`, le RAG de `owner` seul pour le texte gardé)."""
     from django.contrib.auth import get_user_model
 
-    from ..models import RagChunk, RagDocument
+    from ..models import LineageLink, RagChunk, RagDocument
+    from ..services import lineage
 
-    sources = _item_sources(instances) + _file_sources(paths) \
-        + (_kept_text_sources(owner, paths) if owner is not None else [])
-    if not sources:
-        return 0
-    pairs = (set(RagDocument.objects.filter(source_id__in=sources).values_list('user_id', 'source_id'))
-             | set(RagChunk.objects.filter(source_id__in=sources, user__isnull=False)
-                   .values_list('user_id', 'source_id')))
-    documents = RagDocument.objects.filter(source_id__in=sources).count()
+    links = list(lineage.issued_from(instances, paths, model=RagDocument))
+    linked, others = _linked_documents(instances, paths)
+    leaving = [d for source_id, d in linked.items() if not others.get(source_id)]
+    # Lu AVANT que les liens partent : un document qui en avait relève de la filiation seule.
+    legacy, sources = _legacy_documents(instances, paths, owner)
+    LineageLink.objects.filter(pk__in=[link.pk for link in links]).delete()
+    pairs = {(d.user_id, d.source_id) for d in leaving} | legacy
     people = get_user_model().objects.in_bulk({user_id for user_id, _source in pairs})
+    documents = 0
     for user_id, source in sorted(pairs):
+        documents += RagDocument.objects.filter(user_id=user_id, source_id=source).count()
         remove_from_rag(people[user_id], source)
-    RagChunk.objects.filter(source_id__in=sources, user__isnull=True).delete()   # sans auteur
-    if documents:
+    if sources:
+        RagChunk.objects.filter(source_id__in=sources, user__isnull=True).delete()   # sans auteur
+    if pairs:
         logger.info('[memory.index] effacement : %s retiré(s) du RAG (%d documents)',
-                    ', '.join(sources), documents)
+                    ', '.join(source for _user, source in sorted(pairs)), documents)
     return documents
 
 

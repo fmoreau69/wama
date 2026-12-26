@@ -2940,6 +2940,67 @@ class InputProvenance(models.Model):
         return f"{self.object_type}#{self.object_id}.{self.field} ← {self.kind}:{self.ref[:60]}"
 
 
+class LineageLink(models.Model):
+    """La FILIATION : « ceci est issu de cela », écrit au geste qui le produit (`ROUTE §10.7.17`,
+    décision de Fabien du 2026-12-26 : une seule table, à la convention de D12).
+
+    Un lien va d'une SOURCE — un élément (`source_app`, `source_object_type`, `source_object_id`,
+    l'adresse de `process_runs.address`), un fichier ou une adresse (`source_path`), ou les deux (le
+    fichier d'entrée d'une card) — vers ce qui en est ISSU, un élément à la même adresse. Un issu peut
+    avoir plusieurs sources (un texte du RAG versé par deux gestes) : c'est un graphe, que lit UNE
+    brique (`services/lineage.py`). Marche ① : les documents du RAG ; les fichiers, les cards et le
+    Studio viendront l'écrire (marches ② et ③).
+
+    `relation` dit la nature du lien (une liste fermée, `RELATIONS`), `gesture` le geste qui l'a posé,
+    `user` le compte qui l'a fait."""
+
+    RELATION_RAG = 'rag'
+    RELATION_KEPT_TEXT = 'kept_text'
+    RELATIONS = (
+        (RELATION_RAG, 'Versé au RAG'),
+        (RELATION_KEPT_TEXT, "Texte gardé au RAG au dépôt d'une card"),
+    )
+
+    source_app = models.CharField(max_length=50, blank=True, default='')
+    source_object_type = models.CharField(max_length=100, blank=True, default='')
+    source_object_id = models.CharField(max_length=64, blank=True, default='')
+    #: Un fichier (relatif à `media/`, ou `mounts/<id>/…`), une adresse web, ou le NOM d'un fichier
+    #: téléversé qui n'est pas gardé — vide quand la source n'est qu'un élément.
+    source_path = models.TextField(blank=True, default='')
+
+    derived_app = models.CharField(max_length=50)
+    derived_object_type = models.CharField(max_length=100)
+    derived_object_id = models.CharField(max_length=64)
+
+    relation = models.CharField(max_length=32, choices=RELATIONS)
+    gesture = models.CharField(max_length=64, blank=True, default='')
+    user = models.ForeignKey('auth.User', null=True, blank=True, on_delete=models.SET_NULL,
+                             related_name='lineage_links')
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        verbose_name = 'Lien de filiation'
+        verbose_name_plural = 'Liens de filiation'
+        constraints = [
+            # Le même geste refait ne pose pas un second lien.
+            models.UniqueConstraint(
+                fields=['source_app', 'source_object_type', 'source_object_id', 'source_path',
+                        'derived_app', 'derived_object_type', 'derived_object_id', 'relation'],
+                name='un_lien_de_filiation'),
+        ]
+        indexes = [
+            models.Index(fields=['source_app', 'source_object_type', 'source_object_id'],
+                         name='lineage_source'),
+            models.Index(fields=['derived_app', 'derived_object_type', 'derived_object_id'],
+                         name='lineage_derived'),
+        ]
+
+    def __str__(self):
+        source = (f'{self.source_object_type}#{self.source_object_id}' if self.source_object_id
+                  else '') + (f' {self.source_path[:60]}' if self.source_path else '')
+        return f'{source.strip()} → {self.derived_object_type}#{self.derived_object_id} ({self.relation})'
+
+
 def element_input_upload_to(instance, filename):
     """Où se range un fichier TÉLÉVERSÉ sur un port sans colonne : le dossier d'entrée de l'app de
     la card, comme ses colonnes d'entrée (`UploadToUserPath`)."""

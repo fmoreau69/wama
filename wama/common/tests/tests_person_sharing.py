@@ -1405,23 +1405,35 @@ class GdprErasureTest(TestCase):
         self.assertTrue(ObjectGrant.objects.filter(beneficiary=self.bob, level='read').exists(),
                         'the dated trace of its shares stays, without content')
 
-    def test_the_text_its_owner_kept_in_the_rag_goes_with_it(self):
-        """Q1 de `WAMA_MEMORY §7ter` (décision de Fabien du 2026-12-25) : le texte d'un de ses
-        fichiers gardé par « Garder aussi dans mon RAG » est une copie mot pour mot de la donnée
-        effacée — il part aussi. Le reste du RAG de son propriétaire reste."""
+    def _keep(self, person=None):
+        """`person` (le propriétaire) a gardé au RAG, au dépôt, le texte du fichier de la card —
+        l'origine que `port_fields.store_received_ports` écrit (`kept_text_origin`). Rend le
+        `source_id` du document."""
         import os
 
         from django.conf import settings
         from django.core.files.base import ContentFile
 
-        from wama.common.memory.index import add_document_text_to_rag, add_to_rag
+        from wama.common.memory.index import add_document_text_to_rag, kept_text_origin
         from wama.common.models import RagDocument
         self.job.input_file.save('rgpd_notes.txt',
                                  ContentFile('le protocole des essais, à effacer'.encode()), save=True)
-        add_document_text_to_rag(self.owner, os.path.join(settings.MEDIA_ROOT,
-                                                          self.job.input_file.name), 'rgpd_notes.txt')
-        kept = RagDocument.objects.get(user=self.owner, source_ref='rgpd_notes.txt').source_id
-        self.assertTrue(kept.startswith('adhoc:'), kept)
+        add_document_text_to_rag(person or self.owner,
+                                 os.path.join(settings.MEDIA_ROOT, self.job.input_file.name),
+                                 'rgpd_notes.txt',
+                                 origin=kept_text_origin(self.job, self.job.input_file.name))
+        kept = RagDocument.objects.get(user=person or self.owner, source_ref='rgpd_notes.txt')
+        self.assertTrue(kept.source_id.startswith('adhoc:'), kept.source_id)
+        return kept.source_id
+
+    def test_the_text_its_owner_kept_in_the_rag_goes_with_it(self):
+        """Q1 de `WAMA_MEMORY §7ter` (décision de Fabien du 2026-12-25) : le texte d'un de ses
+        fichiers gardé par « Garder aussi dans mon RAG » est une copie mot pour mot de la donnée
+        effacée — il part aussi. Le reste du RAG de son propriétaire reste. Depuis le 2026-12-26 il
+        se retrouve par sa FILIATION (le lien que le dépôt écrit), plus en relisant le fichier."""
+        from wama.common.memory.index import add_to_rag
+        from wama.common.models import RagDocument
+        kept = self._keep()
         add_to_rag(self.owner, 'un autre document, sans lien', source_ref='ailleurs')
         report = self._erase()
         self.assertTrue(report['erased'], report)
@@ -1429,6 +1441,45 @@ class GdprErasureTest(TestCase):
                          'the text kept from its file outlives the erasure')
         self.assertTrue(RagDocument.objects.filter(user=self.owner, source_ref='ailleurs').exists(),
                         'nothing else leaves')
+
+    def test_the_text_its_depositor_kept_goes_even_after_a_cession(self):
+        """(a) de `WAMA_MEMORY §7ter`, tranché par la filiation (décision de Fabien du 2026-12-26) :
+        la card cédée, celui qui la reçoit l'efface — le texte que son DÉPOSANT avait gardé part
+        aussi, de son RAG à lui. Le lien va de la card au document, quel que soit son propriétaire."""
+        from wama.common.models import LineageLink, RagDocument
+        from wama.common.services.card_transfer import transfer_card
+        from wama.common.services.share_removal import request_erasure
+        kept = self._keep()
+        transfer_card(self.owner, self.job, self.bob, consent=True)
+        self.job.refresh_from_db()
+        self.assertEqual(self.bob.pk, self.job.user_id)
+        report = request_erasure(self.bob, self.job, _job_model())
+        self.assertTrue(report['erased'], report)
+        self.assertFalse(RagDocument.objects.filter(user=self.owner, source_id=kept).exists(),
+                         "the depositor's kept text outlives the erasure of the card he gave")
+        self.assertFalse(LineageLink.objects.filter(source_object_id=str(self.job.pk)).exists())
+
+    def test_a_text_also_added_apart_stays_when_its_card_is_erased(self):
+        """(b) de `WAMA_MEMORY §7ter` : le même texte TÉLÉVERSÉ à part sur « Mon RAG » est le même
+        document (son identifiant est son texte), tiré de deux gestes. L'effacement de la card retire
+        SON origine ; le document reste, porté par l'autre — il part avec sa dernière origine."""
+        import os
+
+        from django.conf import settings
+
+        from wama.common.memory.index import add_document_text_to_rag
+        from wama.common.models import LineageLink, RagDocument
+        kept = self._keep()
+        add_document_text_to_rag(self.owner, os.path.join(settings.MEDIA_ROOT,
+                                                          self.job.input_file.name),
+                                 'rgpd_notes.txt', origin={'gesture': 'rag.upload'})
+        document = RagDocument.objects.get(user=self.owner, source_id=kept)
+        self.assertEqual(2, LineageLink.objects.filter(derived_object_id=str(document.pk)).count())
+        self.assertTrue(self._erase()['erased'])
+        self.assertTrue(RagDocument.objects.filter(pk=document.pk).exists(),
+                        'the text added apart left with the card')
+        [left] = LineageLink.objects.filter(derived_object_id=str(document.pk))
+        self.assertEqual(('', 'rag.upload'), (left.source_object_id, left.gesture))
 
     def test_a_used_element_waits_for_one_administrator_then_goes_everywhere(self):
         from wama.common.services.access_requests import AccessRequestRefused, answer_any

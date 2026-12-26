@@ -1480,6 +1480,19 @@ l'effacement RGPD que fait le nouveau propriétaire (sa clé porte le compte du 
 se fait sous le propriétaire courant) ; (2) un document `adhoc:` est identifié par son texte : un
 même texte téléversé à part sur « Mon RAG » part avec l'effacement (même identifiant, aucun compte
 de ses origines). Le lien de filiation les tranche tous deux (marche ①).
+✅ **Tranchés le 2026-12-26 par la filiation** (décision de Fabien : « une seule table, ta proposition
+me convient », `ROUTE §10.7.17`) : chaque geste qui verse au RAG écrit son ORIGINE (`LineageLink`,
+`services/lineage.py`) — le texte gardé au dépôt, la card ET son fichier. (1) l'effacement suit ce
+lien, quel que soit le propriétaire courant : le texte gardé par le déposant part après une cession ;
+(2) un document tiré de plusieurs gestes ne part qu'avec sa DERNIÈRE origine vivante — le même texte
+téléversé à part reste, seul le lien de la card effacée part. La confirmation d'une suppression le
+dit (« il vient aussi d'une autre source ») ; « source disparue » marque désormais un texte gardé
+dont toutes les cards sont parties (il ne l'était jamais : rien ne le reliait à elles). Un document
+d'avant la filiation (aucun lien) garde les règles d'avant. Gardes :
+`tests_person_sharing.GdprErasureTest.test_the_text_its_depositor_kept_goes_even_after_a_cession`,
+`…test_a_text_also_added_apart_stays_when_its_card_is_erased`,
+`tests_released_files.RemovalAsksAboutTheRagTest.test_a_document_drawn_from_something_else_too_says_so_and_is_not_gone`,
+`tests_memory.CardContextTest.test_a_document_that_leaves_takes_its_lineage_with_it`.
 Remarques gardées : l'assistant apprend les documents APRÈS la suppression d'un fichier (la page,
 avant) — conforme à D5, la suppression n'en retire aucun ; l'entrée POINTÉE d'une card (un lien) que
 l'on supprime ne retire que le lien, son document passe « source disparue » alors que le fichier vit
