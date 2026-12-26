@@ -13651,7 +13651,8 @@ propose, il ne commite pas seul. À construire avec S4, qui porte les routes qui
   le générateur laisse à la glue (`non généré (marche B)`). Sinon *indéterminée*, la cause brute
   (un compte sans modèle de niveau développement en est une : sa cause dit quoi faire). Mesuré sur
   la base réelle (39 échecs des 7 derniers jours) : 26 défauts de route, 2 passagères, 11
-  indéterminées ;
+  indéterminées. *(2026-12-26 : un échec que la suite a DÉPASSÉ le dit — `overtaken`, `changed_since`,
+  `code_now` —, `WAMA_HARNESS §9`, « Premier essai dans la page »)* ;
 - **ce qui tourne** : les familles suivies qui déclarent `running` (installations ouvertes —
   `install_rows`, la lecture de la page —, routes de modèle), chacune sous sa garde ; les lignes
   `ProcessRun` OUVERTES (`process_runs.OPEN_STATES`) des cards, du Studio et du Lab que le compte a

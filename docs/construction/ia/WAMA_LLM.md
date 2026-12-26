@@ -540,6 +540,18 @@ texte écrit AVANT un outil disparaît à la fin du tour au profit de la répons
 restée ouverte (`done` fait foi). Gardes : `tests_assistant_surfaces`, `tests_assistant_stream` (V8) ;
 geste navigateur `common.chat_reopened`, joué, contre-épreuve rouge.
 
+✅ **La réponse mise en forme (2026-12-26, relevé par Fabien : « les tableaux sont affichés en markdown sans
+être mis en forme »).** Le chat ne savait que le gras et les liens. `wama-assistant-chat.js::toHtml` rend
+désormais titres, listes imbriquées, tableaux, citations, code, italique, barré — dans la page, parce que la
+réponse s'écrit sous les yeux et que chaque fragment se remet en forme ; le rendu Markdown du serveur
+(`docs_catalog.render_markdown`) reste la RÉFÉRENCE, qu'une garde confronte. Mesuré sur 583 réponses réelles :
+572 disent la même chose, les autres sont des écarts voulus (case à cocher, liste collée à un texte) ou des
+restes de réponses mal écrites. Tout est échappé avant d'être enrichi, et seuls les liens que le contrôle
+vérifie deviennent cliquables. « Copier » et « Écouter » prennent le texte d'ORIGINE (`textOf`) : la voix sait
+lire une liste numérotée et un tableau. La page « Lire » d'une discussion a la même mise en forme. ⏳ Discord :
+son Markdown n'a pas de tableau, un tableau y reste en texte. Gardes : `tests_assistant_job_progress` (V8) ;
+geste navigateur dans `check_discussions_page`.
+
 ✅ **La voix survit à un changement de page (2026-12-05, demande de Fabien : « quand je change de page
 ou que je rafraîchis, la vocalisation se coupe »).** Le navigateur coupe tout son à la fermeture d'une
 page : aucune lecture ne la traverse. `wama-assistant-voice.js` garde donc OÙ la voix en était — au

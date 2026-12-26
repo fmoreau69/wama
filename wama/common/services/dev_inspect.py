@@ -277,7 +277,11 @@ def dev_read_log(user, path: str = '', grep: str = '', lines: int = 100, start_l
     """
     if not (path or '').strip():
         return {'journals': _journals()}
-    p = _inside(base_dir() / 'logs', path)
+    p = _inside(base_dir() / 'logs', path.strip().removeprefix('logs/'))
+    if not p.is_file():
+        # `celery/x.log` : le journal qui porte ce nom (2026-12-26 — le refus répondait
+        # « introuvable : 'celery-gpu.log' — proches : celery-gpu.log »).
+        p = _inside(base_dir() / 'logs', p.name)
     if not p.is_file() or not LOG_NAME.search(p.name):
         # Le refus dit ce qui EXISTE (2026-11-12 : l'assistant a demandé « gunicorn.log », que
         # l'aide de cet outil citait en exemple et qui n'existe pas — il a renoncé au diagnostic).

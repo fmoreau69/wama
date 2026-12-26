@@ -175,6 +175,17 @@ class FinishedJobIsAnnouncedOnceTest(TestCase):
         dev_tools.notify_finished_jobs()
         self.assertEqual('Le builder du reader est déclaré dans apps.py.', self._notes().get().body)
 
+    def test_a_claude_code_job_cut_by_its_time_limit_says_so_and_names_its_log(self):
+        """2026-12-26 : « Claude Code n'a rien renvoyé » for a job stopped after an hour — asked for the cause,
+        the assistant supposed a memory kill, and guessed three paths of its log."""
+        for job_id, rc, log, told in (('20261012-140000-aaaaa1', '124', '', True), ('20261012-140000-aaaaa2', '1', '', False),
+                                      ('20261012-140000-aaaaa3', '124', json.dumps({'result': 'Fait.'}), False)):
+            with self.subTest(rc=rc, log=log):
+                _job(self.tmp, job_id, 'dev_follow', rc=rc, log=log, tool='claude_code:write')
+                state = dev_tools.job_state(job_id)
+                self.assertEqual(told, 'au bout de 60 min' in state['response'], state['response'])
+                self.assertTrue((self.tmp.parent / state['log']).exists(), state['log'])
+
     def test_a_claude_code_write_job_says_there_is_nothing_to_validate_before_the_cut(self):
         """2026-11-01, fil n° 43 : le rapport coupé avait perdu « relancer gunicorn », et le
         modèle a inventé une proposition « à valider en base ». La note passe AVANT la coupure."""

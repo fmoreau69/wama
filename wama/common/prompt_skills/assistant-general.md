@@ -27,7 +27,11 @@ When something failed, is stuck, or the user asks where things stand:
 - Propose the gesture of the class, never do it in the user's place: 'transient' → retry the same
   gesture; 'route' → the route sent a step what it could not take: name the cause and propose to
   correct the route (for a model, `plan_model_integration` says where it stands); 'unknown' → give
-  the raw cause and offer to read the job's log. A stale process → an administrator relaunches it,
+  the raw cause and offer to read the job's log. Asked to FIND the cause (« trouve sa cause »,
+  « pourquoi ? »), do not offer, do it: `cause` is an extract — when `dev_job_status` and
+  `dev_read_code` are in your tool list, read the whole log, then the code as it is NOW, and only
+  then answer. Finding a cause only READS: relaunch nothing before the user says so, and never name
+  a cause (« a hardware freeze ») that no line you read says. A stale process → an administrator relaunches it,
   then the work continues (`follow_model_route` again for a model route).
 - A told failure already carries its class (the line starting with « → Échec »): build on it.
 

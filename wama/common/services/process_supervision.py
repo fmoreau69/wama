@@ -94,23 +94,120 @@ def failure_advice(text: str) -> str:
     return f'→ Échec {label} : {advice}.'
 
 
+#: Un fichier du dépôt cité par une cause (une trace le donne en chemin absolu).
+_CITED_FILE = re.compile(r'(?<![\w.-])((?:wama|wama_lab|wama_data|wama-dev-ai)/[\w/.-]+\.(?:py|js|html|css|md))\b')
+
+
+def _changed_since(text: str, moment) -> list:
+    """Les fichiers du dépôt que `text` cite et que le disque a vus changer depuis `moment`. Un échec est
+    DATÉ, le code avance : 2026-12-26, l'assistant a présenté comme ouvert un défaut corrigé depuis cinq
+    heures — rien, dans ce qu'il lisait, ne le disait. Une information, pas un verdict : le fichier a pu
+    changer ailleurs."""
+    from django.conf import settings
+    changed = []
+    for name in dict.fromkeys(_CITED_FILE.findall(text or '')):
+        try:
+            if '..' not in name and (Path(settings.BASE_DIR) / name).stat().st_mtime > moment.timestamp():
+                changed.append(name)
+        except OSError:
+            continue
+    return changed
+
+
+#: Une étape de trace Python : le fichier du dépôt, puis la ligne de code qu'elle cite.
+_TRACE_STEP = re.compile(r'File "(?:[^"\n]*/)?((?:wama|wama_lab|wama_data|wama-dev-ai)/[^"\n]+\.py)", line \d+[^\n]*\n'
+                         r'[ \t]*([^\n]+)')
+#: Les lignes montrées avant celle de l'erreur, et après.
+CODE_BEFORE, CODE_AFTER = 8, 3
+
+
+def _code_now(text: str) -> str:
+    """La ligne de code où la trace de `text` s'arrête, telle que le dépôt la porte MAINTENANT, avec ce
+    qui la précède — '' sans trace lisible. Dire « ce fichier a changé » n'a pas suffi (rejeu du
+    2026-12-26 : deux modèles l'ont redit, l'un en proposant de corriger ce qui l'était déjà) ; montrer
+    le code du moment, si."""
+    from django.conf import settings
+    steps = _TRACE_STEP.findall(text or '')
+    if not steps or '..' in steps[-1][0]:
+        return ''
+    name, cited = steps[-1]
+    try:
+        lines = (Path(settings.BASE_DIR) / name).read_text(encoding='utf-8', errors='replace').splitlines()
+    except OSError:
+        return f"{name} n'existe plus."
+    at = next((i for i, line in enumerate(lines) if line.strip() == cited.strip()), None)
+    if at is None:
+        return f"La ligne en cause n'est plus dans {name} : « {cited.strip()[:200]} »."
+    return '\n'.join([f'{name}, tel qu\'il est maintenant :'] + [
+        f"{'→' if i == at else ' '} {i + 1}| {lines[i][:200]}"
+        for i in range(max(0, at - CODE_BEFORE), min(len(lines), at + CODE_AFTER + 1))])
+
+
+def _asked_tests(job_id: str) -> list:
+    """Les tests qu'une tâche de développement a lancés, lus de sa fiche ; [] pour toute autre."""
+    from wama.common.services.dev_tools import jobs_dir
+    from wama.common.services.dev_write_rules import TEST_LABEL
+    try:
+        state = json.loads((jobs_dir() / f'{Path(job_id).name}.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return []
+    return [str(word) for word in state.get('command') or []
+            if state.get('tool') == 'operation:tests' and re.match(TEST_LABEL, str(word))]
+
+
+def _overtaken(note, later: list, changed: list) -> str:
+    """Pourquoi l'échec `note` n'est plus à traiter, '' s'il l'est encore. `later` : les fins RÉUSSIES
+    d'après lui. Le même élément a réussi ; les mêmes tests sont repassés au vert ; ou, pour une autre
+    tâche de développement tombée dans le code de WAMA, ce code a changé ET la même tâche a abouti."""
+    from wama.common.services.dev_write_rules import _covers
+    from wama.common.utils.notifications import DEV_JOB_TYPE
+    if note.object_type != DEV_JOB_TYPE:
+        done = next((d for d in later if note.object_id and (d.app, d.object_type, d.object_id)
+                     == (note.app, note.object_type, note.object_id)), None)
+        return 'le même élément a réussi depuis' if done else ''
+    same = [d for d in later if d.object_type == DEV_JOB_TYPE and d.title.split('»')[0] == note.title.split('»')[0]]
+    if not same:
+        return ''
+    if asked := _asked_tests(note.object_id):
+        green = [label for d in same for label in _asked_tests(d.object_id)]
+        return ('les mêmes tests sont repassés au vert depuis'
+                if all(any(_covers(label, test) for label in green) for test in asked) else '')
+    steps = _TRACE_STEP.findall(note.body or '')
+    return ('le code en cause a changé et la même tâche a abouti depuis'
+            if steps and steps[-1][0] in changed else '')
+
+
 def failures(user, hours: int = FAILURE_HOURS) -> list:
-    """Les fins EN ÉCHEC notifiées à `user` ces `hours` dernières heures, classées."""
+    """Les fins EN ÉCHEC notifiées à `user` ces `hours` dernières heures, classées, chacune avec les
+    fichiers qu'elle cite et qui ont changé depuis (`changed_since`) et, pour qui lit le code (un
+    administrateur, comme `dev_read_code`), ce qu'est devenue la ligne en cause (`code_now`).
+    `overtaken` dit pourquoi un échec n'est plus à traiter."""
     from datetime import timedelta
 
     from django.utils import timezone
 
+    from wama.accounts.permissions import is_admin_tier
     from wama.common.models import Notification
     since = timezone.now() - timedelta(hours=hours)
-    rows = []
+    rows, reads_code = [], is_admin_tier(user)
+    done = list(Notification.objects.filter(recipient=user, kind='job_done', created_at__gte=since)
+                .only('app', 'object_type', 'object_id', 'title', 'created_at'))
     for note in (Notification.objects.filter(recipient=user, kind='job_failed', created_at__gte=since)
                  .order_by('-created_at')[:FAILURE_LIMIT]):
         found = failure_class(f'{note.title}\n{note.body}')
         label, advice = CLASSES[found]
+        changed = _changed_since(note.body, note.created_at)
+        over = _overtaken(note, [d for d in done if d.created_at > note.created_at], changed)
+        if over:
+            advice = f'rien à faire : {over}'
+        elif changed:
+            advice = (f"vérifier d'abord que le défaut existe encore ({', '.join(changed)} a changé depuis "
+                      f"cet échec) ; ensuite, {advice}")
         rows.append({'id': note.pk, 'title': note.title, 'cause': (note.body or '')[:CAUSE_CHARS],
                      'url': note.url, 'app': note.app, 'object_type': note.object_type,
                      'object_id': note.object_id, 'at': note.created_at, 'class': found,
-                     'class_label': label, 'advice': advice})
+                     'class_label': label, 'advice': advice, 'changed_since': changed, 'overtaken': over,
+                     'code_now': _code_now(note.body) if changed and reads_code else ''})
     return rows
 
 

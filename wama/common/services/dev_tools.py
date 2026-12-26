@@ -365,6 +365,8 @@ def job_state(job_id: str, with_log: bool = True) -> dict:
         state['status'] = 'running' if _job_alive(state.get('pid'), job_id) else 'interrupted'
     if with_log and log_path.exists():
         text = log_path.read_text(encoding='utf-8', errors='replace')
+        # Son journal, tel que `dev_read_log` le prend : il se devinait (2026-12-26, trois chemins faux).
+        state['log'] = f'{directory.name}/{log_path.name}'
         state['log_tail'] = text[-LOG_TAIL_CHARS:]
         state['outputs'] = sorted(set(_OUTPUT_LINE.findall(text)))
         if state.get('tool') == 'operation:tests' and 'returncode' in state:
@@ -380,6 +382,10 @@ def job_state(job_id: str, with_log: bool = True) -> dict:
             # ENTIÈRE : chaque lecteur la borne en le DISANT (`cut_with_notice`) — elle était
             # coupée ici à 6 000 caractères, sans marque.
             state['response'] = answer.get('texte') or answer.get('error') or ''
+            if state.get('returncode') == 124 and not answer.get('texte'):
+                # Le code de `timeout` : la cause est connue, « n'a rien renvoyé » la taisait.
+                state['response'] = (f'Claude Code arrêté par WAMA au bout de {CLAUDE_CODE_JOB_TIMEOUT_S // 60} min, '
+                                     'le délai d\'une tâche détachée, sans avoir rendu de réponse.')
             state['model'] = answer.get('modele', '')
             state['cost_usd'] = answer.get('cout_usd')
     return state

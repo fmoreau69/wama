@@ -2202,7 +2202,8 @@ _CHAT_STREAM = ''.join('data: ' + json.dumps(event, ensure_ascii=False) + '\n\n'
     {'type': 'progress', 'text': 'Concile réuni : 3 avis demandés.'},
     {'type': 'progress', 'text': 'Avis 1/3 reçu (modèle témoin, 12 s).'},
     {'type': 'delta', 'text': 'Réponse témoin du flux'},
-    {'type': 'done', 'result': {'success': True, 'response': 'Réponse témoin du flux',
+    {'type': 'done', 'result': {'success': True, 'response': 'Réponse témoin du flux\n\n| Mesure | Valeur |\n'
+                                                             '|---|--:|\n| **témoin** | 12 |',
                                 'tool_steps': []}}))
 
 #: Le mot d'attente relevé à CHAQUE chose que le tour dit faire, tel que la page le montre.
@@ -2249,7 +2250,8 @@ def check_discussions_page(neutralize: bool = False):
     row = Conversation.objects.create(user=owner, surface='web', thread_key='wama-smoke-discussions',
                                       title='Témoin des discussions')
     ConversationTurn.objects.create(conversation=row, role='user', content='question témoin')
-    ConversationTurn.objects.create(conversation=row, role='assistant', content='réponse témoin')
+    ConversationTurn.objects.create(conversation=row, role='assistant',
+                                    content='réponse témoin\n\n| Relu | **En forme** |\n|---|---|\n| a | b |')
     tile = f".wama-cat-card[data-pk='{row.pk}']"
     menu_js = "() => [...document.querySelectorAll('.wama-card-menu .wama-cm-item')].map(b => b.textContent.trim())"
     before, verdicts = _session_keys(), []
@@ -2261,7 +2263,8 @@ def check_discussions_page(neutralize: bool = False):
                     def chat_script(route):
                         response = route.fetch()
                         route.fulfill(response=response, body=response.text().replace(
-                            'self.showProgress(evt.text);', '').replace('this.bindSentKeys();', ''))
+                            'self.showProgress(evt.text);', '').replace(
+                            'opensTable(lines, i)) {', 'false) {').replace('this.bindSentKeys();', ''))
                     page.route('**/wama-assistant-chat.js*', chat_script)
                 path = '/common/discussions/'
                 resp = page.goto(BASE_URL + path, wait_until='networkidle', timeout=60000)
@@ -2282,6 +2285,8 @@ def check_discussions_page(neutralize: bool = False):
                 verdicts.append(('question témoin' in said and 'réponse témoin' in said
                                  and page.locator('[data-discussion-entries] textarea').count() == 0,
                                  'Lire : ses messages, sans zone de saisie'))
+                cells = page.locator('[data-discussion-entries] table :is(th, td)').all_inner_texts()
+                verdicts.append((cells == ['Relu', 'En forme', 'a', 'b'], f'Lire : la réponse est mise en forme ({cells})'))
                 # EXPORTER (2026-12-25) : la page de lecture l'offre, et le ⬇ de la tuile rend le
                 # fichier — tous ses messages, dans le format choisi au menu.
                 export = f'/common/discussions/{row.pk}/export/'
@@ -2341,6 +2346,10 @@ def check_discussions_page(neutralize: bool = False):
                 verdicts.append((bool(spied) and said == ['Concile réuni : 3 avis demandés.',
                                                          'Avis 1/3 reçu (modèle témoin, 12 s).'],
                                  f'le tour dit ce qu’il fait à la place du mot d’attente ({said})'))
+                table = page.evaluate("""() => [...document.querySelectorAll(
+                    '#ai-chat .wama-assistant-msg-assistant table :is(th, td)')].map(c => c.textContent)""")
+                verdicts.append((table[-4:] == ['Mesure', 'Valeur', 'témoin', '12'],
+                                 f'son tableau est mis en forme ({table[-4:]})'))
                 verdicts.append((answered and left == 0,
                                  f'puis sa réponse, sans attente oubliée (réponse : {answered}, attentes : {left})'))
                 verdicts.append(_console(errors))

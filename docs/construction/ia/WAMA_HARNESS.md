@@ -1625,8 +1625,25 @@ aucune migration, aucun changement de contrat de surface.
 >   `dev_search_code` sur un seul fichier, et de 145 s à 24 s sur tout le dépôt ; plusieurs labels en une suite ;
 >   l'accord redit en entier au-dessus de la réponse (`pending_actions.report`).
 > - ⏳ non éprouvé : un correctif sur du code en service (les deux essais touchent une jumelle et un double de
->   test), et la même boucle dans la page web et sur Discord — l'essai appelait le tour de conversation
->   directement, l'outil de développement dans le même processus.
+>   test), et la même boucle sur Discord — l'essai appelait le tour de conversation directement, l'outil de
+>   développement dans le même processus. Dans la page web : le diagnostic, ci-dessous ; pas le correctif.
+>
+> 🔄 **Premier essai dans la page (Fabien, 2026-12-26, « choisis un échec et trouve sa cause », `gemma-4-31b`)**
+> — un seul outil appelé, trois causes supposées, et le défaut choisi était corrigé depuis cinq heures. Lu dans
+> le fil : la consigne `dev` ne se charge qu'au premier outil `dev_*`, que le modèle n'a pas appelé, et rien
+> dans l'état des lieux ne disait que l'échec était dépassé. La consigne seule n'a pas suffi (rejeu : deux
+> modèles expliquent encore le défaut corrigé, l'un propose de le corriger). Ce qui a tenu est dans la DONNÉE
+> (`process_supervision.failures`, `get_supervision_state`) :
+> - `overtaken` : un échec dont le même élément a réussi depuis, dont les mêmes tests sont repassés au vert, ou
+>   dont le code a changé et la même tâche a abouti, sort des échecs OUVERTS, sa raison dite (5 sur 7 ce jour) ;
+> - `changed_since` et `code_now` (administrateur) : les fichiers cités qui ont changé, la ligne telle qu'elle est ;
+> - `job_id`, et `next_step` (administrateur) : les outils à appeler avant de répondre ;
+> - `dev_job_status` nomme son journal (`log`) et dit un délai dépassé (code 124) au lieu de « n'a rien
+>   renvoyé » ; `dev_read_log` accepte un nom donné avec son dossier.
+> Rejeu de la même question avec ces données, six tirages, deux modèles : les six ouvrent la tâche avant de
+> répondre, cinq nomment le délai dépassé. ⚠ Le sixième a changé d'échec en route et conclu à côté de ce qu'il
+> avait lu ; un traitement arrêté sans exception (Composer) reste sans cause trouvée, faute d'un journal qui la
+> dise.
 >
 > 🔄 **Neuvième relecture à neuf (2026-12-26, sur `1585c0db9` et `4aa907361`)** — aucun bloquant dans ces deux
 > commits ; écarts confirmés à la ligne et corrigés, chacun gardé et contre-éprouvé :
@@ -2754,6 +2771,7 @@ détail vit dans `WAMA_LLM`, « Le texte survit aussi à un changement de page �
 
 | date | ce qui a été fait |
 |---|---|
+| **2026-12-26** (après-midi) | **Une réponse mise en forme, un échec dépassé** : le chat et la page « Lire » d'une discussion rendent tableaux, titres, listes, citations et code (`WAMA_LLM`, « La réponse mise en forme ») ; l'état des lieux distingue les échecs ouverts de ceux qu'une réussite a dépassés (§9, « Premier essai dans la page »). |
 | **2026-12-26** (après-midi) | **Un modèle non installé : la question au moment du choix** (§9, (g) et (a) tranchés) ; les réglages de l'assistant au volet de l'accueil ne s'enregistrent plus qu'au GESTE — le remplissage des menus les envoyait quatre fois au chargement, avec des valeurs pas encore posées. |
 | **2026-12-26** | **Trois décisions et les relevés soldés** (§9, « Trois décisions prises ») : l'arbitre choisi conclut quand un seul modèle a rendu les avis ; Discord tient un message d'étape mis à jour sur place ; `read_discussion` refuse dans un lieu partagé ; porte d'un modèle = liste (mesurée), marque d'un tour rangée au fil, vague prise en un geste, bornes des arguments illisibles et de l'export, fichiers rendus lus d'une déclaration, verrou d'une entrée de cache en brique commune ; la ligne d'une tâche dans l'échange mène à sa card et offre ses téléchargements (`ROUTE`, l'échange de l'assistant). |
 | **2026-12-25** | **Un concile vu de l'utilisateur** (§9, « Relevé du 2026-12-25 ») : sept défauts lus dans les étapes d'un fil réel et corrigés — le tour dit ce qu'il fait (événement `progress`, marque du tour), les tours d'une discussion se rangent et la seconde vague ne part pas, un couloir muet n'est interrogé qu'une fois, l'arbitre nommé est refusé avant la vague, l'invite longue de Claude Code part par l'entrée standard, les arguments illisibles se disent, et l'outil `make_document` rend un fichier (texte du modèle, rapports entiers d'une vague, dernière réponse, discussion). Revérifié à neuf le soir : dix écarts confirmés et corrigés (marque d'un tour mort, marque posée par le moteur sur toute surface, avis d'un seul modèle sans arbitre, lien du fichier dans le chat, discussion privée dans un salon partagé…). |

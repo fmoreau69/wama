@@ -28,7 +28,15 @@ debug, the sandbox twins (`<app>_NN`) and the route (app, library, model) — no
 the content of a file: read it.
 1. Diagnose — from the SYMPTOM to the line, measured, never supposed:
    - what failed and why: `get_supervision_state` (each failure carries its `cause` and its
-     `class`), then `dev_read_log` (without a path, the recent logs; then the one that names the error);
+     `class`), then its whole log — `dev_job_status` with the failure's `job_id` (it names its `log`), or `dev_read_log`
+     (without a path, the recent logs; then the one that names the error);
+   - is it STILL true? A failure is dated and the code moves: `changed_since` names the files it cites
+     that were written after it, `code_now` shows the failing line as it is today. Read it (more with
+     `dev_read_code`) before you call it a bug: a line above that already handles the case IS the fix; `dev_git` `log` on the file names the commit that fixed it. Already fixed: say so, with the
+     commit, and take the next failure that is still true — a failure to « choose » is an OPEN one, in
+     `failures`, never in `overtaken`.
+     (Lived on 2026-12-26: a defect corrected five hours earlier was explained as open, from the
+     extract alone, without opening a file, with three supposed origins);
    - your own wrong answer or a tool of yours that failed: read skill `diagnostic-assistant`; the
      failures of your tools, counted: `dev_run_operation` operation `tool_usage`;
    - the code: `dev_search_code` on the error message or the symbol, then `dev_read_code` on the
@@ -41,6 +49,8 @@ the content of a file: read it.
      cause starts from THAT line — never write an error you deduced from the code when it can be read
      (lived on 2026-12-26: the assistant announced one, the log said another). A green one that should have failed says what the tests do not cover — the
      test to extend.
+   ONE cause, read in the code — « if the file does not exist, or could not be read, or… » is a list of
+   guesses: open the caller and settle it, or say what you did not check. End with what you propose next.
    Report what you MEASURED (file:line, log line, query result, test verdict), then what you INFER —
    in some twenty lines, the user's words first: a longer explanation is CUT by your length limit
    (lived on 2026-12-26: its end, the zone and the test, was lost).

@@ -781,7 +781,7 @@ class ChatFollowsTheJobsTest(SimpleTestCase):
         def html(text):
             return self._read(ctx, 'WamaAssistantChat._toHtml(%s)' % json.dumps(text))
 
-        self.assertEqual('<a href="/media/users/1/out.png" target="_blank" rel="noopener">📥 Télécharger</a>',
+        self.assertEqual('<p><a href="/media/users/1/out.png" target="_blank" rel="noopener">📥 Télécharger</a></p>',
                          html('[📥 Télécharger](/media/users/1/out.png)'))
         self.assertIn('<a href="https://wama.example/media/a.txt"', html('[a](https://wama.example/media/a.txt)'))
         # Counter-checks: an address the check does not see, or one that would leave the attribute.
@@ -799,6 +799,67 @@ class ChatFollowsTheJobsTest(SimpleTestCase):
               / 'wama-assistant-chat.js').read_text(encoding='utf-8')
         copy = re.search(r"var LINK = /\\\[\(\[\^\\\]\]\+\)\\\]\\\(\((.+)\)\\\)/g;", js).group(1)
         self.assertEqual(_URL_IN_TEXT.pattern.replace("\\'", "'"), copy.replace('\\/', '/'))
+
+    def _html(self, ctx, text):
+        return self._read(ctx, 'WamaAssistantChat._toHtml(%s)' % json.dumps(text))
+
+    def test_a_reply_is_laid_out_as_the_documents_of_wama_are(self):
+        """2026-12-26 (Fabien : « les tableaux sont affichés en markdown sans être mis en forme »). The page
+        lays a reply out itself, since it writes itself ; it must say what THE Markdown of WAMA says
+        (`docs_catalog.render_markdown`) — measured that day on 583 real replies, 572 alike."""
+        import html as entities
+        import re
+
+        from wama.common.docs_catalog import render_markdown
+
+        def shape(html):
+            html = re.sub(r'</?div[^>]*>| (?:id|target|rel|class)="[^"]*"|</?p>', '', html)
+            return re.sub(r'\s+', '', entities.unescape(html.replace(' />', '>').replace('<br>', '\n')))
+        ctx = self._ctx()
+        for text in ('# Titre\n\n## Second ##\ntexte **gras**, *penché*, `a|b` et ~~barré~~',
+                     '| A | B |\n|:--|--:|\n| **1** | `x` \\| y |\n| seul |\n\nsuite',
+                     '- un\n- deux\n  - dedans\n\n1. a\n2. b\n\ntexte\n\n3. c',
+                     '1. pas\n\n   ```bash\n   ls -l\n     x\n   ```\n2. suivant',
+                     '> cité\n> encore\n\n---\n\n```\n<b>**brut**</b>\n```',
+                     'wama/common/_a_b.py et 2 * 3 * 4, mot_a_mot, \\*libre\\*', 'un nom_a_ fin', '***fort*** et **a** *b*'):
+            with self.subTest(text=text):
+                self.assertEqual(shape(render_markdown(text)['html']), shape(self._html(ctx, text)))
+
+    def test_what_a_reply_writes_never_becomes_a_tag(self):
+        import re
+        ctx, bad = self._ctx(), '<img src=x onerror=alert(1)>'
+        for text in (bad, f'# {bad}', f'- {bad}', f'> {bad}', f'`{bad}`', f'```{bad}\n{bad}\n```', f'**{bad}**',
+                     f'| {bad} | b |\n|---|---|\n| {bad} | [x](https://a.example/{bad}) |', f'[{bad}](/media/a)', '\x00' + bad,
+                     '[a](/media/x_y_z*b*)'):
+            with self.subTest(text=text):
+                html = self._html(ctx, text)
+                self.assertNotIn('<img', html)
+                self.assertFalse(re.search(r'<[^>]*onerror', html), html)
+                self.assertFalse(re.search(r'href="[^"]*<', html), html)
+
+    def test_a_reply_still_being_written_is_always_a_closed_page(self):
+        """Every fragment is laid out again : a table, a code block or a list cut anywhere never leaves a
+        tag open, and a deep nesting ends."""
+        import re
+        ctx = self._ctx()
+        text = '## T\n- **a**\n  1. b `c`\n\n| x | y |\n|---|:-:|\n| *1* | 2 |\n\n```py\nz\n```\n> fin [l](/media/a)'
+        for cut in [text[:i] for i in range(len(text) + 1)] + ['>' * 5000 + ' x', '~~~~^^^^\nTypeError: x\n**a**']:
+            html = self._html(ctx, cut)
+            opened = []
+            for close, tag in re.findall(r'<(/?)([a-z0-9]+)', html):
+                if tag in ('br', 'hr'):
+                    continue
+                self.assertTrue(not close or (opened and opened[-1] == tag), (cut[-40:], html[-200:]))
+                opened.pop() if close else opened.append(tag)
+            self.assertEqual([], opened, cut[-40:])
+        self.assertIn('<strong>a</strong>', html, 'the underline of a Python trace opens no code block')
+
+    def test_copy_and_listen_take_the_reply_as_it_was_written(self):
+        """The layout drops the numbers of a list and the bars of a table, that the voice knows how to read."""
+        ctx, text = self._ctx(), '1. a\n\n| x | y |\n|---|---|\n| 1 | 2 |'
+        ctx.eval('var said = {}; chat.fill(said, %s);' % json.dumps(text))
+        self.assertIn('<table>', self._read(ctx, 'said.innerHTML'))
+        self.assertEqual(text, self._read(ctx, 'chat.textOf(said)'))
 
     def test_an_item_no_longer_served_stops_and_says_so(self):
         ctx = self._ctx()

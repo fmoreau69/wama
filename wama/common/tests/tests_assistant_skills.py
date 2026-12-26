@@ -126,7 +126,9 @@ class InjectionDansLeMoteurTests(TestCase):
         # test, pas le rôle dans le prompt, qui est son sujet.
         systeme = self._prompt_systeme(domain='dev', provider='ollama', model='qwen')
         self.assertIn('wama/common/', systeme)      # la règle de centralisation
-        self.assertNotIn('MEASURED', systeme)       # pas la posture scientifique
+        # Pas la posture scientifique — par ce qui n'est qu'à elle : le skill `dev` sépare lui aussi
+        # le mesuré de l'inféré (2026-12-26).
+        self.assertNotIn('scientific assistant', systeme.lower())
 
     def test_domaine_absent_donne_le_role_general(self):
         systeme = self._prompt_systeme()

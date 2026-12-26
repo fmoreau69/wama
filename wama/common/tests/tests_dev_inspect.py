@@ -217,6 +217,14 @@ class FilesTest(_Base):
         self.assertNotIn('abc123', res['text'])
         self.assertNotIn('ok 1', res['text'])
 
+    def test_dev_read_log_finds_a_log_named_with_its_folder(self):
+        (self.root / 'logs' / 'gunicorn.log').write_text('ok\n', encoding='utf-8')
+        (self.root / 'logs' / 'dev_jobs').mkdir(exist_ok=True)
+        (self.root / 'logs' / 'dev_jobs' / 'one.log').write_text('ok\n', encoding='utf-8')
+        for path in ('logs/gunicorn.log', 'logs/web/gunicorn.log', 'dev_jobs/one.log', 'logs/dev_jobs/one.log'):
+            with self.subTest(path=path):
+                self.assertNotIn('error', self._call(self.admin, 'dev_read_log', path=path))
+
     def test_dev_read_log_refuses_outside_and_non_log(self):
         (self.root / 'logs' / 'notes.txt').write_text('x', encoding='utf-8')
         for path in ('/etc/passwd', '../pkg/a.py', 'notes.txt'):

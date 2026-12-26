@@ -7792,33 +7792,56 @@ def get_supervision_state(user) -> dict:
     bloque ? ». Each failure carries its `cause` and its `class`: 'transient' (a source, a provider
     or the GPU room was missing — propose to RETRY the same gesture), 'route' (a step of a route
     refused what the route sent it: a defect of the route — propose to CORRECT the route, say what
-    the cause names), 'unknown' (give the raw cause; offer to open the job's log). A `served` row
+    the cause names), 'unknown' (give the raw cause; offer to open the job's log). `cause` is the
+    EXTRACT of a notice, never a diagnosis: asked WHY, open the whole log (`dev_job_status` with
+    `job_id`), then the code it names, before answering. A failure is DATED (`at`): `changed_since`
+    names the files it cites that were written after it, and `code_now` shows the failing line as the
+    repository holds it TODAY: read it first, never propose a fix it already holds. `failures` are the
+    OPEN ones; `overtaken`, those whose gesture succeeded since, with `why`: nothing to do. A `served` row
     with `stale` true names a service to relaunch — its `key` is the one control_service takes, an
     administrator's gesture — before continuing. Never retry or decide in the user's place: propose.
     Rights: each account reads its own failures and decisions and what runs on the items it may
     see; `served` and the development jobs in `running` are for administrators only.
 
     Returns:
-        {"failures": [{"title", "cause", "class", "class_label", "advice", "url", "at"}],
+        {"failures": [{"title", "cause", "class", "class_label", "advice", "url", "at",
+                       "changed_since": [path], "code_now": <administrators>, "job_id": <a development job only>}],
+         "overtaken": [{"title", "at", "why"}],
          "running": [{"family", "id", "label", "status", "progress", "started_at", "step"}],
          "served": [{"key", "label", "started_at", "stale", "changed"}],
-         "decisions": {"count", "by_kind": {kind_label: count}}}
+         "decisions": {"count", "by_kind": {kind_label: count}},
+         "next_step": <administrators, with an open failure: how to find its cause>}
     """
     if refusal := _signed_in_refusal(user, 'Lecture'):
         return refusal
+    from wama.accounts.permissions import is_admin_tier
     from wama.common.services.process_supervision import overview
+    from wama.common.utils.notifications import DEV_JOB_TYPE
     state = overview(user)
+    # La marche suivante est DITE à qui peut lire le code : 2026-12-26, « trouve sa cause » s'arrêtait à
+    # l'extrait, ou à « les outils de développement sont indisponibles » sans en avoir appelé un.
+    look = ('Pour dire la CAUSE d\'un échec, ne réponds pas encore : appelle maintenant dev_job_status(job_id) '
+            's\'il a un `job_id`, sinon dev_read_log() (la liste des journaux) puis dev_read_log(path, grep), et '
+            'dev_read_code sur la ligne nommée. Ces outils sont ouverts à ce compte ; une lecture annoncée '
+            'n\'est pas faite.')
     by_kind = {}
     for row in state['decisions']:
         by_kind[row['kind_label']] = by_kind.get(row['kind_label'], 0) + 1
     return _local_times({
-        'failures': [{k: row[k] for k in ('title', 'cause', 'class', 'class_label', 'advice', 'url',
-                                          'at')} for row in state['failures']],
+        'failures': [{**{k: row[k] for k in ('title', 'cause', 'class', 'class_label', 'advice', 'url',
+                                             'at', 'changed_since')},
+                      **({'code_now': row['code_now']} if row['code_now'] else {}),
+                      **({'job_id': row['object_id']} if row['object_type'] == DEV_JOB_TYPE else {})}
+                     for row in state['failures'] if not row['overtaken']],
+        'overtaken': [{'title': row['title'], 'at': row['at'], 'why': row['overtaken']}
+                      for row in state['failures'] if row['overtaken']],
         'running': [{k: row.get(k) for k in ('family', 'id', 'label', 'status', 'progress',
                                              'started_at', 'step')} for row in state['running']],
         'served': [{k: row[k] for k in ('key', 'label', 'started_at', 'stale', 'changed')}
                    for row in state['served']],
-        'decisions': {'count': len(state['decisions']), 'by_kind': by_kind}})
+        'decisions': {'count': len(state['decisions']), 'by_kind': by_kind},
+        **({'next_step': look} if is_admin_tier(user) and any(not row['overtaken'] for row in state['failures'])
+           else {})})
 
 
 @tool_effect(WRITE)

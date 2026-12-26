@@ -752,7 +752,7 @@ class DiscussionMenuTest(SimpleTestCase):
         self.assertEqual([1, 1], self._read(ctx, '[chat.waitingEl, timers.length]'), 'il court encore')
         ctx.eval("answer = {thread: 'k1', title: 'Un', entries: [{type: 'user', content: 'longue question'},"
                  " {type: 'assistant', content: 'voilà'}]}; timers.shift()();")
-        self.assertEqual(['longue question|voilà', None, 0],
+        self.assertEqual(['longue question|<p>voilà</p>', None, 0],
                          self._read(ctx, '[said(), chat.waitingEl, timers.length]'))
 
     def _sent(self, served, *, storage='{}'):
@@ -913,12 +913,12 @@ class DiscussionMenuTest(SimpleTestCase):
                  "var turn = function (said, tools) { return {type: 'running', content: 'q', doing: '', said: said,"
                  "  steps: tools.map(function (t) { return {tool: t}; })}; };"
                  "chat.render([turn('Je regarde', ['a'])]);")
-        self.assertEqual('q|a|Je regarde|...', ctx.eval('said()'))
+        self.assertEqual('q|a|<p>Je regarde</p>|...', ctx.eval('said()'))
         ctx.eval("answer = {thread: 'k1', entries: [turn('Je regarde vos photos', ['a', 'b'])]}; timers.shift()();")
-        self.assertEqual('q|a|b|Je regarde vos photos|...', ctx.eval('said()'))
+        self.assertEqual('q|a|b|<p>Je regarde vos photos</p>|...', ctx.eval('said()'))
         ctx.eval("answer = {thread: 'k1', entries: [{type: 'user', content: 'q'},"
                  " {type: 'assistant', content: 'fini'}]}; timers.shift()();")
-        self.assertEqual('q|fini', ctx.eval('said()'))
+        self.assertEqual('q|<p>fini</p>', ctx.eval('said()'))
         # TWO turns ran, the one followed has ended : the thread is read whole — the text of the other
         # never lands under the question of the first (fresh review, 2026-12-26).
         ctx.eval("var other = function (said, id) { var t = turn(said, []); t.turn = id; t.content = 'q' + id;"
@@ -929,12 +929,12 @@ class DiscussionMenuTest(SimpleTestCase):
         self.assertTrue(ctx.eval('held === chat.feed.children[1]'), 'nothing new said : the bubble stays')
         ctx.eval("answer = {thread: 'k1', entries: [{type: 'user', content: 'qB'},"
                  " {type: 'assistant', content: 'fini B'}, other('texte A', 'A')]}; timers.shift()();")
-        self.assertEqual('qB|fini B|qA|texte A|...', ctx.eval('said()'))
+        self.assertEqual('qB|<p>fini B</p>|qA|<p>texte A</p>|...', ctx.eval('said()'))
         ctx.eval("answer = {thread: 'k1', entries: [{type: 'user', content: 'q'},"
                  " {type: 'assistant', content: 'fini'}]}; timers.shift()();")
         # Taken over on THIS page : the text is already on screen, only the waiting is added.
         ctx.eval("chat.followRunning(turn('Je regarde', ['a']), true);")
-        self.assertEqual('q|fini|...', ctx.eval('said()'))
+        self.assertEqual('q|<p>fini</p>|...', ctx.eval('said()'))
 
     def test_a_turn_taken_over_by_a_new_message_is_followed_to_its_answer(self):
         """The server finishes the turn a new message took over, and writes it to the thread
@@ -948,7 +948,7 @@ class DiscussionMenuTest(SimpleTestCase):
         ctx.eval("answer = {thread: 'k1', title: 'Un', entries: [{type: 'user', content: 'seconde'},"
                  " {type: 'assistant', content: 'b'}, {type: 'user', content: 'première'},"
                  " {type: 'assistant', content: 'a'}]}; timers.shift()();")
-        self.assertEqual(['seconde|b|première|a', None],
+        self.assertEqual(['seconde|<p>b</p>|première|<p>a</p>', None],
                          self._read(ctx, '[said(), chat.waitingEl]'))
         # It had ALREADY ended when the new turn finished : no spinner, the thread is read once.
         ctx.eval("chat.followRunning(null, true);")

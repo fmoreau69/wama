@@ -8,12 +8,13 @@ Exploitation page, the assistant, and whatever comes next — and not one line p
 A contract tested ONCE, on the declarations : a domain that registers a kind enters these guards
 without a line of test.
 """
+import tempfile
 import time
 from pathlib import Path
 from unittest import mock, skipUnless
 
 from django.contrib.auth import get_user_model
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from wama.accounts.permissions import set_account_tier
@@ -685,6 +686,82 @@ class TheStateOfAffairsTest(TestCase):
         self.assertIn('anatomie non déclarée', rows['Rôle en échec']['cause'])
         self.assertTrue(rows['Route en échec']['advice'].startswith('retenter'))
 
+    def test_a_failure_names_the_files_it_cites_that_changed_since_and_its_job(self):
+        """2026-12-26, first trial on code in service : the assistant explained as open a defect fixed five
+        hours earlier. The state says which cited files moved since, and gives the job whose log to open."""
+        import os
+
+        from wama import tool_api
+        from wama.common.models import Notification
+        from wama.common.utils.notifications import DEV_JOB_TYPE
+        with tempfile.TemporaryDirectory() as folder, override_settings(BASE_DIR=folder):
+            for name, age in (('moved', -60), ('still', 3600)):
+                path = Path(folder, 'wama', 'demo', f'{name}.py')
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('def f(a):\n    a = a or 0\n    return a + 1\n', encoding='utf-8')
+                os.utime(path, (time.time() - age,) * 2)
+            for name in ('moved', 'still'):
+                Notification.objects.create(
+                    recipient=self.admin, kind='job_failed', title=name, object_type=DEV_JOB_TYPE, object_id=f'job-{name}',
+                    body=f'File "/mnt/d/x/wama/demo/gone.py", line 1, in g\nf()\n'
+                         f'File "/mnt/d/x/wama/demo/{name}.py", line 2, in f\nreturn a + 1\n^^^^^\nTypeError: x')
+            Notification.objects.create(recipient=self.user, kind='job_failed', title='his',
+                                        body='File "/x/wama/demo/moved.py", line 2, in f\nreturn a + 1')
+            Notification.objects.create(recipient=self.admin, kind='job_failed', title='rewritten',
+                                        body='File "/x/wama/demo/moved.py", line 2, in f\nreturn a.old()')
+            rows = {row['title']: row for row in tool_api.get_supervision_state(self.admin)['failures']}
+            his = {row['title']: row for row in tool_api.get_supervision_state(self.user)['failures']}['his']
+        self.assertIn('  2|     a = a or 0\n→ 3|     return a + 1', rows['moved']['code_now'], 'the fix is under the eyes')
+        self.assertIn("n'est plus dans", rows['rewritten']['code_now'])
+        self.assertNotIn('code_now', rows['still'])
+        self.assertEqual((['wama/demo/moved.py'], False), (his['changed_since'], 'code_now' in his), 'code: administrators')
+        self.assertEqual((['wama/demo/moved.py'], 'job-moved'), (rows['moved']['changed_since'], rows['moved']['job_id']))
+        self.assertIn('existe encore', rows['moved']['advice'])
+        self.assertEqual([], rows['still']['changed_since'])
+        self.assertNotIn('existe encore', rows['still']['advice'])
+        self.assertNotIn('job_id', rows['Card en échec'], 'the log of a card is not a development job')
+
+    def test_a_failure_whose_gesture_succeeded_since_is_no_longer_to_choose(self):
+        """Replayed on 2026-12-26 with the guidance alone : the model still explained the fixed defect. What
+        WAMA can tell by itself — the same item, the same tests, the same job once its code changed — it does."""
+        import json
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from wama import tool_api
+        from wama.common.models import Notification
+        from wama.common.services import process_supervision
+        from wama.common.utils.notifications import DEV_JOB_TYPE
+        trace = 'File "/x/wama/demo/moved.py", line 2, in f\nreturn a + 1\nTypeError: x'
+
+        def told(minutes, kind, title, object_type, object_id, body=''):
+            note = Notification.objects.create(recipient=self.admin, kind=kind, title=title, body=body, app='demo',
+                                               object_type=object_type, object_id=object_id)
+            Notification.objects.filter(pk=note.pk).update(created_at=timezone.now() - timedelta(minutes=minutes))
+        for minutes, kind, item in ((50, 'job_failed', '1'), (40, 'job_done', '1'), (40, 'job_failed', '2'),
+                                    (50, 'job_done', '2'), (30, 'job_done', '3'), (40, 'job_failed', '')):
+            told(minutes, kind, f'card {item}', 'Card', item)
+        with tempfile.TemporaryDirectory() as folder:
+            for job, labels in (('t1', ['wama.demo.tests.ATest']), ('t2', ['wama.demo.tests.BTest']), ('t3', ['wama.demo.tests.ATest'])):
+                Path(folder, f'{job}.json').write_text(json.dumps(
+                    {'tool': 'operation:tests', 'command': ['python', 'manage.py', 'test', *labels, '--keepdb']}), encoding='utf-8')
+                told(20 if job == 't3' else 30, 'job_done' if job == 't3' else 'job_failed', f'Tâche « operation:tests » {job}', DEV_JOB_TYPE, job)
+            told(30, 'job_failed', 'Tâche « role:task » en échec', DEV_JOB_TYPE, 'r1', trace)
+            told(30, 'job_failed', 'Tâche « role:model » en échec', DEV_JOB_TYPE, 'r2', trace)
+            told(30, 'job_failed', 'Tâche « role:app » en échec', DEV_JOB_TYPE, 'r5', trace.replace('moved', 'still'))
+            told(20, 'job_done', 'Tâche « role:app » terminée', DEV_JOB_TYPE, 'r6')
+            told(25, 'job_failed', 'Tâche « role:task » refusée', DEV_JOB_TYPE, 'r3', 'REFUS')
+            told(20, 'job_done', 'Tâche « role:task » terminée', DEV_JOB_TYPE, 'r4')
+            with mock.patch('wama.common.services.dev_tools.jobs_dir', lambda: Path(folder)), \
+                    mock.patch.object(process_supervision, '_changed_since', lambda text, at: ['wama/demo/moved.py'] if text else []):
+                state = tool_api.get_supervision_state(self.admin)
+        self.assertEqual({'card 1', 'Tâche « operation:tests » t1', 'Tâche « role:task » en échec'},
+                         {row['title'] for row in state['overtaken']})
+        for title in ('card 2', 'card ', 'Tâche « operation:tests » t2', 'Tâche « role:model » en échec', 'Tâche « role:app » en échec',
+                      'Tâche « role:task » refusée'):
+            self.assertIn(title, [row['title'] for row in state['failures']], 'still open')
+
     def test_a_told_failure_proposes_the_gesture_of_its_class_on_every_surface(self):
         from wama.common.models import Notification
         from wama.common.services.job_follow_ups import notice_text
@@ -744,6 +821,13 @@ class TheStateOfAffairsTest(TestCase):
         self.assertEqual({'transient', 'route', 'unknown'}, {f['class'] for f in told['failures']})
         self.assertEqual([('gpu', True)], [(row['key'], row['stale']) for row in told['served']])
         self.assertEqual([], tool_api.get_supervision_state(self.user)['served'])
+        # The next step names tools that exist, to the only accounts that may call them.
+        import re
+        named = set(re.findall(r'dev_\w+', told['next_step']))
+        self.assertEqual({'dev_job_status', 'dev_read_log', 'dev_read_code'}, named)
+        from wama.common.services import dev_inspect, dev_tools
+        self.assertTrue(all(hasattr(dev_tools, name) or hasattr(dev_inspect, name) for name in named))
+        self.assertNotIn('next_step', tool_api.get_supervision_state(self.user))
         self.assertIn('get_supervision_state', tool_api.TOOL_REGISTRY)
         self.assertFalse(tool_api.needs_approval('get_supervision_state'))
 

@@ -69,18 +69,196 @@
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
 
-  // Sous-ensemble de Markdown, SÛR : on échappe d'abord, on enrichit ensuite, et seules les
+  // ── La MISE EN FORME d'une réponse (2026-12-26, Fabien : « des balises markdown et les tableaux
+  // sont affichés en markdown sans être mis en forme ») ─────────────────────────────────────────
+  // Le rendu Markdown de WAMA est au serveur (`docs_catalog.render_markdown`) ; celui-ci est sa
+  // réplique dans la page, parce qu'une réponse S'ÉCRIT sous les yeux : chaque fragment se remet en
+  // forme. `tests_assistant_job_progress` tient les deux ensemble. Trois écarts voulus : un retour à la
+  // ligne se voit, un trait `---` sous un texte reste un trait, et une puce décalée de deux espaces
+  // est une sous-liste même sous « 1. » — c'est ainsi que les modèles écrivent.
+  //
+  // SÛR : tout est échappé d'abord, enrichi ensuite, et seules les
   // adresses que le contrôle des liens de la réponse VÉRIFIE deviennent cliquables — http(s) et
   // fichiers `/media/` (2026-11-04 : le statut rend des adresses RELATIVES, que la réponse écrit
   // en `[📥 Télécharger](/media/…)` ; elles restaient en texte brut). Même motif que
   // `assistant_engine._URL_IN_TEXT`, qui retire du texte tout lien qu'aucun outil n'a donné ;
   // ni espace ni guillemet dans l'adresse : rien ne sort de l'attribut `href`.
   var LINK = /\[([^\]]+)\]\(((?:https?:\/\/|\/media\/)[^\s)\]>"'`]+)\)/g;
+  var FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
+  var HEADING = /^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
+  var RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+  var QUOTE = /^ {0,3}> ?/;
+  var ITEM = /^(\s*)([-*+•]|\d{1,9}[.)])(\s+)(.*)$/;
+  var TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
+  //: Au-delà, une citation ou une liste imbriquée se rend en texte simple.
+  var MAX_DEPTH = 8;
+
+  /** La règle commune des blocs de code (`doc_sections.code_fence`, `brick-text-sections.js`) :
+   *  ce qui ouvre un bloc, '' sinon ; `closes` dit si la ligne ferme celui qu'`opened` a ouvert. Des
+   *  tildes suivis d'autre chose qu'un nom de langage soulignent une erreur (`~~~~^^^^`, trace Python). */
+  function fenceOf(line) {
+    var m = FENCE.exec(line);
+    if (!m || (m[1][0] === '`' ? m[2].indexOf('`') !== -1 : !/^\s*[\w+#.-]*\s*$/.test(m[2]))) return '';
+    return m[1];
+  }
+  function closes(line, opened) {
+    var m = FENCE.exec(line);
+    return !!m && m[1][0] === opened[0] && m[1].length >= opened.length && !m[2].trim();
+  }
+
+  /** Le texte d'une ligne ou d'un paragraphe : code, liens, gras, italique, barré. Ce qui ne se
+   *  relit plus (code, adresse, caractère protégé) est mis de côté le temps d'enrichir le reste. */
+  function inlineHtml(text) {
+    var kept = [];
+    function keep(html) { kept.push(html); return '\u0000' + (kept.length - 1) + '\u0000'; }
+    var h = escapeHtml(text)
+      .replace(/(^|[^`])(`+)(?!`)([\s\S]*?[^`])\2(?!`)/g, function (all, before, ticks, code) {
+        return before + keep('<code>' + code.replace(/^ (.*[^ ].*) $/, '$1') + '</code>');
+      })
+      .replace(/\\([*_`|~\[\]#])/g, function (all, char) { return keep(char); })
+      .replace(LINK, function (all, label, url) {
+        return keep('<a href="' + url + '" target="_blank" rel="noopener">') + label + keep('</a>');
+      })
+      .replace(/\*\*\*(?!\s)(.+?)\*\*\*/g, '<em><strong>$1</strong></em>')
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[^*\w])\*(?![\s*])([^*\n]*[^*\s])\*(?![*\w])/g, '$1<em>$2</em>')
+      .replace(/(^|[^\w])_(?![\s_])([^_\n]*[^_\s])_(?!\w)/g, '$1<em>$2</em>')
+      .replace(/~~(?!\s)(.+?)~~/g, '<s>$1</s>')
+      .replace(/\n/g, '<br>');
+    while (/\u0000\d+\u0000/.test(h)) {
+      h = h.replace(/\u0000(\d+)\u0000/g, function (all, i) { return kept[i]; });
+    }
+    return h;
+  }
+
+  /** Les cellules d'une ligne de tableau ; `\|` est un trait écrit, pas une séparation. */
+  function cellsOf(line) {
+    return line.trim().replace(/^\|/, '').replace(/([^\\])\|$/, '$1').split(/\|/).reduce(function (out, part) {
+      var last = out.length - 1;
+      if (last >= 0 && /\\$/.test(out[last])) out[last] = out[last].slice(0, -1) + '|' + part;
+      else out.push(part);
+      return out;
+    }, []).map(function (cell) { return cell.trim(); });
+  }
+  function opensTable(lines, i) {
+    return i + 1 < lines.length && lines[i].indexOf('|') !== -1 && lines[i + 1].indexOf('|') !== -1
+      && TABLE_RULE.test(lines[i + 1]) && cellsOf(lines[i]).length === cellsOf(lines[i + 1]).length;
+  }
+  function tableHtml(rows) {
+    var sides = cellsOf(rows[1]).map(function (cell) {
+      var left = cell[0] === ':', right = cell[cell.length - 1] === ':';
+      return right ? (left ? 'center' : 'right') : left ? 'left' : '';
+    });
+    function row(line, tag) {
+      var cells = cellsOf(line);
+      return '<tr>' + sides.map(function (side, n) {
+        return '<' + tag + (side ? ' style="text-align:' + side + '"' : '') + '>'
+          + inlineHtml(cells[n] || '') + '</' + tag + '>';
+      }).join('') + '</tr>';
+    }
+    var body = rows.slice(2).map(function (line) { return row(line, 'td'); }).join('');
+    return '<div class="wama-assistant-table"><table><thead>' + row(rows[0], 'th') + '</thead>'
+      + (body ? '<tbody>' + body + '</tbody>' : '') + '</table></div>';
+  }
+
+  /** La ligne `i` ouvre-t-elle un bloc ? Dans un paragraphe (`inText`), seule une liste numérotée qui
+   *  commence à 1 l'interrompt : « 2026. » en début de ligne n'est pas un élément de liste. */
+  function opensBlock(lines, i, inText) {
+    var line = lines[i], item = ITEM.exec(line);
+    return !!(fenceOf(line) || HEADING.test(line) || RULE.test(line) || QUOTE.test(line)
+      || (item && (!inText || !/^\d/.test(item[2]) || parseInt(item[2], 10) === 1))
+      || opensTable(lines, i));
+  }
+
+  function indentOf(line) { return /^\s*/.exec(line)[0].length; }
+
+  /** Une liste, de sa première puce à la dernière : `{html, next}`. */
+  function listHtml(lines, start, depth) {
+    var first = ITEM.exec(lines[start]), indent = first[1].length, ordered = /^\d/.test(first[2]);
+    var i = start, items = [];
+    while (i < lines.length) {
+      var m = ITEM.exec(lines[i]);
+      if (!m || RULE.test(lines[i]) || m[1].length > indent + 1 || m[1].length < indent
+          || /^\d/.test(m[2]) !== ordered) break;
+      var inner = [m[4]], fence = fenceOf(m[4]);
+      for (i += 1; i < lines.length; i += 1) {
+        var line = lines[i];
+        if (fence) {                                     // dans un bloc de code, rien ne ferme l'élément
+          inner.push(line);
+          if (closes(line, fence)) fence = '';
+          continue;
+        }
+        if (!line.trim()) {                              // une ligne vide : l'élément continue s'il est décalé
+          var next = i + 1;
+          while (next < lines.length && !lines[next].trim()) next += 1;
+          if (next < lines.length && indentOf(lines[next]) >= indent + 2) { inner.push(''); continue; }
+          if (next < lines.length && ITEM.test(lines[next])) i = next;
+          break;
+        }
+        if (indentOf(line) < indent + 2) break;
+        inner.push(line);
+        fence = fenceOf(line);
+      }
+      var shift = inner.slice(1).reduce(function (least, line) {
+        return line.trim() ? Math.min(least, indentOf(line)) : least;
+      }, Infinity);
+      items.push([inner[0]].concat(inner.slice(1).map(function (line) {
+        return line.slice(Math.min(shift, indentOf(line)));
+      })));
+    }
+    var from = parseInt(first[2], 10), tag = ordered ? 'ol' : 'ul';
+    return {
+      next: i,
+      html: '<' + tag + (ordered && from !== 1 ? ' start="' + from + '"' : '') + '>'
+        + items.map(function (item) {
+          var box = /^\[([ xX])\]\s/.exec(item[0]);
+          if (box) item[0] = (box[1] === ' ' ? '☐ ' : '☑ ') + item[0].slice(box[0].length);
+          return '<li>' + blocksHtml(item, depth + 1).replace(/^<p>([\s\S]*?)<\/p>/, '$1') + '</li>';
+        }).join('') + '</' + tag + '>',
+    };
+  }
+
+  function blocksHtml(lines, depth) {
+    if (depth > MAX_DEPTH) return '<p>' + inlineHtml(lines.join('\n')) + '</p>';
+    var out = '', i = 0, taken, m;
+    while (i < lines.length) {
+      var line = lines[i], fence = fenceOf(line);
+      if (!line.trim()) { i += 1; continue; }
+      if (fence) {                                       // pas encore fermé (flux) : jusqu'au bout du texte
+        var shift = indentOf(line);
+        for (taken = [], i += 1; i < lines.length && !closes(lines[i], fence); i += 1) {
+          taken.push(lines[i].slice(Math.min(shift, indentOf(lines[i]))));
+        }
+        i += 1;
+        out += '<pre><code>' + escapeHtml(taken.join('\n')) + '</code></pre>';
+      } else if ((m = HEADING.exec(line))) {
+        out += '<h' + m[1].length + '>' + inlineHtml(m[2]) + '</h' + m[1].length + '>';
+        i += 1;
+      } else if (RULE.test(line)) {
+        out += '<hr>';
+        i += 1;
+      } else if (QUOTE.test(line)) {
+        for (taken = []; i < lines.length && QUOTE.test(lines[i]); i += 1) taken.push(lines[i].replace(QUOTE, ''));
+        out += '<blockquote>' + blocksHtml(taken, depth + 1) + '</blockquote>';
+      } else if (opensTable(lines, i)) {
+        for (taken = []; i < lines.length && lines[i].indexOf('|') !== -1; i += 1) taken.push(lines[i]);
+        out += tableHtml(taken);
+      } else if (ITEM.test(line)) {
+        var list = listHtml(lines, i, depth);
+        out += list.html;
+        i = list.next;
+      } else {
+        for (taken = [line], i += 1; i < lines.length && lines[i].trim() && !opensBlock(lines, i, true); i += 1) {
+          taken.push(lines[i]);
+        }
+        out += '<p>' + inlineHtml(taken.join('\n').replace(/^\s+|\s+$/g, '')) + '</p>';
+      }
+    }
+    return out;
+  }
+
   function toHtml(text) {
-    var h = escapeHtml(text);
-    h = h.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-    h = h.replace(LINK, '<a href="$2" target="_blank" rel="noopener">$1</a>');
-    return h.replace(/\n/g, '<br>');
+    return blocksHtml(String(text == null ? '' : text).replace(/\u0000/g, '').replace(/\r\n?/g, '\n').split('\n'), 0);
   }
 
   function Chat(root) {
@@ -769,7 +947,7 @@
     wrap.className = 'wama-assistant-line wama-assistant-line-' + role;
     var bubble = document.createElement('div');
     bubble.className = 'wama-assistant-msg wama-assistant-msg-' + role;
-    if (role === 'assistant') bubble.innerHTML = toHtml(content);
+    if (role === 'assistant') this.fill(bubble, content);
     else bubble.textContent = content;
     if (role === 'assistant') this.markModel(bubble, model);
     wrap.appendChild(bubble);
@@ -836,11 +1014,17 @@
     return line;
   };
 
+  /** La réponse mise en forme dans sa bulle, qui garde le texte d'origine (`textOf`). */
+  Chat.prototype.fill = function (bubble, text) {
+    bubble._said = text == null ? '' : String(text);
+    bubble.innerHTML = toHtml(bubble._said);
+  };
+
+  /** Ce que « Copier » et « Écouter » prennent : le texte D'ORIGINE d'une réponse, comme l'aperçu commun
+   *  (`media-preview.js`, `textOf`) — la mise en forme retire les puces, les numéros et les traits d'un
+   *  tableau, que la voix sait lire (`tts_text`, côté serveur). */
   Chat.prototype.textOf = function (bubble) {
-    var clone = bubble.cloneNode(true);
-    var badge = clone.querySelector('.wama-assistant-model');
-    if (badge) badge.remove();
-    return clone.innerText || clone.textContent || '';
+    return bubble._said === undefined ? bubble.textContent || '' : bubble._said;
   };
 
   Chat.prototype.toolSteps = function (steps) {
@@ -1817,7 +2001,7 @@
         self.feed.appendChild(ligne);
       }
       texte += fragment;
-      bulle.innerHTML = toHtml(texte);
+      self.fill(bulle, texte);
       self.scrollToEnd();
       if (voix) voix.push(fragment);
     }
@@ -1867,7 +2051,7 @@
             if (voix) voix.push(r.response || '');
           } else if (bulle) {
             texte = r.response || texte;
-            bulle.innerHTML = toHtml(texte);
+            self.fill(bulle, texte);
             self.markModel(bulle, r.model);
           }
           self.offerApproval(r.approval);
