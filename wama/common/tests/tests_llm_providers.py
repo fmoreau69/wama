@@ -507,10 +507,12 @@ class ProviderSaturationNoteTest(SimpleTestCase):
         answers, told = list(answers), []
 
         def completion(**kwargs):
+            self.asked.append(kwargs)
             answer = answers.pop(0)
             if isinstance(answer, Exception):
                 raise answer
             return answer
+        self.asked = []
         with patch.dict(sys.modules, {'litellm': MagicMock(completion=completion)}):
             result = llm_utils.llm_chat(MESSAGES, provider='ilaas', model='m', api_key='k',
                                         on_delta=told.append)
@@ -533,6 +535,16 @@ class ProviderSaturationNoteTest(SimpleTestCase):
                                              finish_reason='stop')])
         (_, error), _, left = self._stream(iter((ended,)), served)
         self.assertEqual((llm_utils.EMPTY_RESPONSE_ERROR, 1), (error, len(left)))
+
+    def test_the_tokens_of_a_streamed_exchange_are_counted(self):
+        """2026-12-26: a stream only tells its tokens when asked, in a last chunk without choices — the
+        exchanges of the assistant weighed nothing on the token ceiling Albert announces."""
+        said = MagicMock(usage=None, choices=[MagicMock(delta=MagicMock(content='Oui', tool_calls=None),
+                                                        finish_reason='stop')])
+        with patch('wama.common.services.source_quota.record') as record:
+            (text, _), _, _ = self._stream(iter((said, MagicMock(choices=[], usage=MagicMock(total_tokens=321)))))
+        self.assertEqual({'include_usage': True}, self.asked[0]['stream_options'])
+        self.assertEqual(('Oui', 321), (text, record.call_args.kwargs['tokens']))
 
     def test_an_outage_is_noted_for_every_key_on_the_model_that_failed(self):
         """2026-12-19 (Fabien: « essayer jusqu'à retrouver un modèle qui tourne »): a provider that

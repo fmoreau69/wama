@@ -1819,8 +1819,8 @@ MECHANISMS = (
               "(un refus récent ou une panne écarte la source du tirage automatique), le COMPTE "
               "de chaque appel servi par (source, portée de la clé, modèle) sur une fenêtre "
               "glissante, et les PLAFONDS — déclarés au registre des sources "
-              "(`ExternalSource.quotas`, par source ou par groupe de modèles) ou APPRIS au "
-              "premier refus réel. Un modèle dont le quota est atteint sort du tirage AVANT le "
+              "(`ExternalSource.quotas`, par source ou par groupe de modèles) ou APPRIS (annoncés "
+              "dans les en-têtes de réponse, sinon au premier refus réel). Un modèle dont le quota est atteint sort du tirage AVANT le "
               "refus. Portée = la CLÉ (personnelle, ou d'instance partagée par tous). Le "
               "RALENTISSEUR (2026-12-01, `wait_for_room`) : pour une source qui impose un rythme "
               "(arXiv, une requête toutes les trois secondes), chaque appel réserve son créneau "
@@ -2273,7 +2273,10 @@ MECHANISMS = (
               "marque, et disent ce qu'ils font (`turn_running`, `note_running`, `other_turns`) ; "
               "une discussion s'EXPORTE entière en fichier, rapports des sous-agents compris "
               "(`user_discussions.export`, bouton ⬇ commun), et l'assistant rend un document de "
-              "sortie dans les fichiers du compte (`write_document`, outil `make_document`)",
+              "sortie dans les fichiers du compte (`write_document`, outil `make_document`). Depuis le "
+              "2026-12-26 : ↑ / ↓ du chat rappelle les 100 derniers messages envoyés de la discussion "
+              "(`sent_messages`), et la question d'un tour tué avec son serveur revient au fil "
+              "(`record_lost_turns`)",
               'wama/common/services/conversation_store.py', 'docs/construction/suivi/ROADMAP.md §19.5',
               annexes=('wama/common/tests/tests_conversation.py',
                        'wama/common/services/user_discussions.py'),

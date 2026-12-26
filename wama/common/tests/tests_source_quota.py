@@ -7,6 +7,7 @@ refusal, and the automatic draw leaves out a model whose quota is reached — be
 """
 import os
 import tempfile
+import time
 from unittest import mock
 
 from django.core.cache import cache
@@ -150,6 +151,19 @@ class AnnouncedLimitsTest(QuotaTestCase):
         with mock.patch.object(q, 'note_saturation') as note:
             self._refuse(headers=self.DAY_USED_UP)
         self.assertEqual(5242.0, note.call_args.kwargs['seconds'])
+        # A refusal of the MINUTE, the day still open, does not close the model for hours.
+        with mock.patch.object(q, 'note_saturation') as note:
+            self._refuse(headers=_announce('requests', 1000, 900, '5h0m0s'))
+        self.assertEqual(60, note.call_args.kwargs['seconds'])
+
+    def test_the_day_announced_is_the_one_of_the_service(self):
+        """Our sliding count kept the model closed after the service had reopened it."""
+        now = time.time()
+        for _ in range(12):
+            q.record('albert', 'user:1', 'm', now=now)
+        q.learn_announced('albert', 'user:1', 'm', _announce('requests', 10, 0, '1h0m0s'))
+        self.assertEqual(q.QUOTA_REACHED, q.exhausted('albert', 'user:1', 'm', now))
+        self.assertEqual('', q.exhausted('albert', 'user:1', 'm', now + 3700))
 
     def test_a_served_answer_teaches_the_token_ceiling_too(self):
         """128 000 tokens a minute for gemma: a single turn of the former 113 000-token prompt filled it."""
@@ -165,7 +179,7 @@ class BackgroundLeavesRoomTest(QuotaTestCase):
 
     def _room(self, served, window, clock):
         reset = '1h0m0s' if window == q.DAY else '30s'
-        q.learn_announced('albert', 'user:1', 'm', _announce('requests', 10, 1, reset))
+        q.learn_announced('albert', 'user:1', 'm', _announce('requests', 10, 10 - served, reset))
         for _ in range(served):
             q.record('albert', 'user:1', 'm', now=clock.now)
         with q.in_background():
@@ -174,7 +188,7 @@ class BackgroundLeavesRoomTest(QuotaTestCase):
     def test_the_last_share_of_the_day_is_left_to_the_exchanges(self):
         self.assertTrue(self._room(7, q.DAY, _Clock(T0)))
         clock = _Clock(T0)
-        self.assertFalse(self._room(1, q.DAY, clock))
+        self.assertFalse(self._room(8, q.DAY, clock))
         self.assertEqual([], clock.slept, 'hours are not waited for')
         # Counter-test: an exchange is never held.
         self.assertTrue(q.background_room('albert', 'user:1', 'm', clock=clock))
@@ -261,6 +275,9 @@ class AlbertTranscriptionCountsTest(QuotaTestCase):
     def test_a_served_transcription_is_counted_for_the_key(self):
         self._post(200)
         self.assertEqual(1, q.used('albert', 'user:3', 'm:whisper', q.REQUESTS, q.MINUTE))
+        with q.in_background(), mock.patch.object(q, 'background_room', return_value=False):
+            self._post(200)
+        self.assertEqual(1, q.used('albert', 'user:3', 'm:whisper', q.REQUESTS, q.MINUTE), 'a bench leaves room')
 
     def test_a_refusal_is_noted_for_the_key(self):
         self._post(429)

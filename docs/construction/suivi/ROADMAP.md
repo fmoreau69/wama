@@ -2274,8 +2274,10 @@ WAMA utilise alors le provider cloud à la place d'Ollama pour les tâches séle
        `type` ∈ rpm/rpd/tpm/tpd, `value`) — 11 groupes pour 11 modèles, de 10/min · 1000/jour à
        500/min · 50 000/jour ; et ce qui a été consommé sur `GET /v1/me/usage` (par tranche,
        filtrable par modèle, `requests` compris). ⚠ `/v1/models` ne porte pas le `router_id` :
-       QUELLE limite vaut pour QUEL modèle ne se lit pas encore. Aucun en-tête de limite sur la
-       réponse de chat ;
+       QUELLE limite vaut pour QUEL modèle ne se lit pas encore. ~~Aucun en-tête de limite sur la
+       réponse de chat~~ — *périmé, remesuré le 2026-12-25 : chaque réponse, servie ou refusée,
+       annonce ses limites (`x-ratelimit-*`) PAR MODÈLE, en requêtes et en jetons ; lues par
+       `source_quota.announced_limits`* ;
      - **ILaaS** (`llm.ilaas.fr`) : aucun en-tête de limite, pas de `/me/info` (404) — rien
        d'annoncé ; **ILaaS RAG** (même passerelle qu'Albert) : `gpt-oss-120b` sans aucune limite
        (rpm/rpd/tpm/tpd vides) ;
@@ -7124,6 +7126,15 @@ Reste : ~~l'UI web (liste des fils)~~ (✅ 2026-12-04) ~~et la **projection** ve
 > n'est pas le même côté Discord et côté assistant. De plus, le fil est unique de chaque côté […]
 > J'imagine éventuellement un menu déroulant avec toutes les discussions d'un utilisateur et la
 > possibilité d'entamer de nouvelles discussions »*).
+>
+> ✅ **Les messages envoyés, rappelés par ↑ / ↓ (2026-12-26, demande de Fabien : « comme dans claude […] les 100
+> derniers messages envoyés par conversation »)** — `conversation_store.sent_messages`, servis par
+> `ai_chat_thread?sent=1` ; un début de texte filtre, ↓ rend le brouillon, les fichiers joints reviennent. Un
+> envoi en ERREUR est gardé dans l'onglet (par compte et par discussion) et se rappelle après rechargement.
+> La question d'un tour TUÉ avec son serveur s'écrit au fil à la relecture (`record_lost_turns` ; preuve :
+> `process_control.process_identity`). Gestes : `ui_smoke_menus._sent_messages_gestures`. **Discussions
+> parallèles** éprouvées le même jour : quatre tours à la fois (trois discussions d'un compte, une d'un autre
+> portant la MÊME clé), chacun rend son mot de code, aucun ne contient celui d'un autre.
 >
 > **Ce qui existe déjà** : le magasin tient plusieurs fils par compte, leur donne un titre (tiré du
 > premier message), sait les lister (`conversations_of`, retirée le 2026-12-07 au profit de

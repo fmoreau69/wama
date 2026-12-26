@@ -791,12 +791,13 @@ def _retry_after_asked(exc) -> float:
         return 0.0
 
 
-def _record_served(provider: str, scope, model: str, response=None) -> None:
-    """Compte UN appel servi par le fournisseur (et ses jetons quand la réponse les dit) — le
-    compte commun des services externes (`source_quota`, étape 3)."""
+def _record_served(provider: str, scope, model: str, response=None, usage=None) -> None:
+    """Compte UN appel servi par le fournisseur (et ses jetons quand la réponse les dit : `usage`, lu à
+    part pour un flux, qui les donne en dernier) — le compte commun des services externes
+    (`source_quota`, étape 3)."""
     try:
         from wama.common.services.source_quota import learn_announced, record
-        usage = getattr(response, 'usage', None)
+        usage = usage or getattr(response, 'usage', None)
         scope = _scope_of(scope)
         record(provider, scope, model or '',
                tokens=int(getattr(usage, 'total_tokens', 0) or 0))
@@ -1016,10 +1017,10 @@ def llm_chat(
     # Un travail de FOND (banc) laisse aux échanges la dernière part du plafond de cette clé : il
     # attend la minute suivante, ou s'arrête là pour le jour — dit comme une limite de débit, que
     # l'appelant reconnaît (`network_retry.transient_text_reason`).
-    from wama.common.services.source_quota import background_room
+    from wama.common.services.source_quota import LEFT_TO_EXCHANGES, background_room
     if not background_room(provider, saturation_scope, model):
-        return None, (f"{declared.label or provider} ({model}) {PROVIDER_RATE_LIMITED_TEXT} — le reste "
-                      f"du jour est laissé aux échanges")
+        return None, (f"{declared.label or provider} ({model}) {PROVIDER_RATE_LIMITED_TEXT} — "
+                      f"{LEFT_TO_EXCHANGES}")
 
     try:
         if on_delta is not None:
@@ -1027,8 +1028,13 @@ def llm_chat(
             # 1 à 2 s (mesuré sur Albert) — sans flux, l'écran et la voix attendaient la fin.
             pieces = []
             calls: dict = {}                 # appel d'outil reçu par morceaux, par `index`
-            finish, stream = None, _completion(litellm, wait_s, retries, stream=True, **kwargs)
+            # Les JETONS d'un flux ne viennent que si on les demande (son dernier morceau) : sans eux, les
+            # échanges ne comptaient pas sur le plafond en jetons d'Albert (2026-12-26).
+            asked = {'stream_options': {'include_usage': True}} if openai_compatible_source(provider) else {}
+            finish, usage = None, None
+            stream = _completion(litellm, wait_s, retries, stream=True, **asked, **kwargs)
             for chunk in stream:
+                usage = getattr(chunk, 'usage', None) or usage
                 choices = getattr(chunk, 'choices', None) or []
                 delta = getattr(choices[0], 'delta', None) if choices else None
                 finish = (getattr(choices[0], 'finish_reason', None) if choices else None) or finish
@@ -1041,7 +1047,7 @@ def llm_chat(
                     fn = getattr(part, 'function', None)
                     slot[0] += getattr(fn, 'name', None) or ''
                     slot[1] += getattr(fn, 'arguments', None) or ''
-            _record_served(provider, saturation_scope, model, stream)
+            _record_served(provider, saturation_scope, model, stream, usage)
             _note_finish(outcome, finish)
             if calls:
                 return tool_call_text(*calls[min(calls)]), None
@@ -1052,6 +1058,7 @@ def llm_chat(
                 # conversation trop longue par un HTTP 200 dont le corps est l'erreur, que le flux ne
                 # sait pas lire. Redemandé UNE fois hors flux, le même refus est levé, et se dit.
                 again = _completion(litellm, wait_s, retries, **kwargs)
+                _record_served(provider, saturation_scope, model, again)
                 message = again.choices[0].message
                 for call in _listed(getattr(message, 'tool_calls', None))[:1]:
                     return tool_call_text(call.function.name, call.function.arguments), None

@@ -3020,6 +3020,12 @@ _TOOL_RESULT_TAIL = 4_000
 _LOOKUPS = ('describe_tools',)
 
 
+def _nothing_done(tool_steps: list) -> bool:
+    """Le tour n'a-t-il encore RIEN interrogé ni fait — au plus lu un mode d'emploi, chargé une compétence ?
+    Rien n'y source alors un numéro de tâche ni un fait sur les données de l'utilisateur."""
+    return all(step.get('tool') in ('charger_competence', *_LOOKUPS) for step in tool_steps or ())
+
+
 def _done_notice(tool_steps: list) -> str:
     """« Actions exécutées : … » par la trace — sans celles GARDÉES jusqu'à l'accord (`pending_actions`),
     que la réponse montre elle-même comme n'étant pas faites."""
@@ -3131,7 +3137,7 @@ def _drives_idly(domain, tool_steps: list, external_tools: list) -> bool:
     """Le tour pilote-t-il un programme externe OUVERT au compte sans en avoir appelé un seul outil — ni
     aucun autre ? Piloter : la compétence du tour, ou celle qu'il vient de charger, est la sienne."""
     from wama.common.utils.assistant_skills import resolve_domain
-    if any(step.get('tool') not in ('charger_competence', *_LOOKUPS) for step in tool_steps):
+    if not _nothing_done(tool_steps):
         return False
     keys = [domain, *((step.get('args') or {}).get('domaine') for step in tool_steps)]
     programs = {resolve_domain(key).program for key in keys if key} - {'', None}
@@ -3266,6 +3272,17 @@ def split_deposits(message: str) -> tuple:
     return '', message
 
 
+def typed_message(message: str) -> tuple:
+    """`(texte, chemins joints)` d'un message tel que l'utilisateur l'avait composé — la lecture inverse
+    de `message_with_deposits` : la question par défaut d'un dépôt sans texte n'a pas été tapée."""
+    from wama.common.services.assistant_commands import as_typed
+    header, text = split_deposits(message)
+    text = as_typed(text)
+    if not header:
+        return text, []
+    return ('' if text == DEPOSIT_QUESTION else text), re.findall(r'`([^`]+)`', header)
+
+
 #: Joint au tour quand un tour précédent de la même discussion court encore (`other_turns`).
 _EARLIER_TURN_NOTE = (
     "[WAMA] Un tour précédent de cette discussion court encore — sa réponse s'écrira dans ce fil à "
@@ -3299,7 +3316,8 @@ def _marked_running(turn):
         with contextlib.ExitStack() as stack:
             try:
                 stack.enter_context(conversation_store.turn_running(
-                    user, kwargs.get('thread_key') or '', message, kwargs.get('surface') or 'web'))
+                    user, kwargs.get('thread_key') or '', message, kwargs.get('surface') or 'web',
+                    place=kwargs.get('place') or ''))
             except Exception:
                 logger.warning("[ai_chat] tour non marqué « en cours »", exc_info=True)
             return turn(user, message, **kwargs)
@@ -3737,6 +3755,9 @@ def run_assistant_turn(user, message: str, provider: str = None,
         from wama.tool_api import TOOL_REGISTRY
         announced = frozenset(accessible_tools(
             user, TOOL_REGISTRY if allowed_tools is None else sorted(allowed_tools)))
+    # Le mode d'emploi du concile se consulte comme les autres (`describe_tools`).
+    delegate_sheet = [{'name': DELEGATE_TOOL, 'details': delegate_spec['function']['description'],
+                       'schema': delegate_spec['function']['parameters']}] if delegate_spec else []
     # L'INDEX, et le mode d'emploi à la demande (`describe_tools`, 2026-12-25) ; la liste entière reste
     # à un tour borné à quelques outils qui n'a pas celui-là.
     indexed = allowed_tools is None or DESCRIBE_TOOL in allowed_tools
@@ -4091,10 +4112,10 @@ def run_assistant_turn(user, message: str, provider: str = None,
             removed = []
             clean_text = _strip_unsourced_urls(_math_symbols_to_text(_strip_think_tags(text)),
                                                tool_steps, message, removed=removed)
-            if not tool_steps:
+            if _nothing_done(tool_steps):
                 removed += _unsourced_job_ids(clean_text, tool_steps, message)
                 removed += _template_placeholders(clean_text, tool_steps, message)
-            if removed and not tool_steps and user is not None:
+            if removed and _nothing_done(tool_steps) and user is not None:
                 return _invented_turn(user, message, provider=provider, llm_model=llm_model,
                                       local=local, etiquette=etiquette, total_usage=total_usage,
                                       history=history, domain=domain, surface=surface,
@@ -4159,7 +4180,8 @@ def run_assistant_turn(user, message: str, provider: str = None,
             if lookups_left:
                 calls_left, lookups_left = calls_left + 1, lookups_left - 1
             tool_result = tool_instructions(user, (tool_args or {}).get('names'),
-                                            relayed=dev_tools + external_tools, allowed=allowed_tools)
+                                            relayed=[*dev_tools, *external_tools, *delegate_sheet],
+                                            allowed=allowed_tools)
         elif delegation and tool_name == DELEGATE_TOOL and (waves := _other_waves()):
             # Une vague tourne déjà dans cette discussion : la seconde ne part pas, et le modèle
             # reçoit l'état de la première (`_WAVE_ALREADY_RUNNING`).

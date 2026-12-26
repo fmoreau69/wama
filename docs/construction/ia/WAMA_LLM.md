@@ -3255,7 +3255,8 @@ Le fil a été éprouvé par l'assistant : prospecter, puis installer trois OCR.
      outil échoué puis réussi n'y figure pas. Aucune lecture du sens du texte. Deux tests
      existants faisaient d'ailleurs répondre « le floutage est lancé » sur un outil REFUSÉ (compte
      sans accès) : ils éprouvaient la boucle, leur outil réussit désormais.
-3. **Limite de débit d'Albert : 10 requêtes par minute et par clé.** Un tour à huit outils en
+3. **Limite de débit d'Albert : 10 requêtes par minute et par clé** *(remesuré le 2026-12-25 : par MODÈLE —
+   gpt-oss 10/min et 1 000/jour, gemma 25/min et 128 000 jetons/min, deepseek 50/min et 246 000 jetons/min)*. Un tour à huit outils en
    fait neuf, et le 429 finissait le tour par son message brut.
    - **`llm_utils._completion`** : attente sur 429, reconnue par le statut ou le type LiteLLM.
      C'est une seule attente d'une fenêtre entière (60 s, ou `Retry-After`) : trois essais à 20 s
@@ -3304,7 +3305,8 @@ Le fil a été éprouvé par l'assistant : prospecter, puis installer trois OCR.
      appel servi — par (source, portée de la clé, modèle), en requêtes et en jetons, sur une
      fenêtre GLISSANTE d'une minute et d'un jour. Les plafonds viennent du registre des sources
      (`ExternalSource.quotas`, un `Quota` par limite, qui peut ne viser que certains modèles —
-     les gratuits d'OpenRouter partagent 20 requêtes par minute) ou s'APPRENNENT au premier
+     les gratuits d'OpenRouter partagent 20 requêtes par minute), se lisent dans ce que le service
+     ANNONCE (`announced_limits`, Albert depuis le 2026-12-25) ou s'APPRENNENT au premier
      refus réel (ce qui a été servi sur la fenêtre devient le plafond de cette clé pour ce
      modèle ; une attente demandée de plus d'une minute vise la limite du jour). Le tirage
      automatique écarte le MODÈLE dont le quota est atteint AVANT le refus

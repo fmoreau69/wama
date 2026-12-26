@@ -171,6 +171,13 @@ COUNCIL_REQUEST = ("Réunis un concile sur cette question (la même tâche à pl
                    "sa réponse :\n{question}")
 
 
+def as_typed(message: str) -> str:
+    """Le message d'un tour amorcé par une commande, ramené à la commande TAPÉE — la lecture inverse de
+    `COUNCIL_REQUEST` (le fil garde ce que le modèle a reçu). Une compétence n'y laisse que sa question."""
+    head = COUNCIL_REQUEST.partition('{question}')[0]
+    return f'{PREFIXES[0]}concile {message[len(head):]}' if (message or '').startswith(head) else message
+
+
 def _council(user, args, ctx) -> dict:
     if not args:
         return {'reply': f"Usage : `{ctx.prefix}concile <votre question>` — plusieurs agents la "

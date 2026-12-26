@@ -51,6 +51,10 @@ def _chat_thread(user, thread_key: str = '') -> list:
         return []
     from wama.common.services import conversation_store
     # La discussion affichée peut être née ailleurs, désignée par son numéro (`find`, marche 2).
+    try:
+        conversation_store.record_lost_turns(user, thread_key)   # une question coupée par une relance
+    except Exception:
+        logger.exception('_chat_thread : question d’un tour tué non rendue au fil')
     fil = conversation_store.find(user, 'web', thread_key)
     entries = conversation_store.display_entries(fil)
     # Un traitement lancé depuis le fil survit à la page : à son rechargement, la réponse qui
@@ -691,10 +695,17 @@ def ai_chat_stream(request):
 def ai_chat_thread(request):
     """La discussion OUVERTE de l'utilisateur, au format d'affichage — pour le mini-chat du volet
     droit (toutes les pages, 2026-09-22) : la MÊME que l'accueil, chargée à la demande plutôt que
-    rendue dans chaque page. `?thread=<clé>` : celle-là (le chat relit la sienne)."""
+    rendue dans chaque page. `?thread=<clé>` : celle-là (le chat relit la sienne). `&sent=1` : les
+    messages ENVOYÉS dans cette discussion, que ↑ rappelle — demandés au premier appui, jamais avec
+    la page."""
     if not request.user.is_authenticated:
         return JsonResponse({'error': 'Authentification requise'}, status=401)
-    return JsonResponse(_chat_state(request.user, _thread_key(request.user, request.GET)))
+    thread_key = _thread_key(request.user, request.GET)
+    if request.GET.get('sent'):
+        from wama.common.services import conversation_store
+        found = conversation_store.find(request.user, 'web', thread_key)
+        return JsonResponse({'thread': thread_key, 'sent': conversation_store.sent_messages(found)})
+    return JsonResponse(_chat_state(request.user, thread_key))
 
 
 @require_http_methods(["GET", "POST"])

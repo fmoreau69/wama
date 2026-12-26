@@ -12733,7 +12733,8 @@ def tool_instructions(user, names, relayed=(), allowed=None) -> dict:
     borné. Un outil inaccessible au compte est « inconnu », comme dans la liste qu'il a reçue."""
     if isinstance(names, str):
         names = re.split(r'[\s,]+', names.strip('[] '))
-    names = list(dict.fromkeys(str(n).strip('"\' ') for n in (names or []) if n))
+    names = list(dict.fromkeys(str(n).strip('"\' ') for n in
+                               (names if isinstance(names, (list, tuple)) else ()) if n))
     others = {t['name']: t for t in relayed}
     callable_names = [n for n in callable_tools(user) if allowed is None or n in allowed]
     known = set(callable_names) | set(others)

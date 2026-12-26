@@ -157,6 +157,9 @@ class AlbertTranscriptionBackend(SpeechToTextBackend):
         from wama.common.services import source_quota
         retries = self.RATE_LIMIT_RETRIES if retries is None else retries
         model = data.get('model') or ''
+        if not source_quota.background_room(self.ENGINE, self._scope, model):
+            from wama.common.utils.llm_utils import PROVIDER_RATE_LIMITED_TEXT
+            raise _Refused(f"Albert ({model}) {PROVIDER_RATE_LIMITED_TEXT} — {source_quota.LEFT_TO_EXCHANGES}")
         for attempt in range(retries + 1):
             with open(path, 'rb') as fh:
                 response = requests.post(

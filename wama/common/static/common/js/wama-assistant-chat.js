@@ -87,6 +87,7 @@
     this.root = root;
     this.cfg = {
       density: root.dataset.density || 'compact',
+      account: root.dataset.account || '',
       chatUrl: root.dataset.chatUrl,
       streamUrl: root.dataset.streamUrl || '',
       threadUrl: root.dataset.threadUrl || '',
@@ -136,8 +137,189 @@
     var gear = this.root.querySelector('[data-assistant-settings]');
     if (gear) gear.addEventListener('click', function () { self.openSettings(); });
     this.bindDeposit();
+    this.bindSentKeys();
     this.buildThreadMenu();
     this.autoGrow();
+  };
+
+  // ── MESSAGES ENVOYÉS, rappelés par ↑ / ↓ (2026-12-26) ─────────────────────────
+  // Fabien : « l'historique des messages envoyés […] par appui sur les flèches haut/bas […] avec les
+  // 100 derniers messages envoyés par conversation. Actuellement, je dois copier/coller mes précédents
+  // messages en cas d'erreur ». ↑ remonte, ↓ redescend jusqu'au brouillon laissé ; un début de texte
+  // tapé ne propose que les messages qui commencent ainsi ; les fichiers joints reviennent avec leur
+  // message. La liste vient du fil SERVEUR (`conversation_store.sent_messages`), demandée au premier
+  // appui ; ce que l'onglet a envoyé et que le fil n'a pas — serveur coupé, commande `/…` — y est
+  // ajouté depuis `sessionStorage`, rangé par COMPTE et par discussion.
+  var SENT_KEYS = { 'ArrowUp': 'previous_sent', 'ArrowDown': 'next_sent' };     // touche → action (`WamaKeys`)
+  var SENT_LIMIT = 100;
+  var SENT_CLOCK_MS = 60000;         // écart d'horloge admis entre la page et le serveur
+  var SENT_PATIENCE_MS = 500;        // au-delà, un serveur lent laisse la place à ce que l'onglet a gardé
+
+  Chat.prototype.bindSentKeys = function () {
+    var self = this, keys = global.WamaKeys;
+    if (!keys) return;
+    keys.register({
+      owner: 'assistant_panel', scope: 'brick', root: this.root,
+      typing: function (e) { return e.target === self.input; },
+      handle: function (e) {
+        // Maj+flèche sélectionne ; une saisie en composition (accents, idéogrammes) garde ses flèches.
+        if (e.target !== self.input || e.shiftKey || e.isComposing) return false;
+        var action = global.WamaKeys.action(e, 'assistant_panel', SENT_KEYS);
+        if (action === 'previous_sent') return self.recallSent(-1);
+        if (action === 'next_sent') return self.recallSent(1);
+        return false;
+      },
+    });
+  };
+
+  function sameSent(a, b) {
+    return a.text === b.text && (a.files || []).join('\n') === (b.files || []).join('\n');
+  }
+
+  // Discussion pas encore connue (le volet la demande, le serveur peut être coupé) : rangés à part,
+  // et rendus à la discussion que le serveur nommera (`takeThread`) — celle où il les aurait écrits.
+  var UNKNOWN_THREAD = '?';
+  Chat.prototype.sentStore = function (thread) {
+    var key = thread === undefined ? this.threadKey : thread;
+    return 'wama.assistant.sent:' + (this.cfg.account || '') + ':' + (key === null ? UNKNOWN_THREAD : key || '');
+  };
+  Chat.prototype.localSent = function (thread) {
+    try { return JSON.parse(global.sessionStorage.getItem(this.sentStore(thread))) || []; } catch (e) { return []; }
+  };
+  Chat.prototype.keepLocalSent = function (list) {
+    try { global.sessionStorage.setItem(this.sentStore(), JSON.stringify(list.slice(-SENT_LIMIT))); }
+    catch (e) { /* stockage refusé ou plein : le fil serveur reste la source */ }
+  };
+  /** Une discussion effacée n'a plus de messages à rappeler. */
+  Chat.prototype.forgetSent = function (thread) {
+    try { global.sessionStorage.removeItem(this.sentStore(thread)); } catch (e) { /* stockage refusé */ }
+    this.sent = this.sentWalk = null;
+  };
+
+  Chat.prototype.rememberSent = function (text, files) {
+    var entry = { text: text, files: files, at: Date.now() };
+    this.keepLocalSent(this.localSent().concat([entry]));
+    if (this.sent) this.sent = arrangeSent(this.sent.concat([entry]));
+    this.sentWalk = null;
+  };
+
+  /** Dans l'ordre d'envoi, une seule fois quand le même se suit, les derniers seulement. */
+  function arrangeSent(list) {
+    return list.sort(function (a, b) { return a.at - b.at; }).filter(function (entry, i, all) {
+      return !i || !sameSent(entry, all[i - 1]);
+    }).slice(-SENT_LIMIT);
+  }
+
+  Chat.prototype.loadSent = function () {
+    var self = this;
+    if (this.loading) return this.loading.then(function () { return self.loadSent(); });
+    if (this.sent) return Promise.resolve(this.sent);
+    if (!this.cfg.threadUrl) return Promise.resolve(arrangeSent(this.localSent()));
+    var key = this.threadKey || '';
+    return fetch(this.cfg.threadUrl + '?sent=1&thread=' + encodeURIComponent(key),
+                 { headers: { Accept: 'application/json' } })
+      .then(threadJson)
+      .then(function (d) {
+        if ((self.threadKey || '') !== key) return [];           // on a changé de discussion
+        var served = d.sent || [];
+        var kept = self.localSent().filter(function (mine) {
+          return !served.some(function (s) { return sameSent(s, mine) && s.at >= mine.at - SENT_CLOCK_MS; });
+        });
+        self.keepLocalSent(kept);
+        self.sent = arrangeSent(served.concat(kept));
+        return self.sent;
+      })
+      // Serveur injoignable : ceux de l'onglet, sans les retenir pour la liste entière.
+      .catch(function () { return arrangeSent(self.localSent()); });
+  };
+
+  /** Le curseur est-il sur la PREMIÈRE ligne affichée (`up`), ou la dernière ? Ailleurs, la flèche se
+   *  déplace dans le texte. Une ligne longue se replie : la zone se mesure sur sa copie. */
+  Chat.prototype.caretAtEdge = function (up) {
+    var input = this.input, at = input.selectionStart;
+    if (at !== input.selectionEnd) return false;
+    var before = input.value.slice(0, at), after = input.value.slice(at);
+    if ((up ? before : after).indexOf('\n') !== -1) return false;
+    var style = global.getComputedStyle(input), copy = document.createElement('div');
+    ['font', 'letterSpacing', 'lineHeight', 'paddingLeft', 'paddingRight', 'tabSize', 'textIndent',
+     'wordSpacing'].forEach(function (name) { copy.style[name] = style[name]; });
+    copy.style.cssText += ';position:absolute;visibility:hidden;top:0;left:-9999px;box-sizing:border-box;'
+      + 'white-space:pre-wrap;overflow-wrap:break-word;width:' + input.clientWidth + 'px';
+    var edge = document.createElement('span'), caret = document.createElement('span');
+    edge.textContent = caret.textContent = '\u200b';
+    (up ? [edge, before, caret, after] : [before, caret, after, edge]).forEach(function (part) {
+      copy.appendChild(typeof part === 'string' ? document.createTextNode(part) : part);
+    });
+    document.body.appendChild(copy);
+    var same = edge.offsetTop === caret.offsetTop;
+    copy.remove();
+    return same;
+  };
+
+  /** Un appui sur ↑ (`step` -1) ou ↓ (1). Rend vrai quand la touche est PRISE : tant qu'on parcourt
+   *  sans rien toucher, ou curseur au bord du texte ; sinon elle déplace le curseur, comme ailleurs. */
+  Chat.prototype.recallSent = function (step) {
+    var walk = this.sentWalk, input = this.input, self = this;
+    if (walk && input.value !== walk.shown) walk = this.sentWalk = null;     // retouché : un brouillon
+    if (!walk && step > 0) return false;
+    var end = input.value.length;
+    var untouched = walk && input.selectionStart === end && input.selectionEnd === end;
+    if (!untouched && !this.caretAtEdge(step < 0)) return false;
+    var seq = this.sendSeq, stepped = false;
+    function take(list, partial) {
+      if (stepped || self.sendSeq !== seq) return;               // déjà servi, ou envoyé entre-temps
+      stepped = true;
+      self.stepSent(list, step, partial);
+    }
+    this.loadSent().then(function (list) { take(list, !self.sent); });
+    var kept = this.sent ? [] : arrangeSent(this.localSent());
+    if (kept.length) setTimeout(function () { take(kept, true); }, SENT_PATIENCE_MS);
+    return true;
+  };
+
+  /** Les messages qu'un parcours propose : ceux qui commencent comme le brouillon, sinon tous. */
+  function sentLike(list, draft) {
+    var begins = draft.trim().toLowerCase();
+    var matching = begins ? list.filter(function (m) {
+      return m.text !== draft && m.text.toLowerCase().indexOf(begins) === 0;
+    }) : list;
+    return (matching.length ? matching : list).slice();
+  }
+
+  // `partial` : la liste n'est que celle de l'onglet ; celle du serveur la complète dès qu'elle est là.
+  Chat.prototype.stepSent = function (list, step, partial) {
+    var walk = this.sentWalk;
+    if (!walk) {
+      if (step > 0 || !list.length) return;
+      var draft = this.input.value, items = sentLike(list, draft);
+      walk = this.sentWalk = { items: items, at: items.length, draft: draft, partial: partial,
+                               files: this.deposits.slice() };
+    } else if (walk.partial && !partial) {
+      var here = walk.items[walk.at];
+      walk.items = sentLike(list, walk.draft);
+      walk.partial = false;
+      for (walk.at = walk.items.length - 1; walk.at > 0 && !sameSent(walk.items[walk.at], here);) walk.at--;
+    }
+    var at = walk.at + step;
+    if (at < 0) return;
+    if (at >= walk.items.length) {                  // redescendu : le brouillon laissé
+      this.sentWalk = null;
+      this.fillInput(walk.draft, walk.files);
+      return;
+    }
+    walk.at = at;
+    walk.shown = walk.items[at].text;
+    this.fillInput(walk.shown, (walk.items[at].files || []).map(function (path) {
+      return { path: path, name: String(path).split('/').pop() };
+    }));
+  };
+
+  Chat.prototype.fillInput = function (text, deposits) {
+    this.input.value = text;
+    this.deposits = deposits;
+    this.renderDeposits();
+    this.autoGrow();
+    this.input.setSelectionRange(text.length, text.length);
   };
 
   // ── DISCUSSIONS (2026-12-04, `ROADMAP §19.5` marche 1) ────────────────────────
@@ -293,6 +475,7 @@
         self.threadTitle = body.title;
         self.paintThread();
       }
+      if (body.action === 'delete') self.forgetSent(body.thread);
       if (!here) return null;
       self.closeThreadMenu();
       // Le geste a pu viser une autre discussion que celle que le COMPTE tient pour ouverte (deux
@@ -327,9 +510,18 @@
   }
 
   Chat.prototype.takeThread = function (data) {
+    var same = this.threadKey === (data.thread || ''), early = this.threadKey === null ? this.localSent() : [];
+    if (early.length) this.forgetSent();
     this.threadKey = data.thread || '';
     this.threadTitle = data.title || '';
+    if (early.length) this.keepLocalSent(this.localSent().concat(early));
+    this.sent = null;                    // les messages envoyés sont ceux de CETTE discussion
+    if (!same) this.sentWalk = null;     // la même relue (fin d'un tour suivi) : on y parcourt encore
     this.paintThread();
+    // Un tour DÛ à l'écran (`owed`, `send`) l'est dans la discussion où il a été repris : une AUTRE
+    // ne le doit pas — elle dit elle-même ses tours en cours à sa lecture (`running`). Gardé, le
+    // premier message envoyé ici se finissait par le suivi d'un tour qui n'y court pas (2026-12-26).
+    if (!same) this.owed = false;
   };
 
   /** Un tour COURT ENCORE dans cette discussion (quittée en pleine réponse, ou page rechargée) : sa
@@ -1111,6 +1303,7 @@
     this.stopAllJobs();
     this.feed.innerHTML = ''; this.showGreeting(); this.setStatus('');
     this.threadTitle = ''; this.paintThread();
+    this.forgetSent();
   };
 
   /** Ce qu'une COMMANDE de l'assistant (`assistant_commands`, 2026-11-06) demande à l'écran,
@@ -1125,14 +1318,15 @@
   };
 
   Chat.prototype.clear = function () {
-    var self = this;
-    var done = function () { self.resetFeed(); };
+    var self = this, sent = [];
+    var done = function () { self.resetFeed(); if (sent.length) self.keepLocalSent(sent); };
     if (!this.cfg.clearUrl) { done(); return Promise.resolve(); }
     return fetch(this.cfg.clearUrl, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
       body: JSON.stringify({ thread: this.threadKey }),
     })
-      .catch(function () {})          // l'écran se vide quand même ; le fil revient au rechargement
+      // L'écran se vide quand même ; le fil revient au rechargement, avec ce que l'onglet y a envoyé.
+      .catch(function () { sent = self.localSent(); })
       .then(done);
   };
 
@@ -1234,6 +1428,7 @@
       (message ? '\n' + message : '') : message;
     this.feed.appendChild(this.bubble(shown, 'user'));
     if (!relay) {
+      this.rememberSent(message, files);
       this.input.value = '';
       this.deposits = [];
       this.renderDeposits();

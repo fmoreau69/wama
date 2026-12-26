@@ -751,6 +751,95 @@ class DiscussionMenuTest(SimpleTestCase):
         self.assertEqual(['longue question|voilà', None, 0],
                          self._read(ctx, '[said(), chat.waitingEl, timers.length]'))
 
+    def _sent(self, served, *, storage='{}'):
+        """A chat whose server serves `served`, with a tab storage and a caret at the edge of its text."""
+        ctx = self._chat()
+        ctx.eval("var kept = %s; var sessionStorage = { getItem: function (k) { return kept[k] || null; },"
+                 " setItem: function (k, v) { kept[k] = v; }, removeItem: function (k) { delete kept[k]; } };"
+                 "chat.cfg.account = '7'; chat.deposits = []; chat.renderDeposits = chat.autoGrow = function () {};"
+                 "chat.input.setSelectionRange = function (a, b) { this.selectionStart = a; this.selectionEnd = b; };"
+                 "var edge = true; chat.caretAtEdge = function () { return edge; };"
+                 "answer = {thread: 'k1', sent: %s};"
+                 "function press(step) { return chat.recallSent(step); }"
+                 "function put(text) { chat.input.value = text; chat.input.setSelectionRange(text.length, text.length); }"
+                 "put('');" % (storage, json.dumps(served)))
+        return ctx
+
+    def test_the_arrows_walk_the_messages_sent_and_give_the_draft_back(self):
+        """2026-12-26 (Fabien : « comme dans claude ») : ↑ goes back, ↓ comes down to the draft; what was
+        typed filters; the attached files come back with their message; a caret inside the text moves."""
+        ctx = self._sent([{'text': 'Ajoute un sapin', 'files': [], 'at': 1},
+                          {'text': 'Décris', 'files': ['users/7/a.png'], 'at': 2},
+                          {'text': 'Ajoute un lutin', 'files': [], 'at': 3}])
+        walked = []
+        for step in (-1, -1, -1, -1, 1, 1, 1):
+            self.assertTrue(ctx.eval(f'press({step})'))
+            walked.append(ctx.eval('chat.input.value'))
+        self.assertEqual(['Ajoute un lutin', 'Décris', 'Ajoute un sapin', 'Ajoute un sapin', 'Décris',
+                          'Ajoute un lutin', ''], walked)
+        self.assertFalse(ctx.eval('press(1)'), 'nothing below the draft: the arrow stays the caret’s')
+        self.assertEqual(1, ctx.eval('asked.length'), 'asked once')
+        ctx.eval("press(-1); press(-1);")
+        self.assertEqual('users/7/a.png', ctx.eval('chat.deposits[0].path'))
+        ctx.eval("put('ajoute'); press(-1); press(-1);")
+        self.assertEqual('Ajoute un sapin', ctx.eval('chat.input.value'), 'only what begins this way')
+        ctx.eval("press(1); press(1);")
+        self.assertEqual('ajoute', ctx.eval('chat.input.value'))
+        ctx.eval("put('rien de tel'); press(-1);")
+        self.assertEqual('Ajoute un lutin', ctx.eval('chat.input.value'), 'nothing begins this way: all')
+        ctx.eval("put('première\\nseconde'); edge = false;")
+        self.assertFalse(ctx.eval('press(-1)'), 'inside a text, the arrow moves the caret')
+
+    def test_a_message_that_failed_is_recalled_in_its_own_discussion_and_account_only(self):
+        """The server only keeps a finished turn: what this tab sent and got no answer for is kept here,
+        under the account and the discussion, until the server serves it."""
+        ctx = self._sent([{'text': 'ancien', 'files': [], 'at': 1}])
+        ctx.eval("fetch = function (url) { return url.indexOf('sent=1') < 0 ? Promise.reject(new Error('coupé'))"
+                 "  : Promise.resolve({ ok: true, json: function () { return Promise.resolve(answer); } }); };"
+                 "chat.busy = chat.closeApproval = chat.tellTurnFollowUps = function () {};"
+                 "chat.cfg.streamUrl = ''; put('perdu ?'); chat.send();")
+        self.assertEqual(['', ['wama.assistant.sent:7:k1']], self._read(ctx, '[chat.input.value, Object.keys(kept)]'))
+        ctx.eval("press(-1);")
+        self.assertEqual('perdu ?', ctx.eval('chat.input.value'))
+        ctx.eval("press(-1);")
+        self.assertEqual('ancien', ctx.eval('chat.input.value'))
+        ctx.eval("answer = {thread: 'k2', sent: []}; chat.takeThread({thread: 'k2'}); put(''); press(-1);")
+        self.assertEqual('', ctx.eval('chat.input.value'), 'not in another discussion')
+        ctx.eval("chat.cfg.account = '8'; chat.takeThread({thread: 'k1'}); press(-1);")
+        self.assertEqual('', ctx.eval('chat.input.value'), 'nor for another account of the same tab')
+        # Once the server has it, the tab lets it go; a deleted discussion forgets.
+        ctx.eval("chat.cfg.account = '7'; answer = {sent: [{text: 'perdu ?', files: [], at: Date.now()}]};"
+                 "chat.takeThread({thread: 'k1'}); press(-1); press(-1);")
+        self.assertEqual(['perdu ?', '[]'], self._read(ctx, "[chat.input.value, kept['wama.assistant.sent:7:k1']]"))
+        # A slow server: after a moment, what this tab kept; the list of the server completes the walk.
+        ctx.eval("var late, whole = {ok: true, json: function () { return Promise.resolve("
+                 "  {sent: [{text: 'plus ancien', files: [], at: 2}]}); }};"
+                 "fetch = function () { return new Promise(function (ok) { late = ok; }); };"
+                 "kept['wama.assistant.sent:7:k1'] = JSON.stringify([{text: 'gardé', files: [], at: 5}]);"
+                 "chat.takeThread({thread: 'k1'}); put(''); timers.length = 0; press(-1);")
+        self.assertEqual('', ctx.eval('chat.input.value'))
+        ctx.eval('timers.shift()();')
+        self.assertEqual('gardé', ctx.eval('chat.input.value'))
+        ctx.eval('late(whole);')
+        ctx.eval('timers.length = 0; press(-1);')
+        self.assertEqual('plus ancien', ctx.eval('chat.input.value'))
+        ctx.eval("fetch = function () { return Promise.resolve({ ok: true, json: function () {"
+                 " return Promise.resolve(answer); } }); }; put('');")
+        # Sent before the discussion was known (server down when the panel asked for it): given to the one
+        # the server names. The same discussion read again does not cut a walk in progress.
+        ctx.eval("chat.threadKey = null; put('très tôt'); chat.send(); answer = {sent: []};"
+                 "chat.takeThread({thread: 'k3'}); press(-1);")
+        self.assertEqual(['très tôt', True, None], self._read(
+            ctx, "[chat.input.value, 'wama.assistant.sent:7:k3' in kept, kept['wama.assistant.sent:7:?'] || null]"))
+        ctx.eval("chat.takeThread({thread: 'k3'}); press(1);")
+        self.assertEqual('', ctx.eval('chat.input.value'), 'down to the draft')
+        # « Effacer » while the server is down: the discussion comes back, and what was sent in it too.
+        ctx.eval("chat.cfg.clearUrl = '/clear/'; fetch = function () { return Promise.reject(new Error('coupé')); };"
+                 "chat.stopAllJobs = chat.setStatus = chat.paintThread = function () {}; chat.clear();")
+        self.assertIn('très tôt', ctx.eval("kept['wama.assistant.sent:7:k3']"))
+        ctx.eval("chat.forgetSent('k1');")
+        self.assertEqual([], self._read(ctx, 'Object.keys(kept).filter(function (k) { return /:7:k1$/.test(k); })'))
+
     def test_a_running_turn_says_what_it_does_while_the_page_waits(self):
         """2026-12-25 : the waiting word of a followed turn is what the turn SAYS it does (`doing`),
         read again at each pass — a council ran up to 14 minutes behind a bare spinner."""

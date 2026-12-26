@@ -2803,7 +2803,12 @@ register_brick(UIBrick(
     description="En tête du volet de toute page : l'avatar et le mini-chat de l'assistant, qui "
                 "agit dans l'app par les outils qu'elle déclare ; repliable, masquable.",
     mount='common/_assistant_avatar.html',
-    declarations=('app.tool_api',)))
+    declarations=('app.tool_api',),
+    # 2026-12-26 (Fabien : « comme dans Claude ») : dans la zone de saisie, curseur au bord du texte.
+    shortcuts=(Shortcut(('ArrowUp', 'ArrowDown'),
+                        'dans le message : rappeler le message envoyé précédent / suivant (un début '
+                        'tapé filtre)', names=('previous_sent', 'next_sent'),
+                        handled_by='common/js/wama-assistant-chat.js'),)))
 
 register_brick(UIBrick(
     key='media_viewer', name='Visionneuse',

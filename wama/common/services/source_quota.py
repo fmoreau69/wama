@@ -182,7 +182,9 @@ def note_refusal(source: str, scope: str, model: str = '', *, wait_s: float, rea
     announced = announced_limits(headers)
     if announced:
         learn_announced(source, scope, model, headers)
-        wait_s = max(wait_s, announced[0][3])
+        # Une remise à zéro LOINTAINE ne se suit que si sa limite est épuisée : un refus de la minute, le
+        # jour encore ouvert, ne ferme pas le modèle jusqu'au lendemain.
+        wait_s = max([wait_s, *(reset_s for _, _, left, reset_s in announced if left <= 0 or reset_s <= MINUTE)])
     else:
         learn_from_refusal(source, scope, model, retry_after_s=retry_after_s)
     note_saturation(source, scope=scope, seconds=wait_s,
@@ -257,6 +259,10 @@ def _learned_key(source, scope, model, window_s, unit=REQUESTS) -> str:
             + ('' if unit == REQUESTS else f':{unit}'))
 
 
+def _spent_key(source, scope, model, unit) -> str:
+    return f'{LEARNED_PREFIX}{source}:{scope}:m:{model or ""}:spent:{unit}'
+
+
 _SPAN = re.compile(r'(\d+(?:\.\d+)?)(ms|h|m|s)')
 _SPAN_S = {'h': 3600.0, 'm': 60.0, 's': 1.0, 'ms': 0.001}
 
@@ -287,9 +293,12 @@ def learn_announced(source: str, scope: str, model: str, headers) -> bool:
     from django.core.cache import cache
     limits = announced_limits(headers)
     try:
-        for unit, count, _left, reset_s in limits:
-            cache.set(_learned_key(source, scope, model, DAY if reset_s > MINUTE else MINUTE, unit),
-                      count, timeout=ANNOUNCED_TTL_S)
+        for unit, count, left, reset_s in limits:
+            window = DAY if reset_s > MINUTE else MINUTE
+            cache.set(_learned_key(source, scope, model, window, unit), count, timeout=ANNOUNCED_TTL_S)
+            if window == DAY:
+                cache.set(_spent_key(source, scope, model, unit), (count - left, time.time() + reset_s),
+                          timeout=int(reset_s) + DAY)
     except Exception:
         logger.debug('[quota] plafond annoncé non écrit (%s)', source, exc_info=True)
     return bool(limits)
@@ -331,13 +340,28 @@ def _learned(source: str, scope: str, model: str) -> list:
 
 # ── Ce que le tirage lit ───────────────────────────────────────────────────────────────────
 
+def _spent(source: str, scope: str, model: str, quota: Quota, now: float) -> int:
+    """Ce qui est déjà pris sur `quota`. Le JOUR d'un service qui l'annonce est le SIEN : son dernier
+    compte, et rien une fois passée l'heure de sa remise à zéro — le nôtre, glissant, l'aurait tenu fermé
+    jusqu'au lendemain. La minute se compte ici : plusieurs appels partent avant qu'une réponse la dise."""
+    from django.core.cache import cache
+    if quota.window_s == DAY and quota.per_model:
+        try:
+            told = cache.get(_spent_key(source, scope, model, quota.unit))
+        except Exception:
+            told = None
+        if told:
+            return int(told[0]) if now < told[1] else 0
+    return used(source, scope, quota.bucket(model), quota.unit, quota.window_s, now)
+
+
 def exhausted(source: str, scope: str, model: str = '', now: float = None) -> str:
     """'' si `source` peut encore servir `model` à cette clé ; sinon le motif — le plafond (déclaré
     ou appris) atteint dans sa fenêtre en cours."""
     now = time.time() if now is None else now
     limits = [q for q in _declared(source) if q.applies_to(model)] + _learned(source, scope, model)
     for quota in limits:
-        if used(source, scope, quota.bucket(model), quota.unit, quota.window_s, now) >= quota.count:
+        if _spent(source, scope, model, quota, now) >= quota.count:
             return QUOTA_REACHED
     return ''
 
@@ -358,6 +382,11 @@ def in_background():
         _in_background.reset(token)
 
 
+#: Le refus d'un travail de fond, dit à la suite de la limite de débit que l'appelant reconnaît
+#: (`network_retry.transient_text_reason`).
+LEFT_TO_EXCHANGES = 'le reste du plafond est laissé aux échanges'
+
+
 def background_room(source: str, scope, model: str = '', *, sleep=time.sleep,
                     clock=time.time) -> bool:
     """Vrai si l'appel peut partir : toujours hors d'un travail de fond. En fond, un plafond CONNU
@@ -371,7 +400,7 @@ def background_room(source: str, scope, model: str = '', *, sleep=time.sleep,
     for quota in limits:
         room = max(1, quota.count - math.ceil(quota.count * KEPT_FOR_EXCHANGES))
         waited = 0.0
-        while used(source, scope, quota.bucket(model), quota.unit, quota.window_s, clock()) >= room:
+        while _spent(source, scope, model, quota, clock()) >= room:
             if quota.window_s > MINUTE or waited > 2 * MINUTE:
                 return False
             sleep(2.0)

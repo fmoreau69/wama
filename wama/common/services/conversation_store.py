@@ -24,6 +24,8 @@ sont trois fils distincts, sans que le moteur ait à en connaître l'existence.
 from __future__ import annotations
 
 import logging
+import os
+import socket
 import time
 import uuid
 from contextlib import contextmanager
@@ -287,6 +289,31 @@ def record_exchange(conversation, message: str, resultat: dict, place: str = '')
     conversation.save(update_fields=['updated_at'])
 
 
+#: Messages rappelés au plus par ↑ dans une discussion (Fabien, 2026-12-25).
+SENT_LIMIT = 100
+#: Ce que les boutons d'une demande d'accord envoient (`wama-assistant-chat.js::offerApproval`).
+APPROVAL_CLICKS = ('oui', 'non')
+
+
+def sent_messages(conversation, limit: int = SENT_LIMIT) -> list:
+    """Ce que l'utilisateur a ENVOYÉ dans cette discussion, du plus ancien au plus récent, tel qu'il
+    l'avait tapé : `[{'text', 'files', 'at'}]` (`files` : les chemins joints ; `at` : millisecondes, la
+    page y range ses envois restés sans réponse). Lu par ↑ / ↓ du chat (`wama-assistant-chat.js`). Une
+    fin de tâche racontée au fil n'est pas un envoi, ni un clic sur Confirmer ou Annuler."""
+    if conversation is None:
+        return []
+    from wama.common.services.assistant_engine import typed_message
+    from wama.common.services.job_follow_ups import NOTICE_PREFIX
+    rows = (conversation.turns.filter(role='user').exclude(content__startswith=NOTICE_PREFIX)
+            .order_by('-created_at', '-pk').values_list('content', 'created_at')[:limit])
+    sent = []
+    for content, at in reversed(rows):
+        text, files = typed_message(content)
+        if (text or files) and text not in APPROVAL_CLICKS:
+            sent.append({'text': text, 'files': files, 'at': int(at.timestamp() * 1000)})
+    return sent
+
+
 def last_loaded_domain(conversation, limite: int = MAX_TOURS) -> str:
     """Domaine chargé au cours du fil (`charger_competence`, du plus récent au plus ancien), ou ''.
 
@@ -397,6 +424,9 @@ def title_of(user, thread_key: str = '', surface: str = 'web') -> str:
 #: Ce n'est pas la durée permise d'un tour (`pending_actions.TURN_TTL_S`) : c'est ce qu'on laisse
 #: l'écran attendre une réponse qui ne viendra peut-être pas.
 RUNNING_TTL_S = 15 * 60
+#: La LISTE des marques vit plus longtemps que leurs signes : c'est elle qui retrouve la question d'un
+#: tour tué avec son serveur (`record_lost_turns`), quand la page revient après la relance.
+MARKS_TTL_S = 24 * 3600
 
 
 def _running_key(user, thread_key: str, surface: str) -> str:
@@ -427,7 +457,63 @@ def _stored(key: str) -> list:
     marks = cache.get(key) or []
     marks = list(marks) if isinstance(marks, list) else [marks]
     signs = [(mark, cache.get(_doing_key(mark.get('turn')))) for mark in marks]
-    return [(mark, sign) for mark, sign in signs if sign]
+    return [(mark, sign) for mark, sign in signs if sign and not _killed(mark)]
+
+
+def _killed(mark) -> bool:
+    """PREUVE que ce tour est mort avec son processus (serveur relancé en pleine réponse) : il tournait
+    sur cette machine, dans un processus qui n'existe plus (`process_control.process_identity` : un numéro
+    réattribué ne le fait pas revivre). Une autre machine, une marque sans identité : on ne conclut pas."""
+    from wama.common.utils.process_control import process_identity
+    born = mark.get('process')
+    return bool(born and mark.get('host') == socket.gethostname()
+                and process_identity(mark.get('pid')) != born)
+
+
+def _kept(key: str, without: str = '') -> list:
+    """Les marques à réécrire : celles des tours vivants, et celles des tours tués dont la question
+    reste à rendre au fil (`record_lost_turns`) — sauf celle du tour `without`."""
+    from django.core.cache import cache
+    marks = cache.get(key) or []
+    marks = list(marks) if isinstance(marks, list) else [marks]
+    return [mark for mark in marks if mark.get('turn') != without
+            and (_killed(mark) or cache.get(_doing_key(mark.get('turn'))))]
+
+
+#: Ce que le fil garde d'un tour tué avec son serveur : la question ne disparaît plus (Fabien, 2026-12-25 :
+#: « je dois copier/coller mes précédents messages en cas d'erreur »).
+LOST_TURN_NOTE = ("⚠ WAMA a été relancé pendant cette réponse : elle s'est perdue, et ce qu'elle avait "
+                  "commencé a pu s'arrêter en route. Renvoyez le message pour la reprendre (↑ dans la "
+                  "zone de saisie le rappelle).")
+
+
+def record_lost_turns(user, thread_key: str = '', surface: str = 'web') -> int:
+    """Écrit au fil les questions dont le tour est mort avec son serveur ; rend leur nombre. L'échange
+    n'entre au fil qu'à la fin d'un tour (`record_exchange`, question et réponse ensemble) : un tour tué
+    n'y laissait rien. Appelée quand la discussion se relit et quand un tour y commence."""
+    from datetime import datetime, timezone
+
+    from django.core.cache import cache
+    key = _running_key(user, thread_key, surface)
+    if not any(_killed(mark) for mark in _kept(key)):
+        return 0
+    written = 0
+    with _one_writer(key):
+        kept = _kept(key)
+        lost = [mark for mark in kept if _killed(mark)]
+        conversation = find(user, surface, thread_key) if lost else None
+        for mark in lost if conversation is not None else ():       # effacée depuis : rien à rendre
+            started = datetime.fromtimestamp(mark.get('started') or 0, tz=timezone.utc)
+            if conversation.turns.filter(role='user', content=mark.get('message') or '',
+                                         created_at__gte=started).exists():
+                continue                        # tué APRÈS avoir écrit sa réponse
+            record_exchange(conversation, mark.get('message') or '',
+                            {'response': LOST_TURN_NOTE, 'model': NOTICE_SOURCE},
+                            place=mark.get('place') or '')
+            written += 1
+        # Les marques ne partent qu'APRÈS l'écriture : une base qui tombe ici les laisse à la fois suivante.
+        cache.set(key, [mark for mark in kept if mark not in lost], MARKS_TTL_S)
+    return written
 
 
 def _marks(key: str) -> list:
@@ -474,7 +560,7 @@ _running: ContextVar = ContextVar('wama_assistant_running', default=None)
 
 
 @contextmanager
-def turn_running(user, thread_key: str, message: str, surface: str = 'web'):
+def turn_running(user, thread_key: str, message: str, surface: str = 'web', place: str = ''):
     """Le temps d'un tour, la discussion dit qu'il COURT (2026-12-04) : quittée ou rechargée en pleine
     réponse, la page y remontre la question et l'attente — le fil n'est écrit qu'à la fin du tour. Un
     serveur relancé laisse la marque expirer.
@@ -489,13 +575,21 @@ def turn_running(user, thread_key: str, message: str, surface: str = 'web'):
     comme la page. Retirer la marque n'est jamais une raison de perdre la réponse : un cache qui
     tombe PENDANT le tour se dit au journal, la marque s'éteint d'elle-même (`_stored`)."""
     from django.core.cache import cache
+
+    from wama.common.utils.process_control import process_identity
     key = _running_key(user, thread_key, surface)
+    try:
+        record_lost_turns(user, thread_key, surface)        # avant d'être lu par ce tour
+    except Exception:
+        logger.exception("[conversation] question d'un tour tué non rendue au fil")
     now = time.time()
-    mark = {'message': message, 'turn': uuid.uuid4().hex, 'started': now}
+    mark = {'message': message, 'turn': uuid.uuid4().hex, 'started': now,
+            'place': place or surface, 'host': socket.gethostname(),
+            'pid': os.getpid(), 'process': process_identity(os.getpid())}
     sign = _doing_key(mark['turn'])
     cache.set(sign, {'doing': '', 'since': now, 'wave': False}, RUNNING_TTL_S)
     with _one_writer(key):
-        cache.set(key, [*(m for m, _sign in _stored(key)), mark], RUNNING_TTL_S)
+        cache.set(key, [*_kept(key), mark], MARKS_TTL_S)
     token = _running.set((key, mark['turn']))
     try:
         yield
@@ -504,9 +598,9 @@ def turn_running(user, thread_key: str, message: str, surface: str = 'web'):
         try:
             cache.delete(sign)          # plus de signe : `_stored` ne rend plus sa marque
             with _one_writer(key):
-                left = [m for m, _sign in _stored(key)]
+                left = _kept(key, without=mark['turn'])
                 if left:
-                    cache.set(key, left, RUNNING_TTL_S)
+                    cache.set(key, left, MARKS_TTL_S)
                 else:
                     cache.delete(key)
         except Exception:
@@ -536,7 +630,7 @@ def note_running(doing: str, *, wave: bool | None = None, slot=None) -> None:
         cache.set(_doing_key(turn), {
             'doing': str(doing or '')[:300], 'since': time.time(),
             'wave': bool(said.get('wave')) if wave is None else bool(wave)}, RUNNING_TTL_S)
-        cache.touch(key, RUNNING_TTL_S)
+        cache.touch(key, MARKS_TTL_S)
     except Exception:
         pass
 

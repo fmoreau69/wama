@@ -111,6 +111,10 @@ class InventedTurnTest(TestCase):
         self.small = model('ollama:small:4b', 22.6, 3.4)
         self.big = model('ollama:big:8b', 58.2, 17.0)
         save_user_app_settings(self.user, 'assistant', {'model': 'ollama:small:4b'})
+        # A DRAWN model : a chosen one stays (Fabien, 2026-12-24) — its own test below.
+        drawn = mock.patch('wama.common.services.assistant_engine._turn_is_drawn', return_value=True)
+        drawn.start()
+        self.addCleanup(drawn.stop)
         vram = mock.patch('wama.model_manager.services.model_selector.get_free_vram_gb',
                           return_value=24.0)
         vram.start()
@@ -140,6 +144,13 @@ class InventedTurnTest(TestCase):
         self.assertNotIn('648', result['response'])
         self.assertIn("aucune action", result['response'])
 
+    def test_a_chosen_model_is_never_replaced(self):
+        from unittest import mock
+        with mock.patch('wama.common.services.assistant_engine._turn_is_drawn', return_value=False):
+            result, models = self._turn(lambda *a, **k: (self.FABRICATED, {}))
+        self.assertEqual(['small:4b'], models)
+        self.assertIn("aucune action", result['response'])
+
     def test_a_replay_that_invents_too_is_not_replayed_again(self):
         result, models = self._turn(lambda *a, **k: (self.FABRICATED, {}))
         self.assertEqual(['small:4b', 'big:8b'], models)
@@ -156,6 +167,16 @@ class InventedTurnTest(TestCase):
         self.assertEqual(['small:4b', 'small:4b'], models)
         self.assertIn('lien non vérifié', result['response'])
         self.assertNotIn('invented_by', result)
+
+    def test_reading_instructions_is_not_having_acted(self):
+        """2026-12-26: the index of the tools made this first step common — it sources no result."""
+        def llm(messages, model, *a, **k):
+            if model == 'small:4b' and len(messages) == 2:
+                return '{"tool": "describe_tools", "args": {"names": ["get_anonymizer_status"]}}', {}
+            return (self.FABRICATED if model == 'small:4b' else 'Aucune tâche en cours.'), {}
+        result, models = self._turn(llm)
+        self.assertEqual(['small:4b', 'small:4b', 'big:8b'], models)
+        self.assertEqual('Aucune tâche en cours.', result['response'])
 
     def test_a_turn_without_tool_and_without_a_cited_result_is_left_alone(self):
         result, models = self._turn(lambda *a, **k: ('Bonjour ! Que puis-je faire ?', {}))

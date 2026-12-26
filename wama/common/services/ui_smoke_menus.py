@@ -2212,7 +2212,7 @@ def check_discussions_page(neutralize: bool = False):
                     def chat_script(route):
                         response = route.fetch()
                         route.fulfill(response=response, body=response.text().replace(
-                            'self.showProgress(evt.text);', ''))
+                            'self.showProgress(evt.text);', '').replace('this.bindSentKeys();', ''))
                     page.route('**/wama-assistant-chat.js*', chat_script)
                 path = '/common/discussions/'
                 resp = page.goto(BASE_URL + path, wait_until='networkidle', timeout=60000)
@@ -2295,12 +2295,53 @@ def check_discussions_page(neutralize: bool = False):
                 verdicts.append((answered and left == 0,
                                  f'puis sa réponse, sans attente oubliée (réponse : {answered}, attentes : {left})'))
                 verdicts.append(_console(errors))
+                # LES MESSAGES ENVOYÉS (2026-12-26) : ↑ / ↓ dans la saisie, au clavier. Après le relevé
+                # de la console : le geste coupe un envoi exprès.
+                verdicts += _sent_messages_gestures(page, row)
             finally:
                 nav.close()
     finally:
         _drop_new_sessions(before)
         Conversation.objects.filter(pk=row.pk).delete()
     return _bilan(verdicts)
+
+
+def _sent_messages_gestures(page, row) -> list:
+    """↑ rappelle le message envoyé, ↓ rend le brouillon ; un message parti dans une ERREUR se retrouve
+    après rechargement de la page ; une autre discussion a les siens."""
+    box, verdicts = page.locator('#ai-chat textarea'), []
+
+    def press(key, expected):
+        box.press(key)
+        try:
+            page.wait_for_function("t => document.querySelector('#ai-chat textarea').value === t",
+                                   arg=expected, timeout=15000)
+        except Exception:
+            pass
+        return box.input_value() == expected
+
+    box.fill('question')
+    verdicts.append((press('ArrowUp', 'question du flux témoin') and press('ArrowDown', 'question'),
+                     f'↑ rappelle le message envoyé, ↓ rend le brouillon (« {box.input_value()} »)'))
+    box.fill('ligne une\nligne deux')
+    verdicts.append((press('ArrowUp', 'ligne une\nligne deux'), 'au milieu d’un texte, ↑ déplace le curseur'))
+    # L'erreur : le serveur ne répond pas, la page est rechargée.
+    page.unroute('**/api/ai-chat/stream/**')
+    page.route('**/api/ai-chat/stream/**', lambda route: route.abort())
+    box.fill('message parti dans une erreur')
+    box.press('Enter')
+    page.wait_for_selector('#ai-chat .wama-assistant-msg-error', timeout=15000)
+    page.goto(BASE_URL + '/', wait_until='domcontentloaded', timeout=60000)
+    page.wait_for_selector('#ai-chat [data-thread-menu]', timeout=30000)
+    box.click()
+    verdicts.append((press('ArrowUp', 'message parti dans une erreur'),
+                     f'un message en erreur se rappelle après rechargement (« {box.input_value()} »)'))
+    # Une autre discussion, montrée sans changer celle que le compte garde ouverte.
+    page.evaluate("key => WamaAssistantChat.instances.find(c => c.full).takeThread({thread: key})", row.thread_key)
+    box.fill('')
+    verdicts.append((press('ArrowUp', 'question témoin'),
+                     f'une autre discussion a ses propres messages (« {box.input_value()} »)'))
+    return verdicts
 
 
 def _until(ready, page, tries: int = 60):

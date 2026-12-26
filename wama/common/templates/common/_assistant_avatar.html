@@ -52,6 +52,7 @@
     {% if assistant_avatar.compact_chat %}
     {% url 'ai_chat_threads' as chat_threads_url %}
     <div id="assistant-chat" data-wama-chat data-density="compact"
+         data-account="{{ request.user.pk|stringformat:'s' }}"
          data-threads-url="{{ chat_threads_url }}"
          data-discussions-url="{% url 'common:discussions_catalog' %}"
          data-chat-url="{% url 'ai_chat' %}"

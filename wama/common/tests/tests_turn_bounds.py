@@ -159,6 +159,17 @@ class ToolIndexTest(TestCase):
         answer = tool_api.tool_instructions(user, 'search_doc, dev_read_output', relayed=DEV_SURFACE)
         self.assertIn('search_docs', answer['unknown']['search_doc'])
         self.assertEqual('Lit une proposition.', answer['tools']['dev_read_output']['description'])
+        for wrong in (5, True, {'a': 1}, None):
+            self.assertIn('error', tool_api.tool_instructions(user, wrong), 'a badly typed call is told, not raised')
+
+    def test_the_council_is_consulted_like_any_tool(self):
+        calls = iter(['{"tool": "describe_tools", "args": {"names": ["delegate"]}}', 'fini'])
+        with mock.patch.object(assistant_engine, '_llm_call', side_effect=lambda *a, **k: (next(calls), {})):
+            result = assistant_engine.run_assistant_turn(
+                User.objects.create(username='index_reader', is_superuser=True), 'un concile ?', can_delegate=True)
+        read = result['tool_steps'][0]['result']
+        self.assertIn('decide', read['tools']['delegate']['args'])
+        self.assertNotIn('unknown', read)
 
     def test_a_bounded_turn_only_reads_the_instructions_of_its_tools(self):
         user = User.objects.create(username='index_reader', is_superuser=True)

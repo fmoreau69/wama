@@ -12,6 +12,8 @@ Surfaces de l'assistant ALIGNÉES sur le commun — historique serveur, garde de
 Aucun LLM n'est appelé : le moteur est remplacé par un double.
 """
 import json
+import socket
+import time
 from unittest import mock
 
 from django.conf import settings
@@ -248,6 +250,83 @@ class DiscussionsTest(TestCase):
                 assistant_engine.conversation_turn(self.user, 'autre chose', thread_key='')
             self.assertEqual([], engine.call_args.kwargs['opening'],
                              'a turn that only writes its answer was taken over : nothing to say')
+
+    def test_the_question_of_a_turn_killed_with_its_server_comes_back_to_the_discussion(self):
+        """2026-12-26 (Fabien: « je dois copier/coller mes précédents messages en cas d'erreur ») : an
+        exchange is written at the END of its turn; a server restarted in mid answer left nothing of the
+        question. Proven dead by its process, once, and only in its own discussion."""
+        from django.core.cache import cache
+
+        from wama.common.services import assistant_engine, conversation_store as store
+        fil = store.thread(self.user, thread_key='coupee')
+        slot = store._running_key(self.user, 'coupee', 'web')
+
+        def leave_a_mark(message='question coupée', **more):
+            mark = {'message': message, 'turn': 'killed', 'started': time.time(), 'pid': 4242,
+                    'host': socket.gethostname(), 'process': 'boot:1', 'place': 'discord:9', **more}
+            cache.set(slot, [mark], store.MARKS_TTL_S)
+            cache.set(store._doing_key('killed'), {'doing': 'x'}, 60)      # its sign has not expired yet
+        born = 'wama.common.utils.process_control.process_identity'
+        leave_a_mark()
+        with mock.patch(born, return_value='boot:1'):
+            self.assertEqual(1, len(store.running_turns(self.user, 'coupee')), 'a living process runs it')
+            self.assertEqual(0, store.record_lost_turns(self.user, 'coupee'))
+        # Another process has taken its number (a restarted WSL counts again from the start).
+        with mock.patch(born, return_value='boot:2'):
+            self.assertEqual([], store.running_turns(self.user, 'coupee'))
+            with mock.patch.object(store, 'record_exchange', side_effect=RuntimeError('base coupée')):
+                self.assertRaises(RuntimeError, store.record_lost_turns, self.user, 'coupee')
+            self.assertEqual([], [e['type'] for e in self._raw('')], 'nothing in another discussion')
+            entries = self._raw('coupee')
+            self.assertEqual(['question coupée', store.LOST_TURN_NOTE], [e['content'] for e in entries])
+            self.assertEqual(2, len(self._raw('coupee')), 'once')
+            self.assertEqual({'discord:9'}, set(fil.turns.values_list('place', flat=True)), 'told where it was said')
+            # Read by the next turn as well, when it is what comes first.
+            leave_a_mark('seconde coupée')
+            with mock.patch.object(assistant_engine, 'run_assistant_turn', return_value=_reponse()) as engine:
+                assistant_engine.conversation_turn(self.user, 'la suite', thread_key='coupee')
+            self.assertIn('seconde coupée', [t['content'] for t in engine.call_args.kwargs['history']])
+            # Counter-cases: another machine proves nothing; a turn killed AFTER its answer lost nothing.
+            count = fil.turns.count()
+            leave_a_mark(host='ailleurs')
+            self.assertEqual(0, store.record_lost_turns(self.user, 'coupee'))
+            leave_a_mark(process='')
+            self.assertEqual(0, store.record_lost_turns(self.user, 'coupee'))
+            leave_a_mark('la suite', started=1.0)
+            self.assertEqual(0, store.record_lost_turns(self.user, 'coupee'))
+            self.assertEqual(count, fil.turns.count())
+        from wama.common.utils.process_control import process_identity
+        import os
+        self.assertTrue(process_identity(os.getpid()))
+        self.assertEqual(process_identity(os.getpid()), process_identity(os.getpid()))
+        self.assertEqual('', process_identity(2 ** 30), 'no such process')
+
+    def test_the_messages_sent_in_a_discussion_are_served_as_they_were_typed(self):
+        """2026-12-26 : what ↑ recalls in the chat — the last 100 of THIS discussion of THIS account, the
+        attached files apart from the text, never an end of task told by WAMA."""
+        from wama.common.services import conversation_store as store
+        from wama.common.services.assistant_commands import COUNCIL_REQUEST
+        from wama.common.services.assistant_engine import message_with_deposits
+        from wama.common.services.job_follow_ups import NOTICE_PREFIX
+
+        def sent(client, thread):
+            return client.get(reverse('ai_chat_thread'), {'thread': thread, 'sent': 1}).json()['sent']
+        fil = store.thread(self.user, thread_key='envois')
+        for message in ('un', NOTICE_PREFIX + 'Flou — terminé', message_with_deposits('deux', ['users/1/a.png']),
+                        message_with_deposits('', ['users/1/b.png']), 'oui', COUNCIL_REQUEST.format(question='Q ?')):
+            store.record_exchange(fil, message, _reponse())
+        self.assertEqual([('un', []), ('deux', ['users/1/a.png']), ('', ['users/1/b.png']), ('/concile Q ?', [])],
+                         [(m['text'], m['files']) for m in sent(self.client, 'envois')])
+        self.assertEqual([], sent(self.client, ''), 'another discussion')
+        for i in range(store.SENT_LIMIT):
+            store.record_exchange(fil, f'm{i}', _reponse())
+        self.assertEqual(['m0', f'm{store.SENT_LIMIT - 1}'],
+                         [m['text'] for m in sent(self.client, 'envois')][::store.SENT_LIMIT - 1])
+        stranger = get_user_model().objects.create_user('voisin_envois', password='x')
+        other = self.client_class()
+        other.force_login(stranger)
+        if (answer := other.get(reverse('ai_chat_thread'), {'thread': 'envois', 'sent': 1})).status_code == 200:
+            self.assertEqual([], answer.json()['sent'], 'nobody reads the messages of another account')
 
     def test_the_engine_marks_its_turn_on_every_surface_and_a_dead_turn_is_not_believed(self):
         """Fresh review of 2026-12-25. The mark of a running turn was set by the two web views only :
