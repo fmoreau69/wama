@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import logging
 import re
+from dataclasses import asdict, dataclass
 
 logger = logging.getLogger(__name__)
 
@@ -134,6 +135,58 @@ def canonical_names() -> dict:
     dans le navigateur pour ranger une détection sous sa classe (`detections.threshold_payload`,
     2026-11-25) ; une écriture absente est son propre nom une fois normalisée."""
     return {form: group[0] for group in _ALIAS_CLASSES for form in group}
+
+
+@dataclass(frozen=True)
+class ObjectFamily:
+    """Une FAMILLE d'objets : des classes de détection rangées sous un même nom (« Véhicules »)."""
+    key: str
+    label: str
+    #: Classe Font Awesome (`fa-car`).
+    icon: str
+    #: Les classes de la famille, sous leur nom COMMUN (`canonical_class`).
+    classes: tuple
+    description: str = ''
+
+    def to_dict(self) -> dict:
+        found = asdict(self)
+        found['classes'] = list(self.classes)
+        return found
+
+
+#: Les FAMILLES d'objets de la vision (2026-12-26, Fabien : « les familles d'objets ont du sens pour
+#: tout ce qui touche à la computer vision (anonymizer, Detector, etc.) ») — UNE déclaration, sur les
+#: noms communs des classes ; une classe absente n'a pas de famille. Les clés `four_wheel`,
+#: `two_wheel` et `person` sont celles que le suivi du cam_analyzer gardait déjà
+#: (`multicam_tracker.CLASS_FAMILY`, qui s'en dérive) : rien de ce qui est stocké ne change de nom.
+#: Lue par les surcouches (`utils/overlay_layers.py` : ce qu'on montre, famille par famille).
+OBJECT_FAMILIES = (
+    ObjectFamily('four_wheel', 'Véhicules', 'fa-car', ('car', 'truck', 'bus'),
+                 'Voitures, camions et bus.'),
+    ObjectFamily('two_wheel', 'Deux-roues', 'fa-motorcycle', ('motorcycle', 'bicycle'),
+                 'Motos et vélos.'),
+    ObjectFamily('person', 'Personnes', 'fa-person-walking', ('person',), 'Piétons et passagers.'),
+    ObjectFamily('animal', 'Animaux', 'fa-paw',
+                 ('bird', 'cat', 'dog', 'horse', 'sheep', 'cow', 'elephant', 'bear', 'zebra',
+                  'giraffe')),
+    ObjectFamily('face', 'Visages', 'fa-face-smile', ('face',)),
+    ObjectFamily('license_plate', 'Plaques', 'fa-id-card', ('license plate',),
+                 "Plaques d'immatriculation."),
+)
+
+
+def object_family(name: str):
+    """La clé de la FAMILLE d'une classe, quelle que soit son écriture (`License_Plate` →
+    `license_plate`) — None quand aucune famille ne la range."""
+    common = canonical_class(name)
+    return next((family.key for family in OBJECT_FAMILIES if common in family.classes), None)
+
+
+def object_family_forms() -> dict:
+    """`{écriture normalisée: famille}` — chaque classe d'une famille et ses alias, la table que lit
+    un dessin dans le navigateur (`WamaOverlayLayers.familyOf`)."""
+    return {form: family.key for family in OBJECT_FAMILIES for name in family.classes
+            for form in formes_equivalentes(name)}
 
 
 def reads_prompt(m) -> bool:

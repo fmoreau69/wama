@@ -418,9 +418,13 @@ _BORNES_HISTO = {'duree': 60.0, 'spread_first': 20.0, 'spread_robuste': 20.0,
 #: Familles de classe : YOLO fait alterner car↔truck (même gabarit, même FAMILLE) mais un
 #: deux-roues n'est jamais un quatre-roues — les relier est une association fausse (mesuré le
 #: 2026-09-29 : motos vues à droite fondues dans une voiture vue à l'avant, gid 743/739).
-CLASS_FAMILY = {'motorcycle': 'two_wheel', 'bicycle': 'two_wheel',
-                'car': 'four_wheel', 'truck': 'four_wheel', 'bus': 'four_wheel',
-                'person': 'person'}
+# Dérivées depuis le 2026-12-26 des familles d'objets COMMUNES (`model_coverage.OBJECT_FAMILIES`,
+# celles que lisent aussi les surcouches) : les trois du suivi, sous les mêmes clés, la même table.
+from wama.common.services.model_coverage import OBJECT_FAMILIES  # noqa: E402
+
+TRACKED_FAMILIES = ('two_wheel', 'four_wheel', 'person')
+CLASS_FAMILY = {name: family.key for family in OBJECT_FAMILIES if family.key in TRACKED_FAMILIES
+                for name in family.classes}
 
 
 # IoU de deux boîtes [x0, y0, x1, y1] (0 si l'une manque) — DÉLÈGUE au domicile unique depuis le

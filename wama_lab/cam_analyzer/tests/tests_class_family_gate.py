@@ -12,6 +12,14 @@ from wama_lab.cam_analyzer.utils.multicam_tracker import (
 
 
 class DominantFamilyTest(SimpleTestCase):
+    def test_the_tracked_families_come_from_the_common_ones_unchanged(self):
+        """2026-12-26 — `CLASS_FAMILY` is DERIVED from the common object families
+        (`model_coverage.OBJECT_FAMILIES`, read by every overlay too) : the very table the tracker
+        kept before, key for key, so that no stored family changes name."""
+        from wama_lab.cam_analyzer.utils.multicam_tracker import CLASS_FAMILY
+        self.assertEqual({'motorcycle': 'two_wheel', 'bicycle': 'two_wheel', 'car': 'four_wheel',
+                          'truck': 'four_wheel', 'bus': 'four_wheel', 'person': 'person'}, CLASS_FAMILY)
+
     def test_car_and_truck_flapping_stay_one_family(self):
         self.assertEqual(dominant_family({'car': 5.0, 'truck': 2.0}), 'four_wheel')
 

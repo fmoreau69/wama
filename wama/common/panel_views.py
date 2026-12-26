@@ -169,22 +169,25 @@ def brick_keys(request):
 @require_POST
 def overlay_layers(request):
     """Les COUCHES de surcouche qu'un compte montre ou cache (2026-12-19, `utils/overlay_layers.py`) :
-    `{layers: {couche: vrai | faux | null}}`, fondu dans son choix (null : le défaut de la couche).
-    Refusé (400) avec ce qui le rend inapplicable ; sinon rend le choix résolu."""
+    `{layers: {couche: vrai | faux | null}}`, fondu dans son choix (null : le défaut de la couche) ;
+    avec `family` (une famille d'objets, 2026-12-26), le choix ne vaut que pour elle (null : le choix
+    de la couche). Refusé (400) avec ce qui le rend inapplicable ; sinon rend le choix résolu."""
     import json
 
-    from wama.common.utils.overlay_layers import resolve, save_user_layers, user_layers
+    from wama.common.utils.overlay_layers import (resolve, save_user_layers, user_family_layers,
+                                                  user_layers)
     try:
         payload = json.loads(request.body.decode('utf-8'))
     except (ValueError, UnicodeDecodeError):
         payload = None
     if not isinstance(payload, dict):
         return JsonResponse({'ok': False, 'problems': ['requête illisible']}, status=400)
-    problems = save_user_layers(request.user, payload.get('layers'))
+    problems = save_user_layers(request.user, payload.get('layers'), family=payload.get('family'))
     if problems:
         return JsonResponse({'ok': False, 'problems': problems}, status=400)
     kept = user_layers(request.user)
-    return JsonResponse({'ok': True, 'set': kept, 'on': resolve(kept)})
+    return JsonResponse({'ok': True, 'set': kept, 'on': resolve(kept),
+                         'family_set': user_family_layers(request.user)})
 
 
 @login_required

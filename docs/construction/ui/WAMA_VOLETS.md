@@ -1936,6 +1936,30 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   le n° global G·N reste. ⏳ Le préréglage d'une page et le profil nommé (`WAMA_COLLABORATION §4.8`) ;
   le face_analyzer, à son portage ; les contours gardés par le cam_analyzer (`object_contours`), pas
   encore servis à sa page ; les courbes et la vue de monitoring.
+  ✅ **Les FAMILLES d'objets et le panneau « Affichage » — 2026-12-26** (Fabien, session cam_analyzer :
+  *« les familles d'objets ont du sens pour tout ce qui touche à la computer vision (anonymizer, Detector,
+  etc). L'accordéon existe déjà dans wama, mais à l'intérieur d'une brique »*) :
+  · les familles se déclarent UNE fois, avec le vocabulaire des classes (`model_coverage.OBJECT_FAMILIES` :
+    véhicules, deux-roues, personnes, animaux, visages, plaques ; `object_family(nom)` lit toutes les graphies
+    par `canonical_class`). Le tracking 360° en tire les siennes (`multicam_tracker.CLASS_FAMILY`, la même table
+    qu'avant, clé pour clé — gardé par `tests_class_family_gate`) ;
+  · une famille peut montrer une couche AUTREMENT que tous les objets : un écart au compte, à part
+    (`overlay_families`, `{famille: {couche: bool}}`, seulement ce qui diffère du choix de la couche ; `null`
+    le rend), posé par la même route (`family`) et par l'assistant (`set_overlay_layers(family=…)`), servi avec
+    la table qui range une étiquette dans sa famille (`class_family`). Tout dessin le suit (`WamaOverlayLayers.on(
+    couche, famille)` ; l'aperçu commun par détection, `WamaPreviewOverlay`) ;
+  · le panneau commun `WamaOverlayLayers.panel` (geste de `WamaFeatureFlags.panel`) : une section repliable par
+    groupe (Détection, Mesures, Vue), une ligne par couche, une colonne « Tous » puis une par famille que le
+    document PORTE ; les cases maîtresses (ligne, colonne, section) sont DÉRIVÉES, jamais gardées ; « Tous »
+    remet le choix de la couche et efface les écarts des familles ; une section « Filtre » montre la confiance
+    minimale que la PAGE fournit (gardée par elle) ;
+  · les envois au compte partent UN PAR UN : deux envois du même instant s'écrasaient au serveur (lecture,
+    fusion, écriture — vécu le 2026-12-24).
+  Le lecteur des caméras le monte au bouton « Affichage », à la place de sa barre et de son curseur ; son
+  curseur part du seuil de confiance du profil tant que le navigateur n'en a pas gardé un. Gardes :
+  `tests_cap_from_js.PreviewOverlayTest` (V8), `tests_volet` (compte, route, outil), geste navigateur
+  `cam_analyzer.display_panel` (🔄 écrit, pas joué). ⏳ les marquages au sol en famille ; le panneau dans
+  l'aperçu des cards et l'anonymizer.
 
 **À venir, dans cet ordre (le plus sûr d'abord)** : ~~② les sections du volet des PAGES D'APPS~~
 (✅ ci-dessus) ; ③ le cam_analyzer, élément par élément, chacun en brique UNIVERSELLE (§5 : il
@@ -3233,7 +3257,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     d'une page sans section ; `TrackLanesTest` — les gestes `earlier`/`later`, `02e87df5e`) ;
     `tests_mecanismes_scan.OneFileOneOwnerTest` rouge par l'entrée `overlay_layers`
     (`4a191c099`, qui annexe `surfaces.py`, `volet.py` et `wama-preview-overlay.js`, déjà
-    comptés ailleurs) ; une référence périmée de `check_docs` (`PROJECT_STATUS.md:34369` →
+    comptés ailleurs — ✅ retirées de ses annexes le 2026-12-26 ; reste `tests_translator.py`, entre
+    `translator` et `instruction_process`) ; une référence périmée de `check_docs` (`PROJECT_STATUS.md:34369` →
     `user_datasets.py` l. 134, citation soldée par `4c907bd68`).
 - ✅ **Marche 2 — LÂCHER SUR UNE FRONTIÈRE JOINTE INSÈRE ENTRE LES DEUX — 2026-12-20** (Fabien :
   « poursuis avec l'insertion sur frontière »). gridstack, au lâcher, pose une brique par-dessus et

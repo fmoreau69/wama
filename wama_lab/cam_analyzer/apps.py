@@ -39,6 +39,10 @@ class CamAnalyzerConfig(AppConfig):
         # card est celle des SITUATIONS, colorées par leur type ; un conflit se colore par sa
         # sévérité, ses trois valeurs de la plus bénigne à la plus grave (`tasks.py` : info, warn,
         # critical). Aucun geste : ces marques sont calculées, on les regarde.
+        # Les gestes nocturnes de la page (2026-12-26) : nommés ici, importés par le seul harnais.
+        from wama.common.services.nightly_tests import add_registrar
+        add_registrar('wama_lab.cam_analyzer.nightly_scenarios:register_scenarios')
+
         from wama.common.catalog.marks import CATEGORY, SEVERITY, Track, register_tracks
         register_tracks(AnalysisSession, (
             Track('windows', "Fenêtres d'intersection", source='intersection_windows',

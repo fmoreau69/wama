@@ -1068,33 +1068,42 @@ def set_brick_keys(user, brick: str, action: str = '', keys: list = None) -> dic
 
 
 @tool_effect(WRITE)
-def set_overlay_layers(user, layers: dict = None) -> dict:
+def set_overlay_layers(user, layers: dict = None, family: str = None) -> dict:
     """
     Show or hide LAYERS of the overlays — what is drawn over an image or a video to look at it
     (boxes, contours, labels, confidence, track number, zone, and what an app adds: distance,
     speed, TTC… in the cam_analyzer). The choice is this user's, the same on every overlay of
-    every page, like the buttons on an overlay. It never changes a result.
+    every page, like the "Affichage" panel of an overlay. It never changes a result.
 
     Args:
         layers: {layer key: true | false | null} — null puts the layer back to its default.
                 Empty: only list the layers and what is shown.
+        family: an object family (vehicles, two-wheelers, people, animals, faces, plates — the
+                keys listed in "families") : the choice then holds for that family only, and null
+                puts the layer back to the choice made for every object.
 
     Returns:
-        {"layers": [{key, label, group, default, shown}], "message"} or {"error"}.
+        {"layers": [{key, label, group, default, shown}], "families": [{key, label, own}],
+         "message"} or {"error"} — `own` is what a family shows differently from every object.
     """
     # La brique COMMUNE (`common/utils/overlay_layers`) : la validation et la garde au compte sont
-    # celles des boutons de la surcouche — rien n'est redit ici.
+    # celles du panneau de la surcouche — rien n'est redit ici.
     if refusal := _signed_in_refusal(user, "Modification"):
         return refusal
-    from wama.common.utils.overlay_layers import all_layers, resolve, save_user_layers, user_layers
+    from wama.common.services.model_coverage import OBJECT_FAMILIES
+    from wama.common.utils.overlay_layers import (all_layers, resolve, save_user_layers,
+                                                  user_family_layers, user_layers)
     if layers:
-        problems = save_user_layers(user, layers)
+        problems = save_user_layers(user, layers, family=family)
         if problems:
             return {'error': 'Couches refusées : ' + ' ; '.join(problems)}
     shown = resolve(user_layers(user))
+    own = user_family_layers(user)
     return {'layers': [{'key': key, 'label': layer.label, 'group': layer.group,
                         'default': layer.default, 'shown': shown[key]}
                        for key, layer in all_layers().items()],
+            'families': [{'key': f.key, 'label': f.label, 'own': own.get(f.key, {})}
+                         for f in OBJECT_FAMILIES],
             'message': ("Couches enregistrées pour votre compte — les surcouches ouvertes les "
                         "prennent au prochain chargement de la page." if layers
                         else "Couches de surcouche et ce que vous en montrez.")}

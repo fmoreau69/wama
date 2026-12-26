@@ -2170,6 +2170,32 @@ class PageControlsTest(TestCase):
         anonymous = page_controls_config(SimpleNamespace(user=None))['overlay']
         self.assertEqual('', anonymous['save_url'], "a visitor's choice lasts the page only")
 
+        # 2026-12-26 — a FAMILY of objects (`model_coverage.OBJECT_FAMILIES`) departs from a layer's
+        # choice, kept apart ({famille: {couche: bool}}) ; null gives the layer back to the layer's
+        # choice ; the families and the table that files a label under one are served.
+        from wama.common.services.model_coverage import object_family
+        from wama.common.utils.overlay_layers import user_family_layers
+        self.assertEqual(['face', 'license_plate', 'two_wheel', None],
+                         [object_family(c) for c in ('human face', 'License_Plate', 'Motorcycle', 'tv')])
+        self.assertEqual(['four_wheel', 'two_wheel', 'person', 'animal', 'face', 'license_plate'],
+                         [f['key'] for f in served['families']])
+        self.assertEqual(('license_plate', 'four_wheel', {}),
+                         (served['class_family']['plate'], served['class_family']['truck'], served['family_set']))
+        done = post({'layers': {'confidence': False, 'labels': True}, 'family': 'person'})
+        self.assertEqual(({'person': {'confidence': False, 'labels': True}}, {'track': True}),
+                         (done.json()['family_set'], user_layers(self.account)),
+                         "a family's choice does not touch the layer's")
+        self.assertEqual(400, post({'layers': {'labels': True}, 'family': 'no_such_family'}).status_code)
+        post({'layers': {'labels': None}, 'family': 'person'})
+        self.assertEqual({'person': {'confidence': False}}, user_family_layers(self.account))
+        served = page_controls_config(request)['overlay']
+        self.assertEqual({'person': {'confidence': False}}, served['family_set'])
+        said = set_overlay_layers(self.account, {'confidence': None}, family='person')
+        self.assertEqual(({}, 'Personnes'), ({f['key']: f['own'] for f in said['families']}['person'],
+                                             {f['key']: f['label'] for f in said['families']}['person']))
+        self.assertEqual({}, user_family_layers(self.account), 'nothing left : nothing kept')
+        self.assertIn('error', set_overlay_layers(self.account, {'labels': True}, family='nope'))
+
     def test_every_section_of_the_panel_is_a_page_brick_of_the_registry(self):
         """2026-10-29 (« finir la mise en briques, notamment de l'inspecteur ») : chaque section du
         volet porte sa brique du registre — sauf le bloc de tête, propre à chaque page — et

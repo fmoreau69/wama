@@ -2403,6 +2403,117 @@ class PreviewOverlayTest(SimpleTestCase):
         self.assertEqual(['boxes', 'contours', 'labels', 'confidence', 'track', 'zone'], list(out['offered']))
         self.assertEqual(['boxes', 'zone'], list(out['bareDoc']), 'a layer whose data the document lacks is not offered')
 
+    def test_a_family_of_objects_shows_a_layer_its_own_way_and_the_display_panel_sets_it(self):
+        """2026-12-26 (Fabien : « les familles d'objets ont du sens pour tout ce qui touche à la
+        computer vision ») — a FAMILY of objects (`model_coverage.OBJECT_FAMILIES`) may show a layer
+        otherwise than every object : only what departs from the layer's choice is kept, a label
+        finds its family whatever its writing, and every drawing follows (the preview here). The
+        « Affichage » panel : one column per family the document carries, in the declared order ;
+        the masters (« Tous » of a row, a column, a section) are DERIVED and set all theirs — « Tous »
+        puts the layer's choice back and wipes the families' departures. Posts leave one at a time :
+        two sent in the same instant overwrote each other on the account (2026-12-24)."""
+        out = self.v8.eval("""(function () {
+            var made = [];
+            function el(tag) {
+              var e = {tag: tag, children: [], attrs: {}, listeners: {}, style: {}, textContent: '',
+                       className: '', checked: false, indeterminate: false, open: false, value: '',
+                       appendChild: function (c) { e.children.push(c); return c; },
+                       setAttribute: function (k, v) { e.attrs[k] = String(v); },
+                       addEventListener: function (t, f) { e.listeners[t] = f; }};
+              Object.defineProperty(e, 'innerHTML', {set: function () { e.children = []; },
+                                                     get: function () { return ''; }});
+              made.push(e);
+              return e;
+            }
+            window.document = {createElement: el, createTextNode: function (t) { return {text: t}; }};
+            window.localStorage = {getItem: function () { return null; }, setItem: function () {},
+                                   removeItem: function () {}};
+            var posts = [], waiting = [];
+            window.fetch = function (url, opts) { posts.push(JSON.parse(opts.body));
+                return {then: function (ok) { waiting.push(ok); }}; };
+            var L = window.WamaOverlayLayers, O = window.WamaPreviewOverlay;
+            var layer = function (k, group) { return {key: k, label: k, icon: 'fa-x', needs: [], default: true,
+                                                       group: group || 'detection'}; };
+            L.configure({layers: [layer('labels'), layer('confidence'), layer('distance', 'measure')],
+                         groups: {detection: 'Détection', measure: 'Mesures'},
+                         bricks: {media_viewer: ['labels', 'confidence']},
+                         on: {labels: true, confidence: true, distance: true}, set: {},
+                         save_url: '/common/bricks/overlay/',
+                         families: [{key: 'four_wheel', label: 'Véhicules', icon: 'fa-car', classes: ['car', 'truck']},
+                                    {key: 'person', label: 'Personnes', icon: 'fa-person-walking', classes: ['person']}],
+                         class_family: {car: 'four_wheel', truck: 'four_wheel', person: 'person'},
+                         family_set: {person: {labels: false}}});
+            var lookups = [L.familyOf('Car'), L.familyOf('PERSON'), L.familyOf('tv'), L.familyOf('')];
+            var present = L.familiesIn([[{class_name: 'person'}], [{stable_class: 'truck', class_name: 'car'}]]);
+            var asked = [L.on('labels', 'person'), L.on('labels', 'four_wheel'), L.on('labels'),
+                         L.on('confidence', 'person')];
+            var texts = [];
+            var ctx = {strokeRect: function () {}, fillText: function (t) { texts.push(t); }, beginPath: function () {},
+                       moveTo: function () {}, lineTo: function () {}, closePath: function () {}, fill: function () {},
+                       stroke: function () {}};
+            O.draw(ctx, [{box: [1, 1, 9, 9], label: 'person', conf: 0.9}, {box: [1, 1, 9, 9], label: 'car', conf: 0.8}],
+                   {x: 0, y: 0, scale: 1}, O.displayOptions());
+            var drawn = texts.slice();
+
+            var host = el('div'), seenConf = [];
+            var p = L.panel(host, ['labels', 'confidence', 'distance'],
+                            {families: present, confidence: {value: 0.25, onInput: function (v) { seenConf.push(v); }}});
+            function box(layerKey, family) { return made.filter(function (e) {
+                return e.attrs['data-layer'] === layerKey && e.attrs['data-family'] === family; }).pop(); }
+            function click(e) { e.listeners.click({stopPropagation: function () {}}); }
+            var sections = host.children[0].children.filter(function (c) { return c.tag === 'details'; }).length;
+            var rowBefore = [box('labels', '').checked, box('labels', '').indeterminate];
+            click(box('labels', 'four_wheel'));                 // a cell : the family departs
+            var afterCell = [L.on('labels', 'four_wheel'), L.on('labels'), box('labels', '').checked,
+                             box('labels', '').indeterminate, posts.length];
+            waiting.shift()();                                  // the first post answered : the next leaves
+            click(box('labels', ''));                           // « Tous » : the layer's choice, departures wiped
+            var midRow = posts.length;                          // two posts : the second still waits
+            while (waiting.length) waiting.shift()();
+            var afterRow = [L.on('labels', 'four_wheel'), L.on('labels', 'person'), box('labels', '').checked];
+            var column = made.filter(function (e) { return e.attrs['data-column'] === 'person'
+                                                       && e.attrs['data-group'] === 'detection'; }).pop();
+            click(column);                                      // a column : the family hides its section
+            while (waiting.length) waiting.shift()();
+            var afterColumn = [L.on('labels', 'person'), L.on('confidence', 'person'), L.on('labels', 'four_wheel')];
+            var section = made.filter(function (e) { return e.attrs['data-group'] === 'measure'
+                                                        && !e.attrs['data-column']; }).pop();
+            click(section);
+            while (waiting.length) waiting.shift()();
+            var range = made.filter(function (e) { return e.attrs['data-filter'] === 'confidence'; }).pop();
+            var startConf = range.value;
+            range.value = '0.4'; range.listeners.input();
+            p.setConfidence(0.3);
+            return {lookups: lookups, present: present, asked: asked, drawn: drawn, sections: sections,
+                    rowBefore: rowBefore, afterCell: afterCell, midRow: midRow, afterRow: afterRow,
+                    afterColumn: afterColumn,
+                    distance: L.on('distance'), posts: posts, startConf: startConf, seenConf: seenConf,
+                    shownConf: range.value};
+        })()""")
+        self.assertEqual(['four_wheel', 'person', None, None], list(out['lookups']), 'a label finds its family')
+        self.assertEqual(['four_wheel', 'person'], list(out['present']), 'in the declared order')
+        self.assertEqual([False, True, True, True], list(out['asked']),
+                         'a family departs only where the account said so')
+        self.assertEqual(['0.90', 'car 0.80'], list(out['drawn']),
+                         'the preview follows the family : no class name for people, their confidence stays')
+        self.assertEqual(3, out['sections'], 'one section per group of layers, then the filter')
+        self.assertEqual([False, True], list(out['rowBefore']), '« Tous » is derived : 1 family of 2 shows')
+        self.assertEqual([False, True, False, False, 1], list(out['afterCell']),
+                         'the cell hides labels for vehicles only ; the second post waits for the first')
+        self.assertEqual(2, out['midRow'], 'a gesture of two posts : the second leaves once the first answered')
+        self.assertEqual([True, True, True], list(out['afterRow']), '« Tous » wipes the departures')
+        self.assertEqual([False, False, True], list(out['afterColumn']))
+        self.assertFalse(out['distance'], 'the section master sets its layers')
+        self.assertEqual([{'layers': {'labels': False}, 'family': 'four_wheel'},
+                          {'layers': {'labels': None}, 'family': 'person'},
+                          {'layers': {'labels': None}, 'family': 'four_wheel'},
+                          {'layers': {'labels': False}, 'family': 'person'},
+                          {'layers': {'confidence': False}, 'family': 'person'},
+                          {'layers': {'distance': False}}],
+                         [dict(p) for p in out['posts']], 'only what changed is posted, one at a time')
+        self.assertEqual(('0.25', [0.4], '0.3'), (out['startConf'], list(out['seenConf']), out['shownConf']),
+                         'the filter starts where the page says and tells the page each move')
+
     def test_a_document_given_inline_is_drawn_without_being_fetched(self):
         """The « during » face carries the detections of ITS frame inline (`overlay.doc`) : drawn
         at once, nothing fetched — a new frame every two seconds would fill the document cache."""

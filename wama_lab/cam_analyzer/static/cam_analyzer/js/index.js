@@ -24,6 +24,8 @@ document.addEventListener('DOMContentLoaded', function () {
     // avant même le chargement du rapport). La légende du camembert l'ajuste ensuite.
     let overlayVisibleClasses = new Set(ROAD_USER_CLASSES);
     let overlayMinConf = 0;          // filtre de confiance à l'AFFICHAGE (sans ré-analyse)
+    let overlayMinConfChosen = false; // posé dans ce navigateur : sinon le seuil du profil (2026-12-26)
+    let overlayPanel = null;          // le panneau « Affichage » commun (`WamaOverlayLayers.panel`)
     let cameras = {};          // { position: { id, videoUrl, duration, fps, width, height, ... } }
     let isPlaying = false;
     let maxDuration = 0;
@@ -1641,12 +1643,26 @@ document.addEventListener('DOMContentLoaded', function () {
             const data = await resp.json();
             const p = (data.profiles || []).find(x => String(x.id) === String(profileId));
             activeProfile = p || null;
+            applyProfileConfidence();
             if (anonPreview.active && !anonPreview.dirty) renderAnonPanel();   // seuil changé dans la modale
             renderProfileSummary();
             refreshAllAnalyzedBadges();
         } catch (e) {
             console.error('Error loading active profile:', e);
         }
+    }
+
+    // Le filtre de confiance à l'affichage part du SEUIL DE DÉTECTION du profil (2026-12-26, accord
+    // de Fabien) tant que ce navigateur n'en a pas posé un : le suivi garde des détections plus
+    // faibles que le seuil, qui ne se montraient qu'avec le curseur à 0.
+    function applyProfileConfidence() {
+        if (overlayMinConfChosen || !activeProfile || typeof activeProfile.confidence !== 'number') return;
+        overlayMinConf = activeProfile.confidence;
+        if (overlayPanel) overlayPanel.setConfidence(overlayMinConf);
+        if (!currentSessionId) return;
+        const _t = playheadT();
+        updateDetectionOverlay(_t);
+        topDownLastRender = -999; updateMiniMapShuttle(_t);
     }
 
     function renderProfileSummary() {
@@ -2725,27 +2741,32 @@ document.addEventListener('DOMContentLoaded', function () {
     // ── Les COUCHES de surcouche (2026-12-19) ────────────────────────────────────
     // Déclarées au serveur (`common/utils/overlay_layers.py`, les nôtres dans
     // `cam_analyzer/surfaces.py`), au choix du compte, communes à toute surcouche de WAMA
-    // (`WamaOverlayLayers`). Sans le module commun, tout se montre, comme avant.
-    function layerOn(key) {
-        return !window.WamaOverlayLayers || window.WamaOverlayLayers.on(key);
+    // (`WamaOverlayLayers`). Sans le module commun, tout se montre, comme avant. `what` : la
+    // détection (ou sa classe) — sa FAMILLE d'objets peut s'écarter du choix de la couche
+    // (2026-12-26, panneau « Affichage »).
+    function layerOn(key, what) {
+        const L = window.WamaOverlayLayers;
+        if (!L) return true;
+        const cls = what && typeof what === 'object' ? (what.stable_class || what.class_name) : what;
+        return L.on(key, cls && L.familyOf ? L.familyOf(cls) : null);
     }
 
     // La première ligne d'une étiquette : ce qui DÉSIGNE l'objet.
     function detectionLabel(det, inShuttleLane) {
         const parts = [];
         // stable_class = classe majoritaire du track (anti-flapping car↔truck).
-        if (layerOn('labels')) parts.push(det.stable_class || det.class_name);
-        if (layerOn('confidence') && typeof det.confidence === 'number')
+        if (layerOn('labels', det)) parts.push(det.stable_class || det.class_name);
+        if (layerOn('confidence', det) && typeof det.confidence === 'number')
             parts.push(`${(det.confidence * 100).toFixed(0)}%`);
-        if (det.track_id != null && layerOn('track')) parts.push(`#${det.track_id}`);
+        if (det.track_id != null && layerOn('track', det)) parts.push(`#${det.track_id}`);
         // ID GLOBAL 360° (hand-off inter-caméras) : #N est l'ID par-caméra (YOLO,
         // indépendant par vue — le même véhicule a un #N différent sur chaque vue,
         // c'est attendu). G·N est l'ID unifié : s'il est identique d'une vue à
         // l'autre, le hand-off 360° fonctionne. Audit 2026-07-16.
-        if (det.global_track_id != null && layerOn('global_id')) parts.push(`G${det.global_track_id}`);
-        if (det.global_track_id != null && stationaryGids.has(det.global_track_id) && layerOn('parked'))
+        if (det.global_track_id != null && layerOn('global_id', det)) parts.push(`G${det.global_track_id}`);
+        if (det.global_track_id != null && stationaryGids.has(det.global_track_id) && layerOn('parked', det))
             parts.push('🅿');
-        if (inShuttleLane && layerOn('shuttle_lane')) parts.push('🚌');
+        if (inShuttleLane && layerOn('shuttle_lane', det)) parts.push('🚌');
         return parts.filter(Boolean).join(' ');
     }
 
@@ -2818,14 +2839,14 @@ document.addEventListener('DOMContentLoaded', function () {
     // La seconde ligne : ce qu'on MESURE de l'objet.
     function detectionMeasures(det, ds) {
         const extras = [], m = measureValues(det, ds);
-        if (m.distance_m != null && layerOn('distance')) extras.push(`${m.distance_m.toFixed(0)}m`);
+        if (m.distance_m != null && layerOn('distance', det)) extras.push(`${m.distance_m.toFixed(0)}m`);
         // « rel. » : vitesse RELATIVE (dérivée de distance) — une voiture garée
         // affiche la vitesse de la navette qui s'en approche, PAS sa vitesse propre.
-        if (m.relative_speed_kmh != null && layerOn('rel_speed')) {
+        if (m.relative_speed_kmh != null && layerOn('rel_speed', det)) {
             const rspeed = m.relative_speed_kmh;
             extras.push(`${rspeed > 0 ? '↑' : '↓'}${Math.abs(rspeed).toFixed(0)}km/h rel.`);
         }
-        if (m.ttc_s != null && layerOn('ttc')) extras.push(`TTC ${m.ttc_s.toFixed(1)}s`);
+        if (m.ttc_s != null && layerOn('ttc', det)) extras.push(`TTC ${m.ttc_s.toFixed(1)}s`);
         return extras.join(' · ');
     }
 
@@ -2966,7 +2987,7 @@ document.addEventListener('DOMContentLoaded', function () {
             ctx.strokeStyle = color;
             ctx.lineWidth = inShuttleLane ? 3 : (isSam3 ? 1.5 : 2);
             if (isSam3) ctx.setLineDash([4, 3]);
-            if (layerOn('boxes')) ctx.strokeRect(sx, sy, sw, sh);
+            if (layerOn('boxes', det)) ctx.strokeRect(sx, sy, sw, sh);
             if (isSam3) ctx.setLineDash([]);
 
             // Phase 4 — show distance / speed / TTC in the label when present
@@ -4311,16 +4332,16 @@ document.addEventListener('DOMContentLoaded', function () {
                 // Les mêmes COUCHES que l'étiquette des vidéos (2026-12-19) : la classe et la
                 // caméra restent, elles nomment la bulle.
                 const _lp = [`${effCls || 'objet'} [${camPos}]`];
-                if (gid != null && layerOn('global_id')) _lp.push(`G${gid}`);
+                if (gid != null && layerOn('global_id', effCls)) _lp.push(`G${gid}`);
                 // Les mêmes VALEURS que l'étiquette des vidéos (`measureValues`, ⚑ track_speed_unified).
                 const _mv = measureValues(det, _dsT);
-                if (layerOn('distance')) {
+                if (layerOn('distance', effCls)) {
                     if (_mv.distance_m != null) _lp.push(_mv.distance_m.toFixed(1) + ' m');
                     else if (typeof det.dist_euclid_m === 'number') _lp.push(det.dist_euclid_m.toFixed(1) + ' m');   // fantômes : distance géométrique interpolée
                 }
-                if (_mv.relative_speed_kmh != null && layerOn('rel_speed'))
+                if (_mv.relative_speed_kmh != null && layerOn('rel_speed', effCls))
                     _lp.push(`${_mv.relative_speed_kmh > 0 ? '↑' : '↓'}${Math.abs(_mv.relative_speed_kmh).toFixed(0)} km/h rel.`);
-                if (_mv.ttc_s != null && layerOn('ttc')) _lp.push(`TTC ${_mv.ttc_s.toFixed(1)} s`);
+                if (_mv.ttc_s != null && layerOn('ttc', effCls)) _lp.push(`TTC ${_mv.ttc_s.toFixed(1)} s`);
                 const label = _lp.join(' · ');
                 const sz = ({ car: [4.5, 1.8], truck: [8, 2.5], bus: [10, 2.8], person: [0.6, 0.6],
                              bicycle: [1.8, 0.6], motorcycle: [2, 0.8] })[(effCls || '').toLowerCase()]
@@ -4784,6 +4805,10 @@ document.addEventListener('DOMContentLoaded', function () {
         if (overlayVisibleClasses === null) {
             overlayVisibleClasses = new Set(roadEntries.map(([cls]) => cls.toLowerCase()));
         }
+        // Les colonnes du panneau « Affichage » : les familles d'objets que la session porte.
+        if (overlayPanel && window.WamaOverlayLayers)
+            overlayPanel.setFamilies(window.WamaOverlayLayers.familiesIn(
+                roadEntries.map(([cls]) => ({ class_name: cls }))));
 
         const labels = roadEntries.map(([cls]) => cls);
         const values = roadEntries.map(([, n]) => n);
@@ -6530,40 +6555,44 @@ document.addEventListener('DOMContentLoaded', function () {
                 };
             });
         } catch (e) { /* noop */ }
-        // Filtre de confiance à l'affichage (sans ré-analyse) + persistance de la valeur.
-        const _cf = document.getElementById('overlayConfSlider');
-        if (_cf) {
-            try {
-                const _sv = localStorage.getItem('cam_analyzer_min_conf');
-                if (_sv !== null) overlayMinConf = parseFloat(_sv) || 0;
-            } catch (e) { /* noop */ }
-            _cf.value = overlayMinConf;
-            const _lbl0 = document.getElementById('overlayConfVal');
-            if (_lbl0) _lbl0.textContent = Math.round(overlayMinConf * 100) + '%';
-            _cf.oninput = () => {
-                overlayMinConf = parseFloat(_cf.value) || 0;
-                const _lbl = document.getElementById('overlayConfVal');
-                if (_lbl) _lbl.textContent = Math.round(overlayMinConf * 100) + '%';
-                try { localStorage.setItem('cam_analyzer_min_conf', String(overlayMinConf)); } catch (e) { /* noop */ }
-                {
-                    const _t = playheadT();
-                    updateDetectionOverlay(_t);
-                    topDownLastRender = -999; updateMiniMapShuttle(_t);   // top-down cohérent
-                }
-            };
-        }
-        // Les COUCHES des étiquettes (2026-12-19) : la barre commune, avec les couches que le
-        // lecteur DÉCLARE (`cam_analyzer_player`) ; un changement redessine vidéos et vue de dessus.
-        const _layersHost = document.getElementById('overlayLayersBar');
-        if (_layersHost && window.WamaOverlayLayers) {
-            window.WamaOverlayLayers.bar(_layersHost,
-                window.WamaOverlayLayers.forBrick('cam_analyzer_player'), { inline: true });
+        // Le panneau « Affichage » (2026-12-26) : le panneau COMMUN (`WamaOverlayLayers.panel`) avec
+        // les couches que le lecteur DÉCLARE (`cam_analyzer_player`), une colonne par famille
+        // d'objets de la session (`renderClassChart`), et le filtre de confiance à l'affichage (sans
+        // ré-analyse) — gardé par ce navigateur ; tant qu'on n'y a pas touché, il suit le seuil du
+        // profil (`applyProfileConfidence`). Un changement redessine vidéos et vue de dessus.
+        try {
+            const _sv = localStorage.getItem('cam_analyzer_min_conf');
+            if (_sv !== null) { overlayMinConf = parseFloat(_sv) || 0; overlayMinConfChosen = true; }
+        } catch (e) { /* noop */ }
+        const _odHost = document.getElementById('overlayDisplayPanel');
+        const _odBtn = document.getElementById('overlayDisplayBtn');
+        if (_odHost && window.WamaOverlayLayers) {
+            overlayPanel = window.WamaOverlayLayers.panel(_odHost,
+                window.WamaOverlayLayers.forBrick('cam_analyzer_player'), {
+                    storageKey: 'cam_analyzer_overlay_sections_open',
+                    confidence: {
+                        value: overlayMinConf, min: 0, max: 0.95, step: 0.05,
+                        title: "Masque à l'affichage les détections (véhicules, piétons…) dont la confiance est plus faible — sur la vidéo et la vue de dessus, sans ré-analyse. Au départ : le seuil de détection du profil.",
+                        onInput: (v) => {
+                            overlayMinConf = v;
+                            overlayMinConfChosen = true;
+                            try { localStorage.setItem('cam_analyzer_min_conf', String(v)); } catch (e) { /* noop */ }
+                            const _t = playheadT();
+                            updateDetectionOverlay(_t);
+                            topDownLastRender = -999; updateMiniMapShuttle(_t);   // top-down cohérent
+                        },
+                    },
+                });
             window.WamaOverlayLayers.subscribe(() => {
                 const _t = playheadT();
                 updateDetectionOverlay(_t);
                 topDownLastRender = -999; updateMiniMapShuttle(_t);
             });
         }
+        if (_odBtn && _odHost) _odBtn.onclick = () => {
+            _odHost.classList.toggle('d-none');
+            _odBtn.classList.toggle('active', !_odHost.classList.contains('d-none'));
+        };
         // Offset GPS↔vidéo : ajustement en direct (re-aligne la navette/objets) + save.
         const _goInput = document.getElementById('gpsOffsetInput');
         const _goSlider = document.getElementById('gpsOffsetSlider');

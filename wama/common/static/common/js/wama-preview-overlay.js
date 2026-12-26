@@ -128,10 +128,24 @@
     return Number(conf) < limit - 1e-9;
   }
 
-  function draw(ctx, found, rect, opts) {
+  // Ce qu'une FAMILLE d'objets montre autrement (2026-12-26, `WamaOverlayLayers.familyOf`) : son
+  // écart au choix de la couche, seulement quand le compte en a posé un — sinon les options du dessin.
+  function shownFor(opts, d) {
+    var api = layersApi();
+    var family = api && api.familyOf ? api.familyOf(d.label) : null;
+    if (!family) return opts;
+    var out = Object.assign({}, opts);
+    ['boxes', 'contours', 'labels', 'confidence', 'track'].forEach(function (k) {
+      if (api.on(k, family) !== api.on(k)) out[k] = api.on(k, family);
+    });
+    return out;
+  }
+
+  function draw(ctx, found, rect, given) {
     ctx.lineWidth = 2;
     ctx.font = '12px sans-serif';
     (found || []).forEach(function (d) {
+      var opts = shownFor(given, d);
       // Ce qui ne sera pas flouté reste montré (sa confiance aussi), en pointillé et estompé.
       var below = belowThreshold(d, opts.thresholds);
       var deduced = !!d.interpolated;

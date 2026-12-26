@@ -208,6 +208,22 @@ class FeatureScopeMatchesItsReadersTest(SimpleTestCase):
         self.assertEqual(('shuttle_pose', 'Pose de la navette (GPS)'), (rows[0]['family'], rows[0]['family_label']))
         self.assertIn('WamaFeatureFlags.panel(', PAGE)
         self.assertNotIn("scope: 'live'", PAGE, 'the panel no longer groups by scope')
+        # 2026-12-26 : the overlay layers too — the common « Affichage » panel (families of objects,
+        # confidence filter), not a bar of icons nor a slider of the page.
+        self.assertIn('WamaOverlayLayers.panel(', PAGE)
+        self.assertNotIn('overlayLayersBar', PAGE)
+        # Its browser gesture is declared to the nightly harness, and reads what it must.
+        from wama.common.services import nightly_tests
+        from wama_lab.cam_analyzer.nightly_scenarios import display_panel_fault
+        self.assertIn('wama_lab.cam_analyzer.nightly_scenarios:register_scenarios', nightly_tests._REGISTRARS)
+        good = {'hiddenBefore': True, 'opened': True, 'filter': '0.25', 'start': True, 'checked': True,
+                'sections': ['Détection 6/6', 'Mesures 4/4', 'Vue 3/3', 'Filtre'],
+                'off': [False, False], 'back': [True, True]}
+        self.assertEqual('', display_panel_fault(good))
+        for broken in ({'missing': 'overlayDisplayBtn'}, dict(good, opened=False), dict(good, filter=None),
+                       dict(good, sections=['Détection']), dict(good, off=[True, True]),
+                       dict(good, back=[False, True])):
+            self.assertTrue(display_panel_fault(broken), broken)
         broken = FEATURE_FAMILIES[:-1] + (FEATURE_FAMILIES[-1].__class__(
             'map_display', 'Carte', ('map_buildings', 'map_buildings', 'no_such_toggle')),)
         self.assertEqual(['map_buildings : dans deux familles (map_display, map_display)',

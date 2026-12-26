@@ -756,12 +756,15 @@ Choisit un ENSEMBLE de modèles couvrant des classes (couverture ou spécialisat
 
 - **Domicile** : `wama/common/services/model_coverage.py`
 - **Module** : Couverture multi-modèles : quelle COMBINAISON de modèles couvre un ensemble de classes.
-- **API publique** (15) :
+- **API publique** (18) :
   - `normaliser_classe(nom: str) -> str` — 'License_Plate' → 'license plate' · 'FACE' → 'face'.
   - `formes_equivalentes(nom: str) -> set` — Toutes les écritures normalisées équivalentes à `nom` (lui-même si aucun alias connu).
   - `canonical_class(name: str) -> str` — Le nom COMMUN d'une classe, quelle que soit son écriture : celui de son groupe d'alias
   - `class_label(name: str) -> str` — Le nom AFFICHÉ d'une classe (`CLASS_LABELS`), quelle que soit son écriture (`License_Plate`,
   - `canonical_names() -> dict` — `{écriture normalisée: nom commun}` de chaque groupe d'alias — la table que lit un dessin
+  - `class ObjectFamily` — Une FAMILLE d'objets : des classes de détection rangées sous un même nom (« Véhicules »).
+  - `object_family(name: str)` — La clé de la FAMILLE d'une classe, quelle que soit son écriture (`License_Plate` →
+  - `object_family_forms() -> dict` — `{écriture normalisée: famille}` — chaque classe d'une famille et ses alias, la table que lit
   - `reads_prompt(m) -> bool` — Le modèle LIT-IL une description (`inputs_required` porte `prompt` : SAM3, LocateAnything) ?
   - `classes_couvertes(m, voulues) -> set` — Accès PUBLIC à l'appariement d'alias : sous-ensemble de `voulues` (vocabulaire de
   - `size_of_name(name: str) -> str` — Accès PUBLIC à la lecture de taille (chantier C, 2026-09-20) : un appelant qui affiche ou
@@ -3077,7 +3080,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `open_page(user, page: str, domain: str='', tab: str='', item: int=0, view: str='') -> dict` — Take the user to a WAMA page — an application ("emmène-moi sur l'Anonymizer", "ouvre la
   - `get_page_bricks(user, page: str) -> dict` — Describe the BRICKS of a WAMA page: the panels it shows (what each does, and its keyboard
   - `set_brick_keys(user, brick: str, action: str='', keys: list=None) -> dict` — Give keyboard keys to an action of a UI brick, for this user only — what a click on a key
-  - `set_overlay_layers(user, layers: dict=None) -> dict` — Show or hide LAYERS of the overlays — what is drawn over an image or a video to look at it
+  - `set_overlay_layers(user, layers: dict=None, family: str=None) -> dict` — Show or hide LAYERS of the overlays — what is drawn over an image or a video to look at it
   - `reset_page_layout(user, page: str) -> dict` — Put the layout of a page back to its default, for this user — what "Par défaut" does in the
   - `list_page_layouts(user) -> dict` — List what the "Agencements" page of "Mon atelier" shows this user: the pages whose layout
   - `reset_all_page_layouts(user) -> dict` — Put EVERY page this user has arranged back to its default layout — "Tout rétablir" on the
@@ -4115,17 +4118,18 @@ Ce qui vaut pour TOUTE la page vit dans l'en-tête, jamais dans une brique qu'un
 
 ### Couches d'une surcouche (ce qu'un lecteur montre par-dessus un média)
 
-2026-12-19 (demande de Fabien : « universel, uniforme, schéma-driven et commun à tout WAMA, y compris le monde Data et le Lab ») — la recette du 2026-12-05 (`WAMA_VOLETS §3-ter`, « profil de surcouches ») construite : une COUCHE se déclare une fois (`OverlayLayer` : clé, libellé, icône, famille Détection / Mesures / Vue, champs qui la portent `needs`, défaut) — les communes (boîtes, contours, libellés, confiance, n° de piste, zone), puis celles d'une app depuis son module de briques (`register_layers` : le cam_analyzer y ajoute n° global, garé, voie de la navette, distance, vitesse relative, TTC) ; une brique qui dessine déclare celles qu'elle sait dessiner (`UIBrick.layers`, comme ses touches) ; le choix est celui du COMPTE (`{couche: bool}`, ce qui diffère du défaut), servi avec les contrôles de page (`page_controls_config`, clé `overlay`), réglé par la barre commune (`WamaOverlayLayers.bar` : une couche un bouton, « tout » / « rien », seulement celles que le document porte), par la route `common:overlay_layers` et par l'assistant (`set_overlay_layers`) ; tout dessin abonné se redessine. Remplace les trois bascules par navigateur de `WamaPreviewOverlay` (2026-11-28), dont le choix gardé est repris une fois au compte. Lu par l'aperçu, la page d'édition des détections (zone) et le lecteur des caméras (vidéos et bulle de la vue de dessus). ⏳ le préréglage d'une page, le profil nommé (`WAMA_COLLABORATION §4.8`), le face_analyzer (à son portage), les courbes et la vue de monitoring
+2026-12-19 (demande de Fabien : « universel, uniforme, schéma-driven et commun à tout WAMA, y compris le monde Data et le Lab ») — la recette du 2026-12-05 (`WAMA_VOLETS §3-ter`, « profil de surcouches ») construite : une COUCHE se déclare une fois (`OverlayLayer` : clé, libellé, icône, famille Détection / Mesures / Vue, champs qui la portent `needs`, défaut) — les communes (boîtes, contours, libellés, confiance, n° de piste, zone), puis celles d'une app depuis son module de briques (`register_layers` : le cam_analyzer y ajoute n° global, garé, voie de la navette, distance, vitesse relative, TTC) ; une brique qui dessine déclare celles qu'elle sait dessiner (`UIBrick.layers`, comme ses touches) ; le choix est celui du COMPTE (`{couche: bool}`, ce qui diffère du défaut), servi avec les contrôles de page (`page_controls_config`, clé `overlay`), réglé par la barre commune (`WamaOverlayLayers.bar` : une couche un bouton, « tout » / « rien », seulement celles que le document porte), par la route `common:overlay_layers` et par l'assistant (`set_overlay_layers`) ; tout dessin abonné se redessine. Remplace les trois bascules par navigateur de `WamaPreviewOverlay` (2026-11-28), dont le choix gardé est repris une fois au compte. Lu par l'aperçu, la page d'édition des détections (zone) et le lecteur des caméras (vidéos et bulle de la vue de dessus). Depuis le 2026-12-26 (Fabien : « les familles d'objets ont du sens pour tout ce qui touche à la computer vision ») : une FAMILLE d'objets (`model_coverage.OBJECT_FAMILIES` — véhicules, deux-roues, personnes, animaux, visages, plaques —, d'où le tracking 360° tire aussi les siennes) peut montrer une couche autrement que tous les objets, au compte (`overlay_families`, seulement les écarts) ; le panneau commun « Affichage » (`WamaOverlayLayers.panel`) range les couches par famille en accordéon — une colonne par famille que le document porte, cases maîtresses DÉRIVÉES (ligne, colonne, section), un filtre de confiance que la page fournit — et les envois au compte partent un par un (deux envois simultanés s'écrasaient). Le lecteur des caméras le monte à la place de sa barre et de son curseur. ⏳ le préréglage d'une page, le profil nommé (`WAMA_COLLABORATION §4.8`), le face_analyzer (à son portage), les courbes et la vue de monitoring, les marquages au sol en famille, le panneau dans l'aperçu des cards et l'anonymizer
 
 - **Domicile** : `wama/common/utils/overlay_layers.py` · **doc** : [docs/construction/ui/WAMA_VOLETS.md §3-ter](../construction/ui/WAMA_VOLETS.md)
 - **Module** : WAMA Common — les COUCHES d'une surcouche : ce qu'un lecteur dessine par-dessus un média pour le regarder, jamais dans le résultat (`WAMA_VOLETS.md §3-ter`, « profil de surcouches », décidé le 2026-12-05 ; construit le 2026-12-19, demande de Fabien : « universel, uniforme, schéma-driven et commun à tout WAMA, y compris le monde Data et le Lab — il ne sert pas seulement la vidéo »).
-- **API publique** (7) :
+- **API publique** (8) :
   - `class OverlayLayer`
   - `register_layers(*layers) -> None` — Inscrit des couches au registre. Une clé déjà prise par une AUTRE déclaration est refusée :
   - `all_layers() -> dict` — Le registre, les briques chargées (une app y inscrit ses couches avec ses briques).
   - `user_layers(user) -> dict` — `{couche: bool}` de ce que `user` a posé — {} pour un visiteur. Une couche que plus rien ne
   - `resolve(account=None) -> dict` — `{couche: bool}` de TOUTES les couches déclarées : défaut de la couche, puis le compte.
-  - `save_user_layers(user, choices) -> list` — Garde ce que `user` montre ou cache (`{couche: bool}`, fondu dans ce qu'il avait posé ; une
+  - `user_family_layers(user) -> dict` — `{famille: {couche: bool}}` de ce que `user` a posé famille par famille — {} pour un
+  - `save_user_layers(user, choices, family=None) -> list` — Garde ce que `user` montre ou cache (`{couche: bool}`, fondu dans ce qu'il avait posé ; une
   - `overlay_config(user, save_url='') -> dict` — Ce que la page donne à `WamaOverlayLayers` (servi avec les contrôles de page, `base.html`) :
 
 ### data-* du gear ⚙ des cards
@@ -6203,7 +6207,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `open_page(user, page: str, domain: str='', tab: str='', item: int=0, view: str='') -> dict` — Take the user to a WAMA page — an application ("emmène-moi sur l'Anonymizer", "ouvre la
   - `get_page_bricks(user, page: str) -> dict` — Describe the BRICKS of a WAMA page: the panels it shows (what each does, and its keyboard
   - `set_brick_keys(user, brick: str, action: str='', keys: list=None) -> dict` — Give keyboard keys to an action of a UI brick, for this user only — what a click on a key
-  - `set_overlay_layers(user, layers: dict=None) -> dict` — Show or hide LAYERS of the overlays — what is drawn over an image or a video to look at it
+  - `set_overlay_layers(user, layers: dict=None, family: str=None) -> dict` — Show or hide LAYERS of the overlays — what is drawn over an image or a video to look at it
   - `reset_page_layout(user, page: str) -> dict` — Put the layout of a page back to its default, for this user — what "Par défaut" does in the
   - `list_page_layouts(user) -> dict` — List what the "Agencements" page of "Mon atelier" shows this user: the pages whose layout
   - `reset_all_page_layouts(user) -> dict` — Put EVERY page this user has arranged back to its default layout — "Tout rétablir" on the

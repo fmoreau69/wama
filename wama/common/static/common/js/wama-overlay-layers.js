@@ -9,13 +9,19 @@
  * `overlay`) : rien n'est recopié ici. Le choix est celui du COMPTE (comme ses touches) : une couche
  * éteinte l'est sur toutes les surcouches de toutes les pages.
  *
- *   on(key)                 — la couche est-elle montrée ? (une clé inconnue : oui)
- *   set({key: bool})        — montrer / cacher, gardé au compte, tous les dessins redessinés
+ *   on(key, family)         — la couche est-elle montrée ? (une clé inconnue : oui) ; avec une
+ *                             famille d'objets, ce que la famille en dit, sinon le choix de la couche
+ *   set({key: bool}, family)— montrer / cacher, gardé au compte, tous les dessins redessinés ; avec
+ *                             une famille, pour elle seule (`null` : le choix de la couche)
  *   setAll(keys, bool)      — « tout » / « rien » sur un ensemble de couches
  *   subscribe(fn)           — un dessin se redessine quand le choix change ; rend le désabonnement
  *   forBrick(brick)         — les couches qu'une brique déclare
  *   available(keys, dets)   — celles dont des détections portent la donnée (`needs`)
+ *   familyOf(label)         — la famille d'objets d'une classe (`model_coverage.OBJECT_FAMILIES`)
+ *   familiesIn(dets)        — les familles que des détections portent, dans l'ordre déclaré
  *   bar(holder, keys, opts) — la barre de boutons (une couche, un bouton ; « tout », « rien »)
+ *   panel(host, keys, opts) — le panneau « Affichage » : une section repliable par groupe de
+ *                             couches, une colonne par famille d'objets, cases maîtresses dérivées
  *
  * Remplace le choix PAR NAVIGATEUR de `WamaPreviewOverlay` (`localStorage` 'wama.overlay.display',
  * 2026-11-28) : un choix qui y restait est repris une fois au compte, puis oublié.
@@ -30,7 +36,18 @@
   }
   var config = null;
   var chosen = null;
+  var familyChosen = null;
   var subscribers = [];
+
+  function complete(cfg) {
+    cfg.layers = cfg.layers || [];
+    cfg.bricks = cfg.bricks || {};
+    cfg.groups = cfg.groups || {};
+    cfg.families = cfg.families || [];
+    cfg.class_family = cfg.class_family || {};
+    cfg.family_set = cfg.family_set || {};
+    return cfg;
+  }
 
   function readConfig() {
     if (config) return config;
@@ -39,10 +56,7 @@
       var source = page() && page().getElementById ? page().getElementById('wama-page-controls') : null;
       parsed = source ? JSON.parse(source.textContent) : null;
     } catch (e) { parsed = null; }
-    config = (parsed && parsed.overlay) || {};
-    config.layers = config.layers || [];
-    config.bricks = config.bricks || {};
-    config.groups = config.groups || {};
+    config = complete((parsed && parsed.overlay) || {});
     return config;
   }
 
@@ -50,21 +64,45 @@
   function configure(given) {
     config = null;
     chosen = null;
+    familyChosen = null;
     var cfg = given || {};
-    config = { layers: cfg.layers || [], bricks: cfg.bricks || {}, groups: cfg.groups || {},
-               on: cfg.on || {}, set: cfg.set || {}, save_url: cfg.save_url || '' };
+    config = complete({ layers: cfg.layers, bricks: cfg.bricks, groups: cfg.groups, on: cfg.on || {},
+                        set: cfg.set || {}, save_url: cfg.save_url || '', families: cfg.families,
+                        class_family: cfg.class_family, family_set: cfg.family_set });
     return config;
   }
 
-  function save(choices) {
+  // Les envois partent UN par UN (2026-12-26) : la route fond chaque envoi dans le choix du compte
+  // (lire, fondre, écrire) — deux envois partis dans le même instant se recouvraient et l'un était
+  // perdu (vécu le 2026-12-24 sur le geste nocturne de la surcouche). Le suivant part quand le
+  // précédent a répondu ; un `fetch` qui ne rend pas de promesse (banc) ne fait pas attendre.
+  var outbox = [];
+  var sending = false;
+
+  function pump() {
+    var body = outbox.shift();
+    if (!body) { sending = false; return; }
+    sending = true;
     var url = readConfig().save_url;
-    if (!url || !global.fetch) return;
     var app = global.WamaApp || {};
     var token = app.csrfToken ? app.csrfToken() : '';
-    global.fetch(url, { method: 'POST', credentials: 'same-origin',
-                        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': token },
-                        body: JSON.stringify({ layers: choices }) })
-      .catch(function () { /* le choix vaut pour la page ; le compte le reprendra au prochain */ });
+    var answer = null;
+    try {
+      answer = global.fetch(url, { method: 'POST', credentials: 'same-origin',
+                                   headers: { 'Content-Type': 'application/json', 'X-CSRFToken': token },
+                                   body: JSON.stringify(body) });
+    } catch (e) { answer = null; }
+    // Un échec : le choix vaut pour la page ; le compte le reprendra au prochain.
+    if (answer && typeof answer.then === 'function') answer.then(pump, pump);
+    else pump();
+  }
+
+  function save(choices, family) {
+    if (!readConfig().save_url || !global.fetch) return;
+    var body = { layers: choices };
+    if (family) body.family = family;
+    outbox.push(body);
+    if (!sending) pump();
   }
 
   // L'ancien choix par navigateur (2026-11-28) : repris une fois au compte s'il n'a rien posé.
@@ -93,7 +131,22 @@
     return chosen;
   }
 
-  function on(key) {
+  // Ce que le compte a posé FAMILLE PAR FAMILLE d'objets (2026-12-26) : `{famille: {couche: bool}}`,
+  // seul ce qui s'écarte du choix de la couche.
+  function familyState() {
+    if (!familyChosen) {
+      familyChosen = {};
+      var given = readConfig().family_set || {};
+      Object.keys(given).forEach(function (f) { familyChosen[f] = Object.assign({}, given[f]); });
+    }
+    return familyChosen;
+  }
+
+  function on(key, family) {
+    if (family) {
+      var own = familyState()[family];
+      if (own && typeof own[key] === 'boolean') return own[key];
+    }
     return state()[key] !== false;
   }
 
@@ -104,16 +157,42 @@
     });
   }
 
-  function set(choices) {
-    var now = state();
+  // Applique un choix sans prévenir : rend ce qui a changé (`null` : la famille rend la couche).
+  function apply(choices, family) {
     var changed = {};
+    if (family) {
+      var all = familyState();
+      var own = all[family] || {};
+      Object.keys(choices || {}).forEach(function (k) {
+        var v = choices[k];
+        if (v === null || v === undefined) {
+          if (k in own) { delete own[k]; changed[k] = null; }
+        } else if (own[k] !== !!v) { own[k] = !!v; changed[k] = !!v; }
+      });
+      if (Object.keys(own).length) all[family] = own; else delete all[family];
+      return changed;
+    }
+    var now = state();
     Object.keys(choices || {}).forEach(function (k) {
       var v = !!choices[k];
       if (now[k] !== v) { now[k] = v; changed[k] = v; }
     });
-    if (!Object.keys(changed).length) return;
-    save(changed);
-    notify();
+    return changed;
+  }
+
+  /** Plusieurs choix en UN geste — `[[{couche: bool|null}, famille|null], …]` : gardés dans l'ordre,
+   *  les dessins redessinés une fois. */
+  function change(entries) {
+    var any = false;
+    (entries || []).forEach(function (entry) {
+      var changed = apply(entry[0], entry[1] || null);
+      if (Object.keys(changed).length) { any = true; save(changed, entry[1] || null); }
+    });
+    if (any) notify();
+  }
+
+  function set(choices, family) {
+    change([[choices, family || null]]);
   }
 
   function setAll(keys, value) {
@@ -156,6 +235,35 @@
     return layers(keys).filter(function (l) {
       return !(l.needs || []).length || l.needs.some(function (f) { return seen[f]; });
     }).map(function (l) { return l.key; });
+  }
+
+  // ── Les FAMILLES d'objets (2026-12-26, `model_coverage.OBJECT_FAMILIES`) ────────────────────
+  // Une détection se range sous la famille de sa classe ; la table vient du serveur (chaque classe
+  // et ses alias, normalisés comme `model_coverage.normaliser_classe`).
+  function familyOf(label) {
+    var n = String(label || '').trim().toLowerCase().replace(/[_\-]+/g, ' ');
+    return n ? (readConfig().class_family[n] || null) : null;
+  }
+
+  function familyDecl(key) {
+    var found = null;
+    readConfig().families.forEach(function (f) { if (f.key === key) found = f; });
+    return found;
+  }
+
+  /** Les familles que portent des détections (liste, ou liste de listes), dans l'ordre déclaré. */
+  function familiesIn(dets) {
+    var seen = {};
+    (function walk(list, depth) {
+      (list || []).forEach(function (d) {
+        if (Array.isArray(d)) { if (depth < 2) walk(d, depth + 1); return; }
+        if (!d || typeof d !== 'object') return;
+        var f = familyOf(d.stable_class || d.class_name || d.label);
+        if (f) seen[f] = true;
+      });
+    })(dets, 0);
+    return readConfig().families.filter(function (f) { return seen[f.key]; })
+      .map(function (f) { return f.key; });
   }
 
   /** La barre : un bouton par couche (son icône, son nom en bulle, `aria-pressed`), puis « tout » et
@@ -223,8 +331,273 @@
     return { el: el, paint: paint, setKeys: setKeys };
   }
 
+  function readOpen(key) {
+    if (!key) return {};
+    try { return JSON.parse(global.localStorage.getItem(key) || '{}') || {}; } catch (e) { return {}; }
+  }
+
+  function writeOpen(key, value) {
+    if (!key) return;
+    try { global.localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* le choix vaut pour la page */ }
+  }
+
+  /** Le panneau « Affichage » (2026-12-26, demande de Fabien : les noms écrits en clair, rangés
+   *  comme le panneau des bascules, `WamaFeatureFlags`) : une section repliable par GROUPE de couches
+   *  (Détection, Mesures, Vue — `overlay_layers.GROUPS`), une ligne par couche, une colonne « Tous »
+   *  puis une par FAMILLE d'objets que le document porte. Les cases maîtresses ne gardent rien :
+   *  elles se DÉRIVENT de leurs cases (cochée quand toutes le sont, mixte sinon) et les règlent
+   *  toutes — celle d'une section, d'une ligne (« Tous » : le choix de la couche, les écarts des
+   *  familles effacés) ou d'une colonne. Une case de famille égale au choix de la couche n'est pas
+   *  gardée comme un écart.
+   *    opts.families   — les familles en colonnes (`familiesIn` du document) ; aucune : une colonne
+   *    opts.storageKey — où le navigateur retient les sections ouvertes
+   *    opts.confidence — {value, min, max, step, onInput(v)} : la section « Filtre » (la confiance
+   *                      minimale montrée, réglée par la page)
+   *  Rend `{el, paint, setKeys, setFamilies, setConfidence}`. */
+  function panel(host, keys, opts) {
+    opts = opts || {};
+    var d = page();
+    var el = d.createElement('div');
+    el.className = 'wama-overlay-panel small';
+    var shown = (keys || []).slice();
+    var families = (opts.families || []).slice();
+    var painters = [];
+    var confidence = null;
+
+    function columns() {
+      return families.map(familyDecl).filter(Boolean);
+    }
+
+    function cells(group, fam) {
+      var cols = fam ? [familyDecl(fam)] : columns();
+      var out = [];
+      layers(shown).filter(function (l) { return !group || (l.group || 'detection') === group; })
+        .forEach(function (l) {
+          if (!cols.length) out.push(on(l.key));
+          else cols.forEach(function (f) { if (f) out.push(on(l.key, f.key)); });
+        });
+      return { on: out.filter(Boolean).length, total: out.length };
+    }
+
+    // Combien de colonnes montrent une couche (sans famille en colonne : la couche elle-même).
+    function rowOn(key) {
+      var cols = columns();
+      if (!cols.length) return on(key) ? 1 : 0;
+      return cols.filter(function (f) { return on(key, f.key); }).length;
+    }
+
+    // « Tous » d'une couche : le choix de la couche, et les écarts de TOUTES les familles effacés.
+    function rowEntries(key, value) {
+      var entries = [[{}, null]];
+      entries[0][0][key] = value;
+      var own = familyState();
+      Object.keys(own).forEach(function (f) {
+        if (key in own[f]) { var c = {}; c[key] = null; entries.push([c, f]); }
+      });
+      return entries;
+    }
+
+    function cellEntry(key, fam, value) {
+      var c = {};
+      c[key] = value === on(key) ? null : value;
+      return [c, fam];
+    }
+
+    function checkbox(attrs, title, onClick) {
+      var cb = d.createElement('input');
+      cb.type = 'checkbox';
+      Object.keys(attrs).forEach(function (k) { cb.setAttribute(k, attrs[k]); });
+      if (title) cb.title = title;
+      cb.addEventListener('click', function (e) {
+        e.stopPropagation();
+        onClick();
+        paint();   // la case montre l'état DÉRIVÉ, pas le clic
+      });
+      return cb;
+    }
+
+    function paintMaster(cb, state, count) {
+      cb.checked = state.total > 0 && state.on === state.total;
+      cb.indeterminate = state.on > 0 && state.on < state.total;
+      if (count) count.textContent = state.on + '/' + state.total;
+    }
+
+    function cell(content) {
+      var td = d.createElement('td');
+      td.className = 'text-center px-1';
+      if (content) td.appendChild(content);
+      return td;
+    }
+
+    function section(group, label) {
+      var mine = layers(shown).filter(function (l) { return (l.group || 'detection') === group; });
+      if (!mine.length) return;
+      var opened = readOpen(opts.storageKey);
+      var box = d.createElement('details');
+      box.className = 'mb-1';
+      box.open = group in opened ? !!opened[group] : true;
+      var head = d.createElement('summary');
+      head.className = 'fw-semibold text-info mt-1 mb-1';
+      head.style.cursor = 'pointer';
+      var master = checkbox({ 'data-group': group }, 'Tout montrer ou tout cacher dans cette section',
+        function () {
+          var now = cells(group);
+          var value = now.on < now.total;
+          var entries = [];
+          mine.forEach(function (l) { entries = entries.concat(rowEntries(l.key, value)); });
+          change(entries);
+        });
+      master.className = 'me-1';
+      var count = d.createElement('span');
+      count.className = 'text-secondary fw-normal ms-1';
+      head.appendChild(master);
+      head.appendChild(d.createTextNode(label));
+      head.appendChild(count);
+      box.appendChild(head);
+      painters.push(function () { paintMaster(master, cells(group), count); });
+
+      var table = d.createElement('table');
+      table.className = 'table table-sm table-borderless mb-1 align-middle';
+      var cols = columns();
+      if (cols.length) {
+        var tr = d.createElement('tr');
+        tr.appendChild(cell(null));
+        var all = d.createElement('span');
+        all.textContent = 'Tous';
+        all.title = 'Tous les objets : le choix de la couche';
+        tr.appendChild(cell(all));
+        cols.forEach(function (f) {
+          var colMaster = checkbox({ 'data-group': group, 'data-column': f.key },
+            'Tout montrer ou tout cacher pour « ' + f.label + ' » dans cette section', function () {
+              var now = cells(group, f.key);
+              var value = now.on < now.total;
+              change(mine.map(function (l) { return cellEntry(l.key, f.key, value); }));
+            });
+          var head2 = d.createElement('label');
+          head2.className = 'd-flex flex-column align-items-center';
+          head2.title = f.label + (f.description ? ' — ' + f.description : '');
+          var name = d.createElement('span');
+          name.innerHTML = '<i class="fas ' + f.icon + ' me-1"></i>';
+          name.appendChild(d.createTextNode(f.label));
+          head2.appendChild(name);
+          head2.appendChild(colMaster);
+          painters.push(function () { paintMaster(colMaster, cells(group, f.key)); });
+          tr.appendChild(cell(head2));
+        });
+        table.appendChild(tr);
+      }
+      mine.forEach(function (l) {
+        var row = d.createElement('tr');
+        var name = d.createElement('td');
+        name.className = 'pe-1';
+        name.textContent = l.label;
+        name.title = l.description || '';
+        row.appendChild(name);
+        var global2 = checkbox({ 'data-layer': l.key, 'data-family': '' },
+          cols.length ? 'Tous les objets' : (l.description || l.label), function () {
+            change(rowEntries(l.key, rowOn(l.key) < (cols.length || 1)));
+          });
+        row.appendChild(cell(global2));
+        painters.push(function () { paintMaster(global2, { on: rowOn(l.key), total: cols.length || 1 }); });
+        cols.forEach(function (f) {
+          var cb = checkbox({ 'data-layer': l.key, 'data-family': f.key }, l.label + ' — ' + f.label,
+            function () { change([cellEntry(l.key, f.key, !on(l.key, f.key))]); });
+          painters.push(function () { cb.checked = on(l.key, f.key); });
+          row.appendChild(cell(cb));
+        });
+        table.appendChild(row);
+      });
+      box.appendChild(table);
+      box.addEventListener('toggle', function () {
+        var kept = readOpen(opts.storageKey);
+        kept[group] = box.open;
+        writeOpen(opts.storageKey, kept);
+      });
+      el.appendChild(box);
+    }
+
+    function filterSection() {
+      var c = opts.confidence;
+      if (!c) return;
+      var box = d.createElement('details');
+      box.className = 'mb-1';
+      box.open = true;
+      var head = d.createElement('summary');
+      head.className = 'fw-semibold text-info mt-1 mb-1';
+      head.style.cursor = 'pointer';
+      head.textContent = 'Filtre';
+      box.appendChild(head);
+      var row = d.createElement('label');
+      row.className = 'd-flex align-items-center gap-2 ms-3';
+      row.title = c.title || 'Les détections moins sûres ne sont pas montrées (sans nouvelle analyse).';
+      row.appendChild(d.createTextNode('Confiance ≥'));
+      var range = d.createElement('input');
+      range.type = 'range';
+      range.setAttribute('data-filter', 'confidence');
+      range.min = String(c.min != null ? c.min : 0);
+      range.max = String(c.max != null ? c.max : 1);
+      range.step = String(c.step != null ? c.step : 0.05);
+      var value = d.createElement('span');
+      value.className = 'text-secondary';
+      function show(v) {
+        range.value = String(v);
+        value.textContent = Math.round(Number(v) * 100) + ' %';
+      }
+      range.addEventListener('input', function () {
+        show(range.value);
+        if (c.onInput) c.onInput(parseFloat(range.value) || 0);
+      });
+      row.appendChild(range);
+      row.appendChild(value);
+      box.appendChild(row);
+      el.appendChild(box);
+      confidence = show;
+      show(c.value != null ? c.value : 0);
+    }
+
+    function build() {
+      el.textContent = '';
+      painters = [];
+      var legend = d.createElement('div');
+      legend.className = 'text-secondary mb-1';
+      legend.textContent = 'La case d’une section, de « Tous » ou d’une famille les règle toutes.';
+      el.appendChild(legend);
+      var groups = readConfig().groups || {};
+      var order = Object.keys(groups);
+      layers(shown).forEach(function (l) {
+        var g = l.group || 'detection';
+        if (order.indexOf(g) < 0) order.push(g);
+      });
+      order.forEach(function (g) { section(g, groups[g] || g); });
+      filterSection();
+      paint();
+    }
+
+    function paint() {
+      painters.forEach(function (p) { p(); });
+    }
+
+    function same(a, b) {
+      return a.length === b.length && a.every(function (k, i) { return k === b[i]; });
+    }
+
+    build();
+    if (host) host.appendChild(el);
+    var off = subscribe(function () {
+      if (el.isConnected === false) { off(); return; }
+      paint();
+    });
+    return {
+      el: el, paint: paint,
+      setKeys: function (next) { if (!same(next, shown)) { shown = next.slice(); build(); } },
+      setFamilies: function (next) { if (!same(next, families)) { families = next.slice(); build(); } },
+      setConfidence: function (v) { if (confidence) confidence(v); },
+    };
+  }
+
   global.WamaOverlayLayers = {
-    on: on, set: set, setAll: setAll, subscribe: subscribe, layers: layers, forBrick: forBrick,
-    available: available, bar: bar, configure: configure,
+    on: on, set: set, change: change, setAll: setAll, subscribe: subscribe, layers: layers,
+    forBrick: forBrick, available: available, familyOf: familyOf, familiesIn: familiesIn, bar: bar,
+    panel: panel, configure: configure,
   };
 })(window);
