@@ -589,7 +589,7 @@ lectures de cards dans la page entière (`ui_smoke.py`, `ui_smoke_matching.py`, 
 `ui_smoke_surfaces.py` ; commits `2b7bc07cf`, `161cfb02e`, `194c5ea92`, `cf3d5690e`).
 
 **Reste, dans cet ordre (Fabien, 2026-12-26)** : 🔚 (1) le partage des classeurs (étape 3, `WAMA_COLLABORATION §4.9`) ;
-(2) la refonte de la card et du lot universels, puis l'étape 4 des classeurs ; (3) la page du Data Analyzer. Sa
+(2) la refonte de la card et du lot universels, puis l'étape 4 des classeurs (✅ (1) et l'étape 4 livrés le 2026-12-26) ; (3) la page du Data Analyzer. Sa
 première version est une page de file comme les autres apps communes, avec tout ce qui est consigné à son sujet ;
 son aperçu (Q9, l'Explorer en premier onglet) attend l'organisation du pipeline et la card universelle.
 
@@ -712,7 +712,7 @@ cette correction, y a trouvé une fausse trace de retrait (portée élargie) et 
 dernière correction n'a pas été relue à neuf. Détail au domicile.
 
 **Reste, dans l'ordre de Fabien** : 🔚 (1) la refonte de la card et du lot universels, puis l'étape 4 des classeurs
-(« Tout lancer ») ; (2) la page du Data Analyzer, en page de file, sans aperçu.
+(« Tout lancer », ✅ 2026-12-26, `7e6b51969`) ; (2) la page du Data Analyzer, en page de file, sans aperçu.
 
 ## §SUITE — 2026-12-26 (matin), « TROIS DÉCISIONS DE L'ASSISTANT, RELEVÉS SOLDÉS, LIGNE DE TÂCHE QUI MÈNE À SA CARD » — commité, pas en service — 🔚 relancer (web, workers, passerelle Discord), puis jouer `common.preview_layout` et `common.preview_chat_job`
 
@@ -894,7 +894,7 @@ Rouges relevés, pas à cette session : `tests_ui_bricks_page` (la visionneuse c
 Windows (chemins C: et D:), à jouer sous WSL.
 
 ⏳ Suite, dans l'ordre de Fabien : reste de la refonte card/lot (aperçu en onglets par process, bande des étapes,
-compatibilité avec l'Editor et le Movie Director), « Tout lancer » d'un classeur (étape 4), page du Data Analyzer.
+compatibilité avec l'Editor et le Movie Director), « Tout lancer » d'un classeur (étape 4, ✅ 2026-12-26, `7e6b51969`), page du Data Analyzer.
 
 ## §SUITE — 2026-12-26 (fin de matinée), « BRIQUES UI : UNE SEULE ALLURE CADENAS FERMÉ, CADRE RÉGLABLE » — ✅ commité (`af89d968c`), non poussé — 🔚 relancer web, workers, passerelle Discord et serveur MCP, puis portage des pages en session neuve
 

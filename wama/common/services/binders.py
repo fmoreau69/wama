@@ -328,7 +328,7 @@ def filing_family(key) -> FilingFamily | None:
         if batch_model is None:                 # pas une file : un média a déjà ses dossiers
             return None
         model = PreviewRegistry.get_model(key)
-        return FilingFamily(key, app_identity(model._meta.app_label)['label'], model=model,
+        return FilingFamily(key, app_identity(key)['label'], model=model,
                             batch_model=batch_model)
     registry = filing_registry(key)
     if registry is None or key == BINDERS:

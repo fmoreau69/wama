@@ -204,27 +204,33 @@
                              libelle: scope.label + ' (' + scope.count + ')',
                              agir: function () { launch(binder, scope); } });
             });
-            plan.left.forEach(function (row) { lines.push({ vide: true, libelle: leftText(row) }); });
+            if (plan.left.length) lines.push({ separateur: true });
+            plan.left.forEach(function (row) { lines.push({ vide: true, libelle: 'À part : ' + leftText(row) }); });
             return lines;
-        });
+        }).catch(function (error) { return [{ vide: true, libelle: error.message }]; });
     }
-    function leftText(row) { return row.label + ' : ' + many(row.count, 'card', 'cards') + ' à part (' + row.why + ')'; }
+    function leftText(row) { return row.label + ', ' + many(row.count, 'card', 'cards') + ' (' + row.why + ')'; }
 
-    /** Refaire une card réussie remplace son résultat : demandé d'abord, puisqu'on ne voit pas ces cards. */
+    /** Refaire une card réussie remplace son résultat : le SERVEUR le fait valider (409 `confirm`), au moment du
+     *  clic — une card a pu finir depuis l'ouverture du menu. */
     function launch(binder, scope) {
-        var sure = !scope.redone ? Promise.resolve({ ok: true }) : WamaApp.ask({
-            text: 'Lancer ' + many(scope.count, 'card', 'cards') + ' de « ' + binder.name + ' » ? '
-                + many(scope.redone, 'card déjà réussie sera refaite, et son résultat remplacé.',
-                       'cards déjà réussies seront refaites, et leurs résultats remplacés.'),
-            okLabel: 'Lancer', danger: true });
-        return sure.then(function (answer) {
-            return answer.ok ? post(API + binder.pk + '/launch/', { scope: scope.key }) : null;
+        var url = API + binder.pk + '/launch/';
+        return post(url, { scope: scope.key }).catch(function (error) {
+            if (!error.confirm) throw error;
+            return WamaApp.ask({ text: error.confirm, okLabel: 'Lancer', danger: true }).then(function (answer) {
+                return answer.ok ? post(url, { scope: scope.key, agreed: true }) : null;
+            });
         }).then(function (done) {
             if (!done) return;
-            var parts = done.families.filter(function (f) { return f.count; }).map(function (f) { return f.label + ' ' + f.count; });
             done.errors.forEach(function (e) { say(e.label + ' : ' + e.error, 'danger'); });
-            say(done.count ? many(done.count, 'card lancée', 'cards lancées') + ' : ' + parts.join(', ') + '.'
-                           : 'Rien n\'est lancé : cards désactivées, ou déjà en cours.', done.count ? 'success' : 'warning');
+            var aside = done.left.map(leftText).join(' ; ');
+            if (done.count) {
+                say(many(done.count, 'card lancée', 'cards lancées') + ' : '
+                    + done.families.map(function (f) { return f.label + ' ' + f.count; }).join(', ') + '.'
+                    + (aside ? ' À part : ' + aside + '.' : ''), 'success');
+            } else if (!done.errors.length) {
+                say('Rien n\'est lancé : ' + (aside || 'plus aucune card dans ce périmètre') + '.', 'warning');
+            }
             // Une file à l'écran se relit comme après son propre « Tout lancer ».
             if (done.count && queues().length) setTimeout(function () { location.reload(); }, 1200);
         }).catch(function (error) { say(error.message, 'danger'); });

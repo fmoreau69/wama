@@ -3701,8 +3701,9 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    un plan d'expérience, un sous-lot qui s'écarte des réglages du parent rend l'agrégation
    invalide — l'écart n'est pas une « surcharge visible » de commodité (le scénario des Médias)
    mais une DÉVIATION DE PROTOCOLE, enregistrée, qui invalide ce qui a déjà été traité. Lancer « tout
-   un projet » = « Tout lancer » sur ce que le filtre de projets affiche (✅ 2026-12-26, « Tout lancer » d'un
-   classeur, `WAMA_COLLABORATION §4.9`). Réserves : le dossier connecté est vivant (re-dériver ou
+   un projet » = « Tout lancer » sur ce que le filtre de projets affiche (✅ 2026-12-26 pour un CLASSEUR, donc
+   pour un projet : ce qu'on y a RANGÉ, ses propres cards seulement, pas celles des autres membres ;
+   `WAMA_COLLABORATION §4.9`). Réserves : le dossier connecté est vivant (re-dériver ou
    figer, et garder les réglages résolus de chaque exécution). Défauts : la critique n'a pas pu
    relire la route (appels épuisés) ; le design confond manifeste et `.wdat` et croit D1 ouverte —
    ses arguments sur ces points sont écartés. La lecture des gros documents par l'assistant a été

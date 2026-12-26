@@ -2636,8 +2636,8 @@ def _binder_sharing_verdicts(p, page, box, recipient, recipient_token) -> list:
 
 def _binder_launch_verdicts(page, binder, job, sent) -> list:
     """« Tout lancer » depuis la page du classeur `binder`, qui porte une card réussie et `job`, en attente : le
-    menu dit combien chaque périmètre lancerait ; refaire une card réussie est DEMANDÉ (joué sans atteindre le
-    serveur, `sent` reçoit la demande) ; le clic principal part pour de vrai."""
+    menu dit combien chaque périmètre lancerait ; refaire une card réussie est DEMANDÉ par le serveur (seul l'envoi
+    validé est retenu avant lui, `sent` le reçoit) ; le clic principal part pour de vrai."""
     out, line = [], '.wama-card-menu .wama-cm-item:has-text("{}")'.format
     page.goto(f'{BASE_URL}/common/binders/{binder.pk}/', wait_until='load', timeout=60000)
     page.locator('[data-binder-act="launch"]').click()
@@ -2647,7 +2647,7 @@ def _binder_launch_verdicts(page, binder, job, sent) -> list:
                 f'« Tout lancer » dit ce que chaque périmètre lancerait ({said!r})'))
 
     def held(route):
-        if route.request.method != 'POST':
+        if 'agreed' not in (route.request.post_data or ''):
             return route.continue_()
         sent.append(route.request.post_data or '')
         route.fulfill(status=400, content_type='application/json', body='{"error": "retenu par le test"}')
@@ -2656,7 +2656,7 @@ def _binder_launch_verdicts(page, binder, job, sent) -> list:
     page.locator(line('Tout relancer (2)')).click()
     _until(lambda: sent, page)
     asked = page.evaluate("() => ((window.__wamaConfirmSeen || [])[0] || {}).text || ''")
-    out.append(('1 card déjà réussie' in asked and sent and json.loads(sent[0]) == {'scope': 'all'},
+    out.append(('1 card déjà réussie' in asked and sent and json.loads(sent[0]) == {'scope': 'all', 'agreed': True},
                 f'refaire une card réussie se demande ({asked!r}, {sent})'))
     page.unroute_all()
     page.locator('[data-binder-act="launch"]').click()
@@ -2802,8 +2802,8 @@ def check_binders():
                 page.locator('[data-binder-act="unfile"]').first.click()
                 page.wait_for_selector('text=Ce classeur est vide', timeout=20000)
                 verdicts += _binder_launch_verdicts(page, boxes[2], waiting, [])
-                # Le refus joué ci-dessus (400) laisse sa ligne à la console : il est voulu.
-                verdicts.append(_console([e for e in errors if '400 (Bad Request)' not in str(e)]))
+                # Le refus joué ci-dessus (400) et la question du serveur (409) ont leur ligne à la console : voulus.
+                verdicts.append(_console([e for e in errors if not any(code in str(e) for code in ('400 (', '409 ('))]))
             finally:
                 nav.close()
         verdicts.append((ConversionJob.objects.filter(pk=first.pk).exists(),

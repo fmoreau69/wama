@@ -137,15 +137,20 @@ def act(request):
 @require_http_methods(['GET', 'POST'])
 def launch(request, pk):
     """« Tout lancer » du classeur `pk` (`binder_launch`) — GET : ce que chaque périmètre lancerait ; POST, corps
-    JSON `{scope?}` : le lancer."""
+    JSON `{scope?, agreed?}` : le lancer. Refaire une card déjà réussie se fait valider : 409 et `confirm`, le
+    texte, tant que `agreed` n'est pas envoyé (`binder_launch.notice`) — la règle d'`act`."""
     from wama.common.services import binder_launch
+    try:
+        data = json.loads(request.body or '{}') if request.method == 'POST' else {}
+        scope, agreed = data.get('scope'), data.get('agreed') is True
+    except (ValueError, AttributeError):
+        return JsonResponse({'error': "Demande illisible."}, status=400)
     try:
         if request.method == 'GET':
             return JsonResponse(binder_launch.plan(request.user, pk))
-        scope = json.loads(request.body or '{}').get('scope')
+        if not agreed and (text := binder_launch.notice(request.user, pk, scope)):
+            return JsonResponse({'error': text, 'confirm': text}, status=409)
         return JsonResponse({'success': True, **binder_launch.launch(request.user, pk, scope)})
-    except (ValueError, AttributeError):
-        return JsonResponse({'error': "Demande illisible."}, status=400)
     except binders.BinderRefused as exc:
         return _refused(exc)
 

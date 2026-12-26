@@ -640,24 +640,51 @@ def gate(user, binder, coords=(), rows=(), consent=False) -> None:
                                     statement=CONSENT_STATEMENT.format(subject=subject))
 
 
+def _seen_already(sources, objects) -> set:
+    """Les clés de `objects` que TOUS les destinataires de `sources` voient déjà, dans un mode au moins aussi large :
+    classer là ne donne rien de neuf. Lu sur leurs partages en vigueur, donc ce qu'on a retiré à la main de l'un
+    d'eux n'y est pas — le classer le lui rendrait."""
+    from .share_removal import scope_covers
+    rank, wanted, scopes = ObjectGrant.VISIBLE_LEVELS.index, {}, {scope for _b, _l, scope in sources if scope}
+    for line in (line for _binder, lines, _scope in sources for line in lines):
+        wanted[line.beneficiary_id] = max(rank(line.level), wanted.get(line.beneficiary_id, 0))
+    by_type, held = {}, {}
+    for obj in objects:
+        by_type.setdefault(obj._meta.label, {})[obj.pk] = obj
+    for label, found in by_type.items():
+        for pk, person, level in (ObjectGrant.in_force().filter(
+                object_type=label, object_id__in=found, beneficiary__in=wanted, level__in=ObjectGrant.VISIBLE_LEVELS)
+                .values_list('object_id', 'beneficiary_id', 'level')):
+            seen = held.setdefault((label, pk), {})
+            seen[person] = max(rank(level), seen.get(person, 0))
+    return {_key(obj) for obj in objects
+            if all(held.get(_key(obj), {}).get(person, -1) >= level for person, level in wanted.items())
+            and all(scope_covers((obj.visibility, *scope_ids(obj)), scope) for scope in scopes)}
+
+
 def notice(user, binder, coords=(), rows=(), name: str = '') -> str:
     """Ce que la page dit AVANT de classer dans un classeur partagé (Fabien, 2026-12-26 : « Vous êtes sur le
     point de partager xxx avec xxx ») — '' quand ce geste ne donne rien de neuf à voir : classeur privé, élément
-    déjà classé là ou qui n'est pas à `user`, sous-classeur que les mêmes partages atteignent déjà. `rows` : des
+    qui n'est pas à `user`, élément ou classeur que ces destinataires voient déjà (`_seen_already`). `rows` : des
     classeurs qu'on y range ; `name` : un classeur qu'on y crée. Demandée par la ROUTE de la page, donc par tous
     ses chemins ; l'assistant a sa propre question (`tool_api._into_shared_binder`)."""
     from .share_removal import _level_voice
-    from .sharing import _porte_la_visibilite, scope_label
-    sources = {source.pk for source in sharing_binders(binder)}
+    from .sharing import _person_objects, _porte_la_visibilite, scope_label
+    sources = _sources(binder)
     if not sources:
         return ''
     coords = [(str(f), n or binders.ELEMENT, str(i)) for f, n, i in coords]
-    held = set(binder.entries.values_list('family', 'nature', 'element_id'))
-    seen = {coord: obj for coord, obj in binders.resolve(user, [c for c in coords if c not in held]).items()
+    held = set(binder.entries.values_list('family', 'nature', 'element_id'))    # classé là : rien n'est redonné
+    mine = {coord: obj for coord, obj in binders.resolve(user, [c for c in coords if c not in held]).items()
             if not isinstance(obj, str) and owner_id_of(obj) == user.pk and _porte_la_visibilite(obj)}
-    given = [f'« {label} »' for label in binders._names(seen).values()]
+    parts = {(family, nature, pk): [part for part in _person_objects(obj, binders.filing_family(family).model, nature)
+                                    if owner_id_of(part) == user.pk]
+             for (family, nature, pk), obj in mine.items()}
+    seen = _seen_already(sources, [*rows, *(part for found in parts.values() for part in found)])
+    fresh = {coord: obj for coord, obj in mine.items() if any(_key(part) not in seen for part in parts[coord])}
+    given = [f'« {label} »' for label in binders._names(fresh).values()]
     given += [f"le classeur « {row.name} » et ce qu'il contient" for row in rows
-              if not sources <= {source.pk for source in sharing_binders(row)}]
+              if _key(row) not in seen]
     if name:
         given.append(f'le classeur « {name} » et ce que vous y classerez')
     if not given:

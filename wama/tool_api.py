@@ -9034,8 +9034,8 @@ def launch_binder(user, binder_id: int, scope: str = '') -> dict:
                    'failure', 'unfinished', or 'all' to redo everything.
 
     Returns:
-        {"count", "families": [{"family", "label", "count", "skipped"}], "errors", "left": [{"label", "count",
-        "why"}]} — `left`: what the binder contains and cannot be started, say it — or {"error"}
+        {"count", "families": [{"family", "label", "count"}], "errors", "left": [{"label", "count", "why"}]}
+        — `left`: what the binder contains and cannot be started, say it — or {"error"}
     """
     def start(_binders):
         from wama.common.services import binder_launch

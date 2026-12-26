@@ -816,6 +816,29 @@ class BinderSharingTest(TestCase):
             with self.subTest(silent=action, more=more):
                 self.assertEqual(200, act(action, **more).status_code)
 
+    def test_a_share_taken_back_by_hand_is_not_given_again_in_silence(self):
+        """Moving a binder, or filing a card, where one of the recipients had lost it gives it back : it is said.
+        What the same recipients already see elsewhere in the shared binder is not asked twice."""
+        from wama.common.services.binder_sharing import notice
+        card, lone = self._card(), self._card()
+        top = self._box(name='top')
+        inner = self._box(name='inner', parent=top.pk)
+        low = self._box(card, name='low', parent=inner.pk)
+        for person in (self.other, self.third):
+            self._share(top, person)
+        coords = [(self.surface, 'element', card.pk)]
+        self.assertEqual('', notice(self.me, top, coords, rows=[low]), 'seen by both already')
+        self.assertIn('partager', notice(self.me, top, [(self.surface, 'element', lone.pk)]))
+        self._unshare(low, self.third)
+        self.assertEqual([True, False], [self._sees(who, low)[0] for who in (self.other, self.third)])
+        self.assertIn('« low »', notice(self.me, top, rows=[low]))
+        self.assertIn('partager', notice(self.me, top, coords))
+        self.client.force_login(self.me)
+        moved = self.client.post(reverse('common:api_binders_act'), json.dumps(
+            {'action': 'move', 'pk': low.pk, 'parent': top.pk}), content_type='application/json')
+        self.assertEqual(409, moved.status_code)
+        self.assertFalse(self._sees(self.third, low)[0])
+
     def test_what_shows_a_person_waits_for_the_consent_of_any_share(self):
         """Sharing the binder, then filing in it once shared : both ask, nothing is written before."""
         from unittest import mock
@@ -1028,27 +1051,93 @@ class BinderLaunchTest(TestCase):
         return next(s for s in queue_surfaces() if self._startable(s, self._card(s)))
 
     def test_what_cannot_start_is_said_and_never_started(self):
-        """A received card is in the queue of someone else ; an app closed to the account stays closed by this
-        common route ; a card turned off or running keeps its place."""
-        from unittest import mock
+        """A received card is in the queue of someone else ; a card running or turned off keeps its place. The menu
+        says it before, the gesture after, in the same words."""
         from wama.common.services import binder_launch
+        from wama.common.services.card_activity import set_active
+        from wama.common.tests.tests_queue_delete_contract import _lot_de
         surface = self._ready_surface()
-        mine, running = self._card(surface), self._card(surface, status='RUNNING')
-        theirs = self._card(surface, owner=self.other)
+        running, theirs = self._card(surface, status='RUNNING'), self._card(surface, owner=self.other)
+        model = type(running)
+        lot, cards = _lot_de(model, self.me, 3)
+        model.objects.filter(pk__in=[c.pk for c in cards]).update(status='PENDING')
+        mine, *off = model.objects.filter(pk__in=[c.pk for c in cards]).order_by('pk')
+        for card in off:
+            set_active(card, False)
         box = binders.create(self.me, 'box')
-        binders.file(self.me, box.pk, [(surface, 'element', c.pk) for c in (mine, running)])
-        BinderEntry.objects.create(binder=box, family=surface, element_id=str(theirs.pk))
-        with mock.patch('wama.accounts.permissions.accessible_apps', return_value=[]):
-            closed = binder_launch.launch(self.me, box.pk)
-        self.assertEqual((0, [2]), (closed['count'], [row['count'] for row in closed['left'] if 'fermée' in row['why']]))
-        self.assertEqual([], self.sent)
-        type(theirs).objects.filter(pk=theirs.pk).update(visibility='public')
+        binders.file(self.me, box.pk, [(surface, 'lot', lot.pk), (surface, 'element', running.pk)])
+        model.objects.filter(pk=theirs.pk).update(visibility='public')
+        binders.file(self.me, box.pk, [(surface, 'element', theirs.pk)])
+        expected = {('reçue', 1), ('en cours', 1), ('désactivées', 2)}
+        plan = binder_launch.plan(self.me, box.pk)
+        self.assertEqual((1, expected), (plan['scopes'][0]['count'], {(r['why'], r['count']) for r in plan['left']}))
         done = binder_launch.launch(self.me, box.pk)
-        self.assertEqual([(type(mine), mine.pk)], self.sent)
-        self.assertEqual([(1, 'reçues')], [(row['count'], row['why']) for row in done['left']])
+        self.assertEqual([(model, mine.pk)], self.sent)
+        self.assertEqual(expected, {(r['why'], r['count']) for r in done['left']})
         for call in (binder_launch.plan, binder_launch.launch):
             with self.assertRaises(binders.BinderRefused):
                 call(self.other, box.pk)
+
+    def test_a_card_that_cannot_leave_says_what_it_lacks(self):
+        """The app says why, once (`unstartable_message`)."""
+        from wama.common.services import binder_launch
+        from wama.common.utils.item_views import declaration_for
+        seen = 0
+        for surface in queue_surfaces():
+            card = self._card(surface)
+            if self._startable(surface, card):
+                continue
+            with self.subTest(surface=surface):
+                box = binders.create(self.me, f'box {surface}')
+                binders.file(self.me, box.pk, [(surface, 'element', card.pk)])
+                left = binder_launch.plan(self.me, box.pk)['left']
+                said = declaration_for(type(card)).unstartable_message.rstrip('.')
+                self.assertEqual([(1, said or 'à régler avant de lancer')], [(r['count'], r['why']) for r in left])
+                seen += 1
+        self.assertTrue(seen, 'no queue refuses a card in the state of its birth : nothing measured')
+
+    def test_an_app_closed_to_the_account_stays_closed_by_this_common_route(self):
+        """The real policy, the real account, on EVERY queue : a domain of an app (`x.audio`) is its app."""
+        from wama.accounts.models import AppAccessPolicy
+        from wama.common.services import binder_launch
+        plain = User.objects.create_user('wama_binder_plain', password='x')
+        for surface in queue_surfaces():
+            with self.subTest(surface=surface):
+                card = self._card(surface, owner=plain)
+                box = binders.create(plain, f'box {surface}')
+                binders.file(plain, box.pk, [(surface, 'element', card.pk)])
+                AppAccessPolicy.objects.update_or_create(app_id=card._meta.app_label, defaults={'min_tier': 'admin'})
+                done = binder_launch.launch(plain, box.pk)
+                self.assertEqual((0, [(1, 'app fermée à votre compte')]),
+                                 (done['count'], [(r['count'], r['why']) for r in done['left']]))
+        self.assertEqual([], self.sent)
+
+    def test_a_received_batch_counts_only_the_cards_that_are_seen(self):
+        """Sharing one card shows its batch, never its private sisters — their number included."""
+        from wama.common.services import binder_launch
+        from wama.common.services.sharing import share_with_person
+        from wama.common.tests.tests_queue_delete_contract import _lot_de
+        surface = self._ready_surface()
+        model = PreviewRegistry.get_model(surface)
+        lot, cards = _lot_de(model, self.other, 3)
+        share_with_person(self.other, cards[0], model, self.me, 'read', surface=surface)
+        box = binders.create(self.me, 'box')
+        binders.file(self.me, box.pk, [(surface, 'lot', lot.pk)])
+        self.assertEqual([(1, 'reçue')], [(r['count'], r['why']) for r in binder_launch.plan(self.me, box.pk)['left']])
+
+    def test_a_binder_without_a_card_launches_nothing_and_the_menu_cost_does_not_grow(self):
+        from django.test.utils import CaptureQueriesContext
+        from wama.common.services import binder_launch
+        empty = binders.create(self.me, 'empty')
+        self.assertEqual({'count': 0, 'families': [], 'errors': [], 'left': []}, binder_launch.launch(self.me, empty.pk))
+        surface, costs = self._ready_surface(), []
+        box = binders.create(self.me, 'box')
+        for more in (1, 1, 6):
+            binders.file(self.me, box.pk, [(surface, 'element', self._card(surface).pk) for _n in range(more)])
+            with CaptureQueriesContext(connection) as asked:
+                binder_launch.plan(self.me, box.pk)
+            costs.append(len(asked))
+        self.assertEqual(costs[1], costs[2])
 
     def test_one_queue_that_fails_does_not_stop_the_others(self):
         from unittest import mock
@@ -1069,7 +1158,7 @@ class BinderLaunchTest(TestCase):
         self.assertEqual((1, ['panne']), (done['count'], [e['error'] for e in done['errors']]))
 
     def test_the_page_and_the_tool_start_alike_and_redoing_waits_for_an_answer(self):
-        """What would replace a result is announced (`redone`) to the page, and held for the assistant."""
+        """What would replace a result is asked by the ROUTE, and held for the assistant."""
         from wama import tool_api
         surface = self._ready_surface()
         fresh, over = self._card(surface), self._card(surface, status='SUCCESS')
@@ -1077,17 +1166,21 @@ class BinderLaunchTest(TestCase):
         binders.file(self.me, box.pk, [(surface, 'element', c.pk) for c in (fresh, over)])
         self.client.force_login(self.me)
         url = reverse('common:api_binder_launch', args=[box.pk])
-        counts = {s['key']: (s['count'], s['redone']) for s in self.client.get(url).json()['scopes']}
-        self.assertEqual({'pending': (1, 0), 'all': (2, 1)}, {k: counts[k] for k in ('pending', 'all')})
+        counts = {s['key']: s['count'] for s in self.client.get(url).json()['scopes']}
+        self.assertEqual({'pending': 1, 'all': 2}, {k: counts[k] for k in ('pending', 'all')})
         self.assertContains(self.client.get(reverse('common:binder', args=[box.pk])), 'data-binder-act="launch"')
         held = tool_api.launch_binder.wama_effect['when']
         self.assertEqual([False, True], [bool(held({'binder_id': box.pk, 'scope': s}, self.me))
                                          for s in ('pending', 'all')])
         for body, status in (('{"scope": "nothing"}', 400), ('[]', 400), ('{', 400)):
             self.assertEqual(status, self.client.post(url, body, content_type='application/json').status_code)
+        asked = self.client.post(url, '{"scope": "all"}', content_type='application/json')
+        self.assertEqual(409, asked.status_code)
+        self.assertIn('1 card déjà réussie', asked.json()['confirm'])
         self.assertEqual([], self.sent)
         done = self.client.post(url, json.dumps({'scope': 'pending'}), content_type='application/json').json()
         self.assertEqual(1, done['count'])
+        type(over).objects.filter(pk=fresh.pk).update(status='RUNNING')
         self.assertEqual(1, tool_api.launch_binder(self.me, box.pk, 'all')['count'], 'the running one is left')
         self.assertEqual([fresh.pk, over.pk], [pk for _model, pk in self.sent])
         self.assertIn('error', tool_api.launch_binder(self.other, box.pk))
