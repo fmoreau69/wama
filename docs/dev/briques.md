@@ -17,6 +17,12 @@ Garde une valeur calculée depuis un fichier (lecture AST, rendu markdown, compt
   - `file_stamp(path) -> Optional[tuple]` — `(mtime_ns, taille)` du fichier (ou du dossier), `None` s'il est illisible.
   - `class FileCache` — `get(chemin, calcul)` : `calcul(chemin)` n'est rappelé que si l'empreinte a changé.
 
+### Choisir un modèle non installé : l'installer ou en prendre un autre
+
+DEPUIS LE 2026-12-26 (décision de Fabien) : dans TOUT menu de modèles du catalogue, une option absente reste choisissable ; la choisir n'enregistre rien et pose la question — « Installer » (LA modale du model manager : variantes, taille, garde d'espace, suivi) ou « Choisir un autre modèle ». Le modèle d'avant reste pendant l'installation et si elle échoue. L'option porte ce que le serveur en sait (`data-install`, `model_selector.install_offer`), jamais lu dans un libellé ; seul un GESTE la pose, une card inspectée ne demande rien. Un menu de plus y entre sans une ligne ; `Param.options_install_first` dit qu'aucune tâche n'attend derrière le réglage
+
+- **Domicile** : `wama/common/static/common/js/wama-model-install.js` · **doc** : [wama/model_manager/PROSPECTION_PIPELINE.md](../../wama/model_manager/PROSPECTION_PIPELINE.md)
+
 ### Client du service TTS
 
 L'appel POST /tts UNIQUE vers le microservice TTS (payload contractuel, 503 « loading » → TTSServiceLoadingError, WAV temporaire ou bytes) ; les POLITIQUES (retry Celery, chunking, replis) restent aux appelants — extrait 2026-08-28 : 4 exemplaires vivaient dans le dépôt, un seul détectait le 503. Depuis le 2026-10-10 le service ÉCOUTE aussi : `stt_via_service` (POST /stt, Whisper chaud, conversation vocale de l'assistant) partage le même appel et la même traduction d'erreurs (`_post`). Le service lui-même (uvicorn :8001) vit à côté du client depuis le 2026-10-28 (`service.py`, ex-`tts_service.py` à la racine). Et la voix AU FIL DE L'EAU (2026-10-28) : `tts_stream_via_service` → POST /tts/stream (PCM 16 bits, `TTSBackend.synthesize_stream`), joué par le canal commun (`WamaApp.Speech.stream`) ou l'avatar (`WamaAvatar.streamPlayer`) ; UNE réponse en flux vers le navigateur (`streaming.speech_stream_response`, 2026-12-01) pour la voix de l'assistant et « Écouter » d'une app de synthèse — vitesse et hauteur par la fréquence de lecture

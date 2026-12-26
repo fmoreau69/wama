@@ -2989,7 +2989,7 @@ def check_chat_batch(neutralize: bool = False):
 
 #: L'onglet d'une étape dans l'APERÇU d'une card : les briques que la page y pose, telles qu'on les voit.
 _FACE_BRICKS_JS = """([pk, step]) => {
-    const card = [...document.querySelectorAll('.wama-card[data-id="' + pk + '"]:not(.is-batch)')]
+    const card = [.../* every pane */ document.querySelectorAll('.wama-card[data-id="' + pk + '"]:not(.is-batch)')]
         .find(c => c.offsetParent);
     if (!card) return null;
     const tab = card.querySelector('.wama-face-tab[data-side="' + step + '"]');

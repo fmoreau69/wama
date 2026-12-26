@@ -47,6 +47,7 @@ PARAMS = [
         options_source='catalog',
         options_query={'model_type': 'llm'},
         options_auto=True, options_cloud=ASSISTANT_OPENING, options_abilities=True,
+        options_install_first=True,         # aucune tâche n'attend derrière : absent, il s'installe d'abord
         # Aide CONTEXTUELLE sous le sélecteur (2026-10-04) : la description du modèle choisi et
         # son ORIGINE — local, cloud souverain (Albert), cloud commercial, et à quel prix. Lue du
         # catalogue sur le domaine du select, par la brique commune `WamaModelHelp`.
@@ -109,7 +110,7 @@ PARAMS = [
     Param(name='council_decider', type='select', label='Arbitre du council', icon='fa-gavel',
           default=AUTO, dom_id={'panel': 'ai-council-decider', 'item': 'ai-council-decider-modal'},
           contexts=SURFACES, options_source='catalog', options_query={'model_type': 'llm'},
-          options_auto=True, options_cloud=ASSISTANT_OPENING,
+          options_auto=True, options_cloud=ASSISTANT_OPENING, options_install_first=True,
           help="Le modèle qui tranche quand l'assistant réunit plusieurs agents sur une question. "
                "« Automatique » : le meilleur modèle disponible, hors de ceux qui ont donné un "
                "avis. Choisir l'abonnement Claude le fait arbitrer, sans aucun outil."),
@@ -150,7 +151,7 @@ PARAMS = [
           default=AUTO, dom_id={'panel': 'ai-voice-model', 'item': 'ai-voice-model-modal'},
           contexts=SURFACES, group='voice',
           options_source='catalog', options_query={'task': 'text-to-speech'},
-          options_auto='silent', help_source='assistant',
+          options_auto='silent', options_install_first=True, help_source='assistant',
           help_fallback={AUTO: "Le modèle de voix installé qui répond le plus vite dans votre langue."},
           help="Le modèle qui dit les réponses de l'assistant à voix haute."),
     Param(name='voice_preset', type='select', label='Voix', icon='fa-user', default='default',

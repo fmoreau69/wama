@@ -1331,6 +1331,11 @@ def api_model_options(request):
     # les rôles de l'assistant disaient en épinglant des noms de modèles qui vieillissaient.
     with_abilities = request.GET.get('abilities') in ('1', 'true')
     par_id = {d['id']: d for d in info}
+    # Un modèle ABSENT reste CHOISISSABLE, et le choisir pose la question (Fabien, 2026-12-26) :
+    # l'option porte ce qu'il faut pour la poser (`install`, `model_selector.install_offer`) et si ce
+    # compte a le droit d'installer — le menu ne lit jamais « (à télécharger) » dans un libellé.
+    from wama.accounts.permissions import can_manage_registries
+    can_install = can_manage_registries(request.user)
     options = []
     for mid, nom in choices:
         d = par_id.get(mid) or {}
@@ -1350,6 +1355,9 @@ def api_model_options(request):
             short, why = d['defect']
             options.append({'value': mid, 'label': f"{libelle} — {short}",
                             'disabled': True, 'title': why})
+        elif d.get('install'):
+            options.append({'value': mid, 'label': libelle,
+                            'install': {**d['install'], 'can_install': can_install}})
         else:
             options.append([mid, libelle])
 
@@ -1939,7 +1947,8 @@ def api_prospect_install_options(request):
     une fois (persistés au candidat). Candidat de la bibliothèque Ollama : les quantifications
     qu'elle publie du même modèle (2026-12-24). `refusal` : rien d'installable, et pourquoi.
     Une ligne du CATALOGUE non téléchargée aussi (2026-12-04) : ses poids sont déclarés, sans choix ;
-    ce que la route demandera ensuite se MESURE (souvent rien : son moteur est déjà là)."""
+    ce que la route demandera ensuite se MESURE (souvent rien : son moteur est déjà là), et sa taille
+    est dite (`pulls`, 2026-12-26 : la modale s'ouvre aussi depuis un sélecteur de modèle)."""
     from .models import AIModel
     from .services.prospector import install_options
     model_id = request.GET.get('model_id') or ''
@@ -1948,10 +1957,14 @@ def api_prospect_install_options(request):
         return JsonResponse({'success': False, 'error': 'Modèle introuvable'}, status=404)
     if not cand.is_proposed:
         from wama.tool_api import plan_model_integration
+
+        from .services.model_installer import pull_estimate
+        pulls = pull_estimate(cand)
         due = [step['label'] for step in plan_model_integration(request.user, model_id)['route']
                if step['done'] is False and step['key'] != 'weights']
         return JsonResponse({'success': True, 'choice': False, 'options': [],
-                             'can_follow': bool(due), 'after_install': due})
+                             'can_follow': bool(due), 'after_install': due,
+                             **({'pulls': pulls} if pulls else {})})
     try:
         # Ce que le téléchargement NE fait pas, dit AVANT le clic (2026-12-02) : les étapes de la
         # route après les poids (`tool_api.MODEL_ROUTE`, la table que le plan mesure ensuite).

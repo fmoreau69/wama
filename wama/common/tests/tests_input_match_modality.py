@@ -72,6 +72,17 @@ class AModalitySlotJudgesTheFileByWhatTheModelReadsTest(SimpleTestCase):
             self.assertFalse(state[seeing][0], seeing)
         self.assertFalse(state['auto'][0], 'auto is the draw, never greyed')
 
+    def test_the_automatic_switch_takes_an_installed_model_first(self):
+        """2026-12-26 : the switch is nobody's pick — a model to install is chosen by a gesture, which
+        asks (`wama-model-install.js`). Alone left, it is still taken: the task installs it."""
+        for others, expected in (([], 'ollama:qwen3.8:latest'), (['ollama:qwen3.8:latest'], 'describer:blip')):
+            ctx = _v8(self)
+            ctx.eval("select.value = 'ollama:mute:1b'; options[0].value = '';"
+                     "options[1].dataset.install = '{}';"
+                     f"{json.dumps(others)}.forEach(function (k) {{ META[k].modalities = ['text']; }});")
+            self._drop(ctx, 'photo.png')
+            self.assertEqual(expected, ctx.eval('select.value'))
+
     def test_a_designated_video_is_judged_by_its_name(self):
         state = self._drop(_v8(self), 'clip.mp4', designated=True)
         self.assertTrue(state['ollama:mute:1b'][0])

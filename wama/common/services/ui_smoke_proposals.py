@@ -225,9 +225,201 @@ def check_install_choice():
     return (not faults), ' · '.join(faults or steps)
 
 
+#: Le modèle absent que le scénario sert à tout menu de catalogue : choisir le poserait, donc rien de
+#: réel ne s'installe ni ne s'enregistre (les trois routes sont servies, l'enregistrement intercepté).
+ABSENT_KEY = 'imager:wama-probe-absent'
+ABSENT_LABEL = 'Zz sonde'
+JS_PICK_STATE = """(id) => { const s = document.getElementById(id); return {
+    value: s.value, hidden: s.hidden, asked: !!document.querySelector('.wama-confirm.show'),
+    bar: !!document.querySelector('[data-install-for="%s"] .wama-progress-fill') }; }""" % ABSENT_KEY
+
+
+def _absent_options(installed):
+    """La réponse de la route des options : « auto », un modèle présent, le modèle absent (ou installé)."""
+    absent = ([ABSENT_KEY, ABSENT_LABEL] if installed else
+              {'value': ABSENT_KEY, 'label': f'{ABSENT_LABEL} (à télécharger)',
+               'install': {'key': ABSENT_KEY, 'name': ABSENT_LABEL, 'size_gb': 1.6, 'can_install': True}})
+    return {'success': True, 'groups': [{'options': [['auto', 'Auto'], ['imager:probe', 'Présent'], absent]}]}
+
+
+def check_absent_model_question(neutralize=False):
+    """(ok, détail) — choisir un modèle NON INSTALLÉ : la question, ses deux sorties, la modale du model
+    manager, la barre sous le réglage, puis le modèle choisi une fois installé — menu simple (assistant)
+    et menu à cases (Transcriber). `neutralize` : contre-épreuve, la brique servie sans son interception
+    (dans ce navigateur seul) — le scénario doit alors échouer."""
+    from django.urls import reverse
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.services.nightly_tests import SkipScenario
+
+    options_path = reverse('model_manager:api_model_options')
+    paths = {name: reverse(f'model_manager:api_prospect_install{name}') for name in ('', '_options', '_progress')}
+    settings_path = reverse('ai_chat_settings')
+    sessions_before = _session_keys()
+    granted = _admin_session()
+    if granted is None:
+        raise SkipScenario("compte de test absent")
+    user, previous_tier, session = granted
+    faults, steps, js_errors, saved, posted = [], [], [], [], []
+    state = {'installed': False, 'rows': []}
+
+    def serve(route, payload):
+        route.fulfill(status=200, content_type='application/json', body=json.dumps(payload))
+
+    def install(route):
+        posted.append(json.loads(route.request.post_data or '{}'))
+        state['rows'] = [{'id': 0, 'model_key': ABSENT_KEY, 'label': ABSENT_LABEL, 'terminal': False,
+                          'status': 'RUNNING', 'progress': 40, 'step': 'Téléchargement'}]
+        serve(route, {'success': True, 'started': True, 'task_id': 'probe'})
+
+    def settings(route):
+        if route.request.method != 'POST':
+            return route.continue_()
+        saved.append(json.loads(route.request.post_data or '{}'))
+        serve(route, {'success': True})
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                ctx = browser.new_context(viewport={'width': 1500, 'height': 950})
+                ctx.add_cookies(_cookie(session.session_key))
+                page = ctx.new_page()
+                page.on('pageerror', lambda e: js_errors.append(f"pageerror: {e}"[:200]))
+                page.route(lambda u: u.split('?')[0].endswith(options_path),
+                           lambda route: serve(route, _absent_options(state['installed'])))
+                page.route(lambda u: u.split('?')[0].endswith(paths['_options']), lambda route: serve(
+                    route, {'success': True, 'choice': False, 'options': [], 'can_follow': False,
+                            'after_install': [], 'pulls': {'disk_gb': 1.6}}))
+                page.route(lambda u: u.split('?')[0].endswith(paths['_progress']), lambda route: serve(
+                    route, {'success': True, 'now': '2026-01-01T00:00:00+00:00', 'installs': state['rows']}))
+                page.route(lambda u: u.split('?')[0].endswith(paths['']), install)
+                page.route(lambda u: u.split('?')[0].endswith(settings_path), settings)
+                if neutralize:
+                    guard = 'if (!control || !e.isTrusted) return false;'
+
+                    def blind(route):
+                        served = route.fetch()
+                        text = served.text()
+                        steps.append(f"interception retirée ×{text.count(guard)}")
+                        route.fulfill(response=served, body=text.replace(guard, 'return false;'))
+                    page.route(lambda u: '/js/wama-model-install.js' in u, blind)
+
+                # 1. Menu simple : le modèle de conversation de l'assistant, au volet de l'accueil.
+                url = f"{BASE_URL.rstrip('/')}/"
+                resp = page.goto(url, wait_until='domcontentloaded', timeout=PAGE_TIMEOUT_MS)
+                wrong = _exiger_la_page(page, resp, url)
+                if wrong:
+                    return wrong
+                page.wait_for_function("(k) => [...(document.getElementById('ai-model') || {options: []}).options]"
+                                       ".some(o => o.value === k)", arg=ABSENT_KEY, timeout=30000)
+                held = page.evaluate(JS_PICK_STATE, 'ai-model')['value']
+                page.wait_for_timeout(1500)            # les autres menus se remplissent
+                if saved:
+                    faults.append(f"la page enregistre au chargement, sans geste ({len(saved)} envois)")
+                    saved.clear()
+
+                def pick_absent():
+                    page.eval_on_selector('#ai-model', 's => s.focus()')
+                    page.keyboard.type('Zz')           # un vrai geste : `select_option` n'est pas « trusted »
+                    page.wait_for_selector('.wama-confirm.show', timeout=10000)
+                    page.wait_for_timeout(500)
+                    if page.locator('.wama-confirm').count() != 1:
+                        faults.append('deux lettres tapées posent deux questions')
+
+                pick_absent()
+                seen = page.evaluate(JS_PICK_STATE, 'ai-model')
+                if seen['value'] != held or saved:
+                    faults.append(f"le modèle absent a été posé ou enregistré : {seen['value']}, {saved}")
+                words = page.inner_text('.wama-confirm')
+                if "n'est pas installé (1,6 Go" not in words or 'Choisir un autre modèle' not in words:
+                    faults.append(f"question affichée : {words!r}")
+                page.click('.wama-confirm [data-confirm-cancel]')
+                page.wait_for_selector('.wama-confirm', state='detached', timeout=10000)
+                if posted:
+                    faults.append('« Choisir un autre modèle » a lancé une installation')
+                else:
+                    steps.append('la question se pose, le modèle précédent reste')
+
+                pick_absent()
+                page.click('.wama-confirm [data-confirm-ok]')
+                page.wait_for_selector('#mmVariantModal.show', timeout=15000)
+                page.wait_for_timeout(500)
+                if '1,6 Go' not in page.inner_text('#mmVariantModal'):
+                    faults.append("la modale ne dit pas la taille à télécharger")
+                page.click('#mmVariantGo')
+                page.wait_for_selector(f'[data-install-for="{ABSENT_KEY}"] .wama-progress-fill', state='attached',
+                                       timeout=15000)
+                during = page.evaluate(JS_PICK_STATE, 'ai-model')
+                if [d.get('model_id') for d in posted] != [ABSENT_KEY] or during['value'] != held or saved:
+                    faults.append(f"pendant l'installation : {posted}, {during['value']}, {saved}")
+                else:
+                    steps.append("« Installer » ouvre la modale du model manager, la barre suit")
+                state['installed'] = True
+                state['rows'] = [{**state['rows'][0], 'terminal': True, 'ok': True, 'status': 'SUCCESS',
+                                  'progress': 100}]
+                page.wait_for_function("(k) => document.getElementById('ai-model').value === k",
+                                       arg=ABSENT_KEY, timeout=15000)
+                page.wait_for_timeout(500)
+                if [d.get('model') for d in saved][-1:] != [ABSENT_KEY]:
+                    faults.append(f"installé, le choix n'est pas enregistré : {saved}")
+                elif page.evaluate("(k) => [...document.getElementById('ai-model').options]"
+                                   ".some(o => o.value === k && o.hasAttribute('data-install'))", ABSENT_KEY):
+                    faults.append("installé, le menu le dit encore absent")
+                else:
+                    steps.append('installé : choisi, enregistré, le menu à jour')
+
+                # 2. Menu à CASES : les modèles qu'on coche.
+                state.update(installed=False, rows=[])
+                url = f"{BASE_URL.rstrip('/')}{reverse('transcriber:index')}"
+                resp = page.goto(url, wait_until='domcontentloaded', timeout=PAGE_TIMEOUT_MS)
+                wrong = _exiger_la_page(page, resp, url)
+                if wrong:
+                    return wrong
+                box = f'[data-several-for] input[data-multiselect-value="{ABSENT_KEY}"]'
+                page.wait_for_selector(box, state='attached', timeout=30000)
+                writes = []
+                page.on('request', lambda r: writes.append(r.url) if r.method == 'POST' else None)
+                has_absent = page.locator(f'input[data-multiselect-value="{ABSENT_KEY}"]')
+                folded = page.locator('details:not([open])').filter(has=has_absent)
+                if folded.count():                     # l'étape repliée du volet : on la déplie
+                    folded.first.locator('summary').first.click(timeout=10000)
+                menu = page.locator('[data-several-for]').filter(has=has_absent).locator('visible=true').first
+                menu.locator('[data-multiselect-all]').click(timeout=10000)
+                menu.locator(f'input[data-multiselect-value="{ABSENT_KEY}"]').click(timeout=10000)
+                page.wait_for_selector('.wama-confirm.show', timeout=10000)
+                page.wait_for_timeout(700)             # l'enregistrement du volet part à 250 ms
+                ticked = page.evaluate("(q) => document.querySelector(q).checked", box)
+                if ticked or [u for u in writes if 'settings' in u]:
+                    faults.append(f"case d'un modèle absent : cochée={ticked}, envois {writes[:2]}")
+                else:
+                    steps.append('menu à cases : même question, rien de coché ni envoyé')
+                page.click('.wama-confirm [data-confirm-cancel]')
+            finally:
+                browser.close()
+    finally:
+        from wama.accounts.permissions import set_account_tier
+        set_account_tier(user, previous_tier)
+        session.delete()
+        _drop_new_sessions(sessions_before)
+    if js_errors:
+        faults.append(f"erreurs JS : {js_errors[:4]}")
+    return (not faults), ' · '.join(faults or steps)
+
+
 def register_proposals_scenarios():
-    """Enregistre `model_manager.proposals_accepts.ui` et `model_manager.install_choice.ui`."""
+    """Enregistre `model_manager.proposals_accepts.ui`, `model_manager.install_choice.ui` et
+    `common.absent_model.ui`."""
     from wama.common.services.nightly_tests import register
+    register(
+        id="common.absent_model.ui", app="common", stage="ui",
+        description=("Choisir un modèle non installé (assistant, menu à cases du Transcriber) : la question "
+                     "« Installer » ou « Choisir un autre modèle », le précédent gardé, la modale du model "
+                     "manager, la barre sous le réglage, puis le modèle choisi et enregistré — routes "
+                     "servies par le scénario, rien n'est installé, zéro erreur JS"),
+        run=lambda ctx: check_absent_model_question(),
+        timeout_s=180, vram_gb=0.0,
+    )
     register(
         id="model_manager.install_choice.ui", app="model_manager", stage="ui",
         description=("« Installer » sur une proposition Ollama : ses quantifications se choisissent "

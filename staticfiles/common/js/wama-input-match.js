@@ -205,7 +205,10 @@
       // Si le modèle courant vient d'être désactivé → basculer sur le 1er compatible (visible).
       const cur = select.selectedOptions[0];
       if (cur && cur.disabled) {
-        const first = Array.from(select.options).find((o) => o.value && !o.disabled);
+        // Un modèle PRÉSENT d'abord (2026-12-26) : la bascule est automatique, un modèle à installer
+        // se choisit par un geste, qui pose la question (`wama-model-install.js`).
+        const usable = Array.from(select.options).filter((o) => o.value && !o.disabled);
+        const first = usable.find((o) => !o.dataset.install) || usable[0];
         if (first) {
           select.value = first.value;
           // La bascule SUIT un geste (une entrée fournie a exclu le modèle) : elle se marque comme

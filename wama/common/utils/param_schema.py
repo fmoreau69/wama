@@ -198,6 +198,11 @@ class Param:
                                                 # ce que les rôles de l'assistant disaient en
                                                 # épinglant des noms de modèles. Dérivé du
                                                 # catalogue (`model_selector.abilities_of`).
+    options_install_first: bool = False         # select `catalog` : aucune TÂCHE n'attend derrière ce
+                                                # réglage (l'assistant) — un modèle absent s'installe
+                                                # AVANT de servir : sa question ne propose pas de le
+                                                # garder pour le premier lancement
+                                                # (`wama-model-install.js`, 2026-12-26).
     options_cloud: bool | str = False           # select `catalog` : proposer AUSSI les modèles
                                                 # DISTANTS que les clés d'API de l'utilisateur
                                                 # ouvrent (`cloud=1` de l'endpoint). OPT-IN, comme

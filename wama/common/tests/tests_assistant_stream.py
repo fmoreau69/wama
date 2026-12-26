@@ -919,6 +919,19 @@ class DiscussionMenuTest(SimpleTestCase):
         ctx.eval("answer = {thread: 'k1', entries: [{type: 'user', content: 'q'},"
                  " {type: 'assistant', content: 'fini'}]}; timers.shift()();")
         self.assertEqual('q|fini', ctx.eval('said()'))
+        # TWO turns ran, the one followed has ended : the thread is read whole — the text of the other
+        # never lands under the question of the first (fresh review, 2026-12-26).
+        ctx.eval("var other = function (said, id) { var t = turn(said, []); t.turn = id; t.content = 'q' + id;"
+                 " return t; };"
+                 "chat.render([other('texte B', 'B')]);"
+                 "var held = chat.feed.children[1];"
+                 "answer = {thread: 'k1', entries: [other('texte B', 'B')]}; timers.shift()();")
+        self.assertTrue(ctx.eval('held === chat.feed.children[1]'), 'nothing new said : the bubble stays')
+        ctx.eval("answer = {thread: 'k1', entries: [{type: 'user', content: 'qB'},"
+                 " {type: 'assistant', content: 'fini B'}, other('texte A', 'A')]}; timers.shift()();")
+        self.assertEqual('qB|fini B|qA|texte A|...', ctx.eval('said()'))
+        ctx.eval("answer = {thread: 'k1', entries: [{type: 'user', content: 'q'},"
+                 " {type: 'assistant', content: 'fini'}]}; timers.shift()();")
         # Taken over on THIS page : the text is already on screen, only the waiting is added.
         ctx.eval("chat.followRunning(turn('Je regarde', ['a']), true);")
         self.assertEqual('q|fini|...', ctx.eval('said()'))

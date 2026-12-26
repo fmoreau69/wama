@@ -56,6 +56,9 @@
   // libellés VIDES, sans `data-language` —, réparés seulement quand la recharge arrivait. Et les
   // filtres qui lisent `data-language` (WamaModelCaps) voyaient, entre-temps, des options nues.
   //   o             : `[valeur, libellé]` OU `{value, label, disabled, title}`
+  //                   `o.install` (2026-12-26) : le modèle n'est pas INSTALLÉ — ce que le serveur en dit
+  //                   (`{key, name, size_gb, can_install}`) voyage en `data-install` ; le choisir pose
+  //                   la question (`wama-model-install.js`)
   //   attrsByValue  : `g.attributes` — ce que l'option PORTE (ex. la langue d'une voix) → `data-*`
   //   selectedValue : valeur à présélectionner (le chemin synchrone ; l'asynchrone passe `undefined`)
   function optionHtml(o, attrsByValue, selectedValue) {
@@ -69,12 +72,13 @@
     const dis = (!isPair && o.disabled) ? ' disabled' : '';
     const tit = (!isPair && o.title) ? ' title="' + esc(o.title) + '"' : '';
     const dbm = (!isPair && o.disabled && o.title) ? ' data-backend-missing="' + esc(o.title) + '"' : '';
+    const ins = (!isPair && o.install) ? ' data-install="' + esc(JSON.stringify(o.install)) + '"' : '';
     const attrs = (attrsByValue && attrsByValue[value]) || {};
     const data = Object.keys(attrs).filter(function (k) {
       return attrs[k] !== null && attrs[k] !== undefined && attrs[k] !== '';
     }).map(function (k) { return ' data-' + esc(k) + '="' + esc(String(attrs[k])) + '"'; }).join('');
     const sel = (String(value) === String(selectedValue)) ? ' selected' : '';
-    return '<option value="' + esc(value) + '"' + sel + dis + tit + dbm + data + '>' + esc(label) + '</option>';
+    return '<option value="' + esc(value) + '"' + sel + dis + tit + dbm + ins + data + '>' + esc(label) + '</option>';
   }
 
   // `data-group-key` : l'identité STABLE du groupe (`g.key`), le libellé n'étant qu'un texte
@@ -2621,6 +2625,9 @@
       // à tort.
       if (sel._wpOptionsBound) return;
       sel._wpOptionsBound = true;
+      // `options_install_first` (2026-12-26) : aucune TÂCHE n'installera ce modèle plus tard — la
+      // question d'un modèle absent (`wama-model-install.js`) ne propose pas de le garder.
+      if (p.options_install_first) sel.setAttribute('data-install-first', '1');
       // Une valeur posée après le remplissage (un geste, l'inspecteur qui pose celle d'une card et
       // émet `change`) : la phrase se re-juge. Les lecteurs du modèle n'en dépendent pas
       // (`heldMeans` calcule sur la valeur du moment), seul l'affichage suit ici.
@@ -2724,6 +2731,17 @@
         root.addEventListener('change', function (e) {
           var tg = e.target;
           if (!tg || !tg.matches || !tg.matches('[name="' + om.field + '"], [data-param="' + om.field + '"]')) return;
+          load(urlWithIntent());
+        });
+      }
+      // Un modèle vient d'être INSTALLÉ (`wama-model-install.js`) : la liste se redemande, sa
+      // sélection gardée — sans quoi elle le dirait encore « à télécharger ».
+      if (p.options_source === 'catalog') {
+        document.addEventListener('wama:model-installed', function onInstalled() {
+          if (!sel.isConnected) { document.removeEventListener('wama:model-installed', onInstalled); return; }
+          Object.keys(_optionSourceCache).forEach(function (u) {
+            if (u.indexOf(OPTION_SOURCES.catalog) === 0) delete _optionSourceCache[u];
+          });
           load(urlWithIntent());
         });
       }

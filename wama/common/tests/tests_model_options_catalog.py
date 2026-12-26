@@ -14,8 +14,14 @@ qu'elle produit. Trois familles, et chacune est née d'un défaut MESURÉ ce jou
 ⚠ Les cas sont SEMÉS : un TestCase mesure la base de TEST (0 modèle). L'état réel du parc se
 lit par `check_app_conformity` et par l'endpoint, jamais ici.
 """
+import importlib.util
+import json
+from pathlib import Path
+from unittest import skipUnless
+
+from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.test import Client, TestCase
+from django.test import Client, SimpleTestCase, TestCase
 
 from wama.common.utils.auto_model import catalog_domain
 from wama.common.utils.param_schema import schema_for_app
@@ -23,6 +29,8 @@ from wama.model_manager.models import AIModel
 from wama.model_manager.services import get_registry_models
 
 URL = '/model-manager/api/models/options/'
+HAS_V8 = importlib.util.find_spec('py_mini_racer') is not None
+COMMON_JS = Path(settings.BASE_DIR) / 'wama' / 'common' / 'static' / 'common' / 'js'
 
 #: Les selects de catalogue qui affichent encore la note de donnée de leur champ — liste qui ne
 #: peut que BAISSER. Seules des JUMELLES (2026-12-15) : leur `params.py` recopie l'aide du schéma
@@ -724,3 +732,349 @@ class SoleMeansOptionsTest(TestCase):
     def test_a_second_model_brings_the_choice_back(self):
         _modele('enhancer:RealESRGANx4', 'Real-ESRGAN x4', model_type='upscaling', task='upscale')
         self.assertNotIn('sole', self._answer())
+
+
+class AbsentModelOfferTest(TestCase):
+    """A model that is not installed stays CHOOSABLE, and its option carries what the page needs to ask
+    « Installer » or « Choisir un autre modèle » (Fabien, 2026-12-26) : its full key — even when the
+    menu holds bare ids —, its known size, and whether THIS account may install. Never read in a label."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from wama.common.utils.model_locations import models_root
+        folder = str(models_root() / 'upscaling' / 'probe')
+        _modele('enhancer:here', 'Here', model_type='upscaling', task='upscale')
+        for key, size, extra in (('enhancer:absent', 12.24, {'install_dir': folder}),
+                                 ('enhancer:unsized', 0.0, {'install_dir': folder}),
+                                 ('enhancer:nowhere', 3.0, {})):
+            row = _modele(key, key.split(':')[1].title(), model_type='upscaling', task='upscale',
+                          downloaded=False)
+            row.disk_gb, row.extra_info, row.platform_ref = size, extra, 'huggingface:org/probe'
+            row.save()
+        cls.user = get_user_model().objects.create_user('absent_offer', password='x')
+        cls.admin = get_user_model().objects.create_superuser('absent_offer_admin', password='x')
+
+    def _options(self, user, **query):
+        client = Client()
+        client.force_login(user)
+        groups = client.get(URL, query or {'task': 'upscale'}).json()['groups']
+        return {(o[0] if isinstance(o, list) else o['value']): o for g in groups for o in g['options']}
+
+    def test_an_absent_model_the_route_installs_carries_its_offer_and_stays_choosable(self):
+        option = self._options(self.admin)['enhancer:absent']
+        self.assertNotIn('disabled', option)
+        self.assertEqual({'key': 'enhancer:absent', 'name': 'Absent', 'size_gb': 12.2, 'can_install': True},
+                         option['install'])
+
+    def test_an_unknown_size_is_not_invented(self):
+        self.assertIsNone(self._options(self.admin)['enhancer:unsized']['install']['size_gb'])
+
+    def test_installed_or_without_a_declared_place_there_is_nothing_to_offer(self):
+        options = self._options(self.admin)
+        for key in ('enhancer:here', 'enhancer:nowhere'):
+            self.assertIsInstance(options[key], list, key)
+
+    def test_a_removed_ollama_model_says_it_comes_back_by_its_proposal(self):
+        row = _modele('ollama:gone', 'Gone', model_type='upscaling', task='upscale', downloaded=False)
+        row.source = 'ollama'
+        row.platform_ref = 'ollama:gone'
+        row.save()
+        self.assertTrue(self._options(self.admin)['ollama:gone']['install']['by_proposal'])
+        self.assertNotIn('by_proposal', self._options(self.admin)['enhancer:absent']['install'])
+
+    def test_a_menu_of_bare_ids_offers_the_full_key(self):
+        option = self._options(self.admin, source='enhancer', task='upscale')['absent']
+        self.assertEqual('enhancer:absent', option['install']['key'])
+
+    def test_the_right_to_install_is_the_one_of_the_registry(self):
+        from wama.accounts.permissions import can_manage_registries
+        for user in (self.user, self.admin):
+            self.assertEqual(can_manage_registries(user),
+                             self._options(user)['enhancer:absent']['install']['can_install'])
+        self.assertFalse(can_manage_registries(self.user), 'the two accounts must differ')
+
+    def test_the_model_menus_of_the_assistant_install_first(self):
+        """No task waits behind them: each catalogue menu says so, a menu added tomorrow included."""
+        from wama.assistant.params import PARAMS_JSON
+        menus = [p for p in PARAMS_JSON if p.get('options_source') == 'catalog']
+        self.assertGreaterEqual(len(menus), 3)
+        self.assertEqual([], [p['name'] for p in menus if not p.get('options_install_first')])
+
+    def test_an_app_menu_keeps_the_task_that_waits(self):
+        # Counter-check: behind a card, the task installs and waits (`model_readiness`).
+        from wama.common.app_registry import APP_CATALOG
+        self.assertEqual([], [f'{app}.{p.get("name")}' for app in APP_CATALOG for p in _schemas(app)
+                              if p.get('options_install_first')])
+
+
+#: The page around the brick: a `window` that keeps its listeners, one model select, the common dialog
+#: answering what the test decides, the routes answered by hand.
+FAKE_PAGE = r"""
+var heard = {}, toasts = [], asked = [], answer = {ok: false}, sent = [], fired = [], polled = null;
+var window = {addEventListener: function (t, f) { (heard[t] = heard[t] || []).push(f); },
+              alert: function (m) { toasts.push(m); }, confirm: function () { return false; }};
+var document = {querySelectorAll: function () { return []; }, querySelector: function () { return null; },
+                getElementById: function (id) { return id === 'm' ? select : null; },
+                dispatchEvent: function (e) { fired.push(e.type + ':' + e.detail.key); }};
+function Event(type) { this.type = type; }
+function CustomEvent(type, o) { this.type = type; this.detail = (o || {}).detail; }
+function setTimeout(f) {}
+function option(value, install) {
+  return {value: value, getAttribute: function (n) { return n === 'data-install' ? (install || null) : null; }};
+}
+var OFFER = {key: 'app:absent', name: 'Absent', size_gb: 12.2, can_install: true};
+function build(offer, first) {
+  select.options = [option('auto'), option('here'), option('absent', JSON.stringify(offer))];
+  select.first = !!first; select.value = 'here'; select.reached = []; select.isConnected = true;
+}
+var select = {tagName: 'SELECT', id: 'm', getAttribute: function () { return null; }, focus: function () {},
+              hasAttribute: function (n) { return n === 'data-install-first' && select.first; },
+              closest: function () { return null; },
+              insertAdjacentHTML: function () { select.nextElementSibling = {dataset: {}, remove: function () {
+                select.nextElementSibling = null; }}; },
+              dispatchEvent: function (e) { travel(e); }};
+// The capture on `window` first, then the page — unless the brick stopped the event.
+function travel(e) {
+  var stopped = false;
+  e.target = select;
+  e.stopImmediatePropagation = function () { stopped = true; };
+  (heard[e.type] || []).forEach(function (f) { if (!stopped) f(e); });
+  if (!stopped) select.reached.push(e.type + '=' + select.value);
+}
+function choose(value) {
+  travel({type: 'pointerdown', isTrusted: true});
+  select.reached = [];
+  select.value = value;
+  travel({type: 'input', isTrusted: true});
+  travel({type: 'change', isTrusted: true});
+}
+function inspect(value) { select.value = value; travel({type: 'change'}); }      // another card shown
+function fill() { travel({type: 'wama:options-filled'}); travel({type: 'change'}); }   // a list arrives
+var routes = {};
+function fetch(url, o) {
+  if (o && o.method === 'POST') sent.push(JSON.parse(o.body));
+  var name = url.split('?')[0].split('/').slice(-2)[0];
+  return Promise.resolve({status: 200, json: function () { return Promise.resolve(routes[name] || {}); }});
+}
+window.WamaApp = {
+  escapeHtml: String, csrfToken: function () { return ''; }, progressBlockHtml: function () { return ''; },
+  toast: function (m) { toasts.push(m); }, paintProgress: function () {},
+  ask: function (o) { asked.push(o); return Promise.resolve(answer); },
+  Poller: function (cfg) { polled = cfg; this.start = function () {}; this.stop = function () { polled.stopped = true; }; }};
+"""
+
+
+@skipUnless(HAS_V8, 'py_mini_racer absent de ce venv')
+class AbsentModelQuestionTest(SimpleTestCase):
+    """The question itself (`wama-model-install.js`), run in V8. What matters most cannot be seen in use :
+    the page must never hear of a model that is not there — hearing it is saving it."""
+
+    def setUp(self):
+        from py_mini_racer import MiniRacer
+        self.v8 = MiniRacer()
+        self.v8.eval(FAKE_PAGE + (COMMON_JS / 'wama-model-install.js').read_text(encoding='utf-8'))
+        self.v8.eval('build(OFFER);')
+
+    def _js(self, expression):
+        return json.loads(self.v8.eval(f'JSON.stringify({expression})'))
+
+    def _turns(self):
+        for _ in range(12):          # each promise settles between two evals
+            self.v8.eval('0')
+
+    def test_a_present_model_reaches_the_page_untouched(self):
+        self.v8.eval("choose('auto')")
+        self.assertEqual(['input=auto', 'change=auto'], self._js('select.reached'))
+        self.assertEqual([], self._js('asked'))
+
+    def test_an_absent_model_never_reaches_the_page_and_the_question_is_asked(self):
+        self.v8.eval("choose('absent')")
+        self.assertEqual([], self._js('select.reached'))
+        self.assertEqual('here', self.v8.eval('select.value'), 'the previous model stays chosen')
+        question = self._js('asked')[0]
+        self.assertEqual(('Installer', 'Choisir un autre modèle'), (question['okLabel'], question['cancelLabel']))
+        self.assertIn('« Absent » n\'est pas installé (12,2 Go à télécharger)', question['text'])
+        self._turns()
+        self.assertEqual([], self._js('sent'), 'refusing the question installs nothing')
+        # The next pick is a pick like any other: nothing stays swallowed.
+        self.v8.eval("choose('auto')")
+        self.assertEqual(['input=auto', 'change=auto'], self._js('select.reached'))
+
+    def test_the_same_pick_twice_in_a_row_asks_once(self):
+        """Two letters typed in a menu pick the model twice: two dialogs piled up (browser, 2026-12-26)."""
+        self.v8.eval("choose('absent'); choose('absent');")
+        self.assertEqual((1, 'here'), (len(self._js('asked')), self.v8.eval('select.value')))
+        self._turns()
+        self.v8.eval("choose('absent')")
+        self.assertEqual(2, len(self._js('asked')), 'answered, the next pick asks again')
+
+    def test_a_value_set_by_code_asks_nothing(self):
+        """An inspected card that holds an absent model is shown, not questioned."""
+        self.v8.eval("select.value = 'absent'; travel({type: 'input'}); travel({type: 'change'});")
+        self.assertEqual(['input=absent', 'change=absent'], self._js('select.reached'))
+        self.assertEqual([], self._js('asked'))
+
+    def test_an_account_that_may_not_install_keeps_it_for_the_task_or_takes_another(self):
+        question = lambda first: self._js(  # noqa: E731
+            f"window.WamaModelInstall.question({{name: 'X', can_install: false}}, {json.dumps(first)})")
+        self.assertEqual('keep', question(False)['kind'])
+        self.assertIn('la tâche attendra', question(False)['text'])
+        self.assertEqual('refuse', question(True)['kind'])
+        self.v8.eval("build(Object.assign({}, OFFER, {can_install: false}), true); choose('absent');")
+        self.assertEqual(([], 'here'), (self._js('asked'), self.v8.eval('select.value')))
+        self.assertIn('développeur', self._js('toasts')[-1])
+        # An Ollama model that was removed comes back by its proposal only: no « Installer » that would fail.
+        gone = self._js("window.WamaModelInstall.question({name: 'X', can_install: true, by_proposal: true}, false)")
+        self.assertEqual('refuse', gone['kind'])
+        self.assertIn("demandez à l'assistant", gone['text'])
+        self.v8.eval("answer = {ok: true}; build(Object.assign({}, OFFER, {can_install: false})); choose('absent');")
+        self._turns()
+        self.assertEqual('absent', self.v8.eval('select.value'))
+        self.assertIn('change=absent', self._js('select.reached'))
+        self.assertEqual([], self._js('sent'))
+
+    def test_another_card_shown_before_the_install_even_starts_keeps_its_own_model(self):
+        """Fresh review, 2026-12-26 : the mark was taken once the dialog had closed. A card inspected while
+        the sizes were being read received — and SAVED — the model chosen for the previous one."""
+        self._install(meanwhile="inspect('auto');")
+        self.assertEqual(1, len(self._js('sent')))
+        self._end(ok=True)
+        self.assertEqual(('auto', []), (self.v8.eval('select.value'), self._js('select.reached')))
+
+    def test_a_value_set_without_a_change_event_is_not_overwritten(self):
+        """Second fresh review, 2026-12-26 : `WamaParams.apply` writes a value and says nothing (the ⚙ of
+        the assistant saved during the install) ; the end of the install put the first model back."""
+        self._install()
+        self.v8.eval("select.reached = []; select.value = 'auto';")
+        self._end(ok=True)
+        self.assertEqual(('auto', []), (self.v8.eval('select.value'), self._js('select.reached')))
+        self.assertIn('vous pouvez le choisir', self._js('toasts')[-1])
+
+    def test_a_model_the_list_no_longer_offers_is_said_not_set(self):
+        for gone in ("select.options.splice(select.options.findIndex(function (o) {"
+                     " return o.value === 'absent'; }), 1);",
+                     "select.options.find(function (o) { return o.value === 'absent'; }).disabled = true;"):
+            with self.subTest(gone=gone):
+                self.setUp()
+                self._install()
+                self.v8.eval('select.reached = [];' + gone)
+                self._end(ok=True)
+                self.assertEqual(('here', []), (self.v8.eval('select.value'), self._js('select.reached')))
+                self.assertIn('vous pouvez le choisir', self._js('toasts')[-1])
+
+    def test_the_same_model_picked_again_while_it_installs_is_set_once_and_quietly(self):
+        self._install()
+        self._install()
+        self._end(ok=True)
+        self.assertEqual('absent', self.v8.eval('select.value'))
+        self.assertFalse([t for t in self._js('toasts') if 'vous pouvez le choisir' in t])
+
+    def test_another_absent_model_picked_during_the_question_is_said(self):
+        self.v8.eval("select.options.push(option('other', JSON.stringify("
+                     "{key: 'app:other', name: 'Other', can_install: true})));")
+        self._install(meanwhile="choose('other');")
+        self.assertIn('« Other » : terminez', ' '.join(self._js('toasts')))
+
+    def test_a_list_that_arrives_meanwhile_does_not_lose_the_pick(self):
+        self._install()
+        self.v8.eval('fill();')
+        self._turns()
+        self._end(ok=True)
+        self.assertEqual('absent', self.v8.eval('select.value'))
+
+    def test_the_last_pick_wins_over_one_still_installing(self):
+        self._install()
+        self.v8.eval("select.options.push(option('other', JSON.stringify("
+                     "{key: 'app:other', name: 'Other', can_install: true}))); choose('other');")
+        self._turns()
+        self._end(ok=True)
+        self.assertEqual('here', self.v8.eval('select.value'), 'an earlier pick is announced, not applied')
+        self._end(ok=True, model_key='app:other', label='Other')
+        self.assertEqual('other', self.v8.eval('select.value'))
+
+    def test_a_ticked_absent_model_is_unticked_until_it_is_there(self):
+        """The menus of several models: a checkbox is the choice, and choices ADD UP."""
+        self.v8.eval("""
+            var ticks = [], tick = {tagName: 'INPUT', checked: false,
+              getAttribute: function (n) { return {'data-several-kind': 'model', 'data-multiselect-value': 'absent'}[n] || null; },
+              closest: function () { return {getAttribute: function () { return 'm'; }}; },
+              dispatchEvent: function (e) { ticks.push(e.type + '=' + tick.checked); }};
+            document.querySelector = function () { return {querySelectorAll: function () { return [tick]; },
+              insertAdjacentHTML: function () {}, nextElementSibling: null}; };
+            function onTick(type) {
+              var stopped = false;
+              (heard[type] || []).forEach(function (f) { if (!stopped) f({type: type, target: tick, isTrusted: true,
+                stopImmediatePropagation: function () { stopped = true; }}); });
+              return stopped;
+            }""")
+        self._install(gesture="tick.checked = true; var held = [onTick('input'), onTick('change')];")
+        self.assertEqual(([True, True], False), (self._js('held'), self.v8.eval('tick.checked')))
+        self.v8.eval("travel({type: 'change', isTrusted: true});")      # another model ticked meanwhile
+        self._end(ok=True)
+        self.assertEqual((True, ['change=true']), (self.v8.eval('tick.checked'), self._js('ticks')))
+
+    def _install(self, closes=True, meanwhile='', gesture="choose('absent');"):
+        """« Installer » answered, the common dialog accepted (its own markup is the browser's gesture)."""
+        self.v8.eval(f'var close = null, closes = {json.dumps(closes)};' + """
+            answer = {ok: true};
+            routes = {options: {success: true, options: []}, install: {success: true, started: true},
+                      progress: {now: 't0', installs: []}};
+            document.createElement = function () {
+              var on = {}, node = {remove: function () {}, addEventListener: function (t, f) { on[t] = f; },
+                querySelector: function (s) { return s === '#mmVariantGo'
+                  ? {addEventListener: function (t, f) { node.go = f; }} : null; }, on: on};
+              return node; };
+            document.body = {appendChild: function () {}};
+            window.bootstrap = {Modal: function (el) {
+              this.show = function () { el.go(); }; this.hide = function () {
+                close = el.on['hidden.bs.modal']; if (closes) close(); }; }};
+            var ask = window.WamaApp.ask;
+            window.WamaApp.ask = function (o) { return ask(o).then(function (a) {
+              window.WamaApp.ask = ask; Promise.resolve().then(function () { MEANWHILE }); return a; }); };
+            GESTURE""".replace('MEANWHILE', meanwhile).replace('GESTURE', gesture))
+        self._turns()
+
+    def _end(self, **row):
+        row = {'model_key': 'app:absent', 'label': 'Absent', 'terminal': True, **row}
+        self.v8.eval(f"select.reached = []; polled.onData('installs', {{now: 't1', installs: [{json.dumps(row)}]}});")
+
+    def test_installed_the_model_is_chosen_as_the_user_would_have(self):
+        self._install()
+        self.assertEqual('app:absent', self._js('sent')[0]['model_id'])
+        self.assertEqual('here', self.v8.eval('select.value'), 'the previous model serves meanwhile')
+        self._end(ok=True)
+        self.assertEqual('absent', self.v8.eval('select.value'))
+        self.assertEqual(['change=absent', 'wama:user-edit=absent'], self._js('select.reached'))
+        self.assertEqual(['wama:model-installed:app:absent'], self._js('fired'))
+        self.assertTrue(self.v8.eval('polled.stopped === true'))
+
+    def test_a_failed_install_leaves_the_previous_model_and_says_why(self):
+        self._install()
+        self._end(ok=False, error='disque plein')
+        self.assertEqual(('here', [], []), (self.v8.eval('select.value'), self._js('select.reached'),
+                                            self._js('fired')))
+        self.assertIn('disque plein', self._js('toasts')[-1])
+
+    def test_a_setting_that_moved_meanwhile_is_not_overwritten(self):
+        """Another card inspected while the model downloads: its model is not changed behind its back."""
+        self._install()
+        self.v8.eval("select.value = 'auto'; travel({type: 'change'});")
+        self._end(ok=True)
+        self.assertEqual(('auto', []), (self.v8.eval('select.value'), self._js('select.reached')))
+        self.assertIn('vous pouvez le choisir', self._js('toasts')[-1])
+
+    def test_an_end_read_before_the_dialog_closes_is_not_lost(self):
+        """An install refused at once ends before the page waits for it: read again, not waited forever."""
+        self._install(closes=False)
+        self._end(ok=True)
+        self.assertEqual('here', self.v8.eval('select.value'), 'the dialog is still closing')
+        self.v8.eval('close();')
+        self._turns()
+        self.assertEqual('absent', self.v8.eval('select.value'))
+
+    def test_the_option_carries_the_offer_as_the_brick_reads_it(self):
+        """The two bricks meet on `data-install`: what `optionHtml` writes, `intercept` parses."""
+        source = (COMMON_JS / 'wama-params.js').read_text(encoding='utf-8')
+        self.assertIn("' data-install=\"' + esc(JSON.stringify(o.install)) + '\"'", source)
+        self.assertIn("addEventListener('wama:model-installed'", source)
+        self.assertIn("setAttribute('data-install-first', '1')", source)

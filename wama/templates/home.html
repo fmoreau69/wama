@@ -91,17 +91,24 @@ chaque surface qui rend un schéma la charge. L'assistant en rend un depuis le 2
         const valeurs = JSON.parse(document.getElementById('ai-chat-values').textContent);
         window.WamaParams.render(settingsBox, schema, { context: 'panel', values: valeurs, groups: groups });
         // Enregistré depuis la modale : le volet se recale sur la valeur durable.
-        document.addEventListener('wama:assistant-settings', function () {
+        function reloadSettings() {
           fetch("{% url 'ai_chat_settings' %}", { headers: { 'Accept': 'application/json' } })
             .then(function (r) { return r.json(); })
             .then(function (d) { window.WamaParams.apply(settingsBox, d.values || {}); })
             .catch(function () {});
-        });
-        settingsBox.addEventListener('change', function () {
+        }
+        document.addEventListener('wama:assistant-settings', reloadSettings);
+        // Au GESTE seulement (2026-12-26), comme les volets des apps : le remplissage des menus émet
+        // aussi un `change`, et la page enregistrait au chargement des valeurs pas encore posées.
+        settingsBox.addEventListener('change', function (e) {
+          if (!window.WamaParams.isGesture(e)) return;
           fetch("{% url 'ai_chat_settings' %}", {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
             body: JSON.stringify(lireReglages()),
+          }).then(function (r) { return r.ok ? null : r.json(); }).then(function (d) {
+            // Refusé : on le DIT, et le volet remontre ce que le compte tient.
+            if (d && d.error) { WamaApp.toast(d.error, 'warning'); reloadSettings(); }
           }).catch(function () { /* le tour suivant relira le dernier réglage enregistré */ });
         });
       }

@@ -2826,15 +2826,18 @@ def get_install_options(user, model_key: str) -> dict:
         the size is unknown.
     """
     from wama.model_manager.models import AIModel
-    from wama.model_manager.services.model_installer import (
-        disk_space_guard, install_weight_gb, replaced_model)
+    from wama.model_manager.services.model_installer import pull_estimate
     from wama.model_manager.services.prospector import install_options
 
     refusal = _registry_management_refusal(user)
     if refusal:
         return refusal
-    cand = AIModel.objects.filter(model_key=(model_key or '').strip(), is_proposed=True).first()
-    if cand is None:
+    cand = AIModel.objects.filter(model_key=(model_key or '').strip()).first()
+    if cand is not None and cand.is_installable:
+        # Une ligne du CATALOGUE absente (2026-12-26) : poids déclarés, rien à choisir — sa taille.
+        return {'choice': False, 'recommended': None, 'options': [],
+                **_with_pulls(_models_disk(), pull_estimate(cand))}
+    if cand is None or not cand.is_proposed:
         from wama.model_manager.services.model_installer import similar_model_keys
         near = similar_model_keys(model_key)
         return {'error': f"Aucune proposition « {model_key} » (les clés se lisent par "
@@ -2852,25 +2855,19 @@ def get_install_options(user, model_key: str) -> dict:
     if not res.get('refusal') and (cand.source == 'ollama' or not found['options']):
         # Sans variante nommée (une proposition Ollama a un défaut : la sienne), ce que
         # l'installation tirera : le poids et le verdict de LA garde d'espace,
-        # par le chemin même de `request_install` (`install_weight_gb`, remplacement compris —
-        # `replaced_model`). Le 2026-12-05 (qwen4, Ollama), la réponse ne portait que l'espace
-        # libre — l'assistant a INVENTÉ « ~20 Go » pour 34,4 Go que la garde aurait refusés.
-        try:
-            weight = install_weight_gb(cand)
-            replaces, reclaim_gb = replaced_model(cand)
-        except Exception:
-            logger.debug('[tool_api] poids de %s illisible', cand.model_key, exc_info=True)
-            weight, replaces, reclaim_gb = None, None, 0.0
-        if weight is not None:
-            disk = found.get('disk') or {}
-            guard = disk_space_guard(cand.name, reclaim_gb=reclaim_gb, needed_gb=weight)
-            found['pulls'] = {
-                'ref': cand.name, 'disk_gb': round(float(weight), 1),
-                'reclaim_gb': round(float(reclaim_gb or 0), 1),
-                'left_gb': (round(float(disk['free_gb']) + float(reclaim_gb or 0) - float(weight), 1)
-                            if disk else None),
-                'passes': guard is None, **({'refusal': guard.get('error')} if guard else {})}
+        # par le chemin même de `request_install` (`pull_estimate`).
+        found = _with_pulls(found, pull_estimate(cand))
     return found
+
+
+def _with_pulls(found: dict, pulls) -> dict:
+    """`found` et ce que l'installation tirera (`model_installer.pull_estimate`), l'espace restant
+    après elle compris (`left_gb`) ; `found` tel quel quand le poids est inconnu."""
+    if not pulls:
+        return found
+    disk = found.get('disk') or {}
+    left = (round(float(disk['free_gb']) + pulls['reclaim_gb'] - pulls['disk_gb'], 1) if disk else None)
+    return {**found, 'pulls': {**pulls, 'left_gb': left}}
 
 
 def _models_disk() -> dict:

@@ -312,6 +312,19 @@ MECHANISMS = (
               'wama/common/utils/model_readiness.py', 'docs/construction/suivi/PROJECT_STATUS.md',
               annexes=('wama/common/tests/tests_model_readiness.py',),
               depends_on=('model_installer',)),
+    Mechanism('model_install_question', "Choisir un modèle non installé : l'installer ou en prendre un autre",
+              "DEPUIS LE 2026-12-26 (décision de Fabien) : dans TOUT menu de modèles du catalogue, une "
+              "option absente reste choisissable ; la choisir n'enregistre rien et pose la question — "
+              "« Installer » (LA modale du model manager : variantes, taille, garde d'espace, suivi) ou "
+              "« Choisir un autre modèle ». Le modèle d'avant reste pendant l'installation et si elle "
+              "échoue. L'option porte ce que le serveur en sait (`data-install`, "
+              "`model_selector.install_offer`), jamais lu dans un libellé ; seul un GESTE la pose, une "
+              "card inspectée ne demande rien. Un menu de plus y entre sans une ligne ; "
+              "`Param.options_install_first` dit qu'aucune tâche n'attend derrière le réglage",
+              'wama/common/static/common/js/wama-model-install.js',
+              'wama/model_manager/PROSPECTION_PIPELINE.md',
+              annexes=('wama/common/tests/tests_model_options_catalog.py',),
+              depends_on=('model_installer', 'model_readiness')),
     Mechanism('file_cache', 'Cache par empreinte de fichier',
               "Garde une valeur calculée depuis un fichier (lecture AST, rendu markdown, compte "
               "de lignes) tant que son empreinte — date de modification, taille — n'a pas "

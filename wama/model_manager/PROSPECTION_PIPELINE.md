@@ -3300,6 +3300,39 @@ complètement faite, proprement et alignée sur la route. »*
   imager (modèle tiré, image et vidéo), studio `image_to_3d` et cam_analyzer (re-livraison
   Celery) ; `install_and_wait` pour une commande (le banc). L'ancienne annonce reste pour une ligne
   sans emplacement d'installation (levier de chargement de `hf_weights`).
+- **Le geste au moment du CHOIX** (Fabien, 2026-12-26 : *« laisser l'utilisateur pouvoir sélectionner des
+  modèles tirés non installés et proposer explicitement l'installation du modèle ou demande de
+  sélectionner un autre modèle »*) — mécanisme `model_install_question`,
+  `common/js/wama-model-install.js`, monté sur toute page. Une option absente que la route sait
+  installer porte `install` (clé entière, nom, taille connue, droit du compte —
+  `model_selector.install_offer`, posé par `api_model_options`) ; la choisir remet la valeur d'avant
+  AVANT que la page ne l'entende (rien ne s'enregistre), puis demande : « Installer » ouvre LA modale
+  du model manager (sortie de sa page, qui la consomme), « Choisir un autre modèle » ne fait rien.
+  L'installation suit sous le réglage ; à la fin, le modèle est choisi si le réglage n'a pas bougé
+  DEPUIS LE GESTE (une autre card inspectée, un choix plus récent, une valeur posée par une autre
+  surface) et si la liste le propose encore ; sinon un message le dit. Menus simples et menus à cases, toutes apps, aucune ligne par app.
+  - Une ligne du catalogue a ses poids DÉCLARÉS : la modale n'y propose pas de variantes, elle dit la
+    taille (`model_installer.pull_estimate`, la même pour l'outil `get_install_options`) et la garde
+    d'espace. Les variantes restent celles d'une proposition de la prospection.
+  - Un compte sans droit d'installer : devant une card, il peut le garder (la tâche l'installe au
+    lancement et attend, ci-dessus) ou en prendre un autre ; dans les réglages de l'assistant, où rien
+    n'attend (`Param.options_install_first`), il en prend un autre.
+  - Un modèle Ollama RETIRÉ ne revient que par sa proposition (`returns_by_proposal`) : le menu le dit,
+    sans « Installer » qui échouerait. Mesuré le jour même : dix modèles locaux absents au catalogue,
+    neuf que la route installe, un qui revient par sa proposition.
+  - La bascule AUTOMATIQUE d'un menu (une entrée a exclu le modèle courant, `wama-input-match.js`)
+    prend d'abord un modèle présent ; s'il ne reste qu'un absent, elle le pose sans question — la
+    tâche l'installe et attend.
+  - Une option sans emplacement d'installation garde l'ancien « (à télécharger) », sans question.
+  - ⚠ Limite : recharger la page pendant l'installation perd le choix en attente (pas
+    l'installation : la cloche dit sa fin) — il se refait d'un clic.
+  - ⚠ Hors de ce chemin (relecture à neuf du 2026-12-26) : un domaine dont le SEUL modèle est absent se
+    dit en une phrase (`sole_means`), sans menu donc sans question — la tâche l'installe et attend ;
+    les modèles d'un profil du cam_analyzer et ceux des réglages d'utilisateur de l'anonymizer, dont
+    les menus sont écrits à la main ; une installation dont le journal n'a pas pu s'ouvrir laisse la
+    page interroger le suivi sans fin.
+  - Gardes : `tests_model_options_catalog` (`AbsentModelOfferTest`, `AbsentModelQuestionTest`),
+    `tests_install_recommendation`, `tests_voice_choice` ; geste navigateur `common.absent_model.ui`.
 - **Les 5 dérives relevées par `tests_install_route`, portées** (budget à 0) :
   - TripoSR : `TRIPOSR_FILES` (empreinte de `model.ckpt` publiée par le Hub, celle de
     `config.yaml` — hors LFS — mesurée sur ce commit dans un dossier jetable) ;

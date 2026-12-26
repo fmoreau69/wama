@@ -548,7 +548,7 @@
     if (!this.cfg.threadUrl) return;
     var self = this, key = this.threadKey || '', fails = 0;
     var watch = this.running = {};
-    var told = 0, partial = null;
+    var told = 0, partial = null, saidLast = null, turn = (running || {}).turn;
     // Ce que le tour a DÉJÀ montré sur la page quittée (`said`, `steps` — le serveur le retient) :
     // redit au-dessus de l'attente, complété à chaque passage, remplacé par le fil à la fin.
     function showShown(state) {
@@ -558,7 +558,8 @@
         self.feed.insertBefore(self.toolSteps(steps), partial || self.waitingEl || null);
         told += steps.length;
       }
-      if (!state.said) return;
+      if (!state.said || state.said === saidLast) return;   // rien de neuf : la bulle reste (sélection)
+      saidLast = state.said;
       var bubble = self.bubble(state.said, 'assistant');
       if (partial) self.feed.replaceChild(bubble, partial);
       else self.feed.insertBefore(bubble, self.waitingEl || null);
@@ -580,7 +581,9 @@
           fails = 0;
           var still = (d.entries || []).filter(function (e) { return e.type === 'running'; })[0];
           // Ce que le tour FAIT se relit à chaque passage (« depuis 4 min — Avis 3/5 reçu »).
-          if (still) {
+          // Un AUTRE tour que celui qu'on suivait (deux couraient, l'un a fini) : le fil se relit en
+          // entier, sa question comprise — jamais son texte sous la question du premier.
+          if (still && (!turn || !still.turn || still.turn === turn)) {
             showShown(still);
             self.showProgress(still.doing);
             setTimeout(again, RUNNING_POLL_MS);

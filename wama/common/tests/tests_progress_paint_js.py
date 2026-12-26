@@ -73,12 +73,16 @@ class PaintProgressTest(SimpleTestCase):
         self.assertIn('wama-progress-name', self._js("window.WamaApp.progressBlockHtml()"))
 
     def test_its_two_readers_paint_through_it(self):
-        """Counter-proof against a copy: the chat and the model manager card call the brick, and
-        neither writes the bar again."""
+        """Counter-proof against a copy: the chat and the installation of a model call the brick, and
+        neither writes the bar again (the installation left the model manager page on 2026-12-26 for
+        `wama-model-install.js`, which that page and every model menu use)."""
         chat = (SERVED / 'wama-assistant-chat.js').read_text(encoding='utf-8')
+        install = (SERVED / 'wama-model-install.js').read_text(encoding='utf-8')
         page = (Path(settings.BASE_DIR) / 'wama' / 'model_manager' / 'templates' / 'model_manager'
                 / 'index.html').read_text(encoding='utf-8')
-        for text in (chat, page):
-            self.assertIn('WamaApp.paintProgress(', text)
-            self.assertIn('WamaApp.progressBlockHtml(', text)
+        self.assertIn('WamaModelInstall.', page)
+        for text in (chat, install):
+            self.assertIn('.paintProgress(', text)
+            self.assertIn('.progressBlockHtml(', text)
+            self.assertNotIn('progress-bar', text)
         self.assertNotIn("fill.style.width = pct + '%'", chat)

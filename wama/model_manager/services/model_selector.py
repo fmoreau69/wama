@@ -1736,6 +1736,26 @@ def select_model_id(source: Optional[str] = None, requires=None,
     return chosen.model_id if source else chosen.model_key
 
 
+def install_offer(row) -> Optional[dict]:
+    """`{key, name, size_gb}` d'un modèle ABSENT que la route sait installer (`is_installable`, la
+    règle de `request_install`), None sinon. Un modèle Ollama RETIRÉ ne revient que par sa proposition
+    (`returns_by_proposal`) : `by_proposal`, le menu le dit au lieu de laisser un choix que le tour ou
+    la tâche refuserait. `size_gb` : la taille RELEVÉE, None tant qu'elle ne l'est
+    pas — une liste n'interroge pas le réseau, la modale d'installation la mesure
+    (`model_installer.pull_estimate`)."""
+    if row.is_downloaded or row.is_proposed:
+        return None
+    from .model_installer import returns_by_proposal
+    by_proposal = returns_by_proposal(row)
+    if not by_proposal and not row.is_installable:
+        return None
+    from wama.common.utils.model_readiness import SIZE_MENTION_THRESHOLD_GB
+    size = float(row.disk_gb or 0)
+    return {'key': row.model_key, 'name': row.name,
+            'size_gb': round(size, 1) if size >= SIZE_MENTION_THRESHOLD_GB else None,
+            **({'by_proposal': True} if by_proposal else {})}
+
+
 def get_registry_models(source: Optional[str] = None, allowed_ids=None,
                         downloaded_only: bool = False,
                         requires=None, modality: Optional[str] = None,
@@ -1893,6 +1913,9 @@ def get_registry_models(source: Optional[str] = None, allowed_ids=None,
             'vram': f"{int(m.vram_gb)}GB" if m.vram_gb else '',
             'capabilities': m.capabilities or {},
             'downloaded': m.is_downloaded,
+            # Absent, et la ROUTE sait l'installer (2026-12-26) : sa clé ENTIÈRE et sa taille connue —
+            # le select pose la question au moment du choix (`install_offer`). None sinon.
+            'install': (install_offer(m) if m.execution != EXECUTION_CLOUD else None),
             'backend_missing': sans_backend,
             # (libellé court, raison) d'un défaut MESURÉ et validé, None sinon : grisé comme le
             # sans-backend, avec SA raison (`model_quality.declared_defect`, 2026-10-28).

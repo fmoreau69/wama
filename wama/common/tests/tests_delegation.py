@@ -1121,7 +1121,13 @@ class CouncilUnderTrialTest(TestCase):
             result, _, _ = assistant_engine._delegate_wave(
                 user, {'task': 'Q', 'agents': ['a', 'b'], 'decide': 'synthesis'}, provider='ilaas',
                 llm_model='g', depth=0, deadline=None, budget=6)
-        self.assertEqual((False, 1), (arbiter.called, sum('report' in r for r in result['reports'])))
+            self.assertEqual((False, 1), (arbiter.called, sum('report' in r for r in result['reports'])))
+            self.assertIn("pas un concile", result['decision']['error'])
+            # … and three ASKED of which the budget of the turn kept one (places taken by a first wave).
+            result, _, _ = assistant_engine._delegate_wave(
+                user, {'task': 'Q', 'agents': ['a', 'b', 'c'], 'decide': 'synthesis'}, provider='ilaas',
+                llm_model='g', depth=0, deadline=None, budget=2)
+        self.assertEqual((False, 1), (arbiter.called, len(result['reports'])))
         self.assertIn("pas un concile", result['decision']['error'])
         # 2026-12-26 (Fabien) : the arbiter the user CHOSE — named in the request, or their setting —
         # and of ANOTHER model than the opinions concludes anyway : alone, without cross-reviews, and

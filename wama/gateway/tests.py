@@ -1432,7 +1432,12 @@ class ModelGestureTests(TestCase):
                 self.assertEqual(row.model_key in listed, error is None, (row.model_key, error))
             self.assertIn("n'est pas un modèle de conversation", check_chat_model(self.user, 'hf:a-painter')[0])
             self.assertIn('pas encore validé', check_chat_model(self.user, 'ollama:offered')[0])
-            self.assertIn("n'est pas installé", check_chat_model(self.user, 'ollama:not-pulled')[0])
+            # An absent model: both ways out, the one this account has (2026-12-26).
+            for may, way in ((True, "demandez à l'assistant de l'installer"), (False, 'à un développeur')):
+                with patch('wama.accounts.permissions.can_manage_registries', return_value=may):
+                    absent = check_chat_model(self.user, 'ollama:not-pulled')[0]
+                for words in ("n'est pas installé", way, 'choisissez un autre modèle'):
+                    self.assertIn(words, absent)
             before = self._current()
             reply = core.handle_message(self._msg('!modele hf:a-painter'))
         self.assertIn('⛔', reply.text)

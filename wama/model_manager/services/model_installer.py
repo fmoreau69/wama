@@ -2161,6 +2161,28 @@ def install_weight_gb(row):
     return row.disk_gb or (weight_for_spec(spec) if spec else None)
 
 
+def pull_estimate(row) -> dict | None:
+    """Ce que l'installation de `row` va TIRER et le verdict de LA garde d'espace — le chemin même de
+    `request_install` (`install_weight_gb`, remplacement compris). None : poids illisible.
+
+    Sorti de l'outil `get_install_options` le 2026-12-26 : la modale d'installation le dit aussi.
+    Le 2026-12-05 (qwen4, Ollama), la réponse de l'outil ne portait que l'espace libre — l'assistant
+    a INVENTÉ « ~20 Go » pour 34,4 Go que la garde aurait refusés."""
+    try:
+        weight = install_weight_gb(row)
+        reclaim_gb = replaced_model(row)[1] if row.is_proposed else 0.0
+    except Exception:
+        logger.debug('[installer] poids de %s illisible', row.model_key, exc_info=True)
+        return None
+    if weight is None:
+        return None
+    ref = row.name if row.is_proposed else (row.hf_repo or row.name)
+    guard = disk_space_guard(ref, reclaim_gb=reclaim_gb, needed_gb=weight)
+    return {'ref': ref, 'disk_gb': round(float(weight), 1),
+            'reclaim_gb': round(float(reclaim_gb or 0), 1),
+            'passes': guard is None, **({'refusal': guard.get('error')} if guard else {})}
+
+
 def request_install(model_key: str, *, force: bool = False, variant_ref: str = '',
                     variant_file: str = '', user=None, via: str = '') -> dict:
     """

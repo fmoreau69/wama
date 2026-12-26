@@ -50,6 +50,10 @@ def _chat_thread(user, thread_key: str = '') -> list:
     if not getattr(user, 'is_authenticated', False):
         return []
     from wama.common.services import conversation_store
+    # Le tour qui court se lit AVANT le fil (2026-12-26) : fini entre les deux lectures, il se
+    # montrerait deux fois jusqu'au passage suivant — lu après, il ne se montrait pas du tout, et la
+    # page cessait de le suivre sans sa réponse.
+    running = _running_entry(user, thread_key)
     # La discussion affichée peut être née ailleurs, désignée par son numéro (`find`, marche 2).
     try:
         conversation_store.record_lost_turns(user, thread_key)   # une question coupée par une relance
@@ -77,7 +81,6 @@ def _chat_thread(user, thread_key: str = '') -> list:
         user, pending_actions.thread_of(*conversation_store.identity(user, 'web', thread_key))))
     if waiting:
         entries.append({'type': 'approval', **waiting})
-    running = _running_entry(user, thread_key)
     if running is not None:
         entries.append({'type': 'running', **running})
     return entries
@@ -87,12 +90,13 @@ def _running_entry(user, thread_key: str) -> dict | None:
     """Le tour qui COURT dans cette discussion, tel que la page le montre : sa question (`content`),
     ce qu'il fait en ce moment (`doing` — « depuis 4 min — Avis 3/5 reçu… », dit par le moteur,
     `conversation_store.note_running`), et ce qu'il a DÉJÀ montré (`said`, `steps` :
-    `conversation_store.shown_by`). None quand rien n'y court."""
+    `conversation_store.shown_by`). `turn` dit LEQUEL : deux tours peuvent courir, la page ne mêle pas
+    le texte de l'un à la question de l'autre. None quand rien n'y court."""
     from wama.common.services import conversation_store
     turns = conversation_store.running_turns(user, thread_key)
     if not turns:
         return None
-    return {'content': turns[-1].get('message'),
+    return {'content': turns[-1].get('message'), 'turn': turns[-1].get('turn'),
             'doing': conversation_store.describe_running(turns[-1]),
             **conversation_store.shown_by(turns[-1])}
 
@@ -563,10 +567,15 @@ def ai_chat_settings(request):
         valeurs['quality_intent'] = read_quality_intent(data.get('quality_intent'))
     # Les menus de MODÈLES qui ouvrent les distants (`options_cloud` : le modèle de conversation,
     # l'arbitre du council depuis le 2026-10-29) — une validation pour tous, pas une par champ.
+    # La valeur que le compte tient DÉJÀ n'est pas rejugée (le volet poste tous ses réglages : un modèle
+    # retiré depuis bloquerait aussi la température) — le tour, lui, dit ce qui l'empêche.
+    held = assistant_settings(request.user)
     for name in (p['name'] for p in PARAMS_JSON if p.get('options_cloud')):
         if name not in data:
             continue
         modele = (data.get(name) or '').strip()
+        if modele and modele == held.get(name):
+            continue
         # Un modèle DISTANT doit être ouvert par les clés de CET utilisateur : le refuser ici
         # évite d'enregistrer un choix que chaque tour refuserait ensuite.
         from wama.common.services.assistant_engine import check_chat_model
@@ -583,9 +592,14 @@ def ai_chat_settings(request):
             from wama.model_manager.models import AIModel
             from wama.model_manager.services.model_selector import domain_q
             query = next(p['options_query'] for p in PARAMS_JSON if p['name'] == 'voice_model')
-            if not (AIModel.objects.catalogue_visible_to(request.user)
-                    .filter(domain_q(query), model_key=voice_model).exists()):
+            row = (AIModel.objects.catalogue_visible_to(request.user)
+                   .filter(domain_q(query), model_key=voice_model).first())
+            if row is None:
                 return JsonResponse({'error': f"Modèle de voix inconnu : {voice_model}"}, status=400)
+            # Absent, rien ne l'installerait : la vocalisation n'est pas une tâche qui attend.
+            if row.execution != 'cloud' and not row.is_downloaded and voice_model != held.get('voice_model'):
+                from wama.common.services.assistant_engine import not_installed_reason
+                return JsonResponse({'error': not_installed_reason(row, request.user)}, status=400)
         valeurs['voice_model'] = voice_model or USER_SETTINGS_DEFAULTS['voice_model']
     if 'voice_preset' in data:
         from wama.common.utils.voice_options import voice_display_options
@@ -598,7 +612,7 @@ def ai_chat_settings(request):
     declared = [p for p in PARAMS_JSON if p.get('choices') and p['name'] in USER_SETTINGS_DEFAULTS]
     valeurs.update({p['name']: str(data[p['name']]) for p in declared
                     if data.get(p['name']) not in (None, '')})
-    if not valeurs:
+    if not valeurs and not any(name in held for name in data):
         return JsonResponse({'error': 'Aucun réglage connu dans la requête'}, status=400)
     save_user_app_settings(request.user, 'assistant', valeurs)
     return JsonResponse({'success': True, 'settings': valeurs})

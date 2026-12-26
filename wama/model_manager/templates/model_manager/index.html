@@ -1214,7 +1214,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
                     <h6 class="model-name mb-1">${model.name}</h6>
                     <p class="model-desc mb-2">${truncate(model.description, 60)}</p>
-                    ${mmInstallSlot(model)}
+                    ${WamaModelInstall.slotHtml(model.model_key || model.id)}
                     ${cardSource(model).origin ? `<div class="model-meta mb-2" data-card-origin><i class="fas fa-cloud me-1"></i>${WamaApp.escapeHtml(cardSource(model).origin)}</div>` : ''}
 
                     ${model.is_proposed ? `
@@ -1339,244 +1339,15 @@ document.addEventListener('DOMContentLoaded', function() {
         applyFilters();
         applySort();
         if (typeof mmReselect === 'function') mmReselect();
-        mmPaintInstalls();
+        WamaModelInstall.paint();
     }
 
     // Actions de prospection partagées (cards + inspecteur).
-    // ── LES INSTALLATIONS EN COURS, sur la card de leur modèle (2026-11-06) ──────────────────
-    // Demande de Fabien : une barre de progression à l'installation. Il n'y en avait pas : un voile
-    // couvrait la page avec une phrase d'état, une installation à la fois, perdue au F5, et celles
-    // que lançait l'assistant n'apparaissaient nulle part. La card de l'élément porte désormais le
-    // bloc COMMUN (`WamaApp.progressBlockHtml` / `paintProgress` : badge, barre, %, ETA de
-    // `WamaEta`) et l'étape en clair, sur la ligne de suivi du serveur (`install_history`,
-    // `?since=` : ce qui tourne et ce qui a fini depuis le passage précédent). La boucle est la
-    // brique COMMUNE `WamaApp.Poller`, jamais un setInterval (motif du 2026-08-18 : un pull
-    // synchrone de 18 Go dépassait le délai du proxy). Plusieurs installations se suivent à la fois.
-    const mmInstalls = {};        // clé du modèle → ligne de suivi en cours
-    let mmInstallSince = '';      // l'heure du SERVEUR au passage précédent
-    let mmInstallPoller = null;
-
-    function mmInstallSlot(model) {
-        return `<div class="mm-install mb-2" data-install-for="${WamaApp.escapeHtml(model.model_key || model.id)}"></div>`;
-    }
-
-    function mmPaintInstall(row) {
-        const slot = Array.prototype.find.call(modelsGrid.querySelectorAll('[data-install-for]'),
-            function (el) { return el.dataset.installFor === row.model_key; });
-        if (!slot) return;
-        if (!slot.firstChild) slot.innerHTML = WamaApp.progressBlockHtml();
-        WamaApp.paintProgress(slot, row, 'mm-install:' + row.id);
-        const gb = row.total_gb ? ` · ${row.done_gb || 0} / ${row.total_gb} Go`
-                                : (row.done_gb ? ` · ${row.done_gb} Go` : '');
-        slot.querySelector('.wama-progress-name').textContent = (row.step || '') + gb;
-    }
-
-    function mmPaintInstalls() {
-        Object.keys(mmInstalls).forEach(function (key) { mmPaintInstall(mmInstalls[key]); });
-    }
-
-    function mmFollowInstalls() {
-        if (!mmInstallPoller) {
-            mmInstallPoller = new WamaApp.Poller({
-                urlTemplate: function () {
-                    return '{% url "model_manager:api_prospect_install_progress" %}'
-                        + (mmInstallSince ? '?since=' + encodeURIComponent(mmInstallSince) : '');
-                },
-                interval: 2000,
-                // Une barre ne renonce jamais (`wama-global-progress.js`) : une installation dure
-                // jusqu'à l'heure, et une relance du serveur ne doit pas la figer en silence.
-                maxFails: Infinity,
-                onError: function () { /* réseau : ignorer ce tour */ },
-                onData: function (pid, data) {
-                    mmInstallSince = data.now || mmInstallSince;
-                    let ended = false;
-                    (data.installs || []).forEach(function (row) {
-                        if (row.terminal) {
-                            // L'issue d'une installation que la page suivait — dite une fois.
-                            if (mmInstalls[row.model_key]) {
-                                delete mmInstalls[row.model_key];
-                                ended = true;
-                                // Installé mais pas encore utilisable : l'étape suivante est
-                                // dite (`remaining`, `install_history.integration_text`).
-                                WamaApp.toast(row.ok ? `${row.label} : terminée`
-                                                       + (row.remaining ? ` — ${row.remaining}` : '')
-                                                     : `${row.label} : échec — ${row.error || 'inconnu'}`,
-                                              row.ok ? (row.remaining ? 'warning' : 'success') : 'danger');
-                            }
-                            return;
-                        }
-                        mmInstalls[row.model_key] = row;
-                        mmPaintInstall(row);
-                    });
-                    if (ended) loadModels();
-                    if (!Object.keys(mmInstalls).length) mmInstallPoller.stop(pid);
-                },
-            });
-        }
-        mmInstallPoller.start('installs');
-    }
-    // Partie : sa barre est sur la card. La route qu'on a demandé de mener et qui ne l'est pas se dit.
-    function mmInstallStarted(data) {
-        if (data.follow_error) {
-            WamaApp.toast('Installation lancée ; la route ne sera pas menée : ' + data.follow_error, 'warning');
-        }
-        mmFollowInstalls();
-    }
-    // POST d'installation (avec le choix de variante éventuel), 507-forçage et suivi compris.
-    async function mmProspectInstallPost(id, extra) {
-        showLoading('Installation…');
-        try {
-            const r = await fetch('{% url "model_manager:api_prospect_install" %}', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
-                body: JSON.stringify(Object.assign({ model_id: id }, extra || {}))
-            });
-            const data = await r.json();
-            if (data.success) { hideLoading(); mmInstallStarted(data); return; }
-            // 507 = garde d'espace disque. On propose le forçage plutôt que de laisser
-            // l'utilisateur devant un échec sec, mais JAMAIS par défaut : sur un volume
-            // presque plein, remplir le disque casse aussi les journaux et Postgres.
-            if (r.status === 507 && data.force_possible) {
-                if (confirm((data.error || 'Espace insuffisant.')
-                    + '\n\nInstaller quand même ? Le disque risque la saturation.')) {
-                    showLoading('Installation forcée…');
-                    const r2 = await fetch('{% url "model_manager:api_prospect_install" %}', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
-                        body: JSON.stringify(Object.assign({ model_id: id, force: true }, extra || {}))
-                    });
-                    const d2 = await r2.json();
-                    if (d2.success) { hideLoading(); mmInstallStarted(d2); return; }
-                    alert('Échec : ' + (d2.error || 'inconnu'));
-                }
-                hideLoading();
-                return;
-            }
-            hideLoading();
-            alert('Échec : ' + (data.error || 'inconnu'));
-        } catch (err) { hideLoading(); alert('Erreur : ' + err.message); }
-    }
-
-    // Choix EXPLICITE poids pleins / variante quantisée AVANT installation (2026-08-27).
-    // Le juge de confiance évalue la faisabilité VRAM sur les variantes ; l'utilisateur doit
-    // donc voir les mêmes options — tailles disque et note VRAM — au moment de décider.
-    async function mmProspectInstall(id) {
-        showLoading("Relevé des options d'installation…");
-        let opts = null;
-        try {
-            const r = await fetch('{% url "model_manager:api_prospect_install_options" %}?model_id='
-                + encodeURIComponent(id));
-            opts = await r.json();
-        } catch (err) { /* réseau HF indisponible : installation simple ci-dessous */ }
-        hideLoading();
-        // Rien d'installable dans ce dépôt : dit ICI, pas après le clic « Installer ».
-        if (opts && opts.success && opts.refusal) { alert(opts.refusal); return; }
-        const single = opts && opts.success && (opts.options || []).length === 1 ? opts.options[0] : null;
-        if (single && single.runnable === false) {
-            alert('Ce modèle ne tournerait pas sur cette machine : ' + single.reason);
-            return;
-        }
-        if (!opts || !opts.success || !opts.choice || !(opts.options || []).length) {
-            // Ce que le téléchargement ne fait PAS, dit avant le clic : la suite de la route.
-            const after = (opts && opts.after_install) || [];
-            if (opts && opts.can_follow) {
-                mmVariantDialog(id, [], null, after, true);
-                return;
-            }
-            if (!confirm('Installer ce modèle ? Le téléchargement se fait en tâche de fond.'
-                    + (after.length ? '\n\nIl apporte les POIDS. Pour que le modèle serve dans une app, '
-                        + 'la route demande ensuite : ' + after.join(' ; ') + '. La fin de l’installation '
-                        + 'dit l’étape suivante.' : ''))) return;
-            mmProspectInstallPost(id, {});
-            return;
-        }
-        mmVariantDialog(id, opts.options, opts.recommended, opts.after_install, opts.can_follow);
-    }
-
-    // Sans poids à choisir (`options` vide), le même dialogue confirme l'installation. `canFollow` :
-    // ce serveur sait MENER la route (2026-12-04), la case la demande avec l'installation.
-    function mmVariantDialog(id, options, recommended, afterInstall, canFollow) {
-        const old = document.getElementById('mmVariantModal');
-        if (old) old.remove();
-        // Présélection : l'option que le SERVEUR recommande (`prospector.recommended_option`, la
-        // plus précise qui tourne ici et tient sur la carte) — la même que l'assistant reçoit.
-        // Elle se calculait ici (« la 1ʳᵉ variante quantisée ≤ 20 Go ») et aurait pris une
-        // variante MLX d'olmOCR-2, que rien ne lit sur cette machine (2026-10-29).
-        let preselect = Number.isInteger(recommended) ? recommended
-                                                      : options.findIndex(o => o.runnable !== false);
-        if (preselect < 0) preselect = 0;
-        const rows = options.map((o, i) => `
-            <label class="list-group-item d-flex align-items-start gap-2 bg-transparent text-body-emphasis
-                          ${o.runnable === false ? 'opacity-50' : ''}">
-                <input class="form-check-input mt-1" type="radio" name="mmVariantChoice" value="${i}"
-                       ${i === preselect ? 'checked' : ''} ${o.runnable === false ? 'disabled' : ''}>
-                <span class="flex-grow-1">
-                    <span class="d-block">${WamaApp.escapeHtml(o.label)}</span>
-                    <span class="small text-muted">
-                        ${o.disk_gb != null ? `${Number(o.disk_gb).toFixed(1)} Go disque` : 'taille inconnue'}
-                        ${o.vram_estimated_gb ? ` · VRAM estimée ${Number(o.vram_estimated_gb).toFixed(1)} Go` : ''}
-                        ${o.vram_note ? ' · ' + o.vram_note : ''}
-                        ${o.downloads != null ? ` · ${o.downloads.toLocaleString()} téléchargements` : ''}
-                    </span>
-                    ${o.runnable === false ? `<span class="d-block small text-warning-emphasis">${WamaApp.escapeHtml(o.reason)}</span>` : ''}
-                </span>
-                ${i === recommended ? '<span class="badge bg-primary">recommandé</span>' : ''}
-                ${o.kind === 'full' ? '<span class="badge bg-secondary">canonique</span>'
-                  : o.kind === 'family' ? '<span class="badge bg-info text-dark">famille</span>'
-                  : o.kind === 'library_tag'
-                      ? `<span class="badge bg-success">${WamaApp.escapeHtml(o.quantization || 'Ollama')}</span>`
-                                        : '<span class="badge bg-success">quantisé</span>'}
-            </label>`).join('');
-        const el = document.createElement('div');
-        el.id = 'mmVariantModal';
-        el.className = 'modal fade';
-        el.innerHTML = `
-            <div class="modal-dialog modal-lg modal-dialog-scrollable">
-              <div class="modal-content bg-body text-body-emphasis">
-                <div class="modal-header">
-                  <h5 class="modal-title"><i class="fas fa-scale-balanced me-2"></i>${options.length ? 'Quels poids installer ?' : 'Installer ce modèle ?'}</h5>
-                  <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body">
-                  <p class="small text-body-secondary mb-2">${!options.length ? 'Le téléchargement se fait en tâche de fond.' : `WAMA recommande l'option la plus précise qui tourne
-                  sur cette machine et tient sur la carte graphique ; une option grisée ne tournerait
-                  pas ici (raison indiquée). Le téléchargement se fait en tâche de fond, dans le
-                  dossier canonique du modèle. Une option « famille » est un AUTRE modèle que
-                  l'auteur relie à celui-ci : le poids ne dit pas lequel est meilleur, sa fiche
-                  le dit — jamais recommandée d'office.`}</p>
-                  ${(afterInstall || []).length ? `<p class="small mb-2">Le téléchargement apporte les
-                  POIDS. Pour que le modèle serve dans une app, la route demande ensuite :
-                  ${afterInstall.map(WamaApp.escapeHtml).join(' ; ')}. La fin de l'installation dit
-                  l'étape suivante.</p>` : ''}
-                  <div class="list-group">${rows}</div>
-                  ${canFollow && (afterInstall || []).length ? `<div class="form-check mt-3">
-                    <input class="form-check-input" type="checkbox" id="mmFollowRoute" checked>
-                    <label class="form-check-label" for="mmFollowRoute">Mener le modèle jusqu'à l'usage</label>
-                    <div class="small text-body-secondary">WAMA enchaîne les étapes suivantes. Il s'arrête
-                    pour ce qu'un administrateur doit Valider, et repart dès que c'est fait.</div>
-                  </div>` : ''}
-                </div>
-                <div class="modal-footer">
-                  <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Annuler</button>
-                  <button type="button" class="btn btn-primary" id="mmVariantGo"
-                          ${options.length && options.every(o => o.runnable === false) ? 'disabled' : ''}>
-                    <i class="fas fa-download me-1"></i>${options.length ? 'Installer la sélection' : 'Installer'}</button>
-                </div>
-              </div>
-            </div>`;
-        document.body.appendChild(el);
-        const modal = new bootstrap.Modal(el);
-        el.querySelector('#mmVariantGo').addEventListener('click', function () {
-            const checked = el.querySelector('input[name="mmVariantChoice"]:checked');
-            const o = options[parseInt((checked || {}).value || '0', 10)] || options[0] || {};
-            const follow = el.querySelector('#mmFollowRoute');
-            modal.hide();
-            mmProspectInstallPost(id, { variant_ref: o.ref, variant_file: o.file || undefined,
-                                        follow: !!(follow && follow.checked) || undefined });
-        });
-        el.addEventListener('hidden.bs.modal', function () { el.remove(); });
-        modal.show();
-    }
+    // ── INSTALLER et SUIVRE une installation : la brique commune (2026-12-26) ────────────────
+    // La modale des variantes, la demande (garde d'espace disque) et le suivi sur la card vivent
+    // dans `common/js/wama-model-install.js` — nés ici (27/08, 06/11), sortis pour que tout sélecteur
+    // de modèle de WAMA ouvre la MÊME modale. La page garde son voile et sa liste à relire.
+    WamaModelInstall.configure({ busy: showLoading, idle: hideLoading, ended: function () { loadModels(); } });
     async function mmProspectReject(id) {
         if (!confirm('Rejeter cette proposition ?')) return;
         try {
@@ -1595,7 +1366,7 @@ document.addEventListener('DOMContentLoaded', function() {
         document.querySelectorAll('.btn-prospect-install').forEach(btn => {
             btn.addEventListener('click', function (e) {
                 e.preventDefault(); e.stopPropagation();
-                mmProspectInstall(this.dataset.modelId);
+                WamaModelInstall.open(this.dataset.modelId);
             });
         });
         document.querySelectorAll('.btn-prospect-reject').forEach(btn => {
@@ -1762,7 +1533,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const MODEL_ACTIONS_SCHEMA = [
         { label: 'Installer', icon: 'fas fa-download', cls: 'btn btn-sm btn-primary',
           when: function (m) { return !!m.is_proposed; },
-          onClick: function (m) { mmProspectInstall(m.id); } },
+          onClick: function (m) { WamaModelInstall.open(m.id); } },
         { label: 'Rejeter', icon: 'fas fa-times', cls: 'btn btn-sm btn-outline-danger',
           when: function (m) { return !!m.is_proposed; },
           onClick: function (m) { mmProspectReject(m.id); } },
@@ -1812,7 +1583,7 @@ document.addEventListener('DOMContentLoaded', function() {
         (2026-10-10 : la page recopiait `hf_id` + `install_dir`). {% endcomment %}
         { label: 'Installer', icon: 'fas fa-download', cls: 'btn btn-sm btn-primary',
           when: function (m) { return !!m.installable; },
-          onClick: function (m) { mmProspectInstall(m.model_key || m.id); } },
+          onClick: function (m) { WamaModelInstall.open(m.model_key || m.id); } },
         // Ses poids sont là, WAMA l'a retiré des choix (réinstallé comme dorsale d'un autre modèle,
         // remplacé) : le geste explicite qui l'y rend, par la même route (2026-11-11).
         { label: 'Rendre aux choix', icon: 'fas fa-rotate-left', cls: 'btn btn-sm btn-outline-success',
@@ -2989,7 +2760,7 @@ document.addEventListener('DOMContentLoaded', function() {
     if (CAN_MANAGE) loadBackupStatus();
     // Les installations déjà en cours (un F5, l'assistant, une app qui attend son modèle) : leur
     // barre reprend sur leur card. La route est celle des gestes de gestion (`is_admin_or_dev`).
-    if (CAN_MANAGE) mmFollowInstalls();
+    if (CAN_MANAGE) WamaModelInstall.follow();
     // (L'espace disque : premier relevé par sa boucle commune, plus bas — `immediate`.)
     // La reprise d'affichage des miroirs (modèles / médias) se fait plus bas, juste
     // après la création des deux UI — voir createMirrorBackupUI.

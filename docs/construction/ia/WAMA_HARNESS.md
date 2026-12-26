@@ -2700,7 +2700,7 @@ résultat faux, quatre points à corriger, tous confrontés au code :
 - **Porte et sélecteur ne lisent pas la même liste** — le sélecteur de l'assistant offre un modèle
   local non installé (« à télécharger », comme tout select de catalogue), la porte le refuse en
   disant de l'installer. Mesuré : 7 modèles de conversation locaux, 0 non installé — aucun cas
-  aujourd'hui. Les deux lectures sont au (g) ci-dessous.
+  aujourd'hui. ✅ Tranché et livré le 2026-12-26 : les deux disent la même chose, (g) ci-dessous.
 - Limites qui restent, à ce bloc : (1) le drapeau de vague d'un tour muet plus longtemps que son
   signe (15 min) ne se voit plus de `claim_wave`, et la phrase suivante le repose à « pas de
   vague » — possible sur un arbitre très long, les avis étant bornés à 300 s ; (2) une marque dont
@@ -2718,21 +2718,34 @@ résultat faux, quatre points à corriger, tous confrontés au code :
   `autocomplete="new-password"` sur le remplissage de la recherche d'Exploitation n'est pas
   prouvable par un geste (un navigateur de test n'a pas de gestionnaire de mots de passe).
 
-⏳ **À trancher par Fabien** : (g) ⏳ `decision:assistant-modele-local-absent` un modèle de conversation local NON installé — le refuser à la
-porte (aujourd'hui) et le retirer du sélecteur, ou l'admettre et laisser le tour l'installer par la
-route (`model_readiness.ensure_installed`, comme une tâche d'app) — *piste de Fabien, 2026-12-26 : le
-laisser choisissable, et au choix proposer explicitement de l'INSTALLER ou d'en prendre un autre* (elle
-prolonge ses décisions du 2026-08-27, un modèle non installé reste proposé, et du 2026-10-16, la route
-installe et la tâche attend — `request_install`, sans rien demander) ; reste à dire si la question se
-pose aussi dans les sélecteurs des apps ; (a) ⏳ `decision:assistant-message-pendant-un-tour` un message envoyé pendant qu'un tour court — aujourd'hui le
-second tour part, sait que le premier court et la page suit les deux ; l'alternative est « un seul
-tour à la fois par discussion » (le message attend, `ROADMAP §19.5`, point 3 des discussions à
-plusieurs). *(d), (e) et (f) sont tranchés : bloc ci-dessus.*
+Tranchés par Fabien le 2026-12-26 (suite) : (g) ✅ `decision:assistant-modele-local-absent` — un modèle NON
+installé reste choisissable, dans l'assistant ET dans les apps ; au choix, WAMA propose
+explicitement de l'installer (la modale du model manager) ou d'en prendre un autre, et le modèle
+précédent sert pendant l'installation et si elle échoue. Livré le jour même, mécanisme
+`model_install_question` — détail : `PROSPECTION_PIPELINE`, « Le geste au moment du CHOIX ». Derrière
+les menus de l'assistant aucune tâche n'attend : `Param.options_install_first` ; sans modale
+(`!modele` sur Discord, l'API), la porte dit les deux mêmes sorties en une phrase
+(`assistant_engine.not_installed_reason`), et l'outil `get_install_options` répond aussi pour un modèle
+du catalogue. (a) ✅ `decision:assistant-message-pendant-un-tour` — gardé tel quel : un message envoyé
+pendant qu'un tour court part en parallèle, sait que le premier court, et la page suit les deux ; des
+améliorations se chercheront plus tard, à l'usage. *(d), (e) et (f) sont tranchés : bloc ci-dessus.*
 
 Tranchés par Fabien le 2026-12-26 : (b) ✅ `decision:assistant-seconde-vague` — gardé tel quel, une seule
 vague de sous-agents à la fois par discussion (deux en parallèle chargeraient WAMA) ;
 (c) ✅ `decision:assistant-accord-document` — `make_document` reste direct : un document demandé n'attend pas
 d'accord, et le fichier déposé dans l'espace du compte n'en remplace aucun.
+
+✅ **Relecture à neuf de quatre commits de l'échange (2026-12-26, après-midi)** — corrigés : deux tours
+dans une même discussion mêlaient à l'écran le texte de l'un à la question de l'autre (l'entrée
+`running` dit désormais LEQUEL court, `turn`, et la page relit le fil quand il change) ; un tour fini
+pendant la lecture de la discussion n'y figurait ni en cours ni écrit, et la page cessait de le suivre
+(le tour en cours se lit AVANT le fil) ; un concile dont le budget du tour n'avait gardé qu'UN avis
+sur plusieurs demandés se concluait sans le dire (la borne est ce qui a été demandé). Limites
+restantes : un serveur relancé en pleine réponse rend la question et la note, pas le texte déjà lu
+(encore en cache quinze minutes) ; `keep_shown` réécrit toutes les étapes, résultats entiers, jusqu'à
+deux fois par seconde ; « Effacer » pendant une réponse laisse son texte en cache, hors d'atteinte ;
+la ligne d'un LOT ouvre encore sa file en haut de page, quand celle d'un élément mène à sa card ; le
+retrait d'un verrou de cache lit puis efface en deux temps.
 
 ✅ **Une discussion rouverte pendant une réponse remontre ce qui était déjà écrit (2026-12-26)** : le
 détail vit dans `WAMA_LLM`, « Le texte survit aussi à un changement de page ».
@@ -2741,6 +2754,7 @@ détail vit dans `WAMA_LLM`, « Le texte survit aussi à un changement de page �
 
 | date | ce qui a été fait |
 |---|---|
+| **2026-12-26** (après-midi) | **Un modèle non installé : la question au moment du choix** (§9, (g) et (a) tranchés) ; les réglages de l'assistant au volet de l'accueil ne s'enregistrent plus qu'au GESTE — le remplissage des menus les envoyait quatre fois au chargement, avec des valeurs pas encore posées. |
 | **2026-12-26** | **Trois décisions et les relevés soldés** (§9, « Trois décisions prises ») : l'arbitre choisi conclut quand un seul modèle a rendu les avis ; Discord tient un message d'étape mis à jour sur place ; `read_discussion` refuse dans un lieu partagé ; porte d'un modèle = liste (mesurée), marque d'un tour rangée au fil, vague prise en un geste, bornes des arguments illisibles et de l'export, fichiers rendus lus d'une déclaration, verrou d'une entrée de cache en brique commune ; la ligne d'une tâche dans l'échange mène à sa card et offre ses téléchargements (`ROUTE`, l'échange de l'assistant). |
 | **2026-12-25** | **Un concile vu de l'utilisateur** (§9, « Relevé du 2026-12-25 ») : sept défauts lus dans les étapes d'un fil réel et corrigés — le tour dit ce qu'il fait (événement `progress`, marque du tour), les tours d'une discussion se rangent et la seconde vague ne part pas, un couloir muet n'est interrogé qu'une fois, l'arbitre nommé est refusé avant la vague, l'invite longue de Claude Code part par l'entrée standard, les arguments illisibles se disent, et l'outil `make_document` rend un fichier (texte du modèle, rapports entiers d'une vague, dernière réponse, discussion). Revérifié à neuf le soir : dix écarts confirmés et corrigés (marque d'un tour mort, marque posée par le moteur sur toute surface, avis d'un seul modèle sans arbitre, lien du fichier dans le chat, discussion privée dans un salon partagé…). |
 | **2026-12-16** (soir) | **Chantier API regroupé ici** (§9, « Chantier API ») : principe, état mesuré (240 outils, 97 adresses sans outil, 15 de coulisse), décisions, reste par famille, reprise ; les points 5 à 8 du bloc « fil web n° 46 » de `WAMA_LLM` déplacés mot pour mot. Le même jour : le remontage des dossiers connectés passe par `dev_run_operation`, les adresses de coulisse sortent du compte, `api_remount_shares` et `api_search` retirées (R302, R306). |

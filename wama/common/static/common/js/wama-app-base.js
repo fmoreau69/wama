@@ -393,7 +393,7 @@
   // `window.confirm` ne sait porter qu'une question : il ne peut pas demander, dans le même geste,
   // « supprimer aussi le fichier ? » (décision de Fabien : case DÉCOCHÉE par défaut). Cette
   // modale le fait, et rend une promesse `{ok, option}`.
-  //   opts = { text, okLabel='Confirmer', danger=true,
+  //   opts = { text, okLabel='Confirmer', cancelLabel='Annuler', danger=true,
   //            option: {label, checked=false} | null,   // case proposée (absente si null)
   //            details: ['nom', …],                      // ce que l'option concerne (5 montrés)
   //            input: {label, placeholder, value,         // champ texte (« Transférer à… »)
@@ -469,7 +469,8 @@
           '<div class="modal-body"><div style="white-space:pre-wrap">' + escapeHtml(opts.text || '') + '</div>' +
             input + option + extras + '</div>' +
           '<div class="modal-footer border-secondary py-2">' +
-            '<button type="button" class="btn btn-sm btn-outline-emphasis" data-confirm-cancel>Annuler</button>' +
+            '<button type="button" class="btn btn-sm btn-outline-emphasis" data-confirm-cancel>' +
+              escapeHtml(opts.cancelLabel || 'Annuler') + '</button>' +
             '<button type="button" class="btn btn-sm ' + (opts.danger === false ? 'btn-primary' : 'btn-danger') +
               '" data-confirm-ok>' + escapeHtml(opts.okLabel || 'Confirmer') + '</button>' +
           '</div></div></div>';

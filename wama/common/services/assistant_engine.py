@@ -348,11 +348,22 @@ def check_chat_model(user, model_key: str) -> tuple:
                            "est en « 100 % local »."), 403
     from wama.common.services.development_models import launchable
     if not launchable(opened, user, key=model_key):
-        return _not_launchable_reason(row), 400
+        return _not_launchable_reason(row, user), 400
     return None, 0
 
 
-def _not_launchable_reason(row) -> str:
+def not_installed_reason(row, user) -> str:
+    """Le refus d'un modèle ABSENT, pour les surfaces sans modale (`!modele`, l'API) : ce que la page
+    demande au moment du choix (« Installer » ou « Choisir un autre modèle », Fabien, 2026-12-26), dit
+    en une phrase — l'installer par l'assistant pour qui en a le droit. Le modèle d'avant reste choisi."""
+    from wama.accounts.permissions import can_manage_registries
+    how = (f"demandez à l'assistant de l'installer (« cherche et installe {row.name} »)"
+           if can_manage_registries(user) else "demandez à un développeur de l'installer")
+    return (f"{row.model_key} n'est pas installé : {how}, ou choisissez un autre modèle. "
+            "Le modèle actuel reste choisi.")
+
+
+def _not_launchable_reason(row, user=None) -> str:
     """Pourquoi une ligne du catalogue n'est pas un modèle de conversation LANÇABLE — les champs que
     lit `development_models.launchable`, dans l'ordre où ils se disent à une personne. Une ligne
     que le compte ne voit pas se dit comme une ligne inconnue : le refus ne la révèle pas."""
@@ -363,8 +374,7 @@ def _not_launchable_reason(row) -> str:
     if row.is_proposed:
         return f"{row.model_key} est proposé au catalogue, pas encore validé."
     if row.execution != 'cloud' and not row.is_downloaded:
-        return (f"{row.model_key} n'est pas installé : installez-le depuis le gestionnaire de "
-                "modèles, puis choisissez-le.")
+        return not_installed_reason(row, user)
     return f"Modèle inconnu du catalogue : {row.model_key}"
 
 
@@ -2647,11 +2657,12 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
     opinions = [turn_model_key(*lanes[assignment[i]])
                 for i, report in enumerate(reports) if 'error' not in report]
     lone_arbiter = ''
-    if council and len(kept) > 1 and len(set(opinions)) == 1:
+    if council and len(tasks) > 1 and len(set(opinions)) == 1:
         # Tous les avis RENDUS viennent d'un modèle (les autres muets, sans réponse, ou leurs tâches
         # reprises par lui) — un seul avis rendu sur plusieurs demandés compris : ils sont rendus,
         # sans conclusion « du concile » — ni relectures croisées, ni arbitre, ni vote. La borne est
-        # celle du départ (`len(kept) > 1`, `_COUNCIL_NEEDS_MODELS`) : une tâche seule se conclut.
+        # ce qui a été DEMANDÉ (`tasks`, le budget du tour a pu n'en garder qu'une) : une tâche
+        # demandée seule se conclut.
         # Une exception, DÉCIDÉE (`_ONE_MODEL_ARBITER`) : l'arbitre CHOISI par l'utilisateur, d'un
         # autre modèle que les avis, conclut — seul, sans relectures ni remplaçant tiré.
         lone_arbiter = chosen if chosen and chosen != opinions[0] else ''

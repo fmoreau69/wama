@@ -282,6 +282,30 @@ class AssistantVoiceSettingsTest(TestCase):
         self.assertEqual(400, self._post(voice_model='ollama:some-llm').status_code)
         self.assertEqual(400, self._post(voice_preset='phonon_inexistante').status_code)
 
+    def test_an_absent_voice_model_is_refused_unless_the_account_already_holds_it(self):
+        """Speaking is no task that waits: nothing would install it (2026-12-26). The one the account
+        holds is not judged again — it would lock every other setting of the form."""
+        from wama.common.services.assistant_engine import assistant_settings
+        from wama.common.utils.user_settings import save_user_app_settings
+        _tts_row(PHONON, downloaded=False)
+        refused = self._post(voice_model=PHONON)
+        self.assertEqual(400, refused.status_code)
+        self.assertIn('développeur', refused.json()['error'])
+        self.assertEqual('auto', assistant_settings(self.user)['voice_model'])
+        save_user_app_settings(self.user, 'assistant', {'voice_model': PHONON})
+        self.assertEqual(200, self._post(voice_model=PHONON).status_code)
+
+    def test_a_model_the_account_holds_never_locks_the_other_settings(self):
+        """The panel posts EVERY setting: a model that lost its weights since refused the temperature too."""
+        from wama.common.services.assistant_engine import assistant_settings
+        from wama.common.utils.user_settings import save_user_app_settings
+        for name in ('model', 'council_decider'):
+            save_user_app_settings(self.user, 'assistant', {name: 'ollama:gone-since'})
+            saved = self._post(**{name: 'ollama:gone-since', 'temperature': 0.4})
+            self.assertEqual(200, saved.status_code, (name, saved.content))
+            self.assertEqual(400, self._post(**{name: 'ollama:never-held'}).status_code, name)
+        self.assertEqual(0.4, float(assistant_settings(self.user)['temperature']))
+
 
 class AssistantVocalisationTest(TestCase):
     """La vue de vocalisation dit avec le modèle et la voix du COMPTE — le navigateur n'envoie

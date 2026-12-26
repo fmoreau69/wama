@@ -416,14 +416,39 @@ class TheInstallRouteHoldsTheSameRuleTest(TestCase):
                 patch.object(ollama_registry, 'every_tag', return_value=None):
             self.assertNotIn('pulls', tool_api.get_install_options(user, cand.model_key), 'unknown is not guessed')
 
+    def test_an_absent_catalogue_model_says_its_size_to_the_page_and_to_the_assistant(self):
+        """2026-12-26 : the dialog opens from any model menu, on a row whose weights are DECLARED — no
+        variant to choose, but its size and the guard's verdict, the same for the page and the tool
+        (which answered « aucune proposition » for a model it could install)."""
+        from django.contrib.auth import get_user_model
+        from wama import tool_api
+        from wama.common.utils.model_locations import models_root
+        AIModel.objects.create(
+            model_key='imager:absent', name='Absent', model_type='diffusion', source='imager', disk_gb=30.0,
+            platform_ref='huggingface:org/absent', capabilities={'task': 'text-to-image'},
+            extra_info={'install_dir': str(models_root() / 'diffusion' / 'absent')})
+        user = get_user_model().objects.create_superuser('absent_pulls', password='x')
+        self.client.force_login(user)
+        with patch('wama.common.services.system_monitor.SystemMonitor.get_disk_info',
+                   return_value={'free_gb': 500.0, 'drive': 'D:'}):
+            said = tool_api.get_install_options(user, 'imager:absent')
+            page = self.client.get('/model-manager/api/prospect/install/options/',
+                                   {'model_id': 'imager:absent'}).json()
+        self.assertEqual((False, [], 30.0, 470.0, True),
+                         (said['choice'], said['options'], said['pulls']['disk_gb'], said['pulls']['left_gb'],
+                          said['pulls']['passes']))
+        self.assertEqual((False, 30.0), (page['choice'], page['pulls']['disk_gb']))
+
 
 class ThePagePreselectsTheServerRecommendationTest(SimpleTestCase):
 
     def test_the_page_reads_recommended_and_no_longer_its_own_threshold(self):
-        page = (Path(__file__).resolve().parents[1] / 'templates' / 'model_manager'
-                / 'index.html').read_text(encoding='utf-8')
-        self.assertIn('mmVariantDialog(id, opts.options, opts.recommended, opts.after_install, opts.can_follow)', page)
+        # The dialog left the page for the common brick (2026-12-26): any model menu opens it.
+        page = (Path(__file__).resolve().parents[2] / 'common' / 'static' / 'common' / 'js'
+                / 'wama-model-install.js').read_text(encoding='utf-8')
+        self.assertIn('Number.isInteger(opts.recommended) ? opts.recommended', page)
         # What the download does NOT do is said before the click (2026-12-03): the server's steps.
-        self.assertIn('afterInstall.map(WamaApp.escapeHtml)', page)
+        self.assertIn('after.map(esc)', page)
         self.assertNotIn('o.disk_gb <= 20', page)
-        self.assertIn("o.runnable === false ? 'disabled' : ''", page)
+        self.assertIn("var off = o.runnable === false;", page)
+        self.assertIn("(off ? ' disabled' : '')", page)

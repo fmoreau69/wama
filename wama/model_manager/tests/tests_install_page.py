@@ -6,8 +6,10 @@ l'heure du serveur — celle que la page renvoie au passage suivant.
 """
 import importlib.util
 from datetime import timedelta
+from pathlib import Path
 from unittest import skipUnless
 
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
@@ -15,6 +17,8 @@ from django.utils import timezone
 
 from wama.model_manager.models import InstallEvent
 
+BRICK = (Path(settings.BASE_DIR) / 'wama' / 'common' / 'static' / 'common' / 'js'
+         / 'wama-model-install.js')
 HAS_V8 = importlib.util.find_spec('py_mini_racer') is not None
 
 
@@ -27,28 +31,25 @@ class TheInstallPageTest(TestCase):
         page = self.client.get(reverse('model_manager:index'))
         self.assertEqual(200, page.status_code)
         html = page.content.decode()
-        for piece in ('function mmInstallSlot(', 'data-install-for=', 'WamaApp.paintProgress(',
-                      'if (CAN_MANAGE) mmFollowInstalls();'):
+        # The install gesture is the COMMON brick since 2026-12-26 (`wama-model-install.js`): every
+        # model menu opens the same dialog; the page only paints its slot, its veil and its list.
+        for piece in ('WamaModelInstall.slotHtml(', 'WamaModelInstall.configure(',
+                      'if (CAN_MANAGE) WamaModelInstall.follow();', 'common/js/wama-model-install.js'):
             self.assertIn(piece, html)
-        self.assertNotIn('mmProspectPoll', html, 'the veil that followed one install is gone')
+        self.assertNotIn('mmVariantModal', html, 'one dialog, in the brick — not a second one here')
+        for piece in ('data-install-for=', 'App().paintProgress('):
+            self.assertIn(piece, BRICK.read_text(encoding='utf-8'))
 
     @skipUnless(HAS_V8, 'V8 (py_mini_racer) absent')
     def test_the_follow_of_the_card_never_gives_up(self):
         """A bar of WAMA never gives up (`wama-global-progress.js`) : with the default of ten failed
         turns, a server restart longer than twenty seconds froze the bar of an install for good.
-        The follow function of the SERVED page runs in V8 against a fake `Poller`."""
+        The follow function of the brick runs in V8 against a fake `Poller`."""
         from py_mini_racer import MiniRacer
-        html = self.client.get(reverse('model_manager:index')).content.decode()
-        start = html.index('function mmFollowInstalls(')
-        depth = 0
-        for end in range(html.index('{', start), len(html)):
-            depth += {'{': 1, '}': -1}.get(html[end], 0)
-            if depth == 0:
-                break
         v8 = MiniRacer()
-        v8.eval('var seen = null, mmInstallPoller = null, mmInstallSince = "", mmInstalls = {};'
-                'var WamaApp = {Poller: function (cfg) { seen = cfg; this.start = function () {}; }};'
-                + html[start:end + 1] + '; mmFollowInstalls();')
+        v8.eval('var seen = null, document = {};'
+                'var window = {WamaApp: {Poller: function (cfg) { seen = cfg; this.start = function () {}; }}};'
+                + BRICK.read_text(encoding='utf-8') + '; window.WamaModelInstall.follow();')
         self.assertTrue(v8.eval('seen.maxFails === Infinity'))
 
     def test_the_route_gives_what_runs_and_what_ended_since_with_the_server_clock(self):

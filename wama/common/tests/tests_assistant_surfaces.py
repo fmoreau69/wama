@@ -233,6 +233,26 @@ class DiscussionsTest(TestCase):
         self.assertEqual({}, store.shown_by({'turn': seen[4]}), 'gone once the thread is written')
         self.assertNotIn('running', [e['type'] for e in self._raw('')])
 
+    def test_a_turn_that_ends_while_the_page_reads_the_discussion_is_never_missing(self):
+        """2026-12-26 : the thread was read BEFORE the running turns. A turn written in between was in
+        neither : its question and its answer left the screen, and the page stopped following."""
+        from wama.common.services import assistant_engine, conversation_store as store
+        read, during = store.display_entries, []
+
+        def engine(user, message, **kwargs):
+            # The turn ends right AFTER the thread was read, before anything else is.
+            with mock.patch.object(store, 'display_entries',
+                                   side_effect=lambda *a, **k: (read(*a, **k), ended.append(1))[0]), \
+                    mock.patch.object(store, 'running_turns',
+                                      side_effect=lambda *a, **k: [] if ended else marks):
+                during.extend(self._raw(''))
+            return _reponse()
+        ended, marks = [], [{'message': 'longue question', 'turn': 't1', 'started': 0}]
+        with mock.patch.object(assistant_engine, 'run_assistant_turn', side_effect=engine):
+            assistant_engine.conversation_turn(self.user, 'longue question', thread_key='')
+        self.assertEqual([('running', 'longue question', 't1')],
+                         [(e['type'], e['content'], e['turn']) for e in during])
+
     def test_two_turns_of_a_discussion_keep_their_own_mark_and_say_what_they_do(self):
         """2026-12-25 (discussion n° 52) : a message sent while the assistant answers starts a second
         turn, and the server finishes the first. The mark of the second ERASED the mark of the
