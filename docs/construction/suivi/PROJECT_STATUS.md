@@ -1005,3 +1005,39 @@ le hook).
 - interface : `TrackLanesTest`, `tests_volet` ×2, `NothingRevealedOnHoverAloneTest`, `PageBrickTest`, `FullTextOnHoverTest`,
   `tests_inspecteur_registre`, `tests_domain_page` ;
 - comptes et noms : `NoDecisionReadsADjangoFlagTest` (`draw_snapshot.py`), `tests_unbound_names`.
+
+---
+
+## §CLÔTURE — 2026-12-26 (après-midi), « CHOISIR UN MODÈLE NON INSTALLÉ ; ÉCHANGE DE L'ASSISTANT RELU À NEUF » — ✅ commité (`f15475237`), non poussé — 🔚 relancer web, workers, passerelle Discord, serveurs MCP ; jouer `common.absent_model.ui` en service
+
+**Livré** (détail : `PROSPECTION_PIPELINE`, « Le geste au moment du CHOIX » ; `WAMA_HARNESS §9`) :
+- Décision (g) : dans tout menu de modèles du catalogue, assistant et apps, un modèle absent reste choisissable ; le choisir
+  demande « Installer » (la modale du model manager, même route) ou « Choisir un autre modèle ». Le modèle d'avant sert
+  pendant l'installation et si elle échoue. Mécanisme `model_install_question`, aucune ligne par app.
+- Décision (a) : deux réponses en parallèle dans une discussion, gardé tel quel.
+- Trouvé en route et corrigé : la page d'accueil enregistrait quatre fois les réglages de l'assistant à son chargement ;
+  deux tours d'une même discussion se mêlaient à l'écran ; un tour fini pendant la lecture de la discussion se perdait.
+
+**🔚 Point d'entrée** : après la relance, `run_nightly_tests --id common.absent_model.ui`. Il est vert sur un serveur jetable ;
+en service, la page d'accueil gardait son ancien gabarit en mémoire.
+
+**Contrôles mesurés** : suite élargie jouée en parts parallèles (109 modules, environ 4 580 tests) ; 98 gardes du choix et de la
+voix vertes après la première correction, 86 après la seconde ; chaque correctif rougi par mutation ; gestes
+`model_manager.install_choice.ui`, `common.chat_reopened`, `common.preview_chat_job` verts en service ; `check_docs` 0 cassée,
+0 périmée sur 5 544 ; `check_redundancy` 226, aucune sur les symboles de ce livrable ; `check_skills` 0 défaut. Corpus de
+manifestes : 83 périmés, aucun par ce livrable, pas régénérés.
+
+**Relecture à neuf** : trois relecteurs, dont deux sur la question d'installation. Les trois corrections demandées par le dernier
+(valeur posée sans événement, option disparue de la liste, second choix pendant la question) sont gardées par mutation, pas relues.
+
+**Limites de ce chantier**, écrites à leur domicile : recharger la page pendant l'installation perd le choix en attente, pas
+l'installation ; un domaine au seul modèle absent se dit en une phrase, sans question ; les menus écrits à la main du
+cam_analyzer (profil) et des réglages d'utilisateur de l'anonymizer n'y passent pas ; les poids d'un modèle du catalogue sont
+déclarés, la modale n'y montre donc pas de variantes.
+
+**Rouges d'autres chantiers, relevés sur l'arbre partagé** et absents de la liste du bloc précédent : `tests_temperature` ×3 ;
+`DownloadTokenTest` (« Profil » devenu « Mes connexions ») ; `AssistantSectionRevealsWhatItReceivesUnderV8Test`
+(`WamaPanels.reveal` absent du faux objet, depuis `6bed3a8bb`) ; `ListenSharesTheSynthesisChainTest` ;
+`OneWritingOfADurationTest` ; `EveryPollingLoopIsTheCommonOneTest` (`wama-processes.js`) ; `AccountMenuTest` (entrée
+« Langues ») ; `EntreesParDefautDeLaTacheTest` (`character-creation`) ; `InstallRouteTest` (`vendor_installer.py`, relevé avant
+le commit de ce chantier). Le fichier `cp_index_altered.js`, non suivi à la racine depuis le 20/12, n'est pas de cette session.
