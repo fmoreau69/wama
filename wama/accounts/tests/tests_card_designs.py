@@ -36,6 +36,30 @@ def _default():
     return UserProfile._meta.get_field('card_design').default
 
 
+def _blocks(css):
+    """`[(header, body)]` of the rules of `css` at its first level, nested rules left in the body."""
+    out, depth, head, start = [], 0, 0, 0
+    for at, char in enumerate(css):
+        if char == '{':
+            depth += 1
+            start = at + 1 if depth == 1 else start
+        elif char == '}':
+            depth -= 1
+            if not depth:
+                out.append((css[head:start - 1].strip(), css[start:at]))
+                head = at + 1
+        elif char == ';' and not depth:
+            head = at + 1
+    return out
+
+
+def _fold_blocks(css):
+    """The rules of the ONE block that says what a folded card is : one per density that folds."""
+    folded = [body for header, body in _blocks(css) if ':not(.inspector-selected' in header]
+    assert len(folded) == 1, '« folded » is said once'
+    return _blocks(folded[0])
+
+
 def _sources(pattern):
     # Sources SERVIES par les apps (pas `staticfiles/`, copie de déploiement, ni les jumelles
     # gitignorées : elles recopient ces fichiers et suivent leur source ; ni le code tiers de
@@ -169,12 +193,59 @@ class CardArrangementTest(TestCase):
         self.assertEqual(set(DENSITY_HIDES), set(_declared()))
         css = re.sub(r'/\*.*?\*/', '', (ROOT / 'wama/common/static/common/css/wama-card-v3.css').read_text(encoding='utf-8'),
                      flags=re.S)
+        folds = _fold_blocks(css)
         for density, hidden in DENSITY_HIDES.items():        # what is declared is what the stylesheet does
+            taken = ' '.join(body for scope, body in folds if f':is([data-card-design="{density}"]' in scope)
             self.assertEqual(set(hidden), {
                 part for part, selector in CARD_PARTS.items()
-                for rule in re.findall(r'([^{}]*)\{\s*display:\s*none', css)
-                if f'[data-card-design="{density}"] {selector}' in [one.strip() for one in rule.split(',')]}, density)
+                for rule in re.findall(r'([^{};]*)\{\s*display:\s*none', re.sub(r'@container[^{]*\{(?:[^{}]*\{[^{}]*\})*', '', taken))
+                if selector in [one.strip() for one in re.sub(r'^:is\((.*)\)$', r'\1', rule.strip()).split(',')]}, density)
         self.assertNotIn(OWN_DESIGN, _declared(), 'an arrangement is not a density of the profile')
+
+    def test_the_card_touched_is_whole_in_every_density_and_a_kept_one_opens_by_one_step(self):
+        """The rule of 2026-12-26 (CARD_DESIGN §11.6ter) : no density folds a card outside the block whose header
+        leaves out the card chosen, the lot chosen and the card in front of the pile ; a card KEPT open from the
+        one-line density still leaves its preview out, one from the density above shows everything."""
+        css = re.sub(r'/\*.*?\*/', '', (ROOT / 'wama/common/static/common/css/wama-card-v3.css').read_text(encoding='utf-8'), flags=re.S)
+        header = next(head for head, _body in _blocks(css) if ':not(.inspector-selected' in head)
+        for touched in ('.inspector-selected,', '.inspector-selected > .wama-card', '.is-stack-focus'):
+            self.assertIn(touched, header)
+        self.assertIn('.wama-queue-stacked .wama-card:not(.is-stack-focus)', header, 'in a pile, the one in front only')
+        for scope, body in _blocks(css):
+            if '[data-card-design=' in scope and 'own' not in scope and scope != header and not scope.endswith('.wcv3-unfold'):
+                self.assertNotIn('display: none', body, scope)
+        refined, compact = _fold_blocks(css)
+        self.assertIn('&:not(.is-kept)', refined[0])
+        self.assertNotIn('.is-kept', compact[0])
+        kept = [head for head, _body in _blocks(compact[1]) if 'is-kept' not in head]
+        self.assertEqual([':is(.wcv3-preview, .wama-card-preview)'], kept, 'kept open, a one-line card only lacks its preview')
+
+    def test_every_card_can_be_kept_open(self):
+        """The unfold button is rendered on every card : by the steps band every app card includes, the mother card
+        of a lot and the card of the journal."""
+        common = ROOT / 'wama/common/templates/common'
+        for name in ('_card_processes.html', '_batch_card.html', '_journal_card.html'):
+            text = re.sub(r'\{% comment.*?endcomment %\}', '', (common / name).read_text(encoding='utf-8'), flags=re.S)
+            self.assertIn("{% include 'common/_card_unfold.html' %}", text, name)
+            before = text[:text.index('_card_unfold.html')]
+            self.assertEqual(before.count('{% if') , before.count('{% endif'), f'{name} : under no condition')
+
+    def test_the_adaptive_widths_are_those_of_the_card(self):
+        from wama.common.utils.card_layout import NARROW_BELOW, WIDE_ABOVE
+        css = (ROOT / 'wama/common/static/common/css/wama-card-v3.css').read_text(encoding='utf-8')
+        self.assertIn(f'--wama-card-room-wide: {WIDE_ABOVE}; --wama-card-room-narrow: {NARROW_BELOW};', css)
+        js = (ROOT / 'wama/common/static/common/js/wama-card-v3.js').read_text(encoding='utf-8')
+        for width in (WIDE_ABOVE, NARROW_BELOW):
+            self.assertNotIn(str(width), js, 'declared once, by the sheet')
+
+    def test_the_assistant_sets_the_density_as_the_menu_does(self):
+        from wama.tool_api import set_card_density
+        self._nested({'rows': [{'brick': 'card_state', 'size': 1}, {'brick': 'card_input', 'size': 1}]})
+        for value in (*reversed(_declared()), 'own'):
+            self.assertEqual(value, set_card_density(self.user, value)['density'])
+            self.assertEqual(value, self._state()['design'])
+        self.assertEqual(_default(), UserProfile.objects.get(user=self.user).card_design, 'the density chosen last is kept')
+        self.assertIn('error', set_card_density(self.user, 'v1'))
 
     def test_every_card_template_carries_the_parts_under_a_body_of_its_own(self):
         """The stylesheet names a part by its class and makes a grid of the element AROUND `.wcv3` : the card

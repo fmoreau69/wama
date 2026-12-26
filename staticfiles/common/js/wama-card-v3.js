@@ -156,20 +156,83 @@
     measureBand(band);
   });
 
+  /* ── La card qu'on GARDE dépliée (CARD_DESIGN §11.6ter) ───────────────────────────────
+     Ce que « repliée » et « dépliée » montrent est à la feuille ; ici, deux faits qu'elle ne peut pas savoir :
+     les cards gardées — la file remplace une card entière à chaque mise à jour, et bien des gestes rechargent
+     la page — et la place que la file laisse à ses cards. */
+  var FILE = '[data-card-design]', KEPT = 'wama.card.kept.' + location.pathname;
+  var kept = new Set();
+  try { kept = new Set(JSON.parse(sessionStorage.getItem(KEPT) || '[]')); } catch (_) { /* rien de retenu */ }
+
+  function cardKey(card) {
+    var lot = card.matches('.is-batch') && card.closest('[data-batch-id]');
+    return lot ? 'b' + lot.dataset.batchId + ':' + (card.dataset.domain || '') : card.dataset.previewUrl || card.dataset.id;
+  }
+  function paintKept(card) {
+    var button = card.querySelector('.wcv3-unfold'), on = !!button && kept.has(cardKey(card));
+    if (card.classList.contains('is-kept') !== on) card.classList.toggle('is-kept', on);
+    if (!button || button.getAttribute('aria-expanded') === String(on)) return;
+    button.setAttribute('aria-expanded', String(on));
+    button.title = on ? 'Ne plus garder cette card dépliée' : 'Garder cette card dépliée';
+    button.setAttribute('aria-label', button.title);
+  }
+  document.addEventListener('click', function (e) {
+    var button = e.target.closest && e.target.closest('.wcv3-unfold'), card = button && button.closest('.wama-card');
+    if (!card) return;
+    var key = cardKey(card);
+    if (kept.has(key)) kept.delete(key); else kept.add(key);
+    try { sessionStorage.setItem(KEPT, JSON.stringify(Array.from(kept))); } catch (_) { /* pour cette page seulement */ }
+    paintKept(card);
+  });
+
+  /* Toucher une card l'ouvre et replie la précédente : si celle-ci était au-dessus, tout remonterait sous le
+     pointeur. La card touchée garde sa place à l'écran. */
+  document.addEventListener('click', function (e) {
+    var card = e.target.closest && e.target.closest(FILE + ' .wama-card'), queue = card && card.closest(FILE);
+    if (!card || queue.classList.contains('wama-queue-stacked')) return;
+    var top = card.getBoundingClientRect().top;
+    requestAnimationFrame(function () {
+      var moved = card.isConnected ? card.getBoundingClientRect().top - top : 0;
+      if (Math.abs(moved) < 1) return;
+      var scroller = window.WamaGestures && WamaGestures.scrollerOf ? WamaGestures.scrollerOf(queue) : null;
+      (scroller || document.scrollingElement).scrollTop += moved;
+    });
+  }, true);
+
+  /* La place d'une file en « Adaptatif » : celle de la FILE, pas de ses cards — une tuile de mosaïque est étroite
+     par choix. Les deux largeurs sont déclarées par la feuille. On ne change de palier qu'à 24 px au-delà : la
+     barre de défilement, née du palier lui-même, ferait osciller la file. */
+  function measureRoom(queue) {
+    var css = getComputedStyle(queue), width = queue.clientWidth, now = queue.dataset.cardRoom || '';
+    var wide = parseFloat(css.getPropertyValue('--wama-card-room-wide')), narrow = parseFloat(css.getPropertyValue('--wama-card-room-narrow'));
+    var room = '';
+    if (width && wide && narrow) {
+      room = width <= narrow + (now === 'narrow' ? 24 : 0) ? 'narrow' : width <= wide + (now ? 24 : 0) ? 'medium' : '';
+    }
+    if (room === now) return;
+    if (room) queue.dataset.cardRoom = room; else delete queue.dataset.cardRoom;
+  }
+
   var pending = null;
   function schedule() {
     if (pending) return;
     pending = requestAnimationFrame(function () {
       pending = null;
+      document.querySelectorAll(FILE).forEach(measureRoom);
+      document.querySelectorAll(FILE + ' .wama-card').forEach(paintKept);
       document.querySelectorAll(SEL_QUEUE).forEach(measure);
       document.querySelectorAll('.wcv3-processes').forEach(measureBand);
     });
   }
 
   function init() {
-    var queues = document.querySelectorAll(SEL_QUEUE);
+    var queues = document.querySelectorAll(SEL_QUEUE + ', ' + FILE);
     if (!queues.length) return;
     schedule();
+    if (window.ResizeObserver) {                    // une brique qu'on élargit, un volet qu'on ouvre
+      var room = new ResizeObserver(schedule);
+      queues.forEach(function (q) { room.observe(q); });
+    }
 
     // Les cards sont remplacées entières par upsertCard (rendu serveur) : on remesure quand
     // la file change, sinon une card terminée (qui gagne un menu de téléchargement) déborde.

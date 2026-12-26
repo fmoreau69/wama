@@ -34,7 +34,8 @@ CARD_PARTS = {
     'card_preview': '.wama-card-preview',
 }
 #: Ce que chaque densité ne montre pas : le départ d'un agencement fait depuis elle.
-DENSITY_HIDES = {'v3': (), 'v3np': ('card_preview',), 'v2': ('card_preview',)}
+#: « Adaptatif » n'en cache aucune d'office : il choisit entre les trois autres, card par card.
+DENSITY_HIDES = {'v3': (), 'v3np': ('card_preview',), 'v2': ('card_pipeline', 'card_preview'), 'auto': ()}
 #: Les gestes qu'une card sait rendre : pas d'onglets ni d'épinglage — ses parts restent dans la card.
 CARD_GESTURES = ('nest', 'unnest', 'shift', 'resize', 'collapse', 'expand')
 #: px : au-delà, l'agencement s'applique ; en deçà la card garde ses paliers étroits (`wama-card-v3.css`).
@@ -233,6 +234,18 @@ def prefer_density(user, on: bool) -> None:
         save_user_app_settings(user, CARD_PAGE, {DENSITY_FIRST: True})
     else:
         clear_user_app_settings(user, CARD_PAGE, [DENSITY_FIRST])
+
+
+def save_density(profile, value: str) -> str:
+    """La densité que `profile` choisit pour ses files, ou `OWN_DESIGN` (son agencement passe devant) : le geste du
+    menu et l'outil de l'assistant. Lève `ValueError` sur une valeur non déclarée ; rend la densité du profil."""
+    if value not in (*dict(type(profile).CARD_DESIGNS), OWN_DESIGN):
+        raise ValueError(f"Design inconnu : '{value}'")
+    prefer_density(profile.user, value != OWN_DESIGN)
+    if value != OWN_DESIGN and profile.card_design != value:
+        profile.card_design = value
+        profile.save(update_fields=['card_design'])
+    return profile.card_design
 
 
 def _density_field():

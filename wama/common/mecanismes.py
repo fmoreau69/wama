@@ -4099,7 +4099,7 @@ MECHANISMS = (
               "de page `card` (`volet.layout_home`), donc partagée, proposée, validée et jouée par l'assistant "
               "comme les autres. Vaut pour TOUTES les cards d'une file : le serveur la rend en UNE feuille "
               "(`card_css`), jamais card par card. Une densité en est un préréglage (`DENSITY_HIDES`) ; celle "
-              "que le compte choisit passe devant sans rien perdre (`prefer_density`). Les gestes : "
+              "que le compte choisit passe devant sans rien perdre (`save_density`). Les gestes : "
               "`wama-card-layout.js`, sur les fonctions de composition de `wama-layout.js`",
               'wama/common/utils/card_layout.py', 'docs/construction/ui/WAMA_VOLETS.md §3-ter',
               annexes=('wama/common/static/common/js/wama-card-layout.js',
@@ -4107,9 +4107,12 @@ MECHANISMS = (
     Mechanism('card_system', 'Card v3',
               "Dimensionnement déclaratif des pistes de card — dépend de l'app, des actions, "
               "des libellés (l'autre moitié vécue de la v3 — densités, pile — vit au front "
-              "de file : queue_front, qui appelle WamaCardV3.measure)",
+              "de file : queue_front, qui appelle WamaCardV3.measure) ; et la RÈGLE des densités : la card "
+              "touchée se montre entière, celle qu'on garde d'un bouton (`_card_unfold.html`), et « Adaptatif » "
+              "selon la place de la file et l'étage (§11.6ter)",
               'wama/common/static/common/js/wama-card-v3.js', 'docs/construction/ui/CARD_DESIGN.md §11',
-              annexes=('wama/common/templates/common/_card_state.html',),
+              annexes=('wama/common/templates/common/_card_state.html',
+                       'wama/common/templates/common/_card_unfold.html'),
               symbol='WamaCardV3'),         # global de base.html : compté par son symbole
     # Ajouté le 2026-10-03 (ROUTE §11 #25) : le socle existait depuis le 2026-08-22, rattaché
     # en simple annexe d'`import_front` — donc ni compté ni vérifié pour lui-même, à 0/10 dans

@@ -24,6 +24,7 @@
     var me = document.currentScript, block = document.getElementById('wama-card-layout');
     var state = block && JSON.parse(block.textContent);
     var App = global.WamaApp, OWN = 'own', NARROWEST = 56;            // px : le moins qu'une part garde
+    var UNSPLIT = { v2: 1, auto: 1 };                                  // une ligne, ou la densité que la place choisit
     var STEP = 48;                                                     // px : « Plus large », « Moins large »
     if (!state || !App) return;
 
@@ -388,7 +389,7 @@
     // ── Une frontière se tire, prises rangées ou non ───────────────────────────────────────────
     /** Les frontières de la card survolée : chaque part qui a une voisine à sa gauche. */
     function borders() {
-        if (!may('resize') || !near || !near.isConnected || !isCard(near) || dragging || state.design === 'v2'
+        if (!may('resize') || !near || !near.isConnected || !isCard(near) || dragging || UNSPLIT[state.design]
             || behind() || !isWide(near) || !lay()) return [];
         var boxes = boxesOf(near), tree = state.design === OWN ? state.tree : state.declared_tree, out = [];
         Object.keys(boxes).forEach(function (id) {

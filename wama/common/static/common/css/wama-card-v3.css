@@ -290,7 +290,7 @@
    donc jamais alors que les pistes débordent déjà. Les volets sont la norme dans WAMA, pas
    l'exception : la card doit se mesurer à SON conteneur.
    La card est elle-même le conteneur : sa largeur EST la largeur utile. */
-.wama-card { container-type: inline-size; }
+.wama-card { container-type: inline-size; position: relative; }
 /* Conteneur, la card enferme ce qu'elle contient : son menu ouvert, quel que soit son z-index, passait
    SOUS la card suivante, peinte après elle (2026-11-10, le PDF d'un lot masqué : 9 lignes sur 26).
    La card dont un menu est ouvert passe donc devant ses voisines, sous la barre du haut. */
@@ -356,7 +356,7 @@
 
 /* ═══ TROIS DENSITÉS DE CARD (CARD_DESIGN §11.4, refonte §11.6bis du 2026-09-28) ══════
    V3 « Détaillé » (défaut, règles principales ci-dessus) · V3NP « Affiné » (la v3 sans
-   aperçu) · V2 « Compact ». L'ancien « Détaillé » (v1 : réglages en liste verticale, sortie
+   aperçu) · V2 « Compact » · AUTO « Adaptatif » (elle choisit entre les trois). L'ancien « Détaillé » (v1 : réglages en liste verticale, sortie
    sous les sections) est RETIRÉ, avec son skin `.wama-chips--list` que plus rien ne posait.
 
    Le markup est le MÊME pour les trois : les 5 sections nommées émises par le template d'app.
@@ -366,46 +366,111 @@
    esthétique et doit être traitée comme une capacité déclarée.
    ─────────────────────────────────────────────────────────────────────────────────────── */
 
-/* ── V2 « Compact » — la version MINIMALISTE ────────────────────────────────────────
-   Règle de conception : tout ce que l'inspecteur donne déjà au clic SORT de la card. Il
-   reste de quoi identifier, situer et agir — rien de plus. Objectif : voir beaucoup
-   d'éléments d'un coup d'œil (~48 px contre ~110 en v3).
-   Ce qui sort : micro-étiquettes de section, bandeau d'identité, propriétés du média,
-   aperçu du résultat. Tout est dans le volet droit, à un clic. */
-[data-card-design="v2"] .wcv3-lbl,
-[data-card-design="v2"] .wcv3-head,
-[data-card-design="v2"] .wcv3-in-props,
-[data-card-design="v2"] .wcv3-preview,
-[data-card-design="v2"] .wama-card-preview { display: none; }
+/* ── LA RÈGLE, la même pour toutes les densités (Fabien, 2026-12-26) ─────────────────────
+   Une card est PAR DÉFAUT dans la densité de sa file. Celle qu'on touche (choisie, ou au premier plan de la
+   pile) se montre en entier ; en toucher une autre l'ouvre et replie la précédente. Son bouton de dépliage
+   (`_card_unfold.html`) la GARDE dépliée d'un cran (`.is-kept`, mémoire dans `wama-card-v3.js`) : de Compact à
+   Affiné, d'Affiné à Détaillé. « Repliée » se dit UNE fois, ici : le sélecteur qui ouvre ce bloc.
 
-[data-card-design="v2"] .wcv3 {
-  grid-template-columns:
-    var(--wcv3-c-input, minmax(0, 1.2fr))
-    minmax(0, 1fr)                              /* réglages */
-    minmax(0, 1fr)                              /* sortie   */
-    var(--wcv3-c-state, minmax(0, 96px))
-    var(--wcv3-c-actions, minmax(0, 186px));
-  align-items: center;                          /* une seule ligne : tout se centre dessus */
-  row-gap: .25rem;
+   « Adaptatif » (`auto`) ne dessine rien à lui : il CHOISIT entre les trois autres, card par card. D'abord la
+   place de la file (`data-card-room`, mesurée par `wama-card-v3.js` aux deux largeurs déclarées ici) : moyenne,
+   un cran de moins ; étroite, Compact. Puis l'étage : une card seule et la mère d'un lot ont la densité de la
+   file, chaque étage en dessous un cran de moins. Dans un lot où l'on est ENTRÉ, l'étage se compte depuis lui. */
+[data-card-design="auto"] { --wama-card-room-wide: 760; --wama-card-room-narrow: 430; }
+
+:is(.wama-card:not(.inspector-selected, .inspector-selected > .wama-card, .is-stack-focus),
+    .wama-queue-stacked .wama-card:not(.is-stack-focus)) {
+
+  /* Affiné — le Détaillé sans l'aperçu du résultat, qui reste au volet droit et à la card touchée. La vignette
+     d'ENTRÉE reste : elle identifie la card. */
+  :is([data-card-design="v3np"],
+      [data-card-design="auto"][data-card-room="medium"],
+      [data-card-design="auto"]:not([data-queue-entered]) :is(.collapse[data-wama-batch-key], .wama-derived),
+      [data-card-design="auto"] .wama-depth-root :is(.collapse[data-wama-batch-key], .wama-derived)) &:not(.is-kept) {
+    :is(.wcv3-preview, .wama-card-preview) { display: none; }
+  }
+
+  /* Compact — UNE ligne : identifier, situer, agir. Tout ce que le volet donne au clic en sort : étiquettes,
+     bandeau, propriétés, étapes, aperçu. Gardée dépliée, elle est Affinée : seul l'aperçu reste dehors. */
+  :is([data-card-design="v2"],
+      [data-card-design="auto"][data-card-room="narrow"],
+      [data-card-design="auto"][data-card-room="medium"] :is(.collapse[data-wama-batch-key], .wama-derived),
+      [data-card-design="auto"]:not([data-queue-entered]) :is(.collapse[data-wama-batch-key], .wama-derived) :is(.collapse[data-wama-batch-key], .wama-derived),
+      [data-card-design="auto"] .wama-depth-root :is(.collapse[data-wama-batch-key], .wama-derived) :is(.collapse[data-wama-batch-key], .wama-derived)) & {
+    :is(.wcv3-preview, .wama-card-preview) { display: none; }
+
+    &:not(.is-kept) {
+      padding: .2rem .4rem .2rem 1.1rem;          /* la place du bouton de dépliage, en tête de ligne */
+      .wcv3-unfold { inset: .3rem auto auto .1rem; }
+      :is(.wcv3-lbl, .wcv3-head, .wcv3-in-props, .wcv3-processes) { display: none; }
+      .wcv3-ingest:not(.wcv3-ingest--failed) { display: none; }   /* un échec, lui, prend sa ligne */
+      .card-body { padding: 0 !important; }       /* `py-2` de Bootstrap est lui-même `!important` */
+      .wcv3-body { padding-block: 0; }
+
+      /* Les sections gardent CHACUNE leur piste : repliées deux par deux dans une cellule, elles se
+         superposaient. La compacité vient de ce qu'on RETIRE. */
+      .wcv3 {
+        grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr)
+          var(--wcv3-c-state, minmax(0, 96px)) var(--wcv3-c-actions, minmax(0, 186px));
+        align-items: center;
+        row-gap: 0;
+      }
+      .wcv3-sec { grid-column: auto; border: none; padding: 0; }
+      .wcv3-sec--input :is(small, br) { display: none !important; }      /* `d-block` de Bootstrap l'est aussi */
+      .wcv3-in { align-items: center; }
+      .wcv3-thumb { width: 22px; height: 22px; }
+      :is(.wcv3-in-name, .wcv3-sec--input .filename) { font-size: .82rem; max-width: 100%;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      :is(.wcv3-out, .wcv3-actions) { flex-wrap: nowrap; }
+      .wcv3-out { overflow: hidden; }
+      .wcv3-sec--state { white-space: nowrap; overflow: hidden; }
+      :is(.wcv3-sec--state, .wcv3-state) { display: flex; align-items: center; gap: .35rem; }
+      :is(.wcv3-state > :not(.wcv3-state-line, .wama-eta), .wcv3-sec--state > small:not(.progress-text)) { display: none; }
+      .wcv3-actions .btn { padding-block: .1rem; }
+
+      /* La barre : le seul repère d'avancement une fois le reste retiré. Au bord de la card, sans hauteur. */
+      :is(.wcv3-bar, .wcv3-bar-cell) { position: absolute; inset: auto 0 0; margin: 0; }
+      :is(.wcv3-bar, .wcv3-bar-cell) .wama-progress-track { height: 3px; margin: 0 !important; border-radius: 0; }
+
+      /* La card MÈRE d'un lot, sur une ligne elle aussi. Ses colonnes suivent la fenêtre, pas la file. */
+      &.is-batch {
+        .row { flex-wrap: nowrap; }
+        .row > * { width: auto; min-width: 0; flex: 0 1 auto; margin-top: 0; }
+        .row > :first-of-type { flex: 1 1 0; }
+        .row > :last-child { flex: none; }
+        .row .row > :last-child { flex: 0 1 8rem; }
+        .wama-batch-meta { flex: 1 1 0; overflow: hidden; }
+        .wama-batch-meta :is(div, span, small) { flex-wrap: nowrap !important; white-space: nowrap; }
+        :is(small.d-block:not(:has([data-batch-field="total"])), .badge, .wama-batch-order, .wama-batch-evaluation) { display: none !important; }
+        .btn-group-actions { display: flex; flex-wrap: nowrap; gap: .25rem; }
+      }
+
+      /* À l'étroit : ce que la card FAIT et ce qu'elle DONNE sortent, puis les mots de l'état et les gestes
+         autres que ▶ — à un toucher de là. */
+      @container (max-width: 760px) {
+        .wcv3 { grid-template-columns: minmax(0, 1fr) max-content max-content; }
+        :is(.wcv3-sec--settings, .wcv3-sec--output) { display: none; }
+        &.is-batch .row .row > :not(:first-child, :has([data-batch-field="total"])) { display: none; }
+      }
+      @container (max-width: 430px) {
+        .wcv3-state-line > :not(.wama-status-dot) { display: none; }
+        :is(.wcv3-actions, .btn-group-actions) > :not(.wama-cycle-btn, .btn-group:has(.batch-start-btn), :only-child) { display: none; }
+      }
+    }
+  }
 }
-/* Les 5 sections gardent CHACUNE leur piste. Une version précédente les repliait deux par
-   deux dans la même cellule de grille : elles ne se suivaient pas, elles se SUPERPOSAIENT —
-   les libellés se chevauchaient à l'écran. En v2 la compacité vient de ce qu'on RETIRE
-   (étiquettes, bandeau, propriétés, aperçu), pas d'un repli de colonnes. */
-[data-card-design="v2"] .wcv3-sec { border-left: none; padding-left: 0; }
-[data-card-design="v2"] .wcv3-thumb { width: 24px; height: 24px; }
-[data-card-design="v2"] .wcv3-in-name { font-size: .82rem; }
-[data-card-design="v2"] .card-body { padding-top: .35rem; padding-bottom: .35rem; }
-/* La barre reste : elle est le seul repère de progression une fois l'aperçu retiré. */
-[data-card-design="v2"] .wcv3-bar { margin-top: .2rem; }
 
-/* ── V3NP « Affiné » — la v3 SANS aperçu ────────────────────────────────────────────
-   Même grille, mêmes sections, mêmes étiquettes que le « Détaillé » : seul l'aperçu du
-   résultat sort (il reste au volet droit, à un clic). La vignette d'ENTRÉE reste — elle sert
-   à identifier la card, pas à prévisualiser son résultat (la v2 la garde aussi). */
-[data-card-design="v3np"] .wcv3-preview,
-[data-card-design="v3np"] .wama-card-preview { display: none; }
-
+/* Le bouton de dépliage : en haut à droite de la card, dans son bandeau ; en tête de ligne en Compact. Il se
+   montre là où la densité replie quelque chose, card touchée comprise : c'est là qu'on dit « garde-la ouverte ». */
+.wcv3-unfold { display: none; position: absolute; inset: .15rem .3rem auto auto; border: none; background: none;
+  padding: .1rem .3rem; font-size: .7rem; line-height: 1.2; color: var(--wama-text-label); }
+:is([data-card-design="v3np"], [data-card-design="v2"], [data-card-design="auto"][data-card-room],
+    [data-card-design="auto"] :is(.collapse[data-wama-batch-key], .wama-derived)) .wcv3-unfold { display: block; }
+/* La mère d'un lot n'a pas d'aperçu : Affinée, elle ne replie rien. */
+[data-card-design="v3np"] .is-batch .wcv3-unfold,
+[data-card-design="auto"][data-card-room="medium"] .is-batch:not(.collapse[data-wama-batch-key] .is-batch) .wcv3-unfold { display: none; }
+.wcv3-unfold:hover, .wcv3-unfold[aria-expanded="true"] { color: var(--wama-text-strong); }
+.wcv3-unfold[aria-expanded="true"] i { transform: rotate(90deg); }
 
 /* Le sélecteur de densité s'insère dans un toolbar déjà chargé (tri, filtre, disposition,
    pile, puis les actions de file) : à taille normale il le faisait passer à la ligne sur les

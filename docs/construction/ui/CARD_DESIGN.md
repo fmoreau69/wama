@@ -1154,7 +1154,7 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
     possibilité de revenir à un affichage plus complet avec un simple bouton sur la card. Ça
     permet de faire du global ou de l'individuel. »* (Le manque « Compact, file du volet seule ? »
     du concile est donc tranché : partout.)
-    ⏳ `decision:densite-gardee-dans-la-file` **Proposition de Fabien, à rediscuter** (pas une décision) : la densité appliquée à la file
+    ✅ **Tranché par Fabien le 2026-12-26** (construit : §11.6ter) : la densité appliquée à la file
     PERSISTE tant que l'utilisateur ne l'a pas changée ; déplier une card replie celle qu'il avait
     dépliée avant — en naviguant, les cards prennent tour à tour la forme de la précédente ;
     combinable avec la pile. Distinct du repli d'une BRIQUE à son titre (triangle, choix gardé par
@@ -1399,6 +1399,7 @@ Deux pièges rencontrés, tous deux visibles seulement à l'écran :
 | 1 (défaut) | **Détaillé** | `v3` | l'ancien « Affiné » : 5 sections alignées, étiquettes, aperçu du résultat |
 | 2 | **Affiné** | `v3np` | le même, **sans l'aperçu** (`.wcv3-preview`, `.wama-card-preview`) — il reste au volet droit, à un clic |
 | 3 | **Compact** | `v2` | inchangé : une ligne, sans étiquettes ni bandeau ni propriétés ni aperçu |
+| 4 (2026-12-26) | **Adaptatif** | `auto` | l'une des trois, selon la place de la file et l'étage de la card (§11.6ter) |
 
 - **L'ancien « Détaillé » (`v1`) est retiré** (`REMOVAL_LEDGER` R78) avec ses deux blocs CSS et
   le skin `.wama-chips--list`, que plus aucun gabarit ni JS ne posait. Aucun profil ne le portait
@@ -1428,6 +1429,35 @@ Deux pièges rencontrés, tous deux visibles seulement à l'écran :
   `[data-card-design="…"]` des feuilles servies vise une densité déclarée (CSS mort) ; toute
   densité autre que le défaut a ses règles ; tout repli (`|default:'…'`, `|| '…'`) égale le
   défaut ; la vue enregistre chaque densité et refuse `v1`. Contre-épreuve : 4 mutations, 4 rouges.
+
+### 11.6ter LA RÈGLE DES DENSITÉS, et « Adaptatif » (décision de Fabien, 2026-12-26)
+
+> *« Toutes les cards sont par défaut dans la densité de la file, celle que je touche est rendue complètement
+> visible. En toucher ou naviguer sur une autre rend la nouvelle complètement visible en repliant la précédente.
+> Le geste de garder ouvert serait le clic sur les futurs boutons de dépliage déjà prévus. »*
+
+- ✅ **Une règle, toutes les densités.** « Repliée » se dit UNE fois, dans le sélecteur qui ouvre le bloc des
+  densités de `wama-card-v3.css` : toute card, SAUF celle qu'on a choisie (souris, flèches), les cards dont le lot
+  est choisi, et la card au premier plan de la pile. Aucun état neuf : la sélection et la pile existaient. La card
+  touchée garde sa place à l'écran quand celle du dessus se replie (`wama-card-v3.js`).
+- **Garder ouverte** : le bouton de dépliage de la card (`_card_unfold.html`), un cran — Compact → Affiné, Affiné →
+  Détaillé. Retenu par page le temps de la session du navigateur, comme l'étage d'un lot entré.
+- **Compact est UNE ligne étroite** (32 à 40 px) : la bande des étapes en sort aussi, la card MÈRE d'un lot s'y met,
+  et à l'étroit il reste le nom, l'état et ▶ (sous 760 px, les réglages et la sortie sortent ; sous 430, les
+  autres gestes) — tout le reste est à un toucher.
+- **« Adaptatif » (`auto`)**, quatrième entrée du menu, ne dessine rien à lui : il choisit entre les trois, card par
+  card. D'abord la PLACE de la file (jusqu'à 760 px un cran de moins, jusqu'à 430 px Compact), puis l'ÉTAGE (card
+  seule et mère : Détaillé ; fille d'un lot : Affiné ; plus profond : Compact ; dans un lot où l'on est entré,
+  l'étage se compte depuis lui). Une densité choisie à la main n'est jamais changée par la place.
+- **La pile suit** : ses cards ont leur densité, celle de devant est entière.
+- **« Mon agencement » reste tel qu'on l'a rangé** : une part retirée le reste, card touchée comprise — la remettre
+  est un geste d'agencement. L'assistant choisit la densité comme le menu (`set_card_density`).
+- Gardes : `wama/accounts/tests/tests_card_designs.py` (la règle dite une fois, chaque card a son bouton, les largeurs
+  déclarées une fois) ; navigateur : `<page>.card_density`, toutes les pages à cards (`ui_smoke_density.py`), joué le
+  2026-12-26 sur cinq pages (converter, reader, transcriber, composer, anonymizer : tous les gestes) ; avec la feuille
+  d'avant, 5 gestes sur 14. Les autres pages n'avaient aucune card au compte de test : pas jouées.
+- ⏳ L'étage 2 d'« Adaptatif » (Compact au plus profond) n'est tenu que par la feuille : aucune file du compte de test
+  ne porte de lot dans un lot en permanence, le geste ne le voit pas.
 
 ### 11.7 TRANSCRIBER — émission des 5 sections (2026-08-01)
 

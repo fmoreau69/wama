@@ -1,4 +1,5 @@
-{% comment %}OUTIL « densité » — DESIGN de card, 3 densités coexistantes (CARD_DESIGN §11.4).
+{% comment %}OUTIL « densité » — DESIGN de card, 3 densités coexistantes (CARD_DESIGN §11.4), et « Adaptatif »
+qui choisit entre elles, card par card (§11.6ter, 2026-12-26). Dans toutes, la card touchée se montre entière.
 Markup DÉPLACÉ de `_queue_toolbar.html`, inchangé.
 
 Ce n'est ni la disposition de la file ni la pile : c'est l'anatomie d'une card. Les 3 lisent la
@@ -28,6 +29,8 @@ Les gestes : `wama-card-layout.js`.{% endcomment %}
             Affiné <small class="text-muted d-block">le même, sans aperçu</small></button></li>
         <li><button class="dropdown-item wama-design-opt" data-value="v2" type="button">
             Compact <small class="text-muted d-block">une ligne par élément</small></button></li>
+        <li><button class="dropdown-item wama-design-opt" data-value="auto" type="button">
+            Adaptatif <small class="text-muted d-block">selon la place et l'imbrication</small></button></li>
         {% if user.is_authenticated and card_state %}
         <li{% if not card_state.arranged %} hidden{% endif %} data-card-own><button class="dropdown-item wama-design-opt wama-design-own" data-value="own" type="button">
             Mon agencement <small class="text-muted d-block">les parts rangées à ma façon</small></button></li>

@@ -1394,6 +1394,35 @@ def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = 
                        "l'en-tête) revient à la disposition d'origine."}
 
 
+@tool_effect(WRITE)
+def set_card_density(user, density: str) -> dict:
+    """
+    Set how much the cards of every queue of this user show. Whatever the density, the card one touches is shown
+    whole, and the previous one folds back.
+
+    Args:
+        density: 'v3' (Détaillé: everything, the preview too), 'v3np' (Affiné: without the preview), 'v2' (Compact:
+            one line per card), 'auto' (Adaptatif: the density follows the room of the queue, then the nesting level
+            of the card), or 'own' (the arrangement of the cards this user made).
+
+    Returns:
+        {"density", "message"} or {"error"}.
+    """
+    if refusal := _signed_in_refusal(user, "Modification"):
+        return refusal
+    from wama.accounts.models import UserProfile
+    from wama.common.utils.card_layout import card_state, save_density
+    profile, _ = UserProfile.objects.get_or_create(user=user)
+    try:
+        save_density(profile, density)
+    except ValueError as exc:
+        return {'error': f"{exc}. Densités : {', '.join(value for value, _label in UserProfile.CARD_DESIGNS)}, own."}
+    user.profile = profile
+    shown = card_state(user)['design']
+    label = dict(UserProfile.CARD_DESIGNS).get(shown, 'Mon agencement')
+    return {'density': shown, 'message': f"Cards de vos files : {label} — rechargez la page pour le voir."}
+
+
 @tool_effect(READ)
 def get_media_asset_url(user, asset_id: int) -> dict:
     """
@@ -9973,6 +10002,7 @@ TOOL_REGISTRY = {
     'remove_page_brick':      remove_page_brick,
     'add_page_brick':         add_page_brick,
     'arrange_page_brick':     arrange_page_brick,
+    'set_card_density':       set_card_density,
     # Les touches d'une brique réglées par un compte (2026-11-15) — le geste de la page des briques.
     'set_brick_keys':         set_brick_keys,
     'set_overlay_layers':     set_overlay_layers,
@@ -10042,6 +10072,7 @@ TOOL_APP_OVERRIDE = {
     'remove_page_brick':   None,
     'add_page_brick':      None,
     'arrange_page_brick':  None,
+    'set_card_density':    None,
     'set_brick_keys':      None,
     'set_overlay_layers':  None,
     # Ouvrir une page : transverse — le droit est celui de la PAGE, décidé dans le corps par la

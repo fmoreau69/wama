@@ -228,8 +228,8 @@ class DevelopmentSurfaceEffectsTest(TestCase):
 #: l'accord qu'elle attend (`tool_effect(approval=…)`) ou prendre `confirm` ; les triades (ajouter,
 #: lancer) sont directes par décision de Fabien (2026-12-01).
 DIRECT_WRITES = {
-    # Ranger dans SES classeurs et filtrer l'affichage : un lien, défait du même geste, aucun droit.
-    'file_in_binder', 'filter_by_binder',
+    # Filtrer l'affichage par un classeur : défait du même geste, aucun droit (ranger, lui, attend un accord).
+    'filter_by_binder',
     # ranger, régler, copier, arrêter ses propres cards
     'duplicate_item', 'duplicate_batch', 'launch_batch', 'stop_item',
     # un document de sortie : un fichier de plus dans SES fichiers, privé, qu'il supprime (2026-12-25)
@@ -254,6 +254,7 @@ DIRECT_WRITES = {
     'schedule_items', 'reschedule_action', 'cancel_scheduled_action', 'remove_page_brick',
     'add_page_brick', 'arrange_page_brick',
     'reset_page_layout', 'set_brick_keys', 'set_overlay_layers', 'request_app_access', 'request_role',
+    'set_card_density',
     'remember_fact',               # une proposition, inactive jusqu'à sa validation
     # le catalogue et ses gardiens : recalculés du disque ou des sources, réservés aux développeurs
     'sync_model_catalog', 'sync_model_benchmarks', 'search_models', 'prospect_models',

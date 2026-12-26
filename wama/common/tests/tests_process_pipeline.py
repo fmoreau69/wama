@@ -2116,12 +2116,13 @@ class WhatTheCardShowsTest(TestCase):
         self.assertIn('data-s="STALE"', html)
         self.assertIn('2 min 39 s', html, 'the duration in the units of the common brick')
         self.assertIn('périmé', html)
-        self.assertEqual('', render_to_string('common/_card_processes.html',
-                                              {'processes': []}).strip())
+        unfold = render_to_string('common/_card_unfold.html').strip()     # every card has it, steps or not (2026-12-26)
+        self.assertEqual(unfold, render_to_string('common/_card_processes.html',
+                                                  {'processes': []}).strip())
         single = render_to_string('common/_card_processes.html', {'processes': [
             {'key': 'render', 'label': 'Rendu', 'degree': 'required', 'status': JOB_SUCCESS,
              'duration_s': 54.0, 'model_key': '', 'output_label': '', 'error': ''}]})
-        self.assertEqual('', single.strip(), 'one process is not a pipeline to show')
+        self.assertEqual(unfold, single.strip(), 'one process is not a pipeline to show')
 
     def test_the_live_update_says_a_lost_output_like_the_template(self):
         """The JS twin of the band (`WamaApp.updateProcessRows`, during a treatment) applies the

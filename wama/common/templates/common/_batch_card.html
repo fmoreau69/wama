@@ -115,7 +115,7 @@ lot… » du menu de la card.{% endcomment %}
                     {% endif %}
                 </div>
                 {# Méta COMMUNES aux filles (≈ colonne « options ») — slot d'app #}
-                <div class="col-md-3">
+                <div class="col-md-3 wama-batch-meta">
                     {% if meta_template %}{% include meta_template %}{% endif %}
                 </div>
                 {# État agrégé (≈ colonne « état ») #}
@@ -243,6 +243,7 @@ lot… » du menu de la card.{% endcomment %}
             </div>
         </div>
     </div>
+    {% include 'common/_card_unfold.html' %}
     {# Les ÉTAPES du lot, chacune lancée sur toutes les filles (2026-11-18) — rien sans pipeline. #}
     {% include 'common/_batch_processes.html' %}
     {% comment %}L'ORDRE du lot qui tourne (marche 6 de l'ordonnanceur de lot) : ce que

@@ -69,6 +69,7 @@ class UserProfile(models.Model):
         ('v3', 'Détaillé — sections alignées, aperçu compris'),
         ('v3np', 'Affiné — le même, sans aperçu'),
         ('v2', 'Compact — une ligne par élément'),
+        ('auto', "Adaptatif — selon la place et l'imbrication"),
     ]
     card_design = models.CharField(
         max_length=4, choices=CARD_DESIGNS, default='v3',

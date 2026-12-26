@@ -790,14 +790,11 @@ def layout_update(request):
 
     if 'card_design' in data:
         # Une densité est un réglage du profil ; « Mon agencement » dit que celui du compte passe devant.
-        from wama.common.utils.card_layout import OWN_DESIGN, prefer_density
-        design = data.get('card_design')
-        valid = [c[0] for c in UserProfile.CARD_DESIGNS]
-        if design not in (*valid, OWN_DESIGN):
-            return JsonResponse({'error': f"Design inconnu : '{design}'"}, status=400)
-        prefer_density(request.user, design != OWN_DESIGN)
-        if design != OWN_DESIGN:
-            profile.card_design = design
+        from wama.common.utils.card_layout import save_density
+        try:
+            save_density(profile, data.get('card_design'))
+        except ValueError as exc:
+            return JsonResponse({'error': str(exc)}, status=400)
         changed.append('card_design')
 
     # Les voisines lisibles de la pile : un réglage d'utilisateur, pas un champ du profil.

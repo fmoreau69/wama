@@ -27,6 +27,7 @@ Contexte : e = Entree (services/journal.py).
      {% if e.saillance %}data-saillance="{{ e.saillance }}"{% endif %}>
 
   <div class="wcv3-body">
+  {% include 'common/_card_unfold.html' %}
   <div class="wcv3-head">#{{ e.pk }}<span class="sep">·</span>{{ e.date|date:"d/m H:i" }}</div>
 
   <div class="wcv3">
