@@ -152,7 +152,7 @@ def _note_released(instance, field_name: str, file_name: str) -> bool:
     from wama.common.services.released_files import release_path
     owner = _owner_id(instance)
     user = get_user_model().objects.filter(pk=owner).first() if owner else None
-    return release_path(file_name, user,
+    return release_path(file_name, user, card=instance,
                         origin=f'{instance._meta.label}#{instance.pk} · {field_name}') is not None
 
 

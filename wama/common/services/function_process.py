@@ -310,7 +310,7 @@ def release_work_file(item) -> bool:
     try:
         from wama.common.services.released_files import release_path
         rel = work_file(item, store.extension)
-        return release_path(rel, getattr(item, 'user', None),
+        return release_path(rel, getattr(item, 'user', None), card=item,
                             origin=f'{item._meta.label}#{item.pk} · fichier de travail') is not None
     except Exception:
         return False

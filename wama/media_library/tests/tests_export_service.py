@@ -228,6 +228,18 @@ class ProvenanceEtRetraitTest(TestCase):
         out = export_item_to_library(self.moi, 'composer', self.gen.pk, asset_type='audio_music')
         asset = UserAsset.objects.get(pk=out['asset_id'])
         self.assertEqual((asset.source_app, asset.source_pk), ('composer', self.gen.pk))
+        # La FILIATION (2026-12-26, marche ②) : l'asset est issu de la card ; la fenêtre
+        # « Informations » de son fichier le dit ; l'asset qui part emporte son lien.
+        from wama.common.models import LineageLink
+        from wama.common.services.lineage import of_file
+        link = LineageLink.objects.get(derived_object_type='UserAsset', derived_object_id=str(asset.pk))
+        self.assertEqual(('ComposerGeneration', str(self.gen.pk), LineageLink.RELATION_ASSET),
+                         (link.source_object_type, link.source_object_id, link.relation))
+        self.assertTrue(any(o['text'].startswith('Rangé depuis')
+                            for o in of_file(asset.file.name, self.moi)['origins']))
+        asset.delete()
+        self.assertFalse(LineageLink.objects.filter(derived_object_type='UserAsset',
+                                                    derived_object_id=str(link.derived_object_id)).exists())
 
     def test_une_sortie_deja_rangee_sous_ce_role_est_REFUSEE_meme_sous_un_autre_nom(self):
         """Sans la provenance, un second rangement sous un autre nom passait : deux copies, et la
@@ -557,6 +569,12 @@ class AddedFileLivesInTheLibraryTest(TestCase):
         files_after = len([p for p in Path(self.tmp).rglob('*') if p.is_file()])
         self.assertEqual(files_before, files_after,
                          'aucun octet dupliqué : le compte de fichiers ne change pas')
+        # La FILIATION (2026-12-26, marche ②) : l'asset est issu du fichier qu'il était — l'adresse
+        # d'avant, que le déplacement (`repoint`) n'emmène pas.
+        from wama.common.models import LineageLink
+        self.assertEqual([rel], list(LineageLink.objects.filter(
+            derived_object_type='UserAsset', derived_object_id=str(asset.pk),
+            relation=LineageLink.RELATION_ASSET).values_list('source_path', flat=True)))
 
     def test_the_file_managers_index_FOLLOWS_the_moved_file(self):
         """⚠ Le repointage ne saute PAS `UserFile` : cet index dérive sinon (20 lignes mortes

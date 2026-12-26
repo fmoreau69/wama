@@ -316,6 +316,25 @@ class RemovalAsksAboutTheRagTest(TestCase):
         self.assertEqual([[]] * 4, [c.args[2] for c in read.call_args_list],
                          'no path of another account reaches the reading')
 
+    def test_a_file_added_for_itself_that_moves_is_not_said_gone(self):
+        """Filiation, marche ② (2026-12-26) : le lien d'un fichier versé au RAG SUIT le fichier
+        (`file_references.repoint`) ; « Mon RAG » le lit à sa nouvelle adresse au lieu de le dire
+        « source disparue ». Un document sans lien lit toujours l'adresse de son dépôt."""
+        from wama.common.memory.index import add_to_rag, list_rag
+        from wama.common.utils.file_references import repoint
+        source_id = f'file:{self.user.pk}:moving'
+        add_to_rag(self.user, 'un fichier versé pour lui-même, puis renommé', source_ref=self.rel,
+                   source_id=source_id, origin={'path': self.rel, 'gesture': 'rag.file'})
+        moved = self.rel.replace('rag_out.wav', 'rag_out_renamed.wav')
+        (Path(settings.MEDIA_ROOT) / self.rel).rename(Path(settings.MEDIA_ROOT) / moved)
+
+        def gone():
+            return {d['source_id']: d['source_gone'] for d in list_rag(self.user)}
+        self.assertTrue(gone()[source_id], 'before the link follows, the deposit path leads nowhere')
+        repoint(self.rel, moved)
+        self.assertFalse(gone()[source_id], 'the link followed the file')
+        self.assertTrue(gone()[self.file], 'a document without a link reads its deposit path')
+
     def test_a_file_of_a_connected_folder_is_marked_only_when_it_is_gone(self):
         """Un fichier d'un dossier connecté est versé sous son adresse `mounts/<id>/…`
         (`add_file_to_rag`) : il se lit LÀ (`source_disk_path`), pas sous les médias. Disparu quand

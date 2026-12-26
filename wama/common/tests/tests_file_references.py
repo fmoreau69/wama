@@ -117,6 +117,50 @@ class FileReferencesBrickTest(_TempMediaMixin, TestCase):
                 self.assertEqual(self._temp(account, f'moved_{surface}/deep/f.bin'),
                                  getattr(el, field).name)
 
+    def test_an_input_and_a_released_file_are_drawn_from_their_source_and_follow_it(self):
+        """Filiation, marche ② (2026-12-26, `ROUTE §10.7.17`) : la trace d'une entrée écrit son lien
+        (remplacée ou oubliée, il part avec elle), le fichier qu'une card libère est issu d'elle, et un
+        déplacement emmène les deux liens ; la note qui part (fichier repris, supprimé) emporte le sien."""
+        from wama.common.models import LineageLink, ReleasedFile
+        from wama.common.services.released_files import release_path
+        from wama.common.utils.file_references import repoint
+        from wama.common.utils.provenance import forget_provenance, record_provenance
+        for surface, account, model in self._fleet():
+            with self.subTest(surface=surface):
+                src = self._write(self._temp(account, f'src_{surface}.bin'))
+                el, field = self._card_pointing_at(model, account,
+                                                   self._temp(account, f'copy_{surface}.bin'))
+
+                def inputs():
+                    return set(LineageLink.objects.filter(
+                        derived_object_type=model.__name__, derived_object_id=str(el.pk),
+                        relation=LineageLink.RELATION_INPUT).values_list('source_path', flat=True))
+                record_provenance(el, field, kind='temp', ref=src)
+                self.assertEqual({src}, inputs())
+                moved = self._temp(account, f'sub/src_{surface}.bin')
+                self.assertGreaterEqual(repoint(src, moved)['lineage'], 1)
+                self.assertEqual({moved}, inputs(), 'the link follows the file')
+                record_provenance(el, field, kind='url', ref='https://example.org/a.bin')
+                self.assertEqual({'https://example.org/a.bin'}, inputs(),
+                                 'a replaced trace takes its link with it')
+                forget_provenance(el, field)
+                self.assertEqual(set(), inputs())
+
+                out = self._write(self._temp(account, f'out_{surface}.bin'))
+                release_path(out, account, origin='x', card=el)
+                link = LineageLink.objects.get(derived_path=out,
+                                               relation=LineageLink.RELATION_RELEASED)
+                self.assertEqual((model.__name__, str(el.pk)),
+                                 (link.source_object_type, link.source_object_id))
+                renamed = self._temp(account, f'out2_{surface}.bin')
+                (Path(self.tmp) / out).rename(Path(self.tmp) / renamed)
+                repoint(out, renamed)
+                self.assertTrue(LineageLink.objects.filter(
+                    derived_path=renamed, relation=LineageLink.RELATION_RELEASED).exists())
+                ReleasedFile.objects.filter(path=renamed).delete()
+                self.assertFalse(LineageLink.objects.filter(derived_path=renamed).exists(),
+                                 'the note leaves, its link too')
+
     def test_moving_a_file_or_a_folder_carries_the_execution_lines_too(self):
         """2026-10-28 (Fabien) : the line of a process RECOPIES the field of its card — moving the
         file left it behind, and the band said « sortie perdue » for a file that had only moved."""

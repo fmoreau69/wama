@@ -995,6 +995,11 @@ def check_released_files():
                 red = page.locator('#fileInfoModal .file-info-table td.text-danger')
                 verdicts.append((red.count() == 1 and 'aucune card' in red.inner_text(),
                                  'informations du fichier : inutilisé, en rouge'))
+                # Sa FILIATION (2026-12-26, `lineage.of_file`) : il est issu de la card qui l'a libéré.
+                came_from = ' '.join(page.locator('#fileInfoModal .file-info-table tr',
+                                                  has_text='Vient de').all_inner_texts())
+                verdicts.append(('Libéré par' in came_from and str(kept_job.pk) in came_from,
+                                 f'informations du fichier : la card qui l’a libéré ({came_from!r})'))
                 page.click('#fileInfoModal [data-bs-dismiss="modal"]')
                 page.wait_for_selector('#fileInfoModal', state='hidden', timeout=10000)
                 # …et il figure dans l'onglet « Inutilisés » de la médiathèque, d'où on le supprime

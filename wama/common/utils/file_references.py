@@ -421,10 +421,10 @@ def repoint(old_path, new_path, *, folder=False) -> dict:
     d'exécution.
 
     À appeler APRÈS le déplacement réussi sur le disque. Rend
-    `{'direct': n, 'sources': m, 'lines': k, 'versions': v}`.
+    `{'direct': n, 'sources': m, 'lines': k, 'versions': v, 'lineage': l}`.
     """
     old, new = _normalized(old_path), _normalized(new_path)
-    counts = {'direct': 0, 'sources': 0, 'lines': 0, 'versions': 0}
+    counts = {'direct': 0, 'sources': 0, 'lines': 0, 'versions': 0, 'lineage': 0}
     if not old or not new or old == new:
         return counts
 
@@ -489,6 +489,11 @@ def repoint(old_path, new_path, *, folder=False) -> dict:
                 value[i] = _entry_moved(value[i], _moved(_entry_rel(value[i])))
             model.objects.filter(pk=pk).update(**{name: value})
             counts['versions'] += len(hits)
+        # Les liens de FILIATION suivent aussi (2026-12-26, `ROUTE §10.7.17` marche ②) : un fichier versé
+        # au RAG puis renommé, déplacé ou rangé en médiathèque n'est plus dit « source disparue », et
+        # ce qui en est issu se lit à sa nouvelle adresse.
+        from wama.common.services import lineage
+        counts['lineage'] = lineage.follow(old, new, folder=folder)
     return counts
 
 

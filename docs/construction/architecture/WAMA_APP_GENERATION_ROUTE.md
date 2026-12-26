@@ -13310,7 +13310,7 @@ brique (`by_frame` nomme la clé d'identité ; `_links` relie d'abord par elle, 
 place, avec son seuil), sans effet par défaut — détail : `CAM_ANALYZER_CHAINE_TRAITEMENT.md`, « Repris
 le 2026-12-17 », point 2. Elle s'écrit avec son premier consommateur, pas avant.
 
-#### 10.7.17 La FILIATION — ce qui est issu de quoi, une lecture pour tout WAMA (cartographie du 2026-12-25 ; ✅ décidée le 2026-12-26 — une seule table — ; 🔄 marche ① livrée, ② à ⑤ ⏳)
+#### 10.7.17 La FILIATION — ce qui est issu de quoi, une lecture pour tout WAMA (cartographie du 2026-12-25 ; ✅ décidée le 2026-12-26 — une seule table — ; 🔄 marches ① et ② livrées, ③ à ⑤ ⏳)
 
 **La demande (Fabien, 2026-12-25)** : *« Ne faut-il pas faire un mécanisme universel, global et commun
 dans tout WAMA pour les éléments dérivés afin de tracer ce qui est dérivé via le RAG, etc. […] Toutes
@@ -13367,7 +13367,9 @@ les copies, ni le RAG, ni les fichiers qui en sont issus, ni rien d'un dossier c
 3. **« Retirer de la médiathèque » du menu d'une card** ne posait pas la question du RAG — ✅ corrigé
    le 2026-12-25 (`wama-card-menu.js`, la confirmation commune) ; mais elle ne voit que le fichier qui
    part, pas ce qui en est issu.
-4. **`repoint` ne suit pas le RAG** (aucune occurrence de `RagDocument` dans `file_references.py`) :
+4. **`repoint` ne suit pas le RAG** — ✅ par la filiation le 2026-12-26 (marche ②, ci-dessous) pour un
+   fichier versé au RAG après la marche ① ; un document d'avant (aucun lien) lit toujours son adresse de
+   dépôt. Constat d'origine (aucune occurrence de `RagDocument` dans `file_references.py`) :
    renommer, déplacer, ranger en médiathèque marque un document « source disparue » à tort ; ni
    `ElementInput.edits['file']` (`port_fields.py:745` : la coupe et les masques d'une card tombent en
    silence — lu, non éprouvé) ; ni les copies de lecture.
@@ -13440,6 +13442,27 @@ contrainte « une partie a UN parent » de D12 sera une contrainte partielle de 
   main ;
 - la base n'empire pas : `DatabaseDoesNotDriftTest.test_only_the_lineage_links_two_elements` — seule
   `common.LineageLink` relie deux éléments par leur adresse.
+
+**🔄 Marche ② livrée le 2026-12-26** — les fichiers. Deux choix faits en l'absence de réponse de Fabien,
+chacun réversible et dit : l'issu peut être un FICHIER (colonne `derived_path`, migration `common/0083`,
+la forme que la proposition décrivait — « issu : une adresse ») ; les écritures d'avant la marche ne
+sont PAS recopiées en liens, la vue les lit là où elles sont (le lecteur d'abord, §10.7.11).
+- les écrivains : l'ENTRÉE d'une card (`provenance.sync_input_lineage` : ses liens « entrée » sont
+  exactement les sources de ses traces, une trace remplacée ou oubliée emporte le sien) ; l'ASSET de la
+  médiathèque (la card d'où il est rangé, ou le fichier de l'espace de l'utilisateur qu'il était,
+  `media_library.services._record_origin`) ; le fichier LIBÉRÉ, issu-fichier de la card qui le libère
+  (`release_path(card=…)`). Un asset, une note de fichier libéré qui part emporte son lien (signaux) ;
+- `repoint` fait SUIVRE les liens (`lineage.follow`, source et issu, compté `lineage`) ; « Mon RAG » lit
+  le chemin que le lien suit pour un fichier versé (`_file_paths_by_lineage`) — renommer, déplacer ou
+  ranger en médiathèque n'est plus « source disparue » ;
+- la VUE DE FILIATION (`lineage.of_file`) : la fenêtre « Informations » du gestionnaire dit « Vient de »
+  (la source de la copie qu'une card porte, la card d'où un asset est rangé, celle qui a libéré le
+  fichier) et « En sont issus » (cards dont l'entrée en a été copiée, assets, documents du RAG) ; les
+  éléments d'autres comptes sont comptés, jamais nommés ; l'outil `inspect_user_file` la reçoit par la
+  même vue. Geste navigateur : `ui_smoke_menus` (fichier libéré, « Vient de ») — **écrit, pas joué** ;
+- ⏳ restent de la marche : l'asset COPIÉ d'un dossier connecté (aucune adresse `mounts/<id>/…` n'arrive
+  jusqu'au geste d'ajout en tâche de fond), les copies de lecture (`video_compat.derived_rel`),
+  `ElementInput.edits['file']` que `repoint` ne suit pas (point 4, sans rapport avec la filiation).
 
 ### §10.8 — LA SUPERVISION DES PROCESS ET DES ROUTES : un état des lieux, des échecs qui disent leur cause, un assistant qui en est prévenu (plan acté le 2026-12-09 ; 🔄 S1 et S2 amorcés le 2026-12-10, S3 à S5 ⏳ — état au 10.8.8)
 

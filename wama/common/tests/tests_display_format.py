@@ -337,6 +337,38 @@ class TheProbeOfADesignatedFileTest(TestCase):
         response = self.client.get(reverse('common:api_media_probe'), {'path': '../../etc/passwd'})
         self.assertEqual(404, response.status_code)
 
+    def test_the_file_manager_information_tells_where_a_file_comes_from_and_what_came_of_it(self):
+        """La vue de FILIATION (2026-12-26, `ROUTE §10.7.17` marche ②) : la fenêtre « Informations »
+        dit d'où vient une copie (la source de sa trace) et ce qui est issu d'un fichier — ce compte
+        seul : l'élément d'un autre compte est compté, jamais nommé. L'assistant lit la même vue."""
+        from wama import tool_api
+        from wama.common.utils.provenance import record_provenance
+        from wama.media_library.models import UserAsset
+
+        def write(owner, name):
+            rel = f'users/{owner.pk}/temp/{name}'
+            (Path(self.media) / rel).parent.mkdir(parents=True, exist_ok=True)
+            (Path(self.media) / rel).write_bytes(b'x')
+            return rel
+        src = write(self.me, 'wama_temoin_lineage_src.txt')
+        copy = write(self.me, 'wama_temoin_lineage_copy.txt')
+        mine = UserAsset.objects.create(user=self.me, name='wama_temoin_lineage', asset_type='document')
+        mine.file.name = copy
+        mine.save()
+        record_provenance(mine, 'file', kind='temp', ref=src)
+        theirs = UserAsset.objects.create(user=self.other, name='wama_temoin_lineage_other',
+                                          asset_type='document')
+        record_provenance(theirs, 'file', kind='temp', ref=src)
+
+        lineage = self.client.get(reverse('filemanager:api_info'), {'path': src}).json()['lineage']
+        self.assertEqual(['Entrée de asset « wama_temoin_lineage »'],
+                         [i['text'] for i in lineage['issued']])
+        self.assertEqual(1, lineage['others'], "another account's element is counted, not named")
+        lineage = self.client.get(reverse('filemanager:api_info'), {'path': copy}).json()['lineage']
+        self.assertEqual([f'Copié du dossier temporaire : {src}'],
+                         [o['text'] for o in lineage['origins']])
+        self.assertEqual(lineage, tool_api.inspect_user_file(self.me, copy).get('lineage'))
+
     def test_the_file_manager_properties_say_what_the_media_is(self):
         """« Compléter les infos des médias depuis le filemanager » (Fabien, 2026-10-04) : la
         fenêtre Propriétés reçoit la MÊME sonde (durée, codec • kHz • canaux)."""

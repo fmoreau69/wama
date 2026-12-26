@@ -1612,8 +1612,10 @@ MECHANISMS = (
               "RAG — l'élément versé, le fichier, la page, le texte saisi ou téléversé, le texte gardé "
               "au dépôt d'une card (`memory.index.kept_text_origin`) ; l'effacement RGPD, la "
               "confirmation d'une suppression (`others`) et « source disparue » le lisent, une cession "
-              "ne le coupe plus. ⏳ Marches ② (fichiers, `repoint`, « Informations ») et ③ (cards, ⧉, "
-              "Studio, la composition de D12)",
+              "ne le coupe plus. Marche ② : l'entrée d'une card (`provenance.sync_input_lineage`), l'asset "
+              "rangé, le fichier libéré (issu-fichier, `derived_path`) ; `repoint` fait suivre les liens "
+              "(`follow`) ; la vue « Vient de / En sont issus » de la fenêtre « Informations » "
+              "(`of_file`). ⏳ Marche ③ (cards, ⧉, Studio, la composition de D12)",
               'wama/common/services/lineage.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.7.17',
               depends_on=('file_references',)),

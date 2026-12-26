@@ -1493,8 +1493,9 @@ def inspect_user_file(user, file_path: str) -> dict:
     Call this when the user deposited a file without saying what to do with it — then ASK
     the user, offering the returned targets. Never invent targets beyond this answer. It also
     gives what the File Manager's « Informations » window shows: the media's properties, and
-    whether cards still use the file — and, when the file is the RESULT of one of the user's
-    cards, which one (`output_of`, to read it with `get_item_detail` or act on that card).
+    whether cards still use the file, where it comes from and what was drawn from it (`lineage`)
+    — and, when the file is the RESULT of one of the user's cards, which one (`output_of`, to read
+    it with `get_item_detail` or act on that card).
 
     Args:
         file_path: the `path` returned by find_user_files or list_user_files.
@@ -1503,7 +1504,9 @@ def inspect_user_file(user, file_path: str) -> dict:
         {"category", "ports": [{"app","port","group","label"}], "batch", "manifest",
          "asset_types", "probes", "size_mb", "mime", "modified", "media", "usage"}
         `media`: duration, dimensions, codec… ; `usage`: how many cards use the file, or since
-        when it is no longer used ; `output_of`: {"app","pk"} of the card it is the result of.
+        when it is no longer used ; `lineage`: {"origins": [{"relation","text"}], "issued": [...],
+        "others": n} — where it comes from, what was drawn from it (other accounts counted only) ;
+        `output_of`: {"app","pk"} of the card it is the result of.
     """
     if refusal := _signed_in_refusal(user, "Inspection"):
         return refusal
@@ -1521,7 +1524,8 @@ def inspect_user_file(user, file_path: str) -> dict:
     failure, info = _page_view(user, 'filemanager:api_info', 'Informations du fichier',
                                method='get', data={'path': file_path})
     if not failure:
-        result.update({k: info[k] for k in ('mime', 'modified', 'media', 'usage') if k in info})
+        result.update({k: info[k] for k in ('mime', 'modified', 'media', 'usage', 'lineage')
+                       if k in info})
     # La card dont le fichier est le RÉSULTAT (2026-12-16), par la vue du menu de l'arbre
     # (`common:api_item_for_path`) : les gestes de cette card s'y appliquent.
     failure, owner = _page_view(user, 'common:api_item_for_path', 'Card du fichier',

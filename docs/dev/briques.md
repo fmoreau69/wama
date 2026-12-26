@@ -1753,19 +1753,22 @@ Les résultats déposés à côté de la source, WAMA efface SA copie de travail
 
 ### La filiation : ce qui est issu de quoi
 
-UNE table (`LineageLink`, décision de Fabien du 2026-12-26, `ROUTE §10.7.17`) : un lien va d'une SOURCE — un élément à l'adresse commune (`process_runs.address`), un fichier ou une adresse (`source_path`), ou les deux — vers ce qui en est ISSU, écrit au geste qui le produit (`record`) et lu par une brique (`issued_from`, `origins`, `still_issued` : un issu ne perd sa source qu'avec la DERNIÈRE origine vivante). Marche ① : les documents du RAG — l'élément versé, le fichier, la page, le texte saisi ou téléversé, le texte gardé au dépôt d'une card (`memory.index.kept_text_origin`) ; l'effacement RGPD, la confirmation d'une suppression (`others`) et « source disparue » le lisent, une cession ne le coupe plus. ⏳ Marches ② (fichiers, `repoint`, « Informations ») et ③ (cards, ⧉, Studio, la composition de D12)
+UNE table (`LineageLink`, décision de Fabien du 2026-12-26, `ROUTE §10.7.17`) : un lien va d'une SOURCE — un élément à l'adresse commune (`process_runs.address`), un fichier ou une adresse (`source_path`), ou les deux — vers ce qui en est ISSU, écrit au geste qui le produit (`record`) et lu par une brique (`issued_from`, `origins`, `still_issued` : un issu ne perd sa source qu'avec la DERNIÈRE origine vivante). Marche ① : les documents du RAG — l'élément versé, le fichier, la page, le texte saisi ou téléversé, le texte gardé au dépôt d'une card (`memory.index.kept_text_origin`) ; l'effacement RGPD, la confirmation d'une suppression (`others`) et « source disparue » le lisent, une cession ne le coupe plus. Marche ② : l'entrée d'une card (`provenance.sync_input_lineage`), l'asset rangé, le fichier libéré (issu-fichier, `derived_path`) ; `repoint` fait suivre les liens (`follow`) ; la vue « Vient de / En sont issus » de la fenêtre « Informations » (`of_file`). ⏳ Marche ③ (cards, ⧉, Studio, la composition de D12)
 
 - **Domicile** : `wama/common/services/lineage.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.7.17](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : La FILIATION — ce qui est issu de quoi, une lecture pour tout WAMA (`ROUTE §10.7.17`).
-- **API publique** (8) :
+- **API publique** (11) :
   - `address(obj) -> dict` — L'adresse d'un élément — celle de `process_runs.address`, la convention commune
-  - `record(derived, *, relation, source=None, path='', gesture='', user=None)` — Écrit « `derived` est issu de `source` (un élément) et/ou de `path` » — au geste, dans la
+  - `record(derived, *, relation, source=None, path='', derived_path='', gesture='', user=None)` — Écrit « `derived` (un élément) ou `derived_path` (un fichier) est issu de `source` (un
+  - `replace_sources(derived, relation, wanted, *, user=None) -> None` — Les liens `relation` de `derived` deviennent EXACTEMENT `wanted` (`{(chemin, geste)}`) : une
   - `issued_from(instances=(), paths=(), *, model=None)` — Les liens dont la SOURCE est l'un de ces éléments ou l'un de ces fichiers — ce qui en est
   - `origins(derived_model, ids)` — `{id de l'issu (texte): [liens]}` — d'où vient chacun de ces éléments, en une requête.
   - `source_alive(link) -> bool` — La source de ce lien vit-elle encore ? Un élément se cherche ; une origine sans élément (un
   - `still_issued(links, leaving=()) -> list` — Parmi `links` (les origines d'UN issu), celles qui le portent encore quand les liens
   - `forget(derived) -> int` — L'issu `derived` n'existe plus : ses liens partent (ce qui le désignait ne désigne plus rien).
-  - `connect_signals()` — Un document du RAG qui part — par son geste ou en cascade avec son compte — emporte ses
+  - `follow(old, new, *, folder=False) -> int` — Le fichier (ou le dossier) `old` est devenu `new` : les liens qui le désignent — comme source
+  - `connect_signals()` — Un issu qui part emporte ses liens (`CommonConfig.ready`) : un document du RAG — par son
+  - `of_file(path, user) -> dict` — La VUE DE FILIATION de `path` (relatif à `media/`, ou `mounts/<id>/…`), pour `user` :
 
 ### Langue des identifiants (budget)
 
@@ -2068,12 +2071,13 @@ D'OÙ vient le fichier qu'une card consomme. La frontière était déjà tracée
 
 - **Domicile** : `wama/common/utils/provenance.py` · **doc** : [docs/construction/exploitation/MEDIA_STORAGE_TIERING.md](../construction/exploitation/MEDIA_STORAGE_TIERING.md)
 - **Module** : PROVENANCE D'UNE ENTRÉE — d'où vient le fichier qu'une card consomme.
-- **API publique** (14) :
+- **API publique** (15) :
   - `sha256_of(chemin, *, limite=SEUIL_EMPREINTE_OCTETS)` — Empreinte d'un fichier, ou `''` s'il est trop gros / illisible. Ne lève jamais. Un
   - `fresh_sha256(path) -> str` — Empreinte relue sur le disque, sans cache ni seuil : pour le geste qu'on ne défait pas (effacer
   - `git_blob_sha1(path) -> str` — Identifiant git d'un fichier — `sha1("blob <taille>\0" + contenu)`, l'empreinte que le Hub
   - `record_provenance(instance, field, *, kind, ref='', original_name='', source_path=None, user=None)` — Enregistre d'où vient `instance.<field>`. Remplace la trace existante, ne l'empile pas.
   - `forget_provenance(instance, field, *, ranks: bool=False) -> int` — Oublie la trace de `instance.<field>` : son entrée est REMPLACÉE par un fichier sans source
+  - `sync_input_lineage(instance, user=None) -> None` — La FILIATION des entrées (`ROUTE §10.7.17`, marche ② — 2026-12-26) : les liens « entrée » de
   - `ref_for(source_path)` — Adresse d'une source : son chemin relatif à `MEDIA_ROOT` s'il y vit, sinon son chemin brut.
   - `record_import(instance, field, source_path, *, kind='temp')` — La moitié complémentaire de `copy_into_app_input`, pour le motif « copier PUIS créer ».
   - `record_origin(copy_path, *, kind, ref, source_path=None)` — La provenance de TOUTES les cards qui portent cette copie, retrouvées par son chemin.

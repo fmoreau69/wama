@@ -2317,6 +2317,15 @@
         const mediaRows =
             (m.duration ? `<tr><td>Durée</td><td>${WamaApp.formatDuration(m.duration)}</td></tr>` : '') +
             (m.properties ? `<tr><td>Propriétés</td><td>${escapeHtml(m.properties)}</td></tr>` : '');
+        // Sa FILIATION (2026-12-26, `lineage.of_file`) : d'où il vient, ce qui en est issu — une ligne
+        // par lien, rédigée par le serveur ; les issus d'autres comptes sont seulement comptés.
+        const lin = data.lineage || {};
+        const lineageList = (items) => (items || []).map(i => escapeHtml(i.text)).join('<br>');
+        const issued = lineageList(lin.issued) + (lin.others
+            ? `${(lin.issued || []).length ? '<br>' : ''}${lin.others} élément(s) d'autres comptes` : '');
+        const lineageRows =
+            ((lin.origins || []).length ? `<tr><td>Vient de</td><td>${lineageList(lin.origins)}</td></tr>` : '') +
+            (issued ? `<tr><td>En sont issus</td><td>${issued}</td></tr>` : '');
         table.innerHTML = `
             <tr><td>Nom</td><td>${escapeHtml(data.name)}</td></tr>
             <tr><td>Chemin</td><td>${escapeHtml(data.path)}</td></tr>
@@ -2325,6 +2334,7 @@
             ${mediaRows}
             <tr><td>Modifié</td><td>${formatDate(data.modified)}</td></tr>
             ${usageRow}
+            ${lineageRows}
         `;
 
         const bsModal = new bootstrap.Modal(modal);

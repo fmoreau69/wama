@@ -1114,6 +1114,11 @@ def api_info(request):
                 if line:
                     media['properties'] = line
 
+        # Sa FILIATION (2026-12-26, `ROUTE §10.7.17` marche ②) : d'où il vient, ce qui en est issu —
+        # la brique commune, ce compte seul (les issus d'autres comptes sont comptés, pas nommés).
+        from wama.common.services.lineage import of_file
+        lineage = of_file(file_path, user)
+
         return JsonResponse({
             'name': full_path.name,
             'path': file_path,
@@ -1123,6 +1128,7 @@ def api_info(request):
             'created': stat.st_ctime,
             'usage': usage_status,
             'media': media,
+            'lineage': lineage,
         })
     except Exception as e:
         logger.error(f"Error getting info for {file_path}: {e}")

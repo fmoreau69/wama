@@ -50,9 +50,11 @@ def still_used(path) -> bool:
     return is_referenced_elsewhere(_norm(path))
 
 
-def release_path(path, user, origin: str = ''):
+def release_path(path, user, origin: str = '', card=None):
     """Note que plus aucune card n'appelle `path` (relatif à MEDIA_ROOT). Ne touche pas au fichier.
-    Rend la ligne `ReleasedFile`, ou None (chemin vide, fichier absent). Ne lève jamais."""
+    `card` : celle qui le libère — le fichier en est ISSU, la filiation l'écrit (`ROUTE §10.7.17`,
+    marche ②) ; sa note part avec le lien quand une card le reprend. Rend la ligne `ReleasedFile`, ou
+    None (chemin vide, fichier absent). Ne lève jamais."""
     from django.conf import settings
     from wama.common.models import ReleasedFile
     path = _norm(path)
@@ -68,6 +70,11 @@ def release_path(path, user, origin: str = ''):
             path=path, defaults={'user': user if getattr(user, 'pk', None) else None,
                                  'origin': (origin or '')[:200], 'released_at': timezone.now(),
                                  'announced_at': None, 'notified_at': None})
+        if card is not None and card.pk is not None:
+            from wama.common.models import LineageLink
+            from wama.common.services import lineage
+            lineage.record(None, relation=LineageLink.RELATION_RELEASED, source=card, derived_path=path,
+                           gesture='card.release', user=row.user)
         return row
     except Exception as exc:  # pragma: no cover
         logger.warning('[released_files] %s non noté : %s', path, exc)

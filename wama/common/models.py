@@ -2952,19 +2952,27 @@ class LineageLink(models.Model):
 
     Un lien va d'une SOURCE — un élément (`source_app`, `source_object_type`, `source_object_id`,
     l'adresse de `process_runs.address`), un fichier ou une adresse (`source_path`), ou les deux (le
-    fichier d'entrée d'une card) — vers ce qui en est ISSU, un élément à la même adresse. Un issu peut
-    avoir plusieurs sources (un texte du RAG versé par deux gestes) : c'est un graphe, que lit UNE
-    brique (`services/lineage.py`). Marche ① : les documents du RAG ; les fichiers, les cards et le
-    Studio viendront l'écrire (marches ② et ③).
+    fichier d'entrée d'une card) — vers ce qui en est ISSU, un élément à la même adresse ou un fichier
+    (`derived_path` : un fichier libéré par une card, marche ②). Un issu peut avoir plusieurs sources
+    (un texte du RAG versé par deux gestes) : c'est un graphe, que lit UNE brique
+    (`services/lineage.py`). Marche ① : les documents du RAG ; marche ② : les entrées des cards, les
+    assets de la médiathèque, les fichiers libérés ; les cards et le Studio viendront l'écrire
+    (marche ③).
 
     `relation` dit la nature du lien (une liste fermée, `RELATIONS`), `gesture` le geste qui l'a posé,
     `user` le compte qui l'a fait."""
 
     RELATION_RAG = 'rag'
     RELATION_KEPT_TEXT = 'kept_text'
+    RELATION_INPUT = 'input'
+    RELATION_ASSET = 'asset'
+    RELATION_RELEASED = 'released'
     RELATIONS = (
         (RELATION_RAG, 'Versé au RAG'),
         (RELATION_KEPT_TEXT, "Texte gardé au RAG au dépôt d'une card"),
+        (RELATION_INPUT, "Entrée d'une card"),
+        (RELATION_ASSET, 'Rangé dans la médiathèque'),
+        (RELATION_RELEASED, 'Libéré par une card'),
     )
 
     source_app = models.CharField(max_length=50, blank=True, default='')
@@ -2974,9 +2982,12 @@ class LineageLink(models.Model):
     #: téléversé qui n'est pas gardé — vide quand la source n'est qu'un élément.
     source_path = models.TextField(blank=True, default='')
 
-    derived_app = models.CharField(max_length=50)
-    derived_object_type = models.CharField(max_length=100)
-    derived_object_id = models.CharField(max_length=64)
+    # `db_default` : le code servi avant la marche ② écrit encore sans ces valeurs (2026-12-26).
+    derived_app = models.CharField(max_length=50, blank=True, default='', db_default='')
+    derived_object_type = models.CharField(max_length=100, blank=True, default='', db_default='')
+    derived_object_id = models.CharField(max_length=64, blank=True, default='', db_default='')
+    #: Un FICHIER issu (relatif à `media/`) — vide quand l'issu est un élément.
+    derived_path = models.TextField(blank=True, default='', db_default='')
 
     relation = models.CharField(max_length=32, choices=RELATIONS)
     gesture = models.CharField(max_length=64, blank=True, default='')
@@ -2991,8 +3002,9 @@ class LineageLink(models.Model):
             # Le même geste refait ne pose pas un second lien.
             models.UniqueConstraint(
                 fields=['source_app', 'source_object_type', 'source_object_id', 'source_path',
-                        'derived_app', 'derived_object_type', 'derived_object_id', 'relation'],
-                name='un_lien_de_filiation'),
+                        'derived_app', 'derived_object_type', 'derived_object_id', 'derived_path',
+                        'relation'],
+                name='un_lien_de_filiation_2'),
         ]
         indexes = [
             models.Index(fields=['source_app', 'source_object_type', 'source_object_id'],
@@ -3004,7 +3016,9 @@ class LineageLink(models.Model):
     def __str__(self):
         source = (f'{self.source_object_type}#{self.source_object_id}' if self.source_object_id
                   else '') + (f' {self.source_path[:60]}' if self.source_path else '')
-        return f'{source.strip()} → {self.derived_object_type}#{self.derived_object_id} ({self.relation})'
+        derived = (f'{self.derived_object_type}#{self.derived_object_id}' if self.derived_object_id
+                   else self.derived_path[:60])
+        return f'{source.strip()} → {derived} ({self.relation})'
 
 
 def element_input_upload_to(instance, filename):

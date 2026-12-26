@@ -157,6 +157,7 @@ def record_provenance(instance, field, *, kind, ref='', original_name='',
                 'user': proprietaire,
             },
         )
+        sync_input_lineage(instance, user=proprietaire)
         return obj
     except Exception as exc:                       # cf. l'avertissement en tête de module
         logger.debug("record_provenance ignoré (%s.%s) : %s",
@@ -176,12 +177,33 @@ def forget_provenance(instance, field, *, ranks: bool = False) -> int:
 
         from wama.common.models import InputProvenance
         where = Q(field=field) | Q(field__startswith=f'{field}:') if ranks else Q(field=field)
-        return InputProvenance.objects.filter(
+        n = InputProvenance.objects.filter(
             where, app=instance._meta.app_label, object_type=type(instance).__name__,
             object_id=instance.pk).delete()[0]
+        sync_input_lineage(instance)
+        return n
     except Exception as exc:                       # cf. l'avertissement en tête de module
         logger.warning("forget_provenance ignoré (%s.%s) : %s", type(instance).__name__, field, exc)
         return 0
+
+
+def sync_input_lineage(instance, user=None) -> None:
+    """La FILIATION des entrées (`ROUTE §10.7.17`, marche ② — 2026-12-26) : les liens « entrée » de
+    la card sont EXACTEMENT les sources de ses traces, une par adresse (`lineage.replace_sources`) ; une
+    trace remplacée ou oubliée emporte son lien. Le geste est celui de la trace (`input.<kind>`), d'où
+    la vue de filiation dit « téléchargé depuis », « copié du dossier connecté »… Ne lève jamais."""
+    try:
+        from wama.common.models import InputProvenance, LineageLink
+        from wama.common.services import lineage
+        rows = InputProvenance.objects.filter(
+            app=instance._meta.app_label, object_type=type(instance).__name__,
+            object_id=instance.pk).exclude(ref='').values_list('ref', 'kind')
+        lineage.replace_sources(instance, LineageLink.RELATION_INPUT,
+                                {(ref, f'input.{kind}') for ref, kind in rows},
+                                user=user or getattr(instance, 'user', None))
+    except Exception as exc:                       # cf. l'avertissement en tête de module
+        logger.debug('sync_input_lineage ignoré (%s#%s) : %s', type(instance).__name__,
+                     getattr(instance, 'pk', None), exc)
 
 
 def ref_for(source_path):
@@ -310,6 +332,7 @@ def copy_provenance(source, copy):
                 app=row.app, object_type=row.object_type, object_id=copy.pk, field=row.field,
                 defaults={name: getattr(row, name) for name in
                           ('kind', 'ref', 'original_name', 'sha256', 'size', 'user_id')})
+        sync_input_lineage(copy)
     except Exception as exc:
         logger.debug('copy_provenance ignoré (%s#%s) : %s', type(source).__name__, source.pk, exc)
 

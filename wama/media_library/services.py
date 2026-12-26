@@ -356,6 +356,8 @@ def add_file_to_library(user, asset_type: str, *, uploaded=None, source=None, na
         if move_into_library(asset, Path(str(source)), filename) is None:
             asset.delete()
             raise LibraryAddRefused("Ajout impossible : le fichier n'a pas pu rejoindre la médiathèque.")
+        # Écrit APRÈS le déplacement : `repoint` ne doit pas emmener l'adresse d'origine.
+        _record_origin(asset, path=rel, gesture='library.add_file', user=user)
     # MIME, taille et `attributes` lus du FICHIER (sonde commune), quel que soit le chemin d'entrée.
     enrich_asset_from_file(asset)
     asset.save(update_fields=['mime_type', 'file_size', 'attributes', 'duration'])
@@ -639,6 +641,9 @@ def export_item_to_library(user, app: str, pk: int, asset_type: str = '', name: 
         logger.warning(f"[media_library] export {app}#{pk} : écriture impossible : {e}")
         return {'error': f"Impossible de ranger le fichier : {e}"}
 
+    # L'asset est ISSU de la card (filiation, `ROUTE §10.7.17` marche ② — 2026-12-26).
+    _record_origin(asset, source=instance, gesture='library.add_output', user=user)
+
     # Drapeau d'app, quand elle en a un (composer) — posé SANS l'exiger des autres.
     if hasattr(instance, 'exported_to_library') and not instance.exported_to_library:
         instance.exported_to_library = True
@@ -646,6 +651,18 @@ def export_item_to_library(user, app: str, pk: int, asset_type: str = '', name: 
 
     logger.info(f"[media_library] {app}#{pk} → asset #{asset.id} ({asset_type}) pour {user}")
     return {'asset_id': asset.id, 'name': asset.name, 'asset_type': asset.asset_type}
+
+
+def _record_origin(asset, *, source=None, path='', gesture='', user=None) -> None:
+    """La FILIATION d'un asset (`ROUTE §10.7.17`, marche ②) : la card d'où il a été rangé, ou le
+    fichier de l'espace de l'utilisateur qu'il était. Une trace : un échec ne défait pas l'ajout."""
+    try:
+        from wama.common.models import LineageLink
+        from wama.common.services import lineage
+        lineage.record(asset, relation=LineageLink.RELATION_ASSET, source=source, path=path,
+                       gesture=gesture, user=user)
+    except Exception as exc:
+        logger.warning('[media_library] filiation de l\'asset #%s non écrite : %s', asset.pk, exc)
 
 
 def move_into_library(asset, source, nom_fichier: str):

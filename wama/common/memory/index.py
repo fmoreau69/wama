@@ -879,11 +879,12 @@ def sources_gone(user, documents) -> set:
     from ..utils.detail_registry import DetailRegistry
     gone, by_app = set(), {}
     registered = set(DetailRegistry.registered_apps())
+    followed = _file_paths_by_lineage(user, documents)
     for d in documents:
         source_id = d.get('source_id') or ''
         head, _, rest = source_id.partition(':')
         if head == 'file':
-            ref = str(d.get('source_ref') or '')
+            ref = followed.get(source_id) or str(d.get('source_ref') or '')
             disk = source_disk_path(user, ref) if ref else None
             # `exists` suit un lien : l'entrée POINTÉE d'une card dont la cible ne mène plus à rien
             # compte aussi comme disparue.
@@ -897,6 +898,27 @@ def sources_gone(user, documents) -> set:
         gone.update(source_id for pk, source_id in wanted.items() if pk not in alive)
     gone.update(_gone_by_lineage(user, documents))
     return gone
+
+
+def _file_paths_by_lineage(user, documents) -> dict:
+    """`{source_id: chemin}` des documents `file:` de `user` qui ont un lien de filiation : le chemin
+    que le lien SUIT (`file_references.repoint` le déplace avec le fichier, marche ② du 2026-12-26) —
+    la `source_ref` garde celui du dépôt. Sans lui, un fichier renommé était dit « source disparue »."""
+    from ..models import RagDocument
+    from ..services import lineage
+    wanted = [d.get('source_id') for d in documents
+              if str(d.get('source_id') or '').startswith('file:')]
+    if user is None or not wanted:
+        return {}
+    by_pk = dict(RagDocument.objects.filter(user=user, source_id__in=wanted)
+                 .values_list('pk', 'source_id'))
+    found = {}
+    for pk, links in lineage.origins(RagDocument, list(by_pk)).items():
+        paths = sorted(link.source_path for link in links
+                       if link.source_path and not link.source_object_id)
+        if paths:
+            found[by_pk[int(pk)]] = paths[0]
+    return found
 
 
 def _gone_by_lineage(user, documents) -> set:
