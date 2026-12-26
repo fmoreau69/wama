@@ -1650,7 +1650,7 @@ Attrape la famille de fautes qui a récidivé SEPT fois : le commentaire `{# …
 
 ### Intégrité doc → code
 
-Vérifie que chaque chemin, ligne et renvoi .md cité par la doc ET par les skills existe encore ; gate nocturne sur les CIBLES distinctes, pas sur les références
+Vérifie que chaque chemin, ligne et renvoi .md cité par la doc ET par les skills existe encore ; gate nocturne sur les CIBLES distinctes, pas sur les références. `--closes <commit>` (ou une plage, ou un message) classe les lignes OUVERTES de toute la doc par ressemblance avec un livrable : celles qu'il vient peut-être de solder
 
 - **Domicile** : `wama/common/management/commands/check_docs.py` · **doc** : [AGENTS.md §Fichiers de référence](../../AGENTS.md)
 - **Module** : Vérifie MÉCANIQUEMENT que les docs de référence disent vrai sur le code.

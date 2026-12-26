@@ -1802,9 +1802,11 @@ MECHANISMS = (
     # contrôle la doc ? ». C'est précisément le trou que ce mécanisme sert à fermer ailleurs.
     Mechanism('docs_integrity', 'Intégrité doc → code',
               "Vérifie que chaque chemin, ligne et renvoi .md cité par la doc ET par les skills "
-              "existe encore ; gate nocturne sur les CIBLES distinctes, pas sur les références",
+              "existe encore ; gate nocturne sur les CIBLES distinctes, pas sur les références. "
+              "`--closes <commit>` (ou une plage, ou un message) classe les lignes OUVERTES de toute la doc par "
+              "ressemblance avec un livrable : celles qu'il vient peut-être de solder",
               'wama/common/management/commands/check_docs.py', 'AGENTS.md §Fichiers de référence',
-              annexes=('wama/common/tests/tests_check_docs.py',),
+              annexes=('wama/common/doc_open_items.py', 'wama/common/tests/tests_check_docs.py'),
               symbol='check_docs'),      # nommée par une CHAÎNE, jamais importée — cf. plus bas
     # 2026-09-11 : la liste des docs de référence vivait en double (table d'AGENTS.md +
     # `check_docs.DOCS`) ; le lecteur de doc en aurait fait une troisième. UNE déclaration.

@@ -239,8 +239,8 @@ def pipeline_graph(stage: str = None) -> dict:
 
 
 #: Les pipelines déclarés par le registre : le complet et ses deux étages (ROUTE §10.6 3.4).
-#: ⏳ Le complet deviendra DEUX nœuds `pipeline` chaînés quand ce type de nœud existera
-#: (§10.6 3.1) ; en attendant il reste à plat.
+#: ⏳ Le complet deviendra DEUX nœuds `pipeline` chaînés (§10.6 3.1) : ce type de nœud existe
+#: (`manifests/builtin/pipeline.NODE_KINDS`, relevé du 2026-12-26), le portage reste à faire.
 PIPELINES = {
     'cam_analyzer': (None, 'Cam Analyzer — chaîne complète'),
     'cam_analyzer.analyse': ('analyse', "Cam Analyzer — analyse d'image (perception)"),

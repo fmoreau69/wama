@@ -11433,7 +11433,7 @@ la page d'édition des segments rendue commune (la brique des segments lit les n
 masque en piste dérivée ; ④ le placement des flux et les emplois (pointages) ; ⑤ le film.
 ⚠ Ordre REVU en 10.7.13 (maquettes d'abord, couleurs avec la zone temporelle).
 
-#### 10.7.13 RÉVISION 2 du 2026-11-24 — la SÉLECTION qui contextualise, le monde Data, les couleurs du temps, la card de lot (✅ propositions, concile consulté, rien de tranché)
+#### 10.7.13 RÉVISION 2 du 2026-11-24 — la SÉLECTION qui contextualise, le monde Data, les couleurs du temps, la card de lot (✅ propositions, concile consulté ; T1 à T8 validées le jour même, `§10.7.14`)
 
 *(relevé du 2026-12-26 : T1 à T8 validées le 24/11 (10.7.14).)*
 

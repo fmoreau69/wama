@@ -2494,6 +2494,13 @@ def _access_guard_routes(f: _AppFiles):
 
 # ── F8 — nœud studio ─────────────────────────────────────────────────────────────
 
+#: Les PORTES de la brique d'auto-sélection (`auto_model`), en un seul motif pour les deux critères
+#: qui la mesurent : `launch_model_choice` et `play_model_choice` (13/12) délèguent à
+#: `resolve_model_choice`, qui délègue à `select_model_id`. Écrit deux fois jusqu'au 2026-12-26, le
+#: motif ignorait les deux dernières : describer et synthesizer, portés, sortaient ROUGES.
+_DRAW = r'select_model(_id)?|resolve_model_choice|launch_model_choice|play_model_choice'
+
+
 def _select_model(f: _AppFiles):
     """L'app confie-t-elle son choix AUTOMATIQUE de modèle à la brique commune ?
 
@@ -2516,7 +2523,7 @@ def _select_model(f: _AppFiles):
     # choisit qu'UN modèle, elle choisit la combinaison qui couvre un jeu de classes — l'anonymizer
     # y délègue depuis le 12/08 et n'a plus d'autre sélecteur depuis le retrait R117 (2026-10-12).
     # Sans elle ici, sa déclaration (`select_best_models_by_precision`) restait lue « maison ».
-    adopted = f.find_py(r'\b(select_model(_id)?|resolve_model_choice|couvrir_classes)\b', code=True)
+    adopted = f.find_py(rf'\b({_DRAW}|couvrir_classes)\b', code=True)
     if adopted:
         return True, adopted
 
@@ -2562,9 +2569,9 @@ def _quality_intent(f: _AppFiles):
     # Un niveau de parenthèses imbriquées toléré : `resolve_model_choice((gen.model or '').strip(),
     # …, item=generation)` fermait le motif avant `item=` (mesuré : imager et composer « jamais
     # passé » alors qu'ils passaient).
-    passed = f.find_py(r"(select_model(_id)?|resolve_model_choice|couvrir_classes)\("
+    passed = f.find_py(rf"({_DRAW}|couvrir_classes)\("
                        r"(?:[^()]|\([^()]*\))*\b(quality_intent|item)\s*=", code=True)
-    resolves = f.find_py(r"\b(select_model(_id)?|resolve_model_choice)\(", code=True)
+    resolves = f.find_py(rf"\b({_DRAW})\(", code=True)
     if declared and passed:
         return True, f"{declared} ; passé : {passed}"
     if declared and not resolves:

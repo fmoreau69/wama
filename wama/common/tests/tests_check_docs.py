@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import SimpleTestCase, override_settings
 
 from wama.common.management.commands.check_docs import JOURNAUX, _hors_depot
@@ -348,3 +349,62 @@ class CarteTests(SimpleTestCase):
             'wama/common/prompt_skills/imager-image.md'))
         self.assertFalse(any(r('AGENTS.md') for r in regles.values()))
         self.assertFalse(any(r('wama/common/README.md') for r in regles.values()))
+
+
+class ClosesTests(SimpleTestCase):
+    """`check_docs --closes` (2026-12-26) : les lignes ouvertes qu'un livrable a peut-être soldées."""
+
+    DOC = (
+        "# Lots\n\n"
+        "## Ordonnanceur\n\n"
+        "- ⏳ Le plan d'exécution du lot,\n  calculé avant le premier modèle.\n"
+        "- ✅ La pile des modèles chargés.\n\n"
+        "## Avatar\n\n"
+        "> ⏳ Les lèvres suivent la voix clonée.\n\n"
+        "```\n⏳ un exemple dans un bloc de code\n```\n"
+        "| élément | à trancher | mosaïque |\n")
+
+    def _closes(self, designated, **kw):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        (Path(tmp.name) / 'LOTS.md').write_text(self.DOC, encoding='utf-8')
+        (Path(tmp.name) / 'JOURNAL.md').write_text("⏳ plan d'exécution du lot\n", encoding='utf-8')
+        (Path(tmp.name) / 'message.txt').write_text(
+            "feat(lots) : le plan d'exécution d'un lot, calculé ; la mosaïque attend\n", encoding='utf-8')
+        out, where = StringIO(), 'wama.common.management.commands.check_docs.'
+        with override_settings(BASE_DIR=tmp.name), patch(where + 'JOURNAUX', {'JOURNAL.md'}), \
+                patch(where + 'DOCS', ['LOTS.md', 'JOURNAL.md']):
+            call_command('check_docs', closes=designated, stdout=out, **kw)
+        return out.getvalue()
+
+    def test_an_open_statement_is_read_whole_and_once(self):
+        from wama.common.doc_open_items import open_items
+        items = open_items('LOTS.md', self.DOC)
+        self.assertEqual([i.line for i in items], [5, 11, 16])     # ni la ligne ✅, ni le bloc de code
+        self.assertIn('avant le premier modèle', items[0].text)    # la suite de la puce
+        self.assertNotIn('pile', items[0].text)                    # pas la puce suivante
+        self.assertEqual(items[1].title, 'Avatar')
+
+    def test_the_line_a_message_delivers_comes_first(self):
+        found = [line for line in self._closes('message.txt').splitlines() if 'LOTS.md:' in line]
+        self.assertGreater(len(found), 1)          # sinon l'ordre ne serait pas éprouvé
+        self.assertIn('LOTS.md:5 ', found[0])
+
+    def test_a_dated_log_is_left_out(self):
+        self.assertNotIn('JOURNAL.md:', self._closes('message.txt'))
+
+    def test_the_limit_bounds_what_is_listed(self):
+        self.assertEqual(self._closes('message.txt', limit=0).count('LOTS.md:'), 0)
+
+    def test_what_names_neither_a_commit_nor_a_file_is_said(self):
+        with self.assertRaises(CommandError):
+            self._closes('introuvable-xyz')
+        with self.assertRaises(CommandError):
+            self._closes('--output=ailleurs')
+
+    def test_a_code_name_meets_its_plain_words(self):
+        from wama.common.doc_open_items import words
+        self.assertIn('batch', words('`batch_plan.py`'))
+        self.assertIn('plan', words('`batch_plan.py`'))
+        self.assertEqual(words('Déclaré'), words('declare'))
+        self.assertEqual(words('voir 2eacabea8'), ['voir'])

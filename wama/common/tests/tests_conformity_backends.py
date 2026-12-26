@@ -419,3 +419,19 @@ class MesureSurLArbreReelTest(SimpleTestCase):
         etat, preuve = cc._backend_contract(cc._AppFiles('synthesizer'))
         self.assertIs(etat, True, preuve)
         self.assertTrue(preuve.startswith('common/backends/'), preuve)
+
+
+class EveryDoorOfTheDrawIsKnownTest(SimpleTestCase):
+    """Une PORTE de la brique d'auto-sélection que la grille ignore rend ROUGE l'app qui l'emprunte
+    (2026-12-26 : `launch_model_choice`, née le 13/12, tenait describer et synthesizer pour non
+    conformes). La liste des portes se lit dans la brique : la suivante entre ici d'elle-même."""
+
+    def test_the_grid_recognizes_each_public_door(self):
+        import ast
+        import re
+        from django.conf import settings
+        source = (Path(settings.BASE_DIR) / 'wama/common/utils/auto_model.py').read_text(encoding='utf-8')
+        doors = [n.name for n in ast.parse(source).body if isinstance(n, ast.FunctionDef)
+                 and not n.name.startswith('_') and n.args.args and n.args.args[0].arg == 'requested']
+        self.assertIn('launch_model_choice', doors)      # le relevé voit bien les portes
+        self.assertEqual([d for d in doors if not re.fullmatch(cc._DRAW, d)], [])

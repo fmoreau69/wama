@@ -1405,9 +1405,8 @@ def effective_free_gb(exclude: str | None = None) -> float:
     erreurs de sens contraire : le worker comptait deux fois son propre Whisper (vu par la sonde,
     retranché en annonce, et pour 10 Go déclarés quand il en prend 3,66 — il se voyait 1,2 Go
     libres pour ~8 réels), et les empreintes torch des AUTRES process n'étaient comptées nulle part.
-    Écart connu : `SystemMonitor.get_gpu_info` rend total − used et ignore `memory.reserved`, ce libre
-    dépasse donc `memory.free` d'autant (422 Mio mesurés le 2026-11-05 : 17,76 Go pour 17,35). Cette
-    ligne l'attribuait à un « budget WDDM », cause jamais mesurée.
+    Le libre est celui que dit le pilote (`memory.free`, lu par `SystemMonitor.get_gpu_info`) depuis le
+    2026-11-05 : total − used le surestimait de `memory.reserved` (422 Mio mesurés).
 
     Sans nvidia-smi, repli sur `mem_get_info` : il voit au moins ce process, le registre dit le reste.
     """

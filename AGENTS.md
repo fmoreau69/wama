@@ -485,8 +485,8 @@ apply_patch(
 
 > ⚠ **Cette règle ne dit RIEN des chaînes AFFICHÉES.** Un identifiant anglais affiche un libellé
 > français — c'est la cible, pas une incohérence. La langue de l'interface est un autre chantier,
-> consigné en **`docs/construction/suivi/ROADMAP.md §10.A`** (état mesuré + la décision qui le bloque : la langue des
-> `msgid`). Ne pas renommer du code au motif d'une question de traduction, ni l'inverse.
+> consigné en **`docs/construction/suivi/ROADMAP.md §10.A`** (état mesuré ; la langue des `msgid` y est
+> tranchée depuis le 2026-08-30 : l'anglais). Ne pas renommer du code au motif d'une question de traduction, ni l'inverse.
 
 ### Le JS aussi (ajouté le 2026-08-29 — le trou que la lettre de la règle laissait)
 
@@ -571,6 +571,11 @@ le défaut qui a rendu ce déport risqué — ne pas le réintroduire.
    code (la grille de conformité et les statuts SURESTIMENT souvent l'avancement — ce sont des cibles).
 4. **Un domaine = un fichier de référence.** Si deux fichiers tracent le même sujet, les **fusionner**
    (en les confrontant au code) plutôt que d'en maintenir deux.
+5. **Un reste ou une question se referme SUR SA LIGNE** (2026-12-26) — un livrable consigné ailleurs, une
+   décision rendue dans un autre document laissent la ligne d'origine ouverte, et le suivant la reprend :
+   environ 440 de ces lignes ont été refermées ce jour-là, sans qu'aucune référence ne soit cassée.
+   À chaque livrable, `manage.py check_docs --closes <commit>` rend les lignes ouvertes de toute la doc
+   qui lui ressemblent ; comment écrire un reste pour qu'il se referme : `/doc-sync §1 bis`.
 
 ### Fichiers de référence par domaine (un seul par sujet — ne pas dupliquer)
 
@@ -701,7 +706,8 @@ Si deux apps ont besoin de la même logique, elle va dans `common/` et les deux 
    (`reader/tasks.py:75-77`), enhancer (`enhancer/utils/auto_model.py:57`) ; l'**anonymizer** par la
    brique de COUVERTURE `common/services/model_coverage.py`, seul sélecteur depuis R117
    (`conformity_checker.py:2244-2248`). Plus aucun reste : la mesure vivante est le critère
-   `select_model` de `check_app_conformity`.)*
+   `select_model` de `check_app_conformity`.)* *(Relevé du 2026-12-26 : dans un process, la porte est
+   `launch_model_choice` — le modèle retenu au lancement, sinon `resolve_model_choice`.)*
 
 5. **Le JS de base** (polling, csrfFetch, urlFor, actions batch, toast) vient de
    `wama/common/static/common/js/wama-app-base.js` (**existant**, monté global dans `base.html`) :

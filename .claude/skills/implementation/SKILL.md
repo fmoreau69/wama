@@ -151,7 +151,7 @@ Pas une passe à part : une table dans le message de fin, chaque case une DONNÉ
 | rien cassé | rouges AVANT/APRÈS, par NOM (périmètre + gardes transverses de `/reverif §2`) ; photo avant/après si décision partagée |
 | rien perdu | ce qui est remplacé : le neuf fait-il tout ce que faisait l'ancien ? (comparer, `/reverif §1` vécu du 2026-11-06) |
 | prouvé | gardes → tests ; chaque geste ou rendu neuf → son geste navigateur (scénario nommé, N/N) ; contre-épreuves rouges |
-| consigné | passe courte `/doc-sync §1` (doc-domicile, statut ROADMAP, marque de vision) ; un écart non corrigé écrit à son DOMICILE |
+| consigné | passe courte `/doc-sync §1` (doc-domicile, statut ROADMAP, marque de vision, `check_docs --closes` : les lignes ouvertes refermées, `doc:ligne`) ; un écart non corrigé écrit à son DOMICILE |
 | commité | par chemins explicites (`/commit-partiel` si fichier co-édité), sans ligne d'attribution |
 
 `/reverif` reste la passe APPROFONDIE (relecteur à contexte neuf, `/reverif §0 bis`) : à la fin

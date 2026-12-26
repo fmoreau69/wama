@@ -37,7 +37,7 @@ Deux passes : la COURTE, à chaque livrable, quelques minutes ; la LONGUE, quand
 
 ## 1. PASSE COURTE — après CHAQUE livrable (appelée par les skills de travail)
 
-Trois questions, chacune tranchée par une lecture :
+Quatre questions, chacune tranchée par une lecture :
 1. **Le doc du domaine** (table d'`AGENTS.md`) a-t-il la ligne du livrable — décision, pourquoi,
    ce qu'il remplace, ce qui reste ? Un mécanisme transversal neuf : son entrée au registre
    `wama/common/mecanismes.py`, jamais une ligne à la main dans la table générée.
@@ -48,9 +48,35 @@ Trois questions, chacune tranchée par une lecture :
 3. **La section de la VISION qui en porte l'intention** (`docs/construction/mondes/WAMA_VISION_COMPLET.md`)
    change-t-elle de marque, ou son texte d'un constat (un compte, « pas encore ») ? La corriger,
    datée ; une capacité neuve d'envergure y gagne une phrase, dans la section de son monde.
+4. **Quelles lignes OUVERTES, ailleurs, ce livrable solde-t-il ?** (2026-12-26)
+   `python manage.py check_docs --closes <sha>` — ou `--closes <fichier du message>` avant de commiter —
+   rend les 20 énoncés ouverts de TOUTE la doc les plus proches du livrable (quelques secondes).
+   Ouvrir ceux qui parlent du même sujet et les refermer **SUR LEUR LIGNE** : la marque qui ouvre
+   l'énoncé change (⏳ → 🔄/✅, date, sha), pas seulement une ligne ajoutée plus bas.
+   ⚠ Mesuré sur 103 commits passés : la ligne à refermer y était trois fois sur quatre (101 sur 136).
+   Une ligne sur quatre n'y est donc PAS — les questions 1 à 3 restent, et la plupart des lignes
+   rendues sont légitimement ouvertes : lire avant de changer une marque.
 Puis `python manage.py check_docs` (aucune référence neuve cassée) et, si un registre a bougé,
 `python manage.py doc_facts` puis `doc_facts --check` (blocs GÉNÉRÉS). Une doc générée régénérée
 porte aussi le travail d'autrui : n'en commiter que sa part (`/commit-partiel`).
+
+### 1 bis. Écrire un reste pour qu'il puisse se refermer (2026-12-26)
+
+> La confrontation de toute la doc au code a refermé ce jour-là plus de 400 restes et décisions déjà
+> soldés, alors que `check_docs` ne rendait aucune référence cassée. Les cinq formes qui les
+> avaient fait survivre, relevées par tous les lecteurs :
+
+- **La réponse s'écrit là où la question est posée.** Une décision rendue ou un livrable consigné
+  ailleurs laisse la question ouverte pour le lecteur suivant : refermer la ligne d'origine, avec un
+  renvoi. Vaut aussi pour le TITRE : un « ⏳ » de titre au-dessus d'un paragraphe « ✅ » se corrige.
+- **Un reste n'a qu'un domicile.** Avant de l'écrire, chercher s'il l'est déjà ; ailleurs, un renvoi.
+  (Vécu : l'alignement par impulsions, écrit ouvert à quatre endroits, livré à un seul.)
+- **Un reste conditionné nomme ce qui le débloque** (« quand la brique X existera ») : c'est ce mot
+  que `--closes` retrouvera le jour où X est livrée.
+- **Pas d'état passager dans un document** : « non poussé », « relancer les services », « WSL en
+  panne » sont faux le lendemain et personne ne revient les effacer. Ils se disent dans le message
+  de fin et au handoff DATÉ ; l'état présent se LIT (`git status -sb`, `/supervision`).
+- **Un tableau d'état ne se recopie pas** : s'il existe un registre ou une commande, y renvoyer.
 
 ## 2. PASSE LONGUE — resynchroniser une doc qui a décroché
 
@@ -59,6 +85,10 @@ porte aussi le travail d'autrui : n'en commiter que sa part (`/commit-partiel`).
   --date=short -- . ':(exclude)venv_win' ':(exclude)venv_linux' ':(exclude)staticfiles'` → dumper
   dans le scratchpad (fichier consultable par les agents).
 - Lister les `.md` racine et `docs/construction/archive/` : un lien vers un fichier archivé est cassé.
+- `python manage.py check_docs --closes <A>..<B> --limit 5` sur la période : pour chaque commit, les
+  lignes ouvertes les plus proches. C'est l'ordre de lecture des agents, du commit le plus récent au
+  plus ancien — il ne remplace pas la lecture en entier (une ligne sur deux n'est pas dans les cinq
+  premières).
 
 ### 2.2 Fan-out d'agents (docs volumineux)
 Agents Explore en parallèle, un par TRANCHE de doc (la ROADMAP se découpe par plages de lignes de

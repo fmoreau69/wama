@@ -64,7 +64,9 @@ MODULES: Tuple[ModuleData, ...] = (
                  'wama_data/containers/wdat.py',
                  'wama_data/containers/trip.py'),
         doc='§6.6, §6.6bis, §9bis.1, §9quater.2, §9duodecies, §9terdecies',
-        bloque_par="alignement par TRIGGERS non conçu (D12) ; ⚠ le lecteur `.rec` EXISTE depuis le "
+        bloque_par="⚠ L'alignement par TRIGGERS (D12) est au catalogue depuis le 2026-12-20 "
+                   "(`pulse_alignment`, `pulse_retime`) — reste à recaler toute une base d'un "
+                   "geste ; ⚠ le lecteur `.rec` EXISTE depuis le "
                    "2026-08-24 (`sources/rtmaps.py`, inventaire par le `.idy`, vérifié sur les DEUX "
                    "grammaires RTMaps et contre l'export CSV de RTMaps lui-même) — reste la couche "
                    "SÉMANTIQUE par famille de flux (le `data_parser/` de pynd : `clé=valeur` à "
@@ -90,8 +92,8 @@ MODULES: Tuple[ModuleData, ...] = (
         bloque_par="⚠ Son blocage « AUCUN consommateur » est LEVÉ le 2026-08-23 : il n'en avait "
                    "aucun parce que rien ne pouvait convertir sa sortie en `TypedFrame` — c'est "
                    "désormais `frames.py`. Un flux chargé traverse une fonction du catalogue et "
-                   "revient au référentiel (34 tests). Reste : la fenêtre/résolution comme "
-                   "DÉCLARATION sérialisable (le view-model de l'Explorer)",
+                   "revient au référentiel (34 tests). La fenêtre et la résolution sont une "
+                   "DÉCLARATION sérialisable depuis le 2026-08-23 (`wama_data/view.py`)",
     ),
     ModuleData(
         'connector', 'Connector', "Branche une base existante comme source",

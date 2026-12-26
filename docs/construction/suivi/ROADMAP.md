@@ -1,6 +1,7 @@
 # WAMA — Roadmap
 
-> Dernière mise à jour : 2026-11-10 — passe longue, relevé au **§24.10** ; précédente **confrontation complète au code** le 2026-10-26 (Frise, Horizons, statuts
+> Dernière mise à jour : 2026-12-26 — toute la doc confrontée au code, relevé et décisions en attente au
+> **§24.11** ; précédentes : 2026-11-10 (**§24.10**) et **confrontation complète au code** le 2026-10-26 (Frise, Horizons, statuts
 > de toutes les sections ; relevé et méthode au **§24.9** ; les traces datées ne sont pas réécrites,
 > elles reçoivent un relevé daté). Précédente mise à jour d'en-tête : 2026-07-20 (Horizons + GNM ; **dédoublonnage exécuté** : sections actées → archive + renvois PROJECT_STATUS, bugs §0 → PROJECT_STATUS). Précédent : 2026-07-11 (audit conformité — PROJECT_STATUS §31 ; l'en-tête « 2026-05-16 » mentait, le contenu allait jusqu'à 2026-07-01)
 > Légende : ✅ Fait · 🔄 En cours · ⏳ Planifié · 💡 Proposé · ❌ Abandonné · 🐛 Bug bloquant
@@ -16,7 +17,7 @@
 > corrige ICI, jamais dans le gabarit. Colonnes : Quand (texte court, affiché tel quel) ·
 > État (✅ / 🔄 / ⏳ seulement) · Jalon (quelques mots) · Détail (une phrase, facultative).
 > Dates relevées dans l'historique git le 2026-10-13 ; les jalons ⏳ ne portent pas de date
-> tant qu'aucune décision n'en a fixé une.
+> tant qu'aucune décision n'en a fixé une. Jalons de novembre et de décembre ajoutés le 2026-12-26.
 
 | Quand | État | Jalon | Détail |
 |---|---|---|---|
@@ -35,6 +36,18 @@
 | 2026-10 | ✅ | Tout cerveau a les outils de WAMA | Local, cloud souverain ou commercial, abonnement Claude Code : les mêmes outils, sous la garde du profil. |
 | 2026-10 | 🔄 | Writer, née d'une fiche | Une fiche écrite à la main, le reste généré dans le bac à sable ; puis le Translator et deux jumelles régénérées. |
 | 2026-10 | 🔄 | Droits sur modèles et fonctions | Modèles, fonctions et skills sont privés à leur auteur ou « Système » ; une promotion se valide par un administrateur. |
+| 2026-11 | ✅ | Documents anonymisés | Les données personnelles d'un PDF ou d'un document Word sont trouvées dans le texte et masquées. |
+| 2026-11 | ✅ | WAMA se relance depuis WAMA | Un administrateur relance un service depuis la page, sans terminal. |
+| 2026-11 | ✅ | Pistes séparées et mixage | Voix et instruments d'un son sur des pistes que l'on mixe à l'écoute. |
+| 2026-11 | 🔄 | Un temps commun à toutes les apps | Lecture, segments et coupes partagent le même axe ; ce qu'on masque sort du traitement. |
+| 2026-12 | 🔄 | L'assistant agit | Il sait où l'on est, demande l'accord avant d'écrire ou de détruire, et délègue. |
+| 2026-12 | 🔄 | Publications scientifiques | Une recherche commune dans les bases de publications. |
+| 2026-12 | ✅ | Les décisions en un endroit | Ce qui attend une validation se lit et se tranche sur une seule page. |
+| 2026-12 | 🔄 | Des réglages qui varient dans le temps | Images clés : un réglage suit la vidéo ou le son. |
+| 2026-12 | ✅ | Le distant en relais | Quand la carte du poste est prise, un modèle souverain distant prend le tour, si le compte l'autorise. |
+| 2026-12 | 🔄 | Pages agençables | Chacun dispose ses volets et ses panneaux sur une grille. |
+| 2026-12 | 🔄 | Partager sans perdre | Un élément partagé survit au départ de son auteur, avec ses versions. |
+| 2026-12 | 🔄 | Blender piloté par l'assistant | WAMA construit une scène 3D et vérifie son propre travail à l'image. |
 | prochain | ⏳ | Writer sort du bac à sable | La première app générée passe en production. |
 | prochain | ⏳ | Data Analyzer | L'app du monde Data. |
 | ensuite | ⏳ | Serveur dédié | WAMA quitte le poste du labo pour un serveur Linux. |
@@ -9468,6 +9481,55 @@ datés vieillissent bien — mais il n'en fait pas la preuve.
 - **Décisions demandées à Fabien, non prises ici** : la condition de Zen (« servi hors du poste », WAMA l'étant déjà sur le réseau interne) ; D-e, l'archétype de surface de la page vidéo ; le sélecteur de domaine, maintenant que `/competence` existe ; si `§25.2` tient encore ; le mot « embryon » du Face Analyzer dans la vision.
 - **Réponses de Fabien, le même jour** : Zen, D-e, sélecteur de domaine et « embryon » tranchés, chacun à sa section. `§25.2` vérifié : le verbe `settings` est soldé, la part structurelle de la révision reste ouverte.
 
+### 24.11 Relevé du 2026-12-26 — troisième passe longue : toute la doc, menée par les commits
+
+> Demande de Fabien : *« que tu confrontes la doc au code dans wama en t'appuyant sur les commits git
+> du plus récent au plus ancien […] que le suivi des restes à faire soit le plus à jour possible »*,
+> puis : comment tenir la doc à jour au fil des développements.
+
+- **Méthode** : 47 documents, les plus volatils d'abord ; chaque reste, chaque décision ouverte et
+  chaque « pas encore » cherché dans les commits, du plus récent au plus ancien, puis au code ; preuve
+  rouverte avant édition, tous les shas cités vérifiés. Même règle qu'aux §24.9 et §24.10.
+- **Corrigé** : environ 440 restes ou décisions déjà soldés, refermés ou précisés SUR LEUR LIGNE, dates et
+  preuves à l'appui (`dc545c80d`, `219c321c1`, `371fba5fa`, `792e85caf`). La Frise reçoit ses jalons de
+  novembre et de décembre.
+- **Ce que `check_docs` ne voyait pas** : il rendait 0 référence cassée sur 5 426. L'obsolescence était de
+  SENS, et cinq causes revenaient partout : le ✅ écrit plus bas sous un titre resté ⏳ (la plus
+  fréquente) ; la décision rendue ailleurs ; le même reste écrit à plusieurs endroits ; l'état passager
+  (« non poussé », « à relancer ») écrit comme un fait ; le tableau d'état recopié.
+- ✅ **Le remède, construit le même jour** : `check_docs --closes <commit|a..b|message>`
+  (`common/doc_open_items.py`) rend les lignes ouvertes de toute la doc les plus proches d'un livrable.
+  Mesuré sur 103 commits passés, contre la doc d'avant chacun : la ligne à refermer est dans les vingt
+  premières 101 fois sur 136, dans les cinq premières 68 fois. C'est une aide à la lecture, pas un verdict.
+  Appelé par `/doc-sync`, `/palier`, `/implementation`, `/reverif` et `/cloture` ; `/doc-sync §1 bis`
+  dit comment écrire un reste pour qu'il puisse se refermer.
+- **Grille** : `select_model` et `quality_intent` ignoraient `launch_model_choice`, la porte commune du
+  tirage depuis le 13/12 ; describer (100 %) et synthesizer (99 %) étaient rouges à tort.
+- **Idées non construites, à décider** : ① un rappel automatique après chaque commit (hook git) qui lance
+  `--closes` ; ② un identifiant par reste et par décision, cité par le commit qui le solde ; ③ les tableaux
+  d'état restants tirés des registres (`doc_facts`) ; ④ `§25.1bis` (journal, handoff court, état présent),
+  validé le 14/09 et toujours pas construit — c'est lui qui retirerait le plus de matière périssable.
+
+**Décisions qui attendent Fabien, relues le 2026-12-26** (le détail vit à la section nommée ; cette
+table est un INDEX daté, elle ne se met pas à jour, la ligne d'origine si) :
+
+| domaine | ce qui attend | où |
+|---|---|---|
+| Volets, cards | « Paramètres du volet » et « Réglages de l'élément » ; pas propre à une source ; nom des préréglages ; questions gardées pour la fin du chantier ; densité appliquée à la file ; ce que porte la page Direct ; vitesse et hauteur du son | `WAMA_VOLETS §3-ter` et avis du concile ; `CARD_DESIGN` « Points OUVERTS » et « Exigences de Fabien » |
+| Vues 3D | l'architecture de WAMA en constellation ; l'interface entière en 3D | `WAMA_SCENES_3D §3.6`, `§3.7` |
+| Assistant | message envoyé pendant un tour ; garder la card d'écoute à l'arrêt ; voie distante demandée le 24/12 ; comptes Exa ou Staan ; quotas des clés d'instance | `WAMA_HARNESS §9` ; `WAMA_LLM §1bis`, `§2ter` ; ici Phase 3 |
+| Distant | défaut du concile ; assistant et traitements séparés au profil ; enrichissement et reclassement distants ; mention « sans conservation » de l'abonnement Claude | ici, Phases 2 et 3 |
+| Modèles | licence de SAM Audio (`perception_models`) ; BS-RoFormer SW ; relecture OCR par recadrage ; nccl ; fiche structurelle héritée par un distant ; identité d'un modèle servi ailleurs ; retrait d'HunyuanImage 2.1 | `PROSPECTION_PIPELINE` ; `INFRA_WSL_VS_WINDOWS` |
+| Qualité | Q1, Q4, Q5, Q9 ; références de lot communes à toutes les apps ; modèle neuf face aux modèles mesurés ; dire à chacun les meilleurs modèles pour son usage | `WAMA_QUALITE §8`, `§10` |
+| Vidéo, image | retouche vidéo (deux décisions différées) ; agrandissement vidéo du Converter ; filtre par forme ; périmètre de `described` ; étalonnage appliqué au floutage ; rendu 3D → 2D avec ou sans modèle | ici §16, §17bis, §17quater, §17ter |
+| Pipeline, lots | ordre des six travaux (D5) ; « garder » sur un lot ; une piste de réglage pour un lot ; mode « Conserver » de la coupe ; OCR positionné ; crochets déclaratifs | `ROUTE §10.6`, `§10.7`, `§S2bis` |
+| Data | D2, D5, D6 à ratifier, D11, D14, D18, D22 à D25, D29, D30 ; zone spatiale ; sauvegarde d'une base partagée ; domicile de la carte d'alias ; échelle de Likert | `WAMA_DATA_WORLD` |
+| Partage, comptes | élément à clé UUID ; promotion des apps ; retirer un modèle à son auteur ; compte supprimé ; responsables lus dans l'annuaire ; export d'un projet ; co-édition ; « Figer l'historique » ; que devient la card quand ses fichiers expirent | `WAMA_COLLABORATION §4`, `§6`, `§7` ; `PROFILES_PERMISSIONS §3bis` |
+| Médias | archiver ou effacer à l'expiration ; chiffrement par utilisateur ; `-r` dans un lot (D7) | `MEDIA_STORAGE_TIERING` |
+| Cam Analyzer | cocher ou non `object_dimensions`, `abeam_front_fallback`, `marking_pitch`, `stable_ground_calib`, `prediction_offset_pitch` ; définition des événements | `CAM_ANALYZER_CHAINE_TRAITEMENT` |
+| Dépôt, licences | déclaration à la valorisation et AGPL-3.0 ; licence de `pymupdf-layout` ; licence web de la police ; marquage des contenus générés | ici §20, §21, §26, §28 ; `LICENSING §7` |
+| Apps à venir | décisions de Bibliographer (§33.8) et d'Editor (§34.4) ; Writer D2 à D4 ; export d'app hors de WAMA (§18.3) ; périmètre de « Inverser » | ici |
+
 
 ## 25. Documentation — trois publics, UNE source de vérité (ouvert le 2026-09-11)
 
@@ -9547,6 +9609,7 @@ réécriture), l'adaptation des skills `/reprise` et `/cloture`, la déclaration
    pourra plus faire dériver la doc.
 
 ↳ *Relevé du 2026-11-10, mesuré à la demande de Fabien (« on a révisé la doc déjà »)* : **soldé en partie.** ✅ Le point 1 et son reste sont soldés. ✅ La confrontation des CONSTATS au code est faite : audit de 680 écarts sur 47 docs appliqué le 2026-10-31, passes longues `§24.9` et `§24.10`, sous la règle constat / intention. ⏳ La part STRUCTURELLE du point 2 ne l'est pas : 4 sections portent `WAMA:SECTION` dans les 53 docs du catalogue (`AGENTS.md` 1, `WAMA_DATA_WORLD` 1, `TRANSCRIBER_CORRECTION` 2), une seule balise de fait en ligne existe, et 7 docs ont un bloc généré. Le point 3 n'est donc pas atteint, et le préalable `§25.1bis` non plus (aucun dossier de journal, `PROJECT_STATUS` à 30 285 lignes). Cette part reste une intention ; seule une décision la retire.
+↳ *Relevé du 2026-12-26* : troisième confrontation des constats faite (`§24.11`), et une garde la prolonge à chaque livrable (`check_docs --closes`). La part structurelle et `§25.1bis` n'ont pas avancé.
 
 ### 25.3 D'où vient cette approche (pour ne pas la réinventer)
 

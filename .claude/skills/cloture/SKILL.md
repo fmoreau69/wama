@@ -355,6 +355,9 @@ commit de code, citer son verdict ; sinon le refaire.
 
 ### 2c. `check_docs` — et le piège qui a récidivé QUATRE fois
 - 🔴 **Passe courte `/doc-sync §1`** (2026-10-26, Fabien : « pas seulement à la clôture ») : le doc du domaine, le STATUT de la section de `ROADMAP` qui planifiait le livrable (⏳ → 🔄/✅, daté, sha) et la MARQUE de la section de vision qui en porte l'intention — rien ne les faisait suivre.
+- 🔴 **Ce que la session a SOLDÉ ailleurs** (2026-12-26) : `python manage.py check_docs --closes
+  <premier sha>^..HEAD --limit 10` — ouvrir les lignes du même sujet, refermer SUR la ligne qui posait
+  la question (`/doc-sync §1`, question 4).
 - Des RÉFÉRENCES doc ont bougé → `check_docs` (Windows OU WSL2, rendu identique).
   ⚠ Un RETRAIT de code compte aussi : il raccourcit le fichier et périme les renvois
   `fichier:ligne` des traces datées (`/reverif §3`, vécu le 2026-10-12).
@@ -482,6 +485,11 @@ commit de code, citer son verdict ; sinon le refaire.
   et tout `.md` nouveau doit être déclaré à `wama/common/docs_catalog.py` (`tests_docs_catalog`
   échoue sinon) — un handoff séparé serait donc à la fois un doublon et un test rouge.
   `PROJECT_STATUS` y est déclaré `journal` : une trace DATÉE, jamais une mesure.
+- 🔴 **Un état PASSAGER se date à l'heure et ne s'écrit qu'ici** (2026-12-26) — « à relancer », « non
+  poussé », « WSL ne lit plus le disque » : recopiés dans la fiche mémoire et l'index, ils y étaient
+  encore des jours après être devenus faux. Le handoff dit la commande qui donne l'état présent.
+- 🔴 **Un rouge laissé derrière soi se nomme** : test, date, cause lue, propriétaire — « rouges
+  d'autres sessions » sans nom n'est repris par personne (56 rouges sans propriétaire le 2026-12-26).
 - « Contrôles attendus au prochain /reprise » : donner les CHIFFRES (corpus N, check_docs
   — **cibles distinctes** et références —, tests de ton périmètre, roundtrip, scores de grille).
   C'est ce bloc que /reprise confronte.

@@ -287,6 +287,9 @@ chaque passe). Ce n'est pas un souhait, c'est un critère qui se PROUVE, sur tro
   une autre session a pu le prendre) ; un registre qui a bougé a son corpus régénéré (`/cloture §2b`).
 - Une doc générée régénérée porte aussi le travail d'autrui : n'en commiter que sa part
   (`/commit-partiel §4`).
+- **Les lignes OUVERTES que la session a soldées** : `python manage.py check_docs --closes
+  <premier sha>^..HEAD --limit 10` — pour chaque commit, ouvrir les énoncés du même sujet et les
+  refermer SUR leur ligne (`/doc-sync §1`, question 4 ; une aide à la lecture, pas un verdict).
 - 🔴 **La passe courte `/doc-sync §1` sur CHAQUE livrable revérifié** (2026-10-26, Fabien : « la doc
   semble très en retard […] notamment roadmap et vision ») : le STATUT de la section de `ROADMAP`
   qui le planifiait et la MARQUE de la section de vision qui en porte l'intention se confrontent ici,

@@ -13,6 +13,8 @@ Même médecine appliquée aux docs.
 
   python manage.py check_docs              # rapport
   python manage.py check_docs --strict     # code de sortie 1 s'il reste des CASSÉ
+  python manage.py check_docs --closes HEAD            # ce que ce commit a peut-être SOLDÉ
+  python manage.py check_docs --closes message.txt     # la même lecture AVANT de commiter
 
 NE FAIT PAS DOUBLON avec `check_app_conformity` : celle-ci mesure la conformité par APP
 (facettes F1–F8) ; celle-là vérifie l'INTÉGRITÉ des références doc→code et doc→doc.
@@ -47,7 +49,7 @@ la dette existe au jour 1, et un rouge permanent est un rouge que plus personne 
 import re
 from pathlib import Path
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
 from wama.common.docs_catalog import checked_paths, journal_paths
 
@@ -174,6 +176,12 @@ class Command(BaseCommand):
                             help="CARTE des .md du dépôt : déclarés au catalogue, non déclarés, "
                                  "déclarés mais absents. À relever avant tout déplacement de la "
                                  "doc (ROADMAP §25.4) — une carte se MESURE le jour où l'on agit.")
+        parser.add_argument('--closes', metavar='COMMIT|A..B|FICHIER',
+                            help="Les lignes OUVERTES de toute la doc les plus proches d'un livrable "
+                                 "(un commit, une plage, ou un fichier de message) : à ouvrir une à "
+                                 "une, et à refermer SUR la ligne quand il les solde.")
+        parser.add_argument('--limit', type=int, default=20,
+                            help="Avec --closes : le nombre de lignes rendues par commit (20).")
 
     #: Hors carte PAR RÈGLE (décisions de Fabien, 2026-09-13). Ce ne sont pas des docs à ranger,
     #: et chaque famille est COMPTÉE en tête de carte : on voit ce qu'on écarte, rien n'est caché.
@@ -260,6 +268,45 @@ class Command(BaseCommand):
         else:
             w(s("\nTout `.md` du dépôt est déclaré au catalogue."))
 
+    def _deliverables(self, base, designated):
+        """(nom, texte) de chaque livrable : un message pas encore commité, un commit, une plage."""
+        import subprocess
+
+        f = Path(designated) if Path(designated).is_absolute() else base / designated
+        if f.is_file():
+            return [(f.name, f.read_text(encoding='utf-8', errors='replace'))]
+        if designated.startswith('-'):
+            raise CommandError(f"--closes : « {designated} » n'est ni un commit ni un fichier")
+        one = [] if '..' in designated else ['-1']
+        done = subprocess.run(['git', 'log', *one, '--format=%h %s%n%b%x00', designated, '--'],
+                              cwd=str(base), capture_output=True)
+        if done.returncode:
+            raise CommandError(f"--closes : « {designated} » n'est ni un commit, ni une plage, ni un "
+                               f"fichier — {done.stderr.decode('utf-8', 'replace').strip()[:200]}")
+        messages = done.stdout.decode('utf-8', 'replace').split('\0')
+        return [(m.strip().splitlines()[0], m.strip().split(' ', 1)[-1])
+                for m in messages if m.strip()]
+
+    def _closes(self, base, designated, limit):
+        """Ce qu'un livrable a peut-être soldé. Les journaux n'y sont pas : leurs blocs datés ne se
+        réécrivent pas, c'est le handoff qui les suit."""
+        from wama.common.doc_open_items import Ranking, open_items
+
+        w = self.stdout.write
+        items = []
+        for name in DOCS:
+            f = base / name
+            if name not in JOURNAUX and f.is_file():
+                items += open_items(name, f.read_text(encoding='utf-8', errors='replace'))
+        ranking = Ranking(items)
+        w(f"{len(items)} énoncés ouverts dans la doc. Une ligne rendue n'est pas une ligne périmée : "
+          f"l'ouvrir, lire son paragraphe, et si le livrable la solde, changer SA marque, avec la "
+          f"date et le sha.")
+        for label, text in self._deliverables(base, designated):
+            w(self.style.SUCCESS(f"\n{label[:110]}"))
+            for score, item in ranking.closest(text, limit):
+                w(f"  {score:5.2f}  {item.doc}:{item.line}  {item.opening[:120]}")
+
     # Index nom-de-fichier → chemins, construit UNE fois. La version précédente faisait un
     # glob('**/…') par référence non résolue : 300 s sur ce dépôt (venvs inclus).
     _index = None
@@ -318,6 +365,9 @@ class Command(BaseCommand):
         # La CARTE est un INVENTAIRE, pas un contrôle d'intégrité : elle sort seule.
         if o.get('carte'):
             self._carte(base)
+            return
+        if o.get('closes'):
+            self._closes(base, o['closes'], o['limit'])
             return
 
         # Cibles = les .md de référence + les skills DÉCOUVERTES. `--doc` restreint aux docs ;
