@@ -4907,7 +4907,7 @@ ses attributs `participant_id`, `scenario` et `groupe`.
   commercial, puis remis dans la réponse. La porte lit désormais un nom écrit à tirets bas
   (« Dupont_Marie_ville »), qui lui échappait ; un nom de famille SEUL aussi, dans un nom de fichier : les détecteurs
   y lisent un lieu ou une personne d'un mot (« Dupont_ville.wdat » → `[ADRESSE_1]`, mesuré). Un nom de fichier se reconnaît à son extension, déclarée par
-  WAMA ou de données courantes (`gate._file_names`) : `claude_code.py` ou `job_model.save` n'en sont pas ; un document
+  WAMA ou de données courantes, ou à une majuscule quand l'extension est inconnue (`gate._file_names`) : `claude_code.py` ou `job_model.save` n'en sont pas ; un document
   (`claude_code.md`) en est un, et un mot pris à tort pour un nom y est remplacé puis remis. Un nom reconnu l'est
   aussi dans un nom de dossier (« Leroy_nuit_02 »). Un code de participant seul (« P01 ») n'est
   pas un nom de personne : il sort. ⚠ *Mesuré le 2026-12-26 sur les détecteurs installés* : un nom de FICHIER entier

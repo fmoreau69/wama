@@ -92,7 +92,8 @@ class PseudonymizationTest(GateTestCase):
         """Measured on the installed detectors (2026-12-26) : read again with spaces, « Dupont_ville.wdat » is a
         PLACE, « Leroy_nuit_02.wdat » a person of one word — and « claude_code » too, which must go out."""
         said = {'Dupont ville.wdat': ('LOCATION', 0, 17), 'essai Leroy nuit.csv': ('PERSON', 6, 11),
-                'Dubois 02.parquet': ('PERSON', 0, 6), 'S01 Martin.2024.csv': ('PERSON', 4, 10),
+                'Dubois 02.parquet': ('PERSON', 0, 6), 'bernard bilan.pptx': ('PERSON', 0, 7),
+                'essai Petit.xyz': ('PERSON', 6, 11), 'S01 Martin.2024.csv': ('PERSON', 4, 10),
                 **{f'claude code{end}': ('PERSON', 0, 6) for end in ('', '.py', '.ts', '.run')}}
 
         def detect(segments, language='', **kwargs):
@@ -102,10 +103,11 @@ class PseudonymizationTest(GateTestCase):
         self.detect.side_effect = detect
         sent = self._gate().outgoing_texts(
             ['Dupont_ville.wdat', 'essai_Leroy_nuit.csv', 'Dubois_02.parquet', 'S01_Martin.2024.csv',
-             'claude_code', 'claude_code.py', 'claude_code.ts', 'claude_code.run'])
+             'claude_code', 'claude_code.py', 'claude_code.ts', 'claude_code.run', 'bernard_bilan.pptx',
+             'essai_Petit.xyz'])
         self.assertEqual(['[ADRESSE_1]', 'essai_[PERSONNE_1]_nuit.csv', '[PERSONNE_2]_02.parquet',
                           'S01_[PERSONNE_3].2024.csv', 'claude_code', 'claude_code.py', 'claude_code.ts',
-                          'claude_code.run'], sent)
+                          'claude_code.run', '[PERSONNE_4]_bilan.pptx', 'essai_[PERSONNE_5].xyz'], sent)
 
     def test_a_known_name_is_replaced_inside_a_folder_name_and_a_lower_case_word_is_not(self):
         gate = self._gate()

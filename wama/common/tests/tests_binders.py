@@ -526,7 +526,7 @@ class BinderSharingTest(TestCase):
         self.assertEqual(expected, self._sees(self.other, kept, gone, low, inside))
         for change in ({'until': timezone.now() + timedelta(days=2)}, {'level': 'collaborate'}):
             with self.subTest(change=list(change)):
-                self.assertIn('3 n', self._share(box, **change)['note'])
+                self.assertIn('2 n', self._share(box, **change)['note'])
                 self.assertEqual(expected, self._sees(self.other, kept, gone, low, inside))
         binders.unfile(self.me, box.pk, [(self.surface, 'element', gone.pk)])
         binders.file(self.me, box.pk, [(self.surface, 'element', gone.pk)])
@@ -579,6 +579,60 @@ class BinderSharingTest(TestCase):
         binders.unfile(self.me, low.pk, [(self.surface, 'element', kept.pk)])
         binders.move(self.me, self._box(kept, name='moved').pk, top.pk)
         self.assertEqual([True, False], self._sees(self.other, kept, gone))
+
+    def test_what_is_filed_in_a_withdrawn_sub_binder_stays_out_and_only_there(self):
+        """A sub-binder withdrawn by hand : what enters it later is not given by the binder that holds it, by a person
+        or by a scope ; a card filed elsewhere in that binder keeps its access ; filed again, it comes back whole."""
+        from wama.common.services.binder_sharing import audiences, sharing_binders
+        from wama.common.services.share_removal import _withdraw_scope
+        inside, both, late = self._card(), self._card(), self._card()
+        top = self._box(name='top')
+        low = self._box(inside, both, name='low', parent=top.pk)
+        deep = self._box(name='deep', parent=low.pk)
+        self._box(both, name='beside', parent=top.pk)
+        self._share(top)
+        self._unshare(low, self.other)
+        self.assertEqual([], sharing_binders(low))
+        self.assertEqual({}, audiences([low]))
+        for target in (low, deep):
+            binders.file(self.me, target.pk, [(self.surface, 'element', late.pk)])
+        self._share(top, level='collaborate')
+        self.assertEqual([False, False, True, False, False], self._sees(self.other, low, inside, both, late, deep))
+        binders.move(self.me, low.pk, None)
+        binders.move(self.me, low.pk, top.pk)
+        self.assertEqual([True] * 5, self._sees(self.other, low, inside, both, late, deep))
+        # The same by the scope.
+        self._unshare(top, self.other)
+        self._share_project(top)
+        low.refresh_from_db()
+        _withdraw_scope([low], self.me)
+        self.assertEqual(['private', 'project', 'private'], self._scope(inside, both, late))
+        newer = self._card()
+        binders.file(self.me, low.pk, [(self.surface, 'element', newer.pk)])
+        self._share_project(top)
+        self.assertEqual(['private', 'project', 'private'], self._scope(newer, both, late))
+        # Deleted, it raises its own sub-binders : they do not get what it had been withdrawn from.
+        deep.refresh_from_db()
+        binders.delete(self.me, low.pk)
+        self._share_project(top)
+        self.assertEqual(['private', 'private'], self._scope(deep, late))
+
+    def test_a_card_made_private_does_not_read_every_shared_binder(self):
+        """The binders are found from the card : those that do not hold it cost nothing, however many."""
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from wama.common.services.share_removal import _withdraw_scope
+        from wama.common.services.sharing import _poser
+        costs = []
+        for more in (1, 4):
+            for n in range(more):
+                self._share_project(self._box(self._card(), name=f'{more} {n}'))
+            card = self._card()
+            _poser(card, 'project', None, self.project.pk, self.me)
+            with CaptureQueriesContext(connection) as asked:
+                _withdraw_scope([card], self.me)
+            costs.append(len(asked))
+        self.assertEqual(costs[0], costs[1])
 
     def test_a_loss_is_said_by_what_is_lost_and_only_when_nothing_else_shows_it(self):
         """A project that still shows the card : nothing is announced, by the filing or by a deadline. One card out

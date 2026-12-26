@@ -63,10 +63,13 @@ _JOINED_NAME = re.compile(r'[^\W\d_]{2,}_[^\W\d_]{2,}')
 #: retenu — le « claude » de `claude_code` en serait une personne. Lu d'un seul départ par mot : sans le
 #: regard arrière, une ligne de tirets bas coûtait le carré de sa longueur.
 _DOTTED = re.compile(r'(?<![\w-])[\w-]+(?:\.\w+)+')
-#: Des fichiers de données qu'aucune app n'accueille, donc absents des natures déclarées (`app_registry`).
-_DATA_SUFFIXES = ('parquet', 'geojson', 'sqlite', 'sqlite3', 'db', 'xml', 'yaml', 'yml', 'tsv', 'xls', 'xlsx', 'ods')
-#: Déclarée vidéo (MPEG-TS), mais surtout du code.
-_CODE_SUFFIXES = ('ts',)
+#: Des fichiers qu'aucune app n'accueille, donc absents des natures déclarées (`app_registry`).
+_DATA_SUFFIXES = ('parquet', 'geojson', 'sqlite', 'sqlite3', 'db', 'xml', 'yaml', 'yml', 'tsv', 'xls', 'xlsx', 'ods',
+                  'doc', 'ppt', 'pptx', 'xlsm', 'mat', 'dat', 'sav', 'log', 'eml', 'gpx', 'kml', 'npy', 'eaf', 'bak')
+#: Du code (`ts` est aussi déclarée vidéo, MPEG-TS).
+_CODE_SUFFIXES = ('ts', 'py', 'js', 'css', 'sh', 'ps1')
+#: Une extension INCONNUE (« Leroy_essai.xyz ») : une majuscule en tête d'un mot, ce qu'un attribut n'a pas.
+_CAPITALISED = re.compile(r'(?<![^\W_])[A-ZÀ-ÖØ-Þ]')
 #: Les paragraphes d'un texte, séparateurs gardés (indices impairs du découpage).
 _PARAGRAPHS = re.compile(r'(\n\s*\n)')
 
@@ -151,13 +154,15 @@ def _key(language: str, text: str) -> str:
 
 def _file_names(text: str) -> list:
     """`[(début, fin)]` des noms de fichier à tirets bas de `text`. Un attribut (`job_model.save`) ou un module de
-    code n'en est pas un : son suffixe n'est d'aucune nature de fichier."""
+    code n'en est pas un. Dans le doute — une extension que rien ne déclare —, un mot à majuscule en fait un :
+    taire un nom de trop se remet dans la réponse, en laisser sortir un ne se reprend pas."""
     from wama.common.app_registry import is_known_file
     found = []
     for match in _DOTTED.finditer(text) if '_' in text else ():
         name = match.group(0)
         suffix = name.rsplit('.', 1)[1].lower()
-        if '_' in name and suffix not in _CODE_SUFFIXES and (suffix in _DATA_SUFFIXES or is_known_file(name)):
+        if '_' in name and suffix not in _CODE_SUFFIXES and (
+                suffix in _DATA_SUFFIXES or is_known_file(name) or _CAPITALISED.search(name)):
             found.append(match.span())
     return found
 

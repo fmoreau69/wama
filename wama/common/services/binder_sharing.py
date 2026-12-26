@@ -16,7 +16,8 @@ que le registre `binders` déclare (`Registry.gestures`, crochets de contenu ci-
 - ce qu'on a retiré À LA MAIN (d'une personne, ou de la portée) ne revient pas quand le partage du classeur
   change de date ou de mode : sa ligne retirée porte encore le classeur (`_withheld`), et elle seule — tout
   retrait fait par le classeur ou par une échéance l'en détache. Classer à nouveau, ou un partage neuf du
-  classeur, le redonne ;
+  classeur, le redonne. Retiré d'un SOUS-CLASSEUR, il vaut pour tout ce qu'il contient, présent ou à venir :
+  seul le sous-classeur porte la trace, et tout parcours s'arrête à lui (`_cut`) ;
 - le classement SUIT : un élément classé dans un classeur partagé l'est aussitôt (`filed`), dit avant
   (`audiences`). Retiré du classeur (`left`), son partage part avec lui — sauf chez qui s'en est SERVI, ou
   au nom d'un niveau pour lequel le propriétaire ne parle pas : ce partage-là devient un partage direct, qui
@@ -73,6 +74,7 @@ def delete(user, pk) -> dict:
         sources = [b for b in sharing_binders(row) if b.pk != row.pk]
         remaining = _take(row)
         holder, inside = binders.take_out(row)
+        _hand_down(row, inside)
         remove_row(user, row)
         binders.put_in(holder, inside)
         remaining |= set(left(sources))
@@ -110,27 +112,38 @@ def _owned(owner_id, coords) -> tuple[dict, int]:
     return found, others
 
 
-def _content(binder) -> tuple[dict, int]:
-    """Tout ce que `binder` contient, sous-classeurs compris (leurs lignes aussi), lui-même excepté."""
-    inside = binders.with_descendants(binder.user, binder.pk)
-    coords = list(BinderEntry.objects.filter(binder__in=inside).exclude(family=binders.BINDERS)
+def _reach(binder, cut=frozenset()) -> tuple[set, set]:
+    """`(classeurs dont on lit le contenu, sous-classeurs rencontrés)` sous `binder`, lui compris dans les
+    premiers. Un sous-classeur de `cut` se rencontre, et rien de ce qu'il contient."""
+    met = binders.with_descendants(binder.user, binder.pk)
+    for pk in cut & met:
+        met -= binders.with_descendants(binder.user, pk) - {pk}
+    return met - cut, met - {binder.pk}
+
+
+def _content(binder, cut=frozenset()) -> tuple[dict, int]:
+    """Tout ce que `binder` contient, sous-classeurs compris (leurs lignes aussi), lui-même excepté ; un
+    sous-classeur de `cut` (`_cut`) n'y est que par sa ligne."""
+    read, met = _reach(binder, cut)
+    coords = list(BinderEntry.objects.filter(binder__in=read).exclude(family=binders.BINDERS)
                   .values_list('family', 'nature', 'element_id'))
     found, others = _owned(binder.user_id, coords)
-    for row in Binder.objects.filter(pk__in=inside - {binder.pk}, user_id=binder.user_id):
+    for row in Binder.objects.filter(pk__in=met, user_id=binder.user_id):
         found[_key(row)] = row
     return found, others
 
 
-def _still_filed(binder) -> set:
-    """Les clés de ce que `binder` contient encore, lues SANS filtre de visibilité : un élément que son
-    propriétaire ne voit plus dans sa file (une cession qui attend) y est toujours classé. Une table illisible
-    rend son type entier (`Modèle` au lieu de `(Modèle, clé)`) : on ne reprend pas ce qu'on n'a pas pu lire."""
+def _still_filed(binder, cut=frozenset()) -> set:
+    """Les clés de ce que `binder` contient encore (hors d'un sous-classeur de `cut`), lues SANS filtre de
+    visibilité : un élément que son propriétaire ne voit plus dans sa file (une cession qui attend) y est
+    toujours classé. Une table illisible rend son type entier (`Modèle` au lieu de `(Modèle, clé)`) : on ne
+    reprend pas ce qu'on n'a pas pu lire."""
     from django.db import DatabaseError
 
     from .sharing import _person_objects
-    inside = binders.with_descendants(binder.user, binder.pk)
-    keys = {(Binder._meta.label, pk) for pk in inside}
-    entries = BinderEntry.objects.filter(binder__in=inside).exclude(family=binders.BINDERS)
+    read, met = _reach(binder, cut)
+    keys = {(Binder._meta.label, pk) for pk in met}
+    entries = BinderEntry.objects.filter(binder__in=read).exclude(family=binders.BINDERS)
     for (name, nature), ids in binders._by_family(entries.values_list('family', 'nature', 'element_id')).items():
         family = binders.filing_family(name)
         model = family and (family.batch_model if nature == binders.BATCH else family.model)
@@ -180,25 +193,70 @@ def _withheld(binder, person=None) -> set:
                .values_list('object_type', 'object_id'))
 
 
-def _forget_withheld(binder, person=None) -> None:
-    """Le partage du classeur a pris fin : le suivant repart de tout son contenu."""
-    ObjectGrant.objects.filter(through_binder=binder, beneficiary=person,
-                               state=ObjectGrant.STATE_REVOKED).update(through_binder=None)
+def _cut(binder, person=None) -> frozenset:
+    """Les sous-classeurs qu'on a retirés À LA MAIN de ce que `binder` donne à `person` (None : par sa portée) :
+    ce qu'ils contiennent ne passe plus par lui."""
+    return frozenset(pk for label, pk in _withheld(binder, person) if label == Binder._meta.label)
+
+
+def _forget_withheld(binder, person=None, keys=None) -> None:
+    """Le partage du classeur a pris fin : le suivant repart de tout son contenu — ou de `keys` seulement, ce
+    qu'on vient de classer à nouveau."""
+    marks = ObjectGrant.objects.filter(through_binder=binder, beneficiary=person, state=ObjectGrant.STATE_REVOKED)
+    if keys is not None:
+        marks = marks.filter(pk__in=[g.pk for g in marks if (g.object_type, g.object_id) in keys])
+    marks.update(through_binder=None)
+
+
+def _mark(line, binder, object_id) -> ObjectGrant:
+    """La trace d'un retrait à la main que `binder` doit connaître : `line`, retirée, à son nom."""
+    return ObjectGrant(object_type=line.object_type, object_id=object_id, beneficiary_id=line.beneficiary_id,
+                       visibility=line.visibility, scope_org_unit_id=line.scope_org_unit_id,
+                       scope_project_id=line.scope_project_id, level=line.level, state=ObjectGrant.STATE_REVOKED,
+                       granted_by_id=line.granted_by_id, answered_at=timezone.now(), through_binder=binder)
 
 
 def withhold_scope(obj, line) -> None:
     """La portée de `obj` (sa ligne : `line`) est retirée À LA MAIN (`sharing._record_scope_share`) : une seule
-    ligne la portait, donc un seul classeur le saurait. Chaque AUTRE classeur dont la portée le couvrait en
-    garde aussi la trace ; sinon son prochain changement le repartagerait."""
-    others = Binder.objects.filter(user_id=owner_id_of(obj)).exclude(visibility=PRIVATE)
-    if line.through_binder_id:
-        others = others.exclude(pk=line.through_binder_id)
-    ObjectGrant.objects.bulk_create([
-        ObjectGrant(object_type=line.object_type, object_id=line.object_id, visibility=line.visibility,
-                    scope_org_unit_id=line.scope_org_unit_id, scope_project_id=line.scope_project_id,
-                    level=line.level, state=ObjectGrant.STATE_REVOKED, granted_by_id=line.granted_by_id,
-                    answered_at=timezone.now(), through_binder=other)
-        for other in others if _own_scope(other) and _key(obj) in _content(other)[0]])
+    ligne la portait, donc un seul classeur le saurait. Chaque AUTRE classeur partagé qui le contient en garde
+    aussi la trace, qu'il l'ait donnée ou non : rendu privé, un élément le reste à leur prochain changement."""
+    if not Binder.objects.filter(user_id=owner_id_of(obj)).exclude(visibility=PRIVATE).exists():
+        return
+    others = {row.pk: row for binder in _filed_in(obj) for row in _holders(binder)
+              if row.pk != line.through_binder_id and _key(row) != _key(obj)}
+    ObjectGrant.objects.bulk_create([_mark(line, row, obj.pk) for row in others.values() if _own_scope(row)])
+
+
+def _hand_down(binder, inside) -> None:
+    """`binder` va être supprimé, ses sous-classeurs (`inside`) remontent d'un cran : ce dont on l'avait retiré à
+    la main ne leur revient pas."""
+    marks = ObjectGrant.objects.filter(object_type=Binder._meta.label, object_id=binder.pk,
+                                       through_binder__isnull=False, state=ObjectGrant.STATE_REVOKED)
+    ObjectGrant.objects.bulk_create([_mark(line, line.through_binder, int(pk))
+                                     for line in marks.select_related('through_binder') for pk in inside])
+
+
+def _filed_in(obj) -> list:
+    """Les classeurs de son propriétaire où `obj` est classé, lui, son lot ou une de ses cards — lu depuis
+    l'ÉLÉMENT : relire le contenu de chaque classeur coûtait une lecture complète par card d'un lot retiré."""
+    from .access_requests import entry_of
+    from .sharing import _person_objects
+    if isinstance(obj, Binder):
+        return [obj]
+    family = binders.filing_family(_surface(obj))
+    if family is not None and family.batch_model is type(obj):
+        wanted = {_key(o) for o in _person_objects(obj, family.model, binders.BATCH)}
+    else:
+        wanted = {_key(obj), _key(entry_of(obj))}
+    entries = BinderEntry.objects.filter(binder__user_id=owner_id_of(obj),
+                                         element_id__in={str(pk) for _label, pk in wanted})
+    found = {}
+    for entry in entries.exclude(family=binders.BINDERS).select_related('binder__user'):
+        filed_as = binders.filing_family(entry.family)
+        model = filed_as and (filed_as.batch_model if entry.nature == binders.BATCH else filed_as.model)
+        if model and entry.element_id.isdigit() and (model._meta.label, int(entry.element_id)) in wanted:
+            found[entry.binder_id] = entry.binder
+    return list(found.values())
 
 
 def _scope_line(obj):
@@ -226,9 +284,23 @@ def _holders(binder) -> list:
     return [rows[pk] for pk in chain if pk in rows]
 
 
+def _sources(binder) -> list:
+    """`[(classeur, ses partages à une personne, sa portée)]` — ce que reçoit un élément classé dans `binder` : ses
+    partages, et ceux des classeurs qui le contiennent. Un partage dont on a retiré `binder`, ou un classeur
+    entre les deux, n'arrive pas jusqu'à lui (`_cut`)."""
+    found, path = [], set()
+    for row in _holders(binder):
+        lines = [line for line in _widest(row) if not path & _cut(row, line.beneficiary)]
+        scope = None if path & _cut(row) else _own_scope(row)
+        if lines or scope:
+            found.append((row, lines, scope))
+        path.add(row.pk)
+    return found
+
+
 def sharing_binders(binder) -> list:
-    """Ceux de `_holders` qui sont partagés EUX-MÊMES."""
-    return [row for row in _holders(binder) if _own_scope(row) or _own_persons(row).exists()]
+    """Les classeurs dont le partage atteint ce qu'on classe dans `binder`."""
+    return [source[0] for source in _sources(binder)]
 
 
 def audiences(rows) -> dict:
@@ -342,22 +414,28 @@ def _give_scope(binder, objects, scope, withheld=frozenset()) -> tuple[int, int]
 
 # ── Reprendre ────────────────────────────────────────────────────────────────────────────────────
 
-def _take(binder, *, keep=(), only=None, persons=None, scope=True, agreed=False) -> set:
-    """Les droits donnés PAR `binder`, repris — sauf sur ce que `keep` désigne (`_still_filed`), et sur `only`
-    seulement s'il est donné. `persons` : ces comptes seulement (None = tous) ; `scope` : la portée aussi.
-    `agreed` : l'accord est déjà donné (le partage du classeur
-    vient d'être retiré par le circuit commun). Sinon, ce dont quelqu'un s'est servi, et une portée dont le
-    propriétaire n'est pas la voix, deviennent des partages DIRECTS. Rend chez qui il en reste."""
+def _take(binder, *, still=False, persons=None, scope=True, agreed=False) -> set:
+    """Les droits donnés PAR `binder`, repris — sauf, avec `still`, sur ce qu'il contient encore pour chacun
+    (`_still_filed`). `persons` : ces comptes seulement (None = tous) ; `scope` : la portée aussi. `agreed` :
+    l'accord est déjà donné (le partage du classeur vient d'être retiré par le circuit commun). Sinon, ce dont
+    quelqu'un s'est servi, et une portée dont le propriétaire n'est pas la voix, deviennent des partages
+    DIRECTS. Rend chez qui il en reste."""
     from .access_requests import target, withdraw_offers
     lines = ObjectGrant.objects.filter(through_binder=binder)
     named = lines.filter(beneficiary__isnull=False)
     if persons is not None:
         named = named.filter(beneficiary__in=persons)
     offers = named.filter(state=ObjectGrant.STATE_OFFERED)
+    cuts, kept_by_cut = {}, {}
 
     def concerned(line) -> bool:
-        key = (line.object_type, line.object_id)
-        return line.object_type not in keep and key not in keep and (only is None or key in only)
+        if not still:
+            return True
+        who = line.beneficiary_id
+        cut = cuts[who] if who in cuts else cuts.setdefault(who, _cut(binder, who))
+        if cut not in kept_by_cut:
+            kept_by_cut[cut] = _still_filed(binder, cut)
+        return not {line.object_type, (line.object_type, line.object_id)} & kept_by_cut[cut]
     unanswered = [g.pk for g in offers if concerned(g)]
     withdraw_offers(offers.filter(pk__in=unanswered))
     ObjectGrant.objects.filter(pk__in=unanswered).update(through_binder=None)
@@ -455,7 +533,7 @@ def _give_again(binder, objects) -> None:
     wanted = {_key(o): o for o in objects}
     for other in Binder.objects.filter(user_id=binder.user_id).exclude(pk=binder.pk).exclude(visibility=PRIVATE):
         scope = _own_scope(other)
-        inside = [wanted[k] for k in _content(other)[0] if k in wanted] if scope else []
+        inside = [wanted[k] for k in _content(other, _cut(other))[0] if k in wanted] if scope else []
         for obj in inside:
             obj.refresh_from_db()
         if inside:
@@ -468,14 +546,14 @@ def follow(binder, person=None) -> dict:
     """Le partage du CLASSEUR vient de changer — pour `person`, ou sa portée : son contenu suit. Appelé par
     le partage commun à chaque écriture (`sharing.follow_content`), jamais par une page."""
     with transaction.atomic():
-        objects, others = _content(binder)
+        objects, others = _content(binder, _cut(binder, person))
         report = {'content': len(objects), 'not_yours': others, 'kept_scope': 0, 'withheld': 0}
         if person is not None:
             line = next((g for g in _widest(binder) if g.beneficiary_id == person.pk), None)
             if line is None:
                 _take(binder, persons=[person], scope=False, agreed=True)
                 _forget_withheld(binder, person)
-                _leave_holders(binder, objects, person)
+                _leave_holders(binder, person)
             else:
                 report['withheld'] = _give_person(binder, objects.values(), line, _withheld(binder, person))
         else:
@@ -483,7 +561,7 @@ def follow(binder, person=None) -> dict:
             if scope is None:
                 _take(binder, persons=[], agreed=True)
                 _forget_withheld(binder)
-                _leave_holders(binder, objects)
+                _leave_holders(binder)
             else:
                 report['kept_scope'], report['withheld'] = _give_scope(
                     binder, objects.values(), scope, _withheld(binder))
@@ -491,21 +569,13 @@ def follow(binder, person=None) -> dict:
     return report
 
 
-def _leave_holders(binder, objects, person=None) -> None:
+def _leave_holders(binder, person=None) -> None:
     """Le partage retiré À UN SOUS-CLASSEUR qui le tenait de ceux qui le contiennent : ce qu'il contient le
-    perd avec lui, le reste de ces classeurs le garde. Retiré À LA MAIN, contenu compris : ses lignes gardent le
-    classeur qui les donnait (`_withheld`)."""
-    still = binder.visibility != PRIVATE if person is None else _lines(binder).filter(beneficiary=person).exists()
-    if still:
-        return
+    perd avec lui (`_cut`), le reste de ces classeurs le garde — un élément classé aussi ailleurs compris."""
     for holder in _holders(binder)[1:]:
-        held = [g.pk for g in ObjectGrant.objects.filter(
-            through_binder=holder, beneficiary=person,
-            state__in=(ObjectGrant.STATE_GRANTED, ObjectGrant.STATE_OFFERED))
-            if (g.object_type, g.object_id) in objects]
-        _take(holder, only=set(objects), persons=[person] if person is not None else [],
-              scope=person is None, agreed=True)
-        ObjectGrant.objects.filter(pk__in=held, state=ObjectGrant.STATE_REVOKED).update(through_binder=holder)
+        if binder.pk in _cut(holder, person):
+            _take(holder, still=True, persons=[person] if person is not None else [],
+                  scope=person is None, agreed=True)
 
 
 def _note(report) -> str:
@@ -536,20 +606,25 @@ def gate(user, binder, coords=(), rows=(), consent=False) -> None:
 
 def filed(binder, coords=(), rows=()) -> None:
     """Des éléments (`coords`) ou des classeurs (`rows`) viennent d'ENTRER dans `binder` : ils reçoivent ses
-    partages, et ceux des classeurs qui le contiennent. Classer est un geste : ce qu'on avait retiré à la main
-    d'un partage y revient si on le classe à nouveau, lui seul — pas ce que contient un classeur déplacé."""
-    objects = _owned(binder.user_id, coords)[0]
-    objects.update({_key(row): row for row in rows})
-    named = set(objects)
-    for row in rows:
-        objects.update(_content(row)[0])
-    for source in sharing_binders(binder):
-        held = ObjectGrant.objects.filter(through_binder=source, state=ObjectGrant.STATE_REVOKED)
-        held.filter(pk__in=[g.pk for g in held if (g.object_type, g.object_id) in named]).update(through_binder=None)
-        for line in _widest(source):
-            _give_person(source, objects.values(), line, _withheld(source, line.beneficiary))
-        if scope := _own_scope(source):
-            _give_scope(source, objects.values(), scope, _withheld(source))
+    partages, et ceux des classeurs qui le contiennent (`_sources`). Classer est un geste : ce qu'on avait retiré à
+    la main d'un partage y revient si on le classe à nouveau — un sous-classeur avec ce qu'il contient, sauf ce
+    qu'on en avait retiré lui-même."""
+    named = _owned(binder.user_id, coords)[0]
+    named.update({_key(row): row for row in rows})
+
+    def entering(source, person=None) -> tuple:
+        _forget_withheld(source, person, set(named))
+        cut, objects = _cut(source, person), dict(named)
+        for row in rows:
+            objects.update(_content(row, cut)[0])
+        return objects.values(), _withheld(source, person)
+    for source, lines, scope in _sources(binder):
+        for line in lines:
+            objects, withheld = entering(source, line.beneficiary)
+            _give_person(source, objects, line, withheld)
+        if scope:
+            objects, withheld = entering(source)
+            _give_scope(source, objects, scope, withheld)
 
 
 def left(sources) -> list:
@@ -557,5 +632,5 @@ def left(sources) -> list:
     contiennent plus est repris (`_take`). Rend chez qui le partage reste — ce que la page dit."""
     remaining = set()
     for source in sources:
-        remaining |= _take(source, keep=_still_filed(source))
+        remaining |= _take(source, still=True)
     return sorted(remaining)
