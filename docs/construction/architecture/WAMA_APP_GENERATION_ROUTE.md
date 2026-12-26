@@ -6878,7 +6878,7 @@ panneau parle `JOB_*`).
 >   et l'amont est rejoué, comme par le ▶ de la page (`start_one_process(keep_answers=)`, passé
 >   par l'outil et par le ▶ de lot ; une sélection garde par RÈGLE). Sur un LOT, « garder » ne
 >   couvre que ce que la question a MONTRÉ : les filles où elle se pose ; une fille dont l'amont
->   périmé est peu coûteux le rejoue, comme par son ▶. ⏳ **À trancher par Fabien** — deux
+>   périmé est peu coûteux le rejoue, comme par son ▶. ⏳ `decision:garder-sur-un-lot` **À trancher par Fabien** — deux
 >   relecteurs neufs l'ont lu en sens inverse le 2026-12-24 : « la réponse du lot vaut pour toutes
 >   les filles » (sur `7afb1da65`, essayé dans `f50d7d75b`), puis « l'accord couvrirait alors plus
 >   que ce qui a été montré : un amont périmé ni compté ni nommé serait repris » (sur
@@ -9715,7 +9715,7 @@ voir le nœud du Studio au navigateur.
    des faits de plusieurs chantiers (champs de modèle, attributs `Param` neufs, `catalog_keys`), dont
    les selects de ce B (transcriber, avatarizer, converter compris) : le corpus des APPS se régénère
    en UNE passe, après les commits des sessions en cours — jamais par morceaux.
-   ⏳ **Restent de B, chacun une question avant le code** : l'**OCR positionné** (anonymizer,
+   ⏳ `decision:ocr-positionne` **Restent de B, chacun une question avant le code** : l'**OCR positionné** (anonymizer,
    translator, page de partition — `ocr_process.positioned_ocr_backend`) : son domaine est « les OCR
    qui rendent la place du texte », une capacité de MOTEUR lue sur la classe (`model_capabilities.py`,
    « il entrera ici avec son portage ») — or l'endpoint des options ne borne que par tâche et grise

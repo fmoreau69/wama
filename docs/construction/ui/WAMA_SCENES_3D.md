@@ -155,7 +155,7 @@ une vue 3D d'un pipeline est une lecture et un suivi d'exécution, pas un second
 
 ### 3.6 Deux pistes ouvertes par Fabien le 2026-10-22
 
-**L'architecture de WAMA en constellation — ⏳ à concevoir avec Fabien avant d'écrire.** Le risque
+**L'architecture de WAMA en constellation — ⏳ `decision:architecture-en-constellation` à concevoir avec Fabien avant d'écrire.** Le risque
 est la pelote : 212 mécanismes, des dizaines d'apps, des centaines de modèles d'un coup. Principes
 retenus (proposés, approuvés comme démarche) :
 1. un ZOOM PAR NIVEAUX plutôt qu'une scène unique — les quatre mondes (l'esthétique de la frame

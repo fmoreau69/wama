@@ -2401,7 +2401,7 @@ WAMA utilise alors le provider cloud à la place d'Ollama pour les tâches séle
      DÉFAUT (« 100 % local », `accounts/models.py:129`) n'a qu'un couloir local — ses sous-agents se
      suivent sur lui, et son concile ne se réunit pas ; rien d'autre ne le réserve (ni rôle ni niveau
      de compte : `/concile` est ouvert à tous, `assistant_commands.py:280`). La question de fond
-     (un concile pour tout compte ? un défaut « cloud si saturé » quand l'établissement partage une
+     ⏳ `decision:concile-par-defaut` (un concile pour tout compte ? un défaut « cloud si saturé » quand l'établissement partage une
      clé souveraine, ILaaS ?) attend la décision de Fabien.
      ✅ Revérification du 2026-12-15 (relecteur à contexte neuf, confronté au code) : la REPRISE
      d'un tour inventé (`development_models.escalation_model`) et le RELAIS de fenêtre
@@ -2471,7 +2471,7 @@ WAMA utilise alors le provider cloud à la place d'Ollama pour les tâches séle
      nommé à juger : le repli d'Ollama décide) ; l'écoute distante (`speech_input.remote_stt_key`,
      qui ne tire aucun modèle local) ; la prévision sous un select (`predict_model_choice`, sans
      `field` : elle dit le tirage, pas la bascule).
-     ⏳ **Ouvert** : séparer au profil l'assistant des traitements d'app (assistant en cloud,
+     ⏳ `decision:profil-assistant-et-traitements` **Ouvert** : séparer au profil l'assistant des traitements d'app (assistant en cloud,
      données traitées en local) — et ce qu'un assistant distant LIT d'un résultat traité en
      local. Mesuré le 14/10 : le FICHIER ne transite pas (l'assistant ne reçoit que
      `{id, name, path, size}`, `filemanager.services.enregistrer_fichier_utilisateur`, et l'app
@@ -2489,7 +2489,7 @@ WAMA utilise alors le provider cloud à la place d'Ollama pour les tâches séle
      images, **aucun gratuit** (mesuré sur sa liste le 12/10) ; aucune vidéo. À ouvrir après
      2-5, comme une capacité de la source, et sur consentement « payant ».
   7. 🔄 *(relevé du 2026-12-26 : tranché le 27/10 pour les embeddings, `qwen3-embedding:4b` reste ; le
-     reclassement distant n'est pas tranché.)* **Embeddings distants** (2026-10-13, demande de Fabien :
+     ⏳ `decision:reclassement-distant` reclassement distant n'est pas tranché.)* **Embeddings distants** (2026-10-13, demande de Fabien :
      à reprendre ICI). **État mesuré :**
      - ⚠ *État au 2026-10-20* : deux espaces déclarés (`common/vectors/spaces.py` — `text` =
        qwen3-embedding:4b, `media` = embeddinggemma-2), servis par le service de vectorisation
@@ -4344,7 +4344,7 @@ tout de suite »*) :
 > *« Peut-on intégrer live editor dans l'Imager de wama via les mécanismes de wama en utilisant
 > albert ou qwen3.8 depuis l'assistant ? »* (`github.com/cp-cp/LiveEdit`, `live-edit.github.io`).
 > Puis : *« je préfère qu'on consigne bien tout ça et on s'en occupe plus tard »*.
-> **LiveEdit : aucune décision prise, rien d'installé, aucun code écrit.** Lu : README, `requirements.txt` et
+> ⏳ `decision:retouche-video` **LiveEdit : aucune décision prise, rien d'installé, aucun code écrit.** Lu : README, `requirements.txt` et
 > `inference-mm.py` du dépôt, arXiv 2606.26740 (résumé + HTML v2). Le site du projet et la fiche
 > HF n'ont pas répondu (ECONNRESET, proxy probable) — **non lus**.
 
@@ -6532,7 +6532,7 @@ sont souvent les mêmes »*) ; puis B.
     ne remplace pas la mesure du jeu complet) ; `curve(model_key, classe, exclude=…)` réunit les
     jeux, tranche par tranche (comptes exacts `tp` gardés par cran, grille étendue jusqu'à 0,90),
     et rend la précision locale monotone (ajustement isotone) ; `calibrated(courbe, score)`.
-    ⏳ ③ L'APPLICATION change ce qui est flouté : elle exige la PROVENANCE de chaque boîte (le
+    ⏳ `decision:etalonnage-au-floutage` ③ L'APPLICATION change ce qui est flouté : elle exige la PROVENANCE de chaque boîte (le
     modèle qui l'a vue, aujourd'hui absente d'une union, `detections.merge`), un score étalonné
     gardé à côté du score brut, et des seuils mesurés relus sur cette échelle — mesure avant/après
     et décision d'abord.
@@ -6721,7 +6721,7 @@ programmes 3D (Blender, Unreal…), et un outil comme MakeHuman — des corps r�
   Ces communications viennent APRÈS : l'app se construit d'abord **AUTONOME**, chaînable avec d'autres
   (l'Avatarizer par exemple). Il cherche de son côté de meilleurs modèles pour l'Avatarizer.
 
-**SENS INVERSE 3D→2D — arbitrage à trancher (question Fabien 19/08) : avec ou sans modèle IA ?**
+⏳ `decision:rendu-3d-vers-2d` **SENS INVERSE 3D→2D — arbitrage à trancher (question Fabien 19/08) : avec ou sans modèle IA ?**
 Le retour 3D→2D se décompose en DEUX étapes que rien n'oblige à traiter pareil :
   a. **Rendu** (objet 3D → image sous un point de vue) : **DÉTERMINISTE, aucun modèle IA
      nécessaire** — Blender headless (`bpy`, CLI) ou three.js offscreen, tous deux déjà dans
@@ -6866,7 +6866,7 @@ et AVANT la première app data (il garde la frontière du monde naissant).
 
 ### 18.3 Exporter une app HORS de WAMA — ⏳ prospectif (idée de Fabien, 2026-11-06), rien d'ouvert
 
-> Idée : exporter à terme **n'importe quelle app construite dans WAMA** — exemple de départ, le
+> ⏳ `decision:export-d-app` Idée : exporter à terme **n'importe quelle app construite dans WAMA** — exemple de départ, le
 > converter, sans GPU —, par exemple en exécutable Windows, par extraction et génération
 > DÉTERMINISTES : sans LLM, comme la génération d'apps elle-même. Mesuré et consigné le jour même ;
 > on y reviendra.
@@ -9703,7 +9703,7 @@ registre (⑤), la confrontation dans les deux sens.
 |---|---|---|
 | portée | quelles apps produisent un contenu « généré » (imager, composer, avatarizer, synthesizer, enhancer ?) — et un contenu **transformé** (anonymizer, enhancer) l'est-il ? | registre d'apps (`APP_CATALOG`) — déclarer, ne pas lister en dur |
 | forme | métadonnée seule (état actuel) · filigrane (audio : ex. AudioSeal ; image : filigrane invisible) · standard de provenance signé (C2PA) | adoption par `generated_media`, déclarée par nature de sortie |
-| réglementaire | calendrier et exemptions du règlement européen sur l'IA (art. 50 : marquage des contenus synthétiques, mention des hypertrucages) ; l'exemption « recherche scientifique » couvre-t-elle les usages réels (rôle « communication ») ? | **DPO / juriste** — WAMA ne tranche pas |
+| réglementaire | ⏳ `decision:marquage-des-contenus-generes` calendrier et exemptions du règlement européen sur l'IA (art. 50 : marquage des contenus synthétiques, mention des hypertrucages) ; l'exemption « recherche scientifique » couvre-t-elle les usages réels (rôle « communication ») ? | **DPO / juriste** — WAMA ne tranche pas |
 | personnes | quelles natures portent une personne (visage d'un avatar, image, vidéo, parole) → `Nature.personal` ; consentement à l'AJOUT d'un média d'autrui, en plus du partage ? | `MEDIA_STORAGE_TIERING §9.7`, `PROFILES_PERMISSIONS` |
 | licences | licence du MOTEUR héritée par la sortie (XTTS `cpml-1.0` = non commercial) — l'afficher sur le résultat ? | catalogue (`AIModel.license`), `LICENSING.md` |
 | retrait | que deviennent les sorties produites avec une voix/un visage dont le consentement est retiré ? | aujourd'hui : elles restent, seules les FUTURES échouent (`VoiceUnavailable`) |
@@ -10148,7 +10148,7 @@ listes déroulantes.
    police sous licence n'a jamais de feuille. Contre-épreuves rouges : police retirée du bloc
    sombre, copie servie absente, une fonte absente. *Mesuré* (serveur éphémère) : sous La Suite
    claire et sombre, la fonte latine est chargée (200) et appliquée ; sous Sombre et UGE, aucune
-   requête de police. TT Norms reste nommée, servie seulement par un poste qui l'a (Fabien se
+   requête de police. ⏳ `decision:licence-web-de-la-police` TT Norms reste nommée, servie seulement par un poste qui l'a (Fabien se
    renseigne sur une licence web).
 7. 🔄 **Personnaliser son thème** (question de Fabien, 2026-10-19 : charte complète ? palettes à
    cliquer ? une image dont un LLM tire le thème ?) : toutes les voies produisent la MÊME chose,

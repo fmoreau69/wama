@@ -4789,7 +4789,7 @@ correctifs exportés et déclarés — `patches/sam_audio_lazy_torchcodec.diff` 
 `ranking/sound_activity.py`), `patches/perception_models_lazy_torchcodec.diff`
 (`core/audio_visual_encoder/transforms.py`) : `AudioDecoder`/`VideoDecoder`/`AudioEncoder` importés
 à l'appel. Après : `SAMAudio`, `SAMAudioProcessor` s'importent, `missing_packages` vide, état
-`conform` avec correctif. ⚠ **Licence à trancher (Fabien)** : le manifeste de `perception_models`
+`conform` avec correctif. ⚠ ⏳ `decision:licence-sam-audio` **Licence à trancher (Fabien)** : le manifeste de `perception_models`
 dit « FAIR Noncommercial Research License » ; mesuré, le code chargé (Perception Encoder, `core/`)
 est Apache-2.0 (`LICENSE.PE`, README « Code License Apache 2.0 ») — la licence FAIR (`LICENSE.PLM`)
 couvre PLM, non utilisé.

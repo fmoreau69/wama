@@ -3691,9 +3691,9 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >       de mesure au modèle neuf, à condition d'avoir un dataset d'évaluation et non seulement un
 >       lot d'accord des modèles. C'est le lot d'évaluation qui tourne la nuit pour un nouveau
 >       modèle entré dans WAMA. »* La concordance a priori ↔ mesure ne vaut donc que pour une tâche
->       SANS jeu d'évaluation. ⏳ Plus tard : dire à l'utilisateur quels modèles sont les meilleurs
+>       SANS jeu d'évaluation. ⏳ `decision:meilleurs-modeles-pour-son-usage` Plus tard : dire à l'utilisateur quels modèles sont les meilleurs
 >       pour son usage, sans surcharger l'interface (présentation non décidée).
->     - **Modèle neuf face aux modèles mesurés — piste de Fabien, ⏳ à discuter** : sur les modèles
+>     - ⏳ `decision:modele-neuf-face-aux-mesures` **Modèle neuf face aux modèles mesurés — piste de Fabien, ⏳ à discuter** : sur les modèles
 >       qui ont À LA FOIS une mesure interne et des notes a priori, vérifier que les étages a priori
 >       les classent dans le même ordre que la mesure ; là seulement, placer le neuf par ses notes a
 >       priori et l'admettre au banc d'un lot. Des rangs, jamais des valeurs : pas de mélange

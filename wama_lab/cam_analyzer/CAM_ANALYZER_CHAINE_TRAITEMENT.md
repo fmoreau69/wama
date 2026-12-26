@@ -1358,7 +1358,7 @@ reprendre (revérification du soir, relecteur neuf). A/B à entrées figées (re
 L'IDENTIQUE (ancres, rapport, chaîne entière) ; cochée, les 20 fenêtres où la pose ne bouge pas gardent
 leurs nombres, et les 8 insertions et 3 « inséré » qui changent sont tous dans les 7 fenêtres reprises ;
 écart entre caméras 7,90 → 8,01 m, garés appariés 1,104 → 1,113 m, TTC 106 → 98 — ni gain ni perte
-établis, faute de vérité terrain sur ces passages. ⏳ Fabien : cocher ou non `abeam_front_fallback` sur `4da52df3`.
+établis, faute de vérité terrain sur ces passages. ⏳ `decision:cam-repli-des-ancres` Fabien : cocher ou non `abeam_front_fallback` sur `4da52df3`.
 ⚠ **Le tracking relit sa propre sortie** : chaque calcul mesure l'inclinaison des caméras par
 l'écartement des garés et l'enregistre (`tasks.py`, `_cfg['offset_pitch']`), le suivant l'applique
 (`multicam_tracker`, ⚑ offset_pitch_calib). Mesuré : 10:50 a appliqué arrière 16,25° / avant 13,05°
@@ -1473,7 +1473,7 @@ caméra qui a bougé ou chuté se voit à l'écart), elle ne se partage pas.
 🔄 *(relevé du 2026-12-26 : SAM3 refait et latérales mesurées (gauche mesurable, droite non) ; restent
 les bascules à cocher et la chaîne à relancer.)* Ordre convenu le 2026-12-24 : SAM3 sur toutes les
 images utiles → mesure des latérales → cocher les deux
-bascules et relancer la chaîne (photo avant/après). ⏳ Fabien : cocher `marking_pitch` et `stable_ground_calib` sur `4da52df3`.
+bascules et relancer la chaîne (photo avant/après). ⏳ `decision:cam-deux-bascules-de-calibration` Fabien : cocher `marking_pitch` et `stable_ground_calib` sur `4da52df3`.
 ↳ *(relevé du 2026-12-26 : il part du seuil du profil depuis le 26/12 (`65ee29642`).)*
 
 **Les dimensions de la navette et la position de l'antenne (2026-12-23, question de Fabien)** — « on utilise

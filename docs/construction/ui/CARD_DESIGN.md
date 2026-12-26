@@ -1904,7 +1904,7 @@ Trois pièges, tous rencontrés :
    aussi). **Vitesse et hauteur dans le flux, sans calcul** : mesuré, `audio_processor._change_speed`
    et `_change_pitch` font la MÊME opération — relire les échantillons à `fréquence × facteur` puis
    rééchantillonner ; annoncer au lecteur `X-Sample-Rate = fréquence × vitesse × hauteur` rend donc
-   exactement le son du fichier. ⚠ Constat à trancher (Fabien) : la « vitesse » change aussi la
+   exactement le son du fichier. ⚠ ⏳ `decision:vitesse-et-hauteur-du-son` Constat à trancher (Fabien) : la « vitesse » change aussi la
    HAUTEUR, contrairement à sa docstring (« sans changer le pitch ») — c'est vrai depuis toujours, du
    fichier comme du flux. L'aperçu de voix du volet est RETIRÉ (R266). **Revérification du même
    jour** (relecteur au contexte neuf) : le flux ne découpait qu'aux PAUSES — pauses à 0, tout le
