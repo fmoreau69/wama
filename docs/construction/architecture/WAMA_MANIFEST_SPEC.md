@@ -528,6 +528,10 @@ des mécanismes ; il n'en est pas une espèce.
 > monde Data, pour lesquelles le kind était né, sont des BRIQUES d'interface (`registerBrick`,
 > `surfaces.py`) : on ne dit plus « plugin graphique » (`WAMA_CONCEPTS.md`). ⏳ rien de construit ;
 > l'hôte (où il tourne, Linux ou Windows) se déclare avec le plugin (`ROUTE §10.7.6`).
+> *2026-12-26 — la même coupure appliquée à une extension de Blender (question de Fabien : plugin ou
+> librairie ?) : MPFB est une `library`, parce que WAMA l'installe, la fige et l'appelle, sans que
+> l'utilisateur la branche. Le kind `plugin` garde les effets et instruments ; le jour où il naît, il
+> désignera son hôte comme elle le fait, par `requires`.*
 
 ### 6bis.1 Collision de sens à trancher : `library` extraite vs autorée
 
@@ -1065,6 +1069,17 @@ que le catalogue n'a pas. Autre facette, pas redondance.
    corpus au lieu d'interroger `importlib.metadata`, donc `manifest_export` le VALIDE au lieu de
    le déclarer « extraction impossible ». Projeté au champ `Library.vendor` ; installé par
    `install_library` (`model_manager/services/vendor_installer.py`).
+   ✅ **Seconde forme de `vendor` : une ARCHIVE (2026-12-26, demande de Fabien : la route des
+   extensions Blender)** — un PROGRAMME que son éditeur publie, ni paquet pip ni dépôt à lire :
+   `{archive: {source, file, size, sha256}, engine, executable}`, la source étant déclarée
+   (`external_sources`) et l'empreinte exigée. Même route, mêmes verrous, même champ (aucune
+   migration) ; `.tar.*` seulement, dépliée sous `settings.PROGRAMS_DIR` (`tools/programs/`, hors du
+   code) et mise en place au succès. Un marqueur
+   (`.wama-archive.json`) tient lieu de `.git` ; une autre version ne remplace le dossier que si
+   aucun de ses fichiers n'a changé de taille. 1ᵉʳ manifeste : `blender`, l'HÔTE.
+   **Une extension de Blender est donc une `library` ordinaire** (`mpfb` : un dépôt à un commit)
+   qui `requires` son hôte — pas un `plugin` (§6bis) : WAMA la choisit, la fige et la pilote ;
+   l'utilisateur ne la branche pas. L'hôte se lance par `common/utils/blender_host`.
    ✅ **Origine figée d'une librairie pip (2026-12-08, voie (a) acceptée par Fabien)** : à côté de
    `install.pip` (qui reste `nom==version`), `install.origin` dit D'OÙ vient une distribution qui
    n'est pas tirée de PyPI par son nom, dans le vocabulaire des fichiers déclarés d'un modèle —

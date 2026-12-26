@@ -161,6 +161,10 @@ def scan_imports() -> dict[str, dict]:
     par_module: dict[str, set[str]] = {}
 
     for chemin in code_files():
+        # Un script exécuté DANS un autre programme (Blender, 2026-12-26) importe les modules de CE
+        # programme (`bpy`, `mathutils`…) : aucun environnement de WAMA ne les porte.
+        if chemin.parent.name == 'program_scripts':
+            continue
         app = _app_de(chemin, base)
         for m in _modules_du_fichier(chemin):
             if m in INTERNES or m in sys.stdlib_module_names or m.startswith('_'):

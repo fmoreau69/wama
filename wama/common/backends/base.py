@@ -983,13 +983,13 @@ class BaseModelBackend(ABC):
         from wama.common.services.library_index import missing_modules
         missing = missing_modules(cls.REQUIRED_PACKAGES)
         if cls.VENDORED and cls.ENGINE:
-            if not (cls.vendor_dir() / '.git').exists():
+            from wama.common.manifests.builtin.library import (required_vendor_roots,
+                                                               vendor_library_key, vendor_present)
+            if not vendor_present(cls.ENGINE):
                 missing.append(f'vendor:{cls.ENGINE} (manage.py install_library {cls.ENGINE})')
             # Les clones REQUIS (2026-11-13) : sans eux, l'import du moteur échoue de la même façon.
-            from wama.common.manifests.builtin.library import (required_vendor_roots,
-                                                               vendor_library_key)
             for engine, _root in required_vendor_roots(cls.ENGINE):
-                if not (cls.vendor_dir().parent / engine / '.git').exists():
+                if not vendor_present(engine):
                     missing.append(f'vendor:{engine} (manage.py install_library '
                                    f'{vendor_library_key(engine) or engine})')
         return missing

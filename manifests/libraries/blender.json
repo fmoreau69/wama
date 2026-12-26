@@ -1,0 +1,39 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [],
+    "entry_points": {},
+    "identity": {
+      "author": "Blender Foundation",
+      "license": "GPL-3.0-or-later",
+      "repository": "https://projects.blender.org/blender/blender",
+      "role": "engine",
+      "summary": "Hôte des extensions 3D de WAMA (common/utils/blender_host) : un passage sans écran, aux réglages jetables",
+      "version": "5.3.1"
+    },
+    "install": {
+      "vendor": {
+        "archive": {
+          "file": "Blender5.3/blender-5.3.1-linux-x64.tar.xz",
+          "sha256": "32949925325bb85ee4273ea4c05841aa7abad81c5549c1543409f6824bc182fe",
+          "size": 405880728,
+          "source": "blender_download"
+        },
+        "engine": "blender",
+        "executable": "blender"
+      }
+    }
+  },
+  "description": "Modeleur 3D, installé pour WAMA seul (archive officielle, à son empreinte) : l'hôte qui exécute ses extensions sans écran — jamais le Blender d'une personne",
+  "key": "blender",
+  "manifest_kind": "library",
+  "name": "Blender",
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "blender_download:Blender5.3/blender-5.3.1-linux-x64.tar.xz",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

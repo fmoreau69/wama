@@ -1,0 +1,116 @@
+"""Création de personnage 3D (`ROADMAP §17ter`, 2026-12-26) : la recette que compose `mpfb_backend`, et le
+passage dans le Blender de WAMA (`common/utils/blender_host`), joué avec un faux programme.
+
+Le vrai personnage ne se fabrique pas ici (Blender, 280 Mo d'éléments, une demi-minute) : ces tests tiennent
+ce qui se DÉCIDE avant lui — une personne toujours adulte et habillée — et l'isolement de l'hôte.
+"""
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+from unittest import mock, skipIf
+
+from django.test import SimpleTestCase
+
+from wama.common.backends import mpfb_backend
+from wama.common.utils import blender_host
+
+LIBRARY = 'wama.common.manifests.builtin.library'
+
+
+class CharacterRecipeTest(SimpleTestCase):
+    def test_everyone_is_an_adult_and_fully_dressed(self):
+        for seed in range(300):
+            wanted = mpfb_backend.recipe(seed)
+            gender = 'male' if wanted['body']['gender'] else 'female'
+            worn = [part['path'].split('/')[1] for part in wanted['parts'] if part['kind'] == 'Clothes']
+            self.assertGreaterEqual(wanted['body']['age'], 0.5, seed)       # le corps de 25 ans, en clair
+            self.assertLessEqual(wanted['body']['age'], 1, seed)
+            self.assertIn(worn[0], mpfb_backend.OUTFITS[gender], seed)
+            self.assertIn(worn[1], mpfb_backend.SHOES, seed)
+            self.assertTrue(wanted['skin'].endswith(f'_{gender}.mhmat'), wanted['skin'])
+
+    def test_the_revealing_outfits_of_the_pack_are_not_offered(self):
+        offered = {outfit for outfits in mpfb_backend.OUTFITS.values() for outfit in outfits}
+        self.assertFalse(offered & {'female_sportsuit01', 'female_casualsuit02'})
+
+    def test_what_is_asked_is_kept_and_what_does_not_exist_is_refused(self):
+        wanted = mpfb_backend.recipe(3, gender='female', origin='asian', age=90, hair='long01')
+        self.assertEqual((0.0, 1.0), (wanted['body']['gender'], wanted['body']['age']))
+        self.assertEqual('skins/old_asian_female/old_asian_female.mhmat', wanted['skin'])
+        self.assertIn('hair/long01/long01.mhclo', [part['path'] for part in wanted['parts']])
+        for asked in ({'age': 12}, {'age': 24}, {'age': 200}, {'weight': 1.4}, {'gender': 'x'},
+                      {'gender': 'female', 'outfit': 'female_sportsuit01'}, {'hair': '../x'}):
+            with self.assertRaises(ValueError, msg=asked):
+                mpfb_backend.recipe(3, **asked)
+
+    def test_the_same_seed_gives_the_same_person_and_a_choice_moves_nothing_else(self):
+        first = mpfb_backend.recipe(7, gender='male')
+        self.assertEqual(first, mpfb_backend.recipe(7, gender='male'))
+        self.assertNotEqual(first, mpfb_backend.recipe(8, gender='male'))
+        aged = mpfb_backend.recipe(7, gender='male', age=30)
+        self.assertEqual(first['parts'], aged['parts'])
+
+    def test_the_script_checks_the_same_floor(self):
+        """Le script tourne sans WAMA : sa borne est écrite en clair, égale à celle de la recette."""
+        source = mpfb_backend.SCRIPT.read_text(encoding='utf-8')
+        self.assertIn(f"job['body']['age'] < {mpfb_backend.ADULT_SCALE}", source)
+        self.assertIn("part['kind'] == 'Clothes'", source)
+
+
+#: Un faux Blender : il rend ce qu'il a reçu, et échoue quand la demande le lui dit.
+FAKE_BLENDER = '''#!/bin/sh
+for last; do :; done
+grep -q '"fail": true' "$last" && { echo "boom from the script" >&2; exit 1; }
+result=$(dirname "$last")/result.json
+printf '{"folder": "%s", "pythonpath": "%s", "files": "%s"}' "$BLENDER_USER_RESOURCES" "$PYTHONPATH" \\
+  "$(ls "$BLENDER_USER_RESOURCES/extensions/user_default/fakext" 2>/dev/null | tr '\\n' ' ')" > "$result"
+'''
+
+
+@skipIf(os.name == 'nt', "l'hôte est un programme Linux")
+class BlenderPassTest(SimpleTestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.program = self.root / 'blender'
+        self.program.write_text(FAKE_BLENDER, encoding='utf-8')
+        self.program.chmod(0o755)
+        self.extension = self.root / 'fake_engine' / 'src' / 'package'
+        self.extension.mkdir(parents=True)
+        (self.extension / 'blender_manifest.toml').write_text('id = "fakext"\n', encoding='utf-8')
+        clone = self.root / 'fake_engine'
+        for args in (['init', '-q'], ['add', '.'], ['commit', '-q', '-m', 'one']):
+            subprocess.run(['git', '-c', 'user.email=t@wama.local', '-c', 'user.name=t', *args], cwd=clone,
+                           check=True, capture_output=True)
+        (self.extension / 'left_here.py').write_text('', encoding='utf-8')      # jamais commité
+        for name, value in (('vendored_executable', lambda engine: self.program),
+                            ('vendored_import_root', lambda engine: self.root / engine / 'src'),
+                            ('vendored_declaration', lambda engine: {})):
+            patcher = mock.patch(f'{LIBRARY}.{name}', value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _run(self, **job):
+        with blender_host.blender_session(['fake_engine']) as session:
+            return session.run(Path('/any/script.py'), job, timeout=30)
+
+    def test_a_pass_has_its_own_settings_and_leaves_nothing(self):
+        with mock.patch.dict(os.environ, {'PYTHONPATH': '/venv/of/wama'}):
+            first, second = self._run(), self._run()
+        self.assertNotEqual(first['folder'], second['folder'])
+        self.assertFalse(Path(first['folder']).exists())
+        self.assertEqual('', first['pythonpath'])
+
+    def test_the_extension_is_the_one_of_its_commit(self):
+        self.assertEqual('blender_manifest.toml', self._run()['files'].strip())
+
+    def test_a_failure_says_what_the_program_said(self):
+        with self.assertRaisesRegex(blender_host.BlenderError, 'boom from the script'):
+            self._run(fail=True)
+
+    def test_without_the_host_the_route_that_installs_it_is_named(self):
+        with mock.patch(f'{LIBRARY}.vendored_executable', lambda engine: None):
+            with self.assertRaisesRegex(blender_host.BlenderError, 'install_library blender'):
+                self._run()

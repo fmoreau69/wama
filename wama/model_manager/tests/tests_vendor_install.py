@@ -9,12 +9,15 @@ Ce que ces tests attestent, sur un VRAI dépôt git LOCAL (aucun réseau) :
     correctif et CONSTATE l'état ; la relancer ne fait rien ;
   • une modification locale NON déclarée n'est jamais écrasée — contre-épreuves : un chemin
     `ignore` et un simple changement de fins de ligne ne bloquent pas ;
-  • les trois moteurs du corpus (MuseTalk, CodeFormer, TripoSR) sont déclarés et leurs
-    correctifs existent.
+  • les moteurs vendorisés du corpus sont déclarés et leurs correctifs existent ;
+  • la seconde forme, un programme publié en ARCHIVE (Blender, 2026-12-26), tient le même contrat :
+    empreinte exigée, rien écrasé qui ait été modifié, une autre version remplacée au succès seul.
 """
+import hashlib
 import json
 import shutil
 import subprocess
+import tarfile
 import tempfile
 from pathlib import Path
 from unittest import mock
@@ -46,7 +49,22 @@ def _valid_vendor(**over):
     return spec
 
 
+def _valid_archive(**over):
+    archive = {'source': 'blender_download', 'file': 'v1/engine-1.0.tar.gz', 'size': 10, 'sha256': 'a' * 64}
+    archive.update(over)
+    return {'archive': archive, 'engine': 'fake_engine', 'executable': 'bin/run'}
+
+
 class VendorSpecLocksTest(TestCase):
+    def test_a_published_archive_passes_with_its_digest_and_nothing_looser(self):
+        self.assertIsNone(vendor_spec_error(_valid_archive()))
+        for over in ({'sha256': ''}, {'sha256': 'a' * 63}, {'source': 'https://x'}, {'source': 'nowhere'},
+                     {'file': '../x.tar.gz'}, {'file': 'v1/engine.zip'}, {'file': 'v1/setup.exe'}):
+            self.assertIsNotNone(vendor_spec_error(_valid_archive(**over)), over)
+        for field, value in (('executable', ''), ('executable', '../run'), ('executable', '/bin/sh'),
+                             ('engine', '../x'), ('patch', 'patches/x.diff'), ('commit', 'a' * 40)):
+            self.assertIsNotNone(vendor_spec_error({**_valid_archive(), field: value}), (field, value))
+
     def test_a_pinned_declaration_passes(self):
         self.assertIsNone(vendor_spec_error(_valid_vendor()))
         self.assertIsNone(vendor_spec_error(_valid_vendor(patch='patches/x_local.diff',
@@ -189,6 +207,91 @@ class VendorInstallTest(TestCase):
         self.assertEqual((self.clone / 'engine.py').read_text(), "VALUE = 42\n")
 
 
+class ArchiveInstallTest(TestCase):
+    """Un programme publié en archive : de vraies archives locales, à la place du téléchargement."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='wama-archive-test-'))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.served = {version: self._archive(version) for version in ('1.0', '2.0')}
+
+        def deliver(url, target, sha256='', **_kwargs):
+            shutil.copyfile(self.served[url.rsplit('-', 1)[1].removesuffix('.tar.gz')], target)
+            got = hashlib.sha256(Path(target).read_bytes()).hexdigest()
+            return {'ok': got == sha256, 'path': target, 'error': 'empreinte différente'}
+
+        patcher = mock.patch('wama.model_manager.services.model_installer.download_asset', deliver)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        override = override_settings(PROGRAMS_DIR=self.tmp / 'programs')
+        override.enable()
+        self.addCleanup(override.disable)
+        self.lib = Library.objects.create(key='fake_engine', name='Fake', version='1.0', is_allowed=True,
+                                          vendor=self._vendor('1.0'))
+        self.program = self.tmp / 'programs' / 'fake_engine' / 'bin' / 'run'
+
+    def _archive(self, version):
+        tree = self.tmp / version / f'engine-{version}-linux'
+        (tree / 'bin').mkdir(parents=True)
+        (tree / 'bin' / 'run').write_text(version, encoding='utf-8')
+        path = self.tmp / f'engine-{version}.tar.gz'
+        with tarfile.open(path, 'w:gz') as archive:
+            archive.add(tree, arcname=tree.name)
+        return path
+
+    def _vendor(self, version, **over):
+        digest = hashlib.sha256(self.served[version].read_bytes()).hexdigest()
+        return _valid_archive(**{'file': f'v/engine-{version}.tar.gz', 'sha256': digest, **over})
+
+    def _pin_release(self, version, **over):
+        Library.objects.filter(key='fake_engine').update(version=version, vendor=self._vendor(version, **over))
+
+    def _partials(self):
+        return [p.name for p in self.program.parents[2].iterdir() if p.name.startswith('.')]
+
+    def test_it_is_planned_without_effect_then_unpacked_without_its_top_folder(self):
+        from wama.common.manifests.builtin.library import vendor_present
+        plan = install_library('fake_engine', apply=False)['plan']
+        self.assertEqual(['unpack'], plan['actions'])
+        self.assertTrue(plan['url'].startswith('https://download.blender.org/'), plan['url'])
+        self.assertFalse(vendor_present('fake_engine'))
+        res = install_library('fake_engine', apply=True)
+        self.assertTrue(res['ok'], res.get('error'))
+        self.assertEqual('1.0', self.program.read_text(encoding='utf-8'))
+        self.assertTrue(vendor_present('fake_engine'))
+        self.assertEqual('1.0', Library.objects.get(key='fake_engine').installed_version)
+        self.assertEqual([], install_library('fake_engine', apply=True)['plan']['actions'])
+        self.assertEqual([], self._partials())
+
+    def test_other_bytes_than_the_declared_ones_install_nothing(self):
+        self._pin_release('1.0', sha256='b' * 64)
+        res = install_library('fake_engine', apply=True)
+        self.assertFalse(res['ok'])
+        self.assertIn('empreinte', res['error'])
+        self.assertFalse(self.program.exists())
+        self.assertEqual([], self._partials())
+
+    def test_another_version_replaces_the_folder_unless_someone_changed_it(self):
+        install_library('fake_engine', apply=True)
+        self._pin_release('2.0')
+        self.program.write_text('hand-made', encoding='utf-8')
+        res = install_library('fake_engine', apply=True)
+        self.assertFalse(res['ok'])
+        self.assertEqual(['bin/run'], res['plan']['state']['local_changes'])
+        self.assertEqual('hand-made', self.program.read_text(encoding='utf-8'))
+        self.program.write_text('1.0', encoding='utf-8')
+        res = install_library('fake_engine', apply=True)
+        self.assertTrue(res['ok'], res.get('error'))
+        self.assertEqual('2.0', self.program.read_text(encoding='utf-8'))
+        self.assertEqual([], self._partials())
+
+    def test_a_folder_the_route_did_not_lay_is_left_alone(self):
+        self.program.parent.mkdir(parents=True)
+        self.program.write_text('mine', encoding='utf-8')
+        self.assertFalse(install_library('fake_engine', apply=True)['ok'])
+        self.assertEqual('mine', self.program.read_text(encoding='utf-8'))
+
+
 class VendorRequiresTest(TestCase):
     """Une librairie vendorisée qui REQUIERT une autre librairie vendorisée (2026-11-13, SAM Audio :
     `dacvae`, `perception_models`… tirés par `git+`) — deux vrais dépôts git LOCAUX, un corpus
@@ -327,7 +430,7 @@ class VendoredEnginesCorpusTest(TestCase):
     """Les moteurs vendorisés sont DÉCLARÉS au corpus, et leur déclaration tient."""
 
     ENGINES = {'musetalk': 'musetalk_backend.py', 'codeformer': 'codeformer_backend.py',
-               'triposr': 'image_to_3d_backend.py'}
+               'triposr': 'image_to_3d_backend.py', 'mpfb': 'mpfb_backend.py'}
 
     def test_each_vendored_engine_has_a_valid_authored_manifest(self):
         base = Path(settings.BASE_DIR)
@@ -355,6 +458,19 @@ class VendoredEnginesCorpusTest(TestCase):
                 (Path(tmp) / key / '.git').mkdir(parents=True)
                 with override_settings(BACKEND_VENDOR_DIR=tmp):
                     self.assertNotIn(marker, cls.missing_packages(), key)
+
+    def test_the_blender_extension_waits_for_its_host(self):
+        """Une extension de Blender requiert l'hôte : sans lui, son backend se dit indisponible."""
+        from wama.common.backends.manager import backend_for_engine
+        from wama.common.manifests.builtin.library import ARCHIVE_MARKER
+        host = 'vendor:blender (manage.py install_library blender)'
+        with tempfile.TemporaryDirectory() as tmp, override_settings(BACKEND_VENDOR_DIR=tmp,
+                                                                     PROGRAMS_DIR=tmp):
+            (Path(tmp) / 'mpfb' / '.git').mkdir(parents=True)
+            self.assertEqual([host], backend_for_engine('mpfb').missing_packages())
+            (Path(tmp) / 'blender').mkdir()
+            (Path(tmp) / 'blender' / ARCHIVE_MARKER).write_text('{}', encoding='utf-8')
+            self.assertEqual([], backend_for_engine('mpfb').missing_packages())
 
     def test_a_backend_that_is_not_vendored_never_reports_a_clone(self):
         """Contre-épreuve : la vérification ne vaut que pour les moteurs DÉCLARÉS vendorisés."""

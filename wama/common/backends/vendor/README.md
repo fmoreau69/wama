@@ -19,6 +19,8 @@ d'un sous-processus, c'est tout.
 | `benchpdf2md` | `ld-lab-pulsia/benchpdf2md` | `ceab154` (2026-02-25) | — | aucun : c'est le CORRECTEUR du banc de lecture fr-bench-pdf2md, importé par le protocole `ocr` de `model_manager/services/bench.py` (`library.import_vendored`, 2026-12-05) ; requiert `Unidecode` et `html-to-markdown` (PyPI) et `vlmparse` |
 | `vlmparse` | `ld-lab-pulsia/vlmparse` | `718420b` (étiquette v0.1.8) | — | aucun : requis par `benchpdf2md`, dont le test de tableau importe `vlmparse/clients/pipe_utils/html_to_md_conversion.py` (n'importe que bs4 et html-to-markdown ; le paquet PyPI aurait tiré docker, openai…) |
 
+| `mpfb` | `makehumancommunity/mpfb2` | `d0a32e5` (étiquette v2.0.18) | — | `mpfb_backend.py` (personnages 3D, 2026-12-26) ; extension de Blender, requiert `blender` ; disposition `src/` |
+
 *(Ligne `yue` ajoutée le 2026-10-31, mesurée : `manifests/libraries/yue.json:27-31`.)* ⚠ Le
 manifeste `manifests/libraries/libretranslate.json:41-45` déclare lui aussi un `vendor`
 (`LibreTranslate/LibreTranslate` @ `89e8a56`), mais aucun backend ne déclare `VENDORED = True`
@@ -44,6 +46,13 @@ pour lui (relevé : seuls `musetalk`, `codeformer`, `image_to_3d` et `yue2_3b` l
   `install.vendor.import_root` (`src` pour une disposition src/) ; `missing_packages` nomme un
   clone requis absent. Le rôle `librarian --repo` les trouve : une dépendance `git+` d'un dépôt
   GitHub entre au `requires` et se nomme dans ses notes (`--branch` pour la lire à sa branche).
+- **Un programme publié en ARCHIVE** (2026-12-26, Blender) prend la seconde forme de la déclaration,
+  `install.vendor.archive` (source déclarée, chemin, taille, empreinte) et `executable`
+  (`WAMA_MANIFEST_SPEC`). Il ne vit pas ici mais sous `settings.PROGRAMS_DIR` (`tools/programs/`) :
+  ses 6 600 fichiers doublaient tout parcours de `wama/`. Son dossier porte `.wama-archive.json` au
+  lieu d'un `.git`. ⚠ Son dépliage prend plusieurs minutes sur `/mnt/d`.
+- **Une extension de Blender** se lit par `git archive`, jamais par un lien vers son clone : Blender
+  relirait ses fichiers un à un à travers `/mnt/d` (MPFB : plus de trois minutes, contre 0,4 s).
 - **Pas de `__init__.py` ici** : la découverte de tests et le balayage du vivier (`glob('*.py')`,
   non récursif) n'y entrent pas.
 - 🔴 **Ne jamais corriger un clone à la main sans exporter le correctif** : la route REFUSE

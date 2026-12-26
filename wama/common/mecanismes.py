@@ -122,6 +122,18 @@ UI_DOMAIN = 'UI générée'
 #: ⚠ ORDRE : par domaine (= ordre des sous-tables de la carte) ; alphabétique à la génération.
 MECHANISMS = (
     *_domain('Ressources & exécution', (
+    Mechanism('blender_host', 'Hôte Blender (extensions exécutées sans écran)',
+              "Lance un script dans le Blender que WAMA installe pour lui (librairie `blender`, archive "
+              "officielle à son empreinte), jamais dans celui d'une personne. Une EXTENSION est une "
+              "librairie vendorisée qui requiert cet hôte : elle est extraite de son clone, au commit "
+              "posé, dans un dossier de réglages JETABLE, donc deux passages ne partagent rien. Le "
+              "script reçoit un JSON et rend un JSON ; un échec rend la fin de ce que Blender a dit. "
+              "1ᵉʳ consommateur : `mpfb_backend`, les personnages 3D (2026-12-26)",
+              'wama/common/utils/blender_host.py',
+              'docs/construction/suivi/ROADMAP.md §17ter',
+              annexes=('wama/common/program_scripts/mpfb_character.py',
+                       'wama/common/tests/tests_character_creation.py'),
+              depends_on=('model_installer',)),
     Mechanism('runtime_side', "Côté d'exécution (qui met une tâche en file)",
               "Tout passe côté WSL, rien côté Windows, sauf les tests à la demande (règle de "
               "Fabien, 2026-09-29) : sous tests et hors WSL le broker est EN MÉMOIRE, l'envoi "

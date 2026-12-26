@@ -6743,8 +6743,20 @@ programmes 3D (Blender, Unreal…), et un outil comme MakeHuman — des corps r�
   ⏳ Restent : le regard un peu tombant, un peu de peau qui traverse le bas du jean, le tirage qui
   rend aussi des ENFANTS (âge 0,19) — l'app part d'adultes, toujours vêtus, l'âge étant un réglage dit.
   ⚠ `probe_object3d` ne lit pas les os : un GLB sans `LeftEye` est accepté puis échoue dans le moteur
-  (`talkinghead.mjs:1445`). ⏳ `decision:route-extension-blender` MPFB n'est ni une librairie Python ni un
-  modèle : aucune route de WAMA n'installe une extension de Blender, ni ses paquets d'éléments.
+  (`talkinghead.mjs:1445`).
+- ✅ **La route des extensions Blender, 2026-12-26** (« oui, ajoute la route des extensions Blender avec MPFB » ;
+  à sa question *plugin ou librairie ?* : LIBRAIRIE, `WAMA_MANIFEST_SPEC §6bis`, note du même jour). Trois pièces,
+  sans registre ni kind neuf :
+  · l'HÔTE : Blender 5.3.1 pour Linux, installé pour WAMA seul depuis l'archive officielle
+  (`manifests/libraries/blender.json`, forme `archive` de la voie vendor) — jamais le Blender d'une personne ;
+  · l'EXTENSION : MPFB 2.0.18, un dépôt à un commit (`manifests/libraries/mpfb.json`, `requires` l'hôte) ;
+  · ses ÉLÉMENTS : trois archives CC0 et le squelette de TalkingHead, fichiers DÉCLARÉS du modèle
+  `makehuman:makehuman` (tâche `character-creation`, moteur `mpfb`), installés et désinstallés par le catalogue.
+  `common/utils/blender_host` lance un passage sans écran dans un dossier de réglages jetable ;
+  `common/backends/mpfb_backend` compose la recette (graine, genre, âge, corpulence, coiffure, tenue) et rend un
+  GLB. **Toujours un adulte, toujours habillé** : les réglages le refusent, le script le revérifie. ⏳ Restes :
+  désinstaller une librairie vendorisée n'est pas une route (vrai de toutes, `unused_libraries`) ; aucune app ni
+  outil de l'assistant ne l'appelle encore — c'est l'objet de l'app.
 - **Essai suivant** : le même personnage, de Blender à Unreal, squelette ANIMABLE à l'arrivée. Epic documente
   un serveur MCP officiel et expérimental à partir d'Unreal 5.8 ; des imports en série iraient mieux par un script fixe.
 - ⚠ Pour l'entraînement de modèles : des curseurs tirés au hasard ne sont pas une population réelle — les

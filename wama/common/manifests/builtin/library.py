@@ -197,6 +197,56 @@ _VENDOR_IGNORE_RE = re.compile(r'^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*/?$')
 #: en disposition src/), vide = la racine. Lu quand une AUTRE librairie vendorisée la requiert
 #: (`required_vendor_roots`) : son code fait `import dacvae`, le clone doit être sur le chemin.
 VENDOR_FIELDS = ('repo', 'commit', 'engine', 'patch', 'ignore', 'import_root')
+#: SECONDE FORME (2026-12-26, demande de Fabien : la route des extensions Blender) — un PROGRAMME que son
+#: éditeur publie en archive (Blender) : ni un paquet, ni un dépôt à lire. `archive` dit d'où, dans le
+#: vocabulaire des origines figées (`model_installer.declared_origin_error` : source déclarée, chemin,
+#: empreinte), et `executable` le fichier à lancer, relatif à l'archive dépliée. Pas de correctif ni de
+#: chemins ignorés : on ne modifie pas un programme publié.
+ARCHIVE_FIELDS = ('archive', 'engine', 'executable')
+ARCHIVE_SUFFIXES = ('.tar.xz', '.tar.gz', '.tar.bz2')
+#: Ce que l'installation écrit dans le dossier d'une archive dépliée : son empreinte et la taille de ses
+#: fichiers — le pendant du `.git` d'un clone.
+ARCHIVE_MARKER = '.wama-archive.json'
+
+
+_ENGINE_REFUSAL = ("engine manquant ou invalide — c'est le nom du dossier sous "
+                   "`settings.BACKEND_VENDOR_DIR`, égal au `ENGINE` du backend qui l'exécute")
+
+
+def _vendor_archive_error(vendor: dict) -> Optional[str]:
+    """Motif de refus de la forme ARCHIVE d'`install.vendor`, ou None — pure, comme l'autre."""
+    from wama.model_manager.services.model_installer import _SHA256_RE, declared_origin_error
+    unknown = sorted(set(vendor) - set(ARCHIVE_FIELDS))
+    if unknown:
+        return f"champ(s) sans objet pour une archive : {', '.join(unknown)}"
+    archive = vendor['archive']
+    error = declared_origin_error(archive)
+    if error:
+        return f"archive : {error}"
+    if not str(archive.get('file') or '').endswith(ARCHIVE_SUFFIXES):
+        return f"archive refusée : {archive.get('file')!r} — {', '.join(ARCHIVE_SUFFIXES)}"
+    if not _SHA256_RE.match(str(archive.get('sha256') or '')):
+        return "archive : sha256 manquant ou invalide — l'empreinte publiée (64 hexadécimaux)"
+    if not _VENDOR_ENGINE_RE.match(str(vendor.get('engine') or '')):
+        return _ENGINE_REFUSAL
+    executable = str(vendor.get('executable') or '')
+    if not _VENDOR_IGNORE_RE.match(executable) or executable.endswith('/') or '..' in executable:
+        return f"executable refusé : {executable!r} — le programme, relatif à l'archive dépliée"
+    return None
+
+
+def vendor_pin(vendor: dict) -> str:
+    """Ce qui FIGE une librairie vendorisée : le commit de son dépôt, ou l'empreinte de son archive."""
+    return str(vendor.get('commit') or (vendor.get('archive') or {}).get('sha256') or '')
+
+
+def vendor_ref(vendor: dict, digits: int = 40) -> str:
+    """D'où vient une librairie vendorisée, en une chaîne (`source.ref` de son manifeste) ; `digits` :
+    chiffres du commit gardés (la page en montre douze)."""
+    archive = vendor.get('archive')
+    if archive:
+        return f"{archive.get('source')}:{archive.get('file')}"
+    return f"github:{vendor.get('repo')}@{str(vendor.get('commit') or '')[:digits]}"
 
 
 def vendor_spec_error(vendor) -> Optional[str]:
@@ -205,7 +255,10 @@ def vendor_spec_error(vendor) -> Optional[str]:
     Pure (aucune I/O) : la validation d'un manifeste et l'installeur appliquent le même verrou.
     """
     if not isinstance(vendor, dict):
-        return "doit être un dict {repo, commit, engine, patch?, ignore?}"
+        return ("doit être un dict {repo, commit, engine, patch?, ignore?} ou "
+                "{archive, engine, executable}")
+    if 'archive' in vendor:
+        return _vendor_archive_error(vendor)
     unknown = sorted(set(vendor) - set(VENDOR_FIELDS))
     if unknown:
         return f"champ(s) inconnu(s) : {', '.join(unknown)}"
@@ -217,8 +270,7 @@ def vendor_spec_error(vendor) -> Optional[str]:
         return (f"commit refusé : {commit!r} — un SHA complet de 40 caractères hexadécimaux "
                 "(jamais une branche ni un tag, qui bougent)")
     if not _VENDOR_ENGINE_RE.match(str(vendor.get('engine') or '')):
-        return ("engine manquant ou invalide — c'est le nom du dossier sous "
-                "`settings.BACKEND_VENDOR_DIR`, égal au `ENGINE` du backend qui l'exécute")
+        return _ENGINE_REFUSAL
     patch = vendor.get('patch')
     if patch and (not _VENDOR_PATCH_RE.match(str(patch)) or '..' in str(patch)):
         return f"patch refusé : {patch!r} — un fichier .diff/.patch directement sous `patches/`"
@@ -278,6 +330,46 @@ def vendor_library_key(engine: str) -> str:
         return key
     from wama.common.models import Library
     return Library.objects.filter(vendor__engine=engine).values_list('key', flat=True).first() or ''
+
+
+def vendored_declaration(engine: str) -> dict:
+    """L'`install.vendor` déclaré du moteur `engine`, `{}` sans librairie qui le porte."""
+    key = vendor_library_key(engine)
+    manifest = (authored_vendor_manifest(key) if key else None) or {}
+    return ((manifest.get('body') or {}).get('install') or {}).get('vendor') or {}
+
+
+def vendored_import_root(engine: str):
+    """Le dossier d'où le code du moteur s'importe : son clone, à son `import_root`."""
+    from pathlib import Path
+
+    from django.conf import settings
+    root = Path(settings.BACKEND_VENDOR_DIR) / engine
+    return root / (vendored_declaration(engine).get('import_root') or '')
+
+
+def program_folder(engine: str):
+    """Le dossier d'un programme posé d'une ARCHIVE (`settings.PROGRAMS_DIR`)."""
+    from pathlib import Path
+
+    from django.conf import settings
+    return Path(settings.PROGRAMS_DIR) / engine
+
+
+def vendored_executable(engine: str):
+    """Le programme d'une librairie posée d'une ARCHIVE, ou None tant qu'il n'est pas installé."""
+    name = vendored_declaration(engine).get('executable')
+    path = program_folder(engine) / name if name else None
+    return path if path and vendor_present(engine) and path.is_file() else None
+
+
+def vendor_present(engine: str) -> bool:
+    """Le moteur `engine` a-t-il été POSÉ par la route — un clone, ou une archive dépliée ?"""
+    from pathlib import Path
+
+    from django.conf import settings
+    return ((Path(settings.BACKEND_VENDOR_DIR) / engine / '.git').exists()
+            or (program_folder(engine) / ARCHIVE_MARKER).exists())
 
 
 def required_vendor_roots(engine: str) -> list:
@@ -468,7 +560,7 @@ def _vendor_manifest_from_registry(key: str) -> Optional[dict]:
         'world': lib.world or 'transverse', 'visibility': 'public', 'projects': [],
         **({'requires': requires} if requires else {}),
         'source': {'type': 'authored',
-                   'ref': f"github:{lib.vendor.get('repo')}@{lib.vendor.get('commit')}"},
+                   'ref': vendor_ref(lib.vendor)},
         'body': {
             'identity': {'version': lib.version, 'license': lib.license or None,
                          'author': lib.author or None, 'summary': lib.summary or None,

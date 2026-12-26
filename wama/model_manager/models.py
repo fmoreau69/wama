@@ -180,6 +180,10 @@ class ModelTask(models.TextChoices):
     # Recognizer, exécuté dans le navigateur). Ni `pose` (le corps entier, sans les doigts), ni une
     # détection : il rend des repères de main ET un geste nommé (poing fermé, main ouverte…).
     HAND_GESTURE = 'hand-gesture', 'Gestes de la main'
+    # Création de PERSONNAGE (2026-12-26, demande de Fabien : « un outil comme Make Human ») : des
+    # réglages (âge, corpulence, tenue…) → un personnage 3D complet, squelette et visage compris. Pas
+    # `image-to-3d` : rien n'est reconstruit d'une image, et le résultat s'anime. 1er modèle : MakeHuman.
+    CHARACTER_CREATION = 'character-creation', 'Création de personnage 3D'
     # video
     LIP_SYNC = 'lip-sync', 'Synchronisation labiale'
 
@@ -285,6 +289,8 @@ TASK_TO_PLATFORM_TAGS = {
     # de page (même raison que la fin de tour).
     ModelTask.LANGUAGE_IDENTIFICATION: (None,                      None,        None,        None),
     ModelTask.PAGE_ORIENTATION:   (None,                           None,        None,        None),
+    # Aucun tag de plateforme : `text-to-3d` nomme des modèles à consigne, pas des réglages.
+    ModelTask.CHARACTER_CREATION: (None,                           None,        None,        None),
     ModelTask.LIP_SYNC:           (None,                           None,        None,        None),
 }
 REFERENCE_PLATFORMS = ('huggingface', 'ultralytics', 'ollama', 'roboflow')
@@ -344,6 +350,7 @@ TASK_TO_MODEL_TYPE = {
     ModelTask.END_OF_TURN:        ModelType.SPEECH,
     ModelTask.LANGUAGE_IDENTIFICATION: ModelType.SPEECH,
     ModelTask.PAGE_ORIENTATION:   ModelType.VISION,
+    ModelTask.CHARACTER_CREATION: ModelType.VISION,
     ModelTask.LIP_SYNC:           ModelType.LIPSYNC,
 }
 
@@ -508,6 +515,8 @@ TASK_DEFAULT_INPUTS = {
     ModelTask.LANGUAGE_IDENTIFICATION: (('audio',),                ('work_audio',),           ()),
     # La photo d'une page, avant sa lecture.
     ModelTask.PAGE_ORIENTATION:   (('image', 'document'),          ('work_file',),            ()),
+    # Aucune entrée : il part de réglages, pas d'un fichier ni d'une consigne.
+    ModelTask.CHARACTER_CREATION: (('3d',),                       (),                        ()),
     ModelTask.LIP_SYNC:          (('image', 'audio', 'video'),    ('work_image', 'work_audio'), ()),
 }
 
@@ -880,6 +889,9 @@ class ModelSource(models.TextChoices):
     # Demucs v4 (2026-11-12) : la séparation de sources, brique commune ; ses points de contrôle
     # viennent du serveur de poids de ses auteurs (`external_sources['demucs']`).
     DEMUCS = 'demucs'
+    # MakeHuman (2026-12-26) : les éléments des personnages 3D, du serveur de sa communauté
+    # (`external_sources['makehuman']`), joués par le moteur `mpfb`.
+    MAKEHUMAN = 'makehuman'
 
 
 #: Les relations qu'une carte du Hub nomme entre un modèle et son `base_model` — vocabulaire repris

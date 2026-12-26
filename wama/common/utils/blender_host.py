@@ -1,0 +1,146 @@
+"""Le Blender de WAMA — l'HÔTE qui exécute un script et ses extensions, sans écran.
+
+Ce Blender est une librairie de la route (`manifests/libraries/blender.json`, voie vendor : l'archive
+officielle à son empreinte), distincte du Blender d'une personne : celui-là se pilote par MCP
+(`services/mcp_external`), et WAMA n'y installe rien.
+
+Une EXTENSION de Blender est une librairie vendorisée comme une autre (MPFB : un dépôt à un commit) qui
+requiert `blender`. Elle ne s'« installe » nulle part : chaque passage a son dossier de réglages JETABLE
+(`BLENDER_USER_RESOURCES`), où l'extension est extraite de son clone. Deux passages simultanés ne
+partagent donc rien, et un passage ne laisse rien derrière lui.
+
+Aucun Django ici hors `settings` : lu par les backends, dans tout processus.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import tarfile
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
+
+#: Le moteur (`install.vendor.engine`) de la librairie qui porte le programme.
+HOST_ENGINE = 'blender'
+#: Le dépôt d'extensions local de Blender : le nom de paquet d'une extension en découle
+#: (`bl_ext.user_default.<id>`).
+LOCAL_REPOSITORY = 'user_default'
+#: Fichier qui fait d'un dossier une extension de Blender (son `id` y est déclaré).
+EXTENSION_MANIFEST = 'blender_manifest.toml'
+#: Variables du processus de WAMA que Blender, qui apporte son propre Python, ne doit pas recevoir.
+FOREIGN_VARIABLES = ('PYTHONPATH', 'PYTHONHOME', 'LD_LIBRARY_PATH', 'VIRTUAL_ENV')
+#: Activation des extensions AVEC leurs préférences : `--addons` charge le module sans les créer, et une
+#: extension qui les lit à son enregistrement (MPFB) échoue (mesuré le 2026-12-26, Blender 5.3.1).
+ENABLE = ('import addon_utils\n'
+          'for name in {modules!r}:\n'
+          '    if addon_utils.enable(name, default_set=True) is None:\n'
+          "        raise RuntimeError('extension non activée : ' + name)")
+#: Fin de la sortie de Blender rendue avec un échec.
+SAID_CHARACTERS = 1500
+
+
+class BlenderError(RuntimeError):
+    """Le passage a échoué ; le message porte la fin de ce que Blender a dit."""
+
+
+def extension_folder(engine: str) -> Path:
+    """Le dossier de l'extension que porte la librairie vendorisée `engine` : celui, sous son
+    `import_root`, qui contient `blender_manifest.toml`."""
+    from wama.common.manifests.builtin.library import vendored_import_root
+    root = vendored_import_root(engine)
+    found = [root] if (root / EXTENSION_MANIFEST).is_file() else [
+        path.parent for path in sorted(root.glob(f'*/{EXTENSION_MANIFEST}'))]
+    if len(found) != 1:
+        raise BlenderError(f"« {engine} » n'est pas une extension de Blender : {len(found)} "
+                           f"{EXTENSION_MANIFEST} sous {root} (manage.py install_library {engine})")
+    return found[0]
+
+
+def extension_id(folder: Path) -> str:
+    import tomllib
+    return tomllib.loads((folder / EXTENSION_MANIFEST).read_text(encoding='utf-8'))['id']
+
+
+def unpack_extension(source: Path, target: Path) -> None:
+    """Pose l'extension `source` (un dossier de son clone) dans `target`, telle que son commit la porte.
+
+    `git archive` et non un lien ni une copie : il ne lit que le paquet du dépôt. Sur `/mnt/d`, MPFB lié à
+    son clone relisait ses 2 422 fichiers un à un et n'avait rien rendu au bout de trois minutes ; son
+    extraction prend 0,4 s (mesuré le 2026-12-26). Un clone qui porte un correctif déclaré se copie : ce
+    correctif n'est dans aucun commit."""
+    git = ['git', '-C', str(source)]
+    top = subprocess.run([*git, 'rev-parse', '--show-toplevel'], capture_output=True, text=True, timeout=60)
+    if top.returncode != 0:
+        raise BlenderError(f'{source} : {top.stderr.strip()[-SAID_CHARACTERS:]}')
+    from wama.common.manifests.builtin.library import vendored_declaration
+    if vendored_declaration(Path(top.stdout.strip()).name).get('patch'):
+        shutil.copytree(source, target)
+        return
+    packed = target.with_suffix('.tar')
+    done = subprocess.run([*git, 'archive', '--format=tar', f'--output={packed}', 'HEAD', '.'],
+                          capture_output=True, text=True, timeout=300)
+    if done.returncode != 0:
+        raise BlenderError(f'{source} : {done.stderr.strip()[-SAID_CHARACTERS:]}')
+    with tarfile.open(packed) as archive:
+        archive.extractall(target, filter='data')
+    packed.unlink()
+
+
+class BlenderSession:
+    """Un passage : le dossier jetable, les extensions extraites, puis `run`."""
+
+    def __init__(self, folder: Path, extensions=()):
+        self.folder = folder
+        self.modules = []
+        repository = folder / 'extensions' / LOCAL_REPOSITORY
+        repository.mkdir(parents=True)
+        for engine in extensions:
+            source = extension_folder(engine)
+            name = extension_id(source)
+            unpack_extension(source, repository / name)
+            self.modules.append(f'bl_ext.{LOCAL_REPOSITORY}.{name}')
+
+    def extension_files(self, name: str) -> Path:
+        """Le dossier où l'extension `name` lit et écrit ses fichiers à elle
+        (`bpy.utils.extension_path_user`) — on y pose ses données avant `run`."""
+        path = self.folder / 'extensions' / '.user' / LOCAL_REPOSITORY / name
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def run(self, script: Path, job: dict, timeout: int = 900) -> dict:
+        """Exécute `script` avec `job` (JSON, chemin passé après `--`) et rend ce qu'il a écrit dans
+        `job['result']`. Un script qui lève, un délai dépassé ou un compte absent : `BlenderError`."""
+        from wama.common.manifests.builtin.library import vendored_executable
+        executable = vendored_executable(HOST_ENGINE)
+        if executable is None:
+            raise BlenderError("le Blender de WAMA n'est pas installé "
+                               f"(manage.py install_library {HOST_ENGINE})")
+        result = self.folder / 'result.json'
+        request = self.folder / 'job.json'
+        request.write_text(json.dumps({**job, 'result': str(result)}), encoding='utf-8')
+        command = [str(executable), '--background', '--factory-startup', '--offline-mode',
+                   '--python-exit-code', '1']
+        if self.modules:
+            command += ['--python-expr', ENABLE.format(modules=self.modules)]
+        command += ['--python', str(script), '--', str(request)]
+        environment = {key: value for key, value in os.environ.items() if key not in FOREIGN_VARIABLES}
+        environment['BLENDER_USER_RESOURCES'] = str(self.folder)
+        try:
+            done = subprocess.run(command, env=environment, cwd=self.folder, capture_output=True, text=True,
+                                  errors='replace', timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            raise BlenderError(f"Blender n'a pas fini en {timeout} s") from exc
+        if done.returncode != 0 or not result.is_file():
+            said = f'{done.stdout or ""}\n{done.stderr or ""}'.strip()[-SAID_CHARACTERS:]
+            raise BlenderError(f'Blender (code {done.returncode}) : {said}')
+        return json.loads(result.read_text(encoding='utf-8'))
+
+
+@contextmanager
+def blender_session(extensions=()):
+    """Un passage dans le Blender de WAMA, ses réglages effacés à la sortie. `extensions` : les
+    librairies vendorisées (leur moteur) à y activer."""
+    with tempfile.TemporaryDirectory(prefix='wama-blender-') as folder:
+        yield BlenderSession(Path(folder), extensions)

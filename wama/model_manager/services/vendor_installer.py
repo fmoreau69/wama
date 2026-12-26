@@ -7,6 +7,11 @@ sont PAS des paquets — MuseTalk, CodeFormer, TripoSR : pas de `setup.py`, le b
 par chemin dans un sous-processus. Avant elle, chacun avait son script shell, qui clonait `main`
 SANS épingle (`git pull --ff-only`) et réappliquait ses correctifs à la main, ou jamais.
 
+SECONDE FORME (2026-12-26, demande de Fabien : la route des extensions Blender) : un PROGRAMME que son
+éditeur publie en archive — Blender, l'hôte des extensions (`common/utils/blender_host`). Même contrat ;
+seul le geste de pose change (télécharger, vérifier l'empreinte, déplier), et le marqueur écrit dans le
+dossier tient lieu de `.git`.
+
 Contrat — le même que la voie pip, verrou pour verrou :
   • la déclaration passe `vendor_spec_error` (dépôt « owner/name », commit EXACT, correctif
     sous `patches/`) — l'adresse se dérive de la source déclarée `github`, jamais d'une URL libre ;
@@ -22,14 +27,17 @@ from __future__ import annotations
 
 import contextvars
 import functools
+import json
 import os
 import shutil
 import subprocess
+import tarfile
 from pathlib import Path
 
 from django.conf import settings
 
-from wama.common.manifests.builtin.library import vendor_spec_error
+from wama.common.manifests.builtin.library import (ARCHIVE_MARKER, program_folder, vendor_pin,
+                                                   vendor_spec_error)
 
 #: Délai d'une opération git réseau (clone / fetch).
 GIT_TIMEOUT = 900
@@ -109,6 +117,44 @@ def _patch_files(patch_path: Path) -> set:
     return files
 
 
+def _marker(root: Path) -> dict:
+    try:
+        return json.loads((root / ARCHIVE_MARKER).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+
+
+def _size(path: Path):
+    try:
+        return path.lstat().st_size
+    except OSError:
+        return None
+
+
+def _archive_state(vendor: dict, root: Path) -> dict:
+    """L'état d'une archive dépliée, dans le vocabulaire de `vendor_state` (`other_commit` : une autre
+    version ; `head` : son empreinte). Ses fichiers ne se comparent à leur relevé que lorsqu'une autre
+    version va les REMPLACER : les relire tous dépasse la minute sur `/mnt/d` (Blender, 6 672 entrées,
+    mesuré le 2026-12-26), et un dossier conforme n'est jamais réécrit."""
+    pin, marker = vendor_pin(vendor).lower(), _marker(root)
+    state = {'dir': str(root), 'commit': pin, 'head': marker.get('sha256'), 'patch_applied': None,
+             'local_changes': [], 'untracked': []}
+    if not root.exists():
+        state['verdict'] = 'absent'
+        return state
+    if not marker:
+        # Un dossier que la route n'a pas posé : jamais écrasé.
+        state['local_changes'] = [ARCHIVE_MARKER]
+    elif state['head'] != pin:
+        state['local_changes'] = sorted(name for name, size in marker['files'].items()
+                                        if _size(root / name) != size)
+    elif not (root / vendor['executable']).is_file():
+        state['local_changes'] = [vendor['executable']]
+    state['verdict'] = ('local_changes' if state['local_changes'] else
+                        'conform' if state['head'] == pin else 'other_commit')
+    return state
+
+
 def vendor_state(vendor: dict, root: Path | None = None) -> dict:
     """État MESURÉ du clone d'un moteur vendorisé, confronté à sa déclaration.
 
@@ -121,6 +167,8 @@ def vendor_state(vendor: dict, root: Path | None = None) -> dict:
     Les fins de ligne (CR) ne comptent pas : un clone passé par Windows les convertit, sans
     que le contenu change.
     """
+    if vendor.get('archive'):
+        return _archive_state(vendor, Path(root) if root else program_folder(vendor['engine']))
     root = Path(root) if root else vendor_dir(vendor['engine'])
     state = {'dir': str(root), 'commit': vendor.get('commit'), 'head': None,
              'patch_applied': None, 'local_changes': [], 'untracked': []}
@@ -172,6 +220,8 @@ def _actions_for(state: dict, vendor: dict) -> list:
     verdict = state['verdict']
     if verdict == 'conform':
         return []
+    if vendor.get('archive'):
+        return ['unpack'] if verdict in ('absent', 'other_commit') else []
     if verdict == 'absent':
         actions = ['clone']
     elif verdict == 'other_commit':
@@ -200,6 +250,47 @@ def _clone(vendor: dict, target: Path) -> None:
             if proc.returncode != 0:
                 raise RuntimeError(f"git {args[0]} : {(proc.stderr or proc.stdout).strip()[-500:]}")
         os.replace(tmp, target)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _unpack(vendor: dict, target: Path) -> None:
+    """Télécharge l'archive déclarée, vérifie son empreinte et la déplie à côté de `target`, qu'elle ne
+    remplace qu'au succès. Le dossier de tête de l'archive (`blender-5.3.1-linux-x64/`) est retiré ;
+    `filter='data'` refuse tout membre qui sortirait du dossier."""
+    from wama.common.external_sources import proxies_for
+
+    from .model_installer import declared_file_url, download_asset
+    archive = vendor['archive']
+    tmp = target.with_name(f'.{target.name}.partial-{os.getpid()}')
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    try:
+        packed = tmp / archive['file'].rsplit('/', 1)[-1]
+        got = download_asset(declared_file_url(archive), str(packed), timeout=GIT_TIMEOUT,
+                             sha256=archive['sha256'], proxies=proxies_for(archive['source']))
+        if not got.get('ok'):
+            raise RuntimeError(got.get('error') or 'téléchargement refusé')
+        with tarfile.open(packed) as opened_archive:
+            opened_archive.extractall(tmp / 'tree', filter='data')
+        tops = list((tmp / 'tree').iterdir())
+        root = tops[0] if len(tops) == 1 and tops[0].is_dir() else tmp / 'tree'
+        if not (root / vendor['executable']).is_file():
+            raise RuntimeError(f"« {vendor['executable']} » absent de l'archive dépliée")
+        files = {(Path(folder) / name).relative_to(root).as_posix(): _size(Path(folder) / name)
+                 for folder, _dirs, names in os.walk(root) for name in names}
+        (root / ARCHIVE_MARKER).write_text(json.dumps(
+            {'sha256': archive['sha256'].lower(), 'files': files}), encoding='utf-8')
+        if target.exists():
+            os.replace(target, tmp / 'previous')
+        try:
+            os.replace(root, target)
+        except OSError:
+            if (tmp / 'previous').exists():
+                os.replace(tmp / 'previous', target)
+            raise
+    except tarfile.TarError as exc:
+        raise RuntimeError(f'archive : {exc}') from exc
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -389,10 +480,12 @@ def install_vendor(lib, apply: bool = False, via: str = '') -> dict:
         return {'ok': False, 'library': key,
                 'error': f"correctif déclaré introuvable : {vendor['patch']}"}
 
-    target = vendor_dir(vendor['engine'])
+    target = (program_folder if vendor.get('archive') else vendor_dir)(vendor['engine'])
     state = vendor_state(vendor, target)
-    plan = {'library': key, 'route': 'vendor', 'repo': vendor['repo'],
-            'url': repo_url(vendor['repo']), 'commit': vendor['commit'],
+    pin, archive = vendor_pin(vendor), vendor.get('archive')
+    from .model_installer import declared_file_url
+    plan = {'library': key, 'route': 'vendor', 'repo': vendor.get('repo', ''),
+            'url': declared_file_url(archive) if archive else repo_url(vendor['repo']), 'commit': pin,
             'patch': vendor.get('patch'), 'dir': str(target), 'state': state,
             'actions': _actions_for(state, vendor), 'allowed': lib.is_allowed,
             'requires': required}
@@ -422,12 +515,16 @@ def install_vendor(lib, apply: bool = False, via: str = '') -> dict:
                 'error': "le clone est à un autre commit AVEC le correctif appliqué — retirer le "
                          "correctif à la main (git apply --reverse) avant de changer de commit"}
 
+    # Un programme publié se nomme par sa version ; un dépôt, par son commit.
+    version = (lib.version or pin) if archive else pin
     if plan['actions']:
         from .install_history import opened
         with opened('library', key, name=lib.name or key, via=via) as outcome:
             try:
-                if 'clone' in plan['actions']:
-                    target.parent.mkdir(parents=True, exist_ok=True)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if 'unpack' in plan['actions']:
+                    _unpack(vendor, target)
+                elif 'clone' in plan['actions']:
                     _clone(vendor, target)
                 elif 'checkout' in plan['actions']:
                     _checkout(vendor, target)
@@ -442,7 +539,7 @@ def install_vendor(lib, apply: bool = False, via: str = '') -> dict:
                 outcome.update({'ok': False, 'error': error})
                 return {'ok': False, 'library': key, 'plan': plan, 'state': final,
                         'error': error}
-            outcome.update({'ok': True, 'version': vendor['commit'][:12]})
+            outcome.update({'ok': True, 'version': version[:12]})
         _code_names.cache_clear()             # le code a changé : ce qu'il nomme aussi
         from wama.common.manifests.builtin.library import forget_vendor_engines
         forget_vendor_engines()               # et quels moteurs le corpus déclare
@@ -455,7 +552,7 @@ def install_vendor(lib, apply: bool = False, via: str = '') -> dict:
             pass
 
     lib.is_installed = True
-    lib.installed_version = vendor['commit']
+    lib.installed_version = version
     lib.save(update_fields=['is_installed', 'installed_version'])
     return {'ok': True, 'library': key, 'installed': bool(plan['actions']),
-            'version': vendor['commit'][:12], 'plan': plan}
+            'version': version[:12], 'plan': plan}

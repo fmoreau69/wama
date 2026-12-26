@@ -134,6 +134,8 @@ backups/
 
 # Binaires des outils de sécurité (provisionnés par scripts/fetch_security_tools.py)
 tools/security/bin/
+# Programmes externes installes par la route `library`, forme archive (settings.PROGRAMS_DIR)
+tools/programs/
 wama/sandbox_apps.json
 wama/*_[0-9][0-9]/
 staticfiles/*_[0-9][0-9]/

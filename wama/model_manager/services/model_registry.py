@@ -652,6 +652,7 @@ class ModelRegistry:
         self._discover_source_separation_models()
         self._discover_score_reading_models()
         self._discover_image_to_3d_models()
+        self._discover_character_creation_models()
         self._discover_face_analyzer_models()
         self._discover_hand_gesture_models()
         self._discover_turn_end_models()
@@ -2443,6 +2444,39 @@ class ModelRegistry:
             )
         except Exception as e:
             self.discovery_errors.append(f'image-to-3d: {e}')
+
+    def _discover_character_creation_models(self):
+        """Création de personnage 3D (task=character-creation, 2026-12-26) — MakeHuman, des ÉLÉMENTS (peaux,
+        vêtements, formes du visage) que le moteur `mpfb` assemble selon des réglages. Même patron que
+        Demucs : backend commun, ligne rangée sous la source de ses fichiers DÉCLARÉS, présente même
+        absente du disque, installable et désinstallable par le pilote `files`."""
+        try:
+            from wama.common.backends.mpfb_backend import MAKEHUMAN_FILES, MODEL_KEY, model_folder
+            from wama.common.utils.model_keys import split_key
+            from wama.model_manager.services.model_installer import declared_files_present
+            root = model_folder()
+            self._models[MODEL_KEY] = ModelInfo(
+                id=MODEL_KEY,
+                name='MakeHuman',
+                model_type=ModelType.VISION,
+                source=ModelSource(split_key(MODEL_KEY)[0]),   # la clé dit la source
+                description="Parametric 3D characters (MakeHuman community elements, CC0; TalkingHead "
+                            "skeleton, MIT): body, expressive face with visemes and ARKit shapes, clothes "
+                            "and rig, assembled from settings — not a learned model, no GPU. Always an "
+                            "adult, always dressed. Output: a GLB the avatar engine can animate.",
+                description_short="3D characters from settings (body, face, clothes, rig)",
+                platform_ref='github:makehumancommunity/mpfb2',
+                composition={'runtime': {'engine': 'mpfb'}},
+                vram_gb=0.0,
+                format='zip',
+                is_downloaded=declared_files_present(root, MAKEHUMAN_FILES),
+                extra_info={'install_dir': str(root), 'declared_files': MAKEHUMAN_FILES,
+                            'size_bytes': sum(f['size'] for f in MAKEHUMAN_FILES),
+                            'license': 'cc0-1.0'},
+                capabilities={'task': 'character-creation', 'modalities': ['3d']},
+            )
+        except Exception as e:
+            self.discovery_errors.append(f'character-creation: {e}')
 
     def _discover_transcriber_models(self):
         """Discover the models the Transcriber DECLARES (`transcriber/utils/model_config.py`)."""

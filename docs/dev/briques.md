@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**291 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**292 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -243,6 +243,20 @@ Arbitre la VRAM entre process : réservation, résidence, attente, libération ;
   - `celery_priority_for(app_label: str, account=None) -> int` — Valeur `priority` à passer à Celery pour cette app, dans la convention du
   - `requester_options(item) -> dict` — Les options d'ENVOI de la tâche d'une card : `{'priority': …}` quand son compte impose un
   - `task_routes() -> dict` — Complète les routes Celery avec la priorité de chaque app.
+
+### Hôte Blender (extensions exécutées sans écran)
+
+Lance un script dans le Blender que WAMA installe pour lui (librairie `blender`, archive officielle à son empreinte), jamais dans celui d'une personne. Une EXTENSION est une librairie vendorisée qui requiert cet hôte : elle est extraite de son clone, au commit posé, dans un dossier de réglages JETABLE, donc deux passages ne partagent rien. Le script reçoit un JSON et rend un JSON ; un échec rend la fin de ce que Blender a dit. 1ᵉʳ consommateur : `mpfb_backend`, les personnages 3D (2026-12-26)
+
+- **Domicile** : `wama/common/utils/blender_host.py` · **doc** : [docs/construction/suivi/ROADMAP.md §17ter](../construction/suivi/ROADMAP.md)
+- **Module** : Le Blender de WAMA — l'HÔTE qui exécute un script et ses extensions, sans écran.
+- **API publique** (6) :
+  - `class BlenderError(RuntimeError)` — Le passage a échoué ; le message porte la fin de ce que Blender a dit.
+  - `extension_folder(engine: str) -> Path` — Le dossier de l'extension que porte la librairie vendorisée `engine` : celui, sous son
+  - `extension_id(folder: Path) -> str`
+  - `unpack_extension(source: Path, target: Path) -> None` — Pose l'extension `source` (un dossier de son clone) dans `target`, telle que son commit la porte.
+  - `class BlenderSession` — Un passage : le dossier jetable, les extensions extraites, puis `run`.
+  - `blender_session(extensions=())` — Un passage dans le Blender de WAMA, ses réglages effacés à la sortie. `extensions` : les
 
 ### Import « Envoyer vers » (registre + dérivation jumelles)
 

@@ -1152,6 +1152,18 @@ SOURCES: tuple[ExternalSource, ...] = (
         "la page — la version « abcjs » de la lecture MIDI, à comparer à SpessaSynth, qui la "
         "remplace quand l'accès extérieur est coupé",
         kind='poids'),
+    # ── Création de personnages 3D (2026-12-26, demande de Fabien : la route des extensions Blender).
+    ExternalSource(
+        'blender_download', 'Blender (serveur de la Blender Foundation)', 'https://download.blender.org/release',
+        "Archives officielles de Blender — le programme que WAMA s'installe à lui pour exécuter des "
+        "extensions sans écran (`common/utils/blender_host`), jamais celui d'une personne "
+        "(lequel est la source `blender`, un serveur MCP)",
+        kind='poids'),
+    ExternalSource(
+        'makehuman', 'MakeHuman Community (éléments)', 'https://files.makehumancommunity.org',
+        "Paquets d'éléments de MPFB publiés par la communauté MakeHuman (CC0) — peaux, vêtements, "
+        "coiffures, formes du visage du moteur `mpfb`",
+        kind='poids'),
     ExternalSource(
         'osv', 'OSV (Open Source Vulnerabilities)', 'https://api.osv.dev/v1',
         "Audit de vulnérabilités des dépendances (contrôle nocturne)",

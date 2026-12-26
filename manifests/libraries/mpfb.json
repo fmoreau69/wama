@@ -1,0 +1,41 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [],
+    "entry_points": {},
+    "identity": {
+      "author": "MakeHuman Community",
+      "license": "GPL-3.0-or-later",
+      "repository": "https://github.com/makehumancommunity/mpfb2",
+      "role": "engine",
+      "summary": "Corps, visage, vêtements et squelette d'un personnage — exécuté par mpfb_backend dans le Blender de WAMA",
+      "version": "2.0.18"
+    },
+    "install": {
+      "vendor": {
+        "commit": "d0a32e57a7f915cb2f2b95410e2117648c7bbb7e",
+        "engine": "mpfb",
+        "import_root": "src",
+        "repo": "makehumancommunity/mpfb2"
+      }
+    }
+  },
+  "description": "Création de personnages 3D paramétriques (MakeHuman) — extension de Blender, dépôt vendorisé, épinglé au commit",
+  "key": "mpfb",
+  "manifest_kind": "library",
+  "name": "MPFB",
+  "projects": [],
+  "requires": [
+    {
+      "key": "blender",
+      "kind": "library"
+    }
+  ],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "github:makehumancommunity/mpfb2@d0a32e57a7f915cb2f2b95410e2117648c7bbb7e",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

@@ -38,6 +38,9 @@ SKIPPED_PARTS = {'vendor', 'migrations', 'tests', '__pycache__', 'static', 'stat
 
 ROUTE = {
     'wama/model_manager/services/model_installer.py': "the installer and its drivers",
+    'wama/model_manager/services/vendor_installer.py': "the `vendor` driver of `install_library` : a "
+                                                       "published archive, declared source, pinned "
+                                                       "digest, by the installer's `download_asset`",
     'wama/model_manager/services/prospector.py': "measures the digest of what it will install, "
                                                  "in a throwaway folder",
     'wama/common/utils/hf_weights.py': "load-time lever B of the doctrine (`poids_locaux`)",

@@ -1,0 +1,109 @@
+{
+  "body": {
+    "capabilities": {
+      "modalities": [
+        "3d"
+      ],
+      "task": "character-creation"
+    },
+    "composition": {
+      "runtime": {
+        "engine": "mpfb"
+      }
+    },
+    "extra_info": {
+      "declared_files": [
+        {
+          "origin": {
+            "file": "asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip",
+            "source": "makehuman"
+          },
+          "path": "makehuman_system_assets_cc0.zip",
+          "sha256": "b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107",
+          "size": 280737770
+        },
+        {
+          "origin": {
+            "file": "functional/faceunits01.zip",
+            "source": "makehuman"
+          },
+          "path": "faceunits01.zip",
+          "sha256": "d113107bd7eb59f3af4df6fc0ec29bfcc593f496d0b336aec14f086a80ce7146",
+          "size": 257821
+        },
+        {
+          "origin": {
+            "file": "functional/visemes02.zip",
+            "source": "makehuman"
+          },
+          "path": "visemes02.zip",
+          "sha256": "a69ab6fb95ddd5f56f70acc7e859f5f9c6ae613c527d577ea1571eff2183d29e",
+          "size": 130733
+        },
+        {
+          "origin": {
+            "file": "blender/MPFB/talkinghead.mpfbskel",
+            "repo": "met4citizen/TalkingHead",
+            "revision": "7dfb8c08d76ade04d399c9f93347d606cfa426f1",
+            "source": "github"
+          },
+          "path": "talkinghead.mpfbskel",
+          "sha256": "a3965c8298137dbc07cadcd0863974fc2e523a62245cf4719b5f266d9cbad058",
+          "size": 80119
+        },
+        {
+          "origin": {
+            "file": "blender/MPFB/talkinghead.mhw",
+            "repo": "met4citizen/TalkingHead",
+            "revision": "7dfb8c08d76ade04d399c9f93347d606cfa426f1",
+            "source": "github"
+          },
+          "path": "talkinghead.mhw",
+          "sha256": "8d0175a31e2255a322efbcd051a2a0c738a552168feaa28a3975d6be22c8af0e",
+          "size": 2922565
+        }
+      ],
+      "license": "cc0-1.0"
+    },
+    "formats": {
+      "can_convert_to": [],
+      "format": "zip"
+    },
+    "identity": {
+      "author": null,
+      "description_short": "3D characters from settings (body, face, clothes, rig)",
+      "license": "cc0-1.0",
+      "model_type": "vision",
+      "platform_ref": "github:makehumancommunity/mpfb2",
+      "source": "makehuman"
+    },
+    "prompts": {
+      "contract": null
+    },
+    "provenance": {
+      "backend_ref": null,
+      "confidence": null,
+      "is_proposed": false,
+      "proposal_kind": null,
+      "update_complexity": null
+    },
+    "resources": {
+      "disk_gb": 0.2646157592535019,
+      "ram_gb": 0.0,
+      "vram_gb": 0.0
+    }
+  },
+  "description": "Parametric 3D characters (MakeHuman community elements, CC0; TalkingHead skeleton, MIT): body, expressive face with visemes and ARKit shapes, clothes and rig, assembled from settings — not a learned model, no GPU. Always an adult, always dressed. Output: a GLB the avatar engine can animate.",
+  "key": "makehuman:makehuman",
+  "manifest_kind": "model",
+  "name": "MakeHuman",
+  "projects": [],
+  "requires": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "AIModel:makehuman:makehuman",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

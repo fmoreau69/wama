@@ -61,6 +61,11 @@ AI_MODELS_DIR.mkdir(parents=True, exist_ok=True)
 # cette racine — plus jamais en resolvant un paquet Python pour trouver un dossier (2026-09-07).
 BACKEND_VENDOR_DIR = BASE_DIR / "wama" / "common" / "backends" / "vendor"
 
+# PROGRAMMES externes que WAMA s'installe a lui, d'une archive officielle (Blender, 2026-12-26 ; forme
+# `archive` d'`install.vendor`). Hors de `wama/` : ce n'est pas du code a lire, et ses milliers de
+# fichiers doublaient la duree de tout parcours du code (13 s de plus sur /mnt/d, mesure).
+PROGRAMS_DIR = BASE_DIR / "tools" / "programs"
+
 # New centralized model paths (organized by domain, then by model family)
 # Structure: models/<domain>/<model_family>/
 MODEL_PATHS = {
@@ -84,6 +89,9 @@ MODEL_PATHS = {
         # `files` (2026-10-18, `TRIPOSR_FILES`). Retenu vs TRELLIS / Hunyuan3D-2 / SF3D parce que
         # SEUL sans extension CUDA à compiler (marching cubes rabattu sur PyMCubes, wheel pip).
         'triposr': AI_MODELS_DIR / "models" / "vision" / "triposr",
+        # MakeHuman (2026-12-26) : peaux, vêtements, coiffures et formes du visage des personnages 3D,
+        # en archives DÉCLARÉES (`mpfb_backend.MAKEHUMAN_FILES`), installées par le pilote `files`.
+        'makehuman': AI_MODELS_DIR / "models" / "vision" / "makehuman",
         # DeepFace (face_analyzer) — poids `.h5` téléchargés depuis les GitHub Releases de
         # `serengil/deepface_models` (la lib n'expose AUCUN chemin HuggingFace, vérifié le
         # 2026-09-05). La lib ajoute elle-même `.deepface/weights` sous ce dossier : c'est sa

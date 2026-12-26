@@ -2270,7 +2270,7 @@ def library_catalog(request):
     qu'ailleurs)."""
     from wama.accounts.permissions import is_admin_tier
     from wama.common.app_registry import world_label
-    from wama.common.manifests.builtin.library import LIBRARY_ROLES
+    from wama.common.manifests.builtin.library import LIBRARY_ROLES, vendor_ref
     from wama.common.models import Library
     from wama.common.services.library_index import _normalise, installed_distributions
     from wama.common.utils.service_supervision import declared_environments
@@ -2332,8 +2332,7 @@ def library_catalog(request):
             'route': 'vendor' if vendor else 'pip', 'role': role, 'world': world,
             'pip_spec': lib.pip_spec, 'requires_python': lib.requires_python,
             'license': lib.license, 'author': lib.author, 'repository': lib.repository,
-            'vendor': (f"{vendor.get('repo', '')}@{str(vendor.get('commit', ''))[:12]}"
-                       if vendor else ''),
+            'vendor': vendor_ref(vendor, digits=12) if vendor else '',
             'dependencies': list(lib.dependencies or []),
             'constraints_pip': list((lib.constraints or {}).get('pip') or []),
             'no_deps': bool((lib.constraints or {}).get('no_deps')),
