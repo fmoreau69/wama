@@ -46,6 +46,7 @@
  * API :
  *   WamaPanels.toggle('left' | 'right')
  *   WamaPanels.setCollapsed(side, bool)
+ *   WamaPanels.reveal(side)         — l'ouvrir ET le mettre devant l'onglet qui le couvre
  *   WamaPanels.isCollapsed(side)
  *   WamaPanels.setAll(bool)         — les deux volets d'un geste (en étroit : n'en rouvre qu'un)
  *   WamaPanels.allOpen()            — « déployés » : aucun volet présent n'est replié
@@ -315,6 +316,8 @@
   /** Le volet `side` au premier plan de ses onglets (`follow`) : couvert par l'un d'eux, il est ouvert
    *  sans qu'on le voie. */
   function show(side) { if (keeper && keeper.show) keeper.show(side); }
+  /** MONTRER le volet `side` : ouvert, et devant l'onglet qui le couvrait — ce que demande qui y mène l'œil. */
+  function reveal(side) { setCollapsed(side, false); show(side); }
 
   function toggle(side) { setCollapsed(side, !isCollapsed(side)); }
 
@@ -426,7 +429,7 @@
     show(side);
   }, true);
 
-  global.WamaPanels = { toggle: toggle, setCollapsed: setCollapsed, isCollapsed: isCollapsed, isNarrow: isNarrow,
+  global.WamaPanels = { toggle: toggle, setCollapsed: setCollapsed, reveal: reveal, isCollapsed: isCollapsed, isNarrow: isNarrow,
                         setAll: setAll, allOpen: allOpen, place: place, sendAway: sendAway, tabOf: tabOf, edgeOf: edgeOf, follow: follow, refresh: refresh,
                         panelOf: function (side) { return SIDES[side] ? document.getElementById(SIDES[side].panel) : null; } };
 })(window);

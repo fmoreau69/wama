@@ -150,13 +150,11 @@
       return persist({ avatar_collapsed: state.collapsed });
     },
     refresh: function () { if (mount()) render(); },
-    // Rendre la section VISIBLE : le volet droit rouvert (`WamaPanels`), la section affichée,
+    // Rendre la section VISIBLE : le volet droit rouvert et devant (`WamaPanels`), la section affichée,
     // l'accordéon déplié — chacun par le geste qu'il remplace, donc mémorisé comme lui.
     reveal: function () {
       if (!mount()) return Promise.resolve();
-      if (global.WamaPanels && global.WamaPanels.isCollapsed('right')) {
-        global.WamaPanels.setCollapsed('right', false);
-      }
+      if (global.WamaPanels) global.WamaPanels.reveal('right');
       var done = [];
       if (!state.enabled) done.push(api.setEnabled(true));
       if (state.collapsed) done.push(api.toggleCollapsed());

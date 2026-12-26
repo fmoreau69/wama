@@ -1320,7 +1320,7 @@
                                 max: (isColumn(place.grid) ? 1 : COLUMNS) - place.x }
                             : { field: 'h', unit: CELL_HEIGHT, max: MAX_ROWS };
             },
-            wide: function () { return onFullGrid(); },
+            wide: function () { return onFullGrid(); }, sidesWide: sidesWide,
             rowWidthOf: function (id) { return frames[id].def.rowWidth; },
             labelOf: labelOf, shownOf: shownOf,
             openWindow: openWindowGesture, sideAway: sideWindows.has,
@@ -2114,6 +2114,13 @@
         function onFullGrid() {
             return grid ? grid.getColumn() === COLUMNS : global.innerWidth >= NARROW;
         }
+        /** Les VOLETS se rangent en ce moment : la grille est entière, et la fenêtre plus large que leur contexte
+         *  étroit (992 px, `WamaPanelsContext`), où chacun est à son bord — la seule réponse à cette question
+         *  (2026-12-26 : entre 768 et 992 px, un volet se croyait couvert par l'autre, et s'ouvrait vide). */
+        function sidesWide() {
+            var context = global.WamaPanelsContext;
+            return onFullGrid() && !(context && context.narrow());
+        }
 
         // Le montage des briques ajoute leurs éléments aux zones (`added`) : ce n'est pas un geste.
         var resetting = false, building = false;
@@ -2161,7 +2168,9 @@
             });
             zones.forEach(function (g) { g.batchUpdate(false); });
             resetting = false;
-            layout.docked = Layout.homeDocks(layout, slots);     // la palette, sortie de son volet, y revient
+            // La palette, où qu'on l'ait menée, revient à sa place de départ — emportée dans l'autre volet comprise.
+            slots.forEach(function (s) { if (s.dock) layout.docked = Docks.without(layout.docked, s.id); });
+            layout.docked = Layout.homeDocks(layout, slots);
             syncLayoutTools();
             syncShown();
             refitAll();                          // comme à l'ouverture : contenus suivis, replis déclarés
@@ -2452,8 +2461,7 @@
          *  volet se rangent côte à côte quand il devient une bande, l'une sous l'autre quand il
          *  redevient une colonne. Rien en étroit, où chaque volet est à son bord. */
         function pinSide(id, edge, beside, before) {
-            var context = global.WamaPanelsContext;
-            if (!onFullGrid() || (context && context.narrow()) || (edge && !pins.allowed(edge))) return false;
+            if (!sidesWide() || (edge && !pins.allowed(edge))) return false;
             if (sideWindows.has(id) || !Layout.pinSidePanel(layout, id, edge, beside, before)) return false;
             turnPanels();
             showSidePanels();
@@ -2601,7 +2609,7 @@
          *  une colonne) —, puis de retour. Vrai s'il est parti (le navigateur peut bloquer), revenu. */
         function openWindowGesture(id) {
             if (Layout.SIDE_PANELS[id]) {
-                if (!pins.covers[id] || sideWindows.has(id) || !onFullGrid() || global.WamaPanels.isNarrow() || !may('openWindow')) return false;
+                if (!pins.covers[id] || sideWindows.has(id) || !sidesWide() || !may('openWindow')) return false;
                 sideWindows.open(id);
                 return sideWindows.has(id);
             }

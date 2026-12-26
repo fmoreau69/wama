@@ -1205,7 +1205,7 @@ GESTURE_NEEDS = {
     'pin': "la brique doit pouvoir se déplacer ; la rendre à la page demande qu'elle soit épinglée, et un "
            "volet va là où il n'est pas déjà : un bord, contre l'autre volet, en onglet de lui",
     'resize': "la taille doit changer ; une brique qui suit son contenu ne se règle qu'en largeur, et un "
-              "volet aussi (en pixels)",
+              "volet aussi (en pixels) — en onglet, il a la taille de celui qui le porte",
     'collapse': "la brique doit être sur la page, et dépliée",
     'expand': "la brique doit être sur la page, et repliée",
 }

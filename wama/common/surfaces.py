@@ -273,8 +273,9 @@ LAYOUT_HELP = ("Glissez un panneau par son titre pour le déplacer — sur le ti
                "contenu. Le triangle d’un titre replie la brique à ce titre, puis la rouvre à sa hauteur. L’épingle de son titre fait de même par un menu, même "
                "figée, ou l’ouvre dans une autre fenêtre. Sans souris, le bouton « Placer au clavier » "
                "d’un titre prend ce que ce titre porte et le mène d’une place à l’autre, les mêmes. "
-               "Un volet entier se place de la même façon, tiré par son titre ou par son épingle : à un autre "
-               "bord de la page, contre l’autre volet, en onglet de lui ou dans une autre fenêtre ; tirez "
+               "Un volet entier se place de la même façon, tiré par son titre ou, au clavier aussi, par le "
+               "menu de son épingle : à un autre bord de la page, contre l’autre volet (avant ou après "
+               "lui), en onglet de lui ou dans une autre fenêtre ; tirez "
                "sa frontière pour régler sa taille.")
 #: Ce que la page en dit À L'OUVERTURE du cadenas (2026-12-25, accord de Fabien : le texte entier couvrait la
 #: page) : de quoi commencer ; chaque cible se nomme d'elle-même pendant le glisser, et tout est dans l'aide.

@@ -279,6 +279,14 @@
     margin-top: 4px;
     padding-top: 2px;
 }
+/* En BRIQUES (2026-12-26), le trait est celui de la brique, au-dessus de TOUT ce qu'elle porte : sur le titre de
+   la section, il passait sous « Connecter un dossier… », et celui qui fermait la zone de dépôt s'était perdu. */
+.wama-brick-body .wama-binders,
+.wama-brick-body [data-fm-section] li[id^="section_"]:not(#section_user) { border-top: 0; margin-top: 0; }
+.wama-brick-body [data-fm-section="section_user"] { border-top: 1px solid var(--wama-border); margin-top: 4px; padding-top: 2px; }
+#filemanager-sidebar .wama-surface-panel.is-frozen > .grid-stack-item:not([gs-y="0"]) > .grid-stack-item-content {
+    border-top-color: var(--wama-border); border-radius: 0;
+}
 
 /* === LEFT SIDEBAR (FILE EXPLORER) - ALWAYS VISIBLE === */
 #filemanager-sidebar {

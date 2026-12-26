@@ -159,6 +159,14 @@
     }
 
     function initSection(treeContainer, section, stateKey) {
+        /** Ce que le serveur ouvre d'office vaut pour la PREMIÈRE visite. Ensuite, l'état gardé fait foi : jsTree
+         *  rouvre ce qui était ouvert mais ne referme rien, un dossier replié revenait donc ouvert
+         *  (« Temporaires », 2026-12-26). */
+        function asKept(node) {
+            if (!$.vakata.storage.get(stateKey)) return node;
+            const children = Array.isArray(node.children) ? node.children.map(asKept) : node.children;
+            return Object.assign({}, node, { state: Object.assign({}, node.state, { opened: false }), children });
+        }
         $(treeContainer).jstree({
             'core': {
                 'themes': {
@@ -175,7 +183,7 @@
                     // Root (#): load the skeleton tree (folder structure, no files).
                     // Any other node: lazy-load its children (files + subfolders) on expand.
                     if (node.id === '#') {
-                        loadSkeleton().done(data => cb(data.filter(root => root.id === section)))
+                        loadSkeleton().done(data => cb(data.filter(root => root.id === section).map(asKept)))
                                       .fail(() => cb([]));
                         return;
                     }

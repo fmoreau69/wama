@@ -692,7 +692,7 @@
         /** Le volet que porte EN CE MOMENT celui dont `id` est un onglet : sur cette page, en large, aucun des
          *  deux dans une autre fenêtre ; '' sinon — `id` se tient seul. */
         function carrierOf(id) {
-            var at = covers[id] && host.wide() ? sideHost(layout, id) : '';
+            var at = covers[id] && host.sidesWide() ? sideHost(layout, id) : '';
             return at && covers[at] && !awaySide(id) && !awaySide(at) ? at : '';
         }
         /** Les onglets du volet `id`, dans l'ordre : ses panneaux, ceux qui ont quelque chose à montrer, et
@@ -986,7 +986,7 @@
                     },
                 };
             });
-            // En ONGLET d'un volet (2026-12-25), à côté de ce qu'il montre.
+            // En ONGLET d'un volet (2026-12-25), le dernier de sa barre.
             Object.keys(covers).filter(function (id) { return !carrierOf(id) && !awaySide(id); }).forEach(function (id) {
                 entries.push({ icone: 'fas ' + (current === id ? 'fa-check' : 'fa-folder'), libelle: EDGE_SAID[id],
                                desactive: current === id || narrow, agir: function () { dock(key, id); } });
@@ -1661,7 +1661,7 @@
         }
         /** Le glisser du volet `id`, nommé `label`, que son appelant mène — au même contrat que `dragIn`. */
         function dragSide(id, label) {
-            if (!may(layout, 'pin') || !host.wide() || !host.pinSide || awaySide(id)) return null;
+            if (!may(layout, 'pin') || !host.sidesWide() || !host.pinSide || awaySide(id)) return null;
             dropping = { key: id, target: null, label: label, led: true, pins: true };
             frame.classList.add('is-dropping');
             return {
@@ -1682,19 +1682,21 @@
          *  bords, en onglet de l'autre volet, une autre fenêtre, à côté de l'autre ; le sien coché. */
         function sideMenu(id, btn) {
             var tabbed = carrierOf(id), at = tabbed || sidePanelEdge(layout, id), other = tabbed || sideBeside(id);
-            var entry = function (edge, icon, label, beside) {
-                var off = !sideMoves(id, edge, beside);
+            var entry = function (edge, icon, label, beside, before) {
+                var off = !sideMoves(id, edge, beside, before);
                 return { icone: 'fas ' + (!beside && edge === at ? 'fa-check' : icon), libelle: label, desactive: off,
-                         agir: function () { host.pinSide(id, edge, beside); } };
+                         agir: function () { host.pinSide(id, edge, beside, before); } };
             };
             var entries = choices.filter(function (c) { return !!c[0]; }).map(function (c) { return entry(c[0], c[1], c[2]); });
             if (other) entries.push(entry(other, 'fa-folder', EDGE_SAID[other]));
             entries.push({ icone: 'fas fa-up-right-from-square', libelle: 'Dans une autre fenêtre',
                            agir: function () { host.openWindow(id); } });
             if (other) {
-                var beside = entry(sidePanelEdge(layout, other), 'fa-table-columns', 'À côté de « ' + nameOf(other) + ' »', other);
-                beside.desactive = !!innerSidePanel(layout);
-                entries.push(beside);
+                // Au même bord déjà, l'entrée les INVERSE : la souris le fait par la moitié visée, le clavier par ici.
+                var edge = sidePanelEdge(layout, other), inner = innerSidePanel(layout);
+                var first = !!inner && (inner === id) === (edge === 'right' || edge === 'bottom');
+                entries.push(entry(edge, 'fa-table-columns', (!inner ? 'À côté de « ' : first ? 'Après « ' : 'Avant « ')
+                    + nameOf(other) + ' »', other, !!inner && !first));
             }
             menuAt(btn, entries, 'Garder ce volet à l’écran');
         }

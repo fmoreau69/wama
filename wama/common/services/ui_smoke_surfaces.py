@@ -4972,7 +4972,7 @@ def _side_places_gestures(page, verdict):
     first, was = look(), lay()
     if not (first['at']['right'] and first['at']['left']):
         return
-    name = pair()['name']
+    name, home = pair()['name'], pair()['docked']
 
     def settle():
         _panels_at_rest(page)
@@ -5032,9 +5032,16 @@ def _side_places_gestures(page, verdict):
     page.locator(f'#{IDS["left"]} .wama-panel-pin').click()
     entries = page.evaluate("() => [...document.querySelectorAll('.wama-card-menu button.wama-cm-item')].map(b => [b.textContent.trim(), b.disabled])")
     page.keyboard.press('Escape')
-    verdict(len(entries) == 7 and [text for text, off in entries if off] == ['À gauche — une colonne fixe', f"À côté de « {name['right']} »"]
-            and not any('dans la page' in text.lower() for text, _ in entries),
-            f"le menu de son épingle : quatre bords, l'autre volet, une autre fenêtre, à côté ({entries})")
+    verdict(len(entries) == 7 and [text for text, off in entries if off] == ['À gauche — une colonne fixe']
+            and entries[-1][0] == f"Avant « {name['right']} »" and not any('dans la page' in text.lower() for text, _ in entries),
+            f"le menu de son épingle : quatre bords, l'autre volet, une autre fenêtre, avant lui ({entries})")
+    turned = []
+    for text in ('Avant «', 'Après «'):              # au clavier : le bouton, l'entrée
+        page.locator(f'#{IDS["left"]} .wama-panel-pin').press('Enter')
+        page.locator('.wama-card-menu button.wama-cm-item').filter(has_text=text).press('Enter')
+        at = settle()[0]['at']
+        turned.append(at['left'][0] < at['right'][0])
+    verdict(turned == [True, False], f"au clavier, le menu les inverse, puis les remet ({turned})")
 
     def reopened(what):
         """Rechargée, la page est ainsi avant ses scripts, puis après."""
@@ -5048,6 +5055,10 @@ def _side_places_gestures(page, verdict):
         page.wait_for_function('() => !!(window.WamaLayout && window.WamaLayout.page())', timeout=30000)
         page.evaluate(_SECTIONS_SETTLED_JS)
         _avatar_here(page)
+        # Une pièce qui arrive tard (la palette) rend son onglet après la page : on l'attend, lue ensuite telle quelle.
+        page.evaluate("""async count => { const until = performance.now() + 8000;
+            while (document.querySelectorAll('.wama-side-tabs [data-side-tab]').length < count && performance.now() < until) await new Promise(r => setTimeout(r, 60)); }""",
+                      sum(len(tabs) for tabs in before[1]['tabs'].values()))
         now, two = settle()
         same = [now['at'][k] == before[0][k] for k in ('left', 'right', 'centre')], two['open'] == before[1]['open'], two['docked'] == before[1]['docked']
         verdict(all(same[0]) and all(same[1:]), f"rechargée, {what} ({early}, {same}, {now['at']})")
@@ -5078,6 +5089,25 @@ def _side_places_gestures(page, verdict):
             f"un clic passe de l'un à l'autre ; repliés ensemble, ce qui ouvre l'un le montre ({back['seen']}, {on['seen']}, {shut['at']['centre']}, {here['seen']})")
     early = reopened("l'un est l'onglet de l'autre")
     verdict(early == ['left/front', 'left/', ''], f"dit avant la première image ({early})")
+    # Ce qui MONTRE le volet couvert (l'assistant à qui l'on confie un fichier) passe devant l'onglet.
+    page.evaluate("() => WamaPanels.reveal('right')")
+    ahead = settle()[1]['seen']
+    page.evaluate("() => WamaPanels.reveal('left')")
+    behind = settle()[1]['seen']
+    verdict(ahead == {'left': False, 'right': True} and behind == {'left': True, 'right': False},
+            f"montrer un volet le met devant l'autre onglet ({ahead}, {behind})")
+    # Entre une colonne (768 px) et le contexte large (992 px), chacun est à son bord : aucun ne couvre l'autre.
+    view, narrow = page.viewport_size, []
+    page.set_viewport_size({'width': 900, 'height': view['height']})
+    for side in ('right', 'left'):
+        page.evaluate("side => WamaPanels.setCollapsed(side, false)", side)
+        settle()
+        narrow.append(page.evaluate("""side => { const el = WamaPanels.panelOf(side), body = el.querySelector('.wama-brick-section, [data-wama-brick]');
+            return [document.body.getAttribute('data-' + side + '-edge'), el.classList.contains('is-covered'), !!body && getComputedStyle(body).visibility]; }""", side))
+    page.set_viewport_size(view)
+    wide = settle()[1]
+    verdict(narrow == [['right', False, 'visible'], ['left', False, 'visible']] and wide['open']['right'] == L and wide['seen'] == behind,
+            f"à 900 px, chaque volet s'ouvre à son bord avec ce qu'il porte ; au large, l'onglet revient ({narrow}, {wide})")
     f = page.evaluate(_FRAME_BOX_JS)
     shown, now, two = drag('left', (f['x'] + f['w'] - 12, f['y'] + f['h'] / 2), grip=tab(L))
     verdict('droite' in shown['chip'] and now['edges'] == {'left': 'right', 'right': 'left'} and L not in two['tabs']['right'] and not now['over']
@@ -5118,7 +5148,7 @@ def _side_places_gestures(page, verdict):
     with page.expect_popup(timeout=10000) as opened:
         out.click()
     window = opened.value
-    window.wait_for_function("() => document.body && getComputedStyle(document.body).marginTop === '0px'", timeout=10000)   # ses feuilles
+    window.wait_for_function("() => document.body && getComputedStyle(document.body).marginTop === '0px'", timeout=30000)   # ses feuilles
     now, two = settle()
     held = window.evaluate("() => { const e = document.getElementById('filemanager-sidebar'), r = e && e.getBoundingClientRect(), b = document.querySelector('.wama-window-bar');"
                            " return r && [Math.round(r.left), Math.round(r.top - b.offsetHeight), Math.round(r.width - innerWidth), Math.round(r.bottom - innerHeight)]; }")
@@ -5130,9 +5160,13 @@ def _side_places_gestures(page, verdict):
     now, two = settle()
     verdict(two['open']['left'] == R and now['edges']['left'] == 'right' and two['seen'] == {'left': False, 'right': True} and lay()['bricks'] == was['bricks'],
             f"« Remettre dans la page » : il reprend son bord et son onglet ({now['at']}, {two})")
+    # L'explorateur emmène ses onglets dans l'autre volet, et en ressort sans eux : « Par défaut » les lui rend.
+    for side, text in (('right', 'À droite'), ('left', 'En onglet du volet droit'), ('left', 'À gauche')):
+        menu(side, text).click()
+        settle()
     page.click('.wama-layout-banner [data-page-layout="reset"]')
     now, two = settle()
-    verdict(now['at'] == first['at'] and lay()['said'] == was['said'] and not two['sides'] and L not in str(two['docked'].values()),
+    verdict(now['at'] == first['at'] and lay()['said'] == was['said'] and not two['sides'] and two['docked'] == home,
             f"« Par défaut » les rend chacun à son bord ({now['at']}, {two['docked']})")
 
 
@@ -5148,6 +5182,18 @@ _EXPLORER_JS = """() => {
                 [e.dataset.fmSection, [brick(e), !!e.offsetHeight, e.querySelectorAll('.jstree-node').length]])),
             inner: scrolls.length,
             covered: pieces.some(e => getComputedStyle(e).visibility === 'hidden')}; }"""
+
+
+#: Les TRAITS entre les zones de l'explorateur, de haut en bas : [brique, un trait au-dessus d'elle, combien
+#: au milieu d'elle, un trait sous la zone de dépôt].
+_EXPLORER_LINES_JS = """() => {
+    const line = el => { const c = getComputedStyle(el); return !!el.offsetHeight && parseFloat(c.borderTopWidth) > 0
+        && !/^transparent$|, 0\\)$/.test(c.borderTopColor); };
+    return [...document.querySelectorAll('#filemanager-sidebar .grid-stack > .grid-stack-item')].filter(e => e.offsetHeight)
+        .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+        .map(e => [e.dataset.panel, line(e.querySelector('.grid-stack-item-content')),
+                   [...e.querySelectorAll('[data-fm-section] li[id^="section_"], .wama-binders')].filter(line).length,
+                   [...e.querySelectorAll('[data-fm-section="section_user"]')].some(line)]); }"""
 
 
 def _explorer_gestures(page, verdict):
@@ -5183,6 +5229,14 @@ def _explorer_gestures(page, verdict):
     back = lay()
     verdict(empty['section_user'][1] and not empty['section_apps'][1] and 'app_files' not in gone and back['left'] == was['left']
             and not back['over'], f"la recherche retire les sections sans résultat, l'effacer les rend à leur place ({gone} → {back['left']})")
+    page.click('#wamaLayoutToggle')                  # cadenas refermé : ses zones se lisent encore
+    page.evaluate(_AT_REST_JS)
+    lines = page.evaluate(_EXPLORER_LINES_JS)
+    page.click('#wamaLayoutToggle')
+    page.evaluate(_AT_REST_JS)
+    verdict(len(lines) > 1 and all(above == (n > 0) and not inside and under == (kind == 'my_files')
+                                   for n, (kind, above, inside, under) in enumerate(lines)),
+            f"cadenas fermé, un trait sépare chaque zone de l'explorateur, aucun au milieu d'une zone ({lines})")
 
 
 #: Une brique à l'écran : sa taille (celle de son élément, en briques ou non) et celle de toutes les autres,

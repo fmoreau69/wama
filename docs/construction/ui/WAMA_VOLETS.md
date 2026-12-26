@@ -4342,6 +4342,78 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       complétées) ; reste la lecture d'état des cards.)* Ce qui reste est le RENDU d'une longue file,
       toutes cards d'un coup (88 au composer) : les charger au
       fur et à mesure est proposé à Fabien, pas construit.
+- ✅ **VOLETS ET BRIQUES, RELUS À NEUF** (2026-12-26, demande de Fabien : « que tout soit cohérent, parfaitement aligné ») —
+  neuf écarts rendus par un relecteur neuf, chacun confronté au code (un infirmé : le seuil de 768 px n'a qu'une
+  source, `WamaBrickLayout.narrow`). **Corrigés au commun** :
+    - **entre 768 et 992 px, un volet s'ouvrait vide.** Deux seuils répondaient à la même question : la grille passe sur
+      une colonne à 768 px, les volets passent en étroit à 992. Un volet en onglet se croyait couvert alors que chacun
+      était revenu à son bord. UNE réponse pour les volets : `sidesWide` (`wama-brick-layout.js`) ;
+    - **« Par défaut » laissait la palette dans le mauvais volet** quand l'explorateur, parti en onglet, l'y avait
+      emmenée : tout emplacement qui déclare sa place de départ (`PanelSlot.dock`) y revient ;
+    - **ce qui montre un volet le met devant l'onglet qui le couvre** : `WamaPanels.reveal`, que l'avatar de l'assistant
+      appelle au lieu de refaire la moitié du geste ;
+    - **le menu de l'épingle d'un volet offre « Avant » ou « Après » l'autre** : deux volets du même bord s'inversent au
+      clavier, pas seulement à la souris ; l'aide de la page le dit ;
+    - le refus de retailler un volet en onglet dit pourquoi à l'assistant ; un commentaire disait autre chose que le code.
+    **L'explorateur** (relevés de Fabien) :
+    - **un dossier replié le reste au rechargement.** Le serveur ouvre « Temporaires », et jsTree rouvre ce qui l'était
+      mais ne replie jamais rien : l'état gardé par le navigateur passe devant (`asKept`, `filemanager.js`), l'ouverture
+      du serveur ne vaut plus qu'à la première visite ;
+    - **les traits entre les zones sont revenus.** Cadenas fermé sur une page déjà disposée, les cadres de briques sont
+      transparents (voulu : `is-frozen`) et deux traits étaient partis avec leur ancien conteneur : on ne voyait plus où
+      finit une zone. Chaque brique porte le sien (`filemanager.css`).
+    Gardes, au navigateur : `_side_places_gestures` (`<page>.layout`, describer 81/81), `_explorer_gestures`,
+    `_folded_folder_verdict` (`check_tree_send_to_menus`) ; six contre-épreuves rouges, chacune sur son geste.
+    ⏳ **Relevé, non corrigé** :
+      - l'assistant ne replie pas UN volet : `fold_side_panels` agit sur les deux (`arrange_brick` n'admet pour un volet
+        que `resize`, `pin`, `showTab`, `superpose`) ;
+      - `arrangement` (`volet.py`) nomme les deux volets même sur une page qui n'en rend qu'un ; aucune page touchée
+        connue ;
+      - six commits d'avant l'alignement des volets (`6b172f539`, `c45429fba`, `2b7bc07cf`, `935ebb3e0`, `cf3d5690e`,
+        `3527f4603`) n'ont été relus à neuf qu'en partie.
+    ⏳ **À trancher par Fabien** : un cadre LÉGER autour des briques, cadenas fermé, sur toute page — aujourd'hui rien
+    ne le dessine.
+- 🧭 **CARTOGRAPHIE : CE QUI N'EST PAS ENCORE EN BRIQUES** (2026-12-26, demande de Fabien ; chaque page ouverte au
+  navigateur, cadenas ouvert, ses briques comptées) — **le point d'entrée d'une session neuve sur le portage** :
+
+  | famille | pages | volets | centre | ce qui manque |
+  |---|---|---|---|---|
+  | **files d'app** | les 10 apps, chaque domaine | ✅ | ✅ 4 briques par domaine (`CENTRE_BRICKS`) | rien ; Console, À propos et Aide sont des onglets de page, hors briques |
+  | **pages d'édition** | 8 surfaces (anonymizer ×2, composer, describer, reader ×2, transcriber, face_analyzer en lecture) | ✅ | ✅ | rien |
+  | **catalogues** | 22 : discussions, classeurs, jeux de données, licences, backends, sources (+ MCP), registres, skills, thèmes, prononciations, langues, entrées, formats, partages, documentation, agencements, briques UI, opérations, librairies, fonctions, pipelines, connexions | ✅ | ❌ | TROIS pièces déjà communes à marquer : l'en-tête (`_catalog_header.html`), le filtre (`_filter_bar.html`), la grille (`wama-cat-grid`) |
+  | **catalogues à leur façon** | model manager, applications, médiathèque, Mon RAG (sa card de dépôt seule est une brique), souvenirs, journal | ✅ (médiathèque : le gauche seul) | ❌ | mêmes rôles, pièces écrites par la page : les ramener d'abord aux communes |
+  | **pages uniques** | accueil (la discussion), calendrier, notifications, profil, préférences, comptes, droits, limites, lecture d'un document, scènes 3D | ✅ | ❌ | une brique propre chacune, ou rien : le cadre seul peut suffire |
+  | **Studio** | le canevas | ✅ | ❌ | `studio_canvas` est au registre pour ses touches, pas rangeable ; la bande des process reste à dessiner (« Studio », non décidé) |
+  | **Lab — face_analyzer** | accueil, direct, vidéo | gauche seul (`VOLET_AUCUN`) | ❌ | deux pages écrites à la main ; sa surface d'analyse existe et n'est pas encore sa page |
+  | **Lab — cam_analyzer** | une | ❌ fermé (`arrangeable=False`) | ❌ | la grille des caméras, le lecteur, la vue de dessus, les tuiles ; panneau « Affichage » déjà commun |
+  | **monde Data** | aucune page | — | — | naît en briques (la page du Data Analyzer, `WAMA_DATA_WORLD`) |
+  | hors sujet | présentations, rapports, architecture, fiches | — | — | pages autonomes, sans le cadre de WAMA |
+
+  Les jumelles du bac à sable n'ont pas été ouvertes (le compte de test n'y a pas droit) : elles montent les mêmes
+  gabarits communs que leur app, et `surfaces_gen` écrit leurs surfaces. Les fenêtres modales (une quinzaine
+  écrites en gabarit) ne sont pas dans ce relevé : rien n'est décidé pour elles.
+
+  **Ce qui bloque, et qui se règle AVANT de marquer une seule pièce :**
+    1. **la clé d'une page.** `page_key` rend l'espace de noms de la route : toutes les pages `/common/…` partagent UNE
+       disposition (`common`), celles de `accounts` aussi. Sans gêne tant que seuls les volets s'y rangent ; dès que le
+       centre y entre, ranger les licences rangerait les skills. Il faut une clé par page, la disposition gardée
+       aujourd'hui sous `common` restant lue tant que la page n'a pas la sienne ;
+    2. **le centre est le même pour toute page.** `centre_slots` rend toujours les quatre briques d'une file. Une page doit
+       dire SA forme (file, catalogue) dans une déclaration, jamais dans son gabarit ;
+    3. **la nature de hauteur** de la grille d'un catalogue : elle suit son contenu et la page défile, comme la file.
+
+  **Ordre proposé** : ① les trois points ci-dessus, sans effet visible ; ② les trois pièces des catalogues au registre des
+  briques, marquées dans leur pièce commune — les 22 pages d'un coup, un seul scénario ; ③ les six catalogues à leur
+  façon ; ④ les pages uniques, une par une, à l'usage ; ⑤ le Lab, session à part (Fabien), le face_analyzer d'abord ;
+  ⑥ le Studio.
+
+  **La méthode qui a tenu** : une brique se marque dans la PIÈCE COMMUNE (`data-wama-brick`), jamais page par page ; elle
+  s'inscrit au registre (`surfaces.register_brick`) avec sa nature de hauteur ; les gestes ne s'écrivent pas, ils
+  viennent de la disposition commune ; le scénario `<page>.layout` découvre la page de lui-même (`check_page_layout`).
+  **Les pièges** : copier un script dans `staticfiles/` le sert aussitôt, un gabarit seulement après la relance — un
+  script neuf doit tolérer un gabarit d'avant ; une page rangée sort ses pièces de leur ancien conteneur, et tout ce qui
+  se lit PAR ce conteneur casse (un trait, un domaine, un `closest`) : chercher la marque de brique ; deux scénarios sur la même page
+  et le même compte se gênent ; une surcharge de la machine se lit comme un échec.
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22
 
