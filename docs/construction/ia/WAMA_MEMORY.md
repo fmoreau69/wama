@@ -298,7 +298,9 @@ il rattrape les identifiants exacts (`model_key`, nom de fichier, code projet) q
 > souverain). ⏸ Exception consignée, à rouvrir si on revient sur ce choix : l'outil de diagnostic
 > `dev_db_query` lit encore toute la table des souvenirs pour un administrateur (Fabien, 01/12 :
 > « on laisse l'accès à l'admin pour le moment ») — `WAMA_HARNESS §9`, décisions du 01/12 au soir.
-> ⏳ un compteur hors de la page (badge du menu), et la mesure de ce qui est validé ou rejeté.
+> 🔄 *(relevé du 2026-12-26 : le nombre à valider se lit en supervision depuis le 02/12 (`a4b386c78`),
+> avec une notification groupée ; restent le badge du menu et la mesure validé / rejeté.)* un compteur
+> hors de la page (badge du menu), et la mesure de ce qui est validé ou rejeté.
 >
 > ✅ **Décidé et appliqué le 2026-12-02 (revérification des voies de validation, `ROADMAP §29`
 > 6c) — la file PRÉVIENT, et la portée passe par le partage commun.**
@@ -923,6 +925,8 @@ issue, **voie**). Elle ne nomme personne (décision ② ci-dessus), elle dit la 
 > ⏳ **Ce qui RESTE de §9ter** : les ~10 `get_<app>_status` ne sont pas encore retirés. Ils
 > coexistent volontairement — les retirer est un geste de DÉPRÉCIATION (l'assistant et le runner
 > du studio les appellent), à faire quand les nouveaux outils auront servi.
+> ↳ *(relevé du 2026-12-26 : ces outils sont GÉNÉRÉS de `tool_api.TRIAD_SPECS` depuis le 12/10, il n'y a
+> plus de code à retirer app par app ; reste à décider s'ils doivent encore être annoncés.)*
 
 **Constat.** `wama/tool_api.py` (le compte d'outils vit dans `WAMA_LLM.md`, domicile du pivot —
 recopié ici il avait divergé) suit une **triade par app** :
@@ -1222,16 +1226,21 @@ reste à faire, avec son alignement sur le menu commun (`PROJECT_STATUS`, verdic
 > l'ancre et ses partages ; 404 pour un autre compte et « Mes partages » ; public et collaboration
 > refusés ; « Partagés avec moi » et son geste ; l'unité principale seule ; le défaut des ajouts),
 > `RagLevelTest` mis à jour, `ModalSharedFamiliesTest`.
-> ⏳ Un outil de l'assistant pour partager à une PERSONNE (la modale n'en a pas, pour les cards non
+> ✅ *(relevé du 2026-12-26 : livré le 22/12 pour une card ou un lot (`9eee97433`,
+> `share_item(person=…)`) ; le cas d'un document du RAG n'est pas vérifié.)* Un outil de l'assistant
+> pour partager à une PERSONNE (la modale n'en a pas, pour les cards non
 > plus).
 
-> ⏳ **4ᵉ SURFACE décidée le 2026-09-30 (Fabien) : le fichier de CONTEXTE d'une card ou d'une
+> 🔄 *(relevé du 2026-12-26 : livrée pour la CARD le 02/12 (`9bb1b3e97`, `a2e224582`) ; reste celui d'une
+> CONVERSATION.)* **4ᵉ SURFACE décidée le 2026-09-30 (Fabien) : le fichier de CONTEXTE d'une card ou
+> d'une
 > conversation.** Le contexte « jetable » (`WAMA_LLM.md`, « CONTEXTE JETABLE ») n'entre PAS dans
 > le RAG : il est lu pour l'appel, puis suit sa card ou sa conversation. L'utilisateur peut
 > choisir de le GARDER — « + Ajouter à mon RAG » sur le fichier, même endpoint que ①, niveau par
 > défaut du profil. Toujours un geste, jamais un ajout automatique (décision du 21/08). À
 > implémenter avec le port « Contexte », après la fin du portage de la card v4.
-> ⏳ **Précisé par Fabien le 2026-12-01** : *« ajouter des fichiers contextuels directement dans la
+> ✅ *(relevé du 2026-12-26 : livré le 02/12 (`9bb1b3e97`, `a2e224582`).)* **Précisé par Fabien le
+> 2026-12-01** : *« ajouter des fichiers contextuels directement dans la
 > card sans pour autant les ajouter à son RAG. Ça donnerait la flexibilité de pouvoir ajouter
 > localement et ponctuellement du contexte […] À voir si on permet l'ajout au RAG dans le même
 > temps »* — et, complémentaire, *« un sélecteur en modale à partir du RAG dans la card d'entrée
@@ -1472,7 +1481,9 @@ celles que la purge cède ; une proposition de partage en attente ne comptait pa
 (`sharing.persons_of` la compte) ; le texte gardé s'extrayait même pour un compte qui n'en a aucun ;
 un retrait du RAG refusé s'affichait réussi ; deux recopies (le filtre du dossier temporaire du préavis,
 l'enchaînement de la confirmation dans deux JS) ramenées à une brique.
-⏳ **Deux points, que Fabien rattache le 2026-12-25 à un mécanisme UNIVERSEL de filiation** (*« toutes
+✅ *(relevé du 2026-12-26 : tranchés, marche ① livrée ce jour (`776c8b839`, `LineageLink`) ; les marches
+suivantes vivent en `ROUTE §10.7.17`.)* **Deux points, que Fabien rattache le 2026-12-25 à un mécanisme
+UNIVERSEL de filiation** (*« toutes
 les questions que tu me poses depuis le début du chantier sont dues au fait qu'on n'a pas mis en place
 un mécanisme unique »*) — cartographie et proposition : `WAMA_APP_GENERATION_ROUTE §10.7.17` :
 (1) après une CESSION (`card_transfer.transfer_card`), le texte gardé par le DÉPOSANT n'est pas lu par
@@ -1725,6 +1736,9 @@ jour : le brancher ne change donc encore rien pour un utilisateur.
 requête donc **charge l'embedder à chaque prompt**, sur le chemin interactif et sur un poste où une
 série d'embeddings a précédé un crash (§5bis) ; et les 939 fragments n'ont pas encore de vecteur,
 donc le sémantique ne rendrait rien de plus. À rebasculer après `--reindex`.
+↳ *(relevé du 2026-12-26 : les 939 fragments sont purgés et la vectorisation tourne la nuit depuis le
+16/10 (`b705890b3`), ce second motif tombe ; `rag_semantic` reste faux par défaut pour le seul
+chargement de l'embedder.)*
 
 ### ⚠ Piège 1 — `rank > 0` ne veut PAS dire « ça correspond »
 

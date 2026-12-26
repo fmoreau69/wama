@@ -397,6 +397,8 @@ VGGFace2) ; noms avec `&`, `~`, statuts (`_OK`, `_NOK`, ` - Copie`).
    val) ⏳. *(Ajouté le 2026-10-31.)* → 🔄 *2026-11-26* : la référence est posée
    (`benchmarks/plates_lpr_v11_val_v1`, format YOLO lu par `dataset_formats.read_yolo`, le jeu
    laissé où il est) ; sa première mesure reste à faire (`ROADMAP §17quater` étape 2b).
+   ↳ *(relevé du 2026-12-26 : mesuré le 26/11 (`bb56b0fb3`, 8 détecteurs, 500 images) ; réserve, les
+   cinq `license-plate-finetune` ont vu ce jeu à l'entraînement.)*
 5. Nommage : anglais, minuscules, sans `&` ni `~` ; l'état d'un jeu (validé, rejeté) vit dans son
    manifeste, pas dans son nom.
 

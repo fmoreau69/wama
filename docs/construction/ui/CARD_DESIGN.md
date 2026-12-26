@@ -1097,7 +1097,9 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
   codes d'état — prudence).~~ *Réglé le 2026-12-10 pour un lot PLAT : la ligne de continuité (§4,
   « Le LOT en mosaïque, DANS LA CONTINUITÉ »). Constat corrigé le 2026-12-23 : ce point resté
   ouvert a fait dire à tort que l'imbrication disparaît en mosaïque.*
-  ⏳ **Reste mesuré le 2026-12-23 : la PROFONDEUR.** En ligne, un lot rangé sous une card
+  ✅ *(relevé du 2026-12-26 : livré le 24/12 (`166a2af3d`, `932220aa2`, entrer dans un lot au-delà de
+  deux étages) ; les restes sont dits plus bas.)* **Reste mesuré le 2026-12-23 : la PROFONDEUR.** En
+  ligne, un lot rangé sous une card
   (`.wama-derived`, `common/_queue_entry.html` l.104) est indenté par un liseret gauche, cumulatif
   à chaque niveau. En mosaïque, `.wama-queue-grid .wama-derived { display: contents; }`
   (`wama-inspector.css` l.48) efface ce liseret : chaque lot garde sa ligne de continuité, toutes
@@ -1114,7 +1116,8 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
   sélecteur la lit même sous `display: contents`), le lien source → mère du lot rangé (l'ajout jugé
   le plus utile), et une vue centrée avec fil d'Ariane au-delà de 2 niveaux (le blanc disait 3) ;
   tests : `mosaic_lot_checks` sur TOUS les lots ouverts, un scénario mosaïque des familles
-  imbriquées qui vérifie le marqueur de niveau. ⏳ Décision de Fabien attendue.
+  imbriquées qui vérifie le marqueur de niveau. ✅ *(relevé du 2026-12-26 : rendue le 23/12, construite
+  le 24/12 (`166a2af3d`).)* Décision de Fabien attendue.
   **Card unique, même concile** : En-tête/Corps/Pied et les quatre densités (quatre états de repli
   d'UNE card, pas quatre gabarits) soutenus par quatre chapeaux ; le vert proposait de retirer le
   pied (le lot est une relation entre cards, pas une zone). Repli de la card et réduction de bande :
@@ -1919,7 +1922,9 @@ Trois pièges, tous rencontrés :
    `synthesizer_01` a son trou de glu (marche B), à combler en y portant cette vue. ✅ **Aligné le
    2026-12-01/02** (Fabien : « il faut aligner ») : la vue réelle a la forme générée — réglages de la
    cascade sur un élément non enregistré, puis la glu `speech_render.listen_response(item)`, que la
-   jumelle appelle depuis son `instant_result` (mesuré : même flux des deux côtés). ⏳ Reste un écart :
+   jumelle appelle depuis son `instant_result` (mesuré : même flux des deux côtés). ✅ *(relevé du
+   2026-12-26 : soldé le 04/12 (`ac32ce5da`), le refus d'une valeur vaut partout où un réglage
+   s'écrit.)* Reste un écart :
    le refus d'un nombre illisible (`schema_refusals`) n'existe que dans l'app réelle — le générateur
    ne l'émet dans AUCUNE de ses vues ; c'est là qu'il s'ajoutera, pour toutes à la fois. Mesuré au navigateur (serveur jetable, compte de test) : Direct déplié,
    « Écouter » → 200 `audio/L16`, « Arrêter » pendant, retour à « Écouter » à la fin ; à froid, un
@@ -1942,7 +1947,8 @@ Trois pièges, tous rencontrés :
    la position « après exécution = dupliquer » est dépassée par le modèle de pipeline (`ROUTE §4.3`,
    STALE « son entrée a été remplacée ») ; proposé — et soutenu à l'unanimité par le concile —
    remplaçable à tout moment SAUF pendant l'exécution, le résultat devenant PÉRIMÉ et restant
-   lisible. ⏳ Confirmation de Fabien attendue ; plan et avis : `INPUT_MODEL_MATCHING §6.13`.
+   lisible. ✅ *(relevé du 2026-12-26 : confirmé par Fabien le 26/11 (`4f6b1b79e`).)* Confirmation de
+   Fabien attendue ; plan et avis : `INPUT_MODEL_MATCHING §6.13`.
 8. **Modale ⚙ et inspecteur : sections EXPLICITES Entrée / Réglages / Sortie** (même message),
    comme les cards v3 — avec accordéons, Entrée et Sortie REPLIÉS par défaut (la place aux
    réglages), mais rouvrables pour re-modifier. Position (Claude) : oui, et c'est UN geste de
@@ -2056,6 +2062,8 @@ modalité, pas pour l'édition (exigence 3). Slots NATIFS sous le prompt : chips
 (`wama-prompt-enrich` gagne son bouton — ferme le défaut « attaché sans déclencheur »).
 *(🔄 2026-10-04 : option `trigger: true` de la brique, adoptée par composer et imager ;
 l'anonymizer ne la passe pas encore — vérifié le 2026-10-31, cf. « Défauts SILENCIEUX » §11.10.)*
+↳ *(relevé du 2026-12-26 : sa modale la passe depuis le 24/11 (`bd1ddbb29`, `settings_modal.js`) ; reste
+son volet.)*
 
 > ⚠ **D est DÉPASSÉ pour les réglages — décision de Fabien du 2026-09-28** (précédée du retrait
 > des miroirs voix/vitesse du synthesizer le 27/09, `ffb7db6a`) : **la card porte les ENTRÉES, les
@@ -2451,6 +2459,8 @@ lecteur — il existe désormais). *(✅ soldé le 2026-09-28 — Étape 2, `has
    ⚠ **Précision du 2026-09-28** : cette question est DÉJÀ tranchée par §11.9 D (`quick=True`,
    option de modèle déclarée, case « actif visuel », aperçu de voix au port de référence) — le
    travail est de l'IMPLÉMENTER (`quick` n'existe pas encore dans `param_schema.py`).
+   ↳ *(relevé du 2026-12-26 : caduc, la décision du 28/09 (les réglages vivent au volet et dans la
+   modale) a retiré les réglages de la card, donc `quick` ; il n'est à construire nulle part.)*
 
 #### ✅ Étape 1 du plan du 2026-09-28 — les modalités DÉSIGNENT au lieu de recopier
 
@@ -2655,7 +2665,9 @@ l'ordre, sur les ports que `input_slots` rend pour chaque app :
   d'app, forme d'`app_result_ports` : `has_text_file_input` → `app_own_input_ports` → onglet
   « Fichier de travail » (les formats déclarés, « requis · ou le texte saisi », champ `one_of` de
   l'autre instance). ⚠ **Pas au Studio** : l'outil `synthesize_text` ne lit que du texte, un port
-  document y serait mensonger — ⏳ à ouvrir quand l'outil lira un fichier. Le lot reste sous ses
+  document y serait mensonger — ✅ *(relevé du 2026-12-26 : l'outil d'ajout de toute app lit un fichier
+  depuis le 26/11 (`2fe4aa8a0`, dérivé du dépôt de la card).)* à ouvrir quand l'outil lira un fichier.
+  Le lot reste sous ses
   DEUX formes : onglet Lot, et détection sur la tuile de travail (`batchScope:'each'` — mesuré :
   un lot déposé comme document ouvre la barre, la card bascule seule sur « Lot », rien de créé).
   ⚠ *Rectifié le 2026-12-15 (Fabien : « Un .txt fourni au synthesizer sur son port work […] doit
@@ -2681,7 +2693,9 @@ l'ordre, sur les ports que `input_slots` rend pour chaque app :
   passe sous la zone, masquée par le style comme en v3, et seulement avec un port de référence
   (les apps à port de travail seul portent la leur au volet ; tag `ports_have_group`). Garde
   `tests_catalogues.MatchStatusLineOfTheV4CardTest`.
-- ⏳ **Décidé le 2026-09-30, à faire APRÈS le portage v4 (session dédiée)** : un onglet
+- 🔄 *(relevé du 2026-12-26 : port « Contexte » livré le 02/12, lu par le Describer (`9bb1b3e97`) ; reste
+  le contexte porté par une conversation de l'assistant.)* **Décidé le 2026-09-30, à faire APRÈS le
+  portage v4 (session dédiée)** : un onglet
   « Contexte (pour cette tâche) » — port dérivé des modèles qui lisent un contexte long, fichier
   jetable lu au lancement par la brique existante `comprehend_files`, geste « + Ajouter à mon
   RAG » par fichier ; 1er adopteur le describer, puis l'assistant. Domicile : `WAMA_LLM.md`
@@ -2863,7 +2877,8 @@ requête de détection (`media-probe/`) ne l'est pas —, `.add` et
   « dossier » de l'imager et de l'avatarizer (`folder_input_id` + `folderInputId`), avec le geste
   `<app>.folder_import` qui clique l'ajout de la page — fichiers en cours d'édition par une autre
   session ce jour-là.
-- 🔄 `drop_creates` → `work_suffices` (le port de travail suffit seul) : lecteurs Python renommés ;
+- ✅ *(relevé du 2026-12-26 : terminé le 28/11 (`dc6e8791b`), plus aucun lecteur de l'ancien nom.)*
+  `drop_creates` → `work_suffices` (le port de travail suffit seul) : lecteurs Python renommés ;
   l'ancien nom reste un ALIAS de `entry_form` tant que le gabarit de la card, relu à chaud par le
   serveur en service, le lit — il passe au nouveau nom après la relance, l'alias se retire alors.
 - ⏳ L'URL du port principal d'une card dont le port suffit garde son bouton, qui crée tout de

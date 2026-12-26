@@ -137,7 +137,8 @@ par chemin+mtime : une sonde par fichier, pas par clic). Zéro travail par app.
   Gardes : `tests_detail_spec` (formes, schéma nommé déclaré par son app, les deux apps), trois
   mutations tuées. Le paragraphe suivant est le constat du 2026-10-03, gardé tel quel :
 
-  ⏳ **Ce que la spec ne dit PAS ENCORE — à ajouter pour porter les deux derniers adapters**
+  ✅ *(relevé du 2026-12-26 : soldé, comme le dit le paragraphe précédent ; gardé comme trace du 03/10.)*
+  **Ce que la spec ne dit PAS ENCORE — à ajouter pour porter les deux derniers adapters**
   (Fabien, 2026-10-03 : « on uniformise et on porte tout », il n'y a pas de choix de ne pas
   porter ; cette ligne disait « à dessein », c'était faux) : ① une COLLECTION de résultats
   (`result_files`, clé canonique que `build_detail` accepte déjà — imager : `output_images`) ;

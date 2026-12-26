@@ -140,7 +140,9 @@ utilisateurs · matrice d'accès · connexion (×2) · validation d'inscription 
 > l'ordre : `ROADMAP §29`, étape 5.
 > ⏳ La FICHE schéma-driven du volet (l'autre moitié du point 1) vient avec le point 2 : c'est la
 > fiche des librairies, avec leurs actions, qui la demande.
-> ⏳ L'assistant n'a pas d'outil pour lire ou trancher la file (`tool_api`) — manque antérieur.
+> ✅ *(relevé du 2026-12-26 : livré les 09/11 (`4e3e2607c`, `list_model_proposals`) et 02/12
+> (`6aec18288`, `decide_pending`).)* L'assistant n'a pas d'outil pour lire ou trancher la file
+> (`tool_api`) — manque antérieur.
 >
 > 🔄 **2026-11-08 — point 2, les LIBRAIRIES** : la page sert la FICHE de chaque librairie (champs du
 > registre + version installée MESURÉE, dérive, route pip ou vendorisée, contraintes) que
@@ -1273,7 +1275,10 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   contre-épreuves rouges ; sonde au navigateur (6 graphes, trait de l'axe, clic → lecture,
   retaille). ⏳ Le face_analyzer passe ensuite à la FILE COMMUNE (décision de Fabien, 29/10).
 
-- ⏳ **Les RACCOURCIS SURCHARGEABLES — décidé le 2026-11-12, rien n'est écrit** (Fabien, pendant la
+- 🔄 *(relevé du 2026-12-26 : livré du 12 au 15/11 (`7bec1d20e`, `a118750b0`,
+  `common/utils/user_keys.py`) ; restent la disposition du clavier et les préréglages d'un logiciel au
+  profil, et le préréglage d'une application.)* **Les RACCOURCIS SURCHARGEABLES — décidé le 2026-11-12,
+  rien n'est écrit** (Fabien, pendant la
   cartographie du transport : `ROUTE §F3b`, bloc du même jour).
   - **Ce qui existe** (étapes 0 à 3 ci-dessus) : chaque brique PORTE ses raccourcis
     (`UIBrick.shortcuts`), une page en fait l'UNION (celles de page par `volet.page_controls_config`,
@@ -1297,6 +1302,7 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
     `wama/accounts`). Et chaque touche est écrite DEUX fois — déclarée au registre, puis en dur dans
     le code de la brique (`e.code === 'KeyL'`) : une surcharge ne peut agir que si le clavier
     commun résout « touche → action » depuis la déclaration et ne passe à la brique que l'action.
+    ↳ *(relevé du 2026-12-26 : dépassé le 15/11 (`common/utils/user_keys.py`, réglage des touches par compte).)*
   - **Décidé** : un utilisateur personnalise ses raccourcis, PAR BRIQUE, depuis la page des
     briques UI ; un PROFIL regroupe ces réglages — l'union des raccourcis des briques présentes ;
     il y a aussi des profils PAR APPLICATION, qui gardent le comportement d'aujourd'hui d'une page
@@ -1634,7 +1640,8 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   plus une clé écrite deux fois ; les touches des briques ajoutées confrontées entre elles (`fit(beside=)`) ; le
   retrait d'une brique ajoutée rend son emplacement et ne promet plus que « Par défaut » la ramène ; le seuil de
   largeur lu de la grille (`WamaBrickLayout.narrow`) au lieu de trois recopies ; le test de contrat sans nom
-  d'app. ⏳ Reste : une touche que le compte règle APRÈS avoir ajouté une brique n'est confrontée qu'aux pages
+  d'app. ✅ *(relevé du 2026-12-26 : soldé le 05/12 (`84ec743a2`).)* Reste : une touche que le compte
+  règle APRÈS avoir ajouté une brique n'est confrontée qu'aux pages
   déclarées (`user_keys.account_conflicts`) — à prendre avec la marche ⑤.
   ✅ **Marche ④ (2026-12-05, le soir)** : la palette s'ouvre dans SA fenêtre (bouton de son titre ; depuis le
   2026-12-25 l'épingle, « Dans une autre fenêtre », comme toute brique), à poser à
@@ -1778,7 +1785,8 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   seule déclaration : comparer aux interfaces plus anciennes aurait masqué celle de leur AUTEUR. Et deux
   recopies ramenées : le choix JSON / page (`accounts.middleware.wants_json`, rendu public) et les comptes
   qui ont posé un réglage (`user_settings.setting_holders`). « Proposer » et « Par défaut » attendent le
-  dernier geste enregistré (`saved()` de la grille). ⏳ Prononciations, skills et jeux de données gardent
+  dernier geste enregistré (`saved()` de la grille). ✅ *(relevé du 2026-12-26 : portés le 07/12
+  (`d45e69374`, `OwnedGestures`).)* Prononciations, skills et jeux de données gardent
   leur vue de gestes écrite à la main : à porter sur `registry_gestures` (`ROADMAP §29` 4quater).
   ⏳ **Le niveau unité** — décidé (validé par l'administrateur de WAMA pour le moment) mais sans mécanisme :
   WAMA n'a ni promotion vers une unité (`ObjectGrant` ne connaît que `system`), ni rôle de responsable d'unité
@@ -1908,7 +1916,8 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   paragraphe précédent y gagne une partie facultative de plus (réglages, disposition, couches montrées). L'affichage ne
   change JAMAIS le résultat : ce qui choisit les objets à traiter reste un réglage de la card.
   **Ordre** : réunir l'aperçu et la page d'édition sur un dessin ; les couches déclarées et gardées par compte ; puis le
-  cam_analyzer, élément par élément (étape ③ ci-dessous). ⏳ Décision de Fabien.
+  cam_analyzer, élément par élément (étape ③ ci-dessous). ✅ *(relevé du 2026-12-26 : décidé et construit
+  le 19/12 (`4a191c099`).)* Décision de Fabien.
   ✅ **Une première couche commune, le 2026-12-06 : la ZONE de l'image** (`ROADMAP §17bis`). Un seul dessin,
   `WamaPreviewOverlay.drawZone`, appelé par l'aperçu ET par la page d'édition (`brick-image-boxes.js`) ;
   la donnée vient d'une DÉCLARATION (`Param.image_axis`), servie avec la surcouche (`item_zone`) ou lue des
@@ -1960,6 +1969,8 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   `tests_cap_from_js.PreviewOverlayTest` (V8), `tests_volet` (compte, route, outil), geste navigateur
   `cam_analyzer.display_panel` (joué vert le 2026-12-26 ; colonnes de famille non exercées : aucune session ouverte pour le compte de test). ⏳ les marquages au sol en famille ; le panneau dans
   l'aperçu des cards et l'anonymizer.
+  ↳ *(relevé du 2026-12-26 : la bascule « Zone » existe depuis le 19/12 (`4a191c099`,
+  `overlay_layers.py`) ; reste le profil de surcouches nommé.)*
 
 **À venir, dans cet ordre (le plus sûr d'abord)** : ~~② les sections du volet des PAGES D'APPS~~
 (✅ ci-dessus) ; ③ le cam_analyzer, élément par élément, chacun en brique UNIVERSELLE (§5 : il
@@ -2003,7 +2014,9 @@ densité de plus, des cards fines sur une seule ligne, valable partout ; les sec
   mais des trous en LARGEUR restent possibles (une brique de 6 colonnes sur 12) ;
 - les VOLETS eux-mêmes ne sont pas des briques : deux éléments fixes (`#filemanager-sidebar`,
   `#wama-right-panel`), seules leurs SECTIONS sont des briques ; ils se replient par leur frontière ;
-  ⏳ **précisé par Fabien le 2026-12-17 pour le volet GAUCHE** (la généralisation était décidée, le
+  ✅ *(relevé du 2026-12-26 : livré le 24/12 (`d7d0b900f`, `volet.left_slots`) ; restent la médiathèque
+  et les projets.)* **précisé par Fabien le 2026-12-17 pour le volet GAUCHE** (la généralisation était
+  décidée, le
   gestionnaire de fichiers jamais nommé) : chaque SECTION du gestionnaire de fichiers devient une brique
   à part entière (mes fichiers, médiathèque, dossiers montés, et la section « Projets » à venir —
   `WAMA_COLLABORATION §4.9`), et le volet gauche une brique COMPOSÉE de ces briques (`UIBrick.contains`,
@@ -2058,6 +2071,9 @@ rejoindre la notion de PRESET D'AGENCEMENT. La file porterait des presets d'agen
 enregistrer un preset de card personnalisé. […] Les presets d'agencement, généralisés, pourraient
 accompagner toute brique UI composée ? La file étant elle-même une brique UI composée. »*
 **Relu le même jour** :
+↳ *(relevé du 2026-12-26 : tranché, gridstack est gardé et la brique composée est livrée (`c22c1d6c3`).)*
+↳ *(relevé du 2026-12-26 : ordre validé le 19/12 ; restent la card composée, le Lab et « Composer » une
+page de zéro.)*
 - « composer » nomme aussi une APP de WAMA (`wama/composer/`, la musique) : l'assistant et l'aide
   liraient « composer une brique » à côté de « le Composer » ;
 - un préréglage porté par une composée pour ce qu'elle contient existe déjà, pour les TOUCHES
@@ -2734,6 +2750,7 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     est disposable aujourd'hui.
 - ⚠ **À décider : la SUPERPOSITION n'a pas de forme gardée.** Gridstack ne sait pas montrer des
   onglets. Tant que rien n'est décidé, des onglets se gardent imbriqués, et `flattened` le dit.
+  ↳ *(relevé du 2026-12-26 : décidé et livré le 21/12 (`3743f927d`, superposer en onglets).)*
 - ✅ **Troisième marche, même jour : les GESTES par leur nom, et les scénarios par l'interface.**
   - Le CONTRAT d'un moteur est écrit (`WamaLayout.CONTRACT`) : monter, lire (`describe` ; `kept`,
     ce qu'il garde ; `places`, les places montrées), figer, revenir au défaut, la palette, et les
@@ -2865,6 +2882,7 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     (`DOCK_GAPS` à vider ; ses gestes nommés passent déjà par la règle des briques, que sa liste
     nourrit par `limitsOf`) — avant lui, ramener le CIBLAGE des scénarios et `NARROW` /
     `PANEL_FIT_SHARE` hors du moteur (troisième marche, « Restent écrits pour gridstack ») ;
+    ↳ *(relevé du 2026-12-26 : le cadre déclaré par la page est livré le 24/12 (`62865be53`).)*
   - les pages admin et à paramètre dans le passage, en scénario nocturne ;
   - le mot « agencement » sert deux fois (l'interface d'agencement d'une page, la « loi
     d'agencement » des cards, `WAMA_CONCEPTS`), comme « imbriquée » / « imbrication » : une
@@ -2966,6 +2984,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   - **Ce qui ne change pas encore** : au centre d'une SURFACE, une brique garde sa hauteur
     déclarée quelle que soit sa nature. Faire suivre la nature au centre (`fill` qui remplit,
     deux seuils, molette jamais capturée) est la suite de B17, à mesurer avant.
+    ↳ *(relevé du 2026-12-26 : au centre, la hauteur déclarée est un PLANCHER depuis le 20/12
+    (`8d51f718e`, `2638e639a`, `WamaLayout.floorOf`).)*
   - ✅ **« Paramètres de l'assistant » défile toujours en elle-même** (Fabien, 2026-12-23) : la règle
     tient sur l'accueil (compte de test : 1 610 px, rien de masqué) ; la brique de son compte porte
     une hauteur RÉGLÉE À LA MAIN, gardée la veille de cette livraison (`sized`), et une hauteur choisie
@@ -3330,7 +3350,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       (sonde `probe_transport`, figée). Toute brique qui suit son contenu le paie, au centre comme au
       volet : jusqu'à 45 px vides. Même nature que la colonne de 12 (une frontière ne tombe que sur
       une ligne de la grille) ; même remède possible, une rangée plus fine, au même prix (hauteurs
-      déclarées et gardées à convertir, comme `grid_factor`). ⏳ décision de Fabien ;
+      déclarées et gardées à convertir, comme `grid_factor`). ✅ *(relevé du 2026-12-26 : livré le 21/12
+      (`e387e508e`, rangées de 46 à 11,5 px).)* décision de Fabien ;
     - **le transport n'est pas porté** (Fabien : « le Transport ne doit comporter que ce qui lui
       appartient. La forme d'onde est à la preview ») : `media_transport` porte encore, en plus des
       commandes, l'onde de la source lue (une VUE, `options.wave`) et le choix de la version
@@ -3338,7 +3359,9 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       type, l'entrée de la card), et la ligne de temps porte un titre fixe (« Ligne de temps »,
       `brick-media-timeline.js:54`) qui ne dit pas ce qu'elle montre. Le découpage du 2026-10-21
       (axe / transport / vues / outils) l'avait prévu ; il reste à le faire au portage, présenté
-      d'un bloc (une brique composée, un seul titre). ⏳ la forme, à trancher par Fabien. *Corriger
+      d'un bloc (une brique composée, un seul titre). 🔄 *(relevé du 2026-12-26 : forme décidée le 21/12
+      (`e0735fc59`) et brique composée livrée (`c22c1d6c3`) ; reste le portage du transport
+      (`brick-media-transport.js`).)* la forme, à trancher par Fabien. *Corriger
       une brique ni portée ni alignée ne sert à rien : la mesure d'un livrable commun se fait sur une
       brique portée, ou le dit.*
 - 🗳 **Avis du concile du 2026-12-20 — le cadre, fixe / verrouillé, les réglages en colonnes**
@@ -3373,7 +3396,9 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     « épinglable même figée » ; `dockable: false` refuse l'épingle, aucune brique ne le déclare. À
     porter au registre (`UIBrick`) sous un nom qui dit ce qu'il fait. → ✅ Au registre le 2026-12-24, sous le
     même nom (`UIBrick.dockable`).
-  - ⏳ **décision de Fabien attendue** sur les trois questions (le plancher du transport : ✅ décidé et
+  - ✅ *(relevé du 2026-12-26 : rendue le 21/12 (`e0735fc59`) ; restent les verrous « système » et «
+    utilisateur ».)* **décision de Fabien attendue** sur les trois questions (le plancher du transport :
+    ✅ décidé et
     livré le 2026-12-20, ci-dessus).
 
 - ✅ **Décisions de Fabien du 2026-12-21** (sur six questions posées le jour même, après le transport relu) :
@@ -3557,7 +3582,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     - ⏳ les options d'affichage d'un groupe (onglets à gauche, accordéon) ;
     - ⏳ le moteur dockview (en attente) n'offre ni `superpose` ni `showTab` (`DOCK_GAPS`), et ne lit
       pas `tabs` ;
-    - ⏳ l'assistant DIT la grammaire (`tool_api.get_page_bricks` lit `LAYOUT_HELP`) et garde les
+    - ✅ *(relevé du 2026-12-26 : livré le 23/12 (`705f613ff`, `arrange_page_brick`).)* l'assistant DIT
+      la grammaire (`tool_api.get_page_bricks` lit `LAYOUT_HELP`) et garde les
       groupes quand il ajoute ou retire une brique (`volet._keep_bricks` porte `tabs`), mais n'a aucun
       outil pour les gestes eux-mêmes — déplacer, épingler, imbriquer, superposer, ouvrir un onglet ;
       ses outils d'agencement sont la lecture, les touches, ajouter / retirer une brique, remettre à
@@ -4312,7 +4338,9 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       disque. Elles se posent une fois par page (`common/utils/request_memo.py`, ouverte pour les seules
       lectures) et l'index des modèles ne relit plus chaque ligne. Mesuré sur un compte réel, même page rendue à
       l'octet : composer 5,39 → 3,39 s (2 019 → 397 requêtes), anonymizer 2,77 → 2,08, reader 0,82 → 0,58.
-      ⏳ Ce qui reste est le RENDU d'une longue file, toutes cards d'un coup (88 au composer) : les charger au
+      ✅ *(relevé du 2026-12-26 : livré le 25/12 (`2b7bc07cf`, 12 cards entières puis des coquilles
+      complétées) ; reste la lecture d'état des cards.)* Ce qui reste est le RENDU d'une longue file,
+      toutes cards d'un coup (88 au composer) : les charger au
       fur et à mesure est proposé à Fabien, pas construit.
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22

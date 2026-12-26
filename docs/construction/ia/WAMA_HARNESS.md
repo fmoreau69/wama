@@ -139,7 +139,7 @@ déchargement (*offloading*), isolation, récupération, compaction, cache.
 
 | standard | état 2026-09 | WAMA |
 |---|---|---|
-| **MCP** | spécification **2026-07-28** : cœur sans état, requêtes multi-allers-retours, routage par en-têtes (`Mcp-Method`, `Mcp-Name`), **résultats de liste cachables** (`ttlMs`, `cacheScope`). Un **serveur** expose `resources`, `prompts`, `tools` ; un **client** expose `sampling`, `roots`, `elicitation` | serveur ✅ **mais outils SEULS** (`list_tools`/`call_tool`, `mcp_server.py:213,221`) — ni `resources` ni `prompts`. Client ~~⏳~~ 🔄 (`ROADMAP §8d Ph3 étape 5`) : client MCP INTERNE de l'assistant vers la surface `wama-dev` depuis le 2026-09-22 (`common/services/mcp_client.py`, appelé par la boucle `assistant_engine.py:2332-2334`, `:2612`) ; consommer un serveur MCP TIERS ⏳ (corrigé le 2026-10-31) → **écart 10** |
+| **MCP** | spécification **2026-07-28** : cœur sans état, requêtes multi-allers-retours, routage par en-têtes (`Mcp-Method`, `Mcp-Name`), **résultats de liste cachables** (`ttlMs`, `cacheScope`). Un **serveur** expose `resources`, `prompts`, `tools` ; un **client** expose `sampling`, `roots`, `elicitation` | serveur ✅ **mais outils SEULS** (`list_tools`/`call_tool`, `mcp_server.py:213,221`) — ni `resources` ni `prompts`. Client ~~⏳~~ 🔄 (`ROADMAP §8d Ph3 étape 5`) : client MCP INTERNE de l'assistant vers la surface `wama-dev` depuis le 2026-09-22 (`common/services/mcp_client.py`, appelé par la boucle `assistant_engine.py:2332-2334`, `:2612`) ; consommer un serveur MCP TIERS ⏳ (corrigé le 2026-10-31) → **écart 10** *(relevé du 2026-12-26 : l'assistant consomme aussi des serveurs MCP TIERS depuis le 24/12 (`696dddf6b`, `14f4b21ad`, Blender le premier) ; côté serveur, `resources` et `prompts` restent à exposer.)* |
 | ⚠ **MCP `sampling`** | **DÉPRÉCIÉ** au 2026-07-28 (SEP-2577) : *les nouvelles implémentations NE DEVRAIENT PAS l'adopter*, les existantes devraient migrer vers un appel direct au fournisseur | **piège évité de justesse** : « le serveur MCP demande une complétion au client » est le genre d'idée qu'on aurait proposée comme moderne. Elle est morte trois semaines avant cette cartographie. *Un fait externe non daté est un fait faux en puissance* |
 | **AGENTS.md** | convention devenue commune à plusieurs harnais (Codex, Copilot, autres) | ✅ **déjà en place, et mieux découpé** : `AGENTS.md` = doctrine lisible par tout agent ; `CLAUDE.md` = le harnais Claude Code seul. Rien à faire |
 | **Agent Skills / règles** | convergence générale : un dossier de consignes versionnées, chargées par description ou par portée | ✅ **en avance** : deux natures distinctes et assumées (`common/prompt_skills/` résolu par le CODE pour un modèle qui ne sait pas choisir ; `.claude/skills/` choisi par l'agent d'après sa description) + un écrivain (`/skill-forge`) + un contrôle (`check_skills`) |
@@ -732,7 +732,9 @@ déterministe** (consensus, confiance moyenne, accord), sans juge LLM.
 plusieurs travaux pour une même demande (un audit, une recherche sur le web, un diagnostic, un plan
 d'implémentation), et **réfléchir en profondeur à une question de recherche** — council compris —
 jusqu'à la **bibliographie**. Ce que le code offre aujourd'hui à un sous-agent, mesuré le jour même :
-`search_web` et `read_web_page` (lectures, donc permises), `search_docs`, `memory_recall`. ⏳ Il n'a
+`search_web` et `read_web_page` (lectures, donc permises), `search_docs`, `memory_recall`. ✅ *(relevé du
+2026-12-26 : `search_publications` interroge les bases de publications depuis le 01/12 (`55e1bd89a`).)*
+Il n'a
 **aucune source savante** : ni OpenAlex, ni HAL, ni arXiv, ni Crossref (`model_publications.py` ne
 fait que des liens). La bibliographie avancée est déjà une intention de `ROADMAP §21.5` (décision 5 :
 la recherche, le dédoublonnage et les citations en **pipeline déclaré**) — l'outil de lecture d'une
@@ -857,7 +859,9 @@ prouvée (le journal du tour n'a pas été gardé).
 **Rejouée le jour même, corrections en place.** Par l'assistant d'abord : le parent (ILaaS
 `gemma-4-31b`, Albert indisponible) a écrit son appel `delegate` en TEXTE, mal formé (accolade
 finale manquante, `decide` en double) — refusé à juste titre par la boucle, puis AFFICHÉ brut à
-l'utilisateur ; ⏳ défaut du parent, distinct du council, non traité (recopier un dossier de 6 000
+l'utilisateur ; ✅ *(relevé du 2026-12-26 : depuis le 04/11 un appel d'outil mal formé est rendu au
+modèle pour qu'il le refasse (`ee553a419`), lu au code et non rejoué.)* défaut du parent, distinct du
+council, non traité (recopier un dossier de 6 000
 caractères dans un argument JSON reste fragile pour ce modèle). Puis la vague elle-même
 (`_delegate_wave`, dossier mot pour mot, `agents=[critique, methodology, science, investigation,
 general]`, `review`) : **1 026 s, cinq rapports, aucune panne** (le remplacement n'a donc pas été
@@ -890,7 +894,9 @@ constatés »)** :
 - **erreur de fait passée la relecture** — écart VOULU au LLM Council : le relecteur VÉRIFIE les
   affirmations de fait, contre la question d'abord, puis avec les outils de lecture d'un sous-agent
   (`REVIEW_MAX_ITERATIONS = 3`) ; le décideur reste sans outil.
-Gardes : `CouncilUnderTrialTest` (15), `tests_llm_providers.CutResponseTest`. ⏳ **Non corrigé, à
+Gardes : `CouncilUnderTrialTest` (15), `tests_llm_providers.CutResponseTest`. ✅ *(relevé du 2026-12-26 :
+tranché le 19/12 (`09dabc980`), une panne se note par MODÈLE ; seule une connexion impossible vaut pour
+toute la source.)* **Non corrigé, à
 décider** : la note de saturation par SOURCE — un statut 503 ou une connexion coupée valent pour
 toute la source (`llm_utils.provider_saturation`, portée `all`), parce que l'échec se lit au statut,
 jamais au texte, et qu'un 503 ne dit pas si UN modèle ou la passerelle est tombé. La rendre par
@@ -1102,7 +1108,9 @@ dans `docs/superpowers/specs|plans/`, des `.md` concurrents des docs-domiciles) 
 par défaut (ligne 2) ; « le code écrit avant son test est effacé » (contraire à « on ne perd
 rien »).
 
-**Ce qui se reproduirait, dans nos formes** (⏳ rien de fait — proposition) :
+**Ce qui se reproduirait, dans nos formes** (🔄 *(relevé du 2026-12-26 : le point c (relecteur au
+contexte neuf) est dans `/reverif` depuis le 01/12 ; a, b et d restent des propositions.)* rien de fait
+— proposition) :
 - **a. `/cadrage`** — l'étape 1 : questions, les quatre sources d'autorité LUES, la proposition
   écrite dans le doc-domicile, porte = l'accord de Fabien ;
 - **b. une forme de plan + son exécution par tâches** — étapes 3 et 4 : un plan dont chaque
@@ -1182,7 +1190,9 @@ de sa doc), c'est une passe `/cartographie` à part entière, avec son corpus d�
 >
 > **État au 2026-10-29 (corrigé le 2026-10-31, d'après les blocs d'état de chaque chantier
 > ci-dessous)** : chantier 1 ✅ (`61e3e947`) · 2 🔄 (la marque `@tool_effect` livrée,
-> l'approbation non) · 3 ⏳ · 4 ✅ pour le web (flux SSE des étapes, écart 8) · 5 ✅ SOLDÉ
+> l'approbation non) · 3 ✅ *(relevé du 2026-12-26 : l'approbation est livrée depuis le 01/12
+> (`services/pending_actions.py`) et le chantier 3 depuis le 16/11 ; restent les suites écrites dans
+> leurs blocs.)* · 4 ✅ pour le web (flux SSE des étapes, écart 8) · 5 ✅ SOLDÉ
 > (2026-10-11).
 >
 > **Le fil qui les ordonne** : on rend la boucle **correcte** (1), puis **sûre** (2), puis
@@ -1217,7 +1227,10 @@ de sa doc), c'est une passe `/cartographie` à part entière, avec son corpus d�
 >   262 144, llama-3.1-8b 131 072, mistral-small-4-119b 65 536 ; mistral-medium-latest non donnée).
 >   Le jugement d'avant l'appel ne change pas : y compter les outils écarterait d'un coup tous les modèles à
 >   131 000 jetons de tous les tours — à décider avec la piste ci-dessous, photo des tirages à l'appui.
->   ⏳ **À trancher par Fabien** : ne plus envoyer la liste d'outils DEUX fois (texte et déclaration native) à
+>   🔄 *(relevé du 2026-12-26 : le texte ne porte plus que l'index et la déclaration native que les noms,
+> rien n'est déclaré pour les modèles de `tools_from_index` (`46a6b254e`) ; reste à mesurer
+> llama-3.1-8b.)* **À trancher par Fabien** : ne plus envoyer la liste d'outils DEUX fois (texte et
+> déclaration native) à
 >   un modèle qui reçoit la déclaration.
 > - **Le POIDS d'un envoi (même jour)** : ILaaS accepte 2 052 Ko et refuse 3 929 Ko (« 413 »), Albert accepte
 >   les deux. Déclaré par la source (`max_request_bytes`) ; au-delà, les images sont réécrites en JPEG, puis
@@ -1743,6 +1756,8 @@ aucune migration, aucun changement de contrat de surface.
   d'ouverture**, à construire **dans** la première surface qui ouvrira, et une raison de plus de
   livrer le chantier 2 avant d'en avoir besoin. ⚠ À écrire aussi là où la décision d'ouvrir se
   prendra : `PROFILES_PERMISSIONS.md`, pas seulement ici.
+  ↳ *(relevé du 2026-12-26 : l'approbation existe depuis le 01/12 (`pending_actions.gate`) ; reste la
+  décision d'ouvrir l'ajout de capacité à un utilisateur.)*
 - **Résidu du déplacement** *(§7.1)* : re-domicilier les ~60 lignes de l'ex-`ROADMAP §16.7` qui
   parlent des registres et des librairies de WAMA, non d'Hermes. Passe dédiée, jamais en même
   temps qu'autre chose — *un déplacement qui trie n'est plus un déplacement.*
@@ -1770,7 +1785,7 @@ aucune migration, aucun changement de contrat de surface.
 | critique outillée | concile `review` dont les relecteurs VÉRIFIENT avec les outils de lecture (depuis le 04/11), à la main par `/concile` | `_peer_review`, `_REVIEW_BRIEF`, `assistant_commands.COMMANDS` |
 | planification | vocabulaire d'états COMMUN (+ `STALE`), lignes d'exécution par process, pipeline porteur universel exécuté par le moteur commun, run du Studio suivi comme une card, calendrier des tâches (`ScheduledAction` = un outil + ses arguments, placement auto / dès que possible / heures creuses / date, récurrence) | `common/models.py` (`JOB_*`, `PROCESS_STATUS_CHOICES`), `process_runs`, `ROUTE §10.6`, `job_families`, `scheduled_actions` |
 | mémoire | `remember_fact` (non approuvé), `memory_recall`, rappel AUTOMATIQUE des souvenirs approuvés et du RAG pour les domaines `rag=True` (le général exclu à dessein), `merge()` qui propose | `tool_api.py`, `assistant_skills.laboratory_context`, `WAMA_MEMORY §6` |
-| routage | levier 3 « réduire le prompt d'outils » (⏳) et piste `tool_search` (§7.4) ; la porte refuse déjà ce que le compte ne peut pas exécuter | `WAMA_LLM §1bis`, `accounts.permissions.tool_accessible` / `accessible_apps` |
+| routage | levier 3 « réduire le prompt d'outils » (✅) et piste `tool_search` (§7.4) ; la porte refuse déjà ce que le compte ne peut pas exécuter | `WAMA_LLM §1bis`, `accounts.permissions.tool_accessible` / `accessible_apps` *(relevé du 2026-12-26 : livré autrement le 26/12 (`46a6b254e`), le prompt ne porte qu'un index et `describe_tools` donne le mode d'emploi ; `tool_search` n'est pas construit.)* |
 
 **Le plan, dans l'ordre** (✅ fait · 🔄 en cours · ⏳ à faire · ❓ décision de Fabien) :
 
@@ -1783,7 +1798,7 @@ aucune migration, aucun changement de contrat de surface.
 | ~~**B1** ❓~~ | ~~Le tour principal d'un administrateur annonce-t-il les outils des apps du bac à sable ?~~ | **Pas une décision** (Fabien, 2026-11-18 : *« l'admin a le droit à tout dans wama. Donc la liste reste entière […] Si tu alignes simplement, le comportement sera ok »*) : c'est la conséquence de B0 — la question n'avait de sens que si l'annonce suivait une autre règle que la porte |
 | **E1** ✅ décidé 2026-11-25, livré 2026-11-28 | Le propriétaire approuve son souvenir PRIVÉ ; le staff garde l'approbation des souvenirs partagés (`WAMA_MEMORY §6`, question ouverte depuis le 2026-10-11). Une règle, `store.review_queue` : la file d'un compte est ce qu'il peut valider (page, adresse, `approve()`, compte rendu par `list_my_memories`) | Fabien : « Oui pour E1 », sur la recommandation du concile (unanime) |
 | **S** ✅ décidé 2026-11-25, livré 2026-11-28 | Le tour reçoit la page / l'app où se trouve l'utilisateur ; l'assistant s'en sert pour choisir la bonne compétence et adapter ses réponses et ses aides à l'app en cours — **sans brider** : une question sans rapport avec la page reste une question entière. Le chat poste son adresse (`turnBody`), les vues web et l'API v1 la passent au tour (`conversation_turn(page=)`), et le prompt reçoit EN QUEUE (dynamique) une ligne `WHERE THE USER IS` : la page DÉCLARÉE que l'adresse désigne — libellé, clé, domaine courant, ce qu'elle fait — résolue par la brique des pages avec le droit du compte (`navigation.page_at`, l'inverse de `find_page`). L'adresse postée n'entre jamais au prompt ; le choix de la compétence reste à l'assistant (arbitrage du 2026-08-21) ; un sous-agent ne reçoit pas la page. Sans page (canal, accueil, page fermée au compte) : rien. **Complété le 2026-12-15** (Fabien : « que l'assistant sache sur quelle page l'utilisateur est et puisse afficher une page sur demande ») : mesuré ce jour-là, 51 adresses de WAMA n'étaient reconnues d'aucune page et 28 seulement par leur page d'app. Les présentations, rapports et archives du menu de l'accueil, écrits à la main dans `home.html`, viennent d'une déclaration (`common/reports.published_pages`) que lisent le menu ET la navigation (`navigation.published_entries`) ; les droits d'accès aux apps et les limites des comptes sont déclarés (pages d'administration hors menu) ; et l'ÉLÉMENT qu'une adresse désigne est dit — route déclarée et identifiant entier (`navigation._element_at` : « la transcription n° 12 ouverte en correction »), avec `get_item_detail` pour le lire. ⏳ Restent hors navigation les pages paramétrées par une app (`common/about/<app>/`, `help/<app>/`) et les pages d'un objet (`surface/…`, `detail/…`). → *Soldé le 2026-12-16, mesuré : `about/` et `help/` ne sont pas des pages mais les fragments que chargent les ONGLETS « À propos » et « Aide » de la page d'app (`app_modern_base.html:243,263`) — l'onglet montré est dit et ouvert, déclaré UNE fois (`navigation.APP_PAGE_TABS`, rendu par le gabarit, `open_page(tab=)`) ; la page d'ÉDITION d'une card (`surface/<app>/<clé>/<pk>/`) est dite comme la page de l'app qu'elle nomme et s'ouvre par `open_page(item=)` à la règle du ✎ de la card (`navigation.element_pages`) ; le DOCUMENT lu (`/common/docs/…`) est dit et s'ouvre par son nom ; `detail/…` est la lecture JSON du volet droit, pas une page.* | Fabien : « L'assistant doit toujours savoir sur quelle page l'utilisateur est pour appliquer le bon skill et adapter ses réponses et ses aides à l'application en cours […] il faut préciser les réponses, mais ne pas brider ». Absent jusqu'au 2026-11-28 (le chat n'envoyait aucun chemin). Gardes : `tests_account_pages.WhereTheUserIsTest`, `tests_assistant_surfaces.TheTurnKnowsThePageTest`, `tests_assistant_stream` (V8) |
-| **B2** 🔄 1ʳᵉ mesure 2026-11-28, rien de construit | Recherche d'outils par le modèle (`tool_search`), réglage Auto / Tous | rejouer d'abord les tours réels ; bascule si l'outil réellement appelé est dans les 5 proposés pour ≥ 95 % des tours, le top 20 toujours trouvé, la liste réduite d'au moins 40 % ; la latence mesurée. Sinon « Tous » par défaut. **Mesuré le 2026-11-28** (lecture seule ; recherche LEXICALE BM25 sur nom + description + arguments, interrogée avec le MESSAGE de l'utilisateur — substitut : dans B2 c'est le modèle qui écrit la requête) : 183 outils, liste de 51 417 caractères ; 121 tours rejouables, 228 appels, 46 outils distincts (218 appels du fil visent des outils disparus depuis, non rejoués). La recherche SEULE couvre 21 % des tours à 5 proposés (27 % des appels), 31 % à 20. Avec une liste de base des 20 outils les plus appelés (apprise sur les 72 premiers tours, jugée sur les 49 suivants) : 61 % des tours à 5 proposés, 67 % à 20 ; base de 30 : 71 %. La liste annoncée tombe alors à 5 045 caractères (−90 %). ⇒ le critère de taille est tenu très largement, celui des 95 % NON, de loin, avec ce substitut — une requête en français contre des descriptions en anglais. ⏳ Deux mesures restent avant de trancher : la même par le sens (l'embedding multilingue de la mémoire, GPU libre), et une liste de base qui suit la PAGE de l'utilisateur (S, livré le même jour : les outils de l'app où il se trouve — non rejouable, le fil ne gardait pas la page). Les outils manqués sont d'abord des créations (`add_to_composer`, `add_to_imager`) et des lectures du compte. D'ici là : « Tous » |
+| **B2** ✅ 1ʳᵉ mesure 2026-11-28, rien de construit | Recherche d'outils par le modèle (`tool_search`), réglage Auto / Tous | rejouer d'abord les tours réels ; bascule si l'outil réellement appelé est dans les 5 proposés pour ≥ 95 % des tours, le top 20 toujours trouvé, la liste réduite d'au moins 40 % ; la latence mesurée. Sinon « Tous » par défaut. **Mesuré le 2026-11-28** (lecture seule ; recherche LEXICALE BM25 sur nom + description + arguments, interrogée avec le MESSAGE de l'utilisateur — substitut : dans B2 c'est le modèle qui écrit la requête) : 183 outils, liste de 51 417 caractères ; 121 tours rejouables, 228 appels, 46 outils distincts (218 appels du fil visent des outils disparus depuis, non rejoués). La recherche SEULE couvre 21 % des tours à 5 proposés (27 % des appels), 31 % à 20. Avec une liste de base des 20 outils les plus appelés (apprise sur les 72 premiers tours, jugée sur les 49 suivants) : 61 % des tours à 5 proposés, 67 % à 20 ; base de 30 : 71 %. La liste annoncée tombe alors à 5 045 caractères (−90 %). ⇒ le critère de taille est tenu très largement, celui des 95 % NON, de loin, avec ce substitut — une requête en français contre des descriptions en anglais. ⏳ Deux mesures restent avant de trancher : la même par le sens (l'embedding multilingue de la mémoire, GPU libre), et une liste de base qui suit la PAGE de l'utilisateur (S, livré le même jour : les outils de l'app où il se trouve — non rejouable, le fil ne gardait pas la page). Les outils manqués sont d'abord des créations (`add_to_composer`, `add_to_imager`) et des lectures du compte. D'ici là : « Tous » *(relevé du 2026-12-26 : livré autrement le 26/12 (`46a6b254e`, index des outils et `describe_tools`).)* |
 | **B2 — 2ᵉ mesure** 🔄 2026-12-01 | Rejeu réécrit (le script du 28/11 avait disparu), même corpus — 121 tours, 72 appris, 49 jugés, 218 appels hors registre, 46 outils —, registre de 185 outils (51 155 car.) | Lexical, base 20, 5 proposés : **57 %** (61 % le 28/11, les descriptions ont changé). **Par le sens** (embedder de la mémoire, GPU libre, déchargé après) : base 20 + 20 proposés **71 %** ; lexical et sens mêlés, base 30 + 20 : **82 %** (liste −76 %). **Les 80 outils TRANSVERSES toujours annoncés** (famille du registre `tools`), puis la recherche mêlée, base 20 + 20 : **91,8 %** (45/49), liste **−49 %** — critère de taille tenu, 95 % pas encore (2 tours de plus sur 49). Les manqués sont d'abord des outils transverses (compétences, recherche web, lecture de ses éléments, mémoire) : le gain vient d'une RÈGLE D'ANNONCE, pas d'un texte. Le « skill des outils » (idée de Fabien) porterait la méthode quand l'outil manque ; son effet propre ne se mesure qu'avec un modèle qui écrit la requête (prototype de B2). Reste non rejouable : la base qui suit la page (S ne garde pas la page au fil). D'ici là : « Tous » |
 | **B2 — 3ᵉ mesure** 🔄 2026-12-06 | La requête ÉCRITE PAR UN MODÈLE, comme `tool_search` la recevrait : pour chaque tour jugé, `qwen3.8` LOCAL (rien ne sort de la machine, `llm_utils.chat_with_catalog_model`) écrit quelques mots-clés anglais depuis le message ; comparée, sur le même découpage, au message brut. Corpus grandi : 158 tours rejouables, 94 appris, 64 jugés, 306 appels hors registre ; registre de 228 outils (66 442 car.), 116 transverses toujours annoncés | **Le modèle ne fait pas mieux que le message** : meilleur résultat, message brut par le sens, base 30 + 20 proposés **85,9 %** (55/64, liste −40 %) ; requête écrite, même réglage, **82,8 %**. Base 20 + 20 mêlés : 81,2 % (message) contre 78,1 % (écrite) — la configuration qui donnait 91,8 % le 01/12 sur 49 tours. Le modèle résume la demande en action générique (« check route validation status ») et perd les noms propres qui désignent l'outil. Les manqués viennent des tours ajoutés depuis — intégrations de modèles : `get_install_options`, `install_library`, `list_model_proposals`, statuts et lancement du composer et du reader. Et la famille transverse a grandi (80 → 116) : la liste ne réduit plus que de 40 à 52 %. ⇒ ni le critère des 95 % ni l'idée d'une requête écrite ne tiennent ; « Tous » reste le défaut. Script : rejeu en lecture seule (scratchpad de la session, non versionné). Reste non rejouable : la base qui suit la PAGE (le tour garde depuis ce jour son LIEU — `ConversationTurn.place`, `ROADMAP §19.5` —, pas sa page) |
 | **B2 — l'index, pas la recherche** ✅ code et gardes 2026-12-25, vu en service le 2026-12-26 (`conversation_turn`, qwen et gemma : le bon outil, la bonne réponse) | Demande de Fabien : ne fournir que ce qui fait connaître l'EXISTENCE des outils et ce qui permet d'en CONSULTER le mode d'emploi. `tool_api.build_tools_index` (une ligne par outil, tous annoncés : rien à deviner, donc pas le critère des 95 %), `describe_tools` (plusieurs outils par appel, trois consultations hors du plafond des 8), mode d'emploi joint au refus d'un appel mal formé | Cause : avec 259 outils, la liste texte ET la liste déclarée partaient ensemble ; gemma-4-31b recevait 132 402 jetons pour une fenêtre de 131 072, et ILaaS rend ce refus en HTTP 200 (lu « aucune réponse »). **Tours réels rejoués, premier pas, avant → index seul** (jetons, durée médiane) : qwen-3.8-27b (18 tours) 120 526 → 22 996 à 26 223, 18,6 s → 3,7 à 4,2 s ; gemma-4-31b (18) 115 625 → 24 442 à 27 308, 37,5 s → 4,9 à 7,0 s. Même outil que le tour d'origine : 7 → 5 et 7 (qwen), 6 → 7 et 5 (gemma), indicateur bruité, sans écart net. mistral-small et deepseek (12 tours chacun) : index + NOMS déclarés, 36 503 et 31 979 jetons. Choix par modèle : `ExternalSource.tools_from_index`. Consultations : 0 à 17 % de requêtes en plus au premier pas. gpt-oss-120b (6 demandes réelles, 2026-12-26) : 21 156 à 22 859 jetons, 1 à 6,6 s, aucune consultation préalable, 4 appels d'outil et 2 réponses en texte. ⏳ llama-3.1-8b non mesuré. **Relecture à neuf du 2026-12-26** : lire un mode d'emploi n'est pas agir (`_nothing_done` : un résultat inventé derrière `describe_tools` échappait au contrôle) ; `delegate` se consulte comme les autres. **Quotas** : Albert annonce ses limites PAR MODÈLE, en requêtes et en jetons (`source_quota.announced_limits`) ; un refus ne ferme plus toute la source, ni le modèle pour des heures quand seule la minute est pleine ; le jour annoncé par le service fait foi, sa remise à zéro comprise (`_spent`) ; les jetons d'un flux se comptent (`stream_options`) ; un banc, transcription comprise, laisse 20 % du plafond aux échanges (`in_background`). |
@@ -1967,7 +1982,7 @@ baisser.
 | partage, transfert, accès | 7 → 5 | ~~`common:api_partage`~~ (✅ 2026-12-22, `share_item` : portée ou personne, élément ou lot, copie des fichiers de dossier connecté, consentement — accord de Fabien), `api_transfer`, `api_access`, `api_access_request`, ~~`api_grant_revoke`~~ (✅ 2026-12-23, `share_item(unshare='grant:<id>')` qui POSTE cette route — la ligne lue dans `list_my_shares`, seule voie vers un partage transmis ; la demande d'accord du retrait, `share_removal.request_unshare_of_grant`), `api_replace_grant`, `api_people` ; hors route, `set_account_managed_units` (2026-12-23, responsables de niveau, M3) | ⏳ tenu par la session du partage (`WAMA_COLLABORATION`) |
 | envoyer vers | 5 | `common:api_envoyer_vers`, `api_envoyer_vers_chemins`, `api_send_rendered`, `api_send_batch_rendered`, `api_send_batch_to` | ⏳ |
 | réception d'une card | 3 | `common:api_reception`, `api_reception_hidden`, `api_reception_show_all` | ⏳ |
-| RAG et souvenirs | 4 | `common:rag_preference`, `rag_retirer`, `memories_approve`, `memories_reject` | ⏳ |
+| RAG et souvenirs | 4 | `common:rag_preference`, `rag_retirer`, `memories_approve`, `memories_reject` | 🔄 *(relevé du 2026-12-26 : `rag_retirer` a son outil depuis le 25/12 (`a5c29b961`, `remove_from_rag`) ; valider un souvenir reste VOLONTAIREMENT à l'humain ; reste `rag_preference`.)* |
 | notifications | 2 | `common:api_notification_act`, `api_notifications_read_all` | ⏳ |
 | lot | 2 | `common:api_batch_label`, `api_batch_own_settings` | ⏳ |
 | registres | 2 | `common:registre_refresh`, `registre_tache` | ⏳ |
@@ -2041,7 +2056,7 @@ chacune confrontée au code, aucune n'est un défaut qui casse un geste aujourd'
    | outil à ÉTENDRE | 6 | l'outil existe et fait moins que la route |
    | outil à ÉCRIRE | 71 | un geste que la page offre, sans outil |
    | Lab | 56 | cam_analyzer (48) et face_analyzer (8) n'ont aucun outil — ni triade, ni session |
-   | propre à l'écran | 19 | ⏳ décision de Fabien : les sortir de la mesure, ou non |
+   | propre à l'écran | 19 | ✅ décision de Fabien : les sortir de la mesure, ou non *(relevé du 2026-12-26 : tranché le 16/12 (`1988d46d8`, `tool_api.PAGE_ONLY_ROUTES`, chacune avec sa raison).)* |
 
    *À étendre (6)* — `media_library:api_list` et `api_system_list` (`list_media_assets` ne lit
    que les assets du compte : ni ceux qu'on lui partage, ni ceux du système — voix, galerie
@@ -2287,7 +2302,9 @@ chacune confrontée au code, aucune n'est un défaut qui casse un geste aujourd'
    corrigés : `pixabay.com` manquait à `download_domains` ; Wikimedia dit ses refus en HTTP 200.
    Restent propres à l'écran : compteurs, estimation avant ajout, clés des banques (une clé ne
    passe pas par une conversation).
-   ⏳ **Les mots-clés rejoindront `manage_registry_entry`** (l'outil des gestes d'auteur de toutes
+   ✅ *(relevé du 2026-12-26 : fait le 07/12 (`d45e69374`, gestes déclarés au registre) ;
+   `manage_prompt_keyword` demeure pour ajouter et copier.)* **Les mots-clés rejoindront
+   `manage_registry_entry`** (l'outil des gestes d'auteur de toutes
    les familles) quand leur registre déclarera ses gestes : c'est l'écart 3 de
    `WAMA_COLLABORATION §4.8`, que la garde `ModalSharedFamiliesTest` lie au partage par la modale
    commune (D1, même jour, une autre session) — le déclarer seul ferait rougir cette garde et

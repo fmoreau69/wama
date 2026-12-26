@@ -1115,7 +1115,9 @@ pip), pas de rejeu des patches venv, pas de marcheur `requires`→drivers.
   Surface : `manage.py install_requires <app> [--apply]`. Dry-run RÉEL vérifié sur
   synthesizer : 9 librairies (versions constatées, `already_satisfied`), 4 modèles
   téléchargés.
-  ⏳ *Relevé le 2026-11-02* : depuis que la facette `models` unit les lignes de l'app et ce
+  ✅ *(relevé du 2026-12-26 : tranché le 04/12 (`1eda5369b`), une app neuve prend d'abord les modèles
+  déjà en place.)* *Relevé le 2026-11-02* : depuis que la facette `models` unit les lignes de l'app et
+  ce
   que ses selects PROPOSENT (§« Session du 2026-10-29 », point 2), le marcheur demande aussi
   les modèles proposés, et plus seulement les lignes de l'app. Seul appelant : la commande, à
   la main (`install_requires.py:30`). *Mesuré le soir même* (plan `apply=False` des dix apps) :
@@ -1377,6 +1379,7 @@ Trois choses vues en chemin :
 **Aucun de ces modèles n'a été CHARGÉ** (règle : jamais de charge GPU par l'instance) : la
 vérification est celle du catalogue, du disque et du corpus. Le premier usage réel (reader
 avec glm-ocr, composer avec ACE-Step — qui n'a pas encore de backend) revient à Fabien.
+↳ *(relevé du 2026-12-26 : ACE-Step a son backend depuis le 10/11 (`bdb487518`).)*
 
 ### Suite (soir, après relance) — 4ᵉ banc MTEB branché, Open VLM ÉCARTÉ (flux mort)
 
@@ -1486,7 +1489,7 @@ périmètre du verdict**, ce qui n'est pas la même chose que des modèles cass�
 
 | famille | n | statut réel |
 |---|---|---|
-| lignes `huggingface:*` non rattachées à une app | 10 | `get_registry_models` filtre par `source` (`model_selector.py:573` ; *au 2026-10-31 : `get_registry_models`, `:871` et suiv.*) → **elles n'apparaissent dans aucun select d'app**. Poids installés pas encore attachés = ce que la table du 02/09 liste déjà comme « backend à écrire ». |
+| lignes `huggingface:*` non rattachées à une app | 10 | `get_registry_models` filtre par `source` (`model_selector.py:573` ; *au 2026-10-31 : `get_registry_models`, `:871` et suiv.*) → **elles n'apparaissent dans aucun select d'app**. Poids installés pas encore attachés = ce que la table du 02/09 liste déjà comme « backend à écrire ». *(relevé du 2026-12-26 : dépassé, une ligne `huggingface:*` servie par un backend apparaît dans les apps (VibeVoice-ASR-HF, MossFormer2_SE_48K).)* |
 | `composer` ×3, `reader` ×3 | 6 | **fonctionnent** — leurs apps les routent par leur propre gestionnaire de backends (audiocraft, backends du reader), antérieur à l'inventaire commun. Rien ne manque, donc rien à griser. |
 
 ### Le risque RÉEL de la permissivité — reproduit, puis BORNÉ
@@ -1608,7 +1611,8 @@ Il n'a donc ni tâche ni licence **parce qu'il n'est pas un modèle offert à l'
 #### La CAUSE, identifiée (rappel de convention par Fabien : « un modèle va dans la partie modèles, le backbone reste dans le cache HFHub »)
 
 La convention énoncée est la bonne, et **elle est déjà écrite** — `ROADMAP §5b` (« Fix durable
-systémique », design validé le 2026-06-17, toujours ⏳) distingue mot pour mot les **modèles
+systémique », design validé le 2026-06-17, toujours ✅ *(relevé du 2026-12-26 : soldé pour l'essentiel le
+14/09, 0 mutation d'environnement et aucun snapshot étranger.)* ) distingue mot pour mot les **modèles
 principaux** (catégorisés via `cache_dir=`) des **sous-dépendances transitoires** (« t5, bert,
 tokenizers tirées en interne par un pipeline, PAS dans le catalogue, partagées ») qui doivent
 aller dans le cache partagé. `resnet18` est exactement une sous-dépendance transitoire.
@@ -1692,7 +1696,9 @@ pas la découverte. (C'est l'un des 2 « sans tâche » de `check_model_taxonomy
 > `model_manager.persist_measured_vram` (10 min) → `ModelSyncService.persist_measured_vram` ;
 > `vram_gb` n'est pas écrit (la synchro le réécrirait). `check_model_completeness` sort un modèle
 > mesuré de l'axe `vram_never_measured` et relève `vram_under_declared` (axes traduits en bloc le
-> 2026-09-20). ⏳ **Reste de l'intention** : que la
+> 2026-09-20). 🔄 *(relevé du 2026-12-26 : l'accès au coût mesuré passe par la cascade commune depuis le
+> 13/11 (`40d75bdfa`) ; reste le filtre de budget du tirage, qui lit encore `vram_gb`.)* **Reste de
+> l'intention** : que la
 > mesure serve À LA PLACE de l'estimation là où `vram_gb` est LU (budget du tirage, coût du curseur,
 > `model_selector.py`) — non branché, décision posée à Fabien le même soir.
 >
@@ -2307,6 +2313,7 @@ partiel préexistant).
   ne lit que HF ; la voie `vendor` sert le CODE). À concevoir sur le modèle de la voie vendor
   (dépôt, version, empreinte) — et la prospection ne voit pas OpenModelDB, où vivent la plupart
   des agrandisseurs récents.
+  ↳ *(relevé du 2026-12-26 : le pilote `github` existe depuis le 07/10.)*
 - `prospector.APP_TASKS['enhancer'] = 'image-to-image'` seul : la vidéo n'est pas prospectée, et
   `video-to-video` n'est pas découpé comme `image-to-image` (ROADMAP §16.2, contrat D-c).
 - ~~La description du balayage générique reste « en attente d'intégration » après
@@ -2325,6 +2332,8 @@ partiel préexistant).
   select borné par source, en le nommant. Effet mesuré : anonymizer `model_to_use`, avatarizer
   `animation_model`, enhancer `engine` (audio), reader `backend` — les quatre selects que la
   route F4b n'a pas encore portés. Garde `TheCriterionSeesTheDomainTest` (apps réelles).
+  ↳ *(relevé du 2026-12-26 : ces quatre apps tirent leurs options du catalogue
+  (`options_source="catalog"` dans leur `params.py`).)*
 - **GPU** : rien n'a tourné sur la carte. Premier agrandissement réel par une card à faire au
   redémarrage (migration `enhancer/0018` appliquée par `start_wama_prod.sh`).
 
@@ -2382,7 +2391,8 @@ source) dont le pilote `yolo` téléchargeait DÉJÀ un fichier de version GitHu
   proposé au select de l'enhancer et au tirage ×4, absent de l'imager. Balayage HF : 17 snapshots
   sur 17 identiques aux anciennes formules.
 
-🔚 **Restes** : GaterV3 — sa TÂCHE est un jugement (Albert : `denoise` une fois,
+✅ *(relevé du 2026-12-26 : tâche décidée (`denoise`) et téléchargeurs d'app portés sur la route
+(`REMOVAL_LEDGER R221`).)* **Restes** : GaterV3 — sa TÂCHE est un jugement (Albert : `denoise` une fois,
 `image-to-image` deux fois ; `spandrel` 0.4.1 ne le connaît pas, et y figurer ne dirait pas la
 tâche) → décision de Fabien ; les téléchargeurs écrits par app (enhancer QualityScaler, 60 URL
 de l'anonymizer, YOLOPv2 du Cam Analyzer, CodeFormer de `setup_avatarizer.sh`) → adoptions à
@@ -2674,7 +2684,8 @@ Fabien) sur les commits `0ec1d92e` → `9073a06b`.** Chaque ajout confronté à 
   aux apps), pas de poids dans la voie vendor, `github_folder_name` frère de `hf_folder_name`,
   `_estimated_vram`/`_dominant_format` EXTRAITS (aucun autre calcul), `enforce_category_facts`
   sur `models.model_type_for_task`, `backend_model_id` adopté (egoblur compris).
-- ⏳ Signalés, non tranchés : le jeton `GITHUB_TOKEN` lu en direct par `benchmark_sync` et par
+- ✅ *(relevé du 2026-12-26 : les trois points sont soldés depuis le 12/10 (ci-dessous).)* Signalés, non
+  tranchés : le jeton `GITHUB_TOKEN` lu en direct par `benchmark_sync` et par
   `prospector.github_release` (copié du premier) — la source `github_api` ne déclare pas de clé
   (`external_sources.api_key`), et la déclarer change `is_configured` ; le marcheur
   `install_requirements` appelle `dispatch_install` sans la garde d'espace disque ; la carte du
@@ -2835,7 +2846,8 @@ app, puis la clé facultative »).**
     versionnée `float16/1`), posé dans le dossier de l'APP ; aucune ligne de catalogue.
   - anonymizer : `.pt` YOLO v8/v11 d'`ultralytics/assets` — la voie `yolo` de la route les sert
     déjà (`seed_yolo_candidate`) ; autre instance sur l'app.
-- ⏳ **Décision attendue (extension de route)** : la variante « fichiers déclarés » ne sait tirer
+- ✅ *(relevé du 2026-12-26 : route étendue le 11/10, le pilote `files` tire de toute origine figée.)*
+  **Décision attendue (extension de route)** : la variante « fichiers déclarés » ne sait tirer
   que d'une version GitHub. Enhancer, Face Analyzer et MuseTalk demandent qu'un fichier déclaré
   nomme SA source déclarée (`huggingface` à un commit, `github` à un tag, adresse fixe d'une
   source du registre), mêmes verrous (empreinte + taille, `download_asset`, refus d'un fichier
@@ -2923,7 +2935,9 @@ l'info de leur provenance »).
   l'entraînement SEUL (`train.py`, perte de synchronisation lèvres/audio) ; hors de la
   déclaration. Le garder ou le retirer : décision de Fabien (re-téléchargeable depuis le dépôt
   officiel).
-- ⏳ Restent : l'anonymizer (voie `yolo` existante — autre instance sur l'app) ; la désinstallation
+- ✅ *(relevé du 2026-12-26 : tous soldés, la liste des dérives est vide depuis le 18/10
+  (`tests_install_route.DRIFT_BUDGET`).)* Restent : l'anonymizer (voie `yolo` existante — autre instance
+  sur l'app) ; la désinstallation
   d'une ligne à fichiers déclarés (le retrait ne sait viser qu'un dossier) ; les poids DeepFace
   (tirés par la lib à l'usage, dans `AI-models` grâce à `DEEPFACE_HOME`, mais non installables par
   la route) ; la clé facultative `GITHUB_TOKEN` (proposition faite).
@@ -3040,7 +3054,9 @@ retirer SyncNet, go pour la clé GITHUB_TOKEN », puis « on termine tout ça »
   publie pas d'empreinte pour cette version → les trois assets officiels lus EN FLUX le 12/10 :
   identiques aux fichiers en service. Tests : `face_analyzer/tests_deepface_weights` (dont « la
   version est celle que la lib installée tire »).
-  🔚 La lib retélécharge encore d'elle-même un poids absent (dans `DEEPFACE_HOME`, donc au bon
+  ✅ *(relevé du 2026-12-26 : le backend vérifie la présence de son fichier déclaré avant de charger
+  (`deepface_backend.py`) ; la librairie ne télécharge plus à sa place.)* La lib retélécharge encore
+  d'elle-même un poids absent (dans `DEEPFACE_HOME`, donc au bon
   endroit, mais sans empreinte) : l'en empêcher demande que `common/backends/emotions.py` lise la
   déclaration d'une app du Lab — un monde nommé par le substrat. Le jour où l'app est portée
   (backend déclarant `ENGINE = 'deepface'`), la vérification ira dans son backend.
@@ -3134,6 +3150,9 @@ Verovio (LGPL-3) rend MusicXML / MEI / ABC et donne la correspondance temps ↔ 
 abcjs suppose une conversion MIDI → ABC (brique commune à écrire sur `pretty_midi`, ou `midi2abc`).
 
 ### Trois architectures, dans l'ordre recommandé (à trancher)
+
+*(relevé du 2026-12-26 : tranché le 16/10, architecture 1 construite avec MuScriptor
+(`muscriptor_backend.py`).)*
 
 1. **Un second process, à côté** : `extract_score` reste le « lead sheet » SheetSage2 que le rendu
    suit (YuE2 n'en joue que la mélodie, décision du 2026-10-16) ; un process OPTIONNEL « Partition
@@ -3789,7 +3808,7 @@ mécanismes de WAMA »*. La route suivie est celle de YuE2 (§Session du 2026-10
 | code | ✅ `install_library ace_step_1_5 --allow --apply` (allowlist accordée par Fabien, distincte de la validation du manifeste) : cloné au commit `ca1e85fe9430`, état constaté conforme |
 | poids | ✅ déjà installés par le pilote `hf` (9,4 Go : `acestep-v15-turbo`, `acestep-5Hz-lm-1.7B`, `vae`, `Qwen3-Embedding-0.6B`) |
 | anatomie | rôle `model` → Valider : la ligne déclare `engine: transformers` (faux — `backend_unserved` de `check_model_completeness`) ; le moteur est la librairie vendorisée. **Trou de la chaîne trouvé au 1er passage** : la proposition n'avait AUCUN moteur — `enforce_vendor_engine` ne reconnaissait qu'une forme du « le code vendorisé charge ce dépôt » (le défaut d'un `from_pretrained`, l'idiome de YuE) ; ACE-Step nomme le sien par une constante de module (`MAIN_MODEL_REPO`). `role_utils.vendor_names_repo` lit cette seconde forme — mesuré sur les moteurs vendorisés installés : aucune constante ne nomme un autre modèle du catalogue (le piège SheetSage2 du 2026-10-03 reste fermé) ; une constante dit le dépôt, pas ses rôles : les composants restent à revoir (la 1ʳᵉ proposition omettait `Qwen3-Embedding-0.6B`, et ses langues n'étaient pas au vocabulaire). Garde : `tests_dev_ai_bridge.VendorEngineFromSourcesTest` (contre-épreuves rouges). ✅ **La source du `transformers` faux, corrigée le 2026-11-06** (Fabien : « corrige la source du moteur ») : ni la carte ni un rôle — la DÉRIVATION du disque du 2026-09-07 (`dc48305c4`), d'avant la preuve du code distant (`_remote_only`, 01/10) ; cette preuve ne corrigeait que les dérivations suivantes, et la valeur écrite passait pour une déclaration (`deja_declares`), qui barrait la proposition (`fill_empty` ne comble qu'un vide). La carte (`library_name: transformers`, `custom_code`) l'aurait reposée à toute réinstallation. Règle : un moteur que le snapshot RÉFUTE et qu'aucun backend de ce moteur ne SERT n'est pas un fait (`model_registry.refuted_engine`, une lecture du snapshot `snapshot_engine_verdict` pour la synchro et pour l'installation) — la synchro le RETIRE (`engine: None`, lu comme un retrait par `model_sync.merged_composition`), l'installation ne pose pas celui de la carte (`provenance._card_engine`). **Mesuré avant d'écrire** : une seule ligne change, ACE-Step ; LocateAnything-3B (code distant aussi, carte `transformers`) garde son moteur, `LocateAnythingBackend` le sert. Garde : `tests_engine_derivation.ARefutedEngineIsNoFactTest`. ✅ **Les langues, le 2026-11-06** (proposition rejetée par Fabien) : `languages: ["50+ languages"]` passait la validation, qui ne regardait que la FORME de la liste. Le vocabulaire est OUVERT (678 codes ISO 639 distincts au catalogue), sa FORME est fermée : un code de 2 ou 3 lettres, une région BCP 47 éventuelle (`zh-cn`), ou `*` — `model_capabilities.is_language_tag`, pour les trois clés de langue (`LANGUAGE_CAPABILITIES`), lue par le validateur du kind (`validate_model_body`, donc le plan et « Valider ») et SERVIE aux rôles qui écrivent un manifeste `model` (`role_utils.model_vocabularies`) ; ses deux jumeaux, ramenés à la revérification : le PRODUCTEUR des langues d'une fiche (`prospector.card_facts` ne garde que les codes — le `language: code` des modèles de programmation aurait rendu invalide le manifeste que le rôle complète par ce fait) et le contrôle du CATALOGUE (`check_model_taxonomy`, même lecture `model_capabilities.languages_outside_vocabulary` : une ligne écrite par une découverte ne passe pas par le validateur ; mesuré : toutes au vocabulaire). **Mesuré avant d'écrire** : aucune valeur refusée au catalogue (145 lignes), au corpus ni au magasin. Gardes : `tests_manifest_proposals.ManifestProposalTest.test_a_language_that_is_no_language_code_makes_the_proposal_invalid`, `tests_dev_ai_bridge…test_the_vocabularies_carry_the_language_rule`, `tests.FaitsDeLaCarteTest` (l'étiquette `code`), `tests_taxonomy_guards.TaxonomyCommandLanguagesTest` (contre-épreuves rouges). ✅ **Les composants, le 2026-11-06** (Fabien : « on ne laisse pas de trou ou de piège ») : l'anatomie DEVIENT ce qu'on tire, et rien ne vérifiait qu'elle était complète — la 1ʳᵉ proposition oubliait `Qwen3-Embedding-0.6B/` et `acestep-v15-turbo/silence_latent.pt`. ⚠ *Diagnostic corrigé deux fois* : un signal propre à ACE-Step (pansement), puis, à la revérification, « les règles de variantes existantes suffisent, aucun champ » — **faux à la mesure** : sur les 44 anatomies du catalogue, 25 laissaient des poids hors composants, et après les règles existantes (complétées des noms de quantisation GGUF et ONNX, des copies de pipeline, des conversions `transformers` d'un `.nemo` ou d'un `.pt`) il restait des AUTRES modèles du même dépôt (YOLO), un composant facultatif (`safety_checker`), un VAE alternatif, des voix lues mais non déclarées (Phonon) et des motifs qui ne désignaient rien (CodeFormer) — indiscernables d'un oubli par le nom. Règle (`model_installer.anatomy_gaps`) : chaque poids est réclamé, reconnu comme variante, ou ÉCARTÉ avec sa raison (`composition.excluded`, `WAMA_MANIFEST_SPEC §7`) ; trois lieux — l'installation refuse avant de tirer, « Valider » refuse ce que le plan montre (`ManifestKind.confront`), `check_model_completeness` nomme les lignes (`anatomy_incomplete`) ; le rôle `model` reçoit la règle (`prompts/model.txt` §9). Anatomies corrigées dans leur déclaration : YOLO (dérivées : les autres poids du dépôt écartés), SD 1.5 et SDXL (`imager/utils/model_config.py`), Phonon (voix), CodeFormer (motifs de fichiers). Restait **1** : `anonymizer:yolo:yolo11l_face_plate_signs.pt`, renommé à la main avant la chaîne (le dépôt porte `yolo11l_panoramax.pt`) — ✅ *renommé au nom publié le même jour (décision de Fabien), clé suivie par `succession.rekey`* ; et les deux versions GitHub (`Phhofm/models`) n'avaient aucun inventaire — ✅ celui d'une version est le dossier que le pilote `github` a posé. **46 anatomies sur 46 complètes.** Garde : `tests_anatomy` (contre-épreuves rouges). ✅ **ACE-Step : l'anatomie complète par le rôle, lancé PAR L'ASSISTANT, le 2026-11-07** (Fabien : « on passe par la route, on l'éprouve, on robustifie ») — six tours d'un fil de développement (ILaaS qwen-3.6-35b) ont mis au jour SIX trous, comblés dans la route : ① le rôle ne jugeait que la FORME et se disait « VALIDE » d'une anatomie que « Valider » refusait → il passe sa sortie au juge même de « Valider » (`proposals.judge`, la superposition et la liste de `plan`) et se reprend UNE fois sur le verdict ; ② refusé, le modèle a ÉCARTÉ l'encodeur de texte (« not used ») et `silence_latent.pt`, et « écarté » vingt configurations → une exclusion n'écarte qu'un POIDS, et un poids que le code VENDORISÉ du moteur nomme (`vendor_installer.vendored_code_names`, chaînes littérales du clone — `init_service_loader_components.py:90`, `init_service_loader.py:211`) ne s'écarte pas (`anatomy_gaps` : `excluded_but_read`) ; ③ repris, il n'a pas su corriger → ces deux faits sont MÉCANIQUES et le rôle les pose lui-même (`role_utils.enforce_engine_read_anatomy`, sur `model_installer.engine_read_weights`) ; ④ une réinstallation par anatomie laissait le code distant (le DiT est chargé en `trust_remote_code`), les `spiece.model`, les gabarits de chat — MESURÉ sur les 37 anatomies tirées du Hub : 8 lignes déjà touchées (Audio8, SheetSage2, MusicGen ×3, Supra2, Higgs, Qwen-Image-Edit) → fichiers de bord complétés (`_PATTERNS_DE_BORD` : `*.py`, `*.model`, `*.tiktoken`, `*.jinja`) ; ⑤ la surface « dev » relancée avec WAMA démarrait encore : le tour perdait ses outils en silence et répondait « Outil inconnu » → le tour le DIT (`mcp_client.dev_surface_unreachable`, au prompt et au résultat) ; ⑥ l'assistant a confié à Claude Code, en ÉCRITURE, la « correction » du fichier d'`outputs/`, puis lu le verdict périmé de ce fichier pour faire valider → une sortie de rôle ne se corrige pas à la main (`dev_claude_code` refuse), sa lecture porte le verdict de « Valider » À L'INSTANT (`dev_read_output` : `validate_now`), et l'outil de plan lit la file (`plan_model_integration` : `awaiting_decision`) et nomme le rôle `backend` au lieu de « écrire le backend ». **Mesuré avant d'écrire** : 48 anatomies sur 48 restent complètes ; une réinstallation de la proposition d'ACE-Step apporte 27 fichiers sur 28 (`.gitattributes` seul reste). Proposition au magasin, « Valider » : 0 refus (5 composants, moteur `ace_step_1_5`) — **la validation est à Fabien**. Gardes : `tests_dev_ai_bridge.ModelRoleTakesOneRepriseOnTheVerdictTest`, `…EngineReadAnatomyIsAFactTest`, `tests_anatomy` (`…vendored_engine_reads…`, `…exclusion_sets_a_weight_aside…`, `…brings_what_loaders_read…`), `tests_manifest_proposals` (`…verdict_validate_will_give…`, `…says_what_validate_says_now`), `tests_mcp_client…unreachable_dev_surface_is_said…`, `tests_dev_job_follow_up…never_corrected_by_hand`, `tests_model_loaded_by` (`…backend_role`, `…waiting_proposal…`, `…reads_the_queue_itself`) — contre-épreuves rouges |
-| backend | ⏳ rôle `backend` → revue → Valider. ⚠ Le code amont TÉLÉCHARGE un composant absent (`init_service_downloads._ensure_models_present`, Hub ou ModelScope) : le backend ne doit l'atteindre qu'avec un paquet complet, et le refuser plutôt que tirer (règle « par la route ») — 🔄 **2026-11-08, par l'assistant** (manifeste validé par Fabien la veille). 1ᵉʳ essai refusé par les contrôles : `SUPPORTED_MODELS` dans la classe, le clone nommé en paquet requis, et l'appel de `initialize_service`, qui mène au téléchargement (`_ensure_models_present` → `snapshot_download`) ET réécrit le code `.py` du snapshot installé (`_sync_model_code_if_needed` : `_check_code_mismatch` rend `configuration_acestep_v15.py`, `modeling_acestep_v15_turbo.py`). Comblé dans la route : la matière du rôle porte la doc d'inférence du clone, les fonctions qui téléchargent ou y mènent, et le code de l'entrée documentée (`run_backend.vendor_material`) ; les contrôles refusent un backend qui en appelle une (`check_source`, lecture commune `common/utils/download_calls.py`, sortie de `tests_install_route`) ; le rôle se reprend une fois sur leur verdict ; la file et la route disent le verdict du moment (`backend_proposals.refusals`) |
+| backend | ✅ rôle `backend` → revue → Valider. ⚠ Le code amont TÉLÉCHARGE un composant absent (`init_service_downloads._ensure_models_present`, Hub ou ModelScope) : le backend ne doit l'atteindre qu'avec un paquet complet, et le refuser plutôt que tirer (règle « par la route ») — 🔄 **2026-11-08, par l'assistant** (manifeste validé par Fabien la veille). 1ᵉʳ essai refusé par les contrôles : `SUPPORTED_MODELS` dans la classe, le clone nommé en paquet requis, et l'appel de `initialize_service`, qui mène au téléchargement (`_ensure_models_present` → `snapshot_download`) ET réécrit le code `.py` du snapshot installé (`_sync_model_code_if_needed` : `_check_code_mismatch` rend `configuration_acestep_v15.py`, `modeling_acestep_v15_turbo.py`). Comblé dans la route : la matière du rôle porte la doc d'inférence du clone, les fonctions qui téléchargent ou y mènent, et le code de l'entrée documentée (`run_backend.vendor_material`) ; les contrôles refusent un backend qui en appelle une (`check_source`, lecture commune `common/utils/download_calls.py`, sortie de `tests_install_route`) ; le rôle se reprend une fois sur leur verdict ; la file et la route disent le verdict du moment (`backend_proposals.refusals`) *(relevé du 2026-12-26 : fait le 10/11 (`bdb487518`).)* |
 
 **La notification d'une tâche de développement mène à sa décision** : la fin du librarian disait
 « Propositions écrites (en attente de validation) » sans bouton « Ouvrir ». `dev_tools.proposals_url`
@@ -4176,6 +4195,7 @@ noter les erreurs par page — une mesure WAMA, pas le banc d'un auteur.
   d'entraînement de homr) est déjà accepté (MusicGen, MuScriptor : `LICENSING.md` l.57-58). La veille
   l'avait listé à trancher sans relire `LICENSING.md`. Reste à faire à l'intégration : la ligne du
   moteur retenu dans `LICENSING.md` (copisteria : Apache-2.0, sans réserve).
+  ↳ *(relevé du 2026-12-26 : la ligne de copisteria est dans `LICENSING.md`.)*
 - (d) **Détection automatique, choix laissé à l'utilisateur** — c'est un mécanisme EXISTANT, pas
   un neuf : `Param.default_from` (le fichier PROPOSE la valeur d'un réglage, avec sa NOTE ; au
   dépôt dans le navigateur, `WamaParams.bindDefaultFrom`, et à la naissance sur le serveur,
@@ -4478,7 +4498,8 @@ qui restaient sans outil (mémoire et carte, disque, nettoyeur, surveillance, sa
   dans le dictionnaire au lieu des aides communes (`sampling_temperature/_seed/_top_p`, `base.py`) —
   la graine n'est pas posée sur les générateurs (`seed_generators`) ; à corriger après validation.
   Les six propositions précédentes du soir : à rejeter (aucune ne passe l'essai d'aujourd'hui).
-  ⏳ Validation de Fabien (« Valider » écrit le module ; relancer les workers pour que le composer
+  ✅ *(relevé du 2026-12-26 : validé et écrit le 10/11 (`bdb487518`, `ace_step1_5_backend.py`).)*
+  Validation de Fabien (« Valider » écrit le module ; relancer les workers pour que le composer
   l'emploie).*
 - **Deux jumeaux laissés par la session (revérification du 2026-11-10)** : ⏳ `dev_docs.module_api`
   (l.80) résume une fonction par la première LIGNE de sa docstring, le défaut que
@@ -4548,7 +4569,8 @@ ABC plus bas.
 - **Synthèse neuronale MIDI → audio** : rien de mûr, ouvert et multi-instrument en 2026 — MIDI-DDSP
   archivé (2024) ; Magenta RealTime 2 (Apache-2.0 / CC-BY 4.0) est un générateur guidé par le MIDI,
   pas un rendu fidèle ; P-MUSE, MIDI-VALLE, MIAO sans poids utilisables.
-- ⏳ **À trancher par Fabien** — (a) le moteur du lecteur : abcjs + une banque MIDI.js vendorisée
+- ✅ *(relevé du 2026-12-26 : tranché le 08/11 (SpessaSynth et FluidSynth).)* **À trancher par Fabien** —
+  (a) le moteur du lecteur : abcjs + une banque MIDI.js vendorisée
   (le plus simple, déjà là) ou SpessaSynth + GeneralUser GS / MuseScore_General en SF3 (le meilleur
   rendu) ; (b) la banque et sa licence (taille servie) ; (c) un export audio serveur (FluidSynth) ou
   non. La forme visée, universelle : une version « MIDI » de plus dans le TRANSPORT commun
@@ -4690,7 +4712,9 @@ d'orchestre symphonique, comment se passe le découpage ? »*
   arxiv.org/abs/2609.33265 (SCISSOR), github.com/ZFTurbo/Music-Source-Separation-Training,
   mvsep.com/algorithms. Licences de Banquet et AudioSep NON vérifiées.
 
-⏳ **Reste** : BS-RoFormer SW (licence) ; la séparation par requête (Banquet / SAM Audio) — décision ;
+🔄 *(relevé du 2026-12-26 : SAM Audio livré le 14/11 (`3f442e125`) ; reste la licence des poids
+BS-RoFormer SW.)* **Reste** : BS-RoFormer SW (licence) ; la séparation par requête (Banquet / SAM Audio)
+— décision ;
 la séparation pour le transcriber (voix isolée) et l'enhancer.
 
 ### SAM Audio : décision et terrain mesuré (2026-11-13)
@@ -4795,11 +4819,15 @@ français du vocabulaire commun lus à l'envers par `midi_score.instrument_keys`
 (`stems_by_query: False` déclaré). **Trou de la route comblé au passage** : le pilote `files` n'envoyait
 aucun jeton à un dépôt à accès contrôlé quand l'installation n'a pas d'utilisateur (ligne de commande) —
 `None` = le jeton de l'instance, la règle de `api_keys.download_token` (401 sur `config.json`).
-⏳ L'essai de bout en bout dans le Composer (workers relancés le 2026-11-15 ; aucune card n'a encore
+✅ *(relevé du 2026-12-26 : SAM Audio a rendu des cards dans le Composer (relevé plus bas dans ce
+document).)* L'essai de bout en bout dans le Composer (workers relancés le 2026-11-15 ; aucune card n'a
+encore
 demandé SAM Audio) ; `large` (14,9 Go) non servi.
 ✅ /reverif du 2026-11-15 : manifeste `app` du composer réexporté (réglage, modèle, `einops` requis) ; jumelle
 `composer_01` régénérée (`substitute … params`, non versionnée) ; page servie : le réglage et sa borne
-`stems_by_query` y arrivent. ⏳ **Un second découpage fenêtré** : `stitch`/`chunk_bounds` recousent en
+`stems_by_query` y arrivent. 🔄 *(relevé du 2026-12-26 : brique commune `per_window` livrée et adoptée
+par la restauration audio le 16/12 (`6ba63bc6a`) ; reste SAM Audio.)* **Un second découpage fenêtré** :
+`stitch`/`chunk_bounds` recousent en
 fondu linéaire ce que `audio_enhancer.py` (DeepFilterNet, l.426-474) fait déjà en flux, écrit en ligne et
 sans garde — une brique commune (`common/utils/`, raccord en flux) les servirait toutes deux ; non
 ramenée (le chemin du rehausseur n'a aucun test qui le tienne).
@@ -4840,7 +4868,9 @@ d'où le décodage PARESSEUX (l'original, puis une piste seulement quand elle qu
 de 1,5 Go, dite). Les niveaux sont des réglages de la card (`remix_levels`, mapping ; les pistes à 0 dans
 `remix_without`), lus par `tasks.remix_gains` : ce qu'on entend est ce que « Rendre le mixage » écrit
 (le noyau lance l'étape en cochant sa case, `ctx.run`). Une card qui n'a que ses pistes ouvre la page
-(`Surface.opens_with`) — ⏳ *à retirer, décision de Fabien du 2026-11-17 : le mixeur va dans l'onglet
+(`Surface.opens_with`) — 🔄 *(relevé du 2026-12-26 : le mixeur est dans l'aperçu depuis le 19/11
+(`857a69706`) ; `opens_with` est toujours au code.)* *à retirer, décision de Fabien du 2026-11-17 : le
+mixeur va dans l'onglet
 « Pistes séparées » de l'APERÇU de la card originale (la face du process `separate`, qui sert
 aujourd'hui l'index JSON brut — mesuré) ; la page d'édition reste aux cards qui ont une partition.*
 Joué au navigateur (serveur jetable, lancement intercepté) : lecture continue
@@ -4925,7 +4955,9 @@ devine pas ») — sondes `probe_lot_truth*.py` sur le lot 904 (« Plus d'eau »
   `separation_model`, mais ni `separate_stems` ni aucun `remix_*`.
 - *Défaut trouvé* : 2 des 3 références de lot de la base portent `csrfmiddlewaretoken` — quand le schéma
   de l'app est calculé par élément, la ⚙ de lot retient le formulaire BRUT (`batch_views.py:826`,
-  `read_settings_payload(request)` sans schéma). ⏳ À corriger au commun (ne retenir que les réglages).
+  `read_settings_payload(request)` sans schéma). ✅ *(relevé du 2026-12-26 : corrigé au commun le 17/11
+  (`58fb87637`) ; les références déjà en base n'ont pas été vérifiées.)* À corriger au commun (ne
+  retenir que les réglages).
 - *L'aperçu de l'originale* : onglets « Pistes séparées », « Partition réduite », « Partition
   complète », « Paroles de l'entrée », « Paroles écrites ». L'onglet « Pistes séparées » sert
   l'index JSON (`application/json`) — un fichier interne montré à l'utilisateur. Celui d'une piste :
@@ -5008,7 +5040,8 @@ existante s'étend aux audios non positionnables (copie AAC en M4A, tous les MP3
 (aperçu, transport des surfaces, original du mixage) ; traitements et téléchargement gardent
 l'original ; aucun correctif local au mixage. La règle « positionnable » reste un fait de banc
 rejouable (sondes `probe_t4_mp3.py`, `probe_t4_copies.py` de 2a), pas une liste écrite à la main.
-⏳ Confié à 2a ; le rattrapage des 45 MP3 existants passe par un compte à blanc avant toute écriture.
+✅ *(relevé du 2026-12-26 : soldé le 19/11.)* Confié à 2a ; le rattrapage des 45 MP3 existants passe par
+un compte à blanc avant toute écriture.
 📏 **Volume** (Fabien : « la refusion un peu plus faible que l'audio d'origine ») — mesuré sur les
 extraits : original −16,1 dBFS, toutes les pistes −16,6, sans la voix −17,2 (l'énergie de la voix
 retirée : attendu). À fenêtre ÉGALE (2a, hors navigateur, mêmes échantillons) : la somme des pistes
@@ -5024,7 +5057,9 @@ l'originale à l'échantillon) ; le cover garde sa « partition jouée ». La gr
 EXISTE pour la partition complète : celle d'une piste prend les temps de l'ORIGINALE
 (`composer/tasks.py:631-636` → `_full_score`, `beat_grid(pulse_abs)` l.689, depuis le 2026-11-15) —
 les parties assemblées tombent sur les mêmes mesures. Non vérifié pour la partition réduite.
-⏳ **Décisions de Fabien** : nom de l'originale et place de « Piste : … » ; péremption sur « auto » qui
+🔄 *(relevé du 2026-12-26 : décisions rendues, nom et péremption livrés (`194c5ea92`) ; les cards de
+pistes disparues et les partitions par instrument ne sont pas vérifiées.)* **Décisions de Fabien** : nom
+de l'originale et place de « Piste : … » ; péremption sur « auto » qui
 tirerait le même modèle, et rejeu d'un amont coûteux (dire / demander) ; cards de pistes disparues ;
 partition réduite sur une piste de percussions.
 ~~⏳ **Card = volet, une source** : chantier commun, toutes les apps (mesure ci-dessus).~~ Formulation
@@ -5127,7 +5162,8 @@ environnement à part (socle multi-venv du 2026-11-11).
 - *De « meilleurs » SAM Audio* : seul `small` est au catalogue ; `large` (14,9 Go) n'a jamais été
   servi. Au vu des notes ci-dessus, il n'apporterait rien sur les pistes que Demucs sait rendre.
 
-**Propositions de Fabien (même message), ⏳ à trancher — rien d'écrit** :
+**Propositions de Fabien (même message), ✅ *(relevé du 2026-12-26 : idée confirmée le 24/12 au soir ; le
+chantier s'ouvre après les installations de séparateurs.)* à trancher — rien d'écrit** :
 - *Demucs par défaut, SAM Audio en complément* pour les seuls instruments que l'utilisateur nomme
   et que Demucs ne rend pas ; jamais deux fois le même instrument par deux modèles, sauf pour une
   évaluation comparative (c'est le plan d'essais, `WAMA_QUALITE §10.12`). Les mesures vont dans ce
@@ -5350,6 +5386,8 @@ MESURES WAMA :
 de l'OCR à positions (`ocr_process`), pas du Reader. (b) Les positions natives de PaddleOCR-VL
 (détection comprise, page 2) demandent un moteur llama.cpp ou transformers ≥ 5 : décision de venv/route.
 La ligne installée reste au catalogue en attendant ; elle se retire par le bouton si (a) est écarté.
+↳ *(relevé du 2026-12-26 : la voie (b) n'est plus bloquée par le venv depuis le 07/12 (`775f2ba5c`) ; le
+choix (a) ou (b) reste à Fabien.)*
 
 ## Session du 2026-11-10 (nuit) : la prospection ne remonte pas toujours le MEILLEUR de la famille (constat mesuré, chantier ouvert)
 
@@ -5390,7 +5428,9 @@ téléchargements fait gagner les reconditionnements.
    (`benchmark_sync`) ; la musique n'a pas de banc — l'auteur publie sa table de qualité sur ses
    cartes (« Model Zoo »), pas lisible par machine.
 
-⏳ **Chantier (Fabien)** : vérifier, pour chaque modèle INSTALLÉ, si un membre de sa famille
+✅ *(relevé du 2026-12-26 : livré le 11/11 (`cc97e5852`, `seed_hf_family_upgrades`), « Prospecter »
+propose le meilleur membre de la famille.)* **Chantier (Fabien)** : vérifier, pour chaque modèle
+INSTALLÉ, si un membre de sa famille
 officielle (collection, `new_version`) de meilleure qualité tient sur la carte, et le PROPOSER en
 remplacement — décision humaine, remplacement par `succession.supersede`. Peu de cas attendus ;
 ACE-Step en est un (turbo installé, SFT / XL-SFT plus fidèles).
@@ -5401,7 +5441,8 @@ installé. Deux mécanismes existent : la **dorsale** (`base_model`, né pour le
 s'installe d'abord, sa désinstallation prévient — `model_readiness`, `rows_depending_on`) — rien en
 double, mais la relation décrit aujourd'hui un adaptateur ; le **dépôt frère** (composant `repo`,
 `component_repos`, né pour le VAE de YuE2) — tel quel, mais il rangerait le dépôt principal (9 Go)
-à côté de chaque variante. ⏳ Décision de Fabien. En attendant : `acestep-v15-sft` est INSTALLÉE
+à côté de chaque variante. ✅ *(relevé du 2026-12-26 : dorsale choisie dans la nuit du 10 au 11/11
+(ci-dessous).)* Décision de Fabien. En attendant : `acestep-v15-sft` est INSTALLÉE
 (par la route : `scout` → « Installer »), sa proposition d'anatomie (rôle `model`, 0 refus) reste en
 file et n'est PAS validable — rôle du DiT nommé `dit` au lieu de `diffusion_transformer` (le rôle
 n'aligne pas les noms sur une ligne existante du même moteur : manque de la route), composants du
@@ -5518,7 +5559,8 @@ exigé, obtenu).
   des choix en gardant ses poids. Garde : `tests_uninstall_withdraws` (quatre branches, quatre
   mutations rouges).
 
-⏳ **Attend la relance des workers (geste de Fabien)** — ils tournent avec le code chargé à leur
+✅ *(relevé du 2026-12-26 : workers relancés et XL-SFT jouée le 11/11 (`773b22a33`).)* **Attend la
+relance des workers (geste de Fabien)** — ils tournent avec le code chargé à leur
 démarrage (le 10/11 au soir) : l'ancien `memory_manager` additionne la dorsale (SFT pesée 13,8 Go
 au lieu de 9,34, XL-SFT 27,9) et l'ancien backend n'a pas la précision BF16. Après la relance :
 1. relancer la XL-SFT (`start_composer(generation_id=1448)`) ;
@@ -5762,7 +5804,8 @@ code a établi, et ce qui a été comblé DANS la route :
    `['inworld-voice-isolation']`, `find_spec('inworld')` vrai). Le contrôle d'une proposition ne
    vérifie que la FORME de cette liste (`backend_proposals.py:301-302`). Et la route dit alors une
    étape FAUSSE : « ajouter le modèle au SUPPORTED_MODELS de InworldVoiceIsolatorBackend, qui ne
-   nomme pas ce modèle » — il le nomme. ⏳ non corrigé (voir « Reste »).
+   nomme pas ce modèle » — il le nomme. ✅ *(relevé du 2026-12-26 : corrigé le 03/12 (`5060491b2`).)* non
+   corrigé (voir « Reste »).
 
 **Réparation du venv** (décision de Fabien, option 1) : `libnccl.so.2` a reçu un inode neuf, sur
 place — copie dans le même dossier, empreinte vérifiée contre le `RECORD`, puis remplacement ; un
@@ -5833,7 +5876,9 @@ variantes — à mesurer, quota 429) ; le filtre du catalogue de la page (`index
    paquet déjà installé changerait de version (la librairie elle-même exceptée), en nommant le
    remède (`constraints.no_deps` ou `constraints.pip` au manifeste) ; la même simulation dans le
    rôle `librarian` ; le plan dans le résumé de l'accord demandé par l'assistant ; la sortie de pip
-   au journal. ⏳ décision : refuser net, ou demander un accord explicite par paquet déplacé.
+   au journal. ✅ *(relevé du 2026-12-26 : refus net, livré le 02/12 (`fe606c90b`) et étendu le 09/12 à
+   toute exigence rompue (`bf622552a`).)* décision : refuser net, ou demander un accord explicite par
+   paquet déplacé.
 2. **Plus d'écriture sur place** d'un fichier que les services tiennent, et la relance dite après
    une installation. ⏳ à concevoir (pip n'offre pas de remplacement atomique : installer dans un
    environnement à part, ou arrêter les services le temps de l'installation).
@@ -6278,7 +6323,9 @@ Défaut d'ordre trouvé en l'écrivant : pour un moteur qu'aucun backend ne port
 (`_engine_library_due`), dans le geste comme dans l'étape affichée.
 
 Tenu par `model_manager/tests/tests_route_run.py` (la décision, la ronde entière avec ses attentes, les
-trois surfaces) et `tests_model_loaded_by.py` (l'ordre librairie → backend). ⏳ Pas encore vu sur un vrai
+trois surfaces) et `tests_model_loaded_by.py` (l'ordre librairie → backend). ✅ *(relevé du 2026-12-26 :
+route menée jusqu'au service sur deux vrais modèles, VibeVoice-ASR-HF (`852f62c1a`) et
+MossFormer2_SE_48K (`467001e2c`).)* Pas encore vu sur un vrai
 modèle : il faut une relance complète (table `model_manager/0035`) et un modèle neuf à mener.
 
 **Le débruiteur d'image est tiré par sa tâche** (`ai_upscaler.image_denoiser`), au curseur de la card,
@@ -6686,7 +6733,9 @@ voie vendorisée par la route.
 Fabien (« Valider » l'a écrit) puis commité à sa demande (`852f62c1a`) — route terminée, le modèle
 sert le transcriber, le composer et le describer. « Valider » ne commitant rien, le module est resté
 deux jours hors du dépôt : d'où l'intention d'un commit PROPOSÉ par l'assistant (`ROUTE §10.8.8`).
-⏳ Reste la comparaison sur un audio long, puis le retrait de `transcriber:vibevoice-asr` et de la
+✅ *(relevé du 2026-12-26 : retrait fait le 16/12 (`70e8d1fc8`, `REMOVAL_LEDGER R304`), sans nouvelle
+comparaison.)* Reste la comparaison sur un audio long, puis le retrait de `transcriber:vibevoice-asr` et
+de la
 librairie `vibevoice` — décision de Fabien.
 🔄 *2026-12-16 — comparaison sur trois enregistrements SUMM-RE (19 à 20 min, 3-4 locuteurs), mesures
 de WAMA (`ResultEvaluation`, même référence).* **L'ancienne voie n'est PAS encore mesurée** : ses
@@ -6812,6 +6861,8 @@ meilleur » n'entre dans une combinaison que par une transformation DÉCLARÉE a
 `benchmark_meta` ; (d) revoir le seuil fixe du pont (r ≥ 0,8) pour un accord jugé contre la
 distribution des autres accords — décision de Fabien. Rapport complet (anglais, une URL par
 affirmation) : rédigé dans un dossier temporaire de la session, non versionné — l'essentiel est ici.
+↳ *(relevé du 2026-12-26 : absorbée par l'indice unifié (décisions du 19/12, `4bd1e4612`) ; reste
+l'examen à fond de BenchLM, dont aucune trace n'a été trouvée.)*
 
 ## Session du 2026-12-14 — DeepSeek-OCR, prospecté par la route : les bancs publiés suffisent
 
@@ -6905,7 +6956,9 @@ testées (arXiv 2603.04710) ; MetricGAN+ dégrade dans 40 configurations médica
 génératif pur passe sous le signal brut et hallucine à faible rapport signal/bruit (arXiv
 2505.23212).
 
-⏳ **Décision de Fabien** : quels candidats mener par la route (`/route-modele`) puis mesurer au banc
+🔄 *(relevé du 2026-12-26 : MossFormer2_SE_48K choisi et livré le 16/12 (`467001e2c`) ; TF-GridNet,
+LavaSR et MossFormer2_SR_48K restent à décider.)* **Décision de Fabien** : quels candidats mener par la
+route (`/route-modele`) puis mesurer au banc
 de WAMA — en tête pour un débruitage fidèle, MossFormer2_SE_48K (rétablit fréquence et canaux,
 Apache) et TF-GridNet URGENT 2025 (fréquence native, discriminatif) ; pour l'extension de bande,
 LavaSR et MossFormer2_SR_48K.
@@ -6960,7 +7013,8 @@ commit), MossFormer2_SR_48K (aucun banc comparatif). AudioSR écarté (pire LSD 
 mesurent une BAISSE après débruitage, discriminatif compris (NCSN++M : 94,1 → 91,4 avec Whisper
 turbo [T], arXiv 2605.12107). Rien n'a mesuré DeepFilterNet 3 avant Whisper.
 
-⏳ **Proposition, décision de Fabien attendue :**
+🔄 *(relevé du 2026-12-26 : point 1 livré le 16/12 (`467001e2c`) ; points 2 à 5 toujours à décider.)*
+**Proposition, décision de Fabien attendue :**
 1. **Intégrer MossFormer2_SE_48K** par la route (choix de Fabien, confirmé par les bancs : meilleur
    que DeepFilterNet et Resemble en PESQ, neutre pour la reconnaissance, Apache). Points à régler à
    l'intégration : `no_deps`, poids en fichiers déclarés lus par chemin, choix du GPU global.
@@ -7336,7 +7390,10 @@ Le seuil d'admission (développement, assistant outillé) lit le rang dans la po
    rien ne dit quels TIRAGES changeraient. Aucune commande ne photographie « qui est tiré, pour quelle
    tâche, à quel cran du curseur, pour quel profil de compte » avant et après un changement de note.
 
-### 5. Proposition (⏳ décision de Fabien)
+### 5. Proposition (✅ décision de Fabien)
+
+*(relevé du 2026-12-26 : photo des tirages (`0aa0125eb`), indice unifié (`4bd1e4612`) et banc du code
+(`60622bbbc`) sont livrés, ce titre n'attend plus de décision.)*
 
 Dans l'ordre, chaque marche mesurée par la précédente :
 - **(i) La photo des tirages** — l'instrument des essais/erreurs : pour chaque tirage déclaré (tâche ×
@@ -7495,6 +7552,8 @@ le choix que d'agréger, confronter, unifier proprement, comme BenchLM »** — 
 fond ; puis une unification PROPRE (une estimation à plusieurs bancs, intervalles compris, contrôlée
 contre les ordres lus sur les sites sans API), chaque pas mesuré par `draw_snapshot --compare
 baseline_2026-12-16`. Rien n'est changé dans le tirage à ce jour.
+↳ *(relevé du 2026-12-26 : décidé le 19/12 et en service dans le tirage depuis le 20/12 (`4bd1e4612`,
+`2a9c9af2c`, `5cc6c0cd1`) ; reste la vidéo, non servie.)*
 
 ## Session du 2026-12-18 — Qwen 4 par la route, et un modèle qui VOIT classé dans chaque tâche qu'il sait faire
 
@@ -7577,7 +7636,9 @@ Reader compris (aucune note OCR). Corpus régénéré : 439 manifestes `model`.
    d'un MoE consignée égale au disque n'est PAS un défaut : la mesure d'un chargement Ollama ne
    consigne qu'un modèle tenu ENTIER sur la carte (`model_registry`, « couches versées en RAM ») ;
    36 Go sur 24 ne se mesurent pas, et le besoin réel d'un chargement partiel n'a pas de sens seul.
-⏳ **Marches 2 et 3** (accordées, non commencées) : une brique commune « voir » (adoptée par
+🔄 *(relevé du 2026-12-26 : marche 2 livrée pour le Describer et `look_at_image` ; reste la description
+locale, sans tirage par la note.)* **Marches 2 et 3** (accordées, non commencées) : une brique commune «
+voir » (adoptée par
 `look_at_image`, le Describer image/vidéo, le second lecteur du Reader) ; la recherche multimodale
 en ÉTENDANT la recherche sémantique des files (`common/vectors/media_index.py`).
 → *Précisé par Fabien le 2026-12-19.* **Marche 2** : la brique existe déjà —
@@ -7591,7 +7652,8 @@ catalogue, locale ou distante, et `describer/workers._see` la tire par le sélec
 (`tool_api.pictures_shown`) ; ⏳ leur description locale prend encore le gabarit, sans tirage par la note. **Marche 3** : avant d'étendre, VÉRIFIER la recherche existante — Fabien ne
 retrouvait plus la voiture dans l'anonymizer. Mesuré et corrigé le jour même (résidence courte,
 mot d'attente : `WAMA_MEMORY §7sexies.1`, « 2026-12-19 ») ; reste la question des langues, mesurée
-au même endroit (⏳ traduction de la requête par la couche commune).
+au même endroit (✅ *(relevé du 2026-12-26 : requête traduite en anglais depuis le 19/12 (`186ff7b2c`).)*
+traduction de la requête par la couche commune).
 
 ## Indice unifié des notes tierces — décisions du 2026-12-19
 
@@ -8136,7 +8198,9 @@ annonçait 23,1 Go avant de le savoir, et le tag `UD-` en sert un en BF16.
 - La DrumSep installée par l'assistant est le **même poids** que la ligne MVSep 8195 (MDX23C 6 pistes,
   8,85 dB). Son moteur, `stems.cpp`, est un programme C++/ggml à compiler (CMake) : hors de la route
   `library` (PyPI par son nom, ou origine figée pour pip). C'est pourquoi le rôle `librarian` a
-  échoué — et son message (« réseau/proxy ? ») attribuait mal la cause : ⏳ défaut de la route à
+  échoué — et son message (« réseau/proxy ? ») attribuait mal la cause : ✅ *(relevé du 2026-12-26 :
+  corrigé le 23/12 (`603d4a61d`), un nom absent de PyPI n'est plus dit panne réseau.)* défaut de la
+  route à
   corriger (dire « le moteur n'est pas une distribution Python »).
 - **Le même poids existe en PyTorch** (`MDX23C-DrumSep-aufr33-jarredou.ckpt` + `config_drumsep_mdx23c.yaml`),
   publié dans la version `model-configs` du dépôt GitHub `nomadkaraoke/python-audio-separator`, et

@@ -316,7 +316,9 @@ VRAIE cause (sous le plancher, non lançable pour ce compte, source en panne) et
 niveau. Un rôle lancé pour MESURER le modèle nommé (le banc de code, `code_bench.attempt_task`,
 `development_models.ROLE_MEASURES_ENV`) n'y est pas soumis : sinon un modèle sans score ne serait
 jamais mesuré — trouvé par le relecteur neuf de la revérification.
-⏳ **Mesuré le 24/12 (fmoreau et `system`, 7 modèles lançables, tous locaux)** : seuls gemma-4-31B
+✅ *(relevé du 2026-12-26 : tranché le 25/12 (`5859882e6`, `development_models.py`), seuil à 74 et Qwen4
+admis par déclaration ; reste l'admission lue sur l'indice unifié, qui retirera cette déclaration.)*
+**Mesuré le 24/12 (fmoreau et `system`, 7 modèles lançables, tous locaux)** : seuls gemma-4-31B
 QAT (rang 78,7, Arena texte, population 314) et qwen3.8 (74,8, Arena) passent ; **Qwen4 est EXCLU**
 (rang 15,1 : noté par AA v5.1 seul, population de 93 modèles frontière, valeur 24,0), alors que
 l'indice unifié le place DEVANT qwen3.8 (−0,945 contre −2,168). C'est la comparaison de rangs de
@@ -351,7 +353,8 @@ il n'y a pas de conclusion du concile, la synthèse qui suit est celle de la ses
 - Relu au code : le chapeau des idées craignait une escalade en boucle, qui créerait des tâches
   GPU. C'est faux : la reprise est un tour rejoué, une seule fois (`assistant_engine.py:1596`,
   `escalated_from is None`).
-⏳ **Décision de Fabien attendue** sur A et sur (a) + (d).
+✅ *(relevé du 2026-12-26 : rendue le 16/12 (ligne suivante).)* **Décision de Fabien attendue** sur A et
+sur (a) + (d).
 → *2026-12-16, Fabien* : **(a) + (d) validés sur le principe** ; **A mis en doute** — *« les votes
 humains ne me semblent pas une bonne voie »* —, avec la demande d'une cartographie complète des notes
 et d'un réalignement entre bancs. Cartographie MESURÉE le jour même : `PROSPECTION_PIPELINE.md`,
@@ -361,7 +364,9 @@ note de code). ⏳ La mesure qui remplace `coding` reste à trancher, après la 
 → *2026-12-16, soir* : ✅ **la photo des tirages est livrée** (`manage.py draw_snapshot`, même doc §6)
 et dit le défaut en clair — les rôles de développement d'un compte qui ouvre les distants tirent
 `gemma-4-31b-it` par l'Elo TEXTE de l'Arena, l'étage `family` ne classe jamais. Veille des bancs de
-code et place de l'ECI d'Epoch : même doc §7. ⏳ Décision de Fabien sur la source du code.
+code et place de l'ECI d'Epoch : même doc §7. 🔄 *(relevé du 2026-12-26 : tranché le 16/12, aucune source
+payante, banc interne livré le 21/12 (`60622bbbc`) ; reste la place de l'ECI.)* Décision de Fabien sur
+la source du code.
 
 **L'étage a priori a désormais des valeurs DÉCLARÉES, avec leur source** (2026-10-03, décision de
 Fabien) : `model_quality.DECLARED_PRIORS`, lu par la synchro quand la découverte ne dit rien.
@@ -422,7 +427,9 @@ MiniMax, chanté compris ; 0 à 50 inchangés. Gardes : `tests_signal_scale_subs
 AStageRanksOnlyIfItComparesTest` ; le test qui disait « le sous-indice gagne dès qu'il couvre
 quelqu'un » dit désormais « dès qu'il compare ».
 
-⏳ **TROUS DE NOTATION, TROUS DE SÉLECTION — question ouverte de Fabien (2026-11-10), pour une
+🔄 *(relevé du 2026-12-26 : trou de SÉLECTION traité les 12 et 13/11 (`4dd832acb`, `709088f22`) ; reste
+la NOTATION, 323 modèles tirables sur 596 sans note au 24/12.)* **TROUS DE NOTATION, TROUS DE SÉLECTION
+— question ouverte de Fabien (2026-11-10), pour une
 session neuve et le concile** (Q10, §8). *« Peut-on compléter les notes des modèles ? Mais le souci
 de modèles sans notation reviendra forcément à mon avis. Donc il faut à la fois gérer les trous de
 sélection et les trous de notation pour que le curseur ait une réponse honnête et alignée sur la
@@ -623,7 +630,9 @@ pas des décisions de Fabien.
   avant le rangement, aucune entre avant et après le rangement des deux lignes (Depth Pro δ1 manqué
   0,564, ZoeDepth 0,909). Sur ces données, l'ancien code (étage interne abstenu) tire lui aussi
   Depth Pro : la règle ne se voit que là où deux mesures rangées divergent — gardée par
-  `tests_internal_quality` et sa contre-épreuve. ⏳ La détection (visages et plaques,
+  `tests_internal_quality` et sa contre-épreuve. ✅ *(relevé du 2026-12-26 : depuis le 23/12 la classe
+  est la famille de la mesure, visages et plaques se classent séparément (`56ea3d1db`).)* La détection
+  (visages et plaques,
   deux bancs déjà) n'a pas encore d'exigence qui les départage : elle s'abstient toujours.
 - ✅ **2026-12-05 — un banc pour la LECTURE de documents** (`bench --task ocr`, demande de Fabien :
   comparer ce que WAMA a, ce que Claude ferait et ce que d'autres modèles distants feraient).
@@ -897,7 +906,9 @@ AUCUNE note (« taille seule, aucune note » : débruitage audio, profondeur, an
 en page, synchronisation labiale, détection de données personnelles, texte vers vidéo) — c'est
 l'inventaire du trou de notation, désormais visible. Gardes : `tests_auto_model.
 PreviewSaysWhatItCouldNotCompareTest` (4, V8 sur le fichier servi), contre-épreuve 4 mutations, 4
-rouges. 🔴 Le serveur web à relancer pour qu'elle serve. ⏳ Reste du §30.1 : les notes calculées
+rouges. 🔴 Le serveur web à relancer pour qu'elle serve. ✅ *(relevé du 2026-12-26 : relance faite et
+trois points livrés (14/11, `6ba059de8` le 19/12, `1a46012ec` le 20/12) ; seules les cases périmées
+restent.)* Reste du §30.1 : les notes calculées
 dans `WamaModelHelp` (point 2), l'échelle principale par tâche (point 3), la mesure d'entrée (P4).
 🔧 **Revérification (2026-11-13) — un second chemin de ma main, ramené** : « coût mesuré » et « coût
 au pire » relisaient `extra_info['vram_measured']` à côté de la CASCADE commune
@@ -1328,16 +1339,16 @@ l'état de la mesure interne aujourd'hui.
 | tâche (`ModelTask`) — apps | vérité terrain accessible | confrontation sans vérité | juge | banc tiers | levier hors modèle | état |
 |---|---|---|---|---|---|---|
 | `transcription` — transcriber | **humaine** : corrections finalisées (`corrected_segments_json`) ; corpus externe de Fabien (audio + auto + manuel, hors WAMA) | **M1** deux ASR (ou M9 deux réglages), heatmap 1ʳᵉ priorité | M5 cohérence LLM, **cantonnée** (bascule de langue, boucle de jeton, segment tronqué — jamais « incohérence sémantique ») | Open ASR **fr** (WER, sens bas) | profils de correction (`§8.4`), paramètres d'écoute, glossaire ; **finetuning ASR** sur les paires corrigées (§4.3) | M1 ✅ · M3 WER ✅ · corpus ✅ (chaînons ⑤ ⑥, 2026-09-23 — cette case disait ⏳ jusqu'au 2026-10-26) · M4 parole couverte ✅ (2026-10-22) |
-| `captioning` — describer, banc, triage smoke | rare ; corrections de description (non captées : le describer n'appelle pas `corrige`) | M6 accord entre VLM (M1 non horodaté), **M10** légende ↔ éléments attendus | M5 VLM d'une autre famille | Arena **vision** (Elo) | consigne au modèle multilingue (langue de sortie), skill de domaine (aucun `PROMPT_TARGET` describer aujourd'hui), contenu RAG (vocabulaire du labo), traduction de sortie (`WAMA_LLM.md §2bis`, non branchée) | ⏳ |
+| `captioning` — describer, banc, triage smoke | rare ; corrections de description (non captées : le describer n'appelle pas `corrige`) | M6 accord entre VLM (M1 non horodaté), **M10** légende ↔ éléments attendus | M5 VLM d'une autre famille | Arena **vision** (Elo) | consigne au modèle multilingue (langue de sortie), skill de domaine (aucun `PROMPT_TARGET` describer aujourd'hui), contenu RAG (vocabulaire du labo), traduction de sortie (`WAMA_LLM.md §2bis`, non branchée) | 🔄 *(relevé du 2026-12-26 : traduction de sortie branchée au Describer le 21/12 (`eb29e6d27`) ; reste toute mesure de la légende, aucun jeu.)* |
 | `ocr` — reader | **humaine** : texte corrigé ; par construction : rendu d'un document numérique → image → OCR (référence exacte, gratuite) | M1 non horodaté entre moteurs (docTR / olmOCR / glm-ocr) | M5 LLM (correction post-OCR — même risque de réécriture qu'en §8.2) | Arena **document** (LLM frontière ; nos moteurs n'y sont pas) ; **classements officiels du Hub** (olmOCR-Bench, MDPBench, Real5-OmniDocBench, ParseBench — valeurs DÉCLARÉES, 2026-10-10) | prétraitement, moteur par type de document, correction LLM bornée | ⏳ |
-| `text-generation` — assistant, enrichissement, résumé/cohérence du transcriber, rôles wama-dev-ai | **par construction** : consignes à réponse vérifiable (rubrique M3, anglais, versionnée) ; humaine : corrections de résumé (non captées) | M6 entre LLM ; **M9** (température) ; M7 (relance, correction) | M5 LLM d'une autre famille (`qc.py`) | AA Intelligence Index, scores par famille d'épreuves (`benchmark_meta['family_scores']`, lus par `select_model(benchmark_family=…)`), Arena text | **skills** de rôle (`assistant-*.md`) et d'enrichissement (`<app>-<domaine>.md`), `prompt_contract` par modèle, contenu RAG, tier de modèle | ⏳ (débit ✅ depuis le 14/09, coût seulement) |
+| `text-generation` — assistant, enrichissement, résumé/cohérence du transcriber, rôles wama-dev-ai | **par construction** : consignes à réponse vérifiable (rubrique M3, anglais, versionnée) ; humaine : corrections de résumé (non captées) | M6 entre LLM ; **M9** (température) ; M7 (relance, correction) | M5 LLM d'une autre famille (`qc.py`) | AA Intelligence Index, scores par famille d'épreuves (`benchmark_meta['family_scores']`, lus par `select_model(benchmark_family=…)`), Arena text | **skills** de rôle (`assistant-*.md`) et d'enrichissement (`<app>-<domaine>.md`), `prompt_contract` par modèle, contenu RAG, tier de modèle | 🔄 (débit ✅ depuis le 14/09, coût seulement) *(relevé du 2026-12-26 : le CODE a son banc depuis le 21/12 (`60622bbbc`) ; restent résumé, consignes et assistant.)* |
 | `feature-extraction` — embeddings du RAG | **tierce** : jeu français déclaré (MTEB, 4 tâches) ; **interne** : paires question → passage attendues sur le corpus du labo | rappel croisé (deux modèles, mêmes requêtes : recouvrement des k premiers) | — | MTEB `mteb_fr_retrieval` | découpage (`chunking`), niveau de rappel, modèle | banc tiers ✅ · interne ⏳ |
 | `translation` — translategemma (tâche principale), tout modèle de conversation (secondaire), `TranslatorService` *(tâche depuis le 2026-12-20, ex-spécialisation)* | **par construction : FLORES+** (traductions publiées, alignées) | **chrF** contre la référence (`bench --task translation`, 2026-12-20) ; M10 aller-retour ; M6 entre modèles multilingues | M5 LLM d'une autre famille | — (AA n'expose pas la traduction) | **glossaire** ne-pas-traduire, découpage, modèle | 🔄 |
 | `text-to-speech` — synthesizer, service TTS | par construction : le texte d'entrée | **M10** voix → ASR qualifié → WER ; M4 intelligibilité | M5 (faible : un juge ne « voit » pas la prosodie) | AA Elo TTS, Arena TTS (XTTS : 919, seul du lot) | voix, moteur, paramètres ; M8 (subjectif) | ⏳ |
 | `audio-enhance` — enhancer | **par construction** : bruiter un audio propre → SNR gagné, ou ASR-après vs ASR-avant | M4 DNSMOS | — | — | moteur, paramètres | ⏳ (gratuit à construire) |
 | `denoise` (image) — enhancer, converter | **par construction** : bruiter une image nette → LPIPS contre l'original | — | — | — | moteur, curseur | ✅ **LPIPS (2026-12-04)** : `bench --task denoise --benchmark upscale_div2k_val_v1 --record` — mêmes 100 images que l'agrandissement, bruit gaussien σ = 25 reproductible ; LUE au tri. GaterV3 0,112 · IRCNN moyen 0,215 · IRCNN fort 0,279 (`PROSPECTION_PIPELINE`, session du 2026-12-04) |
 | `detect`, `segment`, `obb`, `pose`, `classify` — anonymizer, cam_analyzer, face_analyzer, banc | **tierce/humaine** : jeux annotés déclarés (`dataset`) ; ⚠ aucune vérité sur les collisions de cam_analyzer (mesuré 13/09) ; **par construction** : le simulateur (`WAMA_APPRENTISSAGE.md §6.4`) | **M2** + **M6** support par objet ; M9 (seuils) | M5 VLM (« y a-t-il un visage ici ? ») — filet RGPD **secondaire** seulement | aucun flux tiers neutre (PwC mort, Roboflow = éditeur) — **mesure interne seule** | couverture de classes (`model_coverage`), seuils de confiance, concepts SAM3 (KIND `concept`, skill `anonymizer-detection.md`), **finetuning** détecteur sur données du labo (§4.3) | ~~M2 ⏳~~ rappel/précision sur WIDER FACE val ✅ (`bench --task detect-boxes`, 2026-10-10/11, lu au tri `model_coverage.py:315-320`) · rappel par contenant ✅ (`detect-recall`) · M2 support 🔄 (`detections.support`) · saturation ✅ (`bench`) *(corrigé le 2026-10-31)* |
-| `depth-estimation` — cam_analyzer, banc | **par construction** : simulateur ; **aval** : `placement_spread` du re-calage du plan de sol (métrique de tâche déjà utilisée par l'app) | **M2** cartes (RMSE invariante d'échelle) | — | — | modèle, résolution d'entrée | banc ✅ (couverture, médiane, focale) · confrontation ⏳ |
+| `depth-estimation` — cam_analyzer, banc | **par construction** : simulateur ; **aval** : `placement_spread` du re-calage du plan de sol (métrique de tâche déjà utilisée par l'app) | **M2** cartes (RMSE invariante d'échelle) | — | — | modèle, résolution d'entrée | banc ✅ (couverture, médiane, focale) · confrontation 🔄 *(relevé du 2026-12-26 : mesurée contre une vérité terrain depuis le 01/12 (`6c1ad194f`, ordre et mètres) ; reste la comparaison de cartes entre modèles.)* |
 | `text-to-image`, `image-to-image` — imager | quasi nulle (subjectif) | **M10** légende VLM ↔ prompt ; M4 CLIPScore, qualité perceptive ; M9 graines | M5 VLM d'une autre famille | AA Elo / Arena Elo (t2i, image edit) | **skill** `imager-image.md`, `prompt_contract` du modèle, prompt négatif, pas/guidance ; M8 | ⏳ |
 | `text-to-video`, `image-to-video` — imager | quasi nulle | M10 sur trames-clés ; M4 constance temporelle | M5 VLM | AA / Arena Elo (t2v, i2v) | skill `imager-video.md`, contrat, paramètres ; M8 | ⏳ |
 | `upscale` — enhancer, converter→enhancer | **par construction** : sous-échantillonner un original net → PSNR/SSIM/LPIPS exacts | M2-like (différence entre sorties) | — | — | moteur, échelle, paramètres | ✅ **LPIPS (2026-10-14)** : `bench --task upscale --benchmark upscale_div2k_val_v1 --record` — DIV2K val (100 PNG 2K), réduction bicubique du facteur du modèle, LPIPS AlexNet contre l'original ; échelle `internal_lpips_bicubic_x<N>_v1` (le facteur fait la population), vitesse en s/Mpx d'entrée dans la boucle d'ETA ; LUE au tri (Q3). PSNR/SSIM ⏳ (décision de Fabien : LPIPS d'abord). Mesuré en ×4 : SPAN 0,173 · RealESRGAN 0,244 · BSRGAN 0,255 · RealESR_G 0,300 · Swin2SR 0,326 · Animex 0,348 (×2 : BSRGAN 0,155). ⚠ Swin2SR ne passait qu'après la correction du jour : son `preprocessor_config.json` déclare `do_pad`/`pad_size: 8`, lu par `AIUpscaler` ; sa fidélité (PSNR, banc tiers du 06/10) ne se voit pas en LPIPS, qui pénalise le rendu doux |
@@ -1451,7 +1462,11 @@ nouveau. Ce que la boucle qualité y apporte, et rien d'autre :
 - **la mesure après réingestion** est la même qu'avant : le modèle finetuné entre dans le lot et se
   confronte (M3 sur un **split** tenu à l'écart de l'entraînement — c'est le champ `split` d'A3).
 
-### 4.4 ⏳ La CATÉGORIE de l'entrée fait la population — chantier à part (Fabien, 2026-10-28)
+### 4.4 🔄 La CATÉGORIE de l'entrée fait la population — chantier à part (Fabien, 2026-10-28)
+
+*(relevé du 2026-12-26 : construit pour la transcription (`586137c3d`, `1a46012ec`, usage déclaré sur la
+card et tirage par usage) ; restent la condition acoustique mesurée, le lien avec les profils, le défaut
+par catégorie et les autres tâches.)*
 
 > *« La qualité du résultat des modèles est dépendante du contenu de l'audio d'entrée : un livre
 > audio, une réunion, une conférence, un entretien, une interview, ne donneront pas le même résultat
@@ -1528,7 +1543,7 @@ catégorie est un réglage à part) ; où la catégorie vit sur la card.
 | # | chaînon | ce qu'il fait | existe ? | où / ce qui manque |
 |---|---|---|---|---|
 | ① | **jeux d'échantillons déclarés** par tâche | un jeu = des entrées + éventuellement des références, **déclaré** (kind `dataset`, provenance réel / synthétique A2), versionné, en français quand ce sont des données du labo | ~~⏳~~ 🔄 | ~~rien de déclaré ; le banc prend un fichier à la main (`--media`)~~ *(corrigé le 2026-10-31)* : références de banc DÉSIGNÉES sous la racine des jeux (`bench --benchmark <nom>` → `<DATASETS>/benchmarks/<nom>/reference.json`, `bench.benchmark_reference` `bench.py:470` ; WIDER FACE val, DIV2K val) ; corpus ASR déclarés en manifestes `dataset` (`manifests/datasets/{summ-re,cfpp,fleurs-cs,madison-simulateur}.json`) ; pas encore « un jeu par tâche ». ⚠ Un jeu se choisit sur ce que le catalogue sait faire (leçon MTEB) |
-| ② | **exécution comparative** | le même jeu sur **tous** les modèles capables de la tâche | ✅ partiel | `bench.run_bench` (~~7 tâches : detect/segment/obb/pose/classify, captioning, depth, text-generation. Un échantillon à la fois ; pas de lot~~ — *corrigé le 2026-10-31 : 12 protocoles, `bench.py:831-849`, dont 4 de qualité sur jeu annoté ou par construction : `detect-recall`, `detect-boxes`, `detect-speed`, `upscale` ; `detect-boxes`/`upscale` parcourent un JEU entier, `--limit` échantillonne, `SAMPLING` `:857`*) ; pas de nocturne (`nightly_scenarios` n'appelle pas `bench`) |
+| ② | **exécution comparative** | le même jeu sur **tous** les modèles capables de la tâche | ✅ partiel | `bench.run_bench` (~~7 tâches : detect/segment/obb/pose/classify, captioning, depth, text-generation. Un échantillon à la fois ; pas de lot~~ — *corrigé le 2026-10-31 : 12 protocoles, `bench.py:831-849`, dont 4 de qualité sur jeu annoté ou par construction : `detect-recall`, `detect-boxes`, `detect-speed`, `upscale` ; `detect-boxes`/`upscale` parcourent un JEU entier, `--limit` échantillonne, `SAMPLING` `:857`*) ; pas de nocturne (`nightly_scenarios` n'appelle pas `bench`) *(relevé du 2026-12-26 : la nuit rattrape les mesures manquantes depuis le 21/12 (`02f70d9dc`, `common.measures.catch_up`).)* |
 | ③ | **collecte des SORTIES** | persister ce que chaque modèle a produit (texte, boîtes, carte, fichier), pas seulement les mesures | ⏳ | le banc **jette** les sorties (boîtes) ou les garde en mémoire (texte) ; rien en base. Sans sorties conservées : ni confrontation différée, ni A/B humain, ni calibration |
 | ④ | **confrontation** (M1-M2-M6-M9-M10) | désaccord chiffré entre sorties | 🔄 | M1 ✅ (texte horodaté) ; ~~M2, M6, M9, M10 ⏳~~ M6 ✅ transcription (`result_evaluation.batch_agreement`) ; M2 🔄 (`detections.support`) ; M9, M10 ⏳ *(corrigé le 2026-10-31)* — **calcul pur, constructible sans GPU** |
 | ⑤ | **vérité terrain** — entrée et appariement | faire entrer les références (corrections, corpus externes, dégradations par construction) et les apparier aux entrées | 🔄 | corrections du transcriber ✅ (captées, `correction_magnitude`) ; **corpus externe ✅ (2026-09-23)** : la porte est le port `reference_result` de la CARD (appariement = la card elle-même : son audio + sa référence), posé sur un élément ou un lot — Q6 tranchée ; transcriptions externes lues (SRT, VTT, TXT, DOCX, Sonal) ; résultat d'un AUTRE outil comparable par le port `work_result` ; références par construction (upscale, denoise, OCR, TTS) ⏳ |
@@ -1538,7 +1553,7 @@ catégorie est un réglage à part) ; où la catégorie vit sur la card.
 | ⑨ | **consommation** par la sélection et l'UI | 3ᵉ étage de l'échelle ; cards du model_manager ; heatmap (boucle B) | 🔄 | ✅ **l'étage est BRANCHÉ (2026-10-14, Q3 tranchée par Fabien : générique)** — `model_selector._internal_values`, EN TÊTE de `_quality_scalars` : au moins deux modèles du lot mesurés sur la même échelle ET le même jeu de références, une seule telle échelle (sinon l'étage s'abstient), le sens de l'échelle respecté. Effet mesuré ce jour sur les mesures en base : agrandisseurs ×4 (LPIPS, 1ᵉʳ adoptant — le curseur de l'enhancer était inerte), diarisation (DER, 2 modèles) ; transcription ABSTENUE (WER et CER sur les mêmes références : la métrique principale d'une tâche n'est pas déclarée), détecteurs abstenus dès qu'un lot couvre visages ET plaques. Historique : l'étage était **nommé** dans `_quality_scalars`, vide ; heatmap : divergence prévue en 1ʳᵉ priorité, **rien de branché** (§8.3). **1ʳᵉ projection dans un tri (2026-10-10, à confirmer par Fabien — Q3)** : `model_coverage.couvrir_classes` départage les détecteurs d'une classe par leur taux manqué mesuré, AVANT le proxy de spécialisation, et seulement quand le lot ENTIER de la classe est mesuré sur la même référence (règle de lot) ; rien n'est écrit au catalogue, la note reste calculée (`internal_scores`) |
 | ⑩ | **diagnostic → levier** | attribuer un écart à un levier (modèle fixé, un facteur à la fois) | ⏳ | aucun outillage ; la table §4.2 est la carte |
 | ⑪ | **variante + A/B objectif + adoption gouvernée** | proposer, mesurer sur le même jeu, valider (humain), journaliser | ⏳ | rien ; le contrat `PENDING_HUMAN_VALIDATION` de wama-dev-ai est le modèle |
-| ⑫ | **surveillance et déclenchement** | M7 par modèle, régression N vs N+1 ; candidat au finetuning (A3/A4) | 🔄 | M7 ✅ captation ; agrégation `by_model` (ex-`par_modele`) ✅ ; rien ne lit ces agrégats ; A2/A3/A4 ⏳ |
+| ⑫ | **surveillance et déclenchement** | M7 par modèle, régression N vs N+1 ; candidat au finetuning (A3/A4) | 🔄 | M7 ✅ captation ; agrégation `by_model` (ex-`par_modele`) ✅ ; rien ne lit ces agrégats ; A2/A3/A4 🔄 *(relevé du 2026-12-26 : les échecs par modèle sont lus par la fiche de qualité depuis le 25/12 (`4989579f0`) ; restent les autres signaux et A2/A3/A4.)* |
 
 **Ce que la chaîne impose, et qu'aucun chaînon ne peut ignorer** :
 - **③ avant ④** : sans sorties conservées, chaque confrontation exige de rejouer les modèles, donc
@@ -1619,9 +1634,9 @@ Chaque palier est **attestable sans GPU** jusqu'au P4 ; chacun livre une brique 
 
 | palier | contenu | méthodes | sans GPU ? | état (ajouté le 2026-10-31, d'après les §2, §5, §8 de ce document) |
 |---|---|---|---|---|
-| **P0** | trancher Q1, Q2, Q6, Q8 ; déclarer un premier jeu par tâche (transcription, détection, upscale, OCR) | — | oui | 🔄 Q6 ✅ (2026-09-23), Q8 ✅ close (2026-10-14), Q2 ✅ pour les mesures ; Q1 appliquée de fait ; jeux déclarés pour la transcription, la détection de visages et l'upscale — OCR ⏳ |
+| **P0** | trancher Q1, Q2, Q6, Q8 ; déclarer un premier jeu par tâche (transcription, détection, upscale, OCR) | — | oui | 🔄 Q6 ✅ (2026-09-23), Q8 ✅ close (2026-10-14), Q2 ✅ pour les mesures ; Q1 appliquée de fait ; jeux déclarés pour la transcription, la détection de visages et l'upscale — OCR 🔄 *(relevé du 2026-12-26 : jeu et banc de lecture en place depuis le 05/12 (`75bdbcdbe`, fr-bench-pdf2md) ; reste l'accord entre moteurs sans référence.)* |
 | **P1** | ③ persistance des sorties du banc ; ④ **M2** (appariement IoU, F1 symétrique, support), **M6** (isolement), M1 non horodaté, **M9** ; tests sur sorties synthétiques | M1 M2 M6 M9 | oui | 🔄 M6 ✅ (transcription), M2 support 🔄 ; ③, F1 symétrique, M1 non horodaté, M9 ⏳ |
-| **P2** | ⑤ vérités **par construction** : upscale (sous-échantillonnage → PSNR/SSIM), denoise (bruitage → SNR), OCR (rendu → image) ; ⑥ métriques ; ⑧ schéma d'indice interne + affichage sur les cards (lecture seule) | M3 | oui (les métriques ; les modèles se jouent ailleurs) | 🔄 upscale par construction ✅ (LPIPS, 2026-10-14, au lieu de PSNR/SSIM) ; ⑧ en lecture ✅ (2026-09-23) ; denoise, OCR ⏳ |
+| **P2** | ⑤ vérités **par construction** : upscale (sous-échantillonnage → PSNR/SSIM), denoise (bruitage → SNR), OCR (rendu → image) ; ⑥ métriques ; ⑧ schéma d'indice interne + affichage sur les cards (lecture seule) | M3 | oui (les métriques ; les modèles se jouent ailleurs) | 🔄 upscale par construction ✅ (LPIPS, 2026-10-14, au lieu de PSNR/SSIM) ; ⑧ en lecture ✅ (2026-09-23) ; denoise, OCR 🔄 *(relevé du 2026-12-26 : débruitage d'image livré le 04/12 (`77fb6f8fa`) ; restent OCR par rendu et TTS.)* |
 | **P3** | ⑤ **porte d'entrée du corpus externe** (Q6) ; WER transcriber ; **calibration** de M1 et du juge de cohérence contre la correction humaine (`§8.5` : précision / rappel de chaque signal) ; branchement de la divergence dans la heatmap (boucle B) | M3 M5 | oui pour l'import et la WER ; la calibration du juge rejoue le LLM | 🔄 porte ✅ et WER ✅ (2026-09-23) ; calibration et heatmap ⏳ |
 | **P4** | ② **nocturne comparative** sur machine stable : scénario `bench` par tâche, tous les modèles capables, jeu déclaré → ③ → ④ → ⑧ ; M10 pour TTS et génératifs | toutes | **non** | 🔄 un modèle installé entre aussitôt dans les ensembles déjà mesurés de sa tâche, la nuit rattrape ce qui manque encore (§10.13 M3, 2026-12-19), dans le temps qu'elle laisse (2026-12-21) ; cases PÉRIMÉES (nouvelle version, corpus qui grandit) ⏳ |
 | **P5** | ⑩ ⑪ boucle d'amélioration : A/B objectif d'un levier (skill, contrat, paramètre) sur le même jeu ; adoption gouvernée (Q5) ; journal | selon tâche | partiellement | ⏳ |
@@ -2396,6 +2411,9 @@ derniers — décision à prendre à ce moment-là, pas avant.
 
 ## 10. LE SYSTÈME DE MESURE DE WAMA — inventaire de TOUT l'existant, cible, préparation (exploration du 2026-11-18, rien d'implémenté)
 
+*(relevé du 2026-12-26 : construit depuis le 19/12 (§10.13, M1 à M9, `6ba059de8`) ; ce titre date
+l'exploration.)*
+
 > **Recadrage de Fabien (2026-11-18)** : *« on est en train de créer un outil de mesure STANDARD dans
 > WAMA, par adoption progressive par les applications, pas juste un outil de mesure dans le
 > Transcriber. […] Tant que l'évaluation / la mesure interne n'est pas éprouvée, on ne change rien au
@@ -2689,6 +2707,8 @@ exige une. Décision de Fabien : *« le port de référence doit être aligné e
 raison qu'il ne suive pas la règle de l'union des modèles »*. ⏳ À appliquer quand la mesure se
 construira. `INPUT_MODEL_MATCHING §6.7` et la docstring d'`app_result_ports` sont alors à corriger ;
 ce sont des constats exacts AUJOURD'HUI.
+↳ *(relevé du 2026-12-26 : la condition est remplie depuis le 19/12, la mesure est construite, mais le
+port n'est toujours pas dérivé (`app_registry.py`), à faire.)*
 
 Même lecture pour `has_result_import` (« Résultat existant ») : ce n'est pas une mesure, mais son
 port est DÉJÀ déclaré ailleurs, deux fois.
@@ -2904,7 +2924,12 @@ noter l'empreinte du RÉSULTAT (celle que la glu déclare déjà en `output_fing
 date. Rangé par Fabien dans le chantier des versions de cards : `WAMA_COLLABORATION §7.2`, reste 1,
 note du 2026-11-30. Les révisions d'une card supprimée en relèvent aussi, pas de la mesure.
 
-### 10.12 ⏳ Le PLAN D'ESSAIS d'une card, et l'ANALYSE de ses sorties (vision de Fabien, 2026-12-08)
+### 10.12 🔄 Le PLAN D'ESSAIS d'une card, et l'ANALYSE de ses sorties (vision de Fabien, 2026-12-08)
+
+*(relevé du 2026-12-26 : construit depuis le 21/12 pour le Transcriber et l'Anonymizer (`63ff644fd`,
+`b27eabee1`, `076c56089`, `9a5a4b56a`), « rien de construit » ci-dessous est l'état du 08/12 ; restent
+le Reader, les réglages autres que le modèle, la forme d'une card selon son rôle et la conversion des
+lots.)*
 
 > Née de la fusion des lectures du Reader (mesurée plus haut, §M6 et « Fusion des lectures par un
 > modèle de vision »). Fabien : *« une card unitaire qui porte son ou ses fichiers d'entrée. Dans
@@ -2961,7 +2986,9 @@ le lot des pistes séparées du Composer est le MÊME type de famille (la source
 commune), pour des PARTIES et non pour une évaluation — *« il ne faut surtout rien casser à
 l'existant. On ne devine rien, on ne suppose rien, on confronte la doc au code »*.
 
-#### 10.12.1 Plan d'implémentation — revérifié le 2026-12-08 (`/reverif`, relecteur au contexte neuf), ⏳ décisions de Fabien avant toute ligne de code
+#### 10.12.1 Plan d'implémentation — revérifié le 2026-12-08 (`/reverif`, relecteur au contexte neuf), ✅ décisions de Fabien avant toute ligne de code
+
+*(relevé du 2026-12-26 : décisions rendues les 08 et 09/12, code livré depuis le 21/12 (`63ff644fd`).)*
 
 > → **L'EXÉCUTION d'un lot de variations** (l'ordre, le commun joué une fois sur la source, les cycles
 > de lot par modèle, la fusion, l'aval) est l'affaire de l'ORDONNANCEUR DE LOT, décidé le 2026-12-13 :
@@ -3006,7 +3033,9 @@ l'existant. On ne devine rien, on ne suppose rien, on confronte la doc au code �
 >      en l'arrêtant, puis se relance. Le volet droit continue d'appliquer à chaque changement.
 > - **Deux « auto » (Fabien, 2026-12-09)** : *auto (un modèle)* = le comportement actuel ;
 >   *auto (plusieurs modèles)* tire les meilleurs modèles pour l'usage (entrées, réglages) et forme au
->   lancement un lot comparatif, lu par l'accord des modèles et l'évaluation. ⏳ à construire.
+>   lancement un lot comparatif, lu par l'accord des modèles et l'évaluation. ✅ *(relevé du 2026-12-26 :
+> construit le 21/12 (`b27eabee1`, `auto_model.draw_several`), choisi au menu depuis le 23/12
+> (`9a5a4b56a`).)* à construire.
 > - **Le réalignement par sous-process EXISTE** (correction du même soir) : la ⚙ d'une étape est la
 >   modale commune réduite à ses réglages (`wama-params.js` `scopedConfig` l.3833, `build` l.3894-3907),
 >   avec le bloc « Alignement du lot » ; adopté 10/10 (`settings_modal_cycle`, `batch_views_common`,
@@ -3048,6 +3077,8 @@ l'existant. On ne devine rien, on ne suppose rien, on confronte la doc au code �
 >     `param_schema._coerce_list` l.1605) ; un réglage à valeur unique en colonne texte
 >     (`transcriber/models.py:60`, `backend = CharField(128)`) ne la tient pas encore — c'est là
 >     que se construit l'encapsulation, sans rien réinventer.
+> ↳ *(relevé du 2026-12-26 : fait le 21/12 (`ff8141366`), `backend` est en JSON et garde une liste ;
+> restent les réglages autres que le modèle.)*
 >   - *Q3* : la question tombe. Un modèle choisi, ou l'auto à un modèle, ne crée pas de lot — sauf
 >     réglages de pré- ou post-traitement testés ; l'auto à plusieurs modèles en crée un. La source
 >     porte les réglages du lot, chaque fille son modèle ; rien ne change après le lancement.
@@ -3181,10 +3212,14 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
    ramène (sortie comparée avant/après sur les lots réels). Portée partout où `over_time` passe :
    `pipeline_decl`, `function_specs_gen`, la projection du manifeste (`process_pipeline.py:926-929`),
    `_NOT_ADDABLE` (`:568-571`), la liste d'accord du générateur (`tests_codegen_agreement.py:457`).
-   Les valeurs se gardent : ⏳ **(a)** un champ JSON au mixin, ou **(b)** une table commune adressée par
+   Les valeurs se gardent : ✅ *(relevé du 2026-12-26 : ni (a) ni (b), la liste vit dans la colonne du
+   réglage (décision du 09/12, `ff8141366`) ; fait pour le modèle.)* **(a)** un champ JSON au mixin, ou
+   **(b)** une table commune adressée par
    card, comme `SettingTrack` / `PipelineExtension` (`common/models.py:1863, 1902`), oubliée par
    `forget_traces` — **avis : (b)**, avec ce que ⧉, la rétention et le retrait en font. Écrites par le
    SEUL écrivain `write_element_settings` (⚙, ⚙ du lot, Studio, assistant).
+   ↳ *(relevé du 2026-12-26 : `Param.factor` et `ProcessSpec.factors`, dits livrés juste au-dessus, ont
+   été retirés le 09/12 ; le libellé unique reste à faire.)*
 3. **Dériver par configuration** : `derive_cards` gagne une forme `(rôle, valeurs)` — même entrée que
    la source, `derived_relation='variation'` ; ses appelants actuels (`composer/tasks.py:588`, scénario
    `ui_smoke_family.py:88-89`) ne changent pas. Rôle = un nom LISIBLE de la configuration (le modèle,
@@ -3248,7 +3283,7 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >   tour écarte sous le plancher ou comme jumeau ; le nombre suit le curseur (`several_count` : 2 à gauche,
 >   tous à droite). ⚠ Les paliers de `priority` (Whisper d'abord) donnent leur ordre aux tirages successifs,
 >   pas leur exclusivité : la clause qui gagne le 1ᵉʳ tirage s'épuise, la suivante prend le relais.
->   ⏳ le select à choix multiple de `wama-params.js`.
+>   ✅ *(relevé du 2026-12-26 : livré le 23/12 (`9a5a4b56a`).)* le select à choix multiple de `wama-params.js`.
 > - **Palier 2 — les variations naissent des valeurs (`b27eabee1`)**, points 3-4 et D-c : une par COMBINAISON
 >   des valeurs multiples (`derived_cards.variation_parts`, « auto » tiré en plusieurs modèles ; le premier
 >   réglage de catalogue nomme le modèle du rôle), copies de la source qui en partagent l'entrée, rangées
@@ -3281,6 +3316,8 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >   finit en succès sur son seul amont ; la bande des process de la source montre encore les étapes de
 >   ses variations sans ligne ; une coupe ou une piste posée sur la source et que la copie ne porterait
 >   pas changerait la photo — l'amont se rejouerait alors sur la variation (correct, mais pas prêté).
+> ↳ *(relevé du 2026-12-26 : la fusion puis l'aval sur la meilleure version sont livrés le 21/12
+> (`076c56089`, `fusion_process.py`).)*
 > - **Palier 4 — la fusion, puis l'aval sur la meilleure version**, points 6-7 (« on enchaîne le palier 4,
 >   la fusion », Fabien, 2026-12-21) :
 >   - **Une règle du PIPELINE** : `ProcessSpec.fuses_variations` (un booléen, porté par le manifeste et
@@ -3328,7 +3365,10 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     du Transcriber compris —, et `composes_derived` dit des PARTIES qui jouent ensemble (la refusion des
 >     pistes), quand une fusion choisit entre des ALTERNATIVES (« juxtaposer ou empiler », plus bas).
 >     L'activation des variations reste celle du lot, sans réglage ni migration.
->   - ⏳ Restes : la piste déclarée des statuts (`register_tracks`) et son dessin dans l'éditeur ; la
+>   - 🔄 *(relevé du 2026-12-26 : faits, la piste d'accord (`69c840cc0`), la meilleure version mesurée
+>     (`92c6fd782`), l'union de détections (`32c0c3b5f`) et le choix multiple (`9a5a4b56a`) ; restent la
+>     jumelle `transcriber_01`, le manifeste `app`, la bande de la source et l'empreinte `missing:`.)*
+>     Restes : la piste déclarée des statuts (`register_tracks`) et son dessin dans l'éditeur ; la
 >     meilleure version mesurée comme telle contre une référence (son `model_key` est vide — ✅ le
 >     2026-12-22, plus bas) ; l'union de
 >     détections de l'Anonymizer (son option de la même étape) ; le select à choix multiple de
@@ -3418,7 +3458,10 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     `VariationsOfACardTest`, Transcriber compris).
 >     ⚠ **Rien n'est écarté** d'une union : l'isolement se mesure sur un TEXTE (`batch_agreement`) —
 >     l'Anonymizer n'en déclare pas, et une union qui écarterait le détecteur qui voit ce que les autres
->     ratent irait contre « anonymiser, c'est ne rien rater ». ⏳ Restent : le vote de détections comme
+>     ratent irait contre « anonymiser, c'est ne rien rater ». 🔄 *(relevé du 2026-12-26 : « Auto
+> (plusieurs modèles) » de l'Anonymizer livré le 23/12 (`56ea3d1db`, un modèle par classe) ; restent le
+> vote de détections, s'il est demandé, et la conversion des lots d'évaluation.)* Restent : le vote de
+> détections comme
 >     seconde méthode (option d'app) s'il est demandé ; l'auto à plusieurs modèles (`["auto"]`) pour
 >     l'Anonymizer, dont le tirage passe par la couverture des classes et non par `resolve_model_choice`
 >     — à mesurer avant de l'offrir ; la jumelle `anonymizer_01` à régénérer avec `transcriber_01`
@@ -3455,7 +3498,8 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     contre-épreuve) et `VariationsOfACardTest` (`best_versions` sur tout pipeline réel qui fusionne).
 >     Même jour, corrigé : le menu ⬇ d'un lot offrait les FORMATS de l'archive (txt, srt…) sans aucun
 >     résultat — ils suivent désormais la règle de l'archive (`export_formats.lot_menu`).
->     ⏳ L'Anonymizer (« auto » dans une liste, mesuré : le tirage commun ignore les classes demandées)
+>     ✅ *(relevé du 2026-12-26 : livré le 23/12 (`56ea3d1db`), la classe est la famille du tirage.)*
+> L'Anonymizer (« auto » dans une liste, mesuré : le tirage commun ignore les classes demandées)
 >     est laissé tel quel sur décision de Fabien (« on y revient après ») ; la conversion des lots
 >     d'évaluation existants dans la forme du plan (décision (3) du 2026-12-08) reste à faire.
 >   - ⏳ La refusion des parties (`composes_derived`, le Composer) ramenée sous la même étape, sans
@@ -3833,6 +3877,8 @@ sur décision ; toutes les apps recensées, seules les ADOPTANTES transformées)
 **Marches suivantes** : 4 — l'aperçu et la page d'édition (piste d'accord, alternatives au clic) ;
 5 — le Transcriber (vote mot à mot horodaté ; ⚠ un verbatim ne reçoit que des SIGNAUX,
 `text_proposals.py:27-28`, `TRANSCRIBER_CORRECTION §8.4` : à trancher) ; 6 — la version lisible.
+↳ *(relevé du 2026-12-26 : livré le 21/12 en vote par PASSAGE, accord établi mot à mot et alternatives
+en propositions (`7306c29a0`, `fusion/versions.py`) ; reste le vote mot à mot.)*
 
 **À la livraison** : `WAMA_CONCEPTS`, `WAMA_COLLABORATION §7.2`, `ROUTE §10.7.1 / §10.7.11`,
 `MODES_QUEUE_UX §5quater`, `mecanismes.py`, jumelles régénérées (`reader_01`, puis `transcriber_01`).
@@ -4055,7 +4101,8 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   même échantillon, même seuil ; `CANDIDATES` ; `recorded_protocol` pour le facteur
   d'agrandissement). La tâche d'un ensemble est celle des modèles qu'il a mesurés : aucune liste
   par app. Registre `measures` (dérivé, système). Base réelle : **27 ensembles** (19 lots de
-  transcription, 8 bancs). ⏳ les contraintes d'usage et le coût déclarés passent à M5.
+  transcription, 8 bancs). 🔄 *(relevé du 2026-12-26 : usage livré avec M5 le 20/12 (`1a46012ec`) ; reste
+  le coût déclaré d'une mesure.)* les contraintes d'usage et le coût déclarés passent à M5.
 - ✅ **M2** (`6ba059de8`) — `enroll(clé)` : dans un lot, la card de référence dupliquée par le geste
   commun (`tool_api.duplicate_item`), son select de modèle changé (`update_item_settings`), lancée
   (`start_<surface>`) ; dans un banc, un passage pour ce seul modèle (`model_manager.replay_bench`,
@@ -4689,7 +4736,8 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      requête (`provenance.py:170`) : la carte, que `huggingface_identity` lit pour une installation
      (`declared` → `capabilities['languages']`, `provenance.py:79-97`), n'est jamais lue pour eux.
      Les 234 autres (Anthropic et Claude Code 18, ILaaS 5, les 5 Ollama locaux, 206 d'OpenRouter) ne nomment aucun
-     dépôt : sans déclaration, `lang_routing` les tient pour multilingues (`'*'`). ⏳ Décision :
+     dépôt : sans déclaration, `lang_routing` les tient pour multilingues (`'*'`). ✅ *(relevé du
+     2026-12-26 : fait le 22/12 (lignes suivantes).)* Décision :
      lire la carte des 197 à la synchro des fournisseurs (une requête par modèle, mise en cache).
      ✅ **Fait le 2026-12-22** (Fabien : « il faut aligner pour que chaque card de modèle qui accepte
      des langues en ait la connaissance […] il n'y a pas que Hugging Face ») — une seule règle de
@@ -4764,7 +4812,8 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      compte pas (`handles_language`), et ces deux lignes ont été remises à leur état d'avant.
      ⚠ Restent périmés au corpus, sans être à cette passe : `ollama:qwen3-embedding:4b` (le régénérer
      perdrait une mesure de VRAM, `vram_measured.recent`) et une centaine d'autres manifestes.
-     ⏳ **Le banc FLORES+ au-delà de fr↔en** (accord de Fabien le 2026-12-23 : l'anglais en pivot,
+     🔄 *(relevé du 2026-12-26 : lancé le 24/12 ; des vagues distantes restent à finir.)* **Le banc
+     FLORES+ au-delà de fr↔en** (accord de Fabien le 2026-12-23 : l'anglais en pivot,
      L→en et en→L pour les 13 langues à mesurer — ar, cs, de, es, it, ja, ko, nl, pl, pt, ru, tr,
      zh, soit 26 paires) : les 13 fichiers sont présents dans la révision acquise
      (`sources/flores_plus/678db6d4/devtest/`, mesuré ce jour — `arb_Arab`, `cmn_Hans`…) ; c'est
@@ -4962,7 +5011,9 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      fiches de langue). Les clés `scores` d'une note restent lues là où elles portent le chrF d'une
      paire — `translation_pairs_in_common`, le rapport, `_merged_translation_line` —, toutes sous le
      nom normalisé ; (4) le test du traducteur des cards ne nomme plus d'app. **Ouverts, à
-     trancher par Fabien** : ⏳ (A) une panne qui DURE tous les tours entre encore dans la note
+     trancher par Fabien** : ✅ *(relevé du 2026-12-26 : (A), (B) et (C) tranchés le 25/12 (`4989579f0`)
+     ; reste le banc de code, hors de la reprise commune.)* (A) une panne qui DURE tous les tours entre
+     encore dans la note
      (`[100, 100]`), avec la durée de son dernier échec dans la vitesse apprise (un délai entier) —
      l'autre branche du (b), « les sortir de la note », n'est pas prise ; si elle l'est, leur durée
      et leurs caractères en sortent avec elles (`ms_per_sentence` les compte au dénominateur) ; ⏳ (B) la
@@ -5157,6 +5208,7 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      cours à la clôture (ILaaS, Albert), relancées par le script qui reprend les paires non soldées ; Gemma 4 31B QAT local en
      `--limit 260` quand la carte est libre. Seul traducteur SPÉCIALISÉ au catalogue :
      translategemma ; tencent/hy-mt2 (OpenRouter) en est un autre, non souverain, non mesuré.
+     ↳ *(relevé du 2026-12-26 : tranché le 25/12 (`silent` est gardé).)*
   4. **Un traducteur du Hub** (NLLB, opus-mt…) entre désormais par le tag `translation`
      (`TASK_TO_PLATFORM_TAGS`), mais `TranslatorService` ne sait servir qu'Ollama ou un modèle de
      conversation du catalogue : tiré, il échouerait vers le repli ; au banc, toutes ses phrases

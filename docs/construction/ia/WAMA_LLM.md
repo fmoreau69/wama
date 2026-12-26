@@ -641,7 +641,9 @@ de Fabien : « purement amélioratif »), **5 ✅ le 26/09** ; seul 3 reste une 
    porte aussi, depuis le 2026-11-28, la page où se trouve l'utilisateur (`_page_line` : la page
    DÉCLARÉE que `navigation.page_at` tire de l'adresse postée par le chat, jamais l'adresse —
    `WAMA_HARNESS §9`, S), puis l'heure (`_clock_line`).
-3. ⏳ **Réduire le prompt d'outils** : 71 outils décrits à chaque tour ; ne lister que ceux du
+3. ✅ *(relevé du 2026-12-26 : livré autrement le 26/12 (`46a6b254e`), l'assistant reçoit un index et
+   demande le mode d'emploi par `describe_tools`.)* **Réduire le prompt d'outils** : 71 outils décrits à
+   chaque tour ; ne lister que ceux du
    domaine chargé (`charger_competence`) ou les résumer — c'est l'écart « sous-agents » de
    `WAMA_HARNESS §9` (déclencheur : « le prompt système devient le poste de coût dominant »).
    Coût du levier : un outil non annoncé ne peut plus être appelé — il faut donc un chargement
@@ -652,11 +654,14 @@ de Fabien : « purement amélioratif »), **5 ✅ le 26/09** ; seul 3 reste une 
    18 206 caractères (~4 500 jetons) sur 24 676 de prompt fixe, soit environ les deux tiers de
    chaque appel (203 tours réels, détail `WAMA_HARNESS §9`). Le levier 2 traite le CALCUL en
    local ; il ne traite ni la place prise dans la fenêtre, ni le coût cloud (aucun cache de
-   prompt). Ce levier reste ⏳ ; le multi-agents ouvert le même jour en est l'une des réponses,
+   prompt). Ce levier reste ✅ *(relevé du 2026-12-26 : livré le 26/12 (`46a6b254e`).)* ; le multi-agents
+   ouvert le même jour en est l'une des réponses,
    et la recherche d'outils par le modèle (`tool_search` de Codex) l'autre — `WAMA_HARNESS §7.4`.
    🔄 **Ordonné le 2026-11-18** (`WAMA_HARNESS §9`, « Plan du 2026-11-18 », B0 puis B2) : ✅ B0,
    n'annoncer que ce que le compte peut exécuter — la décision de la porte
-   (`permissions.accessible_tools`), un administrateur gardant tout ; ⏳ B2, la recherche d'outils,
+   (`permissions.accessible_tools`), un administrateur gardant tout ; ✅ *(relevé du 2026-12-26 :
+   remplacée le 26/12 par l'index et `describe_tools` (`46a6b254e`) ; la recherche elle-même n'est pas
+   construite.)* B2, la recherche d'outils,
    rejouée sur les tours réels avant de basculer. Mesuré ce jour-là : 168 outils à l'exécution, 47 192 caractères
    de liste. 🔄 *Première mesure de B2 le 2026-11-28, rien de construit* : une recherche par
    mots-clés sur le message, avec une base de 20 outils, couvre 61 % des tours réels (95 % exigés)
@@ -760,10 +765,13 @@ n'y en avait **aucune** — le défaut ne se voit qu'à l'oreille, le serveur r�
    et le tokenizer de `kokoro_onnx` les passe telles quelles au modèle. Le jumeau `.pt` n'avait
    pas le défaut (misaki : `remove-flags`) : il date du passage à l'ONNX (31/08). Le backend
    phonémise désormais lui-même (`kokoro_onnx_backend.phonemes_without_language_flags`). La
-   langue et la voix, elles, étaient justes. ⏳ Le mot reste prononcé à l'anglaise : un LEXIQUE
+   langue et la voix, elles, étaient justes. ✅ *(relevé du 2026-12-26 : le lexique est un registre
+   depuis le 27/10 (`tts/pronunciations.json`) ; reste un outil de l'assistant pour y AJOUTER un mot.)*
+   Le mot reste prononcé à l'anglaise : un LEXIQUE
    de prononciation (`tts_text`) est à décider. Garde : `tests_kokoro_onnx_phonemes` (dont un
    test qui échouera le jour où la librairie corrige en amont). 🔴 Service TTS à relancer.
-3. ⏳ **Le moteur de la voix n'est pas TIRÉ.** `ASSISTANT_TTS_ENGINE` est une variable
+3. ✅ *(relevé du 2026-12-26 : la voix est tirée depuis le 28/10 (`tts/assistant_voice.py`, réglage
+   `voice_model`).)* **Le moteur de la voix n'est pas TIRÉ.** `ASSISTANT_TTS_ENGINE` est une variable
    d'environnement : ni « auto », ni curseur, ni bascule selon la VRAM — le « XTTS qui prend la
    relève » n'a jamais existé (`ROADMAP` §microservice TTS). La voie cohérente est le tirage
    commun (`resolve_model_choice`, tâche `text-to-speech`), Kokoro en plancher rapide. Candidats
@@ -932,7 +940,9 @@ avait tiré `ollama:gemma4:12b` (résident, donc préféré par `prefer_loaded`)
   page visible ; un navigateur automatisé n'est jamais caché). Le Whisper LOCAL à froid (après
   10 min sans phrase, `STT_IDLE_UNLOAD_S`) : **22,4 s**, puis 1,1 s — c'est lui qui prend la
   phrase quand Albert plafonne (10/min), et le préchauffage ne le charge pas quand le distant
-  écoute. ⏳ À décider : `max_requests`, préchauffer aussi le local en écoute distante (10 Go
+  écoute. 🔄 *(relevé du 2026-12-26 : `max_requests` et l'écoute pendant la réflexion sont décidés le
+  27/10 (ci-dessous) ; reste le préchauffage du Whisper local.)* À décider : `max_requests`, préchauffer
+  aussi le local en écoute distante (10 Go
   réservés), l'écoute SOURDE pendant que l'assistant RÉFLÉCHIT sans rien jouer
   (`wama-assistant-listen.js` `frameMode` : aucun écho possible tant qu'il ne parle pas).
   ⚠ Les triplets « 429 → filtre indisponible → service inaccessible » du journal de ce jour
@@ -1142,7 +1152,8 @@ choses distinctes portaient ce nom :
   déjà servi par le levier 2 du 22/09 (partie fixe d'abord). Coût MESURÉ de la liste côté Albert
   (10 990 caractères sur 19 511, 73 outils), six appels alternés : premier texte à 1,66 s de
   médiane avec, 1,14 s sans — environ 0,5 s, noyé dans une dispersion de 0,35 à 2,77 s.
-⏳ Son idée de fond — n'annoncer qu'un index et charger les outils d'une app à la demande, comme
+✅ *(relevé du 2026-12-26 : livrée le 26/12 (`46a6b254e`).)* Son idée de fond — n'annoncer qu'un index et
+charger les outils d'une app à la demande, comme
 les skills — reste le levier ③ du 22/09 : gain ≈ 0,5 s par tour chez Albert, au prix d'un tour de
 plus chaque fois que l'assistant doit d'abord charger. À décider sur l'usage, pas sur la latence.
 
@@ -1253,7 +1264,8 @@ l'intuition :
     arrive « 8 gigaoctets »). Température 0,3, graine lue (même graine, même son — mesuré).
     Mesuré contre Kokoro sur dix phrases : même intelligibilité, premier son **1,1 s** dans le mode
     du service (une phrase rendue en un fichier) contre 0,26 s — il ne serait de 0,14 s qu'en flux,
-    que le service ne fait pas encore (⏳). Licence des poids CC BY-NC 4.0.
+    que le service ne fait pas encore (✅ *(relevé du 2026-12-26 : le service parle en flux depuis le
+    28/10 (`a2c5c0a9e`, `/tts/stream`).)* ). Licence des poids CC BY-NC 4.0.
   - **Les voix PROPRES d'un moteur** sont une déclaration de sa classe (`TTSBackend.VOICES`) que le
     catalogue porte (`apply_engine_flags` → capacité `voices`, avec `realtime` et `first_audio_s`) :
     Phonon (ses quatre voix), Kokoro (une par langue et par genre, `voices.kokoro_voices`), Bark
@@ -1422,7 +1434,8 @@ désormais cible de l'arbre (`data-fm-designate`) ; l'arbre lui remet les CHEMIN
 (`filemanager:designate`) avant toute résolution d'app — l'accueil n'en déclare aucune — et le
 fichier est désigné, jamais re-téléversé. Smoke : accueil et mini-chat du transcriber, chemin envoyé
 avec le message ; gardes dans le même fichier, quatre mutations rouges.
-⏳ Les trois zones de dépôt de l'accueil simplifié (Fichiers, Médiathèque, Reader) restent :
+✅ *(relevé du 2026-12-26 : parties avec le mode simplifié le 27/10 (`39e486b65`) ; le chat porte «
+Joindre ».)* Les trois zones de dépôt de l'accueil simplifié (Fichiers, Médiathèque, Reader) restent :
 le chat en fait la généralisation ; les fondre ou non est une décision.
 
 #### 1ter. L'assistant agit sur le CODE — pour les développeurs et administrateurs (22/09)
@@ -1515,7 +1528,9 @@ sont aussi annoncées sur tout argument de curseur. L'ancien outil du converter 
 balanced / max » ; cet argument était de toute façon écrasé à la naissance depuis le 2026-11-25.
 Garde : `tests_mcp_server…test_a_quick_quality_slider_says_its_named_positions`.
 
-⏳ **Ce qui manque pour « une page d'édition en bac à sable avec
+🔄 *(relevé du 2026-12-26 : les points 1 et 2 sont couverts autrement, le rôle `task` propose des édits
+qu'un administrateur applique (`dev_tools.decide_task_output`, 25/12) ; reste la page (point 3).)* **Ce
+qui manque pour « une page d'édition en bac à sable avec
 un guide de conception et d'intégration »** — trois décisions avant d'écrire :
 1. **le rôle « améliorer »** — un pilote de plus sous `wama-dev-ai/`, sur le patron de son rôle
    `codegen` ; son nom de fichier n'est **pas écrit ici**, et c'est délibéré : un chemin qui
@@ -1790,7 +1805,9 @@ depuis par `tests_api_keys.InstanceKeyTest`.
 reste de portage ») : le Describer déclare un select `translation_model` (tâche `translation`),
 surveillé par `describe` — menu dans le ⚙ de l'étape, tirage du lancement pour le compte, route
 (`ctx.ensure_model`), service (`translate_to_french(model=…)`). Détail : `WAMA_QUALITE §10.13`,
-« Revérification du 2026-12-20 », point 2. ⏳ Le pipeline de prompts reste sans select ni `ctx`.
+« Revérification du 2026-12-20 », point 2. 🔄 *(relevé du 2026-12-26 : le select et le `ctx` existent par
+le process « Consigne » (`97eb190a3`), adopté par l'Imager seul ; restent l'anonymizer et le composer.)*
+Le pipeline de prompts reste sans select ni `ctx`.
 **2026-12-21 — la traduction de SORTIE est un PROCESS COMMUN** (Fabien : « un seul service de
 traduction partout […] il faudra s'occuper de la langue de sortie », puis, sur la question « dans
 la Sortie ou à part ? » : oui aux deux process séparés). `wama/common/services/translation_process.py`,
@@ -1809,7 +1826,9 @@ TOUTE langue de sortie (il était réservé au français). Les backends image et
 plus eux-mêmes ; `text_backend.translate_to_french` est RETIRÉE (`REMOVAL_LEDGER R311`). Une
 traduction refusée fait échouer SA ligne en le disant, le texte rédigé reste (avant : une ligne de
 console sous une card « terminée »). Gardes : `describer/tests_pipeline` (`VideoCardRunTest`, deux
-tests, tâche entière). ⏳ Le process AMONT (la consigne des apps de `PROMPT_TARGETS`) ; les autres
+tests, tâche entière). ✅ *(relevé du 2026-12-26 : le process « Consigne » est livré le 21/12
+(`97eb190a3`) ; les autres adopteurs restent.)* Le process AMONT (la consigne des apps de
+`PROMPT_TARGETS`) ; les autres
 apps à sortie texte (transcriber, reader…) ; la jumelle `describer_01` régénérée.
 **2026-12-21 (soir) — l'ENTRÉE est un process de card : « Consigne »** (Fabien : « on aligne avec un
 process Consigne, parfaitement aligné sur l'existant, parfaitement schéma-driven, sans rien
@@ -3280,7 +3299,9 @@ Le fil a été éprouvé par l'assistant : prospecter, puis installer trois OCR.
      (« Répondre avec … » : le message renvoyé avec ce modèle, pour lui seul).
      Gardes : `tests_cloud_failover`, `tests_llm_providers.ProviderSaturationNoteTest`,
      `tests_cloud_models.SaturatedSourceOutOfTheDrawTest`.
-     ⏳ **À décider par Fabien (D4, relevé le 2026-11-07, consigné le 2026-11-10)** : la note de
+     ✅ *(relevé du 2026-12-26 : tranché le 19/12 (`09dabc980`), une panne se note par MODÈLE ; seule une
+     connexion impossible vaut pour toute la source.)* **À décider par Fabien (D4, relevé le 2026-11-07,
+     consigné le 2026-11-10)** : la note de
      saturation vaut pour la SOURCE entière, alors que le compte se tient par modèle — clé
      `wama:cloud_saturated:<source>:<portée>`, sans modèle (`source_quota.note_saturation`,
      l.78-88 ; `saturated_sources`, l.91-106). Un modèle saturé (vu : `mistral-medium-latest`, 503)
@@ -3477,7 +3498,9 @@ solde par ce que la PORTE ou la DONNÉE dit, pas par une consigne.
     deux fois le 29/10 ; pas un statut de panne, donc ILaaS n'était pas écarté du tirage.
     `llm_utils.provider_error_text` dit qui, quoi (débit, clé, modèle inconnu, contexte trop long,
     indisponible, statut HTTP) et que faire ; le message du fournisseur n'est cité que s'il existe.
-    Le journal porte désormais le type et le statut. ⏳ La CAUSE côté ILaaS reste à mesurer (sonde
+    Le journal porte désormais le type et le statut. 🔄 *(relevé du 2026-12-26 : cause mesurée le 25/12
+    sur un autre fil (`3bf7f4dc7`), outils et conversation dépassaient les 128 000 jetons de Gemma ;
+    probable pour les échecs d'octobre, non rejoués.)* La CAUSE côté ILaaS reste à mesurer (sonde
     `llm_gateway_check` sur `gemma-4-31b`, longue conversation + outils natifs).
 - Gardes : `tests_tool_gate_answers` (16), `tests_mcp_client` (compétence dev : une fois, et
   pas dans le domaine dev) ; contre-épreuves jouées le 2026-10-31 (porte des écritures et
@@ -3499,6 +3522,7 @@ solde par ce que la PORTE ou la DONNÉE dit, pas par une consigne.
   - le skill `assistant-models.md` cite `proposed_only`, qui n'existe encore que dans un travail
     NON COMMITÉ (tâche Claude Code `20261030-124456-8d115c`, `tool_api.list_ai_models` et
     `tests_ollama_hub_gguf`).
+    ↳ *(relevé du 2026-12-26 : `proposed_only` est commité depuis le 31/10 (`cb7ded2b9`).)*
 
 **Diagnostic du fil Discord n° 43, suite (2026-12-24, 14:23 → 17:45, demande de Fabien).** Deux photos à
 anonymiser, trois heures d'attente, un résultat faux. Lu dans `tool_steps` et les journaux : l'assistant avait
@@ -4137,7 +4161,11 @@ via assistant = **arbitrage Fabien** (l'entrée au RAG est un GESTE) ; URL de do
 **Couplage assumé, dans le bon sens** : l'étape 1 consomme les ports TELS QUELS ; le correctif
 de l'homonyme côté codegen l'améliorera sans la casser — composer à plat aurait fait l'inverse.
 
-### ⏳ CONTEXTE « JETABLE » — le 1er adopteur de `reference_field` est CHOISI (décision de Fabien, 2026-09-30)
+### 🔄 CONTEXTE « JETABLE » — le 1er adopteur de `reference_field` est CHOISI (décision de Fabien, 2026-09-30)
+
+*(relevé du 2026-12-26 : livré pour la CARD le 02/12 (`9bb1b3e97`, `a2e224582`, `utils/card_context.py`,
+Describer ; le Writer avant lui) ; restent le contexte porté par une CONVERSATION et le grisage des
+modèles qui ne le lisent pas.)*
 
 > Proposition de Fabien : *« ajouter un port RAG contextuel directement dans la card d'entrée […]
 > un fichier de RAG "jetable" pour sa card, sans forcément devoir gérer le RAG persistant. Ça
@@ -4274,7 +4302,7 @@ Chantier à ouvrir quand Fabien le décide — pas avant la stabilisation hôte 
 | surface API v1 `AssistantChatView` → `run_assistant_turn`, historique fourni par le client | `api/v1/views.py:86-135` | complet ; aucun test |
 | passerelle : appariement `ChannelLink`, `!lier/!delier/!code/!aide`, pièces jointes → espace WAMA, fichiers produits joints, réponses privées | `gateway/models.py`, `services.py`, `core.py:101-325`, `adapters/discord_bot.py` | complet ; **n'envoie ni fournisseur ni modèle** (`core.py:208`) — *et n'en a plus besoin (corrigé le 2026-10-31) : `run_assistant_turn` DÉRIVE le fournisseur du réglage durable du compte ou du tirage commun, « le MÊME choix au web, à l'API et aux canaux » (`assistant_engine.py:2291-2296`) ; appel actuel `gateway/core.py:245`* ; Matrix, slash, rate-limit, notifications : ⏳ |
 | `tool_api` : porte unique `execute_tool`, `tool_accessible`, `TOOL_APP_OVERRIDE` (None = transverse) | `tool_api.py:3224-3268,3770-3825` | complet |
-| MCP : surface `wama` (outils) et `wama-dev` (process séparé) ; **n'expose pas le tour d'assistant** | `common/services/mcp_server.py`, `dev_tools.py` | complet ; non supervisé ; moteur client MCP ⏳ (étape 5) — *corrigé le 2026-10-31 : 🔄 client MCP de l'assistant vers `wama-dev` depuis le 2026-09-22 (`mcp_client.py`, §1ter) ; et depuis le 2026-10-23 (`087ac79a`) l'abonnement Claude Code CONSOMME la surface `wama` (`--mcp-config` + `--strict-mcp-config`, `claude_code.py:273`) ; serveur MCP tiers ⏳* |
+| MCP : surface `wama` (outils) et `wama-dev` (process séparé) ; **n'expose pas le tour d'assistant** | `common/services/mcp_server.py`, `dev_tools.py` | complet ; non supervisé ; moteur client MCP ⏳ (étape 5) — *corrigé le 2026-10-31 : 🔄 client MCP de l'assistant vers `wama-dev` depuis le 2026-09-22 (`mcp_client.py`, §1ter) ; et depuis le 2026-10-23 (`087ac79a`) l'abonnement Claude Code CONSOMME la surface `wama` (`--mcp-config` + `--strict-mcp-config`, `claude_code.py:273`) ; serveur MCP tiers ✅* *(relevé du 2026-12-26 : livré le 24/12 pour l'assistant (`696dddf6b`, `services/mcp_external.py`).)* |
 | Claude Code (abonnement) : env explicite sans `ANTHROPIC_API_KEY`, jeton personnel, `cloud_refusal`, lecture seule par défaut | `common/services/claude_code.py:102-237` | complet ; chemin CLI en dur (`:94`) |
 
 **Divergences entre surfaces (à résorber par le commun)** : ~~historique~~ **RÉSORBÉ le 15/09, mesuré le 2026-09-20** (les 3 surfaces sur `conversation_turn` ; MCP n'exécute aucun tour, donc sans objet) ; point d'entrée (`run_assistant_turn` vs `conversation_turn`) ; choix du
@@ -4309,7 +4337,9 @@ gestes de canal (`lier`, `delier`, l'aide avant l'appariement). ⏳ Les commande
 
 - Substrat mémoire LIVRÉ (jalons 1-14 de `WAMA_MEMORY.md §10`, dont le 12 : `tool_api.py:2611,2660`).
   **L'assistant ne fait que LIRE** : aucun producteur `PROV_ASSISTANT` (`common/models.py:810`),
-  projection conversation → souvenir ⏳ (`ROADMAP §19.5`), approbation sans outil, Hook B RAG jamais
+  projection conversation → souvenir ✅ *(relevé du 2026-12-26 : la projection est livrée depuis le 01/12
+  (`7d674e2e2`, souvenirs PROPOSÉS) et l'approbation sans outil est voulue ; reste le Hook B, qu'aucune
+  app n'active.)* (`ROADMAP §19.5`), approbation sans outil, Hook B RAG jamais
   activé (`prompt_pipeline.py:178`), bascule d'embedder et index vectoriel ⏳.
   *(Corrigé le 2026-10-31 : 1ᵉʳ producteur `PROV_ASSISTANT` = l'outil `remember_fact` depuis le
   2026-10-11, souvenir PROPOSÉ — `tool_api.py:3981`, `WAMA_MEMORY §6` ; bascule d'embedder ✅

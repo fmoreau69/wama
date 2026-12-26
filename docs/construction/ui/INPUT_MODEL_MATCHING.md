@@ -549,7 +549,8 @@ RÉSULTAT —, ouverte par une CAPACITÉ d'app :
   tonalité du fichier (sinon 120, 4/4, Do) ; dialecte INSTRUMENTAL (mélodie en voix `Ins`, aucun
   accord inféré). Lecture MIDI gardée dans le backend : un seul consommateur — à extraire dans
   `common/` au second.
-- ⏳ **MusicXML** : refusé en le disant (mido ne lit que le MIDI) — l'exporter en MIDI ou en ABC.
+- ✅ *(relevé du 2026-12-26 : lu depuis le 07/11 (`5f07e84ef`, `musicxml_score.musicxml_to_abc`).)*
+  **MusicXML** : refusé en le disant (mido ne lit que le MIDI) — l'exporter en MIDI ou en ABC.
 - **Audit d'alignement (question de Fabien : « on a rien réinventé d'inutile ? »)** — une
   réinvention et deux incohérences, corrigées le jour même : `consumes_input` relisait les
   capacités à la main → il appelle `model_selector.matches_inputs(consumes=…)` (la brique
@@ -791,7 +792,8 @@ natures est exclu aussi : décision du 2026-09-30, le vocabulaire des rôles sui
    Ne sont PAS des copies, et restent : la spec du volet (`source_text`, clé de la valeur affichée ;
    `source_file`, un ORDRE d'affichage) et l'aperçu (`file_field`, le port qu'on montre) — des choix
    d'affichage, contrôlés : chacun doit nommer le champ d'un port de l'élément.
-   ⏳ Les littéraux de JS (mesurés le 24/11) : trois pages réelles postent leurs fichiers sous le
+   ✅ *(relevé du 2026-12-26 : les pages postent chaque port sous son id depuis le 28/11 (`03e5d9792`).)*
+   Les littéraux de JS (mesurés le 24/11) : trois pages réelles postent leurs fichiers sous le
    nom de la COLONNE (avatarizer `audio_input`, `avatar_upload`, `text_content` ; imager
    `reference_image` ; synthesizer `text_content`) et leur vue les lit sous ce nom. C'est leur
    contrat d'envoi, pas une copie de la table ; le porter (poster sous l'id du PORT, la vue rangeant
@@ -1136,7 +1138,9 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   URL de l'outil d'ajout posée par la session du créateur dérivé (`7c2802016`) — ⚠ elle fait d'un
   chemin REFUSÉ (fichier d'un autre compte) un texte au lieu d'un refus : rouge de
   `synthesizer.tests_creation…test_an_other_users_file_is_refused…`, signalé, à corriger dans
-  `tool_api._text_as_file`. ⏳ Restent : cette correction ; le retrait de l'alias `work_file` et de
+  `tool_api._text_as_file`. 🔄 *(relevé du 2026-12-26 : refus corrigé le 26/11 (`5eac1d671`) et alias
+  retiré le 28/11 (`REMOVAL_LEDGER R256`) ; restent la colonne de `prompt` et les dix manifestes TTS.)*
+  Restent : cette correction ; le retrait de l'alias `work_file` et de
   la colonne de `prompt` (les liens enregistrés du Studio et deux gardes les lisent encore) ; les 10
   manifestes TTS du Hub qui disent encore `prompt` (aucun n'ouvre de port de card) ; puis
   avatarizer, translator, paroles du composer.
@@ -1275,7 +1279,8 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   normalise les entrées d'un nœud (`generic_runner._canonical_inputs`) : un texte reçu sous `prompt`
   arrive au port texte PRINCIPAL du nœud (`principal_text_port`) quand le nœud n'a pas de port de ce
   nom — garde `studio.tests_graph_flow.TheAvatarSpeaksFromTheStudioTest`, contre-épreuve rouge.
-  ⏳ Restent : translator (✅ le 2026-12-01, ci-dessous), paroles du composer (✅ le 2026-12-01,
+  ✅ *(relevé du 2026-12-26 : plus aucun reste depuis le 01/12.)* Restent : translator (✅ le 2026-12-01,
+  ci-dessous), paroles du composer (✅ le 2026-12-01,
   ci-dessous).
   ✅ **Un seul lecteur du texte d'un document (2026-12-01, `REMOVAL_LEDGER R262`)** — relevé à la
   revérification du 30/11 comme deux extracteurs ; la mesure sur les 93 documents réels de la base en
@@ -2011,7 +2016,8 @@ un mécanisme qui gère les ko, Mo, Go, on pourrait y ajouter la gestion min/sec
   - et à la NAISSANCE de l'élément, côté serveur (`user_settings.new_element_settings(inputs=…)`,
     `input_proposals`) : défauts ← préférences du volet ← PROPOSITION DE L'ENTRÉE ← posté — un
     dépôt sans interface (assistant, lot) reçoit la même proposition. Le générateur passe le
-    fichier reçu sous son PORT (`card_entry.work_port`). ⏳ Les dix apps d'origine et leurs outils
+    fichier reçu sous son PORT (`card_entry.work_port`). ✅ *(relevé du 2026-12-26 : les dix naissances
+    acceptent `inputs=` depuis le 30/10 (`5a8c17835`).)* Les dix apps d'origine et leurs outils
     `add_to_*` ne passent pas encore `inputs=` (portage confié à Portage Apps, 30/10).
   Tenu par `common/tests/tests_input_proposals.py` et, sur la jumelle du Translator,
   `tests_translator.TwinTranslatesAScanTest`.
@@ -2157,7 +2163,10 @@ classes et les descriptions (SAM3, LocateAnything).
 
 ---
 
-## 8. Les PROPORTIONS d'une image d'entrée face à la sortie — ⏳ chantier ouvert (2026-09-30)
+## 8. Les PROPORTIONS d'une image d'entrée face à la sortie — 🔄 chantier ouvert (2026-09-30)
+
+*(relevé du 2026-12-26 : l'étirement est corrigé, la sortie garde le ratio de l'entrée (`61bab8dda`,
+`bb9ed69eb`) ; restent « Adapter l'image » et l'avertissement à l'écran.)*
 
 **Constat de Fabien** : en image→vidéo (et image→image), une image d'entrée dont les proportions
 diffèrent de la sortie choisie est **déformée**, sans que l'écran le dise.
