@@ -2391,7 +2391,7 @@ sans limite. C'est le mur annoncé au §11.
 ### 12.3 Le principe : la nuit a un BUDGET, les tests se le partagent
 
 1. **La plage des tests est BORNÉE, pas mesurée** : elle est déclarée (au plus 02:00 → 08:00, borne de
-   Fabien), et limitée aux heures creuses mesurées (`quiet_hours`). Le week-end peut avoir une
+   Fabien), ~~et limitée aux heures creuses mesurées (`quiet_hours`)~~ *(retiré le 2026-12-26, §12.12)*. Le week-end peut avoir une
    plage plus large (12.9, décision 1). La réservation du calendrier vaut cette borne. Les deux
    gardes rouges du 12.1 deviennent vraies **par construction** : la campagne ne dépasse jamais sa
    plage, et la plage reste sous les 6 h de redélivrance.
@@ -2498,6 +2498,7 @@ Proposé :
 - **(b) céder la place entre deux scénarios** : avant chaque scénario, le planificateur lit
   `global_queue.snapshot`. Si un utilisateur a un traitement en attente ou en cours sur la ressource
   que le scénario exige, il attend, avec une borne, puis reporte le scénario. Rien n'est tué ;
+  ✅ **construit le 2026-12-26** (`nightly_plan.held_by`, §12.12), le développement en cours compris ;
 - **ordre qui en découle** : utilisateur = assistant, puis actions programmées par un utilisateur,
   puis maintenance, puis tests.
 
@@ -2545,7 +2546,7 @@ Décisions de Fabien, le 2026-12-15 (*« ok pour toutes tes propositions »*) :
 
 `common/services/nightly_plan.py` : `scenario_criticality` (dérivée, déclarée pour s'écarter —
 `Scenario.criticality`), `interval_nights` (réglage d'instance), `night_window` (plage réglée,
-week-end compris, après la maintenance, avant la première heure non creuse), `measured_minutes`
+week-end compris, après la maintenance ; « avant la première heure non creuse » jusqu'au 2026-12-26), `measured_minutes`
 (médiane des 5 derniers passages, 400 derniers rapports), `last_nights` (grille fonctionnelle),
 `plan_nights`. Commande : `run_nightly_tests --plan [--nights N] [-v 2]` — rien n'est lancé.
 Gardes : `tests_nightly_modes.PlacementTest`, `tests_limits.InstanceSettingTest`.
@@ -2613,7 +2614,7 @@ sur les nuits de semaine alors que la campagne d'aujourd'hui les garde au dimanc
 
 ### 12.12 Relevé du 2026-12-26 — la plage s'est refermée, les tests sont reportés d'une nuit à l'autre
 
-⏳ **À corriger.** Mesuré sur les sept rapports de campagne planifiée (`logs/nightly_tests/`, champ `planned`) :
+✅ **Corrigé le même jour** (décision de Fabien, plus bas). Mesuré sur les sept rapports de campagne planifiée (`logs/nightly_tests/`, champ `planned`) :
 
 | nuit | plage | joués | reportés au plan |
 |---|---|---|---|
@@ -2632,5 +2633,20 @@ Deux causes, lues dans `nightly_plan.night_window` :
   qu'un `schedule` à intervalle, pas un `crontab` horaire. Correctif proposé : l'y écarter aussi, avec sa garde. Les huit
   tests de placement rouges (`PROJECT_STATUS §REPRISE 2026-12-26`, fin de nuit) disent ce défaut ;
 - **la fin** : 05:00 du 21 au 23/12, parce que l'activité mesurée ne tenait plus cette heure pour creuse
-  (`scheduled_actions.quiet_hours`). Le travail de nuit en est la cause probable, non vérifiée. À décider par Fabien :
-  garantir aux tests une durée minimale, ou accepter qu'ils cèdent la place.
+  (`scheduled_actions.quiet_hours`, qui ne tenait plus pour creuses, le 26/12, que 2, 6, 8, 9, 11 et 15 h).
+
+**Décision de Fabien, 2026-12-26** : une durée minimale imposée bloquerait le développement les nuits où il se poursuit ;
+la plage reste celle qui est réglée (2 h-8 h en semaine), et les tests jouent ce qu'ils peuvent une fois le développement
+fini. Construit :
+- **la plage va jusqu'à la fin réglée** : ni un battement horaire ni la statistique d'activité ne la raccourcissent plus.
+  De 40 min, elle repasse à 230 min en semaine et 350 min le week-end ;
+- **la campagne cède la place à ce qui tourne vraiment** (T3 b du §12.7, `nightly_plan.held_by`, lu par
+  `nightly_tests.run_all` avant chaque scénario) : le développement retient tous les tests (un commit récent, ou une tâche
+  de `dev_tools`), la card d'une personne retient ceux qui chargent un modèle ; les autres passent devant. Les critiques
+  partent au plus tard à temps pour finir avant l'échéance. Le rapport dit les minutes attendues et pourquoi (`planned.held`) ;
+- **un réglage** sur « Seuils et limites » : « calme attendu après un commit », 30 min (`tests_calm_minutes` ; 0 = ne pas
+  attendre). Sans dépôt git ni commit, comme en production, rien n'attend. Mesuré du 14 au 26/12 : les nuits de développement
+  laissent rarement plus d'une heure entre deux commits.
+
+⚠ Ce que ça ne garantit pas : une nuit de développement jusqu'au matin ne joue que les tests critiques. Un travail qui ne
+commite rien pendant 30 min n'est pas vu. ⏳ À vérifier sur le premier rapport d'une vraie nuit (`planned.held`).

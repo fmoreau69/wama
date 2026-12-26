@@ -69,6 +69,7 @@ TESTS_END_HOUR_WEEKDAY, TESTS_END_HOUR_WEEKEND = 'tests_window_end_hour', 'tests
 #: L'intervalle maximal d'un test, par criticité (`nightly_plan.CRITICALITIES`) : la clé de chacun.
 TESTS_INTERVAL = {'critical': 'tests_interval_critical', 'high': 'tests_interval_high',
                   'normal': 'tests_interval_normal', 'low': 'tests_interval_low'}
+TESTS_CALM_MINUTES = 'tests_calm_minutes'
 DEVELOPMENT_CARD_WAIT = 'development_card_wait_minutes'
 TASK_ETA_PERCENT, TASK_FLOOR_MINUTES = 'task_eta_percent', 'task_floor_minutes'
 TASK_FALLBACK_MINUTES = 'task_fallback_minutes'
@@ -197,6 +198,14 @@ LIMITS = {limit.key: limit for limit in (
           "Le samedi et le dimanche matin, la même règle avec cette heure de fin.",
           setting='WAMA_TESTS_WINDOW_END_HOUR_WEEKEND', erases=False, maximum=23, instance=True,
           clock=True, section='tests'),
+    # 2026-12-26, Fabien : « si je poursuis les tâches de dev la nuit […] je bloque le dev » — la
+    # plage reste celle réglée, les tests attendent qu'on ait fini (`nightly_plan.held_by`).
+    Limit(TESTS_CALM_MINUTES, "Tests automatiques : calme attendu après un commit", 'minutes',
+          "Dans leur plage, les tests attendent que le dépôt n'ait reçu aucun commit depuis ce temps "
+          "et qu'aucune tâche de développement ne tourne, puis ils partent. Les tests critiques "
+          "passent de toute façon avant la fin de la plage. 0 = ne pas attendre.",
+          setting='WAMA_TESTS_CALM_MINUTES', erases=False, maximum=6 * 60, instance=True,
+          section='tests'),
     # L'intervalle maximal sans verdict, par criticité (`nightly_plan.scenario_criticality`) : un
     # test critique passe chaque nuit, un test bas une fois par mois — la périodicité en découle.
     *(Limit(key, f"Tests automatiques {label} : intervalle maximal", 'nuits',

@@ -104,10 +104,9 @@ class NightWindow:
     start: datetime                  # début réglé
     end: datetime                    # fin réglée (semaine ou week-end)
     begins: datetime                 # début effectif : après la maintenance qui tombe dans la plage
-    ends: datetime                   # fin effective : avant la première heure non creuse
+    ends: datetime                   # fin effective : la fin réglée
     weekend: bool
     maintenance: list = field(default_factory=list)   # [(libellé, début, fin)]
-    quiet_source: str = ''
 
     @property
     def minutes(self) -> int:
@@ -126,17 +125,18 @@ def maintenance_between(start: datetime, end: datetime) -> list:
                    and w.end > start and w.start < end), key=lambda row: row[1])
 
 
-def night_window(morning: date, rules=None, quiet=None, maintenance=None) -> NightWindow:
+def night_window(morning: date, rules=None, maintenance=None) -> NightWindow:
     """La plage de la nuit dont `morning` est le matin. Le début et la fin viennent des réglages
     d'instance ; le samedi et le dimanche matin prennent la fin du week-end. Les tests commencent
     après toute maintenance planifiée qui tombe dans la plage (sauvegardes, purge — décision 2 du
-    §12.9 : ils viennent APRÈS elle ; avancer la maintenance leur rend la place d'elle-même), et
-    s'arrêtent avant la première heure que l'activité mesurée ne tient pas pour creuse
-    (`scheduled_actions.quiet_hours`). `maintenance` : la lecture de `maintenance_between`, faite
-    une fois par le plan ; sinon lue ici."""
-    from wama.accounts import limits
+    §12.9 : ils viennent APRÈS elle ; avancer la maintenance leur rend la place d'elle-même).
+    `maintenance` : la lecture de `maintenance_between`, faite une fois par le plan ; sinon lue ici.
 
-    from .scheduled_actions import quiet_hours
+    La plage va jusqu'à la fin RÉGLÉE (Fabien, 2026-12-26). Elle s'arrêtait avant la première heure
+    que l'activité des 60 derniers jours ne tenait pas pour creuse : quelques nuits de développement
+    la fermaient à 05:00 toutes les nuits, celles où personne ne travaillait comprises. C'est la
+    campagne qui cède la place, à ce qui tourne VRAIMENT (`held_by`)."""
+    from wama.accounts import limits
 
     tz = _tz()
     weekend = morning.weekday() >= 5
@@ -150,18 +150,64 @@ def night_window(morning: date, rules=None, quiet=None, maintenance=None) -> Nig
     if end > start:
         held = [row for row in (maintenance_between(start, end) if maintenance is None
                                 else maintenance) if row[2] > start and row[1] < end]
-    begins = max([start] + [row[2] for row in held])
-    ends = end
-    hours, source = quiet if quiet is not None else quiet_hours()
-    moment = begins.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
-    while moment < end:
-        if moment.hour not in hours:
-            ends = moment
-            break
-        moment += timedelta(hours=1)
-    return NightWindow(morning=morning, start=start, end=end, begins=min(begins, end),
-                       ends=max(min(ends, end), min(begins, end)), weekend=weekend,
-                       maintenance=held, quiet_source=source)
+    begins = min(max([start] + [row[2] for row in held]), end)
+    return NightWindow(morning=morning, start=start, end=end, begins=begins, ends=max(begins, end),
+                       weekend=weekend, maintenance=held)
+
+
+# ── Céder la place (`WAMA_VERIFICATION §12.7`, T3 b) ─────────────────────────────────────────
+
+HELD_BY_DEVELOPMENT = 'développement en cours'
+HELD_BY_A_PERSON = "traitement d'une personne sur la carte"
+
+
+def last_commit_at() -> Optional[datetime]:
+    """Quand la branche en cours a bougé pour la dernière fois (le journal de git, relu sans lancer
+    git), ou None — une installation sans dépôt."""
+    from django.conf import settings
+    try:
+        return datetime.fromtimestamp((settings.BASE_DIR / '.git' / 'logs' / 'HEAD').stat().st_mtime, _tz())
+    except OSError:
+        return None
+
+
+def _development_under_way() -> bool:
+    """Un commit récent, ou une tâche de développement de WAMA qui tourne. « Récent » : le réglage
+    `TESTS_CALM_MINUTES` — mesuré du 14 au 26/12, les nuits de développement laissent rarement plus
+    d'une heure entre deux commits. 0 : le développement ne retient pas les tests."""
+    from wama.accounts import limits
+
+    from .dev_tools import running_jobs
+    calm = int(limits.general_rule(limits.TESTS_CALM_MINUTES) or 0)
+    if not calm:
+        return False
+    last = last_commit_at()
+    return bool(last and datetime.now(_tz()) - last < timedelta(minutes=calm)) or bool(running_jobs())
+
+
+def _a_person_uses_the_card() -> bool:
+    """Une card d'une PERSONNE tourne ou attend sur la carte : ni un compte de test, ni celui des
+    évaluations (`resource_governor.requester_tier`, la même frontière que les priorités)."""
+    from django.contrib.auth import get_user_model
+
+    from .global_queue import snapshot
+    from .resource_governor import requester_tier
+    owners = {entry.user_id for entry in snapshot() if entry.user_id}
+    return any(not requester_tier(user) for user in get_user_model().objects.filter(pk__in=owners))
+
+
+def held_by(needs_card: bool) -> str:
+    """Ce à quoi un test doit céder la place MAINTENANT, ou '' : le développement pour tous, le
+    traitement d'une personne pour un test qui charge un modèle. Une lecture qui échoue ne retient
+    rien, et c'est dit au journal."""
+    try:
+        if _development_under_way():
+            return HELD_BY_DEVELOPMENT
+        if needs_card and _a_person_uses_the_card():
+            return HELD_BY_A_PERSON
+    except Exception:
+        logger.warning('[nightly] activité en cours illisible', exc_info=True)
+    return ''
 
 
 def _scenario_keys(sc) -> tuple:
@@ -358,15 +404,13 @@ def plan_nights(nights: int = 7, first: Optional[date] = None, scenarios=None, m
     # suivantes (une unité qui se reprend garde ce qu'il lui reste).
     pending = {sc.id: {w.id: w for w in queued_work(sc)} for sc in scenarios}
     if not callable(windows):
-        # La maintenance et les heures creuses, lues UNE fois pour toutes les nuits du plan.
-        from .scheduled_actions import quiet_hours
-        quiet = quiet_hours()
+        # La maintenance, lue UNE fois pour toutes les nuits du plan.
         span = (datetime.combine(first - timedelta(days=1), time(0), _tz()),
                 datetime.combine(first + timedelta(days=nights + 1), time(0), _tz()))
         held = maintenance_between(*span)
 
         def windows(morning):
-            return night_window(morning, rules, quiet=quiet, maintenance=held)
+            return night_window(morning, rules, maintenance=held)
 
     plans = []
     for offset in range(nights):
@@ -525,7 +569,8 @@ def start_if_due(now: Optional[datetime] = None) -> dict:
 
 def run_planned_night(morning: date, plans=None) -> dict:
     """Joue le plan de la nuit `morning` : ses scénarios dans l'ordre du plan (`NightPlan.ordered`),
-    chacun seulement s'il finit avant `campaign_deadline` — les critiques partent quand même. Le
+    chacun seulement s'il finit avant `campaign_deadline` — les critiques partent quand même — et si
+    rien de ce qui passe avant lui n'est en cours (`held_by`) : il attend, puis part. Le
     rapport porte le plan (`planned`) : plage, reportés au plan, reportés à l'exécution.
     `plans` : injectable (tests) ; sinon `plan_nights(1, first=morning)`."""
     from django.utils import timezone
@@ -547,26 +592,24 @@ def run_planned_night(morning: date, plans=None) -> dict:
     return run_all([row.scenario for row in rows], cadence='planned', deadline=deadline,
                    costs={row.scenario.id: row.minutes for row in rows},
                    always={row.scenario.id for row in rows if row.criticality == 'critical'},
-                   planned=planned, reserves=plan.reserves(), work=plan.work_ids())
+                   planned=planned, reserves=plan.reserves(), work=plan.work_ids(),
+                   held_by=held_by)
 
 
 def planned_windows(start: datetime, end: datetime) -> list:
     """Les plages (`NightWindow`) des nuits qui touchent `[start, end)` — ce que le calendrier dessine
-    et RÉSERVE pour les tests (`calendar.maintenance_windows`). La maintenance et les heures creuses
-    sont lues une fois pour toutes les nuits."""
+    et RÉSERVE pour les tests (`calendar.maintenance_windows`). La maintenance est lue une fois pour
+    toutes les nuits."""
     from wama.accounts.limits import load_rules
 
-    from .scheduled_actions import quiet_hours
-
     tz = _tz()
-    quiet = quiet_hours()
     rules = load_rules()
     held = maintenance_between(start - timedelta(days=1), end + timedelta(days=1))
     found = []
     day = start.astimezone(tz).date()
     last = (end.astimezone(tz) + timedelta(days=1)).date()
     while day <= last:
-        window = night_window(day, rules, quiet=quiet, maintenance=held)
+        window = night_window(day, rules, maintenance=held)
         if window.ends > window.begins and window.begins < end and window.ends > start:
             found.append(window)
         day += timedelta(days=1)

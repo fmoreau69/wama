@@ -17,7 +17,7 @@ que la protection existe.* Ces tests sont ce qui empêche la garde de redevenir 
 from io import StringIO
 
 from django.core.management import call_command
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 
 from wama.common.services import nightly_tests
 
@@ -476,18 +476,20 @@ class PlacementTest(SimpleTestCase):
 
     def test_the_window_reads_its_bounds_and_the_weekend_end(self):
         from datetime import date
-        quiet = (frozenset(range(24)), 'declared')
-        wednesday = self.plan.night_window(date(2026, 12, 16), self.rules, quiet=quiet, maintenance=[])
-        saturday = self.plan.night_window(date(2026, 12, 19), self.rules, quiet=quiet, maintenance=[])
+        wednesday = self.plan.night_window(date(2026, 12, 16), self.rules, maintenance=[])
+        saturday = self.plan.night_window(date(2026, 12, 19), self.rules, maintenance=[])
         self.assertEqual(('02:00', '08:00', 360), (f'{wednesday.begins:%H:%M}',
                                                    f'{wednesday.ends:%H:%M}', wednesday.minutes))
         self.assertEqual(('02:00', '10:00', 480), (f'{saturday.begins:%H:%M}',
                                                    f'{saturday.ends:%H:%M}', saturday.minutes))
         with self.settings(WAMA_TESTS_WINDOW_END_HOUR=6):
-            self.assertEqual(240, self.plan.night_window(date(2026, 12, 16), self.rules, quiet=quiet,
+            self.assertEqual(240, self.plan.night_window(date(2026, 12, 16), self.rules,
                                                          maintenance=[]).minutes)
 
-    def test_the_tests_begin_after_the_maintenance_and_end_before_a_busy_hour(self):
+    def test_the_tests_begin_after_the_maintenance_and_end_at_the_hour_that_is_set(self):
+        """The end was cut at the first hour the past activity did not hold for quiet: from 21 to 23
+        December 2026 it closed at 05:00 every night, 420 tests put off (`WAMA_VERIFICATION §12.12`)."""
+        from unittest import mock
         from datetime import date, datetime, time
         tz, morning = self.plan._tz(), date(2026, 12, 16)
         held = [('Sauvegarde', datetime.combine(morning, time(1, 30), tz),
@@ -496,9 +498,10 @@ class PlacementTest(SimpleTestCase):
                  datetime.combine(morning, time(4, 10), tz)),
                 ('Hier', datetime.combine(date(2026, 12, 15), time(4), tz),
                  datetime.combine(date(2026, 12, 15), time(5), tz))]
-        busy_at_seven = (frozenset(h for h in range(24) if h != 7), 'measured')
-        window = self.plan.night_window(morning, self.rules, quiet=busy_at_seven, maintenance=held)
-        self.assertEqual(('04:10', '07:00'), (f'{window.begins:%H:%M}', f'{window.ends:%H:%M}'))
+        with mock.patch('wama.common.services.scheduled_actions.quiet_hours',
+                        return_value=(frozenset({2}), 'measured')):
+            window = self.plan.night_window(morning, self.rules, maintenance=held)
+        self.assertEqual(('04:10', '08:00'), (f'{window.begins:%H:%M}', f'{window.ends:%H:%M}'))
         self.assertEqual(['Sauvegarde', 'Purge'], [row[0] for row in window.maintenance])
 
     def test_a_suite_takes_the_criticality_its_app_sets(self):
@@ -586,6 +589,102 @@ class PlacementTest(SimpleTestCase):
         self.assertEqual({deadline}, seen)
         self.assertEqual({'night': '2026-12-16', 'deferred_at_run': ['t.too_long']},
                          report['planned'])
+
+    def _campaign(self, scenarios, held_by, *, minutes=60, critical=(), costs=None):
+        """The scenarios a campaign of `minutes` plays, on a clock that only `sleep` moves."""
+        from datetime import timedelta
+        from unittest import mock
+        from django.utils import timezone
+        clock, ran = {'now': timezone.now()}, []
+        started = clock['now']
+
+        def elapsed():
+            return (clock['now'] - started).total_seconds() / 60
+
+        def sleep(seconds):
+            clock['now'] += timedelta(seconds=seconds)
+            self.assertLess(elapsed(), minutes + 5, 'the campaign waits for ever')
+
+        def run_one(sc, ctx):
+            ran.append((sc.id, round(elapsed())))
+            return nightly_tests.ScenarioResult(scenario_id=sc.id, app=sc.app, ok=True,
+                                                stage_target=sc.stage, stage_reached=sc.stage,
+                                                duration_s=1.0)
+        with mock.patch.object(nightly_tests, 'get_test_user'), \
+                mock.patch.object(nightly_tests, 'free_vram'), \
+                mock.patch.object(nightly_tests, 'remove_proven_witnesses', return_value=[]), \
+                mock.patch.object(nightly_tests, 'sweep_test_witnesses', return_value=0), \
+                mock.patch.object(nightly_tests, 'witness_leftovers', side_effect=RuntimeError('table')), \
+                mock.patch.object(nightly_tests.time, 'sleep', side_effect=sleep), \
+                mock.patch.object(timezone, 'now', side_effect=lambda: clock['now']), \
+                mock.patch.object(nightly_tests, 'run_one', side_effect=run_one):
+            report = nightly_tests.run_all(
+                scenarios, write=False, deadline=started + timedelta(minutes=minutes),
+                costs=costs or {s.id: 5.0 for s in scenarios}, always=set(critical), planned={},
+                held_by=lambda needs_card: held_by(elapsed(), needs_card))
+        return ran, report['planned']
+
+    def test_the_campaign_waits_for_the_development_to_end_then_plays(self):
+        """Fabien, 2026-12-26: development goes on some nights, and the tests must not block it; when
+        it ends inside the window they still run."""
+        first, second = _scenario('t.first'), _scenario('t.second')
+        ran, planned = self._campaign([first, second], lambda t, card: 'dev' if t < 40 else '')
+        self.assertEqual([('t.first', 40), ('t.second', 40)], ran)
+        self.assertEqual({'deferred_at_run': [], 'held': {'dev': 40}}, planned)
+
+    def test_critical_tests_run_before_the_end_of_a_night_of_development(self):
+        check, other = _scenario('t.check', stage='consistency'), _scenario('t.other')
+        ran, planned = self._campaign([other, check], lambda t, card: 'dev', critical={'t.check'},
+                                      costs={'t.check': 20.0, 't.other': 5.0})
+        self.assertEqual([('t.check', 40)], ran, 'the last moment that lets it end in the window')
+        self.assertEqual(['t.other'], planned['deferred_at_run'])
+
+    def test_a_test_that_loads_a_model_lets_the_others_pass_while_someone_uses_the_card(self):
+        """The scenario that closes the campaign (`last`) never goes ahead of one that is held."""
+        model, page, closing = (_scenario('t.model', vram=4.0), _scenario('t.page'),
+                                _scenario('t.closing'))
+        closing.last = True
+        ran, _planned = self._campaign([model, page, closing],
+                                       lambda t, card: 'card' if card and t < 10 else '')
+        self.assertEqual([('t.page', 0), ('t.model', 10), ('t.closing', 10)], ran)
+
+    def test_a_recent_commit_or_a_development_job_holds_the_tests_unless_the_setting_is_zero(self):
+        from datetime import datetime, timedelta
+        from unittest import mock
+        now = datetime.now(self.plan._tz())
+        for minutes, jobs, calm, expected in ((10, [], 30, True), (50, [], 30, False),
+                                              (50, [{'status': 'running'}], 30, True),
+                                              (10, [{'status': 'running'}], 0, False),
+                                              (None, [], 30, False)):
+            with self.subTest(commit=minutes, jobs=len(jobs), calm=calm), \
+                    mock.patch.object(self.plan, 'last_commit_at', return_value=None if minutes is None
+                                      else now - timedelta(minutes=minutes)), \
+                    mock.patch('wama.common.services.dev_tools.running_jobs', return_value=jobs), \
+                    mock.patch('wama.accounts.limits.general_rule', return_value=calm):
+                self.assertEqual(self.plan.HELD_BY_DEVELOPMENT if expected else '',
+                                 self.plan.held_by(False))
+
+
+class HeldByAPersonTest(TestCase):
+    """The card of a PERSON holds a test that loads a model; a test account's or the evaluations' do not
+    (the same border as the priorities, `resource_governor.requester_tier`)."""
+
+    def test_only_a_person_s_card_holds_the_tests_that_load_a_model(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        from django.contrib.auth import get_user_model
+        from wama.common.catalog.measures import EVALUATION_USERNAME
+        from wama.common.services import nightly_plan
+        users = get_user_model().objects
+        for name, held in ((nightly_tests.TEST_USERNAMES[0], ''), (EVALUATION_USERNAME, ''),
+                           ('someone', nightly_plan.HELD_BY_A_PERSON)):
+            user, _new = users.get_or_create(username=name)
+            entries = [SimpleNamespace(user_id=user.pk), SimpleNamespace(user_id=None)]
+            with self.subTest(account=name), \
+                    mock.patch.object(nightly_plan, '_development_under_way', return_value=False), \
+                    mock.patch('wama.common.services.global_queue.snapshot', return_value=entries):
+                self.assertEqual(held, nightly_plan.held_by(True))
+                self.assertEqual('', nightly_plan.held_by(False))
 
 
 class CadenceOnTheRealRegistryTest(SimpleTestCase):

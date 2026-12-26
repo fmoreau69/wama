@@ -188,6 +188,18 @@ class ReservedNightlyWindowTest(TestCase):
         keys = {w.extra['beatEntry'] for w in cal.maintenance_windows(*_week())}
         self.assertNotIn('ollama-residency-refresh', keys)
 
+    def test_an_entry_that_runs_every_hour_does_not_push_the_tests_back(self):
+        """2026-12-24 to 26 : the hourly digest of the notifications (`crontab(minute=5)`) counted as
+        maintenance ; the last one before 08:00 opened the window at 07:20."""
+        beat = dict(settings.CELERY_BEAT_SCHEDULE)
+        beat['t-hourly'] = {'task': 'common.t', 'schedule': crontab(minute=5)}
+        with override_settings(CELERY_BEAT_SCHEDULE=beat):
+            entries = {w.extra['beatEntry'] for w in cal.maintenance_windows(*_week())}
+            windows = self._tests_windows()
+        self.assertNotIn('t-hourly', entries)
+        self.assertEqual({(4, 10)}, {(w.start.astimezone(PARIS).hour, w.start.astimezone(PARIS).minute)
+                                     for w in windows})
+
     def test_occurrences_follow_the_beat_timezone(self):
         windows = [w for w in cal.maintenance_windows(*_week(), planned=False)
                    if w.extra['beatEntry'] == 'purge-expired-media']

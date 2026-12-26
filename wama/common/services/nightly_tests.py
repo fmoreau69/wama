@@ -675,10 +675,14 @@ def run_one(sc: Scenario, ctx: dict) -> ScenarioResult:
         current_page_domain = ''
 
 
+#: Entre deux regards sur ce qui retient la campagne (`run_all(held_by=)`).
+HELD_POLL_S = 60
+
+
 def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
             cadence: Optional[str] = None, deadline=None, costs: Optional[dict] = None,
             always=(), planned: Optional[dict] = None, reserves: Optional[dict] = None,
-            work: Optional[dict] = None) -> dict:
+            work: Optional[dict] = None, held_by: Optional[Callable] = None) -> dict:
     """Joue les scénarios EN SÉRIE, téardown VRAM avant/après chacun. Retourne le rapport.
     `cadence` est inscrite au rapport (campagne lancée à la main par cadence).
 
@@ -688,7 +692,13 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
     mettent en file (`reserves`, minutes par scénario). Ceux de `always` (les critiques) partent
     quand même. Ce qui n'est pas parti est dit au rapport (`planned['deferred_at_run']`), avec le
     plan de la nuit (`planned`). `work` : par scénario, les identifiants du travail que le plan lui
-    a donné (`Scenario.queued_work`), reçus dans son contexte (`ctx['work']`)."""
+    a donné (`Scenario.queued_work`), reçus dans son contexte (`ctx['work']`).
+
+    `held_by(charge_un_modèle) -> raison ou ''` : ce à quoi un scénario cède la place AVANT de partir
+    (`nightly_plan.held_by`, avec `deadline` seulement). Un scénario retenu laisse passer les
+    suivants qui ne le sont pas ; tous retenus, la campagne attend et regarde à nouveau. Les
+    critiques attendent aussi, jusqu'à la dernière heure qui leur permet de finir avant l'échéance.
+    Le rapport dit combien de minutes, et pour quoi (`planned['held']`)."""
     from django.utils import timezone as dj_timezone
 
     scenarios = scenarios if scenarios is not None else [s for s in REGISTRY if s.enabled]
@@ -698,17 +708,53 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
     ctx = {"user": user, "deadline": deadline}
     results: List[ScenarioResult] = []
     costs, reserves, work = costs or {}, reserves or {}, work or {}
-    deferred_at_run = []
+    deferred_at_run, held, waiting_for = [], {}, ''
+    pending = list(scenarios)
 
-    for index, sc in enumerate(scenarios):
-        if deadline is not None and sc.id not in always:
-            minutes = costs.get(sc.id, (sc.timeout_s or 300) / 60.0)
+    def cost(sc) -> float:
+        return costs.get(sc.id, (sc.timeout_s or 300) / 60.0)
+
+    def next_to_run():
+        """`(scénario, '')`, ou `(None, raison)` quand tout ce qui reste est retenu. Reporte au
+        passage ce qui ne finirait plus avant l'échéance."""
+        now, reasons = dj_timezone.now(), {}
+        critical_minutes = sum(cost(s) for s in pending if s.id in always)
+        for sc in list(pending):
             # Le temps que le plan a donné au travail que des scénarios À VENIR mettent en file
             # n'est pris par personne d'autre (2026-12-22).
-            minutes += sum(float(reserves.get(s.id) or 0) for s in scenarios[index + 1:])
-            if dj_timezone.now() + timedelta(minutes=minutes) > deadline:
-                deferred_at_run.append(sc.id)
-                continue
+            later = pending[pending.index(sc) + 1:]
+            if deadline is not None and sc.id not in always:
+                minutes = cost(sc) + sum(float(reserves.get(s.id) or 0) for s in later)
+                if now + timedelta(minutes=minutes) > deadline:
+                    deferred_at_run.append(sc.id)
+                    pending.remove(sc)
+                    continue
+            if held_by is None or deadline is None:
+                return sc, ''
+            if sc.id in always and now + timedelta(minutes=critical_minutes) >= deadline:
+                return sc, ''
+            if sc.last and any(not s.last for s in pending):
+                continue                  # il ferme la campagne : jamais devant un scénario retenu
+            needs_card = (sc.vram_gb or 0) > 0
+            if needs_card not in reasons:
+                reasons[needs_card] = held_by(needs_card)
+            if not reasons[needs_card]:
+                return sc, ''
+        return None, next((r for r in reasons.values() if r), '')
+
+    while pending:
+        sc, reason = next_to_run()
+        if sc is None:
+            if not pending:
+                break
+            if reason != waiting_for:
+                logger.info("[nightly] ⏸ %d scénario(s) attendent : %s", len(pending), reason)
+                waiting_for = reason
+            time.sleep(HELD_POLL_S)
+            held[reason] = held.get(reason, 0) + HELD_POLL_S
+            continue
+        waiting_for = ''
+        pending.remove(sc)
         free_vram()                       # état propre AVANT
         logger.info("[nightly] ▶ %s (%s, cible=%s)", sc.id, sc.app, sc.stage)
         results.append(run_one(sc, dict(ctx, work=list(work.get(sc.id) or ()))))
@@ -747,6 +793,8 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
         report["cadence"] = cadence
     if planned is not None or deferred_at_run:
         report["planned"] = dict(planned or {}, deferred_at_run=deferred_at_run)
+        if held:
+            report["planned"]["held"] = {why: round(s / 60) for why, s in held.items()}
     if write:
         path = write_report(report)
         report["report_path"] = str(path)

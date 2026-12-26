@@ -522,7 +522,9 @@ def maintenance_windows(start, end, entry_name=None, *, planned=True) -> list[Ca
     `entry_name` quand elle est donnée.
 
     Les entrées à INTERVALLE (toutes les 10 min, toutes les heures) sont écartées : ce sont des
-    battements de fond, pas des rendez-vous — les dessiner noierait la grille sans rien dire.
+    battements de fond, pas des rendez-vous — les dessiner noierait la grille sans rien dire. Un
+    `crontab` qui passe à CHAQUE heure en est un aussi (2026-12-26 : le résumé des notifications,
+    compté pour de la maintenance, repoussait les tests de la nuit de 04:10 à 07:20).
     Sauf une entrée `planned` (la campagne de tests, 2026-12-15) : elle se dessine par sa PLAGE de
     chaque nuit (`nightly_plan.planned_windows`). `planned=False` les laisse de côté : c'est ce que lit
     la plage elle-même pour se placer après la maintenance.
@@ -535,6 +537,8 @@ def maintenance_windows(start, end, entry_name=None, *, planned=True) -> list[Ca
     for name, entry in (getattr(settings, 'CELERY_BEAT_SCHEDULE', {}) or {}).items():
         schedule = entry.get('schedule')
         if not isinstance(schedule, crontab) or entry_name not in (None, name):
+            continue
+        if entry_name is None and len(schedule.hour) == 24:
             continue
         spec = BEAT_WINDOWS.get(name) or {}
         minutes, duration_source = window_minutes(name)
