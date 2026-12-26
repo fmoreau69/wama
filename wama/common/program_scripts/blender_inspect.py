@@ -151,13 +151,18 @@ def signature(obj) -> tuple:
 
 
 def heights() -> dict:
-    """Par sujet : le nombre d'objets, la hauteur de l'ensemble et celle de sa plus haute pièce."""
+    """Par sujet : le nombre d'objets, la hauteur de l'ensemble, celle de sa plus haute pièce, et combien de
+    pièces ont leur bas au niveau du bas de l'ensemble (à un dixième de sa plus haute pièce près)."""
     held = {}
     for obj in visible_shapes():
         levels = [(obj.matrix_world @ Vector(corner)).z for corner in obj.bound_box]
         held.setdefault(subject_of(obj), []).append((min(levels), max(levels)))
-    return {subject: (len(some), max(h for _, h in some) - min(l for l, _ in some), max(h - l for l, h in some))
-            for subject, some in held.items()}
+    found = {}
+    for subject, some in held.items():
+        lowest, tallest = min(l for l, _ in some), max(h - l for l, h in some)
+        found[subject] = (len(some), max(h for _, h in some) - lowest, tallest,
+                          sum(l - lowest <= 0.1 * tallest for l, _ in some))
+    return found
 
 
 def visible_shapes():
@@ -430,10 +435,12 @@ def look(seen, now) -> dict:
         if twin != shape.name:
             defect('same_place', f'{shape.name} is exactly where {twin} is')
 
-    # Un sujet nettement moins haut qu'avant la demande, aux mêmes pièces : elles ont été posées une à une.
-    for subject, (count, height, tallest) in heights().items():
+    # Un sujet nettement moins haut qu'avant la demande, aux mêmes pièces, dont la plupart sont au sol : elles
+    # y ont été posées une à une. Sans ce dernier point, RÉPARER un sujet dont une pièce flottait se lisait
+    # « aplati », et le modèle défaisait sa réparation (2026-12-26, les lutins de Fabien).
+    for subject, (count, height, tallest, resting) in heights().items():
         was = (bpy.app.driver_namespace.get('wama_heights') or {}).get(subject)
-        if was and count == was[0] > 1 and height < 0.7 * was[1] and tallest > 0.9 * was[2]:
+        if was and count == was[0] > 1 and height < 0.7 * was[1] and tallest > 0.9 * was[2] and resting > count / 2:
             defect('flattened', f'{subject}: {metres(was[1])} high before this request, {metres(height)} now, with the '
                                 'same parts: they were lowered one by one. Put them back, then move the subject as one')
 

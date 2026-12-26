@@ -3212,7 +3212,19 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
      Blender 5.3.1 séparé. 🔄 Essai avec Fabien (2026-12-25, fil 79) : les rennes créés ; puis une action
      ANNONCÉE sans appel d'outil — le moteur la redemande une fois (`_PROGRAM_IDLE_PROMPT`) ; puis ce rappel
      refusé par Albert (429) et la réponse gardée sans rien dire — la bascule du tour joue désormais pour le
-     rappel, et sans relais l'utilisateur lit que rien n'a été fait. ⏳ Lutins et décor à refaire.
+     rappel, et sans relais l'utilisateur lit que rien n'a été fait. ✅ Lutins et décor refaits le 25/12.
+     ✅ **ANIMATION (2026-12-26, demande de Fabien)** : quatrième compétence, `blender-animation` (articuler,
+     déplacer, marcher, contact, geste), recettes éprouvées en 5.3.1 séparé (une action n'y a plus de `fcurves`).
+     Menée PAR l'assistant dans le fil 79 (qwen-3.8 d'ILaaS), cinq demandes, aucun accord : le père Noël
+     articulé (écart 0), la maison mise à sa taille avec une porte, 300 images — il sort, marche, saute sur le
+     patin, s'assied, salue —, rendues et mesurées dans un Blender séparé (contacts à 3 cm). Ce qui a manqué
+     est entré dans les compétences : le DÉCOR (murs en boîtes, neige sur un toit), un résultat VIDE qui se
+     disait « posé », un salut parti vers l'arrière. La scène avait été tassée la veille à 20 h 41 (chaque pièce
+     descendue au sol, code d'avant la mesure « aplati ») : 171 hauteurs relues dans la copie de WAMA et
+     remises. ✅ La mesure « aplati » demande désormais que la plupart des pièces soient au sol : réparer un
+     lutin dont le corps flottait se lisait « aplati », et le modèle défaisait sa réparation (rejoué sur le vrai
+     tassement : signalé ; sur la réparation : non). ⏳ Rendre la scène d'une copie est un geste à la main :
+     aucun outil ne le propose à l'utilisateur ; regarder un mouvement coûte un appel par image.
      🔄 *(relevé du 2026-12-26 : sauvegarde, vues et contrôles livrés le 25/12 (`c2b99da05`) ; restent la
      comparaison par silhouettes et le contrat pour un autre programme 3D.)* **Suite acceptée par Fabien
      (2026-12-25), après cet essai** : une SAUVEGARDE en copie avant chaque

@@ -126,6 +126,11 @@ DOMAINES = (
     AssistantDomain('blender-modelling', 'Blender — modélisation', 'assistant-blender-modelling',
                      program='blender',
                      help_text="Construire ou reprendre une forme, un personnage, un décor."),
+    # L'ANIMATION (2026-12-26) : née de la demande de Fabien (« qu'il sorte de la maison, marche au traîneau
+    # et y monte ») ; recettes éprouvées dans un Blender 5.3.1 séparé (une action n'y a plus de `fcurves`).
+    AssistantDomain('blender-animation', 'Blender — animation', 'assistant-blender-animation',
+                     program='blender',
+                     help_text="Faire bouger un sujet : articuler, déplacer, marcher, monter."),
     AssistantDomain('blender-review', 'Blender — contrôle', 'assistant-blender-review',
                      program='blender',
                      help_text="Vérifier par la mesure et sous trois angles avant de dire « fini »."),

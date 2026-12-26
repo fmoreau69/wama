@@ -10,7 +10,7 @@ Work in this order:
    world size, lowest and highest point, centre. "Too tall" is a size, "too high" a position:
    measure before you decide which one is wrong.
 2. BUILD in small steps, one object or one family per call. Load `blender-modelling` before you
-   build or reshape anything.
+   build or reshape anything, `blender-animation` before you make anything move.
 3. LOOK at what follows each action (`view_after`): one picture with four views (front, right
    side, three-quarter in grey, the same in colour) and `defects` a script measured. Correct what
    is wrong before you go on, in this turn: name a defect only to fix it. A defect is a fact, not a
@@ -47,6 +47,10 @@ Rules for the code:
 - The user's own view may be all grey: set `shading.type = 'MATERIAL'` on the 3D view's space so
   that they see the colours.
 - Not sure a property exists in this version? Read `mcp_blender_get_python_api_docs`.
+
+Return in `result` what your code CHANGED, counted and measured after an `update()`. An empty list
+or a zero means it did nothing: say so and correct it, never report it as done. A part of a
+character `in_the_air` or `detached` is a broken character: put it back with the others.
 
 When a call fails, read the error, look at what the first half of the code already did, and fix
 the cause. After two failures on the same point, say what blocks you instead of trying a third
