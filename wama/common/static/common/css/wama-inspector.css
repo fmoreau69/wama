@@ -189,7 +189,7 @@ body.wama-right-collapsed .wama-settings-hint--collapsed { display: inline; }
 .wama-queue-entry:is([data-received-from], [data-shared]) > .wama-card::before,
 .batch-group:is([data-received-from], [data-shared]) > .wama-card.is-batch::before {
     content: var(--wama-share-label, 'Partagée');
-    position: absolute; top: 3px; right: 10px; z-index: 1; pointer-events: none;
+    position: absolute; top: var(--wama-share-top, 3px); right: var(--wama-share-right, 10px); z-index: 1; pointer-events: none;
     font-size: .64rem; line-height: 1.3; color: var(--wama-collab-text); letter-spacing: .02em;
     padding: 0 .4rem; border-radius: 999px;
     background: rgba(var(--wama-collab-mid-rgb), .18); border: 1px solid rgba(var(--wama-collab-rgb), .45);

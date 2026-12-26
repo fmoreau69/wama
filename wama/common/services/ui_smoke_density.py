@@ -15,7 +15,7 @@ _CARDS_JS = """() => [...document.querySelectorAll('[data-card-design] .wama-car
         return {i: i, mother: c.matches('.is-batch'), level: level, h: Math.round(root.height), top: Math.round(root.top),
                 one: !lines.length || Math.max(...lines) - Math.min(...lines) < 9,
                 out: [...c.querySelectorAll('.btn, .filename')].some(e => { const r = e.getBoundingClientRect(); return r.width && r.right > root.right + 1; }),
-                label: seen('.wcv3-lbl'), band: seen('.wcv3-processes'), preview: seen('.wama-card-preview'),
+                label: seen('.wcv3-lbl'), ingest: seen('.wcv3-ingest'), band: seen('.wcv3-processes'), preview: seen('.wama-card-preview'),
                 has: !!c.querySelector('.wama-card-preview'), unfold: seen('.wcv3-unfold')}; })"""
 
 
@@ -31,6 +31,9 @@ def _density_gestures(page, stored, verdict):
             page.locator(f'.wama-design-opt[data-value="{value}"]:visible').first.click()
         return cards()
 
+    def narrow_line(card):                       # un fichier distant qu'on télécharge prend sa ligne en plus
+        return card['h'] <= (66 if card['ingest'] else 48)
+
     def folded(card):
         return card['one'] and not card['label'] and not card['band'] and not card['preview'] and not card['out']
 
@@ -40,10 +43,30 @@ def _density_gestures(page, stored, verdict):
 
     whole = choose('v3')
     items = [c for c in whole if not c['mother']]
-    verdict(all(c['label'] and not c['unfold'] for c in items), f"Détaillé : rien n'est replié ({whole[:3]})")
+    verdict(all(c['label'] for c in items) and not any(c['unfold'] for c in whole), f"Détaillé : rien n'est replié ({whole[:3]})")
+    refined = choose('v3np')
+    verdict(all(c['label'] and not c['preview'] and c['unfold'] for c in refined if not c['mother'])
+            and not any(c['unfold'] for c in refined if c['mother']),
+            f"Affiné : seul l'aperçu sort, la mère d'un lot n'a rien à déplier ({[c for c in refined if c['unfold'] == c['mother']][:3]})")
     line = choose('v2')
     verdict(all(folded(c) and c['unfold'] for c in line), f"Compact : chaque card, mère comprise, sur une ligne ({[c for c in line if not folded(c)][:3]})")
-    verdict(max(c['h'] for c in line) <= 48, f"Compact : une ligne étroite ({[c['h'] for c in line][:8]} px)")
+    verdict(all(narrow_line(c) for c in line), f"Compact : une ligne étroite ({[c['h'] for c in line][:8]} px)")
+
+    if page.locator('.wama-layout-btn[data-layout="grid"]:visible').count():
+        page.locator('.wama-layout-btn[data-layout="grid"]:visible').first.click()
+        tiles = cards()
+        verdict(all(folded(c) and narrow_line(c) for c in tiles),
+                f"Compact en mosaïque : une ligne aussi, mère comprise ({[c for c in tiles if not folded(c) or not narrow_line(c)][:3]})")
+        page.locator('.wama-layout-btn[data-layout="list"]:visible').first.click()
+        page.wait_for_timeout(350)
+    mothers = [c for c in line if c['mother']]
+    if mothers:
+        touch(mothers[0])
+        _unfold_lots(page)                                             # le même clic replie le lot
+        lot = cards()
+        verdict(lot[mothers[0]['i']]['h'] > mothers[0]['h'] and all(folded(c) for c in lot if c['i'] != mothers[0]['i']),
+                f"un lot choisi montre sa mère entière, elle seule ({mothers[0]['h']} → {lot[mothers[0]['i']]['h']} px)")
+        page.keyboard.press('Escape')
 
     first, second = (items + items)[:2]
     touch(first)
@@ -76,7 +99,8 @@ def _density_gestures(page, stored, verdict):
     verdict(stored() == 'auto', "« Adaptatif » est gardé au compte")
     width = page.evaluate("() => document.querySelector('[data-card-design]').clientWidth")
     if width > 784:
-        verdict(all(c['label'] and (c['level'] == 0) == (not c['unfold']) for c in room if c['level'] < 2 and not c['mother']),
+        verdict(all((c['label'] or c['mother']) and (c['level'] == 0 or c['mother']) == (not c['unfold']) for c in room
+                    if c['level'] < 2 - c['mother']),
                 f"Adaptatif, la place y est : une card seule entière, une fille sans son aperçu ({room[:4]})")
     page.evaluate("() => document.querySelectorAll('[data-card-design]').forEach(q => { q.style.width = '390px'; })")
     narrow = cards()
@@ -88,6 +112,11 @@ def _density_gestures(page, stored, verdict):
 def _ready(page):
     page.wait_for_function('() => !!(window.WamaCardV3 && window.WamaQueue)', timeout=30000)
     page.wait_for_timeout(700)
+    _unfold_lots(page)
+
+
+def _unfold_lots(page):
+    page.wait_for_timeout(450)                                         # l'animation de Bootstrap
     page.evaluate("""() => document.querySelectorAll('[data-card-design] .collapse[data-wama-batch-key]')
         .forEach(c => c.classList.add('show'))""")
 

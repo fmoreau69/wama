@@ -1436,15 +1436,17 @@ Deux pièges rencontrés, tous deux visibles seulement à l'écran :
 > visible. En toucher ou naviguer sur une autre rend la nouvelle complètement visible en repliant la précédente.
 > Le geste de garder ouvert serait le clic sur les futurs boutons de dépliage déjà prévus. »*
 
-- ✅ **Une règle, toutes les densités.** « Repliée » se dit UNE fois, dans le sélecteur qui ouvre le bloc des
-  densités de `wama-card-v3.css` : toute card, SAUF celle qu'on a choisie (souris, flèches), les cards dont le lot
-  est choisi, et la card au premier plan de la pile. Aucun état neuf : la sélection et la pile existaient. La card
+- ✅ **Une règle, toutes les densités.** Chaque densité est UN bloc de `wama-card-v3.css` : à qui elle s'applique, le
+  bouton de dépliage de ses cards, ce qu'elle replie. Se replie toute card, SAUF celle qu'on a choisie (souris,
+  flèches), la MÈRE du lot choisi (pas ses filles) et la card au premier plan de la pile. Aucun état neuf : la sélection et la pile existaient. La card
   touchée garde sa place à l'écran quand celle du dessus se replie (`wama-card-v3.js`).
 - **Garder ouverte** : le bouton de dépliage de la card (`_card_unfold.html`), un cran — Compact → Affiné, Affiné →
-  Détaillé. Retenu par page le temps de la session du navigateur, comme l'étage d'un lot entré.
+  Détaillé. Retenu par page le temps de la session du navigateur, comme l'étage d'un lot entré. La mère d'un lot n'en
+  a pas en Affiné : sans aperçu, elle n'y replie rien.
 - **Compact est UNE ligne étroite** (32 à 40 px) : la bande des étapes en sort aussi, la card MÈRE d'un lot s'y met,
   et à l'étroit il reste le nom, l'état et ▶ (sous 760 px, les réglages et la sortie sortent ; sous 430, les
-  autres gestes) — tout le reste est à un toucher.
+  autres gestes) — tout le reste est à un toucher. En mosaïque aussi, mère comprise. Un fichier distant qu'on
+  télécharge ou qui a échoué prend sa ligne en plus : c'est le seul endroit où cela se voit.
 - **« Adaptatif » (`auto`)**, quatrième entrée du menu, ne dessine rien à lui : il choisit entre les trois, card par
   card. D'abord la PLACE de la file (jusqu'à 760 px un cran de moins, jusqu'à 430 px Compact), puis l'ÉTAGE (card
   seule et mère : Détaillé ; fille d'un lot : Affiné ; plus profond : Compact ; dans un lot où l'on est entré,
@@ -1456,8 +1458,16 @@ Deux pièges rencontrés, tous deux visibles seulement à l'écran :
   déclarées une fois) ; navigateur : `<page>.card_density`, toutes les pages à cards (`ui_smoke_density.py`), joué le
   2026-12-26 sur cinq pages (converter, reader, transcriber, composer, anonymizer : tous les gestes) ; avec la feuille
   d'avant, 5 gestes sur 14. Les autres pages n'avaient aucune card au compte de test : pas jouées.
-- ⏳ L'étage 2 d'« Adaptatif » (Compact au plus profond) n'est tenu que par la feuille : aucune file du compte de test
-  ne porte de lot dans un lot en permanence, le geste ne le voit pas.
+- ✅ **Relu à neuf le même jour, neuf écarts corrigés** : bouton mort sur la mère d'un lot (Affiné, Adaptatif) ou absent
+  (Adaptatif à place moyenne), étage mal compté dans un lot entré à place moyenne, mère sur trois lignes en mosaïque,
+  « Partagée » par-dessus les gestes, coquille trois fois plus haute que sa card en Compact, téléchargement distant
+  caché, bouton sous la taille tactile. Le bouton vit maintenant dans le bloc de sa densité : il ne peut plus
+  s'écarter de ce qu'elle replie. Le geste joue aussi Affiné, le lot choisi et la mosaïque.
+- ⏳ L'étage 2 d'« Adaptatif » (Compact au plus profond), le lot ENTRÉ et « Partagée » ne sont tenus que par la feuille
+  (garde textuelle) et une page d'essai : aucune file du compte de test n'en porte en permanence.
+- ⏳ Petits restes : l'étage d'une card se lit à deux endroits (la feuille, et `levelOf` de `wama-queue-depth.js`) ; les
+  densités qui gardent l'aperçu d'un seul tenant sont listées dans `wama-card-layout.js` (`UNSPLIT`), à côté de
+  `card_layout.DENSITY_HIDES` ; le bouton change de place entre la card pliée (en tête) et ouverte (à droite).
 
 ### 11.7 TRANSCRIBER — émission des 5 sections (2026-08-01)
 

@@ -370,7 +370,8 @@
    Une card est PAR DÉFAUT dans la densité de sa file. Celle qu'on touche (choisie, ou au premier plan de la
    pile) se montre en entier ; en toucher une autre l'ouvre et replie la précédente. Son bouton de dépliage
    (`_card_unfold.html`) la GARDE dépliée d'un cran (`.is-kept`, mémoire dans `wama-card-v3.js`) : de Compact à
-   Affiné, d'Affiné à Détaillé. « Repliée » se dit UNE fois, ici : le sélecteur qui ouvre ce bloc.
+   Affiné, d'Affiné à Détaillé. Chaque densité est UN bloc : à qui elle s'applique (son sélecteur), le bouton de
+   ses cards, puis ce qu'elle replie quand la card n'est pas touchée.
 
    « Adaptatif » (`auto`) ne dessine rien à lui : il CHOISIT entre les trois autres, card par card. D'abord la
    place de la file (`data-card-room`, mesurée par `wama-card-v3.js` aux deux largeurs déclarées ici) : moyenne,
@@ -378,32 +379,43 @@
    file, chaque étage en dessous un cran de moins. Dans un lot où l'on est ENTRÉ, l'étage se compte depuis lui. */
 [data-card-design="auto"] { --wama-card-room-wide: 760; --wama-card-room-narrow: 430; }
 
-:is(.wama-card:not(.inspector-selected, .inspector-selected > .wama-card, .is-stack-focus),
-    .wama-queue-stacked .wama-card:not(.is-stack-focus)) {
+/* Affiné — le Détaillé sans l'aperçu du résultat, qui reste au volet droit et à la card touchée. La vignette
+   d'ENTRÉE reste : elle identifie la card. La mère d'un lot n'a pas d'aperçu : rien à replier, pas de bouton. */
+:is([data-card-design="v3np"],
+    [data-card-design="auto"][data-card-room="medium"],
+    [data-card-design="auto"]:not([data-queue-entered]) :is(.collapse[data-wama-batch-key], .wama-derived),
+    [data-card-design="auto"] .wama-depth-root :is(.collapse[data-wama-batch-key], .wama-derived)) .wama-card {
+  &:not(.is-batch) { --wama-share-right: 1.9rem; .wcv3-unfold { display: block; } }
 
-  /* Affiné — le Détaillé sans l'aperçu du résultat, qui reste au volet droit et à la card touchée. La vignette
-     d'ENTRÉE reste : elle identifie la card. */
-  :is([data-card-design="v3np"],
-      [data-card-design="auto"][data-card-room="medium"],
-      [data-card-design="auto"]:not([data-queue-entered]) :is(.collapse[data-wama-batch-key], .wama-derived),
-      [data-card-design="auto"] .wama-depth-root :is(.collapse[data-wama-batch-key], .wama-derived)) &:not(.is-kept) {
+  &:not(.is-kept):is(:not(.inspector-selected, .inspector-selected > .wama-card, .is-stack-focus),
+        .wama-queue-stacked .wama-card:not(.is-stack-focus)) {
     :is(.wcv3-preview, .wama-card-preview) { display: none; }
   }
+}
 
-  /* Compact — UNE ligne : identifier, situer, agir. Tout ce que le volet donne au clic en sort : étiquettes,
-     bandeau, propriétés, étapes, aperçu. Gardée dépliée, elle est Affinée : seul l'aperçu reste dehors. */
-  :is([data-card-design="v2"],
-      [data-card-design="auto"][data-card-room="narrow"],
-      [data-card-design="auto"][data-card-room="medium"] :is(.collapse[data-wama-batch-key], .wama-derived),
-      [data-card-design="auto"]:not([data-queue-entered]) :is(.collapse[data-wama-batch-key], .wama-derived) :is(.collapse[data-wama-batch-key], .wama-derived),
-      [data-card-design="auto"] .wama-depth-root :is(.collapse[data-wama-batch-key], .wama-derived) :is(.collapse[data-wama-batch-key], .wama-derived)) & {
+/* Compact — UNE ligne : identifier, situer, agir. Tout ce que le volet donne au clic en sort : étiquettes,
+   bandeau, propriétés, étapes, aperçu. Gardée dépliée, elle est Affinée : seul l'aperçu reste dehors. */
+:is([data-card-design="v2"],
+    [data-card-design="auto"][data-card-room="narrow"],
+    [data-card-design="auto"][data-card-room="medium"]:not([data-queue-entered]) :is(.collapse[data-wama-batch-key], .wama-derived),
+    [data-card-design="auto"][data-card-room="medium"] .wama-depth-root :is(.collapse[data-wama-batch-key], .wama-derived),
+    [data-card-design="auto"]:not([data-queue-entered]) :is(.collapse[data-wama-batch-key], .wama-derived) :is(.collapse[data-wama-batch-key], .wama-derived),
+    [data-card-design="auto"] .wama-depth-root :is(.collapse[data-wama-batch-key], .wama-derived) :is(.collapse[data-wama-batch-key], .wama-derived)) .wama-card {
+  --wama-share-right: 1.9rem;
+  .wcv3-unfold { display: block; }
+
+  &:is(:not(.inspector-selected, .inspector-selected > .wama-card, .is-stack-focus),
+        .wama-queue-stacked .wama-card:not(.is-stack-focus)) {
     :is(.wcv3-preview, .wama-card-preview) { display: none; }
 
     &:not(.is-kept) {
       padding: .2rem .4rem .2rem 1.1rem;          /* la place du bouton de dépliage, en tête de ligne */
+      align-self: start;                          /* en mosaïque, une voisine dépliée ne l'étire pas */
+      --wama-share-top: -.5rem;                   /* « Partagée » passe sur le bord : la ligne porte les gestes */
+      &.wama-card-shell { min-height: 2.1rem; .wama-card-shell-body { padding: .2rem .4rem; } }
       .wcv3-unfold { inset: .3rem auto auto .1rem; }
       :is(.wcv3-lbl, .wcv3-head, .wcv3-in-props, .wcv3-processes) { display: none; }
-      .wcv3-ingest:not(.wcv3-ingest--failed) { display: none; }   /* un échec, lui, prend sa ligne */
+      .wcv3-ingest { font-size: .72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .card-body { padding: 0 !important; }       /* `py-2` de Bootstrap est lui-même `!important` */
       .wcv3-body { padding-block: 0; }
 
@@ -434,8 +446,8 @@
 
       /* La card MÈRE d'un lot, sur une ligne elle aussi. Ses colonnes suivent la fenêtre, pas la file. */
       &.is-batch {
-        .row { flex-wrap: nowrap; }
-        .row > * { width: auto; min-width: 0; flex: 0 1 auto; margin-top: 0; }
+        .row { flex-flow: row nowrap; }
+        .row > * { width: auto; min-width: 0; max-width: none; flex: 0 1 auto; margin-top: 0; }
         .row > :first-of-type { flex: 1 1 0; }
         .row > :last-child { flex: none; }
         .row .row > :last-child { flex: 0 1 8rem; }
@@ -460,17 +472,13 @@
   }
 }
 
-/* Le bouton de dépliage : en haut à droite de la card, dans son bandeau ; en tête de ligne en Compact. Il se
-   montre là où la densité replie quelque chose, card touchée comprise : c'est là qu'on dit « garde-la ouverte ». */
+/* Le bouton de dépliage : en haut à droite de la card, dans son bandeau ; en tête de ligne en Compact. Montré par
+   les blocs ci-dessus, card touchée comprise : c'est là qu'on dit « garde-la ouverte ». */
 .wcv3-unfold { display: none; position: absolute; inset: .15rem .3rem auto auto; border: none; background: none;
   padding: .1rem .3rem; font-size: .7rem; line-height: 1.2; color: var(--wama-text-label); }
-:is([data-card-design="v3np"], [data-card-design="v2"], [data-card-design="auto"][data-card-room],
-    [data-card-design="auto"] :is(.collapse[data-wama-batch-key], .wama-derived)) .wcv3-unfold { display: block; }
-/* La mère d'un lot n'a pas d'aperçu : Affinée, elle ne replie rien. */
-[data-card-design="v3np"] .is-batch .wcv3-unfold,
-[data-card-design="auto"][data-card-room="medium"] .is-batch:not(.collapse[data-wama-batch-key] .is-batch) .wcv3-unfold { display: none; }
 .wcv3-unfold:hover, .wcv3-unfold[aria-expanded="true"] { color: var(--wama-text-strong); }
 .wcv3-unfold[aria-expanded="true"] i { transform: rotate(90deg); }
+@media (pointer: coarse) { .wcv3-unfold { min-width: var(--wama-touch-min); min-height: var(--wama-touch-min); padding: 0; } }
 
 /* Le sélecteur de densité s'insère dans un toolbar déjà chargé (tri, filtre, disposition,
    pile, puis les actions de file) : à taille normale il le faisait passer à la ligne sur les

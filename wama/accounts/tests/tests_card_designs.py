@@ -54,10 +54,18 @@ def _blocks(css):
 
 
 def _fold_blocks(css):
-    """The rules of the ONE block that says what a folded card is : one per density that folds."""
-    folded = [body for header, body in _blocks(css) if ':not(.inspector-selected' in header]
-    assert len(folded) == 1, '« folded » is said once'
-    return _blocks(folded[0])
+    """`[(whom the density applies to, [(header, body)] of what it does)]` : ONE block per density that folds, its
+    unfold button and its folds under the same selector."""
+    found = [(header, _blocks(body)) for header, body in _blocks(css)
+             if '[data-card-design=' in header and ':not(.inspector-selected' in body]
+    assert len(found) == 2, 'one block per density that folds'
+    return found
+
+
+def _folded(rules):
+    """`(header, body)` of the rule that folds a card nobody touches."""
+    (found,) = [rule for rule in rules if ':not(.inspector-selected' in rule[0]]
+    return found
 
 
 def _sources(pattern):
@@ -195,7 +203,11 @@ class CardArrangementTest(TestCase):
                      flags=re.S)
         folds = _fold_blocks(css)
         for density, hidden in DENSITY_HIDES.items():        # what is declared is what the stylesheet does
-            taken = ' '.join(body for scope, body in folds if f':is([data-card-design="{density}"]' in scope)
+            taken = ' '.join(_folded(rules)[1] for scope, rules in folds
+                             if f'[data-card-design="{density}"]' in re.split(r',\s*\[data-card-design="auto"', scope)[0])
+            if density == 'auto':                             # it draws nothing of its own : it is IN both blocks
+                self.assertTrue(all('[data-card-design="auto"]' in scope for scope, _rules in folds))
+                continue
             self.assertEqual(set(hidden), {
                 part for part, selector in CARD_PARTS.items()
                 for rule in re.findall(r'([^{};]*)\{\s*display:\s*none', re.sub(r'@container[^{]*\{(?:[^{}]*\{[^{}]*\})*', '', taken))
@@ -207,18 +219,36 @@ class CardArrangementTest(TestCase):
         leaves out the card chosen, the lot chosen and the card in front of the pile ; a card KEPT open from the
         one-line density still leaves its preview out, one from the density above shows everything."""
         css = re.sub(r'/\*.*?\*/', '', (ROOT / 'wama/common/static/common/css/wama-card-v3.css').read_text(encoding='utf-8'), flags=re.S)
-        header = next(head for head, _body in _blocks(css) if ':not(.inspector-selected' in head)
-        for touched in ('.inspector-selected,', '.inspector-selected > .wama-card', '.is-stack-focus'):
-            self.assertIn(touched, header)
-        self.assertIn('.wama-queue-stacked .wama-card:not(.is-stack-focus)', header, 'in a pile, the one in front only')
+        folds = _fold_blocks(css)
         for scope, body in _blocks(css):
-            if '[data-card-design=' in scope and 'own' not in scope and scope != header and not scope.endswith('.wcv3-unfold'):
+            if '[data-card-design=' in scope and 'own' not in scope and scope not in [one for one, _rules in folds]:
                 self.assertNotIn('display: none', body, scope)
-        refined, compact = _fold_blocks(css)
-        self.assertIn('&:not(.is-kept)', refined[0])
-        self.assertNotIn('.is-kept', compact[0])
-        kept = [head for head, _body in _blocks(compact[1]) if 'is-kept' not in head]
+        (_refined, refined), (_compact, compact) = folds
+        for rules in (refined, compact):
+            header = _folded(rules)[0]
+            for touched in ('.inspector-selected,', '.inspector-selected > .wama-card', '.is-stack-focus'):
+                self.assertIn(touched, header)
+            self.assertIn('.wama-queue-stacked .wama-card:not(.is-stack-focus)', header, 'in a pile, the one in front only')
+            # The unfold button is shown under the SAME selector as the folds, whatever the card touched.
+            shown = [head for head, body in rules if re.search(r'\.wcv3-unfold\s*\{\s*display: block', f'{head} {{{body}}}')]
+            self.assertEqual(['&:not(.is-batch)' if rules is refined else '.wcv3-unfold'], shown)
+        self.assertIn('&:not(.is-kept)', _folded(refined)[0])
+        self.assertNotIn('.is-kept', _folded(compact)[0])
+        kept = [head for head, _body in _blocks(_folded(compact)[1]) if 'is-kept' not in head]
         self.assertEqual([':is(.wcv3-preview, .wama-card-preview)'], kept, 'kept open, a one-line card only lacks its preview')
+        self.assertEqual(1, css.count('.wcv3-unfold { display: none'), 'hidden by default, shown by the blocks alone')
+
+    def test_the_adaptive_density_counts_the_levels_of_the_lot_entered(self):
+        """Each level written for the queue is written for the lot one has ENTERED (`.wama-depth-root`)."""
+        css = re.sub(r'/\*.*?\*/', '', (ROOT / 'wama/common/static/common/css/wama-card-v3.css').read_text(encoding='utf-8'), flags=re.S)
+        for scope, _rules in _fold_blocks(css):
+            levels = [part.strip() for part in re.split(r',\s*(?=\[data-card-design)', scope) if '.wama-derived' in part]
+            self.assertTrue(levels)
+            outside = [part.replace(':not([data-queue-entered])', '') for part in levels if 'wama-depth-root' not in part]
+            self.assertEqual(sum(':not([data-queue-entered])' in part for part in levels), len(outside), scope)
+            clean = lambda part: re.sub(r'\)*\s*\.wama-card$', '', part).rstrip(') ')
+            self.assertEqual({clean(part) for part in outside},
+                             {clean(part.replace(' .wama-depth-root', '')) for part in levels if 'wama-depth-root' in part})
 
     def test_every_card_can_be_kept_open(self):
         """The unfold button is rendered on every card : by the steps band every app card includes, the mother card
