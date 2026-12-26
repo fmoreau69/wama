@@ -2229,6 +2229,35 @@ class SkeletonRunsThePipelineTest(TestCase):
         produced = [call for call in signal.call_args_list if call.args[2] == 'produit']
         self.assertEqual(['family:plan', 'family:render'], produced[0].args[3])
 
+    def test_success_failure_and_version_name_their_models_by_the_rule_of_the_line(self):
+        """Third fresh review (2026-12-26) — through the REAL skeleton, a pipeline whose first process
+        employs the card model (its glue names nothing) and whose second loads its own : the success
+        names both (the card model by its line), the VERSION names the same ; a failure of the second
+        names only what it loaded, and keeps the first as `servis` (it served without fault)."""
+        employs = mock.patch.object(AppPipeline, 'employs_card_model',
+                                    lambda pipeline, spec: spec.key == 'plan')
+        quiet = lambda element, ctx: {'label': 'plan.out'}   # noqa: E731
+
+        def own(element, ctx):
+            ctx.step_models.append('family:render')
+            return {'label': 'render.out'}
+        with employs, mock.patch('wama.common.utils.task_skeleton._signal') as signal, \
+                mock.patch('wama.common.services.revisions.record_revision') as version:
+            self._run(self._element('pipeline_named'), plan=quiet, render=own)
+        produced = [call for call in signal.call_args_list if call.args[2] == 'produit']
+        self.assertEqual(['family:announced', 'family:render'], produced[0].args[3])
+        self.assertEqual(['family:announced', 'family:render'], version.call_args.kwargs['model_keys'],
+                         'the version names its models by the rule of the signal')
+
+        def fails(element, ctx):
+            ctx.step_models.append('family:render')
+            raise RuntimeError('HTTP 503 : surcharge')
+        with employs, mock.patch('wama.common.utils.task_skeleton._signal') as signal:
+            self._run(self._element('pipeline_named_fails'), plan=quiet, render=fails)
+        failed = [call for call in signal.call_args_list if call.args[2] == 'echec']
+        self.assertEqual(['family:render'], failed[0].args[3])
+        self.assertEqual(['family:announced'], failed[0].args[4].get('servis'))
+
     def test_a_glue_sees_what_it_watched_at_its_last_render(self):
         """`ctx.snapshot` / `ctx.previous_snapshot` (2026-10-13) : read BEFORE the launch plan sets
         the lines back to pending — what lets the Writer's layout know that only its upstream
@@ -4203,7 +4232,7 @@ class ALotTakesUpItsFailuresAtTheEndOfItsPassTest(TestCase):
         record(app, card, 'echec', detail={'erreur': 'e', 'classe': cause, 'lancement': launch})
         return type(card).objects.get(pk=card.pk)
 
-    def _run(self, app, model, outcome_of, calls=3, budget=2, refused=None):
+    def _run(self, app, model, outcome_of, calls=3, budget=2, refused=None, outcome='ended'):
         """`calls` ends of pass in a row ; `outcome_of(pk)` : the cause of the RELAUNCH's failure, or
         None for a relaunch that succeeds ; `refused` : what the ▶ answers instead of launching.
         Rend (rounds, said, start)."""
@@ -4230,7 +4259,7 @@ class ALotTakesUpItsFailuresAtTheEndOfItsPassTest(TestCase):
                 mock.patch.object(batch_plan, '_tell_requester',
                                   side_effect=lambda user, app, card, message, level='error':
                                   said.append((card.pk, message))):
-            rounds = [[card.pk for card in batch_plan.retake_failures(self.first, app, 'ended')]
+            rounds = [[card.pk for card in batch_plan.retake_failures(self.first, app, outcome)]
                       for _ in range(calls)]
         return rounds, said, start
 
@@ -4244,12 +4273,14 @@ class ALotTakesUpItsFailuresAtTheEndOfItsPassTest(TestCase):
         user = get_user_model().objects.create_superuser('lot_retake', password='x')
         for app, model in _lot_surfaces():
             with self.subTest(app=app):
-                _lot, (a, b, c, d) = _lot_de(model, user, 4)
+                _lot, (a, b, c, d, e) = _lot_de(model, user, 5)
                 model.objects.filter(pk=c.pk).update(status='SUCCESS')
                 a, b = self._failed(app, a, 'transient', 'a-1'), self._failed(app, b, 'route', 'b-1')
                 # d failed in passing, then the user STOPPED it : its task is gone, its old failure stays.
                 self._failed(app, d, 'transient', 'd-1')
                 model.objects.filter(pk=d.pk).update(task_id='')
+                # e's task ended with no failure written (a place refused for good, a killed worker).
+                model.objects.filter(pk=e.pk).update(status='FAILURE', task_id='e-1')
                 self.first = a
                 cache.clear()
                 # The gesture that launched a, noted by the ▶ : the end of its launch leaves it.
@@ -4269,8 +4300,9 @@ class ALotTakesUpItsFailuresAtTheEndOfItsPassTest(TestCase):
                 lasting = {pk: message for pk, message in said if 'Fin de passe' in message}
                 self.assertIn('toujours en échec après 2 relances', lasting[a.pk])
                 self.assertIn('non passager, non relancé', lasting[b.pk])
-                self.assertIn('arrêtée ou interrompue, non relancée', lasting[d.pk])
-                self.assertEqual(3, sum('Fin de passe' in message for _pk, message in said),
+                self.assertIn('arrêtée, non relancée', lasting[d.pk])
+                self.assertIn('interrompue sans échec écrit', lasting[e.pk])
+                self.assertEqual(4, sum('Fin de passe' in message for _pk, message in said),
                                  'said once : a later end of the lot says nothing again')
                 self.assertIsNone(cache.get(batch_plan._retake_key(a)), 'said : the count starts afresh')
 
@@ -4304,6 +4336,42 @@ class ALotTakesUpItsFailuresAtTheEndOfItsPassTest(TestCase):
         self.assertEqual([[], []], rounds)
         ends = [message for pk, message in said if 'Fin de passe' in message]
         self.assertEqual(['Fin de passe du lot : échec passager, relance refusée : Déjà en cours.'], ends)
+
+    def test_a_pass_ended_by_a_stop_starts_nothing_again_and_says_so(self):
+        """Third fresh review : « Tout arrêter » ends the pass (`card_left(stopped=True)`) — a
+        transient failure of the lot is not started again behind the user's back ; it is said."""
+        from django.core.cache import cache
+
+        from wama.common.services import batch_plan
+        from wama.common.tests.tests_queue_delete_contract import _lot_de
+        app, model = _lot_surfaces()[0]
+        user = get_user_model().objects.create_superuser('lot_stopped', password='x')
+        _lot, (a,) = _lot_de(model, user, 1)
+        self.first = self._failed(app, a, 'transient', 'a-1')
+        cache.clear()
+        rounds, said, start = self._run(app, model, lambda pk: 'transient', calls=1,
+                                        outcome=batch_plan.STOPPED)
+        self.assertEqual([[]], rounds)
+        start.assert_not_called()
+        ends = [message for pk, message in said if 'Fin de passe' in message]
+        self.assertEqual(['Fin de passe du lot : échec passager, non relancé : le lot a été arrêté.'], ends)
+
+    def test_switching_the_mode_of_a_lot_is_what_its_relaunches_follow(self):
+        """Third fresh review : `set_mode` rewrites the NOTE of every card of the lot — the end of
+        pass reads its mode there, a card already failed included."""
+        from django.core.cache import cache
+
+        from wama.common.services import batch_plan
+        from wama.common.tests.tests_queue_delete_contract import _lot_de
+        app, model = _lot_surfaces()[0]
+        user = get_user_model().objects.create_superuser('lot_switched', password='x')
+        _lot, (a,) = _lot_de(model, user, 1)
+        self.first = self._failed(app, a, 'transient', 'a-1')
+        cache.clear()
+        batch_plan.note_gesture(model, a.pk, {'mode': batch_plan.OPTIMIZED, 'id': 'g', 'user': user.pk})
+        batch_plan.set_mode(a, app, batch_plan.SEQUENTIAL)
+        _rounds, _said, start = self._run(app, model, lambda pk: None, calls=1)
+        self.assertIsNone(start.call_args.kwargs['batch_mode'], 'sequential : no gesture')
 
 
 class ALotTurnsItsCardsOffTest(TestCase):

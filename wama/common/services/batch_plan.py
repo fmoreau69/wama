@@ -568,8 +568,12 @@ def card_issue(item, app_id: str, outcome: str, card_model=None) -> str:
     cards de la répétition ont fini celui-ci — rend ce qu'il faut en dire, '' quand rien ne suit. Puis,
     quelle que soit l'issue, le réveil des cards du lot qui ont cédé et dont le tour est venu
     (`_wake_ready`). Ne lève jamais : la card a déjà son issue. `card_model` : comme pour
-    `must_yield`."""
+    `must_yield`. `STOPPED` (`card_left`) : une fin voulue par l'utilisateur — une fin pour le lot,
+    dont la reprise ne relance rien."""
     said = ''
+    stopped = outcome == STOPPED
+    if stopped:
+        outcome = 'ended'
     if outcome in ('success', 'ended'):
         try:
             said = repetition_issue(item, app_id, outcome)
@@ -587,10 +591,14 @@ def card_issue(item, app_id: str, outcome: str, card_model=None) -> str:
             logger.exception("réveil de la source de %s #%s", app_id, item.pk)
         # La passe du lot a fini : ses échecs PASSAGERS repartent (2026-12-25, `retake_failures`).
         try:
-            retake_failures(item, app_id, outcome)
+            retake_failures(item, app_id, STOPPED if stopped else outcome)
         except Exception:
             logger.exception("reprise des échecs du lot de %s #%s", app_id, item.pk)
     return said
+
+
+#: L'issue d'une card ARRÊTÉE par l'utilisateur (`card_left(stopped=True)`) : une fin pour le lot.
+STOPPED = 'stopped'
 
 
 #: Les relances automatiques d'une card en échec passager, comptées par card (cache) — remises à
@@ -643,7 +651,8 @@ def retake_failures(item, app_id: str, outcome: str) -> list:
     crash n'en est pas) repart par le ▶ commun (`item_views.start_one_item`), dans le mode du geste qui
     l'avait lancée (séquentiel, optimisé — sa NOTE, `_note_key`, que la fin du lancement n'efface pas),
     au plus `network_retry.failed_retries()` fois (défaut 3) ; un refus du modèle, une erreur de la
-    route, ne repartent jamais. Quand rien ne repart plus, la fin de passe est DITE au propriétaire (sa
+    route, ne repartent jamais, ni rien quand la passe finit par un ARRÊT de l'utilisateur (`outcome`
+    `STOPPED`, `card_left`). Quand rien ne repart plus, la fin de passe est DITE au propriétaire (sa
     console) : ce qui reste en échec et pourquoi (relances épuisées, arrêt, refus de la relance avec
     sa raison), et ce que les relances ont rattrapé — une fois par lancement (`_said_key`). Une card
     sans lot n'est pas concernée. Rend les cards relancées."""
@@ -694,6 +703,10 @@ def retake_failures(item, app_id: str, outcome: str) -> list:
         if cause != 'transient' or played >= budget:
             lasting.append((card, played, cause, ''))
             continue
+        if outcome == STOPPED:
+            # La passe finit par un ARRÊT de l'utilisateur : rien ne repart dans son dos.
+            lasting.append((card, played, cause, STOPPED))
+            continue
         if declared is None or owner is None:
             lasting.append((card, played, cause, "aucune déclaration de lancement" if declared is None
                             else "propriétaire introuvable"))
@@ -731,16 +744,23 @@ def retake_failures(item, app_id: str, outcome: str) -> list:
     for card, played, cause, refused in lasting:
         cache.delete(_retake_key(card))
         cache.set(_said_key(card), f'{launch_of(card)}:{card.status}', _RETAKE_TTL_S)
-        why = (f"échec passager, relance refusée : {refused}" if refused
+        # Une card ARRÊTÉE n'a plus de tâche (`process_control.stop_instance` l'efface) ; une card
+        # dont la tâche a fini sans écrire d'échec a été INTERROMPUE (place refusée pour de bon,
+        # worker tué) — deux causes, deux phrases (troisième relecture à neuf, 2026-12-26).
+        stopped_card = cause is None and not launch_of(card)
+        why = ("échec passager, non relancé : le lot a été arrêté" if refused == STOPPED
+               else f"échec passager, relance refusée : {refused}" if refused
                else f"toujours en échec après {played} relance{'s' if played > 1 else ''} automatique"
                f"{'s' if played > 1 else ''}" if played
-               else "arrêtée ou interrompue, non relancée" if cause is None
+               else "arrêtée, non relancée" if stopped_card
+               else "interrompue sans échec écrit (place refusée ou worker arrêté) : à relancer à la main"
+               if cause is None
                else "échec passager, relances automatiques désactivées" if cause == 'transient' and not budget
                else "échec non passager, non relancé")
-        # Une card arrêtée (le plus souvent par « Tout arrêter ») se dit sans alarme : le geste est voulu.
+        # Une card arrêtée se dit sans alarme : le geste est voulu.
         _tell_requester(users.filter(pk=getattr(card, 'user_id', None)).first(), app_id, card,
                         f"Fin de passe du lot : {why}.",
-                        **({'level': 'info'} if cause is None and not refused else {}))
+                        **({'level': 'info'} if stopped_card or outcome == STOPPED else {}))
     return retaken
 
 
@@ -964,8 +984,13 @@ def set_mode(item, app_id: str, mode: str) -> int:
     from wama.common.utils.task_skeleton import change_launch, open_launch
     if mode not in (SEQUENTIAL, OPTIMIZED):
         raise ValueError(f"Mode du lot : {SEQUENTIAL} ou {OPTIMIZED}.")
+    from django.core.cache import cache
     switched = 0
     for card in lot_cards(item):
+        # La NOTE du geste suit le choix, pour TOUTES les cards du lot : la reprise de fin de passe y
+        # lit le mode de ses relances (`retake_failures`) — une card déjà en échec comprise.
+        noted = cache.get(_note_key(type(card), card.pk))
+        note_gesture(type(card), card.pk, None if mode == SEQUENTIAL else {**(noted or {}), 'mode': mode})
         launch, _facts = open_launch(app_id, card.pk)
         if not launch or card.status not in OPEN_STATES:
             continue
@@ -978,16 +1003,17 @@ def set_mode(item, app_id: str, mode: str) -> int:
     return switched
 
 
-def card_left(item) -> None:
+def card_left(item, stopped: bool = False) -> None:
     """Une card QUITTE son lancement hors de sa tâche — arrêtée (`process_control.stop_instance`),
     réconciliée (worker tué, attente perdue), ou supprimée (l'issue se dit alors sur une card qui
     reste, `item_views._lot_waits_on`) : c'est une issue pour le lot, dont les cards qui ont cédé — ou qui attendent
     leur passage suivant — l'attendaient peut-être. La card s'y désigne par la clé sous laquelle ses
     révisions et son lancement s'écrivent (`DetailRegistry.surface_or_label` : la surface de son
-    domaine, sinon son app). Ne lève jamais."""
+    domaine, sinon son app). `stopped` : l'utilisateur l'a ARRÊTÉE — la fin de passe qui en découle
+    ne relance aucun échec (`retake_failures`). Ne lève jamais."""
     try:
         from wama.common.utils.detail_registry import DetailRegistry
-        card_issue(item, DetailRegistry.surface_or_label(type(item)), 'ended')
+        card_issue(item, DetailRegistry.surface_or_label(type(item)), STOPPED if stopped else 'ended')
     except Exception:
         logger.exception("issue hors tâche de #%s", getattr(item, 'pk', None))
 

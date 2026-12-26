@@ -463,7 +463,8 @@ def stop_instance(instance, *, status_field: str = "status", task_field: str = "
     from copy import copy as shallow_copy
 
     from wama.common.services.batch_plan import card_left, stop_variations
-    transaction.on_commit(lambda stopped=shallow_copy(instance): card_left(stopped), robust=True)
+    transaction.on_commit(lambda stopped=shallow_copy(instance): card_left(stopped, stopped=True),
+                          robust=True)
     # La SOURCE d'un plan d'essais arrêtée arrête ses variations en cours (`WAMA_QUALITE §10.12.1`).
     try:
         stop_variations(instance, status_field=status_field, task_field=task_field,

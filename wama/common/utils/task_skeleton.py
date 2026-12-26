@@ -226,6 +226,9 @@ class TaskContext:
         #: Le process EN COURS emploie-t-il le modèle de la card ? Posé par le squelette, lu par
         #: `_failure` : un échec nomme les modèles du process qui a échoué, par la règle de sa ligne.
         self.step_uses_card_model = True
+        #: Les modèles des process DÉJÀ rendus de ce lancement (`_executed_models`) — un échec en aval
+        #: les garde en `servis` : ils ont servi sans faute, leurs exécutions comptent.
+        self.served = []
         #: `(Go) -> None` : attendre la place du modèle que la glu va charger — posé par le
         #: squelette pour un process GPU qui n'emploie PAS le modèle de la card (lu par
         #: `ensure_model`, 2026-12-10). None : rien à attendre ici (le squelette a déjà attendu la
@@ -579,7 +582,10 @@ def _executed_models(res: dict, ctx, spec, pipeline, card_model) -> list:
     if res.get('no_model'):
         return []
     if spec is None or pipeline is None:
-        return list(res.get('models') or []) or ([card_model] if card_model else [])
+        # Sans modèle de card donné au squelette, ce que la glu a chargé (`ensure_model`) — la règle
+        # de l'échec (`_failure`), des deux côtés (troisième relecture à neuf).
+        return list(res.get('models') or []) or ([card_model] if card_model else
+                                                 [k for k in (getattr(ctx, 'step_models', None) or []) if k][:1])
     return _line_models(res, ctx, spec, pipeline, card_model)
 
 
@@ -589,12 +595,19 @@ def _failure(ctx, kind: str, message: str) -> tuple:
     la card, sinon le modèle de la card (un modèle secondaire chargé par un process qui l'emploie ne
     le remplace pas, `_step_models`) — et la CLASSE de l'échec (`process_supervision.failure_class` :
     passagère, défaut de route, indéterminée). Décision 2 de Fabien (2026-12-25) : « conserver la
-    connaissance des échecs pour ajouter une mesure de nombre d'échecs des modèles »."""
+    connaissance des échecs pour ajouter une mesure de nombre d'échecs des modèles ».
+
+    Une app qui ne donne pas le modèle de sa card au squelette (le Reader : sa glu le nomme par
+    `ensure_model`) : celui que le process a chargé, comme sa réussite le nomme. Les modèles des
+    process DÉJÀ rendus vont en `servis` : ils ont servi sans faute — le taux d'échec compte leur
+    exécution, pas cet échec (troisième relecture à neuf, 2026-12-26)."""
     card_model = getattr(ctx, 'model_key', '') or ''
+    loaded = [k for k in (getattr(ctx, 'step_models', None) or []) if k]
     if getattr(ctx, 'step_uses_card_model', True):
-        models = [card_model] if card_model else []
+        models = [card_model] if card_model else loaded[:1]
     else:
-        models = [k for k in (getattr(ctx, 'step_models', None) or []) if k]
+        models = loaded
+    served = [k for k in (getattr(ctx, 'served', None) or []) if k and k not in models]
     try:
         from wama.common.services.process_supervision import failure_class
         cause = failure_class(message)
@@ -603,7 +616,8 @@ def _failure(ctx, kind: str, message: str) -> tuple:
     # Le LANCEMENT en échec : la reprise d'un lot ne relance que l'échec du lancement EN COURS de la
     # card (`batch_plan._failure_class_of`) — jamais un échec ancien d'une card arrêtée depuis.
     return models or None, {'erreur': kind or (message or '')[:200], 'classe': cause,
-                            'lancement': getattr(ctx, 'launch', '') or ''}
+                            'lancement': getattr(ctx, 'launch', '') or '',
+                            **({'servis': served} if served else {})}
 
 
 def _revision(model, item_id: int, app_id: str, outcome, res: dict, measures=None) -> None:
@@ -1105,8 +1119,8 @@ def _follow_the_model(task, ctx, pipeline, spec, holding: bool, may_leave: bool 
 
 
 def _step_models(res: dict, ctx, spec, pipeline) -> list:
-    """Les modèles qu'une étape a EMPLOYÉS — UNE lecture pour sa ligne, pour ce que la card a
-    produit et pour le signal (revérification du 2026-12-01) : ceux que la glu RENVOIE
+    """Les modèles qu'une étape a EMPLOYÉS — la lecture de sa ligne (`_line_models`), d'où dérive ce
+    que la card a produit, version et signal compris (`_executed_models`) : ceux que la glu RENVOIE
     (`res['models']`), sinon, pour une étape qui n'emploie pas le modèle de la card
     (`AppPipeline.employs_card_model`), ceux qu'elle a chargés (`ctx.ensure_model`). Une étape qui
     l'emploie garde le modèle de la card posé à l'ouverture de sa ligne : un modèle secondaire
@@ -1966,6 +1980,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
             # Les modèles que le signal `produit` nommera : ceux des process joués, par la règle de
             # leur ligne (`_executed_models`) — les lignes déjà rendues les portent (`_launch_done`).
             named = list(used)
+            ctx.served = named          # la MÊME liste : un échec en aval lit ce qui a déjà servi
             total_share = (done_share
                            + sum(spec.share if spec is not None else 1 for *_x, spec in steps)) or 1
             written, carried_label = {}, None
@@ -2122,7 +2137,6 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                 # Entre deux étapes, le plancher : ce qui suit (écritures, ligne, ETA) ne court pas
                 # sur le reste de l'étape finie (revérification du 2026-12-23).
                 guard.rearm(time_rule.between_s)
-                used += [k for k in _step_models(res, ctx, spec, pipeline) if k and k not in used]
                 named += [k for k in _executed_models(res, ctx, spec, pipeline, ctx.model_key)
                           if k and k not in named]
                 written.update(res.get('fields') or {})
@@ -2174,9 +2188,10 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
             if held_upstreams:
                 last_summary = {**(last_summary or {}), KEPT_KEY: held_upstreams}
         last_fields = dict(res.get('fields') or {})
-        # Ce que la CARD a produit = ce que tous ses process joués ont écrit et employé ; son nom
+        # Ce que la CARD a produit = ce que tous ses process joués ont écrit et employé — les modèles
+        # par la MÊME règle que le signal `produit` (`named`, troisième relecture à neuf) ; son nom
         # lisible est le dernier qu'un process a donné (le dernier process peut ne rien nommer).
-        res = dict(res, fields=written, models=used or res.get('models'), fingerprints=fingerprints)
+        res = dict(res, fields=written, models=named or res.get('models'), fingerprints=fingerprints)
         if not res.get('label') and carried_label:
             res['label'] = carried_label
         ctx.check_current(force=True)         # le succès d'un lancement remplacé ne s'écrit pas

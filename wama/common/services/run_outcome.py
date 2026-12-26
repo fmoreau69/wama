@@ -183,13 +183,15 @@ def failure_counts(model_keys=None) -> dict:
     de tous ses process joués — chacun y compte une exécution ; un échec, ceux du seul process qui a
     échoué — c'est à eux qu'il revient. Une exécution à plusieurs modèles compte donc pour chacun
     (`by_model` les écarte, lui : il ORDONNE par signal, où un résultat ne dit pas quel modèle l'a
-    fait). Les échecs écrits avant le 2026-12-25 ne nomment aucun modèle : ils ne comptent pour
-    personne."""
+    fait). Les modèles qu'un échec garde en `servis` (process rendus avant celui qui a échoué) y
+    comptent une exécution, sans l'échec. Les échecs écrits avant le 2026-12-25 ne nomment aucun
+    modèle : ils ne comptent pour personne."""
     from wama.common.models import RunOutcome
 
     from django.db.models import Q
 
-    qs = RunOutcome.objects.exclude(model_keys=[]).filter(signal__in=('produit', 'echec'))
+    qs = RunOutcome.objects.filter(signal__in=('produit', 'echec')).filter(
+        ~Q(model_keys=[]) | Q(detail__has_key='servis'))
     wanted = set(model_keys) if model_keys is not None else None
     if wanted is not None and len(wanted) <= 20:
         # Quelques modèles (une fiche) : le filtre en base ; un catalogue entier : une lecture.
@@ -197,16 +199,18 @@ def failure_counts(model_keys=None) -> dict:
             return {}
         named = Q()
         for key in wanted:
-            named |= Q(model_keys__contains=[key])
+            named |= Q(model_keys__contains=[key]) | Q(detail__servis__contains=[key])
         qs = qs.filter(named)
     result: dict = {}
     for keys, sig, detail in qs.values_list('model_keys', 'signal', 'detail'):
-        for key in dict.fromkeys(keys or []):
+        at_fault = list(dict.fromkeys(keys or []))
+        served = [k for k in ((detail or {}).get('servis') or []) if k not in at_fault]
+        for key in at_fault + served:
             if wanted is not None and key not in wanted:
                 continue
             seen = result.setdefault(key, {'runs': 0, 'failed': 0, 'transient': 0})
             seen['runs'] += 1
-            if sig == 'echec':
+            if sig == 'echec' and key in at_fault:
                 seen['failed'] += 1
                 seen['transient'] += (detail or {}).get('classe') == 'transient'
     return result

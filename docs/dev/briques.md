@@ -3919,7 +3919,7 @@ Ce qu'un lot jouera, DÉDUIT des déclarations : une étape est COMMUNE aux card
   - `auto_decision(estimate: dict, share_pct: int, minutes: int) -> dict` — Ce qu'AUTO décide d'un gain estimé (`gain`) : l'ordre optimisé quand le gain atteint la part
   - `decide_auto(item, app_id: str, card_model=None, facts: dict=None) -> str` — AUTO tranché UNE fois pour le geste qui a lancé `item`, une fois toutes ses cards lancées
   - `set_mode(item, app_id: str, mode: str) -> int` — BASCULE le mode d'un lot qui tourne — « se défait en un clic » : chaque card du lot dont un
-  - `card_left(item) -> None` — Une card QUITTE son lancement hors de sa tâche — arrêtée (`process_control.stop_instance`),
+  - `card_left(item, stopped: bool=False) -> None` — Une card QUITTE son lancement hors de sa tâche — arrêtée (`process_control.stop_instance`),
   - `wait_lost(item, error_field: str='error_message') -> bool` — Une card qui a CÉDÉ dans son lot (`AWAITING_RESOURCES`, le message `WAITING_PREFIX` écrit en
   - `variation_steps(pipeline, item) -> set` — Les étapes que les VARIATIONS de `item` jouent à sa place : celles que la règle du lot fait
   - `await_variations(item, app_id: str, pipeline, launch: str) -> str` — La source `item` a joué son amont commun : ses VARIATIONS jouent le reste. À son premier appel

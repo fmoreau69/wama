@@ -771,6 +771,13 @@ class TaskSkeletonOutcomeContractTest(TestCase):
         self.assertIsNone(_failure(SimpleNamespace(step_models=[], model_key='ollama:card',
                                                    step_uses_card_model=False), '', 'x')[0])
         self.assertIsNone(_failure(SimpleNamespace(step_models=[], model_key=None), '', 'x')[0])
+        # Third fresh review : an app that does not hand its card model to the skeleton (the Reader
+        # names it by `ensure_model`) — the step employs it, the failure names what it loaded, as its
+        # success does ; the models of the steps ALREADY rendered go to `servis` (no fault of theirs).
+        reader = SimpleNamespace(step_models=['reader:ocr', 'ollama:lang'], model_key=None,
+                                 step_uses_card_model=True, served=['ollama:plan', 'reader:ocr'])
+        models, detail = _failure(reader, '', 'HTTP 503')
+        self.assertEqual((['reader:ocr'], ['ollama:plan']), (models, detail.get('servis')))
 
     def test_a_run_names_the_models_of_each_step_it_played(self):
         """The `produit` fact names the union of what each PLAYED step employed, by the rule of its
@@ -803,13 +810,15 @@ class TaskSkeletonOutcomeContractTest(TestCase):
             raise RuntimeError('panne du contrat')
 
         def quiet(item, ctx):
+            ctx.step_models.append('ollama:lang')   # the same secondary load
             return {}                               # a success that declares no model
         from wama.common.models import RunOutcome
         for app, model in _adopters()[:1]:
             item = self._run(app, model, glue)
             fact = RunOutcome.objects.filter(signal='echec', object_id=item.pk).latest('occurred_at')
-            self.assertEqual([seen['card']] if seen['card'] else [], list(fact.model_keys or []))
-            self.assertNotIn('ollama:lang', fact.model_keys or [])
+            # The card's model ; without one handed to the skeleton, what the step loaded.
+            self.assertEqual([seen['card']] if seen['card'] else ['ollama:lang'],
+                             list(fact.model_keys or []))
             self.assertEqual('unknown', fact.detail.get('classe'))
             self.assertIn('panne du contrat', fact.detail.get('erreur'))
             # The same card, succeeding without declaring a model, names the same model.

@@ -605,8 +605,37 @@ class DefaultTranslatorTest(SimpleTestCase):
             service = translator.TranslatorService(user=_User())
             with mock.patch.object(service, '_translate_with', side_effect=answers):
                 relayed = service.translate('Bonjour', 'fr', 'en')
+                # The relay now serves the pair : the next text gives no notice naming the first draw
+                # (third fresh review — the notice came back from the second text on).
+                following = service.translate('Bonsoir', 'fr', 'en')
         self.assertEqual((True, 'albert:b'), (relayed['ok'], relayed.get('model')), relayed)
         self.assertNotIn('notice', relayed)
+        self.assertEqual('albert:b', following.get('model'))
+        self.assertNotIn('notice', following)
+
+        # A relay whose OWN draw fell back says so, naming itself : never in silence.
+        def relay_falls_back(user, report=None, exclude=(), **_):
+            report.update(dict(fell_back, chosen='albert:b' if 'albert:a' in exclude else 'albert:a'))
+            return 'albert:b' if 'albert:a' in exclude else 'albert:a'
+        with mock.patch.object(translator, 'drawn_translator', side_effect=relay_falls_back):
+            service = translator.TranslatorService(user=_User())
+            with mock.patch.object(service, '_translate_with', side_effect=answers):
+                said_by_relay = service.translate('Bonjour', 'fr', 'en')
+        self.assertIn('albert:b', said_by_relay.get('notice', ''))
+
+        # The drawn model served ELSEWHERE answered in its place (a twin, `play_chosen_model`) : the
+        # notice names the drawn one, it is not given for the twin.
+        def drawn(user, report=None, exclude=(), **_):
+            report.update(fell_back)
+            return 'albert:a'
+        with mock.patch.object(translator, 'drawn_translator', side_effect=drawn), \
+                mock.patch('wama.common.utils.auto_model.play_chosen_model',
+                           side_effect=lambda first, play, user=None: play('albert:twin')):
+            service = translator.TranslatorService(user=_User(), relay=False)
+            with mock.patch.object(service, '_translate_with', side_effect=answers):
+                by_twin = service.translate('Bonjour', 'fr', 'en')
+        self.assertEqual('albert:twin', by_twin.get('model'), by_twin)
+        self.assertNotIn('notice', by_twin)
 
     def test_the_translator_of_a_card_waits_for_the_step_that_knows_its_pair(self):
         """2026-12-25 (Fabien : « tout ça est appliqué par cards ? ») : the launch drew the translator

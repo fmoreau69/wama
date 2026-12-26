@@ -170,7 +170,7 @@ class TranslatorService:
         #: paire, comme avant.
         self._drawn = not chosen
         self._pair_models = {}
-        #: Ce que le tirage d'une paire a DIT : `{paire: phrase}` quand trop peu de traducteurs sont
+        #: Ce que le tirage d'une paire a DIT : `{paire: (modèle tiré, phrase)}` quand trop peu de traducteurs sont
         #: notés sur la paire et que le tirage a classé sur un groupe plus large (décision 5 de Fabien,
         #: 2026-12-25 : « pas en silence ») — rendu par `translate` (`notice`).
         self.draw_notices = {}
@@ -203,10 +203,18 @@ class TranslatorService:
             heard = {}
             self._pair_models[pair] = catalog_key(
                 drawn_translator(self.user, report=heard, **({'pair': pair} if pair else {})), 'ollama')
-            said = pair_fallback_said(pair, heard)
-            if said:
-                self.draw_notices[pair] = said
+            self._note_draw(pair, self._pair_models[pair], heard)
         return self._pair_models[pair]
+
+    def _note_draw(self, pair: str, key: str, heard: dict) -> None:
+        """L'avis d'un tirage pour `pair`, attaché au modèle qu'il a TIRÉ (`key`) — l'avis le nomme :
+        il ne se rend que quand ce modèle répond (seconde et troisième relectures à neuf, 2026-12-26).
+        Un tirage qui n'a rien à dire efface l'avis d'un tirage précédent de la paire."""
+        said = pair_fallback_said(pair, heard)
+        if said:
+            self.draw_notices[pair] = (key, said)
+        else:
+            self.draw_notices.pop(pair, None)
 
     # ── public ───────────────────────────────────────────────────────────────
     def translate(self, text: str, source_lang: str, target_lang: str, glossary=None,
@@ -238,10 +246,10 @@ class TranslatorService:
             self.model = key
             res = self._translate_with(key, text, source_lang, target_lang, gloss, timeout, on_chunk)
             if res['ok']:
-                # L'avis du tirage nomme le modèle TIRÉ : il ne se rend que si c'est lui qui a
-                # répondu — un relais a été tiré sans lui, l'avis ne le décrit pas.
-                notice = (self.draw_notices.get(pair)
-                          if self._drawn and key == self._pair_models.get(pair) else '')
+                # L'avis d'un tirage nomme le modèle TIRÉ : il ne se rend que si c'est lui qui a
+                # répondu (`_note_draw`) — un relais rend celui de son propre tirage.
+                noted = self.draw_notices.get(pair) if self._drawn else None
+                notice = noted[1] if noted and noted[0] == key else ''
                 if self._drawn:
                     self._pair_models[pair] = key   # le traducteur qui a répondu sert la suite
                 return {**res, 'relays': relays, **({'notice': notice} if notice else {})}
@@ -257,10 +265,16 @@ class TranslatorService:
                 from wama.common.utils.auto_model import play_chosen_model
                 return play_chosen_model(first, play, user=self.user)
             from wama.common.utils.auto_model import play_drawn_model
-            return play_drawn_model(
-                lambda failed: (drawn_translator(self.user, exclude=failed,
-                                                 **({'pair': pair} if pair else {}))
-                                if failed else first), play)
+
+            def relay_draw(failed):
+                # Le tirage de relais a son propre avis : son repli de groupe se dit aussi.
+                heard = {}
+                key = drawn_translator(self.user, report=heard, exclude=failed,
+                                       **({'pair': pair} if pair else {}))
+                if key:
+                    self._note_draw(pair, key, heard)
+                return key
+            return play_drawn_model(lambda failed: relay_draw(failed) if failed else first, play)
         except RuntimeError:
             if not relays:          # pas un traducteur qui n'a pas répondu : une panne d'ailleurs
                 raise

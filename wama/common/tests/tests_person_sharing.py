@@ -1684,6 +1684,9 @@ class GdprErasureTest(TestCase):
         self.assertIsNone(cache.get(progress), 'the progress of the stopped copy is forgotten')
         self.assertEqual([bob_copy.pk], [c.args[0].pk for c in stopped.call_args_list])
         self.assertIn(bob_copy.pk, [c.args[0].pk for c in left.call_args_list])
+        # Said as a STOP (third fresh review, 2026-12-26) : the end of pass it closes starts nothing again.
+        self.assertTrue(all(c.kwargs.get('stopped') for c in left.call_args_list
+                            if c.args[0].pk == bob_copy.pk), left.call_args_list)
 
     def _stop_watchers(self, card):
         """La progression de `card` posée au cache, et deux témoins du geste ⏹ (`stop_element`) :

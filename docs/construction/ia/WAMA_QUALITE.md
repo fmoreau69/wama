@@ -5095,6 +5095,28 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      est française comme ses voisines `erreur`/`classe` (données, hors du contrôle de langue) ;
      `FAILED_ATTEMPTS_KEY` (« …_by_pair ») range aussi des catégories de pages OCR ; un lot à plusieurs
      propriétaires relance chaque card sous son propriétaire.
+     **Troisième relecture à neuf (de `7c9c8e9d2`, 2026-12-26), écarts confirmés à la ligne et ramenés** :
+     *(l)* l'avis de repli était rendu par le modèle qui SERT la paire, que le relais remplace : dès le
+     2ᵉ texte il nommait le modèle d'abord tiré, et le tirage de relais n'avait pas d'avis — l'avis est
+     attaché au modèle qu'il nomme (`TranslatorService._note_draw`), le tirage de relais a le sien.
+     *(m)* un échec en aval effaçait l'exécution réussie des modèles d'amont (taux gonflé) : l'échec les
+     garde en `servis`, `failure_counts` leur compte l'exécution sans l'échec. *(n)* une app qui ne donne
+     pas le modèle de sa card au squelette (le Reader, `ensure_model`) avait des échecs sans modèle —
+     repli sur ce que l'étape a chargé, comme sa réussite. *(o)* la VERSION nommait ses modèles par une
+     autre règle que le signal `produit` : une seule, `named`. *(p)* `set_mode` ne changeait pas la note
+     que lit la reprise : il la réécrit pour toutes les cards du lot. *(q)* « Tout arrêter » relançait
+     dans la foulée les échecs passagers du lot : la passe close par un arrêt (`card_left(stopped=True)`,
+     issue `STOPPED`) ne relance rien et le dit. *(r)* une card ARRÊTÉE (sans tâche) et une card
+     INTERROMPUE (tâche finie sans échec écrit : place refusée pour de bon, worker tué) se disent
+     différemment. Gardes intégrées par le vrai squelette (succès, version, échec et `servis`).
+     ⏳ **Remarques non tranchées** : la reprise d'un lancement (`_launch_done`) ne relit que le premier
+     modèle d'une ligne ; un échec levé entre deux étapes (avant `step_uses_card_model`) est imputé à
+     l'étape précédente ; un échec étranger au modèle (entrée perdue, pipeline refusé) compte dans son
+     taux ; les échecs absorbés par un relais (`play_drawn_model`, traducteur) n'atteignent jamais
+     `RunOutcome` — un modèle toujours relayé paraît sans faute (à rattacher à la décision 2) ; les
+     `produit` d'avant le 2026-12-25 nomment des modèles, les `echec` de la même période non, et rien ne
+     borne la période lue ; une relance qui échoue avant que la vue n'écrive sa tâche se lit
+     « interrompue ».
      ⚠ **Vécu dans la nuit du 25 au 26/12 (vague Albert, Ministral)** : de 23 h 17 à 00 h 23, chaque
      phrase de dix paires (ar, cs, de, es, it ↔ en) a échoué en quelques millisecondes ; la reprise a
      joué ses tours, la panne a duré, et la règle (b) ci-dessus (« une panne qui dure tous les tours
