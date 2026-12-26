@@ -76,6 +76,12 @@
   var ANIM_MS = 240;   // un peu plus que la transition CSS (.22 s)
   var edges = {};
   var context = global.WamaPanelsContext;   // posé par base.html, avant le premier rendu
+  // Une page rendue par un processus plus ancien (gabarit gardé en mémoire jusqu'à la relance) ne connaît que
+  // les bords : ni onglet, ni fenêtre, ni côte à côte.
+  if (context && !context.tabOf) {
+    context.windows = {};
+    context.inner = context.tabOf = function () { return ''; };
+  }
 
   // ── La taille et le bord ─────────────────────────────────────────────────────────────────
   // Une colonne se règle en largeur, une bande (en haut, en bas) en hauteur : les mêmes gestes, lus sur

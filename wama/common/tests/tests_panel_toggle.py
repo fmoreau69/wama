@@ -138,7 +138,7 @@ function setWidth(narrow) { narrowNow = narrow; mqHandlers.forEach(function (h) 
 class TwoWidthContextsTest(TestCase):
     """L'amorce de base.html puis la brique, joués dans V8 sur la même mémoire."""
 
-    def _context(self, narrow, before=''):
+    def _context(self, narrow, before='', after=''):
         import json
         from py_mini_racer import MiniRacer
         request = RequestFactory().get('/')
@@ -147,7 +147,7 @@ class TwoWidthContextsTest(TestCase):
         ctx = MiniRacer()
         ctx.eval(V8_HARNESS)
         ctx.eval(f'narrowNow = {"true" if narrow else "false"};' + before)
-        ctx.eval(boot)
+        ctx.eval(boot + after)
         ctx.eval(_read(COMMON / 'js' / 'wama-panel-toggle.js'))
         return ctx, (lambda: json.loads(ctx.eval('state()')))
 
@@ -203,6 +203,15 @@ class TwoWidthContextsTest(TestCase):
         self.assertEqual(['left', 'right', 'right'], edges())
         ctx.eval('setWidth(false)')
         self.assertEqual(['left', 'bottom', 'bottom'], edges())
+
+    def test_a_page_rendered_by_an_older_process_keeps_its_panels(self):
+        """2026-12-26, seen on the live site : gunicorn keeps the template it read, the script is served at once.
+        The page of before knows edges only — the script must not break its layout until the restart."""
+        old = ''.join(f'delete WamaPanelsContext.{name};' for name in ('windows', 'tabOf', 'inner', 'carrier', 'other', 'has'))
+        ctx, state = self._context(narrow=False, after=(
+            old + "WamaPanelsContext.edgeOf = function (s) { return this.edges[s] || s; }; WamaPanelsContext.apply = function () {};"))
+        ctx.eval("WamaPanels.place({right: {edge: 'bottom'}}); WamaPanels.setCollapsed('left', true)")
+        self.assertEqual((False, True, 'bottom'), (state()['left'], state()['right'], ctx.eval("WamaPanels.edgeOf('right')")))
 
     def _frame(self, ctx):
         """What the sheet reads on <body> : the edge, the tab and the window of each one, the inner one ; then
