@@ -2762,7 +2762,7 @@ chaque famille ; une brique qui lit le registre, jamais.* ⚠ `media` n'y entre 
 connecteurs de la médiathèque ont leur propre stockage chiffré — les réunir est un chantier de
 FUSION, pas un ajout, et le déclarer ici ferait deux domiciles pour une même notion.
 
-🔚 **Reste à Fabien** : ouvrir un compte sur **Exa** et/ou **Staan** et poser la clé au profil
+✅ *(relevé du 2026-12-26 : la clé Exa est posée au profil et a servi une requête réelle, `WAMA_QUALITE` ; Staan reste facultatif)* — **Restait à Fabien** : ouvrir un compte sur **Exa** et/ou **Staan** et poser la clé au profil
 (rien d'autre à faire : la page, la sonde et le choix sont en place). Puis, le cas échéant,
 décider du défaut d'instance.
 

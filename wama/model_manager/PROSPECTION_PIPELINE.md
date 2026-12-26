@@ -5810,8 +5810,8 @@ code a établi, et ce qui a été comblé DANS la route :
 **Réparation du venv** (décision de Fabien, option 1) : `libnccl.so.2` a reçu un inode neuf, sur
 place — copie dans le même dossier, empreinte vérifiée contre le `RECORD`, puis remplacement ; un
 seul fichier, rien hors du venv ; `import torch` répond (2.9.1+cu128, GPU vu). ⚠ Le venv porte
-désormais nccl **2.27.5**, la version que torch épingle, et non plus la 2.30.4 d'avant : ⏳ décision
-de Fabien (la garder, ou revenir à 2.30.4).
+désormais nccl **2.27.5**, la version que torch épingle, et non plus la 2.30.4 d'avant : ✅ gardée
+le 2026-12-02 sur mesure (« NCCL 2.27.5 ou 2.30.4 — mesuré », plus bas ; relevé du 2026-12-26).
 
 ### Les trous de la chaîne, du plus grave au moins grave
 

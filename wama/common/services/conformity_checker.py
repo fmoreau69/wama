@@ -2495,10 +2495,11 @@ def _access_guard_routes(f: _AppFiles):
 # ── F8 — nœud studio ─────────────────────────────────────────────────────────────
 
 #: Les PORTES de la brique d'auto-sélection (`auto_model`), en un seul motif pour les deux critères
-#: qui la mesurent : `launch_model_choice` et `play_model_choice` (13/12) délèguent à
-#: `resolve_model_choice`, qui délègue à `select_model_id`. Écrit deux fois jusqu'au 2026-12-26, le
-#: motif ignorait les deux dernières : describer et synthesizer, portés, sortaient ROUGES.
-_DRAW = r'select_model(_id)?|resolve_model_choice|launch_model_choice|play_model_choice'
+#: qui la mesurent : `launch_model_choice`, `play_model_choice` (13/12) et
+#: `model_for_task` délèguent à `resolve_model_choice`, qui délègue à `select_model_id`. Écrit deux
+#: fois jusqu'au 2026-12-26, le motif les ignorait : describer et synthesizer, portés, sortaient ROUGES.
+_DRAW = (r'select_model(_id)?|resolve_model_choice|launch_model_choice|play_model_choice'
+         r'|model_for_task')
 
 
 def _select_model(f: _AppFiles):
@@ -2569,7 +2570,7 @@ def _quality_intent(f: _AppFiles):
     # Un niveau de parenthèses imbriquées toléré : `resolve_model_choice((gen.model or '').strip(),
     # …, item=generation)` fermait le motif avant `item=` (mesuré : imager et composer « jamais
     # passé » alors qu'ils passaient).
-    passed = f.find_py(rf"({_DRAW}|couvrir_classes)\("
+    passed = f.find_py(rf"(?<!def )\b({_DRAW}|couvrir_classes)\("
                        r"(?:[^()]|\([^()]*\))*\b(quality_intent|item)\s*=", code=True)
     resolves = f.find_py(rf"\b({_DRAW})\(", code=True)
     if declared and passed:

@@ -374,7 +374,7 @@ class ClosesTests(SimpleTestCase):
         out, where = StringIO(), 'wama.common.management.commands.check_docs.'
         with override_settings(BASE_DIR=tmp.name), patch(where + 'JOURNAUX', {'JOURNAL.md'}), \
                 patch(where + 'DOCS', ['LOTS.md', 'JOURNAL.md']):
-            call_command('check_docs', closes=designated, stdout=out, **kw)
+            call_command('check_docs', closes=[designated], stdout=out, **kw)
         return out.getvalue()
 
     def test_an_open_statement_is_read_whole_and_once(self):
@@ -407,4 +407,44 @@ class ClosesTests(SimpleTestCase):
         self.assertIn('batch', words('`batch_plan.py`'))
         self.assertIn('plan', words('`batch_plan.py`'))
         self.assertEqual(words('Déclaré'), words('declare'))
-        self.assertEqual(words('voir 2eacabea8'), ['voir'])
+        for sha in ('2eacabea8', '49781df4c', '792e85caf'):       # un fragment pèserait lourd : il est rare
+            self.assertEqual(words(f'voir {sha}'), ['voir'])
+        self.assertEqual(words('effacée'), ['effacee'])
+
+    def test_what_touches_a_paragraph_does_not_enter_it(self):
+        from wama.common.doc_open_items import open_items
+        items = open_items('X.md', (
+            "### ⏳ Le titre\ntexte\n### Autre\n"
+            "⏳ le reste\n```\n⏳ du code\n```\n"
+            "⏳ la suite\n<!-- WAMA:FAITS(modules) — généré -->\n⏳ une ligne générée\n<!-- /WAMA:FAITS(modules) -->\n"))
+        self.assertEqual([i.text for i in items], ['### ⏳ Le titre texte', '### Autre ⏳ le reste', '⏳ la suite'])
+
+    def test_a_commit_is_read_without_the_lines_it_wrote(self):
+        import subprocess
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        doc, where = Path(tmp.name) / 'LOTS.md', 'wama.common.management.commands.check_docs.'
+
+        def git(*args):
+            subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false',
+                            '-c', 'core.hooksPath=', *args], cwd=tmp.name, check=True, capture_output=True)
+
+        def closes(*designated):
+            out = StringIO()
+            with override_settings(BASE_DIR=tmp.name), patch(where + 'JOURNAUX', set()), \
+                    patch(where + 'DOCS', ['LOTS.md']):
+                call_command('check_docs', closes=list(designated), stdout=out)
+            return out.getvalue()
+
+        git('init', '-q')
+        doc.write_text(self.DOC, encoding='utf-8')
+        git('add', 'LOTS.md')
+        git('commit', '-qm', 'doc')
+        doc.write_text(self.DOC + "\n⏳ Le plan d'exécution du lot : son reste.\n", encoding='utf-8')
+        git('commit', '-qam', "feat(lots) : le plan d'exécution d'un lot, calculé")
+        for designated in ('HEAD', 'HEAD~1..HEAD'):
+            with self.subTest(designated=designated):
+                self.assertIn('LOTS.md:5 ', closes(designated))
+                self.assertNotIn('son reste', closes(designated))
+        self.assertEqual(closes('HEAD', 'HEAD~1').count('exécution d\'un lot, calculé'), 1)
+        self.assertIn('Aucun commit', closes('HEAD..HEAD'))

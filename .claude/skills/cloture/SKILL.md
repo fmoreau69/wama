@@ -356,7 +356,7 @@ commit de code, citer son verdict ; sinon le refaire.
 ### 2c. `check_docs` — et le piège qui a récidivé QUATRE fois
 - 🔴 **Passe courte `/doc-sync §1`** (2026-10-26, Fabien : « pas seulement à la clôture ») : le doc du domaine, le STATUT de la section de `ROADMAP` qui planifiait le livrable (⏳ → 🔄/✅, daté, sha) et la MARQUE de la section de vision qui en porte l'intention — rien ne les faisait suivre.
 - 🔴 **Ce que la session a SOLDÉ ailleurs** (2026-12-26) : `python manage.py check_docs --closes
-  <premier sha>^..HEAD --limit 10` — ouvrir les lignes du même sujet, refermer SUR la ligne qui posait
+  <mes shas> --limit 10` (pas une plage : elle prendrait les commits des sessions sœurs) — ouvrir les lignes du même sujet, refermer SUR la ligne qui posait
   la question (`/doc-sync §1`, question 4).
 - Des RÉFÉRENCES doc ont bougé → `check_docs` (Windows OU WSL2, rendu identique).
   ⚠ Un RETRAIT de code compte aussi : il raccourcit le fichier et périme les renvois

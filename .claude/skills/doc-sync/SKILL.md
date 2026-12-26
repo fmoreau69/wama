@@ -53,8 +53,10 @@ Quatre questions, chacune tranchée par une lecture :
    rend les 20 énoncés ouverts de TOUTE la doc les plus proches du livrable (quelques secondes).
    Ouvrir ceux qui parlent du même sujet et les refermer **SUR LEUR LIGNE** : la marque qui ouvre
    l'énoncé change (⏳ → 🔄/✅, date, sha), pas seulement une ligne ajoutée plus bas.
-   ⚠ Mesuré sur 103 commits passés : la ligne à refermer y était trois fois sur quatre (101 sur 136).
-   Une ligne sur quatre n'y est donc PAS — les questions 1 à 3 restent, et la plupart des lignes
+   Les lignes que le commit vient d'écrire n'y sont pas. Un énoncé ouvert DATÉ garde son texte : on
+   change la marque qui l'ouvre et on ajoute son relevé (§0, trace datée).
+   ⚠ Mesuré sur 103 commits passés, contre la doc d'avant chacun : la ligne à refermer y était 98 fois
+   sur 136. Plus d'une sur quatre n'y est donc PAS — les questions 1 à 3 restent, et la plupart des lignes
    rendues sont légitimement ouvertes : lire avant de changer une marque.
 Puis `python manage.py check_docs` (aucune référence neuve cassée) et, si un registre a bougé,
 `python manage.py doc_facts` puis `doc_facts --check` (blocs GÉNÉRÉS). Une doc générée régénérée

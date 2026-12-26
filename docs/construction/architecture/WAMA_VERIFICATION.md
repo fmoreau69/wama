@@ -2610,3 +2610,27 @@ sur les nuits de semaine alors que la campagne d'aujourd'hui les garde au dimanc
   découpage de la suite du commun par criticité ; le coût du registre au départ de la campagne
   (181 s de chargement). Les traitements GPU sont répartis sur les nuits de semaine par le plan —
   à surveiller sur les premiers rapports (`planned`).
+
+### 12.12 Relevé du 2026-12-26 — la plage s'est refermée, les tests sont reportés d'une nuit à l'autre
+
+⏳ **À corriger.** Mesuré sur les sept rapports de campagne planifiée (`logs/nightly_tests/`, champ `planned`) :
+
+| nuit | plage | joués | reportés au plan |
+|---|---|---|---|
+| 17/12 | 04:10-08:00 | 281 | 0 |
+| 19/12 | 04:10-10:00 | 396 | 0 |
+| 20/12 | 04:10-10:00 | 112 | 0 |
+| 21/12 | 04:10-05:00 | 84 | 232 |
+| 22/12 | 04:10-05:00 | 79 | 234 |
+| 23/12 | 04:10-05:00 | 18 | 420 |
+| 25/12 | 07:20-08:00 | 47 | 504 |
+
+Deux causes, lues dans `nightly_plan.night_window` :
+- **le début** : `notification-digests` (`8a4aa6c37`, 24/12, `crontab(minute=5)`) passe à CHAQUE heure. Une entrée de beat
+  hors de `BEAT_WINDOWS` compte pour 15 min de maintenance, et la plage s'ouvre après la dernière : 07:20. Sans elle, 04:10.
+  La docstring de `calendar.maintenance_windows` écarte les battements « toutes les heures », mais le code ne reconnaît
+  qu'un `schedule` à intervalle, pas un `crontab` horaire. Correctif proposé : l'y écarter aussi, avec sa garde. Les huit
+  tests de placement rouges (`PROJECT_STATUS §REPRISE 2026-12-26`, fin de nuit) disent ce défaut ;
+- **la fin** : 05:00 du 21 au 23/12, parce que l'activité mesurée ne tenait plus cette heure pour creuse
+  (`scheduled_actions.quiet_hours`). Le travail de nuit en est la cause probable, non vérifiée. À décider par Fabien :
+  garantir aux tests une durée minimale, ou accepter qu'ils cèdent la place.

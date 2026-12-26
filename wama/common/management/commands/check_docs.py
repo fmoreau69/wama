@@ -176,9 +176,9 @@ class Command(BaseCommand):
                             help="CARTE des .md du dépôt : déclarés au catalogue, non déclarés, "
                                  "déclarés mais absents. À relever avant tout déplacement de la "
                                  "doc (ROADMAP §25.4) — une carte se MESURE le jour où l'on agit.")
-        parser.add_argument('--closes', metavar='COMMIT|A..B|FICHIER',
+        parser.add_argument('--closes', nargs='+', metavar='COMMIT|A..B|FICHIER',
                             help="Les lignes OUVERTES de toute la doc les plus proches d'un livrable "
-                                 "(un commit, une plage, ou un fichier de message) : à ouvrir une à "
+                                 "(des commits, une plage, ou un fichier de message) : à ouvrir une à "
                                  "une, et à refermer SUR la ligne quand il les solde.")
         parser.add_argument('--limit', type=int, default=20,
                             help="Avec --closes : le nombre de lignes rendues par commit (20).")
@@ -268,24 +268,32 @@ class Command(BaseCommand):
         else:
             w(s("\nTout `.md` du dépôt est déclaré au catalogue."))
 
-    def _deliverables(self, base, designated):
-        """(nom, texte) de chaque livrable : un message pas encore commité, un commit, une plage."""
+    def _git(self, base, *args):
         import subprocess
 
+        done = subprocess.run(['git', *args], cwd=str(base), capture_output=True)
+        if done.returncode:
+            raise CommandError("--closes : ni un commit, ni une plage, ni un fichier — "
+                               + done.stderr.decode('utf-8', 'replace').strip()[:200])
+        return done.stdout.decode('utf-8', 'replace')
+
+    def _deliverables(self, base, designated):
+        """(nom, texte, lignes de doc qu'il a écrites) de chaque livrable : un message pas encore
+        commité, un commit, une plage."""
         f = Path(designated) if Path(designated).is_absolute() else base / designated
-        if f.is_file():
-            return [(f.name, f.read_text(encoding='utf-8', errors='replace'))]
-        if designated.startswith('-'):
+        if designated and f.is_file():
+            return [(f.name, f.read_text(encoding='utf-8', errors='replace'), ())]
+        if not designated or designated.startswith('-'):
             raise CommandError(f"--closes : « {designated} » n'est ni un commit ni un fichier")
         one = [] if '..' in designated else ['-1']
-        done = subprocess.run(['git', 'log', *one, '--format=%h %s%n%b%x00', designated, '--'],
-                              cwd=str(base), capture_output=True)
-        if done.returncode:
-            raise CommandError(f"--closes : « {designated} » n'est ni un commit, ni une plage, ni un "
-                               f"fichier — {done.stderr.decode('utf-8', 'replace').strip()[:200]}")
-        messages = done.stdout.decode('utf-8', 'replace').split('\0')
-        return [(m.strip().splitlines()[0], m.strip().split(' ', 1)[-1])
-                for m in messages if m.strip()]
+        found = []
+        for message in self._git(base, 'log', *one, '--format=%h %s%n%b%x00', designated, '--').split('\0'):
+            if message.strip():
+                sha, text = message.strip().split(' ', 1)
+                diff = self._git(base, 'show', '--format=', '-U0', sha, '--', '*.md')
+                found.append((message.strip().splitlines()[0], text,
+                              {line[1:].strip() for line in diff.splitlines() if line[:1] == '+'}))
+        return found
 
     def _closes(self, base, designated, limit):
         """Ce qu'un livrable a peut-être soldé. Les journaux n'y sont pas : leurs blocs datés ne se
@@ -302,9 +310,12 @@ class Command(BaseCommand):
         w(f"{len(items)} énoncés ouverts dans la doc. Une ligne rendue n'est pas une ligne périmée : "
           f"l'ouvrir, lire son paragraphe, et si le livrable la solde, changer SA marque, avec la "
           f"date et le sha.")
-        for label, text in self._deliverables(base, designated):
+        found = [one for name in designated for one in self._deliverables(base, name)]
+        if not found:
+            w("Aucun commit dans cette plage.")
+        for label, text, written in found:
             w(self.style.SUCCESS(f"\n{label[:110]}"))
-            for score, item in ranking.closest(text, limit):
+            for score, item in ranking.closest(text, max(limit, 0), written):
                 w(f"  {score:5.2f}  {item.doc}:{item.line}  {item.opening[:120]}")
 
     # Index nom-de-fichier → chemins, construit UNE fois. La version précédente faisait un
@@ -366,7 +377,7 @@ class Command(BaseCommand):
         if o.get('carte'):
             self._carte(base)
             return
-        if o.get('closes'):
+        if o.get('closes') is not None:
             self._closes(base, o['closes'], o['limit'])
             return
 

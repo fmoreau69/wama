@@ -64,8 +64,8 @@ MODULES: Tuple[ModuleData, ...] = (
                  'wama_data/containers/wdat.py',
                  'wama_data/containers/trip.py'),
         doc='§6.6, §6.6bis, §9bis.1, §9quater.2, §9duodecies, §9terdecies',
-        bloque_par="⚠ L'alignement par TRIGGERS (D12) est au catalogue depuis le 2026-12-20 "
-                   "(`pulse_alignment`, `pulse_retime`) — reste à recaler toute une base d'un "
+        bloque_par="⚠ L'alignement par TRIGGERS (D12) est au catalogue "
+                   "(`pulse_alignment` le 2026-12-06, `pulse_retime` le 2026-12-25) — reste à recaler toute une base d'un "
                    "geste ; ⚠ le lecteur `.rec` EXISTE depuis le "
                    "2026-08-24 (`sources/rtmaps.py`, inventaire par le `.idy`, vérifié sur les DEUX "
                    "grammaires RTMaps et contre l'export CSV de RTMaps lui-même) — reste la couche "

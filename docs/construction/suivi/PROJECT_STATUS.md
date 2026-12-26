@@ -35761,3 +35761,44 @@ gardes et relevé non corrigé : `WAMA_VOLETS §3-ter`, « VOLETS ET BRIQUES, RE
 (`brick-segment-list.js`), `test_une_page_sans_section_perd_son_aside_et_rend_sa_largeur` ; la file du Converter du compte
 de test porte deux cards dont les fichiers n'existent plus (`temoin_lot_nocturne_*.wav`) : elles font échouer le verdict
 « console » de `check_tree_send_to_menus`.
+
+## §REPRISE — 2026-12-26 (fin de nuit), « CONFRONTATION DOC ↔ CODE » — ✅ 47 docs confrontées, garde `check_docs --closes`, non poussé — 🔚 la plage des tests de nuit
+
+**Demande de Fabien** : confronter la doc au code, des commits les plus récents aux plus anciens, pour que le suivi des
+restes soit à jour ; puis améliorer ce qui la tient à jour au fil des développements.
+
+**Fait** : `dc545c80d`, `219c321c1`, `371fba5fa`, `792e85caf` (environ 440 restes et décisions refermés ou précisés),
+`220d6ce37` (`check_docs --closes <commit>` : les lignes OUVERTES de toute la doc qu'un livrable solde peut-être), puis la
+correction de sa relecture à neuf (ce commit). Méthode, causes, limites et index des décisions qui attendent Fabien :
+`ROADMAP §24.11`. Services relancés à 03:24 ; les commits d'après ne sont pas encore servis.
+
+**🔚 Point d'entrée — les tests de nuit ne passent presque plus** : 396 scénarios le 19/12, 47 le 25/12, 504 reportés.
+Cause, mesures et correctif proposé : `WAMA_VERIFICATION §12.12`.
+
+**Rouges laissés, par nom** (38 classes rejouées sous WSL le 26/12 à 05:24, 290 tests, sur l'arbre partagé à `477167101` :
+40 rouges ; aucun ne vient des commits ci-dessus ; chacun revient au chantier qui a changé le code nommé) :
+
+| tests (`wama.common.tests` sauf mention) | cause lue |
+|---|---|
+| `tests_global_queue.AutoPlacementTest` ×2 ; `tests_scheduled_actions` : `PlacementTest` ×3, `BatchFileScheduleTest`, `ScheduleRoutesTest`, `ScheduleToolsTest` | la plage des tests s'ouvre à 07:20 au lieu de 04:10 : `WAMA_VERIFICATION §12.12` |
+| `reader.tests_glm_ocr.TheOcrContractReadsUprightTests`, `reader.tests_model_keys.LaunchThroughTheCommonDoorTest` | leur faux contexte n'a pas `place_model` |
+| `tests_pipeline_provenance` : `ReadingFollowsTheScopeTest`, `OnlyTheAuthorDeletesTest` | le faux lancement ignore `warnings=` ; le refus rend 404, le test attend 403 |
+| `media_library.tests.tests_export_service.LateBindingTest` ×3 | format `vtt` ajouté |
+| `tests_surfaces.TrackLanesTest` | gestes `earlier` et `later` ajoutés |
+| `tests_process_eta.EveryAppProcessNamesItsEtaTest` | `describer.translate` vit dans `common.services.translation_process` |
+| `tests_process_watched` : `EverySettingSaysWhatItMakesStaleTest`, `TheDerivationTest` | `negative_prompt` recopié au process `instruction` de l'imager ; `cover_from_remix` ajouté au composer |
+| `tests_process_pipeline.SkeletonRunsThePipelineTest` (fusion) | jumelle `transcriber_01` : aucun type fusionnable |
+| `accounts.tests.tests_account_tier.NoDecisionReadsADjangoFlagTest` | `model_manager/services/draw_snapshot.py:265` |
+| `tests_unbound_names.UnboundNamesTest` | un nom non lié dans un module `tests_tool_item_contra…` |
+| `tests_mecanismes_scan.OneFileOneOwnerTest` | `tests_translator.py` cité par deux mécanismes |
+| `tests_catalog_heading.NoTemplateRecopiesItsMenuEntryTest` ×2 ; `tests_inspecteur_registre.CablageDeLInspecteurDeRegistreTest` | gabarits `role_output.html` ; `_supervision.html` |
+| `tests_preview_entry.FullTextOnHoverTest` ; `tests_touch.NothingRevealedOnHoverAloneTest` | un `wama-queue-….js` ; `app_modern.css` |
+| `tests_volet.PageControlsTest` ×2 ; `tests_touch.TouchServedCopiesTest` | `Ctrl+` écrit dans `brick-segment-list.js` ; copies servies en retard sur leur source |
+| `tests_volet.PagesDeclarantesTest` ; `tests_ui_bricks_page.PageBrickTest` ; `tests_batch_modal_divergence.ThePanelSpeaksForTheLotTest` | volet droit rendu sans section ; `queue_front` compté ; texte cherché absent |
+| `tests_domain_page.TheNightlyGesturesSweepEveryDomainTest` | `ui_smoke.py:7446`, `ui_smoke_matching.py` |
+| `tests_tool_effects.ApprovalMarkTest` | `file_in_binder` est gardé : le retirer de la liste des écritures directes |
+| `tests_task_skeleton_contract.TaskSkeletonOutcomeContractTest` | sortie composée à la main dans `avatarizer/workers.py`, `_restore_face` |
+| `tests_codegen_lot.CheminDeLotTest` ; `tests_downloads.TimedLyricsAreTakenAwayAsSubtitlesTest` ; `tests_manifest_losses.AnUninstalledModelLeavesTheAppsThatCitedItTest` | forme du retrait changée dans `make_batch_views` ; cause non lue ; `converter.json` absent du dossier de test |
+
+Rouges sous Windows et verts sous WSL (14 : `tests_claude_subscription` ×6, `tests_light_inputs` ×5, `tests_identifier_language`
+×2, `ScheduleScriptsTest`) : du poste ou réparés entre-temps, pas des défauts connus.

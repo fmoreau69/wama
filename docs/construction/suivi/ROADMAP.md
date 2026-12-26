@@ -36,13 +36,13 @@
 | 2026-10 | ✅ | Tout cerveau a les outils de WAMA | Local, cloud souverain ou commercial, abonnement Claude Code : les mêmes outils, sous la garde du profil. |
 | 2026-10 | 🔄 | Writer, née d'une fiche | Une fiche écrite à la main, le reste généré dans le bac à sable ; puis le Translator et deux jumelles régénérées. |
 | 2026-10 | 🔄 | Droits sur modèles et fonctions | Modèles, fonctions et skills sont privés à leur auteur ou « Système » ; une promotion se valide par un administrateur. |
-| 2026-11 | ✅ | Documents anonymisés | Les données personnelles d'un PDF ou d'un document Word sont trouvées dans le texte et masquées. |
+| 2026-11 | 🔄 | Documents anonymisés | Les données personnelles d'un PDF ou d'un document Word sont trouvées dans le texte et masquées. |
 | 2026-11 | ✅ | WAMA se relance depuis WAMA | Un administrateur relance un service depuis la page, sans terminal. |
 | 2026-11 | ✅ | Pistes séparées et mixage | Voix et instruments d'un son sur des pistes que l'on mixe à l'écoute. |
 | 2026-11 | 🔄 | Un temps commun à toutes les apps | Lecture, segments et coupes partagent le même axe ; ce qu'on masque sort du traitement. |
 | 2026-12 | 🔄 | L'assistant agit | Il sait où l'on est, demande l'accord avant d'écrire ou de détruire, et délègue. |
 | 2026-12 | 🔄 | Publications scientifiques | Une recherche commune dans les bases de publications. |
-| 2026-12 | ✅ | Les décisions en un endroit | Ce qui attend une validation se lit et se tranche sur une seule page. |
+| 2026-12 | ✅ | Les décisions en un endroit | Ce qui attend une validation se lit sur une seule page, et s'y tranche le plus souvent. |
 | 2026-12 | 🔄 | Des réglages qui varient dans le temps | Images clés : un réglage suit la vidéo ou le son. |
 | 2026-12 | ✅ | Le distant en relais | Quand la carte du poste est prise, un modèle souverain distant prend le tour, si le compte l'autorise. |
 | 2026-12 | 🔄 | Pages agençables | Chacun dispose ses volets et ses panneaux sur une grille. |
@@ -9498,9 +9498,10 @@ datés vieillissent bien — mais il n'en fait pas la preuve.
   fréquente) ; la décision rendue ailleurs ; le même reste écrit à plusieurs endroits ; l'état passager
   (« non poussé », « à relancer ») écrit comme un fait ; le tableau d'état recopié.
 - ✅ **Le remède, construit le même jour** : `check_docs --closes <commit|a..b|message>`
-  (`common/doc_open_items.py`) rend les lignes ouvertes de toute la doc les plus proches d'un livrable.
+  (`common/doc_open_items.py`) rend les lignes ouvertes de toute la doc les plus proches d'un livrable,
+  sauf celles qu'il vient d'écrire.
   Mesuré sur 103 commits passés, contre la doc d'avant chacun : la ligne à refermer est dans les vingt
-  premières 101 fois sur 136, dans les cinq premières 68 fois. C'est une aide à la lecture, pas un verdict.
+  premières 98 fois sur 136, dans les cinq premières 68 fois. C'est une aide à la lecture, pas un verdict.
   Appelé par `/doc-sync`, `/palier`, `/implementation`, `/reverif` et `/cloture` ; `/doc-sync §1 bis`
   dit comment écrire un reste pour qu'il puisse se refermer.
 - **Grille** : `select_model` et `quality_intent` ignoraient `launch_model_choice`, la porte commune du
@@ -9517,9 +9518,9 @@ table est un INDEX daté, elle ne se met pas à jour, la ligne d'origine si) :
 |---|---|---|
 | Volets, cards | « Paramètres du volet » et « Réglages de l'élément » ; pas propre à une source ; nom des préréglages ; questions gardées pour la fin du chantier ; densité appliquée à la file ; ce que porte la page Direct ; vitesse et hauteur du son | `WAMA_VOLETS §3-ter` et avis du concile ; `CARD_DESIGN` « Points OUVERTS » et « Exigences de Fabien » |
 | Vues 3D | l'architecture de WAMA en constellation ; l'interface entière en 3D | `WAMA_SCENES_3D §3.6`, `§3.7` |
-| Assistant | message envoyé pendant un tour ; garder la card d'écoute à l'arrêt ; voie distante demandée le 24/12 ; comptes Exa ou Staan ; quotas des clés d'instance | `WAMA_HARNESS §9` ; `WAMA_LLM §1bis`, `§2ter` ; ici Phase 3 |
+| Assistant | message envoyé pendant un tour ; garder la card d'écoute à l'arrêt ; voie distante demandée le 24/12 ; quotas des clés d'instance | `WAMA_HARNESS §9` ; `WAMA_LLM §1bis`, `§2ter` ; ici Phase 3 |
 | Distant | défaut du concile ; assistant et traitements séparés au profil ; enrichissement et reclassement distants ; mention « sans conservation » de l'abonnement Claude | ici, Phases 2 et 3 |
-| Modèles | licence de SAM Audio (`perception_models`) ; BS-RoFormer SW ; relecture OCR par recadrage ; nccl ; fiche structurelle héritée par un distant ; identité d'un modèle servi ailleurs ; retrait d'HunyuanImage 2.1 | `PROSPECTION_PIPELINE` ; `INFRA_WSL_VS_WINDOWS` |
+| Modèles | licence de SAM Audio (`perception_models`) ; BS-RoFormer SW ; relecture OCR par recadrage ; fiche structurelle héritée par un distant ; identité d'un modèle servi ailleurs ; retrait d'HunyuanImage 2.1 | `PROSPECTION_PIPELINE` ; `INFRA_WSL_VS_WINDOWS` |
 | Qualité | Q1, Q4, Q5, Q9 ; références de lot communes à toutes les apps ; modèle neuf face aux modèles mesurés ; dire à chacun les meilleurs modèles pour son usage | `WAMA_QUALITE §8`, `§10` |
 | Vidéo, image | retouche vidéo (deux décisions différées) ; agrandissement vidéo du Converter ; filtre par forme ; périmètre de `described` ; étalonnage appliqué au floutage ; rendu 3D → 2D avec ou sans modèle | ici §16, §17bis, §17quater, §17ter |
 | Pipeline, lots | ordre des six travaux (D5) ; « garder » sur un lot ; une piste de réglage pour un lot ; mode « Conserver » de la coupe ; OCR positionné ; crochets déclaratifs | `ROUTE §10.6`, `§10.7`, `§S2bis` |
