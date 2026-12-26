@@ -5466,6 +5466,22 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      fois à la relance, la seconde comme une remesure (fenêtre d'un instant, laissée).
      ⏳ `decision:lots-evaluation-termines` — proposé à Fabien : garder les cards des lots terminés (rien
      n'est supprimé aujourd'hui). Sans elles : plus de texte à renoter, plus d'entrée pour un modèle neuf.
+     📏 *En service le soir même* : Ministral (Albert) arrêté au plafond du jour avec 641 réponses gardées
+     sur 1 012 (en-fr) ; llama-3.1-8b (ILaaS) avec 1 011 sur 1 012 (en-cs), une seule phrase redemandée.
+     ⏳ **Un modèle DISTANT qui tourne en boucle est compté à sa SOURCE, et sa paire n'est jamais rangée**
+     (trouvé par cette reprise, non corrigé) : `en-cs/734`, llama-3.1-8b écrit « Les les les… » sans fin.
+     ILaaS coupe une réponse non diffusée vers 50 s, le client relance deux fois : « Connection error » en
+     150 s, lu comme une panne et rejoué à chaque passage. Mesuré sur cette phrase : 1 500 jetons au plus
+     → réponse en boucle rendue en 54 s ; 2 000, 2 500, 3 000, 4 096 ou sans plafond → coupée ; EN FLUX
+     → arrêtée en 23 à 34 s par `litellm`, qui sait reconnaître la répétition (`streaming_handler`, « The model
+     is repeating the same chunk »). Le traducteur plafonne un modèle local (1 500), jamais un distant
+     (`TranslatorService._translate_chunk`). Piste : demander la traduction distante EN FLUX et compter cette
+     erreur au modèle (`network_retry.MODEL_ANSWER_SIGNATURES`), comme la boucle qu'Ollama coupe — à faire à
+     part, toute traduction distante de WAMA y passe. Un plafond fixe a été essayé et retiré : assez court
+     pour la passerelle, il tronquerait un long passage de document.
+     ⏳ Le graphique du rapport de traduction ne compare que les paires mesurées par TOUS les modèles : il
+     n'en reste qu'une depuis que Ministral et gpt-oss y entrent avec une seule paire chacun. Le rapport
+     régénéré le 26/12 n'est pas commité pour cette raison.
      ⏳ La reprise d'un modèle DISTANT part de la commande `bench` : le rejeu de la nuit
      (`replay_bench_task`) ne porte pas de compte, donc aucun modèle distant.
      Gardes : `TranslationBenchTest.test_an_interrupted_pair_ends_over_the_days_without_asking_twice`,

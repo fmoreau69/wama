@@ -1071,5 +1071,7 @@ Réponses de Fabien au bloc du matin ; détail et avis du concile : `WAMA_QUALIT
   Relue à neuf le soir même (huit écarts, tous corrigés) : une paire de traduction garde SA date, SES
   conditions et son écart ; un passage qui ne rejoue rien ne remplace rien.
 - 📏 En service : Ministral (Albert) arrêté au plafond du jour, 641 réponses sur 1 012 gardées (en-fr).
+- ⏳ Trouvé par cette reprise : un modèle DISTANT qui tourne en boucle (llama-3.1-8b, en-cs, 1 phrase sur
+  1 012) est compté à sa source et sa paire jamais rangée — mesures et piste : `WAMA_QUALITE §10.13`.
 - 🔴 Relancer gunicorn et les workers : la page des sources et le rejeu de la nuit servent le code d'avant.
 - ⏳ Vagues d'Albert (Ministral, gpt-oss, deepseek) ; question (ii) du modèle LOCAL qui dépasse son délai.
