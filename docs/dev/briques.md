@@ -3124,6 +3124,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `remove_page_brick(user, page: str, brick: str) -> dict` — Remove a UI brick (a panel) from a page, for this user only — what the cross in a panel's
   - `add_page_brick(user, page: str, brick: str) -> dict` — Put a UI brick (a panel) on a page, for this user only — what dropping it from the brick
   - `arrange_page_brick(user, page: str, gesture: str, brick: str, target: str='', side: str='', index: int=None, zone: str='', width: float=0, rows: int=0) -> dict` — Rearrange a page of this user by ONE gesture on one brick, as its title, its border or its menu
+  - `set_brick_opacity(user, opacity: int=None) -> dict` — Set how visible the frame and the background of the bricks are on every page of this user while the
   - `get_media_asset_url(user, asset_id: int) -> dict` — Get the file URL of a specific media library asset.
   - `fetch_url_to_my_files(user, url: str) -> dict` — Put the file or page at an http(s) ADDRESS into the user's Temp folder, without creating any
   - `inspect_user_file(user, file_path: str) -> dict` — Ask WAMA what it can do with one of the user's files: which app PORT can take it
@@ -4237,6 +4238,8 @@ Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajo
   - `centre_slots(page: str) -> tuple` — Les briques du centre de la page `page` : un jeu par domaine quand l'app en a plusieurs
   - `left_slots() -> tuple` — Les briques du volet GAUCHE (2026-12-24, `WAMA_VOLETS §3-ter`, 4.4) : ce que CONTIENT la brique
   - `declaration(page: str) -> _PanelDeclaration` — Les emplacements de la page `page` : les sections du volet droit, les briques du centre, puis
+  - `brick_opacity(user) -> int` — L'opacité des briques de ce compte, cadenas fermé (0 à 100) ; `DEFAULT_OPACITY` sans compte ou sans
+  - `save_brick_opacity(user, value) -> int` — Garde l'opacité choisie, `None` revient au défaut ; `ValueError` pour ce qui n'est pas de 0 à 100.
   - `page_key(request) -> str` — La page dont on garde la disposition du volet : l'espace de noms de sa route — le plus
   - `layout_of(user, key: str, read: tuple | None=None) -> dict` — La disposition du volet que `user` a gardée pour la page `key` (`clean_layout`), `stored` à
   - `lets_arrange(declared, level: str) -> bool` — La page `declared` laisse-t-elle faire ce que demande le niveau `level` (`surfaces.ARRANGE_LEVELS`),
@@ -6257,6 +6260,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `remove_page_brick(user, page: str, brick: str) -> dict` — Remove a UI brick (a panel) from a page, for this user only — what the cross in a panel's
   - `add_page_brick(user, page: str, brick: str) -> dict` — Put a UI brick (a panel) on a page, for this user only — what dropping it from the brick
   - `arrange_page_brick(user, page: str, gesture: str, brick: str, target: str='', side: str='', index: int=None, zone: str='', width: float=0, rows: int=0) -> dict` — Rearrange a page of this user by ONE gesture on one brick, as its title, its border or its menu
+  - `set_brick_opacity(user, opacity: int=None) -> dict` — Set how visible the frame and the background of the bricks are on every page of this user while the
   - `get_media_asset_url(user, asset_id: int) -> dict` — Get the file URL of a specific media library asset.
   - `fetch_url_to_my_files(user, url: str) -> dict` — Put the file or page at an http(s) ADDRESS into the user's Temp folder, without creating any
   - `inspect_user_file(user, file_path: str) -> dict` — Ask WAMA what it can do with one of the user's files: which app PORT can take it

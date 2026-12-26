@@ -753,8 +753,8 @@ gardes et relevé non corrigé : `WAMA_VOLETS §3-ter`, « VOLETS ET BRIQUES, RE
    d'une page `/common/…` rangerait celui de toutes ;
 3. premier lot visible : les catalogues à une seule grille ; le Lab reste une session à part (Fabien).
 
-**À trancher par Fabien** : un cadre léger autour des briques, cadenas fermé ; une brique par partie ou une brique
-« contenu » pour les catalogues à plusieurs parties (blocage 4) ; taille et bord d'un volet, par page ou pour toutes.
+**À trancher par Fabien** : taille et bord d'un volet, par page ou pour toutes. ✅ Tranchés le 2026-12-26 : un cadre
+léger autour des briques, cadenas fermé (livré, `af89d968c`) ; une brique par partie d'un catalogue (blocage 4).
 
 **Autres rouges vus, pas de ce chantier** : `test_the_view_offers_what_the_track_allows_on_the_chosen_segments`,
 `test_a_section_the_page_fills_is_rendered` (page des langues), `test_a_button_says_its_key_from_the_registry_not_from_its_brick`
@@ -889,3 +889,26 @@ Windows (chemins C: et D:), à jouer sous WSL.
 
 ⏳ Suite, dans l'ordre de Fabien : reste de la refonte card/lot (aperçu en onglets par process, bande des étapes,
 compatibilité avec l'Editor et le Movie Director), « Tout lancer » d'un classeur (étape 4), page du Data Analyzer.
+
+## §SUITE — 2026-12-26 (fin de matinée), « BRIQUES UI : UNE SEULE ALLURE CADENAS FERMÉ, CADRE RÉGLABLE » — ✅ commité (`af89d968c`), non poussé — 🔚 relancer web, workers, passerelle Discord et serveur MCP, puis portage des pages en session neuve
+
+**Demandé par Fabien** : noms de sections homogènes, raison des 11 px de retrait, cadre léger réglable, même allure au
+chargement et après le cadenas. Détail et mesures : `WAMA_VOLETS §3-ter`, « UNE SEULE ALLURE, CADENAS FERMÉ ».
+- L'écart n'était pas le cache : une page jamais agencée ne monte pas la grille ; ouvrir puis fermer le cadenas la
+  laissait montée avec les marges de l'atelier. Les deux états ont une définition commune (`wama-brick-rest.css`).
+- L'opacité se règle, une valeur pour le compte (Profil « Apparence », page Agencements, `set_brick_opacity`).
+- Sections de l'explorateur : Fichiers, Classeurs, Dossiers connectés, Applications.
+
+**Décidé par Fabien, pour le portage** : une brique par partie d'un catalogue (blocage 4 de la cartographie). Le point
+d'entrée de la session neuve ne change pas : le bloc « BRIQUES UI : REVÉRIFICATION À NEUF, CARTOGRAPHIE DU PORTAGE ».
+⏳ Pas décidé : taille et bord d'un volet, par page ou pour toutes ; magnétisme.
+
+**Prouvé** : au navigateur, `common.page_controls` 15/15 (quatre contre-épreuves rouges), `describer.layout` 82/82,
+`common.centre_layout` 65/65, `common.panel_layout` 33/33, `common.surface_palette` 25/25, `common.surface_layout` 22/22.
+682 tests des gardes : cinq rouges, aucun de ce livrable — `test_the_view_offers_what_the_track_allows_on_the_chosen_segments`,
+`test_a_section_the_page_fills_is_rendered`, `test_a_button_says_its_key_from_the_registry_not_from_its_brick`,
+`test_une_page_sans_section_perd_son_aside_et_rend_sa_largeur` (connus) et le compte des noms de tests, vert au rejeu.
+
+**Vu, pas de ce chantier** : `common.layout.screens` rouge — au model manager sur téléphone, `#filter-status` dépasse de
+21 px (identique avant ce livrable) ; `common.tree_send_to_menus` et `common.binders` rouges sur leur console — deux
+cards converter du compte de test dont le fichier d'entrée a disparu (`temoin_lot_nocturne_1.wav`, `_2.wav`).
