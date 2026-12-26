@@ -1246,7 +1246,7 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
     panneau reste celui que la page donne (une app renomme « Paramètres » par son bloc).
   - **Aucun fichier de l'inspecteur touché** (`wama-inspector.js` porte le travail en cours d'une
     autre session, #1532) : les sections gardent leurs identifiants.
-  - ⏳ **Décision ouverte, pour Fabien** : « Paramètres du volet » et « Réglages de l'élément »
+  - ⏳ `decision:volet-panneaux-de-reglages` **Décision ouverte, pour Fabien** : « Paramètres du volet » et « Réglages de l'élément »
     (brique de SURFACE) sont de même nature — une seule brique montée de deux façons demanderait de
     lever l'invariant du 19/10 (une brique de page lit ce que l'app DÉCLARE, une brique de surface
     ce qui CIRCULE ; `PageBrickTest`) et de rapprocher deux codes de rendu (`wama-inspector.js`,

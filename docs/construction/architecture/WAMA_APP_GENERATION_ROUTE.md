@@ -5812,7 +5812,7 @@ réel, orpheline signalée puis retirée, console sans erreur). ⏳ Ce que la ma
 geste inverse de la promotion d'un lot (« porter ces valeurs dans le pipeline référencé », qui
 écrirait chez son auteur) ; l'état `STALE` d'un nœud dont la surcharge devient orpheline (signalée
 dans l'inspecteur seulement) ; la version de la référence (inchangé).
-⏳ **L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10)** : six travaux restent — l'épinglage
+⏳ `decision:pipeline-ordre-des-six-travaux` **L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10)** : six travaux restent — l'épinglage
 de la version référencée (et le signal « le pipeline référencé a changé »), l'export avec sa
 dépendance déclarée, l'état imbriqué dans « Contenu », la vérification de visibilité au partage,
 l'état `STALE` d'une surcharge orpheline, le geste inverse de la promotion. L'ordre proposé par le
@@ -11082,7 +11082,7 @@ de mots et une piste d'oculométrie).
 >   (faits, intuition, bénéfices), la critique hors sujet, les idées en échec (modèle Albert
 >   retiré, 404) ; la synthèse garde la soustraction, propose UN champ et un mode « Retirer /
 >   Conserver » et une note sur le résidu selon le modèle de séparation. ✅ Fabien, le même jour :
->   « Ok pour la soustraction ». ⏳ décision de Fabien sur le mode « Conserver » et la note.
+>   « Ok pour la soustraction ». ⏳ `decision:coupe-mode-conserver` décision de Fabien sur le mode « Conserver » et la note.
 >   **Revérification du 2026-12-02** (relecteur neuf, après la relance) — ramené : ① les DROITS
 >   (le geste écrit la card SOURCE : il faut pouvoir la modifier aussi, route et outil) ; ② UNE
 >   découpe et UNE règle de nom pour le réglage (`derived_cards.part_names`, `names_part` : le

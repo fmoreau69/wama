@@ -82,6 +82,13 @@ porte aussi le travail d'autrui : n'en commiter que sa part (`/commit-partiel`).
   de fin et au handoff DATÉ ; l'état présent se LIT (`git status -sb`, `/supervision`).
 - **Un tableau d'état ne se recopie pas** : s'il existe un registre ou une commande, y renvoyer.
 
+- **Une décision qui attend Fabien porte un identifiant** (2026-12-26), à la ligne qui pose la question :
+  la marque ⏳, puis `decision:` et un nom court en minuscules et tirets, entre accents graves. Un reste
+  important fait de même avec `reste:`. UN seul endroit le déclare ; ailleurs, le citer SANS marque. Le
+  commit qui le solde le cite, et la ligne passe à ✅ avec la date et la réponse. `check_docs` refuse un
+  identifiant déclaré deux fois ou cité dans le vide ; `doc_facts --only decisions` en tire la liste du
+  point de reprise.
+
 ## 2. PASSE LONGUE — resynchroniser une doc qui a décroché
 
 ### 2.1 Vérité terrain d'abord

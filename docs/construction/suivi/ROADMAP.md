@@ -1802,7 +1802,7 @@ STANDARD comme toutes les apps, `filemanager` → `import_to_converter` ; `queue
 > `converter/utils/cross_app.apply_cross_app_options` (appelé par `converter/tasks.py`) ;
 > l'agrandisseur est TIRÉ du catalogue depuis le 2026-09-30 (`59ad80cb`) et vit dans
 > `common/backends/ai_upscaler.py` (le chemin `enhancer/utils/` ci-dessous n'existe pas) ;
-> ⏳ agrandissement vidéo différé. Exemple d'origine :
+> ⏳ `decision:converter-agrandissement-video` agrandissement vidéo différé. Exemple d'origine :
 ```python
 # Exemple : conversion image + upscaling
 result = image_backend.convert(input_path, output_format, options)
@@ -3291,7 +3291,7 @@ prompt pour Ollama/LiteLLM ; aucun outil WAMA pour `claude-abo`). MCP en fait un
    - ⏳ **API Anthropic** : mesure impossible le 2026-10-23 (crédit de la clé épuisé) ; sans
      déclaration native, ses modèles lisent la liste du prompt, comme avant. **OpenRouter** : la clé
      n'ouvre aucun modèle de conversation pour le compte mesuré — rien à mesurer.
-   - ⏳ **DÉCISION** : l'abonnement Claude est déclaré hébergé `third_party` (« sans conservation »).
+   - ⏳ `decision:abonnement-claude-conservation` **DÉCISION** : l'abonnement Claude est déclaré hébergé `third_party` (« sans conservation »).
      Ce sont les conditions d'un abonnement GRAND PUBLIC : à vérifier s'il garde ou entraîne sur
      les échanges — auquel cas il relève du dernier cran du plafond (`third_party_all`), et la
      surface MCP lui donne désormais accès aux données de l'utilisateur.
@@ -5334,7 +5334,7 @@ langage naturel : floute la 2ᵉ personne la plus à droite. Un outil commun, pe
 ↳ *(relevé du 2026-12-26 : bascule livrée le 19/12 (`4a191c099`, `OverlayLayer('zone')`), une couche
 commune au choix du compte.)*
 
-⏳ **FILTRE PAR FORME — idée de Fabien (2026-12-04), rien de construit, « on verra plus tard »** : choisir des objets par leur forme
+⏳ `decision:filtre-par-forme` **FILTRE PAR FORME — idée de Fabien (2026-12-04), rien de construit, « on verra plus tard »** : choisir des objets par leur forme
 (rond, triangle, octogone…) dans une GRILLE de formes, surtout pour les panneaux. Vérifié le même jour : la
 qualification mesure couleur, taille, plan et profondeur (`common/utils/detection_attributes.py`, `COLORS`,
 `SIZES`, `PLANES`), jamais une forme. Pistes, à décider avec lui :
@@ -6158,7 +6158,7 @@ sont souvent les mêmes »*) ; puis B.
         ⚠ Avec un détecteur à RECTANGLES, deux personnes qui se recoupent se floutent sur la partie commune : c'est le
         prix, les contours le réduisent. ⏳ Les miettes d'un masque (quelques pixels isolés) font de petites taches NETTES
         sous « Inverser » : sans risque, disgracieux — n'y garder que les morceaux d'une taille utile, à voir avec Fabien.
-        ⏳ **Le seuil sous « Inverser », à trancher par Fabien** (vu en service le 2026-12-05) : un seuil bas est prudent quand
+        ⏳ `decision:seuil-sous-inverser` **Le seuil sous « Inverser », à trancher par Fabien** (vu en service le 2026-12-05) : un seuil bas est prudent quand
         on floute ce qu'on trouve, et l'inverse ici. Sur la rue, une « voiture » à 0,20 — notre propre habitacle, de la
         moitié de l'image — a laissé net tout ce côté. Proposé : sous « Inverser », un seuil plus haut par défaut
         (0,5 ?), toujours réglable ; en attendant, le relever à la main suffit, sans redétecter.
@@ -8568,7 +8568,7 @@ B (A + WeasyPrint moteur principal), C (pdf_oxide), D (docling ou marker), E (Ty
   Chromium sur le HTML du Writer ; non-régression de `document_text` (caviardage,
   `insert_htmlbox`, OCR à positions) après la montée 2.x.
 
-**Décisions de Fabien attendues** : (a) la licence de `pymupdf-layout` 1.27 (garder, retirer,
+**Décisions de Fabien attendues** : ⏳ `decision:librairies-pdf` (a) la licence de `pymupdf-layout` 1.27 (garder, retirer,
 ou monter à PyMuPDF 2.x après lecture de sa licence) ; (b) monter PyMuPDF 1.27 → 2.x (majeure,
 les deux venvs, par la route) ; (c) le moteur de Markdown → PDF (WeasyPrint principal ou Chromium
 seul) et le sort de la sortie PDF par xelatex ; (d) retirer fpdf2 des exports ; (e) retirer
@@ -8613,9 +8613,9 @@ pdfplumber et pdf2image par la route ; (f) pdf_oxide à revoir à sa 1.0, contre
 - ~~**D1 — Nom**~~ ✅ **TRANCHÉ le 2026-10-01 (Fabien) : `Writer`.** « Editor » était trop large (un
   futur éditeur vidéo ou audio) ; *Writer* suit la famille des apps en -er et fait la paire avec
   **Reader** (lire / écrire des documents). Le §21 garde « Editor » dans son récit daté.
-- **D2 — Moteur de diapositives** à vendoriser (reveal.js ou autre) — licence, hors-ligne.
-- **D3 — Figer un rendu** de section : comment, et que devient-il quand le fond change ?
-- **D4 — Envoyer une CARD, pas un fichier** : l'app a besoin du contexte de la card (réglages,
+- ⏳ `decision:writer-moteur-de-diapositives` **D2 — Moteur de diapositives** à vendoriser (reveal.js ou autre) — licence, hors-ligne.
+- ⏳ `decision:writer-figer-un-rendu` **D3 — Figer un rendu** de section : comment, et que devient-il quand le fond change ?
+- ⏳ `decision:writer-envoyer-une-card` **D4 — Envoyer une CARD, pas un fichier** : l'app a besoin du contexte de la card (réglages,
   modèle, résultats, provenance — `to_dict()`), pas seulement de ses fichiers ; ce que transporte
   aujourd'hui `common/services/send_to.py` est **à mesurer**, non lu le 30/09.
 - ~~**D5 — Séquencement**~~ ✅ **TRANCHÉ le 2026-09-30 (Fabien)** : *« ce que je veux, c'est
@@ -9511,10 +9511,14 @@ datés vieillissent bien — mais il n'en fait pas la preuve.
   d'état restants tirés des registres (`doc_facts`) ; ④ `§25.1bis` (journal, handoff court, état présent),
   validé le 14/09 et toujours pas construit — c'est lui qui retirerait le plus de matière périssable.
   → **Acceptées par Fabien le 2026-12-26** : ① ✅ `f411ca413` (hook `reference-transaction`, cinq lignes, ne
-  bloque rien) ; ④ ✅ le même jour (`§25.1bis`) ; ② et ③ 🔄.
+  bloque rien) ; ④ ✅ le même jour (`1a1ead07f`, `§25.1bis`) ; ② ✅ le même jour : une décision
+  s'écrit ⏳ suivi de son identifiant, à la ligne qui pose la question ; `check_docs` refuse le doublon et la
+  citation dans le vide, `--closes` met en tête ce qu'un commit cite, et le point de reprise en porte la
+  liste GÉNÉRÉE ; ③ 🔄.
 
 **Décisions qui attendent Fabien, relues le 2026-12-26** (le détail vit à la section nommée ; cette
-table est un INDEX daté, elle ne se met pas à jour, la ligne d'origine si) :
+table est un INDEX daté, elle ne se met pas à jour, la ligne d'origine si ; **la liste vivante est celle du
+point de reprise**, `PROJECT_STATUS.md` « Décisions en attente », tirée des lignes qui portent un identifiant) :
 
 | domaine | ce qui attend | où |
 |---|---|---|
@@ -11693,9 +11697,9 @@ M1 »). D5 n'est pas tranchée : M1 en a fait le plus petit geste que la doctrin
 | D2 | monde | `media`, comme le Writer et le Translator (les deux brouillons nés de zéro le déclarent) ; le monde ne change aucun mécanisme (vision §2.2) |
 | D3 | 2D ou 3D | garder la constellation 3D, cohérente avec le reste de WAMA, et ajouter la frise à la brique ; mesurer à l'usage |
 | D4 | sources du premier jet | Crossref, HAL, arXiv, OpenAlex ; puis Semantic Scholar, Europe PMC, OpenCitations |
-| D5 | troisième famille de connecteurs | extraire d'abord le socle commun aux moteurs de recherche et aux banques de médias, si la mesure le confirme |
+| D5 | ⏳ `decision:bibliographer-connecteurs` troisième famille de connecteurs | extraire d'abord le socle commun aux moteurs de recherche et aux banques de médias, si la mesure le confirme |
 | D6 | LitUbik | passerelle par export ; prendre contact avec ses auteurs ; aucun code repris (AGPL) |
-| D7 | lecture fine des PDF (GROBID : en-tête, références, financeurs ; service Java à héberger) | pas au premier jet : le DOI puis l'API suffisent ; à rouvrir avec M6 |
+| D7 | ⏳ `decision:bibliographer-lecture-fine-des-pdf` lecture fine des PDF (GROBID : en-tête, références, financeurs ; service Java à héberger) | pas au premier jet : le DOI puis l'API suffisent ; à rouvrir avec M6 |
 | D8 | Google Scholar, ResearchGate | pas de connecteur |
 | D9 | qui écrit quoi | le substrat (M1 à M3) en session de développement ; l'app (M4) par les rôles de WAMA |
 | D10 | durée de garde des notices, partage d'une constellation | notices gardées avec le résultat de la card, privé ; publication : à instruire avec les conditions des sources |
@@ -11772,9 +11776,9 @@ pas par elle qu'on les reprendra.
 
 ### 34.4 À décider ou à chercher avant de commencer (Fabien)
 
-1. Retouche d'une zone : Editor, Imager ou Detector ? Le §17bis sépare ce qui FABRIQUE un support montré à des
+1. ⏳ `decision:editor-retouche-de-zone` Retouche d'une zone : Editor, Imager ou Detector ? Le §17bis sépare ce qui FABRIQUE un support montré à des
    participants (modification tracée). Une même fonction peut servir les trois.
-2. La card d'effet dans toutes les apps : la forme est proposée, pas tranchée (`ROUTE` §10.7.6). **Revue par Fabien le
+2. ⏳ `decision:editor-card-effet` La card d'effet dans toutes les apps : la forme est proposée, pas tranchée (`ROUTE` §10.7.6). **Revue par Fabien le
    2026-12-05** : toute card doit pouvoir porter un effet comme SOUS-PROCESS, qui ne s'applique qu'à elle, glissé
    depuis un panneau des effets et des plugins sur la card, à la place voulue ; la card d'effet n'en est qu'un cas
    particulier (une card dont le pipeline n'est fait que d'effets). Et un réglage d'effet doit pouvoir varier dans le
@@ -11783,7 +11787,7 @@ pas par elle qu'on les reprendra.
    l'Anonymizer pour premier lecteur, la route et les outils de l'assistant (`ROUTE` §10.7.15 ①) ; ✅
    *(relevé du 2026-12-26 : l'écran est livré le 06/12 (`5e9c1a9bc`), dans l'aperçu et sur la page
    d'édition ; la card d'effet reste à trancher.)* l'écran.
-3. Les librairies d'effets et l'hôte VST : aucun choix fait. Le rôle `scout` cherche, la route installe, licence
+3. ⏳ `decision:editor-librairies-effets` Les librairies d'effets et l'hôte VST : aucun choix fait. Le rôle `scout` cherche, la route installe, licence
    vérifiée d'abord.
 4. Qui peut ajouter un plugin : c'est du code étranger exécuté par le serveur (isolement, droit, taille).
 5. Le relevé des traitements communs à inscrire au registre des fonctions, demandé le 2026-12-01.

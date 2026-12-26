@@ -271,10 +271,10 @@ class Command(BaseCommand):
     def _closes(self, base, designated, limit):
         """Ce qu'un livrable a peut-être soldé. Les journaux n'y sont pas : leurs blocs datés ne se
         réécrivent pas, c'est le handoff qui les suit."""
-        from wama.common.doc_open_items import deliverables, open_ranking
+        from wama.common.doc_open_items import deliverables, named_by, named_in_docs, open_ranking
 
         w = self.stdout.write
-        ranking = open_ranking(base)
+        ranking, (declared, _defects) = open_ranking(base), named_in_docs(base)
         w(f"{len(ranking.items)} énoncés ouverts dans la doc. Une ligne rendue n'est pas une ligne périmée : "
           f"l'ouvrir, lire son paragraphe, et si le livrable la solde, changer SA marque, avec la "
           f"date et le sha.")
@@ -286,6 +286,8 @@ class Command(BaseCommand):
             w("Aucun commit dans cette plage.")
         for label, text, written in found:
             w(self.style.SUCCESS(f"\n{label[:110]}"))
+            for item in named_by(text, declared):
+                w(self.style.WARNING(f"  CITÉ, encore ouvert : {item.name}  {item.doc}:{item.line}"))
             for score, item in ranking.closest(text, max(limit, 0), written):
                 w(f"  {score:5.2f}  {item.doc}:{item.line}  {item.opening[:120]}")
 
@@ -523,6 +525,13 @@ class Command(BaseCommand):
                         ambigus.append((nom, i, chemin))
                     elif r is None:
                         casses.append((nom, i, f"fichier inexistant → {chemin}"))
+
+        # Identifiants de restes et de décisions (2026-12-26) : UN domicile, et rien de cité dans le vide.
+        if not o.get('skills') and not o.get('doc'):
+            from wama.common.doc_open_items import named_in_docs
+            declared, defects = named_in_docs(base)
+            verifies += len(declared)
+            casses += defects
 
         nb_sk = sum(1 for n, _ in cibles if n.endswith('SKILL.md'))
         w(f"\n{'=' * 84}")

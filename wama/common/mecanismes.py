@@ -1807,7 +1807,8 @@ MECHANISMS = (
               "existe encore ; gate nocturne sur les CIBLES distinctes, pas sur les références. "
               "`--closes <commit>` (ou une plage, ou un message) classe les lignes OUVERTES de toute la doc par "
               "ressemblance avec un livrable : celles qu'il vient peut-être de solder ; un hook git en "
-              "montre cinq après chaque commit, sans jamais bloquer",
+              "montre cinq après chaque commit, sans jamais bloquer. Une décision qui attend porte un "
+              "identifiant (`decision:<nom>`), déclaré à une seule ligne et cité par le commit qui la solde",
               'wama/common/management/commands/check_docs.py', 'AGENTS.md §Fichiers de référence',
               annexes=('wama/common/doc_open_items.py', 'scripts/closes_reminder.py',
                        'scripts/git-hooks/reference-transaction', 'wama/common/tests/tests_check_docs.py'),

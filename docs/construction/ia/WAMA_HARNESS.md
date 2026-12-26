@@ -1229,7 +1229,7 @@ de sa doc), c'est une passe `/cartographie` à part entière, avec son corpus d�
 >   131 000 jetons de tous les tours — à décider avec la piste ci-dessous, photo des tirages à l'appui.
 >   🔄 *(relevé du 2026-12-26 : le texte ne porte plus que l'index et la déclaration native que les noms,
 > rien n'est déclaré pour les modèles de `tools_from_index` (`46a6b254e`) ; reste à mesurer
-> llama-3.1-8b.)* **À trancher par Fabien** : ne plus envoyer la liste d'outils DEUX fois (texte et
+> llama-3.1-8b.)* **À trancher par Fabien** : ⏳ `decision:assistant-liste-outils-une-fois` ne plus envoyer la liste d'outils DEUX fois (texte et
 > déclaration native) à
 >   un modèle qui reçoit la déclaration.
 > - **Le POIDS d'un envoi (même jour)** : ILaaS accepte 2 052 Ko et refuse 3 929 Ko (« 413 »), Albert accepte
@@ -2639,13 +2639,13 @@ résultat faux, quatre points à corriger, tous confrontés au code :
   `autocomplete="new-password"` sur le remplissage de la recherche d'Exploitation n'est pas
   prouvable par un geste (un navigateur de test n'a pas de gestionnaire de mots de passe).
 
-⏳ **À trancher par Fabien** : (g) un modèle de conversation local NON installé — le refuser à la
+⏳ **À trancher par Fabien** : (g) ⏳ `decision:assistant-modele-local-absent` un modèle de conversation local NON installé — le refuser à la
 porte (aujourd'hui) et le retirer du sélecteur, ou l'admettre et laisser le tour l'installer par la
-route (`model_readiness.ensure_installed`, comme une tâche d'app) ; (a) un message envoyé pendant qu'un tour court — aujourd'hui le
+route (`model_readiness.ensure_installed`, comme une tâche d'app) ; (a) ⏳ `decision:assistant-message-pendant-un-tour` un message envoyé pendant qu'un tour court — aujourd'hui le
 second tour part, sait que le premier court et la page suit les deux ; l'alternative est « un seul
 tour à la fois par discussion » (le message attend, `ROADMAP §19.5`, point 3 des discussions à
-plusieurs) ; (b) la seconde vague refusée tant qu'une première court dans la même discussion —
-gardé tel quel ou borné par compte ; (c) faut-il un accord avant `make_document` (direct
+plusieurs) ; (b) ⏳ `decision:assistant-seconde-vague` la seconde vague refusée tant qu'une première court dans la même discussion —
+gardé tel quel ou borné par compte ; (c) ⏳ `decision:assistant-accord-document` faut-il un accord avant `make_document` (direct
 aujourd'hui). *(d), (e) et (f) sont tranchés : bloc ci-dessus.*
 
 ## 10. Journal

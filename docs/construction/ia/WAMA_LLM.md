@@ -2278,7 +2278,7 @@ La vision §15 place la **sélection du modèle** au cœur de la chaîne (`…RA
   ⚠ **24/12, recommandation retirée** : une veille du matin proposait de déclarer NVIDIA build puis
   Groq comme sources du niveau développement — elle n'avait pas relu ce verdict, et l'accès de
   NVIDIA réservé à l'évaluation l'exclut d'un usage de travail.
-  ⏳ **Demande de Fabien du 2026-12-24, ouverte** : *« trouver une voie distante pour accéder à de
+  ⏳ `decision:voie-distante-pour-le-code` **Demande de Fabien du 2026-12-24, ouverte** : *« trouver une voie distante pour accéder à de
   meilleurs modèles gratuitement […] même si pas souverain pour du code sans accès aux données,
   ça peut être admissible à condition de bien borner »* (le meilleur modèle de code est aujourd'hui
   Qwen4, en local seulement). Ce qui est DÉJÀ en place et répond en partie : OpenRouter `:free`

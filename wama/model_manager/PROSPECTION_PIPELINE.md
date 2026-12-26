@@ -2959,7 +2959,7 @@ défauts que leur exécution a trouvés.**
   projecteur). **Rien installé** — le choix de variante reste à faire.
 - 🔚 **`PaddlePaddle/PaddleOCR-VL-1.6-GGUF` (l'officiel) ne se propose PAS mécaniquement** : sa
   carte ne déclare ni tâche, ni `base_model`, ni étiquette `ocr` — seul son NOM le relie à
-  PaddleOCR-VL. Pas d'identité tirée d'un nom ; décision à prendre (Fabien).
+  PaddleOCR-VL. Pas d'identité tirée d'un nom ; ⏳ `decision:paddleocr-gguf-officiel` le rattacher à la main, ou s'en passer (Fabien).
 - ✅ **Tempête de synchros** — mesurée dans `celery-default.log` / `wama.log` / `gunicorn-error.log`.
   La synchro « de démarrage » (`apps._dispatch_startup_sync`) repartait à CHAQUE worker gunicorn
   recyclé (`max_requests = 1000`) dès que son verrou de 5 min avait expiré : une synchro toutes
@@ -4901,7 +4901,7 @@ et eux ne le coupaient pas. ✅ Porté le soir même : `WamaAudioPlayer.followLi
 fichier au lecteur (exclusivité dans les deux sens, `isPlaying`) puis le suit par `follow`, qui transmet
 le recalage demandé (`sync`) ; `attachLive` passe par lui. Garde `StemMixTest` sur le VRAI lecteur,
 deux contre-épreuves rouges.
-⏳ **BS-RoFormer SW** (six pistes, meilleur que Demucs en guitare et piano) : intégrable comme second
+⏳ `decision:bs-roformer-licence` **BS-RoFormer SW** (six pistes, meilleur que Demucs en guitare et piano) : intégrable comme second
 modèle du même contrat (`separate_sources`), Demucs restant le défaut ; coût : `audio-separator` sans
 ses dépendances et ses poids par la route ; **bloqué par la licence de ses poids** (CC-BY-NC-SA ou MIT
 selon la source) — décision de Fabien.
@@ -5381,7 +5381,7 @@ MESURES WAMA :
   docTR ne DÉTECTE pas (page 2 : aucune ligne).
 - Durée : < 1 s par page entière une fois chargé (9,7 s au premier appel).
 
-**Proposition (à trancher)** : (a) la relecture par recadrage — docTR garde la place, un OCR plus fort
+**Proposition (à trancher)** : ⏳ `decision:ocr-relecture-par-recadrage` (a) la relecture par recadrage — docTR garde la place, un OCR plus fort
 (PaddleOCR-VL par Ollama, déjà installé) relit les lignes de TÊTE et les comptes de passages ; un mécanisme
 de l'OCR à positions (`ocr_process`), pas du Reader. (b) Les positions natives de PaddleOCR-VL
 (détection comprise, page 2) demandent un moteur llama.cpp ou transformers ≥ 5 : décision de venv/route.
@@ -7973,7 +7973,7 @@ retomber dans le tirage s'il a une note au niveau inférieur »). Mesuré au cod
   Les DISTANTS entrent au tirage (compte de Fabien, curseurs 50 et 85 : `albert:lightonocr-3-4b`, par
   la mesure WAMA) ; `albert:gemma-4-31b-it` n'est pas placé : l'a priori structurel ne note que les
   locaux (`model_quality.structural_fiche`), et ses notes tierces (indice unifié, centile) ne
-  portent aucun OCR mesuré. ⏳ Décision de Fabien : un distant hérite-t-il de la fiche structurelle
+  portent aucun OCR mesuré. ⏳ `decision:fiche-structurelle-du-distant` Décision de Fabien : un distant hérite-t-il de la fiche structurelle
   de sa variante locale (mêmes poids) ? Et ⏳ la réserve ci-dessus vaut pour qwen3.8 comme pour
   gemma4:12b : un a priori de TAILLE place un généraliste au-dessus d'OCR spécialisés.
   Revérifié le soir (relecteur neuf, trois écarts ramenés) : deux classés de même valeur, l'un
@@ -8373,7 +8373,7 @@ Sinon comment ? »*) : UNE définition de « même modèle ». Aujourd'hui il y 
   Qwen3-30B-A3B : l'heuristique de nom réunit des modèles DIFFÉRENTS). À l'inverse, **3** dépôts
   réunis par le relais sont séparés par les bancs (FLUX.1-dev et son GGUF, Mistral Small 4 et sa
   version `:batch`, Qwen3.6 27B et `:tee`).
-- **Proposition (à trancher)** : UNE fonction d'identité sur `AIModel`, lue par le relais ET par
+- **Proposition (à trancher)** : ⏳ `decision:identite-unique-du-modele` UNE fonction d'identité sur `AIModel`, lue par le relais ET par
   l'appariement des bancs — la lignée DÉCLARÉE (`extra_info.base_model` /
   `base_model_relation`, aujourd'hui sur 17 lignes seulement ; `quantized_base`) remontée jusqu'au
   dépôt racine, les dépôts de `platform_ref`, et `ALIAS` repris comme identité DÉCLARÉE des lignes

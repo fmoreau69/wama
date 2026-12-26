@@ -502,6 +502,33 @@ def _archive_index():
     return '\n'.join(index_lines(Path(settings.BASE_DIR))) or '- Aucun mois au journal.'
 
 
+def _open_decisions():
+    """Les décisions qui attendent, lues à la ligne qui les pose : celle-là seule se referme."""
+    import posixpath
+
+    from django.conf import settings
+
+    from wama.common.doc_journal import STATUS_PATH
+    from wama.common.doc_open_items import named_in_docs
+    from wama.common.docs_catalog import BY_PATH
+
+    declared, _defects = named_in_docs(Path(settings.BASE_DIR))
+    waiting = {}
+    for item in declared:
+        if item.is_open and item.name.startswith('decision:'):
+            waiting.setdefault(item.doc, []).append(item)
+    lines = []
+    for path, items in waiting.items():
+        link = posixpath.relpath(path, posixpath.dirname(STATUS_PATH))
+        lines.append(f"- **[{BY_PATH[path].label}]({link})**")
+        for item in items:
+            question = re.sub(r'[*`~|\\]+', '', item.text.split(' | ')[0]).strip(' :—-.')
+            question = question if len(question) <= 140 else question[:140].rsplit(' ', 1)[0] + '…'
+            lines.append(f"  - `{item.name}` — {question}")
+    total = sum(map(len, waiting.values()))
+    return '\n'.join([f"**{total}** décision(s) en attente.", '', *lines])
+
+
 # fait → (fichier de référence, fonction). Un fait vit dans UN doc (un domaine = un fichier).
 # ⚠ Un skill EST un fichier de référence recevable : le chemin est relatif à BASE_DIR, rien
 # d'autre n'est requis. Ouvert aux skills le 2026-08-27 — c'est là que les chiffres périmés
@@ -513,6 +540,7 @@ FAITS = {
     'roundtrip': ('docs/construction/architecture/WAMA_MANIFEST_ARCHITECTURE.md', _fait_roundtrip),
     'mecanismes': ('docs/construction/architecture/WAMA_MECANISMES.md', _fait_mecanismes),
     'wama_data': ('docs/construction/mondes/WAMA_DATA_WORLD.md', _fait_wama_data),
+    'decisions': ('docs/construction/suivi/PROJECT_STATUS.md', _open_decisions),
     'journal': ('docs/construction/suivi/PROJECT_STATUS.md', _archive_index),
     'conformite': ('.claude/skills/conformite/SKILL.md', _fait_conformite),
 }

@@ -1154,7 +1154,7 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
     possibilité de revenir à un affichage plus complet avec un simple bouton sur la card. Ça
     permet de faire du global ou de l'individuel. »* (Le manque « Compact, file du volet seule ? »
     du concile est donc tranché : partout.)
-    ⏳ **Proposition de Fabien, à rediscuter** (pas une décision) : la densité appliquée à la file
+    ⏳ `decision:densite-gardee-dans-la-file` **Proposition de Fabien, à rediscuter** (pas une décision) : la densité appliquée à la file
     PERSISTE tant que l'utilisateur ne l'a pas changée ; déplier une card replie celle qu'il avait
     dépliée avant — en naviguant, les cards prennent tour à tour la forme de la précédente ;
     combinable avec la pile. Distinct du repli d'une BRIQUE à son titre (triangle, choix gardé par
@@ -1583,7 +1583,7 @@ Trois pièges, tous rencontrés :
    ⏳ Marches suivantes : d'autres briques dans Direct (le temps réel en premier plan, l'aperçu du
    traitement en cours dans la page plutôt que le volet, les combinaisons d'apps par le pipeline) ;
    le réglage de l'onglet d'arrivée dans le profil (lu, pas encore réglable à l'écran).
-   ⏳ **CE QUE PORTE DIRECT, À REPENSER — question de Fabien du 2026-12-13** : *« La page Direct sert
+   ⏳ `decision:contenu-de-la-page-direct` **CE QUE PORTE DIRECT, À REPENSER — question de Fabien du 2026-12-13** : *« La page Direct sert
    à une card seule (unique). La preview n'y intervient que si on n'a pas de page d'édition dédiée à
    une app. Sinon, on y voit la page d'édition. […] si l'utilisateur arrive juste pour un job,
    pourquoi l'amener par défaut sur la file d'attente. […] que fait-on si l'utilisateur ajoute un lot

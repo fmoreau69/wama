@@ -461,10 +461,10 @@ de HEAD) et sur le nouveau, captures comparées au pixel et DOM comparé une foi
    licences, puis les modèles »*, sans aucune régression des visuels existants.
 2. ✅ Un registre de scènes à part, qui NOMME le registre projeté (tranché en livrant, §4 — à
    revoir si Fabien préfère l'autre forme).
-3. La proximité sémantique des cards : vectoriser aussi leur TEXTE (transcriptions, descriptions)
+3. ⏳ `decision:constellation-des-cards-par-texte` La proximité sémantique des cards : vectoriser aussi leur TEXTE (transcriptions, descriptions)
    dans l'espace `text`, et calculer les voisins côté serveur ?
-4. Le côte à côte dans la présentation : deux emplacements dans une frame, ou une vue « deux
+4. ⏳ `decision:presentation-cote-a-cote` Le côte à côte dans la présentation : deux emplacements dans une frame, ou une vue « deux
    frames » ?
-5. (2026-11-10, §3.7) L'interface progressivement 3D et spatiale : ouvrir le chantier ? avec quelles
+5. ⏳ `decision:interface-en-3d` (2026-11-10, §3.7) L'interface progressivement 3D et spatiale : ouvrir le chantier ? avec quelles
    pistes d'abord (la recherche suggère l'aperçu en relief et le prisme de domaine) ? dans ce fichier
    ou dans un domaine propre ? — session de conception + concile.

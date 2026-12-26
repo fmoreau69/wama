@@ -17,6 +17,10 @@ lignes rendues sont légitimement ouvertes. D'où l'absence de code de sortie et
 
 La recherche dans la doc de l'assistant (`memory/docs_corpus`) ne convient pas ici : elle lit une base
 resynchronisée chaque nuit, quand la doc vient de changer, et elle ne sait pas ce qui est ouvert.
+
+L'IDENTIFIANT est la forme sûre, pour ce qui doit se retrouver à coup sûr (accord de Fabien, 2026-12-26) :
+⏳ suivi de `decision:<nom>` ou de `reste:<nom>` entre accents graves, à UN seul endroit. Partout ailleurs
+on le cite sans marque ; un message de commit qui le cite retrouve sa ligne sans classement.
 """
 from __future__ import annotations
 
@@ -38,10 +42,17 @@ OPEN = re.compile(
     r"⏳|🔄|🔚|🔴|pas encore|à construire|rien de construit|n'existe pas|n'est PAS|à trancher"
     r"|[Dd]écisions? (?:de Fabien )?(?:attendue|demandée)|[Rr]este(?:nt)?\b.{0,3}:|à faire"
     r"|proposition|proposées")
+_NAMED = r'(?:decision|reste):[a-z0-9]+(?:-[a-z0-9]+)*'
+#: L'identifiant dans un document : entre accents graves, et DÉCLARÉ là où une marque le précède.
+_IDENTIFIER = re.compile(rf'(?:(⏳|🔄|✅|❌)\s*)?`({_NAMED})`')
+#: Un message de commit le cite nu ou entre accents graves.
+_CITED = re.compile(rf'(?<![\w:-]){_NAMED}')
 #: Un énoncé commence à une puce, un numéro, une ligne de table ou un titre, citation comprise.
 _STARTS = re.compile(r'\s*(>\s*)?([-*|]|#{1,6}|\d+\.)\s')
 #: Un bloc GÉNÉRÉ (`doc_facts`) : ses lignes se corrigent à leur source, jamais sur place.
-_GENERATED = re.compile(r'<!-- (/?)WAMA:FAITS\(')
+#: ⚠ La balise OUVRE sa ligne : citée dans une phrase (ROADMAP §16.9), elle a caché à cette lecture les
+#: 7 000 lignes qui la suivent, du jour de son écriture au 2026-12-26.
+_GENERATED = re.compile(r'\s*<!-- (/?)WAMA:FAITS\(')
 _WORD = re.compile(r'[a-z_][a-z_0-9]{3,}')
 #: Un chiffre au moins : « effacee » (« effacée » sans accent) n'est fait que de lettres hexadécimales.
 _SHA = re.compile(r'\b(?=[a-f]*\d)[0-9a-f]{7,40}\b')
@@ -64,6 +75,22 @@ class OpenItem:
     text: str
 
 
+@dataclass(frozen=True)
+class Named:
+    """Un reste ou une décision qui porte un identifiant, à la ligne qui le DÉCLARE."""
+    name: str
+    mark: str
+    doc: str
+    line: int
+    title: str
+    #: Ce qui suit l'identifiant dans son paragraphe : la question elle-même.
+    text: str
+
+    @property
+    def is_open(self) -> bool:
+        return self.mark in '⏳🔄'
+
+
 def words(text: str) -> List[str]:
     """Les mots COMPARABLES d'un texte. Un nom de code compte entier ET par ses morceaux
     (`batch_plan` rejoint « plan ») ; un sha ne rapproche rien ; moins de quatre lettres non plus
@@ -84,15 +111,63 @@ def _blank(line: str) -> bool:
     return not line.strip(' >\t')
 
 
-def open_items(doc: str, text: str) -> List[OpenItem]:
-    """Les énoncés ouverts d'un document, un par paragraphe ou par puce, hors blocs de code et blocs
-    générés — l'un comme l'autre borne le paragraphe qui le touche."""
-    lines, items, title, fence, generated, last = [], [], '', '', False, -1
+def _written_lines(text: str) -> List[str]:
+    """Les lignes, blocs de code et blocs générés vidés : ils bornent le paragraphe qui les touche."""
+    lines, fence, generated = [], '', False
     for line in text.splitlines():
         is_fence, fence = code_fence(line, fence)
-        mark = _GENERATED.search(line)
+        mark = _GENERATED.match(line)
         generated = not mark.group(1) if mark else generated
         lines.append('' if is_fence or fence or generated or mark else line)
+    return lines
+
+
+def named_items(doc: str, text: str) -> Tuple[List[Named], List[Tuple[str, int]]]:
+    """`(déclarations, citations)` des identifiants d'un document."""
+    lines, title, declared, cited = _written_lines(text), '', [], []
+    for i, line in enumerate(lines):
+        if line.startswith('#'):
+            title = line.lstrip('# ').strip()
+        for found in _IDENTIFIER.finditer(line):
+            mark, name = found.groups()
+            if not mark:
+                cited.append((name, i + 1))
+                continue
+            rest, end = [line[found.end():]], i + 1
+            while end < len(lines) and not _blank(lines[end]) and not _STARTS.match(lines[end]):
+                rest.append(lines[end].strip(' >'))
+                end += 1
+            declared.append(Named(name, mark, doc, i + 1, title, ' '.join(rest).strip()))
+    return declared, cited
+
+
+def named_in_docs(base: Path) -> Tuple[List[Named], List[Tuple[str, int, str]]]:
+    """`(déclarations, défauts)` sur toute la doc de construction, journaux exclus : un bloc daté CITE ce
+    qui était ouvert ce jour-là. Un défaut : `(document, ligne, message)`."""
+    declared, cited, defects, first = [], [], [], {}
+    for name, text in _live_docs(base):
+        here, there = named_items(name, text)
+        declared += here
+        cited += [(name, line, identifier) for identifier, line in there]
+    for item in declared:
+        home = first.setdefault(item.name, item)
+        if home is not item:
+            defects.append((item.doc, item.line, f"`{item.name}` déjà déclaré à {home.doc}:{home.line} — "
+                                                 f"une seule marque, ailleurs une citation sans marque"))
+    defects += [(doc, line, f"`{identifier}` cité, déclaré nulle part")
+                for doc, line, identifier in cited if identifier not in first]
+    return declared, defects
+
+
+def named_by(message: str, declared: Iterable[Named]) -> List[Named]:
+    """Les restes et décisions encore OUVERTS que cite un message de commit."""
+    names = set(_CITED.findall(message))
+    return [item for item in declared if item.name in names and item.is_open]
+
+
+def open_items(doc: str, text: str) -> List[OpenItem]:
+    """Les énoncés ouverts d'un document, un par paragraphe ou par puce."""
+    lines, items, title, last = _written_lines(text), [], '', -1
     for i, line in enumerate(lines):
         if line.startswith('#'):
             title = line.lstrip('# ').strip()
@@ -135,15 +210,18 @@ class Ranking:
         return sorted(scored, key=lambda pair: (-pair[0], pair[1].doc, pair[1].line))[:limit]
 
 
-def open_ranking(base: Path) -> Ranking:
-    """Le classement sur toute la doc de construction. Les journaux n'y sont pas : leurs blocs datés ne
-    se réécrivent pas."""
-    journals, items = journal_paths(), []
+def _live_docs(base: Path) -> Iterable[Tuple[str, str]]:
+    """La doc de construction, sans les journaux : leurs blocs datés ne se réécrivent pas."""
+    journals = journal_paths()
     for name in checked_paths():
         doc = base / name
         if name not in journals and doc.is_file():
-            items += open_items(name, doc.read_text(encoding='utf-8', errors='replace'))
-    return Ranking(items)
+            yield name, doc.read_text(encoding='utf-8', errors='replace')
+
+
+def open_ranking(base: Path) -> Ranking:
+    """Le classement sur toute la doc de construction."""
+    return Ranking(item for name, text in _live_docs(base) for item in open_items(name, text))
 
 
 def _git(base: Path, *args) -> str:

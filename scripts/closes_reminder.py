@@ -22,11 +22,13 @@ def main(designated: str) -> None:
         package = types.ModuleType(name)
         package.__path__ = [str(ROOT.joinpath(*name.split('.')))]
         sys.modules[name] = package
-    from wama.common.doc_open_items import deliverables, open_ranking
+    from wama.common.doc_open_items import deliverables, named_by, named_in_docs, open_ranking
 
-    ranking = open_ranking(ROOT)
+    ranking, (declared, _defects) = open_ranking(ROOT), named_in_docs(ROOT)
     for label, text, written in deliverables(ROOT, designated):
         print(f"[doc] {label[:90]}\n      a-t-il soldé une de ces lignes ? Si oui, changer SA marque (date, sha) :")
+        for item in named_by(text, declared):
+            print(f"      {item.doc}:{item.line}  CITÉ par ce commit, encore ouvert : {item.name}")
         for _score, item in ranking.closest(text, SHOWN, written):
             print(f"      {item.doc}:{item.line}  {item.opening[:100]}")
 

@@ -13,6 +13,7 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
+from django.conf import settings
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import SimpleTestCase, override_settings
@@ -376,6 +377,51 @@ class ClosesTests(SimpleTestCase):
                 patch(where + 'checked_paths', return_value=['LOTS.md', 'JOURNAL.md']):
             call_command('check_docs', closes=[designated], stdout=out, **kw)
         return out.getvalue()
+
+    NAMED = ("## Volet\n\n- ⏳ `decision:volet-largeur` Quelle largeur\n  par défaut ?\n"
+             "- ✅ `reste:volet-repli` livré.\n- Voir `decision:volet-largeur`.\n"
+             "```\n⏳ `decision:exemple-de-code`\n```\n")
+
+    def _named(self, **docs):
+        from wama.common.doc_open_items import named_in_docs
+        tmp, where = tempfile.TemporaryDirectory(), 'wama.common.doc_open_items.'
+        self.addCleanup(tmp.cleanup)
+        for name, text in docs.items():
+            (Path(tmp.name) / f'{name}.md').write_text(text, encoding='utf-8')
+        with patch(where + 'journal_paths', return_value={'LOG.md'}), \
+                patch(where + 'checked_paths', return_value=[f'{name}.md' for name in docs]):
+            return named_in_docs(Path(tmp.name))
+
+    def test_an_identifier_is_declared_where_a_mark_precedes_it(self):
+        declared, defects = self._named(A=self.NAMED, LOG='⏳ `decision:volet-largeur` ; `decision:oubliee`\n')
+        self.assertEqual([(i.name, i.line, i.is_open) for i in declared],
+                         [('decision:volet-largeur', 3, True), ('reste:volet-repli', 5, False)])
+        self.assertEqual((declared[0].title, declared[0].text), ('Volet', 'Quelle largeur par défaut ?'))
+        self.assertEqual(defects, [])              # a dated log cites what was open that day
+
+    def test_a_quoted_generated_marker_hides_nothing_below_it(self):
+        text = ('Le bloc `<!-- WAMA:FAITS(id) -->…<!-- /WAMA:FAITS(id) -->` se cite.\n\n'
+                '- ⏳ `decision:avant` la question\n\n'
+                '  <!-- WAMA:FAITS(x) — généré -->\n- ⏳ `decision:dans-le-bloc`\n  <!-- /WAMA:FAITS(x) -->\n\n'
+                '- ⏳ `decision:apres` la question\n')
+        self.assertEqual([i.name for i in self._named(A=text)[0]], ['decision:avant', 'decision:apres'])
+
+    def test_two_homes_or_none_is_a_defect(self):
+        _declared, defects = self._named(A=self.NAMED, B='✅ `decision:volet-largeur` 320.\n`reste:inconnu`\n')
+        self.assertEqual([(doc, line) for doc, line, _msg in defects], [('B.md', 1), ('B.md', 2)])
+
+    def test_a_message_finds_what_it_names_while_it_is_open(self):
+        from wama.common.doc_open_items import named_by
+        declared, _defects = self._named(A=self.NAMED)
+        cited = named_by('fix(volet) : solde decision:volet-largeur et `reste:volet-repli`', declared)
+        self.assertEqual([i.name for i in cited], ['decision:volet-largeur'])
+        self.assertEqual(named_by('decision:volet-largeur-max', declared), [])
+
+    def test_the_real_docs_name_each_decision_once(self):
+        from wama.common.doc_open_items import named_in_docs
+        declared, defects = named_in_docs(Path(settings.BASE_DIR))
+        self.assertGreater(len(declared), 30, "aucun identifiant lu : le test ne mesure rien")
+        self.assertEqual(defects, [])
 
     def test_an_open_statement_is_read_whole_and_once(self):
         from wama.common.doc_open_items import open_items

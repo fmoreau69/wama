@@ -1044,7 +1044,7 @@ les chiffres ne se comparent qu'entre eux) :
 
 Départ à 15 et 20 m écartés (tranche 15-25 m et étalement des garés dégradés) ; le facteur par objet n'y
 gagne rien (même constat qu'à l'étape 1) : la bascule prend la hauteur de la classe, celle de l'objet
-seulement si ⚑ `object_dimensions` est ON. ⏳ Décision de Fabien : l'allumer sur la session (droite à
+seulement si ⚑ `object_dimensions` est ON. ⏳ `decision:cam-dimensions-des-objets` Décision de Fabien : l'allumer sur la session (droite à
 part), et la caméra droite, qui décroche avec les deux méthodes.
 🔄 *Diagnostic de la caméra droite (2026-12-19, ordre de Fabien)* : SAM3 se déclare désormais par
 caméra (`sam3_positions`), la droite pour CONTRÔLE seulement — ni calibration ni agrégation monde ne
