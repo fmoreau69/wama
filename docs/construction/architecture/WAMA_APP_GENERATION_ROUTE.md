@@ -13417,8 +13417,8 @@ lecture.
   contrainte partielle — une table au lieu de deux, la convention déjà décidée. ⚠ D12 disait « deux
   tables distinctes » (une partie a UN parent, une entrée en nourrit plusieurs) : la contrainte
   partielle tient les deux dans une seule ; à trancher.
-  ↳ *(relevé du 2026-12-26 : tranché le 26/12, une seule table (`776c8b839`, `LineageLink`), marche ①
-  livrée, ② à ⑤ à faire.)*
+  ↳ *(relevé du 2026-12-26 : tranché le 26/12, une seule table (`776c8b839`, `LineageLink`) ; marches ①
+  à ③ livrées (`4110f4a3f`), ④ et ⑤ à faire.)*
 - **Écrite au geste** par les dix écrivains existants (chacun, une ligne : `lineage.record(...)`),
   sans retirer leurs champs d'abord : le lecteur d'abord, les tables ensuite (la règle de 10.7.11).
 - **Lue par UNE brique** (un service commun du substrat, à côté de `file_references`) : *ce qui est issu de X* (transitivement,
@@ -13437,12 +13437,12 @@ premier lecteur — le RAG (texte gardé et document), qui solde (a) et (b) ; �
 ③ les cards (⧉, dérivées, Studio, « Envoyer vers ») — la composition de D12 ; ④ l'effacement, la
 cession, le partage lisent le lien ; ⑤ les anciens champs deviennent des projections du lien.
 `tests_marks.DatabaseDoesNotDriftTest` : une table de lien adressée par `app/type/id` lui échappe
-aujourd'hui — à lui faire lire avec la marche ①.
+jusque-là — ✅ lue depuis la marche ① (`test_only_the_lineage_links_two_elements`).
 
 **✅ Décision de Fabien du 2026-12-26** : *« Oui, une seule table, ta proposition me convient. »* La
 contrainte « une partie a UN parent » de D12 est une contrainte partielle de cette table (✅ marche ③).
 
-**🔄 Marche ① livrée le 2026-12-26** — le RAG :
+**✅ Marche ① livrée le 2026-12-26** (`776c8b839`) — le RAG :
 - la table `common.LineageLink` (migration `common/0081`, création pure) et la brique
   `common/services/lineage.py` : `record` (au geste, idempotent), `issued_from` (ce qui est issu de ces
   éléments ou fichiers), `origins`, `still_issued` (les origines qui portent encore un issu : vivantes,
@@ -13463,7 +13463,7 @@ contrainte « une partie a UN parent » de D12 est une contrainte partielle de c
 - la base n'empire pas : `DatabaseDoesNotDriftTest.test_only_the_lineage_links_two_elements` — seule
   `common.LineageLink` relie deux éléments par leur adresse.
 
-**🔄 Marche ② livrée le 2026-12-26** — les fichiers. Deux choix faits en l'absence de réponse de Fabien,
+**✅ Marche ② livrée le 2026-12-26** (`f526e0ccd`, `87e321ecb`) — les fichiers. Deux choix faits en l'absence de réponse de Fabien,
 chacun réversible et dit : l'issu peut être un FICHIER (colonne `derived_path`, migration `common/0083`,
 la forme que la proposition décrivait — « issu : une adresse ») ; les écritures d'avant la marche ne
 sont PAS recopiées en liens, la vue les lit là où elles sont (le lecteur d'abord, §10.7.11).
@@ -13502,9 +13502,9 @@ sont PAS recopiées en liens, la vue les lit là où elles sont (le lecteur d'ab
     s'y résout plus (elle s'affiche telle quelle) ; un fichier renommé AVANT ce correctif garde ses gestes
     sous l'ancien nom. Geste navigateur « Copie de lecture » : ✅ joué le 2026-12-26 à 13:16, vert.
 
-**✅ Marche ③ livrée le 2026-12-26** — les cards (geste « Filiation » joué le jour même sur un serveur
+**✅ Marche ③ livrée le 2026-12-26** (`4110f4a3f`) — les cards (geste « Filiation » joué le jour même sur un serveur
 jetable portant ce code, `composer.family_gestures` vert ; `common.released_files` y est vert aussi, 24/24).
-Trois mots ajoutés à la liste fermée au moment d'écrire (*copie, partie, variation, extrait, sortie* :
+Cinq mots ajoutés à la liste fermée au moment d'écrire (*copie, partie, variation, extrait, sortie* :
 migration `common/0085`), et la composition de D12 : une card est la PARTIE d'une seule autre, tenue par
 la base (`une_partie_a_un_parent`, contrainte partielle).
 - les écrivains : TOUTE copie de card passe par `queue_duplication.duplicate_instance`, qui écrit la
