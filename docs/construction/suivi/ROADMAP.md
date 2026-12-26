@@ -6703,7 +6703,8 @@ approfondir en testant jusqu'où on peut aller (multi-vues, fidélité au véhic
    couture PARTAGÉE — règle du second consommateur, cf. `STUDIO_VISION.md ⚑ Convergence`.
    NE PAS extraire par anticipation.
 
-**APP DE MODÉLISATION 3D — ✅ DÉCIDÉE par Fabien le 2026-12-25, ⏳ rien n'est écrit.** *« On n'est pas obligé de
+**APP DE MODÉLISATION 3D — ✅ DÉCIDÉE par Fabien le 2026-12-25 ; 🔄 son moteur est livré (personnages, 2026-12-26, plus bas),
+⏳ l'app elle-même n'est pas écrite.** *« On n'est pas obligé de
 faire tout dans la même app. On peut déjà commencer par une app pour la modélisation, notamment pour modéliser
 des personnages. […] Les personnages pourraient alors être directement réutilisables dans l'Avatarizer »* — le
 périmètre de départ est donc la modélisation ; Unreal et les scénarios d'expérimentation pourront vivre
