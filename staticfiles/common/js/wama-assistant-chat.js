@@ -830,12 +830,19 @@
     var full = this.full, files = [];
     (steps || []).forEach(function (step) {
       var icon = TOOL_ICONS[step.tool] || '🔧';
-      // Un outil qui REND un fichier (`output_url` de son résultat — `make_document`) : son lien se
-      // montre sous l'étape, que le modèle l'ait écrit dans sa réponse ou non.
+      // Un outil qui REND un fichier : son lien se montre sous l'étape, que le modèle l'ait écrit dans
+      // sa réponse ou non. La liste est celle du SERVEUR (`step.files`, `tool_trace.rendered_files` :
+      // la déclaration que lit aussi la passerelle pour ses pièces jointes) ; une étape écrite avant
+      // elle (2026-12-26) garde sa lecture d'alors, `output_url` au premier niveau.
       var out = step.result && !step.result.error && step.result.output_url;
-      if (typeof out === 'string' && /^\/[^\/]/.test(out)) {
-        files.push({ url: out, name: step.result.name || out.split('/').pop() });
-      }
+      var rendered = step.files || (typeof out === 'string'
+        ? [{ url: out, name: step.result.name || out.split('/').pop() }] : []);
+      rendered.forEach(function (file) {
+        // Une adresse du serveur lui-même, jamais un autre site.
+        if (file && typeof file.url === 'string' && /^\/[^\/]/.test(file.url)) {
+          files.push({ url: file.url, name: file.name || file.url.split('/').pop() });
+        }
+      });
       // `ok` : la règle du serveur (`tool_trace.result_error`). Une action gardée jusqu'à l'accord de
       // l'utilisateur n'est ni faite ni refusée.
       var failed = step.ok === false || !!(step.result && step.result.error);
@@ -910,11 +917,68 @@
     // Le bloc commun « statut + progression » (`WamaApp.progressBlockHtml`, celui de la card
     // d'une installation du model manager — extrait d'ici le 2026-11-06).
     row.innerHTML = global.WamaApp.progressBlockHtml('wama-assistant-job-name');
-    row.querySelector('.wama-assistant-job-name').textContent = job.label || jobKey(job);
+    nameJob(row.querySelector('.wama-assistant-job-name'), job);
     this.paintJob(row, job);
     this.mountFaces(row, job);
+    // Sous l'aperçu, la place des liens d'un lot : ce que le ⬇ de la card donne, et sa page.
+    var links = document.createElement('div');
+    links.className = 'small mt-1 wama-assistant-job-links';
+    links.hidden = true;
+    row.appendChild(links);
+    row._links = links;
+    paintJobLinks(row, job);
     return row;
   };
+
+  // Le NOM d'une ligne mène à la page où vit sa card (`job.page_url`, `tool_api.job_progress` — la
+  // page que donne déjà le lien d'une notification) ; sans adresse, le nom seul.
+  function nameJob(name, job) {
+    var label = job.label || jobKey(job);
+    if (!job.page_url) { name.textContent = label; return; }
+    var link = document.createElement('a');
+    link.href = job.page_url;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.title = 'Ouvrir dans l\'app';
+    link.textContent = label;
+    name.textContent = '';
+    name.appendChild(link);
+  }
+
+  function jobLink(url, icon, text, title, file) {
+    var link = document.createElement('a');
+    link.href = url;
+    link.className = 'me-2';
+    if (file) link.setAttribute('download', ''); else { link.target = '_blank'; link.rel = 'noopener'; }
+    if (title) link.title = title;
+    link.innerHTML = (icon ? '<i class="' + icon + '"></i> ' : '') + escapeHtml(text);
+    return link;
+  }
+
+  // Les liens d'une ligne, groupés sous son aperçu (2026-12-26, Fabien : « à la fin du process, il
+  // n'y a jamais de lien pour rediriger vers la card ou télécharger le fichier ») : à la réussite, ce
+  // que le ⬇ de la card donne (`job.downloads` — ses formats, ses sorties d'étapes, une partition dans
+  // les siens), puis la page de la card. Réécrits seulement quand ils changent.
+  function paintJobLinks(row, job) {
+    var zone = row._links;
+    if (!zone) return;
+    var key = JSON.stringify([job.downloads || [], job.page_url || '']);
+    if (zone.dataset.shown === key) return;
+    zone.dataset.shown = key;
+    var links = [];
+    (job.downloads || []).forEach(function (d) {
+      links.push(jobLink(d.url, 'fas fa-download', d.label, 'Télécharger ' + d.label, true));
+      Object.keys(d.formats || {}).forEach(function (fmt) {
+        links.push(jobLink(d.formats[fmt], '', fmt, 'Télécharger ' + d.label + ' (' + fmt + ')', true));
+      });
+    });
+    if (job.page_url) {
+      links.push(jobLink(job.page_url, 'fas fa-external-link-alt', 'Ouvrir dans l\'app'));
+    }
+    zone.innerHTML = '';
+    links.forEach(function (link) { zone.appendChild(link); });
+    zone.hidden = !links.length;
+  }
 
   // LES FACES de l'élément sous sa barre (2026-10-28, Fabien : « intégrer la preview dans l'échange
   // avec l'assistant pour avoir le rendu preview — entrée/during/comparaison/sortie ») : l'afficheur
@@ -1145,6 +1209,7 @@
     var before = row.dataset.jobStatus;
     row.dataset.jobStatus = job.status || '';
     if (row._faces && before !== undefined && before !== row.dataset.jobStatus) row._faces.refresh();
+    paintJobLinks(row, job);       // à sa fin, la ligne gagne ses téléchargements
   };
 
   /** Le bloc de suivi d'une réponse : une ligne par élément lancé, en cours ou déjà fini (sa

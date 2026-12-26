@@ -101,9 +101,9 @@ class CompareLetsBothVideosPlayTest(TestCase):
     @staticmethod
     def _body(name, function, indent='    '):
         from django.conf import settings
-        path = os.path.join(settings.BASE_DIR, 'wama', 'common', 'static', 'common', 'js', name)
-        with open(path, encoding='utf-8') as source:
-            text = source.read()
+        from pathlib import Path
+        text = Path(settings.BASE_DIR, 'wama', 'common', 'static', 'common', 'js',
+                    name).read_text(encoding='utf-8')
         body = text[text.index(function):]
         return body[:body.index('\n' + indent + '}\n')]
 
@@ -139,14 +139,20 @@ class CompareLetsBothVideosPlayTest(TestCase):
         self.assertIn("handle.className = 'wama-compare-handle'", view)
         self.assertIn('window.WamaGestures.track(handle', view, 'the common pointer brick, on the handle only')
         self.assertIn('range.value = String(at)', view, 'the pointer sets the slider')
-        self.assertIn("handle.style.left = range.value + '%'", view, 'the handle follows the slider')
+        # La poignée suit la ligne par la variable que la feuille BORNE : écrite en `left`, elle sortait
+        # de la référence au bord et faisait défiler l'hôte de côté (2026-12-26).
+        self.assertIn("wrap.style.setProperty('--wama-compare-at', range.value + '%')", view,
+                      'the handle follows the slider')
+        self.assertNotIn('handle.style.left', view, 'never past the edge of the reference')
+        from pathlib import Path
         from django.conf import settings
-        with open(os.path.join(settings.BASE_DIR, 'wama', 'common', 'static', 'common', 'css',
-                               'media-preview.css'), encoding='utf-8') as fh:
-            css = fh.read()
+        css = Path(settings.BASE_DIR, 'wama', 'common', 'static', 'common', 'css',
+                   'media-preview.css').read_text(encoding='utf-8')
         self.assertIn('.wama-compare-top { pointer-events: none; }', css,
                       'a click on the image still goes to the reference (play / pause)')
         self.assertRegex(css, r'\.wama-compare-handle \{[^}]*cursor: ew-resize')
+        self.assertRegex(css, r'\.wama-compare-handle \{[^}]*left: clamp\([^;]*var\(--wama-compare-at, 50%\)',
+                         'bounded inside the reference by half its knob, on both edges')
 
     def test_compare_owns_its_geometry_whatever_the_host(self):
         """2026-10-06 (Fabien : « l'image de sortie s'étire et s'agrandit au lieu de se

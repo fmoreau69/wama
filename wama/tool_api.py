@@ -8696,7 +8696,8 @@ def read_discussion(user, discussion_id: int, limit: int = 40) -> dict:
     Read a discussion with you that the user can see — one of theirs, or one someone shared with
     them (read only: shared, it is read, never continued) — as the page « Mes discussions » shows it.
     Use it for "what did X and the assistant say about Y?" or to recall an older discussion without
-    opening it. To share or delete one: manage_registry_entry(registry='discussions').
+    opening it. To share or delete one: manage_registry_entry(registry='discussions'). Refused in a
+    shared channel, where others would read the answer: a discussion is read in private only.
 
     Args:
         discussion_id: its number (`#43` or 43) — list_my_discussions, or the page.
@@ -8708,6 +8709,14 @@ def read_discussion(user, discussion_id: int, limit: int = 40) -> dict:
     """
     if refusal := _signed_in_refusal(user):
         return refusal
+    # Dans un salon, une discussion ne se lit pas : son contenu partirait dans la réponse, que
+    # d'autres lisent (la règle des outils des discussions — décision de Fabien, 2026-12-26). Une
+    # discussion qui a un numéro est toujours une AUTRE : celle d'un salon ne se liste ni ne se
+    # désigne (`conversation_store.discussion_rows`), et le modèle l'a déjà sous les yeux. Dit
+    # avant de la chercher : le refus ne révèle pas non plus qu'elle existe.
+    from wama.common.services import conversation_store
+    if conversation_store.speaking_place(user)[2]:
+        return {'error': _SHARED_PLACE}
     from wama.common.services import user_discussions
     number = str(discussion_id or '').strip().lstrip('#')
     try:
@@ -10449,8 +10458,12 @@ def job_progress(user, family: str, pk) -> dict | None:
     avoir à redemander »). La ligne du geste « statut » (`_status_row` : progression vivante, place
     dans la file GPU), plus ce que la barre lit sans le deviner : `family`, `id`, un libellé, le
     statut NORMALISÉ (`normalize_job_status`), `terminal` / `ok`, et l'ETA a priori quand les process
-    de l'élément la déclarent (`process_runs.launch_eta`, la même que sa card). None hors d'une
-    famille déclarée, ou pour un élément qui n'est pas à `user` (même borne que le statut)."""
+    de l'élément la déclarent (`process_runs.launch_eta`, la même que sa card). Et ce qui mène à
+    l'élément (2026-12-26, Fabien : « à la fin du process, il n'y a jamais de lien pour rediriger vers
+    la card ou télécharger le fichier ») : `page_url`, la page où vit sa card (`family_queue_url`,
+    celle du lien d'une notification et d'un lot) ; `downloads`, ce que son ⬇ donne une fois réussi
+    (`export_formats.download_links`). None hors d'une famille déclarée, ou pour un élément qui n'est
+    pas à `user` (même borne que le statut)."""
     from django.utils.module_loading import import_string
     from wama.common.services import job_families
 
@@ -10479,6 +10492,11 @@ def job_progress(user, family: str, pk) -> dict | None:
         family, item.pk, status=getattr(item, 'status', ''), progress=row.get('progress'),
         label=str(row.get('name') or element_label(item) or f'{family} #{item.pk}'),
         preview_url=DetailRegistry.preview_url(family, item.pk)))
+    from wama.common.services.journal import family_queue_url
+    row['page_url'] = family_queue_url(family, type(item))
+    if row['ok']:
+        from wama.common.utils.export_formats import download_links
+        row['downloads'] = download_links(family, item, plain=True)
     if not row['terminal']:
         try:
             from wama.common.services.process_runs import launch_eta

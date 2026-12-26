@@ -432,8 +432,12 @@
           escapeHtml(opts.input.label || '') + '</label>' +
           '<input type="' + (opts.input.secret ? 'password' : 'text') +
           '" class="form-control form-control-sm bg-body text-body-emphasis border-secondary" id="' +
+          // Un mot de passe REDEMANDÉ se tape (décision du 2026-10-13, `tests_password_autofill`) :
+          // `new-password`, la seule valeur que le navigateur ne remplit pas. Rempli, il posait aussi
+          // l'identifiant dans le champ de texte d'avant lui dans la page — la recherche de la page
+          // Exploitation, qui filtrait alors toutes les tuiles (relevé par Fabien, 2026-12-26).
           inputId + '" data-confirm-input autocomplete="' +
-          (opts.input.secret ? 'current-password' : 'off') + '" placeholder="' +
+          (opts.input.secret ? 'new-password' : 'off') + '" placeholder="' +
           escapeHtml(opts.input.placeholder || '') + '" value="' + escapeHtml(opts.input.value || '') + '">' +
         '</div>') : '';
       function listed(details) {

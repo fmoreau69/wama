@@ -852,25 +852,17 @@ def change_launch(app_id: str, item_id, launch: str, change):
     tâche : la modification se fait alors sans lui, et le journal le dit. Sans lancement, rien."""
     if not launch:
         return None
-    import uuid
+    from wama.common.utils.cache_entry import one_writer
     key = _launch_key(app_id, item_id)
-    lock, token = f'{key}:lock', uuid.uuid4().hex
-    deadline = time.monotonic() + LAUNCH_LOCK_WAIT_S
-    held = cache.add(lock, token, LAUNCH_LOCK_S)
-    while not held and time.monotonic() < deadline:
-        time.sleep(0.01)
-        held = cache.add(lock, token, LAUNCH_LOCK_S)
-    if not held:
-        logger.warning('[%s] mémoire du lancement #%s modifiée sans verrou', app_id, item_id)
-    try:
+    # Le verrou commun d'une entrée relue puis réécrite ; sa clé reste `<clé>:lock` (celle que
+    # tiennent les workers en service).
+    with one_writer(key, lock=f'{key}:lock', wait_s=LAUNCH_LOCK_WAIT_S, hold_s=LAUNCH_LOCK_S,
+                    what=f'[{app_id}] mémoire du lancement #{item_id}'):
         entry = cache.get(key) or {}
         facts = dict(entry.get('facts') or {}) if entry.get('task') == launch else {}
         said = change(facts)
         cache.set(key, {'task': launch, 'facts': facts}, timeout=LAUNCH_TTL_S)
         return said
-    finally:
-        if held and cache.get(lock) == token:
-            cache.delete(lock)
 
 
 def _close_launch(app_id: str, item_id, launch: str = None) -> None:

@@ -243,6 +243,13 @@ print('COUNTERPROOF <nom>: failures =', failures,
   boucle ; et une passe par mutation doit afficher des rouges DIFFÉRENTS — *trois sorties
   identiques pour trois mutations accusent d'abord le harnais.*
 
+- **2026-12-26 — une garde qui lit son fichier par `open()` n'est PAS mutée** : `mutate_in_process.py`
+  mute `Path.read_text` (et l'import d'un `.py`, et un gabarit) — une garde de feuille de style lue
+  par `with open(…)` serait restée verte sans rien prouver. ✅ Lire par `Path(…).read_text` dans la
+  garde. Et le même jour : un correctif de DEUX lignes dont la garde n'exerçait qu'une — la mutation
+  de l'autre est restée verte (une card sans enveloppe dont le compte retombe à zéro) ; chaque ligne
+  d'un correctif se mute, et un vert se solde par un cas de plus dans la garde, pas par le retrait
+  de la mutation.
 - **2026-10-27 — muter le fichier que la garde LIT, pas son jumeau.** Une garde du noyau des
   surfaces lisait la SOURCE (`wama/common/static/…`) ; ma mutation visait la copie SERVIE
   (`staticfiles/…`) : vert, que j'aurais pu lire comme « garde aveugle ». ✅ Avant de muter, lire

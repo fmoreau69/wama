@@ -11,6 +11,7 @@ Surfaces de l'assistant ALIGNÉES sur le commun — historique serveur, garde de
 - les tests n'écrivent plus dans le vrai cache Redis.
 Aucun LLM n'est appelé : le moteur est remplacé par un double.
 """
+import contextlib
 import json
 import socket
 import time
@@ -250,6 +251,65 @@ class DiscussionsTest(TestCase):
                 assistant_engine.conversation_turn(self.user, 'autre chose', thread_key='')
             self.assertEqual([], engine.call_args.kwargs['opening'],
                              'a turn that only writes its answer was taken over : nothing to say')
+
+    def test_a_running_turn_is_ranged_with_its_thread_and_a_wave_is_taken_in_one_gesture(self):
+        """2026-12-26, three findings of the fresh review of 2026-12-25 on the mark of a turn.
+        (a) It was ranged by PLACE : a web thread taken up in a private message of a channel has two
+        keys there (its own, its number), a turn of one was not seen from the other. (b) Two turns
+        arrived together each read « no wave runs » before the other marked its own : read and
+        marked under the writer's lock. (c) A turn silent longer than its sign lost its mark as
+        soon as another turn rewrote the list ; its living process keeps it."""
+        from django.core.cache import cache
+
+        from wama.common.services import conversation_store as store
+        fil = store.thread(self.user, thread_key='onglet-a')
+        fil.title = 'Reprise ailleurs'
+        fil.save(update_fields=['title'])
+        number, other = store.ref_of(fil), store.thread(self.user, thread_key='onglet-b')
+        self.assertEqual(store._running_key(self.user, 'onglet-a', 'web'),
+                         store._running_key(self.user, number, 'discord'))
+        with store.turn_running(self.user, 'onglet-a', 'au web'):
+            self.assertEqual(['au web'],
+                             [m['message'] for m in store.running_turns(self.user, number, 'discord')])
+            self.assertEqual([], store.running_turns(self.user, 'onglet-b'), 'another thread')
+            self.assertEqual([], store.running_turns(self.user, store.ref_of(other), 'discord'))
+            # (b) the first turn takes the wave ; the second, opened from the channel, is told.
+            self.assertEqual([], store.claim_wave('Sous-agents : tirage des modèles.'))
+            self.assertTrue(store.running_turns(self.user, 'onglet-a')[0]['wave'])
+            with store.turn_running(self.user, number, 'en privé', surface='discord'):
+                held = store.claim_wave('une seconde vague')
+                self.assertEqual(['au web'], [m['message'] for m in held])
+                mine = store.running_turns(self.user, number, 'discord')[-1]
+                self.assertEqual((False, ''), (mine['wave'], mine['doing']), 'nothing written')
+                # … read AND marked under the one lock of the list.
+                order, lock, read, note = [], store._one_writer, store.other_turns, store.note_running
+
+                @contextlib.contextmanager
+                def one_writer(key):
+                    order.append('lock')
+                    with lock(key):
+                        yield
+                    order.append('unlock')
+
+                with mock.patch.object(store, '_one_writer', one_writer), \
+                        mock.patch.object(store, 'other_turns',
+                                          side_effect=lambda *a, **k: order.append('read') or []), \
+                        mock.patch.object(store, 'note_running',
+                                          side_effect=lambda *a, **k: order.append('mark') or note(*a, **k)):
+                    self.assertEqual([], store.claim_wave('la vague part'))
+                self.assertEqual(['lock', 'read', 'mark', 'unlock'], order)
+        self.assertEqual([], store.claim_wave('hors de tout tour'), 'never a reason to fail')
+        # (c) silent for longer than its sign, while another turn opens and ends in the discussion.
+        with store.turn_running(self.user, 'onglet-a', 'longue'):
+            turn = store.running_turns(self.user, 'onglet-a')[0]['turn']
+            cache.delete(store._doing_key(turn))
+            self.assertEqual([], store.running_turns(self.user, 'onglet-a'), 'no sign : not shown')
+            with store.turn_running(self.user, 'onglet-a', 'entre-temps'):
+                pass
+            store.note_running('Avis 2/3 reçu.')
+            self.assertEqual([('longue', 'Avis 2/3 reçu.')],
+                             [(m['message'], m['doing']) for m in store.running_turns(self.user, 'onglet-a')])
+        self.assertEqual([], store.running_turns(self.user, 'onglet-a'))
 
     def test_the_question_of_a_turn_killed_with_its_server_comes_back_to_the_discussion(self):
         """2026-12-26 (Fabien: « je dois copier/coller mes précédents messages en cas d'erreur ») : an
@@ -660,6 +720,24 @@ class DiscussionsTest(TestCase):
                         'the reports come before the answer they led to')
         for fmt, start in (('pdf', b'%PDF'), ('docx', b'PK'), ('txt', 'à exporter'.encode())):
             self.assertTrue(self.client.get(export, {'format': fmt}).content.startswith(start), fmt)
+        # 2026-12-26 : a discussion too long for a LAID-OUT format is not cut, and no request lasts
+        # a minute (measured : 54 s of PDF for ten times the longest real one) — said, with the
+        # formats that give it whole ; the assistant's document says the same and writes nothing.
+        from wama import tool_api
+        from wama.common.utils import document_export
+        from wama.filemanager.models import UserFile
+        with mock.patch.object(document_export, 'LAID_OUT_CHARS', 1000):
+            for fmt in document_export.LAID_OUT_FORMATS:
+                refused = self.client.get(export, {'format': fmt})
+                self.assertEqual(413, refused.status_code, fmt)
+                self.assertIn('md, txt', refused.content.decode())
+            self.assertIn('message 209', self.client.get(export, {'format': 'md'}).content.decode())
+            self.assertTrue(self.client.get(export, {'format': 'txt'}).content)
+            count = UserFile.objects.count()
+            told = tool_api.make_document(self.user, source='discussion', discussion_id=mine.pk,
+                                          format='pdf')
+            self.assertIn("n'est pas mis en page en pdf", told['error'])
+            self.assertEqual(count, UserFile.objects.count(), 'nothing is written')
         # The button of both pages : the common one, a link per format.
         for page in ('common:discussions_catalog', ('common:discussion_read', mine.pk)):
             url = reverse(page) if isinstance(page, str) else reverse(page[0], args=[page[1]])
@@ -738,6 +816,17 @@ class DiscussionsTest(TestCase):
             self.assertEqual({'error': tool_api._SHARED_PLACE}, tool_api.make_document(
                 self.user, source='discussion', discussion_id=mine.pk))
             self.assertTrue(tool_api.make_document(self.user, text='pour le salon')['done'])
+            # … nor READ into the answer (2026-12-26) : the same rule, the same sentence.
+            self.assertEqual({'error': tool_api._SHARED_PLACE},
+                             tool_api.read_discussion(self.user, mine.pk))
+            # Said BEFORE looking for it : a number that does not exist gets the same sentence.
+            self.assertEqual({'error': tool_api._SHARED_PLACE},
+                             tool_api.read_discussion(self.user, 999999999))
+        self.assertEqual(mine.pk, tool_api.read_discussion(self.user, mine.pk)['id'],
+                         'contre-épreuve : in private, it is read')
+        with conversation_store.speaking('discord', 'prive-1', False):
+            self.assertEqual(mine.pk, tool_api.read_discussion(self.user, mine.pk)['id'],
+                             'a private message of a channel is private')
         # Refusals : said, and nothing is written.
         count = UserFile.objects.count()
         other = get_user_model().objects.create_user('discussions_document_autre', password='x')
@@ -1093,9 +1182,12 @@ class ChoixDuModeleTest(TestCase):
         from wama.accounts.models import UserApiKey
         from wama.common.services.assistant_engine import resolve_turn_model
         from wama.model_manager.models import AIModel
-        AIModel.objects.create(model_key='anthropic:claude-x', name='Claude X', model_type='vlm',
+        # `llm` : the domain the assistant DECLARES (`assistant/params.py` — a conversing model
+        # that reads images is `llm` + `vision` since 2026-09-16 ; this fixture said `vlm`, which
+        # the door let through and no list of conversation models ever held).
+        AIModel.objects.create(model_key='anthropic:claude-x', name='Claude X', model_type='llm',
                                source='anthropic', execution='cloud',
-                               capabilities={'completion': True})
+                               capabilities={'completion': True, 'vision': True})
         self.user.profile.cloud_policy = 'cloud_allowed'
         self.user.profile.cloud_hosting_max = 'third_party'    # Anthropic = hébergeur tiers
         self.user.profile.save()

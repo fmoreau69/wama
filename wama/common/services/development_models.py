@@ -226,14 +226,25 @@ def dev_cloud_keys(user, available_only: bool = True) -> set:
     return keys | (drop_unavailable(user, opened) if available_only else opened)
 
 
-def launchable(cloud: set, user=None) -> list:
+#: La catégorie du catalogue où se rangent les modèles de CONVERSATION — celle que le schéma de
+#: l'assistant déclare pour son select (`assistant/params.py` : un modèle qui lit aussi des images
+#: est `llm` + `vision`). Gardé égal à cette déclaration (`gateway.tests`, porte et liste).
+CHAT_MODEL_TYPE = 'llm'
+
+
+def launchable(cloud: set, user=None, key: str = '') -> list:
     """Les modèles de conversation lançables (locaux installés, distants de `cloud`) — le lot
-    commun aux deux planchers. `user` : seuls les modèles qu'il voit (`ROADMAP §29` étape 3)."""
+    commun aux deux planchers. `user` : seuls les modèles qu'il voit (`ROADMAP §29` étape 3).
+    `key` : ce seul modèle (une liste d'un élément, ou vide) — la question « celui-ci est-il
+    lançable ? » se pose par la règle de la liste, jamais par une seconde
+    (`assistant_engine.check_chat_model`)."""
     from django.db.models import Q
     from wama.model_manager.models import AIModel, EXECUTION_LOCAL
 
     qs = AIModel.objects.catalogue_visible_to(user).filter(is_available=True, is_proposed=False,
-                                                           model_type='llm')
+                                                           model_type=CHAT_MODEL_TYPE)
+    if key:
+        qs = qs.filter(model_key=key)
     qs = qs.filter(Q(execution=EXECUTION_LOCAL, is_downloaded=True) | Q(model_key__in=list(cloud)))
     # `is_cloud` plutôt que la comparaison de champ : depuis le 2026-09-26 le sélecteur pose la
     # MÊME question (l'axe VRAM ne s'applique pas à un distant), et deux comparaisons de champ

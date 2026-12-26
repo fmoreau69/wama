@@ -448,6 +448,23 @@ class TypingWhileItThinksTest(SimpleTestCase):
         ctx.eval("answer(1);")
         self.assertEqual('[]', ctx.eval("JSON.stringify(followed)"))
 
+    def test_a_turn_owed_in_a_discussion_is_not_owed_in_another(self):
+        """2026-12-26 : a turn owed to the screen is owed where it was taken over. ANOTHER
+        discussion opened meanwhile says its own running turns when it is read ; kept, the first
+        message sent there ended by following a turn that does not run there. Contre-épreuve : the
+        SAME discussion read again (the end of a followed turn) still owes it."""
+        ctx = self._ctx()
+        ctx.eval("var followed = []; chat.followRunning = function (r, quiet) { followed.push([r, quiet]); };"
+                 "chat.paintThread = function () {}; chat.threadKey = 'a';")
+        ctx.eval("chat.owed = true; chat.takeThread({thread: 'a'});")
+        self.assertTrue(ctx.eval("chat.owed"), 'the same discussion read again')
+        ctx.eval("chat.takeThread({thread: 'b'});")
+        self.assertFalse(ctx.eval("chat.owed"), 'another discussion owes nothing')
+        ctx.eval("type('Ici, autre chose');")
+        ctx.eval("0")
+        ctx.eval("answer(0);")
+        self.assertEqual('[]', ctx.eval("JSON.stringify(followed)"), 'nothing to follow there')
+
 
 class ToolFileIsShownAsALinkTest(SimpleTestCase):
     """A tool that HANDS a file (`output_url` of its result — `make_document`) : the chat shows its
@@ -486,6 +503,18 @@ class ToolFileIsShownAsALinkTest(SimpleTestCase):
                      "{tool: 'x', result: {output_url: 'https://ailleurs.example/x.md'}}",
                      "{tool: 'search_docs', result: {results: []}}"):
             self.assertEqual('[]', ctx.eval(f"links([{step}], true)"), step)
+        # 2026-12-26 : the list is the SERVER's (`step.files`, `tool_trace.rendered_files` — the one
+        # statement the channels attach from) : a status whose output sits under `jobs[]` shows its
+        # link too. The step's own list wins over the old first-level reading, which only serves a
+        # step written before it ; an address of another site in it is still not linked.
+        status = ("{tool: 'get_imager_status', ok: true, result: {jobs: [{id: 4, "
+                  "output_urls: ['/media/users/1/imager/output/a.png']}]}, "
+                  "files: [{url: '/media/users/1/imager/output/a.png', name: 'a.png'}, "
+                  "{url: 'https://ailleurs.example/b.png', name: 'b.png'}]}")
+        self.assertEqual('[["/media/users/1/imager/output/a.png","📎 a.png"]]',
+                         ctx.eval(f"links([{status}], true)"))
+        both = ("{tool: 'x', ok: true, result: {output_url: '/media/old.md'}, files: []}")
+        self.assertEqual('[]', ctx.eval(f"links([{both}], true)"), 'the list of the server, when given')
 
 
 #: Un flux d'événements que le test écrit (`chunks`), lu par le vrai `sendStreaming`.

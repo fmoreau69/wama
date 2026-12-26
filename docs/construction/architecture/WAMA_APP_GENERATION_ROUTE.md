@@ -457,6 +457,18 @@ manifeste** (ce que le kind `app` capte + cible de projection).
   `openSequence`, le voisin chargé par `_loadAddress`, la règle de `_loadCard`) : un LOT lancé
   depuis l'assistant est une ligne à UN aperçu, dont la visionneuse passe d'une fille à l'autre
   comme entre les cards d'une file (`ROADMAP §19.2`, geste `common.preview_chat_batch`).
+  🔄 **La ligne MÈNE quelque part (2026-12-26, Fabien : *« à la fin du process, il n'y a jamais de
+  lien pour rediriger vers la card ou télécharger le fichier »*)** : son NOM est le lien vers la
+  page où vit sa card (`job_progress.page_url` — `journal.family_queue_url`, la page que donne déjà
+  le lien d'une notification ; WAMA n'a pas d'adresse d'UNE card) et, sous l'aperçu, dans la même
+  ligne, ce que le ⬇ de la card offre une fois la tâche réussie (`job_progress.downloads` —
+  `export_formats.download_links`, ses formats et ses sorties d'étapes ; `plain=True` rend le lien
+  du bouton pour une app qui ne déclare aucun format) puis « Ouvrir dans l'app ». Les liens ne sont
+  pas portés par l'aperçu commun lui-même : la card et le volet ont déjà leur ⬇ à côté de lui, il
+  les aurait doublés. Gardes : `tests_assistant_job_progress` (serveur et V8), verdict
+  `chat_job_links_fault` (`tests_preview_entry`) ; geste `common.preview_chat_job` étendu (en
+  cours : nom et page, aucun téléchargement ; terminée : téléchargement puis page, sous l'aperçu)
+  — écrit, pas encore joué sur une page servie.
   ✅ **La face SUIT de la card à la visionneuse et à tout l'écran (2026-12-09, Fabien sur la card
   #2337 : *« si je suis en comparer, ça me passe en sortie […] j'aimerais que l'onglet suive en
   card, modale et plein écran »*)**. L'adresse servie ne peut pas dire Comparer (`side=compare`
@@ -468,7 +480,11 @@ manifeste** (ce que le kind `app` capte + cible de projection).
   d'un élément. Trois défauts de mise en page vus au navigateur, aucun ne levant d'erreur : à tout
   l'écran une vidéo 720p gardait sa taille naturelle, débordait sur les onglets et sa bande
   passait sur la zone temporelle ; la ligne de Comparer s'arrêtait au bas de l'enveloppe de la
-  surcouche, 30 px avant celui de la référence ; la barre d'affichage de la surcouche, centrée,
+  surcouche, 30 px avant celui de la référence (et, relevé le 2026-12-26 : menée à un bord, la
+  ligne sortait son bouton de 13 px de la référence et faisait défiler l'aperçu de côté — la ligne
+  va toujours au bord, le bouton s'arrête à sa demi-largeur, `--wama-compare-at` borné par la
+  feuille ; `common.preview_layout` le mesure aux deux bords, 🔄 écrit, pas encore joué) ; la barre
+  d'affichage de la surcouche, centrée,
   laissait la poignée prendre le clic de son bouton du milieu (posée en bas à droite dans
   Comparer). Au passage, une modale CENTRÉE l'est dans l'écran (`app_modern.css` : ses 70 px de
   marge haute la sortaient de 14 px par le bas). Gardes : `common.preview_navigation` (la card
@@ -7766,7 +7782,11 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >   `launch_facts` et se modifie par `change_launch`, une modification à la fois par card
 >   (revérification du 2026-12-13 : la card, sa glu et l'ordonnanceur qui pré-tire écrivent la même
 >   entrée depuis plusieurs workers ; relire puis réécrire l'entrée entière laissait le second
->   écrivain effacer le fait du premier) ;
+>   écrivain effacer le fait du premier). *Le verrou est commun depuis le 2026-12-26
+>   (`common/utils/cache_entry.one_writer` : attente bornée, écriture sans lui dite au journal,
+>   retiré par celui qui le tient) — la même règle avait été réécrite pour les marques des tours
+>   d'une discussion (`conversation_store`), qui l'empruntent aussi ; la clé du verrou d'un
+>   lancement n'a pas changé* ;
 > - **`launch_key` tire tout select DÉCLARÉ** par son déclaré (`resolve_model_choice(field=…,
 >   item=…)` : domaine, affinages, curseur, compte de la card), plus seulement ceux de langage ;
 > - **l'ordonnanceur pré-tire** les cards ouvertes du lot avant de grouper (`batch_plan.step_model`,

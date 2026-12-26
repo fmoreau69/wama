@@ -93,13 +93,71 @@ def step_held(entry: dict) -> bool:
     return isinstance(result, dict) and bool(result.get('awaiting_user_approval'))
 
 
+#: Les clés d'un résultat d'outil qui désignent un FICHIER RENDU (contrat des triades `tool_api`).
+#: LA déclaration : la passerelle en tire les pièces jointes d'un canal (`gateway.core`), l'échange
+#: du web le lien sous l'étape (`wama-assistant-chat.js`, champ `files`). Elle vivait dans la
+#: passerelle seule, et le chat ne lisait que `output_url` au premier niveau (2026-12-26).
+OUTPUT_KEYS = ('output_urls', 'output_url', 'file_url', 'video_url', 'audio_url', 'image_url')
+#: Profondeur de descente dans un résultat. MESURÉE, pas choisie : les `get_<app>_status` rendent
+#: `{"jobs": [{…, "output_url": …}]}` — la clé de sortie est au 2ᵉ niveau (dict → liste → dict). 4
+#: laisse la marge d'un `detail` imbriqué (`get_item_detail`) sans ouvrir une descente illimitée
+#: dans une structure qu'un outil compose librement.
+OUTPUT_DEPTH = 4
+
+
+def output_urls(result) -> list:
+    """Les adresses que le résultat d'un outil désigne comme SES fichiers rendus (`OUTPUT_KEYS`), dans
+    l'ordre, sans doublon ; `[]` d'un résultat en échec (`result_error`).
+
+    ⚠ UN SEUL ÉLÉMENT PAR LISTE DE CONTENEURS. Un `get_<app>_status` rend les dix derniers jobs,
+    triés `-id` : descendre dans tous republierait à chaque question de statut des sorties déjà
+    récupérées. Le premier est le plus récent, celui dont on parle. Une liste trouvée SOUS une clé de
+    sortie (`output_urls` d'une génération à N images) garde tous ses éléments : les sorties d'un
+    même élément. Une adresse est une DONNÉE : qui l'ouvre vérifie où elle mène."""
+    found = []
+
+    def keep(value):
+        for url in value if isinstance(value, (list, tuple)) else (value,):
+            if isinstance(url, str) and url and url not in found:
+                found.append(url)
+
+    def walk(node, depth=0):
+        if depth > OUTPUT_DEPTH:
+            return
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key in OUTPUT_KEYS:
+                    keep(value)
+                else:
+                    walk(value, depth + 1)
+        elif isinstance(node, (list, tuple)) and node:
+            walk(node[0], depth + 1)
+
+    if not result_error(result):
+        walk(result)
+    return found
+
+
+def rendered_files(result) -> list:
+    """Les fichiers rendus d'un résultat, nommés : `[{'url', 'name'}]` — le nom que l'outil donne à
+    son fichier unique (`name`, à côté d'`output_url` : `make_document`), sinon celui de l'adresse."""
+    urls = output_urls(result)
+    named = result.get('name') if isinstance(result, dict) and len(urls) == 1 else ''
+    return [{'url': url, 'name': str(named or url.split('?')[0].rstrip('/').rsplit('/', 1)[-1])}
+            for url in urls]
+
+
 def step(tool: str, args, result, *, started: float | None = None, **extra) -> dict:
-    """Une étape d'outil telle que la trace la garde : `{tool, args, result, ok[, seconds]}` et ce
-    que l'écrivain y ajoute (`automatic`, `sub_agents`…). `started` : l'instant `time.monotonic()`
-    pris avant l'appel — sans lui, aucune durée n'est inventée."""
+    """Une étape d'outil telle que la trace la garde : `{tool, args, result, ok[, seconds][, files]}`
+    et ce que l'écrivain y ajoute (`automatic`, `sub_agents`…). `started` : l'instant
+    `time.monotonic()` pris avant l'appel — sans lui, aucune durée n'est inventée. `files` : les
+    fichiers que l'étape REND (`rendered_files`), absents d'une étape qui n'en rend pas."""
     out = {'tool': tool, 'args': args, 'result': result, 'ok': not result_error(result)}
     if started is not None:
         out['seconds'] = round(time.monotonic() - started, 3)
+    files = rendered_files(result)
+    if files:
+        out['files'] = files
     out.update(extra)
     return out
 

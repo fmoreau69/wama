@@ -210,7 +210,8 @@ class TurnEventsTest(TestCase):
         # `model` ouvre le tour depuis le 2026-10-04 : le moteur dit quel modèle il a retenu
         # (`conversation_turn` s'en sert pour annoncer l'attente, et ne le relaie pas).
         # `progress` précède l'étape depuis le 2026-12-25 : l'outil se dit AVANT de tourner.
-        self.assertEqual(['model', 'progress', 'step', 'delta', 'delta'], types)
+        # … et une seconde le suit depuis le 2026-12-26 : l'outil a rendu, le modèle lit son résultat.
+        self.assertEqual(['model', 'progress', 'step', 'progress', 'delta', 'delta'], types)
         self.assertEqual('ollama:m', events[0]['model_key'])
         self.assertEqual('Outil en cours : list_user_files.', events[1]['text'])
         self.assertEqual('list_user_files', events[2]['step']['tool'])

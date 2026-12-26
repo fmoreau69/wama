@@ -604,6 +604,36 @@ class SidesSwitchHasItsOwnPlaceTest(SimpleTestCase):
         self.assertIn('DÉBORDE', sides_layout_fault({'bars': [good], 'fills': True, 'spills': True}, 'vidéo'))
         self.assertIn('ligne de Comparer', sides_layout_fault(
             {'bars': [good], 'fills': True, 'spills': False, 'line_short': True}, 'comparer'))
+        # 2026-12-26 : led to an edge, the line pushed its button out of the reference and the
+        # host scrolled sideways for a few pixels. Measured at both edges by the gesture.
+        self.assertIn('sort son bouton', sides_layout_fault(
+            {'bars': [good], 'fills': True, 'knob_out': True}, 'comparer'))
+        self.assertEqual('', sides_layout_fault(
+            {'bars': [good], 'fills': True, 'line_short': False, 'knob_out': False}, 'comparer'))
+        from wama.common.services.ui_smoke_preview import JS_SIDES_LAYOUT
+        for read in ("'--wama-compare-knob'", "['0', '100']", 'scrollWidth > e.clientWidth'):
+            self.assertIn(read, JS_SIDES_LAYOUT)
+
+    def test_the_verdict_on_where_a_job_line_of_the_exchange_leads_names_what_is_wrong(self):
+        """2026-12-26 (Fabien : « à la fin du process, il n'y a jamais de lien pour rediriger vers la
+        card ou télécharger le fichier ») : the rule `common.chat_job_faces` applies to the line of
+        a job — its name and « Ouvrir dans l'app » lead to the page of its card ; once over, what
+        its ⬇ gives comes first, under the preview. Nothing to download before the end."""
+        from wama.common.services.ui_smoke_preview import chat_job_links_fault
+        page_link = {'text': "Ouvrir dans l'app", 'href': '/smoke/app/', 'file': False}
+        file_link = {'text': 'Résultat', 'href': '/smoke/item/1/download/', 'file': True}
+        running = {'name': '/smoke/app/', 'links': [page_link], 'shown': True, 'under': True}
+        done = dict(running, links=[file_link, page_link])
+        self.assertEqual(('', ''), (chat_job_links_fault(running, False), chat_job_links_fault(done, True)))
+        self.assertIn("n'est pas à l'écran", chat_job_links_fault(None, False))
+        self.assertIn('nom de la ligne', chat_job_links_fault(dict(running, name=''), False))
+        self.assertIn("d'ouvrir la page", chat_job_links_fault(dict(running, links=[]), False))
+        self.assertIn("d'ouvrir la page", chat_job_links_fault(dict(running, shown=False), False))
+        self.assertIn('avant la fin', chat_job_links_fault(done, False))
+        self.assertIn("n'offre pas le téléchargement", chat_job_links_fault(running, True))
+        self.assertIn('avant le lien de la page',
+                      chat_job_links_fault(dict(done, links=[page_link, file_link]), True))
+        self.assertIn("sous l'aperçu", chat_job_links_fault(dict(done, under=False), True))
 
     def test_the_verdict_on_the_display_options_of_an_overlay_names_what_is_wrong(self):
         """2026-11-28 : the rule `common.preview_during` applies to the overlay of the « during »

@@ -469,7 +469,11 @@
     // son entrée est prise du rendu serveur avec elles (`showBornCards`, `entryIn`).
     document.addEventListener('wama:poll-data', function (e) {
         const detail = e.detail || {}, data = detail.data || {}, batch = data.batch;
-        if (data.id == null || (!batch && !data.derived)) return;
+        // Sans lot ni COMPTE de cards dérivées, le suivi n'a rien à comparer. Un compte à ZÉRO en
+        // est un (2026-12-26) : sorti ici comme « rien », il laissait à une entrée sans lot la
+        // marque « une fois » d'un compte passé — ses cards retirées puis autant de relancées
+        // n'étaient plus posées (`settled`, plus bas, ne se disait jamais pour elle).
+        if (data.id == null || (!batch && data.derived == null)) return;
         if (detail.sentAt != null && detail.sentAt <= lastRemovalAt) return;
         const card = document.querySelector('.wama-card[data-id="' + data.id + '"]');
         const holder = holderOf(card);
@@ -477,8 +481,8 @@
         // Une entrée que le suivi ne dit dans AUCUN lot (une card rangée seule, ou posée nue puis
         // enveloppée ici) n'a que ses cards dérivées à comparer — elle n'attend pas qu'un rendu
         // de la page l'ait rangée dans un lot pour suivre ses cards nées.
-        // (Sans lot NI card dérivée, le suivi n'a rien à comparer : sorti plus haut.)
-        if (!bare && !holder) return;
+        // Une card sans enveloppe et sans card dérivée n'a rien à montrer : suivi et page concordent.
+        if (!bare && !holder) { if (data.derived === 0) settled(data.id); return; }
         // Les cards DÉRIVÉES de celle-ci, nées dans LEUR lot (`data.derived`, `progress_views`) : la
         // page les montre sous elle, dans `.wama-derived` — card seule ou fille d'un lot. Autant
         // que le serveur en compte, ou la page est à refaire — la même règle, la même fois unique.

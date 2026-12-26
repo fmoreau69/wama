@@ -434,6 +434,15 @@ MECHANISMS = (
               "Ce n'est PAS un cache (2026-12-25, une file repose les mêmes questions card par card)",
               'wama/common/utils/request_memo.py', 'docs/construction/ui/WAMA_VOLETS.md',
               annexes=('wama/common/tests/tests_request_memo.py',)),
+    Mechanism('cache_entry_writer', "Une écriture à la fois d'une entrée de cache",
+              "Une entrée de cache que plusieurs écrivains RELISENT puis RÉÉCRIVENT entière (la mémoire "
+              "d'un lancement, les marques des tours d'une discussion) : `one_writer(clé)` les range "
+              "— attente bornée (un verrou qui ne vient pas n'arrête jamais l'appelant : l'écriture "
+              "se fait sans lui et le journal le dit), verrou à durée, retiré par celui qui le tient "
+              "(jeton). Ce n'est PAS un « une seule fois » (`cache.add` d'un drapeau) : ici tous "
+              "écrivent, l'un après l'autre (2026-12-26, la règle existait en deux copies)",
+              'wama/common/utils/cache_entry.py',
+              'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md'),
     Mechanism('system_monitor', 'Moniteur système',
               "Mesure unifiée CPU/RAM/GPU/disque (WSL + hôte Windows) — barre de ressources, model manager",
               'wama/common/services/system_monitor.py', '',

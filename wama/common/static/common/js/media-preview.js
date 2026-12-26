@@ -1371,7 +1371,9 @@
             topMedia.style.width = base.clientWidth + 'px';
             topMedia.style.height = base.clientHeight + 'px';
             top.style.width = range.value + '%';
-            handle.style.left = range.value + '%';
+            // La position de la LIGNE, que la feuille borne pour la poignée (`--wama-compare-at`) : son
+            // bouton reste entier dans la référence, sans déborder au bord ni faire défiler l'hôte.
+            wrap.style.setProperty('--wama-compare-at', range.value + '%');
         }
         base.addEventListener(isVideo ? 'loadedmetadata' : 'load', sync);
         range.addEventListener('input', sync);

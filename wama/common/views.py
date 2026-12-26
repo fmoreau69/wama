@@ -3251,14 +3251,19 @@ def discussion_export_view(request, pk):
     """Une discussion ENTIÈRE en fichier (`?format=` : `user_discussions.export_formats`) — la
     sienne ou une qu'on lui partage, la règle de `discussion_read_view` ; 404 pour une discussion
     qu'on ne voit pas, sans confirmer qu'elle existe."""
-    from django.http import Http404
+    from django.http import Http404, HttpResponse
 
     from .services import user_discussions as ud
+    from .utils.document_export import DocumentTooLong
     from .utils.export_formats import attachment
     try:
         ext, data, stem = ud.export(request.user, pk, request.GET.get('format') or '')
     except ud.DiscussionRefused:
         raise Http404("Discussion introuvable.")
+    except DocumentTooLong as exc:
+        # Trop longue pour un format mis en page : dit en clair, avec les formats qui la rendent
+        # entière — jamais un fichier coupé, ni une requête qui dure une minute.
+        return HttpResponse(str(exc), status=413, content_type='text/plain; charset=utf-8')
     return attachment(data, ext, stem)
 
 

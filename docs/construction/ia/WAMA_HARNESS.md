@@ -2467,7 +2467,8 @@ déclarés, par leurs valeurs. Contre-épreuve : un format déclaré que la page
 geste seul rougit (12/13). Leçon gardée : une assertion de scénario écrite sans pouvoir être
 jouée (carte graphique prise) a été commitée fausse — « écrit, pas joué » vaut aussi pour elle.
 
-⚠ **Limites, dites** : (1) ce que le tour dit faire ne s'AFFICHE qu'aux surfaces qui écoutent le
+⚠ **Limites, dites** *(état du 2026-12-26 au matin — les points (1), (3), (5) et (6) sont soldés
+par le bloc « Trois décisions prises » qui suit ; (2) et (4) restent)* : (1) ce que le tour dit faire ne s'AFFICHE qu'aux surfaces qui écoutent le
 flux — le web ; la marque du tour, elle, est posée sur toute surface, donc un second message y
 sait qu'un tour court et une seconde vague n'y part plus, mais la passerelle (Discord) ne montre
 toujours que « écrit… » pendant un tour ; (2) les étapes des SOUS-AGENTS ne sont toujours pas à
@@ -2496,22 +2497,74 @@ sa marque « une fois » ; et le verrou d'écriture d'une entrée de cache exist
 même règle (`task_skeleton.change_launch`, `conversation_store._one_writer`) — une brique commune
 à extraire (`/brique`), pas faite ici : elle touche la mémoire de lancement de l'ordonnanceur.
 
+**Trois décisions prises par Fabien le 2026-12-26 (« Ok pour tes trois avis »), et les relevés
+(5) et (6) soldés un par un** — 🔄 les deux gestes navigateur de ce bloc sont écrits, pas encore
+joués sur une page servie :
+
+- **(d) Des avis d'un seul modèle : l'arbitre CHOISI conclut quand même.** Quand la vague n'a
+  rendu les avis que d'un modèle et que l'arbitre a été choisi par l'utilisateur (nommé dans la
+  demande, ou réglage `council_decider`) et qu'il est d'un AUTRE modèle, il conclut — seul : ni
+  relectures croisées (elles ne confronteraient qu'un modèle à lui-même), ni arbitre tiré à sa
+  place s'il échoue. La conclusion le dit (`_ONE_MODEL_ARBITER`, `_ONE_MODEL_DECIDED`), et l'export
+  d'une discussion le rappelle en tête de la conclusion (`user_discussions.wave_sections`). Sans
+  arbitre choisi, ou si l'arbitre est le modèle des avis : inchangé, la conclusion revient au tour.
+- **(e) Discord : un message d'étape, mis à jour sur place.** Pendant un tour, la passerelle
+  relit toutes les 2,5 s ce que le tour dit faire — la phrase de sa MARQUE
+  (`gateway.core.turn_progress`), celle que le web affiche, sans second écouteur — et tient UN
+  message : posté à la première phrase, édité quand elle change, retiré quand la réponse est
+  postée (`discord_bot._await_turn`, `_drop_step`). Seules les marques posées sur CE canal sont
+  lues ; une édition qui échoue se journalise et ne coûte jamais la réponse.
+- **(f) `read_discussion` refuse dans un lieu partagé**, avant de chercher la discussion : le
+  refus ne dit pas non plus si elle existe (la règle de `make_document` et des outils voisins).
+- **Arguments illisibles** : deux appels illisibles DE SUITE et le tour conclut par une réponse
+  (`UNREADABLE_CALLS_MAX`, `_UNREADABLE_STOP_PROMPT`), qui dit ce qui a été refusé ; un appel
+  lisible entre deux remet le compte à zéro.
+- **Deux tours au même instant** : « aucune autre vague » se lit et la sienne se marque en UN
+  geste, sous le verrou des marques (`conversation_store.claim_wave`, que le moteur emprunte).
+- **Un rôle de développement lancé détaché : reclassé, ce n'était pas un écart.** Ce n'est pas un
+  tour mais une TÂCHE (`dev_tools.start_job` : fiche, processus, code de sortie, journal), le tour
+  qui la lance porte sa marque, et sa fin est écrite au fil (`dev_tools.notify_finished_jobs`).
+- **Export d'une discussion** : mis en page (PDF, Word), un texte de plus de 2 000 000 caractères
+  est refusé, la raison dite (`document_export.LAID_OUT_CHARS` ; 413 pour la page, une erreur
+  lisible pour `make_document`) ; texte et Markdown se rendent toujours entiers. Mesuré sur la
+  base réelle : la plus longue discussion fait 598 454 caractères (PDF 6,9 s, Word 1,0 s) ; dix
+  fois plus : 54 s et 8,8 s, moins d'une demi-seconde en texte.
+- **La marque d'un tour est rangée au FIL** (`_running_key` par `conversation_store.identity`) :
+  un fil du web repris ailleurs par son numéro n'a plus deux clés. **Après un outil, le tour dit
+  « Je lis le résultat de … »** au lieu de rester annoncé sur l'outil déjà joué. **Un tour vivant
+  mais muet garde sa marque** quand un autre réécrit la liste (`_alive`, la preuve par le
+  processus) ; elle se montre de nouveau à sa phrase suivante.
+- **La porte d'un modèle est la liste** : `check_chat_model` admet ce que
+  `development_models.launchable` tient, dans la catégorie que le schéma de l'assistant déclare
+  (`CHAT_MODEL_TYPE`, confrontée à `catalog_domain('assistant')` par la garde). Mesuré avant : sur
+  605 lignes disponibles, 162 d'une AUTRE catégorie passaient la porte sans figurer dans la liste
+  (vision 73, voix 29, diffusion 17, musique 16, agrandissement 10, OCR 7, plongement 4, texte 3,
+  lèvres 2, image-texte 1) ; aucun modèle de conversation n'était hors liste, et aucun réglage
+  enregistré n'est refusé par la règle unique.
+- **Fichiers rendus : UNE déclaration** (`tool_trace.OUTPUT_KEYS` / `output_urls`) — l'étape porte
+  ses `files`, l'échange du web les lit, la passerelle y prend ses pièces jointes
+  (`gateway.core._OUTPUT_KEYS` retiré).
+- **Un tour dû est oublié au changement de discussion** (`takeThread`), **une entrée sans lot dont
+  le compte dérivé retombe à zéro lève sa marque « une fois »** (`queue-actions.js`), et **le
+  verrou d'écriture d'une entrée de cache est une brique** (`common/utils/cache_entry.one_writer`),
+  empruntée par la mémoire d'un lancement et par les marques — clés, attentes et durées inchangées.
+
+Gardes : `tests_delegation`, `tests_assistant_surfaces`, `tests_assistant_job_progress`,
+`tests_assistant_voice_js`, `tests_queue_delete_contract`, `tests_process_governance` et les tests
+de la passerelle — chacune éprouvée par une mutation de la ligne qu'elle garde.
+
 ⏳ **À trancher par Fabien** : (a) un message envoyé pendant qu'un tour court — aujourd'hui le
 second tour part, sait que le premier court et la page suit les deux ; l'alternative est « un seul
 tour à la fois par discussion » (le message attend, `ROADMAP §19.5`, point 3 des discussions à
 plusieurs) ; (b) la seconde vague refusée tant qu'une première court dans la même discussion —
 gardé tel quel ou borné par compte ; (c) faut-il un accord avant `make_document` (direct
-aujourd'hui) ; (d) **des avis d'un seul modèle** — deux lectures, la première retenue parce
-qu'elle ne rend aucun résultat faux : *les avis sont rendus, dits d'un seul modèle, et la
-conclusion revient au modèle du tour, qui le dit* ; ou *un arbitre d'un AUTRE modèle peut encore
-conclure* (deux modèles en jeu, mais des avis qui n'en confrontent qu'un — la décision du
-2026-12-07 dit que ce n'est pas un concile) ; (e) Discord pendant un tour : « écrit… » seul, ou
-un message d'étape édité au fil du tour ; (f) `read_discussion` dans un lieu partagé.
+aujourd'hui). *(d), (e) et (f) sont tranchés : bloc ci-dessus.*
 
 ## 10. Journal
 
 | date | ce qui a été fait |
 |---|---|
+| **2026-12-26** | **Trois décisions et les relevés soldés** (§9, « Trois décisions prises ») : l'arbitre choisi conclut quand un seul modèle a rendu les avis ; Discord tient un message d'étape mis à jour sur place ; `read_discussion` refuse dans un lieu partagé ; porte d'un modèle = liste (mesurée), marque d'un tour rangée au fil, vague prise en un geste, bornes des arguments illisibles et de l'export, fichiers rendus lus d'une déclaration, verrou d'une entrée de cache en brique commune ; la ligne d'une tâche dans l'échange mène à sa card et offre ses téléchargements (`ROUTE`, l'échange de l'assistant). |
 | **2026-12-25** | **Un concile vu de l'utilisateur** (§9, « Relevé du 2026-12-25 ») : sept défauts lus dans les étapes d'un fil réel et corrigés — le tour dit ce qu'il fait (événement `progress`, marque du tour), les tours d'une discussion se rangent et la seconde vague ne part pas, un couloir muet n'est interrogé qu'une fois, l'arbitre nommé est refusé avant la vague, l'invite longue de Claude Code part par l'entrée standard, les arguments illisibles se disent, et l'outil `make_document` rend un fichier (texte du modèle, rapports entiers d'une vague, dernière réponse, discussion). Revérifié à neuf le soir : dix écarts confirmés et corrigés (marque d'un tour mort, marque posée par le moteur sur toute surface, avis d'un seul modèle sans arbitre, lien du fichier dans le chat, discussion privée dans un salon partagé…). |
 | **2026-12-16** (soir) | **Chantier API regroupé ici** (§9, « Chantier API ») : principe, état mesuré (240 outils, 97 adresses sans outil, 15 de coulisse), décisions, reste par famille, reprise ; les points 5 à 8 du bloc « fil web n° 46 » de `WAMA_LLM` déplacés mot pour mot. Le même jour : le remontage des dossiers connectés passe par `dev_run_operation`, les adresses de coulisse sortent du compte, `api_remount_shares` et `api_search` retirées (R302, R306). |
 | **2026-12-16** | **S, revérifié à neuf** : l'élément que l'adresse désigne se lit sur la surface de détail de son DOMAINE, clé entière ou UUID (`navigation._element_at`, `app_modes.domain_surface`) — l'assistant ne propose `get_item_detail` que sur une surface que le registre de détail connaît ; les présentations n'ont plus qu'UNE déclaration (`reports.PRESENTATIONS` : gabarit et forme ; `views.PDF_PAGES` et les routes pdf en dérivent), une page publiée sans route sort du menu au lieu de faire tomber l'accueil (`f6f01d076`). |

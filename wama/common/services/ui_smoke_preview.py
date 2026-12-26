@@ -111,9 +111,31 @@ JS_SIDES_LAYOUT = """() => {
     const k = r(box);
     const out = e => !!e && (r(e).top < k.top - 1 || r(e).bottom > k.bottom + 1);
     const base = box.querySelector('.wama-compare-base'), handle = box.querySelector('.wama-compare-handle');
+    // La ligne menée aux DEUX BORDS (2026-12-26, relevé par Fabien : le bouton de la ligne y sortait
+    // de la référence et faisait défiler l'hôte de côté) : le bouton — sa largeur est celle que la
+    // feuille déclare, `--wama-compare-knob` — reste dans l'enveloppe du composant, et aucun
+    // conteneur de la visionneuse n'y gagne un défilement horizontal. Le curseur est rendu ensuite.
+    const wrap = box.querySelector('.wama-compare'), range = box.querySelector('.wama-compare-range');
+    let knob_out = false;
+    if (wrap && handle && range) {
+        const half = (parseFloat(getComputedStyle(wrap).getPropertyValue('--wama-compare-knob')) || 26) / 2;
+        const scrolls = () => { for (let e = wrap; e && e !== m.parentElement; e = e.parentElement) {
+            if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== 'visible') return true; }
+            return false; };
+        const before = range.value;
+        for (const at of ['0', '100']) {
+            range.value = at;
+            range.dispatchEvent(new Event('input', {bubbles: true}));
+            const h = r(handle), w = r(wrap), centre = (h.left + h.right) / 2;
+            if (centre - half < w.left - 1 || centre + half > w.right + 1 || scrolls()) knob_out = true;
+        }
+        range.value = before;
+        range.dispatchEvent(new Event('input', {bubbles: true}));
+    }
     return {
         spills: out(media) || out(strip),
         line_short: !!(base && handle) && Math.abs(r(handle).height - r(base).height) > 2,
+        knob_out: knob_out,
         navs: navs.length,
         nav_cross: navs.some(b => { const s = r(b);
             return !(s.right <= c.left + 0.5 || s.left >= c.right - 0.5 || s.bottom <= c.top || s.top >= c.bottom); }),
@@ -204,6 +226,9 @@ def sides_layout_fault(layout, where: str, must_fill: bool = False) -> str:
         return f"{where} : le média ou sa bande DÉBORDE de l'aperçu (sur les onglets ou la zone temporelle)"
     if layout.get('line_short'):
         return f"{where} : la ligne de Comparer ne couvre pas toute la hauteur de la référence"
+    if layout.get('knob_out'):
+        return (f"{where} : menée au bord, la ligne de Comparer sort son bouton de la référence "
+                "(ou fait défiler l'aperçu de côté)")
     if must_fill and not layout['fills']:
         return f"{where} : le média ne prend pas la hauteur disponible"
     strip = layout.get('strip')
@@ -2542,7 +2567,8 @@ JS_CHAT_JOB = """(item) => {
     const chat = root && root._wamaChat;
     if (!chat || !chat.appendJobs) return false;
     chat.appendJobs([{family: 'during_probe', id: 1, status: 'RUNNING', progress: 12,
-                      terminal: false, ok: false, label: 'élément témoin', preview_url: item}]);
+                      terminal: false, ok: false, label: 'élément témoin', preview_url: item,
+                      page_url: '/smoke/app/'}]);
     return true;
 }"""
 
@@ -2554,6 +2580,46 @@ JS_CHAT_JOB_FACES = """() => {
     return {src: img ? img.src : '', tabs: tabs};
 }"""
 
+#: Où MÈNE la ligne d'un job de l'échange (2026-12-26, Fabien : « à la fin du process, il n'y a
+#: jamais de lien pour rediriger vers la card ou télécharger le fichier ») : son nom, lien vers la
+#: page de sa card ; sous son aperçu, ce que son ⬇ offre puis cette page — `under` : la zone des liens
+#: est SOUS l'aperçu, dans la même ligne (tout groupé au même endroit).
+JS_CHAT_JOB_LINKS = """() => {
+    const row = document.querySelector('.wama-assistant-job');
+    if (!row) return null;
+    const path = a => a.getAttribute('href') || '';
+    const name = row.querySelector('.wama-assistant-job-name a');
+    const zone = row.querySelector('.wama-assistant-job-links');
+    const host = row.querySelector('.wama-assistant-job-preview');
+    const links = zone ? Array.from(zone.querySelectorAll('a')).map(
+        a => ({text: a.textContent.trim(), href: path(a), file: a.hasAttribute('download')})) : [];
+    return {name: name ? path(name) : '', links: links, shown: !!zone && !zone.hidden,
+            under: !!(zone && host) && zone.getBoundingClientRect().top >= host.getBoundingClientRect().bottom - 1};
+}"""
+
+
+def chat_job_links_fault(state, done: bool) -> str:
+    """'' si la ligne d'un job mène où elle doit, sinon ce qui cloche. En cours : son nom et « Ouvrir
+    dans l'app » mènent à la page de sa card, aucun téléchargement. Terminée : ce que son ⬇ offre
+    d'abord (un vrai téléchargement), puis la page — sous l'aperçu."""
+    if not state:
+        return "la ligne de job n'est pas à l'écran"
+    page_links = [link for link in state['links'] if not link['file']]
+    files = [link for link in state['links'] if link['file']]
+    if state['name'] != '/smoke/app/':
+        return f"le nom de la ligne ne mène pas à la page de sa card (vu « {state['name']} »)"
+    if [link['href'] for link in page_links] != ['/smoke/app/'] or not state['shown']:
+        return f"la ligne n'offre pas d'ouvrir la page de sa card (vu {state['links']})"
+    if not done:
+        return f"un téléchargement est offert avant la fin ({files})" if files else ''
+    if [link['href'] for link in files] != ['/smoke/item/1/download/']:
+        return f"terminée, la ligne n'offre pas le téléchargement de son résultat (vu {state['links']})"
+    if state['links'][0] is not files[0]:
+        return "le téléchargement ne vient pas avant le lien de la page"
+    if not state['under']:
+        return "les liens ne sont pas sous l'aperçu de la ligne"
+    return ''
+
 
 def check_chat_job_faces(neutralize: bool = False):
     """Les FACES d'un élément dans l'ÉCHANGE de l'assistant (2026-10-28, Fabien : « intégrer la
@@ -2561,8 +2627,10 @@ def check_chat_job_faces(neutralize: bool = False):
     comparaison/sortie »). Sur l'accueil, la brique du chat bâtit la ligne d'un job fictif EN COURS
     (`appendJobs`, la même que pour un vrai tour) ; son aperçu et son suivi sont servis par la page.
     La ligne doit montrer la face Pendant avec ses onglets, sans geste, puis la Sortie quand le
-    suivi dit l'élément terminé. `neutralize` : la brique du chat servie SANS le montage des faces
-    — la contre-épreuve, qui doit échouer. (ok, détail)."""
+    suivi dit l'élément terminé. Et elle MÈNE quelque part (2026-12-26) : son nom et « Ouvrir dans
+    l'app » à la page de sa card, puis, terminée, le téléchargement de son résultat sous l'aperçu
+    (`chat_job_links_fault`). `neutralize` : la brique du chat servie SANS le montage des faces
+    (`True`), ou sans ses liens (`'links'`) — les contre-épreuves, qui doivent échouer. (ok, détail)."""
     import json
     import shutil
 
@@ -2585,12 +2653,15 @@ def check_chat_job_faces(neutralize: bool = False):
         route.fulfill(content_type='application/json', body=json.dumps({'jobs': [{
             'family': 'during_probe', 'id': 1, 'status': 'SUCCESS' if done else 'RUNNING',
             'progress': 100 if done else 40, 'terminal': done, 'ok': done,
-            'label': 'élément témoin', 'preview_url': _DURING_ITEM}]}))
+            'label': 'élément témoin', 'preview_url': _DURING_ITEM, 'page_url': '/smoke/app/',
+            **({'downloads': [{'label': 'Résultat', 'url': '/smoke/item/1/download/'}]} if done else {})}]}))
 
     def chat_script(route):
         response = route.fetch()
         body = response.text()
-        if neutralize:
+        if neutralize == 'links':
+            body = body.replace('paintJobLinks(row, job);', '')
+        elif neutralize:
             body = body.replace('this.mountFaces(row, job);', '')
         route.fulfill(response=response, body=body)
 
@@ -2622,6 +2693,9 @@ def check_chat_job_faces(neutralize: bool = False):
                         seen.append(f"Pendant {now['tabs']}")
                         if 'input' not in now['tabs'] or 'during' not in now['tabs']:
                             faults.append(f"la face Pendant de l'échange n'a pas ses onglets ({now})")
+                        fault = chat_job_links_fault(page.evaluate(JS_CHAT_JOB_LINKS), done=False)
+                        if fault:
+                            faults.append(f"en cours : {fault}")
                     except Exception:
                         faults.append(f"la ligne de job ne montre pas sa face Pendant "
                                       f"(vu {page.evaluate(JS_CHAT_JOB_FACES)})")
@@ -2637,6 +2711,11 @@ def check_chat_job_faces(neutralize: bool = False):
                             seen.append(f"Sortie {now['tabs']}")
                             if 'output' not in now['tabs']:
                                 faults.append(f"la Sortie de l'échange n'a pas son onglet ({now})")
+                            fault = chat_job_links_fault(page.evaluate(JS_CHAT_JOB_LINKS), done=True)
+                            if fault:
+                                faults.append(f"terminée : {fault}")
+                            else:
+                                seen.append('téléchargement et page de la card sous l’aperçu')
                         except Exception:
                             faults.append(f"l'élément terminé, la ligne ne passe pas à sa Sortie "
                                           f"(vu {page.evaluate(JS_CHAT_JOB_FACES)})")

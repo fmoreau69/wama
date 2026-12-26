@@ -465,6 +465,135 @@ class FichiersProduitsTests(TestCase):
         ]}
         self.assertEqual(core._produced_files(outcome)[0], [])
 
+    def test_the_web_chat_and_the_channel_read_one_statement_of_the_rendered_files(self):
+        """2026-12-26 : the keys naming a rendered file lived in the gateway alone, and the web chat
+        read `output_url` at the first level only — a status asked in the browser showed no link
+        where the channel attached the file. ONE reading (`tool_trace.output_urls`) : the step
+        carries its `files`, the channel takes its attachments from the same addresses."""
+        from wama.common.services import tool_trace
+        self._creer_media('gateway_tests/sortie.png')
+        status = {'jobs': [{'id': 42, 'status': 'SUCCESS', 'video_url': None,
+                            'output_urls': ['/media/gateway_tests/sortie.png',
+                                            'https://exemple.org/ailleurs.png']},
+                           {'id': 41, 'status': 'SUCCESS', 'output_url': '/media/gateway_tests/vieux.png'}]}
+        step = tool_trace.step('get_imager_status', {}, status)
+        self.assertEqual([{'url': '/media/gateway_tests/sortie.png', 'name': 'sortie.png'},
+                          {'url': 'https://exemple.org/ailleurs.png', 'name': 'ailleurs.png'}],
+                         step['files'], 'the most recent job, every output of it, named')
+        self.assertEqual(['gateway_tests/sortie.png'], core._produced_files({'tool_steps': [step]})[0],
+                         'the channel attaches those of them that are files of WAMA')
+        # A tool that names its single file (`make_document`) : its name, not the address's.
+        made = tool_trace.step('make_document', {}, {'done': True, 'name': 'Rapport.md',
+                                                     'output_url': '/media/users/1/x/rapport-3.md'})
+        self.assertEqual([{'url': '/media/users/1/x/rapport-3.md', 'name': 'Rapport.md'}], made['files'])
+        # Contre-épreuves : nothing rendered, nothing said ; a failed result renders no file.
+        self.assertNotIn('files', tool_trace.step('search_web', {}, {'results': []}))
+        failed = {'error': 'refusé', 'output_url': '/media/gateway_tests/sortie.png'}
+        self.assertNotIn('files', tool_trace.step('x', {}, failed))
+        self.assertEqual([], core._produced_files({'tool_steps': [{'tool': 'x', 'result': failed}]})[0])
+        self.assertFalse(hasattr(core, '_OUTPUT_KEYS'), 'one statement : the common one')
+
+
+class TurnStepMessageTests(TestCase):
+    """What a turn is DOING, said on the channel in ONE message edited in place (Fabien, 2026-12-26 —
+    discussion n° 52 : up to 14 minutes without a sign). The sentence is the engine's, read from the
+    mark of the running turn — the one the reloaded web page reads ; nothing listens to the turn."""
+
+    def setUp(self):
+        self.user = User.objects.create(username='etapes')
+        confirm_link(self.user, request_link(CANAL, EXT_ID).code)
+
+    def _msg(self, private=False):
+        return core.IncomingMessage(channel=CANAL, external_id=EXT_ID, text='réunis le concile',
+                                    thread='salon-1', private=private)
+
+    def test_the_progress_of_a_turn_is_what_its_mark_says(self):
+        from wama.common.services import conversation_store as store
+        self.assertEqual('', core.turn_progress(self._msg()), 'no turn : nothing')
+        with store.turn_running(self.user, 'salon-1', 'réunis le concile', surface=CANAL,
+                                place=store.place_of(CANAL, 'salon-1')):
+            self.assertEqual('', core.turn_progress(self._msg()), 'a turn that said nothing yet')
+            store.note_running('Concile réuni : 3 avis demandés.')
+            self.assertEqual('Concile réuni : 3 avis demandés.', core.turn_progress(self._msg()))
+            # Contre-épreuves : another place of the same account, and someone unknown, read nothing.
+            other = core.IncomingMessage(channel=CANAL, external_id=EXT_ID, text='x', thread='salon-2')
+            self.assertEqual('', core.turn_progress(other))
+            unknown = core.IncomingMessage(channel=CANAL, external_id='999', text='x', thread='salon-1')
+            self.assertEqual('', core.turn_progress(unknown))
+        self.assertEqual('', core.turn_progress(self._msg()), 'the turn over : nothing')
+        # The mark follows the THREAD : a turn of the same discussion said on the web is not what
+        # this channel is doing — its step shows there.
+        both = [{'doing': 'Avis 1/3 reçu.', 'place': f'{CANAL}:salon-1'},
+                {'doing': 'Outil en cours : search_web.', 'place': 'web'}]
+        with patch.object(store, 'running_turns', return_value=both):
+            self.assertEqual('Avis 1/3 reçu.', core.turn_progress(self._msg()))
+        with patch.object(store, 'running_turns', return_value=both[1:]):
+            self.assertEqual('', core.turn_progress(self._msg()))
+
+    class _Step:
+        def __init__(self, text, fail=False):
+            self.texts, self.deleted, self.fail = [text], False, fail
+
+        async def edit(self, content=None):
+            if self.fail:
+                raise RuntimeError('discord indisponible')
+            self.texts.append(content)
+
+        async def delete(self):
+            self.deleted = True
+
+    def _follow(self, sentences, fail=False):
+        """Plays a turn that lasts as long as `sentences` are read, one per poll."""
+        import asyncio
+        import threading
+
+        from wama.gateway.adapters import discord_bot
+        over, read, sent = threading.Event(), [], []
+        steps = self._Step
+
+        class _Channel:
+            async def send(self, text):
+                sent.append(steps(text, fail))
+                return sent[-1]
+
+        class _Message:
+            channel = _Channel()
+
+        def turn(msg):
+            over.wait(10)
+            return core.Reply(text='fin')
+
+        def progress(msg):
+            read.append(1)
+            if len(read) > len(sentences):
+                over.set()
+                return sentences[-1] if sentences else ''
+            return sentences[len(read) - 1]
+
+        with patch.object(discord_bot, 'handle_message', side_effect=turn), \
+                patch.object(discord_bot, 'turn_progress', side_effect=progress):
+            reply, step = asyncio.run(discord_bot._await_turn(_Message(), self._msg(), poll_s=0.02))
+        asyncio.run(discord_bot._drop_step(step))
+        return reply, step, sent
+
+    def test_one_message_is_posted_then_edited_in_place_and_removed_with_the_answer(self):
+        reply, step, sent = self._follow(['', 'Concile réuni.', 'Concile réuni.', 'Avis 1/3 reçu.',
+                                          "L'arbitre conclut."])
+        self.assertEqual('fin', reply.text)
+        self.assertEqual(1, len(sent), 'ONE message, whatever the number of steps')
+        self.assertEqual(['-# ⏳ Concile réuni.', '-# ⏳ Avis 1/3 reçu.', "-# ⏳ L'arbitre conclut."],
+                         step.texts, 'posted at the first sentence, edited when it changes only')
+        self.assertTrue(step.deleted, 'the answer is there : its wait goes')
+
+    def test_a_turn_that_says_nothing_posts_nothing(self):
+        reply, step, sent = self._follow(['', ''])
+        self.assertEqual(('fin', None, []), (reply.text, step, sent))
+
+    def test_an_edit_that_fails_never_costs_the_answer(self):
+        reply, step, sent = self._follow(['Concile réuni.', 'Avis 1/3 reçu.'], fail=True)
+        self.assertEqual('fin', reply.text)
+        self.assertEqual(['-# ⏳ Concile réuni.'], step.texts)
+
 
 class SurfaceThatAttachesFilesIsDeclaredTests(TestCase):
     """Le moteur d'assistant ne dit à un canal « tes fichiers repartent joints » que si sa
@@ -1274,6 +1403,38 @@ class ModelGestureTests(TestCase):
         with patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
                    return_value=set()):
             reply = core.handle_message(self._msg('!modele albert:remote-chat'))
+        self.assertIn('⛔', reply.text)
+        self.assertEqual(before, self._current())
+
+    def test_the_door_admits_what_the_list_of_launchable_chat_models_holds(self):
+        """2026-12-26 : the door (`check_chat_model`) admitted more than the list the arbiters are
+        proposed from (`development_models.launchable`) — measured on the catalogue : 162 rows of
+        another category (vision, voice, diffusion, music, OCR…) passed for a chat model. One rule,
+        the list's ; the door only says WHY."""
+        from wama.common.services.assistant_engine import check_chat_model
+        from wama.common.services.development_models import CHAT_MODEL_TYPE, launchable
+        from wama.common.utils.auto_model import catalog_domain
+        from wama.model_manager.models import AIModel
+        # … and the list holds the category the select of the assistant DECLARES, nothing wider.
+        self.assertEqual({'model_type': CHAT_MODEL_TYPE}, catalog_domain('assistant'))
+        AIModel.objects.create(model_key='hf:a-painter', name='a-painter', model_type='diffusion',
+                               source='huggingface', is_available=True, is_downloaded=True)
+        AIModel.objects.create(model_key='ollama:offered', name='offered', model_type='llm',
+                               source='ollama', is_available=True, is_downloaded=True, is_proposed=True)
+        AIModel.objects.create(model_key='ollama:not-pulled', name='not-pulled', model_type='llm',
+                               source='ollama', is_available=True, is_downloaded=False)
+        opened = {'albert:remote-chat'}
+        with patch('wama.model_manager.services.cloud_models.allowed_cloud_keys', return_value=opened):
+            listed = {row.model_key for row in launchable(opened, self.user)}
+            self.assertEqual({'ollama:local-chat', 'albert:remote-chat'}, listed)
+            for row in AIModel.objects.filter(is_available=True):
+                error, _status = check_chat_model(self.user, row.model_key)
+                self.assertEqual(row.model_key in listed, error is None, (row.model_key, error))
+            self.assertIn("n'est pas un modèle de conversation", check_chat_model(self.user, 'hf:a-painter')[0])
+            self.assertIn('pas encore validé', check_chat_model(self.user, 'ollama:offered')[0])
+            self.assertIn("n'est pas installé", check_chat_model(self.user, 'ollama:not-pulled')[0])
+            before = self._current()
+            reply = core.handle_message(self._msg('!modele hf:a-painter'))
         self.assertIn('⛔', reply.text)
         self.assertEqual(before, self._current())
 

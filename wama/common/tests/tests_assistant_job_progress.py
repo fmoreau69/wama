@@ -91,6 +91,46 @@ class JobProgressTest(TestCase):
         self.assertEqual(reverse('common:unified_preview', args=['describer', self.card.pk]),
                          row['preview_url'])
 
+    def test_the_line_leads_to_its_card_and_once_done_offers_what_its_download_button_gives(self):
+        """2026-12-26 (Fabien : « à la fin du process, il n'y a jamais de lien pour rediriger vers
+        la card ou télécharger le fichier ») : the line says where its card lives — the page a
+        notification already leads to (`family_queue_url`) — and, once it succeeded, what the ⬇ of
+        the card gives (`export_formats.download_links`). Nothing to download before."""
+        from wama.common.services.journal import family_queue_url
+        from wama.common.utils.export_formats import download_links, entries_for_app
+        from wama.tool_api import job_progress
+        self._set('RUNNING', 40)
+        row = job_progress(self.user, 'describer', self.card.pk)
+        self.assertEqual(family_queue_url('describer', type(self.card)), row['page_url'])
+        self.assertTrue(row['page_url'])
+        self.assertNotIn('downloads', row, 'still running : no file yet')
+        self._set('SUCCESS', 100)
+        row = job_progress(self.user, 'describer', self.card.pk)
+        self.card.refresh_from_db()
+        self.assertEqual(download_links('describer', self.card, plain=True), row['downloads'])
+        self.assertEqual(len(entries_for_app('describer')), len(row['downloads']),
+                         'the formats the app declares, as on its card')
+        self.assertTrue(all(link['url'].startswith(reverse('describer:download', args=[self.card.pk]))
+                            for link in row['downloads']))
+        self._set('FAILURE', 40)
+        self.assertNotIn('downloads', job_progress(self.user, 'describer', self.card.pk))
+
+    def test_an_app_without_declared_format_offers_the_plain_link_of_its_button(self):
+        """The ⬇ of a card whose app declares no format is a plain link to its file : `plain` gives
+        it to who SHOWS the button ; without it (`get_item_result`), nothing changes."""
+        from wama.common.utils import export_formats
+        self._set('SUCCESS', 100)
+        self.card.refresh_from_db()
+        with mock.patch.object(export_formats, 'entries_for_app', return_value=[]):
+            self.assertEqual([{'label': 'Résultat',
+                               'url': reverse('describer:download', args=[self.card.pk])}],
+                             export_formats.download_links('describer', self.card, plain=True))
+            self.assertEqual([], export_formats.download_links('describer', self.card))
+        self._set('RUNNING', 10)
+        self.card.refresh_from_db()
+        with mock.patch.object(export_formats, 'entries_for_app', return_value=[]):
+            self.assertEqual([], export_formats.download_links('describer', self.card, plain=True))
+
     def test_every_followed_family_has_its_common_preview(self):
         """Les familles que l'échange suit (`TRIAD_SPECS`) sont des surfaces de l'aperçu commun :
         une famille hors registre rendrait une adresse vide, et sa ligne n'aurait aucune face."""
@@ -586,9 +626,65 @@ class ChatFollowsTheJobsTest(SimpleTestCase):
             var row = chat.jobRow({family: 'describer', id: 3, status: 'RUNNING', progress: 0,
                                    terminal: false, label: 'photo.png',
                                    preview_url: '/common/preview/describer/3/'});
-            return [mounted, row.children.length, row.dataset.jobStatus];
+            return [mounted, row.children.map(function (c) { return c.className; }),
+                    row.dataset.jobStatus, row._links.hidden];
         })()""")
-        self.assertEqual([['/common/preview/describer/3/'], 1, 'RUNNING'], out)
+        # The preview, then the place of its links UNDER it (hidden while it has none).
+        self.assertEqual([['/common/preview/describer/3/'],
+                          ['wcv3-preview wama-assistant-job-preview', 'small mt-1 wama-assistant-job-links'],
+                          'RUNNING', True], out)
+
+    def test_a_job_line_leads_to_its_card_and_offers_its_downloads_once_over(self):
+        """2026-12-26 : the NAME of the line is the link to the page of its card ; under the preview,
+        once the item is done, what its ⬇ gives (each format a score comes in) then the page — where
+        the line of a lot has its own. Painted again only when they change."""
+        ctx = self._ctx()
+        out = self._read(ctx, """(function () {
+            function node(tag) {
+              var n = el(); n.tag = tag; n.children = []; n.attrs = {}; n.html = '';
+              n.appendChild = function (c) { n.children.push(c); };
+              n.setAttribute = function (k, v) { n.attrs[k] = v; };
+              n.remove = function () {};
+              Object.defineProperty(n, 'innerHTML', {
+                get: function () { return n.html; },
+                set: function (v) { n.html = v; if (v === '') n.children = []; } });
+              return n; }
+            var name = node('span');
+            document.createElement = function (tag) {
+              var r = node(tag);
+              r.querySelector = function (s) { return s === '.wama-assistant-job-name' ? name : node(); };
+              return r; };
+            function shown(zone) { return zone.children.map(function (c) {
+              return [c.href, c.html.replace(/<[^>]*>/g, '').trim(), 'download' in c.attrs]; }); }
+            var job = {family: 'describer', id: 3, status: 'RUNNING', progress: 10, terminal: false,
+                       label: 'photo.png', page_url: '/describer/'};
+            var row = chat.jobRow(job), zone = row._links;
+            var running = [name.children.length, name.children[0].tag, name.children[0].href,
+                           name.children[0].textContent, name.children[0].target, shown(zone), zone.hidden];
+            job = {family: 'describer', id: 3, status: 'SUCCESS', progress: 100, terminal: true, ok: true,
+                   label: 'photo.png', page_url: '/describer/', downloads: [
+                     {label: 'Texte <brut>', url: '/describer/download/3/?format=txt'},
+                     {label: 'Partition', url: '/d/3/?output=score&format=pdf',
+                      formats: {pdf: '/d/3/?output=score&format=pdf', mid: '/d/3/?output=score&format=mid'}}]};
+            chat.paintJob(row, job);
+            var done = shown(zone), first = zone.children[0];
+            chat.paintJob(row, job);
+            var bare = chat.jobRow({family: 'describer', id: 4, status: 'RUNNING', progress: 0,
+                                    terminal: false, label: 'sans page'});
+            return {running: running, done: done, kept: zone.children[0] === first, hidden: zone.hidden,
+                    escaped: zone.children[0].html, bare: [name.textContent, bare._links.hidden]};
+        })()""")
+        self.assertEqual([1, 'a', '/describer/', 'photo.png', '_blank',
+                          [['/describer/', "Ouvrir dans l'app", False]], False], out['running'])
+        self.assertEqual([['/describer/download/3/?format=txt', 'Texte &lt;brut&gt;', True],
+                          ['/d/3/?output=score&format=pdf', 'Partition', True],
+                          ['/d/3/?output=score&format=pdf', 'pdf', True],
+                          ['/d/3/?output=score&format=mid', 'mid', True],
+                          ['/describer/', "Ouvrir dans l'app", False]], out['done'])
+        self.assertTrue(out['kept'], 'an unchanged line is not written again')
+        self.assertFalse(out['hidden'])
+        self.assertIn('Texte &lt;brut&gt;', out['escaped'], 'a label is text, never markup')
+        self.assertEqual(['sans page', True], out['bare'], 'contre-épreuve : no address, the name alone')
 
     def test_every_change_of_state_replays_the_default_face(self):
         """Waiting → running : the PENDING face is followed ; running → done : the output — also for

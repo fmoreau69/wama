@@ -90,6 +90,14 @@ compte retenu ne correspond pas aux numéros demandés — on ne peut pas en rat
 `stage_by_oldlines.py <fichier> <patch>`, jamais par `git apply` (piège du 2026-09-26 ci-dessous).
 ⭐ *Le mot-clé est une heuristique ; la lecture des hunks est la mesure. Quand les deux
 divergent, c'est la lecture qui décide.*
+⚠ **Des numéros de hunks LUS périment en minutes quand d'autres sessions écrivent et commitent**
+(vécu le 2026-12-26 : entre la lecture et le commit, une heure de tests ; trois sessions avaient
+réécrit ou commité quatre de mes fichiers, tous les numéros avaient glissé). ✅ Lire les hunks une
+fois, en tirer pour CHACUN un marqueur que ses lignes `+`/`-` portent, puis laisser le script du
+commit retrouver les numéros à l'instant du geste : `hunks_by_markers.py <fichier> <ajouts>/<suppressions>
+<marqueur> …` (à côté de ce skill) rend les numéros anciens des hunks marqués et ÉCHOUE si leur
+total n'est pas celui qu'on a écrit — c'est ce total, compté sur ses propres lignes, qui garde ;
+les numéros passent ensuite à `pick_hunks.py`, puis `stage_by_oldlines.py`.
 
 Le **message** dit que l'index a été construit hunk par hunk sur des fichiers co-édités : celui
 qui lira `git log` doit comprendre pourquoi ce commit n'a pas de pathspec.

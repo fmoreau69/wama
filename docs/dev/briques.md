@@ -515,6 +515,15 @@ Registre déclaratif de scénarios + runner sérialisé VRAM-aware (wired/ui/con
   - `functional_grid() -> dict` — La grille FONCTIONNELLE (2ᵉ grille de `WAMA_VERIFICATION §2`, décidée le 22/08 et
   - `register_examples() -> None`
 
+### Une écriture à la fois d'une entrée de cache
+
+Une entrée de cache que plusieurs écrivains RELISENT puis RÉÉCRIVENT entière (la mémoire d'un lancement, les marques des tours d'une discussion) : `one_writer(clé)` les range — attente bornée (un verrou qui ne vient pas n'arrête jamais l'appelant : l'écriture se fait sans lui et le journal le dit), verrou à durée, retiré par celui qui le tient (jeton). Ce n'est PAS un « une seule fois » (`cache.add` d'un drapeau) : ici tous écrivent, l'un après l'autre (2026-12-26, la règle existait en deux copies)
+
+- **Domicile** : `wama/common/utils/cache_entry.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
+- **Module** : UNE écriture à la fois d'une entrée de cache qu'on RELIT puis RÉÉCRIT entière.
+- **API publique** (1) :
+  - `one_writer(key: str, *, lock: str='', wait_s: float=WAIT_S, hold_s: float=HOLD_S, what: str='')` — Le temps du bloc, l'appelant est le seul à modifier l'entrée `key` — rend True s'il tient le
+
 ### Vocabulaire TTS partagé
 
 Le JEU DE CHOIX unique de la parole synthétique — moteurs, langues, presets de voix, cartes moteur↔langue — et sa résolution (voix pour une langue, langue d'une voix). Distinct du client de service : celui-ci TRANSPORTE, celui-là NOMME. Les deux apps TTS, `accounts` (langue de profil) et l'assistant y puisent les mêmes libellés

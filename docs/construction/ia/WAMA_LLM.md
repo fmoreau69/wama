@@ -2365,6 +2365,12 @@ La vision §15 place la **sélection du modèle** au cœur de la chaîne (`…RA
   par `wama/common/tests/tests_password_autofill.py` : tout champ mot de passe des gabarits, du JS
   et des widgets Django DOIT déclarer `new-password` ou `current-password`. Même remède que les
   identifiants d'un dossier distant (`ROADMAP` §rclone, `3af80d55`).
+  ⚠ **2026-12-26 — la garde était ROUGE depuis le 2026-11-11 sans être lue** (relevé de Fabien :
+  après une relance depuis la page Exploitation, la recherche se remplissait de l'identifiant du
+  compte et plus aucune tuile ne s'affichait). La confirmation commune (`WamaApp.ask`, champ
+  `secret`) demandait le mot de passe en `current-password` : le navigateur le remplissait, et
+  posait l'identifiant dans le champ de texte qui le précède dans la page — la recherche. Elle
+  déclare `new-password` ; le mot de passe se tape à chaque relance, comme décidé le 12/10.
 - **L'abonnement Claude Code sert quand on le NOMME, jamais au tirage — 2026-11-06** (décision de
   Fabien : *« il vaut mieux une demande explicite de l'utilisateur pour passer par Claude, ce qui
   existe déjà dans l'assistant avec ask_claude »*). Le choix des distants reste au PROFIL (niveau,

@@ -432,6 +432,11 @@ MARKS_TTL_S = 24 * 3600
 
 
 def _running_key(user, thread_key: str, surface: str) -> str:
+    """Où se rangent les tours qui courent dans une discussion : au FIL que la clé désigne
+    (`identity`), pas au lieu d'où l'on parle — comme l'accord en attente. Un fil du web repris en
+    message privé a deux clés (la sienne, son numéro `#43`) : rangé par lieu, le tour de l'un
+    n'était pas vu de l'autre, et le même concile pouvait y repartir (2026-12-26)."""
+    surface, thread_key = identity(user, surface, thread_key)
     return f'assistant_running:{user.pk}:{surface}:{thread_key}'
 
 
@@ -475,14 +480,29 @@ def _killed(mark) -> bool:
     return now is not None and now != born
 
 
+def _alive(mark) -> bool:
+    """PREUVE que le processus de ce tour vit encore : celui de la marque, sur cette machine
+    (`_killed`, lu dans l'autre sens). Une autre machine, une marque sans identité : pas de preuve."""
+    from wama.common.utils.process_control import process_identity
+    born = mark.get('process')
+    return bool(born and mark.get('host') == socket.gethostname()
+                and process_identity(mark.get('pid')) == born)
+
+
 def _kept(key: str, without: str = '') -> list:
     """Les marques à réécrire : celles des tours vivants, et celles des tours tués dont la question
-    reste à rendre au fil (`record_lost_turns`) — sauf celle du tour `without`."""
+    reste à rendre au fil (`record_lost_turns`) — sauf celle du tour `without`.
+
+    Vivant : son signe n'a pas expiré, OU son processus vit (`_alive`). Un tour muet plus longtemps
+    que son signe (un seul appel de modèle de plus d'un quart d'heure) perdait sa marque dès qu'un
+    autre tour de la discussion réécrivait la liste : à sa phrase suivante son signe revenait, pas
+    sa marque — plus rien ne disait qu'il courait (2026-12-26). La marque gardée ne se MONTRE
+    toujours que par son signe (`_stored`) : une marque que sa fin n'a pas su retirer reste muette."""
     from django.core.cache import cache
     marks = cache.get(key) or []
     marks = list(marks) if isinstance(marks, list) else [marks]
     return [mark for mark in marks if mark.get('turn') != without
-            and (_killed(mark) or cache.get(_doing_key(mark.get('turn'))))]
+            and (_killed(mark) or _alive(mark) or cache.get(_doing_key(mark.get('turn'))))]
 
 
 #: Ce que le fil garde d'un tour tué avec son serveur : la question ne disparaît plus (Fabien, 2026-12-25 :
@@ -528,28 +548,14 @@ def _marks(key: str) -> list:
     return [{**mark, **sign} for mark, sign in _stored(key)]
 
 
-@contextmanager
 def _one_writer(key: str):
     """UNE écriture à la fois de la liste des marques d'une discussion : un tour qui s'ouvre pendant
     qu'un autre se ferme relisait la liste d'avant, et l'un effaçait la marque de l'autre. La règle
-    de `task_skeleton.change_launch` (une modification à la fois d'une entrée de cache) : attente
-    bornée — une seconde, un tour ne se bloque jamais pour sa marque —, le verrou ne se retire que
-    par CELUI qui le tient (un jeton : expiré puis repris par un autre, il n'est pas le nôtre), et
-    une écriture faite sans lui se dit au journal."""
-    from django.core.cache import cache
-    lock, token, held = f'{key}:writer', uuid.uuid4().hex, False
-    for _ in range(40):
-        held = bool(cache.add(lock, token, 5))
-        if held:
-            break
-        time.sleep(0.025)
-    if not held:
-        logger.warning("[conversation] marques d'une discussion écrites sans verrou")
-    try:
-        yield
-    finally:
-        if held and cache.get(lock) == token:
-            cache.delete(lock)
+    commune d'une entrée de cache relue puis réécrite (`cache_entry.one_writer` : attente bornée —
+    une seconde, un tour ne se bloque jamais pour sa marque —, verrou retiré par celui qui le tient,
+    écriture sans lui dite au journal)."""
+    from wama.common.utils.cache_entry import one_writer
+    return one_writer(key, what="marques d'une discussion")
 
 
 def running_message(user, thread_key: str = '', surface: str = 'web') -> str | None:
@@ -650,6 +656,27 @@ def other_turns(slot=None) -> list:
         key, turn = slot
         return [mark for mark in _marks(key) if mark.get('turn') != turn]
     except Exception:
+        return []
+
+
+def claim_wave(doing: str, slot=None) -> list:
+    """Le tour en cours PREND la vague de sa discussion : rend les vagues que d'AUTRES tours y
+    tiennent — vide, la sienne est marquée (`wave`, et `doing` dit) ; sinon rien n'est écrit, et
+    l'appelant refuse la sienne. Lire puis marquer se fait sous le verrou de la liste
+    (`_one_writer`) : deux tours arrivés au même instant lisaient chacun « aucune vague en cours »
+    avant que l'autre pose la sienne (2026-12-26). Hors d'un tour marqué, ou cache en panne : vide —
+    la vague part, jamais une raison d'échouer."""
+    slot = slot or _running.get()
+    if not slot:
+        return []
+    try:
+        with _one_writer(slot[0]):
+            waves = [mark for mark in other_turns(slot) if mark.get('wave')]
+            if not waves:
+                note_running(doing, wave=True, slot=slot)
+        return waves
+    except Exception:
+        logger.warning("[conversation] vague non rangée", exc_info=True)
         return []
 
 

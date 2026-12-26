@@ -970,6 +970,24 @@ class TheLaunchRemembersAcrossDeliveriesTest(_Base):
         second.join(3)
         self.assertEqual([{'first': 1}], seen)
         self.assertEqual({'first': 1, 'second': 2}, launch_facts(self.app, item.pk, 'L1'))
+        # The lock is the common one of a cache entry read then written whole (`cache_entry.one_writer`,
+        # 2026-12-26 — the same rule was written twice, here and for the marks of a discussion). Its
+        # key stays the one the workers in service hold ; a lock that never comes (an orphan) does not
+        # stop the task — the change is made without it, and the log says so ; it is not ours to remove.
+        from wama.common.utils import cache_entry, task_skeleton
+        lock = f'{_launch_key(self.app, item.pk)}:lock'
+        cache.set(lock, 'orphan', 30)
+        with mock.patch.object(task_skeleton, 'LAUNCH_LOCK_WAIT_S', 0.05), \
+                self.assertLogs(cache_entry.logger, level='WARNING') as logs:
+            change_launch(self.app, item.pk, 'L1', lambda facts: facts.update(third=3))
+        self.assertIn(f'#{item.pk}', logs.output[0])
+        self.assertEqual({'first': 1, 'second': 2, 'third': 3}, launch_facts(self.app, item.pk, 'L1'))
+        self.assertEqual('orphan', cache.get(lock))
+        cache.delete(lock)
+        with cache_entry.one_writer('probe:entry') as held:
+            self.assertTrue(held)
+            self.assertTrue(cache.get('probe:entry:writer'), 'its default key')
+        self.assertIsNone(cache.get('probe:entry:writer'), 'removed by its holder')
         cache.delete(_launch_key(self.app, item.pk))
 
     def test_what_a_process_decided_is_found_by_the_next_one_and_forgotten_at_the_end(self):

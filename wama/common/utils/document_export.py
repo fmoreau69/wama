@@ -173,6 +173,19 @@ def _bullet_list(pdf, items):
 #: l'assistant rend (`user_discussions`) —, clés du vocabulaire commun (`export_formats.VOCABULARY`).
 TEXT_DOCUMENT_FORMATS = ('md', 'txt', 'pdf', 'docx')
 
+#: Les formats MIS EN PAGE, dont le rendu coûte : au-delà de `LAID_OUT_CHARS` caractères, ils ne
+#: sont plus rendus dans une requête (`DocumentTooLong`) — le texte n'est jamais coupé, les formats
+#: de texte le rendent entier. Mesuré le 2026-12-26 sur les discussions réelles : la plus longue
+#: (600 000 caractères) coûte 7 s en PDF et 1 s en Word, dix fois plus 54 s et 9 s, Markdown et
+#: texte restant sous la demi-seconde. La borne laisse une vingtaine de secondes au PDF.
+LAID_OUT_FORMATS = ('pdf', 'docx')
+LAID_OUT_CHARS = 2_000_000
+
+
+class DocumentTooLong(ValueError):
+    """Un texte trop long pour un format mis en page : le message dit sa taille, la borne et les
+    formats qui le rendent entier."""
+
 #: Ce qu'un fichier XML refuse (python-docx lève sur un caractère de contrôle).
 _XML_UNSAFE = re.compile('[\x00-\x08\x0b\x0c\x0e-\x1f]')
 #: Un intertitre tient sur UNE ligne du PDF (une cellule ne passe pas à la ligne).
@@ -197,6 +210,14 @@ def render_text_document(title: str, sections, fmt: str = 'md', meta=()) -> byte
     sections = [(_XML_UNSAFE.sub('', str(h or '').strip()), _XML_UNSAFE.sub('', str(t or '').strip()))
                 for h, t in sections or ()]
     sections = [(h, t) for h, t in sections if h or t]
+    if fmt in LAID_OUT_FORMATS:
+        chars = sum(len(t) for _h, t in sections)
+        if chars > LAID_OUT_CHARS:
+            whole = ', '.join(f for f in TEXT_DOCUMENT_FORMATS if f not in LAID_OUT_FORMATS)
+            size, bound = (f'{n:,}'.replace(',', '\u202f') for n in (chars, LAID_OUT_CHARS))
+            raise DocumentTooLong(
+                f"Ce texte fait {size} caractères : au-delà de {bound}, il n'est pas mis en page "
+                f"en {fmt}. Il se rend entier dans un format de texte ({whole}).")
     if fmt == 'md':
         lines = [f'# {title}', '']
         lines += [f'- **{k}** : {v}' for k, v in meta] + ([''] if meta else [])

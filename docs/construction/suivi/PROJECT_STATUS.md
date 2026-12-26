@@ -35708,3 +35708,30 @@ sont dans la file de ce compte.
 
 **Reste, dans l'ordre de Fabien** : 🔚 (1) la refonte de la card et du lot universels, puis l'étape 4 des classeurs
 (« Tout lancer ») ; (2) la page du Data Analyzer, en page de file, sans aperçu.
+
+## §SUITE — 2026-12-26 (matin), « TROIS DÉCISIONS DE L'ASSISTANT, RELEVÉS SOLDÉS, LIGNE DE TÂCHE QUI MÈNE À SA CARD » — commité, pas en service — 🔚 relancer (web, workers, passerelle Discord), puis jouer `common.preview_layout` et `common.preview_chat_job`
+
+Demande de Fabien (« Ok pour tes trois avis, implémente-les […] corriger et aligner ce que tu
+signales »). Domicile du détail : `WAMA_HARNESS §9`, bloc « Trois décisions prises ».
+- **Décidé et fait** : l'arbitre CHOISI conclut seul quand un seul modèle a rendu les avis ;
+  Discord tient UN message d'étape mis à jour sur place ; `read_discussion` refuse dans un lieu
+  partagé.
+- **Relevés soldés** : porte d'un modèle = liste (mesurée : 162 lignes d'une autre catégorie
+  passaient) ; marque d'un tour rangée au fil ; vague prise en un geste ; « Je lis le résultat
+  de … » après un outil ; tour vivant muet qui garde sa marque ; deux appels illisibles de suite
+  concluent le tour ; export mis en page borné à 2 000 000 caractères ; fichiers rendus lus d'une
+  déclaration ; verrou d'une entrée de cache en brique (`common/utils/cache_entry.py`). Le rôle de
+  développement détaché est reclassé : une tâche suivie, pas un écart.
+- **Relevés de Fabien** : la ligne d'une tâche dans l'échange mène à sa card et offre ses
+  téléchargements sous l'aperçu ; la poignée de Comparer ne sort plus de la référence au bord ; la
+  confirmation commune ne laisse plus le navigateur remplir la recherche de la page Exploitation
+  (la garde `tests_password_autofill` était rouge depuis le 2026-11-11).
+- **Prouvé** : passe ciblée verte hors rouges d'autrui (nommés au message de fin) ; 37 mutations,
+  une par ligne gardée, toutes rouges — dont une garde trouvée AVEUGLE et étendue (le compte dérivé
+  à zéro d'une card nue).
+- 🔄 **Écrit, pas joué** : les deux gestes navigateur (poignée menée aux deux bords ; liens de la
+  ligne de tâche, contre-épreuve `neutralize='links'`).
+- **Restes** : décisions (a), (b), (c) de `WAMA_HARNESS §9` ; la doc dérivée des briques n'a reçu
+  que la section de la brique neuve (elle était déjà en retard sur HEAD) ; jumelle `composer_01` à
+  régénérer (chantier de l'agencement) ; un dépassement d'un nom au budget de langue des tests,
+  hors de ces fichiers.

@@ -41,7 +41,7 @@ from pathlib import Path
 from django.conf import settings
 
 from ..core import (FOLLOW_UP_INTERVAL_S, Attachment, IncomingMessage, collect_job_follow_ups,
-                    handle_message, told_follow_ups)
+                    handle_message, told_follow_ups, turn_progress)
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +53,54 @@ LIMITE_DISCORD = 2000
 #: Plafond de taille d'une pièce jointe ENTRANTE, en Mo. Une passerelle ne doit pas
 #: permettre de remplir le disque du serveur depuis une messagerie.
 MAX_ENTREE_MO = 25
+
+#: Cadence de relecture de ce que fait un tour en cours (s) — donc l'écart le plus court entre deux
+#: retouches du message d'étape : Discord borne les éditions d'un salon (cinq en cinq secondes).
+STEP_POLL_S = 2.5
+
+
+def _step_line(doing: str) -> str:
+    """Le message d'étape d'un tour : la phrase du moteur, en petit (la graphie du pied de réponse)."""
+    return f"-# ⏳ {doing}"[:LIMITE_DISCORD]
+
+
+async def _await_turn(message, entrant, poll_s: float = STEP_POLL_S):
+    """Le tour d'assistant de ce message, SUIVI : `(réponse, message d'étape ou None)`.
+
+    ⚠ DANS UN THREAD : le tour est bloquant (dizaines de secondes, des minutes pour un concile) et
+    touche l'ORM. L'appeler dans la boucle d'événements figerait le bot pour TOUS les utilisateurs
+    pendant qu'une seule personne attend son résultat.
+
+    Pendant qu'il court, ce qu'il FAIT se lit (`core.turn_progress`) et se dit dans UN message,
+    posté à sa première phrase puis RETOUCHÉ sur place — jamais un message par étape (décision de
+    Fabien, 2026-12-26). Un tour qui ne dit rien (une réponse simple) ne poste rien : l'indicateur
+    de frappe suffit. Une retouche qui échoue ne coûte que cette retouche, jamais la réponse."""
+    turn = asyncio.ensure_future(asyncio.to_thread(handle_message, entrant))
+    step, shown = None, ''
+    while True:
+        done, _ = await asyncio.wait({turn}, timeout=poll_s)
+        if done:
+            return turn.result(), step
+        try:
+            doing = await asyncio.to_thread(turn_progress, entrant)
+            if doing and doing != shown:
+                if step is None:
+                    step = await message.channel.send(_step_line(doing))
+                else:
+                    await step.edit(content=_step_line(doing))
+                shown = doing
+        except Exception:
+            logger.debug("[gateway/discord] message d'étape non mis à jour", exc_info=True)
+
+
+async def _drop_step(step) -> None:
+    """La réponse est là : le message d'étape s'efface — le salon garde la réponse, pas son attente."""
+    if step is None:
+        return
+    try:
+        await step.delete()
+    except Exception:
+        logger.debug("[gateway/discord] message d'étape non retiré", exc_info=True)
 
 
 def _chunk_text(text: str, limite: int = LIMITE_DISCORD):
@@ -178,10 +226,8 @@ def build_client():
         )
 
         async with message.channel.typing():
-            # ⚠ DANS UN THREAD : le tour d'assistant est bloquant (dizaines de secondes) et
-            # touche l'ORM. L'appeler dans la boucle d'événements figerait le bot pour TOUS
-            # les utilisateurs pendant qu'une seule personne attend son résultat.
-            reponse = await asyncio.to_thread(handle_message, entrant)
+            # Le tour, dans un thread, et ce qu'il fait dit dans UN message retouché (`_await_turn`).
+            reponse, step = await _await_turn(message, entrant)
 
         try:
             await _reply_to_message(message, reponse)
@@ -190,6 +236,8 @@ def build_client():
             # fil) : la relève les publiera au retour du canal, après lecture de l'historique.
             _mark_undelivered(health, None)
             raise
+        finally:
+            await _drop_step(step)
 
     return client
 

@@ -317,6 +317,12 @@ def check_chat_model(user, model_key: str) -> tuple:
     Domicile unique de la validation (catalogue, puis clés d'API de l'utilisateur pour un modèle
     distant) : la vue des réglages, l'API et la commande `!modele` de la passerelle la partagent —
     refuser ici évite d'enregistrer un choix que chaque tour refuserait ensuite. « auto » passe.
+
+    La règle est celle de la LISTE des modèles de conversation lançables
+    (`development_models.launchable`, que lisent aussi les arbitres proposés — `_named_like`) : la
+    porte en admettait davantage (mesuré le 2026-12-26 sur le catalogue : 162 lignes d'une AUTRE
+    catégorie — vision, voix, diffusion, musique, OCR… — passaient pour un modèle de conversation,
+    aucun modèle de conversation n'était hors de la liste). Ici, seulement la RAISON d'un refus.
     """
     from wama.common.utils.auto_model import is_auto
     model_key = (model_key or '').strip()
@@ -327,7 +333,8 @@ def check_chat_model(user, model_key: str) -> tuple:
     row = AIModel.objects.filter(model_key=model_key, is_available=True).first()
     if row is None:
         return f"Modèle inconnu du catalogue : {model_key}", 400
-    if row.execution == 'cloud' and model_key not in allowed_cloud_keys(user, automatic=False):
+    opened = allowed_cloud_keys(user, automatic=False) if row.execution == 'cloud' else set()
+    if row.execution == 'cloud' and model_key not in opened:
         # La raison PRÉCISE quand le profil en donne une (`cloud_models.cloud_refusal` : « 100 %
         # local », ou le plafond d'hébergement que la source dépasse) — le message commun faisait
         # conclure à une clé manquante devant un compte dont la clé était bonne (2026-12-25).
@@ -339,7 +346,26 @@ def check_chat_model(user, model_key: str) -> tuple:
             precise = ''
         return (precise or "Ce modèle distant n'est pas ouvert par vos clés d'API, ou votre profil "
                            "est en « 100 % local »."), 403
+    from wama.common.services.development_models import launchable
+    if not launchable(opened, user, key=model_key):
+        return _not_launchable_reason(row), 400
     return None, 0
+
+
+def _not_launchable_reason(row) -> str:
+    """Pourquoi une ligne du catalogue n'est pas un modèle de conversation LANÇABLE — les champs que
+    lit `development_models.launchable`, dans l'ordre où ils se disent à une personne. Une ligne
+    que le compte ne voit pas se dit comme une ligne inconnue : le refus ne la révèle pas."""
+    from wama.common.services.development_models import CHAT_MODEL_TYPE
+    if row.model_type != CHAT_MODEL_TYPE:
+        return (f"{row.model_key} n'est pas un modèle de conversation (son type : "
+                f"« {row.model_type} »).")
+    if row.is_proposed:
+        return f"{row.model_key} est proposé au catalogue, pas encore validé."
+    if row.execution != 'cloud' and not row.is_downloaded:
+        return (f"{row.model_key} n'est pas installé : installez-le depuis le gestionnaire de "
+                "modèles, puis choisissez-le.")
+    return f"Modèle inconnu du catalogue : {row.model_key}"
 
 
 def set_chat_model(user, model_key: str) -> dict:
@@ -1940,17 +1966,20 @@ _COUNCIL_NEEDS_MODELS = ("Concile non réuni : il demande au moins deux modèles
 #: son remplaçant en échec. Le modèle du TOUR conclut alors lui-même : il le DIT (vécu le
 #: 2026-12-08, session e7 — l'arbitre en échec était invisible dans l'assistant, sa conclusion
 #: passait pour celle du concile).
-_NO_ARBITER = ("Aucun arbitre disponible hors des modèles qui ont donné un avis. Dis à "
-               "l'utilisateur que le concile n'a pas d'arbitre : la conclusion que tu tires des "
-               "rapports est la TIENNE (le modèle du tour), pas celle du concile.")
+#: Deux lecteurs, deux phrases (2026-12-26) : `decision.error` est lue par le LECTEUR (la page et le
+#: document exporté la montrent telle quelle, `user_discussions.wave_sections`) — le fait seul ;
+#: `decision.next_step` est la consigne au MODÈLE du tour, la convention des résultats d'outils.
+#: Avant, la consigne (« Dis à l'utilisateur… ») s'imprimait dans le document.
+_NO_ARBITER = "aucun arbitre disponible hors des modèles qui ont donné un avis"
+_CONCLUDE_YOURSELF = ("Dis à l'utilisateur que le concile n'a pas rendu de conclusion, et pourquoi "
+                      "(`error`) : celle que tu tires des rapports est la TIENNE (le modèle du tour), "
+                      "pas celle du concile.")
 #: L'arbitre NOMMÉ dans la demande (`decider` de la délégation, 2026-12-19 — `WAMA_QUALITE §10.13`
 #: M9) que la porte commune refuse (`check_chat_model`) : le concile se tient avec l'arbitre tiré, et
 #: le refus se DIT (le 19/12, « Qwen4 arbitre » avait été ignoré sans un mot).
 _DECIDER_REFUSED = ("L'arbitre demandé ({key}) n'est pas retenu : {reason} L'arbitre a été tiré à "
                     "sa place. Dis-le à l'utilisateur.")
-_ARBITER_FAILED = ("Arbitre en échec ({models}) : {error}. Dis à l'utilisateur que l'arbitre du "
-                   "concile a échoué : la conclusion que tu tires des rapports est la TIENNE (le "
-                   "modèle du tour), pas celle du concile.")
+_ARBITER_FAILED = "arbitre en échec ({models}) : {error}"
 #: L'arbitre NOMMÉ refusé AVANT la vague (2026-12-25, discussion n° 52 : neuf vagues de 7 à 13 min
 #: tenues avec un arbitre tiré, la clé de l'abonnement n'ayant jamais été la bonne — le refus
 #: n'arrivait qu'avec le résultat). Une fois par tour : la clé se corrige en une seconde, et un
@@ -1980,6 +2009,20 @@ _ONE_MODEL_OPINIONS = (
 #: exporté et la page la montrent telle quelle — jamais une consigne adressée au modèle).
 _ONE_MODEL_NO_DECISION = ("les avis rendus ({count}) viennent d'un seul modèle ({model}) : ce n'est pas "
                           "un concile, aucune conclusion n'en est tirée")
+#: Un seul modèle a rendu les avis, MAIS l'utilisateur a CHOISI un arbitre d'un autre modèle (nommé
+#: dans la demande, ou son réglage `council_decider`) : celui-là conclut quand même — décision de
+#: Fabien, 2026-12-26 (discussion n° 52 : neuf vagues, l'arbitre demandé n'a jamais conclu). Ce n'est
+#: toujours pas un concile : ni relectures croisées (le modèle classerait ses propres avis), ni vote,
+#: ni arbitre TIRÉ à sa place s'il échoue. Au modèle du tour (`one_model`) :
+_ONE_MODEL_ARBITER = (
+    "Les {count} avis viennent d'un seul modèle ({model}) : les autres modèles n'ont pas répondu. "
+    "Ce n'est pas un concile, qui en demande au moins deux : ni relectures croisées, ni vote. "
+    "L'arbitre que l'utilisateur a choisi ({arbiter}), d'un autre modèle, a lu ces avis : la "
+    "conclusion (`decision`) est la sienne seule. Dis à l'utilisateur les deux : d'où viennent les "
+    "avis, et qui conclut.")
+#: … et au LECTEUR, avec la conclusion de l'arbitre (`decision.one_model`, `wave_sections`).
+_ONE_MODEL_DECIDED = ("Les avis lus ({count}) viennent d'un seul modèle ({model}) : cette conclusion "
+                      "est celle de l'arbitre choisi, pas celle d'un concile.")
 #: Un autre tour de la MÊME discussion tient déjà une vague (un message envoyé pendant qu'elle
 #: tourne lance un second tour, `WAMA_LLM` — règle de la voix) : une seconde vague se disputerait
 #: les mêmes modèles. Refusée avec l'état de la première, que le modèle relaie.
@@ -1993,6 +2036,16 @@ _UNREADABLE_ARGS = (
     "Les arguments de `{tool}` sont illisibles ({chars} caractères reçus, JSON incomplet — souvent "
     "coupé par la limite de longueur de la réponse) : rien n'a été exécuté. Renvoie l'appel "
     "entier, en plus court.")
+#: Appels aux arguments illisibles qu'un tour admet avant de CONCLURE (2026-12-26). Sans cette
+#: borne, le même appel coupé repartait jusqu'à la limite d'appels du tour (`MAX_TOOL_ITERATIONS`) :
+#: quatre de suite dans la discussion n° 52, chacun payé d'un appel au modèle, aucun exécuté.
+UNREADABLE_CALLS_MAX = 2
+#: Le dernier tour quand cette borne est atteinte : répondre, plus d'outil — et dire ce qui manque.
+_UNREADABLE_STOP_PROMPT = (
+    "Deux appels d'outil de suite sont arrivés avec des arguments illisibles (coupés) : rien n'a "
+    "été exécuté par eux. N'appelle plus aucun outil : réponds maintenant à l'utilisateur à partir "
+    "des résultats ci-dessus — ce qui a été fait, ce qui ne l'a pas été, et propose de reprendre "
+    "la demande en plus court ou en plusieurs fois.")
 #: Marque le résultat d'une vague arrêtée par `_DECIDER_REFUSED_FIRST` : la boucle y lit que ce refus
 #: a déjà eu lieu dans le tour (une donnée, jamais la phrase à reconnaître).
 DECIDER_RETRY = 'decider_retry'
@@ -2467,6 +2520,9 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
         return ({'error': _DECIDER_REFUSED_FIRST.format(
             key=named, reason=_refusal_reason(user, named, decide),
             open=', '.join(_named_like(user, named)) or 'aucun'), DECIDER_RETRY: True}, [], {})
+    # L'arbitre que l'utilisateur a CHOISI (la demande, sinon son réglage) — lu AVANT la réserve, qui
+    # pose à sa place un arbitre TIRÉ : lui seul conclut encore si un seul modèle rend les avis.
+    chosen = _chosen_decider_key(user, decider) if decide in ('synthesis', 'review') else ''
     # Sinon, l'arbitre tiré a sa place RÉSERVÉE avant les couloirs (`_reserved_arbiter`).
     decider = _reserved_arbiter(user, decide, decider)
     # Le décideur est un sous-agent de plus : sa place se réserve avant la vague.
@@ -2579,16 +2635,26 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
         return tool_result, trace, usage
     opinions = [turn_model_key(*lanes[assignment[i]])
                 for i, report in enumerate(reports) if 'error' not in report]
+    lone_arbiter = ''
     if council and len(kept) > 1 and len(set(opinions)) == 1:
         # Tous les avis RENDUS viennent d'un modèle (les autres muets, sans réponse, ou leurs tâches
         # reprises par lui) — un seul avis rendu sur plusieurs demandés compris : ils sont rendus,
         # sans conclusion « du concile » — ni relectures croisées, ni arbitre, ni vote. La borne est
         # celle du départ (`len(kept) > 1`, `_COUNCIL_NEEDS_MODELS`) : une tâche seule se conclut.
-        tool_result['one_model'] = _ONE_MODEL_OPINIONS.format(count=len(opinions), model=opinions[0])
-        if decide:
-            tool_result['decision'] = {'mode': decide, 'error': _ONE_MODEL_NO_DECISION.format(
-                count=len(opinions), model=opinions[0])}
-        return tool_result, trace, usage
+        # Une exception, DÉCIDÉE (`_ONE_MODEL_ARBITER`) : l'arbitre CHOISI par l'utilisateur, d'un
+        # autre modèle que les avis, conclut — seul, sans relectures ni remplaçant tiré.
+        lone_arbiter = chosen if chosen and chosen != opinions[0] else ''
+        if not lone_arbiter:
+            tool_result['one_model'] = _ONE_MODEL_OPINIONS.format(count=len(opinions),
+                                                                  model=opinions[0])
+            if decide:
+                tool_result['decision'] = {'mode': decide, 'error': _ONE_MODEL_NO_DECISION.format(
+                    count=len(opinions), model=opinions[0])}
+            return tool_result, trace, usage
+        tool_result['one_model'] = _ONE_MODEL_ARBITER.format(
+            count=len(opinions), model=opinions[0], arbiter=lone_arbiter)
+        say(f"Les {len(opinions)} avis viennent d'un seul modèle ({opinions[0]}) : pas de relectures "
+            f"croisées, l'arbitre choisi ({lone_arbiter}) conclut seul.")
     if decide == 'vote':
         tool_result['decision'] = _tally(reports, options)
         return tool_result, trace, usage
@@ -2596,7 +2662,7 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
         question = str(args.get('task') or '').strip() or '; '.join(r['task'] for r in reports)
         anonymised = _anonymise(reports)
         reviews, ranking = '', None
-        if decide == 'review':
+        if decide == 'review' and not lone_arbiter:
             say(f"{len(opinions)} avis reçus : relectures croisées en cours.")
             ranking, review_trace, review_usage = _peer_review(
                 user, question, anonymised, lanes, assignment, depth=depth, deadline=deadline)
@@ -2612,8 +2678,11 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
         # `errors` : l'échec de CHAQUE arbitre, le premier compris (le 2026-12-25, seule l'erreur
         # du remplaçant était dite — celle de l'arbitre choisi, la cause, restait au journal).
         failed, errors, decision = [], [], None
-        for _ in range(DECIDER_ATTEMPTS):
-            lane = _decider_lane(user, provider, llm_model, sat, failed, decider)
+        # Un seul modèle a rendu les avis : l'arbitre CHOISI, et lui seul — s'il échoue, aucun
+        # arbitre tiré ne conclut à sa place une vague qui n'est pas un concile.
+        for _ in range(1 if lone_arbiter else DECIDER_ATTEMPTS):
+            lane = (_lane_of(lone_arbiter) if lone_arbiter
+                    else _decider_lane(user, provider, llm_model, sat, failed, decider))
             if lane is None:
                 break
             say(f"L'arbitre ({turn_model_key(*lane)}) lit les avis et conclut.")
@@ -2629,18 +2698,26 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
             say(f"Arbitre en échec ({turn_model_key(*lane)}).")
             logger.info("[ai_chat] décideur en échec : %s", lane)
         if decision is None:
-            decision = {'error': _NO_ARBITER}
+            decision = {'error': _NO_ARBITER, 'next_step': _CONCLUDE_YOURSELF}
         elif 'error' in decision:
             decision = {'error': _ARBITER_FAILED.format(models=', '.join(failed),
-                                                        error=' ; '.join(errors))}
+                                                        error=' ; '.join(errors)),
+                        'next_step': _CONCLUDE_YOURSELF}
         elif failed:
             decision['replaced'] = failed
             decision['replaced_errors'] = errors
+        if lone_arbiter:
+            decision['one_model'] = _ONE_MODEL_DECIDED.format(count=len(opinions), model=opinions[0])
         decision['mode'] = decide
         if ranking is not None:
             decision['ranking'] = ranking
         tool_result['decision'] = decision
     return tool_result, trace, usage
+
+
+#: Ce que le tour dit quand il lance une vague, et quand un outil vient de rendre son résultat.
+_WAVE_DRAWING = "Sous-agents : tirage des modèles."
+_TOOL_RESULT_READ = "Je lis le résultat de {tool}."
 
 
 def _turn_voice(on_event, depth: int = 0):
@@ -3291,12 +3368,15 @@ _EARLIER_TURN_NOTE = (
     "réponds à son nouveau message.")
 
 
-def _other_waves() -> str:
+def _other_waves(claim: str = '') -> str:
     """L'état des vagues de sous-agents que d'AUTRES tours de cette discussion tiennent en ce
-    moment, '' s'il n'y en a pas."""
+    moment, '' s'il n'y en a pas. `claim` : la phrase du tour qui PREND alors la vague, dans le même
+    geste (`conversation_store.claim_wave`) — lue puis marquée à part, deux tours arrivés ensemble
+    partaient tous les deux."""
     from wama.common.services import conversation_store
-    return ' ; '.join(conversation_store.describe_running(mark)
-                      for mark in conversation_store.other_turns() if mark.get('wave'))
+    waves = (conversation_store.claim_wave(claim) if claim else
+             [mark for mark in conversation_store.other_turns() if mark.get('wave')])
+    return ' ; '.join(conversation_store.describe_running(mark) for mark in waves)
 
 
 def _marked_running(turn):
@@ -3982,6 +4062,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
     # Lire un mode d'emploi n'est pas une ACTION : il ne prend pas la place d'un appel d'outil du tour,
     # dans la limite de `FREE_LOOKUPS`.
     calls_left, lookups_left = max_iterations, FREE_LOOKUPS
+    unreadable_calls = 0
     while calls_left > 0:
         calls_left -= 1
         if deadline is not None and time.monotonic() >= deadline:
@@ -4182,7 +4263,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
             tool_result = tool_instructions(user, (tool_args or {}).get('names'),
                                             relayed=[*dev_tools, *external_tools, *delegate_sheet],
                                             allowed=allowed_tools)
-        elif delegation and tool_name == DELEGATE_TOOL and (waves := _other_waves()):
+        elif delegation and tool_name == DELEGATE_TOOL and (waves := _other_waves(_WAVE_DRAWING)):
             # Une vague tourne déjà dans cette discussion : la seconde ne part pas, et le modèle
             # reçoit l'état de la première (`_WAVE_ALREADY_RUNNING`).
             tool_result = {'error': _WAVE_ALREADY_RUNNING.format(status=waves)}
@@ -4200,7 +4281,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
             # refus, elle se tient avec l'arbitre tiré (`_DECIDER_REFUSED_FIRST`).
             asked_before = any(step['tool'] == DELEGATE_TOOL and isinstance(step.get('result'), dict)
                                and step['result'].get(DECIDER_RETRY) for step in tool_steps)
-            say("Sous-agents : tirage des modèles.", wave=True)
+            say(_WAVE_DRAWING, wave=True)       # déjà prise (`_other_waves`) : dite à qui écoute
             try:
                 tool_result, sub_agents, sub_usage = _delegate_wave(
                     user, tool_args, provider=provider, llm_model=llm_model, depth=depth,
@@ -4277,6 +4358,11 @@ def run_assistant_turn(user, message: str, provider: str = None,
             # L'étape part DÈS qu'elle est jouée : « ce qui est pénible n'est pas d'attendre,
             # c'est d'attendre sans savoir » (`WAMA_HARNESS §9 chantier 4`).
             on_event({'type': 'step', 'step': tool_steps[-1]})
+        if tool_name != DELEGATE_TOOL:
+            # L'outil a rendu : la phrase le dit (elle restait « Outil en cours » pendant que le
+            # modèle lisait le résultat ou écrivait sa réponse — fausse pour qui attend, et pour le
+            # tour suivant de la discussion, à qui elle est rapportée).
+            say(_TOOL_RESULT_READ.format(tool=tool_name))
 
         # Add assistant tool-call turn + tool result to conversation — BORNÉ pour le modèle, la
         # trace et l'étape diffusée ci-dessus gardant l'intégral (`TOOL_RESULT_CHARS`).
@@ -4289,6 +4375,12 @@ def run_assistant_turn(user, message: str, provider: str = None,
             _load_dev_competence(user, message, domain, tool_steps, messages, on_event)
         elif tool_name in external_names:
             _load_program_competence(tool_name, user, message, domain, tool_steps, messages, on_event)
+        # Des arguments illisibles DE SUITE : le tour conclut au lieu de renvoyer le même appel coupé
+        # (`UNREADABLE_CALLS_MAX`). Un appel lisible entre deux remet le compte à zéro.
+        unreadable_calls = unreadable_calls + 1 if unreadable else 0
+        if unreadable_calls >= UNREADABLE_CALLS_MAX:
+            stop_prompt = _UNREADABLE_STOP_PROMPT
+            break
 
         # BASCULE RÉÉVALUÉE DANS LA BOUCLE (`WAMA_HARNESS §9` chantier 1 b) : jusqu'au 2026-10-28
         # la fenêtre n'était jugée qu'au départ et au relais, et ce que la boucle ajoutait pouvait
@@ -4307,6 +4399,8 @@ def run_assistant_turn(user, message: str, provider: str = None,
     # `{"tool": "get_anonymizer_status", "args": {}}` comme réponse (inspection → ajout refusé
     # par le schéma → ajout → lancement → statut : cinq outils, plus de tour pour répondre).
     logger.warning("[ai_chat] %s", "deadline reached" if stop_prompt is _DEADLINE_PROMPT
+                   else "unreadable tool arguments, twice in a row"
+                   if stop_prompt is _UNREADABLE_STOP_PROMPT
                    else "tool-calling iteration limit reached")
     # Une SUITE déjà demandée (la boucle s'est arrêtée juste après) : c'est elle que ce dernier appel
     # rend — la consigne de fin s'y ajouterait à la demande de suite et répondrait à côté. Vécu le

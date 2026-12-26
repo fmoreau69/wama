@@ -999,10 +999,14 @@ class CouncilUnderTrialTest(TestCase):
         decision, _, _ = wave([{'error': 'Décideur en échec : délai'},
                                {'error': 'Décideur sans réponse : ⚠'}])
         self.assertIn('albert:d1, ilaas:d2', decision['error'])
-        self.assertIn('TIENNE', decision['error'])
+        # 2026-12-26 : what the READER is shown (`error`, printed by the exported document) is the
+        # fact ; the instruction to the model of the turn travels apart (`next_step`).
+        self.assertNotIn('Dis à', decision['error'])
+        self.assertIn('TIENNE', decision['next_step'])
         self.assertIn('albert:d1 — Décideur en échec : délai ; ilaas:d2 — Décideur sans réponse',
                       decision['error'], "l'échec de CHAQUE arbitre, pas du dernier seul")
-        self.assertIn('TIENNE', assistant_engine._NO_ARBITER)
+        self.assertNotIn('Dis à', assistant_engine._NO_ARBITER)
+        self.assertIn('TIENNE', assistant_engine._CONCLUDE_YOURSELF)
         # Un arbitre CHOISI en échec se remplace par le tirage, comme les autres.
         with mock.patch.object(assistant_engine, 'assistant_settings',
                                return_value={'council_decider': 'ilaas:z'}), \
@@ -1029,9 +1033,9 @@ class CouncilUnderTrialTest(TestCase):
         answers takes its tasks, and the result SAYS that every opinion comes from one model."""
         user = User.objects.create(username='trial_silent_lane')
 
-        decided = []
+        decided, arbiter_lanes, arbiter_calls = [], [], []
 
-        def wave(lanes, failing, empty=None, **more):
+        def wave(lanes, failing, empty=None, arbiter_answer=None, **more):
             served, said = [], []
 
             def delegate(user, task_args, *, provider, llm_model, **k):
@@ -1049,13 +1053,16 @@ class CouncilUnderTrialTest(TestCase):
                     mock.patch.object(assistant_engine, '_decider_lane', return_value=('albert', 'arb')), \
                     mock.patch.object(assistant_engine, '_peer_review') as review, \
                     mock.patch.object(assistant_engine, '_synthesise', return_value=(
-                        {'text': 'conclusion', 'model': 'albert:arb'}, {'role': 'decider'}, {})) as arbiter, \
+                        arbiter_answer or {'text': 'conclusion', 'model': 'albert:arb'},
+                        {'role': 'decider'}, {})) as arbiter, \
                     mock.patch('wama.model_manager.services.cloud_models.is_cloud_key',
                                side_effect=lambda key: not key.startswith('ollama')):
                 result, trace, _ = assistant_engine._delegate_wave(
                     user, {'task': 'Q', 'agents': ['a', 'b', 'c', 'd', 'e'], **more}, provider='ilaas',
                     llm_model='g', depth=0, deadline=None, budget=6, say=said.append)
             decided.append((review.called, arbiter.called))
+            arbiter_lanes.append(arbiter.call_args.kwargs.get('lane') if arbiter.called else None)
+            arbiter_calls.append(arbiter.call_count)
             return result, trace, served, said
 
         result, trace, served, said = wave([('ilaas', 'g'), ('ollama', 'local')], 'ollama')
@@ -1116,6 +1123,37 @@ class CouncilUnderTrialTest(TestCase):
                 llm_model='g', depth=0, deadline=None, budget=6)
         self.assertEqual((False, 1), (arbiter.called, sum('report' in r for r in result['reports'])))
         self.assertIn("pas un concile", result['decision']['error'])
+        # 2026-12-26 (Fabien) : the arbiter the user CHOSE — named in the request, or their setting —
+        # and of ANOTHER model than the opinions concludes anyway : alone, without cross-reviews, and
+        # no DRAWN arbiter takes its seat when it fails. A drawn arbiter never does (above).
+        for how in ('named', 'setting'):
+            for decide in ('review', 'synthesis'):
+                with mock.patch.object(assistant_engine, 'assistant_settings', return_value=(
+                        {'council_decider': 'claude_code:opus'} if how == 'setting' else {})), \
+                        mock.patch.object(assistant_engine, '_named_decider', return_value=(
+                            'claude_code:opus' if how == 'named' else '', '')):
+                    result, _, _, said = wave([('ilaas', 'g'), ('ollama', 'local')], 'ollama',
+                                              decide=decide)
+                self.assertEqual((False, True), decided[-1], f'{how}, {decide} : no review, the arbiter')
+                self.assertEqual(assistant_engine._lane_of('claude_code:opus'), arbiter_lanes[-1])
+                self.assertEqual('conclusion', result['decision']['text'])
+                self.assertIn('claude_code:opus', result['one_model'])
+                self.assertIn("pas celle d'un concile", result['decision']['one_model'])
+                self.assertTrue(any('conclut seul' in line for line in said))
+                shown = user_discussions.wave_sections({'tool': DELEGATE_TOOL, 'result': result})[-1][1]
+                self.assertLess(shown.index("pas celle d'un concile"), shown.rindex('conclusion'),
+                                'the mention, then what the arbiter concluded')
+        # The chosen arbiter fails : said, and nobody is drawn in its place.
+        with mock.patch.object(assistant_engine, '_named_decider', return_value=('claude_code:opus', '')):
+            result, _, _, _ = wave([('ilaas', 'g'), ('ollama', 'local')], 'ollama', decide='synthesis',
+                                   arbiter_answer={'error': 'Décideur en échec : délai'})
+        self.assertEqual(1, arbiter_calls[-1], 'one attempt : the chosen arbiter, no replacement')
+        self.assertIn('claude_code:opus — Décideur en échec', result['decision']['error'])
+        # The chosen arbiter IS the model of the opinions : it would judge its own — nothing concludes.
+        with mock.patch.object(assistant_engine, '_named_decider', return_value=('ilaas:g', '')):
+            result, _, _, _ = wave([('ilaas', 'g'), ('ollama', 'local')], 'ollama', decide='synthesis')
+        self.assertEqual((False, False), decided[-1])
+        self.assertIn("pas un concile", result['decision']['error'])
         # Contre-épreuve : two models gave opinions — the council decides as before.
         wave([('ilaas', 'g'), ('albert', 'm')], None, decide='synthesis')
         self.assertEqual((False, True), decided[-1])
@@ -1170,12 +1208,17 @@ class CouncilUnderTrialTest(TestCase):
                     return outcome
 
                 with store.turn_running(marker, 't', 'question'):
-                    with mock.patch.object(assistant_engine, '_delegate_wave', side_effect=wave):
+                    with mock.patch.object(assistant_engine, '_delegate_wave', side_effect=wave), \
+                            mock.patch.object(store, 'claim_wave', wraps=store.claim_wave) as taken:
                         try:
                             _turn(parent=(call,), can_delegate=True)
                         except RuntimeError:
                             pass
                     self.assertEqual([(True, 'Sous-agents : tirage des modèles.')], during)
+                    # 2026-12-26 : read « no other wave » and mark its own in ONE gesture
+                    # (`claim_wave`, under the lock of the marks) — read then marked, two turns of
+                    # one discussion started at the same instant both left.
+                    taken.assert_called_once_with(assistant_engine._WAVE_DRAWING)
                     self.assertEqual((False, said), (mark()['wave'], mark()['doing']))
         self.assertEqual([], store.running_turns(marker, 't'))
 
@@ -1214,8 +1257,10 @@ class CouncilUnderTrialTest(TestCase):
         events.clear()
         _turn(parent=(SEARCH,), on_event=events.append)
         kinds = [(e['type'], e.get('text')) for e in events if e['type'] in ('progress', 'step')]
-        self.assertEqual([('progress', 'Outil en cours : search_web.'), ('step', None)], kinds,
-                         'said BEFORE the tool runs, the step after')
+        self.assertEqual([('progress', 'Outil en cours : search_web.'), ('step', None),
+                          ('progress', 'Je lis le résultat de search_web.')], kinds,
+                         'said BEFORE the tool runs, the step after — then the tool is no longer '
+                         '« en cours » while the model reads what it gave (2026-12-26)')
 
     def test_a_tool_reads_the_steps_of_its_own_turn(self):
         """`make_document(source='reports')` hands the reports of the wave the SAME answer ran ; the
@@ -1342,6 +1387,21 @@ class CouncilUnderTrialTest(TestCase):
         result, _, executed = self._scripted_turn([(cut, {}), ('Réponse.', {})])
         self.assertEqual([], executed)
         self.assertIn('illisibles (14 caractères', result['tool_steps'][0]['result']['error'])
+        # 2026-12-26 : the same cut call came back up to the limit of the turn (four in a row in
+        # discussion n° 52, each paid with a model call). TWO in a row : the turn concludes — one
+        # last call without tool, told why. A readable call in between starts the count again.
+        from wama.common.services.assistant_engine import _UNREADABLE_STOP_PROMPT
+        result, seen, executed = self._scripted_turn([(cut, {}), (cut, {}), ('Réponse.', {})])
+        self.assertEqual((2, 3), (len(result['tool_steps']), len(seen)))
+        # The answer says what was turned away, like every refusal of a turn (`_refusals_notice`).
+        self.assertTrue(result['response'].startswith('Réponse.'), result['response'])
+        self.assertIn('illisibles', result['response'])
+        self.assertEqual(_UNREADABLE_STOP_PROMPT, seen[-1][-1]['content'])
+        fine = json.dumps({'tool': 'search_docs', 'args': {'query': 'x'}})
+        result, seen, executed = self._scripted_turn([(cut, {}), (fine, {}), (cut, {}), ('Réponse.', {})])
+        self.assertEqual((3, [('search_docs', {'query': 'x'})]),
+                         (len(result['tool_steps']), executed))
+        self.assertNotIn(_UNREADABLE_STOP_PROMPT, [m['content'] for m in seen[-1]])
 
     def test_a_call_ollama_cannot_parse_is_asked_again_not_a_failed_turn(self):
         """Tours 1116, 1118, 1126 (09/12, `gemma4:12b`) : l'analyseur d'appels d'Ollama coupe le

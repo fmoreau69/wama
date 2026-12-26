@@ -530,20 +530,27 @@ def step_output_file(found: dict, fmt: str = '', title: str = ''):
     return None if built is None else (f"{os.path.splitext(found['name'])[0]}.{built[0]}", built[1])
 
 
-def download_links(app_name: str, item) -> list:
+def download_links(app_name: str, item, plain: bool = False) -> list:
     """Ce que le ⬇ d'une card offre, en données : `[{label, url, formats?}]` — les formats de son
     résultat, puis ses sorties d'étapes, une partition ou des paroles avec leurs formats
     (`variants`). Ce que
-    l'assistant rend à qui demande « le PDF de ma partition » (`tool_api.get_item_result`)."""
+    l'assistant rend à qui demande « le PDF de ma partition » (`tool_api.get_item_result`).
+    `plain` : d'une app qui ne déclare AUCUN format, le lien simple de son ⬇ (le fichier tel quel) —
+    pour qui montre le bouton (la ligne d'une tâche dans l'échange, `tool_api.job_progress`) ; sans
+    lui, `get_item_result` rend ce fichier par son adresse (`output_url`)."""
     from django.urls import NoReverseMatch, reverse
     try:
         url = reverse(f'{app_name}:download', args=[item.pk])
     except NoReverseMatch:
         return []
     can = available_formats(app_name, item)
-    results = [] if getattr(item, 'status', '') != 'SUCCESS' else [
+    done = getattr(item, 'status', '') == 'SUCCESS'
+    declared = entries_for_app(app_name)
+    results = [] if not done else [
         {'label': str(e['label']), 'url': f"{url}?format={e['value']}"}
-        for e in entries_for_app(app_name) if can is None or e['value'] in can]
+        for e in declared if can is None or e['value'] in can]
+    if plain and done and not declared:
+        results = [{'label': 'Résultat', 'url': url}]
     return results + [
         {'label': str(e['label']), 'url': e['url'],
          **({'formats': {v['value']: v['url'] for v in e['variants']}} if e.get('variants') else {})}

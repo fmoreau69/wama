@@ -117,6 +117,40 @@ def _thread_key(msg: IncomingMessage) -> str:
     return msg.thread or msg.external_id
 
 
+def _turn_thread(user, msg: IncomingMessage) -> str:
+    """La discussion où le tour de ce message se tient : en message privé, celle que la personne y
+    a OUVERTE (la sienne par défaut, ou celle qu'elle y a reprise) ; un salon garde la sienne."""
+    from wama.common.services import conversation_store
+    thread_key = _thread_key(msg)
+    if msg.private:
+        return conversation_store.open_key(user, msg.channel) or thread_key
+    return thread_key
+
+
+def turn_progress(msg: IncomingMessage) -> str:
+    """Ce que FAIT en ce moment le tour que ce message a lancé, en une phrase — '' tant qu'il n'a rien
+    dit, ou sans tour. La phrase est celle du moteur (`assistant_engine._turn_voice`), lue de la
+    marque du tour en cours (`conversation_store.running_turns`) : ce que relit aussi la page du
+    web rechargée en pleine réponse. Un adaptateur s'en sert pour UN message d'étape, retouché sur
+    place (décision de Fabien, 2026-12-26 — discussion n° 52 : jusqu'à 14 minutes sans un signe sur
+    le canal). Lue, jamais écoutée : brancher un écouteur sur le tour demanderait le flux au modèle
+    pour une surface qui ne l'affiche pas (`conversation_turn`). Ne lève pas."""
+    try:
+        from wama.common.services import conversation_store
+        user = account_for(msg.channel, msg.external_id)
+        if user is None:
+            return ''
+        marks = conversation_store.running_turns(user, _turn_thread(user, msg), msg.channel)
+        # Les tours dits sur CE canal : la marque suit le fil, et un fil repris ailleurs (le web)
+        # y court aussi — son étape s'affiche là-bas. Une marque sans lieu est du canal.
+        marks = [mark for mark in marks
+                 if str(mark.get('place') or msg.channel).partition(':')[0] == msg.channel]
+        return str(marks[-1].get('doing') or '').strip() if marks else ''
+    except Exception:
+        logger.debug("[gateway] progression du tour non lue", exc_info=True)
+        return ''
+
+
 def handle_message(msg: IncomingMessage) -> Reply:
     """
     Traite UN message entrant et rend ce que l'adaptateur doit publier.
@@ -197,10 +231,9 @@ def _handle(msg: IncomingMessage) -> Reply:
     # poster (2026-12-06, marche 2). En message privé, le fil OUVERT de la personne : le sien par
     # défaut, ou celui qu'elle y a repris (`!reprendre`, `!nouvelle`) ; un salon garde le sien.
     from wama.common.services import conversation_store
-    thread_key = _thread_key(msg)
+    thread_key = _turn_thread(user, msg)
     if msg.private:
-        thread_key = conversation_store.remember_open(
-            user, conversation_store.open_key(user, msg.channel) or thread_key, msg.channel)
+        thread_key = conversation_store.remember_open(user, thread_key, msg.channel)
     resultat = conversation_turn(user, invite, surface=msg.channel, thread_key=thread_key,
                                  place=conversation_store.place_of(msg.channel, _thread_key(msg)),
                                  shared=not msg.private)
@@ -322,17 +355,11 @@ def _pairing_qr(code: str) -> list:
         return []
 
 
-#: Clés de résultat d'outil qui désignent une sortie fichier (contrat des triades tool_api).
-_OUTPUT_KEYS = ('output_urls', 'output_url', 'file_url', 'video_url', 'audio_url', 'image_url')
-#: Bornes d'envoi : nombre de pièces, et octets par pièce (limite Discord la plus basse).
+#: Bornes d'envoi : nombre de pièces, et octets par pièce (limite Discord la plus basse). CE QUI
+#: désigne une sortie dans un résultat d'outil (les clés, la profondeur de descente) est déclaré au
+#: commun, lu aussi par l'échange du web : `tool_trace.OUTPUT_KEYS` / `output_urls` (2026-12-26).
 _MAX_OUTPUT_FILES = 5
 _MAX_OUTPUT_BYTES = 24 * 1024 * 1024
-#: Profondeur de descente dans un résultat d'outil. MESURÉE, pas choisie : les dix
-#: `get_<app>_status` rendent `{"jobs": [{…, "output_url": …}]}` (`tool_api.py:320-328`,
-#: `:503-512`, et la triade générée `:3523`) — la clé de sortie est au 2ᵉ niveau
-#: (dict → liste → dict). 4 laisse la marge d'un `detail` imbriqué (`get_item_detail`) sans
-#: ouvrir une descente illimitée dans une structure qu'un outil compose librement.
-_MAX_OUTPUT_DEPTH = 4
 
 
 def _produced_files(resultat) -> list:
@@ -350,16 +377,12 @@ def _produced_files(resultat) -> list:
     forme mesurée des outils : *une mesure qui ignore une forme rend un verdict inverse.*
     Mesuré le 2026-09-23 sur un tour Discord réel (conversation #11, 22/09 20:42).
 
-    ⚠ UN SEUL ÉLÉMENT PAR LISTE DE CONTENEURS. Un `get_<app>_status` rend les DIX derniers
-    jobs, triés `-id` (vérifié : les dix outils et la triade générée trient tous ainsi) —
-    descendre dans tous republierait à CHAQUE question de statut cinq sorties déjà
-    récupérées. Le premier élément est le plus récent, c'est-à-dire celui dont on parle. Une
-    liste trouvée SOUS une clé de sortie (`output_urls` d'une génération à N images) garde,
-    elle, tous ses éléments : ce sont les sorties d'un même item.
+    ⚠ UN SEUL ÉLÉMENT PAR LISTE DE CONTENEURS : la règle vit avec la lecture commune
+    (`tool_trace.output_urls`), que l'échange du web emprunte aussi.
     """
-    from pathlib import Path
-
     from django.conf import settings
+
+    from wama.common.services.tool_trace import output_urls
 
     media_url = getattr(settings, 'MEDIA_URL', '/media/') or '/media/'
     vus, sendable, oversized = set(), [], []
@@ -390,27 +413,9 @@ def _produced_files(resultat) -> list:
         vus.add(rel)
         sendable.append(rel)
 
-    def _keep_output(value):
-        if isinstance(value, (list, tuple)):
-            for element in value:
-                _keep(element)
-        else:
-            _keep(value)
-
-    def _walk(node, depth=0):
-        if depth > _MAX_OUTPUT_DEPTH or len(sendable) >= _MAX_OUTPUT_FILES:
-            return
-        if isinstance(node, dict):
-            for key, value in node.items():
-                if key in _OUTPUT_KEYS:
-                    _keep_output(value)
-                else:
-                    _walk(value, depth + 1)
-        elif isinstance(node, (list, tuple)) and node:
-            _walk(node[0], depth + 1)                 # le plus récent — cf. docstring
-
     for etape in (resultat or {}).get('tool_steps') or []:
-        _walk(etape.get('result'))
+        for url in output_urls(etape.get('result')):
+            _keep(url)
     return sendable, oversized
 
 

@@ -1701,6 +1701,38 @@ class APollSaysTheLotOfItsElementTest(TestCase):
                          'the lot the server now gives the entry : the queue names its entries by it')
         v8.eval('alone(3);')
         self.assertEqual(1, v8.eval('fetched.length'), 'shown now')
+        # A count back to ZERO is a count (2026-12-26) : read as « nothing to compare », it left an
+        # entry without lot the « once » mark of a past count — its stems removed, then as many
+        # born again, were never set. The page shows two of the three the server counts (the mark
+        # is kept : asking again would show nothing else) ; they are removed, the follower says
+        # zero : follower and page agree, the mark goes, and three born again are asked for.
+        v8 = MiniRacer()
+        v8.eval("var KIND = 'entry';" + self._FAMILY_DOM_JS + self._PAGE_ASKED_JS)
+        v8.eval(source)
+        v8.eval("""delete entry.dataset.entryBatchId;
+                   function alone(derived) { (listeners['wama:poll-data'] || []).forEach(function (f) {
+                       f({detail: {id: 5, sentAt: sent, data: {id: 5, derived: derived}}}); }); }""")
+        v8.eval("alone(3); reply(served([['6', '7']])); alone(3);")
+        self.assertEqual((1, 1), (v8.eval('fetched.length'), v8.eval('Object.keys(stored).length')),
+                         'two shown for three counted : the mark is kept, the page not asked again')
+        v8.eval('delete entry.dataset.entryBatchId; entry.blocks.length = 0; alone(0);')
+        self.assertEqual((1, 0, 0), (v8.eval('fetched.length'), v8.eval('Object.keys(stored).length'),
+                                     v8.eval('reloads')), 'zero counted, zero shown : the mark is lifted')
+        v8.eval('alone(3);')
+        self.assertEqual(2, v8.eval('fetched.length'), 'as many born again : a new fact, asked for')
+        # The same for a card set BARE whose page could not set its born cards (not rendered : the
+        # fallback, once) : back to zero it has no envelope to compare — the mark goes all the same.
+        v8 = MiniRacer()
+        v8.eval(self._FAMILY_DOM_JS + self._PAGE_ASKED_JS)
+        v8.eval(source)
+        v8.eval(bare)
+        v8.eval("alone(2); reply(served([['6', '7']], {absent: true})); alone(2);")
+        self.assertEqual((1, 1), (v8.eval('fetched.length'), v8.eval('Object.keys(stored).length')),
+                         'two counted, none set : the mark is kept')
+        v8.eval('alone(0);')
+        self.assertEqual(0, v8.eval('Object.keys(stored).length'), 'zero counted for a bare card too')
+        v8.eval('alone(2);')
+        self.assertEqual(2, v8.eval('fetched.length'), 'born again : asked for')
         # A card that is not of a queue, or carries no address to ask it again, is left alone.
         v8 = MiniRacer()
         v8.eval(self._FAMILY_DOM_JS + self._PAGE_ASKED_JS)

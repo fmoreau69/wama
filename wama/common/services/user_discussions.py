@@ -166,6 +166,10 @@ def wave_sections(step: dict) -> list:
         else:
             body = str(decision.get('text') or '').strip() or (
                 f"_Sans conclusion : {decision.get('error') or 'aucune réponse'}_")
+            # Un seul modèle a rendu les avis et l'arbitre choisi a conclu seul : dit AVANT sa
+            # conclusion (`assistant_engine._ONE_MODEL_DECIDED`) — elle n'est pas celle d'un concile.
+            if decision.get('one_model'):
+                body = f"_{decision['one_model']}_\n\n{body}"
         model = str(decision.get('model') or '')
         sections.append(("Conclusion" + (f" — {model}" if model else ''), body))
     return sections
@@ -221,7 +225,8 @@ def _stem(title: str) -> str:
 
 def export(user, pk, fmt: str = '') -> tuple:
     """`(extension, octets, souche du nom)` d'une discussion entière, dans `fmt` (`export_formats` ;
-    vide ou inconnu : le premier). Refus motivé d'une discussion qu'on ne voit pas."""
+    vide ou inconnu : le premier). Refus motivé d'une discussion qu'on ne voit pas ; une discussion
+    trop longue pour un format mis en page lève `document_export.DocumentTooLong` (jamais coupée)."""
     from wama.common.utils.document_export import render_text_document
     formats = export_formats()
     fmt = str(fmt or '').lower().lstrip('.')
@@ -282,7 +287,7 @@ def write_document(user, title: str, sections, fmt: str = 'md', meta=()) -> dict
     from django.conf import settings
     from django.core.files.uploadedfile import SimpleUploadedFile
 
-    from wama.common.utils.document_export import render_text_document
+    from wama.common.utils.document_export import DocumentTooLong, render_text_document
     from wama.common.utils.export_formats import VOCABULARY
     from wama.filemanager.services import enregistrer_fichier_utilisateur
     formats = export_formats()
@@ -292,7 +297,10 @@ def write_document(user, title: str, sections, fmt: str = 'md', meta=()) -> dict
     sections = [(heading, text) for heading, text in sections or () if str(text or '').strip()]
     if not sections:
         raise DiscussionRefused("Rien à écrire : le document serait vide.")
-    data = render_text_document(title, sections, fmt, meta)
+    try:
+        data = render_text_document(title, sections, fmt, meta)
+    except DocumentTooLong as exc:      # trop long pour ce format : dit, rien n'est écrit
+        raise DiscussionRefused(str(exc)) from exc
     mime = (VOCABULARY.get(fmt) or {}).get('mime', 'application/octet-stream').split(';')[0]
     saved = enregistrer_fichier_utilisateur(
         user, SimpleUploadedFile(f"{_stem(title)}.{fmt}", data, content_type=mime))
