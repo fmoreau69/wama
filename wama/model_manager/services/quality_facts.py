@@ -213,24 +213,49 @@ def _failures(m, ctx):
     """Le nombre d'échecs du modèle (décision 2 de Fabien, 2026-12-25 : « on saurait statistiquement
     si le modèle échoue souvent ou non et on pourrait en donner l'info à l'utilisateur ») — dans les
     cards (`run_outcome.failure_counts`), et dans les évaluations, rattrapés ou non par une relance
-    (`internal_quality.evaluation_failures`)."""
+    (`internal_quality.evaluation_failures`).
+    Seuls ceux du MODÈLE (Fabien, 2026-12-26 : une panne du fournisseur, « surement pas un échec de
+    traduction ») : un échec passager n'en est pas un, et une exécution qu'une panne a empêchée ne
+    compte pas — ils vont à la disponibilité (`_availability`)."""
     out = []
     cards = ctx['card_failures'].get(m.model_key)
-    if cards and cards['runs']:
-        rate = 100.0 * cards['failed'] / cards['runs']
-        out.append((f"{cards['failed']} échec{'s' if cards['failed'] > 1 else ''} sur {cards['runs']} "
-                    f"exécution{'s' if cards['runs'] > 1 else ''} de cards ({rate:.1f} %)"
-                    + (f", dont {cards['transient']} passager{'s' if cards['transient'] > 1 else ''}"
-                       if cards['transient'] else ''), []))
+    if cards:
+        failed, runs = cards['failed'] - cards['transient'], cards['runs'] - cards['transient']
+        if runs > 0:
+            out.append((f"{failed} échec{'s' if failed > 1 else ''} sur {runs} "
+                        f"exécution{'s' if runs > 1 else ''} de cards ({100.0 * failed / runs:.1f} %)", []))
     bench = ctx['evaluation_failures'].get(m.model_key)
-    if bench and bench['items']:
-        lasting = bench['failed_items'] - bench['recovered']
-        out.append((f"évaluations : {bench['failed_items']} élément{'s' if bench['failed_items'] > 1 else ''} "
-                    f"tombé{'s' if bench['failed_items'] > 1 else ''} au moins une fois sur {bench['items']} "
-                    f"({100.0 * bench['failed_items'] / bench['items']:.1f} %, {bench['attempts']} "
-                    f"tentative{'s' if bench['attempts'] > 1 else ''} en échec), {bench['recovered']} "
-                    f"rattrapé{'s' if bench['recovered'] > 1 else ''} par une relance, {lasting} "
-                    f"resté{'s' if lasting > 1 else ''} en échec", []))
+    if bench:
+        answered = bench['items'] - bench['provider_lasting']
+        if answered > 0:
+            out.append((f"évaluations : {bench['model']} élément{'s' if bench['model'] > 1 else ''} en échec "
+                        f"sur {answered} ({100.0 * bench['model'] / answered:.1f} %)", []))
+    return out
+
+
+def _availability(m, ctx):
+    """La DISPONIBILITÉ du modèle chez sa source (Fabien, 2026-12-26 : un échec du fournisseur « doit
+    être classé à part, plutôt dans une note de disponibilité pour les distants ») — les échecs
+    PASSAGERS (saturation, limite de débit, délai, 5xx) des cards (`run_outcome.failure_counts`) et des
+    évaluations (`internal_quality.evaluation_failures`, appels refusés sur appels faits). Un modèle local
+    dit les siens « sur cette machine », comme sa vitesse (`_speed`). Les faits restent PAR MODÈLE : une
+    source annonce ses limites modèle par modèle (Albert, `source_quota`)."""
+    from .model_selector import is_cloud
+    where = 'chez sa source' if is_cloud(m) else 'sur cette machine'
+    out = []
+    cards = ctx['card_failures'].get(m.model_key)
+    if cards and cards['transient']:
+        out.append((f"{where} : {cards['transient']} exécution{'s' if cards['transient'] > 1 else ''} de cards "
+                    f"sur {cards['runs']} tombée{'s' if cards['transient'] > 1 else ''} sur une panne passagère "
+                    f"({100.0 * cards['transient'] / cards['runs']:.1f} %)", []))
+    bench = ctx['evaluation_failures'].get(m.model_key)
+    if bench and bench['provider'] and bench['calls']:
+        out.append((f"{where} : {bench['provider']} appel{'s' if bench['provider'] > 1 else ''} d'évaluation sur "
+                    f"{bench['calls']} refusé{'s' if bench['provider'] > 1 else ''} ou sans réponse "
+                    f"({100.0 * bench['provider'] / bench['calls']:.1f} %)"
+                    + (f", {bench['provider_lasting']} élément{'s' if bench['provider_lasting'] > 1 else ''} "
+                       f"laissé{'s' if bench['provider_lasting'] > 1 else ''} sans résultat"
+                       if bench['provider_lasting'] else ''), []))
     return out
 
 
@@ -262,6 +287,7 @@ QUALITY_FACTS: tuple = (
     ('reserve', 'Réserve', _reserve),
     ('speed', 'Vitesse apprise', _speed),
     ('failures', 'Échecs', _failures),
+    ('availability', 'Disponibilité', _availability),
     ('removal', 'Retrait', _removal),
 )
 

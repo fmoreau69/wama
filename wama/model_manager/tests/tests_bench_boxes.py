@@ -596,6 +596,7 @@ class OcrTestsBenchTest(TestCase):
             self.skipTest('benchpdf2md is not installed (manage.py install_library benchpdf2md)')
         from wama.common.models import ResultEvaluation
         from wama.model_manager.services import bench
+        from wama.model_manager.services.internal_quality import PER_ITEM_KEY
         self._page('handwritten_text', 'good', [
             {'type': 'present', 'text': 'Le Président', 'category': 'handwritten'}])
         self._page('forms', 'bad', [{'type': 'present', 'text': 'Nom : Dupont', 'category': 'forms'}])
@@ -627,10 +628,38 @@ class OcrTestsBenchTest(TestCase):
         self.assertEqual([os.path.join('forms', 'bad', 'bad.pdf')], list(measure['failures']))
         self.assertEqual((1, 1, 2), (measure['retried'], measure['recovered'],
                                      measure['failed_attempts']))
-        kept = ResultEvaluation.objects.get(model_key='albert:reader').detail[bench.FAILED_ATTEMPTS_KEY]
-        self.assertEqual({'forms': {'measured': 1, 'items': 1, 'attempts': 1, 'recovered': 0},
-                          'handwritten_text': {'measured': 1, 'items': 1, 'attempts': 1, 'recovered': 1}},
-                         kept)
+        row = ResultEvaluation.objects.get(model_key='albert:reader')
+        # The share of each (2026-12-26) : the unreadable page is the MODEL's, the page an outage
+        # delayed is its SOURCE's.
+        self.assertEqual({'forms': {'measured': 1, 'items': 1, 'attempts': 1, 'recovered': 0,
+                                    'model': 1, 'provider': 0, 'provider_lasting': 0},
+                          'handwritten_text': {'measured': 1, 'items': 1, 'attempts': 1, 'recovered': 1,
+                                               'model': 0, 'provider': 1, 'provider_lasting': 0}},
+                         row.detail[bench.FAILED_ATTEMPTS_KEY])
+        # 2026-12-26 (Fabien : « si fournisseur en cause, on ne range pas la note ») : a page the outage
+        # left UNREAD after every round — the note is not replaced, its failures are kept.
+        calls.clear()
+        calls['good.pdf'] = 1                         # every attempt of the pass falls on the outage
+        with mock.patch('wama.common.backends.manager.backend_instance_for_key', return_value=Backend()), \
+                mock.patch('wama.common.backends.manager.run_contract',
+                           side_effect=lambda engine, **values: (_ for _ in ()).throw(
+                               RuntimeError('Albert a refusé la requête (HTTP 429).'))
+                           if os.path.basename(values['work_file']) == 'good.pdf'
+                           else engine.run(**values)), \
+                mock.patch('wama.common.utils.network_retry.time.sleep'), \
+                mock.patch('wama.common.services.resource_governor.gpu_safe_mode', return_value=False), \
+                mock.patch('wama.model_manager.services.eta_estimator.record_run') as speed, \
+                override_settings(WAMA_FAILED_RETRIES=2):
+            measure = bench._bench_ocr(entry, reference, record=True)
+        speed.assert_not_called()
+        self.assertEqual([os.path.join('handwritten_text', 'good', 'good.pdf')], measure['unavailable'])
+        again = ResultEvaluation.objects.get(model_key='albert:reader')
+        self.assertEqual((row.value, row.reference_sha256, row.detail[PER_ITEM_KEY]),
+                         (again.value, again.reference_sha256, again.detail[PER_ITEM_KEY]),
+                         'the note ranged before stays')
+        self.assertEqual({'measured': 2, 'items': 2, 'attempts': 4, 'recovered': 1, 'model': 0,
+                          'provider': 4, 'provider_lasting': 1},
+                         again.detail[bench.FAILED_ATTEMPTS_KEY]['handwritten_text'])
 
     def test_the_ocr_bench_measures_the_remote_readers_too(self):
         from wama.model_manager.models import EXECUTION_CLOUD
@@ -815,11 +844,16 @@ class TranslationBenchTest(TestCase):
                 mock.patch.object(bench.time, 'perf_counter', side_effect=lambda: clock[0]), \
                 override_settings(WAMA_FAILED_RETRIES=2):
             measure = bench._bench_translation(entry, self.reference, user=mock.Mock())
-        answered = len(measure['per_item']) - len(measure['failures'])
-        self.assertEqual(10.0 * len(measure['failures']) + 1.0 * answered, measure['inference_s'],
-                         'each sentence counts its retained answer only')
+        # Only the RANGED sentences count their time (2026-12-26) : the refusal 10, the recovered one 1.
+        self.assertEqual(10.0 + 1.0, measure['inference_s'], 'each sentence counts its retained answer only')
         self.assertEqual(['fr-en/1', 'en-fr/1'], list(measure['failures']),
                          'the refusal stays, the outage that lasted stays, the recovered one goes')
+        # 2026-12-26 (Fabien : « si fournisseur en cause, on ne range pas la note […] on soumet à la
+        # relance ») : the pair whose sentence the outage left without an answer is NOT ranged.
+        self.assertEqual({'en-fr': 1}, measure['unranged'])
+        self.assertEqual(['fr-en'], sorted(measure['scores']))
+        self.assertEqual({'fr-en/1', 'fr-en/2'}, set(measure['per_item']))
+        self.assertEqual(1 + 3, measure['provider_attempts'], 'the recovered sentence 1, the lasting 3')
         self.assertEqual(1, calls['Le chat dort.'], 'a model refusal is never asked again')
         self.assertEqual(2, calls['Il pleut à Paris.'])
         self.assertEqual(1 + 2, calls['The cat is sleeping.'], 'one attempt, then the two relaunches')
@@ -829,6 +863,41 @@ class TranslationBenchTest(TestCase):
         # The knowledge of the failures is KEPT (Fabien, same day : « conserver la connaissance des
         # échecs ») : the refusal 1, the recovered sentence 1, the lasting outage 3.
         self.assertEqual(1 + 1 + 3, measure['failed_attempts'])
+        # RANGED : the note keeps the earlier measure of the pair the outage left, and the failures of
+        # every sentence called. First a pass where everything answers, then the outage again.
+        from wama.common.models import ResultEvaluation
+        from wama.model_manager.services.internal_quality import PER_ITEM_KEY
+
+        class Answers(Service):
+            def translate(self, text, source_lang, target_lang, **_):
+                return {'ok': True, 'text': text}
+
+        def record(service, **options):
+            calls.clear()
+            with mock.patch('wama.common.utils.translator.TranslatorService', service), \
+                    mock.patch.object(bench.time, 'sleep'), \
+                    mock.patch('wama.model_manager.services.eta_estimator.record_run') as speed, \
+                    override_settings(WAMA_FAILED_RETRIES=2):
+                bench._bench_translation(entry, self.reference, user=mock.Mock(), record=True, **options)
+            return speed, ResultEvaluation.objects.get(model_key='ilaas:m')
+
+        _speed, before = record(Answers)
+        speed, after = record(Service)
+        self.assertEqual(before.detail['scores']['en-fr'], after.detail['scores']['en-fr'])
+        self.assertEqual(before.detail[PER_ITEM_KEY]['en-fr/1'], after.detail[PER_ITEM_KEY]['en-fr/1'])
+        self.assertNotEqual(before.detail['scores']['fr-en'], after.detail['scores']['fr-en'])
+        self.assertEqual(1, speed.call_count, 'the ranged pair teaches its speed')
+        self.assertEqual({'measured': 4, 'items': 1, 'attempts': 3, 'recovered': 0, 'model': 0,
+                          'provider': 3, 'provider_lasting': 1},
+                         after.detail[bench.FAILED_ATTEMPTS_KEY]['en-fr'], 'its two sentences were called')
+        # Nothing to range at all (the outage pair alone) : the note's measure does not move, its kept
+        # failures grow, and no speed is learnt.
+        speed, alone = record(Service, pairs=['en-fr'])
+        speed.assert_not_called()
+        self.assertEqual((after.value, after.reference_sha256, after.detail['scores']),
+                         (alone.value, alone.reference_sha256, alone.detail['scores']))
+        self.assertEqual((6, 2, 6), tuple(alone.detail[bench.FAILED_ATTEMPTS_KEY]['en-fr'][k]
+                                          for k in ('measured', 'provider_lasting', 'provider')))
 
     def test_the_note_keeps_the_failures_of_each_pair_recovered_or_not(self):
         """2026-12-25 (Fabien : « garder l'information de l'échec […] conserver la connaissance des
@@ -847,12 +916,23 @@ class TranslationBenchTest(TestCase):
                                **{f'de-en/{k}': [0.0, 1.0] for k in range(3)}}}
         line = bench._merged_translation_line(
             kept, {'fr-en/1': [0.0, 100.0], 'fr-en/2': [100.0, 100.0], 'en-fr/1': [0.0, 100.0]},
-            {'fr-en': {'chrf': 50.0}}, {'fr-en/2': 'HTTP 503'}, 2.0,
-            {'pairs_declared': ['de-en', 'en-fr', 'fr-en']}, attempts={'fr-en/1': 2, 'fr-en/2': 4})
+            {'fr-en': {'chrf': 50.0}}, {'fr-en/2': 'refus du modèle', 'it-en/1': 'HTTP 429'}, 2.0,
+            {'pairs_declared': ['de-en', 'en-fr', 'fr-en', 'it-en']},
+            attempts={'fr-en/1': 2, 'fr-en/2': 1, 'it-en/1': 4}, provider={'fr-en/1': 2, 'it-en/1': 4},
+            unavailable=['it-en/1'], unranged_items=['it-en/1', 'it-en/2'])
+        # The share of each (2026-12-26) : a group kept before the split is read by `failure_split`
+        # — its relaunched sentences were the provider's, the others the model's — then accumulates.
         self.assertEqual({'de-en': {'sentences': 2, 'attempts': 5, 'recovered': 1, 'measured': 3},
                           'en-fr': {'measured': 1},
-                          'fr-en': {'items': 11, 'attempts': 15, 'recovered': 1, 'measured': 11}},
+                          'fr-en': {'items': 11, 'attempts': 12, 'recovered': 1, 'measured': 11,
+                                    'model': 10, 'provider': 2, 'provider_lasting': 0},
+                          'it-en': {'items': 1, 'attempts': 4, 'recovered': 0, 'measured': 2,
+                                    'model': 0, 'provider': 4, 'provider_lasting': 1}},
                          line[bench.FAILED_ATTEMPTS_KEY])
+        # A pair the outage left unranged : its sentences were CALLED (they count), never ranged.
+        self.assertNotIn('it-en', line['scores'])
+        self.assertNotIn('it-en/1', line[PER_ITEM_KEY])
+        self.assertEqual({'fr-en': 1}, line['failures_by_pair'], 'the failures of the ranged pairs only')
 
     def test_a_pair_has_one_name_for_its_sentences_its_sample_and_its_filter(self):
         """2026-12-25 review : the sentences were named by the draw's pair name (`translation_group`,

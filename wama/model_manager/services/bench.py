@@ -1405,29 +1405,41 @@ def _bench_ocr(entry: AIModel, sample: str, *, record: bool = False, limit: int 
     groups = {g: {'tests': n, 'passed': p, 'rate': round(p / n, 4) if n else None}
               for g, (p, n) in groups.items()}
     families = page_families(ref, entries)
+    # Une page restée en PANNE du lecteur distant après tous les tours n'a pas été lue : la note ne se
+    # range pas, celle d'avant reste — seuls ses échecs gardés s'enrichissent (Fabien, 2026-12-26 :
+    # « si fournisseur en cause, on ne range pas la note », la règle de la traduction).
+    unavailable = list(taken_up['unavailable'])
     if record and rate is not None:
         from wama.common.models import ResultEvaluation
         from wama.model_manager.services.eta_estimator import record_run
         from wama.model_manager.services.internal_quality import (FAMILIES_KEY, PER_ITEM_KEY,
                                                                    fold_failed_attempts)
-        record_run(entry.model_key, size=len(entries), unit=PAGE_UNIT, process_seconds=elapsed)
+        note_rows = dict(app=RECALL_APP, object_type=OCR_TESTS_OBJECT, object_id=entry.pk,
+                         metric=OCR_TESTS_METRIC)
         # Les échecs de lecture se CUMULENT d'une mesure à l'autre, par catégorie de page — la règle de
         # la traduction (`fold_failed_attempts`) : la note remplacée ne les efface pas.
-        kept_failures = (ResultEvaluation.objects.filter(
-            app=RECALL_APP, object_type=OCR_TESTS_OBJECT, object_id=entry.pk, metric=OCR_TESTS_METRIC)
-            .values_list('detail', flat=True).first() or {}).get(FAILED_ATTEMPTS_KEY)
+        kept_detail = ResultEvaluation.objects.filter(**note_rows).values_list('detail', flat=True).first()
+        kept_failures = (kept_detail or {}).get(FAILED_ATTEMPTS_KEY)
         group_of = {item['path']: item['group'] for item in entries}
         measured = {}
         for item in entries:
             measured[item['group']] = measured.get(item['group'], 0) + 1
         tried = fold_failed_attempts(
             kept_failures, {f"{group_of[p]}/{p}": n for p, n in taken_up['attempts'].items()},
-            {f"{group_of[p]}/{p}" for p in failures}, measured)
+            {f"{group_of[p]}/{p}" for p in failures}, measured,
+            provider={f"{group_of[p]}/{p}": n for p, n in taken_up['provider'].items()},
+            unavailable={f"{group_of[p]}/{p}" for p in unavailable})
+    if record and rate is not None and unavailable:
+        if kept_detail is not None:
+            ResultEvaluation.objects.filter(**note_rows).update(
+                detail=dict(kept_detail, **{FAILED_ATTEMPTS_KEY: tried}))
+    elif record and rate is not None:
+        record_run(entry.model_key, size=len(entries), unit=PAGE_UNIT, process_seconds=elapsed)
         # La population : les pages retenues et leurs tests, le correcteur (commit), les réglages.
         digest = hashlib.sha256('\n'.join(f"{i['path']}:{len(i['tests'])}" for i in entries).encode('utf-8'))
         digest.update(f'{ref["format"]}:{OCR_SCORER_ENGINE}:{mode}:{language}'.encode('utf-8'))
         ResultEvaluation.objects.update_or_create(
-            app=RECALL_APP, object_type=OCR_TESTS_OBJECT, object_id=entry.pk, metric=OCR_TESTS_METRIC,
+            **note_rows,
             defaults={'model_key': entry.model_key, 'value': rate, 'direction': 'lower',
                       'protocol': OCR_TESTS_PROTOCOL, 'reference_sha256': digest.hexdigest(),
                       'reference_name': ref.get('name') or os.path.basename(os.path.dirname(sample)),
@@ -1441,6 +1453,8 @@ def _bench_ocr(entry: AIModel, sample: str, *, record: bool = False, limit: int 
            'failures': failures, 'per_item': per_item,
            'retried': len(taken_up['retried']), 'recovered': len(taken_up['recovered']),
            'failed_attempts': sum(taken_up['attempts'].values()),
+           'provider_attempts': sum(taken_up['provider'].values()), 'unavailable': unavailable,
+           'rounds': taken_up['rounds'],
            's_per_page': round(elapsed / len(entries), 2) if entries else None}
     if keep_texts:
         out['texts'] = texts
@@ -1590,9 +1604,8 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
     # La durée de la réponse RETENUE de chaque phrase (relecture du 2026-12-25) : une tentative
     # tombée en panne puis refaite ne compte pas — sinon la vitesse apprise du modèle (`record_run`,
     # `ms_per_sentence`, l'axe rapide/qualité du tirage) paierait les pannes du fournisseur.
-    # ⚠ Une phrase en panne à TOUS les tours garde la durée de son dernier échec (un délai entier) :
-    # elle reste dans la note, donc au dénominateur de `ms_per_sentence` — l'en sortir suit la
-    # question ouverte (A) de `WAMA_QUALITE §10.13`.
+    # Une phrase en panne à TOUS les tours n'a pas de résultat : sa paire ne se range pas (ci-dessous),
+    # et ni sa durée ni ses caractères n'entrent dans la vitesse apprise (2026-12-26).
     seconds = {}
 
     def attempt(item):
@@ -1630,15 +1643,28 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
         return '' if res.get('ok') else str(res.get('error') or 'échec sans message')
     taken_up = retry_rounds(list(by_path), retake, failure_of, label=entry.model_key)
     retried, recovered = taken_up['retried'], len(taken_up['recovered'])
-    elapsed = sum(seconds.values())
+    # Une paire dont une phrase est restée en PANNE du fournisseur après tous les tours ne se range
+    # pas (Fabien, 2026-12-26 : « si fournisseur en cause, on ne range pas la note […] on signale
+    # simplement et on soumet à la relance ») : la panne n'est pas une traduction ratée, et le chrF du
+    # corpus d'une paire ne se calcule que sur toutes ses phrases. La mesure rangée d'avant de la paire
+    # reste ; ses échecs, eux, se gardent (la disponibilité de la source, `fold_failed_attempts`).
+    unranged = {}
+    for path in taken_up['unavailable']:
+        unranged[by_path[path]['group']] = unranged.get(by_path[path]['group'], 0) + 1
+    ranged = [item for item in entries if item['group'] not in unranged]
+    unranged_items = [item['path'] for item in entries if item['group'] in unranged]
+    elapsed = sum(seconds[item['path']] for item in ranged)
+    chars = sum(len(item['source']) for item in ranged)
     for item in entries:
+        res = answers[item['path']]
+        if not res.get('ok'):
+            failures[item['path']] = str(res.get('error') or '')[:300]
+    for item in ranged:
         res = answers[item['path']]
         if res.get('ok'):
             served = res.get('model') or entry.model_key
             served_by[served] = served_by.get(served, 0) + 1
         text = res.get('text') or '' if res.get('ok') else ''
-        if not res.get('ok'):
-            failures[item['path']] = str(res.get('error') or '')[:300]
         score = chrf.sentence_score(text, [item['reference']]).score
         per_item[item['path']] = [round(100.0 - score, 3), 100.0]
         pair = by_pair.setdefault(item['group'], {'hypotheses': [], 'references': []})
@@ -1650,13 +1676,25 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
     gap = sum(e for e, _n in per_item.values())
     length = sum(n for _e, n in per_item.values())
     rate = round(gap / length, 4) if length else None
+    note_rows = dict(app=RECALL_APP, object_type=TRANSLATION_OBJECT, object_id=entry.pk,
+                     metric=TRANSLATION_METRIC)
+    if record and rate is None and unranged and kept:
+        # Rien de rangé (toutes les paires mesurées sont restées en panne) : la note garde ses mesures,
+        # seuls ses échecs gardés s'enrichissent de ceux du jour.
+        from wama.common.models import ResultEvaluation
+        line = _merged_translation_line(kept, {}, {}, failures, 0.0, ref, attempts=taken_up['attempts'],
+                                        provider=taken_up['provider'],
+                                        unavailable=taken_up['unavailable'], unranged_items=unranged_items)
+        ResultEvaluation.objects.filter(**note_rows).update(
+            detail=dict(kept, **{FAILED_ATTEMPTS_KEY: line[FAILED_ATTEMPTS_KEY]}))
     if record and rate is not None:
         from wama.common.models import ResultEvaluation
         from wama.model_manager.services.eta_estimator import record_run
         record_run(entry.model_key, size=chars, unit=TRANSLATION_UNIT, process_seconds=elapsed)
         from wama.model_manager.services.internal_quality import ITEM_SPACE_KEY, PER_ITEM_KEY
         line = _merged_translation_line(kept or {}, per_item, scores, failures, elapsed, ref,
-                                        attempts=taken_up['attempts'])
+                                        attempts=taken_up['attempts'], provider=taken_up['provider'],
+                                        unavailable=taken_up['unavailable'], unranged_items=unranged_items)
         # La population : les phrases mesurées dans l'ordre déclaré, le jugement et sa version.
         judge = translation_judge(ref, chrf)
         ordered = sorted(line['per_item'], key=lambda p: (declared_order.get(p, len(declared_order)), p))
@@ -1676,8 +1714,7 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
         if space:
             line[ITEM_SPACE_KEY] = space
         ResultEvaluation.objects.update_or_create(
-            app=RECALL_APP, object_type=TRANSLATION_OBJECT, object_id=entry.pk,
-            metric=TRANSLATION_METRIC,
+            **note_rows,
             defaults={'model_key': entry.model_key, 'value': line.pop('rate'), 'direction': 'lower',
                       'protocol': TRANSLATION_PROTOCOL, 'reference_sha256': digest.hexdigest(),
                       'reference_name': ref.get('name') or os.path.basename(os.path.dirname(sample)),
@@ -1689,7 +1726,9 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
             'failures': failures, 'per_item': per_item, 'chrf_gap': rate, 'served_by': served_by,
             'retried': len(retried), 'recovered': recovered,
             'failed_attempts': sum(taken_up['attempts'].values()),
-            's_per_sentence': round(elapsed / len(entries), 2) if entries else None}
+            'provider_attempts': sum(taken_up['provider'].values()),
+            'unranged': dict(sorted(unranged.items())), 'rounds': taken_up['rounds'],
+            's_per_sentence': round(elapsed / len(ranged), 2) if ranged else None}
 
 
 def translation_judge(ref: dict, chrf) -> str:
@@ -1736,7 +1775,8 @@ def _translation_line_kept(entry: AIModel, ref: dict):
 
 
 def _merged_translation_line(kept: dict, per_item: dict, scores: dict, failures: dict,
-                             elapsed: float, ref: dict, attempts: dict = None) -> dict:
+                             elapsed: float, ref: dict, attempts: dict = None, provider: dict = None,
+                             unavailable=(), unranged_items=()) -> dict:
     """La note COMPLÉTÉE : ce que `kept` portait, ses paires remesurées remplacées par la mesure du
     jour (`per_item`, `scores`, `failures`). Rend le `detail` à ranger, plus `rate` (l'écart chrF
     sur toutes les phrases mesurées). `pairs_declared` : les paires de la référence — la note est
@@ -1744,7 +1784,11 @@ def _merged_translation_line(kept: dict, per_item: dict, scores: dict, failures:
     `attempts` : `{phrase: tentatives en échec}` de la mesure du jour (`network_retry.retry_rounds`),
     rattrapées ou non — CUMULÉ par paire (`FAILED_ATTEMPTS_KEY`, `fold_failed_attempts`) : la
     connaissance des échecs du modèle, que la note ne perd plus quand une reprise les rattrape ni
-    quand la paire se remesure (Fabien, 2026-12-25)."""
+    quand la paire se remesure (Fabien, 2026-12-25). `provider`, `unavailable` : la part de la
+    SOURCE dans ces échecs (`retry_rounds`, 2026-12-26) ; `unranged_items` : les phrases des paires que
+    la panne a laissées sans résultat — non rangées, la mesure d'avant de leur paire reste, mais elles
+    ont été APPELÉES : elles comptent aux échecs gardés de leur paire (la disponibilité de la source).
+    Seuls les échecs des paires RANGÉES entrent dans `failures_by_pair`."""
     from wama.model_manager.services.internal_quality import FAMILIES_KEY, PER_ITEM_KEY
     fresh = set(scores)
     old_items = kept.get(PER_ITEM_KEY) or {}
@@ -1761,14 +1805,15 @@ def _merged_translation_line(kept: dict, per_item: dict, scores: dict, failures:
     by_pair = {g: n for g, n in by_pair.items() if not fresh & set(g.split('+'))}
     for path in failures:
         group = path.split('/', 1)[0]
-        by_pair[group] = by_pair.get(group, 0) + 1
+        if group in fresh:
+            by_pair[group] = by_pair.get(group, 0) + 1
     # Les échecs se CUMULENT d'une mesure à l'autre, paire remesurée comprise (`fold_failed_attempts`).
     from wama.model_manager.services.internal_quality import fold_failed_attempts
     measured = {}
-    for path in per_item:
+    for path in list(per_item) + list(unranged_items):
         measured[path.split('/', 1)[0]] = measured.get(path.split('/', 1)[0], 0) + 1
     tried = fold_failed_attempts(kept.get(FAILED_ATTEMPTS_KEY), attempts, failures, measured,
-                                 kept_items=old_items)
+                                 kept_items=old_items, provider=provider, unavailable=unavailable)
     # Le temps : celui que la note portait (sa moyenne par phrase × ses phrases gardées) + le jour.
     kept_seconds = (kept.get('ms_per_sentence') or 0) / 1000.0 * len(merged.keys() - per_item.keys())
     seconds = kept_seconds + elapsed

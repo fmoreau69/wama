@@ -149,12 +149,18 @@ def retry_rounds(keys, attempt, failure_of, *, label: str = '', rounds=None,
     `on_round(tour, tours, n, attente)` : ce que l'appelant DIT pendant l'attente.
 
     Rend `{'retried': [clés reprises], 'recovered': [reprises qui ont réussi], 'attempts': {clé:
-    tentatives en échec}, 'failed': {clé: échec restant}, 'rounds': tours joués}` — la connaissance
-    des échecs se GARDE (Fabien, même jour : « conserver la connaissance des échecs pour ajouter une
-    mesure de nombre d'échecs des modèles »), qu'ils aient été rattrapés ou non."""
+    tentatives en échec}, 'provider': {clé: tentatives tombées sur une panne PASSAGÈRE}, 'failed':
+    {clé: échec restant}, 'unavailable': [clés dont l'échec restant est une panne passagère],
+    'rounds': tours joués}` — la connaissance des échecs se GARDE (Fabien, même jour : « conserver la
+    connaissance des échecs pour ajouter une mesure de nombre d'échecs des modèles »), qu'ils aient été
+    rattrapés ou non. Une panne du FOURNISSEUR n'est pas un échec du MODÈLE (Fabien, 2026-12-26 :
+    « surement pas un échec de traduction ») : `provider` et `unavailable` la mettent à part — la
+    disponibilité de la source, pas la qualité du modèle ; et un résultat que la panne a empêché de
+    produire ne se range pas (`unavailable`, à relancer)."""
     rounds = failed_retries() if rounds is None else max(0, int(rounds))
     keys = list(keys)
     attempts = {key: 1 for key in keys if failure_of(key)}
+    provider = {key: 1 for key in attempts if transient_text_reason(failure_of(key) or '')}
     retried, played = [], 0
     for index in range(rounds):
         again = [key for key in keys if transient_text_reason(failure_of(key) or '')]
@@ -171,12 +177,17 @@ def retry_rounds(keys, attempt, failure_of, *, label: str = '', rounds=None,
             if key not in retried:
                 retried.append(key)
             attempt(key)
-            if failure_of(key):
+            failure = failure_of(key)
+            if failure:
                 attempts[key] = attempts.get(key, 1) + 1
+                if transient_text_reason(failure):
+                    provider[key] = provider.get(key, 0) + 1
         played += 1
     failed = {key: failure_of(key) for key in keys if failure_of(key)}
     return {'retried': retried, 'recovered': [key for key in retried if key not in failed],
-            'attempts': attempts, 'failed': failed, 'rounds': played}
+            'attempts': attempts, 'provider': provider, 'failed': failed,
+            'unavailable': [key for key, failure in failed.items() if transient_text_reason(failure)],
+            'rounds': played}
 
 
 def asked_wait_s(exc):

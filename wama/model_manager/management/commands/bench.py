@@ -77,6 +77,14 @@ from wama.model_manager.services.code_bench import CODE_FIX_TASK
 class Command(BaseCommand):
     help = "Compare les modeles d'une tache sur un echantillon (mesures comparables, juge humain)."
 
+    @staticmethod
+    def _unranged_said(what: str, m: dict, kept: str) -> str:
+        """Ce qu'une panne du fournisseur a laissé sans résultat après tous les tours de reprise : non
+        rangé, la mesure d'avant reste, une relance à faire (Fabien, 2026-12-26 : « au-delà des 3
+        échecs, on signale simplement et on soumet à la relance »)."""
+        return (f"      NON RANGE {what} en panne du fournisseur apres {m.get('rounds', 0)} relance(s) "
+                f"-- {kept} rangee avant reste, a relancer")
+
     def add_arguments(self, parser):
         parser.add_argument('--task', required=True,
                             help=f"Tache a mesurer. Disponibles : {', '.join(available_tasks())}")
@@ -234,6 +242,8 @@ class Command(BaseCommand):
                 for name, row in sorted((m.get('scores') or {}).items()):
                     if name != 'all':
                         self.stdout.write(f"      {name:<20s} {row['rate']}  ({row['passed']}/{row['tests']})")
+                if m.get('unavailable'):
+                    self.stdout.write(self._unranged_said(f"{len(m['unavailable'])} page(s)", m, 'la note'))
                 continue
             elif task == 'translation':
                 gap = m.get('chrf_gap')             # une FRACTION : écart total / (100 × phrases)
@@ -245,6 +255,8 @@ class Command(BaseCommand):
                 if m.get('retried'):
                     self.stdout.write(f"      phrases reprises apres une panne du fournisseur "
                                       f"{m['retried']}, rendues {m.get('recovered', 0)}")
+                for pair, count in (m.get('unranged') or {}).items():
+                    self.stdout.write(self._unranged_said(f"{pair} : {count} phrase(s)", m, 'la paire'))
                 if len(m.get('served_by') or {}) > 1:
                     served = ', '.join(f"{key} {count}" for key, count in m['served_by'].items())
                     self.stdout.write(f"      traduit par : {served}")

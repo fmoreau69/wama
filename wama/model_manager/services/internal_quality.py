@@ -62,11 +62,32 @@ GROUP_SEP = '/'
 #: (`fold_failed_attempts`). La connaissance des échecs d'un modèle, qu'une reprise réussie ni une
 #: nouvelle mesure n'effacent (décision 2 de Fabien, 2026-12-25) ; lue par `evaluation_failures`. Les
 #: notes rangées le 25/12 avant le cumul disent `sentences` pour `items`, sans `measured`.
+#: Depuis le 2026-12-26 (Fabien : une panne du fournisseur « surement pas un échec de traduction »,
+#: « classé à part, plutôt dans une note de disponibilité pour les distants »), chaque groupe sépare
+#: aussi ce qui revient au MODÈLE de ce qui revient à sa SOURCE (`FAILURE_SPLIT_KEYS`, lus par
+#: `failure_split`) : `model` les items dont l'échec restant est une réponse du modèle (refus, réponse
+#: vide), `provider` les tentatives tombées sur une panne passagère, `provider_lasting` les items que la
+#: panne a empêchés jusqu'au bout — ceux-là n'ont pas de résultat, ils ne se rangent pas.
 FAILED_ATTEMPTS_KEY = 'failed_attempts_by_pair'
+FAILURE_SPLIT_KEYS = ('model', 'provider', 'provider_lasting')
+
+
+def failure_split(counts: dict) -> dict:
+    """La part du MODÈLE et celle de sa SOURCE dans les échecs gardés d'un groupe (`FAILED_ATTEMPTS_KEY`)
+    — `{'model', 'provider', 'provider_lasting'}`. Un groupe gardé avant le 2026-12-26 ne les sépare
+    pas : ses items rattrapés par une relance sont des pannes passagères (seules elles se reprennent,
+    `network_retry.retry_rounds`) ; ceux qui restent en échec, on ne sait pas — comptés au modèle,
+    comme avant, chacun pour une tentative."""
+    if 'model' in counts:
+        return {key: int(counts.get(key) or 0) for key in FAILURE_SPLIT_KEYS}
+    items = int(counts.get('items') or counts.get('sentences') or 0)
+    model = max(0, items - int(counts.get('recovered') or 0))
+    return {'model': model, 'provider': max(0, int(counts.get('attempts') or 0) - model),
+            'provider_lasting': 0}
 
 
 def fold_failed_attempts(kept: dict, attempts: dict, failures, measured: dict,
-                         kept_items: dict = None) -> dict:
+                         kept_items: dict = None, provider: dict = None, unavailable=()) -> dict:
     """Le `FAILED_ATTEMPTS_KEY` d'une note après une mesure : celui que la note portait (`kept`, la
     valeur rangée), PLUS la mesure du jour — `attempts` `{item: tentatives en échec}`
     (`retry_rounds`), `failures` les items encore en échec, `measured` `{groupe: items mesurés}`.
@@ -74,7 +95,12 @@ def fold_failed_attempts(kept: dict, attempts: dict, failures, measured: dict,
     groupe compte ses items mesurés, dénominateur du taux (`evaluation_failures`) — même sans échec.
     `kept_items` : les items que la note portait AVANT cette mesure (`PER_ITEM_KEY`) — le dénominateur
     d'un groupe rangé avant le cumul (sans `measured`), pour que ses échecs passés gardent les
-    phrases mesurées avec eux. Une même règle pour toute évaluation (traduction, OCR)."""
+    phrases mesurées avec eux. Une même règle pour toute évaluation (traduction, OCR).
+    `provider` `{item: tentatives tombées sur une panne passagère}` et `unavailable` (les items dont
+    l'échec RESTANT est une panne) — `retry_rounds` — séparent la part de la source de celle du modèle
+    (`failure_split`) ; un groupe gardé avant cette séparation est d'abord lu par elle."""
+    provider = provider or {}
+    unavailable = set(unavailable or ())
     folded = {group: dict(counts) for group, counts in (kept or {}).items()}
     for group, counts in folded.items():
         if 'measured' not in counts:
@@ -86,9 +112,16 @@ def fold_failed_attempts(kept: dict, attempts: dict, failures, measured: dict,
     for item, count in (attempts or {}).items():
         group = item.split(GROUP_SEP, 1)[0] if GROUP_SEP in item else ''
         seen = folded.setdefault(group, {})
+        if 'model' not in seen:
+            seen.update(failure_split(seen))
         seen['items'] = int(seen.get('items') or seen.pop('sentences', 0) or 0) + 1
         seen['attempts'] = int(seen.get('attempts') or 0) + int(count)
         seen['recovered'] = int(seen.get('recovered') or 0) + (item not in failures)
+        seen['provider'] += int(provider.get(item) or 0)
+        if item in unavailable:
+            seen['provider_lasting'] += 1
+        elif item in failures:
+            seen['model'] += 1
     return dict(sorted(folded.items()))
 
 
@@ -98,14 +131,19 @@ def evaluation_failures(model_keys=None) -> Dict[str, dict]:
     `items` mesurés, `failed_items` tombés au moins une fois, `attempts` en échec, `recovered` par une
     relance. Le dénominateur ne compte que les groupes dont la note garde les échecs (`measured`, ou,
     pour une note d'avant le cumul, ses items de ce groupe) : une paire mesurée avant que les échecs
-    ne se gardent ne sous-estime pas le taux. Un modèle dont aucune note ne garde d'échec est absent."""
+    ne se gardent ne sous-estime pas le taux. Un modèle dont aucune note ne garde d'échec est absent.
+    Et la part de chacun (2026-12-26, `failure_split`) : `model` les items en échec du MODÈLE,
+    `provider` les tentatives tombées sur une panne de sa SOURCE, `provider_lasting` les items que la
+    panne a empêchés jusqu'au bout, `calls` les appels faits (un par item mesuré, plus chaque relance)
+    — le dénominateur de la disponibilité."""
     from wama.common.models import ResultEvaluation
     rows = ResultEvaluation.objects.filter(**{f'detail__has_key': FAILED_ATTEMPTS_KEY})
     if model_keys is not None:
         rows = rows.filter(model_key__in=list(model_keys))
     found: Dict[str, dict] = {}
     for model_key, detail in rows.values_list('model_key', 'detail'):
-        seen = found.setdefault(model_key, {'items': 0, 'failed_items': 0, 'attempts': 0, 'recovered': 0})
+        seen = found.setdefault(model_key, {'items': 0, 'failed_items': 0, 'attempts': 0, 'recovered': 0,
+                                            'model': 0, 'provider': 0, 'provider_lasting': 0, 'calls': 0})
         per_item = (detail or {}).get(PER_ITEM_KEY)
         per_item = per_item if isinstance(per_item, dict) else {}
         for group, counts in ((detail or {}).get(FAILED_ATTEMPTS_KEY) or {}).items():
@@ -113,10 +151,18 @@ def evaluation_failures(model_keys=None) -> Dict[str, dict]:
             if measured is None:
                 measured = sum(1 for item in per_item
                                if (item.split(GROUP_SEP, 1)[0] if GROUP_SEP in item else '') == group)
+            failed = int(counts.get('items') or counts.get('sentences') or 0)
+            tried = int(counts.get('attempts') or 0)
+            recovered = int(counts.get('recovered') or 0)
             seen['items'] += int(measured or 0)
-            seen['failed_items'] += int(counts.get('items') or counts.get('sentences') or 0)
-            seen['attempts'] += int(counts.get('attempts') or 0)
-            seen['recovered'] += int(counts.get('recovered') or 0)
+            seen['failed_items'] += failed
+            seen['attempts'] += tried
+            seen['recovered'] += recovered
+            for key, n in failure_split(counts).items():
+                seen[key] += n
+            # Un appel par item, plus une relance par tentative en échec — sauf la dernière d'un item
+            # resté en échec, qui n'a pas été relancée.
+            seen['calls'] += int(measured or 0) + tried - (failed - recovered)
     return found
 
 

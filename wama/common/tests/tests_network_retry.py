@@ -168,6 +168,11 @@ class RetryRoundsTest(SimpleTestCase):
         self.assertEqual(['back'], out['recovered'])
         self.assertEqual({'refused', 'lasting', 'loop'}, set(out['failed']))
         self.assertEqual({'refused': 1, 'back': 1, 'lasting': 4, 'loop': 1}, out['attempts'])
+        # 2026-12-26 (Fabien : a provider outage, « surement pas un échec de traduction ») : the
+        # attempts lost to an outage are set apart from the model's answers, and what the outage left
+        # without a result is named — it is not ranged, it is to be relaunched.
+        self.assertEqual({'back': 1, 'lasting': 4}, out['provider'])
+        self.assertEqual(['lasting'], out['unavailable'])
         self.assertEqual(3, out['rounds'])
         self.assertEqual([mock.call(60), mock.call(120), mock.call(120)], sleep.call_args_list,
                          'the last wait repeats')

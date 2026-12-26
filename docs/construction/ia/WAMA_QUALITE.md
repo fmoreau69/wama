@@ -5241,6 +5241,49 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      comptent-ils dans le taux d'échec du modèle (ils s'y cumulent aujourd'hui) ? (3) les dix paires
      à zéro de la note 2758 : les retirer de la note (fr-en gardée) en attendant la remesure ?
      Ministral n'est pas relancé d'ici là.
+     ✅ **Tranchés par Fabien le 2026-12-26** : *« Pour 1, si fournisseur en cause, on ne range pas la
+     note […] on réessaye comme discuté précédemment. Au-delà des 3 échecs, on signale simplement et on
+     soumet à la relance. Pour 2 […] un échec du fournisseur doit être classé à part, plutôt dans une
+     note de disponibilité pour les distants »* ; (3) « retire les dix paires à zéro ».
+     **(1) Non rangé.** `network_retry.retry_rounds` rend aussi `provider` (les tentatives tombées sur
+     une panne passagère) et `unavailable` (les éléments dont l'échec RESTANT est une panne). Une paire
+     de traduction dont une phrase est dans `unavailable` ne se range pas : sa mesure d'avant reste, ni
+     sa durée ni ses caractères n'entrent dans la vitesse apprise, et `bench` le dit (« NON RANGE <paire> :
+     N phrase(s) en panne du fournisseur après K relance(s) — la paire rangée avant reste, à relancer ») ;
+     le journal ne dit donc pas « phrases en echec 0 », et le script des vagues la refait. Une page d'OCR
+     dans `unavailable` : la note entière ne se remplace pas (elle n'est pas complétée par groupe). Dans
+     les deux cas les échecs du jour s'ajoutent aux échecs gardés de la note en place. Un lot de cards dit,
+     après ses relances : « toujours en échec après N relances automatiques (panne passagère) : à
+     relancer » (`batch_plan.retake_failures`). « La note est alors 0 ? » : non — la paire n'est pas
+     rangée, rien n'est écrit pour elle que ses échecs.
+     **(2) La part du modèle et celle de sa source.** Chaque groupe des échecs gardés
+     (`internal_quality.FAILED_ATTEMPTS_KEY`) sépare `model` (éléments dont l'échec restant est une
+     réponse du modèle : refus, réponse vide, boucle), `provider` (tentatives tombées sur une panne) et
+     `provider_lasting` (éléments laissés sans résultat) — `fold_failed_attempts` ; un groupe gardé avant
+     se lit par `failure_split` (ses éléments rattrapés étaient des pannes : seules elles se reprennent ;
+     les autres comptés au modèle, comme avant). La fiche de qualité (`quality_facts`) a deux lignes :
+     « Échecs » ne compte plus que ceux du modèle — dans les cards, échecs non passagers sur exécutions
+     non empêchées ; dans les évaluations, éléments en échec du modèle sur éléments répondus — et
+     « Disponibilité » (nouvelle), les échecs passagers des cards et les appels d'évaluation refusés ou
+     sans réponse sur appels faits (`evaluation_failures` : `calls`), « chez sa source » pour un distant,
+     « sur cette machine » pour un local, comme la vitesse apprise. ⚠ **« Ce n'est pas ce que j'avais
+     déjà dit ? »** : aucune trace écrite d'une « note de disponibilité » avant ce message (docs et
+     échanges relus ; le mot n'y apparaît pas). **Agrégat par fournisseur** : les faits restent par
+     (source, modèle) — Albert annonce ses plafonds MODÈLE par modèle (`source_quota`, `46a6b254e`), un
+     agrégat stocké perdrait cette distinction ; la vue par fournisseur, si elle est voulue, se DÉRIVE
+     de ces faits à la lecture (somme par source déclarée, `external_sources.model_origin`). ⏳ non
+     construite : à décider par Fabien.
+     **(3) Fait** : la note 2758 ne porte plus que fr-en (copie de sauvegarde prise avant, au
+     scratchpad de la session) — valeur 0,9394 → 0,3329, 11 132 → 1 012 phrases, empreinte recalculée
+     sur fr-en par la règle du banc (prouvée d'abord en reproduisant l'empreinte d'avant), 262,9 →
+     1 626,3 ms par phrase (temps de fr-en lu au journal de la vague) ; ses dix paires gardent leurs
+     échecs, toutes rangées à la source (`provider` 4 048 par paire, 4 260 pour en-fr dont les 53 échecs
+     de sa mesure d'avant, de même nature) ; rapport de traduction régénéré.
+     Gardes : `RetryRoundsTest`, `TranslationBenchTest` (`…provider_outage…` étendue : paire non rangée,
+     mesure d'avant gardée, rien de rangé du tout ; `…note_keeps_the_failures…`),
+     `OcrTestsBenchTest.test_a_page_lost_to_an_outage…`, `EachScaleLeadsToItsReportTest
+     .test_the_sheet_says_how_often_the_model_failed`, `ALotTakesUpItsFailuresAtTheEndOfItsPassTest` ;
+     quatorze contre-épreuves rouges.
      **Mêmes phrases pour tous, mesuré le même jour** sur les notes rangées : dans chacune des 28
      paires, chaque modèle mesuré porte exactement les mêmes 1 012 phrases (aucun écart) ; chacune
      part entière (la plus longue des 28 336 phrases sources fait 455 caractères, `TranslatorService._chunk`

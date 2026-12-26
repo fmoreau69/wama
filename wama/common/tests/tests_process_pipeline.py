@@ -4353,7 +4353,8 @@ class ALotTakesUpItsFailuresAtTheEndOfItsPassTest(TestCase):
                                  (start.call_args_list[0].kwargs['batch_mode'] or {}).get('mode'),
                                  'the relaunch keeps the mode of its gesture')
                 lasting = {pk: message for pk, message in said if 'Fin de passe' in message}
-                self.assertIn('toujours en échec après 2 relances', lasting[a.pk])
+                self.assertIn('toujours en échec après 2 relances automatiques (panne passagère) : à relancer',
+                              lasting[a.pk])
                 self.assertIn('non passager, non relancé', lasting[b.pk])
                 self.assertIn('arrêtée, non relancée', lasting[d.pk])
                 self.assertIn('interrompue sans échec écrit', lasting[e.pk])
