@@ -40,6 +40,7 @@
             if (!response.ok) {
                 var refusal = new Error(data.error || 'le serveur a répondu ' + response.status);
                 refusal.statement = data.statement;
+                refusal.confirm = data.confirm;
                 throw refusal;
             }
             return data;
@@ -51,8 +52,10 @@
                                        'X-CSRFToken': WamaApp.csrfToken() } }).then(readJson);
     }
 
-    /** UN geste, puis la page relue ; `null` et le motif affiché si le serveur refuse. Un classeur PARTAGÉ
-     *  peut demander un consentement avant de recevoir un élément : on le fait valider, puis on renvoie. */
+    /** UN geste, puis la page relue ; `null` et le motif affiché si le serveur refuse. Un geste qui DONNE À
+     *  VOIR (classer, ranger ou créer dans un classeur partagé) est d'abord dit par le serveur : on fait
+     *  valider avec qui on partage, puis on renvoie — ici, donc par tous les chemins de la page. De même le
+     *  consentement d'un élément qui porte une personne. */
     function act(payload) {
         return post(API + 'act/', payload).then(function (done) {
             refresh();
@@ -62,6 +65,11 @@
             }
             return done;
         }, function (error) {
+            if (error.confirm && !payload.agreed) {
+                return WamaApp.ask({ text: error.confirm, okLabel: 'Partager', danger: false }).then(function (answer) {
+                    return answer.ok ? act(Object.assign({}, payload, { agreed: true })) : null;
+                });
+            }
             if (!error.statement || payload.consent) { say(error.message, 'danger'); return null; }
             return WamaApp.ask({ text: error.message + ' ' + error.statement, okLabel: 'Classer', danger: false,
                                  option: { label: 'Je valide ce consentement', checked: false } })
@@ -75,15 +83,6 @@
 
     /** Le chemin d'un classeur, et QUI le voit s'il est partagé — dit avant d'y classer. */
     function pathOf(binder) { return binder.path + (binder.shared ? ' — visible par ' + binder.shared : ''); }
-
-    /** Glisser dans un classeur PARTAGÉ donne à voir : on le dit, et on attend l'accord. Le menu, lui, l'écrit
-     *  sur chaque classeur avant le clic (`pathOf`). */
-    function agreeToBeSeen(binder, what) {
-        if (!binder.shared) return Promise.resolve(true);
-        return WamaApp.ask({ text: 'Classer ' + what + ' dans « ' + binder.name + ' » ? Visible alors par '
-                                 + binder.shared + '.', okLabel: 'Classer', danger: false })
-            .then(function (answer) { return answer.ok; });
-    }
 
     /** « Partager… » : la fenêtre de tout WAMA ; rend la promesse de sa FERMETURE, l'arbre relu. */
     function share(binder) {
@@ -416,12 +415,8 @@
             if (moved === binder.pk) return;
             var held = state.binders.filter(function (b) { return b.pk === moved; })[0];
             if (held && held.parent === binder.pk) return;                  // il y est déjà
-            agreeToBeSeen(binder, held ? '« ' + held.name + ' »' : coords.length + ' élément'
-                                                                 + (coords.length > 1 ? 's' : '')).then(function (agreed) {
-                if (!agreed) return null;
-                return act(moved ? { action: 'move', pk: moved, parent: binder.pk }
-                                 : { action: 'file', pk: binder.pk, elements: coords });
-            }).then(function (done) {
+            act(moved ? { action: 'move', pk: moved, parent: binder.pk }
+                      : { action: 'file', pk: binder.pk, elements: coords }).then(function (done) {
                 if (moved) return;
                 if (done) say(done.added ? done.added + ' classé' + (done.added > 1 ? 's' : '') + ' dans « '
                                            + binder.name + ' »' + (done.shared ? ', visible par ' + done.shared : '')

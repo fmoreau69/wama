@@ -4912,9 +4912,9 @@ ses attributs `participant_id`, `scenario` et `groupe`.
   aussi dans un nom de dossier (« Leroy_nuit_02 »). Un code de participant seul (« P01 ») n'est
   pas un nom de personne : il sort. ⚠ *Mesuré le 2026-12-26 sur les détecteurs installés* : un nom de FICHIER entier
   (« P01_ville.wdat », comme « claude_code.py ») est pris par GLiNER pour un identifiant d'utilisateur ; un cloud
-  commercial en reçoit donc un pseudonyme distinct par base, remis dans la réponse, et ne lit pas « ville ». À trancher
-  (Fabien) : le laisser ainsi, ou laisser sortir un nom de fichier où aucune personne, aucun lieu ni longue suite de
-  chiffres n'est lu. ⚠ Le CLI Claude Code lit les résultats d'outils par le serveur MCP, hors de cette porte (`ROADMAP
+  commercial en reçoit donc un pseudonyme distinct par base, remis dans la réponse, et ne lit pas « ville ». **Laissé
+  ainsi, décision de Fabien du 2026-12-26** (l'autre voie : laisser sortir un nom de fichier où aucune personne, aucun
+  lieu ni longue suite de chiffres n'est lu). ⚠ Le CLI Claude Code lit les résultats d'outils par le serveur MCP, hors de cette porte (`ROADMAP
   §16.4bis`, connu). Cent bases au plus par appel. Base réelle de 2019 : 0,13 s, aucune valeur sortie.
 
 ### 13.16 RGPD et SI de laboratoire — non bloquant, mais UNE chose est gratuite maintenant

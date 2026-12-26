@@ -71,13 +71,25 @@ def filed(request):
                                      for b in binders.tree(request.user)], 'asked': len(coords)})
 
 
+def _sharing_notice(user, action, data, coords) -> str:
+    """Le texte à faire valider avant ce geste, '' s'il ne donne rien de neuf à voir."""
+    from wama.common.services.binder_sharing import notice
+    target = data.get('pk') if action == 'file' else data.get('parent') if action in ('create', 'move') else None
+    if not target:
+        return ''
+    return notice(user, binders.binder_of(user, target), coords,
+                  rows=[binders.binder_of(user, data.get('pk'))] if action == 'move' else (),
+                  name=' '.join(str(data.get('name') or '').split()) if action == 'create' else '')
+
+
 @login_required
 @require_POST
 def act(request):
     """Un GESTE, corps JSON `{action, …}` : `create` (name, parent?, tone?, elements?), `update` (pk,
     name?, tone?), `kind` (pk, kind, subject? | new_name?), `move` (pk, parent?), `delete` (pk), `file` / `unfile` (pk, elements), `filter`
     (pk?, surface?). `consent` : le consentement validé, quand un classeur PARTAGÉ reçoit un élément qui
-    porte une personne (409 et `statement` sans lui)."""
+    porte une personne (409 et `statement` sans lui). `agreed` : la personne a lu avec qui elle partage ; sans
+    lui, un geste qui donne à voir répond 409 et `confirm`, le texte à faire valider (`binder_sharing.notice`)."""
     try:
         data = json.loads(request.body or '{}')
         coords = _coords(data.get('elements'))
@@ -90,6 +102,8 @@ def act(request):
     user, pk, action = request.user, data.get('pk'), data.get('action')
     consent = data.get('consent') is True
     try:
+        if data.get('agreed') is not True and (text := _sharing_notice(user, action, data, coords)):
+            return JsonResponse({'error': text, 'confirm': text}, status=409)
         if action == 'create':
             with transaction.atomic():
                 row = binders.create(user, data.get('name'), parent=data.get('parent'),

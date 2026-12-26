@@ -2725,6 +2725,16 @@ def check_binders():
                 asked = page.evaluate("() => ((window.__wamaConfirmSeen || [])[0] || {}).text || ''")
                 verdicts.append((name_b in asked and '1 personne' in asked,
                                  f'glisser dans un classeur partagé demande en disant qui voit ({asked[:90]!r})'))
+                # …et par le MENU, qui classait sans rien demander jusqu'au 2026-12-26.
+                page.evaluate("() => { window.__wamaConfirmSeen = []; }")
+                page.locator(card(first.pk)).first.click(button='right', position={'x': 30, 'y': 12})
+                page.locator(item('Classer dans')).first.click()
+                _attendre_sous(page)
+                page.locator(f'.wama-cm-sous .wama-cm-item:has-text("{name_b}")').first.click()
+                page.wait_for_selector(f"{card(first.pk)} {chip(name_b)}", timeout=15000)
+                asked = page.evaluate("() => ((window.__wamaConfirmSeen || [])[0] || {}).text || ''")
+                verdicts.append(('sur le point de partager' in asked and '1 personne' in asked,
+                                 f'« Classer dans… » le demande aussi ({asked[:90]!r})'))
                 page.goto(f'{BASE_URL}/common/binders/{boxes[0].pk}/', wait_until='load', timeout=60000)
                 page.locator('[data-binder-act="kind"]').click()
                 page.locator(item('Projet')).first.click()

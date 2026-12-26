@@ -781,6 +781,41 @@ class BinderSharingTest(TestCase):
         from wama.common.services.access_requests import collaboration_grant
         self.assertIsNotNone(collaboration_grant(self.other, card))
 
+    def test_every_page_gesture_says_with_whom_before_it_shares(self):
+        """File, nest, create inside : the ROUTE asks (Fabien, 2026-12-26), so no path of the page can skip it.
+        Silent when nothing new is given to see."""
+        top, low, private = self._box(name='top'), self._box(self._card(), name='low'), self._box(name='alone')
+        self._share(top)
+        self._share_project(top)
+        card, received = self._card(), self._card(owner=self.other)
+        self.model.objects.filter(pk=received.pk).update(visibility='public')
+        self.client.force_login(self.me)
+
+        def act(action, **more):
+            return self.client.post(reverse('common:api_binders_act'), json.dumps({'action': action, **more}),
+                                    content_type='application/json')
+        filing = [[self.surface, 'element', card.pk]]
+        asked = [('file', {'pk': top.pk, 'elements': filing}), ('move', {'pk': low.pk, 'parent': top.pk}),
+                 ('create', {'name': 'born', 'parent': top.pk})]
+        for action, more in asked:
+            with self.subTest(action=action):
+                before = (Binder.objects.count(), BinderEntry.objects.count())
+                said = act(action, **more)
+                self.assertEqual(409, said.status_code)
+                self.assertIn('Essai (wama-binder-trial) et 1 personne', said.json()['confirm'])
+                self.assertIn('sur le point de partager', said.json()['confirm'])
+                # The project answers by its lead, who is not `me` : taking it back will need them, and it is said.
+                self.assertIn('accord', said.json()['confirm'])
+                self.assertEqual(before, (Binder.objects.count(), BinderEntry.objects.count()))
+                self.assertEqual(200, act(action, agreed=True, **more).status_code)
+        for action, more in [('file', {'pk': top.pk, 'elements': filing}),                      # already there
+                             ('file', {'pk': top.pk, 'elements': [[self.surface, 'element', received.pk]]}),
+                             ('move', {'pk': low.pk, 'parent': top.pk}),                        # already there
+                             ('file', {'pk': private.pk, 'elements': filing}),
+                             ('create', {'name': 'mine', 'parent': private.pk})]:
+            with self.subTest(silent=action, more=more):
+                self.assertEqual(200, act(action, **more).status_code)
+
     def test_what_shows_a_person_waits_for_the_consent_of_any_share(self):
         """Sharing the binder, then filing in it once shared : both ask, nothing is written before."""
         from unittest import mock
@@ -796,7 +831,7 @@ class BinderSharingTest(TestCase):
 
             def file(**more):
                 return self.client.post(reverse('common:api_binders_act'), json.dumps(
-                    {'action': 'file', 'pk': box.pk, 'elements': [[self.surface, 'element', late.pk]], **more}),
+                    {'action': 'file', 'agreed': True, 'pk': box.pk, 'elements': [[self.surface, 'element', late.pk]], **more}),
                     content_type='application/json')
             refused = file()
             self.assertEqual((409, 1), (refused.status_code, box.entries.count()))

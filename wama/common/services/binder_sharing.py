@@ -640,6 +640,40 @@ def gate(user, binder, coords=(), rows=(), consent=False) -> None:
                                     statement=CONSENT_STATEMENT.format(subject=subject))
 
 
+def notice(user, binder, coords=(), rows=(), name: str = '') -> str:
+    """Ce que la page dit AVANT de classer dans un classeur partagé (Fabien, 2026-12-26 : « Vous êtes sur le
+    point de partager xxx avec xxx ») — '' quand ce geste ne donne rien de neuf à voir : classeur privé, élément
+    déjà classé là ou qui n'est pas à `user`, sous-classeur que les mêmes partages atteignent déjà. `rows` : des
+    classeurs qu'on y range ; `name` : un classeur qu'on y crée. Demandée par la ROUTE de la page, donc par tous
+    ses chemins ; l'assistant a sa propre question (`tool_api._into_shared_binder`)."""
+    from .share_removal import _level_voice
+    from .sharing import _porte_la_visibilite, scope_label
+    sources = {source.pk for source in sharing_binders(binder)}
+    if not sources:
+        return ''
+    coords = [(str(f), n or binders.ELEMENT, str(i)) for f, n, i in coords]
+    held = set(binder.entries.values_list('family', 'nature', 'element_id'))
+    seen = {coord: obj for coord, obj in binders.resolve(user, [c for c in coords if c not in held]).items()
+            if not isinstance(obj, str) and owner_id_of(obj) == user.pk and _porte_la_visibilite(obj)}
+    given = [f'« {label} »' for label in binders._names(seen).values()]
+    given += [f"le classeur « {row.name} » et ce qu'il contient" for row in rows
+              if not sources <= {source.pk for source in sharing_binders(row)}]
+    if name:
+        given.append(f'le classeur « {name} » et ce que vous y classerez')
+    if not given:
+        return ''
+    if len(given) > 3:
+        given[3:] = [f"{len(given) - 3} autre{'s' if len(given) > 4 else ''}"]
+    said = ' et '.join(filter(None, (', '.join(given[:-1]), given[-1])))
+    text = (f"Vous êtes sur le point de partager {said} avec {audiences([binder]).get(binder.pk, '')} : "
+            f"le classeur « {binder.name} » est partagé.")
+    if binder.visibility != PRIVATE and not _level_voice(user, binder)[0]:
+        level = 'tout le monde' if binder.visibility == ScopedVisibility.VIS_PUBLIC else scope_label(binder)
+        text += (f" Vous ne répondez pas de ce niveau ({level}) : pour revenir en arrière, il faudra l'accord de "
+                 "ses responsables.")
+    return text
+
+
 def filed(binder, coords=(), rows=()) -> None:
     """Des éléments (`coords`) ou des classeurs (`rows`) viennent d'ENTRER dans `binder` : ils reçoivent ses
     partages, et ceux des classeurs qui le contiennent (`_sources`). Classer est un geste : ce qu'on avait retiré à
