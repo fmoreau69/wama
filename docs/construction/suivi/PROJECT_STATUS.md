@@ -35832,3 +35832,38 @@ toutes rouges par leur cause. 🔄 Toujours écrits, pas joués : `common.previe
 `common.preview_chat_job` (carte prise, et le code n'est pas en service avant la relance).
 ⏳ À Fabien, en plus de (a)(b)(c) : (g) un modèle de conversation local non installé — refusé à la
 porte et offert par le sélecteur (mesuré : 0 cas sur 7 aujourd'hui).
+
+## §SUITE — 2026-12-26 (matin), « NOTES, ÉVALUATIONS : PANNE DU FOURNISSEUR NON RANGÉE, DISPONIBILITÉ, RELECTURE À NEUF » — ✅ commité (`5f3fb49af`, `56e9c9411`, `86b6b8916`), non poussé — 🔚 Fabien tranche le plafond du jour d'Albert, puis relancer
+
+**Décisions 1 et 2 de Fabien (2026-12-26), exécutées** (`5f3fb49af`) : une paire ou une note dont un
+élément reste en panne du fournisseur après les relances ne se range pas (la mesure d'avant reste,
+« à relancer ») ; un échec du fournisseur va à une ligne « Disponibilité » de la fiche, plus à
+« Échecs ». Note 2758 (Ministral) réduite à fr-en avec l'accord de Fabien (copie prise avant).
+Détail : `WAMA_QUALITE.md §10.13`, bloc « Tranchés par Fabien le 2026-12-26 ».
+
+**Relecture à neuf** (`4fb2966b0` et `5f3fb49af`) : sept écarts, corrigés ou mesurés (`56e9c9411`,
+doc dérivée `86b6b8916`) — même bloc de `WAMA_QUALITE.md`, « Relecture à neuf du même jour ».
+⭐ Le plus lourd, MESURÉ : les 11 210 échecs de Ministral (nuit + 05:13) sont des refus de WAMA
+lui-même, pas d'Albert — Albert annonce 1 000 requêtes par jour et par modèle, `background_room`
+garde la dernière part aux échanges (1 611 comptées). Ils comptaient à la disponibilité d'Albert ;
+désormais `network_retry.held_back` → `held` : ni tentative, ni panne, pas de reprise dans la minute.
+Aussi : clé refusée / modèle inconnu → à la source (`source_refused`) ; échecs de cards qui tiennent
+à WAMA (route, durée maximale, service abandonné) hors du taux du modèle (`run_outcome.NOT_MODEL_*`) ;
+OCR aligné sur la traduction ; phrase de fin de lot juste.
+Gardes étendues, huit contre-épreuves rouges. Périphérie WSL : 2 205 tests, 3 rouges, aucun à cette
+session — `DownloadTokenTest.test_an_access_refusal_says_where_to_set_the_token` (le message dit
+« Mes connexions » depuis `8d42dbca6` du 24/12, le test attend « Profil »), fusion `transcriber_01`,
+manifeste exporté de l'imager (préexistants).
+
+**⏳ À trancher par Fabien** (au domicile, même bloc) : (i) le plafond du jour d'Albert — une paire
+FLORES+ = 1 012 appels, un banc en a 800 par jour et par modèle : aucune paire Albert ne finit dans
+la journée (garder les phrases traduites d'un jour à l'autre, échantillon plus petit, ou plusieurs
+phrases par appel) ; (ii) un modèle LOCAL en délai ; (iii) la note 2758 garde encore, comptés
+« source », les refus de WAMA de la nuit et de 05:13 (10 × 4 048 + en-fr) — les retirer (écriture
+en base : son accord).
+
+**Pendings système** : relancer web + workers (la reprise des lots et la fiche de qualité servent le
+code neuf) ; vague ILaaS llama relancée à 06:32 (journal au scratchpad de la session, `record_waves`),
+Ministral / gpt-oss / deepseek SUSPENDUS (plafond d'Albert, point (i)) ; gabarit du rapport de
+traduction non commité (fin des vagues) ; migration `model_manager 0039` non commitée (décision de
+Fabien) ; push.
