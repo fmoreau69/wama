@@ -451,7 +451,6 @@ assumé ET déclaré, ou assumé dont le fichier a disparu, sort en ❌.
 | `during_preview_variants` — Aperçu « pendant » à plusieurs vues | **6** app(s) : anonymizer, avatarizer, composer, enhancer, imager, synthesizer | `wama/common/utils/preview_utils.py` |
 | `add_to_queue` — Ajout à la file (mode attache) | **5** app(s) : avatarizer, composer, imager, synthesizer, transcriber | `wama/common/static/common/js/wama-app-base.js` |
 | `durations` — Durées lisibles | **5** app(s) : anonymizer, composer, describer, synthesizer, transcriber | `wama/common/utils/durations.py` |
-| `overlay_layers` — Couches d'une surcouche (ce qu'un lecteur montre par-dessus un média) | **5** app(s) : anonymizer, composer, describer, reader, transcriber | `wama/common/utils/overlay_layers.py` |
 | `process_runs` — Lignes d'exécution des process | **5** app(s) : composer, describer, reader, synthesizer, transcriber | `wama/common/services/process_runs.py` |
 | `surfaces` — Surfaces — pages d'édition composées de briques | **5** app(s) : anonymizer, composer, describer, reader, transcriber | `wama/common/surfaces.py` |
 | `audio_decode` — Décodage audio robuste | **4** app(s) : avatarizer, converter, describer, transcriber | `wama/common/utils/audio_decode.py` |
