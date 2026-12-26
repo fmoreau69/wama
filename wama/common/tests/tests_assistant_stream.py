@@ -835,7 +835,7 @@ class DiscussionMenuTest(SimpleTestCase):
         ctx.eval("chat.takeThread({thread: 'k3'}); press(1);")
         self.assertEqual('', ctx.eval('chat.input.value'), 'down to the draft')
         # Discussion still unknown: the server is asked for the OPEN one (no key; an empty key names the
-        # first one), and what was sent goes to the one it names, never to the one chosen next.
+        # first one). What no discussion received follows to the next one shown, the one chosen included.
         ctx.eval("fetch = function () { return Promise.reject(new Error('coupé')); };"
                  "chat.threadKey = null; chat.sent = null; put('avant'); chat.send();")
         ctx.eval("put(''); var urls = []; fetch = function (url, o) { urls.push(url); var d = {thread: o && o.method ? 'k9' : 'k8', sent: [],"
@@ -843,16 +843,25 @@ class DiscussionMenuTest(SimpleTestCase):
                  " return Promise.resolve(d); } }); }; press(-1);")
         self.assertEqual(['avant', False], self._read(ctx, "[chat.input.value, urls[0].indexOf('thread=') > 0]"))
         ctx.eval("chat.threadAction({action: 'new'});")
-        self.assertEqual(['k9', 'avant', False], self._read(
-            ctx, "[chat.threadKey, JSON.parse(kept['wama.assistant.sent:7:k8'])[0].text,"
-                 " 'wama.assistant.sent:7:k9' in kept]"))
-        # The server could not name it: kept apart, still not given to the one that was chosen.
-        ctx.eval("var ok = fetch; fetch = function (url, o) { return o && o.method ? ok(url, o)"
-                 " : Promise.reject(new Error('coupé')); };"
-                 "chat.threadKey = null; kept['wama.assistant.sent:7:?'] = JSON.stringify([{text: 'seul', files: [], at: 6}]);"
-                 "chat.threadAction({action: 'new'});")
-        self.assertEqual(['k9', True, False], self._read(
-            ctx, "[chat.threadKey, 'wama.assistant.sent:7:?' in kept, 'wama.assistant.sent:7:k9' in kept]"))
+        self.assertEqual(['k9', 'avant'], self._read(
+            ctx, "[chat.threadKey, JSON.parse(kept['wama.assistant.sent:7:k9'])[0].text]"))
+        # What the server DID receive is in the discussion that was open: never offered in another.
+        ctx.eval("chat.threadKey = null; chat.sendBlocking = function () { return Promise.resolve(); };"
+                 "chat.nameThread = function () {}; put('reçu'); chat.send();")
+        self.assertEqual('[]', ctx.eval("kept['wama.assistant.sent:7:?']"))
+        # The page that already carries its discussion (home) offers it as well.
+        ctx.eval("kept['wama.assistant.sent:7:?'] = JSON.stringify([{text: 'du volet', files: [], at: 6}]);"
+                 "document.getElementById = function () { return null; };"
+                 "chat.threadKey = 'k7'; chat.cfg.threadEl = 'el'; chat.loadThread(); chat.cfg.threadEl = '';")
+        self.assertIn('du volet', ctx.eval("kept['wama.assistant.sent:7:k7']"))
+        # Pressed while the panel is still asking which discussion is open: served once it is known.
+        ctx.eval("var opened; fetch = function (url) { return url.indexOf('sent=1') < 0"
+                 " ? new Promise(function (ok) { opened = ok; })"
+                 " : Promise.resolve({ ok: true, json: function () { return Promise.resolve({thread: 'k6',"
+                 " sent: [{text: 'du fil', files: [], at: 1}]}); } }); };"
+                 "chat.threadKey = null; chat.sent = null; put(''); chat.loadThread(); press(-1);"
+                 "opened({ ok: true, json: function () { return Promise.resolve({thread: 'k6', entries: []}); } });")
+        self.assertEqual(['k6', 'du fil'], self._read(ctx, '[chat.threadKey, chat.input.value]'))
         # Another discussion shown while the server is waited for: the press was not for it.
         ctx.eval("fetch = function () { return new Promise(function () {}); }; timers.length = 0;"
                  "kept['wama.assistant.sent:7:k3'] = JSON.stringify([{text: 'de k3', files: [], at: 5}]);"

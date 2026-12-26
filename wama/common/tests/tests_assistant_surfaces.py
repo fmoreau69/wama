@@ -388,6 +388,7 @@ class DiscussionsTest(TestCase):
         self.assertEqual([], sent(self.client, ''), 'another discussion')
         for i in range(store.SENT_LIMIT):
             store.record_exchange(fil, f'm{i}', _reponse())
+        store.record_exchange(fil, 'oui', _reponse())           # an approval takes no place among them
         self.assertEqual(['m0', f'm{store.SENT_LIMIT - 1}'],
                          [m['text'] for m in sent(self.client, 'envois')][::store.SENT_LIMIT - 1])
         stranger = get_user_model().objects.create_user('voisin_envois', password='x')

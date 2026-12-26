@@ -471,7 +471,8 @@ def _killed(mark) -> bool:
     """PREUVE que ce tour est mort avec son processus (serveur relancé en pleine réponse) : il tournait
     sur cette machine, dans un processus qui n'existe plus (`process_control.process_identity` : un numéro
     réattribué ne le fait pas revivre). Une autre machine, une marque sans identité, un processus qu'on ne
-    sait pas lire (None) : on ne conclut pas — une vraie réponse arriverait après « elle s'est perdue »."""
+    sait pas lire (None) : on ne conclut pas — une vraie réponse arriverait après « elle s'est perdue ».
+    Un autre espace de pid sous le même nom de machine est une distribution relancée : ses tours sont morts."""
     from wama.common.utils.process_control import process_identity
     born = mark.get('process')
     if not born or mark.get('host') != socket.gethostname():

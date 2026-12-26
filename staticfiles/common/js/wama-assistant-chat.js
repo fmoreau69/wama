@@ -176,8 +176,9 @@
     return a.text === b.text && (a.files || []).join('\n') === (b.files || []).join('\n');
   }
 
-  // Discussion pas encore connue (le volet la demande, le serveur peut être coupé) : rangés à part,
-  // et rendus à la discussion que le serveur nommera (`takeThread`) — celle où il les aurait écrits.
+  // Discussion pas encore connue (le volet la demande, le serveur peut être coupé) : rangés à part. N'y
+  // reste que ce qui n'est écrit NULLE PART (`send` retire ce que le serveur a reçu) : la prochaine
+  // discussion montrée le propose, quelle qu'elle soit (`claimEarly`).
   var UNKNOWN_THREAD = '?';
   Chat.prototype.sentStore = function (thread) {
     var key = thread === undefined ? this.threadKey : thread;
@@ -196,7 +197,7 @@
     this.sent = this.sentWalk = null;
   };
 
-  /** Les messages envoyés avant que la discussion soit connue vont à celle que le SERVEUR nomme. */
+  /** Les messages perdus avant qu'une discussion soit connue : ↑ les rend dans celle qui se montre. */
   Chat.prototype.claimEarly = function (thread) {
     var early = this.localSent(null);
     if (!early.length) return;
@@ -209,6 +210,7 @@
     this.keepLocalSent(this.localSent().concat([entry]));
     if (this.sent) this.sent = arrangeSent(this.sent.concat([entry]));
     this.sentWalk = null;
+    return entry;
   };
 
   /** Dans l'ordre d'envoi, une seule fois quand le même se suit, les derniers seulement. */
@@ -278,7 +280,7 @@
     var seq = this.sendSeq, stepped = false, thread = this.threadKey, typed = input.value;
     function take(list, partial) {
       if (stepped || self.sendSeq !== seq) return;               // déjà servi, ou envoyé entre-temps
-      if (self.threadKey !== thread) return;                     // une autre discussion est montrée
+      if (thread !== null && self.threadKey !== thread) return;  // une autre discussion est montrée
       // Le texte a changé pendant l'attente, et pas par un appui précédent : ce qu'on tape reste.
       if (input.value !== typed && !(self.sentWalk && input.value === self.sentWalk.shown)) return;
       stepped = true;
@@ -473,17 +475,10 @@
 
   /** Un geste sur les discussions, joué par le serveur. Ce que la page montre ne change que si le
    *  geste la concerne : renommer ou supprimer une AUTRE discussion laisse celle-ci en place. */
-  Chat.prototype.threadAction = function (body, named) {
+  Chat.prototype.threadAction = function (body) {
     var self = this;
     var here = body.action === 'new' || body.action === 'open'
       || (body.action === 'delete' && body.thread === this.threadKey);
-    // Des messages partis avant que la discussion soit connue : la nommer AVANT d'en ouvrir une autre.
-    if (here && this.threadKey === null && this.cfg.threadUrl && this.localSent().length && !named) {
-      return fetch(this.cfg.threadUrl, { headers: { Accept: 'application/json' } }).then(threadJson)
-        .then(function (d) { self.claimEarly(d.thread || ''); })
-        .catch(function () { /* gardés à part, rendus au prochain chargement */ })
-        .then(function () { return self.threadAction(body, true); });
-    }
     return fetch(this.cfg.threadsUrl, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
       body: JSON.stringify(body),
@@ -514,7 +509,7 @@
     this.pendingThread = null;          // celle-ci est choisie : plus aucune autre à suivre
     if (global.WamaAssistantVoice) global.WamaAssistantVoice.stop();
     return Promise.resolve(this.turn).then(function () {
-      self.takeThread(data, true);
+      self.takeThread(data);
       self.setStatus('');
       self.render(data.entries || []);
       self.input.focus();
@@ -529,10 +524,9 @@
     });
   }
 
-  // `chosen` : l'utilisateur l'a choisie (menu, « + ») — ce qui a été envoyé avant n'est pas à elle.
-  Chat.prototype.takeThread = function (data, chosen) {
+  Chat.prototype.takeThread = function (data) {
     var same = this.threadKey === (data.thread || '');
-    if (this.threadKey === null && !chosen) this.claimEarly(data.thread || '');
+    this.claimEarly(data.thread || '');
     this.threadKey = data.thread || '';
     this.threadTitle = data.title || '';
     this.sent = null;                    // les messages envoyés sont ceux de CETTE discussion
@@ -1386,6 +1380,7 @@
     // L'accueil porte déjà son fil dans la page (`json_script`) : ne pas le redemander.
     if (this.cfg.threadEl) {
       var el = document.getElementById(this.cfg.threadEl);
+      this.claimEarly(this.threadKey || '');
       try { this.render(el ? JSON.parse(el.textContent) : []); } catch (e) { this.render([]); }
       return;
     }
@@ -1527,15 +1522,17 @@
     var shown = names.length ? names.map(function (n) { return '📎 ' + n; }).join('\n') +
       (message ? '\n' + message : '') : message;
     this.feed.appendChild(this.bubble(shown, 'user'));
+    var early = null;                    // rangé à part : la discussion n'est pas connue
     if (!relay) {
-      this.rememberSent(message, files);
+      var kept = this.rememberSent(message, files);
+      if (this.threadKey === null) early = kept;
       this.input.value = '';
       this.deposits = [];
       this.renderDeposits();
       this.autoGrow();
     }
     if (global.WamaAssistantVoice) global.WamaAssistantVoice.stop();
-    var self = this, failed = false;
+    var self = this, failed = false, lost = false;
     var model = relay ? relay.model : null;
     this.turn = Promise.resolve(this.turn).then(function () {
       self.lastFiles = files;
@@ -1555,9 +1552,13 @@
       failed = true;
       // Interrompu par l'utilisateur (`abort`, il a repris la parole) : pas une panne.
       if (e && e.name === 'AbortError') return;
+      lost = true;
       self.feed.appendChild(self.bubble('Erreur réseau : ' + e.message, 'error'));
     }).then(function () {
       self.controller = null;
+      // Reçu par le serveur, il est au fil de la discussion ouverte : plus rien à garder à part.
+      var aside = early && !lost ? self.localSent(null) : [];
+      if (aside.length) self.keepLocalSent(aside.filter(function (m) { return m.at !== early.at; }), null);
       self.busy(false);
       self.scrollToEnd();
       self.input.focus();
