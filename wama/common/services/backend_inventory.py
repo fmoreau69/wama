@@ -757,6 +757,9 @@ TASK_CONTRACTS = {
     # LIANT : `torch` n'est pas un moteur, mais `demucs` pourrait servir une autre tâche un jour —
     # c'est ce contrat qui borne le séparateur à la sienne.
     'audio-source-separation': ('source_separation_base', 'SourceSeparationBackend', True),
+    # 2026-12-26 : des réglages → un personnage 3D (MPFB), l'app de modélisation (`ROADMAP §17ter`). LIANT :
+    # un modèle de cette tâche n'est servi que par un moteur qui tient ses deux règles — adulte, habillé.
+    'character-creation': ('character_creation_base', 'CharacterCreationBackend', True),
     # RESTAURATION AUDIO (2026-12-02) : le contrat des deux moteurs de l'enhancer (Resemble,
     # DeepFilterNet) et de tout modèle `audio-enhance` qui arrive par la route (Voice Isolator).
     # LIANT depuis le 2026-12-03, après mesure du catalogue (la règle de l'en-tête de cette table) :

@@ -4,6 +4,9 @@
       "modalities": [
         "3d"
       ],
+      "params": [
+        "seed"
+      ],
       "task": "character-creation"
     },
     "composition": {

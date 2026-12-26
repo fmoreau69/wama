@@ -297,6 +297,23 @@ class TheCardOffersTheOutputsOfItsStepsTest(TestCase):
             with self.subTest(field=field):
                 self.assertEqual(404, self.client.get(url, {'output': field}).status_code)
 
+    def test_a_step_alone_is_the_result_of_the_card_not_one_more_file(self):
+        """2026-12-26 : the first pipeline of ONE process offered the same file twice, « Résultat »
+        then « Sorties des étapes ». With a second process, the steps are told apart again."""
+        from types import SimpleNamespace
+        from unittest import mock
+        from wama.common.utils import export_formats
+        card = self._card()
+        steps = [SimpleNamespace(key=k, label=k, outputs=('remix_audio',), result_format='')
+                 for k in ('one', 'two')]
+        for field, count, expected in (('remix_audio', 1, []), ('', 1, ['remix_audio']),
+                                       ('remix_audio', 2, ['remix_audio'] * 2)):
+            pipeline = SimpleNamespace(ordered=lambda n=count: steps[:n])
+            with self.subTest(result=field, steps=count), \
+                    mock.patch('wama.common.services.process_pipeline.pipeline_of', return_value=pipeline), \
+                    mock.patch.object(export_formats, '_result_field', return_value=field):
+                self.assertEqual(expected, [f['field'] for f in export_formats.step_outputs(card)])
+
     def test_a_json_output_shown_as_text_is_a_content_the_others_stay_internal(self):
         """2026-12-02 (Fabien : « la partition et les paroles d'une nouvelle chanson rendue ») — the
         extension alone left the timed lyrics out with the indexes. What tells them apart is a

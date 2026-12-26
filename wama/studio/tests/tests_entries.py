@@ -510,6 +510,30 @@ class EngineLotTest(_MediaCase):
         self.assertEqual({'status': 'SUCCESS', 'done': 2, 'total': 2}, data['node_states']['t'])
 
 
+class ANodeWithoutPortTest(SimpleTestCase):
+    """An app that declares no input (`entry_form`, `settings_only`, 2026-12-26) : its node has nothing to
+    link, its settings create the element ; an app with ports still asks for its input."""
+
+    def _create(self, ports):
+        from wama.studio.services import generic_runner as runner
+        with mock.patch.object(runner, 'node_conf', return_value={'input_kinds': (), 'output_type': '3d'}), \
+                mock.patch.object(runner, '_node_ports', return_value=ports), \
+                mock.patch.object(runner, 'port_arguments', return_value={}), \
+                mock.patch.object(runner, '_canonical_inputs', side_effect=lambda _app, inputs: inputs), \
+                mock.patch('wama.tool_api.execute_tool', return_value={'item_id': 5}) as tool:
+            created = runner.build_generic_runner('demo')['create'](None, {}, {'age': 30, 'kind': ''})
+        return created, tool
+
+    def test_the_settings_of_the_node_are_enough(self):
+        created, tool = self._create([])
+        self.assertEqual(5, created)
+        self.assertEqual(('add_to_demo', {'age': 30}, None), tool.call_args.args)
+
+    def test_a_node_with_a_port_still_asks_for_its_input(self):
+        with self.assertRaises(ValueError):
+            self._create([{'id': 'work_image', 'group': 'travail', 'types': ['image'], 'required': True}])
+
+
 class UnfoldTest(_MediaCase):
 
     def test_a_text_is_never_downloaded_even_if_it_starts_with_an_address(self):

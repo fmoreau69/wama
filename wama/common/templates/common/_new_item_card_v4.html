@@ -62,7 +62,7 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
 
         <div class="d-flex flex-wrap align-items-center gap-2 mb-2 small text-body-secondary"{% if collapsible %} data-nic-toggle role="button" title="Déplier / replier les options d'import"{% endif %}>
             <i class="fas fa-plus-circle text-info"></i> <strong>Nouvel élément</strong>
-            <span class="text-muted">{% if ports.entry.prompt %}— décrivez, glissez ou collez{% else %}— glissez un fichier{% endif %}</span>
+            <span class="text-muted">{% if ports.entry.prompt %}— décrivez, glissez ou collez{% elif ports.entry.settings_only %}— rien à fournir : ses réglages, au volet, suffisent{% else %}— glissez un fichier{% endif %}</span>
             {% comment %}Une card qui ne LANCE rien (« Mon RAG », 2026-12-03) n'a pas de réglages à signaler.{% endcomment %}{% if start_url %}{% include 'common/_settings_hint.html' %}{% endif %}
             {% if collapsible %}<i class="fas fa-chevron-down ms-auto wama-nic-chevron"></i>{% endif %}
         </div>
@@ -322,7 +322,7 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
         {% empty %}
             {% if not lot %}
             <div class="wama-port-pane is-active"><div class="wama-port-face is-active">
-                <small class="text-muted">L'app « {{ app_id }} » ne déclare aucun port d'entrée : rien à alimenter.</small>
+                <small class="text-muted">Rien à fournir : l'élément naît des réglages du volet.</small>
             </div></div>
             {% endif %}
         {% endfor %}

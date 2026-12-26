@@ -187,6 +187,13 @@ prompt,voice,speed,output
     → **option** `options[nom_colonne]` (cohérent avec `--clé valeur`).
 - ⚠️ `voice`/`voix` sont des **options** (preset), pas la référence : pour une voix de
   **clonage**, utiliser la colonne `reference`.
+- **Une app SANS ENTRÉE** (`app_registry.entry_form`, `settings_only` ; 2026-12-26, la modélisation de
+  personnages) : une ligne est un élément décrit par ses seuls réglages, lue par
+  `batch_parsers.settings_batch_parser(schéma)`. Chaque colonne nomme un réglage par son nom ou un autre nom
+  du schéma (`line_names` : « âge », « tenue ») ; un seul suffit, et ce nom prime sur l'alias commun
+  (« nom » nomme l'élément, pas sa sortie). Une cellule vide garde le réglage du volet ; une colonne de rôle
+  (`input`, `prompt`) est dite et laissée de côté. Les balises (`--genre female --age 40`) se lisent aussi. Le
+  gabarit (`settings_template_response`) écrit une colonne par réglage et les valeurs qu'une liste accepte.
 - Détection : `is_csv_header_batch()` ; parsing : `parse_csv_header_batch()`.
   `is_structured_batch_text()` = CSV à en-têtes **ou** balises ; `parse_unified_batch()`
   et `parse_structured_batch_text()` dispatchent automatiquement.

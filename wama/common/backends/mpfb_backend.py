@@ -24,11 +24,9 @@ import zipfile
 from pathlib import Path
 from typing import Optional
 
-from .base import BaseModelBackend
+from .character_creation_base import CharacterCreationBackend
 
 MODEL_KEY = 'makehuman:makehuman'
-#: La tâche de ce modèle (`ModelTask.CHARACTER_CREATION`).
-TASK = 'character-creation'
 
 #: Commit du dépôt de TalkingHead dont vient le squelette (MIT) — celui que le moteur d'avatar attend.
 TALKINGHEAD_REVISION = '7dfb8c08d76ade04d399c9f93347d606cfa426f1'
@@ -81,39 +79,47 @@ HAIR = {'female': ('afro01', 'bob01', 'bob02', 'braid01', 'long01', 'ponytail01'
 SHOES = ('shoes01', 'shoes03', 'shoes04', 'shoes05', 'shoes06')
 EYEBROWS = tuple(f'eyebrow{n:03d}' for n in range(1, 13))
 EYELASHES = tuple(f'eyelashes{n:02d}' for n in range(1, 5))
-#: Bornes du tirage d'une corpulence non demandée (l'échelle va de 0 à 1) : pas de corps extrême.
-ORDINARY = (0.3, 0.7)
+#: Bornes du tirage d'une corpulence non demandée (l'échelle va de 0 à 100) : pas de corps extrême.
+ORDINARY = (30, 70)
+#: Les mots d'un personnage (`label`) ; ceux des écrans vivent dans le schéma de l'app.
+WORDS = {'female': 'femme', 'male': 'homme'}
 
 
-def recipe(seed: int = 0, gender: str = '', origin: str = '', age: Optional[float] = None,
-           height: Optional[float] = None, weight: Optional[float] = None, muscle: Optional[float] = None,
+def recipe(seed: int = 0, gender: str = '', origin: str = '', age: Optional[int] = None,
+           height: Optional[int] = None, weight: Optional[int] = None, muscle: Optional[int] = None,
            hair: str = '', outfit: str = '') -> dict:
-    """La recette d'un personnage, telle que la lit le script : `{body, skin, parts}`. `age` en années ;
-    `height`, `weight`, `muscle` de 0 à 1. Une valeur hors de ce qui existe est REFUSÉE (`ValueError`)."""
+    """La recette d'un personnage : `{body, skin, parts}`, telle que la lit le script, et `settings`, chaque
+    réglage tel qu'il est joué, tirages compris (redonnés, ils refont la même personne). `age` en années ;
+    `height`, `weight`, `muscle` de 0 à 100. Une valeur hors de ce qui existe est REFUSÉE (`ValueError`).
+    Une coiffure ou une tenue DEMANDÉE va à toute personne ; seul le TIRAGE suit le genre."""
     draw = random.Random(seed)
 
-    def among(name, value, choices):
+    def among(name, value, choices, drawn_from=None):
         if value and value not in choices:
             raise ValueError(f"{name} : {value!r} — {', '.join(choices)}")
-        drawn = draw.choice(choices)            # toujours tiré : un choix ne décale pas les tirages suivants
+        drawn = draw.choice(drawn_from or choices)  # toujours tiré : un choix ne décale pas les suivants
         return value or drawn
 
     def within(name, value, low, high, drawn):
-        if value is not None and not low <= float(value) <= high:
+        if value is not None and not low <= value <= high:
             raise ValueError(f'{name} : {value} — de {low} à {high}')
-        return drawn if value is None else float(value)
+        return drawn if value is None else value
+
+    def every(by_gender):
+        return tuple(dict.fromkeys(name for names in by_gender.values() for name in names))
 
     gender = among('gender', gender, GENDERS)
     origin = among('origin', origin, ORIGINS)
-    age = within('age', age, ADULT_AGE, OLDEST_AGE, draw.uniform(ADULT_AGE, 70))
-    height, weight, muscle = (within(name, value, 0, 1, draw.uniform(*ORDINARY)) for name, value in
+    age = within('age', age, ADULT_AGE, OLDEST_AGE, draw.randint(ADULT_AGE, 70))
+    height, weight, muscle = (within(name, value, 0, 100, draw.randint(*ORDINARY)) for name, value in
                               (('height', height), ('weight', weight), ('muscle', muscle)))
-    hair = among('hair', hair, HAIR[gender])
-    outfit = among('outfit', outfit, OUTFITS[gender])
+    hair = among('hair', hair, every(HAIR), HAIR[gender])
+    outfit = among('outfit', outfit, every(OUTFITS), OUTFITS[gender])
     brows, lashes, shoes = draw.choice(EYEBROWS), draw.choice(EYELASHES), draw.choice(SHOES)
     look = 'young' if age < 45 else 'middleage' if age < 65 else 'old'
     skin = f'{look}_{origin}_{gender}'
-    body = {'gender': float(gender == 'male'), 'muscle': muscle, 'weight': weight, 'height': height,
+    body = {'gender': float(gender == 'male'), 'muscle': muscle / 100, 'weight': weight / 100,
+            'height': height / 100,
             'age': ADULT_SCALE + (age - ADULT_AGE) / (OLDEST_AGE - ADULT_AGE) * (1 - ADULT_SCALE),
             'proportions': 0.5, 'cupsize': 0.5, 'firmness': 0.5,
             'race': {name: float(name == origin) for name in ORIGINS}}
@@ -122,7 +128,9 @@ def recipe(seed: int = 0, gender: str = '', origin: str = '', age: Optional[floa
              ('Clothes', f'clothes/{outfit}'), ('Clothes', f'clothes/{shoes}'))
     return {'body': body, 'skin': f'skins/{skin}/{skin}.mhmat',
             'parts': [{'kind': kind, 'path': f"{folder}/{folder.rsplit('/', 1)[1]}.mhclo"}
-                      for kind, folder in parts]}
+                      for kind, folder in parts],
+            'settings': {'seed': seed, 'gender': gender, 'origin': origin, 'age': age, 'height': height,
+                         'weight': weight, 'muscle': muscle, 'hair': hair, 'outfit': outfit}}
 
 
 def model_folder() -> Path:
@@ -150,7 +158,7 @@ def _lay_elements(source: Path, data: Path, wanted: dict) -> None:
     (rigs / 'weights.talkinghead.json').write_bytes((source / WEIGHTS).read_bytes())
 
 
-class MPFBBackend(BaseModelBackend):
+class MPFBBackend(CharacterCreationBackend):
     """Des réglages → un personnage 3D adulte, habillé et animable (GLB)."""
 
     ENGINE = 'mpfb'
@@ -162,35 +170,32 @@ class MPFBBackend(BaseModelBackend):
     description = ("MPFB (MakeHuman) — personnage 3D paramétrique : corps, visage expressif, vêtements et "
                    "squelette, exécuté dans le Blender de WAMA, sans carte graphique.")
 
-    def __init__(self):
-        self._ready = False
-
     def load(self, model: Optional[str] = None) -> bool:
         """Rien à charger : vérifie que les éléments sont installés."""
         missing = [f['path'] for f in MAKEHUMAN_FILES if not (model_folder() / f['path']).exists()]
         if missing:
             raise RuntimeError(f"MakeHuman : {', '.join(missing)} absent(s) de {model_folder()} — installer "
                                f"« MakeHuman » depuis le model manager (`pull_model {MODEL_KEY}`)")
-        self._ready = True
+        self._loaded = True
         return True
 
-    @property
-    def is_loaded(self) -> bool:
-        return self._ready
-
-    def unload(self) -> None:
-        self._ready = False
-
-    def process(self, output_path: str, **settings) -> dict:
-        """Écrit le personnage (GLB) dans `output_path` ; rend `{path, recipe, shapes, bones, meshes}`.
-        `settings` : ceux de `recipe`."""
+    def create_character(self, output_path, seed=0, gender='', origin='', age=None, height=None, weight=None,
+                         muscle=None, hair='', outfit='', progress_callback=None) -> dict:
+        """Le contrat (`CharacterCreationBackend.create_character`), joué dans le Blender de WAMA. Rend en
+        plus `shapes`, `bones` et `meshes`, comptés par le script dans ce qu'il a exporté."""
         from wama.common.utils.blender_host import blender_session
-        wanted = recipe(**settings)
+        wanted = recipe(seed=seed, gender=gender, origin=origin, age=age, height=height, weight=weight,
+                        muscle=muscle, hair=hair, outfit=outfit)
+        played = wanted.pop('settings')
         self.load()
         output = Path(output_path).resolve()
         output.parent.mkdir(parents=True, exist_ok=True)
+        said = progress_callback or (lambda percent: None)
         with blender_session([self.ENGINE]) as session:
+            said(5)
             _lay_elements(model_folder(), session.extension_files('mpfb') / 'data', wanted)
-            made = session.run(SCRIPT,
-                               {**wanted, 'rig': 'custom.talkinghead', 'output': str(output)})
-        return {'path': str(output), 'recipe': wanted, **made}
+            said(15)
+            made = session.run(SCRIPT, {**wanted, 'rig': 'custom.talkinghead', 'output': str(output)})
+        said(100)
+        return {'path': str(output), 'employed': played,
+                'label': f"{WORDS[played['gender']]}, {played['age']} ans", **made}

@@ -5327,6 +5327,17 @@ n'est écrit que par `manifests/builtin/app.py` (l'extraction d'une app EXISTANT
 >   (skill de l'assistant `assistant-dev.md`) tiennent sa place.
 > Restent humains : valider et installer la librairie (route `library`, `ROADMAP §16.7`), juger
 > le brouillon et l'app née au bac à sable, la PROMOUVOIR. Gardes : `tests_dev_ai_app_role`.
+> - ✅ **2026-12-26 — une app SANS ENTRÉE se génère entière** (le Modeler, `ROADMAP §17ter`) : un manifeste qui
+>   DÉCLARE `ports.inputs: []` (une facette absente reste un silence) décrit un élément par ses seuls réglages —
+>   `app_registry.entry_form` → `settings_only`, `takes_no_input` pour le catalogue. En dérivent, sans nom
+>   d'app : le modèle sans fichier d'entrée, la vue d'ajout qui refuse un fichier, la card sans dépôt ni consigne, le
+>   lot de réglages (`BATCH_FORMAT`), le nœud du Studio sans rien à relier, l'outil de l'assistant, l'absence du menu
+>   « Envoyer vers ». **La tâche se compose sans trou** quand le contrat de tâche du modèle dit le format qu'il
+>   écrit (`OUTPUT_FORMAT`) et reçoit `output_path` (`tasks_gen.created_file_lines`) : graine tirée au lancement, valeurs
+>   jouées gardées par la ligne d'exécution. Un pipeline déclaré à UN process passe par le moteur commun.
+>   Gardes : `tests_codegen_from_scratch.AnAppWithoutInputIsGeneratedTest`, `tests_batch_line_files.ALotOfSettingsTest`.
+> - ✅ **Même jour — une app née d'un manifeste n'est pas une COPIE** (`sandbox.twins_with_copied_views`) : tant qu'aucune
+>   de ses vues n'avait été régénérée, tous les contrats génériques l'écartaient.
 > - ✅ **2026-12-04 — l'app née HÉRITE de la route de ses modèles** : `app_sandbox create --from-manifest`,
 >   demandé par un compte (`--owner`), installe ce que le manifeste REQUIERT et mène la route de chaque
 >   modèle qui ne sert pas encore. Une seule lecture du manifeste (`corpus.app_manifest`), un seul

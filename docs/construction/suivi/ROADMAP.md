@@ -6703,8 +6703,8 @@ approfondir en testant jusqu'où on peut aller (multi-vues, fidélité au véhic
    couture PARTAGÉE — règle du second consommateur, cf. `STUDIO_VISION.md ⚑ Convergence`.
    NE PAS extraire par anticipation.
 
-**APP DE MODÉLISATION 3D — ✅ DÉCIDÉE par Fabien le 2026-12-25 ; 🔄 son moteur est livré (personnages, 2026-12-26, plus bas),
-⏳ l'app elle-même n'est pas écrite.** *« On n'est pas obligé de
+**APP DE MODÉLISATION 3D — ✅ DÉCIDÉE par Fabien le 2026-12-25 ; ✅ son moteur (2026-12-26) ; 🔄 l'app « Modeler », personnages
+d'abord, est NÉE au bac à sable le même jour (`modeler_01`, plus bas) — ⏳ la promouvoir est une décision de Fabien.** *« On n'est pas obligé de
 faire tout dans la même app. On peut déjà commencer par une app pour la modélisation, notamment pour modéliser
 des personnages. […] Les personnages pourraient alors être directement réutilisables dans l'Avatarizer »* — le
 périmètre de départ est donc la modélisation ; Unreal et les scénarios d'expérimentation pourront vivre
@@ -6756,8 +6756,21 @@ programmes 3D (Blender, Unreal…), et un outil comme MakeHuman — des corps r�
   `common/utils/blender_host` lance un passage sans écran dans un dossier de réglages jetable ;
   `common/backends/mpfb_backend` compose la recette (graine, genre, âge, corpulence, coiffure, tenue) et rend un
   GLB. **Toujours un adulte, toujours habillé** : les réglages le refusent, le script le revérifie. ⏳ Restes :
-  désinstaller une librairie vendorisée n'est pas une route (vrai de toutes, `unused_libraries`) ; aucune app ni
-  outil de l'assistant ne l'appelle encore — c'est l'objet de l'app.
+  désinstaller une librairie vendorisée n'est pas une route (vrai de toutes, `unused_libraries`) ; ~~aucune app ni
+  outil de l'assistant ne l'appelle encore~~ (✅ l'app Modeler, le même jour).
+- ✅ **L'app Modeler, née au bac à sable, 2026-12-26** (« oui, on fait ça parfaitement aligné ») — manifeste
+  `manifests/app_drafts/modeler.json`, son process `create` à côté, `app_sandbox create --from-manifest`. **Aucune glu
+  écrite à la main** : la route a appris « une app à réglages seuls » (`ROUTE §10.5`, note du même jour).
+  · Un personnage = ses réglages (nom, genre, traits, âge, taille, corpulence, musculature, coiffure, tenue,
+  graine) ; ce qui est laissé vide est tiré de la graine, et la card garde ce qui a été tiré
+  (« Taille : Au hasard → 53 »).
+  · Un LOT = un tableur, une ligne par personnage (`BATCH_FORMAT`, « une app sans entrée »).
+  · Le GLB s'envoie à l'Avatarizer par « Envoyer vers » : sa page s'ouvre, le personnage joint, il reste à donner
+  la voix. Il porte la mention « synthétique » et les réglages qui le refont.
+  · Mesuré : un vrai personnage par la tâche de la card, 4,8 Mo, 45 s ; 15 gestes navigateur verts sur la page ;
+  conformité 96 % (Writer 91, Translator 95). ⏳ Restent : ▶, lot lancé, nœud du Studio et outil de l'assistant
+  joués par les VRAIS workers (après une relance) ; le regard et le jean (essai du même jour) ; quatre critères
+  que n'a aucune app née d'un manifeste ou presque (descriptif moteur, aperçu pendant, durée apprise, messages).
 - **Essai suivant** : le même personnage, de Blender à Unreal, squelette ANIMABLE à l'arrivée. Epic documente
   un serveur MCP officiel et expérimental à partir d'Unreal 5.8 ; des imports en série iraient mieux par un script fixe.
 - ⚠ Pour l'entraînement de modèles : des curseurs tirés au hasard ne sont pas une population réelle — les

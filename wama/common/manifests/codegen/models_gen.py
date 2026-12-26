@@ -95,7 +95,7 @@ def _declares_step_outputs(app_id: str) -> bool:
     from wama.common.manifests.codegen.pipeline_decl import declared_pipeline, process_specs
     pipeline, _ = declared_pipeline(app_id)
     steps = process_specs(pipeline) if pipeline else []
-    return len(steps) >= 2 and any(s['outputs'] for s in steps)
+    return any(s['outputs'] for s in steps)
 
 
 def declared_result_fields(body: dict, input_field: str = '') -> list:
@@ -189,7 +189,7 @@ def _is_django_model(path: str) -> bool:
 
 def _render_from_data(app_id: str, data: dict, ingest: dict = None,
                       item_name: str = '', params_symbol: str = '', input_field: str = '',
-                      ingests: dict = None) -> str:
+                      ingests: dict = None, settings_only: bool = False) -> str:
     """Rendu FIDÈLE depuis la facette `data` (marche S2) : chaque modèle avec ses champs tels
     que les migrations les sérialisent (`MigrationWriter.serialize` à l'extraction) — la
     fidélité de schéma est PAR CONSTRUCTION, verdict mesurable = makemigrations « No
@@ -276,9 +276,11 @@ def _render_from_data(app_id: str, data: dict, ingest: dict = None,
         # portent. Une app dont `filename` est un CHAMP (le describer) le garde, sans propriété.
         if item_name and m.get('name') == item_name:
             corps += _spine_name_lines(
-                item_name, (ingest or {}).get('target') or input_field or 'input_file',
+                item_name, (ingest or {}).get('target') or input_field or (
+                    'input_file' if not settings_only else ''),
                 (ingest or {}).get('name_field') or '',
-                has_field=any(f.get('name') == 'filename' for f in m.get('fields') or []))
+                has_field=any(f.get('name') == 'filename' for f in m.get('fields') or []),
+                columns=[f.get('name') for f in m.get('fields') or []])
         meta = m.get('meta') or {}
         if meta:
             corps.append('')
@@ -394,11 +396,13 @@ def _gear_data_lines(params_symbol: str, has_options: bool) -> list:
 
 
 def _spine_name_lines(item_name: str, input_field: str, name_field: str,
-                      has_field: bool = False) -> list:
+                      has_field: bool = False, columns=()) -> list:
     """`__str__` et la propriété `filename` de l'élément — le nom affiché : le champ de nom de
     l'ingest s'il est rempli, sinon celui du fichier d'entrée. UNE émission pour les deux chemins
     de rendu (introspecté et squelette, 2026-11-10). `has_field` : le modèle porte un CHAMP
-    `filename`, la propriété ne s'émet pas."""
+    `filename`, la propriété ne s'émet pas. Sans champ d'entrée (`input_field` vide : une app à
+    RÉGLAGES seuls, 2026-12-26), l'élément porte le nom que ses réglages lui donnent (parmi `columns`,
+    un champ de `batch_views.LABEL_FIELDS`), sinon son numéro."""
     lines = ['',
              '    def __str__(self):',
              f'        return f"{item_name} {{self.id}} ({{self.filename}})"']
@@ -407,9 +411,21 @@ def _spine_name_lines(item_name: str, input_field: str, name_field: str,
     lines += ['', '    @property', '    def filename(self):', '        import os']
     if name_field:
         lines += [f'        if self.{name_field}:', f'            return self.{name_field}']
+    if not input_field:
+        from wama.common.utils.batch_views import LABEL_FIELDS
+        own = next((n for n in LABEL_FIELDS if n in columns), '')
+        lines.remove('        import os')
+        lines.append(f"        return {f'self.{own} or ' if own else ''}f'{{self._meta.verbose_name}} {{self.pk}}'")
+        return lines
     lines.append(f"        return os.path.basename(self.{input_field}.name) "
                  f"if self.{input_field} else ''")
     return lines
+
+
+def _settings_only(body: dict) -> bool:
+    """L'app déclare-t-elle un élément décrit par ses seuls réglages (`views_gen.card_entry`) ?"""
+    from .views_gen import card_entry
+    return card_entry(body)['settings_only']
 
 
 def render_models(manifest: dict) -> tuple:
@@ -446,6 +462,7 @@ def render_models(manifest: dict) -> tuple:
             ingest=ingest, ingests=ingests,
             item_name=((proc.get('model_spec') or {}).get('item') or {}).get('name') or '',
             input_field=((proc.get('model_spec') or {}).get('item') or {}).get('input_field') or '',
+            settings_only=_settings_only(body),
             params_symbol=(((body.get('params') or {}).get('schemas') or {}) and
                            ((body.get('params') or {}).get('primary') or 'PARAMS_JSON')) or '',
         ), None
@@ -464,7 +481,9 @@ def render_models(manifest: dict) -> tuple:
         return None, f"params_fields sans entrée de schéma : {', '.join(manquants)}"
 
     mark = _GEN_MARK.format(app_id=app_id)
-    input_field = item.get('input_field') or ingest.get('target') or 'input_file'
+    # Une app qui DÉCLARE n'avoir aucun port d'entrée n'a pas de fichier d'entrée (2026-12-26).
+    input_field = (item.get('input_field') or ingest.get('target')
+                   or ('' if _settings_only(body) else 'input_file'))
     name_field = ingest.get('name_field')
     source_field = ingest.get('source')
     taken = set(_SPINE_FIELDS) | set(options) | {input_field, name_field, source_field}
@@ -525,9 +544,10 @@ def render_models(manifest: dict) -> tuple:
               '']
     rn = item.get('user_related_name') or f'{app_id}_items'
     l += [f"    user = models.ForeignKey(User, on_delete=models.CASCADE, "
-          f"related_name='{rn}')",
-          f"    {input_field} = models.FileField(upload_to=upload_to_user_input('{app_id}'), "
-          f"max_length=500, blank=True, null=True)"]
+          f"related_name='{rn}')"]
+    if input_field:
+        l += [f"    {input_field} = models.FileField(upload_to=upload_to_user_input('{app_id}'), "
+              f"max_length=500, blank=True, null=True)"]
     if name_field:
         l += [f"    {name_field} = models.CharField(max_length=255, blank=True, default='')"]
     if source_field:
@@ -569,7 +589,7 @@ def render_models(manifest: dict) -> tuple:
                 l.append(f"    {nom} = models.FileField(upload_to=upload_to_user_output("
                          f"'{app_id}'), max_length=500, blank=True, null=True)")
         l += ['']
-    # App à PLUSIEURS process (2026-10-05, patron composer — décision n°11, ROUTE §10.6) : le
+    # App à PROCESS déclarés (2026-10-05, patron composer — décision n°11, ROUTE §10.6) : le
     # pipeline se lit par la CLÉ (`pipeline_decl`). Deux familles de colonnes en DÉRIVENT :
     #  • les SORTIES déclarées des process (`ProcessSpec.outputs` : `planned_score` au composer) —
     #    des FICHIERS de la card : retrait, rétention, révisions et l'empreinte « entrée remplacée »
@@ -582,7 +602,7 @@ def render_models(manifest: dict) -> tuple:
     from wama.common.manifests.codegen.pipeline_decl import declared_pipeline, process_specs
     _pipeline, _ = declared_pipeline(app_id)
     _steps = process_specs(_pipeline) if _pipeline else []
-    if len(_steps) >= 2:
+    if _steps:
         have = taken | {n for n, _k in results} | ({cache} if cache else set())
         step_outputs = [o for s in _steps for o in s['outputs'] if o not in have]
         # Le champ d'un port : celui que l'app déclare, sinon son homonyme ; aucun pour un port de
@@ -609,7 +629,9 @@ def render_models(manifest: dict) -> tuple:
           '',
           '    class Meta:',
           f'        ordering = {list(ordering)!r}']
-    l += _spine_name_lines(nom_item, input_field, name_field)
+    if item.get('verbose_name'):                 # le nom de l'élément à l'écran, s'il est déclaré
+        l += [f"        verbose_name = {item['verbose_name']!r}"]
+    l += _spine_name_lines(nom_item, input_field, name_field, columns=options)
     # Le ⚙ de la card, comme le chemin introspecté (2026-11-06) : une app NÉE d'un manifeste
     # passe par ce squelette, et sa card n'avait aucun data-* de réglage (`card_gear` rouge sur
     # writer_01 et translator_01) — deux rendus, deux comportements.

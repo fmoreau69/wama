@@ -1048,7 +1048,7 @@
       '<div class="form-check small mb-0 text-nowrap">' +
       '<input class="form-check-input wama-temperature-own" type="checkbox" id="' + api.id + '-own"' +
       (own ? ' checked' : '') + '>' +
-      '<label class="form-check-label" for="' + api.id + '-own">' + (opts.hint ? 'Celle du modèle' : 'Du modèle') +
+      '<label class="form-check-label" for="' + api.id + '-own">' + esc(p.empty_label || (opts.hint ? 'Celle du modèle' : 'Du modèle')) +
       '</label></div>' +
       (opts.hint ? '' : info) + '</div>' +
       (opts.hint ? '<div class="small text-muted"><span class="wama-temperature-hint">' +

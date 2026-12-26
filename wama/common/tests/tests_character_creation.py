@@ -39,7 +39,7 @@ class CharacterRecipeTest(SimpleTestCase):
         self.assertEqual((0.0, 1.0), (wanted['body']['gender'], wanted['body']['age']))
         self.assertEqual('skins/old_asian_female/old_asian_female.mhmat', wanted['skin'])
         self.assertIn('hair/long01/long01.mhclo', [part['path'] for part in wanted['parts']])
-        for asked in ({'age': 12}, {'age': 24}, {'age': 200}, {'weight': 1.4}, {'gender': 'x'},
+        for asked in ({'age': 12}, {'age': 24}, {'age': 200}, {'weight': 140}, {'gender': 'x'},
                       {'gender': 'female', 'outfit': 'female_sportsuit01'}, {'hair': '../x'}):
             with self.assertRaises(ValueError, msg=asked):
                 mpfb_backend.recipe(3, **asked)
@@ -50,6 +50,47 @@ class CharacterRecipeTest(SimpleTestCase):
         self.assertNotEqual(first, mpfb_backend.recipe(8, gender='male'))
         aged = mpfb_backend.recipe(7, gender='male', age=30)
         self.assertEqual(first['parts'], aged['parts'])
+
+    def test_what_was_drawn_is_told_and_remakes_the_same_person(self):
+        """Le contrat (`character_creation_base`) : chaque réglage est rendu tel qu'il est joué, tirages
+        compris ; redonné, il refait la même personne — sauf un seul changé."""
+        for seed in range(40):
+            drawn = mpfb_backend.recipe(seed)
+            self.assertNotIn(None, drawn['settings'].values(), seed)
+            self.assertNotIn('', drawn['settings'].values(), seed)
+            self.assertEqual(drawn, mpfb_backend.recipe(**drawn['settings']))
+        other = mpfb_backend.recipe(**{**drawn['settings'], 'weight': 100})
+        self.assertNotEqual(drawn['body'], other['body'])
+
+    def test_an_outfit_or_a_haircut_asked_for_goes_to_anyone(self):
+        """Le TIRAGE suit le genre, une demande non : une salopette de travail va à une femme."""
+        for gender, others in (('female', 'male'), ('male', 'female')):
+            for outfit in mpfb_backend.OUTFITS[others]:
+                worn = mpfb_backend.recipe(1, gender=gender, outfit=outfit)
+                self.assertIn(f'clothes/{outfit}/{outfit}.mhclo', [p['path'] for p in worn['parts']])
+            self.assertIn(mpfb_backend.recipe(1, gender=gender)['settings']['outfit'],
+                          mpfb_backend.OUTFITS[gender])
+
+    def test_the_draft_offers_exactly_what_the_engine_makes(self):
+        """Les choix du brouillon d'app qui emploie ce moteur sont ceux que le moteur accepte : un choix de
+        plus échouerait au lancement, un de moins cacherait un élément installé."""
+        import json
+        from django.conf import settings
+        draft = json.loads((Path(settings.BASE_DIR) / 'manifests/app_drafts/modeler.json')
+                           .read_text(encoding='utf-8'))
+        schema = {p['name']: p for p in draft['body']['params']['schemas']['PARAMS_JSON']}
+        for name, made in (('gender', mpfb_backend.GENDERS), ('origin', mpfb_backend.ORIGINS),
+                           ('hair', set().union(*mpfb_backend.HAIR.values())),
+                           ('outfit', set().union(*mpfb_backend.OUTFITS.values()))):
+            self.assertEqual({'', *made}, {value for value, _label in schema[name]['choices']}, name)
+        self.assertEqual((mpfb_backend.ADULT_AGE, mpfb_backend.OLDEST_AGE),
+                         (schema['age']['min'], schema['age']['max']))
+        import inspect
+        from wama.common.backends.character_creation_base import CharacterCreationBackend
+        read = set(inspect.signature(CharacterCreationBackend.create_character).parameters)
+        # Le nom est celui de la card ; le modèle et le curseur Rapide ↔ Qualité servent au tirage.
+        self.assertEqual({'name', 'model', 'quality_intent'}, set(schema) - read,
+                         'un réglage que le moteur ne lit pas')
 
     def test_the_script_checks_the_same_floor(self):
         """Le script tourne sans WAMA : sa borne est écrite en clair, égale à celle de la recette."""

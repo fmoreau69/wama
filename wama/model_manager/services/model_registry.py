@@ -2473,7 +2473,8 @@ class ModelRegistry:
                 extra_info={'install_dir': str(root), 'declared_files': MAKEHUMAN_FILES,
                             'size_bytes': sum(f['size'] for f in MAKEHUMAN_FILES),
                             'license': 'cc0-1.0'},
-                capabilities={'task': 'character-creation', 'modalities': ['3d']},
+                # `params` : la graine le concerne — ce qui n'est pas réglé en est tiré.
+                capabilities={'task': 'character-creation', 'modalities': ['3d'], 'params': ['seed']},
             )
         except Exception as e:
             self.discovery_errors.append(f'character-creation: {e}')

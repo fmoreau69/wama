@@ -1006,7 +1006,10 @@ def entry_form(ports) -> dict:
         qui ne suffit pas, sur une card dont le dépôt crée, ne peut pas accompagner la création :
         c'est un RÉGLAGE (anonymizer : `sam3_prompt`, au volet) — '' ;
       • `creating` — les ports qui suffisent, pour qui doit en retenir un (l'entrée principale
-        d'un nœud du Studio) ; `work` — l'id du port de travail principal ('' sans port de travail).
+        d'un nœud du Studio) ; `work` — l'id du port de travail principal ('' sans port de travail) ;
+      • `settings_only` (2026-12-26, la modélisation de personnages) — AUCUN port : l'élément se décrit
+        par ses seuls RÉGLAGES. Rien n'est exigé (`needs` vide, « Ajouter » toujours actif), rien ne se
+        dépose ; une ligne de lot est une ligne de réglages (`batch_parsers.settings_batch_parser`).
     Mesuré sur les dix apps le 2026-10-19 (catalogue réel) : la forme déduite est celle que leurs
     pages écrivaient à la main.
 
@@ -1061,7 +1064,7 @@ def entry_form(ports) -> dict:
             groups.append(group)
     return {'creating': creating, 'work_suffices': work_suffices, 'work': work,
             'prompt': prompt if prompt and (prompt in creating or not work_suffices) else '',
-            'needs': groups}
+            'needs': groups, 'settings_only': not by_id}
 
 
 def principal_entry(ports) -> dict:
@@ -1619,12 +1622,13 @@ def app_media_folders(app_id: str) -> tuple:
 def derive_category(entry) -> str:
     """Catégorie DÉRIVÉE des types déclarés — la déclaration explicite prime, la dérivation
     sert de défaut ET de garde-fou manifeste (une app qui sort du texte = Comprendre ;
-    qui prend du texte en entrée = Créer ; média→média = Transformer)."""
+    qui prend du texte en entrée, ou qui DÉCLARE ne rien prendre (`entry_form`, `settings_only`,
+    2026-12-26) = Créer ; média→média = Transformer)."""
     outs = {str(t).lower() for t in (entry.get('output_types') or ())}
     ins = {str(t).lower() for t in (entry.get('input_types') or ())}
     if outs and outs <= _DOCUMENT_OUTPUTS:
         return 'understand'
-    if 'prompt' in ins:
+    if 'prompt' in ins or (outs and takes_no_input(entry)):
         return 'create'
     return 'transform'
 
@@ -2256,17 +2260,26 @@ except ImportError:
     CONVERTER_OUTPUT_FORMATS = {}
 
 
+def takes_no_input(entry) -> bool:
+    """L'entrée de catalogue DÉCLARE-t-elle n'avoir aucune entrée (`input_types` vide — une app à
+    réglages seuls, `entry_form`) ? Non déclaré n'est pas vide : on n'en sait rien."""
+    declared = (entry or {}).get('input_types')
+    return declared is not None and not declared
+
+
 def accepts_file(app_name: str, filename: str) -> bool:
     """Le serveur prend-il ce fichier pour cette app ? — les extensions DÉCLARÉES
     (`input_extensions`), celles que la zone de dépôt propose déjà (`file_accept`).
 
     Ajouté le 2026-09-26 : le contrat générique `tests_import_contract` a trouvé trois vues
     d'upload qui acceptaient un `.xyz` (transcriber, describer créaient l'élément ; le reader
-    répondait 200 vide). Une app sans liste déclarée n'est pas filtrée."""
+    répondait 200 vide). Une app sans liste déclarée n'est pas filtrée — sauf celle qui DÉCLARE
+    n'avoir aucune entrée (`input_types` vide, 2026-12-26) : elle ne prend aucun fichier."""
     import os
-    declared = (APP_CATALOG.get(app_name) or {}).get('input_extensions') or ()
+    entry = APP_CATALOG.get(app_name) or {}
+    declared = entry.get('input_extensions') or ()
     if not declared:
-        return True
+        return not takes_no_input(entry)
     wanted = {e.lower() if e.startswith('.') else f'.{e.lower()}' for e in declared}
     return os.path.splitext(filename or '')[1].lower() in wanted
 

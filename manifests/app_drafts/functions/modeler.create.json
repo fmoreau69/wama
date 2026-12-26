@@ -1,0 +1,44 @@
+{
+  "body": {
+    "app": "modeler",
+    "binding": "app",
+    "category": "transform",
+    "cost": {},
+    "impl": "modeler.tasks:create_character_task",
+    "inputs": [],
+    "key": "modeler.create",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "3d",
+        "description": "Le personnage 3D animable (GLB).",
+        "key": "character",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": []
+      }
+    ],
+    "owner": "",
+    "params": [],
+    "projects": [],
+    "tags": [
+      "3d",
+      "character",
+      "avatar"
+    ],
+    "visibility": "public"
+  },
+  "description": "Assemble un personnage 3D adulte, habillé et animable depuis ses réglages ; ce qui n'est pas réglé est tiré de la graine.",
+  "key": "modeler.create",
+  "manifest_kind": "function",
+  "name": "Modeler — fabriquer un personnage",
+  "owner": null,
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "manifests/app_drafts/functions/modeler.create.json",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "media"
+}

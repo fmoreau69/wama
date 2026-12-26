@@ -67,7 +67,11 @@ def card_entry(body: dict, fields=None) -> dict:
                       '' pour une consigne ;
      'work_port'    : l'id du port de travail PRINCIPAL ('' sans port) — le nom sous lequel la
                       card le connaît, donc celui que nomme un `Param.default_from` (2026-10-29 :
-                      le Translator reçoit `work_file` dans son champ `source_document`)}.
+                      le Translator reçoit `work_file` dans son champ `source_document`) ;
+     'settings_only': l'app DÉCLARE n'avoir aucun port d'entrée (`ports.inputs` vide — une facette
+                      absente est un silence, pas une déclaration) : l'élément se décrit par ses
+                      seuls réglages, la card a son bouton « Ajouter », rien ne s'y dépose
+                      (2026-12-26, la modélisation de personnages)}.
     `fields` : les colonnes de l'élément, pour ne rendre qu'un champ qui existe (None = ne pas
     vérifier).
 
@@ -76,9 +80,12 @@ def card_entry(body: dict, fields=None) -> dict:
     dérivation, et la forme MIXTE n'existait pas (la page du Translator n'avait NI saisie NI zone
     instantanée — `ROADMAP §10.B`)."""
     from wama.common.app_registry import entry_form
-    form = entry_form((body.get('ports') or {}).get('inputs') or [])
-    return {'work_suffices': form['work_suffices'],
-            'adds': bool(form['prompt']) or (bool(form['work']) and not form['work_suffices']),
+    ports = body.get('ports') or {}
+    form = entry_form(ports.get('inputs') or [])
+    settings_only = 'inputs' in ports and form['settings_only']
+    return {'work_suffices': form['work_suffices'], 'settings_only': settings_only,
+            'adds': (bool(form['prompt']) or settings_only
+                     or (bool(form['work']) and not form['work_suffices'])),
             'prompt_field': prompt_port_field(body, fields) if form['prompt'] else '',
             # La saisie de la card est-elle un CONTENU ? Alors son texte devient un `.txt` sur ce
             # port une fois la card ajoutée (2026-11-29).
@@ -259,7 +266,8 @@ def _donnees(manifest: dict) -> dict:
     d = {
         'app_id': manifest.get('key'),
         'item': item,
-        'input_field': spec.get('input_field') or 'input_file',
+        'input_field': (spec.get('input_field')
+                        or ('' if card_entry(body)['settings_only'] else 'input_file')),
         'endpoints': list(proc.get('endpoints') or []),
         # Les tâches que les vues DISPATCHENT : celles du cycle de vie d'un élément — les seules que
         # `tasks_gen` émet, dans le `tasks.py` généré que la vue importe. Toutes les tâches ici, la
@@ -626,7 +634,8 @@ def _render_element(manifest: dict, surface: str = '', prefix: str = '',
     # (`_iv['delete']` → `discard_element` → `release_card_files(item)`, qui lit ce que la card
     # porte : ses champs fichier, ses listes de chemins déclarées) — la liste ne sert plus qu'à
     # dériver les SORTIES (`output_fields` de `_bv`, que le ⧉ vide).
-    champs_fichiers = [d['input_field']] + [n for n in d['file_fields'] if n != d['input_field']]
+    champs_fichiers = ([d['input_field']] if d['input_field'] else []) + [
+        n for n in d['file_fields'] if n != d['input_field']]
     # Les PORTS d'entrée sont des ENTRÉES, pas des sorties : une copie les garde (2026-10-05 — le
     # port `reference_layout` du Writer, une colonne du même nom, aurait été vidé à la duplication).
     ports_entree = {p.get('id') for p in
@@ -654,9 +663,12 @@ def _render_element(manifest: dict, surface: str = '', prefix: str = '',
                      and n not in port_field_names and n not in derives]
     # Nom de fichier pour les propriétés d'ENTRÉE de la card (input_props_for) : le champ
     # nom déclaré, sinon le nom du FileField lui-même.
+    settings_only = d['entry']['settings_only']
     nom_pour_props = (f"getattr(item, '{d['name_field']}', '') or ''" if d['name_field']
+                      else "''" if not d['input_field']
                       else f"(item.{d['input_field']}.name if item.{d['input_field']} else '')")
     name_expr = (f'j.{d["name_field"]}' if d['name_field']
+                 else 'j.filename' if not d['input_field']
                  else f'(j.{d["input_field"]}.name if j.{d["input_field"]} else "")')
 
     # ── NATURE DE L'ENTRÉE — dérivée, plus un trou (2026-08-29) ──────────────────
@@ -813,7 +825,7 @@ def _deposit_settings(user, nature, post, inputs=None):
     # card lui donne et que nomme `Param.default_from` (2026-10-29) ; le champ d'entrée à défaut.
     work_port_key = repr(d['entry'].get('work_port') or d['input_field'])
     up_reglages = '' if not _noms_schema else f'''
-    kwargs.update(_deposit_settings(user, {arg_nature}, request.POST, {{{work_port_key}: f}}))'''
+    kwargs.update(_deposit_settings(user, {arg_nature}, request.POST{'' if settings_only else f', {{{work_port_key}: f}}'}))'''
     # Méta COMMUNES aux filles pour la card MÈRE (slot `meta_template` de _batch_card.html —
     # mécanisme du PARC : transcriber calcule ses common_* dans l'extra de
     # build_batches_list, « valeur si partagée par toutes les filles, sinon Mixte »).
@@ -878,6 +890,7 @@ def _deposit_settings(user, nature, post, inputs=None):
     bc_reglages = '' if not _noms_schema else f'''
                 kwargs.update(_element_settings(user, {arg_nature}, line_post(
                     request.POST, ligne, {line_schema}, avertissements)))'''
+    settings_schema = line_schema if _noms_schema else '_SCHEMA'     # celui d'une app sans entrée
     bc_domain_import = ('' if not (multi and _noms_schema) else
                         '\n    from wama.common.utils.app_modes import domain_schema')
     bc_judged = '' if not _noms_schema else '''
@@ -996,7 +1009,21 @@ index = IndexView.as_view()   # la même vue sous forme de FONCTION (route `view
         return ("\n    from wama.common.utils.port_fields import store_received_ports"
                 f"\n    _avert = ' ; '.join(filter(None, (_avert, store_received_ports("
                 f"\n        request, user, item, '{app}', ports={tuple(ports)!r}))))")
-    vues['upload'] = f'''@require_POST
+    if settings_only:
+        # Aucun port d'entrée : l'élément naît de ses SEULS réglages, par la même cascade que partout
+        # (`_deposit_settings`). Un fichier posté ici n'a pas de place : il se refuse, il ne se perd pas.
+        vues['upload'] = f'''@require_POST
+def upload(request):
+    """Ajout à la file d'un élément décrit par ses SEULS réglages — l'app ne déclare aucun port
+    d'entrée (`card_entry`). Rien n'est lancé : on ajoute, on règle, puis ▶."""
+    if request.FILES:
+        return JsonResponse({{'error': "Cette app n'a pas d'entrée : ses réglages suffisent."}}, status=400)
+    user = _user(request)
+    kwargs = {{'user': user}}{up_reglages}
+    item = {item}.objects.create(**kwargs){up_wrap}
+    return JsonResponse({{'id': item.id, 'status': item.status, 'warning': ''}})'''
+    else:
+        vues['upload'] = f'''@require_POST
 def upload(request):
     from wama.common.utils.media_paths import received_work
     user = _user(request)
@@ -1010,7 +1037,7 @@ def upload(request):
     item = {item}.objects.create(**kwargs){up_wrap}
     f.record(item, '{d['input_field']}')   # provenance d'un fichier DÉSIGNÉ{stored_ports(d['reference_ports'])}
     return JsonResponse({{'id': item.id, 'status': item.status, 'warning': _avert}})'''
-    if d['entry']['adds']:
+    if d['entry']['adds'] and not settings_only:
         # Formes ATTACHE et MIXTE : la consigne et les réglages arrivent par la cascade (POST >
         # défauts), le fichier est FACULTATIF et peut être DÉSIGNÉ (médiathèque) — brique
         # `received_inputs`, celle des vues de création du composer et de l'avatarizer. La même vue
@@ -1172,6 +1199,13 @@ def batch_preview(request):
     """Aperçu d'un fichier de lot AVANT création — brique commune, zéro code d'app."""
     from wama.common.utils.batch_parsers import batch_media_list_preview_response
     return batch_media_list_preview_response(request)'''
+    if settings_only:
+        vues['batch_preview'] = f'''@require_POST
+def batch_preview(request):
+    """Aperçu d'un fichier de lot AVANT création — une ligne est une ligne de RÉGLAGES (l'app n'a
+    pas d'entrée) : brique commune, zéro code d'app."""
+    from wama.common.utils.batch_parsers import batch_settings_preview_response{bc_domain_import}
+    return batch_settings_preview_response(request, {settings_schema})'''
 
     # CRÉATION DE LOT — conventionnelle, plus un stub (trou 22, 2026-08-22). L'aperçu marchait,
     # le bouton ne produisait rien : le dernier maillon bouchonné du chemin de lot. Rien de
@@ -1316,13 +1350,41 @@ def {_nom_bc}(request):
     return JsonResponse({{'success': True, 'count': len(crees),
                          'batches': len(lots), 'warnings': avertissements}})'''
 
-    # ▶ d'UN process (P5, `ROUTE §10.6` 5.1) — app à PLUSIEURS process seulement (le pipeline se
+        if settings_only:
+            # Une ligne = un élément décrit par ses réglages : les briques des vues écrites à la main
+            # (`born_lines` juge chaque ligne AVANT que rien ne soit créé), sans fichier ni adresse.
+            vues[_nom_bc] = f'''@require_POST
+def {_nom_bc}(request):
+    """Crée un élément par ligne de RÉGLAGES d'un fichier de lot, puis les regroupe — briques communes
+    (l'app n'a pas d'entrée)."""
+    from wama.common.utils.batch_parsers import (born_lines, parse_batch_file_from_request,
+                                                 settings_batch_parser)
+    from wama.common.utils.queue_manipulation import consolidate_arrival{bc_domain_import}
+
+    user = _user(request)
+    schema = {settings_schema}
+    try:
+        lines, warnings = parse_batch_file_from_request(request, parser=settings_batch_parser(schema))
+    except ValueError as e:
+        return JsonResponse({{'error': str(e)}}, status=400)
+    if not lines:
+        return JsonResponse({{'error': ' · '.join(warnings) or 'Aucune ligne dans le fichier'}}, status=400)
+{bc_judged}
+    born = born_lines(lines, request.POST, schema,
+                      lambda posted, _line: {'_element_settings(user, post=posted)' if _noms_schema else '{}'}, warnings)
+    created = [{item}.objects.create(user=user, **settings) for _line, settings in born]
+    batches = consolidate_arrival({item}, [o.id for o in created], user)
+    return JsonResponse({{'success': True, 'count': len(created),
+                         'batches': len(batches), 'warnings': warnings}})'''
+
+    # ▶ d'UN process (P5, `ROUTE §10.6` 5.1) — app qui déclare son pipeline (à UN process aussi depuis
+    # le 2026-12-26 : c'est la ligne d'exécution qui garde le modèle et la graine joués ; il se
     # lit par la CLÉ, `pipeline_decl`) : la fabrique COMMUNE `make_process_start_view`, comme les
     # six apps réelles. Seules les sorties DÉCLARÉES du process lancé sont remplacées
     # (`reset_outputs`) ; la sortie d'un amont reste — c'est ce qu'un lancement borné reprend.
     from wama.common.manifests.codegen.pipeline_decl import declared_pipeline, process_specs
     _pipeline, _ = declared_pipeline(app)
-    if _pipeline and len(process_specs(_pipeline)) >= 2:
+    if _pipeline and process_specs(_pipeline):
         vues['start_process'] = f'''def _reset_for_process(item, process):
     """Remise à zéro d'un ▶ borné, sous le verrou (`begin_processing`)."""
     from .function_specs import PIPELINE
@@ -1405,6 +1467,13 @@ start_process = make_process_start_view(
     _set_unless_property(item, 'output_filename',
                          Path(item.{out_file}.name).name if item.{out_file} else '')''' if out_file else '''
     _set_unless_property(item, 'output_filename', '')''')
+    input_props = ("""_set_unless_property(item, 'input_props', [])""" if not d['input_field'] else
+                   f"""try:
+        from wama.common.utils.card_chips import input_props_for
+        _set_unless_property(item, 'input_props',
+                             input_props_for(item, '{d['input_field']}', {nom_pour_props}))
+    except Exception:
+        _set_unless_property(item, 'input_props', [])""")
     decorateur = f'''def _set_unless_property(item, name, value):
     """Pose une valeur DÉCORATIVE sur l'instance — sauf si le modèle la calcule déjà.
 
@@ -1444,12 +1513,7 @@ def _decorer(item):
     # Propriétés RÉELLES du fichier d'entrée (extension, poids) — sous-ligne de la section
     # ENTRÉE (brique commune extraite du pilote reader ; constat Fabien 31/08 : la card ne
     # montrait que la nature).
-    try:
-        from wama.common.utils.card_chips import input_props_for
-        _set_unless_property(item, 'input_props',
-                             input_props_for(item, '{d['input_field']}', {nom_pour_props}))
-    except Exception:
-        _set_unless_property(item, 'input_props', []){output_name_line}
+    {input_props}{output_name_line}
     # Alias NORMALISÉ `elem` (2026-09-09) : `common/_queue_entry.html` atteint l'élément
     # métier par `item.elem` — alias que `build_batches_list` pose sur chaque LIAISON. Pour la
     # card SEULE (`card_html`) comme pour la forme directe, liaison et élément COÏNCIDENT :
@@ -1551,6 +1615,10 @@ card_html = make_card_view(work_model={item}, template='{card_template}',
     return batch_template_response(
         '{surface}', ['fichier'], {{'fichier': 'https://example.com/exemple{ext_exemple}'}},
         label='{app} (un chemin local ou une URL par ligne)'{batch_scope})'''
+    if settings_only:
+        vues['batch_template'] = f'''def batch_template(request):
+    from wama.common.utils.batch_parsers import settings_template_response
+    return settings_template_response('{surface}', _SCHEMA)'''
 
     batch_extra_kw = (f"""
     batch_extra=lambda w: {{'{d['batch_extra']}': w.{d['batch_extra']}}},""" if d['batch_extra'] else '')

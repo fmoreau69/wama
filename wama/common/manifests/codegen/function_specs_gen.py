@@ -92,9 +92,13 @@ def render_function_specs(manifest: dict) -> tuple:
     pipeline, functions = declared_pipeline(app_key)
     if not pipeline:
         return None, f"aucun pipeline déclaré pour {app_key} (app à un seul process — le cas normal)"
+    # Un pipeline d'UN process s'admet depuis le 2026-12-26 : c'est sa ligne d'exécution qui garde le
+    # modèle et les réglages TIRÉS qu'un lancement a joués (`process_pipeline.applied_settings` — la
+    # graine d'un personnage), et rien d'autre ne les retient. Une app qui n'a rien à retenir n'en
+    # déclare toujours pas.
     specs = process_specs(pipeline)
-    if len(specs) < 2:
-        return None, "un pipeline d'un seul process ne se déclare pas (§10.6 : c'est le cas normal)"
+    if not specs:
+        return None, 'pipeline déclaré sans aucun process'
     missing = [s['key'] for s in specs if not s['function']]
     if missing:
         return None, f"nœud(s) sans fonction déclarée : {', '.join(missing)}"

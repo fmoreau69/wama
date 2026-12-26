@@ -354,7 +354,10 @@ class Param:
                                                 # plus tard (un objet qu'une nouvelle détection trouve)
                                                 # part COCHÉE : ce qu'on n'a pas vu n'est jamais écarté.
     empty_label: str = ""                       # `multiselect` sans aucun choix : ce que le champ dit
-                                                # à la place d'une liste vide muette.
+                                                # à la place d'une liste vide muette. Et, d'une
+                                                # `model_range` laissée vide, ce que ce vide veut dire
+                                                # quand ce n'est pas « Du modèle » (2026-12-26 : la
+                                                # taille d'un personnage, « Au hasard »).
     invertible: bool = False                    # La sélection de ce réglage s'INVERSE d'un geste
                                                 # (2026-11-28, décision de Fabien : « l'inversion par
                                                 # catégorie de réglage ») : un `multiselect` échange ses
@@ -1188,7 +1191,7 @@ EMPTY_IS_NONE_TYPES = SAMPLING_SETTINGS + (MODEL_RANGE,)   # un tirage porte le 
 def empty_choice_label(p) -> str:
     """Ce que VIDE veut dire pour un réglage d'`EMPTY_IS_NONE_TYPES` — les mots de l'écran de réglage
     (`wama-params.js`)."""
-    return 'Aléatoire' if _pget(p, 'type') == SEED else 'Du modèle'
+    return _pget(p, 'empty_label') or ('Aléatoire' if _pget(p, 'type') == SEED else 'Du modèle')
 
 
 def coerce_params(schema, data, caps=None):

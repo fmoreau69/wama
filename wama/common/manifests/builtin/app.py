@@ -876,6 +876,9 @@ def _model_spec(app_id: str, surface: str = None):
         item['input_field'] = _work_port_field(app_id, surface, model) or fichiers[0]
     if meta.ordering:
         item['ordering'] = list(meta.ordering)
+    # Le nom de l'élément à l'écran, seulement quand le modèle en ÉCRIT un (2026-12-26).
+    if 'verbose_name' in meta.original_attrs:
+        item['verbose_name'] = str(meta.verbose_name)
     try:
         from wama.common.utils.param_schema import schema_for_app
         noms_modele = {f.name for f in meta.fields}

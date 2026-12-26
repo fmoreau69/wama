@@ -599,6 +599,30 @@ def line_to_ports(line: Dict, ports: List[Dict]) -> Tuple[Dict, Dict]:
     return out, settings
 
 
+def _plain_name(name) -> str:
+    """Le nom d'une colonne ou d'une option, sans casse, accents, espace ni tiret."""
+    return _normalize_header(str(name)).replace('-', '_').replace(' ', '_')
+
+
+def _settings_by_line_name(schema) -> Dict:
+    """`{nom qu'une ligne de lot peut écrire: réglage}` — le nom du schéma, puis les autres noms qu'il
+    déclare (`Param.line_names`). Une lecture pour la ligne (`line_settings`) et pour l'en-tête d'un
+    tableur de réglages (`is_csv_header_batch`, 2026-12-26)."""
+    from wama.common.utils.param_schema import _pget
+    shown = [p for p in schema or () if _pget(p, 'type') != 'hidden']
+    known = {_plain_name(_pget(p, 'name')): p for p in shown}
+    for p in shown:                                   # un nom de réglage prime sur l'autre nom d'un voisin
+        for name in _pget(p, 'line_names') or ():
+            known.setdefault(_plain_name(name), p)
+    return known
+
+
+def _setting_named(known, name):
+    """Le réglage que `name` désigne dans `known` (`_settings_by_line_name`), alias communs compris."""
+    key = _plain_name(name)
+    return known.get(key) or known.get(_OPTION_HEADER_ALIASES.get(key, key))
+
+
 def line_settings(line, schema, warnings=None) -> Dict:
     """Les RÉGLAGES qu'une ligne de lot porte (`--clé valeur`, une colonne), sous leur nom de SCHÉMA —
     vide quand elle n'en dit aucun. Écrit le 2026-12-04 : six apps et le générateur les lisaient puis les
@@ -612,20 +636,13 @@ def line_settings(line, schema, warnings=None) -> Dict:
     cette même fonction, avec la même suite (2026-12-07, décision de Fabien)."""
     from wama.common.services.scheduled_actions import FIELD_AT, FIELD_WHEN
     from wama.common.utils.param_schema import _pget
-
-    def plain(name):
-        return _normalize_header(str(name)).replace('-', '_').replace(' ', '_')
-    shown = [p for p in schema or () if _pget(p, 'type') != 'hidden']
-    known = {plain(_pget(p, 'name')): p for p in shown}
-    for p in shown:                                   # un nom de réglage prime sur l'autre nom d'un voisin
-        for name in _pget(p, 'line_names') or ():
-            known.setdefault(plain(name), p)
+    known = _settings_by_line_name(schema)
     out = {}
     for option, value in (line.get('options') or {}).items():
         if value is None or value == '':
             continue                                  # « non donné », comme une cellule vide
-        key = plain(option)
-        param = known.get(key) or known.get(_OPTION_HEADER_ALIASES.get(key, key))
+        key = _plain_name(option)
+        param = _setting_named(known, option)
         if param is not None:
             out[_pget(param, 'name')] = value
             note = _bounds_note(param, value)
@@ -828,9 +845,10 @@ def _sniff_csv_delimiter(header_line: str) -> str:
     return best
 
 
-def is_csv_header_batch(text: str) -> bool:
+def is_csv_header_batch(text: str, schema=None) -> bool:
     """True si la 1ʳᵉ ligne utile est un en-tête tableur (délimiteur , ; | ou tab)
-    avec ≥1 colonne reconnue."""
+    avec ≥1 colonne reconnue. `schema` : celui d'une app SANS ENTRÉE, dont les colonnes sont ses
+    réglages (`settings_batch_parser`) — un seul suffit alors, une colonne aussi (« graine »)."""
     import csv
     for line in text.splitlines():
         s = line.strip()
@@ -840,6 +858,9 @@ def is_csv_header_batch(text: str) -> bool:
             row = next(csv.reader([s], delimiter=_sniff_csv_delimiter(s)))
         except Exception:
             return False
+        if schema is not None:
+            known = _settings_by_line_name(schema)
+            return any(_setting_named(known, column) is not None for column in row)
         if len(row) < 2:
             return False
         canon = {_CSV_HEADER_ALIASES.get(_normalize_header(c)) for c in row}
@@ -847,10 +868,14 @@ def is_csv_header_batch(text: str) -> bool:
     return False
 
 
-def parse_csv_header_batch(text: str) -> Tuple[List[Dict], List[str]]:
-    """Parse un tableur à en-têtes (délimiteur sniffé) → items normalisés (clés des balises)."""
+def parse_csv_header_batch(text: str, schema=None) -> Tuple[List[Dict], List[str]]:
+    """Parse un tableur à en-têtes (délimiteur sniffé) → items normalisés (clés des balises).
+    `schema` (une app SANS ENTRÉE, `settings_batch_parser`) : une colonne qui nomme un réglage lui
+    appartient, avant l'alias commun (« nom » = le nom de l'élément, pas sa sortie), et une ligne n'a
+    pas à désigner un fichier ni une consigne."""
     import csv
     import io
+    known = _settings_by_line_name(schema) if schema is not None else {}
     items: List[Dict] = []
     warnings: List[str] = []
 
@@ -869,13 +894,14 @@ def parse_csv_header_batch(text: str) -> Tuple[List[Dict], List[str]]:
             val = val.strip()
             if not val:
                 continue
-            canon = _CSV_HEADER_ALIASES.get(_normalize_header(header))
+            canon = ('' if _setting_named(known, header) is not None
+                     else _CSV_HEADER_ALIASES.get(_normalize_header(header)))
             if canon:
                 item[canon] = val
             else:
                 key = _normalize_header(header)
                 item['options'][_OPTION_HEADER_ALIASES.get(key, key)] = val
-        if not any([item['input'], item['prompt'], item['reference']]):
+        if schema is None and not any([item['input'], item['prompt'], item['reference']]):
             warnings.append(f"Ligne {idx} : aucune colonne utile (input/prompt/reference), ignorée")
             continue
         items.append(item)
@@ -883,6 +909,67 @@ def parse_csv_header_batch(text: str) -> Tuple[List[Dict], List[str]]:
     if not items:
         warnings.append("Aucune ligne valide (CSV à en-têtes)")
     return items, warnings
+
+
+def settings_batch_parser(schema) -> Callable:
+    """Le lecteur d'un fichier de lot pour une app SANS ENTRÉE (`entry_form` : `settings_only`,
+    2026-12-26) — une ligne est un élément décrit par ses seuls réglages : un tableur dont l'en-tête les
+    nomme, ou des balises (`--genre female --graine 12`). Mêmes lignes, mêmes lecteurs que les autres apps ;
+    s'emploie comme `parser` de `parse_batch_file_from_request`. Un fichier dont aucune ligne ne nomme un
+    réglage n'est pas un lot : aucune ligne, et la raison. Une colonne de rôle (un fichier, une
+    consigne) se dit et n'est pas lue : cette app n'en reçoit pas."""
+    def parse(file_path):
+        text = extract_batch_file_text(file_path)
+        if is_csv_header_batch(text, schema):
+            lines, warnings = parse_csv_header_batch(text, schema)
+        elif is_unified_batch_text(text):
+            lines, warnings = _parse_balise_text(text)
+        else:
+            return [], ["Aucun réglage nommé dans ce fichier : la première ligne nomme les colonnes, "
+                        "ou chaque ligne écrit « --réglage valeur »"]
+        for line in lines:
+            given = [role for role in LINE_ROLES if line.get(role)]
+            if given:
+                line_num, roles = line.get('line_num'), ', '.join(given)
+                warnings.append(f"Ligne {line_num} : {roles} laissé de côté — cette app n'a pas d'entrée")
+                line.update(dict.fromkeys(given))
+        return lines, warnings
+    return parse
+
+
+def settings_line_label(line, schema) -> str:
+    """Une ligne de réglages en clair, pour l'aperçu d'un lot : son nom si elle en donne un, sinon ses
+    réglages (« Genre : Femme · Âge : 40 »), sinon ce que le vide veut dire."""
+    from wama.common.utils.card_chips import display_value
+    from wama.common.utils.param_schema import _pget
+    values = line_settings(line, schema)
+    if values.get('name'):
+        return str(values['name'])
+    by_name = {_pget(p, 'name'): p for p in schema or ()}
+    said = [f"{_pget(by_name[n], 'label') or n} : "
+            f"{display_value(by_name[n] if isinstance(by_name[n], dict) else by_name[n].to_dict(), v)}"
+            for n, v in values.items()]
+    return ' · '.join(said) or f"Ligne {line.get('line_num') or '?'} (réglages du volet)"
+
+
+def batch_settings_preview_response(request, schema):
+    """La réponse de `batch_preview` d'une app SANS ENTRÉE — la forme de
+    `batch_media_list_preview_response` (`{items, warnings, count}`), chaque ligne nommée par ce qu'elle
+    règle, une ligne refusée par le schéma écartée avec son motif AVANT toute création."""
+    from django.http import JsonResponse
+    try:
+        lines, warnings = parse_batch_file_from_request(request, parser=settings_batch_parser(schema))
+    except ValueError as exc:
+        return JsonResponse({'error': str(exc)}, status=400)
+    items = []
+    for line in lines:
+        try:
+            judged_line_settings(line, schema, warnings)
+        except ValueError as refusal:
+            line_set_aside(warnings, line.get('line_num'), refusal)
+            continue
+        items.append(dict(line, path='', filename=settings_line_label(line, schema)))
+    return JsonResponse({'items': items, 'warnings': warnings, 'count': len(items)})
 
 
 def is_structured_batch_text(text: str) -> bool:
@@ -908,7 +995,9 @@ def build_batch_template(fields, example, *, app_label='', positional=True, note
     première. Le gabarit du transcriber rendait donc 0 élément dans son PROPRE aperçu (mesuré
     le 2026-08-27 en exerçant le geste : `« fichier »` + 1 URL → 0 item ; la même URL seule → 1).
     """
-    lignes_de_donnees = ([] if len(fields) <= 1 else ['|'.join(fields)])
+    # … sauf quand le lecteur n'accepte QUE les syntaxes structurées (`positional` False) : c'est
+    # l'en-tête qui dit alors ce que porte la colonne.
+    lignes_de_donnees = ([] if positional and len(fields) <= 1 else ['|'.join(fields)])
     lignes_de_donnees.append('|'.join(str(example.get(f, '')) for f in fields))
     lines = [
         f"# Template batch {app_label} — {3 if positional else 2} syntaxes acceptées "
@@ -962,6 +1051,35 @@ def batch_template_response(app_id, fields, example, *, label='', positional=Tru
     name = str(app_id).replace('.', '_')
     response['Content-Disposition'] = f'attachment; filename="batch_{name}_template.txt"'
     return response
+
+
+def settings_template_response(app_id, schema):
+    """Le gabarit de lot d'une app SANS ENTRÉE (`settings_batch_parser`, 2026-12-26) : une colonne par
+    réglage du schéma, une ligne d'exemple faite de ce qu'il déclare — sa valeur par défaut, sinon son
+    premier choix, sinon le milieu de ses bornes (le bas d'une échelle est un extrême) —, et les valeurs
+    qu'une colonne à choix accepte. Une graine, un réglage qui dépend d'un autre restent vides dans
+    l'exemple, et une cellule vide garde son sens : le réglage du volet."""
+    from wama.common.utils.param_schema import SEED, _pget
+    shown = [p for p in schema or () if _pget(p, 'type') != 'hidden']
+
+    def example(p):
+        if _pget(p, 'show_if') or _pget(p, 'type') == SEED:
+            return ''
+        low, high = _pget(p, 'min'), _pget(p, 'max')
+        middle = low if low is None or high is None else low + (high - low) // 2
+        candidates = [_pget(p, 'default'), *(value for value, _label in pairs(p)), middle]
+        return next((v for v in candidates if v not in (None, '')), '')
+
+    def pairs(p):
+        return [c if isinstance(c, (list, tuple)) else (c, c) for c in _pget(p, 'choices') or ()]
+    names = [_pget(p, 'name') for p in shown]
+    accepted = [f"{_pget(p, 'name')} : " + ', '.join(
+        f'{value} ({label})' if str(label) != str(value) else str(value)
+        for value, label in pairs(p) if value not in (None, '')) for p in shown if pairs(p)]
+    return batch_template_response(
+        app_id, names, {_pget(p, 'name'): example(p) for p in shown},
+        label=f'{app_id} (un élément par ligne, décrit par ses réglages)', positional=False,
+        notes=['Une cellule vide, ou une colonne retirée, garde le réglage du volet.', *accepted])
 
 
 def _schedule_template_lines():

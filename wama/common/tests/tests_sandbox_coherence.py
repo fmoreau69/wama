@@ -1644,3 +1644,20 @@ class TwinRenameCarriesTheSurfacesTest(SimpleTestCase):
                                      _rename_text(f"'{app}x_progress_'", app, f'{app}_01'))
                     seen += 1
         self.assertGreater(seen, 0)
+
+
+class ABornTwinIsNotACopyTest(SimpleTestCase):
+    """`twins_with_copied_views` sets aside of the generic contracts the twins whose views are a frozen
+    copy. An app BORN from a manifest has none : its views come from the generator (2026-12-26 — the first
+    one never regenerated escaped every contract)."""
+
+    def test_only_a_copied_twin_with_no_generated_views_is_set_aside(self):
+        from wama.common import sandbox
+        registry = [{'label': 'copied_01'},
+                    {'label': 'failed_01', 'substituted': {'views': {'verdict': 'revert'}}},
+                    {'label': 'made_01', 'substituted': {'views': {'verdict': 'ok'}}},
+                    {'label': 'born_01', 'from_manifest': 'manifests/app_drafts/x.json'},
+                    {'label': 'born_02', 'from_manifest': 'manifests/app_drafts/y.json',
+                     'substituted': {'views': {'verdict': 'revert'}}}]
+        with patch.object(sandbox, 'load_registry', return_value=registry):
+            self.assertEqual({'copied_01', 'failed_01'}, sandbox.twins_with_copied_views())

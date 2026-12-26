@@ -2310,7 +2310,8 @@
             "output_format",
             "output_quality"
           ],
-          "user_related_name": "avatar_jobs"
+          "user_related_name": "avatar_jobs",
+          "verbose_name": "Job d'avatar"
         }
       },
       "processing_time": false,

@@ -78,6 +78,12 @@ def render_index(manifest: dict, element: tuple = None) -> tuple:
             retenues += ['.' + b for b in SUPPORTED_BATCH_EXTENSIONS
                          if '.' + b not in retenues]
         exts = retenues or exts
+    # Une app SANS ENTRÉE (`card_entry` : `settings_only`, 2026-12-26) ne prend que son fichier de lot.
+    from wama.common.manifests.codegen.views_gen import card_entry
+    settings_only = card_entry(body)['settings_only']
+    if settings_only:
+        from wama.common.utils.batch_parsers import SUPPORTED_BATCH_EXTENSIONS
+        exts = ['.' + b for b in SUPPORTED_BATCH_EXTENSIONS]
     accept = ','.join(exts) or '*/*'
     mark = _GEN_MARK.format(app_id=app)
     # ── UNE FILE, OU UNE PAR DOMAINE (`ROUTE §11 #42` ⑦ b, 2026-11-15) ──────────────────────────
@@ -157,7 +163,6 @@ def render_index(manifest: dict, element: tuple = None) -> tuple:
         return text
     # FORME D'ENTRÉE — la MÊME lecture que la vue d'ajout (`views_gen.card_entry`, obligation des
     # ports). La card la rend elle-même (`input_slots`) : le gabarit n'émet que les ids et le câblage.
-    from wama.common.manifests.codegen.views_gen import card_entry
     _item = (((body.get('processing') or {}).get('model_spec') or {}).get('item') or {}).get('name')
     _cols = {f['name'] for m in ((body.get('data') or {}).get('models') or [])
              if m.get('name') == _item for f in m.get('fields') or []} or None
@@ -549,8 +554,11 @@ def render_index(manifest: dict, element: tuple = None) -> tuple:
         # `wama-instant.js`) : sans l'hôte nommé, la frappe ne voyait que les réglages enregistrés.
         instant_bits = (f" instant_params_id='{PID}PanelParams'"
                         if (body.get('capabilities') or {}).get('instant_preview') else '')
-        attach_bits = (f" prompt_input_id='{PID}Prompt'"
-                       f" prompt_placeholder='{placeholder}' prompt_rows=3{instant_bits}"
+        typed_bits = ('' if settings_only else f" prompt_input_id='{PID}Prompt'"
+                      f" prompt_placeholder='{placeholder}' prompt_rows=3")
+        typed_js = ('' if settings_only else
+                    f"\n        prompt:       {{ inputId: '{PID}Prompt', field: '{prompt_field or 'prompt'}' }},")
+        attach_bits = (f"{typed_bits}{instant_bits}"
                        f" primary_btn_id='{PID}AddBtn' primary_btn_label='Ajouter à la file d’attente'"
                        " primary_btn_icon='fa-plus'")
         # L'URL d'un port n'est postée que si l'élément a de quoi la garder (`source_url`,
@@ -571,8 +579,7 @@ def render_index(manifest: dict, element: tuple = None) -> tuple:
     WamaApp.addToQueue({{
         url:          "{{% url '{app}:{rp}{route_upload}' %}}",
         csrfToken:    CSRF,
-        button:       '{PID}AddBtn',
-        prompt:       {{ inputId: '{PID}Prompt', field: '{prompt_field or 'prompt'}' }},
+        button:       '{PID}AddBtn',{typed_js}
         paramsHostId: '{PID}PanelParams',
         ports:        {ports_js},
         // Plusieurs fichiers = un lot. Forme `as` : une app sans cette route reste rendue, ses cards
@@ -866,6 +873,21 @@ document.addEventListener('DOMContentLoaded', function () {{
     entry_label = ('{{ elem.input_filename|default:elem.%s|default:elem.id }}'
                    % source_text if source_text.isidentifier()
                    else '{{ elem.input_filename|default:elem.id }}')
+    # Sans entrée, la section dit ce que l'élément EST : son nom, aucune entrée à ouvrir.
+    if settings_only:
+        entry_face = (f'''<span class="wcv3-in-name">{entry_label}</span>
+            <span class="wcv3-in-props">sans entrée : ses réglages</span>''')
+        entry_icon = '<i class="fas fa-sliders text-info"></i>'
+    else:
+        entry_face = f'''{{% comment %}}Geste COMMUN d'aperçu de l'entrée, TOUJOURS posé (règle des cards réelles du
+            2026-10-12) : la face Entrée de l'aperçu unifié décide de ce qu'elle montre — le fichier de
+            travail, sinon la consigne (`source_text` de la spec). Il dépendait de `elem.input_file`,
+            un nom de champ supposé : aucune card générée n'ouvrait son entrée.{{% endcomment %}}
+            <span role="button" class="wcv3-in-name preview-media-link" title="Aperçu de l'entrée"
+                  data-preview-url="{{% url 'common:unified_preview' '{surface}' elem.id %}}?side=input">{entry_label}</span>
+            <span class="wcv3-in-props">{{{{ elem.media_type|default:'—' }}}}{{% for p in elem.input_props %}} · {{{{ p }}}}{{% endfor %}}</span>'''
+        entry_icon = ('''<i class="fas fa-file{% if elem.media_type == 'video' %}-video{% elif elem.media_type == 'audio' %}'''
+                      '''-audio{% elif elem.media_type == 'image' %}-image{% endif %} text-info"></i>''')
 
     card = f'''{{% load wama_actions %}}{{% comment %}}{mark} — _generic_card.html GÉNÉRÉ.
 CARD v3 « sections × chips » (CARD_DESIGN §11) émise DEPUIS LE MANIFESTE — recadrage Fabien
@@ -887,15 +909,9 @@ On ne corrige JAMAIS ce fichier dans la jumelle : on corrige le générateur et 
       <div class="wcv3-sec wcv3-sec--input">
         <span class="wcv3-lbl">Entrée</span>
         <div class="wcv3-in">
-          <span class="wcv3-thumb"><i class="fas fa-file{{% if elem.media_type == 'video' %}}-video{{% elif elem.media_type == 'audio' %}}-audio{{% elif elem.media_type == 'image' %}}-image{{% endif %}} text-info"></i></span>
+          <span class="wcv3-thumb">{entry_icon}</span>
           <div class="wcv3-in-lines">
-            {{% comment %}}Geste COMMUN d'aperçu de l'entrée, TOUJOURS posé (règle des cards réelles du
-            2026-10-12) : la face Entrée de l'aperçu unifié décide de ce qu'elle montre — le fichier de
-            travail, sinon la consigne (`source_text` de la spec). Il dépendait de `elem.input_file`,
-            un nom de champ supposé : aucune card générée n'ouvrait son entrée.{{% endcomment %}}
-            <span role="button" class="wcv3-in-name preview-media-link" title="Aperçu de l'entrée"
-                  data-preview-url="{{% url 'common:unified_preview' '{surface}' elem.id %}}?side=input">{entry_label}</span>
-            <span class="wcv3-in-props">{{{{ elem.media_type|default:'—' }}}}{{% for p in elem.input_props %}} · {{{{ p }}}}{{% endfor %}}</span>
+            {entry_face}
           </div>
         </div>
       </div>

@@ -2340,7 +2340,8 @@
             "output_format",
             "output_quality"
           ],
-          "user_related_name": "voice_syntheses"
+          "user_related_name": "voice_syntheses",
+          "verbose_name": "Synthèse vocale"
         }
       },
       "processing_time": true,

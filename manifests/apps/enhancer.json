@@ -3166,7 +3166,8 @@
             "output_format",
             "output_quality"
           ],
-          "user_related_name": "enhancements"
+          "user_related_name": "enhancements",
+          "verbose_name": "Enhancement"
         }
       },
       "processing_time": true,

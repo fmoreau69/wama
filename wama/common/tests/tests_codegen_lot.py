@@ -1139,7 +1139,8 @@ class AttachUploadWithoutPromptFieldTest(SimpleTestCase):
         endpoints = manifest['body']['processing'].setdefault('endpoints', [])
         if 'upload' not in endpoints:
             endpoints.append('upload')
-        entry = {'work_suffices': False, 'adds': True, 'prompt_field': prompt_field}
+        entry = {'work_suffices': False, 'adds': True, 'prompt_field': prompt_field,
+                 'settings_only': False}
         with mock.patch.object(views_gen, 'card_entry', return_value=entry):
             src, raison = render_views(manifest)
         self.assertIsNotNone(src, raison)

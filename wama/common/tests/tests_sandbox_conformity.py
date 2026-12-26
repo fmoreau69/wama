@@ -55,3 +55,41 @@ class SandboxConformityTest(SimpleTestCase):
         self.assertNotIn('reader_77', report['apps'])
         self.assertIn('reader_77', report['sandbox_apps'])
         self.assertNotIn('reader_77', json.loads(written.call_args[0][0])['apps'])
+
+
+class AnAppWithoutInputIsMeasuredForWhatItIsTest(SimpleTestCase):
+    """An app that declares no input (`takes_no_input`, 2026-12-26) lacks neither input types nor an import
+    by address ; an app that merely forgot them does."""
+
+    def _measure(self, entry):
+        from types import SimpleNamespace
+        from wama.common.services import conformity_checker as checker
+        entry = dict(entry, from_manifest='m.json', sandbox=True)
+        files = SimpleNamespace(app='born_77', find=lambda *a, **k: None)
+        with patch.object(app_registry, 'APP_CATALOG', dict(app_registry.APP_CATALOG, born_77=entry)), \
+                patch.object(checker, '_born_catalog_entry', return_value=entry), \
+                patch.object(checker, '_declaring_app', return_value='born_77'):
+            return checker._catalog_entry(files), checker._url_ingest(files)
+
+    def test_an_empty_declaration_is_complete_and_a_forgotten_one_is_not(self):
+        from wama.common.services.conformity_checker import _CATALOG_REQUIRED
+        full = {k: ('x',) for k in _CATALOG_REQUIRED}
+        catalog, ingest = self._measure(dict(full, input_types=(), input_extensions=()))
+        self.assertIs(True, catalog[0], catalog[1])
+        self.assertIsNone(ingest[0], 'not applicable')
+        forgotten = {k: v for k, v in full.items() if k != 'input_types'}
+        catalog, ingest = self._measure(forgotten)
+        self.assertEqual('partial', catalog[0])
+        self.assertIs(False, ingest[0])
+
+    def test_the_template_of_a_lot_of_settings_is_the_common_brick_too(self):
+        from types import SimpleNamespace
+        import re
+        from wama.common.services import conformity_checker as checker
+        criterion = next(c for c in checker.CRITERIA if c.key == 'batch_template')
+        for code, expected in (('return settings_template_response(1)', True),
+                               ('return batch_template_response(1)', True), ('return HttpResponse(1)', 'partial')):
+            files = SimpleNamespace(find=lambda *a, **k: 'urls.py:1', find_code=lambda _where, rx, src=code:
+                                    'views.py:1' if re.search(rx, src) else None)
+            with self.subTest(code=code):
+                self.assertEqual(expected, criterion.fn(files)[0])

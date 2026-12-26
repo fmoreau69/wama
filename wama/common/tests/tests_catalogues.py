@@ -514,6 +514,13 @@ class AppCatalogConformiteTest(TestCase):
                     self.assertEqual(categorie, derive_category(spec),
                                      "la catégorie déclarée contredit les types déclarés")
 
+    def test_what_takes_nothing_creates_and_what_says_nothing_does_not(self):
+        from wama.common.app_registry import derive_category, takes_no_input
+        self.assertEqual('create', derive_category({'input_types': (), 'output_types': ('3d',)}))
+        self.assertEqual('transform', derive_category({'output_types': ('3d',)}), 'undeclared is not empty')
+        self.assertEqual([True, False, False],
+                         [takes_no_input(e) for e in ({'input_types': []}, {}, {'input_types': ('image',)})])
+
     def test_every_app_states_a_known_world(self):
         """Chaque app DÉCLARE son monde (`WAMA_APP_GENERATION_ROUTE §10.6` point 6.1, marche P1).
 
@@ -570,10 +577,15 @@ class AppCatalogConformiteTest(TestCase):
 
     def test_types_d_entree_et_de_sortie_declares(self):
         # L'appariement entrée ↔ app (médiathèque, « envoyer vers ») se fait sur ces tuples :
-        # vides, l'app devient injoignable par ce chemin sans que rien ne le dise.
+        # vides, l'app devient injoignable par ce chemin sans que rien ne le dise. Une app à réglages
+        # seuls (`entry_form`, 2026-12-26) DÉCLARE des entrées vides : elle n'annonce alors ni extension
+        # ni URL — un vide à côté d'une entrée annoncée reste un oubli.
         for nom, spec in self._chaque():
             with self.subTest(app=nom):
-                self.assertTrue(spec.get('input_types'), "input_types non déclarés")
+                self.assertIsNotNone(spec.get('input_types'), "input_types non déclarés")
+                if not spec['input_types']:
+                    self.assertFalse(spec.get('input_extensions'),
+                                     "input_types vide, mais l'app annonce des fichiers")
                 self.assertTrue(spec.get('output_types'), "output_types non déclarés")
 
     def test_lot_declare_des_DEUX_cotes(self):
@@ -2307,6 +2319,26 @@ class EntryFormComesFromThePortsTest(TestCase):
             p('prompt', 'prompt', False), p('work_file', 'travail', False, ['prompt']))[1]['needs'])
         self.assertEqual([['work']], self._form(p('work', 'travail'))[1]['needs'],
                          'sans obligation déclarée : l’entrée principale')
+
+    def test_an_app_without_any_port_needs_nothing_and_says_so(self):
+        """2026-12-26 (la modélisation de personnages) : sans aucun port, l'élément se décrit par ses
+        seuls réglages — rien n'active « Ajouter », rien n'est « à fournir ». Contre-épreuve : un seul
+        port facultatif suffit à ce que la forme ne le dise plus."""
+        _form, entry = self._form()
+        self.assertTrue(entry['settings_only'])
+        self.assertEqual(([], [], ''), (entry['needs'], entry['creating'], entry['prompt']))
+        for port in (self._port('prompt', 'prompt', False), self._port('work', 'travail'),
+                     self._port('reference_style', 'reference', False)):
+            self.assertFalse(self._form(port)[1]['settings_only'], port['id'])
+
+    def test_only_stating_no_input_closes_the_door_to_every_file(self):
+        """`accepts_file` : une app qui DÉCLARE n'avoir aucune entrée refuse tout fichier ; une app
+        qui n'a rien déclaré garde le comportement d'avant (tout passe)."""
+        from unittest import mock
+        from wama.common import app_registry
+        for entry, taken in (({'input_types': []}, False), ({}, True), ({'input_types': ['image']}, True)):
+            with mock.patch.dict(app_registry.APP_CATALOG, {'zz_app': entry}):
+                self.assertEqual(taken, app_registry.accepts_file('zz_app', 'x.png'), entry)
 
     def test_a_required_instruction_gives_way_to_the_matter_not_to_a_reference(self):
         """2026-12-25 : une image, un morceau ou des paroles donnés sans consigne suffisent aux boutons

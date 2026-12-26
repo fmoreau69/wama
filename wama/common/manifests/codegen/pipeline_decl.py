@@ -13,8 +13,10 @@ D'où viennent les manifestes, dans cet ordre :
   2. les BROUILLONS (`manifests/app_drafts/pipelines/<clé>.json`,
      `manifests/app_drafts/functions/<clé>.<process>.json`) — ceux d'une app qui n'existe pas
      encore, AUTORÉS à la main comme son manifeste `app` (`app_drafts/<clé>.json`).
-Pas de pipeline déclaré = une app à UN process, le cas normal (§10.6 : « un pipeline à un seul
-process est normal ») : les générateurs rendent alors ce qu'ils rendaient avant.
+Pas de pipeline déclaré = une app à UN process implicite : les générateurs rendent alors ce qu'ils
+rendaient avant. Un pipeline DÉCLARÉ à un seul process (§10.6 : « normal, pas un cas dégénéré »,
+2026-12-26) passe par le moteur commun comme les autres : c'est sa ligne d'exécution qui garde le modèle
+et la graine joués.
 
 Lecture de fichiers JSON seule. Les DOSSIERS du corpus sont ceux de l'export
 (`manifest_export.DOSSIERS`) et un nœud se lit par les deux seuls lecteurs de la convention

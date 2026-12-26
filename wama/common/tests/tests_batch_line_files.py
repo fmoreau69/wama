@@ -9,6 +9,7 @@ nature choosing among candidates) and each file is received like on the card
 """
 import shutil
 import tempfile
+from pathlib import Path
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
@@ -221,3 +222,54 @@ class ABatchLineGivesItsFilesTest(TestCase):
         jobs = AvatarJob.objects.filter(user=self.user)
         self.assertEqual([mine], [j.audio_input.name for j in jobs], out)
         self.assertTrue(any(w.startswith('Ligne 2') for w in out['warnings']), out['warnings'])
+
+
+class ALotOfSettingsTest(SimpleTestCase):
+    """The lot of an app that declares no input (`batch_parsers.settings_batch_parser`, 2026-12-26) : a
+    line is an element, a column is a setting — by its name or another one the schema gives it."""
+
+    SCHEMA = [{'name': 'name', 'label': 'Nom', 'type': 'text', 'line_names': ['nom']},
+              {'name': 'kind', 'label': 'Genre', 'type': 'select', 'line_names': ['genre'],
+               'choices': [['', 'Au hasard'], ['a', 'Premier'], ['b', 'Second']]},
+              {'name': 'age', 'label': 'Âge', 'type': 'model_range', 'min': 20, 'max': 90, 'unit': 'ans'},
+              {'name': 'seed', 'label': 'Graine', 'type': 'seed', 'min': 0, 'max': 99}]
+
+    def _read(self, text, suffix='.csv'):
+        import tempfile
+        from wama.common.utils.batch_parsers import line_settings, settings_batch_parser
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / f'lot{suffix}'
+            path.write_text(text, encoding='utf-8')
+            lines, warnings = settings_batch_parser(self.SCHEMA)(str(path))
+        return [line_settings(line, self.SCHEMA) for line in lines], warnings
+
+    def test_a_table_names_its_settings_and_an_empty_cell_is_not_given(self):
+        read, warnings = self._read('nom;genre;Âge;seed\nPaul;a;;12\n;b;40;\n')
+        self.assertEqual([{'name': 'Paul', 'kind': 'a', 'seed': '12'}, {'kind': 'b', 'age': '40'}], read)
+        self.assertEqual([], warnings)
+
+    def test_one_column_is_enough_and_tags_read_the_same(self):
+        self.assertEqual([{'seed': '3'}, {'seed': '4'}], self._read('seed\n3\n4\n')[0])
+        self.assertEqual([{'kind': 'a', 'age': '30'}], self._read('--genre a --age 30\n', '.txt')[0])
+
+    def test_a_file_that_names_no_setting_is_not_a_lot_and_a_role_is_said(self):
+        read, warnings = self._read('un\ndeux\n', '.txt')
+        self.assertEqual([], read)
+        self.assertTrue(warnings)
+        read, warnings = self._read('input;age\na.png;30\n')
+        self.assertEqual([{'age': '30'}], read)
+        self.assertTrue(any('input' in w for w in warnings), warnings)
+
+    def test_the_template_is_a_lot_its_own_reader_takes(self):
+        from wama.common.utils.batch_parsers import settings_template_response
+        from wama.common.utils.param_schema import refuse_unreadable
+        text = settings_template_response('demo', self.SCHEMA).content.decode('utf-8')
+        read, _warnings = self._read(text, '.txt')
+        self.assertEqual([{'kind': 'a', 'age': '55'}], read, 'an example inside the bounds, no fixed seed')
+        refuse_unreadable(self.SCHEMA, read[0])
+        self.assertIn('a (Premier)', text, 'what a column of choices accepts is written')
+
+    def test_an_app_with_inputs_reads_its_lots_as_before(self):
+        from wama.common.utils.batch_parsers import is_csv_header_batch
+        self.assertFalse(is_csv_header_batch('age;kind\n30;a\n'))
+        self.assertTrue(is_csv_header_batch('age;kind\n30;a\n', self.SCHEMA))

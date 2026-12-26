@@ -114,7 +114,11 @@ def model_route(manifest: dict):
     PORT de travail de l'app (`body.ports.inputs`, groupe `travail`) que la méthode du contrat
     reçoit sous son nom, le champ fichier d'entrée de l'élément et un champ de résultat TEXTE
     déclaré. Tout se lit dans le manifeste, dans `TASK_CONTRACTS` et sur la signature du contrat
-    — rien d'écrit pour une app, rien de déclaré à côté."""
+    — rien d'écrit pour une app, rien de déclaré à côté.
+
+    Une app SANS ENTRÉE (`views_gen.card_entry` : `settings_only`, 2026-12-26) se compose aussi quand
+    le contrat CRÉE un fichier : il déclare le format qu'il écrit (`OUTPUT_FORMAT`) et reçoit
+    `output_path` ; `port` est alors vide et `output_format` posé."""
     body = manifest.get('body') or {}
     params = body.get('params') or {}
     primary = params.get('primary') or ''
@@ -138,12 +142,25 @@ def model_route(manifest: dict):
     port = next((p.get('id') for p in ((body.get('ports') or {}).get('inputs') or [])
                  if isinstance(p, dict) and p.get('group') == 'travail' and p.get('id')), '')
     from wama.common.backends.manager import work_method_accepts
+    proc = body.get('processing') or {}
+    from .models_gen import declared_result_fields
+    from .views_gen import card_entry
+    output_format = getattr(contract, 'OUTPUT_FORMAT', '')
+    if (card_entry(body)['settings_only'] and output_format and primary
+            and work_method_accepts(contract, 'output_path')):
+        file_field = next((n for n, kind in declared_result_fields(body) if kind == 'file'), '')
+        if not file_field:
+            return None
+        return {'param': select['name'], 'task': tasks[0], 'schema': primary,
+                'domain': dict(select['options_query']), 'port': '', 'output_format': output_format,
+                'result_field': file_field,
+                'seeds': [p['name'] for p in schema if p.get('type') == 'seed'],
+                'params_fields': list(((proc.get('model_spec') or {}).get('item') or {})
+                                      .get('params_fields') or [])}
     if not port or not work_method_accepts(contract, port):
         return None
-    proc = body.get('processing') or {}
     item = ((proc.get('model_spec') or {}).get('item') or {})
     input_field = item.get('input_field') or ''
-    from .models_gen import declared_result_fields
     text_field = next((n for n, kind in declared_result_fields(body, input_field)
                        if kind == 'text'), '')
     if not (input_field and text_field and primary):
@@ -168,7 +185,7 @@ def settings_and_draw_lines(params_fields, param: str = '', domain=None,
         '    given = {}',
         f'    for _n in {list(params_fields or ())!r}:',
         '        _v = getattr(item, _n, None)',
-        "        if _v not in (None, '', False):",
+        "        if _v not in (None, ''):",
         '            given[_n] = _v',
         '    opts = effective_settings(_SCH, posees=given)',
     ]
@@ -214,6 +231,50 @@ def declared_settings_and_draw(manifest: dict) -> str:
     return '\n'.join(imports + [''] + settings_and_draw_lines(
         item.get('params_fields') or (), param=(select or {}).get('name') or '',
         domain=(select or {}).get('options_query')))
+
+
+def created_file_lines(route: dict, app_id: str) -> list:
+    """Le corps d'un process qui CRÉE un fichier des seuls réglages de l'élément (`model_route` sans
+    port, 2026-12-26) : le modèle choisi ou tiré, la porte commune, la méthode de travail du contrat
+    avec les réglages par leur nom et la place de sortie du squelette. La graine laissée vide est tirée
+    ICI (`seed_for_launch`), et ce que le moteur a réellement joué revient par `employed` : la ligne
+    d'exécution le garde, la card reste telle que l'utilisateur l'a réglée."""
+    r = route
+    return [
+        '    from wama.common.backends.manager import backend_instance_for_key, run_contract',
+        '    from wama.common.utils.auto_model import play_model_choice',
+        '    from wama.common.utils.batch_views import own_name',
+        *(['    from wama.common.utils.generated_media import mark_as_synthetic']
+          if r['output_format'] == 'glb' else []),
+        ('    from wama.common.utils.param_schema import effective_settings'
+         + (', seed_for_launch' if r['seeds'] else '')),
+        f'    from .params import {r["schema"]} as _SCH',
+        '',
+        *settings_and_draw_lines(r['params_fields']),
+        *[f"    opts['{n}'] = seed_for_launch(opts.get('{n}'))" for n in r['seeds']],
+        f"    choice = opts.pop('{r['param']}', '')",
+        "    name = own_name(item)",
+        f"    source = f'{{name}}.{r['output_format']}' if name else ''",
+        '',
+        '    def _play(key):',
+        '        ctx.console(f"Modèle : {key}")',
+        '        ctx.ensure_model(key)',
+        f'        engine = backend_instance_for_key(key, user=item.user, task={r["task"]!r})',
+        f"        rel, path = ctx.output_place({r['output_format']!r}, source_name=source)",
+        '        made = run_contract(engine, output_path=path, progress_callback=ctx.progress, **opts)',
+        # Un objet 3D créé garde la mention « synthétique » et les réglages qui le refont.
+        *(['        mark_as_synthetic(path, app=ctx.app_id, model=key,',
+           "                          settings=made.get('employed') or opts)"] if r['output_format'] == 'glb' else []),
+        '        return key, rel, made',
+        '',
+        f'    key, rel, made = play_model_choice(choice, _play, console=ctx.console, app_id={app_id!r},',
+        f"                                       spec={dict(r['domain'] or {})!r}, field={r['param']!r},",
+        '                                       item=item, ctx=ctx,',
+        '                                       missing='
+        + repr(f'aucun modèle de la tâche « {r["task"]} » au catalogue') + ')',
+        f"    return {{'fields': {{'{r['result_field']}': rel}}, 'output_ref': rel, 'models': [key],",
+        "            'employed': {**opts, **(made.get('employed') or {})}, 'label': made.get('label') or ''}",
+    ]
 
 
 def _instant_hole(manifest: dict, mark: str) -> list:
@@ -501,7 +562,8 @@ def render_tasks(manifest: dict) -> tuple:
         # `app`). Une tâche, des glus : `run_item_task(pipeline=, processes=, only=)` joue les process
         # retenus, `process=` borne le lancement (▶ d'un process, `steps_to_run(only=)`) — défaut
         # `None` : un worker en service qui ne connaît pas l'argument reste compatible.
-        if len(_steps) >= 2 and len(element_tasks) == 1:
+        # Un pipeline d'UN process passe par ici aussi (2026-12-26) : sa ligne d'exécution garde ce qu'il a joué.
+        if _steps and len(element_tasks) == 1:
             fn = element_tasks[0]['function']
             name_kw = f", name='{element_tasks[0]['task_name']}'" if element_tasks[0].get('task_name') else ''
             glus = ', '.join(f"'{s['key']}': _process_{fn}_{s['key']}" for s in _steps)
@@ -519,6 +581,20 @@ def render_tasks(manifest: dict) -> tuple:
             ]
             from wama.common.manifests.codegen.pipeline_decl import COMMON_PROCESSES
             for s in _steps:
+                if len(_steps) == 1 and by_model and by_model.get('output_format'):
+                    # Le seul process d'une app SANS ENTRÉE dont le contrat crée un fichier : son corps
+                    # se compose en entier, aucune glu à écrire.
+                    lignes.extend([
+                        '',
+                        '',
+                        f'def _process_{fn}_{s["key"]}(item, ctx):',
+                        f'    """CORPS COMPOSÉ {mark} — process `{s["key"]}` ({s["label"] or s["key"]}) : le',
+                        f'    select `{by_model["param"]}` choisit un modèle de la tâche `{by_model["task"]}`, le',
+                        '    CONTRAT de cette tâche crée le fichier à partir des réglages de l\'élément (aucune',
+                        '    entrée). La tâche lit les COLONNES (modèle événementiel §23.2quater)."""',
+                        *created_file_lines(by_model, app_id),
+                    ])
+                    continue
                 outputs = ', '.join(s['outputs']) or '(aucune déclarée)'
                 ups = ', '.join(s['depends_on']) or 'aucun'
                 common = COMMON_PROCESSES.get(s['key'])
@@ -616,7 +692,7 @@ def render_tasks(manifest: dict) -> tuple:
                     '    posees = {}',
                     f'    for _n in {params_fields!r}:',
                     '        _v = getattr(item, _n, None)',
-                    "        if _v not in (None, '', False):",
+                    "        if _v not in (None, ''):",
                     '            posees[_n] = _v',
                     f"    opts = effective_settings(_SCH, posees=posees, contexte={{'{nature_champ}': nature}})",
                     '',
@@ -627,6 +703,13 @@ def render_tasks(manifest: dict) -> tuple:
                     '                    console=ctx.console)',
                     f"    return {{'fields': {{'{result_field}': texte}}}}",
                 ]
+            elif by_model and by_model.get('output_format'):
+                lignes.extend([
+                    f'def _process_{fn}(item, ctx):',
+                    f'    """CORPS COMPOSÉ {mark} — marche B1, saveur MODÈLE SANS ENTRÉE : le contrat de la',
+                    f'    tâche `{by_model["task"]}` crée le fichier à partir des réglages de l\'élément."""',
+                    *created_file_lines(by_model, app_id),
+                ])
             elif by_model:
                 r = by_model
                 lignes += [
@@ -701,7 +784,7 @@ def render_tasks(manifest: dict) -> tuple:
                     '    posees = {}',
                     f'    for _n in {params_fields!r}:',
                     '        _v = getattr(item, _n, None)',
-                    "        if _v not in (None, '', False):",
+                    "        if _v not in (None, ''):",
                     '            posees[_n] = _v',
                     f"    opts = effective_settings(_SCH, posees=posees, contexte={{'{nature_champ}': nature}})",
                     '',

@@ -489,3 +489,92 @@ class ABornAppRegeneratesItsModelLikeAtItsCreationTest(SimpleTestCase):
         self.assertIn('data', manifest['body'], 'the manifest given is never mutated')
         self.assertIn('data', render_payload(manifest, 'views', born=True)['body'])
         self.assertIn('data', render_payload(manifest, 'models', born=False)['body'])
+
+
+class AnAppWithoutInputIsGeneratedTest(SimpleTestCase):
+    """An app whose manifest DECLARES no input port (`entry_form`, `settings_only`, 2026-12-26 — the
+    modeller of characters) is born whole : an element is its settings. Read on every such draft, no app
+    named : no invented input column, a view that takes no file, a lot of settings, a card that asks for
+    nothing, a task without a glue hole."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.drafts = []
+        for path in sorted((Path(settings.BASE_DIR) / 'manifests' / 'app_drafts').glob('*.json')):
+            manifest = json.loads(path.read_text(encoding='utf-8'))
+            ports = (manifest.get('body') or {}).get('ports') or {}
+            if manifest.get('manifest_kind') == 'app' and ports.get('inputs') == []:
+                cls.drafts.append((path.name, manifest))
+
+    def setUp(self):
+        self.assertTrue(self.drafts, 'a draft without input is read')
+
+    def _item(self, manifest):
+        return manifest['body']['processing']['model_spec']['item']['name']
+
+    def _born(self, manifest):
+        """The manifest with the models its app has once born (`body.data`, what the views read)."""
+        from wama.common.manifests.codegen.models_gen import render_models
+        spec = manifest['body']['processing']['model_spec']
+        tree = ast.parse(render_models(manifest)[0])
+        models = [{'name': node.name, 'fields': [
+            {'name': n.targets[0].id, 'class': 'django.db.models.' + n.value.func.attr,
+             **({'to': ast.literal_eval(n.value.args[0])} if n.value.func.attr == 'ForeignKey'
+                and isinstance(n.value.args[0], ast.Constant) else {})}
+            for n in node.body if isinstance(n, ast.Assign) and isinstance(n.value, ast.Call)
+            and getattr(getattr(n.value.func, 'value', None), 'id', '') == 'models']}
+            for node in tree.body if isinstance(node, ast.ClassDef)
+            and node.name in (spec['item']['name'], spec['batch']['name'], spec['batch']['link_name'])]
+        born = copy.deepcopy(manifest)
+        born['body']['data'] = {'models': models}
+        return born
+
+    def test_the_element_holds_its_settings_and_its_result_never_an_invented_input(self):
+        from wama.common.manifests.codegen.models_gen import render_models
+        for name, manifest in self.drafts:
+            with self.subTest(draft=name):
+                src, reason = render_models(manifest)
+                self.assertIsNotNone(src, reason)
+                compile(src, 'models.py', 'exec')
+                fields = _class_fields(src, self._item(manifest))
+                declared = {p['name'] for s in manifest['body']['params']['schemas'].values() for p in s}
+                self.assertLessEqual(declared, fields)
+                item = next(m for m in self._born(manifest)['body']['data']['models']
+                            if m['name'] == self._item(manifest))
+                files = {f['name'] for f in item['fields'] if f['class'].endswith('.FileField')}
+                self.assertEqual({manifest['body']['processing']['backend_result']['field']}, files)
+
+    def test_the_views_take_settings_alone_and_a_lot_line_is_a_line_of_settings(self):
+        from wama.common.manifests.codegen.views_gen import render_views
+        for name, manifest in self.drafts:
+            with self.subTest(draft=name):
+                src, reason = render_views(self._born(manifest))
+                self.assertIsNotNone(src, reason)
+                bodies = {n.name: ast.unparse(n) for n in ast.parse(src).body if isinstance(n, ast.FunctionDef)}
+                self.assertIn('request.FILES', bodies['upload'], 'a file is answered, not dropped in silence')
+                self.assertIn('status=400', bodies['upload'])
+                self.assertNotIn('received_port', src)
+                self.assertIn('settings_batch_parser', bodies['batch_create'])
+                self.assertIn('batch_settings_preview_response', bodies['batch_preview'])
+                self.assertIn('settings_template_response', bodies['batch_template'])
+
+    def test_the_page_asks_for_nothing(self):
+        from wama.common.manifests.codegen.templates_gen import render_index
+        for name, manifest in self.drafts:
+            with self.subTest(draft=name):
+                rendered, reason = render_index(self._born(manifest))
+                self.assertIsNotNone(rendered, reason)
+                page = next(v for k, v in rendered.items() if k.endswith('index.html'))
+                self.assertNotIn('prompt_input_id', page)
+                self.assertNotIn("prompt:", page.split('WamaApp.addToQueue(')[1].split('});')[0])
+
+    def test_its_only_process_is_played_whole_with_nothing_left_to_write(self):
+        """The task contract of its model says what the backend takes : nothing to glue by hand."""
+        from wama.common.manifests.codegen.tasks_gen import render_tasks
+        for name, manifest in self.drafts:
+            with self.subTest(draft=name):
+                src, reason = render_tasks(manifest)
+                self.assertIsNotNone(src, reason)
+                self.assertNotIn('TROU DE GLU', src)
+                self.assertNotIn('NotImplementedError', src)

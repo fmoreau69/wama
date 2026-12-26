@@ -331,6 +331,14 @@ def _own_formats(app_name: str, items) -> list:
     return found
 
 
+def _result_field(item) -> str:
+    """Le champ que la spec de détail déclare pour le résultat de la card ('' : aucun, ou plusieurs)."""
+    from wama.common.utils.detail_registry import DetailRegistry
+    entry = DetailRegistry.get(DetailRegistry.surface_of(type(item)) or '') or {}
+    field = (entry.get('spec') or {}).get('result_file')
+    return field if isinstance(field, str) else ''
+
+
 def step_outputs(item, on_disk=True) -> list:
     """Les FICHIERS que les étapes du pipeline de l'élément ont écrits (`ProcessSpec.outputs`) et
     que le disque porte — `[{field, label, name, path}]` dans l'ordre du graphe ; `label` est celui
@@ -358,8 +366,14 @@ def step_outputs(item, on_disk=True) -> list:
         return []
     out = []
     shown_as_text = None
-    for spec in (pipeline.ordered() if pipeline is not None else ()):
+    specs = pipeline.ordered() if pipeline is not None else ()
+    # Une étape SEULE n'est pas une étape à côté d'un résultat : ce qu'elle écrit EST le résultat de la
+    # card, que son ⬇ offre déjà (2026-12-26, le premier pipeline à un process : le même fichier deux fois).
+    result = _result_field(item) if len(specs) == 1 else ''
+    for spec in specs:
         for field in spec.outputs:
+            if field == result:
+                continue
             name = getattr(getattr(item, field, None), 'name', '') or ''
             if not name:
                 continue

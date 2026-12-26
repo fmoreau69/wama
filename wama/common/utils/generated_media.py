@@ -33,6 +33,36 @@ def generated_notice(app: str, model: str = '', detail: str = '') -> str:
                          detail=f', {detail}' if detail else '', day=date.today().isoformat())
 
 
+def mark_as_synthetic(path: str, *, app: str, model: str = '', settings: dict = None) -> bool:
+    """Pose dans un objet 3D (GLB) la mention qu'il est SYNTHÉTIQUE, avec les réglages qui le refont
+    (`asset.extras.wama`, la place que glTF 2.0 réserve aux applications). « Synthétique » et non « par
+    IA » : un personnage assemblé de réglages n'est pas l'œuvre d'un modèle appris (2026-12-26,
+    `ROADMAP §17ter`). Rend True si c'est fait ; ne lève jamais, comme `mark_as_generated`."""
+    import json
+    import struct
+    try:
+        with open(path, 'rb') as handle:
+            data = handle.read()
+        magic, version, _total, size, kind = struct.unpack_from('<4sIII4s', data)
+        if magic != b'glTF' or kind != b'JSON':
+            return False
+        scene = json.loads(data[20:20 + size])
+        scene['asset'].setdefault('extras', {})['wama'] = {
+            'synthetic': True, 'notice': f'Contenu synthétique (WAMA {app}) — {date.today().isoformat()}',
+            'app': app, 'model': model, 'settings': settings or {}}
+        text = json.dumps(scene, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+        text += b' ' * (-len(text) % 4)                       # un bloc glTF est aligné sur quatre octets
+        rest = data[20 + size:]
+        with open(f'{path}.marking', 'wb') as handle:
+            handle.write(struct.pack('<4sIII4s', magic, version, 20 + len(text) + len(rest), len(text), kind)
+                         + text + rest)
+        os.replace(f'{path}.marking', path)
+        return True
+    except Exception as exc:
+        logger.warning('[generated_media] mention non posée sur %s : %s', path, exc)
+        return False
+
+
 def mark_as_generated(path: str, *, app: str, model: str = '', detail: str = '') -> bool:
     """Pose la mention « généré par IA » dans les métadonnées de `path`. Rend True si c'est fait.
 

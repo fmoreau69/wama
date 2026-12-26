@@ -514,7 +514,13 @@ def build_generic_runner(app_id):
         # arrivent dans l'argument DU MÊME NOM de l'outil (2026-09-30). Avant, seule l'entrée
         # principale était transmise : un port branché était IGNORÉ en silence.
         extra = port_arguments(app_id, inputs)
-        if conf.get('primary_input') == 'prompt':
+        # Une app sans aucun port (`entry_form`, 2026-12-26) : son nœud n'a rien à relier, ses
+        # réglages suffisent à créer l'élément.
+        from wama.common.app_registry import entry_form
+        settings_only = entry_form(_node_ports(app_id))['settings_only']
+        if settings_only:
+            primary = ''
+        elif conf.get('primary_input') == 'prompt':
             # Sous `prompt` (le nom historique, celui des liens enregistrés), ou sous l'id du port
             # texte principal du nœud (`primary_ports` : `work_text` d'un contenu, 2026-11-26).
             linked_text = next((inputs[p] for p in sorted(primary_ports(app_id))
@@ -550,8 +556,8 @@ def build_generic_runner(app_id):
 
         # L'entrée principale est passée PAR NOM, celui de son port (`primary_argument`). Plus de
         # position à deviner, et l'appel devient un appel d'outil normal.
-        kwarg = primary_argument(app_id)
-        if not kwarg:
+        kwarg = '' if settings_only else primary_argument(app_id)
+        if not kwarg and not settings_only:
             raise ValueError(f"{app_id} : {tool} n'expose aucun paramètre d'entrée (contrat).")
         call_args.update(extra)
         if primary:

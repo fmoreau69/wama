@@ -246,7 +246,7 @@ def _route_by_factory(f: _AppFiles, route, factory: str):
     route_ev = f.find(URLS, route)
     if not route_ev:
         return False, None
-    built = f.find_code(VIEWS, rf'\b{factory}\(')
+    built = f.find_code(VIEWS, rf'\b(?:{factory})\(')
     if built:
         return True, built
     return 'partial', f"route {route_ev}, vue écrite à la main (brique : `{factory}`)"
@@ -336,7 +336,16 @@ def _user_scope(f: _AppFiles):
     return state, evidence
 
 
+def _takes_no_input(app: str) -> bool:
+    """L'app déclare-t-elle ne RIEN prendre (`app_registry.takes_no_input`, 2026-12-26) ? Une voie
+    d'arrivée ne la concerne pas, et ses types d'entrée, déclarés vides, ne manquent pas."""
+    from wama.common.app_registry import APP_CATALOG, takes_no_input
+    return takes_no_input(APP_CATALOG.get(app) or {})
+
+
 def _url_ingest(f: _AppFiles):
+    if _takes_no_input(f.app):
+        return None, None
     ev = f.find(MODELS, r'WAMA_INGEST')
     if ev:
         return True, ev
@@ -1316,7 +1325,7 @@ def _process_start_common(f: _AppFiles):
 
     VRAI : fabrique appelée, aucune vue de ce geste écrite à la main ; PARTIEL : les deux ;
     FAUX : l'app déclare un pipeline (`register_app_pipeline`) et écrit la vue à la main, ou n'a
-    pas de ▶ par process ; N/A : l'app ne déclare pas de pipeline (un seul process)."""
+    pas de ▶ par process ; N/A : l'app ne déclare pas de pipeline."""
     declared = f.find_code(PY, r'\bregister_app_pipeline\(')
     brique = f.find_code(VIEWS, r'\bmake_process_start_view\(')
     local = f.find_code(VIEWS, r'(?m)^def \w*start\w*\([^)]*\bprocess\b')
@@ -1329,7 +1338,7 @@ def _process_start_common(f: _AppFiles):
                        "`process_views.make_process_start_view`")
     if declared:
         return False, f"pipeline déclaré ({declared}) sans ▶ par process"
-    return None, 'aucun pipeline déclaré (app à un seul process)'
+    return None, 'aucun pipeline déclaré'
 
 
 def _item_views_common(f: _AppFiles):
@@ -2007,7 +2016,8 @@ def _catalog_entry(f: _AppFiles):
     inherited = f" (hérité de {declaring})" if declaring != f.app else ''
     born = _born_catalog_entry(f.app)
     if born is not None:
-        missing = [k for k in _CATALOG_REQUIRED if not born.get(k)]
+        nothing_in = ('input_types', 'input_extensions') if _takes_no_input(f.app) else ()
+        missing = [k for k in _CATALOG_REQUIRED if not born.get(k) and k not in nothing_in]
         if missing:
             return 'partial', f"fiche servie de {f.app} (née d'un manifeste) : manquent {', '.join(missing)}"
         return True, (f"APP_CATALOG['{f.app}'] servi, calculé de son manifeste "
@@ -3075,7 +3085,7 @@ CRITERIA: list[Criterion] = [
               _queue_zip_common, mechanism='progress_views'),
     Criterion('batch_template', 'F5', 'Gabarit batch téléchargeable',
               lambda f: _route_by_factory(f, r'batch_template|batch-template',
-                                          'batch_template_response')),
+                                          'batch_template_response|settings_template_response')),
     Criterion('btn_order', 'F5', 'Ordre canonique des boutons ⚙▶⬇⧉🗑', _btn_order),
     Criterion('crash_redelivery_guard', 'F5', 'Garde anti-BOUCLE-de-crash (refuse_crash_redelivery)',
               # la brique task_skeleton (A2) porte la garde pour toute tâche qui l'adopte

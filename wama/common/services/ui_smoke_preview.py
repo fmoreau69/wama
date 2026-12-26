@@ -37,7 +37,7 @@ import re
 from .ui_smoke import (BASE_URL, IDS_CARDS_JS, _exiger_la_page, _garde_de_montage, _image_temoin,
                        _in_plain_thread, _monter_un_lot, _motif_skip, _test_session_key,
                        _total_nettoye, _wav_silence, discoverable_apps, discoverable_pages,
-                       _element_model, _element_surface)
+                       _element_model, _element_surface, witness_glb)
 from .ui_smoke_matching import _cookie
 
 PAGE_TIMEOUT_MS = 90000
@@ -288,11 +288,12 @@ def _store_a_witness_result(app: str, item_id) -> tuple:
     if not file_field:
         return None, "la spec de détail ne nomme aucun champ de résultat (texte ou fichier)"
     natures = _result_natures(app) or ['image']
-    nature = next((n for n in natures if n in ('audio', 'image', 'document')), None)
+    nature = next((n for n in natures if n in ('audio', 'image', 'document', '3d')), None)
     if nature is None:
         return None, f"aucun témoin pour la nature déclarée {natures} (vidéo seule)"
     ext, data = {'audio': ('.wav', _wav_silence()), 'image': ('.png', _image_temoin('.png')),
-                 'document': ('.txt', RESULT_TEXT.encode('utf-8'))}[nature]
+                 'document': ('.txt', RESULT_TEXT.encode('utf-8')),
+                 '3d': ('.glb', witness_glb(animated=False))}[nature]
     owner = model.objects.values_list('user_id', flat=True).get(pk=item_id)
     rel = f"{app_media_dir(app, owner, 'output')}/smoke_preview_{item_id}{ext}"
     path = os.path.join(str(settings.MEDIA_ROOT), rel)

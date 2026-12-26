@@ -331,6 +331,16 @@ class ShownSettingsTest(SimpleTestCase):
                              self._settings(_element(pk=7, **{t: 0 for t in EMPTY_IS_NONE_TYPES}), schema),
                              'a set value is said alone, 0 included')
 
+    def test_a_setting_may_say_what_leaving_it_empty_means(self):
+        """`Param.empty_label` (2026-12-26) : an age left empty is drawn « Au hasard », no model decides
+        it — said by the detail as by the settings screen (`wama-params.js`)."""
+        from pathlib import Path
+        schema = [{'name': 'age', 'label': 'Âge', 'type': 'model_range', 'unit': 'ans', 'empty_label': 'Au hasard'}]
+        with mock.patch('wama.common.services.process_pipeline.employed_settings', return_value={'age': 47}):
+            self.assertEqual({'Âge': 'Au hasard → 47 ans'}, self._settings(_element(pk=7, age=None), schema))
+        script = (Path(__file__).resolve().parents[1] / 'static/common/js/wama-params.js').read_text(encoding='utf-8')
+        self.assertIn('p.empty_label', script, 'the screen reads the same declaration')
+
     def test_a_long_text_is_cut_and_a_long_option_label_is_not(self):
         from wama.common.utils.detail_registry import LONG_TEXT
         long = 'p' * (LONG_TEXT + 20)

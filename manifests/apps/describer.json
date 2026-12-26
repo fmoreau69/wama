@@ -2707,7 +2707,8 @@
             "summary_type",
             "verify_coherence"
           ],
-          "user_related_name": "descriptions"
+          "user_related_name": "descriptions",
+          "verbose_name": "Description"
         }
       },
       "processing_time": true,

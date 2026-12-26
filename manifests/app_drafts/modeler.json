@@ -1,0 +1,661 @@
+{
+  "body": {
+    "identity": {
+      "category": "create",
+      "color": "#8a5a9e",
+      "icon": "fas fa-person",
+      "input_extensions": [],
+      "url_name": "modeler:index",
+      "verbose_name": "Modeler"
+    },
+    "capabilities": {
+      "accepts_url": false,
+      "anti_race": true,
+      "batch_type": "pipe",
+      "during_preview": false,
+      "has_batch": true,
+      "has_url_import": false,
+      "has_youtube": false,
+      "inspector": true,
+      "layout": true,
+      "multi_format_download": null,
+      "settings_modal_item": true,
+      "streaming": false
+    },
+    "ports": {
+      "inputs": [],
+      "outputs": [
+        {
+          "id": "out",
+          "description": "Le personnage : corps, visage expressif, vêtements et squelette, animable par l’Avatarizer.",
+          "label": "Personnage 3D",
+          "types": [
+            "3d"
+          ]
+        }
+      ]
+    },
+    "modes": {
+      "domains": [
+        {
+          "accepts": [],
+          "icon": "fa-person",
+          "id": "character",
+          "inputs": [],
+          "label": "Personnages",
+          "modes": []
+        }
+      ]
+    },
+    "params": {
+      "primary": "PARAMS_JSON",
+      "schemas": {
+        "PARAMS_JSON": [
+          {
+            "chip": false,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "",
+            "help": "Le nom du personnage : celui de sa card et de son fichier.",
+            "icon": "fa-tag",
+            "label": "Nom",
+            "name": "name",
+            "section": "settings",
+            "stales": [],
+            "type": "text",
+            "line_names": [
+              "nom"
+            ],
+            "remember": false
+          },
+          {
+            "chip": true,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "",
+            "help": "Vide : tiré de la graine.",
+            "icon": "fa-venus-mars",
+            "label": "Genre",
+            "name": "gender",
+            "section": "settings",
+            "stales": [
+              "create"
+            ],
+            "type": "select",
+            "choices": [
+              [
+                "",
+                "Au hasard"
+              ],
+              [
+                "female",
+                "Femme"
+              ],
+              [
+                "male",
+                "Homme"
+              ]
+            ],
+            "line_names": [
+              "genre"
+            ]
+          },
+          {
+            "chip": false,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "",
+            "help": "Les traits du visage et la peau. Vide : tirés de la graine.",
+            "icon": "fa-earth-europe",
+            "label": "Traits",
+            "name": "origin",
+            "section": "settings",
+            "stales": [
+              "create"
+            ],
+            "type": "select",
+            "choices": [
+              [
+                "",
+                "Au hasard"
+              ],
+              [
+                "african",
+                "Africains"
+              ],
+              [
+                "asian",
+                "Asiatiques"
+              ],
+              [
+                "caucasian",
+                "Européens"
+              ]
+            ],
+            "line_names": [
+              "traits"
+            ]
+          },
+          {
+            "chip": true,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": null,
+            "help": "En années, toujours un adulte. Vide : tiré de la graine, de 25 à 70 ans.",
+            "icon": "fa-cake-candles",
+            "label": "Âge",
+            "name": "age",
+            "section": "settings",
+            "stales": [
+              "create"
+            ],
+            "type": "model_range",
+            "min": 25,
+            "max": 90,
+            "step": 1,
+            "empty_label": "Au hasard",
+            "chip_label": "ans",
+            "line_names": [
+              "âge"
+            ]
+          },
+          {
+            "chip": false,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": null,
+            "help": "De 0 (petite) à 100 (grande), 50 étant une taille ordinaire.",
+            "icon": "fa-ruler-vertical",
+            "label": "Taille",
+            "name": "height",
+            "section": "settings",
+            "stales": [
+              "create"
+            ],
+            "type": "model_range",
+            "min": 0,
+            "max": 100,
+            "step": 1,
+            "empty_label": "Au hasard",
+            "group": "body",
+            "line_names": [
+              "taille"
+            ]
+          },
+          {
+            "chip": false,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": null,
+            "help": "De 0 (mince) à 100 (forte), 50 étant une corpulence ordinaire.",
+            "icon": "fa-weight-scale",
+            "label": "Corpulence",
+            "name": "weight",
+            "section": "settings",
+            "stales": [
+              "create"
+            ],
+            "type": "model_range",
+            "min": 0,
+            "max": 100,
+            "step": 1,
+            "empty_label": "Au hasard",
+            "group": "body",
+            "line_names": [
+              "corpulence"
+            ]
+          },
+          {
+            "chip": false,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": null,
+            "help": "De 0 (peu marquée) à 100 (très marquée).",
+            "icon": "fa-dumbbell",
+            "label": "Musculature",
+            "name": "muscle",
+            "section": "settings",
+            "stales": [
+              "create"
+            ],
+            "type": "model_range",
+            "min": 0,
+            "max": 100,
+            "step": 1,
+            "empty_label": "Au hasard",
+            "group": "body",
+            "line_names": [
+              "musculature"
+            ]
+          },
+          {
+            "chip": false,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "",
+            "help": "Vide : tirée de la graine, selon le genre.",
+            "icon": "fa-scissors",
+            "label": "Coiffure",
+            "name": "hair",
+            "section": "settings",
+            "stales": [
+              "create"
+            ],
+            "type": "select",
+            "choices": [
+              [
+                "",
+                "Au hasard"
+              ],
+              [
+                "afro01",
+                "Afro"
+              ],
+              [
+                "bob01",
+                "Carré"
+              ],
+              [
+                "bob02",
+                "Carré, mèche sur le front"
+              ],
+              [
+                "braid01",
+                "Tresse"
+              ],
+              [
+                "long01",
+                "Longs"
+              ],
+              [
+                "ponytail01",
+                "Queue-de-cheval"
+              ],
+              [
+                "short01",
+                "Courts"
+              ],
+              [
+                "short02",
+                "Courts, variante 2"
+              ],
+              [
+                "short03",
+                "Courts, variante 3"
+              ],
+              [
+                "short04",
+                "Courts, variante 4"
+              ]
+            ],
+            "group": "look",
+            "line_names": [
+              "coiffure"
+            ]
+          },
+          {
+            "chip": false,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "",
+            "help": "Vide : tirée de la graine, selon le genre. Toute tenue va à tout personnage.",
+            "icon": "fa-shirt",
+            "label": "Tenue",
+            "name": "outfit",
+            "section": "settings",
+            "stales": [
+              "create"
+            ],
+            "type": "select",
+            "choices": [
+              [
+                "",
+                "Au hasard"
+              ],
+              [
+                "female_casualsuit01",
+                "Décontractée, coupe femme"
+              ],
+              [
+                "female_elegantsuit01",
+                "Chemisier et jupe"
+              ],
+              [
+                "male_casualsuit01",
+                "Décontractée 1"
+              ],
+              [
+                "male_casualsuit02",
+                "Décontractée 2"
+              ],
+              [
+                "male_casualsuit03",
+                "Décontractée 3"
+              ],
+              [
+                "male_casualsuit04",
+                "Décontractée 4"
+              ],
+              [
+                "male_casualsuit05",
+                "Décontractée 5"
+              ],
+              [
+                "male_casualsuit06",
+                "Décontractée 6"
+              ],
+              [
+                "male_elegantsuit01",
+                "Costume et cravate"
+              ],
+              [
+                "male_worksuit01",
+                "Salopette de travail"
+              ]
+            ],
+            "group": "look",
+            "line_names": [
+              "tenue"
+            ]
+          },
+          {
+            "chip": false,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "auto",
+            "help": "Le moteur qui fabrique le personnage (Auto = tirage au lancement).",
+            "icon": "fa-microchip",
+            "label": "Modèle",
+            "name": "model",
+            "section": "settings",
+            "stales": [
+              "create"
+            ],
+            "type": "select",
+            "group": "modele",
+            "options_auto": true,
+            "options_query": {
+              "task": "character-creation"
+            },
+            "options_source": "catalog"
+          },
+          {
+            "chip": false,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": 50,
+            "group": "modele",
+            "help": "Guide le choix automatique : à gauche un modèle léger et rapide, à droite le meilleur modèle même s'il faut attendre des ressources.",
+            "icon": "fa-gauge-high",
+            "label": "Rapide ↔ Qualité",
+            "max": 100,
+            "min": 0,
+            "name": "quality_intent",
+            "section": "settings",
+            "show_if": {
+              "equals": "auto",
+              "field": "model"
+            },
+            "stales": [
+              "create"
+            ],
+            "step": 1,
+            "type": "intent"
+          },
+          {
+            "chip": false,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": null,
+            "help": "Ce qui n'est pas réglé en est tiré. Vide : un personnage neuf à chaque lancement ; la même graine et les mêmes réglages refont le même.",
+            "icon": "fa-dice",
+            "label": "Graine",
+            "name": "seed",
+            "section": "settings",
+            "stales": [
+              "create"
+            ],
+            "type": "seed",
+            "min": 0,
+            "max": 2147483647,
+            "step": 1,
+            "cap_from": [
+              {
+                "field": "model",
+                "capability": "params",
+                "mode": "reads",
+                "param": "seed",
+                "reason": "Ce modèle ne reçoit pas de graine."
+              }
+            ],
+            "line_names": [
+              "graine"
+            ]
+          }
+        ]
+      }
+    },
+    "inspector": {
+      "detail_registered": true,
+      "detail_spec": {
+        "result_file": "output_file"
+      },
+      "preview": {
+        "file_field": "output_file",
+        "user_field": "user"
+      },
+      "preview_registered": true
+    },
+    "models": {
+      "catalog_keys": [
+        "makehuman:makehuman"
+      ]
+    },
+    "processing": {
+      "anti_race": true,
+      "backend_result": {
+        "field": "output_file",
+        "kind": "file"
+      },
+      "batch_link_model": "ModelerBatchItem",
+      "endpoints": [
+        "about",
+        "batch_create",
+        "batch_delete",
+        "batch_download",
+        "batch_duplicate",
+        "batch_preview",
+        "batch_start",
+        "batch_template",
+        "batch_update",
+        "card_html",
+        "clear_all",
+        "consolidate",
+        "console",
+        "delete",
+        "download",
+        "download_all",
+        "duplicate",
+        "global_progress",
+        "help",
+        "index",
+        "merge",
+        "move_to_batch",
+        "progress",
+        "remove_from_batch",
+        "reorder",
+        "reorder_queue",
+        "start",
+        "start_all",
+        "start_process",
+        "stop",
+        "update_settings",
+        "upload"
+      ],
+      "extra_routes": [
+        {
+          "name": "update_settings",
+          "pattern": "settings/<int:pk>/",
+          "view": "views.update_settings"
+        },
+        {
+          "name": "start_process",
+          "pattern": "start/<int:pk>/<str:process>/",
+          "view": "views.start_process"
+        }
+      ],
+      "item_model": "ModelerCharacter",
+      "model_spec": {
+        "batch": {
+          "link_batch_field": "batch",
+          "link_batch_related": "items",
+          "link_item_field": "character",
+          "link_item_related": "batch_item",
+          "link_name": "ModelerBatchItem",
+          "name": "ModelerBatch",
+          "user_related_name": "modeler_batches",
+          "verbose_name": "Lot de personnages",
+          "verbose_name_plural": "Lots de personnages"
+        },
+        "item": {
+          "name": "ModelerCharacter",
+          "ordering": [
+            "-created_at"
+          ],
+          "params_fields": [
+            "name",
+            "gender",
+            "origin",
+            "age",
+            "height",
+            "weight",
+            "muscle",
+            "hair",
+            "outfit",
+            "model",
+            "quality_intent",
+            "seed"
+          ],
+          "user_related_name": "modeler_characters",
+          "verbose_name": "Personnage"
+        }
+      },
+      "processing_time": true,
+      "revisions": {},
+      "statuses": [
+        "PENDING",
+        "AWAITING_RESOURCES",
+        "RUNNING",
+        "SUCCESS",
+        "FAILURE"
+      ],
+      "tasks": [
+        {
+          "file": "tasks.py",
+          "function": "create_character_task",
+          "lifecycle": true,
+          "task_name": null
+        }
+      ]
+    },
+    "access": {
+      "min_tier": null,
+      "public": false,
+      "roles": []
+    },
+    "studio": {
+      "params_attr": "PARAMS_JSON",
+      "params_module": "wama.modeler.params",
+      "runnable": true
+    },
+    "tool_api": {
+      "triad_spec": {
+        "model": "wama.modeler.models.ModelerCharacter",
+        "id_kwarg": "character_id",
+        "empty_msg": "Aucun personnage en attente.",
+        "status_order": "-created_at",
+        "status_fields": {
+          "id": "id",
+          "filename": "filename",
+          "gender": "gender",
+          "origin": "origin",
+          "age": "age",
+          "height": "height",
+          "weight": "weight",
+          "muscle": "muscle",
+          "hair": "hair",
+          "outfit": "outfit",
+          "model": "model",
+          "seed": "seed",
+          "status": "status",
+          "progress": "progress",
+          "error_message": {
+            "attr": "error_message",
+            "or_none": true
+          },
+          "output_url": {
+            "attr": "output_file",
+            "url": true,
+            "when": {
+              "status": "SUCCESS"
+            }
+          }
+        }
+      }
+    }
+  },
+  "description": "Fabrique des modèles 3D — des personnages d'abord : un adulte habillé et animable (GLB), décrit par ses réglages, ou tiré d'une graine. Un lot en fabrique une population ; chaque sortie dit qu'elle est synthétique et garde les réglages qui la refont.",
+  "key": "modeler",
+  "manifest_kind": "app",
+  "name": "Modeler",
+  "projects": [],
+  "requires": [
+    {
+      "key": "makehuman:makehuman",
+      "kind": "model"
+    }
+  ],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "ROADMAP.md §17ter",
+    "type": "authored"
+  },
+  "visibility": "private",
+  "world": "media"
+}

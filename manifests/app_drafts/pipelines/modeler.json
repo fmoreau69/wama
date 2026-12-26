@@ -1,0 +1,39 @@
+{
+  "body": {
+    "layout": {},
+    "links": [],
+    "nodes": [
+      {
+        "app": null,
+        "function": "modeler.create",
+        "id": "create",
+        "kind": "function",
+        "params": {},
+        "process": {
+          "card_model": true,
+          "degree": "required",
+          "gpu": false,
+          "label": "Fabrication",
+          "outputs": [
+            "output_file"
+          ],
+          "share": 1,
+          "watched": []
+        }
+      }
+    ]
+  },
+  "description": "Pipeline AUTORÉ (brouillon) de l'app Modeler : un seul process, sans entrée — les réglages de l'élément sont tout ce qu'il lit.",
+  "key": "modeler",
+  "manifest_kind": "pipeline",
+  "name": "Modeler — fabriquer le personnage",
+  "owner": null,
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "manifests/app_drafts/pipelines/modeler.json",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "media"
+}

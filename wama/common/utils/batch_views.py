@@ -406,16 +406,28 @@ def _passes_within_kept_versions(owner, passes: int) -> None:
             f"« Garder chaque passage comme version »{raise_hint(owner, KEPT_VERSIONS)}.")
 
 
+#: Les champs qui NOMMENT un élément, dans l'ordre où on les lit.
+LABEL_FIELDS = ('input_filename', 'filename', 'name', 'title')
+
+
 def element_label(item, item_label=None) -> str:
     """Le nom LISIBLE d'un élément : celui que l'app déclare (`item_label`), sinon le premier de ses
     champs de nom — une règle, lue par la fabrique (`batch_status`) et par l'écrivain de ZIP."""
     if item_label is not None:
         return item_label(item)
-    for name in ('input_filename', 'filename', 'name', 'title'):
+    for name in LABEL_FIELDS:
         value = getattr(item, name, None)
         if value:
             return str(value)
     return ''
+
+
+def own_name(item) -> str:
+    """Le nom que l'utilisateur a DONNÉ à l'élément par un de ses réglages (une colonne de
+    `LABEL_FIELDS`), '' sinon — jamais le nom que le modèle calcule pour l'afficher (`filename`, une
+    propriété : « Character 12 »). Lu par la glu qui nomme un fichier d'après lui (2026-12-26)."""
+    columns = {f.name for f in item._meta.concrete_fields}
+    return next((str(getattr(item, n)) for n in LABEL_FIELDS if n in columns and getattr(item, n)), '')
 
 
 def _render_safely(render, item, fmt):

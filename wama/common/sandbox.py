@@ -384,8 +384,11 @@ def twins_with_copied_views() -> set:
     # (`revert`, `reverted-manuel`, `reverted-couple`) laisse la COPIE en place — imager_01
     # (22/09) était compté « généré » sur une clé `views: reverted-couple`, et le contrat de
     # suppression tombait sur sa copie du 05/09 (`find_member_batch`, retiré le 15/09).
+    # Une app NÉE d'un manifeste (`from_manifest`) n'a rien d'une copie : ses vues sont écrites par le
+    # générateur dès la naissance, et une régénération refusée rend cette version-là (2026-12-26 : la
+    # première née sans régénération échappait à tous les contrats génériques).
     return {e['label'] for e in load_registry()
-            if ((e.get('substituted') or {}).get('views') or {}).get('verdict') != 'ok'}
+            if not e.get('from_manifest') and ((e.get('substituted') or {}).get('views') or {}).get('verdict') != 'ok'}
 
 
 def sandbox_installed_apps() -> list:
