@@ -5413,6 +5413,13 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!row) return;
         const zones = new Set(row.resample_zones || ['detected']);
         if (on) zones.add(zone); else zones.delete(zone);
+        // Au moins une zone : sans aucune, le serveur reprend « détectée » (resample_lines) — la case
+        // décochée la dernière reste donc cochée, l'écran dit ce que la passe fera (revérification du 2026-12-26).
+        if (!zones.size) {
+            zones.add(zone);
+            const box = document.getElementById(`sam3Zone-${idx}-${zone}`);
+            if (box) box.checked = true;
+        }
         row.resample_zones = ['detected', 'map'].filter(z => zones.has(z));
     };
 

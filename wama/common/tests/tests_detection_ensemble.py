@@ -206,6 +206,29 @@ class FrameDetectionLoopTest(SimpleTestCase):
         self.assertEqual([0, 1, 3, 4], [rank for rank, _result in pairs])
         self.assertEqual([3, 1], seen, 'by chunks of KEPT_CHUNK, the last one shorter')
 
+    def test_an_unreadable_picked_frame_stops_the_reading_unless_it_is_skipped(self):
+        """2026-12-26 (revérification) : `media_cut.read_frames`, la lecture commune — une image choisie qui ne
+        se décode pas ARRÊTE la lecture par défaut (celle de `kept_frames`, inchangée), et n'est que SAUTÉE sous
+        `skip_unreadable` (celle d'une passe qui lisait sa vidéo à la main avant de l'emprunter)."""
+        from wama.common.utils.media_cut import read_frames
+
+        class _Capture:
+            def __init__(self):
+                self.at = -1
+
+            def grab(self):
+                self.at += 1
+                return self.at < 6
+
+            def retrieve(self):
+                return self.at != 2, self.at
+
+        def every(_rank):
+            return True
+        self.assertEqual([0, 1], [rank for rank, _image, _c in read_frames(_Capture(), every)])
+        self.assertEqual([0, 1, 3, 4, 5],
+                         [rank for rank, _image, _c in read_frames(_Capture(), every, skip_unreadable=True)])
+
 
 class CommonTrackingTest(SimpleTestCase):
     """2026-11-26 (`ROADMAP §17quater` 2c) : ONE tracker, after detection, on the union of the

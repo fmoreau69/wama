@@ -508,7 +508,13 @@ def camera_marking_control(session, positions=None):
                 se, sn, sh = _shuttle_pose_at(trajs[length_track], tg)
                 crossings = [[world_to_vehicle(e, n, se, sn, sh) for e, n in P] for P in polys_by_window[wi]]
                 candidates.extend((wi, poly, crossings) for poly in whole)
-        pitches[cam.position] = length_pitch(session, cam.position, g, candidates)
+        try:
+            pitches[cam.position] = length_pitch(session, cam.position, g, candidates)
+        except Exception as exc:
+            # la mesure se fait bascule éteinte aussi : elle ne fait jamais échouer le contrôle
+            # (revérification du 2026-12-26) — rapportée comme une mesure impossible
+            logger.warning('inclinaison par la longueur des bandes [%s] : %s', cam.position, exc, exc_info=True)
+            pitches[cam.position] = {'reason': f'erreur de la mesure : {exc}', 'bands': len(candidates)}
         if marking_on:
             value = length_pitch_is_usable(
                 pitches[cam.position], g, ((session.config or {}).get('ground_calib') or {}).get(cam.position) or {})

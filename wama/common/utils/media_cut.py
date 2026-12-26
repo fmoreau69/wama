@@ -204,21 +204,25 @@ def kept_frames(capture, kept=None, step: int = 1):
         yield index, image
 
 
-def read_frames(capture, pick):
+def read_frames(capture, pick, *, skip_unreadable: bool = False):
     """La LECTURE commune d'une vidéo ouverte (`cv2.VideoCapture`) dont un moteur n'analyse que
     certaines images : `(rang, image, choix)` pour chaque rang que `pick(rang)` choisit (une valeur
     vraie, rendue telle quelle) ; les autres sont lues sans être converties (`grab` sans `retrieve`).
     Celle de `kept_frames` (une décimation, une coupe) et des passes qui choisissent leurs images
-    autrement — le cam_analyzer : fenêtres d'intersection, puis zones de reprise par ligne SAM3
-    (2026-12-24, Fabien : « à réutiliser, ne pas réinventer »)."""
+    autrement — fenêtres de temps, zones de reprise (2026-12-24, Fabien : « à réutiliser, ne pas
+    réinventer »). Une image choisie qui ne se décode pas ARRÊTE la lecture (comportement de
+    `kept_frames`), ou est SAUTÉE sous `skip_unreadable` — la lecture qu'une passe écrivait à la
+    main avant d'emprunter celle-ci (revérification du 2026-12-26 : une seule image illisible
+    coupait sinon toute la caméra, en silence)."""
     index = 0
     while capture.grab():
         choice = pick(index)
         if choice:
             ok, image = capture.retrieve()
-            if not ok:
+            if ok:
+                yield index, image, choice
+            elif not skip_unreadable:
                 return
-            yield index, image, choice
         index += 1
 
 

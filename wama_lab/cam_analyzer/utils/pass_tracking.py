@@ -155,10 +155,11 @@ PASSES: tuple = (
          eta_size='video'),
     # Contrôle des caméras (2026-12-20, diagnostic de la caméra droite) : chaque caméra confrontée
     # par ses passages SAM3 aux passages de l'orthophoto, par portée, sous la pose GPS et la pose
-    # recalée par la voie ; ses amonts sont ce qu'elle confronte. Une MESURE, que seule la correction
-    # ortho lit, sous ⚑ abeam_anchors (2026-12-23) : déclarée AVANT elle pour que le ▶ Calculs joue la
-    # mesure d'abord — sans dépendance déclarée, même raison que `lane_map_recalage` (elle périmerait
-    # la correction de toute session qui n'a jamais joué le contrôle, bascule éteinte comprise).
+    # recalée par la voie ; ses amonts sont ce qu'elle confronte. Une MESURE, que lisent la correction
+    # ortho sous ⚑ abeam_anchors (2026-12-23) et, sous ⚑ marking_pitch, le tracking, les dimensions et le
+    # TTC/PET (son tangage par la longueur des bandes) : déclarée AVANT la correction pour que le ▶ Calculs
+    # joue la mesure d'abord — sans dépendance déclarée, même raison que `lane_map_recalage` (elle
+    # périmerait l'aval de toute session qui n'a jamais joué le contrôle, bascules éteintes comprises).
     Pass('marking_control', label='Contrôle des caméras (passages piétons IGN)', stage='calcul',
          depends_on=('sam3_markings', 'ortho_recalage', 'lane_map_recalage'),
          task='compute_marking_control_task', eta_size='windows'),

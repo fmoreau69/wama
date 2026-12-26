@@ -3829,7 +3829,7 @@ def analyze_sam3_only_task(self, session_id: str):
             }
 
             new_frames = []
-            counts = {'scanned': 0, 'updated': 0, 'created': 0, 'last_progress': 0}
+            counts = {'scanned': 0, 'updated': 0, 'created': 0, 'last_progress': 0, 'ab_tries': 0}
             # l'analyseur cumule ses arbitrages sur toutes les caméras : la part de CELLE-CI est la différence
             # (revérification du 2026-12-21 — chaque caméra recopiait le cumul des précédentes)
             arbitrated_before = dict(sam3.arbitrated)
@@ -3850,7 +3850,13 @@ def analyze_sam3_only_task(self, session_id: str):
                 if counts['scanned'] % 20 == 0 and _is_cancelled(user_id):
                     raise InterruptedError("Annulé par l'utilisateur")
                 counts['scanned'] += 1
-                if sam3.shared_image and encoding_ab['frames'] < SHARED_ENCODING_CHECK_FRAMES:
+                # Pendant le contrôle de l'encodage partagé, l'image est ANALYSÉE à la forme de référence
+                # (un encodage par ligne) : rien de ce qui est écrit en base ne dépend du levier tant
+                # qu'il n'est pas retenu (revérification du 2026-12-26 — les images du contrôle restaient
+                # sinon en mode partagé, même quand il était écarté).
+                checking = sam3.shared_image and counts['ab_tries'] < SHARED_ENCODING_CHECK_FRAMES
+                if checking:
+                    counts['ab_tries'] += 1
                     try:
                         _ab = sam3.compare_encoding(frame_bgr)
                         encoding_ab['frames'] += 1
@@ -3864,16 +3870,25 @@ def analyze_sam3_only_task(self, session_id: str):
                     except Exception as exc:
                         logger.debug(f"[SAM3-only] A/B encodage {cam.position} frame {frame_idx}: {exc}")
                     # REPLI : le partage s'écarte plus que le rejeu de l'ancienne forme → la caméra finit à
-                    # l'ancienne (un levier de vitesse n'a pas le droit de changer un résultat).
-                    if encoding_ab['frames'] == SHARED_ENCODING_CHECK_FRAMES and (
-                            encoding_ab['identical'] < encoding_ab['noise_identical']
+                    # l'ancienne (un levier de vitesse n'a pas le droit de changer un résultat). Un contrôle
+                    # qui n'a confronté AUCUNE image (A/B en échec à chaque essai) ne le retient pas non plus.
+                    if counts['ab_tries'] == SHARED_ENCODING_CHECK_FRAMES and (
+                            encoding_ab['frames'] == 0
+                            or encoding_ab['identical'] < encoding_ab['noise_identical']
                             or encoding_ab['score_diff'] > encoding_ab['noise_score_diff']):
                         sam3.shared_image = False
                         encoding_ab['kept'] = False
                         _console(user_id, f"SAM3 [{cam.position}] ⚑ encodage partagé ÉCARTÉ : il diffère plus "
                                           f"que le rejeu de l'ancienne forme — suite à l'encodage par ligne")
                 try:
-                    markings = sam3.analyze_frame(frame_bgr)
+                    if checking:
+                        keep_shared, sam3.shared_image = sam3.shared_image, False
+                        try:
+                            markings = sam3.analyze_frame(frame_bgr)
+                        finally:
+                            sam3.shared_image = keep_shared
+                    else:
+                        markings = sam3.analyze_frame(frame_bgr)
                 except Exception as exc:
                     logger.debug(f"[SAM3-only] {cam.position} frame {frame_idx}: {exc}")
                     markings = []
@@ -3923,6 +3938,16 @@ def analyze_sam3_only_task(self, session_id: str):
                     counts['last_progress'] = frame_idx
                 return markings
 
+            def _cancellable(pick):
+                """⏹ vu toutes les 200 images LUES, analysées ou non — comme la boucle d'avant la lecture
+                commune (revérification du 2026-12-26 : entre deux fenêtres, et pendant toute la lecture
+                de reprise, il n'était plus vu qu'aux images analysées)."""
+                def _pick(i):
+                    if i % 200 == 0 and _is_cancelled(user_id):
+                        raise InterruptedError("Annulé par l'utilisateur")
+                    return pick(i)
+                return _pick
+
             def _base_pick(i):
                 t = i / fps
                 return (i % sam3_stride) == 0 and (use_fallback or any(
@@ -3931,7 +3956,8 @@ def analyze_sam3_only_task(self, session_id: str):
             # 1) Lecture de BASE : les fenêtres, à la cadence générale, toutes les lignes.
             base_share = (0.0, 0.5 if lines else 1.0)
             try:
-                for frame_idx, frame_bgr, _choice in read_frames(cap, _base_pick):
+                for frame_idx, frame_bgr, _choice in read_frames(cap, _cancellable(_base_pick),
+                                                                 skip_unreadable=True):
                     for m in _analyse(frame_idx, frame_bgr, base_share):
                         if m.get('type') == 'sam3_marking':
                             found.setdefault(m.get('label'), []).append(frame_idx / fps)
@@ -3967,8 +3993,10 @@ def analyze_sam3_only_task(self, session_id: str):
                                       f"{row['step']} : {row['spans']} zone(s), {row['span_s']:g} s "
                                       f"({' + '.join(row['zones'])})")
                 cap = cv2.VideoCapture(video_path)
+                counts['last_progress'] = 0   # la reprise relit la vidéo depuis le début : la barre repart d'elle
                 try:
-                    for frame_idx, frame_bgr, _choice in read_frames(cap, _resample_pick):
+                    for frame_idx, frame_bgr, _choice in read_frames(cap, _cancellable(_resample_pick),
+                                                                     skip_unreadable=True):
                         _analyse(frame_idx, frame_bgr, (0.5, 0.5))
                 finally:
                     cap.release()

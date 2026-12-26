@@ -2191,8 +2191,10 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
             'camera_agreement': camera_agreement,
             # tangage par caméra qui annule l'écart d'écartement des garés (⚑ offset_pitch_calib l'applique au suivant)
             'offset_pitch': offset_pitch,
-            # tangage par la longueur des bandes servi à CE calcul (⚑ marking_pitch ; {} bascule éteinte)
-            'marking_pitch_applied': _marks,
+            # tangage par la longueur des bandes servi à CE calcul (⚑ marking_pitch ; {} bascule éteinte) — aux
+            # seules caméras qui ont une projection sol dans ce calcul (revérification du 2026-12-26 : sans
+            # ⚑ auto_ground_calib ni ⚑ depth_estimation, il était dit « servi » sans l'être)
+            'marking_pitch_applied': {p: v for p, v in _marks.items() if p in _gproj},
             'stationary_rejects': _rejets,
             'stationary_gate_by_gid': _gate_by_gid,
             'stationary_motion_by_gid': _motion_by_gid,

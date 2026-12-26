@@ -378,10 +378,94 @@ class PassLinesTest(TestCase):
         sam3.analyze_frame.side_effect = lambda frame: flags.append(sam3.shared_image) or []
         with mock.patch.object(tasks, 'SHARED_ENCODING_CHECK_FRAMES', 2):
             self._play_sam3(sam3, Video)
-        # le contrôle précède l'analyse : l'image où l'écart est constaté est déjà analysée à l'ancienne
-        self.assertEqual(flags[:3], [True, False, False])
+        # pendant le contrôle, les images écrites le sont à la forme de RÉFÉRENCE (revérification du
+        # 2026-12-26) ; écarté, le partage ne sert plus du tout
+        self.assertEqual(flags[:3], [False, False, False])
         self.assertIs(False, self.line('sam3_markings', self.front).output_summary['shared_encoding']['kept'])
         self.assertIs(True, sam3.shared_image, 'la caméra suivante refait son propre contrôle')
+
+        # RETENU : le partage ne sert qu'APRÈS le contrôle
+        sam3.compare_encoding.return_value = {'identical': True, 'score_diff': 0.0, 'noise_identical': True,
+                                              'noise_score_diff': 0.0, 'separate_s': 0.3, 'shared_s': 0.1}
+        flags.clear()
+        with mock.patch.object(tasks, 'SHARED_ENCODING_CHECK_FRAMES', 2):
+            self._play_sam3(sam3, Video)
+        self.assertEqual(flags[:3], [False, False, True])
+        self.assertIs(True, self.line('sam3_markings', self.front).output_summary['shared_encoding']['kept'])
+
+        # un A/B qui échoue à chaque essai ne retient pas le partage (et ne se retente pas indéfiniment)
+        sam3.compare_encoding.reset_mock()
+        sam3.compare_encoding.side_effect = RuntimeError('a/b')
+        flags.clear()
+        with mock.patch.object(tasks, 'SHARED_ENCODING_CHECK_FRAMES', 2):
+            self._play_sam3(sam3, Video)
+        self.assertEqual(sam3.compare_encoding.call_count, 2)
+        self.assertEqual(flags[:3], [False, False, False])
+        self.assertIs(False, self.line('sam3_markings', self.front).output_summary['shared_encoding']['kept'])
+
+    def _sam3_video_fixture(self, frames, unreadable=()):
+        """Une vidéo simulée de `frames` images à 12 img/s ; les rangs de `unreadable` ne se décodent pas."""
+        import os
+        from django.conf import settings
+        from wama_lab.cam_analyzer import tasks
+        path = os.path.join(settings.MEDIA_ROOT, self.front.video_file.name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if not os.path.exists(path):
+            open(path, 'wb').close()
+            self.addCleanup(os.remove, path)
+        self.profile.sam3_markings_enabled = True
+        self.profile.sam3_markings_prompts = [{'label': 'stop_line', 'prompt': 'stop line'}]
+        self.profile.sam3_fps = 2.0
+        self.profile.save()
+        self.session.intersection_windows = [{'t_enter': 0.0, 't_exit': 1.0}]
+        self.session.save()
+
+        class Video:
+            def __init__(self, path):
+                self.at = -1
+
+            def isOpened(self):
+                return True
+
+            def get(self, prop):
+                return frames if prop == tasks.cv2.CAP_PROP_FRAME_COUNT else 12.0
+
+            def grab(self):
+                self.at += 1
+                return self.at < frames
+
+            def retrieve(self):
+                return (self.at not in unreadable), self.at
+
+            def release(self):
+                pass
+        return Video
+
+    def test_an_unreadable_frame_is_skipped_without_stopping_the_camera(self):
+        """Revérification du 2026-12-26 : la lecture commune s'arrêtait à la première image qui ne se décode
+        pas ; la passe SAM3 la saute, comme sa boucle d'avant (`continue`), et lit la suite."""
+        Video = self._sam3_video_fixture(36, unreadable={6})
+        seen = []
+        sam3 = mock.MagicMock(arbitrated={}, shared_image=False)
+        sam3.analyze_frame.side_effect = lambda frame: seen.append(frame) or []
+        self._play_sam3(sam3, Video)
+        self.assertEqual(seen, [0, 12])
+        self.assertEqual(self.line('sam3_markings', self.front).status, JOB_SUCCESS)
+
+    def test_a_cancel_is_seen_between_windows_not_only_on_analysed_frames(self):
+        """Revérification du 2026-12-26 : ⏹ vu toutes les 200 images LUES, comme la boucle d'avant la lecture
+        commune — après la dernière fenêtre, aucune image n'est plus analysée."""
+        from wama_lab.cam_analyzer import tasks
+        Video = self._sam3_video_fixture(400)
+        seen = []
+        sam3 = mock.MagicMock(arbitrated={}, shared_image=False)
+        sam3.analyze_frame.side_effect = lambda frame: seen.append(frame) or []
+        with mock.patch.object(tasks, '_is_cancelled', side_effect=lambda user_id: len(seen) >= 3), \
+                mock.patch('wama_lab.cam_analyzer.utils.pass_tracking.abort_session_chain'):
+            out = self._play_sam3(sam3, Video)
+        self.assertEqual(seen, [0, 6, 12])
+        self.assertEqual(out, {'cancelled': str(self.session.id)})
+        self.assertNotEqual(self.line('sam3_markings', self.front).status, JOB_SUCCESS)
 
     def _play_sam3(self, sam3, video):
         from wama_lab.cam_analyzer import tasks
@@ -394,7 +478,7 @@ class PassLinesTest(TestCase):
                 mock.patch.object(tasks, 'set_session_progress'), \
                 mock.patch.object(tasks, '_console'), \
                 mock.patch.object(tasks, '_auto_calibrate_from_crossings', return_value=None):
-            tasks.analyze_sam3_only_task.run(str(self.session.id))
+            return tasks.analyze_sam3_only_task.run(str(self.session.id))
 
     def test_duplicating_a_session_copies_its_lines_and_deleting_it_forgets_them(self):
         from wama_lab.cam_analyzer import views

@@ -691,7 +691,12 @@ class MarkingPitchTest(SimpleTestCase):
         control = inspect.getsource(om.camera_marking_control)
         self.assertIn('marking={}', control, 'le contrôle mesure sans relire sa mesure précédente')
         self.assertIn('length_pitch(session, cam.position, g, candidates)', control)
-        self.assertIn('_marks = marking_pitches(session, _geo)', inspect.getsource(mt.annotate_global_tracks))
+        # mesurée bascule éteinte aussi : une erreur ne fait pas échouer le contrôle (revérification du 2026-12-26)
+        self.assertIn("pitches[cam.position] = {'reason': f'erreur de la mesure : {exc}'", control)
+        tracker = inspect.getsource(mt.annotate_global_tracks)
+        self.assertIn('_marks = marking_pitches(session, _geo)', tracker)
+        # dit « servi » aux seules caméras projetées au sol dans ce calcul (revérification du 2026-12-26)
+        self.assertIn("'marking_pitch_applied': {p: v for p, v in _marks.items() if p in _gproj}", tracker)
 
 
 class StableGroundCalibTest(SimpleTestCase):

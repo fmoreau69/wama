@@ -1415,14 +1415,40 @@ caméra qui a bougé ou chuté se voit à l'écart), elle ne se partage pas.
   requin » à 6270, toutes « passage piéton » à 6276, mêlées à 6288) ; la mesure de l'inclinaison ne prend que
   « passage piéton ». Décision de Fabien : REFAIRE la segmentation SAM3 sur TOUTES les images, là seulement où
   un passage de l'orthophoto est en vue, avant de changer la règle (sinon une segmentation fausse
-  s'introduirait dans l'auto-calibration). La passe lit la cadence au profil AU LANCEMENT (`tasks.py:3790`) ;
-  ⏳ elle ne la RANGE pas dans son résumé (`tasks.py:3898`) et `sam3_fps` n'est pas dans ses champs
-  surveillés (`pass_tracking.py:91-93`) : un changement au profil ne la marque pas à refaire.
+  s'introduirait dans l'auto-calibration). La passe lit la cadence au profil AU LANCEMENT (`tasks.py:3810`),
+  la RANGE au résumé de chaque caméra (`fps`, `stride`, `tasks.py:4010`) et `sam3_fps` est un champ surveillé
+  (`pass_tracking.py:97`) — ✅ depuis `6c420d26a` (constat corrigé le 2026-12-26 : ces lignes disaient ⏳).
+  ✅ Fait le 2026-12-24 par la REPRISE PAR LIGNE (`d9f48a244`, détail au CHANGELOG) : la ligne « passage
+  piéton » reprise à toutes les images de ses zones « détectée » et « carte », jouée sur `4da52df3` ; puis
+  le 2026-12-25 les marquages d'une passe plus ancienne retirés de l'avant (CHANGELOG). L'aval (contrôle,
+  correction, tracking…) n'a PAS été recalculé depuis : il lit encore la segmentation d'avant (étape 3).
 · *Les latérales* : pour elles, l'inclinaison se lit dans l'ESPACEMENT des bandes (elles se succèdent en
   s'éloignant), pas dans leur longueur — compter les bandes vues et leur pas, confronté à l'orthophoto
   (proposition de Fabien) ; et pour un passage sur une rue transversale, la longueur redevient la bonne
   mesure, dans l'axe de la CAMÉRA (le code suppose aujourd'hui un passage en travers de la route de la
   navette). Puis confrontation avec l'écartement des garés : deux mesures indépendantes par caméra.
+  **Mesuré le 2026-12-25 sur `4da52df3`, en lecture seule (sondes hors dépôt, après la reprise SAM3)** :
+  - l'orthophoto n'y porte que DEUX passages distincts : le « long » (11,5 × 4,3 m, en travers de la route de
+    la navette, pas des bandes ≈ 1,30 m, autocorrélation 0,38) et le « court » (6,7 × 5,0 m, bandes le long de
+    son axe de 5,0 m, pas ≈ 1,08 m, autocorrélation 0,65) ; résolution 0,22 m/px.
+  - ESPACEMENT — **pas servable** : la gauche ne voit jamais trois bandes distinctes (une même bande portait
+    deux libellés SAM3 : doublons fusionnés à 0,3 m près) ; la droite (271 images, 7 fenêtres, toutes sur le
+    passage long) donne deux lectures contradictoires — espacement médian contre le pas de l'ortho ≈ 12,5-13°,
+    rapport sans échelle dernier/premier écart ≈ 20,5° (il ne bouge que de ≈ 2 %/°, sensible au biais des
+    masques lointains ; le pas de l'ortho n'est connu qu'à ≈ ±1° près, pas de 0,11 m).
+  - LONGUEUR le long des bandes de SON passage (définition généralisée : largeur de référence prise sur l'axe
+    court du passage de l'ortho, pas sur l'axe de la navette ; toute étiquette, l'ortho juge la bande) :
+    gauche **15,07° [14,78 ; 15,43]** (1 384 bandes, 8 passages ; « crossing » seul 15,22°) contre 20° à la
+    calibration et 18° proposés par les garés ; droite : 10 bandes, non mesurable ; avant 11,07° [10,67 ;
+    11,35] contre 11,74° [11,06 ; 12,1] à la mesure actuelle rejouée ; arrière 15,89° [15,5 ; 16,07] contre
+    16,71° [16,5 ; 17,08].
+  - DÉFAUT de la mesure actuelle (`crossing_width_for_band`) : sa largeur de référence est l'étendue du
+    passage dans l'axe de la NAVETTE, qui dépend de son cap (passage court : 4,845 m vue de l'avant, 4,66 m de
+    l'arrière, 5,023 m le long de ses bandes ; bandes à 12,8° et 9,7° de l'axe) — ≈ 7 % d'écart, ≈ 1° de
+    tangage, plus que l'intervalle rééchantillonné : à compter comme incertitude de type B.
+  - ⏳ Décision de Fabien du 2026-12-26 : la mesure généralisée passera par une BASCULE (éteinte = mesure
+    actuelle à l'identique), A/B à entrées figées ; questions ouvertes au message du jour (largeur de
+    référence, part de type B, caméra droite, référence physique du montage).
 · *Fausses détections* : rien n'a changé dans la détection (stockage à 10 %, `tasks.py:1052` ; filtre des
   reflets inchangé depuis octobre). Le curseur d'affichage part de 0 (`base.html:147`) et le seuil du profil
   (25 %) n'est appliqué qu'à l'export CSV (`wama_lab/cam_analyzer/views.py:1839`) : 23 à 28 % des boîtes sont sous 25 %. Les reflets
