@@ -35605,3 +35605,54 @@ lectures de cards dans la page entière (`ui_smoke.py`, `ui_smoke_matching.py`, 
 
 **Reste** : 🔚 la page du Data Analyzer (Q9 : son ergonomie, l'Explorer en premier onglet de l'aperçu), puis le
 partage des classeurs (étape 3), puis l'étape 4 après la refonte de la card et du lot.
+
+## §CLÔTURE — 2026-12-26 (nuit), « QUALITÉ : ÉCHECS COMPTÉS, REPRISE DES LOTS, PAGE DES LANGUES (décisions 2 à 6 du 25/12) » — ✅ livré, relu trois fois à neuf, commité, non poussé — 🔚 WSL ne lit plus `/mnt/d` : à réparer par Fabien, puis relancer WAMA
+
+**Périmètre** : décisions de Fabien du 2026-12-25 au soir (`WAMA_QUALITE §10.13`, bloc FLORES+).
+Commits : `4989579f0` (livré), puis trois relectures à neuf corrigées — `bcd77696f`, `7c9c8e9d2`,
+`4fb2966b0`. ⚠ `4fb2966b0` n'a PAS été relu à neuf (chaîne arrêtée : ses écarts sont corrigés et
+tenus par dix contre-épreuves rouges ; un quatrième relecteur reste possible).
+
+**Ce qui sert (après relance)** :
+- (2) un échec de card est GARDÉ et compté par modèle : `run_outcome.failure_counts`, ligne « Échecs »
+  de la fiche de qualité. Une seule règle d'attribution (`task_skeleton._executed_models`) : une
+  réussite nomme les modèles de ses étapes jouées, un échec ceux de son étape et garde en `servis` ceux
+  qui ont servi avant lui (leur exécution compte, pas l'échec) ; la version nomme comme le signal.
+- (3) la reprise des échecs PASSAGERS en fin de passe d'un LOT (`batch_plan.retake_failures`) : même
+  réglage que les évaluations (`WAMA_FAILED_RETRIES`, défaut 3, page des réglages), dite en fin de passe ;
+  mode du geste relu dans sa note (`set_mode` la réécrit) ; « Tout arrêter » ne relance rien.
+- (5) le repli d'une paire peu mesurée est DIT (`notice`, attaché au modèle qu'il nomme) ;
+  page `/common/languages/`, registre `languages`, outil `list_languages`.
+
+**Tests** (sous `venv_win` : WSL ne démarre plus de processus) : 543 tests des modules touchés,
+4 rouges nommés, aucun à moi — `tests_identifier_language` (course avec les fichiers de tests d'autres
+sessions, VERT rejoué seul), `test_no_glue_composes_its_output_place_by_hand` (glu `_restore_face` de
+l'avatarizer, préexistant), `test_the_exported_manifest_is_the_one_of_the_corpus` (imager :
+`manifests/apps/imager.json` modifié par une autre session le 25/12 à 16 h 17), `test_the_fusion_…`
+(`transcriber_01`, jumelle inchangée depuis le 28/11). Contre-épreuves : 7 puis 10, toutes rouges.
+
+**Infra** : depuis ~00 h 40 le 26/12, WSL rend « Input/output error » sur `/mnt/d` (dmesg :
+`dxgkio_escape: Ioctl failed: -22`). Les processus déjà lancés tournent (gunicorn, gateway, MCP) ; aucun
+nouveau ne démarre. Réparer = redémarrer WSL = arrêter WAMA : geste de Fabien.
+
+**Mesures en cours** : la vague Ministral (Albert) a buté sur la limite de débit PAR MODÈLE d'Albert et
+a REMPLACÉ en-fr réel (53 → 1 012 échecs) ; note `ResultEvaluation` 2758 : fr-en réelle (chrF 66,84),
+dix paires à 0. Ministral n'est PAS relancé. llama-3.1-8b (ILaaS) : 11 paires restantes (en-nl, puis
+pl, pt, ru, tr, zh dans les deux sens) ; gpt-oss-120b pas commencé.
+
+⏳ **À trancher par Fabien** (`WAMA_QUALITE §10.13`, « Vécu dans la nuit du 25 au 26/12 ») : (1) ranger
+ou non une paire dont aucune phrase n'a eu de réponse pour une raison passagère ; (2) ces échecs de
+fournisseur comptent-ils dans le taux d'échec du modèle ; (3) retirer de la note 2758 ses dix paires
+à 0 en attendant la remesure. Plus les remarques non tranchées des trois relectures (même section).
+
+**Restes** : geste navigateur `common.languages.ui` écrit, pas joué ; gabarit du rapport de traduction
+à commiter à la fin des vagues ; `imager_01` à régénérer ; migration LOCALE `model_manager 0039`.
+
+**Pendings système** : réparer WSL, puis relancer gunicorn + workers + beat (+ Discord, MCP) pour
+servir `4fb2966b0` ; push = Fabien.
+
+**Contrôles attendus au prochain /reprise** (mesurés cette nuit, sous Windows) : `check_docs` 0 cassée,
+0 périmée sur 5418 ; `check_redundancy` 190 trouvailles (aucune sur mes symboles) ; `doc_facts --check`
+périmés : mecanismes, outils, roundtrip, wama_data, dev-briques — tous par le travail en cours d'autres
+sessions (`mecanismes.py`, `tool_api.py`), ma seule ligne (`card_left`) commitée. `manifest_export
+--check` NON joué (WSL).
