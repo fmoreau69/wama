@@ -24,7 +24,8 @@ state = overview(administrators()[0])      # lecture seule (rien n'est écrit) ;
 for key in ('failures', 'running', 'served'):
     print(key, len(state[key]))
     for row in state[key][:15]:
-        print('  ', {k: row.get(k) for k in ('class', 'title', 'cause', 'key', 'label', 'status', 'stale', 'changed')})
+        print('  ', {k: row.get(k) for k in ('overtaken', 'changed_since', 'class', 'title', 'cause', 'key', 'label',
+                                             'status', 'stale', 'changed')})
 print('decisions', len(state['decisions']))
 ```
 Côté interface : page Exploitation, section « Supervision » ; côté assistant :
@@ -34,6 +35,8 @@ Côté interface : page Exploitation, section « Supervision » ; côté assista
 
 | classe | ce qu'on fait |
 |---|---|
+| `overtaken` rempli (2026-12-26) | rien : la suite l'a dépassé, la raison est dite — à lire AVANT la classe |
+| `changed_since` rempli | lire la ligne telle qu'elle est (`code_now`) avant de parler d'un défaut : il est peut-être corrigé |
 | passagère | retenter le MÊME geste (bouton de la card, « Mener jusqu'à l'usage », rôle relancé) |
 | défaut de route | lire la cause, corriger la ROUTE — pour un modèle, `/route-modele §3` ; jamais la sortie à la main |
 | indéterminée | lire le journal de la tâche (`logs/dev_jobs/<id>.log`, la card, le worker) ; une signature nouvelle et récurrente entre dans `ROUTE_GAP_SIGNATURES` ou la règle de `network_retry`, avec sa garde |

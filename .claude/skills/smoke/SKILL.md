@@ -220,6 +220,10 @@ le RENDU RÉEL, pas la structure du code.
   🔴 Et deux scénarios d'AGENCEMENT ne se jouent jamais en parallèle : même compte de test, et `common.centre_layout`
   rend en sortie la disposition de TOUTES les apps — `describer.layout`, joué à côté, s'est arrêté sur « page
   réorganisée ailleurs » (54/55, vert rejoué seul). En série, comme la nuit.
+  Même cause, autre lieu (2026-12-26) : trois scénarios d'aperçu partagent le dossier témoin
+  `smoke_preview_during` et l'effacent en finissant — `check_chat_batch`, joué à côté de `check_chat_job_faces`,
+  a perdu son image (« dblclick : Timeout »), vert rejoué seul. Avant de jouer deux scénarios ensemble, comparer
+  leurs `_witness_folder(…)` ; et un rouge d'un lancement parallèle se rejoue SEUL avant d'être attribué.
 - Le serveur live (`127.0.0.1:8000`) sert l'ANCIEN Python tant que le gunicorn WSL2 n'est pas
   rechargé — et `/palier` interdit de le recharger soi-même. Symptôme : une route neuve rend
   **404** pendant que sa voisine rend 302 ; le scénario conclurait à un code cassé.

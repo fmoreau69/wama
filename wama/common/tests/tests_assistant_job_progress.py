@@ -806,7 +806,7 @@ class ChatFollowsTheJobsTest(SimpleTestCase):
     def test_a_reply_is_laid_out_as_the_documents_of_wama_are(self):
         """2026-12-26 (Fabien : « les tableaux sont affichés en markdown sans être mis en forme »). The page
         lays a reply out itself, since it writes itself ; it must say what THE Markdown of WAMA says
-        (`docs_catalog.render_markdown`) — measured that day on 583 real replies, 572 alike."""
+        (`docs_catalog.render_markdown`) — measured that day on 583 real replies, 573 alike."""
         import html as entities
         import re
 

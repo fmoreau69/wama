@@ -545,10 +545,11 @@ geste navigateur `common.chat_reopened`, joué, contre-épreuve rouge.
 désormais titres, listes imbriquées, tableaux, citations, code, italique, barré — dans la page, parce que la
 réponse s'écrit sous les yeux et que chaque fragment se remet en forme ; le rendu Markdown du serveur
 (`docs_catalog.render_markdown`) reste la RÉFÉRENCE, qu'une garde confronte. Mesuré sur 583 réponses réelles :
-572 disent la même chose, les autres sont des écarts voulus (case à cocher, liste collée à un texte) ou des
+573 disent la même chose, les autres sont des écarts voulus (case à cocher, liste collée à un texte) ou des
 restes de réponses mal écrites. Tout est échappé avant d'être enrichi, et seuls les liens que le contrôle
 vérifie deviennent cliquables. « Copier » et « Écouter » prennent le texte d'ORIGINE (`textOf`) : la voix sait
-lire une liste numérotée et un tableau. La page « Lire » d'une discussion a la même mise en forme. ⏳ Discord :
+lire une liste numérotée et un tableau. La page « Lire » d'une discussion a la même mise en forme. Les six
+scénarios navigateur qui exercent le chat, joués après coup, sont verts. ⏳ Discord :
 son Markdown n'a pas de tableau, un tableau y reste en texte. Gardes : `tests_assistant_job_progress` (V8) ;
 geste navigateur dans `check_discussions_page`.
 
