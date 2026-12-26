@@ -191,6 +191,18 @@ def check_timeseries_window(page_hook=None):
                 verdict(len(asked) - heard_before >= 2,
                         f'pendant la lecture, la fenêtre se relit sans attendre la pause ({len(asked) - heard_before})')
                 settle()
+                # Une lecture lente (une base de millions de lignes) : le geste ne les empile pas au serveur.
+                at_once = page.evaluate('''async ([step, route]) => {
+                    const real = window.fetch, wait = ms => new Promise(r => setTimeout(r, ms));
+                    let now = 0, most = 0;
+                    window.fetch = async (...a) => {
+                        if (!String(a[0]).includes(route)) return real(...a);      // la page interroge aussi
+                        most = Math.max(most, ++now); await wait(900);
+                        try { return await real(...a); } finally { now--; } };
+                    for (let i = 0; i < 20; i++) { window.__axis.seek(60 + i * step); await wait(100); }
+                    window.fetch = real; return most; }''', [0.6 * (width(asked[-1]) or 1), route])
+                verdict(at_once == 1, f'une seule lecture à la fois, même lente ({at_once})')
+                settle()
 
                 page.click('[data-chart="all"]')
                 state, got = settle()

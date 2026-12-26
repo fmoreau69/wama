@@ -6,7 +6,8 @@ inscrits par `apps.py:ready()`).
 (`WAMA_DATA_WORLD §13.6`). Ces outils disent la STRUCTURE d'une base — ses flux, leurs types, le NOM de ses
 attributs et combien de valeurs ils prennent —, jamais une valeur : un participant, un âge, un groupe. Le
 NOM d'une base en est une (« P01_ville » dit un participant et un scénario) : les bases se COMPTENT, comme
-les croisements absents et les niveaux inconnus. La commande locale `manage.py draft_dataset` les nomme.
+les croisements absents et les niveaux inconnus. ⚠ Cette garantie s'arrête à cet outil : `list_user_files`
+et `find_user_files` rendent, eux, le nom des fichiers (`WAMA_DATA_WORLD §13.20`, à trancher). La commande locale `manage.py draft_dataset` les nomme.
 """
 from __future__ import annotations
 

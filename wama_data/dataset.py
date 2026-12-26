@@ -40,6 +40,7 @@ pas : une personne la déclare, et ce module la LIT (`lots_with`) sans jamais la
 """
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -174,9 +175,12 @@ def lots_with(body: Mapping[str, Any], lots: Sequence[Any],
               nature: str) -> Dict[str, List[Tuple[str, str]]]:
     """Les bases connectées qui CONTIENNENT un signal de cette nature, et où : `{base: [(flux, colonne)]}`
     (question de Fabien du 2026-12-20 : « les bases contenant un signal cardiaque »). Le manifeste dit la
-    nature, l'inventaire de chaque base dit si le flux y est : aucune donnée n'est lue."""
+    nature, l'inventaire de chaque base dit si le flux y est : aucune donnée n'est lue. Deux bases du même
+    nom (`P01/essai`, `P02/essai`) se nomment par leur chemin : elles restent deux."""
     wanted = [(stream, column) for stream, column, kind in declared_natures(body) if kind == nature]
-    found = {lot.name: [w for w in wanted if w[0] in lot.streams and not _lacks(lot.columns, *w)] for lot in lots}
+    names = Counter(lot.name for lot in lots)
+    found = {lot.name if names[lot.name] == 1 else lot.path: [w for w in wanted if w[0] in lot.streams and not _lacks(lot.columns, *w)]
+             for lot in lots}
     return {name: places for name, places in found.items() if places}
 
 

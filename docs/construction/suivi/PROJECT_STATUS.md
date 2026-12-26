@@ -35589,7 +35589,17 @@ d'un refus, qui vivait dans l'envoi de fichiers, est partagée (`WamaApp.jsonOrR
 (quatre suites lancées à la fois à côté des bancs d'une autre session, cause probable, non prouvée ; deux au plus
 désormais), WSL a été relancé à 00:52. À refaire si besoin : les bancs de traduction interrompus alors.
 
-**Rouge d'autres sessions** : `tests_domain_page…test_the_instruments_read_cards_in_the_shown_pane` — quatre
+**Relu une troisième fois** (`48626544b`) : la correction des signaux lents créait de fausses impulsions au bord des
+pertes de signal, un geste long empilait les lectures au serveur, une colonne absente choisie par l'emplacement
+faisait refuser la fenêtre, deux bases du même nom comptaient pour une. Corrigés ; scénario 19/19, cinq
+contre-épreuves de plus. Cette dernière correction n'a pas été relue à neuf. ⏳ Le balayage des fichiers témoins
+n'attend 24 h que dans le dossier temporaire : dans les dossiers des comptes de test, il peut retirer le témoin
+d'un scénario joué au même moment par une autre session (jamais un média d'utilisateur).
+**À trancher par Fabien** : les noms de fichiers de bases que `list_user_files` montre à un modèle distant
+(`WAMA_DATA_WORLD §13.20`).
+
+**Rouges d'autres sessions** : `tests_downloads…test_every_step_of_dated_words_is_offered_as_subtitles_by_the_card_and_the_lot`
+(cause non cherchée) ; `tests_domain_page…test_the_instruments_read_cards_in_the_shown_pane` — quatre
 lectures de cards dans la page entière (`ui_smoke.py`, `ui_smoke_matching.py`, `ui_smoke_preview.py`,
 `ui_smoke_surfaces.py` ; commits `2b7bc07cf`, `161cfb02e`, `194c5ea92`, `cf3d5690e`).
 

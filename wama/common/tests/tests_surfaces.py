@@ -7990,6 +7990,10 @@ class DataPluginBricksTest(SimpleTestCase):
         told = {'tracks': {'body': {'meta': {'not_drawn': ['mode'], 'not_shown': ['c11']}}, 'car': {'meta': {}}}}
         self.assertEqual({'text': ['body · mode'], 'more': ['body · c11']}, run('C.leftOut(%s)' % json.dumps(told)))
         self.assertEqual({'text': [], 'more': []}, run('C.leftOut(d.tracks.body)'))
+        wide = {'tracks': {'body': {'fields': ['time', 'a'], 'columns': {'time': [0]}, 'meta': {'not_shown': ['c11']}}}}
+        for wanted, chosen in ((['c11', 'a', 'gone'], ['c11', 'a']), (['a', 'gone'], None), (None, None)):
+            self.assertEqual(chosen, run('C.chosenFields(%s, %s)' % (json.dumps(wide), json.dumps(wanted))),
+                             'a column the stream lacks is ignored, asking for it would refuse the window')
         one, both = [{'stream': 'body'}], [{'stream': 'body'}, {'stream': 'car'}]
         for tracks, wanted, asked in ((one, ['c11'], [{'stream': 'body', 'fields': ['c11']}]), (one, None, one),
                                       (both, ['c11'], both),

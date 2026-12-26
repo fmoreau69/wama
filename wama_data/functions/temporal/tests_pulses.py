@@ -67,12 +67,24 @@ class PulseDetectionTest(unittest.TestCase):
                 found = detect_pulses(times, values, min_interval_s=interval)['pulses']
                 self.assertEqual([2.0, 6.0, 10.0, 14.0, 18.0], [p['time'] for p in found])
 
+    def test_the_edge_of_a_loss_of_signal_is_never_a_pulse(self):
+        # The first sample after a gap, on a falling slope, has no trough before it : it is not a peak.
+        times = [i / 30 for i in range(1800)]
+        lost = [(5.1 + 6 * k, 6.4 + 6.3 * k) for k in range(8)]
+        kept = [t for t in times if not any(a < t < b for a, b in lost)]
+        found = detect_pulses(kept, [math.sin(2 * math.pi * 1.2 * t) for t in kept])['pulses']
+        self.assertGreater(len(found), 40)
+        for pulse in found:
+            phase = (pulse['time'] * 1.2 - 0.25) % 1
+            self.assertLess(min(phase, 1 - phase) / 1.2, 0.06, pulse)
+
     def test_pulses_too_rare_for_a_typical_one_are_found_by_a_given_prominence(self):
         # A trigger every 30 s: the deduced threshold falls into the noise, which the setting's help says.
         noise, rare = random.Random(5), [15.0 + 30 * k for k in range(4)]
         times, clean = _ecg(rare, 120, rate=100, r=5.0, t_wave=0)
         values = [v + noise.gauss(0, 0.05) for v in clean]
         self.assertEqual(4, len(detect_pulses(times, values, prominence=2.0)['pulses']))
+        self.assertGreater(len(detect_pulses(times, values)['pulses']), 40, 'the limit the help warns about')
         said = {p.key: p.description for p in get('pulse_detection').params}['prominence']
         self.assertIn('rares', said)
 

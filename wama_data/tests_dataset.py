@@ -650,6 +650,11 @@ class DescribeDatabasesToolTest(TestCase):
         self._save_dataset(signals=[{'id': 'ecg', 'data_type': 'timeseries', 'nature': 'cardiac'}])
         found = self._ask(dataset='essai-outil', nature='cardiac')
         self.assertEqual((1, True), (found['containing']['count'], found['declared']), found)
+        twin = self.root / 'autre' / 'P01_ville.wdat'
+        twin.parent.mkdir()
+        twin.write_bytes((self.root / 'P01_ville.wdat').read_bytes())
+        both = self._ask(dataset='essai-outil', nature='cardiac')
+        self.assertEqual((4, 2), (both['databases'], both['containing']['count']), 'two databases of one name are two')
         absent = self._ask(dataset='essai-outil', nature='gaze')
         self.assertEqual((0, False), (absent['containing']['count'], absent['declared']), absent)
         for wrong in ({'nature': 'cardiac'}, {'dataset': 'essai-outil', 'nature': 'zzz'}):

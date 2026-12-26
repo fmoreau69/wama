@@ -124,7 +124,7 @@ register(FunctionSpec(
         ParamSpec('prominence', 'float', 0.0, min=0.0,
                   description="Proéminence minimale d'un pic, dans l'unité du signal ; 0 : déduite "
                               "des pics eux-mêmes (réglage suivant). À DONNER pour des impulsions rares "
-                              "(un déclencheur toutes les 10 s) : la déduction y prendrait le bruit pour "
+                              "(plus de 10 s entre deux) : la déduction y prendrait le bruit pour "
                               "des impulsions.",
                   label='Proéminence'),
         ParamSpec('prominence_ratio', 'float', 0.5, min=0.0, max=1.0,

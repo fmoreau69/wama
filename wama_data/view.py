@@ -39,7 +39,7 @@ comprises : aucune vue n'était encore écrite nulle part, et la première route
 """
 from __future__ import annotations
 
-import math
+import sys
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -99,7 +99,7 @@ class Window:
     def __post_init__(self) -> None:
         for bound in (self.t0, self.t1):
             if bound is not None and (isinstance(bound, bool) or not isinstance(bound, (int, float))
-                                      or not math.isfinite(bound)):
+                                      or not abs(bound) <= sys.float_info.max):      # NaN compris
                 raise ValueError(f"une borne de fenêtre est un nombre de secondes, pas {bound!r}")
         if isinstance(self.buckets, bool) or not isinstance(self.buckets, int):
             raise ValueError(f"buckets est un nombre ENTIER de tranches, pas {self.buckets!r}")

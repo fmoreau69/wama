@@ -115,13 +115,24 @@
         return out;
     }
 
-    /** La vue à demander : la déclarée, à cette fenêtre. Les colonnes que l'EMPLACEMENT choisit sont
-     *  demandées aussi (un seul flux, qui n'en choisit pas lui-même) — sinon la lecture en rend d'autres.
-     *  Pure (V8). */
-    function viewFor(view, wanted, asked) {
+    /** Les colonnes que l'EMPLACEMENT choisit et qu'il faut DEMANDER : null tant que la lecture les rend
+     *  d'elle-même. Un flux large n'en rend que les premières ; celles qu'il n'a pas s'ignorent, comme au
+     *  tracé (`chartColumns`) — les demander ferait refuser la fenêtre entière. Pure (V8). */
+    function chosenFields(datum, wanted) {
+        var tracks = (datum && datum.tracks) || {}, names = Object.keys(tracks);
+        if (!wanted || !wanted.length || names.length !== 1) return null;
+        var hidden = (tracks[names[0]].meta || {}).not_shown || [];
+        if (!wanted.some(function (n) { return hidden.indexOf(n) >= 0; })) return null;
+        var present = chartColumns(tracks[names[0]]).concat(hidden);
+        return wanted.filter(function (n) { return present.indexOf(n) >= 0; });
+    }
+
+    /** La vue à demander : la déclarée, à cette fenêtre, avec les colonnes de `chosenFields` si la piste
+     *  n'en choisit pas elle-même. Pure (V8). */
+    function viewFor(view, chosen, asked) {
         var tracks = (view || {}).tracks || [], alone = tracks.length === 1 && tracks[0];
-        if (wanted && wanted.length && alone && !(alone.fields || []).length) {
-            tracks = [Object.assign({}, alone, { fields: wanted })];
+        if (chosen && alone && !(alone.fields || []).length) {
+            tracks = [Object.assign({}, alone, { fields: chosen })];
         }
         return Object.assign({}, view, { tracks: tracks, window: asked });
     }
@@ -158,10 +169,10 @@
 
         var plot = null, now = null, frame = 0, fitting = 0, dropCadence = null;
         // La fenêtre regardée d'un enregistrement (`declared`) : ce que le serveur en a rendu, son
-        // étendue, ce qu'on regarde ; le tour de la dernière demande et de la dernière réponse (une plus
-        // ancienne s'ignore), depuis quand une demande attend, et la résolution demandée.
-        var shown = null, span = null, win = null, turn = 0, received = 0, waiting = 0, since = 0;
-        var finest = 0, resolution = 0;
+        // étendue, ce qu'on regarde ; une lecture est-elle en cours, une autre l'attend-elle ; depuis quand
+        // un geste attend la sienne ; la résolution et les colonnes demandées.
+        var shown = null, span = null, win = null, busy = false, again = false, waiting = 0, since = 0;
+        var finest = 0, resolution = 0, chosen = null;
 
         function declared() {
             var d = (ctx.context() || {})[source];
@@ -285,37 +296,45 @@
             waiting = global.setTimeout(load, Math.max(0, Math.min(150, since + 600 - t)));
         }
 
+        /** UNE lecture à la fois : ce qui est demandé pendant qu'elle court part à son retour, à la fenêtre
+         *  d'alors. Une lecture large coûte des secondes au serveur, un geste n'en empile pas. */
         function load() {
             var d = declared();
             global.clearTimeout(waiting);
             waiting = 0;
             if (!d) return;
-            var mine = ++turn, asked = (d.view || {}).window || {};
+            if (busy) { again = true; return; }
+            busy = true;
+            var asked = (d.view || {}).window || {};
             var from = win ? win[0] : asked.t0, to = win ? win[1] : asked.t1;
             resolution = slices();
-            var view = viewFor(d.view, options.columns, {
+            var view = viewFor(d.view, chosen, {
                 t0: from == null ? null : from, t1: to == null ? null : to, buckets: resolution });
             body.setAttribute('aria-busy', 'true');
             fetch(d.window_url + '?' + new URLSearchParams({ path: d.path, view: JSON.stringify(view) }),
                   { credentials: 'same-origin' })
                 .then(global.WamaApp.jsonOrReason)
                 .then(function (data) {
-                    if (mine < received) return;
                     if (data.error) throw new Error(data.error);
-                    received = mine;
+                    if (!shown) {
+                        chosen = chosenFields(data, options.columns);
+                        again = again || !!chosen;
+                    }
                     shown = data;
                     span = data.span;
                     if (!win && span) win = clampWindow(span, from == null ? span[0] : from, to == null ? span[1] : to, 0);
-                    if (mine === turn) body.removeAttribute('aria-busy');
                     build();
                     tell();
                 })
                 .catch(function (error) {
-                    if (mine !== turn) return;
-                    body.removeAttribute('aria-busy');
                     // Ce qui est déjà dessiné reste ; sans rien de dessiné, le graphe dit pourquoi.
                     if (!plot) say(error.message);
                     else if (global.WamaApp && global.WamaApp.toast) global.WamaApp.toast(error.message, 'error');
+                })
+                .then(function () {
+                    busy = false;
+                    if (again) { again = false; load(); }
+                    else body.removeAttribute('aria-busy');
                 });
         }
 
@@ -442,5 +461,5 @@
     // Les lectures pures, gardées en V8 (`tests_surfaces.DataPluginBricksTest`).
     global.WamaTimeseriesChart = { chartColumns: chartColumns, seriesLabel: seriesLabel, cadenceOf: cadenceOf,
                                    tracksOf: tracksOf, curvesOf: curvesOf, clampWindow: clampWindow, zoomed: zoomed,
-                                   leftOut: leftOut, viewFor: viewFor };
+                                   leftOut: leftOut, chosenFields: chosenFields, viewFor: viewFor };
 })(window);

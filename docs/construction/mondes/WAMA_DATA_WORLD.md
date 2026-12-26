@@ -955,15 +955,16 @@ catalogue des briques ; un champ déclaré à la main pourrait diverger du code.
      segments (ils se montrent en piste), une colonne calculée (⏳) ;
    - la brique demande la fenêtre à la largeur de son dessin et la relit quand on zoome (molette, pincer,
      boutons) ou qu'on glisse ; elle se recentre quand la tête de lecture en sort. Geste joué :
-     `wama_data.timeseries_window` (18/18, page réelle, route réelle) ;
+     `wama_data.timeseries_window` (19/19, page réelle, route réelle) ;
    - relu à neuf le 2026-12-26 : une colonne nommée `b` était groupée par ses VALEURS et non par le temps
      (SQLite préfère une colonne à l'alias du même nom ; la vue décimée du référentiel avait le même défaut).
      Les trois formats disent maintenant la même chose des mêmes échantillons, gardé sur `.wdat`, `.trip`,
      `.csv`. Une déclaration mal typée est refusée en le disant ; ce qui n'est pas tracé (du texte, les
      colonnes au-delà des dix premières) se dit à côté des boutons ; la fenêtre se relit aussi pendant la
-     lecture et quand le cadre grandit.
+     lecture et quand le cadre grandit, UNE lecture à la fois.
    ⏳ Limites connues, sans effet faux : un flux très large est lu en entier avant qu'on n'en garde dix
-   colonnes ; un `.csv` est relu à chaque fenêtre ; la palette a dix couleurs pour TOUT le graphe, deux flux
+   colonnes ; un `.csv` est relu à chaque fenêtre ; dans un `.trip` tiers sans index sur le temps, le voisin de
+   gauche d'une fenêtre peut être une autre des lignes de même instant ; la palette a dix couleurs pour TOUT le graphe, deux flux
    larges les répètent.
    ⏳ Aucune PAGE ne la porte encore : ce sera le Data Analyzer (Q9 non tranchée).
 3. **Les réglages typés d'une vue** (`ParamSpec` rendus par `WamaParams` au lieu des configurateurs
@@ -4885,7 +4886,10 @@ ses attributs `participant_id`, `scenario` et `groupe`.
   nommés et comptés, un croisement absent ou une contradiction est compté par axe. Le NOM d'une base en est une
   (« P01_ville » dit un participant et un scénario) : depuis le 2026-12-26 les bases sont COMPTÉES, jamais
   nommées, fichiers abîmés compris (`not_readable`) ; la commande locale `draft_dataset` les nomme. Ce qui rend
-  un jeu non conforme est toujours dit (`misplaced_natures` compris). Cent bases au plus par appel. Base réelle de 2019 : 0,13 s, aucune valeur sortie.
+  un jeu non conforme est toujours dit (`misplaced_natures` compris). ⏳ **À trancher par Fabien** : la garantie
+  s'arrête à cet outil. `list_user_files` et `find_user_files` rendent le nom de chaque fichier, dossiers
+  connectés compris ; un modèle distant y lit « P01_ville.wdat ». Soit ces noms sont masqués pour un modèle
+  distant dans les dossiers de bases, soit on admet qu'un nom de fichier sort. Cent bases au plus par appel. Base réelle de 2019 : 0,13 s, aucune valeur sortie.
 
 ### 13.16 RGPD et SI de laboratoire — non bloquant, mais UNE chose est gratuite maintenant
 
@@ -5371,9 +5375,9 @@ Mermaid / script du pipeline (§9bis.3) reste une intention.
   aussi sur des signaux construits (marche, amplitude divisée par deux, impulsions rares dans du bruit,
   respiration) : c'est la seule famille qui les tient tous. ⚠ Une respiration BRUITÉE demande son intervalle minimal
   (2 s, pas 0,25) : au réglage par défaut elle rend des pics en trop. Le défaut de `prominence_ratio`
-  passe de 0,4 à 0,5 : il ne mesure plus la même chose. ⚠ Des impulsions RARES (moins d'une fenêtre sur
-  quatre en porte une : un déclencheur toutes les 10 s) demandent leur `prominence` : la déduction y prend le
-  bruit pour des impulsions (745 au lieu de 30, mesuré le 2026-12-26) ; l'aide du réglage le dit. Un signal
+  passe de 0,4 à 0,5 : il ne mesure plus la même chose. ⚠ Des impulsions RARES (plus de 10 s
+  entre deux : moins d'une fenêtre de 2,5 s sur quatre en porte une) demandent leur `prominence` : la déduction
+  y prend le bruit pour des impulsions (500 au lieu de 20 à 12 s d'écart, 20 sur 20 à 10 s ; mesuré le 2026-12-26) ; l'aide du réglage le dit. Un signal
   échantillonné plus lentement que l'intervalle minimal garde ses impulsions (aucune n'en sortait).
 - **2026-12-24** — **le manifeste et les bases connectées** : brouillon tiré d'une connexion et écart
   d'un ensemble de bases (`draft`, `verify_lots`), types des flux à l'inventaire, attributs du

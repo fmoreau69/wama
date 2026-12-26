@@ -141,6 +141,11 @@ def detect_pulses(times: Sequence, values: Sequence, *, min_interval_s: float = 
     ts = [p[0] for p in pairs]
     vs = [p[1] for p in pairs]
     span = max(0.0, float(min_interval_s))
+    # Un signal échantillonné plus lentement que l'intervalle minimal n'aurait aucun creux, donc aucune
+    # impulsion, en silence : son voisin immédiat compte, à un pas et demi au plus — jamais de l'autre
+    # côté d'une perte de signal, où un bord de trou passerait pour un pic.
+    pace = 1.5 * _median([b - a for a, b in zip(ts, ts[1:])])
+    near = pace if pace > span else 0.0
 
     candidates = []
     i = 1
@@ -152,14 +157,12 @@ def detect_pulses(times: Sequence, values: Sequence, *, min_interval_s: float = 
             if j < n - 1 and vs[j + 1] < vs[i]:
                 left = vs[i]
                 k = i - 1
-                # Le voisin immédiat compte toujours : un signal échantillonné plus lentement que
-                # l'intervalle minimal n'aurait sinon aucun creux, donc aucune impulsion, en silence.
-                while k >= 0 and (k == i - 1 or ts[i] - ts[k] <= span) and vs[k] <= vs[i]:
+                while k >= 0 and ts[i] - ts[k] <= max(span, near) and vs[k] <= vs[i]:
                     left = min(left, vs[k])
                     k -= 1
                 right = vs[i]
                 k = j + 1
-                while k < n and (k == j + 1 or ts[k] - ts[i] <= span) and vs[k] <= vs[i]:
+                while k < n and (ts[k] - ts[i] <= span or (k == j + 1 and ts[k] - ts[j] <= near)) and vs[k] <= vs[i]:
                     right = min(right, vs[k])
                     k += 1
                 prom = vs[i] - max(left, right)

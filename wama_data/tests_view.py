@@ -147,7 +147,7 @@ class SerialisationTest(unittest.TestCase):
     def test_a_declaration_of_the_wrong_types_is_refused_not_crashed_on(self):
         good = self._vue().to_dict()
         nan, endless = float('nan'), float('inf')
-        for window in ({'t0': '0'}, {'t0': nan}, {'t1': endless}, {'t0': True}, {'buckets': endless},
+        for window in ({'t0': '0'}, {'t0': nan}, {'t1': endless}, {'t0': 10 ** 400}, {'t0': True}, {'buckets': endless},
                        {'buckets': 2.5}, {'buckets': '20'}):
             with self.subTest(window=window), self.assertRaises(ValueError):
                 from_dict({**good, 'window': window})
