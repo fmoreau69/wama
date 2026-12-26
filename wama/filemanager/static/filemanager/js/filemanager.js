@@ -42,7 +42,7 @@
                                                    + 'Les dossiers repliés n\'ont pas pu être lus.');
             });
         },
-        refresh: () => trees.forEach(t => t.refresh()),
+        refresh: () => trees.forEach(reread),
         deselect_all: () => trees.forEach(t => t.deselect_all()),
     };
     ['is_selected', 'select_node', 'activate_node', 'is_open', 'open_node', 'close_node', 'open_all', 'close_all',
@@ -52,6 +52,24 @@
             return t ? t[name].apply(t, arguments) : false;
         };
     });
+    /** Les arbres en train de se lire, et s'il faut recommencer. Une actualisation demandée pendant qu'un arbre se
+     *  lit attend qu'il ait fini : deux lectures qui se croisent font oublier à jsTree les dossiers ouverts. */
+    const reading = new Map();
+    function reread(t) {
+        const busy = reading.has(t);
+        reading.set(t, busy);
+        if (!busy) whenLoaded(t, () => t.refresh());
+    }
+    /** `then` quand plus aucun dossier de l'arbre ne se charge : sa réponse arriverait dans un arbre vidé. */
+    function whenLoaded(t, then) {
+        if (Object.values(t._model.data).some(node => node.state.loading)) setTimeout(() => whenLoaded(t, then), 100);
+        else then();
+    }
+    function hasRead(t) {
+        const again = reading.get(t);
+        reading.delete(t);
+        if (again) setTimeout(() => reread(t));       // jsTree finit d'abord la sienne
+    }
     let searchTurn = 0;
     /** La recherche dans ce que la page porte : chaque arbre, et les classeurs. Une section où rien ne répond
      *  se retire quand une autre répond ; seule, elle reste entière (jsTree). Rend si un nom répond. */
@@ -156,6 +174,16 @@
         bindVakataDrag();
         // Setup external drag & drop
         setupExternalDragDrop();
+    }
+
+    /** Ce dossier garde-t-il son état d'une page à l'autre ? Les sections, « Temporaires » et ses sous-dossiers,
+     *  les dossiers connectés, celui d'un monde (`world_<monde>`, nommé par le serveur) et celui de l'app
+     *  courante ; pas ceux des autres apps (voir `state.filter`). */
+    function isRestored(id) {
+        const parts = window.location.pathname.split('/').filter(Boolean);
+        const app = (parts[0] === 'lab' && parts[1]) ? parts[1].replace(/-/g, '_') : (parts[0] || '');
+        return /^(section|mount|world_|temp$|folder_users_\d+_temp_)/.test(id)
+            || (!!app && (id === app || id.indexOf(app + '_') === 0));
     }
 
     function initSection(treeContainer, section, stateKey) {
@@ -280,16 +308,7 @@
                     try {
                         var open = state && state.core && state.core.open;
                         if (Array.isArray(open)) {
-                            var parts = window.location.pathname.split('/').filter(Boolean);
-                            var app = (parts[0] === 'lab' && parts[1])
-                                ? parts[1].replace(/-/g, '_') : (parts[0] || '');
-                            state.core.open = open.filter(function (id) {
-                                // `world_<monde>` : le dossier d'un monde (WAMA Lab…), nommé par
-                                // le serveur d'après les mondes déclarés.
-                                if (id.indexOf('section') === 0 || id === 'temp'
-                                    || id.indexOf('mount') === 0 || id.indexOf('world_') === 0) return true;
-                                return app && (id === app || id.indexOf(app + '_') === 0);
-                            });
+                            state.core.open = open.filter(isRestored);
                         }
                     } catch (e) { /* en cas d'erreur, garder l'état tel quel */ }
                     return state;
@@ -329,6 +348,7 @@
 
         const own = $(treeContainer).jstree(true);
         trees.push(own);
+        reading.set(own, false);
         console.log('[FileManager] jstree initialized:', section);
         // UNE sélection pour tout l'explorateur : choisir ici, sans Ctrl ni Maj, lâche les autres sections.
         $(treeContainer).on('activate_node.jstree', function(e, data) {
@@ -351,6 +371,7 @@
         $(treeContainer).on('state_ready.jstree', function() {
             if (own.get_node('section_apps')) autoExpandCurrentAppFolder();
         });
+        $(treeContainer).on('state_ready.jstree refresh.jstree', () => hasRead(own));
 
         // Handle internal move (drag & drop within tree)
         $(treeContainer).on('move_node.jstree', handleMoveNode);

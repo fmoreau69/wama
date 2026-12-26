@@ -689,11 +689,17 @@
         });
         /** Le volet `id` est-il dans une autre fenêtre ? */
         function awaySide(id) { return !!(host.sideAway && host.sideAway(id)); }
-        /** Le volet que porte EN CE MOMENT celui dont `id` est un onglet : sur cette page, en large, aucun des
-         *  deux dans une autre fenêtre ; '' sinon — `id` se tient seul. */
+        /** Le volet de cette page dont la disposition GARDÉE fait de `id` un onglet, quelle que soit la largeur ;
+         *  '' sinon. Un volet logé chez l'autre ne porte rien : ce qu'on lui destine va chez son hôte. */
+        function lodgedIn(id) {
+            var at = covers[id] ? sideHost(layout, id) : '';
+            return at && covers[at] ? at : '';
+        }
+        /** Le volet que porte EN CE MOMENT celui dont `id` est un onglet : en large, aucun des deux dans une
+         *  autre fenêtre ; '' sinon — `id` se tient seul. */
         function carrierOf(id) {
-            var at = covers[id] && host.sidesWide() ? sideHost(layout, id) : '';
-            return at && covers[at] && !awaySide(id) && !awaySide(at) ? at : '';
+            var at = host.sidesWide() ? lodgedIn(id) : '';
+            return at && !awaySide(id) && !awaySide(at) ? at : '';
         }
         /** Les onglets du volet `id`, dans l'ordre : ses panneaux, ceux qui ont quelque chose à montrer, et
          *  l'autre volet s'il en est un (2026-12-25). */
@@ -967,7 +973,7 @@
         /** Le panneau `key` épinglé au bord `edge`, à côté de `beside` ; en onglet d'un volet, il passe au
          *  premier plan, comme tout ce qu'on superpose. */
         function dock(key, edge, beside, before) {
-            edge = sideHost(layout, edge) || edge;      // un volet lui-même en onglet : à côté de lui, chez qui le porte
+            edge = lodgedIn(edge) || edge;      // un volet lui-même en onglet : à côté de lui, chez qui le porte
             if (SIDE_PANELS[edge]) frontSidePanel(layout, edge, key);
             pin(Docks.put(layout.docked, key, edge, beside, before));
         }
@@ -986,8 +992,9 @@
                     },
                 };
             });
-            // En ONGLET d'un volet (2026-12-25), le dernier de sa barre.
-            Object.keys(covers).filter(function (id) { return !carrierOf(id) && !awaySide(id); }).forEach(function (id) {
+            // En ONGLET d'un volet (2026-12-25), le dernier de sa barre. Pas d'un volet logé chez l'autre, même
+            // revenu à son bord en étroit : le panneau irait chez son hôte, pas où le menu le dit.
+            Object.keys(covers).filter(function (id) { return !lodgedIn(id) && !awaySide(id); }).forEach(function (id) {
                 entries.push({ icone: 'fas ' + (current === id ? 'fa-check' : 'fa-folder'), libelle: EDGE_SAID[id],
                                desactive: current === id || narrow, agir: function () { dock(key, id); } });
             });
@@ -1080,7 +1087,7 @@
          *  le dernier. Son propre onglet reste le premier. */
         function sideTarget(x, y, key, f) {
             var id = !dropping.pins ? '' : Object.keys(covers).filter(function (one) {
-                if (one === key || carrierOf(one) || awaySide(one)) return false;
+                if (one === key || lodgedIn(one) || awaySide(one)) return false;
                 var r = covers[one].head.getBoundingClientRect();
                 return r.width > 0 && pointIn(r, x, y);
             })[0];

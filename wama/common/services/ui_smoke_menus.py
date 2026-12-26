@@ -121,21 +121,37 @@ def _section_verdicts(page, name) -> list:
     return out
 
 
-def _folded_folder_verdict(page):
-    """Un dossier replié le RESTE au rechargement et à l'actualisation de l'arbre, un dossier ouvert aussi (2026-12-26 :
-    « Temporaires », que le serveur ouvre à la première visite, se rouvrait à chaque page)."""
-    seen = []
-    for on in (False, True):
-        page.evaluate("on => FileManager.tree[on ? 'open_node' : 'close_node']('temp')", on)
-        page.wait_for_timeout(700)                   # l'animation, puis la garde de jsTree (100 ms)
+def _folded_folder_verdict(page, temp):
+    """Un dossier replié le RESTE, un dossier ouvert aussi, au rechargement et à deux actualisations rapprochées de
+    l'arbre — « Temporaires », que le serveur ouvre à la première visite, et un sous-dossier (2026-12-26 : le
+    premier se rouvrait à chaque page, le second se repliait toujours). `temp` : le dossier temporaire du compte."""
+    inner, seen = temp / 'wama_temoin_dossier', []
+    inner.mkdir(exist_ok=True)
+    (inner / 'temoin.txt').write_text('temoin', encoding='utf-8')
+    ids = ['temp', '_'.join(('folder', *inner.parts[-4:]))]
+    state = lambda: page.evaluate("ids => ids.map(id => FileManager.tree.is_open(id))", ids)        # noqa: E731
+
+    def reload():
         page.reload(wait_until='networkidle', timeout=60000)
         page.wait_for_function(TEMP_READY, timeout=30000)
         page.wait_for_timeout(1000)
-        seen.append(page.evaluate("() => FileManager.tree.is_open('temp')"))
-        page.evaluate("() => FileManager.tree.refresh()")
-        page.wait_for_timeout(1500)
-        seen.append(page.evaluate("() => FileManager.tree.is_open('temp')"))
-    return (seen == [False, False, True, True], f"replié puis ouvert, « Temporaires » garde son état ({seen})")
+    try:
+        reload()
+        for on in (False, True):
+            for one in (ids if on else reversed(ids)):      # le parent d'abord : replié, il n'a pas lu ses enfants
+                page.wait_for_function("id => !!FileManager.tree.get_node(id)", arg=one, timeout=15000)
+                page.evaluate("([id, on]) => FileManager.tree[on ? 'open_node' : 'close_node'](id)", [one, on])
+            page.wait_for_timeout(700)               # l'animation, puis la garde de jsTree (100 ms)
+            reload()
+            seen.append(state())
+            page.evaluate("() => { FileManager.tree.refresh(); FileManager.tree.refresh(); }")
+            page.wait_for_timeout(1500)
+            seen.append(state())
+    finally:
+        (inner / 'temoin.txt').unlink(missing_ok=True)
+        inner.rmdir()
+    return (seen == [[False, False]] * 2 + [[True, True]] * 2,
+            f"replié puis ouvert, « Temporaires » et son sous-dossier gardent leur état ({seen})")
 
 
 def _fermer_menus(page):
@@ -330,7 +346,7 @@ def check_tree_send_to_menus():
                 verdicts.append((bool(attendu_dossier) and vu == attendu_dossier,
                                  f'dossier : menu {vu} / serveur {attendu_dossier}'))
                 _fermer_menus(page)
-                verdicts.append(_folded_folder_verdict(page))
+                verdicts.append(_folded_folder_verdict(page, folder))
                 verdicts.append(_console(errors))
             finally:
                 nav.close()

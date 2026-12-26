@@ -5104,6 +5104,13 @@ def _side_places_gestures(page, verdict):
         settle()
         narrow.append(page.evaluate("""side => { const el = WamaPanels.panelOf(side), body = el.querySelector('.wama-brick-section, [data-wama-brick]');
             return [document.body.getAttribute('data-' + side + '-edge'), el.classList.contains('is-covered'), !!body && getComputedStyle(body).visibility]; }""", side))
+    # Le menu d'une brique n'y offre que le volet qui porte : logé chez l'autre, il enverrait la brique chez son hôte.
+    pinned = page.locator('.grid-stack-item[data-panel] .wama-brick-dock:visible').first
+    if pinned.count():
+        pinned.click()
+        offers = page.evaluate("() => [...document.querySelectorAll('.wama-card-menu button.wama-cm-item')].map(b => b.textContent.trim()).filter(t => t.startsWith('En onglet du volet'))")
+        page.keyboard.press('Escape')
+        verdict(offers == ['En onglet du volet droit'], f"à 900 px, l'épingle d'une brique n'offre que le volet qui porte l'autre ({offers})")
     page.set_viewport_size(view)
     wide = settle()[1]
     verdict(narrow == [['right', False, 'visible'], ['left', False, 'visible']] and wide['open']['right'] == L and wide['seen'] == behind,

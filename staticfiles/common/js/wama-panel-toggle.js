@@ -424,9 +424,7 @@
     if (!link) return;
     e.preventDefault();
     e.stopPropagation();
-    var side = link.getAttribute('data-wama-panel-open');
-    setCollapsed(side, false);
-    show(side);
+    reveal(link.getAttribute('data-wama-panel-open'));
   }, true);
 
   global.WamaPanels = { toggle: toggle, setCollapsed: setCollapsed, reveal: reveal, isCollapsed: isCollapsed, isNarrow: isNarrow,
