@@ -11,7 +11,11 @@ que le registre `binders` déclare (`Registry.gestures`, crochets de contenu ci-
   partage donné directement, ou par un autre classeur, vit à côté : retirer celui-ci ne l'enlève pas ;
 - seul ce qui est À CELUI QUI PARTAGE suit. Un élément reçu ou du système garde son propriétaire : il n'est
   pas repartagé, et le compte-rendu le dit ;
-- un élément n'a qu'UNE portée (la règle de WAMA) : déjà partagé à un autre niveau, il garde le sien ;
+- un élément n'a qu'UNE portée (la règle de WAMA) : déjà partagé à un autre niveau, il garde le sien — sauf
+  quand il le tient d'un autre classeur et que celui-ci l'ÉLARGIT (`scope_covers`) : personne n'y perd rien ;
+- ce qu'on a retiré À LA MAIN (d'une personne, ou de la portée) ne revient pas quand le partage du classeur
+  change de date ou de mode : sa ligne retirée porte encore le classeur (`_withheld`). Classer à nouveau, ou un
+  partage neuf du classeur, le redonne ;
 - le classement SUIT : un élément classé dans un classeur partagé l'est aussitôt (`filed`), dit avant
   (`audiences`). Retiré du classeur (`left`), son partage part avec lui — sauf chez qui s'en est SERVI, ou
   au nom d'un niveau pour lequel le propriétaire ne parle pas : ce partage-là devient un partage direct, qui
@@ -96,6 +100,30 @@ def _content(binder) -> tuple[dict, int]:
     return found, others
 
 
+def _still_filed(binder) -> set:
+    """Les clés de ce que `binder` contient encore, lues SANS filtre de visibilité : un élément que son
+    propriétaire ne voit plus dans sa file (une cession qui attend) y est toujours classé. Une table illisible
+    rend son type entier (`Modèle` au lieu de `(Modèle, clé)`) : on ne reprend pas ce qu'on n'a pas pu lire."""
+    from django.db import DatabaseError
+
+    from .sharing import _person_objects
+    inside = binders.with_descendants(binder.user, binder.pk)
+    keys = {(Binder._meta.label, pk) for pk in inside}
+    entries = BinderEntry.objects.filter(binder__in=inside).exclude(family=binders.BINDERS)
+    for (name, nature), ids in binders._by_family(entries.values_list('family', 'nature', 'element_id')).items():
+        family = binders.filing_family(name)
+        model = family and (family.batch_model if nature == binders.BATCH else family.model)
+        if not model:
+            continue
+        try:
+            with transaction.atomic():
+                rows = model._base_manager.filter(pk__in=family._keys(model, ids))
+                keys |= {_key(part) for row in rows for part in _person_objects(row, family.model, nature)}
+        except DatabaseError:
+            keys |= {m._meta.label for m in (family.model, family.batch_model) if m}
+    return keys
+
+
 def carried_objects(binder) -> list:
     return list(_content(binder)[0].values())
 
@@ -116,6 +144,25 @@ def _own_persons(binder):
     """Les partages à une personne donnés AU classeur — pas ceux qu'il tient d'un classeur qui le contient."""
     return _lines(binder).filter(beneficiary__isnull=False, level__in=ObjectGrant.VISIBLE_LEVELS,
                                  through_binder__isnull=True).select_related('beneficiary', 'granted_by')
+
+
+def _widest(binder) -> list:
+    """Une ligne de `_own_persons` par personne : son mode le plus large."""
+    best = {line.beneficiary_id: line for line in sorted(
+        _own_persons(binder), key=lambda g: ObjectGrant.VISIBLE_LEVELS.index(g.level))}
+    return list(best.values())
+
+
+def _withheld(binder, person=None) -> set:
+    """Ce qu'on a retiré À LA MAIN de ce que `binder` donne à `person` (None : par sa portée)."""
+    return set(ObjectGrant.objects.filter(through_binder=binder, beneficiary=person, state=ObjectGrant.STATE_REVOKED)
+               .values_list('object_type', 'object_id'))
+
+
+def _forget_withheld(binder, person=None) -> None:
+    """Le partage du classeur a pris fin : le suivant repart de tout son contenu."""
+    ObjectGrant.objects.filter(through_binder=binder, beneficiary=person,
+                               state=ObjectGrant.STATE_REVOKED).update(through_binder=None)
 
 
 def _scope_line(obj):
@@ -168,28 +215,32 @@ def audiences(rows) -> dict:
 
 # ── Donner ───────────────────────────────────────────────────────────────────────────────────────
 
-def _give_person(binder, objects, line) -> int:
-    """Le partage `line` du classeur, écrit sur chacun de `objects` ; rend combien sont neufs. Une famille
-    qui PROPOSE au lieu de donner (un document du RAG) est proposée, comme par « Partager… »."""
+def _give_person(binder, objects, line, withheld=frozenset()) -> int:
+    """Le partage `line` du classeur, écrit sur chacun de `objects` sauf `withheld` ; rend combien de ceux-ci
+    restent dehors. Une famille qui PROPOSE au lieu de donner (un document du RAG) est proposée, comme par
+    « Partager… »."""
     from .sharing import PERSON_SCOPE, _offer_to_person, _record_consent, consent_subject, instance_registry, share_mode
-    now, person, born, fresh = timezone.now(), line.beneficiary, [], 0
+    now, person, born, out = timezone.now(), line.beneficiary, [], 0
     given = {(g.object_type, g.object_id): g for g in ObjectGrant.in_force().filter(
         through_binder=binder, beneficiary=person, level__in=ObjectGrant.VISIBLE_LEVELS)}
     for obj in objects:
+        kept = given.get(_key(obj))
+        if kept is None and _key(obj) in withheld:
+            out += 1
+            continue
         family = instance_registry(obj)
         # Le rôle suit : l'écriture seulement là où la famille la connaît, sinon la lecture.
         level = line.level if family is None or line.level in family.share_modes else ObjectGrant.LEVEL_READ
         if family is not None and family.share_needs_acceptance:
-            _offer_to_person(binder.user, obj, person, share_mode(level), family.key, family, through=binder)
+            _offer_to_person(binder.user, obj, person, share_mode(level), family.key, family, through=binder,
+                             until=line.expires_at)
             continue
-        kept = given.get(_key(obj))
         if kept is not None and kept.level == level:
             if kept.expires_at != line.expires_at:
                 ObjectGrant.objects.filter(pk=kept.pk).update(expires_at=line.expires_at)
             continue
         if kept is not None:
             ObjectGrant.objects.filter(pk=kept.pk).update(state=ObjectGrant.STATE_REVOKED, answered_at=now)
-        fresh += kept is None
         born.append(ObjectGrant(object_type=obj._meta.label, object_id=obj.pk, surface=_surface(obj),
                                 beneficiary=person, level=level, state=ObjectGrant.STATE_GRANTED,
                                 granted_by=binder.user, answered_at=now, expires_at=line.expires_at,
@@ -197,7 +248,7 @@ def _give_person(binder, objects, line) -> int:
         if subject := consent_subject(obj):
             _record_consent(binder.user, obj, PERSON_SCOPE, None, None, subject)
     ObjectGrant.objects.bulk_create(born, batch_size=500)
-    return fresh
+    return out
 
 
 def _surface(obj) -> str:
@@ -213,20 +264,34 @@ def _surface(obj) -> str:
                  if type(obj) in (PreviewRegistry.get_model(s), batch_model_for_app(s))), '')
 
 
-def _give_scope(binder, objects, scope) -> int:
-    """La portée du classeur, posée sur ceux de `objects` qui sont privés ou qui la tiennent déjà de lui ;
-    rend combien gardent la leur, ou ne l'acceptent pas."""
+def _give_scope(binder, objects, scope, withheld=frozenset()) -> tuple[int, int]:
+    """La portée du classeur, posée sur ceux de `objects` qui sont privés (sauf `withheld`), qui la tiennent
+    déjà de lui, ou qui en tiennent une plus étroite d'un AUTRE classeur ; rend combien gardent la leur ou ne
+    l'acceptent pas, et combien de `withheld` restent dehors."""
+    from functools import lru_cache
+
+    from .share_removal import scope_covers
     from .sharing import (RefusDePartage, _accepts_scope, _poser, _record_consent, consent_subject)
+    covers = lru_cache(maxsize=None)(scope_covers)          # la hiérarchie des unités, lue une fois par portée
     visibility, unit, project = scope
-    kept = 0
+    kept = out = 0
     for obj in objects:
         current = (obj.visibility, *scope_ids(obj))
-        if current == scope or obj.visibility == ScopedVisibility.VIS_PUBLIC:
+        if current == scope:
             continue
-        line = _scope_line(obj)
-        if obj.visibility != PRIVATE and (line is None or line.through_binder_id != binder.pk):
-            kept += 1
-            continue
+        if obj.visibility == PRIVATE:
+            if _key(obj) in withheld:
+                out += 1
+                continue
+        else:
+            line = _scope_line(obj)
+            through = line.through_binder_id if line is not None else None
+            if through != binder.pk:
+                if covers(current, scope):                  # ceux du classeur le voient déjà
+                    continue
+                if through is None or not covers(scope, current):
+                    kept += 1
+                    continue
         try:
             _accepts_scope(binder.user, obj, visibility, unit)
         except RefusDePartage:
@@ -235,15 +300,15 @@ def _give_scope(binder, objects, scope) -> int:
         _poser(obj, visibility, unit, project, binder.user, through=binder)
         if subject := consent_subject(obj):
             _record_consent(binder.user, obj, visibility, unit, project, subject)
-    return kept
+    return kept, out
 
 
 # ── Reprendre ────────────────────────────────────────────────────────────────────────────────────
 
 def _take(binder, *, keep=(), only=None, persons=None, scope=True, agreed=False) -> set:
-    """Les droits donnés PAR `binder`, repris — sauf sur les clés `keep`, et sur `only` seulement s'il est
-    donné. `persons` : ces comptes seulement
-    (None = tous) ; `scope` : la portée aussi. `agreed` : l'accord est déjà donné (le partage du classeur
+    """Les droits donnés PAR `binder`, repris — sauf sur ce que `keep` désigne (`_still_filed`), et sur `only`
+    seulement s'il est donné. `persons` : ces comptes seulement (None = tous) ; `scope` : la portée aussi.
+    `agreed` : l'accord est déjà donné (le partage du classeur
     vient d'être retiré par le circuit commun). Sinon, ce dont quelqu'un s'est servi, et une portée dont le
     propriétaire n'est pas la voix, deviennent des partages DIRECTS. Rend chez qui il en reste."""
     from .access_requests import target, withdraw_offers
@@ -252,17 +317,20 @@ def _take(binder, *, keep=(), only=None, persons=None, scope=True, agreed=False)
     if persons is not None:
         named = named.filter(beneficiary__in=persons)
     offers = named.filter(state=ObjectGrant.STATE_OFFERED)
-    withdraw_offers(offers.filter(pk__in=[
-        g.pk for g in offers if (key := (g.object_type, g.object_id)) not in keep and (only is None or key in only)]))
+
+    def concerned(line) -> bool:
+        key = (line.object_type, line.object_id)
+        return line.object_type not in keep and key not in keep and (only is None or key in only)
+    withdraw_offers(offers.filter(pk__in=[g.pk for g in offers if concerned(g)]))
     left: dict = {}
     wanted = list(named.filter(pk__in=ObjectGrant.in_force().values('pk')).select_related('beneficiary'))
     if scope:
         wanted += list(lines.filter(pk__in=ObjectGrant.in_force().values('pk'), beneficiary__isnull=True))
     seen: dict = {}
     for line in wanted:
-        key = (line.object_type, line.object_id)
-        if key in keep or (only is not None and key not in only):
+        if not concerned(line):
             continue
+        key = (line.object_type, line.object_id)
         obj = seen[key] if key in seen else seen.setdefault(key, target(line))
         if obj is not None:
             left.setdefault(line.beneficiary, []).append((line, obj))
@@ -278,6 +346,8 @@ def _detach(line) -> None:
 
 
 def _take_person(binder, person, pairs, agreed) -> set:
+    """Ce que `binder` donnait à `person`, repris ou laissé en direct ; ce qu'elle ne voit plus lui est DIT, en
+    une annonce, comme tout retrait — pas quand le retrait du classeur lui-même l'a déjà fait (`agreed`)."""
     from wama.common.models import ReceivedEntry
     from .access_requests import entry_of
     from .share_removal import used_by
@@ -285,7 +355,7 @@ def _take_person(binder, person, pairs, agreed) -> set:
     entries: dict = {}
     for line, obj in pairs:                       # une card et son lot se jugent ensemble
         entries.setdefault(_key(entry_of(obj)), []).append((line, obj))
-    kept = False
+    kept, lost = False, []
     for group in entries.values():
         used = not agreed and used_by([obj for _line, obj in group], person)
         for line, obj in group:
@@ -300,7 +370,21 @@ def _take_person(binder, person, pairs, agreed) -> set:
             if not others.exists():
                 ReceivedEntry.objects.filter(recipient=person, object_type=line.object_type,
                                              object_id=line.object_id).delete()
+                if entry_of(obj) not in lost:
+                    lost.append(entry_of(obj))
+    if lost and not agreed:
+        _tell_lost(binder, person, lost)
     return {person.get_username()} if kept else set()
+
+
+def _tell_lost(binder, person, lost) -> None:
+    from wama.common.utils.notifications import notify_in_app
+    from .access_requests import _label
+    from .share_removal import _who
+    what = f"« {_label(lost[0])} »" if len(lost) == 1 else f"{len(lost)} éléments"
+    notify_in_app([person], 'access_revoked', f"{_who(binder.user)} ne partage plus avec vous {what}",
+                  body=f"Partagé avec vous par le classeur « {binder.name} », et sorti de ce classeur. "
+                       "Il reste à son propriétaire.", url='', app=lost[0]._meta.app_label, item=lost[0])
 
 
 def _take_scope(binder, pairs, agreed) -> set:
@@ -330,7 +414,8 @@ def _give_again(binder, objects) -> None:
         inside = [wanted[k] for k in _content(other)[0] if k in wanted] if scope else []
         for obj in inside:
             obj.refresh_from_db()
-        _give_scope(other, inside, scope)
+        if inside:
+            _give_scope(other, inside, scope, _withheld(other))
 
 
 # ── Le contenu SUIT le classeur ──────────────────────────────────────────────────────────────────
@@ -340,22 +425,24 @@ def follow(binder, person=None) -> dict:
     le partage commun à chaque écriture (`sharing.follow_content`), jamais par une page."""
     with transaction.atomic():
         objects, others = _content(binder)
-        report = {'content': len(objects), 'not_yours': others, 'kept_scope': 0}
+        report = {'content': len(objects), 'not_yours': others, 'kept_scope': 0, 'withheld': 0}
         if person is not None:
-            line = max(_own_persons(binder).filter(beneficiary=person), default=None,
-                       key=lambda g: ObjectGrant.VISIBLE_LEVELS.index(g.level))
+            line = next((g for g in _widest(binder) if g.beneficiary_id == person.pk), None)
             if line is None:
                 _take(binder, persons=[person], scope=False, agreed=True)
+                _forget_withheld(binder, person)
                 _leave_holders(binder, objects, person)
             else:
-                _give_person(binder, objects.values(), line)
+                report['withheld'] = _give_person(binder, objects.values(), line, _withheld(binder, person))
         else:
             scope = _own_scope(binder)
             if scope is None:
                 _take(binder, persons=[], agreed=True)
+                _forget_withheld(binder)
                 _leave_holders(binder, objects)
             else:
-                report['kept_scope'] = _give_scope(binder, objects.values(), scope)
+                report['kept_scope'], report['withheld'] = _give_scope(
+                    binder, objects.values(), scope, _withheld(binder))
     report['note'] = _note(report)
     return report
 
@@ -373,7 +460,9 @@ def _leave_holders(binder, objects, person=None) -> None:
 
 def _note(report) -> str:
     """Ce que le geste a fait du contenu, en une phrase pour l'utilisateur."""
-    parts = [f"{report['content']} élément(s) du classeur sont partagés avec lui"]
+    parts = [f"{report['content'] - report['withheld']} élément(s) du classeur sont partagés avec lui"]
+    if report['withheld']:
+        parts.append(f"{report['withheld']} n'y reviennent pas (retirés à la main)")
     if report['not_yours']:
         parts.append(f"{report['not_yours']} ne le sont pas (pas à vous, ou impossibles à partager)")
     if report['kept_scope']:
@@ -397,14 +486,14 @@ def gate(user, binder, coords=(), rows=(), consent=False) -> None:
 
 def filed(binder, coords=(), rows=()) -> None:
     """Des éléments (`coords`) ou des classeurs (`rows`) viennent d'ENTRER dans `binder` : ils reçoivent ses
-    partages, et ceux des classeurs qui le contiennent — eux seuls : ce qu'on a retiré à la main ailleurs
-    dans le classeur ne revient pas."""
+    partages, et ceux des classeurs qui le contiennent. Classer est un geste : ce qu'on avait retiré à la main
+    d'un partage y revient si on le classe à nouveau, lui seul."""
     objects = _owned(binder.user_id, coords)[0]
     for row in rows:
         objects[_key(row)] = row
         objects.update(_content(row)[0])
     for source in sharing_binders(binder):
-        for line in _own_persons(source):
+        for line in _widest(source):
             _give_person(source, objects.values(), line)
         if scope := _own_scope(source):
             _give_scope(source, objects.values(), scope)
@@ -415,5 +504,5 @@ def left(sources) -> list:
     contiennent plus est repris (`_take`). Rend chez qui le partage reste — ce que la page dit."""
     remaining = set()
     for source in sources:
-        remaining |= _take(source, keep=set(_content(source)[0]))
+        remaining |= _take(source, keep=_still_filed(source))
     return sorted(remaining)

@@ -88,6 +88,30 @@ class PseudonymizationTest(GateTestCase):
         self.assertEqual('Marie_Dupont_ville.wdat', gate.incoming('[PERSONNE_1]_ville.wdat'))
         self.assertEqual(1, self.detect.call_count)
 
+    def test_a_surname_alone_in_a_file_name_is_replaced_and_a_name_of_code_is_not(self):
+        """Measured on the installed detectors (2026-12-26) : read again with spaces, « Dupont_ville.wdat » is a
+        PLACE, « Leroy_nuit_02.wdat » a person of one word — and « claude_code » too, which must go out."""
+        said = {'Dupont ville.wdat': ('LOCATION', 0, 17), 'essai Leroy nuit.csv': ('PERSON', 6, 11),
+                'claude code': ('PERSON', 0, 6), 'claude code.py': ('PERSON', 0, 6)}
+
+        def detect(segments, language='', **kwargs):
+            return {'unavailable': [], 'frames': [
+                {'i': i, 'd': [{'label': said[t][0], 'span': list(said[t][1:]), 'conf': .9}]}
+                for i, t in enumerate(segments) if t in said]}
+        self.detect.side_effect = detect
+        sent = self._gate().outgoing_texts(
+            ['Dupont_ville.wdat', 'essai_Leroy_nuit.csv', 'claude_code', 'claude_code.py'])
+        self.assertEqual(['[ADRESSE_1]', 'essai_[PERSONNE_1]_nuit.csv', 'claude_code', 'claude_code.py'], sent)
+
+    def test_reading_again_never_replaces_less_than_the_first_reading(self):
+        def detect(segments, language='', **kwargs):
+            spans = {'Dupont_Marie_1985': 17, 'Dupont Marie 1985': 12}
+            return {'unavailable': [], 'frames': [
+                {'i': i, 'd': [{'label': 'PERSON', 'span': [0, spans[t]], 'conf': .9}]}
+                for i, t in enumerate(segments)]}
+        self.detect.side_effect = detect
+        self.assertEqual(['[PERSONNE_1]'], self._gate().outgoing_texts(['Dupont_Marie_1985']))
+
     def test_the_same_data_keeps_its_pseudonym_across_messages_and_turns(self):
         history = ['Marie Dupont a écrit.', 'Bonjour.\n\nMarie Dupont relance.']
         first = self._gate().outgoing_texts(history)

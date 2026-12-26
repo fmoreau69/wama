@@ -4895,13 +4895,20 @@ ses attributs `participant_id`, `scenario` et `groupe`.
   qu'il voit ; avec `nature`, les bases qui en portent un signal. Le monde le déclare depuis son `ready()`
   (`common/utils/tool_declarations.register_tool`), le substrat ne le nomme pas (`WAMA_HARNESS §9`).
   🔴 **Aucune VALEUR ne sort** (§13.6 : la réponse peut être lue par un modèle distant) : les attributs sont
-  nommés et comptés, un croisement absent ou une contradiction est compté par axe. Le NOM d'une base en est une
-  (« P01_ville » dit un participant et un scénario) : depuis le 2026-12-26 les bases sont COMPTÉES, jamais
-  nommées, fichiers abîmés compris (`not_readable`) ; la commande locale `draft_dataset` les nomme. Ce qui rend
-  un jeu non conforme est toujours dit (`misplaced_natures` compris). ⏳ **À trancher par Fabien** : la garantie
-  s'arrête à cet outil. `list_user_files` et `find_user_files` rendent le nom de chaque fichier, dossiers
-  connectés compris ; un modèle distant y lit « P01_ville.wdat ». Soit ces noms sont masqués pour un modèle
-  distant dans les dossiers de bases, soit on admet qu'un nom de fichier sort. Cent bases au plus par appel. Base réelle de 2019 : 0,13 s, aucune valeur sortie.
+  nommés et comptés, un croisement absent ou une contradiction est compté par axe. Ce qui rend un jeu non
+  conforme est toujours dit (`misplaced_natures` compris).
+  ✅ **Les bases se NOMMENT** (décision de Fabien, 2026-12-26 : *« On respecte les réglages du profil concernant la
+  confidentialité et on a le service d'anonymisation […] Si on ne sait pas de quelle base on parle comment
+  peut-être la traiter correctement ? »*) : partout où l'outil les comptait depuis la veille, écarts et
+  fichiers abîmés compris ; deux bases du même nom, par leur chemin dans le dossier (`dataset.lot_names`). Ce
+  qu'un nom peut dire d'une personne se règle à la porte commune (`privacy/gate.py`, carte « Modèles cloud » du
+  profil), qui voit passer tous les résultats d'outils, ceux de `list_user_files` et `find_user_files` compris :
+  rien n'est retenu pour un cloud souverain par défaut, tout nom de personne est pseudonymisé pour un cloud
+  commercial, puis remis dans la réponse. La porte lit désormais un nom écrit à tirets bas
+  (« Dupont_Marie_ville »), qui lui échappait ; un nom de famille SEUL aussi, dans un nom de fichier : les détecteurs
+  y lisent un lieu ou une personne d'un mot (« Dupont_ville.wdat » → `[ADRESSE_1]`, mesuré). Un code de participant (« P01 ») n'est pas un
+  nom de personne : il sort. ⚠ Le CLI Claude Code lit les résultats d'outils par le serveur MCP, hors de cette porte (`ROADMAP
+  §16.4bis`, connu). Cent bases au plus par appel. Base réelle de 2019 : 0,13 s, aucune valeur sortie.
 
 ### 13.16 RGPD et SI de laboratoire — non bloquant, mais UNE chose est gratuite maintenant
 

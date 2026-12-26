@@ -57,6 +57,11 @@ _HELD_TAIL = re.compile(r'\[?[\w]{0,40}$')
 #: n'y reconnaît pas une personne. Ces textes se relisent avec des espaces (mêmes positions), et seul un nom
 #: de PERSONNE en est retenu — un nom d'outil ou de champ (`list_user_files`) ne se remplace pas (2026-12-26).
 _JOINED_NAME = re.compile(r'[^\W\d_]{2,}_[^\W\d_]{2,}')
+#: Un nom de FICHIER à tirets bas (« Dupont_ville.wdat »), un module de code excepté. Un nom de famille seul y
+#: est relu comme une personne d'un seul mot, ou comme un LIEU (mesuré le 2026-12-26 sur les détecteurs
+#: installés) : dans un nom de fichier, les deux comptent. Ailleurs, un mot seul n'est pas retenu — le
+#: « claude » de `claude_code` en serait une personne.
+_FILE_NAME = re.compile(r'[\w-]*_[\w-]*\.(?!(?:py|js|ts|css|html|sh|ps1)\b)[A-Za-z]\w{1,5}\b')
 #: Les paragraphes d'un texte, séparateurs gardés (indices impairs du découpage).
 _PARAGRAPHS = re.compile(r'(\n\s*\n)')
 
@@ -139,6 +144,25 @@ def _key(language: str, text: str) -> str:
     return language + ':' + hashlib.sha256(text.encode('utf-8', 'surrogatepass')).hexdigest()
 
 
+def _is_joined_name(text: str, span, label: str) -> bool:
+    """Un passage relu avec des espaces (`_JOINED_NAME`) nomme-t-il quelqu'un : une personne de deux mots
+    collés, ou, dans un nom de fichier (`_FILE_NAME`), une personne ou un lieu."""
+    start, end = span
+    if label == 'PERSON' and '_' in text[start:end]:
+        return True
+    return label in ('PERSON', 'LOCATION') and any(
+        m.start() < end and start < m.end() for m in _FILE_NAME.finditer(text))
+
+
+def _united(spans: list, found: tuple) -> list:
+    """`spans` avec `found` : ceux qu'il recouvre en partie s'y JOIGNENT (l'étendue est l'union, comme
+    `engine._merge`) — une relecture n'occulte jamais moins que la première lecture."""
+    start, end, entity = found
+    touched = [s for s in spans if s[0] < end and start < s[1]]
+    return ([s for s in spans if s not in touched]
+            + [(min([start, *(s[0] for s in touched)]), max([end, *(s[1] for s in touched)]), entity)])
+
+
 def _spans_of(texts: list, language: str, target: str) -> list:
     """`[[(début, fin, type)]]` par texte — par le service commun, avec un cache : l'invite
     système et l'historique reviennent à chaque tour."""
@@ -162,9 +186,8 @@ def _spans_of(texts: list, language: str, target: str) -> list:
                  for index, text in enumerate(missing)}
         for index, text in enumerate(named, start=len(missing)):
             for d in frames.get(index, []):
-                if 'span' in d and d['label'] == 'PERSON' and '_' in text[d['span'][0]:d['span'][1]]:
-                    start, end = d['span']
-                    spans[text] = [s for s in spans[text] if s[1] <= start or s[0] >= end] + [(start, end, 'PERSON')]
+                if 'span' in d and _is_joined_name(text, d['span'], d['label']):
+                    spans[text] = _united(spans[text], (*d['span'], d['label']))
         with _cache_lock:
             for text in missing:
                 _cache[_key(language, text)] = spans[text]

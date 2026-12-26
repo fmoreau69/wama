@@ -518,26 +518,37 @@ def request_removal(user, entry, element_model) -> dict:
                        "Personne n'avait à y consentir : il est retiré pour tous." + done}
 
 
+def scope_covers(wide, narrow) -> bool:
+    """La portée `wide` montre-t-elle à tous ceux que `narrow` couvre ? Des `(portée, unité, projet)` : la même,
+    le public, ou une unité parente de l'autre (une unité hérite à ses sous-unités)."""
+    from wama.common.models import OrgUnit, ScopedVisibility
+    (visibility, unit_id, project_id), (current, cur_unit, cur_project) = wide, narrow
+    if visibility == ScopedVisibility.VIS_PUBLIC:
+        return True
+    if visibility != current:
+        return False
+    if visibility == ScopedVisibility.VIS_UNIT:
+        unit = OrgUnit.objects.filter(pk=cur_unit).first() if cur_unit else None
+        return (unit is not None and str(unit_id or '').isdigit()
+                and int(unit_id) in unit.self_and_ancestor_ids())
+    return visibility != ScopedVisibility.VIS_PROJECT or str(project_id or '') == str(cur_project or '')
+
+
 def drops_level(entry, visibility, unit_id=None, project_id=None) -> bool:
     """Poser la portée `visibility` sur `entry` RETIRE-t-il le partage de son niveau actuel ? Non
     pour la même portée, pour public (qui couvre tout), ni pour une unité parente de l'actuelle (qui
-    la couvre) ; oui pour revenir au privé ou pour une autre portée — le niveau qui l'a reçu y
+    la couvre) — `scope_covers` ; oui pour revenir au privé ou pour une autre portée — le niveau qui l'a reçu y
     consent d'abord (2026-12-23)."""
-    from wama.common.models import OrgUnit, ScopedVisibility, scope_ids
+    from wama.common.models import ScopedVisibility, scope_ids
     current = getattr(entry, 'visibility', ScopedVisibility.VIS_PRIVATE)
-    visibility = visibility or ScopedVisibility.VIS_PRIVATE
-    if current == ScopedVisibility.VIS_PRIVATE or visibility == ScopedVisibility.VIS_PUBLIC:
-        return False
-    cur_unit, cur_project = scope_ids(entry)
-    if visibility != current:
-        return True
-    if visibility == ScopedVisibility.VIS_UNIT:
-        unit = OrgUnit.objects.filter(pk=cur_unit).first() if cur_unit else None
-        return not (unit is not None and str(unit_id or '').isdigit()
-                    and int(unit_id) in unit.self_and_ancestor_ids())
-    if visibility == ScopedVisibility.VIS_PROJECT:
-        return str(project_id or '') != str(cur_project or '')
-    return False
+    return (current != ScopedVisibility.VIS_PRIVATE
+            and not scope_covers((visibility or ScopedVisibility.VIS_PRIVATE, unit_id, project_id),
+                                 (current, *scope_ids(entry))))
+
+
+#: Pourquoi une portée ne se remplace pas d'un geste par une plus étroite (`drops_level`).
+ASK_LEVEL_FIRST = ("le niveau qui l'a reçu consent d'abord à son retrait : « Retirer le partage », puis "
+                   "partagez au nouveau niveau")
 
 
 def request_unshare(user, entry, element_model, *, persons=None, level=False) -> dict:

@@ -705,11 +705,16 @@ def _record_scope_share(user, obj, visibility, unite, projet, through=None) -> N
     current = ObjectGrant.in_force().filter(object_type=obj._meta.label, object_id=obj.pk,
                                             beneficiary__isnull=True)
     shared = visibility != ScopedVisibility.VIS_PRIVATE
-    if shared and current.filter(visibility=visibility, scope_org_unit_id=unite,
-                                 scope_project_id=projet).exists():
+    same = current.filter(visibility=visibility, scope_org_unit_id=unite, scope_project_id=projet)
+    if shared and same.exists():
+        if through is None:          # reçue d'un classeur, puis donnée DIRECTEMENT : elle ne dépend plus de lui
+            same.update(through_binder=None)
         return
     now = timezone.now()
-    current.update(state=ObjectGrant.STATE_REVOKED, answered_at=now)
+    # Un classeur qui ÉLARGIT la portée tenue d'un autre : la ligne de celui-ci n'est pas retirée À LA MAIN
+    # (`binder_sharing._withheld`), elle ne garde pas son classeur.
+    current.update(state=ObjectGrant.STATE_REVOKED, answered_at=now,
+                   **({'through_binder': None} if shared and through is not None else {}))
     if shared:
         ObjectGrant.objects.create(object_type=obj._meta.label, object_id=obj.pk,
                                    visibility=visibility, scope_org_unit_id=unite,
@@ -986,12 +991,12 @@ def share_with_person(user, target, element_model, recipient, level: str = 'read
     subjects = {o.pk: consent_subject(o) for o in objects if o._meta.model is element_model}
     _consent_gate([consent_subject(target), *subjects.values(), *content_subjects(target)],
                   PERSON_SCOPE, consent)
-    family = instance_registry(target)
-    if family is not None and getattr(family, 'share_needs_acceptance', False):
-        return _offer_to_person(user, target, recipient, mode, surface, family)
     now = timezone.now()
     if until is not None and until <= now:
         raise RefusDePartage("l'échéance d'un partage est une date à venir")
+    family = instance_registry(target)
+    if family is not None and getattr(family, 'share_needs_acceptance', False):
+        return _offer_to_person(user, target, recipient, mode, surface, family, until=until)
     changed = None                      # le mode d'avant, quand un partage en vigueur change de mode
     with transaction.atomic():
         for obj in objects:
@@ -1067,7 +1072,7 @@ def expire_shares(now=None) -> dict:
     """Chaque nuit (`card_transfer.answer_deadlines`) : un partage à une personne arrivé à son
     ÉCHÉANCE (`ObjectGrant.expires_at`) se CLÔT — `in_force` ne le lisait déjà plus ; ses lignes
     passent « retirées » (la trace reste), son rangement chez la personne part, et les deux sont
-    prévenus, UNE fois par partage : un partage couvre plusieurs lignes (l'élément et son lot, ou le
+    prévenus — la personne seulement si aucun autre partage ne lui montre l'élément —, UNE fois par partage : un partage couvre plusieurs lignes (l'élément et son lot, ou le
     lot et ses éléments — `_person_objects`), regroupées par entrée de file. Rend
     `{'shares_expired': n lignes}`."""
     from django.utils import timezone
@@ -1076,32 +1081,44 @@ def expire_shares(now=None) -> dict:
     from wama.common.utils.notifications import _job_url, notify_in_app
     now = now or timezone.now()
     done, shares = 0, {}
+    ObjectGrant.objects.filter(state=ObjectGrant.STATE_OFFERED, expires_at__lte=now, beneficiary__isnull=False,
+                               level__in=ObjectGrant.VISIBLE_LEVELS).update(state=ObjectGrant.STATE_REVOKED,
+                                                                            answered_at=now)
     for grant in (ObjectGrant.objects.filter(state=ObjectGrant.STATE_GRANTED, expires_at__lte=now,
                                              beneficiary__isnull=False,
                                              level__in=ObjectGrant.VISIBLE_LEVELS)
                   .select_related('beneficiary', 'granted_by', 'through_binder')):
         obj = target(grant)
+        # Le classeur quitte la ligne : une ligne retirée qui le porte encore dit un retrait À LA MAIN.
         ObjectGrant.objects.filter(pk=grant.pk).update(state=ObjectGrant.STATE_REVOKED,
-                                                       answered_at=grant.expires_at)
+                                                       answered_at=grant.expires_at, through_binder=None)
         done += 1
         if obj is None:
             continue
-        ReceivedEntry.objects.filter(recipient=grant.beneficiary, object_type=grant.object_type,
-                                     object_id=grant.object_id).delete()
+        lost = not (ObjectGrant.objects.filter(state=ObjectGrant.STATE_GRANTED, beneficiary=grant.beneficiary,
+                                               object_type=grant.object_type, object_id=grant.object_id,
+                                               level__in=ObjectGrant.VISIBLE_LEVELS)
+                    .exclude(expires_at__lte=now).exists())
+        if lost:
+            ReceivedEntry.objects.filter(recipient=grant.beneficiary, object_type=grant.object_type,
+                                         object_id=grant.object_id).delete()
         # Un droit donné par un classeur prend fin AVEC lui : une seule annonce, à son nom.
         entry = grant.through_binder or entry_of(obj)
         key = (grant.beneficiary_id, grant.granted_by_id, entry._meta.label, entry.pk)
-        shares.setdefault(key, (grant, entry, []))[2].append(obj)
-    for grant, entry, objects in shares.values():
+        share = shares.setdefault(key, (grant, entry, [], []))
+        share[2].append(obj)
+        share[3].append(lost)
+    for grant, entry, objects, lost in shares.values():
         # L'élément partagé seul avec son lot se nomme par lui ; un lot partagé, par le lot.
         cards = [o for o in objects if (o._meta.label, o.pk) != (entry._meta.label, entry.pk)]
         obj = cards[0] if len(cards) == 1 and grant.through_binder_id is None else entry
         day = timezone.localtime(grant.expires_at).strftime('%d/%m/%Y')
         element = {'app': obj._meta.app_label, 'item': obj}
-        notify_in_app([grant.beneficiary], 'share_expired',
-                      f"Votre accès à « {_label(obj)} » a pris fin",
-                      body=f"{_family_label(obj)} : le partage courait jusqu'au {day}.", url='',
-                      **element)
+        if any(lost):
+            notify_in_app([grant.beneficiary], 'share_expired',
+                          f"Votre accès à « {_label(obj)} » a pris fin",
+                          body=f"{_family_label(obj)} : le partage courait jusqu'au {day}.", url='',
+                          **element)
         if grant.granted_by is not None:
             notify_in_app([grant.granted_by], 'share_expired',
                           f"Le partage de « {_label(obj)} » avec {grant.beneficiary.username} a pris fin",
@@ -1119,13 +1136,17 @@ def _tell_person(recipient, kind, title, body, url, target) -> None:
                   item=target)
 
 
-def _offer_to_person(user, target, recipient, mode, surface, family, through=None) -> dict:
+def _offer_to_person(user, target, recipient, mode, surface, family, through=None, until=None) -> dict:
     """PROPOSE `target` à `recipient` (2026-12-01, décision de Fabien : « une notification avec
     acceptation […] s'aligne avec le reste ») : une ligne `ObjectGrant` `offered`, le miroir d'une
     demande d'accès — la même table, la même page (`requests/<pk>/`), la même route de réponse
     (`access_requests.answer_offer`). Rien n'est vu avant l'accord. Une proposition déjà en attente
     ne se recrée pas ; un partage déjà accordé reste tel quel. Le destinataire est prévenu dans
-    WAMA, avec « Accepter / Refuser » (`notification_panel`), et par e-mail selon son profil."""
+    WAMA, avec « Accepter / Refuser » (`notification_panel`), et par e-mail selon son profil.
+    `until` : l'échéance du partage. `through` : le classeur qui le donne — un droit de plus, à côté de
+    l'autre : ce que la personne a déjà accepté par ailleurs n'attend pas une seconde réponse, et ce
+    qu'elle a REFUSÉ d'un classeur ne lui est pas reproposé à chaque changement de celui-ci."""
+    from django.utils import timezone
     from wama.common.models import ObjectGrant
     from wama.common.services.access_requests import _label, request_page_url
 
@@ -1133,20 +1154,37 @@ def _offer_to_person(user, target, recipient, mode, surface, family, through=Non
               'objects': 1, 'pending': True}
     lines = ObjectGrant.objects.filter(object_type=target._meta.label, object_id=target.pk,
                                        beneficiary=recipient, level=mode['key'])
-    if ObjectGrant.in_force().filter(pk__in=lines.values('pk')).exists():
+    granted = ObjectGrant.in_force().filter(pk__in=lines.values('pk'))
+    if granted.exists():
+        own = granted.filter(through_binder=through)
+        if not own.exists():
+            ObjectGrant.objects.create(object_type=target._meta.label, object_id=target.pk, surface=surface,
+                                       beneficiary=recipient, level=mode['key'], granted_by=user,
+                                       state=ObjectGrant.STATE_GRANTED, offered=True, through_binder=through,
+                                       answered_at=timezone.now(), expires_at=until)
+        elif through is not None or until is not None:
+            own.update(expires_at=until)
         return {**report, 'pending': False}
-    if lines.filter(state=ObjectGrant.STATE_OFFERED).exists():
+    waiting = lines.filter(state=ObjectGrant.STATE_OFFERED)
+    if waiting.exists():
+        if through is None:                    # proposé par un classeur, puis directement : il n'en dépend plus
+            waiting.update(through_binder=None, expires_at=until)
+        else:
+            waiting.filter(through_binder=through).update(expires_at=until)
         return report
+    if through is not None and lines.filter(state=ObjectGrant.STATE_REFUSED, through_binder__isnull=False).exists():
+        return {**report, 'pending': False}
     offer = ObjectGrant.objects.create(object_type=target._meta.label, object_id=target.pk,
                                        surface=surface, beneficiary=recipient, level=mode['key'],
                                        state=ObjectGrant.STATE_OFFERED, offered=True,
-                                       granted_by=user, through_binder=through)
+                                       granted_by=user, through_binder=through, expires_at=until)
     subject = consent_subject(target)
     if subject:                           # le consentement validé se garde, comme au partage direct
         _record_consent(user, target, PERSON_SCOPE, None, None, subject)
     title = f"{user.username} vous propose « {_label(target)} »"
-    body = (f"{family.label} — {mode['icon']} {mode['label']}. Acceptez ou refusez : rien n'entre "
-            f"{_where(target)} avant votre accord.")
+    body = (f"{family.label} — {mode['icon']} {mode['label']}"
+            + (f", jusqu'au {timezone.localtime(until):%d/%m/%Y}" if until else '')
+            + f". Acceptez ou refusez : rien n'entre {_where(target)} avant votre accord.")
     _tell_person(recipient, 'share_offered', title, body, request_page_url(offer), target)
     return report
 
@@ -1155,7 +1193,8 @@ def persons_of(obj) -> list:
     """Les personnes à qui `obj` est partagé EN PERSONNE : `[{grant, user_id, name, mode, since,
     pending}]`, une par personne (son mode le plus large) — ce que montrent la modale et « Mes
     partages ». `pending` : une PROPOSITION qui attend sa réponse (`_offer_to_person`) ; un partage
-    accordé l'emporte sur elle."""
+    accordé l'emporte sur elle. `through` : le classeur qui le donne, quand aucun partage direct ne vaut
+    autant."""
     from django.db.models import Q
     from wama.common.models import ObjectGrant
     rank = {k: i for i, k in enumerate(ObjectGrant.VISIBLE_LEVELS)}
@@ -1166,12 +1205,13 @@ def persons_of(obj) -> list:
               .filter(Q(pk__in=ObjectGrant.in_force().values('pk')) | Q(pk__in=offered))
               .filter(object_type=obj._meta.label, object_id=obj.pk, beneficiary__isnull=False,
                       level__in=ObjectGrant.VISIBLE_LEVELS)
-              .select_related('beneficiary').order_by('created_at')):
+              .select_related('beneficiary', 'through_binder').order_by('created_at')):
         kept = best.get(g.beneficiary_id)
         granted = g.state == ObjectGrant.STATE_GRANTED
         if (kept is None or (granted and kept.state != ObjectGrant.STATE_GRANTED)
                 or (granted == (kept.state == ObjectGrant.STATE_GRANTED)
-                    and rank[g.level] > rank[kept.level])):
+                    and (rank[g.level], g.through_binder_id is None)
+                    > (rank[kept.level], kept.through_binder_id is None))):
             best[g.beneficiary_id] = g
     # Un partage TRANSMIS avec l'élément (2026-12-23, `access_requests.transmitted`) : son nouveau
     # propriétaire ne voit pas qui l'a reçu — ni nom, ni identifiant ; il en demande le retrait par
@@ -1186,6 +1226,7 @@ def persons_of(obj) -> list:
         rows.append({'grant': g.pk, 'user_id': None if hidden else g.beneficiary_id,
                      'name': 'une personne (partage transmis)' if hidden else g.beneficiary.username,
                      'transmitted': hidden,
+                     'through': g.through_binder.name if g.through_binder and not hidden else '',
                      'mode': share_mode(g.level), 'since': g.answered_at or g.created_at,
                      'pending': g.state == offered_state,
                      'unshare_pending': g.beneficiary_id in asked, 'until': g.expires_at})
@@ -1220,9 +1261,12 @@ def is_shared(element) -> bool:
 
 def _carried_cards(target, element_model, nature: str) -> list:
     """Les cards dont un partage emporte les ENTRÉES : l'élément, ou les éléments d'un lot (la mère n'en a
-    pas). Le lot de l'élément n'en fait pas partie : partagé avec lui, il ne montre que lui."""
+    pas). Le lot de l'élément n'en fait pas partie : partagé avec lui, il ne montre que lui. Un élément qui
+    emporte un CONTENU (un classeur) : les cards de ce contenu."""
     if nature != 'lot':
-        return [target]
+        module = content_of(target)
+        return ([target] if module is None
+                else [o for o in module.carried_objects(target) if instance_registry(o) is None])
     from wama.common.utils.batch_common import batch_elements
     return list(batch_elements(target, element_model))
 
@@ -1365,7 +1409,7 @@ def etat(element) -> dict:
     une personne, le texte de consentement que la modale fera valider AVANT d'envoyer (prévenir
     d'abord, plutôt que refuser puis expliquer). `persons` : à qui il est partagé en personne."""
     from wama.common.models import scope_ids
-    subject = consent_subject(element)
+    subject = consent_subject(element) or next(iter(content_subjects(element)), '')
     since = scope_since(element)
     unit_id, project_id = scope_ids(element)
     return {

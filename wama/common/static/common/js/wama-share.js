@@ -143,6 +143,7 @@
                 + echapper(p.mode.label)
                 + (p.pending ? ' · en attente de sa réponse' : (since ? ' · depuis le ' + echapper(since) : ''))
                 + (until ? ' · jusqu\'au ' + echapper(until) : '')
+                + (p.through ? ' · par le classeur « ' + echapper(p.through) + ' »' : '')
                 + '</span>'
                 // Retirer un partage en vigueur se DEMANDE à qui l'a reçu (2026-12-23), partage
                 // TRANSMIS compris — désigné par sa ligne, son nom restant caché. La demande qui

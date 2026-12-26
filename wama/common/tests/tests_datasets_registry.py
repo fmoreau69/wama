@@ -748,8 +748,10 @@ class AccountDatasetsTest(TestCase):
         self.assertEqual('public', Manifest.objects.get(key='system-trip').visibility)
 
     def test_sharing_writes_the_codes_of_the_manifest_and_opens_it_to_that_scope(self):
-        """Lock 0: a manifest carries its scope as CODES; the common gesture wrote ids."""
+        """Lock 0: a manifest carries its scope as CODES; the common gesture wrote ids. Another level takes the
+        share from the first one, which agrees before (2026-12-26)."""
         from wama.common.services import user_datasets
+        from wama.common.services.share_removal import _withdraw_scope
         from wama.common.services.sharing import scope_label, scope_value
         row = self.save()
         user_datasets.share(self.author, row.pk, f'unit:{self.unit.pk}')
@@ -759,6 +761,9 @@ class AccountDatasetsTest(TestCase):
         self.assertEqual((f'unit:{self.unit.pk}', 'Data lab'), (scope_value(row), scope_label(row)))
         self.assertIn('account-trip', self.keys(self.colleague))
         self.assertNotIn('account-trip', self.keys(self.member))
+        with self.assertRaisesRegex(user_datasets.DatasetRefused, "consent d'abord"):
+            user_datasets.share(self.author, row.pk, f'project:{self.project.pk}')
+        _withdraw_scope([row], self.author)
         user_datasets.share(self.author, row.pk, f'project:{self.project.pk}')
         row.refresh_from_db()
         self.assertEqual(('', 'DS_PRJ'), (row.scope_org_unit, row.scope_project))

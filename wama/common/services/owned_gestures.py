@@ -63,10 +63,20 @@ class OwnedGestures:
     def share(self, user, pk, scope: str, *, row=None):
         """La portée (`sharing.scope_choices` : `private`, `public`, `unit:<id>`, `project:<id>`),
         par le service commun — qui revérifie que `user` en est l'auteur et que le registre l'offre.
-        `row` : la ligne déjà tirée par la famille (un agencement partage ce que sa page montre)."""
-        from wama.common.services.sharing import RefusDePartage, share_scope
+        `row` : la ligne déjà tirée par la famille (un agencement partage ce que sa page montre).
+        RESSERRER une portée reprend un partage : le niveau qui l'a reçu y consent d'abord, comme par la
+        fenêtre commune (`views.api_partage`, 2026-12-26) — revenir au privé le lui demande (`message` dit ce
+        qui s'est fait), passer à un autre niveau se refuse."""
+        from wama.common.services.share_removal import ASK_LEVEL_FIRST, drops_level, request_unshare
+        from wama.common.services.sharing import RefusDePartage, scope_parts, share_scope
         row = row if row is not None else self.row(user, pk)
         try:
+            visibility, target = scope_parts(scope)
+            if drops_level(row, visibility, target if visibility == 'unit' else None,
+                           target if visibility == 'project' else None):
+                if visibility != 'private':
+                    raise RefusDePartage(ASK_LEVEL_FIRST)
+                return request_unshare(user, row, type(row), persons=[], level=True)
             return share_scope(user, row, scope)
         except RefusDePartage as exc:
             raise self.refused(str(exc), status=403)

@@ -8379,7 +8379,8 @@ def manage_registry_entry(user, registry: str, entry: str, action: str, scope: s
         pk:       when several entries carry that name (the error lists them).
 
     Returns:
-        {"done": true, "action", "entry": {...}, "page"} or {"error"}
+        {"done": true, "action", "entry": {...}, "page", "message"?} or {"error"} — `message`: taking a
+        share back from a level asks that level first; it says what was done and what waits.
     """
     if refusal := _signed_in_refusal(user, 'Action'):
         return refusal
@@ -8405,9 +8406,9 @@ def manage_registry_entry(user, registry: str, entry: str, action: str, scope: s
                 'request_page': request_page_url(grant), 'page': page}
     try:
         if action == 'share':
-            gestures.share(user, row.pk, str(scope or ''))
+            done = gestures.share(user, row.pk, str(scope or ''))
         else:
-            getattr(gestures, action)(user, row.pk)
+            done = getattr(gestures, action)(user, row.pk)
     except Exception as exc:
         if not hasattr(exc, 'status'):
             raise
@@ -8422,8 +8423,9 @@ def manage_registry_entry(user, registry: str, entry: str, action: str, scope: s
         return {'done': True, 'action': action, 'entry': {'key': entry, 'removed': True}, 'page': page}
     from wama.common.services.revisions import json_safe
     row = type(row)._default_manager.get(pk=row.pk)
+    message = done.get('message') if isinstance(done, dict) else None
     return json_safe({'done': True, 'action': action, 'entry': gestures.as_dict(row, user),
-                      'page': page})
+                      'page': page, **({'message': message} if message else {})})
 
 
 @tool_effect(READ)

@@ -467,6 +467,123 @@ class BinderSharingTest(TestCase):
         binders.delete(self.me, top.pk)
         self.assertEqual([True], self._sees(self.other, used))
 
+    def _scope(self, *rows):
+        for row in rows:
+            row.refresh_from_db()
+        return [row.visibility for row in rows]
+
+    def test_a_scope_given_directly_after_the_binder_no_longer_depends_on_it(self):
+        from wama.common.services.share_removal import _withdraw_scope
+        from wama.common.services.sharing import partager
+        card, inside = self._card(), self._card()
+        top = self._box(card, name='top')
+        low = self._box(inside, name='low', parent=top.pk)
+        self._share_project(top)
+        for row in (card, low):
+            row.refresh_from_db()
+            partager(self.me, row, 'project', project_id=self.project.pk)
+        _withdraw_scope([Binder.objects.get(pk=top.pk)], self.me)
+        self.assertEqual(['project'] * 3, self._scope(card, low, inside))
+
+    def test_a_sub_binder_shared_more_widely_opens_with_its_content(self):
+        """One scope per element : the wider binder gives it, the narrower takes it back over afterwards."""
+        from wama.common.services.share_removal import _withdraw_scope
+        from wama.common.services.sharing import partager
+        direct, card = self._card(visibility='unit'), self._card()
+        top = self._box(name='top')
+        low = self._box(card, direct, name='low', parent=top.pk)
+        self._share_project(top)
+        low.refresh_from_db()
+        self.assertIn('1 gardent', partager(self.me, low, 'public')['note'])
+        self.assertEqual(['public', 'unit'], self._scope(card, direct))
+        self.assertNotIn('gardent', self._share_project(self._box(card, name='narrow'))['note'])
+        second = self._box(card, name='second')
+        self._share_project(second)
+        _withdraw_scope([Binder.objects.get(pk=low.pk)], self.me)
+        self.assertEqual(['project', 'project'], self._scope(card, second))
+        # The binder that held it first gets it back, the wider one gone.
+        held = self._card()
+        first, wide = self._box(held, name='first'), self._box(held, name='wide')
+        self._share_project(first)
+        partager(self.me, wide, 'public')
+        self.assertEqual(['public'], self._scope(held))
+        _withdraw_scope([Binder.objects.get(pk=wide.pk)], self.me)
+        self.assertEqual(['project'], self._scope(held))
+
+    def test_what_was_withdrawn_by_hand_stays_out_until_filed_again(self):
+        """A date or a mode that changes does not give it back ; filing it again, or a new share, does."""
+        from datetime import timedelta
+        from django.utils import timezone
+        from wama.common.services.share_removal import _withdraw_scope, request_unshare
+        kept, gone, inside = self._card(), self._card(), self._card()
+        box = self._box(kept, gone)
+        low = self._box(inside, name='low', parent=box.pk)
+        self._share(box)
+        request_unshare(self.me, gone, self.model, persons=[self.other])
+        self._unshare(low, self.other)
+        expected = [True, False, False, False]
+        self.assertEqual(expected, self._sees(self.other, kept, gone, low, inside))
+        for change in ({'until': timezone.now() + timedelta(days=2)}, {'level': 'collaborate'}):
+            with self.subTest(change=list(change)):
+                self.assertIn('3 n', self._share(box, **change)['note'])
+                self.assertEqual(expected, self._sees(self.other, kept, gone, low, inside))
+        binders.unfile(self.me, box.pk, [(self.surface, 'element', gone.pk)])
+        binders.file(self.me, box.pk, [(self.surface, 'element', gone.pk)])
+        self.assertEqual([True, False], self._sees(self.other, gone, inside))
+        self._unshare(box, self.other)
+        self._share(box)
+        self.assertEqual([True] * 4, self._sees(self.other, kept, gone, low, inside))
+        # The same rule for the scope : a new end is a new share.
+        self._share_project(box)
+        gone.refresh_from_db()
+        _withdraw_scope([gone], self.me)
+        self._share_project(box)
+        self.assertEqual(['project', 'private'], self._scope(kept, gone))
+
+    def test_an_element_that_leaves_is_said_to_who_loses_it_only(self):
+        from wama.common.models import Notification
+        from wama.common.services.sharing import share_with_person
+        lost, direct = self._card(), self._card()
+        box = self._box(lost, direct)
+        self._share(box)
+        share_with_person(self.me, direct, self.model, self.other, surface=self.surface)
+        said = Notification.objects.filter(recipient=self.other, kind='access_revoked')
+        binders.unfile(self.me, box.pk, [(self.surface, 'element', c.pk) for c in (lost, direct)])
+        self.assertEqual([False, True], self._sees(self.other, lost, direct))
+        self.assertEqual(1, said.count())
+        self.assertIn(box.name, said.get().body)
+
+    def test_what_the_owner_no_longer_sees_in_the_queue_is_still_filed(self):
+        """A card whose ownership is being offered leaves its owner's queue, not the binder : another card taken
+        out must not take its share away."""
+        from wama.common.models import ObjectGrant
+        ceding, other = self._card(), self._card()
+        box = self._box(ceding, other)
+        self._share(box)
+        ObjectGrant.objects.create(object_type=ceding._meta.label, object_id=ceding.pk, surface=self.surface,
+                                   beneficiary=self.other, level='own', state='offered', offered=True,
+                                   granted_by=self.me)
+        binders.unfile(self.me, box.pk, [(self.surface, 'element', other.pk)])
+        self.assertEqual([True, False], self._sees(self.other, ceding, other))
+
+    def test_the_registry_gesture_asks_the_level_before_narrowing(self):
+        """The address of the registries and the assistant's tool, like the common window."""
+        from wama import tool_api
+        card = self._card()
+        box = self._box(card)
+        self._share_project(box)
+        self._use(self.other, card)
+
+        def narrow(scope):
+            return tool_api.manage_registry_entry(self.me, 'binders', box.name, 'share', scope=scope, pk=box.pk)
+        self.assertIn('consent', narrow('unit:1').get('error', ''))
+        self.assertIn('Demande de retrait', narrow('private').get('message', ''))
+        self.client.force_login(self.me)
+        answer = self.client.post(reverse('common:registry_gestures', args=['binders']), json.dumps(
+            {'action': 'share', 'pk': box.pk, 'scope': 'private'}), content_type='application/json')
+        self.assertIn('attend', answer.json()['message'])
+        self.assertEqual(['project', 'project'], self._scope(box, card))
+
     def test_a_share_taken_from_a_sub_binder_leaves_the_rest_of_its_parent(self):
         kept, gone = self._card(), self._card()
         top = self._box(kept, name='top')
@@ -539,13 +656,72 @@ class BinderSharingTest(TestCase):
         from datetime import timedelta
         from django.utils import timezone
         from wama.common.models import Notification
-        from wama.common.services.sharing import expire_shares
+        from wama.common.services.sharing import expire_shares, share_with_person
         cards = [self._card(), self._card()]
         box = self._box(*cards)
         self._share(box, until=timezone.now() + timedelta(days=2))
         expire_shares(timezone.now() + timedelta(days=3))
         self.assertEqual([False] * 3, self._sees(self.other, box, *cards))
-        self.assertEqual([1], [Notification.objects.filter(recipient=self.other, kind='share_expired').count()])
+        said = Notification.objects.filter(recipient=self.other, kind='share_expired')
+        self.assertEqual(1, said.count())
+        # Shared again : its whole content comes back. A right that remains is not announced as lost.
+        self._share(box, until=timezone.now() + timedelta(days=2))
+        self.assertEqual([True] * 3, self._sees(self.other, box, *cards))
+        self._share(self._box(cards[0], name='lasting'))
+        share_with_person(self.me, cards[1], self.model, self.other, surface=self.surface,
+                          until=timezone.now() + timedelta(days=2))
+        share_with_person(self.me, cards[0], self.model, self.other, surface=self.surface,
+                          until=timezone.now() + timedelta(days=2))
+        said.delete()
+        expire_shares(timezone.now() + timedelta(days=3))
+        self.assertEqual([True, False], self._sees(self.other, *cards))
+        self.assertEqual({str(box.pk), str(cards[1].pk)}, set(said.values_list('object_id', flat=True)))
+
+    def test_a_family_that_waits_for_an_answer_keeps_one_offer_and_every_path(self):
+        """A RAG document : the end date is carried ; a refusal is not asked again ; what is accepted once is
+        held by each path that gives it."""
+        from datetime import timedelta
+        from django.apps import apps
+        from django.utils import timezone
+        from wama.common.models import ObjectGrant
+        from wama.common.services.access_requests import answer_offer
+        from wama.common.services.sharing import instance_registries, share_with_person
+        from wama.common.tests.tests_registry_provenance import _authored_row
+        for key, registry in instance_registries().items():
+            if not registry.share_needs_acceptance:
+                continue
+            with self.subTest(registry=key):
+                model, until = apps.get_model(registry.owner_model), timezone.now() + timedelta(days=2)
+                row = _authored_row(model, registry, self.me)
+                lines = ObjectGrant.objects.filter(object_type=row._meta.label, object_id=row.pk)
+                first, second = self._box(name=f'first {key}'), self._box(name=f'second {key}')
+                binders.file(self.me, first.pk, [(key, 'element', row.pk)])
+                self._share(first, until=until)
+                self.assertEqual(until, lines.get().expires_at)
+                answer_offer(self.other, lines.get(), False)
+                self._share(first, until=until + timedelta(days=1))
+                self.assertEqual(['refused'], list(lines.values_list('state', flat=True)))
+                share_with_person(self.me, row, model, self.other, surface=key, until=until)
+                direct = lines.get(state='offered')
+                self.assertEqual((None, until), (direct.through_binder_id, direct.expires_at))
+                answer_offer(self.other, direct, True)
+                binders.file(self.me, second.pk, [(key, 'element', row.pk)])
+                self._share(second)
+                self.assertEqual({None, second.pk}, set(
+                    ObjectGrant.in_force().filter(pk__in=lines).values_list('through_binder_id', flat=True)))
+
+    def test_the_window_says_what_the_content_shows_and_where_a_right_comes_from(self):
+        from unittest import mock
+        from wama.common.services.sharing import connected_inputs, etat, persons_of
+        card = self._card()
+        box = self._box(card)
+        with mock.patch.object(self.model, 'share_consent_subject', lambda _s: "la voix d'une personne", create=True):
+            self.assertIn('voix', etat(box)['consent']['statement'])
+        with mock.patch('wama.common.services.light_inputs.held_in_folder', side_effect=list):
+            self.assertEqual([card], connected_inputs(box, Binder, 'element'))
+        self._share(box)
+        self.assertEqual([box.name], [p['through'] for p in persons_of(card)])
+        self.assertEqual([''], [p['through'] for p in persons_of(box)])
 
     def test_the_window_and_the_assistant_share_a_binder_like_anything_else(self):
         from wama import tool_api

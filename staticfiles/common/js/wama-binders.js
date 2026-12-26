@@ -76,6 +76,15 @@
     /** Le chemin d'un classeur, et QUI le voit s'il est partagé — dit avant d'y classer. */
     function pathOf(binder) { return binder.path + (binder.shared ? ' — visible par ' + binder.shared : ''); }
 
+    /** Glisser dans un classeur PARTAGÉ donne à voir : on le dit, et on attend l'accord. Le menu, lui, l'écrit
+     *  sur chaque classeur avant le clic (`pathOf`). */
+    function agreeToBeSeen(binder, what) {
+        if (!binder.shared) return Promise.resolve(true);
+        return WamaApp.ask({ text: 'Classer ' + what + ' dans « ' + binder.name + ' » ? Visible alors par '
+                                 + binder.shared + '.', okLabel: 'Classer', danger: false })
+            .then(function (answer) { return answer.ok; });
+    }
+
     /** « Partager… » : la fenêtre de tout WAMA ; rend la promesse de sa FERMETURE, l'arbre relu. */
     function share(binder) {
         return WamaShare.ouvrir('binders', binder.pk, binder.name, 'element').then(function (modal) {
@@ -405,8 +414,15 @@
             ev.preventDefault();
             ev.stopPropagation();
             if (moved === binder.pk) return;
-            if (moved) { act({ action: 'move', pk: moved, parent: binder.pk }); return; }
-            act({ action: 'file', pk: binder.pk, elements: coords }).then(function (done) {
+            var held = state.binders.filter(function (b) { return b.pk === moved; })[0];
+            if (held && held.parent === binder.pk) return;                  // il y est déjà
+            agreeToBeSeen(binder, held ? '« ' + held.name + ' »' : coords.length + ' élément'
+                                                                 + (coords.length > 1 ? 's' : '')).then(function (agreed) {
+                if (!agreed) return null;
+                return act(moved ? { action: 'move', pk: moved, parent: binder.pk }
+                                 : { action: 'file', pk: binder.pk, elements: coords });
+            }).then(function (done) {
+                if (moved) return;
                 if (done) say(done.added ? done.added + ' classé' + (done.added > 1 ? 's' : '') + ' dans « '
                                            + binder.name + ' »' + (done.shared ? ', visible par ' + done.shared : '')
                                            + '.' : 'Déjà dans « ' + binder.name + ' ».', 'success');

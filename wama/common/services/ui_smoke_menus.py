@@ -2595,8 +2595,9 @@ def _binder_sharing_verdicts(p, page, box, recipient, recipient_token) -> list:
     page.wait_for_selector('[data-binder-shared]', timeout=20000)         # la page se relit à la fermeture
     said = page.locator('[data-binder-shared]').inner_text()
     verdicts.append(('1 personne' in said, f'le classeur partagé dit qui le voit ({said.strip()[:60]!r})'))
-    verdicts.append((page.locator(f'[data-wama-binders] .wama-binder-name:has-text("{box.name}") '
-                                  '.wama-binder-shared').count() == 1, "l'arbre le marque partagé"))
+    # L'arbre se lit après la page, par sa propre requête : on l'attend.
+    marked = page.locator(f'[data-wama-binders] .wama-binder-name:has-text("{box.name}") .wama-binder-shared')
+    verdicts.append((_until(lambda: marked.count() == 1, page), "l'arbre le marque partagé"))
 
     def read_by_recipient():
         nav, theirs, errors = _ouvrir(p, recipient_token)
@@ -2709,6 +2710,16 @@ def check_binders():
                 page.wait_for_selector(f"{card(second.pk)} {chip(name_b)}", timeout=10000)
                 verdicts.append((True, "glissée sur un classeur de l'arbre, la card y entre"))
                 verdicts += _binder_sharing_verdicts(p, page, boxes[1], recipient, recipient_token)
+                # Glisser dans un classeur PARTAGÉ dit AVANT qui le verra (Fabien ; relecture du 2026-12-26).
+                page.goto(BASE_URL + PAGE, wait_until='load', timeout=60000)
+                page.wait_for_selector(row(name_b), timeout=15000)
+                page.evaluate("() => { window.__wamaConfirmSeen = []; }")
+                page.locator(card(second.pk)).first.scroll_into_view_if_needed()
+                page.drag_and_drop(card(second.pk), row(name_b), source_position={'x': 30, 'y': 12})
+                page.wait_for_selector(f"{card(second.pk)} {chip(name_b)}", timeout=15000)
+                asked = page.evaluate("() => ((window.__wamaConfirmSeen || [])[0] || {}).text || ''")
+                verdicts.append((name_b in asked and '1 personne' in asked,
+                                 f'glisser dans un classeur partagé demande en disant qui voit ({asked[:90]!r})'))
                 page.goto(f'{BASE_URL}/common/binders/{boxes[0].pk}/', wait_until='load', timeout=60000)
                 page.locator('[data-binder-act="kind"]').click()
                 page.locator(item('Projet')).first.click()
@@ -2731,6 +2742,7 @@ def check_binders():
         ObjectGrant.objects.filter(Q(through_binder__in=pks)
                                    | Q(object_type=Binder._meta.label, object_id__in=pks)).delete()
         Notification.objects.filter(app='common', object_type='Binder', object_id__in=[str(pk) for pk in pks]).delete()
+        Notification.objects.filter(recipient=recipient, kind='access_revoked', body__contains=name_b).delete()
         Binder.objects.filter(pk__in=pks).delete()
         born = Project.objects.filter(owner=user, name=name_a)
         Manifest.objects.filter(manifest_kind='project', key__in=list(born.values_list('code', flat=True))).delete()

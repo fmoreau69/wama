@@ -57,7 +57,7 @@
       {
         "choices": null,
         "default": 0.25,
-        "description": "Distance minimale entre deux impulsions (0,25 s : 240 par minute).",
+        "description": "Distance minimale entre deux impulsions (0,25 s : 240 par minute). Un signal échantillonné plus lentement compare chaque mesure à ses deux voisines.",
         "key": "min_interval_s",
         "label": "Intervalle minimal",
         "max": null,
@@ -68,7 +68,7 @@
       {
         "choices": null,
         "default": 0.0,
-        "description": "Proéminence minimale d'un pic, dans l'unité du signal ; 0 : déduite des pics eux-mêmes (réglage suivant).",
+        "description": "Proéminence minimale d'un pic, dans l'unité du signal ; 0 : déduite des pics eux-mêmes (réglage suivant). À DONNER pour des impulsions rares (plus de 10 s entre deux) : la déduction y prendrait le bruit pour des impulsions.",
         "key": "prominence",
         "label": "Proéminence",
         "max": null,

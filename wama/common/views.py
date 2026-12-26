@@ -3313,9 +3313,9 @@ def family_gestures(request, registry, own=None, data=None):
             return JsonResponse({'success': True,
                                  'pk': prepare(request.user, str(data.get('key') or '')).pk})
         if action == 'share':
-            gestures.share(request.user, pk, str(data.get('scope') or 'private'))
+            done = gestures.share(request.user, pk, str(data.get('scope') or 'private'))
         else:
-            getattr(gestures, action)(request.user, pk)
+            done = getattr(gestures, action)(request.user, pk)
     except Exception as exc:
         if not hasattr(exc, 'status'):           # le refus d'une famille porte son code HTTP
             raise
@@ -3326,7 +3326,9 @@ def family_gestures(request, registry, own=None, data=None):
     if action == 'delete':
         return JsonResponse({'success': True})
     row = registries.family_rows(reg).filter(pk=pk).first()
-    return JsonResponse({'success': True,
+    # Un retrait qui ATTEND l'accord du niveau (`OwnedGestures.share`) le dit : la ligne n'a pas bougé.
+    message = done.get('message') if isinstance(done, dict) else None
+    return JsonResponse({'success': True, **({'message': message} if message else {}),
                          **({'entry': gestures.as_dict(row, request.user)} if row is not None else {})})
 
 

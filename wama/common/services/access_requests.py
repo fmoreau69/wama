@@ -329,6 +329,8 @@ def answer_offer(user, grant: ObjectGrant, accept: bool, reason: str = '') -> di
         obj = target(grant)
         if obj is None or owner_id_of(obj) != grant.granted_by_id:
             raise AccessRequestRefused("l'élément proposé n'est plus à partager")
+        if accept and grant.expires_at is not None and grant.expires_at <= timezone.now():
+            raise AccessRequestRefused("l'échéance de ce partage est passée")
         close_request(grant, grant.granted_by,
                       ObjectGrant.STATE_GRANTED if accept else ObjectGrant.STATE_REFUSED)
     if grant.granted_by_id:

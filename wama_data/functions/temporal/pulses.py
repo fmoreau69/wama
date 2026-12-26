@@ -119,7 +119,8 @@ register(FunctionSpec(
         ParamSpec('column', 'str', 'value', description="Colonne du signal où chercher les pics.",
                   label='Colonne du signal'),
         ParamSpec('min_interval_s', 'float', 0.25, min=0.0, unit='s',
-                  description="Distance minimale entre deux impulsions (0,25 s : 240 par minute).",
+                  description="Distance minimale entre deux impulsions (0,25 s : 240 par minute). Un signal "
+                              "échantillonné plus lentement compare chaque mesure à ses deux voisines.",
                   label='Intervalle minimal'),
         ParamSpec('prominence', 'float', 0.0, min=0.0,
                   description="Proéminence minimale d'un pic, dans l'unité du signal ; 0 : déduite "
