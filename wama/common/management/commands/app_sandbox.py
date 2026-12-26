@@ -44,6 +44,8 @@ from django.core.management.base import BaseCommand, CommandError
 from wama.common.sandbox import (
     LABEL_RE, REGISTRY_PATH, exposed_names, is_test_module, load_registry, save_registry,
 )
+# Le bilan d'une suite : une seule lecture, celle que la preuve d'une proposition prend aussi.
+from wama.common.services.dev_write_rules import parse_test_run
 
 WAMA_DIR = Path(__file__).resolve().parents[3]          # …/wama
 BASE_DIR = WAMA_DIR.parent
@@ -282,19 +284,6 @@ def _copy_package(src: str, dst: str, only: str = '') -> list:
 
 #: Les fichiers qu'une jumelle doit avoir GÉNÉRÉS pour être convergée (`converge`).
 CONVERGENCE_TARGETS = ('params', 'apps', 'urls', 'views', 'templates', 'tasks', 'models')
-
-
-def parse_test_run(output: str) -> dict:
-    """{ran, failures, errors, skipped} lus dans la sortie de `manage.py test`. `ran` vaut None
-    quand rien n'a tourné : le code de sortie de `manage.py test` ne le dit pas (il sort à 0
-    sans rien lancer), seule la ligne « Ran N tests » le dit."""
-    m = re.search(r'^Ran (\d+) tests? in ', output or '', re.M)
-    out = {'ran': int(m.group(1)) if m else None, 'failures': 0, 'errors': 0, 'skipped': 0}
-    status = re.search(r'^(?:OK|FAILED)(?: \((.*?)\))?\s*$', output or '', re.M)
-    if status and status.group(1):
-        for key, n in re.findall(r'(failures|errors|skipped)=(\d+)', status.group(1)):
-            out[key] = int(n)
-    return out
 
 
 def _package_trees(label: str) -> dict:

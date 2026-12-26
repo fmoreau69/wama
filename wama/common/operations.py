@@ -67,9 +67,10 @@ OPERATIONS = {
     },
     'tests': {
         'label': 'Tests ciblés', 'icon': 'fa-vial',
-        'description': "Un module ou une classe de tests, par le lanceur de WAMA — jamais la suite entière.",
+        'description': "Un ou plusieurs modules, classes ou méthodes de tests, séparés par une espace, par le "
+                       "lanceur de WAMA — jamais la suite entière.",
         'argv': ['test', '{argument}', '--keepdb'],
-        'argument': {'label': 'Module ou classe de tests',
+        'argument': {'label': 'Tests à lancer',
                      'pattern': r'^(wama|wama_lab|wama_data)(\.\w+)+$',
                      # Plusieurs, séparés par une espace : UNE suite, une seule prise de la base de test.
                      'many': True,
@@ -105,9 +106,16 @@ def job_row(job: dict, prefix: str) -> dict:
 
 def operations() -> list:
     """Les opérations, dans l'ordre déclaré : `[{'key', 'label', 'icon', 'description', 'argument'}]`
-    — ce que la page affiche et ce que l'assistant lit (`argument` : None quand il n'y en a pas)."""
+    — ce que la page affiche et ce que l'assistant lit (`argument` : None quand il n'y en a pas). Le
+    `pattern` rendu est celui de la SAISIE entière : le champ de la page refusait plusieurs labels que
+    `command` accepte (neuvième relecture à neuf, 2026-12-26)."""
+    def typed(argument):
+        if not argument or not argument.get('many'):
+            return argument
+        one = argument['pattern'].removeprefix('^').removesuffix('$')
+        return {**argument, 'pattern': rf'^\s*{one}(\s+{one})*\s*$'}
     return [{'key': key, 'label': spec['label'], 'icon': spec['icon'],
-             'description': spec['description'], 'argument': spec.get('argument')}
+             'description': spec['description'], 'argument': typed(spec.get('argument'))}
             for key, spec in OPERATIONS.items()]
 
 

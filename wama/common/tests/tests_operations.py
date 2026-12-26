@@ -50,6 +50,13 @@ class OperationsAreFixedCommandsTest(SimpleTestCase):
         # Several labels are ONE suite: two at once would share the test database.
         self.assertEqual(['test', 'wama.a.tests', 'wama.b.tests.C', '--keepdb'],
                          operations.command('tests', 'wama.a.tests  wama.b.tests.C'))
+        # The FIELD of the page takes what the command takes : its pattern was the one of a single label.
+        import re
+        typed = next(o for o in operations.operations() if o['key'] == 'tests')['argument']['pattern']
+        for said, taken in (('wama.a.tests', True), (' wama.a.tests  wama.b.tests.C ', True), ('wama', False),
+                            ('wama.a.tests --failfast', False), ('', False)):
+            with self.subTest(said=said):
+                self.assertEqual(taken, bool(re.fullmatch(typed, said)))
         for key, argument in (('no_such', ''), ('doc_facts', '--force'), ('tests', ''),
                               ('tests', 'wama'), ('tests', 'os.system'), ('tests', '--help'),
                               ('tests', 'wama.common; rm -rf x'),

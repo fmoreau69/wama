@@ -76,6 +76,7 @@ class FinishedJobIsAnnouncedOnceTest(TestCase):
                'Traceback (most recent call last):\n'
                '  File "/mnt/d/repo/wama/demo/tests.py", line 5, in test_a\n    run()\nKeyError: \'first\'\n\n'
                'During handling of the above exception, another exception occurred:\n\n'
+               'Traceback (most recent call last):\n'
                '  File "/mnt/d/repo/wama/demo/tasks.py", line 61, in run\n    ctx.place()\n'
                '  File "/mnt/d/repo/venv_linux/lib/django/x.py", line 9, in y\n    raise\n'
                "demo.errors.IntegrityError: null value\nDETAIL:  a row\n\n")
@@ -84,12 +85,16 @@ class FinishedJobIsAnnouncedOnceTest(TestCase):
         said = 'wama.demo.tests.ATest.test_{} — wama/demo/tasks.py:61 : demo.errors.IntegrityError: null value'
         self.assertEqual([said.format('a'), said.format('b')], dev_tools.failed_tests(log))
         self.assertEqual(dev_tools.MAX_RED_TESTS + 1, len(dev_tools.failed_tests(red * 20)))
+        # Ninth fresh review : the error that CLOSES a chained traceback, whatever its name ends with.
+        chained = red.replace('demo.errors.IntegrityError: null value\nDETAIL:  a row', "x.NoReverseMatch: 'nope'")
+        self.assertIn("tasks.py:61 : x.NoReverseMatch: 'nope'", dev_tools.failed_tests(chained)[0])
         # From the WHOLE log, whatever follows it ; for the operation `tests` alone, and only when it is red.
         for order, (tool, rc, told) in enumerate((('operation:tests', '1', True), ('operation:tests', '0', False),
                                                   ('operation:doc_facts', '1', False))):
             with self.subTest(tool=tool, rc=rc):
                 job_id = f'20261226-11000{order}-ffffff'
-                _job(self.tmp, job_id, 'dev_follow', rc=rc, log=log + 'noise\n' * 3000, tool=tool)
+                played = log if rc == '1' else 'Ran 4 tests in 0.1s\n\nOK\n'
+                _job(self.tmp, job_id, 'dev_follow', rc=rc, log=played + 'noise\n' * 3000, tool=tool)
                 self.assertEqual(told, bool(dev_tools.job_state(job_id).get('failures')))
                 self.assertEqual(1, dev_tools.notify_finished_jobs())
                 self.assertEqual(told, said.format('a') in self._notes().get(object_id=job_id).body)
@@ -97,18 +102,40 @@ class FinishedJobIsAnnouncedOnceTest(TestCase):
     def test_the_tests_of_an_applied_change_name_it_and_the_way_back_even_interrupted(self):
         """2026-12-26 (eighth fresh review) : the end of the tests launched after an application named neither
         the proposal nor `dev_undo_task` ; and a job without a return code never announced its end."""
-        for order, (rc, kind, said) in enumerate((('1', 'job_failed', 'ROUGES'), ('0', 'job_done', 'VERTS'),
-                                                  (None, 'job_failed', 'INTERROMPUS'))):
-            with self.subTest(rc=rc):
+        folder = Path(tempfile.mkdtemp(prefix='test_dev_outputs_'))
+        self.enterContext(mock.patch('wama.common.services.backend_proposals.outputs_dir', return_value=folder))
+        red, green = 'Ran 2 tests in 0.1s\n\nFAILED (failures=1)\n', 'Ran 2 tests in 0.1s\n\nOK (skipped=1)\n'
+        # Ninth fresh review : a run that played NOTHING is neither green (exit code 0) nor red (base taken).
+        for order, (rc, kind, said, log) in enumerate((
+                ('1', 'job_failed', 'ROUGES', red), ('0', 'job_done', 'VERTS', green), (None, 'job_failed', 'INTERROMPUS', ''),
+                ('0', 'job_done', 'AUCUN test', 'Ran 0 tests in 0.0s\n\nOK\n'),
+                ('0', 'job_done', 'AUCUN test', green.replace('Ran 2 tests', 'Ran 1 test')),
+                ('1', 'job_failed', 'AUCUN test', 'OperationalError: database is being accessed\n'))):
+            with self.subTest(rc=rc, log=log):
                 job_id = f'20261226-10000{order}-ffffff'
-                _job(self.tmp, job_id, 'dev_follow', rc=rc, log='FAILED (failures=1)\n', tool='operation:tests',
+                _job(self.tmp, job_id, 'dev_follow', rc=rc, log=log, tool='operation:tests',
                      proves='task_fix.json')
                 self.assertEqual(1, dev_tools.notify_finished_jobs())
                 note = self._notes().get(object_id=job_id)
                 self.assertEqual(kind, note.kind)
                 self.assertIn(said, note.body)
                 self.assertIn('task_fix.json', note.body)
-                self.assertEqual(rc != '0', 'dev_undo_task' in note.body)
+                self.assertEqual(said != 'VERTS', 'dev_undo_task' in note.body)
+        # Undone while its tests ran : their verdict is about code that is no longer there.
+        (folder / 'task_fix.json').write_text(json.dumps({'status': 'UNDONE'}), encoding='utf-8')
+        _job(self.tmp, '20261226-110009-ffffff', 'dev_follow', rc='1', log=red, tool='operation:tests', proves='task_fix.json')
+        dev_tools.notify_finished_jobs()
+        body = self._notes().get(object_id='20261226-110009-ffffff').body
+        self.assertIn('ANNULÉE', body)
+        self.assertNotIn('ROUGES', body)
+
+    def test_a_long_announcement_says_where_it_was_cut(self):
+        name = 'wama.demo.tests.ATest.test_{}'
+        red = ''.join('=' * 70 + f'\nERROR: test_{n} ({name.format(n)})\n' + '-' * 70 + '\nTraceback (most recent call last):\n'
+                      + f'ValueError: {"x" * 290}\n\n' for n in range(8)) + 'Ran 8 tests in 1s\n\nFAILED (errors=8)\n'
+        _job(self.tmp, '20261226-110008-ffffff', 'dev_follow', rc='1', log=red, tool='operation:tests')
+        dev_tools.notify_finished_jobs()
+        self.assertIn('tronqué', self._notes().get(object_id='20261226-110008-ffffff').body)
 
     def test_a_number_given_to_another_process_is_not_the_job(self):
         """After a stop of the machine, a job without its return code read « running » as soon as any
@@ -127,6 +154,11 @@ class FinishedJobIsAnnouncedOnceTest(TestCase):
                                    cwd=self.tmp, start_new_session=True)
         self.addCleanup(running.wait)
         self.addCleanup(os.killpg, running.pid, 9)
+        # A process just started has an empty command line for an instant (red under load, 2026-12-26).
+        for _ in range(100):
+            if Path(f'/proc/{running.pid}/cmdline').read_bytes():
+                break
+            time.sleep(0.02)
         self.assertEqual('running', status(running.pid))
 
     def test_an_unreadable_card_does_not_stop_the_round_of_the_routes(self):

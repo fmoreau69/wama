@@ -51,6 +51,7 @@ traverse les dossiers) : ici `*` s'arrête au `/` ; et ce module ne dépend d'au
 from __future__ import annotations
 
 import ast
+import collections
 import difflib
 import functools
 import hashlib
@@ -60,14 +61,16 @@ from pathlib import Path
 
 #: Jamais écrit par une proposition : la route le produit.
 GENERATED = ('**/migrations/**', 'staticfiles/**', 'wama-dev-ai/outputs/**', '.git/**', 'venv_*/**',
-             'media/**', 'AI-models/**', 'wama/sandbox_apps.json')
+             'media/**', 'AI-models/**', 'wama/sandbox_apps.json',
+             'logs/**')          # les fiches de tâche y PROUVENT un test rouge (`red_labels`)
 
 #: Écrit par un RÔLE de la route — `{motif: ce qui l'écrit}`.
 ROUTE = {
     'manifests/**': ("un rôle de la route l'écrit (`model`, `librarian`, `app`) et « Valider » le pose ; "
                      "un manifeste en place se régénère de son registre (`manifest_export`)"),
     'wama/common/backends/**': "le rôle `backend` l'écrit et « Valider » le pose",
-    'requirements*.txt': "une librairie s'installe par sa route (rôle `librarian`, puis `install_library`)",
+    **dict.fromkeys(('**/requirements*.txt', '**/requirements/**'),
+                    "une librairie s'installe par sa route (rôle `librarian`, puis `install_library`)"),
 }
 
 #: Le dev PROFOND de WAMA — refusé au palier 1 (une session de développement). Ce qui était relu par
@@ -108,7 +111,10 @@ DEEP = (
     'wama/common/tests/tests_install_route.py', 'wama/common/tests/tests_media_tests_hygiene.py',
     'wama/common/tests/tests_hf_cache_routing.py', 'wama/common/tests/tests_identifier_language.py',
     'wama/common/tests/tests_claude_subscription.py', 'wama/common/tests/tests_tool_access.py',
-    'wama/common/tests/tests_tool_api_coverage.py',
+    'wama/common/tests/tests_tool_api_coverage.py', 'wama/common/tests/tests_operations.py',
+    'wama/common/tests/tests_mcp_dev_tools.py', 'wama/common/tests/tests_tool_effects.py',
+    'wama/common/tests/tests_supervision.py', 'wama/common/tests/tests_dev_inspect.py',
+    'wama/common/tests/tests_dev_job_follow_up.py',
     # Le harnais des agents (skills compris), les hooks de git, les correctifs de venv, la doctrine.
     '.claude/**', 'scripts/git-hooks/**', 'scripts/git-hooks-read-only/**', 'patches/**', 'AGENTS.md', 'CLAUDE.md',
 )
@@ -238,16 +244,27 @@ def _module_of(path: str) -> str:
 
 
 def _label_exists(label: str, root: Path, changes: dict) -> bool:
-    """Le label désigne-t-il un paquet, un module, ou une classe ou une méthode d'un MODULE — tel que la
-    proposition le laisse ? Un nom sous un PAQUET qui n'en est pas un module n'existe pas
-    (`wama/__init__.py` ferait passer `wama.n_importe_quoi`), ni un nom que le module n'écrit nulle part."""
+    """Le label désigne-t-il un paquet, un module de TESTS, ou une classe ou une méthode de ce module — tel
+    que la proposition le laisse ? Un nom sous un PAQUET qui n'en est pas un module n'existe pas
+    (`wama/__init__.py` ferait passer `wama.n_importe_quoi`), ni un nom que le module n'écrit nulle part ;
+    une méthode absente du module n'est admise que d'une classe qui peut en HÉRITER (une base autre que
+    les `TestCase`)."""
     parts = label.split('.')
     for end in range(len(parts), 0, -1):
         base = Path(root, *parts[:end])
         rel = '/'.join(parts[:end]) + '.py'
         if rel in changes or base.with_suffix('.py').is_file():
             text = changes[rel][1] if rel in changes else base.with_suffix('.py').read_text(encoding='utf-8')
-            return all(re.search(rf'\b{re.escape(name)}\b', text) for name in parts[end:end + 1])
+            names = parts[end:]
+            if not is_test_file(rel) or len(names) > 2:
+                return False
+            if names and not re.search(rf'\b{re.escape(names[0])}\b', text):
+                return False
+            if len(names) < 2 or re.search(rf'\bdef {re.escape(names[1])}\b', text):
+                return True
+            bases = re.search(rf'^class {re.escape(names[0])}\(([^)]*)\)', text, re.M)
+            return bases is None or any(not base.strip().endswith('TestCase')
+                                        for base in bases.group(1).split(',') if base.strip())
         if end == len(parts) and (base / '__init__.py').is_file():
             return True
     return False
@@ -258,12 +275,78 @@ def _covers(label: str, other: str) -> bool:
     return label == other or other.startswith(label + '.') or label.startswith(other + '.')
 
 
-def _same_code(before: str | None, after: str) -> bool:
-    """Les deux textes portent-ils le même code — un commentaire ajouté à un test ne prouve rien."""
-    try:
-        return before is not None and ast.dump(ast.parse(before)) == ast.dump(ast.parse(after))
-    except (SyntaxError, ValueError):
+def _does_something(node) -> bool:
+    """Une instruction qui compte : ni `pass`, ni une docstring, ni un `…`, ni l'en-tête d'une fonction ou
+    d'une classe sans base (une coquille ne joue rien)."""
+    if isinstance(node, (ast.Pass, ast.FunctionDef, ast.AsyncFunctionDef)):
         return False
+    if isinstance(node, ast.ClassDef):
+        return bool(node.bases)
+    return isinstance(node, ast.stmt) and not (isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant))
+
+
+def _statements(text: str | None) -> collections.Counter:
+    """Les instructions de `text`, chacune sans son corps : ce qu'un test FAIT."""
+    def shown(value):
+        return [ast.dump(v) if isinstance(v, ast.AST) else v
+                for v in (value if isinstance(value, list) else [value])]
+    return collections.Counter(
+        repr([type(node).__name__, *((name, shown(value)) for name, value in ast.iter_fields(node)
+                                     if name not in ('body', 'orelse', 'finalbody', 'handlers', 'cases'))])
+        for node in ast.walk(ast.parse(text or '')) if _does_something(node))
+
+
+def _adds_test(before: str | None, after: str) -> bool:
+    """Le fichier de tests fait-il quelque chose de PLUS ? Un commentaire ajouté, un test retiré ou vidé ne
+    prouvent rien (neuvième relecture à neuf, 2026-12-26 : `def test_x` remplacé par `pass` suffisait)."""
+    try:
+        return bool(_statements(after) - _statements(before))
+    except (SyntaxError, ValueError):
+        return True             # illisible : `run_task.syntax_error` le refuse déjà, avec sa raison
+
+
+def _live_tests(text: str | None) -> set:
+    """Les tests de `text` qui font quelque chose et que rien ne saute : `Classe.test_x`."""
+    try:
+        tree = ast.parse(text or '')
+    except (SyntaxError, ValueError):
+        return set()
+    return {f'{owner.name}.{node.name}' for owner in ast.walk(tree) if isinstance(owner, ast.ClassDef)
+            for node in owner.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name.startswith('test') and any(_does_something(n) for n in ast.walk(node))
+            and not any('skip' in ast.dump(d) for d in (*node.decorator_list, *owner.decorator_list))}
+
+
+def lost_tests(before: str | None, after: str) -> list:
+    """Les tests que la proposition retire, vide ou fait sauter — l'administrateur les lit."""
+    return sorted(_live_tests(before) - _live_tests(after))
+
+
+#: Un test rouge de WAMA, nommé par le bilan de Django (`FAIL: test_x (wama.a.tests.T.test_x)`).
+_RED_NAME = re.compile(r'^(?:ERROR|FAIL): \S+ \(((?:wama|wama_lab|wama_data)\.[\w.]+)\)', re.M)
+
+
+def parse_test_run(output: str) -> dict:
+    """{ran, failures, errors, skipped} lus dans la sortie de `manage.py test`. `ran` vaut None
+    quand rien n'a tourné : le code de sortie de `manage.py test` ne le dit pas (il sort à 0
+    sans rien lancer), seule la ligne « Ran N tests » le dit."""
+    m = re.search(r'^Ran (\d+) tests? in ', output or '', re.M)
+    out = {'ran': int(m.group(1)) if m else None, 'failures': 0, 'errors': 0, 'skipped': 0}
+    status = re.search(r'^(?:OK|FAILED)(?: \((.*?)\))?\s*$', output or '', re.M)
+    if status and status.group(1):
+        for key, n in re.findall(r'(failures|errors|skipped)=(\d+)', status.group(1)):
+            out[key] = int(n)
+    return out
+
+
+def test_verdict(log: str, returncode) -> str:
+    """Ce que dit le journal d'une suite : `'red'`, `'green'`, ou `'unplayed'` — le lanceur s'est arrêté avant
+    les tests (base prise, contrôle de Django), ou n'en a joué aucun. Le code de retour seul rendait
+    « VERTS » une suite de zéro test et « ROUGES » une base occupée (neuvième relecture à neuf)."""
+    if re.search(r'^FAILED \(', log, re.M):
+        return 'red'
+    run = parse_test_run(log)
+    return 'green' if str(returncode).strip() == '0' and (run['ran'] or 0) > run['skipped'] else 'unplayed'
 
 
 #: Un rouge plus ancien ne reproduit plus rien : le code a pu bouger.
@@ -271,11 +354,12 @@ RED_WITHIN_S = 24 * 3600
 
 
 def red_labels(jobs: Path, now: float) -> set:
-    """Les labels que l'opération `tests` de WAMA a vus ROUGES depuis `RED_WITHIN_S` — la preuve qu'un
-    défaut est reproduit par un test existant. Lu des fiches de tâche (`dev_tools.start_job` : la fiche,
-    le code de retour, le journal). Un lancement qui n'a pas joué ses tests (base prise, import
-    cassé avant eux) n'est pas un rouge : le bilan de Django doit le dire. Le DERNIER verdict compte."""
-    last = {}
+    """Les TESTS que l'opération `tests` de WAMA a vus rouges depuis `RED_WITHIN_S` — la preuve qu'un
+    défaut est reproduit par un test existant. Lus par leur nom dans le journal de la tâche, jamais du
+    label demandé : `a.tests b.tests` dont seul `a` échoue comptait `b` rouge (neuvième relecture à neuf,
+    2026-12-26). Un lancement qui n'a pas joué ses tests ne dit rien ; le DERNIER verdict compte — ce
+    qu'une suite plus récente a rejoué sans le nommer n'est plus rouge."""
+    seen = set()
     for card in sorted(Path(jobs).glob('*.json')):
         code = card.with_suffix('.rc')
         try:
@@ -287,11 +371,12 @@ def red_labels(jobs: Path, now: float) -> set:
             text = card.with_suffix('.log').read_text(encoding='utf-8', errors='replace')
         except (OSError, ValueError):
             continue
-        red = code.read_text(encoding='utf-8').strip() != '0' and re.search(r'^FAILED \(', text, re.M)
-        for word in state.get('command') or []:
-            if re.match(TEST_LABEL, str(word)):
-                last[str(word)] = bool(red)
-    return {label for label, red in last.items() if red}
+        if test_verdict(text, code.read_text(encoding='utf-8')) == 'unplayed':
+            continue
+        labels = [str(word) for word in state.get('command') or [] if re.match(TEST_LABEL, str(word))]
+        seen = {test for test in seen if not any(_covers(label, test) for label in labels)}
+        seen |= set(_RED_NAME.findall(text))
+    return seen
 
 
 def proof_problems(changes: dict, labels, root: Path, red=()) -> list:
@@ -300,11 +385,11 @@ def proof_problems(changes: dict, labels, root: Path, red=()) -> list:
     (`red` : `red_labels`), et les labels des tests à lancer, couvrant les fichiers de test modifiés ; un
     label se lance par l'opération `tests` (module, classe ou méthode)."""
     labels = [str(label).strip() for label in (labels or []) if str(label).strip()]
-    problems = [f"test {label!r} : ce n'est pas un module ni une classe de tests que WAMA sait lancer"
+    problems = [f"test {label!r} : ce n'est pas un module, une classe ni une méthode de tests que WAMA sait lancer"
                 for label in labels if not re.match(TEST_LABEL, label) or not _label_exists(label, root, changes)]
     code = [p for p in changes if p.endswith(CODE_SUFFIXES) and not is_test_file(p)]
     tests = [p for p in changes if is_test_file(p)]
-    proving = [p for p in tests if not _same_code(*changes[p])]
+    proving = [p for p in tests if _adds_test(*changes[p])]
     if code and not proving and not any(_covers(label, seen) for label in labels for seen in red):
         problems.append("une modification de code sans test : étendre ou ajouter le test qui la tient, dans "
                         "un fichier de tests montré — ou nommer un test existant que WAMA a vu rouge "
@@ -415,6 +500,8 @@ def guard_notes(changes: dict, root: Path | None = None) -> list:
         for line in changed:
             named += [name for name in _named(pattern, line) + _named(_NAMES, _SPACED.sub(r'\1', line))
                       if name not in ordinary]
+        if is_test_file(path):
+            found += [f"le test {name} de {path} est retiré, vidé ou sauté" for name in lost_tests(before, after)]
         if path.lower().endswith('.md') and _front_matter(before) != _front_matter(after):
             found.append(f"l'en-tête de {path} change (il configure le harnais : outils, hooks)")
     found += [f"une ligne changée nomme {name}" for name in dict.fromkeys(named)]

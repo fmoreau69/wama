@@ -293,8 +293,21 @@ def drop_draft(user, turn: str | None) -> None:
         _draft(user, turn)
 
 
+def _brief(action: str) -> str:
+    """L'action NOMMÉE : son explication entière vient d'être lue dans la question (essai du 2026-12-26 :
+    tout le texte revenait au-dessus de la réponse). Un bloc de code s'arrête AVANT sa clôture : coupé
+    dedans, il laissait la suite du fil en code."""
+    kept = re.split(r'\s*`{3,}', action, maxsplit=1)[0][:VALUE_CHARS].rstrip()
+    return action if kept == action.rstrip() else f'{kept}…'
+
+
 def _lines(actions) -> str:
     return '\n'.join(f"- {a['summary']}" for a in actions)
+
+
+def _named(actions) -> str:
+    """`_lines`, chaque action seulement nommée."""
+    return '\n'.join(f"- {_brief(a['summary'])}" for a in actions)
 
 
 def notice(group: dict) -> str:
@@ -382,7 +395,7 @@ def expired(user, thread: str) -> dict | None:
 
 def late_note(group: dict) -> str:
     return (f"_Trop tard : votre accord était attendu dans les {TTL_S // 60} minutes. Rien n'a été fait ; "
-            f"redemandez-le si vous le voulez toujours :_\n{_lines(group['actions'])}")
+            f"redemandez-le si vous le voulez toujours :_\n{_named(group['actions'])}")
 
 
 def stale_button(token: str) -> str:
@@ -438,22 +451,18 @@ def _run(user, action: dict) -> dict:
 
 def report(steps: list) -> str:
     """Ce qui a été demandé AVEC l'accord, par la trace : l'échec est un échec, et rien ici ne dit
-    « fait » — une installation ou une tâche de fond n'est que lancée à cet instant. L'action y est
-    NOMMÉE, bornée : son explication entière vient d'être lue dans la question (essai du 2026-12-26 :
-    tout le texte revenait au-dessus de la réponse)."""
+    « fait » — une installation ou une tâche de fond n'est que lancée à cet instant."""
     from wama.common.services import tool_trace
     lines = []
     for step in steps:
         error = tool_trace.result_error(step.get('result'))
-        action = step['action']
-        if len(action) > VALUE_CHARS:
-            action = f'{action[:VALUE_CHARS]}…'
+        action = _brief(step['action'])
         lines.append(f"{FAILED_MARK} : {action} — {error}" if error else f"{GRANTED_MARK} : {action}")
     return '\n'.join(lines)
 
 
 def cancelled_note(group: dict) -> str:
-    return f"_Annulé, rien n'a été fait :_\n{_lines(group['actions'])}"
+    return f"_Annulé, rien n'a été fait :_\n{_named(group['actions'])}"
 
 
 #: Dit au MODÈLE, à la suite du message de l'utilisateur.

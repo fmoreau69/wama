@@ -349,6 +349,20 @@ class ApprovalMarkTest(SimpleTestCase):
         self.assertEqual('', _refusals_notice([failed, held]), 'gardée ensuite : la demande la montre')
         self.assertEqual('', _refusals_notice([{**failed, 'approved': True}]), '`report` l’a déjà dit')
 
+    def test_an_answered_action_is_named_never_explained_again_nor_cut_inside_a_code_block(self):
+        """2026-12-26 : the whole explanation came back above the answer ; bounded, it was cut INSIDE a code
+        block, which left the rest of a Discord thread in code (ninth fresh review)."""
+        from wama.common.services import pending_actions
+        code = 'outil — code : \n```\n' + 'x = 1\n' * 200 + '```'
+        long = 'Appliquer — ' + 'y' * 2000
+        for action, kept in ((code, 'outil — code :…'), (long, long[:pending_actions.VALUE_CHARS] + '…'), ('court', 'court')):
+            group = {'actions': [{'summary': action}]}
+            for told in (pending_actions.report([{'action': action, 'result': {}}]),
+                         pending_actions.cancelled_note(group), pending_actions.late_note(group)):
+                with self.subTest(action=action[:20], told=told[:30]):
+                    self.assertTrue(told.endswith(kept), told[-60:])
+                    self.assertNotIn('```', told)
+
     def test_only_a_closed_vocabulary_decides(self):
         from wama.common.services.pending_actions import decision
         for expected, answers in (('yes', ('Oui !', ' OK. ', 'Oui, vas-y.', 'je confirme', 'oui merci',

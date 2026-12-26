@@ -1529,6 +1529,7 @@ class SubscriptionArbiterTest(TestCase):
         self.assertIn('--allowedTools', usual)
         self.assertNotIn('--mcp-config', bare)
         self.assertNotIn('--allowedTools', bare)                   # jamais une liste vide
+        self.assertEqual('', bare[bare.index('--tools') + 1])      # l'arbitre n'a AUCUN outil du CLI
 
     def test_the_engine_calls_the_cli_bare_for_a_tool_free_turn(self):
         with mock.patch('wama.common.services.claude_code.demander',

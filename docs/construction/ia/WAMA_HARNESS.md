@@ -925,8 +925,8 @@ borné sur ce chemin (étape 2). Trois rôles, trois réponses : ① **arbitre (
 aucun outil n'y sert : faisable par un appel du CLI SANS la surface MCP (`prepare` prend déjà
 `outils` ; il manque l'option sans MCP) — le premier à faire ; ② **agent** — `--allowedTools`
 nomme les outils un à un (`mcp__wama__<outil>`) : n'y lister que `sub_agent_tools()` donnerait un
-agent Claude en lecture seule, à MESURER (un outil non listé doit être refusé en non-interactif,
-`claude_code.py:274-275`) ; ③ **superviseur** (le tour sur l'abonnement qui lance le council) —
+agent Claude en lecture seule — ✅ MESURÉ le 2026-12-26, et c'était FAUX : un outil non listé passe
+dès que le dépôt l'autorise ; la borne est `--tools` (§9, neuvième relecture) ; ③ **superviseur** (le tour sur l'abonnement qui lance le council) —
 non : `delegate` est un verbe de la boucle, que MCP ne sert pas, par construction. Et *Claude par
 l'API* (source `anthropic`) passe déjà par NOTRE boucle et ses bornes : il peut être agent d'un
 council dès que le profil l'admet au tirage (facturé : consentement `cloud_metered_auto`).
@@ -1627,6 +1627,31 @@ aucune migration, aucun changement de contrat de surface.
 > - ⏳ non éprouvé : un correctif sur du code en service (les deux essais touchent une jumelle et un double de
 >   test), et la même boucle dans la page web et sur Discord — l'essai appelait le tour de conversation
 >   directement, l'outil de développement dans le même processus.
+>
+> 🔄 **Neuvième relecture à neuf (2026-12-26, sur `1585c0db9` et `4aa907361`)** — aucun bloquant dans ces deux
+> commits ; écarts confirmés à la ligne et corrigés, chacun gardé et contre-éprouvé :
+> - ⚠ **plus ancien qu'eux, et le plus sérieux : une tâche Claude Code « en lecture seule » pouvait ÉCRIRE.**
+>   `--allowedTools` ne fait qu'ajouter des autorisations à celles du dépôt, et `.claude/settings.json` accorde
+>   `Edit`, `Write` et `Bash(python:*)`. Mesuré avec le CLI : fichier créé avec notre commande d'avant, outil
+>   absent avec `--tools Read,Grep,Glob` ; les outils MCP de WAMA restent servis. Valait pour
+>   `ask_claude_code`, `dev_claude_code` sans écriture, le fournisseur « abonnement » et l'arbitre d'un
+>   concile, qui n'a désormais aucun outil (`claude_code.prepare`) ;
+> - **la preuve pouvait être fausse** : `a.tests b.tests` dont seul `a` échoue comptait `b` rouge — les tests
+>   rouges se lisent par leur NOM dans le journal (`red_labels`) ; un test retiré ou vidé comptait comme un test
+>   qui change (`_adds_test`), et se dit maintenant à l'administrateur (`lost_tests`) ; une méthode absente ou
+>   un module qui n'est pas un test passaient (`_label_exists`) ;
+> - **l'annonce pouvait être fausse** : « VERTS » pour une suite de zéro test, « ROUGES » pour une base de tests
+>   occupée (`test_verdict` : rouge, vert ou NON JOUÉ) ; l'erreur d'ORIGINE d'une trace chaînée donnée pour
+>   celle du test ; un verdict rendu sur une modification annulée entre-temps ; une coupure non dite ;
+> - une écriture coupée au milieu d'un fichier le laissait tronqué, et toute l'annulation refusée : chaque
+>   fichier se pose d'un seul geste (`run_task._put`) ; arrêtée avant toute écriture, une application se
+>   réessaie au lieu d'être close ;
+> - la page Exploitation refusait plusieurs labels que la commande accepte ; un accord coupé au milieu d'un
+>   bloc de code laissait la suite d'un fil Discord en code (`pending_actions._brief`) ; un fichier de tests
+>   vide se remplit ; un fichier absent se refuse en lecture avant d'interroger le modèle ;
+> - zones : `logs/` (les fiches y font preuve) n'est plus écrit, les `requirements` de tout dossier relèvent de
+>   la route, les tests qui tiennent la zone profonde y entrent ; la barrière git refuse aussi `xargs`, `gh`,
+>   `git remote` et les relais de `rtk`, et ses hooks passent bien de WSL à Windows à WSL (mesuré).
 >
 > 🔄 **Huitième relecture à neuf (2026-12-26, sur `46b57206c` et `8f36a95d4`)** — aucun bloquant, douze
 > écarts confirmés à la ligne et corrigés :

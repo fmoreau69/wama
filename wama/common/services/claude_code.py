@@ -108,8 +108,9 @@ PROMPT_ARG_CHARS = 20_000
 
 #: Outils autorisés par défaut : LECTURE SEULE. Un appel déclenché depuis une conversation
 #: (Discord, assistant) ne doit pas pouvoir modifier le dépôt sans une intention explicite.
-#: Les outils absents de cette liste provoquent une demande de permission, qui en mode
-#: non-interactif se solde par un refus — c'est exactement le comportement voulu.
+#: `--tools` les rend SEULS disponibles. `--allowedTools` ne fait qu'AJOUTER des autorisations à celles
+#: du dépôt, dont `.claude/settings.json` accorde `Edit`, `Write` et `Bash(python:*)` : une tâche « en
+#: lecture » écrivait (mesuré le 2026-12-26 : fichier créé sans `--tools`, outil absent avec).
 OUTILS_LECTURE = ('Read', 'Grep', 'Glob')
 
 #: Git en LECTURE pour toute tâche Claude Code que WAMA lance (décision de Fabien, 2026-12-26 : « pour
@@ -126,10 +127,14 @@ OUTILS_LECTURE = ('Read', 'Grep', 'Glob')
 _GIT_WRITING = ('-C', '-c', '--git-dir', '--work-tree', '--exec-path', 'add', 'am', 'apply', 'branch',
                 'checkout', 'cherry-pick', 'clean', 'commit', 'commit-tree', 'config', 'fetch', 'merge', 'mv',
                 'pull', 'push', 'rebase', 'reset', 'restore', 'revert', 'rm', 'stash', 'switch', 'tag',
-                'update-index', 'update-ref', 'worktree')
+                'remote', 'update-index', 'update-ref', 'worktree')
+#: Les relais que le dépôt autorise et qui lanceraient l'une d'elles, et `gh`, qui écrit à distance sans
+#: passer par aucun hook (neuvième relecture à neuf, 2026-12-26).
+_GIT_RELAYS = ('rtk proxy git', 'rtk err git', 'rtk summary git', 'xargs', 'gh', 'gh.exe', 'rtk gh')
 GIT_WRITE_RULES = tuple(f'{shell}({relay}git {verb}:*)' for shell in ('Bash', 'PowerShell')
                         for relay in ('', 'rtk ') for verb in _GIT_WRITING
-                        ) + ('Bash(rtk proxy git:*)', 'PowerShell(rtk proxy git:*)')
+                        ) + tuple(f'{shell}({relay}:*)' for shell in ('Bash', 'PowerShell')
+                                  for relay in _GIT_RELAYS)
 GIT_READ_ONLY_ENV = {'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'core.hooksPath',
                      'GIT_CONFIG_VALUE_0': 'scripts/git-hooks-read-only'}
 
@@ -313,10 +318,13 @@ def prepare(prompt: str, *, outils=OUTILS_LECTURE, ecriture: bool = False, user=
     if mcp_config:
         commande += ['--mcp-config', mcp_config, '--strict-mcp-config']
     mcp_tools = [f'mcp__{MCP_SERVER_NAME}'] if mcp_config else []
+    if not ecriture:
+        # La vraie borne de la lecture (`OUTILS_LECTURE`) : aucun autre outil du CLI n'existe pour la
+        # tâche. '' = aucun (l'arbitre d'un concile n'agit sur rien) ; les outils MCP n'en dépendent pas.
+        commande += ['--tools', ','.join(dict.fromkeys(tool.split('(')[0] for tool in outils))]
     if not ecriture and (outils or mcp_tools):
-        # Restriction de surface : les outils non listés déclenchent une demande de
-        # permission, qui en non-interactif équivaut à un refus. Une liste VIDE ne s'écrit pas :
-        # `--allowedTools` sans valeur n'est pas une restriction.
+        # Ceux-là s'exécutent sans demande de permission (personne n'y répondrait). Une liste VIDE ne
+        # s'écrit pas : `--allowedTools` est variadique.
         commande += ['--allowedTools', *outils, *mcp_tools]
     elif mcp_tools:
         # En écriture, `--allowedTools` AJOUTE des règles : les outils de WAMA s'y autorisent.

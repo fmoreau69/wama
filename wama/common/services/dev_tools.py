@@ -367,8 +367,11 @@ def job_state(job_id: str, with_log: bool = True) -> dict:
         text = log_path.read_text(encoding='utf-8', errors='replace')
         state['log_tail'] = text[-LOG_TAIL_CHARS:]
         state['outputs'] = sorted(set(_OUTPUT_LINE.findall(text)))
-        if state.get('tool') == 'operation:tests' and state['status'] == 'failed':
-            state['failures'] = failed_tests(text)
+        if state.get('tool') == 'operation:tests' and 'returncode' in state:
+            from wama.common.services.dev_write_rules import test_verdict
+            state['verdict'] = test_verdict(_ANSI.sub('', text), state['returncode'])
+            if state['verdict'] == 'red':
+                state['failures'] = failed_tests(text)
         if str(state.get('tool', '')).startswith(CLAUDE_CODE_TOOL) and state['status'] != 'running':
             # Le journal d'une tâche Claude Code EST sa réponse JSON : on la lit comme l'appel
             # synchrone (`claude_code.read_output`), pas comme une fin de journal brute.
@@ -432,16 +435,32 @@ def _proof_line(state: dict) -> str:
     if not state.get('proves'):
         return ''
     name = state['proves']
-    if state.get('status') == 'done':
+    from wama.common.services.backend_proposals import outputs_dir
+    try:
+        now = json.loads((outputs_dir() / Path(str(name)).name).read_text(encoding='utf-8')).get('status')
+    except (OSError, ValueError):
+        now = ''
+    if now in ('UNDOING', 'UNDONE'):
+        return f"La modification ({name}) a été ANNULÉE depuis : ce que ces tests ont dit d'elle ne vaut plus."
+    if state.get('verdict') == 'green':
         return f"Les tests de la modification appliquée ({name}) sont VERTS ; rien n'est commité."
-    verdict = 'ROUGES' if state.get('status') == 'failed' else 'INTERROMPUS, sans verdict'
+    if state.get('verdict') == 'unplayed':
+        return (f"AUCUN test de la modification appliquée ({name}) n'a été joué : rien n'est vérifié. Lire le "
+                "journal — une base de tests prise par une autre suite se relance (dev_run_operation, "
+                "operation=tests) ; un contrôle ou un import cassé par la modification l'annule "
+                f"(dev_undo_task, output={name}) ; un fichier sans test se complète.")
+    verdict = 'ROUGES' if state.get('verdict') == 'red' else 'INTERROMPUS, sans verdict'
     return (f"Les tests de la modification appliquée ({name}) sont {verdict} : le code modifié est en place. "
             f"L'annuler : dev_undo_task, output={name} ; sinon les relancer ou proposer une correction.")
 
 
 #: Un test rouge, son traceback, et ce qui le ferme (le trait du test suivant ou du bilan).
 _RED_TEST = re.compile(r'^(?:ERROR|FAIL): \S+ \(([\w.]+)\).*?\n-{70}\n(.*?)(?=^={70}$|^-{70}$|\Z)', re.M | re.S)
-_RED_CAUSE = re.compile(r'^[\w.]*(?:Error|Exception|Violation|Exit|Interrupt)\b.*', re.M)
+#: L'erreur ferme le DERNIER traceback : la première ligne sans retrait après ses cadres. Cherchée par des
+#: noms (« …Error »), une trace chaînée rendait l'erreur d'ORIGINE pour celle du test (`NoReverseMatch`,
+#: `DoesNotExist`, `Http404` ne finissent pas ainsi — neuvième relecture à neuf, 2026-12-26).
+_TRACEBACK = 'Traceback (most recent call last):'
+_RED_CAUSE = re.compile(r'^[^\s].*', re.M)
 _RED_LINE = re.compile(r'File "(?:[^"]*/)?((?:wama|wama_lab|wama_data)/[^"]+)", line (\d+)')
 #: Au plus : une suite entière au rouge a une cause, pas cent.
 MAX_RED_TESTS = 8
@@ -453,8 +472,9 @@ def failed_tests(log: str) -> list:
     DÉDUIT une erreur qui n'était pas celle du journal."""
     found = []
     for label, body in _RED_TEST.findall(_ANSI.sub('', log)):
-        causes, places = _RED_CAUSE.findall(body), _RED_LINE.findall(body)
-        cause = causes[-1] if causes else (body.strip().splitlines() or ['cause non lue'])[-1]
+        last = body.rsplit(_TRACEBACK, 1)[-1]
+        cause = found_cause.group() if (found_cause := _RED_CAUSE.search(last)) else 'cause non lue'
+        places = _RED_LINE.findall(last) or _RED_LINE.findall(body)
         place = f"{places[-1][0]}:{places[-1][1]} : " if places else ''
         found.append(f"{label} — {place}{cause.strip()[:300]}")
     more = len(found) - MAX_RED_TESTS
@@ -479,11 +499,13 @@ def _job_summary(state: dict) -> str:
                          f"→ {step['human_gesture']}")
             if step.get('followed'):
                 lines.append("WAMA mène cette route : la décision prise, l'étape d'après part seule.")
-    if state['status'] != 'done' or not lines:
+    elif state.get('verdict') == 'unplayed' and not lines:
+        lines.append("Aucun test n'a été joué.")
+    if state['status'] != 'done' or state.get('verdict') == 'unplayed' or not lines:
         tail = log_lines(state, 6)
         if tail:
             lines.append('\n'.join(tail))
-    return '\n'.join(lines)[:1500]
+    return cut_with_notice('\n'.join(lines), SUMMARY_CHARS, state.get('id', ''))
 
 
 #: Une couleur de terminal (une librairie en pose dans son journal) : du bruit dans une cause.
@@ -761,7 +783,7 @@ def _run_task_command(flag: str, out_file: Path):
 
 
 #: Ce qui reste possible quand la commande meurt en route : le texte d'avant est écrit AVANT la première
-#: écriture (`run_task._write_undo`), l'annulation l'accepte.
+#: écriture (`run_task._apply_locked`), l'annulation l'accepte.
 INTERRUPTED_ADVICE = ("une partie des fichiers a pu être écrite — dev_undo_task rend leur texte d'avant, ou "
                       "relire leur `git diff` ; la proposition est close, relancer le rôle pour en refaire une")
 
@@ -831,7 +853,12 @@ def _decide_task_output(user, out_file: Path, accept: bool) -> dict:
     except subprocess.TimeoutExpired:
         # Plus rien à décider sur cette proposition : rejouée sur des fichiers à moitié écrits, une
         # insertion passerait deux fois (seconde relecture à neuf, 2026-12-25). `subprocess.run` a tué
-        # la commande ; on relit le `git diff` et on relance le rôle.
+        # la commande ; on relit le `git diff` et on relance le rôle. Sauf si elle est morte AVANT : la
+        # commande marque la sortie `APPLYING` avant sa première écriture, rien n'est alors à rendre.
+        data = json.loads(out_file.read_text(encoding='utf-8'))
+        if data.get('status') == 'PENDING_HUMAN_VALIDATION':
+            return {'done': False, 'retry': True, 'reason': f"application arrêtée après {TASK_APPLY_TIMEOUT_S} s, "
+                                                            "avant toute écriture : la réessayer"}
         data.update(status='APPLY_INTERRUPTED', interrupted_for=who)
         _save_output(out_file, data)
         return {'done': False,

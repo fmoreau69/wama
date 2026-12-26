@@ -43,6 +43,7 @@ import ast
 import difflib
 import json
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -202,12 +203,24 @@ def with_line_endings(raw: str, text: str) -> str:
     return ''.join(out)
 
 
+def _put(target: Path, data: bytes) -> None:
+    """Pose `data` d'un seul geste : un processus tué pendant l'écriture laisse le fichier d'AVANT, jamais
+    un fichier tronqué que `--undo` ne reconnaît plus (neuvième relecture à neuf, 2026-12-26)."""
+    beside = target.with_name(f'.{target.name}.wama-tmp')
+    try:
+        beside.write_bytes(data)
+        if target.exists():
+            shutil.copymode(target, beside)
+        os.replace(beside, target)
+    finally:
+        beside.unlink(missing_ok=True)
+
+
 def write_text(rel: str, text: str) -> None:
     """Écrit `text` dans `rel` avec les fins de ligne du fichier tel qu'il est (`with_line_endings`)."""
     target = tree_root() / rel
     raw = target.read_bytes().decode('utf-8') if target.is_file() else ''
-    with open(target, 'w', encoding='utf-8', newline='') as handle:
-        handle.write(with_line_endings(raw, text))
+    _put(target, with_line_endings(raw, text).encode('utf-8'))
     refresh_served_copy(rel)
 
 
@@ -220,7 +233,7 @@ def refresh_served_copy(rel: str) -> None:
         return
     served = tree_root() / 'staticfiles' / found.group(1)
     served.parent.mkdir(parents=True, exist_ok=True)
-    served.write_bytes((tree_root() / rel).read_bytes())
+    _put(served, (tree_root() / rel).read_bytes())
     print(f'[task] copie servie : {served.relative_to(tree_root()).as_posix()}')
 
 
@@ -247,6 +260,8 @@ def numbered(entry: dict) -> str:
     if not (tree_root() / entry['path']).is_file():
         return f"=== {entry['path']} (n'existe pas encore : un édit, `old` vide, le crée) ==="
     text = read_text(entry['path'])
+    if not text.strip():
+        return f"=== {entry['path']} (vide : un édit, `old` vide, le remplit) ==="
     lines = text.splitlines()
     start = entry['start'] or 1
     end = min(entry['end'] or len(lines), len(lines))
@@ -359,8 +374,8 @@ def check_edits(proposal: dict, scope: list) -> tuple:
             concerns.append(f"édit {i} : {why}")
             continue
         before, current = results.get(path) or (text_now(path),) * 2
-        if current is None and old == '' and new:
-            results[path] = (None, new)
+        if old == '' and new and not (current or '').strip():      # à créer, ou vide
+            results[path] = (before, new)
             continue
         if new is None or old == '' or current is None:
             concerns.append(f"édit {i} : `old` vide ou `new` absent"
@@ -497,7 +512,7 @@ def undo_path(out_path: Path) -> Path:
 
 
 def _save(out_path: Path, data: dict) -> None:
-    out_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+    _put(out_path, json.dumps(data, ensure_ascii=False, indent=2).encode('utf-8'))
 
 
 def apply_output(output: str) -> None:
@@ -594,8 +609,7 @@ def _undo_locked(out_path: Path) -> None:
         if record[path]['before'] is None:
             (tree_root() / path).unlink(missing_ok=True)     # un fichier de tests que l'application a créé
         else:
-            with open(tree_root() / path, 'w', encoding='utf-8', newline='') as handle:
-                handle.write(record[path]['before'])
+            _put(tree_root() / path, record[path]['before'].encode('utf-8'))
             refresh_served_copy(path)
         print(f'[task] rendu : {path}')
     data['status'] = 'UNDONE'
@@ -652,6 +666,8 @@ def main():
         raise TaskRefused("[task] REFUS : --task vide")
     scope = parse_scope(args.files)
     mode = 'write' if args.write else 'read'
+    if absent := [e['path'] for e in scope if mode == 'read' and text_now(e['path']) is None]:
+        raise TaskRefused(f"[task] REFUS : {', '.join(absent)} n'existe pas — rien à lire")
     context = '\n\n'.join(numbered(e) for e in scope)
     if len(context) > MAX_CONTEXT_CHARS:
         raise TaskRefused(f"[task] REFUS : contexte de {len(context)} caractères "
