@@ -382,20 +382,28 @@ def _domain_settings(app_label: str, domain: str, given: dict, served=None):
     refusals = schema_refusals(schema, posted)
     if refusals:
         return None, f"Valeur hors schéma du domaine « {domain} » : {describe_refusals(refusals)}"
-    from wama.common.utils.auto_model import is_auto
+    from wama.common.utils.auto_model import is_auto, several_values
     for p in schema:
         name = _pget(p, 'name')
         if _pget(p, 'options_source') != 'catalog' or not posted.get(name):
             continue
-        # Un « automatique » — de groupe compris (`auto:text-to-music`) — se tire au LANCEMENT : il
-        # n'est jamais une ligne du catalogue, la card l'accepte (2026-11-26).
-        if is_auto(posted[name]):
-            continue
-        posted[name] = catalog_key(posted[name], declaring_app(app_label))
-        valid = {value for value, _ in catalog_options(p)}
-        if valid and posted[name] not in valid:
-            return None, (f"Modèle inconnu : '{posted[name]}'. Disponibles : "
-                          f"{', '.join(sorted(valid))}")
+        # PLUSIEURS modèles (une liste à la place de la clé — le plan d'essais, que la porte n'admet
+        # que pour un réglage qui en garde plusieurs, `schema_refusals`) : chacun jugé comme s'il
+        # était seul. Jusqu'au 2026-12-26 la liste entière était lue comme UNE clé, et le créateur
+        # levait une erreur (rouge de `tests_birth_settings` depuis le 21/12, relevé ce jour-là).
+        many = several_values(posted[name])
+        keys, valid = [], None
+        for one in ([posted[name]] if many is None else many):
+            # Un « automatique » — de groupe compris (`auto:text-to-music`) — se tire au LANCEMENT :
+            # il n'est jamais une ligne du catalogue, la card l'accepte (2026-11-26).
+            if not is_auto(one):
+                one = catalog_key(one, declaring_app(app_label))
+                valid = {value for value, _ in catalog_options(p)} if valid is None else valid
+                if valid and one not in valid:
+                    return None, (f"Modèle inconnu : '{one}'. Disponibles : "
+                                  f"{', '.join(sorted(valid))}")
+            keys.append(one)
+        posted[name] = keys[0] if many is None else keys
     return posted, None
 
 

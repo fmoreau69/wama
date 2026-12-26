@@ -667,12 +667,23 @@ class AComposedSettingIsBornWholeTest(TestCase):
         for app, tool, kwargs, _birth, model_name, *_ in TOOL_BIRTHS:
             model = django_apps.get_model(app, model_name)
             schema = [p if isinstance(p, dict) else p.to_dict() for p in schema_for_app(app)]
-            composed = {name: values[-1] for name, values in _writable_fields(model, schema)
+            # SEVERAL models (a list in place of the key, 2026-12-21) : a tool only takes models the
+            # catalogue serves (`_domain_settings`) — the list it can always give is `["auto"]`, the
+            # auto with several models, first of the contract's values. Until 2026-12-26 the whole
+            # list was read as ONE key and the creator raised ; this test was red since the 21st.
+            catalogue = {p['name'] for p in schema if p.get('options_source') == 'catalog'}
+            composed = {name: values[0 if name in catalogue else -1]
+                        for name, values in _writable_fields(model, schema)
                         if isinstance(values[-1], (list, dict))}
             if not composed:
                 continue
             with self.subTest(app=app), \
                     mock.patch('celery.app.task.Task.apply_async', return_value=mock.Mock(id='no-task')):
+                for name in catalogue & set(composed):
+                    # Each model of a list is judged as if it were alone : an unknown one is named.
+                    unknown = dict(_writable_fields(model, schema))[name][-1]
+                    out = T.TOOL_REGISTRY[tool](self.user, **self._call(kwargs, tool), **{name: unknown})
+                    self.assertIn(unknown[0], out.get('error', ''), out)
                 out = T.TOOL_REGISTRY[tool](self.user, **self._call(kwargs, tool), **composed)
                 self.assertNotIn('error', out, out)
                 element = model.objects.get(pk=out['item_id'])

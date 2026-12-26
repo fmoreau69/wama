@@ -42,8 +42,23 @@ def _surfaces():
     return out
 
 
+def _held_values(model, p):
+    """TWO values a setting that keeps SEVERAL can hold at once, of its own type (2026-12-26: any
+    setting of one value, not the model select alone) — None when the contract knows none (a
+    number: its grid is the setting's own)."""
+    if p.get('options_source') == 'catalog':
+        source = model._meta.app_label
+        return [f'{source}:contract-a', f'{source}:contract-b']
+    if p.get('type') == 'toggle':
+        return [True, False]
+    choices = [c[0] if isinstance(c, (list, tuple)) else c for c in (p.get('choices') or ())]
+    choices = [value for value in choices if value not in ('', None)]
+    return choices[:2] if len(choices) >= 2 else None
+
+
 def _choice_fields(model, schema):
-    """The schema's ELEMENT settings that are model fields with a closed list of choices."""
+    """The schema's ELEMENT settings that are model fields with a closed list of choices — in a
+    text column, or in the JSON column of a setting that keeps several values (its list last)."""
     fields = {f.name: f for f in model._meta.concrete_fields}
     out = []
     for p in schema:
@@ -51,8 +66,9 @@ def _choice_fields(model, schema):
         if f is None or 'item' not in (p.get('contexts') or ()) or p.get('type') == 'hidden':
             continue
         values = [c[0] for c in (f.choices or ()) if c[0] not in ('', None)]
-        if len(values) >= 2 and isinstance(f, models.CharField):
-            out.append((f.name, values))
+        several = bool(p.get('several')) and isinstance(f, models.JSONField)
+        if len(values) >= 2 and (isinstance(f, models.CharField) or several):
+            out.append((f.name, values + ([_held_values(model, p)] if several else [])))
     return out
 
 
@@ -65,8 +81,10 @@ def _writable_fields(model, schema):
         f = fields.get(p.get('name'))
         if f is None or 'item' not in (p.get('contexts') or ()) or f.choices:
             continue
-        if p.get('type') == 'toggle' and isinstance(f, models.BooleanField):
-            out.append((f.name, [True, False]))
+        several = bool(p.get('several')) and isinstance(f, models.JSONField)
+        if p.get('type') == 'toggle' and (isinstance(f, models.BooleanField) or several):
+            # A switch that keeps several values (2026-12-26) holds BOTH its states, its list last.
+            out.append((f.name, [True, False] + ([_held_values(model, p)] if several else [])))
         elif p.get('type') in ('text', 'textarea') and isinstance(f, (models.CharField,
                                                                         models.TextField)):
             out.append((f.name, ['wama contract a', 'wama contract b']))
@@ -123,7 +141,8 @@ def _judged_fields(model, schema):
 def _choice_texts(model, schema):
     """The settings of a closed list kept in a text column — which can hold a withdrawn choice."""
     return [name for name, bad in _judged_fields(model, schema)
-            if bad == 'not-a-choice' and isinstance(model._meta.get_field(name), models.CharField)]
+            if bad == 'not-a-choice' and isinstance(model._meta.get_field(name),
+                                                    (models.CharField, models.JSONField))]
 
 
 def _posted(value):
@@ -187,20 +206,23 @@ class ItemSettingsRouteContractTest(TestCase):
         """What the route writes, the app page renders (2026-12-23, livrable 5): a card holding a
         LIST of models (the trial plan) made the transcriber's page answer 500 — its lot meta
         hashed the values in a `set` (`views._common`). Seen by the browser gesture of the ⚙ menu;
-        kept here for every app whose element keeps a list, none named."""
+        kept here for every app whose element keeps a list, none named. Since 2026-12-26 ANY setting
+        of one value can keep several: the list is of the setting's own type (`_held_values`), and
+        the card reads it back as written."""
         measured = set()
         for app, model, schema in _surfaces():
             for p in schema:
-                if not (p.get('several') and 'item' in (p.get('contexts') or ())):
+                listed = _held_values(model, p)
+                if not (p.get('several') and 'item' in (p.get('contexts') or ())) or listed is None:
                     continue
                 with self.subTest(app=app, setting=p['name']):
                     user = self._login_for(app)
                     item = _instance(model, user)
-                    source = model._meta.app_label
-                    listed = [f'{source}:contract-a', f'{source}:contract-b']
                     r = self.client.post(reverse(f'{app}:update_settings', args=[item.pk]),
                                          {p['name']: _posted(listed)})
                     self.assertEqual(200, r.status_code, r.content[:300])
+                    item.refresh_from_db()
+                    self.assertEqual(listed, getattr(item, p['name']), 'the list is not held as posted')
                     page = self.client.get(reverse(f'{app}:index'))
                     self.assertEqual(200, page.status_code)
                     measured.add(app)
