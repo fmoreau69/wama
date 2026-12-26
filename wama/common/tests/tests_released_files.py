@@ -618,6 +618,32 @@ class UnusedListTest(TestCase):
         again.save(update_fields=['audio_output'])
         self.assertEqual([], released_files.list_unused(self.user)['files'])
 
+    def test_the_usage_of_a_whole_list_is_read_at_once(self):
+        """D39 (2026-12-26) : l'usage se lisait fichier par fichier — 459 requêtes chacun, l'onglet d'un
+        compte qui en portait 700 ne se chargeait plus. Trois fichiers de plus : aucune requête de plus."""
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        kept = [self._release('one.wav')[0]]
+        with CaptureQueriesContext(connection) as one:
+            released_files.list_unused(self.user)
+        kept += [self._release(f'more_{i}.wav')[0] for i in range(3)]
+        with CaptureQueriesContext(connection) as four:
+            listed = released_files.list_unused(self.user)
+        self.assertEqual(sorted(kept), sorted(f['path'] for f in listed['files']))
+        self.assertEqual(len(one), len(four), 'the number of queries follows the number of files')
+
+    def test_among_many_only_the_reused_and_the_lost_leave_the_list(self):
+        reused, _ = self._release('reused.wav')
+        lost, lost_path = self._release('lost.wav')
+        kept, _ = self._release('still_unused.wav')
+        again = VoiceSynthesis.objects.create(user=self.user, text_file='t.txt')
+        again.audio_output.name = reused
+        again.save(update_fields=['audio_output'])
+        lost_path.unlink()
+        self.assertEqual([kept], [f['path'] for f in released_files.list_unused(self.user)['files']])
+        self.assertEqual([kept], list(ReleasedFile.objects.filter(user=self.user)
+                                      .values_list('path', flat=True)), 'the two others are forgotten')
+
     def test_the_route_and_the_library_tab(self):
         rel, _ = self._release('routed.wav')
         self.client.force_login(self.user)

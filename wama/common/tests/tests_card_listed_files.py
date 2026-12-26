@@ -194,6 +194,21 @@ class ListedFilesAreIndexedTest(TestCase):
                 self.assertEqual(0, usage(rel[:-1])['count'],
                                  'contre-épreuve : une sous-chaîne n’est pas une désignation')
 
+    def test_a_long_list_of_files_is_answered_like_each_file_alone(self):
+        """« Inutilisés » lit l'usage de toute sa liste d'un coup (2026-12-26, D39) : au-delà de
+        `_PREFILTER_MAX` chemins, les listes se balaient sans préfiltre — la réponse ne change pas."""
+        from unittest import mock
+
+        from wama.common.utils import file_references
+        for account, model, field in self._declared():
+            own = model._meta.model_name
+            _el, (rel,) = self._card_listing(model, account, field, f'{own}_long.png')
+            for limit in (file_references._PREFILTER_MAX, 0):
+                with self.subTest(model=model._meta.label, prefilter=limit), \
+                        mock.patch.object(file_references, '_PREFILTER_MAX', limit):
+                    self.assertEqual({rel}, file_references.referenced_outside(
+                        [rel, rel[:-1], f'users/{account.id}/temp/{own}_nobody.png'], set()))
+
     def test_the_question_ignores_the_row_it_is_asked_for(self):
         from wama.common.utils.file_references import is_referenced_elsewhere
         for account, model, field in self._declared():

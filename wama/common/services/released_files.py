@@ -18,8 +18,10 @@ ligne ne le portait — sans le dire. DÉSORMAIS :
      groupée (`notify_long_unused`, tâche quotidienne) ;
   4. ses informations dans le gestionnaire de fichiers le disent en rouge (`status_of`).
 Un fichier libéré qu'une card reprend (redésigné, renvoyé vers une app) n'est plus « inutilisé » :
-chaque lecture REVÉRIFIE les références (`file_references.is_referenced_elsewhere`) et oublie la
-ligne — l'état écrit n'est jamais cru sur parole.
+chaque lecture REVÉRIFIE les références et oublie la ligne — l'état écrit n'est jamais cru sur
+parole. Une LISTE les revérifie en une fois (`file_references.referenced_outside`, une requête par champ
+fichier quel que soit le nombre de fichiers) ; un GESTE sur un fichier (supprimer) le revérifie
+seul, juste avant (`is_referenced_elsewhere`).
 
 ⚠ Ce qui reste un EFFACEMENT réel, hors de ce module : le résultat qu'une card RÉGÉNÈRE (relance :
 l'ancien rendu est remplacé par le sien, `safe_delete_file`), les fichiers de travail internes d'une
@@ -29,6 +31,7 @@ PURGE DE RÉTENTION : une durée choisie par l'utilisateur vaut consentement à 
 """
 import logging
 import os
+import stat
 
 from django.utils import timezone
 
@@ -81,12 +84,29 @@ def release_path(path, user, origin: str = '', card=None):
         return None
 
 
-def _forget_if_used(rows):
-    """Les lignes dont le fichier est REPRIS par une card (ou a disparu) sont oubliées ; rend le reste."""
+def _size_on_disk(path):
+    """La taille du fichier, ou None s'il n'est plus là — UNE lecture du disque pour les deux réponses."""
     from django.conf import settings
+    try:
+        found = os.stat(os.path.join(settings.MEDIA_ROOT, path))
+    except OSError:
+        return None
+    return found.st_size if stat.S_ISREG(found.st_mode) else None
+
+
+def _forget_if_used(rows):
+    """Les lignes dont le fichier est REPRIS par une card (ou a disparu) sont oubliées ; rend le reste,
+    chaque ligne avec la taille lue (`row.size`).
+
+    L'usage de TOUS les fichiers se lit d'un coup (`referenced_outside`, 2026-12-26, D39) : fichier par
+    fichier, la liste d'un compte qui en porte 700 demandait deux minutes au serveur web."""
+    from wama.common.utils.file_references import referenced_outside
+    rows = list(rows)
+    used = referenced_outside([row.path for row in rows], set())
     alive = []
     for row in rows:
-        if still_used(row.path) or not os.path.isfile(os.path.join(settings.MEDIA_ROOT, row.path)):
+        row.size = None if row.path in used else _size_on_disk(row.path)
+        if row.size is None:
             row.delete()
         else:
             alive.append(row)
@@ -124,23 +144,18 @@ def list_unused(user) -> dict:
     mais oublie ceux qu'une card a repris ou qui ont disparu : la liste ne montre que du vrai.
     Rend `{'files': [...], 'total_size': octets}`, le plus anciennement inutilisé d'abord."""
     from datetime import timedelta
-    from django.conf import settings
     from wama.common.models import ReleasedFile
     from wama.common.services.retention import retention_days_for
     now = timezone.now()
     days = retention_days_for(user)
     files, total = [], 0
     for row in _forget_if_used(ReleasedFile.objects.filter(user=user).order_by('released_at')):
-        try:
-            size = os.path.getsize(os.path.join(settings.MEDIA_ROOT, row.path))
-        except OSError:
-            size = 0
-        total += size
+        total += row.size
         # Rétention FINIE : la date à laquelle il partira (au plus tôt après le pré-avis).
         deletes_on = (max(row.released_at + timedelta(days=days),
                           (row.notified_at or now) + timedelta(days=min(pre_notice_days(), days)))
                       if days else None)
-        files.append({**_as_dict(row), 'size': size, 'unused_days': (now - row.released_at).days,
+        files.append({**_as_dict(row), 'size': row.size, 'unused_days': (now - row.released_at).days,
                       'origin_label': origin_label(row.origin),
                       'deletes_on': deletes_on.date().isoformat() if deletes_on else None})
     return {'files': files, 'total_size': total, 'retention_days': days}
