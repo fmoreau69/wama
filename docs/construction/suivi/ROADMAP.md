@@ -6767,7 +6767,7 @@ programmes 3D (Blender, Unreal…), et un outil comme MakeHuman — des corps r�
   · Un LOT = un tableur, une ligne par personnage (`BATCH_FORMAT`, « une app sans entrée »).
   · Le GLB s'envoie à l'Avatarizer par « Envoyer vers » : sa page s'ouvre, le personnage joint, il reste à donner
   la voix. Il porte la mention « synthétique » et les réglages qui le refont.
-  · Mesuré : un vrai personnage par la tâche de la card, 4,8 Mo, 45 s ; 15 gestes navigateur verts sur la page ;
+  · Mesuré : un vrai personnage par la tâche de la card, 4,8 Mo, 59 s ; 15 gestes navigateur verts sur la page ;
   conformité 96 % (Writer 91, Translator 95). ⏳ Restent : ▶, lot lancé, nœud du Studio et outil de l'assistant
   joués par les VRAIS workers (après une relance) ; le regard et le jean (essai du même jour) ; quatre critères
   que n'a aucune app née d'un manifeste ou presque (descriptif moteur, aperçu pendant, durée apprise, messages).
