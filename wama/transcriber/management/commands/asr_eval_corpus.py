@@ -72,6 +72,18 @@ def _schema_choices(name: str) -> tuple:
     return tuple(c.get('value') if isinstance(c, dict) else c[0] if isinstance(c, (list, tuple)) else c
                  for c in param['choices'])
 
+
+def _held(value) -> str:
+    """Un réglage tel que le bilan l'écrit : « oui » / « non » pour une case, et chaque valeur d'un
+    réglage tenu en PLUSIEURS (la source d'un plan d'essais, 2026-12-26), jointes par « + » — une
+    liste ne se met pas en colonne (`format`)."""
+    if isinstance(value, (list, tuple)):
+        return '+'.join(_held(one) for one in value)
+    if isinstance(value, bool):
+        return 'oui' if value else 'non'
+    return str(value)
+
+
 #: Corpus déclarés : clé → manifeste `dataset` (la source, sa licence, sa langue y vivent).
 CORPORA = {'summ-re': 'manifests/datasets/summ-re.json',
            'fleurs-cs': 'manifests/datasets/fleurs-cs.json',
@@ -850,9 +862,9 @@ class Command(BaseCommand):
                                 if s.get('language')})
                 fmt = lambda v: '—' if v is None else f'{100 * v:5.1f} %'
                 self.stdout.write(
-                    f"  #{t.pk:<5} {t.backend:<34} langues={t.language_mode:<6} "
-                    f"prétr={'oui' if t.preprocess_audio else 'non'} "
-                    f"nivel={'oui' if t.level_speech else 'non'} vad={t.vad_mode:<4} {t.status:<8} "
+                    f"  #{t.pk:<5} {_held(t.backend):<34} langues={_held(t.language_mode):<6} "
+                    f"prétr={_held(t.preprocess_audio)} "
+                    f"nivel={_held(t.level_speech)} vad={_held(t.vad_mode):<4} {t.status:<8} "
                     f"WER {fmt(rows.get('wer'))}  CER {fmt(rows.get('cer'))}  "
                     f"accord {fmt(agreement)}  entendues {','.join(heard) or '—'}"
                     + (f"  diar={t.diarization_model} cpWER {fmt(rows.get('cpwer'))} "

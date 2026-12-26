@@ -415,6 +415,10 @@ def _configurations(spec: EvaluationSpec, items: list) -> Dict[int, Tuple[str, s
     varying = [n for n in names if len({repr(v[n]) for v in values.values()}) > 1]
 
     def shown(name, value):
+        if isinstance(value, (list, tuple)):
+            # Un réglage tenu en PLUSIEURS valeurs (la source d'un plan d'essais, avant sa meilleure
+            # version — 2026-12-26) : chacune comme si elle était seule, jamais une liste en clé.
+            return ' + '.join(shown(name, one) for one in value) or '—'
         choices = dict((schema.get(name) or {}).get('choices') or [])
         if isinstance(value, bool):
             return 'oui' if value else 'non'

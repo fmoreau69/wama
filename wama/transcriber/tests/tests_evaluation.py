@@ -619,6 +619,28 @@ class TranscriberEvaluationTest(TestCase):
                          sorted(label.split(' · ', 1)[1] for label in labels))
         self.assertEqual(0.0, rows[0]['rates']['wer'], 'the preprocessed text is the exact one')
 
+    def test_a_card_holding_both_states_of_a_setting_is_named_not_crashed_on(self):
+        """2026-12-26 (several values of a pre-processing, « la voie 1 »): the source of a trial plan
+        holds a LIST in the setting — before its best version exists it is a configuration like
+        another, named « oui + non »; the list was looked up as a key of the choices (TypeError).
+        Held in memory here: the column changes type at the third step."""
+        from wama.common.services.result_evaluation import _configurations, evaluation_spec
+        from wama.transcriber.management.commands.asr_eval_corpus import _held
+        from wama.transcriber.views import _task_for
+        from wama.transcriber.workers import transcribe
+        audio = 'users/0/transcriber/input/meme_audio_plan.wav'
+        source = self._transcript(audio=audio)
+        plain = self._transcript(audio=audio)
+        source.__dict__['preprocess_audio'] = [True, False]
+        labels = {pk: label for pk, (_key, label) in _configurations(
+            evaluation_spec('transcriber'), [source, plain]).items()}
+        self.assertTrue(labels[source.pk].endswith('Prétraitement audio : oui + non'), labels)
+        self.assertTrue(labels[plain.pk].endswith('Prétraitement audio : non'), labels)
+        # The task of a card that holds both: never the one that first resets the setting to false.
+        self.assertIs(transcribe, _task_for(source))
+        self.assertEqual(('oui+non', 'non', 'auto+off'), (_held([True, False]), _held(False),
+                                                         _held(['auto', 'off'])))
+
     def test_settings_that_do_not_change_the_words_do_not_split_the_line(self):
         from wama.common.services.result_evaluation import attach_reference, batch_evaluation
         audio = 'users/0/transcriber/input/meme_audio_resume.wav'

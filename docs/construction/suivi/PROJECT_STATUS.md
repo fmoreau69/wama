@@ -35692,6 +35692,20 @@ curseur, de boutons radio ni d'un interrupteur en deux pastilles ; le serveur le
 (six fichiers d'autres sessions) ; `tests_process_pipeline…exported_manifest…` (`imager`, manifeste
 d'une autre session) et `…fusion_is_one_common_step…` (`transcriber_01`, jumelle non régénérée).
 
+## §PALIER — 2026-12-26, « ORDONNANCEUR DE LOT, MARCHE 7 (voie 1), livrable 2 sur 3 : LES LECTEURS DU TRANSCRIBER DEVANT UNE LISTE » — ✅ mesuré, deux lecteurs corrigés, gardé, sans effet sur la base — 🔚 livrable 3, au signal de Fabien, WAMA ARRÊTÉ
+
+Livrable 1 : `6923bc258`. Mesuré sur le pipeline déclaré du Transcriber (`WAMA_QUALITE §10.12.1`,
+« Ce que la voie 1 exige », point 2) : quel que soit celui des cinq réglages tenu en liste, toute
+étape qui le lit est jouée par les variations — la glu des étapes ne reçoit jamais de liste et n'est
+pas touchée. Corrigés : `result_evaluation._configurations` (libellé « oui + non », la liste était
+cherchée comme clé) et le bilan de `asr_eval_corpus`. Gardes étendues :
+`transcriber.tests_pipeline.TheBestVersionFusesTheVariationsTest`, `transcriber.tests_evaluation` ;
+139 tests verts, deux contre-épreuves rouges.
+
+**Reste — livrable 3, le changement de type des cinq colonnes** (`preprocess_audio`, `denoise_model`,
+`level_speech`, `vad_mode`, `language_mode`) : préparé et validé hors de l'arbre en service, posé
+WAMA arrêté (modèle + migration ensemble), puis `migrate` et relance par Fabien.
+
 ## §PALIER — 2026-12-26 (matin), « PARTAGE DES CLASSEURS » (`WAMA_COLLABORATION §4.9`, étape 3) — ✅ livré, joué dans le navigateur, commité, non poussé — 🔚 relancer, puis card et lot universels
 
 **Décision exécutée** (Fabien, 2026-12-24) : partager un classeur partage ce qu'il contient, par le partage de tout

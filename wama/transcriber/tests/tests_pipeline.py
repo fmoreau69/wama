@@ -955,6 +955,37 @@ class TheBestVersionFusesTheVariationsTest(_Pipeline):
                 ('whisper:b', ['bonjour à tous', 'il est sorti hier']),
                 ('whisper:c', ['bonjour à tous', 'il est parti']))
 
+    def test_every_step_that_reads_a_setting_held_in_several_values_is_left_to_the_variations(self):
+        """2026-12-26 (several values of a pre- or post-processing, « la voie 1 »): the glue of a
+        step reads ONE value (`_vad_filter_for`, `denoiser`, `_level_step`…). Measured on the declared
+        pipeline: whichever of these settings the source holds as a list, every step that reads it —
+        its switch, its watched settings, what it imposes — is played by the variations, which hold
+        one value each; the source never plays it. Held in memory: the columns change type later."""
+        from wama.common.services.batch_plan import variation_steps
+        lists = {'preprocess_audio': [True, False], 'level_speech': [True, False],
+                 'vad_mode': ['auto', 'off'], 'language_mode': ['auto', 'multi'],
+                 'denoise_model': ['auto', 'transcriber:other'], 'backend': ['auto', 'transcriber:other']}
+        for name, values in lists.items():
+            with self.subTest(setting=name):
+                source = Transcript(preprocess_audio=False, level_speech=False)
+                source.__dict__[name] = values
+                readers = {spec.key for spec in PIPELINE.ordered()
+                           if spec.toggle == name or name in PIPELINE.watched_of(spec)}
+                self.assertTrue(readers, 'a setting no step reads would vary nothing')
+                with mock.patch('wama.common.utils.derived_cards.several_settings',
+                                return_value={name: values}):
+                    aside = variation_steps(PIPELINE, source)
+                self.assertLessEqual(readers, aside)
+                self.assertNotIn('best_version', aside)
+        # « With AND without » the denoising: the leveling it imposes follows the variations, unless
+        # the card levels anyway.
+        source = Transcript(preprocess_audio=False, level_speech=False)
+        with mock.patch('wama.common.utils.derived_cards.several_settings',
+                        return_value={'preprocess_audio': [True, False]}):
+            self.assertIn('level', variation_steps(PIPELINE, source))
+            source.level_speech = True
+            self.assertNotIn('level', variation_steps(PIPELINE, source))
+
     def _variations(self):
         from wama.common.utils.derived_cards import variation_role
         Transcript.objects.filter(pk=self.item.pk).update(backend=[k for k, _ in self.VERSIONS])

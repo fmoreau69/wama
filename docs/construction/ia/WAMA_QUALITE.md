@@ -3919,8 +3919,23 @@ sur décision ; toutes les apps recensées, seules les ADOPTANTES transformées)
 >    curseur, de boutons radio ni d'un interrupteur en deux pastilles (`pills`) — le serveur les
 >    accepte (assistant, API, fichier de lot). Les réglages d'échantillonnage (`sampling_*`) et le
 >    curseur d'intention restent hors de la déduction : leur vide est une valeur.
-> 2. ⏳ **les lecteurs du Transcriber rendus sûrs devant une liste**, toujours sans effet sur la base
->    (`views.py:107`, 389, 436, 1129 ; `_transcript_card.html:54` ; `workers.py:454`, 477, 679).
+> 2. ✅ **les lecteurs du Transcriber devant une liste** (2026-12-26, sans effet sur la base) — mesuré
+>    avant d'écrire, sur le pipeline déclaré : quel que soit celui des cinq réglages que la source
+>    tient en liste, TOUTE étape qui le lit (son interrupteur, ses réglages surveillés, ce qu'elle
+>    impose) est jouée par les variations, qui tiennent une valeur chacune — la glu d'une étape
+>    (`_vad_filter_for`, `denoiser`, `_level_step`, `_language_plan`) ne reçoit donc jamais de liste,
+>    et n'est pas touchée. `_task_for` rend bien la tâche `transcribe` devant une liste (jamais celle
+>    qui remet d'abord le réglage à faux) ; la mesure par configuration passait déjà par `_hashable`
+>    (`measures.py:351`) ; les transports JSON de la ⚙ portent une liste telle quelle. Deux lecteurs
+>    seulement auraient cassé, corrigés : le libellé d'une configuration dans la table d'évaluation
+>    (`result_evaluation._configurations` cherchait la liste comme clé des choix — « oui + non »
+>    désormais) et le bilan de `asr_eval_corpus` (une liste mise en colonne). Gardes :
+>    `transcriber.tests_pipeline` (chaque étape qui lit un réglage tenu en liste est laissée aux
+>    variations) et `transcriber.tests_evaluation`. Restes relevés, sans gravité : le badge
+>    « Prétraité » de la card s'affiche pour une source qui tient « avec et sans » ; un réglage tenu
+>    en liste qu'AUCUNE étape allumée ne lit (le modèle d'un débruitage éteint) ne fait qu'une
+>    variation — comme `["auto"]` quand un seul moteur est disponible ; et un réglage `several`
+>    qu'aucune étape ne lit ne ferait rien varier : à garder par un contrat générique au livrable 3.
 > 3. ⏳ **le changement de type** de `preprocess_audio`, `denoise_model`, `level_speech`, `vad_mode`,
 >    `language_mode` (migration `to_jsonb`, types déclarés dans `params.py`), validé dans un arbre à
 >    part sur sa propre base de test, posé seulement au signal de Fabien, WAMA arrêté. Ensuite : geste
