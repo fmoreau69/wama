@@ -64,6 +64,25 @@ def is_giant_reflection(det, iw, ih, area_frac=0.5, max_conf=0.55, unusable_frac
     return conf < max_conf and frac > area_frac
 
 
+def is_weak_large_box(det, iw, ih, area_frac=0.25, max_conf=0.35):
+    """Grande boîte FAIBLE : plus de `area_frac` de l'image avec une confiance sous `max_conf`, en
+    dessous du seuil des reflets géants (2026-12-26, ⚑ `weak_large_boxes`, affichage seul).
+
+    Mesuré sur `4da52df3` (200 boîtes tirées, 50 par caméra, jugées à l'œil sur la vidéo) : sans
+    piste par caméra, 110 sur 111 sont fausses (reflet de vitre ou du capot, façade prise pour un
+    train, trottoir ; 1 douteuse) ; portées par une piste, 18 sur 89 sont de VRAIS véhicules proches,
+    coupés par le bord (et 4 douteuses) — d'où la règle d'affichage qui ne vise que les boîtes sans
+    piste, que le tracking 360° n'associe déjà pas. Miroir JS : `isWeakLargeBox` (index.js)."""
+    if det.get('type') in ('sam3_marking', 'road_mask'):
+        return False
+    conf = det.get('confidence')
+    bb = det.get('bbox')
+    if conf is None or not (isinstance(bb, (list, tuple)) and len(bb) >= 4) or not iw or not ih:
+        return False
+    frac = ((bb[2] - bb[0]) * (bb[3] - bb[1])) / float(iw * ih)
+    return conf < max_conf and frac > area_frac
+
+
 def detect_static_artifacts(session, min_dur_s=10.0, max_px_drift=4.0,
                             min_shuttle_move_m=8.0, min_obs=20):
     """Retourne {(position, track_id), ...} des tracks par-caméra jugés artefacts."""

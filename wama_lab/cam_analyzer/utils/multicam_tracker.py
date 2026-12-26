@@ -56,7 +56,7 @@ PARKED_SPEED_FLOOR_MPS = 2.0
 #: Deux ANCRES de garés plus proches que ceci sont un même objet compté deux fois (mesure `parked_twins`).
 PARKED_TWIN_M = 2.0
 
-from .artifact_filter import is_giant_reflection as _giant_reflection
+from .artifact_filter import is_giant_reflection as _giant_reflection, is_weak_large_box
 
 from .prediction_adapter import (make_local_frame, shuttle_trajectory, pinhole_ego,
                                ego_to_world, _shuttle_pose_at, CLASS_DIMS,
@@ -1062,6 +1062,7 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
     _chain_switch = defaultdict(int)
     _live_chain = {}   # (gid, caméra) -> (chaîne détecteur, dernier instant) — ⚑ birth_same_camera_guard
     _birth_guard = _feat.get('birth_same_camera_guard', True)
+    _weak_large_untracked = defaultdict(int)   # caméra -> grandes boîtes faibles sans piste (mesure)
     for fn in all_fns:
         t = fn / fps * scale + off
         se, sn, sh = _shuttle_pose_at(sh_traj, t)
@@ -1079,6 +1080,10 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
                 # track_id (le tracker global les suit par position monde). Exclut les
                 # fantômes (predicted) qui n'ont ni track_id ni source segmentation.
                 if d.get('track_id') is None and d.get('source') != 'segmentation':
+                    # mesure seule : grandes boîtes faibles sans piste, que la page masque sous la
+                    # bascule d'affichage des grandes boîtes faibles — l'A/B de cette bascule
+                    if not d.get('predicted') and is_weak_large_box(d, iw, ih):
+                        _weak_large_untracked[pos] += 1
                     continue
                 if ((pos, d.get('track_id')) in _artifact_tids
                         or (_feat.get('artifact_filter', True)
@@ -2185,6 +2190,9 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
             'object_scales_applied': _obj.applied if _obj is not None else None,
             # détections placées au loin par la hauteur de boîte (⚑ far_object_height), None bascule coupée
             'far_height_used': _far_used if _far_h else None,
+            # grandes boîtes faibles SANS piste, par caméra — ce que la bascule d'affichage des grandes
+            # boîtes faibles masque à la page (mesure seule : le tracking ne les associe pas)
+            'untracked_weak_large': dict(_weak_large_untracked),
             # courbes de biais de distance de CE calcul (⚑ range_correction les applique au suivant)
             'range_bias': range_bias,
             # ⚑ range_curve_same_pitch : courbes sol ramenées au tangage d'apprentissage, et celles en attente

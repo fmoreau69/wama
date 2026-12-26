@@ -84,6 +84,15 @@ FEATURES = [
             "au prochain calcul des indicateurs ; le masquage à l'affichage est immédiat.",
             default=True, scope='hybrid',
             processes=TRACKING),
+    Feature('weak_large_boxes', 'Masquer les grandes boîtes faibles sans piste',
+            "Sous le filtre des reflets, masque aussi à l'affichage les boîtes de plus de 25 % de l'image "
+            "à confiance < 0,35 qui ne portent AUCUNE piste (reflets qui clignotent, façade prise pour un "
+            "train, trottoir). Mesuré le 2026-12-26 sur ENA_CASA, 200 boîtes jugées sur la vidéo : sans "
+            "piste, 110 fausses sur 111 ; portées par une piste, 18 sur 89 étaient de vrais véhicules "
+            "proches coupés par le bord — celles-là restent visibles. Le tracking 360° n'associe déjà pas "
+            "les boîtes sans piste : rien ne change aux trajectoires ni aux indicateurs. Le compte par "
+            "caméra est dit en console au « Tracking 360° ».",
+            default=False, scope='live'),
     Feature('anchor_heading', 'Cap serveur des stationnés',
             "Cap des véhicules garés = consensus axial du ratio de bbox sur TOUTE la vie "
             "du track (calculé par le tracking 360°), au lieu de l'estimation frame par "
@@ -692,7 +701,8 @@ FEATURE_FAMILIES = (
     FeatureFamily('tracking_360', 'Tracking 360°',
                   ('same_camera_exclusion', 'chain_lock_priority', 'birth_same_camera_guard',
                    'class_family_gate', 'stitch_one_to_one', 'stitch_bidirectional',
-                   'duplicate_chain_merge', 'trajectory_twin_merge', 'artifact_filter'),
+                   'duplicate_chain_merge', 'trajectory_twin_merge', 'artifact_filter',
+                   'weak_large_boxes'),
                   "Comment un même objet est suivi d'une image à l'autre et d'une caméra à l'autre."),
     FeatureFamily('parked', 'Véhicules garés',
                   ('parked_long_exposure', 'parked_twin_merge', 'parked_off_road',

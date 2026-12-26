@@ -3066,6 +3066,10 @@ def _run_global_tracking(session):
         _ps = _gt.get('placement_spread')
         if _ps:
             rs['placement_spread'] = _ps
+        # A/B de la bascule d'affichage des grandes boîtes faibles : ce qu'elle masque, par caméra
+        _wl = _gt.get('untracked_weak_large')
+        if _wl is not None:
+            rs['untracked_weak_large'] = _wl
         # Branches d'intersection APPRISES DU TRAFIC (world_en fraîchement écrits) —
         # remplace la bande perpendiculaire symétrique quand des croisants sont observés.
         try:
@@ -3107,6 +3111,12 @@ def _run_global_tracking(session):
                      "Source de placement : " + ", ".join(
                          f"{k} {v} ({100.0 * v / _tot:.0f} %)" for k, v in sorted(_srcs.items()))
                      + " — un A/B ⚑ ne compare deux configs que si ces parts sont connues (G7).")
+        if _wl:
+            _console(session.user_id,
+                     "Grandes boîtes faibles sans piste (> 25 % de l'image, confiance < 0,35 ; masquées à "
+                     "l'affichage par ⚑ « Masquer les grandes boîtes faibles sans piste ») : " + ", ".join(
+                         f"{k} {v}" for k, v in sorted(_wl.items()))
+                     + " — le tracking ne les associe pas : la bascule ne change que l'affichage.")
         # Métrique A/B chiffrée en console : étalement monde des stationnés (cohérence de
         # placement). À relever en faisant varier la SOURCE du plan de sol (pinhole →
         # ⚑ auto_ground_calib → ⚑ depth_estimation) pour décider sur un chiffre — plus bas =

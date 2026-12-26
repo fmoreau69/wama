@@ -592,6 +592,7 @@ section qui la concerne et dans le CHANGELOG.
 | `antenna_lever` | ON | hybrid | point GPS = antenne (coin arrière droit ENA) ramené au centre arrière |
 | `gps_latency` | OFF | hybrid | la synchro vidéo → GPS ajoute la latence du GPS mesurée par « Cap visuel » (+0,55 s sur ENA_CASA, 2026-10-13) |
 | `artifact_filter` | ON | hybrid | masque les reflets/artefacts fixes (bbox immobile pendant que la navette avance) |
+| `weak_large_boxes` | OFF | live | sous `artifact_filter`, masque aussi les grandes boîtes faibles SANS piste (> 25 % de l'image, conf < 0,35) — 110 fausses sur 111 mesurées le 2026-12-26 ; jamais celles d'une piste (18 vrais véhicules proches sur 89) |
 | `anchor_heading` | ON | live | cap des garés = consensus axial du ratio sur toute la vie du track |
 | `heading_cluster` | ON | compute | prior de cap : garés voisins <15 m partagent leur axe |
 | `sam3_interp` | ON | live | interpolation des marquages SAM3 entre keyframes (fondu aux bords) |

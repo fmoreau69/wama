@@ -2962,8 +2962,7 @@ document.addEventListener('DOMContentLoaded', function () {
             // road_mask/sam3 (rendus en polygone plus haut, pas ici).
             if (overlayMinConf > 0 && det.type !== 'sam3_marking' && det.type !== 'road_mask'
                 && typeof det.confidence === 'number' && det.confidence < overlayMinConf) return;
-            if (camFeat.artifact_filter !== false
-                && (det.artifact || isGiantReflection(det, srcWidth, srcHeight))) return;   // reflets/artefacts
+            if (hiddenAsArtifact(det, srcWidth, srcHeight)) return;   // reflets/artefacts
 
             const [x1, y1, x2, y2] = det.bbox;
             const sx = x1 * scaleX + offsetX;
@@ -3584,6 +3583,28 @@ document.addEventListener('DOMContentLoaded', function () {
         return det.confidence < 0.55 && frac > 0.5;   // > 50 % + conf < 0.55 → reflet quasi certain
     }
 
+    function isWeakLargeBox(det, iw, ih) {
+        // Grande boîte FAIBLE (> 25 % de l'image, confiance < 0,35) — miroir de
+        // `artifact_filter.is_weak_large_box` (2026-12-26). Seule, elle ne masque rien : `hiddenAsArtifact`.
+        if (det.type === 'sam3_marking' || det.type === 'road_mask') return false;
+        if (typeof det.confidence !== 'number') return false;
+        const b = det.bbox;
+        if (!Array.isArray(b) || b.length < 4 || !iw || !ih) return false;
+        const frac = ((b[2] - b[0]) * (b[3] - b[1])) / (iw * ih);
+        return det.confidence < 0.35 && frac > 0.25;
+    }
+
+    function hiddenAsArtifact(det, iw, ih) {
+        // Ce que ⚑ artifact_filter masque, à l'overlay vidéo comme en vue de dessus : les reflets marqués
+        // par le tracking, les fantômes géants, et sous ⚑ weak_large_boxes les grandes boîtes faibles SANS
+        // piste — jamais celles qu'une piste porte : de vrais véhicules proches coupés par le bord en font
+        // partie (18 sur 89 mesurés le 2026-12-26, contre 1 douteuse sur 111 sans piste).
+        if (camFeat.artifact_filter === false) return false;
+        if (det.artifact || isGiantReflection(det, iw, ih)) return true;
+        return !!camFeat.weak_large_boxes && det.track_id == null && det.source !== 'segmentation'
+            && !det.predicted && isWeakLargeBox(det, iw, ih);
+    }
+
     function antennaPoint(pc) {
         // Inverse de antennaCorrect : centre véhicule → position réelle de l'ANTENNE
         // (coin arrière droit). Le marqueur rouge représente l'antenne GPS physique,
@@ -4083,8 +4104,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (det.predicted && !usePrediction) return;
                 // Reflets/artefacts collés à l'image (marqués par le tracking) OU fantômes
                 // géants (bbox énorme + conf basse) : masqués sauf bascule ⚑ désactivée.
-                if (camFeat.artifact_filter !== false
-                    && (det.artifact || isGiantReflection(det, iw, ih))) return;
+                if (hiddenAsArtifact(det, iw, ih)) return;
                 const _geoMount = (camGeo[camPos] || {}).mount;   // bras de levier caméra
                 let g;
                 const isGhost = det.predicted && Array.isArray(det.vehicle_xy);
