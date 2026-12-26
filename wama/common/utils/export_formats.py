@@ -530,6 +530,21 @@ def step_output_file(found: dict, fmt: str = '', title: str = ''):
     return None if built is None else (f"{os.path.splitext(found['name'])[0]}.{built[0]}", built[1])
 
 
+def download_address(app_name: str, item) -> str:
+    """L'adresse du ⬇ d'une card, par sa SURFACE (`enhancer.audio` → `enhancer:audio_download`) ; ''
+    quand son app n'en sert pas. Lue par le volet des versions (`version_views.version_panel`) et par
+    `download_links` — qui composait `<clé>:download` et ne rendait donc RIEN pour une surface de
+    domaine (relecture à neuf du 2026-12-26 : ni lien dans la ligne d'une tâche de l'échange, ni
+    `downloads` de `get_item_result` pour l'audio de l'enhancer)."""
+    from django.urls import reverse
+
+    from wama.common.manifests.codegen.urls_gen import served_route
+    from wama.common.utils.app_modes import surface_routes
+    app, prefix = surface_routes(app_name)
+    route = served_route(app, 'download', [item.pk], prefix=prefix)
+    return reverse(f'{app}:{route}', args=[item.pk]) if route else ''
+
+
 def download_links(app_name: str, item, plain: bool = False) -> list:
     """Ce que le ⬇ d'une card offre, en données : `[{label, url, formats?}]` — les formats de son
     résultat, puis ses sorties d'étapes, une partition ou des paroles avec leurs formats
@@ -538,10 +553,8 @@ def download_links(app_name: str, item, plain: bool = False) -> list:
     `plain` : d'une app qui ne déclare AUCUN format, le lien simple de son ⬇ (le fichier tel quel) —
     pour qui montre le bouton (la ligne d'une tâche dans l'échange, `tool_api.job_progress`) ; sans
     lui, `get_item_result` rend ce fichier par son adresse (`output_url`)."""
-    from django.urls import NoReverseMatch, reverse
-    try:
-        url = reverse(f'{app_name}:download', args=[item.pk])
-    except NoReverseMatch:
+    url = download_address(app_name, item)
+    if not url:
         return []
     can = available_formats(app_name, item)
     done = getattr(item, 'status', '') == 'SUCCESS'

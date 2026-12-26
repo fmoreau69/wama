@@ -2559,6 +2559,8 @@ joués sur une page servie :
   place s'il échoue. La conclusion le dit (`_ONE_MODEL_ARBITER`, `_ONE_MODEL_DECIDED`), et l'export
   d'une discussion le rappelle en tête de la conclusion (`user_discussions.wave_sections`). Sans
   arbitre choisi, ou si l'arbitre est le modèle des avis : inchangé, la conclusion revient au tour.
+  S'il échoue ou n'a pas de couloir, rien ne dit qu'il a conclu (`_ONE_MODEL_ARBITER_FAILED` au
+  modèle du tour, `_ONE_MODEL_UNDECIDED` au lecteur, au-dessus de « Sans conclusion »).
 - **(e) Discord : un message d'étape, mis à jour sur place.** Pendant un tour, la passerelle
   relit toutes les 2,5 s ce que le tour dit faire — la phrase de sa MARQUE
   (`gateway.core.turn_progress`), celle que le web affiche, sans second écouteur — et tient UN
@@ -2595,7 +2597,9 @@ joués sur une page servie :
 - **Fichiers rendus : UNE déclaration** (`tool_trace.OUTPUT_KEYS` / `output_urls`) — l'étape porte
   ses `files`, l'échange du web les lit, la passerelle y prend ses pièces jointes
   (`gateway.core._OUTPUT_KEYS` retiré).
-- **Un tour dû est oublié au changement de discussion** (`takeThread`), **une entrée sans lot dont
+- **Un tour dû est oublié au changement de discussion** (`takeThread` — le correctif est parti dans
+  le commit `45f4adaba` d'une session sœur, qui éditait la même fonction ; ce bloc n'en ajoute que la
+  garde), **une entrée sans lot dont
   le compte dérivé retombe à zéro lève sa marque « une fois »** (`queue-actions.js`), et **le
   verrou d'écriture d'une entrée de cache est une brique** (`common/utils/cache_entry.one_writer`),
   empruntée par la mémoire d'un lancement et par les marques — clés, attentes et durées inchangées.
@@ -2604,7 +2608,40 @@ Gardes : `tests_delegation`, `tests_assistant_surfaces`, `tests_assistant_job_pr
 `tests_assistant_voice_js`, `tests_queue_delete_contract`, `tests_process_governance` et les tests
 de la passerelle — chacune éprouvée par une mutation de la ligne qu'elle garde.
 
-⏳ **À trancher par Fabien** : (a) un message envoyé pendant qu'un tour court — aujourd'hui le
+**Relecture à neuf de ce bloc (2026-12-26, un relecteur sans le contexte de la session)** — aucun
+résultat faux, quatre points à corriger, tous confrontés au code :
+
+- ✅ corrigés : l'arbitre choisi EN ÉCHEC était dit avoir conclu (deux phrases, dont celle du
+  document exporté) ; la ligne d'une tâche de l'audio de l'enhancer n'avait aucun téléchargement
+  (`download_links` composait `<clé>:download` — il lit désormais `download_address`, par surface,
+  et la garde boucle sur toutes les familles suivies au lieu de n'en jouer qu'une) ; le lien de la
+  ligne ouvrait la file en haut de page (il emprunte `WamaQueue.openCard`) ; la phrase de la borne
+  des arguments illisibles écrivait « Deux » à côté de sa constante ; la contre-épreuve du geste
+  `common.preview_chat_job` ne disait pas quand sa règle n'est plus dans la brique.
+- **Porte et sélecteur ne lisent pas la même liste** — le sélecteur de l'assistant offre un modèle
+  local non installé (« à télécharger », comme tout select de catalogue), la porte le refuse en
+  disant de l'installer. Mesuré : 7 modèles de conversation locaux, 0 non installé — aucun cas
+  aujourd'hui. Les deux lectures sont au (g) ci-dessous.
+- Limites qui restent, à ce bloc : (1) le drapeau de vague d'un tour muet plus longtemps que son
+  signe (15 min) ne se voit plus de `claim_wave`, et la phrase suivante le repose à « pas de
+  vague » — possible sur un arbitre très long, les avis étant bornés à 300 s ; (2) une marque dont
+  le retrait final a échoué reste tant que son worker vit (`_alive`), puis se dit « relancé
+  pendant cette réponse » si le tour n'a rien écrit au fil ; (3) Discord : deux messages de la même
+  personne dans le même salon montrent la phrase du DERNIER tour, la fin d'une vague sans
+  sous-agent laisse « Je tire… » jusqu'à la phrase suivante, et en message privé un tour qui change
+  de discussion n'est plus suivi ; (4) dans l'échange du web, une question de statut montre le
+  fichier du job le plus récent (la descente « premier élément d'une liste », celle de la
+  passerelle), sans dédoublonnage entre étapes, et un résultat en erreur ne rend plus ses
+  sorties ; (5) quand l'arbitre conclut seul, `decision.mode` garde `review` alors qu'aucune
+  relecture n'a tourné ; (6) « un autre modèle » se compare par CLÉ — le même modèle servi par une
+  autre source passe pour un autre ; (7) le débordement de la poignée de Comparer n'est mesuré que
+  dans la visionneuse (`knob_out`), sans contre-épreuve navigateur ; (8) l'effet de
+  `autocomplete="new-password"` sur le remplissage de la recherche d'Exploitation n'est pas
+  prouvable par un geste (un navigateur de test n'a pas de gestionnaire de mots de passe).
+
+⏳ **À trancher par Fabien** : (g) un modèle de conversation local NON installé — le refuser à la
+porte (aujourd'hui) et le retirer du sélecteur, ou l'admettre et laisser le tour l'installer par la
+route (`model_readiness.ensure_installed`, comme une tâche d'app) ; (a) un message envoyé pendant qu'un tour court — aujourd'hui le
 second tour part, sait que le premier court et la page suit les deux ; l'alternative est « un seul
 tour à la fois par discussion » (le message attend, `ROADMAP §19.5`, point 3 des discussions à
 plusieurs) ; (b) la seconde vague refusée tant qu'une première court dans la même discussion —

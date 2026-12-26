@@ -1149,6 +1149,16 @@ class CouncilUnderTrialTest(TestCase):
                                    arbiter_answer={'error': 'Décideur en échec : délai'})
         self.assertEqual(1, arbiter_calls[-1], 'one attempt : the chosen arbiter, no replacement')
         self.assertIn('claude_code:opus — Décideur en échec', result['decision']['error'])
+        # … and nothing then says that it concluded (a fresh review, 2026-12-26 : both sentences
+        # stated « la conclusion est celle de l'arbitre » beside « conclus toi-même », and the
+        # exported document printed it above « Sans conclusion »).
+        self.assertIn("n'a pas conclu", result['one_model'])
+        self.assertIn('la TIENNE', result['one_model'])
+        self.assertNotIn('est la sienne seule', result['one_model'])
+        shown = user_discussions.wave_sections({'tool': DELEGATE_TOOL, 'result': result})[-1][1]
+        self.assertIn("l'arbitre choisi n'a pas conclu", shown)
+        self.assertNotIn("est celle de l'arbitre choisi", shown)
+        self.assertIn('Sans conclusion', shown)
         # The chosen arbiter IS the model of the opinions : it would judge its own — nothing concludes.
         with mock.patch.object(assistant_engine, '_named_decider', return_value=('ilaas:g', '')):
             result, _, _, _ = wave([('ilaas', 'g'), ('ollama', 'local')], 'ollama', decide='synthesis')

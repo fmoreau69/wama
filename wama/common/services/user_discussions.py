@@ -167,7 +167,8 @@ def wave_sections(step: dict) -> list:
             body = str(decision.get('text') or '').strip() or (
                 f"_Sans conclusion : {decision.get('error') or 'aucune réponse'}_")
             # Un seul modèle a rendu les avis et l'arbitre choisi a conclu seul : dit AVANT sa
-            # conclusion (`assistant_engine._ONE_MODEL_DECIDED`) — elle n'est pas celle d'un concile.
+            # conclusion (`assistant_engine._ONE_MODEL_DECIDED`) — elle n'est pas celle d'un concile ;
+            # s'il n'a pas conclu, c'est cela qui est dit (`_ONE_MODEL_UNDECIDED`).
             if decision.get('one_model'):
                 body = f"_{decision['one_model']}_\n\n{body}"
         model = str(decision.get('model') or '')

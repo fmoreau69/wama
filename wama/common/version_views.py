@@ -15,16 +15,8 @@ from django.http import Http404, JsonResponse
 from django.views.decorators.http import require_GET, require_POST
 
 
-def download_address(app_name: str, item) -> str:
-    """L'adresse du ⬇ d'une card, par sa SURFACE (`enhancer.audio` → `enhancer:audio_download`) ; '' quand
-    son app n'en sert pas."""
-    from django.urls import reverse
-
-    from wama.common.manifests.codegen.urls_gen import served_route
-    from wama.common.utils.app_modes import surface_routes
-    app, prefix = surface_routes(app_name)
-    route = served_route(app, 'download', [item.pk], prefix=prefix)
-    return reverse(f'{app}:{route}', args=[item.pk]) if route else ''
+# L'adresse du ⬇ d'une card par sa surface vit avec les liens du ⬇ (`export_formats`).
+from wama.common.utils.export_formats import download_address
 
 
 def version_panel(app_name: str, item, user) -> dict:

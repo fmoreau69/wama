@@ -936,20 +936,33 @@
     var label = job.label || jobKey(job);
     if (!job.page_url) { name.textContent = label; return; }
     var link = document.createElement('a');
-    link.href = job.page_url;
-    link.target = '_blank';
-    link.rel = 'noopener';
+    leadToCard(link, job);
     link.title = 'Ouvrir dans l\'app';
     link.textContent = label;
     name.textContent = '';
     name.appendChild(link);
   }
 
+  // ALLER à la card d'une ligne : le geste commun des pages qui montrent un élément hors de son app
+  // (journal, calendrier — `WamaQueue.openCard` : la file de son app, la card mise au point et
+  // sélectionnée à l'arrivée). Un lien nu ouvrait la file en haut de page, dans un autre onglet, et
+  // laissait chercher la card (relecture à neuf du 2026-12-26). Le `href` reste : clic du milieu, ou
+  // page sans la brique.
+  function leadToCard(link, job) {
+    link.href = job.page_url;
+    link.addEventListener('click', function (event) {
+      if (!window.WamaQueue || !window.WamaQueue.openCard) return;
+      if (event.button || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      event.preventDefault();
+      window.WamaQueue.openCard(job.page_url, job.id);
+    });
+  }
+
   function jobLink(url, icon, text, title, file) {
     var link = document.createElement('a');
     link.href = url;
     link.className = 'me-2';
-    if (file) link.setAttribute('download', ''); else { link.target = '_blank'; link.rel = 'noopener'; }
+    if (file) link.setAttribute('download', '');
     if (title) link.title = title;
     link.innerHTML = (icon ? '<i class="' + icon + '"></i> ' : '') + escapeHtml(text);
     return link;
@@ -973,7 +986,9 @@
       });
     });
     if (job.page_url) {
-      links.push(jobLink(job.page_url, 'fas fa-external-link-alt', 'Ouvrir dans l\'app'));
+      var open = jobLink(job.page_url, 'fas fa-external-link-alt', 'Ouvrir dans l\'app');
+      leadToCard(open, job);
+      links.push(open);
     }
     zone.innerHTML = '';
     links.forEach(function (link) { zone.appendChild(link); });

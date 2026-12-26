@@ -2023,6 +2023,17 @@ _ONE_MODEL_ARBITER = (
 #: … et au LECTEUR, avec la conclusion de l'arbitre (`decision.one_model`, `wave_sections`).
 _ONE_MODEL_DECIDED = ("Les avis lus ({count}) viennent d'un seul modèle ({model}) : cette conclusion "
                       "est celle de l'arbitre choisi, pas celle d'un concile.")
+#: L'arbitre choisi n'a PAS conclu (en échec, ou sans couloir) : les deux phrases ci-dessus
+#: affirmeraient une conclusion qui n'existe pas, à côté de « conclus toi-même » (relecture à neuf du
+#: 2026-12-26). Au modèle du tour, puis au lecteur (au-dessus de « Sans conclusion »).
+_ONE_MODEL_ARBITER_FAILED = (
+    "Les {count} avis viennent d'un seul modèle ({model}) : les autres modèles n'ont pas répondu. "
+    "Ce n'est pas un concile, qui en demande au moins deux : ni relectures croisées, ni vote. "
+    "L'arbitre que l'utilisateur a choisi ({arbiter}) n'a pas conclu (`decision.error`), et aucun "
+    "autre n'est tiré à sa place. Dis-le à l'utilisateur ; la conclusion que tu tires de ces avis "
+    "est la TIENNE (le modèle du tour), ni celle d'un concile, ni celle de l'arbitre.")
+_ONE_MODEL_UNDECIDED = ("Les avis lus ({count}) viennent d'un seul modèle ({model}) : ce n'est pas un "
+                        "concile, et l'arbitre choisi n'a pas conclu.")
 #: Un autre tour de la MÊME discussion tient déjà une vague (un message envoyé pendant qu'elle
 #: tourne lance un second tour, `WAMA_LLM` — règle de la voix) : une seconde vague se disputerait
 #: les mêmes modèles. Refusée avec l'état de la première, que le modèle relaie.
@@ -2042,8 +2053,8 @@ _UNREADABLE_ARGS = (
 UNREADABLE_CALLS_MAX = 2
 #: Le dernier tour quand cette borne est atteinte : répondre, plus d'outil — et dire ce qui manque.
 _UNREADABLE_STOP_PROMPT = (
-    "Deux appels d'outil de suite sont arrivés avec des arguments illisibles (coupés) : rien n'a "
-    "été exécuté par eux. N'appelle plus aucun outil : réponds maintenant à l'utilisateur à partir "
+    f"{UNREADABLE_CALLS_MAX} appels d'outil de suite sont arrivés avec des arguments illisibles "
+    "(coupés) : rien n'a été exécuté par eux. N'appelle plus aucun outil : réponds maintenant à l'utilisateur à partir "
     "des résultats ci-dessus — ce qui a été fait, ce qui ne l'a pas été, et propose de reprendre "
     "la demande en plus court ou en plusieurs fois.")
 #: Marque le résultat d'une vague arrêtée par `_DECIDER_REFUSED_FIRST` : la boucle y lit que ce refus
@@ -2706,7 +2717,11 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
         elif failed:
             decision['replaced'] = failed
             decision['replaced_errors'] = errors
-        if lone_arbiter:
+        if lone_arbiter and 'error' in decision:
+            tool_result['one_model'] = _ONE_MODEL_ARBITER_FAILED.format(
+                count=len(opinions), model=opinions[0], arbiter=lone_arbiter)
+            decision['one_model'] = _ONE_MODEL_UNDECIDED.format(count=len(opinions), model=opinions[0])
+        elif lone_arbiter:
             decision['one_model'] = _ONE_MODEL_DECIDED.format(count=len(opinions), model=opinions[0])
         decision['mode'] = decide
         if ranking is not None:

@@ -460,10 +460,15 @@ manifeste** (ce que le kind `app` capte + cible de projection).
   🔄 **La ligne MÈNE quelque part (2026-12-26, Fabien : *« à la fin du process, il n'y a jamais de
   lien pour rediriger vers la card ou télécharger le fichier »*)** : son NOM est le lien vers la
   page où vit sa card (`job_progress.page_url` — `journal.family_queue_url`, la page que donne déjà
-  le lien d'une notification ; WAMA n'a pas d'adresse d'UNE card) et, sous l'aperçu, dans la même
+  le lien d'une notification ; WAMA n'a pas d'adresse d'UNE card : le clic emprunte donc le geste du
+  journal et du calendrier, `WamaQueue.openCard`, qui ouvre la file dans l'onglet et met la card au
+  point à l'arrivée — relecture à neuf du jour, le lien nu ouvrait la file en haut de page) et, sous
+  l'aperçu, dans la même
   ligne, ce que le ⬇ de la card offre une fois la tâche réussie (`job_progress.downloads` —
   `export_formats.download_links`, ses formats et ses sorties d'étapes ; `plain=True` rend le lien
-  du bouton pour une app qui ne déclare aucun format) puis « Ouvrir dans l'app ». Les liens ne sont
+  du bouton pour une app qui ne déclare aucun format ; l'adresse se résout par SURFACE,
+  `export_formats.download_address`, l'audio de l'enhancer compris — gardé sur toutes les familles
+  suivies) puis « Ouvrir dans l'app ». Les liens ne sont
   pas portés par l'aperçu commun lui-même : la card et le volet ont déjà leur ⬇ à côté de lui, il
   les aurait doublés. Gardes : `tests_assistant_job_progress` (serveur et V8), verdict
   `chat_job_links_fault` (`tests_preview_entry`) ; geste `common.preview_chat_job` étendu (en

@@ -2621,7 +2621,7 @@ def chat_job_links_fault(state, done: bool) -> str:
     return ''
 
 
-def check_chat_job_faces(neutralize: bool = False):
+def check_chat_job_faces(neutralize: bool | str = False):
     """Les FACES d'un élément dans l'ÉCHANGE de l'assistant (2026-10-28, Fabien : « intégrer la
     preview dans l'échange avec l'assistant pour avoir le rendu preview — entrée/during/
     comparaison/sortie »). Sur l'accueil, la brique du chat bâtit la ligne d'un job fictif EN COURS
@@ -2659,10 +2659,14 @@ def check_chat_job_faces(neutralize: bool = False):
     def chat_script(route):
         response = route.fetch()
         body = response.text()
-        if neutralize == 'links':
-            body = body.replace('paintJobLinks(row, job);', '')
-        elif neutralize:
-            body = body.replace('this.mountFaces(row, job);', '')
+        # Une contre-épreuve dont la règle n'est plus dans la brique ne retire rien : elle le DIT
+        # (comme `check_preview_step_end`), au lieu de rendre un vert ou un rouge qui ne prouve rien.
+        rule = ('paintJobLinks(row, job);' if neutralize == 'links'
+                else 'this.mountFaces(row, job);' if neutralize else '')
+        if rule and rule not in body:
+            faults.append(f"contre-épreuve « {neutralize} » : la règle à retirer n'est plus dans la brique")
+        if rule:
+            body = body.replace(rule, '')
         route.fulfill(response=response, body=body)
 
     try:

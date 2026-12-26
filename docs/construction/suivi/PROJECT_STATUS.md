@@ -35807,3 +35807,28 @@ Cause, mesures et correctif proposé : `WAMA_VERIFICATION §12.12`.
 
 Rouges sous Windows et verts sous WSL (14 : `tests_claude_subscription` ×6, `tests_light_inputs` ×5, `tests_identifier_language`
 ×2, `ScheduleScriptsTest`) : du poste ou réparés entre-temps, pas des défauts connus.
+
+## §SUITE — 2026-12-26 (matin), « RELECTURE À NEUF DE baacb40e2 : QUATRE CORRECTIONS, LIMITES ÉCRITES » — 🔚 relancer web, workers, passerelle Discord ; jouer les deux gestes navigateur
+
+Un relecteur sans le contexte de la session a relu `baacb40e2` (44 fichiers) : aucun résultat faux,
+quatre points à corriger, tous confrontés au code et corrigés ici ; le reste est écrit comme limite à
+`WAMA_HARNESS §9` (« Relecture à neuf de ce bloc »).
+
+- **L'arbitre choisi EN ÉCHEC n'est plus dit avoir conclu** (`_ONE_MODEL_ARBITER_FAILED`,
+  `_ONE_MODEL_UNDECIDED`) — le modèle du tour recevait « la conclusion est celle de l'arbitre » à
+  côté de « conclus toi-même », et le document exporté l'imprimait au-dessus de « Sans conclusion ».
+- **La ligne d'une tâche de l'audio de l'enhancer a son téléchargement** : `download_links` lit
+  l'adresse du ⬇ par SURFACE (`export_formats.download_address`, déménagée de `version_views`) ; la
+  garde boucle sur toutes les familles suivies, sans nom d'app.
+- **Le lien de la ligne va à la CARD** : clic simple → `WamaQueue.openCard` (le geste du journal et
+  du calendrier : la file dans l'onglet, la card mise au point) ; le lien nu ouvrait la file en haut
+  de page dans un autre onglet.
+- Petits : la phrase de la borne des arguments illisibles lit sa constante ; la contre-épreuve du
+  geste `common.preview_chat_job` dit quand sa règle n'est plus dans la brique ; un identifiant.
+
+Prouvé : 358 tests du périmètre, un seul rouge et il est à une autre session
+(`FullTextOnHoverTest.test_no_page_copies_a_text_into_its_title`) ; cinq mutations en processus,
+toutes rouges par leur cause. 🔄 Toujours écrits, pas joués : `common.preview_layout`,
+`common.preview_chat_job` (carte prise, et le code n'est pas en service avant la relance).
+⏳ À Fabien, en plus de (a)(b)(c) : (g) un modèle de conversation local non installé — refusé à la
+porte et offert par le sélecteur (mesuré : 0 cas sur 7 aujourd'hui).

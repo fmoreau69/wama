@@ -138,6 +138,28 @@ class JobProgressTest(TestCase):
         from wama.tool_api import TRIAD_SPECS
         self.assertEqual([], sorted(set(TRIAD_SPECS) - set(DetailRegistry.registered_apps())))
 
+    def test_every_followed_family_offers_the_file_of_its_done_item(self):
+        """Every family the exchange follows, no app named : the ⬇ of a done item resolves by its
+        SURFACE (`export_formats.download_address`) — a domain surface serves it behind its prefix
+        (`enhancer:audio_download`). Composed as `<key>:download`, the line of an audio enhancement
+        had its page and NO file (a fresh review, 2026-12-26)."""
+        from django.utils.module_loading import import_string
+        from wama.common.utils.app_modes import surface_routes
+        from wama.common.utils.export_formats import download_address, download_links
+        from wama.tool_api import TRIAD_SPECS
+        behind_a_prefix = []
+        for family, spec in TRIAD_SPECS.items():
+            with self.subTest(family=family):
+                item = import_string(spec['model'])(pk=1, status='SUCCESS')
+                address = download_address(family, item)
+                self.assertTrue(address, 'its app serves a download')
+                links = download_links(family, item, plain=True)
+                self.assertTrue(links, 'a done item offers at least its file')
+                self.assertTrue(all(link['url'].startswith(address) for link in links))
+                if surface_routes(family)[1]:
+                    behind_a_prefix.append(family)
+        self.assertTrue(behind_a_prefix, 'the case this guard exists for is still declared')
+
     def test_without_a_declared_name_the_label_is_the_common_readable_name(self):
         """A line that declares no `name` (most declare `filename` or `prompt`): the label is the
         common rule of an element's readable name (`batch_views.element_label`)."""
@@ -645,6 +667,8 @@ class ChatFollowsTheJobsTest(SimpleTestCase):
               n.appendChild = function (c) { n.children.push(c); };
               n.setAttribute = function (k, v) { n.attrs[k] = v; };
               n.remove = function () {};
+              n.heard = {};
+              n.addEventListener = function (kind, f) { n.heard[kind] = f; };
               Object.defineProperty(n, 'innerHTML', {
                 get: function () { return n.html; },
                 set: function (v) { n.html = v; if (v === '') n.children = []; } });
@@ -661,6 +685,20 @@ class ChatFollowsTheJobsTest(SimpleTestCase):
             var row = chat.jobRow(job), zone = row._links;
             var running = [name.children.length, name.children[0].tag, name.children[0].href,
                            name.children[0].textContent, name.children[0].target, shown(zone), zone.hidden];
+            // The click GOES to the card (the common gesture of the journal and the calendar) ; a
+            // click meant for another tab, or a page without the brick, keeps the plain link.
+            var went = [], stopped = 0;
+            function click(link, more) {
+              var event = {button: 0, preventDefault: function () { stopped += 1; }};
+              Object.keys(more || {}).forEach(function (k) { event[k] = more[k]; });
+              link.heard.click(event); }
+            click(name.children[0]);
+            window.WamaQueue = {openCard: function (url, id) { went.push([url, id]); }};
+            click(name.children[0]);
+            click(zone.children[0]);
+            click(zone.children[0], {ctrlKey: true});
+            click(zone.children[0], {button: 1});
+            delete window.WamaQueue;
             job = {family: 'describer', id: 3, status: 'SUCCESS', progress: 100, terminal: true, ok: true,
                    label: 'photo.png', page_url: '/describer/', downloads: [
                      {label: 'Texte <brut>', url: '/describer/download/3/?format=txt'},
@@ -672,10 +710,16 @@ class ChatFollowsTheJobsTest(SimpleTestCase):
             var bare = chat.jobRow({family: 'describer', id: 4, status: 'RUNNING', progress: 0,
                                     terminal: false, label: 'sans page'});
             return {running: running, done: done, kept: zone.children[0] === first, hidden: zone.hidden,
+                    went: went, stopped: stopped, files: zone.children.slice(0, -1).map(function (c) {
+                      return !!c.heard.click; }),
                     escaped: zone.children[0].html, bare: [name.textContent, bare._links.hidden]};
         })()""")
-        self.assertEqual([1, 'a', '/describer/', 'photo.png', '_blank',
+        self.assertEqual([1, 'a', '/describer/', 'photo.png', None,
                           [['/describer/', "Ouvrir dans l'app", False]], False], out['running'])
+        self.assertEqual([[['/describer/', 3], ['/describer/', 3]], 2], [out['went'], out['stopped']],
+                         'the name and « Ouvrir dans l\'app » go to the CARD, in this tab ; nothing '
+                         'without the brick, with ctrl or the middle button')
+        self.assertEqual([False] * 4, out['files'], 'a download stays a download')
         self.assertEqual([['/describer/download/3/?format=txt', 'Texte &lt;brut&gt;', True],
                           ['/d/3/?output=score&format=pdf', 'Partition', True],
                           ['/d/3/?output=score&format=pdf', 'pdf', True],

@@ -262,10 +262,10 @@ class DiscussionsTest(TestCase):
         from django.core.cache import cache
 
         from wama.common.services import conversation_store as store
-        fil = store.thread(self.user, thread_key='onglet-a')
-        fil.title = 'Reprise ailleurs'
-        fil.save(update_fields=['title'])
-        number, other = store.ref_of(fil), store.thread(self.user, thread_key='onglet-b')
+        resumed = store.thread(self.user, thread_key='onglet-a')
+        resumed.title = 'Reprise ailleurs'
+        resumed.save(update_fields=['title'])
+        number, other = store.ref_of(resumed), store.thread(self.user, thread_key='onglet-b')
         self.assertEqual(store._running_key(self.user, 'onglet-a', 'web'),
                          store._running_key(self.user, number, 'discord'))
         with store.turn_running(self.user, 'onglet-a', 'au web'):
