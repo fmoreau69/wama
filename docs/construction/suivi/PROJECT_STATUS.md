@@ -1075,3 +1075,50 @@ Réponses de Fabien au bloc du matin ; détail et avis du concile : `WAMA_QUALIT
   1 012) est compté à sa source et sa paire jamais rangée — mesures et piste : `WAMA_QUALITE §10.13`.
 - 🔴 Relancer gunicorn et les workers : la page des sources et le rejeu de la nuit servent le code d'avant.
 - ⏳ Vagues d'Albert (Ministral, gpt-oss, deepseek) ; question (ii) du modèle LOCAL qui dépasse son délai.
+
+## §CLÔTURE — 2026-12-26 (nuit), « CHOISIR UN MODÈLE NON INSTALLÉ : LE CHOIX SURVIT AU RECHARGEMENT ; RÉGLAGES DU VOLET » — ✅ commité (`906193856`, `e9372b061`, `6c85dd28a`), joué en service, non poussé — 🔚 au portage, les menus écrits à la main
+
+Suite du bloc de l'après-midi « CHOISIR UN MODÈLE NON INSTALLÉ ». Demande de Fabien : jouer le geste en service, régler la
+première limite (recharger la page perdait le choix en attente), laisser la seconde au portage.
+
+- **Le geste `common.absent_model.ui` est vert en service**, et `common.absent_model_reload.ui`, neuf, aussi. Règles et
+  limites : `PROSPECTION_PIPELINE`, « Le geste au moment du CHOIX ».
+- **Défauts du volet trouvés par les relectures, plus anciens que la demande, corrigés** (`CARD_DESIGN`, « le volet attend
+  aussi SES LISTES » et les deux puces suivantes) : une card ouverte avant l'arrivée des listes montrait « auto » au lieu de
+  son modèle, et le premier réglage touché l'écrivait ; un réglage touché juste avant de changer de card partait à la
+  suivante ; deux réglages de suite laissaient la card sur l'ancienne valeur ; un choix fait par un bouton (graine tirée,
+  voix ou fichier de la médiathèque) se voyait sans s'enregistrer.
+- **Quatre relectures à neuf** ; la dernière a lu l'arbre avant le commit `6c85dd28a`. Ses corrections (envois un par un,
+  card ouverte dans un autre volet, volet inerte attendu, trois boutons) sont dans ce commit et n'ont PAS été relues à neuf ;
+  elles ont leurs gardes et leurs contre-épreuves rouges.
+- `cp_index_altered.js`, fichier temporaire sans usage : supprimé, avec l'accord de Fabien.
+
+**Restes de ce chantier** (à lui) :
+1. ⏳ les menus écrits à la main : profils du cam_analyzer, réglages d'utilisateur de l'anonymizer (au portage, décision de
+   Fabien du 2026-12-26) ;
+2. ⏳ une liste de modèles qui échoue se dit, mais n'empêche pas d'enregistrer la première option du menu (`CARD_DESIGN`) ;
+3. ⚠ deux installations et une question ouverte en même temps : la première finie se dit, sans se poser ;
+4. la jumelle `anonymizer_01` (hors dépôt) garde l'ancien `right_panel.js`, une ligne : à sa prochaine régénération.
+
+**Relance** (état au 26/12, 23 h 45) : le JavaScript est servi. Le serveur web est à relancer pour une seule chose, la
+raison rendue quand un modèle est « déjà installé » (`model_manager/views.py`, `e9372b061`). `/supervision` dit l'état.
+
+**Rouges laissés, par leur nom — aucun dans les fichiers de ce chantier** (1 727 tests, neuf parts, 23 h 30) :
+- `tests_temperature` : `test_a_task_without_a_setting_keeps_its_steady_temperature`,
+  `test_the_describer_coherence_reads_the_column_and_none_is_the_models`, `test_the_guard_sees_the_calls` — les appels passent
+  depuis peu par `llm_utils.card_llm`, le test cherche l'ancienne forme (commits du 26/12 sur `llm_utils`) ;
+- `tests_node_settings.test_every_shown_setting_reaches_the_element` (avatarizer, modeler_01 : ajout refusé sans texte ni audio) ;
+- `tests_display_format.test_no_duration_is_written_by_hand_outside_the_brick` (assistant, calendrier, nocturne…, le plus
+  ancien vu du 2026-12-01) ;
+- `tests_queue_dnd.test_le_menu_d_une_card_garde_ses_quatre_gestes_dans_l_ordre` (entrée « Filiation », `4110f4a3f`) ;
+- `tests_preview_entry.test_no_page_copies_a_text_into_its_title` (`wama-queue-*`) ;
+- `tests_volet` : `test_a_section_the_page_fills_is_rendered`, `test_a_button_says_its_key_from_the_registry_not_from_its_brick`,
+  `test_une_page_sans_section_perd_son_aside_et_rend_sa_largeur` ;
+- `tests_inspecteur_registre.test_every_page_declaring_a_container_includes_the_host` (`_supervision.html`) ;
+- `tests_settings_surfaces` : `test_no_new_setting_lives_on_one_surface_only`, `test_the_declared_gaps_are_still_real` ;
+- `tests_identifier_language` : 136 noms de classes pour 135, 1 301 noms de tests pour 1 300 ;
+- geste `transcriber.batch_actions` : un délai de 30 s sur quatre passages, vert avant et deux fois après, sans changement ;
+- gestes `composer.settings` et `composer.panel_reflect` : les cards d'essai de la page de partition portent une durée de
+  210 s, que le curseur du modèle (30 s) ne montre pas.
+
+**Contrôles attendus** : `check_docs` 0 cassée, 0 périmée sur 5 549 ; `check_redundancy` 241, aucune dans ces fichiers.
