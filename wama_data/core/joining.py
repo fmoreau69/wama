@@ -10,7 +10,7 @@ Trois façons de joindre, trois fonctions — la méthode se DÉCLARE, elle n'es
   • JUXTAPOSER (`take` seul) : les échantillons des segments, à leur temps d'ORIGINE. Le trou entre
     deux segments est une absence. Rien n'est perdu ni changé ; les calculs se font par segment
     (`calculation.per_segment`).
-  • CONCATÉNER (`take` + `pieces[…]['shift']`) : les mêmes échantillons sur un temps CONTINU, le
+  • CONCATÉNER (`take` + `on_continuous_time`) : les mêmes échantillons sur un temps CONTINU, le
     temps d'origine gardé à côté. Aucune valeur ne change ; un calcul glissant voit désormais les
     deux côtés d'une jonction comme voisins.
   • RACCORDER (`blend_joints`) : les valeurs voisines d'une jonction CHANGENT pour effacer le saut.
@@ -50,18 +50,21 @@ def pieces(segments: Sequence[Dict[str, Any]], *, spacing_s: float = 0.0) -> Lis
 
     Chacun porte `rank` (le rang du segment dans la table reçue, à partir de 1), `name`, `start` et
     `end` (None : ouvert), `trimmed` (les secondes ôtées par un segment précédent qui le recouvre) et
-    `shift` : ce qu'il faut AJOUTER à un instant du morceau pour le lire sur le temps continu, qui
-    commence à 0 et laisse `spacing_s` entre deux morceaux. `shift` vaut None pour tout morceau qui
-    suit un segment ouvert (sa durée n'est pas connue).
+    `at` : l'instant où il COMMENCE sur le temps continu, qui part de 0 et laisse `spacing_s` entre deux
+    morceaux (`on_continuous_time` y lit un instant).
 
-    Un segment entièrement recouvert par un précédent ne donne aucun morceau.
+    Un segment entièrement recouvert par un précédent ne donne aucun morceau ; un segment sans début
+    est refusé : on ne saurait pas ce qu'il prend.
     """
     if spacing_s < 0:
         raise ValueError("l'espace entre deux segments ne peut pas être négatif")
+    for rank, segment in enumerate(segments, start=1):
+        if missing(segment.get('start')):
+            raise ValueError(f"le segment {rank} n'a pas de début")
     ordered = sorted(enumerate(segments, start=1), key=lambda pair: (pair[1]['start'], pair[0]))
     out: List[Dict[str, Any]] = []
     reached: Optional[float] = None       # jusqu'où les morceaux précédents ont pris
-    clock: Optional[float] = 0.0          # où en est le temps continu
+    clock = 0.0                           # où en est le temps continu
     for rank, segment in ordered:
         start = segment['start']
         end = None if missing(segment.get('end')) else segment['end']
@@ -72,12 +75,20 @@ def pieces(segments: Sequence[Dict[str, Any]], *, spacing_s: float = 0.0) -> Lis
             continue
         name = segment.get('name')
         out.append({'rank': rank, 'name': '' if missing(name) else str(name), 'start': begin, 'end': end,
-                    'trimmed': begin - start, 'shift': None if clock is None else clock - begin})
+                    'trimmed': begin - start, 'at': clock})
         if end is None:
             break                         # ouvert : tout ce qui suit est à lui
         reached = end
         clock = clock + (end - begin) + spacing_s
     return out
+
+
+def on_continuous_time(t: float, part: Dict[str, Any]) -> float:
+    """L'instant `t` d'un morceau, lu sur le temps continu : où le morceau y commence, plus le temps
+    écoulé depuis son début. ⚠ Dans CET ordre : ajouter un décalage déjà arrondi (`at - start`) faisait
+    reculer le temps de 2e-15 s à une jonction sur quatre tirages (mesuré le 2026-12-26), et tout calcul
+    glissant refuse un temps qui recule. Ainsi la fin d'un morceau est exactement le début du suivant."""
+    return part['at'] + (t - part['start'])
 
 
 def take(times: Sequence[float], parts: Sequence[Dict[str, Any]]) -> List[Tuple[int, int]]:

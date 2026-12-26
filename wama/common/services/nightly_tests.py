@@ -454,11 +454,14 @@ def sweep_test_witnesses() -> int:
     # 4. Le dossier TEMPORAIRE du système, où `_fichier_temoin` FABRIQUE ses témoins avant de
     #    les déposer : un scénario interrompu entre les deux les y laisse (mesuré 13/09 : 3 dans
     #    `/tmp`, datés des 01-02/09). Même borne de NOM — et uniquement notre préfixe explicite,
-    #    jamais la forme `tmpXXXXXXXX` que d'autres programmes produisent aussi.
+    #    jamais la forme `tmpXXXXXXXX` que d'autres programmes produisent aussi. Un témoin récent
+    #    peut être celui d'un scénario EN COURS dans une autre session : il attend `LEFTOVER_MIN_AGE`.
     import tempfile
+    import time
+    oldest_in_use = time.time() - LEFTOVER_MIN_AGE.total_seconds()
     for chemin in Path(tempfile.gettempdir()).glob('wama_temoin_*'):
         try:
-            if chemin.is_file():
+            if chemin.is_file() and chemin.stat().st_mtime < oldest_in_use:
                 chemin.unlink()
                 n += 1
         except OSError as exc:                               # pragma: no cover

@@ -127,19 +127,28 @@ def signal_window(signal: Signal, offset: float, t0: Optional[float], t1: Option
     first = signal.rows(0, 1) or [{}]
     names = wanted_columns(list(first[0]), columns, name)
     i0, i1 = signal.range_indices(low, high)
-    if i1 - i0 <= buckets:
+    if i1 - i0 <= buckets or high <= low:
         # Un échantillon de plus de chaque côté : la courbe ne s'arrête pas avant les bords.
-        i0, i1 = max(0, i0 - 1), min(len(signal), i1 + 1)
-        rows = [[row.get(n) for n in names] for row in signal.rows(i0, i1) or []]
-        return raw_window(window, names, [signal.time_at(i) for i in range(i0, i1)], rows, offset)
+        kept = [i for i in (i0 - 1, *range(i0, min(i1, i0 + buckets)), i1) if 0 <= i < len(signal)]
+        held = {i: (signal.rows(i, i + 1) or [{}])[0] for i in (i0 - 1, i1) if i in kept}
+        held.update(enumerate(signal.rows(i0, min(i1, i0 + buckets)) or [], start=i0))
+        rows = [[held[i].get(n) for n in names] for i in kept]
+        return raw_window(window, names, [signal.time_at(i) for i in kept], rows, offset)
+    # La loi de la voie SQL, à l'identique : la même tranche pour le même instant (l'échantillon du bord
+    # dans la dernière), et une valeur absente ou NaN ne compte pas, sans emporter sa tranche.
     groups: Dict[int, Dict[str, Tuple[Any, Any]]] = {}
-    text = [n for n in names if any(isinstance(row.get(n), str) for row in signal.rows(i0, i1) or [])]
-    for column in names:
-        if column in text:
-            continue
-        # La dernière tranche de `decimate_values` exclut sa borne : l'échantillon du bord y entre ici.
-        for b in signal.decimate_values(low, math.nextafter(high, math.inf), buckets, column):
-            groups.setdefault(b['bucket'], {})[column] = (b['min'], b['max'])
+    step, text = (high - low) / buckets, set()
+    for i, row in enumerate(signal.rows(i0, i1) or [], start=i0):
+        extremes = groups.setdefault(min(int((signal.time_at(i) - low) / step), buckets - 1), {})
+        for name in names:
+            value = row.get(name)
+            if value is None or value != value:
+                continue
+            if not _is_number(value):
+                text.add(name)
+                continue
+            least, most = extremes.get(name, (value, value))
+            extremes[name] = (min(least, value), max(most, value))
     band_window(window, [n for n in names if n not in text], low, high, buckets, groups, i1 - i0, offset)
-    window.not_drawn.extend(text)
+    window.not_drawn.extend(n for n in names if n in text)
     return window

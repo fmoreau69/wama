@@ -39,6 +39,7 @@ comprises : aucune vue n'était encore écrite nulle part, et la première route
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -77,8 +78,10 @@ class Track:
     fields: Tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        if not self.stream:
+        if not self.stream or not isinstance(self.stream, str):
             raise ValueError("une piste doit nommer son flux")
+        if not isinstance(self.fields, tuple) or not all(isinstance(name, str) for name in self.fields):
+            raise ValueError(f"« {self.stream} » : les champs d'une piste sont une liste de noms de colonnes")
 
 
 @dataclass(frozen=True)
@@ -94,6 +97,12 @@ class Window:
     buckets: int = 0
 
     def __post_init__(self) -> None:
+        for bound in (self.t0, self.t1):
+            if bound is not None and (isinstance(bound, bool) or not isinstance(bound, (int, float))
+                                      or not math.isfinite(bound)):
+                raise ValueError(f"une borne de fenêtre est un nombre de secondes, pas {bound!r}")
+        if isinstance(self.buckets, bool) or not isinstance(self.buckets, int):
+            raise ValueError(f"buckets est un nombre ENTIER de tranches, pas {self.buckets!r}")
         if self.buckets < 0:
             raise ValueError("buckets est un nombre de tranches (≥ 0), pas un indicateur")
         if self.t0 is not None and self.t1 is not None and self.t1 < self.t0:
@@ -167,9 +176,11 @@ def from_dict(raw: Mapping[str, Any]) -> View:
     w = raw.get('window') or {}
     return View(
         name=raw.get('name', ''),
-        tracks=tuple(Track(stream=t.get('stream', ''), fields=tuple(t.get('fields') or ()))
+        # Un texte est une suite de lettres : `tuple('value')` en ferait cinq colonnes.
+        tracks=tuple(Track(stream=t.get('stream', ''),
+                           fields=t['fields'] if isinstance(t.get('fields'), str) else tuple(t.get('fields') or ()))
                      for t in (raw.get('tracks') or ())),
-        window=Window(t0=w.get('t0'), t1=w.get('t1'), buckets=int(w.get('buckets') or 0)),
+        window=Window(t0=w.get('t0'), t1=w.get('t1'), buckets=w.get('buckets') or 0),
         derived=tuple(DerivedColumn(function=d.get('function', ''), stream=d.get('stream', ''),
                                     params=dict(d.get('params') or {}), name=d.get('name', ''))
                       for d in (raw.get('derived') or ())),

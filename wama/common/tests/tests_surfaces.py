@@ -7981,11 +7981,21 @@ class DataPluginBricksTest(SimpleTestCase):
         self.assertEqual(['body', 'car'], run('C.tracksOf(d).map(function (t) { return t.name; })'),
                          'a stream without a sample in the window draws nothing')
         self.assertEqual([[{'keys': ['ecg:min', 'ecg:max'], 'label': 'body · ecg (mV)', 'scale': 'mV'},
-                           {'keys': ['eda'], 'label': 'body · eda', 'scale': 'body'}],
+                           {'keys': ['eda'], 'label': 'body · eda', 'scale': 'flux body'}],
                           [{'keys': ['v'], 'label': 'car · v (m/s)', 'scale': 'm/s'}]], run('C.curvesOf(C.tracksOf(d))'))
         self.assertEqual([['ecg', 'y'], ['eda', 'y']],
                          run('C.curvesOf(C.tracksOf(d.tracks.body))[0].map(function (c) '
                              '{ return [c.label.slice(0, 3), c.scale]; })'), 'one stream alone keeps ONE scale')
+        # What the reading leaves out is told, and the slot's columns are ASKED for, not only filtered.
+        told = {'tracks': {'body': {'meta': {'not_drawn': ['mode'], 'not_shown': ['c11']}}, 'car': {'meta': {}}}}
+        self.assertEqual({'text': ['body · mode'], 'more': ['body · c11']}, run('C.leftOut(%s)' % json.dumps(told)))
+        self.assertEqual({'text': [], 'more': []}, run('C.leftOut(d.tracks.body)'))
+        one, both = [{'stream': 'body'}], [{'stream': 'body'}, {'stream': 'car'}]
+        for tracks, wanted, asked in ((one, ['c11'], [{'stream': 'body', 'fields': ['c11']}]), (one, None, one),
+                                      (both, ['c11'], both),
+                                      ([{'stream': 'body', 'fields': ['a']}], ['c11'], [{'stream': 'body', 'fields': ['a']}])):
+            view = run('C.viewFor(%s, %s, {buckets: 100})' % (json.dumps({'name': 'v', 'tracks': tracks}), json.dumps(wanted)))
+            self.assertEqual({'name': 'v', 'tracks': asked, 'window': {'buckets': 100}}, view)
 
     def test_the_window_of_a_chart_stays_in_the_recording_and_under_the_pointer(self):
         from py_mini_racer import MiniRacer

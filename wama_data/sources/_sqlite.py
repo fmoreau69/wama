@@ -187,9 +187,11 @@ class SqliteSourceReader(SourceReader):
             pas = (t1 - t0) / buckets
             with self._open(path) as con:
                 rows = con.execute(
-                    f'SELECT CAST(("{tcol}" - ?) / ? AS INTEGER) AS b, '
+                    f'SELECT CAST(("{tcol}" - ?) / ? AS INTEGER), '
                     f'MIN("{column}"), MAX("{column}") FROM "{table}" '
-                    f'WHERE "{tcol}" >= ? AND "{tcol}" < ? GROUP BY b',
+                    # La première colonne RENDUE, jamais un alias : SQLite lui préfère une colonne de la
+                    # table qui porterait le même nom, et grouperait par ses valeurs.
+                    f'WHERE "{tcol}" >= ? AND "{tcol}" < ? GROUP BY 1',
                     (t0, pas, t0, t1)).fetchall()
             return {int(b): (lo, hi) for b, lo, hi in rows if b is not None}
 
@@ -250,20 +252,19 @@ class SqliteSourceReader(SourceReader):
             held = one(f'COUNT(*) FROM (SELECT 1 FROM {table} WHERE {inside} LIMIT ?)', low, high, buckets + 1)
             if held <= buckets or high <= low:
                 # Un échantillon de plus de chaque côté : la courbe ne s'arrête pas avant les bords.
-                before = one(f'MAX({when}) FROM {table} WHERE {when} < ?', low)
-                after = one(f'MIN({when}) FROM {table} WHERE {when} > ?', high)
-                found = con.execute(
-                    f'SELECT {", ".join([when] + [ident(n) for n in names])} FROM {table} '
-                    f'WHERE {inside} ORDER BY {when} LIMIT ?',
-                    (low if before is None else before, high if after is None else after,
-                     buckets + 2)).fetchall()
+                def rows(where, *bound):
+                    return con.execute(f'SELECT {", ".join([when] + [ident(n) for n in names])} FROM {table} '
+                                       f'WHERE {where} LIMIT ?', bound).fetchall()
+                found = (rows(f'{when} < ? ORDER BY {when} DESC', low, 1)
+                         + rows(f'{inside} ORDER BY {when}', low, high, buckets)
+                         + rows(f'{when} > ? ORDER BY {when}', high, 1))
                 return raw_window(window, names, [r[0] for r in found], [r[1:] for r in found], offset)
             whole = 'NOT INDEXED' if high - low > (last - first) * 2 / 3 else ''
             extremes = ''.join(f', MIN({ident(n)}), MAX({ident(n)})' for n in names)
             groups, count = {}, 0
             for row in con.execute(
-                    f'SELECT MIN(CAST(({when} - ?) / ? AS INTEGER), ?) AS b, COUNT(*){extremes} '
-                    f'FROM {table} {whole} WHERE {inside} GROUP BY b',
+                    f'SELECT MIN(CAST(({when} - ?) / ? AS INTEGER), ?), COUNT(*){extremes} '
+                    f'FROM {table} {whole} WHERE {inside} GROUP BY 1',
                     (low, (high - low) / buckets, buckets - 1, low, high)):
                 count += row[1]
                 groups[row[0]] = {n: (row[2 + 2 * i], row[3 + 2 * i]) for i, n in enumerate(names)}

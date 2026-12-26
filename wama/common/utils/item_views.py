@@ -91,8 +91,8 @@ CLEAR_SCOPES = {
 }
 
 
-#: Le champ que la page joint à « lancer / effacer la file » quand un CLASSEUR la filtre : les cards
-#: qu'elle MONTRE (Fabien, 2026-12-24 : ces deux gestes n'agissent que sur ce qu'on voit). La page le
+#: Le champ que la page joint à « lancer / effacer la file » quand un filtre la réduit (classeur, statut,
+#: recherche) : les cards qu'elle MONTRE (Fabien, 2026-12-24 : ces deux gestes n'agissent que sur ce qu'on voit). La page le
 #: dit, le serveur ne refait pas la règle du filtre (`wama-binders.js`, `paint`).
 SHOWN = 'shown'
 
@@ -339,7 +339,7 @@ def start_queue(declaration, user, *, settings=None, apply_settings=None, on_que
     `apply_settings` doit donc rester SANS effet hors de l'élément ; un geste à effets (un fichier
     libéré) passe par `on_queue_settings`, appelé sous le verrou seulement.
     `scope` : le périmètre choisi au menu (`START_SCOPES`) ; vide = la règle que l'app déclare.
-    `shown` : les cards que montre une page filtrée par un classeur ; None = toute la file.
+    `shown` : les cards que montre une page filtrée ; None = toute la file.
     Rend `(lancés, erreurs, sautés)` — sautés : non lançables en l'état (`startable`), ou
     DÉSACTIVÉES dans ce qui les contient (`card_activity`, 2026-12-20 : une card désactivée garde sa
     place et ne part pas)."""

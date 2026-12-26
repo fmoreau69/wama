@@ -59,6 +59,23 @@ class PulseDetectionTest(unittest.TestCase):
                 self.assertEqual(len(expected), len(found))
                 self.assertLess(max(abs(a - b) for a, b in zip(expected, found)), 0.02)
 
+    def test_a_signal_sampled_slower_than_the_minimal_interval_keeps_its_pulses(self):
+        times = [float(i) for i in range(20)]
+        values = [5.0 if i % 4 == 2 else 0.0 for i in range(20)]
+        for interval in (0.0, 0.25):
+            with self.subTest(interval=interval):
+                found = detect_pulses(times, values, min_interval_s=interval)['pulses']
+                self.assertEqual([2.0, 6.0, 10.0, 14.0, 18.0], [p['time'] for p in found])
+
+    def test_pulses_too_rare_for_a_typical_one_are_found_by_a_given_prominence(self):
+        # A trigger every 30 s: the deduced threshold falls into the noise, which the setting's help says.
+        noise, rare = random.Random(5), [15.0 + 30 * k for k in range(4)]
+        times, clean = _ecg(rare, 120, rate=100, r=5.0, t_wave=0)
+        values = [v + noise.gauss(0, 0.05) for v in clean]
+        self.assertEqual(4, len(detect_pulses(times, values, prominence=2.0)['pulses']))
+        said = {p.key: p.description for p in get('pulse_detection').params}['prominence']
+        self.assertIn('rares', said)
+
     def test_a_missed_beat_is_flagged_never_added(self):
         beats = [0.5 + 0.8 * k for k in range(12)]
         del beats[6]

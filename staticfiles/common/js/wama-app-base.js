@@ -133,6 +133,16 @@
                                     || ('Le serveur a répondu ' + response.status + '.')));
   }
 
+  // La réponse d'une route qui dit ses refus en JSON (`{error}`, quel que soit le statut — 400, 403,
+  // 409…) : ce motif se LIT, il ne se remplace pas. Sans motif lisible (page HTML d'un 502/504),
+  // l'explication commune. À l'appelant de regarder `.error`.
+  function jsonOrReason(response) {
+    if (response.ok) return response.json();
+    return response.json()
+      .then(function (j) { if (j && j.error) return j; throw new Error('sans motif'); })
+      .catch(function () { return jsonOrExplain(response); });
+  }
+
   // Jeton CSRF de la page : le champ caché d'un formulaire, sinon le cookie. (Le même geste
   // vivait en ligne dans base.html ; il est exposé ici pour les briques communes.)
   function csrfToken() {
@@ -1706,15 +1716,7 @@
           })
         : csrfFetch(target, token(), { method: 'POST', body: fd });
       return post
-        // Un refus porte son motif en JSON (`{error}`, quel que soit le statut — 400, 403, 409…) :
-        // le lire, pas le remplacer. Sans motif lisible (page HTML d'un 502/504), l'explication
-        // commune de `jsonOrExplain`.
-        .then(function (r) {
-          if (r.ok) return r.json();
-          return r.json()
-            .then(function (j) { if (j && j.error) return j; throw new Error('sans motif'); })
-            .catch(function () { return jsonOrExplain(r); });
-        })
+        .then(jsonOrReason)
         .then(function (data) { if (zone) uploadProgressDone(zone); return data; },
               function (err) { if (zone) uploadProgressDone(zone); throw err; });
     }
@@ -2312,6 +2314,7 @@
     postSettings: postSettings,
     csrfToken: csrfToken,
     jsonOrExplain: jsonOrExplain,
+    jsonOrReason: jsonOrReason,
     wordCount: wordCount,
     Poller: Poller,
     toast: toast,

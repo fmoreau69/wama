@@ -630,6 +630,22 @@ class DescribeDatabasesToolTest(TestCase):
         self.assertEqual([], gap['same_place_in_design'])
         self._holds_no_value(answer)
 
+    def test_the_name_of_a_database_never_leaves_it_names_a_participant(self):
+        """« P01_ville » says a participant and a scenario: every answer that concerns databases COUNTS them."""
+        self._save_dataset(signals=[{'id': 'ecg', 'data_type': 'events', 'nature': 'cardiac'},
+                                    {'id': 'vitesse', 'data_type': 'timeseries', 'nature': {'zz': 'cardiac'}}])
+        (self.root / 'P09_cassee.wdat').write_bytes(b'not a database')
+        answer = self._ask(dataset='essai-outil')
+        gap = answer['comparison']
+        self.assertFalse(gap['compliant'])
+        self.assertEqual({'ecg': 2}, gap['missing_signals'])
+        self.assertEqual([('ecg', 1)], [(m['signal'], m['databases']) for m in gap['mistyped_signals']])
+        self.assertEqual([{'signal': 'vitesse', 'column': 'zz', 'databases': 3}], gap['misplaced_natures'],
+                         'whatever makes it not compliant is told')
+        for said in (answer, self._ask(dataset='essai-outil', nature='cardiac')):
+            self._holds_no_value(said)
+            self.assertNotIn('P09', str(said))
+
     def test_the_databases_holding_a_nature_are_counted_and_an_undeclared_nature_is_said(self):
         self._save_dataset(signals=[{'id': 'ecg', 'data_type': 'timeseries', 'nature': 'cardiac'}])
         found = self._ask(dataset='essai-outil', nature='cardiac')
@@ -653,7 +669,7 @@ class DescribeDatabasesToolTest(TestCase):
             self.assertIn('3 bases', self._ask()['error'])
         (self.root / 'cassee.wdat').write_bytes(b'not a database')
         answer = self._ask()
-        self.assertEqual((3, ['cassee.wdat']), (answer['databases'], answer['not_readable']))
+        self.assertEqual((3, 1), (answer['databases'], answer['not_readable']))
         with mock.patch('wama_data.functions.io.connector.connect', side_effect=OSError(str(self.root))):
             refused = self._ask()['error']
         self.assertIn('illisible', refused)

@@ -42,12 +42,13 @@ _READ_JS = """() => { const root = document.querySelector('#smoke-chart .uplot')
 
 
 def write_witness(path) -> None:
-    """Deux flux de cadences et d'unités différentes, dont une pointe d'UN échantillon."""
+    """Deux flux de cadences et d'unités différentes, dont une pointe d'UN échantillon et une colonne de texte."""
     from wama.common.catalog.data_types import DataType
 
     from .containers import write
     from .core.temporal import Signal, SignalMeta, TemporalReferential
-    speed = [{'timecode': i / RATE, 'value': 99.0 if i == SPIKE else float(i % 7)} for i in range(RATE * SECONDS)]
+    speed = [{'timecode': i / RATE, 'value': 99.0 if i == SPIKE else float(i % 7), 'mode': 'auto'}
+             for i in range(RATE * SECONDS)]
     heart = [{'timecode': i / 2, 'ecg': 0.5} for i in range(2 * SECONDS)]
     ref = TemporalReferential('temoin')
     for name, unit, rows in (('speed', {'value': 'm/s'}, speed), ('heart', {'ecg': 'mV'}, heart)):
@@ -131,6 +132,9 @@ def check_timeseries_window(page_hook=None):
                 verdict(state['axes'] == 3, f"une échelle par unité ({state['axes']} axes)")
                 verdict({'speed · value (m/s) max', 'heart · ecg (mV)'} <= set(state['legend']),
                         'la légende nomme le flux, la mesure et son unité')
+                aside = page.evaluate('''() => { const e = document.querySelector('[data-chart="left-out"]');
+                    return [e.hidden, e.textContent, e.title]; }''')
+                verdict(not aside[0] and 'speed · mode' in aside[2], f'une colonne non tracée se dit ({aside[1]})')
 
                 # Zoomer sur la pointe : l'instant sous le pointeur y reste, et la mesure devient brute.
                 spike_t = SPIKE / RATE
@@ -152,7 +156,9 @@ def check_timeseries_window(page_hook=None):
                 # Glisser : la fenêtre se déplace, la lecture ne bouge pas.
                 held = seen['t0']
                 page.mouse.down()
-                page.mouse.move(x - 200, state['y'], steps=6)
+                page.mouse.move(x - 120, state['y'], steps=4)
+                settle()                                 # la main s'arrête : le graphe est relu, donc reconstruit
+                page.mouse.move(x - 200, state['y'], steps=4)
                 page.mouse.up()
                 state, got = settle()
                 verdict(got['window']['t0'] > held and abs(width(got) - (seen['t1'] - seen['t0'])) < 1e-6,
@@ -177,9 +183,24 @@ def check_timeseries_window(page_hook=None):
                 empty = [k for k, v in state['legend'].items() if v in ('', '--')]
                 verdict(not empty, f'une fenêtre relue garde sa légende ({empty})')
 
+                # Une lecture qui avance plus vite que la fenêtre n'est large : la mesure arrive en route.
+                heard_before = len(asked)
+                page.evaluate('''async (step) => { for (let i = 0; i < 25; i++) {
+                    window.__axis.seek(20 + i * step); await new Promise(r => setTimeout(r, 100)); } }''',
+                              0.6 * (width(got) or 1))
+                verdict(len(asked) - heard_before >= 2,
+                        f'pendant la lecture, la fenêtre se relit sans attendre la pause ({len(asked) - heard_before})')
+                settle()
+
                 page.click('[data-chart="all"]')
                 state, got = settle()
                 verdict(abs(width(got) - (got['span'][1] - got['span'][0])) < 1e-6, "« tout voir » rend l'étendue")
+                slices = len(got['tracks']['speed']['columns']['time'])
+                page.evaluate("() => { document.getElementById('smoke-chart').style.width = '1400px'; }")
+                state, got = settle()
+                verdict(len(got['tracks']['speed']['columns']['time']) > slices,
+                        f"un cadre agrandi relit la mesure à sa largeur ({slices} tranches, puis "
+                        f"{len(got['tracks']['speed']['columns']['time'])})")
             finally:
                 browser.close()
     finally:

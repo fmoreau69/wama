@@ -152,12 +152,14 @@ def detect_pulses(times: Sequence, values: Sequence, *, min_interval_s: float = 
             if j < n - 1 and vs[j + 1] < vs[i]:
                 left = vs[i]
                 k = i - 1
-                while k >= 0 and ts[i] - ts[k] <= span and vs[k] <= vs[i]:
+                # Le voisin immédiat compte toujours : un signal échantillonné plus lentement que
+                # l'intervalle minimal n'aurait sinon aucun creux, donc aucune impulsion, en silence.
+                while k >= 0 and (k == i - 1 or ts[i] - ts[k] <= span) and vs[k] <= vs[i]:
                     left = min(left, vs[k])
                     k -= 1
                 right = vs[i]
                 k = j + 1
-                while k < n and ts[k] - ts[i] <= span and vs[k] <= vs[i]:
+                while k < n and (k == j + 1 or ts[k] - ts[i] <= span) and vs[k] <= vs[i]:
                     right = min(right, vs[k])
                     k += 1
                 prom = vs[i] - max(left, right)

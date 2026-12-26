@@ -213,6 +213,10 @@ class LesTemoinsSeReconnaissentAuNomTest(TestCase):
         notre.write_text('x'); autre.write_text('x')
         try:
             sweep_test_witnesses()
+            self.assertTrue(notre.exists(), "un témoin récent peut servir à un scénario en cours")
+            for p in (notre, autre):
+                os.utime(p, (0, 0))
+            sweep_test_witnesses()
             self.assertFalse(notre.exists(), 'notre témoin est balayé')
             self.assertTrue(autre.exists(), "un fichier qui n'est pas à nous ne l'est jamais")
         finally:

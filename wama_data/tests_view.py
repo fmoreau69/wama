@@ -144,6 +144,18 @@ class SerialisationTest(unittest.TestCase):
         v = self._vue()
         self.assertEqual(from_dict(json.loads(json.dumps(v.to_dict()))), v)
 
+    def test_a_declaration_of_the_wrong_types_is_refused_not_crashed_on(self):
+        good = self._vue().to_dict()
+        nan, endless = float('nan'), float('inf')
+        for window in ({'t0': '0'}, {'t0': nan}, {'t1': endless}, {'t0': True}, {'buckets': endless},
+                       {'buckets': 2.5}, {'buckets': '20'}):
+            with self.subTest(window=window), self.assertRaises(ValueError):
+                from_dict({**good, 'window': window})
+        for track in ({'stream': ['vitesse']}, {'stream': 'vitesse', 'fields': [1]},
+                      {'stream': 'vitesse', 'fields': 'value'}):
+            with self.subTest(track=track), self.assertRaises(ValueError):
+                from_dict({**good, 'tracks': [track], 'derived': []})
+
     def test_une_declaration_vide_est_refusee_a_la_relecture(self):
         with self.assertRaises(ValueError):
             from_dict({})
@@ -267,8 +279,9 @@ class ComputingPlaceTest(unittest.TestCase):
 
 class PlotTest(TestCase):
     """What a view shows of a FILE, as curves (2026-12-25) — it replaces `series()`, which loaded every
-    instant of the stream first and gave a shape no brick reads. One case per way of reading a window:
-    in SQL (`.trip`, `.wdat`) and in memory (a flat file); they must say the same thing."""
+    instant of the stream first and gave a shape no brick reads. Two ways of reading a window, in SQL
+    (`.trip`, `.wdat`) and in memory (a flat file); they must say the same thing
+    (`test_the_three_formats_say_the_same_of_the_same_samples`)."""
 
     COUNT = 500
 
@@ -320,6 +333,65 @@ class PlotTest(TestCase):
                 self.assertEqual([25.5, 25.6, 25.7, 25.8, 25.9, 26.0],
                                  [round(t, 6) for t in shown['columns']['time']], 'in the time of the SESSION')
                 self.assertEqual(99.0, shown['columns']['value'][2])
+
+    def _three_files(self, rows):
+        """The same samples in a `.wdat`, a `.trip` and a `.csv`."""
+        import tempfile
+        from pathlib import Path
+
+        from .containers import write
+        folder = Path(tempfile.mkdtemp(dir=self.folder.name))
+        ref = TemporalReferential('same')
+        ref.add(Signal(SignalMeta(name='speed', data_type=DataType.TIMESERIES), [r['timecode'] for r in rows],
+                       rows=lambda a, b: rows[a:b]))
+        for suffix in ('wdat', 'trip'):
+            write(ref, folder / f'same.{suffix}')
+        names = [n for n in rows[0] if n != 'timecode']
+        (folder / 'speed.csv').write_text('\n'.join([','.join(['time', *names])] + [
+            ','.join([repr(r['timecode'])] + [repr(r[n]) for n in names])
+            for r in rows]), encoding='utf-8')
+        return [folder / 'same.wdat', folder / 'same.trip', folder / 'speed.csv']
+
+    def test_the_three_formats_say_the_same_of_the_same_samples(self):
+        """Columns whose names are those a query could give its own results (`b` was one: SQLite grouped by
+        the VALUES of the column, 2026-12-26), a value missing at the head of a slice, and lengths whose last
+        sample falls on the edge by rounding."""
+        nan = float('nan')
+        for count in (101, 137, 400):
+            rows = [{'timecode': i / 30, 'r': float(i % 5), 'b': float(i % 3), 'n': float(i),
+                     'holed': nan if i % 4 == 0 else float(i)} for i in range(count)]
+            shown = [self._speed(path, buckets=20) for path in self._three_files(rows)]
+            for one in shown:
+                with self.subTest(count=count):
+                    self.assertEqual(shown[0]['fields'], one['fields'])
+                    for name in shown[0]['fields']:
+                        self.assertEqual([None if v is None else round(v, 6) for v in shown[0]['columns'][name]],
+                                         [None if v is None else round(v, 6) for v in one['columns'][name]], name)
+            low, high = shown[0]['meta']['bands']['n']
+            self.assertEqual((0.0, count - 1.0), (shown[0]['columns'][low][0], shown[0]['columns'][high][-1]))
+            self.assertNotIn(None, shown[0]['columns']['b:max'], 'every slice holds samples')
+            self.assertNotIn(None, shown[0]['columns']['holed:max'], 'a missing value does not empty its slice')
+
+    def test_the_decimated_view_groups_by_time_whatever_the_column_is_called(self):
+        from . import sources
+        rows = [{'timecode': i / 10, 'b': float(i % 3)} for i in range(200)]
+        path = self._three_files(rows)[0]
+        slices = sources.load(path).decimate_values('speed', 0.0, 19.9, 10, 'b')
+        self.assertEqual([(0.0, 2.0)] * 10, [(s['min'], s['max']) for s in slices])
+
+    def test_instants_repeated_at_the_edge_never_push_the_window_out(self):
+        rows = [{'timecode': 1.0, 'v': 0.0}] * 30 + [{'timecode': 2.0 + i / 10, 'v': float(i)} for i in range(10)]
+        for path in self._three_files(rows):
+            with self.subTest(path=path.suffix):
+                shown = self._speed(path, t0=2.0, t1=2.9, buckets=10)
+                self.assertEqual([1.0] + [round(2 + i / 10, 6) for i in range(10)],
+                                 [round(t, 6) for t in shown['columns']['time']])
+
+    def test_a_flat_file_whose_instants_are_all_equal_is_shown_not_divided_by_zero(self):
+        rows = [{'timecode': 3.0, 'v': float(i)} for i in range(50)]
+        for path in self._three_files(rows):
+            with self.subTest(path=path.suffix):
+                self.assertEqual(10, len(self._speed(path, buckets=10)['columns']['time']))
 
     def test_a_window_between_two_samples_still_shows_the_curve_that_crosses_it(self):
         self.assertEqual(2, len(self._speed(self.wdat, t0=10.02, t1=10.05, buckets=20)['columns']['time']))
@@ -383,8 +455,15 @@ class PlotTest(TestCase):
         self.assertEqual(200, shown.status_code)
         self.assertEqual(20, len(shown.json()['tracks']['speed']['columns']['time']))
         self.assertEqual(400, self.client.get(url, {**ask, 'view': '{'}).status_code)
-        self.assertEqual(400, self.client.get(
-            url, {**ask, 'view': json.dumps({**view, 'window': {'buckets': 10 ** 6}})}).status_code)
+        for window in ({'buckets': 10 ** 6}, {'buckets': float('inf')}, {'buckets': 20, 't0': float('nan')}):
+            refused = self.client.get(url, {**ask, 'view': json.dumps({**view, 'window': window})})
+            self.assertEqual(400, refused.status_code, window)
+            self.assertTrue(refused.json()['error'])
+        broken = place.with_name('speed.xlsx')
+        broken.write_bytes(b'not an archive')
+        refused = self.client.get(url, {**ask, 'path': f'users/{owner.pk}/temp/speed.xlsx'})
+        self.assertEqual(422, refused.status_code)
+        self.assertIn('illisible', refused.json()['error'])
 
 if __name__ == '__main__':
     unittest.main()

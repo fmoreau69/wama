@@ -6,7 +6,7 @@ import unittest
 from wama.common.catalog.data_types import DataType, TypedFrame
 from wama.common.catalog.function_catalog import can_connect, get
 
-from ...core.joining import blend_joints, pieces, take
+from ...core.joining import blend_joints, on_continuous_time, pieces, take
 
 
 def _signal(times, **columns):
@@ -49,9 +49,29 @@ class JoiningTest(unittest.TestCase):
         slow = _signal([0.0, 4.5, 9.0, 13.5, 18.0], w=[0, 1, 2, 3, 4])
         concatenate = get('segment_concatenate').fn
         fast_out, slow_out = concatenate(self.signal, self.two), concatenate(slow, self.two)
-        shift = {p['rank']: p['shift'] for p in fast_out.meta['joining']['pieces']}
-        self.assertEqual([4.5 + shift[2], 13.5 + shift[1]], list(slow_out.df['time']))
+        by_rank = {p['rank']: p for p in fast_out.meta['joining']['pieces']}
+        self.assertEqual([on_continuous_time(4.5, by_rank[2]), on_continuous_time(13.5, by_rank[1])],
+                         list(slow_out.df['time']), 'the pieces of one stream read the instants of another')
         self.assertEqual([2.5, 4.5], list(slow_out.df['time']))
+
+    def test_the_continuous_time_never_goes_back_whatever_the_bounds(self):
+        """Rounding moved the first sample of a piece BEFORE the last one of the piece it follows, and
+        every rolling calculation then refused the signal (one draw out of four, 2026-12-26)."""
+        import random
+        draw, times = random.Random(7), [i / 100 for i in range(5000)]
+        signal = _signal(times, v=[0.0] * len(times))
+        for _ in range(60):
+            bounds = sorted(draw.sample(times, 6))
+            joined = get('segment_concatenate').fn(signal, _segments(
+                *({'start': bounds[k], 'end': bounds[k + 1]} for k in (0, 2, 4))))
+            self.assertTrue(joined.df['time'].is_monotonic_increasing, bounds)
+        get('joint_blending').fn(joined, column='v')
+
+    def test_a_segment_without_a_start_is_refused_by_its_rank(self):
+        for start in (None, float('nan')):
+            for name in ('segment_juxtapose', 'segment_concatenate'):
+                with self.subTest(start=start, name=name), self.assertRaisesRegex(ValueError, 'segment 2.*début'):
+                    get(name).fn(self.signal, _segments({'start': 1.0, 'end': 2.0}, {'start': start, 'end': 5.0}))
 
     def test_a_shared_sample_is_taken_once_and_the_overlap_is_told(self):
         parts = pieces([{'start': 0.0, 'end': 5.0}, {'start': 5.0, 'end': 8.0},

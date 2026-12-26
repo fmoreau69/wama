@@ -1079,9 +1079,11 @@ Kokoro ONNX porte 8 précisions dont 7 inatteignables) — plan validé, à cons
    ✅ **PLACES CPU, 2026-12-20** (Fabien : « oui pour le gouverneur avec places CPU ») : un calcul qui
    déclare `cost={'cpu_bound': True}` prend une place partagée avant de tourner, et attend sans
    place libre (`resource_governor.cpu_place`, par `function_process.compute_place` — la porte
-   `run_pure_function` et, depuis le 2026-12-24, la vue de l'Explorer `wama_data/view.py`) ; places =
+   `run_pure_function` et, depuis le 2026-12-24, `view.apply` de l'Explorer, qu'aucune page n'appelle encore : elle
+   servira la page du Data Analyzer ; la fenêtre du graphe, bornée, n'en prend pas) ; places =
    `WAMA_CPU_PLACES`, sinon les cœurs moins 2. ✅ L'attente se dit sur la ligne de l'étape et au
-   canvas depuis le 2026-12-25 (`WAMA_DATA_WORLD §11.8bis` point 8). 
+   canvas depuis le 2026-12-25 (`WAMA_DATA_WORLD §11.8bis` point 8). ⏳ Au Studio, un run ARRÊTÉ
+   pendant cette attente ne le voit qu'une fois sa place obtenue (`studio/tasks.py`).
    ✅ **LA MÉMOIRE VIVE, 2026-12-25** : au-dessus de `WAMA_RAM_MAX_PERCENT` (sinon le seuil haut que
    WAMA affiche déjà, 80 %, `memory_monitor.RAM_HIGH_PERCENT` — nettoyeur compris, qui recopiait 80 et
    90), un calcul n'est plus admis à CÔTÉ d'un autre : il attend et le dit. Seul, il part toujours — la

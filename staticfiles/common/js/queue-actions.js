@@ -1742,7 +1742,7 @@
                                 // que lisent le menu d'un lot et le volet (`wama-card-menu.js`,
                                 // `wama-inspector.js`) pour agir sur les filles d'un lot.
                                 ownCards: ownCards,
-                                // Ce que montre une file filtrée par un classeur (`wama-global-progress.js`).
+                                // Ce que montre une file filtrée, quel que soit le filtre (`wama-global-progress.js`).
                                 shownInQueue: shownInQueue,
                                 // La question d'avant le ▶ d'une étape (ses amonts périmés) : la
                                 // page d'édition la pose par ici (`wama-surface.js`, `run`).

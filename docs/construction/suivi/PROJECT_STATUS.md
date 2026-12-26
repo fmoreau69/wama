@@ -35569,3 +35569,29 @@ Fabien ; supervision : neuf services, aucun en retard sur le dépôt.
   (un format déclaré que la page n'offre pas → ce geste seul, 12/13).
 - Restes inchangés : ceux du bloc précédent (seconde correction non relue à neuf ; brique commune
   du verrou de cache ; jumelle `composer_01` à régénérer, chantier de l'agencement).
+
+## §SUITE — 2026-12-26 (nuit), « MONDE DATA : REVÉRIFICATION À NEUF DES PRÉALABLES DU DATA ANALYZER » — ✅ deux relecteurs neufs, écarts corrigés ; 🔚 la page du Data Analyzer attend Q9
+
+**Périmètre** : `/reverif` de Fabien sur les commits `3b154a04b` … `122041e96` (jonctions, impulsions, outil de
+l'assistant, fenêtre d'un enregistrement et son graphe). Aucun modèle touché, aucune migration.
+
+**Corrigé** (détail aux domiciles, `WAMA_DATA_WORLD`) :
+- une colonne nommée `b` faisait grouper la courbe par ses VALEURS et non par le temps, sans rien dire ;
+- `.csv` et bases SQL ne rendaient pas la même courbe (valeur manquante, dernier échantillon) : comparés désormais ;
+- le temps continu de deux segments mis bout à bout pouvait reculer d'un arrondi, et le calcul suivant le refusait ;
+- l'assistant nommait des bases (« P01_ville » dit un participant) : il les compte. ⚠ Choix le plus strict,
+  réversible, à confirmer par Fabien ;
+- le graphe : un refus se lit, ce qui n'est pas tracé se dit, la fenêtre se relit en lecture et à l'agrandissement.
+
+**Mesuré** : `wama_data` 1129 tests, sous Windows et sous WSL ; scénario `wama_data.timeseries_window` 18/18 en
+navigateur (serveur jetable sous Windows) ; onze contre-épreuves rouges ; `check_docs` 0 / 5418. La lecture du motif
+d'un refus, qui vivait dans l'envoi de fichiers, est partagée (`WamaApp.jsonOrReason`). ⚠ Le disque D: de WSL est tombé vers 00:36
+(quatre suites lancées à la fois à côté des bancs d'une autre session, cause probable, non prouvée ; deux au plus
+désormais), WSL a été relancé à 00:52. À refaire si besoin : les bancs de traduction interrompus alors.
+
+**Rouge d'autres sessions** : `tests_domain_page…test_the_instruments_read_cards_in_the_shown_pane` — quatre
+lectures de cards dans la page entière (`ui_smoke.py`, `ui_smoke_matching.py`, `ui_smoke_preview.py`,
+`ui_smoke_surfaces.py` ; commits `2b7bc07cf`, `161cfb02e`, `194c5ea92`, `cf3d5690e`).
+
+**Reste** : 🔚 la page du Data Analyzer (Q9 : son ergonomie, l'Explorer en premier onglet de l'aperçu), puis le
+partage des classeurs (étape 3), puis l'étape 4 après la refonte de la card et du lot.

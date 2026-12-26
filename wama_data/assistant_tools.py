@@ -4,9 +4,9 @@ inscrits par `apps.py:ready()`).
 
 ⚠ CE QUI SORT D'ICI PEUT ÊTRE LU PAR UN MODÈLE DISTANT, et une donnée expérimentale n'y va jamais
 (`WAMA_DATA_WORLD §13.6`). Ces outils disent la STRUCTURE d'une base — ses flux, leurs types, le NOM de ses
-attributs et combien de valeurs ils prennent —, jamais une valeur : un participant, un âge, un groupe. Là
-où l'écart avec un manifeste tient à des valeurs (un croisement absent, un niveau inconnu), il est COMPTÉ
-par axe ; la commande locale `manage.py draft_dataset` les nomme.
+attributs et combien de valeurs ils prennent —, jamais une valeur : un participant, un âge, un groupe. Le
+NOM d'une base en est une (« P01_ville » dit un participant et un scénario) : les bases se COMPTENT, comme
+les croisements absents et les niveaux inconnus. La commande locale `manage.py draft_dataset` les nomme.
 """
 from __future__ import annotations
 
@@ -33,7 +33,8 @@ def describe_databases(user, path: str, dataset: str = '', nature: str = '') -> 
 
     Call it when the user asks what is in their recordings, wants to describe them as a dataset
     (then `save_my_dataset`, with the returned `signals` and the axes the user names), or asks whether
-    they match one. Values never appear, only how many there are: an attribute may describe a person.
+    they match one. Values never appear, only how many there are: an attribute may describe a person,
+    and so may the name of a database, which is therefore counted and never named.
 
     Args:
         path:    a database, or a folder, as list_user_files and find_user_files give them.
@@ -44,7 +45,7 @@ def describe_databases(user, path: str, dataset: str = '', nature: str = '') -> 
     Returns:
         {"databases", "formats", "signals": [{"id","data_type"}] held by every database,
          "partial_signals": {signal: databases holding it}, "untyped",
-         "attributes": [{"name","distinct_values"}], "not_readable"?: files left out}
+         "attributes": [{"name","distinct_values"}], "not_readable"?: how many files were left out}
         plus "comparison" with `dataset`, or "containing" with `nature`; or {"error"}.
     """
     from wama.tool_api import _signed_in_refusal
@@ -79,7 +80,7 @@ def describe_databases(user, path: str, dataset: str = '', nature: str = '') -> 
     # Un fichier abîmé porte l'extension d'une base et aucun lecteur ne le reconnaît : `connect` l'écarte
     # sans le dire, et le compte rendu serait faux d'autant.
     opened = {lot.path for lot in lots}
-    ignored = [f.name for f in files if str(f) not in opened]
+    ignored = sum(1 for f in files if str(f) not in opened)
     left_out = {'not_readable': ignored} if ignored else {}
     if nature:
         return {**_containing(body, lots, dataset, nature), **left_out}
@@ -110,20 +111,26 @@ def _place(user, path: str):
 
 
 def _comparison(body: dict, lots: list, dataset: str) -> dict:
-    """L'écart de `verify_lots`, sans aucune valeur : les flux se nomment, les niveaux se comptent."""
+    """L'écart de `verify_lots`, sans aucune valeur : les flux se nomment, les bases et les niveaux se
+    comptent. Tout ce qui rend l'écart non conforme y est dit."""
     from .dataset import verify_lots
     gap = verify_lots(body, lots)
     return {'dataset': dataset, 'compliant': gap.compliant,
-            'missing_signals': {name: list(found.missing) for name, found in gap.bases if found.missing},
-            'mistyped_signals': [{'database': name, 'signal': signal, 'declared': declared, 'found': kind}
-                                 for name, found in gap.bases for signal, declared, kind in found.mistyped],
+            'missing_signals': dict(Counter(signal for _name, found in gap.bases for signal in found.missing)),
+            'mistyped_signals': [{'signal': signal, 'declared': declared, 'found': kind, 'databases': count}
+                                 for (signal, declared, kind), count in Counter(
+                                     wrong for _name, found in gap.bases for wrong in found.mistyped).items()],
+            # Une nature déclarée sur une colonne que le flux n'a pas.
+            'misplaced_natures': [{'signal': signal, 'column': column, 'databases': count}
+                                  for (signal, column), count in Counter(
+                                      wrong for _name, found in gap.bases for wrong in found.misplaced).items()],
             # Un croisement absent n'est pas une faute : une expérimentation en cours est partielle.
             'missing_crossings': dict(Counter(axis for _unit, axis, _level in gap.missing_crossings)),
             'unknown_levels': dict(Counter(axis for axis, _value, _base in gap.unknown_levels)),
             'contradictions': dict(Counter(axis for _unit, axis, _values in gap.contradictions)),
             'axes_not_checked': [axis for axis, _names in gap.unlocated],
-            # Des fichiers que le plan ne distingue pas, sans leurs coordonnées (ce sont des valeurs).
-            'same_place_in_design': [list(names) for _coords, names in gap.same_coordinates]}
+            # Combien de fichiers partagent chaque place du plan : il ne les distingue pas.
+            'same_place_in_design': [len(names) for _coords, names in gap.same_coordinates]}
 
 
 def _containing(body: dict, lots: list, dataset: str, nature: str) -> dict:
@@ -135,4 +142,4 @@ def _containing(body: dict, lots: list, dataset: str, nature: str) -> dict:
     return {'dataset': dataset, 'databases': len(lots),
             # Aucune base trouvée ne veut rien dire quand le jeu ne déclare pas cette nature.
             'declared': any(kind == nature for _stream, _column, kind in declared_natures(body)),
-            'containing': {'nature': nature, 'count': len(found), 'databases': sorted(found)}}
+            'containing': {'nature': nature, 'count': len(found)}}

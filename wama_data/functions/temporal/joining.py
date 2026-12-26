@@ -13,7 +13,8 @@ from __future__ import annotations
 from wama.common.catalog.data_types import CANONICAL_FIELDS, DataType, TypedFrame
 from wama.common.catalog.function_catalog import (FunctionCategory, FunctionSpec, ParamSpec,
                                                   PortSpec, register)
-from ...core.joining import JOINT_METHOD_NAMES, JOINT_METHODS, blend_joints, pieces, take
+from ...core.joining import (JOINT_METHOD_NAMES, JOINT_METHODS, blend_joints, on_continuous_time, pieces,
+                             take)
 from ...core.naming import SOURCE_TIME, derived_name
 from .segmentation import _colonne, _fin
 
@@ -59,14 +60,14 @@ def segment_concatenate(signal: TypedFrame, segments: TypedFrame, spacing_s: flo
     if any(p['end'] is None for p in parts):
         raise ValueError(f"le segment {parts[-1]['rank']} est encore ouvert (sa fin n'est pas connue) : "
                          f"le fermer avant de concaténer, sinon la durée du temps continu est inventée")
-    shifts = [p['shift'] for p, (lo, hi) in zip(parts, spans) for _ in range(lo, hi)]
+    origins = [p for p, (lo, hi) in zip(parts, spans) for _ in range(lo, hi)]
     if SOURCE_TIME not in df.columns:
         df[SOURCE_TIME] = df['time']
-    df['time'] = [t + s for t, s in zip(df['time'], shifts)]
+    df['time'] = [on_continuous_time(t, p) for t, p in zip(df['time'], origins)]
     return TypedFrame(df, signal.data_type, meta={**(signal.meta or {}), 'joining': {
         'method': 'concatenate', 'spacing_s': spacing_s, **report,
         # La correspondance entière : elle relit tout autre instant de l'enregistrement.
-        'pieces': [{k: p[k] for k in ('rank', 'name', 'start', 'end', 'shift')} for p in parts]}})
+        'pieces': [{k: p[k] for k in ('rank', 'name', 'start', 'end', 'at')} for p in parts]}})
 
 
 def joint_blending(signal: TypedFrame, column: str = 'value', window_s: float = 1.0,

@@ -13,6 +13,7 @@ import hashlib
 import json
 import logging
 import sqlite3
+import zipfile
 
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
@@ -58,7 +59,7 @@ def window(request):
             cache.set(key, shown, KEPT_S)
     except ValueError as exc:                          # flux inconnu, colonne absente, format qui refuse
         return JsonResponse({'error': str(exc)}, status=400)
-    except (OSError, sqlite3.Error) as exc:
+    except (OSError, sqlite3.Error, zipfile.BadZipFile) as exc:      # un .xlsx est une archive
         logger.warning('[wama_data] fenêtre de %s illisible : %s', path, exc)
         return JsonResponse({'error': f"« {path.name} » est illisible ({type(exc).__name__})."}, status=422)
     return JsonResponse(shown)

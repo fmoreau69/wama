@@ -955,7 +955,16 @@ catalogue des briques ; un champ déclaré à la main pourrait diverger du code.
      segments (ils se montrent en piste), une colonne calculée (⏳) ;
    - la brique demande la fenêtre à la largeur de son dessin et la relit quand on zoome (molette, pincer,
      boutons) ou qu'on glisse ; elle se recentre quand la tête de lecture en sort. Geste joué :
-     `wama_data.timeseries_window` (15/15, page réelle, route réelle).
+     `wama_data.timeseries_window` (18/18, page réelle, route réelle) ;
+   - relu à neuf le 2026-12-26 : une colonne nommée `b` était groupée par ses VALEURS et non par le temps
+     (SQLite préfère une colonne à l'alias du même nom ; la vue décimée du référentiel avait le même défaut).
+     Les trois formats disent maintenant la même chose des mêmes échantillons, gardé sur `.wdat`, `.trip`,
+     `.csv`. Une déclaration mal typée est refusée en le disant ; ce qui n'est pas tracé (du texte, les
+     colonnes au-delà des dix premières) se dit à côté des boutons ; la fenêtre se relit aussi pendant la
+     lecture et quand le cadre grandit.
+   ⏳ Limites connues, sans effet faux : un flux très large est lu en entier avant qu'on n'en garde dix
+   colonnes ; un `.csv` est relu à chaque fenêtre ; la palette a dix couleurs pour TOUT le graphe, deux flux
+   larges les répètent.
    ⏳ Aucune PAGE ne la porte encore : ce sera le Data Analyzer (Q9 non tranchée).
 3. **Les réglages typés d'une vue** (`ParamSpec` rendus par `WamaParams` au lieu des configurateurs
    de BIND) : à EXTRAIRE après 2-3 plugins réels (marche G), pas à spécifier dans l'abstrait.
@@ -1976,11 +1985,10 @@ cas (b) de §9quater.4.
 > qui s'ouvre. C'est ce que §9quater.6 annonçait : *« la règle n'a pas à être expliquée, elle se
 > montre »*.
 
-> ⚠ **`series()` ne passe PAS par `apply()`** — un tracé qui matérialiserait un cadre pandas
-> annulerait la décimation, qui existe précisément pour ne pas charger 5 M points. Il appelle
-> `decimate_values` du référentiel, qui agrège **dans la source** quand elle sait le faire. Et il
-> exige une fenêtre bornée avec `buckets > 0` : `buckets = 0` signifie « table, échantillons
-> réels », pas « choisis pour moi ».
+> ⚠ **`plot()` (ex-`series()`, 2026-12-25) ne passe PAS par `apply()`** — un tracé qui matérialiserait
+> un cadre pandas annulerait la décimation, qui existe précisément pour ne pas charger 5 M points. Il lit
+> la fenêtre **dans la source** (`sources/_window.py`), sans le référentiel. Et il exige `buckets > 0` :
+> `buckets = 0` signifie « table, échantillons réels », pas « choisis pour moi ».
 
 #### Position sur les BIBLIOTHÈQUES (question de Fabien, 2026-08-23)
 
@@ -3524,6 +3532,10 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    lit les colonnes au SCHÉMA de la base (`SourceInfo.columns`), et une telle base ne compte plus parmi
    celles qui portent la nature. Un lecteur qui ne dit pas ses colonnes n'est jamais pris en défaut.
    Un fichier de dossier connecté qu'aucune card ne porte n'a pas de relevé (nulle part où le ranger).
+   ⏳ Relu à neuf le 2026-12-26 : la facette « Signal » de la page des jeux de données est encore à choix
+   UNIQUE (`_facettes.html`), contre le point 3 ; la liste des natures est recopiée à la main dans la
+   docstring de `describe_databases` et dans `save_my_dataset` ; les niveaux d'un axe `ref:<table>` se
+   comparent en TEXTE (`50` et `50.0` y diffèrent).
 3. **Filtrer pour sélectionner** — par projet, expérimentation (gestionnaire de fichiers + file),
    par facteurs, attributs, contenus, et par la recherche. Les menus de filtre doivent être à
    CHOIX MULTIPLE. Mesuré : le profil `file` de la barre n'a aucune facette
@@ -3622,7 +3634,9 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    interpolation, dans une colonne de plus, les lignes changées dites). Deux règles : un échantillon que
    deux segments se partagent n'est pris qu'UNE fois ; le temps continu ne dépend que des segments, pas
    du signal — deux flux concaténés sur les mêmes segments restent alignés. Un segment encore ouvert ne
-   se concatène pas. Chaque ligne porte son segment (`from_segment`) et, si le temps a été relu, le temps
+   se concatène pas, un segment sans début est refusé, et le temps continu ne recule jamais à une jonction
+   (l'arrondi le faisait, corrigé le 2026-12-26). ⏳ Un segment d'UN échantillon entre deux jonctions n'est
+   raccordé qu'à une, et compte pour les deux. Chaque ligne porte son segment (`from_segment`) et, si le temps a été relu, le temps
    d'origine (`source_time`). ⏳ Reste le GESTE : l'étape de la card qui porte le lot (patron de la
    refusion), qui prendra la jointure en paramètre ; et la fusion de BASES (D33), autre sujet.
 6. **Lots imbriqués** (un lot projet qui contient les lots d'expérimentation) : ⚠ contredit ⑪
@@ -4868,9 +4882,10 @@ ses attributs `participant_id`, `scenario` et `groupe`.
   qu'il voit ; avec `nature`, les bases qui en portent un signal. Le monde le déclare depuis son `ready()`
   (`common/utils/tool_declarations.register_tool`), le substrat ne le nomme pas (`WAMA_HARNESS §9`).
   🔴 **Aucune VALEUR ne sort** (§13.6 : la réponse peut être lue par un modèle distant) : les attributs sont
-  nommés et comptés, un croisement absent ou une contradiction est compté par axe ; la commande locale
-  `draft_dataset` nomme les participants. Un fichier abîmé que la connexion écarte en silence est nommé
-  (`not_readable`). Cent bases au plus par appel. Base réelle de 2019 : 0,13 s, aucune valeur sortie.
+  nommés et comptés, un croisement absent ou une contradiction est compté par axe. Le NOM d'une base en est une
+  (« P01_ville » dit un participant et un scénario) : depuis le 2026-12-26 les bases sont COMPTÉES, jamais
+  nommées, fichiers abîmés compris (`not_readable`) ; la commande locale `draft_dataset` les nomme. Ce qui rend
+  un jeu non conforme est toujours dit (`misplaced_natures` compris). Cent bases au plus par appel. Base réelle de 2019 : 0,13 s, aucune valeur sortie.
 
 ### 13.16 RGPD et SI de laboratoire — non bloquant, mais UNE chose est gratuite maintenant
 
@@ -5356,7 +5371,10 @@ Mermaid / script du pipeline (§9bis.3) reste une intention.
   aussi sur des signaux construits (marche, amplitude divisée par deux, impulsions rares dans du bruit,
   respiration) : c'est la seule famille qui les tient tous. ⚠ Une respiration BRUITÉE demande son intervalle minimal
   (2 s, pas 0,25) : au réglage par défaut elle rend des pics en trop. Le défaut de `prominence_ratio`
-  passe de 0,4 à 0,5 : il ne mesure plus la même chose.
+  passe de 0,4 à 0,5 : il ne mesure plus la même chose. ⚠ Des impulsions RARES (moins d'une fenêtre sur
+  quatre en porte une : un déclencheur toutes les 10 s) demandent leur `prominence` : la déduction y prend le
+  bruit pour des impulsions (745 au lieu de 30, mesuré le 2026-12-26) ; l'aide du réglage le dit. Un signal
+  échantillonné plus lentement que l'intervalle minimal garde ses impulsions (aucune n'en sortait).
 - **2026-12-24** — **le manifeste et les bases connectées** : brouillon tiré d'une connexion et écart
   d'un ensemble de bases (`draft`, `verify_lots`), types des flux à l'inventaire, attributs du
   participant lus dans un `.trip` → §13.20. Gardes : `tests_dataset.ConnectedCorpusTest`,

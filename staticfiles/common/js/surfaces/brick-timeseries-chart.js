@@ -22,7 +22,8 @@
  * l'applique. La brique demande la fenêtre à la résolution de son dessin, et la redemande quand on zoome.
  * Trop dense, une mesure arrive en BANDE (`meta.bands` : son minimum et son maximum par tranche). Les gestes
  * sont ceux de la ligne de temps (`wama-timeline.js`) : molette et pincer zooment, glisser déplace, un clic
- * place la lecture ; la fenêtre se recentre quand la tête de lecture en sort.
+ * place la lecture ; la fenêtre se recentre quand la tête de lecture en sort. Ce que la lecture laisse de
+ * côté (une colonne de texte, les colonnes au-delà des premières) se DIT à côté des boutons.
  *
  * Le dessin est uPlot (vendorisé, MIT — le candidat retenu par `WAMA_DATA_WORLD`, « Position sur
  * les BIBLIOTHÈQUES » : une bibliothèque qui DESSINE, jamais une qui décide de la mise en page). Ses
@@ -96,9 +97,33 @@
                 var label = seriesLabel(t.payload, name);
                 return { keys: bands[name] || [name],
                          label: tracks.length > 1 ? t.name + ' · ' + label : label,
-                         scale: tracks.length > 1 ? unit || t.name : 'y' };
+                         // `x` est l'échelle du temps : un flux de ce nom ne la prend pas.
+                         scale: tracks.length > 1 ? unit || 'flux ' + t.name : 'y' };
             });
         });
+    }
+
+    /** Ce que la lecture n'a pas rendu : `{text, more}` — les colonnes qui ne sont pas des nombres, et
+     *  celles au-delà des premières (à choisir dans la vue). Pure (V8). */
+    function leftOut(datum) {
+        var out = { text: [], more: [] }, streams = (datum && datum.tracks) || {}, names = Object.keys(streams);
+        names.forEach(function (stream) {
+            var meta = streams[stream].meta || {}, before = names.length > 1 ? stream + ' · ' : '';
+            (meta.not_drawn || []).forEach(function (n) { out.text.push(before + n); });
+            (meta.not_shown || []).forEach(function (n) { out.more.push(before + n); });
+        });
+        return out;
+    }
+
+    /** La vue à demander : la déclarée, à cette fenêtre. Les colonnes que l'EMPLACEMENT choisit sont
+     *  demandées aussi (un seul flux, qui n'en choisit pas lui-même) — sinon la lecture en rend d'autres.
+     *  Pure (V8). */
+    function viewFor(view, wanted, asked) {
+        var tracks = (view || {}).tracks || [], alone = tracks.length === 1 && tracks[0];
+        if (wanted && wanted.length && alone && !(alone.fields || []).length) {
+            tracks = [Object.assign({}, alone, { fields: wanted })];
+        }
+        return Object.assign({}, view, { tracks: tracks, window: asked });
     }
 
     /** Une fenêtre `[début, fin]` tenue dans l'étendue, jamais plus étroite que `least`. Pure (V8). */
@@ -133,8 +158,10 @@
 
         var plot = null, now = null, frame = 0, fitting = 0, dropCadence = null;
         // La fenêtre regardée d'un enregistrement (`declared`) : ce que le serveur en a rendu, son
-        // étendue, ce qu'on regarde, et le tour de la dernière demande (une réponse dépassée s'ignore).
-        var shown = null, span = null, win = null, turn = 0, waiting = 0, finest = 0;
+        // étendue, ce qu'on regarde ; le tour de la dernière demande et de la dernière réponse (une plus
+        // ancienne s'ignore), depuis quand une demande attend, et la résolution demandée.
+        var shown = null, span = null, win = null, turn = 0, received = 0, waiting = 0, since = 0;
+        var finest = 0, resolution = 0;
 
         function declared() {
             var d = (ctx.context() || {})[source];
@@ -157,6 +184,8 @@
                 fitting = 0;
                 if (!plot) return;
                 plot.setSize(size());
+                // Un cadre agrandi montre plus de détail : la mesure se relit à sa largeur.
+                if (shown && slices() > resolution) later();
                 // uPlot vide la légende en se redessinant, au tour suivant : la redire après lui.
                 global.requestAnimationFrame(tellNearest);
             });
@@ -194,8 +223,11 @@
             }, 0);
             if (axis && axis.cadence && finest) dropCadence = axis.cadence(finest);
             var drawn = curves.reduce(function (n, list) { return n + list.length; }, 0);
+            var left = leftOut(datum());
             say(!Plot ? 'Bibliothèque de courbes indisponible.'
-                : drawn ? '' : declared() && !shown ? 'Lecture des mesures…' : 'Pas encore de mesures à montrer.');
+                : drawn ? '' : declared() && !shown ? 'Lecture des mesures…'
+                : left.text.length ? 'Aucune mesure à tracer : ' + left.text.join(', ') + ' (du texte).'
+                : 'Pas encore de mesures à montrer.');
             if (!drawn || !Plot) return;
             var text = color('--wama-chart-text');
             var grid = color('--wama-overlay-rgb', 0.08);
@@ -241,26 +273,40 @@
         }
 
         // ── La FENÊTRE d'un enregistrement : la demander, la déplacer ─────────────────────────
+        /** La résolution du dessin, à cent près : deux largeurs voisines partagent leur lecture. */
+        function slices() { return Math.max(100, Math.min(4000, Math.ceil(size().width / 100) * 100)); }
+
+        /** Relire quand le geste se pose, ou au plus tard 600 ms après son début : une lecture qui avance
+         *  déplace la fenêtre sans jamais se poser. */
+        function later() {
+            var t = Date.now();
+            if (!waiting) since = t;
+            global.clearTimeout(waiting);
+            waiting = global.setTimeout(load, Math.max(0, Math.min(150, since + 600 - t)));
+        }
+
         function load() {
             var d = declared();
+            global.clearTimeout(waiting);
+            waiting = 0;
             if (!d) return;
             var mine = ++turn, asked = (d.view || {}).window || {};
             var from = win ? win[0] : asked.t0, to = win ? win[1] : asked.t1;
-            var view = Object.assign({}, d.view, { window: {
-                t0: from == null ? null : from, t1: to == null ? null : to,
-                // La résolution du dessin, à cent près : deux largeurs voisines partagent leur lecture.
-                buckets: Math.max(100, Math.min(4000, Math.ceil(size().width / 100) * 100)) } });
+            resolution = slices();
+            var view = viewFor(d.view, options.columns, {
+                t0: from == null ? null : from, t1: to == null ? null : to, buckets: resolution });
             body.setAttribute('aria-busy', 'true');
             fetch(d.window_url + '?' + new URLSearchParams({ path: d.path, view: JSON.stringify(view) }),
                   { credentials: 'same-origin' })
-                .then(function (r) { return r.json(); })
+                .then(global.WamaApp.jsonOrReason)
                 .then(function (data) {
-                    if (mine !== turn) return;
+                    if (mine < received) return;
                     if (data.error) throw new Error(data.error);
+                    received = mine;
                     shown = data;
                     span = data.span;
                     if (!win && span) win = clampWindow(span, from == null ? span[0] : from, to == null ? span[1] : to, 0);
-                    body.removeAttribute('aria-busy');
+                    if (mine === turn) body.removeAttribute('aria-busy');
                     build();
                     tell();
                 })
@@ -281,8 +327,7 @@
             win = next;
             if (plot) plot.setScale('x', { min: win[0], max: win[1] });
             tell();
-            global.clearTimeout(waiting);
-            waiting = global.setTimeout(load, 150);
+            later();
         }
         function timeAt(clientX) {
             var over = plot.over.getBoundingClientRect();
@@ -290,7 +335,14 @@
         }
 
         var tools = document.createElement('div'), told = document.createElement('span');
+        var aside = document.createElement('span');
         function tell() {
+            var left = leftOut(shown), count = left.text.length + left.more.length;
+            aside.hidden = !count;
+            aside.textContent = count + (count > 1 ? ' colonnes non tracées' : ' colonne non tracée');
+            aside.title = [left.text.length ? 'Du texte : ' + left.text.join(', ') : '',
+                           left.more.length ? 'Au-delà des premières, à choisir : ' + left.more.join(', ') : '']
+                .filter(Boolean).join(' — ');
             if (win) told.textContent = (win[1] - win[0]).toFixed(win[1] - win[0] < 10 ? 2 : 0) + ' s';
         }
         if (declared()) {
@@ -298,6 +350,9 @@
             told.className = 'badge bg-secondary wama-timeline-zoom';
             told.setAttribute('data-chart', 'window');
             told.title = 'Durée regardée';
+            aside.className = 'badge bg-secondary';
+            aside.setAttribute('data-chart', 'left-out');
+            aside.hidden = true;
             var act = function (name, icon, title, run) {
                 var b = document.createElement('button');
                 b.type = 'button';
@@ -311,7 +366,7 @@
             // Les pas de la ligne de temps (`setZoom` : 0,6 et 1,7), autour du milieu de la fenêtre.
             var around = function (factor) { return function () { if (win) look(zoomed(win, factor, (win[0] + win[1]) / 2)); }; };
             [act('zoom-out', 'fa-minus', 'Dézoomer', around(1.7)), told, act('zoom-in', 'fa-plus', 'Zoomer', around(0.6)),
-             act('all', 'fa-arrows-left-right', "Voir tout l'enregistrement", function () { if (span) look(span); })]
+             act('all', 'fa-arrows-left-right', "Voir tout l'enregistrement", function () { if (span) look(span); }), aside]
                 .forEach(function (e) { tools.appendChild(e); });
             host.addEventListener('wheel', function (ev) {
                 if (!plot || !win) return;
@@ -345,7 +400,8 @@
         }
 
         // Un clic dans le graphe y amène la lecture — lu au point du clic, dans la zone de tracé. La fin
-        // d'un glisser n'en est pas un : uPlot la retient (`cursor.drag.click`).
+        // d'un glisser n'en est pas un : uPlot la retient (`cursor.drag.click`), et un graphe reconstruit
+        // pendant le geste (la fenêtre relue) n'en reçoit aucun : l'élément pressé n'existe plus.
         host.addEventListener('click', function (ev) {
             if (!plot || !axis) return;
             var over = plot.over.getBoundingClientRect();
@@ -385,5 +441,6 @@
     global.WamaSurface.registerBrick('timeseries_chart', { title: 'Courbes', mount: mount });
     // Les lectures pures, gardées en V8 (`tests_surfaces.DataPluginBricksTest`).
     global.WamaTimeseriesChart = { chartColumns: chartColumns, seriesLabel: seriesLabel, cadenceOf: cadenceOf,
-                                   tracksOf: tracksOf, curvesOf: curvesOf, clampWindow: clampWindow, zoomed: zoomed };
+                                   tracksOf: tracksOf, curvesOf: curvesOf, clampWindow: clampWindow, zoomed: zoomed,
+                                   leftOut: leftOut, viewFor: viewFor };
 })(window);

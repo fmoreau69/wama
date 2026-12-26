@@ -187,7 +187,7 @@ class WdatReader(SqliteSourceReader):
         stated = self._declarations(path).get(stream)
         if stated is None:
             raise ValueError(f"'{stream}' n'est pas un flux reconnu de cette source")
-        segment = DEBUT in self._columns(path, stated['table'])
+        segment = {DEBUT, FIN} <= set(self._columns(path, stated['table']))      # la règle de `read`
         return {'name': stream, 'table': stated['table'], 'data_type': stated['data_type'],
                 'time': DEBUT if segment else INSTANT, 'offset': float(stated['offset'] or 0.0),
                 'units': self._unites(path).get(stream, {})}

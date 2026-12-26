@@ -197,7 +197,7 @@ class AddToQueueTest(SimpleTestCase):
         base = (SERVED / 'common/js/wama-app-base.js').read_text(encoding='utf-8')
         ctx.eval(re.search(r"\n  const DESIGNATION_SUFFIX = '[^']+';", base).group(0)
                  + ''.join(_function(base, n) for n in ('designationOf', 'designationsOf', 'clearDesignation',
-                                                        'inputEntries', 'appendFile', 'appendInput', 'getUrl', 'responseIds',
+                                                        'inputEntries', 'jsonOrReason', 'appendFile', 'appendInput', 'getUrl', 'responseIds',
                                                         'postWithProgress', 'uploadProgress', 'uploadProgressDone',
                                                         'startCreated', 'addToQueue')))
         ctx.eval("el('work', 'audio/*', true); el('score', '.abc'); el('prompt'); el('host');"
