@@ -192,6 +192,23 @@ class CorpusPassesTheSafetyRulesTest(SimpleTestCase):
                 self.assertEqual([], source_safety.source_safety_errors(manifest.get('body') or {}))
         self.assertGreater(seen, 10, 'corpus introuvable : la garde ne mesurerait rien')
 
+    def test_the_models_of_every_app_pass_as_they_are_today(self):
+        """The corpus files are the LAST export : a field the rules turn down (`default=bool` on a
+        JSON column, 2026-12-26) passed every guard until the export refused the whole app, and its
+        twin could no longer be born. The data facet is read LIVE here, for every app of the
+        catalogue — a callable default is `dict`, `list` or a named function under `wama.`."""
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.manifests.builtin.app import _data
+        seen = 0
+        for app in sorted(APP_CATALOG):
+            facet = _data(app)
+            if not facet:
+                continue
+            seen += 1
+            with self.subTest(app=app):
+                self.assertEqual([], source_safety.source_safety_errors({'data': facet}))
+        self.assertGreater(seen, 5, 'no model read : the guard would measure nothing')
+
     def test_a_domain_key_is_two_names_joined_by_a_dot_and_nothing_else(self):
         """The key of a domain element (`enhancer.audio`, D1 of 2026-12-14) is written as a string
         into generated code : two names and a dot pass, anything else is turned down."""
