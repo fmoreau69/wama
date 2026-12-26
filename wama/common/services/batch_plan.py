@@ -748,11 +748,15 @@ def retake_failures(item, app_id: str, outcome: str) -> list:
         # dont la tâche a fini sans écrire d'échec a été INTERROMPUE (place refusée pour de bon,
         # worker tué) — deux causes, deux phrases (troisième relecture à neuf, 2026-12-26).
         stopped_card = cause is None and not launch_of(card)
+        relaunches = f"{played} relance{'s' if played > 1 else ''} automatique{'s' if played > 1 else ''}"
         why = ("échec passager, non relancé : le lot a été arrêté" if refused == STOPPED
                else f"échec passager, relance refusée : {refused}" if refused
                # Au-delà des relances, on le dit et on propose de relancer (Fabien, 2026-12-26).
-               else f"toujours en échec après {played} relance{'s' if played > 1 else ''} automatique"
-               f"{'s' if played > 1 else ''} (panne passagère) : à relancer" if played
+               else f"toujours en échec après {relaunches} (panne passagère) : à relancer"
+               if played and cause == 'transient'
+               # Une relance qui échoue AUTREMENT ne se dit pas « panne passagère » (relecture à neuf du
+               # 2026-12-26) : son dernier échec n'en est pas une, il ne se relance pas tout seul.
+               else f"en échec non passager après {relaunches}, non relancé" if played
                else "arrêtée, non relancée" if stopped_card
                else "interrompue sans échec écrit (place refusée ou worker arrêté) : à relancer à la main"
                if cause is None

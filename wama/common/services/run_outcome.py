@@ -174,10 +174,21 @@ def by_model(signal: str = '', app: str = '', single_model: bool = True) -> dict
     return {k: dict(v) for k, v in result.items()}
 
 
+#: Les échecs d'une card qui ne tiennent PAS au modèle sans être passagers (relecture à neuf du
+#: 2026-12-26 ; Fabien, même jour : « de quel taux d'échec du modèle parles-tu ? ») — la classe
+#: `route` (`process_supervision.failure_class` : un défaut de la route de WAMA), et les deux échecs que
+#: le squelette nomme lui-même (`task_skeleton`, `_failure(ctx, '<genre>', …)`) : la durée maximale
+#: d'une étape jugée bloquée (« rien de classé comme une erreur du modèle ») et l'abandon d'une attente
+#: de service ou d'installation.
+NOT_MODEL_CLASSES = ('route',)
+NOT_MODEL_FAILURES = ('duree_max', 'service_indisponible')
+
+
 def failure_counts(model_keys=None) -> dict:
-    """`{model_key: {'runs', 'failed', 'transient'}}` — les exécutions de cards où le modèle a servi
-    (`produit` ou `echec`), celles qui ont échoué, et parmi elles les échecs PASSAGERS (classe écrite
-    par le squelette, `task_skeleton._failure`). Décision 2 de Fabien (2026-12-25) : savoir
+    """`{model_key: {'runs', 'failed', 'transient', 'elsewhere'}}` — les exécutions de cards où le modèle
+    a servi (`produit` ou `echec`), celles qui ont échoué, et parmi elles les échecs PASSAGERS (classe
+    écrite par le squelette, `task_skeleton._failure`) et ceux qui ne tiennent pas au modèle sans être
+    passagers (`elsewhere` : `NOT_MODEL_CLASSES`, `NOT_MODEL_FAILURES`). Décision 2 de Fabien (2026-12-25) : savoir
     statistiquement si un modèle échoue souvent, et le dire à l'utilisateur. Réussites et échecs
     nomment leurs modèles par UNE règle (`task_skeleton._executed_models`) : une réussite, les modèles
     de tous ses process joués — chacun y compte une exécution ; un échec, ceux du seul process qui a
@@ -208,9 +219,12 @@ def failure_counts(model_keys=None) -> dict:
         for key in at_fault + served:
             if wanted is not None and key not in wanted:
                 continue
-            seen = result.setdefault(key, {'runs': 0, 'failed': 0, 'transient': 0})
+            seen = result.setdefault(key, {'runs': 0, 'failed': 0, 'transient': 0, 'elsewhere': 0})
             seen['runs'] += 1
             if sig == 'echec' and key in at_fault:
+                cause = (detail or {}).get('classe')
                 seen['failed'] += 1
-                seen['transient'] += (detail or {}).get('classe') == 'transient'
+                seen['transient'] += cause == 'transient'
+                seen['elsewhere'] += cause != 'transient' and (
+                    cause in NOT_MODEL_CLASSES or (detail or {}).get('erreur') in NOT_MODEL_FAILURES)
     return result

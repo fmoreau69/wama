@@ -81,9 +81,14 @@ class Command(BaseCommand):
     def _unranged_said(what: str, m: dict, kept: str) -> str:
         """Ce qu'une panne du fournisseur a laissé sans résultat après tous les tours de reprise : non
         rangé, la mesure d'avant reste, une relance à faire (Fabien, 2026-12-26 : « au-delà des 3
-        échecs, on signale simplement et on soumet à la relance »)."""
-        return (f"      NON RANGE {what} en panne du fournisseur apres {m.get('rounds', 0)} relance(s) "
-                f"-- {kept} rangee avant reste, a relancer")
+        échecs, on signale simplement et on soumet à la relance »). Les éléments que WAMA n'a pas envoyés
+        (`held` : le plafond du jour de la clé, gardé aux échanges) se disent à part — l'appel n'est pas
+        parti. Un modèle jamais mesuré n'a rien de rangé avant (relecture à neuf du 2026-12-26)."""
+        held = m.get('held') or 0
+        why = (f"panne du fournisseur, ou non envoye par WAMA ({held} element(s) en tout) : plafond du jour "
+               f"de la cle atteint, le reste est laisse aux echanges" if held else "panne du fournisseur")
+        return (f"      NON RANGE {what} sans resultat apres {m.get('rounds', 0)} relance(s) ({why}) "
+                f"-- {kept} rangee avant, s'il y en a une, reste ; a relancer")
 
     def add_arguments(self, parser):
         parser.add_argument('--task', required=True,

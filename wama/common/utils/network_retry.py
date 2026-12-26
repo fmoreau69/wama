@@ -120,6 +120,26 @@ def transient_text_reason(text: str) -> str:
     return next((name for name in sorted(TRANSIENT_ERRORS) if re.search(rf'\b{name}\b', text)), '')
 
 
+def held_back(text: str) -> bool:
+    """L'échec que dit `text` est-il un refus de WAMA LUI-MÊME — la part du plafond de la clé qu'il garde
+    aux échanges pendant un travail de fond (`source_quota.background_room`) ? L'appel n'est pas parti :
+    ce n'est ni un échec du modèle, ni une indisponibilité de sa source, et le plafond qui le cause est
+    celui du JOUR — aucune reprise dans la minute ne l'ouvre (relecture à neuf du 2026-12-26 : la vague
+    Ministral de la nuit, 1 012 refus en dix secondes, comptés comme des pannes d'Albert)."""
+    from wama.common.services.source_quota import LEFT_TO_EXCHANGES
+    return LEFT_TO_EXCHANGES in (text or '')
+
+
+def source_refused(text: str) -> bool:
+    """L'échec que dit `text` est-il un REFUS du fournisseur qui ne tient pas au modèle — la clé refusée,
+    le modèle inconnu chez lui (`llm_utils.provider_error_text`) ? Il ne passe pas tout seul (aucune
+    reprise), mais ce n'est pas une réponse du modèle : sa source en répond (relecture à neuf du
+    2026-12-26 — une clé révoquée en pleine vague rangeait la paire à chrF 0, au compte du modèle)."""
+    from wama.common.utils.llm_utils import PROVIDER_KEY_REFUSED_TEXT, PROVIDER_UNKNOWN_MODEL_TEXT
+    text = text or ''
+    return PROVIDER_KEY_REFUSED_TEXT in text or PROVIDER_UNKNOWN_MODEL_TEXT in text
+
+
 def failed_retries() -> int:
     """Combien de fois un échec PASSAGER se relance à la fin d'une passe — le réglage d'instance
     `failed_retries` de la page « Seuils et limites » (décision de Fabien, 2026-12-25 : « réglage du
@@ -156,14 +176,27 @@ def retry_rounds(keys, attempt, failure_of, *, label: str = '', rounds=None,
     rattrapés ou non. Une panne du FOURNISSEUR n'est pas un échec du MODÈLE (Fabien, 2026-12-26 :
     « surement pas un échec de traduction ») : `provider` et `unavailable` la mettent à part — la
     disponibilité de la source, pas la qualité du modèle ; et un résultat que la panne a empêché de
-    produire ne se range pas (`unavailable`, à relancer)."""
+    produire ne se range pas (`unavailable`, à relancer). Un refus de la source qui ne tient pas au
+    modèle (`source_refused` : la clé, le modèle inconnu chez elle) y va aussi, sans reprise — il ne
+    passe pas tout seul. Un refus de WAMA lui-même (`held_back` : le
+    plafond du jour de la clé, gardé aux échanges) n'est pas un appel : il ne compte ni en `attempts` ni
+    en `provider`, ne se reprend pas dans la passe, et ses clés vont en `held` — sans résultat, à
+    relancer quand le plafond se rouvre."""
     rounds = failed_retries() if rounds is None else max(0, int(rounds))
     keys = list(keys)
-    attempts = {key: 1 for key in keys if failure_of(key)}
-    provider = {key: 1 for key in attempts if transient_text_reason(failure_of(key) or '')}
+
+    def again_later(text):
+        return bool(transient_text_reason(text)) and not held_back(text)
+
+    def lost(text):
+        # La SOURCE en répond : une panne passagère, ou un refus qui ne tient pas au modèle (la clé, le
+        # modèle inconnu chez elle) — celui-là ne se reprend pas, mais il ne se range pas non plus.
+        return again_later(text) or source_refused(text)
+    attempts = {key: 1 for key in keys if failure_of(key) and not held_back(failure_of(key))}
+    provider = {key: 1 for key in attempts if lost(failure_of(key) or '')}
     retried, played = [], 0
     for index in range(rounds):
-        again = [key for key in keys if transient_text_reason(failure_of(key) or '')]
+        again = [key for key in keys if again_later(failure_of(key) or '')]
         if not again:
             break
         wait = waits[min(index, len(waits) - 1)] if waits else 0
@@ -178,15 +211,16 @@ def retry_rounds(keys, attempt, failure_of, *, label: str = '', rounds=None,
                 retried.append(key)
             attempt(key)
             failure = failure_of(key)
-            if failure:
+            if failure and not held_back(failure):
                 attempts[key] = attempts.get(key, 1) + 1
-                if transient_text_reason(failure):
+                if lost(failure):
                     provider[key] = provider.get(key, 0) + 1
         played += 1
     failed = {key: failure_of(key) for key in keys if failure_of(key)}
     return {'retried': retried, 'recovered': [key for key in retried if key not in failed],
             'attempts': attempts, 'provider': provider, 'failed': failed,
-            'unavailable': [key for key, failure in failed.items() if transient_text_reason(failure)],
+            'unavailable': [key for key, failure in failed.items() if lost(failure)],
+            'held': [key for key, failure in failed.items() if held_back(failure)],
             'rounds': played}
 
 

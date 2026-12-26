@@ -660,6 +660,37 @@ class OcrTestsBenchTest(TestCase):
         self.assertEqual({'measured': 2, 'items': 2, 'attempts': 4, 'recovered': 1, 'model': 0,
                           'provider': 4, 'provider_lasting': 1},
                          again.detail[bench.FAILED_ATTEMPTS_KEY]['handwritten_text'])
+        # Fresh-eyes review of 2026-12-26 : the page left unread is not scored as an empty text in what
+        # the command shows, like an unranged pair of the translation bench.
+        self.assertEqual([os.path.join('forms', 'bad', 'bad.pdf')], list(measure['per_item']))
+        # A page WAMA did NOT send (the day's ceiling of the key, kept for exchanges) : unranged too, but
+        # neither measured nor charged to the source — the call never left.
+        from wama.common.services.source_quota import LEFT_TO_EXCHANGES
+        from wama.common.utils.llm_utils import PROVIDER_RATE_LIMITED_TEXT
+        held = RuntimeError(f"Albert (reader) {PROVIDER_RATE_LIMITED_TEXT} — {LEFT_TO_EXCHANGES}")
+
+        def holding(engine, **values):
+            if os.path.basename(values['work_file']) == 'good.pdf':
+                raise held
+            return engine.run(**values)
+        for key, pk in (('albert:reader', 8), ('albert:never_ranged', 9)):
+            with mock.patch('wama.common.backends.manager.backend_instance_for_key', return_value=Backend()), \
+                    mock.patch('wama.common.backends.manager.run_contract', side_effect=holding), \
+                    mock.patch('wama.common.utils.network_retry.time.sleep') as waited, \
+                    mock.patch('wama.common.services.resource_governor.gpu_safe_mode', return_value=False), \
+                    mock.patch('wama.model_manager.services.eta_estimator.record_run'), \
+                    override_settings(WAMA_FAILED_RETRIES=2):
+                measure = bench._bench_ocr(mock.Mock(model_key=key, pk=pk, execution='cloud'), reference,
+                                           record=True)
+            waited.assert_not_called()
+            self.assertEqual((1, [os.path.join('handwritten_text', 'good', 'good.pdf')], 0),
+                             (measure['held'], measure['unavailable'], measure['provider_attempts']))
+        self.assertEqual(again.detail[bench.FAILED_ATTEMPTS_KEY]['handwritten_text'],
+                         ResultEvaluation.objects.get(model_key='albert:reader')
+                         .detail[bench.FAILED_ATTEMPTS_KEY]['handwritten_text'],
+                         'a page WAMA did not send is neither measured nor charged to anyone')
+        self.assertFalse(ResultEvaluation.objects.filter(model_key='albert:never_ranged').exists(),
+                         'a model never ranged gets no note out of a pass left without a result')
 
     def test_the_ocr_bench_measures_the_remote_readers_too(self):
         from wama.model_manager.models import EXECUTION_CLOUD
@@ -898,6 +929,34 @@ class TranslationBenchTest(TestCase):
                          (alone.value, alone.reference_sha256, alone.detail['scores']))
         self.assertEqual((6, 2, 6), tuple(alone.detail[bench.FAILED_ATTEMPTS_KEY]['en-fr'][k]
                                           for k in ('measured', 'provider_lasting', 'provider')))
+        # Fresh-eyes review of 2026-12-26. (a) What WAMA refused ITSELF (the day's ceiling of the key,
+        # kept for exchanges : the Ministral wave of the night) leaves the pair unranged, but it was no
+        # call — neither measured, nor charged to the source, nor taken up within the minute.
+        from wama.common.services.source_quota import LEFT_TO_EXCHANGES
+        from wama.common.utils.llm_utils import PROVIDER_KEY_REFUSED_TEXT, PROVIDER_RATE_LIMITED_TEXT
+
+        def refusing(text_of_refusal):
+            class Refusing(Service):
+                def translate(self, text, source_lang, target_lang, **_):
+                    calls[text] = calls.get(text, 0) + 1
+                    if text == 'The cat is sleeping.':
+                        return {'ok': False, 'error': text_of_refusal}
+                    return {'ok': True, 'text': text}
+            return Refusing
+        held = f"ILaaS (ESR) (m) {PROVIDER_RATE_LIMITED_TEXT} — {LEFT_TO_EXCHANGES}"
+        _speed, kept_back = record(refusing(held), pairs=['en-fr'])
+        self.assertEqual(alone.detail['scores'], kept_back.detail['scores'])
+        self.assertEqual(1, calls['The cat is sleeping.'], 'the day ceiling does not open within the minute')
+        self.assertEqual((7, 2, 6, 0), tuple(kept_back.detail[bench.FAILED_ATTEMPTS_KEY]['en-fr'][k]
+                                             for k in ('measured', 'provider_lasting', 'provider', 'model')))
+        # (b) A key the source refuses is not the model's either : the pair is not ranged at chrF 0, the
+        # refusal goes to the source, and it is not asked again (it does not pass by itself).
+        _speed, keyless = record(refusing(f"ILaaS (ESR) (m) {PROVIDER_KEY_REFUSED_TEXT} : vérifiez-la"),
+                                 pairs=['en-fr'])
+        self.assertEqual(alone.detail['scores'], keyless.detail['scores'])
+        self.assertEqual(1, calls['The cat is sleeping.'])
+        self.assertEqual((9, 3, 7, 0), tuple(keyless.detail[bench.FAILED_ATTEMPTS_KEY]['en-fr'][k]
+                                             for k in ('measured', 'provider_lasting', 'provider', 'model')))
 
     def test_the_note_keeps_the_failures_of_each_pair_recovered_or_not(self):
         """2026-12-25 (Fabien : « garder l'information de l'échec […] conserver la connaissance des

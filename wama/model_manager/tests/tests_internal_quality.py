@@ -174,8 +174,9 @@ class EachScaleLeadsToItsReportTest(TestCase):
         from wama.common.models import RunOutcome
         from wama.model_manager.services.internal_quality import FAILED_ATTEMPTS_KEY, PER_ITEM_KEY
 
-        def run(signal, keys, cause='', served=()):
-            detail = {**({'classe': cause} if cause else {}), **({'servis': list(served)} if served else {})}
+        def run(signal, keys, cause='', served=(), kind=''):
+            detail = {**({'classe': cause} if cause else {}), **({'servis': list(served)} if served else {}),
+                      **({'erreur': kind} if kind else {})}
             RunOutcome.objects.create(app='transcriber', object_type='Transcript', object_id=1,
                                       signal=signal, model_keys=keys, detail=detail)
         for _ in range(3):
@@ -191,7 +192,12 @@ class EachScaleLeadsToItsReportTest(TestCase):
         # more for whisper, no failure of his ; an `echec` that names nobody but kept one counts too.
         run('echec', ['transcriber:other'], 'transient', served=['transcriber:whisper'])
         run('echec', [], served=['transcriber:whisper'])
-        run('echec', ['transcriber:whisper'], 'route')    # the model's own failure
+        run('echec', ['transcriber:whisper'], 'unknown')  # the model's own failure
+        # Fresh-eyes review of 2026-12-26 (Fabien : « de quel taux d'échec du modèle parles-tu ? ») : a
+        # defect of WAMA's route and a step stopped at its maximum duration are not the model's either —
+        # set apart, and said.
+        run('echec', ['transcriber:whisper'], 'route')
+        run('echec', ['transcriber:whisper'], 'unknown', kind='duree_max')
         note = _measure(9, 'transcriber:whisper', 1, 10, reference='flores')
         # A pair kept before the split of 2026-12-26 (`failure_split` : its recovered sentence was the
         # provider's, the other the model's), and a pair kept after it.
@@ -206,14 +212,24 @@ class EachScaleLeadsToItsReportTest(TestCase):
         self.assertEqual(2, len(lines), lines)
         # 2026-12-26 (Fabien : a provider outage, « surement pas un échec de traduction ») : the MODEL's
         # failures only — a transient failure, and a run it prevented, are not his.
-        self.assertIn('1 échec sur 7 exécutions de cards (14.3 %)', lines[0])
+        self.assertIn('1 échec sur 7 exécutions de cards (14.3 %), hors 2 échecs qui ne tiennent pas au '
+                      'modèle', lines[0])
         self.assertIn('évaluations : 2 éléments en échec sur 19 (10.5 %)', lines[1])
         # … they go to the AVAILABILITY of its source : cards and evaluation calls.
         available = [f['text'] for f in facts if f['label'] == 'Disponibilité']
         self.assertEqual(2, len(available), available)
-        self.assertIn('2 exécutions de cards sur 9 tombées sur une panne passagère (22.2 %)', available[0])
+        self.assertIn('2 exécutions de cards sur 11 tombées sur une panne passagère (18.2 %)', available[0])
         self.assertIn("10 appels d'évaluation sur 29 refusés ou sans réponse (34.5 %), "
                       '1 élément laissé sans résultat', available[1])
+        # The kinds of failure read here are the ones the skeleton WRITES : a kind renamed there would
+        # silently count against the model again.
+        import inspect
+
+        from wama.common.services.run_outcome import NOT_MODEL_FAILURES
+        from wama.common.utils import task_skeleton
+        source = inspect.getsource(task_skeleton)
+        for kind in NOT_MODEL_FAILURES:
+            self.assertIn(f"_failure(ctx, '{kind}'", source)
 
 
 def _upscaler(key, vram_gb):

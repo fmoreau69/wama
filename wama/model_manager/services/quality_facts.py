@@ -216,14 +216,21 @@ def _failures(m, ctx):
     (`internal_quality.evaluation_failures`).
     Seuls ceux du MODÈLE (Fabien, 2026-12-26 : une panne du fournisseur, « surement pas un échec de
     traduction ») : un échec passager n'en est pas un, et une exécution qu'une panne a empêchée ne
-    compte pas — ils vont à la disponibilité (`_availability`)."""
+    compte pas — ils vont à la disponibilité (`_availability`). Ni un échec qui tient à WAMA (un défaut
+    de sa route, une durée maximale, un service abandonné : `run_outcome.NOT_MODEL_FAILURES`), dit à
+    part pour qu'il ne se perde pas (relecture à neuf du même jour)."""
     out = []
     cards = ctx['card_failures'].get(m.model_key)
     if cards:
-        failed, runs = cards['failed'] - cards['transient'], cards['runs'] - cards['transient']
+        elsewhere = cards.get('elsewhere', 0)
+        failed = cards['failed'] - cards['transient'] - elsewhere
+        runs = cards['runs'] - cards['transient'] - elsewhere
         if runs > 0:
             out.append((f"{failed} échec{'s' if failed > 1 else ''} sur {runs} "
-                        f"exécution{'s' if runs > 1 else ''} de cards ({100.0 * failed / runs:.1f} %)", []))
+                        f"exécution{'s' if runs > 1 else ''} de cards ({100.0 * failed / runs:.1f} %)"
+                        + (f", hors {elsewhere} échec{'s' if elsewhere > 1 else ''} qui ne "
+                           f"tien{'nent' if elsewhere > 1 else 't'} pas au modèle (défaut de WAMA, durée "
+                           f"maximale, service indisponible)" if elsewhere else ''), []))
     bench = ctx['evaluation_failures'].get(m.model_key)
     if bench:
         answered = bench['items'] - bench['provider_lasting']

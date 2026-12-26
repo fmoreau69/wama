@@ -4361,6 +4361,15 @@ class ALotTakesUpItsFailuresAtTheEndOfItsPassTest(TestCase):
                 self.assertEqual(4, sum('Fin de passe' in message for _pk, message in said),
                                  'said once : a later end of the lot says nothing again')
                 self.assertIsNone(cache.get(batch_plan._retake_key(a)), 'said : the count starts afresh')
+                # Fresh-eyes review of 2026-12-26 : a relaunch that fails OTHERWISE is not said to be
+                # a passing outage — its last failure is not one, it does not start again by itself.
+                self._failed(app, a, 'transient', 'a-9')
+                cache.clear()
+                rounds, said, _start = self._run(app, model, lambda pk: 'route', calls=2)
+                self.assertEqual([[a.pk], []], rounds)
+                lasting = {pk: message for pk, message in said if 'Fin de passe' in message}
+                self.assertIn('en échec non passager après 1 relance automatique, non relancé', lasting[a.pk])
+                self.assertNotIn('panne passagère', lasting[a.pk])
 
     def test_what_a_retry_won_back_is_said_at_the_end_of_the_pass(self):
         from django.core.cache import cache

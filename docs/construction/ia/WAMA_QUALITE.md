@@ -5284,6 +5284,48 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      `OcrTestsBenchTest.test_a_page_lost_to_an_outage…`, `EachScaleLeadsToItsReportTest
      .test_the_sheet_says_how_often_the_model_failed`, `ALotTakesUpItsFailuresAtTheEndOfItsPassTest` ;
      quatorze contre-épreuves rouges.
+     **Relecture à neuf du même jour (2026-12-26), sept écarts, corrigés ou mesurés :**
+     ✅ *Un refus de WAMA n'est pas une panne de la source.* Mesuré sur la vague Ministral de 05:13 :
+     1 012 refus en dix secondes, sans appel — Albert annonce 1 000 requêtes par jour et par modèle
+     (`source_quota`, plafond appris), 1 611 étaient comptées, et `background_room` garde le reste aux
+     échanges. Le refus est dit comme une limite de débit : il était compté à la disponibilité d'Albert.
+     `network_retry.held_back` le reconnaît ; `retry_rounds` le rend en `held` — ni tentative, ni panne
+     de la source, aucune reprise dans la minute (le plafond est celui du jour) ; la paire ou la note ne
+     se range pas, ses phrases ou pages ne sont pas mesurées, `bench` le dit.
+     ✅ *Une clé refusée, un modèle inconnu chez le fournisseur* (`network_retry.source_refused`, textes
+     `llm_utils.PROVIDER_KEY_REFUSED_TEXT` / `PROVIDER_UNKNOWN_MODEL_TEXT`) : à la source, non rangés, non
+     repris — ils rangeaient la paire à chrF 0 au compte du modèle.
+     ✅ *OCR* : une page non lue n'est plus notée comme un texte vide ni chronométrée dans ce que `bench`
+     affiche (la règle de la traduction), et ses échecs se gardent même quand plus aucune page n'est lue.
+     ✅ *Un modèle jamais rangé* : rien ne se range ni ne se garde d'une passe sans résultat (aucune note
+     à compléter) — « dans les deux cas les échecs s'ajoutent » ci-dessus ne vaut que pour une note en
+     place ; le message dit « la mesure rangée avant, s'il y en a une, reste ».
+     ✅ *Lots* : « (panne passagère) » seulement si le dernier échec l'est ; sinon « en échec non passager
+     après N relances, non relancé ».
+     ✅ *« De quel taux d'échec du modèle parles-tu ? »* : les échecs de cards qui tiennent à WAMA — un
+     défaut de sa route (classe `route`), une étape arrêtée à sa durée maximale, l'abandon d'une attente
+     de service (`run_outcome.NOT_MODEL_CLASSES`, `NOT_MODEL_FAILURES`) — ne comptent plus contre le modèle ;
+     la fiche les dit à part (« hors N échecs qui ne tiennent pas au modèle »).
+     📏 *Notes d'avant la séparation* (un élément relancé puis resté en échec compté au modèle par
+     `failure_split`) : mesuré, aucune note ne porte un tel groupe (deux notes gardent des échecs, deux
+     groupes à l'ancien format, tous rattrapés) — la règle reste, sans effet aujourd'hui.
+     ⏳ **À trancher par Fabien** — (i) **le plafond du jour d'Albert** : 800 appels par modèle pour un
+     banc (1 000 moins la part des échanges), une paire FLORES+ en demande 1 012 — aucune paire d'un
+     modèle Albert ne finit dans la journée, et, non rangée, elle se refait entière le lendemain. Trois
+     voies : garder d'un jour à l'autre les phrases déjà traduites et ne refaire que les manquantes ; un
+     échantillon plus petit pour les sources à plafond ; plusieurs phrases par appel. (ii) **un modèle
+     LOCAL qui dépasse son délai** (`ReadTimeout`) : compté « sur cette machine » et sa paire jamais rangée
+     — un local n'a pas de fournisseur ; un délai peut être le modèle (une boucle), un refus de connexion la
+     machine (Ollama arrêté). (iii) remarques : un ⏹ sur une card arrête les relances de tout son lot
+     (`STOPPED`) ; deux lectures du « passager » coexistent (`failure_class` pour les lots,
+     `transient_text_reason` pour les bancs) ; la description de `retake_failures` dans le registre des
+     mécanismes ne dit ni `held` ni la disponibilité ; avec 0 relance réglée, un seul 429 laisse la paire
+     non rangée (conforme à la lettre de la décision).
+     Gardes étendues : `RetryRoundsTest` (refus de WAMA, clé refusée, panne puis refus),
+     `TranslationBenchTest` (paire retenue par WAMA, clé refusée), `OcrTestsBenchTest` (page non notée,
+     page retenue, modèle jamais rangé), `test_the_sheet_says_how_often_the_model_failed` (défaut de
+     route, durée maximale, et le genre d'échec lu ici est celui que le squelette écrit),
+     `ALotTakesUpItsFailuresAtTheEndOfItsPassTest` (relance qui échoue autrement).
      **Mêmes phrases pour tous, mesuré le même jour** sur les notes rangées : dans chacune des 28
      paires, chaque modèle mesuré porte exactement les mêmes 1 012 phrases (aucun écart) ; chacune
      part entière (la plus longue des 28 336 phrases sources fait 455 caractères, `TranslatorService._chunk`

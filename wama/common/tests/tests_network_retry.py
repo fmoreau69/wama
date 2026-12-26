@@ -158,21 +158,33 @@ class RetryRoundsTest(SimpleTestCase):
 
     @mock.patch('time.sleep')
     def test_only_a_transient_failure_is_taken_up_and_the_count_is_kept(self, sleep):
+        from wama.common.services.source_quota import LEFT_TO_EXCHANGES
+        from wama.common.utils.llm_utils import PROVIDER_KEY_REFUSED_TEXT, PROVIDER_RATE_LIMITED_TEXT
         outage = 'albert : HTTP 503'
+        # What WAMA refuses ITSELF (the day's ceiling of the key, kept for exchanges) and what the source
+        # refuses for a reason that is not the model's (a revoked key) — fresh-eyes review, 2026-12-26.
+        held = f"Albert (m) {PROVIDER_RATE_LIMITED_TEXT} — {LEFT_TO_EXCHANGES}"
+        keyless = f"Albert (m) {PROVIDER_KEY_REFUSED_TEXT} : vérifiez-la dans « Mes connexions »"
         state, seen, attempt = self._pass({
             'ok': [''], 'refused': ['refus du modèle'], 'back': [outage, ''],
-            'lasting': [outage] * 9, 'loop': ['Ollama HTTP 500: token repeat limit reached']})
+            'lasting': [outage] * 9, 'loop': ['Ollama HTTP 500: token repeat limit reached'],
+            'held': [held] * 9, 'keyless': [keyless] * 9, 'outage_then_held': [outage, held]})
         out = nr.retry_rounds(list(state), attempt, state.get, rounds=3, waits=(60, 120))
-        self.assertEqual({'ok': 1, 'refused': 1, 'back': 2, 'lasting': 4, 'loop': 1}, seen)
-        self.assertEqual(['back', 'lasting'], out['retried'])
+        self.assertEqual({'ok': 1, 'refused': 1, 'back': 2, 'lasting': 4, 'loop': 1, 'held': 1,
+                          'keyless': 1, 'outage_then_held': 2}, seen,
+                         'neither the day ceiling nor a refused key opens within the minute')
+        self.assertEqual(['back', 'lasting', 'outage_then_held'], out['retried'])
         self.assertEqual(['back'], out['recovered'])
-        self.assertEqual({'refused', 'lasting', 'loop'}, set(out['failed']))
-        self.assertEqual({'refused': 1, 'back': 1, 'lasting': 4, 'loop': 1}, out['attempts'])
+        self.assertEqual({'refused', 'lasting', 'loop', 'held', 'keyless', 'outage_then_held'},
+                         set(out['failed']))
+        self.assertEqual({'refused': 1, 'back': 1, 'lasting': 4, 'loop': 1, 'keyless': 1,
+                          'outage_then_held': 1}, out['attempts'], 'a call WAMA did not send is no attempt')
         # 2026-12-26 (Fabien : a provider outage, « surement pas un échec de traduction ») : the
         # attempts lost to an outage are set apart from the model's answers, and what the outage left
         # without a result is named — it is not ranged, it is to be relaunched.
-        self.assertEqual({'back': 1, 'lasting': 4}, out['provider'])
-        self.assertEqual(['lasting'], out['unavailable'])
+        self.assertEqual({'back': 1, 'lasting': 4, 'keyless': 1, 'outage_then_held': 1}, out['provider'])
+        self.assertEqual(['lasting', 'keyless'], out['unavailable'])
+        self.assertEqual(['held', 'outage_then_held'], out['held'])
         self.assertEqual(3, out['rounds'])
         self.assertEqual([mock.call(60), mock.call(120), mock.call(120)], sleep.call_args_list,
                          'the last wait repeats')

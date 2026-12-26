@@ -694,6 +694,11 @@ def _unknown_model(exc) -> bool:
 #: supervision reconnaît dans le texte d'un échec déjà écrit (`network_retry.transient_text_reason`).
 PROVIDER_RATE_LIMITED_TEXT = "a atteint sa limite de débit pour votre clé"
 PROVIDER_UNAVAILABLE_TEXT = "est indisponible pour le moment"
+#: Ce qu'il dit d'un REFUS du fournisseur qui ne tient pas au modèle et ne passe pas tout seul : la clé
+#: refusée, le modèle inconnu chez lui — un banc ne range pas ce qui n'a pas été traduit pour cette
+#: raison (`network_retry.source_refused`, relecture à neuf du 2026-12-26).
+PROVIDER_KEY_REFUSED_TEXT = "refuse la clé"
+PROVIDER_UNKNOWN_MODEL_TEXT = "ne connaît pas ce modèle"
 
 
 def provider_error_text(label: str, model: str, exc) -> str:
@@ -710,9 +715,9 @@ def provider_error_text(label: str, model: str, exc) -> str:
     if _rate_limited(exc):
         what = PROVIDER_RATE_LIMITED_TEXT
     elif status in (401, 403) or type(exc).__name__ in ('AuthenticationError', 'PermissionDeniedError'):
-        what = "refuse la clé : vérifiez-la dans « Mes connexions »"
+        what = f"{PROVIDER_KEY_REFUSED_TEXT} : vérifiez-la dans « Mes connexions »"
     elif _unknown_model(exc):
-        what = "ne connaît pas ce modèle"
+        what = PROVIDER_UNKNOWN_MODEL_TEXT
     elif type(exc).__name__ == 'ContextWindowExceededError':
         what = "refuse une conversation trop longue pour ce modèle"
     elif provider_saturation(exc) is not None:
