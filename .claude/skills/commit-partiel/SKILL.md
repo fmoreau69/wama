@@ -418,6 +418,19 @@ mais c'est défaire son geste dans son dos.
   une écriture refusée arrête le tour, elle ne se suit pas d'un commit dans le même lot d'appels.
   ⭐ *Une garde qui compte des lignes ne sait pas LESQUELLES : elle ne voit pas un contenu périmé.*
 
+- 🔴 **2026-12-26 — le réalignement final a été COUPÉ par le verrou d'index d'une autre session, puis
+  PÉRIMÉ par son commit.** Deux fois le même matin. (1) La boucle `git reset -q HEAD -- <chemin>`
+  d'après le commit a rencontré `index.lock` (un git d'une autre session) : sous `set -e` le script
+  s'est arrêté au milieu, et deux chemins sont restés dans l'index partagé avec leur blob d'AVANT —
+  un retour arrière stagé de mes propres lignes. (2) Une autre session a commité le journal dix
+  secondes après mon commit : le blob que mon réalignement venait de poser dans l'index partagé
+  était déjà celui d'un commit trop ancien — un retour arrière stagé de SON bloc. ✅ La boucle
+  réessaie chaque chemin (quelques essais, deux secondes) au lieu de s'arrêter ; et la toute
+  dernière mesure du geste est `git diff --cached --numstat`, qui doit rendre ce que l'index partagé
+  portait AVANT (souvent rien). Un chemin resté là se réaligne seul, après avoir vérifié que son
+  blob stagé est bien celui d'un commit (`git rev-parse :<f>` = `git rev-parse <sha>:<f>`) et non
+  le travail stagé de quelqu'un.
+
 ## 4. Docs générées
 
 Un bloc régénéré (`doc_facts`) projette le REGISTRE tel qu'il est dans l'arbre, WIP d'autrui
