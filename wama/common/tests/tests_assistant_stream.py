@@ -833,6 +833,40 @@ class DiscussionMenuTest(SimpleTestCase):
             ctx, "[chat.input.value, 'wama.assistant.sent:7:k3' in kept, kept['wama.assistant.sent:7:?'] || null]"))
         ctx.eval("chat.takeThread({thread: 'k3'}); press(1);")
         self.assertEqual('', ctx.eval('chat.input.value'), 'down to the draft')
+        # Discussion still unknown: the server is asked for the OPEN one (no key; an empty key names the
+        # first one), and what was sent goes to the one it names, never to the one chosen next.
+        ctx.eval("fetch = function () { return Promise.reject(new Error('coupé')); };"
+                 "chat.threadKey = null; chat.sent = null; put('avant'); chat.send();")
+        ctx.eval("put(''); var urls = []; fetch = function (url, o) { urls.push(url); var d = {thread: o && o.method ? 'k9' : 'k8', sent: [],"
+                 " entries: []}; return Promise.resolve({ ok: true, json: function () {"
+                 " return Promise.resolve(d); } }); }; press(-1);")
+        self.assertEqual(['avant', False], self._read(ctx, "[chat.input.value, urls[0].indexOf('thread=') > 0]"))
+        ctx.eval("chat.threadAction({action: 'new'});")
+        self.assertEqual(['k9', 'avant', False], self._read(
+            ctx, "[chat.threadKey, JSON.parse(kept['wama.assistant.sent:7:k8'])[0].text,"
+                 " 'wama.assistant.sent:7:k9' in kept]"))
+        # The server could not name it: kept apart, still not given to the one that was chosen.
+        ctx.eval("var ok = fetch; fetch = function (url, o) { return o && o.method ? ok(url, o)"
+                 " : Promise.reject(new Error('coupé')); };"
+                 "chat.threadKey = null; kept['wama.assistant.sent:7:?'] = JSON.stringify([{text: 'seul', files: [], at: 6}]);"
+                 "chat.threadAction({action: 'new'});")
+        self.assertEqual(['k9', True, False], self._read(
+            ctx, "[chat.threadKey, 'wama.assistant.sent:7:?' in kept, 'wama.assistant.sent:7:k9' in kept]"))
+        # Another discussion shown while the server is waited for: the press was not for it.
+        ctx.eval("fetch = function () { return new Promise(function () {}); }; timers.length = 0;"
+                 "kept['wama.assistant.sent:7:k3'] = JSON.stringify([{text: 'de k3', files: [], at: 5}]);"
+                 "chat.takeThread({thread: 'k3'}); put(''); press(-1); chat.takeThread({thread: 'k2'}); timers.shift()();")
+        self.assertEqual('', ctx.eval('chat.input.value'))
+        # What is typed while the server is waited for stays; two quick presses walk two messages.
+        ctx.eval("var serve = []; fetch = function () { return new Promise(function (ok) { serve.push(function () {"
+                 " ok({ ok: true, json: function () { return Promise.resolve({sent: [{text: 'un', files: [], at: 1},"
+                 " {text: 'deux', files: [], at: 2}]}); } }); }); }); };"
+                 "delete kept['wama.assistant.sent:7:k3']; chat.takeThread({thread: 'k3'});"
+                 "put(''); press(-1); put('je tape'); serve.shift()();")
+        self.assertEqual('je tape', ctx.eval('chat.input.value'))
+        ctx.eval("chat.sent = null; put(''); press(-1); press(-1); serve.forEach(function (go) { go(); });")
+        self.assertEqual('un', ctx.eval('chat.input.value'))
+        ctx.eval("kept['wama.assistant.sent:7:k3'] = JSON.stringify([{text: 'très tôt', files: [], at: 5}]);")
         # « Effacer » while the server is down: the discussion comes back, and what was sent in it too.
         ctx.eval("chat.cfg.clearUrl = '/clear/'; fetch = function () { return Promise.reject(new Error('coupé')); };"
                  "chat.stopAllJobs = chat.setStatus = chat.paintThread = function () {}; chat.clear();")

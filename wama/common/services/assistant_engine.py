@@ -3020,10 +3020,10 @@ _TOOL_RESULT_TAIL = 4_000
 _LOOKUPS = ('describe_tools',)
 
 
-def _nothing_done(tool_steps: list) -> bool:
-    """Le tour n'a-t-il encore RIEN interrogé ni fait — au plus lu un mode d'emploi, chargé une compétence ?
-    Rien n'y source alors un numéro de tâche ni un fait sur les données de l'utilisateur."""
-    return all(step.get('tool') in ('charger_competence', *_LOOKUPS) for step in tool_steps or ())
+def _nothing_done(tool_steps: list, also: tuple = ()) -> bool:
+    """Le tour n'a-t-il encore RIEN interrogé ni fait — au plus lu un mode d'emploi (et ce que `also`
+    nomme) ? Rien n'y source alors un numéro de tâche ni un fait sur les données de l'utilisateur."""
+    return all(step.get('tool') in (*_LOOKUPS, *also) for step in tool_steps or ())
 
 
 def _done_notice(tool_steps: list) -> str:
@@ -3137,7 +3137,7 @@ def _drives_idly(domain, tool_steps: list, external_tools: list) -> bool:
     """Le tour pilote-t-il un programme externe OUVERT au compte sans en avoir appelé un seul outil — ni
     aucun autre ? Piloter : la compétence du tour, ou celle qu'il vient de charger, est la sienne."""
     from wama.common.utils.assistant_skills import resolve_domain
-    if not _nothing_done(tool_steps):
+    if not _nothing_done(tool_steps, also=('charger_competence',)):
         return False
     keys = [domain, *((step.get('args') or {}).get('domaine') for step in tool_steps)]
     programs = {resolve_domain(key).program for key in keys if key} - {'', None}

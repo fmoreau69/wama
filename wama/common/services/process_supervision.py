@@ -38,6 +38,8 @@ import sys
 import time
 from pathlib import Path
 
+from wama.common.utils.process_control import start_ticks
+
 logger = logging.getLogger(__name__)
 
 #: Les échecs montrés : ceux des dernières heures.
@@ -173,17 +175,6 @@ def _served_dir() -> Path:
     return Path(settings.BASE_DIR) / 'logs' / 'served_code'
 
 
-def _start_ticks(pid) -> int | None:
-    """L'instant de démarrage du processus `pid` selon le noyau (`/proc/<pid>/stat`, champ 22) —
-    None s'il n'existe pas. Deux processus qui se succèdent sous le même numéro n'ont pas le même :
-    c'est la seule identité d'un processus qui survive à un `exec` (Celery `--detach`, `python -m`)."""
-    try:
-        stat = Path(f'/proc/{int(pid)}/stat').read_text()
-    except (OSError, ValueError, TypeError):
-        return None
-    return int(stat.rsplit(')', 1)[1].split()[19])
-
-
 def _companion_commands() -> dict:
     """`{compagnon: sa commande}` — la table de lancement du script (`wama_companion_command`), sa
     seule déclaration (« run_mcp_server --surface dev »…)."""
@@ -224,7 +215,7 @@ def note_started(argv=None, pid=None) -> None:
     argv = list(argv if argv is not None else sys.argv)
     key = service_key(argv)
     pid = pid or os.getpid()
-    ticks = _start_ticks(pid)
+    ticks = start_ticks(pid)
     if not key or ticks is None:
         return
     directory = _served_dir()
@@ -232,7 +223,7 @@ def note_started(argv=None, pid=None) -> None:
     for old in directory.glob('*.json'):
         try:
             note = json.loads(old.read_text(encoding='utf-8'))
-            if _start_ticks(note['pid']) != note['ticks']:
+            if start_ticks(note['pid']) != note['ticks']:
                 old.unlink(missing_ok=True)
         except (OSError, ValueError, KeyError, TypeError):
             continue
@@ -292,7 +283,7 @@ def _served_rows() -> list:
             note = json.loads(path.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             continue
-        if _start_ticks(note.get('pid')) != note.get('ticks'):
+        if start_ticks(note.get('pid')) != note.get('ticks'):
             continue                               # mort, ou son numéro porte un autre processus
         key = note.get('key')
         if key not in oldest or note['started_at'] < oldest[key]['started_at']:

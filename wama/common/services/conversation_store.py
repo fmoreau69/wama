@@ -305,13 +305,15 @@ def sent_messages(conversation, limit: int = SENT_LIMIT) -> list:
     from wama.common.services.assistant_engine import typed_message
     from wama.common.services.job_follow_ups import NOTICE_PREFIX
     rows = (conversation.turns.filter(role='user').exclude(content__startswith=NOTICE_PREFIX)
-            .order_by('-created_at', '-pk').values_list('content', 'created_at')[:limit])
+            .order_by('-created_at', '-pk').values_list('content', 'created_at'))
     sent = []
-    for content, at in reversed(rows):
+    for content, at in rows.iterator(chunk_size=limit):
         text, files = typed_message(content)
         if (text or files) and text not in APPROVAL_CLICKS:
             sent.append({'text': text, 'files': files, 'at': int(at.timestamp() * 1000)})
-    return sent
+        if len(sent) == limit:                  # compté APRÈS le tri : les accords ne prennent pas la place
+            break
+    return sent[::-1]
 
 
 def last_loaded_domain(conversation, limite: int = MAX_TOURS) -> str:
@@ -463,11 +465,14 @@ def _stored(key: str) -> list:
 def _killed(mark) -> bool:
     """PREUVE que ce tour est mort avec son processus (serveur relancé en pleine réponse) : il tournait
     sur cette machine, dans un processus qui n'existe plus (`process_control.process_identity` : un numéro
-    réattribué ne le fait pas revivre). Une autre machine, une marque sans identité : on ne conclut pas."""
+    réattribué ne le fait pas revivre). Une autre machine, une marque sans identité, un processus qu'on ne
+    sait pas lire (None) : on ne conclut pas — une vraie réponse arriverait après « elle s'est perdue »."""
     from wama.common.utils.process_control import process_identity
     born = mark.get('process')
-    return bool(born and mark.get('host') == socket.gethostname()
-                and process_identity(mark.get('pid')) != born)
+    if not born or mark.get('host') != socket.gethostname():
+        return False
+    now = process_identity(mark.get('pid'))
+    return now is not None and now != born
 
 
 def _kept(key: str, without: str = '') -> list:

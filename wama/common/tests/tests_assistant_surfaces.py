@@ -271,6 +271,10 @@ class DiscussionsTest(TestCase):
         with mock.patch(born, return_value='boot:1'):
             self.assertEqual(1, len(store.running_turns(self.user, 'coupee')), 'a living process runs it')
             self.assertEqual(0, store.record_lost_turns(self.user, 'coupee'))
+        # A doubt proves nothing (unreadable `/proc`, another system) : the answer is still coming.
+        with mock.patch(born, return_value=None):
+            self.assertEqual(1, len(store.running_turns(self.user, 'coupee')))
+            self.assertEqual(0, store.record_lost_turns(self.user, 'coupee'))
         # Another process has taken its number (a restarted WSL counts again from the start).
         with mock.patch(born, return_value='boot:2'):
             self.assertEqual([], store.running_turns(self.user, 'coupee'))
@@ -300,6 +304,10 @@ class DiscussionsTest(TestCase):
         self.assertTrue(process_identity(os.getpid()))
         self.assertEqual(process_identity(os.getpid()), process_identity(os.getpid()))
         self.assertEqual('', process_identity(2 ** 30), 'no such process')
+        with mock.patch('wama.common.utils.process_control.start_ticks', return_value=None):
+            self.assertIsNone(process_identity(os.getpid()), 'alive but unreadable: unknown, not dead')
+        with mock.patch('wama.common.services.resource_governor._pid_space', return_value=None):
+            self.assertIsNone(process_identity(2 ** 30), 'outside Linux')
 
     def test_the_messages_sent_in_a_discussion_are_served_as_they_were_typed(self):
         """2026-12-26 : what ↑ recalls in the chat — the last 100 of THIS discussion of THIS account, the

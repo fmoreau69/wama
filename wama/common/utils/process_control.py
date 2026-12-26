@@ -1000,17 +1000,33 @@ def _pid_alive(pid) -> bool:
     return True
 
 
-def process_identity(pid) -> str:
-    """Ce qui distingue CE processus de tout autre qui porterait un jour son numéro : le démarrage de la
-    machine et l'instant où il est né. '' s'il n'existe pas, ou là où `/proc` n'existe pas. Un numéro se
-    réattribue (après `wsl --shutdown` ils repartent de bas) ; à retenir avec le `pid` quand la preuve de
-    sa mort doit tenir au-delà."""
+def start_ticks(pid) -> int | None:
+    """L'instant de démarrage du processus `pid` selon le noyau (`/proc/<pid>/stat`, champ 22) —
+    None s'il n'existe pas, ou ne se lit pas. Deux processus qui se succèdent sous le même numéro n'ont
+    pas le même : c'est la seule identité d'un processus qui survive à un `exec` (Celery `--detach`,
+    `python -m`)."""
     try:
-        with open('/proc/sys/kernel/random/boot_id') as boot, open(f'/proc/{int(pid)}/stat') as stat:
+        with open(f'/proc/{int(pid)}/stat') as stat:
             # Le nom du programme (2ᵉ champ) peut porter des espaces : on lit après sa parenthèse.
-            return f"{boot.read().strip()}:{stat.read().rpartition(')')[2].split()[19]}"
+            return int(stat.read().rsplit(')', 1)[1].split()[19])
     except (OSError, ValueError, TypeError, IndexError):
-        return ''
+        return None
+
+
+def process_identity(pid) -> str | None:
+    """Ce qui distingue CE processus de tout autre qui porterait un jour son numéro : l'espace de pid où
+    il vit (`resource_governor._pid_space`, démarrage de la machine compris) et l'instant où il est né
+    (`start_ticks`). Un numéro se réattribue (après `wsl --shutdown` ils repartent de bas) ; à retenir
+    avec le `pid` quand la preuve de sa mort doit tenir au-delà. '' : il n'existe pas. None : on ne SAIT
+    pas (hors Linux, lecture refusée) — ce n'est jamais une preuve de mort (la règle de `_pid_alive`)."""
+    from wama.common.services.resource_governor import _pid_space
+    space = _pid_space()
+    if space is None:
+        return None
+    ticks = start_ticks(pid)
+    if ticks is None:
+        return None if _pid_alive(pid) else ''
+    return f'{space}:{ticks}'
 
 
 def is_task_on_dead_process(task_id: str, hostname: str) -> bool:

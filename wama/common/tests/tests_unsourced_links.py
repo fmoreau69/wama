@@ -177,6 +177,11 @@ class InventedTurnTest(TestCase):
         result, models = self._turn(llm)
         self.assertEqual(['small:4b', 'small:4b', 'big:8b'], models)
         self.assertEqual('Aucune tâche en cours.', result['response'])
+        # A loaded skill is not a mere reading: the answer it feeds is left as it is.
+        from wama.common.services.assistant_engine import _nothing_done
+        self.assertTrue(_nothing_done([{'tool': 'describe_tools'}]))
+        self.assertFalse(_nothing_done([{'tool': 'charger_competence'}]))
+        self.assertTrue(_nothing_done([{'tool': 'charger_competence'}], ('charger_competence',)))
 
     def test_a_turn_without_tool_and_without_a_cited_result_is_left_alone(self):
         result, models = self._turn(lambda *a, **k: ('Bonjour ! Que puis-je faire ?', {}))

@@ -186,14 +186,22 @@
   Chat.prototype.localSent = function (thread) {
     try { return JSON.parse(global.sessionStorage.getItem(this.sentStore(thread))) || []; } catch (e) { return []; }
   };
-  Chat.prototype.keepLocalSent = function (list) {
-    try { global.sessionStorage.setItem(this.sentStore(), JSON.stringify(list.slice(-SENT_LIMIT))); }
+  Chat.prototype.keepLocalSent = function (list, thread) {
+    try { global.sessionStorage.setItem(this.sentStore(thread), JSON.stringify(list.slice(-SENT_LIMIT))); }
     catch (e) { /* stockage refusé ou plein : le fil serveur reste la source */ }
   };
   /** Une discussion effacée n'a plus de messages à rappeler. */
   Chat.prototype.forgetSent = function (thread) {
     try { global.sessionStorage.removeItem(this.sentStore(thread)); } catch (e) { /* stockage refusé */ }
     this.sent = this.sentWalk = null;
+  };
+
+  /** Les messages envoyés avant que la discussion soit connue vont à celle que le SERVEUR nomme. */
+  Chat.prototype.claimEarly = function (thread) {
+    var early = this.localSent(null);
+    if (!early.length) return;
+    this.forgetSent(null);
+    this.keepLocalSent(this.localSent(thread).concat(early), thread);
   };
 
   Chat.prototype.rememberSent = function (text, files) {
@@ -215,12 +223,14 @@
     if (this.loading) return this.loading.then(function () { return self.loadSent(); });
     if (this.sent) return Promise.resolve(this.sent);
     if (!this.cfg.threadUrl) return Promise.resolve(arrangeSent(this.localSent()));
-    var key = this.threadKey || '';
-    return fetch(this.cfg.threadUrl + '?sent=1&thread=' + encodeURIComponent(key),
+    // Discussion pas encore connue : ne rien dire, le serveur sert celle que le compte tient ouverte
+    // (`views._thread_key`) ; une clé vide désignerait la PREMIÈRE.
+    var key = this.threadKey;
+    return fetch(this.cfg.threadUrl + '?sent=1' + (key === null ? '' : '&thread=' + encodeURIComponent(key)),
                  { headers: { Accept: 'application/json' } })
       .then(threadJson)
       .then(function (d) {
-        if ((self.threadKey || '') !== key) return [];           // on a changé de discussion
+        if (self.threadKey !== key) return [];                   // on a changé de discussion
         var served = d.sent || [];
         var kept = self.localSent().filter(function (mine) {
           return !served.some(function (s) { return sameSent(s, mine) && s.at >= mine.at - SENT_CLOCK_MS; });
@@ -265,9 +275,12 @@
     var end = input.value.length;
     var untouched = walk && input.selectionStart === end && input.selectionEnd === end;
     if (!untouched && !this.caretAtEdge(step < 0)) return false;
-    var seq = this.sendSeq, stepped = false;
+    var seq = this.sendSeq, stepped = false, thread = this.threadKey, typed = input.value;
     function take(list, partial) {
       if (stepped || self.sendSeq !== seq) return;               // déjà servi, ou envoyé entre-temps
+      if (self.threadKey !== thread) return;                     // une autre discussion est montrée
+      // Le texte a changé pendant l'attente, et pas par un appui précédent : ce qu'on tape reste.
+      if (input.value !== typed && !(self.sentWalk && input.value === self.sentWalk.shown)) return;
       stepped = true;
       self.stepSent(list, step, partial);
     }
@@ -460,10 +473,17 @@
 
   /** Un geste sur les discussions, joué par le serveur. Ce que la page montre ne change que si le
    *  geste la concerne : renommer ou supprimer une AUTRE discussion laisse celle-ci en place. */
-  Chat.prototype.threadAction = function (body) {
+  Chat.prototype.threadAction = function (body, named) {
     var self = this;
     var here = body.action === 'new' || body.action === 'open'
       || (body.action === 'delete' && body.thread === this.threadKey);
+    // Des messages partis avant que la discussion soit connue : la nommer AVANT d'en ouvrir une autre.
+    if (here && this.threadKey === null && this.cfg.threadUrl && this.localSent().length && !named) {
+      return fetch(this.cfg.threadUrl, { headers: { Accept: 'application/json' } }).then(threadJson)
+        .then(function (d) { self.claimEarly(d.thread || ''); })
+        .catch(function () { /* gardés à part, rendus au prochain chargement */ })
+        .then(function () { return self.threadAction(body, true); });
+    }
     return fetch(this.cfg.threadsUrl, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
       body: JSON.stringify(body),
@@ -494,7 +514,7 @@
     this.pendingThread = null;          // celle-ci est choisie : plus aucune autre à suivre
     if (global.WamaAssistantVoice) global.WamaAssistantVoice.stop();
     return Promise.resolve(this.turn).then(function () {
-      self.takeThread(data);
+      self.takeThread(data, true);
       self.setStatus('');
       self.render(data.entries || []);
       self.input.focus();
@@ -509,12 +529,12 @@
     });
   }
 
-  Chat.prototype.takeThread = function (data) {
-    var same = this.threadKey === (data.thread || ''), early = this.threadKey === null ? this.localSent() : [];
-    if (early.length) this.forgetSent();
+  // `chosen` : l'utilisateur l'a choisie (menu, « + ») — ce qui a été envoyé avant n'est pas à elle.
+  Chat.prototype.takeThread = function (data, chosen) {
+    var same = this.threadKey === (data.thread || '');
+    if (this.threadKey === null && !chosen) this.claimEarly(data.thread || '');
     this.threadKey = data.thread || '';
     this.threadTitle = data.title || '';
-    if (early.length) this.keepLocalSent(this.localSent().concat(early));
     this.sent = null;                    // les messages envoyés sont ceux de CETTE discussion
     if (!same) this.sentWalk = null;     // la même relue (fin d'un tour suivi) : on y parcourt encore
     this.paintThread();

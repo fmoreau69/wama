@@ -7134,7 +7134,10 @@ Reste : ~~l'UI web (liste des fils)~~ (✅ 2026-12-04) ~~et la **projection** ve
 > La question d'un tour TUÉ avec son serveur s'écrit au fil à la relecture (`record_lost_turns` ; preuve :
 > `process_control.process_identity`). Gestes : `ui_smoke_menus._sent_messages_gestures`. **Discussions
 > parallèles** éprouvées le même jour : quatre tours à la fois (trois discussions d'un compte, une d'un autre
-> portant la MÊME clé), chacun rend son mot de code, aucun ne contient celui d'un autre.
+> portant la MÊME clé), chacun rend son mot de code, aucun ne contient celui d'un autre. *Limites connues* :
+> une commande de compétence se rappelle deux fois (`/x Q` gardée par l'onglet, `Q` écrite au fil) ; un tour
+> `/concile` tué juste après avoir écrit sa réponse serait dit perdu (la marque garde le message tapé, le fil
+> sa forme amorcée).
 >
 > **Ce qui existe déjà** : le magasin tient plusieurs fils par compte, leur donne un titre (tiré du
 > premier message), sait les lister (`conversations_of`, retirée le 2026-12-07 au profit de
