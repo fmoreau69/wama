@@ -2488,8 +2488,9 @@ WAMA utilise alors le provider cloud à la place d'Ollama pour les tâches séle
   6. ⏳ **Médias générés par un distant** (images) : OpenRouter sert 12 modèles qui rendent des
      images, **aucun gratuit** (mesuré sur sa liste le 12/10) ; aucune vidéo. À ouvrir après
      2-5, comme une capacité de la source, et sur consentement « payant ».
-  7. 🔄 *(relevé du 2026-12-26 : tranché le 27/10 pour les embeddings, `qwen3-embedding:4b` reste ; le
-     ⏳ `decision:reclassement-distant` reclassement distant n'est pas tranché.)* **Embeddings distants** (2026-10-13, demande de Fabien :
+  7. 🔄 *(relevé du 2026-12-26 : tranché le 27/10 pour les embeddings, `qwen3-embedding:4b` reste.)*
+     ⏳ `decision:reclassement-distant` Confier le RECLASSEMENT des passages retrouvés à un modèle distant, ou le garder local.
+     **Embeddings distants** (2026-10-13, demande de Fabien :
      à reprendre ICI). **État mesuré :**
      - ⚠ *État au 2026-10-20* : deux espaces déclarés (`common/vectors/spaces.py` — `text` =
        qwen3-embedding:4b, `media` = embeddinggemma-2), servis par le service de vectorisation
@@ -4356,7 +4357,7 @@ tout de suite »*) :
 > *« Peut-on intégrer live editor dans l'Imager de wama via les mécanismes de wama en utilisant
 > albert ou qwen3.8 depuis l'assistant ? »* (`github.com/cp-cp/LiveEdit`, `live-edit.github.io`).
 > Puis : *« je préfère qu'on consigne bien tout ça et on s'en occupe plus tard »*.
-> ⏳ `decision:retouche-video` **LiveEdit : aucune décision prise, rien d'installé, aucun code écrit.** Lu : README, `requirements.txt` et
+> **Rien d'installé, aucun code écrit ; deux décisions différées, plus bas.** Lu : README, `requirements.txt` et
 > `inference-mm.py` du dépôt, arXiv 2606.26740 (résumé + HTML v2). Le site du projet et la fiche
 > HF n'ont pas répondu (ECONNRESET, proxy probable) — **non lus**.
 
@@ -4425,6 +4426,7 @@ les candidats sur nos propres clips (`WAMA_QUALITE`) avant de choisir.
    avant/après, plus tard un masque de zone. Intention, rien d'établi : la causalité permettrait un
    geste « ré-éditer depuis *t* » qui ne périme que la fin de la sortie.
 
+⏳ `decision:retouche-video` Retouche vidéo dans l'Imager : le contrat (D-c) et le choix du moteur (D-d).
 **🔚 TROIS DÉCISIONS, DIFFÉRÉES** (Fabien, 06/10 : *« on s'en occupe plus tard »*) :
 - **D-c — contrat `video-to-video`** : étendre `ImageGenerationBackend` d'un port vidéo d'entrée,
   ou base dédiée.
@@ -6896,7 +6898,7 @@ et AVANT la première app data (il garde la frontière du monde naissant).
 
 ### 18.3 Exporter une app HORS de WAMA — ⏳ prospectif (idée de Fabien, 2026-11-06), rien d'ouvert
 
-> ⏳ `decision:export-d-app` Idée : exporter à terme **n'importe quelle app construite dans WAMA** — exemple de départ, le
+> Idée : exporter à terme **n'importe quelle app construite dans WAMA** — exemple de départ, le
 > converter, sans GPU —, par exemple en exécutable Windows, par extraction et génération
 > DÉTERMINISTES : sans LLM, comme la génération d'apps elle-même. Mesuré et consigné le jour même ;
 > on y reviendra.
@@ -9553,7 +9555,7 @@ datés vieillissent bien — mais il n'en fait pas la preuve.
 **Décisions qui attendent Fabien, relues le 2026-12-26** (le détail vit à la section nommée ; cette
 table est un INDEX daté, elle ne se met pas à jour, la ligne d'origine si ; **la liste vivante est celle du
 point de reprise**, `PROJECT_STATUS.md` « Décisions en attente », tirée des lignes qui portent un identifiant ; sans
-identifiant, faute de ligne d'origine retrouvée : crochets
+identifiant, faute de ligne d'origine retrouvée (les quotas des clés d'instance, eux, sont une intention décidée le 07/11, Phase 3) : crochets
 déclaratifs, périmètre de `described`, définition des événements, « propre à une source », nom des préréglages) :
 
 | domaine | ce qui attend | où |

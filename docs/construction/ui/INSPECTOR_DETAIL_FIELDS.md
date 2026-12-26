@@ -300,12 +300,12 @@ rien sinon (`common/version_views.version_panel`) : aucune déclaration d'app. L
   schéma, mis en forme par `display_format` (`card_chips.chips_for` → `param_schema.format_display`) ;
   la section INFOS lit la liste `extra` de la spec de détail (`register_app_detail_spec`) et, pour la
   durée de l'entrée, la chaîne que CHAQUE app met dans `duration_display`
-  (`detail_registry.py`), affichée telle quelle (`wama-inspector.js:138`, `:201`). Card
+  (`detail_registry.py`), affichée telle quelle (`wama-inspector.js`). Card
   témoin : « 1:35 » en chip, « Durée 95s » au volet — et « 95s » aussi sur la card, section Sortie
   (`composer/models.py:312`, `_generation_card.html:72`).
-- **La brique commune existe, en jumelles** : `WamaApp.formatDuration` (`wama-app-base.js:1500`,
-  « m:ss » / « h:mm:ss ») et `media_probe.format_duration` (`media_probe.py:27`) — mais la JS ARRONDIT
-  (`:1503`) quand la Python TRONQUE (`:35`) : 95,6 s = « 1:36 » ici, « 1:35 » là. `WamaAxis.formatTime`
+- **La brique commune existe, en jumelles** : `WamaApp.formatDuration` (`wama-app-base.js`,
+  « m:ss » / « h:mm:ss ») et `media_probe.format_duration` — mais la JS ARRONDIT
+  quand la Python TRONQUE : 95,6 s = « 1:36 » ici, « 1:35 » là. `WamaAxis.formatTime`
   (`wama-axis.js:125`, horloge du lecteur, dixièmes en option) est une troisième écriture du même
   format.
 - **Réécrites ~10 fois** (même calcul, autre nom ; la plupart SANS les heures — « 62:00 ») :
@@ -317,10 +317,10 @@ rien sinon (`common/version_views.version_panel`) : aucune déclaration d'app. L
   (`common/models.py:185`), `WamaEta` (`wama-eta.js:33-51`), `media-preview.js:699-704` (une durée de
   MÉDIA, là où la card dit « 1:35 »), `gateway/core.py:245`, `composer/models.py:338` (« ~1min35s »).
 - **Horodatages techniques dupliqués** : segments (`transcriber/models.py` `format_time_range`, et
-  `process_pipeline.py` `_clock` sans les heures) ; SRT ×3 (`transcriber/models.py:293`,
-  `transcriber/views.py:931`, `asr_eval_corpus.py:123`).
+  `process_pipeline.py` `_clock` sans les heures) ; SRT ×3 au relevé (`transcriber/models.py`,
+  `transcriber/views.py`, `asr_eval_corpus.py`).
 - **Affichages bruts** : la bande des process « 95 s » (`_card_process_step.html:18`,
-  `wama-app-base.js:1582`), un chip numérique sans `display_format` (`card_chips.py` — seul le
+  `wama-app-base.js`), un chip numérique sans `display_format` (`card_chips.py` — seul le
   composer en déclare un), `enhancer/_audio_card.html:33`, `imager/_generation_card.html:73`,
   `media-library.js:890`, cam_analyzer ; `imager.duration_display` est le TEMPS DE TRAITEMENT affiché
   comme « Durée » de l'entrée (`imager/models.py:323-334`).

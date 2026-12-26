@@ -5,6 +5,8 @@
 # `reference-transaction` parce que `post-commit` ne voit pas les commits par index privé
 # (`git commit-tree` + `git update-ref`), la forme sûre du dépôt (skill /commit-partiel). Si l'index est
 # encore verrouillé (`git commit <chemins>`), la plage est laissée à `post-commit`, qui parle ensuite.
+# Limite connue : si une AUTRE session tient `index.lock` pendant un commit par index privé, le rappel se
+# perd (`check_docs --closes <sha>` le rejoue).
 # Se tait quand la branche ne fait pas qu'AVANCER de quelques commits (reset, rebase, amend, pull).
 # Source versionnée : scripts/git-hooks/ — installé par scripts/fetch_security_tools.py.
 # Le couper pour une commande : WAMA_NO_DOC_REMINDER=1 git commit …

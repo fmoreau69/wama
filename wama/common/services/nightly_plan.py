@@ -30,7 +30,7 @@ from __future__ import annotations
 import json
 import logging
 import statistics
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Optional
@@ -518,8 +518,6 @@ NIGHT_MARK_S = 36 * 3600
 #: Une campagne coupée reprend au plus ce nombre de fois dans la nuit : un test qui tue son worker ne
 #: doit pas le retuer jusqu'au matin.
 MAX_RESUMES = 2
-#: La file de la campagne (`CELERY_TASK_ROUTES`), dont le worker date sa mise en service.
-NIGHTLY_QUEUE = 'nightly'
 
 
 def campaign_cap() -> timedelta:
@@ -541,33 +539,29 @@ def _night_mark(morning: date) -> str:
     return f'wama:nightly:night:{morning.isoformat()}'
 
 
-def note_campaign_began(morning: date) -> None:
-    """La campagne de cette nuit est ENTRÉE dans son worker (`tasks.run_nightly_tests_task`). Avant,
-    son message attend en file, et la relance du worker ne la coupe pas."""
-    from django.core.cache import cache
-    from django.utils import timezone
-    mark = cache.get(_night_mark(morning))
-    if isinstance(mark, dict):
-        cache.set(_night_mark(morning), dict(mark, began=timezone.now().isoformat()), NIGHT_MARK_S)
-
-
-def note_campaign_ended(morning: date) -> None:
-    """Son rapport est écrit : une relance du worker après cette heure n'a rien coupé."""
-    from django.core.cache import cache
-    mark = cache.get(_night_mark(morning))
-    if isinstance(mark, dict):
-        cache.set(_night_mark(morning), dict(mark, ended=True), NIGHT_MARK_S)
-
-
 def _was_cut(mark) -> bool:
-    """PREUVE qu'une campagne partie est morte : le worker de sa file a démarré APRÈS qu'elle y est
-    entrée, et elle n'a pas rendu son rapport. La même preuve que pour un message orphelin
-    (`global_queue.consumer_ready_at`). Sans date connue, rien n'est conclu."""
-    from .global_queue import consumer_ready_at
-    if not isinstance(mark, dict) or not mark.get('began') or mark.get('ended'):
-        return False
-    ready = consumer_ready_at(NIGHTLY_QUEUE)
-    return bool(ready and ready > datetime.fromisoformat(mark['began']))
+    """La campagne partie est-elle MORTE en route ? La preuve commune des traitements de cards
+    (`process_control.is_task_on_dead_process`) : sa tâche a démarré, dans un processus qui n'existe
+    plus. En file, finie, en échec, ou poursuivie par un worker qui s'arrête en douceur, elle ne l'est pas."""
+    from wama.common.utils.process_control import is_task_on_dead_process, task_owner
+    task = mark.get('task') if isinstance(mark, dict) else ''
+    return bool(task) and is_task_on_dead_process(task, task_owner(task))
+
+
+def cut_scenarios(morning: date) -> set:
+    """Les scénarios où une campagne de cette nuit s'est arrêtée (`unfinished` de ses rapports). La
+    reprise les joue en DERNIER : si l'un d'eux tue son worker, les autres seront passés avant lui."""
+    from .nightly_tests import reports_dir
+    found = set()
+    for day in (morning - timedelta(days=1), morning):
+        for path in reports_dir().glob(f'nightly_{day:%Y%m%d}_*.json'):
+            try:
+                report = json.loads(path.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                continue
+            if (report.get('planned') or {}).get('night') == morning.isoformat():
+                found.add(report.get('unfinished'))
+    return found - {None, ''}
 
 
 def _cached_window(morning: date) -> tuple:
@@ -594,6 +588,7 @@ def start_if_due(now: Optional[datetime] = None) -> dict:
     Partie puis COUPÉE par une relance (`_was_cut`), elle repart (`resumed`), `MAX_RESUMES` fois au
     plus : le plan est refait, et ce que le rapport écrit au fil de l'eau dit déjà joué cette nuit
     n'est plus dû (`last_nights`)."""
+    from celery import uuid
     from django.core.cache import cache
     from django.utils import timezone
 
@@ -613,13 +608,15 @@ def start_if_due(now: Optional[datetime] = None) -> dict:
     reason = '' if now >= ends - HELD_START_MARGIN else held_by(False)
     if reason:
         return dict(answer, held=reason)
-    fresh = {'at': now.isoformat(), 'resumes': resumes + 1 if cut else 0}
+    fresh = {'at': now.isoformat(), 'task': uuid(), 'resumes': resumes + 1 if cut else 0}
+    # `add` dans les deux cas : de deux battements qui se suivent de près, un seul lance.
+    if not cache.add(f'{_night_mark(morning)}:{resumes + 1}' if cut else _night_mark(morning), fresh,
+                     NIGHT_MARK_S):
+        return dict(answer, already=now.isoformat())
     if cut:
         cache.set(_night_mark(morning), fresh, NIGHT_MARK_S)
-    elif not cache.add(_night_mark(morning), fresh, NIGHT_MARK_S):
-        return dict(answer, already=now.isoformat())          # un autre battement vient de la lancer
     from wama.common.tasks import run_nightly_tests_task
-    run_nightly_tests_task.apply_async(kwargs={'night': morning.isoformat()})
+    run_nightly_tests_task.apply_async(kwargs={'night': morning.isoformat()}, task_id=fresh['task'])
     logger.info("[nightly] campagne de la nuit du %s %s (plage %s → %s)", morning,
                 'REPRISE après une coupure' if cut else 'démarrée', begins.isoformat(), ends.isoformat())
     return dict(answer, **{'resumed' if cut else 'started': now.isoformat()})
@@ -630,15 +627,22 @@ def run_planned_night(morning: date, plans=None) -> dict:
     chacun seulement s'il finit avant `campaign_deadline` — les critiques partent quand même — et si
     rien de ce qui passe avant lui n'est en cours (`held_by`) : il attend, puis part. Le
     rapport porte le plan (`planned`) : plage, reportés au plan, reportés à l'exécution.
-    `plans` : injectable (tests) ; sinon `plan_nights(1, first=morning)`."""
+    `plans` : injectable (tests) ; sinon `plan_nights(1, first=morning)`, sur ce qu'il RESTE de la
+    plage : retenue ou reprise, une campagne part souvent tard, et un plan fait pour la plage entière
+    donnait à une mesure des heures déjà passées."""
     from django.utils import timezone
 
     from .nightly_tests import run_all
 
     started = timezone.now()
-    (plan,) = plan_nights(1, first=morning) if plans is None else plans
+    if plans is None:
+        whole = night_window(morning)
+        left = replace(whole, begins=min(max(whole.begins, started), whole.ends))
+        plans = plan_nights(1, first=morning, windows=lambda _morning: left)
+    (plan,) = plans
     deadline = campaign_deadline(started, plan.window.ends)
-    rows = plan.ordered()
+    cut = cut_scenarios(morning)
+    rows = sorted(plan.ordered(), key=lambda row: row.scenario.id in cut)
     planned = {'night': morning.isoformat(), 'begins': plan.window.begins.isoformat(),
                'ends': plan.window.ends.isoformat(), 'deadline': deadline.isoformat(),
                'minutes': round(plan.minutes),

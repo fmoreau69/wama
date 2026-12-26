@@ -28,6 +28,7 @@ from __future__ import annotations
 import importlib
 import json
 import logging
+import os
 import re
 import time
 from dataclasses import dataclass, field, asdict
@@ -690,8 +691,8 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
     son délai déclaré) finit avant elle — rien n'est tué en cours de route (`WAMA_VERIFICATION
     §12.6`), en laissant libre le temps que le plan a donné au travail que les scénarios suivants
     mettent en file (`reserves`, minutes par scénario). Ceux de `always` (les critiques) partent
-    quand même. Ce qui n'est pas parti est dit au rapport (`planned['deferred_at_run']`), avec le
-    plan de la nuit (`planned`). `work` : par scénario, les identifiants du travail que le plan lui
+    quand même, et un scénario qui ne leur laisserait plus le temps de finir passe après eux. Ce qui
+    n'est pas parti est dit au rapport (`planned['deferred_at_run']`), avec le plan de la nuit (`planned`). `work` : par scénario, les identifiants du travail que le plan lui
     a donné (`Scenario.queued_work`), reçus dans son contexte (`ctx['work']`).
 
     `held_by(charge_un_modèle) -> raison ou ''` : ce à quoi un scénario cède la place AVANT de partir
@@ -718,6 +719,14 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
     def cost(sc) -> float:
         return costs.get(sc.id, (sc.timeout_s or 300) / 60.0)
 
+    def keep(running: str) -> None:
+        """Le rapport tel qu'il est maintenant, avant ET après chaque scénario : la campagne peut
+        mourir pendant l'un d'eux comme pendant une attente."""
+        nonlocal draft
+        if write and planned is not None:
+            draft = write_report(dict(build_report(results), cadence=cadence or '', planned=planned,
+                                      unfinished=running), path=draft)
+
     def next_to_run():
         """`(scénario, '')`, ou `(None, raison)` quand tout ce qui reste est retenu. Reporte au
         passage ce qui ne finirait plus avant l'échéance."""
@@ -733,6 +742,8 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
                     deferred_at_run.append(sc.id)
                     pending.remove(sc)
                     continue
+                if critical_minutes and now + timedelta(minutes=cost(sc) + critical_minutes) > deadline:
+                    continue              # les critiques d'abord ; il sera revu après eux
             if held_by is None or deadline is None:
                 return sc, ''
             if sc.id in always and now + timedelta(minutes=critical_minutes) >= deadline:
@@ -761,10 +772,9 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
         pending.remove(sc)
         free_vram()                       # état propre AVANT
         logger.info("[nightly] ▶ %s (%s, cible=%s)", sc.id, sc.app, sc.stage)
-        if write and planned is not None:
-            draft = write_report(dict(build_report(results), cadence=cadence or '', planned=planned,
-                                      unfinished=sc.id), path=draft)
+        keep(sc.id)
         results.append(run_one(sc, dict(ctx, work=list(work.get(sc.id) or ()))))
+        keep('entre deux tests')
         free_vram()                       # libère la VRAM APRÈS (pour le suivant)
 
     # Les LIGNES prouvées témoins d'abord : leurs fichiers, que plus rien ne porte, partent au balayage.
@@ -837,7 +847,10 @@ def write_report(report: dict, path: Optional[Path] = None) -> Path:
         out_dir = reports_dir()
         out_dir.mkdir(parents=True, exist_ok=True)
         path = out_dir / f"nightly_{datetime.now():%Y%m%d_%H%M%S}.json"
-    path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    # Posé d'un geste : un processus tué pendant l'écriture laisse le rapport d'avant, pas un fichier coupé.
+    partial = path.with_suffix(".partial")
+    partial.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(partial, path)
     return path
 
 

@@ -558,7 +558,7 @@ class PlacementTest(SimpleTestCase):
         self.assertIn('started', first)
         self.assertIn('already', again)
         self.assertIn('closed', late)
-        start.assert_called_once_with(kwargs={'night': '2026-12-16'})
+        start.assert_called_once_with(kwargs={'night': '2026-12-16'}, task_id=mock.ANY)
 
     def test_a_night_of_development_starts_its_campaign_when_calm_returns_or_near_the_end(self):
         """Held, it has not started: a restart of WAMA during the wait loses nothing."""
@@ -581,8 +581,7 @@ class PlacementTest(SimpleTestCase):
                 self.assertEqual(key == 'started', start.called)
 
     def test_a_campaign_cut_by_a_restart_starts_again_twice_at_most(self):
-        """The proof is the restart of its worker AFTER it entered it: waiting in the queue, finished, or
-        of unknown date, it is not cut."""
+        """The proof is the one of every card: its task started in a process that is gone."""
         from datetime import date, datetime, time, timedelta
         from unittest import mock
         from django.core.cache import cache
@@ -590,39 +589,64 @@ class PlacementTest(SimpleTestCase):
         tz, morning = self.plan._tz(), date(2026, 12, 16)
         window = (datetime.combine(morning, time(4, 10), tz), datetime.combine(morning, time(8), tz))
         mark, five = self.plan._night_mark(morning), datetime.combine(morning, time(5), tz)
-        self.addCleanup(cache.delete, mark)
-        began, before, after = five.isoformat(), five - timedelta(minutes=5), five + timedelta(minutes=5)
-        for name, held, ready, key in (
-                ('cut', {'began': began}, after, 'resumed'), ('alive', {'began': began}, before, 'already'),
-                ('queued', {}, after, 'already'), ('finished', {'began': began, 'ended': True}, after, 'already'),
-                ('unknown', {'began': began}, None, 'already'),
-                ('a third time', {'began': began, 'resumes': 2}, after, 'already')):
-            cache.set(mark, {'at': began, **held}, 60)
+        keys = [mark, f'{mark}:1', f'{mark}:2', f'{mark}:3']
+        self.addCleanup(cache.delete_many, keys)
+        gone = 'wama.common.utils.process_control.is_task_on_dead_process'
+        for name, held, dead, key in (
+                ('cut', {'task': 'a'}, True, 'resumed'), ('alive or finished', {'task': 'a'}, False, 'already'),
+                ('unknown', {}, True, 'already'), ('a third time', {'task': 'a', 'resumes': 2}, True, 'already'),
+                ('another beat has it', {'task': 'a'}, True, 'already')):
+            cache.delete_many(keys)
+            cache.set(mark, {'at': five.isoformat(), **held}, 60)
+            if name == 'another beat has it':
+                cache.set(f'{mark}:1', 'x', 60)
             with self.subTest(name), \
                     mock.patch.object(self.plan, '_cached_window', return_value=window), \
                     mock.patch.object(self.plan, 'held_by', return_value=''), \
-                    mock.patch('wama.common.services.global_queue.consumer_ready_at', return_value=ready), \
+                    mock.patch('wama.common.utils.process_control.task_owner', return_value='nightly@x'), \
+                    mock.patch(gone, return_value=dead) as proof, \
                     mock.patch.object(tasks.run_nightly_tests_task, 'apply_async') as start:
                 self.assertIn(key, self.plan.start_if_due(five + timedelta(minutes=20)))
                 self.assertEqual(key == 'resumed', start.called)
                 if start.called:
-                    self.assertEqual(1, cache.get(mark)['resumes'])
-                    self.assertNotIn('began', cache.get(mark), 'the new one has not entered its worker yet')
+                    proof.assert_called_once_with('a', 'nightly@x')
+                    self.assertEqual((1, start.call_args.kwargs['task_id']),
+                                     (cache.get(mark)['resumes'], cache.get(mark)['task']))
 
-    def test_the_task_notes_when_its_campaign_enters_and_leaves_the_worker(self):
-        from datetime import date
+    def test_a_campaign_plans_what_is_left_of_the_window_and_ends_with_the_test_that_cut_it(self):
+        import json
+        import tempfile
+        from datetime import date, datetime, time
+        from pathlib import Path
         from unittest import mock
-        from django.core.cache import cache
-        from wama.common.tasks import run_nightly_tests_task
-        mark, seen = self.plan._night_mark(date(2026, 12, 16)), []
-        self.addCleanup(cache.delete, mark)
-        cache.set(mark, {'at': 'x', 'resumes': 0}, 60)
-        with mock.patch.object(self.plan, 'run_planned_night',
-                               side_effect=lambda morning: seen.append(cache.get(mark)) or {}):
-            run_nightly_tests_task.run(night='2026-12-16')
-        self.assertIn('began', seen[0])
-        self.assertNotIn('ended', seen[0])
-        self.assertTrue(cache.get(mark)['ended'])
+        from django.utils import timezone
+        tz, morning = self.plan._tz(), date(2026, 12, 16)
+        window = self.plan.NightWindow(
+            morning=morning, start=datetime.combine(morning, time(2), tz), end=datetime.combine(morning, time(8), tz),
+            begins=datetime.combine(morning, time(4, 10), tz), ends=datetime.combine(morning, time(8), tz),
+            weekend=False)
+        killer, page = _scenario('t.killer', vram=4.0), _scenario('t.page')
+        seen = {}
+
+        def plan_nights(nights, first, windows):
+            seen['window'] = windows(first)
+            placed = [self.plan.Placed(sc, 'normal', 5.0, 7, None, True) for sc in (killer, page)]
+            return [self.plan.NightPlan(window=seen['window'], placed=placed)]
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(nightly_tests, 'reports_dir', return_value=Path(folder)), \
+                mock.patch.object(self.plan, 'night_window', return_value=window), \
+                mock.patch.object(self.plan, 'plan_nights', side_effect=plan_nights), \
+                mock.patch.object(timezone, 'now', return_value=datetime.combine(morning, time(7), tz)), \
+                mock.patch.object(nightly_tests, 'run_all') as run_all:
+            def order():
+                self.plan.run_planned_night(morning)
+                return [sc.id for sc in run_all.call_args.args[0]]
+            self.assertEqual(['t.killer', 't.page'], order())
+            for night, ids in (('2026-12-15', ['t.killer', 't.page']), ('2026-12-16', ['t.page', 't.killer'])):
+                Path(folder, 'nightly_20261216_050000.json').write_text(
+                    json.dumps({'planned': {'night': night}, 'unfinished': 't.killer'}), encoding='utf-8')
+                self.assertEqual(ids, order(), night)
+        self.assertEqual(60, seen['window'].minutes, 'one hour is left, not the whole window')
 
     def test_a_campaign_keeps_its_verdicts_as_it_goes(self):
         """Killed on its second scenario, the first verdict stays on disk ; complete, one report is left."""
@@ -632,7 +656,7 @@ class PlacementTest(SimpleTestCase):
         from itertools import count
         from pathlib import Path
         from unittest import mock
-        first, second, ticks = _scenario('t.first'), _scenario('t.second'), count()
+        first, second, ticks, played = _scenario('t.first'), _scenario('t.second'), count(), []
 
         class Clock(datetime):
             """One second more at each reading: two reports never share a name."""
@@ -652,6 +676,13 @@ class PlacementTest(SimpleTestCase):
             self.assertEqual((['t.first'], 't.second'),
                              ([r['scenario_id'] for r in report['results']], report['unfinished']))
             self.assertEqual('t.second', nightly_tests.recent_reports()[0]['unfinished'])
+            draft.unlink()
+            with self.assertRaises(KeyboardInterrupt):
+                self._campaign([first, second], lambda t, card: 'dev' if played else '', write=True,
+                               during=played.append, sleeps=False)
+            (draft,) = Path(folder).glob('nightly_*.json')
+            self.assertEqual(['t.first'], [r['scenario_id'] for r in json.loads(
+                draft.read_text(encoding='utf-8'))['results']], 'killed while it waits, after the first one')
             draft.unlink()
             self._campaign([first, second], lambda t, card: '', write=True)
             (left,) = nightly_tests.recent_reports()
@@ -703,7 +734,7 @@ class PlacementTest(SimpleTestCase):
                 [fits, too_long, critical], write=False, deadline=deadline,
                 costs={fits.id: 20.0, too_long.id: 40.0, critical.id: 60.0},
                 always={critical.id}, planned={'night': '2026-12-16'})
-        self.assertEqual(['t.fits', 't.check'], ran)
+        self.assertEqual(['t.check', 't.fits'], ran, 'what leaves the critical one no time goes after it')
         # A scenario that QUEUES work (the measures' catch-up) bounds it by the same deadline (C8,
         # 2026-12-21) : it reaches the scenarios through their context.
         self.assertEqual({deadline}, seen)
@@ -711,7 +742,7 @@ class PlacementTest(SimpleTestCase):
                          report['planned'])
 
     def _campaign(self, scenarios, held_by, *, minutes=60, critical=(), costs=None, reserves=None,
-                  write=False, during=None):
+                  write=False, during=None, sleeps=True):
         """The scenarios a campaign of `minutes` plays, on a clock that only `sleep` moves."""
         from datetime import timedelta
         from unittest import mock
@@ -723,6 +754,8 @@ class PlacementTest(SimpleTestCase):
             return (clock['now'] - started).total_seconds() / 60
 
         def sleep(seconds):
+            if not sleeps:
+                raise KeyboardInterrupt
             clock['now'] += timedelta(seconds=seconds)
             self.assertLess(elapsed(), minutes + 5, 'the campaign waits for ever')
 

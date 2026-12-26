@@ -2649,13 +2649,19 @@ fini. Construit :
   mesurées). Partie dès l'ouverture, elle attendait dans son worker, et une relance de WAMA la perdait pour la nuit ;
 - **un réglage** sur « Seuils et limites » : « calme attendu après un commit », 60 min (`tests_calm_minutes` ; 0 = ne pas
   attendre). Un commit fait dans un `git worktree` compte aussi. Sans dépôt git ni commit, comme en production, rien n'attend.
-  30 min d'abord, trop court : du 21 au 26/12, sept écarts de 32 à 96 min entre deux commits d'une même nuit.
+  30 min d'abord, trop court : du 21 au 26/12, entre 2 h et 8 h, onze écarts de 30 à 96 min entre deux commits, dont deux
+  au-delà de l'heure (recompté le même jour) : 60 min en laisse donc encore passer.
 
 ⚠ Ce que ça ne garantit pas : une nuit de développement jusqu'au matin ne joue que les tests critiques. Un travail qui ne
 commite rien pendant une heure n'est pas vu.
 
-✅ **Une campagne partie puis COUPÉE par une relance repart** (2026-12-26) : le battement suivant la relance, deux fois au
-plus par nuit, si le worker de sa file a redémarré après qu'elle y est entrée et qu'elle n'a pas rendu son rapport
-(`nightly_plan._was_cut`). Le rapport d'une campagne planifiée s'écrit au fil de l'eau (`unfinished` : le scénario en cours) :
-les verdicts d'avant la coupure restent, et la reprise ne les rejoue pas. La page Exploitation le dit « en cours ou coupée ».
+✅ **Une campagne partie puis COUPÉE par une relance repart** (2026-12-26), au battement suivant, deux fois au plus par
+nuit. La preuve est celle des cards (`process_control.is_task_on_dead_process`) : sa tâche a démarré dans un processus qui
+n'existe plus ; un worker qui finit sa campagne avant de s'arrêter n'est donc pas doublé. Le rapport d'une campagne planifiée
+s'écrit au fil de l'eau, avant et après chaque scénario : les verdicts d'avant la coupure restent, la reprise ne les rejoue
+pas, et elle joue EN DERNIER le scénario où elle s'était arrêtée (`cut_scenarios`), pour qu'un test qui tue son worker ne
+prive pas la nuit des autres. La page Exploitation dit « en cours ou coupée », sans distinguer les deux.
+✅ **Un départ tardif se planifie sur ce qu'il RESTE de la plage**, et un test qui ne laisserait plus aux critiques le temps
+de finir passe après eux (relecture à neuf du même jour : le plan comptait la plage entière, et le temps donné aux mesures
+pouvait faire reporter tous les autres).
 ⏳ À vérifier sur le premier rapport d'une vraie nuit (`planned.held`).

@@ -253,7 +253,7 @@ ci-dessus vaut entier : c'est une décision qui a déplacé ce verrou, pas une p
   (et y passe gitleaks) — y compris les commits faits par `git commit-tree`, qui n'exécute aucun
   hook. Motifs : `scripts/git-hooks/attribution.pattern`. **Installer les hooks sur tout clone** :
   `python scripts/fetch_security_tools.py` ; `manage.py check_secret_leaks` rougit si l'un manque.
-- **Après chaque commit, cinq lignes de doc à relire** (hook `reference-transaction`, décision de Fabien,
+- **Après chaque commit, cinq lignes de doc à relire** (hooks `reference-transaction` et `post-commit`, décision de Fabien,
   2026-12-26) : les restes ouverts que ce commit a peut-être soldés, commits par index privé compris. Il
   affiche, il ne bloque rien ; pour l'éviter, `WAMA_NO_DOC_REMINDER=1` devant la commande.
 - **Partitionner** le travail par sous-système (deux instances ne touchent jamais le même fichier) ;

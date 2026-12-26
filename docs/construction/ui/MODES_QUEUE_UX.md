@@ -131,8 +131,9 @@ apps pour un même usage et reviendraient sur `app_modes`.
 - le titre et le sous-titre sont rendus au serveur, sans domaine ; neuf apps réécrivent le bloc
   `app_description` à la main malgré `app_modern_base.html:114` (huit `base.html` et l'avatarizer
   dans son `index.html` ; le générateur l'écrit aussi, `codegen/templates_gen.py`) — celui de l'anonymizer
-  (`anonymizer/base.html:10`, « visages et plaques ») contredit `APP_CATALOG` (`app_registry.py`,
-  qui cite les documents) ;
+  (« visages et plaques ») contredit `APP_CATALOG` (`app_registry.py`, qui cite les documents) ;
+  ✅ *relevé du 2026-12-26 : plus vrai — le bloc vient du catalogue (`current_app_spec.description`, dans le socle), aucune
+  app Médias ni le générateur ne le réécrit ; restent deux apps du Lab (cam_analyzer, face_analyzer)* ;
 - le domaine choisi se retient en `localStorage` (`wama-app-base.js:572-581`), donc par navigateur,
   pas par compte, et ne vit pas dans l'URL ;
 - le menu Apps du header sait déjà rendre un SOUS-MENU en cascade (groupe « Bac à sable » :
