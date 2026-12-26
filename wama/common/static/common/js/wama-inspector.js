@@ -472,6 +472,10 @@
     });
     return at;
   }
+  /** Une card ou un lot est-il choisi, dans n'importe quel volet de la page ? En montrer un autre le quitterait. */
+  function anyShown() {
+    return _coexistantes.some(function (one) { var s = one.state(); return s.itemId !== null || s.batchId !== null; });
+  }
   function show(what) {
     var parts = String(what || '').split(':'), one = _coexistantes[parts[0]], id = parts.slice(2).join(':');
     if (one && id) one.show(parts[1], id);
@@ -581,7 +585,10 @@
     // avant elles, le modèle de la card ne prend pas et les réglages du compte se liraient vides. Eux
     // seuls : la card est choisie aussitôt (surlignage, aperçu, détail, actions). Pendant l'attente le
     // volet montre encore les réglages d'avant : il est INERTE (`panel.hold`), rien ne s'y change ni ne
-    // s'enregistre. Le dernier geste l'emporte.
+    // s'enregistre. Le dernier geste l'emporte. Ils attendent aussi l'ENREGISTREMENT en cours (`saved`,
+    // rendu par `flush`) : la card se lit une fois rendue à neuf, sinon le volet montrerait la valeur
+    // d'avant, que le réglage suivant enregistrerait. Pas au-delà de `SAVE_MS`.
+    const SAVE_MS = 5000;
     let turn = 0, waiting = false;
     let ofAccount = true;                    // le volet montre les réglages du compte
     function hold(on) {
@@ -589,10 +596,19 @@
       waiting = on;
       if (panel.hold) panel.hold(on);
     }
-    function settings(gesture) {
+    function settings(gesture, saved) {
       const mine = ++turn;
       const play = function () { if (mine === turn) { hold(false); gesture(); } };
-      const held = !!(panel.after && panel.after(play));
+      const lists = function () { return !!(panel.after && panel.after(play)); };
+      if (saved && saved.then) {
+        hold(true);
+        let gone = false;
+        const go = function () { if (gone || mine !== turn) return; gone = true; if (!lists()) play(); };
+        saved.then(go, go);
+        setTimeout(go, SAVE_MS);
+        return;
+      }
+      const held = lists();
       hold(held);
       if (!held) play();
     }
@@ -612,8 +628,9 @@
       };
       if (ofAccount) { turn++; hold(false); rest(); } else settings(rest);
     }
-    /** Un réglage qui vient de changer s'enregistre là où il a été fait, avant que le volet change. */
-    function flush() { if (cfg.flush) cfg.flush(); }
+    /** Un réglage qui vient de changer s'enregistre là où il a été fait, avant que le volet change. Rend
+     *  la promesse de l'enregistrement d'une card ou d'un lot en cours, s'il y en a un. */
+    function flush() { return cfg.flush ? cfg.flush() : null; }
 
     function fillActions(renderFn, arg) {
       const host = $(ids.actions);
@@ -1018,7 +1035,7 @@
       if (!card) return;
       // Pas encore chargée (`wama-queue.js`, chargement progressif) : ses réglages se liraient vides.
       if (global.WamaQueue && WamaQueue.afterWhole && WamaQueue.afterWhole(card, function () { selectItem(id); })) return;
-      flush();
+      const saved = flush();
       // APRÈS le garde : une sélection qui échoue ne doit pas défaire celle d'à côté.
       _cederLaMain(api);
       itemId = id; batchId = null;
@@ -1031,7 +1048,7 @@
         if (panel.apply && cfg.cardSettings) panel.apply(cfg.cardSettings(now));
         // Une FILLE d'un lot : « faire de ses réglages la référence du lot », à côté de ses réglages.
         if (panel.align) panel.align(now.closest ? now.closest(BATCH_SEL) : null, now);
-      });
+      }, saved);
       fillActions(cfg.renderItemActions, card);
       fillPreview(card, 'Aperçu');
       setMediaSection(true);
@@ -1045,7 +1062,7 @@
       if (!group) return;
       // Le volet d'un lot compare les réglages de ses filles : il les lui faut toutes.
       if (global.WamaQueue && WamaQueue.afterWhole && WamaQueue.afterWhole(group, function () { selectBatch(bid); })) return;
-      flush();
+      const saved = flush();
       _cederLaMain(api);                       // cf. selectItem
       batchId = bid; itemId = null;
       clearHighlight(); group.classList.add(HL);
@@ -1059,7 +1076,7 @@
         if (panel.holdDivergences) panel.holdDivergences(group);
         // Les valeurs PROPRES des filles sous chaque ligne, et « réaligner » (2026-11-05).
         if (panel.align) panel.align(group, null);
-      });
+      }, saved);
       fillActions(cfg.renderBatchActions, bid);
       showBatchInfo(bid, group);
       toggleSections(true);
@@ -1085,11 +1102,13 @@
       if (cfg.onDeselect) { try { cfg.onDeselect(); } catch (e) { console.warn('onDeselect:', e); } }
     }
 
+    /** Rend la promesse de l'enregistrement d'une card ou d'un lot ; rien pour ceux du compte. */
     function save() {
-      if (waiting) return;           // le volet ne montre pas encore les réglages de la sélection
-      if (batchId) { if (cfg.saveBatch) cfg.saveBatch(batchId); return; }
-      if (itemId)  { if (cfg.saveItem)  cfg.saveItem(itemId);  return; }
+      if (waiting) return null;      // le volet ne montre pas encore les réglages de la sélection
+      if (batchId) return cfg.saveBatch ? cfg.saveBatch(batchId) : null;
+      if (itemId)  return cfg.saveItem  ? cfg.saveItem(itemId)   : null;
       if (cfg.saveGlobal) cfg.saveGlobal();
+      return null;
     }
 
     // Délégation : clic card → inspecteur item ; clic en-tête batch → inspecteur batch.
@@ -1493,30 +1512,43 @@
           body.append(k, v === true ? 'true' : v === false ? 'false' : (v == null ? '' : v));
         });
       });
-      return app.postSettings(url, body);
+      // Un envoi à la fois, dans l'ordre des gestes : chacun porte TOUT le volet, deux envois arrivés dans
+      // le désordre remettraient la valeur d'avant.
+      const send = function () { return app.postSettings(url, body); };
+      const mine = posting ? posting.then(send, send) : send();
+      const over = function () { if (posting === mine) posting = null; };
+      posting = mine;
+      mine.then(over, over);
+      return mine;
     }
+    let posting = null;
     function cardOf(id) {
       return qc.querySelector((cfg.cardSelector || '.wama-card[data-id]') + '[data-id="' + id + '"]');
+    }
+    // Une card est REDEMANDÉE au serveur (`WamaApp.fetchCard`, sa vue `card_html`) : sa ⚙, ses pastilles et
+    // sa bande disent les réglages enregistrés ; elle reste choisie. Celle de la file à CET instant : un
+    // autre enregistrement a pu la remplacer ; et la dernière demande seule compte.
+    const renewals = {};
+    function renew(url, id) {
+      const app = global.WamaApp;
+      if (!(url && app && app.fetchCard)) return Promise.resolve();
+      const mine = renewals[id] = (renewals[id] || 0) + 1;
+      return app.fetchCard(url, id).then(function (fresh) {
+        const card = cardOf(id);
+        if (!fresh || !card || mine !== renewals[id]) return;
+        const mark = cfg.highlightClass || 'inspector-selected';
+        if (card.classList.contains(mark)) fresh.classList.add(mark);
+        card.replaceWith(fresh);
+      });
     }
     const saveItem = cfg.saveItem || function (id) {
       const card = cardOf(id);
       const entry = card && card.closest('[data-settings-url]');
       if (!entry) return Promise.resolve(false);
+      const holder = card.closest('[data-card-url]');
       return postSettings(entry.dataset.settingsUrl.replace('/0/', '/' + id + '/'), panel.read())
         .then(function (ok) {
-          // La card est REDEMANDÉE au serveur (`WamaApp.fetchCard`, sa vue `card_html`) : sa ⚙,
-          // ses pastilles et sa bande disent les réglages enregistrés ; elle reste choisie.
-          const holder = ok && card.closest('[data-card-url]');
-          if (!holder || !(global.WamaApp && WamaApp.fetchCard)) return ok;
-          return WamaApp.fetchCard(holder.dataset.cardUrl, id).then(function (fresh) {
-            if (fresh && card.isConnected) {
-              if (card.classList.contains(cfg.highlightClass || 'inspector-selected')) {
-                fresh.classList.add(cfg.highlightClass || 'inspector-selected');
-              }
-              card.replaceWith(fresh);
-            }
-            return ok;
-          });
+          return ok && holder ? renew(holder.dataset.cardUrl, id).then(function () { return ok; }) : ok;
         });
     };
     const saveBatch = cfg.saveBatch || function (bid) {
@@ -1530,26 +1562,31 @@
         .then(function (ok) {
           if (!ok) return ok;
           if (header.hasAttribute('data-batch-realign-url')) header.setAttribute('data-batch-reference', '1');
-          const app = global.WamaApp;
           const url = group.getAttribute('data-card-url');
-          if (!(app && app.fetchCard && url)) return ok;
+          if (!url) return ok;
           const sel = (cfg.cardSelector || '.wama-card[data-id]');
           // Ses filles, sans les cards des lots rangés sous elles (`queue-actions.js::ownCards`).
           return Promise.all(global.WamaQueueActions.ownCards(group, sel).map(function (card) {
-            return app.fetchCard(url, card.dataset.id).then(function (fresh) {
-              if (fresh && card.isConnected) card.replaceWith(fresh);
-            });
+            return renew(url, card.dataset.id);
           })).then(function () { return ok; });
         });
     };
 
     let timer = null;                        // un réglage changé, pas encore enregistré (`autoSave`)
-    function saveNow() { clearTimeout(timer); timer = null; api.save(); }
+    let saving = null;                       // l'enregistrement en cours d'une card ou d'un lot
+    function saveNow() {
+      clearTimeout(timer);
+      timer = null;
+      const sent = api.save();
+      if (!sent || !sent.then) return;
+      const over = function () { if (saving === mine) saving = null; };
+      const mine = saving = sent.then(over, over);
+    }
     function saveSoon() { clearTimeout(timer); timer = setTimeout(saveNow, 250); }
     const api = init(Object.assign({}, cfg, { panel: panel, cardSettings: cardSettings,
                                               saveGlobal: saveGlobal, saveItem: saveItem,
                                               saveBatch: saveBatch,
-                                              flush: function () { if (timer !== null) saveNow(); } }));
+                                              flush: function () { if (timer !== null) saveNow(); return saving; } }));
 
     // `autoSave` : un réglage changé au volet s'enregistre là où il doit (élément, lot ou
     // préférences — `save()` route). Seuls les gestes RÉELS comptent (`isTrusted`) : l'inspecteur
@@ -1845,7 +1882,7 @@
     });
   }
 
-  global.WamaInspector = { shown: shown, show: show, init: init, initFromSchema: initFromSchema, cloneActions: cloneActions,
+  global.WamaInspector = { shown: shown, anyShown: anyShown, show: show, init: init, initFromSchema: initFromSchema, cloneActions: cloneActions,
                            autoInitRegistres: autoInitRegistres,
                            detailDeriveDe: detailDeriveDe,
                            cloneBatchActions: cloneBatchActions,

@@ -246,6 +246,118 @@ class InspectorApplySelectTest(SimpleTestCase):
               schema: [{name: 'tts_model'}]}).apply({tts_model: '["a", "b"]'});""")
         self.assertEqual('["a","b"]', self.v8.eval('sel.value'))
 
+    #: The REAL panel of a schema, its save and its hold: one menu, two cards whose settings are `stored`.
+    REAL_PANEL = """
+        var timers = [], saves = [], land = null, menu = fakeSelect(['a', 'b', 'c'], 0), panel = fakeContainer(menu);
+        menu.dataset = {};
+        panel.querySelector = function (s) { return s === '.wama-batch-align' ? null : menu; };
+        function setTimeout(f, ms) { timers.push([f, ms]); return timers.length; }
+        function clearTimeout(n) { if (n) timers[n - 1] = null; }
+        function wait(ms) { timers.splice(0).forEach(function (t) { if (t && t[1] <= ms) t[0](); else timers.push(t); }); }
+        function card(id, stored) {
+          var marks = [];
+          return {dataset: {id: id}, stored: stored, isConnected: true, closest: function () { return null; },
+            querySelector: function () { return null; }, querySelectorAll: function () { return []; },
+            classList: {add: function (m) { marks.push(m); }, remove: function () { marks = []; },
+                        contains: function (m) { return marks.indexOf(m) >= 0; }},
+            replaceWith: function (fresh) { this.isConnected = false; cards[id] = fresh; }};
+        }
+        var cards = {1: card('1', 'a'), 2: card('2', 'c')}, queue = fakeContainer(null);
+        queue.contains = function () { return false; };
+        queue.querySelector = function (s) { var m = /data-id="(.)"/.exec(s); return m ? cards[m[1]] : null; };
+        queue.querySelectorAll = function () { return []; };
+        function change(value) { menu.value = value; panel.on.change({type: 'change', isTrusted: true, target: menu}); }
+        var cfg = {queueContainer: queue, panelContainer: panel, keyboardNav: false, schema: [{name: 'tts_model'}],
+          cardSettings: function (c) { return {tts_model: c.stored}; }};"""
+
+    def _real_panel(self):
+        self.setUp()
+        self.v8.eval(self.REAL_PANEL + """
+            cfg.saveItem = function (id) { saves.push(id + '=' + menu.value);
+              return new Promise(function (done) { land = function () {
+                cards[id].replaceWith(card(id, saves[saves.length - 1].split('=')[1])); done(true); }; }); };
+            cfg.saveGlobal = function () { saves.push('account=' + menu.value); };
+            var api = window.WamaInspector.initFromSchema(cfg);
+            api.selectItem('1');""")
+
+    def test_a_card_chosen_right_after_a_change_shows_what_was_saved(self):
+        """Fresh review, 2026-12-26 : saved in the right place, then shown as it was BEFORE — and the next setting
+        touched wrote the old value back."""
+        for sent_before in (False, True):
+            with self.subTest(sent_before=sent_before):
+                self._real_panel()
+                self.v8.eval("change('b');" + ('wait(250);' if sent_before else '') + "api.selectItem('1');")
+                self.assertEqual(['1=b'], json.loads(self.v8.eval('JSON.stringify(saves)')))
+                self.assertTrue(self.v8.eval('panel.inert'), 'nothing is changed on settings being saved')
+                self.v8.eval('land();')
+                self.v8.eval('0')
+                self.assertEqual(('b', False), (self.v8.eval('menu.value'), self.v8.eval('panel.inert')))
+                self.v8.eval("api.selectItem('2'); var at_once = menu.value;")
+                self.assertEqual('c', self.v8.eval('at_once'), 'nothing is being saved: no wait')
+
+    def test_a_save_without_an_answer_does_not_hold_the_panel_for_ever(self):
+        self._real_panel()
+        self.v8.eval("change('b'); api.selectItem('2'); wait(1000);")
+        self.assertTrue(self.v8.eval('panel.inert'))
+        self.v8.eval('wait(60000);')
+        self.assertEqual(('c', False), (self.v8.eval('menu.value'), self.v8.eval('panel.inert')))
+
+    def test_a_setting_of_the_account_is_saved_before_a_card_is_shown(self):
+        self._real_panel()
+        self.v8.eval("api.deselect(); change('b'); api.selectItem('2');")
+        self.assertEqual(['account=b'], json.loads(self.v8.eval('JSON.stringify(saves)')))
+        self.assertEqual(('c', False), (self.v8.eval('menu.value'), self.v8.eval('!!panel.inert')))
+
+    def test_two_changes_in_a_row_leave_the_card_on_the_last_one(self):
+        """Fresh review, 2026-12-26 : the second save held the card the first one had just replaced — the server
+        was right, the card and then the panel stayed on the value before. Through the REAL `saveItem`."""
+        for late in ('first', 'second'):
+            with self.subTest(answers_last=late):
+                self.setUp()
+                self.v8.eval(self.REAL_PANEL + """
+                    function FormData() { this.append = function (k, v) { if (k === 'tts_model') this.value = v; }; }
+                    var server = 'a', posts = [], fetches = [], entry = {dataset: {settingsUrl: '/s/0/', cardUrl: '/c/0/'}};
+                    var WamaApp = window.WamaApp = {
+                      postSettings: function (url, body) { return new Promise(function (done) {
+                        posts.push(function () { server = body.value; done(true); }); }); },
+                      fetchCard: function (url, id) { return new Promise(function (done) {
+                        var seen = server; fetches.push(function () { done(card(id, seen)); }); }); }};
+                    var plain = card;
+                    card = function (id, stored) { var c = plain(id, stored);
+                      c.closest = function (s) { return c.isConnected && /data-(settings|card)-url/.test(s) ? entry : null; };
+                      return c; };
+                    cards[1] = card('1', 'a');
+                    var api = window.WamaInspector.initFromSchema(cfg);
+                    api.selectItem('1');
+                    change('b'); wait(250); change('c'); wait(250);""")
+                self.assertEqual(1, self.v8.eval('posts.length'), 'one at a time, in the order of the gestures')
+                steps = ['posts[0]()', 'posts[1]()'] + (['fetches[1]()', 'fetches[0]()'] if late == 'first'
+                                                        else ['fetches[0]()', 'fetches[1]()'])
+                for step in steps:
+                    self.v8.eval(step + ';')
+                    self.v8.eval('0')
+                self.assertEqual(['c', 'c', True], json.loads(self.v8.eval(
+                    "JSON.stringify([server, cards[1].stored, cards[1].classList.contains('inspector-selected')])")))
+
+    def test_a_card_of_a_batch_stays_chosen_when_its_batch_is_saved(self):
+        self.setUp()
+        self.v8.eval(self.REAL_PANEL + """
+            function FormData() { this.append = function () {}; }
+            var WamaApp = window.WamaApp = {postSettings: function () { return Promise.resolve(true); },
+              fetchCard: function (url, id) { return Promise.resolve(card(id, 'b')); }};
+            window.WamaQueueActions = {ownCards: function () { return [cards[1], cards[2]]; }};
+            var header = {getAttribute: function () { return '/x/'; }, hasAttribute: function () { return false; }};
+            var find = queue.querySelector;
+            queue.querySelector = function (s) { return find(s) || {querySelector: function () { return header; },
+              getAttribute: function () { return '/card/0/'; }}; };
+            window.WamaInspector.initFromSchema(cfg).saveBatch('9');
+            cards[1].classList.add('inspector-selected');""")
+        for _ in range(8):
+            self.v8.eval('0')
+        self.assertEqual([True, False, 'b'], json.loads(self.v8.eval(
+            "JSON.stringify([cards[1].classList.contains('inspector-selected'),"
+            " cards[2].classList.contains('inspector-selected'), cards[2].stored])")))
+
     def test_what_the_panel_shows_can_be_shown_again(self):
         self._panel_that_waits()
         self.assertIsNone(self.v8.eval("window.WamaInspector.shown('elsewhere')"), 'a field of no inspector')

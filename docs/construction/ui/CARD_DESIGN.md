@@ -363,7 +363,15 @@ Mesuré avant, sur le compte réel : la page du composer prenait 2,9 à 3,6 s et
   est choisie aussitôt (aperçu, détail, actions, clavier) ; la section des réglages, qui montre encore ceux d'avant,
   est inerte jusqu'à leur arrivée, et le dernier geste l'emporte (`wama-inspector.js::settings`, toutes apps) ;
 - **un réglage qui vient d'être touché s'enregistre où il a été fait** (même jour) : l'envoi part un quart de seconde
-  après le geste ; une card cliquée entre-temps le recevait à la place de la précédente (`flush`) ;
+  après le geste ; une card cliquée entre-temps le recevait à la place de la précédente (`flush`). La card suivante
+  attend la réponse (5 s au plus) : re-choisie aussitôt, la même card remontrait sa valeur d'avant, que le réglage
+  suivant réécrivait. Les envois partent un par un, dans l'ordre des gestes. **Un choix fait par un bouton du volet
+  s'enregistre aussi** (`wama-params.js::tellChoice`, ou `wama:user-edit`) : la graine tirée par le 🎲, une voix prise
+  ou retirée, un fichier de la médiathèque se montraient sans partir à la card ;
+- **une liste de modèles qui échoue se dit**, une fois par page (sans réponse en 30 s, elle a échoué) : « rechargez la
+  page avant de changer un réglage ». ⚠ Rien ne l'empêche : le menu montre alors sa première option, et le premier
+  réglage touché l'enregistre avec les autres ; de même pendant qu'un changement de mode redemande une liste
+  (⏳ n'envoyer que les réglages dont la liste est là) ;
 - **un échec se dit** sur la coquille ; « Réessayer » reprend toutes celles qui ont échoué.
 
 Décidé en UN endroit, à la fin du tri commun (`apply_queue_sort_filter`) : ni les dix apps, ni le générateur, ni les

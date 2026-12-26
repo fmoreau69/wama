@@ -15,7 +15,7 @@ CE QU'IL MESURE, sans connaître aucun schéma : les champs GÉNÉRÉS du volet 
   3. désélection par le ✕ : le volet revient à son relevé ;
   4. la même card choisie AVANT que les listes de modèles arrivent (page rechargée, leur réponse
      retenue — 2026-12-26) : elle est choisie aussitôt, les réglages du volet attendent, inertes,
-     puis montrent les siens ; le ✕ rend le relevé.
+     puis montrent les siens ; Échap rend le relevé.
 ⚠ Il ne MODIFIE aucun réglage : changer un champ du volet écrirait les préférences du compte de
 test chez les apps qui enregistrent au geste. La card témoin porte donc les réglages de file —
 la mesure dit qu'une valeur est APPLIQUÉE et RENDUE, pas qu'elle diffère. Le cas « card ≠ file »
@@ -143,11 +143,14 @@ def _early_selection(page, url, card_id, gear, before):
     try:
         page.goto(url, wait_until='load', timeout=PAGE_TIMEOUT_MS)
         for _ in range(40):
-            if held and _evaluate(page, JS_CLICK_CARD, card_id):
+            clicked = held and _evaluate(page, JS_CLICK_CARD, card_id)
+            if clicked:
                 break
             page.wait_for_timeout(250)
         if not held:
             return '', False
+        if not clicked:
+            return f"card #{card_id} pas encore dans la file après 10 s (page rechargée)", True
         page.wait_for_timeout(300)
         if not _evaluate(page, JS_CHOSEN, card_id):
             return f"card #{card_id} cliquée avant ses listes : elle n'est pas choisie aussitôt", True
@@ -172,6 +175,50 @@ def _early_selection(page, url, card_id, gear, before):
     after = _evaluate(page, JS_PANEL)
     drift = {k: (after.get(k), v) for k, v in before.items() if not _same(after.get(k), v)}
     return (f"refermée : {drift} (affiché, réglages de file)" if drift else ''), True
+
+
+#: Tire une graine au volet par son 🎲, et la rend ; vide si aucun n'est offert sous le modèle de la card.
+JS_DRAW_SEED = """() => {
+    const hidden = b => { const s = b.closest('[data-domain-settings]'); return !!s && s.style.display === 'none'; };
+    const draw = Array.from(document.querySelectorAll('#wama-right-panel .wama-seed-draw:not([disabled])')).find(b => !hidden(b));
+    const field = draw && draw.parentNode.querySelector('.wama-seed-value');
+    if (!field || field.disabled) return '';
+    draw.click();
+    return field.value;
+}"""
+
+
+def _seed_drawn_is_saved(page, card_id):
+    """(faute, mesuré) — un choix fait par un BOUTON du volet part à la card (2026-12-26 : le 🎲 montrait une
+    graine qu'elle ne recevait pas). L'envoi est intercepté : la card témoin garde ses réglages."""
+    sent = []
+
+    def answer(route):
+        if route.request.method != 'POST':
+            return route.fallback()
+        sent.append(route.request.post_data or '')
+        route.fulfill(json={'success': True})
+
+    def of_the_card(address):
+        return f'/{card_id}/' in address
+
+    if not _evaluate(page, JS_CLICK_CARD, card_id):
+        return '', False
+    page.wait_for_timeout(1500)
+    page.route(of_the_card, answer)
+    try:
+        seed = _evaluate(page, JS_DRAW_SEED)
+        if not seed:
+            return '', False
+        for _ in range(20):
+            if sent:
+                break
+            page.wait_for_timeout(250)
+    finally:
+        page.unroute(of_the_card)
+    if not any(seed in body for body in sent):
+        return f"card #{card_id} : graine {seed} tirée au volet, jamais envoyée ({len(sent)} envoi(s))", True
+    return '', True
 
 
 def check_app_panel_reflect(app: str, url_path: str, page_hook=None):
@@ -248,12 +295,16 @@ def check_app_panel_reflect(app: str, url_path: str, page_hook=None):
                 fault, measured = _early_selection(page, url, selection['id'], gear, before)
                 if fault:
                     return False, fault
+                fault, drawn = _seed_drawn_is_saved(page, selection['id'])
+                if fault:
+                    return False, fault
                 if js_errors:
                     return False, f"volet juste mais JS en erreur : {' | '.join(js_errors)}"
                 detail = (f"card #{selection['id']} : {len(gear)}/{len(before)} champ(s) du volet "
                           f"reflètent son ⚙, puis ✕ → réglages de file retrouvés"
                           + ('' if mode == 'clic réel' else f" [{mode}]")
-                          + (' ; de même choisie avant ses listes' if measured else ''))
+                          + (' ; de même choisie avant ses listes' if measured else '')
+                          + (' ; graine tirée au volet → envoyée à la card' if drawn else ''))
             except SkipScenario:
                 raise
             except Exception as exc:

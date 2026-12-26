@@ -785,12 +785,14 @@
 
     /** Rejouer `gesture` quand les cards de `el` seront là. Faux quand elles y sont déjà : l'appelant
      *  continue, sans détour. Un geste plus récent l'emporte ; un échec se DIT et ne joue rien. */
-    let lastAwaited = 0;
+    let lastAwaited = 0, awaiting = false;
     function afterWhole(el, gesture) {
-        if (!shellsOf(el).length) { lastAwaited++; return false; }
         const turn = ++lastAwaited;
+        awaiting = shellsOf(el).length > 0;
+        if (!awaiting) return false;
         whole(el).then(function (ok) {
             if (turn !== lastAwaited) return;
+            awaiting = false;
             if (ok) gesture();
             else if (window.WamaApp && WamaApp.toast) WamaApp.toast('Les cards n’ont pas pu être chargées : geste non fait.', 'error');
         });
@@ -1012,6 +1014,7 @@
     window.WamaQueue.masked = masked;
     window.WamaQueue.whole = whole;                         // toutes les cards d'un lot sont-elles là ?
     window.WamaQueue.afterWhole = afterWhole;               // rejouer un geste quand elles y seront
+    window.WamaQueue.awaiting = function () { return awaiting; };   // un geste attend-il ses cards ?
     window.WamaQueue.openCard = openCard;
     window.WamaQueue.markFocus = markFocus;
     window.WamaQueue.unmarkFocus = unmarkFocus;

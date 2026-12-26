@@ -726,6 +726,14 @@
     return !!(e && (e.isTrusted || e.wamaGesture));
   }
 
+  /** Un choix fait par un BOUTON (graine tirée, voix ou fichier de la médiathèque, clic sur une frise) :
+   *  la page n'en voit aucun évènement « de confiance ». Dit comme un geste, et enregistré par le volet
+   *  (`wama:user-edit`) — le 🎲 montrait une graine que la card ne recevait pas (2026-12-26). */
+  function tellChoice(field) {
+    field.dispatchEvent(gestureEvent('change'));
+    field.dispatchEvent(new CustomEvent('wama:user-edit', { bubbles: true }));
+  }
+
   // Pose l'option (l'insère dans son groupe si le select ne la connaît pas encore — une voix
   // qu'on vient d'ajouter), la choisit, et le DIT (`change`) : appariement, grisage des moteurs
   // et puce de la voix clonée écoutent ce select comme s'il avait été choisi à la main.
@@ -749,7 +757,7 @@
       select.dispatchEvent(new CustomEvent('wama:options-filled', { bubbles: true }));
     }
     select.value = o.value;
-    select.dispatchEvent(gestureEvent('change'));   // l'utilisateur l'a CHOISIE dans la fenêtre
+    tellChoice(select);   // l'utilisateur l'a CHOISIE dans la fenêtre
   }
 
   // UN écouteur délégué pour toutes les surfaces (volet, modales rendues à la volée). Gardé : une
@@ -856,7 +864,7 @@
         field.value = asset.path;
         const name = btn.querySelector('.wama-media-pick-name');
         if (name) name.textContent = asset.name || _mediaShown(asset.path);
-        field.dispatchEvent(gestureEvent('change'));
+        tellChoice(field);
       },
     });
   });
@@ -1187,7 +1195,7 @@
       if (!input || input.disabled) return;
       // La borne du champ, celle du schéma (`param_schema.SEED_MAX`) — jamais redite ici.
       input.value = String(Math.floor(Math.random() * (Number(input.max) + 1)));
-      input.dispatchEvent(gestureEvent('change'));
+      tellChoice(input);
     });
     document.addEventListener('wama:cap-applied', function (e) {
       var t = e.target;
@@ -1635,7 +1643,7 @@
         box.querySelectorAll('input[data-multiselect-value]').forEach(function (inp) {
           if (!inp.disabled) inp.checked = !inp.checked;
         });
-        box.dispatchEvent(gestureEvent('change'));
+        tellChoice(box);
       });
     });
   }
@@ -1843,7 +1851,7 @@
         var el = (toLow < toHigh || (toLow === toHigh && value < Number(lowEl.value))) ? lowEl : highEl;
         el.value = value;
         el.dispatchEvent(gestureEvent('input'));
-        el.dispatchEvent(gestureEvent('change'));
+        tellChoice(el);
       });
       paint(null);
     });
@@ -1868,7 +1876,7 @@
     lowEl.value = track.toPos(Math.min(low, high));
     highEl.value = track.toPos(Math.max(low, high));
     highEl.dispatchEvent(gestureEvent('input'));
-    highEl.dispatchEvent(gestureEvent('change'));
+    tellChoice(highEl);
     return true;
   }
 
@@ -2489,10 +2497,27 @@
     _afterFill.push({ root: root, gesture: gesture });
     return true;
   }
+  //: Une liste sans réponse ne retient pas les réglages pour toujours : passé ce délai, elle a échoué.
+  const LISTS_MS = 30000;
+  function _askOptions(url) {
+    var limit = global.AbortSignal && global.AbortSignal.timeout ? global.AbortSignal.timeout(LISTS_MS) : undefined;
+    return fetch(url, { credentials: 'same-origin', signal: limit }).then(function (r) {
+      if (r.ok === false) throw new Error('HTTP ' + r.status);
+      return r.json();
+    });
+  }
+  /** Le menu montre alors autre chose que le réglage enregistré : le premier geste l'écrirait. Dit une fois. */
+  let _saidMissing = false;
+  function _optionsMissing(url, e) {
+    console.warn('[WamaParams] choix illisibles (' + url + ') : ' + e.message);
+    if (_saidMissing || !(global.WamaApp && WamaApp.toast)) return;
+    _saidMissing = true;
+    WamaApp.toast('Une liste de choix n\'est pas arrivée : rechargez la page avant de changer un réglage.', 'warning');
+  }
 
   /** Les options d'une multi-sélection servies par un endpoint (même forme que celles d'un select,
    *  même cache) : la liste se remplit, la valeur du champ reste celle du moment. Une source muette
-   *  laisse ce qui est choisi affiché, et le dit à la console du navigateur. */
+   *  laisse ce qui est choisi affiché, et le dit. */
   function _fillMultiselect(hidden, url) {
     var box = hidden && document.querySelector('[data-multiselect-for="' + hidden.id + '"]');
     if (!box || box._wpOptionsBound) return;
@@ -2509,13 +2534,9 @@
     };
     if (_optionSourceCache[url]) { use(_optionSourceCache[url]); return; }
     _filling.add(box);
-    fetch(url, { credentials: 'same-origin' })
-      .then(function (r) {
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        return r.json();
-      })
+    _askOptions(url)
       .then(function (d) { _optionSourceCache[url] = d || {}; use(d); })
-      .catch(function (e) { console.warn('[WamaParams] choix illisibles (' + url + ') : ' + e.message); })
+      .catch(function (e) { _optionsMissing(url, e); })
       .then(function () { _filled(box); });
   }
 
@@ -2747,13 +2768,12 @@
         var seq = sel._wpOptionsSeq = (sel._wpOptionsSeq || 0) + 1;
         if (_optionSourceCache[u]) { fill(_optionSourceCache[u]); _filled(sel); return; }
         _filling.add(sel);
-        fetch(u, { credentials: 'same-origin' })
-          .then(function (r) { return r.json(); })
+        _askOptions(u)
           .then(function (d) {
             _optionSourceCache[u] = d || {};
             if (sel._wpOptionsSeq === seq) fill(_optionSourceCache[u]);
           })
-          .catch(function () {})
+          .catch(function (e) { if (sel._wpOptionsSeq === seq) _optionsMissing(u, e); })
           .then(function () { if (sel._wpOptionsSeq === seq) _filled(sel); });
       };
       // Changement de MODE → la LISTE change (contrairement à l'intention) : on re-remplit. La
@@ -4727,7 +4747,7 @@
                         registerRenderer: registerRenderer,
                         // Un `change` est-il une DÉCISION de l'utilisateur (geste, choix dans
                         // la médiathèque) ou un remplissage du moteur ? Pour qui enregistre.
-                        isGesture: isGesture, gestureEvent: gestureEvent,
+                        isGesture: isGesture, gestureEvent: gestureEvent, tellChoice: tellChoice,
                         fieldText: fieldText, choiceText: choiceText,
                         choiceRank: choiceRank,
                         // Sources d'options adossées à une donnée de page (cf. PAGE_OPTION_SOURCES) —

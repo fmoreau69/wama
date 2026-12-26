@@ -114,6 +114,8 @@
                                 if (sam3PromptTextarea) {
                                     sam3PromptTextarea.value = example.prompt;
                                     sam3PromptTextarea.dispatchEvent(new Event('input'));
+                                    // Un choix : le volet l'enregistre (`WamaInspector`, `autoSave`).
+                                    sam3PromptTextarea.dispatchEvent(new CustomEvent('wama:user-edit', { bubbles: true }));
                                 }
                                 if (sam3ExamplesCollapse) {
                                     sam3ExamplesCollapse.classList.remove('show');

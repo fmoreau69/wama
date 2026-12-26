@@ -180,7 +180,7 @@
       if (res.data.success) return started(res.data);
       // Installé d'ailleurs depuis que la page est ouverte (autre onglet, tâche, collègue) : il est là.
       if (res.data.reason === 'already_downloaded') {
-        return started({ restored: true, note: 'Ce modèle vient d\'être installé : il est prêt.' });
+        return started({ restored: true, note: 'Ce modèle vient d\'être installé.' });
       }
       hooks.idle();
       if (res.status !== 507 || !res.data.force_possible) {
@@ -383,16 +383,17 @@
   }
 
   // Ce qui a bougé sur un menu depuis qu'on a posé la question. `card` : sa valeur posée par du CODE ;
-  // `choice` : un autre choix de l'utilisateur, qui l'emporte (sauf un menu à cases, où les choix
-  // s'ajoutent). Une liste qui se remplit n'est ni l'un ni l'autre.
-  var moves = new WeakMap();      // select → {card, choice}
+  // `choices` : les autres choix de l'utilisateur, qui l'emportent (sauf un menu à cases, où les choix
+  // s'ajoutent) — comptés par SUJET : le menu du volet sert à toutes les cards, un choix fait sur l'une
+  // ne dit rien de l'autre. Une liste qui se remplit n'est ni l'un ni l'autre.
+  var moves = new WeakMap();      // select → {card, choices: {sujet: nombre}}
   var before = new WeakMap();     // select → sa valeur avant le geste en cours
   var swallowed = new WeakSet();  // contrôles dont le `change` qui suit ne doit pas atteindre la page
   var filling = new WeakSet();    // selects dont la liste vient d'arriver (son `change` suit aussitôt)
   //: UNE question à la fois, modale comprise : deux lettres tapées dans un menu le choisissent deux fois.
   var asking = '';                // la clé en question
   function movesOf(sel) {
-    if (!moves.has(sel)) moves.set(sel, { card: 0, choice: 0 });
+    if (!moves.has(sel)) moves.set(sel, { card: 0, choices: {} });
     return moves.get(sel);
   }
   /** DE QUI ce menu règle le modèle : un choix en attente ne change JAMAIS celui d'une autre card. Le
@@ -409,8 +410,9 @@
   function stateOf(sel, several) {
     var m = movesOf(sel), subject = subjectOf(sel);
     var whose = subject === null ? 'moves:' + m.card : subject;
-    return several ? whose : whose + '|' + m.choice + '|' + sel.value;
+    return several ? whose : whose + '|' + (m.choices[subject] || 0) + '|' + sel.value;
   }
+  function whoseOf(state) { return state.split('|')[0]; }
 
   /** La question, puis ce qu'elle décide. `at` : l'état du menu au moment du GESTE — tout ce qui suit
    *  (question, relevé des options, modale, installation) laisse le temps d'inspecter une autre card. */
@@ -436,8 +438,12 @@
   function settle(sel, value, several, at) {
     return sel.isConnected && !sel.closest('[inert]') && stateOf(sel, several) === at && pick(sel, value, several);
   }
-  function ready(sel, value, absent, several, at) {
-    if (!settle(sel, value, several, at)) {
+  /** Un volet inerte montrera dans un instant les réglages de sa card (`WamaInspector`) : on l'attend. */
+  var ACTIVE_MS = 40000;
+  function ready(sel, value, absent, several, at, waited) {
+    if (sel.isConnected && sel.closest('[inert]') && (waited || 0) < ACTIVE_MS) {
+      setTimeout(function () { ready(sel, value, absent, several, at, (waited || 0) + 250); }, 250);
+    } else if (!settle(sel, value, several, at)) {
       sayReady(absent.name);
     }
   }
@@ -459,9 +465,12 @@
     };
     if (settled[absent.key]) { then(settled[absent.key]); return; }
     entry = entry || keep(sel, value, absent, several, at);
-    // Le même modèle re-choisi dans le même menu : une seule suite, la dernière.
+    // Le même modèle re-choisi au même endroit : une seule suite, la dernière. Une autre card a la sienne.
     then.menu = sel;
-    awaited[absent.key] = (awaited[absent.key] || []).filter(function (f) { return f.menu !== sel; }).concat(then);
+    then.whose = whoseOf(at);
+    awaited[absent.key] = (awaited[absent.key] || []).filter(function (f) {
+      return f.menu !== sel || f.whose !== then.whose;
+    }).concat(then);
     paint();
   }
 
@@ -515,18 +524,26 @@
   }
 
   /** L'utilisateur vient de choisir AUTRE CHOSE dans ce menu : ce qu'on y attendait se dira prêt, il ne
-   *  se posera plus — même s'il revient ensuite au modèle d'avant. Un menu à cases ajoute ses choix. */
-  function outdate(sel) {
-    resumed.concat(kept).forEach(function (e) {
-      if (e.over || e.several || !e.menu || e.menu !== addressOf(sel) || e.subject !== subjectOf(sel)) return;
-      if (e.ended) forget(e); else amend(e, { menu: '' });
+   *  se posera plus — même s'il revient ensuite au modèle d'avant. Un menu à cases ajoute ses choix. Rend
+   *  de quoi l'annuler : une question refusée n'a rien choisi. */
+  function chose(sel) {
+    var subject = subjectOf(sel), choices = movesOf(sel).choices, address = addressOf(sel);
+    choices[subject] = (choices[subject] || 0) + 1;
+    var outdated = resumed.concat(kept).filter(function (e) {
+      return !e.over && !e.several && e.menu && e.menu === address && e.subject === subject;
     });
+    outdated.forEach(function (e) { amend(e, { menu: '' }); });
+    return function () {
+      choices[subject] -= 1;
+      outdated.forEach(function (e) { if (!e.over) amend(e, { menu: address }); });
+    };
   }
 
   /** Les choix de cette page, repris au chargement : leurs installations se suivent. */
   function resume() {
     resumed = stored().filter(function (e) { return !e.page || e.page === here(); });
     resumed.forEach(function (e) {
+      if (e.ended && !e.menu) { forget(e); return; }       // un choix plus récent l'a remplacé
       if (e.ended) { settled[e.key] = { ok: true, model_key: e.key }; return; }
       asked[e.key] = true;
       if (e.since && (!since || e.since < since)) since = e.since;
@@ -538,12 +555,17 @@
   function rejoin(sel) {
     var mine = resumed.filter(function (e) { return !e.over && !e.bound && e.menu && e.menu === addressOf(sel); });
     // La card du DERNIER choix se rouvre, une fois, au chargement : une card ouverte (d'un clic, en
-    // arrivant du journal) l'emporte, et rien ne s'ouvre plus tard sans geste.
+    // arrivant du journal) ou qui s'ouvrira dès qu'elle sera chargée l'emporte, et rien ne s'ouvre plus
+    // tard sans geste.
     var last = mine.filter(function (e) { return e.subject; }).pop();
-    if (last && !reopened) {
+    var queue = global.WamaQueue;
+    if (last && !reopened && subjectOf(sel) !== null) {
       reopened = true;
-      if (!subjectOf(sel)) global.WamaInspector.show(last.subject);
+      if (!global.WamaInspector.anyShown() && !(queue && queue.awaiting && queue.awaiting())) {
+        global.WamaInspector.show(last.subject);
+      }
     }
+    if (sel.closest('[inert]')) return;      // il montre encore d'autres réglages ; les siens posés le diront
     mine.forEach(function (e) {
       if (subjectOf(sel) !== e.subject || (!e.several && sel.value !== e.held)) return;
       e.bound = true;
@@ -608,9 +630,10 @@
         'puis choisissez-le de nouveau.', 'info');
       return true;
     }
-    movesOf(sel).choice += 1;      // le dernier choix l'emporte sur un choix encore en attente
-    outdate(sel);
-    ask(sel, value, absent, several, stateOf(sel, several));
+    var undo = chose(sel);         // le dernier choix l'emporte sur un choix encore en attente
+    ask(sel, value, absent, several, stateOf(sel, several)).then(function (went) {
+      if (!went) undo();
+    }, function (err) { undo(); throw err; });
     return true;
   }
 
@@ -637,9 +660,8 @@
       }
       remember(e);
       if (!e.target || e.target.tagName !== 'SELECT' || filling.has(e.target)) return;
-      var chosen = e.isTrusted || e.wamaGesture;
-      movesOf(e.target)[chosen ? 'choice' : 'card'] += 1;
-      if (chosen) outdate(e.target);
+      if (e.isTrusted || e.wamaGesture) chose(e.target);
+      else movesOf(e.target).card += 1;
       rejoinSoon(e.target);
     }, true);
     resume();

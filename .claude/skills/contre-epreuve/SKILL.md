@@ -277,6 +277,17 @@ print('COUNTERPROOF <nom>: failures =', failures,
   SEUL il échouait déjà, et la suite complète, qui la charge plus tôt, le masquait. ✅ Une garde neuve se joue aussi seule,
   sans mutation, avant sa contre-épreuve ; et un objet de Celery se remplace après `patch.object(<tâche>, …)`, qui la charge.
 
+- 🔴 **2026-12-26 — un scénario qui décide « rien à mesurer ici » D'APRÈS la chose mesurée est aveugle.** Le geste
+  du volet retient les listes de modèles, choisit une card, et exigeait que le volet soit inerte ; quand il ne
+  l'était pas, il concluait « cette page n'attend pas de liste » et passait. Attente neutralisée : VERT. ✅ Le
+  « non applicable » se lit sur une AUTRE donnée que la règle gardée (ici : un menu du volet attend encore sa
+  liste), et l'absence de l'effet devient alors une faute. Une phase ajoutée à un scénario se neutralise comme
+  une garde : son silence ressemble à un succès.
+- ⚠ **Même jour — `page.route` retenu : relâcher chaque réponse AVANT `page.unroute`.** `unroute` les relâche
+  lui-même : `continue_()` ensuite lève « Route is already handled », selon la charge (vert huit fois à la main,
+  rouge sur six apps en campagne). Et ce qui doit arriver « pendant un rechargement » se déclenche à
+  `framenavigated`, pas avant `reload()` : si le serveur tarde, l'ancienne page, encore vivante, le traite.
+
 ## 5. Ce que la contre-épreuve ne remplace pas
 
 Le GESTE RÉEL. Une garde peut mesurer exactement ce qu'on croit et le geste rester cassé à l'écran :

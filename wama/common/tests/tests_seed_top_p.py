@@ -457,8 +457,10 @@ var window = {};
 var CSS = {escape: function (s) { return s; }};
 var document = {readyState: 'complete', querySelectorAll: function () { return []; },
                 querySelector: function () { return null; }, getElementById: function () { return null; },
-                addEventListener: function () {}};
+                addEventListener: function (type, f) { (heard[type] = heard[type] || []).push(f); }};
+var heard = {};
 function Event(type) { this.type = type; }
+function CustomEvent(type) { this.type = type; }
 """
 
 
@@ -486,6 +488,25 @@ class TheWidgetsJsTest(SimpleTestCase):
         self.assertIn('id="wp-item-seed" name="seed" value="" placeholder="Aléatoire"', out)
         self.assertIn('wama-seed-draw', out)
         self.assertNotIn('<small class="text-muted d-block">h', out, 'the help is a tooltip')
+
+    def test_a_choice_made_by_a_button_is_saved_by_the_panel(self):
+        """2026-12-26 : the panel saves what the browser trusts and `wama:user-edit`. The seed drawn by the 🎲
+        was shown and never reached the card ; a file or a voice picked in the library neither."""
+        self.v8.eval("""
+            var told = [], field = {max: '10', value: '', dispatchEvent: function (e) { told.push(e.type); }};
+            document.getElementById = function (id) { return id === 'f' ? field : null; };
+            var MediaPicker = window.MediaPicker = {open: function (o) { o.onPick({path: 'a/b.wav'}); }};
+            function click(selector) {
+              var button = {parentNode: {querySelector: function () { return field; }}, querySelector: function () { return null; },
+                getAttribute: function () { return 'f'; }};
+              told = [];
+              heard.click.forEach(function (f) { f({target: {closest: function (s) { return s === selector ? button : null; }}}); });
+              return JSON.stringify([told, field.value !== '']);
+            }""")
+        for selector in ('.wama-seed-draw', '[data-media-pick]'):
+            with self.subTest(selector=selector):
+                self.assertEqual([['change', 'wama:user-edit'], True],
+                                 json.loads(self.v8.eval(f"field.value = ''; click({json.dumps(selector)})")))
 
     def test_the_top_p_field_says_the_publishers_value_when_known(self):
         out = self._render([{'name': 'top_p', 'type': 'top_p', 'label': 'Top P'}])

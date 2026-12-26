@@ -340,7 +340,7 @@
       },
       clear: function (el) {
         el.value = opts.reset || 'default';
-        el.dispatchEvent(new Event('change', { bubbles: true }));
+        global.WamaParams.tellChoice(el);          // le ✕ de la voix est un choix : la card le reçoit
       },
     };
   }

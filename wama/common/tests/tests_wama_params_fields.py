@@ -285,7 +285,7 @@ class WamaParamsFieldsTest(SimpleTestCase):
         })()"""))
         self.assertEqual({'low': 30, 'high': 70, 'time': 7.5}, out['value'],
                          'the bounds in order, inverted no more, judged on the image shown')
-        self.assertEqual(['input', 'change'], out['events'], 'what a moved handle sends : the form saves itself')
+        self.assertEqual(['input', 'change', 'wama:user-edit'], out['events'], 'what a moved handle sends : the form saves itself')
         self.assertEqual([True, False], [out['placed'], out['missing']])
 
     # ── La BOÎTE des axes de l'image (2026-12-07, `ROADMAP §17bis`) ───────────────────────────────

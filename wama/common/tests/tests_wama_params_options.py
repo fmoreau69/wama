@@ -229,7 +229,7 @@ var container = { querySelectorAll: function () { return []; }, querySelector: f
 var document = { getElementById: function (id) { return id === 'model_menu' ? modelSelect : null; },
                  querySelectorAll: function () { return []; }, addEventListener: function () {} };
 var pending = [];
-function fetch(u) { urls.push(u); return new Promise(function (res) { pending.push({ u: u, res: res }); }); }
+function fetch(u, o) { urls.push(u); return new Promise(function (res) { pending.push({ u: u, res: res, opts: o }); }); }
 function answer(i, groups) { pending[i].res({ json: function () { return Promise.resolve({ groups: groups }); } }); }
 """
 BIND_PARAM = {"name": "model", "type": "select", "dom_id": "model_menu", "contexts": ["panel"],
@@ -398,7 +398,11 @@ class SoleMeansTest(SimpleTestCase):
             var byId = document.getElementById;
             document.getElementById = function (id) { return id === 'many' ? hidden : byId(id); };
             document.querySelector = function (s) { return s === '[data-multiselect-for="many"]' ? multi : null; };
-            var console = {warn: function () {}};
+            var console = {warn: function () {}}, said = [];
+            var AbortSignal = window.AbortSignal = {timeout: function (ms) { return 'limit ' + ms; }};
+            window.WamaApp = window.WamaApp || {};
+            WamaApp = window.WamaApp;
+            WamaApp.toast = function (m) { said.push(m); };
         """)
         many = {'name': 'many', 'type': 'multiselect', 'options_source': 'catalog', 'dom_id': 'many',
                 'options_query': {'task': 'other'}}
@@ -407,10 +411,13 @@ class SoleMeansTest(SimpleTestCase):
                 self.ctx.eval("WamaParams.bindOptionSources(container, [%s], 'panel');" % json.dumps(param))
                 self.assertTrue(self.ctx.eval('WamaParams.afterOptions(panel, function () { played++; })'))
                 self.ctx.eval("pending[%d].res({ok: false, status: 500, json: function () {"
-                              " return Promise.reject(new Error('down')); }});" % i)
+                              " return Promise.resolve({error: 'down'}); }});" % i)
                 self.ctx.eval('0')
                 self.ctx.eval('later.splice(0).forEach(function (f) { f(); });')
                 self.assertEqual(i + 1, self.ctx.eval('played'))
+                self.assertEqual(1, self.ctx.eval('said.length'), 'said, and once for the page')
+                self.assertTrue(self.ctx.eval("String((pending[%d].opts || {}).signal).indexOf('limit') === 0" % i),
+                                'a list that never answers fails too')
 
     def test_a_second_means_brings_the_menu_back(self):
         """Contre-épreuve, et la liste d'un autre mode : sans `sole`, le menu revient."""

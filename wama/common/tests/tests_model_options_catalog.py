@@ -889,12 +889,12 @@ class AbsentModelQuestionTest(SimpleTestCase):
 
     #: A tab: its storage, its address, and a panel that shows the account (`''`) or a card.
     TAB = """
-        var at = @AT@, tab = @HELD@, reopened = [];
+        var at = @AT@, tab = @HELD@, reopened = [], elsewhere = false;
         window.sessionStorage = {getItem: function (k) { return tab[k] || null; },
                                  setItem: function (k, v) { tab[k] = v; }};
         window.location = {pathname: '/@PAGE@/'};
         document.currentScript = {dataset: {account: '@ACCOUNT@'}};
-        window.WamaInspector = {shown: function () { return at; },
+        window.WamaInspector = {shown: function () { return at; }, anyShown: function () { return !!at || elsewhere; },
                                 show: function (what) { reopened.push(what); }};"""
 
     def _open(self, held='{}', at='', page='app', account='7', menu='m', first='false'):
@@ -1029,17 +1029,75 @@ class AbsentModelQuestionTest(SimpleTestCase):
     def test_the_same_card_shown_again_keeps_its_pending_pick(self):
         self._open(at='0:item:12')
         self._install()
-        self.v8.eval("at = '0:item:13'; inspect('auto'); at = '0:item:12'; inspect('here');")
-        self._end(ok=True)
-        self.assertEqual('absent', self.v8.eval('select.value'))
+        for other in ("inspect('auto');", "inspect('here'); choose('auto');"):     # shown, or given a model
+            with self.subTest(other=other):
+                self._open(at='0:item:12')
+                self._install()
+                self.v8.eval("at = '0:item:13'; %s at = '0:item:12'; inspect('here');" % other)
+                self._end(ok=True)
+                self.assertEqual('absent', self.v8.eval('select.value'))
+
+    def test_the_same_absent_model_on_two_cards_is_a_pick_of_each(self):
+        """Fresh review, 2026-12-26 : the panel has one menu for every card, the second pick lost the first."""
+        for back, value in (('0:item:13', 'absent'), ('0:item:12', 'absent')):
+            with self.subTest(back=back):
+                self._open(at='0:item:12')
+                self._install()
+                self.v8.eval("at = '0:item:13'; inspect('here');")
+                self._install()
+                self.v8.eval(f"at = {json.dumps(back)}; inspect('here');")
+                self._end(ok=True)
+                self.assertEqual(value, self.v8.eval('select.value'))
+                self.assertEqual(1, len([t for t in self._js('toasts') if 'vous pouvez le choisir' in t]),
+                                 'the other card is told')
+
+    def test_a_question_refused_changes_nothing_of_what_waits(self):
+        for reloads in ((), ('before',), ('after',)):
+            with self.subTest(reloads=reloads):
+                self._reload_during_install() if 'before' in reloads else (self._open(), self._install())
+                self.v8.eval("answer = {ok: false}; choose('absent');")
+                self._turns()
+                if 'after' in reloads:
+                    self._open(self.v8.eval('JSON.stringify(tab)'))
+                self._end(ok=True)
+                self.assertEqual('absent', self.v8.eval('select.value'))
 
     def test_a_panel_still_waiting_for_its_card_receives_nothing(self):
         self._open(at='0:item:12')
         self._install()
-        self.v8.eval("select.closest = function (s) { return s === '[inert]' ? {} : null; };")
+        for shown, stays, value in (('0:item:12', 'false', 'absent'), ('0:item:13', 'false', 'here'),
+                                    ('0:item:12', 'true', 'here')):         # never usable again : said, not set
+            with self.subTest(shown=shown, stays=stays):
+                self._open(at='0:item:12')
+                self._install()
+                self.v8.eval("var inert = true; select.closest = function (s) { return s === '[inert]' && inert ? {} : null; };")
+                self._end(ok=True)
+                self.v8.eval(f"elapse(250); at = {json.dumps(shown)};")
+                self.assertEqual('here', self.v8.eval('select.value'))
+                self.assertNotIn('vous pouvez le choisir', ' '.join(self._js('toasts')), 'nothing is said yet')
+                self.v8.eval(f'inert = {stays}; for (var i = 0; i < 200; i++) elapse(250);')
+                self.assertEqual(value, self.v8.eval('select.value'))
+                self.assertEqual(value == 'here', 'vous pouvez le choisir' in ' '.join(self._js('toasts')))
+
+    def test_the_end_read_while_the_panel_still_waits_is_set_when_it_shows_its_card(self):
+        self._reload_during_install(at='0:item:12', menu='another')
         self._end(ok=True)
+        self.v8.eval("""var inert = true; select.id = 'm'; at = '0:item:12';
+                        select.closest = function (s) { return s === '[inert]' && inert ? {} : null; };
+                        fill(); elapse(0);""")
         self.assertEqual('here', self.v8.eval('select.value'))
-        self.assertIn('vous pouvez le choisir', self._js('toasts')[-1])
+        self.v8.eval("inert = false; inspect('here'); elapse(0);")
+        self.assertEqual('absent', self.v8.eval('select.value'))
+
+    def test_a_card_opened_or_about_to_be_in_any_panel_is_not_replaced(self):
+        for awaiting, elsewhere, expected in (('true', 'false', []), ('false', 'true', []),
+                                              ('false', 'false', ['0:item:12'])):
+            with self.subTest(awaiting=awaiting, elsewhere=elsewhere):
+                self._reload_during_install(at='0:item:12', menu='another')
+                self.v8.eval("window.WamaQueue = {awaiting: function () { return %s; }};"
+                             "elsewhere = %s; at = ''; reopened = []; select.id = 'm'; fill(); elapse(0);"
+                             % (awaiting, elsewhere))
+                self.assertEqual(expected, self._js('reopened'))
 
     def test_a_setting_of_the_assistant_waits_for_its_menu_on_any_page(self):
         """Its menu has one id per place (the panel of the home page, the ⚙ of the chat): known by its name, and

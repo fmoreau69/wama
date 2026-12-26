@@ -214,6 +214,7 @@
         }
         this.target.value = val;
         this.target.dispatchEvent(new Event('input', { bubbles: true }));
+        this.target.dispatchEvent(new CustomEvent('wama:user-edit', { bubbles: true }));   // un geste : le volet l'enregistre
     };
 
     Chips.prototype._bind = function () {

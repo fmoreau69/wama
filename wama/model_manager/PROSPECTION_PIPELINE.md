@@ -3329,7 +3329,10 @@ complètement faite, proprement et alignée sur la route. »*
     chargement suivant la card se rouvre, la barre revient sous le réglage, et le modèle est posé à la fin —
     même si l'installation a fini pendant le rechargement. Les mêmes règles valent avant et après : un choix
     plus récent (même revenu au modèle d'avant), une autre card l'emportent, et un message le dit ; la même
-    card revue entre-temps garde son choix en attente. Une card déjà ouverte n'est jamais remplacée. Un
+    card revue entre-temps garde son choix en attente, et deux cards peuvent attendre le même modèle ; une
+    question refusée ne défait pas le choix d'avant (⚠ sauf si l'installation d'avant finit pendant que la question
+    est ouverte : elle se dit, sans se poser). Une card déjà ouverte, dans n'importe quel volet de la page, ou qui va
+    l'être, n'est jamais remplacée. Un
     réglage de l'assistant se reconnaît à son nom sur toute page et attend que son menu s'affiche ; ailleurs,
     sur la page du choix. Là où un même menu sert à plusieurs — la fenêtre ⚙ des cards, les nœuds du
     Studio —, rien ne dit de qui il parle : la fin se dit, rien n'est posé. Fermer l'onglet perd le choix.
