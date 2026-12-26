@@ -369,6 +369,49 @@ class SoleMeansTest(SimpleTestCase):
         self.assertEqual('auto', self.ctx.eval('modelSelect.value'))
         self.assertEqual('app:a', self.ctx.eval("modelSelect.getAttribute('data-sole-value')"))
 
+    def test_a_gesture_waits_for_the_lists_of_its_panel(self):
+        """2026-12-26 : a card opened while the lists arrive showed « auto » instead of its model, and the
+        next setting touched would have saved it. The gesture is replayed once THIS panel's lists are in."""
+        self.ctx.eval("""
+            var played = [], later = [];
+            function setTimeout(f) { later.push(f); }
+            modelSelect.isConnected = true;
+            var panel = {contains: function () { return true; }}, elsewhere = {contains: function () { return false; }};
+            function wait(root) { return WamaParams.afterOptions(root, function () { played.push(modelSelect.value); }); }
+        """)
+        self.assertFalse(self.ctx.eval('wait(panel)'), 'nothing is being filled')
+        self.ctx.eval("WamaParams.bindOptionSources(container, [%s], 'panel', null, %s);"
+                      % (json.dumps(BIND_PARAM), json.dumps({'model': 'app:a'})))
+        self.assertEqual([True, False], [self.ctx.eval('wait(panel)'), self.ctx.eval('wait(elsewhere)')])
+        self.ctx.eval('answerWith(0, %s);' % json.dumps({'groups': BIND_OPTIONS}))
+        self.ctx.eval('later.splice(0).forEach(function (f) { f(); });')
+        self.assertEqual(['app:a'], json.loads(self.ctx.eval('JSON.stringify(played)')))
+        self.assertFalse(self.ctx.eval('wait(panel)'))
+
+    def test_a_list_that_fails_does_not_hold_the_panel(self):
+        self.ctx.eval("""
+            var later = [], played = 0;
+            function setTimeout(f) { later.push(f); }
+            modelSelect.isConnected = true;
+            var panel = {contains: function () { return true; }};
+            var multi = {isConnected: true, querySelector: function () { return null; }}, hidden = {id: 'many', value: ''};
+            var byId = document.getElementById;
+            document.getElementById = function (id) { return id === 'many' ? hidden : byId(id); };
+            document.querySelector = function (s) { return s === '[data-multiselect-for="many"]' ? multi : null; };
+            var console = {warn: function () {}};
+        """)
+        many = {'name': 'many', 'type': 'multiselect', 'options_source': 'catalog', 'dom_id': 'many',
+                'options_query': {'task': 'other'}}
+        for i, param in enumerate((BIND_PARAM, many)):
+            with self.subTest(param=param['type']):
+                self.ctx.eval("WamaParams.bindOptionSources(container, [%s], 'panel');" % json.dumps(param))
+                self.assertTrue(self.ctx.eval('WamaParams.afterOptions(panel, function () { played++; })'))
+                self.ctx.eval("pending[%d].res({ok: false, status: 500, json: function () {"
+                              " return Promise.reject(new Error('down')); }});" % i)
+                self.ctx.eval('0')
+                self.ctx.eval('later.splice(0).forEach(function (f) { f(); });')
+                self.assertEqual(i + 1, self.ctx.eval('played'))
+
     def test_a_second_means_brings_the_menu_back(self):
         """Contre-épreuve, et la liste d'un autre mode : sans `sole`, le menu revient."""
         self.ctx.eval("WamaParams.bindOptionSources(container, [%s], 'panel');" % json.dumps(BIND_PARAM))

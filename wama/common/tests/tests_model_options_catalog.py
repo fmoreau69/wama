@@ -818,7 +818,11 @@ var document = {querySelectorAll: function () { return []; }, querySelector: fun
                 dispatchEvent: function (e) { fired.push(e.type + ':' + e.detail.key); }};
 function Event(type) { this.type = type; }
 function CustomEvent(type, o) { this.type = type; this.detail = (o || {}).detail; }
-function setTimeout(f) {}
+var timers = [];
+function setTimeout(f, ms) { timers.push({f: f, ms: ms || 0}); }
+function elapse(ms) {
+  timers.splice(0).forEach(function (t) { if (t.ms <= ms) t.f(); else timers.push(t); });
+}
 function option(value, install) {
   return {value: value, getAttribute: function (n) { return n === 'data-install' ? (install || null) : null; }};
 }
@@ -881,6 +885,144 @@ class AbsentModelQuestionTest(SimpleTestCase):
     def _turns(self):
         for _ in range(12):          # each promise settles between two evals
             self.v8.eval('0')
+
+    #: A tab: its storage, its address, and a panel that shows the account (`''`) or a card.
+    TAB = """
+        var at = @AT@, tab = @HELD@, reopened = [];
+        window.sessionStorage = {getItem: function (k) { return tab[k] || null; },
+                                 setItem: function (k, v) { tab[k] = v; }};
+        window.location = {pathname: '/@PAGE@/'};
+        document.currentScript = {dataset: {account: '@ACCOUNT@'}};
+        window.WamaInspector = {shown: function () { return at; },
+                                show: function (what) { reopened.push(what); }};"""
+
+    def _open(self, held='{}', at='', page='app', account='7', menu='m', first='false'):
+        """A page load: a fresh engine on the storage the tab kept, then the menu filled."""
+        from py_mini_racer import MiniRacer
+        self.v8 = MiniRacer()
+        tab = self.TAB
+        for mark, value in (('@AT@', json.dumps(at)), ('@PAGE@', page), ('@ACCOUNT@', account), ('@HELD@', held)):
+            tab = tab.replace(mark, value)
+        self.v8.eval(FAKE_PAGE + tab + (COMMON_JS / 'wama-model-install.js').read_text(encoding='utf-8'))
+        self.v8.eval(f'build(OFFER, {first}); select.id = {json.dumps(menu)}; fill();')
+        self._settle()
+
+    def _settle(self):
+        self._turns()
+        self.v8.eval('elapse(0);')
+
+    def _reload_during_install(self, at='', meanwhile='0', first='false', **page):
+        self._open(at=at, first=first)
+        self._install()
+        self.v8.eval(meanwhile)
+        self._open(self.v8.eval('JSON.stringify(tab)'), first=first, **page)
+
+    def _is_forgotten(self):
+        return all(json.loads(v) == [] for v in self._js('tab').values())
+
+    def test_a_reload_keeps_the_pick_and_the_end_sets_it(self):
+        """Fabien, 2026-12-26 : reloading the page during the install lost the pick, not the install."""
+        self._reload_during_install()
+        self.assertEqual('here', self.v8.eval('select.value'), 'nothing is set before the end')
+        self.assertIsNotNone(self._js('select.nextElementSibling'), 'the bar is back under the setting')
+        self._end(ok=True)
+        self.assertEqual(('absent', ['change=absent', 'wama:user-edit=absent']),
+                         (self.v8.eval('select.value'), self._js('select.reached')))
+        self.assertTrue(self._is_forgotten())
+
+    def test_an_install_that_ended_during_the_reload_is_read_from_the_hour_of_the_request(self):
+        self._reload_during_install()
+        self.assertIn('since=t0', self.v8.eval("polled.urlTemplate()"))
+
+    def test_the_end_read_before_the_menu_arrives_waits_for_it_then_says_so(self):
+        for arrives in (True, False):
+            with self.subTest(arrives=arrives):
+                self._reload_during_install(menu='another')
+                self._end(ok=True)
+                self.v8.eval("elapse(0);")
+                self.assertFalse([t for t in self._js('toasts') if 'vous pouvez le choisir' in t])
+                if arrives:
+                    self.v8.eval("select.id = 'm'; fill(); elapse(0);")
+                    self.assertEqual('absent', self.v8.eval('select.value'))
+                self.v8.eval('elapse(60000);')
+                self.assertEqual(0 if arrives else 1,
+                                 len([t for t in self._js('toasts') if 'vous pouvez le choisir' in t]))
+                self.assertTrue(self._is_forgotten())
+
+    def test_the_card_of_the_pick_is_shown_again_and_only_it_receives_the_model(self):
+        self._reload_during_install(at='0:item:12')
+        self.assertEqual(['0:item:12'], self._js('reopened'))
+        self.assertIsNone(self._js('select.nextElementSibling || null'), 'the account settings are not that card')
+        self.v8.eval("at = '0:item:12'; inspect('here'); elapse(0);")
+        self._end(ok=True)
+        self.assertEqual('absent', self.v8.eval('select.value'))
+        # Another card on the panel when it ends: its model is not touched.
+        self._reload_during_install(at='0:item:12')
+        self.v8.eval("at = '0:item:12'; inspect('here'); elapse(0); at = '0:item:13'; inspect('here');")
+        self._end(ok=True)
+        self.assertEqual(('here', []), (self.v8.eval('select.value'), self._js('select.reached')))
+        self.assertIn('vous pouvez le choisir', self._js('toasts')[-1])
+
+    def test_the_gear_window_of_a_card_is_the_one_of_every_card(self):
+        """Its menu has the same id for all of them: after a reload the end is said, never set."""
+        self._open()
+        self.v8.eval("select.closest = function (s) { return s === '.modal' ? {} : null; };")
+        self._install()
+        self._open(self.v8.eval('JSON.stringify(tab)'))
+        self._end(ok=True)
+        self.v8.eval('elapse(0);')
+        self.assertEqual('here', self.v8.eval('select.value'))
+        self.assertIn('vous pouvez le choisir', self._js('toasts')[-1])
+
+    def test_a_setting_changed_after_the_reload_is_not_overwritten(self):
+        self._reload_during_install()
+        self.v8.eval("choose('auto');")
+        self._end(ok=True)
+        self.assertEqual(('auto', []), (self.v8.eval('select.value'), self._js('select.reached')))
+
+    def test_what_is_not_this_page_or_this_account_is_left_alone(self):
+        for elsewhere in ({'page': 'other'}, {'account': '8'}):
+            with self.subTest(**elsewhere):
+                self._reload_during_install(**elsewhere)
+                self.assertIsNone(self._js('polled'), 'nothing is followed')
+                self.assertEqual('here', self.v8.eval('select.value'))
+        # A setting of the assistant holds on every page.
+        self._reload_during_install(first='true', page='other')
+        self._end(ok=True)
+        self.assertEqual('absent', self.v8.eval('select.value'))
+
+    def test_an_install_the_server_does_not_know_is_no_longer_waited_for(self):
+        self._reload_during_install()
+        self.v8.eval("polled.onData('installs', {now: 't1', installs: []});")
+        self.assertTrue(self.v8.eval('polled.stopped === true'))
+        self.assertTrue(self._is_forgotten())
+
+    def test_a_failed_install_forgets_the_pick(self):
+        for menu in ('m', 'another'):          # its menu shown, or not yet
+            with self.subTest(menu=menu):
+                self._reload_during_install(menu=menu)
+                self._end(ok=False, error='disque plein')
+                self.v8.eval('elapse(60000);')
+                self.assertEqual('here', self.v8.eval('select.value'))
+                self.assertFalse([t for t in self._js('toasts') if 'vous pouvez le choisir' in t])
+                self.assertTrue(self._is_forgotten())
+
+    def test_after_a_reload_the_last_pick_of_a_menu_still_wins(self):
+        other = "option('other', JSON.stringify({key: 'app:other', name: 'Other', can_install: true}))"
+        self._open()
+        self._install()
+        self.v8.eval(f"select.options.push({other});")
+        self._install(gesture="choose('other');")
+        self._open(self.v8.eval('JSON.stringify(tab)'))
+        self.v8.eval(f"select.options.push({other});")
+        rows = [{'model_key': k, 'label': k, 'terminal': False} for k in ('app:absent', 'app:other')]
+        self.v8.eval(f"polled.onData('installs', {{now: 't1', installs: {json.dumps(rows)}}});")
+        self._end(ok=True)
+        self.v8.eval('elapse(0);')
+        self.assertEqual('here', self.v8.eval('select.value'), 'an earlier pick is announced, not applied')
+        self.assertIn('vous pouvez le choisir', self._js('toasts')[-1])
+        self._end(ok=True, model_key='app:other', label='Other')
+        self.assertEqual('other', self.v8.eval('select.value'))
 
     def test_a_present_model_reaches_the_page_untouched(self):
         self.v8.eval("choose('auto')")

@@ -452,9 +452,28 @@
   function _cederLaMain(courante) {
     _coexistantes.forEach(function (autre) {
       if (autre === courante) return;
+      autre.cancelWait();
       var s = autre.state();
       if (s.itemId !== null || s.batchId !== null) autre.deselect();
     });
+  }
+
+  // CE QUE LE VOLET MONTRE, en un mot (`''` : rien d'inspecté, les réglages du compte) — ce que retient
+  // une brique dont la suite arrive plus tard, et ce que `show` remet après un rechargement
+  // (`wama-model-install.js`, un choix de modèle qui attend son installation, 2026-12-26).
+  function shown() {
+    var at = '';
+    _coexistantes.forEach(function (one, i) {
+      var s = one.state();
+      if (s.itemId !== null) at = i + ':item:' + s.itemId;
+      else if (s.batchId !== null) at = i + ':batch:' + s.batchId;
+    });
+    return at;
+  }
+  function show(what) {
+    var parts = String(what || '').split(':'), one = _coexistantes[parts[0]], id = parts.slice(2).join(':');
+    if (!one || !id) return;
+    if (parts[1] === 'batch') one.selectBatch(id); else one.selectItem(id);
   }
 
   function init(cfg) {
@@ -956,6 +975,21 @@
       });
     }
 
+    // Les LISTES du volet d'abord (`WamaParams.afterOptions`, 2026-12-26) : avant elles, le modèle de la
+    // card ne prend pas, et les réglages du compte se retiendraient vides (`snapshotDefaults`). La card
+    // est surlignée aussitôt ; un geste plus récent l'emporte (autre card, désélection).
+    let turn = 0;
+    function afterLists(el, gesture) {
+      const mine = ++turn;
+      if (!panel.after || !panel.after(function () { if (mine === turn) gesture(); })) return false;
+      clearHighlight(); el.classList.add(HL);
+      return true;
+    }
+    function cancelWait() {
+      turn++;
+      if (itemId === null && batchId === null) clearHighlight();
+    }
+
     // `el` : la card VISÉE, quand l'appelant la tient (clic, flèches, visionneuse). Le journal et le
     // calendrier mêlent les éléments de dix apps : deux cards y portent le même `data-id` (le n° 5
     // du transcriber et celui de l'imager), et la recherche par numéro prenait la première
@@ -965,6 +999,7 @@
       if (!card) return;
       // Pas encore chargée (`wama-queue.js`, chargement progressif) : ses réglages se liraient vides.
       if (global.WamaQueue && WamaQueue.afterWhole && WamaQueue.afterWhole(card, function () { selectItem(id); })) return;
+      if (afterLists(card, function () { selectItem(id, card.isConnected ? card : null); })) return;
       // APRÈS le garde : une sélection qui échoue ne doit pas défaire celle d'à côté.
       _cederLaMain(api);
       snapshotDefaults();
@@ -988,6 +1023,7 @@
       if (!group) return;
       // Le volet d'un lot compare les réglages de ses filles : il les lui faut toutes.
       if (global.WamaQueue && WamaQueue.afterWhole && WamaQueue.afterWhole(group, function () { selectBatch(bid); })) return;
+      if (afterLists(group, function () { selectBatch(bid); })) return;
       _cederLaMain(api);                       // cf. selectItem
       snapshotDefaults();
       batchId = bid; itemId = null;
@@ -1009,7 +1045,7 @@
 
     function deselect() {
       itemId = null; batchId = null;
-      clearHighlight();
+      cancelWait();
       if (panel.releaseHolds) panel.releaseHolds();
       if (panel.idle) panel.idle(null);
       if (defaults && panel.apply) panel.apply(defaults);
@@ -1201,6 +1237,7 @@
       deselect: deselect,
       save: save,
       state: function () { return { itemId: itemId, batchId: batchId }; },
+      cancelWait: cancelWait,
     };
     _coexistantes.push(api);
     return api;
@@ -1240,6 +1277,10 @@
     }
     // Panel read/apply ROBUSTE (id OU name OU radios OU checkbox) — marche que les champs soient
     // rendus par WamaParams (id=dom_id) ou des champs maison (compose). Surchargable via cfg.panel.
+    // Une valeur qui n'a pas pris attend sa liste (`apply`) — sauf si une autre card, ou l'utilisateur,
+    // a parlé entre-temps.
+    let applied = 0;
+    if (ph && ph.addEventListener) ph.addEventListener('change', function (e) { if (e.isTrusted) applied++; });
     const panel = cfg.panel || {
       read: function () {
         const out = {};
@@ -1297,6 +1338,7 @@
       },
       apply: function (vals) {
         vals = vals || {};
+        const mine = ++applied;
         schema.forEach(function (p) {
           if (!(p.name in vals)) return;
           const key = panelKey(p);
@@ -1332,16 +1374,23 @@
           el.dispatchEvent(new Event('input', { bubbles: true }));
           el.dispatchEvent(new Event('change', { bubbles: true }));
           // Select à options ASYNC (ex. voix filtrées par WamaModelCaps après le change du modèle) :
-          // si la valeur n'a pas pris (option pas encore présente), re-essai au tick suivant.
+          // si la valeur n'a pas pris (option pas encore présente), re-essai au tick suivant — ou quand
+          // la liste arrive (un mode qui change la redemande).
           if (el.tagName === 'SELECT' && val != null && val !== '' && String(el.value) !== String(val)) {
-            setTimeout(function () {
+            const retry = function () {
+              if (mine !== applied) return;
               el.value = val;
               if (String(el.value) === String(val)) el.dispatchEvent(new Event('change', { bubbles: true }));
-            }, 200);
+            };
+            setTimeout(function () { if (!panel.after || !panel.after(retry)) retry(); }, 200);
           }
         });
       },
     };
+    // Aussi pour l'app qui écrit son `panel` : ses listes arrivent par la même brique.
+    if (!panel.after && WP && WP.afterOptions && ph) {
+      panel.after = function (gesture) { return WP.afterOptions(ph, gesture); };
+    }
 
     const cardSettings = cfg.cardSettings || function (card) { return gearValues(card, names); };
 
@@ -1755,7 +1804,7 @@
     });
   }
 
-  global.WamaInspector = { init: init, initFromSchema: initFromSchema, cloneActions: cloneActions,
+  global.WamaInspector = { shown: shown, show: show, init: init, initFromSchema: initFromSchema, cloneActions: cloneActions,
                            autoInitRegistres: autoInitRegistres,
                            detailDeriveDe: detailDeriveDe,
                            cloneBatchActions: cloneBatchActions,

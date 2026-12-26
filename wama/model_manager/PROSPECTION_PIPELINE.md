@@ -3324,15 +3324,21 @@ complètement faite, proprement et alignée sur la route. »*
     prend d'abord un modèle présent ; s'il ne reste qu'un absent, elle le pose sans question — la
     tâche l'installe et attend.
   - Une option sans emplacement d'installation garde l'ancien « (à télécharger) », sans question.
-  - ⚠ Limite : recharger la page pendant l'installation perd le choix en attente (pas
-    l'installation : la cloche dit sa fin) — il se refait d'un clic.
+  - ✅ **Recharger la page pendant l'installation ne perd plus le choix** (2026-12-26 au soir, demande de
+    Fabien ; la limite écrite ici l'après-midi). L'onglet retient le choix en attente, par compte ; au
+    chargement suivant la card se rouvre, la barre revient sous le réglage, et le modèle est posé à la fin —
+    même si l'installation a fini pendant le rechargement. Les mêmes règles valent : un réglage changé
+    entre-temps, une autre card, un choix plus récent l'emportent, et un message le dit. Un réglage de
+    l'assistant se retrouve sur toute page ; ailleurs, sur la page du choix. Dans la fenêtre ⚙ d'une card, le
+    menu est le même pour toutes : la fin se dit, rien n'est posé. Fermer l'onglet perd le choix.
   - ⚠ Hors de ce chemin (relecture à neuf du 2026-12-26) : un domaine dont le SEUL modèle est absent se
     dit en une phrase (`sole_means`), sans menu donc sans question — la tâche l'installe et attend ;
     les modèles d'un profil du cam_analyzer et ceux des réglages d'utilisateur de l'anonymizer, dont
-    les menus sont écrits à la main ; une installation dont le journal n'a pas pu s'ouvrir laisse la
+    les menus sont écrits à la main (⏳ au portage de ces pages, décision de Fabien du 2026-12-26) ; une installation dont le journal n'a pas pu s'ouvrir laisse la
     page interroger le suivi sans fin.
   - Gardes : `tests_model_options_catalog` (`AbsentModelOfferTest`, `AbsentModelQuestionTest`),
-    `tests_install_recommendation`, `tests_voice_choice` ; geste navigateur `common.absent_model.ui`.
+    `tests_install_recommendation`, `tests_voice_choice` ; gestes navigateur `common.absent_model.ui` et
+    `common.absent_model_reload.ui`.
 - **Les 5 dérives relevées par `tests_install_route`, portées** (budget à 0) :
   - TripoSR : `TRIPOSR_FILES` (empreinte de `model.ckpt` publiée par le Hub, celle de
     `config.yaml` — hors LFS — mesurée sur ce commit dans un dossier jetable) ;

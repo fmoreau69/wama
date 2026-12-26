@@ -172,7 +172,8 @@ class ThePanelSpeaksForTheLotTest(SimpleTestCase):
 
     def test_selecting_a_batch_holds_what_its_daughters_do_not_share(self):
         src = (SERVED / 'common/js/wama-inspector.js').read_text(encoding='utf-8')
-        body = src[src.index('function selectBatch(bid)'):src.index('function deselect()')]
+        start = src.index('function selectBatch(bid)')
+        body = src[start:src.index('function deselect()', start)]     # another one, earlier in the file
         self.assertLess(body.index('panel.apply('), body.index('panel.holdDivergences(group)'),
                         'tenir APRÈS avoir rempli : le remplissage émet des évènements')
 

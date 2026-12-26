@@ -357,6 +357,10 @@ Mesuré avant, sur le compte réel : la page du composer prenait 2,9 à 3,6 s et
 - **un geste qui a besoin de cards pas encore là les ATTEND** : clic, clic droit, ⚙ d'un lot (elle préremplit ses
   réglages de ce que ses filles partagent) sont retenus puis rejoués ; `WamaQueue.whole` / `afterWhole` pour une
   brique qui en a besoin. Une recherche tapée pendant le chargement se relit à chaque groupe ;
+- **le volet attend aussi SES LISTES** (2026-12-26, `WamaParams.afterOptions`, le pendant d'`afterWhole`) : une card
+  ouverte avant l'arrivée des modèles montrait « auto » au lieu du sien, et le premier réglage touché l'aurait
+  enregistré ; refermée, elle laissait son modèle dans les réglages du compte. La card est surlignée aussitôt, le volet
+  se remplit quand ses listes sont là, et le dernier geste l'emporte (`wama-inspector.js`, toutes apps) ;
 - **un échec se dit** sur la coquille ; « Réessayer » reprend toutes celles qui ont échoué.
 
 Décidé en UN endroit, à la fin du tri commun (`apply_queue_sort_filter`) : ni les dix apps, ni le générateur, ni les

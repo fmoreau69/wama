@@ -319,7 +319,8 @@ MECHANISMS = (
               "« Choisir un autre modèle ». Le modèle d'avant reste pendant l'installation et si elle "
               "échoue. L'option porte ce que le serveur en sait (`data-install`, "
               "`model_selector.install_offer`), jamais lu dans un libellé ; seul un GESTE la pose, une "
-              "card inspectée ne demande rien. Un menu de plus y entre sans une ligne ; "
+              "card inspectée ne demande rien. Le choix en attente survit au rechargement de la page "
+              "(retenu par l'onglet, par compte). Un menu de plus y entre sans une ligne ; "
               "`Param.options_install_first` dit qu'aucune tâche n'attend derrière le réglage",
               'wama/common/static/common/js/wama-model-install.js',
               'wama/model_manager/PROSPECTION_PIPELINE.md',

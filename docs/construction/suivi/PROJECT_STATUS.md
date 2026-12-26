@@ -1021,8 +1021,8 @@ le hook).
 - Trouvé en route et corrigé : la page d'accueil enregistrait quatre fois les réglages de l'assistant à son chargement ;
   deux tours d'une même discussion se mêlaient à l'écran ; un tour fini pendant la lecture de la discussion se perdait.
 
-**🔚 Point d'entrée** : après la relance, `run_nightly_tests --id common.absent_model.ui`. Il est vert sur un serveur jetable ;
-en service, la page d'accueil gardait son ancien gabarit en mémoire.
+**Point d'entrée** : après la relance, `run_nightly_tests --id common.absent_model.ui`. Il est vert sur un serveur jetable ;
+en service, la page d'accueil gardait son ancien gabarit en mémoire. → ✅ joué en service le soir même, 1/1.
 
 **Contrôles mesurés** : suite élargie jouée en parts parallèles (109 modules, environ 4 580 tests) ; 98 gardes du choix et de la
 voix vertes après la première correction, 86 après la seconde ; chaque correctif rougi par mutation ; gestes
@@ -1034,8 +1034,9 @@ manifestes : 83 périmés, aucun par ce livrable, pas régénérés.
 (valeur posée sans événement, option disparue de la liste, second choix pendant la question) sont gardées par mutation, pas relues.
 
 **Limites de ce chantier**, écrites à leur domicile : recharger la page pendant l'installation perd le choix en attente, pas
-l'installation ; un domaine au seul modèle absent se dit en une phrase, sans question ; les menus écrits à la main du
-cam_analyzer (profil) et des réglages d'utilisateur de l'anonymizer n'y passent pas ; les poids d'un modèle du catalogue sont
+l'installation (→ ✅ réglé le soir même, bloc suivant de ce chantier) ; un domaine au seul modèle absent se dit en une phrase,
+sans question ; les menus écrits à la main du cam_analyzer (profil) et des réglages d'utilisateur de l'anonymizer n'y passent
+pas (→ au portage, décision de Fabien du soir) ; les poids d'un modèle du catalogue sont
 déclarés, la modale n'y montre donc pas de variantes.
 
 **Rouges d'autres chantiers, relevés sur l'arbre partagé** et absents de la liste du bloc précédent : `tests_temperature` ×3 ;
@@ -1044,3 +1045,5 @@ déclarés, la modale n'y montre donc pas de variantes.
 `OneWritingOfADurationTest` ; `EveryPollingLoopIsTheCommonOneTest` (`wama-processes.js`) ; `AccountMenuTest` (entrée
 « Langues ») ; `EntreesParDefautDeLaTacheTest` (`character-creation`) ; `InstallRouteTest` (`vendor_installer.py`, relevé avant
 le commit de ce chantier). Le fichier `cp_index_altered.js`, non suivi à la racine depuis le 20/12, n'est pas de cette session.
+→ Supprimé le soir (accord de Fabien) : une copie de l'`index.js` du cam_analyzer (`e78665350`), une ligne vidée, reste d'une
+contre-épreuve ; rien ne le lisait.

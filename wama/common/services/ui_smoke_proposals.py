@@ -242,6 +242,171 @@ def _absent_options(installed):
     return {'success': True, 'groups': [{'options': [['auto', 'Auto'], ['imager:probe', 'Présent'], absent]}]}
 
 
+def _serve_absent_model(page, state):
+    """Les routes du modèle absent, servies à cette page : la liste, le relevé, la demande, le suivi.
+    `state` : `installed`, `rows` (les lignes de suivi), `posted` (les demandes reçues)."""
+    from django.urls import reverse
+    options_path = reverse('model_manager:api_model_options')
+    paths = {name: reverse(f'model_manager:api_prospect_install{name}') for name in ('', '_options', '_progress')}
+
+    def serve(route, payload):
+        route.fulfill(status=200, content_type='application/json', body=json.dumps(payload))
+
+    def install(route):
+        state['posted'].append(json.loads(route.request.post_data or '{}'))
+        state['rows'] = [{'id': 0, 'model_key': ABSENT_KEY, 'label': ABSENT_LABEL, 'terminal': False,
+                          'status': 'RUNNING', 'progress': 40, 'step': 'Téléchargement'}]
+        serve(route, {'success': True, 'started': True, 'task_id': 'probe'})
+
+    page.route(lambda u: u.split('?')[0].endswith(options_path),
+               lambda route: serve(route, _absent_options(state['installed'])))
+    page.route(lambda u: u.split('?')[0].endswith(paths['_options']), lambda route: serve(
+        route, {'success': True, 'choice': False, 'options': [], 'can_follow': False,
+                'after_install': [], 'pulls': {'disk_gb': 1.6}}))
+    page.route(lambda u: u.split('?')[0].endswith(paths['_progress']), lambda route: serve(
+        route, {'success': True, 'now': '2026-01-01T00:00:00+00:00', 'installs': state['rows']}))
+    page.route(lambda u: u.split('?')[0].endswith(paths['']), install)
+
+
+def _finish_install(state):
+    state['installed'] = True
+    state['rows'] = [{**state['rows'][0], 'terminal': True, 'ok': True, 'status': 'SUCCESS', 'progress': 100}]
+
+
+JS_HAS_OPTION = "([id, k]) => [...(document.getElementById(id) || {options: []}).options].some(o => o.value === k)"
+JS_BAR = f'[data-install-for="{ABSENT_KEY}"] .wama-progress-fill'
+
+
+def check_absent_model_reload(neutralize=False):
+    """(ok, détail) — le choix d'un modèle absent SURVIT au rechargement de la page : l'accueil rechargé
+    pendant l'installation, puis une card du Composer dont l'installation finit pendant le rechargement.
+    `neutralize` : contre-épreuve, la brique servie sans sa reprise (dans ce navigateur seul)."""
+    from django.urls import reverse
+    from playwright.sync_api import TimeoutError as Timeout
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.services.nightly_tests import SkipScenario
+    from wama.composer.models import ComposerGeneration
+
+    settings_path = reverse('ai_chat_settings')
+    composer = reverse('composer:index')
+    sessions_before = _session_keys()
+    granted = _admin_session()
+    if granted is None:
+        raise SkipScenario("compte de test absent")
+    user, previous_tier, session = granted
+    card = ComposerGeneration.objects.create(user=user, prompt='wama-probe', model='imager:probe', duration=17)
+    faults, steps, js_errors, saved = [], [], [], []
+    state = {'installed': False, 'rows': [], 'posted': []}
+
+    def write(route):
+        if route.request.method != 'POST':
+            return route.fallback()
+        saved.append(route.request.post_data or '')
+        route.fulfill(status=200, content_type='application/json', body='{"success": true}')
+
+    def install_from(menu):
+        page.wait_for_function(JS_HAS_OPTION, arg=[menu, ABSENT_KEY], timeout=30000)
+        page.wait_for_timeout(1000)                # les autres menus se remplissent
+        page.eval_on_selector(f'#{menu}', 's => s.focus()')
+        page.keyboard.type('Zz')
+        page.wait_for_selector('.wama-confirm.show', timeout=10000)
+        page.wait_for_timeout(500)
+        page.click('.wama-confirm [data-confirm-ok]')
+        page.wait_for_selector('#mmVariantModal.show', timeout=15000)
+        page.wait_for_timeout(500)
+        page.click('#mmVariantGo')
+        page.wait_for_selector(JS_BAR, state='attached', timeout=15000)
+
+    def chosen(menu, words):
+        try:
+            page.wait_for_function("([id, k]) => document.getElementById(id).value === k",
+                                   arg=[menu, ABSENT_KEY], timeout=15000)
+        except Timeout:
+            return faults.append(f"{words} : le choix est perdu "
+                                 f"({page.evaluate(JS_PICK_STATE, menu)['value']})")
+        page.wait_for_timeout(700)                 # l'enregistrement du volet part à 250 ms
+        if not saved or ABSENT_KEY not in saved[-1]:
+            return faults.append(f"{words} : choisi, mais pas enregistré ({len(saved)} envois)")
+        steps.append(words)
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                ctx = browser.new_context(viewport={'width': 1500, 'height': 950})
+                ctx.add_cookies(_cookie(session.session_key))
+                page = ctx.new_page()
+                page.on('pageerror', lambda e: js_errors.append(f"pageerror: {e}"[:200]))
+                _serve_absent_model(page, state)
+                page.route(lambda u: u.split('?')[0].endswith(settings_path) or composer in u, write)
+                if neutralize:
+                    def blind(route):
+                        served = route.fetch()
+                        text = served.text()
+                        steps.append(f"reprise retirée ×{text.count('    resume();')}")
+                        route.fulfill(response=served, body=text.replace('    resume();', ''))
+                    page.route(lambda u: '/js/wama-model-install.js' in u, blind)
+
+                url = f"{BASE_URL.rstrip('/')}/"
+                wrong = _exiger_la_page(page, page.goto(url, wait_until='domcontentloaded',
+                                                        timeout=PAGE_TIMEOUT_MS), url)
+                if wrong:
+                    return wrong
+                install_from('ai-model')
+                page.reload(wait_until='domcontentloaded', timeout=PAGE_TIMEOUT_MS)
+                try:
+                    page.wait_for_selector(f'#ai-model + {JS_BAR.split()[0]} .wama-progress-fill',
+                                           state='attached', timeout=15000)
+                except Timeout:
+                    faults.append("accueil rechargé : la barre n'est pas revenue sous le réglage")
+                if saved or page.evaluate(JS_PICK_STATE, 'ai-model')['value'] == ABSENT_KEY:
+                    faults.append("accueil rechargé : posé ou enregistré avant la fin")
+                _finish_install(state)
+                chosen('ai-model', "accueil rechargé pendant l'installation : la barre revient, le modèle est choisi")
+
+                state.update(installed=False, rows=[])
+                saved.clear()
+                url = f"{BASE_URL.rstrip('/')}{composer}"
+                wrong = _exiger_la_page(page, page.goto(url, wait_until='domcontentloaded',
+                                                        timeout=PAGE_TIMEOUT_MS), url)
+                if wrong:
+                    return wrong
+                page.wait_for_function(JS_HAS_OPTION, arg=['modelSelect', ABSENT_KEY], timeout=30000)
+                account = page.evaluate(JS_PICK_STATE, 'modelSelect')['value']
+                page.evaluate("(id) => WamaQueue.focusCard('.wama-card[data-id=\"' + id + '\"]', {select: true})",
+                              str(card.pk))
+                page.wait_for_function("() => document.getElementById('modelSelect').value === 'imager:probe'",
+                                       timeout=15000)
+                install_from('modelSelect')
+                _finish_install(state)              # finie pendant que la page se recharge
+                page.reload(wait_until='domcontentloaded', timeout=PAGE_TIMEOUT_MS)
+                chosen('modelSelect', "card rechargée, installation finie entre-temps : elle se rouvre, "
+                                      "son modèle est posé")
+                shown = page.evaluate("() => WamaInspector.shown()")
+                if not shown.endswith(f':item:{card.pk}'):
+                    faults.append(f"la card n'est pas rouverte ({shown!r})")
+                elif saved and 'wama-probe' not in ''.join(saved) and '17' not in saved[-1]:
+                    faults.append("la card a perdu ses autres réglages à l'enregistrement")
+                page.keyboard.press('Escape')
+                page.wait_for_timeout(500)
+                if page.evaluate(JS_PICK_STATE, 'modelSelect')['value'] != account:
+                    faults.append("card refermée : le volet garde son modèle au lieu de celui du compte")
+                else:
+                    steps.append('refermée, le réglage du compte revient')
+            finally:
+                browser.close()
+    finally:
+        ComposerGeneration.objects.filter(pk=card.pk, user=user).delete()
+        from wama.accounts.permissions import set_account_tier
+        set_account_tier(user, previous_tier)
+        session.delete()
+        _drop_new_sessions(sessions_before)
+    if js_errors:
+        faults.append(f"erreurs JS : {js_errors[:4]}")
+    return (not faults), ' · '.join(faults or steps)
+
+
 def check_absent_model_question(neutralize=False):
     """(ok, détail) — choisir un modèle NON INSTALLÉ : la question, ses deux sorties, la modale du model
     manager, la barre sous le réglage, puis le modèle choisi une fois installé — menu simple (assistant)
@@ -252,8 +417,6 @@ def check_absent_model_question(neutralize=False):
 
     from wama.common.services.nightly_tests import SkipScenario
 
-    options_path = reverse('model_manager:api_model_options')
-    paths = {name: reverse(f'model_manager:api_prospect_install{name}') for name in ('', '_options', '_progress')}
     settings_path = reverse('ai_chat_settings')
     sessions_before = _session_keys()
     granted = _admin_session()
@@ -261,22 +424,13 @@ def check_absent_model_question(neutralize=False):
         raise SkipScenario("compte de test absent")
     user, previous_tier, session = granted
     faults, steps, js_errors, saved, posted = [], [], [], [], []
-    state = {'installed': False, 'rows': []}
-
-    def serve(route, payload):
-        route.fulfill(status=200, content_type='application/json', body=json.dumps(payload))
-
-    def install(route):
-        posted.append(json.loads(route.request.post_data or '{}'))
-        state['rows'] = [{'id': 0, 'model_key': ABSENT_KEY, 'label': ABSENT_LABEL, 'terminal': False,
-                          'status': 'RUNNING', 'progress': 40, 'step': 'Téléchargement'}]
-        serve(route, {'success': True, 'started': True, 'task_id': 'probe'})
+    state = {'installed': False, 'rows': [], 'posted': posted}
 
     def settings(route):
         if route.request.method != 'POST':
             return route.continue_()
         saved.append(json.loads(route.request.post_data or '{}'))
-        serve(route, {'success': True})
+        route.fulfill(status=200, content_type='application/json', body='{"success": true}')
 
     try:
         with sync_playwright() as p:
@@ -286,14 +440,7 @@ def check_absent_model_question(neutralize=False):
                 ctx.add_cookies(_cookie(session.session_key))
                 page = ctx.new_page()
                 page.on('pageerror', lambda e: js_errors.append(f"pageerror: {e}"[:200]))
-                page.route(lambda u: u.split('?')[0].endswith(options_path),
-                           lambda route: serve(route, _absent_options(state['installed'])))
-                page.route(lambda u: u.split('?')[0].endswith(paths['_options']), lambda route: serve(
-                    route, {'success': True, 'choice': False, 'options': [], 'can_follow': False,
-                            'after_install': [], 'pulls': {'disk_gb': 1.6}}))
-                page.route(lambda u: u.split('?')[0].endswith(paths['_progress']), lambda route: serve(
-                    route, {'success': True, 'now': '2026-01-01T00:00:00+00:00', 'installs': state['rows']}))
-                page.route(lambda u: u.split('?')[0].endswith(paths['']), install)
+                _serve_absent_model(page, state)
                 page.route(lambda u: u.split('?')[0].endswith(settings_path), settings)
                 if neutralize:
                     guard = 'if (!control || !e.isTrusted) return false;'
@@ -355,9 +502,7 @@ def check_absent_model_question(neutralize=False):
                     faults.append(f"pendant l'installation : {posted}, {during['value']}, {saved}")
                 else:
                     steps.append("« Installer » ouvre la modale du model manager, la barre suit")
-                state['installed'] = True
-                state['rows'] = [{**state['rows'][0], 'terminal': True, 'ok': True, 'status': 'SUCCESS',
-                                  'progress': 100}]
+                _finish_install(state)
                 page.wait_for_function("(k) => document.getElementById('ai-model').value === k",
                                        arg=ABSENT_KEY, timeout=15000)
                 page.wait_for_timeout(500)
@@ -408,9 +553,18 @@ def check_absent_model_question(neutralize=False):
 
 
 def register_proposals_scenarios():
-    """Enregistre `model_manager.proposals_accepts.ui`, `model_manager.install_choice.ui` et
-    `common.absent_model.ui`."""
+    """Enregistre `model_manager.proposals_accepts.ui`, `model_manager.install_choice.ui`,
+    `common.absent_model.ui` et `common.absent_model_reload.ui`."""
     from wama.common.services.nightly_tests import register
+    register(
+        id="common.absent_model_reload.ui", app="common", stage="ui",
+        description=("Recharger la page pendant l'installation d'un modèle choisi (accueil, puis une card "
+                     "du Composer) : la barre et la card reviennent, le modèle est posé et enregistré à la "
+                     "fin, même finie pendant le rechargement — routes servies par le scénario, rien n'est "
+                     "installé, card témoin retirée, zéro erreur JS"),
+        run=lambda ctx: check_absent_model_reload(),
+        timeout_s=180, vram_gb=0.0,
+    )
     register(
         id="common.absent_model.ui", app="common", stage="ui",
         description=("Choisir un modèle non installé (assistant, menu à cases du Transcriber) : la question "
