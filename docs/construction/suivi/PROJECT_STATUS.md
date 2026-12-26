@@ -944,3 +944,32 @@ périmé depuis le 21/12, ne se régénère qu'en acceptant la sortie de ce mod�
 colonnes, verdict écrit) → commit par chemins explicites (message : `msg_m7_l3.txt`) → `manifest` → relance →
 jouer `transcriber.settings` (le geste « Essayer avec et sans » rend alors son premier verdict). À la fin :
 retirer l'arbre à part par son chemin depuis WSL, supprimer la branche et la base `test_wama_db_m7l3`.
+
+## §PALIER — 2026-12-26 (après-midi), « CLASSEURS : TOUT LANCER (étape 4), REVÉRIFICATION DE LA SESSION » — ✅ commité, non poussé — 🔚 relancer web, workers, passerelle Discord et serveur MCP, puis le reste de la refonte card/lot
+
+**Livré** : « Tout lancer » d'un classeur (`7e6b51969`), un raccourci où chaque file lance ses propres cards ; domicile
+`WAMA_COLLABORATION §4.9`, étape 4. Les étapes 1 à 4 des classeurs sont construites ; restent le ZIP d'un classeur et le
+classeur dynamique.
+
+**Revérifié à neuf, quatre relecteurs** (`fb93519b0` à `7e6b51969`, puis chaque correction) :
+- « Tout lancer » (`c0111c18c`) : ce qui ne part pas est dit pour de vrai (en cours, désactivées, réglage qui manque) ;
+  la demande avant de refaire une card réussie est posée par la route.
+- Densités (`53fd29bcc`) : neuf écarts, dont un bouton mort sur la mère d'un lot et « Partagée » par-dessus les gestes.
+- Partage d'un classeur (`efd1165ba`, puis le commit de ce palier) : ranger un classeur dans un autre classeur partagé
+  pouvait rendre SANS LE DIRE un accès retiré à la main. La première correction recopiait la trace du retrait et en
+  laissait de périmées ; retirée. La confirmation juge maintenant tout ce que le geste donnerait, contenu compris, et
+  dit ce qu'on avait retiré. **Cette dernière correction n'a pas été relue à neuf** ; elle ne change que la question,
+  pas ce que le partage écrit.
+
+**Prouvé** : `tests_binders` 54 verts, `tests_person_sharing` 102, `tests_card_designs` 22, gardes transverses ;
+21 contre-épreuves rouges. Navigateur : `common.binders` 23/24, `card_density` sur cinq pages, `converter` cards 19/19.
+
+**Rouges vus, pas de ce chantier** : `common.binders` sur sa console (les deux cards converter du compte de test dont le
+fichier a disparu) ; `test_chaque_gabarit_de_card_porte_bien_ce_contrat`, `TrackLanesTest`, `tests_hf_cache_routing` ×2,
+`test_the_instruments_read_cards_in_the_shown_pane`, `tests_process_pipeline` (fusion `transcriber_01`, manifeste de
+l'imager), `test_chaque_mecanisme_a_sa_section` (un mécanisme ajouté sans regénérer la carte) ;
+`test_a_calculation_that_waits_for_its_place_says_it_on_its_line` rouge une fois sous Windows (deux instants égaux à la
+microseconde).
+
+⏳ **Suite, dans l'ordre de Fabien** : reste de la refonte card/lot (aperçu en onglets par process, bande des étapes,
+compatibilité avec l'Editor et le Movie Director), puis la page du Data Analyzer, en page de file, sans aperçu.

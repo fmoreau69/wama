@@ -2498,7 +2498,7 @@ vérifiables mécaniquement et l'importer MESURE L'ÉCART »*. D'où deux choix 
 
 ⚠ **Ce que le module NE peut PAS vérifier, et ne prétend pas vérifier** : le `data_type` de chaque
 signal. *(Corrigé le 2026-12-24 : `SourceInfo.data_types` dit désormais le type des flux que la source
-nomme sans être lue ; la confrontation du type déclaré reste à faire, §13.20.)*
+nomme sans être lue ; ✅ la confrontation du type déclaré est faite depuis le 2026-12-25, `647a939da`, §13.20.)*
 
 ### 9octies.3 ⚠ ~~G1 n'est pas « non réconcilié » — les deux vocabulaires sont EXCLUSIFS~~
 
@@ -3622,7 +3622,8 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    les sources intactes.
    **La JOINTURE de segments non contigus** (question de Fabien : « on est en data, la jointure peut
    rendre un traitement complètement différent selon la jointure ; conserve-t-on l'intégrité des
-   données et le mécanisme de jointure se fait au calcul ? ») — proposition (⏳) : **oui aux deux**.
+   données et le mécanisme de jointure se fait au calcul ? ») — ✅ **oui aux deux** (construit le 2026-12-25,
+   `b23c1bb99`, au catalogue de fonctions ; ⏳ reste le geste sur la card).
    La source n'est jamais réécrite ; la jointure est une MÉTHODE déclarée, paramètre de l'étape qui
    fusionne, appliquée au calcul, son résultat une table dérivée du `.wdat` de travail, refaite
    (périmée) quand la méthode change, et tracée (chaque ligne garde son segment d'origine, comme

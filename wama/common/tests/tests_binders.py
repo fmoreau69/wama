@@ -370,6 +370,7 @@ class BinderSharingTest(TestCase):
         """An author's line is given — or OFFERED, where its family waits for an answer."""
         from django.apps import apps
         from wama.common.models import ObjectGrant
+        from wama.common.services import binder_sharing
         from wama.common.services.sharing import instance_registries
         from wama.common.tests.tests_registry_provenance import _authored_row
         for key, registry in instance_registries().items():
@@ -383,6 +384,10 @@ class BinderSharingTest(TestCase):
                 line = ObjectGrant.objects.get(object_type=row._meta.label, object_id=row.pk, beneficiary=self.other)
                 self.assertEqual((box.pk, 'offered' if registry.share_needs_acceptance else 'granted'),
                                  (line.through_binder_id, line.state))
+                # Held in the widest mode its family has, or waiting for an answer : nothing new to announce.
+                top = self._box(name=f'top {key}')
+                self._share(top, level='collaborate')
+                self.assertEqual('', binder_sharing.notice(self.me, top, [(key, 'element', row.pk)]))
                 self._unshare(box, self.other)
                 line.refresh_from_db()
                 self.assertEqual('revoked', line.state)
@@ -839,32 +844,43 @@ class BinderSharingTest(TestCase):
         self.assertEqual(409, moved.status_code)
         self.assertFalse(self._sees(self.third, low)[0])
 
-    def test_a_binder_moved_in_brings_what_had_been_withdrawn_from_its_own_share(self):
-        """Shared on its own, a card taken back by hand, then filed in another shared binder : that one gives the
-        rest, never the card — at once, nor at its next change, by a person as by a scope."""
+    def test_what_had_been_taken_back_never_returns_by_another_shared_binder_without_a_word(self):
+        """A binder the recipients already see enters ANOTHER shared binder : what had been withdrawn from them in it
+        — by its own share, or by the one of the binder it leaves — would come back. It is asked, and said."""
         from datetime import timedelta
         from django.utils import timezone
         from wama.common.services.binder_sharing import notice
         from wama.common.services.share_removal import _withdraw_scope, request_unshare
-        kept, gone = self._card(), self._card()
-        low, top = self._box(kept, gone, name='low'), self._box(name='top')
-        self._share(low)
-        self._share(top)
-        request_unshare(self.me, gone, self.model, persons=[self.other])
-        binders.move(self.me, low.pk, top.pk)
-        self.assertEqual([True, True, False], self._sees(self.other, low, kept, gone))
-        self._share(top, level='collaborate')
-        self.assertEqual([True, False], self._sees(self.other, kept, gone))
-        # By a scope.
-        kept, gone = self._card(), self._card()
-        low, top = self._box(kept, gone, name='low 2'), self._box(name='top 2')
-        self._share_project(low)
-        self._share_project(top)
-        gone.refresh_from_db()
-        _withdraw_scope([gone], self.me)
-        binders.move(self.me, low.pk, top.pk)
-        self._share_project(top)
-        self.assertEqual(['project', 'private'], self._scope(kept, gone))
+        self.client.force_login(self.me)
+
+        def move(row, to, **more):
+            return self.client.post(reverse('common:api_binders_act'), json.dumps(
+                {'action': 'move', 'pk': row.pk, 'parent': to.pk, **more}), content_type='application/json')
+        for case in ('its own share', 'the binder it leaves', 'a scope'):
+            with self.subTest(withdrawn_from=case):
+                kept, gone = self._card(), self._card()
+                mid, top = self._box(name='mid'), self._box(name='top')
+                low = self._box(kept, gone, name='low', parent=mid.pk)
+                share = self._share_project if case == 'a scope' else self._share
+                for box in (low if case == 'its own share' else mid, top):
+                    share(box)
+                if case == 'a scope':
+                    gone.refresh_from_db()
+                    _withdraw_scope([gone], self.me)
+                    given = lambda: [v == 'project' for v in self._scope(kept, gone)]
+                else:
+                    request_unshare(self.me, gone, self.model, persons=[self.other])
+                    given = lambda: self._sees(self.other, kept, gone)
+                self.assertEqual([True, False], given())
+                low.refresh_from_db()
+                self.assertEqual('', notice(self.me, mid, rows=[low]), 'the same share gives nothing back')
+                asked = move(low, top)
+                self.assertEqual(409, asked.status_code)
+                self.assertIn('« low » et ce qu', asked.json()['confirm'])
+                self.assertIn('Vous aviez retiré', asked.json()['confirm'])
+                self.assertEqual([True, False], given())
+                self.assertEqual(200, move(low, top, agreed=True).status_code)
+                self.assertEqual([True, True], given())
         # A share that ends sooner than the binder's is not « already seen ».
         dated, box = self._card(), self._box(name='lasting')
         self._share(self._box(dated, name='until'), until=timezone.now() + timedelta(days=1))

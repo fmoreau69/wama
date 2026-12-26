@@ -238,16 +238,6 @@ def _hand_down(binder, inside, holding) -> None:
                                      for line in marks.select_related('through_binder') for pk in inside])
 
 
-def _bring_marks(source, rows, person, named) -> None:
-    """Des classeurs (`rows`) entrent sous `source` : ce qu'on avait retiré à la main de LEUR partage, `source` doit
-    le savoir aussi, ou il le redonnerait — à l'instant, ou à son prochain changement."""
-    inside = {pk for row in rows for pk in binders.with_descendants(row.user, row.pk)}
-    known = _withheld(source, person) | named
-    marks = {(g.object_type, g.object_id): g for g in ObjectGrant.objects.filter(
-        through_binder__in=inside, beneficiary=person, state=ObjectGrant.STATE_REVOKED)} if inside else {}
-    ObjectGrant.objects.bulk_create([_mark(line, source, key[1]) for key, line in marks.items() if key not in known])
-
-
 def _filed_in(obj) -> list:
     """Les classeurs de son propriétaire où `obj` est classé, lui, son lot ou une de ses cards — lu depuis
     l'ÉLÉMENT : relire le contenu de chaque classeur coûtait une lecture complète par card d'un lot retiré."""
@@ -419,6 +409,28 @@ def _surface(obj) -> str:
                  if type(obj) in (PreviewRegistry.get_model(s), batch_model_for_app(s))), '')
 
 
+def _scope_takes(binder, obj, scope, covers) -> bool | None:
+    """La portée `scope` de `binder` se poserait-elle sur `obj` ? None : ceux du classeur le voient déjà ; False : il
+    garde la sienne, ou sa famille ne l'accepte pas."""
+    from .sharing import RefusDePartage, _accepts_scope
+    current = (obj.visibility, *scope_ids(obj))
+    if current == scope:
+        return None
+    if obj.visibility != PRIVATE:
+        line = _scope_line(obj)
+        through = line.through_binder_id if line is not None else None
+        if through != binder.pk:
+            if covers(current, scope):
+                return None
+            if through is None or not covers(scope, current):
+                return False
+    try:
+        _accepts_scope(binder.user, obj, scope[0], scope[1])
+    except RefusDePartage:
+        return False
+    return True
+
+
 def _give_scope(binder, objects, scope, withheld=frozenset()) -> tuple[int, int]:
     """La portée du classeur, posée sur ceux de `objects` qui sont privés (sauf `withheld`), qui la tiennent
     déjà de lui, ou qui en tiennent une plus étroite d'un AUTRE classeur ; rend combien gardent la leur ou ne
@@ -426,31 +438,17 @@ def _give_scope(binder, objects, scope, withheld=frozenset()) -> tuple[int, int]
     from functools import lru_cache
 
     from .share_removal import scope_covers
-    from .sharing import (RefusDePartage, _accepts_scope, _poser, _record_consent, consent_subject)
+    from .sharing import _poser, _record_consent, consent_subject
     covers = lru_cache(maxsize=None)(scope_covers)          # la hiérarchie des unités, lue une fois par portée
     visibility, unit, project = scope
     kept = out = 0
     for obj in objects:
-        current = (obj.visibility, *scope_ids(obj))
-        if current == scope:
+        if obj.visibility == PRIVATE and _key(obj) in withheld:
+            out += 1
             continue
-        if obj.visibility == PRIVATE:
-            if _key(obj) in withheld:
-                out += 1
-                continue
-        else:
-            line = _scope_line(obj)
-            through = line.through_binder_id if line is not None else None
-            if through != binder.pk:
-                if covers(current, scope):                  # ceux du classeur le voient déjà
-                    continue
-                if through is None or not covers(scope, current):
-                    kept += 1
-                    continue
-        try:
-            _accepts_scope(binder.user, obj, visibility, unit)
-        except RefusDePartage:
-            kept += 1
+        takes = _scope_takes(binder, obj, scope, covers)
+        if not takes:
+            kept += takes is False
             continue
         _poser(obj, visibility, unit, project, binder.user, through=binder)
         if subject := consent_subject(obj):
@@ -650,38 +648,67 @@ def gate(user, binder, coords=(), rows=(), consent=False) -> None:
                                     statement=CONSENT_STATEMENT.format(subject=subject))
 
 
-def _seen_already(sources, objects) -> set:
-    """Les clés de `objects` que TOUS les destinataires de `sources` voient déjà, dans un mode au moins aussi large et
-    au moins aussi longtemps : classer là ne donne rien de neuf. Lu sur leurs partages en vigueur, donc ce qu'on a
-    retiré à la main de l'un d'eux n'y est pas — le classer le lui rendrait. Une card vue par sa seule PORTÉE reste
-    demandée : le classeur donne un partage à la personne, qui restera si la card redevient privée."""
-    from .share_removal import scope_covers
-    rank, held, by_type = ObjectGrant.VISIBLE_LEVELS.index, {}, {}
-    wanted = {(line.beneficiary_id, rank(line.level), line.expires_at)
-              for _binder, lines, _scope in sources for line in lines}
-    scopes = {scope for _binder, _lines, scope in sources if scope}
+def _news(binder_rows, sources, named) -> tuple[set, bool]:
+    """`(ce que classer là donnerait de NEUF à voir, y a-t-il là ce dont on avait retiré l'accès à la main ?)`, dans
+    les règles mêmes de `_give_person` et de `_give_scope` : `named` ({clé: objet} qu'on classe) et le contenu de
+    `binder_rows` (des classeurs qu'on range), pour les destinataires de chaque partage de `sources`. Ce qu'un
+    destinataire tient déjà, aussi largement et aussi longtemps, n'est pas neuf ; ce qu'on lui a retiré de CE partage
+    n'y revient pas ; ce qu'il tient de sa seule portée l'est : le partage du classeur, lui, restera."""
+    from functools import lru_cache
 
-    def covered(key, person, level, until) -> bool:
-        return any(have >= level and (end is None or until is not None and end >= until)
-                   for have, end in held.get(key, {}).get(person, ()))
-    for obj in objects:
-        by_type.setdefault(obj._meta.label, {})[obj.pk] = obj
-    for label, found in by_type.items():
-        for pk, person, level, until in (ObjectGrant.in_force().filter(
-                object_type=label, object_id__in=found, beneficiary__in={person for person, _l, _u in wanted},
-                level__in=ObjectGrant.VISIBLE_LEVELS)
-                .values_list('object_id', 'beneficiary_id', 'level', 'expires_at')):
-            held.setdefault((label, pk), {}).setdefault(person, []).append((rank(level), until))
-    return {_key(obj) for obj in objects
-            if all(covered(_key(obj), *line) for line in wanted)
-            and all(scope_covers((obj.visibility, *scope_ids(obj)), scope) for scope in scopes)}
+    from .share_removal import scope_covers
+    from .sharing import instance_registry
+    covers, rank = lru_cache(maxsize=None)(scope_covers), ObjectGrant.VISIBLE_LEVELS.index
+    entering: dict = {}
+
+    def objects_for(source, person=None) -> dict:
+        cut = _cut(source, person) - {row.pk for row in binder_rows}
+        if cut not in entering:
+            entering[cut] = {**named, **{key: obj for row in binder_rows for key, obj in _content(row, cut)[0].items()}}
+        out = _withheld(source, person) - set(named)
+        return {key: obj for key, obj in entering[cut].items() if key not in out}
+
+    def grants_of(person, objects) -> dict:
+        found: dict = {}
+        for grant in ObjectGrant.objects.filter(beneficiary=person, object_type__in={label for label, _pk in objects},
+                                                object_id__in={pk for _label, pk in objects}):
+            found.setdefault((grant.object_type, grant.object_id), []).append(grant)
+        return found
+
+    def has(obj, line, mine) -> bool:
+        family, now = instance_registry(obj), timezone.now()
+        level = line.level if family is None or line.level in family.share_modes else ObjectGrant.LEVEL_READ
+        if family is not None and family.share_needs_acceptance and any(
+                g.state == ObjectGrant.STATE_OFFERED or g.state == ObjectGrant.STATE_REFUSED and g.through_binder_id
+                for g in mine if g.level == level):
+            return True                               # déjà proposé, ou refusé d'un classeur : rien ne repart
+        return any(g.state == ObjectGrant.STATE_GRANTED and g.level in ObjectGrant.VISIBLE_LEVELS
+                   and rank(g.level) >= rank(level) and (g.expires_at is None or g.expires_at > now
+                   and line.expires_at is not None and g.expires_at >= line.expires_at) for g in mine)
+
+    new, back = set(), False
+    for source, lines, scope in sources:
+        for line in lines:
+            objects = objects_for(source, line.beneficiary)
+            grants = grants_of(line.beneficiary, objects)
+            found = {key for key, obj in objects.items() if not has(obj, line, grants.get(key, ()))}
+            back = back or any(g.state == ObjectGrant.STATE_REVOKED and g.through_binder_id
+                               for key in found for g in grants.get(key, ()))
+            new |= found
+        if scope:
+            found = {key for key, obj in objects_for(source).items() if _scope_takes(source, obj, scope, covers)}
+            back = back or bool(found & set(ObjectGrant.objects.filter(
+                beneficiary__isnull=True, state=ObjectGrant.STATE_REVOKED, through_binder__isnull=False,
+                object_type__in={k[0] for k in found}).values_list('object_type', 'object_id')))
+            new |= found
+    return new, back
 
 
 def notice(user, binder, coords=(), rows=(), name: str = '') -> str:
     """Ce que la page dit AVANT de classer dans un classeur partagé (Fabien, 2026-12-26 : « Vous êtes sur le
     point de partager xxx avec xxx ») — '' quand ce geste ne donne rien de neuf à voir : classeur privé, élément
-    qui n'est pas à `user`, élément ou classeur que ces destinataires voient déjà (`_seen_already`). `rows` : des
-    classeurs qu'on y range ; `name` : un classeur qu'on y crée. Demandée par la ROUTE de la page, donc par tous
+    qui n'est pas à `user`, élément ou classeur que ces destinataires voient déjà, contenu compris (`_news`) — et ce
+    qu'on leur avait retiré à la main est DIT quand il leur reviendrait. `rows` : des classeurs qu'on y range ; `name` : un classeur qu'on y crée. Demandée par la ROUTE de la page, donc par tous
     ses chemins ; l'assistant a sa propre question (`tool_api._into_shared_binder`)."""
     from .share_removal import _level_voice
     from .sharing import _person_objects, _porte_la_visibilite, scope_label
@@ -695,11 +722,14 @@ def notice(user, binder, coords=(), rows=(), name: str = '') -> str:
     parts = {(family, nature, pk): [part for part in _person_objects(obj, binders.filing_family(family).model, nature)
                                     if owner_id_of(part) == user.pk]
              for (family, nature, pk), obj in mine.items()}
-    seen = _seen_already(sources, [*rows, *(part for found in parts.values() for part in found)])
-    fresh = {coord: obj for coord, obj in mine.items() if any(_key(part) not in seen for part in parts[coord])}
+    new, back = _news((), sources, {_key(part): part for found in parts.values() for part in found}) if mine else (set(), False)
+    fresh = {coord: obj for coord, obj in mine.items() if any(_key(part) in new for part in parts[coord])}
     given = [f'« {label} »' for label in binders._names(fresh).values()]
-    given += [f"le classeur « {row.name} » et ce qu'il contient" for row in rows
-              if _key(row) not in seen]
+    for row in rows:
+        new, returned = _news((row,), sources, {_key(row): row})
+        if new:
+            given.append(f"le classeur « {row.name} » et ce qu'il contient")
+            back = back or returned
     if name:
         given.append(f'le classeur « {name} » et ce que vous y classerez')
     if not given:
@@ -709,6 +739,8 @@ def notice(user, binder, coords=(), rows=(), name: str = '') -> str:
     said = ' et '.join(filter(None, (', '.join(given[:-1]), given[-1])))
     text = (f"Vous êtes sur le point de partager {said} avec {audiences([binder]).get(binder.pk, '')} : "
             f"le classeur « {binder.name} » est partagé.")
+    if back:
+        text += " Vous aviez retiré l'accès à une partie de ces éléments : il leur sera rendu."
     if binder.visibility != PRIVATE and not _level_voice(user, binder)[0]:
         level = 'tout le monde' if binder.visibility == ScopedVisibility.VIS_PUBLIC else scope_label(binder)
         text += (f" Vous ne répondez pas de ce niveau ({level}) : pour revenir en arrière, il faudra l'accord de "
@@ -726,7 +758,6 @@ def filed(binder, coords=(), rows=()) -> None:
 
     def entering(source, person=None) -> tuple:
         _forget_withheld(source, person, set(named))
-        _bring_marks(source, rows, person, set(named))
         cut, objects = _cut(source, person), dict(named)
         for row in rows:
             objects.update(_content(row, cut)[0])
