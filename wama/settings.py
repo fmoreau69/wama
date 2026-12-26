@@ -1231,7 +1231,8 @@ if ENABLE_CELERY:
     WAMA_TESTS_WINDOW_END_HOUR_WEEKEND = int(
         os.environ.get('WAMA_TESTS_WINDOW_END_HOUR_WEEKEND', '10') or 0)
     # Le calme attendu après un commit avant de lancer un test (2026-12-26) : 0 = ne pas attendre.
-    WAMA_TESTS_CALM_MINUTES = int(os.environ.get('WAMA_TESTS_CALM_MINUTES', '30') or 0)
+    # 60 et non 30 : du 21 au 26/12, sept écarts de 32 à 96 min entre deux commits d'une même nuit.
+    WAMA_TESTS_CALM_MINUTES = int(os.environ.get('WAMA_TESTS_CALM_MINUTES', '60') or 0)
     WAMA_TESTS_INTERVAL_CRITICAL = int(os.environ.get('WAMA_TESTS_INTERVAL_CRITICAL', '1') or 1)
     WAMA_TESTS_INTERVAL_HIGH = int(os.environ.get('WAMA_TESTS_INTERVAL_HIGH', '2') or 1)
     WAMA_TESTS_INTERVAL_NORMAL = int(os.environ.get('WAMA_TESTS_INTERVAL_NORMAL', '7') or 1)

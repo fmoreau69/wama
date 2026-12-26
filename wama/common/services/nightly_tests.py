@@ -721,8 +721,8 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
         critical_minutes = sum(cost(s) for s in pending if s.id in always)
         for sc in list(pending):
             # Le temps que le plan a donné au travail que des scénarios À VENIR mettent en file
-            # n'est pris par personne d'autre (2026-12-22).
-            later = pending[pending.index(sc) + 1:]
+            # n'est pris par personne d'autre (2026-12-22) — un scénario retenu est à venir lui aussi.
+            later = [s for s in pending if s is not sc]
             if deadline is not None and sc.id not in always:
                 minutes = cost(sc) + sum(float(reserves.get(s.id) or 0) for s in later)
                 if now + timedelta(minutes=minutes) > deadline:

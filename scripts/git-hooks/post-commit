@@ -1,0 +1,12 @@
+#!/bin/sh
+# Le rappel que `reference-transaction` a laissé en attente : `git commit <chemins>` y tient encore
+# `.git/index.lock`, et trois à dix secondes de rappel feraient échouer le `git add` d'une autre
+# session (relecture à neuf du 2026-12-26). Ici, le verrou est rendu.
+# Source versionnée : scripts/git-hooks/ — installé par scripts/fetch_security_tools.py.
+waiting="$(git rev-parse --git-path doc-reminder)"
+[ -f "$waiting" ] || exit 0
+range=$(cat "$waiting"); rm -f "$waiting"
+[ "${range#*..}" = "$(git rev-parse HEAD)" ] || exit 0
+runner="$(git rev-parse --show-toplevel)/scripts/closes_reminder.sh"
+[ -f "$runner" ] && sh "$runner" "$range"
+exit 0

@@ -32,6 +32,7 @@ import logging
 import statistics
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
+from pathlib import Path
 from typing import Optional
 
 logger = logging.getLogger(__name__)
@@ -162,13 +163,16 @@ HELD_BY_A_PERSON = "traitement d'une personne sur la carte"
 
 
 def last_commit_at() -> Optional[datetime]:
-    """Quand la branche en cours a bougé pour la dernière fois (le journal de git, relu sans lancer
-    git), ou None — une installation sans dépôt."""
+    """Quand une branche a bougé pour la dernière fois, ici ou dans un `git worktree` (les journaux de
+    git, relus sans lancer git), ou None — une installation sans dépôt."""
     from django.conf import settings
-    try:
-        return datetime.fromtimestamp((settings.BASE_DIR / '.git' / 'logs' / 'HEAD').stat().st_mtime, _tz())
-    except OSError:
-        return None
+    git, moved = Path(settings.BASE_DIR) / '.git', []
+    for log in (git / 'logs' / 'HEAD', *git.glob('worktrees/*/logs/HEAD')):
+        try:
+            moved.append(log.stat().st_mtime)
+        except OSError:
+            continue
+    return datetime.fromtimestamp(max(moved), _tz()) if moved else None
 
 
 def _development_under_way() -> bool:
@@ -506,6 +510,9 @@ REDELIVERY_MARGIN = timedelta(minutes=15)
 #: Combien de temps le battement garde la plage d'une nuit avant de la relire (un réglage changé
 #: sur la page « Seuils et limites » vaut donc au plus tard une demi-heure après).
 WINDOW_CACHE_S = 1800
+#: Retenue par le développement, la campagne part au plus tard à cette marge de la fin de plage : les
+#: tests critiques (24 min mesurées le 2026-12-26) y tiennent, et passent quoi qu'il arrive.
+HELD_START_MARGIN = timedelta(hours=1)
 #: La marque « cette nuit a eu sa campagne », posée une seule fois (`cache.add`).
 NIGHT_MARK_S = 36 * 3600
 
@@ -546,7 +553,9 @@ def _cached_window(morning: date) -> tuple:
 def start_if_due(now: Optional[datetime] = None) -> dict:
     """Le battement : démarre la campagne de la nuit, UNE fois, si sa plage est ouverte. Sinon il ne
     fait que le dire (`waiting` : l'heure d'ouverture ; `closed` : la plage est passée ; `already` :
-    la campagne de cette nuit est partie)."""
+    la campagne de cette nuit est partie ; `held` : du développement est en cours). Retenue, elle
+    n'est PAS partie : une campagne qui attendait dans son worker était perdue à la première relance
+    de WAMA, et ces nuits-là on relance (relecture à neuf du 2026-12-26)."""
     from django.core.cache import cache
     from django.utils import timezone
 
@@ -558,6 +567,10 @@ def start_if_due(now: Optional[datetime] = None) -> dict:
         return dict(answer, waiting=begins.isoformat())
     if now >= ends:
         return dict(answer, closed=ends.isoformat())
+    already = cache.get(_night_mark(morning))
+    reason = '' if already or now >= ends - HELD_START_MARGIN else held_by(False)
+    if reason:
+        return dict(answer, held=reason)
     if not cache.add(_night_mark(morning), now.isoformat(), NIGHT_MARK_S):
         return dict(answer, already=cache.get(_night_mark(morning)))
     from wama.common.tasks import run_nightly_tests_task

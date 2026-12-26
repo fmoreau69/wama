@@ -306,7 +306,8 @@ Il existe sous **deux** formes qu'il ne faut pas confondre :
   (vérifié le 2026-08-22) — la spec ne le disait pas.
 - **sans en-tête, positionnel** — `nom|prompt|modèle|durée` : c'est le format **originel**,
   conservé pour la compatibilité des fichiers déjà importés dans le **synthesizer**. Il
-  n'est compris que par `parse_pipe_batch()` (composer/synthesizer), et n'est vu ni par
+  n'est compris que par le synthesizer (`batch_parser._parse_pipe_lines` ; corrigé le 2026-12-26 :
+  `parse_pipe_batch()`, cité ici, n'a plus d'appelant), et n'est vu ni par
   `is_structured_batch_text()` ni par les apps média.
 
 > **En-tête requis ?** Non, et il ne doit pas le devenir : le positionnel sans en-tête

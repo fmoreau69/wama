@@ -548,6 +548,7 @@ class PlacementTest(SimpleTestCase):
         cache.delete(self.plan._night_mark(morning))
         self.addCleanup(cache.delete, self.plan._night_mark(morning))
         with mock.patch.object(self.plan, '_cached_window', return_value=(begins, ends)), \
+                mock.patch.object(self.plan, 'held_by', return_value=''), \
                 mock.patch.object(tasks.run_nightly_tests_task, 'apply_async') as start:
             early = self.plan.start_if_due(datetime.combine(morning, time(3), tz))
             first = self.plan.start_if_due(datetime.combine(morning, time(4, 20), tz))
@@ -558,6 +559,48 @@ class PlacementTest(SimpleTestCase):
         self.assertIn('already', again)
         self.assertIn('closed', late)
         start.assert_called_once_with(kwargs={'night': '2026-12-16'})
+
+    def test_a_night_of_development_starts_its_campaign_when_calm_returns_or_near_the_end(self):
+        """Held, it has not started: a restart of WAMA during the wait loses nothing."""
+        from datetime import date, datetime, time
+        from unittest import mock
+        from django.core.cache import cache
+        from wama.common import tasks
+        tz, morning = self.plan._tz(), date(2026, 12, 16)
+        window = (datetime.combine(morning, time(4, 10), tz), datetime.combine(morning, time(8), tz))
+        mark = self.plan._night_mark(morning)
+        self.addCleanup(cache.delete, mark)
+        for hour, reason, key in ((time(5), 'commit', 'held'), (time(5, 10), '', 'started'),
+                                  (time(6, 59), 'commit', 'held'), (time(7), 'commit', 'started')):
+            cache.delete(mark)
+            with self.subTest(hour=hour), \
+                    mock.patch.object(self.plan, '_cached_window', return_value=window), \
+                    mock.patch.object(self.plan, 'held_by', return_value=reason), \
+                    mock.patch.object(tasks.run_nightly_tests_task, 'apply_async') as start:
+                self.assertIn(key, self.plan.start_if_due(datetime.combine(morning, hour, tz)))
+                self.assertEqual(key == 'started', start.called)
+
+    def test_a_commit_made_in_a_worktree_counts_as_development(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            for log, moment in (('logs', 1_000), ('worktrees/a/logs', 3_000), ('worktrees/b/logs', 2_000)):
+                head = Path(folder, '.git', log, 'HEAD')
+                head.parent.mkdir(parents=True)
+                head.touch()
+                os.utime(head, (moment, moment))
+            with self.settings(BASE_DIR=Path(folder)):
+                self.assertEqual(3_000, self.plan.last_commit_at().timestamp())
+        with self.settings(BASE_DIR=Path(folder)):
+            self.assertIsNone(self.plan.last_commit_at())
+
+    def test_the_time_reserved_by_a_held_test_is_not_taken_by_the_one_that_overtakes_it(self):
+        model, page = _scenario('t.model', vram=4.0), _scenario('t.page')
+        ran, planned = self._campaign([model, page], lambda t, card: 'card' if card else '', minutes=15,
+                                      costs={'t.model': 5, 't.page': 5}, reserves={'t.model': 12})
+        self.assertNotIn('t.page', [name for name, _at in ran])
+        self.assertIn('t.page', planned['deferred_at_run'])
 
     def test_a_test_starts_only_if_it_ends_before_the_deadline_and_a_critical_one_always(self):
         from datetime import timedelta
@@ -590,7 +633,7 @@ class PlacementTest(SimpleTestCase):
         self.assertEqual({'night': '2026-12-16', 'deferred_at_run': ['t.too_long']},
                          report['planned'])
 
-    def _campaign(self, scenarios, held_by, *, minutes=60, critical=(), costs=None):
+    def _campaign(self, scenarios, held_by, *, minutes=60, critical=(), costs=None, reserves=None):
         """The scenarios a campaign of `minutes` plays, on a clock that only `sleep` moves."""
         from datetime import timedelta
         from unittest import mock
@@ -621,6 +664,7 @@ class PlacementTest(SimpleTestCase):
             report = nightly_tests.run_all(
                 scenarios, write=False, deadline=started + timedelta(minutes=minutes),
                 costs=costs or {s.id: 5.0 for s in scenarios}, always=set(critical), planned={},
+                reserves=reserves,
                 held_by=lambda needs_card: held_by(elapsed(), needs_card))
         return ran, report['planned']
 

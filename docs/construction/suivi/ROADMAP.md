@@ -4344,7 +4344,7 @@ tout de suite »*) :
 > *« Peut-on intégrer live editor dans l'Imager de wama via les mécanismes de wama en utilisant
 > albert ou qwen3.8 depuis l'assistant ? »* (`github.com/cp-cp/LiveEdit`, `live-edit.github.io`).
 > Puis : *« je préfère qu'on consigne bien tout ça et on s'en occupe plus tard »*.
-> **Aucune décision prise, rien d'installé, aucun code écrit.** Lu : README, `requirements.txt` et
+> **LiveEdit : aucune décision prise, rien d'installé, aucun code écrit.** Lu : README, `requirements.txt` et
 > `inference-mm.py` du dépôt, arXiv 2606.26740 (résumé + HTML v2). Le site du projet et la fiche
 > HF n'ont pas répondu (ECONNRESET, proxy probable) — **non lus**.
 
@@ -9522,7 +9522,9 @@ datés vieillissent bien — mais il n'en fait pas la preuve.
 
 **Décisions qui attendent Fabien, relues le 2026-12-26** (le détail vit à la section nommée ; cette
 table est un INDEX daté, elle ne se met pas à jour, la ligne d'origine si ; **la liste vivante est celle du
-point de reprise**, `PROJECT_STATUS.md` « Décisions en attente », tirée des lignes qui portent un identifiant) :
+point de reprise**, `PROJECT_STATUS.md` « Décisions en attente », tirée des lignes qui portent un identifiant ; sans
+identifiant, faute de ligne d'origine retrouvée : quotas des clés d'instance, piste de réglage pour un lot, crochets
+déclaratifs, périmètre de `described`, définition des événements, « propre à une source », nom des préréglages) :
 
 | domaine | ce qui attend | où |
 |---|---|---|

@@ -1904,7 +1904,7 @@ pas de sens. Le scan signale un manque de couverture, il ne dicte pas la répons
   scan de couverture du §5.
 - `WAMA_APP_GENERATION_ROUTE.md §11` — les trous de la route ; #26 y est reclassé : il demandait
   un critère de grille pour un défaut que la grille ne peut pas voir (§1).
-- `PROJECT_STATUS.md §Tests fonctionnels nocturnes` — le runner, le registre, la sérialisation
+- `suivi/journal/2026-06.md` « Tests fonctionnels nocturnes » — le runner, le registre, la sérialisation
   VRAM-aware.
 
 
@@ -2644,9 +2644,12 @@ fini. Construit :
   `nightly_tests.run_all` avant chaque scénario) : le développement retient tous les tests (un commit récent, ou une tâche
   de `dev_tools`), la card d'une personne retient ceux qui chargent un modèle ; les autres passent devant. Les critiques
   partent au plus tard à temps pour finir avant l'échéance. Le rapport dit les minutes attendues et pourquoi (`planned.held`) ;
-- **un réglage** sur « Seuils et limites » : « calme attendu après un commit », 30 min (`tests_calm_minutes` ; 0 = ne pas
-  attendre). Sans dépôt git ni commit, comme en production, rien n'attend. Mesuré du 14 au 26/12 : les nuits de développement
-  laissent rarement plus d'une heure entre deux commits.
+- **une campagne retenue par le développement ne PART pas** (`start_if_due`, relecture à neuf du même jour) : le battement
+  regarde à nouveau toutes les dix minutes, et la lance au plus tard une heure avant la fin de la plage (17 critiques, 24 min
+  mesurées). Partie dès l'ouverture, elle attendait dans son worker, et une relance de WAMA la perdait pour la nuit ;
+- **un réglage** sur « Seuils et limites » : « calme attendu après un commit », 60 min (`tests_calm_minutes` ; 0 = ne pas
+  attendre). Un commit fait dans un `git worktree` compte aussi. Sans dépôt git ni commit, comme en production, rien n'attend.
+  30 min d'abord, trop court : du 21 au 26/12, sept écarts de 32 à 96 min entre deux commits d'une même nuit.
 
 ⚠ Ce que ça ne garantit pas : une nuit de développement jusqu'au matin ne joue que les tests critiques. Un travail qui ne
-commite rien pendant 30 min n'est pas vu. ⏳ À vérifier sur le premier rapport d'une vraie nuit (`planned.held`).
+commite rien pendant une heure n'est pas vu, et une campagne PARTIE puis coupée par une relance n'est pas reprise. ⏳ À vérifier sur le premier rapport d'une vraie nuit (`planned.held`).

@@ -58,7 +58,7 @@ Quatre questions, chacune tranchée par une lecture :
    ⚠ Mesuré sur 103 commits passés, contre la doc d'avant chacun : la ligne à refermer y était 98 fois
    sur 136. Plus d'une sur quatre n'y est donc PAS — les questions 1 à 3 restent, et la plupart des lignes
    rendues sont légitimement ouvertes : lire avant de changer une marque.
-   Un hook git en montre CINQ après chaque commit (`scripts/git-hooks/reference-transaction`, 2026-12-26) :
+   Un hook git en montre CINQ après chaque commit (`scripts/git-hooks/reference-transaction` et `post-commit`, 2026-12-26) :
    c'est un rappel, il ne remplace pas ces vingt-là à la fin d'un livrable.
 Puis `python manage.py check_docs` (aucune référence neuve cassée) et, si un registre a bougé,
 `python manage.py doc_facts` puis `doc_facts --check` (blocs GÉNÉRÉS). Une doc générée régénérée

@@ -11,16 +11,16 @@ Type A — Media list (apps traitant des fichiers/URLs existants) :
     Col 1 (req) : chemin absolu/relatif ou URL
     Cols 2+ (opt) : overrides de paramètres spécifiques à l'app
     Apps : anonymizer, describer, enhancer, transcriber, reader
-    → parse_media_list_batch()  ou  parse_pipe_batch(schema=TYPE_A_SCHEMA)
+    → parse_media_list_batch()
 
 Type B — Content generation (apps créant de nouveaux fichiers) :
     Col 1 (req) : nom du fichier de sortie (extension auto si absente)
     Col 2 (req) : contenu principal (texte, prompt…)
     Cols 3+ (opt) : paramètres spécifiques à l'app (modèle, voix, durée…)
     Apps : synthesizer, composer, imager
-    → parse_pipe_batch(schema=APP_BATCH_SCHEMA)
+    → parse_structured_batch_text()
 
-Schéma de colonne (pour parse_pipe_batch) :
+Schéma de colonne (pour parse_pipe_batch, sans appelant depuis le format structuré — relevé du 2026-12-26) :
     {'name': str, 'required': bool, 'default': any,
      'type': 'str'|'float'|'int', 'min': num, 'max': num,
      'choices': list|None, 'add_ext': str|None}

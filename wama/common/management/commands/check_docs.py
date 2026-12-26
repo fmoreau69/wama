@@ -82,7 +82,7 @@ REF_MD = re.compile(r'`([\w/\\.\-]+\.md)`')
 #: Documents qui sont des JOURNAUX : ils consignent ce qui était vrai À UNE DATE (§REPRISE,
 #: relevés d'audit datés). Y citer un `.md` depuis archivé ou supprimé n'est pas une erreur —
 #: c'est le compte rendu exact de la mesure d'alors, et le « corriger » falsifierait l'archive.
-#: Vécu le 2026-08-27 : le relevé « 8 fichiers orphelins » (PROJECT_STATUS:1151) en nommait
+#: Vécu le 2026-08-27 : le relevé « 8 fichiers orphelins » (journal de 2026-07/08) en nommait
 #: quatre depuis disparus, et les réécrire aurait effacé la mesure.
 #:
 #: La frontière est nette et ne vaut QUE pour les renvois `.md` : un document qui n'existe plus
@@ -431,7 +431,7 @@ class Command(BaseCommand):
                 # Une référence peut désigner un fichier VOLONTAIREMENT absent : cible d'un
                 # chantier, fichier supprimé, plan remplacé, patch appliqué dans un venv.
                 # Le doc le dit — parfois sur la ligne SUIVANTE (constaté sur
-                # PROJECT_STATUS:1040, dont le « SUPPRIMÉ » est en 1041).
+                # le point d'étape de l'été 2026, dont le « SUPPRIMÉ » est une ligne plus bas).
                 #
                 # La fenêtre était ±1 ; élargie en arrière à la PUCE ENTIÈRE le 2026-08-27. Une
                 # puce qui énumère cinq documents archivés porte son « (archivés `docs/construction/archive/`) »

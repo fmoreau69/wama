@@ -2,8 +2,9 @@
 # Rappel après un commit : les lignes OUVERTES de la doc que ce commit a peut-être soldées
 # (`manage.py check_docs --closes`, en cinq lignes). Décision de Fabien, 2026-12-26 : affichage
 # seul, jamais bloquant — ce hook sort toujours en 0, et le commit est déjà fait quand il parle.
-# `reference-transaction` et non `post-commit` : ce dernier ne voit pas les commits par index privé
-# (`git commit-tree` + `git update-ref`), la forme sûre du dépôt (skill /commit-partiel).
+# `reference-transaction` parce que `post-commit` ne voit pas les commits par index privé
+# (`git commit-tree` + `git update-ref`), la forme sûre du dépôt (skill /commit-partiel). Si l'index est
+# encore verrouillé (`git commit <chemins>`), la plage est laissée à `post-commit`, qui parle ensuite.
 # Se tait quand la branche ne fait pas qu'AVANCER de quelques commits (reset, rebase, amend, pull).
 # Source versionnée : scripts/git-hooks/ — installé par scripts/fetch_security_tools.py.
 # Le couper pour une commande : WAMA_NO_DOC_REMINDER=1 git commit …
@@ -16,13 +17,11 @@ old=${moved%% *}; rest=${moved#* }; new=${rest%% *}; ref=${rest#* }
 git merge-base --is-ancestor "$old" "$new" 2>/dev/null || exit 0
 [ "$(git rev-list --count "$old..$new" 2>/dev/null || echo 99)" -le 3 ] || exit 0
 
-root=$(git rev-parse --show-toplevel) || exit 0
-script="$root/scripts/closes_reminder.py"
-[ -f "$script" ] || exit 0
-for python in python python3; do
-    if "$python" -c '' 2>/dev/null; then
-        PYTHONUTF8=1 timeout 30 "$python" "$script" "$old..$new" >&2 2>/dev/null
-        break
-    fi
-done
+if [ -e "$(git rev-parse --git-path index.lock)" ]; then
+    echo "$old..$new" > "$(git rev-parse --git-path doc-reminder)"
+    exit 0
+fi
+
+runner="$(git rev-parse --show-toplevel)/scripts/closes_reminder.sh"
+[ -f "$runner" ] && sh "$runner" "$old..$new"
 exit 0

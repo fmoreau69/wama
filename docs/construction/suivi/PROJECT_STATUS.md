@@ -34,6 +34,7 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:presentation-cote-a-cote` — Le côte à côte dans la présentation : deux emplacements dans une frame, ou une vue « deux frames » ?
   - `decision:interface-en-3d` — (2026-11-10, §3.7) L'interface progressivement 3D et spatiale : ouvrir le chantier ? avec quelles pistes d'abord (la recherche suggère…
 - **[Couche LLM](../ia/WAMA_LLM.md)**
+  - `decision:card-d-ecoute-a-l-arret` — Garder ou non la card à l'arrêt : CARD_DESIGN §11.8 exigence 6 (rouvert le même jour)
   - `decision:voie-distante-pour-le-code` — Demande de Fabien du 2026-12-24, ouverte : « trouver une voie distante pour accéder à de meilleurs modèles gratuitement […] même si pas…
 - **[Prospection de modèles](../../../wama/model_manager/PROSPECTION_PIPELINE.md)**
   - `decision:paddleocr-gguf-officiel` — le rattacher à la main, ou s'en passer (Fabien)
@@ -50,11 +51,10 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:assistant-liste-outils-une-fois` — ne plus envoyer la liste d'outils DEUX fois (texte et déclaration native) à un modèle qui reçoit la déclaration
   - `decision:assistant-modele-local-absent` — un modèle de conversation local NON installé — le refuser à la porte (aujourd'hui) et le retirer du sélecteur, ou l'admettre et laisser le…
   - `decision:assistant-message-pendant-un-tour` — un message envoyé pendant qu'un tour court — aujourd'hui le second tour part, sait que le premier court et la page suit les deux ;…
-  - `decision:assistant-seconde-vague` — la seconde vague refusée tant qu'une première court dans la même discussion — gardé tel quel ou borné par compte ; (c) ⏳…
-  - `decision:assistant-accord-document` — faut-il un accord avant make_document (direct aujourd'hui). (d), (e) et (f) sont tranchés : bloc ci-dessus
 - **[Monde Data](../mondes/WAMA_DATA_WORLD.md)**
   - `decision:data-zone-spatiale` — Pending nommé : « zone spatiale — paramètre ou port typé ? et faut-il un DataType de surface ? ». À trancher au premier cas réel, pas…
   - `decision:data-sauvegarde-base-partagee` — À ne pas trancher à la légère, et non tranché (Fabien) : le détail du geste de sauvegarde (tout ou partie, quand le proposer), une base…
+  - `decision:data-carte-d-alias` — NON IMPLÉMENTÉ — décision de Fabien attendue sur UN point : la carte est-elle un champ du kind dataset (à côté de signals[] / axes[]), ou…
   - `decision:data-reponse-likert` — Tension à trancher : §13.10 range une réponse à niveaux FERMÉS (Likert, oui/non) côté factor (« niveaux fermés → reference_tables ») ; or…
   - `decision:data-magneto` — le magneto : une brique à deux chromes, ou brique + plugin distincts ? — 🔄 appliqué de fait (constaté le 2026-10-31) : une brique de…
   - `decision:data-enregistreur-direct` — Recorder temps réel (LSL/RTMaps/ROS) : dans le périmètre v1 ou différé ?
@@ -740,7 +740,7 @@ gardes et relevé non corrigé : `WAMA_VOLETS §3-ter`, « VOLETS ET BRIQUES, RE
 de test porte deux cards dont les fichiers n'existent plus (`temoin_lot_nocturne_*.wav`) : elles font échouer le verdict
 « console » de `check_tree_send_to_menus`.
 
-## §REPRISE — 2026-12-26 (fin de nuit), « CONFRONTATION DOC ↔ CODE » — ✅ 47 docs confrontées, garde `check_docs --closes`, non poussé — 🔚 la plage des tests de nuit
+## §REPRISE — 2026-12-26 (fin de nuit), « CONFRONTATION DOC ↔ CODE » — ✅ 47 docs confrontées, garde `check_docs --closes`, les quatre suites acceptées par Fabien livrées, relues à neuf — 🔚 le rapport de la première vraie nuit
 
 **Demande de Fabien** : confronter la doc au code, des commits les plus récents aux plus anciens, pour que le suivi des
 restes soit à jour ; puis améliorer ce qui la tient à jour au fil des développements.
@@ -750,15 +750,21 @@ restes soit à jour ; puis améliorer ce qui la tient à jour au fil des dévelo
 correction de sa relecture à neuf (ce commit). Méthode, causes, limites et index des décisions qui attendent Fabien :
 `ROADMAP §24.11`. Services relancés à 03:24 ; les commits d'après ne sont pas encore servis.
 
-**🔚 Point d'entrée — les tests de nuit ne passent presque plus** : 396 scénarios le 19/12, 47 le 25/12, 504 reportés.
-Cause, mesures et correctif proposé : `WAMA_VERIFICATION §12.12`.
+**Suites, acceptées par Fabien le même jour** : tests de nuit (`631deb1df`), rappel après commit (`f411ca413`), journal
+mensuel et point de reprise court (`1a1ead07f`), identifiant par décision et liste tirée des documents (`3fba6c308`), tableaux
+tirés des registres (`4c8935413`). Relecture à neuf des cinq, corrigée dans le commit de ce bloc : le rappel tenait l'index
+de git fermé aux autres sessions ; une campagne de tests retenue se perdait à une relance de WAMA. Cette correction n'est
+pas relue à neuf.
+
+**🔚 Point d'entrée — les tests de nuit** : 396 scénarios le 19/12, 47 le 25/12. Leur plage est rétablie et ils cèdent la place
+au développement (`WAMA_VERIFICATION §12.12`) ; lire le rapport de la première vraie nuit après relance (`planned.held`).
 
 **Rouges laissés, par nom** (38 classes rejouées sous WSL le 26/12 à 05:24, 290 tests, sur l'arbre partagé à `477167101` :
 40 rouges ; aucun ne vient des commits ci-dessus ; chacun revient au chantier qui a changé le code nommé) :
 
 | tests (`wama.common.tests` sauf mention) | cause lue |
 |---|---|
-| `tests_global_queue.AutoPlacementTest` ×2 ; `tests_scheduled_actions` : `PlacementTest` ×3, `BatchFileScheduleTest`, `ScheduleRoutesTest`, `ScheduleToolsTest` | la plage des tests s'ouvre à 07:20 au lieu de 04:10 : `WAMA_VERIFICATION §12.12` |
+| `tests_global_queue.AutoPlacementTest` ×2 ; `tests_scheduled_actions` : `PlacementTest` ×3, `BatchFileScheduleTest`, `ScheduleRoutesTest`, `ScheduleToolsTest` | ✅ soldés par `631deb1df` (rejoués le 26/12 : 43 tests, tous verts) |
 | `reader.tests_glm_ocr.TheOcrContractReadsUprightTests`, `reader.tests_model_keys.LaunchThroughTheCommonDoorTest` | leur faux contexte n'a pas `place_model` |
 | `tests_pipeline_provenance` : `ReadingFollowsTheScopeTest`, `OnlyTheAuthorDeletesTest` | le faux lancement ignore `warnings=` ; le refus rend 404, le test attend 403 |
 | `media_library.tests.tests_export_service.LateBindingTest` ×3 | format `vtt` ajouté |

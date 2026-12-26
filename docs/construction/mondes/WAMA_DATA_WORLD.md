@@ -4430,7 +4430,7 @@ décision) ; la **projection reste un geste humain**. Deux raisons mesurées, pa
 un alias faux ne casse rien à l'import, il fait **silencieusement calculer sur la mauvaise
 colonne** ; et une source rebaptisée après coup périme tous les manifestes qui la citent.
 
-> 🔚 **NON IMPLÉMENTÉ — décision de Fabien attendue sur UN point** : la carte est-elle un champ du
+> 🔚 ⏳ `decision:data-carte-d-alias` **NON IMPLÉMENTÉ — décision de Fabien attendue sur UN point** : la carte est-elle un champ du
 > kind `dataset` (à côté de `signals[]` / `axes[]`), ou une **table de référence** au sens de
 > `reference_tables` — qui existe déjà et sait justement porter des correspondances ? Le premier
 > est plus simple à lire, le second évite un champ de plus et se partage entre datasets d'un même

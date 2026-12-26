@@ -2,7 +2,7 @@
 
     python scripts/closes_reminder.py [<commit> | <a..b>]      (défaut : le dernier commit)
 
-Lancé par `scripts/git-hooks/reference-transaction`, donc par le Python du poste, SANS Django ni
+Lancé par les hooks `post-commit` et `reference-transaction` (`scripts/closes_reminder.sh`), donc par le Python du poste, SANS Django ni
 venv : `manage.py check_docs --closes` rend la même liste en huit secondes, dont six à démarrer
 Django. Les paquets `wama*` sont donc posés vides (leur `__init__` importe Celery et les
 utilitaires d'images) ; ce qu'il lit — `doc_open_items`, `docs_catalog` — n'a pas de dépendance.

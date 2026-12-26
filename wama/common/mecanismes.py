@@ -155,7 +155,7 @@ MECHANISMS = (
               "(deux candidats ne prennent jamais la même) ; un détenteur au pid mort la rend sans "
               "attendre le TTL (`_dead_in_space`, la règle du registre VRAM). Mémoire vive haute "
               "(`ram_is_high`, 2026-12-25) : un seul calcul à la fois, jamais zéro",
-              'wama/common/services/resource_governor.py', 'docs/construction/suivi/PROJECT_STATUS.md §0'),
+              'wama/common/services/resource_governor.py', 'docs/construction/suivi/journal/2026-07.md §0'),
     Mechanism('backend_contract', 'Contrat de backend',
               "Cycle de vie commun des porteurs de modèle — ALIMENTATION du gouverneur "
               "(enveloppe load/unload/process à toute profondeur d'héritage) et CAPACITÉS "
@@ -343,7 +343,7 @@ MECHANISMS = (
               "Choisit la stratégie de chargement (plein GPU, déchargement) sur la vue de SON "
               "process, garantit la VRAM avant un chargement, la reprend sur les autres modèles, "
               "et réessaie après libération sur erreur CUDA",
-              'wama/model_manager/services/memory_manager.py', 'docs/construction/suivi/PROJECT_STATUS.md §0',
+              'wama/model_manager/services/memory_manager.py', 'docs/construction/suivi/journal/2026-07.md §0',
               annexes=('wama/model_manager/services/memory_monitor.py',
                        'wama/model_manager/services/memory_cleaner.py',
                        'wama/model_manager/services/memory_diagnostics.py')),
@@ -356,7 +356,7 @@ MECHANISMS = (
               "sous la clé de catalogue d'un modèle, c'est aussi sa VITESSE D'INFÉRENCE, que le "
               "banc calibre et que le curseur rapide/qualité de toutes les apps compare "
               "(`comparable_speeds` → `model_selector.intent_choice`, 2026-10-11)",
-              'wama/model_manager/services/eta_estimator.py', 'docs/construction/suivi/PROJECT_STATUS.md §10'),
+              'wama/model_manager/services/eta_estimator.py', 'docs/construction/suivi/journal/2026-07.md §10'),
     Mechanism('nightly_tests', 'Tests nocturnes',
               "Registre déclaratif de scénarios + runner sérialisé VRAM-aware "
               "(wired/ui/consistency/suite/model_loaded/output). Le stage `suite` (2026-09-19) fait "
@@ -371,7 +371,7 @@ MECHANISMS = (
               "enregistreur dans son `ready()` (`add_registrar`, chemin `module:fonction`) au lieu "
               "de l'exécuter — l'enregistrement chargeait toute la configuration d'URL (et torch) "
               "dans chaque processus Django",
-              'wama/common/services/nightly_tests.py', 'docs/construction/suivi/PROJECT_STATUS.md §Tests fonctionnels nocturnes',
+              'wama/common/services/nightly_tests.py', 'docs/construction/suivi/journal/2026-06.md §Tests fonctionnels nocturnes',
               annexes=('wama/common/services/ui_smoke.py',
                        # Familles de scénarios sorties d'`ui_smoke.py` (5 300 lignes) : leurs
                        # registreurs sont appelés par `register_examples` (2026-09-13 / 09-14 /
@@ -4230,7 +4230,7 @@ MECHANISMS = (
               "par domaine (2026-11-01). Le bloc d'une card RENDU EN JS (`WamaApp.progressBlockHtml`"
               " / `paintProgress`, 2026-11-06) : la ligne d'un job dans l'échange de l'assistant et "
               "la card d'un modèle en cours d'installation",
-              'wama/common/static/common/js/wama-eta.js', 'docs/construction/suivi/PROJECT_STATUS.md §10',
+              'wama/common/static/common/js/wama-eta.js', 'docs/construction/suivi/journal/2026-07.md §10',
               annexes=('wama/common/static/common/js/wama-global-progress.js',
                        'wama/common/templates/common/_global_progress.html',
                        'wama/common/templates/common/_card_progress.html',

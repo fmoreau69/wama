@@ -100,7 +100,7 @@ Monte un stockage distant comme un dossier du filemanager : nuage WebDAV, partag
 
 Estimation de durée par a-priori puis moyenne mobile, rangée par LIEU DE CALCUL (le matériel, ou la source d'un modèle distant : `compute_place`, 2026-10-26) ; un modèle CHAUD — distant, ou résident selon le gouverneur (`is_warm`) — ne paie pas de chargement, et quand l'appelant ne sait pas, c'est le gouverneur qui tranche (`pays_load`, 2026-10-27 : il était supposé chargé) ; sous la clé de catalogue d'un modèle, c'est aussi sa VITESSE D'INFÉRENCE, que le banc calibre et que le curseur rapide/qualité de toutes les apps compare (`comparable_speeds` → `model_selector.intent_choice`, 2026-10-11)
 
-- **Domicile** : `wama/model_manager/services/eta_estimator.py` · **doc** : [docs/construction/suivi/PROJECT_STATUS.md §10](../construction/suivi/PROJECT_STATUS.md)
+- **Domicile** : `wama/model_manager/services/eta_estimator.py` · **doc** : [docs/construction/suivi/journal/2026-07.md §10](../construction/suivi/journal/2026-07.md)
 - **Module** : Estimateur d'ETA WAMA — *seeding* auto-apprenant et hardware-aware. ================================================================================
 - **API publique** (15) :
   - `hardware_fingerprint() -> str` — Identifiant court du matériel de calcul (GPU + VRAM en Go décimaux) ; 'cpu' à défaut.
@@ -160,7 +160,7 @@ Anti-boucle-de-crash (redélivrance) et réconciliation des tâches orphelines ;
 
 Arbitre la VRAM entre process : réservation, résidence, attente, libération ; priorités de file ; places CPU, bornées par la mémoire vive. Il choisit la PRÉCISION de chargement parmi celles qu'un moteur déclare (`chosen_precision`, 2026-11-05), juge sur ce que la carte peut libérer (`card_ceiling_gb`) et compte un modèle résident là où il est SERVI (`served_resident_gb`) ; il ne choisit ni le modèle (`model_selector`) ni le déchargement (`memory_manager`). Une ligne de réservation ou de tâche dont le process écrivain est MORT (même espace de pid) sort sans attendre son TTL (29/09 : 4 lignes sur 8 après une relance, ~24 Go fantômes retranchés du tirage). Une ligne « tâche en cours » vaut pour UN process GPU de la card depuis le 2026-10-14 ; `resident_here_gb` dit ce que CE process tient déjà d'un modèle (un rechargement idempotent n'est pas un besoin). Le libre d'une décision se lit à la CARTE (`card_free_gb`, 2026-11-04) : sous WSL2 `mem_get_info` ne voit que son process. Vider le cache de l'allocateur CUDA d'un process est UN geste, `release_cached_vram` (2026-12-16 : le squelette l'appelle à l'issue d'une tâche en échec ou arrêtée à sa durée max ; la libération après déchargement, le bouton « Clear GPU » et le nettoyeur du model manager y passent). PLACES CPU depuis le 2026-12-20 (`cpu_place`, décision de Fabien) : un calcul qui déclare `cost={'cpu_bound': True}` prend une place partagée (Redis) avant de tourner et attend sans place libre — par la porte des fonctions du catalogue (`function_process.run_pure_function`) ; places = `WAMA_CPU_PLACES`, sinon les cœurs moins `CPU_RESERVED_CORES`. Une place est un champ numéroté pris par `HSETNX` (deux candidats ne prennent jamais la même) ; un détenteur au pid mort la rend sans attendre le TTL (`_dead_in_space`, la règle du registre VRAM). Mémoire vive haute (`ram_is_high`, 2026-12-25) : un seul calcul à la fois, jamais zéro
 
-- **Domicile** : `wama/common/services/resource_governor.py` · **doc** : [docs/construction/suivi/PROJECT_STATUS.md §0](../construction/suivi/PROJECT_STATUS.md)
+- **Domicile** : `wama/common/services/resource_governor.py` · **doc** : [docs/construction/suivi/journal/2026-07.md §0](../construction/suivi/journal/2026-07.md)
 - **Module** : Gouvernance des ressources WAMA (GPU / CPU / RAM) — POINT D'ENTRÉE UNIQUE.
 - **API publique** (80) :
   - `configure_cuda_process() -> bool` — Plafonne l'allocateur CUDA de CE process à `ALLOCATOR_CAP_FRACTION` de la
@@ -378,7 +378,7 @@ Une lecture répétée à l'identique pendant une requête GET n'est faite qu'un
 
 Choisit la stratégie de chargement (plein GPU, déchargement) sur la vue de SON process, garantit la VRAM avant un chargement, la reprend sur les autres modèles, et réessaie après libération sur erreur CUDA
 
-- **Domicile** : `wama/model_manager/services/memory_manager.py` · **doc** : [docs/construction/suivi/PROJECT_STATUS.md §0](../construction/suivi/PROJECT_STATUS.md)
+- **Domicile** : `wama/model_manager/services/memory_manager.py` · **doc** : [docs/construction/suivi/journal/2026-07.md §0](../construction/suivi/journal/2026-07.md)
 - **Module** : Memory Manager - GPU/RAM memory utilities for model management.
 - **API publique** (14) :
   - `peaks_from_weights(weights: dict) -> dict` — Les DEUX pics d'un modèle, dérivés du poids par composant — `{}` si on ne sait pas.
@@ -486,7 +486,7 @@ Enchaînement commun des tâches Celery d'item : gardes, progress, statuts, ETA.
 
 Registre déclaratif de scénarios + runner sérialisé VRAM-aware (wired/ui/consistency/suite/model_loaded/output). Le stage `suite` (2026-09-19) fait entrer LA SUITE DJANGO dans la grille fonctionnelle : un scénario par app ayant des tests, DÉRIVÉ des apps installées ; verdict lu dans la SORTIE de `manage.py test` (jamais au code retour, qui sort en 0 sans rien lancer) et rouges NOMMÉS. DEUX comptes de test déclaratifs : le standard (rôles métier, SANS tier dev — c'est LUI que la matrice de droits mesure) et `get_test_dev_user` pour les surfaces dev-gated (jumelles de bac à sable), routé par `ui_smoke._test_session_key(app)` — sans lui les 11 scénarios d'une jumelle skippent (mesuré 2026-08-30). Le registre se REMPLIT AU PREMIER USAGE (2026-10-20) : une app déclare son enregistreur dans son `ready()` (`add_registrar`, chemin `module:fonction`) au lieu de l'exécuter — l'enregistrement chargeait toute la configuration d'URL (et torch) dans chaque processus Django
 
-- **Domicile** : `wama/common/services/nightly_tests.py` · **doc** : [docs/construction/suivi/PROJECT_STATUS.md §Tests fonctionnels nocturnes](../construction/suivi/PROJECT_STATUS.md)
+- **Domicile** : `wama/common/services/nightly_tests.py` · **doc** : [docs/construction/suivi/journal/2026-06.md §Tests fonctionnels nocturnes](../construction/suivi/journal/2026-06.md)
 - **Module** : Charpente des tests fonctionnels nocturnes de WAMA. ============================================================================
 - **API publique** (25) :
   - `class SkipScenario(Exception)` — Levée par un `run` quand une dépendance est absente (modèle/lib non installé) :
@@ -4441,7 +4441,7 @@ Registre d'adaptateurs par modèle : la preview des cards vient du commun, pas d
 
 Moteur ETA par débit observé + barres aux 3 niveaux : card, batch, globale — la globale lit son adresse de la déclaration (`queue_context`) et démarre seule, une par domaine (2026-11-01). Le bloc d'une card RENDU EN JS (`WamaApp.progressBlockHtml` / `paintProgress`, 2026-11-06) : la ligne d'un job dans l'échange de l'assistant et la card d'un modèle en cours d'installation
 
-- **Domicile** : `wama/common/static/common/js/wama-eta.js` · **doc** : [docs/construction/suivi/PROJECT_STATUS.md §10](../construction/suivi/PROJECT_STATUS.md)
+- **Domicile** : `wama/common/static/common/js/wama-eta.js` · **doc** : [docs/construction/suivi/journal/2026-07.md §10](../construction/suivi/journal/2026-07.md)
 
 ### Présentation des états
 

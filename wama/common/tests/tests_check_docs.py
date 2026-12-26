@@ -509,12 +509,15 @@ class ReminderHookTests(SimpleTestCase):
         # The parent's GIT_* would point these commands at the SHARED repository (lived 2026-11-08).
         self.env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
         self.git('init', '-q')
-        source = Path(__file__).resolve().parents[3] / 'scripts' / 'git-hooks' / 'reference-transaction'
-        hook = self.root / '.git' / 'hooks' / source.name
-        hook.parent.mkdir(exist_ok=True)
-        shutil.copyfile(source, hook)
-        hook.chmod(0o755)
-        self.script("import sys; print('REMINDER', sys.argv[1])")
+        scripts = Path(__file__).resolve().parents[3] / 'scripts'
+        for name in ('reference-transaction', 'post-commit'):
+            hook = self.root / '.git' / 'hooks' / name
+            hook.parent.mkdir(exist_ok=True)
+            shutil.copyfile(scripts / 'git-hooks' / name, hook)
+            hook.chmod(0o755)
+        (self.root / 'scripts').mkdir()
+        shutil.copyfile(scripts / 'closes_reminder.sh', self.root / 'scripts' / 'closes_reminder.sh')
+        self.script("import os, sys; print('REMINDER', sys.argv[1], 'LOCKED' * os.path.exists('.git/index.lock'))")
         self.commit('one')
 
     def script(self, body):
@@ -526,7 +529,8 @@ class ReminderHookTests(SimpleTestCase):
         done = subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false',
                                '-c', 'core.hooksPath=.git/hooks', *args], cwd=self.root, check=True,
                               capture_output=True, env={**self.env, **env})
-        self.said = done.stderr.decode('utf-8', 'replace').count('REMINDER')
+        self.shown = done.stderr.decode('utf-8', 'replace')
+        self.said = self.shown.count('REMINDER')
         return done.stdout.decode().strip()
 
     def commit(self, name, **env):
@@ -541,6 +545,17 @@ class ReminderHookTests(SimpleTestCase):
         new = self.git('commit-tree', 'HEAD^{tree}', '-p', base, '-m', 'three')
         self.git('update-ref', self.git('symbolic-ref', 'HEAD'), new, base)
         self.assertEqual(1, self.said)
+
+    def test_the_index_is_free_for_the_other_sessions_while_it_speaks(self):
+        """Read by a fresh reviewer on 2026-12-26: `git commit` still holds the index when the reference
+        moves, and the reminder takes three to ten seconds."""
+        for form in ((), ('--', 'one')):                    # the second still holds it at that moment
+            (self.root / 'one').write_text(f'edited {len(form)}', encoding='utf-8')
+            self.git('add', 'one')
+            with self.subTest(form=form):
+                self.git('commit', '-qm', 'edit', *form)
+                self.assertEqual(1, self.said)
+                self.assertNotIn('LOCKED', self.shown)
 
     def test_a_branch_that_does_not_simply_move_forward_says_nothing(self):
         self.commit('two')

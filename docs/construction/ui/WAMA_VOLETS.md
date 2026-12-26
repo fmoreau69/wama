@@ -4451,7 +4451,7 @@ Symptôme confirmé, ~~cause~~ **corrigée** : ce n'est PAS un bandeau manquant.
   **FAUX, et le rajouter aurait été une régression.** Son retrait est une décision ACTÉE :
   le 2026-07-08, la mini-card « Réglages de l'élément #N » a été **retirée** des apps portées
   au détail parce qu'elle redoublait l'identité déjà portée par la section Infos, et le ✕ des
-  Infos est passé à l'appel direct de `deselect` (`PROJECT_STATUS.md:910-913`, §21.3.6). Le
+  Infos est passé à l'appel direct de `deselect` (`suivi/journal/2026-07.md §21.3`, point 6). Le
   code le dit aussi, en commentaire, dans `wama-inspector.js` (chemin ITEM).
 - **La vraie cause** : ce jour-là le chemin ITEM (`fillDetail`) a été migré, le chemin **BATCH**
   (`showBatchInfo`) a été **oublié** — il proxifiait encore par `$(ids.deselect).click()`. Sans
@@ -4681,7 +4681,7 @@ encore), puis supprimée par `accounts/0031` après la relance.
 | 7 | **Explorateur : regrouper les apps par MONDE** (`media` / `lab` / `data`) + **changer d'app en cliquant son dossier** | Décidé 2026-08-25 avec l'UI du monde Data (`WAMA_DATA_WORLD.md §11.8 ⑦`) ; la catégorie `media` attend que les UI lab/data existent |
 | 8 | **Tri / filtrage / recherche dans l'explorateur** | Inexistant aujourd'hui ; ⭐ pour le monde Data c'est un filtrage par **AXES du plan d'expérience** (`WAMA_DATA_WORLD.md §13`) — une seule brique pour les deux mondes, pas deux tris |
 
-⚠ **NE PAS réécrire `wama-inspector.js`.** `PROJECT_STATUS.md:1320-1349` documente deux
+⚠ **NE PAS réécrire `wama-inspector.js`.** `suivi/journal/2026-07.md §25` et `§25bis` documentent deux
 correctifs de ce fichier **entièrement revertés** — c'est la brique la plus consommée du
 dépôt (14 pages), toute modification y est transverse par construction.
 

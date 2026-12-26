@@ -7,7 +7,7 @@ POURQUOI CETTE COMMANDE EXISTE (2026-09-09)
     C'est faux depuis le 2026-07-29 : l'écrivain est `/skill-forge`. Et il est même DÉCLENCHÉ —
     `/cloture` le déroule (« distiller à la clôture est LE moment-écrivain »).
 
-    Le défaut réel est ailleurs, et il est MESURÉ dans le dépôt : `PROJECT_STATUS:10928` note
+    Le défaut réel est ailleurs, et il est MESURÉ dans le dépôt : `journal/2026-09.md` note
     « **`/skill-forge` NON déroulé** (clôture tardive) — pending nommé ». Le déclencheur est une
     ÉTAPE DE RITUEL, donc il dépend de la diligence de celui qui le déroule. C'est exactement le
     raisonnement qui a fait naître `check_docs` : « un skill dépend de la DILIGENCE de celui qui
