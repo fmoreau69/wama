@@ -272,6 +272,11 @@ print('COUNTERPROOF <nom>: failures =', failures,
   montage sans mutation (VERT exigé). Sortie de secours sur un serveur JETABLE : y remplacer
   `staticfiles.handlers.serve` pour servir le fichier modifié, sans détour dans la page.
 
+- 🔴 **2026-12-26 — un rouge en `errors=` de TOUS les sous-cas dénonce le test, pas la mutation.** Onze erreurs sur onze,
+  cas non visés compris : le test remplaçait `celery.result.AsyncResult` avant que l'app Celery ait fini de se charger ; joué
+  SEUL il échouait déjà, et la suite complète, qui la charge plus tôt, le masquait. ✅ Une garde neuve se joue aussi seule,
+  sans mutation, avant sa contre-épreuve ; et un objet de Celery se remplace après `patch.object(<tâche>, …)`, qui la charge.
+
 ## 5. Ce que la contre-épreuve ne remplace pas
 
 Le GESTE RÉEL. Une garde peut mesurer exactement ce qu'on croit et le geste rester cassé à l'écran :

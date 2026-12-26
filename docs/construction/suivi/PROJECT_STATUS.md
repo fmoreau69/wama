@@ -975,3 +975,36 @@ microseconde).
 
 ⏳ **Suite, dans l'ordre de Fabien** : reste de la refonte card/lot (aperçu en onglets par process, bande des étapes,
 compatibilité avec l'Editor et le Movie Director), puis la page du Data Analyzer, en page de file, sans aperçu.
+
+## §CLÔTURE — 2026-12-26 (après-midi), « CONFRONTATION DOC ↔ CODE ET TESTS DE NUIT » — ✅ restes sans décision faits, relus deux fois à neuf, commités — 🔚 lire le rapport de la première vraie nuit
+
+**Périmètre** : `696dbab65`, `b5e27b910`, `0b5045d6d` (suite de `36edc1f6a` et `800fe011b`). Le détail vit à
+`WAMA_VERIFICATION §12.12` et `ROADMAP §24.11`.
+- Une campagne de nuit coupée par une relance repart, deux fois au plus ; un départ tardif se planifie sur ce qui reste de
+  la plage ; le test où elle s'est arrêtée passe après tous les autres ; le rapport s'écrit au fil de l'eau et dit
+  l'attente due au développement.
+- Lecteur de lot mort retiré (`REMOVAL_LEDGER R330`) ; renvois `fichier:ligne` périmés des docs d'interface remplacés par le
+  symbole ; décisions balisées relues une à une (la liste vivante est en tête de ce fichier).
+- Relectures à neuf : deux relecteurs, aucun bloquant, écarts corrigés. `0b5045d6d`, qui corrige le second, n'est pas relu.
+
+**🔚 Point d'entrée** : après une nuit jouée sur ce code, lire le dernier `nightly_*.json` : `planned.waited` et `planned.held`
+(attentes), `planned.deferred_at_run`, `unfinished` (vide si la campagne a fini), et le nombre de scénarios joués, à comparer
+aux 396 du 19/12 et aux 47 du 25/12. Le worker `nightly` et `beat` doivent avoir démarré après `0b5045d6d` (`/supervision`).
+
+**Limites de ce chantier** : une relance ordinaire laisse la campagne finir sur l'ancien code (`§12.12`) ; une campagne qui
+lève une exception ne repart pas ; le rappel après commit se perd si une autre session tient l'index à cet instant (dit dans
+le hook).
+
+**Contrôles mesurés à cette clôture** : `check_docs` 0 cassée, 0 périmée sur 5 543 ; `tests_nightly_modes` + `tests_operations`
+62 verts ; 9 contre-épreuves rouges ; `check_redundancy` 226, aucune dans les fichiers du chantier ; `check_skills` 0 défaut.
+`doc_facts --check` : `mecanismes` et `roundtrip` périmés par le travail non commité d'autres sessions, pas régénérés.
+
+**Rouges d'autres chantiers, relevés le 2026-12-26 sur l'arbre partagé** (à reprendre par leur chantier) :
+- non commité ailleurs : `tests_identifier_language` (`_declare`, `tests_vendor_install.py`), `test_chaque_mecanisme_a_sa_section` ;
+- traitements : `tests_pipeline_provenance` ×2, `SkeletonRunsThePipelineTest` (transcriber_01), `tests_process_eta`
+  (describer, imager), `tests_process_watched` ×2, `test_no_glue_composes_its_output_place_by_hand`,
+  `tests_export_service.LateBindingTest` ×3, `tests_downloads` (paroles minutées), `tests_manifest_losses` (`converter.json`) ;
+- lots : `test_batch_delete_never_deletes_the_batch_through_its_stale_instance`, `ThePanelSpeaksForTheLotTest` ;
+- interface : `TrackLanesTest`, `tests_volet` ×2, `NothingRevealedOnHoverAloneTest`, `PageBrickTest`, `FullTextOnHoverTest`,
+  `tests_inspecteur_registre`, `tests_domain_page` ;
+- comptes et noms : `NoDecisionReadsADjangoFlagTest` (`draw_snapshot.py`), `tests_unbound_names`.
