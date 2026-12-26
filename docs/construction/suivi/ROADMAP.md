@@ -6722,8 +6722,26 @@ programmes 3D (Blender, Unreal…), et un outil comme MakeHuman — des corps r�
   ce qu'il exige, `input_attribute_verdict` tranche (`avatarizer/workers.py`). Aujourd'hui TalkingHead demande un
   visage aux 52 formes ARKit : un profil d'export « avatar parlant » les porterait. Un nouveau modèle déclare
   ses exigences, l'app n'a pas à le connaître.
-- **Premiers essais avant l'app** : un personnage MPFB, sans fenêtre et par script, qui PARLE dans l'Avatarizer ;
-  puis le même, de Blender à Unreal, squelette ANIMABLE à l'arrivée. Epic documente
+- ✅ **Essai MPFB, 2026-12-26 — concluant** (hors dépôt, Blender 5.3.1 séparé, réglages isolés par
+  `BLENDER_USER_RESOURCES`). MPFB 2.0.18, extension officielle, s'installe et tourne SANS FENÊTRE. Un personnage
+  complet (corps, peau, yeux, dents, cheveux, vêtements, squelette, visage) se fabrique par script en 14 s, sans
+  modèle ; une graine le tire au hasard (`RandomizationService`) ; trois en parallèle. Le GLB est reconnu par
+  `probe_object3d` (riggé, `arkit`, `oculus`) et PARLE par `TalkingHeadBackend` lui-même : environ 8 s de
+  rendu pour une phrase (640×480), regardé à l'image. Ce qu'il faut, chaque point manqué ayant donné un rendu faux :
+  · paquets `faceunits01`, `visemes02` et `makehuman_system_assets`, tous CC0 ;
+  · le squelette `talkinghead.mpfbskel` et ses poids `.mhw`, publiés par TalkingHead (dépôt MIT, `blender/MPFB/`),
+  puis l'axe de ses os réaligné (`fix_bone_axes`) : ceux de MPFB remontent les épaules et n'ont pas tous
+  les os `LeftEye`/`RightEye` ;
+  · matières « GameEngine », OPAQUES sauf cheveux, sourcils et cils (découpe) : MPFB met tout en transparent,
+  et le visage disparaît derrière les cheveux ;
+  · la clarté de la peau plafonnée à celle de l'avatar de référence ;
+  · les réglages du corps cuits dans la forme de base avant l'export, les formes du visage gardées.
+  ⏳ Restent : le regard un peu tombant, un peu de peau qui traverse le bas du jean, le tirage qui
+  rend aussi des ENFANTS (âge 0,19) — l'app part d'adultes, toujours vêtus, l'âge étant un réglage dit.
+  ⚠ `probe_object3d` ne lit pas les os : un GLB sans `LeftEye` est accepté puis échoue dans le moteur
+  (`talkinghead.mjs:1445`). ⏳ `decision:route-extension-blender` MPFB n'est ni une librairie Python ni un
+  modèle : aucune route de WAMA n'installe une extension de Blender, ni ses paquets d'éléments.
+- **Essai suivant** : le même personnage, de Blender à Unreal, squelette ANIMABLE à l'arrivée. Epic documente
   un serveur MCP officiel et expérimental à partir d'Unreal 5.8 ; des imports en série iraient mieux par un script fixe.
 - ⚠ Pour l'entraînement de modèles : des curseurs tirés au hasard ne sont pas une population réelle — les
   répartitions se choisissent, et chaque sortie garde « synthétique » avec ses réglages.
