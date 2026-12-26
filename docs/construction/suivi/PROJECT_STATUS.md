@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**87** décision(s) en attente.
+**86** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -27,7 +27,6 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:ocr-positionne` — Restent de B, chacun une question avant le code : l'OCR positionné (anonymizer, translator, page de partition —…
   - `decision:coupe-mode-conserver` — décision de Fabien sur le mode « Conserver » et la note. Revérification du 2026-12-02 (relecteur neuf, après la relance) — ramené : ① les…
 - **[Formalisme de card](../ui/CARD_DESIGN.md)**
-  - `decision:densite-gardee-dans-la-file` — Proposition de Fabien, à rediscuter (pas une décision) : la densité appliquée à la file PERSISTE tant que l'utilisateur ne l'a pas changée…
   - `decision:contenu-de-la-page-direct` — CE QUE PORTE DIRECT, À REPENSER — question de Fabien du 2026-12-13 : « La page Direct sert à une card seule (unique). La preview n'y…
   - `decision:vitesse-et-hauteur-du-son` — Constat à trancher (Fabien) : la « vitesse » change aussi la HAUTEUR, contrairement à sa docstring (« sans changer le pitch ») — c'est vrai…
 - **[Volets gauche et droit](../ui/WAMA_VOLETS.md)**
@@ -803,7 +802,7 @@ au développement (`WAMA_VERIFICATION §12.12`) ; lire le rapport de la premièr
 | `tests_volet.PageControlsTest` ×2 ; `tests_touch.TouchServedCopiesTest` | `Ctrl+` écrit dans `brick-segment-list.js` ; copies servies en retard sur leur source |
 | `tests_volet.PagesDeclarantesTest` ; `tests_ui_bricks_page.PageBrickTest` ; `tests_batch_modal_divergence.ThePanelSpeaksForTheLotTest` | volet droit rendu sans section ; `queue_front` compté ; texte cherché absent |
 | `tests_domain_page.TheNightlyGesturesSweepEveryDomainTest` | `ui_smoke.py:7446`, `ui_smoke_matching.py` |
-| `tests_tool_effects.ApprovalMarkTest` | `file_in_binder` est gardé : le retirer de la liste des écritures directes |
+| `tests_tool_effects.ApprovalMarkTest` | `file_in_binder` est gardé : le retirer de la liste des écritures directes — ✅ `dc995a8e9` |
 | `tests_task_skeleton_contract.TaskSkeletonOutcomeContractTest` | sortie composée à la main dans `avatarizer/workers.py`, `_restore_face` |
 | `tests_codegen_lot.CheminDeLotTest` ; `tests_downloads.TimedLyricsAreTakenAwayAsSubtitlesTest` ; `tests_manifest_losses.AnUninstalledModelLeavesTheAppsThatCitedItTest` | forme du retrait changée dans `make_batch_views` ; cause non lue ; `converter.json` absent du dossier de test |
 
@@ -868,3 +867,25 @@ code neuf) ; vague ILaaS llama relancée à 06:32 (journal au scratchpad de la s
 Ministral / gpt-oss / deepseek SUSPENDUS (plafond d'Albert, point (i)) ; gabarit du rapport de
 traduction non commité (fin des vagues) ; migration `model_manager 0039` non commitée (décision de
 Fabien) ; push.
+
+## §SUITE — 2026-12-26 (matin), « CLASSEURS : CONFIRMATION AVANT DE PARTAGER ; CARDS : UNE RÈGLE POUR TOUTES LES DENSITÉS » — ✅ commité (`936cad805`, `dc995a8e9`), non poussé — 🔚 relancer (web, workers, Discord, MCP), puis le reste de la refonte card/lot
+
+**Classeurs.** Classer dans un classeur partagé demande d'abord « Vous êtes sur le point de partager … avec … »,
+par tous les chemins ; rien n'est demandé quand rien de neuf n'est donné à voir (`WAMA_COLLABORATION`).
+**Densités** (`CARD_DESIGN §11.6ter`) : la card touchée se montre entière et replie la précédente, un bouton la
+garde dépliée ; Compact tient sur une ligne étroite ; « Adaptatif » choisit selon la place, puis l'imbrication ;
+la pile suit ; l'assistant règle la densité (`set_card_density`). Migration `accounts 0048`, choix seulement.
+
+Prouvé : `<page>.card_density` vert sur cinq pages (converter, reader, transcriber, composer, anonymizer), 5 gestes
+sur 14 avec la feuille d'avant ; pile 10/10, agencement des cards 19/19 ; cinq contre-épreuves rouges. Les autres
+pages n'ont pas de card au compte de test : non jouées. Le verdict « chercher un classeur » rougissait une fois sur
+trois par son témoin (un « a » dans l'étiquette tirée au hasard), corrigé.
+⚠ Pas relu à neuf : `936cad805`, `dc995a8e9`.
+
+Rouges relevés, pas à cette session : `tests_ui_bricks_page` (la visionneuse compte `queue_front`),
+`tests_mecanismes_scan` (`tests_translator.py` à deux propriétaires), `tests_touch` (copie servie en retard),
+`tests_process_pipeline` (fusion `transcriber_01`, manifeste de l'imager). Trois tests ne passent pas sous
+Windows (chemins C: et D:), à jouer sous WSL.
+
+⏳ Suite, dans l'ordre de Fabien : reste de la refonte card/lot (aperçu en onglets par process, bande des étapes,
+compatibilité avec l'Editor et le Movie Director), « Tout lancer » d'un classeur (étape 4), page du Data Analyzer.

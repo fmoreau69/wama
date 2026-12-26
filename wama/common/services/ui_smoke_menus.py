@@ -2655,7 +2655,8 @@ def check_binders():
     first, second = (job for job, _file in made)
     # Un nom PAR PASSAGE : un passage tué avant son nettoyage laisse ses classeurs, et le suivant classait
     # sa card dans l'ancien « Témoin A » — la page du neuf restait vide (vécu le 2026-12-24).
-    tag = uuid.uuid4().hex[:6]
+    # En chiffres : un « a » tiré dans l'étiquette faisait répondre « Témoin B » à la recherche de « A » (2026-12-26).
+    tag = str(uuid.uuid4().int)[:6]
     name_a, name_b = f'Témoin A {tag}', f'Témoin B {tag}'
     boxes = [binders.create(user, name) for name in (name_a, name_b)]
     before, verdicts = _session_keys(), []

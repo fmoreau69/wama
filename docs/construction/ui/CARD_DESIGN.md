@@ -1134,8 +1134,8 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
     source → mère du lot rangé, et un fil d'Ariane. **Pas de vue centrée** : *« La vue centrée n'est
     qu'une idée que j'avais proposée à un moment donné, pas une décision. […] c'était uniquement
     pour la pile en mosaïque, mais on laisse de côté. L'affichage actuel me va bien avec les
-    précisions complémentaires pour l'imbrication et le fil d'Ariane. »* ⏳ À construire par la
-    session des lots (la session des briques UI l'a laissée, 2026-12-23) ; gardes :
+    précisions complémentaires pour l'imbrication et le fil d'Ariane. »* ✅ Construit le 2026-12-24
+    (ci-dessous) ; gardes :
     `mosaic_lot_checks` sur tous les lots ouverts, et la mosaïque des familles imbriquées.
     ✅ **Construit le 2026-12-24** (`wama-queue-depth.js`, `wama-queue-depth.css`) : en mosaïque, la
     ligne de continuité porte l'étage (un trait, deux, trois) et un trait relie la card source à la
@@ -1781,7 +1781,8 @@ Trois pièges, tous rencontrés :
    rendent — la card d'entrée garde ses identifiants (contrat, `_new_item_card_v4.html:15-20`) ;
    (b) une densité par PLACE : une option d'emplacement (`BrickSlot.options` existe sur une surface,
    `PanelSlot` n'en a pas), ou un palier de conteneur qui passe la card en ligne compacte sous
-   ~430 px au lieu d'empiler ses sections ; (c) une partie Réglages dans la card d'entrée, contre la
+   ~430 px au lieu d'empiler ses sections (✅ 2026-12-26, pour les cards de file : « Adaptatif », §11.6ter —
+   la place est mesurée, aucune option d'emplacement) ; (c) une partie Réglages dans la card d'entrée, contre la
    règle du 2026-09-28 — à trancher. Ordre proposé : mesurer la file glissée dans le volet, à sa
    largeur ; maquette de la card composée en trois places (file, volet, Direct) sur le Translator et
    le transcriber ; puis le code, en commençant par la partie Réglages. **Décision de Fabien
