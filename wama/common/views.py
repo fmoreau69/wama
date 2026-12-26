@@ -2726,7 +2726,7 @@ def api_partage(request, surface: str, nature: str, pk: int):
         # RETIRER UN PARTAGE (2026-12-23, décision de Fabien : « l'accord aussi pour Retirer le
         # partage ») : une proposition sans réponse se retire aussitôt, un partage en vigueur reçoit
         # une demande d'accord — d'une personne, ou du niveau quand la portée se resserre.
-        from wama.common.services.share_removal import drops_level, request_unshare
+        from wama.common.services.share_removal import ASK_LEVEL_FIRST, drops_level, request_unshare
         if request.POST.get('revoke_person'):
             who = get_object_or_404(get_user_model(), pk=request.POST.get('revoke_person'))
             report = request_unshare(request.user, cible, modele_element, persons=[who])
@@ -2738,8 +2738,7 @@ def api_partage(request, surface: str, nature: str, pk: int):
         if narrowing and not everyone and visibility != 'private':
             # D'un niveau à un AUTRE (unité → autre unité, projet, public → unité) : la nouvelle
             # portée ne peut attendre l'accord de l'ancienne — la demande ne porte que le retrait.
-            raise RefusDePartage("le niveau qui l'a reçu consent d'abord à son retrait : « Retirer "
-                                 "le partage », puis partagez au nouveau niveau")
+            raise RefusDePartage(ASK_LEVEL_FIRST)
         if everyone or narrowing:
             report = request_unshare(request.user, cible, modele_element,
                                      persons=None if everyone else [], level=True)

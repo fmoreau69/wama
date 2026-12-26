@@ -92,7 +92,8 @@ class PseudonymizationTest(GateTestCase):
         """Measured on the installed detectors (2026-12-26) : read again with spaces, « Dupont_ville.wdat » is a
         PLACE, « Leroy_nuit_02.wdat » a person of one word — and « claude_code » too, which must go out."""
         said = {'Dupont ville.wdat': ('LOCATION', 0, 17), 'essai Leroy nuit.csv': ('PERSON', 6, 11),
-                'claude code': ('PERSON', 0, 6), 'claude code.py': ('PERSON', 0, 6)}
+                'Dubois 02.parquet': ('PERSON', 0, 6), 'S01 Martin.2024.csv': ('PERSON', 4, 10),
+                **{f'claude code{end}': ('PERSON', 0, 6) for end in ('', '.py', '.ts', '.run')}}
 
         def detect(segments, language='', **kwargs):
             return {'unavailable': [], 'frames': [
@@ -100,8 +101,25 @@ class PseudonymizationTest(GateTestCase):
                 for i, t in enumerate(segments) if t in said]}
         self.detect.side_effect = detect
         sent = self._gate().outgoing_texts(
-            ['Dupont_ville.wdat', 'essai_Leroy_nuit.csv', 'claude_code', 'claude_code.py'])
-        self.assertEqual(['[ADRESSE_1]', 'essai_[PERSONNE_1]_nuit.csv', 'claude_code', 'claude_code.py'], sent)
+            ['Dupont_ville.wdat', 'essai_Leroy_nuit.csv', 'Dubois_02.parquet', 'S01_Martin.2024.csv',
+             'claude_code', 'claude_code.py', 'claude_code.ts', 'claude_code.run'])
+        self.assertEqual(['[ADRESSE_1]', 'essai_[PERSONNE_1]_nuit.csv', '[PERSONNE_2]_02.parquet',
+                          'S01_[PERSONNE_3].2024.csv', 'claude_code', 'claude_code.py', 'claude_code.ts',
+                          'claude_code.run'], sent)
+
+    def test_a_known_name_is_replaced_inside_a_folder_name_and_a_lower_case_word_is_not(self):
+        gate = self._gate()
+        for value in ('Leroy', 'claude'):
+            gate._name(value, 'PERSON')
+        self.assertEqual('[PERSON_1]_nuit_02 claude_code [PERSON_2]',
+                         gate._propagate('Leroy_nuit_02 claude_code claude'))
+
+    def test_a_long_line_of_underscores_is_read_at_once(self):
+        from time import perf_counter
+        from wama.common.privacy.gate import _file_names
+        begun = perf_counter()
+        self.assertEqual([], _file_names('Nom_Prenom' + '_' * 20000))
+        self.assertLess(perf_counter() - begun, 1)
 
     def test_reading_again_never_replaces_less_than_the_first_reading(self):
         def detect(segments, language='', **kwargs):

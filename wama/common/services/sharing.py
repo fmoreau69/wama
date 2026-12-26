@@ -711,10 +711,13 @@ def _record_scope_share(user, obj, visibility, unite, projet, through=None) -> N
             same.update(through_binder=None)
         return
     now = timezone.now()
-    # Un classeur qui ÉLARGIT la portée tenue d'un autre : la ligne de celui-ci n'est pas retirée À LA MAIN
-    # (`binder_sharing._withheld`), elle ne garde pas son classeur.
+    if not shared and through is None and (line := current.order_by('-created_at').first()) is not None:
+        from .binder_sharing import withhold_scope
+        withhold_scope(obj, line)
+    # Une ligne retirée qui porte encore son classeur dit un retrait À LA MAIN (`binder_sharing._withheld`) :
+    # celle qu'un classeur remplace ou reprend ne le garde pas.
     current.update(state=ObjectGrant.STATE_REVOKED, answered_at=now,
-                   **({'through_binder': None} if shared and through is not None else {}))
+                   **({'through_binder': None} if through is not None else {}))
     if shared:
         ObjectGrant.objects.create(object_type=obj._meta.label, object_id=obj.pk,
                                    visibility=visibility, scope_org_unit_id=unite,
@@ -1072,33 +1075,33 @@ def expire_shares(now=None) -> dict:
     """Chaque nuit (`card_transfer.answer_deadlines`) : un partage à une personne arrivé à son
     ÉCHÉANCE (`ObjectGrant.expires_at`) se CLÔT — `in_force` ne le lisait déjà plus ; ses lignes
     passent « retirées » (la trace reste), son rangement chez la personne part, et les deux sont
-    prévenus — la personne seulement si aucun autre partage ne lui montre l'élément —, UNE fois par partage : un partage couvre plusieurs lignes (l'élément et son lot, ou le
-    lot et ses éléments — `_person_objects`), regroupées par entrée de file. Rend
-    `{'shares_expired': n lignes}`."""
+    prévenus — la personne seulement si plus rien ne lui montre l'élément (`still_sees`) —, UNE fois par
+    partage : un partage couvre plusieurs lignes (l'élément et son lot, ou le lot et ses éléments —
+    `_person_objects`), regroupées par entrée de file. Rend `{'shares_expired': n lignes}`."""
     from django.utils import timezone
     from wama.common.models import ObjectGrant, ReceivedEntry
-    from wama.common.services.access_requests import _label, entry_of, target
+    from wama.common.services.access_requests import _label, entry_of, still_sees, target
     from wama.common.utils.notifications import _job_url, notify_in_app
     now = now or timezone.now()
     done, shares = 0, {}
     ObjectGrant.objects.filter(state=ObjectGrant.STATE_OFFERED, expires_at__lte=now, beneficiary__isnull=False,
-                               level__in=ObjectGrant.VISIBLE_LEVELS).update(state=ObjectGrant.STATE_REVOKED,
-                                                                            answered_at=now)
-    for grant in (ObjectGrant.objects.filter(state=ObjectGrant.STATE_GRANTED, expires_at__lte=now,
-                                             beneficiary__isnull=False,
-                                             level__in=ObjectGrant.VISIBLE_LEVELS)
-                  .select_related('beneficiary', 'granted_by', 'through_binder')):
-        obj = target(grant)
+                               level__in=ObjectGrant.VISIBLE_LEVELS).update(
+        state=ObjectGrant.STATE_REVOKED, answered_at=now)
+    ended = list(ObjectGrant.objects.filter(state=ObjectGrant.STATE_GRANTED, expires_at__lte=now,
+                                            beneficiary__isnull=False, level__in=ObjectGrant.VISIBLE_LEVELS)
+                 .select_related('beneficiary', 'granted_by', 'through_binder'))
+    for grant in ended:
         # Le classeur quitte la ligne : une ligne retirée qui le porte encore dit un retrait À LA MAIN.
         ObjectGrant.objects.filter(pk=grant.pk).update(state=ObjectGrant.STATE_REVOKED,
                                                        answered_at=grant.expires_at, through_binder=None)
         done += 1
+    for grant in ended:                       # toutes closes d'abord : ce qui reste visible se lit après
+        obj = target(grant)
         if obj is None:
             continue
-        lost = not (ObjectGrant.objects.filter(state=ObjectGrant.STATE_GRANTED, beneficiary=grant.beneficiary,
-                                               object_type=grant.object_type, object_id=grant.object_id,
-                                               level__in=ObjectGrant.VISIBLE_LEVELS)
-                    .exclude(expires_at__lte=now).exists())
+        if grant.through_binder_id is None:   # un classeur : son partage a pris fin, son contenu l'apprend
+            follow_content(obj, grant.beneficiary)
+        lost = not still_sees(obj, grant.beneficiary)
         if lost:
             ReceivedEntry.objects.filter(recipient=grant.beneficiary, object_type=grant.object_type,
                                          object_id=grant.object_id).delete()
@@ -1168,7 +1171,9 @@ def _offer_to_person(user, target, recipient, mode, surface, family, through=Non
     waiting = lines.filter(state=ObjectGrant.STATE_OFFERED)
     if waiting.exists():
         if through is None:                    # proposé par un classeur, puis directement : il n'en dépend plus
-            waiting.update(through_binder=None, expires_at=until)
+            waiting.filter(through_binder__isnull=False).update(through_binder=None, expires_at=until)
+            if until is not None:
+                waiting.update(expires_at=until)
         else:
             waiting.filter(through_binder=through).update(expires_at=until)
         return report

@@ -4906,8 +4906,15 @@ ses attributs `participant_id`, `scenario` et `groupe`.
   rien n'est retenu pour un cloud souverain par défaut, tout nom de personne est pseudonymisé pour un cloud
   commercial, puis remis dans la réponse. La porte lit désormais un nom écrit à tirets bas
   (« Dupont_Marie_ville »), qui lui échappait ; un nom de famille SEUL aussi, dans un nom de fichier : les détecteurs
-  y lisent un lieu ou une personne d'un mot (« Dupont_ville.wdat » → `[ADRESSE_1]`, mesuré). Un code de participant (« P01 ») n'est pas un
-  nom de personne : il sort. ⚠ Le CLI Claude Code lit les résultats d'outils par le serveur MCP, hors de cette porte (`ROADMAP
+  y lisent un lieu ou une personne d'un mot (« Dupont_ville.wdat » → `[ADRESSE_1]`, mesuré). Un nom de fichier se reconnaît à son extension, déclarée par
+  WAMA ou de données courantes (`gate._file_names`) : `claude_code.py` ou `job_model.save` n'en sont pas ; un document
+  (`claude_code.md`) en est un, et un mot pris à tort pour un nom y est remplacé puis remis. Un nom reconnu l'est
+  aussi dans un nom de dossier (« Leroy_nuit_02 »). Un code de participant seul (« P01 ») n'est
+  pas un nom de personne : il sort. ⚠ *Mesuré le 2026-12-26 sur les détecteurs installés* : un nom de FICHIER entier
+  (« P01_ville.wdat », comme « claude_code.py ») est pris par GLiNER pour un identifiant d'utilisateur ; un cloud
+  commercial en reçoit donc un pseudonyme distinct par base, remis dans la réponse, et ne lit pas « ville ». À trancher
+  (Fabien) : le laisser ainsi, ou laisser sortir un nom de fichier où aucune personne, aucun lieu ni longue suite de
+  chiffres n'est lu. ⚠ Le CLI Claude Code lit les résultats d'outils par le serveur MCP, hors de cette porte (`ROADMAP
   §16.4bis`, connu). Cent bases au plus par appel. Base réelle de 2019 : 0,13 s, aucune valeur sortie.
 
 ### 13.16 RGPD et SI de laboratoire — non bloquant, mais UNE chose est gratuite maintenant

@@ -165,6 +165,13 @@ def category_of_path(path):
     return _CAT_OF.get(ext, 'document')
 
 
+def is_known_file(path) -> bool:
+    """L'extension de `path` est-elle d'une nature déclarée — par le substrat ou par un monde ?
+    (`category_of_path`, elle, rend 'document' pour tout ce qu'elle ne connaît pas.)"""
+    import os
+    return os.path.splitext(str(path or ''))[1].lstrip('.').lower() in _CAT_OF
+
+
 #: Jetons de RÔLE admis dans les déclarations d'E/S à côté des natures (arbitrage `text`
 #: tranché le 2026-08-30, ROUTE §S2bis.6bis) : la SAISIE s'appelle `prompt` — ce n'est pas
 #: une nature de fichier, mais `input_types` la déclare (imager/composer/synthesizer/

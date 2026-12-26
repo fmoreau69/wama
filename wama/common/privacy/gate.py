@@ -57,11 +57,16 @@ _HELD_TAIL = re.compile(r'\[?[\w]{0,40}$')
 #: n'y reconnaît pas une personne. Ces textes se relisent avec des espaces (mêmes positions), et seul un nom
 #: de PERSONNE en est retenu — un nom d'outil ou de champ (`list_user_files`) ne se remplace pas (2026-12-26).
 _JOINED_NAME = re.compile(r'[^\W\d_]{2,}_[^\W\d_]{2,}')
-#: Un nom de FICHIER à tirets bas (« Dupont_ville.wdat »), un module de code excepté. Un nom de famille seul y
-#: est relu comme une personne d'un seul mot, ou comme un LIEU (mesuré le 2026-12-26 sur les détecteurs
-#: installés) : dans un nom de fichier, les deux comptent. Ailleurs, un mot seul n'est pas retenu — le
-#: « claude » de `claude_code` en serait une personne.
-_FILE_NAME = re.compile(r'[\w-]*_[\w-]*\.(?!(?:py|js|ts|css|html|sh|ps1)\b)[A-Za-z]\w{1,5}\b')
+#: Un nom de FICHIER à tirets bas (« Dupont_ville.wdat ») : l'extension dit s'il en est un (`_file_names`). Un
+#: nom de famille seul y est relu comme une personne d'un seul mot, ou comme un LIEU (mesuré le 2026-12-26 sur
+#: les détecteurs installés) : dans un nom de fichier, les deux comptent. Ailleurs, un mot seul n'est pas
+#: retenu — le « claude » de `claude_code` en serait une personne. Lu d'un seul départ par mot : sans le
+#: regard arrière, une ligne de tirets bas coûtait le carré de sa longueur.
+_DOTTED = re.compile(r'(?<![\w-])[\w-]+(?:\.\w+)+')
+#: Des fichiers de données qu'aucune app n'accueille, donc absents des natures déclarées (`app_registry`).
+_DATA_SUFFIXES = ('parquet', 'geojson', 'sqlite', 'sqlite3', 'db', 'xml', 'yaml', 'yml', 'tsv', 'xls', 'xlsx', 'ods')
+#: Déclarée vidéo (MPEG-TS), mais surtout du code.
+_CODE_SUFFIXES = ('ts',)
 #: Les paragraphes d'un texte, séparateurs gardés (indices impairs du découpage).
 _PARAGRAPHS = re.compile(r'(\n\s*\n)')
 
@@ -144,14 +149,26 @@ def _key(language: str, text: str) -> str:
     return language + ':' + hashlib.sha256(text.encode('utf-8', 'surrogatepass')).hexdigest()
 
 
-def _is_joined_name(text: str, span, label: str) -> bool:
-    """Un passage relu avec des espaces (`_JOINED_NAME`) nomme-t-il quelqu'un : une personne de deux mots
-    collés, ou, dans un nom de fichier (`_FILE_NAME`), une personne ou un lieu."""
+def _file_names(text: str) -> list:
+    """`[(début, fin)]` des noms de fichier à tirets bas de `text`. Un attribut (`job_model.save`) ou un module de
+    code n'en est pas un : son suffixe n'est d'aucune nature de fichier."""
+    from wama.common.app_registry import is_known_file
+    found = []
+    for match in _DOTTED.finditer(text) if '_' in text else ():
+        name = match.group(0)
+        suffix = name.rsplit('.', 1)[1].lower()
+        if '_' in name and suffix not in _CODE_SUFFIXES and (suffix in _DATA_SUFFIXES or is_known_file(name)):
+            found.append(match.span())
+    return found
+
+
+def _is_joined_name(text: str, span, label: str, files: list) -> bool:
+    """Un passage relu avec des espaces nomme-t-il quelqu'un : une personne de deux mots collés
+    (`_JOINED_NAME`), ou, dans un nom de fichier (`files`), une personne ou un lieu."""
     start, end = span
     if label == 'PERSON' and '_' in text[start:end]:
         return True
-    return label in ('PERSON', 'LOCATION') and any(
-        m.start() < end and start < m.end() for m in _FILE_NAME.finditer(text))
+    return label in ('PERSON', 'LOCATION') and any(a < end and start < b for a, b in files)
 
 
 def _united(spans: list, found: tuple) -> list:
@@ -171,7 +188,8 @@ def _spans_of(texts: list, language: str, target: str) -> list:
     if missing:
         from wama.common.privacy import service_client
         try:
-            named = [t for t in missing if _JOINED_NAME.search(t)]
+            files = {t: _file_names(t) for t in missing}
+            named = [t for t in missing if files[t] or _JOINED_NAME.search(t)]
             # Les textes, puis ceux dont un mot est écrit à tirets bas, relus avec des espaces — en un appel.
             doc = service_client.detect_segments(missing + [t.replace('_', ' ') for t in named], language)
         except service_client.PrivacyUnavailable as e:
@@ -186,7 +204,7 @@ def _spans_of(texts: list, language: str, target: str) -> list:
                  for index, text in enumerate(missing)}
         for index, text in enumerate(named, start=len(missing)):
             for d in frames.get(index, []):
-                if 'span' in d and _is_joined_name(text, d['span'], d['label']):
+                if 'span' in d and _is_joined_name(text, d['span'], d['label'], files[text]):
                     spans[text] = _united(spans[text], (*d['span'], d['label']))
         with _cache_lock:
             for text in missing:
@@ -291,12 +309,15 @@ class Gate:
 
     def _propagate(self, text: str) -> str:
         """Les AUTRES occurrences d'une valeur détectée ailleurs : un détecteur qui voit un nom
-        une fois sur deux ne laisse pas passer la seconde (la contre-épreuve d'`occult_file`)."""
+        une fois sur deux ne laisse pas passer la seconde (la contre-épreuve d'`occult_file`). Un nom à
+        majuscule se lit aussi collé par un tiret bas (le dossier « Leroy_nuit_02 ») ; en minuscules, non : le
+        « claude » de `claude_code`."""
         for value in sorted((v for v in self._forward if len(v) >= MIN_PROPAGATED),
                             key=len, reverse=True):
             if value in text:
                 placeholder = f'[{self._forward[value]}]'
-                text = re.sub(rf'(?<![\w\[]){re.escape(value)}(?![\w\]])',
+                word = r'[^\W_]' if value[0].isupper() else r'\w'
+                text = re.sub(rf'(?<!\[)(?<!{word}){re.escape(value)}(?!\])(?!{word})',
                               lambda _m: placeholder, text)
         return text
 

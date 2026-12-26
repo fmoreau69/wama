@@ -697,7 +697,7 @@ def answer_cession(user, grant, accept: bool) -> dict:
                 mine |= Q(object_type=o._meta.label, object_id=o.pk)
             ObjectGrant.in_force().filter(mine, beneficiary=user,
                                           level__in=ObjectGrant.VISIBLE_LEVELS).update(
-                state=ObjectGrant.STATE_REVOKED, answered_at=timezone.now())
+                state=ObjectGrant.STATE_REVOKED, answered_at=timezone.now(), through_binder=None)
             ReceivedEntry.objects.filter(mine, recipient=user).delete()
             keepers = _persons_in_force(objects, exclude=user)
         else:

@@ -14,8 +14,9 @@ que le registre `binders` déclare (`Registry.gestures`, crochets de contenu ci-
 - un élément n'a qu'UNE portée (la règle de WAMA) : déjà partagé à un autre niveau, il garde le sien — sauf
   quand il le tient d'un autre classeur et que celui-ci l'ÉLARGIT (`scope_covers`) : personne n'y perd rien ;
 - ce qu'on a retiré À LA MAIN (d'une personne, ou de la portée) ne revient pas quand le partage du classeur
-  change de date ou de mode : sa ligne retirée porte encore le classeur (`_withheld`). Classer à nouveau, ou un
-  partage neuf du classeur, le redonne ;
+  change de date ou de mode : sa ligne retirée porte encore le classeur (`_withheld`), et elle seule — tout
+  retrait fait par le classeur ou par une échéance l'en détache. Classer à nouveau, ou un partage neuf du
+  classeur, le redonne ;
 - le classement SUIT : un élément classé dans un classeur partagé l'est aussitôt (`filed`), dit avant
   (`audiences`). Retiré du classeur (`left`), son partage part avec lui — sauf chez qui s'en est SERVI, ou
   au nom d'un niveau pour lequel le propriétaire ne parle pas : ce partage-là devient un partage direct, qui
@@ -37,7 +38,27 @@ from .owned_gestures import OwnedGestures
 PRIVATE = ScopedVisibility.VIS_PRIVATE
 
 GESTURES = OwnedGestures(binders.readable_by, "Classeur introuvable.", binders.BinderRefused)
-_row, share, promote = GESTURES.row, GESTURES.share, GESTURES.promote
+_row, promote = GESTURES.row, GESTURES.promote
+
+
+def share(user, pk, scope: str) -> dict:
+    """La portée du classeur, par le geste des familles à auteur — mais il porte des CARDS : la RESSERRER leur
+    reprend un partage, et le niveau qui l'a reçu y consent d'abord, comme par la fenêtre commune
+    (`views.api_partage`). Revenir au privé le lui demande (`message` dit ce qui s'est fait), passer à un autre
+    niveau se refuse."""
+    from .share_removal import ASK_LEVEL_FIRST, drops_level, request_unshare
+    from .sharing import RefusDePartage, scope_parts
+    row = _row(user, pk)
+    visibility, target = scope_parts(scope)
+    if row.user_id != getattr(user, 'pk', None) or not drops_level(
+            row, visibility, target if visibility == 'unit' else None, target if visibility == 'project' else None):
+        return GESTURES.share(user, pk, scope, row=row)
+    if visibility != PRIVATE:
+        raise binders.BinderRefused(ASK_LEVEL_FIRST, status=403)
+    try:
+        return request_unshare(user, row, Binder, persons=[], level=True)
+    except RefusDePartage as exc:
+        raise binders.BinderRefused(str(exc), status=403) from exc
 
 
 def delete(user, pk) -> dict:
@@ -165,6 +186,21 @@ def _forget_withheld(binder, person=None) -> None:
                                state=ObjectGrant.STATE_REVOKED).update(through_binder=None)
 
 
+def withhold_scope(obj, line) -> None:
+    """La portée de `obj` (sa ligne : `line`) est retirée À LA MAIN (`sharing._record_scope_share`) : une seule
+    ligne la portait, donc un seul classeur le saurait. Chaque AUTRE classeur dont la portée le couvrait en
+    garde aussi la trace ; sinon son prochain changement le repartagerait."""
+    others = Binder.objects.filter(user_id=owner_id_of(obj)).exclude(visibility=PRIVATE)
+    if line.through_binder_id:
+        others = others.exclude(pk=line.through_binder_id)
+    ObjectGrant.objects.bulk_create([
+        ObjectGrant(object_type=line.object_type, object_id=line.object_id, visibility=line.visibility,
+                    scope_org_unit_id=line.scope_org_unit_id, scope_project_id=line.scope_project_id,
+                    level=line.level, state=ObjectGrant.STATE_REVOKED, granted_by_id=line.granted_by_id,
+                    answered_at=timezone.now(), through_binder=other)
+        for other in others if _own_scope(other) and _key(obj) in _content(other)[0]])
+
+
 def _scope_line(obj):
     """La ligne datée de la portée COURANTE d'un élément, None s'il est privé."""
     if getattr(obj, 'visibility', PRIVATE) == PRIVATE:
@@ -240,7 +276,8 @@ def _give_person(binder, objects, line, withheld=frozenset()) -> int:
                 ObjectGrant.objects.filter(pk=kept.pk).update(expires_at=line.expires_at)
             continue
         if kept is not None:
-            ObjectGrant.objects.filter(pk=kept.pk).update(state=ObjectGrant.STATE_REVOKED, answered_at=now)
+            ObjectGrant.objects.filter(pk=kept.pk).update(state=ObjectGrant.STATE_REVOKED, answered_at=now,
+                                                          through_binder=None)
         born.append(ObjectGrant(object_type=obj._meta.label, object_id=obj.pk, surface=_surface(obj),
                                 beneficiary=person, level=level, state=ObjectGrant.STATE_GRANTED,
                                 granted_by=binder.user, answered_at=now, expires_at=line.expires_at,
@@ -321,7 +358,9 @@ def _take(binder, *, keep=(), only=None, persons=None, scope=True, agreed=False)
     def concerned(line) -> bool:
         key = (line.object_type, line.object_id)
         return line.object_type not in keep and key not in keep and (only is None or key in only)
-    withdraw_offers(offers.filter(pk__in=[g.pk for g in offers if concerned(g)]))
+    unanswered = [g.pk for g in offers if concerned(g)]
+    withdraw_offers(offers.filter(pk__in=unanswered))
+    ObjectGrant.objects.filter(pk__in=unanswered).update(through_binder=None)
     left: dict = {}
     wanted = list(named.filter(pk__in=ObjectGrant.in_force().values('pk')).select_related('beneficiary'))
     if scope:
@@ -335,7 +374,8 @@ def _take(binder, *, keep=(), only=None, persons=None, scope=True, agreed=False)
         if obj is not None:
             left.setdefault(line.beneficiary, []).append((line, obj))
     remaining = set()
-    for person, pairs in left.items():
+    # La portée d'abord : ce qu'une personne voit encore se juge une fois tout repris.
+    for person, pairs in sorted(left.items(), key=lambda pair: pair[0] is not None):
         remaining |= (_take_scope(binder, pairs, agreed) if person is None
                       else _take_person(binder, person, pairs, agreed))
     return remaining
@@ -349,7 +389,7 @@ def _take_person(binder, person, pairs, agreed) -> set:
     """Ce que `binder` donnait à `person`, repris ou laissé en direct ; ce qu'elle ne voit plus lui est DIT, en
     une annonce, comme tout retrait — pas quand le retrait du classeur lui-même l'a déjà fait (`agreed`)."""
     from wama.common.models import ReceivedEntry
-    from .access_requests import entry_of
+    from .access_requests import entry_of, still_sees
     from .share_removal import used_by
     rank = {level: i for i, level in enumerate(ObjectGrant.VISIBLE_LEVELS)}
     entries: dict = {}
@@ -358,6 +398,7 @@ def _take_person(binder, person, pairs, agreed) -> set:
     kept, lost = False, []
     for group in entries.values():
         used = not agreed and used_by([obj for _line, obj in group], person)
+        gone = []
         for line, obj in group:
             others = _lines(obj).filter(beneficiary=person, level__in=ObjectGrant.VISIBLE_LEVELS).exclude(pk=line.pk)
             covered = any(rank[g.level] >= rank[line.level] for g in others)
@@ -366,12 +407,15 @@ def _take_person(binder, person, pairs, agreed) -> set:
                 kept = kept or owner_id_of(obj) == binder.user_id
                 continue
             ObjectGrant.objects.filter(pk=line.pk).update(state=ObjectGrant.STATE_REVOKED,
-                                                          answered_at=timezone.now())
-            if not others.exists():
+                                                          answered_at=timezone.now(), through_binder=None)
+            if not still_sees(obj, person):
                 ReceivedEntry.objects.filter(recipient=person, object_type=line.object_type,
                                              object_id=line.object_id).delete()
-                if entry_of(obj) not in lost:
-                    lost.append(entry_of(obj))
+                gone.append(obj)
+        # Une card se nomme elle-même ; le lot, quand il part avec plusieurs des siennes.
+        cards = [o for o in gone if o != entry_of(o)]
+        whole = [o for o in gone if o not in cards]
+        lost += whole if len(cards) != 1 and whole else cards
     if lost and not agreed:
         _tell_lost(binder, person, lost)
     return {person.get_username()} if kept else set()
@@ -449,13 +493,19 @@ def follow(binder, person=None) -> dict:
 
 def _leave_holders(binder, objects, person=None) -> None:
     """Le partage retiré À UN SOUS-CLASSEUR qui le tenait de ceux qui le contiennent : ce qu'il contient le
-    perd avec lui, le reste de ces classeurs le garde."""
+    perd avec lui, le reste de ces classeurs le garde. Retiré À LA MAIN, contenu compris : ses lignes gardent le
+    classeur qui les donnait (`_withheld`)."""
     still = binder.visibility != PRIVATE if person is None else _lines(binder).filter(beneficiary=person).exists()
     if still:
         return
     for holder in _holders(binder)[1:]:
+        held = [g.pk for g in ObjectGrant.objects.filter(
+            through_binder=holder, beneficiary=person,
+            state__in=(ObjectGrant.STATE_GRANTED, ObjectGrant.STATE_OFFERED))
+            if (g.object_type, g.object_id) in objects]
         _take(holder, only=set(objects), persons=[person] if person is not None else [],
               scope=person is None, agreed=True)
+        ObjectGrant.objects.filter(pk__in=held, state=ObjectGrant.STATE_REVOKED).update(through_binder=holder)
 
 
 def _note(report) -> str:
@@ -487,16 +537,19 @@ def gate(user, binder, coords=(), rows=(), consent=False) -> None:
 def filed(binder, coords=(), rows=()) -> None:
     """Des éléments (`coords`) ou des classeurs (`rows`) viennent d'ENTRER dans `binder` : ils reçoivent ses
     partages, et ceux des classeurs qui le contiennent. Classer est un geste : ce qu'on avait retiré à la main
-    d'un partage y revient si on le classe à nouveau, lui seul."""
+    d'un partage y revient si on le classe à nouveau, lui seul — pas ce que contient un classeur déplacé."""
     objects = _owned(binder.user_id, coords)[0]
+    objects.update({_key(row): row for row in rows})
+    named = set(objects)
     for row in rows:
-        objects[_key(row)] = row
         objects.update(_content(row)[0])
     for source in sharing_binders(binder):
+        held = ObjectGrant.objects.filter(through_binder=source, state=ObjectGrant.STATE_REVOKED)
+        held.filter(pk__in=[g.pk for g in held if (g.object_type, g.object_id) in named]).update(through_binder=None)
         for line in _widest(source):
-            _give_person(source, objects.values(), line)
+            _give_person(source, objects.values(), line, _withheld(source, line.beneficiary))
         if scope := _own_scope(source):
-            _give_scope(source, objects.values(), scope)
+            _give_scope(source, objects.values(), scope, _withheld(source))
 
 
 def left(sources) -> list:

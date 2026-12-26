@@ -515,6 +515,7 @@ class BinderSharingTest(TestCase):
         from datetime import timedelta
         from django.utils import timezone
         from wama.common.services.share_removal import _withdraw_scope, request_unshare
+        from wama.common.services.sharing import expire_shares
         kept, gone, inside = self._card(), self._card(), self._card()
         box = self._box(kept, gone)
         low = self._box(inside, name='low', parent=box.pk)
@@ -533,12 +534,84 @@ class BinderSharingTest(TestCase):
         self._unshare(box, self.other)
         self._share(box)
         self.assertEqual([True] * 4, self._sees(self.other, kept, gone, low, inside))
+        request_unshare(self.me, gone, self.model, persons=[self.other])       # and so is a deadline
+        self._share(box, until=timezone.now() + timedelta(days=2))
+        expire_shares(timezone.now() + timedelta(days=3))
+        self._share(box)
+        self.assertEqual([True] * 4, self._sees(self.other, kept, gone, low, inside))
         # The same rule for the scope : a new end is a new share.
         self._share_project(box)
         gone.refresh_from_db()
         _withdraw_scope([gone], self.me)
         self._share_project(box)
         self.assertEqual(['project', 'private'], self._scope(kept, gone))
+
+    def test_a_scope_withdrawn_by_hand_is_known_by_every_binder_that_gave_it(self):
+        """One line carries the scope of an element, whatever the number of binders : each of them remembers."""
+        from wama.common.services.share_removal import _withdraw_scope
+        from wama.common.services.sharing import partager
+        kept, gone = self._card(), self._card()
+        boxes = [self._box(kept, gone, name=name) for name in ('first', 'second')]
+        for box in boxes:
+            self._share_project(box)
+        gone.refresh_from_db()
+        _withdraw_scope([gone], self.me)
+        for box in boxes:
+            self._share_project(box)
+            self.assertEqual(['project', 'private'], self._scope(kept, gone))
+        partager(self.me, boxes[1], 'public')
+        self.assertEqual(['public', 'private'], self._scope(kept, gone))
+        binders.unfile(self.me, boxes[1].pk, [(self.surface, 'element', gone.pk)])
+        binders.file(self.me, boxes[1].pk, [(self.surface, 'element', gone.pk)])
+        self.assertEqual(['public', 'public'], self._scope(kept, gone))
+
+    def test_moving_a_sub_binder_does_not_give_back_what_was_withdrawn_from_it(self):
+        from wama.common.services.share_removal import request_unshare
+        kept, gone = self._card(), self._card()
+        top = self._box(name='top')
+        low = self._box(kept, gone, name='low', parent=top.pk)
+        self._share(top)
+        request_unshare(self.me, gone, self.model, persons=[self.other])
+        binders.move(self.me, low.pk, top.pk)
+        self.assertEqual([True, True, False], self._sees(self.other, low, kept, gone))
+        # What the binder itself replaced (another mode) is not a withdrawal by hand : it comes back with a binder.
+        self._share(top, level='collaborate')
+        binders.unfile(self.me, low.pk, [(self.surface, 'element', kept.pk)])
+        binders.move(self.me, self._box(kept, name='moved').pk, top.pk)
+        self.assertEqual([True, False], self._sees(self.other, kept, gone))
+
+    def test_a_loss_is_said_by_what_is_lost_and_only_when_nothing_else_shows_it(self):
+        """A project that still shows the card : nothing is announced, by the filing or by a deadline. One card out
+        of a batch is named itself, not its batch."""
+        from datetime import timedelta
+        from django.utils import timezone
+        from wama.common.models import Notification
+        from wama.common.services.sharing import _poser, expire_shares, share_with_person
+        said = Notification.objects.filter(recipient=self.other)
+        covered = self._card()
+        _poser(covered, 'project', None, self.project.pk, self.me)
+        box = self._box(covered)
+        self._share(box)
+        binders.unfile(self.me, box.pk, [(self.surface, 'element', covered.pk)])
+        share_with_person(self.me, covered, self.model, self.other, surface=self.surface,
+                          until=timezone.now() + timedelta(days=2))
+        expire_shares(timezone.now() + timedelta(days=3))
+        self.assertEqual([True], self._sees(self.other, covered))
+        self.assertFalse(said.filter(kind__in=('access_revoked', 'share_expired')).exists())
+        surface, field = next((s, f.name) for s in queue_surfaces()
+                              for f in PreviewRegistry.get_model(s)._meta.concrete_fields
+                              if f.is_relation and f.related_model is batch_model_for_app(s))
+        batch = batch_model_for_app(surface).objects.create(user=self.me)
+        cards = [self._card(surface=surface, **{field: batch}) for _ in range(3)]
+        coords = [(surface, 'element', c.pk) for c in cards]
+        lot = self._box(name='of a batch')
+        self._share(lot)
+        binders.file(self.me, lot.pk, coords)
+        for gone in (coords[:1], coords[1:]):
+            binders.unfile(self.me, lot.pk, gone)
+        self.assertEqual([(cards[0]._meta.model_name, str(cards[0].pk)), (batch._meta.model_name, str(batch.pk))],
+                         [(n.object_type.split('.')[-1].lower(), n.object_id)
+                          for n in said.filter(kind='access_revoked').order_by('pk')])
 
     def test_an_element_that_leaves_is_said_to_who_loses_it_only(self):
         from wama.common.models import Notification
@@ -664,7 +737,12 @@ class BinderSharingTest(TestCase):
         self.assertEqual([False] * 3, self._sees(self.other, box, *cards))
         said = Notification.objects.filter(recipient=self.other, kind='share_expired')
         self.assertEqual(1, said.count())
-        # Shared again : its whole content comes back. A right that remains is not announced as lost.
+        # Shared again : its whole content comes back, also when the mode had changed in between. A right that
+        # remains is not announced as lost.
+        self._share(box)
+        self._share(box, level='collaborate', until=timezone.now() + timedelta(days=2))
+        expire_shares(timezone.now() + timedelta(days=3))
+        self.assertEqual([False] * 3, self._sees(self.other, box, *cards))
         self._share(box, until=timezone.now() + timedelta(days=2))
         self.assertEqual([True] * 3, self._sees(self.other, box, *cards))
         self._share(self._box(cards[0], name='lasting'))
@@ -685,7 +763,7 @@ class BinderSharingTest(TestCase):
         from django.utils import timezone
         from wama.common.models import ObjectGrant
         from wama.common.services.access_requests import answer_offer
-        from wama.common.services.sharing import instance_registries, share_with_person
+        from wama.common.services.sharing import expire_shares, instance_registries, share_with_person
         from wama.common.tests.tests_registry_provenance import _authored_row
         for key, registry in instance_registries().items():
             if not registry.share_needs_acceptance:
@@ -709,6 +787,15 @@ class BinderSharingTest(TestCase):
                 self._share(second)
                 self.assertEqual({None, second.pk}, set(
                     ObjectGrant.in_force().filter(pk__in=lines).values_list('through_binder_id', flat=True)))
+                # An offer that ran out unanswered is offered again by the next share.
+                late = _authored_row(model, registry, self.me)
+                third = self._box(name=f'third {key}')
+                binders.file(self.me, third.pk, [(key, 'element', late.pk)])
+                self._share(third, until=until)
+                expire_shares(until + timedelta(days=1))
+                self._share(third)
+                self.assertEqual(1, ObjectGrant.objects.filter(object_type=late._meta.label, object_id=late.pk,
+                                                               state='offered').count())
 
     def test_the_window_says_what_the_content_shows_and_where_a_right_comes_from(self):
         from unittest import mock

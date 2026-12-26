@@ -48,6 +48,12 @@ def entry_of(obj):
     return lot or obj
 
 
+def still_sees(obj, person) -> bool:
+    """`person` voit-elle `obj` par ce qu'il lui RESTE : un autre partage à son nom, ou une portée qui la couvre
+    (un projet, une unité, le public) ? Lu après un retrait, pour ne pas annoncer un accès perdu qui demeure."""
+    return type(obj)._default_manager.visible_to(person).filter(pk=obj.pk).exists()
+
+
 def _granted(user, objects, level):
     from django.db.models import Q
     if not getattr(user, 'pk', None):
@@ -415,12 +421,11 @@ def revoke(owner, grant: ObjectGrant, *, notify: bool = True, consented: bool = 
         from wama.common.services.sharing import follow_content
         follow_content(obj, grant.beneficiary)    # un classeur : ce qu'il donnait à cette personne suit
     if notify:
-        still_sees = type(obj)._default_manager.visible_to(grant.beneficiary).filter(
-            pk=obj.pk).exists()
         notify_in_app([grant.beneficiary], 'access_revoked',
                       f"{owner.username} a retiré votre droit de {grant.get_level_display().lower()}",
                       body=(f"« {_label(obj)} » ({obj._meta.app_label}) : "
-                            + ("vous la voyez encore, sans pouvoir la modifier. " if still_sees
+                            + ("vous la voyez encore, sans pouvoir la modifier. "
+                               if still_sees(obj, grant.beneficiary)
                                else "elle n'est plus partagée avec vous. ")
                             + "Un traitement déjà lancé va à son terme."),
                       url=_job_url(obj))

@@ -35704,7 +35704,12 @@ jouée sur la base).
 (`temoin_lot_nocturne_1` et `_2`, compte de test) dont les fichiers n'existent plus. Il restera rouge tant qu'elles
 sont dans la file de ce compte.
 
-**À relancer** : web, workers, Discord, MCP. **Pas relu à neuf** : ce livrable, `13f77ed54` et `53afd3495`.
+**À relancer** : web, workers, Discord, MCP.
+
+**Relu à neuf deux fois** : `ef91f9a4e` corrige le livrable, puis un second relecteur a trouvé dans cette correction un
+défaut bloquant et une règle posée contre une décision de Fabien (l'accord du niveau étendu à toutes les familles à
+auteur) ; le commit qui suit les corrige. Détail au domicile. La correction de cette seconde relecture n'a pas été
+relue à neuf.
 
 **Reste, dans l'ordre de Fabien** : 🔚 (1) la refonte de la card et du lot universels, puis l'étape 4 des classeurs
 (« Tout lancer ») ; (2) la page du Data Analyzer, en page de file, sans aperçu.
