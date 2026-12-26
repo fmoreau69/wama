@@ -2220,7 +2220,7 @@ class PageControlsTest(TestCase):
         from wama.common.utils.overlay_layers import user_family_layers
         self.assertEqual(['face', 'license_plate', 'two_wheel', None],
                          [object_family(c) for c in ('human face', 'License_Plate', 'Motorcycle', 'tv')])
-        self.assertEqual(['four_wheel', 'two_wheel', 'person', 'animal', 'face', 'license_plate'],
+        self.assertEqual(['four_wheel', 'two_wheel', 'person', 'animal', 'face', 'license_plate', 'road_marking'],
                          [f['key'] for f in served['families']])
         self.assertEqual(('license_plate', 'four_wheel', {}),
                          (served['class_family']['plate'], served['class_family']['truck'], served['family_set']))

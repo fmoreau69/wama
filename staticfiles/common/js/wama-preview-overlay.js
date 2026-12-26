@@ -381,6 +381,11 @@
       var frames = doc ? Object.keys(doc._byFrame).slice(0, 50).map(function (i) { return doc._byFrame[i]; }) : [];
       return api.available(keys, frames);
     }
+    // Les familles d'objets se cherchent dans TOUT le document (2026-12-26) : une plaque qui n'entre
+    // qu'au milieu de la vidéo a sa colonne dans le panneau « Affichage ».
+    function present() {
+      return api.familiesIn(doc ? Object.keys(doc._byFrame).map(function (i) { return doc._byFrame[i]; }) : []);
+    }
     if (api) {
       bar = api.bar(holder, []);
       var off = api.subscribe(function () {
@@ -390,7 +395,7 @@
     }
     function loaded(given) {
       doc = given;
-      if (bar) bar.setKeys(offered());
+      if (bar) { bar.setKeys(offered()); bar.setFamilies(present()); }
       render();
     }
     if (overlay.doc) loaded(indexed(overlay.doc));

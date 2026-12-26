@@ -25,6 +25,7 @@ document.addEventListener('DOMContentLoaded', function () {
     let overlayVisibleClasses = new Set(ROAD_USER_CLASSES);
     let overlayMinConf = 0;          // filtre de confiance à l'AFFICHAGE (sans ré-analyse)
     let overlayMinConfChosen = false; // posé dans ce navigateur : sinon le seuil du profil (2026-12-26)
+    let sessionFamilies = [];         // les familles d'objets de la session (`renderClassChart`)
     let overlayPanel = null;          // le panneau « Affichage » commun (`WamaOverlayLayers.panel`)
     let cameras = {};          // { position: { id, videoUrl, duration, fps, width, height, ... } }
     let isPlaying = false;
@@ -2487,6 +2488,7 @@ document.addEventListener('DOMContentLoaded', function () {
             };
         });
 
+        refreshOverlayFamilies();
         // Build proximity timeline from all cameras
         buildProximityTimeline();
 
@@ -2743,12 +2745,22 @@ document.addEventListener('DOMContentLoaded', function () {
     // `cam_analyzer/surfaces.py`), au choix du compte, communes à toute surcouche de WAMA
     // (`WamaOverlayLayers`). Sans le module commun, tout se montre, comme avant. `what` : la
     // détection (ou sa classe) — sa FAMILLE d'objets peut s'écarter du choix de la couche
-    // (2026-12-26, panneau « Affichage »).
+    // (2026-12-26, panneau « Affichage »). Un marquage SAM3 porte l'étiquette de SA consigne (libre au
+    // profil) : c'est son type qui dit sa famille, pas ce nom.
+    const MARKING_FAMILY = 'road_marking';   // `model_coverage.OBJECT_FAMILIES`
     function layerOn(key, what) {
         const L = window.WamaOverlayLayers;
         if (!L) return true;
+        if (what && what.type === 'sam3_marking') return L.on(key, MARKING_FAMILY);
         const cls = what && typeof what === 'object' ? (what.stable_class || what.class_name) : what;
         return L.on(key, cls && L.familyOf ? L.familyOf(cls) : null);
+    }
+
+    // L'étiquette d'un marquage SAM3 : son nom et sa confiance, deux couches de sa famille.
+    function markingLabel(det) {
+        return [layerOn('labels', det) ? (det.label || 'marquage') : '',
+                layerOn('confidence', det) ? `${Math.round((det.confidence || 0) * 100)}%` : '']
+            .filter(Boolean).join(' ');
     }
 
     // La première ligne d'une étiquette : ce qui DÉSIGNE l'objet.
@@ -2891,7 +2903,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const _now = _vidEl ? _vidEl.currentTime : 0;
         if (_roadHere.length) {
             lastRoadMask[position] = { polys: _roadHere, t: _now };
-        } else if (_lr && Math.abs(_now - _lr.t) < 0.5) {
+        } else if (_lr && Math.abs(_now - _lr.t) < 0.5 && layerOn('contours')) {
             // Persister sur un gap COURT (<0.5 s) → lisse les trous à l'intérieur des
             // fenêtres d'analyse (road_mask dense, gap 1-2 frames) sans dériver ; au-delà
             // (ex. entre 2 fenêtres) on n'affiche rien (pas de donnée = pas d'overlay faux).
@@ -2925,23 +2937,27 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (_isSam3) rgb = sam3MarkingRgb(det.label || det.class_name);
                 // _alpha : fondu d'interpolation SAM3 (entrée/sortie de champ)
                 const _fa = (typeof det._alpha === 'number') ? det._alpha : 1;
-                ctx.beginPath();
-                det.polygon.forEach(([px, py], i) => {
-                    const x = px * scaleX + offsetX;
-                    const y = py * scaleY + offsetY;
-                    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-                });
-                ctx.closePath();
-                ctx.fillStyle = `rgba(${rgb}, ${0.18 * _fa})`;
-                ctx.fill();
-                ctx.strokeStyle = `rgba(${rgb}, ${0.9 * _fa})`;
-                ctx.lineWidth = 1.5;
-                ctx.stroke();
+                // La forme segmentée est la couche « Contours » (2026-12-26) : celle des marquages
+                // suit leur famille, l'aire roulable le choix de la couche.
+                if (layerOn('contours', det)) {
+                    ctx.beginPath();
+                    det.polygon.forEach(([px, py], i) => {
+                        const x = px * scaleX + offsetX;
+                        const y = py * scaleY + offsetY;
+                        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                    });
+                    ctx.closePath();
+                    ctx.fillStyle = `rgba(${rgb}, ${0.18 * _fa})`;
+                    ctx.fill();
+                    ctx.strokeStyle = `rgba(${rgb}, ${0.9 * _fa})`;
+                    ctx.lineWidth = 1.5;
+                    ctx.stroke();
+                }
                 // Étiquette du marquage SAM3 (au 1er sommet du polygone).
-                if (_isSam3 && det.polygon[0] && _fa > 0.5) {
+                const txt = _isSam3 ? markingLabel(det) : '';
+                if (txt && det.polygon[0] && _fa > 0.5) {
                     const lx = det.polygon[0][0] * scaleX + offsetX;
                     const ly = det.polygon[0][1] * scaleY + offsetY;
-                    const txt = `${det.label || 'marquage'} ${Math.round((det.confidence || 0) * 100)}%`;
                     ctx.font = '11px sans-serif';
                     const tw = ctx.measureText(txt).width + 6;
                     ctx.fillStyle = `rgba(${rgb}, 0.95)`;
@@ -4806,6 +4822,15 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
+    // Les colonnes du panneau « Affichage » : les familles d'objets que la session porte — celles de sa
+    // répartition par classe, et les marquages au sol, qu'elle ne compte pas (lus des détections).
+    function refreshOverlayFamilies() {
+        if (!overlayPanel) return;
+        const marked = positions.some(pos => detectionData[pos] && detectionData[pos].frames.some(
+            fr => (fr.detections || []).some(d => d.type === 'sam3_marking')));
+        overlayPanel.setFamilies(marked ? sessionFamilies.concat(MARKING_FAMILY) : sessionFamilies);
+    }
+
     function renderClassChart(classData) {
         if (classChart) { classChart.destroy(); classChart = null; }
 
@@ -4825,10 +4850,10 @@ document.addEventListener('DOMContentLoaded', function () {
         if (overlayVisibleClasses === null) {
             overlayVisibleClasses = new Set(roadEntries.map(([cls]) => cls.toLowerCase()));
         }
-        // Les colonnes du panneau « Affichage » : les familles d'objets que la session porte.
-        if (overlayPanel && window.WamaOverlayLayers)
-            overlayPanel.setFamilies(window.WamaOverlayLayers.familiesIn(
-                roadEntries.map(([cls]) => ({ class_name: cls }))));
+        if (window.WamaOverlayLayers)
+            sessionFamilies = window.WamaOverlayLayers.familiesIn(
+                roadEntries.map(([cls]) => ({ class_name: cls })));
+        refreshOverlayFamilies();
 
         const labels = roadEntries.map(([cls]) => cls);
         const values = roadEntries.map(([, n]) => n);

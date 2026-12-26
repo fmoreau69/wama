@@ -2152,6 +2152,75 @@ JS_OVERLAY_DISPLAY = """() => {
 }"""
 
 
+#: Le panneau « Affichage » ouvert depuis la barre d'une surcouche (2026-12-26) : ce qu'il montre, ce
+#: que son calque porte de dessiné, et le choix tenu pour la famille du document (des visages).
+JS_OVERLAY_SHEET = """() => {
+    const m = document.querySelector('#wamaMediaPreviewModal.show');
+    const sheet = m && m.querySelector('.wama-overlay-sheet');
+    const canvas = m && m.querySelector('.preview-container .wama-preview-overlay canvas');
+    const L = window.WamaOverlayLayers;
+    let ink = -1;
+    if (canvas && canvas.width && canvas.height) {
+        const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+        ink = 0;
+        for (let k = 3; k < data.length; k += 4) if (data[k]) ink += 1;
+    }
+    const box = sheet ? sheet.getBoundingClientRect() : null;
+    return {open: !!(sheet && sheet.matches(':popover-open')), ink: ink,
+            inside: !!(box && box.width > 0 && box.left >= 0 && box.top >= 0
+                       && box.right <= innerWidth && box.bottom <= innerHeight),
+            columns: sheet ? Array.from(sheet.querySelectorAll('input[data-column]'))
+                .map(c => c.getAttribute('data-column')) : [],
+            labels: L ? [L.on('labels'), L.on('labels', 'face')] : null};
+}"""
+
+
+def overlay_sheet_fault(page) -> str:
+    """Le panneau « Affichage » depuis l'aperçu d'une card, joué à la souris : son bouton l'ouvre dans la
+    fenêtre, avec la colonne des visages que porte le document ; éteindre leurs libellés les retire du
+    dessin sans toucher au choix de la couche, les rallumer les rend ; il reste ouvert quand le partiel
+    suivant refait l'aperçu ; le bouton le referme. '' quand tout y est."""
+    modal = page.locator('#wamaMediaPreviewModal.show')
+    opener = modal.locator('.wama-overlay-display button[data-overlay-panel]')
+    if opener.count() != 1:
+        return f"la barre de la surcouche n'a pas son bouton « Affichage » ({opener.count()} trouvé)"
+    before = page.evaluate(JS_OVERLAY_SHEET)
+    opener.click(timeout=4000)
+    page.wait_for_timeout(150)
+    opened = page.evaluate(JS_OVERLAY_SHEET)
+    if not (opened['open'] and opened['inside']) or opened['columns'] != ['face']:
+        return f"le panneau « Affichage » de l'aperçu ne s'ouvre pas dans la page avec ses visages (vu {opened})"
+    cell = modal.locator('.wama-overlay-sheet input[data-layer="labels"][data-family="face"]')
+    if not cell.is_visible():
+        modal.locator('.wama-overlay-sheet details > summary').first.click(timeout=4000)
+    cell.click(timeout=4000)
+    page.wait_for_timeout(150)
+    hidden = page.evaluate(JS_OVERLAY_SHEET)
+    if hidden['labels'] != [True, False] or not 0 < hidden['ink'] < before['ink']:
+        return f"les libellés des visages éteints, leur dessin ou leur choix ne suit pas (avant {before}, vu {hidden})"
+    cell.click(timeout=4000)
+    page.wait_for_timeout(150)
+    shown = page.evaluate(JS_OVERLAY_SHEET)
+    if shown['labels'] != [True, True] or shown['ink'] != before['ink']:
+        return f"les libellés des visages rallumés, le dessin n'est pas celui d'avant (avant {before}, vu {shown})"
+    try:
+        page.wait_for_function(
+            """(first) => document.querySelector('#wamaMediaPreviewModal.show .modal-title')
+                .textContent.trim() !== first""", arg=modal.locator('.modal-title').text_content().strip(),
+            timeout=8000)
+        page.wait_for_timeout(300)
+    except Exception:
+        return "aucun partiel suivant pendant que le panneau « Affichage » est ouvert"
+    kept = page.evaluate(JS_OVERLAY_SHEET)
+    if not kept['open'] or kept['columns'] != ['face']:
+        return f"le partiel suivant ferme le panneau « Affichage » (vu {kept})"
+    opener.click(timeout=4000)
+    page.wait_for_timeout(150)
+    if page.evaluate(JS_OVERLAY_SHEET)['open']:
+        return "le bouton « Affichage » ne referme pas le panneau qu'il a ouvert"
+    return ''
+
+
 def _overlay_choice_back_to_defaults(token: str) -> dict:
     """Rend au compte de la session les couches de surcouche de ses DÉFAUTS, et rend ce qu'il
     avait posé. Le geste de la surcouche éteint ses couches puis les rallume par quatre envois
@@ -2164,7 +2233,7 @@ def _overlay_choice_back_to_defaults(token: str) -> dict:
     from django.conf import settings
     from django.contrib.auth import get_user_model
 
-    from wama.common.utils.overlay_layers import save_user_layers, user_layers
+    from wama.common.utils.overlay_layers import save_user_layers, user_family_layers, user_layers
     store = import_module(settings.SESSION_ENGINE).SessionStore(session_key=token)
     user = get_user_model().objects.filter(pk=store.get('_auth_user_id')).first()
     if user is None:
@@ -2172,6 +2241,8 @@ def _overlay_choice_back_to_defaults(token: str) -> dict:
     had = user_layers(user)
     if had:
         save_user_layers(user, {key: None for key in had})
+    for family, choices in user_family_layers(user).items():
+        save_user_layers(user, {key: None for key in choices}, family=family)
     return had
 
 
@@ -2307,7 +2378,8 @@ def check_preview_during():
                             """() => { const c = document.querySelector('#wamaMediaPreviewModal.show '
                                 + '.preview-container .wama-preview-overlay canvas');
                                 return !!(c && c.width > 0 && c.height > 0); }""", timeout=8000)
-                        fault = overlay_display_fault(page.evaluate(JS_OVERLAY_DISPLAY))
+                        fault = (overlay_display_fault(page.evaluate(JS_OVERLAY_DISPLAY))
+                                 or overlay_sheet_fault(page))
                     except Exception as error:
                         fault = f"la face Pendant n'a pas de surcouche dessinée ({str(error)[:120]})"
                     if not fault:
@@ -2318,7 +2390,7 @@ def check_preview_during():
                     if fault:
                         faults.append(fault)
                     else:
-                        seen.append('surcouche et ses bascules')
+                        seen.append('surcouche, ses bascules et son panneau « Affichage »')
                     # L'élément se termine : partiels retirés, card terminée.
                     state['running'] = False
                     page.evaluate("() => document.querySelector('#wamaDuringProbe .wama-card')"

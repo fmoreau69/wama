@@ -1477,7 +1477,16 @@ caméra qui a bougé ou chuté se voit à l'écart), elle ne se partage pas.
 🔄 *(relevé du 2026-12-26 : SAM3 refait et latérales mesurées (gauche mesurable, droite non) ; restent
 les bascules à cocher et la chaîne à relancer.)* Ordre convenu le 2026-12-24 : SAM3 sur toutes les
 images utiles → mesure des latérales → cocher les deux
-bascules et relancer la chaîne (photo avant/après). ⏳ `decision:cam-deux-bascules-de-calibration` Fabien : cocher `marking_pitch` et `stable_ground_calib` sur `4da52df3`.
+bascules et relancer la chaîne (photo avant/après). ✅ `stable_ground_calib` cochée sur `4da52df3` le 2026-12-26
+(accord de Fabien), calibration d'origine remise, six passes relancées : chiffres au CHANGELOG du jour.
+⏳ `decision:cam-deux-bascules-de-calibration` Fabien : cocher aussi `marking_pitch` sur `4da52df3`.
+⏳ `decision:cam-mesures-apprises-figees` Fabien : figer aussi, par une bascule, les deux mesures que chaque
+tracking garde pour le suivant (inclinaison par l'écartement des garés `offset_pitch`, courbes de distance
+`range_bias`). Mesuré le 2026-12-26 par rejeux sans écrire : elles ne se posent pas d'un calcul à l'autre
+(droite 19 → 20 → 19,25°, arrière 15,75 → 16,5°), et un tracking relancé sans rien changer déplace garés
+(615 → 658) et mobiles hors chaussée (8,9 → 12,7 % à 15-25 m). ⚠ La config garde déjà la valeur du calcul
+SUIVANT (droite 20°) : figer l'état d'aujourd'hui demande de reprendre celles que ce calcul a APPLIQUÉES
+(avant 13,55°, arrière 15,75°, droite 19,0°, et les courbes de la config d'avant, gardées).
 ↳ *(relevé du 2026-12-26 : il part du seuil du profil depuis le 26/12 (`65ee29642`).)*
 
 **Les dimensions de la navette et la position de l'antenne (2026-12-23, question de Fabien)** — « on utilise

@@ -172,6 +172,12 @@ OBJECT_FAMILIES = (
     ObjectFamily('face', 'Visages', 'fa-face-smile', ('face',)),
     ObjectFamily('license_plate', 'Plaques', 'fa-id-card', ('license plate',),
                  "Plaques d'immatriculation."),
+    # Les noms qu'un marquage reçoit d'un modèle qui lit une description (SAM3) : la consigne étant
+    # libre, un lecteur qui sait qu'il tient un marquage dit la famille sans passer par ce nom.
+    ObjectFamily('road_marking', 'Marquages au sol', 'fa-road',
+                 ('road marking', 'crossing', 'crosswalk', 'pedestrian crossing', 'zebra crossing',
+                  'stop line', 'lane line', 'center line', 'shark teeth'),
+                 "Passages piétons, lignes d'arrêt et de voie, dents de requin."),
 )
 
 

@@ -798,6 +798,22 @@
    — le lecteur des caméras du cam_analyzer) : dans le flux, visible, aux couleurs du texte. */
 .wama-overlay-display.is-inline { position: static; transform: none; opacity: 1; background: transparent; }
 .wama-overlay-display.is-inline button { color: var(--wama-text); }
+/* Le panneau « Affichage » (`WamaOverlayLayers.panel`) : le nom de chaque famille reste écrit, sous son
+   icône, dans une colonne étroite ; au-delà de la largeur du volet, la section défile en travers au lieu
+   d'en sortir (2026-12-26 : la colonne « Marquages au sol » était coupée). */
+.wama-overlay-panel details { overflow-x: auto; }
+.wama-overlay-panel table { width: auto; min-width: 100%; }
+.wama-overlay-panel td label { margin: 0; padding: 0; background: none; font-size: .68rem; line-height: 1.15; }
+.wama-overlay-panel td label > span { display: flex; flex-direction: column; align-items: center; max-width: 64px;
+                                      text-align: center; overflow-wrap: normal; }
+.wama-overlay-panel td label > span > i { margin: 0 0 2px !important; }
+/* Le panneau « Affichage » ouvert depuis cette barre (2026-12-26) : au premier plan de la page
+   (`popover`), placé sous son bouton par `WamaOverlayLayers.bar` ; il ne reprend ni l'interligne nul
+   de l'aperçu ni la couleur des boutons. */
+.wama-overlay-sheet { position: fixed; inset: auto; margin: 0; padding: 8px 10px; max-width: min(92vw, 560px);
+                      max-height: 70vh; overflow: auto; border: 1px solid var(--wama-border); border-radius: 8px;
+                      background: var(--wama-surface); color: var(--wama-text); line-height: 1.35;
+                      text-align: left; white-space: normal; cursor: default; }
 
 /* ── Grille de sortie MULTIPLE (2026-08-22) — rendu commun de la clé canonique `result_files`.
    Reprend les valeurs RELEVÉES sur la grille d'imager (4 par ligne, vignette 150px, recadrage

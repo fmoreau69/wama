@@ -1967,8 +1967,18 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   Le lecteur des caméras le monte au bouton « Affichage », à la place de sa barre et de son curseur ; son
   curseur part du seuil de confiance du profil tant que le navigateur n'en a pas gardé un. Gardes :
   `tests_cap_from_js.PreviewOverlayTest` (V8), `tests_volet` (compte, route, outil), geste navigateur
-  `cam_analyzer.display_panel` (joué vert le 2026-12-26 ; colonnes de famille non exercées : aucune session ouverte pour le compte de test). ⏳ les marquages au sol en famille ; le panneau dans
-  l'aperçu des cards et l'anonymizer.
+  `cam_analyzer.display_panel` (joué vert le 2026-12-26, sur une session témoin qu'il crée et retire : voiture,
+  personne, marquage).
+  ✅ **Les marquages au sol, et le panneau dans l'aperçu des cards — le soir même** :
+  · `road_marking` (« Marquages au sol ») est une famille comme les autres (`model_coverage.OBJECT_FAMILIES`) ;
+    au lecteur des caméras, tout polygone SAM3 la suit, et la couche « Contours » règle les tracés (marquages,
+    route) ;
+  · la barre de surcouches gagne un bouton qui ouvre le même panneau (`WamaOverlayLayers.bar`,
+    `data-overlay-panel`), seulement si le document porte une famille : l'aperçu des cards et l'anonymizer
+    l'ont donc sans une ligne à eux. Le panneau est UNIQUE par page et vit dans la modale, pas dans l'aperçu —
+    reconstruit à chaque résultat partiel d'un traitement en cours, celui-ci refermait le panneau ;
+  · les colonnes sont étroites (icône, nom, case) et une section trop large défile : la quatrième colonne
+    sortait du volet. Geste navigateur de l'aperçu : `common.preview_during`.
   ↳ *(relevé du 2026-12-26 : la bascule « Zone » existe depuis le 19/12 (`4a191c099`,
   `overlay_layers.py`) ; reste le profil de surcouches nommé.)*
 

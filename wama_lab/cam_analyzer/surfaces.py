@@ -9,7 +9,9 @@ pages d'application (`utils/volet.page_groups`).
 Ses COUCHES de surcouche (2026-12-19, `common/utils/overlay_layers.py`) : les communes qu'il dessine
 (boîtes, libellés, confiance, n° de piste par caméra) et les siennes — ce que la chaîne ajoute à
 une détection —, au choix du compte comme sur toute surcouche, sur les vidéos ET sur la bulle de la
-vue de dessus. Les contours gardés (`object_contours`) ne sont pas encore servis à la page.
+vue de dessus. Depuis le 2026-12-26, les « Contours » y sont les formes segmentées que la page
+dessinait déjà sans choix possible : marquages au sol (SAM3) et aire roulable. Les contours gardés
+des objets (`object_contours`) ne sont pas encore servis à la page.
 """
 from wama.common.surfaces import Shortcut, UIBrick, register_brick
 from wama.common.utils.overlay_layers import OverlayLayer, register_layers
@@ -49,7 +51,7 @@ register_brick(UIBrick(
                 "shuttle J/K/L (la pièce commune `WamaShuttle`). Sa page à elle ; ses touches ne "
                 "valent que quand les commandes de lecture sont affichées.",
     mount='cam_analyzer/index.html', found_by='#playbackControls',
-    layers=('boxes', 'labels', 'confidence', 'track', *(layer.key for layer in CAM_LAYERS)),
+    layers=('boxes', 'contours', 'labels', 'confidence', 'track', *(layer.key for layer in CAM_LAYERS)),
     shortcuts=(Shortcut(('Space',), 'lecture / pause', 'page',
                         handled_by=PLAYER_SCRIPT, names=('toggle',)),
                Shortcut(('ArrowLeft', 'ArrowRight'), 'image précédente / suivante', 'page',

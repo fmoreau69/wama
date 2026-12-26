@@ -4063,17 +4063,17 @@ MECHANISMS = (
               "détections (zone) et le lecteur des caméras (vidéos et bulle de la vue de dessus). "
               "Depuis le 2026-12-26 (Fabien : « les familles d'objets ont du sens pour tout ce qui "
               "touche à la computer vision ») : une FAMILLE d'objets (`model_coverage.OBJECT_FAMILIES` "
-              "— véhicules, deux-roues, personnes, animaux, visages, plaques —, d'où le tracking 360° "
+              "— véhicules, deux-roues, personnes, animaux, visages, plaques, marquages au sol —, d'où le tracking 360° "
               "tire aussi les siennes) peut montrer une couche autrement que tous les objets, au "
               "compte (`overlay_families`, seulement les écarts) ; le panneau commun « Affichage » "
               "(`WamaOverlayLayers.panel`) range les couches par famille en accordéon — une colonne "
               "par famille que le document porte, cases maîtresses DÉRIVÉES (ligne, colonne, "
               "section), un filtre de confiance que la page fournit — et les envois au compte partent "
               "un par un (deux envois simultanés s'écrasaient). Le lecteur des caméras le monte à la "
-              "place de sa barre et de son curseur. "
+              "place de sa barre et de son curseur ; ailleurs (aperçu des cards, anonymizer) un bouton "
+              "de la barre l'ouvre, quand le document porte une famille. "
               "⏳ le préréglage d'une page, le profil nommé (`WAMA_COLLABORATION §4.8`), le "
-              "face_analyzer (à son portage), les courbes et la vue de monitoring, les marquages au "
-              "sol en famille, le panneau dans l'aperçu des cards et l'anonymizer",
+              "face_analyzer (à son portage), les courbes et la vue de monitoring",
               'wama/common/utils/overlay_layers.py',
               'docs/construction/ui/WAMA_VOLETS.md §3-ter',
               annexes=('wama/common/static/common/js/wama-overlay-layers.js',

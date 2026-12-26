@@ -2564,6 +2564,103 @@ class PreviewOverlayTest(SimpleTestCase):
         self.assertEqual(('0.25', [0.4], '0.3'), (out['startConf'], list(out['seenConf']), out['shownConf']),
                          'the filter starts where the page says and tells the page each move')
 
+    def test_the_bar_opens_the_display_panel_when_the_document_carries_a_family(self):
+        """2026-12-26 — over a preview, the bar keeps its buttons and gains one that opens the
+        « Affichage » panel : only when the document carries a family of objects, its columns those
+        found in the WHOLE document (a plate entering late has its own). ONE panel per page, held by the
+        window and not by the preview : a preview rebuilt at each partial of a running process hands the
+        open panel over to its new bar. A click inside it is not a click on the preview."""
+        out = self.v8.eval("""(function () {
+            var made = [];
+            function el(tag) {
+              var e = {tag: tag, children: [], attrs: {}, listeners: {}, style: {}, className: '',
+                       tagName: tag.toUpperCase(), opened: false,
+                       appendChild: function (c) { e.children = e.children.filter(function (x) { return x !== c; });
+                                                   e.children.push(c); return c; },
+                       setAttribute: function (k, v) { e.attrs[k] = String(v); },
+                       addEventListener: function (t, f) { e.listeners[t] = f; },
+                       insertBefore: function () {}, matches: function () { return e.opened; },
+                       showPopover: function () { e.opened = true; }, hidePopover: function () { e.opened = false; },
+                       getBoundingClientRect: function () { return {left: 380, top: 10, bottom: 30, width: 200, height: 100}; },
+                       getContext: function () { return {clearRect: function () {}, strokeRect: function () {},
+                           beginPath: function () {}, fillText: function () {}}; }};
+              Object.defineProperty(e, 'innerHTML', {set: function () {}, get: function () { return ''; }});
+              Object.defineProperty(e, 'textContent', {set: function () { e.children = []; }, get: function () { return ''; }});
+              made.push(e);
+              return e;
+            }
+            window.document = document = {createElement: el, createTextNode: function (t) { return {text: t}; },
+                                          documentElement: {clientWidth: 400, clientHeight: 300}};
+            document.body = el('body');
+            window.localStorage = {getItem: function () { return null; }, setItem: function () {}, removeItem: function () {}};
+            window.ResizeObserver = null;
+            var L = window.WamaOverlayLayers;
+            var layer = function (k) { return {key: k, label: k, icon: 'fa-x', needs: [], default: true, group: 'detection'}; };
+            L.configure({layers: [layer('boxes'), layer('labels')], groups: {detection: 'Détection'},
+                         bricks: {media_viewer: ['boxes', 'labels']}, on: {boxes: true, labels: true}, set: {}, save_url: '',
+                         families: [{key: 'face', label: 'Visages', icon: 'fa-x', classes: ['face']},
+                                    {key: 'license_plate', label: 'Plaques', icon: 'fa-x', classes: ['plate']}],
+                         class_family: {face: 'face', plate: 'license_plate'}});
+            function openers() { return made.filter(function (e) { return 'data-overlay-panel' in e.attrs; }); }
+            function sheets() { return made.filter(function (e) { return e.className === 'wama-overlay-sheet'; }); }
+            function bars() { return made.filter(function (e) { return e.className.indexOf('wama-overlay-display') === 0; }); }
+            function preview(frames) {
+              var image = el('img');
+              image.clientWidth = image.clientHeight = image.naturalWidth = image.naturalHeight = 100;
+              image.parentNode = {insertBefore: function () {}};
+              window.WamaPreviewOverlay.attach(image, {doc: {media: 'video', fps: 1, width: 100, frames: frames}});
+            }
+            preview([{i: 0, d: [{box: [1, 1, 9, 9], label: 'tv'}]}]);
+            var without = openers().length;
+            var frames = [{i: 0, d: [{box: [1, 1, 9, 9], label: 'face'}]}];
+            for (var i = 1; i < 80; i++) frames.push({i: i, d: []});
+            frames.push({i: 80, d: [{box: [1, 1, 9, 9], label: 'plate'}]});
+            preview(frames);
+            var handed = [], held = null, withFamilies = openers().length;
+            var opener = openers().pop(), quiet = {preventDefault: function () {}, stopPropagation: function () {}};
+            var before = sheets().length;
+            opener.listeners.click(quiet);
+            var sheet = sheets()[0];
+            var opened = sheet.opened;
+            held = document.body.children.indexOf(sheet) >= 0;
+            var columns = made.filter(function (e) { return e.attrs['data-column']; })
+              .map(function (e) { return e.attrs['data-column']; });
+            var cell = made.filter(function (e) { return e.attrs['data-layer'] === 'labels'
+                                                      && e.attrs['data-family'] === 'license_plate'; }).pop();
+            cell.listeners.click(quiet);
+            var stopped = 0;
+            sheet.listeners.click({stopPropagation: function () { stopped += 1; }});
+            opener.listeners.click(quiet);
+            var closed = !sheet.opened;
+            // A real click on the button : the browser closes the sheet at the press, BEFORE the click.
+            opener.listeners.click(quiet);
+            opener.listeners.pointerdown({});
+            sheet.opened = false;
+            opener.listeners.click(quiet);
+            var stays = !sheet.opened;
+            opener.listeners.pointerdown({});
+            opener.listeners.click(quiet);
+            // The next partial : a new preview, its own bar ; the old one leaves the page.
+            bars().forEach(function (b) { b.isConnected = false; });
+            preview([{i: 0, d: [{box: [1, 1, 9, 9], label: 'plate'}]}]);
+            sheet.children[0].children.forEach(function walk(e) {
+              if (e.attrs && e.attrs['data-column']) handed.push(e.attrs['data-column']);
+              (e.children || []).forEach(walk); });
+            return {without: without, withFamilies: withFamilies, before: before, opened: opened, columns: columns,
+                    stays: stays, again: sheet.opened, held: held, handed: handed,
+                    left: sheet.style.left, top: sheet.style.top, stopped: stopped, closed: closed,
+                    made: sheets().length, plate: L.on('labels', 'license_plate'), face: L.on('labels', 'face')};
+        })()""")
+        self.assertEqual((0, 1), (out['without'], out['withFamilies']), 'no family, no panel to open')
+        self.assertEqual((0, True, 1, True), (out['before'], out['opened'], out['made'], out['closed']),
+                         'made at the first opening, once ; the same button closes it')
+        self.assertEqual((True, True), (out['stays'], out['again']), 'closed by the press, not reopened by its click')
+        self.assertEqual((True, ['license_plate'], 1), (out['held'], list(out['handed']), out['made']),
+                         'held by the window, still open over the next partial, its columns those of the new document')
+        self.assertEqual(['face', 'license_plate'], list(out['columns']), 'the plate of the 81st frame has its column')
+        self.assertEqual(('192px', '34px'), (out['left'], out['top']), 'under its button, held inside the page')
+        self.assertEqual((False, True, 1), (out['plate'], out['face'], out['stopped']))
+
     def test_a_document_given_inline_is_drawn_without_being_fetched(self):
         """The « during » face carries the detections of ITS frame inline (`overlay.doc`) : drawn
         at once, nothing fetched — a new frame every two seconds would fill the document cache."""

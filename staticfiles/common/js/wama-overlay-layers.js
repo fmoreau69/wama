@@ -19,7 +19,8 @@
  *   available(keys, dets)   — celles dont des détections portent la donnée (`needs`)
  *   familyOf(label)         — la famille d'objets d'une classe (`model_coverage.OBJECT_FAMILIES`)
  *   familiesIn(dets)        — les familles que des détections portent, dans l'ordre déclaré
- *   bar(holder, keys, opts) — la barre de boutons (une couche, un bouton ; « tout », « rien »)
+ *   bar(holder, keys, opts) — la barre de boutons (une couche, un bouton ; « tout », « rien » ; et,
+ *                             quand le document porte des familles d'objets, le panneau ci-dessous)
  *   panel(host, keys, opts) — le panneau « Affichage » : une section repliable par groupe de
  *                             couches, une colonne par famille d'objets, cases maîtresses dérivées
  *
@@ -266,15 +267,80 @@
       .map(function (f) { return f.key; });
   }
 
+  // Le panneau « Affichage » ouvert depuis une barre (2026-12-26) : UN par page, au premier plan
+  // (`popover`, comme les menus de `wama-app-base.js` — un aperçu est souvent plus petit que lui). Il vit
+  // dans la fenêtre (`.modal`, qui tient le clavier) ou la page, jamais dans l'aperçu, qu'un traitement en
+  // cours remplace à chaque partiel. `{el, panel, root, owner}` — `owner` : la barre qui l'a ouvert.
+  var sheet = null;
+
+  function sheetOpen() {
+    return !!(sheet && sheet.el.matches(':popover-open'));
+  }
+
+  function overlaySheet() {
+    if (sheet) return sheet;
+    var el = page().createElement('div');
+    el.className = 'wama-overlay-sheet';
+    el.setAttribute('popover', 'auto');
+    // Ce qui se passe dans le panneau n'est pas un geste sur l'aperçu, ni une touche de la fenêtre.
+    ['click', 'dblclick', 'pointerdown'].forEach(function (type) {
+      el.addEventListener(type, function (e) { e.stopPropagation(); });
+    });
+    el.addEventListener('keydown', function (e) {
+      e.stopPropagation();
+      if (e.key === 'Escape' && el.hidePopover) el.hidePopover();
+    });
+    sheet = { el: el, panel: panel(el, [], { storageKey: 'wama.overlay.sections' }), root: null, owner: null };
+    return sheet;
+  }
+
   /** La barre : un bouton par couche (son icône, son nom en bulle, `aria-pressed`), puis « tout » et
    *  « rien ». `keys` : les couches proposées ici (celles de la brique, réduites à ce que porte le
-   *  document). `opts.inline` : posée dans une barre d'outils plutôt que sur l'image. Rend
-   *  `{el, paint, setKeys}`. */
+   *  document). `opts.inline` : posée dans une barre d'outils plutôt que sur l'image. Quand le
+   *  document porte des familles d'objets (`setFamilies`, 2026-12-26), un bouton de plus ouvre le
+   *  panneau « Affichage » (`panel`) au premier plan : les mêmes couches, famille par famille. Rend
+   *  `{el, paint, setKeys, setFamilies}`. */
   function bar(holder, keys, opts) {
     var el = page().createElement('span');
     el.className = 'wama-overlay-display' + (opts && opts.inline ? ' is-inline' : '');
     var shown = (keys || []).slice();
     var buttons = [];
+    var families = [];
+    var closing = false;   // le bouton pressé panneau ouvert : le navigateur le ferme avant le clic
+
+    function rootOf() {
+      return (el.closest && el.closest('.modal')) || page().body;
+    }
+
+    function openSheet(anchor) {
+      var s = overlaySheet(), wasClosing = closing;
+      closing = false;
+      if (!s.el.showPopover) return;
+      if (sheetOpen()) { s.el.hidePopover(); return; }
+      if (wasClosing) return;
+      var root = rootOf();
+      if (s.root !== root) { root.appendChild(s.el); s.root = root; }
+      s.owner = el;
+      s.panel.setKeys(shown);
+      s.panel.setFamilies(families);
+      s.el.showPopover();
+      var at = anchor.getBoundingClientRect(), box = s.el.getBoundingClientRect();
+      var view = page().documentElement;
+      var room = 8;
+      var top = at.bottom + 4 + box.height > view.clientHeight ? at.top - 4 - box.height : at.bottom + 4;
+      s.el.style.left = Math.max(room, Math.min(at.left, view.clientWidth - box.width - room)) + 'px';
+      s.el.style.top = Math.max(room, top) + 'px';
+    }
+
+    // L'aperçu d'un traitement en cours est refait à chaque partiel, sa barre avec : le panneau resté
+    // ouvert passe à la barre qui remplace la sienne, au lieu de se fermer sous la main.
+    function adoptSheet() {
+      if (!families.length || !sheetOpen() || sheet.owner === el) return;
+      if (sheet.owner.isConnected !== false || rootOf() !== sheet.root) return;
+      sheet.owner = el;
+      sheet.panel.setKeys(shown);
+      sheet.panel.setFamilies(families);
+    }
 
     function button(key, icon, title, onClick) {
       var b = page().createElement('button');
@@ -304,6 +370,14 @@
         el.appendChild(button('', 'fa-eye', 'Tout montrer', function () { setAll(shown, true); }));
         el.appendChild(button('', 'fa-eye-slash', 'Ne rien montrer', function () { setAll(shown, false); }));
       }
+      if (families.length && shown.length) {
+        var more = button('', 'fa-sliders', "Affichage, famille d'objets par famille", function () { openSheet(more); });
+        more.setAttribute('data-overlay-panel', '');
+        more.addEventListener('pointerdown', function () {
+          closing = sheetOpen() && sheet.owner === el;
+        });
+        el.appendChild(more);
+      }
       paint();
     }
 
@@ -320,6 +394,15 @@
       if (same) return;
       shown = next.slice();
       build();
+      adoptSheet();
+    }
+
+    function setFamilies(next) {
+      var same = next.length === families.length && next.every(function (k, i) { return k === families[i]; });
+      if (same) return;
+      families = next.slice();
+      build();
+      adoptSheet();
     }
 
     build();
@@ -328,7 +411,7 @@
       if (el.isConnected === false) { off(); return; }
       paint();
     });
-    return { el: el, paint: paint, setKeys: setKeys };
+    return { el: el, paint: paint, setKeys: setKeys, setFamilies: setFamilies };
   }
 
   function readOpen(key) {

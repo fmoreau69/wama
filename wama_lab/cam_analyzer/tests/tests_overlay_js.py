@@ -144,6 +144,67 @@ class OverlayNeverFreezesTest(OverlayJsTestBase):
                          ['draw:rear', 'preview:rear', 'clear:left', 'preview:left'])
 
 
+class MarkingFamilyLayersTest(SimpleTestCase):
+    """Road markings are a FAMILY of objects (2026-12-26): their shape, their name and their confidence
+    follow the « Affichage » panel like any other object — the shape is the « Contours » layer, drawn
+    until then whatever was chosen. By default the page draws exactly what it drew before."""
+
+    MARKING = {'type': 'sam3_marking', 'label': 'my own prompt', 'confidence': 0.874, 'bbox': [0, 0, 5, 5],
+               'polygon': [[0, 0], [5, 0], [5, 5]]}
+    ROAD = {'type': 'road_mask', 'polygon': [[0, 0], [9, 0], [9, 9]]}
+
+    def setUp(self):
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv : pas de V8 pour exécuter le module')
+        src = SERVED_JS.read_text(encoding='utf-8')
+        self.ctx = MiniRacer()
+        # The REAL common module decides what is shown (the layer's choice, a family's departure).
+        self.ctx.eval('var window = {};' + (Path(settings.BASE_DIR) / 'staticfiles/common/js/wama-overlay-layers.js')
+                      .read_text(encoding='utf-8'))
+        self.ctx.eval('''var texts = [], shapes = 0;
+            var pen = {clearRect: () => {}, beginPath: () => {}, moveTo: () => {}, lineTo: () => {}, closePath: () => {},
+                       stroke: () => { shapes += 1; }, fill: () => {}, fillRect: () => {}, setLineDash: () => {},
+                       measureText: () => ({width: 1}), fillText: t => texts.push(t)};
+            var document = {getElementById: () => ({getContext: () => pen, currentTime: 1})};
+            var fitOverlay = () => ({drawW: 9, drawH: 9, offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1});
+            var showLaneVideo = false, lastRoadMask = {};''')
+        self.ctx.eval("const MARKING_FAMILY = 'road_marking';")
+        for name in ('layerOn', 'markingLabel', 'sam3MarkingRgb', 'drawDetections'):
+            self.ctx.eval(extract_function(src, name))
+
+    def drawn(self, detections, on=None, marking=None):
+        self.ctx.eval('texts = []; shapes = 0; window.WamaOverlayLayers.configure(%s);' % json.dumps(
+            {'on': on or {}, 'family_set': {'road_marking': marking} if marking else {}}))
+        self.ctx.eval('drawDetections("front", %s, 9, 9)' % json.dumps(detections))
+        return json.loads(self.ctx.eval('JSON.stringify([shapes, texts])'))
+
+    def test_a_marking_follows_the_choice_made_for_its_family_whatever_its_label(self):
+        self.assertEqual([2, ['my own prompt 87%']], self.drawn([self.ROAD, self.MARKING]), 'as before, by default')
+        self.assertEqual([1, ['87%']],
+                         self.drawn([self.ROAD, self.MARKING], marking={'contours': False, 'labels': False}),
+                         'the marking loses its shape and its name ; the road keeps its own')
+        self.assertEqual([2, []], self.drawn([self.ROAD, self.MARKING], marking={'labels': False, 'confidence': False}))
+
+    def test_the_road_area_follows_the_contours_layer_and_the_page_names_a_declared_family(self):
+        without = {'contours': False}
+        self.assertEqual([0, ['my own prompt 87%']], self.drawn([self.ROAD, self.MARKING], on=without))
+        self.assertEqual([1, ['my own prompt 87%']],
+                         self.drawn([self.ROAD, self.MARKING], on=without, marking={'contours': True}))
+        # The gap between two frames repeats the last road area: hidden with it.
+        self.assertEqual([0, []], self.drawn([], on=without))
+        self.assertEqual([1, []], self.drawn([]))
+        from wama.common.services.model_coverage import OBJECT_FAMILIES, object_family
+        self.assertIn("const MARKING_FAMILY = 'road_marking';", SERVED_JS.read_text(encoding='utf-8'))
+        self.assertIn('road_marking', [family.key for family in OBJECT_FAMILIES])
+        from wama.common.surfaces import BRICKS, load_all
+        load_all()
+        self.assertIn('contours', BRICKS['cam_analyzer_player'].layers, 'the panel offers the layer the page reads')
+        self.assertEqual({'road_marking'}, {object_family(name) for name in
+                                            ('stop_line', 'crossing', 'crosswalk', 'shark_teeth', 'lane_line')})
+
+
 class GpsErrorLayerTest(SimpleTestCase):
     """Couche « Erreur GPS » (2026-12-19, Fabien : séparer l'erreur d'une caméra de celle de la pose) :
     à l'instant lu, le fixe GPS brut et la position que lui donne le recalage par la voie, interpolés

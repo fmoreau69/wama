@@ -66,7 +66,7 @@ COMMON_LAYERS = (
                  needs=('box', 'bbox')),
     OverlayLayer('contours', 'Contours', 'fa-draw-polygon',
                  'Le détourage (masque de segmentation) de chaque objet, quand le modèle le donne.',
-                 needs=('polygons',)),
+                 needs=('polygons', 'polygon')),
     OverlayLayer('labels', 'Libellés', 'fa-tag', 'Le nom de la classe.', needs=('label', 'class_name')),
     OverlayLayer('confidence', 'Confiance', 'fa-percent', 'La confiance du modèle.',
                  needs=('conf', 'confidence')),
