@@ -5054,6 +5054,9 @@ def get_item_detail(user, app: str, pk: int, version: int = 0) -> dict:
     `expectedEnd`, `deferredUntil` (postponed until then), and `before` — what runs or waits
     ahead of it (a SYSTEM task such as the model evaluation is named; other users' work is not).
     A RUNNING item at 0 % with a `queue` in state `queued` is WAITING, not stuck.
+    `lineage` says where the item comes from (copied, cut or varied from another card, fed by the
+    result of another one, made by a Studio run) and what was drawn from it (`issued`: copies, parts,
+    cards fed by its result, library assets, RAG documents); `others` counts those of other accounts.
     `startUnknown` true: a task ahead has outlasted its expected duration (`overrun` on its row of
     `before`) — no `expectedStart` nor `expectedEnd` is given then. Say that the start cannot be
     predicted while that task runs, and since when it runs (`startedAt`); never give a time.
@@ -5064,7 +5067,8 @@ def get_item_detail(user, app: str, pk: int, version: int = 0) -> dict:
         version: a kept version's number (`list_item_versions`) to see the item as it was then.
 
     Returns:
-        {"app","id","detail":{…},"raw":{"status","progress","created_at"},"queue"?:{…}}
+        {"app","id","detail":{…},"raw":{"status","progress","created_at"},"queue"?:{…},
+         "lineage"?: {"origins": [{"relation","text","surface"?,"pk"?}], "issued": [...], "others": n}}
         or {"error"}
     """
     if refusal := _signed_in_refusal(user):
@@ -5104,6 +5108,11 @@ def get_item_detail(user, app: str, pk: int, version: int = 0) -> dict:
     place = _queue_places(user, [instance]).get(instance.pk)
     if place:
         result['queue'] = place
+    # La FILIATION de son menu « … » (`common:api_lineage`), par sa vue : d'où elle vient, ce qui en est issu.
+    failure, lineage = _page_view(user, 'common:api_lineage', 'Filiation', method='get',
+                                  data={'surface': DetailRegistry.key(app), 'pk': pk})
+    if not failure:
+        result['lineage'] = lineage
     return result
 
 
@@ -12605,6 +12614,7 @@ ROUTE_TOOLS = {
     'filemanager:api_delete_all': 'manage_user_file',
     'filemanager:api_info': 'inspect_user_file',
     'common:api_item_for_path': 'inspect_user_file',   # 2026-12-16, `output_of`
+    'common:api_lineage': 'get_item_detail',            # 2026-12-26, `lineage`
     'filemanager:api_fetch_url': 'fetch_url_to_my_files',  # 2026-12-15, `queue_sas_download`
     'media_library:api_export_item': 'add_item_to_media_library',  # `export_item_to_library`
     'media_library:api_upload': 'add_to_media_library',            # `add_file_to_library`

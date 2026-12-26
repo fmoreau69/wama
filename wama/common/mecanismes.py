@@ -1646,7 +1646,10 @@ MECHANISMS = (
               "rangé, le fichier libéré (issu-fichier, `derived_path`), ce qui est tiré d'un média pour son "
               "aperçu (`video_compat.note_derived`) ; `repoint` fait suivre les liens "
               "(`follow`) ; la vue « Vient de / En sont issus » de la fenêtre « Informations » "
-              "(`of_file`). ⏳ Marche ③ (cards, ⧉, Studio, la composition de D12)",
+              "(`of_file`). Marche ③ : les cards — copie ⧉, partie (UN parent, contrainte partielle), variation, "
+              "extrait, écrits à la naissance (`card_born`, appelé par `duplicate_instance`) ; la card dont une "
+              "entrée est le résultat (`card_of_output`), la card née d'un run du Studio ; la vue "
+              "« Filiation » du menu d'une card et de `get_item_detail` (`of_card`)",
               'wama/common/services/lineage.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.7.17',
               depends_on=('file_references',)),

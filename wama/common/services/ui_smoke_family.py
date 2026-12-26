@@ -248,7 +248,7 @@ def _mount_family(surface, field, user_id):
 def check_family_gestures(surface, field):
     """Les gestes d'un lot RANGÉ sous sa source, et d'un lot rangé sous une de ses cards (ok, detail)."""
     from django.db.models import Max
-    from wama.common.models import InputProvenance
+    from wama.common.models import InputProvenance, LineageLink
     from wama.common.services.nightly_tests import SkipScenario
     from .ui_smoke import discoverable_pages
 
@@ -261,6 +261,7 @@ def check_family_gestures(surface, field):
     # retire les lignes et leurs fichiers, pas ces traces — retirées après elle, celles du passage
     # seulement (au-delà du dernier identifiant d'avant), d'une card qui n'existe plus.
     trace_floor = InputProvenance.objects.aggregate(m=Max('pk'))['m'] or 0
+    link_floor = LineageLink.objects.aggregate(m=Max('pk'))['m'] or 0      # et ses liens de filiation
     try:
         return _played(surface, field, app, path, jeton)
     finally:
@@ -270,6 +271,41 @@ def check_family_gestures(surface, field):
                                                               object_type=model.__name__)
                  if t.object_id not in alive]
         InputProvenance.objects.filter(pk__in=stale).delete()
+        LineageLink.objects.filter(pk__in=[
+            link.pk for link in LineageLink.objects.filter(pk__gt=link_floor, derived_object_type=model.__name__)
+            if int(link.derived_object_id) not in alive]).delete()
+
+
+def _lineage_told(page, source_id, part_id) -> list:
+    """« Filiation » du menu d'une card (`ROUTE §10.7.17` marche ③, 2026-12-26) : la partie dit sa
+    source, et le clic y mène, choisie ; la source dit ce qui en est issu."""
+    from .ui_smoke_menus import _fermer_menus
+
+    def lines(card_id):
+        page.locator(f'.wama-card[data-id="{card_id}"]:not(.is-batch):visible').first.click(
+            button='right', position={'x': 6, 'y': 6}, timeout=10000)
+        page.wait_for_selector('.wama-card-menu .wama-cm-item', timeout=8000)
+        page.hover('.wama-card-menu .wama-cm-item:has-text("Filiation")')
+        page.wait_for_function("() => { const s = document.querySelector('.wama-cm-sous'); "
+                               "return !!s && !s.querySelector('.fa-spinner') && /Vient de|sont issus|Rien d/.test(s.textContent); }",
+                               timeout=10000)
+        return page.evaluate("() => [...document.querySelectorAll('.wama-cm-sous .wama-cm-item')].map(b => b.textContent.trim())")
+    try:
+        issued = lines(source_id)
+        _fermer_menus(page)
+        origins = lines(part_id)
+        verdicts = [(any(t.startswith('Partie : ') for t in issued), f'la source dit ses parties ({issued[:3]})'),
+                    (any(t.startswith('Partie de ') for t in origins), f'la partie dit sa source ({origins[:3]})')]
+        with page.expect_navigation(wait_until='load', timeout=30000):
+            page.locator('.wama-cm-sous .wama-cm-item:has-text("Partie de ")').first.click(timeout=8000)
+        page.wait_for_load_state('networkidle', timeout=30000)
+        page.wait_for_timeout(1200)
+        chosen = page.evaluate("() => WamaQueueDnd.selectedCards((document.querySelector('.tab-pane[data-domain].active') "
+                               "|| document).querySelector('[data-wama-dnd]'))")
+        verdicts.append((str(source_id) in chosen, f'« Partie de » mène à la source, choisie ({chosen})'))
+        return verdicts
+    except Exception as exc:
+        return [(False, f'« Filiation » du menu d\'une card : {type(exc).__name__} {str(exc)[:120]}')]
 
 
 #: L'état d'une card dérivée et de sa source, dans la page ET au serveur (la route commune).
@@ -538,6 +574,7 @@ def _played(surface, field, app, path, jeton):
                 # file l'offre (un process de l'app compose ses cards dérivées).
                 if page.evaluate("() => !!(document.querySelector('.tab-pane[data-domain].active') || document).querySelector('[data-wama-dnd][data-card-active-url]')"):
                     verdicts += _turned_off_and_on(page, source.pk, cards[1].pk, part_label, composes)
+                verdicts += _lineage_told(page, source.pk, cards[1].pk)
                 # ⧉ du lot rangé puis 🗑 du doublon : la source et son lot restent.
                 before = state['lots']
                 with page.expect_navigation(wait_until='load', timeout=30000):
@@ -581,7 +618,7 @@ def register_family_scenarios():
         register(
             id=f'{surface.app}.family_gestures', app=surface.app, stage='ui',
             description=(f'File {surface.app} : les gestes d\'un lot rangé sous sa source et d\'un lot '
-                         f'rangé sous une de ses cards (posé en place, ZIP, ⚙, ouverture, ⧉, 🗑 — rien '
+                         f'rangé sous une de ses cards (posé en place, ZIP, ⚙, ouverture, filiation, ⧉, 🗑 — rien '
                          f'n\'est lancé)'),
             run=(lambda s=surface, f=field: (lambda ctx: check_family_gestures(s, f)))(),
             timeout_s=300, vram_gb=0.0,

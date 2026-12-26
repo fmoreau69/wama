@@ -1774,14 +1774,16 @@ Les résultats déposés à côté de la source, WAMA efface SA copie de travail
 
 ### La filiation : ce qui est issu de quoi
 
-UNE table (`LineageLink`, décision de Fabien du 2026-12-26, `ROUTE §10.7.17`) : un lien va d'une SOURCE — un élément à l'adresse commune (`process_runs.address`), un fichier ou une adresse (`source_path`), ou les deux — vers ce qui en est ISSU, écrit au geste qui le produit (`record`) et lu par une brique (`issued_from`, `origins`, `still_issued` : un issu ne perd sa source qu'avec la DERNIÈRE origine vivante). Marche ① : les documents du RAG — l'élément versé, le fichier, la page, le texte saisi ou téléversé, le texte gardé au dépôt d'une card (`memory.index.kept_text_origin`) ; l'effacement RGPD, la confirmation d'une suppression (`others`) et « source disparue » le lisent, une cession ne le coupe plus. Marche ② : l'entrée d'une card (`provenance.sync_input_lineage`), l'asset rangé, le fichier libéré (issu-fichier, `derived_path`), ce qui est tiré d'un média pour son aperçu (`video_compat.note_derived`) ; `repoint` fait suivre les liens (`follow`) ; la vue « Vient de / En sont issus » de la fenêtre « Informations » (`of_file`). ⏳ Marche ③ (cards, ⧉, Studio, la composition de D12)
+UNE table (`LineageLink`, décision de Fabien du 2026-12-26, `ROUTE §10.7.17`) : un lien va d'une SOURCE — un élément à l'adresse commune (`process_runs.address`), un fichier ou une adresse (`source_path`), ou les deux — vers ce qui en est ISSU, écrit au geste qui le produit (`record`) et lu par une brique (`issued_from`, `origins`, `still_issued` : un issu ne perd sa source qu'avec la DERNIÈRE origine vivante). Marche ① : les documents du RAG — l'élément versé, le fichier, la page, le texte saisi ou téléversé, le texte gardé au dépôt d'une card (`memory.index.kept_text_origin`) ; l'effacement RGPD, la confirmation d'une suppression (`others`) et « source disparue » le lisent, une cession ne le coupe plus. Marche ② : l'entrée d'une card (`provenance.sync_input_lineage`), l'asset rangé, le fichier libéré (issu-fichier, `derived_path`), ce qui est tiré d'un média pour son aperçu (`video_compat.note_derived`) ; `repoint` fait suivre les liens (`follow`) ; la vue « Vient de / En sont issus » de la fenêtre « Informations » (`of_file`). Marche ③ : les cards — copie ⧉, partie (UN parent, contrainte partielle), variation, extrait, écrits à la naissance (`card_born`, appelé par `duplicate_instance`) ; la card dont une entrée est le résultat (`card_of_output`), la card née d'un run du Studio ; la vue « Filiation » du menu d'une card et de `get_item_detail` (`of_card`)
 
 - **Domicile** : `wama/common/services/lineage.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.7.17](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : La FILIATION — ce qui est issu de quoi, une lecture pour tout WAMA (`ROUTE §10.7.17`).
 - **API publique** (12) :
   - `address(obj) -> dict` — L'adresse d'un élément — celle de `process_runs.address`, la convention commune
   - `record(derived, *, relation, source=None, path='', derived_path='', gesture='', user=None)` — Écrit « `derived` (un élément) ou `derived_path` (un fichier) est issu de `source` (un
-  - `replace_sources(derived, relation, wanted, *, user=None) -> None` — Les liens `relation` de `derived` deviennent EXACTEMENT `wanted` (`{(chemin, geste)}`) : une
+  - `replace_sources(derived, relation, wanted, *, user=None, card_of=None) -> None` — Les liens `relation` de `derived` deviennent EXACTEMENT `wanted` (`{(chemin, geste)}`) : une
+  - `card_of_output(path, user)` — La card dont le fichier `path` est le RÉSULTAT, parmi celles que `user` voit, ou None : le
+  - `card_born(card, source, *, relation='', user=None) -> None` — `card` vient de naître de `source` (`queue_duplication.duplicate_instance`). Rangée SOUS une card
   - `issued_from(instances=(), paths=(), *, model=None)` — Les liens dont la SOURCE est l'un de ces éléments ou l'un de ces fichiers — ce qui en est
   - `origins(derived_model, ids)` — `{id de l'issu (texte): [liens]}` — d'où vient chacun de ces éléments, en une requête.
   - `source_alive(link) -> bool` — La source de ce lien vit-elle encore ? Un élément se cherche ; une origine sans élément (un
@@ -1791,6 +1793,7 @@ UNE table (`LineageLink`, décision de Fabien du 2026-12-26, `ROUTE §10.7.17`) 
   - `follow(old, new, *, folder=False) -> int` — Le fichier (ou le dossier) `old` est devenu `new` : les liens qui le désignent — comme source
   - `connect_signals()` — Un issu qui part emporte ses liens (`CommonConfig.ready`) : un document du RAG — par son
   - `of_file(path, user) -> dict` — La VUE DE FILIATION de `path` (relatif à `media/`, ou `mounts/<id>/…`), pour `user` :
+  - `of_card(item, user) -> dict` — La VUE DE FILIATION d'une card, à la forme de celle d'un fichier (`of_file`) : D'OÙ elle vient (la
 
 ### Langue des identifiants (budget)
 
@@ -2100,6 +2103,9 @@ D'OÙ vient le fichier qu'une card consomme. La frontière était déjà tracée
   - `git_blob_sha1(path) -> str` — Identifiant git d'un fichier — `sha1("blob <taille>\0" + contenu)`, l'empreinte que le Hub
   - `record_provenance(instance, field, *, kind, ref='', original_name='', source_path=None, user=None)` — Enregistre d'où vient `instance.<field>`. Remplace la trace existante, ne l'empile pas.
   - `forget_provenance(instance, field, *, ranks: bool=False) -> int` — Oublie la trace de `instance.<field>` : son entrée est REMPLACÉE par un fichier sans source
+  - `forget_all(instance) -> int` — La card part : ses traces partent avec elle (`queue_duplication.forget_traces`, 2026-12-26) — une
+  - `is_own_result(instance, path) -> bool` — `path` est-il un RÉSULTAT que cette card déclare (`send_to.sorties_de`) ? Un résultat n'a pas de
+  - `input_origins(instance) -> list` — Les traces de cette card qui nomment la source d'une ENTRÉE. `record_origin` en écrivait aussi, à
   - `sync_input_lineage(instance, user=None) -> None` — La FILIATION des entrées (`ROUTE §10.7.17`, marche ② — 2026-12-26) : les liens « entrée » de
   - `ref_for(source_path)` — Adresse d'une source : son chemin relatif à `MEDIA_ROOT` s'il y vit, sinon son chemin brut.
   - `record_import(instance, field, source_path, *, kind='temp')` — La moitié complémentaire de `copy_into_app_input`, pour le motif « copier PUIS créer ».
@@ -3739,7 +3745,7 @@ duplicate_instance(), release_card_files() (retirer une card libère TOUT ce qu'
   - `set_aside_shared(instance, field_names) -> dict` — Avant qu'un passage RÉÉCRIVE les sorties `field_names` de sa card : chaque fichier de sortie que la
   - `delete_file_unless_shared(instance, field_name: str) -> bool` — Suppression VOULUE du fichier d'un objet — mais jamais s'il en reste un porteur.
   - `is_received(instance, user) -> bool` — La card appartient-elle à QUELQU'UN D'AUTRE que `user` (une card qu'on lui a partagée) ?
-  - `duplicate_instance(instance, reset_fields=None, clear_fields=None, *, for_user=None)` — Create a new DB row that shares the same input file(s) as the original.
+  - `duplicate_instance(instance, reset_fields=None, clear_fields=None, *, for_user=None, relation='')` — Create a new DB row that shares the same input file(s) as the original.
   - `copy_subfolder(rel: str, app: str) -> str` — Le sous-dossier d'app où COPIER `rel` chez un autre propriétaire : sa place relative dans le
 
 ### Identité d'un lot (titre, ce qui varie, nom donné)

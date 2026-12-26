@@ -2943,6 +2943,19 @@ def api_access(request):
 
 
 @login_required
+def api_lineage(request):
+    """GET `surface`, `pk` — la FILIATION d'une card (`ROUTE §10.7.17`) : d'où elle vient, ce qui en est
+    issu (`services/lineage.of_card`). Le sous-menu « Filiation » de son « … » ; une card reçue aussi."""
+    from wama.common.services.lineage import of_card
+    from wama.common.utils.preview_registry import PreviewRegistry
+    from wama.common.utils.scoping import visible_or_404
+    model, pk = PreviewRegistry.get_model(request.GET.get('surface') or ''), request.GET.get('pk') or ''
+    if model is None or not pk.isdigit():
+        return JsonResponse({'error': 'élément introuvable'}, status=404)
+    return JsonResponse(of_card(visible_or_404(model, request.user, pk=pk), request.user))
+
+
+@login_required
 @require_POST
 def api_access_request(request):
     """POST `surface`, `pk`, `nature`, `level` — DEMANDER un niveau sur une card reçue ; le

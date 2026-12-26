@@ -2957,8 +2957,9 @@ class LineageLink(models.Model):
     peut avoir plusieurs sources
     (un texte du RAG versé par deux gestes) : c'est un graphe, que lit UNE brique
     (`services/lineage.py`). Marche ① : les documents du RAG ; marche ② : les entrées des cards, les
-    assets de la médiathèque, les fichiers libérés ; les cards et le Studio viendront l'écrire
-    (marche ③).
+    assets de la médiathèque, les fichiers libérés ; marche ③ : les cards — la copie ⧉, la partie, la
+    variation et l'extrait d'une card, celle qu'un « Envoyer vers » a remplie, celle qu'un run du
+    Studio a produite.
 
     `relation` dit la nature du lien (une liste fermée, `RELATIONS`), `gesture` le geste qui l'a posé,
     `user` le compte qui l'a fait."""
@@ -2969,6 +2970,11 @@ class LineageLink(models.Model):
     RELATION_ASSET = 'asset'
     RELATION_RELEASED = 'released'
     RELATION_PREVIEW = 'preview'
+    RELATION_COPY = 'copy'
+    RELATION_PART = 'part'
+    RELATION_VARIATION = 'variation'
+    RELATION_EXTRACT = 'extract'
+    RELATION_OUTPUT = 'output'
     RELATIONS = (
         (RELATION_RAG, 'Versé au RAG'),
         (RELATION_KEPT_TEXT, "Texte gardé au RAG au dépôt d'une card"),
@@ -2976,6 +2982,11 @@ class LineageLink(models.Model):
         (RELATION_ASSET, 'Rangé dans la médiathèque'),
         (RELATION_RELEASED, 'Libéré par une card'),
         (RELATION_PREVIEW, "Tiré d'un média pour son aperçu"),
+        (RELATION_COPY, "Copie d'une card"),
+        (RELATION_PART, "Partie d'une card"),
+        (RELATION_VARIATION, "Variation d'une card"),
+        (RELATION_EXTRACT, "Extrait d'une card"),
+        (RELATION_OUTPUT, "Sortie d'une card ou d'une exécution du Studio"),
     )
 
     source_app = models.CharField(max_length=50, blank=True, default='')
@@ -3008,6 +3019,10 @@ class LineageLink(models.Model):
                         'derived_app', 'derived_object_type', 'derived_object_id', 'derived_path',
                         'relation'],
                 name='un_lien_de_filiation_2'),
+            # La COMPOSITION de D12 (`ROUTE §10.7.11`, pièce 1) : une partie a UN parent.
+            models.UniqueConstraint(
+                fields=['derived_app', 'derived_object_type', 'derived_object_id'],
+                condition=models.Q(relation='part'), name='une_partie_a_un_parent'),
         ]
         indexes = [
             models.Index(fields=['source_app', 'source_object_type', 'source_object_id'],

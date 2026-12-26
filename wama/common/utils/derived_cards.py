@@ -560,8 +560,10 @@ def derive_cards(source, parts, *, field, reset_fields=None):
     source_file = (getattr(getattr(source, field, None), 'name', '') or '') if field else ''
     cards = []
     with transaction.atomic():
+        # La PREMIÈRE née de chaque rôle (la dernière lue) : la copie ⧉ d'une piste garde son rôle sous la
+        # même source, et la relance écrivait dans l'une ou l'autre (2026-12-26).
         existing = {card.derived_role: card for card in
-                    model.objects.filter(derived_from=source).exclude(derived_role='')}
+                    model.objects.filter(derived_from=source).exclude(derived_role='').order_by('-pk')}
         lot = family_lot(source, existing.values())
         row = 'row_index' if link.get('item_model') is not None else link.get('row_field')
         for part in parts:

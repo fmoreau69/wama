@@ -365,6 +365,20 @@ def _consolidate_lot_cards(run, elements):
                                   f"regroupées en lot — {exc}", level='warning')
 
 
+def _note_card(run, app, item_id, user) -> None:
+    """La card que ce run vient de créer dit d'où elle vient (la FILIATION, `ROUTE §10.7.17` marche ③) :
+    le run le savait seul, dans l'état de ses nœuds. Ne fait jamais échouer le run."""
+    from wama.common.models import LineageLink
+    from wama.common.services import lineage
+    from wama.common.services.process_runs import safely
+    from wama.common.utils.detail_registry import DetailRegistry
+    entry = DetailRegistry.get(DetailRegistry.key(app))
+    card = entry['model'].objects.filter(pk=item_id).first() if entry else None
+    if card is not None:
+        safely(lineage.record, card, relation=LineageLink.RELATION_OUTPUT, source=run,
+               gesture='studio.node', user=user)
+
+
 def _execute_run(run, task_id, notify=True):
     from .services.runners import runner_for
 
@@ -624,6 +638,7 @@ def _execute_run(run, task_id, notify=True):
             _console(user.id, f"Studio run #{run.pk} : nœud {app} — création")
             item_id = runner['create'](user, inputs, node.get('params') or {})
             _save_state(nid, item_id=item_id)
+            _note_card(run, app, item_id, user)
             runner['start'](user, item_id)
 
             deadline = time.time() + NODE_TIMEOUT_S

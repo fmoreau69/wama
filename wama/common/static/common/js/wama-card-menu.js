@@ -422,6 +422,45 @@
     }
 
     /**
+     * FILIATION (2026-12-26, `ROUTE §10.7.17` marche ③) — d'où vient cette card, ce qui en est issu :
+     * chaque ligne nomme l'autre élément, et son clic ouvre sa card dans la file de son app. Lu au
+     * serveur à l'ouverture (`common/api/lineage/`), qui ne nomme jamais l'élément d'un autre compte.
+     */
+    function lineageEntry(co) {
+        var ICONS = { rag: 'fas fa-book', kept_text: 'fas fa-book', asset: 'fas fa-photo-film',
+                      copy: 'fas fa-clone', part: 'fas fa-puzzle-piece', variation: 'fas fa-shuffle',
+                      extract: 'fas fa-scissors', output: 'fas fa-diagram-project' };
+        function line(row) {
+            var open = row.url && row.pk && global.WamaQueue && WamaQueue.openCard;
+            return { icone: ICONS[row.relation] || 'fas fa-right-to-bracket', libelle: row.text,
+                     desactive: !open, agir: function () { WamaQueue.openCard(row.url, row.pk); } };
+        }
+        function group(title, rows) {
+            return rows.length ? [{ vide: true, libelle: title }].concat(rows.map(line)) : [];
+        }
+        return {
+            icone: 'fas fa-sitemap', libelle: 'Filiation',
+            sous: [{ chargement: true }],
+            videLibelle: "Rien d'autre : cette card ne vient d'aucun élément, et rien n'en est issu",
+            charger: function () {
+                return fetch('/common/api/lineage/?surface=' + encodeURIComponent(co.surface)
+                             + '&pk=' + encodeURIComponent(co.pk), { credentials: 'same-origin' })
+                    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+                    .then(function (d) {
+                        var origins = group('Vient de', d.origins || []);
+                        var issued = group('En sont issus', d.issued || []);
+                        if (d.others) {
+                            issued.push({ vide: true, libelle: d.others > 1
+                                ? "et " + d.others + " éléments d'autres comptes"
+                                : "et un élément d'un autre compte" });
+                        }
+                        return origins.concat(origins.length && issued.length ? [{ separateur: true }] : [], issued);
+                    });
+            },
+        };
+    }
+
+    /**
      * TOUS les gestes d'élément pour des coordonnées — Partager…, Ajouter à la médiathèque…,
      * Ajouter au RAG — dans l'ordre du menu de card. C'est ce que l'arbre de fichiers consomme
      * (« Envoyer vers… », lui, y existe déjà par chemin, résolu au serveur). `nom` : ce que la
@@ -1275,6 +1314,7 @@
         if (cibles.length === 1 && !card.classList.contains('is-batch')
                 && global.WamaShare && WamaShare.coordonnees(card)) {
             entrees.push.apply(entrees, entreesGarder(WamaShare.coordonnees(card)));
+            entrees.push(lineageEntry(WamaShare.coordonnees(card)));
         }
 
         // CLASSER DANS… (2026-12-24, `WAMA_COLLABORATION §4.9`) — ranger sans déplacer : une card, une

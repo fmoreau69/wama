@@ -185,7 +185,11 @@ def render_for_sending(surface: str, elements, formats, user) -> list:
     `user` (`users/<uid>/<app>/output/`, nom du ⬇) — l'import le POINTE ensuite, sans copie.
     Le même rendu, octet pour octet, reprend le même fichier ; un rendu qui a changé (texte
     corrigé depuis) en prend un nouveau, pour ne jamais modifier sous elle l'entrée d'une card déjà
-    servie. Un élément qui ne rend pas un format est sauté. Rend les chemins relatifs à `media/`."""
+    servie. Un élément qui ne rend pas un format est sauté. Le fichier rendu dit sa card (la FILIATION :
+    aucune colonne ne le porte), et la card qui le reçoit la nomme. Rend les chemins relatifs à `media/`."""
+    from wama.common.models import LineageLink
+    from wama.common.services import lineage
+    from wama.common.services.process_runs import safely
     from wama.common.utils.export_formats import export_builder_for, rendered_stem
     from wama.common.utils.media_paths import (get_app_media_path, get_relative_media_path,
                                                get_unique_filename)
@@ -209,6 +213,8 @@ def render_for_sending(surface: str, elements, formats, user) -> list:
             if not (folder / name).exists():
                 (folder / name).write_bytes(data)
             paths.append(get_relative_media_path(surface, user.id, 'output', name))
+            safely(lineage.record, None, relation=LineageLink.RELATION_OUTPUT, source=element,
+                   derived_path=paths[-1], gesture='send_to.render', user=user)
     return paths
 
 

@@ -1085,13 +1085,15 @@ def _unitary_copy(card, user):
     from wama.common.services.light_inputs import InputUnreachable
     from wama.common.utils.batch_common import place_copy
     from wama.common.utils.batch_views import element_declaration
+    from wama.common.models import LineageLink
     from wama.common.utils.queue_duplication import duplicate_instance
     declared = element_declaration(type(card))
     if declared is None:
         raise EditRefused("Cette application ne déclare pas comment copier une card : rien ne s'extrait.")
     try:
         copy = duplicate_instance(card, for_user=user, reset_fields=dict(declared['reset_on_duplicate']),
-                                  clear_fields=list(declared['output_fields']))
+                                  clear_fields=list(declared['output_fields']),
+                                  relation=LineageLink.RELATION_EXTRACT)
     except InputUnreachable as exc:         # reçue, son entrée n'est plus que chez son propriétaire (⧉)
         raise EditRefused(str(exc))
     place_copy(copy, card, batch_model=declared['batch_model'], item_extra=declared['item_extra'],

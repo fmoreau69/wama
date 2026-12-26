@@ -204,13 +204,27 @@ def forget_traces(instance) -> None:
     D'EXÉCUTION (ROUTE §10.6 4.1 — une ligne dont l'élément n'existe plus ne serait plus jamais lue),
     ce qu'elle AJOUTAIT à son pipeline (`card_pipelines`, ROUTE §10.6 3.2bis marche 2) et ses VERSIONS
     (2026-12-02 : elles portent le contenu de ses résultats), comme les PROPOSITIONS faites sur son
-    texte (2026-12-04) et les PISTES de ses réglages (2026-12-06), et ses PARTAGES (2026-12-23 :
-    accords et rangement chez ses destinataires, `sharing.forget`). Ne lève jamais."""
+    texte (2026-12-04) et les PISTES de ses réglages (2026-12-06), ses PARTAGES (2026-12-23 :
+    accords et rangement chez ses destinataires, `sharing.forget`), et ce qui la dit ISSUE d'autre chose
+    (2026-12-26 : ses traces de provenance et ses liens de filiation ; ceux dont elle est la SOURCE
+    restent, ils disent d'où viennent les autres). Ne lève jamais."""
     from wama.common.services import (card_history, card_pipelines, process_runs, revisions,
                                       setting_tracks, sharing, text_proposals)
     for forget in (process_runs.forget, card_pipelines.forget, revisions.forget, text_proposals.forget,
-                   setting_tracks.forget, card_history.forget, sharing.forget):
+                   setting_tracks.forget, card_history.forget, sharing.forget, _forget_origins):
         process_runs.safely(forget, instance)
+
+
+def _forget_origins(instance) -> None:
+    from wama.common.services import lineage
+    from wama.common.utils import provenance
+    provenance.forget_all(instance)
+    lineage.forget(instance)
+
+
+def _note_birth(copy, source, relation, user) -> None:
+    from wama.common.services import lineage
+    lineage.card_born(copy, source, relation=relation, user=user)
 
 
 def release_held_file(instance, file_name: str, *, holder, holder_field: str, origin: str) -> bool:
@@ -350,7 +364,7 @@ def is_received(instance, user) -> bool:
     return owner is not None and getattr(user, 'pk', None) is not None and owner != user.pk
 
 
-def duplicate_instance(instance, reset_fields=None, clear_fields=None, *, for_user=None):
+def duplicate_instance(instance, reset_fields=None, clear_fields=None, *, for_user=None, relation=''):
     """
     Create a new DB row that shares the same input file(s) as the original.
 
@@ -373,6 +387,9 @@ def duplicate_instance(instance, reset_fields=None, clear_fields=None, *, for_us
                       FileFields and nullable fields → None if null=True, else ''.
                       Use for output files and result/text fields that must start empty.
         for_user:     who asks for the copy (None = the owner, as before).
+        relation:     what the new card is to `instance` in the LINEAGE when the gesture says it better
+                      than « a copy » (`LineageLink.RELATION_EXTRACT`) ; a card cut out of another
+                      (`derived_from`) says it by its role (`lineage.card_born`).
 
     Returns:
         The new, saved model instance.
@@ -411,6 +428,12 @@ def duplicate_instance(instance, reset_fields=None, clear_fields=None, *, for_us
                 except Exception:
                     pass
 
+    # La copie d'une VARIATION en est une nouvelle, à son rôle (D-c, 2026-12-09) — pour toute copie,
+    # celle d'un lot comprise (2026-12-26 : seul le ⧉ d'une card le faisait).
+    if hasattr(obj, 'derived_role') and 'derived_role' not in (reset_fields or {}):
+        from wama.common.utils.derived_cards import copy_role
+        obj.derived_role = copy_role(obj)
+
     # Les fichiers d'ORIGINE gardés par la brique de sortie (`NativeOutputsMixin`) sont ceux du
     # résultat de la card source : une copie repart sans résultat, donc sans eux — pour toute app
     # qui hérite le champ, sans une ligne par app.
@@ -436,6 +459,9 @@ def duplicate_instance(instance, reset_fields=None, clear_fields=None, *, for_us
                 setattr(obj, field_name, None if declared[field_name].null else '')
 
     obj.save()
+    # Elle dit de quelle card elle est née (la FILIATION, `ROUTE §10.7.17` marche ③).
+    from wama.common.services.process_runs import safely
+    safely(_note_birth, obj, instance, relation, for_user or getattr(obj, 'user', None))
     if received:
         _copy_files_to(obj, for_user)
     else:
@@ -461,11 +487,12 @@ def duplicate_instance(instance, reset_fields=None, clear_fields=None, *, for_us
 def _make_own(obj, user):
     """La copie d'une card reçue devient l'objet de `user` : propriétaire, visibilité privée, et
     hors du lot du propriétaire d'origine (une FK directe vers un lot est vidée — l'app la range
-    ensuite comme une card neuve)."""
+    ensuite comme une card neuve). Elle quitte aussi la FAMILLE de l'original (2026-12-26) : la copie
+    d'une piste reçue désignait la card d'un autre compte ; son rôle reste, comme quand sa source part."""
     from django.db import models as dj_models
     from wama.common.utils.batch_common import batch_model_for
     for name, value in (('user', user), ('visibility', 'private'), ('scope_org_unit', None),
-                        ('scope_project', None)):
+                        ('scope_project', None), ('derived_from', None)):
         if any(f.name == name for f in obj._meta.concrete_fields):
             setattr(obj, name, value)
     batch_model = batch_model_for(type(obj))

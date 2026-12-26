@@ -209,6 +209,7 @@ urlpatterns = [
     path('api/replace-grant/', views.api_replace_grant, name='api_replace_grant'),
     # DEMANDES d'accès sur une card reçue (2026-10-03, `ObjectGrant`) — et la page où l'on répond.
     path('api/access/', views.api_access, name='api_access'),
+    path('api/lineage/', views.api_lineage, name='api_lineage'),
     path('api/access/request/', views.api_access_request, name='api_access_request'),
     path('requests/<int:pk>/', views.access_request_page, name='access_request'),
     path('requests/<int:pk>/answer/', views.api_access_request_answer, name='access_request_answer'),

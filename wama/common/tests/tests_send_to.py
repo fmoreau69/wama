@@ -611,6 +611,17 @@ class BatchSentArrivesAsABatchTest(TestCase):
         names = [link.reading.original_filename
                  for link in new_batches.get().items.select_related('reading').order_by('row_index')]
         self.assertEqual(['first.png', 'second.png'], names)
+        # La FILIATION (`ROUTE §10.7.17` marche ③) : chaque card reçue nomme CELLE dont elle a le résultat,
+        # et celle-ci dit où il est parti — l'assistant le lit par la même vue.
+        from wama import tool_api
+        from wama.common.services.lineage import of_card
+        for link, job in zip(new_batches.get().items.select_related('reading').order_by('row_index'), jobs):
+            (origin,) = tool_api.get_item_detail(self.u, 'reader', link.reading.pk)['lineage']['origins']
+            self.assertEqual(('input', 'converter', job.pk),
+                             (origin['relation'], origin['surface'], origin['pk']))
+            self.assertEqual([('reader', link.reading.pk)],
+                             [(row.get('surface'), row.get('pk')) for row in of_card(job, self.u)['issued']],
+                             of_card(job, self.u))
         self.assertEqual(2, ReadingItem.objects.filter(user=self.u).count())
 
 
@@ -686,6 +697,12 @@ class ReceivedCardSendToTest(TestCase):
         self.assertEqual(self.bob, item.user)
         self.assertTrue(item.input_file.name.startswith(f'users/{self.bob.id}/'),
                         f"{item.input_file.name} : l'entrée du destinataire doit être SA copie")
+        # Et sa FILIATION dit une card d'un autre compte, sans la nommer ; l'expéditeur la voit comptée.
+        from wama.common.services.lineage import of_card
+        self.assertEqual([{'relation': 'input',
+                           'text': "Son entrée est le résultat d'une card d'un autre compte"}],
+                         of_card(item, self.bob)['origins'])
+        self.assertEqual(([], 1), (of_card(job, self.owner)['issued'], of_card(job, self.owner)['others']))
 
     def test_a_card_that_is_not_shared_stays_refused_at_both_doors(self):
         import json
@@ -815,6 +832,12 @@ class LateBindingSendToTest(TestCase):
         self.assertEqual(200, sent.status_code, sent.content[:300])
         self.assertEqual([path], list(Media.objects.filter(user=self.u)
                                       .values_list('file', flat=True)))
+        # Aucune colonne du transcript ne porte ce fichier : il dit sa card par son lien, que lisent la
+        # card qui le reçoit et la fenêtre « Informations » du fichier (la FILIATION, marche ③).
+        from wama.common.services.lineage import of_card, of_file
+        (origin,) = of_card(Media.objects.get(user=self.u), self.u)['origins']
+        self.assertEqual(('transcriber', t.pk), (origin['surface'], origin['pk']))
+        self.assertEqual([t.pk], [row.get('pk') for row in of_file(path, self.u)['origins']])
 
     def test_the_same_rendering_reuses_its_file_and_a_changed_one_never_overwrites_it(self):
         t = self._transcript()

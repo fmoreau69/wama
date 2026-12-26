@@ -13328,7 +13328,7 @@ brique (`by_frame` nomme la clé d'identité ; `_links` relie d'abord par elle, 
 place, avec son seuil), sans effet par défaut — détail : `CAM_ANALYZER_CHAINE_TRAITEMENT.md`, « Repris
 le 2026-12-17 », point 2. Elle s'écrit avec son premier consommateur, pas avant.
 
-#### 10.7.17 La FILIATION — ce qui est issu de quoi, une lecture pour tout WAMA (cartographie du 2026-12-25 ; ✅ décidée le 2026-12-26 — une seule table — ; 🔄 marches ① et ② livrées, ③ à ⑤ ⏳)
+#### 10.7.17 La FILIATION — ce qui est issu de quoi, une lecture pour tout WAMA (cartographie du 2026-12-25 ; ✅ décidée le 2026-12-26 — une seule table — ; 🔄 marches ① à ③ livrées, ④ et ⑤ ⏳)
 
 **La demande (Fabien, 2026-12-25)** : *« Ne faut-il pas faire un mécanisme universel, global et commun
 dans tout WAMA pour les éléments dérivés afin de tracer ce qui est dérivé via le RAG, etc. […] Toutes
@@ -13393,12 +13393,12 @@ les copies, ni le RAG, ni les fichiers qui en sont issus, ni rien d'un dossier c
    de lecture — ✅ les deux le 2026-12-26 (marche ②, « Restes soldés »). Éprouvé alors, et plus grave que
    noté : le « défaire » suivant RETIRAIT de l'historique les gestes posés sous l'ancien nom
    (`media_marks._adopt`), et une version gardée perdait ses entrées.
-5. **⧉ ne garde aucune parenté** (V2) ; une copie d'une piste garde le `derived_from` de l'original
+5. ✅ par la marche ③ (2026-12-26, les trois points). **⧉ ne garde aucune parenté** (V2) ; une copie d'une piste garde le `derived_from` de l'original
    (`composer/views.py:220`, relevé, non éprouvé) ; une copie d'une card REÇUE garde un `derived_from`
    vers la card d'un autre compte (`queue_duplication._make_own`).
 6. **L'effacement RGPD, le partage et la cession ignorent les éléments issus** du même propriétaire
    (pistes d'un morceau effacé, assets) : `share_removal` ne lit ni `derived_from` ni `UserAsset`.
-7. **Les provenances ne s'oublient jamais** (absentes de `forget_traces`).
+7. ✅ par la marche ③ (2026-12-26). **Les provenances ne s'oublient jamais** (absentes de `forget_traces`).
 
 ##### La proposition — UNE table de filiation, la convention de D12
 
@@ -13440,7 +13440,7 @@ cession, le partage lisent le lien ; ⑤ les anciens champs deviennent des proje
 aujourd'hui — à lui faire lire avec la marche ①.
 
 **✅ Décision de Fabien du 2026-12-26** : *« Oui, une seule table, ta proposition me convient. »* La
-contrainte « une partie a UN parent » de D12 sera une contrainte partielle de cette table (marche ③).
+contrainte « une partie a UN parent » de D12 est une contrainte partielle de cette table (✅ marche ③).
 
 **🔄 Marche ① livrée le 2026-12-26** — le RAG :
 - la table `common.LineageLink` (migration `common/0081`, création pure) et la brique
@@ -13481,8 +13481,9 @@ sont PAS recopiées en liens, la vue les lit là où elles sont (le lecteur d'ab
   éléments d'autres comptes sont comptés, jamais nommés ; l'outil `inspect_user_file` la reçoit par la
   même vue. Geste navigateur « Vient de » (fichier libéré, `common.released_files`) : ✅ joué le
   2026-12-26 à 08:26, vert ; le scénario entier reste rouge pour deux raisons antérieures (l'onglet
-  « Inutilisés », `MEDIA_STORAGE_TIERING` D39, et des 404 à la console : les sons disparus de deux cards
-  témoins d'un autre scénario, `temoin_lot_nocturne_1/2.wav`, restées dans la file du compte de test).
+  « Inutilisés », `MEDIA_STORAGE_TIERING` D39 — ✅ corrigé le même jour —, et des 404 à la console : les sons disparus de deux cards
+  témoins d'un autre scénario, `temoin_lot_nocturne_1/2.wav`, restées dans la file du compte de test —
+  ✅ retirées le 2026-12-26).
 - ✅ **Restes soldés le 2026-12-26** :
   - l'asset COPIÉ d'un dossier connecté dit son origine (`library.add_connected`) : `mount_address` rend
     l'adresse `mounts/<id>/…` depuis le chemin réel (ce paragraphe disait à tort qu'aucune adresse
@@ -13500,6 +13501,33 @@ sont PAS recopiées en liens, la vue les lit là où elles sont (le lecteur d'ab
   - Limites dites : un dossier connecté reconnecté reçoit un autre numéro, l'adresse d'origine d'avant ne
     s'y résout plus (elle s'affiche telle quelle) ; un fichier renommé AVANT ce correctif garde ses gestes
     sous l'ancien nom. Geste navigateur « Copie de lecture » : ✅ joué le 2026-12-26 à 13:16, vert.
+
+**✅ Marche ③ livrée le 2026-12-26** — les cards (geste « Filiation » joué le jour même sur un serveur
+jetable portant ce code, `composer.family_gestures` vert ; `common.released_files` y est vert aussi, 24/24).
+Trois mots ajoutés à la liste fermée au moment d'écrire (*copie, partie, variation, extrait, sortie* :
+migration `common/0085`), et la composition de D12 : une card est la PARTIE d'une seule autre, tenue par
+la base (`une_partie_a_un_parent`, contrainte partielle).
+- les écrivains : TOUTE copie de card passe par `queue_duplication.duplicate_instance`, qui écrit la
+  naissance en un lieu (`lineage.card_born`) — copie ⧉ (d'une card, d'un lot, d'une card reçue), partie,
+  variation, extrait ; l'entrée qu'un « Envoyer vers » ou un nœud d'amont remplit nomme la CARD dont elle
+  est le résultat, et plus seulement un chemin (`provenance.sync_input_lineage`, `lineage.card_of_output`) ;
+  le fichier rendu pour un envoi (aucune colonne ne le porte) dit la sienne ; une card créée par une
+  exécution du Studio dit laquelle (`studio.tasks._note_card`) ;
+- le retrait d'une card emporte ses liens ET ses traces de provenance (`forget_traces`) ; ceux dont elle
+  est la source restent, dits « (retirée) » ;
+- la VUE d'une card (`lineage.of_card`, `common:api_lineage`) : l'entrée « Filiation » de son menu « … »,
+  chaque ligne ouvre l'autre card ; l'assistant la reçoit dans `get_item_detail` (`lineage`). Une card d'un
+  autre compte est dite, jamais nommée ; les familles d'avant les liens se lisent sur `derived_from` ;
+- défauts trouvés en route et corrigés : la relance d'une source pouvait écrire dans la COPIE d'une piste
+  au lieu de la piste (`derive_cards`) ; ⧉ d'un lot laissait deux variations sous un même rôle ; la copie
+  d'une piste reçue restait rangée sous la card d'un autre compte (`_make_own`) ; « Envoyer vers » écrivait
+  une provenance sur la card qui avait PRODUIT le fichier, qui se disait issue d'elle-même
+  (`provenance.is_own_result`).
+- Limites dites : les copies ⧉ et les cards du Studio d'avant la marche n'ont pas de lien (rien ne les
+  désignait) ; les traces de cards déjà retirées restent en base ; l'ENTRÉE d'une card envoyée telle
+  quelle à une autre app laisse encore une trace sur la première (son propre fichier pour source).
+- Contrôles : `tests_queue_delete_contract` (⧉ et retrait, chaque app), `tests_process_pipeline`
+  (`VariationsOfACardTest`), `tests_send_to`, `tests_node_states` ; geste `<app>.family_gestures`.
 
 ### §10.8 — LA SUPERVISION DES PROCESS ET DES ROUTES : un état des lieux, des échecs qui disent leur cause, un assistant qui en est prévenu (plan acté le 2026-12-09 ; 🔄 S1 et S2 amorcés le 2026-12-10, S3 à S5 ⏳ — état au 10.8.8)
 

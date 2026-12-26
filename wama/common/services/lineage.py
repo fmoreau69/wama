@@ -20,6 +20,12 @@ pistes, relevés : `video_compat.note_derived`) ; les liens SUIVENT un fichier d
 « Informations » du gestionnaire et l'outil `inspect_user_file`. Les écritures d'avant la marche
 (traces, `UserAsset.source_app`, `ReleasedFile.origin`) se lisent là où elles sont quand aucun lien
 ne les double encore : le lecteur d'abord, les tables ensuite (`ROUTE §10.7.11`).
+
+Marche ③ (2026-12-26) : les CARDS. Une card née d'une autre l'écrit à sa naissance, en UN lieu
+(`card_born`, appelé par `queue_duplication.duplicate_instance`, la seule fabrique d'une copie) : copie ⧉,
+partie, variation, extrait. L'entrée qu'un « Envoyer vers » remplit nomme la CARD dont elle est le
+résultat, et plus seulement un chemin (`card_of_output`) ; une card qu'un run du Studio crée le nomme.
+La vue d'une card (`of_card`) : son menu « … », et l'outil `get_item_detail`.
 """
 from __future__ import annotations
 
@@ -62,17 +68,58 @@ def _norm(path) -> str:
     return str(path or '').replace('\\', '/').strip().lstrip('/')[:PATH_MAX]
 
 
-def replace_sources(derived, relation, wanted, *, user=None) -> None:
+def replace_sources(derived, relation, wanted, *, user=None, card_of=None) -> None:
     """Les liens `relation` de `derived` deviennent EXACTEMENT `wanted` (`{(chemin, geste)}`) : une
-    écriture qui se remplace (la trace d'une entrée, `record_provenance`) emporte son ancien lien."""
+    écriture qui se remplace (la trace d'une entrée, `record_provenance`) emporte son ancien lien. Un
+    chemin déjà lié garde son lien. `card_of(chemin, geste)` : la card dont ce fichier est le résultat,
+    ou None — demandée pour un chemin NEUF seulement (elle se cherche)."""
     from wama.common.models import LineageLink
     if derived is None or derived.pk is None:
         return
     paths = {str(path)[:PATH_MAX]: gesture for path, gesture in wanted if path}
     current = LineageLink.objects.filter(**_side('derived', derived), relation=relation)
     current.exclude(source_path__in=list(paths)).delete()
+    held = set(current.values_list('source_path', flat=True))
     for path, gesture in paths.items():
-        record(derived, relation=relation, path=path, gesture=gesture, user=user)
+        if path not in held:
+            record(derived, relation=relation, path=path, gesture=gesture, user=user,
+                   source=card_of(path, gesture) if card_of is not None else None)
+
+
+def card_of_output(path, user):
+    """La card dont le fichier `path` est le RÉSULTAT, parmi celles que `user` voit, ou None : le
+    fichier rendu pour un envoi dit la sienne par son lien (`send_to.render_for_sending`) ; une sortie
+    déclarée se retrouve par `send_to.item_for_output_path`."""
+    from wama.common.models import LineageLink
+    from wama.common.services.send_to import item_for_output_path
+    link = LineageLink.objects.filter(derived_path=_norm(path),
+                                      relation=LineageLink.RELATION_OUTPUT).order_by('-pk').first()
+    if link is not None:
+        return _element(link.source_app, link.source_object_type, link.source_object_id)
+    return item_for_output_path(user, path, visible=True)[1]
+
+
+def _cut_relation(card) -> str:
+    """La relation d'une card DÉCOUPÉE d'une autre, lue sur son rôle (`derived_cards.role_kind`)."""
+    from wama.common.models import LineageLink
+    from wama.common.utils import derived_cards
+    return {derived_cards.SEGMENT: LineageLink.RELATION_EXTRACT,
+            derived_cards.VARIATION: LineageLink.RELATION_VARIATION}.get(
+        derived_cards.role_kind(getattr(card, 'derived_role', '')), LineageLink.RELATION_PART)
+
+
+def card_born(card, source, *, relation='', user=None) -> None:
+    """`card` vient de naître de `source` (`queue_duplication.duplicate_instance`). Rangée SOUS une card
+    (`derived_from`), elle en est la partie, la variation ou l'extrait, selon son rôle ; née d'une AUTRE
+    card que ce parent, elle en est aussi la copie — `relation` quand le geste dit mieux (un extrait
+    devenu card unitaire)."""
+    from wama.common.models import LineageLink
+    parent = getattr(card, 'derived_from', None)
+    if parent is not None:
+        record(card, relation=_cut_relation(card), source=parent, gesture='card.derive', user=user)
+    if parent is None or parent.pk != source.pk:
+        record(card, relation=relation or LineageLink.RELATION_COPY, source=source,
+               gesture='card.duplicate', user=user)
 
 
 def _of_model(qs, model, prefix):
@@ -215,6 +262,10 @@ def _label(obj, app='', object_type='', object_id='') -> str:
     from django.apps import apps
     if obj is not None and obj._meta.label == 'media_library.UserAsset':
         return f'asset « {obj.name} »'
+    if obj is not None:
+        from wama.common.utils.detail_registry import DetailRegistry
+        if DetailRegistry.surface_of(type(obj)) is None:
+            return f'« {obj} »'
     app = obj._meta.app_label if obj is not None else app
     try:
         name = apps.get_app_config(app).verbose_name
@@ -234,6 +285,9 @@ _INPUT_KINDS = {'url': 'Téléchargé depuis', 'mount': 'Copié du dossier conne
 
 
 def _input_text(kind, ref, user) -> str:
+    if kind == 'app' and _norm(ref).startswith('users/') \
+            and not _norm(ref).startswith(f'users/{getattr(user, "pk", None)}/'):
+        return "Copié d'un fichier d'un autre compte"
     return f"{_INPUT_KINDS.get(kind, 'Copié depuis')} : {_place(ref, user)}"
 
 
@@ -264,6 +318,35 @@ def _preview_files(path) -> list:
     return [{'relation': LineageLink.RELATION_PREVIEW, 'text': text} for text in said]
 
 
+def _unnamed(relation, verb) -> dict:
+    """« Copie d'une card d'un autre compte » — on dit le lien, jamais laquelle."""
+    return {'relation': relation,
+            'text': f"{verb}une card d'un autre compte".replace(' de une ', " d'une ")}
+
+
+def _line(relation, verb, link, side, user, tail='') -> dict:
+    """Une ligne de la vue : l'élément au bout `side` (`source`, `derived`) de `link`, nommé. Une card de
+    l'utilisateur porte de quoi l'ouvrir (`url`, `pk`) ; celle d'un autre compte ne se nomme pas ; un
+    élément retiré le dit."""
+    address = tuple(getattr(link, f'{side}_{name}') for name in ('app', 'object_type', 'object_id'))
+    obj = _element(*address)
+    if obj is None:
+        return {'relation': relation, 'text': f'{verb}{_label(None, *address)} (retirée)'}
+    if not _visible(obj, user):
+        return _unnamed(relation, verb)
+    return _own_line(relation, verb, obj, tail)
+
+
+def _own_line(relation, verb, obj, tail='') -> dict:
+    from wama.common.services.journal import family_queue_url
+    from wama.common.utils.detail_registry import DetailRegistry
+    line = {'relation': relation, 'text': f'{verb}{_label(obj)}{tail}'}
+    surface = DetailRegistry.surface_of(type(obj))
+    if surface:
+        line.update(surface=surface, pk=obj.pk, url=family_queue_url(surface, type(obj)))
+    return line
+
+
 def of_file(path, user) -> dict:
     """La VUE DE FILIATION de `path` (relatif à `media/`, ou `mounts/<id>/…`), pour `user` :
     `{'origins': [{'relation', 'text'}], 'issued': [...], 'others': n}` — D'OÙ il vient (la source de
@@ -285,10 +368,13 @@ def of_file(path, user) -> dict:
         holder = _element(*ref['label'].split('.', 1), ref['pk'])
         if not _visible(holder, user):
             continue
-        links = list(LineageLink.objects.filter(**_side('derived', holder))
-                     .exclude(relation__in=in_rag))
+        links = list(LineageLink.objects.filter(
+            **_side('derived', holder),
+            relation__in=[LineageLink.RELATION_INPUT, LineageLink.RELATION_ASSET]))
         for link in links:
-            if link.relation == LineageLink.RELATION_INPUT and link.source_path != path:
+            if link.relation == LineageLink.RELATION_INPUT and link.source_object_id:
+                origins.append(_line(link.relation, 'Résultat de ', link, 'source', user))
+            elif link.relation == LineageLink.RELATION_INPUT and link.source_path != path:
                 origins.append({'relation': link.relation, 'text': _input_text(
                     link.gesture.partition('.')[2], link.source_path, user)})
             elif link.relation == LineageLink.RELATION_ASSET and link.gesture == 'library.add_connected':
@@ -325,6 +411,10 @@ def of_file(path, user) -> dict:
             from wama.common.services.released_files import origin_label
             origins.append({'relation': LineageLink.RELATION_RELEASED,
                             'text': f'Libéré par {origin_label(row.origin)}'})
+    for link in LineageLink.objects.filter(derived_path=path, relation=LineageLink.RELATION_OUTPUT):
+        origins.append(_line(link.relation, 'Résultat de ', link, 'source', user))
+    # Deux cards qui portent ce fichier disent la même origine : une ligne.
+    origins = list({line['text']: line for line in origins}.values())
 
     # CE QUI EN EST ISSU — par les liens, puis les traces d'avant eux.
     seen = set()
@@ -350,4 +440,72 @@ def of_file(path, user) -> dict:
         issued.append({'relation': LineageLink.RELATION_RAG,
                        'text': f"Document de votre RAG : {doc['name']}"})
     issued += _preview_files(path)
+    return {'origins': origins, 'issued': issued, 'others': others}
+
+
+# --- La VUE DE FILIATION d'une card ----------------------------------------------------------------
+
+def of_card(item, user) -> dict:
+    """La VUE DE FILIATION d'une card, à la forme de celle d'un fichier (`of_file`) : D'OÙ elle vient (la
+    card dont elle est la copie, la partie, la variation ou l'extrait, l'exécution du Studio qui l'a
+    produite, celle dont son entrée est le résultat, l'adresse ou le dossier de cette entrée) et CE QUI
+    EN EST ISSU (copies, parties, cards qui ont reçu son résultat, assets, documents de votre RAG).
+    Les lignes sont celles que `user` peut voir nommées (`_line`) ; `others` : les issus d'autres
+    comptes, comptés. Les écritures d'avant les liens (`derived_from`, traces, `UserAsset.source_app`) se
+    lisent là où elles sont quand aucun lien ne les double."""
+    from wama.common.models import LineageLink as L
+    from wama.common.utils.provenance import input_origins
+    from_card = {L.RELATION_COPY: 'Copie de ', L.RELATION_PART: 'Partie de ',
+                 L.RELATION_VARIATION: 'Variation de ', L.RELATION_EXTRACT: 'Extrait de ',
+                 L.RELATION_OUTPUT: 'Produite par '}
+    cuts = (L.RELATION_PART, L.RELATION_VARIATION, L.RELATION_EXTRACT)
+    origins, issued, others = [], [], 0
+    if item is None or item.pk is None or user is None:
+        return {'origins': origins, 'issued': issued, 'others': others}
+
+    links = list(L.objects.filter(**_side('derived', item)).order_by('pk'))
+    origins += [_line(link.relation, from_card[link.relation], link, 'source', user)
+                for link in links if link.relation in from_card]
+    parent = getattr(item, 'derived_from', None)
+    if parent is not None and not any(link.relation in cuts for link in links):
+        relation = _cut_relation(item)
+        origins.insert(0, _own_line(relation, from_card[relation], parent) if _visible(parent, user)
+                       else _unnamed(relation, from_card[relation]))
+    inputs = [link for link in links if link.relation == L.RELATION_INPUT]
+    said = [(link.gesture.partition('.')[2], link.source_path, link) for link in inputs]
+    if not inputs:
+        said = [(row.kind, row.ref, None) for row in input_origins(item)]
+    for kind, ref, link in said[:VIEW_LIMIT]:
+        if link is not None and link.source_object_id:
+            origins.append(_line(L.RELATION_INPUT, 'Son entrée est le résultat de ', link, 'source', user))
+        elif not (kind == 'app' and parent is not None):      # une partie : déjà dite par sa card
+            text = _input_text(kind, ref, user)
+            origins.append({'relation': L.RELATION_INPUT, 'text': f'Son entrée : {text[0].lower()}{text[1:]}'})
+
+    to_card = {L.RELATION_COPY: 'Copie : ', L.RELATION_PART: 'Partie : ', L.RELATION_VARIATION: 'Variation : ',
+               L.RELATION_EXTRACT: 'Extrait : ', L.RELATION_INPUT: 'Entrée de ', L.RELATION_ASSET: 'Rangée en '}
+    seen = set()
+
+    def told(relation, obj):
+        nonlocal others
+        if obj is None or (type(obj), obj.pk) in seen:
+            return
+        seen.add((type(obj), obj.pk))
+        if not _visible(obj, user):
+            others += 1
+            return
+        name = getattr(obj, 'derived_label', '') if relation in cuts else ''
+        issued.append(_own_line(relation, to_card[relation], obj, f' — {name}' if name else ''))
+    for link in issued_from([item]).filter(relation__in=list(to_card)).order_by('pk')[:VIEW_LIMIT]:
+        told(link.relation, _element(link.derived_app, link.derived_object_type, link.derived_object_id))
+    if hasattr(type(item), 'derived_from'):
+        for card in type(item).objects.filter(derived_from=item).order_by('pk')[:VIEW_LIMIT]:
+            told(_cut_relation(card), card)
+    from wama.common.memory.index import rag_documents_from
+    from wama.common.utils.detail_registry import DetailRegistry
+    from wama.media_library.services import assets_of_item
+    for asset in assets_of_item(user, DetailRegistry.surface_of(type(item)) or '', item.pk):
+        told(L.RELATION_ASSET, asset)
+    issued += [{'relation': L.RELATION_RAG, 'text': f"Document de votre RAG : {doc['name']}"}
+               for doc in rag_documents_from(user, [item])]
     return {'origins': origins, 'issued': issued, 'others': others}

@@ -48,6 +48,27 @@ class WaitingForResourcesIsShownOnTheNodeTest(TestCase):
         self.assertEqual(JOB_SUCCESS, run.status)
         self.assertEqual(JOB_SUCCESS, run.node_states['n1']['status'])
 
+    def test_the_card_a_run_creates_says_which_run(self):
+        """The LINEAGE (`ROUTE §10.7.17` step 3): the run alone knew the card, in the state of its nodes.
+        A card that is gone, or an app without cards, never fails the run (the tests above)."""
+        from wama.common.services.lineage import of_card
+        from wama.common.tests.tests_queue_delete_contract import _instance
+        from wama.common.utils.detail_registry import DetailRegistry
+        from wama.common.utils.preview_registry import PreviewRegistry
+        app = next(name for name in DetailRegistry.registered_apps()
+                   if PreviewRegistry.get_model(name) is DetailRegistry.get(name)['model'])
+        card = _instance(DetailRegistry.get(app)['model'], self.user)
+        run = StudioRun.objects.create(user=self.user, graph={
+            'nodes': [{'id': 'n1', 'app': app, 'params': {}}], 'links': []})
+        runner = {'create': lambda user, inputs, params: card.pk, 'start': lambda user, item_id: None,
+                  'poll': lambda user, item_id: {'status': 'SUCCESS', 'output': 'x/out.wav'},
+                  'output_type': 'audio'}
+        with mock.patch('wama.studio.services.runners.runner_for', return_value=runner), \
+                mock.patch.object(tasks.time, 'sleep'):
+            tasks.run_pipeline_task(run.pk)
+        self.assertEqual([{'relation': 'output', 'text': f'Produite par « {run} »'}],
+                         of_card(card, self.user)['origins'])
+
     def test_the_wait_does_not_count_in_the_delay_of_the_node(self):
         """Counter-proof with a delay of zero : a node that only WAITS is not timed out, a node
         that runs past its delay is."""

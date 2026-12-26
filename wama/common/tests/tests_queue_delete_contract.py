@@ -545,6 +545,7 @@ class DuplicatingAndRestartingKeepFilesTest(TestCase):
     _fleet = DeletingACardRemovesTheFilesItOwnsTest._fleet
     _route_for = DeletingACardRemovesTheFilesItOwnsTest._route_for
     _post = DeletingACardRemovesTheFilesItOwnsTest._post
+    _delete_card = DeletingACardRemovesTheFilesItOwnsTest._delete_card
 
     def _files_on_disk(self):
         return sorted(p for p in Path(self.tmp).rglob('*') if p.is_file())
@@ -569,6 +570,64 @@ class DuplicatingAndRestartingKeepFilesTest(TestCase):
                     name = str(getattr(copy, f.name) or '') if isinstance(f, models.FileField) else ''
                     if name:
                         self.assertIn(name, originals, f'la copie désigne un fichier inconnu ({f.name})')
+
+    def test_a_copy_says_its_origin_and_takes_it_along_when_it_leaves(self):
+        """La FILIATION (`ROUTE §10.7.17` marche ③, 2026-12-26), par la route du menu d'une card : ⧉ garde
+        sa parenté (`WAMA_COLLABORATION` V2), dite des deux côtés ; retirer la copie emporte ses liens ET
+        ses traces de provenance (elles restaient, et nommaient une card retirée) ; retirer l'original
+        laisse à la copie de quoi dire d'où elle vient. La copie d'une card REÇUE ne nomme ni la card ni
+        le fichier de l'autre compte."""
+        from wama.common.models import InputProvenance, LineageLink
+        from wama.common.utils.provenance import record_provenance
+        from wama.common.utils.queue_duplication import duplicate_instance
+        owner = User.objects.create_user('lineage_card_owner', password='x')
+
+        def lineage(surface, card):
+            r = self.client.get(reverse('common:api_lineage'), {'surface': surface, 'pk': card.pk})
+            self.assertEqual(200, r.status_code, r.content[:300])
+            return r.json()
+
+        def said(rows, relation):
+            return [row for row in rows if row['relation'] == relation]
+
+        for surface, route, account, model, app_home in self._fleet():
+            with self.subTest(surface=surface):
+                original, files = self._witness(model, account, app_home)
+                if files:
+                    field = next(f.name for f in model._meta.concrete_fields if isinstance(f, models.FileField))
+                    record_provenance(original, field, kind='url', ref='https://example.org/a.wav')
+                before = set(model.objects.values_list('pk', flat=True))
+                self._post(self._route_for(route, 'duplicate', [original.pk]))
+                copy = model.objects.exclude(pk__in=before).get()
+                (origin,) = said(lineage(surface, copy)['origins'], 'copy')
+                self.assertEqual(original.pk, origin['pk'])
+                self.assertTrue(origin['url'], 'sans page, le clic n’ouvre rien')
+                (issued,) = said(lineage(surface, original)['issued'], 'copy')
+                self.assertEqual(copy.pk, issued['pk'])
+
+                self._delete_card(route, copy)
+                self.assertEqual([], lineage(surface, original)['issued'])
+                gone = dict(app=model._meta.app_label, object_type=model.__name__, object_id=copy.pk)
+                self.assertFalse(InputProvenance.objects.filter(**gone).exists(), 'traces d’une card retirée')
+                self.assertFalse(LineageLink.objects.filter(
+                    derived_app=gone['app'], derived_object_type=gone['object_type'],
+                    derived_object_id=str(copy.pk)).exists(), 'liens d’une card retirée')
+
+                other = duplicate_instance(original)
+                self._delete_card(route, original)
+                (origin,) = said(lineage(surface, other)['origins'], 'copy')
+                self.assertIn('(retirée)', origin['text'])
+                self.assertNotIn('url', origin)
+
+                theirs, _files = self._witness(model, owner, app_home.replace(
+                    f'users/{account.id}/', f'users/{owner.id}/'))
+                self.assertEqual(404, self.client.get(reverse('common:api_lineage'), {
+                    'surface': surface, 'pk': theirs.pk}).status_code, 'la card PRIVÉE d’autrui se lit')
+                mine = duplicate_instance(theirs, for_user=account)
+                view = lineage(surface, mine)
+                self.assertEqual(["Copie d'une card d'un autre compte"],
+                                 [row['text'] for row in said(view['origins'], 'copy')])
+                self.assertNotIn(f'users/{owner.id}/', str(view), 'le fichier de l’autre compte est nommé')
 
     def test_a_received_card_is_duplicated_into_the_requesters_own_card(self):
         """« Dupliquer » une card REÇUE (2026-10-01, `WAMA_COLLABORATION §3bis`, mode lecture) : la

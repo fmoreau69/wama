@@ -3955,6 +3955,70 @@ class VariationsOfACardTest(TestCase):
                 self.assertEqual((source.pk, f'{cards[0].derived_role}{d.COPY_MARK}2'),
                                  (copy.derived_from_id, copy.derived_role))
 
+    def test_a_card_cut_from_another_says_it_and_keeps_one_parent(self):
+        """The LINEAGE of cut cards (`ROUTE §10.7.17` step 3, 2026-12-26), in every app whose cards derive
+        from one another: a part, a variation and an extract each say what they are to their source ; a
+        part has ONE parent (the composition of D12, a partial constraint) ; a copy ⧉ of a part is both a
+        copy and a part, and a relaunch of the source reuses the part, never its copy (it took either
+        one) ; the copy of a RECEIVED part leaves the family of the other account ; a family born before
+        the links says the same thing ; a copied LOT gives its variations their own role."""
+        from django.db import IntegrityError, transaction
+        from django.urls import reverse
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.models import DerivedCardMixin, LineageLink
+        from wama.common.services import lineage
+        from wama.common.services.nightly_tests import get_test_dev_user, get_test_user
+        from wama.common.services.ui_smoke import _uses_dev_account
+        from wama.common.utils import derived_cards as d
+        from wama.common.utils.batch_common import batch_of
+        from wama.common.utils.preview_registry import PreviewRegistry
+        from wama.common.utils.queue_duplication import duplicate_instance
+        user = get_test_user()
+        other = type(user).objects.create_user('lineage_family_reader', password='x')
+        tried = 0
+
+        def relations(card):
+            return [row['relation'] for row in lineage.of_card(card, user)['origins']]
+
+        for app in APP_CATALOG:
+            model = PreviewRegistry.get_model(app)
+            if model is None or not issubclass(model, DerivedCardMixin):
+                continue
+            tried += 1
+            with self.subTest(app=app):
+                user = get_test_dev_user() if _uses_dev_account(app) else get_test_user()
+                self.client.force_login(user)
+                source = _instance(model, user)
+                part, variation, extract = d.derive_cards(source, [
+                    ('drums', None), (d.variation_role('s:one'), None), (d.segment_role(1, 2), None)], field=None)
+                self.assertEqual([['part'], ['variation'], ['extract']],
+                                 [relations(card) for card in (part, variation, extract)])
+                self.assertEqual({part.pk, variation.pk, extract.pk},
+                                 {row['pk'] for row in lineage.of_card(source, user)['issued']})
+                with self.assertRaises(IntegrityError), transaction.atomic():
+                    lineage.record(part, relation=LineageLink.RELATION_PART, source=extract)
+
+                copy = duplicate_instance(part)
+                self.assertEqual({'part', 'copy'}, set(relations(copy)))
+                (again,) = d.derive_cards(source, [('drums', None)], field=None)
+                self.assertEqual(part.pk, again.pk, 'the relaunch took the copy for the part')
+
+                taken = duplicate_instance(part, for_user=other)
+                self.assertIsNone(taken.derived_from_id, 'the family of another account')
+                self.assertEqual('drums', taken.derived_role)
+
+                r = self.client.post(reverse(f'{app}:batch_duplicate', args=[batch_of(variation).pk]))
+                self.assertEqual(200, r.status_code, r.content[:300])
+                roles = [role for role in model.objects.filter(derived_from=source).values_list(
+                    'derived_role', flat=True) if d.role_kind(role) == d.VARIATION]
+                self.assertEqual(len(set(roles)), len(roles), 'two variations under one role')
+
+                LineageLink.objects.all().delete()                    # a family born before the links
+                self.assertEqual([['part'], ['variation'], ['extract']],
+                                 [relations(card) for card in (part, variation, extract)])
+                self.assertIn(part.pk, {row['pk'] for row in lineage.of_card(source, user)['issued']})
+        self.assertTrue(tried, 'no app derives cards: nothing is guarded')
+
     def test_a_source_hands_over_to_its_variations_which_wake_it_once(self):
         """Palier 3 (2026-12-21, `WAMA_QUALITE §10.12.1` points 5-6): the source does not play the
         steps that vary (`played_by_variations` — the model of the card varies, so every step that

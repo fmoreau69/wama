@@ -187,20 +187,49 @@ def forget_provenance(instance, field, *, ranks: bool = False) -> int:
         return 0
 
 
+def forget_all(instance) -> int:
+    """La card part : ses traces partent avec elle (`queue_duplication.forget_traces`, 2026-12-26) — une
+    trace restée là nommait encore une card retirée. Ses liens, eux, partent par `lineage.forget`."""
+    from wama.common.models import InputProvenance
+    return InputProvenance.objects.filter(app=instance._meta.app_label, object_type=type(instance).__name__,
+                                          object_id=instance.pk).delete()[0]
+
+
+def is_own_result(instance, path) -> bool:
+    """`path` est-il un RÉSULTAT que cette card déclare (`send_to.sorties_de`) ? Un résultat n'a pas de
+    provenance : ce qui l'a produit, c'est sa card."""
+    from wama.common.services.send_to import sorties_de
+    from wama.common.utils.detail_registry import DetailRegistry
+    surface = DetailRegistry.surface_of(type(instance))
+    return bool(surface) and str(path or '').replace('\\', '/') in sorties_de(surface, instance)
+
+
+def input_origins(instance) -> list:
+    """Les traces de cette card qui nomment la source d'une ENTRÉE. `record_origin` en écrivait aussi, à
+    tort, sur la card qui avait PRODUIT le fichier envoyé (jusqu'au 2026-12-26) : elles n'en sont pas."""
+    from wama.common.models import InputProvenance
+    return [row for row in InputProvenance.objects.filter(
+        app=instance._meta.app_label, object_type=type(instance).__name__,
+        object_id=instance.pk).exclude(ref='') if row.kind != 'app' or not is_own_result(instance, row.ref)]
+
+
 def sync_input_lineage(instance, user=None) -> None:
     """La FILIATION des entrées (`ROUTE §10.7.17`, marche ② — 2026-12-26) : les liens « entrée » de
     la card sont EXACTEMENT les sources de ses traces, une par adresse (`lineage.replace_sources`) ; une
     trace remplacée ou oubliée emporte son lien. Le geste est celui de la trace (`input.<kind>`), d'où
-    la vue de filiation dit « téléchargé depuis », « copié du dossier connecté »… Ne lève jamais."""
+    la vue de filiation dit « téléchargé depuis », « copié du dossier connecté »… Le fichier d'une app
+    nomme aussi la CARD dont il est le résultat (« Envoyer vers », le nœud d'amont du Studio, marche ③) ;
+    pas pour une card découpée d'une autre, que son propre lien relie déjà. Ne lève jamais."""
     try:
-        from wama.common.models import InputProvenance, LineageLink
+        from wama.common.models import LineageLink
         from wama.common.services import lineage
-        rows = InputProvenance.objects.filter(
-            app=instance._meta.app_label, object_type=type(instance).__name__,
-            object_id=instance.pk).exclude(ref='').values_list('ref', 'kind')
+        rows = [(row.ref, row.kind) for row in input_origins(instance)]
+        owner = user or getattr(instance, 'user', None)
+        cut = getattr(instance, 'derived_from_id', None) is not None
         lineage.replace_sources(instance, LineageLink.RELATION_INPUT,
-                                {(ref, f'input.{kind}') for ref, kind in rows},
-                                user=user or getattr(instance, 'user', None))
+                                {(ref, f'input.{kind}') for ref, kind in rows}, user=owner,
+                                card_of=lambda ref, gesture: lineage.card_of_output(ref, owner)
+                                if gesture == 'input.app' and not cut else None)
     except Exception as exc:                       # cf. l'avertissement en tête de module
         logger.debug('sync_input_lineage ignoré (%s#%s) : %s', type(instance).__name__,
                      getattr(instance, 'pk', None), exc)
@@ -242,6 +271,9 @@ def record_origin(copy_path, *, kind, ref, source_path=None):
     dans chacun des importeurs — 1 sur 11 le faisait (2026-09-22) —, il l'enregistre ici une fois
     pour tous, jumelles comprises. Aucune logique propre : l'index des références directes
     retrouve les cards, `record_provenance` écrit. Ne lève jamais ; rend le nombre de traces.
+
+    Un fichier POINTÉ (la copie EST la source) est aussi porté par la card qui l'a PRODUIT : elle n'en
+    vient pas, elle ne reçoit pas de trace (2026-12-26 — elle se disait issue d'elle-même).
     """
     try:
         from django.apps import apps as django_apps
@@ -249,7 +281,7 @@ def record_origin(copy_path, *, kind, ref, source_path=None):
         written = 0
         for r in direct_references(copy_path):
             instance = django_apps.get_model(r['label']).objects.filter(pk=r['pk']).first()
-            if instance is not None and record_provenance(
+            if instance is not None and not is_own_result(instance, copy_path) and record_provenance(
                     instance, r['field'], kind=kind, ref=ref,
                     original_name=Path(source_path).name if source_path else '',
                     source_path=source_path) is not None:
