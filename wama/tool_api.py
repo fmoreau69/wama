@@ -8793,23 +8793,35 @@ def _binder_call(user, action: str, call):
     try:
         return call(binders)
     except binders.BinderRefused as exc:
-        return {'error': str(exc)}
+        return {'error': str(exc), **({'consent_required': True, 'statement': exc.statement}
+                                      if exc.statement else {})}
+
+
+def _into_shared_binder(user, binder_id) -> bool:
+    """Classer dans CE classeur donne-t-il à voir ? Alors l'accord est celui d'un partage (`share_item`)."""
+    from wama.common.services import binder_sharing, binders
+    row = binders.binders_of(user).filter(pk=binder_id).first() if str(binder_id or '').isdigit() else None
+    return row is not None and bool(binder_sharing.sharing_binders(row))
 
 
 @tool_effect(READ)
 def list_my_binders(user) -> dict:
     """
     List the user's binders (« classeurs »): what they file cards, batches and other elements in,
-    without moving them. A binder can be inside another (`parent`, `path`).
+    without moving them. A binder can be inside another (`parent`, `path`). To share one, call share_item
+    with app='binders' and pk=its id: what it contains and the user owns is shared with it.
 
     Returns:
-        {"binders": [{"id", "name", "kind", "path", "parent", "tone", "count"}], "filter"} — `kind`:
-        'free', 'project' or 'experiment'; `count`: elements filed in it, its sub-binders aside;
-        `filter`: the binder that filters every page, if any.
+        {"binders": [{"id", "name", "kind", "path", "parent", "tone", "count", "shared"}], "received":
+        [same, plus "owner"], "filter"} — `kind`: 'free', 'project' or 'experiment'; `count`: elements
+        filed in it, its sub-binders aside; `shared`: who sees it, empty when private; `received`: binders
+        others share with the user, to read only; `filter`: the binder that filters every page, if any.
     """
+    keys = ('name', 'kind', 'path', 'parent', 'tone', 'count')
     return _binder_call(user, 'Lecture', lambda binders: {
-        'binders': [{'id': b['pk'], **{k: b[k] for k in ('name', 'kind', 'path', 'parent', 'tone', 'count')}}
-                    for b in binders.tree(user)],
+        'binders': [{'id': b['pk'], **{k: b[k] for k in (*keys, 'shared')}} for b in binders.tree(user)],
+        'received': [{'id': b['pk'], **{k: b[k] for k in (*keys, 'owner')}}
+                     for b in binders.tree(user, received=True)],
         'filter': binders.current_filter(user)})
 
 
@@ -8832,7 +8844,7 @@ def list_binder_kinds(user) -> dict:
 @tool_effect(READ)
 def read_binder(user, binder_id: int) -> dict:
     """
-    What one of the user's binders contains, grouped by family (an app's cards and batches, datasets,
+    What one of the user's binders, or one they received, contains, grouped by family (an app's cards and batches, datasets,
     functions, discussions...). Each element stays where it lives: `url` is that page.
 
     Args:
@@ -8845,19 +8857,23 @@ def read_binder(user, binder_id: int) -> dict:
     """
     def read(binders):
         from wama.common.services.binder_kinds import sheet_of
-        row = binders.binder_of(user, binder_id)
+        row = binders.readable_binder(user, binder_id)
         return {'id': row.pk, 'name': row.name, 'kind': row.kind, 'sheet': sheet_of(user, row), 'groups': binders.contents(user, row.pk),
-                'inside': [{'id': b['pk'], 'name': b['name']} for b in binders.tree(user)
-                           if b['parent'] == row.pk]}
+                'inside': [{'id': b['pk'], 'name': b['name']}
+                           for b in binders.tree(user, received=row.user_id != user.pk) if b['parent'] == row.pk]}
     return _binder_call(user, 'Lecture', read)
 
 
-@tool_effect(WRITE, approval='Supprimer le classeur', when=lambda args, user: args.get('action') == 'delete')
+@tool_effect(WRITE, approval='Supprimer un classeur, ou en ranger un dans un classeur partagé',
+             when=lambda args, user: (args.get('action') == 'delete' or args.get('action') in ('create', 'move')
+                                      and _into_shared_binder(user, args.get('parent_id'))))
 def manage_my_binder(user, action: str, binder_id: int = 0, name: str = '', parent_id: int = 0,
-                     tone: str = '', kind: str = '', subject: str = '') -> dict:
+                     tone: str = '', kind: str = '', subject: str = '', consent: bool = False) -> dict:
     """
     Create, rename, recolour, move, give a kind to or delete one of the user's binders. Deleting a binder
-    never deletes what it contains; its sub-binders move up one level.
+    never deletes what it contains; its sub-binders move up one level. Moved into a SHARED binder, a binder
+    is shared with it; deleted or moved out, what it gave to see is taken back, except from those listed in
+    `still_shared` (they used it: tell the user, share_item takes it back).
 
     Args:
         action:    'create', 'update' (name and/or tone), 'move', 'kind' or 'delete'.
@@ -8868,6 +8884,7 @@ def manage_my_binder(user, action: str, binder_id: int = 0, name: str = '', pare
         tone:      'blue', 'orchid', 'amber', 'green', 'coral' or 'grey' ('create', 'update').
         kind:      'free', 'project' or 'experiment' ('kind').
         subject:   the `key` of the project or experiment, from list_binder_kinds ('kind').
+        consent:   the user validated the `statement` returned with `consent_required` ('move').
 
     Returns:
         {"done": true, "id", "name"} or {"error"}
@@ -8878,7 +8895,8 @@ def manage_my_binder(user, action: str, binder_id: int = 0, name: str = '', pare
         elif action == 'update':
             row = binders.update(user, binder_id, name=name or None, tone=tone or None)
         elif action == 'move':
-            row = binders.move(user, binder_id, parent_id or None)
+            row = binders.move(user, binder_id, parent_id or None, consent=_truthy(consent))
+            return {'done': True, 'id': row.pk, 'name': row.name, 'still_shared': row.still_shared}
         elif action == 'kind':
             row = binders.set_kind(user, binder_id, kind, subject, new_name='' if subject else name)
         elif action == 'delete':
@@ -8889,12 +8907,15 @@ def manage_my_binder(user, action: str, binder_id: int = 0, name: str = '', pare
     return _binder_call(user, 'Action', manage)
 
 
-@tool_effect(WRITE)
+@tool_effect(WRITE, approval='Classer dans un classeur partagé',
+             when=lambda args, user: (not _truthy(args.get('remove'))
+                                      and _into_shared_binder(user, args.get('binder_id'))))
 def file_in_binder(user, binder_id: int, family: str, ids: list, nature: str = 'element',
-                   remove: bool = False) -> dict:
+                   remove: bool = False, consent: bool = False) -> dict:
     """
-    File elements in one of the user's binders, or take them out. Nothing is moved, copied, shared or
-    deleted: only the link changes, and an element can be in several binders.
+    File elements in one of the user's binders, or take them out. Nothing is moved, copied or deleted: only
+    the link changes, and an element can be in several binders. In a SHARED binder (`shared` in
+    list_my_binders) the element becomes visible to the same people: say who before filing.
 
     Args:
         binder_id: the `id` from list_my_binders.
@@ -8903,15 +8924,19 @@ def file_in_binder(user, binder_id: int, family: str, ids: list, nature: str = '
         ids:       their ids in that family.
         nature:    'element', or 'lot' for batches of an app.
         remove:    true takes them out of the binder.
+        consent:   the user validated the `statement` returned with `consent_required` (an element that
+                   shows a person).
 
     Returns:
-        {"added", "already"} or {"removed"} or {"error"}
+        {"added", "already", "shared"} — `shared`: who now sees them —, {"removed", "still_shared"} —
+        those who keep the share, having used it; share_item takes it back — or {"error",
+        "consent_required"?, "statement"?}
     """
     keys = ids if isinstance(ids, (list, tuple)) else [ids]
     coords = [(family, nature or 'element', str(key)) for key in keys]
     return _binder_call(user, 'Action', lambda binders: (
-        {'removed': binders.unfile(user, binder_id, coords)} if remove
-        else binders.file(user, binder_id, coords)))
+        binders.unfile(user, binder_id, coords) if _truthy(remove)
+        else binders.file(user, binder_id, coords, consent=_truthy(consent))))
 
 
 @tool_effect(WRITE)
@@ -9221,7 +9246,8 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
     (YYYY-MM-DD) gives a share to a person an end date: past it the access ends, both are told.
 
     Args:
-        app:            app id of the item (a domain key such as 'enhancer.audio' too).
+        app:            app id of the item (a domain key such as 'enhancer.audio' too), or 'binders' for
+                        a binder: what it contains and the user owns follows, now and when filed later.
         pk:             item id, or batch id with `batch=true`.
         scope:          'private', 'public', 'unit:<id>' or 'project:<id>' — one of `scopes`.
         person:         username or e-mail of ONE person to share with (instead of a scope).

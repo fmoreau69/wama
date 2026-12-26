@@ -1,6 +1,6 @@
 """
-The binders (`WAMA_COLLABORATION §4.9`, 2026-12-24) : a binder FILES, it never moves, shares nor deletes
-what it holds. Checked on every queue surface and every shareable registry, by declaration — no app is
+The binders (`WAMA_COLLABORATION §4.9`, 2026-12-24) : a binder FILES, it never moves nor deletes what it
+holds ; SHARING it shares what it holds (step 3, 2026-12-26). Checked on every queue surface and every shareable registry, by declaration — no app is
 named here.
 """
 import json
@@ -48,8 +48,8 @@ class BinderTest(TestCase):
                 batch = batch_model_for_app(surface).objects.create(user=self.me)
                 box = binders.create(self.me, f'box {surface}')
                 coords = [(surface, 'element', card.pk), (surface, 'lot', batch.pk)]
-                self.assertEqual({'added': 2, 'already': 0}, binders.file(self.me, box.pk, coords))
-                self.assertEqual({'added': 0, 'already': 2}, binders.file(self.me, box.pk, coords))
+                self.assertEqual({'added': 2, 'already': 0, 'shared': ''}, binders.file(self.me, box.pk, coords))
+                self.assertEqual({'added': 0, 'already': 2, 'shared': ''}, binders.file(self.me, box.pk, coords))
                 groups = binders.contents(self.me, box.pk)
                 self.assertEqual([surface], [g['family'] for g in groups])
                 self.assertEqual({('element', str(card.pk)), ('lot', str(batch.pk))},
@@ -57,7 +57,7 @@ class BinderTest(TestCase):
                 state = binders.queue_state(self.me, surface)
                 self.assertEqual([box.pk], state['items'][str(card.pk)])
                 self.assertEqual([box.pk], state['batches'][str(batch.pk)])
-                self.assertEqual(1, binders.unfile(self.me, box.pk, coords[:1]))
+                self.assertEqual({'removed': 1, 'still_shared': []}, binders.unfile(self.me, box.pk, coords[:1]))
                 binders.delete(self.me, box.pk)
                 card.refresh_from_db()
                 batch.refresh_from_db()
@@ -66,8 +66,8 @@ class BinderTest(TestCase):
     def test_what_can_be_filed_comes_from_the_registries_and_the_queues(self):
         from wama.common.services.sharing import instance_registries
         for key in instance_registries():
-            with self.subTest(registry=key):
-                self.assertIsNotNone(binders.filing_family(key))
+            with self.subTest(registry=key):         # a binder is nested by `move`, never filed
+                self.assertEqual(key != binders.BINDERS, binders.filing_family(key) is not None)
         for surface in PreviewRegistry.list_registered():
             with self.subTest(surface=surface):
                 self.assertEqual(batch_model_for_app(surface) is not None,
@@ -230,7 +230,7 @@ class BinderTest(TestCase):
         self.assertContains(self.client.get(reverse('common:binder', args=[born['pk']])), 'my box')
         self.assertContains(self.client.get(reverse('common:binders')), 'my box')
         self.assertEqual(404, self.client.get(reverse('common:binder', args=[born['pk'] + 99])).status_code)
-        self.assertEqual({'removed': 1}, tool_api.file_in_binder(
+        self.assertEqual({'removed': 1, 'still_shared': []}, tool_api.file_in_binder(
             self.me, born['pk'], surface, [card.pk], remove=True))
         self.assertIn('error', tool_api.manage_my_binder(self.other, 'delete', born['pk']))
         self.assertTrue(tool_api.manage_my_binder(self.me, 'delete', born['pk'])['done'])
@@ -305,3 +305,264 @@ class BinderTest(TestCase):
             app, _dot, domain = surface.partition('.')
             with self.subTest(surface=surface):
                 self.assertIn(f'surface={surface}', _binders_url(app, domain or None))
+
+
+class BinderSharingTest(TestCase):
+    """Sharing a binder shares what it HOLDS, by the common sharing (`services/binder_sharing`)."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from wama.common.models import Project, ProjectMembership
+        cls.me = User.objects.create_user('wama_binder_me', password='x')
+        cls.other = User.objects.create_user('wama_binder_other', password='x')
+        cls.third = User.objects.create_user('wama_binder_third', password='x')
+        cls.project = Project.objects.create(name='Essai', code='wama-binder-trial', owner=cls.me, lead=cls.third)
+        for user in (cls.me, cls.other):
+            ProjectMembership.objects.create(project=cls.project, user=user, role='viewer')
+        cls.surface = queue_surfaces()[0]
+        cls.model = PreviewRegistry.get_model(cls.surface)
+
+    def _card(self, owner=None, surface=None, **fields):
+        return PreviewRegistry.get_model(surface or self.surface).objects.create(user=owner or self.me, **fields)
+
+    def _box(self, *cards, name='box', parent=None):
+        box = binders.create(self.me, name, parent=parent)
+        if cards:
+            binders.file(self.me, box.pk, [(self.surface, 'element', c.pk) for c in cards])
+        return box
+
+    def _share(self, box, person=None, level='read', **more):
+        from wama.common.services.sharing import share_with_person
+        return share_with_person(self.me, box, Binder, person or self.other, level, surface='binders', **more)
+
+    def _share_project(self, box):
+        from wama.common.services.sharing import partager
+        return partager(self.me, box, 'project', project_id=self.project.pk)
+
+    def _unshare(self, box, person):
+        from wama.common.services.share_removal import request_unshare
+        return request_unshare(self.me, box, Binder, persons=[person])
+
+    def _sees(self, user, *rows):
+        from wama.common.utils.scoping import listable_by
+        return [listable_by(type(r)._default_manager.all(), user).filter(pk=r.pk).exists() for r in rows]
+
+    def _use(self, user, card):
+        from wama.common.services.run_outcome import record
+        record(card._meta.app_label, card, 'telecharge', user=user)
+
+    def test_a_person_sees_the_content_of_every_queue_and_only_while_it_is_shared(self):
+        for surface in queue_surfaces():
+            with self.subTest(surface=surface):
+                card = self._card(surface=surface)
+                batch = batch_model_for_app(surface).objects.create(user=self.me)
+                box = self._box(name=f'box {surface}')
+                binders.file(self.me, box.pk, [(surface, 'element', card.pk), (surface, 'lot', batch.pk)])
+                self.assertEqual([False] * 3, self._sees(self.other, box, card, batch))
+                self.assertIn('2 élément', self._share(box)['note'])
+                self.assertEqual([True] * 3, self._sees(self.other, box, card, batch))
+                self.assertEqual({'element', 'lot'}, {i['nature'] for g in binders.contents(self.other, box.pk)
+                                                      for i in g['items']})
+                self._unshare(box, self.other)
+                self.assertEqual([False] * 3, self._sees(self.other, box, card, batch))
+
+    def test_every_family_of_a_registry_follows_by_its_own_rule(self):
+        """An author's line is given — or OFFERED, where its family waits for an answer."""
+        from django.apps import apps
+        from wama.common.models import ObjectGrant
+        from wama.common.services.sharing import instance_registries
+        from wama.common.tests.tests_registry_provenance import _authored_row
+        for key, registry in instance_registries().items():
+            if key == binders.BINDERS:
+                continue
+            with self.subTest(registry=key):
+                row = _authored_row(apps.get_model(registry.owner_model), registry, self.me)
+                box = self._box(name=f'box {key}')
+                binders.file(self.me, box.pk, [(key, 'element', row.pk)])
+                self._share(box)
+                line = ObjectGrant.objects.get(object_type=row._meta.label, object_id=row.pk, beneficiary=self.other)
+                self.assertEqual((box.pk, 'offered' if registry.share_needs_acceptance else 'granted'),
+                                 (line.through_binder_id, line.state))
+                self._unshare(box, self.other)
+                line.refresh_from_db()
+                self.assertEqual('revoked', line.state)
+
+    def test_what_is_not_the_sharers_stays_out_and_is_said(self):
+        from wama.common.services.sharing import share_with_person
+        theirs, mine = self._card(self.other), self._card()
+        share_with_person(self.other, theirs, self.model, self.me, surface=self.surface)
+        report = self._share(self._box(mine, theirs), self.third)
+        self.assertEqual([True, False], self._sees(self.third, mine, theirs))
+        self.assertIn('1 ne le sont pas', report['note'])
+
+    def test_a_share_given_elsewhere_survives_the_unsharing_of_the_binder(self):
+        from wama.common.services.sharing import share_with_person
+        directly, twice, only = self._card(), self._card(), self._card()
+        box, second = self._box(directly, twice, only), self._box(twice, name='second')
+        self._share(box)
+        share_with_person(self.me, directly, self.model, self.other, surface=self.surface)
+        self._share(second)
+        self._unshare(box, self.other)
+        self.assertEqual([True, True, False], self._sees(self.other, directly, twice, only))
+
+    def test_a_scope_reaches_the_private_content_and_leaves_the_others_alone(self):
+        from wama.common.services.share_removal import request_unshare
+        private, public = self._card(), self._card(visibility='public')
+        box = self._box(private, public)
+        self.assertIn('1 gardent leur propre partage', self._share_project(self._box(
+            self._card(visibility='unit'), name='kept'))['note'])
+        self._share_project(box)
+        for row in (private, public):
+            row.refresh_from_db()
+        self.assertEqual(('project', self.project.pk, 'public'),
+                         (private.visibility, private.scope_project_id, public.visibility))
+        self.assertEqual([True, True], self._sees(self.other, box, private))
+        # Used by a member : the level is asked, nothing moves until it agrees.
+        self._use(self.other, private)
+        self.assertTrue(request_unshare(self.me, box, Binder, persons=[], level=True)['unshare_requested'])
+        self.assertEqual([True, True], self._sees(self.other, box, private))
+        from wama.common.models import ObjectGrant
+        from wama.common.services.access_requests import answer_any
+        answer_any(self.third, ObjectGrant.objects.get(object_type=Binder._meta.label, object_id=box.pk,
+                                                       level='unshare', beneficiary=self.third), True)
+        private.refresh_from_db()
+        public.refresh_from_db()
+        self.assertEqual(('private', 'public'), (private.visibility, public.visibility))
+
+    def test_a_scope_held_by_two_binders_goes_with_the_last_one(self):
+        from wama.common.services.share_removal import _withdraw_scope
+        card = self._card()
+        first, second = self._box(card), self._box(card, name='second')
+        for box in (first, second):
+            self._share_project(box)
+        for box, expected in ((first, 'project'), (second, 'private')):
+            _withdraw_scope([Binder.objects.get(pk=box.pk)], self.me)
+            card.refresh_from_db()
+            self.assertEqual(expected, card.visibility)
+
+    def test_what_enters_a_shared_binder_is_shared_and_what_leaves_is_not(self):
+        """Filed, or nested : what enters is said before (`tree()['shared']`) ; what leaves is taken back —
+        except from who used it, whose share becomes a direct one, and is said."""
+        top = self._box(name='top')
+        self._share(top)
+        self._share_project(top)
+        seen_by = 'Essai (wama-binder-trial) et 1 personne'
+        self.assertEqual(seen_by, binders.tree(self.me)[0]['shared'])
+        filed, used, nested = self._card(), self._card(), self._card()
+        done = binders.file(self.me, top.pk, [(self.surface, 'element', c.pk) for c in (filed, used)])
+        self.assertEqual(seen_by, done['shared'])
+        low = self._box(nested, name='low')
+        self.assertEqual([True, True, False], self._sees(self.other, filed, used, nested))
+        binders.move(self.me, low.pk, top.pk)
+        self.assertEqual([True, True], self._sees(self.other, low, nested))
+        from wama.common.models import ProjectMembership
+        ProjectMembership.objects.filter(project=self.project, user=self.other).delete()    # the person alone
+        self._use(self.other, used)
+        left = binders.unfile(self.me, top.pk, [(self.surface, 'element', c.pk) for c in (filed, used)])
+        self.assertIn(self.other.username, left['still_shared'])
+        self.assertEqual([False, True], self._sees(self.other, filed, used))
+        binders.move(self.me, low.pk)
+        self.assertEqual([False, False, True], self._sees(self.other, low, nested, top))
+        # The share kept is a DIRECT one : it no longer depends on the binder.
+        binders.delete(self.me, top.pk)
+        self.assertEqual([True], self._sees(self.other, used))
+
+    def test_a_share_taken_from_a_sub_binder_leaves_the_rest_of_its_parent(self):
+        kept, gone = self._card(), self._card()
+        top = self._box(kept, name='top')
+        low = self._box(gone, name='low', parent=top.pk)
+        self._share(top)
+        self.assertEqual([True] * 4, self._sees(self.other, top, low, kept, gone))
+        self._unshare(low, self.other)
+        self.assertEqual([True, False, True, False], self._sees(self.other, top, low, kept, gone))
+
+    def test_the_gestures_that_remove_for_everyone_never_aim_at_a_binder(self):
+        """"Remove for everyone" and the GDPR erasure would read as "and what it holds" : refused, nothing moves."""
+        from wama.common.services.share_removal import request_erasure, request_removal
+        from wama.common.services.sharing import RefusDePartage
+        card = self._card()
+        box = self._box(card)
+        self._share(box)
+        for gesture in (request_removal, request_erasure):
+            with self.subTest(gesture=gesture.__name__), self.assertRaisesMessage(RefusDePartage, 'son propre geste'):
+                gesture(self.me, box, Binder)
+        self.assertEqual([True, True], self._sees(self.other, box, card))
+
+    def test_a_shared_binder_is_read_not_handled_by_who_receives_it(self):
+        from wama import tool_api
+        card = self._card()
+        box = self._box(card)
+        self._share(box, level='collaborate')
+        for call in (binders.update, binders.move, binders.delete):
+            with self.assertRaises(binders.BinderRefused):
+                call(self.other, box.pk)
+        with self.assertRaises(binders.BinderRefused):
+            binders.file(self.other, box.pk, [])
+        self.assertEqual([], binders.tree(self.other))
+        self.assertEqual([(box.pk, 'wama_binder_me')],
+                         [(b['pk'], b['owner']) for b in binders.tree(self.other, received=True)])
+        self.client.force_login(self.other)
+        page = self.client.get(reverse('common:binder', args=[box.pk]))
+        self.assertContains(page, 'data-binder-received')
+        self.assertNotContains(page, 'data-binder-act="delete"')
+        self.assertContains(self.client.get(reverse('common:binders')), 'data-binders-received')
+        self.assertEqual([box.pk], [b['id'] for b in tool_api.list_my_binders(self.other)['received']])
+        self.assertEqual(str(card.pk), tool_api.read_binder(self.other, box.pk)['groups'][0]['items'][0]['element_id'])
+        # The mode follows : who collaborates on the binder collaborates on its cards.
+        from wama.common.services.access_requests import collaboration_grant
+        self.assertIsNotNone(collaboration_grant(self.other, card))
+
+    def test_what_shows_a_person_waits_for_the_consent_of_any_share(self):
+        """Sharing the binder, then filing in it once shared : both ask, nothing is written before."""
+        from unittest import mock
+        from wama.common.services.sharing import ConsentRequired
+        card, late = self._card(), self._card()
+        box = self._box(card)
+        with mock.patch.object(self.model, 'share_consent_subject', lambda _s: "la voix d'une personne", create=True):
+            with self.assertRaises(ConsentRequired):
+                self._share(box)
+            self.assertEqual([False, False], self._sees(self.other, box, card))
+            self._share(box, consent=True)
+            self.client.force_login(self.me)
+
+            def file(**more):
+                return self.client.post(reverse('common:api_binders_act'), json.dumps(
+                    {'action': 'file', 'pk': box.pk, 'elements': [[self.surface, 'element', late.pk]], **more}),
+                    content_type='application/json')
+            refused = file()
+            self.assertEqual((409, 1), (refused.status_code, box.entries.count()))
+            self.assertIn('voix', refused.json()['statement'])
+            self.assertEqual(1, file(consent=True).json()['added'])
+        self.assertEqual([True, True], self._sees(self.other, card, late))
+
+    def test_an_end_date_closes_the_binder_and_its_content_with_one_notice(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from wama.common.models import Notification
+        from wama.common.services.sharing import expire_shares
+        cards = [self._card(), self._card()]
+        box = self._box(*cards)
+        self._share(box, until=timezone.now() + timedelta(days=2))
+        expire_shares(timezone.now() + timedelta(days=3))
+        self.assertEqual([False] * 3, self._sees(self.other, box, *cards))
+        self.assertEqual([1], [Notification.objects.filter(recipient=self.other, kind='share_expired').count()])
+
+    def test_the_window_and_the_assistant_share_a_binder_like_anything_else(self):
+        from wama import tool_api
+        card = self._card()
+        box = self._box(card)
+        read = tool_api.share_item(self.me, 'binders', box.pk)
+        self.assertEqual({'read', 'collaborate'}, {m['key'] for m in read['modes']})
+        self.assertTrue(tool_api.share_item(self.me, 'binders', box.pk, person=self.other.username).get('ok'))
+        self.assertEqual([True, True], self._sees(self.other, box, card))
+        # Filing in it is then a share : the same agreement of the user as `share_item`.
+        effect = tool_api.file_in_binder.wama_effect
+        self.assertTrue(effect['when']({'binder_id': box.pk}, self.me))
+        self.assertFalse(effect['when']({'binder_id': self._box(name='private').pk}, self.me))
+        # Neither « remove for all » nor the erasure ever goes through a binder.
+        for gesture in ('remove_for_all', 'erase'):
+            self.assertIn('error', tool_api.share_item(self.me, 'binders', box.pk, confirm=True, **{gesture: True}))
+        card.refresh_from_db()
+        self.assertTrue(Binder.objects.filter(pk=box.pk).exists())
+        self.assertTrue(tool_api.manage_my_binder(self.me, 'delete', box.pk)['done'])
+        self.assertEqual([False], self._sees(self.other, card))

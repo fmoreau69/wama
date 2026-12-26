@@ -1961,7 +1961,7 @@ LE GESTE qui manquait au mécanisme de visibilité : `PROFILES_PERMISSIONS §7.5
 
 - **Domicile** : `wama/common/services/sharing.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : PARTAGE d'un élément de file — la première INTERFACE du mécanisme de visibilité.
-- **API publique** (39) :
+- **API publique** (42) :
   - `share_mode(key: str) -> dict` — La déclaration d'un mode (`SHARE_MODES`), ou celle de la lecture si la clé est inconnue.
   - `instance_registries() -> dict` — `{surface: registre}` des familles qui se partagent par la modale sans être des cards :
   - `instance_models() -> dict` — `{surface: modèle}` des familles d'`instance_registries`.
@@ -1971,6 +1971,9 @@ LE GESTE qui manquait au mécanisme de visibilité : `PROFILES_PERMISSIONS §7.5
   - `main_unit_ids(user) -> set` — Les ids de l'unité PRINCIPALE du compte (`profile_org_codes`, l'unité locale), vide sans
   - `offered_scopes(user, model) -> list` — Les portées que `user` peut offrir à un élément de `model` (un modèle, ou l'élément lui-même :
   - `offered_modes(model) -> list` — Les modes de partage (`SHARE_MODES`) d'un élément de `model` : ceux que son registre déclare
+  - `content_of(obj)` — Le module qui sait ce que le partage de `obj` EMPORTE d'autre que lui — un classeur, son contenu
+  - `content_subjects(obj) -> list` — Ce que le contenu emporté par `obj` porte d'une personne — demandé avec `consent_subject`.
+  - `follow_content(obj, person=None) -> dict` — Le partage de `obj` vient de changer (pour `person`, ou sa portée) : ce qu'il emporte suit.
   - `shareable_model(surface: str)` — Le modèle d'ÉLÉMENT que vise une surface de partage : une surface de file
   - `shares_overview(user, limit: int=200) -> dict` — Ce que montre la page « Partages » (`WAMA_COLLABORATION §5.3`, 2026-10-03) : ce que `user` a
   - `pending_requests(user) -> tuple` — `(entrantes, sortantes)` — les demandes d'accès et les PROPOSITIONS de partage qui attendent,
@@ -3257,9 +3260,9 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `read_discussion(user, discussion_id: int, limit: int=40) -> dict` — Read a discussion with you that the user can see — one of theirs, or one someone shared with
   - `list_my_binders(user) -> dict` — List the user's binders (« classeurs »): what they file cards, batches and other elements in,
   - `list_binder_kinds(user) -> dict` — The kinds a binder can have, and what the user can attach to each: one of their projects, one of the
-  - `read_binder(user, binder_id: int) -> dict` — What one of the user's binders contains, grouped by family (an app's cards and batches, datasets,
-  - `manage_my_binder(user, action: str, binder_id: int=0, name: str='', parent_id: int=0, tone: str='', kind: str='', subject: str='') -> dict` — Create, rename, recolour, move, give a kind to or delete one of the user's binders. Deleting a binder
-  - `file_in_binder(user, binder_id: int, family: str, ids: list, nature: str='element', remove: bool=False) -> dict` — File elements in one of the user's binders, or take them out. Nothing is moved, copied, shared or
+  - `read_binder(user, binder_id: int) -> dict` — What one of the user's binders, or one they received, contains, grouped by family (an app's cards and batches, datasets,
+  - `manage_my_binder(user, action: str, binder_id: int=0, name: str='', parent_id: int=0, tone: str='', kind: str='', subject: str='', consent: bool=False) -> dict` — Create, rename, recolour, move, give a kind to or delete one of the user's binders. Deleting a binder
+  - `file_in_binder(user, binder_id: int, family: str, ids: list, nature: str='element', remove: bool=False, consent: bool=False) -> dict` — File elements in one of the user's binders, or take them out. Nothing is moved, copied or deleted: only
   - `filter_by_binder(user, binder_id: int=0, app: str='', show_all: bool=False) -> dict` — Show only what a binder contains (its sub-binders included) in the user's queues. It narrows the
   - `get_my_calendar(user, start: str='', end: str='', with_instance: bool=False, limit: int=100) -> dict` — Read the user's calendar ("Mon calendrier"): what they ran, what is planned or scheduled,
   - `schedule_items(user, tool: str, item_ids=None, when: str='', at: str='', domain: str='') -> dict` — Schedule the launch of one or more of the user's cards, as the card menu's "Schedule…" does:
@@ -4941,27 +4944,31 @@ Emplacements canoniques des entrées/sorties par app et par utilisateur (`app_me
 
 ### Classeurs (ranger des éléments sans les déplacer)
 
-Un classeur RANGE, un lot TRAITE (décisions de Fabien, 2026-12-21 et 2026-12-24). Classer n'écrit qu'un LIEN (`BinderEntry` : famille, nature, clé en texte) : un élément peut être dans plusieurs classeurs, l'en retirer ou supprimer le classeur ne le supprime pas, et classer n'accorde AUCUN droit. Un classeur se range dans un autre par la même table (jamais de cycle, `move`). Ce qui se classe se DÉRIVE (`filing_family`) : toute surface de file (card et lot) et tout registre qui déclare `share_modes` ; les médias ont déjà leurs dossiers. La lecture passe par la visibilité de chaque famille (`resolve`). Le FILTRE d'une file ne restreint que l'affichage, la page passe devant le compte (`current_filter`). Page « Mes classeurs », « Classer dans… » des cards, lots, sélections et lignes de registre, pastille, arbre du volet gauche (`wama-binders.js`) ; outils `list_my_binders`, `list_binder_kinds`, `read_binder`, `manage_my_binder`, `file_in_binder`, `filter_by_binder`. Son TYPE (`binder_kinds` : libre, projet, expérimentation) est déclaré une fois et ne change que la FICHE, relue à chaque affichage ; un projet naît de là, à son auteur (`services/projects.py`). ⏳ partage (celui de tout WAMA, il partagera le contenu), « Tout lancer »
+Un classeur RANGE, un lot TRAITE (décisions de Fabien, 2026-12-21 et 2026-12-24). Classer n'écrit qu'un LIEN (`BinderEntry` : famille, nature, clé en texte) : un élément peut être dans plusieurs classeurs, l'en retirer ou supprimer le classeur ne le supprime pas. PARTAGER un classeur (`binder_sharing`, 2026-12-26) est le partage de tout WAMA appliqué à ce qu'il contient : même fenêtre, portées, modes, consentement et accord au retrait ; chaque droit donné par lui porte ce classeur (`ObjectGrant.through_binder`), ce qui y entre ensuite suit, ce qui en sort est repris. Un classeur se range dans un autre par la même table (jamais de cycle, `move`). Ce qui se classe se DÉRIVE (`filing_family`) : toute surface de file (card et lot) et tout registre qui déclare `share_modes` ; les médias ont déjà leurs dossiers. La lecture passe par la visibilité de chaque famille (`resolve`). Le FILTRE d'une file ne restreint que l'affichage, la page passe devant le compte (`current_filter`). Page « Mes classeurs », « Classer dans… » des cards, lots, sélections et lignes de registre, pastille, arbre du volet gauche (`wama-binders.js`) ; outils `list_my_binders`, `list_binder_kinds`, `read_binder`, `manage_my_binder`, `file_in_binder`, `filter_by_binder`. Son TYPE (`binder_kinds` : libre, projet, expérimentation) est déclaré une fois et ne change que la FICHE, relue à chaque affichage ; un projet naît de là, à son auteur (`services/projects.py`). ⏳ « Tout lancer »
 
 - **Domicile** : `wama/common/services/binders.py` · **doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md](../construction/exploitation/WAMA_COLLABORATION.md)
-- **Module** : Les CLASSEURS — ranger des éléments de WAMA sans les déplacer (`WAMA_COLLABORATION §4.9`, décisions de Fabien des 2026-12-21 et 2026-12-24). Étape 1 : les classeurs PERSONNELS.
-- **API publique** (21) :
-  - `class BinderRefused(Exception)` — Refus MOTIVÉ — le motif est destiné à l'utilisateur ; `status` est le code HTTP de la vue.
+- **Module** : Les CLASSEURS — ranger des éléments de WAMA sans les déplacer (`WAMA_COLLABORATION §4.9`, décisions de Fabien des 2026-12-21 et 2026-12-24). Les gestes sont ceux de leur auteur ; un classeur PARTAGÉ se lit (`readable_by`), et ce que ce partage fait de son contenu vit dans `binder_sharing`.
+- **API publique** (25) :
+  - `class BinderRefused(Refused)` — Refus MOTIVÉ — le motif est destiné à l'utilisateur ; `status` est le code HTTP de la vue.
   - `binders_of(user)` — Les classeurs du compte ; aucun pour un visiteur.
   - `binder_of(user, pk) -> Binder`
-  - `tree(user) -> list` — Les classeurs du compte dans l'ordre de l'ARBRE (chacun après celui qui le contient) :
+  - `readable_by(user)` — Les classeurs que le compte LIT : les siens et ceux qu'on lui partage. Aucun geste ne s'y décide.
+  - `readable_binder(user, pk) -> Binder`
+  - `tree(user, *, received: bool=False) -> list` — Les classeurs du compte — ceux qu'on lui partage, avec `received` — dans l'ordre de l'ARBRE (chacun
   - `with_descendants(user, pk) -> set` — Le classeur et tous ceux qu'il contient, à toute profondeur.
   - `create(user, name, *, parent=None, tone: str='') -> Binder` — Un classeur neuf, rangé dans `parent` s'il est donné. Sans teinte choisie, la moins employée.
   - `update(user, pk, *, name=None, tone=None) -> Binder`
   - `set_kind(user, pk, kind, subject: str='', *, new_name: str='') -> Binder` — Donner son TYPE au classeur (`binder_kinds`) et ce qu'il désigne ; `new_name` CRÉE ce qu'il désigne
-  - `move(user, pk, parent=None) -> Binder` — Ranger le classeur dans `parent`, ou à la racine : il quitte celui qui le contenait. Jamais dans
+  - `take_out(row) -> tuple` — Sortir le classeur de l'arbre : `(celui qui le contenait, ceux qu'il contient)`.
+  - `put_in(holder, pks) -> None` — Ranger ces classeurs dans `holder` (sa clé) ; à la racine sans lui.
+  - `move(user, pk, parent=None, *, consent: bool=False) -> Binder` — Ranger le classeur dans `parent`, ou à la racine : il quitte celui qui le contenait. Jamais dans
   - `delete(user, pk) -> dict` — Supprimer LE classeur : ce qu'il contenait reste où il vit, et ses sous-classeurs remontent d'un
   - `class FilingFamily` — Une famille CLASSABLE : comment lire, parmi des clés, ce que le compte voit.
   - `filing_registry(key)` — Le registre partageable `key`, ou None (une file).
   - `filing_family(key) -> FilingFamily | None` — La famille classable `key` — une surface de file, ou un registre partageable ; None sinon.
   - `resolve(user, coords) -> dict` — `{(famille, nature, clé): objet}` — ce que le compte VOIT parmi ces coordonnées. Une famille
-  - `file(user, pk, coords) -> dict` — CLASSER ces éléments : `{added, already}`. Un élément que le compte ne voit pas est refusé, et
-  - `unfile(user, pk, coords) -> int` — RETIRER ces éléments du classeur — le lien seul part ; rend combien l'étaient.
+  - `file(user, pk, coords, *, consent: bool=False) -> dict` — CLASSER ces éléments : `{added, already, shared}` — `shared` : qui les voit désormais, le classeur
+  - `unfile(user, pk, coords) -> dict` — RETIRER ces éléments du classeur — le lien part, et ce que le classeur en donnait à voir :
   - `filed_in(user, coords) -> dict` — `{(famille, nature, clé): [classeurs]}` — où ces éléments sont DÉJÀ classés, par le compte.
   - `contents(user, pk) -> list` — Ce que le classeur contient et que le compte VOIT, rangé par famille : `[{family, label,
   - `set_filter(user, pk=None, *, surface: str='') -> dict` — Ne montrer que ce que contient le classeur `pk`, sous-classeurs compris — sur la file `surface`,
@@ -6386,9 +6393,9 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `read_discussion(user, discussion_id: int, limit: int=40) -> dict` — Read a discussion with you that the user can see — one of theirs, or one someone shared with
   - `list_my_binders(user) -> dict` — List the user's binders (« classeurs »): what they file cards, batches and other elements in,
   - `list_binder_kinds(user) -> dict` — The kinds a binder can have, and what the user can attach to each: one of their projects, one of the
-  - `read_binder(user, binder_id: int) -> dict` — What one of the user's binders contains, grouped by family (an app's cards and batches, datasets,
-  - `manage_my_binder(user, action: str, binder_id: int=0, name: str='', parent_id: int=0, tone: str='', kind: str='', subject: str='') -> dict` — Create, rename, recolour, move, give a kind to or delete one of the user's binders. Deleting a binder
-  - `file_in_binder(user, binder_id: int, family: str, ids: list, nature: str='element', remove: bool=False) -> dict` — File elements in one of the user's binders, or take them out. Nothing is moved, copied, shared or
+  - `read_binder(user, binder_id: int) -> dict` — What one of the user's binders, or one they received, contains, grouped by family (an app's cards and batches, datasets,
+  - `manage_my_binder(user, action: str, binder_id: int=0, name: str='', parent_id: int=0, tone: str='', kind: str='', subject: str='', consent: bool=False) -> dict` — Create, rename, recolour, move, give a kind to or delete one of the user's binders. Deleting a binder
+  - `file_in_binder(user, binder_id: int, family: str, ids: list, nature: str='element', remove: bool=False, consent: bool=False) -> dict` — File elements in one of the user's binders, or take them out. Nothing is moved, copied or deleted: only
   - `filter_by_binder(user, binder_id: int=0, app: str='', show_all: bool=False) -> dict` — Show only what a binder contains (its sub-binders included) in the user's queues. It narrows the
   - `get_my_calendar(user, start: str='', end: str='', with_instance: bool=False, limit: int=100) -> dict` — Read the user's calendar ("Mon calendrier"): what they ran, what is planned or scheduled,
   - `schedule_items(user, tool: str, item_ids=None, when: str='', at: str='', domain: str='') -> dict` — Schedule the launch of one or more of the user's cards, as the card menu's "Schedule…" does:

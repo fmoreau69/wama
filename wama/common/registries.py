@@ -220,7 +220,9 @@ class Registry:
     #: Crochets FACULTATIFS du même module (2026-12-07) : `in_repo(row) -> bool` (la ligne vit
     #: dans le dépôt et se retire par lui, `ownership.lives_in_repo`), `prepare_share(user, key)`
     #: (la famille TIRE sa ligne de ce que sa page montre, `views.family_gestures`),
-    #: `after_promotion(row, by)` (suit une validation, `ownership.promote_element`).
+    #: `after_promotion(row, by)` (suit une validation, `ownership.promote_element`) ; et, pour une
+    #: famille dont le partage emporte un CONTENU (un classeur, 2026-12-26, `sharing.content_of`) :
+    #: `follow(row, person=None)`, `carried_objects(row)`, `share_subjects(row)`.
     gestures: str = ''
     #: Les MODES de partage (`sharing.SHARE_MODES`) que la modale commune « Partager… » offre aux
     #: éléments de cette famille, quand ce ne sont pas des cards (2026-12-01, un document du RAG :

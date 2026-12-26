@@ -111,6 +111,9 @@
      * plusieurs Go ne tient pas une requête), le propriétaire est prévenu à la fin dans WAMA. La
      * proposition n'a plus d'objet : elle disparaît, le compte-rendu le dit. Un refus ne copie rien.
      */
+    /** Ce qu'un élément a emporté dans son partage — un classeur, son contenu (`sharing.follow_content`). */
+    function followedNote(res) { return res && res.note ? ' — ' + res.note : ''; }
+
     function copiedNote(enveloppe, res) {
         if (!res || !res.copying) return '';
         var block = enveloppe.querySelector('[data-connected]');
@@ -359,7 +362,7 @@
                         // Le compte-rendu DIT ce qui a été touché : on n'annonce pas plus large
                         // que le serveur n'a fait. Le lot compte — une card partagée sans son
                         // lot n'apparaît PAS chez le destinataire (§7.4bis).
-                        var msg = 'Portée appliquée : ' + res.libelle + copiedNote(enveloppe, res);
+                        var msg = 'Portée appliquée : ' + res.libelle + followedNote(res) + copiedNote(enveloppe, res);
                         if (res.lot_non_partageable) {
                             dire(msg + " — ⚠ le lot de cet élément n'est pas partageable, "
                                 + "le destinataire ne le verra pas dans sa file", 'error');
@@ -463,7 +466,7 @@
                 dire((res.pending
                     ? 'Proposé à ' + res.person + ' (' + res.libelle + ') — en attente de sa réponse'
                     : 'Partagé avec ' + res.person + ' (' + res.libelle + ') — prévenu dans WAMA')
-                    + copiedNote(enveloppe, res), 'success');
+                    + followedNote(res) + copiedNote(enveloppe, res), 'success');
             });
         }
 

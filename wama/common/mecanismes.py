@@ -5323,7 +5323,10 @@ MECHANISMS = (
               "Un classeur RANGE, un lot TRAITE (décisions de Fabien, 2026-12-21 et 2026-12-24). "
               "Classer n'écrit qu'un LIEN (`BinderEntry` : famille, nature, clé en texte) : un "
               "élément peut être dans plusieurs classeurs, l'en retirer ou supprimer le classeur ne "
-              "le supprime pas, et classer n'accorde AUCUN droit. Un classeur se range dans un "
+              "le supprime pas. PARTAGER un classeur (`binder_sharing`, 2026-12-26) est le partage de tout "
+              "WAMA appliqué à ce qu'il contient : même fenêtre, portées, modes, consentement et accord au "
+              "retrait ; chaque droit donné par lui porte ce classeur (`ObjectGrant.through_binder`), ce "
+              "qui y entre ensuite suit, ce qui en sort est repris. Un classeur se range dans un "
               "autre par la même table (jamais de cycle, `move`). Ce qui se classe se DÉRIVE "
               "(`filing_family`) : toute surface de file (card et lot) et tout registre qui "
               "déclare `share_modes` ; les médias ont déjà leurs dossiers. La lecture passe par la "
@@ -5335,11 +5338,12 @@ MECHANISMS = (
               "Son TYPE (`binder_kinds` : libre, projet, expérimentation) est déclaré une fois et ne "
               "change que la FICHE, relue à chaque affichage ; un projet naît de là, à son auteur "
               "(`services/projects.py`). "
-              "⏳ partage (celui de tout WAMA, il partagera le contenu), « Tout lancer »",
+              "⏳ « Tout lancer »",
               'wama/common/services/binders.py',
               'docs/construction/exploitation/WAMA_COLLABORATION.md',
               annexes=('wama/common/binder_views.py',
                        'wama/common/services/binder_kinds.py',
+                       'wama/common/services/binder_sharing.py',
                        'wama/common/services/projects.py',
                        'wama/common/static/common/js/wama-binders.js'),
               depends_on=('tool_api',), symbol='binders'),

@@ -1,10 +1,11 @@
 """
 Les CLASSEURS — ranger des éléments de WAMA sans les déplacer (`WAMA_COLLABORATION §4.9`, décisions de
-Fabien des 2026-12-21 et 2026-12-24). Étape 1 : les classeurs PERSONNELS.
+Fabien des 2026-12-21 et 2026-12-24). Les gestes sont ceux de leur auteur ; un classeur PARTAGÉ se lit
+(`readable_by`), et ce que ce partage fait de son contenu vit dans `binder_sharing`.
 
 Un classeur RANGE, un lot TRAITE. Classer n'écrit qu'un LIEN (`BinderEntry`) : l'élément reste dans sa
 file ou sur sa page, il peut être dans plusieurs classeurs, l'en retirer ne le supprime pas, supprimer
-le classeur non plus — et classer n'accorde aucun droit à personne.
+le classeur non plus. Classer n'accorde rien, sauf dans un classeur partagé : l'élément suit son partage.
 
 CE QUI SE CLASSE ne s'écrit nulle part (`filing_family`) :
 - une card ou un LOT : toute surface d'aperçu qui a un modèle de lot — c'est ce qui fait une file. Les
@@ -22,6 +23,8 @@ import logging
 
 from wama.common.models import Binder, BinderEntry
 
+from .owned_gestures import Refused
+
 logger = logging.getLogger(__name__)
 
 #: La famille des classeurs eux-mêmes : la clé de leur registre.
@@ -35,12 +38,13 @@ SETTINGS_APP, FILTER_EVERYWHERE, FILTER_PAGE = 'binders', 'filter', 'filter:'
 SHOW_ALL = 0
 
 
-class BinderRefused(Exception):
-    """Refus MOTIVÉ — le motif est destiné à l'utilisateur ; `status` est le code HTTP de la vue."""
+class BinderRefused(Refused):
+    """Refus MOTIVÉ — le motif est destiné à l'utilisateur ; `status` est le code HTTP de la vue.
+    `statement` : le texte de consentement à faire valider, quand c'est lui qui manque."""
 
-    def __init__(self, message: str, status: int = 400):
-        super().__init__(message)
-        self.status = status
+    def __init__(self, message: str, status: int = 400, statement: str = ''):
+        super().__init__(message, status)
+        self.statement = statement
 
 
 # ── Les classeurs du compte ──────────────────────────────────────────────────────────────────────
@@ -63,27 +67,46 @@ def binder_of(user, pk) -> Binder:
     return row
 
 
-def _parents(user) -> dict:
+def readable_by(user):
+    """Les classeurs que le compte LIT : les siens et ceux qu'on lui partage. Aucun geste ne s'y décide."""
+    from wama.common.utils.scoping import listable_by
+    return (listable_by(Binder.objects.select_related('user', 'scope_org_unit', 'scope_project'), user)
+            if _is_person(user) else Binder.objects.none())
+
+
+def readable_binder(user, pk) -> Binder:
+    row = readable_by(user).filter(pk=pk if str(pk).isdigit() else -1).first()
+    if row is None:
+        raise BinderRefused("Classeur introuvable.", status=404)
+    return row
+
+
+def _parents(user, rows=None) -> dict:
     """`{classeur: classeur qui le contient}` — une requête."""
-    mine = binders_of(user)
+    held_by = binders_of(user) if rows is None else list(rows)
     return {int(child): parent for child, parent in
-            BinderEntry.objects.filter(binder__in=mine, family=BINDERS)
+            BinderEntry.objects.filter(binder__in=held_by, family=BINDERS)
             .values_list('element_id', 'binder_id') if child.isdigit()}
 
 
-def tree(user) -> list:
-    """Les classeurs du compte dans l'ordre de l'ARBRE (chacun après celui qui le contient) :
-    `{pk, name, tone, kind, kind_label, icon, parent, depth, count, path}`. `count` : ce qui y est classé et que le compte voit
-    encore, hors sous-classeurs — un élément supprimé n'est plus compté."""
+def tree(user, *, received: bool = False) -> list:
+    """Les classeurs du compte — ceux qu'on lui partage, avec `received` — dans l'ordre de l'ARBRE (chacun
+    après celui qui le contient) : `{pk, name, tone, kind, kind_label, icon, parent, depth, count, path, shared,
+    owner}`. `count` : ce qui y est classé et que le compte voit encore, hors sous-classeurs — un élément supprimé
+    n'est plus compté. `shared` : qui voit un de SES classeurs (`binder_sharing.audiences`), '' s'il est privé ;
+    `owner` : de qui on tient un classeur reçu."""
     from .binder_kinds import FREE, kind_of
-    rows = {b.pk: b for b in binders_of(user)}
+    from .binder_sharing import audiences
+    rows = {b.pk: b for b in (readable_by(user).exclude(user=user) if received
+                              else binders_of(user).select_related('scope_org_unit', 'scope_project'))}
+    seen_by = {} if received else audiences(rows.values())
     filed = [(e.binder_id, (e.family, e.nature, e.element_id)) for e in
              BinderEntry.objects.filter(binder__in=list(rows)).exclude(family=BINDERS)]
     seen = resolve(user, [coord for _binder, coord in filed])
     counts: dict = {}
     for binder, coord in filed:
         counts[binder] = counts.get(binder, 0) + (coord in seen)
-    parents = {child: parent for child, parent in _parents(user).items()
+    parents = {child: parent for child, parent in _parents(user, rows).items()
                if child in rows and parent in rows}
     children: dict = {}
     for pk in rows:                                       # l'ordre des noms, celui du modèle
@@ -97,7 +120,9 @@ def tree(user) -> list:
             kind = kind_of(row)
             found.append({'pk': pk, 'name': row.name, 'tone': row.tone, 'kind': kind.key, 'parent': parent,
                           'kind_label': '' if kind.key == FREE else kind.label, 'icon': kind.icon,
-                          'depth': depth, 'count': counts.get(pk, 0), 'path': ' › '.join(here)})
+                          'depth': depth, 'count': counts.get(pk, 0), 'path': ' › '.join(here),
+                          'shared': seen_by.get(pk, ''),
+                          'owner': (row.user.get_full_name() or row.user.username) if received else ''})
             walk(pk, depth + 1, here)
 
     walk(None, 0, [])
@@ -136,6 +161,8 @@ def _clean_tone(tone) -> str:
 def create(user, name, *, parent=None, tone: str = '') -> Binder:
     """Un classeur neuf, rangé dans `parent` s'il est donné. Sans teinte choisie, la moins employée."""
     from django.db import transaction
+
+    from . import binder_sharing
     name = _clean_name(name)
     if not _is_person(user):
         raise BinderRefused("Un classeur demande un compte.", status=403)
@@ -148,7 +175,9 @@ def create(user, name, *, parent=None, tone: str = '') -> Binder:
     with transaction.atomic():
         row = Binder.objects.create(user=user, name=name, tone=tone)
         if holder is not None:
-            BinderEntry.objects.create(binder=holder, family=BINDERS, element_id=str(row.pk))
+            put_in(holder.pk, [row.pk])
+            binder_sharing.filed(holder, rows=[row])
+            row.refresh_from_db()                 # la portée reçue de `holder`
     return row
 
 
@@ -187,10 +216,28 @@ def set_kind(user, pk, kind, subject: str = '', *, new_name: str = '') -> Binder
     return row
 
 
-def move(user, pk, parent=None) -> Binder:
+def take_out(row) -> tuple:
+    """Sortir le classeur de l'arbre : `(celui qui le contenait, ceux qu'il contient)`."""
+    links = BinderEntry.objects.filter(family=BINDERS, element_id=str(row.pk))
+    holder = links.values_list('binder_id', flat=True).first()
+    links.delete()
+    return holder, list(row.entries.filter(family=BINDERS).values_list('element_id', flat=True))
+
+
+def put_in(holder, pks) -> None:
+    """Ranger ces classeurs dans `holder` (sa clé) ; à la racine sans lui."""
+    if holder:
+        BinderEntry.objects.bulk_create(
+            [BinderEntry(binder_id=holder, family=BINDERS, element_id=str(pk)) for pk in pks])
+
+
+def move(user, pk, parent=None, *, consent: bool = False) -> Binder:
     """Ranger le classeur dans `parent`, ou à la racine : il quitte celui qui le contenait. Jamais dans
-    lui-même ni dans un de ceux qu'il contient."""
+    lui-même ni dans un de ceux qu'il contient. Son contenu suit les partages de ce qui le contient : la ligne
+    rendue porte `still_shared`, chez qui un partage d'avant reste (`binder_sharing.left`)."""
     from django.db import transaction
+
+    from . import binder_sharing
     row = binder_of(user, pk)
     holder = binder_of(user, parent) if parent else None
     with transaction.atomic():
@@ -199,26 +246,22 @@ def move(user, pk, parent=None) -> Binder:
         list(binders_of(user).select_for_update().order_by('pk').values_list('pk', flat=True))
         if holder is not None and holder.pk in with_descendants(user, row.pk):
             raise BinderRefused(f"« {row.name} » ne peut pas entrer dans un classeur qu'il contient.")
-        BinderEntry.objects.filter(family=BINDERS, element_id=str(row.pk)).delete()
         if holder is not None:
-            BinderEntry.objects.create(binder=holder, family=BINDERS, element_id=str(row.pk))
+            binder_sharing.gate(user, holder, rows=[row], consent=consent)
+        before = [b for b in binder_sharing.sharing_binders(row) if b.pk != row.pk]
+        take_out(row)
+        if holder is not None:
+            put_in(holder.pk, [row.pk])
+            binder_sharing.filed(holder, rows=[row])
+        row.still_shared = binder_sharing.left(before)
     return row
 
 
 def delete(user, pk) -> dict:
     """Supprimer LE classeur : ce qu'il contenait reste où il vit, et ses sous-classeurs remontent d'un
-    cran — rien d'autre que le rangement ne disparaît."""
-    from django.db import transaction
-    row = binder_of(user, pk)
-    holder = _parents(user).get(row.pk)
-    inside = [entry.element_id for entry in row.entries.filter(family=BINDERS)]
-    with transaction.atomic():
-        BinderEntry.objects.filter(family=BINDERS, element_id=str(row.pk)).delete()
-        row.delete()
-        if holder:
-            BinderEntry.objects.bulk_create(
-                [BinderEntry(binder_id=holder, family=BINDERS, element_id=i) for i in inside])
-    return {'name': row.name, 'raised': len(inside)}
+    cran — `{name, raised, still_shared}` (`binder_sharing.delete`, le geste de sa famille)."""
+    from . import binder_sharing
+    return binder_sharing.delete(user, binder_of(user, pk).pk)
 
 
 # ── Ce qui se classe ─────────────────────────────────────────────────────────────────────────────
@@ -327,10 +370,13 @@ def resolve(user, coords) -> dict:
     return found
 
 
-def file(user, pk, coords) -> dict:
-    """CLASSER ces éléments : `{added, already}`. Un élément que le compte ne voit pas est refusé, et
-    rien n'est classé ; un classeur se range par `move`."""
+def file(user, pk, coords, *, consent: bool = False) -> dict:
+    """CLASSER ces éléments : `{added, already, shared}` — `shared` : qui les voit désormais, le classeur
+    étant partagé ('' sinon). Un élément que le compte ne voit pas est refusé, et rien n'est classé ; un
+    classeur se range par `move`. `consent` : le consentement validé, pour un élément qui porte une personne."""
     from django.db import transaction
+
+    from . import binder_sharing
     binder = binder_of(user, pk)
     coords = [(str(f), n or ELEMENT, str(i)) for f, n, i in coords]
     if not coords:
@@ -340,24 +386,34 @@ def file(user, pk, coords) -> dict:
     seen = resolve(user, coords)
     if any(c not in seen for c in coords):
         raise BinderRefused("Élément introuvable, ou qui ne se classe pas.", status=404)
-    added = 0
+    binder_sharing.gate(user, binder, coords, consent=consent)
+    added = []
     with transaction.atomic():
         for family, nature, element_id in dict.fromkeys(coords):
             _row, born = BinderEntry.objects.get_or_create(
                 binder=binder, family=family, nature=nature, element_id=element_id)
-            added += born
-    return {'added': added, 'already': len(set(coords)) - added}
+            if born:
+                added.append((family, nature, element_id))
+        if added:
+            binder_sharing.filed(binder, added)
+    return {'added': len(added), 'already': len(set(coords)) - len(added),
+            'shared': binder_sharing.audiences([binder]).get(binder.pk, '')}
 
 
-def unfile(user, pk, coords) -> int:
-    """RETIRER ces éléments du classeur — le lien seul part ; rend combien l'étaient."""
-    binder = binder_of(user, pk)
-    removed = 0
-    for (family, nature), ids in _by_family(coords).items():
-        if family == BINDERS:
-            raise BinderRefused("Un classeur se déplace, il ne se retire pas comme un élément.")
-        removed += binder.entries.filter(family=family, nature=nature, element_id__in=ids).delete()[0]
-    return removed
+def unfile(user, pk, coords) -> dict:
+    """RETIRER ces éléments du classeur — le lien part, et ce que le classeur en donnait à voir :
+    `{removed, still_shared}`, chez qui un partage reste (`binder_sharing.left`)."""
+    from django.db import transaction
+
+    from . import binder_sharing
+    binder, groups = binder_of(user, pk), _by_family(coords)
+    if any(family == BINDERS for family, _nature in groups):
+        raise BinderRefused("Un classeur se déplace, il ne se retire pas comme un élément.")
+    with transaction.atomic():
+        removed = sum(binder.entries.filter(family=family, nature=nature, element_id__in=ids).delete()[0]
+                      for (family, nature), ids in groups.items())
+        remaining = binder_sharing.left(binder_sharing.sharing_binders(binder)) if removed else []
+    return {'removed': removed, 'still_shared': remaining}
 
 
 def filed_in(user, coords) -> dict:
@@ -399,7 +455,7 @@ def contents(user, pk) -> list:
     from wama.common.services.journal import family_queue_url
     from wama.common.services.sharing import instance_page
     entries = [(e.family, e.nature, e.element_id)
-               for e in binder_of(user, pk).entries.exclude(family=BINDERS)]
+               for e in readable_binder(user, pk).entries.exclude(family=BINDERS)]
     seen = resolve(user, entries)
     names, families, groups = _names(seen), {}, {}
     for coord in entries:

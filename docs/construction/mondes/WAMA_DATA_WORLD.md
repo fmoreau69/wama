@@ -966,7 +966,8 @@ catalogue des briques ; un champ déclaré à la main pourrait diverger du code.
    colonnes ; un `.csv` est relu à chaque fenêtre ; dans un `.trip` tiers sans index sur le temps, le voisin de
    gauche d'une fenêtre peut être une autre des lignes de même instant ; la palette a dix couleurs pour TOUT le graphe, deux flux
    larges les répètent.
-   ⏳ Aucune PAGE ne la porte encore : ce sera le Data Analyzer (Q9 non tranchée).
+   ⏳ Aucune PAGE ne la porte encore : ce sera le Data Analyzer (Fabien, 2026-12-26 : d'abord une page de file comme
+   les autres apps communes, l'aperçu — Q9 — après la refonte de la card et du lot universels).
 3. **Les réglages typés d'une vue** (`ParamSpec` rendus par `WamaParams` au lieu des configurateurs
    de BIND) : à EXTRAIRE après 2-3 plugins réels (marche G), pas à spécifier dans l'abstrait.
 4. **Le montage à chaud d'une vue** par l'utilisateur (le Visualizer, ⑥).

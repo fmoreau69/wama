@@ -119,7 +119,7 @@ Les briques dont une page se COMPOSE — une surface d'édition (déplaçables, 
 - **Page dans WAMA** : `/common/binders/`
 - **Doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md](../construction/exploitation/WAMA_COLLABORATION.md)
 
-Vos classeurs : ranger des cards, des lots et des éléments de toute famille — jeux de données, fonctions, discussions — sans les déplacer. Un élément peut être dans plusieurs classeurs ; l'en retirer, ou supprimer le classeur, ne le supprime jamais.
+Vos classeurs : ranger des cards, des lots et des éléments de toute famille — jeux de données, fonctions, discussions — sans les déplacer. Un élément peut être dans plusieurs classeurs ; l'en retirer, ou supprimer le classeur, ne le supprime jamais. Partager un classeur partage ce qu'il contient et qui est à vous.
 
 ### Discussions
 

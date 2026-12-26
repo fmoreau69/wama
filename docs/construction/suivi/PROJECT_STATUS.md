@@ -35691,3 +35691,20 @@ curseur, de boutons radio ni d'un interrupteur en deux pastilles ; le serveur le
 **Rouges vus, pas de cette session** : `tests_display_format…test_no_duration_is_written_by_hand_outside_the_brick`
 (six fichiers d'autres sessions) ; `tests_process_pipeline…exported_manifest…` (`imager`, manifeste
 d'une autre session) et `…fusion_is_one_common_step…` (`transcriber_01`, jumelle non régénérée).
+
+## §PALIER — 2026-12-26 (matin), « PARTAGE DES CLASSEURS » (`WAMA_COLLABORATION §4.9`, étape 3) — ✅ livré, joué dans le navigateur, commité, non poussé — 🔚 relancer, puis card et lot universels
+
+**Décision exécutée** (Fabien, 2026-12-24) : partager un classeur partage ce qu'il contient, par le partage de tout
+WAMA. Comportement complet au domicile ; code : `services/binder_sharing.py`, crochets de contenu de
+`services/sharing.py` (`content_of`, `follow_content`), colonne `ObjectGrant.through_binder` (migration 0082, additive,
+jouée sur la base).
+
+**Mesuré** : suites du partage, des lots, des outils, des registres et du RAG vertes ; onze contre-épreuves rouges ;
+`common.binders` 17 gestes sur 18. Le geste rouge est la console : deux cards d'un autre scénario
+(`temoin_lot_nocturne_1` et `_2`, compte de test) dont les fichiers n'existent plus. Il restera rouge tant qu'elles
+sont dans la file de ce compte.
+
+**À relancer** : web, workers, Discord, MCP. **Pas relu à neuf** : ce livrable, `13f77ed54` et `53afd3495`.
+
+**Reste, dans l'ordre de Fabien** : 🔚 (1) la refonte de la card et du lot universels, puis l'étape 4 des classeurs
+(« Tout lancer ») ; (2) la page du Data Analyzer, en page de file, sans aperçu.

@@ -200,6 +200,9 @@ def answer(owner, grant: ObjectGrant, accept: bool, consent: bool = False) -> di
         grant.granted_by = owner
         grant.answered_at = timezone.now()
         grant.save(update_fields=['state', 'granted_by', 'answered_at'])
+        if accept and grant.level == ObjectGrant.LEVEL_COLLABORATE:
+            from wama.common.services.sharing import follow_content
+            follow_content(obj, grant.beneficiary)
     if not accept:
         notify_in_app([grant.beneficiary], 'access_request_refused',
                       f"{owner.username} a refusé votre demande",
@@ -345,7 +348,9 @@ def _covered_lines(grant, obj):
     from django.db.models import Q
     from wama.common.utils.batch_common import batch_elements, batch_model_for
     from wama.common.utils.preview_registry import PreviewRegistry
-    same = ObjectGrant.in_force().filter(beneficiary_id=grant.beneficiary_id, level=grant.level)
+    # Un droit donné par un classeur n'entraîne que ceux du même classeur, un partage direct que les siens.
+    same = ObjectGrant.in_force().filter(beneficiary_id=grant.beneficiary_id, level=grant.level,
+                                         through_binder_id=grant.through_binder_id)
     element_model = PreviewRegistry.get_model(grant.surface) if grant.surface else None
     if element_model is not None and type(obj) is batch_model_for(element_model):
         ids = [e.pk for e in batch_elements(obj, element_model)]
@@ -405,6 +410,8 @@ def revoke(owner, grant: ObjectGrant, *, notify: bool = True, consented: bool = 
         grant.save(update_fields=['state', 'answered_at'])
         ObjectGrant.objects.filter(pk__in=[g.pk for g in covered]).update(
             state=ObjectGrant.STATE_REVOKED, answered_at=now)
+        from wama.common.services.sharing import follow_content
+        follow_content(obj, grant.beneficiary)    # un classeur : ce qu'il donnait à cette personne suit
     if notify:
         still_sees = type(obj)._default_manager.visible_to(grant.beneficiary).filter(
             pk=obj.pk).exists()

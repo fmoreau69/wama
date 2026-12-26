@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 
 from django.contrib.auth.decorators import login_required
+from django.db import transaction
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_GET, require_POST
@@ -29,7 +30,8 @@ def _coords(elements) -> list:
 
 
 def _refused(exc) -> JsonResponse:
-    return JsonResponse({'error': str(exc)}, status=exc.status)
+    return JsonResponse({'error': str(exc), **({'statement': exc.statement} if exc.statement else {})},
+                        status=exc.status)
 
 
 @login_required
@@ -74,7 +76,8 @@ def filed(request):
 def act(request):
     """Un GESTE, corps JSON `{action, …}` : `create` (name, parent?, tone?, elements?), `update` (pk,
     name?, tone?), `kind` (pk, kind, subject? | new_name?), `move` (pk, parent?), `delete` (pk), `file` / `unfile` (pk, elements), `filter`
-    (pk?, surface?)."""
+    (pk?, surface?). `consent` : le consentement validé, quand un classeur PARTAGÉ reçoit un élément qui
+    porte une personne (409 et `statement` sans lui)."""
     try:
         data = json.loads(request.body or '{}')
         coords = _coords(data.get('elements'))
@@ -85,24 +88,28 @@ def act(request):
     except binders.BinderRefused as exc:
         return _refused(exc)
     user, pk, action = request.user, data.get('pk'), data.get('action')
+    consent = data.get('consent') is True
     try:
         if action == 'create':
-            row = binders.create(user, data.get('name'), parent=data.get('parent'),
-                                 tone=data.get('tone') or '')
-            done = {'pk': row.pk, **(binders.file(user, row.pk, coords) if coords else {})}
+            with transaction.atomic():
+                row = binders.create(user, data.get('name'), parent=data.get('parent'),
+                                     tone=data.get('tone') or '')
+                done = {'pk': row.pk, **(binders.file(user, row.pk, coords, consent=consent)
+                                         if coords else {})}
         elif action == 'update':
             done = {'pk': binders.update(user, pk, name=data.get('name'), tone=data.get('tone')).pk}
         elif action == 'kind':
             done = {'pk': binders.set_kind(user, pk, data.get('kind'), data.get('subject') or '',
                                            new_name=data.get('new_name') or '').pk}
         elif action == 'move':
-            done = {'pk': binders.move(user, pk, data.get('parent')).pk}
+            row = binders.move(user, pk, data.get('parent'), consent=consent)
+            done = {'pk': row.pk, 'still_shared': row.still_shared}
         elif action == 'delete':
             done = binders.delete(user, pk)
         elif action == 'file':
-            done = binders.file(user, pk, coords)
+            done = binders.file(user, pk, coords, consent=consent)
         elif action == 'unfile':
-            done = {'removed': binders.unfile(user, pk, coords)}
+            done = binders.unfile(user, pk, coords)
         elif action == 'filter':
             done = {'filter': binders.set_filter(user, pk, surface=str(data.get('surface') or ''))}
         else:
@@ -115,15 +122,18 @@ def act(request):
 @login_required
 @require_GET
 def binders_page(request, pk=None):
-    """« Mes classeurs » : l'arbre, et le classeur ouvert (`pk`) avec son contenu par famille."""
+    """« Mes classeurs » : l'arbre, ceux qu'on a REÇUS, et le classeur ouvert (`pk`) avec son contenu par
+    famille — un classeur reçu se lit, ses gestes restent à son auteur."""
     try:
-        opened = binders.binder_of(request.user, pk) if pk is not None else None
+        opened = binders.readable_binder(request.user, pk) if pk is not None else None
     except binders.BinderRefused as exc:
         return render(request, 'common/binders.html',
                       {'tree': binders.tree(request.user), 'missing': str(exc),
                        'tones': binders.Binder.TONES, 'volet': volet(medias=False, actions=False)},
                       status=exc.status)
-    tree = binders.tree(request.user)
+    mine = opened is None or opened.user_id == request.user.pk
+    received = binders.tree(request.user, received=True) if opened is None or not mine else []
+    tree = binders.tree(request.user) if mine else received
     here = next((b for b in tree if opened is not None and b['pk'] == opened.pk), None)
     by_pk = {b['pk']: b for b in tree}
     trail, parent = [], here['parent'] if here else None
@@ -133,6 +143,7 @@ def binders_page(request, pk=None):
     from wama.common.services.binder_kinds import sheet_of
     return render(request, 'common/binders.html', {
         'volet': volet(medias=False, actions=False),
-        'sheet': sheet_of(request.user, opened) if opened is not None else {}, 'tree': tree, 'opened': here, 'trail': trail, 'tones': binders.Binder.TONES,
+        'sheet': sheet_of(request.user, opened) if opened is not None else {}, 'tree': tree, 'opened': here,
+        'trail': trail, 'tones': binders.Binder.TONES, 'mine': mine, 'received': received if mine else [],
         'inside': [b for b in tree if here is not None and b['parent'] == here['pk']],
         'groups': binders.contents(request.user, opened.pk) if opened is not None else []})

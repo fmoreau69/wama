@@ -341,19 +341,21 @@ def _count_binders() -> int:
     return Binder.objects.count()
 
 
-# Ni `gestures` ni `share_modes` : partager un classeur partagera ce qu'il CONTIENT (Fabien, 2026-12-24),
-# l'étape 3 du chantier (`WAMA_COLLABORATION §4.9`). Les offrir avant montrerait un classeur vide à qui
-# le reçoit.
+# Partager un classeur partage ce qu'il CONTIENT (Fabien, 2026-12-24 ; `WAMA_COLLABORATION §4.9`, étape 3) :
+# la modale commune et tous ses circuits visent la ligne du classeur, les crochets de contenu du module de
+# gestes font suivre ses éléments.
 register(Registry(
     key='binders', label='Classeurs', nature=DERIVED,
     source="Lignes `common.Binder` (un auteur) et leurs liens d'appartenance (`common.BinderEntry`)",
     count=_count_binders,
     url_name='common:binders', permission='auth', account_page=True,
     provenance=OWNED, owner_model='common.Binder', owner_key='name',
+    gestures='wama.common.services.binder_sharing', share_modes=('read', 'collaborate'),
     doc='docs/construction/exploitation/WAMA_COLLABORATION.md',
     description="Vos classeurs : ranger des cards, des lots et des éléments de toute famille — jeux de "
                 "données, fonctions, discussions — sans les déplacer. Un élément peut être dans plusieurs "
-                "classeurs ; l'en retirer, ou supprimer le classeur, ne le supprime jamais.",
+                "classeurs ; l'en retirer, ou supprimer le classeur, ne le supprime jamais. Partager un "
+                "classeur partage ce qu'il contient et qui est à vous.",
 ))
 
 

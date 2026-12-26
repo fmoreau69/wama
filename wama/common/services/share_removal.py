@@ -194,13 +194,20 @@ USED_SIGNALS = ('telecharge', 'corrige', 'relance', 'regle', 'depose')
 def _uses(objects) -> tuple:
     """Les traces d'USAGE de `objects` (une entrée et ses éléments) : `(faits, gestes)`, deux
     requêtes — le journal des faits (`RunOutcome`, ses gestes d'usage) et l'historique des gestes
-    d'une card (`CardGesture`)."""
+    d'une card (`CardGesture`). Se servir du CONTENU qu'un élément emporte (un classeur, 2026-12-26),
+    c'est se servir de lui."""
     from django.db.models import Q
     from wama.common.models import CardGesture, RunOutcome
-    runs, gestures = Q(pk__in=[]), Q(pk__in=[])
+    from wama.common.services.sharing import content_of
+    keys: dict = {}
     for o in objects:
-        runs |= Q(object_type=type(o).__name__, object_id=o.pk)
-        gestures |= Q(object_type=o._meta.object_name, object_id=str(o.pk))
+        module = content_of(o)
+        for each in (o, *(module.carried_objects(o) if module is not None else ())):
+            keys.setdefault(each._meta.object_name, set()).add(each.pk)
+    runs, gestures = Q(pk__in=[]), Q(pk__in=[])
+    for name, pks in keys.items():
+        runs |= Q(object_type=name, object_id__in=pks)
+        gestures |= Q(object_type=name, object_id__in=[str(pk) for pk in pks])
     return (RunOutcome.objects.filter(runs, signal__in=USED_SIGNALS),
             CardGesture.objects.filter(gestures))
 
@@ -424,6 +431,15 @@ def _ask(user, entry, surface, level, persons, scope, request_text, *, managers=
     return rows
 
 
+def _own_gesture_only(entry) -> None:
+    """Un élément qui EMPORTE un contenu (un classeur, 2026-12-26) ne se retire ni ne s'efface pour tous :
+    « ce qu'il contient » s'y lirait, et rien de son contenu ne doit partir avec lui."""
+    from wama.common.services.sharing import RefusDePartage, content_of
+    if content_of(entry) is not None:
+        raise RefusDePartage("il se supprime par son propre geste : ses partages se retirent avec lui, et "
+                             "ce qu'il contient reste où il est")
+
+
 def request_removal(user, entry, element_model) -> dict:
     """Le propriétaire de `entry` (un lot de `element_model`, ou une card seule) demande son
     RETRAIT POUR TOUS : une demande par partage (`_parties`), chacun prévenu. Rend
@@ -438,6 +454,7 @@ def request_removal(user, entry, element_model) -> dict:
     from wama.common.utils.preview_registry import PreviewRegistry
     if owner_id_of(entry) is None or owner_id_of(entry) != getattr(user, 'pk', None):
         raise RefusDePartage("seul son propriétaire en demande le retrait pour tous")
+    _own_gesture_only(entry)
     objects = _objects(entry, element_model)
     if removal_pending(entry):
         return {'removal_requested': True, 'already': True, 'parties': [],
@@ -773,7 +790,7 @@ def _withdraw_person(objects, person, owner, *, by=None, why='', told=False) -> 
                       url='', app=objects[0]._meta.app_label, item=objects[0])
 
 
-def _withdraw_scope(objects, owner) -> None:
+def _withdraw_scope(objects, owner, through=None) -> None:
     """La PORTÉE retirée : chacun de `objects` qui la porte redevient privé — et l'élément qui porte
     une personne (une voix) garde la trace du RETRAIT de son consentement, comme le faisait
     `sharing.partager` avant que le retrait passe par ici (M3 ; trou vu le 2026-12-25)."""
@@ -782,7 +799,7 @@ def _withdraw_scope(objects, owner) -> None:
                                               consent_subject)
     for o in objects:
         if _porte_la_visibilite(o) and getattr(o, 'visibility', '') != ScopedVisibility.VIS_PRIVATE:
-            _poser(o, ScopedVisibility.VIS_PRIVATE, None, None, owner)
+            _poser(o, ScopedVisibility.VIS_PRIVATE, None, None, owner, through=through)
             subject = consent_subject(o)
             if subject:
                 _record_consent(owner, o, ScopedVisibility.VIS_PRIVATE, None, None, subject)
@@ -1146,6 +1163,7 @@ def request_erasure(user, entry, element_model, copies: bool = True) -> dict:
     from wama.common.utils.preview_registry import PreviewRegistry
     if owner_id_of(entry) is None or owner_id_of(entry) != getattr(user, 'pk', None):
         raise RefusDePartage("seul son propriétaire en demande l'effacement")
+    _own_gesture_only(entry)
     if element_model is None:
         raise RefusDePartage("l'effacement RGPD vise une card ou un lot : cet élément se supprime "
                              "par son propre geste")

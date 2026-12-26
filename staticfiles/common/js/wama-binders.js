@@ -7,7 +7,7 @@
  *   • La PASTILLE d'une card ou d'un lot classé : une teinte ET le nom, jamais la couleur seule.
  *   • Le FILTRE d'une file : il masque des entrées, le DIT au-dessus de la file, et se lève d'un clic.
  *   • L'ARBRE du volet gauche (`[data-wama-binders]`) : un clic filtre, un dépôt classe, un classeur
- *     déposé sur un autre s'y range.
+ *     déposé sur un autre s'y range ; un classeur PARTAGÉ dit qui le voit, avant qu'on y classe.
  *
  * Glisser une card sur une card forme un LOT (`wama-queue-dnd.js`) : classer n'est donc jamais un geste
  * à l'intérieur de la file. Aucune décision ici : le serveur (`services/binders.py`) dit ce qui est
@@ -37,7 +37,11 @@
 
     function readJson(response) {
         return response.json().catch(function () { return {}; }).then(function (data) {
-            if (!response.ok) throw new Error(data.error || 'le serveur a répondu ' + response.status);
+            if (!response.ok) {
+                var refusal = new Error(data.error || 'le serveur a répondu ' + response.status);
+                refusal.statement = data.statement;
+                throw refusal;
+            }
             return data;
         });
     }
@@ -47,10 +51,38 @@
                                        'X-CSRFToken': WamaApp.csrfToken() } }).then(readJson);
     }
 
-    /** UN geste, puis la page relue ; `null` et le motif affiché si le serveur refuse. */
+    /** UN geste, puis la page relue ; `null` et le motif affiché si le serveur refuse. Un classeur PARTAGÉ
+     *  peut demander un consentement avant de recevoir un élément : on le fait valider, puis on renvoie. */
     function act(payload) {
-        return post(API + 'act/', payload).then(function (done) { refresh(); return done; },
-                                                function (error) { say(error.message, 'danger'); return null; });
+        return post(API + 'act/', payload).then(function (done) {
+            refresh();
+            if (done.still_shared && done.still_shared.length) {
+                say('Partage gardé, en partage direct, avec ' + done.still_shared.join(', ')
+                    + ' : retirez-le par « Partager… » de l\'élément.', 'info');
+            }
+            return done;
+        }, function (error) {
+            if (!error.statement || payload.consent) { say(error.message, 'danger'); return null; }
+            return WamaApp.ask({ text: error.message + ' ' + error.statement, okLabel: 'Classer', danger: false,
+                                 option: { label: 'Je valide ce consentement', checked: false } })
+                .then(function (answer) {
+                    if (answer.ok && answer.option) return act(Object.assign({}, payload, { consent: true }));
+                    if (answer.ok) say('Rien n\'est classé : consentement non validé.', 'warning');
+                    return null;
+                });
+        });
+    }
+
+    /** Le chemin d'un classeur, et QUI le voit s'il est partagé — dit avant d'y classer. */
+    function pathOf(binder) { return binder.path + (binder.shared ? ' — visible par ' + binder.shared : ''); }
+
+    /** « Partager… » : la fenêtre de tout WAMA ; rend la promesse de sa FERMETURE, l'arbre relu. */
+    function share(binder) {
+        return WamaShare.ouvrir('binders', binder.pk, binder.name, 'element').then(function (modal) {
+            return modal && new Promise(function (resolve) {
+                modal.addEventListener('hidden.bs.modal', function () { refresh(); resolve(true); }, { once: true });
+            });
+        });
     }
 
     // ── « Classer dans… » ────────────────────────────────────────────────────────────────────────
@@ -76,11 +108,12 @@
                 var all = binder.filed === coords.length, some = binder.filed > 0 && !all;
                 return {
                     icone: all ? 'fas fa-check wama-cm-coche' : some ? 'fas fa-minus' : 'far fa-folder',
-                    libelle: binder.path + (some ? ' (' + binder.filed + ' sur ' + coords.length + ')' : ''),
+                    libelle: pathOf(binder) + (some ? ' (' + binder.filed + ' sur ' + coords.length + ')' : ''),
                     agir: function () {
                         act({ action: all ? 'unfile' : 'file', pk: binder.pk, elements: coords })
                             .then(function (done) {
-                                if (done) say((all ? 'Retiré de « ' : 'Classé dans « ') + binder.name + ' ».', 'success');
+                                if (done) say((all ? 'Retiré de « ' : 'Classé dans « ') + binder.name + ' »'
+                                              + (done.shared ? ', visible par ' + done.shared : '') + '.', 'success');
                             });
                     },
                 };
@@ -266,7 +299,7 @@
                 && (b.path + ' › ').indexOf(binder.path + ' › ') !== 0;
         });
         var targets = others.map(function (b) {
-            return { icone: 'far fa-folder', libelle: b.path,
+            return { icone: 'far fa-folder', libelle: pathOf(b),
                      agir: function () { act({ action: 'move', pk: binder.pk, parent: b.pk }); } };
         });
         if (binder.parent) targets.unshift({ icone: 'fas fa-arrow-up', libelle: 'À la racine',
@@ -281,7 +314,8 @@
             { separateur: true },
             { icone: 'fas fa-folder-plus', libelle: 'Nouveau sous-classeur…',
               agir: function () { create(binder.pk); } },
-            { icone: 'fas fa-pen', libelle: 'Renommer…', agir: function () { rename(binder); } });
+            { icone: 'fas fa-pen', libelle: 'Renommer…', agir: function () { rename(binder); } },
+            { icone: 'fas fa-user-group', libelle: 'Partager…', agir: function () { share(binder); } });
         entries.push({ icone: 'fas fa-tag', libelle: 'Type', sous: [{ chargement: true }],
                        videLibelle: 'Types indisponibles', charger: function () { return kindLines(binder); } });
         if (targets.length) entries.push({ icone: 'fas fa-folder-tree', libelle: 'Ranger dans…', sous: targets });
@@ -324,12 +358,13 @@
         var name = el('button', 'wama-binder-name');
         name.type = 'button';
         name.draggable = true;
-        name.title = binder.path + (binder.kind_label ? ' — ' + binder.kind_label : '');
+        name.title = pathOf(binder) + (binder.kind_label ? ' — ' + binder.kind_label : '');
         var on = state.filter.binder === binder.pk;
         name.setAttribute('aria-pressed', on ? 'true' : 'false');
         name.appendChild(el('i', 'wama-binder-dot'));
         name.appendChild(el('span', '', binder.name));
         if (binder.kind_label) name.appendChild(icon(binder.icon + ' wama-binder-kind'));
+        if (binder.shared) name.appendChild(icon('fa-user-group wama-binder-kind wama-binder-shared'));
         name.appendChild(el('small', '', String(binder.count)));
         name.addEventListener('click', function () {
             if (!queues().length) { location.href = tree.dataset.pageUrl + binder.pk + '/'; return; }
@@ -373,7 +408,8 @@
             if (moved) { act({ action: 'move', pk: moved, parent: binder.pk }); return; }
             act({ action: 'file', pk: binder.pk, elements: coords }).then(function (done) {
                 if (done) say(done.added ? done.added + ' classé' + (done.added > 1 ? 's' : '') + ' dans « '
-                                           + binder.name + ' ».' : 'Déjà dans « ' + binder.name + ' ».', 'success');
+                                           + binder.name + ' »' + (done.shared ? ', visible par ' + done.shared : '')
+                                           + '.' : 'Déjà dans « ' + binder.name + ' ».', 'success');
             });
         });
         row.append(name, more);
@@ -462,7 +498,7 @@
     }
 
     global.WamaBinders = { entry: entry, coordsOf: coordsOf, act: act, create: create, rename: rename,
-                           remove: remove, chooseKind: chooseKind, refresh: refresh, shown: shown, search: search };
+                           remove: remove, share: share, chooseKind: chooseKind, refresh: refresh, shown: shown, search: search };
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
     else start();

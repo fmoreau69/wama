@@ -6,7 +6,7 @@ MES CLASSEURS — la page du registre `binders` (`WAMA_COLLABORATION §4.9`, ét
 
 Sans classeur ouvert : l'arbre, en tuiles. Un classeur ouvert (`/common/binders/<pk>/`) : son fil
 d'Ariane, ses sous-classeurs, puis ce qu'il contient PAR FAMILLE (`services/binders.contents`) — chaque
-élément ouvert là où il vit, retiré sans être supprimé. Les gestes passent par `WamaBinders`
+élément ouvert là où il vit, retiré sans être supprimé. Un classeur REÇU se lit, sans geste. Les gestes passent par `WamaBinders`
 (`wama-binders.js`), la brique du volet gauche et du menu des cards ; la page se recharge après chacun :
 elle est DÉRIVÉE, le serveur dit ce qu'elle montre.
 {% endcomment %}
@@ -26,20 +26,25 @@ elle est DÉRIVÉE, le serveur dit ce qu'elle montre.
   <div class="wama-cat-header d-flex align-items-center flex-wrap gap-2 mb-3"
        data-binder-tone="{{ opened.tone }}" data-pk="{{ opened.pk }}" data-name="{{ opened.name }}" data-kind="{{ opened.kind }}">
     <h2 class="mb-0 text-body-emphasis"><i class="wama-binder-dot"></i> {{ opened.name }}{% if opened.kind_label %} <span class="wama-cat-badge"><i class="fas {{ opened.icon }}"></i> {{ opened.kind_label }}</span>{% endif %}</h2>
+    {% if mine %}
     <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-new="{{ opened.pk }}">Nouveau sous-classeur</button>
     <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-act="rename">Renommer</button>
+    <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-act="share" title="Partager ce qu'il contient, avec une personne, un projet, une unité ou tous">Partager…</button>
     <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-act="kind" title="Libre, projet ou expérimentation : ce que dit sa fiche">Type…</button>
     <span class="wama-binder-tones" role="group" aria-label="Teinte">
       {% for key, label in tones %}<button type="button" data-binder-act="tone" data-binder-tone="{{ key }}" title="{{ label }}" aria-label="{{ label }}" aria-pressed="{% if key == opened.tone %}true{% else %}false{% endif %}"><i class="wama-binder-dot"></i></button>{% endfor %}
     </span>
     <button type="button" class="btn btn-sm btn-outline-danger py-0" data-binder-act="delete">Supprimer</button>
+    {% endif %}
   </div>
+  {% if not mine %}<p data-binder-received>Partagé par {{ opened.owner }}. Vous voyez ce qu'il contient ; le ranger reste à son propriétaire.</p>
+  {% elif opened.shared %}<p data-binder-shared><i class="fas fa-user-group"></i> Visible par {{ opened.shared }}. Ce que vous y classez l'est aussi.</p>{% endif %}
   {% else %}
   {% include 'common/_catalog_header.html' with registre='binders' %}
   <div class="wama-cat-hero">
     <p class="mb-0">Un <b>classeur</b> range sans déplacer&nbsp;: cards, lots, jeux de données, fonctions,
       discussions… Un même élément peut être dans plusieurs classeurs&nbsp;; l'en retirer, ou supprimer le
-      classeur, ne le supprime jamais. Classez par le menu «&nbsp;…&nbsp;» d'un élément, ou en déposant une
+      classeur, ne le supprime jamais. Partager un classeur partage ce qu'il contient et qui est à vous. Classez par le menu «&nbsp;…&nbsp;» d'un élément, ou en déposant une
       card sur un classeur du volet gauche.</p>
   </div>
   <p><button type="button" class="btn btn-sm btn-outline-emphasis" data-binder-new>Nouveau classeur</button></p>
@@ -52,12 +57,24 @@ elle est DÉRIVÉE, le serveur dit ce qu'elle montre.
     {% for b in tree %}
     <div class="wama-cat-card" data-binder-tone="{{ b.tone }}">
       <h4><i class="wama-binder-dot"></i> {{ b.name }}{% if b.kind_label %} <span class="wama-cat-badge"><i class="fas {{ b.icon }}"></i> {{ b.kind_label }}</span>{% endif %}</h4>
-      <div class="wama-cat-desc">{% if b.depth %}{{ b.path }} — {% endif %}{{ b.count }} élément{{ b.count|pluralize }}</div>
+      <div class="wama-cat-desc">{% if b.depth %}{{ b.path }} — {% endif %}{{ b.count }} élément{{ b.count|pluralize }}{% if b.shared %} — visible par {{ b.shared }}{% endif %}</div>
       <div class="wama-cat-actions"><a class="wama-cat-open" href="{% url 'common:binder' b.pk %}">Ouvrir</a></div>
     </div>
     {% endfor %}
   </div>
   {% if not tree %}<div class="wama-cat-empty">Aucun classeur pour l'instant.</div>{% endif %}
+  {% if received %}
+  <h3 class="h6 mt-3">Partagés avec moi</h3>
+  <div class="wama-cat-grid" style="--cat-card-min: 260px;" data-binders-received>
+    {% for b in received %}
+    <div class="wama-cat-card" data-binder-tone="{{ b.tone }}">
+      <h4><i class="wama-binder-dot"></i> {{ b.name }}{% if b.kind_label %} <span class="wama-cat-badge"><i class="fas {{ b.icon }}"></i> {{ b.kind_label }}</span>{% endif %}</h4>
+      <div class="wama-cat-desc">{% if b.depth %}{{ b.path }} — {% endif %}{{ b.count }} élément{{ b.count|pluralize }}, de {{ b.owner }}</div>
+      <div class="wama-cat-actions"><a class="wama-cat-open" href="{% url 'common:binder' b.pk %}">Ouvrir</a></div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
   {% endif %}
 
   {% if sheet %}
@@ -93,8 +110,8 @@ elle est DÉRIVÉE, le serveur dit ce qu'elle montre.
       <h4>{{ item.label }}{% if item.nature == 'lot' %} <span class="wama-cat-badge">Lot</span>{% endif %}</h4>
       <div class="wama-cat-actions btn-group-actions">
         {% if item.url %}<a class="btn btn-sm btn-outline-secondary py-0" href="{{ item.url }}">Voir où il est</a>{% endif %}
-        <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-act="unfile"
-                title="Le retirer de ce classeur ; il reste où il est">Retirer du classeur</button>
+        {% if mine %}<button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-act="unfile"
+                title="Le retirer de ce classeur ; il reste où il est">Retirer du classeur</button>{% endif %}
       </div>
     </div>
     {% endfor %}
@@ -116,6 +133,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const binder = {pk: Number(head.dataset.pk), name: head.dataset.name};
         const reload = done => { if (done) location.reload(); };
         if (b.dataset.binderAct === 'rename') WamaBinders.rename(binder).then(reload);
+        if (b.dataset.binderAct === 'share') WamaBinders.share(binder).then(reload);
         if (b.dataset.binderAct === 'kind') {
             const box = b.getBoundingClientRect();
             WamaBinders.chooseKind({...binder, kind: head.dataset.kind}, box.left, box.bottom + 4, reload);

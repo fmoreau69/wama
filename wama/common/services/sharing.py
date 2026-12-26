@@ -170,6 +170,31 @@ def _family_label(obj) -> str:
     return registry.label if registry is not None else obj._meta.app_label
 
 
+def content_of(obj):
+    """Le module qui sait ce que le partage de `obj` EMPORTE d'autre que lui — un classeur, son contenu
+    (2026-12-26) : le module de gestes de sa famille quand il porte les crochets de contenu
+    (`Registry.gestures`), sinon None."""
+    registry = instance_registry(obj)
+    if registry is None or not registry.gestures:
+        return None
+    import importlib
+    module = importlib.import_module(registry.gestures)
+    return module if hasattr(module, 'follow') else None
+
+
+def content_subjects(obj) -> list:
+    """Ce que le contenu emporté par `obj` porte d'une personne — demandé avec `consent_subject`."""
+    module = content_of(obj)
+    return module.share_subjects(obj) if module is not None else []
+
+
+def follow_content(obj, person=None) -> dict:
+    """Le partage de `obj` vient de changer (pour `person`, ou sa portée) : ce qu'il emporte suit.
+    `{}` pour tout élément qui n'emporte rien."""
+    module = content_of(obj)
+    return module.follow(obj, person) if module is not None else {}
+
+
 def shareable_model(surface: str):
     """Le modèle d'ÉLÉMENT que vise une surface de partage : une surface de file
     (`PreviewRegistry`), sinon une instance qui déclare la sienne (`instance_models`), sinon None."""
@@ -656,17 +681,20 @@ def _porte_la_visibilite(obj) -> bool:
     return isinstance(obj, ScopedVisibility) or hasattr(obj, 'visibility')
 
 
-def _poser(objet, visibility, unite, projet, user=None):
+def _poser(objet, visibility, unite, projet, user=None, through=None) -> dict:
+    """Pose la portée et sa mémoire datée ; rend ce que le contenu en a suivi (`follow_content`).
+    `through` : le classeur par lequel elle est donnée — c'est lui qui fait suivre, pas l'élément."""
     from wama.common.models import scope_values
     objet.visibility = visibility
     # Des clés sur une ligne `ScopedVisibility`, des codes sur un manifeste (`models.scope_values`).
     for name, value in scope_values(type(objet), unite, projet).items():
         setattr(objet, name, value)
     objet.save(update_fields=['visibility', 'scope_org_unit', 'scope_project'])
-    _record_scope_share(user, objet, visibility, unite, projet)
+    _record_scope_share(user, objet, visibility, unite, projet, through)
+    return follow_content(objet) if through is None else {}
 
 
-def _record_scope_share(user, obj, visibility, unite, projet) -> None:
+def _record_scope_share(user, obj, visibility, unite, projet, through=None) -> None:
     """La MÉMOIRE DATÉE d'un partage par portée (2026-10-06, Fabien : *« autant rester homogène »*
     avec le partage à une personne) — une ligne `ObjectGrant` sans bénéficiaire
     (`WAMA_COLLABORATION §2.1`). Réappliquer la même portée garde la date d'origine ; en changer, ou
@@ -688,7 +716,7 @@ def _record_scope_share(user, obj, visibility, unite, projet) -> None:
                                    scope_project_id=projet, level=ObjectGrant.LEVEL_READ,
                                    state=ObjectGrant.STATE_GRANTED,
                                    granted_by=user if getattr(user, 'pk', None) else None,
-                                   answered_at=now)
+                                   answered_at=now, through_binder=through)
 
 
 def _keep_transmitted_scope(obj, visibility, unit_id, project_id) -> None:
@@ -740,6 +768,15 @@ def _offered_scope(element, visibility):
     return family
 
 
+def _accepts_scope(user, element, visibility, unite) -> None:
+    """Refuse (`RefusDePartage`) ce que la famille de l'élément n'accepte pas : une portée non offerte
+    (`_offered_scope`), une unité autre que la principale quand elle s'y borne."""
+    family = _offered_scope(element, visibility)
+    if (family is not None and getattr(family, 'share_main_unit_only', False)
+            and visibility == ScopedVisibility.VIS_UNIT and unite not in main_unit_ids(user)):
+        raise RefusDePartage(f"« {family.label} » ne se partage qu'à votre unité principale")
+
+
 def partager(user, element, visibility, org_unit_id=None, project_id=None,
              consent: bool = False) -> dict:
     """Applique la portée à l'élément ET à son lot. Rend un compte-rendu.
@@ -752,7 +789,7 @@ def partager(user, element, visibility, org_unit_id=None, project_id=None,
     pour un élément qui DÉCLARE porter une personne, dès que la portée dépasse le privé.
     """
     from wama.common.models import owner_id_of
-    family = _offered_scope(element, visibility)
+    _offered_scope(element, visibility)
     # Le propriétaire d'un élément de file s'appelle `user` ; celui d'un élément de CATALOGUE,
     # `owner`, vide pour un élément système (`ROADMAP §29` : un thème de charte, 2026-10-20) —
     # LA règle `models.owner_field_of`.
@@ -762,12 +799,10 @@ def partager(user, element, visibility, org_unit_id=None, project_id=None,
 
     unite, projet = _verifier_cible(user, visibility, org_unit_id, project_id)
     _keep_transmitted_scope(element, visibility, unite, projet)
-    if (family is not None and getattr(family, 'share_main_unit_only', False)
-            and visibility == ScopedVisibility.VIS_UNIT and unite not in main_unit_ids(user)):
-        raise RefusDePartage(f"« {family.label} » ne se partage qu'à votre unité principale")
-    subject = _consent_gate([consent_subject(element)], visibility, consent)
+    _accepts_scope(user, element, visibility, unite)
+    subject = _consent_gate([consent_subject(element), *content_subjects(element)], visibility, consent)
     newly_in_project = _newly_in_project(element, visibility, projet)
-    _poser(element, visibility, unite, projet, user)
+    followed = _poser(element, visibility, unite, projet, user)
     if subject:
         _record_consent(user, element, visibility, unite, projet, subject)
 
@@ -781,7 +816,7 @@ def partager(user, element, visibility, org_unit_id=None, project_id=None,
 
     return {'visibility': visibility, 'libelle': PORTEES[visibility],
             'org_unit_id': unite, 'project_id': projet,
-            'lot': lot_touche, 'elements': 1,
+            'lot': lot_touche, 'elements': 1, **({'note': followed['note']} if followed else {}),
             # Le lot EXISTE mais ne porte pas la visibilité : le partage est alors incomplet et
             # il faut le dire, pas le taire (§7.4bis : 🔶 si un seul des deux modèles l'a).
             'lot_non_partageable': lot is not None and lot_touche is None}
@@ -949,7 +984,8 @@ def share_with_person(user, target, element_model, recipient, level: str = 'read
 
     objects = _person_objects(target, element_model, nature)
     subjects = {o.pk: consent_subject(o) for o in objects if o._meta.model is element_model}
-    _consent_gate([consent_subject(target), *subjects.values()], PERSON_SCOPE, consent)
+    _consent_gate([consent_subject(target), *subjects.values(), *content_subjects(target)],
+                  PERSON_SCOPE, consent)
     family = instance_registry(target)
     if family is not None and getattr(family, 'share_needs_acceptance', False):
         return _offer_to_person(user, target, recipient, mode, surface, family)
@@ -961,8 +997,11 @@ def share_with_person(user, target, element_model, recipient, level: str = 'read
         for obj in objects:
             lines = ObjectGrant.objects.filter(object_type=obj._meta.label, object_id=obj.pk,
                                                beneficiary=recipient)
+            # Un droit donné par un CLASSEUR vit à côté : il ne tient pas lieu de partage direct, qui
+            # doit survivre au retrait de celui du classeur.
             current = ObjectGrant.in_force().filter(pk__in=lines.values('pk'),
-                                                    level__in=ObjectGrant.VISIBLE_LEVELS)
+                                                    level__in=ObjectGrant.VISIBLE_LEVELS,
+                                                    through_binder__isnull=True)
             if current.filter(level=level).exists():
                 if until is not None:
                     current.filter(level=level).update(expires_at=until)
@@ -986,8 +1025,13 @@ def share_with_person(user, target, element_model, recipient, level: str = 'read
         for obj in objects:
             if subjects.get(obj.pk):
                 _record_consent(user, obj, PERSON_SCOPE, None, None, subjects[obj.pk])
+        followed = follow_content(target, recipient)
 
-    what = ("vous pouvez en modifier les réglages et le relancer ; la suppression reste à son "
+    what = ("vous voyez ce qu'il contient" + (", et pouvez en modifier les réglages et le relancer ; le "
+                                              "rangement et la suppression restent à son propriétaire"
+                                              if level == ObjectGrant.LEVEL_COLLABORATE else '')
+            if followed else
+            "vous pouvez en modifier les réglages et le relancer ; la suppression reste à son "
             "propriétaire" if level == ObjectGrant.LEVEL_COLLABORATE else
             "vous pouvez le consulter" if instance_registry(target) is not None else
             "vous pouvez le voir, le télécharger et le dupliquer")
@@ -1000,7 +1044,8 @@ def share_with_person(user, target, element_model, recipient, level: str = 'read
             + f". Vous le retrouvez {_where(target)}, et dans « Mes partages ».")
     _tell_person(recipient, 'share_received', title, body, _job_url(target, surface), target)
     return {'person': recipient.username, 'mode': mode['key'], 'libelle': mode['label'],
-            'objects': len(objects), 'until': until.isoformat() if until else None}
+            'objects': len(objects), 'until': until.isoformat() if until else None,
+            **({'note': followed['note']} if followed else {})}
 
 
 def share_until(day):
@@ -1034,7 +1079,7 @@ def expire_shares(now=None) -> dict:
     for grant in (ObjectGrant.objects.filter(state=ObjectGrant.STATE_GRANTED, expires_at__lte=now,
                                              beneficiary__isnull=False,
                                              level__in=ObjectGrant.VISIBLE_LEVELS)
-                  .select_related('beneficiary', 'granted_by')):
+                  .select_related('beneficiary', 'granted_by', 'through_binder')):
         obj = target(grant)
         ObjectGrant.objects.filter(pk=grant.pk).update(state=ObjectGrant.STATE_REVOKED,
                                                        answered_at=grant.expires_at)
@@ -1043,13 +1088,14 @@ def expire_shares(now=None) -> dict:
             continue
         ReceivedEntry.objects.filter(recipient=grant.beneficiary, object_type=grant.object_type,
                                      object_id=grant.object_id).delete()
-        entry = entry_of(obj)
+        # Un droit donné par un classeur prend fin AVEC lui : une seule annonce, à son nom.
+        entry = grant.through_binder or entry_of(obj)
         key = (grant.beneficiary_id, grant.granted_by_id, entry._meta.label, entry.pk)
         shares.setdefault(key, (grant, entry, []))[2].append(obj)
     for grant, entry, objects in shares.values():
         # L'élément partagé seul avec son lot se nomme par lui ; un lot partagé, par le lot.
         cards = [o for o in objects if (o._meta.label, o.pk) != (entry._meta.label, entry.pk)]
-        obj = cards[0] if len(cards) == 1 else entry
+        obj = cards[0] if len(cards) == 1 and grant.through_binder_id is None else entry
         day = timezone.localtime(grant.expires_at).strftime('%d/%m/%Y')
         element = {'app': obj._meta.app_label, 'item': obj}
         notify_in_app([grant.beneficiary], 'share_expired',
@@ -1073,7 +1119,7 @@ def _tell_person(recipient, kind, title, body, url, target) -> None:
                   item=target)
 
 
-def _offer_to_person(user, target, recipient, mode, surface, family) -> dict:
+def _offer_to_person(user, target, recipient, mode, surface, family, through=None) -> dict:
     """PROPOSE `target` à `recipient` (2026-12-01, décision de Fabien : « une notification avec
     acceptation […] s'aligne avec le reste ») : une ligne `ObjectGrant` `offered`, le miroir d'une
     demande d'accès — la même table, la même page (`requests/<pk>/`), la même route de réponse
@@ -1094,7 +1140,7 @@ def _offer_to_person(user, target, recipient, mode, surface, family) -> dict:
     offer = ObjectGrant.objects.create(object_type=target._meta.label, object_id=target.pk,
                                        surface=surface, beneficiary=recipient, level=mode['key'],
                                        state=ObjectGrant.STATE_OFFERED, offered=True,
-                                       granted_by=user)
+                                       granted_by=user, through_binder=through)
     subject = consent_subject(target)
     if subject:                           # le consentement validé se garde, comme au partage direct
         _record_consent(user, target, PERSON_SCOPE, None, None, subject)

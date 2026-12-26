@@ -989,6 +989,11 @@ class ObjectGrant(models.Model):
     #: l'élément (2026-12-24, décision de Fabien : une case au geste, cochée par défaut) — gardé sur la
     #: demande jusqu'à la décision (`share_removal.erase`).
     with_copies = models.BooleanField(default=False, db_default=False)
+    #: Le CLASSEUR par lequel ce droit a été donné (2026-12-26, `services/binder_sharing`) : partager un
+    #: classeur partage ce qu'il contient, et retirer ce partage ne reprend que ces lignes-là. Vide : un
+    #: partage donné sur l'élément lui-même.
+    through_binder = models.ForeignKey('common.Binder', on_delete=models.SET_NULL, null=True, blank=True,
+                                       related_name='+')
 
     class Meta:
         ordering = ['-created_at']
@@ -1279,7 +1284,7 @@ class Binder(ScopedVisibility):
 
     Un classeur rangé dans un autre passe par la MÊME table d'appartenance (famille `binders`) : aucun
     lien du modèle vers lui-même (`tests_marks.DatabaseDoesNotDriftTest`). Objet de TRAVAIL (`user`),
-    privé à sa naissance ; son partage, qui partagera ce qu'il contient, est l'étape 3."""
+    privé à sa naissance ; le partager partage ce qu'il contient (`services/binder_sharing`)."""
     #: Les teintes de la pastille — des jetons du thème (`wama-binders.css`), jamais une couleur écrite.
     TONES = [('blue', 'Bleu'), ('orchid', 'Orchidée'), ('amber', 'Ambre'), ('green', 'Vert'),
              ('coral', 'Corail'), ('grey', 'Gris')]
@@ -1305,7 +1310,8 @@ class Binder(ScopedVisibility):
 
 class BinderEntry(models.Model):
     """L'APPARTENANCE d'un élément à un classeur — un lien, jamais un stockage ni un droit : classer
-    une card reçue n'accorde rien à personne, et aucune décision d'accès ne lit cette table.
+    une card reçue n'accorde rien à personne, et aucune décision d'accès ne lit cette table — un
+    classeur PARTAGÉ donne ses droits en lignes `ObjectGrant` (`services/binder_sharing`).
 
     `element_id` est une clé en TEXTE, comme `ElementPreference` : une card a un numéro ou un UUID, une
     fonction système n'a pas de ligne. Un élément disparu laisse un lien que plus rien ne montre

@@ -2564,26 +2564,70 @@ def _explorer_search_verdicts(page, binder, other, tag) -> list:
     return out
 
 
+def _binder_sharing_verdicts(p, page, box, recipient, recipient_token) -> list:
+    """PARTAGER un classeur partage ce qu'il contient (étape 3, 2026-12-26) : « Partager… » de sa page, la
+    fenêtre commune ; la page dit alors qui le voit ; la personne le trouve sous « Partagés avec moi », en lit le
+    contenu, sans geste ; ce qu'on retire du classeur quitte aussi ce qu'elle voit."""
+    verdicts, modal = [], '.wama-share-modal.show'
+    page.goto(f'{BASE_URL}/common/binders/{box.pk}/', wait_until='load', timeout=60000)
+    page.locator('[data-binder-act="share"]').click()
+    page.wait_for_selector(f'{modal} [data-person-input]', timeout=15000)
+    page.fill(f'{modal} [data-person-input]', recipient.username)
+    page.click(f'{modal} [data-person-add]')
+    page.wait_for_selector(f'{modal} [data-person-row]', timeout=15000)
+    page.locator(f'{modal} [data-bs-dismiss="modal"]').first.click()
+    page.wait_for_selector('[data-binder-shared]', timeout=20000)         # la page se relit à la fermeture
+    said = page.locator('[data-binder-shared]').inner_text()
+    verdicts.append(('1 personne' in said, f'le classeur partagé dit qui le voit ({said.strip()[:60]!r})'))
+    verdicts.append((page.locator(f'[data-wama-binders] .wama-binder-name:has-text("{box.name}") '
+                                  '.wama-binder-shared').count() == 1, "l'arbre le marque partagé"))
+
+    def read_by_recipient():
+        nav, theirs, errors = _ouvrir(p, recipient_token)
+        try:
+            theirs.goto(f'{BASE_URL}/common/binders/', wait_until='load', timeout=60000)
+            listed = theirs.locator(f'[data-binders-received] .wama-cat-card:has-text("{box.name}")').count()
+            theirs.goto(f'{BASE_URL}/common/binders/{box.pk}/', wait_until='load', timeout=60000)
+            return (listed, theirs.locator('#bdPage [data-element]').count(),
+                    theirs.locator('#bdPage [data-binder-act]').count(), _console(errors))
+        finally:
+            nav.close()
+    listed, elements, gestures, console = read_by_recipient()
+    verdicts.append(((listed, elements, gestures) == (1, 1, 0),
+                     f'la personne le trouve, en lit la card, sans geste ({listed}, {elements}, {gestures})'))
+    verdicts.append(console)
+    page.locator('[data-binder-act="unfile"]').first.click()
+    page.wait_for_selector('text=Ce classeur est vide', timeout=20000)
+    verdicts.append((read_by_recipient()[1] == 0, 'retirée du classeur, la card quitte ce que la personne voit'))
+    return verdicts
+
+
 def check_binders():
     """Les CLASSEURS (`WAMA_COLLABORATION §4.9`, 2026-12-24). (ok, detail)
 
     Sur une file à deux cards : « Classer dans… » pose la pastille ; un clic sur l'arbre du volet gauche
     filtre la file et DIT ce qu'il masque ; « Tout afficher » le lève ; une card glissée sur un classeur y
-    entre. Sur la page du classeur : « Type… » en fait un projet neuf, sa fiche nomme son membre ; « Retirer »
-    laisse la card dans sa file. Classeurs, projet et cards témoins partent à la fin.
+    entre. Partagé à une personne, le classeur lui montre ce qu'il contient (`_binder_sharing_verdicts`). Sur la
+    page du classeur : « Type… » en fait un projet neuf, sa fiche nomme son membre ; « Retirer » laisse la card
+    dans sa file. Classeurs, projet et cards témoins partent à la fin.
     """
     from playwright.sync_api import sync_playwright
 
     from django.contrib.auth.models import User
 
-    from wama.common.models import Binder, Manifest, Project
+    from django.db.models import Q
+
+    from wama.common.models import Binder, Manifest, Notification, ObjectGrant, Project
     from wama.common.services import binders
-    from wama.common.services.nightly_tests import SkipScenario
+    from wama.common.services.nightly_tests import SkipScenario, get_test_dev_user
     from wama.converter.models import ConversionJob
 
     token, uid = _test_session_key('converter'), _test_account_id('converter')
     if not (token and uid):
         raise SkipScenario('compte de test absent')
+    recipient, recipient_token = get_test_dev_user(), _test_session_key('describer_01')
+    if not (recipient and recipient_token) or recipient.pk == uid:
+        raise SkipScenario('deux comptes de test distincts sont nécessaires')
     user = User.objects.get(pk=uid)
     made = [_sortie_converter(user.pk, f'wama_smoke_binder_{i}.png') for i in (1, 2)]
     first, second = (job for job, _file in made)
@@ -2648,6 +2692,7 @@ def check_binders():
                 page.drag_and_drop(card(second.pk), row(name_b), source_position={'x': 30, 'y': 12})
                 page.wait_for_selector(f"{card(second.pk)} {chip(name_b)}", timeout=10000)
                 verdicts.append((True, "glissée sur un classeur de l'arbre, la card y entre"))
+                verdicts += _binder_sharing_verdicts(p, page, boxes[1], recipient, recipient_token)
                 page.goto(f'{BASE_URL}/common/binders/{boxes[0].pk}/', wait_until='load', timeout=60000)
                 page.locator('[data-binder-act="kind"]').click()
                 page.locator(item('Projet')).first.click()
@@ -2666,7 +2711,11 @@ def check_binders():
                          'retirée du classeur, la card reste dans sa file'))
     finally:
         _drop_new_sessions(before)
-        Binder.objects.filter(pk__in=[b.pk for b in boxes]).delete()
+        pks = [b.pk for b in boxes]
+        ObjectGrant.objects.filter(Q(through_binder__in=pks)
+                                   | Q(object_type=Binder._meta.label, object_id__in=pks)).delete()
+        Notification.objects.filter(app='common', object_type='Binder', object_id__in=[str(pk) for pk in pks]).delete()
+        Binder.objects.filter(pk__in=pks).delete()
         born = Project.objects.filter(owner=user, name=name_a)
         Manifest.objects.filter(manifest_kind='project', key__in=list(born.values_list('code', flat=True))).delete()
         born.delete()
@@ -2934,8 +2983,8 @@ def register_menu_scenarios():
     register(id='common.binders', app='common', stage='ui',
              description="Classeurs : « Classer dans… » et le dépôt sur l'arbre posent la pastille, le "
                          "filtre masque et le dit, « Effacer la file » s'y limite, « Type… » crée un projet et sa fiche, retirer laisse "
-                         "la card dans sa file",
-             run=lambda ctx: check_binders(), timeout_s=240)
+                         "la card dans sa file ; partagé à une personne, il lui montre ce qu'il contient",
+             run=lambda ctx: check_binders(), timeout_s=300)
     register(id='composer.stem_mixer', app='composer', stage='ui',
              description="Mixeur des pistes séparées : une piste désactivée n'est pas listée et garde son "
                          "niveau ; toutes désactivées, il le dit",
