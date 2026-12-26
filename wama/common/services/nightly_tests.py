@@ -683,7 +683,8 @@ HELD_POLL_S = 60
 def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
             cadence: Optional[str] = None, deadline=None, costs: Optional[dict] = None,
             always=(), planned: Optional[dict] = None, reserves: Optional[dict] = None,
-            work: Optional[dict] = None, held_by: Optional[Callable] = None) -> dict:
+            work: Optional[dict] = None, held_by: Optional[Callable] = None,
+            after_all=()) -> dict:
     """Joue les scénarios EN SÉRIE, téardown VRAM avant/après chacun. Retourne le rapport.
     `cadence` est inscrite au rapport (campagne lancée à la main par cadence).
 
@@ -700,6 +701,9 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
     suivants qui ne le sont pas ; tous retenus, la campagne attend et regarde à nouveau. Les
     critiques attendent aussi, jusqu'à la dernière heure qui leur permet de finir avant l'échéance.
     Le rapport dit combien de minutes, et pour quoi (`planned['held']`).
+
+    `after_all` : les ids joués après TOUS les autres, même celui qui ferme la campagne
+    (`Scenario.last`) — ceux où une campagne de cette nuit a été coupée.
 
     Une campagne planifiée (`planned`) écrit son rapport AU FIL DE L'EAU (`unfinished` : le scénario
     en cours) : coupée, ses verdicts restent, et la reprise ne les rejoue pas."""
@@ -723,9 +727,21 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
         """Le rapport tel qu'il est maintenant, avant ET après chaque scénario : la campagne peut
         mourir pendant l'un d'eux comme pendant une attente."""
         nonlocal draft
-        if write and planned is not None:
-            draft = write_report(dict(build_report(results), cadence=cadence or '', planned=planned,
+        if not write or planned is None:
+            return
+        try:
+            draft = write_report(dict(build_report(results), cadence=cadence or '', planned=told(),
                                       unfinished=running), path=draft)
+        except OSError:                     # un brouillon perdu n'arrête pas la nuit
+            logger.warning("[nightly] rapport en cours non écrit", exc_info=True)
+
+    def told() -> dict:
+        """Le plan de la nuit, et ce que l'exécution y a changé jusqu'ici."""
+        waits = {'held': {why: round(s / 60) for why, s in held.items()}} if held else {}
+        return dict(planned or {}, deferred_at_run=list(deferred_at_run), **waits)
+
+    def rank(sc) -> int:
+        return 2 if sc.id in after_all else int(bool(sc.last))
 
     def next_to_run():
         """`(scénario, '')`, ou `(None, raison)` quand tout ce qui reste est retenu. Reporte au
@@ -748,14 +764,17 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
                 return sc, ''
             if sc.id in always and now + timedelta(minutes=critical_minutes) >= deadline:
                 return sc, ''
-            if sc.last and any(not s.last for s in pending):
+            if any(rank(s) < rank(sc) for s in pending):
                 continue                  # il ferme la campagne : jamais devant un scénario retenu
             needs_card = (sc.vram_gb or 0) > 0
             if needs_card not in reasons:
                 reasons[needs_card] = held_by(needs_card)
             if not reasons[needs_card]:
                 return sc, ''
-        return None, next((r for r in reasons.values() if r), '')
+        why = next((r for r in reasons.values() if r), '')
+        if not why:                       # un critique joué en dernier, et plus de place pour les autres avant lui
+            return next((s for s in pending if s.id in always), None), ''
+        return None, why
 
     while pending:
         sc, reason = next_to_run()
@@ -809,9 +828,7 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
     if cadence:
         report["cadence"] = cadence
     if planned is not None or deferred_at_run:
-        report["planned"] = dict(planned or {}, deferred_at_run=deferred_at_run)
-        if held:
-            report["planned"]["held"] = {why: round(s / 60) for why, s in held.items()}
+        report["planned"] = told()
     if write:
         path = write_report(report)
         report["report_path"] = str(path)

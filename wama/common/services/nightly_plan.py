@@ -542,15 +542,32 @@ def _night_mark(morning: date) -> str:
 def _was_cut(mark) -> bool:
     """La campagne partie est-elle MORTE en route ? La preuve commune des traitements de cards
     (`process_control.is_task_on_dead_process`) : sa tâche a démarré, dans un processus qui n'existe
-    plus. En file, finie, en échec, ou poursuivie par un worker qui s'arrête en douceur, elle ne l'est pas."""
+    plus — même si son numéro a resservi après un redémarrage de la machine (`_note_process`). En file,
+    finie, en échec, ou poursuivie par un worker qui s'arrête en douceur, elle ne l'est pas."""
     from wama.common.utils.process_control import is_task_on_dead_process, task_owner
     task = mark.get('task') if isinstance(mark, dict) else ''
-    return bool(task) and is_task_on_dead_process(task, task_owner(task))
+    return bool(task) and is_task_on_dead_process(task, task_owner(task), mark.get('process') or '')
+
+
+def _note_process(morning: date) -> dict:
+    """La campagne est entrée dans CE processus : sa marque en retient l'identité. Rend la marque."""
+    import os
+
+    from django.core.cache import cache
+
+    from wama.common.utils.process_control import process_identity
+    mark = cache.get(_night_mark(morning))
+    if not isinstance(mark, dict):
+        return {}
+    mark['process'] = process_identity(os.getpid()) or ''
+    cache.set(_night_mark(morning), mark, NIGHT_MARK_S)
+    return mark
 
 
 def cut_scenarios(morning: date) -> set:
     """Les scénarios où une campagne de cette nuit s'est arrêtée (`unfinished` de ses rapports). La
-    reprise les joue en DERNIER : si l'un d'eux tue son worker, les autres seront passés avant lui."""
+    reprise les joue après TOUS les autres, celui qui ferme la nuit compris (`run_all(after_all=…)`) :
+    si l'un d'eux tue son worker, les autres seront passés avant lui."""
     from .nightly_tests import reports_dir
     found = set()
     for day in (morning - timedelta(days=1), morning):
@@ -606,15 +623,22 @@ def start_if_due(now: Optional[datetime] = None) -> dict:
     if mark and not cut:
         return dict(answer, already=mark['at'] if isinstance(mark, dict) else mark)
     reason = '' if now >= ends - HELD_START_MARGIN else held_by(False)
+    waiting = f'{_night_mark(morning)}:held'
     if reason:
+        cache.add(waiting, {'since': now.isoformat(), 'why': reason}, NIGHT_MARK_S)
         return dict(answer, held=reason)
     fresh = {'at': now.isoformat(), 'task': uuid(), 'resumes': resumes + 1 if cut else 0}
+    first = cache.get(waiting)
+    if first:                               # dit au rapport : la campagne, elle, n'a pas vu cette attente
+        minutes = (now - datetime.fromisoformat(first['since'])).total_seconds() / 60
+        fresh['waited'] = {first['why']: round(minutes)}
     # `add` dans les deux cas : de deux battements qui se suivent de près, un seul lance.
     if not cache.add(f'{_night_mark(morning)}:{resumes + 1}' if cut else _night_mark(morning), fresh,
                      NIGHT_MARK_S):
         return dict(answer, already=now.isoformat())
     if cut:
         cache.set(_night_mark(morning), fresh, NIGHT_MARK_S)
+    cache.delete(waiting)
     from wama.common.tasks import run_nightly_tests_task
     run_nightly_tests_task.apply_async(kwargs={'night': morning.isoformat()}, task_id=fresh['task'])
     logger.info("[nightly] campagne de la nuit du %s %s (plage %s → %s)", morning,
@@ -626,7 +650,8 @@ def run_planned_night(morning: date, plans=None) -> dict:
     """Joue le plan de la nuit `morning` : ses scénarios dans l'ordre du plan (`NightPlan.ordered`),
     chacun seulement s'il finit avant `campaign_deadline` — les critiques partent quand même — et si
     rien de ce qui passe avant lui n'est en cours (`held_by`) : il attend, puis part. Le
-    rapport porte le plan (`planned`) : plage, reportés au plan, reportés à l'exécution.
+    rapport porte le plan (`planned`) : plage réglée, heure de départ, attente d'avant le départ
+    (`waited`), reportés au plan, reportés à l'exécution.
     `plans` : injectable (tests) ; sinon `plan_nights(1, first=morning)`, sur ce qu'il RESTE de la
     plage : retenue ou reprise, une campagne part souvent tard, et un plan fait pour la plage entière
     donnait à une mesure des heures déjà passées."""
@@ -634,16 +659,19 @@ def run_planned_night(morning: date, plans=None) -> dict:
 
     from .nightly_tests import run_all
 
-    started = timezone.now()
+    started, mark = timezone.now(), _note_process(morning)
     if plans is None:
         whole = night_window(morning)
         left = replace(whole, begins=min(max(whole.begins, started), whole.ends))
-        plans = plan_nights(1, first=morning, windows=lambda _morning: left)
+        plans, opens = plan_nights(1, first=morning, windows=lambda _morning: left), whole.begins
+    else:
+        opens = plans[0].window.begins
     (plan,) = plans
     deadline = campaign_deadline(started, plan.window.ends)
     cut = cut_scenarios(morning)
-    rows = sorted(plan.ordered(), key=lambda row: row.scenario.id in cut)
-    planned = {'night': morning.isoformat(), 'begins': plan.window.begins.isoformat(),
+    rows = plan.ordered()
+    planned = {'night': morning.isoformat(), 'begins': opens.isoformat(),
+               'started': started.isoformat(), 'waited': mark.get('waited') or {},
                'ends': plan.window.ends.isoformat(), 'deadline': deadline.isoformat(),
                'minutes': round(plan.minutes),
                'deferred': [row.id for row in plan.deferred],
@@ -655,7 +683,7 @@ def run_planned_night(morning: date, plans=None) -> dict:
                    costs={row.scenario.id: row.minutes for row in rows},
                    always={row.scenario.id for row in rows if row.criticality == 'critical'},
                    planned=planned, reserves=plan.reserves(), work=plan.work_ids(),
-                   held_by=held_by)
+                   held_by=held_by, after_all=cut)
 
 
 def planned_windows(start: datetime, end: datetime) -> list:

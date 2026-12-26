@@ -1029,14 +1029,15 @@ def process_identity(pid) -> str | None:
     return f'{space}:{ticks}'
 
 
-def is_task_on_dead_process(task_id: str, hostname: str) -> bool:
+def is_task_on_dead_process(task_id: str, hostname: str, born: str = '') -> bool:
     """PREUVE POSITIVE de mort (2026-09-24) : la tâche a démarré (`STARTED`) sur le worker
     `hostname` — donc sur cette machine —, dans un processus qui n'existe plus.
 
     C'est la preuve que le worker RELANCÉ détient à son démarrage : il sait son nom, il voit les
     processus de la machine. Elle ne dépend d'aucun `inspect()` (le worker `gpu`, en pool `solo`,
     ne répond pas pendant une tâche — le signal inversé du 25/07). Un pid RÉUTILISÉ par un autre
-    processus se lit « vivant » : on ne conclut pas, c'est le côté sûr de l'asymétrie.
+    processus se lit « vivant » : on ne conclut pas, c'est le côté sûr de l'asymétrie — sauf si
+    l'appelant a retenu l'identité du processus à l'entrée de la tâche (`born`, `process_identity`).
     """
     if not task_id or not hostname:
         return False
@@ -1055,6 +1056,9 @@ def is_task_on_dead_process(task_id: str, hostname: str) -> bool:
     pid = meta.get('pid')
     if not pid or int(pid) == os.getpid():
         return False
+    if born:
+        now = process_identity(pid)
+        return now is not None and now != born
     return not _pid_alive(pid)
 
 

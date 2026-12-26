@@ -2490,6 +2490,7 @@ WAMA utilise alors le provider cloud à la place d'Ollama pour les tâches séle
      2-5, comme une capacité de la source, et sur consentement « payant ».
   7. 🔄 *(relevé du 2026-12-26 : tranché le 27/10 pour les embeddings, `qwen3-embedding:4b` reste.)*
      ⏳ `decision:reclassement-distant` Confier le RECLASSEMENT des passages retrouvés à un modèle distant, ou le garder local.
+
      **Embeddings distants** (2026-10-13, demande de Fabien :
      à reprendre ICI). **État mesuré :**
      - ⚠ *État au 2026-10-20* : deux espaces déclarés (`common/vectors/spaces.py` — `text` =
@@ -4427,6 +4428,7 @@ les candidats sur nos propres clips (`WAMA_QUALITE`) avant de choisir.
    geste « ré-éditer depuis *t* » qui ne périme que la fin de la sortie.
 
 ⏳ `decision:retouche-video` Retouche vidéo dans l'Imager : le contrat (D-c) et le choix du moteur (D-d).
+
 **🔚 TROIS DÉCISIONS, DIFFÉRÉES** (Fabien, 06/10 : *« on s'en occupe plus tard »*) :
 - **D-c — contrat `video-to-video`** : étendre `ImageGenerationBackend` d'un port vidéo d'entrée,
   ou base dédiée.
@@ -6987,7 +6989,7 @@ sous-ensemble, multi-nœud.
 **Garde-fous et décisions de Fabien** :
 - ⚠ ne pas ouvrir pendant un chantier multi-instances : un refactoring d'imports transverse casse
   toutes les partitions à la fois (§18, « Reste vrai pour la suite ») ;
-- à trancher : le périmètre du cœur (comptes, partage, assistant) ; le moment ; l'ordre des ajouts
+- ⏳ `decision:export-d-app` Exporter une app hors de WAMA, à trancher : le périmètre du cœur (comptes, partage, assistant) ; le moment ; l'ordre des ajouts
   au gouverneur ; une exception à « tout côté WSL » pour construire un `.exe` (ou d'abord un
   exécutable Linux depuis WSL) ; les licences de redistribution (pandoc GPL, PyMuPDF AGPL, ffmpeg
   selon sa compilation — `LICENSING.md`) ; et le pont `app_registry.py:1872` — la session des
@@ -9555,8 +9557,9 @@ datés vieillissent bien — mais il n'en fait pas la preuve.
 **Décisions qui attendent Fabien, relues le 2026-12-26** (le détail vit à la section nommée ; cette
 table est un INDEX daté, elle ne se met pas à jour, la ligne d'origine si ; **la liste vivante est celle du
 point de reprise**, `PROJECT_STATUS.md` « Décisions en attente », tirée des lignes qui portent un identifiant ; sans
-identifiant, faute de ligne d'origine retrouvée (les quotas des clés d'instance, eux, sont une intention décidée le 07/11, Phase 3) : crochets
-déclaratifs, périmètre de `described`, définition des événements, « propre à une source », nom des préréglages) :
+identifiant, faute de ligne d'origine retrouvée : crochets
+déclaratifs, périmètre de `described`, définition des événements, « propre à une source », nom des préréglages ; les quotas des clés d'instance sont une
+intention depuis le 2026-11-07, Phase 3, et « les meilleurs modèles pour son usage » aussi, `WAMA_QUALITE`) :
 
 | domaine | ce qui attend | où |
 |---|---|---|

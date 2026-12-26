@@ -2643,25 +2643,28 @@ fini. Construit :
 - **la campagne cède la place à ce qui tourne vraiment** (T3 b du §12.7, `nightly_plan.held_by`, lu par
   `nightly_tests.run_all` avant chaque scénario) : le développement retient tous les tests (un commit récent, ou une tâche
   de `dev_tools`), la card d'une personne retient ceux qui chargent un modèle ; les autres passent devant. Les critiques
-  partent au plus tard à temps pour finir avant l'échéance. Le rapport dit les minutes attendues et pourquoi (`planned.held`) ;
+  partent au plus tard à temps pour finir avant l'échéance. Le rapport dit les minutes attendues et pourquoi : avant le départ (`planned.waited`),
+  puis entre deux tests (`planned.held`) ;
 - **une campagne retenue par le développement ne PART pas** (`start_if_due`, relecture à neuf du même jour) : le battement
   regarde à nouveau toutes les dix minutes, et la lance au plus tard une heure avant la fin de la plage (17 critiques, 24 min
   mesurées). Partie dès l'ouverture, elle attendait dans son worker, et une relance de WAMA la perdait pour la nuit ;
 - **un réglage** sur « Seuils et limites » : « calme attendu après un commit », 60 min (`tests_calm_minutes` ; 0 = ne pas
   attendre). Un commit fait dans un `git worktree` compte aussi. Sans dépôt git ni commit, comme en production, rien n'attend.
-  30 min d'abord, trop court : du 21 au 26/12, entre 2 h et 8 h, onze écarts de 30 à 96 min entre deux commits, dont deux
-  au-delà de l'heure (recompté le même jour) : 60 min en laisse donc encore passer.
+  30 min d'abord, trop court : du 21 au 26/12, entre 2 h et 8 h, treize écarts de 30 à 96 min entre deux commits, dont trois
+  au-delà de l'heure (`git log`, date de commit, recompté le même jour) : 60 min en laisse donc encore passer.
 
 ⚠ Ce que ça ne garantit pas : une nuit de développement jusqu'au matin ne joue que les tests critiques. Un travail qui ne
 commite rien pendant une heure n'est pas vu.
 
 ✅ **Une campagne partie puis COUPÉE par une relance repart** (2026-12-26), au battement suivant, deux fois au plus par
 nuit. La preuve est celle des cards (`process_control.is_task_on_dead_process`) : sa tâche a démarré dans un processus qui
-n'existe plus ; un worker qui finit sa campagne avant de s'arrêter n'est donc pas doublé. Le rapport d'une campagne planifiée
+n'existe plus, même si son numéro a resservi après un redémarrage de la machine (`process_identity`) ; un worker qui finit sa campagne avant de s'arrêter n'est donc pas doublé. Le rapport d'une campagne planifiée
 s'écrit au fil de l'eau, avant et après chaque scénario : les verdicts d'avant la coupure restent, la reprise ne les rejoue
-pas, et elle joue EN DERNIER le scénario où elle s'était arrêtée (`cut_scenarios`), pour qu'un test qui tue son worker ne
-prive pas la nuit des autres. La page Exploitation dit « en cours ou coupée », sans distinguer les deux.
+pas, et elle joue après TOUS les autres le scénario où elle s'était arrêtée (`cut_scenarios`), pour qu'un test qui tue son
+worker ne prive pas la nuit des autres, rattrapage des mesures compris. La page Exploitation dit « en cours ou coupée », sans distinguer les deux.
 ✅ **Un départ tardif se planifie sur ce qu'il RESTE de la plage**, et un test qui ne laisserait plus aux critiques le temps
 de finir passe après eux (relecture à neuf du même jour : le plan comptait la plage entière, et le temps donné aux mesures
 pouvait faire reporter tous les autres).
-⏳ À vérifier sur le premier rapport d'une vraie nuit (`planned.held`).
+⚠ Laissé tel quel : une relance ordinaire (`start_wama_prod.sh`) n'interrompt pas la campagne, le worker la finit sur le code
+d'avant pendant que le reste de WAMA redémarre ; un geste joué à ce moment peut sortir rouge, et compte comme joué.
+⏳ À vérifier sur le premier rapport d'une vraie nuit (`planned.waited`, `planned.held`, `unfinished`).

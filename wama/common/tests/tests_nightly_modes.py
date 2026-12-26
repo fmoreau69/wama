@@ -569,7 +569,7 @@ class PlacementTest(SimpleTestCase):
         tz, morning = self.plan._tz(), date(2026, 12, 16)
         window = (datetime.combine(morning, time(4, 10), tz), datetime.combine(morning, time(8), tz))
         mark = self.plan._night_mark(morning)
-        self.addCleanup(cache.delete, mark)
+        self.addCleanup(cache.delete_many, [mark, f'{mark}:held'])
         for hour, reason, key in ((time(5), 'commit', 'held'), (time(5, 10), '', 'started'),
                                   (time(6, 59), 'commit', 'held'), (time(7), 'commit', 'started')):
             cache.delete(mark)
@@ -579,6 +579,8 @@ class PlacementTest(SimpleTestCase):
                     mock.patch.object(tasks.run_nightly_tests_task, 'apply_async') as start:
                 self.assertIn(key, self.plan.start_if_due(datetime.combine(morning, hour, tz)))
                 self.assertEqual(key == 'started', start.called)
+                if start.called:            # held since 5:00, then since 6:59 : the report will say it
+                    self.assertEqual({'commit': 10 if hour == time(5, 10) else 1}, cache.get(mark)['waited'])
 
     def test_a_campaign_cut_by_a_restart_starts_again_twice_at_most(self):
         """The proof is the one of every card: its task started in a process that is gone."""
@@ -591,35 +593,45 @@ class PlacementTest(SimpleTestCase):
         mark, five = self.plan._night_mark(morning), datetime.combine(morning, time(5), tz)
         keys = [mark, f'{mark}:1', f'{mark}:2', f'{mark}:3']
         self.addCleanup(cache.delete_many, keys)
-        gone = 'wama.common.utils.process_control.is_task_on_dead_process'
-        for name, held, dead, key in (
-                ('cut', {'task': 'a'}, True, 'resumed'), ('alive or finished', {'task': 'a'}, False, 'already'),
-                ('unknown', {}, True, 'already'), ('a third time', {'task': 'a', 'resumes': 2}, True, 'already'),
-                ('another beat has it', {'task': 'a'}, True, 'already')):
+        control, noted = 'wama.common.utils.process_control.', {'task': 'a', 'process': 'space:1'}
+        for name, held, state, identity, key in (
+                ('gone', noted, 'STARTED', '', 'resumed'),
+                ('its number serves another process', noted, 'STARTED', 'space:2', 'resumed'),
+                ('killed before it noted its process', {'task': 'a'}, 'STARTED', '', 'resumed'),
+                ('a worker that finishes before it stops', noted, 'STARTED', 'space:1', 'already'),
+                ('unreadable process', noted, 'STARTED', None, 'already'),
+                ('queued', noted, 'PENDING', '', 'already'), ('finished', noted, 'SUCCESS', '', 'already'),
+                ('failed', noted, 'FAILURE', '', 'already'), ('no task known', {}, 'STARTED', '', 'already'),
+                ('a third time', dict(noted, resumes=2), 'STARTED', '', 'already'),
+                ('another beat has it', noted, 'STARTED', '', 'already')):
             cache.delete_many(keys)
             cache.set(mark, {'at': five.isoformat(), **held}, 60)
             if name == 'another beat has it':
                 cache.set(f'{mark}:1', 'x', 60)
+            task = mock.Mock(state=state, result={'pid': 999999, 'hostname': 'nightly@x'})
             with self.subTest(name), \
                     mock.patch.object(self.plan, '_cached_window', return_value=window), \
                     mock.patch.object(self.plan, 'held_by', return_value=''), \
-                    mock.patch('wama.common.utils.process_control.task_owner', return_value='nightly@x'), \
-                    mock.patch(gone, return_value=dead) as proof, \
-                    mock.patch.object(tasks.run_nightly_tests_task, 'apply_async') as start:
+                    mock.patch.object(tasks.run_nightly_tests_task, 'apply_async') as start, \
+                    mock.patch('celery.result.AsyncResult', return_value=task), \
+                    mock.patch(control + 'process_identity', return_value=identity), \
+                    mock.patch(control + '_pid_alive', return_value=identity != ''):
                 self.assertIn(key, self.plan.start_if_due(five + timedelta(minutes=20)))
                 self.assertEqual(key == 'resumed', start.called)
                 if start.called:
-                    proof.assert_called_once_with('a', 'nightly@x')
                     self.assertEqual((1, start.call_args.kwargs['task_id']),
                                      (cache.get(mark)['resumes'], cache.get(mark)['task']))
 
     def test_a_campaign_plans_what_is_left_of_the_window_and_ends_with_the_test_that_cut_it(self):
         import json
+        import os
         import tempfile
         from datetime import date, datetime, time
         from pathlib import Path
         from unittest import mock
+        from django.core.cache import cache
         from django.utils import timezone
+        from wama.common.utils.process_control import process_identity
         tz, morning = self.plan._tz(), date(2026, 12, 16)
         window = self.plan.NightWindow(
             morning=morning, start=datetime.combine(morning, time(2), tz), end=datetime.combine(morning, time(8), tz),
@@ -638,14 +650,21 @@ class PlacementTest(SimpleTestCase):
                 mock.patch.object(self.plan, 'plan_nights', side_effect=plan_nights), \
                 mock.patch.object(timezone, 'now', return_value=datetime.combine(morning, time(7), tz)), \
                 mock.patch.object(nightly_tests, 'run_all') as run_all:
-            def order():
+            mark = self.plan._night_mark(morning)
+            self.addCleanup(cache.delete, mark)
+            cache.set(mark, {'at': 'x', 'task': 'a', 'waited': {'commit': 170}}, 60)
+
+            def played_after_all():
                 self.plan.run_planned_night(morning)
-                return [sc.id for sc in run_all.call_args.args[0]]
-            self.assertEqual(['t.killer', 't.page'], order())
-            for night, ids in (('2026-12-15', ['t.killer', 't.page']), ('2026-12-16', ['t.page', 't.killer'])):
+                return run_all.call_args.kwargs['after_all']
+            self.assertEqual(set(), played_after_all())
+            for night, ids in (('2026-12-15', set()), ('2026-12-16', {'t.killer'})):
                 Path(folder, 'nightly_20261216_050000.json').write_text(
                     json.dumps({'planned': {'night': night}, 'unfinished': 't.killer'}), encoding='utf-8')
-                self.assertEqual(ids, order(), night)
+                self.assertEqual(ids, played_after_all(), night)
+            planned = run_all.call_args.kwargs['planned']
+            self.assertEqual((window.begins.isoformat(), {'commit': 170}), (planned['begins'], planned['waited']))
+            self.assertEqual(process_identity(os.getpid()) or '', cache.get(mark)['process'])
         self.assertEqual(60, seen['window'].minutes, 'one hour is left, not the whole window')
 
     def test_a_campaign_keeps_its_verdicts_as_it_goes(self):
@@ -684,6 +703,10 @@ class PlacementTest(SimpleTestCase):
             self.assertEqual(['t.first'], [r['scenario_id'] for r in json.loads(
                 draft.read_text(encoding='utf-8'))['results']], 'killed while it waits, after the first one')
             draft.unlink()
+            with mock.patch.object(nightly_tests, 'build_report', side_effect=[OSError, OSError, {}]):
+                self._campaign([first], lambda t, card: '', write=True)      # a lost draft stops nothing
+            for left in Path(folder).iterdir():
+                left.unlink()
             self._campaign([first, second], lambda t, card: '', write=True)
             (left,) = nightly_tests.recent_reports()
             self.assertEqual((2, ''), (left['total'], left['unfinished']))
@@ -742,7 +765,7 @@ class PlacementTest(SimpleTestCase):
                          report['planned'])
 
     def _campaign(self, scenarios, held_by, *, minutes=60, critical=(), costs=None, reserves=None,
-                  write=False, during=None, sleeps=True):
+                  write=False, during=None, sleeps=True, after_all=()):
         """The scenarios a campaign of `minutes` plays, on a clock that only `sleep` moves."""
         from datetime import timedelta
         from unittest import mock
@@ -777,7 +800,7 @@ class PlacementTest(SimpleTestCase):
             report = nightly_tests.run_all(
                 scenarios, write=write, deadline=started + timedelta(minutes=minutes),
                 costs=costs or {s.id: 5.0 for s in scenarios}, always=set(critical), planned={},
-                reserves=reserves,
+                reserves=reserves, after_all=after_all,
                 held_by=lambda needs_card: held_by(elapsed(), needs_card))
         return ran, report['planned']
 
@@ -804,6 +827,15 @@ class PlacementTest(SimpleTestCase):
         ran, _planned = self._campaign([model, page, closing],
                                        lambda t, card: 'card' if card and t < 10 else '')
         self.assertEqual([('t.page', 0), ('t.model', 10), ('t.closing', 10)], ran)
+        for critical in ((), ('t.page',)):
+            ran, _planned = self._campaign([page, model, closing], lambda t, card: '', after_all={'t.page'},
+                                           critical=critical, minutes=16)
+            self.assertEqual(['t.model', 't.closing', 't.page'], [name for name, _at in ran],
+                             'the test that cut the campaign is played after the one that closes it')
+        ran, _planned = self._campaign([page, model, closing], lambda t, card: '', after_all={'t.page'},
+                                       critical=('t.page',), minutes=9)
+        self.assertEqual([('t.page', 0), ('t.model', 0), ('t.closing', 0)], ran,
+                         'no room for the others before it : it goes at once, nobody waits for nothing')
 
     def test_a_recent_commit_or_a_development_job_holds_the_tests_unless_the_setting_is_zero(self):
         from datetime import datetime, timedelta
