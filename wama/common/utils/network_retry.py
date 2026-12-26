@@ -81,6 +81,15 @@ def model_answer(text: str) -> bool:
     return any(signature in text for signature in MODEL_ANSWER_SIGNATURES)
 
 
+def replied(text: str) -> bool:
+    """L'échec que dit `text` est-il une RÉPONSE du modèle, à garder comme telle — une boucle
+    (`model_answer`), un refus écrit, une réponse vide (`TranslatorService`) ? Ni une panne, ni un refus de
+    la source ou de WAMA, ni une erreur de la machine (mémoire de la carte) : ceux-là se redemandent."""
+    if transient_text_reason(text) or source_refused(text) or held_back(text):
+        return False
+    return model_answer(text) or any(said in (text or '') for said in ('refus du modèle', 'réponse vide'))
+
+
 def transient_reason(exc) -> str:
     """Pourquoi l'échec est PASSAGER (« HTTP 503 », « ConnectTimeout »), ou '' s'il ne l'est pas.
     Ce que le modèle a rendu ne l'est jamais (`model_answer`), puis un statut HTTP tranche : une 404
@@ -122,22 +131,25 @@ def transient_text_reason(text: str) -> str:
 
 def held_back(text: str) -> bool:
     """L'échec que dit `text` est-il un refus de WAMA LUI-MÊME — la part du plafond de la clé qu'il garde
-    aux échanges pendant un travail de fond (`source_quota.background_room`) ? L'appel n'est pas parti :
+    aux échanges pendant un travail de fond (`source_quota.background_room`), une clé absente, un accès que
+    sa garde n'ouvre pas (`llm_utils.CALL_NOT_SENT_TEXT`) ? L'appel n'est pas parti :
     ce n'est ni un échec du modèle, ni une indisponibilité de sa source, et le plafond qui le cause est
     celui du JOUR — aucune reprise dans la minute ne l'ouvre (relecture à neuf du 2026-12-26 : la vague
     Ministral de la nuit, 1 012 refus en dix secondes, comptés comme des pannes d'Albert)."""
     from wama.common.services.source_quota import LEFT_TO_EXCHANGES
-    return LEFT_TO_EXCHANGES in (text or '')
+    from wama.common.utils.llm_utils import CALL_NOT_SENT_TEXT, PROVIDER_KEY_MISSING_TEXT
+    return any(said in (text or '') for said in (LEFT_TO_EXCHANGES, CALL_NOT_SENT_TEXT,
+                                                 PROVIDER_KEY_MISSING_TEXT))
 
 
 def source_refused(text: str) -> bool:
     """L'échec que dit `text` est-il un REFUS du fournisseur qui ne tient pas au modèle — la clé refusée,
-    le modèle inconnu chez lui (`llm_utils.provider_error_text`) ? Il ne passe pas tout seul (aucune
-    reprise), mais ce n'est pas une réponse du modèle : sa source en répond (relecture à neuf du
+    le modèle inconnu chez lui (`llm_utils.provider_error_text`), le crédit épuisé (HTTP 402) ? Il ne
+    passe pas tout seul (aucune reprise), mais ce n'est pas une réponse du modèle : sa source en répond (relecture à neuf du
     2026-12-26 — une clé révoquée en pleine vague rangeait la paire à chrF 0, au compte du modèle)."""
     from wama.common.utils.llm_utils import PROVIDER_KEY_REFUSED_TEXT, PROVIDER_UNKNOWN_MODEL_TEXT
-    text = text or ''
-    return PROVIDER_KEY_REFUSED_TEXT in text or PROVIDER_UNKNOWN_MODEL_TEXT in text
+    return any(said in (text or '') for said in (PROVIDER_KEY_REFUSED_TEXT, PROVIDER_UNKNOWN_MODEL_TEXT,
+                                                 '(HTTP 402)'))
 
 
 def failed_retries() -> int:
@@ -191,7 +203,7 @@ def retry_rounds(keys, attempt, failure_of, *, label: str = '', rounds=None,
     def lost(text):
         # La SOURCE en répond : une panne passagère, ou un refus qui ne tient pas au modèle (la clé, le
         # modèle inconnu chez elle) — celui-là ne se reprend pas, mais il ne se range pas non plus.
-        return again_later(text) or source_refused(text)
+        return (bool(transient_text_reason(text)) or source_refused(text)) and not held_back(text)
     attempts = {key: 1 for key in keys if failure_of(key) and not held_back(failure_of(key))}
     provider = {key: 1 for key in attempts if lost(failure_of(key) or '')}
     retried, played = [], 0

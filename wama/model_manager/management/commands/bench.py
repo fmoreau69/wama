@@ -86,9 +86,10 @@ class Command(BaseCommand):
         parti. Un modèle jamais mesuré n'a rien de rangé avant (relecture à neuf du 2026-12-26)."""
         held = m.get('held') or 0
         why = (f"panne du fournisseur, ou non envoye par WAMA ({held} element(s) en tout) : plafond du jour "
-               f"de la cle atteint, le reste est laisse aux echanges" if held else "panne du fournisseur")
+               f"de la cle garde aux echanges, cle absente ou acces que le profil n'ouvre pas" if held else "panne du fournisseur")
         return (f"      NON RANGE {what} sans resultat apres {m.get('rounds', 0)} relance(s) ({why}) "
-                f"-- {kept} rangee avant, s'il y en a une, reste ; a relancer")
+                f"-- {kept} rangee avant, s'il y en a une, reste ; a relancer"
+                + (f" : {m['waiting']} reponse(s) gardee(s) en tout, seul le reste sera refait" if m.get('waiting') else ''))
 
     def add_arguments(self, parser):
         parser.add_argument('--task', required=True,
@@ -244,6 +245,8 @@ class Command(BaseCommand):
                 line += (f"  tests reussis {whole.get('rate')} ({whole.get('passed')}/{whole.get('tests')})"
                          f"  {m.get('s_per_page')} s/page  pages en echec {len(m.get('failures') or {})}")
                 self.stdout.write(line)
+                if m.get('resumed'):
+                    self.stdout.write(f"      pages reprises d'un passage interrompu {m['resumed']}")
                 for name, row in sorted((m.get('scores') or {}).items()):
                     if name != 'all':
                         self.stdout.write(f"      {name:<20s} {row['rate']}  ({row['passed']}/{row['tests']})")
@@ -257,6 +260,8 @@ class Command(BaseCommand):
                 self.stdout.write(line)
                 for pair, row in sorted((m.get('scores') or {}).items()):
                     self.stdout.write(f"      {pair:<8s} chrF du corpus {row['chrf']}  ({row['sentences']} phrases)")
+                if m.get('resumed'):
+                    self.stdout.write(f"      phrases reprises d'un passage interrompu {m['resumed']}")
                 if m.get('retried'):
                     self.stdout.write(f"      phrases reprises apres une panne du fournisseur "
                                       f"{m['retried']}, rendues {m.get('recovered', 0)}")

@@ -189,6 +189,30 @@ class RetryRoundsTest(SimpleTestCase):
         self.assertEqual([mock.call(60), mock.call(120), mock.call(120)], sleep.call_args_list,
                          'the last wait repeats')
 
+    def test_what_left_the_question_without_an_answer_is_never_the_model_s(self):
+        """2026-12-26, two fresh-eyes reviews : an exhausted credit (HTTP 402) is the source's, an absent key
+        or an access WAMA does not open is a call that never left — each text taken from the code that
+        writes it (a hand-written « CloudAccessRefused: » had proved nothing : the name never gets here)."""
+        from wama.common.privacy.gate import picture_refused_text
+        from wama.common.utils import llm_utils
+        from wama.model_manager.services.cloud_models import CloudAccessRefused
+        from wama.common.services.source_quota import LEFT_TO_EXCHANGES
+        from wama.common.utils.llm_utils import PROVIDER_KEY_MISSING_TEXT, provider_error_text
+        with mock.patch.object(llm_utils, 'chat_with_source', side_effect=CloudAccessRefused('non ouvert')):
+            closed = [llm_utils.chat_with_catalog_model('albert:m', [], user=mock.Mock())[1],
+                      llm_utils.chat_for_user([], provider='albert', user=mock.Mock())[1]]
+        never_sent = [*dict.fromkeys(closed), picture_refused_text('albert', 'la page'), LEFT_TO_EXCHANGES,
+                      f'{PROVIDER_KEY_MISSING_TEXT} « albert »']
+        state, seen, attempt = self._pass({text: [text] * 9 for text in never_sent})
+        out = nr.retry_rounds(list(state), attempt, state.get, rounds=2, waits=())
+        self.assertEqual((never_sent, {}, []), (out['held'], out['attempts'], out['unavailable']))
+        broke = provider_error_text('Albert', 'm', mock.Mock(status_code=402))
+        self.assertTrue(nr.source_refused(broke), broke)
+        for text in ('refus du modèle : « no »', 'réponse vide', 'Ollama HTTP 500: token repeat limit reached'):
+            self.assertTrue(nr.replied(text), text)
+        for text in ('OutOfMemoryError: CUDA out of memory', 'a : HTTP 503 ; b : réponse vide', broke, *never_sent):
+            self.assertFalse(nr.replied(text), text)
+
     @mock.patch('time.sleep')
     def test_the_number_of_rounds_is_the_setting_and_zero_takes_nothing_up(self, sleep):
         from django.test import override_settings

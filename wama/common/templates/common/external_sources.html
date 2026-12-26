@@ -148,6 +148,8 @@ smoke.{% endcomment %}
           <span class="xs-muet">jamais sondée</span>
         {% endif %}
       </div>
+      {% comment %}Disponibilité OBSERVÉE (2026-12-26) : la somme de celle de ses modèles, faite à l'affichage.{% endcomment %}
+      {% for text in l.availability.texts %}<div class="wama-cat-meta" data-source-availability>Disponibilité — {{ text }}</div>{% endfor %}
     </div>
     {% endfor %}
   </div>
@@ -230,6 +232,10 @@ document.addEventListener('DOMContentLoaded', function () {
             { k: 'Statut HTTP', get: function (s) { return s.sonde && s.sonde.status != null ? String(s.sonde.status) : ''; } },
             { k: 'Latence', get: function (s) { return s.sonde && s.sonde.latency_ms != null ? s.sonde.latency_ms + ' ms' : ''; } },
             { k: 'Erreur', get: function (s) { return s.sonde ? (s.sonde.error || '') : ''; } },
+        ] },
+        { section: 'Disponibilité observée, par modèle', rows: [
+            { k: 'Pannes relevées', get: function (s) {
+                return ((s.availability && s.availability.models) || []).map(function (m) { return m.texts.join(' ; '); }).join(' — '); } },
         ] },
         { section: 'Licence & documentation', rows: [
             { k: 'Attribution exigée', field: 'attribution' },

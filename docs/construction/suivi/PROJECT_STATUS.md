@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**91** décision(s) en attente.
+**92** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -54,6 +54,7 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:qualite-auto-amelioration` — gouvernance de l'auto-amélioration : humain toujours pour les consignes ; auto-ajustement borné pour les paramètres numériques ?
   - `decision:qualite-accord-entre-familles` — la consistance de lignée dans M6 : pondérer l'accord par la diversité des familles (deux YOLO ≠ un YOLO + un DETR) — déclarer la famille où…
   - `decision:modele-neuf-face-aux-mesures` — Modèle neuf face aux modèles mesurés — piste de Fabien, ⏳ à discuter : sur les modèles qui ont À LA FOIS une mesure interne et des notes a…
+  - `decision:lots-evaluation-termines` — proposé à Fabien : (a) garder les cards des lots terminés ; (b) donner aux bancs l'historique de leurs mesures, dans la note elle-même…
   - `decision:transcriber-manifeste-translategemma` — Décision de Fabien attendue : ce modèle ne figure plus parmi ceux que les menus du Transcriber proposent — retrait voulu (le manifeste se…
 - **[Harnais d'agents — état de l'art](../ia/WAMA_HARNESS.md)**
   - `decision:assistant-liste-outils-une-fois` — ne plus envoyer la liste d'outils DEUX fois (texte et déclaration native) à un modèle qui reçoit la déclaration
@@ -1048,3 +1049,22 @@ déclarés, la modale n'y montre donc pas de variantes.
 le commit de ce chantier). Le fichier `cp_index_altered.js`, non suivi à la racine depuis le 20/12, n'est pas de cette session.
 → Supprimé le soir (accord de Fabien) : une copie de l'`index.js` du cam_analyzer (`e78665350`), une ligne vidée, reste d'une
 contre-épreuve ; rien ne le lisait.
+
+## §SUITE — 2026-12-26 (soir), « NOTES, ÉVALUATIONS : REPRISE DES MESURES INTERROMPUES, DISPONIBILITÉ PAR FOURNISSEUR » — livré — 🔚 `decision:lots-evaluation-termines`, puis les vagues d'Albert
+
+Réponses de Fabien au bloc du matin ; détail et avis du concile : `WAMA_QUALITE §10.13`, bloc
+« Évaluations interrompues, disponibilité par fournisseur ».
+- ✅ Un banc (traduction, OCR) arrêté par une panne ou par le plafond du jour garde chaque réponse et reprend
+  où il en était ; ce qui est gardé ne s'efface qu'une fois la note écrite (`pending_passes`). Une paire
+  FLORES+ d'un modèle d'Albert finit donc en deux jours.
+- ✅ `/common/sources/` : la disponibilité de chaque fournisseur, somme de celle de ses modèles, calculée à
+  l'affichage, rien de rangé.
+- ✅ Note 2758 nettoyée : 11 185 refus de WAMA retirés, sur neuf paires et en-fr. Le bloc du matin disait
+  11 210 et « 10 × 4 048 » : c'était un mauvais compte.
+- 🗳 Concile (six chapeaux) : garder les cards des lots terminés ; ajouter une mesure à chaque rejeu au lieu de
+  remplacer la note. La décision est à Fabien.
+- 📏 Tests : périmètre de 2 559, sept rouges, aucun de ce livrable — `DownloadTokenTest`,
+  `EntreesParDefautDeLaTacheTest` (tâche `character-creation`, sans modalité), `AdjustmentBasisTest`, le budget
+  des noms de classes de test (136 > 135), et la durée des registres (verte rejouée seule). 17 contre-épreuves rouges.
+- 🔴 Relancer gunicorn et les workers : la page des sources et le rejeu de la nuit servent le code d'avant.
+- ⏳ Vagues d'Albert (Ministral, gpt-oss, deepseek) ; question (ii) du modèle LOCAL qui dépasse son délai.

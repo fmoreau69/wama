@@ -610,7 +610,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
 
 ### Banc de comparaison
 
-Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation) ; `text-generation` mesure le DÉBIT d'un LLM Ollama (jetons/s, prefill, chargement) et nourrit la boucle d'ETA (`ModelRuntimeStat`, unité token) — des coûts, jamais une qualité. Sauf contre une RÉFÉRENCE sous la racine des jeux (`benchmarks/`, `dataset_formats`) : vraies boîtes (rappel, précision), agrandissement par construction (LPIPS), ordre en profondeur, et depuis le 2026-12-01 les MÈTRES contre une profondeur mesurée (`depth-metric`, lecteurs `DEPTH_READERS` : DIODE, KITTI, DDAD), et depuis le 2026-12-05 la LECTURE de documents contre les tests publiés d'un banc par page (`ocr`, lecteurs `OCR_READERS` : fr-bench-pdf2md ; correcteur publié vendorisé, modèles distants mesurés par compte), et depuis le 2026-12-20 la TRADUCTION contre les phrases publiées d'un jeu aligné (`translation`, lecteurs `TRANSLATION_READERS` : FLORES+ ; chrF par `sacrebleu`, le traducteur commun, paires déclarées par la référence), et depuis le 2026-12-21 le CODE (`code-fix`, `code_bench` : correctifs de l'historique rejoués dans un arbre jetable, le rôle `task` de wama-dev-ai propose et applique, la garde du correctif juge ; référence par `build_code_bench`) — rangés (`--record`, items compris), ils sont la mesure interne que lit le tirage
+Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation) ; `text-generation` mesure le DÉBIT d'un LLM Ollama (jetons/s, prefill, chargement) et nourrit la boucle d'ETA (`ModelRuntimeStat`, unité token) — des coûts, jamais une qualité. Sauf contre une RÉFÉRENCE sous la racine des jeux (`benchmarks/`, `dataset_formats`) : vraies boîtes (rappel, précision), agrandissement par construction (LPIPS), ordre en profondeur, et depuis le 2026-12-01 les MÈTRES contre une profondeur mesurée (`depth-metric`, lecteurs `DEPTH_READERS` : DIODE, KITTI, DDAD), et depuis le 2026-12-05 la LECTURE de documents contre les tests publiés d'un banc par page (`ocr`, lecteurs `OCR_READERS` : fr-bench-pdf2md ; correcteur publié vendorisé, modèles distants mesurés par compte), et depuis le 2026-12-20 la TRADUCTION contre les phrases publiées d'un jeu aligné (`translation`, lecteurs `TRANSLATION_READERS` : FLORES+ ; chrF par `sacrebleu`, le traducteur commun, paires déclarées par la référence), et depuis le 2026-12-21 le CODE (`code-fix`, `code_bench` : correctifs de l'historique rejoués dans un arbre jetable, le rôle `task` de wama-dev-ai propose et applique, la garde du correctif juge ; référence par `build_code_bench`) ; un passage que sa source interrompt garde ses réponses et reprend où il en était (`pending_passes`, 2026-12-26) — rangés (`--record`, items compris), ils sont la mesure interne que lit le tirage
 
 - **Domicile** : `wama/model_manager/services/bench.py` · **doc** : [docs/construction/suivi/ROADMAP.md §16.2](../construction/suivi/ROADMAP.md)
 - **Module** : Banc de comparaison de modeles, indexe sur la TACHE et non sur l'app.
@@ -2183,6 +2183,7 @@ UNE règle pour reprendre un appel à une source externe : ce qui se reprend (co
 - **API publique** (10) :
   - `status_of(exc)` — Le statut HTTP que porte l'erreur (ou celle qu'elle enveloppe), sinon None.
   - `model_answer(text: str) -> bool` — L'échec que dit `text` est-il ce que le MODÈLE a rendu (`MODEL_ANSWER_SIGNATURES`) ?
+  - `replied(text: str) -> bool` — L'échec que dit `text` est-il une RÉPONSE du modèle, à garder comme telle — une boucle
   - `transient_reason(exc) -> str` — Pourquoi l'échec est PASSAGER (« HTTP 503 », « ConnectTimeout »), ou '' s'il ne l'est pas.
   - `transient_text_reason(text: str) -> str` — Pourquoi l'échec que DIT `text` est passager, ou '' — la même règle que `transient_reason`, lue
   - `held_back(text: str) -> bool` — L'échec que dit `text` est-il un refus de WAMA LUI-MÊME — la part du plafond de la clé qu'il garde
@@ -2298,7 +2299,7 @@ Journal append-only des FAITS observés sur un résultat (produit/corrigé/relan
   - `is_real_correction(measure: dict) -> bool` — La correction a-t-elle CHANGÉ quelque chose ? Garde-fou du signal `corrige`.
   - `count_signals(app: str='', since=None) -> dict` — Répartition brute des signaux, éventuellement filtrée. Sans interprétation.
   - `by_model(signal: str='', app: str='', single_model: bool=True) -> dict` — `{model_key: {signal: n}}` — de quoi ORDONNER des modèles quand le volume le permettra.
-  - `failure_counts(model_keys=None) -> dict` — `{model_key: {'runs', 'failed', 'transient', 'elsewhere'}}` — les exécutions de cards où le modèle
+  - `failure_counts(model_keys=None, group_of: dict=None) -> dict` — `{model_key: {'runs', 'failed', 'transient', 'elsewhere'}}` — les exécutions de cards où le modèle
 
 ### Sortie d’app → médiathèque
 

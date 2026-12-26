@@ -1206,6 +1206,15 @@ def external_sources_view(request, kind=''):
     sondes = {r['key']: r for r in (rapport or {}).get('results', [])}
     admin = is_admin(request.user)
     stored = _instance_key_rows()
+    # La disponibilité OBSERVÉE d'un fournisseur de modèles (2026-12-26) : calculée ici de celle de ses
+    # modèles, jamais rangée. Une lecture en échec n'ôte que sa ligne.
+    try:
+        from wama.model_manager.services.quality_facts import source_availability
+        availability = source_availability()
+    except Exception:
+        import logging
+        logging.getLogger(__name__).warning('[sources] disponibilité illisible', exc_info=True)
+        availability = {}
     lignes = []
     for s in all_sources():
         origin = api_key_origin(s.key)
@@ -1229,6 +1238,7 @@ def external_sources_view(request, kind=''):
             'attribution': s.attribution,
             'terms_url': s.terms_url,
             'sonde': sondes.get(s.key),
+            'availability': availability.get(s.key),
             # Clé de l'INSTANCE (2026-10-07) : d'où elle vient ('stored' = posée sur cette page,
             # 'env' = `.env`), si elle est partagée, et — pour un admin seulement — qui l'a posée
             # et ce qu'elle ouvre. La clé elle-même ne quitte jamais le serveur.

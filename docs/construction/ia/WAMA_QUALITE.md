@@ -5329,14 +5329,15 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      échanges relus ; le mot n'y apparaît pas). **Agrégat par fournisseur** : les faits restent par
      (source, modèle) — Albert annonce ses plafonds MODÈLE par modèle (`source_quota`, `46a6b254e`), un
      agrégat stocké perdrait cette distinction ; la vue par fournisseur, si elle est voulue, se DÉRIVE
-     de ces faits à la lecture (somme par source déclarée, `external_sources.model_origin`). ⏳ non
-     construite : à décider par Fabien.
+     de ces faits à la lecture (somme par source déclarée, `external_sources.model_origin`). ✅ décidée
+     et construite le soir même (`source_availability`, bloc « Évaluations interrompues » plus bas).
      **(3) Fait** : la note 2758 ne porte plus que fr-en (copie de sauvegarde prise avant, au
      scratchpad de la session) — valeur 0,9394 → 0,3329, 11 132 → 1 012 phrases, empreinte recalculée
      sur fr-en par la règle du banc (prouvée d'abord en reproduisant l'empreinte d'avant), 262,9 →
      1 626,3 ms par phrase (temps de fr-en lu au journal de la vague) ; ses dix paires gardent leurs
      échecs, toutes rangées à la source (`provider` 4 048 par paire, 4 260 pour en-fr dont les 53 échecs
-     de sa mesure d'avant, de même nature) ; rapport de traduction régénéré.
+     de sa mesure d'avant, de même nature) ; rapport de traduction régénéré. → *Nettoyée le soir même
+     (accord de Fabien) : ces échecs étaient des refus de WAMA, bloc « Évaluations interrompues ».*
      Gardes : `RetryRoundsTest`, `TranslationBenchTest` (`…provider_outage…` étendue : paire non rangée,
      mesure d'avant gardée, rien de rangé du tout ; `…note_keeps_the_failures…`),
      `OcrTestsBenchTest.test_a_page_lost_to_an_outage…`, `EachScaleLeadsToItsReportTest
@@ -5371,7 +5372,8 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      banc (1 000 moins la part des échanges), une paire FLORES+ en demande 1 012 — aucune paire d'un
      modèle Albert ne finit dans la journée, et, non rangée, elle se refait entière le lendemain. Trois
      voies : garder d'un jour à l'autre les phrases déjà traduites et ne refaire que les manquantes ; un
-     échantillon plus petit pour les sources à plafond ; plusieurs phrases par appel. (ii) **un modèle
+     échantillon plus petit pour les sources à plafond ; plusieurs phrases par appel. ✅ **Tranché le
+     soir même : la première** (bloc « Évaluations interrompues »). (ii) **un modèle
      LOCAL qui dépasse son délai** (`ReadTimeout`) : compté « sur cette machine » et sa paire jamais rangée
      — un local n'a pas de fournisseur ; un délai peut être le modèle (une boucle), un refus de connexion la
      machine (Ollama arrêté). (iii) remarques : un ⏹ sur une card arrête les relances de tout son lot
@@ -5384,6 +5386,77 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      page retenue, modèle jamais rangé), `test_the_sheet_says_how_often_the_model_failed` (défaut de
      route, durée maximale, et le genre d'échec lu ici est celui que le squelette écrit),
      `ALotTakesUpItsFailuresAtTheEndOfItsPassTest` (relance qui échoue autrement).
+     **Évaluations interrompues, disponibilité par fournisseur (2026-12-26, soir)** — Fabien : *« il faut
+     garder un lot d'évaluation tant qu'il n'a pas été au bout quand la raison est clairement un problème
+     de disponibilité du fournisseur (quota). La suppression ne serait faite qu'au succès du lot
+     d'évaluation, en gardant bien toutes les infos de mesures prévues »* ; *« ok pour les chiffres par
+     modèle et calcul de la vue par fournisseur à l'affichage »*.
+     ✅ *Un banc interrompu reprend* (`model_manager/services/pending_passes.py`, traduction et OCR ; le
+     banc du code le faisait déjà, `code_bench.attempts_path`) : chaque réponse obtenue — un refus du
+     modèle compris (`network_retry.replied`), jamais une panne ni une erreur de la machine (mémoire de la
+     carte, moteur), qui se redemandent — s'écrit dès qu'elle arrive dans un
+     journal sous `logs/bench_passes/`, avec sa durée, sa date et l'empreinte de ce qui a été demandé
+     (phrase, langues, version de la consigne ; contenu de la page). Le passage suivant ne demande que le
+     reste ; ce qui a changé se redemande, comme une réponse de plus de 30 jours ; rien ne se compte deux
+     fois. Un modèle jamais rangé garde aussi ses échecs jusqu'à sa première note (l'écart « ne se
+     garde » ci-dessus est refermé), et sa source les montre déjà. Les réponses s'effacent une fois la
+     note écrite, pas avant ; la note finie sur plusieurs jours dit de quand date sa première réponse
+     (`answered_from`). Le banc rend `unfinished` : WAMA oublie l'entrée et la reprend, au lieu de la
+     croire finie. Un passage sans `--record` ne reprend ni ne garde rien. Les LOTS de cards n'en ont pas
+     besoin : la card garde son résultat, la relance ne prend que celles en échec.
+     ✅ *Disponibilité d'un fournisseur* (`quality_facts.source_availability`) : la somme, faite à la
+     lecture, de celle de ses modèles, sur sa carte de `/common/sources/` ; l'inspecteur la donne modèle
+     par modèle, le plus touché d'abord. Rien n'est rangé par source. Une card qui emploie deux modèles
+     de la même source y compte une fois (`failure_counts(group_of=…)`).
+     ✅ *Deux relectures à neuf, le même soir.* La première, dix-huit points, quatorze corrigés : le passage
+     tracé « fini » ; rien d'écrit avant la fin ; la note écrite après l'attente ; consigne et page absentes
+     de l'empreinte ; deux passages à la fois qui s'effaçaient ; un fichier illisible écrasé ; crédit épuisé
+     (HTTP 402) compté au modèle ; pannes d'un modèle sans note tues ; double compte par source ; appel en
+     panne puis retenu absent du dénominateur ; âge. La seconde, sur ces corrections : un refus de WAMA en
+     cours de vague (profil, modèle que la clé n'ouvre plus, clé absente, image protégée) rangeait encore la
+     paire à zéro et vidait le journal — son texte dit maintenant « aucun appel n'est parti »
+     (`llm_utils.CALL_NOT_SENT_TEXT`), lu comme le plafond (`held_back`) : ni compté, ni rangé ; une erreur
+     de la machine gardée trente jours comme une réponse ; la note relue des heures trop tôt (deux passages
+     à la fois) ; un caractère Unicode qui coupait une ligne du journal.
+     ⏳ Laissés, sans effet sur une note rangée : rien ne liste ce qui attend une relance ; un modèle LOCAL
+     qui a déjà une note n'est pas remis en file pour une paire interrompue (`model_evaluation.enroll` saute
+     un modèle déjà noté), la commande `bench` la finit ; un modèle local dont Ollama rend toujours une
+     erreur 500 se rejoue chaque nuit ; un modèle sorti du catalogue quitte la somme de sa source ; l'attente
+     de la minute pleine (`source_quota.background_room`) compte dans la vitesse apprise. Et, avec effet, la
+     question (ii) ci-dessus : Ollama LOCAL arrêté (« connection refused ») est encore compté au modèle.
+     ✅ *Note 2758* : ses échecs gardés étaient des refus de WAMA, prouvé aux journaux des deux vagues
+     avant d'y toucher. **11 185** retirés sur **neuf paires et en-fr** (et non « 11 210 », « dix
+     paires », écrits le matin) ; valeur, empreinte et reste du détail identiques, copie prise avant.
+     📏 *Ce qui part et ce qui reste quand on supprime un lot d'évaluation* (mesuré ; rien n'est
+     supprimé automatiquement) — RESTENT : la note `ResultEvaluation` (items compris), la durée apprise
+     (`ModelRuntimeStat`, une moyenne), le journal `RunOutcome`. PARTENT avec la card : le résultat, ses
+     réglages, ses passages (`ItemRevision` : mesure, conditions machine et librairies de chacun), sa
+     place dans le lot. La note ne dit pas les réglages qui l'ont produite, et une nouvelle mesure la
+     REMPLACE : l'« Historique des notes » de la fiche ne lit que les bancs tiers. Un modèle neuf entre
+     dans un lot en dupliquant sa card de référence (`model_evaluation._enter_lot`) : sans card, le lot
+     ne s'agrandit plus. L'audio : UN fichier par enregistrement dans la médiathèque (76, 3,7 Go), que
+     jusqu'à 29 cards POINTENT ; il est fabriqué depuis l'archive du corpus (`asr_eval_corpus.ingest`), il
+     n'y a donc pas de fichier du jeu à pointer. *(Corrigé le soir même : cette ligne disait « copié, pas
+     pointé », et le dossier du concile avec elle.)*
+     **Avis du concile du 2026-12-26** (six chapeaux, 466 s, ILaaS et Albert, dossier neutre de neuf
+     faits mesurés ; le chapeau noir a été tenu par un remplaçant, Ollama muet, donc trois chapeaux sur
+     cinq viennent du même modèle) — quatre avis sur cinq et la conclusion : NE PAS supprimer les cards
+     des lots terminés. Sans la card, plus de texte à renoter si le protocole change, plus de réglages,
+     plus d'entrée pour un modèle neuf. Le chapeau jaune était pour une suppression partielle, mais en
+     supposant que l'historique des passages survit à la card : le dossier disait l'inverse. Tous :
+     AJOUTER une mesure à chaque rejeu au lieu de remplacer la note, bancs compris. Confronté au code :
+     les lots l'ont déjà (`ItemRevision` garde la mesure de chaque passage, tant que la card vit) ; ce
+     sont les BANCS qui n'ont aucun historique. Rien dans les avis ne chiffre la croissance à un an ni
+     le rythme des changements de protocole.
+     ⏳ `decision:lots-evaluation-termines` — proposé à Fabien : (a) garder les cards des lots terminés ;
+     (b) donner aux bancs l'historique de leurs mesures, dans la note elle-même (date, valeur, version du
+     protocole, durée, conditions).
+     ⏳ La reprise d'un modèle DISTANT part de la commande `bench` : le rejeu de la nuit
+     (`replay_bench_task`) ne porte pas de compte, donc aucun modèle distant.
+     Gardes : `TranslationBenchTest.test_an_interrupted_pair_ends_over_the_days_without_asking_twice`,
+     `…provider_outage…` (comptes sans doublon), `OcrTestsBenchTest.test_a_page_lost_to_an_outage…`,
+     `test_a_source_shows_the_availability_of_its_models`, `InterruptedPassJournalTest`,
+     `RetryRoundsTest.test_what_left_the_question_without_an_answer_is_never_the_model_s`.
      **Mêmes phrases pour tous, mesuré le même jour** sur les notes rangées : dans chacune des 28
      paires, chaque modèle mesuré porte exactement les mêmes 1 012 phrases (aucun écart) ; chacune
      part entière (la plus longue des 28 336 phrases sources fait 455 caractères, `TranslatorService._chunk`

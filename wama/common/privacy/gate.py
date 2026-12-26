@@ -121,9 +121,10 @@ def picture_refused_text(source: str, what: str = "l'image") -> str:
     """Ce qu'on dit quand une image reste sur la machine parce que le profil protège les données de
     cet hébergement — un seul texte pour l'OCR et la description (2026-12-24)."""
     from wama.common import external_sources
+    from wama.common.utils.llm_utils import CALL_NOT_SENT_TEXT
     label = getattr(external_sources.by_key().get(source), 'label', '') or source
     return (f"Votre profil protège les données envoyées à {label} (pseudonymiser ou occulter), et une "
-            f"image ne se pseudonymise pas : {what} n'a pas été envoyée. Choisir un modèle local, ou "
+            f"image ne se pseudonymise pas : {what} n'a pas été envoyée ({CALL_NOT_SENT_TEXT}). Choisir un modèle local, ou "
             "régler « Envoyer tel quel » pour cet hébergement dans la carte « Modèles cloud » du profil.")
 
 

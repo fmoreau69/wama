@@ -184,7 +184,7 @@ NOT_MODEL_CLASSES = ('route',)
 NOT_MODEL_FAILURES = ('duree_max', 'service_indisponible')
 
 
-def failure_counts(model_keys=None) -> dict:
+def failure_counts(model_keys=None, group_of: dict = None) -> dict:
     """`{model_key: {'runs', 'failed', 'transient', 'elsewhere'}}` — les exécutions de cards où le modèle
     a servi (`produit` ou `echec`), celles qui ont échoué, et parmi elles les échecs PASSAGERS (classe
     écrite par le squelette, `task_skeleton._failure`) et ceux qui ne tiennent pas au modèle sans être
@@ -196,7 +196,10 @@ def failure_counts(model_keys=None) -> dict:
     (`by_model` les écarte, lui : il ORDONNE par signal, où un résultat ne dit pas quel modèle l'a
     fait). Les modèles qu'un échec garde en `servis` (process rendus avant celui qui a échoué) y
     comptent une exécution, sans l'échec. Les échecs écrits avant le 2026-12-25 ne nomment aucun
-    modèle : ils ne comptent pour personne."""
+    modèle : ils ne comptent pour personne.
+    `group_of` (`{model_key: groupe}`, le fournisseur d'un modèle) : les mêmes comptes PAR GROUPE — une
+    exécution qui emploie deux modèles du groupe n'y compte qu'une fois ; un modèle sans groupe, pour
+    personne."""
     from wama.common.models import RunOutcome
 
     from django.db.models import Q
@@ -214,8 +217,12 @@ def failure_counts(model_keys=None) -> dict:
         qs = qs.filter(named)
     result: dict = {}
     for keys, sig, detail in qs.values_list('model_keys', 'signal', 'detail'):
-        at_fault = list(dict.fromkeys(keys or []))
-        served = [k for k in ((detail or {}).get('servis') or []) if k not in at_fault]
+        at_fault, served = list(keys or []), list((detail or {}).get('servis') or [])
+        if group_of is not None:
+            at_fault = [group_of[k] for k in at_fault if k in group_of]
+            served = [group_of[k] for k in served if k in group_of]
+        at_fault = list(dict.fromkeys(at_fault))
+        served = [k for k in dict.fromkeys(served) if k not in at_fault]
         for key in at_fault + served:
             if wanted is not None and key not in wanted:
                 continue

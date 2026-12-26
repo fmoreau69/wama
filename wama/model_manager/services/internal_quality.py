@@ -135,13 +135,17 @@ def evaluation_failures(model_keys=None) -> Dict[str, dict]:
     Et la part de chacun (2026-12-26, `failure_split`) : `model` les items en échec du MODÈLE,
     `provider` les tentatives tombées sur une panne de sa SOURCE, `provider_lasting` les items que la
     panne a empêchés jusqu'au bout, `calls` les appels faits (un par item mesuré, plus chaque relance)
-    — le dénominateur de la disponibilité."""
+    — le dénominateur de la disponibilité. Un modèle qu'une panne empêche d'avoir sa PREMIÈRE note
+    compte aussi : ses échecs l'attendent (`pending_passes.waiting_failures`)."""
     from wama.common.models import ResultEvaluation
+
+    from .pending_passes import waiting_failures
     rows = ResultEvaluation.objects.filter(**{f'detail__has_key': FAILED_ATTEMPTS_KEY})
     if model_keys is not None:
         rows = rows.filter(model_key__in=list(model_keys))
     found: Dict[str, dict] = {}
-    for model_key, detail in rows.values_list('model_key', 'detail'):
+    waiting = [(key, {FAILED_ATTEMPTS_KEY: groups}) for key, groups in waiting_failures(model_keys)]
+    for model_key, detail in [*rows.values_list('model_key', 'detail'), *waiting]:
         seen = found.setdefault(model_key, {'items': 0, 'failed_items': 0, 'attempts': 0, 'recovered': 0,
                                             'model': 0, 'provider': 0, 'provider_lasting': 0, 'calls': 0})
         per_item = (detail or {}).get(PER_ITEM_KEY)

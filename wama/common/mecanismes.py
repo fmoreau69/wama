@@ -999,7 +999,9 @@ MECHANISMS = (
               "FLORES+ ; chrF par `sacrebleu`, le traducteur commun, paires déclarées par la "
               "référence), et depuis le 2026-12-21 le CODE (`code-fix`, `code_bench` : correctifs de "
               "l'historique rejoués dans un arbre jetable, le rôle `task` de wama-dev-ai propose et "
-              "applique, la garde du correctif juge ; référence par `build_code_bench`) — "
+              "applique, la garde du correctif juge ; référence par `build_code_bench`) ; un passage "
+              "que sa source interrompt garde ses réponses et reprend où il en était "
+              "(`pending_passes`, 2026-12-26) — "
               "rangés (`--record`, items compris), ils sont la mesure interne que lit le tirage",
               'wama/model_manager/services/bench.py', 'docs/construction/suivi/ROADMAP.md §16.2',
               # Ses tests sont SON corps, pas des consommateurs (2026-10-12 : deux fichiers de
@@ -1009,6 +1011,7 @@ MECHANISMS = (
               # balayage ne résolvait pas avant.
               annexes=('wama/model_manager/management/commands/bench.py',
                        'wama/model_manager/services/code_bench.py',
+                       'wama/model_manager/services/pending_passes.py',
                        'wama/model_manager/management/commands/build_code_bench.py',
                        'wama/model_manager/tests/tests_bench_boxes.py',
                        'wama/model_manager/tests/tests_bench_upscale.py',

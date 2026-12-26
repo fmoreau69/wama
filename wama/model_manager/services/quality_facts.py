@@ -246,24 +246,60 @@ def _availability(m, ctx):
     PASSAGERS (saturation, limite de débit, délai, 5xx) des cards (`run_outcome.failure_counts`) et des
     évaluations (`internal_quality.evaluation_failures`, appels refusés sur appels faits). Un modèle local
     dit les siens « sur cette machine », comme sa vitesse (`_speed`). Les faits restent PAR MODÈLE : une
-    source annonce ses limites modèle par modèle (Albert, `source_quota`)."""
+    source annonce ses limites modèle par modèle (Albert, `source_quota`) ; la vue d'une source en est la
+    somme, faite à la lecture (`source_availability`)."""
     from .model_selector import is_cloud
-    where = 'chez sa source' if is_cloud(m) else 'sur cette machine'
+    return [(text, []) for text in _availability_texts(
+        'chez sa source' if is_cloud(m) else 'sur cette machine',
+        ctx['card_failures'].get(m.model_key), ctx['evaluation_failures'].get(m.model_key))]
+
+
+def _availability_texts(where: str, cards: dict, bench: dict) -> List[str]:
+    """Les phrases de disponibilité de deux comptes — ceux d'un modèle, ou leur somme pour une source."""
     out = []
-    cards = ctx['card_failures'].get(m.model_key)
     if cards and cards['transient']:
-        out.append((f"{where} : {cards['transient']} exécution{'s' if cards['transient'] > 1 else ''} de cards "
-                    f"sur {cards['runs']} tombée{'s' if cards['transient'] > 1 else ''} sur une panne passagère "
-                    f"({100.0 * cards['transient'] / cards['runs']:.1f} %)", []))
-    bench = ctx['evaluation_failures'].get(m.model_key)
+        out.append(f"{where} : {cards['transient']} exécution{'s' if cards['transient'] > 1 else ''} de cards "
+                   f"sur {cards['runs']} tombée{'s' if cards['transient'] > 1 else ''} sur une panne passagère "
+                   f"({100.0 * cards['transient'] / cards['runs']:.1f} %)")
     if bench and bench['provider'] and bench['calls']:
-        out.append((f"{where} : {bench['provider']} appel{'s' if bench['provider'] > 1 else ''} d'évaluation sur "
-                    f"{bench['calls']} refusé{'s' if bench['provider'] > 1 else ''} ou sans réponse "
-                    f"({100.0 * bench['provider'] / bench['calls']:.1f} %)"
-                    + (f", {bench['provider_lasting']} élément{'s' if bench['provider_lasting'] > 1 else ''} "
-                       f"laissé{'s' if bench['provider_lasting'] > 1 else ''} sans résultat"
-                       if bench['provider_lasting'] else ''), []))
+        out.append(f"{where} : {bench['provider']} appel{'s' if bench['provider'] > 1 else ''} d'évaluation sur "
+                   f"{bench['calls']} refusé{'s' if bench['provider'] > 1 else ''} ou sans réponse "
+                   f"({100.0 * bench['provider'] / bench['calls']:.1f} %)"
+                   + (f", {bench['provider_lasting']} élément{'s' if bench['provider_lasting'] > 1 else ''} "
+                      f"laissé{'s' if bench['provider_lasting'] > 1 else ''} sans résultat"
+                      if bench['provider_lasting'] else ''))
     return out
+
+
+def source_availability() -> Dict[str, dict]:
+    """`{source: {'texts': [phrase, …], 'models': [{'model_key', 'texts'}, …]}}` — la disponibilité de
+    chaque fournisseur, CALCULÉE à la lecture de celle de ses modèles (décision de Fabien, 2026-12-26 :
+    « ok pour les chiffres par modèle et calcul de la vue par fournisseur à l'affichage ») : rien n'est
+    rangé par source, une somme gardée perdrait les limites qu'une source pose modèle par modèle.
+    `models` : ceux qu'une panne a touchés, le plus touché d'abord. Une source sans panne relevée est
+    absente ; un modèle local n'a pas de fournisseur."""
+    from wama.common.services.run_outcome import failure_counts
+    from wama.model_manager.models import EXECUTION_CLOUD, AIModel
+
+    from .internal_quality import evaluation_failures
+    cards, benches = failure_counts(), evaluation_failures()
+    source_of = dict(AIModel.objects.filter(
+        execution=EXECUTION_CLOUD, model_key__in=set(cards) | set(benches)).values_list('model_key', 'source'))
+    # Les cards se comptent PAR SOURCE, pas en somme des modèles : une exécution peut en employer deux.
+    by_source = failure_counts(group_of=source_of)
+    sums: Dict[str, dict] = {}
+    touched: Dict[str, list] = {}
+    for key, source in source_of.items():
+        total = sums.setdefault(source, {})
+        for name, n in (benches.get(key) or {}).items():
+            total[name] = total.get(name, 0) + n
+        texts = _availability_texts(key, cards.get(key), benches.get(key))
+        if texts:
+            lost = ((cards.get(key) or {}).get('transient') or 0) + ((benches.get(key) or {}).get('provider') or 0)
+            touched.setdefault(source, []).append((-lost, key, texts))
+    return {source: {'texts': _availability_texts('tous modèles confondus', by_source.get(source), sums[source]),
+                     'models': [{'model_key': key, 'texts': texts} for _lost, key, texts in sorted(rows)]}
+            for source, rows in touched.items()}
 
 
 def _removal(m, ctx):

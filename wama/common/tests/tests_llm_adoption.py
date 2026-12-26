@@ -152,7 +152,8 @@ class RemoteCallForTheUserTest(SimpleTestCase):
         with patch.object(llm_utils, 'chat_with_source',
                           side_effect=CloudAccessRefused('profil « 100 % local »')):
             text, error = llm_utils.chat_for_user([], model='m', provider='albert', user=object())
-        self.assertEqual((None, 'profil « 100 % local »'), (text, error))
+        self.assertIsNone(text)
+        self.assertIn('profil « 100 % local »', error)
 
     def test_the_draw_is_local_unless_the_profile_opens_the_cloud(self):
         class _User:

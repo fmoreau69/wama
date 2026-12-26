@@ -458,6 +458,64 @@ def _scorer_or_none():
         return None
 
 
+def _own_interrupted_passes(case, root):
+    """The interrupted passes of a test live in ITS folder (`pending_passes.folder`), returned."""
+    folder = Path(root) / 'passes'
+    patched = mock.patch('wama.model_manager.services.pending_passes.folder', return_value=folder)
+    patched.start()
+    case.addCleanup(patched.stop)
+    return folder
+
+
+class InterruptedPassJournalTest(SimpleTestCase):
+    """2026-12-26, fresh-eyes review : the journal of an interrupted pass (`pending_passes`) is only ever
+    ADDED to — two passes of one model at once keep each other's answers, a cut line costs that line,
+    and a file that cannot be read for a moment is not overwritten."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix='wama_test_passes_')
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.passes = _own_interrupted_passes(self, self.root)
+
+    def _pass(self):
+        from wama.model_manager.services.pending_passes import PendingPass
+        return PendingPass('p_v1', 'albert:m', 'set')
+
+    def test_two_passes_at_once_a_cut_line_and_an_unreadable_file_lose_nothing(self):
+        from wama.model_manager.services import pending_passes
+        read = pending_passes._read
+
+        def _read_again(path):
+            return read(path)[1]
+        one, two = self._pass(), self._pass()
+        one.keep('en-fr/1', 'a', {'ok': True}, 1.0)
+        two.keep('fr-en/1', 'b', {'ok': True}, 1.0)
+        one.drop(['en-fr/1'])
+        self.assertEqual({'fr-en/1'}, set(self._pass().items), 'the other pass still waits')
+        with open(one.path, 'a', encoding='utf-8') as f:
+            f.write('{"item": "fr-en/2", "ask')
+        odd = 'une ligne\u2028une autre \ud83d'      # a line separator, half a character
+        two.keep('fr-en/3', 'c', {'text': odd}, 1.0)
+        self.assertEqual({'fr-en/1', 'fr-en/3'}, set(self._pass().items))
+        self.assertEqual(odd, self._pass().items['fr-en/3']['answer']['text'])
+        two.count([], failures={'fr-en': {'provider': 1}})
+        with mock.patch.object(pending_passes, '_read', side_effect=OSError('busy')):
+            blind = self._pass()
+            blind.keep('fr-en/4', 'd', {'ok': True}, 1.0)
+            blind.count(['fr-en/4'], failures={})
+            self.assertEqual({'fr-en': {'provider': 1}}, _read_again(one.path))
+            blind.drop(['fr-en/4'])
+        self.assertEqual({'fr-en/1', 'fr-en/3'}, set(self._pass().items))
+        self._pass().drop(['fr-en/1', 'fr-en/3'])
+        self.assertEqual([], list(self.passes.iterdir()))
+
+    def test_a_model_without_a_first_note_still_tells_its_outages(self):
+        self._pass().count([], failures={'en-fr': {'provider': 3}})
+        from wama.model_manager.services.pending_passes import waiting_failures
+        self.assertEqual([('albert:m', {'en-fr': {'provider': 3}})], waiting_failures())
+        self.assertEqual([], waiting_failures(['albert:other']))
+
+
 class OcrTestsBenchTest(TestCase):
     """2026-12-05 : the READING of documents against the published tests of a page bench
     (fr-bench-pdf2md, olmOCR-bench layout) — the layout read as published, every page through the OCR
@@ -468,6 +526,7 @@ class OcrTestsBenchTest(TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix='wama_test_ocr_')
         self.addCleanup(shutil.rmtree, self.root, True)
+        self.passes = _own_interrupted_passes(self, self.root)
 
     def _page(self, group, name, tests):
         folder = os.path.join(self.root, group, name)
@@ -691,6 +750,42 @@ class OcrTestsBenchTest(TestCase):
                          'a page WAMA did not send is neither measured nor charged to anyone')
         self.assertFalse(ResultEvaluation.objects.filter(model_key='albert:never_ranged').exists(),
                          'a model never ranged gets no note out of a pass left without a result')
+        # 2026-12-26 (Fabien : « garder un lot d'évaluation tant qu'il n'a pas été au bout ») : the page
+        # already read is not read again ; one that raised is (a full graphics card is no reading) ; the
+        # pass that ends ranges the note, with the failures of the days before, and leaves nothing behind.
+        def read(key, pk, closed=''):
+            calls.clear()
+            calls['good.pdf'] = 1                     # the source answers again
+
+            def contract(engine, **values):
+                if os.path.basename(values['work_file']) == closed:
+                    raise held
+                return engine.run(**values)
+            with mock.patch('wama.common.backends.manager.backend_instance_for_key', return_value=Backend()), \
+                    mock.patch('wama.common.backends.manager.run_contract', side_effect=contract), \
+                    mock.patch('wama.common.services.resource_governor.gpu_safe_mode', return_value=False), \
+                    mock.patch('wama.model_manager.services.eta_estimator.record_run'):
+                return bench._bench_ocr(mock.Mock(model_key=key, pk=pk, execution='cloud'), reference,
+                                        record=True)
+        self.assertEqual(2, len(list(self.passes.iterdir())), 'one interrupted pass per model')
+        measure = read('albert:never_ranged', 9)
+        self.assertEqual(({'good.pdf': 2, 'bad.pdf': 1}, 0, []),
+                         (calls, measure['resumed'], measure['unavailable']))
+        ended = ResultEvaluation.objects.get(model_key='albert:never_ranged')
+        self.assertEqual(row.value, ended.value, 'the note of a pass made in one go')
+        self.assertEqual((2, 2), tuple(ended.detail[bench.FAILED_ATTEMPTS_KEY]['forms'][k]
+                                       for k in ('measured', 'model')), 'the two readings that were made')
+        self.assertEqual(1, len(list(self.passes.iterdir())), 'the other model still waits')
+        first = read('albert:over_days', 10, closed='bad.pdf')
+        self.assertEqual((1, 1), (first['waiting'], first['unfinished']))
+        last = read('albert:over_days', 10)
+        self.assertEqual(({'good.pdf': 1, 'bad.pdf': 1}, 1), (calls, last['resumed']))
+        self.assertEqual(row.value, ResultEvaluation.objects.get(model_key='albert:over_days').value)
+        # The page itself changed at the same path : the reading of the old one is not the new one's.
+        read('albert:over_days', 10, closed='bad.pdf')
+        Path(self.root, 'handwritten_text', 'good', 'good.pdf').write_bytes(b'corrected')
+        read('albert:over_days', 10)
+        self.assertEqual({'good.pdf': 2, 'bad.pdf': 1}, calls)
 
     def test_the_ocr_bench_measures_the_remote_readers_too(self):
         from wama.model_manager.models import EXECUTION_CLOUD
@@ -726,6 +821,7 @@ class TranslationBenchTest(TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix='wama_test_translation_')
         self.addCleanup(shutil.rmtree, self.root, True)
+        self.passes = _own_interrupted_passes(self, self.root)
         os.makedirs(os.path.join(self.root, 'devtest'))
         sentences = {'fra_Latn': ['Le chat dort.', 'Il pleut à Paris.', 'Une phrase seule.'],
                      'eng_Latn': ['The cat is sleeping.', 'It is raining in Paris.']}
@@ -927,7 +1023,8 @@ class TranslationBenchTest(TestCase):
         speed.assert_not_called()
         self.assertEqual((after.value, after.reference_sha256, after.detail['scores']),
                          (alone.value, alone.reference_sha256, alone.detail['scores']))
-        self.assertEqual((6, 2, 6), tuple(alone.detail[bench.FAILED_ATTEMPTS_KEY]['en-fr'][k]
+        # The sentence that had answered was kept from the pass before : neither asked nor counted twice.
+        self.assertEqual((5, 2, 6), tuple(alone.detail[bench.FAILED_ATTEMPTS_KEY]['en-fr'][k]
                                           for k in ('measured', 'provider_lasting', 'provider')))
         # Fresh-eyes review of 2026-12-26. (a) What WAMA refused ITSELF (the day's ceiling of the key,
         # kept for exchanges : the Ministral wave of the night) leaves the pair unranged, but it was no
@@ -947,7 +1044,7 @@ class TranslationBenchTest(TestCase):
         _speed, kept_back = record(refusing(held), pairs=['en-fr'])
         self.assertEqual(alone.detail['scores'], kept_back.detail['scores'])
         self.assertEqual(1, calls['The cat is sleeping.'], 'the day ceiling does not open within the minute')
-        self.assertEqual((7, 2, 6, 0), tuple(kept_back.detail[bench.FAILED_ATTEMPTS_KEY]['en-fr'][k]
+        self.assertEqual((5, 2, 6, 0), tuple(kept_back.detail[bench.FAILED_ATTEMPTS_KEY]['en-fr'][k]
                                              for k in ('measured', 'provider_lasting', 'provider', 'model')))
         # (b) A key the source refuses is not the model's either : the pair is not ranged at chrF 0, the
         # refusal goes to the source, and it is not asked again (it does not pass by itself).
@@ -955,8 +1052,122 @@ class TranslationBenchTest(TestCase):
                                  pairs=['en-fr'])
         self.assertEqual(alone.detail['scores'], keyless.detail['scores'])
         self.assertEqual(1, calls['The cat is sleeping.'])
-        self.assertEqual((9, 3, 7, 0), tuple(keyless.detail[bench.FAILED_ATTEMPTS_KEY]['en-fr'][k]
+        self.assertEqual((6, 3, 7, 0), tuple(keyless.detail[bench.FAILED_ATTEMPTS_KEY]['en-fr'][k]
                                              for k in ('measured', 'provider_lasting', 'provider', 'model')))
+
+    def test_an_interrupted_pair_ends_over_the_days_without_asking_twice(self):
+        """2026-12-26 (Fabien : « il faut garder un lot d'évaluation tant qu'il n'a pas été au bout quand
+        la raison est clairement un problème de disponibilité du fournisseur (quota). La suppression ne
+        serait faite qu'au succès ») : what answered — a model's refusal included — waits for the next
+        pass, which asks only the rest ; a sentence that CHANGED is asked again ; the note of the pair is
+        the one of a pass made in one go, with the failures of the days before ; then nothing is left."""
+        try:
+            import sacrebleu  # noqa: F401
+        except ImportError:
+            self.skipTest('sacrebleu is not installed')
+        from wama.common.models import ResultEvaluation
+        from wama.common.services.source_quota import LEFT_TO_EXCHANGES
+        from wama.common.utils.llm_utils import PROVIDER_RATE_LIMITED_TEXT
+        from wama.model_manager.services import bench
+        asked, closed = [], set()
+
+        class Service:
+            def __init__(self, **_):
+                pass
+
+            def translate(self, text, source_lang, target_lang, **_):
+                if text in closed:
+                    return {'ok': False, 'error': f'Albert (m) {PROVIDER_RATE_LIMITED_TEXT} — {LEFT_TO_EXCHANGES}'}
+                asked.append(text)
+                if text == 'Le chat dort.':
+                    return {'ok': False, 'error': 'refus du modèle : « je ne peux pas »'}
+                return {'ok': True, 'text': text}
+
+        def run(key, record=True, service=Service, pair='fr-en'):
+            asked.clear()
+            with mock.patch('wama.common.utils.translator.TranslatorService', service), \
+                    mock.patch.object(bench.time, 'sleep'), \
+                    mock.patch('wama.model_manager.services.eta_estimator.record_run'):
+                return bench._bench_translation(mock.Mock(model_key=key, pk=len(key), execution='cloud'),
+                                                self.reference, user=mock.Mock(), record=record, pairs=[pair])
+
+        def note(key):
+            return ResultEvaluation.objects.filter(model_key=key).first()
+        run('albert:whole')                                   # the pass made in one go
+        closed.add('Il pleut à Paris.')
+        first = run('albert:m')
+        self.assertEqual((['Le chat dort.'], 1, 1, 0),
+                         (asked, first['held'], first['waiting'], first['resumed']))
+        self.assertIsNone(note('albert:m'), 'nothing is ranged before the end')
+        # What the replay task of WAMA reads : unfinished, its entry is forgotten and taken up again.
+        self.assertEqual(1, first['unfinished'])
+        run('albert:m')
+        self.assertEqual([], asked, 'the day after, still closed : what answered is not asked again')
+        self.assertEqual(1, len(list(self.passes.iterdir())))
+        closed.clear()
+        run('albert:m', record=False)
+        self.assertEqual(2, len(asked), 'a pass that ranges nothing resumes nothing')
+        last = run('albert:m')
+        self.assertEqual((['Il pleut à Paris.'], 1, {}), (asked, last['resumed'], last['unranged']))
+        self.assertEqual((note('albert:whole').value, note('albert:whole').detail['scores']),
+                         (note('albert:m').value, note('albert:m').detail['scores']))
+        self.assertEqual(note('albert:whole').detail[bench.FAILED_ATTEMPTS_KEY],
+                         note('albert:m').detail[bench.FAILED_ATTEMPTS_KEY],
+                         'the refusal of the first day is in the note, counted once')
+        self.assertEqual([], list(self.passes.iterdir()), 'erased at the success, not before')
+        self.assertEqual((0, ['fr-en']), (last['unfinished'], list(note('albert:m').detail['answered_from'])))
+        self.assertNotIn('answered_from', note('albert:whole').detail)
+        # A process killed in the middle (here an interruption, before any count) loses no answer, and
+        # the refusal it had no time to count is counted by the pass that ends.
+        class Killed(Service):
+            def translate(self, text, source_lang, target_lang, **options):
+                if text == 'Il pleut à Paris.':
+                    raise KeyboardInterrupt
+                return super().translate(text, source_lang, target_lang, **options)
+        with self.assertRaises(KeyboardInterrupt):
+            run('albert:killed', service=Killed)
+        run('albert:killed')
+        self.assertEqual(['Il pleut à Paris.'], asked)
+        self.assertEqual(note('albert:whole').detail[bench.FAILED_ATTEMPTS_KEY],
+                         note('albert:killed').detail[bench.FAILED_ATTEMPTS_KEY])
+        # The instruction changed between the two days, or the answer is too old : asked again.
+        closed.add('Il pleut à Paris.')
+        for name, changed in (('prompt', mock.patch('wama.common.utils.translator.PROMPT_VERSION', 99)),
+                              ('aged', mock.patch('wama.model_manager.services.pending_passes.RESUME_DAYS', -1))):
+            run(f'albert:{name}')
+            with changed:
+                run(f'albert:{name}')
+            self.assertEqual(['Le chat dort.'], asked, name)
+        closed.clear()
+        for waiting in self.passes.iterdir():
+            waiting.unlink()
+        # An error of the MACHINE is no answer : it is asked again, the graphics card freed.
+        class OutOfMemory(Killed):
+            def translate(self, text, source_lang, target_lang, **options):
+                if text == 'Le chat dort.':
+                    raise RuntimeError('CUDA out of memory')
+                return super().translate(text, source_lang, target_lang, **options)
+        with self.assertRaises(KeyboardInterrupt):
+            run('albert:memory', service=OutOfMemory)
+        run('albert:memory')
+        self.assertEqual({'Le chat dort.', 'Il pleut à Paris.'}, set(asked))
+        # Another pass of the same model ranges ITS pair while this one is still measuring : both stay.
+        class Meanwhile(Service):
+            def translate(self, text, source_lang, target_lang, **options):
+                if text == 'Il pleut à Paris.':
+                    run('albert:at-once', pair='en-fr')
+                return super().translate(text, source_lang, target_lang, **options)
+        run('albert:at-once', service=Meanwhile)
+        self.assertEqual(['en-fr', 'fr-en'], sorted(note('albert:at-once').detail['scores']))
+        # The sentence changed between the two days : its answer is no longer the answer to it.
+        closed.add('Il pleut à Paris.')
+        run('albert:changed')
+        french = Path(self.root) / 'devtest' / 'fra_Latn.jsonl'
+        french.write_text(french.read_text(encoding='utf-8').replace('Le chat dort.', 'Le chien dort.'),
+                          encoding='utf-8')
+        closed.clear()
+        run('albert:changed')
+        self.assertEqual({'Le chien dort.', 'Il pleut à Paris.'}, set(asked))
 
     def test_the_note_keeps_the_failures_of_each_pair_recovered_or_not(self):
         """2026-12-25 (Fabien : « garder l'information de l'échec […] conserver la connaissance des

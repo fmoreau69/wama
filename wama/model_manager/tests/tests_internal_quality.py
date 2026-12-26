@@ -231,6 +231,48 @@ class EachScaleLeadsToItsReportTest(TestCase):
         for kind in NOT_MODEL_FAILURES:
             self.assertIn(f"_failure(ctx, '{kind}'", source)
 
+    def test_a_source_shows_the_availability_of_its_models(self):
+        """2026-12-26 (Fabien : « ok pour les chiffres par modèle et calcul de la vue par fournisseur à
+        l'affichage ») : the sum over the models of a source, made when the page is read, with the most
+        hit first ; a source without an outage and a local model say nothing."""
+        from django.urls import reverse
+        from wama.model_manager.models import EXECUTION_CLOUD, AIModel
+        from wama.model_manager.services.internal_quality import FAILED_ATTEMPTS_KEY, PER_ITEM_KEY
+        from wama.model_manager.services.quality_facts import source_availability
+
+        def model(source, name, execution, provider, pk):
+            key = f'{source}:{name}'
+            AIModel.objects.create(model_key=key, name=name, model_type='llm', source=source,
+                                   execution=execution, is_available=True)
+            line = _measure(pk, key, 1, 10, reference='flores')
+            line.detail.update({PER_ITEM_KEY: {f'en-fr/{k}': [0, 10] for k in range(10)},
+                                FAILED_ATTEMPTS_KEY: {'en-fr': {
+                                    'items': provider, 'attempts': provider, 'recovered': 0, 'measured': 10,
+                                    'model': 0, 'provider': provider, 'provider_lasting': 0}}})
+            line.save()
+        model('ilaas', 'little', EXECUTION_CLOUD, 1, 21)
+        model('ilaas', 'most', EXECUTION_CLOUD, 4, 22)
+        model('albert', 'fine', EXECUTION_CLOUD, 0, 23)
+        model('ollama', 'here', 'local', 5, 24)
+        # One run of a card that used TWO models of the source : one run for the source, one for each.
+        from wama.common.models import RunOutcome
+        RunOutcome.objects.create(app='transcriber', object_type='Transcript', object_id=1, signal='echec',
+                                  model_keys=['ilaas:little', 'ilaas:most'], detail={'classe': 'transient'})
+        seen = source_availability()
+        self.assertEqual(['ilaas'], list(seen))
+        self.assertEqual(['ilaas:most', 'ilaas:little'], [m['model_key'] for m in seen['ilaas']['models']])
+        own = [text for m in seen['ilaas']['models'] for text in m['texts']]
+        self.assertIn("4 appels d'évaluation sur ", own[1])
+        self.assertEqual(2, len(seen['ilaas']['texts']))
+        self.assertIn('1 exécution de cards sur 1 ', seen['ilaas']['texts'][0])
+        self.assertIn("5 appels d'évaluation sur ", seen['ilaas']['texts'][1])
+        self.client.force_login(self.user)
+        page = self.client.get(reverse('common:sources_catalog'))
+        self.assertEqual(200, page.status_code)
+        told = {line['key']: line['availability'] for line in page.context['lignes'] if line['availability']}
+        self.assertEqual(seen, told)
+        self.assertContains(page, 'data-source-availability', count=2)
+
 
 def _upscaler(key, vram_gb):
     from wama.model_manager.models import AIModel

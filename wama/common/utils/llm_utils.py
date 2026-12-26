@@ -305,7 +305,7 @@ def chat_for_user(messages: list, *, model=None, provider=None, user=None,
         try:                              # le modèle par défaut de la source, pour SON compte
             return chat_with_source(provider, None, messages, user=user, **call)
         except CloudAccessRefused as refused:
-            return None, str(refused)
+            return None, f'{refused} ({CALL_NOT_SENT_TEXT})'
     call['num_ctx'] = num_ctx
     return llm_chat(messages, model=model, provider=provider,
                     **{k: v for k, v in call.items() if v is not None})
@@ -698,7 +698,12 @@ PROVIDER_UNAVAILABLE_TEXT = "est indisponible pour le moment"
 #: refusée, le modèle inconnu chez lui — un banc ne range pas ce qui n'a pas été traduit pour cette
 #: raison (`network_retry.source_refused`, relecture à neuf du 2026-12-26).
 PROVIDER_KEY_REFUSED_TEXT = "refuse la clé"
+PROVIDER_KEY_MISSING_TEXT = "clé absente pour"
 PROVIDER_UNKNOWN_MODEL_TEXT = "ne connaît pas ce modèle"
+#: Ce que dit un refus de WAMA LUI-MÊME (profil « 100 % local », modèle que la clé n'ouvre pas, données
+#: personnelles non vérifiées, image protégée) quand il devient un texte : l'exception et son nom sont
+#: perdus, et ce n'est l'échec ni du modèle ni de sa source (`network_retry.held_back`, 2026-12-26).
+CALL_NOT_SENT_TEXT = "aucun appel n'est parti"
 
 
 def provider_error_text(label: str, model: str, exc) -> str:
@@ -969,7 +974,7 @@ def llm_chat(
         litellm_model = f"openai/{model}"
         api_base = api_base or external_sources.base_url(provider)
         if not api_key:
-            return None, (f"clé absente pour « {provider} » : la poser sur la page « Sources "
+            return None, (f"{PROVIDER_KEY_MISSING_TEXT} « {provider} » : la poser sur la page « Sources "
                           f"externes » ou définir {declared.api_key_env} dans .env")
         # Règle DÉCLARÉE par la source (2026-10-10 — OpenRouter : aucun hébergeur qui garde ou
         # entraîne sur les données), sauf si l'utilisateur a accepté cette réutilisation au
@@ -1319,7 +1324,7 @@ def chat_with_catalog_model(catalog_key: str, messages: list, *, user=None,
     try:
         return chat_with_source(source, model_id, messages, user=user, **llm_kwargs)
     except CloudAccessRefused as refused:
-        return None, str(refused)
+        return None, f'{refused} ({CALL_NOT_SENT_TEXT})'
 
 
 def chat_with_source(source: str, model_id: Optional[str], messages: list, *, user=None,
