@@ -1958,7 +1958,7 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   Le lecteur des caméras le monte au bouton « Affichage », à la place de sa barre et de son curseur ; son
   curseur part du seuil de confiance du profil tant que le navigateur n'en a pas gardé un. Gardes :
   `tests_cap_from_js.PreviewOverlayTest` (V8), `tests_volet` (compte, route, outil), geste navigateur
-  `cam_analyzer.display_panel` (🔄 écrit, pas joué). ⏳ les marquages au sol en famille ; le panneau dans
+  `cam_analyzer.display_panel` (joué vert le 2026-12-26 ; colonnes de famille non exercées : aucune session ouverte pour le compte de test). ⏳ les marquages au sol en famille ; le panneau dans
   l'aperçu des cards et l'anonymizer.
 
 **À venir, dans cet ordre (le plus sûr d'abord)** : ~~② les sections du volet des PAGES D'APPS~~

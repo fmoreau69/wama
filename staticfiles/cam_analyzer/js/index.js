@@ -6555,44 +6555,6 @@ document.addEventListener('DOMContentLoaded', function () {
                 };
             });
         } catch (e) { /* noop */ }
-        // Le panneau « Affichage » (2026-12-26) : le panneau COMMUN (`WamaOverlayLayers.panel`) avec
-        // les couches que le lecteur DÉCLARE (`cam_analyzer_player`), une colonne par famille
-        // d'objets de la session (`renderClassChart`), et le filtre de confiance à l'affichage (sans
-        // ré-analyse) — gardé par ce navigateur ; tant qu'on n'y a pas touché, il suit le seuil du
-        // profil (`applyProfileConfidence`). Un changement redessine vidéos et vue de dessus.
-        try {
-            const _sv = localStorage.getItem('cam_analyzer_min_conf');
-            if (_sv !== null) { overlayMinConf = parseFloat(_sv) || 0; overlayMinConfChosen = true; }
-        } catch (e) { /* noop */ }
-        const _odHost = document.getElementById('overlayDisplayPanel');
-        const _odBtn = document.getElementById('overlayDisplayBtn');
-        if (_odHost && window.WamaOverlayLayers) {
-            overlayPanel = window.WamaOverlayLayers.panel(_odHost,
-                window.WamaOverlayLayers.forBrick('cam_analyzer_player'), {
-                    storageKey: 'cam_analyzer_overlay_sections_open',
-                    confidence: {
-                        value: overlayMinConf, min: 0, max: 0.95, step: 0.05,
-                        title: "Masque à l'affichage les détections (véhicules, piétons…) dont la confiance est plus faible — sur la vidéo et la vue de dessus, sans ré-analyse. Au départ : le seuil de détection du profil.",
-                        onInput: (v) => {
-                            overlayMinConf = v;
-                            overlayMinConfChosen = true;
-                            try { localStorage.setItem('cam_analyzer_min_conf', String(v)); } catch (e) { /* noop */ }
-                            const _t = playheadT();
-                            updateDetectionOverlay(_t);
-                            topDownLastRender = -999; updateMiniMapShuttle(_t);   // top-down cohérent
-                        },
-                    },
-                });
-            window.WamaOverlayLayers.subscribe(() => {
-                const _t = playheadT();
-                updateDetectionOverlay(_t);
-                topDownLastRender = -999; updateMiniMapShuttle(_t);
-            });
-        }
-        if (_odBtn && _odHost) _odBtn.onclick = () => {
-            _odHost.classList.toggle('d-none');
-            _odBtn.classList.toggle('active', !_odHost.classList.contains('d-none'));
-        };
         // Offset GPS↔vidéo : ajustement en direct (re-aligne la navette/objets) + save.
         const _goInput = document.getElementById('gpsOffsetInput');
         const _goSlider = document.getElementById('gpsOffsetSlider');
@@ -6807,10 +6769,54 @@ document.addEventListener('DOMContentLoaded', function () {
         return div.innerHTML;
     }
 
+    // Le panneau « Affichage » (2026-12-26) : le panneau COMMUN (`WamaOverlayLayers.panel`) avec les
+    // couches que le lecteur DÉCLARE (`cam_analyzer_player`), une colonne par famille d'objets de la
+    // session (`renderClassChart`), et le filtre de confiance à l'affichage (sans ré-analyse) — gardé
+    // par ce navigateur ; tant qu'on n'y a pas touché, il suit le seuil du profil
+    // (`applyProfileConfidence`). Monté UNE fois, à l'ouverture de la page : il ne dépend pas de la
+    // carte (il vivait dans `addMapControls`, d'où un bouton sans effet avant la première session,
+    // vu par le geste nocturne). Un changement redessine vidéos et vue de dessus d'une session ouverte.
+    function mountDisplayPanel() {
+        try {
+            const saved = localStorage.getItem('cam_analyzer_min_conf');
+            if (saved !== null) { overlayMinConf = parseFloat(saved) || 0; overlayMinConfChosen = true; }
+        } catch (e) { /* noop */ }
+        const host = document.getElementById('overlayDisplayPanel');
+        const button = document.getElementById('overlayDisplayBtn');
+        const redraw = () => {
+            if (!currentSessionId) return;
+            const t = playheadT();
+            updateDetectionOverlay(t);
+            topDownLastRender = -999; updateMiniMapShuttle(t);   // top-down cohérent
+        };
+        if (host && window.WamaOverlayLayers) {
+            overlayPanel = window.WamaOverlayLayers.panel(host,
+                window.WamaOverlayLayers.forBrick('cam_analyzer_player'), {
+                    storageKey: 'cam_analyzer_overlay_sections_open',
+                    confidence: {
+                        value: overlayMinConf, min: 0, max: 0.95, step: 0.05,
+                        title: "Masque à l'affichage les détections (véhicules, piétons…) dont la confiance est plus faible — sur la vidéo et la vue de dessus, sans ré-analyse. Au départ : le seuil de détection du profil.",
+                        onInput: (v) => {
+                            overlayMinConf = v;
+                            overlayMinConfChosen = true;
+                            try { localStorage.setItem('cam_analyzer_min_conf', String(v)); } catch (e) { /* noop */ }
+                            redraw();
+                        },
+                    },
+                });
+            window.WamaOverlayLayers.subscribe(redraw);
+        }
+        if (button && host) button.onclick = () => {
+            host.classList.toggle('d-none');
+            button.classList.toggle('active', !host.classList.contains('d-none'));
+        };
+    }
+
     // =========================================================================
     // Init
     // =========================================================================
 
+    mountDisplayPanel();
     initDropZones();
     setupTimeSync();
     initExportButtons();
