@@ -407,10 +407,11 @@ class ElementPourCheminTest(TestCase):
 
     def test_un_nom_encode_dans_l_URL_se_resout_quand_meme(self):
         """L'adapter rend l'URL d'un `FieldFile` (percent-encodée) ; le chemin de l'arbre est
-        brut. Sans `unquote`, un fichier avec une espace ne remonterait jamais."""
+        brut. `sorties_de` décode donc, pour tous ses lecteurs."""
         from wama.common.services.send_to import item_for_output_path, sorties_de
         job = self._job(self.u, sortie='mon fichier é.webp')
-        self.assertIn('%20', sorties_de('converter', job)[0], 'le cas ne teste rien si rien n’est encodé')
+        self.assertIn('%20', job.output_file.url, 'le cas ne teste rien si rien n’est encodé')
+        self.assertEqual([job.output_file.name], sorties_de('converter', job))
         self.assertEqual(('converter', job), item_for_output_path(self.u, job.output_file.name))
 
     def test_les_sorties_en_JSON_de_l_imager_se_resolvent_aussi(self):
@@ -1048,41 +1049,60 @@ class AFileAloneIsJoinedToTheCardTest(TestCase):
         self.addCleanup(path.unlink, missing_ok=True)
         return rel
 
-    def test_every_app_of_the_catalogue_is_imported_into_joined_or_takes_nothing(self):
-        """The two ways exclude each other, and no app with a file port is left without one."""
+    def test_every_app_of_the_catalogue_is_imported_into_or_joined_never_both(self):
+        """An announced extension has exactly ONE way when the card has a port for it, none without a port,
+        and an extension nobody announces has none. The ports are given here : an app derives some of its
+        own from the installed models, which the test base does not hold."""
+        from unittest import mock
+
         from wama.accounts.permissions import accessible
-        from wama.common.app_registry import (APP_CATALOG, accepts_file, category_of_path,
-                                              file_ports_for, takes_no_input)
+        from wama.common.app_registry import APP_CATALOG, takes_no_input
         from wama.common.services.send_to import attaching_apps
         from wama.filemanager.views import importer_for
-        joined = 0
-        for app, spec in APP_CATALOG.items():
-            if not accessible(self.u, 'app', app):
-                continue
-            for ext in dict.fromkeys(spec.get('input_extensions') or ()):
-                name = 'x.' + ext.lstrip('.')
-                offered = app in {a for a, _p in attaching_apps(self.u, [name])}
-                expected = (importer_for(app) is None and accepts_file(app, name)
-                            and bool(file_ports_for(app, category_of_path(name))))
-                with self.subTest(app=app, ext=ext):
-                    self.assertEqual(expected, offered)
-                joined += offered
-            if takes_no_input(spec):
-                with self.subTest(app=app):
+
+        def joined(name, ports):
+            with mock.patch('wama.common.app_registry.file_ports_for', return_value=ports):
+                return {app for app, _paths in attaching_apps(self.u, [name])}
+        apps = {app: spec for app, spec in APP_CATALOG.items() if accessible(self.u, 'app', app)}
+        names = {'x.' + ext.lstrip('.') for spec in apps.values() for ext in spec.get('input_extensions') or ()}
+        offers = {name: joined(name, [{'id': 'work'}]) for name in names}
+        self.assertTrue(any(offers.values()), 'an app takes a file it cannot create from')
+        for app, spec in apps.items():
+            announced = {'x.' + ext.lstrip('.') for ext in spec.get('input_extensions') or ()}
+            with self.subTest(app=app):
+                if announced:
+                    self.assertEqual(set() if importer_for(app) else announced,
+                                     {name for name, offered in offers.items() if app in offered})
+                if takes_no_input(spec):
                     self.assertIsNone(importer_for(app), 'nothing is sent to an app without input')
-        self.assertGreater(joined, 0, 'an app takes a file it cannot create from')
+                    self.assertFalse([name for name, offered in offers.items() if app in offered])
+        self.assertEqual(set(), set().union(*(joined(name, []) for name in names)), 'no port, no offer')
 
     def test_the_destination_carries_the_page_and_the_type_of_each_file(self):
         from wama.common.services.send_to import attaching_apps
-        rel = self._own('voice.wav')
+        rel = self._own('Zoé Martin.wav')
         self.assertTrue(attaching_apps(self.u, [rel]))
         for app, _paths in attaching_apps(self.u, [rel]):
             found = next(d for d in destinations(self.u, [rel]) if d['app'] == app)
             with self.subTest(app=app):
-                self.assertEqual([{'path': rel, 'name': 'voice.wav', 'type': found['attach']['files'][0]['type']}],
+                self.assertEqual([{'path': rel, 'name': 'Zoé Martin.wav', 'type': found['attach']['files'][0]['type']}],
                                  found['attach']['files'])
                 self.assertTrue(found['attach']['files'][0]['type'].startswith('audio/'))
                 self.assertTrue(found['attach']['url'].startswith('/'))
+
+    def test_the_menu_of_a_card_offers_them_whatever_the_name_of_its_result(self):
+        """From the CARD (`api_send_to`), not from a path given by hand : a result named after a person
+        (accent, space) was percent-encoded, hence offered to nobody (fresh review, 2026-12-26)."""
+        from wama.common.services.send_to import attaching_apps
+        from wama.converter.models import ConversionJob
+        rel = self._own('Zoé Martin.wav')
+        job = ConversionJob.objects.create(user=self.u, input_file=rel, output_file=rel, output_format='wav',
+                                           status='DONE')
+        self.client.force_login(self.u)
+        answer = self.client.get(f'/common/api/envoyer-vers/converter/{job.pk}/').json()
+        self.assertEqual([rel], answer['chemins'])
+        self.assertEqual({app for app, _p in attaching_apps(self.u, [rel])},
+                         {d['app'] for d in answer['destinations'] if d.get('attach')})
 
     def test_what_the_account_may_not_designate_is_not_offered_for_joining(self):
         from wama.common.services.send_to import attaching_apps
@@ -1147,6 +1167,12 @@ class JoiningUnderV8Test(SimpleTestCase):
         self.assertEqual([['shape', 'users/1/a.glb']], self._read('__joined'))
         self.v8.eval('__loaded.forEach(function (f) { f(); });')
         self.assertEqual(1, len(self._read('__joined')), 'read once : a reload does not join it again')
+
+    def test_a_page_that_never_opened_leaves_nothing_to_a_later_visit(self):
+        self._send('/there/')
+        self.v8.eval("location.pathname = '/there/'; var __now = Date.now(); Date.now = function () { return __now + 3600000; };"
+                     "__loaded.forEach(function (f) { f(); });")
+        self.assertEqual([], self._read('__joined'))
 
     def test_on_the_page_itself_it_is_joined_at_once(self):
         self._send('/here/')

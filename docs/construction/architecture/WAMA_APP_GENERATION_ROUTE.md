@@ -2759,7 +2759,8 @@ DE CE SELECT (`resolve_model_choice(spec=…)`, comme l'enhancer et le composer)
 et range le texte — aucune glu de lancement. `_work_method` écarte une sonde de classe
 (`is_available`) et refuse un contrat ambigu au lieu de trancher par l'ordre alphabétique.
 Joué sur le manifeste RÉEL du reader contre une card (`tests_tasks_gen_model_route`, deux
-contre-épreuves). ⏳ Un résultat FICHIER (le contrat écrit une sortie) reste un trou de glu nommé.
+contre-épreuves). 🔄 Un résultat FICHIER (le contrat écrit une sortie) se compose aussi depuis le 2026-12-26
+pour une app SANS ENTRÉE (`created_file_lines`, `13dbeb203`) ; avec un port d'entrée, il reste un trou de glu nommé.
 **2026-12-04** : sous « auto », le corps généré passe au modèle SUIVANT quand le tiré échoue, et le dit
 (`auto_model.play_model_choice`, née du reader) ; un modèle choisi échoue en le disant. 🔄 *(relevé du
 2026-12-26 : la vision du describer (`a8200109a`) et la traduction passent aussi au modèle suivant, et

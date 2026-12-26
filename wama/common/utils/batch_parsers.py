@@ -942,9 +942,11 @@ def settings_line_label(line, schema) -> str:
     réglages (« Genre : Femme · Âge : 40 »), sinon ce que le vide veut dire."""
     from wama.common.utils.card_chips import display_value
     from wama.common.utils.param_schema import _pget
+    from wama.common.utils.batch_views import LABEL_FIELDS
     values = line_settings(line, schema)
-    if values.get('name'):
-        return str(values['name'])
+    own = next((values[n] for n in LABEL_FIELDS if values.get(n)), '')
+    if own:
+        return str(own)
     by_name = {_pget(p, 'name'): p for p in schema or ()}
     said = [f"{_pget(by_name[n], 'label') or n} : "
             f"{display_value(by_name[n] if isinstance(by_name[n], dict) else by_name[n].to_dict(), v)}"
@@ -1066,7 +1068,9 @@ def settings_template_response(app_id, schema):
         if _pget(p, 'show_if') or _pget(p, 'type') == SEED:
             return ''
         low, high = _pget(p, 'min'), _pget(p, 'max')
-        middle = low if low is None or high is None else low + (high - low) // 2
+        middle = low if low is None or high is None else (low + high) / 2
+        if middle is not None and all(isinstance(b, int) for b in (low, high)):
+            middle = int(middle)
         candidates = [_pget(p, 'default'), *(value for value, _label in pairs(p)), middle]
         return next((v for v in candidates if v not in (None, '')), '')
 

@@ -71,13 +71,20 @@ class CharacterRecipeTest(SimpleTestCase):
             self.assertIn(mpfb_backend.recipe(1, gender=gender)['settings']['outfit'],
                           mpfb_backend.OUTFITS[gender])
 
-    def test_the_draft_offers_exactly_what_the_engine_makes(self):
-        """Les choix du brouillon d'app qui emploie ce moteur sont ceux que le moteur accepte : un choix de
+    def test_a_draft_offers_exactly_what_the_engine_makes(self):
+        """Les choix d'un brouillon d'app qui emploie cette tâche sont ceux que le moteur accepte : un choix de
         plus échouerait au lancement, un de moins cacherait un élément installé."""
         import json
         from django.conf import settings
-        draft = json.loads((Path(settings.BASE_DIR) / 'manifests/app_drafts/modeler.json')
-                           .read_text(encoding='utf-8'))
+        folder = Path(settings.BASE_DIR) / 'manifests/app_drafts'
+        drafts = {path.stem: path.read_text(encoding='utf-8') for path in sorted(folder.glob('*.json'))}
+        drafts = {key: json.loads(text) for key, text in drafts.items() if '"character-creation"' in text}
+        self.assertTrue(drafts, "aucun brouillon n'emploie cette tâche")
+        for key, draft in drafts.items():
+            with self.subTest(app=key):
+                self._offers_what_the_engine_makes(draft)
+
+    def _offers_what_the_engine_makes(self, draft):
         schema = {p['name']: p for p in draft['body']['params']['schemas']['PARAMS_JSON']}
         for name, made in (('gender', mpfb_backend.GENDERS), ('origin', mpfb_backend.ORIGINS),
                            ('hair', set().union(*mpfb_backend.HAIR.values())),

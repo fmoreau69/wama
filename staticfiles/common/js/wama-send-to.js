@@ -162,8 +162,28 @@
         return { designated: paths };
     }
 
-    /** UNE livraison pour toute entrée de menu : importer chez l'app, ou lui désigner. */
+    // ── Les apps qu'un fichier seul ne suffit pas à lancer (2026-12-26) ─────────────────────
+    // Leur card d'entrée PREND le fichier, il lui manque une consigne ou un son : le serveur l'offre
+    // avec `attach: {url, files}`. La page de l'app s'ouvre, le fichier joint au port qui le prend
+    // (`WamaImport.arrive`, la voie d'un fichier glissé depuis l'arbre) ; l'utilisateur complète.
+    function join(dest) {
+        if (new URL(dest.attach.url, location.href).pathname === location.pathname
+                && global.WamaImport && WamaImport.arrive) {
+            WamaImport.arrive(dest.attach.files);
+            return { attached: dest.attach.files };
+        }
+        try { sessionStorage.setItem(ARRIVAL + dest.attach.url, JSON.stringify({ at: Date.now(), files: dest.attach.files })); }
+        catch (e) { dire('Envoi impossible — ' + e.message, 'error'); return null; }
+        location.assign(dest.attach.url);
+        return { attached: dest.attach.files };
+    }
+
+    /** Où la page d'une app trouve les fichiers à joindre (lu par `wama-import.js`). */
+    var ARRIVAL = 'wama.arrival:';
+
+    /** UNE livraison pour toute entrée de menu : importer chez l'app, joindre à sa card, ou lui désigner. */
     function deliver(endpoint, charge, dest) {
+        if (dest.attach) return join(dest);
         if (dest.designate) {
             return designer(dest.app, Array.isArray(charge) ? charge : [charge.folder], dest.libelle);
         }

@@ -600,8 +600,9 @@
   // ── ARRIVÉE d'un « Envoyer vers » (2026-12-26) ─────────────────────────────────────────────
   // Une app qui ne crée rien d'un fichier seul s'ouvre avec ce fichier JOINT : la source le laisse
   // sous l'adresse de la page (`wama-send-to.js`), la voie d'import dont un port le prend le reçoit
-  // comme un fichier glissé depuis l'arbre. Lu UNE fois : un rechargement ne le rejoint pas.
-  var ARRIVAL = 'wama.arrival:';
+  // comme un fichier glissé depuis l'arbre. Lu UNE fois : un rechargement ne le rejoint pas ; laissé par
+  // une navigation interrompue, il ne se joint pas à une visite ultérieure (`FRESH`).
+  var ARRIVAL = 'wama.arrival:', FRESH = 2 * 60 * 1000;
   function arrive(items) {
     var voies = Object.keys(REGISTRY).map(function (id) { return REGISTRY[id]; })
       .filter(function (api, i, all) { return all.indexOf(api) === i; });
@@ -624,7 +625,7 @@
       if (held) sessionStorage.removeItem(ARRIVAL + location.pathname);
       held = held && JSON.parse(held);
     } catch (e) { held = null; }
-    if (held && held.length) arrive(held);
+    if (held && Date.now() - held.at < FRESH) arrive(held.files);
   }
   // Après `load` : la card et ses ports sont câblés (briques et page chargées), quel que soit l'ordre.
   if (global.addEventListener) global.addEventListener('load', function () { setTimeout(takeArrival, 0); });

@@ -144,10 +144,7 @@ def declared_output_urls(note) -> list:
     """Les sorties DÉCLARÉES de l'élément d'une fin RÉUSSIE, en URL `/media/…` décodées
     (`send_to.sorties_de`, l'adapter de détail — l'accesseur de « Envoyer vers », de l'inspecteur
     et du Studio). Pas le statut : il ne liste que les DIX derniers éléments, et le premier d'un
-    lot de vingt n'y est plus. `sorties_de` rend des chemins ENCODÉS (`FieldFile.url`) : décodés
-    ici, comme le font ses autres appelants — sans quoi un nom accentué ne se joindrait pas."""
-    from urllib.parse import unquote
-
+    lot de vingt n'y est plus. `sorties_de` les rend décodées : un nom accentué se joint."""
     from django.conf import settings
 
     from wama.common.services.send_to import sorties_de
@@ -160,7 +157,7 @@ def declared_output_urls(note) -> list:
     if instance is None:
         return []
     media_url = settings.MEDIA_URL or '/media/'
-    return [media_url + unquote(rel) for rel in sorties_de(note.app, instance)]
+    return [media_url + rel for rel in sorties_de(note.app, instance)]
 
 
 def already_told(conversation, note, title: str = None, since=None) -> bool:

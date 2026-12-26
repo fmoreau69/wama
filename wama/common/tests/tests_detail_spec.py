@@ -339,7 +339,10 @@ class ShownSettingsTest(SimpleTestCase):
         with mock.patch('wama.common.services.process_pipeline.employed_settings', return_value={'age': 47}):
             self.assertEqual({'Âge': 'Au hasard → 47 ans'}, self._settings(_element(pk=7, age=None), schema))
         script = (Path(__file__).resolve().parents[1] / 'static/common/js/wama-params.js').read_text(encoding='utf-8')
-        self.assertIn('p.empty_label', script, 'the screen reads the same declaration')
+        # chaque « Du modèle » de l'écran cède à la déclaration : un seul oublié et le réglage ment
+        said = [line for line in script.splitlines() if "'Du modèle'" in line]
+        self.assertTrue(said)
+        self.assertEqual([], [line.strip() for line in said if 'p.empty_label ||' not in line])
 
     def test_a_long_text_is_cut_and_a_long_option_label_is_not(self):
         from wama.common.utils.detail_registry import LONG_TEXT

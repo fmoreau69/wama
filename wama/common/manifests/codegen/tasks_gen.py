@@ -244,6 +244,7 @@ def created_file_lines(route: dict, app_id: str) -> list:
         '    from wama.common.backends.manager import backend_instance_for_key, run_contract',
         '    from wama.common.utils.auto_model import play_model_choice',
         '    from wama.common.utils.batch_views import own_name',
+        '    from wama.common.utils.output_naming import user_file_name',
         *(['    from wama.common.utils.generated_media import mark_as_synthetic']
           if r['output_format'] == 'glb' else []),
         ('    from wama.common.utils.param_schema import effective_settings'
@@ -254,7 +255,7 @@ def created_file_lines(route: dict, app_id: str) -> list:
         *[f"    opts['{n}'] = seed_for_launch(opts.get('{n}'))" for n in r['seeds']],
         f"    choice = opts.pop('{r['param']}', '')",
         "    name = own_name(item)",
-        f"    source = f'{{name}}.{r['output_format']}' if name else ''",
+        f"    source = f'{{user_file_name(name)}}.{r['output_format']}' if name else ''",
         '',
         '    def _play(key):',
         '        ctx.console(f"Modèle : {key}")',

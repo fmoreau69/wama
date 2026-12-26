@@ -179,6 +179,10 @@ def compose_output_name(*, app: str, model: str = '', ext: str = '',
     if total and total > 1 and index is not None:
         morceaux.append(str(index))
 
+    if source_name:
+        # Un nom trop long se coupe à sa SOUCHE : l'identifiant de la card est à la fin, et sans lui deux
+        # cards du même nom écriraient le même fichier (2026-12-26 — un nom de personnage est une saisie).
+        morceaux[0] = morceaux[0][:max(1, _MAX - len('_'.join(['', *morceaux[1:]])))]
     nom = '_'.join(m for m in morceaux if m)[:_MAX]
     if not ext:
         return nom

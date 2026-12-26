@@ -578,8 +578,8 @@ class AppCatalogConformiteTest(TestCase):
     def test_types_d_entree_et_de_sortie_declares(self):
         # L'appariement entrée ↔ app (médiathèque, « envoyer vers ») se fait sur ces tuples :
         # vides, l'app devient injoignable par ce chemin sans que rien ne le dise. Une app à réglages
-        # seuls (`entry_form`, 2026-12-26) DÉCLARE des entrées vides : elle n'annonce alors ni extension
-        # ni URL — un vide à côté d'une entrée annoncée reste un oubli.
+        # seuls (`entry_form`, 2026-12-26) DÉCLARE des entrées vides : elle n'annonce alors aucune
+        # extension — un vide à côté d'une entrée annoncée reste un oubli.
         for nom, spec in self._chaque():
             with self.subTest(app=nom):
                 self.assertIsNotNone(spec.get('input_types'), "input_types non déclarés")

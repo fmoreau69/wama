@@ -937,12 +937,19 @@ refuse.** Les trois listes n'en font plus qu'une.
 > **ABSENTES** — un échec si l'une réapparaît. Sans ce contrôle inverse, le correctif tenait
 > jusqu'au prochain ajout d'app, et rien ne l'aurait dit.
 
-> **État au 2026-10-31 (mesuré)** : ⏳ avatarizer et composer restent sans importeur (contrat
+> ✅ **2026-12-26 (`aed13b7e7`)** : avatarizer et composer n'ont toujours pas d'importeur — un fichier seul n'y
+> crée rien —, mais ils sont OFFERTS pour le joindre à leur card (`send_to.attaching_apps`) ; `<app>.send_to` suit
+> l'envoi jusqu'au port au lieu de se sauter. ⏳ Une card qui rend son fichier à la demande
+> (`format_destinations` : le Transcriber) et un dossier ne proposent pas encore ces deux apps. ✅ Le même jour,
+> les sorties d'une card partent DÉCODÉES (`sorties_de`) : un résultat au nom accentué ou à espace n'était
+> trouvé par aucune app.
+>
+> **État au 2026-10-31 (mesuré)** : avatarizer et composer restent sans importeur (contrat
 > d'import PAR RÔLE, `CARD_DESIGN §11.8` ; absents d'`IMPORTERS`, `filemanager/views.py:1888-1899`) ;
 > ✅ `converter_01` fermé le **2026-08-30** — l'importeur d'une jumelle est DÉRIVÉ de sa source
 > (`importer_for`, l.1902-1919). Le paragraphe ci-dessous est l'état du 28/08.
 
-⏳ **Dette ouverte, nommée par les 3 skips** : `avatarizer`, `composer` et `converter_01` ne
+✅ *(soldée, cf. la note ci-dessus)* **Dette nommée par les 3 skips** : `avatarizer`, `composer` et `converter_01` ne
 mentent plus, mais n'ont toujours pas d'importeur. Les deux premières sont **prompt-primaires**
 (le fichier y est une RÉFÉRENCE — voix à cloner, mélodie), et la troisième est une app **GÉNÉRÉE**
 dont l'importeur devrait venir du gabarit, pas d'une ligne écrite à la main — **même trou de

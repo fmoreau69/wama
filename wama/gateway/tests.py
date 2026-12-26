@@ -373,6 +373,13 @@ class TronconnageDiscordTests(TestCase):
         self.assertTrue(all(len(m) <= 2000 for m in morceaux))
         self.assertTrue(all(not m.startswith('\n') for m in morceaux))
 
+    def test_a_code_block_cut_in_two_is_closed_then_opened_again(self):
+        from wama.gateway.adapters.discord_bot import _chunk_text
+        pieces = _chunk_text('avant\n```\n' + 'code = 1\n' * 500 + '```\naprès')
+        self.assertGreater(len(pieces), 2)
+        self.assertTrue(all(len(p) <= 2000 and p.count('```') % 2 == 0 for p in pieces))
+        self.assertEqual(500, sum(p.count('code = 1') for p in pieces), 'rien de perdu')
+
 
 class FichiersProduitsTests(TestCase):
     """`_produced_files` — le retour des sorties d'outils vers le canal (correctif 29/08 :
@@ -1050,8 +1057,8 @@ class JobFollowUpTests(TestCase):
     def test_the_declared_output_of_this_element_is_attached(self):
         """Le fichier vient des sorties DÉCLARÉES de l'élément (`send_to.sorties_de`), pas du
         statut : celui-ci ne liste que les dix derniers éléments — le premier d'un lot de vingt
-        n'y est plus (ici, le statut ne le cite pas du tout). `sorties_de` rend un chemin ENCODÉ
-        (`FieldFile.url`) : décodé, sinon un nom avec une espace ne se joindrait pas."""
+        n'y est plus (ici, le statut ne le cite pas du tout). Il part tel que `sorties_de` le rend,
+        décodé : un nom avec une espace se joint."""
         from pathlib import Path
         rel = f'users/{self.user.pk}/describer/output/rendu final.png'
         produced = Path(self.root) / rel
@@ -1061,7 +1068,7 @@ class JobFollowUpTests(TestCase):
 
         def declared(surface, instance):
             seen.append((surface, instance.pk))
-            return [rel.replace(' ', '%20')]
+            return [rel]
         self._created_here()
         self._end()
         with patch('wama.tool_api.execute_tool', return_value={'jobs': [{'id': 0}]}), \

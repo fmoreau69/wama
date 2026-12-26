@@ -517,7 +517,8 @@ class ANodeWithoutPortTest(SimpleTestCase):
     def _create(self, ports):
         from wama.studio.services import generic_runner as runner
         with mock.patch.object(runner, 'node_conf', return_value={'input_kinds': (), 'output_type': '3d'}), \
-                mock.patch.object(runner, '_node_ports', return_value=ports), \
+                mock.patch('wama.common.app_registry.node_ports',
+                           return_value=None if ports is None else {'inputs': ports}), \
                 mock.patch.object(runner, 'port_arguments', return_value={}), \
                 mock.patch.object(runner, '_canonical_inputs', side_effect=lambda _app, inputs: inputs), \
                 mock.patch('wama.tool_api.execute_tool', return_value={'item_id': 5}) as tool:
@@ -532,6 +533,10 @@ class ANodeWithoutPortTest(SimpleTestCase):
     def test_a_node_with_a_port_still_asks_for_its_input(self):
         with self.assertRaises(ValueError):
             self._create([{'id': 'work_image', 'group': 'travail', 'types': ['image'], 'required': True}])
+
+    def test_a_node_whose_ports_are_unknown_is_not_taken_for_one_without_input(self):
+        with self.assertRaises(ValueError):
+            self._create(None)
 
 
 class UnfoldTest(_MediaCase):

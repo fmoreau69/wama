@@ -578,3 +578,4 @@ class AnAppWithoutInputIsGeneratedTest(SimpleTestCase):
                 self.assertIsNotNone(src, reason)
                 self.assertNotIn('TROU DE GLU', src)
                 self.assertNotIn('NotImplementedError', src)
+                self.assertIn('user_file_name(name)', src, 'a typed name may hold a slash : « AC/DC »')

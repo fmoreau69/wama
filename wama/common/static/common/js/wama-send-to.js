@@ -172,7 +172,7 @@
             WamaImport.arrive(dest.attach.files);
             return { attached: dest.attach.files };
         }
-        try { sessionStorage.setItem(ARRIVAL + dest.attach.url, JSON.stringify(dest.attach.files)); }
+        try { sessionStorage.setItem(ARRIVAL + dest.attach.url, JSON.stringify({ at: Date.now(), files: dest.attach.files })); }
         catch (e) { dire('Envoi impossible — ' + e.message, 'error'); return null; }
         location.assign(dest.attach.url);
         return { attached: dest.attach.files };

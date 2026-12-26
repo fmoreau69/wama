@@ -515,9 +515,10 @@ def build_generic_runner(app_id):
         # principale était transmise : un port branché était IGNORÉ en silence.
         extra = port_arguments(app_id, inputs)
         # Une app sans aucun port (`entry_form`, 2026-12-26) : son nœud n'a rien à relier, ses
-        # réglages suffisent à créer l'élément.
-        from wama.common.app_registry import entry_form
-        settings_only = entry_form(_node_ports(app_id))['settings_only']
+        # réglages suffisent à créer l'élément. Des ports INCONNUS ne sont pas « aucun port ».
+        from wama.common.app_registry import entry_form, node_ports
+        declared = node_ports(app_id)
+        settings_only = declared is not None and entry_form(declared.get('inputs'))['settings_only']
         if settings_only:
             primary = ''
         elif conf.get('primary_input') == 'prompt':

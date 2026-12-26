@@ -39,7 +39,8 @@ def sorties_de(surface: str, instance) -> list:
     c'est déjà celui que l'inspecteur consomme.
 
     ⚠ Il rend des URL (`/media/…`) ; l'endpoint d'import attend des chemins relatifs à
-    `MEDIA_ROOT`. On retire donc `MEDIA_URL`, et on ÉCARTE ce qui n'en relève pas (une sortie
+    `MEDIA_ROOT`. On retire donc `MEDIA_URL`, on DÉCODE (l'URL d'un `FieldFile` est percent-encodée :
+    « Zoé Martin.glb » n'était trouvé par aucune app, 2026-12-26), et on ÉCARTE ce qui n'en relève pas (une sortie
     servie par une autre route ne serait pas importable, et un chemin fabriqué à la main
     tomberait de toute façon sur `is_path_allowed`).
 
@@ -47,6 +48,8 @@ def sorties_de(surface: str, instance) -> list:
     l'endpoint d'import accepte déjà une LISTE de chemins. Le chaînage porte donc tout le
     résultat, pas son premier fichier.
     """
+    from urllib.parse import unquote
+
     from django.conf import settings
     from wama.common.utils.detail_registry import DetailRegistry
 
@@ -69,7 +72,7 @@ def sorties_de(surface: str, instance) -> list:
         url = str(url).split('?')[0]
         if not url.startswith(prefixe):
             continue
-        rel = url[len(prefixe):].lstrip('/')
+        rel = unquote(url[len(prefixe):]).lstrip('/')
         if not rel or rel in vus:
             continue
         vus.add(rel)
@@ -83,13 +86,12 @@ def result_paths(surface: str, instance) -> list:
     combiné d'un lot (`export_formats.result_pages`, 2026-11-10), qui la recopiait."""
     import os
     from pathlib import Path
-    from urllib.parse import unquote
 
     from django.conf import settings
 
     from wama.common.utils.request_memo import file_exists
     root = Path(settings.MEDIA_ROOT)
-    return [p for p in (root / unquote(rel) for rel in sorties_de(surface, instance)) if file_exists(p, os.path.isfile)]
+    return [p for p in (root / rel for rel in sorties_de(surface, instance)) if file_exists(p, os.path.isfile)]
 
 
 def batch_outputs(surface: str, batch, viewer=None) -> tuple:
@@ -261,8 +263,7 @@ def item_for_output_path(user, chemin: str, *, visible: bool = False, carried: b
     fichier, la confirmation reste celle de `sorties_de`.
     ⚠ Une surface n'est rendue que si les DEUX registres la connaissent (détail ET preview) :
     ce sont les coordonnées qu'une card porte (`data-preview-url`), celles que partage,
-    médiathèque et RAG consomment. `sorties_de` rend des URL DÉCODÉES ici (`unquote`) : le
-    chemin de l'arbre est brut, l'URL d'un `FieldFile` est percent-encodée.
+    médiathèque et RAG consomment.
     """
     from wama.common.utils.detail_registry import DetailRegistry
     from wama.common.utils.preview_registry import PreviewRegistry
@@ -293,7 +294,7 @@ def item_for_output_path(user, chemin: str, *, visible: bool = False, carried: b
         except Exception:
             continue
         for instance in candidats:
-            if chemin in {unquote(s) for s in sorties_de(surface, instance)}:
+            if chemin in sorties_de(surface, instance):
                 return surface, instance
             if carried and chemin in _carried_files(instance):
                 return surface, instance
@@ -330,7 +331,8 @@ def attaching_apps(user, paths) -> list:
     Déduit, jamais listé : aucun importeur (`importer_for`), l'extension déclarée (`accepts_file`), un port
     de la card pour cette nature (`file_ports_for`), et l'accès à la page. La page de l'app s'ouvre alors
     avec le fichier JOINT à ce port (`WamaImport`) : rien n'est copié, rien n'est créé, l'utilisateur
-    complète et ajoute."""
+    complète et ajoute. ⏳ Il faut un fichier qui EXISTE : une card qui rend le sien à la demande
+    (`format_destinations`) et un dossier ne proposent pas encore ces apps."""
     from wama.accounts.permissions import accessible
     from wama.common.app_registry import APP_CATALOG, accepts_file, category_of_path, file_ports_for
     from wama.filemanager.views import importer_for

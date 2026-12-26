@@ -48,6 +48,15 @@ class NommageDeSortieTests(SimpleTestCase):
                                 item_id=42, ext='pdf'),
             'rapport_converted_42.pdf')
 
+    def test_a_name_too_long_is_cut_before_what_tells_two_cards_apart(self):
+        """A name typed by hand may be longer than a file name : the card id, at the end, stays — or two
+        cards of the same name would write the same file (2026-12-26)."""
+        first, second = (compose_output_name(app='converter', source_name='x' * 300 + '.pdf', item_id=pk)
+                         for pk in (41, 42))
+        self.assertNotEqual(first, second)
+        self.assertTrue(second.endswith('_converted_42.pdf'))
+        self.assertLessEqual(len(second), 124)
+
     # ── Famille PROMPT : l'identifiant de card remplace le nom d'origine ─────────
     def test_famille_prompt_porte_l_identifiant_de_card(self):
         self.assertEqual(

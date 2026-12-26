@@ -1048,7 +1048,7 @@
       '<div class="form-check small mb-0 text-nowrap">' +
       '<input class="form-check-input wama-temperature-own" type="checkbox" id="' + api.id + '-own"' +
       (own ? ' checked' : '') + '>' +
-      '<label class="form-check-label" for="' + api.id + '-own">' + (opts.hint ? 'Celle du modèle' : 'Du modèle') +
+      '<label class="form-check-label" for="' + api.id + '-own">' + esc(p.empty_label || (opts.hint ? 'Celle du modèle' : 'Du modèle')) +
       '</label></div>' +
       (opts.hint ? '' : info) + '</div>' +
       (opts.hint ? '<div class="small text-muted"><span class="wama-temperature-hint">' +
@@ -2461,6 +2461,28 @@
     return '';
   }
 
+  // ── LES LISTES D'UN VOLET SONT-ELLES LÀ ? (2026-12-26) ─────────────────────────────────────────
+  // Une valeur posée sur un menu dont la liste n'est pas arrivée ne prend pas : une card ouverte au
+  // chargement (journal, calendrier) montrait « auto » au lieu de son modèle, et le premier réglage
+  // touché l'aurait enregistré. Le pendant de `WamaQueue.afterWhole` : `gesture` est rejoué quand
+  // les listes de `root` sont là ; faux quand elles y sont déjà — l'appelant continue, sans détour.
+  const _filling = new Set();        // champs dont la liste est demandée
+  const _afterFill = [];             // gestes en attente : {root, gesture}
+  function _isFilling(root) {
+    return Array.from(_filling).some(function (el) { return el.isConnected && root.contains(el); });
+  }
+  function _filled(el) {
+    _filling.delete(el);
+    _afterFill.splice(0).forEach(function (w) {
+      if (_isFilling(w.root)) _afterFill.push(w); else setTimeout(w.gesture, 0);
+    });
+  }
+  function afterOptions(root, gesture) {
+    if (!_isFilling(root)) return false;
+    _afterFill.push({ root: root, gesture: gesture });
+    return true;
+  }
+
   /** Les options d'une multi-sélection servies par un endpoint (même forme que celles d'un select,
    *  même cache) : la liste se remplit, la valeur du champ reste celle du moment. Une source muette
    *  laisse ce qui est choisi affiché, et le dit à la console du navigateur. */
@@ -2479,13 +2501,15 @@
       box.dispatchEvent(new CustomEvent('wama:options-filled', { bubbles: true }));
     };
     if (_optionSourceCache[url]) { use(_optionSourceCache[url]); return; }
+    _filling.add(box);
     fetch(url, { credentials: 'same-origin' })
       .then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
       })
       .then(function (d) { _optionSourceCache[url] = d || {}; use(d); })
-      .catch(function (e) { console.warn('[WamaParams] choix illisibles (' + url + ') : ' + e.message); });
+      .catch(function (e) { console.warn('[WamaParams] choix illisibles (' + url + ') : ' + e.message); })
+      .then(function () { _filled(box); });
   }
 
   // `only` (optionnel) : prédicat de filtrage — permet à un appelant EXTERNE (volet via
@@ -2714,14 +2738,16 @@
       // liste non bornée (mesuré au smoke du 2026-09-27 : SAM3 proposé en mode « Classes »).
       var load = function (u) {
         var seq = sel._wpOptionsSeq = (sel._wpOptionsSeq || 0) + 1;
-        if (_optionSourceCache[u]) { fill(_optionSourceCache[u]); return; }
+        if (_optionSourceCache[u]) { fill(_optionSourceCache[u]); _filled(sel); return; }
+        _filling.add(sel);
         fetch(u, { credentials: 'same-origin' })
           .then(function (r) { return r.json(); })
           .then(function (d) {
             _optionSourceCache[u] = d || {};
             if (sel._wpOptionsSeq === seq) fill(_optionSourceCache[u]);
           })
-          .catch(function () {});
+          .catch(function () {})
+          .then(function () { if (sel._wpOptionsSeq === seq) _filled(sel); });
       };
       // Changement de MODE → la LISTE change (contrairement à l'intention) : on re-remplit. La
       // sélection est gardée si le modèle existe dans le nouveau mode, sinon le select revient
@@ -4710,7 +4736,7 @@
                         // volet rendu serveur reçoit lui aussi ses options du catalogue
                         // (+ « auto » et sa prévision) — sans ça, seules les modales,
                         // rendues par render(), passaient par les sources d'options.
-                        bindOptionSources: _bindOptionSources,
+                        bindOptionSources: _bindOptionSources, afterOptions: afterOptions,
                         // La règle « un seul moyen » (jumeau de `param_schema.sole_means`) —
                         // exposée pour sa garde V8 (`tests_wama_params_options.SoleMeansTest`).
                         soleMeans: soleMeans, heldMeans: heldMeans,
