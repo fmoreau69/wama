@@ -452,6 +452,54 @@ def _doing_key(turn: str) -> str:
     return f'assistant_doing:{turn}'
 
 
+def _shown_key(turn: str) -> str:
+    return f'assistant_shown:{turn}'
+
+
+#: Pendant qu'un tour écrit, ce qu'il a déjà montré se range au plus à ce rythme (secondes).
+SHOWN_EVERY_S = 0.5
+
+
+def keep_shown(on_event):
+    """L'écouteur d'un tour en flux, qui RETIENT ce qu'il montre : `{'said', 'steps'}` — le texte déjà
+    écrit et les outils déjà joués. Rend `on_event` tel quel hors d'un tour marqué.
+
+    Le fil n'est écrit qu'à la fin du tour, et ces fragments ne vivaient que dans la page qui les
+    recevait : quittée après un premier message de l'assistant, la discussion rouverte n'en montrait
+    plus que la question (Fabien, 2026-12-26). Rangé À PART du signe de vie (`_doing_key`), que les
+    couloirs d'un concile réécrivent en même temps ; écrit au plus toutes les `SHOWN_EVERY_S` pendant
+    que le modèle écrit, et à chaque autre événement (un outil, une phrase de progression) — ce qui
+    le prolonge aussi pendant une longue attente. Jamais une raison d'échouer."""
+    slot = _running.get()
+    if not slot:
+        return on_event
+    shown, written = {'said': '', 'steps': []}, [float('-inf')]
+
+    def listener(event):
+        kind = event.get('type')
+        if kind == 'delta':
+            shown['said'] += event.get('text') or ''
+        elif kind == 'step':
+            shown['steps'].append(event.get('step'))
+        if (shown['said'] or shown['steps']) and (
+                kind != 'delta' or time.monotonic() - written[0] >= SHOWN_EVERY_S):
+            written[0] = time.monotonic()
+            try:
+                from django.core.cache import cache
+                cache.set(_shown_key(slot[1]), dict(shown), RUNNING_TTL_S)
+            except Exception:
+                logger.debug("[conversation] texte du tour en cours non rangé", exc_info=True)
+        on_event(event)
+    return listener
+
+
+def shown_by(mark: dict) -> dict:
+    """Ce qu'un tour qui court a DÉJÀ montré (`keep_shown`) : `{'said', 'steps'}`, vide s'il n'a encore
+    rien écrit ou si sa surface ne lit pas le flux."""
+    from django.core.cache import cache
+    return cache.get(_shown_key(mark.get('turn'))) or {}
+
+
 def _stored(key: str) -> list:
     """Les marques rangées sous `key` dont le tour donne encore SIGNE DE VIE, chacune avec ce signe
     (`(marque, signe)`). Le signe d'un tour est SA clé (`_doing_key`), posée à son départ, prolongée à
@@ -609,6 +657,7 @@ def turn_running(user, thread_key: str, message: str, surface: str = 'web', plac
         _running.reset(token)
         try:
             cache.delete(sign)          # plus de signe : `_stored` ne rend plus sa marque
+            cache.delete(_shown_key(mark['turn']))
             with _one_writer(key):
                 left = _kept(key, without=mark['turn'])
                 if left:

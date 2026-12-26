@@ -2641,12 +2641,22 @@ résultat faux, quatre points à corriger, tous confrontés au code :
 
 ⏳ **À trancher par Fabien** : (g) ⏳ `decision:assistant-modele-local-absent` un modèle de conversation local NON installé — le refuser à la
 porte (aujourd'hui) et le retirer du sélecteur, ou l'admettre et laisser le tour l'installer par la
-route (`model_readiness.ensure_installed`, comme une tâche d'app) ; (a) ⏳ `decision:assistant-message-pendant-un-tour` un message envoyé pendant qu'un tour court — aujourd'hui le
+route (`model_readiness.ensure_installed`, comme une tâche d'app) — *piste de Fabien, 2026-12-26 : le
+laisser choisissable, et au choix proposer explicitement de l'INSTALLER ou d'en prendre un autre* (elle
+prolonge ses décisions du 2026-08-27, un modèle non installé reste proposé, et du 2026-10-16, la route
+installe et la tâche attend — `request_install`, sans rien demander) ; reste à dire si la question se
+pose aussi dans les sélecteurs des apps ; (a) ⏳ `decision:assistant-message-pendant-un-tour` un message envoyé pendant qu'un tour court — aujourd'hui le
 second tour part, sait que le premier court et la page suit les deux ; l'alternative est « un seul
 tour à la fois par discussion » (le message attend, `ROADMAP §19.5`, point 3 des discussions à
-plusieurs) ; (b) ⏳ `decision:assistant-seconde-vague` la seconde vague refusée tant qu'une première court dans la même discussion —
-gardé tel quel ou borné par compte ; (c) ⏳ `decision:assistant-accord-document` faut-il un accord avant `make_document` (direct
-aujourd'hui). *(d), (e) et (f) sont tranchés : bloc ci-dessus.*
+plusieurs). *(d), (e) et (f) sont tranchés : bloc ci-dessus.*
+
+Tranchés par Fabien le 2026-12-26 : (b) ✅ `decision:assistant-seconde-vague` — gardé tel quel, une seule
+vague de sous-agents à la fois par discussion (deux en parallèle chargeraient WAMA) ;
+(c) ✅ `decision:assistant-accord-document` — `make_document` reste direct : un document demandé n'attend pas
+d'accord, et le fichier déposé dans l'espace du compte n'en remplace aucun.
+
+✅ **Une discussion rouverte pendant une réponse remontre ce qui était déjà écrit (2026-12-26)** : le
+détail vit dans `WAMA_LLM`, « Le texte survit aussi à un changement de page ».
 
 ## 10. Journal
 

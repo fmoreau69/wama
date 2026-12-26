@@ -589,7 +589,10 @@ var window = this;
 function element() {
   return { children: [], className: '', textContent: '', innerHTML: '', style: {},
            appendChild: function (c) { this.children.push(c); c.parentNode = this; return c; },
-           insertBefore: function (c) { this.children.push(c); return c; },
+           insertBefore: function (c, before) {
+             var at = this.children.indexOf(before);
+             this.children.splice(at < 0 ? this.children.length : at, 0, c); return c; },
+           replaceChild: function (c, old) { this.children[this.children.indexOf(old)] = c; return old; },
            addEventListener: function () {}, setAttribute: function () {},
            querySelector: function (selector) {
              var name = selector.replace('.', '');
@@ -895,6 +898,30 @@ class DiscussionMenuTest(SimpleTestCase):
         ctx.eval("answer = {thread: 'k1', entries: [{type: 'running', content: 'q', doing: 'depuis 3 min — Avis 4/5 reçu.'}]};"
                  "timers.shift()();")
         self.assertEqual('depuis 3 min — Avis 4/5 reçu.', ctx.eval('word.textContent'))
+
+    def test_a_page_reopened_during_a_turn_shows_what_it_already_said(self):
+        """2026-12-26 : the first message of the assistant stayed in the page that was left. Shown above
+        the waiting line, completed at each pass (never repeated), then replaced by the thread."""
+        ctx = self._chat()
+        ctx.eval("chat.toolSteps = function (steps) { var d = element(), t = element();"
+                 "  t.textContent = steps.map(function (s) { return s.tool; }).join('+'); d.appendChild(t); return d; };"
+                 "chat.startWaiting = function () { var w = element(), t = element(); t.textContent = '...';"
+                 "  w.appendChild(t); chat.waitingEl = w; chat.feed.appendChild(w); };"
+                 "chat.stopWaiting = function () { var i = chat.feed.children.indexOf(chat.waitingEl);"
+                 "  if (i >= 0) chat.feed.children.splice(i, 1); chat.waitingEl = null; };"
+                 "chat.showProgress = function () {};"
+                 "var turn = function (said, tools) { return {type: 'running', content: 'q', doing: '', said: said,"
+                 "  steps: tools.map(function (t) { return {tool: t}; })}; };"
+                 "chat.render([turn('Je regarde', ['a'])]);")
+        self.assertEqual('q|a|Je regarde|...', ctx.eval('said()'))
+        ctx.eval("answer = {thread: 'k1', entries: [turn('Je regarde vos photos', ['a', 'b'])]}; timers.shift()();")
+        self.assertEqual('q|a|b|Je regarde vos photos|...', ctx.eval('said()'))
+        ctx.eval("answer = {thread: 'k1', entries: [{type: 'user', content: 'q'},"
+                 " {type: 'assistant', content: 'fini'}]}; timers.shift()();")
+        self.assertEqual('q|fini', ctx.eval('said()'))
+        # Taken over on THIS page : the text is already on screen, only the waiting is added.
+        ctx.eval("chat.followRunning(turn('Je regarde', ['a']), true);")
+        self.assertEqual('q|fini|...', ctx.eval('said()'))
 
     def test_a_turn_taken_over_by_a_new_message_is_followed_to_its_answer(self):
         """The server finishes the turn a new message took over, and writes it to the thread

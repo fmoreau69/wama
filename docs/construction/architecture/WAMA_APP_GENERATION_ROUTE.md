@@ -457,7 +457,7 @@ manifeste** (ce que le kind `app` capte + cible de projection).
   `openSequence`, le voisin chargé par `_loadAddress`, la règle de `_loadCard`) : un LOT lancé
   depuis l'assistant est une ligne à UN aperçu, dont la visionneuse passe d'une fille à l'autre
   comme entre les cards d'une file (`ROADMAP §19.2`, geste `common.preview_chat_batch`).
-  🔄 **La ligne MÈNE quelque part (2026-12-26, Fabien : *« à la fin du process, il n'y a jamais de
+  ✅ **La ligne MÈNE quelque part (2026-12-26, Fabien : *« à la fin du process, il n'y a jamais de
   lien pour rediriger vers la card ou télécharger le fichier »*)** : son NOM est le lien vers la
   page où vit sa card (`job_progress.page_url` — `journal.family_queue_url`, la page que donne déjà
   le lien d'une notification ; WAMA n'a pas d'adresse d'UNE card : le clic emprunte donc le geste du
@@ -473,7 +473,7 @@ manifeste** (ce que le kind `app` capte + cible de projection).
   les aurait doublés. Gardes : `tests_assistant_job_progress` (serveur et V8), verdict
   `chat_job_links_fault` (`tests_preview_entry`) ; geste `common.preview_chat_job` étendu (en
   cours : nom et page, aucun téléchargement ; terminée : téléchargement puis page, sous l'aperçu)
-  — écrit, pas encore joué sur une page servie.
+  — joué en service le 2026-12-26, vert, contre-épreuve `neutralize='links'` rouge.
   ✅ **La face SUIT de la card à la visionneuse et à tout l'écran (2026-12-09, Fabien sur la card
   #2337 : *« si je suis en comparer, ça me passe en sortie […] j'aimerais que l'onglet suive en
   card, modale et plein écran »*)**. L'adresse servie ne peut pas dire Comparer (`side=compare`
@@ -488,7 +488,7 @@ manifeste** (ce que le kind `app` capte + cible de projection).
   surcouche, 30 px avant celui de la référence (et, relevé le 2026-12-26 : menée à un bord, la
   ligne sortait son bouton de 13 px de la référence et faisait défiler l'aperçu de côté — la ligne
   va toujours au bord, le bouton s'arrête à sa demi-largeur, `--wama-compare-at` borné par la
-  feuille ; `common.preview_layout` le mesure aux deux bords, 🔄 écrit, pas encore joué) ; la barre
+  feuille ; `common.preview_layout` le mesure aux deux bords, joué en service, vert) ; la barre
   d'affichage de la surcouche, centrée,
   laissait la poignée prendre le clic de son bouton du milieu (posée en bas à droite dans
   Comparer). Au passage, une modale CENTRÉE l'est dans l'écran (`app_modern.css` : ses 70 px de

@@ -529,6 +529,17 @@ et les visèmes de l'avatar viendront d'un endpoint TTS distinct. C'est la contr
 cerveau, N surfaces » : le contrat commun ne porte que ce qui vaut pour toutes les surfaces —
 un bot Discord n'a rien à faire d'un WAV en base64.
 
+✅ **Le texte survit aussi à un changement de page (2026-12-26, relevé par Fabien : « il m'a répondu un
+premier message, puis je change de page, je perds le dernier message qu'il m'a envoyé »).** Le fil n'est
+écrit qu'à la fin d'un tour, et la page rouverte ne recevait que la question et ce que le tour FAIT : le
+texte déjà écrit ne vivait que dans la page quittée. Le moteur retient désormais ce que le tour a montré,
+son texte et ses outils joués (`conversation_store.keep_shown`, posé sur l'écouteur du tour ; rangé à part
+du signe de vie, retiré à la fin) ; la page le remontre au-dessus de l'attente (`followRunning`), le
+complète toutes les 4 s, et le fil le remplace à la fin. Limites : seul un tour EN FLUX le retient ; le
+texte écrit AVANT un outil disparaît à la fin du tour au profit de la réponse finale, comme sur une page
+restée ouverte (`done` fait foi). Gardes : `tests_assistant_surfaces`, `tests_assistant_stream` (V8) ;
+geste navigateur `common.chat_reopened`, joué, contre-épreuve rouge.
+
 ✅ **La voix survit à un changement de page (2026-12-05, demande de Fabien : « quand je change de page
 ou que je rafraîchis, la vocalisation se coupe »).** Le navigateur coupe tout son à la fermeture d'une
 page : aucune lecture ne la traverse. `wama-assistant-voice.js` garde donc OÙ la voix en était — au
@@ -897,7 +908,7 @@ chez Google, il fallait envoyer soi-même, et elle n'existait que sur l'accueil.
   modèle ou un autre réglage surveillé — la relance par la card. Progression à 100 %. Sans
   heures (une page d'avant), une phrase devient un tour sans temps, comme un document repris.
   Gardes : `tests_assistant_listen.TranscriberSpeakListensThroughTheCommonBrickTest`. Les mots
-  (`words`) restent absents : l'écoute rend des phrases. ⏳ Garder ou non la card à l'arrêt :
+  (`words`) restent absents : l'écoute rend des phrases. ⏳ `decision:card-d-ecoute-a-l-arret` Garder ou non la card à l'arrêt :
   `CARD_DESIGN §11.8` exigence 6 (rouvert le même jour).
 
 **Premier essai au vrai micro (2026-10-11) → l'écoute par ALBERT, et les phrases fantômes.**

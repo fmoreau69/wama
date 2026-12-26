@@ -548,9 +548,26 @@
     if (!this.cfg.threadUrl) return;
     var self = this, key = this.threadKey || '', fails = 0;
     var watch = this.running = {};
+    var told = 0, partial = null;
+    // Ce que le tour a DÉJÀ montré sur la page quittée (`said`, `steps` — le serveur le retient) :
+    // redit au-dessus de l'attente, complété à chaque passage, remplacé par le fil à la fin.
+    function showShown(state) {
+      if (quiet) return;                         // repris sur cette page : déjà à l'écran
+      var steps = (state.steps || []).slice(told);
+      if (steps.length) {
+        self.feed.insertBefore(self.toolSteps(steps), partial || self.waitingEl || null);
+        told += steps.length;
+      }
+      if (!state.said) return;
+      var bubble = self.bubble(state.said, 'assistant');
+      if (partial) self.feed.replaceChild(bubble, partial);
+      else self.feed.insertBefore(bubble, self.waitingEl || null);
+      partial = bubble;
+    }
     if (!quiet) this.feed.appendChild(this.bubble(running.content, 'user'));
     if (running) {
       this.startWaiting();
+      showShown(running);
       this.showProgress(running.doing);
     }
     function again() {
@@ -563,7 +580,12 @@
           fails = 0;
           var still = (d.entries || []).filter(function (e) { return e.type === 'running'; })[0];
           // Ce que le tour FAIT se relit à chaque passage (« depuis 4 min — Avis 3/5 reçu »).
-          if (still) { self.showProgress(still.doing); setTimeout(again, RUNNING_POLL_MS); return; }
+          if (still) {
+            showShown(still);
+            self.showProgress(still.doing);
+            setTimeout(again, RUNNING_POLL_MS);
+            return;
+          }
           self.takeThread(d);
           self.render(d.entries || []);
         })

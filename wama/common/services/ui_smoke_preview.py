@@ -2736,6 +2736,102 @@ def check_chat_job_faces(neutralize: bool | str = False):
                   f"{' → '.join(seen)}, {state['turns']} tours servis")
 
 
+#: Les lignes de l'échange, dans l'ordre où elles se LISENT : question, outils, réponse, attente.
+JS_CHAT_LINES = """() => {
+    const root = document.querySelector('[data-wama-chat]');
+    const chat = root && root._wamaChat;
+    if (!chat) return null;
+    return Array.from(chat.feed.children).filter(e => e.offsetParent).map(e => {
+        const waiting = e.querySelector('.wama-assistant-waiting');
+        const kind = waiting ? 'attente' : e.classList.contains('wama-assistant-steps') ? 'outil'
+            : e.classList.contains('wama-assistant-line-user') ? 'question' : 'réponse';
+        return kind + ' : ' + e.textContent.trim().replace(/\\s+/g, ' ');
+    });
+}"""
+
+
+def check_chat_reopened(neutralize: bool = False):
+    """Une discussion ROUVERTE pendant une réponse remontre ce que l'assistant a déjà écrit
+    (2026-12-26, Fabien : « je change de page, je perds le dernier message qu'il m'a envoyé »). Le fil
+    est relu par la voie des autres pages (`loadThread` sur la route du fil), servie ici : un tour
+    qui court, avec son premier message et un outil joué ; il écrit la suite ; il finit. À chaque
+    temps, l'échange se lit dans l'ordre, sans rien répéter. `neutralize` : la brique servie sans ce
+    rappel — la contre-épreuve, qui doit échouer. (ok, détail)."""
+    import json
+
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.services.nightly_tests import SkipScenario
+
+    apps = list(discoverable_apps())
+    token = _test_session_key(apps[0][0]) if apps else None
+    if not token:
+        raise SkipScenario("aucun compte de test disponible (wama_nightly_test / wama_ui_smoke_v3)")
+    question = {'type': 'user', 'content': 'question témoin'}
+
+    def running(said, tools):
+        return [{'type': 'running', 'content': question['content'], 'doing': 'depuis 2 min', 'said': said,
+                 'steps': [{'tool': tool, 'ok': True, 'result': {}} for tool in tools]}]
+
+    served = {'entries': running('Je regarde.', ['outil_un'])}
+    faults, seen = [], []
+
+    def chat_script(route):
+        response = route.fetch()
+        body = response.text()
+        if neutralize:
+            if 'showShown(running);' not in body:
+                faults.append("contre-épreuve : la règle à retirer n'est plus dans la brique")
+            body = body.replace('showShown(running);', '').replace('showShown(still);', '')
+        route.fulfill(response=response, body=body)
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            context = browser.new_context(viewport={'width': 1400, 'height': 900})
+            context.add_cookies(_cookie(token))
+            page = context.new_page()
+            js_errors = []
+            page.on('pageerror', lambda e: js_errors.append(str(e)[:160]))
+            page.route('**/wama-assistant-chat.js*', chat_script)
+            page.route('**/api/ai-chat/thread/**', lambda route: route.fulfill(
+                content_type='application/json',
+                body=json.dumps({'thread': '', 'title': 'témoin', **served})))
+            page.goto(f"{BASE_URL.rstrip('/')}/", wait_until='networkidle', timeout=PAGE_TIMEOUT_MS)
+            if not page.evaluate("() => { const r = document.querySelector('[data-wama-chat]');"
+                                 " const chat = r && r._wamaChat; if (!chat) return false;"
+                                 " chat.cfg.threadEl = ''; chat.loadThread(); return true; }"):
+                faults.append("l'accueil n'a pas de chat de l'assistant monté")
+
+            def expect(what, kinds, text):
+                if faults:
+                    return
+                try:
+                    page.wait_for_function(
+                        "([kinds, text]) => { const lines = (" + JS_CHAT_LINES + ")() || [];"
+                        " return lines.map(l => l.split(' : ')[0]).join() === kinds.join()"
+                        "   && lines.join('|').includes(text); }", arg=[kinds, text], timeout=9000)
+                    seen.append(what)
+                except Exception:
+                    faults.append(f"{what} : vu {page.evaluate(JS_CHAT_LINES)}")
+
+            expect("rouverte, le premier message y est", ['question', 'outil', 'réponse', 'attente'],
+                   'Je regarde.')
+            served['entries'] = running('Je regarde. Trois photos.', ['outil_un', 'outil_deux'])
+            expect("la suite s'y écrit", ['question', 'outil', 'outil', 'réponse', 'attente'],
+                   'Trois photos.')
+            served['entries'] = [question, {'type': 'assistant', 'content': 'Voici le résultat.'}]
+            expect("finie, le fil la remplace", ['question', 'réponse'], 'Voici le résultat.')
+            if js_errors:
+                faults.append(f"JS en erreur : {' | '.join(js_errors)}")
+            context.close()
+        finally:
+            browser.close()
+    if faults:
+        return False, ' ; '.join(faults)
+    return True, f"une discussion rouverte pendant une réponse : {' → '.join(seen)}"
+
+
 #: Les cards filles FICTIVES d'un lot lancé, et l'aperçu commun de chacune.
 _BATCH_CHILD = '/common/preview/during_probe/{}/'
 
@@ -3090,6 +3186,15 @@ def register_preview_scenarios():
                      "élément avec ses onglets, sans geste, puis sa Sortie quand il se termine — "
                      "job et élément fictifs servis par la page, aucun traitement"),
         run=lambda ctx: check_chat_job_faces(),
+        timeout_s=180, vram_gb=0.0,
+    )
+    register(
+        id="common.chat_reopened", app="common", stage="ui",
+        description=("Échange de l'assistant : une discussion rouverte pendant une réponse remontre ce "
+                     "que l'assistant a déjà écrit et les outils joués, au-dessus de l'attente ; la "
+                     "suite s'y ajoute, puis le fil la remplace — fil fictif servi par la page, aucun "
+                     "modèle appelé"),
+        run=lambda ctx: check_chat_reopened(),
         timeout_s=180, vram_gb=0.0,
     )
     register(

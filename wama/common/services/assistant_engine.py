@@ -3523,6 +3523,9 @@ def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: s
     watch = {'model_key': '', 'first_text': None}
     listener = on_event
     if on_event is not None:
+        # La page qui rouvre la discussion pendant ce tour remontre ce qu'il a déjà écrit.
+        on_event = conversation_store.keep_shown(on_event)
+
         def listener(event):
             kind = event.get('type')
             if kind == 'model':

@@ -84,15 +84,17 @@ def _chat_thread(user, thread_key: str = '') -> list:
 
 
 def _running_entry(user, thread_key: str) -> dict | None:
-    """Le tour qui COURT dans cette discussion, tel que la page le montre : sa question (`content`)
-    et ce qu'il fait en ce moment (`doing` — « depuis 4 min — Avis 3/5 reçu… », dit par le moteur,
-    `conversation_store.note_running`). None quand rien n'y court."""
+    """Le tour qui COURT dans cette discussion, tel que la page le montre : sa question (`content`),
+    ce qu'il fait en ce moment (`doing` — « depuis 4 min — Avis 3/5 reçu… », dit par le moteur,
+    `conversation_store.note_running`), et ce qu'il a DÉJÀ montré (`said`, `steps` :
+    `conversation_store.shown_by`). None quand rien n'y court."""
     from wama.common.services import conversation_store
     turns = conversation_store.running_turns(user, thread_key)
     if not turns:
         return None
     return {'content': turns[-1].get('message'),
-            'doing': conversation_store.describe_running(turns[-1])}
+            'doing': conversation_store.describe_running(turns[-1]),
+            **conversation_store.shown_by(turns[-1])}
 
 
 def _say_earlier_turn(user, thread_key: str, result) -> None:

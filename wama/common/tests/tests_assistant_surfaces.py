@@ -206,6 +206,33 @@ class DiscussionsTest(TestCase):
             self._post('ai_chat', message='encore', thread='')
         self.assertNotIn('running', [e['type'] for e in self._raw('')], 'un tour en panne ne court plus')
 
+    def test_a_discussion_reopened_during_a_turn_shows_what_it_already_said(self):
+        """2026-12-26 : the text of a turn lived in the page that received it only. Left after a first
+        message of the assistant, the discussion came back to the user's own question."""
+        from wama.common.services import assistant_engine, conversation_store as store
+        seen, heard = [], []
+
+        def engine(user, message, **kwargs):
+            tell = kwargs['on_event']
+            tell({'type': 'delta', 'text': 'Je regarde '})
+            tell({'type': 'delta', 'text': 'vos photos.'})           # right after : kept back…
+            seen.append(self._raw('')[-1].get('said'))
+            tell({'type': 'progress', 'text': 'Outil en cours : x.'})     # … then written, whole
+            seen.append(self._raw('')[-1].get('said'))
+            tell({'type': 'step', 'step': {'tool': 'x', 'result': {}}})
+            seen.append([step['tool'] for step in self._raw('')[-1]['steps']])
+            seen.append(self._raw('autre'))
+            seen.append(store.running_turns(self.user, '')[-1]['turn'])
+            return _reponse()
+        with mock.patch.object(assistant_engine, 'run_assistant_turn', side_effect=engine):
+            assistant_engine.conversation_turn(self.user, 'longue question', thread_key='',
+                                               on_event=heard.append)
+        self.assertEqual(['Je regarde ', 'Je regarde vos photos.', ['x'], []], seen[:4])
+        self.assertEqual(['delta', 'delta', 'progress', 'step'], [e['type'] for e in heard][:4],
+                         'the surface still hears every event')
+        self.assertEqual({}, store.shown_by({'turn': seen[4]}), 'gone once the thread is written')
+        self.assertNotIn('running', [e['type'] for e in self._raw('')])
+
     def test_two_turns_of_a_discussion_keep_their_own_mark_and_say_what_they_do(self):
         """2026-12-25 (discussion n° 52) : a message sent while the assistant answers starts a second
         turn, and the server finishes the first. The mark of the second ERASED the mark of the

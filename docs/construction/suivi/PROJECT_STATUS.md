@@ -707,9 +707,9 @@ signales »). Domicile du détail : `WAMA_HARNESS §9`, bloc « Trois décisions
 - **Prouvé** : passe ciblée verte hors rouges d'autrui (nommés au message de fin) ; 37 mutations,
   une par ligne gardée, toutes rouges — dont une garde trouvée AVEUGLE et étendue (le compte dérivé
   à zéro d'une card nue).
-- 🔄 **Écrit, pas joué** : les deux gestes navigateur (poignée menée aux deux bords ; liens de la
-  ligne de tâche, contre-épreuve `neutralize='links'`).
-- **Restes** : décisions (a), (b), (c) de `WAMA_HARNESS §9` ; la doc dérivée des briques n'a reçu
+- ✅ **Joués en service après la relance du 2026-12-26 (07:40), verts** : les deux gestes navigateur
+  (poignée menée aux deux bords ; liens de la ligne de tâche, contre-épreuve `neutralize='links'` rouge).
+- **Restes** : décisions (a) et (g) de `WAMA_HARNESS §9` ((b) et (c) tranchées le même jour) ; la doc dérivée des briques n'a reçu
   que la section de la brique neuve (elle était déjà en retard sur HEAD) ; jumelle `composer_01` à
   régénérer (chantier de l'agencement) ; un dépassement d'un nom au budget de langue des tests,
   hors de ces fichiers.
@@ -801,9 +801,8 @@ quatre points à corriger, tous confrontés au code et corrigés ici ; le reste 
 
 Prouvé : 358 tests du périmètre, un seul rouge et il est à une autre session
 (`FullTextOnHoverTest.test_no_page_copies_a_text_into_its_title`) ; cinq mutations en processus,
-toutes rouges par leur cause. 🔄 Toujours écrits, pas joués : `common.preview_layout`,
-`common.preview_chat_job` (carte prise, et le code n'est pas en service avant la relance).
-⏳ À Fabien, en plus de (a)(b)(c) : (g) un modèle de conversation local non installé — refusé à la
+toutes rouges par leur cause. ✅ Joués depuis, verts : `common.preview_layout`, `common.preview_chat_job`.
+À Fabien, en plus de (a) : (g) un modèle de conversation local non installé — refusé à la
 porte et offert par le sélecteur (mesuré : 0 cas sur 7 aujourd'hui).
 
 ## §SUITE — 2026-12-26 (matin), « NOTES, ÉVALUATIONS : PANNE DU FOURNISSEUR NON RANGÉE, DISPONIBILITÉ, RELECTURE À NEUF » — ✅ commité (`5f3fb49af`, `56e9c9411`, `86b6b8916`), non poussé — 🔚 Fabien tranche le plafond du jour d'Albert, puis relancer
