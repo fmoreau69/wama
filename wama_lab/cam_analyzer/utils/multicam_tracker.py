@@ -56,7 +56,7 @@ PARKED_SPEED_FLOOR_MPS = 2.0
 #: Deux ANCRES de garés plus proches que ceci sont un même objet compté deux fois (mesure `parked_twins`).
 PARKED_TWIN_M = 2.0
 
-from .artifact_filter import is_giant_reflection as _giant_reflection, is_weak_large_box
+from .artifact_filter import is_giant_reflection as _giant_reflection, is_hidden_by_weak_large_boxes
 
 from .prediction_adapter import (make_local_frame, shuttle_trajectory, pinhole_ego,
                                ego_to_world, _shuttle_pose_at, CLASS_DIMS,
@@ -1074,16 +1074,16 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
             if not f:
                 continue
             for d in (f.detections or []):
+                # mesure seule, toutes classes (la page dessine aussi celles que le tracking ne suit pas) :
+                # ce que la bascule d'affichage des grandes boîtes faibles masque — son A/B
+                if is_hidden_by_weak_large_boxes(d, iw, ih):
+                    _weak_large_untracked[pos] += 1
                 if d.get('class_name') not in CLASS_DIMS:
                     continue
                 # Accepte les détections suivies (track_id) ET les objets SEGMENTÉS sans
                 # track_id (le tracker global les suit par position monde). Exclut les
                 # fantômes (predicted) qui n'ont ni track_id ni source segmentation.
                 if d.get('track_id') is None and d.get('source') != 'segmentation':
-                    # mesure seule : grandes boîtes faibles sans piste, que la page masque sous la
-                    # bascule d'affichage des grandes boîtes faibles — l'A/B de cette bascule
-                    if not d.get('predicted') and is_weak_large_box(d, iw, ih):
-                        _weak_large_untracked[pos] += 1
                     continue
                 if ((pos, d.get('track_id')) in _artifact_tids
                         or (_feat.get('artifact_filter', True)

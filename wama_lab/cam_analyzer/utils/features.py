@@ -202,6 +202,17 @@ FEATURES = [
             "28 → 25, relais ratés 39 → 38, aucune fusion abusive. A/B : « Continuité du suivi ».",
             default=True, scope='compute',
             processes=TRACKING),
+    Feature('split_reused_track_ids', 'Un numéro de piste repris plus loin = un autre véhicule',
+            "Le suivi par caméra repart à 1 à chaque intersection : le même numéro désigne ensuite un autre "
+            "véhicule. Un numéro revu après plus de 4 s compte désormais pour un autre véhicule dans les "
+            "événements de voie, la vitesse et le TTC par caméra, les segments temporels, et les indicateurs "
+            "d'un objet sans identité 360°. Mesuré le 2026-12-26 sur ENA_CASA : l'événement de voie le plus "
+            "long passe de 7 235 à 63 s, le conflit le plus long de 7 022 à 26 s (963 → 1 087 conflits, "
+            "411 → 413 critiques) ; à l'arrière, 13 899 TTC sous 3 s venaient de la distance du véhicule "
+            "précédent. Le tracking 360° et ses trajectoires ne la lisent pas. OFF = un numéro, un véhicule, "
+            "sur toute la vidéo. Relancer « Évènements de voie », « Distance / vitesse / TTC » et la suite.",
+            default=True, scope='compute',
+            processes=('lane_events', 'distance', 'temporal_segments', 'indicators'), legacy=False),
     Feature('class_family_gate', 'Porte de famille de classe (tracking)',
             "Le tracking 360° ne relie jamais un deux-roues (moto, vélo) à un quatre-roues "
             "(voiture, camion, bus) ni à un piéton : ni au rattachement d'une nouvelle chaîne, "
@@ -700,7 +711,8 @@ FEATURE_FAMILIES = (
                   "Comment une détection devient une position au sol : distance, centre, taille réelle."),
     FeatureFamily('tracking_360', 'Tracking 360°',
                   ('same_camera_exclusion', 'chain_lock_priority', 'birth_same_camera_guard',
-                   'class_family_gate', 'stitch_one_to_one', 'stitch_bidirectional',
+                   'split_reused_track_ids', 'class_family_gate', 'stitch_one_to_one',
+                   'stitch_bidirectional',
                    'duplicate_chain_merge', 'trajectory_twin_merge', 'artifact_filter',
                    'weak_large_boxes'),
                   "Comment un même objet est suivi d'une image à l'autre et d'une caméra à l'autre."),

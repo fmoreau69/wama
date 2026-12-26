@@ -933,3 +933,149 @@ class Sam3ResampleZonesTest(SimpleTestCase):
         self.assertIn("window._sam3FieldChange(${i}, 'resample_step', parseInt(this.value, 10) || null)", js)
         self.assertIn("window._sam3ZoneToggle(${i}, '${z}', this.checked)", js)
         self.assertIn("row.resample_zones = ['detected', 'map'].filter(z => zones.has(z));", js)
+
+
+class ReusedTrackNumberTest(SimpleTestCase):
+    """⚑ split_reused_track_ids (2026-12-26) : le suivi par caméra repart à 1 à chaque fenêtre, donc le même
+    numéro désigne un AUTRE véhicule plus loin. Mesuré sur `4da52df3` : un événement de voie de 7 235 s, et
+    13 899 TTC sous 3 s inventés à l'arrière. Chaque lecteur est éprouvé bascule allumée ET éteinte."""
+
+    def _session(self, on):
+        from types import SimpleNamespace
+        return SimpleNamespace(config={'features': {'split_reused_track_ids': on}}, gps_track=[], id='fake')
+
+    def _frames(self, *seen, **det):
+        """Une image par (instant, champs de la détection), piste numéro 7."""
+        from types import SimpleNamespace
+        return [SimpleNamespace(timestamp=t, frame_number=int(t * 12),
+                                detections=[{'track_id': 7, 'class_name': 'car', **det, **extra}])
+                for t, extra in seen]
+
+    def test_a_number_seen_again_after_a_gap_is_another_vehicle(self):
+        from wama_lab.cam_analyzer.utils.local_tracks import LocalTracks
+        tracks = LocalTracks()
+        keys = [tracks.key(7, t) for t in (0.0, 3.9, 7.9, 12.0, 13.0)]
+        self.assertEqual([(7, 0.0)] * 3 + [(7, 12.0)] * 2, keys, '4 s juste ne coupe pas, 4,1 s coupe')
+        self.assertEqual((8, 13.0), tracks.key(8, 13.0))
+        whole = LocalTracks(split=False)
+        self.assertEqual({(7, 0.0)}, {whole.key(7, t) for t in (0.0, 500.0, 7000.0)})
+
+    def test_a_lane_event_stops_with_its_vehicle(self):
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from wama_lab.cam_analyzer import models, tasks
+
+        def events(on):
+            rows, frames = [], self._frames((0.0, {}), (1.0, {}), (4.5, {'lane_id': None}), (8.0, {}), (7000.0, {}),
+                                            (7001.0, {}), lane_id=2, in_shuttle_lane=True)
+            query = mock.MagicMock()
+            query.only.return_value.order_by.return_value.iterator.return_value = frames
+
+            class Event(SimpleNamespace):
+                objects = SimpleNamespace(filter=lambda **k: SimpleNamespace(delete=lambda: None),
+                                          bulk_create=lambda new, **k: rows.extend(new))
+            with mock.patch.object(models, 'LaneEvent', Event), \
+                    mock.patch.object(models, 'DetectionFrame', SimpleNamespace(
+                        objects=SimpleNamespace(filter=lambda **k: query))):
+                tasks._compute_lane_events(SimpleNamespace(session=self._session(on)), [])
+            return [(e.track_id, e.t_enter, e.t_exit) for e in rows]
+        self.assertEqual([(7, 0.0, 8.0), (7, 7000.0, 7001.0)], events(True),
+                         'une image sans voie ne coupe pas le passage : le véhicule était là')
+        self.assertEqual([(7, 0.0, 7001.0)], events(False))
+
+    def test_the_next_vehicle_does_not_inherit_the_distance_of_the_previous_one(self):
+        from wama_lab.cam_analyzer import tasks
+
+        def ttc(on):
+            kin = tasks._track_kinematics(self._session(on))
+            for i in range(12):
+                kin.update(7, i / 12, 40.0)
+            return [kin.update(7, 500 + i / 12, 8.0)['ttc_s'] for i in range(12)]
+        self.assertEqual([None] * 12, ttc(True), 'arrêtée à 8 m : aucune approche')
+        self.assertTrue(any(v is not None for v in ttc(False)), 'le défaut : un TTC venu des 40 m du précédent')
+
+    def test_a_rerun_leaves_no_speed_of_the_previous_run(self):
+        from wama_lab.cam_analyzer.utils.distance_speed import (TrackKinematics,
+                                                                annotate_detections_with_distance)
+        det = {'track_id': 7, 'class_name': 'car', 'bbox': [0, 0, 40, 40], 'relative_speed_kmh': 55.0, 'ttc_s': 0.8}
+        annotate_detections_with_distance([det], 248, 50.0, 0.0, TrackKinematics())
+        self.assertIn('distance_m', det)
+        self.assertFalse({'relative_speed_kmh', 'ttc_s'} & set(det))
+
+    def test_the_segment_detectors_judge_one_vehicle_at_a_time(self):
+        """Une traversée : le numéro 7 passe de gauche à droite en 2 s, puis revient 7 s après sur un autre
+        piéton — un seul « objet » vu 10 s et plus, donc aucune traversée rendue, bascule éteinte."""
+        from types import SimpleNamespace
+
+        from wama_lab.cam_analyzer import tasks
+        front = SimpleNamespace(position='front', width=400, height=248, fps=12.0)
+        frames = self._frames(*[(t, {'bbox': [x, 100, x + 20, 160]}) for t, x in
+                                ((0.0, 0), (1.0, 100), (2.0, 200), (9.0, 300), (10.0, 200), (11.0, 100))],
+                              class_name='person')
+        with self._segments():
+            split = tasks._detect_crossing(self._session(True), front, frames)
+            whole = tasks._detect_crossing(self._session(False), front, frames)
+        self.assertEqual([(0.0, 2.0), (9.0, 11.0)], [(s.start_time, s.end_time) for s in split])
+        self.assertEqual([], whole)
+
+    def test_an_overtaking_is_one_vehicle_too(self):
+        from types import SimpleNamespace
+
+        from wama_lab.cam_analyzer import tasks
+        left = SimpleNamespace(position='left', width=400, height=248, fps=12.0)
+        across = ((0, 40), (1, 140), (2, 240), (3, 340))          # une traversée de l'image en 3 s
+        frames = self._frames(*[(start + t, {'bbox': [x - 20, 100, x + 20, 140]})
+                                for start in (0, 600) for t, x in across], proximity=0.5)
+        with self._segments():
+            split = tasks._detect_overtaking(self._session(True), left, frames)
+            whole = tasks._detect_overtaking(self._session(False), left, frames)
+        self.assertEqual([(0, 3), (600, 603)], [(s.start_time, s.end_time) for s in split])
+        self.assertEqual([(0, 603)], [(s.start_time, s.end_time) for s in whole])
+
+    def _segments(self):
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from wama_lab.cam_analyzer import models
+        return mock.patch.object(models, 'TemporalSegment', SimpleNamespace)
+
+    def test_a_stop_at_an_intersection_belongs_to_one_vehicle(self):
+        from unittest import mock
+
+        from wama_lab.cam_analyzer.utils.intersection_analyzer import MIN_STOPPED_FRAMES, IntersectionAnalyzer
+        from wama_lab.cam_analyzer.utils.local_tracks import LocalTracks
+        n = MIN_STOPPED_FRAMES + 2
+        frames = self._frames(*[(start + i / 12, {}) for start in (0.0, 30.0) for i in range(n)],
+                              bbox=[180, 100, 220, 120])
+
+        def tracks(on):
+            seen = []
+            with mock.patch.object(IntersectionAnalyzer, '_find_stopped_phase',
+                                   lambda self, points, speed: seen.append(len(points))):
+                IntersectionAnalyzer([], [], 12.0, 248).analyze_window(
+                    {'intersection': {'name': 'x'}, 't_enter': 0, 't_exit': 60}, frames, LocalTracks(split=on))
+            return seen
+        self.assertEqual([n, n], tracks(True))
+        self.assertEqual([2 * n], tracks(False))
+
+    def test_every_reader_goes_through_the_switch(self):
+        """Ce que les cas ci-dessus n'atteignent pas : le câblage dans les passes, et l'objet SANS identité
+        360° des indicateurs (`caméra:numéro`)."""
+        from pathlib import Path
+
+        from wama_lab.cam_analyzer import tasks
+        from wama_lab.cam_analyzer.utils import object_dimensions, prediction_adapter
+        src = Path(tasks.__file__).read_text(encoding='utf-8')
+        self.assertEqual(3, src.count('= _track_kinematics(session)'), 'analyse, passe « Distance », suivi en direct')
+        self.assertNotIn('= TrackKinematics(', src)
+        self.assertIn('analyzer.analyze_window(window, window_frames, _local_tracks(session))', src)
+        pred = Path(prediction_adapter.__file__).read_text(encoding='utf-8')
+        self.assertIn("_local = LocalTracks(split=_feat.get('split_reused_track_ids', True))", pred)
+        self.assertIn("gid = '%s:%s@%s' % ((c.position,) + _vehicle)", pred)
+        self.assertIn('tracks.key(tid, fn)', Path(object_dimensions.__file__).read_text(encoding='utf-8'))
+
+    def test_the_fix_is_on_and_says_past_runs_were_made_without_it(self):
+        f = {x.key: x for x in FEATURES}['split_reused_track_ids']
+        self.assertTrue(f.default)
+        self.assertIs(False, f.legacy, 'les calculs passés ne la portaient pas : ils se disent périmés')

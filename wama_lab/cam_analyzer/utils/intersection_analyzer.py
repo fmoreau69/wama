@@ -48,6 +48,8 @@ import logging
 import math
 from typing import Optional
 
+from .local_tracks import LocalTracks
+
 logger = logging.getLogger(__name__)
 
 # ─── Constants ────────────────────────────────────────────────────────────────
@@ -402,13 +404,15 @@ class IntersectionAnalyzer:
 
     # ── Window analysis ───────────────────────────────────────────────────
 
-    def analyze_window(self, window: dict, window_frames: list) -> list:
+    def analyze_window(self, window: dict, window_frames: list, local_tracks=None) -> list:
         """
         Analyze YOLO detection frames within an intersection window.
 
         Each frame in window_frames is a DetectionFrame-like object with:
             .timestamp : float (seconds)
             .detections: list of detection dicts
+        local_tracks: the `LocalTracks` of THIS window (a fresh one per call: windows may overlap) —
+            a track number seen again after a gap inside the window is another vehicle.
 
         Returns list of event dicts:
         {
@@ -475,6 +479,7 @@ class IntersectionAnalyzer:
         # ── Build per-track history ────────────────────────────────────────
         # Tuple: (timestamp, x_center, y_center, bbox_height, class_name, x1, y1, x2, y2)
         tracks = {}
+        local_tracks = local_tracks or LocalTracks()
 
         for frame in window_frames:
             ts = frame.timestamp
@@ -495,14 +500,14 @@ class IntersectionAnalyzer:
                 if bbox_h <= 0:
                     continue
                 cls = det.get('class_name', 'unknown')
-                tracks.setdefault(tid, []).append(
+                tracks.setdefault(local_tracks.key(tid, ts), []).append(
                     (ts, x_center, y_center, bbox_h, cls, x1, y1, x2, y2)
                 )
 
         # ── Analyze each track ─────────────────────────────────────────────
         events = []
 
-        for tid, points in tracks.items():
+        for (tid, _), points in tracks.items():
             if len(points) < MIN_STOPPED_FRAMES:
                 continue
 

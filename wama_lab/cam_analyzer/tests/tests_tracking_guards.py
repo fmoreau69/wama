@@ -16,7 +16,8 @@ from types import SimpleNamespace
 from django.conf import settings
 from django.test import SimpleTestCase
 
-from wama_lab.cam_analyzer.utils.artifact_filter import is_giant_reflection, is_weak_large_box
+from wama_lab.cam_analyzer.utils.artifact_filter import (is_giant_reflection, is_hidden_by_weak_large_boxes,
+                                                        is_weak_large_box)
 from wama_lab.cam_analyzer.utils.multicam_tracker import box_iou, claims_distinct_box
 from wama_lab.cam_analyzer.utils.prediction_adapter import ground_ego
 
@@ -119,6 +120,22 @@ class WeakLargeBoxTest(SimpleTestCase):
         self.assertEqual(2, src.count('if (hiddenAsArtifact(det, '))
         self.assertEqual(2, src.count('isGiantReflection(det, '), 'la définition et le seul appel, dans la règle')
 
+    def test_the_reported_count_is_what_the_page_hides_with_the_switch_and_not_without(self):
+        """Le premier compte du vrai passage (2026-12-26) disait 4 503 à l'arrière pour 393 : il prenait les
+        reflets géants, que la page masquait déjà, et sautait les classes que le tracking ne suit pas."""
+        ctx, _ = self._page()
+        weak = {'bbox': [100, 100, 408, 248], 'confidence': 0.2, 'class_name': 'car'}
+        cases = [weak, {**weak, 'class_name': 'train'}, {**weak, 'bbox': [0, 0, 408, 248]},
+                 {**weak, 'track_id': 745}, {**weak, 'source': 'segmentation'}, {**weak, 'predicted': True},
+                 {**weak, 'confidence': 0.9}]
+
+        def hidden(feat, det):
+            ctx.eval('camFeat = %s;' % json.dumps(feat))
+            return ctx.eval('hiddenAsArtifact(%s, 408, 248)' % json.dumps(det))
+        counted = [is_hidden_by_weak_large_boxes(d, 408, 248) for d in cases]
+        self.assertEqual([hidden({'weak_large_boxes': True}, d) and not hidden({}, d) for d in cases], counted)
+        self.assertEqual([True, True, False, False, False, False, False], counted)
+
     def test_the_tracking_counts_what_the_display_switch_hides(self):
         # le TEXTE des modules (`Path.read_text`) : `inspect.getsource` relit le disque par `linecache`,
         # et une contre-épreuve en mémoire n'y paraissait pas (vert sur la clé retirée, 2026-12-26)
@@ -127,6 +144,10 @@ class WeakLargeBoxTest(SimpleTestCase):
         self.assertIn("'untracked_weak_large': dict(_weak_large_untracked)",
                       Path(mt.__file__).read_text(encoding='utf-8'))
         self.assertIn("rs['untracked_weak_large']", Path(tasks.__file__).read_text(encoding='utf-8'))
+        src = Path(mt.__file__).read_text(encoding='utf-8')
+        self.assertLess(src.index('if is_hidden_by_weak_large_boxes(d, iw, ih):'),
+                        src.index("if d.get('class_name') not in CLASS_DIMS:"),
+                        'compté AVANT le tri des classes suivies : la page dessine aussi les autres')
 
 
 class SameCameraExclusionTest(SimpleTestCase):

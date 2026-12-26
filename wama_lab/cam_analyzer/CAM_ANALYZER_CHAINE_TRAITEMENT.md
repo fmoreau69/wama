@@ -593,6 +593,7 @@ section qui la concerne et dans le CHANGELOG.
 | `gps_latency` | OFF | hybrid | la synchro vidéo → GPS ajoute la latence du GPS mesurée par « Cap visuel » (+0,55 s sur ENA_CASA, 2026-10-13) |
 | `artifact_filter` | ON | hybrid | masque les reflets/artefacts fixes (bbox immobile pendant que la navette avance) |
 | `weak_large_boxes` | OFF | live | sous `artifact_filter`, masque aussi les grandes boîtes faibles SANS piste (> 25 % de l'image, conf < 0,35) — 110 fausses sur 111 mesurées le 2026-12-26 ; jamais celles d'une piste (18 vrais véhicules proches sur 89) |
+| `split_reused_track_ids` | ON | compute | un numéro de piste par caméra revu après plus de 4 s est un autre véhicule : événements de voie, conflits, vitesse et TTC par caméra, segments, indicateurs d'un objet sans identité 360° (2026-12-26) |
 | `anchor_heading` | ON | live | cap des garés = consensus axial du ratio sur toute la vie du track |
 | `heading_cluster` | ON | compute | prior de cap : garés voisins <15 m partagent leur axe |
 | `sam3_interp` | ON | live | interpolation des marquages SAM3 entre keyframes (fondu aux bords) |
@@ -919,7 +920,8 @@ est écrit ci-dessus, chacun mesuré :
 - **un objet est un SEGMENT de `track_id` local, pas un `global_track_id`** : la mesure se fait AVANT
   le tracking 360°, pour servir aussi le TTC, qui place au pinhole sans identifiant global ; un
   `track_id` se réutilise (≈ 65 % s'étendent sur plus de 60 s), un trou de plus de 4 s ouvre un autre
-  objet.
+  objet — règle sortie au commun de l'app le 2026-12-26 (`utils/local_tracks`), lue aussi par les
+  événements de voie, le TTC par caméra, les segments et les indicateurs (⚑ `split_reused_track_ids`).
 Le facteur servi est **RELATIF** : la hauteur apparente de l'objet rapportée à la médiane de son
 groupe (caméra, classe), jamais l'absolu — le biais commun d'une caméra par portée reste à ⚑
 `range_correction`, sans double correction (contre-épreuve : servir l'absolu fait rougir la garde
@@ -1359,7 +1361,9 @@ L'IDENTIQUE (ancres, rapport, chaîne entière) ; cochée, les 20 fenêtres où 
 leurs nombres, et les 8 insertions et 3 « inséré » qui changent sont tous dans les 7 fenêtres reprises ;
 écart entre caméras 7,90 → 8,01 m, garés appariés 1,104 → 1,113 m, TTC 106 → 98 — ni gain ni perte
 établis, faute de vérité terrain sur ces passages. ⏳ `decision:cam-repli-des-ancres` Fabien : cocher ou non `abeam_front_fallback` sur `4da52df3`.
-⚠ **Le tracking relit sa propre sortie** : chaque calcul mesure l'inclinaison des caméras par
+⚠ **Le tracking relit sa propre sortie** (revu le 2026-12-26 : une relance sans autre changement a porté la
+gauche de 20 à 24°, la droite de 19 à 24°, et l'accord avant→gauche à 10-15 m de 0,75 à 0,61 — ce que ⚑
+`stable_ground_calib` empêche) : chaque calcul mesure l'inclinaison des caméras par
 l'écartement des garés et l'enregistre (`tasks.py`, `_cfg['offset_pitch']`), le suivant l'applique
 (`multicam_tracker`, ⚑ offset_pitch_calib). Mesuré : 10:50 a appliqué arrière 16,25° / avant 13,05°
 (29/10) et mesuré 15,75° / 13,55° (droite 19,0° stable). Deux calculs de suite ne se comparent donc
@@ -1875,6 +1879,10 @@ Fabien. `live_analysis_task`
 1. **Artefacts** (⚑ `artifact_filter` ON) : `artifact_filter.detect_static_artifacts` — bbox dont le centre
    dérive < 4 px RMS pendant ≥ 10 s alors que la navette a parcouru ≥ 8 m → `artifact:true`, **exclu de
    l'association** ; + `is_giant_reflection` (bbox > 50 % image ∧ conf < 0,55).
+   ⚠ *Mesuré le 2026-12-26 sur `4da52df3`* : les 3 pistes que le critère d'immobilité y marque (avant 666 et
+   721, droite 346) sont de VRAIES voitures, vues sur la vidéo ; il n'y trouve aucun reflet. Appliqué par
+   passage plutôt que par numéro, il en marquerait davantage (9 pistes neuves hors plein écran, toutes
+   vraies). ⏳ `decision:cam-filtre-reflets-fixes` Fabien : revoir ou retirer ce critère.
 2. **Position ego par détection** : si ⚑ `auto_ground_calib` ou ⚑ `depth_estimation` ON **et** calib
    présente → `ground_ego` (projection du bas de bbox, valide **1 < Y < 40 m**, sinon `None`) ; **sinon
    `pinhole_ego`** (rejette bbox coupée `x1 ≤ 8 ∨ x2 ≥ iw−8`). ⚠ Le repli `ground_ego→pinhole` est
@@ -2867,6 +2875,10 @@ chaîne (4 s) le rattache encore. **Faux deux fois**, vérifié dans la source i
    object survives between two intersections separated by minutes »* (`tasks.py:1065-1069`).
    La fenêtre de 4 s du verrou est là **pour ça**, et elle est bien dimensionnée : sur cette
    session, **28 fenêtres, écart minimum 19,3 s** (médiane 49 s) — **zéro** en dessous de 4 s.
+
+⚠ *Complément du 2026-12-26* : le VERROU s'en gardait, les lecteurs qui regroupent par numéro sur toute la
+vidéo, non — un événement de voie durait 7 235 s et le TTC par caméra partait de la distance du véhicule
+précédent. Corrigé, ⚑ `split_reused_track_ids` (CHANGELOG du jour).
 
 *Les 3 496 « réutilisations à plus de 4 s » que j'avais relevées sur `front` sont donc le
 fonctionnement NORMAL : un identifiant local de fenêtre qui réapparaît une fenêtre plus tard,

@@ -37,6 +37,8 @@ import math
 from collections import deque
 from typing import Optional
 
+from .local_tracks import LocalTracks
+
 # Hauteur réelle moyenne (mètres) par classe COCO/BDD utile au shuttle
 CLASS_REAL_HEIGHT_M = {
     'person': 1.7, 'pedestrian': 1.7,
@@ -121,15 +123,19 @@ class TrackKinematics:
 
     Per track we keep a short history of EMA-smoothed (timestamp,
     distance) samples and fit a least-squares slope over the last
-    `_SPEED_WINDOW_S`. Smoothing + windowed regression is what tames the
-    frame-to-frame differentiation noise; the raw distance is NOT altered
-    here — only the internal copy used to derive the speed.
+    `_SPEED_WINDOW_S`. A track number seen again after a gap is ANOTHER
+    vehicle (`local_tracks`): without that split its first distances were
+    smoothed from the previous vehicle's, which made up an approach speed
+    and a TTC (`split=False` = that former behaviour). Smoothing + windowed
+    regression is what tames the frame-to-frame differentiation noise; the raw
+    distance is NOT altered here — only the internal copy used to derive the speed.
     """
-    def __init__(self):
-        # track_id -> last EMA-smoothed distance (m)
-        self._smooth: dict[int, float] = {}
-        # track_id -> deque[(timestamp, smoothed_distance)]
-        self._hist: dict[int, deque] = {}
+    def __init__(self, *, split=True):
+        self._tracks = LocalTracks(split=split)
+        # vehicle key -> last EMA-smoothed distance (m)
+        self._smooth: dict[tuple, float] = {}
+        # vehicle key -> deque[(timestamp, smoothed_distance)]
+        self._hist: dict[tuple, deque] = {}
 
     def update(self, track_id, timestamp: float, distance_m: float) -> dict:
         """
@@ -138,8 +144,9 @@ class TrackKinematics:
         Values are None until enough baseline is accumulated, or when the
         estimate is physically implausible (rejected rather than emitted).
         """
-        prev_s = self._smooth.get(track_id)
-        hist = self._hist.get(track_id)
+        key = self._tracks.key(track_id, timestamp)
+        prev_s = self._smooth.get(key)
+        hist = self._hist.get(key)
 
         if prev_s is None or hist is None or not hist:
             # First sample for this track: seed, nothing to differentiate.
@@ -156,9 +163,9 @@ class TrackKinematics:
                     d_in = prev_s + math.copysign(max_step, delta)
             d_s = _EMA_ALPHA * d_in + (1.0 - _EMA_ALPHA) * prev_s
 
-        self._smooth[track_id] = d_s
+        self._smooth[key] = d_s
         if hist is None:
-            hist = self._hist[track_id] = deque(maxlen=_MAX_HISTORY)
+            hist = self._hist[key] = deque(maxlen=_MAX_HISTORY)
         hist.append((timestamp, d_s))
 
         rel_speed_kmh = None
@@ -199,6 +206,9 @@ def annotate_detections_with_distance(
         if d is None:
             continue
         det['distance_m'] = d
+        # Un recalcul part de ZÉRO : ce qu'il ne rend pas ne garde pas la valeur du calcul d'avant.
+        det.pop('relative_speed_kmh', None)
+        det.pop('ttc_s', None)
         track_id = det.get('track_id')
         if track_id is not None:
             k = kinematics.update(track_id, timestamp, d)

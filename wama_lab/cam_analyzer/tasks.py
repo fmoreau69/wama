@@ -227,6 +227,20 @@ def _detect_close_following(session, camera, frames,
     return _merge_segments(segments, merge_gap)
 
 
+def _local_tracks(session):
+    """Le suivi des numéros de piste d'UNE caméra (`utils/local_tracks`), selon ⚑ split_reused_track_ids."""
+    from .utils.features import enabled
+    from .utils.local_tracks import LocalTracks
+    return LocalTracks(split=enabled(session, 'split_reused_track_ids'))
+
+
+def _track_kinematics(session):
+    """La vitesse relative et le TTC des pistes d'UNE caméra (`utils/distance_speed`), selon la même bascule."""
+    from .utils.distance_speed import TrackKinematics
+    from .utils.features import enabled
+    return TrackKinematics(split=enabled(session, 'split_reused_track_ids'))
+
+
 def _detect_overtaking(session, camera, frames,
                        min_duration=1.0, min_proximity=0.15):
     """
@@ -240,8 +254,9 @@ def _detect_overtaking(session, camera, frames,
 
     frame_width = camera.width or 1920
 
-    # Track horizontal positions by track_id
-    tracks = {}  # track_id -> [(timestamp, x_center, class_name, proximity)]
+    # Track horizontal positions by vehicle: a reused track number is another one
+    local = _local_tracks(session)
+    tracks = {}  # (track_id, first seen) -> [(timestamp, x_center, class_name, proximity)]
     for frame in frames:
         for d in frame.detections:
             tid = d.get('track_id')
@@ -249,7 +264,7 @@ def _detect_overtaking(session, camera, frames,
                 continue
             bbox = d.get('bbox', [0, 0, 0, 0])
             x_center = (bbox[0] + bbox[2]) / 2.0
-            tracks.setdefault(tid, []).append((
+            tracks.setdefault(local.key(tid, frame.timestamp), []).append((
                 frame.timestamp,
                 x_center,
                 d.get('class_name', 'unknown'),
@@ -257,7 +272,7 @@ def _detect_overtaking(session, camera, frames,
             ))
 
     segments = []
-    for tid, points in tracks.items():
+    for (tid, _), points in tracks.items():
         if len(points) < 2:
             continue
 
@@ -316,8 +331,9 @@ def _detect_crossing(session, camera, frames,
     crossing_classes = {'person', 'bicycle', 'pedestrian'}
     frame_width = camera.width or 1920
 
-    # Track lateral positions by track_id
-    tracks = {}  # track_id -> [(timestamp, x_center, class_name)]
+    # Track lateral positions by vehicle: a reused track number is another one
+    local = _local_tracks(session)
+    tracks = {}  # (track_id, first seen) -> [(timestamp, x_center, class_name)]
     for frame in frames:
         for d in frame.detections:
             cls = d.get('class_name', '').lower()
@@ -328,12 +344,12 @@ def _detect_crossing(session, camera, frames,
                 continue
             bbox = d.get('bbox', [0, 0, 0, 0])
             x_center = (bbox[0] + bbox[2]) / 2.0
-            tracks.setdefault(tid, []).append((
+            tracks.setdefault(local.key(tid, frame.timestamp), []).append((
                 frame.timestamp, x_center, d.get('class_name', 'unknown')
             ))
 
     segments = []
-    for tid, points in tracks.items():
+    for (tid, _), points in tracks.items():
         if len(points) < 2:
             continue
 
@@ -414,7 +430,7 @@ def _detect_intersection_insertion(session, camera, frames):
         if not window_frames:
             continue
 
-        results = analyzer.analyze_window(window, window_frames)
+        results = analyzer.analyze_window(window, window_frames, _local_tracks(session))
         for r in results:
             # ── Pertinence : véhicule d'intérêt aux intersections ────────
             # Ne sont « d'intérêt » que les usagers de la route qui INTERAGISSENT
@@ -448,7 +464,9 @@ def _detect_intersection_insertion(session, camera, frames):
 def _compute_lane_events(camera, intersection_windows):
     """
     Phase 3 — scan a camera's DetectionFrame rows in chronological order and
-    emit one LaneEvent per (track_id, lane_id) contiguous span.
+    emit one LaneEvent per (vehicle, lane_id) contiguous span. A vehicle is a
+    track number until it disappears (`utils/local_tracks`): the number alone
+    chained the next vehicle to it, minutes later — 7 235 s for one event.
 
     Reads detections that were tagged with `lane_id` + `in_shuttle_lane`
     during the YOLO loop (Phase 2). Untagged detections (no track_id, no
@@ -458,9 +476,10 @@ def _compute_lane_events(camera, intersection_windows):
 
     LaneEvent.objects.filter(camera=camera).delete()
 
-    # active[track_id] = {lane_id, in_shuttle_lane, t_enter, last_t, class_name}
+    # active[(track_id, first seen)] = {lane_id, in_shuttle_lane, t_enter, last_t, class_name}
     active: dict = {}
     events: list = []
+    local = _local_tracks(camera.session)
 
     def _close(track_id: int, cur: dict):
         events.append(LaneEvent(
@@ -483,14 +502,17 @@ def _compute_lane_events(camera, intersection_windows):
         for det in (frame.detections or []):
             track_id = det.get('track_id')
             lane_id = det.get('lane_id')
-            if track_id is None or lane_id is None or lane_id < 0:
+            if track_id is None:
+                continue
+            vehicle = local.key(track_id, ts)   # vu, même sans voie : sa présence ne s'interrompt pas
+            if lane_id is None or lane_id < 0:
                 continue
             in_lane = bool(det.get('in_shuttle_lane', False))
             cls_name = det.get('class_name', '')
 
-            cur = active.get(track_id)
+            cur = active.get(vehicle)
             if cur is None:
-                active[track_id] = {
+                active[vehicle] = {
                     'lane_id': lane_id,
                     'in_shuttle_lane': in_lane,
                     't_enter': ts,
@@ -500,7 +522,7 @@ def _compute_lane_events(camera, intersection_windows):
                 continue
             if cur['lane_id'] != lane_id:
                 _close(track_id, cur)
-                active[track_id] = {
+                active[vehicle] = {
                     'lane_id': lane_id,
                     'in_shuttle_lane': in_lane,
                     't_enter': ts,
@@ -510,7 +532,7 @@ def _compute_lane_events(camera, intersection_windows):
             else:
                 cur['last_t'] = ts
 
-    for track_id, cur in active.items():
+    for (track_id, _), cur in active.items():
         _close(track_id, cur)
 
     if events:
@@ -1265,8 +1287,7 @@ def process_session_task(self, session_id: str, force_rerun: bool = False,
 
             # Kinematics tracker reset per-camera so track_id collisions
             # between cameras don't pollute each other's distance history.
-            from .utils.distance_speed import TrackKinematics
-            _kinematics = TrackKinematics()
+            _kinematics = _track_kinematics(session)
 
             # Trace le FOV V utilisé pour l'annotation des distances de CETTE caméra →
             # camera_geometry() peut corriger les sessions annotées avec un ancien FOV
@@ -1780,7 +1801,7 @@ def compute_distance_task(self, session_id: str):
     from .models import AnalysisSession, DetectionFrame
     from .utils.pass_tracking import mark_started, mark_completed, mark_failed
     from .utils.distance_speed import (annotate_detections_with_distance,
-                                       DEFAULT_FOV_V_DEG, TrackKinematics)
+                                       DEFAULT_FOV_V_DEG)
 
     try:
         session = AnalysisSession.objects.select_related('profile').get(pk=session_id)
@@ -1801,7 +1822,7 @@ def compute_distance_task(self, session_id: str):
             fov_v = DEFAULT_FOV_V_DEG.get(cam.position, 60.0)
             _console(session.user_id,
                      f"Recalcul distance/vitesse/TTC [{cam.position}] (FOV V {fov_v}°)")
-            kin = TrackKinematics()   # reset par caméra (collisions de track_id)
+            kin = _track_kinematics(session)   # reset par caméra (collisions de track_id)
             n = 0
             for df in qs.iterator(chunk_size=500):
                 dets = df.detections or []
@@ -2413,7 +2434,7 @@ def live_analysis_task(self, session_id: str):
     from .models import AnalysisSession, DetectionFrame
     from .utils.coverage import missing_ranges, add_coverage
     from .utils.distance_speed import (annotate_detections_with_distance,
-                                       DEFAULT_FOV_V_DEG, TrackKinematics)
+                                       DEFAULT_FOV_V_DEG)
 
     session = AnalysisSession.objects.select_related('profile').get(pk=session_id)
     profile = session.profile
@@ -2489,7 +2510,7 @@ def live_analysis_task(self, session_id: str):
                 continue
             imgsz = ((max(width, height) + 31) // 32) * 32
             fov_v = DEFAULT_FOV_V_DEG.get(pos, 60.0)
-            kin = TrackKinematics()
+            kin = _track_kinematics(session)
             cap.set(cv2.CAP_PROP_POS_FRAMES, f0)
             new_frames = []
             for fi in range(f0, f1 + 1):

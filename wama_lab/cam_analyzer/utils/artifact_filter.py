@@ -83,9 +83,26 @@ def is_weak_large_box(det, iw, ih, area_frac=0.25, max_conf=0.35):
     return conf < max_conf and frac > area_frac
 
 
+def is_hidden_by_weak_large_boxes(det, iw, ih):
+    """Ce que ⚑ `weak_large_boxes` masque EN PLUS à l'écran : une grande boîte faible, sans piste, que le
+    seuil des reflets géants ne masquait pas déjà (miroir de `hiddenAsArtifact`, index.js). C'est le
+    compte dit en console : il a d'abord inclus les reflets géants et oublié les classes que le tracking ne
+    suit pas (« train ») — 4 503 annoncées à l'arrière pour 393 (2026-12-26)."""
+    return (det.get('track_id') is None and det.get('source') != 'segmentation' and not det.get('predicted')
+            and is_weak_large_box(det, iw, ih) and not is_giant_reflection(det, iw, ih))
+
+
 def detect_static_artifacts(session, min_dur_s=10.0, max_px_drift=4.0,
                             min_shuttle_move_m=8.0, min_obs=20):
-    """Retourne {(position, track_id), ...} des tracks par-caméra jugés artefacts."""
+    """Retourne {(position, track_id), ...} des tracks par-caméra jugés artefacts.
+
+    ⚠ Groupé par NUMÉRO sur toute la session, VOLONTAIREMENT, alors qu'un numéro repris désigne un autre
+    véhicule (`local_tracks`). Essayé par passage le 2026-12-26 sur `4da52df3`, à seuils égaux, jugé sur la
+    vidéo : hors boîtes plein écran (déjà prises par `is_giant_reflection`), les 9 marques neuves sont TOUTES
+    de vrais véhicules — un fourgon qui suit la navette, des garés lointains. Un véhicule qui nous suit à
+    distance constante est aussi immobile dans l'image qu'un reflet : c'est le critère qu'il faut revoir
+    avant de découper. Les 3 marques d'aujourd'hui (avant 666 et 721, droite 346) sont elles aussi de
+    vraies voitures."""
     from ..models import DetectionFrame
     sh = _shuttle_positions(session)
     if not sh:

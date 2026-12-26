@@ -13,8 +13,8 @@ La projection sol ne dépend pas de la taille de l'objet : c'est ce qui en fait 
 
 Un OBJET est un SEGMENT continu d'un identifiant de suivi LOCAL (`track_id` d'une caméra) : mesuré le
 même jour, ~65 % des identifiants couvrent plus d'une minute, signe qu'ils se réutilisent d'une
-fenêtre à l'autre. Un trou de plus de `SEGMENT_GAP_S` ouvre un nouvel objet — la tolérance du verrou de
-chaîne du tracking 360° (4 s). L'identité inter-caméras (`global_track_id`) viendra avec la longueur et
+fenêtre à l'autre. Un trou de plus de 4 s ouvre un nouvel objet (`local_tracks.LocalTracks`, sorti
+d'ici le 2026-12-26 pour servir aussi les événements de voie et le TTC par caméra). L'identité inter-caméras (`global_track_id`) viendra avec la longueur et
 la largeur, qui demandent le cap du véhicule, connu après le tracking.
 
 Rangement : `session.config['object_scales']` = {caméra: {track_id: [[image début, image fin,
@@ -30,8 +30,6 @@ from django.apps import apps
 
 logger = logging.getLogger(__name__)
 
-#: Trou (s) au-delà duquel un même `track_id` local désigne un AUTRE objet.
-SEGMENT_GAP_S = 4.0
 #: Marge (px) d'une boîte « entière » : la hauteur ne vaut que si aucun bord n'est touché.
 FULL_BOX_MARGIN_PX = 8.0
 
@@ -63,6 +61,7 @@ def collect_views(session):
     from wama_data.functions.geometry.object_dimensions import CHECK_RANGE_M
     from .distance_speed import CLASS_REAL_HEIGHT_M
     from .features import effective
+    from .local_tracks import REUSE_GAP_S, LocalTracks
     from .multicam_tracker import session_ground_projectors
     from .prediction_adapter import camera_geometry, ground_ego
     DF = apps.get_model('cam_analyzer', 'DetectionFrame')
@@ -76,8 +75,7 @@ def collect_views(session):
     for cam in session.cameras.filter(position__in=list(projectors)):
         pos, gp, g = cam.position, projectors[cam.position], geo[cam.position]
         iw, ih = cam.width or 384, cam.height or 248
-        gap = SEGMENT_GAP_S * (cam.fps or 12.0)
-        open_seg = {}   # track_id -> [début, dernière image]
+        tracks = LocalTracks(REUSE_GAP_S * (cam.fps or 12.0))   # en IMAGES
         frames = DF.objects.filter(camera=cam).only('frame_number', 'detections').order_by('frame_number')
         for f in frames.iterator(chunk_size=2000):
             fn = f.frame_number
@@ -88,11 +86,8 @@ def collect_views(session):
                 cls = (d.get('class_name') or '').lower()
                 if cls not in CLASS_REAL_HEIGHT_M:
                     continue
-                seg = open_seg.get(tid)
-                if seg is None or fn - seg[1] > gap:
-                    seg = open_seg[tid] = [fn, fn]
-                seg[1] = fn
-                segments[(pos, tid, seg[0])] = fn
+                start = tracks.key(tid, fn)[1]
+                segments[(pos, tid, start)] = fn
                 dm, bb = d.get('distance_m'), d.get('bbox')
                 if dm is None or not bb or bbox_edges(bb, iw, ih, margin_px=FULL_BOX_MARGIN_PX):
                     continue
@@ -101,11 +96,11 @@ def collect_views(session):
                     continue
                 # même axe des deux côtés : la profondeur le long de l'axe optique (`pinhole_ego`
                 # rend (latéral, distance_m × dist_scale))
-                views.append(((pos, tid, seg[0]), (pos, cls), ge[1], dm * g['dist_scale']))
+                views.append(((pos, tid, start), (pos, cls), ge[1], dm * g['dist_scale']))
                 if d.get('polygons'):
                     three = contour_ground_points(gp, d['polygons'])
                     if three is not None:
-                        footprints.append(((pos, tid, seg[0]), cls, ge[1]) + three)
+                        footprints.append(((pos, tid, start), cls, ge[1]) + three)
     return views, segments, sorted(projectors), footprints
 
 

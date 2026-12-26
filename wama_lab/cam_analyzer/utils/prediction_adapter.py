@@ -638,9 +638,12 @@ def annotate_prediction_indicators(session, method='speed_accel', max_range_m=45
 
     # Collecte par global_track_id, avec position MONDE de chaque détection (toutes caméras).
     by_gid = defaultdict(list)   # gid -> [(ts, det, frame_obj, e, n, ego_long, class)]
+    from .local_tracks import LocalTracks
     for c in cams:
         iw = getattr(c, 'width', None) or 384
         ih = getattr(c, 'height', None) or 248
+        # un numéro de piste repris plus loin est un AUTRE véhicule (⚑ split_reused_track_ids)
+        _local = LocalTracks(split=_feat.get('split_reused_track_ids', True))
         q = DF.objects.filter(camera=c)
         if frame_range:
             q = q.filter(frame_number__gte=frame_range[0], frame_number__lte=frame_range[1])
@@ -657,10 +660,11 @@ def annotate_prediction_indicators(session, method='speed_accel', max_range_m=45
                 if d.get('artifact'):
                     continue
                 gid = d.get('global_track_id')
+                _vehicle = _local.key(d['track_id'], f.frame_number / fps) if d.get('track_id') is not None else None
                 if gid is None:
-                    if d.get('track_id') is None:
+                    if _vehicle is None:
                         continue
-                    gid = c.position + ':' + str(d['track_id'])
+                    gid = '%s:%s@%s' % ((c.position,) + _vehicle)
                 _g = _geo[c.position]
                 ego, _psrc = None, None
 
