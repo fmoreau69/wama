@@ -745,8 +745,9 @@ register(Registry(
     permission='auth', provenance=SYSTEM, url_name='common:languages_catalog',
     doc='docs/construction/ia/WAMA_QUALITE.md §10.13',
     description="Les langues que WAMA sert : pour chacune, son nom (en français et dans la langue "
-                "elle-même), les modèles qui la déclarent et leurs tâches — ceux que le compte voit, "
-                "jamais le modèle privé d'un autre —, les réglages des apps qui l'offrent, le choix "
+                "elle-même), les modèles qui la déclarent et leurs tâches — ici ceux de tous "
+                "(système et publics), la page et l'outil y ajoutant ceux du compte, jamais le "
+                "modèle privé d'un autre —, les réglages des apps qui l'offrent, le choix "
                 "offert au compte, et les paires de traduction déjà notées. Une "
                 "langue qu'une app offre sans paire notée est à mesurer : c'est ce tableau qui dit "
                 "où l'évaluation de la traduction doit aller. Les modèles qui lisent ou écrivent du "

@@ -614,15 +614,18 @@ def _failure_class_of(app_id: str, card):
     `task_skeleton._failure`, qui porte son lancement) — None quand ce lancement n'a écrit aucun échec :
     une card ARRÊTÉE (`stop_instance` efface sa tâche) ou refusée après un crash (« relancer
     manuellement ») n'est pas en échec passager, quel qu'ait été son échec d'avant (revérification du
-    2026-12-25). Une card sans champ de tâche lit son dernier échec."""
+    2026-12-25). Le fait est rangé sous l'APP de la surface (`run_outcome.record` → `surface_app`) :
+    une card de domaine (`enhancer.audio`) se lit sous `enhancer` (seconde relecture à neuf). Toute
+    card que le ▶ commun lance porte sa tâche (`process_control.begin_processing`, champ `task_id`)."""
     from wama.common.models import RunOutcome
-    facts = RunOutcome.objects.filter(signal='echec', app=app_id, object_type=type(card).__name__,
-                                      object_id=card.pk)
-    if hasattr(card, 'task_id'):
-        if not card.task_id:
-            return None
-        facts = facts.filter(detail__lancement=card.task_id)
-    fact = facts.order_by('-occurred_at').values_list('detail', flat=True).first()
+    from wama.common.utils.app_modes import surface_app
+    launch = getattr(card, 'task_id', '') or ''
+    if not launch:
+        return None
+    fact = (RunOutcome.objects.filter(signal='echec', app=surface_app(app_id),
+                                      object_type=type(card).__name__, object_id=card.pk,
+                                      detail__lancement=launch)
+            .order_by('-occurred_at').values_list('detail', flat=True).first())
     return None if fact is None else str(fact.get('classe') or '')
 
 
@@ -638,11 +641,12 @@ def retake_failures(item, app_id: str, outcome: str) -> list:
     Quand plus AUCUNE card du lot de `item` n'est en cours, chaque card dont le lancement EN COURS a
     échoué en PASSAGER (`_failure_class_of` — une card arrêtée par l'utilisateur ou refusée après un
     crash n'en est pas) repart par le ▶ commun (`item_views.start_one_item`), dans le mode du geste qui
-    l'avait lancée (séquentiel, optimisé), au plus `network_retry.failed_retries()` fois (défaut 3) ;
-    un refus du modèle, une erreur de la route, ne repartent jamais. Quand rien ne repart plus, la fin
-    de passe est DITE au propriétaire (sa console) : ce qui reste en échec, et ce que les relances ont
-    rattrapé — une fois par lancement (`_said_key`). Une card sans lot n'est pas concernée. Rend les
-    cards relancées."""
+    l'avait lancée (séquentiel, optimisé — sa NOTE, `_note_key`, que la fin du lancement n'efface pas),
+    au plus `network_retry.failed_retries()` fois (défaut 3) ; un refus du modèle, une erreur de la
+    route, ne repartent jamais. Quand rien ne repart plus, la fin de passe est DITE au propriétaire (sa
+    console) : ce qui reste en échec et pourquoi (relances épuisées, arrêt, refus de la relance avec
+    sa raison), et ce que les relances ont rattrapé — une fois par lancement (`_said_key`). Une card
+    sans lot n'est pas concernée. Rend les cards relancées."""
     from django.contrib.auth import get_user_model
     from django.core.cache import cache
 
@@ -651,7 +655,6 @@ def retake_failures(item, app_id: str, outcome: str) -> list:
     from wama.common.services.process_runs import OPEN_STATES
     from wama.common.utils.batch_common import batch_of
     from wama.common.utils.network_retry import failed_retries
-    from wama.common.utils.task_skeleton import launch_facts
 
     fresh = type(item).objects.filter(pk=item.pk).first()
     if fresh is None or batch_of(fresh) is None:
@@ -688,22 +691,30 @@ def retake_failures(item, app_id: str, outcome: str) -> list:
         played = cache.get(_retake_key(card)) or 0
         cause = _failure_class_of(app_id, card)
         owner = users.filter(pk=getattr(card, 'user_id', None)).first()
-        if cause != 'transient' or played >= budget or declared is None or owner is None:
-            lasting.append((card, played, cause))
+        if cause != 'transient' or played >= budget:
+            lasting.append((card, played, cause, ''))
             continue
-        # Le MODE du geste qui avait lancé la card (la mémoire de son lancement, comme le passage
-        # suivant d'une répétition, `_next_pass`) : une relance ne casse pas l'ordre optimisé du lot.
-        mode = launch_facts(app_id, card.pk, launch_of(card)).get(MODE) or SEQUENTIAL
-        if mode not in gestures:
-            gestures[mode] = gesture(mode, owner)
-        _item, _task, denied = start_one_item(declared, card.pk, user=owner, batch_mode=gestures[mode])
+        if declared is None or owner is None:
+            lasting.append((card, played, cause, "aucune déclaration de lancement" if declared is None
+                            else "propriétaire introuvable"))
+            continue
+        # Le MODE du geste qui avait lancé la card : sa NOTE (`note_gesture`, posée par le ▶ sous
+        # son verrou), que la fin du lancement n'efface pas — la mémoire du lancement, elle, est
+        # refermée avant que la fin de passe ne se décide (`task_skeleton._close_launch`).
+        mode = (cache.get(_note_key(type(card), card.pk)) or {}).get('mode') or SEQUENTIAL
+        key = (mode, owner.pk)
+        if key not in gestures:
+            gestures[key] = gesture(mode, owner)
+        # Le compteur est posé AVANT l'envoi : une tâche qui échoue aussitôt le lit déjà.
+        cache.set(_retake_key(card), played + 1, _RETAKE_TTL_S)
+        _item, _task, denied = start_one_item(declared, card.pk, user=owner, batch_mode=gestures[key])
         if denied is None:
-            cache.set(_retake_key(card), played + 1, _RETAKE_TTL_S)
             retaken.append(card)
             _tell_requester(owner, app_id, card, f"Échec passager : relance automatique {played + 1} "
                                                  f"sur {budget} (fin de passe du lot).", level='info')
         else:
-            lasting.append((card, played, cause))
+            cache.set(_retake_key(card), played, _RETAKE_TTL_S)
+            lasting.append((card, played, cause, str(denied[1] or '')))
     for chosen in gestures.values():
         gesture_sent(chosen)
     if retaken:
@@ -717,16 +728,19 @@ def retake_failures(item, app_id: str, outcome: str) -> list:
         _tell_requester(users.filter(pk=getattr(card, 'user_id', None)).first(), app_id, card,
                         f"Fin de passe du lot : rattrapée après {played} relance{'s' if played > 1 else ''} "
                         f"automatique{'s' if played > 1 else ''}.", level='info')
-    for card, played, cause in lasting:
+    for card, played, cause, refused in lasting:
         cache.delete(_retake_key(card))
         cache.set(_said_key(card), f'{launch_of(card)}:{card.status}', _RETAKE_TTL_S)
-        why = (f"toujours en échec après {played} relance{'s' if played > 1 else ''} automatique"
+        why = (f"échec passager, relance refusée : {refused}" if refused
+               else f"toujours en échec après {played} relance{'s' if played > 1 else ''} automatique"
                f"{'s' if played > 1 else ''}" if played
                else "arrêtée ou interrompue, non relancée" if cause is None
                else "échec passager, relances automatiques désactivées" if cause == 'transient' and not budget
                else "échec non passager, non relancé")
+        # Une card arrêtée (le plus souvent par « Tout arrêter ») se dit sans alarme : le geste est voulu.
         _tell_requester(users.filter(pk=getattr(card, 'user_id', None)).first(), app_id, card,
-                        f"Fin de passe du lot : {why}.")
+                        f"Fin de passe du lot : {why}.",
+                        **({'level': 'info'} if cause is None and not refused else {}))
     return retaken
 
 

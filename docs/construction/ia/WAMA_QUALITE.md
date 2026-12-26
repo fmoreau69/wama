@@ -5070,6 +5070,49 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      traduction à source « auto » n'a pas de paire, donc pas de repli ; quatre tables de noms de
      langues coexistent (`tts.constants.LANGUAGE_CHOICES` et `LANGUAGE_NAMES_EN`,
      `media_library.natures._LANGUAGE_LABELS`, Babel ici) — à réunir, décision à prendre.
+     **Seconde relecture à neuf (de `bcd77696f`, 2026-12-26), écarts confirmés à la ligne et ramenés** :
+     *(g)* la reprise d'un lot lisait le fait sous la SURFACE (`enhancer.audio`) quand `run_outcome.record`
+     le range sous son APP (`surface_app`) : une card de domaine n'était jamais relancée et se disait
+     « arrêtée » — lu désormais sous `surface_app`, et la garde écrit le fait par `record` sur TOUTES les
+     surfaces de lot. *(h)* le mode du geste était lu dans la mémoire du lancement, que le squelette
+     referme AVANT la fin de passe (`_close_launch` puis `card_issue`) : toute relance partait
+     séquentielle — lu désormais dans la NOTE du geste (`_note_key`, trois jours). *(i)* l'attribution
+     n'était pas symétrique : un échec nommait aussi les étapes déjà rendues, une réussite sans
+     déclaration nommait le modèle de la card même quand la passe l'avait évité (texte natif d'un PDF) —
+     UNE règle, celle de la LIGNE d'une étape (`task_skeleton._executed_models`) : une réussite nomme
+     l'union de ses étapes jouées, un échec son étape seule, et `failure_counts` compte chaque modèle
+     nommé (le filtre « un seul modèle » de `by_model` est écarté : il ordonne par signal, ce taux
+     impute). *(j)* une relance refusée par le ▶ se disait « échec non passager » : elle se dit avec sa
+     raison ; le compteur est posé avant l'envoi ; un « Tout arrêter » ne se dit plus en erreur ; la
+     branche « card sans champ de tâche » est retirée (toute card lancée par le ▶ commun en porte un).
+     *(k)* l'avis de repli d'une paire ne se rend que si le modèle tiré a répondu (il le nomme). Le
+     registre `languages` dit qu'il lit les modèles de tous (système, publics).
+     ⏳ **Remarques consignées, non tranchées** : le repli de paire n'est « consigné » qu'au journal
+     applicatif (`logger.info`) — un fait durable lisible par l'utilisateur (le `produit` de la card, sa
+     ligne) serait à décider ; `measured_pairs` compte aussi les modèles privés d'autrui (des nombres,
+     jamais des noms) ; la note OCR est unique par (app, jeu, métrique) quand `mode`/`language` n'entrent
+     que dans l'empreinte, donc le cumul d'échecs mêle ces configurations ; la clé stockée `lancement`
+     est française comme ses voisines `erreur`/`classe` (données, hors du contrôle de langue) ;
+     `FAILED_ATTEMPTS_KEY` (« …_by_pair ») range aussi des catégories de pages OCR ; un lot à plusieurs
+     propriétaires relance chaque card sous son propriétaire.
+     ⚠ **Vécu dans la nuit du 25 au 26/12 (vague Albert, Ministral)** : de 23 h 17 à 00 h 23, chaque
+     phrase de dix paires (ar, cs, de, es, it ↔ en) a échoué en quelques millisecondes ; la reprise a
+     joué ses tours, la panne a duré, et la règle (b) ci-dessus (« une panne qui dure tous les tours
+     reste un échec ») a RANGÉ dix notes à chrF 0 — 1 012 échecs sur 1 012. Un appel isolé répondait
+     de nouveau à 00 h 30 : c'était le fournisseur, pas le modèle. Relancée sur les paires en échec,
+     la vague a refait en-fr à 00 h 26 : 1 012 échecs en 0,01 s par phrase, « Albert API (DINUM)
+     (ministral-3-8b-instruct-2512) a atteint sa limite de débit » — le PLAFOND PAR MODÈLE qu'Albert
+     annonce (lu par `source_quota` depuis `46a6b254e`), refusé sur place, que la reprise par tours
+     (minutes) ne peut pas lever. ⚠ **Et elle a REMPLACÉ une mesure réelle** : en-fr portait 53 échecs
+     sur 1 012, il en porte 1 012 (`_merged_translation_line` remplace toute paire remesurée). Mesuré à
+     00 h 45 (lecture seule) : la note de Ministral (`ResultEvaluation` 2758) a 11 paires, fr-en seule
+     réelle (chrF 66,84), dix à chrF 0. La suite de la vague est morte au démarrage (WSL ne lisait
+     plus `/mnt/d`), sans rien écrire. ⏳ **À trancher par Fabien** : (1) une paire dont AUCUNE phrase
+     n'a reçu de réponse pour une raison passagère (panne, plafond) mesure le fournisseur — la ranger
+     (règle actuelle), ou ne pas la ranger, garder la mesure d'avant et le dire ? (2) ces échecs
+     comptent-ils dans le taux d'échec du modèle (ils s'y cumulent aujourd'hui) ? (3) les dix paires
+     à zéro de la note 2758 : les retirer de la note (fr-en gardée) en attendant la remesure ?
+     Ministral n'est pas relancé d'ici là.
      **Mêmes phrases pour tous, mesuré le même jour** sur les notes rangées : dans chacune des 28
      paires, chaque modèle mesuré porte exactement les mêmes 1 012 phrases (aucun écart) ; chacune
      part entière (la plus longue des 28 336 phrases sources fait 455 caractères, `TranslatorService._chunk`

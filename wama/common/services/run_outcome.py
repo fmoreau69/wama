@@ -179,10 +179,12 @@ def failure_counts(model_keys=None) -> dict:
     (`produit` ou `echec`), celles qui ont échoué, et parmi elles les échecs PASSAGERS (classe écrite
     par le squelette, `task_skeleton._failure`). Décision 2 de Fabien (2026-12-25) : savoir
     statistiquement si un modèle échoue souvent, et le dire à l'utilisateur. Réussites et échecs
-    nomment leurs modèles par UNE règle (`task_skeleton._run_models`), et seules les exécutions à UN
-    modèle comptent, comme dans `by_model` : sur une exécution à plusieurs modèles, un échec ne dit pas
-    lequel a démérité. Les échecs écrits avant le 2026-12-25 ne nomment aucun modèle : ils ne
-    comptent pour personne."""
+    nomment leurs modèles par UNE règle (`task_skeleton._executed_models`) : une réussite, les modèles
+    de tous ses process joués — chacun y compte une exécution ; un échec, ceux du seul process qui a
+    échoué — c'est à eux qu'il revient. Une exécution à plusieurs modèles compte donc pour chacun
+    (`by_model` les écarte, lui : il ORDONNE par signal, où un résultat ne dit pas quel modèle l'a
+    fait). Les échecs écrits avant le 2026-12-25 ne nomment aucun modèle : ils ne comptent pour
+    personne."""
     from wama.common.models import RunOutcome
 
     from django.db.models import Q
@@ -199,9 +201,7 @@ def failure_counts(model_keys=None) -> dict:
         qs = qs.filter(named)
     result: dict = {}
     for keys, sig, detail in qs.values_list('model_keys', 'signal', 'detail'):
-        if len(keys or []) != 1:
-            continue
-        for key in keys:
+        for key in dict.fromkeys(keys or []):
             if wanted is not None and key not in wanted:
                 continue
             seen = result.setdefault(key, {'runs': 0, 'failed': 0, 'transient': 0})

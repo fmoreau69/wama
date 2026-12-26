@@ -183,7 +183,8 @@ class EachScaleLeadsToItsReportTest(TestCase):
         run('echec', ['transcriber:whisper'], 'transient')
         run('echec', [])                                   # names nobody
         run('echec', ['transcriber:other'])               # not his
-        # Two models at fault : nobody's alone — the rule of `by_model` (reverification, 2026-12-25).
+        # A run of two models counts for EACH (second fresh review, 2026-12-25) : a success names every
+        # model of its played steps, a failure the models of its failed step only (`_executed_models`).
         run('echec', ['transcriber:whisper', 'transcriber:other'], 'transient')
         run('produit', ['transcriber:whisper', 'transcriber:other'])
         note = _measure(9, 'transcriber:whisper', 1, 10, reference='flores')
@@ -194,7 +195,7 @@ class EachScaleLeadsToItsReportTest(TestCase):
         lines = [f['text'] for f in tool_api.get_ai_model(self.user, 'transcriber:whisper')['quality']
                  if f['label'] == 'Échecs']
         self.assertEqual(2, len(lines), lines)
-        self.assertIn("1 échec sur 4 exécutions de cards (25.0 %), dont 1 passager", lines[0])
+        self.assertIn("2 échecs sur 6 exécutions de cards (33.3 %), dont 2 passagers", lines[0])
         self.assertIn('2 éléments tombés au moins une fois sur 10', lines[1])
         self.assertIn('1 rattrapé par une relance, 1 resté en échec', lines[1])
 

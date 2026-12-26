@@ -3433,7 +3433,7 @@ Le process COMMUN d'une app qui rend un TEXTE dans une langue de sortie (2026-12
 - **API publique** (5) :
   - `translator_param(**overrides) -> dict` — Surcouche STANDARD du select du TRADUCTEUR d'une card (`derive_from_model`, le patron
   - `translation_eta(item)` — L'ETA du process (`ProcessSpec.eta`) : une clé par app, la taille d'un élément — la durée
-  - `translator_for(item, ctx, model_field: str, pair: str='') -> str` — La clé du traducteur de CE lancement : celle que la card désigne, ou sous « auto » celle que
+  - `translator_for(item, ctx, model_field: str, pair: str='') -> str` — La clé du traducteur de CE lancement : celle que la card désigne, ou sous « auto » le tirage
   - `translator_chosen(item, model_field: str) -> bool` — La card DÉSIGNE-t-elle son traducteur (un modèle, pas « auto ») ? Ce que lit
   - `translate_step(source_field: str, output_field: str, *, language_field: str='output_language', model_field: str='translation_model')` — La GLU du process de traduction, au contrat du squelette (`glu(item, ctx) -> dict`).
 

@@ -589,6 +589,24 @@ class DefaultTranslatorTest(SimpleTestCase):
                 out = service.translate('Bonjour', 'fr', 'en')
         self.assertTrue(any('paire fr-en' in one and 'vers en' in one for one in said), said)
         self.assertIn('paire fr-en', out.get('notice', ''))
+        # The notice names the DRAWN model : when a relay answered in its place, it is not given
+        # (second fresh review, 2026-12-26).
+
+        def drawn_then_relay(user, report=None, exclude=(), **_):
+            if 'albert:a' in exclude:
+                return 'albert:b'
+            report.update(fell_back)
+            return 'albert:a'
+
+        def answers(key, *args, **kwargs):
+            return ({'ok': False, 'error': 'HTTP 503 : surcharge'} if key == 'albert:a'
+                    else {'ok': True, 'text': 'Hi', 'model': key})
+        with mock.patch.object(translator, 'drawn_translator', side_effect=drawn_then_relay):
+            service = translator.TranslatorService(user=_User())
+            with mock.patch.object(service, '_translate_with', side_effect=answers):
+                relayed = service.translate('Bonjour', 'fr', 'en')
+        self.assertEqual((True, 'albert:b'), (relayed['ok'], relayed.get('model')), relayed)
+        self.assertNotIn('notice', relayed)
 
     def test_the_translator_of_a_card_waits_for_the_step_that_knows_its_pair(self):
         """2026-12-25 (Fabien : « tout ça est appliqué par cards ? ») : the launch drew the translator

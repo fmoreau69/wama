@@ -747,30 +747,53 @@ class TaskSkeletonOutcomeContractTest(TestCase):
 
     def test_a_failure_names_the_models_at_fault_and_its_class(self):
         """2026-12-25, décision 2 de Fabien (« conserver la connaissance des échecs pour ajouter une
-        mesure de nombre d'échecs des modèles ») : the `echec` fact names its models by the rule of a
-        success (`_run_models`, revérification of the same day — a failure that named the card's model
-        when the success named none made the failure rate of a model climb to « 1 out of 1 »): the
-        models of the steps already done, plus those the failed step loaded if it does NOT employ the
-        card's model, else the card's model ; a secondary model loaded by a step that employs it does
-        not take its place. And it carries the class of the failure (`failure_class`)."""
+        mesure de nombre d'échecs des modèles ») : the `echec` fact names the models of the step that
+        FAILED, by the rule of its line (`_executed_models`, second fresh review of the same day — a
+        failure that also named the steps already done charged them with an error that was not
+        theirs) : those the failed step loaded if it does NOT employ the card's model, else the card's
+        model ; a secondary model loaded by a step that employs it does not take its place. And it
+        carries the class of the failure (`failure_class`)."""
         from types import SimpleNamespace
 
         from wama.common.utils.task_skeleton import _failure
         own = SimpleNamespace(step_models=['ollama:a', 'ollama:b'], model_key='ollama:card',
-                              run_models=[], step_uses_card_model=False, launch='task-1')
+                              step_uses_card_model=False, launch='task-1')
         # The fact carries its LAUNCH : the lot's take-up reads the failure of the current launch only.
         self.assertEqual((['ollama:a', 'ollama:b'], {'erreur': 'HTTP 503 : surcharge', 'classe': 'transient',
                                                      'lancement': 'task-1'}),
                          _failure(own, '', 'HTTP 503 : surcharge'))
         secondary = SimpleNamespace(step_models=['ollama:lang'], model_key='ollama:card',
-                                    run_models=[], step_uses_card_model=True)
+                                    step_uses_card_model=True)
         models, detail = _failure(secondary, 'duree_max', 'trop long')
         self.assertEqual((['ollama:card'], 'duree_max', 'unknown'),
                          (models, detail['erreur'], detail['classe']))
-        later = SimpleNamespace(step_models=[], model_key='ollama:card', run_models=['ollama:up'],
-                                step_uses_card_model=True)
-        self.assertEqual(['ollama:up'], _failure(later, '', 'x')[0])
+        # A step of its own that failed before loading anything names nobody — never the card's model.
+        self.assertIsNone(_failure(SimpleNamespace(step_models=[], model_key='ollama:card',
+                                                   step_uses_card_model=False), '', 'x')[0])
         self.assertIsNone(_failure(SimpleNamespace(step_models=[], model_key=None), '', 'x')[0])
+
+    def test_a_run_names_the_models_of_each_step_it_played(self):
+        """The `produit` fact names the union of what each PLAYED step employed, by the rule of its
+        line (`_executed_models`) : a step that read without a model (`no_model`, the native text of a
+        PDF) names nobody, even when the next step declares nothing — the card's model was named
+        there before (second fresh review of 2026-12-25) ; a step that employs the card's model names
+        it ; a step of its own names what it loaded."""
+        from types import SimpleNamespace
+
+        from wama.common.utils.task_skeleton import _executed_models
+        pipeline = SimpleNamespace(employs_card_model=lambda spec: spec.uses_card)
+        reads, formats = SimpleNamespace(uses_card=True), SimpleNamespace(uses_card=False)
+        ctx = SimpleNamespace(step_models=[])
+        self.assertEqual([], _executed_models({'no_model': True}, ctx, reads, pipeline, 'ocr'))
+        self.assertEqual(['ocr'], _executed_models({}, ctx, reads, pipeline, 'ocr'))
+        self.assertEqual([], _executed_models({'label': 'natif'}, ctx, formats, pipeline, 'ocr'))
+        self.assertEqual(['llm'], _executed_models({'models': ['llm']}, ctx, formats, pipeline, 'ocr'))
+        self.assertEqual(['llm'], _executed_models({}, SimpleNamespace(step_models=['llm']), formats,
+                                                   pipeline, 'ocr'))
+        # Without a pipeline : what the glue returns, else the card's model ; none on a path without one.
+        self.assertEqual(['x'], _executed_models({'models': ['x']}, ctx, None, None, 'card'))
+        self.assertEqual(['card'], _executed_models({}, ctx, None, None, 'card'))
+        self.assertEqual([], _executed_models({'no_model': True}, ctx, None, None, 'card'))
 
         seen = {}
 

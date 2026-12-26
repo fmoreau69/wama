@@ -238,9 +238,12 @@ class TranslatorService:
             self.model = key
             res = self._translate_with(key, text, source_lang, target_lang, gloss, timeout, on_chunk)
             if res['ok']:
+                # L'avis du tirage nomme le modèle TIRÉ : il ne se rend que si c'est lui qui a
+                # répondu — un relais a été tiré sans lui, l'avis ne le décrit pas.
+                notice = (self.draw_notices.get(pair)
+                          if self._drawn and key == self._pair_models.get(pair) else '')
                 if self._drawn:
                     self._pair_models[pair] = key   # le traducteur qui a répondu sert la suite
-                notice = self.draw_notices.get(pair) if self._drawn else ''
                 return {**res, 'relays': relays, **({'notice': notice} if notice else {})}
             relays.append({'model': key, 'error': res.get('error') or 'réponse vide'})
             self.relays.append(relays[-1])
