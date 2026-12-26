@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**86** décision(s) en attente.
+**87** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -53,6 +53,7 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:qualite-accord-entre-familles` — la consistance de lignée dans M6 : pondérer l'accord par la diversité des familles (deux YOLO ≠ un YOLO + un DETR) — déclarer la famille où…
   - `decision:meilleurs-modeles-pour-son-usage` — Plus tard : dire à l'utilisateur quels modèles sont les meilleurs pour son usage, sans surcharger l'interface (présentation non décidée)
   - `decision:modele-neuf-face-aux-mesures` — Modèle neuf face aux modèles mesurés — piste de Fabien, ⏳ à discuter : sur les modèles qui ont À LA FOIS une mesure interne et des notes a…
+  - `decision:transcriber-manifeste-translategemma` — Décision de Fabien attendue : ce modèle ne figure plus parmi ceux que les menus du Transcriber proposent — retrait voulu (le manifeste se…
 - **[Harnais d'agents — état de l'art](../ia/WAMA_HARNESS.md)**
   - `decision:assistant-liste-outils-une-fois` — ne plus envoyer la liste d'outils DEUX fois (texte et déclaration native) à un modèle qui reçoit la déclaration
   - `decision:assistant-modele-local-absent` — un modèle de conversation local NON installé — le refuser à la porte (aujourd'hui) et le retirer du sélecteur, ou l'admettre et laisser le…
@@ -913,3 +914,32 @@ d'entrée de la session neuve ne change pas : le bloc « BRIQUES UI : REVÉRIFIC
 **Vu, pas de ce chantier** : `common.layout.screens` rouge — au model manager sur téléphone, `#filter-status` dépasse de
 21 px (identique avant ce livrable) ; `common.tree_send_to_menus` et `common.binders` rouges sur leur console — deux
 cards converter du compte de test dont le fichier d'entrée a disparu (`temoin_lot_nocturne_1.wav`, `_2.wav`).
+
+## §PALIER — 2026-12-26 (midi), « ORDONNANCEUR DE LOT, MARCHE 7 (voie 1), livrable 3 sur 3 : PRÉPARÉ ET PROUVÉ HORS DE L'ARBRE EN SERVICE, PAS APPLIQUÉ » — 🔚 le signal de Fabien (WAMA arrêté), puis `l3_apply.sh`
+
+**Domicile** : `WAMA_QUALITE §10.12.1`, « Ce que la voie 1 exige », point 3 (🔄). Commits de ce palier sur `dev`,
+non poussés : `4d447de13` (un créateur de l'assistant devant une liste de modèles ; contrat des réglages
+élargi), `5b2fae045` (geste navigateur « Essayer avec et sans », écrit, pas joué), `637513698` (les modèles de
+chaque app passent les règles du code généré tels qu'ils sont).
+
+**Ce qui attend, hors de `dev`** : la branche `m7-l3-columns` (arbre à part `/home/fmoreau/wt_m7_l3`, côté WSL,
+verrouillé ; deux commits, cinq fichiers : `model_keys.py`, `transcriber/models.py`, `params.py`, deux fichiers
+de tests) et la migration `0043_transcript_settings_several` (gitignorée). Copies durables et script :
+`/home/fmoreau/m7_l3_switch/` (`l3_apply.sh check | files | migrate | manifest | undo`). Le script refuse d'agir
+tant qu'un processus de WAMA tourne.
+
+**Prouvé** : schéma (5 différences sur 23 réglages : `several`), données (migration aller et retour sur une
+copie des 532 cards réelles, empreinte identique), 1 488 tests comparés par nom des deux côtés (aucun rouge
+propre au changement), quatre contre-épreuves rouges.
+
+**Rouges vus, pas de ce chantier** (identiques des deux côtés) : `AlbertProtocolTest` ×3, `tests_settings_surfaces`
+×2, `tests_batch_modal_divergence` (1), le manifeste de pipeline de l'imager (1).
+
+**À trancher par Fabien** : `decision:transcriber-manifeste-translategemma` (le manifeste de l'app au corpus,
+périmé depuis le 21/12, ne se régénère qu'en acceptant la sortie de ce modèle des menus du Transcriber).
+
+**Ordre au moment du changement** : arrêter WAMA (serveur, workers, beat, passerelle Discord, serveurs MCP) →
+`git -C /home/fmoreau/wt_m7_l3 rebase dev` → `l3_apply.sh check` → `files` → `migrate` (photo avant/après des
+colonnes, verdict écrit) → commit par chemins explicites (message : `msg_m7_l3.txt`) → `manifest` → relance →
+jouer `transcriber.settings` (le geste « Essayer avec et sans » rend alors son premier verdict). À la fin :
+retirer l'arbre à part par son chemin depuis WSL, supprimer la branche et la base `test_wama_db_m7l3`.

@@ -3936,13 +3936,56 @@ sur décision ; toutes les apps recensées, seules les ADOPTANTES transformées)
 >    en liste qu'AUCUNE étape allumée ne lit (le modèle d'un débruitage éteint) ne fait qu'une
 >    variation — comme `["auto"]` quand un seul moteur est disponible ; et un réglage `several`
 >    qu'aucune étape ne lit ne ferait rien varier : à garder par un contrat générique au livrable 3.
-> 3. ⏳ **le changement de type** de `preprocess_audio`, `denoise_model`, `level_speech`, `vad_mode`,
->    `language_mode` (migration `to_jsonb`, types déclarés dans `params.py`), validé dans un arbre à
->    part sur sa propre base de test, posé seulement au signal de Fabien, WAMA arrêté. Ensuite : geste
->    navigateur, outil de l'assistant, générateur et jumelles, `align_variation_lots`,
+> 3. 🔄 **le changement de type** de `preprocess_audio`, `denoise_model`, `level_speech`, `vad_mode`,
+>    `language_mode` — **préparé et prouvé hors de l'arbre en service le 2026-12-26, PAS encore
+>    appliqué** (il se pose au signal de Fabien, WAMA arrêté). Branche `m7-l3-columns` dans un arbre à
+>    part (deux commits sur `dev`, cinq fichiers), migration `0043_transcript_settings_several`
+>    (`to_jsonb`, réversible). Mesuré :
+>    - *le schéma* — photo avant/après des 23 réglages du Transcriber : cinq différences, `several`
+>      faux → vrai pour les cinq ; type, défaut, choix et libellés inchangés. Le type et le défaut se
+>      DÉCLARENT dans `params.py` : une colonne JSON sans choix se dérive en texte, un défaut
+>      appelable en vide (`_django_field_to_param`) ;
+>    - *les données* — la migration jouée dans les deux sens sur une copie des 532 cards réelles,
+>      dans une base à part : empreinte ligne à ligne identique, valeurs identiques ; au retour,
+>      types et défauts d'avant, une liste rendue à sa première valeur ;
+>    - *les tests* — 29 modules (1 488 tests) joués des deux côtés et comparés par NOM : aucun rouge
+>      propre au changement (deux rouges de `tests_tool_api_coverage` ne tiennent qu'à l'arbre à
+>      part : les douze jumelles n'y existent pas, 11 créateurs contre 23) ;
+>    - *les gardes* — le geste entier par la route de la ⚙ (`tests_pipeline`,
+>      `ThePreparationIsDeclaredTest` : liste écrite, relue, quatre variations typées, filtre ORM,
+>      retour à une valeur) ; le contrat des réglages élargi à tout réglage qui tient plusieurs
+>      valeurs, dans son type (`tests_item_settings_contract._held_values`, `4d447de13`) ; trois
+>      contre-épreuves rouges. Le geste navigateur « Essayer avec et sans » est ÉCRIT au scénario
+>      nocturne de la ⚙ (`ui_smoke._both_states_gesture`, `5b2fae045`), **pas joué** : aucun
+>      interrupteur ne tient plusieurs valeurs avant le changement ;
+>    - *trouvé en chemin* — un créateur de l'assistant qui recevait une liste de modèles levait une
+>      erreur depuis le 21/12 (`tool_api._domain_settings` lisait la liste comme une clé ; corrigé,
+>      `4d447de13`) ; et `default=bool` sur une colonne JSON est refusé par le manifeste de l'app
+>      (`source_safety.EXPRESSION_ROOTS` n'admet que `dict`, `list` ou un chemin `wama.…`) : le
+>      défaut « éteint » est une fonction nommée, `model_keys.off_default`, sœur d'`auto_default`
+>      — le filtre n'est pas déplacé. La garde ne lisait que les fichiers du corpus : elle lit
+>      désormais les modèles de chaque app tels qu'ils sont (`tests_manifest_source_safety`,
+>      `637513698`).
+>    ⚠ **À savoir** : les défauts de BASE de quatre colonnes tombent avec le type (comme pour
+>    `backend` le 21/12 ; le défaut du modèle reste) ; `choices` reste déclaré sur les champs JSON.
+>    ⚠ **Le manifeste de l'app au corpus** (`manifests/apps/transcriber.json`) est périmé sur `dev`
+>    depuis le 21/12 (mesuré : 64 écarts, dont `backend` encore `CharField`, les clés `several` /
+>    `auto_combines`, deux pistes, un outil). Le régénérer retire aussi `ollama:translategemma:12b`
+>    des modèles que le Transcriber propose — un retrait qui n'est pas de ce chantier : l'export
+>    garde cette perte tant qu'elle n'est pas acceptée.
+>    ⏳ `decision:transcriber-manifeste-translategemma` **Décision de Fabien attendue** : ce modèle
+>    ne figure plus parmi ceux que les menus du Transcriber proposent — retrait voulu (le manifeste
+>    se régénère en l'acceptant), ou perte à corriger à sa source ? Les huit retraits voulus du
+>    changement de type, eux, sont levés un à un (`--lifted`).
+>    ⏳ `reste:transcriber-colonnes-plusieurs-valeurs` L'application : `l3_apply.sh` (`check`,
+>    `files`, `migrate`, `manifest`, `undo`), qui n'agit que WAMA arrêté, au signal de Fabien ; tout
+>    processus qui charge `Transcript` se relance ensuite (serveur, workers, beat, passerelle
+>    Discord, serveurs MCP).
+>    Ensuite : outil de l'assistant, générateur et jumelles, `align_variation_lots`,
 >    `asr_eval_corpus` sur le plan, `EvaluationSpec.config_params` ramené à la déduction, le libellé
->    d'une variation (`role_label` dit encore `level_speech=True`), et l'interrupteur de la bande de
->    la card devant une liste.
+>    d'une variation (`role_label` dit encore `level_speech=True`), l'interrupteur de la bande de
+>    la card devant une liste, et le contrat « un réglage `several` qu'aucune étape ne lit ne fait
+>    rien varier ».
 
 **Marches suivantes** : 4 — l'aperçu et la page d'édition (piste d'accord, alternatives au clic) ;
 5 — le Transcriber (vote mot à mot horodaté ; ⚠ un verbatim ne reçoit que des SIGNAUX,
