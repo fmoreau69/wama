@@ -29,7 +29,7 @@ travail est de CONSOMMER, pas de créer. Route d'ensemble : `docs/construction/a
   Ce qui RESTE vrai : le score compte des **mécanismes détectés dans le code**, jamais des
   fonctionnalités finies. **Ne jamais déclarer un portage terminé sur le score seul** — pour ça,
   c'est l'inventaire de `common/README.md` qui fait foi. Chiffres à jour : `/conformite`.
-- Lire la section de l'app dans `docs/construction/suivi/PROJECT_STATUS.md` (§20bis/§21/§31…) + l'état live `/apps/`
+- Chercher l'app dans le journal (`grep -n "<app>" docs/construction/suivi/journal/*.md`) + l'état live `/apps/`
   (`get_conformity_summary`) — ne PAS se fier aux tables figées.
 - Relire `docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md` pour la facette qu'on touche, et la recette des ports
   précédents. ⚠ **Les 10 apps sont portées** (97–100 % au 2026-08-26) : un « port » aujourd'hui

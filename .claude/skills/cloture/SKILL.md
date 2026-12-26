@@ -441,7 +441,7 @@ commit de code, citer son verdict ; sinon le refaire.
   naît CANDIDAT, une 2ᵉ demande proche le promeut). Si un skill EXISTANT a été déroulé et
   qu'une étape n'a pas tenu → le corriger maintenant, pas le consigner ailleurs.
   - ⚠ **Lancer `python manage.py check_skills`** (ajouté le 2026-09-09) — cette étape a déjà
-    été SAUTÉE (`PROJECT_STATUS:10928` : « `/skill-forge` NON déroulé, clôture tardive »), et
+    été SAUTÉE (un handoff de septembre 2026 : « `/skill-forge` NON déroulé, clôture tardive »), et
     une étape de rituel qui dépend de la diligence finit toujours par l'être. La commande
     rend l'état MESURÉ : candidats `n=1` et leur âge (un dormant > 60 j est candidat à la
     fusion ou au retrait — **le signaler, jamais le supprimer seul**), déclencheur absent
@@ -469,6 +469,11 @@ commit de code, citer son verdict ; sinon le refaire.
 - `git stash list` vide, pas de worktree oublié (`git worktree list`).
 
 ## 4. Handoff
+- **D'abord ranger** (2026-12-26, `ROADMAP §25.1bis`) : `python manage.py roll_status --dry-run`, puis sans
+  l'option. Les blocs antérieurs aux deux derniers jours travaillés partent, mot pour mot, au journal de
+  leur mois. Rejouable, les blocs des sessions du jour ne bougent pas ; commiter ensemble
+  `PROJECT_STATUS.md` et les fichiers du journal touchés. Un 🔚 encore vivant qui partirait se RECOPIE en
+  une ligne dans son propre bloc du jour, avec le renvoi au journal.
 - Compléter le §REPRISE du jour dans PROJECT_STATUS avec un bloc final :
   **🔚 POINT D'ENTRÉE SESSION SUIVANTE** (une ligne actionnable) + **file des chantiers
   ouverts** (ordre, bloquants marqués) + **pendings système** (restart workers/gunicorn,

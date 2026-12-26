@@ -20,10 +20,13 @@ from django.test import SimpleTestCase, TestCase
 from django.shortcuts import resolve_url
 from django.urls import reverse
 
+from .. import doc_journal
 from ..dev_docs import READING_PATH, module_api
 from ..docs_catalog import (AUDIENCES, BY_KEY, BY_PATH, CONSTRUCTION, DOCS, FAMILIES, USER,
                            checked_paths, file_of, journal_paths, render_doc, render_markdown,
                            visible_to)
+
+from ..doc_journal import MONTHS_DIR, STATUS_PATH
 
 BASE = Path(settings.BASE_DIR)
 DERIVEES = [d for d in DOCS if d.plan]
@@ -105,9 +108,53 @@ class DeclarationTest(SimpleTestCase):
         debut = texte.index('<!-- WAMA:FAITS(arborescence_docs)')
         fin = texte.index('<!-- /WAMA:FAITS(arborescence_docs) -->')
         bloc = texte[debut:fin]
-        absents = [d.path for d in DOCS if d.path != 'README.md' and f"]({d.path})" not in bloc]
+        # The monthly journal has ONE line, its folder: a new month must not make the README stale.
+        self.assertIn(f']({MONTHS_DIR}/)', bloc)
+        absents = [d.path for d in DOCS if d.path != 'README.md' and f"]({d.path})" not in bloc
+                   and not d.path.startswith(MONTHS_DIR + '/')]
         self.assertEqual(absents, [], "docs déclarés absents de l'arborescence du README : "
                                       "lancer `python manage.py doc_facts`")
+
+
+class MonthlyArchiveTest(SimpleTestCase):
+    """`ROADMAP §25.1bis`: the status file keeps the last days, the month files keep every word."""
+
+    HEAD = '# Status\n\nintro\n\n## Index\n\n- generated\n\n'
+    OLD = ('## §PALIER — 2026-10-30, « A »\n\nsee [route](../architecture/R.md) and [web](https://x.y/z)\n'
+           '```\n## not a title 2026-01-01\n```\n\n')
+    UNDATED = '## §REPRISE — addendum\r\n\r\nbody\r\n'
+    SPAN = '## §CLÔTURE — 2026-11-02→04, « B »\n\nold span\n'
+    DAY_BEFORE = '## §SUITE — 2026-12-24, « C »\n\nbody\n'
+    LATE_SPAN = '## §CLÔTURE — 2026-12-20→25, « D »\n\nwritten on the last day\n'
+    LAST = '## §PALIER — 2026-12-25, « E »\n\nbody\n'
+    TEXT = HEAD + OLD + UNDATED + SPAN + DAY_BEFORE + LATE_SPAN + LAST
+
+    def test_old_blocks_leave_for_their_month_and_nothing_is_lost(self):
+        status, journals = doc_journal.roll(self.TEXT, {})
+        self.assertEqual(status, self.HEAD + self.DAY_BEFORE + self.LATE_SPAN + self.LAST)
+        self.assertEqual(sorted(journals), ['2026-10', '2026-11'])
+        october = doc_journal.month_header('2026-10')
+        self.assertEqual(journals['2026-10'], october + self.OLD.replace('](../', '](../../') + self.UNDATED)
+        self.assertEqual(journals['2026-11'], doc_journal.month_header('2026-11') + self.SPAN)
+
+    def test_a_second_run_and_an_interrupted_one_add_nothing_twice(self):
+        status, journals = doc_journal.roll(self.TEXT, {})
+        self.assertEqual(doc_journal.roll(status, journals), (status, {}))
+        # Cut between the two writes: the journal has the blocks, the status file still does too.
+        self.assertEqual(doc_journal.roll(self.TEXT, journals), (status, {}))
+
+    def test_a_month_already_begun_is_continued(self):
+        begun = doc_journal.month_header('2026-11') + '## §PALIER — 2026-11-01, « Z »\n\nfirst\n'
+        _status, journals = doc_journal.roll(self.TEXT, {'2026-11': begun})
+        self.assertEqual(journals['2026-11'], begun + self.SPAN)
+
+    def test_a_status_file_without_any_date_is_left_alone(self):
+        self.assertEqual(doc_journal.roll(self.HEAD, {}), (self.HEAD, {}))
+
+    def test_every_month_on_disk_enters_the_catalogue_as_dated(self):
+        months = doc_journal.months(BASE)
+        self.assertGreater(len(months), 5, "journal introuvable : le test ne mesure rien")
+        self.assertLessEqual({doc_journal.month_path(m) for m in months} | {STATUS_PATH}, journal_paths())
 
 
 class RenduTest(SimpleTestCase):

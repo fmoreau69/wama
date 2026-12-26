@@ -30,7 +30,7 @@ Objectif : ne jamais laisser un palier non consigné ni non validé. À déroule
   (`app_sandbox substitute <app>_NN <cible>`) et ses tests se rejouent APRÈS.
 
 ## 2. Consignation (exhaustive, pas lossy)
-- `docs/construction/suivi/PROJECT_STATUS.md` : mettre à jour la/les sections du chantier (✅/🔄/⏳, date, ce qui RESTE — y compris « validation navigateur en attente » si on n'a pas pu cliquer).
+- `docs/construction/suivi/PROJECT_STATUS.md` : AJOUTER son bloc en fin de fichier, sans toucher aux autres (✅/🔄/⏳, date, ce qui RESTE — y compris « validation navigateur en attente » si on n'a pas pu cliquer).
 - Le doc de référence du domaine (cf. table AGENTS.md) : consigner décision + pourquoi + implications + ce que ça remplace.
 - 🔴 **Passe courte `/doc-sync §1`** (2026-10-26, Fabien : « pas seulement à la clôture ») : le doc du domaine, le STATUT de la section de `ROADMAP` qui planifiait le livrable (⏳ → 🔄/✅, daté, sha) et la MARQUE de la section de vision qui en porte l'intention — rien ne les faisait suivre.
 - 🔴 **Ce que le palier SOLDE ailleurs** (2026-12-26) : `python manage.py check_docs --closes <sha>` (ou le

@@ -83,8 +83,8 @@ le RENDU RÉEL, pas la structure du code.
   échange d'une autre sonde, a été effacé.
 
 ## 1. Sources des points à valider
-- `docs/construction/suivi/PROJECT_STATUS.md` : chercher « valider navigateur » / « validation navigateur » (sections
-  20bis, 21, 23…) — c'est la liste de dette visuelle accumulée.
+- `docs/construction/suivi/PROJECT_STATUS.md` et le journal du mois (`docs/construction/suivi/journal/`) :
+  chercher « valider navigateur » / « validation navigateur » — c'est la dette visuelle accumulée.
 - Le chantier du jour : chaque élément UI touché.
 
 ## 2. Procédure par page
@@ -98,8 +98,8 @@ le RENDU RÉEL, pas la structure du code.
 
 ## 3. Rapport
 - Par page : ✅ conforme / ❌ écart (avec screenshot à l'appui + description précise de l'écart).
-- Mettre à jour les mentions « validation navigateur en attente » de PROJECT_STATUS pour ce qui
-  est validé (via /palier).
+- Dire dans son bloc de PROJECT_STATUS (via /palier) ce qui est désormais validé, en nommant le bloc qui
+  l'attendait : un bloc du journal ne se réécrit pas.
 - Ne JAMAIS marquer validé ce qui n'a pas été vu à l'écran.
 
 ## 4. Pièges vécus (2026-07-31) — tous ont coûté un aller-retour

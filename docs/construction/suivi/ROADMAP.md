@@ -9510,6 +9510,8 @@ datés vieillissent bien — mais il n'en fait pas la preuve.
   `--closes` ; ② un identifiant par reste et par décision, cité par le commit qui le solde ; ③ les tableaux
   d'état restants tirés des registres (`doc_facts`) ; ④ `§25.1bis` (journal, handoff court, état présent),
   validé le 14/09 et toujours pas construit — c'est lui qui retirerait le plus de matière périssable.
+  → **Acceptées par Fabien le 2026-12-26** : ① ✅ `f411ca413` (hook `reference-transaction`, cinq lignes, ne
+  bloque rien) ; ④ ✅ le même jour (`§25.1bis`) ; ② et ③ 🔄.
 
 **Décisions qui attendent Fabien, relues le 2026-12-26** (le détail vit à la section nommée ; cette
 table est un INDEX daté, elle ne se met pas à jour, la ligne d'origine si) :
@@ -9577,9 +9579,16 @@ présentent comme l'état courant. **À séparer en trois, AVANT la révision de
 3. **L'état présent** — plus de prose : généré ou mesuré (`§24`, blocs `doc_facts`, grille de
    conformité, registres).
 
-⏳ À construire : le découpage de l'existant (les `§REPRISE` / `§CLÔTURE` vers le journal, SANS
-réécriture), l'adaptation des skills `/reprise` et `/cloture`, la déclaration au catalogue des docs
-(le journal avec `journal=True`).
+~~⏳ À construire~~ ✅ **Construit le 2026-12-26** (« ok » de Fabien le même jour) : le découpage de
+l'existant (les `§REPRISE` / `§CLÔTURE` vers le journal, SANS réécriture), l'adaptation des skills
+`/reprise` et `/cloture`, la déclaration au catalogue des docs (le journal avec `journal=True`).
+
+- `common/doc_journal.py` et `manage.py roll_status` : 677 blocs sur 699 déplacés, rien de perdu (compte des
+  caractères exact) ; le point d'étape passe de 35 885 lignes à environ 750. Seuls les 14 liens relatifs ont changé.
+- **Le chemin de `PROJECT_STATUS.md` ne bouge pas** : 85 fichiers le citent, et chaque session continue d'y
+  écrire en fin de fichier. La commande coupe à deux jours TRAVAILLÉS, comptés depuis le dernier bloc.
+- Un renvoi « `PROJECT_STATUS §…` » se lit au mois de sa date ; l'index est un bloc `doc_facts` en tête du fichier.
+- Un mois neuf entre au catalogue tout seul (dossier lu), au lecteur `/common/docs/` et à `check_docs`.
 
 ### 25.2 Réviser la doc de construction — APRÈS la mécanique, quand le monde Médias sera abouti
 
@@ -9610,7 +9619,7 @@ réécriture), l'adaptation des skills `/reprise` et `/cloture`, la déclaration
    pourra plus faire dériver la doc.
 
 ↳ *Relevé du 2026-11-10, mesuré à la demande de Fabien (« on a révisé la doc déjà »)* : **soldé en partie.** ✅ Le point 1 et son reste sont soldés. ✅ La confrontation des CONSTATS au code est faite : audit de 680 écarts sur 47 docs appliqué le 2026-10-31, passes longues `§24.9` et `§24.10`, sous la règle constat / intention. ⏳ La part STRUCTURELLE du point 2 ne l'est pas : 4 sections portent `WAMA:SECTION` dans les 53 docs du catalogue (`AGENTS.md` 1, `WAMA_DATA_WORLD` 1, `TRANSCRIBER_CORRECTION` 2), une seule balise de fait en ligne existe, et 7 docs ont un bloc généré. Le point 3 n'est donc pas atteint, et le préalable `§25.1bis` non plus (aucun dossier de journal, `PROJECT_STATUS` à 30 285 lignes). Cette part reste une intention ; seule une décision la retire.
-↳ *Relevé du 2026-12-26* : troisième confrontation des constats faite (`§24.11`), et une garde la prolonge à chaque livrable (`check_docs --closes`). La part structurelle et `§25.1bis` n'ont pas avancé.
+↳ *Relevé du 2026-12-26* : troisième confrontation des constats faite (`§24.11`), et une garde la prolonge à chaque livrable (`check_docs --closes`). La part structurelle n'a pas avancé ; `§25.1bis` est construit le même jour.
 
 ### 25.3 D'où vient cette approche (pour ne pas la réinventer)
 

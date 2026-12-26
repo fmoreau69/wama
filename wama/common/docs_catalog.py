@@ -53,6 +53,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import unquote
 
+from . import doc_journal
 from .file_cache import FileCache, file_stamp
 
 #: ⚠ Les VALEURS sont un vocabulaire de DONNÉE (filtres `data-f-*`, futures déclarations) : elles
@@ -242,8 +243,8 @@ DOCS: Tuple[Doc, ...] = (
     # ── suivi des chantiers ──
     Doc('project-status', 'docs/construction/suivi/PROJECT_STATUS.md',
         "Point d'étape des chantiers", 'suivi',
-        "Photo des chantiers et handoffs de session. Journal daté : ce qui y est écrit était "
-        "vrai à sa date.", journal=True),
+        "Le handoff : décisions en attente, derniers blocs de session, index du journal. Blocs "
+        "datés : ce qui y est écrit était vrai à sa date.", journal=True),
     Doc('roadmap', 'docs/construction/suivi/ROADMAP.md', 'Roadmap', 'suivi',
         "Les chantiers ouverts et leur ordre."),
     Doc('removal-ledger', 'docs/construction/suivi/REMOVAL_LEDGER.md', 'Registre des retraits',
@@ -304,6 +305,13 @@ DOCS: Tuple[Doc, ...] = (
         plan=(Excerpt('transcriber-correction', '9. Corriger une transcription — le guide',
                       title='Corriger une transcription'),)),
 )
+
+#: Le journal, un fichier par mois : lu sur le disque, pour qu'un mois neuf n'attende pas sa ligne ici.
+DOCS += tuple(
+    Doc(f'journal-{month}', doc_journal.month_path(month),
+        f'Journal — {doc_journal.month_label(month)}', 'suivi',
+        "Les blocs de session du mois, déplacés mot pour mot du point d'étape.", journal=True)
+    for month in reversed(doc_journal.months(Path(__file__).resolve().parents[2])))
 
 BY_KEY: Dict[str, Doc] = {d.key: d for d in DOCS}
 BY_PATH: Dict[str, Doc] = {d.path: d for d in DOCS}

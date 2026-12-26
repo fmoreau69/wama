@@ -755,8 +755,11 @@ Si deux apps ont besoin de la même logique, elle va dans `common/` et les deux 
 
 ### Point d'étape des chantiers
 
-> **[`docs/construction/suivi/PROJECT_STATUS.md`](docs/construction/suivi/PROJECT_STATUS.md)** — photo des chantiers en cours (✅/🔄/⏳) + ordre de
-> reprise recommandé. À consulter en début de session et à mettre à jour aux paliers.
+> **[`docs/construction/suivi/PROJECT_STATUS.md`](docs/construction/suivi/PROJECT_STATUS.md)** — le point de reprise : les blocs des
+> derniers jours travaillés et l'index du **journal**. À lire en début de session ; chaque session y AJOUTE son
+> bloc en fin de fichier. Depuis le 2026-12-26 (`ROADMAP §25.1bis`), les blocs plus anciens vivent, mot pour
+> mot, dans `docs/construction/suivi/journal/`, un fichier par mois : un renvoi « `PROJECT_STATUS §PALIER
+> <date>` » s'y lit au mois de sa date. `manage.py roll_status` les range, à la clôture.
 
 ---
 

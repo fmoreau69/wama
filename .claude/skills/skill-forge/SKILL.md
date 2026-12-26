@@ -30,7 +30,7 @@ distiller (un gabarit vide au mieux, de la doctrine inventée au pire).
   des `.md` concurrents, version skills — et un skill-écrivain automatique est précisément
   le mécanisme qui peut la réintroduire en masse).
 - Vérifier si la demande ressemble à une résolution passée : handoffs `docs/construction/suivi/PROJECT_STATUS.md`
-  §REPRISE + index `MEMORY.md` (c'est la trace cross-sessions — pas besoin d'un journal de
+  §REPRISE, le journal (`docs/construction/suivi/journal/`) + index `MEMORY.md` (c'est la trace cross-sessions — pas besoin d'un journal de
   requêtes). Si oui et qu'un skill **candidat** existe déjà → §4, c'est une promotion.
 
 ## 2. Règles de naissance (checklist, toutes bloquantes)

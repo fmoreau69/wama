@@ -20,7 +20,13 @@ Objectif : repartir de l'état RÉEL du projet, pas d'un souvenir. À dérouler 
   ⚠ Ne plus chercher de `REPRISE_<date>.md` : il n'en existe plus (le dernier est archivé sous
   `docs/construction/archive/`), et un `.md` nouveau doit être déclaré à `wama/common/docs_catalog.py`
   — `PROJECT_STATUS` y est déclaré `journal` : *ce qui y est écrit était vrai à sa date*.
-- Lire l'en-tête + les sections pertinentes de `docs/construction/suivi/PROJECT_STATUS.md` (ne pas tout relire : cibler le chantier demandé ; l'ordre de reprise vit dans les 🔚 du dernier `§CLÔTURE`/`§REPRISE` et dans `ROADMAP §24` — la section « Ordre de reprise recommandé » est marquée PÉRIMÉE depuis le 2026-10-31). ⚠ Le fichier dépasse 1 Mo : lire par `offset`/`limit` ou par `grep -n`, jamais en entier.
+- **Le fichier est COURT depuis le 2026-12-26** (`ROADMAP §25.1bis`) : il garde les derniers jours
+  travaillés, l'index du journal, et c'est tout. Un bloc plus ancien vit, mot pour mot, dans le journal du
+  mois de sa date : `grep -n "<ancre>" docs/construction/suivi/journal/*.md`. Un renvoi
+  « `PROJECT_STATUS §PALIER 2026-09-19` » se suit de la même façon.
+- L'ordre de reprise vit dans les 🔚 des derniers blocs et dans `ROADMAP §24` ; l'état présent ne se lit
+  PAS dans un bloc daté : `/supervision`, `/apps/`, les registres. Les fichiers du journal dépassent
+  souvent 5 000 lignes (relevé du 2026-12-26) : `grep -n` puis lecture par `offset`/`limit`, jamais en entier.
 - Pour un chantier UI/apps : relire la section correspondante de `docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md` (facettes F1–F8) avant de coder.
 
 ## 3. Confrontation au réel (obligatoire)
@@ -207,7 +213,7 @@ recouvrir un échec qui remplace un autre :
    | génération d'app, jumelle, gabarits | `docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md` (dont **§S 🔒**) |
    | manifestes | `docs/construction/architecture/WAMA_MANIFEST_SPEC.md` + `docs/construction/architecture/WAMA_MANIFEST_ARCHITECTURE.md` |
    | prompts, assistant, RAG | `docs/construction/ia/WAMA_LLM.md` · mémoire : `docs/construction/ia/WAMA_MEMORY.md` |
-   | registres/catalogues | `common/registries.py` + `PROJECT_STATUS §registres` |
+   | registres/catalogues | `common/registries.py` + `docs/dev/registres.md` |
 
 2. **Chercher la décision AVANT la solution** : `grep -n "décid\|acté\|validé" <doc>` — si le
    design est déjà tranché, le travail est de l'EXÉCUTER, pas de le reconcevoir.

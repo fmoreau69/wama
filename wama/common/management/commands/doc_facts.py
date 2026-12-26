@@ -455,6 +455,7 @@ def _fait_arborescence_docs():
     """
     from django.conf import settings
 
+    from wama.common.doc_journal import MONTHS_DIR
     from wama.common.docs_catalog import DOCS, FAMILIES
 
     base = Path(settings.BASE_DIR)
@@ -468,10 +469,15 @@ def _fait_arborescence_docs():
     lignes.append("- **`docs/construction/`** — la doc de CONSTRUCTION, écrite à la main : "
                   "la source des deux autres")
     for famille, libelle in FAMILIES.items():
-        docs = [d for d in DOCS if d.path.startswith(f"docs/construction/{famille}/")]
+        docs = [d for d in DOCS if d.path.startswith(f"docs/construction/{famille}/")
+                and not d.path.startswith(MONTHS_DIR + '/')]
         if docs:
             lignes.append(f"  - **`{famille}/`** — {libelle}")
             lignes += ["    " + _item(d) for d in docs]
+        if famille == 'suivi':
+            # Une ligne pour le dossier : un mois de plus ne doit pas périmer le README.
+            lignes.append(f"    - [Journal]({MONTHS_DIR}/) — Les blocs de session, un fichier par "
+                          f"mois. Une trace : vrai à sa date, jamais réécrit")
     archives = sorted((base / 'docs' / 'construction' / 'archive').glob('*.md'))
     if archives:
         lignes.append(f"  - **`archive/`** — {len(archives)} documents archivés, consultables pour "
@@ -488,6 +494,14 @@ def _fait_arborescence_docs():
     return '\n'.join(lignes)
 
 
+def _archive_index():
+    """L'index du journal : le mois où chercher un renvoi « PROJECT_STATUS §… » (`ROADMAP §25.1bis`)."""
+    from django.conf import settings
+
+    from wama.common.doc_journal import index_lines
+    return '\n'.join(index_lines(Path(settings.BASE_DIR))) or '- Aucun mois au journal.'
+
+
 # fait → (fichier de référence, fonction). Un fait vit dans UN doc (un domaine = un fichier).
 # ⚠ Un skill EST un fichier de référence recevable : le chemin est relatif à BASE_DIR, rien
 # d'autre n'est requis. Ouvert aux skills le 2026-08-27 — c'est là que les chiffres périmés
@@ -499,6 +513,7 @@ FAITS = {
     'roundtrip': ('docs/construction/architecture/WAMA_MANIFEST_ARCHITECTURE.md', _fait_roundtrip),
     'mecanismes': ('docs/construction/architecture/WAMA_MECANISMES.md', _fait_mecanismes),
     'wama_data': ('docs/construction/mondes/WAMA_DATA_WORLD.md', _fait_wama_data),
+    'journal': ('docs/construction/suivi/PROJECT_STATUS.md', _archive_index),
     'conformite': ('.claude/skills/conformite/SKILL.md', _fait_conformite),
 }
 

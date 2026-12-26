@@ -1998,9 +1998,13 @@ MECHANISMS = (
               "depuis WAMA en lecture seule (page `docs`, admins) ; `check_docs` en dérive sa "
               "liste, et un test refuse que la table d'AGENTS.md cite un doc non déclaré. Sert "
               "aussi la doc DÉVELOPPEUR : ses faits (`dev_docs.py` : parcours, registres, API "
-              "des briques lue par AST), écrits en `.md` par les plans",
+              "des briques lue par AST), écrits en `.md` par les plans. Le JOURNAL y entre seul, un "
+              "fichier par mois : `manage.py roll_status` y range, mot pour mot, les blocs anciens du "
+              "point d'étape",
               'wama/common/docs_catalog.py', 'AGENTS.md §Trois docs, trois publics',
-              annexes=('wama/common/dev_docs.py', 'wama/common/tests/tests_docs_catalog.py')),
+              annexes=('wama/common/dev_docs.py', 'wama/common/doc_journal.py',
+                       'wama/common/management/commands/roll_status.py',
+                       'wama/common/tests/tests_docs_catalog.py')),
     # 2026-09-11 : 1ʳᵉ pièce de la mécanique des docs dérivées (ROADMAP §25) — les vérités
     # terrain des registres injectées dans les .md, au lieu d'y être recopiées.
     Mechanism('fact_tags', 'Faits en ligne (balises de registre)',

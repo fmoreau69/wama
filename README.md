@@ -391,9 +391,10 @@ by `python manage.py doc_facts` — do not edit it by hand; declare a document i
     - [Médias : stockage et import](docs/construction/exploitation/MEDIA_STORAGE_TIERING.md) — Stockage, tiering, intégrité et voies d'import des médias.
     - [Licences & dépôt](docs/construction/exploitation/LICENSING.md) — Licence du dépôt, politique, code vendorisé, dépôt officiel.
   - **`suivi/`** — Suivi des chantiers
-    - [Point d'étape des chantiers](docs/construction/suivi/PROJECT_STATUS.md) — Photo des chantiers et handoffs de session. Journal daté : ce qui y est écrit était vrai à sa date.
+    - [Point d'étape des chantiers](docs/construction/suivi/PROJECT_STATUS.md) — Le handoff : décisions en attente, derniers blocs de session, index du journal. Blocs datés : ce qui y est écrit était vrai à sa date.
     - [Roadmap](docs/construction/suivi/ROADMAP.md) — Les chantiers ouverts et leur ordre.
     - [Registre des retraits](docs/construction/suivi/REMOVAL_LEDGER.md) — Ce qui a été retiré, et pourquoi.
+    - [Journal](docs/construction/suivi/journal/) — Les blocs de session, un fichier par mois. Une trace : vrai à sa date, jamais réécrit
   - **`archive/`** — 45 documents archivés, consultables pour retrouver un oubli ; jamais déclarés ni réécrits
 - **`docs/dev/`** — la doc DÉVELOPPEUR, GÉNÉRÉE depuis la doc de construction et les registres : ne pas éditer
   - [Parcours d'entrée](docs/dev/parcours.md) — L'ordre dans lequel lire la doc pour étendre WAMA ; chaque étape reprend la description que le document déclare.
