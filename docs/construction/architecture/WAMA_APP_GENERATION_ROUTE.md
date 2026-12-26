@@ -13468,7 +13468,8 @@ sont PAS recopiées en liens, la vue les lit là où elles sont (le lecteur d'ab
   éléments d'autres comptes sont comptés, jamais nommés ; l'outil `inspect_user_file` la reçoit par la
   même vue. Geste navigateur « Vient de » (fichier libéré, `common.released_files`) : ✅ joué le
   2026-12-26 à 08:26, vert ; le scénario entier reste rouge pour deux raisons antérieures (l'onglet
-  « Inutilisés », `MEDIA_STORAGE_TIERING` D39, et des 404 à la console).
+  « Inutilisés », `MEDIA_STORAGE_TIERING` D39, et des 404 à la console : les sons disparus de deux cards
+  témoins d'un autre scénario, `temoin_lot_nocturne_1/2.wav`, restées dans la file du compte de test).
 - ✅ **Restes soldés le 2026-12-26** :
   - l'asset COPIÉ d'un dossier connecté dit son origine (`library.add_connected`) : `mount_address` rend
     l'adresse `mounts/<id>/…` depuis le chemin réel (ce paragraphe disait à tort qu'aucune adresse
@@ -13485,7 +13486,7 @@ sont PAS recopiées en liens, la vue les lit là où elles sont (le lecteur d'ab
     d'origine du résultat).
   - Limites dites : un dossier connecté reconnecté reçoit un autre numéro, l'adresse d'origine d'avant ne
     s'y résout plus (elle s'affiche telle quelle) ; un fichier renommé AVANT ce correctif garde ses gestes
-    sous l'ancien nom. Geste navigateur « Copie de lecture » : **écrit, pas joué** (serveur à relancer).
+    sous l'ancien nom. Geste navigateur « Copie de lecture » : ✅ joué le 2026-12-26 à 13:16, vert.
 
 ### §10.8 — LA SUPERVISION DES PROCESS ET DES ROUTES : un état des lieux, des échecs qui disent leur cause, un assistant qui en est prévenu (plan acté le 2026-12-09 ; 🔄 S1 et S2 amorcés le 2026-12-10, S3 à S5 ⏳ — état au 10.8.8)
 
