@@ -5363,16 +5363,18 @@ MECHANISMS = (
               "l'affichage, la page passe devant le compte (`current_filter`). Page « Mes "
               "classeurs », « Classer dans… » des cards, lots, sélections et lignes de registre, "
               "pastille, arbre du volet gauche (`wama-binders.js`) ; outils `list_my_binders`, `list_binder_kinds`, "
-              "`read_binder`, `manage_my_binder`, `file_in_binder`, `filter_by_binder`. "
+              "`read_binder`, `manage_my_binder`, `file_in_binder`, `filter_by_binder`, `launch_binder`. "
               "Son TYPE (`binder_kinds` : libre, projet, expérimentation) est déclaré une fois et ne "
               "change que la FICHE, relue à chaque affichage ; un projet naît de là, à son auteur "
-              "(`services/projects.py`). "
-              "⏳ « Tout lancer »",
+              "(`services/projects.py`). « TOUT LANCER » (`binder_launch`, 2026-12-26) est un raccourci : chaque "
+              "file lance SES cards par `item_views.start_queue`, borné à ce que le classeur contient ; le menu "
+              "compte avant, refaire une card réussie se demande, ce qui ne part pas est dit.",
               'wama/common/services/binders.py',
               'docs/construction/exploitation/WAMA_COLLABORATION.md',
               annexes=('wama/common/binder_views.py',
                        'wama/common/services/binder_kinds.py',
                        'wama/common/services/binder_sharing.py',
+                       'wama/common/services/binder_launch.py',
                        'wama/common/services/projects.py',
                        'wama/common/static/common/js/wama-binders.js'),
               depends_on=('tool_api',), symbol='binders'),

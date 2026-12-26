@@ -12,6 +12,7 @@ Module à part d'`ui_smoke.py` (même raison qu'`ui_smoke_matching`) ; il en ré
 ne redéfinit rien. ⚠ Tout l'ORM est HORS du contexte Playwright (`SynchronousOnlyOperation`).
 """
 import json
+import time
 import uuid
 from pathlib import Path
 
@@ -2633,6 +2634,39 @@ def _binder_sharing_verdicts(p, page, box, recipient, recipient_token) -> list:
     return verdicts
 
 
+def _binder_launch_verdicts(page, binder, job, sent) -> list:
+    """« Tout lancer » depuis la page du classeur `binder`, qui porte une card réussie et `job`, en attente : le
+    menu dit combien chaque périmètre lancerait ; refaire une card réussie est DEMANDÉ (joué sans atteindre le
+    serveur, `sent` reçoit la demande) ; le clic principal part pour de vrai."""
+    out, line = [], '.wama-card-menu .wama-cm-item:has-text("{}")'.format
+    page.goto(f'{BASE_URL}/common/binders/{binder.pk}/', wait_until='load', timeout=60000)
+    page.locator('[data-binder-act="launch"]').click()
+    page.wait_for_selector(line('Tout lancer ('), timeout=15000)
+    said = page.locator('.wama-card-menu').last.inner_text()
+    out.append(('Tout lancer (1)' in said and 'Tout relancer (2)' in said and page.locator(line('Échecs (0)')).is_disabled(),
+                f'« Tout lancer » dit ce que chaque périmètre lancerait ({said!r})'))
+
+    def held(route):
+        if route.request.method != 'POST':
+            return route.continue_()
+        sent.append(route.request.post_data or '')
+        route.fulfill(status=400, content_type='application/json', body='{"error": "retenu par le test"}')
+    page.route('**/api/binders/*/launch/', held)
+    page.evaluate("() => { window.__wamaConfirmSeen = []; }")
+    page.locator(line('Tout relancer (2)')).click()
+    _until(lambda: sent, page)
+    asked = page.evaluate("() => ((window.__wamaConfirmSeen || [])[0] || {}).text || ''")
+    out.append(('1 card déjà réussie' in asked and sent and json.loads(sent[0]) == {'scope': 'all'},
+                f'refaire une card réussie se demande ({asked!r}, {sent})'))
+    page.unroute_all()
+    page.locator('[data-binder-act="launch"]').click()
+    with page.expect_response(lambda r: r.request.method == 'POST' and '/launch/' in r.url, timeout=30000) as answer:
+        page.locator(line('Tout lancer (1)')).click()
+    done = answer.value.json()
+    out.append((done.get('count') == 1, f"« Tout lancer » lance la card en attente, dans sa file ({done})"))
+    return out
+
+
 def check_binders():
     """Les CLASSEURS (`WAMA_COLLABORATION §4.9`, 2026-12-24). (ok, detail)
 
@@ -2640,7 +2674,8 @@ def check_binders():
     filtre la file et DIT ce qu'il masque ; « Tout afficher » le lève ; une card glissée sur un classeur y
     entre. Partagé à une personne, le classeur lui montre ce qu'il contient (`_binder_sharing_verdicts`). Sur la
     page du classeur : « Type… » en fait un projet neuf, sa fiche nomme son membre ; « Retirer » laisse la card
-    dans sa file. Classeurs, projet et cards témoins partent à la fin.
+    dans sa file. Un troisième classeur se lance (`_binder_launch_verdicts`) : sa card en attente est convertie
+    pour de vrai. Classeurs, projet et cards témoins partent à la fin.
     """
     from playwright.sync_api import sync_playwright
 
@@ -2667,7 +2702,17 @@ def check_binders():
     # En chiffres : un « a » tiré dans l'étiquette faisait répondre « Témoin B » à la recherche de « A » (2026-12-26).
     tag = str(uuid.uuid4().int)[:6]
     name_a, name_b = f'Témoin A {tag}', f'Témoin B {tag}'
-    boxes = [binders.create(user, name) for name in (name_a, name_b)]
+    boxes = [binders.create(user, name) for name in (name_a, name_b, f'Témoin C {tag}')]
+    # La card que le classeur C lance : une vraie image, convertie par le worker.
+    from wama.common.utils.media_paths import app_media_dir
+    home = f"{app_media_dir('converter', user.pk, 'input')}"
+    (Path(settings.MEDIA_ROOT) / home).mkdir(parents=True, exist_ok=True)
+    source = _temoin(Path(settings.MEDIA_ROOT) / home, f'wama_smoke_binder_launch_{tag}.png', '.png')
+    waiting = ConversionJob.objects.create(user=user, input_filename=source.name, media_type='image',
+                                           output_format='webp', status='PENDING')
+    waiting.input_file.name = f'{home}/{source.name}'
+    waiting.save(update_fields=['input_file'])
+    binders.file(user, boxes[2].pk, [('converter', 'element', str(j.pk)) for j in (first, waiting)])
     before, verdicts = _session_keys(), []
     card = "#converterQueue .wama-card[data-id='{}']:not(.is-batch)".format
     row = '[data-wama-binders] .wama-binder-name:has-text("{}")'.format
@@ -2756,11 +2801,21 @@ def check_binders():
                                  f'« Type… » crée le projet, sa fiche nomme son membre ({sheet[:90]!r})'))
                 page.locator('[data-binder-act="unfile"]').first.click()
                 page.wait_for_selector('text=Ce classeur est vide', timeout=20000)
-                verdicts.append(_console(errors))
+                verdicts += _binder_launch_verdicts(page, boxes[2], waiting, [])
+                # Le refus joué ci-dessus (400) laisse sa ligne à la console : il est voulu.
+                verdicts.append(_console([e for e in errors if '400 (Bad Request)' not in str(e)]))
             finally:
                 nav.close()
         verdicts.append((ConversionJob.objects.filter(pk=first.pk).exists(),
                          'retirée du classeur, la card reste dans sa file'))
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            waiting.refresh_from_db()
+            if waiting.status in ('SUCCESS', 'FAILURE'):
+                break
+            time.sleep(1)
+        verdicts.append((waiting.status == 'SUCCESS' and bool(waiting.output_file),
+                         f'la card lancée depuis le classeur est convertie ({waiting.status}, {waiting.error_message!r})'))
     finally:
         _drop_new_sessions(before)
         pks = [b.pk for b in boxes]
@@ -2773,8 +2828,10 @@ def check_binders():
         Manifest.objects.filter(manifest_kind='project', key__in=list(born.values_list('code', flat=True))).delete()
         born.delete()
         binders.set_filter(user, None, surface='converter')
-        ConversionJob.objects.filter(pk__in=[first.pk, second.pk]).delete()
-        for _job, output in made:
+        waiting = ConversionJob.objects.filter(pk=waiting.pk).first() or waiting
+        result = Path(settings.MEDIA_ROOT) / waiting.output_file.name if waiting.output_file else None
+        ConversionJob.objects.filter(pk__in=[first.pk, second.pk, waiting.pk]).delete()
+        for output in [output for _job, output in made] + [source] + ([result] if result else []):
             output.unlink(missing_ok=True)
     return _bilan(verdicts)
 

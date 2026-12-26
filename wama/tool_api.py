@@ -9014,6 +9014,35 @@ def file_in_binder(user, binder_id: int, family: str, ids: list, nature: str = '
         else binders.file(user, binder_id, coords, consent=_truthy(consent))))
 
 
+def _binder_redoes(user, args) -> bool:
+    """Ce « Tout lancer » referait-il des cards déjà réussies ? Alors il attend l'accord."""
+    from wama.common.services import binder_launch
+    return binder_launch.redoes_results(user, args.get('binder_id'), args.get('scope') or '')
+
+
+@tool_effect(WRITE, approval='Refaire des cards déjà réussies, leur résultat remplacé',
+             when=lambda args, user: _binder_redoes(user, args))
+def launch_binder(user, binder_id: int, scope: str = '') -> dict:
+    """
+    Start the user's cards a binder contains, its sub-binders included, whatever their apps: a filed card
+    alone, a filed batch with its cards. Each queue starts its own cards with their own settings; a binder has
+    none. Received cards, cards of an app closed to the user, running and turned-off cards are not started.
+
+    Args:
+        binder_id: the `id` from list_my_binders.
+        scope:     empty = what « start all » of each queue starts (mostly the pending cards); 'pending', 'stale',
+                   'failure', 'unfinished', or 'all' to redo everything.
+
+    Returns:
+        {"count", "families": [{"family", "label", "count", "skipped"}], "errors", "left": [{"label", "count",
+        "why"}]} — `left`: what the binder contains and cannot be started, say it — or {"error"}
+    """
+    def start(_binders):
+        from wama.common.services import binder_launch
+        return binder_launch.launch(user, binder_id, scope)
+    return _binder_call(user, 'Action', start)
+
+
 @tool_effect(WRITE)
 def filter_by_binder(user, binder_id: int = 0, app: str = '', show_all: bool = False) -> dict:
     """
@@ -9860,6 +9889,7 @@ TOOL_REGISTRY = {
     'manage_my_binder': manage_my_binder,
     'file_in_binder': file_in_binder,
     'filter_by_binder': filter_by_binder,
+    'launch_binder': launch_binder,
     'read_discussion': read_discussion,
     'make_document': make_document,
     'set_my_assistant_model': set_my_assistant_model,
@@ -10130,6 +10160,7 @@ TOOL_APP_OVERRIDE = {
     'manage_my_binder':      None,
     'file_in_binder':        None,
     'filter_by_binder':      None,
+    'launch_binder':         None,
     'read_discussion':       None,
     # Le document rendu en fichier (2026-12-25) : dans l'espace du compte, comme un dépôt.
     'make_document':         None,
@@ -12505,6 +12536,7 @@ ROUTE_TOOLS = {
     'common:api_card_history': 'undo_item_gestures',
     'common:api_styles': 'list_styles',            # both : `prompt_skills.styles_for`
     'common:api_binders_act': 'manage_my_binder',
+    'common:api_binder_launch': 'launch_binder',              # both : `binder_launch`
     'common:api_binders_kinds': 'list_binder_kinds',
     'common:api_binders': 'list_my_binders',
     # An item turned off (or back on) in what composes it (2026-12-01) : both sides call

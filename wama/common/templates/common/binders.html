@@ -27,6 +27,7 @@ elle est DÉRIVÉE, le serveur dit ce qu'elle montre.
        data-binder-tone="{{ opened.tone }}" data-pk="{{ opened.pk }}" data-name="{{ opened.name }}" data-kind="{{ opened.kind }}">
     <h2 class="mb-0 text-body-emphasis"><i class="wama-binder-dot"></i> {{ opened.name }}{% if opened.kind_label %} <span class="wama-cat-badge"><i class="fas {{ opened.icon }}"></i> {{ opened.kind_label }}</span>{% endif %}</h2>
     {% if mine %}
+    <button type="button" class="btn btn-sm btn-outline-success py-0" data-binder-act="launch" title="Lancer les cards et les lots de ce classeur, sous-classeurs compris, chacun dans sa file et avec ses réglages"><i class="fas fa-play"></i> Tout lancer</button>
     <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-new="{{ opened.pk }}">Nouveau sous-classeur</button>
     <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-act="rename">Renommer</button>
     <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-act="share" title="Partager ce qu'il contient, avec une personne, un projet, une unité ou tous">Partager…</button>
@@ -134,6 +135,10 @@ document.addEventListener('DOMContentLoaded', function () {
         const reload = done => { if (done) location.reload(); };
         if (b.dataset.binderAct === 'rename') WamaBinders.rename(binder).then(reload);
         if (b.dataset.binderAct === 'share') WamaBinders.share(binder).then(reload);
+        if (b.dataset.binderAct === 'launch') {
+            const box = b.getBoundingClientRect();
+            WamaBinders.chooseLaunch(binder, box.left, box.bottom + 4);
+        }
         if (b.dataset.binderAct === 'kind') {
             const box = b.getBoundingClientRect();
             WamaBinders.chooseKind({...binder, kind: head.dataset.kind}, box.left, box.bottom + 4, reload);

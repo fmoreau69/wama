@@ -62,13 +62,14 @@ urlpatterns = [
          name='api_card_history'),
     # Les CLASSEURS (2026-12-24, `WAMA_COLLABORATION §4.9`) : leur page, l'état d'une file, les coches de
     # « Classer dans… », les gestes. Jumeaux des outils `list_my_binders`, `read_binder`,
-    # `manage_my_binder` et `file_in_binder`.
+    # `manage_my_binder`, `file_in_binder` et `launch_binder`.
     path('binders/', binder_views.binders_page, name='binders'),
     path('binders/<int:pk>/', binder_views.binders_page, name='binder'),
     path('api/binders/', binder_views.state, name='api_binders'),
     path('api/binders/kinds/', binder_views.kinds, name='api_binders_kinds'),
     path('api/binders/filed/', binder_views.filed, name='api_binders_filed'),
     path('api/binders/act/', binder_views.act, name='api_binders_act'),
+    path('api/binders/<int:pk>/launch/', binder_views.launch, name='api_binder_launch'),
     # Unified detail (infos inspecteur) : /common/detail/<app_name>/<pk>/
     path('detail/<str:app_name>/<item:pk>/', detail_registry.unified_detail, name='unified_detail'),
     # SURFACES (2026-10-10) : page d'édition COMPOSÉE de briques, déclarée par l'app

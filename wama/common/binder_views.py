@@ -1,8 +1,8 @@
 """
 Les CLASSEURS, vus de la page (`WAMA_COLLABORATION §4.9`, étape 1, 2026-12-24) — leur page, l'arbre du
 volet gauche, « Classer dans… » d'une card, d'un lot, d'une sélection ou d'une ligne de registre, et le
-filtre d'une file. Jumelles des outils `list_my_binders`, `list_binder_kinds`, `read_binder`, `manage_my_binder` et
-`file_in_binder`, sur le même service (`services/binders.py`), qui décide seul.
+filtre d'une file. Jumelles des outils `list_my_binders`, `list_binder_kinds`, `read_binder`, `manage_my_binder`,
+`file_in_binder` et `launch_binder`, sur les mêmes services (`services/binders.py`, `binder_launch.py`), qui décident seuls.
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.http import JsonResponse
 from django.shortcuts import render
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from wama.common.services import binders
 from wama.common.utils.volet import volet
@@ -131,6 +131,23 @@ def act(request):
     except binders.BinderRefused as exc:
         return _refused(exc)
     return JsonResponse({'success': True, **done})
+
+
+@login_required
+@require_http_methods(['GET', 'POST'])
+def launch(request, pk):
+    """« Tout lancer » du classeur `pk` (`binder_launch`) — GET : ce que chaque périmètre lancerait ; POST, corps
+    JSON `{scope?}` : le lancer."""
+    from wama.common.services import binder_launch
+    try:
+        if request.method == 'GET':
+            return JsonResponse(binder_launch.plan(request.user, pk))
+        scope = json.loads(request.body or '{}').get('scope')
+        return JsonResponse({'success': True, **binder_launch.launch(request.user, pk, scope)})
+    except (ValueError, AttributeError):
+        return JsonResponse({'error': "Demande illisible."}, status=400)
+    except binders.BinderRefused as exc:
+        return _refused(exc)
 
 
 @login_required

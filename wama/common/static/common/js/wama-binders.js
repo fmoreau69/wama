@@ -7,7 +7,7 @@
  *   • La PASTILLE d'une card ou d'un lot classé : une teinte ET le nom, jamais la couleur seule.
  *   • Le FILTRE d'une file : il masque des entrées, le DIT au-dessus de la file, et se lève d'un clic.
  *   • L'ARBRE du volet gauche (`[data-wama-binders]`) : un clic filtre, un dépôt classe, un classeur
- *     déposé sur un autre s'y range ; un classeur PARTAGÉ dit qui le voit, avant qu'on y classe.
+ *     déposé sur un autre s'y range ; « Tout lancer » lance ses cards, chacune dans sa file ; un classeur PARTAGÉ dit qui le voit, avant qu'on y classe.
  *
  * Glisser une card sur une card forme un LOT (`wama-queue-dnd.js`) : classer n'est donc jamais un geste
  * à l'intérieur de la file. Aucune décision ici : le serveur (`services/binders.py`) dit ce qui est
@@ -189,6 +189,52 @@
         }, function (error) { say(error.message, 'danger'); });
     }
 
+    // ── « Tout lancer » ──────────────────────────────────────────────────────────────────────────
+
+    function many(count, one, more) { return count + ' ' + (count > 1 ? more : one); }
+
+    /** Les périmètres du menu ▾ d'une file, chacun avec ce qu'il lancerait dans CE classeur : ses cards ne sont
+     *  pas à l'écran, le compte se dit donc avant. Ce qui ne partira pas aussi. */
+    function launchLines(binder) {
+        return fetch(API + binder.pk + '/launch/', { credentials: 'same-origin' }).then(readJson).then(function (plan) {
+            var lines = [];
+            plan.scopes.forEach(function (scope, i) {
+                if (i === 1) lines.push({ separateur: true });
+                lines.push({ icone: 'fas ' + (scope.key ? 'fa-angle-right' : 'fa-play'), desactive: !scope.count,
+                             libelle: scope.label + ' (' + scope.count + ')',
+                             agir: function () { launch(binder, scope); } });
+            });
+            plan.left.forEach(function (row) { lines.push({ vide: true, libelle: leftText(row) }); });
+            return lines;
+        });
+    }
+    function leftText(row) { return row.label + ' : ' + many(row.count, 'card', 'cards') + ' à part (' + row.why + ')'; }
+
+    /** Refaire une card réussie remplace son résultat : demandé d'abord, puisqu'on ne voit pas ces cards. */
+    function launch(binder, scope) {
+        var sure = !scope.redone ? Promise.resolve({ ok: true }) : WamaApp.ask({
+            text: 'Lancer ' + many(scope.count, 'card', 'cards') + ' de « ' + binder.name + ' » ? '
+                + many(scope.redone, 'card déjà réussie sera refaite, et son résultat remplacé.',
+                       'cards déjà réussies seront refaites, et leurs résultats remplacés.'),
+            okLabel: 'Lancer', danger: true });
+        return sure.then(function (answer) {
+            return answer.ok ? post(API + binder.pk + '/launch/', { scope: scope.key }) : null;
+        }).then(function (done) {
+            if (!done) return;
+            var parts = done.families.filter(function (f) { return f.count; }).map(function (f) { return f.label + ' ' + f.count; });
+            done.errors.forEach(function (e) { say(e.label + ' : ' + e.error, 'danger'); });
+            say(done.count ? many(done.count, 'card lancée', 'cards lancées') + ' : ' + parts.join(', ') + '.'
+                           : 'Rien n\'est lancé : cards désactivées, ou déjà en cours.', done.count ? 'success' : 'warning');
+            // Une file à l'écran se relit comme après son propre « Tout lancer ».
+            if (done.count && queues().length) setTimeout(function () { location.reload(); }, 1200);
+        }).catch(function (error) { say(error.message, 'danger'); });
+    }
+
+    function chooseLaunch(binder, x, y) {
+        WamaCardMenu.ouvrir(x, y, [{ chargement: true, charger: function () { return launchLines(binder); } }],
+                            'Tout lancer dans « ' + binder.name + ' »');
+    }
+
     // ── La file : pastilles et filtre ────────────────────────────────────────────────────────────
 
     function byKey(state) {
@@ -319,6 +365,8 @@
         entries.push(
             { icone: 'fas fa-globe', libelle: 'Filtrer partout',
               agir: function () { act({ action: 'filter', pk: binder.pk }); } },
+            { icone: 'fas fa-play', libelle: 'Tout lancer', sous: [{ chargement: true }],
+              videLibelle: 'Lancement indisponible', charger: function () { return launchLines(binder); } },
             { separateur: true },
             { icone: 'fas fa-folder-plus', libelle: 'Nouveau sous-classeur…',
               agir: function () { create(binder.pk); } },
@@ -509,7 +557,7 @@
     }
 
     global.WamaBinders = { entry: entry, coordsOf: coordsOf, act: act, create: create, rename: rename,
-                           remove: remove, share: share, chooseKind: chooseKind, refresh: refresh, shown: shown, search: search };
+                           remove: remove, share: share, chooseKind: chooseKind, chooseLaunch: chooseLaunch, refresh: refresh, shown: shown, search: search };
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
     else start();
