@@ -2446,6 +2446,12 @@ _CHAT_DESKTOP_DROP = """async () => {
 
 _CHAT_CHIPS = """() => [...document.querySelectorAll('[data-smoke-chat] .wama-assistant-deposit')].map(c => c.title)"""
 
+#: L'onglet que l'utilisateur VOIT dans une page d'app (« File », « Aide »…), lu sur le volet affiché.
+_SHOWN_PANE = """() => {
+  const pane = document.querySelector('#appTabs') && document.querySelector('.tab-pane.show.active[id$="-pane"]');
+  return pane ? '#' + pane.id : '';
+}"""
+
 _CHAT_CLEAR_CHIPS = """() => document.querySelectorAll('[data-smoke-chat] .wama-assistant-deposit .btn-close').forEach(b => b.click())"""
 
 
@@ -2455,7 +2461,8 @@ def check_chat_drop(url_paths, neutralize: bool = False):
     Rend (ok, detail). Par page : le chat se DÉCLARE cible de l'arbre ; un fichier du poste arrive
     en pastille, déposé dans l'espace temporaire du compte ; un fichier de l'arbre arrive en
     pastille SOUS SON CHEMIN, sans nouveau dépôt ; l'envoi porte le chemin, et la PAGE où se
-    trouve l'utilisateur (`turnBody` — 2026-11-28, l'assistant sait où l'on est). Le tour
+    trouve l'utilisateur, avec l'onglet affiché d'une page d'app (`turnBody` — 2026-11-28 puis
+    2026-12-16, l'assistant sait où l'on est). Le tour
     d'assistant est intercepté : aucun modèle n'est appelé. Les dépôts du geste sont retirés en
     sortie. `neutralize` : la brique du chat servie SANS la page dans le corps du tour — la
     contre-épreuve, qui doit échouer."""
@@ -2502,8 +2509,12 @@ def check_chat_drop(url_paths, neutralize: bool = False):
 
                 def chat_script(route):
                     response = route.fetch()
-                    route.fulfill(response=response, body=response.text().replace(
-                        "if (here && here.pathname) body.page = here.pathname + (here.search || '');", ''))
+                    source = response.text()
+                    served = source.replace('body.page = here.pathname', 'body.unsent = here.pathname')
+                    if served == source:
+                        js_errors.append('contre-épreuve sans effet : la page n\'est plus posée par '
+                                         '`body.page = here.pathname`')
+                    route.fulfill(response=response, body=served)
 
                 page.route('**/api/ai-chat/**', turn)
                 if neutralize:
@@ -2538,6 +2549,7 @@ def check_chat_drop(url_paths, neutralize: bool = False):
                     else:
                         passed.append(f"{url_path} · arbre → pastille, désigné")
                     sent.clear()
+                    expected_page = url_path + page.evaluate(_SHOWN_PANE)
                     page.click('[data-smoke-chat] [data-assistant-send]')
                     page.wait_for_timeout(1500)
                     if sent and witness_rel in sent[0]:
@@ -2548,10 +2560,11 @@ def check_chat_drop(url_paths, neutralize: bool = False):
                         posted_page = json.loads(sent[0]).get('page') if sent else None
                     except ValueError:
                         posted_page = None
-                    if posted_page == url_path:
+                    if posted_page == expected_page:
                         passed.append(f"{url_path} · envoi porte la page")
                     else:
-                        failed.append(f"{url_path} · envoi : page postée {posted_page!r}")
+                        failed.append(f"{url_path} · envoi : page postée {posted_page!r}, "
+                                      f"affichée {expected_page!r}")
                 if js_errors:
                     failed.append(f"erreur(s) JS : {js_errors[:2]}")
             finally:
