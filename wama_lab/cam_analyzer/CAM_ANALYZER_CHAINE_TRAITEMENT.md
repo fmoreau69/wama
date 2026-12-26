@@ -329,7 +329,9 @@ qui les refuse (suite à 5–10 m de la position prolongée), pas la durée. 3 s
 — allonger la durée n'en rattraperait que 3, au risque des lignes droites inventées (G459). ⏳ Levier
 désigné : une porte élargie pour la voie voisine, même sens, de derrière à devant (sous ⚑, à mesurer).
 ⚠ À l'écran, les fantômes ne s'affichent qu'avec « Prédiction » cochée (`index.js`).
-⏳ **Constat de Fabien du 2026-12-17, en faisant défiler les tuiles des résultats** (le véhicule de la
+🔄 *(relevé du 2026-12-26 : expliqué et confirmé le jour même (curseur de confiance trop haut) ; restent
+les boîtes déduites.)* **Constat de Fabien du 2026-12-17, en faisant défiler les tuiles des résultats**
+(le véhicule de la
 tuile choisie est mis en avant, les autres estompés) : *« le véhicule identifié disparaît parfois sur
 certaines images ; si ces images correspondent à celles des événements temporels identifiés, on ne
 voit pas le véhicule. Le souci vient du fantôme et de la continuité de la trajectoire. La trajectoire
@@ -381,6 +383,8 @@ la même courbe que les fantômes —, `interpolated: True`, dessinée grise en 
 « Repris le 2026-12-17 » ci-dessous, point 2.
 
 ### Repris le 2026-12-17 — décisions et propositions de Fabien, à reprendre (rien de construit)
+
+*(relevé du 2026-12-26 : le point 4 est construit depuis les 18 et 19/12.)*
 
 > Consigné avant un clonage du disque, pour reprendre sans rien redécouvrir. Chaque point dit ce qui est
 > DÉCIDÉ, ce qui est PROPOSÉ, ce que le code dit aujourd'hui (ligne) et la prochaine marche.
@@ -687,7 +691,10 @@ section qui la concerne et dans le CHANGELOG.
    rejouer toute la chaîne. Jouée le jour même sur la copie `cf6bea64` : 94,5 % des objets
    reçoivent leur contour (recouvrement médian des boîtes ≥ 0,947), rien d'autre ne bouge
    (402 065 images identiques à l'origine, contours retirés), +92 Mo en base (283 → 375 Mo) ;
-   puis sur l'origine `4da52df3`, devenue identique à la copie contours compris (CHANGELOG). ⏳ Rien ne LIT encore les contours : (a)-(c) ci-dessus, les dimensions
+   puis sur l'origine `4da52df3`, devenue identique à la copie contours compris (CHANGELOG). 🔄 *(relevé
+   du 2026-12-26 : la passe « Dimensions des objets » les lit depuis le 19/12 (`48bd2e19d`), au rapport
+   seulement ; restent (a) à (c) et l'affichage contours ou boîtes.)* Rien ne LIT encore les contours :
+   (a)-(c) ci-dessus, les dimensions
    par objet (`§[E]` 3bis, étape 2), et l'affichage au choix CONTOURS ou BOÎTES en surimpression
    (souhait de Fabien, même jour).
 4. **Branches apprises — couverture** : une branche sans trafic croisant observé reste
@@ -941,7 +948,8 @@ bras dans sa transaction annulée, base vérifiée intacte) :
 `config`). Toujours un bras par transaction, depuis une copie PROFONDE.
 ⚠ Attente dite à Fabien avant d'écrire, et que la mesure confirme : la SURESTIMATION lointaine
 (×1,5-2,5) est un rétrécissement des boîtes avec la distance, commun à tous les objets — affaire de
-`range_correction`. ⏳ Reste à décider (Fabien) : essayer sur `4da52df3` (quatre caméras,
+`range_correction`. ✅ *(relevé du 2026-12-26 : décidé le 18/12, étape 2 livrée le 19/12.)* Reste à
+décider (Fabien) : essayer sur `4da52df3` (quatre caméras,
 `range_correction` ON), passer à l'étape 2, ou retirer.
 → **Décidé le 2026-12-18 (Fabien) : étape 2**, avec son objectif reformulé — *« un meilleur placement des
 objets en vue de dessus par une meilleure évaluation de la distance au-delà de 15 m […] que les voitures
@@ -1040,7 +1048,8 @@ part), et la caméra droite, qui décroche avec les deux méthodes.
 🔄 *Diagnostic de la caméra droite (2026-12-19, ordre de Fabien)* : SAM3 se déclare désormais par
 caméra (`sam3_positions`), la droite pour CONTRÔLE seulement — ni calibration ni agrégation monde ne
 lisent ses marquages (une source de calibration n'en est pas le contrôle). La couche « Erreur GPS »
-de la carte sépare la part de la POSE (fixe brut contre position recalée par la voie). ⏳ Lancer SAM3
+de la carte sépare la part de la POSE (fixe brut contre position recalée par la voie). ✅ *(relevé du
+2026-12-26 : fait et mesuré le 20/12 sur les deux sessions (`d105e44fc`, `1e2610951`).)* Lancer SAM3
 sur la droite de `cf6bea64` (puis de `4da52df3`, même profil 4), confronter ses passages piétons
 projetés aux mêmes passages vus par l'avant et à l'IGN, courbe d'erreur par portée ; plus tard,
 bâtiments IGN et panneaux normés comme références indépendantes.
@@ -1061,7 +1070,9 @@ Lecture : sans recalage, la droite porte un biais RADIAL de −2 à −3 m que l
 de la chaîne, la droite place ses marquages comme l'avant (≈ 1 m, sans croissance jusqu'à 20 m) : sa
 calibration sol PROCHE n'est pas en cause. Son décrochage au-delà de 25 m (hors chaussée 48 → 60 %
 sous ⚑ `far_object_height`) reste donc à chercher dans le LOINTAIN, où aucun passage ne la contrôle
-(aucun au-delà de 20 m) : un écart de tangage invisible à 12 m croît comme le carré de la portée. ⏳
+(aucun au-delà de 20 m) : un écart de tangage invisible à 12 m croît comme le carré de la portée. 🔄
+*(relevé du 2026-12-26 : mesuré sur `4da52df3` et façades essayées sans succès le 20/12 (`1e2610951`,
+`3fa4dfc41`) ; reste une référence lointaine pour la caméra droite.)*
 une référence lointaine pour la droite (façades IGN, rangées de garés), et la même mesure sur
 `4da52df3` (sa ligne SAM3 droite est en attente, même profil).
 ✅ *Devenu une PASSE le 2026-12-20* (Fabien : « par la route du cam analyzer en ajoutant les étapes au
@@ -1144,7 +1155,9 @@ change avec sa propre courbe). Au loin, 1° vaut un quart de la portée — ⚑ 
 absorbe l'effet là où une courbe sol existe, pas au-delà de sa dernière tranche ni sur une caméra sans
 garés lointains (la droite) : la projection y suit le tangage du passage. À trancher : un critère d'arrêt (ne
 changer le tangage que si l'écart baisse franchement), ou une incertitude rendue avec le tangage.
-⏳ Référence vraiment INDÉPENDANTE au loin : les façades IGN (BD TOPO, `geo.ign_vector.fetch_buildings`),
+🔄 *(relevé du 2026-12-26 : façades essayées le 20/12 (`3fa4dfc41`), leur pied n'est jamais visible sur
+ce parcours, piste écartée ici ; la référence au loin reste à trouver.)* Référence vraiment INDÉPENDANTE
+au loin : les façades IGN (BD TOPO, `geo.ign_vector.fetch_buildings`),
 mesurées par la même brique que la #8 (`reference_gap` sur les emprises de bâtiments) — il faut le pied
 des façades segmenté dans l'image (SAM3, invites déclarées au profil `sam3_markings_prompts`).
 ❌ *Essayé le 2026-12-20* (test SAM3 d'une image, invites essayées `building` et « bottom edge of a
@@ -1274,7 +1287,9 @@ grandeur. Celle-ci isole la pose de la navette le long de la route.
   secondes d'images au niveau du repère), **σ médian 0,54 m** (0,38 m avec l'ancienne borne basse) ; passage
   1 : part A 0,49 m, part B 0,24 m, σ 0,54 m. La colonne du rapport le dit. Contre-épreuves rouges : blocs
   neutralisés, part de la caméra mise à zéro.
-⏳ À trancher par Fabien : (a) départager les lectures (1) et (2) — vitesse GPS contre défilement des
+🔄 *(relevé du 2026-12-26 : (a) départagé par la mesure le 23/12 (`f1a24821f`), (c) livré sous ⚑
+`abeam_anchors` et ⚑ `marking_pitch` (`8d36c8234`) ; reste (b), un repère devant et un derrière.)* À
+trancher par Fabien : (a) départager les lectures (1) et (2) — vitesse GPS contre défilement des
 garés, ou pose ajustée PAR IMAGE au lieu d'une par fenêtre ; (b) la mesure « un repère devant, un repère
 derrière » (second dessin du schéma du repère), qui en découle ; (c) seulement ensuite, corriger la pose
 par ces mesures (comme `ortho_correction` le fait déjà avec la seule caméra avant) puis mesurer
@@ -1454,8 +1469,11 @@ caméra qui a bougé ou chuté se voit à l'écart), elle ne se partage pas.
   (25 %) n'est appliqué qu'à l'export CSV (`wama_lab/cam_analyzer/views.py:1839`) : 23 à 28 % des boîtes sont sous 25 %. Les reflets
   qui clignotent (un reflet intérieur revient au même endroit, de même forme) échappent au filtre, qui exige
   10 s d'immobilité continue — ⏳ proposition : récurrence d'une même boîte d'image sur toute la session.
-⏳ Ordre convenu le 2026-12-24 : SAM3 sur toutes les images utiles → mesure des latérales → cocher les deux
+🔄 *(relevé du 2026-12-26 : SAM3 refait et latérales mesurées (gauche mesurable, droite non) ; restent
+les bascules à cocher et la chaîne à relancer.)* Ordre convenu le 2026-12-24 : SAM3 sur toutes les
+images utiles → mesure des latérales → cocher les deux
 bascules et relancer la chaîne (photo avant/après). ⏳ Fabien : cocher les deux bascules sur `4da52df3`.
+↳ *(relevé du 2026-12-26 : il part du seuil du profil depuis le 26/12 (`65ee29642`).)*
 
 **Les dimensions de la navette et la position de l'antenne (2026-12-23, question de Fabien)** — « on utilise
 des dimensions approximatives ; l'antenne est peut-être 50 cm plus vers le centre (courbure, carrosserie) ».
@@ -1583,7 +1601,9 @@ une voiture réelle tient entre 1,6 et 2,0 m. Une part est une erreur de mesure 
 (largeur médiane 1,90 m vue à 1,5-5 m, 1,60 m à 11-15 m) ; la largeur suit la hauteur relative de
 l'étape 1 (corrélation 0,37 : 1,46 m sous 0,9, 2,14 m au-dessus de 1,1), ce que donnent aussi bien un
 vrai SUV qu'une même erreur de distance sur les deux. Les erreurs de classe (fourgon pris pour une
-voiture) n'expliquent que la queue haute. ⏳ L'étalon d'une caméra se cherche dans une mesure qui ne
+voiture) n'expliquent que la queue haute. 🔄 *(relevé du 2026-12-26 : de près, c'est la passe « Contrôle
+des caméras » depuis le 20/12 (`e78665350`) ; reste une référence au loin.)* L'étalon d'une caméra se
+cherche dans une mesure qui ne
 dépend pas de ses propres objets (marquages normés, panneaux, bâtiments IGN — `§[E]` 3bis « Restes »).
 
 **Restes relevés à la revérification du 2026-12-19** (relecteur au contexte neuf, confrontés au code ; les

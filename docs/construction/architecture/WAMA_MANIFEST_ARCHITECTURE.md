@@ -727,6 +727,8 @@ réglages, entrées PAR RÔLE, format de sortie. Trois usages :
   un pipeline à 1 process est un cas **NORMAL** (pas dégénéré) ; une card d'app porte souvent **N**
   process (ses options : diarisation, résumé… sont des process `optional`) ; toujours pas de nouveau
   KIND, mais un nouveau **TYPE DE NŒUD `pipeline`** (un pipeline enregistré réutilisé comme nœud) ;
+  ↳ *(relevé du 2026-12-26 : codé le 02/11 (`builtin/pipeline.py`, `NODE_KINDS`) ; reste l'export, qui
+  ne déclare pas de `requires`.)*
 - côté monde Data, le manifeste de pipeline joue déjà exactement ce rôle sur les datasets.
 
 **La boucle que ce choix referme (vision Fabien, même message)** : dans le studio, on compose

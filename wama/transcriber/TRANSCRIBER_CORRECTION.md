@@ -286,10 +286,12 @@ détectée ; la card ne gardait que la langue du **premier** passage (`workers._
   - ⚠ **La sonde de « Auto » manque la moitié des cas** : 40 cards « Auto » sur 90 n'ont étiqueté
     qu'UNE langue, alors que tous ces audios sont multilingues. Elle écoute par fenêtres de 30 s,
     que la bascule rapide mélange : le petit modèle y rend la langue majoritaire, ou une
-    probabilité sous 0,7 qui ne vote pas. ⏳ Piste : des fenêtres plus courtes (~10 s, la durée
+    probabilité sous 0,7 qui ne vote pas. ✅ *(relevé du 2026-12-26 : corrigé et remesuré le 29/09 au
+    soir (`969df942`), plus bas.)* Piste : des fenêtres plus courtes (~10 s, la durée
     d'une phrase), plus nombreuses.
   - ⚠ **Canary « Plusieurs » peut échouer** (#904) : un passage détecté « la » (latin, p = 0,40),
-    langue que Canary ne transcrit pas → toute la card en échec. ⏳ Piste : un passage dont la
+    langue que Canary ne transcrit pas → toute la card en échec. ✅ *(relevé du 2026-12-26 : corrigé et
+    remesuré le 29/09 au soir (`d2a6b011`), plus bas.)* Piste : un passage dont la
     détection est incertaine ou hors langues du moteur prend la langue du passage précédent (ou
     celle de la sonde) au lieu de faire échouer la card.
 - ✅ **Les deux pistes CORRIGÉES et REMESURÉES le 2026-09-29 au soir** (`969df942`, `d2a6b011` ;

@@ -60,6 +60,8 @@ Kinds prévus : **`app`** (§3), **`function`** (= `FunctionSpec`, déjà fait, 
 > déclaration. Les nœuds `source`/`sink` sont ceux du registre des nœuds intégrés
 > (`builtin/pipeline.BuiltinNode`, inscrits par leur monde) — plus les ensembles
 > `SOURCE_NODES`/`SINK_NODES`.
+> ↳ *(relevé du 2026-12-26 : codé le 02/11 (`builtin/pipeline.py`, `NODE_KINDS`) ; reste l'export, qui
+> ne déclare pas de `requires`.)*
 
 > **Distinction EXTRAIT vs AUTORÉ** (dégagée en construisant `dataset`) : deux familles de kinds.
 > - **Extraits** (`app`, `model`, `pipeline` — ce dernier depuis le canvas en DB OU un registre de code) : l'objet existe DÉJÀ dans le code/DB → le kind fournit

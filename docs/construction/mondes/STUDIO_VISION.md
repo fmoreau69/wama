@@ -514,6 +514,8 @@ construite, et deux gardes de chemin différentes entre les deux entrées Data (
   (`studio/gpu_tasks.py`) : une image d'un dossier connecté est REFUSÉE — elle ne se lit pas de
   travers, mais elle ne se lit pas. Le geste aligné est la lecture de la désignation
   (`media_paths.designated_file`) ;
+  ↳ *(relevé du 2026-12-26 : par `resolve_media_file` depuis le 04/12 (`d93456483`) ; reste à vérifier
+  une image désignée directement dans un dossier connecté.)*
 - `check_redundancy` rapproche `install_history._close` (model manager, fin d'une ligne
   d'installation) de `access_requests.close_promotion` : faux positif par le NOM, natures
   différentes.

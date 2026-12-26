@@ -862,10 +862,10 @@ temporelle et la couche plugins ne le sont pas. Elles se rebâtissent, elles ne 
 | # | marche | pourquoi ici | dépend de | état (2026-10-31) |
 |---|---|---|---|---|
 | **A** | `DataType.INTERVALS` + champs `frequency` / `is_base` dans la taxonomie | quelques dizaines de lignes, déverrouille Segmenter + Calculator, et rend la compatibilité vérifiable | — | ✅ 2026-08-21 — `INTERVALS` réalisé sous le nom `SEGMENTS` (`data_types.py:42`) ; `SignalMeta.fs` / `is_base` (`core/temporal.py:71,86`) |
-| **B** | **Importer** : `Timestamper` (3 stratégies) + lecture `.trip` SQLite | c'est là qu'est la vraie difficulté temporelle ; pynd donne le code de référence à 90 % | A | ✅ `Timestamper` + `TimestampTS` / `TimeOfIssueTS` / `ResamplingTS` (`sources/__init__.py:44-80`), lecteurs `sources/trip.py`, `sources/rtmaps.py` ; alignement par triggers ⏳ (D12) |
+| **B** | **Importer** : `Timestamper` (3 stratégies) + lecture `.trip` SQLite | c'est là qu'est la vraie difficulté temporelle ; pynd donne le code de référence à 90 % | A | ✅ `Timestamper` + `TimestampTS` / `TimeOfIssueTS` / `ResamplingTS` (`sources/__init__.py:44-80`), lecteurs `sources/trip.py`, `sources/rtmaps.py` ; alignement par triggers 🔄 (D12) *(relevé du 2026-12-26 : D12 livrée au catalogue (`2ce6e39f4`, `aacd06d30`, `b23c1bb99`, `pulse_alignment` et `pulse_retime`) ; reste à recaler toute une base d'un geste.)* |
 | **C** | **Référentiel** : `at(t)`, `range(t₀,t₁)`, `next_event(t)` + **vue décimée** (min/max par pixel) | sans la décimation aucun plugin de visualisation n'est viable (§3.5) ; BIND l'a résolu par `TripStreamingPlugin`, template dominant | B | ✅ `TemporalReferential.at` / `range` / `decimate` / `next_event` (`core/temporal.py:420-450`) |
 | **D** | **Curseur de session** + canal de messages typés (souscription) | couche 2 : trois valeurs et un canal ; c'est le contrat explicite de §7ter point 4 | C | ✅ 2026-10-15 — l'axe partagé, `axis.subscribe(…)` (`wama/common/static/common/js/wama-axis.js:19`), un axe par page (D7, §8.4) |
-| **E** | **`WamaShuttle` émet une commande** au lieu d'appliquer une vitesse + spec magneto BIND | débloque la forme fenêtrée ET l'adoption Transcriber ; la brique existe déjà | D | 🔄 la commande va à l'axe (`axis.shuttle`, `wama-axis.js:25` ; mécanisme `shuttle`, `mecanismes.py:2206-2210`) ; reste de la spec magneto : pas image, slider logarithmique, ShuttlePro (§5) |
+| **E** | **`WamaShuttle` émet une commande** au lieu d'appliquer une vitesse + spec magneto BIND | débloque la forme fenêtrée ET l'adoption Transcriber ; la brique existe déjà | D | 🔄 la commande va à l'axe (`axis.shuttle`, `wama-axis.js:25` ; mécanisme `shuttle`, `mecanismes.py:2206-2210`) ; reste de la spec magneto : pas image, slider logarithmique, ShuttlePro (§5) *(relevé du 2026-12-26 : pas image et curseur logarithmique livrés (`5098fb17d`) ; reste ShuttlePro.)* |
 | **F** | **2-3 plugins écrits à la main** (courbe, carte, bandes d'événements) | la règle du 2ᵉ consommateur interdit d'extraire avant | C, D | 🔄 deux plugins écrits le 2026-10-29→30 (`timeseries_chart`, `video_view` — §8.4) |
 | **G** | **Extraire la vue déclarative** de ces 2-3 plugins | remplace les 18 configurateurs de BIND par de la génération | F | ⏳ |
 | **H** | Segmenter, Calculator, Visualizer, Analyzer | deviennent minces une fois A→D en place | A, C | 🔶 moteurs Segmenter / Calculator livrés, UI absente ; Visualizer et Analyzer ⏳ (§0) |
@@ -921,7 +921,7 @@ dit « brique d'interface », le kind `plugin` recevant les effets et instrument
 | le clavier | une touche, UN propriétaire (§4.4, tranché le 29/10) | ✅ |
 | la vue détachée | panneau dans une autre fenêtre, déplacé, l'axe gardé (§8.2 ⑤) | ✅ |
 | les réglages d'une vue (les 18 configurateurs de BIND) | `BrickSlot.options` est un DICT LIBRE, non typé : rien n'est généré | ⚠ |
-| le montage à chaud par l'utilisateur (le Visualizer) | une surface est DÉCLARÉE par l'app : on déplace, empile, détache une brique, on n'en AJOUTE pas | ⚠ |
+| le montage à chaud par l'utilisateur (le Visualizer) | une surface est DÉCLARÉE par l'app : on déplace, empile, détache une brique, on n'en AJOUTE pas | ⚠ *(relevé du 2026-12-26 : la palette ajoute une brique depuis le 05/12 (`6159b8d26`) ; `timeseries_chart` et `video_view` ne s'y posent pas encore.)* |
 | ne lire qu'une fenêtre de temps (`TripStreamingPlugin`) | seule la ligne de temps lit une onde fenêtrée (pics fins) ; ✅ 2026-12-25 : `/data/window/` sert celle d'un flux du monde Data (point 2 ci-dessous) | ✅ |
 | plusieurs sources sur un même axe | ✅ 2026-11-02 : l'axe est la seule horloge, N médias le suivent avec correction de dérive (un `offset` chacun), chaque vue déclare sa cadence ; ✅ 2026-12-25 : plusieurs flux d'un dataset sur UN graphe | ✅ |
 
@@ -2548,7 +2548,8 @@ manifeste `dataset` → référentiel → Vue → fonction du catalogue → Decl
 refuserait), et que **les trois déclarations font l'aller-retour JSON** — sans quoi la chaîne ne
 serait pas rejouable.
 
-`wama_data` : **472 → 496 tests**. ⏳ Reste au chantier du point d'entrée : l'**écrivain `.wdat`**
+`wama_data` : **472 → 496 tests**. ✅ *(relevé du 2026-12-26 : l'écrivain (`containers/wdat.py`) et le
+corpus `manifests/datasets/` existent.)* Reste au chantier du point d'entrée : l'**écrivain `.wdat`**
 (aucune ligne n'écrit encore de SQLite) et un corpus de manifestes `dataset` (le dossier n'existe
 pas).
 
@@ -2815,6 +2816,8 @@ et quelqu'un doit le `promote()`. Ce n'est pas une gêne — c'est la garde.
 déjà (`ingest.py:95-111`). Entre dev et prod, `pipeline:mon-protocole` peut exister **des deux côtés
 avec des contenus différents** — c'est le cas probable, pas le cas rare. L'import depuis une copie
 projetée doit **comparer avant** et **montrer le conflit**.
+↳ *(relevé du 2026-12-26 : D16 construite le 24/12 (`97ab31c44`), le redépôt montre ce qui change avant
+de remplacer ; restent les protocoles embarqués d'un `.wdat` et la voie sans compte.)*
 
 D'où la règle, en trois temps :
 
@@ -3004,6 +3007,7 @@ pas écrire dans le catalogue **par effet de bord** : c'est un **ingest**, donc 
 d'utilisateur, et il porte le conflit de **D16** (`ingest()` écrase `body` en silence sur
 `kind+key` existant). `probe()` les **compte** et `protocoles()` les **expose** ; personne ne les
 ingère à l'insu de quiconque.
+↳ *(relevé du 2026-12-26 : conflit levé le 24/12 (`97ab31c44`).)*
 
 `wama_data` : **590 → 603 tests** · lecteurs : **3 → 4**.
 
@@ -3714,6 +3718,10 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    RETIRE mon B (l'étape inter-participants est une étape du lot de l'expérimentation qui lit les axes,
    lancer un ensemble est le « Tout lancer » d'un classeur). Domicile de l'avis, de la recherche sur les
    autres outils et de la décision attendue : `WAMA_COLLABORATION §4.9`, bloc « Le CLASSEUR ».
+   ↳ *(relevé du 2026-12-26 : tranché le 24/12, le lot reste plat et c'est le classeur qui range ; reste
+   le `.wds`.)*
+   ↳ *(relevé du 2026-12-26 : plus attendue, B est retiré le 21/12 et A accordé le 24/12
+   (`WAMA_COLLABORATION`).)*
 7. **Le report vers la source** (⑩.2 point 4) : une colonne déjà présente et IDENTIQUE n'est pas un
    conflit — l'utilisateur en est informé et on lui propose de ne pas la réécrire.
 8. **Le calcul est surtout CPU** : il faut paralléliser (plusieurs cœurs) dans WAMA. Mesuré : le
@@ -3854,6 +3862,8 @@ partagé** (marqueur, impulsion) qu'il faut **apparier entre flux** pour en déd
 C'est une **quatrième stratégie d'ingestion**, de nature différente : elle ne porte pas sur un flux
 mais sur une **relation entre flux**. À concevoir explicitement — l'ignorer produirait un Importer
 qui ne sait lire que des acquisitions déjà synchronisées, c'est-à-dire le cas facile.
+↳ *(relevé du 2026-12-26 : livrée le 20/12 (`aacd06d30`), mais au catalogue, après l'import, pas comme
+une stratégie d'ingestion.)*
 
 ---
 
@@ -4555,7 +4565,7 @@ un corpus réel.
 | ② | ⭐ **écrire À LA MAIN le manifeste `dataset` du `.trip` réel** qu'on a déjà | une heure | **c'est le juge de tout le reste.** Le risque documenté n'est pas la couverture insuffisante, c'est **le vocabulaire trop large que personne n'annote** (mode d'échec d'OWL-S). Un manifeste réel, volontairement pauvre, dira où ça casse |
 | ③ | ✅ **FAIT 2026-08-26** — `signals` facultatif si `axes` présent | 3 lignes | débloque les **questionnaires** (§13.10) |
 | ④ | ✅ **FAIT 2026-08-26** — `coordinate_attributes()` + aller-retour prouvé (§13.19) | petit | ferme **D21**, rend les `.wdat` **autoportants** |
-| ⑤ | étendre `Discrepancy` aux axes (taux d'appariement, complétude du croisement, contradiction dure) | moyen | c'est **toute** la confiance accordée à une proposition LLM (§13.6) |
+| ⑤ | étendre `Discrepancy` aux axes (taux d'appariement, complétude du croisement, contradiction dure) | moyen | c'est **toute** la confiance accordée à une proposition LLM (§13.6) *(relevé du 2026-12-26 : livré le 24/12 (`fdecbab62`, `dataset.verify_lots`).)* |
 | ⑥ | exposer les axes en **facettes de filtre** de l'explorateur Data (§11.8) | dépend de l'UI en cours | premier bénéfice **visible**, et il sert le fil parallèle |
 
 > ⚠ **J'avais écrit « l'ordre ① → ② n'est pas négociable ». Formulation à retirer — Fabien a
@@ -4602,6 +4612,7 @@ des segments, elle rend des segments) — la réappliquer sur son propre résult
 > sous-découpage vient du même geste. La docstring le dit déjà (*« `False` … quand la référence a
 > été produite par le même découpage »*), mais **le défaut ne suit pas la docstring**. À trancher
 > avant le premier découpage hiérarchique réel (⇒ **D32**, ex-D27 — voir la note de collision).
+> ↳ *(relevé du 2026-12-26 : D32 tranchée le 20/12 (`d8c4180b0`), l'égalité des bornes est admise par défaut.)*
 
 #### ⭐ Naturalistic driving — LES DEUX DÉCOUPAGES, et ils ne coïncident pas
 
@@ -5314,7 +5325,7 @@ Mermaid / script du pipeline (§9bis.3) reste une intention.
 | ~~D13~~ | ✅ **TRANCHÉE 2026-08-24 (§9undecies.2)** — **un seul kind `pipeline`, étendu** d'un nœud `function`. Décisif : **un protocole réel traverse les mondes** (« transcris la vidéo, puis segmente autour des mots-clés ») — deux kinds le rendraient inexprimable. La différence app/fonction (job asynchrone vs transformation typée) se traite dans l'**exécuteur**, qui dispatche déjà sur `kind` | Fabien |
 | ~~D15~~ | ✅ **TRANCHÉE 2026-08-24 par la MESURE** — `Signal.ends` accepte `None`, mais un seul état non refermé rendait le flux **entier ininterrogeable** (`TypeError` dans `containing`/`overlapping`), et `frames.signal_depuis_frame` en produisait. Corrigé : `Signal._fin()` vaut `+∞` **pour les comparaisons**, `end_at()`/`duration_at()` rendent toujours `None`. ⚠ La convention existait déjà dans `segmentation.py` sans avoir été portée | mesure |
 | D14 | granularité du **script généré** : un fichier plat rejouable, ou un module par fonction + un orchestrateur ? (impacte la lisibilité pour un relecteur académique) — ⚠ **le CADRE est posé (§9undecies.3)** : Python est **exact** (le script appelle `FunctionSpec.fn`), et la couverture des autres langages est **par fonction et mesurable** par contre-épreuve, pas « squelette par principe ». Reste la seule question de forme | avant l'Exporter de pipeline |
-| D16 | **conflit d'ingest inter-instances** (§9undecies.4) : `ingest()` écrase `body` en silence sur `kind+key` existant. Comparer et montrer — mais **où** ? garde dans `ingest()` (protège tous les appelants, change un contrat existant) ou dans l'import depuis copie projetée seul ? *(Constat du 2026-12-20, relevé par Fabien : l'énoncé a vieilli. `ingest()` range un manifeste dans le magasin `Manifest`, il ne projette rien — c'est `write_back` qui écrit dans les registres. Trois gardes existent : un compte qui ingère sous la clé d'un autre reçoit `KeyTaken` (`common/manifests/ingest.py:110-115`, 2026-12-05) ; l'EXPORT registres → manifeste refuse une perte sauf `--accept-losses` (`manifest_export.py:473-501`) ; `write_back` annule une projection qui perdrait un fait (`ingest.py:198-221`, règle commune `losses.py`) — le cas réglé pour les modèles, librairies et apps. Reste : `dataset` est un kind AUTORÉ (ni extraction ni projection), et le redépôt de SON propre jeu remplace le corps sans montrer d'écart (`user_datasets.save`). Le « où » est donc tranché par l'existant ; ne reste qu'un diff au redépôt.)* | avant le 1ᵉʳ échange dev↔prod |
+| D16 | **conflit d'ingest inter-instances** (§9undecies.4) : `ingest()` écrase `body` en silence sur `kind+key` existant. Comparer et montrer — mais **où** ? garde dans `ingest()` (protège tous les appelants, change un contrat existant) ou dans l'import depuis copie projetée seul ? *(Constat du 2026-12-20, relevé par Fabien : l'énoncé a vieilli. `ingest()` range un manifeste dans le magasin `Manifest`, il ne projette rien — c'est `write_back` qui écrit dans les registres. Trois gardes existent : un compte qui ingère sous la clé d'un autre reçoit `KeyTaken` (`common/manifests/ingest.py:110-115`, 2026-12-05) ; l'EXPORT registres → manifeste refuse une perte sauf `--accept-losses` (`manifest_export.py:473-501`) ; `write_back` annule une projection qui perdrait un fait (`ingest.py:198-221`, règle commune `losses.py`) — le cas réglé pour les modèles, librairies et apps. Reste : `dataset` est un kind AUTORÉ (ni extraction ni projection), et le redépôt de SON propre jeu remplace le corps sans montrer d'écart (`user_datasets.save`). Le « où » est donc tranché par l'existant ; ne reste qu'un diff au redépôt.)* | avant le 1ᵉʳ échange dev↔prod *(relevé du 2026-12-26 : construit le 24/12 (`97ab31c44`, `ingest.KeyTaken`).)* |
 | ~~D17~~ | ✅ **TRANCHÉE 2026-08-24 (§9quater.2)** — le conteneur natif s'appelle **`.wdat`**, et non `.wrec` comme D3 l'avait proposé. ⚠⚠ **Le critère qui a tué `.trip` tue aussi `.wrec`** : « rec » présuppose une session d'ENREGISTREMENT là où le monde doit tenir des données temporelles sans aucune acquisition. Retenir le critère pour l'un et l'écarter pour l'autre aurait été défendre un choix parce qu'il était le nôtre. Second motif : `.wrec` était à **une lettre de `.rec`**, qu'on lit. Écartés aussi — `.wds` (écrase deux étages : le kind `dataset` est l'EXPÉRIMENTATION, le fichier est un ESSAI) et `.wdb` (nomme la base Postgres de WAMA — un nom faux par COLLISION est pire qu'un nom faux par connotation). ⭐ Coût réel : **le schéma n'a pas bougé d'un octet**, les tables du catalogue s'appelaient déjà `Wama*`. ⭐ **Suite 2026-08-25** : `.wds` a depuis reçu un domicile légitime **un étage AU-DESSUS** — le bundle corpus (**D26**) | Fabien |
 | D18 | **routes du Converter** (§11) : par le PIVOT par défaut (2N adaptateurs au lieu de N(N−1)), ou route DIRECTE déclarée par paire ? ⚠ Le pivot est **prouvé lossy** pour `.rec` — il porte DEUX temps (émission + horodatage) et un index d'échantillon, `Signal.times` n'en garde qu'un. Et `trip2rec` de BIND l'atteste : il écrit le **même timecode aux deux places** parce que `.trip` avait déjà perdu l'autre. Quelle que soit la route, la PERTE doit être annoncée (`Rapport.pertes` existe) | avant le 1ᵉʳ Converter |
 | ~~D19~~ | ✅ **CLOSE le 2026-12-20 — Cataloger RETIRÉ** (Fabien : « supprime le Cataloger » ; détail §11.5). **nom du « Cataloger »** (§11) : le mot est **déjà pris deux fois** — `wama/common/catalog/` (glu inter-mondes) et le « catalogue de fonctions » que son propre écran affiche en bas. Et si le schéma se lit bien, **le Cataloger est l'INTERFACE du Connector** (même motif que « l'Explorer est l'interface du Calculator ») — auquel cas ce n'est pas un module de plus. *(Proposé le 2026-12-20 : ce que l'écran faisait — désigner une base de référence et une sélection, chercher, trier, filtrer dans les données et les métadonnées des bases — est exactement le filtrage de la file du Data Analyzer décrit en §11.8bis (facettes des axes et des contenus, projets, recherche), plus la datathèque (`/common/datasets/`, registre `datasets`, 2026-12-04). Le Cataloger ne serait donc ni un module ni un nom : à clore à la confirmation de Fabien.)* | ✅ close |
@@ -5407,7 +5418,8 @@ Mermaid / script du pipeline (§9bis.3) reste une intention.
     correspondance est une DONNÉE avec sa provenance en méta (paramètres, comptes, `time_map` : le
     temps réparti en ligne droite entre deux paires — un choix dit, pas un fait mesuré), jamais
     appliquée d'office ni posée sur le référentiel (qui garde son seul décalage par flux). L'appliquer
-    est le rôle de la piste de vitesse (`ROUTE §10.7.15` ①, ⏳).
+    est le rôle de la piste de vitesse (`ROUTE §10.7.15` ①, ✅ *(relevé du 2026-12-26 : livrée le 07/12
+    (`7c90d740b`, `axis.setSpeedTrack`).)* ).
   - Mesuré en lecture seule sur l'ECG de `corpus.REAL_BASE` (Biopac MP150, 1000 Hz) : 300 s
     analysées en 0,8 s, 341 battements (68 bpm, RR médian 0,90 s) en réglage automatique, 345 aux
     réglages de BIND ; la suite décalée de 0,4 s s'aligne à 341/341. Gardes :
@@ -5435,7 +5447,9 @@ Mermaid / script du pipeline (§9bis.3) reste une intention.
   - ⚠ **Défaut vécu à l'écriture, à ne pas refaire** : pour un DOSSIER connecté, la destination par
     défaut prenait le dossier du premier fichier trouvé (`P01/`) — le lot garde désormais la racine
     de sa connexion (`ConnectedLot.home`).
-  - 🔚 **Reste de P7** : pont `ParamSpec` → `WamaParams` (les réglages d'un process Data rendus comme
+  - 🔄 *(relevé du 2026-12-26 : pont fait le 12/10 (`f1c3d4e1d`) ; restent le choix du flux d'une base,
+    l'empreinte des entrées connectées, l'éditeur des exports et l'app-file.)* **Reste de P7** : pont
+    `ParamSpec` → `WamaParams` (les réglages d'un process Data rendus comme
     ceux d'un process Médias) — ⭐ élargi le même jour à la demande de Fabien en une route TOUS
     MONDES (Médias, Data, Lab, Studio : une forme `Param`, un rendu, une coercition, une déclaration
     de nœud intégré), tracée au `WAMA_APP_GENERATION_ROUTE §10.6` point 3.3bis, marche P7a ; ⚠ elle
@@ -5678,9 +5692,13 @@ Mermaid / script du pipeline (§9bis.3) reste une intention.
   ce sont du code déclaré, consultable par un catalogue (registre `ui_bricks`, chantier SURFACES).
   🔄 **Première pièce construite le 2026-12-04** : le registre `datasets` et sa page `/common/datasets/`, tous
   les jeux que WAMA sait nommer (expérimentation, entraînement, évaluation), lus des manifestes
-  `manifests/datasets/` (`WAMA_APPRENTISSAGE.md §8quater`). ⏳ Restent la recherche de données ouvertes et
+  `manifests/datasets/` (`WAMA_APPRENTISSAGE.md §8quater`). 🔄 *(relevé du 2026-12-26 : « Mes données »
+  faites le 05/12 (`ce935f603`), l'acquisition d'un jeu publié le 20/12 (`5e38d3b70`) ; reste la
+  recherche de données ouvertes.)* Restent la recherche de données ouvertes et
   « mes données ».
-  ⏳ **Les jeux de données d'un compte et le PROJET — proposition du 2026-12-04, RECADRÉE par Fabien le
+  🔄 *(relevé du 2026-12-26 : registre mixte (05/12, `ce935f603`) et type projet des classeurs (24/12,
+  `66397c08b`) construits ; restent la page des projets et le mode Modification.)* **Les jeux de données
+  d'un compte et le PROJET — proposition du 2026-12-04, RECADRÉE par Fabien le
   2026-12-05, en attente de son GO.** Sa question : *« qu'un utilisateur puisse travailler sur ses données sans
   forcément promouvoir au commun et versionner son travail, mais de pouvoir le faire ou le partager avec d'autres
   utilisateurs pour travailler à plusieurs sur le même jeu de données. […] le kind projet pourrait porter
@@ -5712,6 +5730,8 @@ Mermaid / script du pipeline (§9bis.3) reste une intention.
      « modification » est encore GRISÉE (`'available': False`), la collaboration ne s'accorde qu'à des
      personnes NOMMÉES (E1), et le partage de cards est le seul construit ; un manifeste n'a pas encore le geste.
      C'est ce chantier qu'il faut finir, pour TOUS les éléments partageables de WAMA, pas un mécanisme à part.
+     ↳ *(relevé du 2026-12-26 : un jeu de données se partage en lecture par le geste commun ; reste le
+     mode Modification.)*
   4. **Le projet porte ses membres et leurs droits** (✅ `Project`, `ProjectMembership`, rôles `lead`, `member`,
      `partner`, `viewer`) ; **ses expérimentations s'en DÉRIVENT** : les manifestes `dataset` qui le nomment
      (`projects` de l'enveloppe), jamais une liste recopiée. Appartenir n'est pas être partagé : une

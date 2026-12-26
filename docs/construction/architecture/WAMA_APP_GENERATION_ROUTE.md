@@ -352,7 +352,9 @@ manifeste** (ce que le kind `app` capte + cible de projection).
   calcule, retiré au succès comme à l'échec), le suiveur (`tests_cap_from_js` — un son qui
   grandit reprend où il en était ; les deux consommateurs remettent leur hôte), le geste
   nocturne `common.preview_during` (`WAMA_VERIFICATION §3`, 11d). Toutes contre-éprouvées.
-  ⏳ **Restes du chantier « une preview universelle » (inventaire du 2026-10-20, relu au code)** :
+  ✅ *(relevé du 2026-12-26 : points ① à ④ soldés entre le 20 et le 29/10, plus bas ; reste que
+  MiniMax-Music3 et YuE2 ne montrent rien avant la fin.)* **Restes du chantier « une preview universelle
+  » (inventaire du 2026-10-20, relu au code)** :
   ① la CARD ne suit pas la face Pendant (volet et visionneuse seulement). Le DESCRIBER comble ce
   manque chez lui, et c'est du code VIVANT de bout en bout : son worker publie par la brique
   (`describer/workers.py:205`, `publish_partial_text`), sa route de progression le sert
@@ -512,7 +514,9 @@ manifeste** (ce que le kind `app` capte + cible de projection).
     que l'existant) et **§5bis** (le magnéto pilote le CURSEUR, jamais les vues — la
     synchronisation est une conséquence de l'axe observé) ; mécanismes `audio_player`, `shuttle`
     et « Preview unifiée » (`WAMA_MECANISMES.md`).
-  - ⏳ **Contextes audio du NAVIGATEUR — à centraliser avec ce chantier, pas avant** (relevé le
+  - 🔄 *(relevé du 2026-12-26 : un contexte de page commun existe depuis le 05/12 (`af130a45b`) ; gardent
+    le leur, entre autres, l'écoute et la voix de l'assistant et l'avatar.)* **Contextes audio du
+    NAVIGATEUR — à centraliser avec ce chantier, pas avant** (relevé le
     2026-10-06 au son des notifications ; Fabien : *« si on peut uniformiser et centraliser encore
     un peu plus, ça me va — mais attention aux échantillonnages, le consigner pour plus tard »*).
     - **Ce que c'est** : l'`AudioContext` est l'objet du navigateur qui DÉCODE ou FABRIQUE du son
@@ -696,7 +700,9 @@ manifeste** (ce que le kind `app` capte + cible de projection).
       le contexte de la surface, `chain_gap`). La couche de corrections ne change pas de forme :
       un retrait par image, UN cran d'annulation (annuler et rétablir joués au navigateur,
       `common.axis_follow` : 16 gestes).
-      ⏳ Restent : la marche B — un objet NON détecté, cliqué, suivi et flouté, sur le patron de
+      🔄 *(relevé du 2026-12-26 : marche B écrite le 16/11, plus bas ; reste que le suivi rend des
+      boîtes, pas des masques.)* Restent : la marche B — un objet NON détecté, cliqué, suivi et flouté,
+      sur le patron de
       `playback_writing` / `playhead_follow`. Mesuré le 2026-11-15 sur GPU (extrait 640×480 de
       60 images) : le module de suivi de SAM3 déjà installé (`model.tracker`, la dorsale du
       détecteur) part d'UN point et suit l'objet dans les deux sens — 25 s de chargement, 0,8 s
@@ -772,6 +778,7 @@ manifeste** (ce que le kind `app` capte + cible de projection).
       vidéo (axe commun) ; l'évaluation dans l'anonymizer (corrections = vérité terrain, WIDER
       FACE val, `WAMA_APPRENTISSAGE §8bis`) ; porter vers ces briques les pilotes en attente
       (YuE2, retouche Imager).
+      ↳ *(relevé du 2026-12-26 : la disposition est gardée par compte côté serveur depuis le 21/10.)*
     - ✅ **TROIS NIVEAUX — 2026-10-19, décision de Fabien** (*« un mécanisme comme les boutons
       d'actions n'est pas un tout, mais la partie d'un tout, et le tout qui serait une brique UI
       réutilisable ajustable serait la file d'attente »*). La famille « Système » du 18/10 mettait
@@ -946,7 +953,9 @@ manifeste** (ce que le kind `app` capte + cible de projection).
     rétention) et `reader.text` (« Corriger le texte » : `text_sections` sur le champ TEXTE
     `result_text`, validé par `validate_text` ; l'analyse, qui surveille `result_text`, passe
     périmée — `reruns='analyze'`). Chaque page s'ouvre selon ce que la card a produit
-    (`available`). Aucune brique neuve ; ⏳ le SCAN à côté de la gravure (aucune brique ne montre
+    (`available`). Aucune brique neuve ; 🔄 *(relevé du 2026-12-26 : la brique qui montre la source
+    existe depuis le 04/12 (`aff5acd35`, `source_view`), sur la page de texte ; reste à la poser sur la
+    page de partition.)* le SCAN à côté de la gravure (aucune brique ne montre
     une image en lecture seule) et l'écoute (abcjs est vendorisé sans synthétiseur).
   - ✅ **3ᵉ SURFACE — 2026-10-15, la PARTITION du composer, et l'AXE COMMUN né** (demande de
     Fabien : *« visualiser la partition et pouvoir l'éditer avec undo et la gestion des versions,
@@ -1055,7 +1064,8 @@ manifeste** (ce que le kind `app` capte + cible de projection).
         #880, écrite avant les repères, les a (79 barres, à 0 ms). « Paroles de l'entrée » relancée
         sur les deux premières : français au lieu d'anglais, 271 mots recalés par l'aligneur
         acoustique, premier mot à 24,6 s (il était posé à 0 s) ; le champ « Paroles », déjà rempli,
-        n'est pas réécrit (`_lyrics_field_open`). ⏳ Relevé à cette occasion, non corrigé : la piste
+        n'est pas réécrit (`_lyrics_field_open`). ✅ *(relevé du 2026-12-26 : les cinq pistes sont
+        relancées le 25/12 sur la grille de leur origine (`b2ca5f493`) ; reste à expliquer la fin de #1636 et #1637.)* Relevé à cette occasion, non corrigé : la piste
         de VOIX seule (#1636) — le suivi propre de la piste n'y trouve que 28 temps, et la règle
         neuve y placerait la mesure 1 sur un autre temps que son origine ; elle n'a pas été
         relancée. Piste : une card PISTE prend sa mesure 1 de son ORIGINE (comme elle en prend déjà
@@ -1088,7 +1098,8 @@ manifeste** (ce que le kind `app` capte + cible de projection).
         lit sa coupe du moment, la piste vient de la zone d'alors (à trancher en lisant si une coupe
         de la source périme ses pistes, ou en comparant à la coupe retenue par la séparation).
         Gardes : `tests_midi_score…test_a_track_takes_its_time_grid_
-        from_its_whole_song`, `composer.tests_parts`. ⏳ Les cards réelles ne sont pas relancées
+        from_its_whole_song`, `composer.tests_parts`. ✅ *(relevé du 2026-12-26 : relancées le 25/12
+        (`b2ca5f493`) ; restent l'écoute, les paroles périmées de quatre pistes et la fin de #1636 et #1637.)* Les cards réelles ne sont pas relancées
         (#1633, #1634, #1636, #1637 sous #1632 ; #1626 sous #1625) : accord de Fabien, copie et
         photo avant. La piste de batterie
         #1626 a ses barres à une demi-mesure de celles de son origine #1625 (antérieur, les deux
@@ -1258,7 +1269,9 @@ manifeste** (ce que le kind `app` capte + cible de projection).
       voix en lecture, clic sur une note → 0:42.7, glisser → transposé → annuler / rétablir →
       enregistrer → v1 « produit par un traitement » + v2 « corrigé à la main », badge « périmé »,
       0 erreur console.
-    - ⏳ **Restes** : les PAROLES (`lyrics`, champ texte — la surface n'écrit qu'un champ ; la
+    - 🔄 *(relevé du 2026-12-26 : écoute sans rendu (08/11) et facette `surfaces` (`7a3794ab7`) faites ;
+      restent les paroles dans la page, le clic d'une note vers le texte source et Leaflet hors de
+      `tools/`.)* **Restes** : les PAROLES (`lyrics`, champ texte — la surface n'écrit qu'un champ ; la
       modale ⚙ les édite) ; l'écoute de la partition SANS rendu (synthé abcjs : demande une police
       de sons à vendoriser) ; le clic sur une note ne sélectionne pas son texte dans la source ; la
       facette `surfaces` du manifeste du composer et de sa jumelle `composer_01` (l'extraction des
@@ -1390,14 +1403,16 @@ manifeste** (ce que le kind `app` capte + cible de projection).
       | axe + shuttle + `media_transport` | `wama-axis.js`, `wama-shuttle.js`, partition du composer | LE transport commun (options) |
       | page de correction du transcriber | surface `transcriber.correct` | porté (ce bloc) |
       | lecteur audio commun | `wama-audio-player.js` (volet, cards, aperçu, face Pendant) | reste le lecteur ; le transport s'appuie dessus |
-      | visionneuse | `media-preview.js` : `<video controls>` natif, horloge passée d'une face à l'autre | ⏳ à porter sur l'axe — « le transport de preview » |
-      | surcouches + Comparer | `wama-preview-overlay.js` : dessin au temps de la vidéo, deux vidéos maître / esclave | ⏳ idem (N médias sur un axe) |
+      | visionneuse | `media-preview.js` : `<video controls>` natif, horloge passée d'une face à l'autre | ✅ à porter sur l'axe — « le transport de preview » *(relevé du 2026-12-26 : porté sur l'axe le 05/11 (`fa1960073`).)* |
+      | surcouches + Comparer | `wama-preview-overlay.js` : dessin au temps de la vidéo, deux vidéos maître / esclave | ✅ idem (N médias sur un axe) *(relevé du 2026-12-26 : surcouches et Comparer sur l'axe le 05/11 (`fa1960073`).)* |
       | cam_analyzer | 4 vidéos synchronisées, pas image (`wama_lab/cam_analyzer`) | ⏳ second temps (Fabien) |
       | face_analyzer | ±10 s, pas figé à 1/30, vitesse, surcouches et graphe suivis (`wama_lab/face_analyzer`) | ⏳ avec le cam (oublié de la matrice du 01/10) |
       | lecteurs natifs des cards | anonymizer, avatarizer, synthesizer, médiathèque, sélecteur de médias | hors transport (lecture exclusive commune) |
       | monde Data | aucun lecteur dans `wama_data/` ; magnéto cible de `WAMA_DATA_WORLD §5bis` | le transport commun sera le sien |
 
-    - ⏳ **restes** : l'aperçu sur le transport commun (visionneuse, surcouches, Comparer — tests de
+    - 🔄 *(relevé du 2026-12-26 : aperçu porté (`fa1960073`), facette du transcriber extraite
+      (`7a3794ab7`) ; restent le cam_analyzer, le face_analyzer et la décision sur `waveform_status`.)*
+      **restes** : l'aperçu sur le transport commun (visionneuse, surcouches, Comparer — tests de
       la face Pendant à l'appui) ; cam_analyzer et face_analyzer ; deux rendus d'onde coexistent
       encore (le lecteur commun, plein fichier ; l'onde fenêtrée du transport — `REMOVAL_LEDGER R19`) ;
       la migration qui retire `waveform_status` (décision) ; le texte indicatif « Nom de
@@ -1428,7 +1443,9 @@ manifeste** (ce que le kind `app` capte + cible de projection).
       inerte, lecture aveugle) ; scénario nocturne `common.surface_layout` 8/8 sur la page servie
       (agrandir → gardé, figer, recharger, modifier, défaut, téléphone), trois mutations du noyau
       servi → rouge ; parité de l'éditeur 66/66, conflit 7/7, capture six surfaces inchangés.
-    - ⏳ **restes** : proposer sa disposition figée comme défaut d'une équipe, ou une disposition
+    - ✅ *(relevé du 2026-12-26 : livré le 06/12 (`8be103703`, `page_layouts.propose` et `share_page`) ;
+      un agencement partagé à une équipe se choisit, il ne s'impose pas.)* **restes** : proposer sa
+      disposition figée comme défaut d'une équipe, ou une disposition
       publiée par un administrateur (partage d'élément, `WAMA_COLLABORATION`) — à décider.
   - ✅ **2026-10-21 — LE TEMPS EN QUATRE NIVEAUX : axe, transport, vues, outils de domaine**
     (redécoupage décidé par Fabien, sur trois recommandations soumises). Sa question : *« le
@@ -1485,7 +1502,8 @@ manifeste** (ce que le kind `app` capte + cible de projection).
       ✅ **Soldé le 2026-10-29** : toutes ces briques s'inscrivent au clavier commun
       (`wama-keys.js`, une touche = UN propriétaire, `WAMA_VOLETS §3-ter` étapes 2-3), dont la règle
       de saisie est la seule ; `WamaApp.isTyping` est retiré.
-    - ⏳ **restes** (inchangés par ce palier, désormais mieux posés) : l'aperçu — sa vidéo est une
+    - 🔄 *(relevé du 2026-12-26 : aperçu et pas image faits (`fa1960073`) ; reste le Lab.)* **restes**
+      (inchangés par ce palier, désormais mieux posés) : l'aperçu — sa vidéo est une
       SOURCE attachée à l'axe, le transport se monte dessous, les surcouches sont des VUES, Comparer
       demande N médias sur un axe ; cam_analyzer et face_analyzer ; le pas image et la vitesse
       continue de BIND iront au transport et à l'axe, pas ailleurs.
@@ -1557,7 +1575,9 @@ manifeste** (ce que le kind `app` capte + cible de projection).
       rouge. Scénario nocturne NEUF `common.axis_follow` (chaque surface dont une brique attache un
       média : posé, audible et sous le seuil en lecture, arrêté à son temps, muet et recalé en
       arrière, légende des courbes, zéro erreur JS).
-    - ⏳ **restes** : le pas image au clavier (touches à choisir avec le clavier commun) ; plusieurs
+    - 🔄 *(relevé du 2026-12-26 : pas image au clavier, aperçu et Comparer faits, plusieurs flux sur un
+      graphe et la route d'une fenêtre le 25/12 (`122041e96`) ; reste le cam_analyzer.)* **restes** : le
+      pas image au clavier (touches à choisir avec le clavier commun) ; plusieurs
       flux d'un dataset sur UN graphe et la route qui sert une fenêtre d'un flux (`WAMA_DATA_WORLD
       §8.4`, points 1-2) ; l'aperçu, Comparer et le cam_analyzer à porter sur l'axe (ils gardent
       leurs lecteurs, inchangés).
@@ -1605,7 +1625,9 @@ manifeste** (ce que le kind `app` capte + cible de projection).
          lire l'instant présenté de la vidéo de référence, pas l'axe, pour la même raison
          (proposition, à trancher au portage ③).
 
-      **Ordre de portage proposé** (⏳, rien n'est lancé — chaque étape garde ses preuves avant/après,
+      **Ordre de portage proposé** (🔄 *(relevé du 2026-12-26 : ① et ② faits le 05/11 (`fa1960073`), les
+      sons le 16/11 ; restent ③ le cam_analyzer et ④ les anciennes pages du face_analyzer.)* , rien
+      n'est lancé — chaque étape garde ses preuves avant/après,
       écart mesuré, jamais « ça a l'air mieux ») :
       ① surcouches à l'image présentée (`requestVideoFrameCallback`, repli `currentTime` pour un
          navigateur qui ne l'a pas) dans `WamaPreviewOverlay` puis le cam_analyzer — gain de
@@ -1629,6 +1651,7 @@ manifeste** (ce que le kind `app` capte + cible de projection).
       **Ce que l'aperçu touche** (relevé : appelants de `renderInline`, `faceViewer`,
       `compareView`, `show`/`openForCard`/`openSequence` ; tout passe par `media-preview.js`, que
       `base.html` charge) :
+      ↳ *(relevé du 2026-12-26 : fusionné depuis (`fa1960073`), l'aperçu commun lit sur l'axe.)*
       | surface | entrée | ce qui change |
       |---|---|---|
       | volet de toutes les apps | `wama-inspector.js` → `faceViewer` | sa vidéo suit un axe ; Comparer = deux suiveurs d'un même axe |
@@ -1638,7 +1661,7 @@ manifeste** (ce que le kind `app` capte + cible de projection).
       | face Pendant (anonymizer) | `followDuring` → `takeClock`/`giveClock` | l'horloge passe d'un partiel au suivant PAR L'AXE |
       | surfaces (pages d'édition) | `surface.html` | ne rechargent plus `wama-axis.js`/`wama-shuttle.js`, scripts de la page de base (`surface_views.page_scripts`, LU dans `base.html`) |
       | cam_analyzer | son gabarit | ne recharge plus `wama-shuttle.js` ; sa synchro est inchangée (③) |
-      | **inchangé** | les sons (`WamaAudioPlayer`), les vignettes (`tileHtml`, muettes), la surcouche plein écran (images), texte, PDF, 3D | ⏳ les sons : le lecteur commun s'initialise au PREMIER CLIC (un appel prématuré télécharge et décode le fichier pour l'onde) — l'attacher à l'affichage dégraderait chaque card ; il faut d'abord un rappel « initialisé » au lecteur commun |
+      | **inchangé** | les sons (`WamaAudioPlayer`), les vignettes (`tileHtml`, muettes), la surcouche plein écran (images), texte, PDF, 3D | ✅ les sons : le lecteur commun s'initialise au PREMIER CLIC (un appel prématuré télécharge et décode le fichier pour l'onde) — l'attacher à l'affichage dégraderait chaque card ; il faut d'abord un rappel « initialisé » au lecteur commun *(relevé du 2026-12-26 : sons sur l'axe le 16/11, plus bas.)* |
       **Les briques** : `WamaPreviewOverlay` dessine l'image PRÉSENTÉE (`requestVideoFrameCallback`,
       `presentedFrameAt` = arrondi de `mediaTime × fps`, repli `currentTime` sans l'API) — le rappel
       NOTE l'image, la boucle du rendu la dessine (à l'arrêt, le rappel la dessine lui-même) ;
@@ -1715,7 +1738,9 @@ manifeste** (ce que le kind `app` capte + cible de projection).
       d'un worktree — sans lui 19/22, trois « erreurs JS » 404 : artefact), `preview_layout` 26,
       `preview_navigation` 35, `preview_during`, `preview_chat_job`, `anonymizer.preview`,
       `preview_sync` 16/16.
-      **Reste** (⏳) : le recalage sur l'image présentée (point (a), AVANT la fusion) ; les sons de
+      **Reste** (🔄 *(relevé du 2026-12-26 : sons (16/11) et bande de transport (08/12, `715ca8471`)
+      faits ; reste le Lab. Le recalage sur l'image présentée n'a pas été revérifié.)* ) : le recalage
+      sur l'image présentée (point (a), AVANT la fusion) ; les sons de
       l'aperçu sur l'axe (rappel « initialisé » de `WamaAudioPlayer`) ;
       une barre de transport dans la visionneuse (vitesse, pas image) — à décider ; puis le
       face_analyzer (Lab), avant le cam_analyzer (③).
@@ -1887,7 +1912,8 @@ manifeste** (ce que le kind `app` capte + cible de projection).
       fois, jamais pour un son déjà sur un axe),
       `OneFaceSwitchTest.test_a_sound_of_a_card_or_of_the_panel_joins_an_axis_when_it_first_starts`.
       Joué au navigateur : rien avant le
-      clic, lecture, pause, clic dans l'onde, fin, relecture depuis le début. ⏳ Reste : rien
+      clic, lecture, pause, clic dans l'onde, fin, relecture depuis le début. ✅ *(relevé du 2026-12-26 :
+      la bande sous le son est livrée le 08/12 (`715ca8471`).)* Reste : rien
       ne PILOTE encore cet axe hors de la visionneuse (ni touches ni bande dans le volet et
       les cards).
     - 🔄 **2026-11-16 — marche ③, troisième pas : la BANDE FINE remplace les contrôles natifs
@@ -1905,7 +1931,8 @@ manifeste** (ce que le kind `app` capte + cible de projection).
       `AxisTest.test_the_transport_shows_a_command_only_with_its_option` (`keys: false`),
       `common.preview_layout` (la bande présente et entière sous une vidéo). ✅ **2026-12-03** :
       la même bande sous la vidéo en ligne du volet, des cards et de l'échange (`is-inline`) et
-      sous les vidéos de Comparer. ⏳ Reste : une bande sous le SON (vitesse, pas, volume).
+      sous les vidéos de Comparer. ✅ *(relevé du 2026-12-26 : livrée le 08/12 (`715ca8471`).)* Reste :
+      une bande sous le SON (vitesse, pas, volume).
     - ✅ **2026-11-17 — le clic sur l'image rentre dans l'axe** (accord de Fabien, écart relevé
       à la revérification du troisième pas : le geste était écrit deux fois, dans la vue vidéo
       d'une surface et dans la visionneuse). Il est une option de l'attache,
@@ -2065,7 +2092,8 @@ manifeste** (ce que le kind `app` capte + cible de projection).
     avait : changer de version écoutée n'ARRÊTE plus la lecture (`load` du transport ne met plus
     l'axe en pause — le nouveau média s'attache à l'axe qui tourne), le rendu MIDI se dit dans la
     barre d'état. L'horloge passe à l'axe d'une face même avant que son média y soit posé
-    (`takeClock`/`giveClock` sur l'axe seul). ⏳ Les aperçus EN LIGNE (cards, volet) montrent
+    (`takeClock`/`giveClock` sur l'axe seul). ✅ *(relevé du 2026-12-26 : livré le 18/11 (`84e82f908`),
+    la partition se grave et se joue en ligne.)* Les aperçus EN LIGNE (cards, volet) montrent
     encore le texte — **décision de Fabien, 2026-11-16** : une GRAVURE FIXE des premières mesures,
     sans lecture ; un double-clic ouvre la visionneuse, qui joue (aller plus loin plus tard). Même
     jour : la partition complète (MuScriptor) ne change pas de mesure en cours de morceau — limite
@@ -2615,6 +2643,9 @@ d'annoncer un modèle que le lancement ne retiendrait pas (règle du 27/09).
   `file_path`), la cinquième de celui-ci — `requires pdf2image` tombe parce que le Reader n'importe
   plus `pdf2image` lui-même : le compte des pages est passé à la brique commune `pdf_pages`, où
   `pdf2image` n'est plus que le repli de PyMuPDF. Une perte légitime, à confirmer à l'export.
+  ↳ *(relevé du 2026-12-26 : le manifeste la porte depuis le 16/12 (`a343b919c`) ; régénération de la
+  jumelle non vérifiée.)*
+  ↳ *(relevé du 2026-12-26 : exporté le 16/12 (`a343b919c`).)*
 - **Retirés** : l'endpoint `/transcriber/backends/` et `get_backends_info`, `loadBackendsAsync`,
   les deux recopies d'options vers les modales, `#backendHelp` et son pont `data-selected`, et le
   grisage de la diarisation par `WamaModelCaps` — il la désactivait pour WHISPER (le catalogue dit
@@ -2709,7 +2740,9 @@ et range le texte — aucune glu de lancement. `_work_method` écarte une sonde 
 Joué sur le manifeste RÉEL du reader contre une card (`tests_tasks_gen_model_route`, deux
 contre-épreuves). ⏳ Un résultat FICHIER (le contrat écrit une sortie) reste un trou de glu nommé.
 **2026-12-04** : sous « auto », le corps généré passe au modèle SUIVANT quand le tiré échoue, et le dit
-(`auto_model.play_model_choice`, née du reader) ; un modèle choisi échoue en le disant. ⏳ Les glues à la
+(`auto_model.play_model_choice`, née du reader) ; un modèle choisi échoue en le disant. 🔄 *(relevé du
+2026-12-26 : la vision du describer (`a8200109a`) et la traduction passent aussi au modèle suivant, et
+un modèle choisi au même modèle servi ailleurs ; restent les autres apps.)* Les glues à la
 main des autres apps et le préambule du rôle `codegen` s'arrêtent encore au premier échec.
 ⚠ **Corrigé le 2026-10-09 (Fabien : « aligner le fonctionnement, ne rien réinventer »)** : la
 première version (08/10) faisait déclarer à chaque contrat le nom de son argument d'entrée
@@ -2745,7 +2778,8 @@ tâches COMPOSÉES (`detect,segment`, `text-to-image,image-to-image`, `upscale,d
 `text-to-music,text-to-audio`) — `model_type_for_task('a,b')` ne rend pas de catégorie, et
 `select_model` refuse un tirage sans borne. Mesuré identique avant le chantier ; ces apps lancent par
 leur propre chemin (domaine par mode, filtre d'agrandissement, auto par groupe, curseur de précision).
-⏳ Restent : le ralliement de l'imager et de l'enhancer, qui gardent leur aiguillage écrit à la main
+🔄 *(relevé du 2026-12-26 : imager rallié le 03/12 (R287) ; reste l'enhancer.)* Restent : le ralliement
+de l'imager et de l'enhancer, qui gardent leur aiguillage écrit à la main
 (sur la résolution commune, mais pas sur la porte) ; l'anonymizer, dont le lancement refuse déjà ce
 que rien ne sert, mais n'instancie pas encore par la porte.
 
@@ -2817,6 +2851,8 @@ et il alimente l'étage qui manque au tirage automatique (voir ci-dessous).
   pourquoi dans six mois — à ajouter avec le portage.
 
 ##### ✅ La brique d'auto-sélection est LIVRÉE (2026-09-02) — le mécanisme, pas encore l'intention
+
+*(relevé du 2026-12-26 : l'intention a suivi, voir plus bas dans la section.)*
 
 `wama/common/utils/auto_model.py` (mécanisme `auto_model`) généralise les deux jumelles
 `composer/utils/auto_model.py` + `imager/utils/auto_model.py` (structurellement identiques,
@@ -2931,7 +2967,8 @@ légitime déclarée (correspondance mode→domaine imager, musique/ambiance com
   `options_cloud` — le drapeau qui ajoutait déjà les distants aux OPTIONS (`declared_cloud_keys`,
   un seul lieu de vérité pour « ce que le select propose » et « ce que auto tire »). Le PROFIL
   borne : `allowed_cloud_keys(automatic=True)` — « cloud autorisé » ouvre le tirage, « cloud si
-  saturé » seulement le choix manuel (signal de saturation ⏳), « 100 % local » rien. Jusque-là
+  saturé » seulement le choix manuel (signal de saturation ✅ *(relevé du 2026-12-26 : signal de
+  saturation livré le 14/12 (`9af844ab9`).)* ), « 100 % local » rien. Jusque-là
   seul l'assistant passait `cloud_keys`, à la main (il garde la main : un appelant qui les passe
   n'est pas surchargé). ⚠ La PRÉVISION recevait les clés du choix MANUEL : pour un profil « si
   saturé », elle annonçait un distant que le tirage n'aurait jamais retenu — corrigée
@@ -3998,7 +4035,9 @@ outillé avant d'ouvrir cette marche.
      on ne retient qu'un jeton de `MEDIA_CATEGORIES` (repli `accepts` : même filtre + exclusion
      explicite de `text`). 2 tests (12→14 dans `common/tests/tests_codegen_lot.py`), **vérifiés
      DISCRIMINANTS** en rejouant l'ancienne logique sur les mêmes manifestes mutés.
-     ⏳ **Ce qui reste réellement ouvert** — reformulé le 2026-08-30 après une objection de Fabien
+     ✅ *(relevé du 2026-12-26 : les deux moitiés sont livrées le jour même, plus bas ; le câblage
+     d'attache du JS généré n'a pas été revérifié.)* **Ce qui reste réellement ouvert** — reformulé le
+     2026-08-30 après une objection de Fabien
      (« je ne comprends pas ta formulation ») et **RECADRÉ par la mesure**, car la version
      précédente se lisait comme un défaut de la card d'entrée. Elle n'en est pas un.
 
@@ -4258,7 +4297,8 @@ outillé avant d'ouvrir cette marche.
      La duplication résorbée n'était pas un gabarit recopié mais un dropdown **reconstruit en JS** :
      aucun test de gabarit ne pouvait la voir.
 
-     ⏳ **CE QUI RESTE — et le dénominateur JUSTE n'est pas 12** (rectifié le 2026-08-30, correction
+     ✅ *(relevé du 2026-12-26 : 3 sur 3 le jour même, plus bas.)* **CE QUI RESTE — et le dénominateur
+     JUSTE n'est pas 12** (rectifié le 2026-08-30, correction
      de Fabien : *« il y a les applications early binding et les late binding »*).
 
      🔴 **Le menu ▾ multi-format ne concerne QUE les apps `export_binding='late'`.** Ce n'est pas
@@ -4468,6 +4508,7 @@ ci-dessous, jugé « trop étroit » car raisonné sur le cas .txt/.md/.csv) :**
    rayon mesuré plus haut.
 
 **🧭 POSITION DE FABIEN (2026-08-30, session card v3.5 — une DIRECTION, pas encore le geste) :**
+↳ *(relevé du 2026-12-26 : tranchée et exécutée le jour même, plus haut dans cette section.)*
 1. **« Le rôle `text` doit s'appliquer au texte brut et non aux documents texte. »** Donc :
    `text` = la SAISIE (le sens prompt) ; les fichiers `.txt/.md/.csv` sont des **documents**.
    ⚠ Le point 1 « ce qui doit être arbitré » ci-dessus notait un penchant CONTRAIRE — non pas
@@ -4502,6 +4543,7 @@ ci-dessous, jugé « trop étroit » car raisonné sur le cas .txt/.md/.csv) :**
    (`detected_type`), le sort du jeton `prompt` des ports (fusionne-t-il avec `text` ou
    subsiste-t-il ?), et le domicile inter-mondes de la taxonomie. Le rayon mesuré plus haut
    reste le rayon.
+   ↳ *(relevé du 2026-12-26 : tranché et exécuté le 30/08, gardé comme trace.)*
 
 **Cadrage A0 — la convention RÉELLE, mesurée (2026-08-11, balayage 6 cibles × 10 apps) :**
 - **urls.py** : AUCUNE app ne colle à `STANDARD_ENDPOINTS` — cette liste était une CIBLE que le
@@ -4724,7 +4766,8 @@ passera alors en projetable.
 > Équivalence MESURÉE avant bascule, vocabulaire et gardes : `INSPECTOR_DETAIL_FIELDS.md
 > §Le langage de la spec`. Restent À PORTER (pas une exception — Fabien : « on porte tout ») :
 > `imager` et `audio_enhancer`, trois formes de plus à la spec (collection de résultats, schéma
-> choisi ou nommé, premier élément d'une liste — `INSPECTOR_DETAIL_FIELDS §Le langage`, ⏳).
+> choisi ou nommé, premier élément d'une liste — `INSPECTOR_DETAIL_FIELDS §Le langage`, ✅ *(relevé du
+> 2026-12-26 : les deux portés le 05/10, lignes suivantes.)* ).
 > Critère `detail_spec` : 9/10 ; grille 912 → 917/939 ; facette `inspector` de cinq manifestes
 > d'app enrichie de leur `detail_spec` (fidélité de l'aller-retour inchangée, 10/10).
 > ✅ **2026-10-05 — les deux restes PORTÉS** : les trois formes sont au langage (`result_files`,
@@ -5311,6 +5354,7 @@ place du Translator comme 11ᵉ app de zéro (§10.3). Règles :
 1. `app_sandbox create` ne sait que **copier une app existante** (`app_sandbox.py:404-419`) et ne
    génère que depuis le manifeste EXTRAIT d'une source (`:481-485`) — le cas « create sans
    `generated_from` » (§10.3) n'existe pas : il faut une entrée **depuis un manifeste fichier** ;
+   ↳ *(relevé du 2026-12-26 : livrée le soir même, `app_sandbox create --from-manifest`.)*
 2. `models_gen` a déjà son **repli « création de zéro »** (squelette A5, §10.3) ; les autres
    gabarits sont à éprouver sans source copiée — aucune jumelle ne l'a jamais fait ;
 3. les **trous de glu** (stubs 501 `TROU DE GLU`) sont le terrain du rôle `codegen`, à lancer sur
@@ -5356,7 +5400,8 @@ matière du rôle. *Ce que la glu doit faire doit être DÉCLARÉ au manifeste :
 une intention qui n'est pas dans sa matière.* → décision ouverte : déclarer les étapes (process du
 pipeline universel, §10.6) plutôt qu'une description en prose.
 
-⏳ **`qwen3.8` (local) non joué ce soir** : le GPU portait une évaluation du Transcriber d'une autre
+✅ *(relevé du 2026-12-26 : joué dans la nuit, plus bas.)* **`qwen3.8` (local) non joué ce soir** : le
+GPU portait une évaluation du Transcriber d'une autre
 instance (12 Go libres pour 17 Go requis) — ne pas l'interrompre ; à rejouer quand il est libre.
 
 **2026-10-01 — les étapes DÉCLARÉES, et trois itérations du rôle (décisions de Fabien : déclarer
@@ -5649,6 +5694,7 @@ visuel à part, un pipeline est un nœud comme un autre. Pas de nouveau KIND de 
 d'abord : composer des pipelines À PARTIR DE PIPELINES D'APPS existait déjà — le nœud APP crée une
 card qui joue tout le pipeline déclaré de son app (`studio/tasks.py`) ; le manque était le pipeline
 qu'AUCUNE app ne porte. D'où :
+↳ *(relevé du 2026-12-26 : codé le 02/11 (`bc490607d`).)*
 - **périmètre** : seuls les `StudioPipeline` enregistrés se posent (`app = 'pipeline:<pk>'`). Le
   pipeline d'une app reste le nœud app (deux gestes pour une même chose, sinon) ; les étages du Lab
   restent hors du Studio jusqu'à l'alignement de ses apps (décision n°8, 6.1) ;
@@ -5684,7 +5730,10 @@ qu'AUCUNE app ne porte. D'où :
   incomplet (référence morte, port ambigu) s'enregistre, le lancement le refuse.
 Contre-épreuves : six mutations, six rouges ; page servie vérifiée au navigateur (glisser, nœud
 posé à une entrée et une sortie, contenu et ouverture dans l'inspecteur, console sans erreur).
-⏳ Restent : l'**état d'un membre IMBRIQUÉ** dans « Contenu » (un membre qui est lui-même un nœud
+🔄 *(relevé du 2026-12-26 : surcharge faite le 06/11 (`f22690195`), ouverture d'`extended()` le 11/11
+(`687634d63`) ; restent l'état imbriqué, la version référencée, la dépendance déclarée à l'export et
+plusieurs ports de sortie.)* Restent : l'**état d'un membre IMBRIQUÉ** dans « Contenu » (un membre qui
+est lui-même un nœud
 `pipeline` montre « — » pendant un run : `folded_states` ne replie que le premier niveau) ; le
 **coût de la palette**
 (chaque pipeline enregistré visible y est déployé : deux requêtes chacun, négligeable à 2 lignes en
@@ -5705,7 +5754,9 @@ pour les lancements suivants et le signal « le pipeline référencé a changé 
 par l'auteur plutôt que dérivée (majorité) ; l'export avec sa dépendance déclarée et la vérification
 de visibilité AU PARTAGE (unanimes) ; la SURCHARGE de réglages DIVISE (trois pour, un « jamais »).
 Ordre proposé : trace de version → export → état imbriqué dans « Contenu » → vérification au
-partage. ⏳ Non tranché : la surcharge, l'ordre — décisions de Fabien ; la version passe d'abord par
+partage. 🔄 *(relevé du 2026-12-26 : la surcharge est tranchée et livrée le 06/11 (`f22690195`) ; reste
+l'ordre de la suite (D5).)* Non tranché : la surcharge, l'ordre — décisions de Fabien ; la version passe
+d'abord par
 ce que `WAMA_COLLABORATION` (« versions et variantes ») porte déjà.
 ✅ **Marche 3, la SURCHARGE, le 2026-11-06** (décision de Fabien ; forme relue par Monde Data, qui
 la suppose pour ses méta-process et pour R4 de 3.3bis) — **la forme des valeurs propres d'une fille
@@ -5901,7 +5952,8 @@ s'ajuste, ne se remplace ni ne s'importe sans repasser par lui.
   le 2026-11-02, surcharge des réglages internes en marche 3 le 2026-11-06), la ligne d'exécution qui le connaît
   (`ProcessRun.KIND_PIPELINE`), la ⚙ d'une ligne de la bande réduite aux réglages de son process
   et les sections par process en accordéon dans la modale (5.1, 2026-10-26), la clé d'instance
-  pour un même calcul joué une fois par découpage (décision n°3). ⏳ Proposition, à trancher :
+  pour un même calcul joué une fois par découpage (décision n°3). ✅ *(relevé du 2026-12-26 : forme
+  validée par Fabien le 10/11, codée le 11/11 (`687634d63`).)* Proposition, à trancher :
   un méta-process = un nœud `pipeline` par MODULE (Segmenter, Calculator), une ligne sur la card,
   sa ⚙ = la modale commune à une section par sous-process. Conséquence pour la marche 2 : la
   règle « seuls des nœuds fonction composent une card » devra admettre ce nœud.
@@ -5919,6 +5971,8 @@ s'ajuste, ne se remplace ni ne s'importe sans repasser par lui.
   éditant la même donnée (cette marche 2) ; écrire le pipeline de la card depuis une surface est
   la marche 5 — `WAMA_DATA_WORLD §11.8 ①` ; intention d'ensemble (app complète, site
   simplifié) : `WAMA_VISION_COMPLET §3.6`.
+  ↳ *(relevé du 2026-12-26 : tranché le 10/11, `AppPipeline.extended()` admet le nœud `pipeline` depuis
+  le 11/11 (`687634d63`).)*
 
 **3.3 Réglages et péremption.** Chaque process porte le schéma de SES réglages (le `params.py` de
 l'app pour un process d'app, `FunctionSpec` pour une fonction) et la liste des réglages qu'il
@@ -5962,6 +6016,7 @@ formats d'export ; `tasks.py` inchangé.)*
    `param_schema`, sans perte : tout ce qu'il dit (type, défaut, bornes, choix, unité, aide), `Param`
    sait le dire. Ce que `ParamSpec` ne dit pas encore et que l'interface réclame (un libellé court)
    s'AJOUTE à `ParamSpec` — champ optionnel, corpus régénéré dans le même commit —, jamais au pont.
+   ↳ *(relevé du 2026-12-26 : `ParamSpec.label` existe depuis le 15/12 (`8a4f7170e`).)*
 3. **Un rendu : `WamaParams`**, sur toutes les surfaces : modale ⚙ (card, lot, process), volet droit,
    inspecteur du Studio, modale d'un profil Lab. `renderNodeParams` disparaît (§11 #3, §10.2). Un type
    de champ qui manque — choisir un média de la médiathèque, aujourd'hui `media_picker` propre au
@@ -6093,7 +6148,9 @@ aligné sur le fonctionnement de WAMA, universel, commun et portable à tous les
   sait rendre, toute source d'options résolue ; refus avant dispatch, contre-épreuve ; plus aucun
   rendu propre au Studio ; V8 sur le script SERVI), `tests_param_bridge` (déclarations bien formées,
   projection sans perte, porte), `tests_wama_params_fields` (V8 : unité, `media_picker`, geste).
-- ⏳ **Reste, nommé** : le **critère de grille** « aucun écran de réglages hors `WamaParams` » — il
+- 🔄 *(relevé du 2026-12-26 : les libellés écrits en deux endroits sont réglés le 18/10 ; reste le
+  critère, avec R3.)* **Reste, nommé** : le **critère de grille** « aucun écran de réglages hors
+  `WamaParams` » — il
   mesure les APPS, et sa première cible est la modale écrite à la main du profil Lab (R3) : il
   s'écrit avec R3. Les libellés des nœuds intégrés vivent encore à deux endroits (palette JS,
   `node_params`) : R2.
@@ -6171,6 +6228,7 @@ n'atteignait pas toujours l'élément ; un geste enregistrait l'instantané de t
   jour par **R2bis** ci-dessous (le graphe porteur des valeurs) — « la faire choisir au nœud » était
   exclu par `MODES_QUEUE_UX §2bis` (la machine classe, pas l'utilisateur). Le libellé court de
   `ParamSpec` (arbitrage (a)) n'est pas encore posé : il vient avec R4, son premier consommateur.
+  ↳ *(relevé du 2026-12-26 : posé le 15/12 (`8a4f7170e`), venu de l'inspecteur du Studio et non de R4.)*
 
 ✅ **R2bis LIVRÉE le 2026-10-18 — le GRAPHE porteur des valeurs (règle 5)**. Demande de Fabien : *« ça
 doit être universel, applicable partout et parfaitement aligné sur le fonctionnement de WAMA ; ça
@@ -6279,6 +6337,8 @@ sous-pipeline.
 d'aucun calcul (`ortho_recalage` dépendait de `global_tracking` pour ses seuls marquages monde ; elle
 les agrège elle-même) — garde `studio/tests/tests_declared_pipelines`. ⏳ Le complet reste À PLAT tant que le
 type de nœud `pipeline` (3.1) n'existe pas pour le composer de ses deux étages.
+↳ *(relevé du 2026-12-26 : il existe depuis le 02/11 (`bc490607d`, `NODE_KINDS`) ; reste à composer le
+pipeline complet de ses deux étages, encore à plat.)*
 
 **3.5 Où vivent les pipelines.** Dans le code (registre, pour ceux qu'une app propose), en base
 (`StudioPipeline`, ceux d'un utilisateur), au corpus (`manifests/pipelines/`). Une app DÉCLARE son
@@ -6459,7 +6519,9 @@ panneau parle `JOB_*`).
 > **Attestation** : 4 gardes Python + le geste nocturne passé de 8 à **12 verdicts** — la charge
 > atteint le client, `completed` s'y lit « Terminé », `stale` rend `bg-stale`, un état inconnu
 > ressort brut.
-> ⏳ **Restent DEUX écritures, déclarées** : `reader/js/reader.js:34` (6 entrées, dont `DONE`/
+> 🔄 *(relevé du 2026-12-26 : celle du Reader est retirée le 03/12 (`4c4caafcb`), celle du cam_analyzer
+> le 04/10 ; reste une table, celle du face_analyzer.)* **Restent DEUX écritures, déclarées** :
+> `reader/js/reader.js:34` (6 entrées, dont `DONE`/
 > `ERROR` annotées « tolérance ancien vocabulaire » — alias retirés le jour même) — fichier
 > **modifié par une autre instance**, donc non touché ; et les **QUATRE tables du Lab**
 > (recomptées à la revérification du 18/09 — j'en avais annoncé trois) :
@@ -6585,7 +6647,8 @@ panneau parle `JOB_*`).
 >   d'une card (`card_rows` → `lost`) et dans les résultats d'un run du studio. Avant, son absence
 >   périmait l'aval à SENS UNIQUE : 79 process restés périmés une fois les fichiers restaurés à
 >   l'identique.
->   ⏳ **Deux décisions de Fabien (2026-11-19, « oui aux deux »)**, nées des cards de pistes du
+>   ✅ *(relevé du 2026-12-26 : (a) et (b) livrées le 24/12, plus bas.)* **Deux décisions de Fabien
+> (2026-11-19, « oui aux deux »)**, nées des cards de pistes du
 >   composer (`PROSPECTION_PIPELINE §Cohérence des cards de pistes`) : (a) **un réglage repassé
 >   sur « auto » qui TIRE LE MÊME MODÈLE ne périme pas l'étape** — vécu : la ⚙ du lot 904 a écrit
 >   `separation_model = auto` sur sept cards et périmé une séparation faite avec le modèle que
@@ -6954,7 +7017,9 @@ panneau parle `JOB_*`).
 >   seulement déplacé. Une SUPPRESSION ne le touche pas : la ligne garde l'adresse, la bande dit
 >   « sortie perdue », la relance la refait. L'ETA du process `plan` n'est pas
 >   apprise (sa glu ne rend pas de taille).
-> ⏳ **Restent de P3** : les entrées rapatriées avant de résoudre modèle et VRAM, l'adoption par
+> 🔄 *(relevé du 2026-12-26 : cam_analyzer, Studio et nœud `pipeline` faits, l'entrée d'un dossier
+> connecté revient avant le choix du modèle depuis le 04/12 ; reste l'entrée par URL.)* **Restent de
+> P3** : les entrées rapatriées avant de résoudre modèle et VRAM, l'adoption par
 > le cam_analyzer (`Pass` → `ProcessSpec`, `AnalysisPass` → `ProcessRun`, coordonnée avec
 > l'instance qui y travaille — ✅ faites les 2026-10-03 et 04, cf. « ALIGNEMENTS » plus bas) et par l'exécuteur du studio (`node_states` — ✅ 2026-10-03, lignes `ProcessRun` : `studio/tasks.py:393-405`, `:672` ; relevé le 2026-10-31), le type de nœud
 > `pipeline`, ~~le pipeline sans process (§11 #35)~~ (✅ 2026-10-11, point 3.6).
@@ -7143,7 +7208,9 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > `gpu` / `llm` / `tts` de la fonction, pour chaque process des dix apps.
 > Gardes : `tests_process_governance` (13), `tests_process_pipeline` (l'attente dite sur la ligne
 > du process), `composer.tests_pipeline`, `enhancer.tests` ; contre-épreuves par mutation.
-> ⏳ **Restes, nommés** : (a) un appel LLM vers un modèle DISTANT compte encore comme GPU — la
+> 🔄 *(relevé du 2026-12-26 : (a) à (d) soldés au 25/12 (`20fc6ed5f`, `d2e07c6f6`, `261515400`) ; reste
+> (e), le cam_analyzer sans gouverneur.)* **Restes, nommés** : (a) un appel LLM vers un modèle DISTANT
+> compte encore comme GPU — la
 > source n'est connue qu'à l'appel ; (b) le besoin VRAM est celui du modèle de la CARD, appliqué à
 > chaque process GPU (la diarisation après la transcription) — un process ne déclare pas son
 > modèle ; (c) le post-traitement IA du converter ne déclare pas son modèle (`conversion_model`
@@ -7170,7 +7237,8 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > distant ? » a UN domicile, `cloud_models.is_cloud_key` (la copie en ligne de
 > `backends/manager.backend_instance` le lit). Gardes : `tests_process_governance.
 > TheDrawDecidesWhoHoldsTheCardTest` (7), sept contre-épreuves rouges.
-> ⏳ **Ce qui reste de (a)** : un process LLM dont le modèle se tire À L'APPEL — le jour où les
+> ✅ *(relevé du 2026-12-26 : soldé le 25/12 (`20fc6ed5f`), le process dit son modèle avant le choix de
+> file.)* **Ce qui reste de (a)** : un process LLM dont le modèle se tire À L'APPEL — le jour où les
 > aides de `llm_utils` passeront par le tirage commun (`ROADMAP §8d` étape 5, enrichissement
 > compris), il faudra que ce process résolve SON modèle avant le choix de file, comme la card.
 > **De (b)** : un process GPU qui n'emploie pas le modèle de la card hérite toujours du besoin
@@ -7187,7 +7255,8 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > transcriber tirent leur modèle POUR le compte de la card (`llm_utils.drawn_llm`, le tirage
 > commun, distants ouverts par le profil) et l'appellent avec SA clé et sa porte de
 > confidentialité (`llm_utils.chat_for_user` → `chat_with_catalog_model`, paramètre `user` des
-> aides). ⏳ *Corrigé à la revérification du 2026-12-11 (« (a) » était dit soldé) :* le tirage se
+> aides). ✅ *(relevé du 2026-12-26 : soldé depuis, le 25/12 (`20fc6ed5f`).)* *Corrigé à la
+> revérification du 2026-12-11 (« (a) » était dit soldé) :* le tirage se
 > fait DANS la glu, donc APRÈS le choix de file — un résumé tiré distant occupe encore la file
 > GPU (`gpu=True`, `transcriber/function_specs.py`), sans rien déclarer au gouverneur. Reste ce
 > que (a) demandait : que le process résolve son modèle AVANT le choix de file, comme la card.
@@ -7209,11 +7278,13 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > change, les pages restent sur la machine. Si le type trouvé rend un modèle local, l'étape revient sur la
 > carte (`ctx.place_model`). Un fournisseur muet ne se rabat pas sur la carte : le tirage classe sur la
 > mesure entière. Porté par `detected_by` au schéma, donc hérité par une jumelle.
-> ⏳ Et ce tirage n'est déclaré par AUCUN select du transcriber (`drawn_llm` sans `app_id` : le
+> ✅ *(relevé du 2026-12-26 : livré le 12/12 (`e5a276ffe`), le transcriber a son select `llm_model`.)* Et
+> ce tirage n'est déclaré par AUCUN select du transcriber (`drawn_llm` sans `app_id` : le
 > domaine `llm` du catalogue, le curseur de la card n'y pèse pas) — au reader et au describer,
 > c'est leur select `llm_model` qui le déclare. Le déclarer au transcriber est une DÉCISION
 > (un réglage de plus sur la card), proposée à Fabien.
-> ⏳ *Aussi relevé à la revérification du 2026-12-12, non traité :* le modèle tiré n'est pas
+> ✅ *(relevé du 2026-12-26 : traité le même jour (`e5a276ffe`, points 3 à 5 plus bas).)* *Aussi relevé à
+> la revérification du 2026-12-12, non traité :* le modèle tiré n'est pas
 > RETENU d'un process à l'autre (résumé et cohérence tirent chacun le leur) ; la proposition de
 > noms de locuteurs de la page de correction reste locale (`llm_utils.suggest_speaker_names`
 > n'a pas de `user`, appelée sans compte par `transcriber/views.py`) ; et la sémantique
@@ -7226,6 +7297,8 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > n'ont pas été inventoriées.
 > ✅ **Décidé et livré le 2026-12-12** (Fabien : « Oui pour le select llm_model au transcriber,
 > déroule. Il faut aligner ce que tu me signales, puis les restes ») :
+> ↳ *(relevé du 2026-12-26 : tranché le 12/12, « auto » est le tirage commun, la règle de l'app n'est
+> plus qu'un repli.)*
 > 1. **Le select `llm_model` du transcriber** — celui du reader et du describer (`transcriber/
 >    params.py`, colonne `llm_model`, migration `0036`, route des réglages `SETTINGS_FIELDS`),
 >    affiché quand le résumé ou la cohérence est coché, périmant ces deux process. Leur glu lit la
@@ -7274,7 +7347,9 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >    cards, en-tête du lot cliqué, « Générer un résumé » coché au volet → `POST
 >    /transcriber/batch/<id>/update/`, les DEUX cards l'ont en base, aucune erreur JS ; lot et cards
 >    retirés.
-> ⏳ **Restent** : les manifestes (`manifest_export transcriber|reader|describer`) — l'export est
+> 🔄 *(relevé du 2026-12-26 : les trois manifestes sont régénérés depuis le 16/12 (`a343b919c`) ; restent
+> les jumelles.)* **Restent** : les manifestes (`manifest_export transcriber|reader|describer`) —
+> l'export est
 >    REFUSÉ par des pertes qui ne viennent pas de ce chantier (`batch_list` des `extra_routes`, la
 >    description `tool_api…file_path`, une librairie requise par reader et describer) ; et les
 >    jumelles `transcriber_01` / `reader_01`, dont la régénération du select exige aussi la colonne
@@ -7290,7 +7365,9 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >   transcriber, du reader et du describer incluent le modèle de langage sous « auto ». Garde
 >   GÉNÉRIQUE `tests_auto_model.CurseurDeQualiteTest.test_the_slider_shows_and_stales_with_every_select_it_draws`
 >   (tout select `options_auto=True` dans la condition du curseur, ses process dans ses `stales`),
->   contre-épreuve rouge ; écarts listés `SLIDER_GAPS`, qui ne peut que baisser — ⏳ composer
+>   contre-épreuve rouge ; écarts listés `SLIDER_GAPS`, qui ne peut que baisser — 🔄 *(relevé du
+> 2026-12-26 : composer et anonymizer soldés le 13/12 ; `SLIDER_GAPS` ne garde que quatre jumelles.)*
+> composer
 >   (séparation, parties, paroles), anonymizer (`precision_level`, à trancher avec son pas), jumelles
 >   `reader_01`, `transcriber_01`, `composer_01`, `anonymizer_01`.
 > - **L'affinage `requires: completion` DÉCLARÉ** au select (`options_resolution`) des trois apps :
@@ -7311,7 +7388,9 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >   du choix n'a pas pu être attesté : un worker gunicorn recyclé à 18:06 sert le champ
 >   `versions_enabled` d'un travail NON commité d'une autre session, sans sa migration — `/transcriber/`
 >   et `settings/<id>/` y rendent 500 (signalé à la session concernée).
-> - ⏳ **Restent** : le générateur (`tasks_gen.settings_and_draw_lines`) tire à chaque glu, sans
+> - ✅ *(relevé du 2026-12-26 : soldé le 13/12 (`58d16bd56`), le code généré lit la clé retenue au
+>   lancement ; un OCR distant sort de la file GPU depuis le 25/12.)* **Restent** : le générateur
+>   (`tasks_gen.settings_and_draw_lines`) tire à chaque glu, sans
 >   `ctx.setting_model` — une app générée à deux étapes de langage peut tirer deux fois ; à porter
 >   AVEC la régénération des jumelles (après les manifestes). `launch_key` ne tire au lancement que
 >   les selects de LANGAGE : un OCR distant tiré sous « auto » (reader) garde la file GPU — le tirer
@@ -7363,17 +7442,21 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > retranscrire l'audio entier (trois fois sur la card #5577). Un NOUVEAU lancement d'une card à
 > jour rejoue toujours tout. Garde : `tests_process_governance.EachProcessOnItsQueueTest`
 > (`…replays_nothing` + contre-épreuve).
-> ⏳ **Proposé par Fabien le même jour, à décider — le LOT par ÉTAGES** : un lot joue aujourd'hui
+> ✅ *(relevé du 2026-12-26 : décidé le 10/12, puis repris par l'ordonnanceur de lot.)* **Proposé par
+> Fabien le même jour, à décider — le LOT par ÉTAGES** : un lot joue aujourd'hui
 > chaque card de bout en bout (Whisper, pyannote, LLM, puis la card suivante), si bien que le
 > modèle gardé chargé pour le lot cohabite avec ceux des étapes suivantes. Jouer le lot étage par
 > étage — toutes les transcriptions (Whisper chargé une fois), puis toutes les diarisations, puis
 > résumés et cohérences, Whisper déchargé — garde l'économie du lot sans décharger à chaque card.
 > Ce serait un ordonnancement au grain du LOT dans le moteur commun (toutes les apps), pas une
 > règle du transcriber.
-> ✅ **Décidé par Fabien le 2026-12-10 — le PLAN D'EXÉCUTION DU LOT** (⏳ à construire, en premier ;
+> ✅ **Décidé par Fabien le 2026-12-10 — le PLAN D'EXÉCUTION DU LOT** (✅ *(relevé du 2026-12-26 :
+> construit depuis le 10/12 (`2eacabea8`, `batch_plan.py`) ; la suite est au tableau de
+> l'ordonnanceur.)* à construire, en premier ;
 > le lien avec les lots de variations : `WAMA_QUALITE §10.12.1`). UN plan, calculé au LANCEMENT d'un
 > lot, répond à trois questions à la fois — qui tourne sur la source, dans quel ordre, groupé par
 > quel modèle :
+> ↳ *(relevé du 2026-12-26 : soldé le 16/12 (`a343b919c`).)*
 > - **Il inspecte le lot** : ses cards, l'ordre de leurs process (`pipeline.ordered()`), les
 >   réglages qui VARIENT entre elles (ce que lisent `card_chips.varying_chips_for_items`,
 >   `batch_identity._varying`), le modèle de chaque process tiré au lancement.
@@ -7422,7 +7505,9 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >   DER et cpWER mesurés AVANT/APRÈS sur les cards réelles évaluées.
 
 > 🔄 **L'ORDONNANCEUR DE LOT — décidé par Fabien du 2026-12-11 au 2026-12-13** (✅ marches 1 à 5
-> livrées les 13 et 14/12, ⏳ marches 6 à 9 — état et point de reprise : « Où en est l'ordonnanceur »,
+> livrées les 13 et 14/12, 🔄 *(relevé du 2026-12-26 : marches 1 à 6 livrées (la 6 le 24/12,
+> `ce7e3c655`), 7 et 8 en cours, 9 à faire.)* marches 6 à 9 — état et point de reprise : « Où en est
+> l'ordonnanceur »,
 > après l'ordre de construction ci-dessous ; remplace les marches 2 et 3 ci-dessus ; la règle « source ou filles » reste au
 > `WAMA_QUALITE §10.12.1`). Universel (toutes les apps, puis le Studio, les mondes Data et Lab),
 > schéma-driven, sans table neuve. Fabien : *« Ce chantier est très important et je ne veux pas
@@ -7824,7 +7909,8 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > autre) : `revisions.settings_snapshot`, la comparaison de versions, l'infobulle du plan et les
 > configurations d'une évaluation lisent `app_modes.element_schema`. Gardes : `tests_item_revisions`,
 > `tests_domain_page.ConsoleByDomainTest`, `tests_task_skeleton_contract` (`wait_lost`).
-> ⏳ **Inventaire du même jour — ce qui n'est pas aligné sur `app.domaine`** (Fabien : « un trou
+> ✅ *(relevé du 2026-12-26 : soldé le 24/12 (`74d11bfda`, R323) ; D5 reste une piste à part.)*
+> **Inventaire du même jour — ce qui n'est pas aligné sur `app.domaine`** (Fabien : « un trou
 > d'alignement… tout ce qui n'est pas aligné, et le coût de tout réaligner, sans perte, sans oubli,
 > sans casse et sans rien réinventer »). Mesuré (lecture seule) : TROIS formes désignent un domaine —
 > (a) l'app seule, le domaine lu sur la card (imager, anonymizer ; `InputProvenance` et `ProcessRun`
@@ -7860,6 +7946,8 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > ✅ **Décisions de Fabien, 2026-12-14 (D1 à D6, « d'accord avec tes recommandations, vas-y »)** — la
 > route CHANGE : la règle du nom fabriqué (`MODES_QUEUE_UX §3`, 2026-10-21) est retirée, une règle
 > unique la remplace.
+> ↳ *(relevé du 2026-12-26 : l'état du lot le dit depuis le 24/12, la cause reste en console ; le
+> dialogue a sa garde navigateur (`1c826bd24`).)*
 > - **D1 — la règle unique.** Un domaine se NOMME `app.domaine` (`enhancer.audio`, `imager.video`).
 >   Ce qui est STOCKÉ en base et sur disque porte l'APP ; le domaine se lit sur la card (`object_type`,
 >   `element_domain`) — les contraintes d'unicité de `RunOutcome`, `ItemRevision`, `InputProvenance`,
@@ -8415,7 +8503,8 @@ cette ligne disait qu'il n'en gardait aucune). Choix par process : décision ouv
 > ⚠ Trouvé en passant, corrigé : « Transcrire l'audio préparé » (`upstream_switch`) avait sa
 > surcharge mais pas sa place dans `include` — ni la modale ni la route ne le connaissaient.
 > `derive_from_model` refuse désormais une surcharge sans champ exposé.
-> ⏳ **Reste NOUVEAU, nommé** : le générateur compte encore comme SORTIES les entrées de
+> ✅ *(relevé du 2026-12-26 : soldé le 25/11 (`14fdf0fda`, `inspector.port_fields`).)* **Reste NOUVEAU,
+> nommé** : le générateur compte encore comme SORTIES les entrées de
 > référence (`voice_reference` du synthesizer, `reference_image` de l'imager, `reference_score` du
 > composer, `avatar_upload` de l'avatarizer) — ses ports d'entrée (`reference_voice`, `work_image`…)
 > ne disent pas leur CHAMP, donc `ports_entree` ne les écarte pas : un ⧉ d'une jumelle vide la voix
@@ -8463,7 +8552,9 @@ notification et l'annulation, et décodait la vidéo N+1 fois (`anonymizer/tasks
 > est rejoué (2,5 s) ; ▶ des locuteurs seuls → 3,7 s, résumé et cohérence deviennent périmés.
 > Gardes : `transcriber/tests/tests_pipeline.py` (14), `tests_process_pipeline` (interrupteur,
 > optionnel en échec, empreinte déclarée, une requête par page).
-> ⏳ Restes : `enrich_transcript` (résumé à la demande, hors contrat) est remplacé dans les faits
+> 🔄 *(relevé du 2026-12-26 : retiré avec sa route le 02/11 (`bb2ca19d2`, R206), manifeste régénéré ;
+> reste la correction manuelle comme process.)* Restes : `enrich_transcript` (résumé à la demande, hors
+> contrat) est remplacé dans les faits
 > par le ▶ du process `summarize` mais sa route et sa tâche existent encore ; la CORRECTION
 > manuelle comme process (4.3, 4ᵉ cas) n'est pas engagée (décision à part) ; le manifeste `app`
 > du transcriber est à régénérer (il porte aussi le travail d'autres sessions).
@@ -9320,7 +9411,9 @@ qui DIT quelle fille manque de quoi (`WAMA_DATA_WORLD.md:2913-2916`).
 >   réalignement sans référence refusé en le disant, ⚙ = référence puis écart effacé, EN COURS
 >   épargnée, refus → aucune référence, duplication / suppression) et
 >   `BatchCardReferenceRenderTest` (2 : ↓ désactivé et parlant sans référence, vivant avec).
-> - ⏳ **Restes déclarés** : la file AUDIO de l'enhancer (ses réglages voyagent avec son ▶, elle
+> - 🔄 *(relevé du 2026-12-26 : la file audio a ses réglages de lot, sa promotion et son réalignement
+>   depuis le 28/10 (`c23363e40`) ; restent la charge utile Data et la marque d'une fille réglée à
+>   part.)* **Restes déclarés** : la file AUDIO de l'enhancer (ses réglages voyagent avec son ▶, elle
 >   n'a pas de ⚙ de lot — ni promotion ni réalignement, à décider) ; la charge utile Data ;
 >   l'« override détache la fille » du §5ter n'est pas MARQUÉ sur la card (une fille réglée à part
 >   ne se distingue pas visuellement — c'est le volet des indicateurs de card, pas de la mémoire).
@@ -9586,7 +9679,8 @@ voir le nœud du Studio au navigateur.
    `test_the_extraction_model_is_drawn_for_the_card_in_its_process`,
    `test_the_step_writes_with_the_language_model_of_the_card_s_select`,
    `test_the_model_the_app_s_select_draws_writes_them`. Manifestes de FONCTION régénérés
-   (`composer.music_marks`, `studio.image_to_3d`) ; ⏳ ceux des APPS (reader, composer, describer)
+   (`composer.music_marks`, `studio.image_to_3d`) ; ✅ *(relevé du 2026-12-26 : régénérés le 16/12
+   (`a343b919c`) ; restent les jumelles.)* ceux des APPS (reader, composer, describer)
    non : l'export y PERDRAIT des faits du travail non commité d'autres sessions (garde des deux sens,
    `manifest_export`), et le reader avait déjà deux semaines de retard (660 lignes, 152 hunks au
    2026-12-15) — à régénérer une fois ce travail commité, puis les jumelles.
@@ -9721,7 +9815,8 @@ fausses mesurées dans le corpus : transcriber, reader et describer en `data`, c
 >   `navigable_pages`, explorateur) lisent `get_app_groups()`, et la projection JS
 >   `WAMA_APP_CATALOG` reste le contrat des apps de fichiers. Garde : `tests_catalogues.
 >   AppIdentityTest` (dont « rien ne lit une déclaration hors du registre »).
->   ⏳ **Reste, consigné le 2026-10-20 (Fabien : « on verra ensuite pour le filtre, il y a
+>   ✅ *(relevé du 2026-12-26 : livré le jour même (`979360a9b`, `source_identity`).)* **Reste, consigné
+> le 2026-10-20 (Fabien : « on verra ensuite pour le filtre, il y a
 >   peut-être des alignements »)** — le filtre « App » du model manager affiche
 >   `AIModel.source` BRUT (`model_manager/templates/model_manager/index.html:2237`, comme le
 >   badge de card `:1167` et la ligne « App / source » de l'inspecteur `:1659`). Cette clé a
@@ -9744,7 +9839,9 @@ fausses mesurées dans le corpus : transcriber, reader et describer en `data`, c
 >   l'inspecteur, la liste d'admin, le résumé de `sync_models`. La page des droits affiche le
 >   nom de l'app, la clé en petit. Garde `tests_source_identity` (9 tests, dont le filtre sous
 >   V8) et `AppIdentityTest.test_the_rights_matrix_names_an_app_by_its_identity` ; quatre
->   contre-épreuves rouges. ⏳ **Reste, à décider** : les libellés de `ModelSource` (le filtre
+>   contre-épreuves rouges. ✅ *(relevé du 2026-12-26 : décidé et livré le 26/10 (`27de71c7d`),
+> `ModelSource` est un vocabulaire sans libellés.)* **Reste, à décider** : les libellés de `ModelSource`
+> (le filtre
 >   et le formulaire de l'admin les lisent encore, ils divergent — « Claude Code
 >   (abonnement) », « HuggingFace ») ; les aligner est une migration sans SQL (choix seuls).
 >   `AIModel.platform_label` et `_URL_PAR_PLATEFORME` (`models.py`) redisent les noms et les
@@ -10453,13 +10550,16 @@ d'exécution par process (4.1, moteur P3) ; tout le reste est indépendant de P3
   de l'utilisateur, **ne relance jamais un élément lancé à la main depuis** (`skipped` — filet des
   routes que le middleware ne reconnaît pas : lots, file audio), notifie un échec DANS WAMA, et
   reprogramme une récurrence (`rrule`, RFC 5545 — le champ existe, l'interface ne l'offre pas encore).
+  ↳ *(relevé du 2026-12-26 : tranché le 30/09 (§13.9), pas d'interface de répétition sur les cards.)*
 - **Surfaces** : entrée « Programmer… » / « Programmer (N)… » / « Programmer le lot… » du menu commun ;
   pastille « Programmé · … » (Modifier, Annuler) posée dans la section État par `wama-schedule.js`
   (observateur de mutations : elle suit les cards redessinées) ; couche **Programmé** du calendrier ;
   abonnement `.ics` à jeton régénérable (`CalendarFeed` — régénérer révoque).
 - Gardes : `tests_scheduled_actions` (30, dont le vrai `batch_create` du describer ; contre-épreuve :
   branchement batch neutralisé → rouge).
-- ⏳ Reste : ~~étape 4 (placement MESURÉ sur l'activité au lieu des heures creuses déclarées)~~
+- 🔄 *(relevé du 2026-12-26 : la récurrence à l'interface n'est plus un reste (§13.9) ; restent les mails
+  et les posts.)* Reste : ~~étape 4 (placement MESURÉ sur l'activité au lieu des heures creuses
+  déclarées)~~
   (✅ 2026-09-28, 13.8 ; `scheduled_actions.py:288`, `quiet_hours` `:171`) ; la
   récurrence à l'interface ; les mails et posts quand leurs outils existeront.
 
@@ -10584,6 +10684,8 @@ transcription EST donc une collection de segments au sens de ce type : le même 
 (`transcriber/models.py:255-256`), ses mots `start` / `end` avec la provenance du minutage
 (`timing` : exact, aligné, estimé, interpolé) ; le monde Data lit `start` / `end` et ne connaît
 aucun `start_time`.
+↳ *(relevé du 2026-12-26 : commencée le 24/11 (`f2553ebad`), les apps déclarent leurs pistes, un seul
+lecteur les rend (`catalog/marks.py`).)*
 
 **Relevé des graphies** (balayage du 24/11 sur les trois mondes — une liste par motif : elle
 oriente, chaque ligne se relit avant d'être portée) :
@@ -10772,7 +10874,7 @@ poignées (la coupe), un glisser (l'ordre), une jonction (la transition).
 | point du concile | lecture |
 |---|---|
 | ① retenu ; mais un plan repris dans deux séquences demande de distinguer POSSÉDER et RÉFÉRENCER | ✅ repris en ② — c'est aussi ce que fait le suivi de production |
-| la bande son traverse les séquences : un second lot, en parallèle, porté par le film | ⏳ décision D3 ci-dessous (une card porte-t-elle plusieurs lots de parties ?) |
+| la bande son traverse les séquences : un second lot, en parallèle, porté par le film | ✅ décision D3 ci-dessous (une card porte-t-elle plusieurs lots de parties ?) *(relevé du 2026-12-26 : D3 est remplacée depuis le 24/11 par 10.7.12 ③, la bande son est un flux de la card.)* |
 | la place dérivée suffit, à condition que le vide soit un objet et la transition une donnée de la jonction | ✅ repris en ③ — conforme à OpenTimelineIO |
 | ne pas confondre durée propre et durée placée (ralenti, étirement) | ✅ repris en ③ ; le placement porte une vitesse |
 | ne jamais hériter les réglages d'exécution ; surcharge explicite | ✅ repris en ④ |
@@ -10974,7 +11076,9 @@ de mots et une piste d'oculométrie).
 >   reste retirée ; une fois son fichier purgé, la refusion refuse en nommant la piste, et le
 >   réglage se corrige à la ⚙) ; la TABLE DE MIXAGE montre une piste retirée sans pouvoir la
 >   rendre (avant le 01/12, un niveau 0 l'écrivait dans le réglage ; depuis, un niveau 0 est un
->   niveau) — ⏳ décision de Fabien : un bouton « Désactiver / Réactiver » par piste, qui écrit le
+>   niveau) — ✅ *(relevé du 2026-12-26 : décidé et livré le 24/12 (`d7ab78723`), le mixeur ne liste plus
+> une piste désactivée, on la réactive par le menu de sa card.)* décision de Fabien : un bouton «
+> Désactiver / Réactiver » par piste, qui écrit le
 >   même réglage ; le manifeste d'app du composer (`manifest_export --check` : 11 pertes, dont
 >   celles d'autres sessions) et la jumelle `composer_01`, à régénérer ensemble.
 >
@@ -11006,7 +11110,9 @@ de mots et une piste d'oculométrie).
 >   « les 2 sont complémentaires ») : la LIGNE de Comparer se glisse à la souris — une poignée sur
 >   elle, seule partie du calque qui capte le pointeur (`WamaGestures.track`, `compareSplitAt`) ; le
 >   curseur reste, son retrait se décidera à l'usage. L'entrée de la #27 (un AVI nommé `.mp4`) a sa
->   copie de lecture, refaite par la route. ⏳ Plus tard : le métronome là où il n'a pas de sens (un
+>   copie de lecture, refaite par la route. ✅ *(relevé du 2026-12-26 : livré autrement le 09/12
+> (`24e7e5506`), hors musique le métronome est masqué.)* Plus tard : le métronome là où il n'a pas de
+> sens (un
 >   média sans pulsation) se DÉSACTIVE, avec une infobulle qui le dit — il n'est jamais retiré.
 
 #### 10.7.7 Décisions — ✅ validées par Fabien le 2026-11-24
@@ -11024,7 +11130,7 @@ de mots et une piste d'oculométrie).
 |---|---|---|
 | D1 | film, séquence, plan : trois cards à trois profondeurs de la même relation (①) ? | oui |
 | D2 | un plan repris ailleurs : copie d'abord, référence plus tard (②) ? | oui |
-| D3 | la bande son d'un film : une card peut-elle porter PLUSIEURS lots de parties (l'image en série, le son en parallèle), ou une card « image » et une card « son » dans un lot en parallèle ? | à trancher — la seconde ne change rien au lien, la première est plus directe à l'écran |
+| D3 | la bande son d'un film : une card peut-elle porter PLUSIEURS lots de parties (l'image en série, le son en parallèle), ou une card « image » et une card « son » dans un lot en parallèle ? | à trancher — la seconde ne change rien au lien, la première est plus directe à l'écran *(relevé du 2026-12-26 : n'est plus à trancher, 10.7.12 ③ la remplace.)* |
 | D4 | le fragment : un rôle de segment sur une piste de décisions, le mot gardé à l'écran (⑥) ? | oui |
 | D5 | la promotion d'une ligne en card : un geste explicite (⑦) ? | oui |
 | D6 | où vit le modèle de marques commun : la glu inter-mondes (`common/catalog`) plutôt que `wama_data` (⑨) ? | oui, au moment de la marche 1 |
@@ -11280,16 +11386,17 @@ est faite sur les cinq avis ; un agent a cité une source qui n'existe pas dans 
 |---|---|
 | le critère ① est bon comme règle d'OBJET : le segment est immuable, la card dérivée pointe vers lui | ✅ repris en ① |
 | ③ ne tient que si le PLACEMENT (décalage, vitesse, repères) est une primitive de premier rang : une vidéo qui démarre à 3 s ne se dit pas « en parallèle » | ✅ repris en ③ — 10.7.3 ⑤ le nommait déjà |
-| la zone temporelle : UNE rangée par défaut, la piste PRINCIPALE que l'app déclare, et un compteur (« + 2 pistes, + 20 000 segments ») ; deux rangées en mode ligne, une seule ou une miniature en mosaïque ; jamais vingt mille mots dans la file | ⏳ proposition E1 ci-dessous |
-| pas de zoom sur la card de la file : on y survole ; le zoom est un geste de l'aperçu et de la page d'édition | ⏳ E2 — Fabien demandait de pouvoir zoomer « dans cette zone » |
-| sur la card on regarde, on déclenche, et on MASQUE (trois avis) : masquer est réversible et sans effet sur la structure ; tout le reste est à la page d'édition | ⏳ E3 |
-| monde Data : scinder, fusionner et masquer produisent une piste DÉRIVÉE, la piste source n'est jamais modifiée ; chaque geste est tracé (qui, quand, avant, après) | ⏳ E4 — cohérent avec l'origine déjà tracée de chaque segment |
-| un emploi porte sa coupe ET ses réglages locaux ; un avis préfère deux cards quand le traitement diffère | ⏳ E5 |
+| la zone temporelle : UNE rangée par défaut, la piste PRINCIPALE que l'app déclare, et un compteur (« + 2 pistes, + 20 000 segments ») ; deux rangées en mode ligne, une seule ou une miniature en mosaïque ; jamais vingt mille mots dans la file | ✅ proposition E1 ci-dessous *(relevé du 2026-12-26 : E1 tranchée le 24/11, livrée le 28/11 (`64b5bd94d`).)* |
+| pas de zoom sur la card de la file : on y survole ; le zoom est un geste de l'aperçu et de la page d'édition | ✅ E2 — Fabien demandait de pouvoir zoomer « dans cette zone » *(relevé du 2026-12-26 : E2 tranchée le 24/11, zoom sur la zone temporelle de la card.)* |
+| sur la card on regarde, on déclenche, et on MASQUE (trois avis) : masquer est réversible et sans effet sur la structure ; tout le reste est à la page d'édition | ✅ E3 *(relevé du 2026-12-26 : E3 validée le 24/11.)* |
+| monde Data : scinder, fusionner et masquer produisent une piste DÉRIVÉE, la piste source n'est jamais modifiée ; chaque geste est tracé (qui, quand, avant, après) | ✅ E4 — cohérent avec l'origine déjà tracée de chaque segment *(relevé du 2026-12-26 : E4 validée le 24/11.)* |
+| un emploi porte sa coupe ET ses réglages locaux ; un avis préfère deux cards quand le traitement diffère | ✅ E5 *(relevé du 2026-12-26 : E5 tranchée le 25/11, l'emploi ne porte que la coupe.)* |
 | la liste des gestes oubliait ÉTIQUETER | ✅ repris en ⑤ |
 | un contradicteur veut une couleur pour distinguer le temps du signal | ⚠ non retenu : quatre avis sur cinq suivent ⑥, à condition que la zone ait un style constant |
 | le piège : la card devient un petit éditeur et perd son rôle de tuile de suivi | ✅ c'est la raison de E1 à E3 |
 
 **Ce qui reste à trancher par Fabien** :
+↳ *(relevé du 2026-12-26 : plus rien ici, E1 à E5 sont décidées (10.7.14).)*
 
 | # | question | position proposée |
 |---|---|---|
@@ -11306,7 +11413,9 @@ la page d'édition des segments rendue commune (la brique des segments lit les n
 masque en piste dérivée ; ④ le placement des flux et les emplois (pointages) ; ⑤ le film.
 ⚠ Ordre REVU en 10.7.13 (maquettes d'abord, couleurs avec la zone temporelle).
 
-#### 10.7.13 RÉVISION 2 du 2026-11-24 — la SÉLECTION qui contextualise, le monde Data, les couleurs du temps, la card de lot (⏳ propositions, concile consulté, rien de tranché)
+#### 10.7.13 RÉVISION 2 du 2026-11-24 — la SÉLECTION qui contextualise, le monde Data, les couleurs du temps, la card de lot (✅ propositions, concile consulté, rien de tranché)
+
+*(relevé du 2026-12-26 : T1 à T8 validées le 24/11 (10.7.14).)*
 
 > 📜 **Fabien**, après la révision de 10.7.12 (« globalement d'accord ») : *« J'aimerais être sûr que
 > ce qu'on construit ne sera pas bloquant [pour le monde Data] […] un lot pourra porter une
@@ -11329,7 +11438,7 @@ lectures par tranches, les passages porteurs relus à la ligne) et le code de l'
 |---|---|
 | hiérarchie du monde Data : projet → expérimentation (manifeste `dataset`) → participant (une méta) → passation (UN `.wdat` = UNE card) → événements et situations (des tables DANS le fichier) | `WAMA_DATA_WORLD §11.6` ; `§11.8` (« un `.wdat` est une card ») |
 | la file est CURATÉE : on connecte un dossier dans l'explorateur, on trie par AXES du plan d'expérience, on ENVOIE — chaque envoi crée un lot ; le tri par axes est « un group-by sur un axe […] rien à inventer, un câblage » | `§11.8 ②`, l.3169-3183 |
-| « une SEULE brique de filtre pour les deux mondes » (facettes simples côté Médias, facettes d'axes côté Data) — ⚠ dit « ✅ déjà relié » en `§13.9` (l.4067-4068) et « non câblée » en `§compat 6` ; mesuré : la file ne filtre que par statut (`common/utils/queue_view.py`) | ⏳ câblage |
+| « une SEULE brique de filtre pour les deux mondes » (facettes simples côté Médias, facettes d'axes côté Data) — ⚠ dit « ✅ déjà relié » en `§13.9` (l.4067-4068) et « non câblée » en `§compat 6` ; mesuré : la file ne filtre que par statut (`common/utils/queue_view.py`) | 🔄 câblage *(relevé du 2026-12-26 : elle filtre aussi par classeur (24/12, `a58dd0a00`) et par plusieurs statuts (25/12, `59728e87f`) ; restent les facettes déclarées.)* |
 | l'aperçu d'un `.wdat` a TROIS niveaux déjà décidés : coup d'œil dans la card (mini-tableur, mini-courbes), aperçu développé (tables feuilletables), page Explorer dédiée | `§11.8 ⑤`, l.3214-3218 |
 | l'indicateur par segment est LIVRÉ et il s'écrit en COLONNES de la table de segments (« une ligne = un participant × un événement × une fenêtre, avec tous ses indicateurs ») ; un sous-segment est une opération ensembliste (`within`) | `§6.7`, `§11.9` (`calc_per_segment`), `§9ter` |
 | calculer sur une portion ≠ calculer puis masquer (bords d'une fenêtre glissante) : « le contexte doit être tracé sur la colonne » | `§9quater.4`, l.1675-1686 |
@@ -11428,14 +11537,15 @@ faite sur les avis) :
 | aperçu de lot : utile s'il est minimal et agrégé ; aucune ligne de temps pour des filles indépendantes | ✅ repris en ⑬ |
 | barre segmentée : bonne jusqu'à quinze à cinquante filles, puis proportions par état ; échecs en tête ; cases égales contre largeurs en durée | ✅ repris en ⑬ |
 | couleurs : ne pas fusionner sévérité et intensité ; jamais la couleur seule ; manquent une marque de certitude ou de validation humaine (trois avis) et une échelle numérique sans seuil | ✅ repris en ⑭, les deux manques notés à étudier |
-| statistiques : modéliser le PARTICIPANT (unanime) ; tracer l'origine de chaque ligne pour une situation à cheval sur deux fichiers ; porter les effectifs avec les agrégats (plan déséquilibré) ; dire si un segment masqué est ignoré ou manquant ; garantir la clé de la table longue | ⏳ T5 — trois de ces points sont déjà ouverts dans `WAMA_DATA_WORLD` |
+| statistiques : modéliser le PARTICIPANT (unanime) ; tracer l'origine de chaque ligne pour une situation à cheval sur deux fichiers ; porter les effectifs avec les agrégats (plan déséquilibré) ; dire si un segment masqué est ignoré ou manquant ; garantir la clé de la table longue | 🔄 T5 — trois de ces points sont déjà ouverts dans `WAMA_DATA_WORLD` *(relevé du 2026-12-26 : T5 validée le 24/11 ; sa construction reste à faire (marche ⑤fonc).)* |
 | les couleurs AVANT ou AVEC la zone temporelle (trois avis) | ✅ repris dans l'ordre ci-dessous |
-| première maquette : la passation du monde Data pour deux avis (le plus risqué), le Transcriber pour deux autres (il existe, les données sont réelles) | ⏳ T6 |
-| décider la FORME du lien de composition avant d'écrire les vues (trois avis) | ⏳ T7 |
+| première maquette : la passation du monde Data pour deux avis (le plus risqué), le Transcriber pour deux autres (il existe, les données sont réelles) | ✅ T6 *(relevé du 2026-12-26 : T6 validée le 24/11.)* |
+| décider la FORME du lien de composition avant d'écrire les vues (trois avis) | ✅ T7 *(relevé du 2026-12-26 : T7 validée le 24/11 ; la table de liens est décidée le 26/12.)* |
 | mesurer, pas supposer : le clic sur un segment avec deux cents segments, le filtrage de soixante passations × mille situations | ✅ à éprouver par les maquettes et la marche ② |
 | provocation : supprimer la card du monde Data | ⚠ non retenu : la card y porte le pipeline, l'état et la relance (`WAMA_DATA_WORLD §11.8`) |
 
 **Ce qui reste à trancher par Fabien** (E1 à E5 de 10.7.12 restent posées) :
+↳ *(relevé du 2026-12-26 : plus rien, T1 à T8 et E1 à E5 sont décidées (10.7.14).)*
 
 | # | question | position proposée |
 |---|---|---|
@@ -11498,7 +11608,9 @@ en dessous (des sous-segments, piste fille d'une piste parente) est AUTRE CHOSE 
 défaut (E1).
 
 **⑱ La COUPE virtuelle — découper, raccourcir, réagencer un média dans toute app, sans toucher au
-fichier (✅ sautée par l'aperçu et reçue par la conversion le 2026-11-29, voir ㉑ ; ⏳ les autres
+fichier (✅ sautée par l'aperçu et reçue par la conversion le 2026-11-29, voir ㉑ ; ✅ *(relevé du
+2026-12-26 : reçue par l'Anonymizer, l'Enhancer, le Transcriber, le Describer et l'Avatarizer le 01/12,
+par le Composer le 21/12.)* les autres
 traitements).** Mesuré le 2026-11-24 : WAMA ne sait pas découper un média aujourd'hui (aucun réglage
 de bornes dans `wama/converter/*.py` : motifs `trim|start_time|-ss|clip_start|cut_`, zéro
 résultat) ; la brique de ligne de temps sait déjà zoomer, montrer un repère d'ensemble et retoucher
@@ -11531,7 +11643,8 @@ ENTRÉES (`INPUT_MODEL_MATCHING §6.13` : une entrée = un fichier + sa coupe), 
 d'adresse que le lien de composition (10.7.11). La coupe y est la LISTE DES GESTES d'une piste
 dérivée (⑰, marche ①ter) dont la source est la ligne complète du fichier — jamais des valeurs.
 
-**⑲ Les plans détectés automatiquement (✅ serveur et assistant le 2026-11-25, ⏳ écran).** Un
+**⑲ Les plans détectés automatiquement (✅ serveur et assistant le 2026-11-25, ✅ *(relevé du 2026-12-26 :
+à l'écran depuis le 28/11 (`64b5bd94d`, zone temporelle).)* écran).** Un
 PRODUCTEUR de segments du monde Médias : l'analyse
 des changements de plan d'une vidéo remplit une piste « plans », sur laquelle on masque, on garde,
 on réordonne. Comme tout producteur, il reste propre à son monde et passe par la route (une
@@ -11622,10 +11735,15 @@ fonction déclarée ; la librairie, s'il en faut une, par la route d'installatio
   autres candidats, pour mémoire (lus sur leurs pages le même jour, rien d'installé) : SongFormer
   (meilleur sur ses propres bancs, mais il dépend des poids de MuQ, sous licence non commerciale,
   et son code ne vient pas de PyPI) ; All-In-One (licence MIT, mais sa notice installe `madmom`
-  depuis un dépôt git, ce que la route des librairies refuse). ⏳ Reste : garder ce que l'extraction calcule déjà (une piste « parties », une
+  depuis un dépôt git, ce que la route des librairies refuse). ✅ *(relevé du 2026-12-26 : livré
+  (`08318e4ed`), parties, mesures, tonalité et accords sont gardés au fichier audio.)* Reste : garder ce
+  que l'extraction calcule déjà (une piste « parties », une
   piste « mesures ») au lieu de le jeter, et un producteur qui le demande pour un audio sans
   partition.
-- ⏳ Restes : montrer la piste sur une card (quelle entrée de la card pose son axe : le lecteur des
+- 🔄 *(relevé du 2026-12-26 : la piste se montre sur la card (28/11) et l'analyse part à l'arrivée du
+  fichier (`29826251b`) ; restent une légende par plan au Describer et la facette de manifeste d'un
+  producteur.)* Restes : montrer la piste sur une card (quelle entrée de la card pose son axe : le
+  lecteur des
   ports, `port_fields`, avec la coupe de ⑱) ; le Describer légende une image toutes les 10 s, il
   pourrait légender une image par plan ; l'analyse automatique à l'import (aujourd'hui à la
   demande) ; un producteur sur la carte graphique passera par la file de son app ; l'inscription
@@ -11943,7 +12061,8 @@ logique »*).
     la boucle la parcourt dans l'ordre, revient à la première, à l'envers en lecture arrière ;
     sans sélection, tout l'axe (`setLoop`, `toggleLoop`, Maj+L, déclaré au registre des
     briques). Le bouton est sur TOUT transport (`loop: false` le retire) : surface, visionneuse,
-    magnéto du monde Data. La liste des segments dit à l'axe le segment choisi. ⏳ la sélection
+    magnéto du monde Data. La liste des segments dit à l'axe le segment choisi. ✅ *(relevé du 2026-12-26
+    : sélection multiple livrée le 07/12 (`618036fb5`).)* la sélection
     MULTIPLE (Ctrl+clic, Maj+clic, petit sélecteur sans clavier, comme sur les cards) se fera sur
     la zone temporelle : l'axe la prend déjà (plusieurs plages).
   - ✅ **Un MÉTRONOME partout où l'on lit** (Fabien, 2026-12-05 : *« il faudra rajouter un métronome
@@ -12017,7 +12136,10 @@ logique »*).
          inventée. Une DONNÉE, gardée avec sa provenance (paramètres et comptes dans la méta),
          JAMAIS appliquée d'office (D10) ; entre deux paires le temps se répartit en ligne droite —
          dit dans la méta (`TIME_MAP`), lu par `map_time`.
-      3. ⏳ **appliquer** — la PISTE DE VITESSE, une piste de réglage à images clés (§10.7.15 ①,
+      3. 🔄 *(relevé du 2026-12-26 : piste de vitesse livrée le 07/12 (`71eabc65d`), pilotée par le
+         transport depuis le 10/12 (`316ffa53f`) ; reste à ranger sur une card la piste automatique d'un
+         alignement.)* **appliquer** — la PISTE DE VITESSE, une piste de réglage à images clés (§10.7.15
+         ①,
          chantier d'une autre session, consommateur nommé là-bas) : automatique (tirée d'une
          correspondance ou d'un signal — un retour sonore qui suit un cœur) avec surcharge manuelle
          locale, ou manuelle ; chaque image clé garde sa provenance. *« Faire fluctuer la vitesse
@@ -12144,7 +12266,9 @@ logique »*).
       pipeline neuf (`views.py:779`), la fenêtre de 10 s ne se remplit pas ; et la page envoie au
       plus 10 images/s (`realtime.html:264`, l'aller-retour en plus) — assez pour une fréquence,
       pas pour dater un battement (100 ms près). À trancher avec le portage de l'app.
-    ⏳ la grille des temps joués d'un AUDIO sans partition (`audio_rhythm`, calculée à la demande par la
+    🔄 *(relevé du 2026-12-26 : les mesures d'un audio analysé sont posées sur l'axe depuis le 06/12
+    (`59f637b1e`) ; reste la grille d'un audio sans partition.)* la grille des temps joués d'un AUDIO
+    sans partition (`audio_rhythm`, calculée à la demande par la
     surface, `?only=rhythm`) et la piste `measures` d'un audio analysé (un tempo par mesure, ligne
     suivante) ne sont pas encore posées sur l'axe : un audio seul bat au tempo réglé ; la métrique d'un
     MIDI arrive par sa partition (le MIDI se montre en partition). Le métronome suit la VITESSE de
@@ -12307,6 +12431,7 @@ logique »*).
     écrit la durée de l'original à +0,3…+4,5 s près ; le rendu s'en écarte de −13,7 à +8,5 s, et pas
     seulement au début et à la fin (alignement par l'harmonie : l'intro sautée sur un morceau, la fin
     allongée sur un autre, des écarts de ±3 à ±10 s au milieu sur la plupart). Rien n'est construit.
+    ↳ *(relevé du 2026-12-26 : plus vrai depuis le 08/12 (`715ca8471`).)*
   - **La piste principale d'un FICHIER** : un producteur la déclare (`Track.main`, une par nature
     — les plans d'une vidéo, les parties d'un morceau) ; la face de l'aperçu qui montre un média
     porte ses pistes et sa principale (`media_marks.face_marks`, `marks` de la réponse de
@@ -12327,7 +12452,8 @@ logique »*).
   - **Les GESTES** (masquer, scinder, étiqueter : rejoués par `read_derived`) attendent leur
     rangement : la coupe se range dans la table commune des entrées (décision du 25/11), qu'un
     port gardé par une COLONNE n'atteint pas encore (mesuré le 26/11 : seul l'avatar de
-    l'avatarizer y vit). ⏳ **Proposition (a'), d'accord avec la session qui porte la table, à
+    l'avatarizer y vit). ✅ *(relevé du 2026-12-26 : validée puis livrée le 29/11 (`0159e0715`,
+    `ElementInput.edits`).)* **Proposition (a'), d'accord avec la session qui porte la table, à
     valider par Fabien** : la ligne d'`ElementInput` devient l'EMPLOI d'un port par une card et
     gagne `edits` (JSON, défaut `{}` en base : le code en service crée des lignes sans le
     connaître) ; un port gardé par une colonne a une ligne d'emploi SANS fichier, qui ne porte que
@@ -12374,7 +12500,8 @@ logique »*).
       montré : card détaillée, volet, visionneuse), son repli étant gardé d'une fois sur l'autre.
     - *Le rangement des gestes* (proposition (a') ci-dessus) : ✅ validé par Fabien le 28/11
       (même message), avec les conditions du concile — chaque geste NOMME sa piste, unicité
-      (card, port, rang), test de la migration. ⏳ à construire après la zone en lecture seule,
+      (card, port, rang), test de la migration. ✅ *(relevé du 2026-12-26 : construit le 29/11
+      (`0159e0715`).)* à construire après la zone en lecture seule,
       la session qui porte la table des entrées prévenue d'abord.
     - *Le rangement et le monde Data* (📜 « attention à garder un minimum d'alignement avec ce
       qui est fait dans le monde data ») : mesuré le 28/11 — la FORME est déjà la même. Un
@@ -12405,7 +12532,8 @@ logique »*).
     (`windowGrip`, `draggedWindow`) ; l'onde d'un long son n'est plus calculée dans la requête de
     l'aperçu (24 à 34 s) mais par la tâche des pics fins, l'onglet cliqué répond tout de suite ; un
     conteneur vidéo sans image est un son (`media_probe.content_nature`, card #2352). Joué au
-    navigateur : `common.preview_time_zone`. ⏳ Le son de l'aperçu n'a pas la bande fine (vitesse,
+    navigateur : `common.preview_time_zone`. ✅ *(relevé du 2026-12-26 : livré le 08/12 (`715ca8471`).)*
+    Le son de l'aperçu n'a pas la bande fine (vitesse,
     pas, volume) de la vidéo.
   - **✅ 2026-11-28 — la ZONE TEMPORELLE en lecture seule, premier jet (E1, E2)**.
     - *Servir les pistes à la page.* La face de l'aperçu nomme ses pistes sous les clés de la
@@ -12472,7 +12600,10 @@ logique »*).
     - *Vu au navigateur* : geste nocturne `common.preview_time_zone` (élément fictif servi par la
       page, 15 gestes, capture lue), joué sur un serveur jetable ; ses verdicts tombent sous
       leurs mutations (le script servi modifié à la volée, rien sur le disque).
-    - *⏳ Restes de la zone* : la VISIONNEUSE (elle a son propre rendu) et une surface ; le repli
+    - *🔄 *(relevé du 2026-12-26 : livrées, la visionneuse (01/12, `a8fd6a915`) et les pistes de plus de
+      2 000 marques (03/12, `4c4caafcb`) ; restent une surface, le repli par compte, l'analyse lancée
+      depuis la zone, la couleur des phrases et le fond de la ligne complète.)* Restes de la zone* : la
+      VISIONNEUSE (elle a son propre rendu) et une surface ; le repli
       gardé par compte ; lancer une analyse à modèle depuis la zone (le concile la veut au
       volet) ; la piste principale d'une transcription n'est pas colorée (`sentences` ne déclare
       pas `color_by`) ; la ligne complète ne montre pas encore la piste principale en fond ; une
@@ -12514,7 +12645,9 @@ logique »*).
       peut modifier). Et deux durcissements du corps : la card est verrouillée le temps d'un geste
       (deux gestes simultanés s'écrasaient), la liste d'une piste est bornée (1 000 gestes, note
       de 500 caractères — une coupe, pas un journal).
-    - *⏳ Restes* : ~~la COUPE matérialisée avant un traitement et lue par l'aperçu
+    - *🔄 *(relevé du 2026-12-26 : `extract` livré le 10/12 (`316ffa53f`) ; restent les gestes sur la
+      piste d'un résultat et le `.wdat` de travail.)* Restes* : ~~la COUPE matérialisée avant un
+      traitement et lue par l'aperçu
       (②fonc : aujourd'hui un segment masqué reste traité et joué)~~ → livrée le 29/11 au soir
       pour l'aperçu et pour la conversion, plus bas ; les gestes sur la piste d'un
       résultat (un côté entrée / sortie de la table, à décider) ; `extract` (une card dérivée
@@ -12548,7 +12681,9 @@ logique »*).
     - *Vu au navigateur* : `common.preview_time_zone` porte les gestes (35 gestes) — son serveur
       fictif rejoue la liste par le corps du vrai (`revised_edits`, `apply_edits`), il n'a pas de
       règle à lui ; chaque verdict tombe sous sa mutation.
-    - *⏳ Restes de l'écran* : `retime`, `reorder`, `extract` (déclarés par des pistes, pas encore
+    - *🔄 *(relevé du 2026-12-26 : `extract`, `reorder` et Ctrl+Z livrés du 09 au 14/12 (`02e87df5e`,
+      `a9521772a`) ; restent `retime` dans la zone et les gestes sautés, non dits à l'écran.)* Restes de
+      l'écran* : `retime`, `reorder`, `extract` (déclarés par des pistes, pas encore
       offerts) ; Ctrl+Z au clavier ; les gestes plus anciens qui ne s'appliquent plus après un
       retrait (`skipped`) ne sont pas dits à l'écran (l'outil les rend) ; fusionner un segment
       masqué et un segment gardé est refusé par le serveur, la vue l'offre et le refus se lit.
@@ -12635,7 +12770,9 @@ logique »*).
       parole lit les plages que le process a REÇUES (`card_kept`, par port, sur la durée de la
       source) au lieu de les recalculer. Un audio coupé du Describer fait remonter son échec comme
       sans coupe.
-    - *⏳ Restes de la coupe, relevés à la revérification du 2026-12-01* (« traiter par segment
+    - *🔄 *(relevé du 2026-12-26 : soldés, le Composer, réordonner et la visionneuse ; restent la
+      préparation du Transcriber, l'alignement d'un texte importé et l'avatar 3D avec un texte.)* Restes
+      de la coupe, relevés à la revérification du 2026-12-01* (« traiter par segment
       doit être la norme, universel et uniforme dans tout WAMA », Fabien, le même jour) : le
       COMPOSER ne la reçoit pas (`separate`, `parts`, `extract_lyrics` lisent `work_audio` sans
       `cut_inputs`) ; la PRÉPARATION du Transcriber (nivellement, débruitage) calcule aussi les
@@ -12724,10 +12861,10 @@ dessinées sur des marques réelles que le fonctionnel saura alors rendre.
 | marche | contenu | dépend de |
 |---|---|---|
 | ①bis ✅ (2026-11-24) | la DÉCLARATION d'une piste dit tout ce que l'écran et les gestes auront à savoir : piste principale (E1), échelle de couleur et attribut coloré (T8), gestes permis, édition dérivée ou en place (E3, E4) — Transcriber, cam_analyzer, pistes d'un `.wdat` ; registre et facette du manifeste. Livré : `Track.main`, `color_by` + `scale` + `steps` (catégorie, sévérité, intensité), `gestures`, `edits` (`common/catalog/marks.py`), contrôlés à l'enregistrement. ⏳ restes : la sévérité d'une phrase du Transcriber se calcule encore dans le script (`wama-segments.js:67-73`) ; la piste principale d'un `.wdat` n'est pas dite ; la jumelle du Transcriber à régénérer | rien — tout est décidé |
-| ①ter ✅ (2026-11-25) | la PISTE DÉRIVÉE : une source + une liste de gestes, rejouée par le lecteur commun ; la « ligne effective ». Livré (`common/catalog/marks.py`) : un geste est une DONNÉE (`gesture`, `was` — les bornes de sa cible au moment du geste, l'« avant » de la trace —, `mark` — le rang où elle était —, ce que le geste demande, et qui / quand) ; il désigne sa cible par sa PLACE, pas par un rang ni des bornes exactes — la règle que WAMA applique déjà aux corrections humaines de détections (`utils/detections.apply_corrections` : « vivre à part pour survivre à une détection relancée »), au même seuil de recouvrement (`CORRECTION_MIN_IOU`, mesure `utils/intervals.overlap_ratio`) : un geste survit donc à une piste remesurée ; `read_derived` / `apply_edits` rejouent la liste sans toucher à la source et rendent un COMPTE RENDU par geste qui ne s'est pas fait tel quel — SAUTÉ (sa marque n'est plus là, la piste ne le déclare pas), jamais fait à côté, ou fait sur une marque dont les bornes ont bougé (`was`, `now` : à montrer pour qu'on le revoie) ; `extend_edits` est la porte d'entrée d'un geste dans une liste (refusé s'il ne peut pas se faire) ; défaire = retirer de la liste ; une marque dérivée dit d'où elle vient (`source_ranks`, les rangs des marques de la source — pas `source`, que le monde Data emploie déjà sur un segment pour son origine d'avant une marge, `segmentation.margins`), les gestes qui l'ont changée (`touched`), si elle est masquée ; une marque ajoutée a pour origine le nom de son geste (`add`), comme une production du Segmenter celui de son mode ; `effective_line` rend ce qui reste après les masques, chaque segment à sa place ; `violations(…, edits=)` contrôle la contrainte sur la dérivée. Avec : aucun attribut ne se lit sous un nom que le lecteur écrit (`RESERVED`, contrôlé à la déclaration ; une colonne `masked` ou `parent` d'un fichier de données se lit `masked_`, `parent_`) ; un événement ne déclare ni scinder, ni fusionner, ni retailler ; « dérivée » réservé à source + gestes, les tours de parole sont une piste CALCULÉE (registre : `rows = computed`). ⏳ restes : OÙ se range la liste (la table des entrées pour une coupe ; le `.wdat` de travail d'une card du monde Data) ; les pistes FILLES d'une piste dérivée gardent les rangs de la source (`source_ranks` permet de les suivre, rien ne le fait encore) ; aucune interface | ①bis |
+| ①ter ✅ (2026-11-25) | la PISTE DÉRIVÉE : une source + une liste de gestes, rejouée par le lecteur commun ; la « ligne effective ». Livré (`common/catalog/marks.py`) : un geste est une DONNÉE (`gesture`, `was` — les bornes de sa cible au moment du geste, l'« avant » de la trace —, `mark` — le rang où elle était —, ce que le geste demande, et qui / quand) ; il désigne sa cible par sa PLACE, pas par un rang ni des bornes exactes — la règle que WAMA applique déjà aux corrections humaines de détections (`utils/detections.apply_corrections` : « vivre à part pour survivre à une détection relancée »), au même seuil de recouvrement (`CORRECTION_MIN_IOU`, mesure `utils/intervals.overlap_ratio`) : un geste survit donc à une piste remesurée ; `read_derived` / `apply_edits` rejouent la liste sans toucher à la source et rendent un COMPTE RENDU par geste qui ne s'est pas fait tel quel — SAUTÉ (sa marque n'est plus là, la piste ne le déclare pas), jamais fait à côté, ou fait sur une marque dont les bornes ont bougé (`was`, `now` : à montrer pour qu'on le revoie) ; `extend_edits` est la porte d'entrée d'un geste dans une liste (refusé s'il ne peut pas se faire) ; défaire = retirer de la liste ; une marque dérivée dit d'où elle vient (`source_ranks`, les rangs des marques de la source — pas `source`, que le monde Data emploie déjà sur un segment pour son origine d'avant une marge, `segmentation.margins`), les gestes qui l'ont changée (`touched`), si elle est masquée ; une marque ajoutée a pour origine le nom de son geste (`add`), comme une production du Segmenter celui de son mode ; `effective_line` rend ce qui reste après les masques, chaque segment à sa place ; `violations(…, edits=)` contrôle la contrainte sur la dérivée. Avec : aucun attribut ne se lit sous un nom que le lecteur écrit (`RESERVED`, contrôlé à la déclaration ; une colonne `masked` ou `parent` d'un fichier de données se lit `masked_`, `parent_`) ; un événement ne déclare ni scinder, ni fusionner, ni retailler ; « dérivée » réservé à source + gestes, les tours de parole sont une piste CALCULÉE (registre : `rows = computed`). 🔄 restes : OÙ se range la liste (la table des entrées pour une coupe ; le `.wdat` de travail d'une card du monde Data) ; les pistes FILLES d'une piste dérivée gardent les rangs de la source (`source_ranks` permet de les suivre, rien ne le fait encore) ; aucune interface | ①bis *(relevé du 2026-12-26 : dans `ElementInput.edits`, avec son interface, depuis le 29/11 ; restent le `.wdat` de travail et les pistes filles d'une dérivée.)* |
 | ①quater ✅ (2026-11-25) | la lecture d'une piste bornée à une plage (la PLAGE ACTIVE côté serveur, ⑧) ; l'outil de l'assistant qui rend les marques d'une card. Livré (`common/catalog/marks.py`) : `read_span` pose la plage par ses bornes ou par UNE marque (piste et rang — le segment cliqué) et rend, pour chaque piste de la card, les marques qui y sont ou la traversent (`bounded` : leur RANG dans la piste entière, la marque TELLE QUELLE, et `inside` — elle y tient, ou elle déborde l'une de ses bornes) ; c'est une sélection, rien n'est rogné ni calculé (calculer sur la plage reste le geste explicite de ⑨, au Segmenter). BORNES : une marque qui ne fait que toucher la plage n'y est pas — la convention de la contenance (`_holder`) et de la partition, celle de la plage native visée en base (`numrange`, `&&`) ; `overlapping` du Segmenter, lui, compte les bornes (preuve croisée : `wama_data/core/tests_segmentation`) ; en deçà de la tolérance deux bornes sont la même ; un segment ouvert court toujours ; une plage réduite à un instant (celle d'un événement) rend ce qui le contient. PARENTÉ avant le temps : posée par une marque, la plage rend dans les pistes qui DESCENDENT de la sienne les marques dont elle est la parente ou l'aïeule, et sa marque parente à chaque étage au-dessus — décidé sur mesure (462 transcriptions réelles, 158 183 phrases : par le temps seul, 5 % des phrases ne retrouvaient pas exactement leurs mots — 10 098 mots sans durée posés sur la borne de fin de leur phrase, 7 007 rendus à la phrase voisine ; par la parenté, sur un échantillon de 6 800 phrases de ces transcriptions et 56 fenêtres de 5 sessions du cam_analyzer, chaque plage rend exactement ses marques filles, et dit débordantes celles qui sortent de ses bornes — 78 conflits, 2 mots). Une piste lue dérivée (`edits`) se borne telle qu'on la montre. `outline` rend l'INDEX des pistes d'une card (10.7.11 : ce que chacune dit d'elle-même — `describe`, que lit aussi le registre `tracks` —, le nombre de ses marques, leur étendue ; une fin ouverte reste inconnue). Les pistes d'un fichier de données se bornent par le même lecteur (`wama_data/tests_frames`). OUTIL : `get_item_marks` (`tool_api`, lecture, garde d'ownership des lectures d'un élément — `_foreign_item`, écrite une fois pour `get_item_detail`, `get_item_result` et lui) : sans piste, l'index des pistes (et, avec une plage, le nombre de marques de chacune dans la plage) ; avec une piste, ses marques, entières ou bornées par `start`/`end` ou par une marque d'une autre piste, par pages (100 au plus : mesuré, 200 phrases dépassaient le budget d'un résultat d'outil). Il ne nomme aucune app : le modèle d'un élément est celui du journal (les trois mondes), les pistes celles que l'app déclare. ⏳ restes : sous une piste DÉRIVÉE la parenté n'est pas suivie (ses rangs sont ceux de la source — le reste de ①ter) ; une card du monde Data n'a pas encore de modèle, ses pistes ne se lisent que du fichier ; les cards DÉRIVÉES dont le pointage recouvre la plage (⑧) attendent le lien de composition (T7) ; aucune interface | ①bis |
-| ②fonc 🔄 (2026-11-29) | la COUPE portée par une entrée, sa matérialisation commune avant traitement, l'export du Converter (⑱). Livré : les gestes rangés dans l'emploi du fichier (㉑, 29/11) ; la coupe LUE de ces gestes, dite par l'aperçu, la page et l'assistant ; l'aperçu qui la saute (`axis.setCut`) ; l'étape commune (`common/utils/media_cut.py`, `ctx.kept_ranges` — la coupe reste VIRTUELLE jusqu'au moteur depuis le 2026-11-30, R258 —, `ProcessSpec.cut_inputs`, la coupe dans la photo du process) ; la conversion du Converter, premier process à la recevoir ; le 2026-12-01, l'Anonymizer, l'Enhancer, le Transcriber, le Describer et l'Avatarizer (un résultat daté reçoit les plages, un média rendu les met bout à bout). le 2026-12-21, le Composer (ses six process qui entendent l'entrée). ⏳ restes : la préparation du Transcriber, réordonner, la visionneuse (détail : « Restes de la coupe » ci-dessus) | ①ter ✅ ; la table des entrées ✅ |
-| ③fonc ✅ (2026-11-25) | le producteur automatique de plans (⑲). Livré : les pistes automatiques d'un média au commun (`common/utils/media_marks.py` : producteurs inscrits par leur app, piste rangée une fois par fichier par le cycle des pics fins — `derived_json` —, lue par le lecteur commun), le producteur `converter.shots` (ffmpeg), l'outil `get_file_marks`. ⏳ restes : la piste montrée sur une card (avec ②fonc), la justesse sur un film monté, la confirmation des candidates par les formes (mesurée, ⑲) ; ✅ les parties d'un morceau, ses mesures, sa tonalité et ses accords gardés au fichier audio le 2026-11-25 (㉑, deuxième marche : premier producteur à MODÈLE — une passe pour plusieurs pistes, sur demande, ou déposée par le process qui l'a déjà calculée) | ①bis |
+| ②fonc 🔄 (2026-11-29) | la COUPE portée par une entrée, sa matérialisation commune avant traitement, l'export du Converter (⑱). Livré : les gestes rangés dans l'emploi du fichier (㉑, 29/11) ; la coupe LUE de ces gestes, dite par l'aperçu, la page et l'assistant ; l'aperçu qui la saute (`axis.setCut`) ; l'étape commune (`common/utils/media_cut.py`, `ctx.kept_ranges` — la coupe reste VIRTUELLE jusqu'au moteur depuis le 2026-11-30, R258 —, `ProcessSpec.cut_inputs`, la coupe dans la photo du process) ; la conversion du Converter, premier process à la recevoir ; le 2026-12-01, l'Anonymizer, l'Enhancer, le Transcriber, le Describer et l'Avatarizer (un résultat daté reçoit les plages, un média rendu les met bout à bout). le 2026-12-21, le Composer (ses six process qui entendent l'entrée). 🔄 restes : la préparation du Transcriber, réordonner, la visionneuse (détail : « Restes de la coupe » ci-dessus) | ①ter ✅ ; la table des entrées ✅ *(relevé du 2026-12-26 : réordonner et la visionneuse sont livrés ; reste la préparation du Transcriber.)* |
+| ③fonc ✅ (2026-11-25) | le producteur automatique de plans (⑲). Livré : les pistes automatiques d'un média au commun (`common/utils/media_marks.py` : producteurs inscrits par leur app, piste rangée une fois par fichier par le cycle des pics fins — `derived_json` —, lue par le lecteur commun), le producteur `converter.shots` (ffmpeg), l'outil `get_file_marks`. 🔄 restes : la piste montrée sur une card (avec ②fonc), la justesse sur un film monté, la confirmation des candidates par les formes (mesurée, ⑲) ; ✅ les parties d'un morceau, ses mesures, sa tonalité et ses accords gardés au fichier audio le 2026-11-25 (㉑, deuxième marche : premier producteur à MODÈLE — une passe pour plusieurs pistes, sur demande, ou déposée par le process qui l'a déjà calculée) | ①bis *(relevé du 2026-12-26 : la piste se montre sur la card depuis le 28/11 ; restent la justesse sur un film monté et la confirmation des candidates.)* |
 | ④fonc | le résumé d'un lot sur ses cards filtrées, les facettes déclarées (T3, T4) | — |
 | ⑤fonc | les préalables du monde Data (T5 : participant, assemblage d'un lot) | décisions du monde Data |
 | puis | les maquettes ; la zone temporelle (✅ construite le 2026-11-28, mécanisme `time_zone` — constaté le 2026-12-19) ; la barre de lot ; le Data Analyzer ; la page d'édition commune ; le film | le fonctionnel ci-dessus |
@@ -13022,7 +13159,10 @@ Ctrl+Z / Ctrl+Y ; cas d'épreuve : le nivellement de la parole du transcriber), 
   base ; décalage dans l'historique ; `off` gardé mais lu par personne, l'axe le reçoit vide ; base automatique
   remplacée sous un décalage ; copie et reprise d'une version) ; `tests_tool_api_lectures` (une vidéo résultat
   n'a pas de vitesse).
-- ⏳ L'interface (étape 2 : le sélecteur de mode par ligne, défaire / rétablir à l'écran — `wama-timeline.js`
+- 🔄 *(relevé du 2026-12-26 : mode par ligne et défaire / rétablir livrés le 09/12 (`a9521772a`), brique
+  « Historique » le 21/12 (`7a6b8e814`) ; brique composée et édition à la souris non contrôlées.)*
+  L'interface (étape 2 : le sélecteur de mode par ligne, défaire / rétablir à l'écran —
+  `wama-timeline.js`
   cache encore `undo` sur une piste de réglage), la brique composée, l'édition à la souris.
 - ⚠ **Recadré le 2026-12-08 par Fabien — VERSIONS ET HISTORIQUE** (`WAMA_COLLABORATION §7.0bis`, cartographie
   et décisions) : deux notions, `card.version.historique` — UN historique par version de card, une seule liste dans
@@ -13235,6 +13375,8 @@ lecture.
   contrainte partielle — une table au lieu de deux, la convention déjà décidée. ⚠ D12 disait « deux
   tables distinctes » (une partie a UN parent, une entrée en nourrit plusieurs) : la contrainte
   partielle tient les deux dans une seule ; à trancher.
+  ↳ *(relevé du 2026-12-26 : tranché le 26/12, une seule table (`776c8b839`, `LineageLink`), marche ①
+  livrée, ② à ⑤ à faire.)*
 - **Écrite au geste** par les dix écrivains existants (chacun, une ligne : `lineage.record(...)`),
   sans retirer leurs champs d'abord : le lecteur d'abord, les tables ensuite (la règle de 10.7.11).
 - **Lue par UNE brique** (un service commun du substrat, à côté de `file_references`) : *ce qui est issu de X* (transitivement,
@@ -13463,7 +13605,9 @@ propose, il ne commite pas seul. À construire avec S4, qui porte les routes qui
   10,4 s par affichage, dont 9,2 s ici — sous WSL, `git diff-index` nommait les 1 732 fichiers
   `.py` suivis (les métadonnées d'un index écrit par git Windows ne concordent jamais), en 7,8 s.
   La date faisant déjà le tri, les fichiers SUIVIS se lisent par `git ls-files` (l'index, sans
-  comparaison ni écriture) : même résultat mesuré (81 fichiers sur 81), 3 s. ⏳ Reste, mesuré le
+  comparaison ni écriture) : même résultat mesuré (81 fichiers sur 81), 3 s. 🔄 *(relevé du 2026-12-26 :
+  traité le 16/12 (`d2ffb698d`), chargement ramené à 24 s et fait en tâche de fond ; restent environ 18
+  s (`tool_api`, `generic_runner`).)* Reste, mesuré le
   même jour : le PREMIER affichage d'un worker après relance coûte ~100 s (chargement de
   `tool_api` et du Studio : les ports de 22 apps, `backends.manager.known_engines` relu 36 fois à
   0,64 s) — proposé à Fabien, rien de changé.*
@@ -13473,7 +13617,8 @@ propose, il ne commite pas seul. À construire avec S4, qui porte les routes qui
   de backend (`backend_inventory._read_class_lineage`), qui relisait le paquet entier pour CHACUNE :
   8 634 `stat` sur `/mnt/d`. Le paquet se lit désormais une fois (`_package_bases`) : lecture des
   contrats 18,6 s → 1,4 s, résultats identiques (empreintes des 71 lignées et de tous les contrats),
-  `tool_api` ~55 s → 20,5 s. ⏳ Le reste n'est pas propre à cette page — toute première requête d'un
+  `tool_api` ~55 s → 20,5 s. ✅ *(relevé du 2026-12-26 : livré le 16/12, `torch` et `ultralytics`
+  s'importent à l'usage.)* Le reste n'est pas propre à cette page — toute première requête d'un
   worker charge les URL : `import torch` 37,5 s puis le reste des vues de l'Anonymizer 47 s
   (`anonymizer/views.py` → `tasks.py` → `common/backends/anonymize.py`, torch au niveau du module).
   Proposé à Fabien.*
@@ -13552,7 +13697,7 @@ modèle ».
 | 13 | avatarizer (rapide/qualité=param) + composer (music/bruitage=sélection modèle) : sortir du mécanisme modes | F2 | simplification |
 | 14 | **ingest média** (`source_url`→fichier local). ✅ **Mécanisme commun bâti** (2026-07-22, `d8960e5`) : `common/utils/source_ingest.ensure_local_input(instance)`, piloté par une déclaration modèle `WAMA_INGEST = {source, target, mode: media\|audio\|smart, name_field?, size_field?, title_field?}` (stopgap). Les 2 wrappers describer/transcriber sont **fusionnés** dessus (le transcriber **crashait** sans ce maillon). Réutilise `url_ingest.fetch_url_content` / `video_utils.upload_media_from_url`/`download_youtube_audio`. **Reste (côté instance manifeste) :** capacité **F2** `accepts_url`/`accepts_local_path` (→ génère la card au lieu du `show_url` manuel) + **facette F5** `ingest:{…}` qui *projette* vers `WAMA_INGEST` (remplacer le stopgap). Adopter l'URL sur une app = déclarer `WAMA_INGEST` + appeler `ensure_local_input` en tête de tâche. **✅ EXTRACT fait 2026-07-23** : `extract_app` capte `capabilities.accepts_url` + `processing.ingest` (lit `WAMA_INGEST` du modèle d'item via DetailRegistry ; transcriber/describer remontent leur spec, apps sans ingest → None). Reste = la **projection write-back** (manifeste → `WAMA_INGEST`), avec le reste de l'app_gen. ✅ *Projection faite le 2026-08-22 (relevé le 2026-10-31) : `codegen/models_gen.py:159-194` émet `WAMA_INGEST` depuis `processing.ingest` (« les 10 apps … toutes le perdaient ») ; la capacité `accepts_url` est lue par le générateur (`codegen/templates_gen.py:406`)* | F2/F5 | extract ✅, projection ✅ |
 | 16 | **drapeaux de `capabilities` non régénérables** (mesuré 2026-08-11, pilote converter) : la facette mélange 3 natures — (a) 4 scalaires déclaratifs (✅ projetés), (b) drapeaux d'ÉTAT de conformité (inspector, layout, during_preview… : `_conv()` écrasé par la grille — ils convergeront par la MESURE une fois le code de l'app régénéré, ne JAMAIS les projeter), (c) N/A déclarés (`None` dans `_conv`, ex. `model_help=None` du converter) qui SONT du déclaratif mais vivent dans l'appel `_conv(...)` — leur projection exigerait d'écrire un appel `_conv(model_help=None, …)`, à trancher | F2 | manifeste/frontière déclaré-mesuré |
-| 18 | **Couverture tool_api hors catalogue** (audit 2026-08-11 : 43→46 outils ; re-vérifié RUNTIME 2026-08-17 : 46→**48**) : les 10 apps du catalogue ont leur triade COMPLÈTE (+ double triade enhancer/audio_enhancer, + verbes primaires aliasés) ; le **studio** est ✅ ; **model_manager LECTURE ✅ (2026-08-17)** — `list_ai_models` (filtres app/task/modality/downloaded, proposés exclus par défaut) + `get_ai_model` (fiche complète licence/auteur/capacités/empreintes), **transverses** (alignés sur l'ouverture du méta-catalogue à tous les selects via WamaModelHelp ; une future action d'ÉCRITURE serait gardée `model_manager`). Restent à trancher par usage réel : **wama_lab** (cam_analyzer, face_analyzer — 13 tâches Celery sans surface outil), **media_library en écriture** (import ; la lecture existe). ⚠ À VÉRIFIER (constat 17/08) : `/model-manager/api/models/db/` (source de WamaModelHelp) est sous le gating PAR CHEMIN de l'app model_manager (dev-only) — l'aide-modèle est-elle silencieusement INERTE pour un compte non-dev ? (le fetch avale l'échec sans erreur console). NB : la facette `tool_api` du manifeste ne capte que la triade canonique — la double triade enhancer lui est invisible (rattacher à #17) | F6 | couverture |
+| 18 | **Couverture tool_api hors catalogue** (audit 2026-08-11 : 43→46 outils ; re-vérifié RUNTIME 2026-08-17 : 46→**48**) : les 10 apps du catalogue ont leur triade COMPLÈTE (+ double triade enhancer/audio_enhancer, + verbes primaires aliasés) ; le **studio** est ✅ ; **model_manager LECTURE ✅ (2026-08-17)** — `list_ai_models` (filtres app/task/modality/downloaded, proposés exclus par défaut) + `get_ai_model` (fiche complète licence/auteur/capacités/empreintes), **transverses** (alignés sur l'ouverture du méta-catalogue à tous les selects via WamaModelHelp ; une future action d'ÉCRITURE serait gardée `model_manager`). Restent à trancher par usage réel : **wama_lab** (cam_analyzer, face_analyzer — 13 tâches Celery sans surface outil), **media_library en écriture** (import ; la lecture existe). ⚠ À VÉRIFIER (constat 17/08) : `/model-manager/api/models/db/` (source de WamaModelHelp) est sous le gating PAR CHEMIN de l'app model_manager (dev-only) — l'aide-modèle est-elle silencieusement INERTE pour un compte non-dev ? (le fetch avale l'échec sans erreur console). NB : la facette `tool_api` du manifeste ne capte que la triade canonique — la double triade enhancer lui est invisible (rattacher à #17) | F6 | couverture *(relevé du 2026-12-26 : la médiathèque a ses outils d'écriture (07/12, `50e288060`) et l'aide-modèle n'est plus gardée par l'app model_manager ; reste le Lab, sans outil de lancement.)* |
 | 17 | **3 facettes dont l'extract ne capte pas (que) du déclaratif** (mesuré 2026-08-11) : `inspector` = booléens de PRÉSENCE (detail/preview_registered) — rien à projeter, le déclaratif réel est la spec Detail d'`apps.py` (même diagnostic que `studio` avant correction) ; `prompts.skills` = NOMS de fichiers `.md` sans contenu ; `tool_api` = présence de la triade + descriptions DÉRIVÉES (les fonctions elles-mêmes = code, tier difficile avec `processing`) | F3/F6 | trous d'extract |
 | 15 | **`system_tools` non déclarés** (chromium, ffmpeg, rsvg…) — le volet **librairies** du manifeste est CLOS (2026-08-03/11 : `requires:{kind:library}` dans l'enveloppe, résolu et bloquant, kind + registre `Library` + `write_back_library` livrés, 1er lien transcriber→faster-whisper) ; ce qui manque encore est la déclaration des **outils système** et leur provisionneur commun (cf. `PROJECT_STATUS` §23.6, qui annonçait ce trou sans qu'il ait été reporté ici) | F4/F5 | manifeste |
 | 20 | ✅ **clos (2026-08-13, le jour de sa découverte)** — Routes par-outil `/api/tools/*` NON gardées par le gating F7 : les **10** vues individuelles de `wama/tool_api.py` (« for manual testing ») appelaient les fonctions d'outil DIRECTEMENT — sans `execute_tool`, donc sans `tool_accessible` — et `app_id_for_path('/api/tools/…')` → None (segment `api`) : le middleware ne les couvrait pas non plus. Seul `@login_required` s'appliquait : tier + rôles contournés — **jumeau exact du trou #7** (même mécanique, autre surface). **Correctif** : les 10 vues passent par un adaptateur unique `_vue_outil` → `execute_tool` (LA porte : gating, sanitisation, coercition, bornes de choix), `forbidden` → 403. Mesuré : user sans rôle → 403 sur anonymizer/status, 200 sur converter (ouvert) et list-files (transverse). *Les dix vues sont RETIRÉES le 2026-12-15 (`REMOVAL_LEDGER R298`) : sans appelant, elles doublaient l'API v1 (`/api/v1/tools/run/`).* | F7 | ✅ |

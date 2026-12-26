@@ -456,6 +456,8 @@ apply_patch(
   (`tests_identifier_language.py:26`) : ne pas la recopier ailleurs. Ils n'exigent **aucun** chantier de
   renommage : ils rendent l'**ajout** impossible. Tenus par
   `wama/common/tests/tests_identifier_language.py`, donc ils tournent dans la suite.
+  ↳ *(relevé du 2026-12-26 : code 2523, classes 135, méthodes 1300 ; les deux derniers ont monté par
+  affûtage de la liste (10/11).)*
 - **Où porter les passes, dans cet ordre** — `--by-root` le dit : la dette de code est
   CONCENTRÉE (141 radicaux, 605 noms distincts ; les 20 premiers radicaux = **56 %**). D'abord
   `cle`→`key` (176), `chemin`→`path` (153), `modele`→`model` (102), `cible`→`target` (88),
@@ -1073,6 +1075,8 @@ manquants » était périmée, les deux existent, vérifié 2026-07-03).**
 > champs ; la spec a gagné quatre formes génériques et les remplace (`INSPECTOR_DETAIL_FIELDS
 > §Le langage de la spec`). Reste l'imager, en adapter code DÉCLARÉ (collection de résultats,
 > schéma par élément).
+> ↳ *(relevé du 2026-12-26 : 115 critères (F5:50, F6:7) ; rapport du 25/12, 1075/1082, restent
+> avatarizer, describer, imager et synthesizer. Nombre vivant : `len(CRITERIA)`.)*
 - ⚠ **Les chiffres d'adoption ne se recopient PAS ici** — la ligne qui vivait à cette place
   (« import dossier récursif non implémenté : `recursive_import` 0/10 ») était FAUSSE au 28/08 :
   le rapport mesuré dit **9/10** (composer non applicable), `url_ingest` **10/10**,
@@ -1249,7 +1253,7 @@ corrigé le 2026-10-31, mesuré : ce champ n'existe que dans le format archivé
 | mochi-1-preview | 22GB | `diffusion/mochi/` |
 | ltx-video-13b-0.9.8-distilled (+ variante fp8) | 14GB (fp8 : 8GB) | `diffusion/ltx/` |
 | cogvideox-5b-i2v | 21GB (somme ; ~11 Go de jeu de travail en déchargement, l.186-189) | `diffusion/cogvideox/` |
-| fastwan-2.2-ti2v-5b | 23GB (somme des composants, déchargement CPU) | `diffusion/FastWan2.2-TI2V-5B-FullAttn-Diffusers/` — T2V seul, DMD 3 pas ; génération GPU pas encore validée |
+| fastwan-2.2-ti2v-5b | 23GB (somme des composants, déchargement CPU) | `diffusion/FastWan2.2-TI2V-5B-FullAttn-Diffusers/` — T2V seul, DMD 3 pas ; génération GPU pas encore validée *(relevé du 2026-12-26 : texte→vidéo ET image→vidéo depuis le 16/09 ; reste une génération validée sur la carte.)* |
 
 ### Supprimés (obsolètes/redondants)
 - OpenJourney v4 (obsolète 2022)

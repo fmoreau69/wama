@@ -8250,7 +8250,10 @@ ce terrain (un document sans source WAMA), ne pas concurrencer ces outils ; Pres
    rétablir = l'historique COMMUN (`contenteditable` + rafales, la règle du Transcriber).
    Briques neuves, universelles : `text_sections`, `html_preview`. Refus 409 sur état périmé et
    verrou doux portés au noyau, donc à TOUTES les surfaces (`WAMA_COLLABORATION §2`).
-   🔚 **Étape 2, décidée le même jour** : générer des paragraphes du fond PAR PROMPT et mettre à
+   🔄 *(relevé du 2026-12-26 : le fond se corrige par prompt, section par section, depuis le 04/12
+   (`eabe76c46`, « Propositions sur un texte ») ; restent la forme par prompt et la consigne de forme
+   sur la page.)* **Étape 2, décidée le même jour** : générer des paragraphes du fond PAR PROMPT et
+   mettre à
    jour la forme PAR PROMPT — chacun un geste qui modifie la donnée, donc un process déclaré
    (`§10.6`), glue par le rôle `codegen`. Restent aussi : la consigne de forme sur la page (elle
    s'édite à la ⚙ et périme déjà `layout`) ; le clic dans l'aperçu → section du fond (impossible
@@ -8586,6 +8589,8 @@ pdfplumber et pdf2image par la route ; (f) pdf_oxide à revoir à sa 1.0, contre
 4. **Génération par section** : un process déclaré qui écrit UNE section par prompt, tiré par le
    sélecteur commun (locaux et distants, curseur rapide/qualité) — l'« étape 2 » du 2026-10-13
    ci-dessus, jamais construite.
+   ↳ *(relevé du 2026-12-26 : modifier une section par prompt existe depuis le 04/12 ; le process qui
+   écrit une section entière reste à construire.)*
 5. **Formats** : sortie PDF par la brique HTML → PDF existante (`html_render` : Chromium, puis
    WeasyPrint en repli — à garder telle quelle ou à inverser, cf. l'avis du concile ci-dessous),
    puis docx / tex / pptx par pandoc (étape 4) ; entrées docx et md.
@@ -8850,6 +8855,8 @@ tâches lisent, et se valide app par app.
 
 ### 23.2ter ⚠ Conflit RÉVÉLÉ par le portage (2026-09-01, à trancher avec Fabien)
 
+*(relevé du 2026-12-26 : tranché le 02/09, voir §23.2quater.)*
+
 La cascade GÉNÉRÉE du dépôt (`_reglages_du_depot`) **stocke** les défauts applicables du
 schéma sur l'élément naissant — c'est ce que Fabien a demandé le 31/08 (« les chips de la
 section RÉGLAGES ne doivent pas être vides »). Or le §23.2bis établit que **stocker un
@@ -8898,6 +8905,8 @@ maison, volet seul) converge sur la brique avec la généralisation des profils 
 ↳ *Relevé du 2026-11-10* : le synthesizer passe par `WamaParams.applyDefaults`.
 
 ### 23.3 Ce qui reste à trancher
+
+*(relevé du 2026-12-26 : soldé, ci-dessous ; reste le modèle de `converter_01`, encore une copie.)*
 
 - ✅ *(relevé du 2026-11-10 : colonnes en place, `wama/converter/models.py:105-122`, jumelle comprise ; enhancer aussi)* **converter** : 17 réglages → colonnes NULLABLES + migration des valeurs de `options`
   (properties `options`/`cross_app_options` reconstruites depuis les colonnes, pour que les
@@ -8986,6 +8995,7 @@ l'enhancer (mêmes gestes). À traiter avec la maquette v4.
 - **Étage 3 (code vraiment nouveau, wama-dev-ai assisté) : EN ATTENTE** — terminer ce qui
   est connu et en place avant de se lancer sur du neuf.
 - Préalable à B1 : l'arbitrage **§23.2ter** (défauts affichés vs stockés).
+  ↳ *(relevé du 2026-12-26 : rendu le 02/09, §23.2quater.)*
 
 ---
 
@@ -9033,7 +9043,7 @@ est l'état NORMAL (voir §24.5-7 : l'entrée au RAG est un geste, pas un balaya
 |---|---|---|---|
 | B1 | ✅ **REFAIT le 2026-09-30** (`parked_off_road`, défaut ON, `features.py:307` ; `166295b1`, 145 → 1 549 garés) — **Le filtre des garés est à REFAIRE** | `§CLÔTURE 09/09` | verdict mesuré : **55 garés reconnus sur 3887 véhicules**, dans une session où la navette est à l'arrêt **77 % du temps**. Le seuil (4 s) est **en dur**, non réglable. Ne PAS le baisser tel quel. ⚠ Le vrai verrou est en AMONT : tant que le placement est à ±20 %, aucun critère d'étalement ne sépare un garé d'un mobile lent |
 | B2 | **`fields_from_params`** — « pièce 3 » | `§CLÔTURE 09/09 ①` | une fonction dont les champs dépendent de ses paramètres ne peut pas les déclarer statiquement. La suite naturelle est une capacité sur `FunctionSpec`, **mais `WAMA_APPRENTISSAGE §9` interdit explicitement d'y toucher**. **Bloque toute fonction statistique** — ⚠ *motif corrigé le 12/09 (`db18c113`) : §9 ne bloque pas ; le vrai palier est `produced_fields` projeté au corpus et lu par le diagnostic de chaînage, à décider avec B3* ⏳ |
-| B3 | diagnostic de chaînage : **refuser** ou **AVERTIR** ? | `§CLÔTURE 09/09 ②` | `diagnostiquer_chainage()` est écrit, testé (7 gardes), rend 0 refus sur le pipeline réel — et **n'est appelé par personne**. Une ligne dans `launch_graph` suffit. La question est de POLITIQUE, pas de code (~52 refus légitimes ailleurs au catalogue) |
+| B3 | diagnostic de chaînage : **refuser** ou **AVERTIR** ? | `§CLÔTURE 09/09 ②` | `diagnostiquer_chainage()` est écrit, testé (7 gardes), rend 0 refus sur le pipeline réel — et **n'est appelé par personne**. Une ligne dans `launch_graph` suffit. La question est de POLITIQUE, pas de code (~52 refus légitimes ailleurs au catalogue) *(relevé du 2026-12-26 : l'outil de l'assistant qui vérifie un pipeline AVERTIT depuis le 01/12 (`8ff315058`) ; reste la décision pour le lancement.)* |
 | B4 | **25 souvenirs `dev-ai` validables, non validés** | `§REPRISE 09→10/09` | *(Fabien : « à moi de voir plus tard » — sorti de la file, gardé ici pour mémoire)* |
 | B5 | ✅ **Rattrapé le 2026-09-12** (`dd88031d`, `.gitignore:162`) — `.gitignore:31 `build/`` avale `three.module.js` | reporté depuis le 07/09 | **un clone frais n'a pas le cœur du 3D**. Trou de VERSIONNEMENT, pas de test |
 | B6 | ✅ fait (`0a2b2fe4` 22/09, `24af7c85` 20/10) — régénérer les **jumelles de bac à sable** | `§REPRISE 06/07-09` | touche leurs tables (migrate zero + recréation) — GO explicite requis |
@@ -9129,6 +9139,8 @@ utilisateurs guident l'API). `run_nightly_tests --list` catalogue **14 familles 
    par 17 scénarios chacune ; l'API n'en expose aucune. 🔴 **EN ATTENTE, cadrage Fabien du
    2026-09-11** : c'est le périmètre `import / connexion / montage` qu'une instance refond
    (domicile par utilisateur, en vue du chiffrement des dossiers). Ne pas l'ouvrir contre elle.
+   ↳ *(relevé du 2026-12-26 : l'assistant dépose une adresse et plusieurs fichiers par les outils de
+   création depuis novembre (`e7096e59f`, `0b625acce`) ; reste l'import d'un dossier entier.)*
 3. ~~**`preview` d'un job en cours**~~ — ✅ **FAIT le 2026-09-11** : `get_item_preview(app, pk,
    side)` avec `input` / `output` / **`during`**. `sides.has_during` dit qu'un job en cours a
    déjà quelque chose à montrer — « où en est mon job » se répond donc avec la sortie PARTIELLE
@@ -9421,6 +9433,8 @@ datés vieillissent bien — mais il n'en fait pas la preuve.
   ↳ *Plus vrai depuis le 2026-10-28* : porte livrée et versionnée (`common/privacy/gate.py`,
   `f8ff1641`), appelée par `llm_utils.py:828` et `claude_code.py:322` ; détail `§16.4bis`
   *(relevé du 2026-10-31)*.
+  ↳ *(relevé du 2026-12-26 : trace du jour ; depuis, B3 a un appelant (01/12), `translate_output` est
+  retiré (23/12), une adresse donnée à un outil de création est téléchargée (16/11, `e7096e59f`).)*
 - **Décidé le jour même, sur ce relevé** (Fabien) : la porte de confidentialité est reportée
   (H2 point 4, vision §12.1) ; l'« indexation automatique » du Describer au RAG est retirée, l'entrée
   au RAG reste un geste (§8b Phase 3). ↳ *Report levé le 2026-10-28 (« un objectif »), porte livrée
@@ -9647,7 +9661,8 @@ aucun débordement horizontal**. Les défauts sont ailleurs :
    vraiment une action (aperçu plein écran — défini DEUX fois, dans `media-preview.css` et
    `filemanager.css`, fusionnés —, actions et import de la médiathèque, pastille de la
    frontière) ; les autres changeaient l'apparence de l'élément survolé lui-même, ou venaient
-   des bibliothèques tierces. ⏳ **Reste** : les boutons-icônes qui ne s'expliquent que par leur
+   des bibliothèques tierces. ✅ *(relevé du 2026-12-26 : fait le 16/10, lignes suivantes.)* **Reste** :
+   les boutons-icônes qui ne s'expliquent que par leur
    infobulle (`title`, invisible au doigt) — à traiter avec les gestes (étape 3).
    ✅ Traité à l'étape 3 (2026-10-16) : l'appui long sur une commande montre son `title`.
 2. ✅ **Les volets et les barres** — **LIVRÉE le 2026-10-12** (le repli manuel par la
@@ -9721,7 +9736,8 @@ aucun débordement horizontal**. Les défauts sont ailleurs :
    pour un appui long et perdait son clic. Un faux rouge de l'instrument aussi, élucidé par trace :
    une borne lâchée EN MOUVEMENT lance une inertie, et le navigateur prend le toucher suivant
    pour l'arrêter, sans clic — le scénario immobilise le doigt avant de le lever, 4/4.
-   ⏳ **Reste** : la sélection MULTIPLE de la file au doigt (aujourd'hui Ctrl/Maj ; au doigt on
+   ✅ *(relevé du 2026-12-26 : livrée, lignes suivantes ; reste l'essai sur une vraie tablette.)*
+   **Reste** : la sélection MULTIPLE de la file au doigt (aujourd'hui Ctrl/Maj ; au doigt on
    porte une card — les actions de groupe de l'inspecteur restent atteignables par le clavier) ;
    un essai sur une vraie tablette (ci-dessous).
    ✅ *Sélection multiple au doigt : soldée le jour même* par la CASE de sélection des cards
@@ -10703,6 +10719,8 @@ sens. Ce qui change d'une famille à l'autre, c'est **d'où la provenance NAÎT*
        `common/memory/` — soldé le 02/12, ci-dessous) ; l'assistant n'a pas d'outil pour demander un accès ou une promotion,
        ni pour y répondre (seul `answer_offer`, `tool_api.py:4984`) ; aucun geste ne trace le
        passage d'une app du bac à sable en app réelle.
+       ↳ *(relevé du 2026-12-26 : il les a (`tool_api.request_app_access`, `request_role`,
+       `request_promotion`, `decide_pending`).)*
      - **Soldé sans décision** (`356b526c8`) : la description du registre `memories` disait
        « tout pour un administrateur », périmée depuis la décision du 2026-12-01
        (`store.py:765-768`). Puis les GROUPES de ports (`travail` / `prompt` / `reference`), écrits
@@ -10777,6 +10795,7 @@ sens. Ce qui change d'une famille à l'autre, c'est **d'où la provenance NAÎT*
        la page de chaque registre (décision de Fabien du 2026-11-07, `WAMA_VOLETS §2`) ; sans son
        paramètre `kind` elle liste toutes les familles, backends compris. **Décision de Fabien
        attendue.**
+       ↳ *(relevé du 2026-12-26 : rendue le 02/12, juste dessous.)*
      - ✅ **Décidé par Fabien le 2026-12-02 (« Ok pour 1 : registre déclaratif », « Pour 2, ok
        aussi ») et livré le jour même** : la brique est un REGISTRE déclaratif, sans table —
        `wama/common/supervision.py` (`PendingKind` : comment LIRE ce qui attend, à quelle VITESSE
@@ -10804,6 +10823,9 @@ sens. Ce qui change d'une famille à l'autre, c'est **d'où la provenance NAÎT*
        désigne par nature + identifiant du domaine) ; chaque affichage relit chaque magasin, dont
        le plan de chaque manifeste ; les sorties de rôle restent des fichiers, sans « qui, quand »
        uniforme (D2 n'est donc PAS soldé : l'état « appliquée » reste écrit trois fois).
+       ↳ *(relevé du 2026-12-26 : plus vrai, la glu s'applique depuis le 03/12 (`e110aefe8`) et la tâche
+       de développement depuis le 25/12 (`5859882e6`), d'un bouton, après inspection ; le commit reste
+       humain.)*
      - ⏳ **Restent** : (a) ~~trois voies hors du registre~~ → ✅ soldé le 2026-12-04 (plus
        bas) ; (b) la cloche ne porte toujours pas Valider/Refuser pour un
        manifeste ou un backend (D1, sous-décisions 1a à 1d) ; (c) les outils propres à un domaine
@@ -10899,6 +10921,9 @@ proprement et en profondeur. »*
      portée : à décider) ; un élément PRIVÉ non partagé ne devient JAMAIS système — la promotion
      se PROPOSE, avec vérification et révision, comme toute promotion (`access_requests.
      request_promotion`) ; les fichiers : à la médiathèque ou supprimés (à rediscuter) ;
+     ↳ *(relevé du 2026-12-26 : tranché le 23/12 et livré pour la suppression d'un élément
+     (`161cfb02e`), le niveau, puis les collaborateurs, puis les lecteurs, les administrateurs en
+     dernier ; reste à le brancher sur la suppression d'un COMPTE.)*
   2. les **liens orphelins** des autres familles, sur le modèle de `media_integrity` ;
   3. les **gardes** : ce que la surveillance relève se montre à la supervision, jamais appliqué
      sans décision.
@@ -10919,6 +10944,10 @@ proprement et en profondeur. »*
 > (battement, « Programmer… », campagnes nocturnes et du week-end), borné par la charge. Inventaire,
 > cible et questions : `WAMA_QUALITE §10`. **Le tirage ne change pas tant que la mesure n'est pas
 > éprouvée** : les points 3 et 4 de 30.1 attendent. Rien d'implémenté.
+> ↳ *(relevé du 2026-12-26 : plus vrai, les points 1 et 2 sont livrés, les points 3 et 4 construits pour
+> l'essentiel les 19 et 20/12 (`WAMA_QUALITE §10.13`).)*
+> ↳ *(relevé du 2026-12-26 : « rien d'implémenté » date du jour de l'avis ; l'état est celui des points
+> 1 à 4 du 30.1.)*
 
 **30.1 Trous de sélection et de notation (Q10)** — 🔄 avis et décisions de Fabien le 2026-11-12,
 avis du concile (« correcte avec corrections ») lu dans `WAMA_QUALITE §0` :
@@ -10934,10 +10963,15 @@ avis du concile (« correcte avec corrections ») lu dans `WAMA_QUALITE §0` :
    pertinentes dans les descriptions des modèles, CALCULÉES à l'affichage dans l'aide
    commune `WamaModelHelp` (court sous le sélecteur, long en ⓘ — §5b « Descriptions à deux
    tiers »), jamais recopiées dans `description` / `description_short` ;
-3. ⏳ une échelle de qualité PRINCIPALE déclarée par tâche, les autres (N, pas deux) par
+3. 🔄 *(relevé du 2026-12-26 : construite le 20/12 (`1a46012ec`, `measures.PRINCIPAL_METRICS`), déclarée
+   pour la transcription et la diarisation ; restent les autres tâches.)* une échelle de qualité
+   PRINCIPALE déclarée par tâche, les autres (N, pas deux) par
    dominance — un seuil déclaré seulement s'il se justifie (tranché par Fabien le 2026-11-12 ;
    1ᵉʳ cas : effets sonores du Composer, CLAP puis FAD) ;
-4. ⏳ la mesure d'entrée d'un modèle neuf = `WAMA_QUALITE §9` P4 précisé (cases PÉRIMÉES,
+4. 🔄 *(relevé du 2026-12-26 : depuis le 19/12 (`6ba059de8`) un modèle installé entre aussitôt dans les
+   lots et les bancs déjà mesurés de sa tâche, les bancs lourds attendent la nuit ; restent les cases
+   périmées et la priorité aux modèles « indéterminés ».)* la mesure d'entrée d'un modèle neuf =
+   `WAMA_QUALITE §9` P4 précisé (cases PÉRIMÉES,
    nocturne), à lever de la décision du 28/09 ; priorité aux modèles « indéterminés », mesure en
    priorité GPU la plus basse dans un créneau déclaré ; corpus admis sous conditions (déclaré,
    catégorie, source de vérité, confronté à l'humain, date de revalidation) ; toute note interne
@@ -11070,7 +11104,9 @@ Les questions posées, telles quelles :
   (`WAMA_APP_PROCESSES` vide), le rendu par GROUPES de `WamaParams.render` range un réglage
   `advanced` qui a un `group` dans son groupe, à plat — seul l'avancé SANS groupe forme l'accordéon
   (branche `groups` du rendu) ; avec des étapes, il va dans l'« Avancé » de son étape.
-  ⏳ *Revérification du 2026-11-26 — le générateur ne suit pas encore :* côté SERVEUR, la
+  🔄 *(relevé du 2026-12-26 : registre commun livré (`effect_sources.py`) ; restent propres au converter
+  `_apply_quality_gesture`, `_quality_spread` et `_derive_media_type`.)* *Revérification du 2026-11-26 —
+  le générateur ne suit pas encore :* côté SERVEUR, la
   déclinaison du curseur est du code du converter (`converter/views.py` : `apply_birth_settings`,
   `_remembered_drop`, `_apply_quality_gesture`, la vue `api_presets` ; `converter/tasks.py` :
   `_derive_media_type`). Régénérée, la jumelle recevrait la déclaration (`effect_source`, par son
@@ -11098,7 +11134,8 @@ Les questions posées, telles quelles :
   Elle s'appelle `encoding_quality` ; garde `test_every_source_named_by_a_schema_is_registered`
   (toute source qu'un schéma nomme, jumelles comprises, est inscrite et n'est pas un nom d'app ;
   contre-épreuve rouge). La route a son outil d'assistant, `get_slider_effect`. Jumelles :
-  `enhancer_01` (vues) et `imager_01` (schéma) régénérées ; ⏳ `converter_01` et `transcriber_01`
+  `enhancer_01` (vues) et `imager_01` (schéma) régénérées ; ✅ *(relevé du 2026-12-26 : recréées le
+  28/11, plus bas.)* `converter_01` et `transcriber_01`
   ne se remettent à jour qu'en les RECRÉANT (`app_sandbox remove` + `create` + substitutions) — le
   modèle généré du converter perd `cross_app_options` que sa glu lit, les vues générées du
   transcriber n'ont pas deux fonctions que sa glu importe, et leurs copies datent du 06/11
@@ -11122,7 +11159,8 @@ Les questions posées, telles quelles :
   (`empty_is_value` — `anonymizer_01` à `make_batch_views` ; `enhancer_01` et `reader_01` à
   `make_batch_views` et `new_element_settings`), et celui de `composer_01` passe
   `item_empty_is_value`. Y revenir laisserait la jumelle en erreur d'import — elle seule, ses
-  adresses s'incluant sous garde (`common/sandbox.py:413-423`). ⏳ Deux sorties, à décider par
+  adresses s'incluant sous garde (`common/sandbox.py:413-423`). ✅ *(relevé du 2026-12-26 : les deux
+  sorties faites le 29/11, plus bas.)* Deux sorties, à décider par
   Fabien : recréer ces quatre jumelles (témoins frais), ou qu'un échec rende le fichier
   d'AVANT la substitution. D'ici là `item_empty_is_value` reste accepté sans être lu
   (`item_views.make_item_views`) : la fin de R248 est suspendue à ce point.
@@ -11132,7 +11170,8 @@ Les questions posées, telles quelles :
   enregistrée. Mesuré après la recréation de `converter_01` : ses trois tables d'avant (44
   colonnes, `channels` en 4 caractères) y restaient, et TOUTE suite échouait au montage
   (`relation "converter_01_conversionbatch" already exists`), pour toutes les sessions. Réparé
-  sur la seule base de test (`migrate converter_01 0001 --fake` puis `zero`). ⏳ Le retrait
+  sur la seule base de test (`migrate converter_01 0001 --fake` puis `zero`). ✅ *(relevé du 2026-12-26 :
+  fait le 29/11 (`38af236ec`).)* Le retrait
   devrait VÉRIFIER qu'il ne reste aucune table `<label>_%` dans la base de test.
   ✅ *2026-11-29 (accord de Fabien : « recréer les quatre autres jumelles ») :* `anonymizer_01`,
   `enhancer_01`, `reader_01` et `composer_01` sont RECRÉÉES, témoins frais. Mesuré avant le
@@ -11231,7 +11270,8 @@ formats et qualités.
   FAMILLE d'une card (option B du concile du 19/11, décidée par Fabien) — une source seule reste
   une card seule, ses cards dérivées vivent dans un lot à elles rangé SOUS elle, nommées par ce
   qu'elles en sont ; la relation n'a pas de profondeur (film, séquences, plans). Dossiers dans les
-  files : rejetés. ⏳ Rendre le lot dérivé sous une source qui est la fille d'un vrai lot ; les
+  files : rejetés. ✅ *(relevé du 2026-12-26 : livré le 24/11 à toute profondeur (`b54c469de`).)* Rendre
+  le lot dérivé sous une source qui est la fille d'un vrai lot ; les
   familles d'avant passent par `manage.py split_family_lots --apply`.
 - **32.7 Prompteur intelligent** ⏳ → vision §6.6 : une app dédiée dont le texte ou la partition défile en
   suivant le média, ou l'UTILISATEUR (les notes qu'il joue, sa parole et ses lèvres), la vitesse restant
@@ -11272,6 +11312,7 @@ formats et qualités.
 > cette section ne les citait pas) :
 > - l'intention vit dans la vision : « ⏳ une source SAVANTE parmi les outils » de l'assistant et de
 >   ses sous-agents (`WAMA_VISION_COMPLET` Partie 5, « Plusieurs agents pour une demande ») ;
+> ↳ *(relevé du 2026-12-26 : la vision la dit en partie faite depuis le 01/12 (`search_publications`).)*
 > - `WAMA_HARNESS §7.4` : un sous-agent n'a aujourd'hui aucune source savante, et « l'outil de
 >   lecture d'une source savante s'y rattachera, pas à côté » ; le même jour que cette section, un
 >   agent **bibliographe** est entré au concile (`c343c4274`, rôle `bibliography`) : il n'a que le
@@ -11666,7 +11707,9 @@ pas par elle qu'on les reprendra.
    particulier (une card dont le pipeline n'est fait que d'effets). Et un réglage d'effet doit pouvoir varier dans le
    temps (images clés). Proposition : `ROUTE` §10.7.15. ✅ 2026-12-06 : la marche 1 des images clés — la donnée, la
    valeur à l'instant t (huit formes de passage, Python et navigateur), les deux déclarations, l'intensité du flou de
-   l'Anonymizer pour premier lecteur, la route et les outils de l'assistant (`ROUTE` §10.7.15 ①) ; ⏳ l'écran.
+   l'Anonymizer pour premier lecteur, la route et les outils de l'assistant (`ROUTE` §10.7.15 ①) ; ✅
+   *(relevé du 2026-12-26 : l'écran est livré le 06/12 (`5e9c1a9bc`), dans l'aperçu et sur la page
+   d'édition ; la card d'effet reste à trancher.)* l'écran.
 3. Les librairies d'effets et l'hôte VST : aucun choix fait. Le rôle `scout` cherche, la route installe, licence
    vérifiée d'abord.
 4. Qui peut ajouter un plugin : c'est du code étranger exécuté par le serveur (isolement, droit, taille).

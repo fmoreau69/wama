@@ -727,7 +727,9 @@ model_manager, studio) ; les 2 échecs étaient deux VRAIS défauts d'app, tous 
 > D'où `direct_fk=True` : la forme est **déclarée**, pas devinée, et elle en tire ses deux
 > conséquences (hors registre de liaison, `post_delete` seul — un élément est ré-enregistré à chaque
 > tick de progression, or seule une suppression peut vider un lot).
-> ⏳ **Reste dû** : le manifeste ne sait pas encore déclarer la forme directe, donc une app générée
+> ✅ *(relevé du 2026-12-26 : le générateur écrit la forme directe (`apps_gen.py`, `direct_fk=True`,
+> garde `tests_codegen_lot`).)* **Reste dû** : le manifeste ne sait pas encore déclarer la forme
+> directe, donc une app générée
 > sur ce patron ne rebranchera pas l'invariant toute seule — le trou de `converter_01` est comblé
 > pour l'app existante, pas pour la prochaine.
 
@@ -1983,7 +1985,8 @@ volet offrent les mêmes réglages, lus du schéma. Il a mesuré **9 écarts** d
 (avatarizer ×5, composer `prompt`, enhancer audio `output_format`/`output_quality`, reader
 `quality_intent` au volet seul) : listés, non tranchés, la liste ne peut que BAISSER.
 
-**⏳ Les contrats à généraliser, dans l'ordre** (chacun remplace des tests d'app) :
+**✅ *(relevé du 2026-12-26 : les cinq contrats sont posés le 26/09 (§8.1) ; ne restent que ses « Restes
+».)* Les contrats à généraliser, dans l'ordre** (chacun remplace des tests d'app) :
 1. **Route de réglages d'un élément** (`update_settings`) : FormData ET JSON écrivent les champs
    du schéma, vide = effacé/auto, hors choix = ignoré — aujourd'hui dans reader, enhancer,
    transcriber, converter ; `ItemEditRouteConventionTest` ne vérifie que le nom et le chemin.
@@ -2146,7 +2149,8 @@ dans WAMA : deux `btn-outline-secondary` d'Apps (3,6:1) et un `btn-outline-prima
 boutons « outline » sur fond sombre (décision de charte) ; l'heure d'un événement du calendrier,
 blanc sur la couleur de l'événement (`#bf70e1`, 3,2:1), couleur portée par la DONNÉE.
 
-⏳ **Quand WAMA aura plusieurs THÈMES** (sombre / clair / UGE… — intention `ROADMAP` « Voies
+✅ *(relevé du 2026-12-26 : WAMA a sept thèmes et le contrôle les couvre depuis le 18/10 (étape 4, plus
+bas).)* **Quand WAMA aura plusieurs THÈMES** (sombre / clair / UGE… — intention `ROADMAP` « Voies
 alignées » : `data-bs-theme` de Bootstrap 5.3 + tokens CSS dans `common/`, `CARD_DESIGN §9.3`) :
 - la moitié **navigateur** vaut pour tout thème par construction — axe mesure les couleurs RENDUES,
   d'où qu'elles viennent — mais elle ne mesure que le thème que la page affiche : le scénario devra
@@ -2166,7 +2170,8 @@ tokens ; ce scénario en sera le filet, thème par thème.
 ✅ **Le même jour, le chantier est OUVERT (`ROADMAP §28`) et la moitié navigateur est prête** :
 `check_contrast` joue chaque thème de `common/themes.py` (`THEMES`), posé par les deux attributs
 de `<html>` que `base.html` pose (`_APPLY_THEME`) — avec un seul thème déclaré, le scénario mesure
-ce qui est servi. ⏳ La moitié code reste propre au sombre : sa forme symétrique viendra avec le
+ce qui est servi. ✅ *(relevé du 2026-12-26 : forme symétrique gardée depuis le 18/10.)* La moitié code
+reste propre au sombre : sa forme symétrique viendra avec le
 second thème, qui la rendra mesurable.
 ✅ **Étape 2 (même jour) : le sombre repose sur le mode NATIF de Bootstrap** (`ROADMAP §28`). La
 bascule a été mesurée AVANT, sur les états que les pages cachent (menus ouverts, chaque modale) —

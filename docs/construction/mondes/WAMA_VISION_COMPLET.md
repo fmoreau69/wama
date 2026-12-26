@@ -562,11 +562,17 @@ Réf. : `WAMA_LLM.md` (document de référence de toute la couche LLM).
 
 ## 5.3 Traduction linguistique entrée/sortie ✅ (entrée) ⏳ (sortie, i18n)
 
+*(relevé du 2026-12-26 : la sortie est EN PARTIE faite, un process commun « Traduction » depuis le
+21/12, le Describer d'abord ; l'i18n de l'interface reste à faire.)*
+
 La traduction décorrèle la langue de l'utilisateur, celle des données et celle du modèle. En
 **entrée** : identification de la langue, estimation de la capacité du modèle cible, pivot
 anglais si nécessaire — livré, transparent (🌐 en console). En **sortie** : la brique existe mais
 n'est pas câblée au dernier relevé ; l'i18n statique de l'interface reste à faire. Règle : on
 câble la **langue**, jamais la **traduction** en dur.
+↳ *(relevé du 2026-12-26 : l'ancienne brique jamais appelée (`translate_output`) est retirée le 23/12
+(`92f0c9d17`) ; la sortie se traduit par le process commun ; restent les autres apps qui rendent un
+texte, et l'i18n.)*
 
 ## 5.4 Traduction consciente de la structure documentaire ⏳→🔄 `[INGÉNIERIE]`
 
@@ -651,7 +657,8 @@ du compte : la boucle de l'assistant pour les uns, le serveur MCP de WAMA pour l
 Code, qui tourne sa propre boucle. Ce que le profil autorise en matière d'exposition des données
 (« 100 % local », jusqu'au souverain, jusqu'au commercial) est jugé AVANT que le moindre outil
 soit offert. Qu'un modèle sache vraiment appeler un outil se MESURE avant de le déclarer
-(`llm_gateway_check --tools`) ⏳ — ILaaS, le principal cloud souverain, à mesurer sur ses six
+(`llm_gateway_check --tools`) ✅ *(relevé du 2026-12-26 : mesuré le 26/10 ; reste
+`mistral-medium-latest`.)* — ILaaS, le principal cloud souverain, à mesurer sur ses six
 modèles à la sortie de sa maintenance.
 ✅ *Relevé du 2026-11-10* : ILaaS mesuré le 2026-10-26 à sa sortie de maintenance, cinq modèles sur six déclarés `native_tools` (`2c1fcacdb`) ; ⏳ `mistral-medium-latest` à rejouer (saturé).
 
@@ -667,7 +674,8 @@ lieu de 11,1 s pour trois appels). ✅ le council, comme une COMPOSITION et non 
 agents spécialisés déclarés en rôles (contradicteur, méthodologie…), de un à cinq sur la même
 question, conclus par un vote, par un décideur, ou par une relecture croisée où chacun classe les
 avis anonymes des autres avant le décideur (le « LLM Council » de Karpathy) ; l'arbitre se choisit,
-Claude par l'abonnement compris, qui juge alors sans aucun outil. ⏳ une source SAVANTE parmi
+Claude par l'abonnement compris, qui juge alors sans aucun outil. 🔄 *(relevé du 2026-12-26 : depuis le
+01/12, `search_publications` (lignes suivantes).)* une source SAVANTE parmi
 les outils — aujourd'hui seuls le web et les documents de WAMA (bibliographie en pipeline :
 `ROADMAP §21.5`). 🔄 *2026-12-01* : la source savante existe — OpenAlex, Crossref, HAL et arXiv
 interrogés ensemble par l'outil `search_publications`, que l'agent bibliographe du concile reçoit
@@ -737,9 +745,14 @@ batch orchestré) et par un cas d'usage laboratoire nommé — voir non-objectif
 > choisis, la zone temporelle sous l'aperçu de chaque card, les gestes d'une card (masquer,
 > scinder, fusionner, nommer, défaire) rangés dans son emploi du fichier et posés À L'ÉCRAN, et
 > la COUPE qu'ils font : sautée par l'aperçu, reçue par le traitement qui le déclare (la
-> conversion du Converter, la première) ; ⏳ la coupe reçue par les autres traitements (ceux dont
+> conversion du Converter, la première) ; ✅ *(relevé du 2026-12-26 : reçue par l'Anonymizer, l'Enhancer,
+> le Transcriber, le Describer et l'Avatarizer le 01/12 (`ce603c79d`, `ca0b96e69`), par le Composer le
+> 21/12 (`1aa207410`) ; reste la préparation du Transcriber.)* la coupe reçue par les autres traitements
+> (ceux dont
 > le résultat se date sur la source recevront les plages gardées), retailler / réordonner /
 > extraire à l'écran, le film en séquences et plans, le Segmenter universel.
+> ↳ *(relevé du 2026-12-26 : extraire (10/12, `316ffa53f`) et réordonner (14/12, `02e87df5e`) sont
+> livrés ; restent le film en séquences et plans et le Segmenter universel.)*
 
 ## 6.4 Pédagogie, enseignement et entraînement ⏳ — volet ouvert le 2026-11-19 `[INGÉNIERIE]`
 
@@ -1095,6 +1108,12 @@ l'étendue de la population mesurée sur la même échelle), dit sur quelle éch
 qu'il n'a pas pu comparer, et en cas de doute garde le modèle mesuré ; le trou de notation devient
 un état daté, comblé dans l'ordre où une mesure changerait une décision. Avis du concile de WAMA :
 « correct avec corrections », lu dans `WAMA_QUALITE §0`. Rien d'implémenté.
+↳ *(relevé du 2026-12-26 : plus vrai, le tirage borne ce qu'il ignore et dit son échelle depuis le
+12/11, l'échelle principale par tâche date du 20/12 (`1a46012ec`) et la mesure d'un modèle installé du
+19/12 ; reste la publication des évaluations.)*
+↳ *(relevé du 2026-12-26 : depuis le 19/12 (`538efe98b`) un modèle neuf passe les ensembles déjà mesurés
+de sa tâche et un modèle dominé est proposé au retrait ; restent un jeu de test pour CHAQUE capacité et
+le delta exigé par la veille.)*
 
 ## 10.4 Publier ce que WAMA apprend ⏳ `[INGÉNIERIE]` — visé, après la notation
 
