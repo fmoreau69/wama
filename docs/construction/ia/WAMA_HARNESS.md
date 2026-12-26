@@ -1505,7 +1505,9 @@ aucune migration, aucun changement de contrat de surface.
 >   fichier Python LIBRE — tout code chargé par WAMA s'exécute avec ses droits, et un détour écrit pour ne
 >   nommer aucune garde n'est vu que par l'administrateur qui lit le diff (rien n'est commité). Elle attrape
 >   l'affaiblissement par MÉGARDE ; faire relire par Claude TOUTE proposition de code exécutable est
->   l'autre lecture — **décision de Fabien attendue**.
+>   l'autre lecture — **décision de Fabien attendue**. → *Tranchée le 2026-12-26 : aucune relecture
+>   systématique, Claude relit à la demande ; `--plan` et la relecture automatique sont retirés
+>   (« PALIER 1 » ci-dessous, `46b57206c`).*
 > - **Ce qui fabrique le verdict n'était pas relu** : `claude_code.py` entre au relu, avec
 >   `program_scripts/**` (exécuté dans Blender comme lecture, sans accord — `c2b99da05`), la confidentialité,
 >   l'accès (`middleware`, `api_keys`, `tool_declarations`), les secrets (`.gitleaks.toml`,
@@ -1556,7 +1558,7 @@ aucune migration, aucun changement de contrat de surface.
 > `task` n'écrit ni `manifests/` ni `wama/common/backends/`), et le débogage de WAMA par WAMA est un
 > correctif comme un autre.
 >
-> 🔄 **PALIER 1 — écrit le 2026-12-26 (non commité à l'écriture de ce bloc)** :
+> 🔄 **PALIER 1 — écrit le 2026-12-26 (`46b57206c`)** :
 > - **Une ZONE par fichier** (`dev_write_rules.rule_for`) — *généré* (migrations, `staticfiles/`, sorties des
 >   rôles, venvs, `media/`, poids, `wama/sandbox_apps.json`) refusé ; *route* (`ROUTE` : `manifests/**`,
 >   `wama/common/backends/**`) refusé, le refus NOMME le rôle qui l'écrit ; *profond* (`DEEP`, l'ancienne
