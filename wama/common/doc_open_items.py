@@ -22,11 +22,14 @@ from __future__ import annotations
 
 import math
 import re
+import subprocess
 from collections import Counter
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Dict, Iterable, List, Tuple
 
 from .doc_sections import code_fence
+from .docs_catalog import checked_paths, journal_paths
 from .utils.text_fold import fold
 
 #: Ce qui laisse une ligne OUVERTE. ⚠ Large exprès : une décision rendue ailleurs se cache aussi
@@ -130,3 +133,40 @@ class Ranking:
                   for vector, item in zip(self._vectors, self.items) if item.opening not in own]
         scored = [pair for pair in scored if pair[0] > 0]
         return sorted(scored, key=lambda pair: (-pair[0], pair[1].doc, pair[1].line))[:limit]
+
+
+def open_ranking(base: Path) -> Ranking:
+    """Le classement sur toute la doc de construction. Les journaux n'y sont pas : leurs blocs datés ne
+    se réécrivent pas."""
+    journals, items = journal_paths(), []
+    for name in checked_paths():
+        doc = base / name
+        if name not in journals and doc.is_file():
+            items += open_items(name, doc.read_text(encoding='utf-8', errors='replace'))
+    return Ranking(items)
+
+
+def _git(base: Path, *args) -> str:
+    done = subprocess.run(['git', *args], cwd=str(base), capture_output=True)
+    if done.returncode:
+        raise ValueError("ni un commit, ni une plage, ni un fichier — "
+                         + done.stderr.decode('utf-8', 'replace').strip()[:200])
+    return done.stdout.decode('utf-8', 'replace')
+
+
+def deliverables(base: Path, designated: str) -> List[Tuple[str, str, Iterable[str]]]:
+    """(nom, texte, lignes de doc qu'il a écrites) de chaque livrable : un message pas encore commité
+    (un fichier), un commit, une plage. `ValueError` si ce n'est rien de tout cela."""
+    message = Path(designated) if Path(designated).is_absolute() else base / designated
+    if designated and message.is_file():
+        return [(message.name, message.read_text(encoding='utf-8', errors='replace'), ())]
+    if not designated or designated.startswith('-'):
+        raise ValueError(f"« {designated} » n'est ni un commit ni un fichier")
+    one, found = [] if '..' in designated else ['-1'], []
+    for commit in _git(base, 'log', *one, '--format=%h %s%n%b%x00', designated, '--').split('\0'):
+        if commit.strip():
+            sha, text = commit.strip().split(' ', 1)
+            diff = _git(base, 'show', '--format=', '-U0', sha, '--', '*.md')
+            found.append((commit.strip().splitlines()[0], text,
+                          {line[1:].strip() for line in diff.splitlines() if line[:1] == '+'}))
+    return found

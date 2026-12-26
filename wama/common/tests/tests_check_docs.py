@@ -371,9 +371,9 @@ class ClosesTests(SimpleTestCase):
         (Path(tmp.name) / 'JOURNAL.md').write_text("⏳ plan d'exécution du lot\n", encoding='utf-8')
         (Path(tmp.name) / 'message.txt').write_text(
             "feat(lots) : le plan d'exécution d'un lot, calculé ; la mosaïque attend\n", encoding='utf-8')
-        out, where = StringIO(), 'wama.common.management.commands.check_docs.'
-        with override_settings(BASE_DIR=tmp.name), patch(where + 'JOURNAUX', {'JOURNAL.md'}), \
-                patch(where + 'DOCS', ['LOTS.md', 'JOURNAL.md']):
+        out, where = StringIO(), 'wama.common.doc_open_items.'
+        with override_settings(BASE_DIR=tmp.name), patch(where + 'journal_paths', return_value={'JOURNAL.md'}), \
+                patch(where + 'checked_paths', return_value=['LOTS.md', 'JOURNAL.md']):
             call_command('check_docs', closes=[designated], stdout=out, **kw)
         return out.getvalue()
 
@@ -423,7 +423,7 @@ class ClosesTests(SimpleTestCase):
         import subprocess
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        doc, where = Path(tmp.name) / 'LOTS.md', 'wama.common.management.commands.check_docs.'
+        doc, where = Path(tmp.name) / 'LOTS.md', 'wama.common.doc_open_items.'
 
         def git(*args):
             subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false',
@@ -431,8 +431,8 @@ class ClosesTests(SimpleTestCase):
 
         def closes(*designated):
             out = StringIO()
-            with override_settings(BASE_DIR=tmp.name), patch(where + 'JOURNAUX', set()), \
-                    patch(where + 'DOCS', ['LOTS.md']):
+            with override_settings(BASE_DIR=tmp.name), patch(where + 'journal_paths', return_value=set()), \
+                    patch(where + 'checked_paths', return_value=['LOTS.md']):
                 call_command('check_docs', closes=list(designated), stdout=out)
             return out.getvalue()
 
@@ -448,3 +448,76 @@ class ClosesTests(SimpleTestCase):
                 self.assertNotIn('son reste', closes(designated))
         self.assertEqual(closes('HEAD', 'HEAD~1').count('exécution d\'un lot, calculé'), 1)
         self.assertIn('Aucun commit', closes('HEAD..HEAD'))
+
+
+class ReminderHookTests(SimpleTestCase):
+    """The reminder printed after a commit (`scripts/git-hooks/reference-transaction`, decided by Fabien
+    on 2026-12-26): shown for every way a commit is made in this repository, never blocking."""
+
+    def setUp(self):
+        import os
+        import shutil
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        # The parent's GIT_* would point these commands at the SHARED repository (lived 2026-11-08).
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+        self.git('init', '-q')
+        source = Path(__file__).resolve().parents[3] / 'scripts' / 'git-hooks' / 'reference-transaction'
+        hook = self.root / '.git' / 'hooks' / source.name
+        hook.parent.mkdir(exist_ok=True)
+        shutil.copyfile(source, hook)
+        hook.chmod(0o755)
+        self.script("import sys; print('REMINDER', sys.argv[1])")
+        self.commit('one')
+
+    def script(self, body):
+        (self.root / 'scripts').mkdir(exist_ok=True)
+        (self.root / 'scripts' / 'closes_reminder.py').write_text(body, encoding='utf-8')
+
+    def git(self, *args, **env):
+        import subprocess
+        done = subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false',
+                               '-c', 'core.hooksPath=.git/hooks', *args], cwd=self.root, check=True,
+                              capture_output=True, env={**self.env, **env})
+        self.said = done.stderr.decode('utf-8', 'replace').count('REMINDER')
+        return done.stdout.decode().strip()
+
+    def commit(self, name, **env):
+        (self.root / name).write_text(name, encoding='utf-8')
+        self.git('add', name)
+        self.git('commit', '-qm', name, **env)
+
+    def test_an_ordinary_commit_and_one_made_through_a_private_index_are_both_followed(self):
+        self.commit('two')
+        self.assertEqual(1, self.said)
+        base = self.git('rev-parse', 'HEAD')
+        new = self.git('commit-tree', 'HEAD^{tree}', '-p', base, '-m', 'three')
+        self.git('update-ref', self.git('symbolic-ref', 'HEAD'), new, base)
+        self.assertEqual(1, self.said)
+
+    def test_a_branch_that_does_not_simply_move_forward_says_nothing(self):
+        self.commit('two')
+        for args in (('reset', '-q', '--soft', 'HEAD~1'), ('branch', 'other'), ('tag', 'v1'),
+                     ('commit', '--amend', '-qm', 'reworded')):
+            with self.subTest(args=args):
+                self.git(*args)
+                self.assertEqual(0, self.said)
+        self.commit('three', WAMA_NO_DOC_REMINDER='1')
+        self.assertEqual(0, self.said)
+
+    def test_a_reminder_that_fails_does_not_fail_the_commit(self):
+        self.script("raise SystemExit(3)")
+        self.commit('two')                                  # `check=True` : a refused commit would raise
+        self.assertEqual('two', self.git('log', '-1', '--format=%s'))
+
+    def test_the_script_reads_the_real_documentation_without_django(self):
+        import subprocess
+        import sys
+        script = Path(__file__).resolve().parents[3] / 'scripts' / 'closes_reminder.py'
+        done = subprocess.run([sys.executable, '-c', (
+            "import runpy, sys; sys.argv = ['x', 'HEAD']; runpy.run_path(%r, run_name='__main__'); "
+            "assert 'django' not in sys.modules and 'celery' not in sys.modules" % str(script))],
+            capture_output=True, env=self.env, cwd=script.parent.parent)
+        self.assertEqual(0, done.returncode, done.stderr.decode('utf-8', 'replace')[-600:])
+        self.assertIn('.md:', done.stdout.decode('utf-8'))

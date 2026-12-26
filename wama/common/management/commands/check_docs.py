@@ -268,49 +268,20 @@ class Command(BaseCommand):
         else:
             w(s("\nTout `.md` du dépôt est déclaré au catalogue."))
 
-    def _git(self, base, *args):
-        import subprocess
-
-        done = subprocess.run(['git', *args], cwd=str(base), capture_output=True)
-        if done.returncode:
-            raise CommandError("--closes : ni un commit, ni une plage, ni un fichier — "
-                               + done.stderr.decode('utf-8', 'replace').strip()[:200])
-        return done.stdout.decode('utf-8', 'replace')
-
-    def _deliverables(self, base, designated):
-        """(nom, texte, lignes de doc qu'il a écrites) de chaque livrable : un message pas encore
-        commité, un commit, une plage."""
-        f = Path(designated) if Path(designated).is_absolute() else base / designated
-        if designated and f.is_file():
-            return [(f.name, f.read_text(encoding='utf-8', errors='replace'), ())]
-        if not designated or designated.startswith('-'):
-            raise CommandError(f"--closes : « {designated} » n'est ni un commit ni un fichier")
-        one = [] if '..' in designated else ['-1']
-        found = []
-        for message in self._git(base, 'log', *one, '--format=%h %s%n%b%x00', designated, '--').split('\0'):
-            if message.strip():
-                sha, text = message.strip().split(' ', 1)
-                diff = self._git(base, 'show', '--format=', '-U0', sha, '--', '*.md')
-                found.append((message.strip().splitlines()[0], text,
-                              {line[1:].strip() for line in diff.splitlines() if line[:1] == '+'}))
-        return found
-
     def _closes(self, base, designated, limit):
         """Ce qu'un livrable a peut-être soldé. Les journaux n'y sont pas : leurs blocs datés ne se
         réécrivent pas, c'est le handoff qui les suit."""
-        from wama.common.doc_open_items import Ranking, open_items
+        from wama.common.doc_open_items import deliverables, open_ranking
 
         w = self.stdout.write
-        items = []
-        for name in DOCS:
-            f = base / name
-            if name not in JOURNAUX and f.is_file():
-                items += open_items(name, f.read_text(encoding='utf-8', errors='replace'))
-        ranking = Ranking(items)
-        w(f"{len(items)} énoncés ouverts dans la doc. Une ligne rendue n'est pas une ligne périmée : "
+        ranking = open_ranking(base)
+        w(f"{len(ranking.items)} énoncés ouverts dans la doc. Une ligne rendue n'est pas une ligne périmée : "
           f"l'ouvrir, lire son paragraphe, et si le livrable la solde, changer SA marque, avec la "
           f"date et le sha.")
-        found = [one for name in designated for one in self._deliverables(base, name)]
+        try:
+            found = [one for name in designated for one in deliverables(base, name)]
+        except ValueError as exc:
+            raise CommandError(f"--closes : {exc}")
         if not found:
             w("Aucun commit dans cette plage.")
         for label, text, written in found:
