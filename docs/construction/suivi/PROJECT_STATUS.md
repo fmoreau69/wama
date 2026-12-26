@@ -35557,3 +35557,15 @@ lancement, marques d'une discussion) — une brique commune à extraire ; la mar
 rangée par lieu et non par fil ; `doing` n'est pas vidé après un outil ; la porte d'un modèle
 admet plus que la liste des clés proches ; le chat et la passerelle ne lisent pas la même
 déclaration d'un fichier rendu.
+
+## §SUITE — 2026-12-26 (nuit, après relance), « GESTES NAVIGATEUR DE L'ASSISTANT REJOUÉS » — ✅ trois scénarios verts en service — 🔚 trois décisions de Fabien (`WAMA_HARNESS §9`, « À trancher » d, e, f)
+
+Suite du bloc « REVÉRIFICATION À NEUF DE L'ASSISTANT QUI DIT CE QU'IL FAIT ». WAMA relancé par
+Fabien ; supervision : neuf services, aucun en retard sur le dépôt.
+- `composer.family_gestures` et `transcriber.family_gestures` : verts (cards nées posées en place).
+- `common.discussions_page` : 12/13 puis 13/13. Le rouge venait du SCÉNARIO, pas de la page : le
+  geste d'export comptait les liens, or le bouton principal porte lui aussi un format. Il compare
+  désormais les formats offerts aux formats déclarés, par leurs valeurs ; contre-épreuve rouge
+  (un format déclaré que la page n'offre pas → ce geste seul, 12/13).
+- Restes inchangés : ceux du bloc précédent (seconde correction non relue à neuf ; brique commune
+  du verrou de cache ; jumelle `composer_01` à régénérer, chantier de l'agencement).

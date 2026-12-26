@@ -2398,6 +2398,15 @@ devenu un format de réunion rendu faux. Elles restent deux déclarations, la ra
 de `export_formats.TEXT_JOINS`. Six mutations de plus, toutes rouges ; cette correction-ci
 n'a pas été relue à neuf (la chaîne s'arrête ici : trois relectures, la dernière sans bloquant).
 
+**Joué en service le 2026-12-26, après la relance** (supervision : neuf services, aucun en retard
+sur le dépôt) : `composer.family_gestures` et `transcriber.family_gestures` verts ;
+`common.discussions_page` 13/13 après correction de SON geste d'export — la première correction
+comparait le NOMBRE de liens au nombre de formats déclarés, or le bouton principal porte lui
+aussi un format (un lien de plus) : le geste compare désormais les formats offerts aux formats
+déclarés, par leurs valeurs. Contre-épreuve : un format déclaré que la page n'offre pas → ce
+geste seul rougit (12/13). Leçon gardée : une assertion de scénario écrite sans pouvoir être
+jouée (carte graphique prise) a été commitée fausse — « écrit, pas joué » vaut aussi pour elle.
+
 ⚠ **Limites, dites** : (1) ce que le tour dit faire ne s'AFFICHE qu'aux surfaces qui écoutent le
 flux — le web ; la marque du tour, elle, est posée sur toute surface, donc un second message y
 sait qu'un tour court et une seconde vague n'y part plus, mais la passerelle (Discord) ne montre

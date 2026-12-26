@@ -2236,12 +2236,19 @@ def check_discussions_page(neutralize: bool = False):
                 # EXPORTER (2026-12-25) : la page de lecture l'offre, et le ⬇ de la tuile rend le
                 # fichier — tous ses messages, dans le format choisi au menu.
                 export = f'/common/discussions/{row.pk}/export/'
-                offered = page.locator(f'#discussionRead a[href^="{export}?format="]').count()
-                # Autant de liens que de formats DÉCLARÉS (`user_discussions.export_formats`) —
-                # jamais un compte écrit ici : un format de plus au rendu commun se voit.
+                # Les formats OFFERTS sont ceux DÉCLARÉS (`user_discussions.export_formats`), ni plus
+                # ni moins — jamais un compte écrit ici : un format de plus au rendu commun se
+                # voit. Par leurs VALEURS et non par le nombre de liens : le bouton principal
+                # porte lui aussi `?format=<premier déclaré>` (`_download_button.html`).
                 from wama.common.services.user_discussions import export_formats
-                verdicts.append((offered == len(export_formats()),
-                                 f'Lire : la discussion s’exporte ({offered} formats)'))
+                offered = sorted(set(page.evaluate(
+                    """(prefix) => Array.from(document.querySelectorAll('#discussionRead a'))
+                        .map(a => a.getAttribute('href') || '')
+                        .filter(h => h.indexOf(prefix) === 0)
+                        .map(h => new URLSearchParams(h.split('?')[1] || '').get('format'))""",
+                    f'{export}?format=')))
+                verdicts.append((offered == sorted(export_formats()),
+                                 f'Lire : la discussion s’exporte ({len(offered)} formats : {offered})'))
                 if neutralize:
                     page.route(f'**{export}**', lambda route: route.fulfill(status=404, body=''))
                 page.goto(BASE_URL + path, wait_until='networkidle', timeout=60000)
