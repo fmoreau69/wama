@@ -3493,6 +3493,9 @@ DÉCISION ; le chantier lui-même reste fermé jusqu'à la fin du portage.
 
 ### 🔴 CE QUI BLOQUE 10.A n'est pas l'effort, c'est une DÉCISION : la langue des `msgid`
 
+*(relevé du 2026-12-26 : décision rendue le 30/08 (`msgid` en anglais) ; ce qui retient 10.A est la fin
+du portage des apps.)*
+
 Les 16 tags déjà posés portent des `msgid` **français** (`{% trans "Entrée" %}`). Le reste du
 dépôt déclare l'inverse : `WAMA_MANIFEST_SPEC` « Langue du manifeste = ANGLAIS canonique […] en
 anglais SOURCE », `WAMA_MANIFEST_ARCHITECTURE` « manifeste en EN canonique → registre i18n
@@ -3786,7 +3789,8 @@ Deux voies, complémentaires :
    l'original), une rangée seule essaie aussi les deux côtés, un texte vertical s'allonge dans son
    sens d'écriture ; le traducteur retire un point final que la source n'avait pas, n'envoie pas
    un passage de moins de deux lettres, et garde l'original d'un passage court rendu en pavé.
-   ⏳ Restent : les figures EN IMAGE et le PDF scanné — étape PRÉALABLE d'OCR du Translator
+   ✅ *(relevé du 2026-12-26 : livré les 29 et 30/10 (`72a4a9098`) ; reste à juger sur un vrai scan.)*
+   Restent : les figures EN IMAGE et le PDF scanné — étape PRÉALABLE d'OCR du Translator
    (décision de Fabien, 29/10 : le chaînage Reader → Translator reste, l'étape préalable évite à
    l'utilisateur de chaîner), par le pipeline commun (`ROUTE §10.6`, `ProcessSpec` avec `applies`
    = « pas de couche texte », sur le patron d'`output_process`), un contrat OCR « avec positions »
@@ -3845,7 +3849,8 @@ Deux voies, complémentaires :
    vient du rôle (Albert `gpt-oss-120b`, 0 avertissement, relue) ; la chaîne y a gagné deux
    déclencheurs (`needs_ocr` → `read_ocr_file`, `during_preview` → `publish_partial_text`) et
    un juge moins aveugle (un champ lu par `brique(item, 'champ')` est lu).
-   ⏳ Reste, chez Portage Apps (accord du 30/10) : porter `inputs=` aux naissances des dix apps
+   ✅ *(relevé du 2026-12-26 : porté aux dix apps le 30/10 (`5a8c17835`).)* Reste, chez Portage Apps
+   (accord du 30/10) : porter `inputs=` aux naissances des dix apps
    d'origine et à leurs appelants (outils `add_to_*`) — aujourd'hui seuls le composer (durée, lue
    côté client) et le Translator déclarent `default_from`. Et à juger sur un VRAI scan, workers
    relancés.
@@ -3922,6 +3927,7 @@ Deux voies, complémentaires :
   (`app_registry.entry_form`, domicile `CARD_DESIGN §11.11`). Le brouillon du Translator déclare la
   capacité du synthesizer, `has_text_file_input` (le texte saisi OU un fichier texte — projetée au
   manifeste le même jour) : sa card est MIXTE.
+  ↳ *(relevé du 2026-12-26 : plus bloquant, forme « par port » tranchée le 18/10 et câblée le 19/10.)*
 - ⏳ Reste : juger l'app à l'usage ; vérifier « Envoyer vers » le Writer sur un vrai document
   (voie 1 ci-dessus).
 
@@ -3960,7 +3966,9 @@ Deux voies, complémentaires :
 - **Imager** : galerie des générations passées par utilisateur
 - **Model Manager** : UI affichage VRAM temps réel multi-GPU
 - **AI assistant WAMA** : historique conversations par utilisateur (dépend RAG §8c) — 🔄 store
-  persisté par utilisateur (`Conversation`, `a48ead95`, 21/08) ; la liste des fils dans l'UI reste ⏳
+  persisté par utilisateur (`Conversation`, `a48ead95`, 21/08) ; la liste des fils dans l'UI reste ✅
+  *(relevé du 2026-12-26 : livrée le 04/12 (liste, reprise, renommage), même fil sur Discord le 06/12
+  (`21b2e2bd0`), page « Mes discussions » le 23/12 (`18d639f44`), voir §19.5.)*
 - **Accounts** : 2FA optionnel
 - **wama-dev-ai** : ajout outil `web_fetch(url)` pour veille modèles sans cron séparé
 - **Describer** : intégration `Llama-3.1_OpenScholar-8B` — à benchmarker vs Qwen3.5:9b sur corpus Lescot avant décision
@@ -4166,7 +4174,8 @@ AUDIO : ce n'est pas la même chose qu'un plan qu'un humain relit AVANT que le s
 | vitesse | 360 s pour 30 s sur RTX 4090 | non publiée | < 10 s par morceau sur RTX 3090 |
 | installation | clone git | clone git + `pip install .` | clone git + `uv sync` |
 
-**🔚 DEUX DÉCISIONS, DIFFÉRÉES** (Fabien : *« ça demande une décision que je ne veux pas prendre
+**✅ *(relevé du 2026-12-26 : tranchées, D-a le 30/09 et D-b de fait le 15/10.)* DEUX DÉCISIONS,
+DIFFÉRÉES** (Fabien : *« ça demande une décision que je ne veux pas prendre
 tout de suite »*) :
 
 - **D-a — comment un moteur avec son PROPRE runtime entre dans WAMA.** PARTAGÉE : ni YuE ni
@@ -4220,12 +4229,16 @@ tout de suite »*) :
   venv de référence (`role_utils.requirements_verdict`) — tableau dans `PROSPECTION_PIPELINE`
   §Session du 2026-09-30. YuE seul n'exige aucune décision de venv ; `accelerate` 1.6.0 en
   bloque trois.
-  ⏳ Restent (décisions) : entrer ces manifestes au corpus (validation humaine), la montée
+  🔄 *(relevé du 2026-12-26 : montée d'`accelerate`, YuE et ACE-Step faits ; restent LongCat-Video,
+  InfiniteTalk et SoulX-FlashHead.)* Restent (décisions) : entrer ces manifestes au corpus (validation
+  humaine), la montée
   d'`accelerate`, puis un backend par moteur — sans lequel un moteur installé reste inerte.
   🔄 *(relevé du 2026-10-26)* : YuE ✅ (`manifests/libraries/yue.json`, `accelerate==1.12.0`, backend
   `yue2_3b_backend`, `2455615c`/`f7e5e9da`) ; ⏳ ACE-Step 1.5, LongCat-Video, InfiniteTalk,
   SoulX-FlashHead.
-  🔄 *Relevé du 2026-11-10* : ACE-Step 1.5 a sa librairie installée par la route et son manifeste validé (`f0f48c4c5`) ; ⏳ son backend.
+  ✅ *(relevé du 2026-12-26 : backend validé le 10/11 (`bdb487518`) ; restent LongCat-Video, InfiniteTalk
+  et SoulX-FlashHead.)* *Relevé du 2026-11-10* : ACE-Step 1.5 a sa librairie installée par la route et
+  son manifeste validé (`f0f48c4c5`) ; ⏳ son backend.
   🔄 *Le soir même* : le rôle `backend` a produit un module qui GÉNÈRE (essai réel sur CPU, 10 s à 48 kHz) une fois la route comblée de cinq manques (chargeurs nommés à la place de l'entrée qui télécharge, essai musical, reprise sur l'essai, chemins des composants, paramètres que le contrat interdit d'ignorer — `PROSPECTION_PIPELINE`, entrée ACE-Step) ; ⏳ un dernier passage du rôle, les fournisseurs souverains étant tombés, puis la validation de Fabien.
   ✅ *Nuit du 10 au 11/11* : backend validé par Fabien (`bdb487518`), puis corrigé PAR LA ROUTE (rôle `task`, local, appliqué par `run_task --apply`) : trois variantes (turbo, SFT, XL-SFT) avec leurs réglages, les deux SFT reliées à la ligne principale par leur DORSALE (`878451d5f`), la précision de chargement déclarée (`1dcb2e582`). Exemples générés par le Composer depuis le compte de Fabien : turbo et SFT ✅ (cards 1446, 1447) ; ⏳ XL-SFT et la preuve réelle « turbo désinstallée → dorsale reprise sans revenir dans les choix » attendent la relance des workers (`PROSPECTION_PIPELINE`, suite de la session du 2026-11-10).
   ✅ *2026-11-13 (SAM Audio, question de Fabien : « la route accepte un dépôt git ? »)* : un moteur
@@ -4335,6 +4348,9 @@ les candidats sur nos propres clips (`WAMA_QUALITE`) avant de choisir.
   tranché le 2026-10-10, pas d'archétype figé, une page d'édition se compose de briques déclarées.*
 
 ### 16.3 Questions ouvertes — à trancher prochainement
+
+*(relevé du 2026-12-26 : question 2 tranchée et livrée le 28/10 ; la question 1 (routage local ou
+distant hors LLM) reste ouverte.)*
 1. **Routeur local/cloud pour modèles NON-LLM** (le vrai besoin reformulé par Fabien) : LiteLLM reste le routeur du cerveau LLM ; pour les modèles non-LLM, choisir entre (a) exposition standardisée OpenAI-compatible via **LocalAI** (couvre Whisper/SD/Flux/Llava + désormais visages/détection), (b) garder les apps WAMA comme couche de service et n'ajouter qu'un routeur local/cloud par-dessus. → décider après le test LocalAI/Transcriber.
 2. **Privacy texte avant cloud** : **Presidio** (MS, NER + règles, masquage configurable) vs **openai/privacy-filter** (HF) — à comparer (couverture FR, perf, licence, intégration) comme pièce texte de la règle « anonymiser avant cloud », en complément de l'Anonymizer média. ✅ **Tranchée** (§16.4 « DÉCISION : Presidio = colonne vertébrale », puis §16.4bis D1 : Presidio orchestre l'union des détecteurs ; `privacy-filter` en second temps) — livrée le 2026-10-28 (`wama/common/privacy/`) *(marqué le 2026-10-31)*.
 
@@ -4379,7 +4395,8 @@ Décidé le 28/10, en plus :
   l'image) → occultation ; corriger ne redétecte rien.
 - **Couche texte d'un document COMMUNE à l'Anonymizer et au Translator** (vision §5.4) : extraire
   les passages avec leur emplacement, les réécrire SUR PLACE. v1 : PDF natif, DOCX, TXT ; le scan
-  passera par l'Anonymizer image (OCR, boîtes). ⏳ *29/10* : dans le domaine document de
+  passera par l'Anonymizer image (OCR, boîtes). ✅ *(relevé du 2026-12-26 : livré le 02/11, document
+  scanné compris (`fef25cdb0`, `97afa1b64`).)* *29/10* : dans le domaine document de
   l'Anonymizer, forme gardée (en pause le temps du chantier de Portage Apps) ; l'OCR qu'il lui
   faut rend des POSITIONS — c'est le maillon commun du §10.B, qui sert aussi l'étape préalable
   du Translator et la forme d'un scan au Reader. ✅ Même jour : le contrat (`read_lines`, docTR)
@@ -5057,6 +5074,7 @@ Linux only (WSL2 OK). `generation_mode="hybrid"` + `max_new_tokens=8192` recomma
 > ⚠ *Périmé* *(relevé du 2026-10-26)* : Canary et Parakeet sont servis par `nemo_asr_backend` depuis le 2026-09-28
 > (`801ba9a5`), FastWan sélectionnable depuis le 16/09 (`14983834`) ; restent sans backend
 > PP-DocLayout et ACE-Step.
+> ↳ *(relevé du 2026-12-26 : éprouvé en conditions réelles le 24/11 (§17quater).)*
 
 **⚠ Licence NVIDIA NON-COMMERCIALE** (+ Qwen Research License sur le LLM) : OK recherche Lescot,
 **EXCLU pour livrables partenaires ou valorisation**. → Conséquence architecturale : déclarer
@@ -5075,8 +5093,11 @@ rares vers des YOLO spécialisés (le goulot actuel des modèles faces/plates).
    compat transformers 4.57.6, chargement CPU (11 s), chargement CUDA (≈60 s, 7,3 Go VRAM).
    Valider l'inférence (qualité + latence sur cas anonymizer écrans/badges/documents + échantillon
    cam_analyzer) sur **Linux natif (serveur R760xa) ou venv Windows natif** — pas via WSL2 ici.
+   ↳ *(relevé du 2026-12-26 : suspension levée de fait, l'essai GPU a eu lieu le 24/11 (§17quater).)*
 2. 🔄 *(2026-10-26 : contrat `DetectionBackend`/`FrameDetectionBackend` + document `detections`
-   communs, `82a82606`, `561c5719` — SAM3, EgoBlur, RT-DETR y sont ; ⏳ `sam3_road_analyzer` du
+   communs, `82a82606`, `561c5719` — SAM3, EgoBlur, RT-DETR y sont ; 🔄 *(relevé du 2026-12-26 :
+   LocateAnything est sous le contrat depuis le 19/11 ; `sam3_road_analyzer` appelle la brique commune
+   mais n'est pas encore sous le contrat.)* `sam3_road_analyzer` du
    cam_analyzer et LocateAnything.)* **Brique commune détection** dans `wama/common/` — contrat `BaseModelBackend`, sortie normalisée
    `{bbox, label, confidence, mask?, track_id?}`, en y absorbant D'ABORD les 2 wrappers SAM3
    dupliqués (`common/backends/sam3_processor.py` — au substrat depuis le 2026-09-07 — +
@@ -5116,7 +5137,10 @@ faire.** L'anonymizer floute ; le Detector remplace.
 ✅ *Couture posée le 2026-10-04* (`82a82606`), sans attendre le Detector : la détection rend un
 document `detections` commun (`common/utils/detections.py`) que le floutage relit.
 
-⏳ **DIRE OÙ SONT LES OBJETS — idée de Fabien (2026-12-04), rien de construit** : « on a fait la profondeur ; on pourrait
+✅ *(relevé du 2026-12-26 : livré du 05 au 07/12 (zone, rang de place, rectangle sur le lecteur, boîte
+3D, `848ba4688`) ; restent l'estompage par profondeur sur le lecteur, une piste d'images clés pour les
+plages de la zone et un rang de place sans zone.)* **DIRE OÙ SONT LES OBJETS — idée de Fabien
+(2026-12-04), rien de construit** : « on a fait la profondeur ; on pourrait
 ajouter un curseur pour la largeur et un pour la hauteur de l'image, à double poignée aussi, et pouvoir préciser en
 langage naturel : floute la 2ᵉ personne la plus à droite. Un outil commun, peut-être dans le monde Data ? »
 · *Ce qui existe* (lu au code) : la profondeur (curseur `blur_depth_span`, type commun `interval` à deux poignées,
@@ -5232,6 +5256,8 @@ langage naturel : floute la 2ᵉ personne la plus à droite. Un outil commun, pe
   ⚠ Conséquence assumée de la décision : une personne qui apparaît APRÈS l'image de référence n'est pas floutée
   par la zone (elle l'est sous « Inverser », où la zone dit ce qui reste net).
 · L'affichage de la zone et des autres couches sur les lecteurs : `WAMA_VOLETS §3-ter`, « CE QU'UN LECTEUR MONTRE ».
+↳ *(relevé du 2026-12-26 : bascule livrée le 19/12 (`4a191c099`, `OverlayLayer('zone')`), une couche
+commune au choix du compte.)*
 
 ⏳ **FILTRE PAR FORME — idée de Fabien (2026-12-04), rien de construit, « on verra plus tard »** : choisir des objets par leur forme
 (rond, triangle, octogone…) dans une GRILLE de formes, surtout pour les panneaux. Vérifié le même jour : la
@@ -5272,7 +5298,9 @@ open-vocab supprimerait le reste du problème de couverture de classes), cam_ana
 **Alternatives libres** si la licence bloque : YOLO-World, MM-Grounding-DINO (Apache-2.0), OWLv2 —
 la brique (2) est agnostique au backend, l'investissement reste bon dans tous les cas.
 
-**⏳ État au 2026-09-27 — désignation par classes / par description (chantier anonymizer, décisions
+**🔄 *(relevé du 2026-12-26 : dépassé, A.5, B et C sont livrés en novembre ; restent la suppression ou le
+remplacement d'un objet (décision 3) et les ⏳ nommés plus bas.)* État au 2026-09-27 — désignation par
+classes / par description (chantier anonymizer, décisions
 de Fabien)** :
 - L'anonymizer DÉSIGNE ce qu'il floute par un MODE déclaré (`app_modes`, `mode_param =
   target_mode`) : **Classes** (modèles à classes) ou **Description** (modèles qui consomment un
@@ -5288,7 +5316,9 @@ de Fabien)** :
   🔄 *2026-11-19 (décision de Fabien)* : condition 1 levée — `FrameDetectionBackend`, proposé en
   mode Description (tâche `zero-shot-object-detection` ouverte au menu), servi par l'ensemble
   commun ; la vidéo n'est plus grisée mais DÉCIMÉE (une image par seconde par défaut, réglage de
-  card). ⏳ condition 2 : jamais tourné sur GPU (crashs hôte de juillet — essai sur feu vert). §17quater.
+  card). ✅ *(relevé du 2026-12-26 : levée le 24/11, LocateAnything a tourné sur GPU (150 images, 9,4 Go,
+  29,6 s par image).)* condition 2 : jamais tourné sur GPU (crashs hôte de juillet — essai sur feu
+  vert). §17quater.
   ✅ *2026-11-24 (feu vert de Fabien, alimentation changée)* : condition 2 levée — 150 images du banc
   de visages tournées sans plantage, 9,4 Go de mémoire vidéo ; mais **29,6 s par image** mesurées sur
   des foules (la génération s'allonge avec le nombre d'objets), loin des 1,5–7 s annoncés. §17quater.
@@ -5366,6 +5396,8 @@ remplacement : dans l'anonymizer quand la garantie reste « rien d'identifiable 
 synthétique), ou au Detector seul (§17bis) ? (4) la qualification — couleur et profondeur d'abord,
 relation et rang ensuite ? (5) LocateAnything sur GPU : feu vert pour un essai réel (risque de
 crash hôte mesuré en juillet sous WSL2) ?
+↳ *(relevé du 2026-12-26 : décisions 1, 4 et 5 rendues le 24/11, décision 2 le 25/11 ; seule la (3),
+suppression ou remplacement d'un objet, reste ouverte.)*
 
 **Décisions de Fabien (2026-11-24)** : (1) **OUI** — la description par défaut, les classes en
 « Avancé » ; *« ce que le système a compris doit être montré à l'utilisateur et les réglages le
@@ -5426,7 +5458,9 @@ Detector et l'annotation du monde Data le reprennent sans copie.
   servie (`WritersAndReadersTest`) et `tests_auto_model.PreviewOriginTest` (la note, en V8). ⏳ joué
   au navigateur ; prévision vivante pendant l'édition ; ⏳ le volet droit (« Compris » non plus n'y
   est pas : les deux vivent dans la modale).
-- **A.5** 🔄 le libellé du champ devient « Ce qu'il faut anonymiser ». ⏳ La description par défaut
+  ↳ *(relevé du 2026-12-26 : écrite avec B le 25/11 (`detection_attributes.read_concept`, `read_request`).)*
+- **A.5** ✅ *(relevé du 2026-12-26 : livré le 25/11, cibles proposées précochées comprises.)* le libellé
+  du champ devient « Ce qu'il faut anonymiser ». ⏳ La description par défaut
   attend (2) : passer le défaut d'une card neuve en Description sans cible par défaut ferait flouter
   RIEN (une description vide ; `wama-modes.js:131` retient le premier mode quand aucun n'est rangé).
 - Alignement demandé par la session du portage : la consigne de l'anonymizer est un port PORTÉ PAR UN
@@ -5461,7 +5495,8 @@ sont souvent les mêmes »*) ; puis B.
   enregistrées) : #1436 6 = 6 visages (+ 3 plaques), `faces_02` 1842 = 1842 (+ 6 textes, 1 logo).
   ⚠ Les cards neuves floutent davantage par défaut (textes, logos, écrans : SAM3 en plus) ; le
   coût vidéo n'est pas mesuré.
-- **B** 🔄 (couleur, taille, profondeur) : l'étape « Qualification », optionnelle, entre détection
+- **B** ✅ *(relevé du 2026-12-26 : terminée le 25/11.)* (couleur, taille, profondeur) : l'étape «
+  Qualification », optionnelle, entre détection
   et floutage (`function_specs`, process `qualify`, interrupteur `qualify_objects`, profondeur
   `qualify_depth`) ; les attributs DÉTERMINISTES dans le document (`attrs`, brique commune sans
   Django `common/utils/detection_attributes.py` : couleur majoritaire des pixels de l'objet,
@@ -5614,6 +5649,7 @@ sont souvent les mêmes »*) ; puis B.
   le mode.
 
 **Demandes de Fabien (2026-11-25, après C) — proposées, ordre à confirmer** :
+↳ *(relevé du 2026-12-26 : plan validé le 25/11 ; étapes 1 à 4 livrées, étape 5 entamée (marche 1 le 29/11).)*
 - la PROFONDEUR choisie comme tout modèle d'un sous-process (catalogue `depth-estimation`, « auto »
   et curseur rapide/qualité — le motif du describer, `asr_model` + `quality_intent`) ; un curseur
   à DEUX POIGNÉES (le plan à flouter, « celui du milieu ») — un type de réglage commun de
@@ -5647,6 +5683,8 @@ sont souvent les mêmes »*) ; puis B.
     curseur trois positions réelles ;
     ✅ **Décision de Fabien (2026-12-01)** : *« c'est un manque. Un modèle plus léger et plus
     rapide de même qualité devrait être choisi à la place du plus lent. »* Livré le jour même :
+    ↳ *(relevé du 2026-12-26 : rendue et livrée le 01/12, à qualité égale le modèle le plus léger et le
+    plus rapide est choisi.)*
     - **la règle, au sélecteur commun** (toutes les apps) : un modèle que la mesure interne ne
       DISTINGUE pas d'un modèle moins coûteux sort du lot avant le curseur
       (`model_selector._without_costlier_twins`, `QualityLadder.ties`). « Même qualité » est la
@@ -5785,7 +5823,9 @@ sont souvent les mêmes »*) ; puis B.
     rejeté (tangage −26°, hauteur 0,17 m). Reste le VITRAGE (reflets d'habitacle), non prouvé faute
     d'images prises sans lui. ⚠ Les cartes Depth Pro du 28/09 ne sont plus stockées (l'étage 1 a
     été rejoué avec ZoeDepth).
-    ⏳ **Un jeu d'ÉVALUATION de la profondeur** (demande de Fabien : « tant qu'on ne pose pas les
+    ✅ *(relevé du 2026-12-26 : accordé et livré le 01/12 (DIODE, banc `depth-metric`), puis KITTI le
+    02/12 et DDAD le 03/12.)* **Un jeu d'ÉVALUATION de la profondeur** (demande de Fabien : « tant qu'on
+    ne pose pas les
     choses correctement, on risque de tourner en rond ») — la mesure par les visages n'est qu'un
     arbitre indirect (taille supposée, focale estimée). Les bancs de référence publiés pour la
     profondeur métrique monoculaire (Depth Pro les cite) : **DIODE** (intérieur + extérieur, laser,
@@ -6210,7 +6250,9 @@ sont souvent les mêmes »*) ; puis B.
   une boîte faible ne fonde jamais une piste). La qualification se fait au-dessus du PLANCHER : la
   profondeur est une carte PAR IMAGE quel que soit le nombre de boîtes
   (`detection_attributes.py:164`), le reste quelques ms par boîte — sans quoi baisser le curseur
-  ferait apparaître des objets sans couleur ni plan, à requalifier au GPU. ⏳ surcoût à MESURER
+  ferait apparaître des objets sans couleur ni plan, à requalifier au GPU. ✅ *(relevé du 2026-12-26 :
+  mesuré le 26/11, +27 à +29 % d'objets au plancher 0,10 et +55 à +60 % à 0,05 ; plancher par défaut
+  fixé à 0,05.)* surcoût à MESURER
   (2b) ; s'il est réel, qualifier au-dessus du seuil choisi et le reste à la demande. Ordre :
   détecter au plancher → suivre tout → confiance de l'objet → qualifier → choisir et afficher.
 - **Suivi : alignement anonymizer ↔ cam_analyzer** (Fabien : « s'appuyer sur ce que fait le cam
@@ -6278,7 +6320,8 @@ sont souvent les mêmes »*) ; puis B.
   floute », forme commune `mapping` à `numeric_values`, `INPUT_MODEL_MATCHING §7ter`) ; bande
   « trouvé » et choix comptés au seuil (`found_above`), aperçu et page d'édition en pointillé sous
   lui. Une card détectée avant garde son seuil d'alors : la console le dit quand un seuil passe
-  dessous. ⏳ 2b mesure (plancher, défauts par classe), 2c suivi commun puis seuil jugé par OBJET
+  dessous. ✅ *(relevé du 2026-12-26 : 2b livrée le 26/11, 2c (marches 1 à 3) les 26 et 27/11
+  (`82ee46a7d`).)* 2b mesure (plancher, défauts par classe), 2c suivi commun puis seuil jugé par OBJET
   (aujourd'hui la bande compte l'objet à sa meilleure confiance, le floutage juge encore chaque
   boîte).
 - 🔄 **Étape 2b (2026-11-26) — mesurer le plancher et les seuils, et une régression de 2a
@@ -6385,7 +6428,9 @@ sont souvent les mêmes »*) ; puis B.
     `process_pipeline.item_thresholds` (tâche, bande « trouvé », choix, aperçu) et par le
     formulaire (curseur à 0,15, ↺ « revenir au seuil mesuré »). Le cam_analyzer n'est pas touché :
     sa règle reçoit ses propres seuils de profil.
-  - ⏳ **L'ÉTALONNAGE par modèle — proposition (question de Fabien : un seuil par classe ne suffit
+  - 🔄 *(relevé du 2026-12-26 : accord du 26/11, points ① et ② livrés le 27/11 (`score_calibration.py`) ;
+    reste ③, sur décision, avec d'abord un jeu de plaques issu des caméras du labo.)* **L'ÉTALONNAGE par
+    modèle — proposition (question de Fabien : un seuil par classe ne suffit
     pas si l'échelle des scores varie d'un modèle à l'autre)**. L'utilisateur garde UN curseur par
     classe ; c'est le score de chaque modèle qui se ramène à une échelle COMMUNE, mesurée :
     *la précision locale* — la part des détections justes autour d'un score, « la chance que la
@@ -6433,17 +6478,22 @@ sont souvent les mêmes »*) ; puis B.
 (ci-dessus) ; ✅ le rang par objet sur une vidéo (sans attendre D : piste ou chaîne) ; ✅ un texte
 libre qualifie au premier ▶ ; ✅ qualification avec profondeur jouée sur une vraie vidéo (lecture
 seule) ; ⏳ un objet jamais mesuré laisse son image non classée — mesurer plus souvent quand un
-rang est demandé, si le besoin se montre ; ⏳ **réglage EN DIRECT dans la page d'édition**
+rang est demandé, si le besoin se montre ; 🔄 *(relevé du 2026-12-26 : forme décidée et réglages sur la
+page livrés le 29/11, versions de la card et leur comparaison par la brique `card_versions` ; restent la
+peinture en direct, la page ouverte pendant le traitement et les versions de la card mère.)* **réglage
+EN DIRECT dans la page d'édition**
 (proposé par Fabien le 2026-11-25 : curseur de profondeur, matrice de couleurs — tout est déjà
 gardé, seule la profondeur demande le GPU) : la page montre aujourd'hui le document brut, la
 sélection ne vit que dans la modale ; à faire en gardant la règle en Python (`within_request`),
 une profondeur relative à la scène (ZoeDepth n'est pas métrique) et la CARTE de profondeur gardée
 comme l'étage 1 du cam_analyzer (`DepthFrame`) — décision attendue ; ⏳ le compte 22 a enregistré une description VIDE
 en mode Description (réglage du volet, antérieur) : ses cards neuves ne décrivent rien — à lui
-dire, rien n'est touché ; ⏳ la jumelle `anonymizer_01` n'a ni les champs de la qualification ni
+dire, rien n'est touché ; ✅ *(relevé du 2026-12-26 : jumelle recréée le 29/11 avec ces champs.)* la
+jumelle `anonymizer_01` n'a ni les champs de la qualification ni
 le défaut (copies du 23/11, tests propres déjà cassés à l'import).
 
-**Restes nommés (2026-11-24)** : ✅ A.5 et la décision (2) (2026-11-25) ; ⏳ la forme structurée à
+**Restes nommés (2026-11-24)** : ✅ A.5 et la décision (2) (2026-11-25) ; ✅ *(relevé du 2026-12-26 :
+livrée avec B le 25/11 (`detection_attributes.read_concept`).)* la forme structurée à
 attributs avec B ; ✅ jumelle `anonymizer_01` régénérée (`app_sandbox substitute anonymizer_01 apps`, ses
 champs de port, `TWINS_AWAITING_PROJECTION` vidé) après le commit des champs neufs de `Media` ;
 ⏳ ses tests PROPRES échouent à l'import — `tasks.py`/`views.py` générés le 23/11 sans les fonctions
@@ -6732,7 +6782,7 @@ Règles sur le graphe d'imports (AST, top-level ET locaux) — **état MESURÉ a
 |---|---|---|
 | `common/` n'importe JAMAIS d'une app (inversion d'étage) | **12 violations** (`app_registry`, `batch_parsers`, `batch_utils`, `document_export`, `llm_utils`, `reference_comprehension`…) | backlog de triage (comme les 73 du détecteur de redondance) |
 | app média → app média interdit | **0** | acquis à VERROUILLER |
-| monde → monde hors glu déclarée (common/tool_api/capacités) | **1** (`cam_analyzer/utils/sam3_road_analyzer.py` → anonymizer) | à instruire : la brique SAM3 est-elle transverse ? |
+| monde → monde hors glu déclarée (common/tool_api/capacités) | **1** (`cam_analyzer/utils/sam3_road_analyzer.py` → anonymizer) | à instruire : la brique SAM3 est-elle transverse ? *(relevé du 2026-12-26 : ce cas est soldé (SAM3 est au substrat depuis le 07/09), mais un autre import existe, `cam_analyzer/utils/display_anonymization.py` vers `wama.anonymizer.parallel_detection`.)* |
 | module de `common/` consommé par UNE seule app | à mesurer | informatif : candidat au rapatriement (symétrique du détecteur de redondance) |
 
 **Acceptation** : l'outil doit retrouver les 12+1 violations ci-dessus. Ne pas le livrer sans.
@@ -7362,7 +7412,9 @@ provenance n'est pas vérifiable.
 `domain` est propagé sur `run_assistant_turn`, `conversation_turn` et
 `/api/v1/assistant/chat/`. Rétro-compatible : sans domaine, rôle `general`, aucun rappel.
 
-**⏳ Reste** : le sélecteur de domaine dans l'UI web (`domains_for_ui()` est prêt et dérivé
+**✅ *(relevé du 2026-12-26 : clos le 10/11 par décision de Fabien, pas de sélecteur, la commande
+`/competence` suffit ; rien ne reste.)* Reste** : le sélecteur de domaine dans l'UI web
+(`domains_for_ui()` est prêt et dérivé
 du registre) et, côté passerelle, la déduction du domaine depuis le canal (un salon `#dev`
 → domaine `dev`). ⚠ L'UI touche `home.html`, fichier disputé — cf. §19.6 ②.
 ↳ *Relevé du 2026-10-31* : le code a pris l'autre voie pour la passerelle — l'assistant charge
@@ -7830,6 +7882,9 @@ RÉFUTÉ** (test demandé par Fabien, 3 appels identiques sur le même dépôt) 
   y sont désormais, commentées, avec le rappel du piège `ANTHROPIC_API_KEY`.
 
 ### 19.4 Ce qui reste à trancher avant de coder 19.1
+
+*(relevé du 2026-12-26 : §19.1 est codé depuis le 22/08 (`run_gateway`) ; restent Matrix/Tchap et la
+limite de débit par identité de canal.)*
 
 1. ✅ *(commande de gestion `run_gateway`, supervisée par `start_wama_prod.sh`, 22/08)* **Où tourne la passerelle** : process séparé (`supervisor`/`systemd`) ou commande de
    gestion Django longue ? (Un bot Matrix/Discord est un client à socket persistant — il ne
