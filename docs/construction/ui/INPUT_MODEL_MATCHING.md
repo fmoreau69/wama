@@ -109,7 +109,7 @@ d'option, artefact `_fp16` retiré à la découverte, `enhancer/views.py:212-215
 seulement en ôtant la source de l'identifiant du catalogue, `anonymizer/views.py:812`
 (`mk.split(':', 1)[-1]`), et `_model_help_meta` est RETIRÉ le 2026-09-27 (`views.py:826`). Restent
 synthesizer `ENGINE_CATALOG_KEYS` (`synthesizer/views.py:220-221`) et transcriber
-`_backend_for_model_key` (`transcriber/backends/manager.py:203`).)*
+`_backend_for_model_key` (`transcriber/backends/manager.py`).)*
 **2026-09-29 — l'imager n'a plus rien à re-clé** : ses deux selects sont servis par le catalogue en
 clés entières, et sa méta d'appariement est lue sur le même domaine (`input_match_meta(task=…)`,
 image et vidéo réunies) — la meta et le select parlent enfin la même clé (`ROUTE §F4b` étape ⑥).
@@ -173,7 +173,7 @@ au lieu de catégoriser. Aucune règle nouvelle n'est requise.
 ### 6.3 La règle d'auto-adaptation — déjà écrite, ~~pas encore implémentée~~ ✅ implémentée le 2026-09-10 (§6.5 P1-P3)
 
 > *(Titre corrigé le 2026-10-31, mesuré : `studio_node_ports` consomme `app_input_ports` —
-> `app_registry.py:271`, accesseur l.415 —, lu par `input_slots`, `wama_actions.py:283`. Le
+> les deux dans `app_registry.py` —, lu par `input_slots` (`wama_actions.py`). Le
 > paragraphe « Ce qui manque… » ci-dessous est le constat du 2026-09-10 au matin.)*
 
 `app_modes.py` la porte depuis l'origine : **slots d'une app = ses `inputs` de niveau APP ∪
@@ -262,7 +262,7 @@ C'est le vocabulaire qui est en retard sur ses deux consommateurs, pas l'inverse
 |---|---|---|
 | ~~P0~~ | ~~`prompt_file` → brique de lot commune~~ | ✅ **fait le 2026-09-10** |
 | ~~P0′~~ | ~~séparer les axes restants : `prompt.port` → `prompt`, sortir `url`, classer `negative_prompt`~~ | ✅ **fait le 2026-09-10** — `app_modes.py:117` (`prompt` → port `prompt`), `:184-192` (`url` et `negative_prompt` retirés du vocabulaire) |
-| ~~P1~~ | ~~accesseur d'union `app_input_ports(app, domain)`~~ | ✅ **fait** — `app_registry.py:415` ; gardes `tests_catalogues` (`app_input_ports`, domaines image/vidéo) |
+| ~~P1~~ | ~~accesseur d'union `app_input_ports(app, domain)`~~ | ✅ **fait** — `app_registry.py` ; gardes `tests_catalogues` (`app_input_ports`, domaines image/vidéo) |
 | ~~P2~~ | ~~`studio_node_ports` le consomme (repli si union vide)~~ | ✅ **fait le 2026-09-10** — `app_registry.py:271-283` (dans `studio_node_ports`, l.233), repli explicite à la suite (converter ; commentaire l.267-269) |
 | ~~P3~~ | ~~la card v4 suit seule~~ | ✅ **de fait** — le tag `input_slots` lit `studio_node_ports` (donc l'union) et en tire l'OBLIGATION de chaque port (`wama_actions.py:283`, 11/09) |
 | P4 | câblage de l'imager : l'attache d'image devient un dépôt de TRAVAIL | ⏳ **non revérifié** — `imager_01.import` : `skip` → OK |
@@ -345,7 +345,7 @@ RÉSULTAT —, ouverte par une CAPACITÉ d'app :
 - **Le MOTEUR fait autorité sur ce qu'il DÉCLARE** — `model_capabilities.apply_engine_flags`,
   appliquée par la découverte (`_tts_caps`) ET par la synchro à toute ligne dont le moteur se
   résout (`ModelSyncService._reconcile_engine_flags`). La règle existait
-  (`_capabilities_projectable`, aujourd'hui `merged_capabilities` — `manifests/builtin/model.py:447`,
+  (`_capabilities_projectable`, aujourd'hui `merged_capabilities` — `manifests/builtin/model.py`,
   renvoi `model_capabilities.py:476` —, 31/08 : *« la DÉCOUVERTE lit les flags sur les classes »*) mais ne
   s'exerçait que sur les modèles qu'une app déclare : une ligne PROSPECTÉE gardait ce que son
   manifeste avait établi, même quand une classe existait. Mesuré : **Audio8** `True` au catalogue,
@@ -1451,7 +1451,7 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
     L'imager porte un `prompt_file` jamais rempli (`imager/views.py:347-351` : le lot vit sur le BATCH).
   - **Une consigne reste en base** (avec sa version envoyée, `prompt_processed`, et le pipeline de
     prompts) ; elle s'exporte en `.txt` AU MOMENT de l'export, motif `output_text` existant
-    (`common/utils/batch_views.py:398-407`) — aucun fichier stocké.
+    (`common/utils/batch_views.py`) — aucun fichier stocké.
   - **Un contenu devient un `.txt` à « Ajouter à la file »**, rangé dans la table commune des entrées
     sous `work_text`, traité EXACTEMENT comme un document déposé : extraction, « Envoyer vers… »,
     chaînage des pipelines (le process du synthesizer lit déjà un port `work_text` de nature
@@ -1999,7 +1999,7 @@ un mécanisme qui gère les ko, Mo, Go, on pourrait y ajouter la gestion min/sec
   `work_audio`. Les deux formateurs locaux du composer (« ~3min30s », « 3m30s ») sont retirés.
   ~~⏳ Le défaut du CHAMP `ComposerGeneration.duration` (10) et le repli de `views.py` (10) restent à
   aligner — fichiers tenus ce jour par le chantier `output` du pipeline.~~ ✅ *aligné (relevé le
-  2026-10-31)* : défaut du champ 210 s = 3:30 (`composer/models.py:36`), repli de la vue LU sur le
+  2026-10-31)* : défaut du champ 210 s = 3:30 (`composer/models.py`), repli de la vue LU sur le
   champ (`composer/views.py:63`).
   Tenu par `common/tests/tests_display_format.py` (V8 + serveur).
 - ✅ **Étendu le 2026-10-29/30 (demande de Fabien : *« le switch s'adapte à l'entrée, comme les

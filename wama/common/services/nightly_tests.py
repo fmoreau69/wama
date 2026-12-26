@@ -698,7 +698,10 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
     (`nightly_plan.held_by`, avec `deadline` seulement). Un scénario retenu laisse passer les
     suivants qui ne le sont pas ; tous retenus, la campagne attend et regarde à nouveau. Les
     critiques attendent aussi, jusqu'à la dernière heure qui leur permet de finir avant l'échéance.
-    Le rapport dit combien de minutes, et pour quoi (`planned['held']`)."""
+    Le rapport dit combien de minutes, et pour quoi (`planned['held']`).
+
+    Une campagne planifiée (`planned`) écrit son rapport AU FIL DE L'EAU (`unfinished` : le scénario
+    en cours) : coupée, ses verdicts restent, et la reprise ne les rejoue pas."""
     from django.utils import timezone as dj_timezone
 
     scenarios = scenarios if scenarios is not None else [s for s in REGISTRY if s.enabled]
@@ -710,6 +713,7 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
     costs, reserves, work = costs or {}, reserves or {}, work or {}
     deferred_at_run, held, waiting_for = [], {}, ''
     pending = list(scenarios)
+    draft = None
 
     def cost(sc) -> float:
         return costs.get(sc.id, (sc.timeout_s or 300) / 60.0)
@@ -757,6 +761,9 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
         pending.remove(sc)
         free_vram()                       # état propre AVANT
         logger.info("[nightly] ▶ %s (%s, cible=%s)", sc.id, sc.app, sc.stage)
+        if write and planned is not None:
+            draft = write_report(dict(build_report(results), cadence=cadence or '', planned=planned,
+                                      unfinished=sc.id), path=draft)
         results.append(run_one(sc, dict(ctx, work=list(work.get(sc.id) or ()))))
         free_vram()                       # libère la VRAM APRÈS (pour le suivant)
 
@@ -798,6 +805,8 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
     if write:
         path = write_report(report)
         report["report_path"] = str(path)
+        if draft is not None and draft != path:
+            draft.unlink(missing_ok=True)            # le rapport complet le remplace
     return report
 
 
@@ -822,11 +831,12 @@ def reports_dir() -> Path:
     return Path(settings.BASE_DIR) / "logs" / "nightly_tests"
 
 
-def write_report(report: dict) -> Path:
-    out_dir = reports_dir()
-    out_dir.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    path = out_dir / f"nightly_{stamp}.json"
+def write_report(report: dict, path: Optional[Path] = None) -> Path:
+    """Écrit un rapport, daté de maintenant ; `path` : réécrit celui d'une campagne en cours."""
+    if path is None:
+        out_dir = reports_dir()
+        out_dir.mkdir(parents=True, exist_ok=True)
+        path = out_dir / f"nightly_{datetime.now():%Y%m%d_%H%M%S}.json"
     path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     return path
 
@@ -837,7 +847,7 @@ def recent_reports(limit: int = 6) -> list:
     que la page « Exploitation » en montre. `unanswered` : les scénarios dont le détail dit n'avoir
     PAS rendu de verdict (un rouge se voit, une mesure qui n'a pas eu lieu non —
     `WAMA_VERIFICATION §11`). `over_time` : ceux qui ont dépassé leur délai déclaré (`run_one`).
-    Un fichier illisible est sauté."""
+    `unfinished` : le scénario où en est une campagne qui tourne, ou qui a été coupée. Un fichier illisible est sauté."""
     from wama.common.nightly_suite import NO_VERDICT
     rows = []
     for path in sorted(reports_dir().glob("nightly_*.json"), reverse=True)[:max(1, int(limit))]:
@@ -856,6 +866,7 @@ def recent_reports(limit: int = 6) -> list:
             "unanswered": sum(1 for r in results if not r.get("ok") and not r.get("skipped")
                               and NO_VERDICT in str(r.get("detail") or "")),
             "over_time": sum(1 for r in results if r.get("over_time_s")),
+            "unfinished": report.get("unfinished", ""),
         })
     return rows
 

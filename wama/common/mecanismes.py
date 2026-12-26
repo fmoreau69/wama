@@ -2819,7 +2819,6 @@ MECHANISMS = (
               "s'il n'est pas gardé pour son modèle — WAMA_LLM §2bis",
               'wama/common/services/instruction_process.py',
               'docs/construction/ia/WAMA_LLM.md §2bis',
-              annexes=('wama/common/tests/tests_translator.py',),
               depends_on=('card_pipelines', 'translation_process')),
     Mechanism('fusion_process', "Process « Meilleure version » d'une card",
               "L'étape COMMUNE de fusion des VARIATIONS d'une card (2026-12-21, marche 7 palier 4 ; "

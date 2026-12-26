@@ -2652,4 +2652,10 @@ fini. Construit :
   30 min d'abord, trop court : du 21 au 26/12, sept écarts de 32 à 96 min entre deux commits d'une même nuit.
 
 ⚠ Ce que ça ne garantit pas : une nuit de développement jusqu'au matin ne joue que les tests critiques. Un travail qui ne
-commite rien pendant une heure n'est pas vu, et une campagne PARTIE puis coupée par une relance n'est pas reprise. ⏳ À vérifier sur le premier rapport d'une vraie nuit (`planned.held`).
+commite rien pendant une heure n'est pas vu.
+
+✅ **Une campagne partie puis COUPÉE par une relance repart** (2026-12-26) : le battement suivant la relance, deux fois au
+plus par nuit, si le worker de sa file a redémarré après qu'elle y est entrée et qu'elle n'a pas rendu son rapport
+(`nightly_plan._was_cut`). Le rapport d'une campagne planifiée s'écrit au fil de l'eau (`unfinished` : le scénario en cours) :
+les verdicts d'avant la coupure restent, et la reprise ne les rejoue pas. La page Exploitation le dit « en cours ou coupée ».
+⏳ À vérifier sur le premier rapport d'une vraie nuit (`planned.held`).

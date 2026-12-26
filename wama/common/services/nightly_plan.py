@@ -515,6 +515,11 @@ WINDOW_CACHE_S = 1800
 HELD_START_MARGIN = timedelta(hours=1)
 #: La marque « cette nuit a eu sa campagne », posée une seule fois (`cache.add`).
 NIGHT_MARK_S = 36 * 3600
+#: Une campagne coupée reprend au plus ce nombre de fois dans la nuit : un test qui tue son worker ne
+#: doit pas le retuer jusqu'au matin.
+MAX_RESUMES = 2
+#: La file de la campagne (`CELERY_TASK_ROUTES`), dont le worker date sa mise en service.
+NIGHTLY_QUEUE = 'nightly'
 
 
 def campaign_cap() -> timedelta:
@@ -536,6 +541,35 @@ def _night_mark(morning: date) -> str:
     return f'wama:nightly:night:{morning.isoformat()}'
 
 
+def note_campaign_began(morning: date) -> None:
+    """La campagne de cette nuit est ENTRÉE dans son worker (`tasks.run_nightly_tests_task`). Avant,
+    son message attend en file, et la relance du worker ne la coupe pas."""
+    from django.core.cache import cache
+    from django.utils import timezone
+    mark = cache.get(_night_mark(morning))
+    if isinstance(mark, dict):
+        cache.set(_night_mark(morning), dict(mark, began=timezone.now().isoformat()), NIGHT_MARK_S)
+
+
+def note_campaign_ended(morning: date) -> None:
+    """Son rapport est écrit : une relance du worker après cette heure n'a rien coupé."""
+    from django.core.cache import cache
+    mark = cache.get(_night_mark(morning))
+    if isinstance(mark, dict):
+        cache.set(_night_mark(morning), dict(mark, ended=True), NIGHT_MARK_S)
+
+
+def _was_cut(mark) -> bool:
+    """PREUVE qu'une campagne partie est morte : le worker de sa file a démarré APRÈS qu'elle y est
+    entrée, et elle n'a pas rendu son rapport. La même preuve que pour un message orphelin
+    (`global_queue.consumer_ready_at`). Sans date connue, rien n'est conclu."""
+    from .global_queue import consumer_ready_at
+    if not isinstance(mark, dict) or not mark.get('began') or mark.get('ended'):
+        return False
+    ready = consumer_ready_at(NIGHTLY_QUEUE)
+    return bool(ready and ready > datetime.fromisoformat(mark['began']))
+
+
 def _cached_window(morning: date) -> tuple:
     """`(début effectif, fin effective)` de la plage de la nuit, gardés `WINDOW_CACHE_S` : le
     battement passe toutes les dix minutes, la plage ne change pas d'un battement à l'autre."""
@@ -555,7 +589,11 @@ def start_if_due(now: Optional[datetime] = None) -> dict:
     fait que le dire (`waiting` : l'heure d'ouverture ; `closed` : la plage est passée ; `already` :
     la campagne de cette nuit est partie ; `held` : du développement est en cours). Retenue, elle
     n'est PAS partie : une campagne qui attendait dans son worker était perdue à la première relance
-    de WAMA, et ces nuits-là on relance (relecture à neuf du 2026-12-26)."""
+    de WAMA, et ces nuits-là on relance (relecture à neuf du 2026-12-26).
+
+    Partie puis COUPÉE par une relance (`_was_cut`), elle repart (`resumed`), `MAX_RESUMES` fois au
+    plus : le plan est refait, et ce que le rapport écrit au fil de l'eau dit déjà joué cette nuit
+    n'est plus dû (`last_nights`)."""
     from django.core.cache import cache
     from django.utils import timezone
 
@@ -567,17 +605,24 @@ def start_if_due(now: Optional[datetime] = None) -> dict:
         return dict(answer, waiting=begins.isoformat())
     if now >= ends:
         return dict(answer, closed=ends.isoformat())
-    already = cache.get(_night_mark(morning))
-    reason = '' if already or now >= ends - HELD_START_MARGIN else held_by(False)
+    mark = cache.get(_night_mark(morning))
+    resumes = mark.get('resumes', 0) if isinstance(mark, dict) else 0
+    cut = resumes < MAX_RESUMES and _was_cut(mark)
+    if mark and not cut:
+        return dict(answer, already=mark['at'] if isinstance(mark, dict) else mark)
+    reason = '' if now >= ends - HELD_START_MARGIN else held_by(False)
     if reason:
         return dict(answer, held=reason)
-    if not cache.add(_night_mark(morning), now.isoformat(), NIGHT_MARK_S):
-        return dict(answer, already=cache.get(_night_mark(morning)))
+    fresh = {'at': now.isoformat(), 'resumes': resumes + 1 if cut else 0}
+    if cut:
+        cache.set(_night_mark(morning), fresh, NIGHT_MARK_S)
+    elif not cache.add(_night_mark(morning), fresh, NIGHT_MARK_S):
+        return dict(answer, already=now.isoformat())          # un autre battement vient de la lancer
     from wama.common.tasks import run_nightly_tests_task
     run_nightly_tests_task.apply_async(kwargs={'night': morning.isoformat()})
-    logger.info("[nightly] campagne de la nuit du %s démarrée (plage %s → %s)", morning,
-                begins.isoformat(), ends.isoformat())
-    return dict(answer, started=now.isoformat())
+    logger.info("[nightly] campagne de la nuit du %s %s (plage %s → %s)", morning,
+                'REPRISE après une coupure' if cut else 'démarrée', begins.isoformat(), ends.isoformat())
+    return dict(answer, **{'resumed' if cut else 'started': now.isoformat()})
 
 
 def run_planned_night(morning: date, plans=None) -> dict:

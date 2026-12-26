@@ -510,7 +510,7 @@ Registre déclaratif de scénarios + runner sérialisé VRAM-aware (wired/ui/con
   - `run_all(scenarios: Optional[List[Scenario]]=None, write: bool=True, cadence: Optional[str]=None, deadline=None, costs: Optional[dict]=None, always=(), planned:…` — Joue les scénarios EN SÉRIE, téardown VRAM avant/après chacun. Retourne le rapport.
   - `build_report(results: List[ScenarioResult]) -> dict`
   - `reports_dir() -> Path` — Le dossier des rapports nocturnes — LE chemin, pour qui les écrit et qui les relit.
-  - `write_report(report: dict) -> Path`
+  - `write_report(report: dict, path: Optional[Path]=None) -> Path` — Écrit un rapport, daté de maintenant ; `path` : réécrit celui d'une campagne en cours.
   - `recent_reports(limit: int=6) -> list` — Les derniers rapports nocturnes, le plus récent d'abord : `[{'file', 'generated_at',
   - `functional_grid() -> dict` — La grille FONCTIONNELLE (2ᵉ grille de `WAMA_VERIFICATION §2`, décidée le 22/08 et
   - `register_examples() -> None`
@@ -3758,7 +3758,6 @@ Parsing des fichiers batch (txt/csv/pdf/docx) et cycle de vie du lot. Depuis le 
   - `parse_media_list_batch(file_path: str) -> Tuple[List[Dict], List[str]]` — Parse a batch file containing one media path or URL per line.
   - `ligne_est_une_reference(ligne: str) -> bool` — Cette ligne DÉSIGNE-T-ELLE un fichier (URL ou chemin) ? — critère structurel.
   - `parse_composer_batch(file_path: str, default_model: str='musicgen-small', default_duration: float=10.0) -> Tuple[List[Dict], List[str]]` — Parse a Composer batch file (pipe-separated).
-  - `parse_pipe_batch(file_path: str, schema: List[Dict]) -> Tuple[List[Dict], List[str]]` — Generic parser for pipe-separated batch files.
   - `parse_unified_batch_line(line: str) -> Optional[Dict]` — Parse une ligne à balises → ``{input, prompt, reference, output, options{}}``.
   - `is_unified_batch_text(text: str) -> bool` — True si le fichier utilise le format à balises (1ʳᵉ ligne utile commence par une balise).
   - `parse_structured_batch_text(text: str) -> Tuple[List[Dict], List[str]]` — Parse un batch STRUCTURÉ (CSV à en-têtes OU balises) → items normalisés.

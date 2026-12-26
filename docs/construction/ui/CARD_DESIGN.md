@@ -392,9 +392,9 @@ coquilles, complétée, est la page entière) ; au navigateur, `<app>.queue_sear
   hérite des réglages du batch SAUF ceux modifiés au niveau item (y compris fichier de référence).
   Implémenté dans le Transcriber (`transcriber/views.py`) — **À CENTRALISER dans `common/`** (aujourd'hui per-app).
   🔄 *État au 2026-10-31 (mesuré)* : le réglage de lot est CENTRALISÉ — fabrique commune
-  `make_batch_views` (`common/utils/batch_views.py:677-729` : `batch_update`, ↑ `batch_promote`,
+  `make_batch_views` (`common/utils/batch_views.py` : `batch_update`, ↑ `batch_promote`,
   ↓ `batch_realign`, référence retenue par `common/services/batch_settings.py`), le transcriber la
-  consomme (`transcriber/views.py:129-145`, plus de logique propre). ⚠ Mais la règle « override +
+  consomme (`transcriber/views.py`, plus de logique propre). ⚠ Mais la règle « override +
   héritage » n'est PAS celle du code : la ⚙ de lot écrit ses valeurs sur CHAQUE fille qui ne tourne
   pas (`_apply_to_elements`, l.635-656), réglages individuels compris — modèle décrit par
   `MODES_QUEUE_UX §5ter` (référence + ↑/↓).
@@ -815,9 +815,9 @@ Lié : `WAMA_APP_CONVENTIONS.md` (§boutons, §22 inspecteur), `WAMA_APP_GENERAT
   rouge=échec. **Pas d'état « config/staging » distinct.**
 - **À l'ajout** : `focusCard` (scroll-center + pulse + sélection inspecteur), **PAS de modale bloquante**.
 - **Supersede** : la note antérieure « card nouveau → devient orange pour config » (plus besoin).
-- **Concrètement (Transcriber, ✅ fait le 2026-06-29 — `transcriber/views.py:487`,
-  `transcriber/index.html:217` ; résidu : la clé `'staged': True` des réponses JSON d'upload,
-  `views.py:369,418` — vérifié le 2026-10-31)** : retirer le sous-système **staging** — vues `stage_commit`/
+- **Concrètement (Transcriber, ✅ fait le 2026-06-29 — `transcriber/views.py`,
+  `transcriber/index.html` ; résidu : la clé `'staged': True` des réponses JSON d'upload,
+  `views.py` — revérifié le 2026-12-26)** : retirer le sous-système **staging** — vues `stage_commit`/
   `stage_commit_all`/`stage_clear`/`stage_update_all` + URLs, `#stagingZone` + JS `stagePost`/`stageCommit`…,
   le flag `staged` (l'upload crée directement un **brouillon en file**). Vérifier que start-all / batch-settings
   / inspecteur couvrent l'usage « configurer N puis lancer ».
@@ -1208,7 +1208,7 @@ cyan (mère `wcv3--batch-parent`, filles fond `#0d1a1a`).
 fige pas une anatomie avant de l'avoir vue tourner. La brique `_card_chips.html` n'a PAS été touchée
 (elle sert aussi l'avatarizer) — l'attribut `section=` du §11 reste à faire. *(⚠ dépassé : `section=`
 livré, cf. plus bas « L'attribut `section=` … est LIVRÉ » ; `card_chips.chips_by_section` appelé par
-les vues des apps, ex. `converter/views.py:995` — vérifié le 2026-10-31.)*
+les vues des apps, ex. `converter/views.py` — revérifié le 2026-12-26.)*
 
 **Ce que la maquette ne pouvait pas révéler** (et qui a coûté 4 itérations mesurées) :
 
@@ -1749,7 +1749,7 @@ Trois pièges, tous rencontrés :
    - le centre et le volet d'une page d'app sont UNE disposition (`volet.py:49-53`) : la file peut
      déjà être glissée dans la colonne du volet (`wama-brick-layout.js:161-193`), jamais essayé ;
      Direct ne déplace rien sur une page disposée (`wama-direct.js:21-22`) ;
-   - un AGENCEMENT (`PageLayout`, `common/models.py:1161`) garde places, tailles, piles, briques
+   - un AGENCEMENT (`PageLayout`, `common/models.py`) garde places, tailles, piles, briques
      retirées et ajoutées d'une page, et peut en devenir le défaut.
    **Proposition du 2026-12-13 (soir) — UNE brique composée « Card », pas une brique de plus :**
    1. *Une card, cinq parties-briques* : Entrée, Réglages, Sortie, État, Actions entrent au registre ;
@@ -2296,7 +2296,7 @@ prend donc sa place parmi les onglets, et sa modalité unique **ARME** (le clic 
 la règle des deux temps du §11.9 A, sans exception). ⚠ Il lui faut sa **déclaration** : il est
 encore le littéral `show_live` (transcriber seul). Le lecteur existe désormais — la condition
 « jamais une déclaration sans consommateur » est levée. *(✅ soldé le 2026-09-28 — Étape 2 plus
-bas, capacité `has_live_input`, `app_registry.py:586-597,1812` ; vérifié le 2026-10-31.)*
+bas, capacité `has_live_input`, `app_registry.app_has_live_input` ; revérifié le 2026-12-26.)*
 
 **D bis. Le RÉSULTAT INSTANTANÉ est une capacité, pas une modalité** (décision Fabien du
 2026-10-16 : le Translator « à la DeepL », *« sinon, on perd le côté instantané »*). Sous la
@@ -2477,7 +2477,7 @@ lecteur — il existe désormais). *(✅ soldé le 2026-09-28 — Étape 2, `has
    imager` casse le boot. Coût de la correction mesuré : **0 consommateur** de
    `imagegeneration_set` dans tout le dépôt, donc 1 ligne + 1 migration sans SQL réel.
    **Décision de Fabien** — ~~non appliqué de ma propre initiative (modèle d'app en place)~~.
-   ✅ **Appliqué le 2026-09-05** : `wama/imager/models.py:143-152`, `related_name='image_generations'`
+   ✅ **Appliqué le 2026-09-05** : `wama/imager/models.py`, `related_name='image_generations'`
    — la jumelle `imager_01` ne casse plus le boot (vérifié le 2026-10-31).
 
 **G. Reste à trancher avant tout code** :

@@ -184,7 +184,7 @@ utilisateurs · matrice d'accès · connexion (×2) · validation d'inscription 
 |---|---|
 | `hideOnInspect` | 4 / 16 |
 | `onDeselect` | 2 / 16 |
-| `keepMediaSection` | **2 / 16** (model_manager ; + avatarizer le 22/08, cf. §4③) — + journal et calendrier le 2026-10-18. ⚠ *Au 2026-10-31 (mesuré)* : il ne reste que model_manager (`'no-selection'`, `model_manager/index.html:2211`) — avatarizer retiré le 2026-09-29 (`avatarizer/index.html`), journal et calendrier le 2026-10-28 (§3, `journal.html:149`) |
+| `keepMediaSection` | **2 / 16** (model_manager ; + avatarizer le 22/08, cf. §4③) — + journal et calendrier le 2026-10-18. ⚠ *Au 2026-10-31 (mesuré)* : il ne reste que model_manager (`'no-selection'`, `model_manager/index.html`) — avatarizer retiré le 2026-09-29 (`avatarizer/index.html`), journal et calendrier le 2026-10-28 (§3, `journal.html:149`) |
 | `showOnInspect` · `settingsTitleInspect` | **1 / 16** chacune — `showOnInspect` + calendrier le 2026-10-18 |
 
 > Chiffres du 22/08, non remesurés depuis : seuls les ajouts du 2026-10-18 sont comptés à la main.
@@ -2078,7 +2078,7 @@ page de zéro.)*
   liraient « composer une brique » à côté de « le Composer » ;
 - un préréglage porté par une composée pour ce qu'elle contient existe déjà, pour les TOUCHES
   (`part_keys`, `surfaces.py`, 2026-12-08, ci-dessus) ; l'agencement d'une page est une ligne de
-  `PageLayout` (`common/models.py:1161-1184`) dont la clé `page` désigne déjà « le volet d'une page
+  `PageLayout` (`common/models.py`) dont la clé `page` désigne déjà « le volet d'une page
   ou une SURFACE » — une clé de brique composée y entrerait sans table neuve, avec la même voie
   privé → proposé → validé par un administrateur ;
 - la bande des process de la card est une liste de LIGNES (`_card_processes.html`, rendue à partir de
@@ -3277,8 +3277,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     d'une page sans section ; `TrackLanesTest` — les gestes `earlier`/`later`, `02e87df5e`) ;
     `tests_mecanismes_scan.OneFileOneOwnerTest` rouge par l'entrée `overlay_layers`
     (`4a191c099`, qui annexe `surfaces.py`, `volet.py` et `wama-preview-overlay.js`, déjà
-    comptés ailleurs — ✅ retirées de ses annexes le 2026-12-26 ; reste `tests_translator.py`, entre
-    `translator` et `instruction_process`) ; une référence périmée de `check_docs` (`PROJECT_STATUS.md:34369` →
+    comptés ailleurs — ✅ retirées de ses annexes le 2026-12-26, comme `tests_translator.py`, que se
+    partageaient `translator` et `instruction_process`) ; une référence périmée de `check_docs` (`PROJECT_STATUS.md:34369` →
     `user_datasets.py` l. 134, citation soldée par `4c907bd68`).
 - ✅ **Marche 2 — LÂCHER SUR UNE FRONTIÈRE JOINTE INSÈRE ENTRE LES DEUX — 2026-12-20** (Fabien :
   « poursuis avec l'insertion sur frontière »). gridstack, au lâcher, pose une brique par-dessus et
@@ -3587,7 +3587,7 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       groupes quand il ajoute ou retire une brique (`volet._keep_bricks` porte `tabs`), mais n'a aucun
       outil pour les gestes eux-mêmes — déplacer, épingler, imbriquer, superposer, ouvrir un onglet ;
       ses outils d'agencement sont la lecture, les touches, ajouter / retirer une brique, remettre à
-      zéro, proposer / partager / adopter (`tool_api.py:953-1248`) : à verser au chantier API
+      zéro, proposer / partager / adopter (`tool_api.py`, `*_page_layout*`) : à verser au chantier API
       (`WAMA_HARNESS §9`).
 
 - ✅ **MARCHE 4 — 4.1 et 4.2 livrées le 2026-12-21** (mandat de Fabien, le soir même : *« Déposer à

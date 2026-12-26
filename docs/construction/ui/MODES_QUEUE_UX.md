@@ -120,10 +120,10 @@ apps pour un même usage et reviendraient sur `app_modes`.
 **Constat mesuré le 2026-11-10** :
 - la ligne File d'attente / Console / À propos / Aide est au niveau de la PAGE
   (`common/templates/common/app_modern_base.html:120-143`) ; les onglets de domaine sont DANS la file
-  (`_domain_tabs.html`, inclus par `anonymizer/index.html:414` ; `wama-modes.js:135-148`) — d'où
+  (`_domain_tabs.html`, inclus par `anonymizer/index.html` ; `wama-modes.js:135-148`) — d'où
   « File d'attente [50] » puis « Image/Vidéo [50] » « Document [2] » : deux lignes d'onglets, un
-  compte redit (et `#queueCount` en double sur la page de l'anonymizer, `app_modern_base.html:125` et
-  `anonymizer/index.html:437`) ;
+  compte redit (et `#queueCount` en double sur la page de l'anonymizer, `app_modern_base.html` et
+  `anonymizer/index.html` — relevé du 2026-12-26 : il n'y est plus qu'une fois, dans le socle) ;
 - l'À propos et l'Aide sont PAR APP (`/common/about/<app>/`, `/common/help/<app>/`) :
   `common/app_about.py` n'a aucune notion de domaine (le mot n'y figure qu'en prose, l.330) ; la
   Console filtre par nom d'app seulement (`console.js:99-103`, aucune notion de domaine) ;
@@ -131,7 +131,7 @@ apps pour un même usage et reviendraient sur `app_modes`.
 - le titre et le sous-titre sont rendus au serveur, sans domaine ; neuf apps réécrivent le bloc
   `app_description` à la main malgré `app_modern_base.html:114` (huit `base.html` et l'avatarizer
   dans son `index.html` ; le générateur l'écrit aussi, `codegen/templates_gen.py`) — celui de l'anonymizer
-  (`anonymizer/base.html:10`, « visages et plaques ») contredit `APP_CATALOG` (`app_registry.py:1321-1322`,
+  (`anonymizer/base.html:10`, « visages et plaques ») contredit `APP_CATALOG` (`app_registry.py`,
   qui cite les documents) ;
 - le domaine choisi se retient en `localStorage` (`wama-app-base.js:572-581`), donc par navigateur,
   pas par compte, et ne vit pas dans l'URL ;
@@ -205,7 +205,7 @@ changement (cf. `WAMA_SCENES_3D.md §3.7`).
 ou une variante) ; la forme du sélecteur ; le domaine par URL et par compte ; le rattachement
 modèle ↔ domaine (mesurer d'abord) ; l'ordre : socle → À propos/Aide → Console → générateur.
 Outils de la session : le plugin `frontend-design` (déjà prescrit pour la direction visuelle,
-`ROADMAP.md:297-301`), le skill `/smoke` pour juger sur la page servie.
+`ROADMAP`), le skill `/smoke` pour juger sur la page servie.
 
 ### ✅ Décidé par Fabien et livré le 2026-11-12 — le socle
 
@@ -350,7 +350,7 @@ forme du sélecteur et des sous-menus.
 > réel n'est PAS un mode ; c'est une **affordance de la card d'entrée** (`show_live` de
 > `_new_item_card`, Speak transcriber). *(Corrigé le 2026-10-31 : c'est le port « En direct » de la
 > card d'entrée v4, déclaré par la capacité d'app `has_live_input` depuis le 2026-09-28 —
-> `app_registry.py:586-597`, ex-`show_live`, retiré.)* Cf. `REMOVAL_LEDGER F6` + `TRANSCRIBER_REFERENCE_AUDIT §1`.
+> `app_registry.app_has_live_input`, ex-`show_live`, retiré.)* Cf. `REMOVAL_LEDGER F6` + `TRANSCRIBER_REFERENCE_AUDIT §1`.
 > Le P4 du plan ci-dessous est donc caduc. Section conservée comme historique du raisonnement.
 - Devient le **mode « temps réel »** d'une app qui le déclare → intégré au switch, **généré par
   description**, homogène. Card **unitaire**.

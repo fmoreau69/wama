@@ -13082,11 +13082,12 @@ la piste d'un réglage est une piste de MARQUES, montrée et retouchée par ce q
 - Gardes : `tests_setting_tracks` (gestes par la route, image clé automatique reprise, ligne d'une face à axe et
   pas d'une image, lecture par la route des marques, assistant ; sous V8 : gestes offerts, outils, courbe = ce
   que lisent les process, zone de l'aperçu).
+- ⏳ `decision:piste-de-reglage-d-un-lot` la piste de réglage d'un LOT, à trancher : aujourd'hui un réglage qui varie
+  dans le temps se pose sur une card, pas sur un lot.
 - ⏳ **Reste** : les contrôleurs (marche 4) ; les
   poignées libres d'une forme `bezier` se posent par l'assistant ou la route, pas encore à la souris ; la forme se
   choisit dans un champ à complétion (`listShapes`, une 3ᵉ liste locale à côté de `wama-detections.js` et
-  `wama-share.js` : un « choisir parmi » de `WamaApp.ask` serait la brique) ; la piste
-  d'un LOT (à trancher) ; la comparaison de deux
+  `wama-share.js` : un « choisir parmi » de `WamaApp.ask` serait la brique) ; la comparaison de deux
   versions (`version_compare`) ne dit pas encore un changement de piste ; d'autres lecteurs (curseurs de zone de
   l'Anonymizer, effets ffmpeg par tranches, la piste de vitesse). *La surcharge sur une PLAGE (piste automatique
   dense) est prise pour une passe enregistrée le 2026-12-07 (marche 3, ci-dessous) ; pour une image clé posée à la

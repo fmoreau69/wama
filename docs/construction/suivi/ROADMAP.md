@@ -9553,7 +9553,7 @@ datés vieillissent bien — mais il n'en fait pas la preuve.
 **Décisions qui attendent Fabien, relues le 2026-12-26** (le détail vit à la section nommée ; cette
 table est un INDEX daté, elle ne se met pas à jour, la ligne d'origine si ; **la liste vivante est celle du
 point de reprise**, `PROJECT_STATUS.md` « Décisions en attente », tirée des lignes qui portent un identifiant ; sans
-identifiant, faute de ligne d'origine retrouvée : quotas des clés d'instance, piste de réglage pour un lot, crochets
+identifiant, faute de ligne d'origine retrouvée : crochets
 déclaratifs, périmètre de `described`, définition des événements, « propre à une source », nom des préréglages) :
 
 | domaine | ce qui attend | où |

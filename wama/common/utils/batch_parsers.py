@@ -19,11 +19,6 @@ Type B — Content generation (apps créant de nouveaux fichiers) :
     Cols 3+ (opt) : paramètres spécifiques à l'app (modèle, voix, durée…)
     Apps : synthesizer, composer, imager
     → parse_structured_batch_text()
-
-Schéma de colonne (pour parse_pipe_batch, sans appelant depuis le format structuré — relevé du 2026-12-26) :
-    {'name': str, 'required': bool, 'default': any,
-     'type': 'str'|'float'|'int', 'min': num, 'max': num,
-     'choices': list|None, 'add_ext': str|None}
 """
 
 import os
@@ -405,119 +400,6 @@ def _parse_composer_lines(
             'given': given,
             'line_num': line_num,
         })
-
-    return tasks, warnings
-
-
-# ---------------------------------------------------------------------------
-# Generic pipe-separated batch parser (all apps, schema-driven)
-# ---------------------------------------------------------------------------
-
-def parse_pipe_batch(
-    file_path: str,
-    schema: List[Dict],
-) -> Tuple[List[Dict], List[str]]:
-    """
-    Generic parser for pipe-separated batch files.
-
-    Each app defines its own schema — a list of column descriptors:
-
-        schema = [
-            {'name': 'output_filename', 'required': True,  'type': 'str',   'add_ext': '.wav'},
-            {'name': 'text',            'required': True,  'type': 'str'},
-            {'name': 'voice',           'required': False, 'type': 'str',   'default': None},
-            {'name': 'speed',           'required': False, 'type': 'float', 'default': 1.0,
-             'min': 0.5, 'max': 2.0},
-            {'name': 'language',        'required': False, 'type': 'str',   'default': ''},
-        ]
-
-    Column descriptor keys:
-        name      (str)  : key in the output dict
-        required  (bool) : if True, empty value → row is skipped with a warning
-        type      (str)  : 'str' | 'float' | 'int'  — coercion applied
-        default   (any)  : value used when column is absent or empty
-        min / max (num)  : optional range clamp + warning for numeric types
-        choices   (list) : optional allowed values; unknown value → warning, use default
-        add_ext   (str)  : if set and the value has no extension, this extension is appended
-
-    Returns:
-        (tasks, warnings)
-        Each task dict has all 'name' keys from the schema + 'line_num'.
-    """
-    raw_text = extract_batch_file_text(file_path)
-    return _parse_pipe_with_schema(raw_text, schema)
-
-
-def _parse_pipe_with_schema(
-    text: str,
-    schema: List[Dict],
-) -> Tuple[List[Dict], List[str]]:
-    tasks: List[Dict] = []
-    warnings: List[str] = []
-
-    for line_num, line in enumerate(text.splitlines(), start=1):
-        line = line.strip()
-        if not line or line.startswith('#'):
-            continue
-
-        parts = [p.strip() for p in line.split('|')]
-        task: Dict = {'line_num': line_num}
-        skip = False
-
-        for col_idx, col in enumerate(schema):
-            name     = col['name']
-            required = col.get('required', False)
-            default  = col.get('default', None)
-            col_type = col.get('type', 'str')
-            choices  = col.get('choices')
-            add_ext  = col.get('add_ext')
-
-            # Raw value from parts or absent
-            raw = parts[col_idx].strip() if col_idx < len(parts) else ''
-
-            if not raw:
-                if required:
-                    warnings.append(f"Ligne {line_num} : colonne '{name}' requise mais vide — ligne ignorée")
-                    skip = True
-                    break
-                task[name] = default
-                continue
-
-            # Type coercion
-            if col_type in ('float', 'int'):
-                try:
-                    value = float(raw) if col_type == 'float' else int(raw)
-                    lo, hi = col.get('min'), col.get('max')
-                    if lo is not None and value < lo:
-                        warnings.append(f"Ligne {line_num} : '{name}' = {value} < min {lo}, ajusté")
-                        value = lo
-                    if hi is not None and value > hi:
-                        warnings.append(f"Ligne {line_num} : '{name}' = {value} > max {hi}, ajusté")
-                        value = hi
-                    task[name] = value
-                except ValueError:
-                    warnings.append(
-                        f"Ligne {line_num} : '{name}' = '{raw}' invalide pour type {col_type}, "
-                        f"utilisation de la valeur par défaut ({default})"
-                    )
-                    task[name] = default
-            else:
-                value = raw
-                if choices and value not in choices:
-                    warnings.append(
-                        f"Ligne {line_num} : '{name}' = '{value}' non reconnu "
-                        f"(valeurs: {choices}), utilisation de la valeur par défaut ({default})"
-                    )
-                    value = default
-                if add_ext and value and not os.path.splitext(value)[1]:
-                    value = value + add_ext
-                task[name] = value
-
-        if not skip:
-            tasks.append(task)
-
-    if not tasks:
-        warnings.append("Aucune entrée valide trouvée dans le fichier batch")
 
     return tasks, warnings
 

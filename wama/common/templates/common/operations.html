@@ -137,7 +137,8 @@
              data-s-order="{{ forloop.counter }}" data-s-label="{{ r.file }}" data-s-since="{{ r.file }}">
           <h4>{{ r.generated_at|slice:":16"|default:r.file }}
             {% if r.failed %}<span class="badge bg-danger">{{ r.failed }} rouge{{ r.failed|pluralize }}</span>
-            {% else %}<span class="badge bg-success">vert</span>{% endif %}
+            {% elif not r.unfinished %}<span class="badge bg-success">vert</span>{% endif %}
+            {% if r.unfinished %}<span class="badge bg-info text-dark" title="{{ r.unfinished }}">en cours ou coupée</span>{% endif %}
             {% if r.unanswered %}<span class="badge bg-warning text-dark">{{ r.unanswered }} sans verdict</span>{% endif %}
             {% if r.over_time %}<span class="badge bg-secondary">{{ r.over_time }} hors délai</span>{% endif %}
           </h4>

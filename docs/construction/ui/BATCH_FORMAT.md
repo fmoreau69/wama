@@ -23,9 +23,9 @@ les autres. Ajouter un champ ne casse pas les fichiers existants.
 ### ⚠ `-o / --output` : le NOM est honoré, la DESTINATION ne l'est pas encore (mesuré 2026-08-25)
 
 La ligne ci-dessus annonce « nom/**chemin** de sortie ». Le parseur à balises range bien la valeur
-sous la clé `output` (`batch_parsers.py:582`, élément initialisé l.597), que les apps recopient en
-`output_filename` (ex. `composer/utils/batch_parser.py:71`, `synthesizer/utils/batch_parser.py:79`)
-*(clé et lignes corrigées le 2026-10-31)*, mais **aucune app n'en dérive un dossier** : la sortie
+sous la clé `output` (`batch_parsers._UNIFIED_FLAG_MAP`), que les apps recopient en
+`output_filename` (ex. `composer/utils/batch_parser.py`, `synthesizer/utils/batch_parser.py`)
+*(clé corrigée le 2026-10-31)*, mais **aucune app n'en dérive un dossier** : la sortie
 retombe dans le `upload_to` de l'app (`media/<app>/<user>/output/`). Le champ est donc, à ce jour,
 un nom — pas une destination. **La doc promettait plus que le code ne fait** ; le noter ici plutôt
 que de laisser le prochain le découvrir en le testant.
@@ -307,7 +307,7 @@ Il existe sous **deux** formes qu'il ne faut pas confondre :
 - **sans en-tête, positionnel** — `nom|prompt|modèle|durée` : c'est le format **originel**,
   conservé pour la compatibilité des fichiers déjà importés dans le **synthesizer**. Il
   n'est compris que par le synthesizer (`batch_parser._parse_pipe_lines` ; corrigé le 2026-12-26 :
-  `parse_pipe_batch()`, cité ici, n'a plus d'appelant), et n'est vu ni par
+  `parse_pipe_batch()`, cité ici, n'avait plus d'appelant : retiré, `REMOVAL_LEDGER R330`), et n'est vu ni par
   `is_structured_batch_text()` ni par les apps média.
 
 > **En-tête requis ?** Non, et il ne doit pas le devenir : le positionnel sans en-tête

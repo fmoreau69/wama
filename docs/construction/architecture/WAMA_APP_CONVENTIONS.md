@@ -1492,7 +1492,7 @@ presentation.wav   | Bienvenue dans WAMA | voix_claire | 1.2 | fr
 **Colonnes et options par app** : [`BATCH_FORMAT.md`](../ui/BATCH_FORMAT.md), domicile du format et
 de sa matrice par app ; tout réglage du schéma de l'app passe en option.
 *(2026-12-26 : la table des schémas par colonne tenue ici, et le §9.5 `parse_pipe_batch`, décrivaient un
-parseur qu'aucune app n'appelle.)*
+parseur qu'aucune app n'appelait ; il est retiré, `REMOVAL_LEDGER R330`.)*
 
 ### 9.6 Batch transparent — Détection automatique à l'import
 

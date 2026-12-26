@@ -1774,7 +1774,7 @@ neutralisé (1 401 tirages « system », 45 vides et 0 erreur des deux côtés) 
 de l'assistant et le traducteur ci-dessus, plus les 60 tirages des selects de modèle de langage
 (Describer, Reader, Transcriber, `writer_01`), des locaux à `ilaas:qwen-3.8-27b` ; rien d'autre. Gardes :
 `tests_auto_model` (select et bascule sans compte), contre-épreuves rouges (le module de HEAD).
-⏳ Remarque, antérieure et à trancher : `api_keys.key_for` rend la clé d'instance à un VISITEUR comme
+⏳ `decision:cle-instance-pour-un-visiteur` Remarque, antérieure et à trancher : `api_keys.key_for` rend la clé d'instance à un VISITEUR comme
 au système, partagée ou non, et `cloud_access` ne contrôle rien sans compte connecté — le TIRAGE
 n'ouvre rien à un visiteur, mais un APPEL qui désignerait un modèle sans compte connecté
 emprunterait la clé de l'instance. Aucun appelant ne le fait (relevé : la médiathèque, le

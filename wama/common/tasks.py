@@ -256,8 +256,11 @@ def run_nightly_tests_task(self, app=None, stage=None, cadence=None, night=None)
     if night:
         from datetime import date
 
-        from wama.common.services.nightly_plan import run_planned_night
-        report = run_planned_night(date.fromisoformat(night))
+        from wama.common.services import nightly_plan
+        morning = date.fromisoformat(night)
+        nightly_plan.note_campaign_began(morning)
+        report = nightly_plan.run_planned_night(morning)
+        nightly_plan.note_campaign_ended(morning)
         logger.info("[nightly] %s", report.get('summary'))
         return report.get('summary')
     from wama.common.services.nightly_tests import run_all, select_scenarios
