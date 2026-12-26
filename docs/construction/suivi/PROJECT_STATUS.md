@@ -35735,3 +35735,29 @@ signales »). Domicile du détail : `WAMA_HARNESS §9`, bloc « Trois décisions
   que la section de la brique neuve (elle était déjà en retard sur HEAD) ; jumelle `composer_01` à
   régénérer (chantier de l'agencement) ; un dépassement d'un nom au budget de langue des tests,
   hors de ces fichiers.
+
+## §REPRISE — 2026-12-26 (matin), « BRIQUES UI : REVÉRIFICATION À NEUF, CARTOGRAPHIE DU PORTAGE » — ✅ volets et explorateur corrigés, en service, non poussés — 🔚 session neuve : le portage des pages
+
+**Demande de Fabien** : revérifier l'alignement des volets et des briques ; cartographier ce qui n'est pas porté ; tout
+consigner pour une session neuve ; « Temporaires » qui se rouvre ; ce qui a changé à l'œil dans le volet gauche.
+
+**Fait** (`6bed3a8bb`, `337cb6b05`) : deux relectures à neuf, écarts confrontés au code et corrigés au commun (volets entre
+768 et 992 px, « Par défaut », inversion au clavier, dossiers qui gardent leur état, traits de l'explorateur). Détail,
+gardes et relevé non corrigé : `WAMA_VOLETS §3-ter`, « VOLETS ET BRIQUES, RELUS À NEUF ». La seconde correction
+(`337cb6b05`) n'a pas été relue à neuf ; elle est tenue par ses gestes navigateur et leurs contre-épreuves.
+
+**🔚 POINT D'ENTRÉE DE LA SESSION NEUVE — le portage des pages en briques** :
+1. lire `WAMA_VOLETS §3-ter`, « CARTOGRAPHIE : CE QUI N'EST PAS ENCORE EN BRIQUES » : tableau par famille, les quatre
+   blocages, l'ordre proposé, la méthode et les pièges ; dérouler `/implementation` ;
+2. commencer par le blocage 1 (une clé de disposition par page, `volet.page_key`) : tant qu'il tient, ranger le centre
+   d'une page `/common/…` rangerait celui de toutes ;
+3. premier lot visible : les catalogues à une seule grille ; le Lab reste une session à part (Fabien).
+
+**À trancher par Fabien** : un cadre léger autour des briques, cadenas fermé ; une brique par partie ou une brique
+« contenu » pour les catalogues à plusieurs parties (blocage 4) ; taille et bord d'un volet, par page ou pour toutes.
+
+**Autres rouges vus, pas de ce chantier** : `test_the_view_offers_what_the_track_allows_on_the_chosen_segments`,
+`test_a_section_the_page_fills_is_rendered` (page des langues), `test_a_button_says_its_key_from_the_registry_not_from_its_brick`
+(`brick-segment-list.js`), `test_une_page_sans_section_perd_son_aside_et_rend_sa_largeur` ; la file du Converter du compte
+de test porte deux cards dont les fichiers n'existent plus (`temoin_lot_nocturne_*.wav`) : elles font échouer le verdict
+« console » de `check_tree_send_to_menus`.

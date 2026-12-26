@@ -153,7 +153,8 @@ composition »* (Fabien, 2026-12-23) — à la souris, au clavier et par l'assis
 marche 4). Une page DÉCLARE aussi le cadre que WAMA met autour d'elle (en-tête, explorateur, pied) et peut s'en
 passer : c'est le gabarit d'une app montrée seule (marche 5). ✅ La card composée de briques (2026-12-24 : ses parts s'arrangent comme celles d'une page, sur une card
 pour toutes). ⏳ La publication
-d'une app à son adresse, les pages du monde Lab.
+d'une app à son adresse, les pages du monde Lab, et le centre des catalogues et des pages à part (registres,
+médiathèque, model manager, accueil… : relevé du 2026-12-26, `WAMA_VOLETS §3-ter`, « Cartographie »).
 
 ## 1.3 L'IA est dans la chaîne, pas à côté 📜
 
