@@ -682,9 +682,10 @@ class AComposedSettingIsBornWholeTest(TestCase):
                 for name in catalogue & set(composed):
                     # Each model of a list is judged as if it were alone : an unknown one is named.
                     unknown = dict(_writable_fields(model, schema))[name][-1]
-                    out = T.TOOL_REGISTRY[tool](self.user, **self._call(kwargs, tool), **{name: unknown})
+                    out = T.TOOL_REGISTRY[tool](self.user, **{**self._call(kwargs, tool), name: unknown})
                     self.assertIn(unknown[0], out.get('error', ''), out)
-                out = T.TOOL_REGISTRY[tool](self.user, **self._call(kwargs, tool), **composed)
+                # What the birth of the table already gives (a switch) yields to its composed value.
+                out = T.TOOL_REGISTRY[tool](self.user, **{**self._call(kwargs, tool), **composed})
                 self.assertNotIn('error', out, out)
                 element = model.objects.get(pk=out['item_id'])
                 self.assertEqual(composed, {name: getattr(element, name) for name in composed})

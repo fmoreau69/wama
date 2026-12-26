@@ -4127,26 +4127,129 @@ def _several_values_gesture(page, app, url, gear, model):
         _in_plain_thread(_put_back, model, pk, name, before)
 
 
+def _open_item_gear(page, url, gear):
+    """Recharge la page et ouvre la ⚙ du premier élément visible (options du catalogue arrivées)."""
+    page.goto(url, wait_until='networkidle', timeout=45000)
+    page.wait_for_timeout(1200)
+    if not page.query_selector(f'{gear}:visible'):
+        _deplier_autour(page, gear)
+    page.locator(f'{gear}:visible').first.click(timeout=15000)
+    page.wait_for_selector('.modal.show', timeout=8000)
+    page.wait_for_timeout(2000)   # options du catalogue (endpoint), grisages, aide
+
+
+def _save_item_gear(page):
+    page.locator('.modal.show .modal-footer .btn-primary').first.click(timeout=8000)
+    try:
+        page.wait_for_selector('.modal.show', state='detached', timeout=8000)
+    except Exception:
+        pass
+    page.wait_for_timeout(800)
+
+
+# ── LES DEUX ÉTATS d'un interrupteur (`Param.several` d'un `toggle`, marche 7 voie 1, 2026-12-26) ──
+# « Essayer avec et sans » : la seconde case d'un interrupteur dont la colonne garde plusieurs
+# valeurs. Joué pour toute app dont le schéma d'élément en déclare un — aucune app nommée. Ce que
+# les tests V8 ne voient pas : la case rendue dans la section de son étape, le vrai clic,
+# l'enregistrement par la route (`[true, false]` en base), la RÉOUVERTURE qui la montre cochée, et
+# le clic sur l'interrupteur lui-même, qui reprend une seule valeur.
+_JS_BOTH_BOXES = """() => {
+    const m = [...document.querySelectorAll('.modal.show')].pop();
+    if (!m) return {};
+    const out = {};
+    m.querySelectorAll('[data-several-both]').forEach(both => {
+        const box = document.getElementById(both.getAttribute('data-several-both'));
+        if (!box) return;
+        const row = box.closest('[data-param-row]');
+        out[(row && row.getAttribute('data-param-row')) || box.name || box.id] = {
+            id: box.id, both: both.id, held: both.checked, on: box.checked, locked: box.disabled,
+            note: (both.closest('.wama-several-both') || {}).title || ''};
+    });
+    return out;
+}"""
+
+
+def _several_switch_names(app: str) -> list:
+    """Les INTERRUPTEURS d'élément de `app` qui gardent plusieurs valeurs (`Param.several`, déduit)."""
+    from wama.common.utils.param_schema import _pget, schema_for_app
+    return [_pget(p, 'name') for p in schema_for_app(app) or []
+            if _pget(p, 'several') and _pget(p, 'type') == 'toggle'
+            and 'item' in (_pget(p, 'contexts') or ())]
+
+
+def _both_states_gesture(page, app, url, gear, model):
+    """Cocher « Essayer avec et sans », enregistrer, rouvrir : la card tient `[True, False]` et la ⚙
+    le montre ; puis l'interrupteur seul : une valeur. La valeur d'origine est remise en sortie.
+    Rend (texte, échec|None) ; ('', None) pour une app sans interrupteur à plusieurs valeurs."""
+    names = _in_plain_thread(_several_switch_names, app)
+    if not names or model is None:
+        return '', None
+    name = names[0]
+    pk = page.locator(f'{gear}:visible').first.get_attribute('data-id')
+    if not pk:
+        return '', None
+    pk = int(pk)
+    before = _in_plain_thread(_stored_value, model, pk, name)
+    try:
+        return _both_states_played(page, url, gear, model, pk, name)
+    finally:
+        _in_plain_thread(_put_back, model, pk, name, before)
+
+
+def _both_states_played(page, url, gear, model, pk, name):
+    def open_gear():
+        _open_item_gear(page, url, gear)
+        field = (page.evaluate(_JS_BOTH_BOXES) or {}).get(name)
+        if field:
+            # L'interrupteur d'une ÉTAPE : sa seconde case vit dans la section, repliée par défaut.
+            head = (f'.modal.show details.wama-proc-section:not([open]):has(#{field["both"]}) '
+                    '> summary .wama-proc-title')
+            if page.query_selector(head):
+                page.locator(head).first.click(timeout=8000)
+                page.wait_for_timeout(300)
+        return field
+
+    field = open_gear()
+    if not field:
+        return '', (f"« {name} » garde plusieurs valeurs (colonne JSON) mais sa ⚙ ne montre pas "
+                    "« Essayer avec et sans » — le plan d'essais ne se règle pas depuis la card")
+    page.locator(f'#{field["both"]}').check(timeout=8000)
+    ticked = (page.evaluate(_JS_BOTH_BOXES) or {}).get(name) or {}
+    if not ticked.get('held') or not ticked.get('on') or 'Meilleure version' not in ticked.get('note', ''):
+        return '', f"« {name} » : « Essayer avec et sans » coché, la ⚙ tient {ticked}"
+    _save_item_gear(page)
+    stored = _in_plain_thread(_stored_value, model, pk, name)
+    if stored != [True, False]:
+        return '', f"« {name} » : « Essayer avec et sans » enregistré, la base garde {stored!r}"
+    again = open_gear() or {}
+    if not again.get('held') or not again.get('on'):
+        return '', (f"« {name} » : [True, False] est en base mais la ⚙ rouverte montre {again} — "
+                    "l'enregistrement suivant l'écraserait en silence")
+    if again.get('locked'):
+        # Imposé par une autre étape : l'interrupteur ne se clique pas, la seconde case se décoche.
+        page.locator(f'#{again["both"]}').uncheck(timeout=8000)
+    else:
+        page.locator(f'#{again["id"]}').click(timeout=8000)
+    alone = (page.evaluate(_JS_BOTH_BOXES) or {}).get(name) or {}
+    if alone.get('held'):
+        return '', f"« {name} » : l'interrupteur repris seul, « Essayer avec et sans » reste coché ({alone})"
+    _save_item_gear(page)
+    back = _in_plain_thread(_stored_value, model, pk, name)
+    if not isinstance(back, bool):
+        return '', f"« {name} » : l'interrupteur repris seul et enregistré, la base garde {back!r}"
+    return (f" ; « {name} » : « Essayer avec et sans » → [True, False] en base, relu à la "
+            f"réouverture, puis l'interrupteur seul → {back} ; valeur d'origine remise"), None
+
+
 def _several_values_played(page, url, gear, model, pk, name):
     import json
 
     def open_gear():
-        page.goto(url, wait_until='networkidle', timeout=45000)
-        page.wait_for_timeout(1200)
-        if not page.query_selector(f'{gear}:visible'):
-            _deplier_autour(page, gear)
-        page.locator(f'{gear}:visible').first.click(timeout=15000)
-        page.wait_for_selector('.modal.show', timeout=8000)
-        page.wait_for_timeout(2000)   # options du catalogue (endpoint), grisages, aide
+        _open_item_gear(page, url, gear)
         return (page.evaluate(_JS_SEVERAL_BOXES) or {}).get(name)
 
     def save():
-        page.locator('.modal.show .modal-footer .btn-primary').first.click(timeout=8000)
-        try:
-            page.wait_for_selector('.modal.show', state='detached', timeout=8000)
-        except Exception:
-            pass
-        page.wait_for_timeout(800)
+        _save_item_gear(page)
 
     def open_list(box_id):
         # Le réglage d'une ÉTAPE vit dans sa section, repliée par défaut (2026-11-07) : on l'ouvre
@@ -4477,6 +4580,13 @@ def check_app_settings(app: str, url_path: str):
                 several, broken = _several_values_gesture(page, app, url, SEL_GEAR, modele)
                 if broken:
                     return False, broken
+                # Les deux états d'un interrupteur (« Essayer avec et sans ») : même élément.
+                page.evaluate(_JS_HIDE_TOP_MODAL)
+                page.wait_for_timeout(600)
+                both, broken = _both_states_gesture(page, app, url, SEL_GEAR, modele)
+                if broken:
+                    return False, broken
+                several += both
 
                 detail = (f"⚙ cliqué → modale « {titre} » ouverte avec {champs} champ(s) ; "
                           f"graphies : {graphies or '—'}" + behaviour + demi + several)
