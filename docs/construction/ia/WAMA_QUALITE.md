@@ -5507,7 +5507,8 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      ⚠ L'identité « même dépôt » confond cinq TAILLES de YOLO de plaques : la règle ne vaut qu'entre
      fournisseurs. ⏳ `decision:note-partagee-entre-fournisseurs` — la note d'un modèle sert-elle aussi au même
      modèle servi ailleurs (au tirage, et pour ne pas le réévaluer) ? Et une version quantifiée locale en
-     hérite-t-elle ?
+     hérite-t-elle ? Elle suppose de savoir dire « même modèle » : `decision:identite-unique-du-modele`
+     (`PROSPECTION_PIPELINE`, session du 2026-12-24), à trancher avec elle.
      ⏳ Le graphique du rapport de traduction devra comparer autrement : limités au français, les deux modèles
      d'Albert le ramènent pour de bon à deux paires.
      ⏳ Les autres appels distants d'un bloc (`chat_with_catalog_model` sans `on_delta`, le Writer) gardent la
