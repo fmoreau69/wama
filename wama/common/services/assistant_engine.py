@@ -822,7 +822,7 @@ def _ollama_stream(ollama_url: str, payload: dict, on_delta) -> tuple:
     """
     import httpx
 
-    chunks, usage = [], {'input_tokens': 0, 'output_tokens': 0}
+    chunks, usage, done = [], {'input_tokens': 0, 'output_tokens': 0}, False
     with httpx.Client(timeout=180.0, trust_env=False) as client:
         with client.stream('POST', ollama_url, json=payload) as resp:
             if resp.status_code != 200:
@@ -844,10 +844,16 @@ def _ollama_stream(ollama_url: str, payload: dict, on_delta) -> tuple:
                     chunks.append(fragment)
                     on_delta(fragment)
                 if data.get('done'):
+                    done = True
                     usage = {'input_tokens': data.get('prompt_eval_count', 0),
                              'output_tokens': data.get('eval_count', 0)}
                     from wama.common.utils.ollama_host import learn_load
                     learn_load(payload.get('model'), data)
+    if not done:
+        # Clos sans le message de fin (2026-12-27) : Ollama s'est arrêté en route — la même règle que
+        # `llm_utils._stream_chat`, le début reçu n'est pas une réponse.
+        from wama.common.utils.network_retry import LOCAL_CUT_TEXT
+        return None, _ollama_error(LOCAL_CUT_TEXT, 503)
     return ''.join(chunks), usage
 
 

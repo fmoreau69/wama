@@ -52,6 +52,8 @@ MODEL_ANSWER_SIGNATURES = ('token repeat limit', 'repeating the same chunk', MOD
 #: une panne : aucun modèle n'en répond (`LOCAL_DOWN_TEXT`).
 LOCAL_TIMEOUT_TEXT = "le modèle local n'a pas répondu dans son délai"
 LOCAL_DOWN_TEXT = "Ollama ne répond pas sur cette machine"
+#: … et son flux clos sans le message de fin : ce qui est arrivé n'est pas la réponse.
+LOCAL_CUT_TEXT = f"{LOCAL_DOWN_TEXT} (réponse interrompue avant sa fin)"
 #: Classes d'erreur d'une connexion (par NOM : `requests`, `urllib3`, `httpx` et `huggingface_hub`
 #: ne s'importent pas tous partout, et la lecture ne doit rien importer).
 TRANSIENT_ERRORS = frozenset({

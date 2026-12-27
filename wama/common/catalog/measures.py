@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import logging
 import statistics
-from collections import Counter, defaultdict
+from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
@@ -327,6 +327,7 @@ def _lot_sets() -> List[EvaluationSet]:
     from wama.common.utils.batch_common import batch_elements, batch_of
     from wama.common.utils.preview_registry import PreviewRegistry
     from wama.model_manager.models import AIModel
+    from wama.model_manager.services.internal_quality import distinct_models
 
     user = _evaluation_user()
     if user is None:
@@ -345,6 +346,7 @@ def _lot_sets() -> List[EvaluationSet]:
                                .filter(user=user, app=surface, object_type=element_model.__name__)
                                .exclude(model_key='').values_list('object_id', 'model_key')):
             measured[object_id].add(key)
+        model_of = distinct_models(set().union(*measured.values()))
         lots: Dict[int, object] = {}
         for card in element_model.objects.filter(pk__in=list(measured)):
             lot = batch_of(card)
@@ -374,10 +376,10 @@ def _lot_sets() -> List[EvaluationSet]:
             # Un lot ne COMPARE une tâche qu'à partir de deux modèles mesurés (la règle du rang,
             # `internal_quality.internal_scores`) : un lot d'un seul modèle est un essai de
             # configurations (dégradations, modes de langue), pas une comparaison où entrer.
-            from wama.model_manager.services.internal_quality import distinct_models
-            per_task = Counter(model_task(m) for m in AIModel.objects.filter(
-                model_key__in=set(distinct_models(lot_measured).values())))
-            compared = frozenset(t for t, n in per_task.items() if t and n >= MIN_COMPARED)
+            per_task: Dict[str, set] = defaultdict(set)
+            for m in AIModel.objects.filter(model_key__in=lot_measured):
+                per_task[model_task(m)].add(model_of[m.model_key])
+            compared = frozenset(t for t, seen in per_task.items() if t and len(seen) >= MIN_COMPARED)
             if not first_card or not compared:
                 continue
             reference_config = max(first_card, key=lambda c: (len(by_config[c]), -first_card[c]))

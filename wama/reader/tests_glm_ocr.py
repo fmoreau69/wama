@@ -546,6 +546,7 @@ class TheOcrContractReadsUprightTests(TestCase):
         from wama.common.backends import glm_ocr_backend
         engine, said, answers = glm_ocr_backend.GlmOcrBackend(), [], iter(answers)
         engine.catalogue_key = 'ollama:glm-ocr:latest'
+        self.said, self.slept = said, []
 
         def read(*args, **kwargs):
             answer = next(answers)
@@ -555,7 +556,7 @@ class TheOcrContractReadsUprightTests(TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             source = UprightDocumentTests()._pdf(Path(tmp), [Image.new('RGB', (200, 300), 'white')] * pages)
             with self._counting()[1], mock.patch.object(glm_ocr_backend, '_ocr_image', side_effect=read), \
-                    mock.patch('wama.common.utils.network_retry.time.sleep'), \
+                    mock.patch('wama.common.utils.network_retry.time.sleep', side_effect=self.slept.append), \
                     mock.patch('wama.common.utils.network_retry.failed_retries', return_value=2):
                 try:
                     text = engine.run(source, progress_callback=lambda pct, message: said.append(message))
@@ -574,6 +575,17 @@ class TheOcrContractReadsUprightTests(TestCase):
         loop = RuntimeError('OCR m en échec : Ollama HTTP 500: token repeat limit reached')
         self.assertEqual((loop, []), self._pdf_run(['one', loop, 'never asked']))
         self.assertEqual((outage, 2), (lambda got: (got[0], len(got[1])))(self._pdf_run(['one'] + [outage] * 3)))
+
+    def test_the_retries_of_a_document_are_short_counted_once_and_say_when_they_start_again(self):
+        """2026-12-27, second fresh reader : each page could hold the only worker of the card for minutes, and
+        a stop asked during the wait was seen after the next reading only."""
+        from wama.common.utils.network_retry import RETRY_WAITS_S
+        outage = RuntimeError('OCR m en échec : Ollama HTTP 503: busy')
+        failed, waits = self._pdf_run(['one', outage, 'two', outage, 'three', outage, 'never asked'], pages=4)
+        self.assertEqual((outage, 2), (failed, len(waits)), 'two retries for the document, not for each page')
+        self.assertLessEqual(max(self.slept), max(RETRY_WAITS_S))
+        after = self.said[self.said.index(waits[0]) + 1]
+        self.assertIn('page 2/4', after, 'the progress is told again before the reading')
 
     def test_the_reader_text_reading_uprights_its_image_once(self):
         from wama.reader import tasks

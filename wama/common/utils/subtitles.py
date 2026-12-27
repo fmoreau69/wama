@@ -119,11 +119,17 @@ def _units(words) -> list:
     return units
 
 
+def unspaced(before: str, after: str) -> bool:
+    """Deux bouts de texte se touchent sans espace : `before` finit et `after` commence par un signe d'une
+    écriture qui n'en met pas."""
+    return bool(_SIGN_AT_END.search(before) and re.match(_SIGN, after))
+
+
 def _said(line: list) -> str:
     """Le texte d'une ligne de mots : une espace entre deux, sauf dans une écriture qui n'en met pas."""
     text = ''
     for w in line:
-        joined = w.get('glued') or (_SIGN_AT_END.search(text) and re.match(_SIGN, w['word']))
+        joined = w.get('glued') or unspaced(text, w['word'])
         text += w['word'] if joined or not text else f" {w['word']}"
     return text
 

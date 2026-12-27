@@ -272,6 +272,7 @@ class GlmOcrBackend(OCRBackend):
                 except RuntimeError as exc:
                     failures[page] = exc
 
+            left = None                     # les reprises qui restent au DOCUMENT, comptées à la première
             for i in range(n_pages):
                 pct_start = 15 + int(i / n_pages * 75)
                 msg = (f"{self.reader_label} : page {i + 1}/{n_pages}…" if n_pages > 1
@@ -283,15 +284,25 @@ class GlmOcrBackend(OCRBackend):
                 if i and i in failures:
                     # Une panne PASSAGÈRE après des pages lues les perdait toutes : la page se reprend, par la
                     # règle commune (2026-12-27). À la première page rien n'est perdu : l'échec sort tout de
-                    # suite, et le relais du moteur prend la main.
-                    from wama.common.utils.network_retry import retry_rounds
+                    # suite, et le relais du moteur prend la main. Attentes COURTES et reprises comptées pour
+                    # le document entier : la file de la carte n'a qu'un worker, tous attendent avec lui.
+                    from wama.common.utils import network_retry
+                    if left is None:
+                        left = network_retry.failed_retries()
 
                     def waiting(turn, turns, _count, wait, page=i + 1, at=pct_start):
                         if progress_callback:
                             progress_callback(at, f"Page {page}/{n_pages} : lecteur indisponible, reprise "
                                                   f"{turn}/{turns} dans {wait:g} s")
-                    retry_rounds([i], read, lambda page: str(failures.get(page, '')),
-                                 label=f'{self.reader_label}, page {i + 1}', on_round=waiting)
+
+                    def again(page, at=pct_start, said=msg):
+                        if progress_callback:
+                            progress_callback(at, said)     # un arrêt demandé pendant l'attente se voit ici
+                        read(page)
+                    left -= network_retry.retry_rounds(
+                        [i], again, lambda page: str(failures.get(page, '')), rounds=left,
+                        waits=network_retry.RETRY_WAITS_S, label=f'{self.reader_label}, page {i + 1}',
+                        on_round=waiting)['rounds']
                 if i in failures:
                     raise failures[i]
                 if on_partial:

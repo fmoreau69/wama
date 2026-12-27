@@ -5570,6 +5570,21 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      (`retry_rounds`), sauf la première, où l'échec sort tout de suite.
      Gardes : `test_a_paragraph_too_long_for_one_piece…`, `test_the_text_received_before_an_ollama_error…`,
      `test_an_outage_on_one_page…`, `test_the_text_received_before_the_error_is_the_reading`.
+     ✅ *Quatrième relecture à neuf* (`cd896a97a`), rien de bloquant ; quatre écarts, dont trois que la troisième
+     avait introduits, corrigés : la reprise d'une page d'OCR attendait jusqu'à 6 min PAR PAGE en tenant le seul
+     worker de la carte — attentes courtes (10 puis 30 s), reprises comptées pour le document entier, un arrêt
+     demandé vu avant la relecture ; la lecture d'une note partagée faisait une requête par ligne ; un long
+     paragraphe chinois ou japonais se coupait en pleine phrase et ses traductions se collaient sans espace
+     (`review_chunks` coupe après 。！？, `subtitles.unspaced` dit la jonction) ; la garde des entrées d'une tâche
+     exemptait dix-neuf tâches, elle n'en nomme plus qu'une. Corrigé aussi : l'assistant rendait comme entière la
+     réponse d'un Ollama arrêté en route (`_ollama_stream`, `LOCAL_CUT_TEXT`). Neuf contre-épreuves rouges.
+     Cette dernière correction n'est pas relue à neuf.
+     ⏳ Laissés, sans cas réel à ce jour : un local déclaré `F16` ou `BF16` compte comme compressé, et `transcriber:whisper`
+     aussi (`quantized_base`, une conversion à confirmer) ; deux locaux du même dépôt qu'un distant se comptent
+     pour un ou deux modèles selon l'ordre de leurs noms (`distinct_models`) ; un modèle mesuré deux fois par choix
+     explicite s'admet encore par son autre clé (`_measured_alongside`) ; le choix explicite n'existe qu'en ligne de
+     commande, ni sur la page ni chez l'assistant ; une coupe peut tomber entre deux balises d'un long bloc mis en
+     forme, qui perd alors sa mise en forme, pas son texte.
      ⏳ Laissés : un flux distant clos avant la fin sans raison passe pour complet (`litellm` écrit « stop »
      à sa place ; lu dans le code, jamais observé) ; une note du banc du code rangée sans rien rejouer mais
      d'une autre valeur prend la date du jour ; une boucle distante écarte son modèle des tirages trois minutes sous le motif

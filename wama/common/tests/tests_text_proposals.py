@@ -257,12 +257,15 @@ class StoredProposalsTest(TestCase):
         self.assertEqual(([self.wrong], 1), (got.get('accepted'), got.get('rejected')), got)
         self.item.refresh_from_db()
         self.assertEqual(before.replace('fautif', 'juste'), self.item.result_text)
-        from wama.common.models import ItemRevision
-        self.assertTrue(ItemRevision.objects.filter(object_id=self.item.pk).exists(), 'the first text is kept')
         self.assertEqual(0, T.list_text_proposals(self.owner, 'describer', self.item.pk)['total'])
         self.assertIn('error', T.decide_text_proposals(self.owner, 'describer', self.item.pk, accept=[self.wrong]))
         self.assertIn('error', T.list_text_proposals(self.other, 'describer', self.item.pk))
         self.assertIn('error', T.list_text_proposals(self.owner, 'converter', self.item.pk))
+        # A correction is a gesture of the card's history since 2026-12-13 : undoing it gives the first text back.
+        from wama.common.services import card_history
+        card_history.step(self.item, target='edit:result_text', user=self.owner)
+        self.item.refresh_from_db()
+        self.assertEqual(before, self.item.result_text)
         with mock.patch('wama.common.tasks.propose_text_edits_task.delay'):
             asked = T.request_text_changes(self.owner, 'describer', self.item.pk, 'raccourcis')
         self.assertEqual('running', asked['request']['state'])

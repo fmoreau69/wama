@@ -6617,7 +6617,7 @@ def decide_text_proposals(user, app: str, pk: int, accept=None, reject=None) -> 
     Accept or reject proposed changes on the text of one of the user's items — only those the user
     chose. `list_text_proposals` gives their ids.
 
-    Accepting writes the corrected version of the text; the previous one stays in the item's versions.
+    Accepting writes the corrected version of the text; it is a gesture of the item's history, undone there.
 
     Args:
         app:    app id the item belongs to.

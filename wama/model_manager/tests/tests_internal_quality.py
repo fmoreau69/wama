@@ -6,7 +6,9 @@ pas sur ce que le parc a mesuré ce jour-là.
 from unittest import mock
 
 from django.contrib.auth.models import User
+from django.db import connection
 from django.test import SimpleTestCase, TestCase
+from django.test.utils import CaptureQueriesContext
 
 from wama.common.models import ResultEvaluation
 from wama.model_manager.services.internal_quality import internal_scores, scale_name
@@ -447,6 +449,10 @@ class SharedNoteTest(TestCase):
                          [(e['value'], e['population'], e['note_of']) for k in alone for e in alone[k]])
         self.assertEqual({'one:m', 'two:other'}, set(internal_scores()), 'the measured ones only')
         self.assertEqual({'two:m'}, set(item_measures(['two:m'], 'lpips', 'bicubic_x4_v1', 'lower')))
+        with CaptureQueriesContext(connection) as read:
+            item_measures(['two:m'], 'lpips', 'bicubic_x4_v1', 'lower')
+        self.assertFalse([q for q in read.captured_queries if '"measured_at"' in q['sql']
+                          and '"value"' not in q['sql'] and '"detail"' not in q['sql']], 'no query per row')
         sheet = facts_by_key(quality_facts(AIModel.objects.get(model_key='two:m')))
         self.assertIn('mesuré sur one:m', ' '.join(sheet['internal']))
 

@@ -339,6 +339,11 @@ class TranslatorService:
                        'error': f"refus du modèle : « {res['text'][:80]} »"}
             if not res['ok']:
                 return res
+            if translated and not glue:
+                # Coupé là où la source ne met pas d'espace (chinois, japonais) : la traduction, elle, en veut
+                # une, sauf vers une écriture qui n'en met pas non plus.
+                from wama.common.utils.subtitles import unspaced
+                glue = '' if unspaced(translated, res['text']) else ' '
             translated += glue + res['text']
             if on_chunk is not None:
                 on_chunk(translated)

@@ -777,7 +777,8 @@ def item_measures(model_keys: Iterable[str], metric: str, protocol: str,
 
     rows = (ResultEvaluation.objects.filter(metric=metric, protocol=protocol, direction=direction)
             .exclude(value__isnull=True).only('model_key', 'metric', 'protocol', 'direction',
-                                              'reference_sha256', 'reference_name', 'detail'))
+                                              'reference_sha256', 'reference_name', 'detail',
+                                              'measured_at'))
     pairs = _with_shared_notes(rows, model_keys)
     serving = (_UsageRows(family[len(USAGE_TAG):]) if family.startswith(USAGE_TAG) else None)
     spaced = common and bool(_mixed_populations([r for _key, r in pairs]))

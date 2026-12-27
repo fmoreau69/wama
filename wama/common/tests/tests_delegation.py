@@ -1448,6 +1448,13 @@ class CouncilUnderTrialTest(TestCase):
                                                           lambda _f: None)
         self.assertIsNone(text)
         self.assertTrue(error['malformed_call'])
+        # Closed without its end message : Ollama stopped on the way, the beginning is not the answer.
+        response.iter_lines.return_value = lines[:1]
+        with mock.patch('httpx.Client', return_value=client):
+            text, error = assistant_engine._ollama_stream('http://o/api/chat', {'model': 'm'},
+                                                          lambda _f: None)
+        self.assertIsNone(text)
+        self.assertIn('interrompue avant sa fin', error['error'])
 
     def test_an_unknown_tool_name_stays_text_and_is_not_asked_again(self):
         text = 'Exemple de format : {"tool": "outil_inconnu", "args": {'

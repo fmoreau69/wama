@@ -1171,16 +1171,15 @@ class EntreesParDefautDeLaTacheTest(TestCase):
     def test_toute_tache_declare_ses_defauts_dans_le_vocabulaire(self):
         from wama.common.utils.app_modes import INPUT_TYPES
         from wama.common.utils.model_capabilities import MODALITIES
-        from ..models import TASK_DEFAULT_INPUTS, TASK_TO_PLATFORM_TAGS, ModelTask
+        from ..models import TASK_DEFAULT_INPUTS, ModelTask
+        # A character starts from settings alone. This list only goes down.
+        without_entry = {ModelTask.CHARACTER_CREATION}
         for t in ModelTask:
             with self.subTest(tache=t.value):
                 self.assertIn(t, TASK_DEFAULT_INPUTS)
                 modalites, requises, optionnelles = TASK_DEFAULT_INPUTS[t]
                 self.assertTrue(modalites, 'une tâche implique au moins une modalité')
-                # Sans entrée (un personnage part de réglages) : seulement si aucune plateforme ne nomme
-                # cette tâche, donc si la chaîne générique ne peut pas l'installer sans app.
-                self.assertTrue(requises or not any(TASK_TO_PLATFORM_TAGS[t]),
-                                'une tâche installable depuis une plateforme implique au moins une entrée')
+                self.assertEqual(t in without_entry, not requises, 'une tâche implique au moins une entrée')
                 self.assertTrue(set(modalites) <= set(MODALITIES))
                 self.assertTrue(set(requises) | set(optionnelles) <= set(INPUT_TYPES))
 

@@ -75,6 +75,19 @@ class TranslatorServiceTest(SimpleTestCase):
             out = self._service().translate((sentence * 400).strip(), 'fr', 'en')
         self.assertEqual((sentence * 400).strip().upper(), out['text'])
 
+    def test_a_text_written_without_spaces_is_cut_after_a_sentence_and_joined_for_its_target(self):
+        """2026-12-27, second fresh reader : a long Chinese paragraph was cut in the middle of a sentence, and
+        its translated pieces were glued together."""
+        text = '这是同一段落中的一个句子。' * 700
+        pieces = [piece for _glue, piece in translator.TranslatorService._chunk(text)]
+        self.assertEqual(text, ''.join(pieces))
+        self.assertGreater(len(pieces), 2)
+        self.assertEqual({'。'}, {piece[-1] for piece in pieces})
+        for target, answer, expected in (('fr', 'Une suite.', ' '.join(['Une suite.'] * len(pieces))),
+                                         ('ja', '続きです。', '続きです。' * len(pieces))):
+            with self.subTest(target), mock.patch.object(llm_utils, 'llm_chat', return_value=(answer, None)):
+                self.assertEqual(expected, self._service().translate(text, 'zh', target)['text'])
+
     def test_an_unknown_source_is_left_to_the_model_and_never_named_auto(self):
         """Mesuré le 2026-10-16 sur translategemma : « de « auto » vers « en » » rendait le texte
         INCHANGÉ. La consigne nomme les langues par code ISO et fait détecter la source."""

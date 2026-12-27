@@ -595,8 +595,8 @@ def _stream_chat(client, url: str, payload: dict, outcome: dict) -> tuple:
         if not (done or error):
             # Clos sans le message de fin : Ollama s'est arrêté en route, ce qui est arrivé n'est pas la
             # réponse (relecture à neuf du 2026-12-27 : la page tronquée passait pour lue).
-            from .network_retry import LOCAL_DOWN_TEXT
-            error = f'{LOCAL_DOWN_TEXT} (réponse interrompue avant sa fin)'
+            from .network_retry import LOCAL_CUT_TEXT
+            error = LOCAL_CUT_TEXT
     except Exception as exc:
         error = local_error_text(payload.get('model') or '', exc)
         note_provider_failure('ollama', exc, 0.0, None, payload.get('model') or '')
@@ -1654,7 +1654,7 @@ def review_chunks(text: str, size: int = REVIEW_CHUNK) -> list:
             window = text[place:end]
             cut = max(window.rfind('\n') + 1, 0)
             if cut < size // 4:
-                cut = max((m.end() for m in re.finditer(r'[.!?…]\s+', window)), default=0)
+                cut = max((m.end() for m in re.finditer(r'[.!?…]\s+|[。！？]\s*', window)), default=0)
             if cut < size // 4:
                 cut = window.rfind(' ') + 1
             end = place + (cut or len(window))
