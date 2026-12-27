@@ -95,10 +95,11 @@ def write_object(path: str, fmt: str, units: float) -> None:
 
 def name_images() -> None:
     """Le nom d'une image vient du fichier déposé, et l'écrivain USD en fait un CHEMIN : `../../x` écrivait
-    n'importe où (constaté le 2026-12-27). Il ne garde ici que ce qui fait un nom ; ceux du fichier d'origine
+    n'importe où (constaté le 2026-12-27). Il ne garde ici que ce qui fait un nom, court, derrière un numéro : `x` et
+    `x.png` donnaient un seul fichier, et une texture en remplaçait une autre. Ceux du fichier d'origine
     s'effacent, dont l'écrivain tirerait un autre nom pour le fichier que pour la matière qui le cherche."""
-    for image in bpy.data.images:
-        image.name = re.sub(r'[^\w\-. ]+', '_', image.name).strip('. ') or 'image'
+    for number, image in enumerate(list(bpy.data.images), 1):
+        image.name = f'{number:03d}_' + re.sub(r'[^\w\-. ]+', '_', image.name).strip('. ')[:40]
         if image.packed_file:
             image.filepath_raw = ''
         for packed in image.packed_files:

@@ -273,6 +273,54 @@ json.dump({}, open(job['result'], 'w'))
         self.assertEqual(1, len(kept), 'the picture stays with the object, under a name of its own')
         self.assertNotIn('../', kept[0])
 
+    def test_two_pictures_of_one_name_both_stay(self):
+        """`x` and `x.png` made a single file of the USDZ, and one picture took the place of the other."""
+        import io
+        import json as _json
+        import zipfile
+
+        from PIL import Image
+        for names in (('x', 'x.png'), ('y' * 300, 'y' * 299 + 'z')):
+            document, blob = None, b''
+            for number, (name, colour) in enumerate(zip(names, ('red', 'blue'))):
+                png = io.BytesIO()
+                Image.new('RGB', (4, 4), colour).save(png, 'PNG')
+                part = self._textured(png.getvalue(), name=name, bufferView=2, mimeType='image/png')
+                size = int.from_bytes(part[12:16], 'little')
+                one, data = _json.loads(part[20:20 + size]), part[28 + size:]
+                if document is None:
+                    document, blob = one, data
+                    continue
+                views, accessors = len(document['bufferViews']), len(document['accessors'])
+                document['bufferViews'] += [{**v, 'byteOffset': v.get('byteOffset', 0) + len(blob)}
+                                            for v in one['bufferViews']]
+                document['accessors'] += [{**a, 'bufferView': a['bufferView'] + views} for a in one['accessors']]
+                document['images'] += [{**i, 'bufferView': i['bufferView'] + views} for i in one['images']]
+                document['textures'].append({'source': number})
+                document['materials'].append({'pbrMetallicRoughness': {'baseColorTexture': {'index': number}}})
+                document['meshes'].append({'primitives': [{'attributes': {
+                    'POSITION': accessors, 'TEXCOORD_0': accessors + 1}, 'material': number}]})
+                document['nodes'].append({'mesh': number})
+                document['scenes'][0]['nodes'].append(number)
+                blob += data
+                document['buffers'][0]['byteLength'] = len(blob)
+            facts, _seen = self._prepared('a.glb', glb_from_json(document, blob), 'usdz')
+            self.assertEqual(0, facts['dropped_images'])
+            made = zipfile.ZipFile(self.folder / 'made.usdz')
+            kept = [made.read(n) for n in made.namelist() if n.startswith('textures/')]
+            self.assertEqual(2, len(set(kept)), made.namelist())
+
+    def test_a_report_that_is_not_one_is_a_plain_failure(self):
+        """The program that writes it has read a file of anyone."""
+        from wama.common.utils import object3d
+        from wama.common.utils.blender_host import BlenderError
+        sound = {'size': [1, 2, 3], 'polygons': 4, 'closed': True}
+        self.assertEqual([1.0, 2.0, 3.0], object3d._told(sound)['size'])
+        for wrong in ({}, {**sound, 'size': 5}, {**sound, 'size': [1, 2]}, {**sound, 'size': [1, 2, float('nan')]},
+                      {**sound, 'polygons': 'many'}, {**sound, 'polygons': 10 ** 4000}):
+            with self.subTest(), self.assertRaises(BlenderError):
+                object3d._told(wrong)
+
     def test_a_picture_keeps_its_place_whatever_it_is_called(self):
         """The object finds its picture again in the USDZ: the writer names the file and the matter that looks
         for it after two different names of the picture (`wood (1).png` was lost on 2026-12-27)."""
@@ -329,8 +377,8 @@ json.dump({}, open(job['result'], 'w'))
         self.assertIn('305 animations', facts['properties'])
 
     def test_a_small_file_never_holds_the_server(self):
-        """A thousand nodes posing a mesh of a thousand parts: 51 KB took 14 s and 784 MB. Nested without end:
-        a plain refusal."""
+        """A thousand nodes posing a mesh of a thousand parts: 51 KB took 14 s and 784 MB; 300 KB of skeletons, 35 s
+        (2026-12-27). Beyond a bound the size is NOT told, never approached. Nested without end: a plain refusal."""
         from wama.common.utils import media_probe
         from wama.common.utils.object3d import _linked_files
         many = {'asset': {'version': '2.0'}, 'scenes': [{'nodes': list(range(3000))}],
@@ -338,11 +386,22 @@ json.dump({}, open(job['result'], 'w'))
                 'meshes': [{'primitives': [{'attributes': {'POSITION': 0}}] * 3000}],
                 'accessors': [{'count': 3, 'min': [0, 0, 0], 'max': [1, 2, 3]}]}
         path = self.folder / 'many.glb'
-        path.write_bytes(glb_from_json(many))
+        few = {**many, 'nodes': many['nodes'][:10], 'scenes': [{'nodes': list(range(10))}]}
+        path.write_bytes(glb_from_json(few))
         kept, read = [], media_probe._mesh_corners
         with mock.patch.object(media_probe, '_mesh_corners', lambda *a: kept.append(read(*a)) or kept[-1]):
-            self.assertEqual([3000.0, 2.0, 3.0], probe_object3d(str(path))['attributes']['size'])
-        self.assertEqual([8], [len(corners) for corners in kept], 'read once, as one box')
+            self.assertEqual([10.0, 2.0, 3.0], probe_object3d(str(path))['attributes']['size'])
+        self.assertEqual(1, len(kept), 'read once')
+        alone = [{'mesh': 0, 'skin': 0}] * 3
+        for case, doc in (('corners', many), ('nodes', {**few, 'nodes': [{'mesh': 0}] * 20_001}),
+                          ('skins', {**few, 'nodes': alone, 'skins': [{'joints': [0]}] * 201})):
+            with self.subTest(case=case):
+                path.write_bytes(glb_from_json(doc))
+                facts = probe_object3d(str(path))['attributes']
+                self.assertNotIn('size', facts)
+                self.assertIn('polygons', facts, 'the rest is told')
+        with mock.patch.object(media_probe, 'DOCUMENT_VALUES', 1000):
+            self.assertEqual({'format': 'glb'}, probe_object3d(str(path))['attributes'])
         deep = {}
         for _ in range(100_000):
             deep = {'x': [deep]}

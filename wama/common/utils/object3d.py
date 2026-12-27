@@ -116,11 +116,26 @@ def prepare_object(input_path, output_path, output_format: str = '', *, unit: st
             'collision': bool(collision)}, timeout=timeout)
         if facts.get('error') == 'too-few-faces':
             raise Object3dError(f"Cet objet ne s'allège pas à {max_faces} faces : son corps ou son visage porte "
-                                f"des formes animées, qu'on garde entières. Au moins {facts['fewest']}.")
+                                f"des formes animées, qu'on garde entières. Au moins {str(facts.get('fewest'))[:12]}.")
         if facts.get('error'):
             raise Object3dError(_NO_SURFACE)
+        facts = _told(facts)
         session.take(made.name, target)
     return {**facts, 'unit': out_unit}
+
+
+def _told(facts: dict) -> dict:
+    """Le compte rendu, réduit à ce qu'il annonce : il vient d'un programme qui a lu un fichier de n'importe qui."""
+    from .blender_host import BlenderError
+    try:
+        size = [float(length) for length in facts['size']]
+        counts = {key: int(facts.get(key) or 0) for key in ('polygons', 'kept_faces', 'dropped_images', 'collisions')}
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise BlenderError('le compte rendu de la conversion est illisible') from exc
+    if len(size) != 3 or not all(0 <= length < 1e12 for length in size) \
+            or not all(0 <= count < 10 ** 12 for count in counts.values()):
+        raise BlenderError('le compte rendu de la conversion est illisible')
+    return {'size': size, **counts, 'closed': facts.get('closed') is True}
 
 
 def said_of(facts: dict) -> str:

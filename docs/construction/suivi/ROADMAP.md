@@ -6872,8 +6872,18 @@ qu'un fichier ordinaire) ; les prises locales, l'UDP et `chmod` échappaient à 
 plus ancien ouvrait une partie en silence (6.12 au moins, sinon rien n'est lancé) ; un petit GLB de mille nœuds sur mille
 morceaux occupait WAMA 14 s et 784 Mo avant même Blender (chaque maillage se lit une fois). Et une RÉGRESSION de la
 correction précédente : un FBX dont l'image s'appelle `wood (1).png` perdait sa texture en USDZ, sans message.
-⏳ Un passage de Blender peut demander 16 Go : rien ne limite combien se jouent à la fois. Un programme confiné peut
-encore savoir si un chemin existe (`stat`).
+🔴 **Quatrième relecture à neuf : fermer des appels un à un ne finit jamais** (essais contre un programme hostile, tous
+confirmés). Un programme confiné pouvait encore ARRÊTER un worker de WAMA (en lui posant une borne de temps), laisser un
+processus vivant après le passage, prendre toute la mémoire ou le disque, lire le nom d'un fichier d'autrui. Le passage
+a désormais son propre MONDE (espaces de noms du noyau, `confined_run.isolate`) : une racine où seuls ses chemins
+existent, ses processus seulement, tous arrêtés avec lui, aucun réseau ; un surveillant (`watch`) borne la mémoire
+(20 Go), le disque (12 Go, 50 000 fichiers, 2 Go laissés libres) et les processus. Landlock et seccomp restent, comme
+SECONDE barrière : chacune est éprouvée sans l'autre (`test_each_barrier_holds_without_the_other`). Durée d'une conversion
+inchangée (9 à 10 s, poste chargé). Aussi : la sonde ne dit plus la taille d'un glTF au-delà d'un travail borné (300 Ko
+la tenaient 35 s) au lieu de l'approcher ; deux textures `x` et `x.png` ne se remplacent plus en USDZ ; un passage dont
+le worker est tué laisse un dossier que le suivant retire au bout d'un jour.
+⏳ Un passage de Blender peut demander 20 Go : rien ne limite combien se jouent à la fois. Pas couvert : un fichier creux
+que Blender rendrait serait recopié à sa taille annoncée (4 Go au plus).
 ⏳ Restes : la collision d'un objet animé sans squelette ne suit pas son mouvement ; l'aperçu ne dit pas POURQUOI un
 fichier ne se dessine pas ; la file des images fixes dessine encore une card retirée.
 ⏳ Restent : `volume fermé` n'est mesuré qu'au passage par Blender, il n'est pas un attribut de la nature `object3d` ; un

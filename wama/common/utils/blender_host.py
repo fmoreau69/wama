@@ -9,8 +9,9 @@ requiert `blender`. Elle ne s'« installe » nulle part : chaque passage a son d
 (`BLENDER_USER_RESOURCES`), où l'extension est extraite de son clone. Deux passages simultanés ne
 partagent donc rien, et un passage ne laisse rien derrière lui.
 
-Un passage est CONFINÉ (2026-12-27) : il lit le système, Blender et son script, il n'écrit que dans son
-dossier, il n'ouvre aucune prise réseau (`program_scripts/confined_run.py`). Ce qu'il doit lire se pose donc dans
+Un passage est CONFINÉ (2026-12-27, `program_scripts/confined_run.py`) : il ne voit que le système, Blender, son
+script et son dossier, où il écrit ; ni les processus de WAMA, ni le réseau ; la mémoire et la place qu'il prend sont
+bornées, et rien de lui ne survit. Ce qu'il doit lire se pose donc dans
 `session.folder`, et ce qu'il produit se reprend par `session.take`, jamais en déplaçant son fichier.
 
 Aucun Django ici hors `settings` : lu par les backends, dans tout processus.
@@ -25,6 +26,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -47,6 +49,8 @@ SYSTEM_PATHS = ('/usr', '/bin', '/sbin', '/lib', '/lib64', '/etc/ld.so.cache', '
 SYSTEM_SINKS = ('/dev/null',)
 #: Le compte rendu d'un script : quelques mesures.
 RESULT_BYTES = 4 * 1024 ** 2
+#: Le dossier d'un passage, et l'âge (secondes) auquel il ne sert plus à personne : un passage dure un quart d'heure.
+FOLDER_PREFIX, ABANDONED_AFTER = 'wama-blender-', 86400
 CONFINED = Path(__file__).resolve().parent.parent / 'program_scripts' / 'confined_run.py'
 #: Activation des extensions AVEC leurs préférences : `--addons` charge le module sans les créer, et une
 #: extension qui les lit à son enregistrement (MPFB) échoue (mesuré le 2026-12-26, Blender 5.3.1).
@@ -178,12 +182,40 @@ class BlenderSession:
                 said = heard.read().decode('utf-8', 'replace').strip()[-SAID_CHARACTERS:]
                 raise BlenderError(f'Blender (code {done.returncode}) : {said}')
         with self._made(result.name) as made:
-            return json.loads(made.read(RESULT_BYTES))
+            try:
+                said = json.loads(made.read(RESULT_BYTES))
+            except (ValueError, RecursionError) as exc:
+                raise BlenderError("le compte rendu de Blender est illisible") from exc
+        if not isinstance(said, dict):
+            raise BlenderError("le compte rendu de Blender est illisible")
+        return said
+
+
+def _drop(folder) -> None:
+    """`rm`, et non `shutil.rmtree` : des dossiers imbriqués par milliers dépassent la pile de Python, et le passage
+    laissait alors ses fichiers sur le disque (constaté le 2026-12-27)."""
+    subprocess.run(['rm', '-rf', '--', str(folder)], check=False, capture_output=True)
+
+
+def _drop_abandoned() -> None:
+    """Retire les dossiers des passages dont le processus de WAMA a été TUÉ : lui seul les effaçait."""
+    for folder in Path(tempfile.gettempdir()).glob(f'{FOLDER_PREFIX}*'):
+        try:
+            seen = folder.lstat()
+            if stat.S_ISDIR(seen.st_mode) and seen.st_uid == os.getuid() \
+                    and time.time() - seen.st_mtime > ABANDONED_AFTER:
+                _drop(folder)
+        except OSError:                                          # un autre passage vient de le retirer
+            continue
 
 
 @contextmanager
 def blender_session(extensions=()):
     """Un passage dans le Blender de WAMA, ses réglages effacés à la sortie. `extensions` : les
     librairies vendorisées (leur moteur) à y activer."""
-    with tempfile.TemporaryDirectory(prefix='wama-blender-') as folder:
+    _drop_abandoned()
+    folder = tempfile.mkdtemp(prefix=FOLDER_PREFIX)
+    try:
         yield BlenderSession(Path(folder), extensions)
+    finally:
+        _drop(folder)

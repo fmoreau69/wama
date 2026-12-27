@@ -8,6 +8,8 @@ import os
 import socket
 import subprocess
 import tempfile
+import time
+from contextlib import suppress
 from pathlib import Path
 from unittest import mock, skipIf
 
@@ -118,16 +120,19 @@ printf '{"folder": "%s", "pythonpath": "%s", "files": "%s"}' "$BLENDER_USER_RESO
 
 #: Un faux Blender indiscret : il essaie tout ce qu'un lecteur en défaut permettrait.
 PRYING_PROGRAM = '''#!/usr/bin/python3
-import json, os, socket, sys
+import ctypes, json, os, resource, socket, sys
 job, folder = json.load(open(sys.argv[-1])), os.path.dirname(sys.argv[-1])
 
 
 def done(gesture):
     try:
-        gesture()
+        return gesture() is not False
     except OSError:
         return False
-    return True
+
+
+def system(number, *arguments):
+    return ctypes.CDLL(None).syscall(number, *arguments) >= 0
 
 
 json.dump({
@@ -144,6 +149,14 @@ json.dump({
     'rights': done(lambda: os.chmod('ROOT/secret', 0o666)),
     'dates': done(lambda: os.utime('ROOT/secret', (0, 0))),
     'signal': done(lambda: os.kill(WAMA_PID, 0)),
+    'opened rights': done(lambda: os.fchmod(os.open('READ/kept', os.O_RDONLY), 0o666)),
+    'shared memory': done(lambda: system(29, 0, 4096, 0o1600)),
+    'hidden memory': done(lambda: os.memfd_create('x')),
+    'watching': done(lambda: system(254, 0, b'ROOT', 2)),
+    'namespace': done(lambda: os.unshare(os.CLONE_NEWUSER)),
+    'limits of another': done(lambda: resource.prlimit(
+        WAMA_PID, resource.RLIMIT_NOFILE, resource.getrlimit(resource.RLIMIT_NOFILE))),
+    'priority of another': done(lambda: os.setpriority(os.PRIO_PROCESS, WAMA_PID, 0)),
 }, open(job['result'], 'w'))
 '''
 
@@ -200,19 +213,102 @@ class BlenderPassTest(SimpleTestCase):
                              {*blender_host.KEPT_VARIABLES, 'BLENDER_USER_RESOURCES', 'TMPDIR'})
         self.assertNotIn('secret', seen.values())
 
-    def test_the_program_opens_nothing_outside_its_folder(self):
-        """2026-12-27 — whatever the reader that fails, the kernel refuses: files, network, WAMA's own process."""
+    def _launcher(self, *changes):
+        """The launcher of a pass, rewritten: one of its barriers taken away, or a bound lowered."""
+        text = blender_host.CONFINED.read_text(encoding='utf-8')
+        for old, new in changes:
+            self.assertEqual(1, text.count(old), old)
+            text = text.replace(old, new)
+        launcher = self.root / 'launcher.py'
+        launcher.write_text(text, encoding='utf-8')
+        return mock.patch.object(blender_host, 'CONFINED', launcher)
+
+    def _pried(self, *changes):
+        """What the prying program managed to do."""
         elsewhere = tempfile.TemporaryDirectory()
         self.addCleanup(elsewhere.cleanup)
         (Path(elsewhere.name) / 'secret').write_text('secret', encoding='utf-8')
-        self.program.write_text(PRYING_PROGRAM.replace('ROOT', elsewhere.name).replace('WAMA_PID', str(os.getpid())),
-                                encoding='utf-8')
+        (self.root / 'kept').write_text('kept', encoding='utf-8')
+        self.program.write_text(PRYING_PROGRAM.replace('ROOT', elsewhere.name).replace('WAMA_PID', str(os.getpid()))
+                                .replace('READ', str(self.root)), encoding='utf-8')
         with socket.create_server(('127.0.0.1', 0)) as listening, socket.socket(socket.AF_UNIX) as named:
             named.bind(f'{elsewhere.name}/named')
             named.listen()
-            made = self._run(port=listening.getsockname()[1])
-        self.assertEqual({'own'}, {gesture for gesture, worked in made.items() if worked})
-        self.assertEqual(13, len(made))
+            with self._launcher(*changes):
+                made = self._run(port=listening.getsockname()[1])
+        self.assertEqual(20, len(made))
+        return {gesture for gesture, worked in made.items() if worked}
+
+    def test_the_program_opens_nothing_outside_its_folder(self):
+        """2026-12-27 — whatever the reader that fails, the kernel refuses: files, network, WAMA's own processes."""
+        self.assertEqual({'own'}, self._pried())
+
+    def test_each_barrier_holds_without_the_other(self):
+        """One of the two may have a hole: what the other one alone still lets through is written here, and none of
+        it reaches a file, the network or a process of WAMA."""
+        in_its_own_world = {'own', 'datagram', 'link', 'shared memory', 'hidden memory', 'watching'}
+        self.assertLessEqual(self._pried(('    confine(read, write)\n', '')), in_its_own_world)
+        alone = self._pried(('    isolate(read, write)\n    program = os.fork()\n    if program:\n'
+                             '        os._exit(watch(program, [path for path in write if os.path.isdir(path)]))\n', ''))
+        self.assertEqual({'own'}, alone)
+
+    def test_nothing_of_a_pass_outlives_it(self):
+        """A child that left its parent went on writing, and thousands of nested folders stayed on the disk."""
+        self.program.write_text("""#!/usr/bin/python3
+import os, sys, time
+folder = os.path.dirname(sys.argv[-1])
+if os.fork() == 0:
+    os.setsid()
+    while True:
+        open(os.path.join(folder, 'alive'), 'a').write('x')
+        time.sleep(0.01)
+time.sleep(0.2)
+open(os.path.join(folder, 'result.json'), 'w').write('{"folder": "%s"}' % folder)
+os.chdir(folder)
+for _ in range(3000):
+    os.mkdir('d')
+    os.chdir('d')
+""", encoding='utf-8')
+        with blender_host.blender_session() as session:
+            with suppress(blender_host.BlenderError):            # stopped, when the watch sees the folders first
+                session.run(Path('/any/script.py'), {}, timeout=30)
+            size = (session.folder / 'alive').stat().st_size
+            time.sleep(0.2)
+            self.assertEqual(size, (session.folder / 'alive').stat().st_size)
+        self.assertFalse(session.folder.exists())
+
+    def test_the_folder_of_a_killed_pass_goes_with_a_later_one(self):
+        with tempfile.TemporaryDirectory() as place, mock.patch.object(tempfile, 'tempdir', place):
+            old, recent, other = (Path(place) / name for name in ('wama-blender-old', 'wama-blender-new', 'else'))
+            for folder in (old, recent, other):
+                folder.mkdir()
+            for folder in (old, other):
+                os.utime(folder, (1, 1))
+            with blender_host.blender_session():
+                self.assertEqual([False, True, True], [f.exists() for f in (old, recent, other)])
+
+    def test_a_pass_that_takes_too_much_is_stopped(self):
+        for bound, gesture, said in (
+                ('FOLDER_BYTES, FOLDER_ENTRIES = 12 * 1024 ** 3, 50_000', "open(folder + '/f%d' % i, 'w')", 'fichiers'),
+                ('MEMORY_BYTES = 20 * 1024 ** 3', 'kept.append(bytearray(b"x" * 1000000) if i < 300 else 0)', 'mémoire'),
+                ('FREE_BYTES = 2 * 1024 ** 3', 'time.sleep(0.01)', 'disque')):
+            low = {'fichiers': 'FOLDER_BYTES, FOLDER_ENTRIES = 12 * 1024 ** 3, 500',
+                   'mémoire': 'MEMORY_BYTES = 100 * 1024 ** 2', 'disque': 'FREE_BYTES = 1024 ** 6'}[said]
+            self.program.write_text('#!/usr/bin/python3\nimport os, sys, time\nfolder, kept, end = '
+                                    'os.path.dirname(sys.argv[-1]), [], time.time() + 20\ni = 0\n'
+                                    f'while time.time() < end:\n    {gesture}\n    i += 1\n    time.sleep(0.0005)\n',
+                                    encoding='utf-8')
+            with self.subTest(bound=said), self._launcher((bound, low)):
+                with self.assertRaisesRegex(blender_host.BlenderError, f'passage arrêté : .*{said}'):
+                    self._run()
+
+    def test_a_report_nobody_can_read_is_a_plain_failure(self):
+        for report in ('[' * 200_000, '{"a": ', '[1]'):
+            self.program.write_text('#!/usr/bin/python3\nimport os, sys\n'
+                                    "open(os.path.join(os.path.dirname(sys.argv[-1]), 'result.json'), 'w')"
+                                    f".write({report[:6]!r} * {len(report) // len(report[:6]) or 1})\n", encoding='utf-8')
+            with self.subTest(report=report[:6]), self.assertRaisesRegex(blender_host.BlenderError, 'illisible'):
+                self._run()
 
     def test_what_a_pass_made_is_taken_only_as_a_plain_file(self):
         """WAMA reads the whole server: moving what Blender left would follow a link Blender cannot."""
@@ -249,11 +345,11 @@ class BlenderPassTest(SimpleTestCase):
         self.assertLess(len(str(told.exception)), 2 * blender_host.SAID_CHARACTERS)
 
     def test_without_the_barrier_of_the_kernel_nothing_is_launched(self):
-        launcher = self.root / 'launcher.py'
-        launcher.write_text(blender_host.CONFINED.read_text(encoding='utf-8').replace(
-            'FIRST_VERSION = 6', 'FIRST_VERSION = 999'), encoding='utf-8')
-        with mock.patch.object(blender_host, 'CONFINED', launcher):
+        with self._launcher(('FIRST_VERSION = 6', 'FIRST_VERSION = 999')):
             with self.assertRaisesRegex(blender_host.BlenderError, 'Landlock'):
+                self._run()
+        with self._launcher(('    os.unshare(', '    os.unshare(1 << 3 | ')):
+            with self.assertRaisesRegex(blender_host.BlenderError, 'Invalid argument'):
                 self._run()
 
     def test_the_extension_is_the_one_of_its_commit(self):

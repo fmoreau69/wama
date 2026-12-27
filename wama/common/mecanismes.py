@@ -128,8 +128,8 @@ MECHANISMS = (
               "librairie vendorisée qui requiert cet hôte : elle est extraite de son clone, au commit "
               "posé, dans un dossier de réglages JETABLE, donc deux passages ne partagent rien. Le "
               "script reçoit un JSON et rend un JSON ; un échec rend la fin de ce que Blender a dit. "
-              "Un passage est CONFINÉ par le noyau (Landlock, `confined_run.py`) : il n'écrit que dans son "
-              "dossier, ne lit que le système et Blender ; sans cette barrière, rien n'est lancé. "
+              "Un passage est CONFINÉ par le noyau (`confined_run.py`) : ses dossiers, ses processus et rien "
+              "d'autre du serveur, ni réseau ; mémoire et disque bornés ; sans ces barrières, rien n'est lancé. "
               "1ᵉʳ consommateur : `mpfb_backend`, les personnages 3D (2026-12-26)",
               'wama/common/utils/blender_host.py',
               'docs/construction/suivi/ROADMAP.md §17ter',

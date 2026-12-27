@@ -263,7 +263,8 @@ def _gltf_document(path: str):
     """Le document JSON d'un glTF — lu dans le chunk JSON d'un GLB (en-tête binaire 12 octets,
     chunk 0 = JSON, spécification glTF 2.0) ou directement pour un `.gltf`. `None` si illisible.
     Aucune dépendance : on ne décode PAS la géométrie, on lit la TABLE des matières. Au-delà de
-    `GEOMETRY_TEXT_LIMIT` elle ne se lit pas : dans la mémoire de WAMA, un tel texte en vaut vingt fois plus."""
+    `GEOMETRY_TEXT_LIMIT`, ou de `DOCUMENT_VALUES` valeurs, elle ne se lit pas : dans la mémoire de WAMA, un tel
+    texte en vaut vingt fois plus."""
     import os
     import struct
     from pathlib import Path
@@ -271,8 +272,8 @@ def _gltf_document(path: str):
         if Path(path).suffix.lower() == '.gltf':
             if os.path.getsize(path) > GEOMETRY_TEXT_LIMIT:
                 return None
-            with open(path, 'r', encoding='utf-8') as f:
-                return json.load(f)
+            with open(path, 'rb') as f:
+                return _document_of(f.read(GEOMETRY_TEXT_LIMIT))
         with open(path, 'rb') as f:
             magic, version, _length = struct.unpack('<4sII', f.read(12))
             if magic != b'glTF':
@@ -280,9 +281,16 @@ def _gltf_document(path: str):
             chunk_len, chunk_type = struct.unpack('<I4s', f.read(8))
             if chunk_type != b'JSON' or chunk_len > GEOMETRY_TEXT_LIMIT:
                 return None
-            return json.loads(f.read(chunk_len).decode('utf-8'))
+            return _document_of(f.read(chunk_len))
     except Exception:
         return None
+
+
+def _document_of(text: bytes):
+    """Le JSON `text`, ou `None` s'il porte trop de valeurs (une texture écrite dedans n'en est qu'une)."""
+    if sum(text.count(mark) for mark in (b',', b'[', b'{')) > DOCUMENT_VALUES:
+        return None
+    return json.loads(text.decode('utf-8'))
 
 
 #: Les 52 formes du visage d'ARKit (Apple) — la convention que suivent TalkingHead, Audio2Face,
@@ -328,6 +336,11 @@ GEOMETRY_READ_LIMIT = 300 * 1024 * 1024
 #: Un format TEXTE se lit ligne à ligne, dans la requête d'une page : au-delà, ni sa taille ni
 #: ses faces ne sont mesurées, et il garde son format seul.
 GEOMETRY_TEXT_LIMIT = 60 * 1024 * 1024
+#: Valeurs d'un document glTF lues en une seconde environ.
+DOCUMENT_VALUES = 2_000_000
+#: Au-delà, un glTF ne dit pas sa taille : la mesure se fait pendant le dépôt, et un petit fichier peut poser mille
+#: fois un maillage de mille morceaux. Nœuds, squelettes, coins de boîtes posés.
+MEASURED_NODES, MEASURED_SKINS, MEASURED_CORNERS = 20_000, 200, 4_000_000
 #: Les propriétés qu'un sommet de PLY porte quand il est une GAUSSIENNE (3DGS), pas un point.
 GAUSSIAN_PROPERTIES = {'opacity', 'scale_0', 'rot_0'}
 
@@ -368,11 +381,6 @@ def _first_inverse_bind(path: str, doc: dict, skin: dict):
         return None
 
 
-#: Au-delà, un maillage se mesure par UNE boîte autour de ses morceaux : un petit fichier peut poser mille fois
-#: un maillage de mille morceaux.
-MEASURED_PARTS = 64
-
-
 def _mesh_corners(mesh: dict, accessors: list):
     """Les coins des boîtes que déclarent les morceaux d'un maillage, `(n, 4)`, ou `None`."""
     import numpy as np
@@ -385,8 +393,6 @@ def _mesh_corners(mesh: dict, accessors: list):
     if not bounds:
         return None
     bounds = np.array(bounds, dtype=float)
-    if len(bounds) > MEASURED_PARTS:
-        bounds = np.array([[bounds[:, 0].min(axis=0), bounds[:, 1].max(axis=0)]])
     picks = np.array([[x, y, z] for x in (0, 1) for y in (0, 1) for z in (0, 1)])
     corners = bounds[:, picks, np.arange(3)].reshape(-1, 3)
     return np.hstack([corners, np.ones((len(corners), 1))])
@@ -396,9 +402,12 @@ def _gltf_size(path: str, doc: dict):
     """`[largeur, hauteur, profondeur]` d'un glTF au repos, ou `None` — d'après les bornes que chaque
     maillage déclare et les transformations des nœuds. Un maillage à squelette suit ses OS, pas son
     nœud (spécification) : la transformation est celle du premier os. Chaque maillage et chaque squelette se
-    lisent une fois, quel que soit le nombre de nœuds qui les posent."""
+    lisent une fois, quel que soit le nombre de nœuds qui les posent ; trop de travail : `None`, jamais une mesure
+    approchée."""
     import numpy as np
     nodes, accessors = doc.get('nodes') or [], doc.get('accessors') or []
+    if len(nodes) > MEASURED_NODES or len(doc.get('skins') or []) > MEASURED_SKINS:
+        return None
     world, scenes = {}, doc.get('scenes') or []
     if scenes:
         roots = scenes[doc.get('scene') or 0].get('nodes') or []
@@ -413,6 +422,7 @@ def _gltf_size(path: str, doc: dict):
         world[i] = parent @ _node_matrix(nodes[i])
         stack += [(c, world[i]) for c in nodes[i].get('children') or []]
     meshes, binds, low, high = {}, {}, np.full(3, np.inf), np.full(3, -np.inf)
+    left = MEASURED_CORNERS
     for i, matrix in world.items():
         mesh = nodes[i].get('mesh')
         if mesh is None:
@@ -429,6 +439,9 @@ def _gltf_size(path: str, doc: dict):
         if mesh not in meshes:
             meshes[mesh] = _mesh_corners(doc['meshes'][mesh], accessors)
         if meshes[mesh] is not None:
+            left -= len(meshes[mesh])
+            if left < 0:
+                return None
             points = (meshes[mesh] @ matrix.T)[:, :3]
             low, high = np.minimum(low, points.min(axis=0)), np.maximum(high, points.max(axis=0))
     return high - low if (high >= low).all() else None
@@ -509,10 +522,10 @@ def _ply_facts(path: str) -> dict:
              'float': 'f4', 'float32': 'f4', 'double': 'f8', 'float64': 'f8'}
     elements, layout = [], ''
     with open(path, 'rb') as f:
-        if f.readline().strip() != b'ply':
+        if f.readline(4096).strip() != b'ply':
             return {}
         for _ in range(500):
-            words = f.readline().decode('ascii', 'replace').split()
+            words = f.readline(4096).decode('ascii', 'replace').split()
             if not words or words[0] == 'end_header':
                 break
             if words[0] == 'format':

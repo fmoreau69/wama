@@ -1,4 +1,4 @@
-"""Lance un programme qui ne peut RIEN ouvrir hors des dossiers nommés (Landlock et seccomp, le noyau Linux).
+"""Lance un programme SEUL au monde : ses dossiers, ses processus, et rien d'autre du serveur (noyau Linux).
 
 Un programme qui lit des fichiers déposés par n'importe qui a des lecteurs qu'on ne relit pas tous : le
 2026-12-27, le nom d'une image dans un GLB faisait écrire Blender où le déposant voulait. Ici c'est le noyau
@@ -7,12 +7,16 @@ qui refuse, quel que soit le lecteur en défaut.
     python -I -S confined_run.py '{"read": [...], "write": [...]}' programme argument…
 
 `read` : dossiers ou fichiers lus et exécutés. `write` : dossiers lus et écrits, sans lien symbolique : celui qui
-reprend la sortie le suivrait. Landlock ferme le reste des fichiers et les signaux ; seccomp ce qu'il ne voit pas,
-toute prise réseau (Internet, UDP, prises locales nommées) et le changement des droits ou des dates d'un fichier.
-Un fichier écrit est borné. Le programme lancé ne peut pas s'en défaire. Il reste possible de demander si un chemin
-EXISTE et sa taille (`stat`).
-Un noyau (avant 6.12) ou une machine (hors x86-64) qui n'offre pas tout cela : RIEN n'est lancé. Tourne sans WAMA
-ni bibliothèque : `-I -S` le garde hors de tout environnement.
+reprend la sortie le suivrait. Deux barrières, chacune suffisante si l'autre a un défaut :
+
+1. des ESPACES DE NOMS à lui (`isolate`) : une racine où seuls ces chemins existent, les lus en lecture seule ; ses
+   processus seulement, tous arrêtés avec lui ; ni réseau, ni mémoire partagée du serveur ;
+2. Landlock et seccomp (`confine`) : les mêmes dossiers redits au noyau, et les appels dont il n'a pas besoin fermés.
+
+Le premier processus de cet espace SURVEILLE le passage (`watch`) : mémoire, place sur le disque, nombre de
+fichiers. Le programme ne peut se défaire de rien de cela, et il s'arrête avec qui l'a lancé.
+Un noyau (avant 6.12), une machine (hors x86-64) ou un réglage du système qui n'offre pas tout cela : RIEN n'est
+lancé. Tourne sans WAMA ni bibliothèque : `-I -S` le garde hors de tout environnement.
 """
 import ctypes
 import json
@@ -21,6 +25,7 @@ import resource
 import signal
 import struct
 import sys
+import time
 
 CREATE_RULESET, ADD_RULE, RESTRICT_SELF = 444, 445, 446          # les mêmes sur toute architecture
 NO_NEW_PRIVILEGES = 38
@@ -35,28 +40,189 @@ WRITE = ('write_file', 'read_file', 'read_dir', 'remove_dir', 'remove_file', 'ma
          'truncate')
 #: Seuls droits qu'un FICHIER accepte : les autres sont ceux d'un dossier.
 OF_A_FILE = ('execute', 'write_file', 'read_file', 'truncate', 'ioctl_dev')
-#: Un fichier écrit n'est pas plus gros : le programme est arrêté.
+#: Au-delà, le passage est arrêté. Un fichier ; tout ce que garde son dossier (octets, fichiers) ; la mémoire et les
+#: processus de tous ensemble ; ce qui doit rester libre sur le disque, qu'un fichier effacé mais ouvert occupe aussi.
 FILE_BYTES = 4 * 1024 ** 3
+FOLDER_BYTES, FOLDER_ENTRIES = 12 * 1024 ** 3, 50_000
+MEMORY_BYTES = 20 * 1024 ** 3
+PROCESSES = 1024                                                 # les fils d'exécution comptent
+FREE_BYTES = 2 * 1024 ** 3
 
-#: Appels refusés sur x86-64 : ouvrir une prise (par `io_uring` aussi) ; changer par son CHEMIN les droits, le
-#: propriétaire, les dates ou les attributs d'un fichier, ce que Landlock laisse faire partout.
+#: Appels refusés sur x86-64 : ouvrir une prise (par `io_uring` aussi) ; changer les droits, le propriétaire, les
+#: dates ou les attributs d'un fichier, ce que Landlock laisse faire ; garder de la mémoire hors des processus ;
+#: les parties du noyau qu'aucun lecteur de fichiers n'emploie.
 CLOSED_CALLS = {
     'socket': 41, 'io_uring_setup': 425, 'chmod': 90, 'fchmodat': 268, 'fchmodat2': 452, 'chown': 92, 'lchown': 94,
     'fchownat': 260, 'utime': 132, 'utimes': 235, 'futimesat': 261, 'utimensat': 280, 'setxattr': 188,
-    'lsetxattr': 189, 'removexattr': 197, 'lremovexattr': 198, 'setxattrat': 463, 'removexattrat': 466}
+    'lsetxattr': 189, 'removexattr': 197, 'lremovexattr': 198, 'setxattrat': 463, 'removexattrat': 466,
+    'fchmod': 91, 'fchown': 93, 'fsetxattr': 190, 'fremovexattr': 199, 'file_setattr': 469, 'open_tree_attr': 467,
+    'memfd_create': 319, 'memfd_secret': 447, 'shmget': 29, 'semget': 64, 'msgget': 68, 'mq_open': 240,
+    'unshare': 272, 'setns': 308, 'mount': 165, 'fsopen': 430, 'open_tree': 428, 'pivot_root': 155, 'chroot': 161,
+    'ptrace': 101, 'bpf': 321, 'perf_event_open': 298, 'userfaultfd': 323, 'add_key': 248, 'request_key': 249,
+    'keyctl': 250, 'syslog': 103, 'inotify_add_watch': 254, 'fanotify_init': 300,
+    'setpriority': 141, 'sched_setparam': 142, 'sched_setscheduler': 144, 'sched_setaffinity': 203,
+    'sched_setattr': 314, 'ioprio_set': 251}
+#: Bornes d'un processus : les siennes (numéro 0) seulement, celles d'un autre l'arrêteraient.
+LIMITS_CALL = 302
 X86_64, OTHER_CALL_TABLE = 0xC000003E, 0x40000000
 SET_SECCOMP, FILTER_MODE = 22, 2
 LOAD, EQUAL, AT_LEAST, ANSWER = 0x20, 0x15, 0x35, 0x06          # instructions du filtre (`linux/bpf_common.h`)
 ALLOWED, REFUSED, KILLED = 0x7FFF0000, 0x00050000 | 13, 0x80000000                      # 13 : EACCES
 
+#: Montages (`linux/mount.h`).
+BIND, RECURSIVE, PRIVATE, DETACHED = 4096, 16384, 1 << 18, 2
+NO_SUID, NO_DEVICE = 2, 4
+MOUNT_SETATTR, PIVOT_ROOT, ALL_BELOW = 442, 155, 0x8000
+DIES_WITH_PARENT = 1
+
 libc = ctypes.CDLL(None, use_errno=True)
 
 
-def call(number, *arguments):
+def call(number, *arguments, what='Landlock'):
     done = libc.syscall(ctypes.c_long(number), *arguments)
     if done < 0:
-        raise OSError(ctypes.get_errno(), 'Landlock : ' + os.strerror(ctypes.get_errno()))
+        raise OSError(ctypes.get_errno(), f'{what} : ' + os.strerror(ctypes.get_errno()))
     return done
+
+
+def mount(source, target, kind=None, flags=0):
+    if libc.mount(source.encode(), target.encode(), kind, ctypes.c_ulong(flags), None) != 0:
+        raise OSError(ctypes.get_errno(), f'montage de {target} : ' + os.strerror(ctypes.get_errno()))
+
+
+def restrict(target, flags):
+    """Ajoute `flags` (`MOUNT_ATTR_*`) au montage `target` et à tout ce qui est monté dessous."""
+    wanted = struct.pack('<QQQQ', flags, 0, 0, 0)
+    call(MOUNT_SETATTR, ctypes.c_int(-100), target.encode(), ctypes.c_uint(ALL_BELOW), wanted,
+         ctypes.c_size_t(len(wanted)), what=target)
+
+
+def pivot(new, old):
+    call(PIVOT_ROOT, new.encode(), old.encode(), what='pivot_root')
+
+
+def die_with_parent():
+    if libc.prctl(DIES_WITH_PARENT, signal.SIGKILL, 0, 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), 'prctl')
+
+
+def isolate(read, write):
+    """Passe dans des espaces de noms neufs. Rend la main au PREMIER processus de cet espace, dont la fin arrête
+    tous les autres ; celui qui l'a appelé attend cette fin et sort avec le même code."""
+    here, user, group = os.getcwd(), os.getuid(), os.getgid()
+    shown = [(path, os.path.realpath(path)) for path in [*read, *write] if not path.startswith('/proc')]
+    os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWPID | os.CLONE_NEWNS | os.CLONE_NEWNET | os.CLONE_NEWIPC
+               | os.CLONE_NEWUTS)
+    for name, said in (('setgroups', 'deny'), ('uid_map', f'{user or 65534} {user} 1'),
+                       ('gid_map', f'{group or 65534} {group} 1')):
+        with open(f'/proc/self/{name}', 'w') as handle:
+            handle.write(said)
+    die_with_parent()                                            # après `unshare`, qui l'oublierait
+    first = os.fork()
+    if first:
+        os._exit(exit_code(os.waitpid(first, 0)[1]))
+    die_with_parent()
+
+    mount('none', '/', flags=RECURSIVE | PRIVATE)
+    mount('tmpfs', '/tmp', b'tmpfs', NO_SUID | NO_DEVICE)
+    os.mkdir('/tmp/new')
+    os.mkdir('/tmp/old')
+    mount('/tmp/new', '/tmp/new', flags=BIND)                    # une racine doit être un montage
+    pivot('/tmp', '/tmp/old')
+    os.chdir('/')
+    for path, real in shown:
+        source, target = '/old' + real, '/new' + path
+        if not os.path.lexists(source):                          # `/lib64` n'est pas partout
+            continue
+        if not os.path.lexists(target):
+            os.makedirs(target if os.path.isdir(source) else os.path.dirname(target), exist_ok=True)
+            if not os.path.isdir(source):
+                open(target, 'w').close()
+        mount(source, target, flags=BIND | RECURSIVE)
+        device = not os.path.isdir(source) and not os.path.isfile(source)
+        restrict(target, NO_SUID | (0 if device else NO_DEVICE) | (0 if path in write else 1))
+    os.makedirs('/new/proc', exist_ok=True)
+    mount('proc', '/new/proc', b'proc', NO_SUID | NO_DEVICE)
+    with open('/new/proc/sys/user/max_user_namespaces', 'w') as handle:
+        handle.write('0')                                        # aucun autre espace de noms depuis celui-ci
+    restrict('/new/proc', 1)
+    if libc.umount2(b'/old', DETACHED) != 0:
+        raise OSError(ctypes.get_errno(), 'umount')
+    os.chdir('/new')
+    pivot('.', '.')
+    if libc.umount2(b'.', DETACHED) != 0:
+        raise OSError(ctypes.get_errno(), 'umount')
+    # La racine seule : les dossiers à écrire sont des montages à part.
+    wanted = struct.pack('<QQQQ', 1, 0, 0, 0)
+    call(MOUNT_SETATTR, ctypes.c_int(-100), b'/', ctypes.c_uint(0), wanted, ctypes.c_size_t(len(wanted)), what='/')
+    os.chdir(here)
+
+
+def exit_code(status):
+    code = os.waitstatus_to_exitcode(status)
+    return code if code >= 0 else 128 - code
+
+
+def kept_by(folder):
+    """`(octets, fichiers)` d'un dossier. Ce qu'on ne peut pas compter (un chemin sans fin) compte pour trop."""
+    size, entries, waiting = 0, 0, [folder]
+    while waiting and entries <= FOLDER_ENTRIES:
+        try:
+            with os.scandir(waiting.pop()) as found:
+                for entry in found:
+                    entries += 1
+                    if entry.is_dir(follow_symlinks=False):
+                        waiting.append(entry.path)
+                    else:
+                        size += entry.stat(follow_symlinks=False).st_blocks * 512
+        except FileNotFoundError:                                # effacé pendant qu'on compte
+            continue
+        except OSError:
+            return size, FOLDER_ENTRIES + 1
+    return size, entries
+
+
+def memory_of_all():
+    pages = 0
+    for name in os.listdir('/proc'):
+        if name.isdigit() and name != '1':
+            try:
+                with open(f'/proc/{name}/statm') as handle:
+                    pages += int(handle.read().split()[1])
+            except (OSError, IndexError):                        # fini entre-temps
+                continue
+    return pages * resource.getpagesize()
+
+
+def excess(folders):
+    if memory_of_all() > MEMORY_BYTES:
+        return 'trop de mémoire'
+    for folder in folders:
+        size, entries = kept_by(folder)
+        if size > FOLDER_BYTES or entries > FOLDER_ENTRIES:
+            return 'trop de fichiers écrits'
+        room = os.statvfs(folder)
+        if room.f_bavail * room.f_frsize < FREE_BYTES:
+            return 'disque plein'
+    return ''
+
+
+def watch(program, folders):
+    """Attend `program`, recueille ses orphelins, et l'arrête s'il prend trop. Rend son code."""
+    checked = time.monotonic()
+    while True:
+        ended, status = os.waitpid(-1, os.WNOHANG)
+        if ended == program:
+            return exit_code(status)
+        if ended:
+            continue
+        time.sleep(0.05)
+        if time.monotonic() - checked > 1:
+            reason = excess(folders)
+            if reason:
+                os.write(2, f'passage arrêté : {reason}\n'.encode())
+                return 137
+            checked = time.monotonic()
 
 
 def bits(names):
@@ -66,10 +232,11 @@ def bits(names):
 def close_calls():
     if os.uname().machine != 'x86_64':
         raise OSError('machine non prévue : ' + os.uname().machine)
-    last = len(CLOSED_CALLS) + 1                                 # sauts comptés jusqu'aux deux réponses finales
+    count = len(CLOSED_CALLS)                                    # sauts comptés jusqu'aux deux réponses finales
     steps = [(LOAD, 0, 0, 4), (EQUAL, 1, 0, X86_64), (ANSWER, 0, 0, KILLED), (LOAD, 0, 0, 0),
-             (AT_LEAST, last, 0, OTHER_CALL_TABLE)]
-    steps += [(EQUAL, last - i, 0, number) for i, number in enumerate(CLOSED_CALLS.values(), 1)]
+             (AT_LEAST, count + 4, 0, OTHER_CALL_TABLE),
+             (EQUAL, 0, 2, LIMITS_CALL), (LOAD, 0, 0, 16), (EQUAL, count, count + 1, 0)]
+    steps += [(EQUAL, count + 1 - i, 0, number) for i, number in enumerate(CLOSED_CALLS.values(), 1)]
     steps += [(ANSWER, 0, 0, ALLOWED), (ANSWER, 0, 0, REFUSED)]
     program = ctypes.create_string_buffer(b''.join(struct.pack('<HBBI', *step) for step in steps))
     wanted = struct.pack('<HxxxxxxQ', len(steps), ctypes.addressof(program))
@@ -102,10 +269,18 @@ def confine(read, write):
     os.close(rules)
     close_calls()
     resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_BYTES, FILE_BYTES))
+    resource.setrlimit(resource.RLIMIT_NPROC, (PROCESSES, PROCESSES))
+    if resource.getrlimit(resource.RLIMIT_CORE)[1]:              # 1, et non 0 : le seul qui n'écrit aucune image mémoire
+        resource.setrlimit(resource.RLIMIT_CORE, (1, 1))
     signal.signal(signal.SIGXFSZ, signal.SIG_DFL)                # Python l'ignore, et le programme en hériterait
 
 
 if __name__ == '__main__':
     opened = json.loads(sys.argv[1])
-    confine(opened.get('read') or [], opened.get('write') or [])
+    read, write = opened.get('read') or [], opened.get('write') or []
+    isolate(read, write)
+    program = os.fork()
+    if program:
+        os._exit(watch(program, [path for path in write if os.path.isdir(path)]))
+    confine(read, write)
     os.execv(sys.argv[2], sys.argv[2:])
