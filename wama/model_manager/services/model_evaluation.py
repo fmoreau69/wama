@@ -32,7 +32,7 @@ from collections import defaultdict
 from typing import Dict, List, Optional
 
 from wama.common.catalog.measures import (
-    LOTS, EvaluationSet, _evaluation_user, eligible, evaluation_sets, field_for_task,
+    LOTS, EvaluationSet, _evaluation_user, eligible, entry_task, evaluation_sets, field_for_task,
     missing_cells, model_task, noted_by_scale,
 )
 
@@ -65,14 +65,21 @@ def measured_elsewhere(model_key: str, measured, twins=None) -> str:
 # ── l'entrée d'un modèle ──────────────────────────────────────────────────────────────────────
 
 def _enter_lot(model, eval_set: EvaluationSet) -> dict:
-    """Une card de plus dans le lot : la configuration de référence, ce modèle, lancée."""
+    """Une card de plus dans le lot : la configuration de référence, ce modèle, lancée. Celle qu'il y
+    a déjà et qui n'a rien mesuré (`EvaluationSet.broken`) est RELANCÉE, jamais doublée."""
     from wama import tool_api
     from wama.common.services.result_evaluation import evaluation_spec
     from wama.common.utils.preview_registry import PreviewRegistry
 
     user = _evaluation_user()
     surface = eval_set.surface
-    model_field = field_for_task(surface, model_task(model))
+    start = getattr(tool_api, f'start_{surface}', None)
+    if start is None:
+        return {'error': f"aucun outil start_{surface}"}
+    stopped = eval_set.broken.get(model.model_key)
+    if stopped:
+        return _started(start(user, stopped['card']), stopped['card'])
+    model_field = field_for_task(surface, entry_task(model, eval_set))
     copied = tool_api.duplicate_item(user, surface, eval_set.reference_card)
     if copied.get('error') or not copied.get('new_id'):
         return {'error': copied.get('error') or 'duplication sans identifiant'}
@@ -90,13 +97,14 @@ def _enter_lot(model, eval_set: EvaluationSet) -> dict:
     if reference and not getattr(card, spec.reference_field, None):
         setattr(card, spec.reference_field, reference.name)
         card.save(update_fields=[spec.reference_field])
-    start = getattr(tool_api, f'start_{surface}', None)
-    if start is None:
-        return {'error': f"aucun outil start_{surface}", 'card': new_id}
-    started = start(user, new_id)
-    if isinstance(started, dict) and started.get('error'):
-        return {'error': started['error'], 'card': new_id}
-    return {'card': new_id, 'started': True}
+    return _started(start(user, new_id), new_id)
+
+
+def _started(answer, card: int) -> dict:
+    """L'issue du ▶ d'une card d'évaluation, telle que son outil la rend."""
+    if isinstance(answer, dict) and answer.get('error'):
+        return {'error': answer['error'], 'card': card}
+    return {'card': card, 'started': True}
 
 
 #: La trace d'une ENTRÉE posée dans un banc (revérification du 2026-12-19) : `extra_info` du modèle,
@@ -144,13 +152,21 @@ def forget_entry(model_key: str, set_key: str) -> None:
         AIModel.objects.filter(pk=model.pk).update(extra_info=info)
 
 
-def recent_entry(model, set_key: str) -> Optional[dict]:
-    """L'entrée de moins de `ENTRY_RETRY_DAYS` jours de `model` dans `set_key`, ou None."""
+def entry_of(model, eval_set: EvaluationSet) -> dict:
+    """L'entrée sans note de `model` dans `eval_set`, `{at, error, …}`, {} sans elle : la card échouée
+    d'un lot (`EvaluationSet.broken`), la trace d'un passage de banc (`note_entry`)."""
+    return (eval_set.broken.get(model.model_key)
+            or ((getattr(model, 'extra_info', None) or {}).get(ENTRIES_KEY) or {}).get(eval_set.key)
+            or {})
+
+
+def recent_entry(model, eval_set: EvaluationSet) -> Optional[dict]:
+    """L'entrée de moins de `ENTRY_RETRY_DAYS` jours de `model` dans `eval_set`, ou None."""
     from datetime import timedelta
     from django.utils import timezone
     from django.utils.dateparse import parse_datetime
-    entry = ((getattr(model, 'extra_info', None) or {}).get(ENTRIES_KEY) or {}).get(set_key)
-    at = parse_datetime(str((entry or {}).get('at') or ''))
+    entry = entry_of(model, eval_set)
+    at = parse_datetime(str(entry.get('at') or ''))
     if at is None or timezone.now() - at > timedelta(days=ENTRY_RETRY_DAYS):
         return None
     return entry
@@ -216,8 +232,7 @@ def queued_work(now=None) -> list:
     for cell in cells:
         model, eval_set = models.get(cell['model']), sets[cell['set']]
         since = timezone.localdate(model.created_at) if getattr(model, 'created_at', None) else today
-        entry = ((getattr(model, 'extra_info', None) or {}).get(ENTRIES_KEY) or {}).get(eval_set.key)
-        failed_at = parse_datetime(str((entry or {}).get('at') or ''))
+        failed_at = parse_datetime(str(entry_of(model, eval_set).get('at') or ''))
         if failed_at is not None:
             since = max(since, timezone.localdate(failed_at + timedelta(days=ENTRY_RETRY_DAYS)))
         seconds = eval_set.entry_seconds
@@ -241,6 +256,8 @@ def enroll(model_key: str, *, dry_run: bool = False, limit: int = 0,
     if model is None:
         return {'model': model_key, 'error': 'modèle inconnu du catalogue'}
     entered, skipped = [], []
+    from wama.common.backends.manager import backend_missing
+    no_engine = backend_missing(model) or ''
     sets = evaluation_sets() if sets is None else sets
     noted = noted_by_scale(sets)
     for s in sets:
@@ -253,14 +270,14 @@ def enroll(model_key: str, *, dry_run: bool = False, limit: int = 0,
             skipped.append({'set': s.key, 'label': s.label, 'measured_on': holder,
                             'reason': MEASURED_ELSEWHERE_TEXT.format(holder=holder)})
             continue
-        if not s.replayable:
-            skipped.append({'set': s.key, 'label': s.label, 'reason': s.reason})
+        if no_engine or not s.replayable:
+            skipped.append({'set': s.key, 'label': s.label, 'reason': no_engine or s.reason})
             continue
         if s.night_only and deadline is None:
             skipped.append({'set': s.key, 'label': s.label, 'at_night': True,
                             'reason': s.night_only})
             continue
-        entry = recent_entry(model, s.key)
+        entry = recent_entry(model, s)
         if entry is not None:
             skipped.append({'set': s.key, 'label': s.label, 'pending': True,
                             'reason': (f"échec du {entry['at'][:10]} : {entry['error']}"
@@ -289,6 +306,19 @@ def enroll(model_key: str, *, dry_run: bool = False, limit: int = 0,
 NIGHTLY_ENTRIES = 20
 
 
+def settle_lots() -> None:
+    """Réconcilie les cards « en cours » du compte d'évaluation (`process_control.reconcile_queue_of`) :
+    chaque compte le fait en ouvrant sa file, celui-ci n'en ouvre aucune."""
+    from wama.common.services.result_evaluation import evaluable_surfaces
+    from wama.common.utils.preview_registry import PreviewRegistry
+    from wama.common.utils.process_control import reconcile_queue_of
+    user = _evaluation_user()
+    for surface in evaluable_surfaces() if user is not None else ():
+        element_model = PreviewRegistry.get_model(surface)
+        if element_model is not None:
+            reconcile_queue_of(element_model, user, wait=True)
+
+
 def catch_up(budget: int = NIGHTLY_ENTRIES, deadline=None, work=None) -> dict:
     """Le RATTRAPAGE : fait entrer les modèles locaux installés dans les ensembles rejouables où ils
     manquent. `work` : les entrées que le planificateur des tests a placées cette nuit
@@ -296,8 +326,11 @@ def catch_up(budget: int = NIGHTLY_ENTRIES, deadline=None, work=None) -> dict:
     du plan ; sans plan, un ordre stable (clé de modèle), au plus `budget` entrées, les bancs joués
     la nuit seulement en dernier. `deadline` : l'échéance de la campagne — elle borne les passages,
     et ouvre ceux qui ne se jouent que la nuit (`EvaluationSet.night_only`).
-    Rend `{entered, models, errors, not_replayable, failed, left, later}` ; `later` : les entrées
-    dues que le plan n'a pas placées, laissées aux nuits suivantes."""
+    Rend `{entered, models, errors, not_replayable, no_engine, failed, left, later}` ; `no_engine` : les
+    modèles que WAMA ne sait pas exécuter ; `later` : les entrées dues que le plan n'a pas placées,
+    laissées aux nuits suivantes. D'abord, les cards du compte d'évaluation dont la tâche a disparu
+    sont dites interrompues : personne n'ouvre sa file à sa place."""
+    settle_lots()
     sets = evaluation_sets()
     cells = missing_cells(sets=sets)
     open_cells = [c for c in cells if c['replayable'] and not c['pending']]
@@ -331,7 +364,9 @@ def catch_up(budget: int = NIGHTLY_ENTRIES, deadline=None, work=None) -> dict:
         later = 0
     touched = list(dict.fromkeys(touched))
     return {'entered': entered, 'models': touched, 'errors': errors,
-            'not_replayable': sorted({c['label'] for c in cells if not c['replayable']}),
+            'not_replayable': sorted({c['label'] for c in cells
+                                      if not c['replayable'] and not c['no_engine']}),
+            'no_engine': sorted({c['model'] for c in cells if c['no_engine']}),
             # Les entrées des jours passés en ÉCHEC : dites chaque nuit, reposées après le délai.
             'failed': sorted(f"{c['model']} → {c['label']} : {c['failed']}"
                              for c in cells if c['failed']),

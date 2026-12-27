@@ -314,12 +314,13 @@ class SkeletonWritesTheLineTest(TestCase):
         task announces it, and the cards of the lot that had yielded may be waiting for it. A stop
         tells it when it COMMITS (2026-12-25 : a stop rolled back must wake nobody), hence the
         callbacks run here."""
+        from wama.common.services.batch_plan import STOPPED
         from wama.common.utils.process_control import _mark_reconciled, stop_instance
         for app, model in _adopters():
-            for name, close in (
-                    ('stop', lambda item: stop_instance(item)),
+            for name, close, said in (
+                    ('stop', lambda item: stop_instance(item), STOPPED),
                     ('reconcile', lambda item: _mark_reconciled(
-                        item, 'status', 'task_id', 'FAILURE', None, 'dead task'))):
+                        item, 'status', 'task_id', 'FAILURE', None, 'dead task'), 'ended')):
                 with self.subTest(app=app, writer=name):
                     user = get_user_model().objects.create_user(f'{name}_{app}', password='x')
                     item = _instance(model, user)
@@ -332,7 +333,7 @@ class SkeletonWritesTheLineTest(TestCase):
                     self.assertFalse(has_open_line_while_not_running(item))
                     self.assertEqual(process_runs.line(item).status, JOB_FAILURE)
                     (call,) = issue.call_args_list
-                    self.assertEqual((item.pk, model._meta.app_label, 'ended'),
+                    self.assertEqual((item.pk, model._meta.app_label, said),
                                      (call.args[0].pk, call.args[1], call.args[2]))
 
     def test_the_guard_sees_a_writer_that_forgets_the_line(self):

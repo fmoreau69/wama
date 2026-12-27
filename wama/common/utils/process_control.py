@@ -847,7 +847,7 @@ def reconcile_orphaned_running(instances, *, snapshot=None,
     return n + lost
 
 
-def reconcile_queue_of(work_model, user) -> None:
+def reconcile_queue_of(work_model, user, wait: bool = False) -> None:
     """La réconciliation des éléments RUNNING orphelins de la file de `user` — ce que la page
     d'index de chaque app fait à son chargement (`reconcile_orphaned_running`, en tâche de fond).
     Le motif d'échec s'écrit dans `error_message` quand le modèle l'a. Ne lève jamais : une page ne
@@ -855,7 +855,9 @@ def reconcile_queue_of(work_model, user) -> None:
     d'index recopiaient ce bloc (avec un compteur toujours nul, l'appel de fond rendant 0), et le
     générateur ne l'émettait pas — les jumelles ne réconciliaient rien.
     Un modèle SANS propriétaire (un journal de l'instance : `InstallEvent`, 2026-11-06) se
-    réconcilie en entier, quel que soit le compte qui ouvre la page qui le montre."""
+    réconcilie en entier, quel que soit le compte qui ouvre la page qui le montre.
+    `wait` : réconcilie AVANT de rendre la main, pour un compte qui n'ouvre jamais sa page — celui des
+    évaluations (`model_evaluation.catch_up`, 2026-12-27) : ses cards perdues restaient « en cours »."""
     try:
         fields = {f.name for f in work_model._meta.concrete_fields}
         owned = {'user': user} if 'user' in fields else {}
@@ -864,8 +866,10 @@ def reconcile_queue_of(work_model, user) -> None:
         # appliquait seul (`without_heavy_fields`).
         running = list(work_model.objects.filter(status='RUNNING', **owned)
                        .only(*[f for f in ('pk', 'status', 'task_id') if f == 'pk' or f in fields]))
-        reconcile_orphaned_running(
-            running, error_field='error_message' if 'error_message' in fields else None)
+        snapshot = collect_worker_snapshot() if wait and running else None
+        if snapshot is not None or not wait:
+            reconcile_orphaned_running(running, snapshot=snapshot,
+                                       error_field='error_message' if 'error_message' in fields else None)
     except Exception:
         import logging
         logging.getLogger(__name__).debug('[reconcile] %s : réconciliation ignorée',

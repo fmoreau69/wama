@@ -618,8 +618,14 @@ class ModelSyncService:
         # le manifeste — sœur d'`exclusion` (grisé et hors du tirage, au lieu de masqué).
         # `description_source` (2026-10-29) : d'où vient une description que WAMA a écrite (fiche du
         # Hub résumée…) — la découverte ne la connaît pas, comme les publications.
+        # `measure_entries`, `unused`, `kept_installed` (2026-12-27) : la trace d'une entrée dans un
+        # banc (échec, durée, délai de reprise), la proposition de désinstallation et la décision
+        # « Garder » d'un administrateur — aucune n'y était : la synchro suivante les effaçait.
+        from .model_evaluation import ENTRIES_KEY
+        from .unused_models import KEPT_KEY, UNUSED_KEY
         _sticky = ('update_check', 'recommended', 'exclusion', 'vram_measured', 'weights',
-                   'publications', 'quality_defect', 'description_source')
+                   'publications', 'quality_defect', 'description_source',
+                   ENTRIES_KEY, UNUSED_KEY, KEPT_KEY)
         _existing = AIModel.objects.filter(model_key=model_key).values_list('extra_info', flat=True).first()
         if seen_at and _uninstalled_after((_existing or {}).get('uninstalled_at'), seen_at):
             logger.info(f"[ModelSync] {model_key}: désinstallé après le relevé — ligne laissée")

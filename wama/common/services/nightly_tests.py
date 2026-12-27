@@ -684,7 +684,7 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
             cadence: Optional[str] = None, deadline=None, costs: Optional[dict] = None,
             always=(), planned: Optional[dict] = None, reserves: Optional[dict] = None,
             work: Optional[dict] = None, held_by: Optional[Callable] = None,
-            after_all=()) -> dict:
+            after_all=(), refill: Optional[Callable] = None) -> dict:
     """Joue les scénarios EN SÉRIE, téardown VRAM avant/après chacun. Retourne le rapport.
     `cadence` est inscrite au rapport (campagne lancée à la main par cadence).
 
@@ -705,6 +705,11 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
     `after_all` : les ids joués après TOUS les autres, même celui qui ferme la campagne
     (`Scenario.last`) — ceux où une campagne de cette nuit a été coupée.
 
+    `refill(faits, fermants, minutes_gardées) -> NightPlan` : ce que la plage peut encore jouer quand
+    les tests du plan sont finis avant elle — demandé avant ceux qui ferment la campagne (`fermants`,
+    replacés avec leur travail), jusqu'à ce que plus rien n'entre ou que l'un d'eux soit parti. Ce qui
+    s'ajoute est dit (`planned['added']`).
+
     Une campagne planifiée (`planned`) écrit son rapport AU FIL DE L'EAU (`unfinished` : le scénario
     en cours) : coupée, ses verdicts restent, et la reprise ne les rejoue pas."""
     from django.utils import timezone as dj_timezone
@@ -715,7 +720,8 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
     # de banc du rattrapage des mesures) le borne à la plage de la nuit (`WAMA_QUALITE §10.13` C8).
     ctx = {"user": user, "deadline": deadline}
     results: List[ScenarioResult] = []
-    costs, reserves, work = costs or {}, reserves or {}, work or {}
+    costs, reserves, work = dict(costs or {}), dict(reserves or {}), dict(work or {})
+    always, added, still_due = set(always), [], None
     deferred_at_run, held, waiting_for = [], {}, ''
     pending = list(scenarios)
     draft = None
@@ -738,10 +744,46 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
     def told() -> dict:
         """Le plan de la nuit, et ce que l'exécution y a changé jusqu'ici."""
         waits = {'held': {why: round(s / 60) for why, s in held.items()}} if held else {}
-        return dict(planned or {}, deferred_at_run=list(deferred_at_run), **waits)
+        more = {} if still_due is None else {
+            'added': list(added), 'deferred': still_due, 'work': dict(work),
+            'work_minutes': {k: round(v, 1) for k, v in reserves.items()}}
+        return dict(planned or {}, deferred_at_run=list(deferred_at_run), **waits, **more)
 
     def rank(sc) -> int:
         return 2 if sc.id in after_all else int(bool(sc.last))
+
+    def top_up() -> None:
+        """Les tests du plan sont finis et la plage non : elle prend ceux qui attendaient encore, et
+        le travail de ceux qui la ferment se replace avec eux."""
+        nonlocal refill, still_due
+        if refill is None or deadline is None or any(rank(s) == 0 for s in pending):
+            return
+        closing = {s.id for s in pending if rank(s) == 1}
+        after = [s for s in pending if rank(s) == 2]
+        try:
+            more = refill({r.scenario_id for r in results} | set(deferred_at_run) | {s.id for s in after},
+                          closing, sum(cost(s) for s in after))
+        except Exception:                   # un plan illisible n'arrête pas la campagne en cours
+            logger.warning("[nightly] complément de la nuit illisible", exc_info=True)
+            more = None
+        if more is None or not closing <= {row.scenario.id for row in more.placed}:
+            refill = None
+            return
+        for ident in closing:
+            reserves.pop(ident, None)
+            work.pop(ident, None)
+        reserves.update(more.reserves())
+        work.update(more.work_ids())
+        still_due = [row.id for row in more.deferred]
+        fresh = [row for row in more.ordered() if row.scenario.id not in closing]
+        costs.update({row.scenario.id: row.minutes for row in more.placed})
+        always.update(row.scenario.id for row in fresh if row.criticality == 'critical')
+        added.extend(row.scenario.id for row in fresh)
+        pending.extend(row.scenario for row in fresh)
+        pending.sort(key=rank)
+        if not fresh:
+            refill = None
+        logger.info("[nightly] plage encore ouverte : %d scénario(s) de plus", len(fresh))
 
     def next_to_run():
         """`(scénario, '')`, ou `(None, raison)` quand tout ce qui reste est retenu. Reporte au
@@ -776,11 +818,14 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
             return next((s for s in pending if s.id in always), None), ''
         return None, why
 
-    while pending:
+    while True:
+        top_up()
+        if not pending:
+            break
         sc, reason = next_to_run()
         if sc is None:
             if not pending:
-                break
+                continue
             if reason != waiting_for:
                 logger.info("[nightly] ⏸ %d scénario(s) attendent : %s", len(pending), reason)
                 waiting_for = reason
@@ -789,6 +834,8 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
             continue
         waiting_for = ''
         pending.remove(sc)
+        if rank(sc):
+            refill = None                 # la nuit se ferme : ce qui la ferme ne passe qu'une fois
         free_vram()                       # état propre AVANT
         logger.info("[nightly] ▶ %s (%s, cible=%s)", sc.id, sc.app, sc.stage)
         keep(sc.id)

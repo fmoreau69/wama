@@ -139,7 +139,7 @@ class BenchEntryTest(TestCase):
         day = self._set()
         night = replace(day, key='night_set', night_only='joué la nuit')
         cells = [{'model': 'test:up-new', 'replayable': True, 'pending': False, 'failed': '',
-                  'label': s.label, 'set': s.key} for s in (night, day)]
+                  'label': s.label, 'set': s.key, 'no_engine': ''} for s in (night, day)]
         seen = []
         with mock.patch.object(evaluation, 'evaluation_sets', return_value=[night, day]), \
                 mock.patch.object(evaluation, 'missing_cells', return_value=cells), \
@@ -151,7 +151,7 @@ class BenchEntryTest(TestCase):
         with mock.patch('wama.model_manager.tasks.replay_bench_task.delay',
                         side_effect=lambda *a, **kw: evaluation.forget_entry('test:up-new', key)):
             evaluation.enroll('test:up-new')
-        self.assertIsNone(evaluation.recent_entry(AIModel.objects.get(model_key='test:up-new'), key))
+        self.assertIsNone(evaluation.recent_entry(AIModel.objects.get(model_key='test:up-new'), self._set()))
 
     def test_a_replay_that_misses_its_night_is_resumed_the_next_one(self):
         """Gone after the deadline, or stopped before it with tasks left (`unfinished`) : the entry is
@@ -166,14 +166,14 @@ class BenchEntryTest(TestCase):
         with mock.patch('wama.model_manager.services.bench.replay') as replay:
             replay_bench_task('upscale', 'upscale_test_v1', 'test:up-new', entry=key, deadline=past)
         replay.assert_not_called()
-        self.assertIsNone(evaluation.recent_entry(AIModel.objects.get(model_key='test:up-new'), key))
+        self.assertIsNone(evaluation.recent_entry(AIModel.objects.get(model_key='test:up-new'), self._set()))
         with mock.patch('wama.model_manager.tasks.replay_bench_task.delay'):
             evaluation.enroll('test:up-new')
         future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
         with mock.patch('wama.model_manager.services.bench.replay',
                         return_value=[{'model': 'test:up-new', 'error': None, 'unfinished': 3}]):
             replay_bench_task('upscale', 'upscale_test_v1', 'test:up-new', entry=key, deadline=future)
-        self.assertIsNone(evaluation.recent_entry(AIModel.objects.get(model_key='test:up-new'), key))
+        self.assertIsNone(evaluation.recent_entry(AIModel.objects.get(model_key='test:up-new'), self._set()))
         with mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
             self.assertEqual(1, evaluation.catch_up()['entered'])
         delay.assert_called_once()
@@ -201,7 +201,7 @@ class BenchEntryTest(TestCase):
                             {'model': 'test:up-new', 'error': None}]):
             replay_bench_task('upscale', 'upscale_test_v1', 'test:up-new', entry=key)
         self.assertGreater(evaluation.recent_entry(AIModel.objects.get(model_key='test:up-new'),
-                                                 key)['seconds'], 0)
+                                                 self._set())['seconds'], 0)
         evaluation.note_entry('test:up-new', key, seconds=600)
         self.assertEqual(600.0, self._set().entry_seconds)
         units = {u.id: u for u in evaluation.queued_work()}
@@ -299,10 +299,10 @@ class BenchEntryTest(TestCase):
         said = [{'model': 'test:up-new', 'error': 'déjà mesuré', 'measured_on': 'test:up-a'}]
         with mock.patch('wama.model_manager.services.bench.replay', return_value=said):
             replay_bench_task('upscale', 'upscale_test_v1', 'test:up-new', entry=self._set().key)
-        self.assertIsNone(evaluation.recent_entry(AIModel.objects.get(model_key='test:up-new'), self._set().key))
+        self.assertIsNone(evaluation.recent_entry(AIModel.objects.get(model_key='test:up-new'), self._set()))
 
     def test_a_card_that_measured_nothing_does_not_stand_for_a_note(self):
-        """A lot counts the models of its posted and failed cards too (`EvaluationSet.models`, so as not to
+        """A lot counts the models of its queued and running cards too (`EvaluationSet.models`, so as not to
         post them twice) : none of them is a note another provider could read."""
         import dataclasses
 
@@ -329,6 +329,22 @@ class BenchEntryTest(TestCase):
         self.assertFalse(found.replayable)
         delay.assert_not_called()
         self.assertEqual(len(result['skipped']), 1)
+
+    def test_a_lost_reference_still_asks_only_the_detectors_of_its_class(self):
+        """2026-12-27 : the plates bench, whose reference is gone, called 16 detectors missing, faces included."""
+        for key in ('test:plate-a', 'test:plate-b'):
+            entry = _model(key, 'detect', classes=['license_plate'])
+            ResultEvaluation.objects.create(
+                app='model_manager', object_type='DetectionBench', object_id=entry.pk,
+                metric='miss_license_plate', model_key=key, value=0.5, direction='lower',
+                protocol='containment_v1', reference_name='lost.json',
+                detail={'errors': 1, 'reference_length': 2})
+        _model('test:plate-new', 'detect', classes=['license_plate'])
+        _model('test:face', 'detect', classes=['face'])
+        with mock.patch('wama.model_manager.services.bench.benchmark_reference',
+                        return_value=self.reference + '.absent'):
+            missing = {c['model'] for c in measures.missing_cells() if 'lost.json' in c['set']}
+        self.assertEqual({'test:plate-new'}, missing)
 
 
 class SecondaryTaskEntryTest(TestCase):
@@ -498,6 +514,106 @@ class LotEntryTest(TestCase):
                 case['model'].objects.filter(pk=case['cards'][0].pk).update(
                     **{case['field']: case['newcomer']})
                 self.assertIn(case['newcomer'], self._set_of(case)[0].models)
+
+    def _stopped(self, case, status='FAILURE'):
+        """One more card of the lot, for the newcomer, that measured nothing."""
+        from wama.common.utils.batch_common import attach_to_batch
+        from wama.common.utils.batch_views import element_declaration
+        card = case['model'].objects.create(user=self.user, status=status)
+        case['model'].objects.filter(pk=card.pk).update(**{case['field']: case['newcomer']})
+        attach_to_batch(card, case['lot'], 9, **element_declaration(case['model'])['link'])
+        return card
+
+    def _cells(self, case):
+        return measures.missing_cells([case['newcomer']], sets=self._set_of(case))
+
+    def test_a_failed_card_is_said_then_started_again_never_doubled(self):
+        """2026-12-27, measured : 20 failed cards of the evaluation account held the place of their model,
+        which nothing measured nor said any more."""
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from wama import tool_api
+        from wama.common.models import RunOutcome
+        from wama.common.utils.app_modes import surface_app
+        for case in self.cases:
+            surface = case['surface']
+            with self.subTest(surface=surface):
+                card = self._stopped(case)
+                fact = RunOutcome.objects.create(
+                    app=surface_app(surface), object_type=case['model'].__name__, object_id=card.pk,
+                    user=self.user, signal='echec', detail={'erreur': 'CUDA out of memory'})
+                (cell,) = self._cells(case)
+                self.assertEqual((True, 'CUDA out of memory'), (cell['pending'], cell['failed']))
+                RunOutcome.objects.filter(pk=fact.pk).update(
+                    occurred_at=timezone.now() - timedelta(days=evaluation.ENTRY_RETRY_DAYS + 1))
+                (cell,) = self._cells(case)
+                self.assertFalse(cell['pending'])
+                with mock.patch.object(tool_api, 'duplicate_item') as copy, \
+                        mock.patch.object(tool_api, f'start_{surface}', create=True,
+                                          return_value={'started': True}) as start:
+                    evaluation.enroll(case['newcomer'], sets=self._set_of(case))
+                copy.assert_not_called()
+                start.assert_called_once_with(self.user, card.pk)
+
+    def test_a_card_never_started_is_due_unless_its_lot_moves(self):
+        for case in self.cases:
+            with self.subTest(surface=case['surface']):
+                self._stopped(case, status='PENDING')
+                (cell,) = self._cells(case)
+                self.assertEqual((False, ''), (cell['pending'], cell['failed']))
+                case['model'].objects.filter(pk=case['cards'][0].pk).update(status='RUNNING')
+                self.assertEqual([], self._cells(case))
+
+    def test_the_catch_up_settles_the_lost_cards_of_the_evaluation_account(self):
+        """That account never opens its queue : its lost cards stayed « running » (21, 2026-12-23)."""
+        from wama.common.utils import process_control
+        for case in self.cases:
+            with self.subTest(surface=case['surface']):
+                card = self._stopped(case, status='RUNNING')
+                case['model'].objects.filter(pk=card.pk).update(task_id='gone')
+                self.assertEqual([], self._cells(case))
+                with mock.patch.object(process_control, 'collect_worker_snapshot',
+                                       return_value=object()) as photo, \
+                        mock.patch.object(process_control, 'is_task_dead', return_value=False), \
+                        mock.patch.object(process_control, 'is_task_orphaned', return_value=False), \
+                        mock.patch.object(process_control, 'is_task_lost', return_value=True):
+                    evaluation.settle_lots()
+                photo.assert_called()
+                card.refresh_from_db()
+                self.assertEqual('FAILURE', card.status)
+                self.assertFalse(self._cells(case)[0]['pending'])
+
+    def test_a_model_wama_cannot_run_is_said_not_posted(self):
+        from wama import tool_api
+        for case in self.cases:
+            with self.subTest(surface=case['surface']), \
+                    mock.patch('wama.common.backends.manager.backend_missing', return_value='no engine'), \
+                    mock.patch.object(tool_api, 'duplicate_item') as copy:
+                (cell,) = self._cells(case)
+                self.assertEqual((False, 'no engine'), (cell['replayable'], cell['no_engine']))
+                result = evaluation.enroll(case['newcomer'], sets=self._set_of(case))
+                copy.assert_not_called()
+                self.assertEqual('no engine', result['skipped'][0]['reason'])
+                self.assertEqual([case['newcomer']], evaluation.catch_up()['no_engine'])
+
+    def test_a_model_enters_a_lot_by_the_task_it_serves_there(self):
+        """A model whose MAIN task is another one still takes the select of the lot's task."""
+        from wama import tool_api
+        for case in self.cases:
+            surface = case['surface']
+            with self.subTest(surface=surface):
+                AIModel.objects.filter(model_key=case['newcomer']).update(
+                    capabilities={'task': 'text-generation', 'tasks': ['text-generation', case['task']]})
+                with mock.patch.object(tool_api, 'duplicate_item',
+                                       return_value={'duplicated': True, 'new_id': 1}), \
+                        mock.patch.object(tool_api, 'update_item_settings',
+                                          return_value={'updated': [case['field']]}) as settings, \
+                        mock.patch.object(tool_api, f'start_{surface}', create=True,
+                                          return_value={'started': True}):
+                    evaluation.enroll(case['newcomer'], sets=self._set_of(case))
+                self.assertEqual({case['field']: case['newcomer']}, settings.call_args.args[3])
 
 
 class UsageProfilesTest(SimpleTestCase):

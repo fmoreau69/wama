@@ -165,11 +165,14 @@ class DominatedModelsTest(TestCase):
         self.addCleanup(patcher.stop)
 
     def _measure(self, key, errors, items=6, start=0, dataset=''):
+        from itertools import count
+
         from wama.common.models import ResultEvaluation
+        # Un numéro par mesure : `hash()` change à chaque processus, deux cards en partageaient un parfois.
+        self.cards = getattr(self, 'cards', None) or count(1)
         for i in range(start, start + items):
             ResultEvaluation.objects.create(
-                app='transcriber', object_type='Transcript',
-                object_id=hash((key, dataset, i)) % 100000,
+                app='transcriber', object_type='Transcript', object_id=next(self.cards),
                 model_key=key, metric='wer', value=errors[i % len(errors)] / 100, direction='lower',
                 protocol='text_v2', reference_sha256=f'ref-{dataset}-{i}',
                 reference_name=f'{dataset}_test_{i}' if dataset else f'lab_{i}',

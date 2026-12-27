@@ -243,6 +243,10 @@ def _scenario(ident, app='t', stage='ui', vram=0.0, criticality=None, timeout_s=
                                   criticality=criticality)
 
 
+def mock_error(*_args):
+    raise ValueError('unreadable')
+
+
 #: The instance settings the placement reads, at the values Fabien decided on 2026-12-15.
 _PLAN_SETTINGS = dict(WAMA_TESTS_WINDOW_START_HOUR=2, WAMA_TESTS_WINDOW_END_HOUR=8,
                       WAMA_TESTS_WINDOW_END_HOUR_WEEKEND=10, WAMA_TESTS_INTERVAL_CRITICAL=1,
@@ -473,6 +477,13 @@ class PlacementTest(SimpleTestCase):
         # Mean load : 10 tests × 10 min every 2 nights = 50 min a night.
         self.assertTrue(all(40 <= load <= 60 for load in loads[1:]), loads)
         self.assertTrue(all(load <= 200 for load in loads))
+        # A night that is COMPLETED already had its share : nothing not yet due comes back.
+        ready = {s.id: date(2026, 12, 15) for s in scenarios}
+        for ahead, placed in ((True, 5), (False, 0)):
+            night = self.plan.plan_nights(1, first=date(2026, 12, 16), scenarios=scenarios, minutes=minutes,
+                                          last=ready, windows=self._window(200), rules=self.rules,
+                                          pull_forward=ahead)[0]
+            self.assertEqual(placed, len(night.placed), ahead)
 
     def test_the_window_reads_its_bounds_and_the_weekend_end(self):
         from datetime import date
@@ -666,6 +677,16 @@ class PlacementTest(SimpleTestCase):
             self.assertEqual((window.begins.isoformat(), {'commit': 170}), (planned['begins'], planned['waited']))
             self.assertEqual(process_identity(os.getpid()) or '', cache.get(mark)['process'])
         self.assertEqual(60, seen['window'].minutes, 'one hour is left, not the whole window')
+        # The campaign done early is completed on what is left of the window, minus what is kept.
+        with mock.patch.object(timezone, 'now', return_value=datetime.combine(morning, time(7, 30), tz)), \
+                mock.patch.object(nightly_tests, 'REGISTRY', [killer, page]), \
+                mock.patch.object(self.plan, 'last_nights', side_effect=lambda rows: {s.id: morning for s in rows}), \
+                mock.patch.object(self.plan, 'plan_nights') as again:
+            run_all.call_args.kwargs['refill']({'t.killer'}, {'t.page'}, 10)
+        asked = again.call_args.kwargs
+        self.assertEqual((20, ['t.page'], {}, False),
+                         (asked['windows'](morning).minutes, [s.id for s in asked['scenarios']],
+                          asked['last'], asked['pull_forward']))
 
     def test_a_campaign_keeps_its_verdicts_as_it_goes(self):
         """Killed on its second scenario, the first verdict stays on disk ; complete, one report is left."""
@@ -765,7 +786,7 @@ class PlacementTest(SimpleTestCase):
                          report['planned'])
 
     def _campaign(self, scenarios, held_by, *, minutes=60, critical=(), costs=None, reserves=None,
-                  write=False, during=None, sleeps=True, after_all=()):
+                  write=False, during=None, sleeps=True, after_all=(), refill=None):
         """The scenarios a campaign of `minutes` plays, on a clock that only `sleep` moves."""
         from datetime import timedelta
         from unittest import mock
@@ -800,7 +821,7 @@ class PlacementTest(SimpleTestCase):
             report = nightly_tests.run_all(
                 scenarios, write=write, deadline=started + timedelta(minutes=minutes),
                 costs=costs or {s.id: 5.0 for s in scenarios}, always=set(critical), planned={},
-                reserves=reserves, after_all=after_all,
+                reserves=reserves, after_all=after_all, refill=refill,
                 held_by=lambda needs_card: held_by(elapsed(), needs_card))
         return ran, report['planned']
 
@@ -811,6 +832,30 @@ class PlacementTest(SimpleTestCase):
         ran, planned = self._campaign([first, second], lambda t, card: 'dev' if t < 40 else '')
         self.assertEqual([('t.first', 40), ('t.second', 40)], ran)
         self.assertEqual({'deferred_at_run': [], 'held': {'dev': 40}}, planned)
+
+    def test_a_night_done_early_takes_the_tests_that_were_waiting(self):
+        """The night of 2026-12-27 ended two hours early : its tests lasted less than planned, and 528
+        others waited. The room is offered again until nothing enters, the closing one stays last,
+        with its work placed anew, and runs once."""
+        from datetime import date
+        first, closing = _scenario('t.first'), self._queuing([])
+        others = [_scenario('t.other'), _scenario('t.too_long')]
+        costs, asked = {'t.first': 30, 't.closing': 1, 't.other': 20, 't.too_long': 50}, []
+
+        def refill(done, ending, kept):
+            asked.append((sorted(done), sorted(ending), kept))
+            scenarios = [s for s in (first, closing, *others) if s.id not in done]
+            return self._plan(scenarios, costs, {s.id: date(2026, 12, 1) for s in scenarios}, budget=40)[0]
+        ran, planned = self._campaign([first, closing], lambda t, card: '', costs=costs, refill=refill)
+        self.assertEqual(['t.first', 't.other', 't.closing'], [name for name, _at in ran])
+        self.assertEqual((['t.other'], ['t.too_long']), (planned['added'], planned['deferred']))
+        self.assertEqual([(['t.first'], ['t.closing'], 0), (['t.first', 't.other'], ['t.closing'], 0)], asked)
+        for broken in (mock_error,
+                       lambda done, *_: self._plan([s for s in others[:1] if s.id not in done], costs, {}, budget=40)[0]):
+            ran, planned = self._campaign([first, closing], lambda t, card: '', costs=costs, refill=broken)
+            self.assertEqual(['t.first', 't.closing'], [name for name, _at in ran],
+                             'an unreadable plan, or one without the closing test, changes nothing')
+            self.assertNotIn('added', planned)
 
     def test_critical_tests_run_before_the_end_of_a_night_of_development(self):
         check, other = _scenario('t.check', stage='consistency'), _scenario('t.other')

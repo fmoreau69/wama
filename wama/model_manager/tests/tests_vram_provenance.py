@@ -54,3 +54,15 @@ class VramProvenanceTest(TestCase):
         info = self._sync(_info('imager:t-collant', vram_provenance='heuristic'))
         self.assertEqual(info['vram_provenance'], 'heuristic')
         self.assertEqual(info['vram_measured']['max_gb'], 9.0)
+
+    def test_the_sync_keeps_what_wama_decided_about_a_model(self):
+        """2026-12-27 : the traces of the measure entries (failure, duration, retry delay), the proposal to
+        uninstall and the « keep » of an administrator were erased by the next sync (every two hours)."""
+        from ..services.model_evaluation import ENTRIES_KEY
+        from ..services.unused_models import KEPT_KEY, UNUSED_KEY
+        held = {ENTRIES_KEY: {'bench': {'at': '2026-12-27T04:00:00+00:00', 'error': 'x'}},
+                UNUSED_KEY: {'at': '2026-12-27T04:00:00+00:00'}, KEPT_KEY: {'at': '2026-12-27T04:00:00+00:00'}}
+        AIModel.objects.create(model_key='imager:t-held', name='x', model_type='image', source='imager',
+                               extra_info=held)
+        info = self._sync(_info('imager:t-held'))
+        self.assertEqual(held, {key: info.get(key) for key in held})

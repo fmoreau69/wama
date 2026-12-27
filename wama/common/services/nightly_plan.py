@@ -360,7 +360,7 @@ def queued_work(sc) -> list:
 
 
 def plan_nights(nights: int = 7, first: Optional[date] = None, scenarios=None, minutes=None,
-                last=None, windows=None, rules=None) -> list:
+                last=None, windows=None, rules=None, pull_forward: bool = True) -> list:
     """Le plan des `nights` nuits à venir (la première : `first`, sinon la prochaine).
 
     Chaque nuit, dans l'ordre :
@@ -383,6 +383,7 @@ def plan_nights(nights: int = 7, first: Optional[date] = None, scenarios=None, m
     Son scénario, qui la met en file, est placé avec elle. Aucune part n'est réservée d'avance : un
     soir où rien n'attend, le travail ne prend rien.
     Les nuits suivantes tiennent compte de ce que les précédentes ont placé.
+    `pull_forward=False` : sans l'étape 3 — une nuit qu'on complète a déjà eu sa part d'avance.
 
     `scenarios`, `minutes`, `last`, `windows` : injectables (tests) ; sinon le registre, les
     rapports, la grille fonctionnelle et `night_window`.
@@ -474,7 +475,7 @@ def plan_nights(nights: int = 7, first: Optional[date] = None, scenarios=None, m
                     plan.over_budget.append(row)
             else:
                 plan.deferred.append(row)
-        ahead = sorted((r for r in rows if PULL_FORWARD_SHARE <= r.urgency < 1),
+        ahead = sorted((r for r in rows if pull_forward and PULL_FORWARD_SHARE <= r.urgency < 1),
                        key=lambda r: (-r.urgency, r.minutes))
         for row in ahead:
             if row.scenario.id not in placed_ids and \
@@ -654,13 +655,17 @@ def run_planned_night(morning: date, plans=None) -> dict:
     (`waited`), reportés au plan, reportés à l'exécution.
     `plans` : injectable (tests) ; sinon `plan_nights(1, first=morning)`, sur ce qu'il RESTE de la
     plage : retenue ou reprise, une campagne part souvent tard, et un plan fait pour la plage entière
-    donnait à une mesure des heures déjà passées."""
+    donnait à une mesure des heures déjà passées.
+
+    Une campagne finie avant sa plage la COMPLÈTE (`run_all(refill=…)`, 2026-12-27) : un test jamais
+    mesuré compte pour son délai déclaré, bien plus que ce qu'il dure — la nuit du 27, prévue pour
+    273 min, en a joué 155 et s'est arrêtée deux heures trop tôt, 528 tests et mesures en attente."""
     from django.utils import timezone
 
     from .nightly_tests import run_all
 
-    started, mark = timezone.now(), _note_process(morning)
-    if plans is None:
+    started, mark, refill, live = timezone.now(), _note_process(morning), None, plans is None
+    if live:
         whole = night_window(morning)
         left = replace(whole, begins=min(max(whole.begins, started), whole.ends))
         plans, opens = plan_nights(1, first=morning, windows=lambda _morning: left), whole.begins
@@ -668,6 +673,15 @@ def run_planned_night(morning: date, plans=None) -> dict:
         opens = plans[0].window.begins
     (plan,) = plans
     deadline = campaign_deadline(started, plan.window.ends)
+    if live:
+        def refill(done, closing, kept):
+            from .nightly_tests import REGISTRY
+            now = timezone.now()
+            room = replace(plan.window, begins=now, ends=max(now, deadline - timedelta(minutes=kept)))
+            scenarios = [s for s in REGISTRY if s.id not in done]
+            last = {k: v for k, v in last_nights(scenarios).items() if k not in closing}
+            return plan_nights(1, first=morning, scenarios=scenarios, last=last, pull_forward=False,
+                               windows=lambda _morning: room)[0]
     cut = cut_scenarios(morning)
     rows = plan.ordered()
     planned = {'night': morning.isoformat(), 'begins': opens.isoformat(),
@@ -683,7 +697,7 @@ def run_planned_night(morning: date, plans=None) -> dict:
                    costs={row.scenario.id: row.minutes for row in rows},
                    always={row.scenario.id for row in rows if row.criticality == 'critical'},
                    planned=planned, reserves=plan.reserves(), work=plan.work_ids(),
-                   held_by=held_by, after_all=cut)
+                   held_by=held_by, after_all=cut, refill=refill)
 
 
 def planned_windows(start: datetime, end: datetime) -> list:

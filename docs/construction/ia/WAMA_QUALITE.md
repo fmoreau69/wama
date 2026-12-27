@@ -2440,7 +2440,7 @@ l'exploration.)*
 >
 > | pièce | où elle est écrite | état | ce qui en reste |
 > |---|---|---|---|
-> | la MESURE par tâche (contrat, entrée d'un modèle, installation / nuit / bouton / assistant, ETA, usage, dominé → retrait, indice des notes tierces) | §10.13, M1 à M9 | ✅ M1-M6, M8, M9 ; 🔄 M7 (code : une note rangée) | cases périmées, « céder la place », la supervision (④ T4), les restes de M5 et de M8 |
+> | la MESURE par tâche (contrat, entrée d'un modèle, installation / nuit / bouton / assistant, ETA, usage, dominé → retrait, indice des notes tierces) | §10.13, M1 à M9 | ✅ M1-M6, M8, M9 ; 🔄 M7 (code : une note rangée) — relu au §10.14 le 2026-12-27 | cases périmées, la supervision (④ T4), les restes de M5 et de M8 |
 > | le PLAN D'ESSAIS d'une card (plusieurs valeurs → variations → fusion → meilleure version mesurée) | §10.12 et §10.12.1, bloc « Construit le 2026-12-21 » ; exécution : `ROUTE §10.6` 4.5, marche 7 | ✅ Transcriber et Anonymizer | forme d'une card selon son rôle (livrable 5, partie 2) ; générateur, jumelles, outil de l'assistant (livrable 6) ; le script de conversion des lots existants (`align_variation_lots`, non écrit) ; le Reader (la Seconde lecture y est toujours, `reader/params.py:238`) ; la refusion du Composer ; l'accord MOT À MOT et les alternatives au clic ; le tirage d'un lot de comparaison (« Mise en concurrence ») |
 > | l'ORDONNANCEUR de lot | `ROUTE §10.6` 4.5, « Où en est l'ordonnanceur » | ✅ marches 1-5, 🔄 7 | préalable ⑦ (⑧ fait le 2026-12-24), marches 6, 8, 9 |
 > | la mesure portée par le PRODUCTEUR, réunie par l'app (décision du 2026-11-19, §10.8) | §10.8 ; construite en §10.13, M1 à M3 (2026-12-19) | ✅ par la TÂCHE | `common/catalog/measures.py:5-8` : une mesure est attachée à une tâche, jamais à une app. Un ensemble de mesure prend la tâche de son protocole ou de ses modèles (`:226-232`, `:312-314`) ; un modèle y entre par toute tâche qu'il exerce (`entry_task`, `:175-184`) ; l'app ne déclare rien, son menu de modèle qui propose la tâche suffit (`field_for_task`, `:347-353`). Le tirage lit ces notes par modèle, quelle que soit l'app (`model_selector._internal_values`). Mesuré le 2026-12-24, en lecture seule : 29 ensembles pour 8 tâches — transcription 19 lots (12 modèles), détection 2 bancs (26), agrandissement 2 (7), profondeur 2 (2), lecture de documents 1 (6), débruitage 1 (3), traduction 1 (2), code 1 (1). ⏳ Restes : la voie LOT (la card porte sa référence) n'a qu'une surface (`evaluable_surfaces()` rend le seul Transcriber) et sa lecture de référence reste une déclaration d'app (`EvaluationSpec`, table du §10.8) ; les capacités plus fines que la tâche (locuteurs, horodatage) n'ouvrent pas encore une mesure ; les autres tâches n'ont aucun ensemble |
@@ -4671,8 +4671,8 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
     les évaluations de modèles hors tâches »* — le lot de comparaison d'une personne reste une tâche,
     au palier de son app). L'entrée immédiate à l'installation ne passe donc plus devant personne ;
     elle n'a toujours ni plafond ni échéance (`enroll_models_task` → `enroll`), et une card d'entrée
-    déjà EN COURS n'est pas interrompue (la priorité réordonne, elle ne préempte pas). ⏳ (b) « céder
-    la place » reste à construire. ④ T4 (la campagne
+    déjà EN COURS n'est pas interrompue (la priorité réordonne, elle ne préempte pas). ✅ (b) « céder
+    la place » : construit le 2026-12-26 (`nightly_plan.held_by`, `WAMA_VERIFICATION §12.12`). ④ T4 (la campagne
     et ses évaluations dans la supervision : reports, retards, ce qui reste à mesurer ; la règle
     d'admission réunie, ci-dessus ; une entrée `Mechanism` pour les mesures, absente de
     `common/mecanismes.py` — `model_evaluation.py` y est « non rattaché »). Remarques du relecteur
@@ -5746,6 +5746,49 @@ lecture en profondeur du tirage qui avait placé Gemma 4 31B QAT en légende d'i
   contre-épreuves rouges. ⏳ Aucun ensemble ne mesure la LÉGENDE d'image : la règle des tâches
   secondaires du tirage (2026-12-18) n'y trouvera de note WAMA qu'une fois un banc de légende rangé.
 
+### 10.14 Cartographie du 2026-12-27 — ce qui était prévu, ce que le code fait, ce que la base montre
+
+> Demande de Fabien : *« J'aimerais savoir si on a bien construit parfaitement, correctement et complètement ce système ou
+> s'il reste des zones d'ombre. […] l'évaluation touche à la fois les lots d'évaluations, les mesures, les tests nocturnes
+> (donc aussi le gestionnaire des tests nocturnes, de leurs répartitions et des plages, etc). »* Lu au code et mesuré en
+> lecture seule. **Verdict : la chaîne existe de bout en bout, mais elle perdait des mesures en silence** ; elle couvre
+> 8 tâches, les autres n'ont aucun ensemble.
+
+**Défauts trouvés, corrigés le même jour** (gardes : `tests_measures`, `tests_nightly_modes`, `tests_vram_provenance`) :
+
+| ce qui n'allait pas | mesuré | corrigé |
+|---|---|---|
+| la synchro du catalogue (toutes les deux heures) effaçait la trace des entrées : échec, durée, délai de reprise — et la proposition de désinstaller, et le « Garder » d'un administrateur | aucune trace en base, `qwen3.5:4b` pourtant posé les 23 et 26/12 | `ENTRIES_KEY`, `UNUSED_KEY`, `KEPT_KEY` gardées (`model_sync`, `_sticky`) |
+| une card de lot ÉCHOUÉE tenait la place de son modèle : ni mesurée, ni reposée, ni dite | 20 cards du 20/12 | `EvaluationSet.broken` : son échec est dit chaque nuit, puis la MÊME card est relancée après `ENTRY_RETRY_DAYS` ; une card jamais partie est due aussitôt |
+| une card dont la tâche a disparu restait « en cours » : seule l'ouverture de sa file la requalifie, et le compte d'évaluation n'ouvre jamais la sienne | 21 cards du 23/12 | `model_evaluation.settle_lots`, au début du rattrapage |
+| un modèle sans moteur était posé, puis échouait | Cohere Transcribe 2.0, 19 lots | dit « sans moteur dans WAMA », jamais posé (`missing_cells`, `no_engine`) |
+| un modèle entrait dans un lot par sa tâche PRINCIPALE, alors qu'il y est admis par toute tâche qu'il exerce | lecture du code | `_enter_lot` lit `entry_task` |
+| une nuit finie avant sa plage s'arrêtait | nuit du 27/12 : 155 min jouées sur 273 prévues, fin à 08:04 pour une plage jusqu'à 10:00, 528 éléments reportés | la plage se complète (`run_all(refill=…)`, `WAMA_VERIFICATION §12.13`) |
+| le banc de plaques, dont la référence est perdue (`ROADMAP`, « Le banc des plaques »), comptait des détecteurs de visages parmi ses manquants | 16 modèles | les candidats se lisent de la classe que nomme sa métrique |
+
+**Ce qui est en place** : trois déclencheurs (installation, nuit, bouton et assistant) ; une note par modèle, partagée entre
+fournisseurs ; panne d'un fournisseur comptée à sa disponibilité ; ETA et vitesse apprises des mêmes passages ; le tirage lit
+la note de la tâche ; un seul planificateur place tests et mesures.
+
+**Couverture après correction** : 29 ensembles (19 lots du Transcriber, 10 bancs), 112 cases manquantes, dont 93 dues et
+19 sans moteur. Tâches mesurées : transcription, traduction, lecture de documents, détection, profondeur, agrandissement,
+débruitage, génération de texte (une seule note de code).
+
+**Ce qui reste, par ordre proposé** :
+1. ⏳ `decision:nuit-charge-des-tests` La charge des tests dépasse la nuit : les intervalles demandent 229 min en moyenne pour 230 min de plage en semaine, sans
+   compter les mesures (une heure environ) ; 337 des 467 tests de criticité « haute » (prévus toutes les 2 nuits) sont en retard, au plus de
+   ×4,5. Au choix : espacer les tests « hauts » (2 → 4 nuits), alléger la masse (`WAMA_VERIFICATION` T5), ou élargir la plage.
+2. ⏳ ② cases périmées : aucune note ne garde la révision du modèle mesuré (§10.13).
+3. ⏳ T4 : ce qui reste à mesurer et la campagne dans la supervision ; rien à l'écran ne montre une évaluation bloquée.
+4. ⏳ `decision:mesures-taches-sans-ensemble` : 45 modèles locaux au moins n'ont aucune mesure possible — segment (10), text-to-music (7),
+   text-to-speech (7), classify, obb, pose et text-to-image (5 chacun), séparation de sources et amélioration audio (4 chacune).
+   La voie LOT n'a qu'une surface, le Transcriber ; un ensemble naît d'un premier passage rangé à la main.
+5. ⏳ Un modèle distant n'est jamais mesuré de lui-même (il coûte un quota) ; `--remeasure` n'existe qu'en ligne de commande.
+6. ⏳ Lab et Data non raccordés ; sorties des bancs non gardées (③) ; diagnostic et A/B d'un levier (⑩ ⑪) ; `ENTRY_RETRY_DAYS`
+   et `NIGHTLY_ENTRIES` hors de « Seuils et limites » ; rapports générés absents pour la lecture de documents, la profondeur,
+   l'agrandissement, le débruitage et le code.
+7. ⏳ Cohere Transcribe 2.0 est installé sans moteur déclaré : à mener par `/route-modele`, ou à retirer.
+
 ---
 
 ## Voir aussi
@@ -5791,3 +5834,5 @@ lecture en profondeur du tirage qui avait placé Gemma 4 31B QAT en légende d'i
   décisions de Fabien (mesures par TÂCHE, trois axes tâche / nature / usage, entrée d'un modèle
   installé dans les lots existants, trois déclencheurs, ETA comme sortie de la mesure, retrait des
   dominés, LLM par la même route) ; plan M1-M9.
+- **2026-12-27** — §10.14 : cartographie de l'ensemble (demande de Fabien) ; sept défauts corrigés, dont quatre par
+  lesquels une mesure se perdait sans être dite ; restes ordonnés, deux décisions ouvertes.

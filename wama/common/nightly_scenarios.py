@@ -523,6 +523,8 @@ def _run_measures_catch_up(ctx):
         detail += f", dont {r['later']} laissée(s) aux nuits suivantes par le plan"
     if r['not_replayable']:
         detail += f" ; non rejouable : {' | '.join(r['not_replayable'][:3])}"
+    if r.get('no_engine'):
+        detail += f" ; sans moteur dans WAMA : {', '.join(r['no_engine'][:5])}"
     if r['errors']:
         detail += f" ; échecs : {' | '.join(r['errors'][:5])}"
     # Un passage de banc en ÉCHEC, tracé par la tâche (`model_evaluation.note_entry`) : dit chaque nuit,

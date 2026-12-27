@@ -58,9 +58,13 @@ class EvaluationSet:
     tasks: frozenset
     #: Modèles déjà mesurés (ou en cours de l'être) dans l'ensemble.
     models: set = field(default_factory=set)
-    #: Lot : ceux dont une card est réellement MESURÉE (une card posée ou en échec compte dans `models`,
-    #: pas ici) ; None = tous ceux de `models`, un banc ne range que ses mesures.
+    #: Lot : ceux dont une card est réellement MESURÉE (une card en file ou en cours compte dans `models`,
+    #: pas ici ; une card échouée n'est ni dans l'un ni dans l'autre, `broken`) ; None = tous ceux de `models`, un banc ne range que ses mesures.
     measured: Optional[frozenset] = None
+    #: Lot : les entrées qui n'ont rien mesuré et ne tournent plus — `{modèle: {card, at, error}}`, la forme
+    #: d'une trace de banc (`model_evaluation.ENTRIES_KEY`). `at` vide : la card n'a pas échoué d'elle-même
+    #: (jamais lancée, ou interrompue), rien ne fait attendre sa reprise.
+    broken: Dict[str, dict] = field(default_factory=dict)
     label: str = ''
     #: Lot : la surface évaluable, le lot, la card de la configuration de référence.
     surface: str = ''
@@ -260,9 +264,10 @@ def _tasks_of(model_keys) -> frozenset:
 def _bench_sets() -> List[EvaluationSet]:
     """Ce que le banc a rangé, groupé par (rangement, protocole, métrique, référence)."""
     from wama.common.models import ResultEvaluation
+    from wama.common.services.model_coverage import MISS_METRIC_PREFIX
     from wama.model_manager.services.bench import (
-        CANDIDATES, ENTRY_CANDIDATES, NIGHT_REPLAY, RECALL_APP, REPLAY, benchmark_reference,
-        protocol_task, replay_options,
+        CANDIDATES, ENTRY_CANDIDATES, NIGHT_REPLAY, RECALL_APP, REPLAY, _class_candidates,
+        benchmark_reference, protocol_task, replay_options,
     )
 
     rows = (ResultEvaluation.objects.filter(app=RECALL_APP, object_type__in=list(REPLAY))
@@ -286,6 +291,11 @@ def _bench_sets() -> List[EvaluationSet]:
                     protocol_key, CANDIDATES[protocol_key])(benchmark_reference(reference)))
             except Exception as e:
                 reason = f"candidats illisibles : {type(e).__name__}: {e}"
+        elif metric.startswith(MISS_METRIC_PREFIX):
+            # La référence n'est plus lisible, mais la mesure dit la CLASSE qu'elle cherchait : sans elle, le
+            # banc des plaques disait « manquants » les détecteurs de visages (2026-12-27).
+            candidates = frozenset(m.model_key for m in _class_candidates(
+                metric[len(MISS_METRIC_PREFIX):]))
         key = f'{BENCH}:{object_type}:{protocol}:{metric}:{reference}'
         seconds = durations.get(key)
         # La tâche d'un ensemble de banc est celle que son PROTOCOLE mesure quand il en nomme une
@@ -318,10 +328,27 @@ def _hashable(value):
     return value
 
 
+def _stopped_entry(surface: str, card) -> dict:
+    """L'entrée d'une card qui n'a rien mesuré et ne tourne plus : son échec DATÉ, lu du fait que le
+    squelette écrit (`RunOutcome` `echec`) ; sans lui, elle n'est jamais partie ou a été interrompue."""
+    from wama.common.models import RunOutcome
+    from wama.common.utils.app_modes import surface_app
+    fact = (RunOutcome.objects.filter(signal='echec', app=surface_app(surface),
+                                      object_type=type(card).__name__, object_id=card.pk)
+            .order_by('-occurred_at').values('occurred_at', 'detail').first())
+    if fact is None:
+        return {'card': card.pk, 'at': '', 'error': ''}
+    return {'card': card.pk, 'at': fact['occurred_at'].isoformat(),
+            'error': str((fact['detail'] or {}).get('erreur') or 'échec')[:300]}
+
+
 def _lot_sets() -> List[EvaluationSet]:
     """Les lots du compte d'évaluation de chaque surface évaluable, avec leur configuration de
     référence : celle que le plus de modèles distincts ont passée."""
-    from wama.common.models import JOB_SUCCESS, ResultEvaluation, normalize_job_status
+    from wama.common.models import (
+        JOB_AWAITING_RESOURCES, JOB_FAILURE, JOB_PENDING, JOB_RUNNING, JOB_SUCCESS, ResultEvaluation,
+        normalize_job_status,
+    )
     from wama.common.services.result_evaluation import evaluable_surfaces, evaluation_spec
     from wama.common.utils.auto_model import is_auto, several_values
     from wama.common.utils.batch_common import batch_elements, batch_of
@@ -356,7 +383,11 @@ def _lot_sets() -> List[EvaluationSet]:
             cards = list(batch_elements(lot, element_model))
             by_config: Dict[tuple, set] = defaultdict(set)
             first_card: Dict[tuple, int] = {}
-            models, lot_measured = set(), set()
+            models, lot_measured, stopped = set(), set(), []
+            # Une card EN ATTENTE attend son tour tant qu'une autre du lot avance (un lot lancé l'une
+            # après l'autre) ; plus rien n'avance : elle n'est jamais partie.
+            moving = any(normalize_job_status(getattr(c, 'status', '')) in
+                         (JOB_RUNNING, JOB_AWAITING_RESOURCES) for c in cards)
             for card in cards:
                 # Une valeur MULTIPLE (une liste, 2026-12-21) se compare comme un tuple.
                 config = tuple(_hashable(getattr(card, p, None)) for p in spec.config_params)
@@ -366,13 +397,19 @@ def _lot_sets() -> List[EvaluationSet]:
                 by_config[config] |= keys
                 if keys:
                     first_card.setdefault(config, card.pk)
-                # Une card posée et pas encore mesurée compte : on ne la repose pas.
-                for name in model_fields:
-                    value = getattr(card, name, '')
-                    # PLUSIEURS modèles demandés (2026-12-21) : chacun compte.
-                    for one in several_values(value) or [value]:
-                        if one and not is_auto(one):
-                            models.add(str(one))
+                # Une card posée et pas encore mesurée compte : on ne la repose pas. Échouée, ou jamais
+                # partie, elle n'attend plus rien (2026-12-27 : 41 cards du compte d'évaluation tenaient
+                # la place de leur modèle, que plus rien ne mesurait ni ne disait).
+                asked = {str(one) for name in model_fields
+                         # PLUSIEURS modèles demandés (2026-12-21) : chacun compte.
+                         for one in (several_values(getattr(card, name, ''))
+                                     or [getattr(card, name, '')])
+                         if one and not is_auto(one)}
+                status = normalize_job_status(getattr(card, 'status', JOB_SUCCESS))
+                if keys or not (status == JOB_FAILURE or (status == JOB_PENDING and not moving)):
+                    models |= asked
+                else:
+                    stopped.append((card, config, asked))
             # Un lot ne COMPARE une tâche qu'à partir de deux modèles mesurés (la règle du rang,
             # `internal_quality.internal_scores`) : un lot d'un seul modèle est un essai de
             # configurations (dégradations, modes de langue), pas une comparaison où entrer.
@@ -383,6 +420,9 @@ def _lot_sets() -> List[EvaluationSet]:
             if not first_card or not compared:
                 continue
             reference_config = max(first_card, key=lambda c: (len(by_config[c]), -first_card[c]))
+            # Celles de la configuration de référence se RELANCENT ; une autre était un essai.
+            broken = {name: _stopped_entry(surface, card) for card, config, asked in stopped
+                      if config == reference_config for name in asked - models}
             # Les cards RÉUSSIES seules : une copie qui échoue garde la durée de sa card d'origine
             # (mesuré le 2026-12-21, lots 498 et 499 : trois échecs à 248 s et 3 458 s recopiés).
             durations = [float(c.processing_seconds) for c in cards
@@ -390,7 +430,7 @@ def _lot_sets() -> List[EvaluationSet]:
                          and normalize_job_status(getattr(c, 'status', '')) == JOB_SUCCESS]
             sets.append(EvaluationSet(
                 key=f'{LOTS}:{surface}:{lot.pk}', runner=LOTS,
-                tasks=compared, models=models, measured=frozenset(lot_measured),
+                tasks=compared, models=models, measured=frozenset(lot_measured), broken=broken,
                 label=f'lot d’évaluation {surface} #{lot.pk} ({len(cards)} cards)',
                 surface=surface, batch_id=lot.pk, reference_card=first_card[reference_config],
                 entry_seconds=statistics.median(durations) if durations else None))
@@ -451,9 +491,11 @@ def noted_by_scale(sets) -> Dict[tuple, set]:
 
 def missing_cells(model_keys=None, *, sets: Optional[List[EvaluationSet]] = None) -> List[dict]:
     """Les cases (modèle, ensemble) que rien n'a encore mesurées : `[{model, set, label,
-    replayable, reason}]`. Sans `model_keys` : les modèles LOCAUX installés (un distant se mesure
+    replayable, reason, no_engine}]`. `no_engine` : pourquoi WAMA ne sait pas exécuter ce modèle
+    (`backends.manager.backend_missing`), '' s'il le sait — la case attend un moteur, pas une nuit. Sans `model_keys` : les modèles LOCAUX installés (un distant se mesure
     à la demande, il coûte un quota). Un modèle déjà noté là où il est servi ailleurs n'y manque
     pas : il lit cette note (`model_evaluation.measured_elsewhere`, 2026-12-27)."""
+    from wama.common.backends.manager import backend_missing
     from wama.model_manager.models import AIModel
     from wama.model_manager.services.cloud_models import served_elsewhere
     from wama.model_manager.services.model_evaluation import measured_elsewhere, recent_entry
@@ -468,13 +510,16 @@ def missing_cells(model_keys=None, *, sets: Optional[List[EvaluationSet]] = None
     cells = []
     for m in models:
         told = {scale: measured_elsewhere(m.model_key, keys, twins) for scale, keys in noted.items()}
+        no_engine = None
         for s in sets:
             if m.model_key in s.models or told.get(s.scale) or not eligible(m, s):
                 continue
-            entry = recent_entry(m, s.key)
+            if no_engine is None:
+                no_engine = backend_missing(m) or ''
+            entry = recent_entry(m, s)
             cells.append({'model': m.model_key, 'set': s.key, 'label': s.label,
-                          'task': entry_task(m, s),
-                          'replayable': s.replayable, 'reason': s.reason,
+                          'task': entry_task(m, s), 'no_engine': no_engine,
+                          'replayable': s.replayable and not no_engine, 'reason': s.reason or no_engine,
                           'pending': entry is not None, 'failed': (entry or {}).get('error', '')})
     return cells
 
