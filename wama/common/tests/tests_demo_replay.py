@@ -49,8 +49,8 @@ class PlayableDemoTest(SimpleTestCase):
     CARDS = (DemoCard('a', 'a.png', 'x:y'), DemoCard('b', 'b.png', 'x:y', demo_replay.DONE))
 
     def test_every_registrar_registers_and_every_demo_can_be_played(self):
-        with self.assertNoLogs(demo_replay.logger, 'WARNING'):
-            demos = all_demos()
+        demos = all_demos()
+        self.assertEqual([], demo_replay.FAILED_REGISTRARS)
         self.assertTrue(demos)
         for demo in demos:
             with self.subTest(demo=f'{demo.app}.{demo.id}'):
@@ -75,6 +75,37 @@ class PlayableDemoTest(SimpleTestCase):
             with self.subTest(case=name), self.assertRaises(ValueError):
                 demo_replay.register_demo(Demo('t', 'nowhere', 'T', 'home', self.CARDS, steps))
         self.assertEqual([], demo_replay.problems_of(Demo('t', 'nowhere', 'T', 'home', self.CARDS, (self.STEP,))))
+
+    def test_a_failed_registrar_is_remembered_after_the_first_reading(self):
+        with mock.patch.object(demo_replay, '_REGISTRARS', ['wama.nowhere:x']), \
+                mock.patch.object(demo_replay, 'FAILED_REGISTRARS', []) as failed, \
+                self.assertLogs(demo_replay.logger, 'WARNING'):
+            all_demos()
+            all_demos()
+            self.assertEqual(['wama.nowhere:x'], failed)
+
+    def test_a_second_reader_waits_for_the_first_to_finish(self):
+        import threading
+        import types
+        reading, go, seen = threading.Event(), threading.Event(), []
+
+        def slow():
+            reading.set()
+            go.wait(5)
+            demo_replay.register_demo(Demo('t', 'nowhere', 'T', 'home', self.CARDS, (self.STEP,)))
+        with mock.patch.object(demo_replay, '_REGISTRARS', ['x:slow']), \
+                mock.patch.object(demo_replay, '_DEMOS', {}), \
+                mock.patch.object(demo_replay.importlib, 'import_module', return_value=types.SimpleNamespace(slow=slow)):
+            first = threading.Thread(target=all_demos)
+            first.start()
+            self.assertTrue(reading.wait(5))
+            second = threading.Thread(target=lambda: seen.extend(all_demos()))
+            second.start()
+            second.join(0.2)
+            go.set()
+            first.join(5)
+            second.join(5)
+        self.assertEqual(['t'], [d.id for d in seen])
 
     def test_the_night_plays_every_declared_demo(self):
         from wama.common.services import nightly_tests
@@ -111,6 +142,58 @@ class DemoPageTest(TestCase):
         self.assertEqual({c.key: rows[c.key].pk for c in demo.cards[1:]},
                          {c.key: again[c.key].pk for c in demo.cards[1:]})
         self.assertFalse(type(rows[first.key]).objects.filter(pk=rows[first.key].pk).exists())
+
+    def test_a_redrawn_witness_remakes_its_cards_and_keeps_the_original_of_the_others(self):
+        demo, rows = self.prepared[0]
+        first, other = demo.cards[0], rows[demo.cards[1].key]
+        before = other.input_file.read()
+        real = demo_replay._witness
+        with mock.patch.object(demo_replay, '_witness', side_effect=lambda c: real(c) + b'redrawn' * (c == first)):
+            again = prepared(demo)
+        self.assertNotEqual(rows[first.key].pk, again[first.key].pk)
+        self.assertEqual(other.pk, again[demo.cards[1].key].pk)
+        self.assertEqual(before, type(other).objects.get(pk=other.pk).input_file.read())
+
+    def test_a_card_whose_processing_failed_is_not_left_behind(self):
+        demo, rows = self.prepared[0]
+        done = next(c for c in demo.cards if c.state == demo_replay.DONE)
+        changed = replace(demo, cards=tuple(replace(c, file_name='autre.png') if c == done else c for c in demo.cards))
+        owned = demo_replay.demo_rows_of(demo_replay._model_of(demo), demo_account())
+        count = owned.count()
+        from wama.tool_api import execute_tool
+
+        def refused(name, args, user):
+            return {'error': 'no worker'} if name.startswith('start_') else execute_tool(name, args, user)
+        for _night in range(2):
+            with mock.patch('wama.tool_api.execute_tool', side_effect=refused), \
+                    self.assertRaises(demo_replay.DemoNotReady):
+                prepare(changed)
+            self.assertEqual(count, owned.count())
+
+    def test_one_preparation_at_a_time(self):
+        demo, _rows = self.prepared[0]
+        cache.add('wama:demo_replay:preparing', 1, 60)
+        with mock.patch.object(demo_replay.time, 'sleep') as waits, \
+                mock.patch.object(demo_replay.time, 'monotonic', side_effect=[0, 1, 10 ** 6]), \
+                self.assertRaises(demo_replay.DemoNotReady):
+            prepare(demo)
+        waits.assert_called_once()
+        cache.clear()
+        prepare(demo)
+        self.assertIsNone(cache.get('wama:demo_replay:preparing'))
+
+    def test_a_queue_of_another_model_shows_no_lot_of_the_demo(self):
+        from wama.common.utils.batch_common import batch_of
+        demo, _rows = self.prepared[0]
+        self.client.get(demo.url)           # the queue gives its lot to a card at its first showing
+        lot = batch_of(next(iter(cards_of(demo).values())))
+        User.objects.get_or_create(pk=lot.pk, defaults={'username': 'wama_same_number_as_a_lot'})
+        token = demo_replay._shown.set(demo)
+        try:
+            self.assertIn(lot, demo_replay.queue_scope(self.viewer, type(lot))[1])
+            self.assertFalse(demo_replay.queue_scope(self.viewer, User)[1].exists())
+        finally:
+            demo_replay._shown.reset(token)
 
     def test_a_demo_card_is_read_by_its_address_and_changed_by_nobody(self):
         for demo, rows in self.prepared:
@@ -208,7 +291,7 @@ class DemoPageTest(TestCase):
 
     def test_the_page_ignores_what_the_account_chose_for_its_own_queue(self):
         for demo, rows in self.prepared:
-            self.client.get(reverse(demo.page), {'filter': 'FAILURE', 'status': 'FAILURE'})
+            self.client.get(reverse(demo.page), {'filter': 'failure'})
             html = self.client.get(demo.url).content.decode()
             for row in rows.values():
                 self.assertIn(f'data-id="{row.pk}"', html)

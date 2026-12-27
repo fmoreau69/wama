@@ -95,7 +95,8 @@
         if (!selector) return null;
         var seen = [].slice.call(doc.querySelectorAll(selector)).filter(function (node) {
             // Ce qu'on VOIT : un champ d'une section repliée a une place dans la page et ne se voit pas.
-            return node.getClientRects().length && node.checkVisibility({ visibilityProperty: true });
+            return node.getClientRects().length &&
+                (!node.checkVisibility || node.checkVisibility({ visibilityProperty: true }));
         });
         // Dans une modale, la dernière ouverte est la vivante ; sur une card, le PREMIER : ses propres
         // boutons viennent avant ceux de ses process.
@@ -241,6 +242,7 @@
             var goes = resume;
             resume = false;
             if (goes) axis.play();
+            settle();
             render();
         });
     }
@@ -255,7 +257,9 @@
         resume = resume || playing();
         axis.pause();
         ended = false;
-        while (undo.length) undo.pop()();
+        while (undo.length) {
+            try { undo.pop()(); } catch (error) { lacks(steps[0], 'retour au départ : ' + error.message); }
+        }
         closeLayers().then(function () {
             var chosen = shownOf('.wama-info-deselect');
             if (chosen) chosen.click();
@@ -269,16 +273,22 @@
     function follow(state) {
         lastState = state;
         if (busy) {
-            // Lecture demandée pendant une attente : elle partira quand la page aura répondu.
-            if (state.playing) { resume = true; axis.pause(); }
+            // L'axe est à l'arrêt le temps d'une attente : « lecture / pause » y change ce qui la SUIVRA.
+            if (state.playing) { resume = !resume; axis.pause(); }
         } else if (rewound()) {
             restart();
         } else {
             advance();
         }
-        if (total && state.time >= total - 1e-6 && next >= events.length && !busy) ended = true;
+        settle();
         render();
     }
+    /** La fin : le temps au bout ET le dernier instant joué, dans l'ordre où ils arrivent. */
+    function settle() {
+        if (total && axis.time() >= total - 1e-6 && next >= events.length && !busy) ended = true;
+    }
+    /** Onglet caché : l'axe compterait ce temps d'un bloc au retour, et des étapes passeraient sans être lues. */
+    function pauseWhenHidden() { if (doc.hidden) { resume = false; axis.pause(); } }
 
     // ── Montrer : le pointeur, le repère, la légende — tout se calcule du temps ─────────────────
     function stepAt(t) {
@@ -297,6 +307,7 @@
     var from = null, fromStep = -1, at = null;
     function render() {
         if (!ui || !steps.length) return;
+        ui.wait.textContent = resume || !busy ? 'La page prépare la suite…' : 'En pause. La page prépare la suite…';
         var t = axis.time(), step = stepAt(t);
         if (fromStep !== step.n) { fromStep = step.n; from = at; }
         if (ui.caption.textContent !== step.caption) {
@@ -364,7 +375,6 @@
         caption.setAttribute('aria-live', 'polite');
         var note = el('p', 'wama-demo-note', bar);
         var wait = el('p', 'wama-demo-note', bar);
-        wait.textContent = 'La page prépare la suite…';
         ui = { frame: frame, pointer: pointer, caption: caption, note: note, count: count, wait: wait };
         frame.hidden = pointer.hidden = wait.hidden = true;
         doc.body.inert = true;
@@ -387,6 +397,7 @@
             options: { strip: true, step: true, position: true, loop: false, metronome: false } });
         stage();
         axis.subscribe(follow);
+        doc.addEventListener('visibilitychange', pauseWhenHidden);
         global.addEventListener('resize', render);
         global.addEventListener('scroll', render, true);
         axis.play();

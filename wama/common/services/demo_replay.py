@@ -29,10 +29,12 @@ Une app déclare ses démonstrations dans son module `demos.py`, inscrit par son
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib
 import json
 import logging
+import threading
 import time
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
@@ -44,7 +46,8 @@ from wama.common.utils.request_memo import memo_per_page
 logger = logging.getLogger(__name__)
 
 #: Le compte à qui appartiennent les cards rejouées. Le préfixe `wama_` en fait un compte technique
-#: (`permissions.account_kind`), hors des statistiques d'usage. ⚠ Pas dans `nightly_tests.TEST_USERNAMES` : le
+#: (`permissions.account_kind`), hors des pages d'usage ; ses rares traitements, réels, comptent dans les durées
+#: typiques. ⚠ Pas dans `nightly_tests.TEST_USERNAMES` : le
 #: ménage nocturne efface les cards et les fichiers témoins de ces comptes-là.
 DEMO_USERNAME = 'wama_demo'
 #: Le paramètre d'adresse qui ouvre une page en démonstration : `/converter/?demo=convert_image`.
@@ -128,6 +131,10 @@ class Demo:
 
 _DEMOS: dict = {}
 _REGISTRARS: list = []
+#: Les déclarations en échec : une app sans démonstration parce que la sienne est fautive ne se voit nulle part
+#: ailleurs. `tests_demo_replay` exige cette liste vide.
+FAILED_REGISTRARS: list = []
+_LOADING = threading.RLock()
 
 
 def problems_of(demo: Demo) -> list:
@@ -178,13 +185,16 @@ def add_demo_registrar(registrar: str) -> None:
 
 def all_demos(app: str = '') -> list:
     """Les démonstrations déclarées, dans l'ordre d'inscription — d'une app, ou de toutes."""
-    while _REGISTRARS:
-        module, _, name = _REGISTRARS.pop(0).partition(':')
-        try:
-            getattr(importlib.import_module(module), name)()
-        except Exception:
-            # Une déclaration fautive ne prive pas les autres apps ; `tests_demo_replay` la fait rougir.
-            logger.warning('[démo] déclaration %s:%s en échec', module, name, exc_info=True)
+    with _LOADING:      # un second fil attend que le premier ait fini de lire, au lieu de voir un registre vide
+        while _REGISTRARS:
+            registrar = _REGISTRARS.pop(0)
+            module, _, name = registrar.partition(':')
+            try:
+                getattr(importlib.import_module(module), name)()
+            except Exception:
+                # Une déclaration fautive ne prive pas les autres apps.
+                FAILED_REGISTRARS.append(registrar)
+                logger.warning('[démo] déclaration %s en échec', registrar, exc_info=True)
     return [d for d in _DEMOS.values() if not app or d.app == app]
 
 
@@ -290,8 +300,9 @@ def queue_scope(user, batch_model):
     if demo is None:
         return None
     from wama.common.utils.batch_common import batch_of
-    lots = {getattr(batch_of(row), 'pk', None) for row in cards_of(demo).values()}
-    return queue_owner(user), batch_model._default_manager.filter(pk__in=lots - {None})
+    # Une page à plusieurs files (l'enhancer) demande la sienne à chacune : un lot n'est que du modèle demandé.
+    lots = {lot.pk for lot in map(batch_of, cards_of(demo).values()) if isinstance(lot, batch_model)}
+    return queue_owner(user), batch_model._default_manager.filter(pk__in=lots)
 
 
 def page_payload(request) -> Optional[dict]:
@@ -364,7 +375,8 @@ class DemoNotReady(Exception):
 
 
 def _made_of(card: DemoCard) -> str:
-    """L'empreinte de ce que la card DÉCLARE : un média ou un réglage changé la fait refaire."""
+    """L'empreinte de ce que la card DÉCLARE : un réglage changé la fait refaire. Les octets de son média ont la
+    leur (`_drawn`), que seule la préparation calcule : une page ne redessine rien."""
     told = json.dumps({**asdict(card), 'settings': dict(card.settings)}, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(told.encode()).hexdigest()[:16]
 
@@ -407,15 +419,8 @@ def demo_rows_of(model, account):
 def prepare(demo: Demo, timeout_s: int = 180) -> dict:
     """Prépare ce qui manque à `demo` et rend `cards_of` : dépôt par l'outil d'ajout de l'app, traitement par son
     outil de lancement — les gestes d'un utilisateur, sur les vrais workers. Sans rien à refaire, ne touche rien."""
-    from wama.common.utils.user_settings import save_user_app_settings
-    account = demo_account(create=True)
-    kept, held = _kept(demo, account), cards_of(demo)
-    for card in demo.cards:
-        if card.key in held:
-            continue
-        _drop_card(_model_of(demo), account, (kept.get(card.key) or {}).get('pk'))
-        kept[card.key] = {'pk': _make(demo, card, account, timeout_s), 'made_of': _made_of(card)}
-        save_user_app_settings(account, SETTINGS_APP, {f'{demo.app}.{demo.id}': kept})
+    with _one_at_a_time(timeout_s * len(demo.cards) + 60):
+        _prepare_missing(demo, timeout_s)
     ready = cards_of(demo)
     missing = [c.key for c in demo.cards if c.key not in ready]
     if missing:
@@ -423,15 +428,50 @@ def prepare(demo: Demo, timeout_s: int = 180) -> dict:
     return ready
 
 
+def _prepare_missing(demo: Demo, timeout_s: int) -> None:
+    from wama.common.utils.user_settings import save_user_app_settings
+    account = demo_account(create=True)
+    kept, held = _kept(demo, account), cards_of(demo)
+    for card in demo.cards:
+        drawn, before = _drawn(card), kept.get(card.key) or {}
+        if card.key in held and before.get('drawn') == drawn:
+            continue
+        _drop_card(_model_of(demo), account, before.get('pk'))
+
+        def note(pk):
+            # Dès sa naissance : une card dont le traitement échoue reste connue, donc retirée à la suivante.
+            kept[card.key] = {'pk': pk, 'made_of': _made_of(card), 'drawn': drawn}
+            save_user_app_settings(account, SETTINGS_APP, {f'{demo.app}.{demo.id}': kept})
+        _make(demo, card, account, timeout_s, note)
+
+
+@contextlib.contextmanager
+def _one_at_a_time(longest_s: int):
+    """Une seule préparation à la fois, toutes démonstrations confondues : une card née se reconnaît à ce qu'elle
+    n'était pas là avant."""
+    from django.core.cache import cache
+    key, deadline = 'wama:demo_replay:preparing', time.monotonic() + longest_s
+    while not cache.add(key, 1, longest_s):
+        if time.monotonic() > deadline:
+            raise DemoNotReady('une autre préparation est en cours')
+        time.sleep(1)
+    try:
+        yield
+    finally:
+        cache.delete(key)
+
+
 def _drop_card(model, account, pk) -> None:
-    """La card périmée d'une déclaration changée : elle part avec ses fichiers, tous nés pour elle."""
+    """La card périmée d'une déclaration changée part, avec ce qu'elle a produit. Son média témoin, que d'autres
+    cards désignent, reste."""
     row = demo_rows_of(model, account).filter(pk=pk).first() if pk else None
     if row is not None:
         from wama.common.services.retention import purge_element
         purge_element(row)
 
 
-def _make(demo: Demo, card: DemoCard, account, timeout_s: int) -> int:
+def _make(demo: Demo, card: DemoCard, account, timeout_s: int, note) -> None:
+    """Fait naître la card, la signale à `note`, puis la mène à l'état déclaré."""
     from wama.common.utils.batch_common import normalized_statuses
     from wama.tool_api import execute_tool, primary_arg_name
     surface = demo.surface or demo.app
@@ -441,8 +481,9 @@ def _make(demo: Demo, card: DemoCard, account, timeout_s: int) -> int:
     born = demo_rows_of(_model_of(demo), account).exclude(pk__in=known).order_by('pk').first()
     if born is None:
         raise DemoNotReady(f"card {card.key} : {answer.get('error') or answer}")
+    note(born.pk)
     if card.state == READY:
-        return born.pk
+        return
     launched = execute_tool(f'start_{surface}', {_id_argument(surface): born.pk}, account)
     if launched.get('error'):
         raise DemoNotReady(f"card {card.key} : {launched['error']}")
@@ -451,7 +492,7 @@ def _make(demo: Demo, card: DemoCard, account, timeout_s: int) -> int:
         born.refresh_from_db()
         state = normalized_statuses([born])[0]
         if state == 'SUCCESS':
-            return born.pk
+            return
         if state == 'FAILURE':
             raise DemoNotReady(f"card {card.key} : {getattr(born, 'error_message', '') or 'échec du traitement'}")
         time.sleep(0.5)
@@ -463,14 +504,25 @@ def _id_argument(surface: str) -> str:
     return (TRIAD_SPECS.get(surface) or {}).get('id_kwarg') or 'item_id'
 
 
+def _witness(card: DemoCard) -> bytes:
+    module, _, name = card.media.partition(':')
+    return getattr(importlib.import_module(module), name)()
+
+
+def _drawn(card: DemoCard) -> str:
+    """L'empreinte des octets du média témoin."""
+    return hashlib.sha256(_witness(card)).hexdigest()[:16]
+
+
 def _placed(card: DemoCard, account) -> str:
-    """Écrit le média témoin dans le dossier temporaire du compte et rend son chemin relatif aux médias."""
+    """Écrit le média témoin dans le dossier temporaire du compte et rend son chemin relatif aux médias. Un dossier
+    par contenu : une card DÉSIGNE ce fichier, un nouveau dessin ne doit pas remplacer l'original d'une autre."""
     from pathlib import Path
 
     from django.conf import settings
-    module, _, name = card.media.partition(':')
-    rel = f'users/{account.pk}/temp/{card.file_name}'
+    data = _witness(card)
+    rel = f'users/{account.pk}/temp/demo_{hashlib.sha256(data).hexdigest()[:16]}/{card.file_name}'
     path = Path(settings.MEDIA_ROOT) / rel
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(getattr(importlib.import_module(module), name)())
+    path.write_bytes(data)
     return rel

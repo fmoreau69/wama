@@ -1218,6 +1218,7 @@ auditabilité), gouvernance des accès (profils, quotas, journalisation).
 - Domicile probable : un registre des périphériques à côté des sources externes
   (`common/external_sources.py`) — à vérifier contre les registres (`registries.overview()`) au
   moment de concevoir, comme toute famille neuve.
+- **Capture, régie et direct** (OBS Studio, serveur de flux) : étude du 2026-12-27 en `ROADMAP §32.8`.
 
 ---
 

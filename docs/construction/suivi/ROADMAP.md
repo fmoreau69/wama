@@ -11369,7 +11369,12 @@ ne dépend pas de la notation (vision `WAMA_VISION_COMPLET §10.4`).
       rejouer un traitement), une légende, ce qui doit s'afficher. Plusieurs cards du même média sont ses
       MOMENTS (arrivé, réglé, traité). Une déclaration injouable est refusée à l'inscription.
     - *Préparer* : `manage.py prepare_demos` dépose et traite par les outils de l'assistant, sur les vrais
-      workers ; il ne refait que ce qui manque ou dont la déclaration a changé.
+      workers ; il ne refait que ce qui manque, ou dont la déclaration ou le DESSIN du média a changé ; une seule
+      préparation à la fois, et une card dont le traitement échoue est reprise à la suivante. Ses rares traitements,
+      réels, comptent dans les durées typiques. La durée de garde du compte est celle de tous (illimitée par
+      défaut) : si une règle l'écourtait, la nuit suivante referait les cards.
+    - ⏳ *Le générateur ne porte pas les démonstrations* : une jumelle du bac à sable n'a pas de `demos.py` (la
+      déclaration nomme l'app et sa route). À trancher avec la deuxième démonstration, sur deux cas plutôt qu'un.
     - *Regarder* : `/converter/?demo=convert_image`, par le bouton « Voir la démonstration » de l'onglet Aide
       ou par l'assistant (`open_page`, argument `demo`). Un traitement rejoué dit sa vraie durée.
     - *Ne rien écrire* : deux verrous, celui de la page et celui du serveur (403 pour toute écriture partie
@@ -11676,6 +11681,37 @@ formats et qualités.
   lecteur dessine par-dessus le média) en sont un troisième (session « Anonymizer : édition vidéo et audio »). La
   palette des briques, qui devait venir avant, est livrée le même jour (`WAMA_VOLETS §3-ter`, marches ② à ⑤ :
   remettre, ajouter, dans sa propre fenêtre, et les pages disposées d'un compte à rétablir). Reste la page vierge.
+- **32.8 Capture, régie et direct — la question d'OBS Studio** ⏳ (Fabien, 2026-12-27 : *« intégrer ou
+  réimplémenter OBS Studio dans WAMA […] Je vois plusieurs voies : intégration complète sous forme d'app,
+  intégration sous forme de plugin, connexion MCP »* ; usages visés : pistes, périphériques, flux partout dans
+  WAMA, direct, cours en ligne, tutoriels). Étude faite, rien de construit.
+  ⏳ `decision:capture-regie-obs` — retenir l'ordre ① à ④ ci-dessous, et l'app de capture est-elle le Recorder de Data (D5) ?
+  - *Lu à la source le 2026-12-27* : OBS 33.0.3, GPL-2.0 ou ultérieure (en-tête d'`obs-main.cpp`), donc
+    compatible avec l'AGPL-3.0 de WAMA. Une API complète y est DÉJÀ incluse depuis la version 28 (`obs-websocket`,
+    port 4455, mot de passe) : environ 150 requêtes (scènes, sources, périphériques, pistes, filtres,
+    enregistrement, chapitres, direct, caméra virtuelle). Aucun serveur MCP officiel ; plusieurs de tiers, tous
+    posés sur cette API. Six pistes audio au plus. Le direct sort en RTMP, SRT ou WHIP (jeton porteur).
+  - *Pas de pull request* : il n'y a pas de manque à combler, et la politique du projet exige que tout ce qui lui est
+    soumis soit écrit par un humain, sous peine d'exclusion (`CONTRIBUTING.md`, « AI/Machine Learning Policy »).
+  - *Pas d'OBS embarqué* : c'est un logiciel de bureau (C++, Qt). Les caméras et les micros sont sur le poste de
+    l'utilisateur, pas sur le serveur ; son moteur ne tourne pas sans écran de façon prise en charge, ses liaisons
+    Node ne visent que Windows et macOS (`obs-studio-node`), et l'embarquer ferait de WAMA le mainteneur d'une copie.
+  - *Ordre proposé* : ① la capture SIMPLE, sans rien installer : `WamaCapture` apprend l'écran
+    (`getDisplayMedia`) et plusieurs sources à la fois, chacune gardée sur SA piste de l'axe commun, la mise en
+    page se faisant après, donc modifiable. ② Un serveur de flux par la route `library` : MediaMTX (MIT ; reçoit
+    WHIP, RTMP, SRT, RTSP ; rend WebRTC et HLS ; enregistre ; demande ses droits à WAMA par HTTP) : c'est LUI
+    qui apporte les flux partout, OBS n'en étant qu'un émetteur. ③ OBS au poste de l'utilisateur, relié par
+    « Mes connexions » : la page du navigateur lui parle, les enregistrements reviennent en cards, le direct
+    entre par ②. ④ Des pages de WAMA (partition qui défile, prompteur, sous-titres, avatar) prêtes à servir de
+    « source navigateur » dans OBS. L'assistant peut piloter un OBS par MCP comme Blender (`mcp_external`), mais
+    pour l'OBS de la machine de WAMA seulement, et pour un administrateur.
+  - ⚠ Pour ③ : Chrome demande une autorisation avant qu'une page joigne `ws://127.0.0.1`, WebSocket compris ;
+    à éprouver sur une page en https avant d'écrire quoi que ce soit.
+  - *Autres outils regardés* : **Opencast Studio** (MIT, écran et caméra dans le navigateur) est l'exemple à
+    lire pour ① ; **VDO.Ninja** (AGPL-3.0) amène un téléphone ou un invité distant dans OBS ; **LiveKit**
+    (Apache-2.0) si l'on veut un jour plusieurs participants ; **Voctomix** (MIT), une régie de conférence ;
+    **Esup-Pod**, **PeerTube**, **Owncast** : des plateformes de DIFFUSION, à alimenter plutôt qu'à refaire.
+    Écartés : **Smelter** (son direct est interdit sans licence payante au-delà de 50 personnes), **OpenScreen** (archivé).
 
 ---
 
