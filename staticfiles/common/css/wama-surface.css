@@ -173,9 +173,9 @@
 .wama-side-region > .grid-stack-item > .grid-stack-item-content > .wama-brick-section:not(.is-collapsed) > .wama-brick-head > .wama-brick-fold,
 .wama-side-region.is-frozen .wama-brick-layout-tools,
 .wama-side-region.is-frozen > .grid-stack-item > .grid-stack-item-content > .wama-brick-section > .wama-brick-head:not(.has-tools) { display: none; }
-.wama-side-tabs { align-self: flex-end; min-width: 0; padding: 0; }
+.wama-brick-tabbar.wama-side-tabs { flex: 0 1 auto; align-self: flex-end; min-width: 0; padding: 0; }   /* elle cède (et défile) : l'épingle reste dans le volet */
 .wama-side-tabs:empty, [data-wama-panel-head].has-tabs > h5 { display: none; }
-.wama-side-tabs > .wama-brick-tab { font-size: .82rem; padding: .3rem .6rem; color: inherit; }
+.wama-side-tabs > .wama-brick-tab { font-size: .82rem; padding: .3rem .45rem; color: inherit; }
 /* GLISSER-DÉPOSER (2026-10-27 ; grammaire unique le 2026-12-21, `WAMA_VOLETS §3-ter`) : pendant
    qu'on glisse un panneau, les ZONES DE BORD de la zone centrale s'éclairent (celle qui y placerait,
    plus fort — rétablies le soir même, Fabien : « il faut garder les zones et les afficher comme

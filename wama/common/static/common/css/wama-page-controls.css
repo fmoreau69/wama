@@ -26,7 +26,7 @@
 /* Le BANDEAU de la disposition modifiable : DANS l'en-tête, à la place du logo (la colonne du
    milieu de sa grille, `filemanager.css`) — il ne recouvre jamais un panneau, et on ne cherche pas
    comment sortir du mode. Ses libellés s'effacent derrière leur icône quand la barre manque de
-   place, comme les autres (`wama-header-label`). */
+   place, comme les autres (`wama-header-label`) — règle plus bas. */
 .wama-header.wama-arranging .wama-logo { display: none; }
 .wama-layout-banner {
     grid-column: 2;
@@ -50,6 +50,30 @@
     white-space: nowrap !important; border: 0 !important;
 }
 .wama-header.wama-arranging .wama-header-right i { margin-right: 0 !important; }
+/* Les mots du bandeau demandent 890 px de barre, le logo d'un thème 142 de plus (mesuré le 2026-12-27 : la
+   barre débordait de 66 px sur une tablette, de 250 sur un téléphone, cadenas laissé ouvert). */
+@container wama-header (max-width: 1040px) { .wama-header.wama-arranging .wama-theme-logo { display: none !important; } }
+@container wama-header (max-width: 900px) {
+    .wama-layout-banner .wama-header-label {
+        position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important;
+        margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important;
+        white-space: nowrap !important; border: 0 !important;
+    }
+    .wama-layout-banner .btn i { margin-right: 0 !important; }
+}
+/* Les deux volets ouverts sur une petite fenêtre (barre de 504 px à 1024) : « Applications » cède à son tour. */
+@container wama-header (max-width: 640px) {
+    .wama-layout-banner { gap: .2rem; }
+    .wama-layout-banner .btn { padding-inline: .3rem; }
+    .wama-header.wama-arranging .wama-header-left .wama-header-label {
+        position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important;
+        margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important;
+        white-space: nowrap !important; border: 0 !important;
+    }
+    .wama-header.wama-arranging .wama-header-left i { margin-right: 0 !important; }
+}
+/* Sous le seuil de la grille (`WamaBrickLayout.narrow`, chargée après le bandeau), pas de palette. */
+@media (max-width: 767.98px) { .wama-layout-banner [data-page-layout="palette"] { display: none !important; } }
 
 /* Les GESTES, sous l'en-tête : du texte qui laisse passer le pointeur (on glisse les titres qu'il
    survole) et s'efface après quelques secondes ; l'aide de la page les garde. */

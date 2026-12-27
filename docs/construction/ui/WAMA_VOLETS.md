@@ -4463,6 +4463,10 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
         en a une, s'oublie après question. Le moteur la refusait cadenas fermé : elle demande désormais le niveau
         « retailler » (`WamaLayout.NEEDS.reset`), puisqu'elle ne range rien. L'assistant l'avait (`reset_page_layout`) ;
       - sur un écran de téléphone la flèche s'efface, faute de place dans l'en-tête ;
+      - la barre elle-même, cadenas laissé OUVERT, débordait de 66 px sur une tablette et de 250 sur un téléphone (vu par
+        `common.layout.screens`) : les mots du bandeau s'effacent sous 900 px de barre, « Applications » sous 640, la
+        palette ne se propose plus au téléphone ; et la barre d'onglets d'un volet cède au lieu de pousser l'épingle
+        dehors. Tenus par `_banner_fits` (six largeurs) et par les onglets de `common.panel_layout` (`fits`) ;
       - ⏳ `decision:menu-affichage-suite` : ce que ce menu pourrait offrir d'autre (un seul volet, la densité des cards, le
         thème, l'opacité du cadre, la page Agencements).
     Gardes : `test_the_left_panel_is_the_explorer_brick_and_every_piece_is_in_one_of_its_bricks` (gestes déclarés),

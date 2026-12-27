@@ -500,6 +500,7 @@ _SIDE_TABS_JS = """() => Object.fromEntries([['left', 'filemanager-sidebar'], ['
     const front = [...region.children].filter(e => e.offsetHeight), head = box(el.querySelector('[data-wama-panel-head]')), all = box(el);
     const hit = document.elementFromPoint((all[0] + all[2]) / 2, head[3] + 60), at = front[0] && box(front[0]);
     return [side, {tabs: [...bar.children].map(t => t.dataset.sideTab), open: (bar.querySelector('.is-active') || {dataset: {}}).dataset.sideTab || '',
+        fits: [...el.querySelector('[data-wama-panel-head]').children].every(e => !e.offsetWidth || box(e)[2] <= all[2] + 1),
         front: front.map(e => e.dataset.panel), under: !!(hit && region.contains(hit)),
         whole: !!at && Math.abs(at[1] - head[3]) <= 1 && Math.abs(at[3] - all[3]) <= 1 && at[2] - at[0] >= el.clientWidth - 2}]; }))"""
 
@@ -3374,7 +3375,7 @@ def _side_tab_gestures(page, open_page, stored, verdict):
     page.mouse.up()
     now, kept = settle(), where()
     verdict('Superposer à « Explorateur »' in shown['chip'] and shown['line'] and now['left']['tabs'] == [V, a, P]
-            and now['left']['front'] == [a] and now['left']['whole'] and kept == {V: [[a, P]]},
+            and now['left']['front'] == [a] and now['left']['whole'] and now['left']['fits'] and kept == {V: [[a, P]]},
             f"« {a} » lâché sur le titre du volet en devient un onglet, ouvert ({shown}, {now['left']}, gardé {kept})")
     open_page()
     page.wait_for_function('() => !!(window.WamaLayout && window.WamaLayout.page())', timeout=30000)
@@ -4036,6 +4037,39 @@ def _display_gestures(page, verdict, stored):
                 f"une brique retaillée, puis « Disposition par défaut » et « {text} » ({first} → {taller} → {now} px, gardé : {held})")
 
 
+#: La barre du haut, cadenas ouvert : ce qui sort de la barre, et les gestes du bandeau encore montrés (avec leur mot ou non).
+_ARRANGING_BAR_JS = """() => {
+    const box = e => e.getBoundingClientRect(), bar = document.querySelector('.wama-header'), end = box(bar).right;
+    const over = [...bar.querySelectorAll('*')].filter(e => e.offsetWidth && !e.closest('.dropdown-menu') && box(e).right > end + 1)
+        .map(e => (e.id || e.className).toString().slice(0, 40) + ' +' + Math.round(box(e).right - end));
+    const parts = ['.wama-header-left', '.wama-layout-banner', '.wama-header-right'].map(q => bar.querySelector(q)).filter(e => e && e.offsetWidth).map(box);
+    const shown = [...bar.querySelectorAll('.wama-layout-banner [data-page-layout]')].filter(e => e.offsetWidth);
+    return {over: over.slice(0, 4), parts: parts.length, apart: parts.every((p, i) => !i || p.left >= parts[i - 1].right - 1),
+            ways: shown.map(e => e.dataset.pageLayout), said: shown.every(e => e.title),
+            words: shown.filter(e => box(e.querySelector('.wama-header-label')).width > 2).length};
+}"""
+
+
+def _banner_fits(context, url, verdict, hook=None):
+    """Le cadenas laissé OUVERT (il se garde au compte), la page rouverte ailleurs : le bandeau tient dans la barre
+    à toute largeur, ses mots cèdent avant de déborder, et la palette ne se propose pas au téléphone (2026-12-27)."""
+    for width, words in ((360, False), (390, False), (768, False), (1024, None), (1500, None), (1920, True)):
+        page = context.new_page()
+        try:
+            if hook:
+                hook(page)
+            page.set_viewport_size({'width': width, 'height': 900})
+            page.goto(url, wait_until='load', timeout=45000)
+            page.wait_for_selector('.wama-layout-banner:not([hidden])', state='attached', timeout=10000)
+            page.wait_for_timeout(1200)
+            bar = page.evaluate(_ARRANGING_BAR_JS)
+        finally:
+            page.close()
+        verdict(not bar['over'] and bar['parts'] == 3 and bar['apart'] and bar['said'] and {'reset', 'freeze'} <= set(bar['ways'])
+                and ('palette' in bar['ways']) == (width >= 768) and (words is None or bool(bar['words']) == words),
+                f"cadenas ouvert, page de {width} px : le bandeau tient dans la barre ({bar})")
+
+
 def check_page_controls(page_hook=None):
     """Les CONTRÔLES DE PAGE de l'en-tête (2026-10-29, décision de Fabien : « une barre de page »)
     — (ok, détail). Sur une page d'app, avec le compte de test : le cadenas et l'aide sont dans
@@ -4187,6 +4221,7 @@ def check_page_controls(page_hook=None):
                 page.wait_for_timeout(500)
                 kept = _in_plain_thread(stored) or {}
                 verdict(kept.get('frozen') is False, f"rendue modifiable, gardé au serveur ({kept})")
+                _banner_fits(context, BASE_URL.rstrip('/') + path, verdict, page_hook)
                 page.click('.wama-layout-banner [data-page-layout="freeze"]')
                 page.wait_for_timeout(900)
                 s = state()

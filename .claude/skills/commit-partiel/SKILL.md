@@ -431,6 +431,12 @@ mais c'est défaire son geste dans son dos.
   blob stagé est bien celui d'un commit (`git rev-parse :<f>` = `git rev-parse <sha>:<f>`) et non
   le travail stagé de quelqu'un.
 
+- 🔴 **2026-12-27 — un script de commit SANS compte attendu par fichier : l'essai à blanc était juste, le commit non**
+  (`98fb6a720`, réparé par `9dc264ab2`). Seize minutes de tests entre les deux ; une session voisine avait écrit dans deux
+  fichiers « à moi seul » (`wama-brick-layout.js` 1/0 → 3/2, `wama-assistant-chat.js` 1/0 → 14/14). Seuls les TOTAUX ont été
+  relus. ✅ Le script de `go` porte le `numstat` attendu de CHAQUE fichier et s'arrête au premier écart. Ce qui l'a vu après
+  coup : le test des copies servies, joué sur HEAD dans un worktree.
+
 ## 4. Docs générées
 
 Un bloc régénéré (`doc_facts`) projette le REGISTRE tel qu'il est dans l'arbre, WIP d'autrui
