@@ -5,7 +5,7 @@ Blender est en mètres, hauteur en Z : chaque lecture y ramène le fichier, chaq
 n'est jugé ici : le script fait ce qui est demandé et rend ce qu'il MESURE de l'objet écrit.
 """
 import json
-import os
+import re
 import sys
 
 import bmesh
@@ -41,8 +41,10 @@ def bound_memory() -> None:
 
 
 def read_inline_only() -> None:
-    """L'importateur glTF n'ouvre AUCUN fichier désigné : la seconde barrière, là où il l'ouvrirait
-    (la première, `object3d._linked_files`, refuse avant Blender, avec la phrase pour l'utilisateur)."""
+    """L'importateur glTF n'ouvre AUCUN fichier désigné, géométrie ou image : la seconde barrière, là où il
+    l'ouvrirait (la première, `object3d._linked_files`, refuse avant Blender, avec la phrase pour l'utilisateur ;
+    la dernière est le noyau, `confined_run.py`)."""
+    from io_scene_gltf2.blender.imp import image as pictures
     from io_scene_gltf2.io.imp.gltf2_io_gltf import glTFImporter
     inner = glTFImporter.load_uri
 
@@ -51,6 +53,10 @@ def read_inline_only() -> None:
             raise RuntimeError('ce glTF désigne un autre fichier')
         return inner(self, uri)
     glTFImporter.load_uri = load_uri
+
+    def create_from_file(gltf, img_idx, use_ktx_loader):
+        raise RuntimeError('ce glTF désigne un autre fichier')
+    pictures.create_from_file = create_from_file
 
 
 def read_object(path: str, fmt: str, metres: float) -> None:
@@ -87,14 +93,22 @@ def write_object(path: str, fmt: str, units: float) -> None:
         raise ValueError(f'format non écrit : {fmt}')
 
 
-def drop_foreign_images(folder: str) -> int:
-    """Retire toute image que le fichier va chercher hors de `folder` : un objet déposé ne fait pas entrer
-    dans sa conversion un autre fichier du serveur."""
-    root, dropped = os.path.realpath(folder) + os.sep, 0
+def name_images() -> None:
+    """Le nom d'une image vient du fichier déposé, et l'écrivain USD en fait un CHEMIN : `../../x` écrivait
+    n'importe où (constaté le 2026-12-27). Il ne garde ici que ce qui fait un nom ; celui du fichier d'origine,
+    dont l'écrivain se sert d'abord, s'efface."""
+    for image in bpy.data.images:
+        image.name = re.sub(r'[^\w\-. ]+', '_', image.name).strip('. ') or 'image'
+        for packed in image.packed_files:
+            packed.filepath = ''
+
+
+def drop_absent_images() -> int:
+    """Retire toute image que le fichier NOMME sans la contenir : l'objet est déposé seul, elle n'est donc pas là,
+    et un autre fichier du serveur n'entre pas dans sa conversion. Rend leur nombre, qui se dit."""
+    dropped = 0
     for image in list(bpy.data.images):
-        if image.packed_file or image.source not in ('FILE', 'SEQUENCE', 'MOVIE', 'TILED'):
-            continue
-        if not os.path.realpath(bpy.path.abspath(image.filepath)).startswith(root):
+        if not image.packed_file and image.source in ('FILE', 'SEQUENCE', 'MOVIE', 'TILED'):
             bpy.data.images.remove(image)
             dropped += 1
     return dropped
@@ -228,7 +242,8 @@ def add_collisions() -> int:
 def prepare(job: dict) -> dict:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     read_object(job['input'], job['input_format'], job.get('input_metres') or 1.0)
-    dropped = drop_foreign_images(os.path.dirname(job['input']))
+    dropped = drop_absent_images()
+    name_images()
     if not shapes():
         return {'error': 'no-surface'}
     if job.get('close'):
@@ -237,6 +252,8 @@ def prepare(job: dict) -> dict:
         kept = lighten(int(job['max_faces'])) if job.get('max_faces') else 0
     except TooFew as exc:
         return {'error': 'too-few-faces', 'fewest': exc.args[0]}
+    if not shapes():                    # des faces sans étendue : la soudure n'en laisse aucune
+        return {'error': 'no-surface'}
     if job.get('ground'):
         low, high = bounds()
         middle = (low + high) / 2

@@ -6859,6 +6859,13 @@ donc un fichier du serveur dans le résultat (vérifié sur un témoin, corrigé
 exacte de Blender avant lui, l'importateur glTF qui n'ouvre plus aucun fichier désigné (`read_inline_only`), et une
 liste des SEULES variables qu'il reçoit (`blender_host.KEPT_VARIABLES`) au lieu de celles qu'on retirait. La mémoire d'un
 passage est bornée ; la sonde lit un format texte au fil (21 Mo d'OBJ : 24 Mo de mémoire, contre 497).
+🔴 **Seconde relecture à neuf : le NOM d'une image d'un GLB devenait un chemin d'ÉCRITURE** à la sortie USDZ, et posait
+un fichier où le déposant voulait (constaté sur un témoin, corrigé). Le nom est nettoyé (`name_images`), l'importateur
+n'ouvre plus d'image désignée, et surtout la dernière barrière n'est plus dans Blender : chaque passage est CONFINÉ par
+le noyau (`common/program_scripts/confined_run.py`, Landlock) — il n'écrit que dans son dossier, ne lit que le système
+et Blender, n'ouvre aucune connexion TCP. Éprouvé dans le vrai Blender : `.env`, `media/`, `$HOME`, `/tmp`, les autres
+processus et les ports de WAMA sont refusés. Un noyau sans Landlock ne lance rien. ✅ `converter.object3d` joué en
+service le 2026-12-27 : 7 sur 7.
 ⏳ Restes : la collision d'un objet animé sans squelette ne suit pas son mouvement ; l'aperçu ne dit pas POURQUOI un
 fichier ne se dessine pas ; la file des images fixes dessine encore une card retirée.
 ⏳ Restent : `volume fermé` n'est mesuré qu'au passage par Blender, il n'est pas un attribut de la nature `object3d` ; un

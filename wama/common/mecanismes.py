@@ -128,10 +128,13 @@ MECHANISMS = (
               "librairie vendorisée qui requiert cet hôte : elle est extraite de son clone, au commit "
               "posé, dans un dossier de réglages JETABLE, donc deux passages ne partagent rien. Le "
               "script reçoit un JSON et rend un JSON ; un échec rend la fin de ce que Blender a dit. "
+              "Un passage est CONFINÉ par le noyau (Landlock, `confined_run.py`) : il n'écrit que dans son "
+              "dossier, ne lit que le système et Blender ; sans cette barrière, rien n'est lancé. "
               "1ᵉʳ consommateur : `mpfb_backend`, les personnages 3D (2026-12-26)",
               'wama/common/utils/blender_host.py',
               'docs/construction/suivi/ROADMAP.md §17ter',
               annexes=('wama/common/program_scripts/mpfb_character.py',
+                       'wama/common/program_scripts/confined_run.py',
                        'wama/common/tests/tests_character_creation.py'),
               depends_on=('model_installer',)),
     Mechanism('object3d_prepare', "Mise en état d'un objet 3D",

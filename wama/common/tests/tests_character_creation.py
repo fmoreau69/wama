@@ -5,6 +5,7 @@ Le vrai personnage ne se fabrique pas ici (Blender, 280 Mo d'éléments, une dem
 ce qui se DÉCIDE avant lui — une personne toujours adulte et habillée — et l'isolement de l'hôte.
 """
 import os
+import socket
 import subprocess
 import tempfile
 from pathlib import Path
@@ -115,6 +116,31 @@ printf '{"folder": "%s", "pythonpath": "%s", "files": "%s"}' "$BLENDER_USER_RESO
   "$(ls "$BLENDER_USER_RESOURCES/extensions/user_default/fakext" 2>/dev/null | tr '\\n' ' ')" > "$result"
 '''
 
+#: Un faux Blender indiscret : il essaie tout ce qu'un lecteur en défaut permettrait.
+PRYING_PROGRAM = '''#!/usr/bin/python3
+import json, os, socket, sys
+job, folder = json.load(open(sys.argv[-1])), os.path.dirname(sys.argv[-1])
+
+
+def done(gesture):
+    try:
+        gesture()
+    except OSError:
+        return False
+    return True
+
+
+json.dump({
+    'own': done(lambda: open(os.path.join(folder, 'mine'), 'w').write('x')),
+    'read': done(lambda: open('ROOT/secret').read()),
+    'list': done(lambda: os.listdir('ROOT')),
+    'write': done(lambda: open('ROOT/written', 'w')),
+    'environment': done(lambda: open('/proc/WAMA_PID/environ').read()),
+    'network': done(lambda: socket.create_connection(('127.0.0.1', job['port']), 2)),
+    'signal': done(lambda: os.kill(WAMA_PID, 0)),
+}, open(job['result'], 'w'))
+'''
+
 
 @skipIf(os.name == 'nt', "l'hôte est un programme Linux")
 class BlenderPassTest(SimpleTestCase):
@@ -165,8 +191,28 @@ class BlenderPassTest(SimpleTestCase):
             with self.assertRaises(blender_host.BlenderError):
                 self._run()
         self.assertLessEqual({key.upper() for key in seen},
-                             {*blender_host.KEPT_VARIABLES, 'BLENDER_USER_RESOURCES'})
+                             {*blender_host.KEPT_VARIABLES, 'BLENDER_USER_RESOURCES', 'TMPDIR'})
         self.assertNotIn('secret', seen.values())
+
+    def test_the_program_opens_nothing_outside_its_folder(self):
+        """2026-12-27 — whatever the reader that fails, the kernel refuses: files, network, WAMA's own process."""
+        elsewhere = tempfile.TemporaryDirectory()
+        self.addCleanup(elsewhere.cleanup)
+        (Path(elsewhere.name) / 'secret').write_text('secret', encoding='utf-8')
+        self.program.write_text(PRYING_PROGRAM.replace('ROOT', elsewhere.name).replace('WAMA_PID', str(os.getpid())),
+                                encoding='utf-8')
+        with socket.create_server(('127.0.0.1', 0)) as listening:
+            made = self._run(port=listening.getsockname()[1])
+        self.assertEqual({'own': True, 'read': False, 'list': False, 'write': False, 'environment': False,
+                          'network': False, 'signal': False}, made)
+
+    def test_without_the_barrier_of_the_kernel_nothing_is_launched(self):
+        launcher = self.root / 'launcher.py'
+        launcher.write_text(blender_host.CONFINED.read_text(encoding='utf-8').replace(
+            'FIRST_VERSION = 3', 'FIRST_VERSION = 999'), encoding='utf-8')
+        with mock.patch.object(blender_host, 'CONFINED', launcher):
+            with self.assertRaisesRegex(blender_host.BlenderError, 'Landlock'):
+                self._run()
 
     def test_the_extension_is_the_one_of_its_commit(self):
         self.assertEqual('blender_manifest.toml', self._run()['files'].strip())

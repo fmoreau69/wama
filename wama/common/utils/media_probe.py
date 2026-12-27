@@ -19,6 +19,7 @@ que `media_library.TYPE_GROUPS` ; consolidé sur `app_registry.py`).
 """
 
 import json
+import math
 import subprocess
 
 from wama.common.app_registry import normalize_types
@@ -307,7 +308,8 @@ def _face_attributes(doc: dict) -> dict:
     jeu est COMPLET : un visage à moitié riggé ne fait pas bouger la bouche, le dire serait faux."""
     names = set()
     for mesh in doc.get('meshes') or []:
-        names.update((mesh.get('extras') or {}).get('targetNames') or [])
+        extras = mesh.get('extras')                    # libre : une phrase ou une liste y sont permises
+        names.update((extras.get('targetNames') if isinstance(extras, dict) else None) or [])
     out = {}
     if names.issuperset(ARKIT_BLENDSHAPES):
         out['face_rig'] = 'arkit'
@@ -318,7 +320,8 @@ def _face_attributes(doc: dict) -> dict:
 
 #: Au-delà, un fichier de géométrie n'est pas lu en entier à l'ajout : il garde son format seul.
 GEOMETRY_READ_LIMIT = 300 * 1024 * 1024
-#: Un format TEXTE se lit ligne à ligne, dans la requête d'une page : au-delà, sa taille n'est pas mesurée.
+#: Un format TEXTE se lit ligne à ligne, dans la requête d'une page : au-delà, ni sa taille ni
+#: ses faces ne sont mesurées, et il garde son format seul.
 GEOMETRY_TEXT_LIMIT = 60 * 1024 * 1024
 #: Les propriétés qu'un sommet de PLY porte quand il est une GAUSSIENNE (3DGS), pas un point.
 GAUSSIAN_PROPERTIES = {'opacity', 'scale_0', 'rot_0'}
@@ -594,7 +597,7 @@ def _object3d_facts(path: str) -> dict:
         parts.append(_GEOMETRY_SAID[facts['geometry']])
     if faces or facts['geometry'] not in _GEOMETRY_SAID:
         parts.append(f"{faces:,} face{'s' if faces > 1 else ''}".replace(',', ' '))
-    if facts.get('size') is not None:
+    if facts.get('size') is not None and all(map(math.isfinite, facts['size'])):     # `nan` ne s'enregistre pas
         attrs['size'] = [round(float(v), 4) for v in facts['size']]
         parts.append(_size_said(attrs['size'], attrs.get('units', '')))
     if doc is not None:

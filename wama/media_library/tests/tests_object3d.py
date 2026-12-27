@@ -200,10 +200,13 @@ bpy.ops.export_scene.fbx(filepath=job['made'], path_mode='ABSOLUTE')
 json.dump({}, open(job['result'], 'w'))
 ''')
         with blender_session() as session:
-            session.run(script, {'image': str(elsewhere / 'secret.png'), 'made': str(self.folder / 'w.fbx')})
-        facts, _seen = self._prepared('b.fbx', (self.folder / 'w.fbx').read_bytes(), 'glb')
+            here = session.folder / 'secret.png'               # a pass opens nothing outside its folder
+            here.write_bytes((elsewhere / 'secret.png').read_bytes())
+            session.run(script, {'image': str(here), 'made': str(session.folder / 'w.fbx')})
+            named = (session.folder / 'w.fbx').read_bytes()
+        facts, _seen = self._prepared('b.fbx', named, 'glb')
         self.assertNotIn(b'PNG', (self.folder / 'made.glb').read_bytes())
-        self.assertEqual(1, facts['dropped_images'])
+        self.assertEqual(1, facts['dropped_images'], 'an absent picture is told')
 
     def _gltf(self, count, shapes=False, inline=True):
         import base64
@@ -233,6 +236,63 @@ json.dump({}, open(job['result'], 'w'))
             with self.assertRaisesRegex(BlenderError, 'un autre fichier'):
                 self._prepared('a.gltf', doc, 'glb')
 
+    def _textured(self, picture=b'not a picture at all', **image):
+        import struct
+        points = struct.pack('<9f', 0, 0, 0, 1, 0, 0, 0, 1, 0) + struct.pack('<6f', 0, 0, 1, 0, 0, 1)
+        blob = points + picture
+        return glb_from_json({
+            'asset': {'version': '2.0'}, 'scene': 0, 'scenes': [{'nodes': [0]}], 'nodes': [{'mesh': 0}],
+            'meshes': [{'primitives': [{'attributes': {'POSITION': 0, 'TEXCOORD_0': 1}, 'material': 0}]}],
+            'materials': [{'pbrMetallicRoughness': {'baseColorTexture': {'index': 0}}}],
+            'textures': [{'source': 0}], 'images': [image or {'bufferView': 2, 'mimeType': 'image/png'}],
+            'accessors': [{'bufferView': 0, 'componentType': 5126, 'count': 3, 'type': 'VEC3',
+                           'min': [0, 0, 0], 'max': [1, 1, 0]},
+                          {'bufferView': 1, 'componentType': 5126, 'count': 3, 'type': 'VEC2'}],
+            'bufferViews': [{'buffer': 0, 'byteLength': 36}, {'buffer': 0, 'byteOffset': 36, 'byteLength': 24},
+                            {'buffer': 0, 'byteOffset': 60, 'byteLength': len(picture)}],
+            'buffers': [{'byteLength': len(blob)}]}, blob)
+
+    def test_the_name_of_an_image_never_becomes_a_path(self):
+        """The USD writer joins it to its folder: `../../x` wrote a file anywhere (seen on 2026-12-27)."""
+        import io
+        import zipfile
+
+        from PIL import Image
+        outside, png = self.folder / 'outside', io.BytesIO()
+        Image.new('RGB', (4, 4), 'red').save(png, 'PNG')
+        name = '../' * 12 + str(outside / 'x').lstrip('/')
+        for picture in (b'not a picture at all', png.getvalue()):
+            self._prepared('a.glb', self._textured(picture, name=name, bufferView=2, mimeType='image/png'), 'usdz')
+            self.assertFalse(outside.exists())
+        kept = [n for n in zipfile.ZipFile(self.folder / 'made.usdz').namelist() if n.startswith('textures/')]
+        self.assertEqual(1, len(kept), 'the picture stays with the object, under a name of its own')
+        self.assertNotIn('../', kept[0])
+
+    def test_the_reader_itself_opens_no_picture_either(self):
+        from wama.common.utils import object3d
+        from wama.common.utils.blender_host import BlenderError
+        with mock.patch.object(object3d, '_linked_files', lambda node: False):
+            with self.assertRaisesRegex(BlenderError, 'un autre fichier'):
+                self._prepared('a.glb', self._textured(uri='picture.png'), 'glb')
+
+    def test_a_size_without_end_is_not_told(self):
+        """PostgreSQL refuses `NaN` and `Infinity`: the deposit failed after creating the element."""
+        for wrong in ('nan', '1e999'):
+            path = self.folder / 'n.obj'
+            path.write_text(f'v {wrong} 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n')
+            facts = probe_object3d(str(path))['attributes']
+            self.assertEqual((1, False), (facts['polygons'], 'size' in facts))
+
+    def test_a_long_text_file_is_measured_to_its_end(self):
+        path = self.folder / 'long.obj'
+        path.write_text('v 0 0 0\n' * 50_000 + 'v 1 2 3\nf 1 2 50001\n')          # read by slices of 50 000
+        self.assertEqual([1.0, 2.0, 3.0], probe_object3d(str(path))['attributes']['size'])
+
+    def test_a_free_note_on_a_shape_does_not_make_it_unreadable(self):
+        path = self.folder / 'a.gltf'
+        path.write_bytes(self._gltf(24).replace(b'"primitives"', b'"extras": "note", "primitives"'))
+        self.assertEqual(8, probe_object3d(str(path))['attributes']['polygons'])
+
     def test_a_shape_that_bears_forms_is_never_lightened_in_silence(self):
         from wama.common.utils.object3d import Object3dError
         self.assertEqual(8, self._prepared('a.gltf', self._gltf(24, shapes=True), 'glb')[0]['polygons'])
@@ -245,18 +305,21 @@ json.dump({}, open(job['result'], 'w'))
         from wama.common.utils.blender_host import BlenderError
         started = time.monotonic()
         with self.assertRaisesRegex(BlenderError, 'allocate|MemoryError'):
-            self._prepared('a.gltf', self._gltf(3_000_000_000, inline=False), 'glb')
+            self._prepared('a.gltf', self._gltf(1_500_000_000, inline=False), 'glb')
         self.assertLess(time.monotonic() - started, 60)
 
 
-def glb_from_json(doc: dict) -> bytes:
-    """Un GLB réduit à sa table des matières (chunk JSON seul) — c'est tout ce que la sonde lit."""
+def glb_from_json(doc: dict, blob: bytes = b'') -> bytes:
+    """Un GLB réduit à sa table des matières (chunk JSON seul) — c'est tout ce que la sonde lit. `blob` : ses
+    octets, pour un lecteur qui les ouvre."""
     import json
     import struct
     body = json.dumps(doc).encode('utf-8')
     body += b' ' * (-len(body) % 4)
-    return (struct.pack('<4sII', b'glTF', 2, 12 + 8 + len(body))
-            + struct.pack('<I4s', len(body), b'JSON') + body)
+    blob += bytes(-len(blob) % 4)
+    held = struct.pack('<I4s', len(blob), b'BIN\0') + blob if blob else b''
+    return (struct.pack('<4sII', b'glTF', 2, 12 + 8 + len(body) + len(held))
+            + struct.pack('<I4s', len(body), b'JSON') + body + held)
 
 
 def talking_glb() -> bytes:

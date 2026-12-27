@@ -9,6 +9,10 @@ requiert `blender`. Elle ne s'« installe » nulle part : chaque passage a son d
 (`BLENDER_USER_RESOURCES`), où l'extension est extraite de son clone. Deux passages simultanés ne
 partagent donc rien, et un passage ne laisse rien derrière lui.
 
+Un passage est CONFINÉ (2026-12-27) : il lit le système, Blender et son script, il n'écrit que dans son
+dossier, il n'ouvre aucune connexion (`program_scripts/confined_run.py`). Ce qu'il doit lire se pose donc dans
+`session.folder`, et ce qu'il produit s'y prend.
+
 Aucun Django ici hors `settings` : lu par les backends, dans tout processus.
 """
 from __future__ import annotations
@@ -17,6 +21,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 from contextlib import contextmanager
@@ -32,8 +37,14 @@ EXTENSION_MANIFEST = 'blender_manifest.toml'
 #: Les SEULES variables du processus de WAMA que Blender reçoit (2026-12-27 ; la liste disait avant ce
 #: qu'on RETIRAIT). L'environnement de WAMA porte ses secrets, et Blender ouvre des fichiers déposés par
 #: n'importe qui ; il apporte aussi son propre Python, que `PYTHONPATH` détournerait.
-KEPT_VARIABLES = ('PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TZ', 'TMPDIR',
-                  'SYSTEMROOT', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP')
+KEPT_VARIABLES = ('PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TZ')
+#: Ce que tout programme du système lit : ses bibliothèques, ses polices, et ce que le noyau dit de lui.
+SYSTEM_PATHS = ('/usr', '/bin', '/sbin', '/lib', '/lib64', '/etc/ld.so.cache', '/etc/fonts', '/etc/localtime',
+                '/etc/alternatives', '/proc/self', '/proc/cpuinfo', '/proc/meminfo', '/proc/stat',
+                '/sys/devices/system', '/dev/urandom', '/dev/random')
+#: Écrits sans conséquence.
+SYSTEM_SINKS = ('/dev/null',)
+CONFINED = Path(__file__).resolve().parent.parent / 'program_scripts' / 'confined_run.py'
 #: Activation des extensions AVEC leurs préférences : `--addons` charge le module sans les créer, et une
 #: extension qui les lit à son enregistrement (MPFB) échoue (mesuré le 2026-12-26, Blender 5.3.1).
 ENABLE = ('import addon_utils\n'
@@ -114,7 +125,8 @@ class BlenderSession:
 
     def run(self, script: Path, job: dict, timeout: int = 900) -> dict:
         """Exécute `script` avec `job` (JSON, chemin passé après `--`) et rend ce qu'il a écrit dans
-        `job['result']`. Un script qui lève, un délai dépassé ou un compte absent : `BlenderError`."""
+        `job['result']`. Il ne voit que `self.folder` : un fichier d'ailleurs s'y pose avant, sa sortie s'y prend
+        après. Un script qui lève, un délai dépassé ou un compte absent : `BlenderError`."""
         from wama.common.manifests.builtin.library import vendored_executable
         executable = vendored_executable(HOST_ENGINE)
         if executable is None:
@@ -123,13 +135,17 @@ class BlenderSession:
         result = self.folder / 'result.json'
         request = self.folder / 'job.json'
         request.write_text(json.dumps({**job, 'result': str(result)}), encoding='utf-8')
-        command = [str(executable), '--background', '--factory-startup', '--offline-mode',
-                   '--python-exit-code', '1']
+        scratch = self.folder / 'tmp'
+        scratch.mkdir(exist_ok=True)
+        opened = {'read': [*SYSTEM_PATHS, str(executable.resolve().parent), str(script)],
+                  'write': [str(self.folder), *SYSTEM_SINKS]}
+        command = [sys.executable, '-I', '-S', str(CONFINED), json.dumps(opened), str(executable),
+                   '--background', '--factory-startup', '--offline-mode', '--python-exit-code', '1']
         if self.modules:
             command += ['--python-expr', ENABLE.format(modules=self.modules)]
         command += ['--python', str(script), '--', str(request)]
         environment = {key: value for key, value in os.environ.items() if key.upper() in KEPT_VARIABLES}
-        environment['BLENDER_USER_RESOURCES'] = str(self.folder)
+        environment.update(BLENDER_USER_RESOURCES=str(self.folder), TMPDIR=str(scratch))
         try:
             done = subprocess.run(command, env=environment, cwd=self.folder, capture_output=True, text=True,
                                   errors='replace', timeout=timeout)
