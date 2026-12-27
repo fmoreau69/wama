@@ -806,13 +806,13 @@ Décisions de Fabien du jour et détail : `WAMA_QUALITE §10.13`, « Décisions 
 - ✅ Modèle local en délai : relancé, puis compté au modèle ; Ollama arrêté : jamais.
 - ✅ Une réponse coupée (traduction locale) ou une page interrompue par une panne (OCR local) n'est plus rendue comme bonne.
 - 📏 Deux relectures à neuf : treize écarts, onze corrigés, dont deux que la première correction avait introduits. `1c6ad9b56`
-  n'est pas relu à neuf. 21 contre-épreuves rouges. Restes nommés au domicile.
+  relu à neuf depuis (`cd896a97a`). 21 contre-épreuves rouges. Restes nommés au domicile.
 - ⏳ Albert, en-fr : 850 phrases sur 1 012 pour Ministral, gpt-oss en cours ; le plafond du jour arrête la passe, et
   la commande `bench` se relance à la main le lendemain : elle reprend où elle en était.
-- ⏳ « Un modèle, une évaluation » n'est tenu par aucun code : la décision ci-dessus l'attend.
+- ✅ « Un modèle, une évaluation » : tenu par le code depuis le 2026-12-27 (`8b79b357c`).
 - 🔴 Relancer WAMA (web, workers, service de traduction) : le code servi est celui d'avant.
 - 📏 Rouges vus, aucun dans ces fichiers : `tests_temperature` (4), `AdjustmentBasisTest`, budget des noms de classes de
-  test (136 > 135). `check_docs` : 0 cassée, 0 périmée sur 5 568.
+  test (136 > 135) — les trois soldés le même jour (`cd896a97a`, `b812ce1cf`). `check_docs` : 0 cassée, 0 périmée sur 5 568.
 
 ## §CLÔTURE — 2026-12-27 (fin de nuit), « CHAQUE RÉGLAGE À SA CARD » — ✅ commité (`91fee0089`), servi, joué en service, non poussé — 🔚 au portage, les menus écrits à la main
 
@@ -865,3 +865,19 @@ SA CARD », revérifier, clore. Règles à `CARD_DESIGN`.
   `tests_settings_surfaces` (2), `tests_theme` (`wama-demo`), `tests_identifier_language` (budgets 2524 et 136, rien de ces
   fichiers), `tests_node_settings` (avatarizer, modeler_01).
 - **Contrôles** : `check_docs` 0 cassée, 0 périmée sur 5 566 ; `check_redundancy` 246, aucune dans ces fichiers.
+
+## §CLÔTURE — 2026-12-27 (soir), « ÉVALUATIONS : NOTE PARTAGÉE ENTRE FOURNISSEURS, QUATRE RELECTURES À NEUF, TESTS SANS ORDRE » — ✅ commité (`8b79b357c`, `cd896a97a`, `0b3b031c7`), non poussé — 🔚 finir en-fr des deux modèles d'Albert, puis le graphique du rapport de traduction
+
+Détail et limites : `WAMA_QUALITE §10.13`, « Décisions du 2026-12-27 » ; lanceur de tests : `WAMA_VERIFICATION §11.4`.
+- ✅ La note d'un modèle sert au même modèle servi ailleurs ; le remesurer est refusé, sauf choix explicite (`--remeasure`).
+- ✅ Défaut du lanceur de tests corrigé : le registre Celery est rempli avant le premier test, l'ordre ne compte plus.
+- ✅ Corrigés en revérifiant : long paragraphe à traduire, page de PDF tombée sur une panne, réponse d'Ollama coupée en
+  route (traduction, OCR, assistant), modèles comptés deux fois ; cinq gardes en retard sur le produit remises à jour.
+- 📏 24 contre-épreuves rouges ; 255 tirages réels comparés, aucun ne change. `0b3b031c7` n'est pas relu à neuf.
+- ⏳ Albert, en-fr : gpt-oss 996 phrases sur 1 012, Ministral 850 ; aucune des deux rangée, le plafond du jour bloque. La
+  commande `bench` se relance à la main et reprend où elle en était ; ensuite, revoir le graphique du rapport (non commité).
+- ⏳ `decision:identite-unique-du-modele` : 253 des 484 modèles distants n'ont pas de dépôt déclaré, donc ni partage ni refus.
+- 🔴 Relancer WAMA (web, workers, service de traduction). `imager_01` à régénérer ; migration 0039 de `model_manager` non commitée.
+- ⚠ La base de test partagée garde un compte `wama_nightly_test` écrit hors transaction le 27/12 à 15:58, origine non
+  établie : `TurnWaitTest.test_a_test_account_teaches_nothing` est rouge tant qu'il y est. Le retirer attend l'accord de Fabien.
+- 📏 Rouges vus d'autres chantiers : budget des routes sans outil (94 mesuré, 95 déclaré), copie servie de `wama-app-base.js`.
