@@ -1146,8 +1146,8 @@ la règle est à `CARD_DESIGN` (« un menu sans sa liste garde la valeur enregis
   l'intervalle (journal d'accès). Les deux corrections qui ont suivi n'ont pas eu de troisième relecture ; elles ont leur
   garde, rouge sans elles.
 - **Restes, à ce chantier** : ⏳ menus écrits à la main du cam_analyzer et des réglages d'utilisateur de l'anonymizer (au
-  portage, décision de Fabien) ; ⏳ deux cas de bord rares, à `CARD_DESIGN` (mode changé puis autre card cliquée avant la
-  liste ; serveur à plus de 5 s pour enregistrer).
+  portage, décision de Fabien) ; ✅ 27/12 (`91fee0089`) les deux cas de bord rares (mode changé puis autre card cliquée avant la
+  liste ; serveur à plus de 5 s pour enregistrer) — bloc « CHAQUE RÉGLAGE À SA CARD ».
 - **Rouges** (neuf parts, 02 h 20) : les mêmes que ceux nommés au bloc du 26/12, aucun dans ces fichiers.
 - **Contrôles** : `check_docs` 0 cassée, 0 périmée sur 5 566 ; `check_redundancy` 241, aucune dans ces fichiers.
 
@@ -1165,3 +1165,25 @@ Décisions de Fabien du jour et détail : `WAMA_QUALITE §10.13`, « Décisions 
 - 🔴 Relancer WAMA (web, workers, service de traduction) : le code servi est celui d'avant.
 - 📏 Rouges vus, aucun dans ces fichiers : `tests_temperature` (4), `AdjustmentBasisTest`, budget des noms de classes de
   test (136 > 135). `check_docs` : 0 cassée, 0 périmée sur 5 568.
+
+## §CLÔTURE — 2026-12-27 (fin de nuit), « CHAQUE RÉGLAGE À SA CARD » — ✅ commité (`91fee0089`), servi, joué en service, non poussé — 🔚 au portage, les menus écrits à la main
+
+Demande de Fabien : corriger les deux cas rares restants du bloc « UN MENU SANS SA LISTE… », puis clore. Règles à `CARD_DESIGN`.
+
+- ✅ **Les deux cas** : un mode changé puis une autre card cliquée ; un enregistrement de plus de 5 s.
+- ✅ **Trouvés en route, hors demande, corrigés parce qu'ils faussaient la même chose** : le volet d'un LOT gardait les
+  réglages de la sélection d'avant, que le réglage suivant écrivait sur tout le lot (depuis juillet ; anonymizer, composer,
+  converter, describer, reader, transcriber) ; les boutons d'Actions du volet ne faisaient plus rien après un réglage
+  enregistré (introduit le 26/12 par `6c85dd28a`). ⚠ Des lots réglés au volet avant ce jour ont pu recevoir une valeur
+  qui n'était pas la leur ; non recherché dans les données.
+- **Deux relectures à neuf** : la première a trouvé les deux défauts ci-dessus ; la seconde, trois défauts de la première
+  correction (le volet passait à un partage HOMONYME après un retrait). Leur correction n'a pas été relue une troisième
+  fois ; elle est gardée, rouge sans elle. Rien n'a été servi avant ces relectures.
+- **Joués en service, verts, onze** : `panel_reflect` d'anonymizer, transcriber, reader, converter, describer, synthesizer ;
+  `transcriber.settings`, `transcriber.batch_actions`, `composer.inspector_actions`, `common.absent_model.ui`,
+  `common.absent_model_reload.ui`. `composer.panel_reflect` reste rouge (card de test de 210 s, curseur à 30 : dit le 26/12).
+- **Restes** : ⏳ menus écrits à la main du cam_analyzer et des réglages d'utilisateur de l'anonymizer (au portage) ; un menu
+  ouvert dans le volet se referme quand la card est rendue à neuf ; deux réglages du COMPTE envoyés coup sur coup peuvent
+  arriver dans le désordre (ceux d'une card ou d'un lot, non).
+- **Rouges** (neuf parts, 03 h 46) : les mêmes que ceux nommés au bloc du 26/12, aucun dans ces fichiers.
+- **Contrôles** : `check_docs` 0 cassée, 0 périmée sur 5 568 ; `check_redundancy` 241, aucune dans ces fichiers.
