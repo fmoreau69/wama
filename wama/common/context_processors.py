@@ -123,3 +123,10 @@ def assistant_avatar(request):
                                      'compact_chat': not on_home}}
     except Exception:
         return {'assistant_avatar': _AVATAR_ABSENT}
+
+
+def demo_replay(request):
+    """La DÉMONSTRATION de cette page (`?demo=`, `services/demo_replay.py`), None ailleurs : `base.html` n'en monte
+    le lecteur que là."""
+    from wama.common.services.demo_replay import page_payload
+    return {'wama_demo': page_payload(request)}

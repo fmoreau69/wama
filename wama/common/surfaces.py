@@ -2812,6 +2812,17 @@ register_brick(UIBrick(
                         handled_by='common/js/wama-assistant-chat.js'),)))
 
 register_brick(UIBrick(
+    key='demo_player', name='Démonstration',
+    description="Sur une page ouverte en démonstration (`?demo=`), joue le scénario que l'app "
+                "déclare (`demos.py`) : pointeur, légende, vrais clics, cards déjà traitées. Rien "
+                "n'est lancé ni enregistré ; le transport commun mène la lecture, étape par étape.",
+    mount='common/js/wama-demo.js', found_by='.wama-demo',
+    requires=('common/js/wama-axis.js', 'common/js/wama-shuttle.js', 'common/js/wama-transport.js',
+              'common/css/wama-demo.css'),
+    contains=('media_transport',),
+    shortcuts=(Shortcut(('Escape',), 'quitter la démonstration', 'layer'),)))
+
+register_brick(UIBrick(
     key='media_viewer', name='Visionneuse',
     height='fill',
     description="L'élément en grand : ses faces — Entrée, une par process du pipeline de la "

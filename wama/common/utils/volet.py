@@ -587,8 +587,9 @@ HINT_SETTING = 'page_controls_hint_seen'
 def always_there(brick) -> bool:
     """La brique de page est-elle sur TOUTES les pages ? Oui quand la page de base la charge — son
     montage est un script (la visionneuse, ouverte par l'aperçu d'une card). Une règle, lue par les
-    contrôles de page, les briques d'une page (`page_bricks`) et la palette."""
-    return brick.is_page and brick.mount.endswith('.js')
+    contrôles de page, les briques d'une page (`page_bricks`) et la palette. Une brique que la page de
+    base ne charge que sous condition dit où on la trouve (`found_by` : le lecteur de démonstrations)."""
+    return brick.is_page and brick.mount.endswith('.js') and not brick.found_by
 
 
 def own_page(brick) -> str:

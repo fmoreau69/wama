@@ -2160,7 +2160,7 @@ sous-agents et page des registres en dérivent sans une ligne. Premier usage : `
 chacune confrontée au code, aucune n'est un défaut qui casse un geste aujourd'hui) :
 - le remontage à la demande passe par `dev_run_operation`, donc par le serveur de développement :
   s'il est arrêté, ni le bouton ni l'assistant ne remontent (le démarrage, lui, le fait) ;
-- `open_page` : `tab` et `item` donnés ensemble, `item` l'emporte sans le dire ; et `item` est un
+- `open_page` (argument `demo` depuis le 2026-12-27 : une démonstration rejouée, `ROADMAP §30.5`) : `tab` et `item` donnés ensemble, `item` l'emporte sans le dire ; et `item` est un
   entier, alors que la surface `analysis` du face_analyzer a des clés UUID ;
 - `PAGE_ONLY_ROUTES` mêle deux natures : les adresses que seul un écran appelle, et une exclusion de
   SÉCURITÉ (les clés de service, qui ne passent jamais par une conversation) — à séparer si une

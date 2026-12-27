@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**295 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**296 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -101,6 +101,38 @@ Monte un stockage distant comme un dossier du filemanager : nuage WebDAV, partag
   - `revoke_app_password(config: dict, password: str) -> bool` — Révoque le mot de passe d'application que WAMA a obtenu par le navigateur : un dossier
   - `oauth_access(key: str) -> OAuthAccess | None` — L'accès que demande un type de stockage — None s'il ne se connecte pas par OAuth.
   - `oauth_account(key: str, token: str) -> dict` — Ce que la configuration doit savoir du compte connecté : son nom (le point de montage et
+
+### Démonstrations rejouées
+
+Un scénario DÉCLARÉ par une app (`<app>/demos.py` : cards, étapes), trois lecteurs : la page réelle (pointeur, légende, transport commun), la nuit par Playwright, la vidéo. Les cards, déjà traitées, sont au compte `wama_demo` (`prepare_demos`) ; tout compte connecté les LIT par leur adresse, aucune file ne les montre hors de la page de démonstration, et rien n'est écrit ni lancé depuis elle (verrou de la page et `DemoReplayMiddleware`)
+
+- **Domicile** : `wama/common/services/demo_replay.py` · **doc** : [docs/construction/suivi/ROADMAP.md §30.5](../construction/suivi/ROADMAP.md)
+- **Module** : Les DÉMONSTRATIONS REJOUÉES — un scénario DÉCLARÉ par son app, trois lecteurs (`ROADMAP §30.5`, 2026-12-27).
+- **API publique** (24) :
+  - `class DemoCard` — Une card du scénario : son média témoin (`'module:fonction'` → octets), ses réglages, l'état où elle est
+  - `class DemoStep` — Une étape : ce qu'elle désigne (`target`, un sélecteur que lisent déjà les gestes nocturnes, jamais une
+  - `class Demo` — Une démonstration. `page` : le nom de route de la page jouée ; `surface` : la file des cards (l'app sauf
+  - `problems_of(demo: Demo) -> list` — Ce qui empêcherait de jouer cette déclaration, en phrases — vide quand elle se tient.
+  - `register_demo(demo: Demo) -> Demo`
+  - `add_demo_registrar(registrar: str) -> None` — Inscrit `'module:fonction'`, importé au premier usage du registre : le `ready()` d'une app n'importe rien
+  - `all_demos(app: str='') -> list` — Les démonstrations déclarées, dans l'ordre d'inscription — d'une app, ou de toutes.
+  - `demo_of(app: str, demo_id: str) -> Optional[Demo]`
+  - `is_demo_account(user) -> bool`
+  - `demo_account(create: bool=False)` — Le compte « Démo », ou None. `create` : le fait naître — sans mot de passe utilisable, avec les rôles
+  - `may_watch(user) -> bool` — Qui regarde une démonstration : tout compte connecté ; pas un visiteur.
+  - `demo_rows(model, user)` — Les éléments du compte « Démo » que `user` LIT par leur adresse — aucun pour un visiteur. Lecture seule :
+  - `is_demo_file(rel: str, user) -> bool` — Un fichier du compte « Démo » (médias témoins et leurs résultats) — lisible comme ses cards.
+  - `demo_at(path: str, demo_id: str) -> Optional[Demo]` — La démonstration `demo_id` si `path` est bien la page où elle se joue.
+  - `comes_from_a_demo(request) -> bool` — Cette requête part-elle d'une page de démonstration ? Le navigateur donne l'adresse entière de la page à
+  - `is_replaying() -> bool` — La page en cours de rendu est-elle une démonstration ? Elle ignore alors ce que le compte a choisi pour SA
+  - `queue_owner(user)` — À qui est la file de la page en cours : `user`, ou le compte « Démo » sur une démonstration.
+  - `queue_scope(user, batch_model)` — `(compte, lots)` que la file de la page de démonstration montre à la place de ceux de `user` ; None partout
+  - `page_payload(request) -> Optional[dict]` — Ce que la page donne au lecteur (`base.html`, `wama-demo.js`) ; None hors d'une démonstration.
+  - `class DemoReplayMiddleware` — Sur une page de démonstration, la file est celle du scénario ; et rien de ce qui en part n'écrit — le
+  - `class DemoNotReady(Exception)` — Une card n'a pas pu être préparée — la phrase dit laquelle et pourquoi.
+  - `cards_of(demo: Demo) -> dict` — `{clé: élément}` — les cards préparées qui tiennent encore leur déclaration et leur état. Une clé absente
+  - `demo_rows_of(model, account)`
+  - `prepare(demo: Demo, timeout_s: int=180) -> dict` — Prépare ce qui manque à `demo` et rend `cards_of` : dépôt par l'outil d'ajout de l'app, traitement par son
 
 ### ETA auto-apprenante
 

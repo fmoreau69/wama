@@ -29,7 +29,12 @@ def visible_or_404(model, user, **kwargs):
     # Par `listable_by` et non `visible_to` nu (2026-10-04) : un compte de visiteur ne LIT, lui
     # aussi, que ce qu'il possède — sans quoi il suivrait par son identifiant n'importe quel
     # élément public du parc. Pour une personne, les deux sont la même requête.
-    return get_object_or_404(listable_by(model.objects.all(), user), **kwargs)
+    found = listable_by(model.objects.all(), user).filter(**kwargs).first()
+    if found is not None:
+        return found
+    # Une card du compte « Démo » se lit par son adresse, sans entrer dans aucune liste (2026-12-27).
+    from wama.common.services.demo_replay import demo_rows
+    return get_object_or_404(demo_rows(model, user), **kwargs)
 
 
 def listable_by(queryset, user):
@@ -75,9 +80,11 @@ def can_view(instance, user, owner_field: str = '') -> bool:
     if owner == user or is_admin_tier(user):
         return True
     manager = type(instance)._default_manager
-    if hasattr(manager, 'visible_to'):
-        return listable_by(manager.all(), user).filter(pk=instance.pk).exists()
-    return False
+    if hasattr(manager, 'visible_to') and listable_by(manager.all(), user).filter(pk=instance.pk).exists():
+        return True
+    # Le jumeau de `visible_or_404` : une card du compte « Démo », lue par son adresse.
+    from wama.common.services.demo_replay import demo_rows
+    return demo_rows(type(instance), user).filter(pk=instance.pk).exists()
 
 
 def owned_or_404(model, user, **kwargs):

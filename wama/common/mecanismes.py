@@ -396,6 +396,17 @@ MECHANISMS = (
               "banc calibre et que le curseur rapide/qualité de toutes les apps compare "
               "(`comparable_speeds` → `model_selector.intent_choice`, 2026-10-11)",
               'wama/model_manager/services/eta_estimator.py', 'docs/construction/suivi/journal/2026-07.md §10'),
+    Mechanism('demo_replay', 'Démonstrations rejouées',
+              "Un scénario DÉCLARÉ par une app (`<app>/demos.py` : cards, étapes), trois lecteurs : la "
+              "page réelle (pointeur, légende, transport commun), la nuit par Playwright, la vidéo. Les "
+              "cards, déjà traitées, sont au compte `wama_demo` (`prepare_demos`) ; tout compte connecté "
+              "les LIT par leur adresse, aucune file ne les montre hors de la page de démonstration, et "
+              "rien n'est écrit ni lancé depuis elle (verrou de la page et `DemoReplayMiddleware`)",
+              'wama/common/services/demo_replay.py', 'docs/construction/suivi/ROADMAP.md §30.5',
+              annexes=('wama/common/services/ui_smoke_demo.py',
+                       'wama/common/management/commands/prepare_demos.py',
+                       'wama/common/static/common/js/wama-demo.js',
+                       'wama/common/static/common/css/wama-demo.css')),
     Mechanism('nightly_tests', 'Tests nocturnes',
               "Registre déclaratif de scénarios + runner sérialisé VRAM-aware "
               "(wired/ui/consistency/suite/model_loaded/output). Le stage `suite` (2026-09-19) fait "

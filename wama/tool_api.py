@@ -893,12 +893,13 @@ def use_hand_mode(user, on: bool = True) -> dict:
 @tool_effect(READ, sub_agent=False,
              reason="une action que le chat du PARENT exécute ; l'étape d'un sous-agent n'y arrive pas")
 def open_page(user, page: str, domain: str = '', tab: str = '', item: int = 0,
-              view: str = '') -> dict:
+              view: str = '', demo: str = '') -> dict:
     """
     Take the user to a WAMA page — an application ("emmène-moi sur l'Anonymizer", "ouvre la
     médiathèque"), a page of their account menu ("mon profil", "mon journal", "mes partages",
     "les registres", "la documentation"…), one document of the documentation ("ouvre la doc
-    WAMA_LLM"), a TAB of an application ("montre l'aide du Transcriber", "l'onglet À propos"), or
+    WAMA_LLM"), a TAB of an application ("montre l'aide du Transcriber", "l'onglet À propos"), a
+    DEMONSTRATION replayed on an application's page ("montre-moi comment marche le Converter"), or
     the EDITING page of one of their items ("ouvre la correction de la transcription 12").
 
     In the web chat the page opens by itself in the user's browser once your answer has been
@@ -921,13 +922,15 @@ def open_page(user, page: str, domain: str = '', tab: str = '', item: int = 0,
               (the ✎ of its card) instead of the application's page.
         view: which editing page, when the application has several (its key or label, as the
               error lists them); empty = the only one.
+        demo: a demonstration of that application, by its key or title; any word plays it when the
+              application has only one. It replays prepared cards: nothing is launched or saved.
 
     Returns:
         {"action": "navigate", "url", "link", "label", "message"} or
         {"error", "pages": [{"key", "label"}]} — the pages that CAN be opened ; or
         {"error", "domains": [{"key", "label"}]} — the domains this application has ; or
         {"error", "tabs": [{"key", "label"}]} ; or {"error", "views": [{"key", "label",
-        "reason"?}]} — the editing pages of that item.
+        "reason"?}]} — the editing pages of that item ; or {"error", "demos": [{"key", "label"}]}.
     """
     # La brique COMMUNE (`common/services/navigation.py`) : les pages du MENU, avec le droit du
     # menu — aucune liste ici. Le résultat `action: navigate` est exécuté par le chat web
@@ -977,6 +980,18 @@ def open_page(user, page: str, domain: str = '', tab: str = '', item: int = 0,
         if not chosen['ok']:
             return {'error': chosen['reason'] or f"« {chosen['label']} » ne s'ouvre pas sur l'élément #{item}."}
         url, label = chosen['url'], f"{chosen['label']} — #{item}"
+    elif (demo or '').strip():
+        # Une DÉMONSTRATION rejouée (2026-12-27) : celles que l'app déclare (`services/demo_replay.py`).
+        from wama.common.services.demo_replay import all_demos
+        from wama.common.utils.text_fold import fold
+        declared = all_demos(entry['key'])
+        chosen = (next((d for d in declared if fold(demo) in (fold(d.id), fold(d.title))), None)
+                  or (declared[0] if len(declared) == 1 else None))
+        if chosen is None:
+            return {'error': (f"« {label} » n'a pas de démonstration « {demo} »." if declared
+                              else f"« {label} » n'a pas encore de démonstration."),
+                    'demos': [{'key': d.id, 'label': d.title} for d in declared]}
+        url, label = chosen.url, f"{label} / démonstration « {chosen.title} »"
     elif (tab or '').strip():
         # Un ONGLET de la page d'app (2026-12-16) : l'ancre de son volet (`navigation.tab_url`).
         from wama.common.services.navigation import APP_PAGE_TABS, has_app_tabs, page_tab, tab_url

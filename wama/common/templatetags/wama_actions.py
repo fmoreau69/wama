@@ -276,8 +276,13 @@ def queue_dnd_attrs(app, domain=None):
 
 
 def _binders_url(app, domain=None) -> str:
-    """L'état des classeurs pour cette file (`binder_views.state`) ; '' si rien ne s'y classe."""
+    """L'état des classeurs pour cette file (`binder_views.state`) ; '' si rien ne s'y classe — et sur
+    une démonstration, dont les cards ne se classent ni ne se filtrent."""
     from urllib.parse import quote
+
+    from wama.common.services.demo_replay import is_replaying
+    if is_replaying():
+        return ''
 
     from django.urls import reverse
     from wama.common.services.binders import filing_family

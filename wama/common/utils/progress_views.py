@@ -298,9 +298,15 @@ def make_progress_views(*, work_model, app_id: str, get_user=request_user,
              _live(_Row(pk, stored, progress_field)) if status in OPEN_STATES else 0)
             for pk, status, stored in rows)
 
-    def global_progress(request):
+    def _queue(request):
         user = get_user(request)
         qs = queryset(user) if queryset is not None else work_model.objects.filter(user=user)
+        # Une page de démonstration montre les cards du scénario : la file du compte ne s'y compte pas.
+        from wama.common.services.demo_replay import comes_from_a_demo
+        return qs.none() if comes_from_a_demo(request) else qs
+
+    def global_progress(request):
+        qs = _queue(request)
         by_domain = _domains()
         if not by_domain:
             return JsonResponse(_counts(qs))
@@ -323,8 +329,7 @@ def make_progress_views(*, work_model, app_id: str, get_user=request_user,
         if request.method != 'GET':
             from django.http import HttpResponseNotAllowed
             return HttpResponseNotAllowed(['GET'])
-        user = get_user(request)
-        qs = queryset(user) if queryset is not None else work_model.objects.filter(user=user)
+        qs = _queue(request)
         domain = request.GET.get('domain') or ''
         if domain:
             by_domain = _domains()

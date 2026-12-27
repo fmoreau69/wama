@@ -3,6 +3,10 @@ gestes COMMUNS — mêmes boutons, même file, même volet partout (AGENTS.md pr
 les capacités déclarées au catalogue ajoutent, puis l'aide PROPRE que l'app déclare.{% endcomment %}
 <div class="info-card" data-wama-listen="text">
     <h3><i class="fas fa-question-circle me-2"></i>Aide</h3>
+    {% for demo in help.demos %}
+    <p class="mb-3" data-help-demo="{{ demo.id }}"><a class="btn btn-sm btn-primary me-2" href="{{ demo.url }}"><i class="fas fa-play me-1"></i>Voir la démonstration</a>
+        <span class="text-body-emphasis">{{ demo.title }}. {{ demo.summary }}</span></p>
+    {% endfor %}
     {% if help.items %}
     <h5 class="mt-3">Propre à {{ help.label }}</h5>
     <dl class="text-body-emphasis mb-3" data-help-own>

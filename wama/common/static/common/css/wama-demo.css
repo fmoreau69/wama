@@ -1,0 +1,25 @@
+/* Le lecteur de démonstrations rejouées (`wama-demo.js`) : hors de `body`, au-dessus de toute couche. */
+.wama-demo { position: fixed; inset: 0; z-index: 10000; pointer-events: none;
+  font-family: var(--bs-body-font-family); font-size: var(--bs-body-font-size); }
+.wama-demo [hidden] { display: none; }
+.wama-demo-pointer { position: absolute; left: 0; top: 0; font-size: 1.7rem; line-height: 1;
+  color: var(--bs-warning); filter: drop-shadow(0 0 2px var(--bs-black)) drop-shadow(0 2px 4px var(--bs-black)); }
+.wama-demo-pointer::after { content: ''; position: absolute; left: -16px; top: -16px; width: 32px; height: 32px;
+  border: 3px solid var(--bs-warning); border-radius: 50%; opacity: 0; }
+.wama-demo-pointer.is-pressed::after { animation: wama-demo-press .5s ease-out; }
+@keyframes wama-demo-press { from { opacity: 1; transform: scale(.3); } to { opacity: 0; transform: scale(1.7); } }
+.wama-demo-frame { position: absolute; border: 2px solid var(--bs-warning); border-radius: 8px; }
+/* La barre : une légende qui se lit de loin, puis les commandes du temps. */
+.wama-demo-bar { position: absolute; left: 50%; bottom: 1rem; transform: translateX(-50%); pointer-events: auto;
+  width: min(760px, calc(100vw - 2rem)); padding: .6rem .9rem .5rem; border-radius: 10px;
+  color: var(--bs-emphasis-color); background: var(--bs-body-bg); border: 1px solid var(--bs-warning);
+  box-shadow: 0 6px 24px var(--bs-black); }
+.wama-demo-head { display: flex; align-items: center; gap: .6rem; font-size: .8rem; }
+.wama-demo-title { font-weight: 600; }
+.wama-demo-count { margin-left: auto; font-variant-numeric: tabular-nums; }
+.wama-demo-caption { margin: .35rem 0; font-size: 1.1rem; line-height: 1.35; min-height: 2.7em; }
+.wama-demo-note { margin: 0 0 .3rem; font-size: .85rem; }
+.wama-demo-note:empty { display: none; }
+
+/* La barre de file compte la file du compte : ici, la page montre les cards du scénario. */
+.wama-global-progress { display: none; }

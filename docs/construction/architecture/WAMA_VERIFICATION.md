@@ -1437,6 +1437,17 @@ montrés sur son onglet, retirés sur l'onglet Avatars ; « Origine : Système �
 système ; tri par nom transmis ; compteur rempli par la page ; recherche d'un nom → trouvé ; aucune
 erreur JS.
 
+### Les DÉMONSTRATIONS rejouées — `<app>.demo.<id>` (2026-12-27)
+
+Une démonstration déclarée par une app (`ROADMAP §30.5`) est aussi un scénario de la nuit, sans une
+ligne de plus (`ui_smoke_demo.py`) : la page porte les cards préparées, le scénario va au bout, chaque
+cible et chaque effet annoncé est à l'écran, revenir au début remet la page à son départ, aucune
+écriture ne part, aucune erreur JS. **`converter.demo.convert_image`, 7/7** (12 étapes), clavier et boutons compris (lecture, pause, étape, quitter). Contre-épreuves
+dans le navigateur : un bouton retiré, une écriture qui s'échappe — rouges toutes les deux. Vitesse :
+`WAMA_DEMO_SPEED` (6 la nuit, 1 pour filmer). ⚠ Juste après une relance, la première réponse d'une vue
+peut prendre près d'une minute (54 s mesurées, machine chargée) : le lecteur attend 90 s l'EFFET d'un
+geste, et la page dit qu'elle prépare la suite.
+
 ---
 
 ## 3ter. Les DROITS — une TROISIÈME grille, qui ne mesure ni une adoption ni un geste

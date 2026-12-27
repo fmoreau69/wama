@@ -22,6 +22,10 @@ class ConverterConfig(AppConfig):
         register_effect_source('encoding_quality', lambda carriers, position: values_for_intent(
             carriers.get('media_type') or '', position))
 
+        # Ses démonstrations rejouées (`services/demo_replay.py`), lues au premier usage.
+        from wama.common.services.demo_replay import add_demo_registrar
+        add_demo_registrar('wama.converter.demos:register_demos')
+
         # Invariant « un lot sans membre n'existe pas ». Le converter est la seule app à
         # rattacher par FK DIRECTE (`ConversionJob.batch`) : il n'a pas de modèle de liaison
         # à brancher, et il était donc resté HORS de l'invariant que les neuf autres tiennent

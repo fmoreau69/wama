@@ -509,7 +509,14 @@ def readable_by(rel_path, user) -> bool:
         return False
     from wama.accounts.permissions import is_admin_tier
     return (in_user_home(rel, user_id) or is_admin_tier(user) or is_system_asset_file(rel)
-            or _is_shared_asset_file(rel, user) or _is_shared_item_file(rel, user))
+            or _is_shared_asset_file(rel, user) or _is_shared_item_file(rel, user)
+            or _is_demo_file(rel, user))
+
+
+def _is_demo_file(rel, user) -> bool:
+    """Un fichier du compte « Démo » se lit comme ses cards (`services/demo_replay.py`, 2026-12-27)."""
+    from wama.common.services.demo_replay import is_demo_file
+    return is_demo_file(rel, user)
 
 
 def _is_shared_item_file(rel, user) -> bool:

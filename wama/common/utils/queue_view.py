@@ -105,6 +105,10 @@ def apply_queue_sort_filter(request, batches_list, *, name_of):
     (batches_list, q_sort, q_filter). `name_of(entry)` fournit la clé du tri 'name'
     (spécifique app : nom de fichier, prompt…). `q_filter` : 'all' ou des statuts cumulés
     (`STATUS_FILTERS`), séparés par une virgule."""
+    # Une démonstration montre toutes ses cards : le filtre gardé en session est celui du compte.
+    from wama.common.services.demo_replay import is_replaying
+    if is_replaying():
+        return batches_list, 'recent', 'all'
     # Défaut = CHRONOLOGIQUE récent (plus de « batchs d'abord » — décision 2026-06-29).
     q_sort = request.GET.get('sort') or request.session.get('q_sort') or 'recent'
     q_filter = chosen_statuses(request.GET.get('filter') or request.session.get('q_filter'))

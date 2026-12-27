@@ -15,6 +15,10 @@
     {# WamaPageErrors : ce que la page voit échouer (script, ressource non chargée, promesse, console.error), posté pour l'assistant (`get_my_page_errors`, 2026-12-01) — EN TÊTE, avant tout script qui pourrait lever #}
     {% if user.is_authenticated %}<script src="{% static_v 'common/js/wama-page-errors.js' %}" data-report-url="{% url 'ai_chat_page_errors' %}"></script>{% endif %}
 
+    {# WamaDemo : une démonstration rejouée (`?demo=`) — EN TÊTE : son verrou précède toute requête de la page #}
+    {% if wama_demo %}{{ wama_demo|json_script:"wama-demo-script" }}
+    <script src="{% static_v 'common/js/wama-demo.js' %}"></script>{% endif %}
+
     <!-- Bootstrap 5 CSS -->
     <link href="{% static_v 'vendors/bootstrap-5.3.0/css/bootstrap.min.css' %}" rel="stylesheet">
     {# Tokens du THÈME (common/themes.py) : chargés avant toute feuille qui les lit #}
@@ -56,6 +60,7 @@
     <link href="{% static_v 'common/css/app_modern.css' %}" rel="stylesheet">
     <link href="{% static_v 'common/css/media-preview.css' %}" rel="stylesheet">
     <link href="{% static_v 'common/css/wama-transport.css' %}" rel="stylesheet">  {# la barre du transport commun : surfaces, monde Data, bande fine de la visionneuse (2026-11-16) #}
+    {% if wama_demo %}<link href="{% static_v 'common/css/wama-demo.css' %}" rel="stylesheet">{% endif %}
     <link href="{% static_v 'common/css/wama-timeline.css' %}" rel="stylesheet">  {# les pistes de la ligne de temps commune et la zone temporelle sous l'aperçu d'une card (2026-11-28) #}
     {# Briques inspecteur/params COMMUNES chargées globalement : encadré du bandeau + champs schéma #}
     <link href="{% static_v 'common/css/wama-inspector.css' %}" rel="stylesheet">

@@ -180,7 +180,10 @@ def landing_tab(request) -> str:
     """L'onglet sur lequel s'ouvre une page d'app : celui que l'ADRESSE nomme (`?tab=`), sinon celui
     que le compte a réglé (`set_landing_tab`), sinon `LANDING_TAB_DEFAULT` — la règle du domaine de
     la page (`page_domain`), sans retenir l'adresse : un lien vers la file ne change pas le réglage."""
+    from wama.common.services.demo_replay import is_replaying
     from wama.common.utils.user_settings import get_user_app_setting
+    if is_replaying():
+        return LANDING_TAB_DEFAULT       # une démonstration se joue sur la file
     asked = request.GET.get(LANDING_TAB_PARAM) if request is not None else None
     if asked in LANDING_TABS:
         return asked

@@ -914,6 +914,7 @@ def _about_facts(app_id, groups, spec, who, mine) -> dict:
 def help_facts(app_id: str) -> dict:
     """Ce que l'onglet « Aide » montre : les gestes COMMUNS (le gabarit), les capacités déclarées
     qui en ajoutent, et l'aide PROPRE à l'app déclarée."""
+    from wama.common.services.demo_replay import all_demos
     spec = _spec(app_id)
     mine = declared(app_id)
     return {'app': app_id,
@@ -922,4 +923,5 @@ def help_facts(app_id: str) -> dict:
             'has_url_import': bool(spec.get('has_url_import')),
             'has_youtube': bool(spec.get('has_youtube')),
             'items': list(mine.get('help') or ()),
-            'links': _links(app_id, mine.get('links'))}
+            'links': _links(app_id, mine.get('links')),
+            'demos': all_demos(app_id)}

@@ -1041,6 +1041,7 @@ def _register_builtin() -> None:
         from wama.common.services.ui_smoke_mcp import register_mcp_scenarios
         from wama.common.services.ui_smoke_connections import register_connection_scenarios
         from wama.common.services.ui_smoke_density import register_density_scenarios
+        from wama.common.services.ui_smoke_demo import register_demo_scenarios
         register_ui_scenarios()
         # 2026-12-24 — la file « Propositions à valider » : ce que valider fait ACCEPTER, rendu.
         register_proposals_scenarios()
@@ -1050,6 +1051,8 @@ def _register_builtin() -> None:
         register_connection_scenarios()
         # 2026-12-26 — les densités : la card touchée, celle qu'on garde, la place et l'étage.
         register_density_scenarios()
+        # 2026-12-27 — les démonstrations rejouées, une par scénario déclaré (`services/demo_replay.py`).
+        register_demo_scenarios()
         # 2026-10-20 — la CONSTELLATION des utilisateurs : une scène three.js dont rien ne se rend
         # côté serveur ; une importmap cassée laisserait une page 200 au fond noir.
         register_account_scenarios()

@@ -11320,7 +11320,8 @@ ne dépend pas de la notation (vision `WAMA_VISION_COMPLET §10.4`).
   manque la requête à l'assistant, le cas d'usage DÉCLARÉ par app et le montage dans l'Editor. Rejouées
   par la même route, elles se refont quand l'interface change.
 - **À ne pas confondre** avec les vidéos qui ENSEIGNENT (§32.2, vision §6.4).
-- **Des scénarios rejoués plutôt que des vidéos** (Fabien, 2026-12-27) ⏳ plan, rien de construit : *« ne
+- **Des scénarios rejoués plutôt que des vidéos** (Fabien, 2026-12-27) 🔄 le lecteur, la route et le premier
+  scénario (Converter) sont construits, état en fin de point : *« ne
   serait-il pas plus judicieux de programmer des scénarios qui se joueraient sur des medias et données
   témoins ? […] une session dédiée aux démo, qui porterait les cards déjà préparées et le scénario ne ferait
   que faire la démonstration de ce qui aurait déjà été processé […] un classeur "Demo" partagé en public […]
@@ -11339,20 +11340,35 @@ ne dépend pas de la notation (vision `WAMA_VISION_COMPLET §10.4`).
   - *Le rejeu ne lance ni n'écrit rien* : les cards du compte « Démo » sont déjà traitées, et le lecteur
     bloque toute requête qui n'est pas une lecture. Un traitement « en cours » se montre en rejouant les
     étapes enregistrées, et se DIT accéléré.
-  - *Le compte « Démo »* : médias témoins sous licence libre, hors des statistiques et de la rétention, cards
-    rangées dans un classeur partagé en public.
+  - *Le compte « Démo »* : médias témoins sous licence libre, hors des statistiques. ~~Cards rangées dans un
+    classeur partagé en public~~ : remplacé à la construction, voir « Lecture » ci-dessous.
   - *Mesuré :* la présentation sait déjà charger une page réelle dans une diapositive (`?embed=1`,
     constellation des utilisateurs, `wama_presentation.html:533`). Mais un visiteur sans compte ne lit
     aujourd'hui ni la card ni le média d'autrui, même publics (`PROFILES_PERMISSIONS §1.4`).
   - ⏳ `decision:demo-visiteur-sans-compte` Un visiteur SANS compte peut-il lire le classeur « Démo » (ses
     cards et ses médias seuls, par une règle nommée), ou les démonstrations demandent-elles un compte ?
-  - *Ordre proposé* : ① le lecteur et UN scénario (Transcriber ou Anonymizer), joué connecté et la nuit ;
-    ② le compte et le classeur « Démo » ; ③ une démonstration par app, ouverte de sa card, de l'accueil d'un
+  - *Ordre proposé* : ① ✅ le lecteur et UN scénario (le Converter, choix de Fabien : rapide, sans carte
+    graphique), joué connecté et la nuit ; ② ✅ le compte « Démo » ; ③ ⏳ une démonstration par app, ouverte de sa card, de l'accueil d'un
     nouvel utilisateur et de la présentation ; ④ la diapositive des gestes nocturnes rejoue trois ou quatre
     gestes, et `wama_gestes_nocturnes.mp4` (32 Mo, plus sa copie servie) quitte le dépôt.
   - ⚠ Retirer cette vidéo allège les copies de travail, pas l'historique : elle est déjà publiée
     (`af608fb2b`), et `.git` la garde. L'en ôter demanderait de réécrire l'historique — décision à part, que
     32 Mo sur 1 Go ne justifient pas à eux seuls.
+  - ✅ **Construit le 2026-12-27** (`common/services/demo_replay.py`) — ajouter une démonstration = un module
+    `<app>/demos.py` (des `DemoCard`, des `DemoStep`) et sa ligne dans l'`apps.py` ; rien d'autre :
+    - *Déclarer* : une étape a une cible, un geste (désigner, cliquer, appuyer sans envoyer, choisir, taper,
+      rejouer un traitement), une légende, ce qui doit s'afficher. Plusieurs cards du même média sont ses
+      MOMENTS (arrivé, réglé, traité). Une déclaration injouable est refusée à l'inscription.
+    - *Préparer* : `manage.py prepare_demos` dépose et traite par les outils de l'assistant, sur les vrais
+      workers ; il ne refait que ce qui manque ou dont la déclaration a changé.
+    - *Regarder* : `/converter/?demo=convert_image`, par le bouton « Voir la démonstration » de l'onglet Aide
+      ou par l'assistant (`open_page`, argument `demo`). Un traitement rejoué dit sa vraie durée.
+    - *Ne rien écrire* : deux verrous, celui de la page et celui du serveur (403 pour toute écriture partie
+      d'une page de démonstration).
+    - *Lecture* : un classeur public aurait mis ses cards dans la file de TOUS les comptes
+      (`batch_common.build_batches_list` liste ce qui est public). À la place, une règle nommée : tout compte
+      connecté lit une card du compte « Démo » par son adresse, et seule la page de démonstration les montre.
+    - *La nuit* : scénarios `<app>.demo.<id>` (`ui_smoke_demo.py`) ; en vidéo, `video-gestes`.
 
 ## 31. EXPLOITER et DÉVELOPPER WAMA depuis WAMA — idées consignées, rien de décidé (ouvert le 2026-11-12, Fabien) 💡
 

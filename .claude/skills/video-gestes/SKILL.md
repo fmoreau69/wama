@@ -30,6 +30,12 @@ description: Filmer les gestes utilisateurs rejoués par les tests nocturnes (sc
    le budget (≥ 2,8 s, sinon la légende ne se lit pas), légende + vitesse EFFECTIVE (brute ÷ montrée).
 4. **Regarder** une planche (`ffmpeg … -vf "fps=1/2.2,scale=384:-1,tile=6x5"`) avant de livrer.
 
+## Filmer une DÉMONSTRATION (2026-12-27, `ROADMAP §30.5`)
+Une démonstration déclarée (`<app>/demos.py`) est un scénario nocturne, `<app>.demo.<id>` : le même script la
+filme, avec `WAMA_DEMO_SPEED=1` devant la commande (la nuit la joue six fois plus vite). Elle porte déjà son
+pointeur, ses légendes et son rythme : pas de `plan.json` ni d'accélération, couper seulement la fin (le
+retour au début que le contrôle rejoue). Pour une présentation, ouvrir la page elle-même vaut mieux qu'un fichier.
+
 ## Pièges vécus (2026-10-14)
 - **`browser.close()` tronque la vidéo à 1 Mio exactement** : l'encodeur est coupé. Le script
   ferme les contextes d'abord (`Browser.close` enveloppé). Un `.webm` de 1 048 576 octets = ce piège.

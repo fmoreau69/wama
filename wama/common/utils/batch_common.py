@@ -289,6 +289,8 @@ def auto_wrap_orphans(user, *, work_model, batch_model, item_model=None, fk_name
     Returns: liste des batchs créés (vide si aucun orphelin).
     """
     from wama.common.services.card_transfer import relinquished_element_ids
+    from wama.common.services.demo_replay import queue_owner
+    user = queue_owner(user)     # sur une démonstration, la file est celle du compte « Démo »
     mine = work_model.objects.filter(user=user, **(scope or {}))
     gone = relinquished_element_ids(user, work_model)
     if gone:
@@ -452,6 +454,11 @@ def build_batches_list(user, *, batch_model, work_attr, items_related='items',
     # la règle, dans la file qu'il construisait à la main.
     from wama.common.utils.scoping import listable_by
     base = listable_by(batch_model.objects.all(), user)
+    # Sur une page de démonstration, la file est celle du scénario, jamais mêlée à celle du compte.
+    from wama.common.services.demo_replay import queue_scope
+    replayed = queue_scope(user, batch_model)
+    if replayed is not None:
+        user, base = replayed
     batches = (base
                .prefetch_related(_works_prefetch(batch_model, items_related, work_attr))
                .order_by(order_by))

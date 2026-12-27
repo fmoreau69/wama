@@ -608,6 +608,8 @@ MIDDLEWARE = [
     'wama.common.middleware.RequestMemoMiddleware',
     # Permissions d'app (défense en profondeur) — après auth/messages (request.user requis).
     'wama.accounts.middleware.AppAccessMiddleware',
+    # Une démonstration rejouée (`?demo=`, 2026-12-27) : sa file, et aucune écriture partie d'elle.
+    'wama.common.services.demo_replay.DemoReplayMiddleware',
     # Un réglage illisible se refuse en le disant (400), quelle que soit la vue qui l'a reçu.
     'wama.common.middleware.SettingsRefusedMiddleware',
     # Captation générique des gestes (telecharge/supprime/relance) vers RunOutcome — évite ~30
@@ -693,6 +695,7 @@ TEMPLATES = [
                 'wama.common.context_processors.theme',
                 # Adresse PUBLIQUE de l'instance (`WAMA_PUBLIC_URL`), pour la capture caméra/micro.
                 'wama.common.context_processors.public_address',
+                'wama.common.context_processors.demo_replay',
             ],
         },
     },
