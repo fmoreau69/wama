@@ -9269,16 +9269,19 @@ def cancel_scheduled_action(user, schedule_id: int) -> dict:
 
 
 @tool_effect(READ)
-def list_my_notifications(user, unread_only: bool = False, limit: int = 20) -> dict:
+def list_my_notifications(user, unread_only: bool = False, limit: int = 20,
+                          notification_id: int = None) -> dict:
     """
     List the user's notifications in WAMA (the bell): finished or failed tasks, access
     requests, shares received… newest first — the same list as the bell's panel.
 
-    Use it for "do I have new notifications?", "what happened while I was away?".
+    Use it for "do I have new notifications?", "what happened while I was away?". A long text is
+    cut and says so: call again with its notification_id to read it whole.
 
     Args:
         unread_only: only the unread ones (default false: all).
         limit:      how many (1-50, default 20).
+        notification_id: only this one, with its WHOLE text.
 
     Returns:
         {"notifications": [{"id","kind","title","body","app","created_at","read","open_url"}],
@@ -9286,13 +9289,28 @@ def list_my_notifications(user, unread_only: bool = False, limit: int = 20) -> d
     """
     if refusal := _signed_in_refusal(user):
         return refusal
-    from wama.common.services.notification_panel import notification_list
+    from wama.common.services.notification_panel import BODY_SHOWN_CHARS, notification_list
+    from wama.common.utils.text_cut import cut_text
 
     try:
         limit = int(limit or 20)
     except (TypeError, ValueError):
         limit = 20
-    listing = notification_list(user, unread_only=bool(unread_only), limit=limit)
+    try:
+        only = int(notification_id) if notification_id else None
+    except (TypeError, ValueError):
+        return {'error': f"identifiant de notification invalide : {notification_id!r}"}
+    listing = notification_list(user, unread_only=bool(unread_only) and not only, limit=limit, only=only)
+    if only and not listing['items']:
+        return {'error': f"notification {only} introuvable parmi les vôtres"}
+    for note in listing['items']:
+        whole = note.get('whole_body')
+        if whole is None:
+            continue
+        # La cloche renvoie à une page que le modèle ne peut pas ouvrir : lui, son geste.
+        note['body'] = whole if only else cut_text(
+            whole, BODY_SHOWN_CHARS, lambda left, pk=note['id']: (
+                f'{left} caractères de plus : list_my_notifications avec notification_id={pk}'))
     # Les GESTES du panneau (accorder, refuser…) sont des boutons de l'interface : l'assistant
     # lit, il ne les présente pas comme des actions qu'il pourrait faire.
     rows = [{k: n[k] for k in ('id', 'kind', 'title', 'body', 'app', 'created_at', 'read',

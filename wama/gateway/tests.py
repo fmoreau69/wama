@@ -379,6 +379,9 @@ class TronconnageDiscordTests(TestCase):
         self.assertGreater(len(pieces), 2)
         self.assertTrue(all(len(p) <= 2000 and p.count('```') % 2 == 0 for p in pieces))
         self.assertEqual(500, sum(p.count('code = 1') for p in pieces), 'rien de perdu')
+        coloured = _chunk_text('```python\n' + 'code = 1\n' * 500 + '```')
+        self.assertTrue(all(p.startswith('```python\n') for p in coloured), 'le langage suit')
+        self.assertFalse(_chunk_text('```pip install x```\n' + 'mot\n' * 900)[1].startswith('```'))
 
 
 class FichiersProduitsTests(TestCase):
@@ -1203,6 +1206,25 @@ class DiscordFollowUpDeliveryTests(TestCase):
         self.assertEqual(1, channel.send.await_count)
         self.assertIn('« perdu »', channel.send.await_args.args[0])
         self.assertEqual(CANAL, told.call_args.args[0])
+
+    def test_a_story_cut_short_by_a_failure_is_published_again(self):
+        """2026-12-27 : l'envoi arrêté au deuxième message sur trois passait pour montré — sa première
+        ligne était là. Contre-épreuve : montré jusqu'au bout, il n'est pas republié."""
+        import asyncio
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from wama.gateway.adapters import discord_bot
+        story = self._told(text='✅ Rapport\n' + 'ligne\n' * 700 + 'dernière ligne')
+        pieces = discord_bot._chunk_text(story.reply.text)
+        self.assertGreater(len(pieces), 2)
+        for shown, republished in ((pieces[:-1], len(pieces)), (pieces, 0)):
+            client, channel = self._history_client(shown)
+            with self.subTest(shown=len(shown)), \
+                    patch.object(discord_bot, 'told_follow_ups', return_value=[story]):
+                asyncio.run(discord_bot._redeliver_follow_ups(client, timezone.now() - timedelta(minutes=5)))
+                self.assertEqual(republished, channel.send.await_count)
 
     def test_back_online_a_window_older_than_the_catch_up_is_not_replayed(self):
         """Borne : la fenêtre du rattrapage des messages (`CATCH_UP_MAX_AGE_S`)."""

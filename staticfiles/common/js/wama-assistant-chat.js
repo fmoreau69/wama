@@ -2085,6 +2085,18 @@
     });
   };
 
+  /** Ce que la voix dit d'une fin de tâche : son début, puis où est le reste. Le fil porte le rapport
+   *  ENTIER depuis le 2026-12-26 ; lu à voix haute, il durait jusqu'à une demi-heure. « Écouter » le
+   *  lit en entier à qui le demande. */
+  var SPOKEN_END_CHARS = 1200;
+  function spokenEnd(text) {
+    text = String(text || '');
+    if (text.length <= SPOKEN_END_CHARS) return text;
+    var head = text.slice(0, SPOKEN_END_CHARS);
+    var at = Math.max(head.lastIndexOf('\n'), head.lastIndexOf('. ') + 1);
+    return (at >= SPOKEN_END_CHARS / 2 ? head.slice(0, at) : head) + '\n\nLa suite est écrite dans la discussion.';
+  }
+
   /** Une FIN DE TÂCHE racontée dans le fil (2026-10-18) : rendue comme un tour de l'assistant —
    *  l'étape « statut » réellement jouée, puis la réponse. `speak` : ce chat la dit à voix haute
    *  (un seul des chats de la page), sauf si l'assistant parle ou répond déjà — une fin de tâche
@@ -2097,7 +2109,7 @@
     this.feed.appendChild(this.bubble(followUp.response, 'assistant', followUp.model));
     this.scrollToEnd();
     var voice = global.WamaAssistantVoice;
-    if (speak && voice && !this.isBusy() && !voice.isSpeaking()) voice.speak(followUp.response);
+    if (speak && voice && !this.isBusy() && !voice.isSpeaking()) voice.speak(spokenEnd(followUp.response));
   };
 
   /** Les fins de tâche ARRIVÉES pendant le tour, rendues avec sa réponse (`follow_ups`, la vue
@@ -2107,7 +2119,7 @@
     var self = this;
     return (followUps || []).map(function (followUp) {
       self.tellFollowUp(followUp, false);
-      return followUp.response || '';
+      return spokenEnd(followUp.response);
     });
   };
 

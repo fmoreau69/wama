@@ -3098,6 +3098,10 @@ _LATE_FAILURES_NOTICE = ("⚠ Échec pendant ce tour, après un appel réussi du
 #: Longueur d'un résultat d'outil d'un tour PASSÉ dans l'historique resservi : assez pour que le
 #: modèle voie que la réponse venait d'un outil, pas assez pour noyer la fenêtre.
 _HISTORY_RESULT_CHARS = 600
+#: Le RAPPORT d'une tâche de développement raconté à un tour passé : borné, avec le geste qui donne
+#: l'entier (`dev_read_report`). Il est entier au fil depuis le 2026-12-26 — trois des plus longs y
+#: pesaient 66 000 caractères, resservis à chaque message.
+_HISTORY_REPORT_CHARS = 4000
 #: Suit la coupe d'une vague de sous-agents d'un tour passé : ce qui manque n'est pas perdu.
 _HISTORY_WAVE_CUT = (" [coupé ici : {total} caractères au fil. Les rapports ENTIERS se rendent en "
                      "fichier par make_document(source='reports'), sans relancer les sous-agents.]")
@@ -3331,6 +3335,12 @@ def _sanitize_history(history, limit: int = 20) -> list:
                               'content': json.dumps(call, ensure_ascii=False, default=str)})
                 clean.append(_tool_result_message(step['tool'], step.get('result'),
                                                   limit=_HISTORY_RESULT_CHARS))
+            if len(content) > _HISTORY_REPORT_CHARS:
+                job = next(((s.get('args') or {}).get('job_id') for s in steps
+                            if s['tool'] == 'dev_job_status' and s.get('automatic')), None)
+                if job:
+                    from wama.common.services.dev_tools import cut_with_notice
+                    content = cut_with_notice(content, _HISTORY_REPORT_CHARS, job)
             if not steps and _UNSOURCED_MARK in content:
                 content = _HISTORY_INVENTED_PLACEHOLDER
             if not content.strip():

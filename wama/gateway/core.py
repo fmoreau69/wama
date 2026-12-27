@@ -559,7 +559,7 @@ def _follow_up(note, channel: str):
                               told_at=timezone.now(), address=address)
 
 
-#: Une fin de tâche se publie ENTIÈRE jusque-là (cinq messages de Discord au plus) ; au-delà, son début
+#: Une fin de tâche se publie ENTIÈRE jusque-là (environ cinq messages de Discord) ; au-delà, son début
 #: et l'adresse où la lire. Mesuré le 2026-12-26 sur les 39 rapports de Claude Code gardés : 28 y
 #: tiennent, les autres vont de 8 700 à 25 000 caractères.
 END_TEXT_CHARS = 8000
@@ -569,16 +569,14 @@ def bounded_end(text: str, conversation) -> str:
     """La fin de tâche telle qu'un canal la publie. Le FIL la garde entière : c'est la page de la
     discussion qui donne la suite — la page des notifications pour un salon, dont le fil n'est pas une
     discussion qu'on relit (`conversation_store.discussion_rows`)."""
-    if len(text) <= END_TEXT_CHARS:
-        return text
     from django.urls import reverse
 
     from wama.common.services.navigation import absolute_url
-    cut = text[:END_TEXT_CHARS].rsplit('\n', 1)[0]
+    from wama.common.utils.text_cut import cut_text
     url = absolute_url(reverse('common:notifications') if conversation.shared
                        else reverse('common:discussion_read', args=[conversation.pk]) + '#end')
     where = f'[lire la suite]({url})' if url else 'la suite se lit dans WAMA'
-    return f"{cut}\n\n… ({len(text) - len(cut)} caractères de plus : {where})"
+    return cut_text(text, END_TEXT_CHARS, lambda left: f'{left} caractères de plus : {where}')
 
 
 def _channel_follow_up(note, channel, conversation, text, step, external_id, told_at=None,

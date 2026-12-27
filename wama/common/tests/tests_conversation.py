@@ -238,6 +238,19 @@ class HistoryCarriesToolStepsTests(TestCase):
         self.assertLess(len(served[1]['content']), 700)
         self.assertTrue(served[1]['content'].endswith('…'))
 
+    def test_a_past_task_report_is_bounded_and_names_the_tool_that_reads_it(self):
+        """2026-12-27: whole in the thread since the day before, three reports resent 66,000 characters
+        with every message. An ordinary long answer keeps its text."""
+        report = 'ligne du rapport\n' * 1000
+        told = {'tool': 'dev_job_status', 'args': {'job_id': 'J-7'}, 'result': {}, 'automatic': True}
+        turn = {'role': 'assistant', 'content': report, 'tool_steps': [told]}
+        content = assistant_engine._sanitize_history([turn])[-1]['content']
+        self.assertLess(len(content), assistant_engine._HISTORY_REPORT_CHARS + 300)
+        self.assertIn('dev_read_report` avec job_id=J-7', content)
+        for steps in ([self.STATUS_STEP], [{**told, 'automatic': False}]):
+            self.assertEqual(report, assistant_engine._sanitize_history(
+                [{**turn, 'tool_steps': steps}])[-1]['content'])
+
     def test_the_limit_counts_turns_not_unfolded_messages(self):
         """Borner après dépliage couperait un échange entre l'appel et son résultat."""
         turns = [{'role': 'user', 'content': f'q{i}'} if i % 2 == 0 else

@@ -302,7 +302,7 @@ def regen_check_command(app: str) -> list:
 JOB_STARTED_NOTICE = ("Tâche lancée en ARRIÈRE-PLAN. Ne la suis pas dans ce tour : réponds "
                       "maintenant à l'utilisateur. Sa fin sera annoncée dans ce fil et dans les "
                       "notifications de WAMA ; dev_job_status ne sert que si l'utilisateur "
-                      "demande où elle en est. Son rapport y arrivera TEL QUEL, sans que tu sois "
+                      "demande où elle en est. Ce qu'elle rend y arrivera sans que tu sois "
                       "rappelé : ne promets pas d'y revenir de toi-même — si l'utilisateur attend que "
                       "tu le commentes ou le compares, dis-lui de te le demander à son arrivée.")
 
@@ -410,11 +410,9 @@ def cut_with_notice(text: str, limit: int, job_id: str) -> str:
     """`text` borné à `limit`, la coupure DITE avec le geste qui donne la suite (2026-10-30, fil
     Discord n° 43) : un rapport de Claude Code coupé en silence au milieu d'une phrase, puis une
     « suite » INVENTÉE par l'assistant — rien ne lui disait qu'elle existait, ni où la lire."""
-    if len(text) <= limit:
-        return text
-    cut = text[:limit].rsplit('\n', 1)[0] if '\n' in text[:limit] else text[:limit]
-    return (f"{cut}\n\n… (rapport tronqué : {len(text) - len(cut)} caractères de plus — "
-            f"`dev_read_report` avec job_id={job_id} le donne en entier)")
+    from wama.common.utils.text_cut import cut_text
+    return cut_text(text, limit, lambda left: f"rapport tronqué : {left} caractères de plus — "
+                                              f"`dev_read_report` avec job_id={job_id} le donne en entier")
 
 
 #: Ce que laisse une tâche Claude Code AVEC écriture, dit par la DONNÉE (2026-11-01, fil Discord

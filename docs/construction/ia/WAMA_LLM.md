@@ -3526,8 +3526,17 @@ solde par ce que la PORTE ou la DONNÉE dit, pas par une consigne.
    coupée (37 des 39 rapports gardés dépassaient 1 500 caractères). La notification porte désormais le
    rapport ENTIER, donc le fil et la page « Lire » aussi ; c'est l'AFFICHAGE qui borne : la cloche et la
    bulle (`notification_panel.shown_body`, 1 500, suite sur la page Notifications), un canal
-   (`gateway.core.bounded_end`, 8 000 — cinq messages de Discord au plus, 28 rapports sur 39 y tiennent —, puis un lien vers la fin de la
+   (`gateway.core.bounded_end`, 8 000 — environ cinq messages de Discord, 28 rapports sur 39 y tiennent —, puis un lien vers la fin de la
    discussion). Un bloc de code coupé entre deux messages se referme et se rouvre (`_chunk_text`).*
+   ↳ *Relu à neuf le 2026-12-27 : le texte devenu entier, seuls trois de ses lecteurs avaient été bornés.
+   Les autres le sont : l'historique resservi au modèle (`_HISTORY_REPORT_CHARS`, 4 000, avec
+   `dev_read_report` et son job_id), la voix (le début, puis « la suite est écrite »),
+   `list_my_notifications` (la suite par `notification_id`, plus par une page que le modèle ne peut pas
+   ouvrir), le classement d'un échec (`process_supervision`). « Copier » de la cloche emporte le texte
+   entier (`whole_body`). Une fin publiée à moitié sur Discord est republiée au retour du canal : la
+   première ligne seule passait pour le récit. UNE coupe de texte, `common/utils/text_cut.py`, au lieu de
+   trois. ⚠ Un salon PARTAGÉ reçoit jusqu'à 8 000 caractères d'un rapport, lisibles de tous ses membres ;
+   ⏳ `decision:salon-partage-rapport` Un long rapport dans un salon PARTAGÉ : publié jusqu'à 8 000 caractères, ou son début et le lien ?*
 8. **Compétence `models`** (`assistant-models.md`) : la méthode côté usage — portée par l'app,
    recherche UNE famille par appel, budget disque mesuré ; l'intégration renvoie au skill `dev`,
    qui portait déjà la chaîne `model` → validation → `backend` mais n'était pas chargé.

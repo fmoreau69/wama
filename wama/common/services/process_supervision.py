@@ -188,13 +188,18 @@ def failures(user, hours: int = FAILURE_HOURS) -> list:
 
     from wama.accounts.permissions import is_admin_tier
     from wama.common.models import Notification
+    from wama.common.services.dev_tools import SUMMARY_CHARS
+    from wama.common.utils.notifications import DEV_JOB_TYPE
     since = timezone.now() - timedelta(hours=hours)
     rows, reads_code = [], is_admin_tier(user)
     done = list(Notification.objects.filter(recipient=user, kind='job_done', created_at__gte=since)
                 .only('app', 'object_type', 'object_id', 'title', 'created_at'))
     for note in (Notification.objects.filter(recipient=user, kind='job_failed', created_at__gte=since)
                  .order_by('-created_at')[:FAILURE_LIMIT]):
-        found = failure_class(f'{note.title}\n{note.body}')
+        # Le RAPPORT d'une tâche de développement est entier depuis le 2026-12-26 : ce dont il parle
+        # plus loin (un « 429 », un refus) n'est pas ce qui l'a fait échouer. Même borne qu'avant.
+        reason = (note.body or '')[:SUMMARY_CHARS] if note.object_type == DEV_JOB_TYPE else note.body
+        found = failure_class(f'{note.title}\n{reason}')
         label, advice = CLASSES[found]
         changed = _changed_since(note.body, note.created_at)
         over = _overtaken(note, [d for d in done if d.created_at > note.created_at], changed)

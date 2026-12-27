@@ -105,18 +105,21 @@ async def _drop_step(step) -> None:
 
 def _chunk_text(text: str, limite: int = LIMITE_DISCORD):
     """Découpe une réponse longue en messages, en coupant de préférence sur un saut de ligne. Un bloc
-    de code coupé se referme et se rouvre : sinon tout le message suivant s'affiche à l'envers."""
+    de code coupé se referme et se rouvre, son langage compris : sinon tout le message suivant
+    s'affiche à l'envers."""
+    from wama.common.utils.text_cut import FENCE, open_fence
     text = text or '(réponse vide)'
-    fence = '```'
-    room = limite - len(fence) - 1       # la place de la clôture ajoutée
+    room = limite - len(FENCE) - 1       # la place de la clôture ajoutée
     morceaux = []
     while len(text) > limite:
         coupe = text.rfind('\n', 0, room)
         if coupe < limite // 2:          # pas de saut de ligne exploitable
             coupe = room
         piece, text = text[:coupe], text[coupe:].lstrip('\n')
-        if sum(line.lstrip().startswith(fence) for line in piece.split('\n')) % 2:
-            piece, text = f'{piece}\n{fence}', f'{fence}\n{text}'
+        if opened := open_fence(piece):
+            # Une ouverture démesurée ne se rejoue pas : elle mangerait le message suivant.
+            opened = opened if len(opened) <= 40 else FENCE
+            piece, text = f'{piece}\n{FENCE}', f'{opened}\n{text}'
         morceaux.append(piece)
     morceaux.append(text)
     return morceaux
@@ -369,6 +372,8 @@ async def _recuperer_pieces_jointes(message) -> list:
 #: Marge (s) sous l'heure d'un récit pour le chercher dans l'historique du salon : les horloges
 #: de WAMA et de Discord ne sont pas la même.
 SHOWN_MARGIN_S = 60
+#: Ce qu'on cherche de chaque bout d'un récit : une très longue ligne est elle-même coupée entre deux messages.
+SHOWN_EDGE_CHARS = 60
 #: Messages lus, au plus, après un récit pour savoir s'il a été montré.
 SHOWN_SCAN_MESSAGES = 50
 
@@ -476,22 +481,27 @@ async def _redeliver_follow_ups(client, since) -> bool:
 
 
 async def _shown_in_channel(client, follow_up) -> bool:
-    """Le salon montre-t-il ce récit ? Un message du bot, après son heure, qui en porte la 1ʳᵉ ligne
-    (la mention et les morceaux d'un long message n'y changent rien)."""
+    """Le salon montre-t-il ce récit, JUSQU'AU BOUT ? Des messages du bot, après son heure, qui en
+    portent la 1ʳᵉ ligne et la fin (la mention et les morceaux d'un long message n'y changent rien).
+    La 1ʳᵉ ligne seule passait pour le récit entier quand l'envoi s'était arrêté au troisième
+    message sur cinq (2026-12-27) : il est alors republié en entier."""
     from datetime import timedelta
 
     try:
         thread = int(follow_up.thread)
     except (TypeError, ValueError):
         return True                         # fil sans identifiant de salon : rien à vérifier
-    first_line = (follow_up.reply.text or '').strip().splitlines()[0] if follow_up.reply.text else ''
-    if not first_line or follow_up.told_at is None:
+    lines = [line.strip() for line in (follow_up.reply.text or '').splitlines() if line.strip()]
+    if not lines or follow_up.told_at is None:
         return True
+    missing = {lines[0][:SHOWN_EDGE_CHARS], lines[-1][-SHOWN_EDGE_CHARS:]}
     channel = client.get_channel(thread) or await client.fetch_channel(thread)
     async for message in channel.history(after=follow_up.told_at - timedelta(seconds=SHOWN_MARGIN_S),
                                          limit=SHOWN_SCAN_MESSAGES):
-        if message.author.id == client.user.id and first_line in (message.content or ''):
-            return True
+        if message.author.id == client.user.id:
+            missing -= {edge for edge in missing if edge in (message.content or '')}
+            if not missing:
+                return True
     return False
 
 

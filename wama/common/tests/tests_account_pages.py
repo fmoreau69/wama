@@ -135,10 +135,10 @@ class AccountMenuTest(TestCase):
         self.assertEqual('Mon espace', labels[0])
 
     def test_the_platform_section_keeps_its_pages(self):
-        """Treize depuis le 2026-12-24 : « Serveurs MCP », la page des sources filtrée sur eux."""
+        """Quatorze depuis le 2026-12-25 : « Langues », le registre des langues (`4989579f0`)."""
         menu = account_menu(self.admin)
         self.assertEqual(['Apps', 'Documentation', 'Librairies', 'Licences', 'Models', 'Backends',
-                          'Formats médias', 'Entrées des cards', 'Jeux de données', 'Briques UI', 'Registres',
+                          'Formats médias', 'Entrées des cards', 'Jeux de données', 'Langues', 'Briques UI', 'Registres',
                           'Sources', 'Serveurs MCP'],
                          [p['label'] for p in menu[2]['pages']])
 
@@ -458,6 +458,19 @@ class AccountReadingToolsTest(TestCase):
         self.assertEqual(['second', 'premier'], [n['title'] for n in out['notifications']])
         self.assertEqual(2, out['unread'])
         self.assertNotIn('actions', out['notifications'][0], 'panel buttons are not tool output')
+
+    def test_a_long_notification_names_the_call_that_reads_it_whole(self):
+        """2026-12-27: the tool served the bell's bounded text, sending the model to a page it cannot open."""
+        from wama.common.models import Notification
+        body = 'ligne\n' * 2000 + 'fin'
+        note = Notification.objects.create(recipient=self.user, kind='job_done', title='t', body=body)
+        shown = tool_api.list_my_notifications(self.user)['notifications'][0]
+        self.assertLess(len(shown['body']), 2000)
+        self.assertIn(f'notification_id={note.pk}', shown['body'])
+        whole, = tool_api.list_my_notifications(self.user, notification_id=note.pk)['notifications']
+        self.assertEqual(body, whole['body'])
+        self.assertIn('error', tool_api.list_my_notifications(self.other, notification_id=note.pk))
+        self.assertIn('error', tool_api.list_my_notifications(self.user, notification_id='x'))
 
     def test_the_profile_reads_every_setting_by_its_label_and_no_secret(self):
         from wama.accounts.models import UserProfile

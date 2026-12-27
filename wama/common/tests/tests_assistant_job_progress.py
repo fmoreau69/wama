@@ -934,6 +934,21 @@ class ChatContinuesTheVoiceTest(ChatFollowsTheJobsTest):
             "[{type: 'assistant', content: 'avant'}, {type: 'user', content: 'q'},"
             " {type: 'assistant', content: 'réponse'}, {type: 'assistant', notice: true, content: 'avis'}]"))
 
+    def test_a_long_end_of_task_is_said_by_its_beginning_only(self):
+        """2026-12-27: whole in the thread since the day before, a report was read aloud to its last line."""
+        ctx = self._ctx()
+        ctx.eval("var heard = [], quiet = {speak: function (t) { heard.push(t); }, isSpeaking: function () {"
+                 " return false; }}; window.WamaAssistantVoice = quiet; chat.bubble = function () { return el(); };"
+                 "chat.dropGreeting = chat.scrollToEnd = function () {}; chat.isBusy = function () { return false; };"
+                 "chat.feed = {appendChild: function () {}};"
+                 "var long = new Array(2000).join('Une phrase. ');"
+                 "chat.tellFollowUp({response: long}, true); chat.tellFollowUp({response: 'court'}, true);"
+                 "var said = chat.tellTurnFollowUps([{response: long}, {response: 'court'}]);")
+        for spoken in (self._read(ctx, 'heard'), self._read(ctx, 'said')):
+            self.assertLess(len(spoken[0]), 1300)
+            self.assertTrue(spoken[0].endswith('La suite est écrite dans la discussion.'))
+            self.assertEqual('court', spoken[1])
+
     def test_nothing_while_an_answer_is_still_running(self):
         self.assertEqual([], self._said("[{type: 'assistant', content: 'réponse'}]", running="{id: 1}"))
 

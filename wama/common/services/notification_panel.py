@@ -210,22 +210,22 @@ BODY_SHOWN_CHARS = 1500
 def shown_body(notification) -> str:
     """Le texte d'une notification là où la place manque : borné, la coupure DITE avec l'endroit où
     lire la suite (2026-12-26 : la notification porte désormais un rapport entier)."""
-    text = notification.body or ''
-    if len(text) <= BODY_SHOWN_CHARS:
-        return text
-    cut = text[:BODY_SHOWN_CHARS]
-    cut = cut.rsplit('\n', 1)[0] if '\n' in cut else cut
-    return f"{cut}\n\n… ({len(text) - len(cut)} caractères de plus : page Notifications)"
+    from wama.common.utils.text_cut import cut_text
+    return cut_text(notification.body, BODY_SHOWN_CHARS,
+                    lambda left: f'{left} caractères de plus : page Notifications')
 
 
 def notification_payload(notification, user) -> dict:
     """La notification telle que le panneau la rend : texte, état, style, gestes."""
     icon, tone = STYLE_BY_KIND.get(notification.kind, DEFAULT_STYLE)
+    body = shown_body(notification)
     return {
         'id': notification.pk,
         'kind': notification.kind,
         'title': notification.title,
-        'body': shown_body(notification),
+        'body': body,
+        # Le texte ENTIER, quand ce qui est montré ne l'est pas : c'est lui que « Copier » emporte.
+        **({'whole_body': notification.body} if body != (notification.body or '') else {}),
         'app': notification.app,
         # « Ouvrir » passe par la route qui MARQUE LUE avant de mener au lien (2026-10-07).
         'open_url': (reverse('common:notification_open', args=[notification.pk])
@@ -242,13 +242,13 @@ def notification_payload(notification, user) -> dict:
 PANEL_MAX = 50
 
 
-def notification_list(user, *, unread_only: bool = False, limit: int = 20) -> dict:
+def notification_list(user, *, unread_only: bool = False, limit: int = 20, only=None) -> dict:
     """Les notifications de `user`, les plus récentes d'abord : `{'unread', 'total', 'items'}`.
     Une lecture pour le panneau de la cloche (`views.api_notifications_list`) et pour
     l'assistant (`tool_api.list_my_notifications`, 2026-10-14) — ils montrent la même chose.
-    `limit` est borné à `PANEL_MAX`."""
+    `limit` est borné à `PANEL_MAX` ; `only` : cette notification-là, seule."""
     from wama.common.models import Notification
-    mine = Notification.objects.filter(recipient=user)
+    mine = Notification.objects.filter(recipient=user, **({'pk': only} if only else {}))
     unread = mine.filter(read_at__isnull=True)
     shown = unread if unread_only else mine
     limit = max(1, min(PANEL_MAX, int(limit or 20)))

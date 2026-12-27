@@ -244,6 +244,28 @@ class DevReportTest(SimpleTestCase):
         self.assertIn('page Notifications', shown)
         short = notification_payload(Notification(pk=1, kind='job_done', title='t', body='court'), None)
         self.assertEqual('court', short['body'])
+        self.assertNotIn('whole_body', short)
+        whole = notification_payload(Notification(pk=1, kind='job_done', title='t', body=body), None)
+        self.assertEqual(body, whole['whole_body'], '« Copier » emporte le texte entier')
+
+    def test_the_cut_keeps_what_it_can_and_closes_what_it_opened(self):
+        """2026-12-27 : un titre puis un seul long paragraphe, coupés au dernier saut de ligne, ne
+        laissaient que le titre ; coupée dans un bloc de code, la phrase de la suite s'y affichait."""
+        from wama.common.utils.text_cut import cut_text, open_fence
+
+        def rest(left):
+            return f'encore {left}'
+        text = 'Titre\n' + 'mot ' * 1000
+        cut = cut_text(text, 1000, rest)
+        head = cut.split('\n\n… (')[0]
+        self.assertGreater(len(head), 900)
+        self.assertEqual(f'encore {len(text) - len(head)}', cut.split('… (')[1].rstrip(')'))
+        self.assertGreater(len(cut_text('x' * 3000, 1000, rest)), 1000, 'ni ligne ni espace')
+        code = cut_text('avant\n```python\n' + 'code = 1\n' * 500, 1000, rest)
+        self.assertIn('\n```\n\n… (encore', code)
+        self.assertEqual('```python', open_fence('a\n```python\nb'))
+        for closed in ('a', 'a\n```\nb\n```', 'a\n```pip install x```\nb'):
+            self.assertEqual('', open_fence(closed), closed)
 
     def test_the_whole_report_is_read_page_by_page(self):
         pages, offset = [], 0

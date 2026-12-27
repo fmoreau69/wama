@@ -2359,6 +2359,12 @@ MECHANISMS = (
               symbol='conversation_store'),
     # Ajouté le 2026-10-18 (Fabien : « l'assistant ne semble pas recevoir de trigger quand un
     # travail est terminé, alors qu'une notification arrive »).
+    Mechanism('text_cut', "Un texte coupé là où la place manque",
+              "`cut_text(texte, borne, suite)` : le début du texte (au dernier saut de ligne ou au dernier "
+              "espace, jamais moins de la moitié de la place), un bloc de code ouvert refermé, puis la "
+              "phrase qui dit où lire la suite — une coupe n'est jamais muette. `open_fence` dit le bloc "
+              "encore ouvert. Lue par la cloche, les canaux, l'historique resservi au modèle et les outils",
+              'wama/common/utils/text_cut.py', 'docs/construction/ia/WAMA_LLM.md'),
     Mechanism('job_follow_ups', "Fin de tâche racontée dans le fil d'origine",
               "La fin d'un traitement (notification `job_done`/`job_failed`, qui DÉSIGNE l'élément) "
               "racontée dans le fil de l'assistant d'où la tâche a été demandée : origine LUE dans "

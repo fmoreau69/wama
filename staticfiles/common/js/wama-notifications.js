@@ -328,7 +328,8 @@
 
   /** Ce que « Copier » emporte d'une notification : son titre, puis son texte ENTIER. */
   function noteText(n) {
-    return n.body ? n.title + '\n\n' + n.body : n.title;
+    const text = n.whole_body || n.body;                // `whole_body` : ce que la cloche a coupé
+    return text ? n.title + '\n\n' + text : n.title;
   }
 
   function openItem(id) {
