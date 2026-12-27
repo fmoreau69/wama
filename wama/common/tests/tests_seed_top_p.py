@@ -286,6 +286,11 @@ class TheCallSendsThemOnlyWhenSetTest(SimpleTestCase):
         self.assertEqual((('read text', None), {'cut': True}),
                          self._streamed(*said, {'done': True, 'done_reason': 'length'}))
         self.assertIn('500', self._streamed(status=500)[0][1])
+        # Closed without its last message: Ollama stopped on the way, an outage to relaunch, never an answer.
+        from wama.common.utils.network_retry import transient_text_reason
+        (text, error), outcome = self._streamed(*said)
+        self.assertEqual((None, {'partial': 'read text'}), (text, outcome))
+        self.assertTrue(transient_text_reason(error), error)
 
     def test_an_empty_ollama_answer_is_the_common_empty_answer(self):
         """Revérification 2026-12-21: Ollama said its own text, that neither the assistant's retry

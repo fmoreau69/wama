@@ -571,7 +571,7 @@ def local_error_text(model: str, exc) -> str:
 def _stream_chat(client, url: str, payload: dict, outcome: dict) -> tuple:
     """`(texte, erreur)` d'un appel à Ollama reçu au fil de l'eau ; remplit `outcome` (`ollama_chat`).
     Une erreur — du démon ou de la liaison — garde dans `outcome['partial']` ce qui était arrivé."""
-    pieces, error = [], None
+    pieces, error, done = [], None, False
     try:
         with client.stream('POST', url, json={**payload, 'stream': True}) as resp:
             if resp.status_code != 200:
@@ -588,9 +588,15 @@ def _stream_chat(client, url: str, payload: dict, outcome: dict) -> tuple:
                     break
                 pieces.append((data.get('message') or {}).get('content') or '')
                 if data.get('done'):
+                    done = True
                     _note_finish(outcome, data.get('done_reason'))
                     from .ollama_host import learn_load
                     learn_load(payload.get('model'), data)
+        if not (done or error):
+            # Clos sans le message de fin : Ollama s'est arrêté en route, ce qui est arrivé n'est pas la
+            # réponse (relecture à neuf du 2026-12-27 : la page tronquée passait pour lue).
+            from .network_retry import LOCAL_DOWN_TEXT
+            error = f'{LOCAL_DOWN_TEXT} (réponse interrompue avant sa fin)'
     except Exception as exc:
         error = local_error_text(payload.get('model') or '', exc)
         note_provider_failure('ollama', exc, 0.0, None, payload.get('model') or '')

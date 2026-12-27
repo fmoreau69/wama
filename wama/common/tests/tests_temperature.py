@@ -113,7 +113,7 @@ class NoValueIsTheModelsOwnTest(SimpleTestCase):
             # Counter-check: a card that leaves it to the model passes None, never the 0.3.
             llm_utils.generate_structured_summary('texte', model='m', provider='ollama',
                                                   temperature=None)
-            self.assertIsNone(chat.call_args.kwargs['temperature'])
+            self.assertIsNone(chat.call_args.kwargs.get('temperature'))
 
     def test_the_vision_probe_is_a_chat_with_an_image(self):
         from wama.model_manager.services import vision_probe
@@ -155,7 +155,7 @@ class NoValueIsTheModelsOwnTest(SimpleTestCase):
 
 
 #: The base calls of a model — every call names its temperature (or relays `**kwargs`).
-BASE_CALLS = {'llm_chat', 'ollama_chat', 'chat_with_source', 'chat_with_catalog_model'}
+BASE_CALLS = {'llm_chat', 'ollama_chat', 'chat_with_source', 'chat_with_catalog_model', 'chat_for_user'}
 SANDBOX_TWIN = re.compile(r'_\d\d$')
 
 
@@ -318,17 +318,22 @@ class TheAppsCarryItToTheCallTest(SimpleTestCase):
         self.assertEqual(0.9, written.call_args.kwargs['temperature'])
 
     def test_the_describer_coherence_reads_the_column_and_none_is_the_models(self):
+        from django.contrib.auth import get_user_model
         from wama.describer import workers
         from wama.describer.models import Description
         report = {'score': 90, 'notes': [], 'proposals': [], 'suggestion': 'x'}
         for column, expected in ((0.8, 0.8), (None, None)):
             with self.subTest(column=column), \
                     mock.patch('wama.common.services.text_proposals.replace', return_value=0), \
+                    mock.patch.object(workers, '_context_of', return_value=''), \
                     mock.patch.object(llm_utils, 'verify_text_coherence',
                                       return_value=report) as checked:
-                item = Description(result_text='x', detected_type='document',
+                item = Description(user=get_user_model()(username='x'), result_text='x',
+                                   detected_type='document',
                                    llm_model='ollama:qwen3.8:latest', llm_temperature=column)
-                workers._coherence_step(item, mock.Mock())
+                ctx = mock.Mock()
+                ctx.setting_model.return_value = item.llm_model      # the key of the launch
+                workers._coherence_step(item, ctx)
                 self.assertEqual(expected, checked.call_args.kwargs['temperature'])
 
     def test_the_reader_formats_at_the_cards_temperature(self):

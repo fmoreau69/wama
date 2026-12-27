@@ -45,19 +45,21 @@ logger = logging.getLogger(__name__)
 #: Le refus AUTOMATIQUE de remesurer un modèle chez un second fournisseur, et ce qui le lève (Fabien,
 #: 2026-12-27 : « un refus automatique, mais la possibilité de le faire par décision et choix explicite »).
 #: Ce qu'un choix explicite change se dit avec lui : mesuré, le modèle ne lit plus que sa propre note.
-MEASURED_ELSEWHERE_TEXT = ("déjà mesuré par « {holder} », le même modèle servi par un autre fournisseur : sa note "
+MEASURED_ELSEWHERE_TEXT = ("déjà mesuré par « {holder} », le même modèle servi ailleurs : sa note "
                            "sert aussi ici. Le mesurer quand même se demande explicitement "
                            "(--remeasure) ; il ne lira plus alors que sa propre note")
 
 
-def measured_elsewhere(model_key: str, measured) -> str:
+def measured_elsewhere(model_key: str, measured, twins=None) -> str:
     """Parmi `measured` (les modèles qui ont une note sur une échelle, tous jeux compris), ceux qui sont LE
-    MÊME modèle que `model_key` chez un autre fournisseur (`cloud_models.served_elsewhere`), nommés ; ''
-    sans jumeau mesuré, et pour un modèle qui a déjà SA note : la compléter n'en ajoute pas une seconde."""
+    MÊME modèle que `model_key` servi ailleurs (`cloud_models.served_elsewhere`), nommés ; ''
+    sans jumeau mesuré, et pour un modèle qui a déjà SA note : la compléter n'en ajoute pas une seconde.
+    `twins` : cette lecture déjà faite, par qui pose la question pour beaucoup de modèles."""
     measured = set(measured)
     if model_key in measured:
         return ''
-    return ', '.join(sorted(served_elsewhere([model_key], measured).get(model_key) or ()))
+    found = served_elsewhere([model_key], measured) if twins is None else twins
+    return ', '.join(sorted(measured & set(found.get(model_key) or ())))
 
 
 # ── l'entrée d'un modèle ──────────────────────────────────────────────────────────────────────
@@ -232,7 +234,7 @@ def enroll(model_key: str, *, dry_run: bool = False, limit: int = 0,
     Rend `{model, entered: [...], skipped: [...]}` ; `dry_run` : ce qui serait fait, sans geste ;
     `limit` : au plus autant d'entrées, 0 = toutes ; `deadline` : l'échéance de la campagne de
     nuit — sans elle, un banc joué la nuit seulement (`night_only`) est laissé à la nuit, et dit
-    (`at_night`). Un modèle qui a déjà sa note chez un autre fournisseur est écarté, et dit
+    (`at_night`). Un modèle déjà noté là où il est servi ailleurs est écarté, et dit
     (`measured_on`, `measured_elsewhere`) — sauf `remeasure`, le choix explicite."""
     from wama.model_manager.models import AIModel
     model = AIModel.objects.filter(model_key=model_key).first()

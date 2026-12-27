@@ -88,10 +88,12 @@ def _ocr_image(model: str, image_path: str, language_hint: str = '', on_cut=None
         # reçu est la lecture ; la pastille dit de la vérifier. Rien de lisible reçu : l'échec, dit.
         # Seul l'arrêt d'un modèle laisse une lecture ; une PANNE au milieu d'une page (Ollama arrêté ou muet,
         # carte en erreur) laisse une page tronquée, que rien ne relançait (2026-12-27).
-        from wama.common.utils.network_retry import model_answer
+        from wama.common.utils.network_retry import model_answer, replied
         kept = strip_stuck_tail(outcome.get('partial') or '')
         if not model_answer(error) or len(re.findall(r'\w{2,}', kept)) < MIN_KEPT_WORDS:
-            raise RuntimeError(f"OCR {model} en échec : {error} — essayer un autre moteur.")
+            # Un autre moteur est le remède d'un modèle qui ne sait pas lire la page ; une panne se relance.
+            advice = ' — essayer un autre moteur.' if replied(error) else ''
+            raise RuntimeError(f"OCR {model} en échec : {error}{advice}")
         logger.warning(f"[GlmOcr] {error} — la lecture reçue est gardée ({len(kept)} caractères) : "
                        f"{image_path}")
         text = kept
@@ -256,20 +258,42 @@ class GlmOcrBackend(OCRBackend):
 
             n_pages  = len(tmp_images)
             texts    = []
+            failures = {}
 
-            for i, img_path in enumerate(tmp_images):
+            def read(page):
+                failures.pop(page, None)
+                try:
+                    texts[page:] = [_ocr_image(
+                        model, tmp_images[page], language,
+                        on_cut=lambda: self.cut_pages.append(page + 1),
+                        on_unfinished=lambda: self.unfinished_pages.append(page + 1),
+                        provider=self.ENGINE, api_key=getattr(self, '_api_key', ''),
+                        scope=getattr(self, '_scope', 'instance'))]
+                except RuntimeError as exc:
+                    failures[page] = exc
+
+            for i in range(n_pages):
                 pct_start = 15 + int(i / n_pages * 75)
                 msg = (f"{self.reader_label} : page {i + 1}/{n_pages}…" if n_pages > 1
                        else f"{self.reader_label} : lecture…")
                 if progress_callback:
                     progress_callback(pct_start, msg)
 
-                text = _ocr_image(model, img_path, language,
-                                  on_cut=lambda page=i + 1: self.cut_pages.append(page),
-                                  on_unfinished=lambda page=i + 1: self.unfinished_pages.append(page),
-                                  provider=self.ENGINE, api_key=getattr(self, '_api_key', ''),
-                                  scope=getattr(self, '_scope', 'instance'))
-                texts.append(text)
+                read(i)
+                if i and i in failures:
+                    # Une panne PASSAGÈRE après des pages lues les perdait toutes : la page se reprend, par la
+                    # règle commune (2026-12-27). À la première page rien n'est perdu : l'échec sort tout de
+                    # suite, et le relais du moteur prend la main.
+                    from wama.common.utils.network_retry import retry_rounds
+
+                    def waiting(turn, turns, _count, wait, page=i + 1, at=pct_start):
+                        if progress_callback:
+                            progress_callback(at, f"Page {page}/{n_pages} : lecteur indisponible, reprise "
+                                                  f"{turn}/{turns} dans {wait:g} s")
+                    retry_rounds([i], read, lambda page: str(failures.get(page, '')),
+                                 label=f'{self.reader_label}, page {i + 1}', on_round=waiting)
+                if i in failures:
+                    raise failures[i]
                 if on_partial:
                     try:
                         on_partial('\n\n---\n\n'.join(t for t in texts if t).strip())

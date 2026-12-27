@@ -5502,19 +5502,23 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      ✅ *Un même modèle ne s'évalue pas chez plusieurs fournisseurs* (Fabien, puis le même jour : *« un refus
      automatique, mais la possibilité de le faire par décision et choix explicite »* —
      `note-partagee-entre-fournisseurs`, tranchée). **La note sert ailleurs** : un distant qui n'a RIEN
-     à lui sur une échelle (métrique, protocole) LIT celle du même modèle servi par un autre fournisseur
+     à lui sur une échelle (métrique, protocole) LIT celle du même modèle servi ailleurs
      (`internal_quality._with_shared_notes`, par `cloud_models.served_elsewhere`), au tirage comme sur sa
      fiche, qui dit sur qui elle a été mesurée (`measured_on`). Rien n'est recopié en base ; deux
      fournisseurs ne se mélangent jamais dans une note (dès qu'un modèle a la sienne, même partielle, il ne lit
      plus qu'elle) ; plusieurs clés qui lisent une note comptent pour UN modèle, et le tirage exige deux
-     MODÈLES mesurés, pas deux clés ; à égalité, le fournisseur mesuré est tiré. **Le refus** : `run_bench` avec `--record` et l'entrée aux mesures
+     MODÈLES mesurés, pas deux clés (`internal_quality.distinct_models`, que lisent aussi les familles, les paires
+     et les lots qui « peuvent classer ») ; à égalité sur la mesure de WAMA, le fournisseur mesuré est tiré — à un
+     autre étage (l'indice unifié des bancs publics), l'ordre du catalogue départage deux fournisseurs du même
+     modèle : Albert avant ILaaS pour Gemma 4, sans effet sur la qualité. **Le refus** : `run_bench` avec `--record` et l'entrée aux mesures
      (`enroll`, `missing_cells`) écartent ce modèle en nommant celui qui porte la note ; `--remeasure` le lève,
      dans `manage.py bench` (avec `--models`) et `measure_models --enroll`, pour des modèles nommés seulement.
      Compléter sa propre note n'est jamais refusé ; le refus vaut pour toute l'échelle, quel que soit le jeu et
      même si le porteur n'en a mesuré qu'une partie (les deux paires d'Albert).
      `asr_eval_corpus --engines` pose les moteurs qu'on lui nomme : un choix explicite, sans refus. Le bouton « Mesurer… » et l'outil de
-     l'assistant ne mesurent que des modèles installés : la question ne s'y pose pas. **Versions locales** :
-     elles gardent leur propre note. Lu sur la base réelle : 13 modèles (1 d'Albert, 12 d'OpenRouter) lisent
+     l'assistant ne mesurent que des modèles installés : le refus y vaut aussi. **Versions locales** :
+     COMPRESSÉES, elles gardent leur propre note ; non compressées, elles sont le même modèle (« distant ou
+     local », corrigé le jour même : elles étaient toutes exceptées), aucun cas installé à ce jour. Lu sur la base réelle : 13 modèles (1 d'Albert, 12 d'OpenRouter) lisent
      une note qu'ils n'avaient pas, aucune note existante ne change. Relu à neuf avant commit : partagée
      référence par référence, la mesure d'un jumeau sur un autre jeu entrait dans une note déjà classée et lui
      retirait son rang — corrigé. ⚠ Limites connues : le refus ne lit que les notes
@@ -5522,12 +5526,18 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      mesurent tous les deux) ; une card évaluée d'un utilisateur donne au modèle sa propre note, donc coupe le
      partage pour lui (aucun cas : un seul Whisper distant). Déjà mesurés deux fois : LightOnOCR (Albert 42,3 % de tests manqués, Ollama Q8
      42,9 % : le même résultat) et Whisper (Albert, local : trois points d'écart, dus au filtre de parole).
-     ⚠ L'identité « même dépôt » confond cinq TAILLES de YOLO de plaques : la règle ne vaut qu'entre
-     fournisseurs DISTANTS. « Même modèle » y est le dépôt du Hub déclaré, l'identité du relais ; la question
+     ⚠ L'identité « même dépôt » confond cinq TAILLES de YOLO de plaques : la règle ne vaut jamais entre deux
+     modèles LOCAUX. « Même modèle » y est le dépôt du Hub déclaré, l'identité du relais ; la question
      plus large d'une identité unique, bancs publics compris, reste ouverte (`PROSPECTION_PIPELINE`, session du
      2026-12-24). ⚠ **Sans dépôt déclaré, ni partage ni refus** : 253 des 484 modèles distants
      (mesuré le 2026-12-27), dont Qwen 3.8 et Mistral Medium d'ILaaS, et tous les modèles d'Anthropic, qu'OpenRouter
      sert aussi.
+     ✅ *Relu à neuf après commit* (`8b79b357c`) : rien de bloquant ; corrigés, outre les deux points ci-dessus :
+     un modèle ne s'admet plus au tirage d'une tâche secondaire par sa propre note lue ailleurs
+     (`_measured_alongside`) ; de deux porteurs aussi complets, la note la plus récente est lue, plus la première
+     par nom. ⏳ Laissé : à égalité, un porteur facturé passe avant son jumeau gratuit, pour un compte qui admet
+     les facturés en automatique (aucun porteur facturé à ce jour).
+     Gardes : `SharedNoteTest`, `MeasuredElsewhereTest`, `LotEntryTest.test_one_model_served_twice…`.
      ⏳ Le graphique du rapport de traduction devra comparer autrement : limités au français, les deux modèles
      d'Albert le ramènent pour de bon à deux paires.
      ⏳ Les autres appels distants d'un bloc (`chat_with_catalog_model` sans `on_delta`, le Writer) gardent la
@@ -5550,9 +5560,16 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      réponse du modèle (note à zéro, page d'OCR tronquée gardée) ; le délai d'une traduction locale ne bornait
      plus la génération entière, et l'appelant du service la refaisait pendant qu'elle tournait — elle se
      redemande d'un bloc (`ollama_chat(stream=False)`), la coupe lue quand même ; le cache resservait les
-     traductions locales coupées d'avant ; la marge locale est la même que la distante. Cinq contre-épreuves
-     rouges ; essai réel : un morceau plein vers l'arabe, entier. Ces dernières corrections ne sont pas
-     relues à neuf.
+     traductions locales coupées d'avant ; la marge locale est celle d'un distant qui ne raisonne pas (3 000 jetons).
+     Cinq contre-épreuves rouges ; essai réel : un morceau plein vers l'arabe, entier.
+     ✅ *Troisième relecture à neuf* (`1c6ad9b56`), rien de bloquant, tout corrigé : un paragraphe plus long qu'un
+     morceau partait entier et dépassait le délai local à chaque relance — il se coupe entre deux lignes ou deux
+     phrases, la borne d'un morceau (7 400 jetons) tenant alors dans les 120 s à 81 jetons/s, mesurés ; un flux
+     d'Ollama clos sans son message de fin passait pour complet ; « essayer un autre moteur » se disait d'une
+     panne ; une panne sur une page d'un PDF perdait les pages déjà lues — la page se reprend
+     (`retry_rounds`), sauf la première, où l'échec sort tout de suite.
+     Gardes : `test_a_paragraph_too_long_for_one_piece…`, `test_the_text_received_before_an_ollama_error…`,
+     `test_an_outage_on_one_page…`, `test_the_text_received_before_the_error_is_the_reading`.
      ⏳ Laissés : un flux distant clos avant la fin sans raison passe pour complet (`litellm` écrit « stop »
      à sa place ; lu dans le code, jamais observé) ; une note du banc du code rangée sans rien rejouer mais
      d'une autre valeur prend la date du jour ; une boucle distante écarte son modèle des tirages trois minutes sous le motif
@@ -5565,7 +5582,7 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      (`replay_bench_task`) ne porte pas de compte, donc aucun modèle distant.
      Gardes : `TranslationBenchTest.test_an_interrupted_pair_ends_over_the_days_without_asking_twice`,
      `…provider_outage…` (comptes sans doublon), `OcrTestsBenchTest.test_a_page_lost_to_an_outage…`,
-     `test_a_source_shows_the_availability_of_its_models`, `InterruptedPassJournalTest`,
+     `test_a_source_shows_the_availability_of_its_models`, `StoppedPassAnswersTest`,
      `RetryRoundsTest.test_what_left_the_question_without_an_answer_is_never_the_model_s`,
      `ABenchKeepsTheMeasuresItReplacesTest`.
      **Mêmes phrases pour tous, mesuré le même jour** sur les notes rangées : dans chacune des 28

@@ -2370,8 +2370,9 @@ pour ce que `themes.py` déclare autrement.
   (`AttributeError: __name__`), mais Celery se dit déjà finalisé — les tâches suivantes sont
   `NotRegistered`. Rouge selon l'ORDRE : 6 des 19 tests de cette classe jouée seule, 13 de `tests_measures`
   placés après elle ; aucun quand un test d'avant a déjà touché une tâche. Prouvé en finalisant Celery avant
-  la suite : les 13 disparaissent. ⏳ Remède proposé, non fait : `current_app.finalize()` dans le lanceur de
-  tests commun (il couvre les neuf autres endroits qui posent ce bouchon).
+  la suite : les 13 disparaissent. ✅ Corrigé le jour même : le lanceur de tests commun finalise Celery avant
+  le premier test (`runners.finalize_task_registry`) — il couvre les neuf autres endroits qui posent ce
+  bouchon ; garde `tests_runtime_side.TaskRegistryTest`, deux contre-épreuves rouges.
 
 ⚠ Les limites mesurées ici évoluent : chaque chiffre est daté et se REMESURE à l'ouverture de la
 session dédiée (les rapports nocturnes le permettent sans rien relancer).

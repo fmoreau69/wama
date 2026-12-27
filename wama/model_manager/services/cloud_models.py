@@ -114,25 +114,34 @@ def served_identity(model_key: str, item: dict):
 
 
 def served_elsewhere(model_keys, among) -> dict:
-    """`{clé: {clé, …}}` — pour chaque modèle DISTANT de `model_keys`, ceux d'`among` (des clés, ou un
-    sous-ensemble de requête) qui sont LE MÊME modèle servi par un autre fournisseur, ou sous une autre
-    offre : même dépôt du Hub déclaré (`AIModel.hub_repos`, l'identité que lit `auto_model.same_model_keys`).
+    """`{clé: {clé, …}}` — pour chaque modèle de `model_keys`, ceux d'`among` (des clés, ou un
+    sous-ensemble de requête) qui sont LE MÊME modèle servi ailleurs — un autre fournisseur, une autre
+    offre, cette machine : même dépôt du Hub déclaré (`AIModel.hub_repos`, l'identité que lit `auto_model.same_model_keys`).
     Un modèle sans jumeau est absent.
 
     Née pour la note partagée (décision de Fabien, 2026-12-27 : un même modèle ne s'évalue pas chez
-    plusieurs fournisseurs). Entre DISTANTS seulement : une version locale compressée garde sa propre note,
-    et un même dépôt local réunit parfois des modèles différents (cinq tailles d'un détecteur de plaques)."""
+    plusieurs fournisseurs, « distant ou local »). Une version locale COMPRESSÉE garde sa propre note : elle
+    n'a pas de jumeau ici. Deux locaux non plus : un même dépôt y réunit parfois des modèles différents (cinq
+    tailles d'un détecteur de plaques)."""
     from wama.model_manager.models import EXECUTION_CLOUD, AIModel
-    remote = AIModel.objects.filter(execution=EXECUTION_CLOUD).exclude(platform_ref='').only(
-        'model_key', 'platform_ref', 'extra_info')
-    asked = {m.model_key: m.hub_repos() for m in remote.filter(model_key__in=list(model_keys))}
-    asked = {key: repos for key, repos in asked.items() if repos}
+
+    def lines(keys):
+        rows = AIModel.objects.filter(model_key__in=keys if hasattr(keys, 'query') else list(keys)).exclude(
+            platform_ref='').only('model_key', 'platform_ref', 'extra_info', 'execution')
+        for m in rows:
+            remote = m.execution == EXECUTION_CLOUD
+            if remote or not (m.quantized_base or m.quantization):
+                yield m.model_key, remote, m.hub_repos()
+    asked = [line for line in lines(model_keys) if line[2]]
     if not asked:
         return {}
-    others = {m.model_key: m.hub_repos() for m in remote.filter(
-        model_key__in=among if hasattr(among, 'query') else list(among))}
-    found = {key: {other for other, theirs in others.items() if other != key and theirs & repos}
-             for key, repos in asked.items()}
+    by_repo: dict = {}
+    for other, remote, repos in lines(among):
+        for repo in repos:
+            by_repo.setdefault(repo, set()).add((other, remote))
+    found = {key: {other for repo in repos for other, there in by_repo.get(repo, ())
+                   if other != key and (remote or there)}
+             for key, remote, repos in asked}
     return {key: twins for key, twins in found.items() if twins}
 
 

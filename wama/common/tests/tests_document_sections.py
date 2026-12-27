@@ -222,11 +222,14 @@ class AdjustmentBasisTest(TestCase):
         from wama.common.tests.tests_queue_delete_contract import _instance
         from wama.common.utils.document_sections import adjustment_basis
         from wama.common.utils.media_paths import app_media_dir
-        for model in self.models:
+        files = {model: [f.name for f in model._meta.concrete_fields if isinstance(f, models.FileField)]
+                 for model in self.models}
+        # A layout reads one file and writes another : a card with a single file field has none.
+        laid_out = {model: names[:2] for model, names in files.items() if len(names) >= 2}
+        self.assertTrue(laid_out)
+        for model, (source, output) in laid_out.items():
             app = model._meta.app_label
             keep_outputs(app)
-            source, output = [f.name for f in model._meta.concrete_fields
-                              if isinstance(f, models.FileField)][:2]
             item = _instance(model, self.user)
             home = app_media_dir(app, self.user.id, 'output')
             self._write(f'{home}/basis.md', DRAFT)
@@ -235,9 +238,13 @@ class AdjustmentBasisTest(TestCase):
             setattr(item, output, f'{home}/basis.html')
             item.save()
             record_revision(app, item, output_fields=[source, output])
-            self._write(f'{home}/basis.md', DRAFT.replace('ordinaire', 'standard'))
+            # A version POINTS at its files since 2026-12-21 : a correction writes a NEW file, and the ▶
+            # takes the render off the card, never the file a version points at.
+            self._write(f'{home}/basis_2.md', DRAFT.replace('ordinaire', 'standard'))
+            setattr(item, source, f'{home}/basis_2.md')
+            setattr(item, output, None)
+            item.save()
             record_revision(app, item, output_fields=[source])       # a hand correction
-            os.remove(os.path.join(self.root, home, 'basis.html'))   # the ▶ removed the render
             item.refresh_from_db()
             same = {'style': 'sobre', '@upstream': {'write': 'a'}}
             ctx = SimpleNamespace(previous_snapshot=same, snapshot={**same, '@upstream': {'write': 'b'}})

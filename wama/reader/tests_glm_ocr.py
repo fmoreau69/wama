@@ -214,12 +214,15 @@ class OllamaErrorIsNotAnEmptySuccessTests(SimpleTestCase):
         """2026-12-04, two handwritten notes: glm-ocr had read the WHOLE page, then did not stop;
         Ollama answered « token repeat limit reached » and the reading was thrown away."""
         reading = 'Réunion du mardi\n- prévoir la salle\n- relire le rapport'
-        result, _, events = self._ask('glm-ocr:latest', None, 'Ollama : token repeat limit reached',
+        loop = 'Ollama HTTP 500: prediction aborted, token repeat limit reached'
+        result, _, events = self._ask('glm-ocr:latest', None, loop,
                                       {'partial': reading + '\n```\n' * 30})
         self.assertEqual((reading, ['cut']), (result, events), 'kept, and said on the card')
         with self.assertRaisesRegex(RuntimeError, 'token repeat limit'):
-            self._ask('glm-ocr:latest', None, 'Ollama : token repeat limit reached',
+            self._ask('glm-ocr:latest', None, loop,
                       {'partial': 'le ' * 400})
+        # The advice is another engine for a model that cannot read the page, never for an outage.
+        self.assertIn('essayer un autre moteur', self._failure(loop, 'le ' * 400))
         # An OUTAGE in the middle of the page is no reading (2026-12-27) : truncated, it passed for the page.
         import httpx
 
@@ -227,8 +230,15 @@ class OllamaErrorIsNotAnEmptySuccessTests(SimpleTestCase):
         for outage in (local_error_text('glm-ocr', httpx.ConnectError('Connection refused')),
                        local_error_text('glm-ocr', httpx.ReadTimeout('timed out')),
                        'Ollama HTTP 500: an error was encountered while running the model: CUDA error'):
-            with self.subTest(outage), self.assertRaisesRegex(RuntimeError, 'en échec'):
-                self._ask('glm-ocr:latest', None, outage, {'partial': reading})
+            with self.subTest(outage):
+                said = self._failure(outage, reading)
+                self.assertIn('en échec', said)
+                self.assertNotIn('autre moteur', said)
+
+    def _failure(self, error, partial):
+        with self.assertRaises(RuntimeError) as raised:
+            self._ask('glm-ocr:latest', None, error, {'partial': partial})
+        return str(raised.exception)
 
     def test_a_page_that_reaches_the_length_limit_is_said(self):
         self.assertEqual(['unfinished'], self._ask('glm-ocr:latest', outcome={'cut': True})[2])
@@ -526,6 +536,44 @@ class TheOcrContractReadsUprightTests(TestCase):
             with counting, mock.patch.object(glm_ocr_backend, '_ocr_image', return_value='page'):
                 engine.run(source)
         self.assertEqual(2, len(calls), 'the contract uprights the pages, the engine no more')
+
+    def _pdf_run(self, answers, pages=3):
+        """Runs a PDF whose page readings come from `answers` ; `(text or error, waits said)`."""
+        import tempfile
+        from unittest import mock
+
+        from PIL import Image
+        from wama.common.backends import glm_ocr_backend
+        engine, said, answers = glm_ocr_backend.GlmOcrBackend(), [], iter(answers)
+        engine.catalogue_key = 'ollama:glm-ocr:latest'
+
+        def read(*args, **kwargs):
+            answer = next(answers)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        with tempfile.TemporaryDirectory() as tmp:
+            source = UprightDocumentTests()._pdf(Path(tmp), [Image.new('RGB', (200, 300), 'white')] * pages)
+            with self._counting()[1], mock.patch.object(glm_ocr_backend, '_ocr_image', side_effect=read), \
+                    mock.patch('wama.common.utils.network_retry.time.sleep'), \
+                    mock.patch('wama.common.utils.network_retry.failed_retries', return_value=2):
+                try:
+                    text = engine.run(source, progress_callback=lambda pct, message: said.append(message))
+                except RuntimeError as exc:
+                    text = exc
+        return text, [one for one in said if 'reprise' in one]
+
+    def test_an_outage_on_one_page_does_not_lose_the_pages_already_read(self):
+        """2026-12-27, fresh reader: page 40 fell on an outage, the 39 pages read were lost."""
+        outage = RuntimeError('OCR m en échec : Ollama HTTP 503: busy')
+        text, waits = self._pdf_run(['one', 'two', outage, 'three'])
+        self.assertEqual(('one\n\n---\n\ntwo\n\n---\n\nthree', 1), (text, len(waits)))
+        # On the first page nothing is lost: the failure goes out at once, the next engine takes over.
+        self.assertEqual((outage, []), self._pdf_run([outage, 'never asked']))
+        # What the MODEL answered is not asked again ; an outage that lasts goes out as it is.
+        loop = RuntimeError('OCR m en échec : Ollama HTTP 500: token repeat limit reached')
+        self.assertEqual((loop, []), self._pdf_run(['one', loop, 'never asked']))
+        self.assertEqual((outage, 2), (lambda got: (got[0], len(got[1])))(self._pdf_run(['one'] + [outage] * 3)))
 
     def test_the_reader_text_reading_uprights_its_image_once(self):
         from wama.reader import tasks

@@ -1004,7 +1004,11 @@ MECHANISMS = (
               "`wama_data.functions.uncertainty`) : de deux modèles indiscernables, le moins "
               "coûteux est tiré (`model_selector._without_costlier_twins`). Une mesure dit la "
               "capacité qu'elle départage (`requirement`, 2026-12-01) : de plusieurs mesures d'un "
-              "lot, celle de l'EXIGENCE du tirage compte (les mètres d'une profondeur, l'ordre sinon)",
+              "lot, celle de l'EXIGENCE du tirage compte (les mètres d'une profondeur, l'ordre sinon). "
+              "Depuis le 2026-12-27, la note d'un modèle sert au MÊME modèle servi ailleurs "
+              "(`_with_shared_notes`, `note_of`, `measured_on`), qui ne se remesure que par choix explicite "
+              "(`model_evaluation.measured_elsewhere`, `--remeasure`) ; `distinct_models` compte les modèles, "
+              "pas les clés",
               'wama/model_manager/services/internal_quality.py', 'docs/construction/ia/WAMA_QUALITE.md',
               annexes=('wama/model_manager/tests/tests_internal_quality.py',),
               depends_on=('result_evaluation',)),
@@ -1887,6 +1891,7 @@ MECHANISMS = (
     # « qu'est-ce qui sert les modèles cloud ? » ou « où vit le chiffrement des clés ? », et c'est
     # exactement le trou que ce registre existe pour fermer (cf. l'entrée `docs_integrity`).
     Mechanism('cloud_models', 'Modèles DISTANTS au catalogue',
+              "`served_elsewhere` dit quels modèles sont LE MÊME, servi ailleurs (dépôt du Hub déclaré). "
               "Un modèle servi par une clé d'API entre au catalogue comme les autres (ligne "
               "`<source>:<id>`, `execution='cloud'`, le modèle porte son moteur et le fournisseur "
               "s'en DÉRIVE) : découverte par la clé de CHAQUE utilisateur (`GET /models` à "

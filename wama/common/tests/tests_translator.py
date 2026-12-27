@@ -58,6 +58,23 @@ class TranslatorServiceTest(SimpleTestCase):
         self.assertEqual(['A', 'A\n\nB'], seen)
         self.assertEqual('A\n\nB', out['text'])
 
+    def test_a_paragraph_too_long_for_one_piece_is_cut_between_sentences_and_joined_as_it_was(self):
+        """2026-12-27, fresh reader: only blank lines cut a text; a paragraph of 25 000 characters left whole,
+        and passed the delay of the local translator at every retry."""
+        limit = translator._CHUNK_CHARS
+        sentence = 'Une phrase du même paragraphe. '
+        for text in ((sentence * 400).strip(), ('une ligne\n' * 900).strip(), 'x' * (limit * 2 + 5),
+                     'court\n\n' + sentence * 200 + '\n\nfin', 'a' * 3000 + '\n\n' + 'b' * 3000):
+            pieces = translator.TranslatorService._chunk(text)
+            with self.subTest(text[:12]):
+                self.assertGreater(len(pieces), 1)
+                self.assertLessEqual(max(len(piece) for _glue, piece in pieces), limit)
+                self.assertEqual(text, ''.join(glue + piece for glue, piece in pieces), 'nothing lost, nothing added')
+        with mock.patch.object(llm_utils, 'llm_chat', side_effect=lambda messages, **kw: (
+                messages[0]['content'].split('\n\n', 1)[1].upper(), None)):
+            out = self._service().translate((sentence * 400).strip(), 'fr', 'en')
+        self.assertEqual((sentence * 400).strip().upper(), out['text'])
+
     def test_an_unknown_source_is_left_to_the_model_and_never_named_auto(self):
         """Mesuré le 2026-10-16 sur translategemma : « de « auto » vers « en » » rendait le texte
         INCHANGÉ. La consigne nomme les langues par code ISO et fait détecter la source."""

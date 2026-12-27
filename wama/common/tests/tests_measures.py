@@ -459,6 +459,19 @@ class LotEntryTest(TestCase):
                 ResultEvaluation.objects.filter(model_key=case['keys'][1]).delete()
                 self.assertEqual(self._set_of(case), [])
 
+    def test_one_model_served_twice_is_no_comparison_and_its_local_twin_misses_nothing(self):
+        """2026-12-27, fresh reader : a lot counted keys, not models ; and a local version that is the noted
+        model itself (Fabien : « distant ou local ») entered the measures on its own."""
+        from wama.model_manager.models import EXECUTION_CLOUD, AIModel
+        case = self.cases[0]
+        sets = self._set_of(case)
+        self.assertIn(case['newcomer'], {c['model'] for c in measures.missing_cells([case['newcomer']], sets=sets)})
+        AIModel.objects.filter(model_key__in=[*case['keys'], case['newcomer']]).update(
+            platform_ref='huggingface:org/same')
+        AIModel.objects.filter(model_key__in=case['keys']).update(execution=EXECUTION_CLOUD)
+        self.assertEqual([], measures.missing_cells([case['newcomer']], sets=sets))
+        self.assertEqual([], self._set_of(case))
+
     def test_entering_duplicates_the_reference_card_sets_the_model_and_starts_it(self):
         from wama import tool_api
         for case in self.cases:

@@ -2189,7 +2189,8 @@ REMOTE_NOTES = {ModelTask.OCR.value: (OCR_TESTS_OBJECT, OCR_TESTS_PROTOCOL),
 def _measured_twin(entry, task: str) -> str:
     """Le modèle dont la note, sous le protocole ACTUEL de ce banc, sert aussi à `entry` — le même, chez un
     autre fournisseur (`model_evaluation.measured_elsewhere`) —, '' sans lui. Tous jeux compris : c'est par
-    échelle que la note se partage. Une note d'un ancien protocole ne se lit plus, elle ne refuse rien."""
+    échelle que la note se partage. Une note d'un ancien protocole se lit toujours, sur SON échelle ; elle ne
+    refuse rien ici, la mesure d'aujourd'hui en serait une autre."""
     from wama.common.models import ResultEvaluation
 
     from .model_evaluation import measured_elsewhere

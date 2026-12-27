@@ -1171,12 +1171,16 @@ class EntreesParDefautDeLaTacheTest(TestCase):
     def test_toute_tache_declare_ses_defauts_dans_le_vocabulaire(self):
         from wama.common.utils.app_modes import INPUT_TYPES
         from wama.common.utils.model_capabilities import MODALITIES
-        from ..models import TASK_DEFAULT_INPUTS, ModelTask
+        from ..models import TASK_DEFAULT_INPUTS, TASK_TO_PLATFORM_TAGS, ModelTask
         for t in ModelTask:
             with self.subTest(tache=t.value):
                 self.assertIn(t, TASK_DEFAULT_INPUTS)
                 modalites, requises, optionnelles = TASK_DEFAULT_INPUTS[t]
-                self.assertTrue(modalites and requises, "une tâche implique au moins une modalité et une entrée")
+                self.assertTrue(modalites, 'une tâche implique au moins une modalité')
+                # Sans entrée (un personnage part de réglages) : seulement si aucune plateforme ne nomme
+                # cette tâche, donc si la chaîne générique ne peut pas l'installer sans app.
+                self.assertTrue(requises or not any(TASK_TO_PLATFORM_TAGS[t]),
+                                'une tâche installable depuis une plateforme implique au moins une entrée')
                 self.assertTrue(set(modalites) <= set(MODALITIES))
                 self.assertTrue(set(requises) | set(optionnelles) <= set(INPUT_TYPES))
 
@@ -3796,7 +3800,7 @@ class DownloadTokenTest(TestCase):
         with patch('huggingface_hub.snapshot_download', side_effect=GatedRepoError('403')),                 patch.object(mi, 'format_duplicates', return_value=[]):
             res = mi.pull_hf_model('facebook/sam3', 'vision', family='sam', token=False)
         self.assertEqual((False, 'gated'), (res['ok'], res.get('reason')))
-        self.assertIn('Profil', res['error'])
+        self.assertIn('Mes connexions', res['error'], 'la page où le jeton se pose (2026-12-24)')
 
     def test_the_task_reads_the_launching_user_token_and_nobody_elses(self):
         from django.contrib.auth import get_user_model

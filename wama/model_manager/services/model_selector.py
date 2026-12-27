@@ -291,13 +291,11 @@ def _internal_values(batch, requires=None, family=None, usage=None, item_group='
     # Deux MODÈLES au moins, pas deux clés : le même modèle chez deux fournisseurs lit une seule note
     # (`internal_quality._with_shared_notes`, 2026-12-27), ou en a deux par choix explicite — dans les deux
     # cas il ne se compare pas à lui-même.
-    from .cloud_models import served_elsewhere
+    from .internal_quality import distinct_models
     noted = {g: {note_of[(g, key)] for key in values} for g, values in groups.items()}
-    several = {key for keys in noted.values() if len(keys) >= 2 for key in keys}
-    twins_of = served_elsewhere(several, several) if several else {}
+    model_of = distinct_models({key for keys in noted.values() if len(keys) >= 2 for key in keys})
     comparable = [(g, values) for g, values in groups.items()
-                  if sum(1 for key in noted[g]
-                         if not any(other < key for other in twins_of.get(key, set()) & noted[g])) >= 2]
+                  if len(noted[g]) >= 2 and len({model_of[key] for key in noted[g]}) >= 2]
     # Le groupe demandé (la paire d'une traduction), puis la famille demandée, si au moins deux
     # modèles les portent ; sinon l'usage de la card ; sinon les mesures entières.
     tag = usage_tag(usage or '')
@@ -1556,7 +1554,9 @@ def _measured_alongside(keys, principal_keys, family: str = '') -> set:
     la ligne entière et la part de la famille du tirage : une ligne d'une SEULE famille (le banc du
     code) ne fait pas entrer un modèle dans les tirages des autres (décision B1, revérification du
     2026-12-21). Deux lignes de banc d'un même espace déclaré comptent sur leurs items COMMUNS (2026-12-24,
-    `internal_scores(common=True)`) : une note FLORES+ de 28 paires est mesurée aux côtés d'une de 2."""
+    `internal_scores(common=True)`) : une note FLORES+ de 28 paires est mesurée aux côtés d'une de 2. La
+    note d'un spécialiste lue par `keys` lui-même (le même modèle servi ailleurs, `note_of`) n'est pas une
+    mesure à ses côtés : il s'admettrait par elle."""
     if not keys or not principal_keys:
         return set()
     try:
@@ -1569,12 +1569,15 @@ def _measured_alongside(keys, principal_keys, family: str = '') -> set:
         logger.debug('[model_selector] mesures internes illisibles', exc_info=True)
         return set()
 
-    def groups(key):
-        return {(e['scale'], e['reference_set']) for e in scores.get(key) or ()
+    def notes(key):
+        return {((e['scale'], e['reference_set']), e.get('note_of') or key) for e in scores.get(key) or ()
                 if e.get('family', '') in ('', family)}
 
-    shared = set().union(*(groups(k) for k in principal_keys))
-    return {k for k in keys if groups(k) & shared}
+    shared = {}
+    for principal in principal_keys:
+        for group, note in notes(principal):
+            shared.setdefault(group, set()).add(note)
+    return {k for k in keys if any(shared.get(group, set()) - {note} for group, note in notes(k))}
 
 
 def list_models(source: str, downloaded_only: bool = True, user=None) -> List[dict]:

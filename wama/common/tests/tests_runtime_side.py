@@ -50,6 +50,47 @@ class DispatchRuleTest(SimpleTestCase):
         self.assertTrue(result.get('async'), 'le registre doit bien passer par une mise en file')
 
 
+class TaskRegistryTest(SimpleTestCase):
+    """The task registry is whole before the first test : filled under a test's mock, it stayed cut for
+    every later test of the process, depending on their order (`WAMA_VERIFICATION §11.4`)."""
+
+    def _missing_under_a_mocked_result(self, prepare):
+        """The tasks a registry lacks when a test's mock is there at its first use ; `prepare(app)` runs
+        before the mock. Counted against a whole registry : WHICH tasks are cut depends on the modules read."""
+        from celery import Celery
+
+        import wama.model_manager.tasks  # noqa: F401
+        whole = Celery('registry-whole', set_as_current=False)
+        whole.finalize()
+        app = Celery('registry-probe', set_as_current=False)
+        prepare(app)
+        with mock.patch('celery.result.AsyncResult', return_value=mock.Mock()):
+            try:
+                app.tasks
+            except AttributeError:
+                pass
+        return set(whole.tasks) - set(app.tasks)
+
+    def test_a_mocked_result_no_longer_cuts_the_registry(self):
+        from wama.common.runners import finalize_task_registry
+        self.assertEqual(set(), self._missing_under_a_mocked_result(finalize_task_registry))
+
+    def test_counter_proof_a_registry_filled_under_the_mock_is_cut(self):
+        self.assertTrue(self._missing_under_a_mocked_result(lambda app: None))
+
+    def test_the_runner_fills_it_before_the_tests(self):
+        from django.test.runner import DiscoverRunner
+
+        from wama.common import runners
+        runner = runners.WamaTestRunner(verbosity=0)
+        with mock.patch.object(DiscoverRunner, 'setup_test_environment'), \
+                mock.patch.object(DiscoverRunner, 'teardown_test_environment'), \
+                mock.patch.object(runners, 'finalize_task_registry') as filled:
+            runner.setup_test_environment()
+            runner.teardown_test_environment()
+        filled.assert_called_once_with()
+
+
 class StartupSyncTest(SimpleTestCase):
     """La synchro du catalogue au démarrage ne part que du côté autorisé."""
 

@@ -68,7 +68,9 @@ REMOTE_MARGIN_TOKENS = 3000
 REMOTE_REASONING_MARGIN_TOKENS = 16000
 #: Jetons laissés à un traducteur LOCAL (Ollama) en plus d'un jeton par caractère de la consigne. C'était
 #: 1 500 en tout, et une réponse coupée là passait pour une traduction : un morceau plein (4 000 caractères) vers
-#: l'arabe en prend 1 293 (mesuré le 2026-12-27).
+#: l'arabe en prend 1 293 (mesuré le 2026-12-27). La borne d'un morceau plein, 7 400 jetons, tient dans le
+#: délai de 120 s quand la carte est libre (81 jetons/s, 10 s de chargement, mesurés le même jour) : une boucle
+#: y finit à la borne, donc au compte du modèle, avant le délai, qui la ferait relancer comme une panne.
 LOCAL_ANSWER_TOKENS = 3000
 #: Une RÉPONSE qui refuse au lieu de traduire (2026-12-22, relevé à la revérification : un modèle
 #: qui répondait « je ne peux pas… » passait pour une traduction réussie). Deux marques ENSEMBLE :
@@ -329,18 +331,17 @@ class TranslatorService:
             cached = self._cache_get(ckey)
             if cached is not None and not refusal_reply(text, cached):
                 return {'ok': True, 'text': cached, 'cached': True, 'model': model}
-        out = []
-        for ch in self._chunk(text):
+        translated = ''
+        for glue, ch in self._chunk(text):
             res = self._translate_chunk(ch, source_lang, target_lang, gloss, timeout)
             if res['ok'] and refusal_reply(ch, res['text']):
                 res = {'ok': False, 'cached': False,
                        'error': f"refus du modèle : « {res['text'][:80]} »"}
             if not res['ok']:
                 return res
-            out.append(res['text'])
+            translated += glue + res['text']
             if on_chunk is not None:
-                on_chunk('\n\n'.join(out))
-        translated = '\n\n'.join(out)
+                on_chunk(translated)
         if self.use_cache:
             self._cache_set(ckey, translated)
         return {'ok': True, 'text': translated, 'cached': False, 'model': model}
@@ -440,17 +441,26 @@ class TranslatorService:
 
     @staticmethod
     def _chunk(text):
+        """`[(jonction, morceau)]` — des paragraphes regroupés sous `_CHUNK_CHARS` ; un paragraphe plus long
+        se coupe entre deux lignes, sinon deux phrases (`llm_utils.review_chunks`), et la jonction garde ce qui
+        séparait les deux bouts. Jusqu'au 2026-12-27 il partait entier : en local, 25 000 caractères
+        dépassaient le délai à chaque relance."""
         if len(text) <= _CHUNK_CHARS:
-            return [text]
-        chunks, cur = [], ""
-        for para in text.split('\n\n'):
-            if cur and len(cur) + len(para) + 2 > _CHUNK_CHARS:
-                chunks.append(cur)
-                cur = para
-            else:
-                cur = (cur + '\n\n' + para) if cur else para
-        if cur:
-            chunks.append(cur)
+            return [('', text)]
+        from wama.common.utils.llm_utils import review_chunks
+        chunks, glue = [], ''
+        for index, para in enumerate(text.split('\n\n')):
+            glue += '\n\n' if index else ''
+            if chunks and len(chunks[-1][1]) + len(glue) + len(para) <= _CHUNK_CHARS:
+                chunks[-1], glue = (chunks[-1][0], chunks[-1][1] + glue + para), ''
+                continue
+            parts = [para] if len(para) <= _CHUNK_CHARS else [
+                part for _place, part in review_chunks(para, _CHUNK_CHARS)]
+            for part in parts:
+                body = part.rstrip()
+                if body:
+                    chunks.append((glue, body))
+                    glue = part[len(body):]
         return chunks
 
     @staticmethod

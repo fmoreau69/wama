@@ -100,6 +100,7 @@ class WamaTestRunner(DiscoverRunner):
 
     def setup_test_environment(self, **kwargs):
         super().setup_test_environment(**kwargs)
+        finalize_task_registry()
         racine = Path(settings.BASE_DIR) / DOSSIER_MEDIAS_DE_TEST
         racine.mkdir(parents=True, exist_ok=True)
         balayes = balayer_runs_orphelins(racine)
@@ -128,6 +129,17 @@ class WamaTestRunner(DiscoverRunner):
             else:
                 _supprimer_sans_risque(dossier)
         super().teardown_test_environment(**kwargs)
+
+
+def finalize_task_registry(app=None) -> None:
+    """Remplit le registre des tâches Celery AVANT le premier test (accord de Fabien, 2026-12-27).
+
+    Celery le remplit au premier usage d'une tâche, et se dit prêt avant d'avoir fini. Un test qui
+    remplaçait `celery.result.AsyncResult` à ce moment-là coupait le remplissage en route : les tâches
+    restantes étaient `NotRegistered` pour tous les tests suivants du processus, selon leur ORDRE
+    (`WAMA_VERIFICATION §11.4`). Les tâches d'un module importé plus tard s'y ajoutent d'elles-mêmes."""
+    from celery import current_app
+    (app or current_app).finalize()
 
 
 def _test_module(test) -> str:

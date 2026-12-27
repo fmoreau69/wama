@@ -548,6 +548,10 @@ class AudioCraftLocalWeightsTest(SimpleTestCase):
         import types
         from unittest import mock
 
+        # Read BEFORE `sys.modules` is patched : imported under the patch, torch leaves with it and its second
+        # import raises (« already has a docstring ») for every later test of the process.
+        import torch  # noqa: F401
+
         from wama.common.backends.audiocraft_backend import AudioCraftBackend
 
         class Stop(Exception):

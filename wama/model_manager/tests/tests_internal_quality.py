@@ -422,9 +422,11 @@ class SharedNoteTest(TestCase):
         model('two:m', 'org/m')
         model('two:m:batch', 'org/m')
         model('two:other', 'org/other')
-        model('here:m-q4', 'org/m-gguf', 'local', quantized_base='org/m')
+        model('here:m-q4', 'org/m-gguf', 'local', base_model='org/m',
+              base_model_relation='quantized')
         model('here:m', 'org/m', 'local')
-        self.lot = ['one:m', 'two:m', 'two:m:batch', 'two:other', 'here:m-q4', 'here:m']
+        model('here:other-size', 'org/m', 'local')
+        self.lot = ['one:m', 'two:m', 'two:m:batch', 'two:other', 'here:m-q4']
 
     def test_the_note_serves_the_same_model_elsewhere_and_says_where_it_was_measured(self):
         from wama.model_manager.models import AIModel
@@ -433,7 +435,7 @@ class SharedNoteTest(TestCase):
         _bench_row(1, 'one:m', 0.2)
         _bench_row(2, 'two:other', 0.3)
         scores = internal_scores(self.lot)
-        self.assertEqual({'one:m', 'two:m', 'two:m:batch', 'two:other'}, set(scores), 'no local version')
+        self.assertEqual({'one:m', 'two:m', 'two:m:batch', 'two:other'}, set(scores), 'no compressed version')
         told = {key: [(e['value'], e['rank'], e['population'], e['note_of'], e['measured_on'])
                       for e in scores[key]] for key in scores}
         self.assertEqual([(0.2, 1, 2, 'one:m', [])], told['one:m'])
@@ -447,6 +449,49 @@ class SharedNoteTest(TestCase):
         self.assertEqual({'two:m'}, set(item_measures(['two:m'], 'lpips', 'bicubic_x4_v1', 'lower')))
         sheet = facts_by_key(quality_facts(AIModel.objects.get(model_key='two:m')))
         self.assertIn('mesuré sur one:m', ' '.join(sheet['internal']))
+
+    def test_an_uncompressed_local_version_is_the_same_model_two_local_lines_are_not(self):
+        """Fabien said « distant ou local » and excepted the compressed versions only ; one local repository
+        may hold several models (five sizes of a plate detector)."""
+        from wama.model_manager.services.model_evaluation import measured_elsewhere
+        _bench_row(1, 'one:m', 0.2)
+        self.assertEqual({'here:m'}, set(internal_scores(['here:m', 'here:m-q4'])))
+        self.assertEqual('one:m', measured_elsewhere('here:m', {'one:m'}))
+        self.assertEqual('here:m', measured_elsewhere('two:m', {'here:m'}))
+        self.assertEqual('', measured_elsewhere('here:other-size', {'here:m'}))
+        self.assertEqual('', measured_elsewhere('here:m-q4', {'one:m'}))
+
+    def test_of_two_holders_as_complete_the_latest_measure_is_read(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+        _bench_row(1, 'one:m', 0.2)
+        _bench_row(2, 'two:m', 0.4)
+        ResultEvaluation.objects.filter(model_key='one:m').update(
+            measured_at=timezone.now() - timedelta(days=9))
+        self.assertEqual(['two:m'], internal_scores(['two:m:batch'])['two:m:batch'][0]['measured_on'])
+
+    def test_what_announces_a_ranking_counts_models_not_keys(self):
+        """Fresh reader of the same day : the draw abstained, but the families and pairs « that can rank »
+        still counted one model measured twice for two."""
+        from wama.model_manager.services.internal_quality import (FAMILIES_KEY, group_carriers,
+                                                                  measured_families, measured_groups)
+        detail = {'errors': 1, 'reference_length': 10, FAMILIES_KEY: {'fam': ['en-fr/1', 'en-fr/2']}}
+        for number, key in enumerate(('one:m', 'two:m'), 1):
+            _bench_row(number, key, 0.2)
+        ResultEvaluation.objects.update(detail=detail)
+        self.assertEqual((set(), [], {'en-fr': {'one:m'}}),
+                         (measured_families(), measured_groups('fam'), group_carriers('fam')))
+        _bench_row(3, 'two:other', 0.3)
+        ResultEvaluation.objects.update(detail=detail)
+        self.assertEqual(({'fam'}, ['en-fr']), (measured_families(), measured_groups('fam')))
+
+    def test_a_model_is_not_admitted_beside_its_own_note(self):
+        from wama.model_manager.services.model_selector import _measured_alongside
+        _bench_row(1, 'one:m', 0.2)
+        self.assertEqual(set(), _measured_alongside(['two:m'], ['one:m']))
+        _bench_row(2, 'two:other', 0.3)
+        self.assertEqual({'two:m'}, _measured_alongside(['two:m'], ['one:m', 'two:other']))
 
     def test_its_own_measure_comes_first(self):
         _bench_row(1, 'one:m', 0.2)
@@ -469,7 +514,7 @@ class SharedNoteTest(TestCase):
         self.assertEqual(before, {k: (scores[k][0]['value'], scores[k][0]['rank'], scores[k][0]['population'])
                                   for k in before})
         self.assertEqual((0.5, []), (scores['two:m'][0]['value'], scores['two:m'][0]['measured_on']))
-        self.assertEqual(['one:m'], scores['two:m:batch'][0]['measured_on'], 'one holder, not both')
+        self.assertEqual(['two:m'], scores['two:m:batch'][0]['measured_on'], 'one holder, the latest, not both')
 
     def test_one_note_read_twice_is_not_a_comparison(self):
         """The draw needs two MODELS measured : two providers of one model would have compared it to

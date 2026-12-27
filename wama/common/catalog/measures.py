@@ -374,8 +374,9 @@ def _lot_sets() -> List[EvaluationSet]:
             # Un lot ne COMPARE une tâche qu'à partir de deux modèles mesurés (la règle du rang,
             # `internal_quality.internal_scores`) : un lot d'un seul modèle est un essai de
             # configurations (dégradations, modes de langue), pas une comparaison où entrer.
+            from wama.model_manager.services.internal_quality import distinct_models
             per_task = Counter(model_task(m) for m in AIModel.objects.filter(
-                model_key__in=list(lot_measured)))
+                model_key__in=set(distinct_models(lot_measured).values())))
             compared = frozenset(t for t, n in per_task.items() if t and n >= MIN_COMPARED)
             if not first_card or not compared:
                 continue
@@ -449,9 +450,10 @@ def noted_by_scale(sets) -> Dict[tuple, set]:
 def missing_cells(model_keys=None, *, sets: Optional[List[EvaluationSet]] = None) -> List[dict]:
     """Les cases (modèle, ensemble) que rien n'a encore mesurées : `[{model, set, label,
     replayable, reason}]`. Sans `model_keys` : les modèles LOCAUX installés (un distant se mesure
-    à la demande, il coûte un quota). Un distant qui a déjà sa note chez un autre fournisseur n'y manque
-    pas : il la lit (`model_evaluation.measured_elsewhere`, 2026-12-27)."""
-    from wama.model_manager.models import EXECUTION_CLOUD, AIModel
+    à la demande, il coûte un quota). Un modèle déjà noté là où il est servi ailleurs n'y manque
+    pas : il lit cette note (`model_evaluation.measured_elsewhere`, 2026-12-27)."""
+    from wama.model_manager.models import AIModel
+    from wama.model_manager.services.cloud_models import served_elsewhere
     from wama.model_manager.services.model_evaluation import measured_elsewhere, recent_entry
     sets = evaluation_sets() if sets is None else sets
     if model_keys is None:
@@ -460,11 +462,10 @@ def missing_cells(model_keys=None, *, sets: Optional[List[EvaluationSet]] = None
     else:
         models = list(AIModel.objects.filter(model_key__in=list(model_keys)))
     noted = noted_by_scale(sets)
+    twins = served_elsewhere([m.model_key for m in models], set().union(*noted.values()))
     cells = []
     for m in models:
-        # Entre DISTANTS seulement : un modèle local ne pose pas la question (ni sa requête).
-        told = {scale: measured_elsewhere(m.model_key, keys) for scale, keys in noted.items()
-                } if m.execution == EXECUTION_CLOUD else {}
+        told = {scale: measured_elsewhere(m.model_key, keys, twins) for scale, keys in noted.items()}
         for s in sets:
             if m.model_key in s.models or told.get(s.scale) or not eligible(m, s):
                 continue

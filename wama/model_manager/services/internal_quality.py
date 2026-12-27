@@ -371,6 +371,16 @@ class _UsageRows:
         return self._known[name]
 
 
+def distinct_models(keys) -> Dict[str, str]:
+    """`{clé: clé qui représente son modèle}` — un modèle noté chez deux fournisseurs (une mesure refaite par
+    choix explicite) porte deux clés et n'est qu'UN modèle (`cloud_models.served_elsewhere`). LE décompte de
+    « combien de modèles sont notés », pour le tirage et pour ce qui annonce qu'il pourra classer."""
+    from .cloud_models import served_elsewhere
+    keys = set(keys)
+    twins = served_elsewhere(keys, keys) if len(keys) > 1 else {}
+    return {key: min({key} | twins.get(key, set())) for key in keys}
+
+
 def measured_families(min_models: int = 2) -> set:
     """Les familles qu'au moins `min_models` modèles portent dans leur mesure (`FAMILIES_KEY`) —
     celles sur lesquelles le tirage peut CLASSER (`model_selector._internal_values` : une famille
@@ -382,7 +392,9 @@ def measured_families(min_models: int = 2) -> set:
         for family, names in families.items():
             if names:
                 carriers.setdefault(family, set()).add(model_key)
-    return {family for family, keys in carriers.items() if len(keys) >= min_models}
+    models = distinct_models(set().union(*carriers.values()))
+    return {family for family, keys in carriers.items()
+            if len({models[key] for key in keys}) >= min_models}
 
 
 def _measured_families_by_row(family: str = ''):
@@ -405,7 +417,8 @@ def _measured_families_by_row(family: str = ''):
 
 def group_carriers(family: str) -> Dict[str, set]:
     """`{groupe: {model_key, …}}` — les GROUPES d'items de `family` (`GROUP_SEP` : les paires de
-    langues de la note de traduction) et les modèles mesurés qui les portent. Lu par le tirage
+    langues de la note de traduction) et les modèles mesurés qui les portent, une clé par modèle
+    (`distinct_models`). Lu par le tirage
     (`measured_groups`) et par la fiche des langues (`catalog.languages.measured_pairs`) : un seul
     décompte de « quelles paires sont mesurées, par qui » (relecture du 2026-12-25 — la fiche lisait
     les clés `scores` des notes, à part)."""
@@ -415,7 +428,8 @@ def group_carriers(family: str) -> Dict[str, set]:
             group, sep, _rest = str(name).partition(GROUP_SEP)
             if sep and group:
                 carriers.setdefault(group, set()).add(model_key)
-    return carriers
+    models = distinct_models(set().union(*carriers.values()))
+    return {group: {models[key] for key in keys} for group, keys in carriers.items()}
 
 
 def measured_groups(family: str, min_models: int = 2) -> list:
@@ -491,7 +505,8 @@ def _with_shared_notes(base, model_keys) -> list:
     (`cloud_models.served_elsewhere` ; décision de Fabien, 2026-12-27 : la note d'un modèle sert aussi au même
     modèle servi ailleurs ; une version locale compressée garde la sienne). Jamais un mélange : la note de
     deux fournisseurs réunis ne serait celle d'aucun, et changerait la population où il se classe (relecteur
-    neuf du même jour). Quand plusieurs jumeaux ont une note, celui qui a mesuré le plus d'items. Rien ne
+    neuf du même jour). Quand plusieurs jumeaux ont une note, celui qui a mesuré le plus d'items, puis la plus
+    récente. Un modèle LOCAL non compressé en est un jumeau comme un autre (« distant ou local »). Rien ne
     s'écrit : le partage est une lecture."""
     from .cloud_models import served_elsewhere
     keys = list(dict.fromkeys(model_keys))
@@ -512,8 +527,9 @@ def _with_shared_notes(base, model_keys) -> list:
     for key, others in twins.items():
         own = held.get(key) or {}
         for scale in sorted({scale for o in others for scale in held.get(o) or ()} - set(own), key=repr):
-            holder = min((o for o in others if scale in (held.get(o) or {})),
-                         key=lambda o: (-measured_items(held[o][scale]), o))
+            holder = max(sorted(o for o in others if scale in (held.get(o) or {})),
+                         key=lambda o: (measured_items(held[o][scale]),
+                                        max(row.measured_at for row in held[o][scale])))
             pairs += [(key, row) for row in held[holder][scale]]
     return pairs
 
@@ -572,7 +588,7 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None,
     — comparée elle aussi sur ses items communs. La sélection la lit avant la famille entière
     (`model_selector._internal_values`). Plusieurs groupes (une liste) : une part par groupe — la
     paire, puis ses replis (`measures.group_fallbacks`, la même langue cible, décision 5 du même jour).
-    Un modèle DISTANT sans mesure à lui lit celle du même modèle servi ailleurs (`_with_shared_notes`,
+    Un modèle sans mesure à lui lit celle du même modèle servi ailleurs (`_with_shared_notes`,
     2026-12-27) : `measured_on` nomme alors qui a été mesuré ([] pour ses propres mesures), et `note_of`
     est la clé commune à ceux qui lisent la même note — un seul modèle pour un rang, une population, un
     tirage. Sans `model_keys`, seuls sortent les modèles mesurés eux-mêmes.

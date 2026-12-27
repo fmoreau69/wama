@@ -467,7 +467,7 @@ def _own_interrupted_passes(case, root):
     return folder
 
 
-class InterruptedPassJournalTest(SimpleTestCase):
+class StoppedPassAnswersTest(SimpleTestCase):
     """2026-12-26, fresh-eyes review : the journal of an interrupted pass (`pending_passes`) is only ever
     ADDED to — two passes of one model at once keep each other's answers, a cut line costs that line,
     and a file that cannot be read for a moment is not overwritten."""
@@ -815,7 +815,7 @@ class OcrTestsBenchTest(TestCase):
 class MeasuredElsewhereTest(TestCase):
     """2026-12-27, Fabien : a remote model already noted at another provider is not measured again, except
     by an explicit choice ; what the refusal must NOT stop : completing one's own note, a measure that is
-    not kept, a note of a former protocol, a local version."""
+    not kept, a note of a former protocol, a compressed local version."""
 
     def _played(self, key, **options):
         from wama.model_manager.services import bench
@@ -835,9 +835,11 @@ class MeasuredElsewhereTest(TestCase):
         from wama.common.models import ResultEvaluation
         from wama.model_manager.models import EXECUTION_CLOUD, AIModel
         for key, repo, execution in (('one:m', 'org/m', EXECUTION_CLOUD), ('two:m', 'org/m', EXECUTION_CLOUD),
-                                     ('two:other', 'org/other', EXECUTION_CLOUD), ('here:m', 'org/m', 'local')):
+                                     ('two:other', 'org/other', EXECUTION_CLOUD), ('here:m', 'org/m', 'local'),
+                                     ('here:m-q4', 'org/m', 'local')):
             AIModel.objects.create(model_key=key, name=key, source=key.split(':')[0], model_type='llm',
-                                   execution=execution, platform_ref=f'huggingface:{repo}')
+                                   execution=execution, platform_ref=f'huggingface:{repo}',
+                                   extra_info={'quantization': 'Q4_K_M'} if key.endswith('q4') else {})
         from wama.model_manager.services import bench
         self.assertEqual(set(bench.ACCOUNT_BOUND), set(bench.REMOTE_NOTES), 'every bench a remote model enters')
 
@@ -846,14 +848,14 @@ class MeasuredElsewhereTest(TestCase):
                 app='model_manager', object_type=bench.TRANSLATION_OBJECT, object_id=object_id, metric='any',
                 value=1.0, model_key=key, direction='lower', protocol=protocol, reference_name='set_v1', detail={})
         former = noted(1, 'one:m', 'former_v0')
-        self.assertEqual('played', self._played('two:m', record=True), 'a former protocol is read no more')
+        self.assertEqual('played', self._played('two:m', record=True), 'a former protocol, another scale')
         former.delete()
         noted(1, 'one:m')
-        self.assertEqual('one:m', self._played('two:m', record=True))
+        self.assertEqual(['one:m'] * 2, [self._played(key, record=True) for key in ('two:m', 'here:m')])
         self.assertEqual(['played'] * 5, [
             self._played('two:m', record=True, remeasure=True), self._played('two:m'),
             self._played('one:m', record=True), self._played('two:other', record=True),
-            self._played('here:m', record=True)])
+            self._played('here:m-q4', record=True)])
         # Measured by explicit choice : from then on it completes its OWN note.
         noted(2, 'two:m')
         self.assertEqual('played', self._played('two:m', record=True))
