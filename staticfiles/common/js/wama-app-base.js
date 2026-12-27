@@ -619,32 +619,50 @@
               }) }];
   }
 
-  // Les documents du RAG tirés de ce qu'une suppression va emporter (`common:api_rag_from_files`) —
-  // `what` : `{paths, folder}` (des fichiers du gestionnaire ; `folder` : tout ce que le dossier
-  // contient) ou `{asset}` (un asset de la médiathèque, et son fichier s'il part). Toujours résolue
-  // (`[]` en cas d'échec : la suppression reste possible, la question n'est simplement pas posée).
-  function ragFromFiles(what) {
+  // Ce qu'une suppression HORS d'une file laisse ou emporte : `{files, rag, drawn, shared}`, la lecture de
+  // la fenêtre (`WamaQueueActions.askRemoval`). `what` : `{paths, folder}` (des fichiers du gestionnaire ;
+  // `folder` : tout ce que le dossier contient) ou `{asset}` (un asset de la médiathèque, et son fichier
+  // s'il part) — `common:api_rag_from_files` ; `{surface, pk}` (une session du Lab) — la lecture d'une
+  // card, `common:api_released_files_preview`. Toujours résolue ; un échec se dit (`unread`).
+  function readRemoval(what) {
+    const unread = { unread: true };
+    const read = function (url) {
+      return fetch(url, { credentials: 'same-origin' })
+        .then(function (r) { return r.ok ? r.json() : unread; })
+        .catch(function () { return unread; });
+    };
     const q = new URLSearchParams();
+    if (what && what.surface) {
+      q.append('surface', what.surface);
+      q.append('pk', String(what.pk));
+      return read('/common/api/released-files/preview/?' + q.toString());
+    }
     ((what && what.paths) || []).forEach(function (p) { if (p) q.append('path', p); });
     if (what && what.folder) q.append('folder', '1');
     if (what && what.asset) q.append('asset', String(what.asset));
-    if (!q.has('path') && !q.has('asset')) return Promise.resolve([]);
-    return fetch('/common/api/rag/from-files/?' + q.toString(), { credentials: 'same-origin' })
-      .then(function (r) { return r.ok ? r.json() : {}; })
-      .then(function (d) { return d.rag || []; })
-      .catch(function () { return []; });
+    if (!q.has('path') && !q.has('asset')) return Promise.resolve({});
+    return read('/common/api/rag/from-files/?' + q.toString());
   }
 
-  // LA confirmation d'une suppression hors d'une file (gestionnaire de fichiers, médiathèque) : la
-  // question de la page, et — quand des documents du RAG viennent de ce qui part — la case « l'en
-  // retirer aussi », décochée. Rend `{ok, rag}` : `rag`, ce qu'il faudra retirer APRÈS une
-  // suppression réussie (`removeFromRag`), `[]` si la case n'est pas cochée.
+  // LA confirmation d'une suppression hors d'une file (gestionnaire de fichiers, médiathèque, Lab) : la
+  // question de la page, et la fenêtre de la file quand il y a quelque chose à dire ou à choisir — un
+  // document du RAG, ce que l'utilisateur en a tiré, un fichier libéré, un partage (2026-12-27). Rend sa
+  // réponse (`{ok, drawn, …}`), que `settleRemoval` applique APRÈS une suppression réussie.
   function confirmRemoval(text, what) {
-    return ragFromFiles(what).then(function (rag) {
-      if (!rag.length) return { ok: window.confirm(text), rag: [] };
-      return ask({ text: text, okLabel: 'Supprimer', extras: ragRemovalExtras(rag) })
-        .then(function (a) { return { ok: a.ok, rag: a.ok && a.extras && a.extras.rag ? rag : [] }; });
+    return readRemoval(what).then(function (found) {
+      const some = function (key) { return (found[key] || []).length > 0; };
+      const shared = found.shared || {};
+      if (window.WamaQueueActions && (found.unread || some('rag') || some('drawn') || some('files')
+                                      || shared.text || shared.refused)) {
+        return WamaQueueActions.askRemoval(found, text);
+      }
+      return { ok: window.confirm(text), files: [], rag: [], drawn: false };
     });
+  }
+
+  // `data` : la réponse de la suppression (`drawn`, `relinquished`, `message`). Toujours résolue.
+  function settleRemoval(answer, data) {
+    return window.WamaQueueActions ? WamaQueueActions.settleRemoval(answer, data) : Promise.resolve();
   }
 
   // Retire `rag` du RAG par la route du geste « Retirer » de « Mon RAG » (`common:rag_retirer`),
@@ -2424,8 +2442,8 @@
     toast: toast,
     ask: ask,
     ragRemovalExtras: ragRemovalExtras,
-    ragFromFiles: ragFromFiles,
     confirmRemoval: confirmRemoval,
+    settleRemoval: settleRemoval,
     removeFromRag: removeFromRag,
     filesFromServerPaths: filesFromServerPaths,
     injectFiles: injectFiles,

@@ -100,15 +100,16 @@ def entry_arrangement(user, entry, lines):
     `share_label` (2026-10-03) — la PASTILLE du niveau de partage, des DEUX côtés : « Reçue de X ·
     👁 Lecture seule » chez le destinataire, « Partagée · LESCOT · 👁 Lecture seule » chez le
     propriétaire d'une entrée partagée ; absente d'une entrée privée."""
-    from wama.common.services.access_requests import collaboration_grant, collaborators_of
+    from wama.common.services.access_requests import collaborators_of
     from wama.common.services.sharing import CURRENT_SHARE_MODE, persons_of, scope_label, share_mode
     from wama.common.models import owner_id_of
     read = f"{CURRENT_SHARE_MODE['icon']} {CURRENT_SHARE_MODE['label']}"
     if owner_id_of(entry) == getattr(user, 'pk', None):
         scope = scope_label(entry)
-        n = len(collaborators_of(entry))
+        persons = persons_of(entry)
+        n = len(collaborators_of(entry)) if persons else 0      # rien de plus à lire pour une entrée privée
         # Les personnes nommées en LECTURE (2026-10-06) ; celles qui collaborent sont comptées à part.
-        readers = sum(1 for p in persons_of(entry) if p['mode']['key'] != 'collaborate')
+        readers = sum(1 for p in persons if p['mode']['key'] != 'collaborate' and not p['partly'])
         if not scope and not n and not readers:
             return {}
         label = f'Partagée · {scope} · {read}' if scope else 'Partagée'
@@ -122,10 +123,27 @@ def entry_arrangement(user, entry, lines):
     if line is not None and line.hidden_at is not None:
         return None
     sender = owner_label(entry)
-    mode = share_mode('collaborate' if collaboration_grant(user, entry) is not None else 'read')
-    return {'received_from': sender, 'share_mode': mode['key'],
+    mode, worked = received_mode(user, entry)
+    return {'received_from': sender, 'share_mode': 'read' if worked else mode['key'], 'worked_cards': worked,
             'share_label': css_safe(f"Reçue de {sender} · {mode['icon']} {mode['label']}"),
             'queue_index': line.queue_index if line is not None else 0}
+
+
+def received_mode(user, entry) -> tuple:
+    """`(mode, cards)` d'une entrée REÇUE : son mode, et celles de ses cards où `user` collabore quand il ne
+    collabore pas sur tout ce qu'il en voit (la file déverrouille celles-là, et le dit). Un lot dont il ne voit
+    qu'UNE card s'affiche en card seule (`batch_common.visible_members`) : son mode est celui de cette card."""
+    from wama.common.services.access_requests import cards_worked_on, collaboration_grant
+    from wama.common.services.sharing import share_mode
+    if collaboration_grant(user, entry) is not None:
+        return share_mode('collaborate'), set()
+    worked, seen = cards_worked_on(user, entry)
+    if not worked:
+        return share_mode('read'), set()
+    mode = share_mode('collaborate')
+    if len(seen) == 1:
+        return mode, set()
+    return {**mode, 'label': f"{mode['label']} sur {len(worked)} card{'s' if len(worked) > 1 else ''}"}, worked
 
 
 def css_safe(text: str) -> str:

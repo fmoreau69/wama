@@ -637,15 +637,20 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     async function deleteSession(sessionId) {
-        if (!confirm('Supprimer cette session et ses vidéos ?')) return;
+        // La fenêtre commune (2026-12-27) : ses vidéos sont libérées, jamais effacées sans le demander.
+        const answer = await WamaApp.confirmRemoval('Supprimer cette session ? Cette action est définitive.',
+                                                    { surface: 'cam_analyzer', pk: sessionId });
+        if (!answer.ok) return;
 
         try {
             const resp = await fetch(`${config.urls.deleteSession}${sessionId}/delete/`, {
                 method: 'POST',
                 headers: { 'X-CSRFToken': config.csrfToken },
+                body: new URLSearchParams(answer.drawn ? { drawn: '1' } : {}),
             });
 
             if (resp.ok) {
+                await WamaApp.settleRemoval(answer, await resp.json());
                 if (currentSessionId === sessionId) {
                     stopStatusPolling();
                     currentSessionId = null;
@@ -658,9 +663,12 @@ document.addEventListener('DOMContentLoaded', function () {
                     hideResults();
                 }
                 await loadSessions();
+            } else {
+                alert('Erreur lors de la suppression de la session');
             }
         } catch (e) {
             console.error('Error deleting session:', e);
+            alert('Erreur lors de la suppression de la session');
         }
     }
 
@@ -799,6 +807,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     async function removeCamera(cameraId, position) {
+        if (!confirm('Retirer cette caméra et ses détections de la session ?')) return;
         try {
             const resp = await fetch(`${config.urls.deleteCamera}${cameraId}/delete/`, {
                 method: 'POST',
@@ -810,9 +819,13 @@ document.addEventListener('DOMContentLoaded', function () {
                 resetDropZone(position);
                 updatePlaybackControls();
                 loadSessions();
+                window.WamaFM?.deleted?.();        // sa vidéo, libérée, est annoncée (`released-files.js`)
+            } else {
+                alert('Erreur lors du retrait de la caméra');
             }
         } catch (e) {
             console.error('Error removing camera:', e);
+            alert('Erreur lors du retrait de la caméra');
         }
     }
 

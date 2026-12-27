@@ -868,7 +868,8 @@ class TrackLivesWithItsCardTest(TestCase):
         forget_traces(copy)
         self.assertEqual([], setting_tracks.track_of(copy, 'blur_ratio'))
         orphan_pk = self.media.pk
-        type(self.media).objects.filter(pk=orphan_pk).delete()
+        type(self.media).objects.filter(pk=orphan_pk)._raw_delete('default')   # sans signal : ses traces restent
+        self.assertTrue(SettingTrack.objects.filter(object_id=str(orphan_pk)).exists(), 'an orphan to sweep')
         # Le balayage laisse passer un délai de grâce : la ligne est vieillie.
         from datetime import timedelta
 

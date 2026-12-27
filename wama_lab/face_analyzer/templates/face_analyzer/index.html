@@ -230,18 +230,22 @@ document.addEventListener('DOMContentLoaded', function() {
 
     async function deleteSession(e) {
         const sessionId = e.currentTarget.dataset.sessionId;
-        if (!confirm('Êtes-vous sûr de vouloir supprimer cette session ?')) return;
+        // La fenêtre commune (2026-12-27) : ses fichiers sont libérés, jamais effacés sans le demander.
+        const answer = await WamaApp.confirmRemoval('Supprimer cette session ? Cette action est définitive.',
+                                                    { surface: 'face_analyzer', pk: sessionId });
+        if (!answer.ok) return;
 
         try {
             const response = await fetch(`/lab/face-analyzer/api/sessions/${sessionId}/delete/`, {
                 method: 'POST',
                 headers: {
-                    'X-CSRFToken': '{{ csrf_token }}',
-                    'Content-Type': 'application/json'
-                }
+                    'X-CSRFToken': '{{ csrf_token }}'
+                },
+                body: new URLSearchParams(answer.drawn ? { drawn: '1' } : {})
             });
 
             if (response.ok) {
+                await WamaApp.settleRemoval(answer, await response.json());
                 loadSessions();
             } else {
                 alert('Erreur lors de la suppression');

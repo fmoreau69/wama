@@ -487,8 +487,9 @@ def api_edit(request, pk: int):
     updated = []
     name = data.get('name', '').strip()
     if name and name != asset.name:
-        if UserAsset.objects.filter(user=user, name=name, asset_type=asset.asset_type).exclude(pk=pk).exists():
-            return JsonResponse({'error': f'Un asset "{name}" de ce type existe déjà'}, status=409)
+        from .services import name_taken
+        if taken := name_taken(user, name, asset.asset_type, but=pk):
+            return JsonResponse({'error': taken}, status=409)
         asset.name = name
         updated.append('name')
 
@@ -518,7 +519,13 @@ def api_edit(request, pk: int):
 @login_required
 @require_POST
 def api_delete(request, pk: int):
-    """POST /media-library/api/assets/<pk>/delete/"""
+    """POST /media-library/api/assets/<pk>/delete/ [`drawn=1` : aussi ce que l'utilisateur en a tiré] —
+    le retrait commun (`discard_element`) : partagé, l'asset est cédé à ceux qui l'ont reçu (`relinquished`,
+    `message`), ou refusé en disant pourquoi (409)."""
+    from wama.common.services.lineage import left_to
+    from wama.common.services.sharing import RefusDePartage
+    from wama.common.utils.item_views import discard_element, drawn_answer, drawn_too
+    from .services import leaving_files
     user = _get_user(request)
     try:
         # MUTATION → accesseur POSSÉDÉ (voir `api_edit`).
@@ -526,9 +533,12 @@ def api_delete(request, pk: int):
     except UserAsset.DoesNotExist:
         return JsonResponse({'error': 'Asset introuvable'}, status=404)
 
-    from .services import delete_asset
-    delete_asset(asset)          # même brique que le retrait depuis le menu « … » d'une card
-    return JsonResponse({'deleted': pk})
+    drawn = left_to(user, [asset], paths=leaving_files(asset)) if drawn_too(request) else []
+    try:
+        relinquished = discard_element(asset)     # même brique que le retrait depuis le menu « … » d'une card
+    except RefusDePartage as refusal:
+        return JsonResponse({'error': str(refusal)}, status=409)
+    return JsonResponse({'deleted': pk, **(relinquished or {}), **drawn_answer(user, drawn)})
 
 
 # `api_promote` RETIRÉ le 2026-09-20 (REMOVAL_LEDGER) : c'était un SECOND chemin d'écriture de
@@ -731,10 +741,10 @@ def api_provider_download(request):
         return JsonResponse({'error': 'URL de téléchargement invalide'}, status=400)
     # Nom unique et page d'origine — vérifiés AVANT le téléchargement pour ne rien tirer en vain ;
     # le geste d'ajout commun les refuse de toute façon (`add_file_to_library`).
+    from .services import LibraryAddRefused, checked_source_url, name_taken
     asset_name = f"{title[:150]}"
-    if UserAsset.objects.filter(user=user, name=asset_name, asset_type=asset_type).exists():
-        return JsonResponse({'error': f'Un asset "{asset_name}" de ce type existe déjà'}, status=409)
-    from .services import LibraryAddRefused, checked_source_url
+    if taken := name_taken(user, asset_name, asset_type):
+        return JsonResponse({'error': taken}, status=409)
     try:
         checked_source_url((body.get('source_url') or body.get('url') or '').strip()[:1000])
     except LibraryAddRefused as exc:
@@ -888,13 +898,15 @@ def api_export_item(request, app: str, pk: int):
     if request.method == 'POST' and (request.POST.get('action') or '') == 'remove':
         # RETRAIT depuis le menu (2026-09-14) : ne touche QUE les assets de l'utilisateur rangés
         # depuis cet élément — un pk étranger ne peut rien retirer de la médiathèque d'autrui.
+        from wama.common.utils.item_views import drawn_answer, drawn_too
         resultat = remove_item_from_library(
             request.user, app, pk,
             asset_type=(request.POST.get('asset_type') or '').strip(),
-            output_format=(request.POST.get('output_format') or '').strip())
+            output_format=(request.POST.get('output_format') or '').strip(),
+            with_drawn=drawn_too(request))
         if 'error' in resultat:
             return JsonResponse(resultat, status=400)
-        return JsonResponse({'success': True, **resultat})
+        return JsonResponse({'success': True, **drawn_answer(request.user, resultat.pop('left')), **resultat})
 
     if request.method == 'POST':
         resultat = export_item_to_library(

@@ -362,7 +362,8 @@ class SkeletonWritesTheLineTest(TestCase):
 class OrphanLinesTest(TestCase):
     """`forget_orphans` (2026-10-27, Fabien : « si c'est sûr, il faut régler ça ») — the lines whose
     ELEMENT is gone by another path than `forget` (a cascade, the nightly witnesses' cleanup, a
-    removed twin). What makes it safe is held here: a living element keeps its lines, a fresh line
+    removed twin). An ordinary deletion takes them along since 2026-12-27 (`follow_deletions`), so the
+    orphans here are made below the ORM (`_raw_delete`). What makes it safe is held here: a living element keeps its lines, a fresh line
     is never swept, a twin still in the registry keeps its lines, an illegible id is kept, and the
     dry run touches nothing."""
 
@@ -381,7 +382,7 @@ class OrphanLinesTest(TestCase):
         alive, gone = _studio_run('alive_owner'), _studio_run('gone_owner')
         kept = process_runs.start(alive, 'render', process_key='composer.render')
         orphan = process_runs.start(gone, 'render', process_key='composer.render')
-        StudioRun.objects.filter(pk=gone.pk).delete()      # a cascade: `forget` is not called
+        StudioRun.objects.filter(pk=gone.pk)._raw_delete('default')      # below the ORM: `forget` is not called
         fresh_orphan = self._line('studio', 'StudioRun', '999999')
         illegible = self._line('studio', 'StudioRun', 'not-a-number')
         removed_twin = self._line('ghost_01', 'Thing', '1')
@@ -449,7 +450,7 @@ class OrphanLinesTest(TestCase):
             alive, vanished = _instance(model, user), _instance(model, user)
             kept.add(record_revision(name, alive).pk)
             gone.add(record_revision(name, vanished).pk)
-            model.objects.filter(pk=vanished.pk).delete()      # a cascade : no card removal
+            model.objects.filter(pk=vanished.pk)._raw_delete('default')      # below the ORM : no card removal
         kept.add(ItemRevision.objects.create(app='ghost_03', object_type='Thing', object_id=1, number=1).pk)
         ItemRevision.objects.update(
             created_at=timezone.now() - timedelta(seconds=process_runs.ORPHAN_GRACE_SECONDS + 60))
@@ -468,7 +469,7 @@ class OrphanLinesTest(TestCase):
         from django.utils import timezone
         from wama.common.models import Notification, ObjectGrant, ReceivedEntry, ShareConsent
         from wama.common.utils.queue_duplication import release_card_files
-        from wama.converter.models import ConversionBatch
+        from wama.converter.models import ConversionBatch, ConversionJob
         from wama.studio.models import StudioRun
         alive, gone = _studio_run('share_alive'), _studio_run('share_gone')
         removed, lot = _studio_run('share_removed'), ConversionBatch.objects.create(user=alive.user)
@@ -486,7 +487,7 @@ class OrphanLinesTest(TestCase):
                                               beneficiary=gone.user, level='system', state='granted')
         consent = ShareConsent.objects.create(user=gone.user, object_type='studio.StudioRun',
                                               object_id=gone.pk, visibility='unit', subject='x')
-        StudioRun.objects.filter(pk=gone.pk).delete()          # a cascade : no card removal
+        StudioRun.objects.filter(pk=gone.pk)._raw_delete('default')          # below the ORM : no card removal
         fresh = shares(SimpleNamespace(pk=gone.pk + 100000, _meta=None), label='studio.StudioRun')
         for table in (ObjectGrant, ReceivedEntry):
             table.objects.exclude(pk__in=[row.pk for row in fresh if isinstance(row, table)]).update(
@@ -503,6 +504,8 @@ class OrphanLinesTest(TestCase):
         self.assertTrue(ShareConsent.objects.filter(pk=consent.pk).exists(), 'a proof is never swept')
         self.assertNotIn('studio.StudioRun', process_runs.forget_orphans()['by_type'], 'closed once')
 
+        card = _instance(ConversionJob, alive.user)            # a lot that still holds a card : its removal is told
+        ConversionJob.objects.filter(pk=card.pk).update(batch=lot)
         shares(removed), shares(lot)
         addresses = [{'object_type': t._meta.label, 'object_id': t.pk} for t in (removed, lot)]
         release_card_files(removed)                            # the removal of a card

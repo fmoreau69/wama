@@ -446,6 +446,90 @@ class RemovalAsksAboutTheRagTest(TestCase):
         self.assertEqual((True, False), (after[self.item], after[self._kept_id()]))
 
 
+class RemovalWithoutAQueueTest(TestCase):
+    """The apps of the Lab removed their sessions on their own : a bare question, the files erased —
+    even those a duplicated session still used, for a camera (2026-12-27). Every app of that world, by its
+    declaration (`journal`), now answers the common window and frees its files."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_superuser('lab_removal', password='x')
+        self.client.force_login(self.user)
+
+    def _apps(self):
+        from wama.common.app_registry import app_world
+        from wama.common.services import journal
+        return [(s.app, s.model) for s in journal.sources() if app_world(s.app) == 'lab']
+
+    def _session(self, app, model, files=None):
+        """A session whose every file field — its own and those of the rows it takes along — is filled ;
+        `files` : the files of another one (a duplicate shares them)."""
+        from django.db.models import FileField
+
+        from wama.common.utils.media_paths import app_media_dir
+        session, held, n = model.objects.create(user=self.user), [], 0
+        holders = [session] + [rel.related_model(**{rel.field.name: session}) for rel in model._meta.related_objects
+                               if rel.one_to_many and any(isinstance(f, FileField)
+                                                          for f in rel.related_model._meta.concrete_fields)]
+        for holder in holders:
+            for field in holder._meta.concrete_fields:
+                if isinstance(field, FileField):
+                    rel_path = files[n] if files else f'{app_media_dir(app, self.user.pk, "input")}/{session.pk}_{n}.mp4'
+                    path = Path(settings.MEDIA_ROOT) / rel_path
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(b'video')
+                    setattr(holder, field.name, rel_path)
+                    held, n = held + [rel_path], n + 1
+            holder.save()
+        return session, holders[1:], held
+
+    def _preview(self, app, pk):
+        return self.client.get(reverse('common:api_released_files_preview'), {'surface': app, 'pk': str(pk)})
+
+    def test_a_session_frees_its_files_and_leaves_those_a_duplicate_uses(self):
+        self.assertGreaterEqual(len(self._apps()), 2, 'the Lab is measured')
+        for app, model in self._apps():
+            with self.subTest(app=app):
+                session, _parts, files = self._session(app, model)
+                twin = self._session(app, model, files)[0]
+                self.assertEqual([], self._preview(app, session.pk).json()['files'], 'the duplicate uses them')
+                for target, freed in ((session, []), (twin, sorted(files))):
+                    self.assertEqual(freed, [f['path'] for f in self._preview(app, target.pk).json()['files']])
+                    with self.assertNoLogs('wama', level='WARNING'):
+                        said = self.client.post(reverse(f'wama_lab:{app}:delete_session', args=[target.pk]))
+                    self.assertTrue(said.json()['success'])
+                    self.assertFalse(model.objects.filter(pk=target.pk).exists())
+                    self.assertEqual(freed, sorted(ReleasedFile.objects.filter(path__in=files)
+                                                   .values_list('path', flat=True)))
+                    self.assertTrue(all((Path(settings.MEDIA_ROOT) / f).exists() for f in files), 'never erased')
+
+    def test_a_session_erased_by_any_path_takes_its_traces_along(self):
+        from wama.common.models import LineageLink
+        from wama.common.services import lineage
+        for app, model in self._apps():
+            with self.subTest(app=app):
+                (session, *_rest), (source, *_more) = self._session(app, model), self._session(app, model)
+                lineage.record(session, relation=LineageLink.RELATION_COPY, source=source, user=self.user)
+                links = LineageLink.objects.filter(derived_app=app, derived_object_id=session.pk)
+                self.assertEqual(1, links.count())
+                model.objects.filter(pk=session.pk).delete()
+                self.assertEqual(0, links.count())
+
+    def test_a_part_removed_alone_leaves_the_file_a_duplicate_uses(self):
+        """The camera of a session : its deletion erased the video of the duplicated session."""
+        from wama_lab.cam_analyzer.models import AnalysisSession
+        session, (camera,), files = self._session('cam_analyzer', AnalysisSession)
+        _twin, (other,), _same = self._session('cam_analyzer', AnalysisSession, files)
+        for part, freed in ((camera, 0), (other, 1)):
+            self.client.post(reverse('wama_lab:cam_analyzer:delete_camera', args=[part.pk]))
+            self.assertEqual(freed, ReleasedFile.objects.filter(path__in=files).count())
+            self.assertTrue((Path(settings.MEDIA_ROOT) / files[0]).exists())
+
+    def test_someone_elses_session_is_never_read(self):
+        app, model = self._apps()[0]
+        session = model.objects.create(user=get_user_model().objects.create_user('lab_other', password='x'))
+        self.assertEqual(404, self._preview(app, session.pk).status_code)
+
+
 #: Le minimum de page pour exécuter `wama-app-base.js` dans V8 : `fetch` répond `status`, les
 #: confirmations et les toasts (`document.body.appendChild`) sont relevés.
 _PAGE_STUB = """
@@ -476,10 +560,11 @@ function FormData() { this.append = function () {}; }
 
 
 class RemovalAsksAboutTheRagInThePageTest(SimpleTestCase):
-    """La moitié PAGE de la question du RAG au retrait (`WAMA_MEMORY §7ter`, D6) : `WamaApp.confirmRemoval`
-    lit les documents de ce qui part (`ragFromFiles` : un chemin, un dossier, un asset) et retombe sur
-    la question simple quand il n'y en a pas ; `removeFromRag` dit ce que la route a RETIRÉ, et dit un
-    refus au lieu d'annoncer un succès. Le JS SERVI, dans V8 ; une promesse se règle entre deux `eval`."""
+    """La moitié PAGE d'une suppression hors d'une file (`WAMA_MEMORY §7ter`, D6 ; 2026-12-27) :
+    `WamaApp.confirmRemoval` lit ce que le geste emporte ou laisse (un chemin, un dossier, un asset, une
+    session du Lab), pose la fenêtre de la file (`WamaQueueActions.askRemoval`) quand il y a quelque chose
+    à dire, et retombe sur la question simple sinon ; `removeFromRag` dit ce que la route a RETIRÉ, et dit
+    un refus au lieu d'annoncer un succès. Le JS SERVI, dans V8 ; une promesse se règle entre deux `eval`."""
 
     def setUp(self):
         from py_mini_racer import MiniRacer
@@ -497,17 +582,57 @@ class RemovalAsksAboutTheRagInThePageTest(SimpleTestCase):
         return json.loads(self.v8.eval(f'JSON.stringify({expr})'))
 
     def test_the_question_reads_what_leaves_and_falls_back_to_the_plain_one(self):
-        self.v8.eval("app.ragFromFiles({paths: ['users/1/temp/a.txt'], folder: true});"
-                     "app.ragFromFiles({asset: 7});"
-                     "app.ragFromFiles({}).then(function (r) { out.nothing = r; });"
-                     "app.confirmRemoval('Supprimer ?', {asset: 8}).then(function (a) { out.answer = a; });")
-        self._settle()
+        self.v8.eval("app.confirmRemoval('a', {paths: ['users/1/temp/a.txt'], folder: true});"
+                     "app.confirmRemoval('b', {asset: 7});"
+                     "app.confirmRemoval('c', {surface: 'cam_analyzer', pk: 'u-1'});"
+                     "app.confirmRemoval('d', {}).then(function (a) { out.answer = a; });")
+        for _ in range(3):
+            self._settle()
         self.assertEqual(['/common/api/rag/from-files/?path=users%2F1%2Ftemp%2Fa.txt&folder=1',
                           '/common/api/rag/from-files/?asset=7',
-                          '/common/api/rag/from-files/?asset=8'], self._json('urls'))
-        self.assertEqual([], self._json('out.nothing'), 'nothing named, nothing asked')
-        self.assertEqual({'ok': True, 'rag': []}, self._json('out.answer'))
-        self.assertEqual(['Supprimer ?'], self._json('confirms'), 'no document: the plain question')
+                          '/common/api/released-files/preview/?surface=cam_analyzer&pk=u-1'], self._json('urls'))
+        self.assertEqual({'ok': True, 'files': [], 'rag': [], 'drawn': False}, self._json('out.answer'))
+        self.assertEqual({'a', 'b', 'c', 'd'}, set(self._json('confirms')), 'nothing to say: the plain question')
+
+    def _asked(self, answer, status=200, reply='{ok: true, option: true, extras: {drawn: true, rag: true}}'):
+        """What the window says when the server answers `answer`, and what it settles afterwards."""
+        self.v8.eval((Path(settings.BASE_DIR) / 'staticfiles/common/js/queue-actions.js')
+                     .read_text(encoding='utf-8'))
+        self.v8.eval(f"var WamaQueueActions = window.WamaQueueActions; var WamaApp = window.WamaApp;"
+                     f"answer = {answer}; status = {status}; urls.length = 0; confirms.length = 0;"
+                     f"var shown = null, said = []; app.ask = function (o) {{ shown = o; return Promise.resolve({reply}); }};"
+                     f"app.toast = function (m) {{ said.push(m); }}; app.removeFromRag = function (r) {{ out.rag = r; "
+                     f"return Promise.resolve(); }};"
+                     f"app.confirmRemoval('Supprimer ?', {{asset: 7}}).then(function (a) {{ out.answer = a; }});")
+        for _ in range(5):
+            self._settle()
+        return self._json('{shown: shown, answer: out.answer, said: said, confirms: confirms}')
+
+    def test_what_was_drawn_from_it_is_offered_and_the_answer_is_settled_after(self):
+        seen = self._asked("{rag: [{source_id: 'f', name: 'a.txt'}], drawn: ['Composer #3'], shared: {}}")
+        self.assertEqual([['drawn', False], ['rag', False]],
+                         [[e['key'], e['checked']] for e in seen['shown']['extras']])
+        self.assertEqual((True, True), (seen['answer']['ok'], seen['answer']['drawn']))
+        self.v8.eval("app.settleRemoval(out.answer, {drawn: {removed: [], message: 'aussi retiré'}});")
+        for _ in range(4):
+            self._settle()
+        self.assertEqual(['f'], self._json('out.rag.map(function (d) { return d.source_id; })'))
+        self.assertIn('aussi retiré', self._json('said'))
+
+    def test_a_shared_asset_is_said_ceded_and_a_refusal_posts_nothing(self):
+        seen = self._asked("{shared: {text: 'Il est partagé.', refused: ''}}")
+        self.assertEqual('Il est partagé.', seen['shown']['text'])
+        self.assertIn('dessaisir', seen['shown']['okLabel'])
+        self.v8.eval("app.settleRemoval(out.answer, {relinquished: true, message: 'proposé à bob'});")
+        self._settle()
+        self.assertIn('proposé à bob', self._json('said'))
+        self.v8.eval('out.answer = null;')
+        seen = self._asked("{shared: {text: 'x', refused: 'il contient une voix'}}")
+        self.assertEqual((None, False), (seen['shown'], seen['answer']['ok']))
+        self.assertIn('il contient une voix', seen['said'][0])
+
+    def test_a_reading_that_failed_is_said(self):
+        self.assertIn('n’a pas pu lire', self._asked('{}', status=500)['shown']['text'])
 
     def test_the_box_says_a_document_that_comes_from_elsewhere_too(self):
         """`others` (la filiation, 2026-12-26) : le document ne vient pas que de ce qui part."""
@@ -549,8 +674,9 @@ class CardMenuLibraryRemovalAsksAboutTheRagTest(SimpleTestCase):
             var asked = [], removed = [], say = 'yes';
             var WamaApp = window.WamaApp = {toast: function () {},
               confirmRemoval: function (text, what) { asked.push(what);
-                return Promise.resolve({ok: say === 'yes', rag: [{source_id: 'file:1:abc'}]}); },
-              removeFromRag: function (rag) { removed.push(rag); }};
+                return Promise.resolve({ok: say === 'yes', drawn: true, rag: [{source_id: 'file:1:abc'}]}); },
+              settleRemoval: function (a, data) { removed.push([a.rag, data.success]); }};
+            var sent = []; FormData = function () { this.append = function (k, v) { sent.push([k, v]); }; };
             answer = {success: true, in_library: {audio_music: {asset_id: 9, name: 'chant.wav'}},
                       candidates: [], choices: {}, labels: {}};
         """ + (Path(settings.BASE_DIR) / 'staticfiles/common/js/wama-card-menu.js').read_text(encoding='utf-8'))
@@ -563,13 +689,14 @@ class CardMenuLibraryRemovalAsksAboutTheRagTest(SimpleTestCase):
                      "entry.charger().then(function (items) { items[0].agir(); });")
         for _ in range(4):                                  # one promise settles per `eval`
             self.v8.eval('1')
-        return json.loads(self.v8.eval('JSON.stringify({asked: asked, removed: removed, urls: urls})'))
+        return json.loads(self.v8.eval('JSON.stringify({asked: asked, removed: removed, urls: urls, sent: sent})'))
 
     def test_the_shelved_asset_is_asked_about_its_rag_documents_then_removed(self):
         seen = self._remove_shelved('yes')
         self.assertEqual([{'asset': 9}], seen['asked'], 'the question reads the asset that leaves')
         self.assertEqual(['/media-library/api/export/composer/4/'] * 2, seen['urls'], 'read, then removed')
-        self.assertEqual([[{'source_id': 'file:1:abc'}]], seen['removed'])
+        self.assertEqual([[[{'source_id': 'file:1:abc'}], True]], seen['removed'], 'settled after the removal')
+        self.assertIn(['drawn', '1'], seen['sent'], 'the ticked box goes with the request')
 
     def test_a_no_removes_nothing(self):
         seen = self._remove_shelved('no')

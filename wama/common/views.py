@@ -3612,7 +3612,8 @@ def api_released_files_preview(request):
         qui arrivera, `refused` pourquoi il ne peut pas l'être (2026-12-27).
 
     Mêmes coordonnées que le partage (`api_partage`) : la SURFACE de `PreviewRegistry` — l'enhancer
-    en a deux — et un pk cherché DANS LE PÉRIMÈTRE DE L'UTILISATEUR (404 sinon). `queue` = toute la
+    en a deux — et un pk cherché DANS LE PÉRIMÈTRE DE L'UTILISATEUR (404 sinon) ; une app sans aperçu
+    (le Lab, 2026-12-27) est lue par son modèle déclaré (`journal.element_model`). `queue` = toute la
     file de cette surface, ce que retire « Tout effacer » — ou, en POST, les seules cards que montre une
     page filtrée par un classeur (`item_views.SHOWN` : leur liste ne tient pas dans une adresse).
     """
@@ -3623,13 +3624,16 @@ def api_released_files_preview(request):
 
     surface = request.GET.get('surface') or ''
     nature = request.GET.get('nature') or 'element'
-    model = PreviewRegistry.get_model(surface)
+    from wama.common.services.journal import element_model
+    from wama.common.utils.queue_duplication import removal_parts_of
+    model = PreviewRegistry.get_model(surface) or element_model(surface)
     if model is None or nature not in ('element', 'lot', 'queue'):
         return JsonResponse({'error': 'cible inconnue'}, status=404)
     batch_model = batch_model_for_app(surface)
     entries = None                     # ce que le geste retire, une décision de partage chacune
     if nature == 'element':
-        instances = [get_object_or_404(model, pk=request.GET.get('pk'), user=request.user)]
+        item = get_object_or_404(model, pk=request.GET.get('pk'), user=request.user)
+        instances = [item, *removal_parts_of(item)]
     elif nature == 'lot':
         if batch_model is None:
             return JsonResponse({'error': f"{surface} n'a pas de modèle de lot"}, status=404)
@@ -3679,14 +3683,17 @@ def api_released_files_preview(request):
 
 @login_required
 def api_rag_from_files(request):
-    """Les documents du RAG du compte tirés de FICHIERS qu'une suppression va emporter — le
+    """Ce que la confirmation d'une suppression HORS d'une file a à dire, lu d'avance — le
     gestionnaire de fichiers (un fichier, ou `folder=1` : tout ce que le dossier contient) et la
-    médiathèque (le fichier d'un asset). La lecture de la confirmation d'un retrait de card
-    (`rag_documents_from`, sans élément) : la confirmation DIT ce qui en vient et PROPOSE de les
-    retirer aussi, case décochée (Q2 de `WAMA_MEMORY §7ter`, décision de Fabien du 2026-12-25). Ne
-    lit que les documents de l'utilisateur.
+    médiathèque (un asset, et le fichier qui part avec lui). Les lectures de la confirmation d'un
+    retrait de card (`api_released_files_preview`), sur des fichiers :
+      * `rag` : les documents du RAG du compte qui en viennent — « l'en retirer aussi », case décochée
+        (Q2 de `WAMA_MEMORY §7ter`, décision de Fabien du 2026-12-25) ;
+      * `drawn` : ce que l'utilisateur en a TIRÉ et qui reste (`lineage.left_to`) — « supprimer aussi »
+        (2026-12-27) ;
+      * `shared` : un asset partagé est CÉDÉ, pas supprimé (`card_transfer.removal_notice`, même jour).
     `GET ?path=<chemin du gestionnaire>[&path=…][&folder=1]` ou `?asset=<id>` →
-    `{'rag': [{'source_id', 'name', 'shared'}]}`.
+    `{'rag': [{'source_id', 'name', 'shared'}], 'drawn': [noms], 'shared': {'text', 'refused'}}`.
     Un chemin passe la garde du gestionnaire (`is_path_allowed` : SES fichiers et ses dossiers
     connectés, `..` refusé), celle des deux suppressions que cette lecture précède — jamais une copie.
     Un dossier s'énumère comme « vider le dossier » le vide (`api_delete_all` : les fichiers et les
@@ -3703,18 +3710,21 @@ def api_rag_from_files(request):
     from wama.filemanager.views import is_path_allowed
 
     user = request.user
-    instances, paths = [], []
+    instances, paths, shared = [], [], {}
     asset_id = request.GET.get('asset') or ''
     if asset_id:
         from wama.media_library.models import UserAsset
-        from wama.media_library.services import freed_file
+        from wama.media_library.services import leaving_files
         # L'accesseur de la route de suppression (`media_library.views.api_delete`).
         asset = (UserAsset.objects.owned_by(user).filter(pk=asset_id).first()
                  if asset_id.isdigit() else None)
         if asset is None:
             return JsonResponse({'error': 'asset introuvable'}, status=404)
+        from wama.common.services.card_transfer import removal_notice
+        notice = removal_notice(user, [asset], UserAsset)
+        shared = {k: notice[k] for k in ('text', 'refused')}
         instances = [asset]
-        paths = [p for p in [freed_file(asset)] if p]
+        paths = leaving_files(asset)
     folder = request.GET.get('folder') in ('1', 'true')
     for raw in request.GET.getlist('path'):
         rel = posixpath.normpath(str(raw or '').replace('\\', '/')).strip('/')
@@ -3728,7 +3738,9 @@ def api_rag_from_files(request):
             links = [d for d in dirs if os.path.islink(os.path.join(base, d))]
             paths += [f"{rel}/{os.path.relpath(os.path.join(base, n), disk)}".replace('\\', '/')
                       for n in names + links]
-    return JsonResponse({'rag': rag_documents_from(user, instances, paths)})
+    from wama.common.services.lineage import left_to, removal_names
+    return JsonResponse({'rag': rag_documents_from(user, instances, paths),
+                         'drawn': removal_names(left_to(user, instances, paths=paths)), 'shared': shared})
 
 
 @login_required

@@ -214,8 +214,8 @@ def shares_overview(user, limit: int = 200) -> dict:
     from django.db.models import Q
     from wama.common.models import ObjectGrant, owner_field_of
     from wama.common.registries import MANIFEST_MODEL, family_rows
-    from wama.common.services.access_requests import _label, collaboration_grant, entry_of, target
-    from wama.common.services.reception import owner_label
+    from wama.common.services.access_requests import _label, entry_of, target
+    from wama.common.services.reception import owner_label, received_mode
     from wama.common.utils.batch_common import batch_model_for
     from wama.common.utils.preview_registry import PreviewRegistry
     from wama.common.utils.scoping import listable_by
@@ -277,7 +277,7 @@ def shares_overview(user, limit: int = 200) -> dict:
             row['pending'] = pending_state(entry)
         else:
             row['owner'] = owner_label(entry)
-            row['mode'] = share_mode('collaborate' if collaboration_grant(user, entry) else 'read')
+            row['mode'] = received_mode(user, entry)[0]
             # QUI le lui a partagé, quand ce n'est plus son propriétaire (un partage TRANSMIS avec
             # l'élément, 2026-12-23 — Fabien : « donner l'information de qui partage »).
             from wama.common.models import owner_id_of
@@ -699,20 +699,21 @@ def _porte_la_visibilite(obj) -> bool:
     return isinstance(obj, ScopedVisibility) or hasattr(obj, 'visibility')
 
 
-def _poser(objet, visibility, unite, projet, user=None, through=None) -> dict:
+def _poser(objet, visibility, unite, projet, user=None, through=None, by_hand=True) -> dict:
     """Pose la portée et sa mémoire datée ; rend ce que le contenu en a suivi (`follow_content`).
-    `through` : le classeur par lequel elle est donnée — c'est lui qui fait suivre, pas l'élément."""
+    `through` : le classeur par lequel elle est donnée — c'est lui qui fait suivre, pas l'élément.
+    `by_hand` faux : un lot qui suit ses cards (`card_transfer.align_lot`), pas un retrait voulu."""
     from wama.common.models import scope_values
     objet.visibility = visibility
     # Des clés sur une ligne `ScopedVisibility`, des codes sur un manifeste (`models.scope_values`).
     for name, value in scope_values(type(objet), unite, projet).items():
         setattr(objet, name, value)
     objet.save(update_fields=['visibility', 'scope_org_unit', 'scope_project'])
-    _record_scope_share(user, objet, visibility, unite, projet, through)
+    _record_scope_share(user, objet, visibility, unite, projet, through, by_hand)
     return follow_content(objet) if through is None else {}
 
 
-def _record_scope_share(user, obj, visibility, unite, projet, through=None) -> None:
+def _record_scope_share(user, obj, visibility, unite, projet, through=None, by_hand=True) -> None:
     """La MÉMOIRE DATÉE d'un partage par portée (2026-10-06, Fabien : *« autant rester homogène »*
     avec le partage à une personne) — une ligne `ObjectGrant` sans bénéficiaire
     (`WAMA_COLLABORATION §2.1`). Réappliquer la même portée garde la date d'origine ; en changer, ou
@@ -729,13 +730,13 @@ def _record_scope_share(user, obj, visibility, unite, projet, through=None) -> N
             same.update(through_binder=None)
         return
     now = timezone.now()
-    if not shared and through is None and (line := current.order_by('-created_at').first()) is not None:
+    if by_hand and not shared and through is None and (line := current.order_by('-created_at').first()) is not None:
         from .binder_sharing import withhold_scope
         withhold_scope(obj, line)
     # Une ligne retirée qui porte encore son classeur dit un retrait À LA MAIN (`binder_sharing._withheld`) :
     # celle qu'un classeur reprend, ou qu'une AUTRE portée remplace, ne le garde pas.
     current.update(state=ObjectGrant.STATE_REVOKED, answered_at=now,
-                   **({'through_binder': None} if shared or through is not None else {}))
+                   **({'through_binder': None} if shared or through is not None or not by_hand else {}))
     if shared:
         ObjectGrant.objects.create(object_type=obj._meta.label, object_id=obj.pk,
                                    visibility=visibility, scope_org_unit_id=unite,
@@ -843,15 +844,15 @@ def partager(user, element, visibility, org_unit_id=None, project_id=None,
     _accepts_scope(user, element, visibility, unite)
     subject = _consent_gate([consent_subject(element), *content_subjects(element)], visibility, consent)
     newly_in_project = _newly_in_project(element, visibility, projet)
-    followed = _poser(element, visibility, unite, projet, user)
+    from wama.common.services.card_transfer import lots_kept_true
+    lot = batch_of(element)
+    lot_touche = lot.id if lot is not None and _porte_la_visibilite(lot) else None
+    with lots_kept_true([lot] if lot_touche else (), user):     # une sœur ouverte plus largement garde la sienne
+        followed = _poser(element, visibility, unite, projet, user)
+        if lot_touche:
+            _poser(lot, visibility, unite, projet, user)
     if subject:
         _record_consent(user, element, visibility, unite, projet, subject)
-
-    lot = batch_of(element)
-    lot_touche = None
-    if lot is not None and _porte_la_visibilite(lot):
-        _poser(lot, visibility, unite, projet, user)
-        lot_touche = lot.id
     if newly_in_project:
         _notify_project_members(user, element, projet)
 
@@ -1034,7 +1035,8 @@ def share_with_person(user, target, element_model, recipient, level: str = 'read
     if family is not None and getattr(family, 'share_needs_acceptance', False):
         return _offer_to_person(user, target, recipient, mode, surface, family, until=until)
     changed = None                      # le mode d'avant, quand un partage en vigueur change de mode
-    with transaction.atomic():
+    from wama.common.services.card_transfer import lots_kept_true
+    with transaction.atomic(), lots_kept_true(objects, user):   # collaborer sur une card n'ouvre pas ses sœurs
         for obj in objects:
             lines = ObjectGrant.objects.filter(object_type=obj._meta.label, object_id=obj.pk,
                                                beneficiary=recipient)
@@ -1046,6 +1048,12 @@ def share_with_person(user, target, element_model, recipient, level: str = 'read
             if current.filter(level=level).exists():
                 if until is not None:
                     current.filter(level=level).update(expires_at=until)
+                # Un AUTRE mode à côté (un droit accordé sur demande) : le choix du propriétaire le remplace.
+                if (type(obj), obj.pk) == (type(target), target.pk):
+                    changed = next((held for held in current.values_list('level', flat=True)
+                                    if ObjectGrant.VISIBLE_LEVELS.index(held)
+                                    > ObjectGrant.VISIBLE_LEVELS.index(level)), None)
+                current.exclude(level=level).update(state=ObjectGrant.STATE_REVOKED, answered_at=now)
                 continue
             before = current.values_list('level', flat=True).first()
             if before and (type(obj), obj.pk) == (type(target), target.pk):
@@ -1255,17 +1263,22 @@ def persons_of(obj) -> list:
     # propriétaire ne voit pas qui l'a reçu — ni nom, ni identifiant ; il en demande le retrait par
     # la ligne (`grant`), comme pour tout partage en vigueur. `unshare_pending` : un retrait de ce
     # partage attend son accord (`share_removal.request_unshare`).
-    from wama.common.services.access_requests import transmitted
+    from wama.common.services.access_requests import collaborators_of, transmitted
     from wama.common.services.share_removal import unshare_pending
+    # Qui ne fait que LIRE ce lot peut collaborer sur l'une de ses cards (`card_transfer.align_lot`).
+    partly = {u.pk for u in collaborators_of(obj)} if best else set()
     asked = {g.beneficiary_id for g in unshare_pending(obj) if not g.visibility}
     rows = []
     for g in best.values():
         hidden = transmitted(g, obj)
+        mode, some = share_mode(g.level), (g.beneficiary_id in partly and g.level != ObjectGrant.LEVEL_COLLABORATE)
+        if some:
+            mode = {**mode, 'label': f"{mode['label']}, collaboration sur certaines cards"}
         rows.append({'grant': g.pk, 'user_id': None if hidden else g.beneficiary_id,
                      'name': 'une personne (partage transmis)' if hidden else g.beneficiary.username,
                      'transmitted': hidden,
                      'through': g.through_binder.name if g.through_binder and not hidden else '',
-                     'mode': share_mode(g.level), 'since': g.answered_at or g.created_at,
+                     'mode': mode, 'partly': some, 'since': g.answered_at or g.created_at,
                      'pending': g.state == offered_state,
                      'unshare_pending': g.beneficiary_id in asked, 'until': g.expires_at})
     return rows
@@ -1280,12 +1293,15 @@ def forget(element) -> int:
     s'effaçaient. Appelé AVANT que la ligne parte, par le retrait d'une card
     (`queue_duplication.forget_traces`) et d'un lot (`BatchMixin.forget_states`) ;
     `process_runs.forget_orphans` clôt ce qu'une cascade laisse. Le consentement (`ShareConsent`)
-    reste. Rend le nombre de lignes closes ou retirées."""
-    from wama.common.models import ReceivedEntry
-    from wama.common.services.access_requests import close_all
+    reste. Un lot VIDÉ se clôt sans prévenir personne (2026-12-27) : ses cards ont changé de lot avec leurs
+    partages, ou chacune a déjà dit son retrait. Rend le nombre de lignes closes ou retirées."""
+    from wama.common.models import BatchMixin, ObjectGrant, ReceivedEntry
+    from wama.common.services.access_requests import close_all, close_lines
     if getattr(element, 'pk', None) is None:
         return 0
-    return (close_all(element)
+    emptied = isinstance(element, BatchMixin) and hasattr(element, 'items') and not element.items.exists()
+    return ((close_lines(ObjectGrant.objects.filter(object_type=element._meta.label, object_id=element.pk))
+             if emptied else close_all(element))
             + ReceivedEntry.objects.filter(object_type=element._meta.label,
                                            object_id=element.pk).delete()[0])
 

@@ -25,6 +25,7 @@ autant que partager.
 import logging
 import os
 import shutil
+from contextlib import contextmanager
 from pathlib import Path
 
 from django.db import transaction
@@ -189,7 +190,8 @@ def _hand_over_files(objects, new_owner) -> dict:
                             source, app, new_owner.pk, subfolder=copy_subfolder(name, app))
                     else:
                         _dest, copied_to[(app, name)] = copy_into_app_input(
-                            source, app, new_owner.pk, for_instance=obj, field=field,
+                            source, app, new_owner.pk, subfolder=copy_subfolder(name, app),
+                            for_instance=obj, field=field,
                             provenance_kind='app', provenance_ref=name)
                     copied += 1
                 new = copied_to[(app, name)]
@@ -231,9 +233,12 @@ def _make_theirs(obj, new_owner, fields, lists=None, *, keep_shares: bool = Fals
     """La ligne devient celle du nouveau propriétaire : ses chemins, lui, privée. Une liste de
     chemins ne voit changer que les ENTRÉES copiées (`lists` : {champ: {ancien: nouveau}}).
     `keep_shares` (la reprise d'un élément dont le propriétaire se dessaisit, 2026-12-23) : sa
-    portée reste — l'élément continue de vivre chez ceux qui l'ont reçu."""
+    portée reste — l'élément continue de vivre chez ceux qui l'ont reçu. Un modèle qui garde trace de son
+    ANCIEN propriétaire le déclare (`change_hands` : un asset, la card dont il sort)."""
     from wama.common.utils.file_references import relocated_list
     obj.refresh_from_db()
+    if hasattr(type(obj), 'change_hands'):
+        obj.change_hands(new_owner)
     _hand_over_inputs(obj, new_owner)
     for name, value in (fields or {}).items():
         setattr(obj, name, value)
@@ -300,6 +305,16 @@ def _label(obj) -> str:
                getattr(obj, 'input_filename', '') or f'#{obj.pk}')
 
 
+def _still_shared(objects, new_owner, it: str) -> str:
+    """Ce que le nouveau propriétaire lit du partage de ce qu'il reçoit : la PORTÉE est retirée, les autres
+    personnes à qui l'ancien l'avait donné la gardent (`access_requests.transmitted`) — on ne dit pas « privée »."""
+    if _persons_in_force(objects, exclude=new_owner):
+        return (f"{it} reste partagé{'e' if it == 'Elle' else ''} avec des personnes choisies par son ancien "
+                "propriétaire : ce partage ne se retire qu'avec leur accord.")
+    return (f"{it} est privé{'e' if it == 'Elle' else ''} : à vous de "
+            f"{'la' if it == 'Elle' else 'le'} partager si besoin.")
+
+
 def transfer_card(user, element, recipient, consent: bool = False, *,
                   keep_shares: bool = False) -> dict:
     """Cède `element` (une card de `user`) à `recipient`. Rend un compte-rendu
@@ -329,7 +344,7 @@ def transfer_card(user, element, recipient, consent: bool = False, *,
     notify_in_app([recipient], 'card_transferred',
                   f"{user.username} vous a transféré une card",
                   body=(f"« {_label(element)} » ({element._meta.app_label}) est désormais à vous, "
-                        f"avec ses fichiers. Elle est privée : à vous de la partager si besoin."),
+                        f"avec ses fichiers. " + _still_shared([element], recipient, 'Elle')),
                   url=f'/{element._meta.app_label}/')
     logger.info('[transfer] %s#%s : %s → %s (%d déplacé(s), %d copié(s))', element._meta.label,
                 element.pk, user.username, recipient.username, handed['moved'], handed['copied'])
@@ -372,7 +387,7 @@ def transfer_lot(user, lot, element_model, recipient, consent: bool = False, *,
     notify_in_app([recipient], 'card_transferred',
                   f"{user.username} vous a transféré un lot de {len(elements)} card(s)",
                   body=(f"Le lot ({app}) est désormais à vous, avec ses cards et leurs fichiers. "
-                        f"Il est privé : à vous de le partager si besoin."),
+                        + _still_shared(objects, recipient, 'Il')),
                   url=f'/{app}/')
     logger.info('[transfer] lot %s#%s (%d card(s)) : %s → %s (%d déplacé(s), %d copié(s))',
                 lot._meta.label, lot.pk, len(elements), user.username, recipient.username,
@@ -411,43 +426,275 @@ def _cession_lines(obj):
                                       level=ObjectGrant.LEVEL_OWN)
 
 
+def _scope_of(obj) -> tuple:
+    """La portée de `obj`, son unité et son projet avec elle — `('private',)` quand il n'en a pas."""
+    from wama.common.models import ScopedVisibility, scope_ids
+    scope = getattr(obj, 'visibility', ScopedVisibility.VIS_PRIVATE)
+    return (scope, *(scope_ids(obj) if scope != ScopedVisibility.VIS_PRIVATE else ()))
+
+
 def _audience(obj) -> tuple:
     """À qui `obj` est ouvert EN CE MOMENT : sa portée, et chaque personne avec son droit. Un lot ne se cède
     d'un bloc que si sa ligne dit la même chose que chacune de ses cards : elle garde le partage d'une card
     qui l'a quitté, et porte celui de chaque card partagée à part (`sharing._person_objects`) — ses
     héritiers recevraient les cards partagées à d'autres (relecture du 2026-12-27)."""
-    from wama.common.models import ObjectGrant, ScopedVisibility, scope_ids
-    scope = getattr(obj, 'visibility', ScopedVisibility.VIS_PRIVATE)
-    return ((scope, *(scope_ids(obj) if scope != ScopedVisibility.VIS_PRIVATE else ())),
+    from wama.common.models import ObjectGrant
+    return (_scope_of(obj),
             frozenset(ObjectGrant.in_force().filter(
                 object_type=obj._meta.label, object_id=obj.pk, beneficiary__isnull=False,
                 level__in=ObjectGrant.VISIBLE_LEVELS).values_list('beneficiary_id', 'level')))
 
 
+def _farthest(lines):
+    """Jusqu'à quand valent ces droits, le plus long l'emportant — None : sans échéance."""
+    ends = [line.expires_at for line in lines]
+    return None if None in ends else max(ends)
+
+
+def _lot_rights(by_card, cards: int) -> dict:
+    """Ce qu'un lot de `cards` cards dit à une personne, `{droit: échéance}`, d'après ce que chacune lui donne
+    (`{card: [lignes]}`) : il se VOIT aussi longtemps que l'une d'elles ; il ne donne PLUS que la lecture que si
+    TOUTES le donnent, et jusqu'à la première qui cesse."""
+    from wama.common.models import ObjectGrant
+    rank = ObjectGrant.VISIBLE_LEVELS.index
+    rights = {ObjectGrant.LEVEL_READ: _farthest([line for rows in by_card.values() for line in rows])}
+    if len(by_card) == cards:
+        level = min((max((line.level for line in rows), key=rank) for rows in by_card.values()), key=rank)
+        if level != ObjectGrant.LEVEL_READ:
+            ends = [_farthest([line for line in rows if rank(line.level) >= rank(level)]) for rows in by_card.values()]
+            until = min((end for end in ends if end is not None), default=None)
+            if until == rights[ObjectGrant.LEVEL_READ]:
+                return {level: until}
+            rights[level] = until
+    return rights
+
+
+def align_lot(lot, element_model, owner=None) -> None:
+    """La ligne de partage d'un lot dit ce que disent ses CARDS, après tout geste qui en change le contenu
+    (sortir, déplacer, fusionner une card, 2026-12-27) ou qui partage l'une d'elles : la file se lit par les lots
+    (`sharing._person_objects`), donc un lot qui GARDE le partage d'une card partie prévient des gens d'un
+    retrait qui ne les regarde pas, et un lot qui N'A PAS celui d'une card arrivée la cache à qui l'avait reçue.
+    Une card privée qui y entre le reste (`batch_common.visible_members`).
+
+    Le droit de COLLABORER se lit sur le lot pour chacune de ses cards (`access_requests.collaboration_grant`) :
+    il n'y est que si toutes le donnent (`_lot_rights`). Un droit donné par un classeur et un partage direct
+    restent deux lignes, retirées chacune à part. Personne n'est prévenu, et aucun classeur n'y lit un retrait à
+    la main : rien n'est donné ni repris, l'accès suit la card.
+
+    Un lot n'a qu'UNE portée : celle qui couvre les autres (`scope_covers`) ; quand aucune ne le fait (une unité,
+    un projet), il garde la sienne, et les cards de l'autre ne se retrouvent que par « Mes partages »."""
+    from wama.common.models import ObjectGrant, ScopedVisibility
+    from wama.common.services.share_removal import scope_covers
+    from wama.common.services.sharing import _porte_la_visibilite, _poser
+    from wama.common.utils.batch_common import batch_elements
+    cards = [c for c in batch_elements(lot, element_model) if _porte_la_visibilite(c)]
+    if not cards or not _porte_la_visibilite(lot):
+        return
+    lines = ObjectGrant.in_force().filter(beneficiary__isnull=False,
+                                          level__in=ObjectGrant.VISIBLE_LEVELS).order_by('pk')
+    given: dict = {}
+    for line in lines.filter(object_type=element_model._meta.label, object_id__in=[c.pk for c in cards]):
+        by_card = given.setdefault((line.beneficiary_id, line.through_binder_id), {})
+        by_card.setdefault(line.object_id, []).append(line)
+    said: dict = {}
+    for line in lines.filter(object_type=lot._meta.label, object_id=lot.pk):
+        said.setdefault((line.beneficiary_id, line.through_binder_id), []).append(line)
+    now = timezone.now()
+    for who in {**given, **said}:
+        wanted, held = _lot_rights(given[who], len(cards)) if who in given else {}, said.get(who, [])
+        kept = {level: next((line for line in held if line.level == level), None) for level in wanted}
+        spare = [line for line in held if line not in kept.values()]
+        for level, until in wanted.items():
+            line = kept[level] or (spare.pop() if spare else None)
+            if line is None:
+                model_line = next(iter(given[who].values()))[0]
+                ObjectGrant.objects.create(
+                    object_type=lot._meta.label, object_id=lot.pk, surface=model_line.surface,
+                    beneficiary_id=who[0], state=ObjectGrant.STATE_GRANTED, granted_by_id=model_line.granted_by_id,
+                    level=level, answered_at=now, expires_at=until, through_binder_id=who[1])
+            elif (line.level, line.expires_at) != (level, until):
+                ObjectGrant.objects.filter(pk=line.pk).update(level=level, expires_at=until)
+        ObjectGrant.objects.filter(pk__in=[line.pk for line in spare]).update(
+            state=ObjectGrant.STATE_REVOKED, answered_at=now, through_binder=None)
+    scopes = {scope: card for card in reversed(cards)
+              if (scope := _scope_of(card))[0] != ScopedVisibility.VIS_PRIVATE}
+    if not scopes:
+        if _scope_of(lot)[0] != ScopedVisibility.VIS_PRIVATE:
+            _poser(lot, ScopedVisibility.VIS_PRIVATE, None, None, owner, by_hand=False)
+        return
+    held = _scope_of(lot)
+    ranked = sorted(scopes, key=lambda scope: scope != held)              # la sienne d'abord, à égalité
+    wanted = next((wide for wide in ranked if all(wide == other or scope_covers(wide, other) for other in scopes)),
+                  ranked[0])
+    if wanted != held:
+        # Posée comme la card l'a reçue : par le même classeur, du même auteur.
+        line = ObjectGrant.in_force().filter(
+            object_type=element_model._meta.label, object_id=scopes[wanted].pk, beneficiary__isnull=True,
+            visibility=wanted[0]).select_related('granted_by', 'through_binder').first()
+        _poser(lot, *wanted, (line and line.granted_by) or owner, through=line and line.through_binder,
+               by_hand=False)
+
+
 def leave_lot(element, owner=None):
     """Sort `element` de son lot (`leave_batch`) et remet la ligne de ce lot à ce que disent les cards qui y
-    RESTENT : elle gardait sinon le partage de celle qui part, donc ses destinataires — prévenus ensuite d'un
-    retrait qui ne les regarde pas, et comptés parmi ceux du lot (`_audience`). Rend le lot quitté."""
-    from wama.common.models import ObjectGrant, ScopedVisibility
-    from wama.common.services.sharing import _porte_la_visibilite, _poser
-    from wama.common.utils.batch_common import batch_elements, leave_batch
+    RESTENT (`align_lot`) — ses destinataires seraient sinon comptés parmi ceux du lot (`_audience`). Rend le
+    lot quitté."""
+    from wama.common.utils.batch_common import batch_of, leave_batch
+    if (held := batch_of(element)) is not None:
+        carry_collaboration([held], type(element))
     lot = leave_batch(element)
-    if lot is None or not _porte_la_visibilite(lot) or not type(lot)._default_manager.filter(pk=lot.pk).exists():
-        return lot
-    left = [_audience(card) for card in batch_elements(lot, type(element))]
-    if not left:
-        return lot
-    ObjectGrant.in_force().filter(
-        object_type=lot._meta.label, object_id=lot.pk, beneficiary__isnull=False,
-        level__in=ObjectGrant.VISIBLE_LEVELS).exclude(
-        beneficiary_id__in={person for _scope, persons in left for person, _level in persons}).update(
-        state=ObjectGrant.STATE_REVOKED, answered_at=timezone.now())
-    scopes = [scope for scope, _persons in left]
-    if _audience(lot)[0] not in scopes:
-        private = ScopedVisibility.VIS_PRIVATE
-        scope = next((s for s in scopes if s[0] != private), (private, None, None))
-        _poser(lot, *scope, owner)
+    if lot is not None and (left := type(lot)._default_manager.filter(pk=lot.pk).first()) is not None:
+        align_lot(left, type(element), owner)
     return lot
+
+
+def carry_collaboration(lots, model, but=(), taken=None, spare=None) -> None:
+    """Le droit de COLLABORER porté par un LOT s'écrit sur chacune de ses cards que la personne VOIT — partager un
+    lot, c'est partager ses cards : une card le garde quand elle change de lot, et le lot peut ensuite dire moins
+    sans rien reprendre. `but` : les cards qui viennent d'y entrer — ce lot ne leur donne rien ; `taken` :
+    `(personne, card)`, celle qu'on est en train de lui retirer ; `spare` : une ligne à laisser
+    telle quelle."""
+    from wama.common.models import ObjectGrant
+    from wama.common.utils.batch_common import batch_elements
+    by_pk = {lot.pk: lot for lot in lots}
+    if not by_pk:
+        return
+    for line in ObjectGrant.in_force().filter(
+            object_type=next(iter(by_pk.values()))._meta.label, object_id__in=by_pk,
+            level=ObjectGrant.LEVEL_COLLABORATE, beneficiary__isnull=False).exclude(pk=spare).select_related('beneficiary'):
+        inside = [c.pk for c in batch_elements(by_pk[line.object_id], model)
+                  if c.pk not in but and (line.beneficiary_id, c.pk) != taken]
+        _write_collaboration(line, model, seen_by(line.beneficiary, model, inside))
+
+
+def seen_by(person, model, pks) -> list:
+    from wama.common.utils.scoping import listable_by
+    return sorted(listable_by(model._default_manager.all(), person).filter(pk__in=pks).values_list('pk', flat=True))
+
+
+def _write_collaboration(line, model, pks) -> None:
+    """Écrit sur les cards `pks` de `model` le droit de collaborer de `line` — jamais au-delà de ce droit, ni du
+    partage que la personne a de la card."""
+    from wama.common.models import ObjectGrant
+    held: dict = {}
+    for row in ObjectGrant.in_force().filter(
+            object_type=model._meta.label, object_id__in=pks, beneficiary_id=line.beneficiary_id,
+            level__in=ObjectGrant.VISIBLE_LEVELS).exclude(pk=line.pk):
+        held.setdefault(row.object_id, []).append(row)
+    for pk in pks:
+        rows = held.get(pk, [])
+        ends = [end for end in (line.expires_at, _farthest(rows) if rows else None) if end is not None]
+        until = min(ends, default=None)
+        own = [row for row in rows if row.through_binder_id == line.through_binder_id]
+        if any(row.level == ObjectGrant.LEVEL_COLLABORATE
+               and (row.expires_at is None or (until is not None and row.expires_at >= until)) for row in own):
+            continue
+        if (same := next((row for row in own if row.expires_at == until), None)) is not None:
+            ObjectGrant.objects.filter(pk=same.pk).update(level=ObjectGrant.LEVEL_COLLABORATE)
+            continue
+        ObjectGrant.objects.create(
+            object_type=model._meta.label, object_id=pk, surface=line.surface, beneficiary_id=line.beneficiary_id,
+            level=ObjectGrant.LEVEL_COLLABORATE, state=ObjectGrant.STATE_GRANTED, granted_by_id=line.granted_by_id,
+            answered_at=timezone.now(), expires_at=until, through_binder_id=line.through_binder_id)
+
+
+def lots_among(objects) -> list:
+    """`[(lot, modèle de ses cards)]` : ceux de `objects` qui sont des LOTS."""
+    from wama.common.utils.batch_common import surface_for_batch_model
+    from wama.common.utils.preview_registry import PreviewRegistry
+    surfaces = {kind: surface_for_batch_model(kind) for kind in {type(obj) for obj in objects}}
+    return [(obj, PreviewRegistry.get_model(surfaces[type(obj)])) for obj in objects if surfaces[type(obj)]]
+
+
+@contextmanager
+def lots_kept_true(objects, owner=None):
+    """Autour d'un geste qui écrit la même chose sur une card et sur son lot (un partage, une portée) : ce que le
+    lot SEUL donnait s'écrit d'abord sur ses cards (`carry_collaboration`) ; après, il redit ce qu'elles disent
+    (`align_lot`) — une sœur garde ainsi ce qu'elle avait, et rien ne s'ouvre qu'on n'ait donné."""
+    lots = lots_among(objects)
+    for lot, model in lots:
+        carry_collaboration([lot], model)
+    yield
+    for lot, model in lots:
+        align_lot(lot, model, owner)
+
+
+def seen_in(obj, person) -> list:
+    """Les cards de `obj` (un lot, ou une card) que `person` voit."""
+    from wama.common.utils.batch_common import batch_elements
+    for lot, model in lots_among([obj]):
+        return seen_by(person, model, [c.pk for c in batch_elements(lot, model)])
+    return seen_by(person, type(obj), [obj.pk])
+
+
+def settle_collaboration(grant, obj, owner) -> list:
+    """Une collaboration ACCORDÉE sur demande (`access_requests.answer`), sur `obj` — un lot, l'entrée de file, ou
+    une card. Elle vaut pour les cards que la personne voit, aussi longtemps qu'elle les voit : si le lot en
+    porte d'autres, la ligne se pose sur les premières, et le lot n'en dit rien — rend alors ces cards."""
+    from wama.common.models import ObjectGrant
+    from wama.common.services.access_requests import entry_of
+    from wama.common.utils.batch_common import batch_elements
+    model = next((model for _lot, model in lots_among([obj])), type(obj))
+    is_lot, lot = model is not type(obj), entry_of(obj)
+    seen = seen_in(obj, grant.beneficiary) if is_lot else [obj.pk]
+    whole = is_lot and len(seen) == len(batch_elements(obj, model))
+    if is_lot or lot is not obj:
+        carry_collaboration([lot], model, spare=None if whole else grant.pk)
+    if is_lot and not whole:
+        _write_collaboration(grant, model, seen[1:])
+        grant.object_type, grant.object_id = model._meta.label, seen[0]
+    if not whole:
+        rows = ObjectGrant.in_force().filter(
+            object_type=grant.object_type, object_id=grant.object_id, beneficiary_id=grant.beneficiary_id,
+            level__in=ObjectGrant.VISIBLE_LEVELS).exclude(pk=grant.pk)
+        grant.expires_at = _farthest(rows) if rows else grant.expires_at
+        grant.save(update_fields=['object_type', 'object_id', 'expires_at'])
+    if is_lot or lot is not obj:
+        align_lot(lot, model, owner)
+    return seen if is_lot and not whole else []
+
+
+def _requests_follow(lots, model) -> None:
+    """Une demande d'accès EN ATTENTE sur le lot d'une seule card vise cette card : elle la suit, plutôt que de
+    se clore avec un lot que le rangement va vider."""
+    from wama.common.models import ObjectGrant
+    from wama.common.utils.batch_common import batch_elements
+    for lot in lots:
+        waiting = ObjectGrant.objects.filter(
+            object_type=lot._meta.label, object_id=lot.pk, state=ObjectGrant.STATE_REQUESTED, offered=False,
+            level__in=(ObjectGrant.LEVEL_COLLABORATE, ObjectGrant.LEVEL_OWN))
+        if waiting.exists() and len(inside := list(batch_elements(lot, model))) == 1:
+            waiting.update(object_type=model._meta.label, object_id=inside[0].pk)
+
+
+@contextmanager
+def lots_follow(cards, owner=None):
+    """Le temps d'un RANGEMENT de `cards` (sortir d'un lot, déplacer, fusionner, regrouper à l'arrivée) : les
+    lots qu'elles quittent et ceux qui les reçoivent disent ensuite ce que disent leurs cards (`align_lot`),
+    chacune gardant le droit de collaborer qu'elle avait (`carry_collaboration`). D'un bloc : un geste qui
+    échoue ne laisse ni droit déplacé, ni lot mal dit."""
+    from wama.common.utils.batch_common import batch_of, prefetch_batches
+    cards = list(cards)
+    if not cards:
+        yield
+        return
+    model, moved = type(cards[0]), {c.pk for c in cards}
+
+    def lots_now():
+        rows = list(model._default_manager.filter(pk__in=moved))
+        prefetch_batches(rows)
+        return {lot.pk: lot for lot in map(batch_of, rows) if lot is not None}
+    with transaction.atomic():
+        before = lots_now()
+        carry_collaboration(before.values(), model)
+        _requests_follow(before.values(), model)
+        yield
+        after = lots_now()
+        carry_collaboration([lot for pk, lot in after.items() if pk not in before], model, but=moved)
+        lots = {**before, **after}
+        if lots:                                  # relus : le geste a pu en vider un, donc l'effacer
+            for lot in type(next(iter(lots.values())))._default_manager.filter(pk__in=lots):
+                align_lot(lot, model, owner)
 
 
 def _entry_to_cede(element):
@@ -474,6 +721,11 @@ def _shared_among(objects) -> list:
             .values_list('object_id', flat=True)}
     return [o for o in objects if (o._meta.label, o.pk) in granted or getattr(
         o, 'visibility', ScopedVisibility.VIS_PRIVATE) != ScopedVisibility.VIS_PRIVATE]
+
+
+def opened(element) -> bool:
+    """`element` est-il ouvert à quelqu'un d'autre EN CE MOMENT, lui-même (pas par son lot) ?"""
+    return bool(_shared_among([element]))
 
 
 def _shared_part(target, objects) -> list:
@@ -597,6 +849,19 @@ def _offer_next(owner, obj, surface: str) -> list:
     return heirs
 
 
+def place_of(target) -> str:
+    """Où le propriétaire de `target` (un élément, un lot, ou leur modèle) le trouve : sa file, ou la page de
+    sa surface (un asset de la médiathèque)."""
+    from wama.common.app_registry import app_identity
+    from wama.common.models import BatchMixin
+    from wama.common.utils.batch_common import batch_model_for
+    from wama.common.utils.preview_registry import PreviewRegistry
+    model = target if isinstance(target, type) else type(target)
+    if issubclass(model, BatchMixin) or batch_model_for(model) is not None:
+        return 'votre file'
+    return f"votre page « {app_identity(PreviewRegistry.key_of(model) or model._meta.app_label)['label']} »"
+
+
 def _give_back(owner, obj) -> None:
     """Personne n'a repris `obj` : il revient à son propriétaire (plus aucune proposition n'attend,
     `relinquished_ids` ne l'écarte plus), qui en est prévenu."""
@@ -606,7 +871,7 @@ def _give_back(owner, obj) -> None:
     notify_in_app([owner], 'ownership_returned',
                   f"Personne n'a repris « {_label(obj)} » : il vous revient",
                   body=(f"{_family_label(obj)} : vous vous en étiez dessaisi, et personne ne l'a "
-                        "accepté. Il est de nouveau dans votre file ; pour le supprimer, retirez "
+                        f"accepté. Il est de nouveau dans {place_of(obj)} ; pour le supprimer, retirez "
                         "d'abord ses partages."),
                   url=instance_page(obj) or '', app=obj._meta.app_label, item=obj)
 
@@ -627,9 +892,10 @@ def _cession_refusal(objects) -> str:
                 "de propriétaire")
     subject = next((s for s in (consent_subject(o) for o in objects) if s), '')
     if subject:
+        # « Transférer à… » est au menu d'une card ; hors des files, seul le retrait des partages reste.
+        cede = "cédez-le par « Transférer à… », ou " if place_of(objects[0]) == 'votre file' else ''
         return (f"cet élément partagé contient {subject} : il ne change pas de propriétaire sans votre "
-                "consentement — cédez-le par « Transférer à… », ou retirez d'abord ses partages pour le "
-                "supprimer")
+                f"consentement — {cede}retirez d'abord ses partages pour le supprimer")
     return ''
 
 
@@ -775,8 +1041,8 @@ def removal_notice(user, entries, element_model) -> dict:
                 + " ne seront pas supprimées. Vous vous en dessaisissez, chacune reste chez ceux qui l'ont "
                 + f"reçue{who}" + (" ; les autres sont supprimées." if others else "."))
     elif len(entries) == 1:
-        text = (f"Il est partagé : il ne sera pas supprimé. Vous vous en dessaisissez — il quitte votre "
-                f"file, reste chez ceux qui l'ont reçu{who}, et l'un d'eux pourra le reprendre. Pour le "
+        text = (f"Il est partagé : il ne sera pas supprimé. Vous vous en dessaisissez — il quitte "
+                f"{place_of(element_model)}, reste chez ceux qui l'ont reçu{who}, et l'un d'eux pourra le reprendre. Pour le "
                 "retirer aussi chez eux : « Supprimer pour tous… » ou « Effacer partout (RGPD)… », sur "
                 "la page « Partages ».")
     else:

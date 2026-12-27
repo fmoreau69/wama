@@ -132,12 +132,14 @@ def editable_or_404(model, user, *, trace: str = '', **kwargs):
 
 
 def can_edit(user, obj) -> bool:
-    """Même règle qu'`editable_or_404`, pour un objet déjà en main (cards, gabarits, tâches)."""
+    """Même règle qu'`editable_or_404`, pour un objet déjà en main (cards, gabarits, tâches) — sa visibilité
+    comprise (2026-12-27) : le droit de collaborer se lit aussi sur le LOT, où une sœur peut être privée."""
     from wama.common.models import owner_id_of
     if owner_id_of(obj) == getattr(user, 'pk', None):
         return True
     from wama.common.services.access_requests import collaboration_grant
-    return collaboration_grant(user, obj) is not None
+    return (collaboration_grant(user, obj) is not None
+            and listable_by(type(obj)._default_manager.all(), user).filter(pk=obj.pk).exists())
 
 
 def duplicable_or_404(model, user, **kwargs):

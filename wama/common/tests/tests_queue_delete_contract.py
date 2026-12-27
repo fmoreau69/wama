@@ -786,6 +786,447 @@ class DeletingACardRemovesTheFilesItOwnsTest(TestCase):
                     .values_list('object_type', 'object_id')))
                 ObjectGrant.objects.all().delete()                 # the ids of the next app are the same
 
+    def test_a_card_erased_by_any_path_takes_its_traces_along(self):
+        """Not only by its gesture : a row deleted by a script or a scenario, an account that goes with all it
+        has (`queue_duplication.follow_deletions`, 2026-12-27 : 6 195 traces of removed cards had piled up).
+        The gesture itself forgets ONCE."""
+        from unittest import mock
+
+        from wama.common.models import InputProvenance, ObjectGrant
+        from wama.common.utils import queue_duplication
+        from wama.common.utils.provenance import record_provenance
+        heir = User.objects.create_user('trace_heir', password='x')
+        for surface, route, account, model, _home in self._fleet():
+            with self.subTest(surface=surface):
+                leaving = User.objects.create_user(f'leaving_{surface}'[:30], password='x')
+                by_row, by_account = _lot_de(model, account, 2), _lot_de(model, leaving, 1)
+                kept = by_row[1].pop()
+                for lot, cards in (by_row, by_account):
+                    for card in [*cards, *([kept] if lot is by_row[0] else [])]:
+                        record_provenance(card, 'input_file', kind='temp', ref='temp/source.txt')
+                    ObjectGrant.objects.create(object_type=lot._meta.label, object_id=lot.pk, beneficiary=heir,
+                                               level='read', state=ObjectGrant.STATE_GRANTED)
+                model.objects.filter(pk=by_row[1][0].pk).delete()
+                leaving.delete()
+                self.assertEqual({kept.pk}, set(InputProvenance.objects.filter(
+                    app=model._meta.app_label, object_type=model.__name__).values_list('object_id', flat=True)))
+                self.assertEqual([by_row[0].pk], list(ObjectGrant.in_force().filter(
+                    object_type=by_row[0]._meta.label).values_list('object_id', flat=True)), 'closed, kept as a trace')
+                ObjectGrant.objects.all().delete()
+                with mock.patch.object(queue_duplication, '_forget_origins',
+                                       wraps=queue_duplication._forget_origins) as forgotten:
+                    self._delete_card(route, kept)
+                self.assertEqual(1, forgotten.call_count)
+                self.assertFalse(InputProvenance.objects.filter(
+                    app=model._meta.app_label, object_type=model.__name__).exists())
+
+    def _said_by(self, lot):
+        """`({person: level}, scope)` as the lot's own line says it now."""
+        from wama.common.models import ObjectGrant
+        return (dict(ObjectGrant.in_force().filter(
+            object_type=lot._meta.label, object_id=lot.pk, beneficiary__isnull=False,
+            level__in=ObjectGrant.VISIBLE_LEVELS).values_list('beneficiary__username', 'level')),
+            type(lot).objects.get(pk=lot.pk).visibility)
+
+    def test_a_lot_says_what_its_cards_say_after_each_queue_gesture(self):
+        """Isolated, moved, merged : a shared card stays in the queue of who received it, the lot it left no
+        longer counts them, and its private sisters stay private. The right to collaborate asked on the lot of
+        a card alone (`access_requests.request_access`) goes with the card, never to its new sisters."""
+        from wama.common.models import ObjectGrant
+        from wama.common.services.sharing import partager, share_with_person
+        from wama.common.utils.batch_common import batch_model_for
+        from wama.common.utils.scoping import can_edit
+        first, extra = (User.objects.create_user(f'moved_{i}', password='x') for i in range(2))
+        private, public = ({}, 'private'), ({}, 'public')
+        for surface, route, account, model, _home in self._fleet():
+            with self.subTest(surface=surface):
+                lots = batch_model_for(model).objects
+                gesture = lambda name, *args, **data: self.client.post(
+                    self._route_for(route, name, list(args)), data)
+
+                def lot_now(card):
+                    return batch_of(model.objects.get(pk=card.pk))
+                lot, cards = _lot_de(model, account, 3)
+                share_with_person(account, cards[0], model, first, 'read', surface=surface)
+                partager(account, cards[1], 'public')
+                self.assertEqual(200, gesture('remove_from_batch', cards[0].pk).status_code)
+                self.assertEqual(({'moved_0': 'read'}, 'private'), self._said_by(lot_now(cards[0])))
+                self.assertEqual(public, self._said_by(lot), 'the lot it left')
+                self.assertTrue(lots.visible_to(first).filter(pk=lot_now(cards[0]).pk).exists())
+
+                other, (sister,) = _lot_de(model, account, 1)
+                self.assertEqual(200, gesture('move_to_batch', cards[1].pk, batch_id=other.pk).status_code)
+                self.assertEqual(public, self._said_by(other))
+                self.assertEqual(private, self._said_by(lot))
+                self.assertFalse(model.objects.visible_to(first).filter(pk=sister.pk).exists())
+
+                asked, (alone,) = _lot_de(model, account, 1)
+                share_with_person(account, alone, model, extra, 'read', surface=surface)
+                ObjectGrant.in_force().filter(object_type=asked._meta.label, object_id=asked.pk).update(
+                    level=ObjectGrant.LEVEL_COLLABORATE)
+                self.assertEqual(200, self.client.post(self._route_for(route, 'merge', []), data={
+                    'ids': [cards[0].pk, alone.pk]}).status_code)
+                self.assertEqual(lot_now(alone).pk, lot_now(cards[0]).pk)
+                self.assertEqual({'moved_0': 'read', 'moved_1': 'read'}, self._said_by(lot_now(alone))[0],
+                                 'one card gives the right to collaborate, the lot does not')
+                self.assertEqual([True, False], [can_edit(extra, model.objects.get(pk=c.pk))
+                                                 for c in (alone, cards[0])])
+                ObjectGrant.objects.all().delete()                 # the ids of the next app are the same
+
+    def test_a_lot_never_opens_a_card_that_was_not_given(self):
+        """The right to collaborate is read on the LOT too : a private card, or one given to read, that comes in
+        is neither edited nor run by who collaborates on another (review of 2026-12-27) — and a move takes no
+        right away, whoever sees the cards by their scope included."""
+        from wama.common.models import ObjectGrant
+        from wama.common.services.sharing import partager, partager_lot, share_with_person
+        from wama.common.utils.scoping import can_edit
+        guest = User.objects.create_user('lot_guest', password='x')
+        surface, route, account, model, _home = next(iter(self._fleet()))
+        may = lambda *cards: [can_edit(guest, model.objects.get(pk=c.pk)) for c in cards]
+        move = lambda card, lot: self.assertEqual(200, self.client.post(
+            self._route_for(route, 'move_to_batch', [card.pk]), {'batch_id': lot.pk}).status_code)
+        lot, (worked, _other) = _lot_de(model, account, 2)
+        share_with_person(account, lot, model, guest, 'collaborate', nature='lot', surface=surface)
+        (_a, (secret,)), (_b, (read,)) = _lot_de(model, account, 1), _lot_de(model, account, 1)
+        share_with_person(account, read, model, guest, 'read', surface=surface)
+        move(secret, lot)
+        self.assertEqual({'lot_guest': 'read'}, self._said_by(lot)[0], 'every card given, or the lot only reads')
+        move(read, lot)
+        self.assertEqual([True, True, False, False], may(worked, _other, secret, read))
+        self.assertEqual({'lot_guest': 'read'}, self._said_by(lot)[0])
+        # The line of the lot alone still says it : a private sister stays closed (`can_edit`).
+        ObjectGrant.in_force().filter(object_type=lot._meta.label, object_id=lot.pk).update(level='collaborate')
+        self.assertEqual([False], may(secret))
+        # Collaborating on a lot everyone sees : no line on the cards, and the right stays when one leaves.
+        opened_lot, seen = _lot_de(model, account, 3)
+        partager_lot(account, opened_lot, model, 'public')
+        ObjectGrant.objects.create(object_type=opened_lot._meta.label, object_id=opened_lot.pk, surface=surface,
+                                   beneficiary=guest, level='collaborate', state=ObjectGrant.STATE_GRANTED,
+                                   granted_by=account)
+        self.client.post(self._route_for(route, 'remove_from_batch', [seen[0].pk]))
+        self.assertEqual([True, True, True], may(*seen), 'the one that left included')
+        _c, (also_public,) = _lot_de(model, account, 1)
+        partager(account, also_public, 'public')
+        move(also_public, opened_lot)
+        self.assertEqual([True, True, True, False], may(*seen, also_public), 'seen, never given')
+
+    def test_what_a_lot_gave_survives_the_removal_of_a_card_and_stops_when_one_stops(self):
+        """Collaborating was given on the LOT alone (a request is answered there) : its cards keep it when one is
+        removed. Two lines (a binder, a person) stay two ; the first card to stop ends it for the lot."""
+        from datetime import timedelta
+
+        from django.utils import timezone
+        from wama.common.models import Binder, ObjectGrant
+        from wama.common.services.access_requests import answer, request_access
+        from wama.common.services.card_transfer import leave_lot
+        from wama.common.services.sharing import share_with_person
+        from wama.common.utils.scoping import can_edit
+        guest = User.objects.create_user('kept_guest', password='x')
+        surface, route, account, model, _home = next(iter(self._fleet()))
+        may = lambda *cards: [can_edit(guest, model.objects.get(pk=c.pk)) for c in cards]
+        lot, (stays, leaves) = _lot_de(model, account, 2)
+        share_with_person(account, lot, model, guest, 'read', nature='lot', surface=surface)
+        answer(account, request_access(guest, stays, 'collaborate', surface), True)
+        leave_lot(leaves, account)
+        self.assertEqual([True, True], may(stays, leaves))
+        lot_lines = lambda: sorted(ObjectGrant.in_force().filter(
+            object_type=lot._meta.label, object_id=lot.pk).values_list('level', 'through_binder__name'), key=str)
+        # Read through a binder as well : a card given to read comes in, and no line of the lot says more.
+        binder = Binder.objects.create(user=account, name='kept')
+        ObjectGrant.objects.create(object_type=lot._meta.label, object_id=lot.pk, surface=surface, beneficiary=guest,
+                                   level='read', state=ObjectGrant.STATE_GRANTED, through_binder=binder)
+        ObjectGrant.objects.create(object_type=model._meta.label, object_id=stays.pk, surface=surface,
+                                   beneficiary=guest, level='read', state=ObjectGrant.STATE_GRANTED,
+                                   through_binder=binder)
+        _a, (read,) = _lot_de(model, account, 1)
+        share_with_person(account, read, model, guest, 'read', surface=surface)
+        move = lambda card: self.client.post(self._route_for(route, 'move_to_batch', [card.pk]), {'batch_id': lot.pk})
+        move(read)
+        self.assertEqual([('read', 'kept'), ('read', None)], lot_lines())
+        self.assertEqual([True, False], may(stays, read))
+        # Both given, one until tomorrow : the lot is seen as long as the other, worked on until tomorrow.
+        soon = timezone.now() + timedelta(days=1)
+        share_with_person(account, model.objects.get(pk=read.pk), model, guest, 'collaborate', surface=surface, until=soon)
+        self.assertEqual({('read', None), ('collaborate', soon)}, set(ObjectGrant.in_force().filter(
+            object_type=lot._meta.label, object_id=lot.pk, through_binder=None).values_list('level', 'expires_at')))
+
+    def test_collaborating_on_one_card_opens_neither_its_sister_nor_what_it_leaves(self):
+        from wama.common.models import ObjectGrant
+        from wama.common.services.access_requests import revoke
+        from wama.common.services.sharing import share_with_person
+        from wama.common.utils.scoping import can_edit
+        guest = User.objects.create_user('one_guest', password='x')
+        surface, _route, account, model, _home = next(iter(self._fleet()))
+        lot, (worked, read) = _lot_de(model, account, 2)
+        share_with_person(account, read, model, guest, 'read', surface=surface)
+        share_with_person(account, worked, model, guest, 'collaborate', surface=surface)
+        self.assertEqual([True, False], [can_edit(guest, c) for c in (worked, read)])
+        for card in (worked, read):
+            self.assertEqual({'one_guest': 'read'}, self._said_by(lot)[0])
+            revoke(account, ObjectGrant.in_force().get(object_type=model._meta.label, object_id=card.pk),
+                   consented=True)
+        self.assertEqual({}, self._said_by(lot)[0], 'an empty lot stayed in their queue')
+
+    def test_a_collaboration_granted_on_request_holds_on_the_cards_that_were_given(self):
+        """The request is answered on the lot : the right is written on its cards. It neither goes when someone
+        else, or another card, is withdrawn, nor lasts longer than the share, nor opens a sister later made public ;
+        and choosing « read » again takes it back."""
+        from datetime import timedelta
+
+        from django.utils import timezone
+        from wama.common.models import ObjectGrant
+        from wama.common.services.access_requests import answer, request_access, revoke
+        from wama.common.services.sharing import partager, share_with_person
+        from wama.common.utils.scoping import can_edit
+        guest, second = (User.objects.create_user(f'granted_{i}', password='x') for i in range(2))
+        surface, _route, account, model, _home = next(iter(self._fleet()))
+        may = lambda *cards: [can_edit(guest, model.objects.get(pk=c.pk)) for c in cards]
+        lines = lambda thing, who: ObjectGrant.in_force().filter(
+            object_type=thing._meta.label, object_id=thing.pk, beneficiary=who)
+        ask = lambda card: answer(account, request_access(guest, card, 'collaborate', surface), True)
+        with self.subTest('another person, another card withdrawn'):
+            lot, (kept, gone) = _lot_de(model, account, 2)
+            for who in (guest, second):
+                share_with_person(account, lot, model, who, 'read', nature='lot', surface=surface)
+            # As it was written until 2026-12-27 : on the lot alone.
+            lines(lot, guest).update(level='collaborate')
+            revoke(account, lines(kept, second).get(), consented=True)
+            self.assertEqual([True, True], may(kept, gone))
+            revoke(account, lines(gone, guest).get(), consented=True)
+            self.assertEqual([True, False], may(kept, gone))
+        with self.subTest('never longer than the share'):
+            soon = timezone.now() + timedelta(days=1)
+            _lot, (brief,) = _lot_de(model, account, 1)
+            share_with_person(account, brief, model, guest, 'read', surface=surface, until=soon)
+            ask(brief)
+            self.assertEqual([True], may(brief))
+            self.assertEqual({soon}, set(lines(brief, guest).values_list('expires_at', flat=True)))
+        with self.subTest('a sister never given'):
+            lot, (given, sister) = _lot_de(model, account, 2)
+            share_with_person(account, given, model, guest, 'read', surface=surface)
+            ask(given)
+            self.assertEqual({'read'}, set(lines(lot, guest).values_list('level', flat=True)))
+            partager(account, sister, 'public')
+            self.assertEqual([True, False], may(given, sister))
+            share_with_person(account, given, model, guest, 'read', surface=surface)
+            self.assertEqual([False], may(given), 'read, chosen again, left the right to change it')
+        with self.subTest('read chosen again'):
+            lot, cards = _lot_de(model, account, 2)
+            share_with_person(account, lot, model, guest, 'read', nature='lot', surface=surface)
+            ask(cards[0])
+            self.assertEqual([True, True], may(*cards))
+            share_with_person(account, lot, model, guest, 'read', nature='lot', surface=surface)
+            self.assertEqual([False, False], may(*cards))
+            # The lot said two things : seen without end, worked on until the first card stops.
+            for card, until in zip(cards, (soon, None)):
+                share_with_person(account, card, model, guest, 'collaborate', surface=surface, until=until)
+            self.assertEqual(2, lines(lot, guest).count())
+            share_with_person(account, lot, model, guest, 'read', nature='lot', surface=surface)
+            self.assertEqual([False, False], may(*cards))
+
+    def test_a_right_written_on_the_lot_alone_is_neither_lost_nor_widened(self):
+        """What a lot says alone (written so until 2026-12-27) goes to its cards BEFORE any gesture realigns it."""
+        from datetime import timedelta
+
+        from django.utils import timezone
+        from wama.common.models import Binder, ObjectGrant
+        from wama.common.services.access_requests import AccessRequestRefused, answer, request_access, revoke
+        from wama.common.services.sharing import partager, share_with_person
+        from wama.common.utils.scoping import can_edit
+        guest = User.objects.create_user('old_format', password='x')
+        surface, _route, account, model, _home = next(iter(self._fleet()))
+        may = lambda *cards: [can_edit(guest, model.objects.get(pk=c.pk)) for c in cards]
+        lines = lambda thing: ObjectGrant.in_force().filter(
+            object_type=thing._meta.label, object_id=thing.pk, beneficiary=guest)
+        with self.subTest('the scope of a card changes'):
+            lot, (given, sister) = _lot_de(model, account, 2)
+            share_with_person(account, given, model, guest, 'read', surface=surface)
+            lines(lot).update(level='collaborate')
+            partager(account, sister, 'public')
+            self.assertEqual([True, False], may(given, sister))
+            partager(account, model.objects.get(pk=sister.pk), 'private')
+            self.assertEqual([True, False], may(given, sister))
+        with self.subTest('the card received by a binder is taken back'):
+            lot, (card,) = _lot_de(model, account, 1)
+            binder = Binder.objects.create(user=account, name='gave it')
+            for thing, level, through in ((card, 'read', binder), (lot, 'read', binder), (lot, 'collaborate', None)):
+                ObjectGrant.objects.create(object_type=thing._meta.label, object_id=thing.pk, surface=surface,
+                                           beneficiary=guest, level=level, state='granted', granted_by=account,
+                                           through_binder=through)
+            revoke(account, lines(card).get(), consented=True)
+            self.assertFalse(lines(card).exists() or lines(lot).exists())
+        with self.subTest('the lot shared again keeps its longest card'):
+            lot, cards = _lot_de(model, account, 2)
+            ends = [timezone.now() + timedelta(days=n) for n in (1, 9)]
+            for card, until in zip(cards, ends):
+                share_with_person(account, card, model, guest, 'collaborate', surface=surface, until=until)
+            share_with_person(account, lot, model, guest, 'collaborate', nature='lot', surface=surface)
+            self.assertEqual({('collaborate', ends[0]), ('read', ends[1])},
+                             set(lines(lot).values_list('level', 'expires_at')))
+        with self.subTest('nothing is shared any more when the owner answers'):
+            lot, (card,) = _lot_de(model, account, 1)
+            share_with_person(account, card, model, guest, 'read', surface=surface)
+            asked = request_access(guest, card, 'collaborate', surface)
+            revoke(account, lines(card).get(), consented=True)
+            with self.assertRaises(AccessRequestRefused):
+                answer(account, asked, True)
+            asked.refresh_from_db()
+            self.assertEqual('requested', asked.state)
+
+    def test_the_queue_says_which_cards_of_a_received_lot_may_be_changed(self):
+        from unittest import mock
+
+        from wama.common.models import Notification
+        from wama.common.services.access_requests import answer, request_access
+        from wama.common.services.reception import entry_arrangement
+        from wama.common.services.sharing import persons_of, share_with_person
+        guest = User.objects.create_user('partly', password='x')
+        surface, _route, account, model, _home = next(iter(self._fleet()))
+        with self.subTest('one card received : the lot is shown as that card'):
+            lot, (given, _hidden) = _lot_de(model, account, 2)
+            share_with_person(account, given, model, guest, 'read', surface=surface)
+            answer(account, request_access(guest, given, 'collaborate', surface), True)
+            said = entry_arrangement(guest, lot, {})
+            self.assertEqual(('collaborate', set()), (said['share_mode'], said['worked_cards']))
+        with self.subTest('two cards received, one to work on'):
+            lot, (worked, read) = _lot_de(model, account, 2)
+            for card, level in ((worked, 'collaborate'), (read, 'read')):
+                share_with_person(account, card, model, guest, level, surface=surface)
+            said = entry_arrangement(guest, lot, {})
+            self.assertEqual(('read', {worked.pk}), (said['share_mode'], said['worked_cards']))
+            self.assertIn('Collaboration sur 1 card', said['share_label'])
+            self.assertEqual(1, entry_arrangement(account, lot, {})['collaborators'], 'the owner is not told')
+            (person,) = persons_of(lot)
+            self.assertEqual(('read', True), (person['mode']['key'], person['partly']))
+        with self.subTest('three cards, two received : the answer says how many'):
+            lot, cards = _lot_de(model, account, 3)
+            for card in cards[:2]:
+                share_with_person(account, card, model, guest, 'read', surface=surface)
+            answer(account, request_access(guest, cards[0], 'collaborate', surface), True)
+            self.assertIn('les 2 cards que vous en voyez',
+                          Notification.objects.filter(recipient=guest, kind='access_granted').latest('pk').body)
+        with self.subTest('a private lot costs nothing more'):
+            lot, _cards = _lot_de(model, account, 2)
+            with mock.patch('wama.common.services.access_requests.collaborators_of', side_effect=AssertionError):
+                self.assertEqual({}, entry_arrangement(account, lot, {}))
+
+    def test_a_lot_keeps_the_scope_of_the_sister_that_stays_open(self):
+        from wama.common.models import Project, ProjectMembership
+        from wama.common.services.sharing import partager
+        surface, _route, account, model, _home = next(iter(self._fleet()))
+        project = Project.objects.create(code='LOT_SISTER', name='Lot sister', owner=account)
+        ProjectMembership.objects.get_or_create(project=project, user=account, defaults={'role': 'viewer'})
+        lot, (wide, narrow) = _lot_de(model, account, 2)
+        partager(account, wide, 'public')
+        for visibility, target in (('project', project.pk), ('private', None)):
+            with self.subTest(visibility=visibility):
+                partager(account, model.objects.get(pk=narrow.pk), visibility, project_id=target)
+                self.assertEqual('public', type(lot).objects.get(pk=lot.pk).visibility,
+                                 'the public card left the queue of everyone')
+
+    def test_the_new_owner_is_told_who_else_keeps_the_card(self):
+        from wama.common.models import Notification
+        from wama.common.services.card_transfer import transfer_card
+        from wama.common.services.sharing import share_with_person
+        heir, other = (User.objects.create_user(f'heir_{i}', password='x') for i in range(2))
+        surface, _route, account, model, _home = next(iter(self._fleet()))
+        for readers, said in (((heir,), 'Elle est privée'), ((heir, other), 'Elle reste partagée')):
+            with self.subTest(readers=len(readers)):
+                _lot, (card,) = _lot_de(model, account, 1)
+                for reader in readers:
+                    share_with_person(account, card, model, reader, 'read', surface=surface)
+                with self.captureOnCommitCallbacks(execute=True):
+                    transfer_card(account, model.objects.get(pk=card.pk), heir, consent=True)
+                body = Notification.objects.filter(recipient=heir, kind='card_transferred').latest('pk').body
+                self.assertIn(said, body)
+
+    def test_a_binder_shared_to_collaborate_opens_only_what_it_holds(self):
+        from wama.common.models import Binder, ObjectGrant
+        from wama.common.services.binder_sharing import _give_person
+        from wama.common.services.sharing import share_with_person
+        from wama.common.utils.scoping import can_edit
+        guest = User.objects.create_user('binder_guest', password='x')
+        surface, _route, account, model, _home = next(iter(self._fleet()))
+        lot, (held, outside) = _lot_de(model, account, 2)
+        share_with_person(account, outside, model, guest, 'read', surface=surface)
+        binder = Binder.objects.create(user=account, name='holds one')
+        _give_person(binder, [lot, held], ObjectGrant(beneficiary=guest, level='collaborate'))
+        self.assertEqual([True, False], [can_edit(guest, c) for c in (held, outside)])
+
+    def test_a_request_waiting_on_a_lot_of_one_follows_its_card(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+        from wama.common.services.access_requests import answer, request_access
+        from wama.common.services.sharing import share_with_person
+        from wama.common.utils.scoping import can_edit
+        guest = User.objects.create_user('asking_guest', password='x')
+        surface, route, account, model, _home = next(iter(self._fleet()))
+        (_home_lot, (asked,)), (lot, (sister,)) = _lot_de(model, account, 1), _lot_de(model, account, 1)
+        soon = timezone.now() + timedelta(days=1)
+        for card in (asked, sister):
+            share_with_person(account, card, model, guest, 'read', surface=surface, until=soon)
+        waiting = request_access(guest, asked, 'collaborate', surface)
+        self.client.post(self._route_for(route, 'move_to_batch', [asked.pk]), {'batch_id': lot.pk})
+        waiting.refresh_from_db()
+        answer(account, waiting, True)
+        self.assertEqual([True, False], [can_edit(guest, model.objects.get(pk=c.pk)) for c in (asked, sister)])
+        self.assertEqual(soon, waiting.expires_at, 'the share of the card ends then')
+
+    def test_a_lot_lasts_as_long_as_its_cards_and_opens_as_wide(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+        from wama.common.models import ObjectGrant, OrgUnit, Project
+        from wama.common.services.sharing import _poser, partager, share_with_person
+        guest = User.objects.create_user('lasting_guest', password='x')
+        surface, route, account, model, _home = next(iter(self._fleet()))
+        lot, (brief, _other) = _lot_de(model, account, 2)
+        share_with_person(account, brief, model, guest, 'read', surface=surface,
+                          until=timezone.now() + timedelta(days=1))
+        _a, (lasting,) = _lot_de(model, account, 1)
+        share_with_person(account, lasting, model, guest, 'read', surface=surface)
+        project = Project.objects.create(code='LOT_SCOPE', name='Lot scope', owner=account)
+        for thing in (lot, brief):
+            _poser(thing, 'project', None, project.pk, account)
+        partager(account, lasting, 'public')
+        self.client.post(self._route_for(route, 'move_to_batch', [lasting.pk]), {'batch_id': lot.pk})
+        [line] = ObjectGrant.in_force().filter(object_type=lot._meta.label, object_id=lot.pk, beneficiary=guest)
+        self.assertIsNone(line.expires_at, 'the lot would leave their queue with the card in it')
+        self.assertEqual('public', type(lot).objects.get(pk=lot.pk).visibility, 'the widest : a lot has only one')
+        # A unit above the other covers it.
+        lab = OrgUnit.objects.create(code='LOT_LAB', name='Lab', unit_type='labo')
+        team = OrgUnit.objects.create(code='LOT_TEAM', name='Team', unit_type='equipe', parent=lab)
+        team_lot, (of_team,) = _lot_de(model, account, 1)
+        _b, (of_lab,) = _lot_de(model, account, 1)
+        for thing, unit in ((team_lot, team), (of_team, team), (of_lab, lab)):
+            _poser(thing, 'unit', unit.pk, None, account)
+        self.client.post(self._route_for(route, 'move_to_batch', [of_lab.pk]), {'batch_id': team_lot.pk})
+        self.assertEqual(lab.pk, type(team_lot).objects.get(pk=team_lot.pk).scope_org_unit_id)
+
+    def test_moving_a_card_tells_nobody_and_no_binder_takes_it_for_a_withdrawal(self):
+        from wama.common.models import Binder, Notification, ObjectGrant
+        from wama.common.services.binder_sharing import _withheld
+        from wama.common.services.sharing import partager, share_with_person
+        guest = User.objects.create_user('quiet_guest', password='x')
+        surface, route, account, model, _home = next(iter(self._fleet()))
+        binder = Binder.objects.create(user=account, name='quiet')
+        home, (alone,) = _lot_de(model, account, 1)
+        lot, cards = _lot_de(model, account, 2)
+        for card in (alone, cards[0]):
+            share_with_person(account, card, model, guest, 'read', surface=surface)
+        partager(account, cards[0], 'public')
+        ObjectGrant.in_force().update(through_binder=binder)
+        Notification.objects.all().delete()
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(self._route_for(route, 'remove_from_batch', [cards[0].pk]))
+            self.client.post(self._route_for(route, 'move_to_batch', [alone.pk]), {'batch_id': lot.pk})
+        self.assertFalse(type(home).objects.filter(pk=home.pk).exists(), 'the lot it left was emptied')
+        self.assertEqual([], list(Notification.objects.filter(recipient=guest).values_list('title', flat=True)))
+        self.assertEqual((set(), set()), (_withheld(binder, guest) - {(home._meta.label, home.pk)}, _withheld(binder)),
+                         'only the lot that is gone')
+        self.assertEqual({'quiet_guest': 'read'}, self._said_by(lot)[0])
+
     def test_a_card_opened_to_a_scope_leaves_its_private_sister_out_of_the_cession(self):
         """The scope of ONE card is posted on its lot too (`sharing.partager`)."""
         from unittest import mock
@@ -868,12 +1309,12 @@ class DeletingACardRemovesTheFilesItOwnsTest(TestCase):
         self.assertEqual([0, 1, 1], sorted(n.count('(') for n in names), names)
         self.assertEqual(1, sum('partagé : cédé' in n for n in names))
         self.assertEqual(1, sum('avec son fichier' in n for n in names))
-        self.assertFalse(any('retiré aussi' in n for n in names))
         ObjectGrant.objects.create(object_type=asset._meta.label, object_id=asset.pk, beneficiary=heir,
                                    level='read', state=ObjectGrant.STATE_GRANTED, granted_by=account)
         names = self._question(surface, 'element', card.pk)['drawn']
-        self.assertEqual(1, sum('retiré aussi à ceux' in n for n in names),
-                         'the library deletes a shared asset : the window says so')
+        self.assertEqual((2, 0), (sum('partagé : cédé' in n for n in names),
+                                  sum('avec son fichier' in n for n in names)),
+                         'a shared asset is ceded as a shared card is (2026-12-27) : the window says so')
         self.assertTrue(plain.pk)
 
     def test_a_shared_track_is_ceded_when_its_source_goes_with_what_was_drawn(self):

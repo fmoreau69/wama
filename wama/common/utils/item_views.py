@@ -477,13 +477,19 @@ def discard_element(item, *, progress_key='', on_delete=None):
     Un élément PARTAGÉ ne part pas (2026-12-23, marche M1 de `WAMA_COLLABORATION §4.8`) : son
     propriétaire s'en DESSAISIT (`card_transfer.relinquish_element`) — il quitte sa file et continue
     de vivre chez ceux qui l'ont reçu, un héritier pouvant le reprendre. Rend alors ce compte-rendu
-    (None quand l'élément est retiré) ; lève `RefusDePartage` quand il ne peut changer de main."""
+    (None quand l'élément est retiré) ; lève `RefusDePartage` quand il ne peut changer de main.
+
+    Un élément qui n'est pas une card DÉCLARE son retrait (`discard`, un asset de la médiathèque) : même
+    décision de partage, puis son propre geste."""
     from wama.common.services.card_transfer import relinquish_element
     from wama.common.utils.process_control import withdraw_release_grant
     from wama.common.utils.queue_duplication import release_card_files
     relinquished = relinquish_element(item)
     if relinquished is not None:
         return relinquished
+    if hasattr(type(item), 'discard'):
+        item.discard()
+        return None
     withdraw_release_grant(item)
     task_id = getattr(item, 'task_id', '') or ''
     if task_id:

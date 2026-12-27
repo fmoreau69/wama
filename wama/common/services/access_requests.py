@@ -72,6 +72,22 @@ def collaboration_grant(user, obj):
     return _granted(user, objects, ObjectGrant.LEVEL_COLLABORATE)
 
 
+def cards_worked_on(user, lot) -> tuple:
+    """`(les cards de `lot` où `user` collabore, celles qu'il voit)`, en identifiants — `(∅, ∅)` si `lot` n'en est
+    pas un, ou s'il n'y collabore sur aucune. Le lot ne dit « collaborer » que si TOUTES ses cards le donnent
+    (`card_transfer.align_lot`) : ceci dit lesquelles, quand ce n'est pas le cas."""
+    from wama.common.services.card_transfer import lots_among, seen_by
+    from wama.common.utils.batch_common import batch_elements
+    for _lot, model in lots_among([lot]):
+        given = set(ObjectGrant.in_force().filter(
+            object_type=model._meta.label, beneficiary=user,
+            level=ObjectGrant.LEVEL_COLLABORATE).values_list('object_id', flat=True))
+        if given and given & (inside := {card.pk for card in batch_elements(lot, model)}):
+            seen = set(seen_by(user, model, inside))
+            return given & seen, seen
+    return set(), set()
+
+
 def record_collaborator_gesture(user, obj, signal: str, detail=None) -> None:
     """Le geste d'un COLLABORATEUR sur la card d'un autre, au journal des faits (`RunOutcome`) —
     E3 (« le journal garde qui a relancé ») et E4 (« le dernier enregistrement gagne, TRACÉ »).
@@ -89,13 +105,19 @@ def record_collaborator_gesture(user, obj, signal: str, detail=None) -> None:
 
 
 def collaborators_of(obj) -> list:
-    """Les personnes qui COLLABORENT sur cet élément (droit accordé sur lui ou sur son entrée)."""
+    """Les personnes qui COLLABORENT sur cet élément (droit accordé sur lui ou sur son entrée ; d'un LOT, sur
+    l'une de ses cards — cherché seulement s'il est partagé : sa ligne suit celles de ses cards)."""
     from django.contrib.auth import get_user_model
     from django.db.models import Q
+    from wama.common.services.card_transfer import lots_among
+    from wama.common.utils.batch_common import batch_elements
     entry = entry_of(obj)
     q = Q(object_type=obj._meta.label, object_id=obj.pk)
     if entry is not obj:
         q |= Q(object_type=entry._meta.label, object_id=entry.pk)
+    elif ObjectGrant.in_force().filter(q, level__in=ObjectGrant.VISIBLE_LEVELS, beneficiary__isnull=False).exists():
+        for lot, model in lots_among([obj]):
+            q |= Q(object_type=model._meta.label, object_id__in=[c.pk for c in batch_elements(lot, model)])
     ids = (ObjectGrant.in_force().filter(q, level=ObjectGrant.LEVEL_COLLABORATE)
            .values_list('beneficiary_id', flat=True))
     return list(get_user_model().objects.filter(pk__in=set(ids)))
@@ -189,7 +211,7 @@ def answer(owner, grant: ObjectGrant, accept: bool, consent: bool = False) -> di
         raise AccessRequestRefused('seul le propriétaire répond à une demande')
     if grant.state != ObjectGrant.STATE_REQUESTED:
         raise AccessRequestRefused('cette demande a déjà reçu une réponse')
-    report = {}
+    report, worked = {}, []
     if accept:
         mode = _mode(grant.level)
         if grant.level == ObjectGrant.LEVEL_OWN:
@@ -201,13 +223,20 @@ def answer(owner, grant: ObjectGrant, accept: bool, consent: bool = False) -> di
                 report = transfer_card(owner, obj, grant.beneficiary, consent=consent)
         elif mode is None or not mode['available']:
             raise AccessRequestRefused("ce mode n'existe pas encore : la demande ne peut être accordée")
+        elif grant.level == ObjectGrant.LEVEL_COLLABORATE:
+            from wama.common.services.card_transfer import seen_in
+            if not seen_in(obj, grant.beneficiary):
+                raise AccessRequestRefused(f"« {_label(obj)} » n'est plus partagé avec {grant.beneficiary.username} : "
+                                           "partagez-le d'abord, puis acceptez la demande")
     with transaction.atomic():
         grant.state = ObjectGrant.STATE_GRANTED if accept else ObjectGrant.STATE_REFUSED
         grant.granted_by = owner
         grant.answered_at = timezone.now()
         grant.save(update_fields=['state', 'granted_by', 'answered_at'])
         if accept and grant.level == ObjectGrant.LEVEL_COLLABORATE:
+            from wama.common.services.card_transfer import settle_collaboration
             from wama.common.services.sharing import follow_content
+            worked = settle_collaboration(grant, obj, owner)
             follow_content(obj, grant.beneficiary)
     if not accept:
         notify_in_app([grant.beneficiary], 'access_request_refused',
@@ -217,8 +246,11 @@ def answer(owner, grant: ObjectGrant, accept: bool, consent: bool = False) -> di
     elif grant.level == ObjectGrant.LEVEL_COLLABORATE:
         notify_in_app([grant.beneficiary], 'access_granted',
                       f"{owner.username} vous a accordé la collaboration",
-                      body=(f"« {_label(obj)} » ({obj._meta.app_label}) : vous pouvez en modifier "
-                            "les réglages et le relancer. La suppression reste au propriétaire."),
+                      body=((f"« {_label(obj)} » ({obj._meta.app_label}), les {len(worked)} cards que vous en "
+                             "voyez : vous pouvez en modifier les réglages et les relancer. "
+                             if len(worked) > 1 else
+                             f"« {_label(target(grant) or obj)} » ({obj._meta.app_label}) : vous pouvez en modifier "
+                             "les réglages et le relancer. ") + "La suppression reste au propriétaire."),
                       url=_job_url(obj))
     return {'state': grant.state, **report}
 
@@ -351,7 +383,8 @@ def answer_offer(user, grant: ObjectGrant, accept: bool, reason: str = '') -> di
 
 
 def _covered_lines(grant, obj):
-    """Les lignes que `grant` entraîne avec lui (même personne, même niveau, en vigueur) : sur un
+    """Les lignes que `grant` entraîne avec lui (même personne, en vigueur, quel qu'en soit le mode : un lot peut
+    dire « lecture » d'une card où l'on collabore, `card_transfer.align_lot`) : sur un
     LOT, celles de ses éléments ; sur un ÉLÉMENT, celle de son lot — si aucun autre élément du lot
     ne reste partagé à cette personne. C'est le miroir du partage, qui écrit aux deux niveaux
     (`sharing.share_with_person`) : retirer l'un sans l'autre laisserait un lot vide, ou une card
@@ -360,19 +393,18 @@ def _covered_lines(grant, obj):
     from wama.common.utils.batch_common import batch_elements, batch_model_for
     from wama.common.utils.preview_registry import PreviewRegistry
     # Un droit donné par un classeur n'entraîne que ceux du même classeur, un partage direct que les siens.
-    same = ObjectGrant.in_force().filter(beneficiary_id=grant.beneficiary_id, level=grant.level,
-                                         through_binder_id=grant.through_binder_id)
+    same = ObjectGrant.in_force().filter(beneficiary_id=grant.beneficiary_id, level__in=ObjectGrant.VISIBLE_LEVELS,
+                                         through_binder_id=grant.through_binder_id).exclude(pk=grant.pk)
     element_model = PreviewRegistry.get_model(grant.surface) if grant.surface else None
     if element_model is not None and type(obj) is batch_model_for(element_model):
         ids = [e.pk for e in batch_elements(obj, element_model)]
-        return list(same.filter(object_type=element_model._meta.label, object_id__in=ids))
-    lot = entry_of(obj)
-    if lot is obj:
-        return []
-    others = [e.pk for e in batch_elements(lot, type(obj)) if e.pk != obj.pk]
-    if others and same.filter(object_type=obj._meta.label, object_id__in=others).exists():
-        return []
-    return list(same.filter(Q(object_type=lot._meta.label, object_id=lot.pk)))
+        return list(same.filter(Q(object_type=element_model._meta.label, object_id__in=ids)
+                                | Q(object_type=obj._meta.label, object_id=obj.pk)))
+    lot, here = entry_of(obj), Q(object_type=obj._meta.label, object_id=obj.pk)
+    others = [e.pk for e in batch_elements(lot, type(obj)) if e.pk != obj.pk] if lot is not obj else []
+    if lot is obj or (others and same.filter(object_type=obj._meta.label, object_id__in=others).exists()):
+        return list(same.filter(here))
+    return list(same.filter(here | Q(object_type=lot._meta.label, object_id=lot.pk)))
 
 
 #: Ce que dit le refus de retirer un partage TRANSMIS (`transmitted`).
@@ -413,14 +445,20 @@ def revoke(owner, grant: ObjectGrant, *, notify: bool = True, consented: bool = 
         raise AccessRequestRefused("ce droit n'est pas en vigueur")
     if transmitted(grant, obj) and not consented:
         raise AccessRequestRefused(TRANSMITTED_REFUSAL)
-    now = timezone.now()
-    covered = _covered_lines(grant, obj)
+    now, lot = timezone.now(), entry_of(obj)
     with transaction.atomic():
+        if lot is not obj:
+            from wama.common.services.card_transfer import align_lot, carry_collaboration
+            # Ce que le lot seul donnait reste aux autres cards — pas à celle qu'on lui retire.
+            carry_collaboration([lot], type(obj), taken=(grant.beneficiary_id, obj.pk))
+        covered = _covered_lines(grant, obj)
         grant.state = ObjectGrant.STATE_REVOKED
         grant.answered_at = now
         grant.save(update_fields=['state', 'answered_at'])
         ObjectGrant.objects.filter(pk__in=[g.pk for g in covered]).update(
             state=ObjectGrant.STATE_REVOKED, answered_at=now)
+        if lot is not obj:
+            align_lot(lot, type(obj), owner)      # une card de moins : le lot ne dit que ce qu'il en reste
         from wama.common.services.sharing import follow_content
         follow_content(obj, grant.beneficiary)    # un classeur : ce qu'il donnait à cette personne suit
     if notify:

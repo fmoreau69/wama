@@ -65,12 +65,14 @@ class KeptRevisionOutputsTest(TestCase):
         self.addCleanup(lambda: (revisions._KEEPING.clear(), revisions._KEEPING.update(saved)))
 
     def _card(self, model):
-        """Une card de `model` dont un champ fichier désigne un vrai fichier CHEZ l'app."""
+        """Une card de `model` dont un champ fichier désigne un vrai fichier CHEZ l'app. Son nom porte le
+        MODÈLE : deux modèles d'une app (l'Enhancer) au même numéro partageaient le fichier, et quatre tests
+        rougissaient les jours où leurs compteurs coïncidaient (2026-12-27)."""
         from wama.common.tests.tests_queue_delete_contract import _instance
         from wama.common.utils.media_paths import app_media_dir
         item = _instance(model, self.user)
         field = next(f.name for f in model._meta.concrete_fields if isinstance(f, models.FileField))
-        rel = f"{app_media_dir(model._meta.app_label, self.user.id, 'output')}/kept_{item.pk}.md"
+        rel = f"{app_media_dir(model._meta.app_label, self.user.id, 'output')}/kept_{model._meta.model_name}_{item.pk}.md"
         self._write(rel, 'version 1')
         setattr(item, field, rel)
         item.save()
@@ -104,7 +106,7 @@ class KeptRevisionOutputsTest(TestCase):
         found = (os.path.relpath(os.path.join(d, n), self.root).replace('\\', '/')
                  for d, _s, names in os.walk(self.root) for n in names)
         return sorted(p for p in found if p.startswith(home)
-                      and re.match(rf'kept_{item.pk}[._]', os.path.basename(p)))
+                      and re.match(rf'kept_{item._meta.model_name}_{item.pk}[._]', os.path.basename(p)))
 
     def test_a_revision_points_its_file_and_the_next_pass_writes_a_new_one(self):
         from wama.common.models import ItemRevision
@@ -340,7 +342,7 @@ class WholeVersionTest(TestCase):
         folder = app_media_dir(item._meta.app_label, self.user.id, 'output')
         for name in results:
             field = item._meta.get_field(name)
-            rels = [f'{folder}/{name}_{item.pk}_{n}.{ext}' for n in (0, 1)]
+            rels = [f'{folder}/{name}_{item._meta.model_name}_{item.pk}_{n}.{ext}' for n in (0, 1)]
             if isinstance(field, models.FileField) or name in listed:
                 for n, rel in enumerate(rels):
                     self._write(rel, f'{tag} {n}')
@@ -817,7 +819,7 @@ class KeptVersionsInASurfaceTest(TestCase):
         app = model._meta.app_label
         field = next(f.name for f in model._meta.concrete_fields if isinstance(f, models.FileField))
         item = _instance(model, self.user)
-        rel = f"{app_media_dir(app, self.user.id, 'output')}/versions_{item.pk}.md"
+        rel = f"{app_media_dir(app, self.user.id, 'output')}/versions_{model._meta.model_name}_{item.pk}.md"
         path = os.path.join(self.root, rel)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, 'w', encoding='utf-8') as out:

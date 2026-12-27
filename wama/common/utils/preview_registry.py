@@ -65,6 +65,8 @@ class PreviewRegistry:
             'file_field': file_field,
             'user_field': user_field,
         }
+        from wama.common.utils.queue_duplication import follow_deletions
+        follow_deletions(model_class)            # une card effacée, par quelque chemin que ce soit, emporte ses traces
         logger.debug(f"Registered preview adapter for {app_name}: {model_class.__name__}")
 
     @classmethod

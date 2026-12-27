@@ -3819,7 +3819,7 @@ class ACardCarriesItsPipelineTest(TestCase):
         item = self._card()
         card_pipelines.set_added(item, self._graph())
         address = card_pipelines.address(item)
-        self.model.objects.filter(pk=item.pk).delete()
+        self.model.objects.filter(pk=item.pk)._raw_delete('default')   # an ordinary deletion takes them along
         PipelineExtension.objects.filter(**address).update(
             updated_at=timezone.now() - timedelta(seconds=process_runs.ORPHAN_GRACE_SECONDS + 60))
         self.assertGreaterEqual(process_runs.forget_orphans(dry_run=True)['orphans'], 1)

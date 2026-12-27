@@ -141,6 +141,17 @@ class UserAsset(MediaDurationMixin, _AttributesMixin, ScopedVisibility, models.M
         nature = ASSET_NATURES.get(self.asset_type)
         return nature.personal if nature else ''
 
+    def discard(self) -> None:
+        """Le retrait d'un asset, que lisent les gestes communs (`item_views.discard_element` : la page, le
+        menu d'une card, « Supprimer pour tous », l'effacement RGPD) — il n'est pas une card."""
+        from .services import delete_asset
+        delete_asset(self)
+
+    def change_hands(self, new_owner) -> None:
+        """L'asset passe à `new_owner` (`card_transfer`) : ce qui le tenait à son ancien propriétaire reste à lui."""
+        from .services import leave_owner
+        leave_owner(self, new_owner)
+
     @property
     def file_size_display(self):
         """Taille lisible (Ko, Mo)."""

@@ -159,6 +159,9 @@ def wrap_in_batch(item, *, batch_model, item_model, fk_name, item_extra=None,
         bkw.update(batch_extra(item) if callable(batch_extra) else dict(batch_extra))
     batch = batch_model.objects.create(**bkw)
     attach_to_batch(item, batch, 0, item_model=item_model, fk_name=fk_name, item_extra=item_extra)
+    from wama.common.services.card_transfer import align_lot, opened
+    if opened(item):              # une card PARTAGÉE qui n'avait plus de lot (reprise par un autre propriétaire) :
+        align_lot(batch, type(item), item.user)      # sans la ligne du lot, elle disparaîtrait de la file des autres
     return batch
 
 

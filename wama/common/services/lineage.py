@@ -209,8 +209,9 @@ def issued_from(instances=(), paths=(), *, model=None):
     return _of_model(qs, model, 'derived') if model is not None else qs
 
 
-def issued_elements(items, *, limit=None, before=None) -> list:
-    """`[(relation, élément)]` — les CARDS et les ASSETS issus de `items`, chacun une fois, d'après les liens.
+def issued_elements(items, *, limit=None, before=None, paths=()) -> list:
+    """`[(relation, élément)]` — les CARDS et les ASSETS issus de `items` (et des fichiers `paths`), chacun une
+    fois, d'après les liens.
     Une lecture par modèle, quel que soit le nombre d'éléments. `limit` borne les liens lus (une vue) ;
     `before` : ceux qui existaient à cette date."""
     from django.apps import apps
@@ -223,7 +224,7 @@ def issued_elements(items, *, limit=None, before=None) -> list:
         if obj is not None and (type(obj), str(obj.pk)) not in seen:
             seen.add((type(obj), str(obj.pk)))
             found.append((relation, obj))
-    links = list(issued_from(items).exclude(derived_object_id='').filter(relation__in=(
+    links = list(issued_from(items, paths).exclude(derived_object_id='').filter(relation__in=(
         L.RELATION_COPY, *CUTS, L.RELATION_INPUT, L.RELATION_ASSET),
         **({'created_at__lte': before} if before is not None else {})).order_by('pk')[:limit])
     wanted = {}
@@ -241,24 +242,37 @@ def issued_elements(items, *, limit=None, before=None) -> list:
     return found
 
 
-def left_to(owner, objects, before=None, staying=()) -> list:
+def _carries(obj, paths) -> bool:
+    """`obj` porte-t-il lui-même l'un de ces fichiers (un champ, une liste, un port) ?"""
+    from wama.common.utils.file_references import card_files
+    from wama.common.utils.port_fields import input_rows
+    held = {name for _field, name in card_files(obj)} | {_norm(row.file.name) for row in input_rows(obj)}
+    return not held.isdisjoint(paths)
+
+
+def left_to(owner, objects, before=None, staying=(), paths=()) -> list:
     """Ce que `owner` GARDE quand `objects` partent (un effacement, une cession — `ROUTE §10.7.17`,
     marche ④) : ses cards et ses assets qui en sont issus, et ce qui est issu d'eux chez lui. Retirer une
     source ne retire pas ses pistes (`DerivedCardMixin`) : le geste le DIT, il ne les emporte pas.
     `staying` : ceux des `objects` qui vont RESTER (`removal_notice`, `stuck`) — ce qui vient d'eux, même
-    par une card qui part, reste avec eux : la question comme le geste de « Tout effacer »."""
+    par une card qui part, reste avec eux : la question comme le geste de « Tout effacer ».
+    `paths` : des FICHIERS qui partent avec eux, ou seuls (le gestionnaire de fichiers, la médiathèque,
+    2026-12-27). Une card qui PORTE encore l'un d'eux n'en est pas seulement tirée : elle le perd, et la
+    suppression le dit à part (`file_references.usage`)."""
     from wama.common.models import owner_id_of
     if staying:
         theirs = {(type(o), o.pk) for o in left_to(owner, staying, before)}
-        return [o for o in left_to(owner, objects, before) if (type(o), o.pk) not in theirs]
+        return [o for o in left_to(owner, objects, before, paths=paths) if (type(o), o.pk) not in theirs]
     seen = {(type(o), o.pk) for o in objects}
     kept, frontier = [], list(objects)
-    while frontier:
-        born = [obj for _relation, obj in issued_elements(frontier, before=before)
+    paths = {_norm(path) for path in paths if path}
+    while frontier or paths:
+        born = [obj for _relation, obj in issued_elements(frontier, before=before, paths=paths)
                 if (type(obj), obj.pk) not in seen and owner_id_of(obj) == owner.pk]
         seen.update((type(obj), obj.pk) for obj in born)
+        born = [obj for obj in born if not (paths and _carries(obj, paths))]
         kept += born
-        frontier = born
+        frontier, paths = born, set()
     return kept
 
 
@@ -283,19 +297,16 @@ def _is_running(obj) -> bool:
 
 def removal_names(kept) -> list:
     """`left_names` pour la case d'une SUPPRESSION (`remove_left`) : chacun avec ce qui lui arrivera
-    quand ce n'est pas une simple suppression — en cours, il reste ; partagé, il est cédé ; asset, son
+    quand ce n'est pas une simple suppression — en cours, il reste ; partagé, il est cédé ; asset seul, son
     fichier part avec lui ; versé au RAG, son document y reste (la règle d'un retrait)."""
     from wama.common.memory.index import rag_documents_from
-    from wama.common.services.card_transfer import _shared_among, ceded_on_removal
+    from wama.common.services.card_transfer import ceded_on_removal
     from wama.media_library.models import UserAsset
     names = []
     for obj in kept:
-        asset = isinstance(obj, UserAsset)
         notes = (['traitement en cours : il restera'] if _is_running(obj) else
-                 ['de la médiathèque, avec son fichier'
-                  + (' ; partagé : retiré aussi à ceux qui l’ont reçu' if _shared_among([obj]) else '')]
-                 if asset else
-                 ['partagé : cédé, pas supprimé'] if ceded_on_removal(obj) else [])
+                 ['partagé : cédé, pas supprimé'] if ceded_on_removal(obj) else
+                 ['de la médiathèque, avec son fichier'] if isinstance(obj, UserAsset) else [])
         if rag_documents_from(obj.user, [obj]):
             notes.append('son document reste dans votre RAG')
         names.append(_label(obj) + (f" ({' ; '.join(notes)})" if notes else ''))
@@ -306,9 +317,10 @@ def remove_left(owner, kept) -> dict:
     """Retirer AUSSI ce que `owner` avait tiré de ce qui vient de partir (`left_to`, lu AVANT le
     retrait) — la case décochée de la confirmation (décision de Fabien du 2026-12-27 : la fenêtre
     « propose les choix de suppression »). Chacun par SON geste : une card par le retrait de sa file
-    (`batch_views.discard_entry` : ses fichiers sont libérés, une card partagée est cédée), un asset
-    par celui de la médiathèque (`delete_asset`). Ce qui résiste reste, et se dit — une card EN COURS
-    aussi : on ne retire pas sous une tâche qui écrit encore, la règle de « Tout effacer ».
+    (`batch_views.discard_entry` : ses fichiers sont libérés), un asset par celui de la médiathèque, que son
+    modèle déclare (`UserAsset.discard`) — partagé, l'un comme l'autre est cédé. Ce qui résiste reste, et se
+    dit — une card EN COURS aussi : on ne retire pas sous une tâche qui écrit encore, la règle de « Tout
+    effacer ».
 
     Rend `{'removed': [{'surface', 'id', 'batch'}], 'message'}` — `batch` : ce que devient le lot de
     la card (`batch_common.batch_state`), pour que la page la retire en place."""
@@ -320,8 +332,6 @@ def remove_left(owner, kept) -> dict:
     from wama.common.utils.batch_views import discard_entry, element_declaration
     from wama.common.utils.item_views import wake_lot_of
     from wama.common.utils.preview_registry import PreviewRegistry
-    from wama.media_library.models import UserAsset
-    from wama.media_library.services import delete_asset
     removed, ceded, left = [], 0, []
     for before in kept:
         model, name = type(before), _label(before)
@@ -334,10 +344,7 @@ def remove_left(owner, kept) -> dict:
         wake = wake_lot_of(obj) if element_declaration(model) is not None else None
         try:
             with transaction.atomic():
-                if isinstance(obj, UserAsset):
-                    snapshot = None
-                    delete_asset(obj)
-                elif element_declaration(model) is not None:
+                if element_declaration(model) is not None or hasattr(model, 'discard'):
                     snapshot = batch_snapshot(obj)
                     discard_entry(obj, model)
                 else:

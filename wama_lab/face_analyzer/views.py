@@ -674,22 +674,15 @@ def get_frame_data(request, session_id):
 @login_required
 @require_http_methods(["POST", "DELETE"])
 def delete_session(request, session_id):
-    """Delete an analysis session."""
-    logger.info(f"Deleting session {session_id} for user {request.user.username}")
+    """Retire une session par le geste commun (`item_views.discard_element`, 2026-12-27) : ses fichiers sont
+    LIBÉRÉS, jamais effacés sans qu'on le demande ; ses traces partent avec elle. `drawn=1` : aussi ce que
+    l'utilisateur en a tiré."""
+    from wama.common.services.lineage import left_to
+    from wama.common.utils.item_views import discard_element, drawn_answer, drawn_too
     session = get_object_or_404(AnalysisSession, id=session_id, user=request.user)
-
-    # Delete associated files
-    if session.input_file:
-        logger.debug(f"Deleting input file: {session.input_file.path}")
-        session.input_file.delete()
-    if session.output_file:
-        logger.debug(f"Deleting output file: {session.output_file.path}")
-        session.output_file.delete()
-
-    session.delete()
-    logger.info(f"Session {session_id} deleted successfully")
-
-    return JsonResponse({'success': True})
+    drawn = left_to(request.user, [session]) if drawn_too(request) else []
+    discard_element(session)
+    return JsonResponse({'success': True, **drawn_answer(request.user, drawn)})
 
 
 @login_required

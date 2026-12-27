@@ -1246,6 +1246,155 @@ def check_released_files():
     return _bilan(verdicts)
 
 
+def check_removal_outside_queues():
+    """La fenêtre commune d'un retrait, là où il n'y a pas de file (2026-12-27) : gestionnaire de fichiers,
+    médiathèque, Lab. (ok, detail)
+
+      ① un fichier dont une card a gardé une COPIE, supprimé dans le gestionnaire : la fenêtre nomme cette
+        card, case laissée → elle reste ; ② idem, cochée → elle part avec lui ;
+      ③ un asset PARTAGÉ, renommé puis supprimé dans la médiathèque : la fenêtre dit qu'il est cédé ; il quitte la page,
+        vit chez qui l'a reçu, qui se le voit proposer ;
+      ④ une session du Cam Analyzer, supprimée par son bouton : la fenêtre propose sa vidéo, case laissée →
+        la session part, la vidéo reste, dite inutilisée ; ⑤ idem au Face Analyzer, cochée → le fichier part.
+    """
+    from django.contrib.auth import get_user_model
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.models import LineageLink, ObjectGrant, ReleasedFile
+    from wama.common.services import lineage
+    from wama.common.services.nightly_tests import SkipScenario, get_test_dev_user
+    from wama.common.services.sharing import share_with_person
+    from wama.common.utils.media_paths import app_media_dir
+    from wama.converter.models import ConversionBatch, ConversionJob
+    from wama.media_library.models import UserAsset
+    from wama_lab.cam_analyzer.models import AnalysisSession, CameraView
+    from wama_lab.face_analyzer.models import AnalysisSession as FaceSession
+
+    token, uid = _test_session_key('cam_analyzer'), _test_account_id('cam_analyzer')
+    heir = get_test_dev_user()
+    if not (token and uid and heir) or heir.pk == uid:
+        raise SkipScenario('deux comptes de test distincts sont nécessaires')
+    user = get_user_model().objects.get(pk=uid)
+    temp = Path(settings.MEDIA_ROOT) / f'users/{uid}/temp'
+
+    def witness(folder, name, suffix='.mp4'):
+        folder.mkdir(parents=True, exist_ok=True)
+        made.append(_temoin(folder, name, suffix))
+        return made[-1]
+
+    def drawn_card(rel):
+        job = ConversionJob.objects.create(
+            user=user, input_filename=rel.rsplit('/', 1)[-1], media_type='video', output_format='',
+            status='PENDING', batch=ConversionBatch.objects.create(user=user, total=1))
+        lineage.record(job, relation=LineageLink.RELATION_INPUT, path=rel, user=user)
+        cards.append(job)
+        return job
+
+    def exists(row):
+        return _in_plain_thread(lambda: type(row).objects.filter(pk=row.pk).exists())
+
+    made, cards, rows, verdicts, before = [], [], [], [], _session_keys()
+    seen = "() => (window.__wamaConfirmSeen || []).splice(0)"
+    try:
+        kept_source, taken_source = (witness(temp, f'wama_temoin_source_{n}.mp4') for n in ('laisse', 'coche'))
+        kept_card, taken_card = (drawn_card(f'users/{uid}/temp/{p.name}') for p in (kept_source, taken_source))
+        asset = UserAsset(user=user, name='Témoin cédé', asset_type='video')
+        asset.file.name = f"{app_media_dir('media_library', uid, 'assets')}/wama_temoin_cede.mp4".replace('//', '/')
+        shelf = witness((Path(settings.MEDIA_ROOT) / asset.file.name).parent, 'wama_temoin_cede.mp4')
+        asset.save()
+        rows.append(asset)
+        share_with_person(user, asset, UserAsset, heir, 'read', surface='media_library')
+        video = witness(Path(settings.MEDIA_ROOT) / app_media_dir('cam_analyzer', uid, 'input'), 'wama_temoin_cam.mp4')
+        cam = AnalysisSession.objects.create(user=user, name='Témoin du retrait')
+        rows.append(cam)
+        camera = CameraView(session=cam, position='front')
+        camera.video_file.name = video.relative_to(settings.MEDIA_ROOT).as_posix()
+        camera.save()
+        face_video = witness(Path(settings.MEDIA_ROOT) / app_media_dir('face_analyzer', uid, 'input'),
+                             'wama_temoin_face.mp4')
+        face = FaceSession.objects.create(user=user, input_file=face_video.relative_to(settings.MEDIA_ROOT).as_posix())
+        rows.append(face)
+        video_rel = camera.video_file.name
+        with sync_playwright() as p:
+            nav, page, errors = _ouvrir(p, token)
+            try:
+                def opened(path):
+                    page.goto(BASE_URL + path, wait_until='domcontentloaded', timeout=60000)
+                    page.wait_for_function('() => !!(window.WamaApp && WamaApp.confirmRemoval && window.WamaQueueActions)',
+                                           timeout=30000)
+                    page.wait_for_timeout(1500)
+                    page.evaluate(seen)
+
+                def asked_after(gesture, arg):
+                    page.evaluate(gesture, arg)
+                    page.wait_for_function("() => (window.__wamaConfirmSeen || []).length", timeout=20000)
+                    return page.evaluate(seen)
+
+                opened('/converter/')
+                for source, card, tick in ((kept_source, kept_card, False), (taken_source, taken_card, True)):
+                    set_confirm_extra(page, 'drawn', tick)
+                    asked = asked_after('(path) => FileManager.deleteFile(path)', f'users/{uid}/temp/{source.name}')
+                    _until(lambda: not source.exists() and (not tick or not exists(card)), page)
+                    verdicts.append((len(asked) == 1 and asked[0].get('extras') == ['drawn'],
+                                     f'fichier : la fenêtre propose ce qui en a été tiré ({asked})'))
+                    verdicts.append((not source.exists() and exists(card) is not tick,
+                                     f"case {'cochée : la card part' if tick else 'laissée : la card reste'}"))
+                set_confirm_extra(page, 'drawn', False)
+
+                opened('/media-library/?tab=video')
+                card = f".asset-card[data-id='{asset.pk}']"
+                page.wait_for_selector(card, timeout=30000)
+                page.evaluate("(s) => document.querySelector(s + ' .edit-btn').click()", card)
+                page.wait_for_selector('#editName', state='visible', timeout=10000)
+                page.fill('#editName', 'Témoin renommé')
+                page.click('#saveEditBtn')
+                page.wait_for_selector('#editName', state='hidden', timeout=10000)
+                verdicts.append((_in_plain_thread(lambda: UserAsset.objects.get(pk=asset.pk).name) == 'Témoin renommé',
+                                 'asset : « Modifier » enregistre le nom'))
+                asked = asked_after("(s) => document.querySelector(s + ' .delete-btn').click()", card)
+                page.wait_for_selector(card, state='detached', timeout=20000)
+                verdicts.append((len(asked) == 1 and 'ne sera pas supprimé' in asked[0]['text']
+                                 and 'Médiathèque' in asked[0]['text'],
+                                 f'asset partagé : la fenêtre dit qu’il est cédé ({asked})'))
+                offered = _in_plain_thread(lambda: ObjectGrant.objects.filter(
+                    beneficiary=heir, level=ObjectGrant.LEVEL_OWN, object_type=UserAsset._meta.label,
+                    object_id=asset.pk, state=ObjectGrant.STATE_OFFERED).exists())
+                verdicts.append((exists(asset) and shelf.exists() and offered,
+                                 'il a quitté la page, vit avec son fichier, proposé à qui l’a reçu'))
+
+                for path, row, button, media, tick in (
+                        ('/lab/cam-analyzer/', cam, '.delete-session-btn[data-id="%s"]', video, False),
+                        ('/lab/face-analyzer/', face, '.delete-session[data-session-id="%s"]', face_video, True)):
+                    opened(path)
+                    set_delete_files(page, tick)
+                    page.wait_for_selector(button % row.pk, state='attached', timeout=30000)
+                    asked = asked_after('(s) => document.querySelector(s).click()', button % row.pk)
+                    page.wait_for_selector(button % row.pk, state='detached', timeout=20000)
+                    _until(lambda: not tick or not media.exists(), page)
+                    verdicts.append((len(asked) == 1 and asked[0]['option'],
+                                     f'{path} : la fenêtre propose son fichier ({asked})'))
+                    verdicts.append((not exists(row) and media.exists() is not tick,
+                                     f"session partie, fichier {'supprimé' if tick else 'gardé'}"))
+                unused = _in_plain_thread(lambda: ReleasedFile.objects.filter(path=video_rel).exists())
+                verdicts.append((unused, 'la vidéo gardée est dite inutilisée'))
+                verdicts.append(_console(errors))
+            finally:
+                nav.close()
+    finally:
+        _drop_new_sessions(before)
+        for row in rows:
+            ObjectGrant.objects.filter(object_type=row._meta.label, object_id=row.pk).delete() \
+                if isinstance(row.pk, int) else None
+            type(row).objects.filter(pk=row.pk).delete()
+        for job in cards:
+            ConversionJob.objects.filter(pk=job.pk).delete()
+            ConversionBatch.objects.filter(pk=job.batch_id).delete()
+        for path in made:
+            ReleasedFile.objects.filter(path=path.relative_to(settings.MEDIA_ROOT).as_posix()).delete()
+            path.unlink(missing_ok=True)
+    return _bilan(verdicts)
+
+
 def check_received_card_duplicate():
     """⧉ sur une card REÇUE crée une card À SOI : privée, ses fichiers copiés chez soi, l'original
     intact (2026-10-01, `WAMA_COLLABORATION §3bis`, mode lecture). (ok, detail)
@@ -1779,6 +1928,7 @@ def check_collaboration_cycle():
                                      'retiré : de nouveau en lecture seule (dès l’accord)'))
                 finally:
                     nav.close()
+            verdicts += _partly_worked_lot(owner, requester, recipient_token)
     finally:
         from .ui_smoke_matching import drop_usage
         drop_usage(requester, item)
@@ -1794,6 +1944,57 @@ def check_collaboration_cycle():
         BatchDescription.objects.filter(pk=owner_batch.pk).delete()
         source.unlink(missing_ok=True)
     return _bilan(verdicts)
+
+
+def _partly_worked_lot(owner, requester, token) -> list:
+    """Un lot REÇU de deux cards dont UNE se modifie (2026-12-27, `reception.received_mode`) : elle se déverrouille
+    seule — ⚙ en édition —, sa sœur et le lot restent en lecture. Rend les verdicts ; retire ses témoins."""
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.models import Notification, ObjectGrant, ReceivedEntry
+    from wama.common.services.sharing import share_with_person
+    from wama.describer.models import BatchDescription, BatchDescriptionItem, Description
+    lot, verdicts = BatchDescription.objects.create(user=owner, total=2), []
+    cards = [Description.objects.create(user=owner, filename=f'wama_temoin_mixte_{n}.txt') for n in range(2)]
+    pks = [lot.pk, *(c.pk for c in cards)]
+    try:
+        for row, (card, level) in enumerate(zip(cards, ('collaborate', 'read'))):
+            BatchDescriptionItem.objects.create(batch=lot, description=card, row_index=row)
+            share_with_person(owner, card, Description, requester, level, surface='describer')
+        with sync_playwright() as p:
+            nav, page, errors = _ouvrir(p, token)
+            try:
+                page.goto(BASE_URL + '/describer/', wait_until='networkidle', timeout=60000)
+                group = page.locator(f'.batch-group[data-batch-id="{lot.pk}"]')
+                worked, read = (group.locator(f'.wama-card[data-id="{c.pk}"]') for c in cards)
+                label = group.evaluate("g => getComputedStyle(g.querySelector('.is-batch'), '::before').content")
+                verdicts.append(('Collaboration sur 1 card' in label, f'lot mixte : la pastille le dit ({label})'))
+                group.locator('.collapse').first.evaluate("c => c.classList.add('show')")
+                dim = "b => parseFloat(getComputedStyle(b).opacity) < 0.6"
+                verdicts.append((not worked.locator('.wama-cycle-btn').first.evaluate(dim)
+                                 and read.locator('.wama-cycle-btn').first.evaluate(dim),
+                                 'lot mixte : ▶ actif sur la card en collaboration, estompé sur sa sœur'))
+                read.locator('.wama-cycle-btn').first.click()
+                notice = page.locator('.wama-readonly-notice')
+                verdicts.append((notice.count() == 1 and 'Lecture seule' in notice.inner_text(),
+                                 'lot mixte : ▶ de la sœur dit « Lecture seule »'))
+                page.keyboard.press('Escape')
+                worked.locator('.settings-btn').first.click()
+                page.wait_for_selector('.modal.show', timeout=15000)
+                page.wait_for_timeout(800)
+                verdicts.append((page.locator('.modal.show [data-wama-ro-banner]').count() == 0
+                                 and page.locator('.modal.show .save-settings-btn:visible').count() >= 1,
+                                 'lot mixte : ⚙ de la card en collaboration s’ouvre en édition'))
+                verdicts.append(_console(errors))
+            finally:
+                nav.close()
+    finally:
+        ObjectGrant.objects.filter(beneficiary=requester, object_type__startswith='describer.', object_id__in=pks).delete()
+        ReceivedEntry.objects.filter(recipient=requester, object_type__startswith='describer.', object_id__in=pks).delete()
+        Notification.objects.filter(recipient=requester, kind='share_received', title__contains='wama_temoin_mixte').delete()
+        Description.objects.filter(pk__in=pks[1:]).delete()
+        BatchDescription.objects.filter(pk=lot.pk).delete()
+    return verdicts
 
 
 def check_person_share_cycle():
@@ -3222,6 +3423,11 @@ def register_menu_scenarios():
                          "(case décochée) ; gardé, il est dit en rouge ; seulement désigné, rien "
                          "n'est proposé ; un retrait hors confirmation l'annonce",
              run=lambda ctx: check_released_files(), timeout_s=240)
+    register(id='common.removal_outside_queues', app='common', stage='ui',
+             description="La fenêtre commune d'un retrait hors des files : un fichier du gestionnaire "
+                         "nomme ce qui en a été tiré (case laissée, puis cochée), un asset partagé est "
+                         "cédé, une session du Cam Analyzer et du Face Analyzer propose son fichier",
+             run=lambda ctx: check_removal_outside_queues(), timeout_s=240)
     register(id='common.received_card_duplicate', app='common', stage='ui',
              description="⧉ sur une card REÇUE crée une card à soi : privée, fichiers copiés chez "
                          "soi, original intact",

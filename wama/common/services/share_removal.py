@@ -43,10 +43,14 @@ RAG tirés de lui chez tout le monde et les fichiers qu'il possède partent ; ch
 est prévenu. Restent les lignes de partage closes (qui, quand — aucun contenu), pour un litige.
 """
 import logging
+import os
 from datetime import timedelta
 
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
+
+from wama.common.services.card_transfer import place_of
 
 logger = logging.getLogger(__name__)
 
@@ -536,9 +540,9 @@ def request_removal(user, entry, element_model) -> dict:
     done = (f" Retiré aussitôt à {', '.join(immediate)}." if immediate else '')
     return {'removal_requested': True, 'parties': names + immediate, 'requested': names,
             'withdrawn_now': immediate,
-            'message': (f"Demande de retrait envoyée à {len(names)} partage(s). Il quitte votre "
-                        "file ; il sera supprimé quand chacun aura consenti — sinon il restera chez "
-                        "ceux qui le gardent." + done) if not settle else
+            'message': (f"Demande de retrait envoyée à {len(names)} partage(s). Il quitte "
+                        f"{place_of(entry)} ; il sera supprimé quand chacun aura consenti — sinon il "
+                        "restera chez ceux qui le gardent." + done) if not settle else
                        "Personne n'avait à y consentir : il est retiré pour tous." + done}
 
 
@@ -736,9 +740,9 @@ def cancel_request(user, entry, element_model=None, *, person=None) -> dict:
     logger.info('[removal] %s#%s : %s annule %d demande(s) de retrait', entry._meta.label,
                 entry.pk, user.username, len(rows))
     return {'cancelled': len(rows),
-            'message': ("Demande annulée : il revient dans votre file, rien n'est effacé."
+            'message': (f"Demande annulée : il revient dans {place_of(entry)}, rien n'est effacé."
                         if erasing else
-                        "Demande annulée : il revient dans votre file, rien n'est retiré."
+                        f"Demande annulée : il revient dans {place_of(entry)}, rien n'est retiré."
                         if for_all else "Demande annulée : le partage reste en place.")}
 
 
@@ -832,12 +836,15 @@ def _withdraw_scope(objects, owner, through=None) -> None:
     from wama.common.models import ScopedVisibility
     from wama.common.services.sharing import (_porte_la_visibilite, _poser, _record_consent,
                                               consent_subject)
-    for o in objects:
-        if _porte_la_visibilite(o) and getattr(o, 'visibility', '') != ScopedVisibility.VIS_PRIVATE:
-            _poser(o, ScopedVisibility.VIS_PRIVATE, None, None, owner, through=through)
-            subject = consent_subject(o)
-            if subject:
-                _record_consent(owner, o, ScopedVisibility.VIS_PRIVATE, None, None, subject)
+    from wama.common.services.card_transfer import lots_kept_true
+    objects = list(objects)
+    with lots_kept_true(objects, owner):             # une sœur de lot peut rester ouverte
+        for o in objects:
+            if _porte_la_visibilite(o) and getattr(o, 'visibility', '') != ScopedVisibility.VIS_PRIVATE:
+                _poser(o, ScopedVisibility.VIS_PRIVATE, None, None, owner, through=through)
+                subject = consent_subject(o)
+                if subject:
+                    _record_consent(owner, o, ScopedVisibility.VIS_PRIVATE, None, None, subject)
 
 
 def _withdraw_level(entry, objects, owner) -> None:
@@ -1016,7 +1023,7 @@ def _settle(owner, entry, element_model) -> None:
     except RefusDePartage as refusal:
         notify_in_app([owner], 'ownership_returned', f"« {label} » reste partagé, et vous revient",
                       body=(f"{family} : tous n'ont pas consenti à son retrait, et il ne peut changer "
-                            f"de main ({refusal}). Il est de nouveau dans votre file."),
+                            f"de main ({refusal}). Il est de nouveau dans {place_of(entry)}."),
                       url=element_url(entry), app=entry._meta.app_label, item=entry)
         return
     if (report or {}).get('partial'):         # un lot partagé en partie : le reste, lui, est retiré
@@ -1277,10 +1284,10 @@ def request_erasure(user, entry, element_model, copies: bool = True, drawn: bool
     # Sans administrateur pour la valider, la demande reste posée : son échéance l'exécute — le droit
     # de la personne ne dépend pas de l'existence d'un tiers.
     return {'erasure_requested': True, 'erased': False, 'copies': found, 'drawn': len(mine),
-            'message': ((f"Demande d'effacement envoyée aux administrateurs : il quitte votre file, et "
+            'message': ((f"Demande d'effacement envoyée aux administrateurs : il quitte {place_of(entry)}, et "
                          f"sera effacé partout{with_them} dès qu'un administrateur l'aura validé (au "
                          f"plus tard sous {days} jours).") if told else
-                        (f"Aucun administrateur ne peut valider cette demande : il quitte votre file, "
+                        (f"Aucun administrateur ne peut valider cette demande : il quitte {place_of(entry)}, "
                          f"et sera effacé partout{with_them} sous {days} jours."))}
 
 
@@ -1325,7 +1332,7 @@ def _answer_erasure(user, grant, accept: bool, reason: str = '') -> dict:
         return {'state': grant.state, **report}
     notify_in_app([owner], ERASURE_REFUSED_KIND,
                   f"{_who(user)}, administrateur, a refusé l'effacement de « {_label(obj)} »",
-                  body=f"{_family_label(obj)} : il est de nouveau dans votre file. Motif : {reason}",
+                  body=f"{_family_label(obj)} : il est de nouveau dans {place_of(obj)}. Motif : {reason}",
                   url=element_url(obj), app=obj._meta.app_label, item=obj)
     return {'state': grant.state, 'erased': False}
 
@@ -1390,12 +1397,14 @@ def erase(owner, entry, element_model, *, by=None, expired=False, copies=False, 
     # Les fichiers en DERNIER, la base déjà effacée : un fichier qui résiste se dit au journal, il ne
     # fait pas revenir un élément à moitié effacé (`delete_released` revérifie qu'aucune card ne
     # s'en sert).
+    # Un asset a supprimé le sien par son propre geste (`UserAsset.discard`) : on compte ce qui n'est plus là.
     try:
-        deleted = delete_released(owner, paths=files)['deleted'] if files else []
+        if files:
+            delete_released(owner, paths=files)
     except Exception:
         logger.exception('[erasure] %s#%s : fichiers non supprimés (%s)', entry._meta.label, entry.pk,
                          ', '.join(map(str, files)))
-        deleted = []
+    deleted = [f for f in files if not os.path.lexists(os.path.join(settings.MEDIA_ROOT, f))]
     erased_copies = _erase_copies(others, label)
     erased_mine, resisting = _erase_drawn(owner, mine) if drawn else (0, [])
     if resisting:

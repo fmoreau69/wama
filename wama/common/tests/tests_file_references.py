@@ -490,6 +490,49 @@ class FileManagerGesturesTest(_TempMediaMixin, TestCase):
                                 'le lien de la card désigne le fichier là où il est')
 
 
+    def _drawn_from(self, surface, account, model, rel):
+        """A card that keeps a COPY of `rel`, and one that carries `rel` itself : both are linked to it."""
+        from wama.common.models import LineageLink
+        from wama.common.services import lineage
+        copy = self._card_pointing_at(model, account, self._write(self._temp(account, f'copy_{surface}.bin')))[0]
+        holder = self._card_pointing_at(model, account, rel)[0]
+        for card in (copy, holder):
+            lineage.record(card, relation=LineageLink.RELATION_INPUT, path=rel, user=account)
+        return copy, holder
+
+    def test_deleting_a_file_names_what_was_drawn_from_it_and_takes_it_only_when_asked(self):
+        """2026-12-27 : the file manager says what the user made from a file (a card that copied it), as the
+        window of a card does. The card that still CARRIES the file is said by `in_use` and only detached."""
+        from wama.common.services.lineage import left_names
+        for surface, account, model in self._fleet():
+            for route, asked in (('api_delete', True), ('api_delete', False), ('api_delete_all', True)):
+                with self.subTest(surface=surface, route=route, asked=asked):
+                    self._login(account)
+                    rel = self._write(f'users/{account.id}/temp/drawn_{surface}_{route}_{asked}/source.bin')
+                    copy, holder = self._drawn_from(surface, account, model, rel)
+                    path = rel if route == 'api_delete' else rel.rsplit('/', 1)[0]
+                    query = {'path': path, **({'folder': '1'} if route == 'api_delete_all' else {})}
+                    read = self.client.get(reverse('common:api_rag_from_files'), query).json()['drawn']
+                    self.assertEqual(1, len(read), read)
+                    self.assertIn(left_names([copy])[0], read[0])
+                    _, said = self._post(route, {'path': path, 'confirm': True, 'drawn': asked})
+                    self.assertEqual(not asked, model.objects.filter(pk=copy.pk).exists())
+                    self.assertTrue(model.objects.filter(pk=holder.pk).exists(), 'detached, never taken')
+                    self.assertEqual([copy.pk] if asked else [],
+                                     [gone['id'] for gone in said.get('drawn', {}).get('removed', [])])
+                    model.objects.filter(pk__in=[copy.pk, holder.pk]).delete()
+
+    def test_a_file_still_used_keeps_what_was_drawn_from_it_until_confirmed(self):
+        """The first request only ASKS (`in_use`) : it takes nothing, ticked or not."""
+        surface, account, model = next(self._fleet())
+        self._login(account)
+        rel = self._write(self._temp(account, 'asked_first.bin'))
+        copy, _holder = self._drawn_from(surface, account, model, rel)
+        _, said = self._post('api_delete', {'path': rel, 'drawn': True})
+        self.assertTrue(said['in_use'])
+        self.assertTrue(model.objects.filter(pk=copy.pk).exists())
+
+
 class PointingInsteadOfCopyingTest(_TempMediaMixin, TestCase):
     """Un fichier DÉJÀ dans l'arbre de l'utilisateur est POINTÉ, pas recopié.
 

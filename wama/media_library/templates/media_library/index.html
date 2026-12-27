@@ -418,8 +418,8 @@ const ML_URLS = {
     counts:          "{% url 'media_library:api_counts' %}",
     list:            "{% url 'media_library:api_list' %}",
     upload:          "{% url 'media_library:api_upload' %}",
-    edit:            "{% url 'media_library:api_edit' pk=0 %}".replace('/0/', '/'),
-    delete:          "{% url 'media_library:api_delete' pk=0 %}".replace('/0/', '/'),
+    edit:            "{% url 'media_library:api_edit' pk=0 %}",      // l'identifiant prend la place du 0 (`assetUrl`)
+    delete:          "{% url 'media_library:api_delete' pk=0 %}",
     systemList:      "{% url 'media_library:api_system_list' %}",
     providers:       "{% url 'media_library:api_providers_list' %}",
     providerSearch:  "{% url 'media_library:api_provider_search' %}",

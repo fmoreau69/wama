@@ -343,41 +343,60 @@
         const text = (confirmAttr || defaultText) + (seen ? '\n\nSeulement parmi ce que montre '
             + seen.name + ' : ce que le filtre masque reste dans la file.' : '');
         return previewFreedFiles(removalTarget(btn, nature)).then(function (found) {
-            const files = found.files, rag = found.rag, shared = found.shared;
-            // Une entrée est cédée OU supprimée ; une file, ou un lot partagé en partie, font les deux.
-            const alone = nature !== 'queue' && !shared.partial;
-            if (shared.refused) {
-                const why = 'Rien n’est supprimé : ' + shared.refused + '.';
-                if (window.WamaApp && WamaApp.toast) WamaApp.toast(why, 'warning'); else alert(why);
-                return Object.assign({}, nothing, { ok: false });
-            }
-            const question = (!shared.text ? text
-                : alone ? shared.text : text + '\n\n' + shared.text)
-                + (seen && found.drawn.length ? '\n\nLa case ci-dessous, cochée, vaut aussi pour des '
-                    + 'cards que ce filtre masque.' : '')
-                + (found.unread ? '\n\nWAMA n’a pas pu lire ce qui en dépend (partages, fichiers, éléments '
-                    + 'tirés de lui) : dans le doute, annulez et réessayez.' : '');
-            if (!(window.WamaApp && WamaApp.ask)) {
-                return Object.assign({}, nothing, { ok: window.confirm(question) });
-            }
-            const one = files.length === 1;
-            const option = files.length ? {
-                label: one ? 'Supprimer aussi son fichier — plus aucune card ne l’utilisera'
-                           : 'Supprimer aussi les ' + files.length + ' fichiers que plus aucune card n’utilisera',
-                checked: false,
-            } : null;
-            // La case du RAG : la brique commune (`WamaApp.ragRemovalExtras`), la même que le
-            // gestionnaire de fichiers et la médiathèque — elle dit aussi quand il est partagé.
-            const extras = drawnExtras(found.drawn, 'Supprimer').concat(WamaApp.ragRemovalExtras(rag));
-            return WamaApp.ask({ text: question, okLabel: alone && shared.text ? 'M’en dessaisir' : 'Supprimer',
-                                 option: option, extras: extras,
-                                 details: files.map(function (f) { return f.name; }) })
-                .then(function (a) {
-                    return { ok: a.ok, files: files, deleteFiles: a.ok && a.option, rag: rag,
-                             removeRag: !!(a.ok && a.extras && a.extras.rag),
-                             drawn: !!(a.ok && a.extras && a.extras.drawn) };
-                });
+            return askRemoval(found, text, { queue: nature === 'queue', filtered: !!seen });
         });
+    }
+
+    // LA fenêtre d'un retrait, à partir de ce que le serveur en a lu — celle de la file, du gestionnaire
+    // de fichiers, de la médiathèque et du Lab (`WamaApp.confirmRemoval`, 2026-12-27). `queue` : toute
+    // une file ; `filtered` : seulement ce qu'elle montre.
+    function askRemoval(found, text, of) {
+        const nothing = { ok: true, files: [], deleteFiles: false, rag: [], removeRag: false, drawn: false };
+        of = of || {};
+        const files = found.files || [], rag = found.rag || [], shared = found.shared || {};
+        const drawn = found.drawn || [];
+        // Une entrée est cédée OU supprimée ; une file, ou un lot partagé en partie, font les deux.
+        const alone = !of.queue && !shared.partial;
+        if (shared.refused) {
+            const why = 'Rien n’est supprimé : ' + shared.refused + '.';
+            if (window.WamaApp && WamaApp.toast) WamaApp.toast(why, 'warning'); else alert(why);
+            return Promise.resolve(Object.assign({}, nothing, { ok: false }));
+        }
+        const question = (!shared.text ? text
+            : alone ? shared.text : text + '\n\n' + shared.text)
+            + (of.filtered && drawn.length ? '\n\nLa case ci-dessous, cochée, vaut aussi pour des '
+                + 'cards que ce filtre masque.' : '')
+            + (found.unread ? '\n\nWAMA n’a pas pu lire ce qui en dépend (partages, fichiers, éléments '
+                + 'tirés de lui) : dans le doute, annulez et réessayez.' : '');
+        if (!(window.WamaApp && WamaApp.ask)) {
+            return Promise.resolve(Object.assign({}, nothing, { ok: window.confirm(question) }));
+        }
+        const one = files.length === 1;
+        const option = files.length ? {
+            label: one ? 'Supprimer aussi son fichier — plus aucune card ne l’utilisera'
+                       : 'Supprimer aussi les ' + files.length + ' fichiers que plus aucune card n’utilisera',
+            checked: false,
+        } : null;
+        // La case du RAG : la brique commune (`WamaApp.ragRemovalExtras`), la même que le
+        // gestionnaire de fichiers et la médiathèque — elle dit aussi quand il est partagé.
+        const extras = drawnExtras(drawn, 'Supprimer').concat(WamaApp.ragRemovalExtras(rag));
+        return WamaApp.ask({ text: question, okLabel: alone && shared.text ? 'M’en dessaisir' : 'Supprimer',
+                             option: option, extras: extras,
+                             details: files.map(function (f) { return f.name; }) })
+            .then(function (a) {
+                return { ok: a.ok, files: files, deleteFiles: a.ok && a.option, rag: rag,
+                         removeRag: !!(a.ok && a.extras && a.extras.rag),
+                         drawn: !!(a.ok && a.extras && a.extras.drawn) };
+            });
+    }
+
+    // Après un retrait RÉUSSI hors d'une file : ce que la fenêtre a décidé (RAG, fichiers libérés), les
+    // cards de cette page parties avec lui, et ce que dit un partage — cédé, pas supprimé.
+    function settleRemoval(answer, data) {
+        if (data && data.relinquished && data.message && window.WamaApp && WamaApp.toast) {
+            WamaApp.toast(data.message, 'info');
+        }
+        return settleFreedFiles(answer).then(function () { dropDrawn(data && data.drawn); });
     }
 
     // Après le retrait : les documents du RAG que l'utilisateur a demandé de retirer aussi — par la
@@ -1826,6 +1845,9 @@
                                 removeCard: standardFollowUp,
                                 // La case « aussi ce que vous en avez tiré » (page « Partages »).
                                 drawnExtras: drawnExtras,
+                                // La fenêtre d'un retrait et sa suite, pour ce qui n'est pas une file
+                                // (`WamaApp.confirmRemoval` / `settleRemoval`).
+                                askRemoval: askRemoval, settleRemoval: settleRemoval,
                                 onBatchSettings: onBatchSettings,
                                 onBatchStarted: onBatchStarted,
                                 onBatchStartBody: onBatchStartBody,

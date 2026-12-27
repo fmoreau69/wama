@@ -1012,11 +1012,12 @@ class MenuDeCardSousV8Test(TestCase):
             self.skipTest('py_mini_racer absent de ce venv : pas de V8 pour exécuter la brique')
 
     def test_le_menu_d_une_card_garde_ses_quatre_gestes_dans_l_ordre(self):
-        """Contre-épreuve de l'extraction du 18/09 : rien n'a bougé pour la card."""
+        """Contre-épreuve de l'extraction du 18/09 : rien n'a bougé pour la card — « Filiation » s'y est
+        ajoutée le 2026-12-26 (`ROUTE §10.7.17`, marche ③), sur la card seule."""
         vus = json_v8(self.ctx, "(function () { var c = carteFactice({surface: 'converter', pk: '7'});"
                                 "return WamaCardMenu.entreesCompletes(c, [c])." + LIBELLES + "; })()")
         self.assertEqual(vus, ['Partager…', 'Envoyer vers…', 'Ajouter à la médiathèque…',
-                               'Ajouter au RAG'])
+                               'Ajouter au RAG', 'Filiation'])
 
     def test_les_gestes_d_element_sont_les_MEMES_pour_des_coordonnees_nues(self):
         """Ce que l'arbre consomme : par coordonnées, sans card — même liste moins « Envoyer

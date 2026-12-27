@@ -657,6 +657,19 @@ section qui la concerne et dans le CHANGELOG.
   ensemble (contraintes mouvement ET marquages), écrire `camera.ground_homography` par caméra,
   brancher sur le placement des objets (fusion bas-de-bbox ⟷ pinhole).
 
+## Retirer une session (2026-12-27)
+
+« Supprimer » d'une session, et la croix d'une caméra, passent par le geste commun de WAMA
+(`item_views.discard_element` ; la fenêtre et ses cas : `ROUTE §10.7.17`). Les vidéos ne sont plus effacées
+avec elle : elles sont LIBÉRÉES, donc proposées à la suppression par une case décochée, puis rangées dans
+« Inutilisés ». Une vidéo qu'une session dupliquée utilise encore n'est ni proposée ni touchée ; la croix d'une
+caméra, elle, l'effaçait sans regarder. Les caméras se déclarent sur le modèle (`AnalysisSession.removal_parts`).
+
+⏳ Restent sur le disque, comme avant : les fichiers CALCULÉS d'une session — vidéos anonymisées
+(`utils/display_anonymization.py`) et cartes de profondeur (`DepthFrame`). Les effacer demande de regarder
+d'abord si une session dupliquée lit les mêmes : la duplication recopie les lignes, pas les fichiers.
+Mesuré le 2026-12-27 : aucun n'est aujourd'hui sans sa session (une session, 96 cartes, 8 vidéos, 850 Mo).
+
 ## Autres limites connues / chantiers ouverts
 
 1. **Unification distance/vitesse par track** (bascule `track_speed_unified`, OFF, à

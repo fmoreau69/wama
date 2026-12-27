@@ -252,8 +252,8 @@ def _checked_add(user, asset_type: str, filename: str, name: str, attributes, li
         raise LibraryAddRefused(f"Extension .{ext} non admise pour « {asset_type} ». "
                                 f"Formats : {', '.join(admis)}")
     asset_name = (name or '').strip() or Path(filename).stem
-    if UserAsset.objects.filter(user=user, name=asset_name, asset_type=asset_type).exists():
-        raise LibraryAddRefused(f'Un asset « {asset_name} » de ce type existe déjà.', status=409)
+    if taken := name_taken(user, asset_name, asset_type):
+        raise LibraryAddRefused(taken, status=409)
     stated, provenance = _stated_on_add(asset_type, attributes, license, author, source_url)
     return asset_name, ext, stated, provenance
 
@@ -619,8 +619,8 @@ def export_item_to_library(user, app: str, pk: int, asset_type: str = '', name: 
         nom_fichier, contenu = chemin.name, None
         nom = (name or '').strip() or chemin.stem
 
-    if UserAsset.objects.filter(user=user, name=nom, asset_type=asset_type).exists():
-        return {'error': f'Un asset « {nom} » de ce type existe déjà.'}
+    if taken := name_taken(user, nom, asset_type):
+        return {'error': taken}
 
     # Traçabilité : d'où vient cet asset. `ia-généré` est la convention déjà posée par composer.
     etiquettes = [t for t in (app, 'ia-généré', (detail or {}).get('engine_effective')
@@ -768,9 +768,30 @@ def _move_back_to_origin(asset) -> bool:
 
 def assets_of_item(user, app: str, pk: int):
     """Les assets de `user` rangés depuis l'élément `app#pk` — par la PROVENANCE, jamais par le nom
-    (renommable, et deux éléments peuvent rendre un fichier de même nom)."""
+    (renommable, et deux éléments peuvent rendre un fichier de même nom). Celui dont il se dessaisit n'en
+    est plus (`owned_by`)."""
     from .models import UserAsset
-    return UserAsset.objects.filter(user=user, source_app=app, source_pk=pk)
+    return UserAsset.objects.owned_by(user).filter(source_app=app, source_pk=pk)
+
+
+def leave_owner(asset, new_owner) -> None:
+    """`asset` quitte son propriétaire (`UserAsset.change_hands`, 2026-12-27). Sa card d'origine reste à
+    l'ancien : elle retrouve son fichier à sa place (l'héritier en a reçu une copie) et l'asset ne la nomme
+    plus — la filiation, elle, dit toujours d'où il vient. Un nom que le nouveau propriétaire a déjà pris dans
+    cette nature est numéroté (`unique_together`)."""
+    from .models import UserAsset
+    _move_back_to_origin(asset)
+    app, pk = asset.source_app, asset.source_pk
+    asset.source_app, asset.source_pk = '', None
+    asset.attributes = {k: v for k, v in (asset.attributes or {}).items() if k != 'moved_from'}
+    theirs = UserAsset.objects.filter(user=new_owner, asset_type=asset.asset_type).exclude(pk=asset.pk)
+    base, n = asset.name, 2
+    while theirs.filter(name=asset.name).exists():
+        suffix = f' ({n})'
+        asset.name = base[:200 - len(suffix)] + suffix
+        n += 1
+    UserAsset.objects.filter(pk=asset.pk).update(source_app='', source_pk=None)
+    _release_app_flag(app, pk)
 
 
 def _release_app_flag(app: str, pk) -> None:
@@ -800,8 +821,33 @@ def freed_file(asset) -> str:
     return name
 
 
+def leaving_files(asset) -> list:
+    """Les fichiers qui partent si l'on retire `asset` : le sien (`freed_file`), ou aucun quand il est CÉDÉ
+    (partagé, il change de propriétaire avec lui). Ce que lit la confirmation, et ce que lit le geste : la
+    case « ce que vous en avez tiré » vaut pour ce qui a été nommé, rien de plus."""
+    from wama.common.services.card_transfer import ceded_on_removal
+    path = freed_file(asset)
+    return [path] if path and not ceded_on_removal(asset) else []
+
+
+def name_taken(user, name: str, asset_type: str, but=None) -> str:
+    """Pourquoi `user` ne peut pas donner ce nom à un asset de ce type — '' quand il est libre
+    (`unique_together`). Celui dont il s'est dessaisi n'est plus dans sa page et tient encore son nom."""
+    from .models import UserAsset
+    holders = UserAsset.objects.filter(user=user, name=name, asset_type=asset_type).exclude(pk=but)
+    if not holders.exists():
+        return ''
+    if not UserAsset.objects.owned_by(user).filter(pk__in=holders.values('pk')).exists():
+        return (f'Un asset « {name} » de ce type, dont vous vous êtes dessaisi, attend encore d\'être repris : '
+                'choisissez un autre nom.')
+    return f'Un asset « {name} » de ce type existe déjà.'
+
+
 def delete_asset(asset) -> None:
     """Supprime un asset ET son fichier, puis libère le drapeau d'app si plus rien n'en provient.
+
+    Le geste de l'utilisateur passe par `item_views.discard_element`, qui CÈDE un asset partagé à ceux qui
+    l'ont reçu au lieu de le leur retirer (2026-12-27) ; ici, il part vraiment.
 
     Pour un asset créé par `export_item_to_library`, le fichier est une COPIE (`upload_to` → nom
     unique) : la sortie de l'app n'est jamais touchée. ⚠ Certains assets ANCIENS pointent un fichier
@@ -865,13 +911,19 @@ def in_library_by_choice(user, app: str, pk: int) -> dict:
 
 
 def remove_item_from_library(user, app: str, pk: int, asset_type: str = '',
-                             output_format: str = '') -> dict:
+                             output_format: str = '', with_drawn: bool = False) -> dict:
     """Retire de la médiathèque ce qui a été rangé depuis `app#pk` (un rôle, un format, ou tout).
 
     Le geste inverse d'`export_item_to_library`, pour le menu « … » (2026-09-14). Ne touche QUE
     les assets de `user` : même avec le pk d'un élément étranger, on n'atteint pas la médiathèque
-    d'autrui. Rend `{'removed': n}` ou `{'error': …}` ; ne lève jamais.
+    d'autrui. Un asset PARTAGÉ est cédé, pas supprimé (`discard_element`) : `message` le dit ;
+    `kept_back`, celui qui n'a pas pu changer de main quand les autres sont partis. Rend
+    `{'removed': n, 'left': [ce que `user` en a tiré, `with_drawn`][, 'relinquished', 'message'][, 'kept_back']}`
+    ou `{'error': …}` ; ne lève jamais.
     """
+    from wama.common.services.lineage import left_to
+    from wama.common.services.sharing import RefusDePartage
+    from wama.common.utils.item_views import discard_element
     if user is None or not getattr(user, 'is_authenticated', False):
         return {'error': "Médiathèque réservée aux utilisateurs identifiés."}
     cibles = assets_of_item(user, app, pk)
@@ -879,15 +931,19 @@ def remove_item_from_library(user, app: str, pk: int, asset_type: str = '',
         cibles = cibles.filter(asset_type=asset_type)
     if output_format:
         cibles = cibles.filter(file__iendswith='.' + output_format.lower().lstrip('.'))
-    retires = 0
+    left = left_to(user, list(cibles), paths=[p for a in cibles for p in leaving_files(a)]) if with_drawn else []
+    removed, said, refused = 0, [], []
     for asset in list(cibles):
         try:
-            delete_asset(asset)
-            retires += 1
+            report = discard_element(asset)
+            removed += 1
+            said += [report['message']] if report else []
+        except RefusDePartage as refusal:
+            refused.append(f"« {asset.name} » : {refusal}.")
         except Exception as e:
             logger.warning(f"[media_library] retrait {app}#{pk} asset #{asset.pk} : {e}")
-    if not retires:
-        return {'error': "Rien de cet élément n'est dans la médiathèque."}
+    if not removed:
+        return {'error': ' '.join(refused) or "Rien de cet élément n'est dans la médiathèque."}
 
     # Drapeau d'app (composer) : plus rien de rangé depuis cet élément → il redevient exportable.
     # Symétrique de la pose dans `export_item_to_library`, et SANS l'exiger des autres apps.
@@ -899,8 +955,10 @@ def remove_item_from_library(user, app: str, pk: int, asset_type: str = '',
             instance.exported_to_library = False
             instance.save(update_fields=['exported_to_library'])
 
-    logger.info(f"[media_library] {app}#{pk} : {retires} asset(s) retiré(s) pour {user}")
-    return {'removed': retires}
+    logger.info(f"[media_library] {app}#{pk} : {removed} asset(s) retiré(s) pour {user}")
+    return {'removed': removed, 'left': left,
+            **({'relinquished': True, 'message': ' '.join(dict.fromkeys(said))} if said else {}),
+            **({'kept_back': ' '.join(refused)} if refused else {})}
 
 
 # ── Galerie d'avatars PARTAGÉE — domicile unique d'une ressource d'application ──────────

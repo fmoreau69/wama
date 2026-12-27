@@ -62,6 +62,10 @@ D'où `consolidate_arrival(modèle, ids, user)` : chaque fabrique INSCRIT son re
 modèle d'élément, et tout chemin d'arrivée l'appelle — la vue `consolidate` (dépôt de N fichiers),
 l'import du gestionnaire (« Envoyer vers », dossier, sélection), un fichier de lot. Une app
 nouvelle, ou une jumelle générée, est couverte dès qu'elle déclare sa fabrique.
+
+Chaque geste qui change le CONTENU d'un lot se fait sous `card_transfer.lots_follow` (2026-12-27) : la file
+d'un destinataire se lit par les lots, donc la ligne de partage du lot quitté et du lot d'arrivée suit les
+cards qu'ils portent.
 """
 
 import json
@@ -71,6 +75,7 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.views.decorators.http import require_POST
 
+from wama.common.services.card_transfer import lots_follow
 from wama.common.utils.batch_common import (attach_to_batch, consolidate_into_batch,
                                             delete_singleton_batches, group_into_batches_by_nature,
                                             load_in_import_order, wrap_in_batch)
@@ -247,8 +252,9 @@ def make_queue_manipulation_views(*, work_model, batch_model, item_model, fk_nam
             return JsonResponse({'unwrapped': False, 'reason': 'pas dans un batch'}, status=400)
         if item.batch.total <= 1:
             return JsonResponse({'unwrapped': False, 'reason': 'déjà isolé'})
-        item.delete()                                        # signal → recalc / suppression si vide
-        _wrap(work)
+        with lots_follow([work], user):
+            item.delete()                                    # signal → recalc / suppression si vide
+            _wrap(work)
         return JsonResponse({'unwrapped': True})
 
     @require_POST
@@ -275,11 +281,12 @@ def make_queue_manipulation_views(*, work_model, batch_model, item_model, fk_nam
             [getattr(i, fk_name, None) for i in target.items.all()])
         if motif:
             return JsonResponse({'moved': False, 'reason': motif}, status=409)
-        if item is not None:
-            item.delete()
-        next_idx = (target.items.aggregate(m=Max('row_index'))['m'] or -1) + 1
-        attach_to_batch(work, target, next_idx, item_model=item_model, fk_name=fk_name,
-                        item_extra=item_extra)
+        with lots_follow([work], user):
+            if item is not None:
+                item.delete()
+            next_idx = (target.items.aggregate(m=Max('row_index'))['m'] or 0) + 1
+            attach_to_batch(work, target, next_idx, item_model=item_model, fk_name=fk_name,
+                            item_extra=item_extra)
         return JsonResponse({'moved': True})
 
     def _batch_kwargs(user, work, total):
@@ -303,11 +310,12 @@ def make_queue_manipulation_views(*, work_model, batch_model, item_model, fk_nam
             return []
         nature_of = group_key or (lambda _work: '')
         firsts = _representatives(works, nature_of)
-        return group_into_batches_by_nature(
-            works, nature_of=nature_of,
-            create_batch=lambda nature, total: batch_model.objects.create(
-                **_batch_kwargs(user, firsts[nature], total)),
-            link_item=_link, unwrap_singletons=_unwrap(user))
+        with lots_follow(works, user):
+            return group_into_batches_by_nature(
+                works, nature_of=nature_of,
+                create_batch=lambda nature, total: batch_model.objects.create(
+                    **_batch_kwargs(user, firsts[nature], total)),
+                link_item=_link, unwrap_singletons=_unwrap(user))
 
     _ARRIVALS[work_model] = arrival
 
@@ -344,10 +352,11 @@ def make_queue_manipulation_views(*, work_model, batch_model, item_model, fk_nam
             return JsonResponse({'consolidated': False, 'reason': motif}, status=409)
         # Les éléments fusionnés appartiennent à la MÊME surface de file (on fusionne une
         # sélection d'un onglet) : le premier porte donc les champs du lot.
-        batch = consolidate_into_batch(
-            works, create_batch=lambda total: batch_model.objects.create(
-                **_batch_kwargs(user, works[0], total)),
-            link_item=_link, unwrap_singletons=_unwrap(user))
+        with lots_follow(works, user):
+            batch = consolidate_into_batch(
+                works, create_batch=lambda total: batch_model.objects.create(
+                    **_batch_kwargs(user, works[0], total)),
+                link_item=_link, unwrap_singletons=_unwrap(user))
         return JsonResponse({'consolidated': True, 'batch_id': batch.id, 'count': len(works)})
 
     return {
@@ -414,9 +423,10 @@ def make_queue_manipulation_views_direct(*, work_model, batch_model,
             return JsonResponse({'unwrapped': False, 'reason': 'pas dans un batch'}, status=400)
         if old.total <= 1:
             return JsonResponse({'unwrapped': False, 'reason': 'déjà isolé'})
-        new = batch_model.objects.create(**_batch_kwargs(user, work, 1))
-        attach_to_batch(work, new, 0, batch_attr=batch_fk, row_field=row_field)
-        _recalc(old)
+        with lots_follow([work], user):
+            new = batch_model.objects.create(**_batch_kwargs(user, work, 1))
+            attach_to_batch(work, new, 0, batch_attr=batch_fk, row_field=row_field)
+            _recalc(old)
         return JsonResponse({'unwrapped': True})
 
     @require_POST
@@ -441,10 +451,11 @@ def make_queue_manipulation_views_direct(*, work_model, batch_model,
         motif = _refus_de_groupe(group_key, work, list(target.items.all()))
         if motif:
             return JsonResponse({'moved': False, 'reason': motif}, status=409)
-        next_idx = (target.items.aggregate(m=Max(row_field))['m'] or -1) + 1
-        attach_to_batch(work, target, next_idx, batch_attr=batch_fk, row_field=row_field)
-        _recalc(target)
-        _recalc(old)
+        with lots_follow([work], user):
+            next_idx = (target.items.aggregate(m=Max(row_field))['m'] or 0) + 1
+            attach_to_batch(work, target, next_idx, batch_attr=batch_fk, row_field=row_field)
+            _recalc(target)
+            _recalc(old)
         return JsonResponse({'moved': True})
 
     def _link(batch, work, idx):
@@ -464,12 +475,13 @@ def make_queue_manipulation_views_direct(*, work_model, batch_model,
         nature_of = group_key or (lambda _work: '')
         firsts = _representatives(works, nature_of)
         old_ids = {getattr(w, f'{batch_fk}_id') for w in works} - {None}
-        batches = group_into_batches_by_nature(
-            works, nature_of=nature_of,
-            create_batch=lambda nature, total: batch_model.objects.create(
-                **_batch_kwargs(user, firsts[nature], total)),
-            link_item=_link)
-        _purge(old_ids)
+        with lots_follow(works, user):
+            batches = group_into_batches_by_nature(
+                works, nature_of=nature_of,
+                create_batch=lambda nature, total: batch_model.objects.create(
+                    **_batch_kwargs(user, firsts[nature], total)),
+                link_item=_link)
+            _purge(old_ids)
         return batches
 
     _ARRIVALS[work_model] = arrival
@@ -501,10 +513,11 @@ def make_queue_manipulation_views_direct(*, work_model, batch_model,
             return JsonResponse({'consolidated': False, 'reason': motif}, status=409)
 
         old_ids = {getattr(w, f'{batch_fk}_id') for w in works} - {None}
-        batch = batch_model.objects.create(**_batch_kwargs(user, works[0], len(works)))
-        for idx, w in enumerate(works):
-            _link(batch, w, idx)
-        _purge(old_ids)
+        with lots_follow(works, user):
+            batch = batch_model.objects.create(**_batch_kwargs(user, works[0], len(works)))
+            for idx, w in enumerate(works):
+                _link(batch, w, idx)
+            _purge(old_ids)
         return JsonResponse({'consolidated': True, 'batch_id': batch.id, 'count': len(works)})
 
     return {

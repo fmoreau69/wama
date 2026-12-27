@@ -16,7 +16,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase
 from django.urls import reverse
 
-from wama.common.models import OrgUnit, ScopedVisibility
+from wama.common.models import ObjectGrant, OrgUnit, ScopedVisibility
 from wama.common.services.sharing import partager
 from wama.common.utils.batch_common import batch_of
 from wama.media_library.models import UserAsset
@@ -45,6 +45,28 @@ class MediaLibrarySharingTest(TestCase):
         _affiliate(self.owner, 'LESCOT_ML')
         self.client_other = Client()
         self.client_other.force_login(self.other)
+
+    def test_the_page_edits_and_deletes_an_asset_at_the_address_of_its_view(self):
+        """2026-12-27 : both buttons of the page called a half-composed address (404) since they were
+        written. The page's own lines are read : what the template renders, composed as the script does."""
+        import re
+        from pathlib import Path
+
+        from django.conf import settings
+        from django.urls import resolve
+        from py_mini_racer import MiniRacer
+        html = self.client_other.get(reverse('media_library:index')).content.decode()
+        script = (Path(settings.BASE_DIR) / 'staticfiles/media_library/js/media-library.js').read_text(encoding='utf-8')
+        ctx = MiniRacer()
+        ctx.eval('var ML_URLS = {%s};' % re.search(r'const ML_URLS = \{(.*?)\n\};', html, re.S).group(1))
+        ctx.eval(re.search(r'const assetUrl = .*', script).group(0).replace('const ', 'var ', 1))
+        calls = re.findall(r'fetch\((assetUrl\(ML_URLS\.(\w+)), [\w.]+\), \{', script)
+        called = {key: call for call, key in calls}
+        self.assertEqual({'edit', 'delete'}, set(called))
+        for key, call in called.items():
+            with self.subTest(gesture=key):
+                match = resolve(ctx.eval(f'{call}, 7)'))
+                self.assertEqual((f'api_{key}', {'pk': 7}), (match.url_name, match.kwargs))
 
     def _names_seen(self, client, **params):
         response = client.get(reverse('media_library:api_list'), params)
@@ -110,6 +132,97 @@ class MediaLibrarySharingTest(TestCase):
         self.assertEqual(404, response.status_code)
         asset.refresh_from_db()
         self.assertEqual('intouchable', asset.name)
+
+    def _shared_with_other(self, name='cedee', asset_type='image'):
+        from wama.common.services.sharing import share_with_person
+        asset = _asset(self.owner, name)
+        share_with_person(self.owner, asset, UserAsset, self.other)
+        ObjectGrant.objects.filter(beneficiary=self.other).update(state=ObjectGrant.STATE_GRANTED)
+        UserAsset.objects.filter(pk=asset.pk).update(asset_type=asset_type)     # its consent was given then
+        self.client.force_login(self.owner)
+        return asset
+
+    def _read(self, asset):
+        return self.client.get(reverse('common:api_rag_from_files'), {'asset': asset.pk}).json()['shared']
+
+    def test_deleting_a_shared_asset_cedes_it_to_those_who_received_it(self):
+        """2026-12-27 : it was taken from them. The rule of a card (`WAMA_COLLABORATION §4.8`) holds for an
+        asset: its owner relinquishes it, whoever received it keeps it and may take it over."""
+        from wama.common.services.access_requests import answer_any
+        asset = self._shared_with_other()
+        _asset(self.other, 'cedee')                              # the heir already has one of that name
+        said = self._read(asset)
+        self.assertEqual('', said['refused'])
+        self.assertIn('Médiathèque', said['text'], 'an asset leaves the library, not a queue')
+        answer = self.client.post(reverse('media_library:api_delete', args=[asset.pk])).json()
+        self.assertTrue(answer['relinquished'], answer)
+        self.assertNotIn('cedee', self._names_seen(self.client), 'it has left its owner')
+        self.assertEqual(2, self._names_seen(self.client_other, scope='visible').count('cedee'), 'still theirs')
+        offer = ObjectGrant.objects.get(level=ObjectGrant.LEVEL_OWN, offered=True, beneficiary=self.other)
+        answer_any(self.other, offer, True)
+        asset.refresh_from_db()
+        self.assertEqual((self.other, 'cedee (2)'), (asset.user, asset.name))
+        self.assertIn(f'users/{self.other.pk}/', asset.file.name)
+        self.assertTrue(asset.file.storage.exists(asset.file.name))
+
+    def test_a_ceded_asset_keeps_its_file_so_nothing_drawn_from_it_is_named_or_taken(self):
+        """The window named what comes from the asset, the ticked box also took what had COPIED its file — which
+        stays, since the asset only changes hands."""
+        from wama.common.models import LineageLink
+        from wama.common.services import lineage
+        asset, copied = self._shared_with_other(), _asset(self.owner, 'copied')
+        lineage.record(copied, relation=LineageLink.RELATION_COPY, path=asset.file.name, user=self.owner)
+        read = self.client.get(reverse('common:api_rag_from_files'), {'asset': asset.pk}).json()
+        self.assertEqual([], read['drawn'])
+        self.client.post(reverse('media_library:api_delete', args=[asset.pk]), {'drawn': '1'})
+        self.assertTrue(UserAsset.objects.filter(pk=copied.pk).exists())
+
+    def test_the_name_of_an_asset_waiting_for_its_heir_is_said_taken(self):
+        from wama.media_library.services import name_taken
+        asset = self._shared_with_other()
+        self.assertIn('existe déjà', name_taken(self.owner, asset.name, asset.asset_type))
+        self.client.post(reverse('media_library:api_delete', args=[asset.pk]))
+        self.assertIn('dessaisi', name_taken(self.owner, asset.name, asset.asset_type))
+        self.assertEqual('', name_taken(self.other, asset.name, asset.asset_type))
+
+    def test_a_deleted_asset_leaves_no_trace_of_where_it_came_from(self):
+        """Erased everywhere (GDPR) as by its page : the address and the account of its origin go with it."""
+        from wama.common.models import LineageLink
+        from wama.common.services import lineage, share_removal
+        from wama.media_library.services import delete_asset
+        for name, gesture in (('page', delete_asset),
+                              ('everywhere', lambda a: share_removal.erase(self.owner, a, UserAsset))):
+            with self.subTest(gesture=name):
+                asset = _asset(self.owner, name)
+                lineage.record(asset, relation=LineageLink.RELATION_ASSET, path='connected/origin.wav', user=self.owner)
+                links = LineageLink.objects.filter(derived_app='media_library', derived_object_id=asset.pk)
+                self.assertEqual(1, links.count())
+                gesture(asset)
+                self.assertEqual(0, links.count())
+
+    def test_a_voice_shared_with_someone_does_not_change_hands_without_consent(self):
+        """A voice is personal content : the refusal of a card, SAID by the window and by the route."""
+        asset = self._shared_with_other('ma_voix', 'voice')
+        self.assertIn('consentement', self._read(asset)['refused'])
+        self.assertNotIn('Transférer', self._read(asset)['refused'], 'no such gesture on an asset')
+        response = self.client.post(reverse('media_library:api_delete', args=[asset.pk]))
+        self.assertEqual(409, response.status_code)
+        self.assertIn('consentement', response.json()['error'])
+        self.assertTrue(UserAsset.objects.filter(pk=asset.pk, user=self.owner).exists())
+
+    def test_a_private_asset_is_deleted_and_what_was_made_from_it_only_if_asked(self):
+        from wama.common.models import LineageLink
+        from wama.common.services import lineage
+        self.client.force_login(self.owner)
+        for asked in (False, True):
+            with self.subTest(asked=asked):
+                asset, made = _asset(self.owner, f'source_{asked}'), _asset(self.owner, f'made_{asked}')
+                lineage.record(made, relation=LineageLink.RELATION_ASSET, source=asset, user=self.owner)
+                read = self.client.get(reverse('common:api_rag_from_files'), {'asset': asset.pk}).json()
+                self.assertEqual(({'text': '', 'refused': ''}, 1), (read['shared'], len(read['drawn'])))
+                self.client.post(reverse('media_library:api_delete', args=[asset.pk]), {'drawn': '1'} if asked else {})
+                self.assertFalse(UserAsset.objects.filter(pk=asset.pk).exists())
+                self.assertEqual(not asked, UserAsset.objects.filter(pk=made.pk).exists())
 
     def test_card_says_who_owns_the_asset(self):
         """Sans `is_mine`, l'interface offrirait « Modifier » sur l'asset d'un autre, et le

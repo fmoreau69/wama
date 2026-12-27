@@ -346,6 +346,10 @@ class AnalysisSession(models.Model):
     def __str__(self):
         return f"{self.name or 'Session'} ({self.id})"
 
+    def removal_parts(self) -> list:
+        """Ce que le retrait commun emporte avec la session : ses caméras, qui portent les vidéos."""
+        return list(self.cameras.all())
+
     @property
     def lane_events(self):
         """Les passages par voie de TOUTES les caméras de la session, dans l'ordre du temps — la

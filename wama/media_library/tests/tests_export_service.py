@@ -10,6 +10,8 @@ Ce qu'elles protègent, et qui ne se voit pas à l'exécution locale :
     rend solidaire de la refonte des chemins utilisateur (chiffrement à venir) au lieu de la
     contredire, et c'est donc ce qu'il faut attester.
 """
+from unittest import mock
+
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from django.test import TestCase
@@ -328,6 +330,51 @@ class ProvenanceEtRetraitTest(TestCase):
         self.assertFalse(self.gen.exported_to_library)
         self.assertNotIn('error', export_item_to_library(self.moi, 'composer', self.gen.pk,
                                                          asset_type='audio_music'))
+
+    def test_a_shared_asset_taken_over_gives_the_card_its_file_back(self):
+        """2026-12-27 : relinquished then taken over, the asset goes with a COPY ; the card it was ranged
+        from stays its owner's, finds its file at its place and may be ranged again."""
+        from wama.common.models import ObjectGrant
+        from wama.common.services.access_requests import answer_any
+        from wama.common.services.sharing import share_with_person
+        place = self.gen.audio_output.name
+        out = export_item_to_library(self.moi, 'composer', self.gen.pk, asset_type='audio_music')
+        asset = UserAsset.objects.get(pk=out['asset_id'])
+        share_with_person(self.moi, asset, UserAsset, self.autre)
+        ObjectGrant.objects.filter(beneficiary=self.autre).update(state=ObjectGrant.STATE_GRANTED)
+        said = self.client.post(self._url(), {'action': 'remove', 'asset_type': 'audio_music'}).json()
+        self.assertTrue(said['relinquished'], said)
+        self.assertIn('error', self.client.post(self._url(), {'action': 'remove'}).json(), 'no longer in MY library')
+        answer_any(self.autre, ObjectGrant.objects.get(level=ObjectGrant.LEVEL_OWN, offered=True), True)
+        asset.refresh_from_db()
+        self.gen.refresh_from_db()
+        self.assertEqual((self.autre, '', None), (asset.user, asset.source_app, asset.source_pk))
+        self.assertNotIn('moved_from', asset.attributes)
+        self.assertEqual(place, self.gen.audio_output.name)
+        self.assertNotEqual(place, asset.file.name)
+        self.assertEqual(self.gen.audio_output.read(), asset.file.read())
+        self.assertFalse(self.gen.exported_to_library)
+
+    def test_what_leaves_and_what_must_stay_are_both_said(self):
+        """Two assets of one card, one of which may not change hands : the other is gone, so it is said."""
+        from wama.common.services.sharing import RefusDePartage
+        from wama.common.utils import item_views
+        from wama.media_library.services import remove_item_from_library
+        for kind in ('audio_music', 'audio_sfx'):
+            UserAsset.objects.create(user=self.moi, name=kind, asset_type=kind, source_app='composer',
+                                     source_pk=self.gen.pk, file=self.gen.audio_output.name)
+        real = item_views.discard_element
+
+        def refusing(asset, **kwargs):
+            if asset.asset_type == 'audio_sfx':
+                raise RefusDePartage('son accord manque')
+            return real(asset, **kwargs)
+        with mock.patch.object(item_views, 'discard_element', refusing):
+            said = remove_item_from_library(self.moi, 'composer', self.gen.pk)
+            self.assertEqual(1, said['removed'], said)
+            self.assertIn('son accord manque', said['kept_back'])
+            self.assertNotIn('relinquished', said, 'nothing was handed over')
+            self.assertIn('son accord manque', remove_item_from_library(self.moi, 'composer', self.gen.pk)['error'])
 
     def test_le_retrait_ne_touche_JAMAIS_la_mediatheque_d_autrui(self):
         gen_autre = _generation(self.autre)
@@ -734,7 +781,7 @@ class LateBindingTest(TestCase):
         # Depuis le 2026-09-28 `srt`/`vtt` sont des documents de médiathèque (références des jeux
         # d'évaluation ASR) : un SRT horodaté se range donc aussi — la règle est la dérivation
         # « formats du téléchargement ADMIS comme document », pas une liste figée.
-        self.assertEqual(cles, ['txt', 'srt', 'pdf', 'docx'])
+        self.assertEqual(cles, ['txt', 'srt', 'vtt', 'pdf', 'docx'])
         declares = [e['value'] for e in entries_for_app('transcriber')]
         self.assertTrue(set(cles) <= set(declares))
         self.assertTrue(all(c['asset_type'] == 'document' and c['format'] == c['key'] for c in choix))
@@ -755,7 +802,7 @@ class LateBindingTest(TestCase):
         r = self.client.get(self._url('transcriber', t.pk))
         self.assertEqual(r.status_code, 200, r.content[:200])
         d = r.json()
-        self.assertEqual(d['candidates'], ['txt', 'srt', 'pdf', 'docx'])
+        self.assertEqual(d['candidates'], ['txt', 'srt', 'vtt', 'pdf', 'docx'])
         self.assertEqual(d['choices']['pdf'], {'key': 'pdf', 'asset_type': 'document',
                                                'format': 'pdf', 'label': 'Document · PDF'})
         self.assertEqual(d['in_library'], {})
@@ -794,7 +841,7 @@ class LateBindingTest(TestCase):
         t = self._transcript()
         out = export_item_to_library(self.moi, 'transcriber', t.pk)
         self.assertIn('Précisez', out['error'])
-        self.assertEqual(out['candidates'], ['txt', 'srt', 'pdf', 'docx'])
+        self.assertEqual(out['candidates'], ['txt', 'srt', 'vtt', 'pdf', 'docx'])
         # Un format que le téléchargement du transcriber n'offre pas reste refusé (c'était `srt`
         # jusqu'au 2026-09-28, admis depuis comme document).
         out = export_item_to_library(self.moi, 'transcriber', t.pk, output_format='json')

@@ -184,9 +184,9 @@ def freed_by(instances) -> list:
     from django.conf import settings
     from wama.common.services.light_inputs import is_linked
     from wama.common.utils.file_references import card_files, referenced_outside
-    from wama.common.utils.queue_duplication import owns_file
+    from wama.common.utils.queue_duplication import owns_file, removal_parts_of
     inside, candidates = set(), set()
-    for obj in instances:
+    for obj in [row for obj in instances for row in (obj, *removal_parts_of(obj))]:
         inside.add((obj._meta.label, obj.pk))
         # Ce que la card PORTE : ses champs fichier, et les entrées de ses listes de chemins
         # déclarées — la même lecture que le geste lui-même (`release_card_files`).

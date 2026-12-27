@@ -1705,13 +1705,13 @@
         return detached > 0 ? `${base} — ${detached} card(s) à qui redonner un fichier` : base;
     }
 
-    // La question de la page — et, quand des documents du RAG viennent de ce qui va partir, la case
-    // « l'en retirer aussi », DÉCOCHÉE (`WAMA_MEMORY §7ter` « Quand la source disparaît »,
-    // 2026-12-25) : la confirmation commune (`WamaApp.confirmRemoval`), celle de la médiathèque.
-    // Rend `{ok, rag}` — `rag` : ce qu'il faudra retirer APRÈS une suppression réussie.
+    // La question de la page — et, quand des documents du RAG ou des éléments viennent de ce qui va
+    // partir, leurs cases « aussi », DÉCOCHÉES (`WAMA_MEMORY §7ter` « Quand la source disparaît »,
+    // 2026-12-25 ; 2026-12-27) : la confirmation commune (`WamaApp.confirmRemoval`), celle de la
+    // médiathèque. `settleRemoval` applique sa réponse APRÈS une suppression réussie.
     function confirmDeletion(text, path, folder) {
         const app = window.WamaApp;
-        if (!app || !app.confirmRemoval) return Promise.resolve({ ok: confirm(text), rag: [] });
+        if (!app || !app.confirmRemoval) return Promise.resolve({ ok: confirm(text) });
         return app.confirmRemoval(text, { paths: [path], folder: folder });
     }
 
@@ -1723,13 +1723,13 @@
             if (!answer.ok) return;
             // D20 : un fichier qu'une card utilise revient avec `in_use` et le compte de cards — on le
             // DIT, et la suppression ne part qu'après une seconde confirmation (`confirm: true`).
-            postDeletion(config.apiDeleteUrl || '/filemanager/api/delete/', { path: path })
+            postDeletion(config.apiDeleteUrl || '/filemanager/api/delete/', { path: path, drawn: !!answer.drawn })
                 .then(data => {
                     if (!data) return;
                     if (data.deleted) {
                         showToast(detachedMessage('Fichier supprimé', data.detached), 'success');
                         tree.delete_node(node);
-                        window.WamaApp?.removeFromRag?.(answer.rag);
+                        window.WamaApp?.settleRemoval?.(answer, data);
                     } else {
                         showToast(data.error || 'Erreur lors de la suppression', 'danger');
                     }
@@ -1760,7 +1760,7 @@
         confirmDeletion(message, path, true).then(answer => {
             if (!answer.ok) return;
 
-            postDeletion(config.apiDeleteAllUrl || '/filemanager/api/delete-all/', { path: path })
+            postDeletion(config.apiDeleteAllUrl || '/filemanager/api/delete-all/', { path: path, drawn: !!answer.drawn })
                 .then(data => {
                     if (!data) return;
                     if (data.deleted_count !== undefined) {
@@ -1770,7 +1770,7 @@
                         }
                         showToast(detachedMessage(message, data.detached), 'success');
                         refreshTree();
-                        window.WamaApp?.removeFromRag?.(answer.rag);
+                        window.WamaApp?.settleRemoval?.(answer, data);
                     } else {
                         showToast(data.error || 'Erreur lors de la suppression', 'danger');
                     }

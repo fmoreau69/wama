@@ -1461,12 +1461,12 @@ fragments), le retrait ordinaire un CHOIX du seul propriétaire.
 | C2 | « fichiers libérés » supprimés ensuite (`released_files.delete_released`) | rien, aucune mention | ✅ D4 (la question a déjà été posée en C1) |
 | C3 | effacement RGPD (`share_removal.erase`) | E1 et E2 partent D'OFFICE chez tout le monde, **E3 du propriétaire aussi** (`erase_items_from_rag(owner=…)`, lu sur ses fichiers avant qu'ils partent) | ✅ D2 + D3 + D6 (Q1) |
 | C4 | purge de la RÉTENTION (`retention.purge_element`) | la purge ne retire rien ; le PRÉAVIS (courriel J-N) nomme les documents tirés de ce qui va partir, cards et dossier temporaire (`retention.expiring_rag_documents`, `tasks._rag_notice`), une seule fois par compte ; ni une card PARTAGÉE, que la purge cède au lieu de la supprimer (`card_transfer.ceded_on_removal`), ni une épinglée (aucun modèle n'en déclare encore) — UNE lecture, `retention._announced`, pour la liste ET le compte du courriel ; le calendrier montre, lui, la card partagée à sa date (cédée, ou gardée quand elle ne peut changer de main) | ✅ D6 (Q2) |
-| C5 | suppression dans le gestionnaire de fichiers (fichier, dossier vidé) ou la médiathèque (asset) | la confirmation nomme les documents et propose « l'en retirer aussi », décochée — la même brique que C1 (`common:api_rag_from_files`, `WamaApp.confirmRemoval` / `ragRemovalExtras` / `removeFromRag`), derrière la garde du gestionnaire (`is_path_allowed`) ; la médiathèque ne nomme que ce dont la source PART (`media_library.services.freed_file` : un fichier rendu à sa card ou gardé pour un autre porteur ne part pas) ; l'assistant les rend (`manage_user_file`, `manage_media_asset` : `rag`) | ✅ D6 (Q2) |
+| C5 | suppression dans le gestionnaire de fichiers (fichier, dossier vidé) ou la médiathèque (asset) | la confirmation nomme les documents et propose « l'en retirer aussi », décochée — la même brique que C1 (`common:api_rag_from_files`, `WamaApp.confirmRemoval` / `ragRemovalExtras` / `removeFromRag`), derrière la garde du gestionnaire (`is_path_allowed`) ; la médiathèque ne nomme que ce dont la source PART (`media_library.services.freed_file` : un fichier rendu à sa card ou gardé pour un autre porteur ne part pas) ; l'assistant les rend (`manage_user_file`, `manage_media_asset` : `rag`). Depuis le 2026-12-27 la fenêtre est celle d'une card : elle dit aussi ce qu'on en a TIRÉ, et qu'un asset partagé est cédé (`ROUTE §10.7.17`) ; une session du Lab la pose aussi | ✅ D6 (Q2) |
 | C6 | suppression d'un compte | ses documents partent (clé en cascade, `RagDocument.user`) | — |
 | C7 | document dont la source a disparu | « Mon RAG » le marque « source disparue », « Retirer » à côté — jamais retiré d'office (`index.sources_gone`, `list_rag` → `source_gone`, `list_my_rag`) ; un fichier d'un dossier connecté se lit là où il est (`index.source_disk_path`), et un dossier qui ne répond pas ne marque rien ; un `adhoc:` ou un `url:` n'a pas de source vérifiable, jamais marqué | ✅ D6 (Q3) |
 
 ✅ **Hors de la carte, dit puis réglé le 2026-12-25** : « Retirer de la médiathèque » depuis le menu « … »
-d'une card (`remove_item_from_library` → `delete_asset`) posait un `confirm` nu ; il passe par la
+d'une card (`remove_item_from_library`) posait un `confirm` nu ; il passe par la
 confirmation commune (`WamaApp.confirmRemoval`, `{asset}` : la question du RAG quand le fichier PART),
 comme la page de la médiathèque — `wama-card-menu.js`, garde V8
 `tests_released_files.CardMenuLibraryRemovalAsksAboutTheRagTest`.
@@ -1556,7 +1556,7 @@ outil `manage_user_file`, marque « source disparue » de la page et de `list_my
 `…test_a_document_offered_to_a_person_says_so_before_it_is_removed`,
 `media_library…ProvenanceEtRetraitTest.test_the_rag_question_names_the_file_only_when_the_removal_takes_it`,
 et la moitié page dans V8, `tests_released_files.RemovalAsksAboutTheRagInThePageTest`
-(`WamaApp.confirmRemoval`, `ragFromFiles`, `removeFromRag` : les documents retirés, un refus dit),
+(`WamaApp.confirmRemoval`, `readRemoval` — `ragFromFiles` jusqu'au 2026-12-27 —, `removeFromRag` : les documents retirés, un refus dit),
 `tests_assistant_reach.FindUserFilesTest.test_an_empty_mount_point_is_a_fallen_remote_and_a_failed_remount_waits`
 et `…test_a_dropped_system_share_registered_as_local_reads_as_not_accessible`,
 `tests_retention.TempFolderRetentionTest.test_the_notice_counts_every_card_with_no_ceiling`,

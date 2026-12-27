@@ -392,7 +392,10 @@ def _give_person(binder, objects, line, withheld=frozenset()) -> int:
                                 through_binder=binder))
         if subject := consent_subject(obj):
             _record_consent(binder.user, obj, PERSON_SCOPE, None, None, subject)
-    ObjectGrant.objects.bulk_create(born, batch_size=500)
+    from .card_transfer import lots_kept_true
+    # Une sœur de lot hors du classeur n'est pas donnée : lire n'ouvre rien, collaborer si.
+    with lots_kept_true(objects if line.level != ObjectGrant.LEVEL_READ else (), binder.user):
+        ObjectGrant.objects.bulk_create(born, batch_size=500)
     return out
 
 

@@ -197,9 +197,9 @@
     }
 
     // LA confirmation des retraits hors d'une file (`WamaApp.confirmRemoval`, celle de la page de la
-    // médiathèque) : quand des documents du RAG viennent du fichier qui part avec l'asset, elle le
-    // dit et propose de les en retirer, case décochée (Q2 de `WAMA_MEMORY §7ter`, 2026-12-25 — ce
-    // geste posait un `confirm` nu). Sans la brique : la question seule.
+    // médiathèque) : elle dit les documents du RAG et les éléments tirés de ce qui part, cases
+    // décochées, et qu'un asset partagé est cédé (2026-12-25, 2026-12-27 — ce geste posait un
+    // `confirm` nu). Sans la brique : la question seule.
     function retirerDeMediatheque(co, choix, deja) {
         var nom = (deja && deja.name) || '';
         var texte = 'Retirer « ' + (nom || 'cet asset') + ' » de la médiathèque ?\n'
@@ -207,15 +207,17 @@
         var app = global.WamaApp;
         var question = (app && app.confirmRemoval && deja && deja.asset_id)
             ? app.confirmRemoval(texte, { asset: deja.asset_id })
-            : Promise.resolve({ ok: window.confirm(texte), rag: [] });
+            : Promise.resolve({ ok: window.confirm(texte) });
         question.then(function (reponse) {
             if (!reponse.ok) return;
             var champs = champsDuChoix(choix);
             champs.action = 'remove';
+            if (reponse.drawn) champs.drawn = '1';
             poster(urlMediatheque(co), champs).then(function (res) {
                 if (res && res.success) {
-                    dire('Retiré de la médiathèque : ' + nom, 'ok');
-                    if (app && app.removeFromRag) app.removeFromRag(reponse.rag);
+                    if (!res.relinquished) dire('Retiré de la médiathèque : ' + nom, 'ok');
+                    if (res.kept_back) dire('Resté dans la médiathèque — ' + res.kept_back, 'error');
+                    if (app && app.settleRemoval) app.settleRemoval(reponse, res);
                 } else dire('Retrait impossible — ' + ((res && res.error) || 'refusé'), 'error');
             });
         });
@@ -1151,7 +1153,7 @@
             selectionActiveEntries(cibles, d).forEach(function (entry) { entrees.push(entry); });
         }
         // Une version se garde par qui peut MODIFIER la card : son propriétaire, ou qui y collabore.
-        if (cibles.length === 1 && (!recue || enCollaboration(recue))) {
+        if (cibles.length === 1 && (!recue || enCollaboration(recue, card))) {
             (estLot ? [batchPassesEntry(card), batchVersionEntry(card)] : versionEntries(card)).forEach(function (entry) {
                 if (entry) entrees.push(entry);
             });
@@ -1988,8 +1990,14 @@
     var OWNER_ONLY_COLLAB = '.delete-btn, .batch-delete-btn';
     var notice = null;
 
-    function enCollaboration(enveloppe) {
-        return !!enveloppe && enveloppe.getAttribute('data-share-mode') === 'collaborate';
+    // `el` : la card visée. Dans un lot reçu, une card peut se modifier quand ses sœurs se lisent seulement
+    // (2026-12-27, `reception.received_mode`) : le lot nomme celles-là.
+    function enCollaboration(enveloppe, el) {
+        if (!enveloppe) return false;
+        if (enveloppe.getAttribute('data-share-mode') === 'collaborate') return true;
+        var card = el && el.closest('.wama-card[data-id]');
+        return !!card && (enveloppe.getAttribute('data-worked-cards') || '').split(' ')
+            .indexOf(card.getAttribute('data-id')) >= 0;
     }
 
     function fermerEncart() {
@@ -2004,7 +2012,7 @@
         notice = document.createElement('div');
         notice.className = 'wama-readonly-notice';
         notice.setAttribute('role', 'dialog');
-        var titre = enCollaboration(enveloppe)
+        var titre = enCollaboration(enveloppe, btn)
             ? '<b>Suppression réservée</b> — vous collaborez sur cette ' + (estMere ? 'série' : 'card')
               + ' de ' + echapperTexte(owner) + ' : la supprimer reste à son propriétaire.'
             : '<b>Lecture seule</b> — ' + (estMere ? 'lot' : 'card') + ' de ' + echapperTexte(owner) + '.';
@@ -2143,11 +2151,12 @@
         if (!ev.target || !ev.target.closest) return;
         if (notice && !notice.contains(ev.target)) fermerEncart();
         var reglages = ev.target.closest('.settings-btn[data-id]');
-        var enCommun = ev.target.closest('[data-collaborators], [data-share-mode="collaborate"]');
+        var enCommun = ev.target.closest('[data-collaborators]')
+            || enCollaboration(ev.target.closest('[data-received-from]'), ev.target);
         if (reglages && enCommun) armerVerrou(reglages.closest('.wama-card') || reglages);
         var enveloppe = ev.target.closest('[data-received-from]');
         if (!enveloppe) return;
-        var collab = enCollaboration(enveloppe);
+        var collab = enCollaboration(enveloppe, ev.target);
         var btn = ev.target.closest(collab ? OWNER_ONLY_COLLAB : OWNER_ONLY);
         if (btn) {
             ev.preventDefault();

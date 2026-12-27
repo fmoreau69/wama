@@ -167,6 +167,13 @@ def enregistrer_source(app, model, *, champ_date=None, champ_user='user'):
     _SOURCES_EXPLICITES.append(SourceJournal(
         app=app, monde=monde, model=model, champ_date=champ_date, champ_user=champ_user,
         start_field=_detect_field(model, START_FIELDS), end_field=_detect_field(model, END_FIELDS)))
+    from ..utils.queue_duplication import follow_deletions
+    follow_deletions(model)
+
+
+def element_model(app):
+    """Le modèle dont une ligne est UNE card de `app`, pour un monde sans inspecteur (une session du Lab)."""
+    return next((s.model for s in _SOURCES_EXPLICITES if s.app == app), None)
 
 
 def _detect_field(model, candidates):

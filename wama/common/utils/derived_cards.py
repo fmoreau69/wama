@@ -373,9 +373,10 @@ def split_family(lot, model) -> int:
     source, derived = family_in_one_lot(lot, model)
     if source is None:
         return 0
+    from wama.common.services.card_transfer import lots_follow
     from wama.common.utils.batch_common import open_lot
     declared = element_declaration(model) or {}
-    with transaction.atomic():
+    with transaction.atomic(), lots_follow(derived, lot.user):
         own = open_lot(type(lot), lot.user, like=lot, batch_extra=declared.get('batch_extra'),
                        total=len(derived))
         for index, card in enumerate(derived):

@@ -673,16 +673,18 @@ def _in_use_payload(in_use: dict, path: str) -> dict:
 
 @require_POST
 def api_delete(request):
-    """Delete a file."""
+    """Delete a file — and, `drawn`, what its owner made from it (`lineage.left_to`, 2026-12-27)."""
+    from wama.common.services.lineage import left_to
+    from wama.common.utils.item_views import drawn_answer
     user = get_user(request)
 
     try:
         data = json.loads(request.body)
         file_path = data.get('path', '')
-        confirmed = bool(data.get('confirm'))
+        confirmed, with_drawn = bool(data.get('confirm')), bool(data.get('drawn'))
     except (json.JSONDecodeError, ValueError):
         file_path = request.POST.get('path', '')
-        confirmed = request.POST.get('confirm') in ('1', 'true', 'True')
+        confirmed, with_drawn = (request.POST.get(k) in ('1', 'true', 'True') for k in ('confirm', 'drawn'))
 
     if not file_path:
         return HttpResponseBadRequest('No file path provided')
@@ -699,6 +701,7 @@ def api_delete(request):
             in_use = usage(file_path)
             if in_use['count'] and not confirmed:
                 return JsonResponse(_in_use_payload(in_use, file_path))
+            drawn = left_to(user, [], paths=[file_path]) if with_drawn else []     # avant : ses liens
 
             # L'entrée POINTÉE d'une card (lien vers un dossier connecté) : le lien part avec sa ligne,
             # jamais le fichier où il mène (`light_inputs.drop_pointer`, 2026-12-22).
@@ -715,7 +718,8 @@ def api_delete(request):
             # recharge une entrée s'il veut les réutiliser.
             detached = detach(file_path) if in_use['count'] else 0
 
-            return JsonResponse({'deleted': True, 'path': file_path, 'detached': detached})
+            return JsonResponse({'deleted': True, 'path': file_path, 'detached': detached,
+                                 **drawn_answer(user, drawn)})
         else:
             return JsonResponse({'error': 'File not found'}, status=404)
     except Exception as e:
@@ -725,16 +729,19 @@ def api_delete(request):
 
 @require_POST
 def api_delete_all(request):
-    """Delete all files in a folder and its subfolders."""
+    """Delete all files in a folder and its subfolders — and, `drawn`, what their owner made from the
+    files that did go."""
+    from wama.common.services.lineage import left_to
+    from wama.common.utils.item_views import drawn_answer
     user = get_user(request)
 
     try:
         data = json.loads(request.body)
         folder_path = data.get('path', '')
-        confirmed = bool(data.get('confirm'))
+        confirmed, with_drawn = bool(data.get('confirm')), bool(data.get('drawn'))
     except (json.JSONDecodeError, ValueError):
         folder_path = request.POST.get('path', '')
-        confirmed = request.POST.get('confirm') in ('1', 'true', 'True')
+        confirmed, with_drawn = (request.POST.get(k) in ('1', 'true', 'True') for k in ('confirm', 'drawn'))
 
     if not folder_path:
         return HttpResponseBadRequest('No folder path provided')
@@ -782,6 +789,8 @@ def api_delete_all(request):
                     errors.append(f"{file_path.name}: {str(e)}")
                     logger.error(f"Error deleting {file_path}: {e}")
 
+        # Lu AVANT de détacher : une card qui portait l'un d'eux est annoncée comme telle, pas emportée.
+        drawn = left_to(user, [], paths=deleted_paths) if with_drawn else []
         # Confirmée : détacher les cards des SEULS fichiers réellement partis — d'un coup pour le
         # dossier quand tout est parti, fichier par fichier si certains ont résisté.
         detached = 0
@@ -815,7 +824,7 @@ def api_delete_all(request):
                 except Exception as e:
                     logger.error(f"Error deleting empty folder {dir_path}: {e}")
 
-        response = {'deleted_count': deleted_count, 'detached': detached}
+        response = {'deleted_count': deleted_count, 'detached': detached, **drawn_answer(user, drawn)}
         if deleted_folders > 0:
             response['deleted_folders'] = deleted_folders
         if errors:

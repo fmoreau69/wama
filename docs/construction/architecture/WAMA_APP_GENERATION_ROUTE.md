@@ -13528,8 +13528,8 @@ la base (`une_partie_a_un_parent`, contrainte partielle).
   une provenance sur la card qui avait PRODUIT le fichier, qui se disait issue d'elle-même
   (`provenance.is_own_result`).
 - Limites dites : les copies ⧉ et les cards du Studio d'avant la marche n'ont pas de lien (rien ne les
-  désignait) ; les traces de cards déjà retirées restent en base (mesure plus bas ; la
-  vue ne les lit plus depuis la marche ⑤ ; ⏳ `decision:traces-de-cards-retirees` — les effacer ? accord de principe de Fabien le 2026-12-27, qui a demandé le détail avant : plus bas,
+  désignait) ; les traces de cards déjà retirées restaient en base (la vue ne les lit
+  plus depuis la marche ⑤ ; ✅ `decision:traces-de-cards-retirees` — effacées le 2026-12-27, accord de Fabien : plus bas,
   « Les traces des cards retirées ») ; ✅ corrigé le 2026-12-27 : l'ENTRÉE d'une card envoyée telle quelle à une autre app écrivait
   sur la première son propre fichier pour source, à la place de sa vraie origine (`provenance.is_own_file`).
 - Contrôles : `tests_queue_delete_contract` (⧉ et retrait, chaque app), `tests_process_pipeline`
@@ -13572,13 +13572,16 @@ lit aussi (`preview_freed_files`). Une question sans objet n'est pas posée ; to
 | rien de particulier — dont une card qui désigne un fichier qu'une autre card utilise, ou un fichier de son dossier temporaire | « suppression définitive » | rien | la card part ; le fichier reste, il sert ailleurs ou n'est pas à la card |
 | elle est la DERNIÈRE à utiliser un fichier de l'app | idem, et le nom du fichier | supprimer aussi le fichier | le fichier reste, rangé dans « Inutilisés » |
 | un document du RAG vient d'elle | idem, et son nom | le retirer aussi du RAG | il reste au RAG, marqué « source disparue » |
-| on en a TIRÉ quelque chose : piste, extrait, copie, asset, card née de son résultat, et ce qui en vient | idem, et leurs noms, chacun avec ce qui lui arrivera s'il n'est pas simplement supprimé (en cours : il restera ; partagé : cédé ; asset : son fichier part, et ceux qui l'ont reçu le perdent ; au RAG : son document y reste) | les supprimer aussi (`drawn`) | ils restent, leur filiation dit « (retirée) » |
+| on en a TIRÉ quelque chose : piste, extrait, copie, asset, card née de son résultat, et ce qui en vient | idem, et leurs noms, chacun avec ce qui lui arrivera s'il n'est pas simplement supprimé (en cours : il restera ; partagé, card ou asset : cédé ; asset : son fichier part avec lui ; au RAG : son document y reste) | les supprimer aussi (`drawn`) | ils restent, leur filiation dit « (retirée) » |
 | elle est PARTAGÉE | elle n'est pas supprimée : on s'en dessaisit, elle reste chez ceux qui l'ont reçue, nommés | s'en dessaisir ; ses fichiers ne sont pas proposés | elle quitte la file, et sa reprise est proposée |
 | elle est partagée et ne peut pas être cédée (traitement en cours, consentement, personne pour la reprendre) | pourquoi, sans question | rien | rien ne change |
 | un LOT dont une partie seulement est partagée | combien de ses cards sont cédées, chez qui | les choix ci-dessus, pour les autres | les partagées sont cédées une à une, les autres supprimées |
 | un LOT dont toutes les cards sont partagées, mais pas de la même façon (d'autres personnes, un autre droit) | qu'aucune n'est supprimée, chez qui elles restent | s'en dessaisir | chaque card est proposée à ceux qui l'ont reçue, elle et pas une autre |
 | « Tout effacer » qui mêle des cards partagées et d'autres | combien sont cédées, chez qui | les choix ci-dessus, pour les autres | chacune selon son cas ; ce qui n'a pas pu partir est dit, avec son motif (`errors`) |
 | la lecture a échoué (erreur, réseau) | la question ordinaire, et que WAMA n'a pas pu lire ce qui en dépend | rien | la card part |
+| un FICHIER ou un dossier vidé (gestionnaire de fichiers) | la question de la page, et ce qu'on en a tiré : les cards qui l'ont COPIÉ, ses assets, et ce qui en vient ; une card qui porte encore CE fichier est dite à part (« utilisé par N cards ») et détachée, jamais supprimée | les supprimer aussi ; le retirer du RAG | ils restent |
+| un ASSET (page Médiathèque, menu « … » d'une card) | idem ; PARTAGÉ : il n'est pas supprimé, on s'en dessaisit comme d'une card | les mêmes ; s'en dessaisir | il part ; partagé, il quitte la page et sa reprise est proposée |
+| une SESSION du Lab (Cam Analyzer, Face Analyzer) | celle d'une card | ses fichiers, si rien d'autre ne s'en sert ; ce qu'on en a tiré ; le RAG | ses fichiers restent, dans « Inutilisés » |
 
 - **Toujours une question.** Supprimer ne s'annule pas (`WAMA_COLLABORATION`, « Pas d'historique de la
   FILE ») : la fenêtre reste, en un clic, même dans le cas simple. Elle ne s'allonge que s'il y a un choix.
@@ -13604,30 +13607,62 @@ lit aussi (`preview_freed_files`). Une question sans objet n'est pas posée ; to
   card partagée, et proposait d'en supprimer le fichier que son prochain propriétaire garde ; ajouter un
   champ au geste « Tout effacer » d'une file FILTRÉE aurait perdu le filtre (`bodyOf`).
 - **Ce qui est tiré part par SON geste** (`lineage.remove_left`) : une card par le retrait de sa file (ses
-  fichiers sont libérés, une card partagée est cédée), un asset par la médiathèque ; ce qui résiste reste et
+  fichiers sont libérés), un asset par la médiathèque, partagés l'un comme l'autre sont cédés ; ce qui résiste reste et
   se dit, une card EN COURS aussi (la règle de « Tout effacer ») ; ce qui vient d'une card que « Tout effacer » n'a pas pu retirer reste avec elle, et la fenêtre
   ne le nomme pas (`left_to(staying=…)`, lu par les deux) ; une card restée sans qu'on l'ait prévu garde tout
   ce qui a été tiré de la file, et la réponse le dit.
 - *Limites dites* : entre la question et le clic, un élément tiré à l'instant part avec la case sans avoir
-  été nommé ; un asset PARTAGÉ n'est pas cédé comme une card, il est retiré à ceux qui l'ont reçu, prévenus
-  (`delete_asset`, le geste de la médiathèque) ⏳ ; une card qui ne dit pas ses coordonnées d'aperçu ouvre la
-  question ordinaire, sans détail (`removalTarget`) ; glisser une card hors d'un lot ne remet pas la ligne du
-  lot à jour (`queue_manipulation`), `_audience` la juge au retrait ; supprimer un FICHIER (gestionnaire) ou un ASSET (médiathèque) propose le RAG mais ne dit pas ce
-  qui en a été tiré ⏳ ; le Lab (cam_analyzer, face_analyzer) supprime ses sessions par ses propres vues, hors
-  de cette fenêtre, et le face_analyzer efface les fichiers d'une session sans vérifier qu'ils servent
-  ailleurs ⏳ (portage du Lab).
+  été nommé ; une card qui ne dit pas ses coordonnées d'aperçu ouvre la question ordinaire, sans détail
+  (`removalTarget`) ; les fichiers CALCULÉS d'une session du Cam Analyzer restent sur le disque
+  (`CAM_ANALYZER_CHAINE_TRAITEMENT.md`, « Retirer une session »).
+- ✅ **Quatre limites soldées le 2026-12-27 au soir** (demande de Fabien : *« Il faut régler les limites que tu
+  indiques »*) :
+  - le gestionnaire de fichiers et la médiathèque disent ce qui a été TIRÉ d'un fichier ou d'un asset
+    (`lineage.left_to(paths=…)`, `common:api_rag_from_files` → `drawn`) et posent LA fenêtre
+    (`WamaQueueActions.askRemoval` / `settleRemoval`, empruntés par `WamaApp.confirmRemoval`) ; les outils
+    `manage_user_file` et `manage_media_asset` ont `with_drawn` et nomment ce qui reste (`kept`) ;
+  - un asset PARTAGÉ est cédé comme une card : `discard_element` demande au modèle son propre retrait
+    (`UserAsset.discard`) après la décision de partage ; à la reprise (`UserAsset.change_hands`), la card d'où il
+    venait retrouve son fichier et le repreneur en a une copie, numérotée si le nom est pris ;
+  - les sessions du Lab passent par ce geste : leur modèle dit quelles lignes partent avec elles et portent des
+    fichiers (`removal_parts`, lu par `queue_duplication.removal_parts_of`), `journal.element_model` les désigne à
+    l'aperçu ;
+  - la ligne de partage d'un lot suit ses cards après TOUT rangement — sortir, déplacer, fusionner, regrouper à
+    l'arrivée (`card_transfer.lots_follow`, `align_lot`) : qui le reçoit, jusqu'à quand, et avec quel droit.
+    Une card partagée glissée dans un autre lot disparaissait de la file de qui l'avait reçue ;
+  - **le droit de COLLABORER** (trouvé par cinq relectures à neuf le même soir) vit sur les CARDS : une demande
+    acceptée s'écrit sur celles que la personne voit, aussi longtemps qu'elle les voit
+    (`card_transfer.settle_collaboration`) ; un lot ne le dit que si TOUTES ses cards le donnent, jusqu'à la
+    première qui cesse (`_lot_rights`) ; et il ne vaut que pour une card que la personne VOIT
+    (`scoping.can_edit`). Collaborer sur une card, ou par un classeur qui n'en tient qu'une, n'ouvre donc plus ses
+    sœurs ; retirer une card, ou une autre personne, ne le reprend pas. La file le dit card par card
+    (`reception.received_mode`) : dans un lot reçu où une seule card se modifie, elle se déverrouille seule. Une
+    demande ne s'accepte plus quand l'élément n'est plus partagé avec qui l'a faite. C'est un droit NOMMÉ : il reste quand la
+    portée par laquelle la card se voyait est retirée ;
+  - un lot vidé par un rangement se clôt sans prévenir personne ; une demande en attente sur le lot d'une seule
+    card suit la card ; une card ouverte à tous garde son lot ouvert quand sa sœur change de portée.
+  ⏳ Reste : un lot n'a qu'UNE portée, celle qui couvre les autres. S'il réunit une card ouverte à une unité et
+  une autre à un projet, il garde la première, et la seconde ne se retrouve que par « Mes partages ».
+- ✅ **Trouvé en jouant le geste** : « Modifier » et « Supprimer » de la page Médiathèque répondaient 404 depuis
+  le 2026-03-17 (adresse recomposée à moitié) ; aucune garde ne jouait ces deux boutons. Corrigé (`assetUrl`).
 - Contrôles : `tests_queue_delete_contract` (la question, puis le geste, sur chaque app — sauf l'outil de
   l'assistant et les noms annotés, briques communes éprouvées sur une ; la page sous V8),
-  `tests_person_sharing.GdprErasureTest` ; gestes `common.released_files` (⑨ à ⑬) et `converter.erase_shared`.
+  `tests_person_sharing.GdprErasureTest`, `tests_file_references`, `tests_released_files`
+  (`RemovalWithoutAQueueTest`), `media_library` (`tests_sharing`, `tests_export_service`) ; gestes
+  `common.released_files` (⑨ à ⑬), `common.removal_outside_queues` et `converter.erase_shared`.
 
-**Les traces des cards retirées** (`InputProvenance`, mesurées le 2026-12-27) : 6 191 lignes sur 6 783
-disent d'où venait le fichier d'ENTRÉE d'une card supprimée avant le 2026-12-26 — adresse, empreinte, taille,
+**Les traces des cards retirées** (`InputProvenance`, mesurées le 2026-12-27) — ✅ EFFACÉES le soir même, avec
+l'accord de Fabien : 6 195 lignes copiées hors du dépôt puis effacées (`_backup_provenance_2026-12-27`, à côté
+du dépôt) ; 592 traces restent, aucune orpheline ; liens de filiation et mesures de qualité inchangés. Il en
+naissait encore : une card effacée SANS son geste (un compte supprimé, un script, le témoin d'un essai) les
+laissait. Depuis, toute suppression d'une card ou d'un lot les emporte (`queue_duplication.follow_deletions`,
+branché quand la surface se déclare). Ce qu'elles étaient : 6 191 lignes sur 6 783
+disaient d'où venait le fichier d'ENTRÉE d'une card supprimée avant le 2026-12-26 — adresse, empreinte, taille,
 nom d'origine, compte, date. 6 171 sont aux deux comptes de test, 20 à quatre autres comptes. Ce ne sont ni
 des mesures, ni des évaluations, ni des fichiers, ni des réglages, et rien n'y renvoie. Leur seul effet :
 pour 16 fichiers encore présents, le gestionnaire de fichiers compte des copies qui n'existent plus.
 `manage.py complete_lineage --removed-cards` les compte ; `--apply --backup <fichier>` les copie puis les
-efface (`provenance.forget_removed_cards` ; la copie se recharge, et va hors du dépôt, qui est public). Rien n'est effacé tant que Fabien ne l'a
-pas confirmé.
+efface (`provenance.forget_removed_cards` ; la copie se recharge, et va hors du dépôt, qui est public).
 
 ### §10.8 — LA SUPERVISION DES PROCESS ET DES ROUTES : un état des lieux, des échecs qui disent leur cause, un assistant qui en est prévenu (plan acté le 2026-12-09 ; 🔄 S1 et S2 amorcés le 2026-12-10, S3 à S5 ⏳ — état au 10.8.8)
 

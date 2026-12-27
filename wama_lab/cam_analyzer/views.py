@@ -510,34 +510,17 @@ def update_session(request, session_id):
 @login_required
 @require_http_methods(["POST", "DELETE"])
 def delete_session(request, session_id):
-    """Delete an analysis session and its files."""
+    """Retire une session par le geste commun (`item_views.discard_element`, 2026-12-27) : ses vidéos sont
+    LIBÉRÉES — jamais effacées sans qu'on le demande, ni libérées quand une copie de la session s'en sert —,
+    ses traces partent avec elle. `drawn=1` : aussi ce que l'utilisateur en a tiré."""
+    from wama.common.services.lineage import left_to
+    from wama.common.utils.item_views import discard_element, drawn_answer, drawn_too
     session = get_object_or_404(AnalysisSession, id=session_id, user=request.user)
-    user_id = request.user.id
-
-    # Delete camera video files — mais SEULEMENT si aucune AUTRE session ne référence
-    # le même fichier (une session dupliquée partage les vidéos source) : sinon on
-    # abîmerait la copie/l'original. Réf-aware (cf. safe_delete_file de common/).
-    for camera in session.cameras.all():
-        if camera.video_file:
-            try:
-                fname = camera.video_file.name
-                shared = CameraView.objects.filter(video_file=fname).exclude(
-                    session_id=session.id).exists()
-                if shared:
-                    logger.info(f"Fichier vidéo conservé (partagé) : {fname}")
-                else:
-                    camera.video_file.delete(save=False)
-            except Exception as e:
-                logger.warning(f"Failed to delete camera file: {e}")
-
-    # Les LIGNES D'EXÉCUTION communes partent avec la session (même geste que le retrait d'une card
-    # Médias, `queue_duplication.release_card_files`) : elles n'ont pas de clé étrangère.
-    from wama.common.services import process_runs
-    process_runs.safely(process_runs.forget, session)
-    session.delete()
-    _console(user_id, f"Session supprimée : {session.name}")
-
-    return JsonResponse({'success': True})
+    name = session.name
+    drawn = left_to(request.user, [session]) if drawn_too(request) else []
+    discard_element(session)
+    _console(request.user.id, f"Session supprimée : {name}")
+    return JsonResponse({'success': True, **drawn_answer(request.user, drawn)})
 
 
 @login_required
@@ -837,16 +820,10 @@ def upload_camera(request, session_id):
 @login_required
 @require_http_methods(["POST", "DELETE"])
 def delete_camera(request, camera_id):
-    """Delete a camera from a session."""
-    camera = get_object_or_404(CameraView, pk=camera_id, session__user=request.user)
-
-    if camera.video_file:
-        try:
-            camera.video_file.delete()
-        except Exception:
-            pass
-
-    camera.delete()
+    """Retire une caméra d'une session, par le geste commun : sa vidéo est libérée si rien d'autre ne s'en
+    sert (une session dupliquée partage ses vidéos), et annoncée à l'utilisateur (`released-files.js`)."""
+    from wama.common.utils.item_views import discard_element
+    discard_element(get_object_or_404(CameraView, pk=camera_id, session__user=request.user))
     return JsonResponse({'success': True})
 
 

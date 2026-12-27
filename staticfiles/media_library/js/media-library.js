@@ -21,6 +21,10 @@
     // (TYPE_GROUPS['audio'] côté serveur, media_library/models.py — source unique, plus de
     // liste dupliquée ici depuis 2026-07-09).
 
+    // L'adresse d'UN asset : le gabarit la rend pour l'identifiant 0, la page y met le sien. Jusqu'au
+    // 2026-12-27 elle était recomposée à moitié : « Modifier » et « Supprimer » répondaient 404.
+    const assetUrl = (address, id) => address.replace('/0/', `/${id}/`);
+
     // ── State ─────────────────────────────────────────────────────────────────
 
     let currentType          = document.querySelector('#assetTypeTabs .nav-link.active')?.dataset.type || 'voice';
@@ -636,7 +640,7 @@
         if (!name) { document.getElementById('editName').focus(); return; }
 
         try {
-            const resp = await fetch(`${ML_URLS.edit}${asset.id}/edit/`, {
+            const resp = await fetch(assetUrl(ML_URLS.edit, asset.id), {
                 method: 'POST',
                 headers: { 'X-CSRFToken': CSRF_TOKEN, 'Content-Type': 'application/json' },
                 body: JSON.stringify({ name, description: desc, tags }),
@@ -682,21 +686,20 @@
 
     // ── Suppression ───────────────────────────────────────────────────────────
 
-    // La confirmation dit aussi les documents du RAG qui viennent de l'asset et du fichier que son
-    // retrait supprime, et propose de les retirer, case décochée (`WAMA_MEMORY §7ter` « Quand la
-    // source disparaît », 2026-12-25) — la confirmation commune (`WamaApp.confirmRemoval`), celle du
-    // gestionnaire de fichiers.
+    // La confirmation commune (`WamaApp.confirmRemoval`), celle du gestionnaire de fichiers : elle dit
+    // les documents du RAG et les éléments tirés de l'asset, cases décochées, et qu'un asset PARTAGÉ est
+    // cédé à ceux qui l'ont reçu (2026-12-25, 2026-12-27).
     async function deleteAsset(id, card) {
         const question = 'Supprimer cet asset définitivement ?';
         const app = window.WamaApp;
         const answer = app && app.confirmRemoval ? await app.confirmRemoval(question, { asset: id })
-                                                 : { ok: confirm(question), rag: [] };
+                                                 : { ok: confirm(question) };
         if (!answer.ok) return;
-        const removeRag = answer.rag;
         try {
-            const resp = await fetch(`${ML_URLS.delete}${id}/delete/`, {
+            const resp = await fetch(assetUrl(ML_URLS.delete, id), {
                 method: 'POST',
                 headers: { 'X-CSRFToken': CSRF_TOKEN },
+                body: new URLSearchParams(answer.drawn ? { drawn: '1' } : {}),
             });
             const data = await resp.json();
             if (resp.ok && data.deleted) {
@@ -707,8 +710,8 @@
                     if (assetGrid.querySelectorAll('.asset-card').length === 0) loadAssets(true);
                     loadCounts();
                 }, 250);
-                toast('Asset supprimé');
-                if (removeRag.length) app.removeFromRag(removeRag);
+                if (!data.relinquished) toast('Asset supprimé');
+                if (app && app.settleRemoval) app.settleRemoval(answer, data);
             } else {
                 toast(data.error || 'Erreur', 'error');
             }

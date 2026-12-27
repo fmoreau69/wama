@@ -156,6 +156,13 @@ def _note_released(instance, field_name: str, file_name: str) -> bool:
                         origin=f'{instance._meta.label}#{instance.pk} · {field_name}') is not None
 
 
+def removal_parts_of(instance) -> list:
+    """Les lignes qu'un retrait emporte AVEC `instance` et qui portent leurs propres fichiers — ce que son
+    modèle DÉCLARE (`removal_parts` : les caméras d'une session du Lab, 2026-12-27) ; [] pour une card."""
+    declared = getattr(instance, 'removal_parts', None)
+    return list(declared()) if callable(declared) else []
+
+
 def release_card_files(instance) -> int:
     """Le retrait à l'échelle de la CARD : elle libère TOUT ce qu'elle porte, lu de ses
     déclarations — jamais d'une liste de champs écrite dans la vue (2026-10-01).
@@ -174,7 +181,7 @@ def release_card_files(instance) -> int:
     """
     from django.db import models as dj_models
     from wama.common.utils.file_references import listed_paths
-    released = 0
+    released = sum(release_card_files(part) for part in removal_parts_of(instance))
     for f in instance._meta.concrete_fields:
         if isinstance(f, dj_models.FileField) and release_card_file(instance, f.name):
             released += 1
@@ -207,12 +214,39 @@ def forget_traces(instance) -> None:
     texte (2026-12-04) et les PISTES de ses réglages (2026-12-06), ses PARTAGES (2026-12-23 :
     accords et rangement chez ses destinataires, `sharing.forget`), et ce qui la dit ISSUE d'autre chose
     (2026-12-26 : ses traces de provenance et ses liens de filiation ; ceux dont elle est la SOURCE
-    restent, ils disent d'où viennent les autres). Ne lève jamais."""
+    restent, ils disent d'où viennent les autres). Ne lève jamais.
+    Une ligne effacée SANS son geste (un compte supprimé, un script, le témoin d'un essai) les emporte aussi :
+    `follow_deletions`, 2026-12-27 — 6 195 traces de cards retirées attendaient en base, et il en naissait encore."""
+    instance._traces_forgotten = True
     from wama.common.services import (card_history, card_pipelines, process_runs, revisions,
                                       setting_tracks, sharing, text_proposals)
     for forget in (process_runs.forget, card_pipelines.forget, revisions.forget, text_proposals.forget,
                    setting_tracks.forget, card_history.forget, sharing.forget, _forget_origins):
         process_runs.safely(forget, instance)
+
+
+def _gone_without_its_gesture(sender, instance, **_kwargs) -> None:
+    """Le geste a déjà tout oublié (`_traces_forgotten`) : la ligne qu'il efface ensuite ne le refait pas."""
+    if not getattr(instance, '_traces_forgotten', False):
+        forget_traces(instance)
+
+
+def _lot_gone_without_its_gesture(sender, instance, **_kwargs) -> None:
+    if not getattr(instance, '_states_forgotten', False):
+        instance.forget_states()
+
+
+def follow_deletions(model) -> None:
+    """Tout élément de `model` effacé, et tout lot, emporte ce que WAMA en retient ailleurs. Appelé quand la
+    surface se déclare — `PreviewRegistry.register`, et `journal.enregistrer_source` pour un monde sans
+    inspecteur (une session du Lab) : une app neuve ou une jumelle est suivie sans rien inscrire de plus."""
+    from django.db.models.signals import post_delete
+
+    from wama.common.utils.batch_common import batch_model_for
+    lot = batch_model_for(model)
+    post_delete.connect(_gone_without_its_gesture, sender=model, dispatch_uid=f'card_gone_{model._meta.label}')
+    if lot is not None and hasattr(lot, 'forget_states'):
+        post_delete.connect(_lot_gone_without_its_gesture, sender=lot, dispatch_uid=f'lot_gone_{lot._meta.label}')
 
 
 def _forget_origins(instance) -> None:
