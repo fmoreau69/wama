@@ -6985,8 +6985,10 @@ dépendances, à relire AU FICHIER avant tout manifeste) :
 
 Lus par la recherche seule, à comparer au même banc : TRELLIS.2 (MIT, maillage GLB et matières ; 24 Go selon une fiche
 tierce), SAM 3D Objects (SAM License), PhysX-Anything (objets articulés), MapAnything (Apache 2.0, métrique), UniRig
-(squelette automatique, animaux compris) et son successeur SkinTokens. ⚠ La tâche `image-to-3d` n'a pas de contrat dans
-`backend_inventory.TASK_CONTRACTS` : à écrire AVANT le deuxième moteur, sinon le rôle `backend` n'a rien à lire.
+(squelette automatique, animaux compris) et son successeur SkinTokens. ✅ La tâche `image-to-3d` a son contrat (2026-12-27,
+`image_to_3d_base`) : un maillage, plusieurs photos = des vues d'UN objet, et un moteur refuse celles qu'il ne lit pas. ⏳
+Le rôle `backend` n'a pas encore d'essai pour lui (`backend_proposals.SMOKES`) : les essais tournent sans carte graphique,
+et plusieurs de ces moteurs l'exigent. ⏳ Installer TripoSR (`trimesh`, `PyMCubes`, son code, ses poids) et jouer le premier objet.
 
 **Ordre accepté** (Fabien, 2026-12-27, « on ajustera ») — chaque marche sert seule : ① ✅ le socle (attributs mesurés, mise en état, conversions 3D) ; ② le
 domaine Objets, essayé sur de vraies photos de véhicules, les modèles comparés au même banc ; ③ UNE situation du

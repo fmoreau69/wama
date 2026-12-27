@@ -760,6 +760,9 @@ TASK_CONTRACTS = {
     # 2026-12-26 : des réglages → un personnage 3D (MPFB), l'app de modélisation (`ROADMAP §17ter`). LIANT :
     # un modèle de cette tâche n'est servi que par un moteur qui tient ses deux règles — adulte, habillé.
     'character-creation': ('character_creation_base', 'CharacterCreationBackend', True),
+    # 2026-12-27 : une ou plusieurs photos d'un objet → son maillage (`ROADMAP §17ter.1`, marche ②), écrit avant
+    # le deuxième moteur. LIANT : le seul modèle de la tâche au catalogue, TripoSR, est servi par une classe du contrat.
+    'image-to-3d': ('image_to_3d_base', 'ImageTo3DBackend', True),
     # RESTAURATION AUDIO (2026-12-02) : le contrat des deux moteurs de l'enhancer (Resemble,
     # DeepFilterNet) et de tout modèle `audio-enhance` qui arrive par la route (Voice Isolator).
     # LIANT depuis le 2026-12-03, après mesure du catalogue (la règle de l'en-tête de cette table) :

@@ -6,7 +6,9 @@ neuf de l'exécuteur : une fonction app-bound reçoit les FICHIERS de l'amont pa
 jamais recevoir ce que sa tâche n'accepte pas. L'inférence elle-même se valide au premier run
 GPU, avec Fabien.
 """
-from django.test import TestCase, override_settings
+from unittest import mock
+
+from django.test import SimpleTestCase, TestCase, override_settings
 
 
 def fake_impl(image, user_id, resolution=256):
@@ -81,6 +83,71 @@ class LeModeleEtSonMoteurTest(TestCase):
         with override_settings(BACKEND_VENDOR_DIR='/nowhere'):
             missing = m.TripoSRBackend.missing_packages()
         self.assertIn('vendor:triposr (manage.py install_library triposr)', missing)
+
+
+class TheTaskHasItsContractTest(SimpleTestCase):
+    """`image_to_3d_base` : ce que tout moteur photo → objet tient, lu sur les déclarations."""
+
+    def test_every_engine_of_the_task_takes_the_other_views_or_says_no(self):
+        import importlib
+        import inspect
+
+        from wama.common.services.backend_inventory import contract_engines
+        engines = contract_engines('image-to-3d')
+        self.assertIn('triposr', engines)
+        for engine, (module, name) in engines.items():
+            with self.subTest(engine=engine):
+                cls = getattr(importlib.import_module(module), name)
+                self.assertIn('other_views', inspect.signature(cls.reconstruct_object).parameters)
+                photos = ['a.png'] * (cls.MOST_VIEWS + 1)
+                self.assertEqual(photos[1:], cls().views('a.png', photos[2:]))
+                with mock.patch.object(cls, 'load', side_effect=AssertionError('loaded for nothing')), \
+                        self.assertRaisesRegex(ValueError, f'en lit {cls.MOST_VIEWS} au plus'):
+                    cls().reconstruct_object('a.png', 'x.glb', other_views=photos[1:])
+
+    def test_a_backend_outside_the_contract_never_serves_the_task(self):
+        from wama.common.backends.image_to_3d_backend import TripoSRBackend
+        from wama.common.services.backend_inventory import resolvable_entries, resolve_entry
+        entries = [e for e in resolvable_entries() if e.name == TripoSRBackend.__name__]
+        self.assertEqual(1, len(entries))
+        self.assertIs(entries[0], resolve_entry('triposr', 'triposr', entries, task='image-to-3d'))
+        with mock.patch('wama.common.services.backend_inventory._class_lineage',
+                        return_value={'BaseModelBackend'}):
+            self.assertIsNone(resolve_entry('triposr', 'triposr', entries, task='image-to-3d'))
+
+    def test_the_studio_task_hands_the_photo_and_the_settings_by_their_names(self):
+        import os
+        import tempfile
+
+        from wama.common.backends.image_to_3d_base import ImageTo3DBackend
+        from wama.studio import gpu_tasks
+        seen = {}
+
+        class Probe(ImageTo3DBackend):
+            ENGINE = 'probe'
+            is_loaded = True
+
+            def load(self, model=None):
+                return True
+
+            def unload(self):
+                seen['unloaded'] = True
+
+            def reconstruct_object(self, work_file, output_path, other_views=None, resolution=256, seed=0,
+                                   progress_callback=None):
+                seen.update(work_file=work_file, output_path=output_path, resolution=resolution)
+                return output_path
+
+        with tempfile.TemporaryDirectory() as folder, override_settings(MEDIA_ROOT=folder), \
+                mock.patch('django.contrib.auth.get_user_model'), \
+                mock.patch('wama.common.utils.media_paths.resolve_media_file', return_value=('/x.png', 'x.png')), \
+                mock.patch('wama.common.utils.auto_model.model_for_task', return_value='huggingface:probe'), \
+                mock.patch('wama.common.utils.model_readiness.ensure_installed'), \
+                mock.patch('wama.common.backends.manager.backend_for_key', return_value=Probe):
+            made = gpu_tasks.image_to_3d_task.run.__func__(mock.MagicMock(), 'x.png', 7, resolution='128')
+            self.assertEqual({'work_file': '/x.png', 'output_path': os.path.join(folder, made),
+                              'resolution': 128, 'unloaded': True}, seen)
+        self.assertTrue(made.endswith('x_3d.glb'))
 
 
 class LeRoutageTest(TestCase):

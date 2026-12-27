@@ -28,7 +28,7 @@ def image_to_3d_task(self, image, user_id: int, resolution: int = 256, foregroun
     from django.contrib.auth import get_user_model
 
     from wama.common.backends.image_to_3d_backend import MODEL_KEY, TASK
-    from wama.common.backends.manager import backend_for_key
+    from wama.common.backends.manager import backend_for_key, run_contract
     from wama.common.utils.auto_model import model_for_task
     from wama.common.utils.media_paths import app_media_dir, resolve_media_file
     from wama.common.utils.model_readiness import ensure_installed
@@ -65,8 +65,8 @@ def image_to_3d_task(self, image, user_id: int, resolution: int = 256, foregroun
     be = cls()
     try:
         be.load()
-        be.process(image_path=src, output_path=out, resolution=int(resolution),
-                   foreground_ratio=float(foreground_ratio))
+        run_contract(be, work_file=src, output_path=out, resolution=int(resolution),
+                     foreground_ratio=float(foreground_ratio))
     finally:
         be.unload()
     logger.info('[studio] image_to_3d %s → %s', image, rel)

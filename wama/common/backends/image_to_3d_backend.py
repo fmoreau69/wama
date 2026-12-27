@@ -27,7 +27,7 @@ from typing import Optional
 
 from django.conf import settings
 
-from .base import BaseModelBackend
+from .image_to_3d_base import ImageTo3DBackend
 
 logger = logging.getLogger(__name__)
 
@@ -65,7 +65,7 @@ def _vendored_tsr():
     return TripoSRBackend.import_vendored('tsr.system')
 
 
-class TripoSRBackend(BaseModelBackend):
+class TripoSRBackend(ImageTo3DBackend):
     """Image (RGB/RGBA, fond retiré de préférence) → maillage GLB coloré par sommet."""
 
     ENGINE = 'triposr'
@@ -125,10 +125,12 @@ class TripoSRBackend(BaseModelBackend):
             pass
 
     # ── Métier ─────────────────────────────────────────────────────────────────────────
-    def process(self, image_path: str, output_path: str, resolution: int = 256,
-                foreground_ratio: float = 0.85, remove_background: bool = False, **_ignored) -> str:
-        """Écrit un GLB dans `output_path` et rend son chemin.
+    def reconstruct_object(self, work_file, output_path, other_views=None, resolution=256, seed=0,
+                           progress_callback=None, foreground_ratio: float = 0.85,
+                           remove_background: bool = False) -> str:
+        """Le contrat (`image_to_3d_base`) : UNE photo, et rien de tiré au hasard (`seed` sans effet).
 
+        `foreground_ratio` : la part du cadre que l'objet occupe après recadrage (image à fond transparent).
         `remove_background=True` exige `rembg` (optionnel, non installé par défaut) ; sans lui,
         l'image est prise telle quelle — une image DÉJÀ détourée (sortie du detector / SAM3,
         chaîne §17ter) est le cas nominal, et un fond uni fait l'affaire.
@@ -137,7 +139,10 @@ class TripoSRBackend(BaseModelBackend):
         import numpy as np
         import torch
 
+        (image_path,) = self.views(work_file, other_views)
+        told = progress_callback or (lambda percent: None)
         self.load()
+        told(20)
         tsr_utils = __import__('tsr.utils', fromlist=['resize_foreground'])
         image = Image.open(image_path)
         if remove_background:
@@ -152,7 +157,9 @@ class TripoSRBackend(BaseModelBackend):
 
         with torch.no_grad():
             scene_codes = self._model([image], device=self._device)
+        told(60)
         meshes = self._model.extract_mesh(scene_codes, True, resolution=int(resolution))
         Path(output_path).parent.mkdir(parents=True, exist_ok=True)
         meshes[0].export(output_path)                             # trimesh → GLB par l'extension
+        told(100)
         return output_path
