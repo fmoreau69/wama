@@ -472,7 +472,7 @@
   function _severalOptions(sel) {
     var out = [];
     Array.prototype.forEach.call(sel.options || [], function (o) {
-      if (o.hasAttribute(SEVERAL_OPTION)) return;
+      if (o.hasAttribute(SEVERAL_OPTION) || (_isHeld(o) && !o.value)) return;
       var g = o.parentNode && o.parentNode.tagName === 'OPTGROUP' ? o.parentNode.label : '';
       out.push({ value: o.value, label: o.textContent, disabled: o.disabled,
                  title: o.title || o.getAttribute('data-backend-missing') || '', group: g });
@@ -2506,13 +2506,53 @@
       return r.json();
     });
   }
-  /** Le menu montre alors autre chose que le réglage enregistré : le premier geste l'écrirait. Dit une fois. */
+  // UN MENU SANS SA LISTE GARDE LA VALEUR ENREGISTRÉE (2026-12-27, Fabien : « corriger les limites qui
+  // restent »). Il retombait sur sa première option — « auto » au lieu du modèle de la card —, et le premier
+  // réglage touché l'enregistrait avec les autres. La valeur demandée y tient donc par une option à elle,
+  // montrée et renvoyée telle quelle, jusqu'à ce que la liste arrive.
+  const HELD_OPTION = 'data-held-value';
+  const _missing = new WeakSet();    // selects dont la liste a échoué
+  function _awaitsList(sel) { return _filling.has(sel) || _missing.has(sel); }
+  function _isHeld(o) { return !!(o.hasAttribute && o.hasAttribute(HELD_OPTION)); }
+  function _holdOption(sel, text) {
+    const held = Array.prototype.find.call(sel.options, _isHeld);
+    if (Array.prototype.some.call(sel.options, function (o) { return o !== held && o.value === text; })) {
+      if (held) held.remove();
+      return;
+    }
+    if (!(sel.appendChild && typeof document.createElement === 'function')) return;
+    if (held) held.remove();                         // neuve à chaque fois : d'autres briques marquent les options
+    const opt = document.createElement('option');
+    opt.value = text;
+    opt.setAttribute(HELD_OPTION, '');
+    opt.textContent = _missing.has(sel) ? (text ? text + ' — ' : '') + 'liste non chargée' : 'Chargement…';
+    sel.appendChild(opt);
+  }
+  /** À appeler AVANT de poser `text` sur un menu : sans effet quand sa liste est là. */
+  function holdValue(sel, text) {
+    if (sel && sel.options && _awaitsList(sel)) _holdOption(sel, String(text));
+  }
+  /** Un menu sans sa liste dont on ne connaît pas la valeur ne dit rien : il ne se poste pas. */
+  function unstated(el) {
+    return !!(el && el.options) && _awaitsList(el) && el.value === '' &&
+      !Array.prototype.some.call(el.options, function (o) { return o.value === '' && !_isHeld(o); });
+  }
+  function _listFailed(sel) {
+    _missing.add(sel);
+    sel._wpModeTold = false;
+    const held = Array.prototype.find.call(sel.options || [], _isHeld), shown = sel.value;
+    if (!held) return;
+    _holdOption(sel, held.value);                    // son libellé dit l'échec, plus l'attente
+    sel.value = shown;
+  }
+  /** Dit une fois par page. */
   let _saidMissing = false;
   function _optionsMissing(url, e) {
     console.warn('[WamaParams] choix illisibles (' + url + ') : ' + e.message);
     if (_saidMissing || !(global.WamaApp && WamaApp.toast)) return;
     _saidMissing = true;
-    WamaApp.toast('Une liste de choix n\'est pas arrivée : rechargez la page avant de changer un réglage.', 'warning');
+    WamaApp.toast('Une liste de choix n\'est pas arrivée : ce réglage garde sa valeur enregistrée. ' +
+      'Rechargez la page pour le changer.', 'warning');
   }
 
   /** Les options d'une multi-sélection servies par un endpoint (même forme que celles d'un select,
@@ -2693,7 +2733,8 @@
       // Measured on the avatarizer's generated item modal: stored 'synthesizer:coqui-xtts',
       // shown 'auto' — saving would have overwritten the chosen engine, silently. The static
       // modals it replaced never showed it: they were filled at page load, valued at open.
-      // Applied on the FIRST fill only; afterwards the user's own choice prevails.
+      // Applied on the FIRST fill only; afterwards the user's own choice prevails — and so does what was set
+      // while the list was on its way (2026-12-27): the menu holds the asked value itself (`_holdOption`).
       // Une LISTE (un choix à plusieurs valeurs, `Param.several`) se demande par son JSON, la forme
       // que le select la tient (`_ensureSeveralOption`) — `String(liste)` en faisait « a,b », et
       // `["auto"]` devenait « auto » : la ⚙ d'une card qui en portait une la perdait à l'enregistrement
@@ -2703,11 +2744,14 @@
         ? String(fieldText(values[p.name])) : null;
       var fill = function (d) {
         var cur = sel.value;
+        // Vidé pendant l'attente (« Par défaut », une card sans valeur) : la valeur du rendu n'est plus demandée.
+        var emptied = Array.prototype.some.call(sel.options, function (o) { return _isHeld(o) && o.value === ''; });
         // Même rendu d'option que le chemin synchrone (`optionHtml`/`groupHtml`, ci-dessus).
         sel.innerHTML = (d.groups || []).map(function (g) {
           var opts = (g.options || []).map(function (o) { return optionHtml(o, g.attributes); }).join('');
           return g.group ? groupHtml(g, opts) : opts;
         }).join('');
+        if (cur || emptied) wanted = null;       // tenue par le menu, ou choisie depuis
         if (_isSeveral(sel)) _ensureSeveralOption(sel, severalText(wanted !== null ? wanted : cur));
         if (wanted !== null && Array.prototype.some.call(sel.options, function (o) { return o.value === wanted; })) {
           sel.value = wanted;
@@ -2718,6 +2762,12 @@
         // jamais un select sans sélection — sa lecture rendrait '' (mesuré au smoke du 27/09).
         if (sel.selectedIndex < 0 && sel.options.length) sel.selectedIndex = 0;
         wanted = null;
+        // Un mode choisi par l'utilisateur a retiré son modèle : ce que le menu montre à la place
+        // s'enregistre, comme le mode. Pas sur un volet qui va montrer une autre card.
+        // Ni un modèle TENU : les filles d'un lot n'ont pas le même, et la note le dit inchangé.
+        const told = sel._wpModeTold && cur && sel.value !== cur && !(sel.dataset && sel.dataset.unset) &&
+          !(sel.closest && sel.closest('[inert]'));
+        sel._wpModeTold = false;
         // Un seul moyen pour ce compte (`sole`, tranché par le serveur) : la phrase au lieu du menu —
         // posée AVANT la prévision, qui se tait sous elle. Gardée sur le select : toute valeur
         // posée ensuite est re-jugée (`_judgeSole`).
@@ -2730,7 +2780,8 @@
         // eux effaçait en silence les voix masquées et les ⚠ de langue qu'ils avaient posés.
         // Ceux qui tiennent un état sur ces options (filtres, miroirs d'app) écoutent CE signal.
         sel.dispatchEvent(new CustomEvent('wama:options-filled', { bubbles: true }));
-        sel.dispatchEvent(new Event('change', { bubbles: true }));   // re-déclenche WamaInputMatch/conditionnel
+        if (told) tellChoice(sel);
+        else sel.dispatchEvent(new Event('change', { bubbles: true }));   // re-déclenche WamaInputMatch/conditionnel
       };
       // Changement d'intention ou d'un BESOIN → seule la PRÉVISION se rafraîchit (les options du
       // domaine n'en dépendent pas — re-remplir le select perdrait la sélection).
@@ -2766,6 +2817,7 @@
       // liste non bornée (mesuré au smoke du 2026-09-27 : SAM3 proposé en mode « Classes »).
       var load = function (u) {
         var seq = sel._wpOptionsSeq = (sel._wpOptionsSeq || 0) + 1;
+        _missing.delete(sel);
         if (_optionSourceCache[u]) { fill(_optionSourceCache[u]); _filled(sel); return; }
         _filling.add(sel);
         _askOptions(u)
@@ -2773,7 +2825,7 @@
             _optionSourceCache[u] = d || {};
             if (sel._wpOptionsSeq === seq) fill(_optionSourceCache[u]);
           })
-          .catch(function (e) { if (sel._wpOptionsSeq === seq) _optionsMissing(u, e); })
+          .catch(function (e) { if (sel._wpOptionsSeq === seq) { _listFailed(sel); _optionsMissing(u, e); } })
           .then(function () { if (sel._wpOptionsSeq === seq) _filled(sel); });
       };
       // Changement de MODE → la LISTE change (contrairement à l'intention) : on re-remplit. La
@@ -2781,11 +2833,18 @@
       // à sa première option (« auto » quand le schéma la sert).
       if (om && om.field && !sel._wpModeBound) {
         sel._wpModeBound = true;
+        var isMode = function (tg) {
+          return !!(tg && tg.matches && tg.matches('[name="' + om.field + '"], [data-param="' + om.field + '"]'));
+        };
+        // Le mode vient-il d'un GESTE ? (`WamaModes` pose sa valeur par code, puis le dit.)
+        var tellMode = function () { if (_filling.has(sel)) sel._wpModeTold = true; };
         root.addEventListener('change', function (e) {
-          var tg = e.target;
-          if (!tg || !tg.matches || !tg.matches('[name="' + om.field + '"], [data-param="' + om.field + '"]')) return;
+          if (!isMode(e.target)) return;
+          sel._wpModeTold = false;
           load(urlWithIntent());
+          if (isGesture(e)) tellMode();
         });
+        root.addEventListener('wama:user-edit', function (e) { if (isMode(e.target)) tellMode(); });
       }
       // Un modèle vient d'être INSTALLÉ (`wama-model-install.js`) : la liste se redemande, sa
       // sélection gardée — sans quoi elle le dirait encore « à télécharger ».
@@ -2797,6 +2856,11 @@
           });
           load(urlWithIntent());
         });
+      }
+      if (wanted !== null) {
+        wanted = choiceText(sel, wanted);        // une liste par SON option : la ⚙ l'écrit avec d'autres espaces
+        _holdOption(sel, wanted);
+        sel.value = wanted;
       }
       load(url);
     });
@@ -4246,6 +4310,7 @@
     container.querySelectorAll('[name],[data-param]').forEach(function (el) {
       if (el.dataset && el.dataset.unset) return;   // tenu : affiché, jamais posté (`holdField`)
       if (el.dataset && el.dataset.carried) return; // porté pour une condition (`scopedSchema`)
+      if (unstated(el)) return;                     // sa liste n'est pas là, sa valeur est inconnue
       const n = el.getAttribute('name') || el.getAttribute('data-param');
       if (el.type === 'radio') { if (el.checked) out[n] = el.value; }
       else out[n] = _fieldValue(el);
@@ -4278,7 +4343,11 @@
         _showSwitch(el, on || holdsBoth(v));                           // imposé : la valeur gardée
       }
       else if (el.type === 'radio') el.checked = (String(el.value) === String(v));
-      else el.value = choiceText(el, v);
+      else {
+        const text = choiceText(el, v);
+        holdValue(el, text);
+        el.value = text;
+      }
     });
     // Re-sync l'affichage des sliders (range) : un set programmatique ne déclenche pas l'oninput.
     container.querySelectorAll('.wama-range').forEach(function (r) {
@@ -4759,6 +4828,8 @@
                         // (+ « auto » et sa prévision) — sans ça, seules les modales,
                         // rendues par render(), passaient par les sources d'options.
                         bindOptionSources: _bindOptionSources, afterOptions: afterOptions,
+                        // Un menu sans sa liste : la valeur qu'on y pose tient, l'inconnue ne part pas.
+                        holdValue: holdValue, unstated: unstated,
                         // La règle « un seul moyen » (jumeau de `param_schema.sole_means`) —
                         // exposée pour sa garde V8 (`tests_wama_params_options.SoleMeansTest`).
                         soleMeans: soleMeans, heldMeans: heldMeans,

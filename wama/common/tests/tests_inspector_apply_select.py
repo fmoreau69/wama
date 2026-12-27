@@ -235,6 +235,22 @@ class InspectorApplySelectTest(SimpleTestCase):
             timers.splice(0).forEach(function (f) { f(); });""")
         self.assertEqual('a', self.v8.eval('sel.value'))
 
+    def test_a_card_shown_in_a_menu_without_its_list_keeps_its_model(self):
+        """The list failed: each card's model is held in turn, never the first option nor the previous card's; what
+        the menu does not know is left out of what is saved."""
+        self.v8.eval("""
+            var sel = fakeSelect(['auto'], 0), unknown = false;
+            sel.dataset = {};
+            window.WamaParams = {holdValue: function (el, text) {
+              el.options = [{value: 'auto'}].concat(text === 'auto' ? [] : [{value: text}]); },
+              unstated: function (el) { return el.value === ''; }};
+            var api = window.WamaInspector.initFromSchema({
+              queueContainer: fakeContainer(null), panelContainer: fakeContainer(sel), schema: [{name: 'tts_model'}]});
+            function show(value) { api.apply({tts_model: value}); return api.read(); }""")
+        for value, saved in (('x:one', {'tts_model': 'x:one'}), ('', {}), ('auto', {'tts_model': 'auto'})):
+            with self.subTest(value=value):
+                self.assertEqual(saved, json.loads(self.v8.eval(f'JSON.stringify(show({json.dumps(value)}))')))
+
     def test_a_card_of_several_models_is_shown_with_all_of_them(self):
         """The menu of several models holds a LIST by a hidden option, made when it is set (`choiceText`)."""
         self.v8.eval("""
@@ -294,6 +310,19 @@ class InspectorApplySelectTest(SimpleTestCase):
                 self.assertEqual(('b', False), (self.v8.eval('menu.value'), self.v8.eval('panel.inert')))
                 self.v8.eval("api.selectItem('2'); var at_once = menu.value;")
                 self.assertEqual('c', self.v8.eval('at_once'), 'nothing is being saved: no wait')
+
+    def test_closing_a_card_never_leaves_its_model_to_the_account(self):
+        """Its list failed, so the account's own value is unknown: the menu goes back to that, not to the card's
+        model — the next file dropped would have been processed with it (fresh review, 2026-12-27)."""
+        self._real_panel()
+        self.v8.eval("""
+            menu.options = [{value: ''}]; menu.selectedIndex = 0; cards[1].stored = 'x:one';
+            window.WamaParams = {holdValue: function (el, text) { el.options = [{value: text}]; },
+                                 unstated: function (el) { return el.value === ''; }};
+            api = window.WamaInspector.initFromSchema(cfg);
+            api.selectItem('1'); var shown = menu.value; api.deselect();""")
+        self.assertEqual(('x:one', '', '{}'), (self.v8.eval('shown'), self.v8.eval('menu.value'),
+                                               self.v8.eval('JSON.stringify(api.read())')))
 
     def test_a_save_without_an_answer_does_not_hold_the_panel_for_ever(self):
         self._real_panel()

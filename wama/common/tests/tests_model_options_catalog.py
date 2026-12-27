@@ -1290,6 +1290,24 @@ class AbsentModelQuestionTest(SimpleTestCase):
         self._end(ok=True, model_key='app:other', label='Other')
         self.assertEqual('other', self.v8.eval('select.value'))
 
+    def test_an_install_that_ends_during_another_question_waits_for_its_answer(self):
+        """Refused, the question changed nothing: the pick before it is set. Accepted, the newer one wins."""
+        for answer, held in (('{ok: false}', 'absent'), ('{ok: true}', 'here')):
+            with self.subTest(answer=answer):
+                self.setUp()
+                self._install()
+                self.v8.eval("""select.options.push(option('other', JSON.stringify(
+                    {key: 'app:other', name: 'Other', can_install: true})));
+                    var reply = null;
+                    window.WamaApp.ask = function () { return new Promise(function (done) { reply = done; }); };
+                    choose('other');""")
+                self._end(ok=True)
+                self.assertEqual(('here', []), (self.v8.eval('select.value'), self._js('select.reached')))
+                self.assertFalse([t for t in self._js('toasts') if 'vous pouvez le choisir' in t])
+                self.v8.eval(f'reply({answer});')
+                self._turns()
+                self.assertEqual(held, self.v8.eval('select.value'))
+
     def test_a_ticked_absent_model_is_unticked_until_it_is_there(self):
         """The menus of several models: a checkbox is the choice, and choices ADD UP."""
         self.v8.eval("""

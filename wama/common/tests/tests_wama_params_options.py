@@ -215,7 +215,7 @@ var modelSelect = (function () {
   var s = { parentNode: null, addEventListener: function () {}, dispatchEvent: function () {} };
   Object.defineProperty(s, 'innerHTML', { get: function () { return html; }, set: function (v) {
     html = v; opts = (v.match(/<option value="[^"]*"/g) || []).map(function (o) {
-      return { value: o.slice(15, -1) }; }); index = -1; } });
+      return { value: o.slice(15, -1), hasAttribute: function () { return false; }, getAttribute: function () { return null; } }; }); index = -1; } });
   Object.defineProperty(s, 'options', { get: function () { return opts; } });
   Object.defineProperty(s, 'selectedIndex', { get: function () { return index; },
     set: function (i) { index = i; } });
@@ -272,6 +272,137 @@ class OneBindingPerSelectTest(SimpleTestCase):
         self._bind(values={'model': 'app:a'})
         self.ctx.eval('answer(0, %s);' % json.dumps(BIND_OPTIONS))
         self.assertEqual('app:a', self.ctx.eval('modelSelect.value'))
+
+
+#: The same select, where an option can be ADDED — how a menu holds a value whose list is not there.
+HELD_DOM = BIND_DOM + """
+var posted = [], console = {warn: function () {}}, said = [], WamaApp = {toast: function (m) { said.push(m); }};
+document.createElement = function () { return {attrs: {}, value: '', textContent: '',
+  setAttribute: function (n, v) { this.attrs[n] = v; }, hasAttribute: function (n) { return n in this.attrs; },
+  getAttribute: function (n) { return this.attrs[n] || null; },
+  remove: function () { var at = modelSelect.options.indexOf(this), i = modelSelect.selectedIndex;
+    modelSelect.options.splice(at, 1); if (i === at) modelSelect.selectedIndex = -1; }}; };
+modelSelect.appendChild = function (o) { this.options.push(o); };
+modelSelect.tagName = 'SELECT'; modelSelect.type = 'select-one'; modelSelect.dataset = {};
+modelSelect.getAttribute = function (n) { return n === 'name' ? 'model' : null; };
+modelSelect.dispatchEvent = function (e) { posted.push(e.type + (e.wamaGesture ? '!' : '')); };
+var form = {_l: {}, _wpCapApply: [], addEventListener: function (t, f) { (this._l[t] = this._l[t] || []).push(f); },
+  querySelector: function () { return null; },
+  querySelectorAll: function (s) { return (s === '[name],[data-param]' || s === 'select') ? [modelSelect]
+    : s.indexOf('target_mode') >= 0 ? [{type: 'hidden', value: mode}] : []; }}, mode = 'description';
+function fail(i) { pending[i].res({ok: false, status: 500}); }
+function label() { return modelSelect.options[modelSelect.selectedIndex].textContent; }
+function tell(type, more) { var e = {type: type, target: {matches: function () { return true; }}};
+  for (var k in more || {}) e[k] = more[k];
+  (form._l[type] || []).forEach(function (f) { f(e); }); }
+"""
+
+
+class MenuWithoutItsListTest(SimpleTestCase):
+    """2026-12-27 : a menu whose list did not come fell back on its first option, and the next setting touched
+    saved it with the others. It holds the stored value instead, and what it does not know is not posted."""
+
+    def setUp(self):
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv : pas de V8 pour exécuter la brique')
+        self.ctx = MiniRacer()
+        self.ctx.eval(HELD_DOM)
+        self.ctx.eval((JS_DIR / 'wama-params.js').read_text(encoding='utf-8'))
+
+    def _bind(self, values=None, param=BIND_PARAM):
+        self.ctx.eval("WamaParams.bindOptionSources(form, [%s], 'panel', null, %s);"
+                      % (json.dumps(param), json.dumps(values)))
+
+    def _fail(self, i=0):
+        self.ctx.eval('fail(%d);' % i)
+        for _ in range(4):
+            self.ctx.eval('0')
+
+    def _read(self):
+        return json.loads(self.ctx.eval('JSON.stringify(WamaParams.read(form))'))
+
+    def test_the_stored_value_is_held_while_the_list_comes_then_kept(self):
+        self._bind({'model': 'app:b'})
+        self.assertEqual({'model': 'app:b'}, self._read(), 'saved before its list came')
+        self.ctx.eval('answer(0, %s);' % json.dumps(BIND_OPTIONS))
+        self.ctx.eval('0')
+        self.assertEqual({'model': 'app:b'}, self._read())
+        self.assertEqual(3, self.ctx.eval('modelSelect.options.length'), 'the held option left with the wait')
+
+    def test_what_is_chosen_while_the_list_comes_prevails(self):
+        self._bind({'model': 'app:b'})
+        self.ctx.eval("WamaParams.apply(form, {model: 'app:a'});")
+        self.ctx.eval('answer(0, %s);' % json.dumps(BIND_OPTIONS))
+        self.ctx.eval('0')
+        self.assertEqual({'model': 'app:a'}, self._read())
+
+    def test_a_list_that_failed_never_replaces_the_stored_value(self):
+        self._bind({'model': 'app:b'})
+        self._fail()
+        self.assertEqual({'model': 'app:b'}, self._read())
+        self.assertEqual('app:b — liste non chargée', self.ctx.eval('label()'))
+        self.assertIn('garde sa valeur enregistrée', self.ctx.eval('said[0]'))
+        self.ctx.eval("WamaParams.apply(form, {model: 'app:c'});")
+        self.assertEqual({'model': 'app:c'}, self._read(), 'another set of settings shown in the same menu')
+
+    def test_a_card_of_several_models_keeps_them_all(self):
+        """Its settings button writes the list as Python does, with a space; the menu holds it its own way."""
+        from wama.common.utils.card_gear import _flat
+        stored = ['app:a', 'app:b']
+        for arrives in (True, False):
+            with self.subTest(list_arrives=arrives):
+                self.setUp()
+                self.ctx.eval("""
+                    modelSelect.hasAttribute = function (n) { return n === 'data-several'; };
+                    modelSelect.querySelectorAll = function () { return modelSelect.options.filter(function (o) {
+                      return o.hasAttribute && o.hasAttribute('data-several-option'); }); };""")
+                self._bind({'model': _flat(stored)})
+                if arrives:
+                    self.ctx.eval('answer(0, %s);' % json.dumps(BIND_OPTIONS))
+                    self.ctx.eval('0')
+                else:
+                    self._fail()
+                self.assertEqual(stored, json.loads(self.ctx.eval('modelSelect.value')))
+
+    def test_a_menu_emptied_while_its_list_comes_does_not_find_its_old_value_again(self):
+        self._bind({'model': 'app:b'})
+        self.ctx.eval("WamaParams.apply(form, {model: ''});")
+        self.ctx.eval('answer(0, %s);' % json.dumps(BIND_OPTIONS))
+        self.ctx.eval('0')
+        self.assertEqual({'model': 'auto'}, self._read())
+
+    def test_what_another_brick_wrote_on_a_held_option_leaves_with_it(self):
+        self._bind({'model': 'app:b'})
+        self._fail()
+        self.ctx.eval("modelSelect.options[0].disabled = true; WamaParams.apply(form, {model: 'app:c'});")
+        self.assertIsNone(self.ctx.eval('modelSelect.options[0].disabled || null'))
+
+    def test_a_value_nobody_knows_is_not_posted(self):
+        self._bind()
+        self.assertEqual({}, self._read())
+        self._fail()
+        self.assertEqual({}, self._read())
+        self.ctx.eval("WamaParams.apply(form, {model: ''});")
+        self.assertEqual({}, self._read())
+
+    def test_a_mode_chosen_by_the_user_saves_the_model_it_leads_to(self):
+        """The menu fell on its first option and showed it; the card kept a model of the other mode."""
+        edit = "tell('wama:user-edit');"
+        for gesture, offered, saved in ((edit, 'app:a', True), (edit, 'app:z', False), ('0', 'app:a', False),
+                                        ('modelSelect.closest = function () { return {}; };' + edit, 'app:a', False),
+                                        ("modelSelect.dataset.unset = 'batch';" + edit, 'app:a', False)):
+            with self.subTest(gesture=gesture, offered=offered):
+                self.setUp()
+                self._bind({'model': 'app:z'}, MODE_PARAM | {'name': 'model'})
+                self.ctx.eval("answer(0, [{options: [['app:z', 'Z']]}]);")
+                self.ctx.eval("mode = 'classes'; tell('change'); " + gesture + '; posted = [];')
+                self.ctx.eval("answer(1, [{options: [['auto', 'Auto'], ['%s', 'X']]}]);" % offered)
+                self.ctx.eval('0')
+                said = json.loads(self.ctx.eval('JSON.stringify(posted)'))
+                self.assertEqual(saved, 'wama:user-edit' in said)
+                self.assertEqual(saved, 'change!' in said, 'a page that listens to gestures (the Studio) follows too')
 
 
 SOLE_DOM = BIND_DOM + """

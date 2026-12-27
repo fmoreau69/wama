@@ -15,7 +15,9 @@ CE QU'IL MESURE, sans connaître aucun schéma : les champs GÉNÉRÉS du volet 
   3. désélection par le ✕ : le volet revient à son relevé ;
   4. la même card choisie AVANT que les listes de modèles arrivent (page rechargée, leur réponse
      retenue — 2026-12-26) : elle est choisie aussitôt, les réglages du volet attendent, inertes,
-     puis montrent les siens ; Échap rend le relevé.
+     puis montrent les siens ; Échap rend le relevé ;
+  5. la même card quand les listes ÉCHOUENT (2026-12-27) : chaque menu garde sa valeur enregistrée, montrée
+     et renvoyée telle quelle.
 ⚠ Il ne MODIFIE aucun réglage : changer un champ du volet écrirait les préférences du compte de
 test chez les apps qui enregistrent au geste. La card témoin porte donc les réglages de file —
 la mesure dit qu'une valeur est APPLIQUÉE et RENDUE, pas qu'elle diffère. Le cas « card ≠ file »
@@ -177,6 +179,68 @@ def _early_selection(page, url, card_id, gear, before):
     return (f"refermée : {drift} (affiché, réglages de file)" if drift else ''), True
 
 
+#: Donne à la card `id`, DANS CE NAVIGATEUR, une valeur qu'aucune liste ne propose en premier, pour chaque menu
+#: du volet qui attend sa liste ; rend {réglage: valeur}. Le témoin vaut souvent « auto », la première option :
+#: sans cela, un menu retombé dessus paraîtrait juste.
+JS_MARK_CARD = """(id) => {
+    const card = document.querySelector('.wama-card[data-id="' + id + '"]:not(.is-batch):not(.wama-card-shell)');
+    if (!card) return null;
+    const gear = Array.from(card.querySelectorAll('.settings-btn, [data-action="settings"]')).find(b => !b.dataset.process);
+    const out = {};
+    document.querySelectorAll('#wama-right-panel select[data-param]').forEach(s => {
+        const scope = s.closest('[data-domain-settings]');
+        if (!s._wpOptionsBound || s._wpSole !== undefined || (scope && scope.style.display === 'none')) return;
+        const name = s.getAttribute('data-param'), camel = name.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+        [card, gear].filter(Boolean).forEach(e => [name, camel].forEach(k => {
+            if (e.dataset[k] !== undefined) { e.dataset[k] = 'temoin:' + name; out[name] = 'temoin:' + name; }
+        }));
+    });
+    return out;
+}"""
+#: Un réglage du volet vient d'être touché : tout ce que le volet lit part à la card.
+JS_TOUCH = """() => document.querySelector('#wama-right-panel select[data-param]')
+    .dispatchEvent(new CustomEvent('wama:user-edit', {bubbles: true}))"""
+
+
+def _failed_lists(page, url, card_id):
+    """(faute, mesuré) — les listes de modèles échouent : la card garde son modèle, montré et renvoyé."""
+    from django.urls import reverse
+    options = reverse('model_manager:api_model_options')
+
+    def asked(address):
+        return address.split('?')[0].endswith(options)
+
+    page.route(asked, lambda route: route.fulfill(status=500, json={'error': 'liste coupée par le scénario'}))
+    try:
+        # Au repos : les AUTRES listes (voix) sont là, seules celles qu'on coupe manquent.
+        page.goto(url, wait_until='networkidle', timeout=PAGE_TIMEOUT_MS)
+        for _ in range(40):
+            marked = _evaluate(page, JS_MARK_CARD, card_id)
+            if marked is not None:
+                break
+            page.wait_for_timeout(250)
+        if not marked:                     # card pas encore là, ou aucun menu du volet n'attend de liste
+            return '', False
+        _evaluate(page, JS_CLICK_CARD, card_id)
+        page.wait_for_timeout(1500)
+        shown = _evaluate(page, JS_PANEL)
+        wrong = {k: (shown.get(k), v) for k, v in marked.items() if shown.get(k) != v}
+        if wrong:
+            return f"card #{card_id}, listes en échec : {wrong} (affiché, réglage de la card)", True
+        sent = _sent_to_card(page, card_id, lambda: _evaluate(page, JS_TOUCH) or True)
+        lost = [k for k, v in marked.items() if not any(v in body for body in sent)]
+        if lost:
+            return (f"card #{card_id}, listes en échec : {lost} renvoyé(s) à une autre valeur "
+                    f"({len(sent)} envoi(s))"), True
+        page.keyboard.press('Escape')
+        page.wait_for_timeout(1200)
+        left = _evaluate(page, JS_PANEL)
+        kept = [k for k, v in marked.items() if left.get(k) == v]
+        return (f"card #{card_id} refermée, listes en échec : {kept} reste(nt) au volet du compte" if kept else ''), True
+    finally:
+        page.unroute(asked)
+
+
 #: Tire une graine au volet par son 🎲, et la rend ; vide si aucun n'est offert sous le modèle de la card.
 JS_DRAW_SEED = """() => {
     const hidden = b => { const s = b.closest('[data-domain-settings]'); return !!s && s.style.display === 'none'; };
@@ -188,9 +252,9 @@ JS_DRAW_SEED = """() => {
 }"""
 
 
-def _seed_drawn_is_saved(page, card_id):
-    """(faute, mesuré) — un choix fait par un BOUTON du volet part à la card (2026-12-26 : le 🎲 montrait une
-    graine qu'elle ne recevait pas). L'envoi est intercepté : la card témoin garde ses réglages."""
+def _sent_to_card(page, card_id, gesture):
+    """Ce que `gesture()` fait envoyer à la card, intercepté : la card témoin garde ses réglages. Un geste qui
+    rend faux n'a rien fait : rien n'est attendu."""
     sent = []
 
     def answer(route):
@@ -202,20 +266,28 @@ def _seed_drawn_is_saved(page, card_id):
     def of_the_card(address):
         return f'/{card_id}/' in address
 
-    if not _evaluate(page, JS_CLICK_CARD, card_id):
-        return '', False
-    page.wait_for_timeout(1500)
     page.route(of_the_card, answer)
     try:
-        seed = _evaluate(page, JS_DRAW_SEED)
-        if not seed:
-            return '', False
-        for _ in range(20):
+        for _ in range(20 if gesture() else 0):
             if sent:
                 break
             page.wait_for_timeout(250)
     finally:
         page.unroute(of_the_card)
+    return sent
+
+
+def _seed_drawn_is_saved(page, card_id):
+    """(faute, mesuré) — un choix fait par un BOUTON du volet part à la card (2026-12-26 : le 🎲 montrait une
+    graine qu'elle ne recevait pas)."""
+    if not _evaluate(page, JS_CLICK_CARD, card_id):
+        return '', False
+    page.wait_for_timeout(1500)
+    drawn = []
+    sent = _sent_to_card(page, card_id, lambda: drawn.append(_evaluate(page, JS_DRAW_SEED)) or drawn[0])
+    seed = drawn[0]
+    if not seed:
+        return '', False
     if not any(seed in body for body in sent):
         return f"card #{card_id} : graine {seed} tirée au volet, jamais envoyée ({len(sent)} envoi(s))", True
     return '', True
@@ -298,13 +370,17 @@ def check_app_panel_reflect(app: str, url_path: str, page_hook=None):
                 fault, drawn = _seed_drawn_is_saved(page, selection['id'])
                 if fault:
                     return False, fault
+                fault, failed = _failed_lists(page, url, selection['id']) if measured else ('', False)
+                if fault:
+                    return False, fault
                 if js_errors:
                     return False, f"volet juste mais JS en erreur : {' | '.join(js_errors)}"
                 detail = (f"card #{selection['id']} : {len(gear)}/{len(before)} champ(s) du volet "
                           f"reflètent son ⚙, puis ✕ → réglages de file retrouvés"
                           + ('' if mode == 'clic réel' else f" [{mode}]")
                           + (' ; de même choisie avant ses listes' if measured else '')
-                          + (' ; graine tirée au volet → envoyée à la card' if drawn else ''))
+                          + (' ; graine tirée au volet → envoyée à la card' if drawn else '')
+                          + (' ; listes en échec → réglages gardés' if failed else ''))
             except SkipScenario:
                 raise
             except Exception as exc:

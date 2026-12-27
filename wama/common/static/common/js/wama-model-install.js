@@ -86,7 +86,8 @@
     delete installs[row.model_key];
     delete asked[row.model_key];
     settled[row.model_key] = row;
-    // Les choix en attente se jugent AVANT le signal : il recharge les listes, qui bougeraient.
+    // Les choix en attente se jugent AVANT le signal : il recharge les listes, qui bougeraient. (Sauf pendant
+    // une question, `answered` : la liste rechargée garde sa sélection, et le choix s'y pose après la réponse.)
     waiting.forEach(function (then) { then(row); });
     if (row.ok) announce(row.model_key);
     endedUnseen(row);
@@ -392,6 +393,9 @@
   var filling = new WeakSet();    // selects dont la liste vient d'arriver (son `change` suit aussitôt)
   //: UNE question à la fois, modale comprise : deux lettres tapées dans un menu le choisissent deux fois.
   var asking = '';                // la clé en question
+  var answered = [];              // les fins d'installation lues pendant la question
+  /** La question est close, et ce qu'elle a changé ou rendu l'est aussi. */
+  function closed() { answered.splice(0).forEach(function (then) { then(); }); }
   function movesOf(sel) {
     if (!moves.has(sel)) moves.set(sel, { card: 0, choices: {} });
     return moves.get(sel);
@@ -459,6 +463,8 @@
     }
     var slot = next();
     var then = function (row) {
+      // Une question est ouverte : sa réponse dit si ce choix-ci tient encore (refusée, elle n'a rien changé).
+      if (asking) { answered.push(function () { then(row); }); return; }
       if (slot) slot.remove();
       if (entry) forget(entry);
       if (row.ok) ready(sel, value, absent, several, at);   // sinon : le modèle d'avant est resté choisi
@@ -633,7 +639,8 @@
     var undo = chose(sel);         // le dernier choix l'emporte sur un choix encore en attente
     ask(sel, value, absent, several, stateOf(sel, several)).then(function (went) {
       if (!went) undo();
-    }, function (err) { undo(); throw err; });
+      closed();
+    }, function (err) { undo(); closed(); throw err; });
     return true;
   }
 

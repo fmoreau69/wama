@@ -614,7 +614,7 @@
     }
     /** Avant de poser ceux d'une card ou d'un lot : ceux du compte sont retenus, pour y revenir. */
     function leaveAccount() {
-      if (ofAccount && panel.read) defaults = panel.read();
+      if (ofAccount && panel.read) defaults = panel.read(true);
       ofAccount = false;
       if (panel.releaseHolds) panel.releaseHolds();
     }
@@ -1335,12 +1335,14 @@
     /** Pose `val` sur un menu ; faux, sans rien changer, si sa liste ne la propose pas. */
     function choose(el, val) {
       const text = String(WP && WP.choiceText ? WP.choiceText(el, val) : val);
+      if (WP && WP.holdValue) WP.holdValue(el, text);      // sa liste n'est pas là : la valeur y tient
       if (!Array.prototype.some.call(el.options, function (o) { return o.value === text; })) return false;
       el.value = text;
       return true;
     }
     const panel = cfg.panel || {
-      read: function () {
+      // `whole` : la photo où revenir, un menu sans sa liste compris — omis, il garderait la valeur de la card.
+      read: function (whole) {
         const out = {};
         schema.forEach(function (p) {
           if (p.contexts && p.contexts.indexOf('panel') === -1) return;
@@ -1351,6 +1353,7 @@
             return;
           }
           const el = fieldEl(key);
+          if (!whole && WP && WP.unstated && WP.unstated(el)) return;
           if (el && !el.dataset.unset) out[p.name] = (el.type === 'checkbox') ? el.checked : el.value;
         });
         // « Remplacer aussi » choisi sous une ligne (`WamaParams.bindBatchOwn`) : la règle de `read`.
@@ -1422,6 +1425,7 @@
             // SAUF si le select déclare une option vide (converter : rotation « Aucune », format
             // « Automatique »…) : '' est alors la valeur de la card, et garder la sélection
             // afficherait — puis enregistrerait — celle de la card inspectée avant.
+            if (WP && WP.holdValue) WP.holdValue(el, '');    // sans liste : jamais la valeur de la card d'avant
             const emptyIdx = Array.prototype.findIndex.call(el.options, function (o) { return o.value === ''; });
             if (emptyIdx >= 0) el.selectedIndex = emptyIdx;
             else if (el.selectedIndex < 0 && el.options.length) el.selectedIndex = 0;
@@ -1610,7 +1614,7 @@
     // hors inspection — au dépôt, pour ses défauts utilisateur, pour « ↺ Par défaut ». Sans
     // eux le transcriber relisait son volet champ par champ, par id, et un réglage ajouté au
     // schéma s'affichait sans jamais être lu.
-    api.read = panel.read;
+    api.read = function () { return panel.read(); };
     api.apply = panel.apply;
     // L'envoi d'un élément / d'un lot (le commun, ou celui que l'app a passé) : ce que `save()`
     // route, appelable par l'app pour un geste à elle (« enregistrer et relancer »).

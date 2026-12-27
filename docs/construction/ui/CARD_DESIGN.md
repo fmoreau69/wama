@@ -368,10 +368,16 @@ Mesuré avant, sur le compte réel : la page du composer prenait 2,9 à 3,6 s et
   suivant réécrivait. Les envois partent un par un, dans l'ordre des gestes. **Un choix fait par un bouton du volet
   s'enregistre aussi** (`wama-params.js::tellChoice`, ou `wama:user-edit`) : la graine tirée par le 🎲, une voix prise
   ou retirée, un fichier de la médiathèque se montraient sans partir à la card ;
-- **une liste de modèles qui échoue se dit**, une fois par page (sans réponse en 30 s, elle a échoué) : « rechargez la
-  page avant de changer un réglage ». ⚠ Rien ne l'empêche : le menu montre alors sa première option, et le premier
-  réglage touché l'enregistre avec les autres ; de même pendant qu'un changement de mode redemande une liste
-  (⏳ n'envoyer que les réglages dont la liste est là) ;
+- **un menu sans sa liste garde la valeur enregistrée** (✅ 2026-12-27, demande de Fabien ; la limite écrite ici la
+  veille) : tant qu'elle n'est pas là, ou si elle échoue (sans réponse en 30 s, elle a échoué, et la page le dit une
+  fois), le menu porte lui-même la valeur de la card (« … — liste non chargée »), au volet comme dans la ⚙, et la
+  renvoie telle quelle (`wama-params.js::holdValue`). Il montrait sa première option, que le premier réglage touché
+  enregistrait. Une valeur que rien ne donne n'est pas envoyée (`unstated`). Un mode CHOISI par l'utilisateur qui
+  retire son modèle enregistre aussi celui que le menu montre à la place ; gestes `<app>.panel_reflect`. La card
+  refermée, le menu revient à l'inconnu du compte, jamais au modèle de la card. ⏳ Un cas de bord : changer de mode puis
+  cliquer une AUTRE card avant l'arrivée de la liste enregistre le mode avec le modèle d'avant. ⏳ Un second : quand le
+  serveur met plus de 5 s à enregistrer, une card quittée puis re-choisie montre encore l'ancienne valeur (la borne de la
+  puce précédente), que le réglage suivant réécrirait ;
 - **un échec se dit** sur la coquille ; « Réessayer » reprend toutes celles qui ont échoué.
 
 Décidé en UN endroit, à la fin du tri commun (`apply_queue_sort_filter`) : ni les dix apps, ni le générateur, ni les
