@@ -1,190 +1,255 @@
-"""Le VISITEUR sans compte dans l'app d'essai : une identité éphémère PAR SESSION (2026-10-04).
+"""What a VISITOR without an account opens (Fabien, 2026-12-27: no app, no file, the assistant in text only, the
+demonstrations read only).
 
-Décision de Fabien : le visiteur ne lance rien, sauf dans le converter — avec une persistance
-par session, le compte `anonymous` étant unique (ses fichiers seraient vus de tous). Ce que ces
-gardes tiennent : chaque visiteur possède ses éléments et ne voit pas ceux d'un autre ; le
-compte partagé ne reçoit rien ; les bornes mordent ; l'identité part avec ses fichiers ; les
-autres apps restent fermées ; un membre connecté n'est pas concerné.
+The rule is held over every route WAMA mounts, tomorrow's included: closed unless `accounts/middleware.py` names it.
+What replaces the trial of the converter (2026-10-04) leaves no identity behind: only its purge remains here.
 """
 import json
+import re
+import shutil
 from datetime import timedelta
 from pathlib import Path
+from unittest import mock
 
 from django.conf import settings
-from django.contrib.auth.models import User
+from django.contrib.auth.models import AnonymousUser, User
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import Client, TestCase, override_settings
-from django.urls import reverse
+from django.test import Client, SimpleTestCase, TestCase, override_settings
+from django.urls import get_resolver, resolve, reverse
+from django.urls.converters import get_converters
+from django.urls.resolvers import URLPattern
 from django.utils import timezone
 
-from wama.accounts import visitors
+from wama.accounts import middleware, visitors
 from wama.accounts.models import AppAccessPolicy
-from wama.accounts.permissions import (ANONYMOUS_USERNAME, VISITOR_ACCOUNT_PREFIX, accessible,
-                                       is_guest_account, user_tier)
-from wama.converter.models import ConversionJob
+from wama.accounts.permissions import VISITOR_ACCOUNT_PREFIX, accessible, all_gated_apps
+from wama.common.services import visitor_assistant
 
-PNG = (b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00'
-       b'\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\xff\xff?\x00\x05\xfe\x02\xfe\xa7\x9a\x9d'
-       b'\x16\x00\x00\x00\x00IEND\xaeB`\x82')
+UUID = '12345678-1234-1234-1234-123456789012'
 
 
-def _upload(client, name='photo.png'):
-    return client.post(reverse('converter:upload'),
-                       {'file': SimpleUploadedFile(name, PNG, 'image/png'), 'output_format': 'jpg'})
+def _patterns(resolver, prefix=''):
+    for entry in resolver.url_patterns:
+        raw = prefix + str(entry.pattern)
+        if isinstance(entry, URLPattern):
+            yield raw
+        else:
+            yield from _patterns(entry, raw)
 
 
-class VisitorSessionIdentityTests(TestCase):
+def _address(raw):
+    """A concrete path of the route `raw`: each parameter takes the first value its converter accepts."""
+    def value(converter):
+        pattern = get_converters()[converter or 'str'].regex
+        return next(v for v in ('1', 'x', UUID, 'batch-1') if re.fullmatch(pattern, v))
+    raw = re.sub(r'\(\?P<\w+>(?:[^()]|\([^()]*\))*\)', lambda m: '1' if r'\d' in m.group(0) else 'x', raw)
+    raw = raw.replace('^', '').replace('$', '').replace('\\', '')
+    return '/' + re.sub(r'<(?:(\w+):)?\w+>', lambda m: value(m.group(1)), raw)
+
+
+def _routes():
+    return [(resolve(path), path) for path in map(_address, _patterns(get_resolver()))]
+
+
+class EveryRouteTest(SimpleTestCase):
+    """Closed unless named, over every mounted route."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.routes = _routes()
+        # No card is a demonstration here: which ones are is a matter of data (`tests_demo_replay`).
+        patch = mock.patch('wama.common.services.demo_replay.is_demo_card', return_value=False)
+        patch.start()
+        cls.addClassCleanup(patch.stop)
+
+    def _open(self, method):
+        return {route.view_name for route, path in self.routes
+                if not (route.namespaces and route.namespaces[0] in middleware.VISITOR_NAMESPACES)
+                and middleware.visitor_refusal(AnonymousUser(), path, method) is None}
+
+    def test_reading_opens_the_named_routes_and_nothing_else(self):
+        self.assertGreater(len(self.routes), 400)
+        about = {name for name in self._open('GET') if name.split(':')[-1] in middleware.VISITOR_APP_PAGES}
+        self.assertTrue(about)
+        self.assertEqual(set(middleware.VISITOR_ROUTES), self._open('GET') - about)
+
+    def test_no_page_of_the_sandbox_opens(self):
+        from wama.common.app_registry import APP_CATALOG
+        twins = {name for name, spec in APP_CATALOG.items() if spec.get('sandbox')}
+        self.assertEqual(set(), {n for n in self._open('GET') if n.split(':')[0] in twins})
+
+    def test_the_only_writes_are_to_log_in_and_to_talk(self):
+        for method in ('POST', 'PUT', 'PATCH', 'DELETE'):
+            self.assertEqual(set(middleware.VISITOR_WRITES), self._open(method), method)
+
+    def test_a_demonstration_opens_its_own_page_and_no_other(self):
+        from wama.common.services.demo_replay import all_demos
+        for demo in all_demos():
+            page = reverse(demo.page)
+            self.assertIsNone(middleware.visitor_refusal(AnonymousUser(), page, 'GET', demo.id))
+            for path, method, asked in ((page, 'GET', ''), (page, 'GET', 'unknown'), (page, 'POST', demo.id),
+                                        ('/studio/', 'GET', demo.id)):
+                self.assertTrue(middleware.visitor_refusal(AnonymousUser(), path, method, asked),
+                                (path, method, asked))
+
+    def test_an_account_is_never_held_by_this_rule(self):
+        self.assertEqual([], [p for _r, p in self.routes[:80]
+                              if middleware.visitor_refusal(User(username='someone', pk=1), p, 'POST')])
+
+
+class VisitorRequestTest(TestCase):
+
+    def test_no_policy_opens_an_app(self):
+        for app_id in all_gated_apps():
+            AppAccessPolicy.objects.update_or_create(app_id=app_id, defaults={'public': True})
+        self.assertEqual([], [a for a in all_gated_apps() if accessible(AnonymousUser(), 'app', a)])
+        self.assertEqual(403, self.client.post(reverse('converter:upload')).status_code)
+        self.assertEqual(403, self.client.get(reverse('ai_chat_threads')).status_code)
+
+    def test_a_page_leads_to_the_login_and_a_call_is_told_why(self):
+        page = self.client.get(reverse('converter:index'))
+        self.assertEqual(302, page.status_code)
+        self.assertIn('next=/converter/', page.url)
+        call = self.client.get(reverse('converter:index'), HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual((403, True), (call.status_code, call.json()['login_required']))
+
+    def test_a_file_is_turned_away_wherever_it_is_sent(self):
+        """Even by the routes that stay open: nothing reads what a visitor sends beyond a form."""
+        big = b'x' * (middleware.VISITOR_BODY_LIMIT + 1)
+        for path in (reverse('accounts:login'), reverse('visitor_chat'), reverse('converter:upload'),
+                     '/filemanager/api/upload/', reverse('api_v1:api_v1_file_upload')):
+            with self.subTest(path=path), mock.patch('django.http.multipartparser.MultiPartParser.parse',
+                                                     side_effect=AssertionError('the file was read')):
+                sent = self.client.post(path, {'file': SimpleUploadedFile('a.bin', big)})
+                self.assertEqual(403, sent.status_code)
+        self.assertEqual(401, self.client.post(reverse('api_v1:api_v1_file_upload'), {'file': SimpleUploadedFile(
+            'a.bin', big)}, HTTP_AUTHORIZATION='Token wrong').status_code)
+
+    def test_the_home_page_offers_neither_file_nor_app(self):
+        html = self.client.get('/').content.decode()
+        self.assertIn('data-visitor-apps', html)
+        self.assertIsNone(re.search(r'<button[^>]*data-assistant-mic', html))
+        for closed in ('data-assistant-attach', 'type="file"', 'id="ai-settings-open"', 'systemStats',
+                       reverse('ai_chat'), 'href="/converter/"'):
+            self.assertNotIn(closed, html)
+        self.client.force_login(User.objects.create_user('home_member', password='x'))
+        html = self.client.get('/').content.decode()
+        self.assertNotIn('data-visitor-apps', html)
+        self.assertIsNotNone(re.search(r'<button[^>]*data-assistant-mic', html))
+        for offered in ('data-assistant-attach', 'type="file"', 'id="ai-settings-open"', 'systemStats',
+                        reverse('ai_chat')):
+            self.assertIn(offered, html)
+
+    def test_a_missing_file_and_a_closed_one_answer_alike(self):
+        path = Path(settings.MEDIA_ROOT) / 'users' / '999999' / 'closed.txt'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.addCleanup(shutil.rmtree, path.parent)
+        path.write_text('x')
+        answers = [self.client.get(f'/media/users/999999/{name}') for name in ('closed.txt', 'absent.txt')]
+        self.assertEqual([302, 302], [a.status_code for a in answers])
+
+
+class VisitorChatTest(TestCase):
+    """Text in, text out: no tool, no account, no provider, and a bounded cost."""
 
     def setUp(self):
         cache.clear()
-        # La politique se DÉCLARE : la ligne en base prime sur le défaut du code.
-        AppAccessPolicy.objects.update_or_create(app_id='converter', defaults={'public': True})
-        self.addCleanup(self._remove_visitor_files)
+        self.sent = []
 
-    def _remove_visitor_files(self):
-        import shutil
-        for user in User.objects.filter(username__startswith=VISITOR_ACCOUNT_PREFIX):
-            shutil.rmtree(Path(settings.MEDIA_ROOT) / 'users' / str(user.pk), ignore_errors=True)
+        def replies(messages, **options):
+            self.sent.append((messages, options))
+            return 'Bonjour.', None
+        for target, value in (('wama.common.utils.llm_utils.ollama_chat', replies),
+                              ('wama.common.services.visitor_assistant._local_model', lambda: 'a-model')):
+            patch = mock.patch(target, value)
+            patch.start()
+            self.addCleanup(patch.stop)
 
-    def test_the_converter_is_the_declared_trial_app(self):
-        from django.contrib.auth.models import AnonymousUser
-        from wama.accounts.permissions import DEFAULT_APP_ACCESS, all_gated_apps
-        self.assertTrue(DEFAULT_APP_ACCESS['converter']['public'])
-        self.assertEqual(['converter'],
-                         [a for a in sorted(all_gated_apps()) if accessible(AnonymousUser(), 'app', a)])
+    def _ask(self, message='Que sait faire WAMA ?', client=None, **headers):
+        return (client or self.client).post(reverse('visitor_chat'), json.dumps({'message': message}),
+                                            content_type='application/json', **headers)
 
-    def test_a_first_gesture_gives_the_visitor_an_identity_of_its_own(self):
-        response = _upload(self.client)
-        self.assertEqual(200, response.status_code, response.content)
-        job = ConversionJob.objects.get(pk=response.json()['id'])
-        self.assertTrue(job.user.username.startswith(VISITOR_ACCOUNT_PREFIX))
-        self.assertEqual(('anonymous', False, []),
-                         (user_tier(job.user), job.user.is_active, list(job.user.groups.all())))
-        self.assertTrue(is_guest_account(job.user))
-        self.assertEqual(job.user.pk, self.client.session[visitors.SESSION_KEY])
-        self.assertTrue(job.input_file.name.startswith(f'users/{job.user.pk}/'), job.input_file.name)
-        # Le même visiteur garde la MÊME identité au geste suivant.
-        again = ConversionJob.objects.get(pk=_upload(self.client, 'second.png').json()['id'])
-        self.assertEqual(job.user, again.user)
+    def test_it_answers_and_remembers_only_in_the_session(self):
+        from wama.common.models import Conversation
+        self.assertEqual('Bonjour.', self._ask().json()['response'])
+        self._ask('Et les vidéos ?')
+        self.assertEqual(['system', 'user', 'assistant', 'user'], [m['role'] for m in self.sent[-1][0]])
+        for _ in range(5):
+            self._ask('Encore ?')
+        self.assertEqual(visitor_assistant.KEPT + 2, len(self.sent[-1][0]))
+        self.assertFalse(Conversation.objects.exists())
+        self._ask(client=Client())
+        self.assertEqual(2, len(self.sent[-1][0]), 'another visitor starts from nothing')
 
-    def test_the_shared_anonymous_account_receives_nothing(self):
-        _upload(self.client)
-        self.assertEqual(0, ConversionJob.objects.filter(user__username=ANONYMOUS_USERNAME).count())
+    def test_no_tool_is_offered_nor_obeyed(self):
+        call = '{"tool": "list_my_items", "args": {}}'
+        with mock.patch('wama.common.utils.llm_utils.ollama_chat', lambda *a, **k: (call, None)), \
+                mock.patch('wama.tool_api.execute_tool', side_effect=AssertionError('a tool was run')):
+            self.assertEqual(call, self._ask(call).json()['response'])
+        self._ask()
+        self.assertNotIn('tools', self.sent[-1][1])
+        self.assertNotIn('list_my_items', self.sent[-1][0][0]['content'])
 
-    def test_two_visitors_never_see_each_other(self):
-        first, second = Client(), Client()
-        mine = _upload(first, 'first_visitor.png').json()['id']
-        theirs = _upload(second, 'second_visitor.png').json()['id']
-        self.assertNotEqual(ConversionJob.objects.get(pk=mine).user,
-                            ConversionJob.objects.get(pk=theirs).user)
-        page = first.get(reverse('converter:index')).content.decode()
-        self.assertIn('first_visitor.png', page)
-        self.assertNotIn('second_visitor.png', page)
-        # Ni lecture, ni téléchargement, ni réglage, ni suppression de l'élément d'un autre.
-        self.assertEqual(404, first.get(reverse('converter:status', args=[theirs])).status_code)
-        self.assertEqual(404, first.get(reverse('converter:download', args=[theirs])).status_code)
-        self.assertEqual(404, first.post(reverse('converter:update_settings', args=[theirs]),
-                                         {'output_format': 'webp'}).status_code)
-        self.assertEqual(404, first.post(reverse('converter:delete', args=[theirs])).status_code)
-        self.assertTrue(ConversionJob.objects.filter(pk=theirs).exists())
-        # Contre-épreuve : sur le SIEN, les mêmes routes répondent.
-        self.assertEqual(200, first.get(reverse('converter:status', args=[mine])).status_code)
+    def test_the_model_is_drawn_among_the_local_ones(self):
+        mock.patch.stopall()
+        with mock.patch('wama.common.utils.auto_model.resolve_model_choice', return_value='ilaas:big') as draw:
+            self.assertEqual('', visitor_assistant._local_model())
+        self.assertEqual((), draw.call_args.kwargs['cloud_keys'])
+        with mock.patch('wama.common.utils.auto_model.resolve_model_choice', return_value='ollama:small'):
+            self.assertEqual('small', visitor_assistant._local_model())
 
-    def test_the_page_keeps_showing_a_visitor_not_a_member(self):
-        """Les gabarits communs lisent `user.is_authenticated` : la PAGE garde un `AnonymousUser`
-        (en-tête de visiteur, pas de menu de membre), l'identité vit dans `request.wama_visitor`."""
-        _upload(self.client)
-        response = self.client.get(reverse('converter:index'))
-        self.assertEqual(200, response.status_code)
-        self.assertFalse(response.context['user'].is_authenticated)
+    @override_settings(WAMA_VISITOR_CHAT_PER_ADDRESS=2, WAMA_VISITOR_CHAT_TOTAL=3)
+    def test_the_messages_are_counted_by_address_and_for_everyone(self):
+        first, second = {'REMOTE_ADDR': '10.0.0.1'}, {'REMOTE_ADDR': '10.0.0.2'}
+        told = [self._ask(**who).json()['response'] for who in (first, first, first, second, second)]
+        self.assertEqual(['Bonjour.', 'Bonjour.', visitor_assistant.TOO_MANY, 'Bonjour.', visitor_assistant.TOO_MANY],
+                         told)
+        self.assertEqual(3, len(self.sent))
 
-    def test_a_read_before_any_gesture_creates_no_identity(self):
-        self.assertEqual(200, self.client.get(reverse('converter:index')).status_code)
-        self.assertEqual(200, self.client.get(reverse('converter:global_progress')).status_code)
-        self.assertFalse(User.objects.filter(username__startswith=VISITOR_ACCOUNT_PREFIX).exists())
+    def test_one_turn_at_a_time_and_none_while_the_card_is_being_freed(self):
+        cache.add(visitor_assistant._TURN, 1)
+        self.assertEqual(visitor_assistant.BUSY, self._ask().json()['response'])
+        cache.delete(visitor_assistant._TURN)
+        with mock.patch('wama.common.services.resource_governor.release_in_progress', return_value=True):
+            self.assertEqual(visitor_assistant.UNAVAILABLE, self._ask().json()['response'])
+        self.assertEqual(visitor_assistant.TOO_LONG, self._ask('x' * 601).json()['response'])
+        self.assertEqual([], self.sent)
+        self.assertEqual('Bonjour.', self._ask().json()['response'], 'the turn was given back')
 
-    def test_the_other_apps_stay_closed_to_the_visitor(self):
-        _upload(self.client)                                    # même AVEC une identité
-        response = self.client.post(reverse('avatarizer:create'), {'text_content': 'bonjour'})
-        self.assertEqual(403, response.status_code)
-        self.assertTrue(response.json()['login_required'])
+    def test_a_failure_never_names_the_server(self):
+        with mock.patch('wama.common.utils.llm_utils.ollama_chat', lambda *a, **k: (None, 'http://10.1.2.3 down')), \
+                self.assertLogs('wama.common.services.visitor_assistant', 'WARNING'):
+            self.assertEqual(visitor_assistant.UNAVAILABLE, self._ask().json()['response'])
 
-    def test_routes_that_make_the_server_fetch_stay_closed(self):
-        for route in ('converter:batch_create', 'converter:batch_preview', 'converter:quick_convert'):
-            response = self.client.post(reverse(route), {})
-            self.assertEqual(403, response.status_code, route)
-            self.assertTrue(response.json()['visitor'], route)
+    def test_a_member_has_another_assistant_and_a_wrong_body_is_told(self):
+        for body in ('[]', 'x', '{}'):
+            self.assertEqual(400, self.client.post(reverse('visitor_chat'), body,
+                                                   content_type='application/json').status_code)
+        self.client.force_login(User.objects.create_user('chat_member', password='x'))
+        self.assertEqual(400, self._ask().status_code)
 
-    @override_settings(WAMA_VISITOR_MAX_ITEMS=1)
-    def test_the_item_limit_bites(self):
-        self.assertEqual(200, _upload(self.client).status_code)
-        refused = _upload(self.client, 'trop.png')
-        self.assertEqual(429, refused.status_code)
-        self.assertIn('Limite', refused.json()['error'])
 
-    @override_settings(WAMA_VISITOR_MAX_UPLOAD_MB=0)
-    def test_the_size_limit_bites_before_anything_is_created(self):
-        self.assertEqual(413, _upload(self.client).status_code)
-        self.assertFalse(User.objects.filter(username__startswith=VISITOR_ACCOUNT_PREFIX).exists())
+class LastIdentitiesTest(TestCase):
+    """The identities of the former trial go with their files, and nobody else's."""
 
-    @override_settings(WAMA_VISITOR_NEW_PER_ADDRESS_HOUR=1)
-    def test_new_identities_are_rate_limited_per_address(self):
-        self.assertEqual(200, _upload(Client()).status_code)
-        self.assertEqual(429, _upload(Client()).status_code)
+    def _identity(self, name, hours):
+        user = User.objects.create_user(name)
+        User.objects.filter(pk=user.pk).update(last_login=timezone.now() - timedelta(hours=hours))
+        home = Path(settings.MEDIA_ROOT) / 'users' / str(user.pk)
+        home.mkdir(parents=True, exist_ok=True)
+        self.addCleanup(shutil.rmtree, home, ignore_errors=True)
+        (home / 'a.txt').write_text('x')
+        return user, home
 
-    def test_an_idle_identity_is_purged_with_its_items_and_files(self):
-        job = ConversionJob.objects.get(pk=_upload(self.client).json()['id'])
-        visitor, home = job.user, Path(settings.MEDIA_ROOT) / 'users' / str(job.user.pk)
-        self.assertTrue(home.is_dir())
-        # Contre-épreuve : une identité ACTIVE n'est pas touchée.
-        self.assertEqual(0, visitors.purge_expired()['purged'])
-        User.objects.filter(pk=visitor.pk).update(last_login=timezone.now() - timedelta(hours=25))
+    def test_an_idle_identity_goes_with_its_files(self):
+        old, old_home = self._identity(VISITOR_ACCOUNT_PREFIX + 'old', 25)
+        recent, recent_home = self._identity(VISITOR_ACCOUNT_PREFIX + 'recent', 1)
+        member, member_home = self._identity('visitor_purge_member', 9000)
         self.assertEqual(1, visitors.purge_expired(dry_run=True)['purged'])
-        self.assertTrue(User.objects.filter(pk=visitor.pk).exists(), 'un essai à blanc ne purge pas')
+        self.assertTrue(old_home.is_dir())
         self.assertEqual(1, visitors.purge_expired()['purged'])
-        self.assertFalse(User.objects.filter(pk=visitor.pk).exists())
-        self.assertFalse(ConversionJob.objects.filter(pk=job.pk).exists())
-        self.assertFalse(home.exists())
-        # La session qui portait l'identité repart à neuf, sans erreur.
-        self.assertEqual(200, self.client.get(reverse('converter:global_progress')).status_code)
-
-    def test_the_purge_never_touches_a_member_or_the_shared_account(self):
-        member = User.objects.create_user('visitor_purge_member', password='x')
-        User.objects.filter(pk=member.pk).update(last_login=timezone.now() - timedelta(days=400))
-        from wama.accounts.views import get_or_create_anonymous_user
-        shared = get_or_create_anonymous_user()
-        visitors.purge_expired()
-        self.assertTrue(User.objects.filter(pk__in=[member.pk, shared.pk]).count() == 2)
-
-    def test_a_logged_in_member_is_not_given_a_visitor_identity(self):
-        member = User.objects.create_user('visitor_member', password='x')
-        self.client.force_login(member)
-        job = ConversionJob.objects.get(pk=_upload(self.client).json()['id'])
-        self.assertEqual(member, job.user)
-        self.assertNotIn(visitors.SESSION_KEY, self.client.session)
-
-    def test_a_closed_converter_rejects_the_visitor_again(self):
-        """Contre-épreuve de la DÉCLARATION : sans `public`, la garde commune reprend la main."""
-        AppAccessPolicy.objects.filter(app_id='converter').update(public=False)
-        response = _upload(self.client)
-        self.assertEqual(403, response.status_code)
-        self.assertTrue(json.loads(response.content)['login_required'])
-
-
-class VisitorNoticeTests(TestCase):
-    """La page DIT au visiteur que son essai est temporaire et borné — et ne le dit pas à un membre."""
-
-    def setUp(self):
-        AppAccessPolicy.objects.update_or_create(app_id='converter', defaults={'public': True})
-
-    @override_settings(WAMA_VISITOR_TTL_HOURS=6, WAMA_VISITOR_MAX_UPLOAD_MB=50, WAMA_VISITOR_MAX_ITEMS=3)
-    def test_the_page_tells_the_visitor_the_limits_read_from_the_settings(self):
-        page = self.client.get(reverse('converter:index')).content.decode()
-        self.assertIn('converterVisitorNotice', page)
-        for expected in ('6 h', '50 Mo', '3 éléments'):
-            self.assertIn(expected, page)
-
-    def test_a_member_sees_no_trial_notice(self):
-        self.client.force_login(User.objects.create_user('notice_member', password='x'))
-        self.assertNotIn('converterVisitorNotice', self.client.get(reverse('converter:index')).content.decode())
+        self.assertEqual({recent.pk, member.pk},
+                         set(User.objects.filter(pk__in=[old.pk, recent.pk, member.pk]).values_list('pk', flat=True)))
+        self.assertEqual([False, True, True], [h.exists() for h in (old_home, recent_home, member_home)])

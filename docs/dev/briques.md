@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**296 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**297 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -4972,6 +4972,17 @@ ou=structures (SUPANN) → OrgUnit + parents ; peuple ce dont dépend le partage
   - `deviner_type(type_supann: str, code: str) -> str` — Type d'unité, best-effort. Le TYPE est cosmétique ; ne jamais bloquer une synchro dessus.
   - `class Command(BaseCommand)`
 
+### Assistant du visiteur sans compte
+
+Répond en TEXTE à qui veut savoir ce que fait WAMA : un simple appel au modèle LOCAL, sans outil, sans fichier, sans compte, sans fournisseur, donc rien qu'un message puisse déclencher. Bornes déclarées (longueur, durée, messages par adresse et au total, un tour à la fois) ; les derniers échanges vivent dans la session, rien en base. Il présente les apps et leurs démonstrations d'après leurs déclarations
+
+- **Domicile** : `wama/common/services/visitor_assistant.py` · **doc** : [docs/construction/ia/WAMA_LLM.md](../construction/ia/WAMA_LLM.md)
+- **Module** : L'assistant d'un visiteur SANS COMPTE : du texte, et rien d'autre (décision de Fabien, 2026-12-27).
+- **API publique** (3) :
+  - `shown_groups() -> list` — `[{meta, apps: [{id, label, description, icon, color, demos}]}]` : ce qu'un visiteur apprend de chaque app
+  - `instructions() -> str` — La consigne : rien qu'un visiteur ne lise déjà sur la page d'accueil.
+  - `answer(request, message: str) -> dict` — `{response}` ou `{response, busy: True}` : la réponse du modèle, ou la phrase qui dit pourquoi il n'y en a pas.
+
 ### Bascules de fonctionnalités
 
 Registre de Feature par app + surcharges JSON de l'objet porteur — comparer AVEC/SANS. Depuis le 2026-12-19 (demande de Fabien : « regrouper par type de levier, une maîtresse et des sous-bascules ») : des FAMILLES déclarées à côté du registre (`FeatureFamily`, chaque bascule d'une seule, `family_problems`), le catalogue servi dans leur ordre (`describe(…, families)`), et le panneau COMMUN (`wama-feature-flags.js`, `WamaFeatureFlags.panel`) : un groupe par famille, sa bascule maîtresse DÉRIVÉE de ses sous-bascules (toutes, aucune, mixte) qui les règle toutes d'un geste, la portée (immédiat, en partie, au recalcul) en marque de ligne
@@ -5028,6 +5039,18 @@ Une card DÉSACTIVÉE reste à sa place avec ses réglages et ses fichiers ; ce 
   - `set_active(card, active: bool) -> bool` — Active ou désactive la card dans SON contenant. Rend True quand l'état a changé.
   - `set_many(cards, active: bool) -> int` — Le même geste sur une SÉLECTION : chaque card dans son contenant (les cards d'un même lot en
   - `keep_only(cards) -> int` — « Activer seulement la sélection » : dans chaque contenant des cards choisies (leur lot, ou
+
+### Ce que WAMA ouvre SANS compte
+
+Tout est fermé à un visiteur, routes de demain comprises, sauf ce que l'intergiciel d'accès NOMME : l'accueil, la connexion, les présentations, l'à-propos et l'aide des apps, et les démonstrations rejouées, en lecture seule (`demo_replay.demo_rows`, leurs seules cards et leurs seuls fichiers). Trois écritures : se connecter, s'inscrire, parler à l'assistant. Aucun fichier : au-delà de 16 Ko, l'envoi est refusé avant d'être lu. Une page fermée mène à la connexion, un appel reçoit 403 et sa raison. `is_visitor` = personne n'est connecté, ou ce compte n'est pas celui d'une personne
+
+- **Domicile** : `wama/accounts/middleware.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
+- **Module** : AppAccessMiddleware — défense en profondeur des permissions d'app (phase 2).
+- **API publique** (4) :
+  - `wants_json(request) -> bool` — La requête attend du JSON (une API, un `fetch`), pas une page. Publique depuis le 2026-12-06 :
+  - `is_visitor(user) -> bool` — Personne n'est connecté — ou ce compte n'est pas celui d'une personne (`is_guest_account`).
+  - `visitor_refusal(user, path: str, method: str='GET', demo: str='') -> str | None` — Le motif que lit `user` sur `path` s'il est un visiteur et que ce chemin ne lui est pas ouvert, sinon
+  - `class AppAccessMiddleware`
 
 ### Chemins média
 
@@ -5323,23 +5346,6 @@ L'instant de chaque temps joué d'un audio, sa première et sa dernière attaque
   - `adopt_existing(gestures, setting_tracks_model, users) -> int` — Les historiques propres des pistes de réglage (`SettingTrack.history`, `{base, done, undone}`)
   - `adopt_saved_states(gestures, revisions, apps, media_root: str) -> dict` — Les ENREGISTREMENTS de l'ancienne fenêtre « Versions » des pages d'édition (les révisions « corrigé à
   - `give_back(gestures, setting_tracks_model) -> None` — Le chemin inverse de `adopt_existing` : chaque piste de réglage reprend ses gestes.
-
-### Identité de session du visiteur sans compte
-
-Sur une app déclarée `public` (le converter, app d'essai), un visiteur non connecté agit sous un COMPTE TECHNIQUE propre à sa session (`wama_visitor_<jeton>`, tier `anonymous`, aucun rôle), créé à son premier geste par l'intergiciel d'accès et purgé avec ses éléments ET ses fichiers après sa durée de vie. Une identité, pas une étiquette : toute la logique de propriété existante (file, `users/<id>/`, portée) vaut pour lui sans retoucher une vue d'app. Bornes dans `settings` (taille, nombre d'éléments, identités neuves par adresse) ; routes qui font lire au serveur une adresse ou un chemin fermées ; aucun post-traitement GPU. Sur toute autre app, le visiteur VOIT et ne fait rien (403 de la même garde). `is_guest_account` = le prédicat unique « compte de visiteur » (partagé ou de session)
-
-- **Domicile** : `wama/accounts/visitors.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
-- **Module** : Le VISITEUR sans compte, sur une app PUBLIQUE : une identité éphémère PAR SESSION.
-- **API publique** (9) :
-  - `max_upload_bytes() -> int`
-  - `max_items() -> int`
-  - `ttl() -> timedelta`
-  - `new_identities_per_hour() -> int`
-  - `is_visitor(user) -> bool` — Ce compte est-il l'identité éphémère d'un visiteur (pas le compte `anonymous` partagé) ?
-  - `current(request)` — L'identité de visiteur que porte la session de cette requête, ou None.
-  - `create(request)` — Crée l'identité du visiteur et l'attache à sa session.
-  - `attach(request, app_id: str)` — Pose l'identité du visiteur sur la requête d'une app PUBLIQUE. Rend un refus, ou None.
-  - `purge_expired(now=None, dry_run: bool=False) -> dict` — Détruit les identités de visiteur sans geste depuis `ttl()` : éléments (cascade) ET
 
 ### Identité et monde déclarés d'une app
 

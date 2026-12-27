@@ -1040,8 +1040,7 @@ def _access(app_id):
     try:
         from wama.accounts.permissions import _policy_for
         p = _policy_for(app_id)
-        return {'roles': sorted(p.get('roles', [])), 'public': bool(p.get('public')),
-                'min_tier': p.get('min_tier')}
+        return {'roles': sorted(p.get('roles', [])), 'min_tier': p.get('min_tier')}
     except Exception:
         return {}
 
@@ -1158,9 +1157,8 @@ def _project_access(app_id: str, access: dict, *, apply: bool) -> dict:
     from wama.accounts.permissions import GROUP_PREFIX
 
     roles = sorted(access.get('roles') or [])
-    public = bool(access.get('public'))
     min_tier = access.get('min_tier') or ''
-    target = {'roles': roles, 'public': public, 'min_tier': min_tier}
+    target = {'roles': roles, 'min_tier': min_tier}
 
     cur = AppAccessPolicy.objects.filter(app_id=app_id).first()
     cur_state = None
@@ -1168,13 +1166,12 @@ def _project_access(app_id: str, access: dict, *, apply: bool) -> dict:
         cur_state = {
             'roles': sorted(g.name[len(GROUP_PREFIX):] for g in cur.roles.all()
                             if g.name.startswith(GROUP_PREFIX)),
-            'public': cur.public, 'min_tier': cur.min_tier or '',
+            'min_tier': cur.min_tier or '',
         }
     if not apply:
         return {'target': target, 'current': cur_state, 'would_change': cur_state != target}
 
     pol, _created = AppAccessPolicy.objects.get_or_create(app_id=app_id)
-    pol.public = public
     pol.min_tier = min_tier
     pol.save()
     pol.roles.set([Group.objects.get_or_create(name=GROUP_PREFIX + r)[0] for r in roles])

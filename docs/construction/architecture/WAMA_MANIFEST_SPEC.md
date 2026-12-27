@@ -86,7 +86,7 @@ Kinds prévus : **`app`** (§3), **`function`** (= `FunctionSpec`, déjà fait, 
   structurelle — rien ne peut être « omis » car le *quoi* est dans ports+kinds, pas dans l'étiquette monde.
 - **Confidentialité de l'app** = déjà portée par l'enveloppe : `visibility` + `scope_project`/`scope_org_unit`
   décident **qui voit/utilise l'app** (une app privée-labo ne sort pas du labo). C'est DISTINCT de
-  `body.access` (roles/public/min_tier) = le **gating de permission WAMA**. Les deux vivent dans le manifeste :
+  `body.access` (roles/min_tier) = le **gating de permission WAMA**. Les deux vivent dans le manifeste :
   enveloppe = confidentialité (diffusion), `access` = droits (tier/rôles).
 - **Enrichissement / RAG / skills** = l'app **DÉCLARE sa participation + ses défauts** dans le manifeste
   (`body.prompts.targets`, `skills`, `rag_eligible`, `enrich_default`), mais le **NIVEAU effectif**
@@ -367,7 +367,7 @@ body:                                   # (sous l'enveloppe commune)
   # (`builtin/app.py:715,722`) et `wama/tool_api.py` ne définit plus de `__getattr__`.
 
   # F7 PERMISSIONS & SCOPE [accounts/permissions.py AppAccessPolicy + ScopedVisibility]
-  access: {roles:[...], public: bool, min_tier: null}
+  access: {roles:[...], min_tier: null}
   data_scope: {visibility_default, org_unit_inheritance}
 
   # F8 STUDIO              [GENERIC_APPS → DEVIENT une projection, plus un 2e registre]

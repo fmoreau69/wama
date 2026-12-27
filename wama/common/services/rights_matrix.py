@@ -499,15 +499,9 @@ def run_rights_anonymous(ctx):
       · 302 → login / 403 : l'action est GARDÉE ;
       · toute autre réponse (400 « aucun fichier », 200…) : la vue a été ATTEINTE — un
         visiteur muni d'un vrai fichier AGIRAIT.
-    Attendu de la décision : refusé PARTOUT **sauf le converter** (app d'essai sans GPU) —
-    l'exception est mesurée dans les DEUX sens : un converter gardé serait aussi un écart.
-    ✅ La garde serveur EXISTE depuis le 2026-10-03 (`accounts.middleware.AppAccessMiddleware` :
-    tout geste sans session sur une app non publique → 403) : mesuré, 10 refus sur 10 routes
-    (1 sur 10 la veille). ✅ Et le converter est OUVERT depuis le 2026-10-04 (politique `public`
-    + identité éphémère PAR SESSION, `accounts/visitors.py`) : le contrat est tenu dans les deux
-    sens — mesuré, « 9 refus, converter seul ouvert ».
-    ⚠ La sonde à vide sur le converter fait NAÎTRE une identité de visiteur (un compte
-    `wama_visitor_…`, sans élément) : elle part à la purge horaire, rien à nettoyer ici.
+    Attendu : refusé PARTOUT, sans exception (décision de Fabien, 2026-12-27 : aucune app sans compte,
+    aucun dépôt de fichier). Le converter s'essayait sans compte du 2026-10-04 à ce jour-là. Toutes les
+    routes, lecture comprise : `accounts/tests/tests_visitors.py` ; ici, le serveur en service.
     """
     from django.urls import NoReverseMatch, reverse
     from wama.accounts.permissions import all_gated_apps
@@ -560,11 +554,6 @@ def run_rights_anonymous(ctx):
     if injoignables and not atteintes and not refusees:
         raise SkipScenario('serveur injoignable — ' + '; '.join(injoignables[:3]))
 
-    # Le CONTRAT dans les deux sens : hors converter tout doit refuser, et le converter
-    # (app d'essai de la décision) doit rester atteignable.
-    apps_atteintes = {a.split(' ')[0] for a in atteintes}
-    ecarts = sorted(apps_atteintes - {'converter'})
-    converter_garde = 'converter' in refusees
     base = (f"{len(cibles)} routes d'upload sondées par POST anonyme À VIDE (jeton CSRF réel, "
             f"aucune donnée → aucune mutation possible) : {len(refusees)} refus")
     if fuites:
@@ -572,20 +561,10 @@ def run_rights_anonymous(ctx):
     if injoignables:
         base += f" ; {len(injoignables)} injoignables"
 
-    if ecarts or converter_garde:
-        morceaux = []
-        if ecarts:
-            morceaux.append(f"{len(ecarts)} apps où un visiteur POURRAIT AGIR (contrat : "
-                            "refus partout sauf converter) : " + ', '.join(
-                                a for a in atteintes if a.split(' ')[0] != 'converter')[:400])
-        if converter_garde:
-            morceaux.append("le CONVERTER refuse le visiteur — l'app d'essai de la décision "
-                            "n'est plus une exception")
-        return False, f"❌ {base} — " + ' | '.join(morceaux) + (
-            " (la garde serveur du visiteur doit refuser partout : `AppAccessMiddleware`)" if ecarts
-            else " (le converter doit rester OUVERT au visiteur : politique `public` + identité "
-                 "de session, `accounts/visitors.py`)")
-    return True, base + " — contrat « visiteur guidé » TENU : refus partout, converter seul ouvert"
+    if atteintes:
+        return False, (f"❌ {base} — {len(atteintes)} apps où un visiteur POURRAIT AGIR (contrat : refus partout, "
+                       f"`AppAccessMiddleware`) : " + ', '.join(atteintes)[:400])
+    return True, base + " — aucune app n'accepte rien sans compte"
 
 
 # ── Enregistrement ──────────────────────────────────────────────────────────
@@ -602,6 +581,5 @@ def register_rights_scenarios() -> None:
              run=run_rights_matrix)
     register(id='common.rights_anonymous', app='common', stage='ui', timeout_s=180,
              criticality='critical',
-             description="Droits — un visiteur sans session ne peut AGIR nulle part (les pages "
-                         "se voient — politique « visiteur guidé » —, les gestes se gardent)",
+             description="Droits — sans compte, aucune app n'accepte un geste ni un fichier",
              run=run_rights_anonymous)

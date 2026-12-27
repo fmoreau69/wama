@@ -41,9 +41,8 @@ ACCOUNT_KINDS = {
 }
 
 
-#: Préfixe des identités de VISITEUR (2026-10-04, `accounts/visitors.py`) : un compte technique
-#: par session de visiteur, créé à son premier geste sur une app publique et détruit avec ses
-#: fichiers à l'expiration. Il porte le préfixe des comptes de test et système (`wama_`).
+#: Préfixe des identités de VISITEUR : un compte technique par session, quand le converter s'essayait sans
+#: compte (2026-10-04 → 2026-12-27). Plus aucune ne naît ; les dernières s'éteignent (`accounts/visitors.py`).
 VISITOR_ACCOUNT_PREFIX = 'wama_visitor_'
 
 
@@ -91,7 +90,7 @@ ROLE_DESCRIPTIONS = {
 GROUP_PREFIX = 'role:'   # un rôle = un Group nommé 'role:<clé>'
 
 # ── Valeurs de SEED du mapping app→accès (éditable ensuite en base) ─────────
-# {app_id: {'roles': [...], 'public': bool, 'min_tier': str|None}}
+# {app_id: {'roles': [...], 'min_tier': str|None}}
 # roles vide = app COMMUNE (tout compte authentifié). Apps hors APP_CATALOG (infra) tolérées.
 DEFAULT_APP_ACCESS = {
     # Apps génératives / production
@@ -106,10 +105,9 @@ DEFAULT_APP_ACCESS = {
     'describer':    {'roles': ['recherche']},
     'reader':       {'roles': ['recherche']},
     # Utilitaires / communs (aucun rôle = ouvert à tout compte authentifié)
-    # `public` : l'app d'ESSAI du visiteur sans compte (décision de Fabien du 2026-08-30,
-    # ouverte le 2026-10-04 avec une persistance PAR SESSION — `accounts/visitors.py`). C'est la
-    # seule : conversion par ffmpeg/pandoc, aucune ressource GPU.
-    'converter':    {'roles': [], 'public': True},
+    # Aucune app n'est ouverte sans compte (décision de Fabien, 2026-12-27) : ce qu'un visiteur ouvre se
+    # nomme dans `middleware.VISITOR_ROUTES`, jamais ici.
+    'converter':    {'roles': []},
     'media_library': {'roles': []},
     # Registres : entrés dans la politique le 2026-10-13 (décision de Fabien) — ils n'avaient
     # AUCUNE garde. Le model manager en est un (le registre des modèles) : ses pages se LISENT
@@ -651,11 +649,10 @@ def _policy_for(app_id, policies=None):
     if p is not None:
         return {
             'roles': {g.name[len(GROUP_PREFIX):] for g in p.roles.all() if g.name.startswith(GROUP_PREFIX)},
-            'public': p.public,
             'min_tier': p.min_tier or None,
         }
     d = DEFAULT_APP_ACCESS.get(app_id, {})
-    return {'roles': set(d.get('roles', [])), 'public': d.get('public', False), 'min_tier': d.get('min_tier')}
+    return {'roles': set(d.get('roles', [])), 'min_tier': d.get('min_tier')}
 
 
 def accessible(user, kind, element_id):
@@ -712,7 +709,7 @@ def _provenance_accessible(user, kind, element_id):
 def _app_accessible(user, app_id, policies=None, sandbox=None):
     """
     Décision pour la famille `app` :
-      bac à sable → min_tier → bypass dev/admin → anonymous(public) → app commune
+      bac à sable → min_tier → bypass dev/admin → visiteur (jamais) → app commune
       → intersection rôles.
     `policies` / `sandbox` : lectures GROUPÉES faites par `accessible_apps` (même décision) —
     `sandbox` = `(propriétaires, apps accordées)` d'`app_access.sandbox_facts`.
@@ -736,7 +733,7 @@ def _app_accessible(user, app_id, policies=None, sandbox=None):
     if tier in BYPASS_TIERS:
         return True
     if tier == 'anonymous':
-        return bool(pol['public'])
+        return False
     if not pol['roles']:           # app commune
         return True
     return bool(pol['roles'] & user_roles(user))
@@ -841,8 +838,7 @@ def access_cases():
         'role_sets': role_sets,
         # `label` : l'identité commune d'une app (catalogue, surface ou outil sans page).
         'apps': [{'id': a, 'label': app_identity(a)['label'], 'group': app_group(a), 'world': app_world(a),
-                  'roles': sorted(policies[a]['roles']), 'public': bool(policies[a]['public']),
-                  'min_tier': policies[a]['min_tier']} for a in apps],
+                  'roles': sorted(policies[a]['roles']), 'min_tier': policies[a]['min_tier']} for a in apps],
         'matrix': matrix,
         # Libellé de chaque monde : celui des sections du menu, jamais redit côté scène.
         'worlds': {w: s['label'] for w, s in WORLD_SECTIONS.items()},

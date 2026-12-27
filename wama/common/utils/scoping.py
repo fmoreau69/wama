@@ -29,12 +29,15 @@ def visible_or_404(model, user, **kwargs):
     # Par `listable_by` et non `visible_to` nu (2026-10-04) : un compte de visiteur ne LIT, lui
     # aussi, que ce qu'il possède — sans quoi il suivrait par son identifiant n'importe quel
     # élément public du parc. Pour une personne, les deux sont la même requête.
-    found = listable_by(model.objects.all(), user).filter(**kwargs).first()
-    if found is not None:
-        return found
-    # Une card du compte « Démo » se lit par son adresse, sans entrer dans aucune liste (2026-12-27).
+    from wama.accounts.middleware import is_visitor
+    if not is_visitor(user):
+        found = listable_by(model.objects.all(), user).filter(**kwargs).first()
+        if found is not None:
+            return found
+    # Une card de démonstration se lit par son adresse, sans entrer dans aucune liste (2026-12-27) ; c'est la
+    # SEULE chose qu'un visiteur lise.
     from wama.common.services.demo_replay import demo_rows
-    return get_object_or_404(demo_rows(model, user), **kwargs)
+    return get_object_or_404(demo_rows(model), **kwargs)
 
 
 def listable_by(queryset, user):
@@ -72,7 +75,11 @@ def can_view(instance, user, owner_field: str = '') -> bool:
     posée pour lui le 2026-10-02) mais pas son détail au volet — relevé le 2026-10-20 sur la page
     « Partages ». Une garde se pose avec son jumeau : elle vit désormais ici, une fois.
     Le propriétaire se lit au modèle (`owner_field_of`) quand l'appelant ne le nomme pas."""
+    from wama.accounts.middleware import is_visitor
     from wama.common.models import owner_field_of
+    from wama.common.services.demo_replay import demo_rows
+    if is_visitor(user):
+        return demo_rows(type(instance)).filter(pk=instance.pk).exists()
     owner = getattr(instance, owner_field or owner_field_of(type(instance)), None)
     if owner is None:
         return True
@@ -82,9 +89,8 @@ def can_view(instance, user, owner_field: str = '') -> bool:
     manager = type(instance)._default_manager
     if hasattr(manager, 'visible_to') and listable_by(manager.all(), user).filter(pk=instance.pk).exists():
         return True
-    # Le jumeau de `visible_or_404` : une card du compte « Démo », lue par son adresse.
-    from wama.common.services.demo_replay import demo_rows
-    return demo_rows(type(instance), user).filter(pk=instance.pk).exists()
+    # Le jumeau de `visible_or_404` : une card de démonstration, lue par son adresse.
+    return demo_rows(type(instance)).filter(pk=instance.pk).exists()
 
 
 def owned_or_404(model, user, **kwargs):

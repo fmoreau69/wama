@@ -8,7 +8,7 @@ jusque-là, `/media/` était servi SANS aucun contrôle — par l'`Alias` d'Apac
 
 Désormais :
   • `serve_media` — une session est exigée (un visiteur va à la connexion, sauf pour les fichiers
-    de l'identité éphémère que lui donne l'app d'essai, `accounts/visitors.py`), le chemin est confiné
+    d'une démonstration rejouée, `services/demo_replay.py`), le chemin est confiné
     sous `MEDIA_ROOT` (`media_paths.resolve_media_file`, qui sert depuis le dossier connecté l'entrée
     d'une card déposée, 2026-12-04), et le fichier n'est servi que si
     LA règle de lecture l'accepte (`media_paths.readable_by` : son arbre, un administrateur, un
@@ -45,21 +45,19 @@ def serve_media(request, path):
     from wama.common.utils.ranged_response import ranged_file_response
 
     user = request.user
-    if not user.is_authenticated:
-        # Le VISITEUR de l'app d'essai (le converter) lit les fichiers de SON identité éphémère,
-        # retenue par sa session (`accounts/visitors.py`) — l'aperçu de sa conversion en dépend.
-        from wama.accounts import visitors
-        user = visitors.current(request)
-        if user is None:
-            return redirect_to_login(request.get_full_path())
     try:
         full, rel = resolve_media_file(path)
+        full = str(full)
+        found = os.path.isfile(full)
     except (OutsideMediaRoot, FileNotFoundError):
+        found = False
+    readable = found and readable_by(media_judged_path(rel), user)
+    if not user.is_authenticated and not readable:
+        # Il n'apprend pas si le fichier existe : absent ou fermé, la réponse est la même.
+        return redirect_to_login(request.get_full_path())
+    if not found:
         raise Http404
-    full = str(full)
-    if not os.path.isfile(full):
-        raise Http404
-    if not readable_by(media_judged_path(rel), user):
+    if not readable:
         return HttpResponseForbidden()
     mtime = os.stat(full).st_mtime
     if not was_modified_since(request.META.get('HTTP_IF_MODIFIED_SINCE'), mtime):

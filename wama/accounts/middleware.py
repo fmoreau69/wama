@@ -6,63 +6,65 @@ Bloque l'accès direct (URL devinée) aux apps métier non autorisées, pour TOU
   - ne concerne QUE les apps de APP_CATALOG (préfixe de 1er segment d'URL) ;
   - **admin/développeur** bypassent (via `accessible()`) ;
   - API/AJAX → 403 JSON ; navigation → redirect home + message ;
-  - **le VISITEUR sans session VOIT les pages et ne peut RIEN FAIRE** (2026-10-03, ci-dessous).
+  - **le VISITEUR sans session n'ouvre que les pages DÉCLARÉES pour lui** (2026-12-27, ci-dessous).
 
-LE VISITEUR GUIDÉ (décision de Fabien du 2026-08-30, garde posée le 2026-10-03).
-`PROFILES_PERMISSIONS §1.4` : un visiteur non connecté parcourt les apps (les pages se voient),
-mais aucun GESTE ne passe — sauf sur une app déclarée `public`. Jusqu'ici cette ligne disait
-« anonymous laissé au `login_required` des vues » : or la plupart des vues n'en portent pas, et
-retombent sur le compte `anonymous` de la base (`get_or_create_anonymous_user`). Mesuré le
-2026-10-03 sur le serveur en service : une requête SANS session créait puis LANÇAIT un job
-d'avatar (synthèse vocale + rendu GPU, job #591), et le scénario `common.rights_anonymous`
-comptait 9 apps dont la vue d'ajout était atteinte.
+LE VISITEUR (décision de Fabien, 2026-12-27) : *« qu'aucune app ne soit accessible sans compte, sauf
+l'assistant sans dépôt de fichier […] uniquement un accès lecture seule permettant d'accéder aux démos de
+scénarios […] Aucun dépôt de fichier nulle part pour un visiteur sans compte »*. Elle remplace le
+« visiteur guidé » du 2026-08-30 (les pages se voyaient, le converter s'essayait) : une politique `public`
+cochée dans le tableau des accès suffisait à donner une app, ou l'assistant et ses outils, à n'importe qui.
 
-La garde est ICI, et pas vue par vue : c'est le seul point par lequel passent toutes les routes
-de toutes les apps, y compris celles d'une app générée demain. Elle lit la MÊME décision que le
-reste (`accessible()` : pour un anonyme, la politique `public` de l'app) — une app ouverte au
-visiteur se DÉCLARE, elle ne s'exempte pas ici.
-  - méthodes de LECTURE (GET, HEAD, OPTIONS) : laissées — les pages se voient ;
-  - toute autre méthode sur une app non publique : 403 JSON, ou retour à l'accueil avec le
-    rappel « connectez-vous » ;
-  - sur une app PUBLIQUE (le converter depuis le 2026-10-04) : le visiteur AGIT, sous une
-    identité éphémère propre à sa session, bornée et purgée (`accounts/visitors.py`).
-⚠ Ce que la garde ne couvre PAS : une route en GET qui AGIRAIT (aucune connue — `start` est en
-POST depuis le 2026-09-22), et les chemins hors apps (`/common/…`), gardés chez eux.
-
-LE GESTIONNAIRE DE FICHIERS EST FERMÉ AU VISITEUR, lecture comprise (2026-10-12). Il était
-dit « gardé chez lui » : aucune de ses vues ne l'était. Mesuré : sans session, toutes ses routes
-tombaient sur le compte `anonymous` PARTAGÉ — un même arbre lisible, alimentable et effaçable
-par tous les visiteurs, l'import vers dix apps hors de cette garde, et la connexion d'un dossier
-local QUELCONQUE du serveur, ensuite téléchargeable par tous. Le visiteur n'a qu'une app, le
-converter, qui dépose par ses propres routes ; il n'a donc pas d'arbre de fichiers.
+La règle est donc dans l'autre sens : TOUT est fermé, et ce qui est ouvert se nomme (`VISITOR_ROUTES`,
+`VISITOR_APP_PAGES`, une page de démonstration). Une route ajoutée demain naît fermée. Ce qui ÉCRIT se
+nomme à part (`VISITOR_WRITES`) : se connecter, et parler à l'assistant ; rien n'y reçoit un fichier.
+Domicile UNIQUE de la décision : `visitor_refusal`, que lisent aussi les menus et l'assistant.
 """
 from django.contrib.auth.views import redirect_to_login
 from django.http import JsonResponse
 from django.shortcuts import redirect
 from django.contrib import messages
 
-#: Méthodes qui ne font que LIRE : un visiteur sans session y a droit sur toute app.
+#: Méthodes qui ne font que LIRE.
 READ_METHODS = ('GET', 'HEAD', 'OPTIONS')
 
-VISITOR_REFUSAL = "Connectez-vous pour utiliser l'application « {app} » : sans compte, les pages se consultent mais rien ne se lance."
+VISITOR_REFUSAL = "Connectez-vous pour utiliser WAMA : sans compte, seules la présentation et les démonstrations sont ouvertes."
 
 VISITOR_FILES_REFUSAL = "Connectez-vous pour déposer et retrouver vos fichiers : sans compte, aucun fichier n'est gardé."
 
 VISITOR_REGISTRIES_REFUSAL = "Connectez-vous pour consulter les registres de WAMA."
 
-#: Chemins FERMÉS au visiteur, lecture comprise, et le motif qu'il lit : le gestionnaire de
-#: fichiers (2026-10-12, ci-dessus) et les Registres (2026-10-13, décision de Fabien : « tout
-#: compte sauf anonyme »). Un outil non public reste sinon LISIBLE par le visiteur.
+#: Chemins dont le refus a sa phrase à lui, et qui répondent TOUJOURS en JSON, page comprise.
 VISITOR_CLOSED = {
     '/filemanager/': VISITOR_FILES_REFUSAL,
     '/common/registries/': VISITOR_REGISTRIES_REFUSAL,
     '/common/registres/': VISITOR_REGISTRIES_REFUSAL,
     '/common/api/registres/': VISITOR_REGISTRIES_REFUSAL,
-    # Le registre des modèles (2026-10-13). Ses lectures d'API étaient déjà `login_required` :
-    # le visiteur n'en recevait qu'une redirection, il reçoit désormais le motif.
     '/model-manager/': VISITOR_REGISTRIES_REFUSAL,
 }
 VISITOR_CLOSED_PREFIXES = tuple(VISITOR_CLOSED)
+
+#: Ce qu'un visiteur OUVRE hors des apps, par nom de route. L'export PDF n'y est pas : chaque réglage
+#: demanderait un rendu au serveur.
+VISITOR_ROUTES = frozenset({
+    'home', 'presentation', 'presentation_access_cases', 'presentation_archive', 'architecture', 'fiches',
+    'licensing', 'report', 'accounts:login', 'accounts:logout', 'accounts:signup',
+    'favicon', 'ping', 'static',
+    'media',                         # juge chaque fichier : ceux d'une démonstration (`serve_media`)
+    'common:calendar_feed_ics',      # porte son propre jeton
+    # Lisent une card désignée, par `scoping` : pour un visiteur, celles des démonstrations.
+    'common:unified_preview', 'common:unified_detail',
+})
+#: Espaces de noms qui demandent leur propre preuve d'identité : un jeton d'API, le site d'administration.
+VISITOR_NAMESPACES = ('api_v1', 'admin')
+#: Les pages d'une app qui ne disent que ce qu'elle est : ni file, ni réglage, ni fichier.
+VISITOR_APP_PAGES = ('about', 'help')
+#: Ce que la page d'une démonstration lit d'une de SES cards, par les routes de l'app : son état et ses réglages.
+VISITOR_CARD_READS = ('status',)
+#: Au-delà, ce qu'un visiteur envoie est un FICHIER : refusé avant que rien ne le lise. Se connecter ou poser
+#: une question tient dans quelques centaines d'octets.
+VISITOR_BODY_LIMIT = 16 * 1024
+#: Les SEULES routes ouvertes à un visiteur dans une autre méthode que la lecture.
+VISITOR_WRITES = frozenset({'accounts:login', 'accounts:logout', 'accounts:signup', 'visitor_chat'})
 
 
 def wants_json(request) -> bool:
@@ -74,22 +76,57 @@ def wants_json(request) -> bool:
             or 'application/json' in request.headers.get('accept', ''))
 
 
-def visitor_refusal(user, path: str) -> str | None:
-    """Le motif que lit `user` sur `path` si ce chemin est FERMÉ au visiteur (lecture comprise)
-    et que `user` en est un — sans session, ou compte de service de visiteur —, sinon None.
+def is_visitor(user) -> bool:
+    """Personne n'est connecté — ou ce compte n'est pas celui d'une personne (`is_guest_account`)."""
+    from wama.accounts.permissions import is_guest_account
+    return user is None or not user.is_authenticated or is_guest_account(user)
 
-    Domicile UNIQUE de cette décision (2026-10-14) : le middleware l'applique à chaque requête,
-    et l'assistant la lit avant de proposer une page (`permissions.can_open_page`)."""
-    from wama.accounts.permissions import app_id_for_path, is_guest_account
-    # Toute page qui se lit sous le droit des Registres — celles que les registres DÉCLARENT
-    # comprises (`permissions.registry_page_prefixes`, 2026-11-08) — est fermée comme eux.
-    registry = app_id_for_path(path) == 'registries'
-    if not registry and not path.startswith(VISITOR_CLOSED_PREFIXES):
+
+def _open_to_visitors(path: str, writes: bool, demo: str) -> bool:
+    from django.urls import Resolver404, resolve
+    from wama.accounts.permissions import app_id_for_path, presented_apps
+    try:
+        route = resolve(path)
+    except Resolver404:
+        return True                                    # rien à ouvrir : la page « introuvable »
+    if route.namespaces and route.namespaces[0] in VISITOR_NAMESPACES:
+        return True
+    if writes:
+        return route.view_name in VISITOR_WRITES
+    app_id = app_id_for_path(path)
+    if app_id is None:
+        return route.view_name in VISITOR_ROUTES
+    if route.url_name in VISITOR_APP_PAGES:
+        return app_id in presented_apps()              # jamais une jumelle du bac à sable
+    from wama.common.services.demo_replay import demo_at, is_demo_card
+    if route.url_name in VISITOR_CARD_READS:
+        return is_demo_card(app_id, route.kwargs.get('pk'))
+    return bool(demo) and demo_at(path, demo) is not None
+
+
+def visitor_refusal(user, path: str, method: str = 'GET', demo: str = '') -> str | None:
+    """Le motif que lit `user` sur `path` s'il est un visiteur et que ce chemin ne lui est pas ouvert, sinon
+    None. `demo` : la démonstration que l'adresse demande (`?demo=`).
+
+    Domicile UNIQUE de cette décision : le middleware l'applique à chaque requête, et l'assistant la lit
+    avant de proposer une page (`permissions.can_open_page`)."""
+    if not is_visitor(user) or _open_to_visitors(path, method not in READ_METHODS, demo):
         return None
-    if user is not None and user.is_authenticated and not is_guest_account(user):
-        return None
+    from wama.accounts.permissions import app_id_for_path
     return next((m for p, m in VISITOR_CLOSED.items() if path.startswith(p)),
-                VISITOR_REGISTRIES_REFUSAL)
+                VISITOR_REGISTRIES_REFUSAL if app_id_for_path(path) == 'registries' else VISITOR_REFUSAL)
+
+
+def _sends_too_much(request, user) -> bool:
+    """Un visiteur envoie plus qu'un formulaire. Un appel d'API qui porte un jeton se juge à son jeton."""
+    if request.method in READ_METHODS or not is_visitor(user):
+        return False
+    if request.path_info.startswith('/api/v1/') and request.headers.get('Authorization'):
+        return False
+    try:
+        return int(request.META.get('CONTENT_LENGTH') or 0) > VISITOR_BODY_LIMIT
+    except ValueError:
+        return True
 
 
 class AppAccessMiddleware:
@@ -98,47 +135,28 @@ class AppAccessMiddleware:
 
     def __call__(self, request):
         user = getattr(request, 'user', None)
-        from wama.accounts.permissions import accessible, app_id_for_path, refused_app
-        reason = visitor_refusal(user, request.path)
+        reason = visitor_refusal(user, request.path_info, request.method, request.GET.get('demo') or '')
+        if reason is None and _sends_too_much(request, user):
+            reason = VISITOR_FILES_REFUSAL
         if reason:
-            if not request.path.startswith(VISITOR_CLOSED_PREFIXES) and not wants_json(request):
-                # Une page que les registres DÉCLARENT (2026-11-08) garde, pour un navigateur, la
-                # redirection de connexion commune de sa vue (`@login_required`, `/common/docs/`) :
-                # seul un `fetch` lit le motif.
+            # Un appel de la page (`fetch`) n'est pas une navigation : il suivrait jusqu'à l'accueil entier.
+            asks_a_page = request.headers.get('sec-fetch-mode', 'navigate') == 'navigate'
+            if (request.method in READ_METHODS and asks_a_page and not wants_json(request)
+                    and not request.path.startswith(VISITOR_CLOSED_PREFIXES)):
                 return redirect_to_login(request.get_full_path())
             return JsonResponse({'error': reason, 'detail': reason, 'login_required': True}, status=403)
-        if user is not None and user.is_authenticated:
+        if not is_visitor(user):
+            from wama.accounts.permissions import refused_app
             app_id = refused_app(user, request.path)
             if app_id:
                 return self._deny(request, app_id)
-        else:
-            app_id = app_id_for_path(request.path)
-            if app_id and accessible(user, 'app', app_id):
-                # App PUBLIQUE (le converter, app d'essai) : le visiteur y reçoit une identité
-                # éphémère, propre à sa session — `accounts/visitors.py` (2026-10-04). Les vues
-                # de l'app la lisent dans `request.user`, sans rien savoir du visiteur.
-                from wama.accounts import visitors
-                refusal = visitors.attach(request, app_id)
-                if refusal is not None:
-                    return refusal
-            elif app_id and request.method not in READ_METHODS:
-                return self._deny(request, app_id, visitor=True)
         return self.get_response(request)
 
     @staticmethod
-    def _deny(request, app_id, visitor=False):
-        detail = (VISITOR_REFUSAL.format(app=app_id) if visitor
-                  else f"Accès non autorisé à l'application « {app_id} ».")
-        # Un geste de visiteur est presque toujours un `fetch` de la page (ajout, lancement) :
-        # lui rendre une redirection ferait lire du HTML à du code qui attend du JSON.
-        if wants_json(request) or visitor:
-            return JsonResponse(
-                # `error` porte le motif LISIBLE pour un visiteur : les pages affichent ce champ
-                # dans leur toast. Pour un compte connecté, le contrat d'origine est inchangé.
-                {'error': detail if visitor else 'forbidden', 'detail': detail,
-                 **({'login_required': True} if visitor else {})},
-                status=403,
-            )
+    def _deny(request, app_id):
+        detail = f"Accès non autorisé à l'application « {app_id} »."
+        if wants_json(request):
+            return JsonResponse({'error': 'forbidden', 'detail': detail}, status=403)
         try:
             messages.warning(request, detail)
         except Exception:

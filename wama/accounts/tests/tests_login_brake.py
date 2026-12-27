@@ -6,6 +6,8 @@ sécurité — chaque garde a été rouge avant son correctif) :
   - l'adresse du client est la DERNIÈRE de `X-Forwarded-For` (`moderation.client_address`) ;
   - `/accounts/users/<pk>/` : la sienne, ou toutes pour un administrateur, rien sans session.
 """
+from unittest import mock
+
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.test import Client, RequestFactory, TestCase, override_settings
@@ -80,9 +82,13 @@ class ClientAddressTest(TestCase):
         self.assertEqual(moderation.client_address(request), '10.9.9.9')
 
     def test_the_visitor_brake_reads_the_same_address(self):
-        from wama.accounts.visitors import _address
-        request = RequestFactory().get('/', HTTP_X_FORWARDED_FOR='1.1.1.1, 10.1.2.3')
-        self.assertEqual(_address(request), '10.1.2.3')
+        """An address the visitor writes himself would give him a fresh count at each message."""
+        from wama.common.services import visitor_assistant
+        with mock.patch.object(visitor_assistant, '_local_model', lambda: ''), \
+                mock.patch.object(visitor_assistant, '_counted', return_value=False) as counted:
+            self.client.post('/api/visitor-chat/', '{"message": "x"}', content_type='application/json',
+                             HTTP_X_FORWARDED_FOR='1.1.1.1, 10.1.2.3')
+        self.assertEqual('address:10.1.2.3', counted.call_args.args[0])
 
 
 class UserPageTest(TestCase):

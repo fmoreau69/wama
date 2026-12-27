@@ -5609,23 +5609,27 @@ MECHANISMS = (
                        'wama/common/static/common/css/wama-hands.css',
                        'wama/common/tests/tests_hands.py'),
               depends_on=('app_access',)),
-    # Ajouté le 2026-10-04 (décision de Fabien : « option 1, persistance par session »). Collé à
-    # `app_access` parce qu'il en est le prolongement : la décision dit QUELLE app est ouverte au
-    # visiteur (`public`), celui-ci dit SOUS QUELLE IDENTITÉ il y agit.
-    Mechanism('visitor_identity', "Identité de session du visiteur sans compte",
-              "Sur une app déclarée `public` (le converter, app d'essai), un visiteur non connecté "
-              "agit sous un COMPTE TECHNIQUE propre à sa session (`wama_visitor_<jeton>`, tier "
-              "`anonymous`, aucun rôle), créé à son premier geste par l'intergiciel d'accès et "
-              "purgé avec ses éléments ET ses fichiers après sa durée de vie. Une identité, pas une "
-              "étiquette : toute la logique de propriété existante (file, `users/<id>/`, portée) "
-              "vaut pour lui sans retoucher une vue d'app. Bornes dans `settings` (taille, nombre "
-              "d'éléments, identités neuves par adresse) ; routes qui font lire au serveur une "
-              "adresse ou un chemin fermées ; aucun post-traitement GPU. Sur toute autre app, le "
-              "visiteur VOIT et ne fait rien (403 de la même garde). `is_guest_account` = le "
-              "prédicat unique « compte de visiteur » (partagé ou de session)",
-              'wama/accounts/visitors.py', 'docs/construction/exploitation/PROFILES_PERMISSIONS.md',
-              annexes=('wama/accounts/middleware.py', 'wama/accounts/tests/tests_visitors.py'),
-              symbol='attach'),
+    # Collé à `app_access`, qu'il complète : celui-là dit ce qu'un COMPTE ouvre, celui-ci ce qui s'ouvre sans
+    # compte (2026-12-27 ; remplace l'identité de session du 2026-10-04).
+    Mechanism('visitor_access', "Ce que WAMA ouvre SANS compte",
+              "Tout est fermé à un visiteur, routes de demain comprises, sauf ce que l'intergiciel d'accès "
+              "NOMME : l'accueil, la connexion, les présentations, l'à-propos et l'aide des apps, et les "
+              "démonstrations rejouées, en lecture seule (`demo_replay.demo_rows`, leurs seules cards et "
+              "leurs seuls fichiers). Trois écritures : se connecter, s'inscrire, parler à l'assistant. Aucun "
+              "fichier : au-delà de 16 Ko, l'envoi est refusé avant d'être lu. Une page fermée mène à la "
+              "connexion, un appel reçoit 403 et sa raison. `is_visitor` = personne n'est connecté, ou ce "
+              "compte n'est pas celui d'une personne",
+              'wama/accounts/middleware.py', 'docs/construction/exploitation/PROFILES_PERMISSIONS.md',
+              annexes=('wama/accounts/visitors.py', 'wama/accounts/tests/tests_visitors.py'),
+              symbol='visitor_refusal'),
+    Mechanism('visitor_assistant', "Assistant du visiteur sans compte",
+              "Répond en TEXTE à qui veut savoir ce que fait WAMA : un simple appel au modèle LOCAL, sans "
+              "outil, sans fichier, sans compte, sans fournisseur, donc rien qu'un message puisse déclencher. "
+              "Bornes déclarées (longueur, durée, messages par adresse et au total, un tour à la fois) ; les "
+              "derniers échanges vivent dans la session, rien en base. Il présente les apps et leurs "
+              "démonstrations d'après leurs déclarations",
+              'wama/common/services/visitor_assistant.py', 'docs/construction/ia/WAMA_LLM.md',
+              annexes=('wama/accounts/tests/tests_visitors.py',), symbol='answer'),
     # Ajouté le 2026-08-27 avec le jalon S1 (PROFILES_PERMISSIONS §8). Il est le VOISIN de
     # `app_access` et son exact complément — d'où sa place ici, collé à lui : `app_access` répond
     # « ai-je le DROIT ? », celui-ci « est-ce que je VEUX m'en servir ? ». Les confondre est le

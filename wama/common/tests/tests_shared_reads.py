@@ -288,7 +288,7 @@ class VisitorTriggersNoLlmTest(TestCase):
             reply = Client().post(reverse('common:enrich_prompt'),
                                   data=json.dumps({'prompt': 'a cat', 'app': 'imager'}),
                                   content_type='application/json')
-        self.assertEqual(reply.status_code, 401)
+        self.assertEqual(reply.status_code, 403)
         engine.assert_not_called()
 
     def test_an_account_still_enriches(self):

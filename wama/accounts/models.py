@@ -364,7 +364,9 @@ class AppAccessPolicy(models.Model):
         verbose_name='Rôles métier autorisés',
         help_text="Vide = app commune (tout compte authentifié).",
     )
-    public = models.BooleanField(default=False, verbose_name='Visible aux anonymes (démo)')
+    #: Ne décide plus rien (décision de Fabien, 2026-12-27) : une case cochée ouvrait l'app, ou l'assistant et ses
+    #: outils, à n'importe qui. La colonne part à une migration suivante (le code en service la lit encore).
+    public = models.BooleanField(default=False, editable=False, verbose_name='Visible aux anonymes (démo)')
     min_tier = models.CharField(
         max_length=16, blank=True, default='', choices=TIER_CHOICES,
         verbose_name='Tier minimal requis',

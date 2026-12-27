@@ -505,18 +505,21 @@ def readable_by(rel_path, user) -> bool:
     """
     rel = _normalised_rel(rel_path)
     user_id = getattr(user, 'id', None)
-    if not user_id or not rel:
+    if not rel:
         return False
+    from wama.accounts.middleware import is_visitor
+    if not user_id or is_visitor(user):       # les fichiers d'une démonstration, et eux seuls
+        return _is_demo_file(rel)
     from wama.accounts.permissions import is_admin_tier
     return (in_user_home(rel, user_id) or is_admin_tier(user) or is_system_asset_file(rel)
             or _is_shared_asset_file(rel, user) or _is_shared_item_file(rel, user)
-            or _is_demo_file(rel, user))
+            or _is_demo_file(rel))
 
 
-def _is_demo_file(rel, user) -> bool:
-    """Un fichier du compte « Démo » se lit comme ses cards (`services/demo_replay.py`, 2026-12-27)."""
+def _is_demo_file(rel) -> bool:
+    """Un fichier d'une card de démonstration se lit comme elle (`services/demo_replay.py`, 2026-12-27)."""
     from wama.common.services.demo_replay import is_demo_file
-    return is_demo_file(rel, user)
+    return is_demo_file(rel)
 
 
 def _is_shared_item_file(rel, user) -> bool:

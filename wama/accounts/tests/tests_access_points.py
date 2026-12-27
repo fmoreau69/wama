@@ -303,7 +303,8 @@ class LeContexteNeMasquePasLeBaremeTests(TestCase):
 
 
 class VisitorActionGuardTests(TestCase):
-    """Le VISITEUR sans session voit les pages et ne peut rien FAIRE (garde du 2026-10-03).
+    """Le VISITEUR sans session ne peut rien FAIRE (garde du 2026-10-03) ; depuis le 2026-12-27 il n'ouvre
+    pas non plus les pages (`tests_visitors.EveryRouteTest`, sur toutes les routes).
 
     Mesuré avant sur le serveur en service : une requête sans session créait et LANÇAIT un job
     d'avatar sous le compte `anonymous`, et 9 vues d'ajout étaient atteintes
@@ -316,11 +317,7 @@ class VisitorActionGuardTests(TestCase):
         return {app_id: reverse(urls[app_id]) for app_id in sorted(all_gated_apps()) if urls.get(app_id)}
 
     def test_a_visitor_cannot_act_on_any_gated_app(self):
-        # Hors apps déclarées PUBLIQUES (le converter depuis le 2026-10-04) : le visiteur y agit
-        # sous une identité de session — `tests_visitors`. Tout le reste doit refuser.
-        from django.contrib.auth.models import AnonymousUser
-        targets = {app_id: url for app_id, url in self._index_urls().items()
-                   if not accessible(AnonymousUser(), 'app', app_id)}
+        targets = self._index_urls()
         self.assertGreaterEqual(len(targets), 10, 'trop peu de surfaces : le test ne mesurerait rien')
         reached = {}
         for app_id, url in targets.items():
@@ -343,31 +340,6 @@ class VisitorActionGuardTests(TestCase):
         self.client.post(reverse('avatarizer:create'), {'text_content': 'bonjour'})
         self.client.post(reverse('avatarizer:start', args=[1]))
         self.assertEqual(before, AvatarJob.objects.count())
-
-    def test_pages_stay_visible_to_a_visitor(self):
-        """Contre-épreuve : la garde ne ferme pas les PAGES (visiteur guidé) — un GET n'est
-        jamais refusé par elle (200, ou la redirection de connexion propre à une vue)."""
-        # Une page qui tombe pour une AUTRE raison (base de test en retard d'une migration de
-        # jumelle…) n'est pas l'objet de ce test : seul un 403 de la garde le ferait échouer.
-        from django.test import Client
-        from wama.accounts.middleware import VISITOR_CLOSED_PREFIXES
-        visitor = Client(raise_request_exception=False)
-        # Sauf les pages FERMÉES au visiteur par décision, lecture comprise (les Registres,
-        # 2026-10-13) : celles-là sont tenues par `RegistriesAccessTests`.
-        refused = {app_id: visitor.get(url).status_code
-                   for app_id, url in self._index_urls().items()
-                   if not url.startswith(VISITOR_CLOSED_PREFIXES)}
-        self.assertEqual({}, {a: c for a, c in refused.items() if c == 403})
-
-    def test_an_app_declared_public_lets_the_visitor_through_the_guard(self):
-        """L'exception se DÉCLARE (`AppAccessPolicy.public`) : la garde lit la même décision
-        que le reste. Ce que la vue fait ensuite du visiteur est son affaire."""
-        from wama.accounts.models import AppAccessPolicy
-        AppAccessPolicy.objects.update_or_create(app_id='converter', defaults={'public': True})
-        response = self.client.post(reverse('converter:upload'))
-        self.assertNotEqual(403, response.status_code)
-        # Et une app voisine reste fermée : l'exception ne déborde pas.
-        self.assertEqual(403, self.client.post(reverse('avatarizer:create')).status_code)
 
     def test_a_logged_in_account_is_not_caught_by_the_visitor_guard(self):
         user = User.objects.create_user('guard_member', password='x')

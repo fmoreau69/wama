@@ -169,11 +169,17 @@ def home(request):
         # + 2026-10-18 (décision de Fabien) : la section « Paramètres » porte les RÉGLAGES de
         # l'assistant, comme le volet d'une app — ils encombraient la carte du chat. En mode
         # simplifié (volets masqués), la ⚙ du chat ouvre la modale commune.
-        'volet': volet(tete=True, medias=False, parametres=True, actions=False),
+        # Un visiteur n'a ni réglage ni avatar : pas de volet, ni l'arbre de SES fichiers (2026-12-27).
+        'volet': (volet(tete=True, medias=False, parametres=True, actions=False)
+                  if request.user.is_authenticated
+                  else volet(medias=False, parametres=False, actions=False, left=False)),
         # Menu « Présentations & annexes » : présentations, rapports et archives depuis LEUR
         # déclaration (`common/reports.published_pages`), celle que lit aussi l'assistant.
         'published_pages': published_pages(),
     }
+    if not request.user.is_authenticated:
+        from wama.common.services.visitor_assistant import MESSAGE_CHARS, shown_groups
+        context.update(visitor_apps=shown_groups(), visitor_message_chars=MESSAGE_CHARS)
     return render(request, 'home.html', context)
 
 
@@ -415,6 +421,23 @@ def ai_chat(request):
     except Exception as e:
         logger.error(f"AI Chat error: {str(e)}")
         return JsonResponse({'error': str(e)}, status=500)
+
+
+@require_http_methods(["POST"])
+@csrf_protect
+def visitor_chat(request):
+    """Le chat de l'accueil pour qui n'a pas de compte : du texte en JSON, aucun outil, aucun fichier
+    (`services/visitor_assistant.py`). Un compte connecté a `ai_chat`."""
+    if request.user.is_authenticated:
+        return JsonResponse({'error': 'Votre compte a son propre assistant.'}, status=400)
+    try:
+        message = str(json.loads(request.body).get('message') or '').strip()
+    except (ValueError, AttributeError):
+        return JsonResponse({'error': 'JSON invalide'}, status=400)
+    if not message:
+        return JsonResponse({'error': 'Message is required'}, status=400)
+    from wama.common.services.visitor_assistant import answer
+    return JsonResponse(answer(request, message))
 
 
 def _turn_follow_ups(request, result, thread_key: str = '') -> None:

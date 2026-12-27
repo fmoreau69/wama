@@ -1961,6 +1961,7 @@ scénarios `common.rights_*` en sont extraits pour ne pas compter deux fois).
 > `common.rights_anonymous` rend le contrat TENU dans les deux sens — « 9 refus, converter seul
 > ouvert » (`wama/common/services/rights_matrix.py:504-508`, verdict l.588 ; mesure citée par la
 > docstring, non rejouée ici). Le rouge « assumé » de la table ci-dessus est une trace du 02/09.
+> → *2026-12-27 : le contrat est « refus partout », converter compris (`PROFILES_PERMISSIONS §1.4`).*
 
 ⚠ Ne pas « corriger » le rouge `anonymous` en ouvrant `accessible()` à l'anonyme ni en
 vérouillant les index : la décision est le visiteur GUIDÉ, c'est le SCÉNARIO qui se recale.

@@ -42,7 +42,6 @@ class Command(BaseCommand):
             pol, was = AppAccessPolicy.objects.get_or_create(app_id=app_id)
             created_p += int(was)
             if was or opts['reset']:
-                pol.public = d.get('public', False)
                 pol.min_tier = d.get('min_tier') or ''
                 pol.save()
                 pol.roles.set([role_groups[r] for r in d.get('roles', []) if r in role_groups])

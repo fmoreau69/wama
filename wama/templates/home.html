@@ -43,7 +43,8 @@ chaque surface qui rend un schéma la charge. L'assistant en rend un depuis le 2
       }
     }
 
-    // AI Chat functionality (Admin only)
+    {% if user.is_authenticated %}
+    // Le chat d'un compte : celui d'un visiteur n'a ni réglages, ni voix, ni discussion à effacer.
     const chatRoot = document.getElementById('ai-chat');
     if (chatRoot) {
       const settingsBox = document.getElementById('ai-settings');
@@ -151,6 +152,7 @@ chaque surface qui rend un schéma la charge. L'assistant en rend un depuis le 2
       // avec une transcription LOCALE (Whisper, service vocal) — rien à faire ici.
 
     }
+    {% endif %}
 
   });
 </script>
@@ -183,6 +185,7 @@ chaque surface qui rend un schéma la charge. L'assistant en rend un depuis le 2
         mesuré à 390 px : ils sortaient de 140 px de l'écran).{% endcomment %}
         <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
           <h4 class="mb-0"><i class="fas fa-comments"></i> AI Assistant</h4>
+          {% if user.is_authenticated %}
           <div class="d-flex gap-2 align-items-center">
             <button id="ai-voice-toggle" class="btn btn-outline-secondary btn-sm" title="Activer la vocalisation">
               <i class="fas fa-volume-mute"></i>
@@ -199,9 +202,33 @@ chaque surface qui rend un schéma la charge. L'assistant en rend un depuis le 2
               <i class="fas fa-trash-alt me-1"></i> Effacer
             </button>
           </div>
+          {% endif %}
         </div>
         <div class="card" style="background: var(--wama-surface); border: 1px solid var(--wama-border-strong);">
           <div class="card-body">
+            {% if not user.is_authenticated %}
+            {% comment %}Sans compte (décision de Fabien, 2026-12-27) : du texte, et rien d'autre — ni fichier, ni
+            micro, ni réglage, ni discussion gardée (`services/visitor_assistant.py`).{% endcomment %}
+            <div id="visitor-chat" data-wama-chat data-density="full" data-chat-url="{% url 'visitor_chat' %}"
+                 data-waiting="{{ accueil_assistant.attente }}"
+                 data-waiting-after-ms="{{ accueil_assistant.attente_apres_ms }}">
+              <template data-assistant-greeting>
+                <i class="fas fa-robot fa-2x mb-2"></i>
+                <p class="mb-0" id="assistant-accueil">{{ accueil_assistant.message|linebreaksbr }}</p>
+                {% comment %}LOGIN_URL = '/' : c'est ICI qu'atterrit un visiteur refusé, avec `?next=<cible>`. Ce
+                lien la transmet à la page de login, sinon le fil casserait à cette maille.{% endcomment %}
+                <p class="small mt-2"><a href="{% url 'accounts:login' %}{% if request.GET.next %}?next={{ request.GET.next|urlencode }}{% endif %}">S'identifier</a></p>
+              </template>
+              <div class="wama-assistant-feed" data-assistant-feed></div>
+              <div class="wama-assistant-row">
+                <textarea rows="1" maxlength="{{ visitor_message_chars }}" placeholder="Que peut faire WAMA ?" aria-label="Message à l'assistant"></textarea>
+                <button type="button" class="btn btn-primary" data-assistant-send style="min-width: 100px;">
+                  <i class="fas fa-paper-plane"></i> Envoyer
+                </button>
+              </div>
+              <div class="wama-assistant-status" data-assistant-status></div>
+            </div>
+            {% else %}
             {% comment %}
               RÉGLAGES DE L'ASSISTANT — rendus par la brique COMMUNE `WamaParams` depuis le
               2026-09-16, à partir du schéma `wama/assistant/params.py` (comme une app) :
@@ -252,14 +279,7 @@ chaque surface qui rend un schéma la charge. L'assistant en rend un depuis le 2
               <template data-assistant-greeting>
                 <i class="fas fa-robot fa-2x mb-2"></i>
                 <p class="mb-0" id="assistant-accueil">{{ accueil_assistant.message|linebreaksbr }}</p>
-                {% if accueil_assistant.identifie %}
                 <p class="small mt-2 text-muted">Ex : « Liste mes fichiers temporaires » · « Ajoute biovam.mp4 à l'anonymizer avec SAM3 » · « Lance le traitement »</p>
-                {% else %}
-                {% comment %}LOGIN_URL = '/' : c'est ICI qu'atterrit un `@login_required` anonyme,
-                avec `?next=<cible>`. Ce lien la transmet à la page de login, sinon le fil
-                casserait à cette maille.{% endcomment %}
-                <p class="small mt-2"><a href="{% url 'accounts:login' %}{% if request.GET.next %}?next={{ request.GET.next|urlencode }}{% endif %}">S'identifier</a></p>
-                {% endif %}
               </template>
               <div class="wama-assistant-feed" data-assistant-feed></div>
               <div class="wama-assistant-row">
@@ -281,6 +301,7 @@ chaque surface qui rend un schéma la charge. L'assistant en rend un depuis le 2
               </div>
               <div class="wama-assistant-status" data-assistant-status></div>
             </div>
+            {% endif %}
           </div>
         </div>
       </div>
@@ -292,6 +313,36 @@ chaque surface qui rend un schéma la charge. L'assistant en rend un depuis le 2
          Ajouter une app = l'ajouter au catalogue ; une surface hors catalogue (Studio, Lab,
          Médiathèque) se déclare elle-même (register_surface) : plus de card codée à la main ici.
          Les descriptions viennent des déclarations (source unique, FR). -->
+    {% comment %}Un visiteur n'ouvre aucune app : chaque card dit ce qu'elle fait et mène à sa démonstration
+    rejouée, quand elle en déclare une (`visitor_assistant.shown_groups`).{% endcomment %}
+    {% for group in visitor_apps %}
+    <div class="row mb-4" data-visitor-apps>
+      <div class="col-12">
+        <h4 class="mb-1">{{ group.meta.icon }} {{ group.meta.label }}</h4>
+        <p class="text-muted mb-3" style="font-size:0.85em;">{{ group.meta.tagline }}</p>
+        <div class="row g-3">
+          {% for a in group.apps %}
+          <div class="col-md-6 col-lg-4">
+            <div class="card h-100" style="background: var(--wama-surface); border: 1px solid var(--wama-border-strong);">
+              <div class="card-body d-flex flex-column">
+                <h5 class="card-title text-body-emphasis">
+                  <i class="{{ a.icon }}"{% if a.color %} style="color:{{ a.color }};"{% endif %}></i> {{ a.label }}
+                </h5>
+                <p class="card-text text-body-emphasis flex-grow-1">{{ a.description }}</p>
+                {% for d in a.demos %}
+                <a href="{{ d.url }}" class="btn mt-2" data-visitor-demo
+                   style="border:1px solid {{ a.color|default:'var(--bs-secondary)' }}; color:{{ a.color|default:'var(--wama-text-ui)' }};">
+                  <i class="fas fa-circle-play"></i> Voir la démonstration : {{ d.title }}
+                </a>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+    {% endfor %}
     {% for group in nav_apps_grouped %}
     {% if group.apps or group.links %}
     <div class="row mb-4">
@@ -425,7 +476,7 @@ chaque surface qui rend un schéma la charge. L'assistant en rend un depuis le 2
                     <span class="fw-semibold">{{ p.label }}</span>
                     <small class="d-block text-muted">{{ p.detail }}</small>
                   </a>
-                  <a class="dropdown-item w-auto px-3 text-muted" href="{{ p.url }}pdf/" title="Télécharger en PDF" data-wama-export-options="{{ p.pdf_options }}"><i class="fas fa-file-pdf"></i></a>
+                  {% if user.is_authenticated %}<a class="dropdown-item w-auto px-3 text-muted" href="{{ p.url }}pdf/" title="Télécharger en PDF" data-wama-export-options="{{ p.pdf_options }}"><i class="fas fa-file-pdf"></i></a>{% endif %}
                 </li>
                 {% if family.grouper == 'presentation' and forloop.first %}
                 <li><hr class="dropdown-divider"></li>

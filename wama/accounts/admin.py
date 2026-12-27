@@ -24,8 +24,9 @@ class UserProfileAdmin(admin.ModelAdmin):
 @admin.register(AppAccessPolicy)
 class AppAccessPolicyAdmin(admin.ModelAdmin):
     """Tableau d'accès app→rôles, éditable (MVP avant l'UI matrice dans la gestion utilisateurs)."""
-    list_display = ('app_id', 'roles_list', 'public', 'min_tier')
-    list_filter = ('public', 'min_tier', 'roles')
+    list_display = ('app_id', 'roles_list', 'min_tier')
+    list_filter = ('min_tier', 'roles')
+    exclude = ('public',)
     search_fields = ('app_id',)
     filter_horizontal = ('roles',)
 

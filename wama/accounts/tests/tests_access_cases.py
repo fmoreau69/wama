@@ -4,6 +4,8 @@ Ce qui compte : la présentation affiche des décisions RÉELLES. Un compte fict
 autrement qu'un vrai compte de même profil et mêmes rôles montrerait des droits faux, avec
 l'autorité d'une visualisation — d'où la confrontation à de vrais `User` ci-dessous.
 """
+from unittest import mock
+
 from django.contrib.auth.models import Group, User
 from django.test import TestCase
 from django.urls import reverse
@@ -241,6 +243,14 @@ class PageExportTests(TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.addCleanup(self.cache.cleanup)
+        # An export starts a browser: an account, since 2026-12-27.
+        self.client.force_login(User.objects.create_user('wama_exports_a_page'))
+
+    def test_an_export_asks_for_an_account(self):
+        self.client.logout()
+        with mock.patch('wama.common.utils.html_render.render_page_to_pdf', side_effect=AssertionError('rendered')):
+            for path, _slides in self._exportable():
+                self.assertEqual(302, self.client.get(path + 'pdf/').status_code, path)
 
     def test_every_exportable_page_links_its_pdf_and_the_route_under_it_answers(self):
         from unittest import mock

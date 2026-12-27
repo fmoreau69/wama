@@ -6853,7 +6853,7 @@ par l'hôte Blender (`common/utils/blender_host`) : le Modeler, le Converter et 
 ✅ **Elle existe (2026-12-27)** : `common/utils/object3d.prepare_object`, 2 à 9 s par objet, 1ᵉʳ consommateur le Converter.
 Ses choix : un STL se lit en millimètres, un OBJ et un PLY en mètres, sauf si la personne dit l'unité ; un corps ou un
 visage à formes n'est JAMAIS allégé (il perdrait ses expressions) et une demande trop basse est refusée ; un glTF qui
-désigne d'autres fichiers est refusé et une image d'ailleurs écartée, le Converter étant ouvert aux visiteurs.
+désigne d'autres fichiers est refusé et une image d'ailleurs écartée (le Converter s'ouvrait alors sans compte).
 🔴 **Relu à neuf le jour même : une adresse `data:` sans `;base64,` est lue par Blender comme un CHEMIN**, et rendait
 donc un fichier du serveur dans le résultat (vérifié sur un témoin, corrigé). Trois barrières depuis : la condition
 exacte de Blender avant lui, l'importateur glTF qui n'ouvre plus aucun fichier désigné (`read_inline_only`), et une
@@ -11353,8 +11353,9 @@ ne dépend pas de la notation (vision `WAMA_VISION_COMPLET §10.4`).
   - *Mesuré :* la présentation sait déjà charger une page réelle dans une diapositive (`?embed=1`,
     constellation des utilisateurs, `wama_presentation.html:533`). Mais un visiteur sans compte ne lit
     aujourd'hui ni la card ni le média d'autrui, même publics (`PROFILES_PERMISSIONS §1.4`).
-  - ⏳ `decision:demo-visiteur-sans-compte` Un visiteur SANS compte peut-il lire le classeur « Démo » (ses
-    cards et ses médias seuls, par une règle nommée), ou les démonstrations demandent-elles un compte ?
+  - ✅ *Sans compte* (Fabien, 2026-12-27 : *« uniquement un accès lecture seule permettant d'accéder aux démos de
+    scénarios si on introduit pas de risque de sécurité »*) : un visiteur joue les démonstrations déclarées, ses
+    cards et leurs fichiers seuls, depuis les cards d'app de l'accueil (`PROFILES_PERMISSIONS §1.4`).
   - *Ordre proposé* : ① ✅ le lecteur et UN scénario (le Converter, choix de Fabien : rapide, sans carte
     graphique), joué connecté et la nuit ; ② ✅ le compte « Démo » ; ③ ⏳ une démonstration par app, ouverte de sa card, de l'accueil d'un
     nouvel utilisateur et de la présentation ; ④ la diapositive des gestes nocturnes rejoue trois ou quatre

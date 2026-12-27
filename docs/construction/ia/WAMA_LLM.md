@@ -1792,6 +1792,12 @@ au système, partagée ou non, et `cloud_access` ne contrôle rien sans compte c
 n'ouvre rien à un visiteur, mais un APPEL qui désignerait un modèle sans compte connecté
 emprunterait la clé de l'instance. Aucun appelant ne le fait (relevé : la médiathèque, le
 gestionnaire de modèles et l'API v1 passent `request.user`).
+**Assistant du visiteur (2026-12-27, `common/services/visitor_assistant.py`)** : le premier tour servi SANS compte
+n'emprunte aucune clé — tirage aux seuls modèles locaux (`cloud_keys=()`), et un modèle qui ne serait pas local
+n'est pas appelé. Il ne passe pas par le tour de l'assistant : pas d'outil, pas de mémoire, pas de fil en base ;
+600 caractères par message, 500 jetons par réponse, 10 messages par adresse et 60 en tout par dix minutes
+(`WAMA_VISITOR_CHAT_*`, 0 = éteint), un tour à la fois, muet quand la carte se libère. Sa consigne présente les apps
+d'après leurs déclarations.
 Second relecteur neuf (sur `08ec8dc96`), confirmé à la lecture : deux lectures disaient encore
 « sans compte = local » dans le chemin du choix de modèle. ✅ **Les relais de l'assistant, ouverts le
 soir même** (Fabien : « ouvre aussi la bascule de l'assistant à ILaaS. Mais je pensais que c'était déjà

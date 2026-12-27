@@ -91,10 +91,10 @@ class BrickCompositionTest(TestCase):
 
     def test_a_brick_is_composed_of_what_it_loads_and_what_its_script_uses(self):
         """The media transport loads the axis and the shuttle, and mounts the shared audio player
-        through its `base.html` global — never the visitor identity for an `axis.attach(…)`."""
+        through its `base.html` global — never the visitor access for an `axis.attach(…)`."""
         parts = BRICKS['media_transport'].mechanisms()
         self.assertTrue({'media_axis', 'shuttle', 'audio_player'} <= set(parts), parts)
-        self.assertNotIn('visitor_identity', parts)
+        self.assertNotIn('visitor_access', parts)
         names = {m.key: m.name for m in MECHANISMS}
         card = self._page().split('data-id="media_transport"', 1)[1].split('wama-cat-card', 1)[0]
         for key in ('media_axis', 'shuttle', 'audio_player'):

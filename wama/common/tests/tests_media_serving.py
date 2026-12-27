@@ -67,17 +67,13 @@ class GuardedMediaTest(TestCase):
         self.assertEqual(302, response.status_code)
         self.assertIn('next=', response['Location'])
 
-    def test_a_visitor_reads_the_files_of_his_session_identity_only(self):
+    def test_an_account_that_is_nobody_reads_nothing_not_even_its_own_folder(self):
+        """What a visitor reads is a demonstration (`tests_demo_replay`); the files left by the former trial
+        of the converter wait for their purge, closed."""
         from wama.accounts.permissions import VISITOR_ACCOUNT_PREFIX
-        from wama.accounts.visitors import SESSION_KEY
-        visitor = User.objects.create(username=f'{VISITOR_ACCOUNT_PREFIX}mediatest', is_active=False)
+        visitor = User.objects.create(username=f'{VISITOR_ACCOUNT_PREFIX}mediatest')
         own = self._write(f'users/{visitor.id}/converter/output/out.png')
-        foreign = self._write(f'users/{self.owner.id}/temp/a.bin')
-        session = self.client.session
-        session[SESSION_KEY] = visitor.pk
-        session.save()
-        self.assertEqual(200, self.client.get(f'/media/{own}').status_code)
-        self.assertEqual(403, self.client.get(f'/media/{foreign}').status_code)
+        self.assertNotEqual(200, self._get(own, visitor).status_code)
 
     def test_an_administrator_reads_every_file(self):
         rel = self._write(f'users/{self.owner.id}/temp/a.bin')

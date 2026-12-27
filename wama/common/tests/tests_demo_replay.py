@@ -9,7 +9,7 @@ from unittest import mock
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Group
+from django.contrib.auth.models import AnonymousUser, Group
 from django.core.cache import cache
 from django.http import Http404
 from django.test import RequestFactory, SimpleTestCase, TestCase
@@ -44,7 +44,7 @@ def prepared(demo):
         return prepare(demo, timeout_s=5)
 
 
-class DeclarationTest(SimpleTestCase):
+class PlayableDemoTest(SimpleTestCase):
     STEP = DemoStep('Une légende.', '{a} .settings-btn')
     CARDS = (DemoCard('a', 'a.png', 'x:y'), DemoCard('b', 'b.png', 'x:y', demo_replay.DONE))
 
@@ -132,23 +132,51 @@ class DemoPageTest(TestCase):
             self.assertFalse(scoping.can_view(row, self.viewer))
 
     def test_its_files_are_read_and_a_disguised_path_is_not(self):
-        home = f'users/{demo_account().pk}'
-        self.assertTrue(readable_by(f'{home}/temp/x.png', self.viewer))
-        self.assertFalse(readable_by(f'{home}/../{self.viewer.pk + 1000}/temp/x.png', self.viewer))
-        self.assertFalse(readable_by(f'{home}0/temp/x.png', self.viewer))
+        for _demo, rows in self.prepared:
+            for row in rows.values():
+                rel = row.input_file.name
+                for reader in (self.viewer, AnonymousUser()):
+                    self.assertTrue(readable_by(rel, reader))
+                    self.assertFalse(readable_by(f'users/{demo_account().pk}/temp/beside.png', reader))
+                    self.assertFalse(readable_by(f'users/{demo_account().pk}/../{self.viewer.pk + 1000}/x', reader))
 
-    def test_a_visitor_reads_neither_the_card_nor_the_file_nor_the_page(self):
-        from wama.accounts.permissions import is_guest_account
+    def test_a_visitor_watches_it_and_reads_nothing_beside_it(self):
+        """Fabien, 2026-12-27: « uniquement un accès lecture seule permettant d'accéder aux démos »."""
         from wama.accounts.views import get_or_create_anonymous_user
-        guest = get_or_create_anonymous_user()
-        self.assertTrue(is_guest_account(guest))
+        from wama.tool_api import execute_tool, primary_arg_name
+        self.client.logout()
         for demo, rows in self.prepared:
-            row = next(iter(rows.values()))
-            self.assertFalse(demo_replay.demo_rows(type(row), guest).exists())
-            self.assertFalse(readable_by(f'users/{demo_account().pk}/temp/x.png', guest))
-            self.client.logout()
-            self.assertNotIn(b'wama-demo-script', self.client.get(demo.url, follow=True).content)
-            self.client.force_login(self.viewer)
+            surface, row = demo.surface or demo.app, next(iter(rows.values()))
+            adding = f'add_to_{surface}'
+            beside = []
+            for owner in (demo_account(), get_or_create_anonymous_user(), self.viewer):
+                witness = demo_replay._placed(demo.cards[0], self.viewer)
+                execute_tool(adding, {primary_arg_name(adding): witness}, self.viewer)
+                other = demo_replay.demo_rows_of(type(row), self.viewer).order_by('-pk').first()
+                type(row).objects.filter(pk=other.pk).update(user=owner)
+                beside.append(other)
+            self.assertNotIn(beside[0].pk, [r.pk for r in rows.values()])
+            page = self.client.get(demo.url)
+            self.assertTrue(page.context['wama_demo']['ready'])
+            html = page.content.decode()
+            for shown in rows.values():
+                self.assertIn(f'data-id="{shown.pk}"', html)
+            for reading in ('common:unified_preview', 'common:unified_detail'):
+                self.assertEqual(200, self.client.get(reverse(reading, args=[surface, row.pk])).status_code, reading)
+                for other in beside:
+                    self.assertEqual(403, self.client.get(reverse(reading, args=[surface, other.pk])).status_code)
+            # What its settings window reads, and what the page asks in the background.
+            state = f'{demo.app}:status'
+            self.assertEqual(200, self.client.get(reverse(state, args=[row.pk])).status_code)
+            for closed in [reverse(state, args=[other.pk]) for other in beside] + [
+                    reverse(f'{demo.app}:global_progress')]:
+                self.assertEqual(403, self.client.get(closed, HTTP_SEC_FETCH_MODE='cors').status_code, closed)
+            self.assertEqual(200, self.client.get(f'/media/{row.input_file.name}').status_code)
+            for other in beside:
+                self.assertEqual(302, self.client.get(f'/media/{other.input_file.name}').status_code)
+                self.assertNotIn(f'data-id="{other.pk}"', html)
+            self.assertEqual(302, self.client.get(reverse(demo.page)).status_code)
+            self.assertEqual(403, self.client.post(reverse(f'{demo.app}:delete', args=[row.pk])).status_code)
 
     def test_the_page_shows_the_scenario_and_the_plain_page_does_not(self):
         for demo, rows in self.prepared:

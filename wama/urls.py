@@ -38,6 +38,8 @@ urlpatterns = [
     path('api/ai-chat/stream/', views.ai_chat_stream, name='ai_chat_stream'),
     # Ce que la page a vu d'erreurs, pour l'assistant (T4, 2026-12-01) — `get_my_page_errors`.
     path('api/ai-chat/page-errors/', views.ai_chat_page_errors, name='ai_chat_page_errors'),
+    # Le chat du visiteur sans compte : du texte, sans outil, sans fichier (`services/visitor_assistant.py`).
+    path('api/visitor-chat/', views.visitor_chat, name='visitor_chat'),
     path('api/tts-kokoro/', views.kokoro_tts, name='kokoro_tts'),
     path('api/stt/', views.speech_to_text, name='speech_to_text'),
     path('api/end-of-turn/', views.end_of_turn, name='end_of_turn'),
@@ -60,8 +62,8 @@ urlpatterns = [
     # WAMA Lab - Experimental/Research applications
     path('lab/', include(('wama_lab.urls', 'wama_lab'), namespace='wama_lab')),
     path('data/', include(('wama_data.urls', 'wama_data'), namespace='wama_data')),
-    path('favicon.ico', RedirectView.as_view(url=staticfiles_storage.url('images/favicon.ico'))),
-    path('ping/', lambda request: HttpResponse("Django OK via Apache")),
+    path('favicon.ico', RedirectView.as_view(url=staticfiles_storage.url('images/favicon.ico')), name='favicon'),
+    path('ping/', lambda request: HttpResponse("Django OK via Apache"), name='ping'),
     path('admin/', admin.site.urls),
     # path('celery-progress/', include('celery_progress.urls')),
 ]

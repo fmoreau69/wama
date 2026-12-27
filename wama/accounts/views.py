@@ -1198,7 +1198,6 @@ def app_access_matrix(request):
             'app_id': pol.app_id,
             'label': identity['label'],
             'description': identity['description'],
-            'public': pol.public,
             'min_tier': pol.min_tier,
             'cells': [{'role': k, 'active': (k in active)} for k, _ in ROLES.items()],
         })
@@ -1209,7 +1208,7 @@ def app_access_matrix(request):
     context = {
         'groups': groups,
         'role_keys': role_keys,
-        'ncols': len(role_keys) + 3,  # nom + rôles + anonyme + tier
+        'ncols': len(role_keys) + 2,  # nom + rôles + tier
         # 'anonymous' est le plancher → inutile comme tier MINIMAL (équivalent à « aucun »).
         'tier_choices': [(v, l) for v, l in TIER_CHOICES if v != 'anonymous'],
         'volet': VOLET_AUCUN,                   # matrice pleine largeur, cf. login_view
@@ -1220,7 +1219,7 @@ def app_access_matrix(request):
 @admin_required
 @require_POST
 def app_access_toggle(request):
-    """AJAX: modifie une cellule du tableau d'accès (role/public/min_tier d'une app)."""
+    """AJAX: modifie une cellule du tableau d'accès (role/min_tier d'une app)."""
     from wama.accounts.models import AppAccessPolicy
     from wama.accounts.permissions import ROLES, GROUP_PREFIX
     try:
@@ -1243,9 +1242,6 @@ def app_access_toggle(request):
             pol.roles.add(group)
         else:
             pol.roles.remove(group)
-    elif field == 'public':
-        pol.public = bool(data.get('enabled'))
-        pol.save(update_fields=['public'])
     elif field == 'min_tier':
         pol.min_tier = data.get('value', '') or ''
         pol.save(update_fields=['min_tier'])

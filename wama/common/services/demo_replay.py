@@ -17,9 +17,10 @@ d'une page de démonstration (`DemoReplayMiddleware`).
 
 QUI LIT CES CARDS — une règle nommée, pas un partage public. Une card publique entre dans la file de TOUS les
 comptes (`batch_common.build_batches_list`) : un classeur « Démo » public aurait ajouté ses cards à chaque file de
-WAMA. Ici, tout compte connecté LIT un élément du compte « Démo » par son adresse (`demo_rows`), et la file ne les
-montre que sur la page de démonstration (`queue_scope`), où elle ne montre qu'elles. Un visiteur sans compte n'y a
-pas droit : la question est ouverte (`decision:demo-visiteur-sans-compte`).
+WAMA. Ici, chacun LIT par leur adresse les cards que montrent les démonstrations déclarées, et leurs fichiers
+(`demo_rows`, `is_demo_file`) — un visiteur sans compte aussi (décision de Fabien, 2026-12-27) : rien d'autre du
+compte « Démo » ne s'ouvre. La file ne les montre que sur la page de démonstration (`queue_scope`), où elle ne
+montre qu'elles.
 
 Une app déclare ses démonstrations dans son module `demos.py`, inscrit par son `ready()` :
 
@@ -213,33 +214,36 @@ def demo_account(create: bool = False):
     return account
 
 
-def may_watch(user) -> bool:
-    """Qui regarde une démonstration : tout compte connecté ; pas un visiteur."""
-    from wama.accounts.permissions import is_guest_account
-    return bool(getattr(user, 'is_authenticated', False)) and not is_guest_account(user)
-
-
 @memo_per_page
-def _demo_account_id():
-    from django.contrib.auth import get_user_model
-    return (get_user_model().objects.filter(username=DEMO_USERNAME)
-            .values_list('pk', flat=True).first())
+def _shown_cards() -> dict:
+    """`{modèle: {pk: fichiers}}` des cards que montrent les démonstrations DÉCLARÉES : ce que chacun en lit.
+    Rien d'autre du compte « Démo » : ni une card déposée à côté, ni son dossier."""
+    from wama.common.services.send_to import sorties_de
+    from wama.common.utils.file_references import card_files
+    shown: dict = {}
+    for demo in all_demos():
+        for row in cards_of(demo).values():
+            files = {rel for _field, rel in card_files(row)}
+            files.update(str(rel).replace('\\', '/') for rel in sorties_de(demo.surface or demo.app, row) or [])
+            shown.setdefault(type(row), {})[row.pk] = files
+    return shown
 
 
-def demo_rows(model, user):
-    """Les éléments du compte « Démo » que `user` LIT par leur adresse — aucun pour un visiteur. Lecture seule :
-    aucun chemin qui modifie ne passe ici (`scoping.owned_or_404`, `editable_or_404`)."""
-    from wama.common.models import owner_field_of
-    owner = _demo_account_id() if may_watch(user) else None
-    if owner is None:
-        return model._default_manager.none()
-    return model._default_manager.filter(**{f'{owner_field_of(model)}_id': owner})
+def demo_rows(model):
+    """Les cards de démonstration que CHACUN lit par leur adresse, visiteur compris (décision de Fabien,
+    2026-12-27). Lecture seule : aucun chemin qui modifie ne passe ici (`scoping.owned_or_404`,
+    `editable_or_404`)."""
+    return model._default_manager.filter(pk__in=_shown_cards().get(model) or ())
 
 
-def is_demo_file(rel: str, user) -> bool:
-    """Un fichier du compte « Démo » (médias témoins et leurs résultats) — lisible comme ses cards."""
-    owner = _demo_account_id() if may_watch(user) else None
-    return owner is not None and str(rel).startswith(f'users/{owner}/')
+def is_demo_card(app_id: str, pk) -> bool:
+    """L'app `app_id` déclare-t-elle une démonstration qui montre sa card `pk` ?"""
+    return any(row.pk == pk for demo in all_demos(app_id) for row in cards_of(demo).values())
+
+
+def is_demo_file(rel: str) -> bool:
+    """Un fichier que porte ou produit une card de démonstration : lisible comme elle."""
+    return any(rel in files for cards in _shown_cards().values() for files in cards.values())
 
 
 # ── La page de démonstration ─────────────────────────────────────────────────────────────────────
@@ -343,7 +347,7 @@ class DemoReplayMiddleware:
                 return JsonResponse({'error': said, 'detail': said, 'demo': True}, status=403)
             return self.get_response(request)
         asked = request.GET.get(PARAM)
-        demo = demo_at(request.path, asked) if asked and may_watch(getattr(request, 'user', None)) else None
+        demo = demo_at(request.path, asked) if asked else None
         if demo is None:
             return self.get_response(request)
         token = _shown.set(demo)
