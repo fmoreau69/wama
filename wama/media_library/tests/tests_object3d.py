@@ -180,6 +180,10 @@ class ObjectIsPreparedTest(TestCase):
         # The importer reads a path RELATIVE to the file, and lets it climb out of its folder.
         content = f'mtllib ../../{self.folder.name}/elsewhere/m.mtl\n'.encode() + witness_geometry('.obj').replace(
             b'\nf ', b'\nusemtl m\nf ', 1)
+        from wama.common.utils.object3d import _copy_alone
+        (self.folder / 'first.obj').write_bytes(content)
+        _copy_alone(self.folder / 'first.obj', self.folder / 'alone.obj')
+        self.assertNotIn(b'mtllib', (self.folder / 'alone.obj').read_bytes())
         facts, _seen = self._prepared('a.obj', content, 'glb')
         self.assertNotIn(b'PNG', (self.folder / 'made.glb').read_bytes())
         self.assertEqual(0, facts['dropped_images'], 'la bibliothèque de matières a été ouverte')
@@ -400,6 +404,13 @@ json.dump({}, open(job['result'], 'w'))
                 facts = probe_object3d(str(path))['attributes']
                 self.assertNotIn('size', facts)
                 self.assertIn('polygons', facts, 'the rest is told')
+        with mock.patch.object(media_probe, '_mesh_corners', return_value=None) as read:
+            path.write_bytes(glb_from_json({**few, 'meshes': [{'primitives': [{}] * 500_001}]}))
+            probe_object3d(str(path))
+        read.assert_not_called()
+        path.write_bytes(glb_from_json({**few, 'accessors': [{'count': 10 ** 4000}]}))
+        self.assertLess(len(str(probe_object3d(str(path)))), 1000)
+        path.write_bytes(glb_from_json(few))
         with mock.patch.object(media_probe, 'DOCUMENT_VALUES', 1000):
             self.assertEqual({'format': 'glb'}, probe_object3d(str(path))['attributes'])
         deep = {}

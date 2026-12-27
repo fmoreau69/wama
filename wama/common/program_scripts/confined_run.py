@@ -4,10 +4,11 @@ Un programme qui lit des fichiers déposés par n'importe qui a des lecteurs qu'
 2026-12-27, le nom d'une image dans un GLB faisait écrire Blender où le déposant voulait. Ici c'est le noyau
 qui refuse, quel que soit le lecteur en défaut.
 
-    python -I -S confined_run.py '{"read": [...], "write": [...]}' programme argument…
+    python -I -S confined_run.py '{"read": [...], "write": [...], "parent": 123, "seconds": 900}' programme argument…
 
 `read` : dossiers ou fichiers lus et exécutés. `write` : dossiers lus et écrits, sans lien symbolique : celui qui
-reprend la sortie le suivrait. Deux barrières, chacune suffisante si l'autre a un défaut :
+reprend la sortie le suivrait. `parent` : qui le lance ; `seconds` : ce que le passage peut durer. Deux barrières, pour
+que le défaut de l'une ne donne ni un fichier ni un processus de WAMA :
 
 1. des ESPACES DE NOMS à lui (`isolate`) : une racine où seuls ces chemins existent, les lus en lecture seule ; ses
    processus seulement, tous arrêtés avec lui ; ni réseau, ni mémoire partagée du serveur ;
@@ -23,6 +24,7 @@ import json
 import os
 import resource
 import signal
+import stat
 import struct
 import sys
 import time
@@ -40,19 +42,22 @@ WRITE = ('write_file', 'read_file', 'read_dir', 'remove_dir', 'remove_file', 'ma
          'truncate')
 #: Seuls droits qu'un FICHIER accepte : les autres sont ceux d'un dossier.
 OF_A_FILE = ('execute', 'write_file', 'read_file', 'truncate', 'ioctl_dev')
-#: Au-delà, le passage est arrêté. Un fichier ; tout ce que garde son dossier (octets, fichiers) ; la mémoire et les
-#: processus de tous ensemble ; ce qui doit rester libre sur le disque, qu'un fichier effacé mais ouvert occupe aussi.
+#: Au-delà, le passage est arrêté. Un fichier ; tout ce qu'il garde sur le disque (octets, fichiers), effacé mais ouvert
+#: compris ; la mémoire et les processus de tous ensemble ; ce qui doit rester libre sur le disque et en mémoire.
 FILE_BYTES = 4 * 1024 ** 3
 FOLDER_BYTES, FOLDER_ENTRIES = 12 * 1024 ** 3, 50_000
 MEMORY_BYTES = 20 * 1024 ** 3
 PROCESSES = 1024                                                 # les fils d'exécution comptent
 FREE_BYTES = 2 * 1024 ** 3
+FREE_MEMORY = 1024 ** 3
+OPEN_FILES = 1024                                                # une prise ou un tube ouvert garde de la mémoire aussi
+MAPPINGS = 300_000                                               # lues à chaque contrôle : au-delà, il n'en finirait plus
 
 #: Appels refusés sur x86-64 : ouvrir une prise (par `io_uring` aussi) ; changer les droits, le propriétaire, les
 #: dates ou les attributs d'un fichier, ce que Landlock laisse faire ; garder de la mémoire hors des processus ;
 #: les parties du noyau qu'aucun lecteur de fichiers n'emploie.
 CLOSED_CALLS = {
-    'socket': 41, 'io_uring_setup': 425, 'chmod': 90, 'fchmodat': 268, 'fchmodat2': 452, 'chown': 92, 'lchown': 94,
+    'socket': 41, 'socketpair': 53, 'io_uring_setup': 425, 'chmod': 90, 'fchmodat': 268, 'fchmodat2': 452, 'chown': 92, 'lchown': 94,
     'fchownat': 260, 'utime': 132, 'utimes': 235, 'futimesat': 261, 'utimensat': 280, 'setxattr': 188,
     'lsetxattr': 189, 'removexattr': 197, 'lremovexattr': 198, 'setxattrat': 463, 'removexattrat': 466,
     'fchmod': 91, 'fchown': 93, 'fsetxattr': 190, 'fremovexattr': 199, 'file_setattr': 469, 'open_tree_attr': 467,
@@ -106,11 +111,11 @@ def die_with_parent():
         raise OSError(ctypes.get_errno(), 'prctl')
 
 
-def isolate(read, write):
+def isolate(read, write, parent):
     """Passe dans des espaces de noms neufs. Rend la main au PREMIER processus de cet espace, dont la fin arrête
     tous les autres ; celui qui l'a appelé attend cette fin et sort avec le même code."""
     here, user, group = os.getcwd(), os.getuid(), os.getgid()
-    shown = [(path, os.path.realpath(path)) for path in [*read, *write] if not path.startswith('/proc')]
+    shown = [(path, os.path.realpath(path)) for path in [*read, *write] if path.split('/')[1:2] != ['proc']]
     os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWPID | os.CLONE_NEWNS | os.CLONE_NEWNET | os.CLONE_NEWIPC
                | os.CLONE_NEWUTS)
     for name, said in (('setgroups', 'deny'), ('uid_map', f'{user or 65534} {user} 1'),
@@ -118,10 +123,13 @@ def isolate(read, write):
         with open(f'/proc/self/{name}', 'w') as handle:
             handle.write(said)
     die_with_parent()                                            # après `unshare`, qui l'oublierait
+    if os.getppid() != parent:                                   # mort avant qu'on le surveille
+        os._exit(1)
     first = os.fork()
     if first:
         os._exit(exit_code(os.waitpid(first, 0)[1]))
     die_with_parent()
+    os.setsid()                                                  # un signal « à tout le groupe » viserait WAMA
 
     mount('none', '/', flags=RECURSIVE | PRIVATE)
     mount('tmpfs', '/tmp', b'tmpfs', NO_SUID | NO_DEVICE)
@@ -171,6 +179,8 @@ def kept_by(folder):
             with os.scandir(waiting.pop()) as found:
                 for entry in found:
                     entries += 1
+                    if entries > FOLDER_ENTRIES:
+                        break
                     if entry.is_dir(follow_symlinks=False):
                         waiting.append(entry.path)
                     else:
@@ -182,24 +192,57 @@ def kept_by(folder):
     return size, entries
 
 
-def memory_of_all():
-    pages = 0
+def held_by_all(hidden):
+    """`(mémoire, disque)` que tiennent les processus : leurs pages, et ce qui n'a plus de NOM nulle part (un fichier
+    effacé mais ouvert, une mémoire partagée entre eux), compté une fois. `hidden` : ceux qui n'ont pas pu être lus au
+    contrôle d'avant ; un processus qui finit refuse un instant, un second refus est voulu."""
+    memory, shared, erased, lines = 0, {}, {}, 0
+    before = set(hidden)
+    hidden.clear()
     for name in os.listdir('/proc'):
-        if name.isdigit() and name != '1':
-            try:
-                with open(f'/proc/{name}/statm') as handle:
-                    pages += int(handle.read().split()[1])
-            except (OSError, IndexError):                        # fini entre-temps
-                continue
-    return pages * resource.getpagesize()
+        if not name.isdigit() or name == '1':
+            continue
+        try:
+            with open(f'/proc/{name}/status') as handle:
+                said = dict(line.split(':', 1) for line in handle if ':' in line)
+            memory += sum(int(said.get(key, '0').split()[0]) * 1024 for key in ('RssAnon', 'VmSwap'))
+            with open(f'/proc/{name}/maps') as handle:
+                for line in handle:
+                    lines += 1
+                    if lines > MAPPINGS:
+                        return MEMORY_BYTES + 1, 0
+                    if line.endswith(' (deleted)\n'):
+                        span, _rights, offset, device, inode = line.split(None, 5)[:5]
+                        start, end = (int(bound, 16) for bound in span.split('-'))
+                        kept = shared if '/dev/zero' in line else erased
+                        key = (device, inode)
+                        kept[key] = max(kept.get(key, 0), int(offset, 16) + end - start)
+            for number in os.listdir(f'/proc/{name}/fd'):
+                seen = os.stat(f'/proc/{name}/fd/{number}')
+                if stat.S_ISREG(seen.st_mode) and not seen.st_nlink:
+                    device = f'{os.major(seen.st_dev):02x}:{os.minor(seen.st_dev):02x}'
+                    erased[device, str(seen.st_ino)] = seen.st_blocks * 512
+        except PermissionError:
+            hidden.add(name)
+            if name in before:
+                return MEMORY_BYTES + 1, 0
+        except (OSError, ValueError, IndexError):                # fini entre-temps
+            continue
+    return memory + sum(shared.values()), sum(erased.values())
 
 
-def excess(folders):
-    if memory_of_all() > MEMORY_BYTES:
+def free_memory():
+    with open('/proc/meminfo') as handle:
+        return next(int(line.split()[1]) for line in handle if line.startswith('MemAvailable')) * 1024
+
+
+def excess(folders, hidden):
+    memory, erased = held_by_all(hidden)
+    if memory > MEMORY_BYTES or free_memory() < FREE_MEMORY:
         return 'trop de mémoire'
     for folder in folders:
         size, entries = kept_by(folder)
-        if size > FOLDER_BYTES or entries > FOLDER_ENTRIES:
+        if size + erased > FOLDER_BYTES or entries > FOLDER_ENTRIES:
             return 'trop de fichiers écrits'
         room = os.statvfs(folder)
         if room.f_bavail * room.f_frsize < FREE_BYTES:
@@ -207,9 +250,10 @@ def excess(folders):
     return ''
 
 
-def watch(program, folders):
-    """Attend `program`, recueille ses orphelins, et l'arrête s'il prend trop. Rend son code."""
-    checked = time.monotonic()
+def watch(program, folders, seconds):
+    """Attend `program`, recueille ses orphelins, et l'arrête s'il prend trop ou dure trop. Rend son code."""
+    checked, hidden = time.monotonic(), set()
+    end = checked + seconds
     while True:
         ended, status = os.waitpid(-1, os.WNOHANG)
         if ended == program:
@@ -218,7 +262,7 @@ def watch(program, folders):
             continue
         time.sleep(0.05)
         if time.monotonic() - checked > 1:
-            reason = excess(folders)
+            reason = 'trop long' if time.monotonic() > end else excess(folders, hidden)
             if reason:
                 os.write(2, f'passage arrêté : {reason}\n'.encode())
                 return 137
@@ -269,6 +313,7 @@ def confine(read, write):
     os.close(rules)
     close_calls()
     resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_BYTES, FILE_BYTES))
+    resource.setrlimit(resource.RLIMIT_NOFILE, (OPEN_FILES, OPEN_FILES))
     resource.setrlimit(resource.RLIMIT_NPROC, (PROCESSES, PROCESSES))
     if resource.getrlimit(resource.RLIMIT_CORE)[1]:              # 1, et non 0 : le seul qui n'écrit aucune image mémoire
         resource.setrlimit(resource.RLIMIT_CORE, (1, 1))
@@ -278,9 +323,11 @@ def confine(read, write):
 if __name__ == '__main__':
     opened = json.loads(sys.argv[1])
     read, write = opened.get('read') or [], opened.get('write') or []
-    isolate(read, write)
+    with open('/proc/self/oom_score_adj', 'w') as handle:
+        handle.write('1000')                                     # la mémoire manque : lui d'abord, jamais WAMA
+    isolate(read, write, opened['parent'])
     program = os.fork()
     if program:
-        os._exit(watch(program, [path for path in write if os.path.isdir(path)]))
+        os._exit(watch(program, [path for path in write if os.path.isdir(path)], opened['seconds']))
     confine(read, write)
     os.execv(sys.argv[2], sys.argv[2:])

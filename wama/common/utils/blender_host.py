@@ -19,6 +19,7 @@ Aucun Django ici hors `settings` : lu par les backends, dans tout processus.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import stat
@@ -29,6 +30,8 @@ import tempfile
 import time
 from contextlib import contextmanager
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 #: Le moteur (`install.vendor.engine`) de la librairie qui porte le programme.
 HOST_ENGINE = 'blender'
@@ -161,7 +164,9 @@ class BlenderSession:
         request.write_text(json.dumps({**job, 'result': str(result)}), encoding='utf-8')
         scratch = self.folder / 'tmp'
         scratch.mkdir(exist_ok=True)
-        opened = {'read': [*SYSTEM_PATHS, str(executable.resolve().parent), str(script)],
+        executable = executable.resolve()                        # un lien ne mène nulle part dans son monde
+        opened = {'parent': os.getpid(), 'seconds': timeout + 30,
+                  'read': [*SYSTEM_PATHS, str(executable.parent), str(script)],
                   'write': [str(self.folder), *SYSTEM_SINKS]}
         command = [sys.executable, '-I', '-S', str(CONFINED), json.dumps(opened), str(executable),
                    '--background', '--factory-startup', '--offline-mode', '--python-exit-code', '1']
@@ -193,8 +198,15 @@ class BlenderSession:
 
 def _drop(folder) -> None:
     """`rm`, et non `shutil.rmtree` : des dossiers imbriqués par milliers dépassent la pile de Python, et le passage
-    laissait alors ses fichiers sur le disque (constaté le 2026-12-27)."""
-    subprocess.run(['rm', '-rf', '--', str(folder)], check=False, capture_output=True)
+    laissait alors ses fichiers sur le disque (constaté le 2026-12-27). Ses droits d'abord : un dossier qu'on ne peut
+    pas lire ne s'efface pas. Plusieurs fois : un processus qu'on vient d'arrêter peut écrire encore un instant."""
+    for _ in range(20):
+        subprocess.run(['chmod', '-R', 'u+rwX', '--', str(folder)], check=False, capture_output=True)
+        subprocess.run(['rm', '-rf', '--', str(folder)], check=False, capture_output=True)
+        if not os.path.lexists(folder):
+            return
+        time.sleep(0.25)
+    logger.error('dossier de passage resté sur le disque : %s', folder)
 
 
 def _drop_abandoned() -> None:
@@ -214,7 +226,7 @@ def blender_session(extensions=()):
     """Un passage dans le Blender de WAMA, ses réglages effacés à la sortie. `extensions` : les
     librairies vendorisées (leur moteur) à y activer."""
     _drop_abandoned()
-    folder = tempfile.mkdtemp(prefix=FOLDER_PREFIX)
+    folder = os.path.realpath(tempfile.mkdtemp(prefix=FOLDER_PREFIX))
     try:
         yield BlenderSession(Path(folder), extensions)
     finally:

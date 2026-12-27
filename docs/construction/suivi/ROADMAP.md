@@ -6882,6 +6882,11 @@ SECONDE barrière : chacune est éprouvée sans l'autre (`test_each_barrier_hold
 inchangée (9 à 10 s, poste chargé) ; `converter.object3d` rejoué en service dans ce monde : 7 sur 7. Aussi : la sonde ne dit plus la taille d'un glTF au-delà d'un travail borné (300 Ko
 la tenaient 35 s) au lieu de l'approcher ; deux textures `x` et `x.png` ne se remplacent plus en USDZ ; un passage dont
 le worker est tué laisse un dossier que le suivant retire au bout d'un jour.
+🔴 **Cinquième relecture à neuf : aucun accès aux fichiers, au réseau ni aux processus de WAMA.** Deux défauts de place,
+corrigés : de la mémoire partagée ou un fichier effacé mais ouvert échappaient au compte (`held_by_all`), et un dossier
+rendu illisible ne s'effaçait plus. Le noyau arrête un passage avant WAMA quand la mémoire manque (`oom_score_adj`).
+⏳ Limite connue : le contrôle passe une fois par seconde, un vrai plafond du noyau (cgroup) demanderait de le déléguer à
+WAMA sous WSL ; seccomp reste une liste de refus. Non éprouvé : sous un autre compte que celui de WAMA, ou root.
 ⏳ Un passage de Blender peut demander 20 Go : rien ne limite combien se jouent à la fois. Pas couvert : un fichier creux
 que Blender rendrait serait recopié à sa taille annoncée (4 Go au plus).
 ⏳ Restes : la collision d'un objet animé sans squelette ne suit pas son mouvement ; l'aperçu ne dit pas POURQUOI un

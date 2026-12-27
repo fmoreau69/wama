@@ -259,11 +259,11 @@ def content_nature(path) -> str:
         return nature
 
 
-def _gltf_document(path: str):
+def _gltf_document(path: str, values: int = 0):
     """Le document JSON d'un glTF — lu dans le chunk JSON d'un GLB (en-tête binaire 12 octets,
     chunk 0 = JSON, spécification glTF 2.0) ou directement pour un `.gltf`. `None` si illisible.
     Aucune dépendance : on ne décode PAS la géométrie, on lit la TABLE des matières. Au-delà de
-    `GEOMETRY_TEXT_LIMIT`, ou de `DOCUMENT_VALUES` valeurs, elle ne se lit pas : dans la mémoire de WAMA, un tel
+    `GEOMETRY_TEXT_LIMIT`, ou de `values` valeurs (`DOCUMENT_VALUES`), elle ne se lit pas : dans la mémoire de WAMA, un tel
     texte en vaut vingt fois plus."""
     import os
     import struct
@@ -273,7 +273,7 @@ def _gltf_document(path: str):
             if os.path.getsize(path) > GEOMETRY_TEXT_LIMIT:
                 return None
             with open(path, 'rb') as f:
-                return _document_of(f.read(GEOMETRY_TEXT_LIMIT))
+                return _document_of(f.read(GEOMETRY_TEXT_LIMIT), values)
         with open(path, 'rb') as f:
             magic, version, _length = struct.unpack('<4sII', f.read(12))
             if magic != b'glTF':
@@ -281,14 +281,14 @@ def _gltf_document(path: str):
             chunk_len, chunk_type = struct.unpack('<I4s', f.read(8))
             if chunk_type != b'JSON' or chunk_len > GEOMETRY_TEXT_LIMIT:
                 return None
-            return _document_of(f.read(chunk_len))
+            return _document_of(f.read(chunk_len), values)
     except Exception:
         return None
 
 
-def _document_of(text: bytes):
+def _document_of(text: bytes, values: int = 0):
     """Le JSON `text`, ou `None` s'il porte trop de valeurs (une texture écrite dedans n'en est qu'une)."""
-    if sum(text.count(mark) for mark in (b',', b'[', b'{')) > DOCUMENT_VALUES:
+    if sum(text.count(mark) for mark in (b',', b'[', b'{')) > (values or DOCUMENT_VALUES):
         return None
     return json.loads(text.decode('utf-8'))
 
@@ -336,11 +336,12 @@ GEOMETRY_READ_LIMIT = 300 * 1024 * 1024
 #: Un format TEXTE se lit ligne à ligne, dans la requête d'une page : au-delà, ni sa taille ni
 #: ses faces ne sont mesurées, et il garde son format seul.
 GEOMETRY_TEXT_LIMIT = 60 * 1024 * 1024
-#: Valeurs d'un document glTF lues en une seconde environ.
-DOCUMENT_VALUES = 2_000_000
+#: Valeurs d'un document glTF lues en une seconde environ : au dépôt, puis dans une tâche, qui a le temps.
+DOCUMENT_VALUES, DOCUMENT_VALUES_OF_A_TASK = 2_000_000, 10_000_000
 #: Au-delà, un glTF ne dit pas sa taille : la mesure se fait pendant le dépôt, et un petit fichier peut poser mille
 #: fois un maillage de mille morceaux. Nœuds, squelettes, coins de boîtes posés.
 MEASURED_NODES, MEASURED_SKINS, MEASURED_CORNERS = 20_000, 200, 4_000_000
+MOST_FACES = 10 ** 12
 #: Les propriétés qu'un sommet de PLY porte quand il est une GAUSSIENNE (3DGS), pas un point.
 GAUSSIAN_PROPERTIES = {'opacity', 'scale_0', 'rot_0'}
 
@@ -437,6 +438,8 @@ def _gltf_size(path: str, doc: dict):
                 bind = binds[number]
                 matrix = world[joint] @ bind if bind is not None else world[joint]
         if mesh not in meshes:
+            if 8 * len(doc['meshes'][mesh].get('primitives') or []) > left:
+                return None
             meshes[mesh] = _mesh_corners(doc['meshes'][mesh], accessors)
         if meshes[mesh] is not None:
             left -= len(meshes[mesh])
@@ -538,7 +541,7 @@ def _ply_facts(path: str) -> dict:
         counts = {name: count for name, count, _properties in elements}
         name, count, properties = elements[0] if elements else ('', 0, [])
         names = {prop for prop, _kind in properties}
-        if name != 'vertex' or not count:
+        if name != 'vertex' or not count or max(counts.values()) > MOST_FACES:
             return {}
         out = {'polygons': counts.get('face', 0),
                'geometry': 'gaussians' if GAUSSIAN_PROPERTIES <= names
@@ -622,6 +625,8 @@ def _object3d_facts(path: str) -> dict:
                     pos = (prim.get('attributes') or {}).get('POSITION')
                     if pos is not None and pos < len(accessors):
                         faces += int(accessors[pos].get('count') or 0) // 3
+        if faces > MOST_FACES:                                   # un nombre écrit au hasard, pas une mesure
+            faces = 0
         try:
             size = _gltf_size(path, doc)
         except Exception:

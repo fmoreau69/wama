@@ -62,14 +62,15 @@ def _copy_alone(source: Path, alone: Path) -> None:
 def _checked(path: str, fmt: str) -> None:
     """Ce qui se refuse AVANT d'ouvrir Blender. Un glTF qui DÉSIGNE d'autres fichiers est refusé : leur
     adresse est libre, et leur contenu entrerait dans la sortie."""
-    from .media_probe import GEOMETRY_TEXT_LIMIT, _gltf_document, probe_object3d
+    from .media_probe import DOCUMENT_VALUES_OF_A_TASK, GEOMETRY_TEXT_LIMIT, _gltf_document, probe_object3d
     if fmt not in READ_FORMATS:
         raise Object3dError(f"Un objet .{fmt} ne se lit pas ici. Formats lus : {', '.join(READ_FORMATS)}.")
     if fmt in ('glb', 'gltf'):
-        document = _gltf_document(path)
+        document = _gltf_document(path, DOCUMENT_VALUES_OF_A_TASK)
         if document is None:
-            raise Object3dError('Ce fichier glTF est illisible, ou sa description dépasse '
-                                f'{GEOMETRY_TEXT_LIMIT >> 20} Mo (un .gltf qui contient ses textures se dépose en .glb).')
+            raise Object3dError('Ce fichier glTF est illisible, ou sa description est trop longue : '
+                                f'{GEOMETRY_TEXT_LIMIT >> 20} Mo et {DOCUMENT_VALUES_OF_A_TASK // 10 ** 6} millions '
+                                'de valeurs au plus (un .gltf qui contient ses textures se dépose en .glb).')
         if _linked_files(document):
             raise Object3dError('Ce glTF désigne des fichiers rangés à côté de lui (textures, géométrie) : '
                                 'déposer un .glb, qui les contient.')

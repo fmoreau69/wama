@@ -149,6 +149,7 @@ json.dump({
     'rights': done(lambda: os.chmod('ROOT/secret', 0o666)),
     'dates': done(lambda: os.utime('ROOT/secret', (0, 0))),
     'signal': done(lambda: os.kill(WAMA_PID, 0)),
+    'group of WAMA': done(lambda: os.getpgid(0) == 0),
     'opened rights': done(lambda: os.fchmod(os.open('READ/kept', os.O_RDONLY), 0o666)),
     'shared memory': done(lambda: system(29, 0, 4096, 0o1600)),
     'hidden memory': done(lambda: os.memfd_create('x')),
@@ -236,7 +237,7 @@ class BlenderPassTest(SimpleTestCase):
             named.listen()
             with self._launcher(*changes):
                 made = self._run(port=listening.getsockname()[1])
-        self.assertEqual(20, len(made))
+        self.assertEqual(21, len(made))
         return {gesture for gesture, worked in made.items() if worked}
 
     def test_the_program_opens_nothing_outside_its_folder(self):
@@ -248,8 +249,9 @@ class BlenderPassTest(SimpleTestCase):
         it reaches a file, the network or a process of WAMA."""
         in_its_own_world = {'own', 'datagram', 'link', 'shared memory', 'hidden memory', 'watching'}
         self.assertLessEqual(self._pried(('    confine(read, write)\n', '')), in_its_own_world)
-        alone = self._pried(('    isolate(read, write)\n    program = os.fork()\n    if program:\n'
-                             '        os._exit(watch(program, [path for path in write if os.path.isdir(path)]))\n', ''))
+        alone = self._pried(("    isolate(read, write, opened['parent'])\n    program = os.fork()\n    if program:\n"
+                             "        os._exit(watch(program, [path for path in write if os.path.isdir(path)], "
+                             "opened['seconds']))\n", ''))
         self.assertEqual({'own'}, alone)
 
     def test_nothing_of_a_pass_outlives_it(self):
@@ -277,6 +279,45 @@ for _ in range(3000):
             self.assertEqual(size, (session.folder / 'alive').stat().st_size)
         self.assertFalse(session.folder.exists())
 
+    def test_a_pass_cut_short_leaves_nothing_either(self):
+        """Le délai dépassé n'arrête que le lanceur : ses descendants le suivent, et le dossier part, même rendu
+        illisible par le programme."""
+        self.program.write_text("""#!/usr/bin/python3
+import os, sys, time
+folder = os.path.dirname(sys.argv[-1])
+os.makedirs(os.path.join(folder, 'shut', 'in'))
+open(os.path.join(folder, 'shut', 'in', 'kept'), 'w').write('x')
+os.mkdir(os.path.join(folder, 'closed'), 0o300)
+open(os.path.join(folder, 'closed', 'kept'), 'w').write('x')
+if os.fork() == 0:
+    os.setsid()
+while True:
+    open(os.path.join(folder, 'alive'), 'a').write('x')
+    time.sleep(0.01)
+""", encoding='utf-8')
+        with blender_host.blender_session() as session:
+            with self.assertRaisesRegex(blender_host.BlenderError, 'pas fini en 2 s'):
+                session.run(Path('/any/script.py'), {}, timeout=2)
+            time.sleep(0.5)
+            size = (session.folder / 'alive').stat().st_size
+            self.assertGreater(size, 0)
+            time.sleep(0.2)
+            self.assertEqual(size, (session.folder / 'alive').stat().st_size)
+        self.assertFalse(session.folder.exists())
+        with self._launcher(('end = checked + seconds', 'end = checked + 1')), \
+                self.assertRaisesRegex(blender_host.BlenderError, 'trop long'):         # WAMA mort, il s'arrête seul
+            self._run()
+
+    def test_a_folder_reached_by_a_link_serves_too(self):
+        real, link = self.root / 'real', self.root / 'link'
+        real.mkdir()
+        link.symlink_to(real)
+        by_link = self.root / 'by_link'
+        by_link.symlink_to(self.program)
+        self.program = by_link
+        with mock.patch.object(tempfile, 'tempdir', str(link)):
+            self.assertTrue(self._run()['folder'].startswith(str(real.resolve())))
+
     def test_the_folder_of_a_killed_pass_goes_with_a_later_one(self):
         with tempfile.TemporaryDirectory() as place, mock.patch.object(tempfile, 'tempdir', place):
             old, recent, other = (Path(place) / name for name in ('wama-blender-old', 'wama-blender-new', 'else'))
@@ -288,17 +329,27 @@ for _ in range(3000):
                 self.assertEqual([False, True, True], [f.exists() for f in (old, recent, other)])
 
     def test_a_pass_that_takes_too_much_is_stopped(self):
+        memory = 'MEMORY_BYTES = 20 * 1024 ** 3'
+        shared = ('kept.append(mmap.mmap(-1, 1000000)) or kept[-1].write(b"x" * 1000000) '
+                  'or kept[-1].madvise(mmap.MADV_DONTNEED) if i < 300 else 0')
+        erased = ("kept.append(open(folder + '/e', 'wb')) or kept[-1].write(b'x' * 1000000) and os.unlink(folder + '/e') "
+                  "if i < 300 else 0")
         for bound, gesture, said in (
+                (memory, shared, 'mémoire'), ('FOLDER_BYTES, FOLDER_ENTRIES = 12 * 1024 ** 3', erased, 'fichiers'),
+                ('FREE_MEMORY = 1024 ** 3', 'time.sleep(0.01)', 'mémoire'),
                 ('FOLDER_BYTES, FOLDER_ENTRIES = 12 * 1024 ** 3, 50_000', "open(folder + '/f%d' % i, 'w')", 'fichiers'),
                 ('MEMORY_BYTES = 20 * 1024 ** 3', 'kept.append(bytearray(b"x" * 1000000) if i < 300 else 0)', 'mémoire'),
                 ('FREE_BYTES = 2 * 1024 ** 3', 'time.sleep(0.01)', 'disque')):
-            low = {'fichiers': 'FOLDER_BYTES, FOLDER_ENTRIES = 12 * 1024 ** 3, 500',
-                   'mémoire': 'MEMORY_BYTES = 100 * 1024 ** 2', 'disque': 'FREE_BYTES = 1024 ** 6'}[said]
-            self.program.write_text('#!/usr/bin/python3\nimport os, sys, time\nfolder, kept, end = '
+            low = {'FOLDER_BYTES, FOLDER_ENTRIES = 12 * 1024 ** 3, 50_000':
+                   'FOLDER_BYTES, FOLDER_ENTRIES = 12 * 1024 ** 3, 500',
+                   'FOLDER_BYTES, FOLDER_ENTRIES = 12 * 1024 ** 3': 'FOLDER_BYTES, FOLDER_ENTRIES = 50 * 1024 ** 2',
+                   memory: 'MEMORY_BYTES = 100 * 1024 ** 2', 'FREE_MEMORY = 1024 ** 3': 'FREE_MEMORY = 1024 ** 5',
+                   'FREE_BYTES = 2 * 1024 ** 3': 'FREE_BYTES = 1024 ** 6'}[bound]
+            self.program.write_text('#!/usr/bin/python3\nimport mmap, os, sys, time\nfolder, kept, end = '
                                     'os.path.dirname(sys.argv[-1]), [], time.time() + 20\ni = 0\n'
                                     f'while time.time() < end:\n    {gesture}\n    i += 1\n    time.sleep(0.0005)\n',
                                     encoding='utf-8')
-            with self.subTest(bound=said), self._launcher((bound, low)):
+            with self.subTest(gesture=gesture), self._launcher((bound, low)):
                 with self.assertRaisesRegex(blender_host.BlenderError, f'passage arrêté : .*{said}'):
                     self._run()
 

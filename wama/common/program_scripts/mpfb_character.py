@@ -1,6 +1,6 @@
 """Un personnage 3D complet par MPFB (MakeHuman), exporté en GLB — exécuté DANS le Blender de WAMA.
 
-Lancé par `common/utils/blender_host.run_blender` (sans écran, réglages jetables, extension `mpfb`
+Lancé par `common/utils/blender_host.BlenderSession.run` (sans écran, réglages jetables, extension `mpfb`
 activée), jamais dans le Blender d'une personne. Reçoit un fichier JSON : la RECETTE que compose
 `common/backends/mpfb_backend.py` (corps, peau, éléments), le squelette, la sortie. Écrit le GLB et rend
 son compte dans `result` (le fichier que l'hôte relit).
