@@ -17,7 +17,11 @@ CE QU'IL MESURE, sans connaître aucun schéma : les champs GÉNÉRÉS du volet 
      retenue — 2026-12-26) : elle est choisie aussitôt, les réglages du volet attendent, inertes,
      puis montrent les siens ; Échap rend le relevé ;
   5. la même card quand les listes ÉCHOUENT (2026-12-27) : chaque menu garde sa valeur enregistrée, montrée
-     et renvoyée telle quelle.
+     et renvoyée telle quelle ;
+  6. un réglage touché puis une AUTRE card choisie aussitôt (2026-12-27) : elle n'attend pas ; la première,
+     re-choisie, attend sa réponse, si longue soit-elle ; les boutons du volet agissent encore, sa card rendue à
+     neuf ; et le modèle qu'un mode remplace part à la bonne card ;
+  7. un LOT choisi après une card montre les réglages de ses cards, pas ceux d'avant (2026-12-27).
 ⚠ Il ne MODIFIE aucun réglage : changer un champ du volet écrirait les préférences du compte de
 test chez les apps qui enregistrent au geste. La card témoin porte donc les réglages de file —
 la mesure dit qu'une valeur est APPLIQUÉE et RENDUE, pas qu'elle diffère. Le cas « card ≠ file »
@@ -277,6 +281,155 @@ def _sent_to_card(page, card_id, gesture):
     return sent
 
 
+#: Une autre card que `id`, visible, dans l'onglet à l'écran.
+JS_OTHER_CARD = """(id) => {
+    const root = document.querySelector('.tab-pane[data-domain].active') || document;
+    const other = Array.from(root.querySelectorAll('.wama-card[data-id]:not(.is-batch):not(.wama-card-shell)'))
+        .find(c => c.dataset.id !== id && c.getBoundingClientRect().height > 4);
+    return other ? other.dataset.id : '';
+}"""
+#: Choisit au volet un modèle qu'aucun mode n'a ; rend l'AUTRE mode, à cliquer pour de vrai (`isTrusted`) — vide
+#: si le volet n'a pas de mode qui borne une liste.
+JS_OTHER_MODE = """() => {
+    const panel = document.getElementById('wama-right-panel');
+    const menu = Array.from(panel.querySelectorAll('select')).find(s => s._wpModeBound);
+    const now = panel.querySelector('.wm-param');
+    const mode = now && Array.from(panel.querySelectorAll('.wm-mode')).find(b => b.offsetParent && b.dataset.mode !== now.value);
+    if (!menu || !mode) return '';
+    menu.add(new Option('temoin', 'temoin:mode'));
+    menu.value = 'temoin:mode';
+    return mode.dataset.mode;
+}"""
+#: Le premier bouton d'Actions du volet atteint-il celui de la card ? Arrêté à la page : il ne lance rien.
+JS_ACTION_REACHES = """() => {
+    const panel = document.getElementById('wama-right-panel');
+    const button = panel.querySelector('.btn-group-actions button:not([data-bs-toggle]):not(:disabled)');
+    if (!button) return null;
+    let reached = false;
+    const stop = e => { if (panel.contains(e.target)) return; reached = true; e.preventDefault(); e.stopImmediatePropagation(); };
+    window.addEventListener('click', stop, true);
+    button.click();
+    window.removeEventListener('click', stop, true);
+    return reached;
+}"""
+#: Un lot dont les cards partagent un réglage (curseur, nombre, case) que le volet montre : {batch, card, field, value}.
+JS_BATCH_FIELD = """() => {
+    const panel = document.getElementById('wama-right-panel');
+    // Un champ de l'AUTRE domaine de la page peut porter le même nom, sans être montré (`JS_PANEL`).
+    const fields = Array.from(panel.querySelectorAll('input[data-param]')).filter(f => ['range', 'number', 'checkbox'].includes(f.type)
+        && !(f.closest('[data-domain-settings]') || {style: {}}).style.display);
+    for (const group of document.querySelectorAll('.batch-group[data-batch-id]')) {
+        if (group.getBoundingClientRect().height < 4 || !group.querySelector('.batch-group-header')) continue;
+        const shared = WamaInspector.sharedGearValues(group, fields.map(f => f.dataset.param));
+        const field = fields.find(f => shared[f.dataset.param]);
+        const card = field && group.querySelector('.wama-card[data-id]:not(.is-batch)');
+        if (card) return {batch: group.dataset.batchId, card: card.dataset.id, field: field.dataset.param,
+                          value: shared[field.dataset.param]};
+    }
+    return null;
+}"""
+#: Le volet montre autre chose (posé par script : rien n'est enregistré), puis le lot est choisi.
+JS_BATCH_AFTER = """(at) => {
+    const field = Array.from(document.querySelectorAll('#wama-right-panel input[data-param="' + at.field + '"]'))
+        .find(f => !(f.closest('[data-domain-settings]') || {style: {}}).style.display);
+    if (field.type === 'checkbox') field.checked = !field.checked;
+    else field.value = field.value === field.min ? field.max : field.min;
+    document.querySelector('.batch-group[data-batch-id="' + at.batch + '"] .batch-group-header').click();
+}"""
+
+
+def _batch_shows_its_cards(page):
+    """(faute, mesuré) — le volet d'un lot part des réglages de ses cards, jamais de ceux qu'il montrait."""
+    at = _evaluate(page, JS_BATCH_FIELD)
+    if not at or not _evaluate(page, JS_CLICK_CARD, at['card']):
+        return '', False
+    page.wait_for_timeout(1000)
+    _evaluate(page, JS_BATCH_AFTER, at)
+    page.wait_for_timeout(1000)
+    shown = (_evaluate(page, JS_PANEL) or {}).get(at['field'])
+    if not _same(shown, at['value']):
+        return (f"lot #{at['batch']} choisi : « {at['field']} » montre {shown}, la valeur d'avant, quand ses cards "
+                f"ont {at['value']}"), True
+    return '', True
+
+
+def _left_for_another(page, url, card_id):
+    """(faute, mesuré) — ce qu'on quitte en choisissant une autre card : un enregistrement lent, un mode dont la
+    liste n'est pas arrivée. Les envois sont interceptés, les cards témoins gardent leurs réglages."""
+    from django.urls import reverse
+    options = reverse('model_manager:api_model_options')
+    page.goto(url, wait_until='networkidle', timeout=PAGE_TIMEOUT_MS)
+    page.wait_for_timeout(1500)
+    if not _evaluate(page, JS_CLICK_CARD, card_id):
+        return '', False
+    page.wait_for_timeout(1000)
+    other = _evaluate(page, JS_OTHER_CARD, card_id)
+    if not other:
+        return '', False
+    saves, unanswered, lists, freed = [], [], [], []
+
+    def of_the_cards(address):
+        return f'/{card_id}/' in address or f'/{other}/' in address
+
+    def asked(address):
+        return address.split('?')[0].endswith(options)
+
+    def keep(route):
+        if route.request.method != 'POST':
+            return route.fallback()
+        saves.append((card_id if f'/{card_id}/' in route.request.url else other, route.request.post_data or ''))
+        if freed:
+            return route.fulfill(json={'success': True})
+        unanswered.append(route)
+
+    page.route(of_the_cards, keep)
+    try:
+        _evaluate(page, JS_TOUCH)
+        for _ in range(20):
+            if saves:
+                break
+            page.wait_for_timeout(250)
+        if not saves:                              # un volet qui n'enregistre pas au geste
+            return '', False
+        _evaluate(page, JS_CLICK_CARD, other)
+        page.wait_for_timeout(300)
+        if _evaluate(page, JS_INERT):
+            return f"card #{other} choisie pendant que #{card_id} s'enregistre : son volet attend pour rien", True
+        _evaluate(page, JS_CLICK_CARD, card_id)
+        page.wait_for_timeout(6000)
+        early = not _evaluate(page, JS_INERT)
+        freed.append(True)
+        for route in unanswered:
+            route.fulfill(json={'success': True})
+        if early:
+            return f"card #{card_id} re-choisie avant la réponse : ses réglages d'avant se laissent modifier", True
+        page.wait_for_function(f"() => !({JS_INERT})()", timeout=PAGE_TIMEOUT_MS)
+        if _evaluate(page, JS_ACTION_REACHES) is False:
+            return f"card #{card_id} rendue à neuf après un réglage : les boutons d'Actions du volet n'agissent plus", True
+        saves.clear()
+        page.route(asked, lambda route: lists.append(route))
+        try:
+            mode = _evaluate(page, JS_OTHER_MODE)
+            if mode:
+                page.locator(f'#wama-right-panel .wm-mode[data-mode="{mode}"]').first.click()
+                _evaluate(page, JS_CLICK_CARD, other)
+                page.wait_for_timeout(800)
+                for route in lists:
+                    route.continue_()
+                page.wait_for_function(f"() => !({JS_INERT})()", timeout=PAGE_TIMEOUT_MS)
+                page.wait_for_timeout(800)
+                if any(who == other for who, _ in saves):
+                    return f"mode changé sur #{card_id} : enregistré sur #{other}", True
+                if not saves or 'temoin:mode' in saves[-1][1]:
+                    return (f"mode changé sur #{card_id}, #{other} choisie avant la liste : le modèle d'avant reste "
+                            f"enregistré ({len(saves)} envoi(s))"), True
+        finally:
+            page.unroute(asked)
+    finally:
+        page.unroute(of_the_cards)
+    return '', True
+
+
 def _seed_drawn_is_saved(page, card_id):
     """(faute, mesuré) — un choix fait par un BOUTON du volet part à la card (2026-12-26 : le 🎲 montrait une
     graine qu'elle ne recevait pas)."""
@@ -373,6 +526,12 @@ def check_app_panel_reflect(app: str, url_path: str, page_hook=None):
                 fault, failed = _failed_lists(page, url, selection['id']) if measured else ('', False)
                 if fault:
                     return False, fault
+                fault, left = _left_for_another(page, url, selection['id'])
+                if fault:
+                    return False, fault
+                fault, batch = _batch_shows_its_cards(page)
+                if fault:
+                    return False, fault
                 if js_errors:
                     return False, f"volet juste mais JS en erreur : {' | '.join(js_errors)}"
                 detail = (f"card #{selection['id']} : {len(gear)}/{len(before)} champ(s) du volet "
@@ -380,7 +539,9 @@ def check_app_panel_reflect(app: str, url_path: str, page_hook=None):
                           + ('' if mode == 'clic réel' else f" [{mode}]")
                           + (' ; de même choisie avant ses listes' if measured else '')
                           + (' ; graine tirée au volet → envoyée à la card' if drawn else '')
-                          + (' ; listes en échec → réglages gardés' if failed else ''))
+                          + (' ; listes en échec → réglages gardés' if failed else '')
+                          + (' ; quittée pour une autre : chaque réglage à sa card' if left else '')
+                          + (' ; un lot montre ses cards' if batch else ''))
             except SkipScenario:
                 raise
             except Exception as exc:

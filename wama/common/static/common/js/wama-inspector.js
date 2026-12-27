@@ -584,33 +584,48 @@
     // LES RÉGLAGES D'UNE SÉLECTION attendent les LISTES du volet (`WamaParams.afterOptions`, 2026-12-26) :
     // avant elles, le modèle de la card ne prend pas et les réglages du compte se liraient vides. Eux
     // seuls : la card est choisie aussitôt (surlignage, aperçu, détail, actions). Pendant l'attente le
-    // volet montre encore les réglages d'avant : il est INERTE (`panel.hold`), rien ne s'y change ni ne
-    // s'enregistre. Le dernier geste l'emporte. Ils attendent aussi l'ENREGISTREMENT en cours (`saved`,
-    // rendu par `flush`) : la card se lit une fois rendue à neuf, sinon le volet montrerait la valeur
-    // d'avant, que le réglage suivant enregistrerait. Pas au-delà de `SAVE_MS`.
-    const SAVE_MS = 5000;
+    // volet montre encore les réglages d'avant : il est INERTE (`panel.hold`), l'utilisateur n'y change rien
+    // (ce qu'une liste y change encore : `saveLaid`). Le dernier geste l'emporte. Ils attendent aussi les
+    // ENREGISTREMENTS en route qui les changent (`cfg.landing`, `tied`), jusqu'à la réponse : la card se lit
+    // une fois rendue à neuf, sinon le volet montrerait la valeur d'avant, que le réglage suivant enregistrerait.
+    // Ceux d'une autre card ne le retiennent pas (2026-12-27 ; tous le retenaient, 5 s au plus).
     let turn = 0, waiting = false;
     let ofAccount = true;                    // le volet montre les réglages du compte
+    let laid = {};                           // …ou ceux de {item} / {batch} — pendant une attente, la sélection d'avant
     function hold(on) {
       if (on === waiting) return;
       waiting = on;
       if (panel.hold) panel.hold(on);
     }
-    function settings(gesture, saved) {
+    /** Les cards d'un lot — jamais sa card MÈRE, qui porte la même classe, ni celles d'un lot rangé dessous. */
+    function cardsOf(group) {
+      const cards = CARD_SEL + '[data-id]';
+      return global.WamaQueueActions ? global.WamaQueueActions.ownCards(group, cards) : Array.from(group.querySelectorAll(cards));
+    }
+    /** Un enregistrement en route de `of` change-t-il les réglages de la sélection ? Le même élément, le même
+     *  lot, ou un lot et l'une de ses cards. */
+    function tied(of) {
+      if (of.item && itemId) return String(of.item) === String(itemId);
+      if (of.batch && batchId) return String(of.batch) === String(batchId);
+      const group = qc.querySelector(BATCH_SEL + '[data-batch-id="' + (of.batch || batchId) + '"]');
+      return !!group && cardsOf(group).some(function (c) { return c.dataset.id === String(of.item || itemId); });
+    }
+    function settings(gesture) {
       const mine = ++turn;
-      const play = function () { if (mine === turn) { hold(false); gesture(); } };
-      const lists = function () { return !!(panel.after && panel.after(play)); };
-      if (saved && saved.then) {
-        hold(true);
-        let gone = false;
-        const go = function () { if (gone || mine !== turn) return; gone = true; if (!lists()) play(); };
-        saved.then(go, go);
-        setTimeout(go, SAVE_MS);
-        return;
-      }
-      const held = lists();
-      hold(held);
-      if (!held) play();
+      // Relu à chaque étape : une liste qui arrive peut elle-même enregistrer un réglage (`saveLaid`).
+      const step = function () {
+        if (mine !== turn) return;
+        const saves = ((cfg.landing && cfg.landing()) || []).filter(function (s) { return tied(s.of); });
+        if (saves.length) {
+          hold(true);
+          Promise.all(saves.map(function (s) { return s.done; })).then(step);
+          return;
+        }
+        if (panel.after && panel.after(step)) { hold(true); return; }
+        hold(false);
+        gesture();
+      };
+      step();
     }
     /** Avant de poser ceux d'une card ou d'un lot : ceux du compte sont retenus, pour y revenir. */
     function leaveAccount() {
@@ -625,18 +640,40 @@
         if (panel.idle) panel.idle(null);
         if (!ofAccount && defaults && panel.apply) panel.apply(defaults);
         ofAccount = true;
+        laid = {};
       };
       if (ofAccount) { turn++; hold(false); rest(); } else settings(rest);
     }
-    /** Un réglage qui vient de changer s'enregistre là où il a été fait, avant que le volet change. Rend
-     *  la promesse de l'enregistrement d'une card ou d'un lot en cours, s'il y en a un. */
-    function flush() { return cfg.flush ? cfg.flush() : null; }
+    /** Un réglage qui vient de changer s'enregistre là où il a été fait, avant que le volet change. */
+    function flush() { if (cfg.flush) cfg.flush(); }
 
     function fillActions(renderFn, arg) {
       const host = $(ids.actions);
       if (!host) return;
       host.innerHTML = '';
       if (renderFn) renderFn(host, arg);
+    }
+    // Les boutons du volet cliquent ceux de la card (`cloneActions`) : rendue à neuf (un réglage enregistré, son
+    // entrée arrivée, un process coché), l'ancienne ne répond plus. Le volet suit la neuve, quel que soit celui
+    // qui l'a remplacée. Mesuré le 2026-12-27 : après un réglage, ⚙ ▶ 🗑 du volet ne faisaient plus rien.
+    let acting = null;                       // la card dont le volet montre les boutons
+    function actOn(card) {
+      acting = card;
+      fillActions(cfg.renderItemActions, card);
+    }
+    if (global.MutationObserver) {
+      new global.MutationObserver(function (changes) {
+        // POSÉE À SA PLACE par le même geste, jamais retrouvée par son numéro : deux partages portent le même
+        // nom, dix apps les mêmes numéros — la card RETIRÉE aurait donné au volet les boutons d'une autre.
+        const was = acting;
+        changes.forEach(function (change) {
+          if (!itemId || Array.from(change.removedNodes).indexOf(acting) < 0) return;
+          acting = Array.from(change.addedNodes).find(function (n) {
+            return n.dataset && n.dataset.id === acting.dataset.id;
+          }) || acting;
+        });
+        if (acting !== was) actOn(acting);
+      }).observe(qc, { childList: true, subtree: true });
     }
 
     // --- Aperçu inline dans le volet (section media/#preview-container) ---
@@ -1035,21 +1072,22 @@
       if (!card) return;
       // Pas encore chargée (`wama-queue.js`, chargement progressif) : ses réglages se liraient vides.
       if (global.WamaQueue && WamaQueue.afterWhole && WamaQueue.afterWhole(card, function () { selectItem(id); })) return;
-      const saved = flush();
+      flush();
       // APRÈS le garde : une sélection qui échoue ne doit pas défaire celle d'à côté.
       _cederLaMain(api);
       itemId = id; batchId = null;
       clearHighlight(); card.classList.add(HL);
       settings(function () {
         leaveAccount();
+        laid = { item: id };
         // Rendue à neuf pendant l'attente (son résultat arrivé) : ses réglages se lisent sur la neuve.
         const now = (card.isConnected === false && qc.querySelector(CARD_SEL + '[data-id="' + id + '"]')) || card;
         if (panel.idle) panel.idle(now);
         if (panel.apply && cfg.cardSettings) panel.apply(cfg.cardSettings(now));
         // Une FILLE d'un lot : « faire de ses réglages la référence du lot », à côté de ses réglages.
         if (panel.align) panel.align(now.closest ? now.closest(BATCH_SEL) : null, now);
-      }, saved);
-      fillActions(cfg.renderItemActions, card);
+      });
+      actOn(card);
       fillPreview(card, 'Aperçu');
       setMediaSection(true);
       fillDetail(card);
@@ -1062,21 +1100,24 @@
       if (!group) return;
       // Le volet d'un lot compare les réglages de ses filles : il les lui faut toutes.
       if (global.WamaQueue && WamaQueue.afterWhole && WamaQueue.afterWhole(group, function () { selectBatch(bid); })) return;
-      const saved = flush();
+      flush();
       _cederLaMain(api);                       // cf. selectItem
       batchId = bid; itemId = null;
       clearHighlight(); group.classList.add(HL);
       settings(function () {
         leaveAccount();
+        laid = { batch: bid };
         if (panel.idle) panel.idle(null);
-        const first = group.querySelector(CARD_SEL);   // réglages = ceux du 1er item
+        // Réglages = ceux de sa 1re card — jamais de la card MÈRE, qui porte la même classe et aucun réglage : le
+        // volet gardait ceux de la sélection d'avant, et le réglage suivant les écrivait sur tout le lot (2026-12-27).
+        const first = cardsOf(group)[0];
         if (first && panel.apply && cfg.cardSettings) panel.apply(cfg.cardSettings(first));
         // Le volet montre le 1er élément, mais il parle pour le LOT : ce que les filles ne partagent
         // pas n'est pas posté tant qu'on n'y touche pas (toucher un curseur reposte tout le volet).
         if (panel.holdDivergences) panel.holdDivergences(group);
         // Les valeurs PROPRES des filles sous chaque ligne, et « réaligner » (2026-11-05).
         if (panel.align) panel.align(group, null);
-      }, saved);
+      });
       fillActions(cfg.renderBatchActions, bid);
       showBatchInfo(bid, group);
       toggleSections(true);
@@ -1105,10 +1146,20 @@
     /** Rend la promesse de l'enregistrement d'une card ou d'un lot ; rien pour ceux du compte. */
     function save() {
       if (waiting) return null;      // le volet ne montre pas encore les réglages de la sélection
-      if (batchId) return cfg.saveBatch ? cfg.saveBatch(batchId) : null;
-      if (itemId)  return cfg.saveItem  ? cfg.saveItem(itemId)   : null;
+      return saveOf(itemId, batchId);
+    }
+    function saveOf(item, batch) {
+      if (batch) return cfg.saveBatch ? cfg.saveBatch(batch) : null;
+      if (item)  return cfg.saveItem  ? cfg.saveItem(item)   : null;
       if (cfg.saveGlobal) cfg.saveGlobal();
       return null;
+    }
+    /** Le volet attend la sélection, et ce qu'il montre ENCORE vient de changer : la liste du mode choisi sur
+     *  la card d'avant est arrivée, sans son modèle. C'est cette card-là qu'on enregistre. Faux sans attente. */
+    function saveLaid() {
+      if (!waiting) return false;
+      saveOf(laid.item, laid.batch);
+      return true;
     }
 
     // Délégation : clic card → inspecteur item ; clic en-tête batch → inspecteur batch.
@@ -1278,6 +1329,7 @@
       selectBatch: selectBatch,
       deselect: deselect,
       save: save,
+      saveLaid: saveLaid,
       state: function () { return { itemId: itemId, batchId: batchId }; },
       holds: function (field) { return !!(field && panel.contains && panel.contains(field)); },
       // Remise sous les yeux, son lot ouvert s'il est replié — comme les flèches (`moveSelection`).
@@ -1531,7 +1583,8 @@
     }
     // Une card est REDEMANDÉE au serveur (`WamaApp.fetchCard`, sa vue `card_html`) : sa ⚙, ses pastilles et
     // sa bande disent les réglages enregistrés ; elle reste choisie. Celle de la file à CET instant : un
-    // autre enregistrement a pu la remplacer ; et la dernière demande seule compte.
+    // autre enregistrement a pu la remplacer ; et la dernière demande seule compte. Rend `false` quand le
+    // serveur ne l'a pas rendue : elle montre alors ses réglages d'avant (`sayUnread`).
     const renewals = {};
     function renew(url, id) {
       const app = global.WamaApp;
@@ -1539,11 +1592,16 @@
       const mine = renewals[id] = (renewals[id] || 0) + 1;
       return app.fetchCard(url, id).then(function (fresh) {
         const card = cardOf(id);
-        if (!fresh || !card || mine !== renewals[id]) return;
+        if (!card || mine !== renewals[id]) return;
+        if (!fresh) return false;
         const mark = cfg.highlightClass || 'inspector-selected';
         if (card.classList.contains(mark)) fresh.classList.add(mark);
         card.replaceWith(fresh);
       });
+    }
+    function sayUnread(read) {
+      if ([].concat(read).indexOf(false) < 0 || !global.WamaApp.toast) return;
+      global.WamaApp.toast('Réglages enregistrés, mais la file montre encore les précédents : rechargez la page.', 'warning');
     }
     const saveItem = cfg.saveItem || function (id) {
       const card = cardOf(id);
@@ -1552,7 +1610,7 @@
       const holder = card.closest('[data-card-url]');
       return postSettings(entry.dataset.settingsUrl.replace('/0/', '/' + id + '/'), panel.read())
         .then(function (ok) {
-          return ok && holder ? renew(holder.dataset.cardUrl, id).then(function () { return ok; }) : ok;
+          return ok && holder ? renew(holder.dataset.cardUrl, id).then(sayUnread).then(function () { return ok; }) : ok;
         });
     };
     const saveBatch = cfg.saveBatch || function (bid) {
@@ -1572,25 +1630,31 @@
           // Ses filles, sans les cards des lots rangés sous elles (`queue-actions.js::ownCards`).
           return Promise.all(global.WamaQueueActions.ownCards(group, sel).map(function (card) {
             return renew(url, card.dataset.id);
-          })).then(function () { return ok; });
+          })).then(sayUnread).then(function () { return ok; });
         });
     };
 
     let timer = null;                        // un réglage changé, pas encore enregistré (`autoSave`)
-    let saving = null;                       // l'enregistrement en cours d'une card ou d'un lot
+    let landing = [];                        // les enregistrements en route : {of: {item} | {batch}, done}
+    function land(of, sent) {
+      if (!sent || !sent.then) return sent;
+      const one = { of: of };
+      const over = function () { landing = landing.filter(function (s) { return s !== one; }); };
+      one.done = sent.then(over, over);
+      landing.push(one);
+      return sent;
+    }
     function saveNow() {
       clearTimeout(timer);
       timer = null;
-      const sent = api.save();
-      if (!sent || !sent.then) return;
-      const over = function () { if (saving === mine) saving = null; };
-      const mine = saving = sent.then(over, over);
+      api.save();
     }
     function saveSoon() { clearTimeout(timer); timer = setTimeout(saveNow, 250); }
-    const api = init(Object.assign({}, cfg, { panel: panel, cardSettings: cardSettings,
-                                              saveGlobal: saveGlobal, saveItem: saveItem,
-                                              saveBatch: saveBatch,
-                                              flush: function () { if (timer !== null) saveNow(); return saving; } }));
+    const api = init(Object.assign({}, cfg, { panel: panel, cardSettings: cardSettings, saveGlobal: saveGlobal,
+                                              saveItem: function (id) { return land({ item: id }, saveItem(id)); },
+                                              saveBatch: function (bid) { return land({ batch: bid }, saveBatch(bid)); },
+                                              landing: function () { return landing; },
+                                              flush: function () { if (timer !== null) saveNow(); } }));
 
     // `autoSave` : un réglage changé au volet s'enregistre là où il doit (élément, lot ou
     // préférences — `save()` route). Seuls les gestes RÉELS comptent (`isTrusted`) : l'inspecteur
@@ -1608,7 +1672,7 @@
       ph.addEventListener('change', onEdit);
       // Un widget qui traduit un geste en valeur (switch de mode `WamaModes`) le dit par
       // `wama:user-edit` : son `change` est émis par code, donc non « trusted ».
-      ph.addEventListener('wama:user-edit', saveSoon);
+      ph.addEventListener('wama:user-edit', function () { if (!api.saveLaid()) saveSoon(); });
     }
     // Le lecteur et l'applicateur DÉRIVÉS du schéma, exposés (2026-09-26) : l'app en a besoin
     // hors inspection — au dépôt, pour ses défauts utilisateur, pour « ↺ Par défaut ». Sans

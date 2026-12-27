@@ -286,10 +286,10 @@ class InspectorApplySelectTest(SimpleTestCase):
         var cfg = {queueContainer: queue, panelContainer: panel, keyboardNav: false, schema: [{name: 'tts_model'}],
           cardSettings: function (c) { return {tts_model: c.stored}; }};"""
 
-    def _real_panel(self):
+    def _real_panel(self, page=''):
         self.setUp()
-        self.v8.eval(self.REAL_PANEL + """
-            cfg.saveItem = function (id) { saves.push(id + '=' + menu.value);
+        self.v8.eval(self.REAL_PANEL + page + """
+            if (!('saveItem' in cfg)) cfg.saveItem = function (id) { saves.push(id + '=' + menu.value);
               return new Promise(function (done) { land = function () {
                 cards[id].replaceWith(card(id, saves[saves.length - 1].split('=')[1])); done(true); }; }); };
             cfg.saveGlobal = function () { saves.push('account=' + menu.value); };
@@ -324,12 +324,120 @@ class InspectorApplySelectTest(SimpleTestCase):
         self.assertEqual(('x:one', '', '{}'), (self.v8.eval('shown'), self.v8.eval('menu.value'),
                                                self.v8.eval('JSON.stringify(api.read())')))
 
-    def test_a_save_without_an_answer_does_not_hold_the_panel_for_ever(self):
+    def test_a_batch_shows_the_settings_of_its_cards_not_the_ones_before(self):
+        """2026-12-27 : the header card of a batch has the class of a card and no setting. The panel kept what it
+        showed, and the next setting touched wrote it on the whole batch."""
+        self._real_panel("""
+            var group = card('9', 'a'), header = card('', undefined), find = queue.querySelector;
+            group.querySelectorAll = function (s) { return /data-id/.test(s) ? [cards[2]] : [header, cards[2]]; };
+            group.querySelector = function (s) { return group.querySelectorAll(s)[0]; };
+            queue.querySelector = function (s) { return s.indexOf('data-batch-id') > 0 ? group : find(s); };""")
+        for own_cards in ('undefined', '{ownCards: function (g, s) { return g.querySelectorAll(s); }}'):
+            with self.subTest(own_cards=own_cards):
+                self.v8.eval(f"window.WamaQueueActions = {own_cards}; api.selectItem('1'); var before = menu.value; api.selectBatch('9');")
+                self.assertEqual(('a', 'c'), (self.v8.eval('before'), self.v8.eval('menu.value')))
+
+    def test_the_buttons_of_the_panel_follow_a_card_rendered_again(self):
+        self._real_panel("""
+            var changed = [], shown = [], box = {style: {}, classList: cards[1].classList, addEventListener: function () {},
+              querySelector: function () { return null; }, querySelectorAll: function () { return []; }};
+            window.MutationObserver = function (f) { this.observe = function () { changed.push(f); }; };
+            var byId = document.getElementById;
+            document.getElementById = function (id) { return id === 'acts' ? box : byId.call(document, id); };
+            cfg.ids = {actions: 'acts'}; cfg.renderItemActions = function (host, c) { shown.push(c); };
+            function moved(steps) { changed.forEach(function (f) { f(steps.map(function (s) {
+              return {removedNodes: s[0], addedNodes: s[1]}; })); }); }
+            var b = card('1', 'b'), c = card('1', 'c');""")
+        for steps, count, why in (
+                ('[[[cards[2]], [card("2", "a")]]]', 1, 'another card was replaced'),
+                ('[[[], [card("1", "z")]]]', 1, 'a namesake arrived'),
+                ('[[[cards[1]], []], [[], [card("1", "z")]]]', 1, 'removed: a namesake is not its successor'),
+                ('[[[cards[1]], [b]], [[b], [{}, card("2", "z"), c]]]', 2, 'replaced twice')):
+            with self.subTest(why):
+                self.v8.eval(f'moved({steps});')
+                self.assertEqual(count, self.v8.eval('shown.length'))
+        self.assertTrue(self.v8.eval('shown[1] === c'))
+        self.v8.eval("api.deselect(); moved([[[c], [b]]]);")
+        self.assertEqual(2, self.v8.eval('shown.length'), 'no card is chosen any more')
+
+    def test_a_card_the_server_does_not_give_back_is_said(self):
+        for answer, said in (('null', 1), ("card('1', 'b')", 0)):
+            with self.subTest(answer=answer):
+                self._real_panel("""
+                    function FormData() { this.append = function () {}; }
+                    var told = [], entry = {dataset: {settingsUrl: '/s/0/', cardUrl: '/c/0/'}};
+                    cards[1].closest = function () { return entry; };
+                    cfg.saveItem = null;
+                    var WamaApp = window.WamaApp = {toast: function (m) { told.push(m); },
+                      postSettings: function () { return Promise.resolve(true); },
+                      fetchCard: function () { return Promise.resolve(%s); }};""" % answer)
+                self.v8.eval("change('b'); wait(250);")
+                for _ in range(8):
+                    self.v8.eval('0')
+                self.assertEqual(said, self.v8.eval('told.length'))
+
+    def test_a_slow_save_holds_the_panel_of_its_own_card_alone(self):
+        """2026-12-27 : every card waited, five seconds at most; past them, the card itself was shown as it was
+        BEFORE, and the next setting touched wrote it back."""
         self._real_panel()
-        self.v8.eval("change('b'); api.selectItem('2'); wait(1000);")
-        self.assertTrue(self.v8.eval('panel.inert'))
-        self.v8.eval('wait(60000);')
+        self.v8.eval("change('b'); api.selectItem('2');")
+        self.assertEqual(('c', False), (self.v8.eval('menu.value'), self.v8.eval('!!panel.inert')))
+        self.v8.eval("api.selectItem('1'); wait(600000);")
+        self.assertTrue(self.v8.eval('panel.inert'), 'its answer has not come')
+        self.v8.eval("api.selectItem('2');")
         self.assertEqual(('c', False), (self.v8.eval('menu.value'), self.v8.eval('panel.inert')))
+        self.v8.eval("api.selectItem('1'); land();")
+        self.v8.eval('0')
+        self.assertEqual(('b', False), (self.v8.eval('menu.value'), self.v8.eval('panel.inert')))
+
+    def test_a_card_waits_for_the_save_of_its_batch_and_the_batch_for_its_card(self):
+        for first, then, inside in (("selectItem('1')", "selectBatch('9')", True), ("selectBatch('9')", "selectItem('1')", True),
+                                    ("selectBatch('9')", "selectBatch('9')", True), ("selectBatch('9')", "selectItem('2')", False)):
+            with self.subTest(first=first, then=then):
+                self._real_panel("""
+                    var group = card('9', 'a'), find = queue.querySelector;
+                    group.querySelector = function () { return cards[1]; };
+                    group.querySelectorAll = function () { return [cards[1], cards[2]]; };
+                    window.WamaQueueActions = {ownCards: function () { return [cards[1]]; }};
+                    queue.querySelector = function (s) { return s.indexOf('data-batch-id') > 0 ? group : find(s); };
+                    cfg.saveBatch = function () { return new Promise(function () {}); };""")
+                self.v8.eval(f"api.{first}; change('b'); api.{then};")
+                self.assertEqual(inside, bool(self.v8.eval('!!panel.inert')))
+
+    def test_what_a_late_list_changes_goes_to_the_account_or_the_batch_it_was_chosen_for(self):
+        for chosen, saved in (('api.deselect();', 'account=b'), ("api.selectBatch('9');", 'batch 9=b')):
+            with self.subTest(chosen=chosen):
+                self._real_panel("""
+                    var late = [], filling = false, group = card('9', 'a'), find = queue.querySelector;
+                    group.querySelector = function () { return cards[1]; };
+                    queue.querySelector = function (s) { return s.indexOf('data-batch-id') > 0 ? group : find(s); };
+                    cfg.saveBatch = function (bid) { saves.push('batch ' + bid + '=' + menu.value); };
+                    window.WamaParams = {afterOptions: function (root, gesture) {
+                      if (filling) late.push(gesture); return filling; }};""")
+                self.v8.eval(chosen + """ filling = true; api.selectItem('2');
+                    menu.value = 'b'; panel.on['wama:user-edit']({target: menu});""")
+                self.assertEqual([saved], json.loads(self.v8.eval('JSON.stringify(saves)')))
+
+    def test_what_a_late_list_changes_is_saved_on_the_card_it_was_chosen_for(self):
+        """A mode chosen on card 1, card 2 clicked before the list of that mode came: the list removes the model
+        of card 1, whose settings the panel still shows (`WamaParams`, `tellChoice`)."""
+        for then, shown in (("api.selectItem('2')", 'c'), ('api.deselect()', 'a'), ("api.selectItem('1')", 'b')):
+            with self.subTest(then=then):
+                self._real_panel("""
+                    var late = [], filling = false;
+                    window.WamaParams = {afterOptions: function (root, gesture) {
+                      if (filling) late.push(gesture); return filling; }};
+                    function list() { filling = false; menu.value = 'b'; panel.on['wama:user-edit']({target: menu});
+                      late.splice(0).forEach(function (f) { f(); }); }""")
+                self.v8.eval(f"change('a'); filling = true; {then};")
+                self.v8.eval('land();')
+                self.v8.eval('0')
+                self.v8.eval('list(); land();')
+                self.v8.eval('0')
+                self.assertEqual(['1=a', '1=b'], json.loads(self.v8.eval('JSON.stringify(saves)')))
+                self.assertEqual((shown, False), (self.v8.eval('menu.value'), self.v8.eval('!!panel.inert')))
+                self.v8.eval('wait(1000);')
+                self.assertEqual(2, self.v8.eval('saves.length'), 'and nowhere else')
 
     def test_a_setting_of_the_account_is_saved_before_a_card_is_shown(self):
         self._real_panel()

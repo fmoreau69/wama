@@ -363,9 +363,10 @@ Mesuré avant, sur le compte réel : la page du composer prenait 2,9 à 3,6 s et
   est choisie aussitôt (aperçu, détail, actions, clavier) ; la section des réglages, qui montre encore ceux d'avant,
   est inerte jusqu'à leur arrivée, et le dernier geste l'emporte (`wama-inspector.js::settings`, toutes apps) ;
 - **un réglage qui vient d'être touché s'enregistre où il a été fait** (même jour) : l'envoi part un quart de seconde
-  après le geste ; une card cliquée entre-temps le recevait à la place de la précédente (`flush`). La card suivante
-  attend la réponse (5 s au plus) : re-choisie aussitôt, la même card remontrait sa valeur d'avant, que le réglage
-  suivant réécrivait. Les envois partent un par un, dans l'ordre des gestes. **Un choix fait par un bouton du volet
+  après le geste ; une card cliquée entre-temps le recevait à la place de la précédente (`flush`). Une card
+  re-choisie avant la réponse attend celle-ci, si longue soit-elle (✅ 2026-12-27 ; 5 s au plus la veille) : elle remontrait
+  sa valeur d'avant, que le réglage suivant réécrivait. De même un lot et ses cards ; une autre card n'attend pas
+  (`wama-inspector.js`, `tied`). Les envois partent un par un, dans l'ordre des gestes. **Un choix fait par un bouton du volet
   s'enregistre aussi** (`wama-params.js::tellChoice`, ou `wama:user-edit`) : la graine tirée par le 🎲, une voix prise
   ou retirée, un fichier de la médiathèque se montraient sans partir à la card ;
 - **un menu sans sa liste garde la valeur enregistrée** (✅ 2026-12-27, demande de Fabien ; la limite écrite ici la
@@ -374,10 +375,15 @@ Mesuré avant, sur le compte réel : la page du composer prenait 2,9 à 3,6 s et
   renvoie telle quelle (`wama-params.js::holdValue`). Il montrait sa première option, que le premier réglage touché
   enregistrait. Une valeur que rien ne donne n'est pas envoyée (`unstated`). Un mode CHOISI par l'utilisateur qui
   retire son modèle enregistre aussi celui que le menu montre à la place ; gestes `<app>.panel_reflect`. La card
-  refermée, le menu revient à l'inconnu du compte, jamais au modèle de la card. ⏳ Un cas de bord : changer de mode puis
-  cliquer une AUTRE card avant l'arrivée de la liste enregistre le mode avec le modèle d'avant. ⏳ Un second : quand le
-  serveur met plus de 5 s à enregistrer, une card quittée puis re-choisie montre encore l'ancienne valeur (la borne de la
-  puce précédente), que le réglage suivant réécrirait ;
+  refermée, le menu revient à l'inconnu du compte, jamais au modèle de la card. Une AUTRE card cliquée
+  avant l'arrivée de la liste n'y change rien : le remplacement s'enregistre sur celle où le mode a été choisi, dont le
+  volet montre encore les réglages (✅ 2026-12-27, `saveLaid`) ;
+- **un lot choisi montre les réglages de ses CARDS** (✅ 2026-12-27) : la card mère porte la même classe et aucun réglage ;
+  lue à leur place, elle laissait au volet ceux de la sélection d'avant (mesuré au Composer : durée 10 montrée, 30 dans
+  les cards), que le réglage suivant écrivait sur tout le lot (`cardsOf`) ;
+- **les boutons d'Actions du volet suivent la card rendue à neuf** (✅ 2026-12-27) : ils cliquent les siens, et la card
+  retirée ne répondait plus — après un réglage, ⚙ ▶ 🗑 du volet ne faisaient rien. Seule la card posée À SA PLACE est
+  suivie, jamais un homonyme (`actOn`). Un menu ouvert à cet instant dans le volet se referme ;
 - **un échec se dit** sur la coquille ; « Réessayer » reprend toutes celles qui ont échoué.
 
 Décidé en UN endroit, à la fin du tri commun (`apply_queue_sort_filter`) : ni les dix apps, ni le générateur, ni les

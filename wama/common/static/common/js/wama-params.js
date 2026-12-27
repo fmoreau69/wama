@@ -2763,10 +2763,9 @@
         if (sel.selectedIndex < 0 && sel.options.length) sel.selectedIndex = 0;
         wanted = null;
         // Un mode choisi par l'utilisateur a retiré son modèle : ce que le menu montre à la place
-        // s'enregistre, comme le mode. Pas sur un volet qui va montrer une autre card.
+        // s'enregistre, comme le mode — sur la card où il l'a choisi (`WamaInspector`, `saveLaid`).
         // Ni un modèle TENU : les filles d'un lot n'ont pas le même, et la note le dit inchangé.
-        const told = sel._wpModeTold && cur && sel.value !== cur && !(sel.dataset && sel.dataset.unset) &&
-          !(sel.closest && sel.closest('[inert]'));
+        const told = sel._wpModeTold && cur && sel.value !== cur && !(sel.dataset && sel.dataset.unset);
         sel._wpModeTold = false;
         // Un seul moyen pour ce compte (`sole`, tranché par le serveur) : la phrase au lieu du menu —
         // posée AVANT la prévision, qui se tait sous elle. Gardée sur le select : toute valeur

@@ -391,7 +391,6 @@ class MenuWithoutItsListTest(SimpleTestCase):
         """The menu fell on its first option and showed it; the card kept a model of the other mode."""
         edit = "tell('wama:user-edit');"
         for gesture, offered, saved in ((edit, 'app:a', True), (edit, 'app:z', False), ('0', 'app:a', False),
-                                        ('modelSelect.closest = function () { return {}; };' + edit, 'app:a', False),
                                         ("modelSelect.dataset.unset = 'batch';" + edit, 'app:a', False)):
             with self.subTest(gesture=gesture, offered=offered):
                 self.setUp()
