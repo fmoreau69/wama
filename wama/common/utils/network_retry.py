@@ -42,7 +42,16 @@ TRANSIENT_STATUSES = frozenset({408, 425, 429, 500, 502, 503, 504})
 #: un modèle qui répète le même passage (« token repeat limit reached ») et le rend en HTTP 500 :
 #: la même demande rebouclerait, la reprendre attend pour rien (jusqu'à 10 min par phrase pour
 #: translategemma en-pl, le 2026-12-25 ; Fabien : « il faut corriger »). C'est un résultat du modèle.
-MODEL_ANSWER_SIGNATURES = ('token repeat limit',)
+#: Un modèle DISTANT qui tourne en boucle est arrêté par le client (`litellm`, « The model is repeating the
+#: same chunk », en HTTP 500 lui aussi) quand sa réponse est lue EN FLUX (2026-12-27).
+MODEL_ENDLESS_TEXT = "ne s'arrête pas d'écrire"
+MODEL_ANSWER_SIGNATURES = ('token repeat limit', 'repeating the same chunk', MODEL_ENDLESS_TEXT)
+#: Un modèle LOCAL qui n'a pas répondu dans son délai (`llm_utils.local_error_text`) : il se RELANCE
+#: comme une panne passagère — la machine était peut-être prise —, mais le délai encore dépassé après
+#: toutes les relances est un échec du MODÈLE (décision de Fabien, 2026-12-27). Ollama arrêté, lui, reste
+#: une panne : aucun modèle n'en répond (`LOCAL_DOWN_TEXT`).
+LOCAL_TIMEOUT_TEXT = "le modèle local n'a pas répondu dans son délai"
+LOCAL_DOWN_TEXT = "Ollama ne répond pas sur cette machine"
 #: Classes d'erreur d'une connexion (par NOM : `requests`, `urllib3`, `httpx` et `huggingface_hub`
 #: ne s'importent pas tous partout, et la lecture ne doit rien importer).
 TRANSIENT_ERRORS = frozenset({
@@ -120,7 +129,7 @@ def transient_text_reason(text: str) -> str:
     text = text or ''
     if model_answer(text):
         return ''
-    for phrase in (PROVIDER_UNAVAILABLE_TEXT, PROVIDER_RATE_LIMITED_TEXT):
+    for phrase in (PROVIDER_UNAVAILABLE_TEXT, PROVIDER_RATE_LIMITED_TEXT, LOCAL_DOWN_TEXT, LOCAL_TIMEOUT_TEXT):
         if phrase in text:
             return phrase
     found = re.search(r'\b(?:HTTP|status(?: code)?|[Ee]rror code)[ :]*(\d{3})\b', text)
@@ -190,7 +199,8 @@ def retry_rounds(keys, attempt, failure_of, *, label: str = '', rounds=None,
     disponibilité de la source, pas la qualité du modèle ; et un résultat que la panne a empêché de
     produire ne se range pas (`unavailable`, à relancer). Un refus de la source qui ne tient pas au
     modèle (`source_refused` : la clé, le modèle inconnu chez elle) y va aussi, sans reprise — il ne
-    passe pas tout seul. Un refus de WAMA lui-même (`held_back` : le
+    passe pas tout seul. Un modèle LOCAL en délai (`LOCAL_TIMEOUT_TEXT`) se reprend, mais n'y va jamais :
+    encore en délai au dernier tour, c'est son échec. Un refus de WAMA lui-même (`held_back` : le
     plafond du jour de la clé, gardé aux échanges) n'est pas un appel : il ne compte ni en `attempts` ni
     en `provider`, ne se reprend pas dans la passe, et ses clés vont en `held` — sans résultat, à
     relancer quand le plafond se rouvre."""
@@ -203,6 +213,8 @@ def retry_rounds(keys, attempt, failure_of, *, label: str = '', rounds=None,
     def lost(text):
         # La SOURCE en répond : une panne passagère, ou un refus qui ne tient pas au modèle (la clé, le
         # modèle inconnu chez elle) — celui-là ne se reprend pas, mais il ne se range pas non plus.
+        if LOCAL_TIMEOUT_TEXT in text:
+            return False
         return (bool(transient_text_reason(text)) or source_refused(text)) and not held_back(text)
     attempts = {key: 1 for key in keys if failure_of(key) and not held_back(failure_of(key))}
     provider = {key: 1 for key in attempts if lost(failure_of(key) or '')}

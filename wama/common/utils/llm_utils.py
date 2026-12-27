@@ -543,7 +543,22 @@ def ollama_chat(
     except Exception as e:
         logger.error(f"[llm_utils] Ollama error: {e}")
         note_provider_failure('ollama', e, 0.0, None, model)
-        return None, str(e)
+        return None, local_error_text(model, e)
+
+
+def local_error_text(model: str, exc) -> str:
+    """L'échec d'un appel à Ollama, écrit pour que la règle commune le reconnaisse
+    (`network_retry.transient_text_reason`) : le service arrêté, un modèle qui dépasse son délai, sinon le
+    type et le message. Jusqu'au 2026-12-27 le seul message partait (« timed out », « Connection
+    refused ») : rien ne se relançait, et un Ollama arrêté se comptait au modèle."""
+    from .network_retry import LOCAL_DOWN_TEXT, LOCAL_TIMEOUT_TEXT
+    kind, detail = type(exc).__name__, str(exc).strip()[:200]
+    said = f' ({detail})' if detail else ''
+    if kind in ('ConnectError', 'ConnectTimeout'):
+        return f'{LOCAL_DOWN_TEXT}{said}'
+    if kind in ('ReadTimeout', 'WriteTimeout', 'PoolTimeout'):
+        return f'{LOCAL_TIMEOUT_TEXT} ({model} : {detail or kind})'
+    return f'{kind}: {detail}' if detail else kind
 
 
 def _stream_chat(client, url: str, payload: dict, outcome: dict) -> tuple:
@@ -568,7 +583,7 @@ def _stream_chat(client, url: str, payload: dict, outcome: dict) -> tuple:
                     from .ollama_host import learn_load
                     learn_load(payload.get('model'), data)
     except Exception as exc:
-        error = str(exc) or type(exc).__name__
+        error = local_error_text(payload.get('model') or '', exc)
         note_provider_failure('ollama', exc, 0.0, None, payload.get('model') or '')
     text = ''.join(pieces).strip()
     if error:
@@ -713,11 +728,16 @@ def provider_error_text(label: str, model: str, exc) -> str:
     quel service, ni si son message avait été traité, ni quoi faire.
 
     Lu par le STATUT et le TYPE LiteLLM (comme `provider_saturation`), jamais par le texte ; le
-    message du fournisseur n'est cité que s'il en reste un une fois le préfixe LiteLLM retiré."""
+    message du fournisseur n'est cité que s'il en reste un une fois le préfixe LiteLLM retiré. Seule
+    exception : un modèle qui tourne en boucle, que LiteLLM arrête en le disant dans une erreur 500 — le
+    statut accuserait le fournisseur (`network_retry.model_answer`, 2026-12-27)."""
+    from .network_retry import MODEL_ENDLESS_TEXT, model_answer
     status = getattr(exc, 'status_code', None)
     detail = _LITELLM_PREFIX.sub('', str(exc or '')).strip()[:200]
     who = f"{label} ({model})" if model else label
-    if _rate_limited(exc):
+    if model_answer(str(exc or '')):
+        what, detail = MODEL_ENDLESS_TEXT, 'il répète le même passage'
+    elif _rate_limited(exc):
         what = PROVIDER_RATE_LIMITED_TEXT
     elif status in (401, 403) or type(exc).__name__ in ('AuthenticationError', 'PermissionDeniedError'):
         what = f"{PROVIDER_KEY_REFUSED_TEXT} : vérifiez-la dans « Mes connexions »"
@@ -1253,6 +1273,7 @@ def chat_with_catalog_model(catalog_key: str, messages: list, *, user=None,
                             temperature: Optional[float] = None,
                             seed: Optional[int] = None,
                             top_p: Optional[float] = None,
+                            on_delta=None, outcome: Optional[dict] = None,
                             ) -> tuple[Optional[str], Optional[str]]:
     """
     Un appel LLM désigné par une CLÉ DE CATALOGUE (`ollama:qwen3.8:latest`,
@@ -1291,6 +1312,8 @@ def chat_with_catalog_model(catalog_key: str, messages: list, *, user=None,
     posé ici ajoute un échec arbitraire : mesuré le 2026-10-01, la 1ʳᵉ génération réelle de
     l'Editor (HTML d'une dizaine de diapositives, qwen3.8 local) est tombée sur un `300` que la glu
     avait RECOPIÉ du défaut de cette signature. Ne le fixer que pour un appel interactif.
+    `on_delta`, `outcome` : ceux de `llm_chat` — la réponse d'un distant reçue EN FLUX (un modèle local
+    l'ignore), et ce que le contrat ne dit pas (`{'cut': True}`, arrêtée à `num_predict`).
     ⚠ Signature EXPLICITE, pas de `**kwargs` qui relaie (2026-10-01) : un relais cache la vraie
     signature au modèle QUI ÉCRIT l'appel et au contrôle qui le juge — le rôle `codegen` avait
     passé `max_tokens` et `max_new_tokens`, `TypeError` assuré au premier lancement.
@@ -1312,7 +1335,7 @@ def chat_with_catalog_model(catalog_key: str, messages: list, *, user=None,
         return None, f"clé de catalogue invalide : {catalog_key!r} (attendu <source>:<modèle>)"
     if source == 'ollama':
         return llm_chat(messages, model=model_id, provider='ollama',
-                        **{**llm_kwargs, 'think': bool(think)})
+                        outcome=outcome, **{**llm_kwargs, 'think': bool(think)})
     if source == 'claude_code':
         return None, ("l'abonnement Claude Code n'est pas un fournisseur d'app : il est réservé "
                       "à l'assistant")
@@ -1322,7 +1345,8 @@ def chat_with_catalog_model(catalog_key: str, messages: list, *, user=None,
         return None, f"« {source} » n'est pas un fournisseur LLM déclaré dans WAMA"
     from wama.model_manager.services.cloud_models import CloudAccessRefused
     try:
-        return chat_with_source(source, model_id, messages, user=user, **llm_kwargs)
+        return chat_with_source(source, model_id, messages, user=user, on_delta=on_delta,
+                                outcome=outcome, **llm_kwargs)
     except CloudAccessRefused as refused:
         return None, f'{refused} ({CALL_NOT_SENT_TEXT})'
 

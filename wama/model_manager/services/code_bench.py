@@ -446,8 +446,6 @@ def _provider_and_model(model_key: str) -> tuple:
     return provider or '', name
 
 
-#: Le texte de l'exception de délai d'un appel, tel que `llm_utils.ollama_chat` le rend (`str(e)`).
-CALL_TIMEOUT = 'timed out'
 #: Les verdicts qui ne se gardent pas comme résultat : rejoués au passage suivant. `timeout` est
 #: gardé pour être REJOUÉ une fois (`bench_code_fix`) ; `error` ne l'est jamais.
 REPLAYED = ('error', 'timeout')
@@ -467,9 +465,10 @@ def spent_budget(provider: str, log: str) -> str:
     Le préfixe `<fournisseur> : ` est celui de `role_utils.call_llm` : un relais (« X (relais de Y) »)
     n'y répond jamais."""
     from wama.common.utils.llm_utils import EMPTY_RESPONSE_ERROR
+    from wama.common.utils.network_retry import LOCAL_TIMEOUT_TEXT
     if f'{provider} : {EMPTY_RESPONSE_ERROR}' in log:
         return 'no_answer'
-    if provider == 'ollama' and f'ollama : {CALL_TIMEOUT}' in log:
+    if provider == 'ollama' and f'ollama : {LOCAL_TIMEOUT_TEXT}' in log:
         return 'timeout'
     return ''
 

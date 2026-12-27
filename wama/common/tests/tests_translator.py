@@ -440,6 +440,29 @@ class DefaultTranslatorTest(SimpleTestCase):
         self.assertEqual((False, 'ilaas:gemma-4-31b'), (strict['ok'], strict['model']))
         draw.assert_not_called()
 
+    def test_a_remote_answer_is_streamed_and_one_that_never_ends_hands_over(self):
+        """2026-12-27: asked in one piece, the endless answer of a looping model was cut by the gateway and
+        read as an outage of the whole provider. Streamed, it is bounded well above any translation, and
+        what reaches the bound is the MODEL's failure: a drawn translator hands over to the next."""
+        from wama.common.utils.network_retry import replied
+        seen = {}
+
+        def source(name, model_id, messages, *, num_predict, on_delta, outcome, **kw):
+            seen[name] = (num_predict, callable(on_delta))
+            if name == 'ilaas':
+                outcome['cut'] = True
+                return 'les les les', None
+            return 'Hello', None
+        text = 'Bonjour ' * 400
+        with mock.patch.object(llm_utils, 'drawn_llm', side_effect=['ilaas:loops', 'albert:mistral']), \
+                mock.patch.object(translator.TranslatorService, '_reasons', return_value=False), \
+                mock.patch.object(llm_utils, 'chat_with_source', side_effect=source):
+            out = self._service(user=_User()).translate(text, 'fr', 'en')
+        self.assertEqual((True, 'Hello', 'albert:mistral'), (out['ok'], out['text'], out['model']))
+        self.assertTrue(replied(out['relays'][0]['error']), out['relays'])
+        self.assertEqual({'ilaas': (len(text) + translator.REMOTE_MARGIN_TOKENS, True),
+                          'albert': (len(text) + translator.REMOTE_MARGIN_TOKENS, True)}, seen)
+
     def test_a_drawn_key_the_caller_says_may_relay_hands_over_and_says_so(self):
         """A key the caller DREW for a card in « auto » (the « Traduction » process, `relay=True`)
         hands over like the service's own draw — the common draw replayed without it."""

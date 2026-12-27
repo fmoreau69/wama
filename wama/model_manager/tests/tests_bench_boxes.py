@@ -1699,10 +1699,13 @@ class CodeFixBenchTest(TestCase):
         self.assertEqual('no_answer', attempt('ollama:m', 1, f'RuntimeError: ollama : {EMPTY_RESPONSE_ERROR}'))
         self.assertEqual('no_answer', attempt('ilaas:m', 1, f'RuntimeError: ilaas : {EMPTY_RESPONSE_ERROR}'))
         # A local timeout also covers the load and Ollama's queue: kept to be replayed once.
-        self.assertEqual('timeout', attempt('ollama:m', 1, 'RuntimeError: ollama : timed out'))
+        # The text is the one the call WRITES (`llm_utils.local_error_text`), not a copy of it.
+        from wama.common.utils.llm_utils import local_error_text
+        late = local_error_text('m', type('ReadTimeout', (Exception,), {})('timed out'))
+        self.assertEqual('timeout', attempt('ollama:m', 1, f'RuntimeError: ollama : {late}'))
         self.assertEqual('error', attempt('ilaas:m', 1, 'RuntimeError: ilaas : timed out'),
                          'a remote timeout may be a provider cut')
-        relay_cut = '[role_utils] ilaas sature — relais UNE fois : ollama:x\nRuntimeError: ollama : timed out'
+        relay_cut = f'[role_utils] ilaas sature — relais UNE fois : ollama:x\nRuntimeError: ollama : {late}'
         self.assertEqual('error', attempt('ilaas:m', 1, relay_cut),
                          "the local relay of a remote model spent ITS budget, not the remote model's")
         relay_empty = f'RuntimeError: ollama (relais de ilaas) : {EMPTY_RESPONSE_ERROR}'

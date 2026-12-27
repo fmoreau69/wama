@@ -1053,7 +1053,7 @@ le commit de ce chantier). Le fichier `cp_index_altered.js`, non suivi à la rac
 → Supprimé le soir (accord de Fabien) : une copie de l'`index.js` du cam_analyzer (`e78665350`), une ligne vidée, reste d'une
 contre-épreuve ; rien ne le lisait.
 
-## §SUITE — 2026-12-26 (soir), « NOTES, ÉVALUATIONS : REPRISE DES MESURES INTERROMPUES, DISPONIBILITÉ PAR FOURNISSEUR » — livré — 🔚 `decision:lots-evaluation-termines`, puis les vagues d'Albert
+## §SUITE — 2026-12-26 (soir), « NOTES, ÉVALUATIONS : REPRISE DES MESURES INTERROMPUES, DISPONIBILITÉ PAR FOURNISSEUR » — livré — 🔚 `decision:note-partagee-entre-fournisseurs` (`WAMA_QUALITE §10.13`)
 
 Réponses de Fabien au bloc du matin ; détail et avis du concile : `WAMA_QUALITE §10.13`, bloc
 « Évaluations interrompues, disponibilité par fournisseur ».
@@ -1065,7 +1065,7 @@ Réponses de Fabien au bloc du matin ; détail et avis du concile : `WAMA_QUALIT
 - ✅ Note 2758 nettoyée : 11 185 refus de WAMA retirés, sur neuf paires et en-fr. Le bloc du matin disait
   11 210 et « 10 × 4 048 » : c'était un mauvais compte.
 - 🗳 Concile (six chapeaux) : garder les cards des lots terminés ; ajouter une mesure à chaque rejeu au lieu de
-  remplacer la note. La décision est à Fabien.
+  remplacer la note. ✅ Tranché par Fabien le 2026-12-27 : on garde les cards.
 - 📏 Tests : périmètre de 2 559, sept rouges, aucun de ce livrable — `DownloadTokenTest`,
   `EntreesParDefautDeLaTacheTest` (tâche `character-creation`, sans modalité), `AdjustmentBasisTest`, le budget
   des noms de classes de test (136 > 135), et la durée des registres (verte rejouée seule). 17 contre-épreuves rouges.
@@ -1074,10 +1074,11 @@ Réponses de Fabien au bloc du matin ; détail et avis du concile : `WAMA_QUALIT
   Relue à neuf le soir même (huit écarts, tous corrigés) : une paire de traduction garde SA date, SES
   conditions et son écart ; un passage qui ne rejoue rien ne remplace rien.
 - 📏 En service : Ministral (Albert) arrêté au plafond du jour, 641 réponses sur 1 012 gardées (en-fr).
-- ⏳ Trouvé par cette reprise : un modèle DISTANT qui tourne en boucle (llama-3.1-8b, en-cs, 1 phrase sur
+- ✅ Trouvé par cette reprise, corrigé le 2026-12-27 (traduction distante en flux) : un modèle DISTANT qui tourne en boucle (llama-3.1-8b, en-cs, 1 phrase sur
   1 012) est compté à sa source et sa paire jamais rangée — mesures et piste : `WAMA_QUALITE §10.13`.
 - 🔴 Relancer gunicorn et les workers : la page des sources et le rejeu de la nuit servent le code d'avant.
-- ⏳ Vagues d'Albert (Ministral, gpt-oss, deepseek) ; question (ii) du modèle LOCAL qui dépasse son délai.
+- ✅ 2026-12-27 : un modèle LOCAL en délai se relance, puis compte au modèle ; Ollama arrêté ne se range pas.
+- 🔄 Albert (Ministral, gpt-oss) : les seules paires avec le français, en-fr en cours.
 
 ## §CLÔTURE — 2026-12-26 (nuit), « CHOISIR UN MODÈLE NON INSTALLÉ : LE CHOIX SURVIT AU RECHARGEMENT ; RÉGLAGES DU VOLET » — ✅ commité (`906193856`, `e9372b061`, `6c85dd28a`), joué en service, non poussé — 🔚 au portage, les menus écrits à la main
 

@@ -61,6 +61,11 @@ _STEADY = object()
 #: Version de la consigne de `_translate_chunk`, inscrite dans la clé de cache : la changer à
 #: chaque réécriture de la consigne. 2 = langues nommées par code ISO 639-1, source détectée.
 PROMPT_VERSION = 2
+#: Jetons laissés à un traducteur DISTANT en plus d'un jeton par caractère du texte — une borne qu'aucune
+#: traduction n'atteint, pour qu'un modèle en boucle s'arrête (`_remote_answer`) ; celle d'un modèle qui
+#: déclare un raisonnement est plus large, il le prend sur le même budget.
+REMOTE_MARGIN_TOKENS = 3000
+REMOTE_REASONING_MARGIN_TOKENS = 16000
 #: Une RÉPONSE qui refuse au lieu de traduire (2026-12-22, relevé à la revérification : un modèle
 #: qui répondait « je ne peux pas… » passait pour une traduction réussie). Deux marques ENSEMBLE :
 #: une ouverture d'excuse ou d'empêchement (`_REFUSAL_OPENING`) ET la tâche ou le modèle nommés
@@ -373,13 +378,39 @@ class TranslatorService:
                                 num_predict=1500, think=False, timeout=timeout,
                                 keep_alive=pipeline_keep_alive(), temperature=temperature)
         else:
-            from wama.common.utils.llm_utils import chat_with_catalog_model
-            out, err = chat_with_catalog_model(self.model, messages, user=self.user,
-                                               think=False, timeout=timeout,
-                                               temperature=temperature)
+            out, err = self._remote_answer(messages, text, timeout, temperature)
         if err or not out:
             return {'ok': False, 'error': err or 'réponse vide', 'cached': False}
         return {'ok': True, 'text': out.strip(), 'cached': False}
+
+    def _remote_answer(self, messages, text, timeout, temperature) -> tuple:
+        """La réponse d'un traducteur DISTANT, reçue EN FLUX et bornée (2026-12-27, accord de Fabien) —
+        `(texte, None)` ou `(None, erreur)`. Demandée d'un bloc, la réponse sans fin d'un modèle en boucle
+        était coupée par la passerelle du fournisseur : « Connection error », donc une panne d'ILaaS entier,
+        relancée sans fin (llama-3.1-8b, FLORES+ en-cs/734). En flux, `litellm` reconnaît le passage répété
+        en une trentaine de secondes ; une boucle qu'il ne voit pas s'arrête à la borne. Les deux sont un
+        échec du MODÈLE (`network_retry.MODEL_ENDLESS_TEXT`) : le traducteur tiré passe au suivant, un banc
+        le compte au modèle."""
+        from wama.common.utils.llm_utils import chat_with_catalog_model
+        from wama.common.utils.network_retry import MODEL_ENDLESS_TEXT
+        cap = len(text) + (REMOTE_REASONING_MARGIN_TOKENS if self._reasons() else REMOTE_MARGIN_TOKENS)
+        outcome = {}
+        out, err = chat_with_catalog_model(self.model, messages, user=self.user, think=False,
+                                           timeout=timeout, temperature=temperature, num_predict=cap,
+                                           on_delta=lambda fragment: None, outcome=outcome)
+        if outcome.get('cut'):
+            return None, f'{self.model} {MODEL_ENDLESS_TEXT} (arrêté à {cap} jetons)'
+        return out, err
+
+    def _reasons(self) -> bool:
+        """Le modèle déclare-t-il un raisonnement (`capabilities.thinking`) ? Vrai dans le doute : la
+        borne la plus large."""
+        try:
+            from wama.model_manager.models import AIModel
+            declared = AIModel.objects.filter(model_key=self.model).values_list('capabilities', flat=True)
+            return any((one or {}).get('thinking') for one in declared) or not declared
+        except Exception:  # noqa: BLE001 — catalogue illisible
+            return True
 
     @staticmethod
     def _chunk(text):

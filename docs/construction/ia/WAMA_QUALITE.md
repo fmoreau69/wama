@@ -5374,7 +5374,7 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      voies : garder d'un jour à l'autre les phrases déjà traduites et ne refaire que les manquantes ; un
      échantillon plus petit pour les sources à plafond ; plusieurs phrases par appel. ✅ **Tranché le
      soir même : la première** (bloc « Évaluations interrompues »). (ii) **un modèle
-     LOCAL qui dépasse son délai** (`ReadTimeout`) : compté « sur cette machine » et sa paire jamais rangée
+     LOCAL qui dépasse son délai** — ✅ *tranché le 2026-12-27, « Décisions du 2026-12-27 » ci-dessous* — (`ReadTimeout`) : compté « sur cette machine » et sa paire jamais rangée
      — un local n'a pas de fournisseur ; un délai peut être le modèle (une boucle), un refus de connexion la
      machine (Ollama arrêté). (iii) remarques : un ⏹ sur une card arrête les relances de tout son lot
      (`STOPPED`) ; deux lectures du « passager » coexistent (`failure_class` pour les lots,
@@ -5423,7 +5423,8 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      un modèle déjà noté), la commande `bench` la finit ; un modèle local dont Ollama rend toujours une
      erreur 500 se rejoue chaque nuit ; un modèle sorti du catalogue quitte la somme de sa source ; l'attente
      de la minute pleine (`source_quota.background_room`) compte dans la vitesse apprise. Et, avec effet, la
-     question (ii) ci-dessus : Ollama LOCAL arrêté (« connection refused ») est encore compté au modèle.
+     question (ii) ci-dessus : Ollama LOCAL arrêté (« connection refused ») est encore compté au modèle
+     (✅ *fait le 2026-12-27, « Décisions du 2026-12-27 »*).
      ✅ *Note 2758* : ses échecs gardés étaient des refus de WAMA, prouvé aux journaux des deux vagues
      avant d'y toucher. **11 185** retirés sur **neuf paires et en-fr** (et non « 11 210 », « dix
      paires », écrits le matin) ; valeur, empreinte et reste du détail identiques, copie prise avant.
@@ -5464,12 +5465,12 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      version de la consigne du lecteur (une traduction, si) : la changer entre deux passages mêlerait deux
      lectures. Un arrêt net entre l'écriture d'une note et le ménage de son journal la ferait ranger deux
      fois à la relance, la seconde comme une remesure (fenêtre d'un instant, laissée).
-     ⏳ `decision:lots-evaluation-termines` — proposé à Fabien : garder les cards des lots terminés (rien
+     ✅ Tranché par Fabien le 2026-12-27 : on GARDE les cards des lots d'évaluation terminés (rien
      n'est supprimé aujourd'hui). Sans elles : plus de texte à renoter, plus d'entrée pour un modèle neuf.
      📏 *En service le soir même* : Ministral (Albert) arrêté au plafond du jour avec 641 réponses gardées
      sur 1 012 (en-fr) ; llama-3.1-8b (ILaaS) avec 1 011 sur 1 012 (en-cs), une seule phrase redemandée.
-     ⏳ **Un modèle DISTANT qui tourne en boucle est compté à sa SOURCE, et sa paire n'est jamais rangée**
-     (trouvé par cette reprise, non corrigé) : `en-cs/734`, llama-3.1-8b écrit « Les les les… » sans fin.
+     ✅ **Un modèle DISTANT qui tourne en boucle était compté à sa SOURCE, et sa paire jamais rangée**
+     (trouvé par cette reprise ; corrigé le 2026-12-27, « Décisions du 2026-12-27 ») : `en-cs/734`, llama-3.1-8b écrit « Les les les… » sans fin.
      ILaaS coupe une réponse non diffusée vers 50 s, le client relance deux fois : « Connection error » en
      150 s, lu comme une panne et rejoué à chaque passage. Mesuré sur cette phrase : 1 500 jetons au plus
      → réponse en boucle rendue en 54 s ; 2 000, 2 500, 3 000, 4 096 ou sans plafond → coupée ; EN FLUX
@@ -5482,6 +5483,37 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      ⏳ Le graphique du rapport de traduction ne compare que les paires mesurées par TOUS les modèles : il
      n'en reste qu'une depuis que Ministral et gpt-oss y entrent avec une seule paire chacun. Le rapport
      régénéré le 26/12 n'est pas commité pour cette raison.
+     **Décisions du 2026-12-27** (Fabien : *« ok pour tes conseils et pour les traductions en flux avec relance
+     automatique »*) :
+     ✅ *Toute traduction distante se demande EN FLUX* (`TranslatorService._remote_answer`), bornée à un jeton
+     par caractère plus une marge (3 000 ; 16 000 pour un modèle qui déclare un raisonnement). Une boucle,
+     reconnue par `litellm` ou arrêtée à la borne, est un échec du MODÈLE (`network_retry.MODEL_ENDLESS_TEXT`) :
+     elle ne se relance pas sur lui ; un traducteur tiré passe au suivant, un modèle choisi au même modèle
+     servi ailleurs, un banc la compte. D'un bloc, elle écartait en plus TOUT le fournisseur du tirage quelques
+     minutes (`_UNREACHABLE_TYPES`) ; en flux, le seul modèle. En service : en-cs de llama-3.1-8b rangée en
+     75 s (1 échec sur 1 012), Llama a ses 28 paires.
+     ✅ *Un modèle LOCAL en délai* se relance, puis compte au modèle si le délai est encore dépassé au dernier
+     tour ; Ollama arrêté se relance aussi, et la mesure reste non rangée. `llm_utils.local_error_text` écrit
+     les deux ; jusque-là « timed out » et « Connection refused » n'étaient reconnus par personne, donc
+     jamais relancés. Le banc du code lit la même constante.
+     ✅ *Ministral et gpt-oss (Albert) : les seules paires avec le français* (fr-en rangée, en-fr en cours) — les
+     28 demanderaient environ 35 jours chacun.
+     📏 *Un même modèle ne s'évalue pas chez plusieurs fournisseurs* (Fabien) — suivi à la main (Gemma 4 : ILaaS
+     noté, Albert non), tenu par AUCUN code. `auto_model.same_model_keys` sait reconnaître le même modèle, mais ni
+     le banc, ni l'entrée aux mesures, ni le tirage ne la lisent pour les notes : un jumeau sans note est tiré
+     comme un modèle INCONNU. Déjà mesurés deux fois : LightOnOCR (Albert 42,3 % de tests manqués, Ollama Q8
+     42,9 % : le même résultat) et Whisper (Albert, local : trois points d'écart, dus au filtre de parole).
+     ⚠ L'identité « même dépôt » confond cinq TAILLES de YOLO de plaques : la règle ne vaut qu'entre
+     fournisseurs. ⏳ `decision:note-partagee-entre-fournisseurs` — la note d'un modèle sert-elle aussi au même
+     modèle servi ailleurs (au tirage, et pour ne pas le réévaluer) ? Et une version quantifiée locale en
+     hérite-t-elle ?
+     ⏳ Le graphique du rapport de traduction devra comparer autrement : limités au français, les deux modèles
+     d'Albert le ramènent pour de bon à deux paires.
+     ⏳ Les autres appels distants d'un bloc (`chat_with_catalog_model` sans `on_delta`, le Writer) gardent la
+     coupure d'ILaaS sur une réponse longue (mesuré : 1 500 jetons passent, 2 000 non).
+     Gardes : `AWrittenFailureIsReadByTheSameRuleTest.test_a_remote_model_that_never_stops…`,
+     `RetryRoundsTest.test_a_local_model_still_late…`, `test_a_remote_answer_is_streamed_and_one_that_never_ends…` ;
+     huit contre-épreuves rouges.
      ⏳ La reprise d'un modèle DISTANT part de la commande `bench` : le rejeu de la nuit
      (`replay_bench_task`) ne porte pas de compte, donc aucun modèle distant.
      Gardes : `TranslationBenchTest.test_an_interrupted_pair_ends_over_the_days_without_asking_twice`,

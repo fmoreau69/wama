@@ -135,6 +135,21 @@ class AWrittenFailureIsReadByTheSameRuleTest(SimpleTestCase):
         self.assertEqual('HTTP 500', nr.transient_reason(_HttpError(500)))
 
 
+    def test_a_remote_model_that_never_stops_is_the_model_s_answer_not_its_source_s_outage(self):
+        """2026-12-27 (llama-3.1-8b at ILaaS, FLORES+ en-cs/734): LiteLLM cuts the repeated chunk and says it
+        in an HTTP 500 — read by its status, the provider was blamed and the sentence asked again for ever."""
+        from wama.common.utils.llm_utils import provider_error_text
+        raised = type('MidStreamFallbackError', (Exception,), {'status_code': 500})
+        loop = raised('litellm.MidStreamFallbackError: litellm.APIConnectionError: ' + 'x' * 200
+                      + ' The model is repeating the same chunk =  les.')
+        said = provider_error_text('ILaaS', 'm', loop)
+        self.assertEqual(('', '', True), (nr.transient_text_reason(said), nr.transient_reason(loop),
+                                          nr.replied(said)), said)
+        # Counter-check: the same error without the loop is still the provider's outage.
+        outage = provider_error_text('ILaaS', 'm', type('InternalServerError', (Exception,), {'status_code': 500})('x'))
+        self.assertTrue(nr.transient_text_reason(outage), outage)
+
+
 class _LoopError(_HttpError):
     def __init__(self):
         super().__init__(500)
@@ -212,6 +227,28 @@ class RetryRoundsTest(SimpleTestCase):
             self.assertTrue(nr.replied(text), text)
         for text in ('OutOfMemoryError: CUDA out of memory', 'a : HTTP 503 ; b : réponse vide', broke, *never_sent):
             self.assertFalse(nr.replied(text), text)
+
+    @mock.patch('time.sleep')
+    def test_a_local_model_still_late_after_every_round_has_failed_itself_a_stopped_ollama_has_not(self, sleep):
+        """Decision of Fabien, 2026-12-27: a LOCAL model past its delay is asked again, then counted to the
+        model; Ollama stopped is the machine's — asked again, and left without a result. The texts are those
+        `ollama_chat` returns, from the errors httpx raises."""
+        import httpx
+
+        from wama.common.utils import llm_utils
+
+        def said(error):
+            with mock.patch('wama.common.utils.ollama_host.measured_load', side_effect=error), \
+                    mock.patch.object(llm_utils, 'note_provider_failure'):
+                return llm_utils.ollama_chat([], model='m:1b')[1]
+        late, down = said(httpx.ReadTimeout('timed out')), said(httpx.ConnectError('Connection refused'))
+        self.assertIn(nr.LOCAL_DOWN_TEXT, down)
+        state, seen, attempt = self._pass({'late': [late] * 9, 'down': [down] * 9, 'back': [late, '']})
+        out = nr.retry_rounds(list(state), attempt, state.get, rounds=2, waits=())
+        self.assertEqual({'late': 3, 'down': 3, 'back': 2}, seen)
+        self.assertEqual((['down'], {'down': 3}), (out['unavailable'], out['provider']))
+        self.assertEqual({'late', 'down'}, set(out['failed']))
+        self.assertFalse(nr.replied(late), 'a delay is asked again, not kept as an answer')
 
     @mock.patch('time.sleep')
     def test_the_number_of_rounds_is_the_setting_and_zero_takes_nothing_up(self, sleep):
