@@ -8427,6 +8427,9 @@ Sinon comment ? »*) : UNE définition de « même modèle ». Aujourd'hui il y 
   d'une identité, jamais à dire que deux lignes sont le même modèle. Les alias seuls ne suffisent
   pas : ils relient une ligne à un banc, pas deux lignes entre elles. Mesure avant/après : les
   tirages (`draw_snapshot`) et les appariements de bancs.
+- *2026-12-27* : la note INTERNE partagée entre fournisseurs lit la définition du relais (`hub_repos`), entre
+  distants seulement (`cloud_models.served_elsewhere`, `WAMA_QUALITE §10.13`) — pas de troisième définition ; la
+  proposition ci-dessus reste à trancher.
 
 ## Session du 2026-12-24 — la QUANTIFICATION se choisit aussi pour une proposition Ollama
 

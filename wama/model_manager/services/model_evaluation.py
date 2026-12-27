@@ -33,10 +33,32 @@ from typing import Dict, List, Optional
 
 from wama.common.catalog.measures import (
     LOTS, EvaluationSet, _evaluation_user, eligible, evaluation_sets, field_for_task,
-    missing_cells, model_task,
+    missing_cells, model_task, noted_by_scale,
 )
 
+from .cloud_models import served_elsewhere
+
 logger = logging.getLogger(__name__)
+
+# ── le même modèle, déjà mesuré ailleurs ──────────────────────────────────────────────────────
+
+#: Le refus AUTOMATIQUE de remesurer un modèle chez un second fournisseur, et ce qui le lève (Fabien,
+#: 2026-12-27 : « un refus automatique, mais la possibilité de le faire par décision et choix explicite »).
+#: Ce qu'un choix explicite change se dit avec lui : mesuré, le modèle ne lit plus que sa propre note.
+MEASURED_ELSEWHERE_TEXT = ("déjà mesuré par « {holder} », le même modèle servi par un autre fournisseur : sa note "
+                           "sert aussi ici. Le mesurer quand même se demande explicitement "
+                           "(--remeasure) ; il ne lira plus alors que sa propre note")
+
+
+def measured_elsewhere(model_key: str, measured) -> str:
+    """Parmi `measured` (les modèles qui ont une note sur une échelle, tous jeux compris), ceux qui sont LE
+    MÊME modèle que `model_key` chez un autre fournisseur (`cloud_models.served_elsewhere`), nommés ; ''
+    sans jumeau mesuré, et pour un modèle qui a déjà SA note : la compléter n'en ajoute pas une seconde."""
+    measured = set(measured)
+    if model_key in measured:
+        return ''
+    return ', '.join(sorted(served_elsewhere([model_key], measured).get(model_key) or ()))
+
 
 # ── l'entrée d'un modèle ──────────────────────────────────────────────────────────────────────
 
@@ -132,13 +154,14 @@ def recent_entry(model, set_key: str) -> Optional[dict]:
     return entry
 
 
-def _enter_bench(model, eval_set: EvaluationSet, deadline=None) -> dict:
+def _enter_bench(model, eval_set: EvaluationSet, deadline=None, remeasure: bool = False) -> dict:
     """Un passage de banc en file ; `deadline` (l'échéance de la campagne de nuit) le BORNE : il ne
     part pas après elle, et un banc joué la nuit s'arrête avant elle (`replay_bench_task`)."""
     from wama.model_manager.tasks import replay_bench_task
     # L'échéance n'est passée que si elle existe : un worker qui sert encore le code d'avant reçoit
     # alors l'appel qu'il connaît (installation, bouton).
-    bounded = {'deadline': deadline.isoformat()} if deadline else {}
+    bounded = {**({'deadline': deadline.isoformat()} if deadline else {}),
+               **({'remeasure': True} if remeasure else {})}
     # La trace AVANT l'envoi : un passage qui finit aussitôt (échéance proche) l'oublie
     # (`forget_entry`) ; écrite après, elle le recouvrait et l'entrée attendait sept jours
     # (revérification du 2026-12-21). Un envoi refusé se trace en échec.
@@ -203,22 +226,31 @@ def queued_work(now=None) -> list:
 
 
 def enroll(model_key: str, *, dry_run: bool = False, limit: int = 0,
-           sets: Optional[List[EvaluationSet]] = None, deadline=None) -> dict:
+           sets: Optional[List[EvaluationSet]] = None, deadline=None,
+           remeasure: bool = False) -> dict:
     """Fait ENTRER `model_key` dans chaque ensemble de sa tâche qui ne l'a pas encore mesuré.
     Rend `{model, entered: [...], skipped: [...]}` ; `dry_run` : ce qui serait fait, sans geste ;
     `limit` : au plus autant d'entrées, 0 = toutes ; `deadline` : l'échéance de la campagne de
     nuit — sans elle, un banc joué la nuit seulement (`night_only`) est laissé à la nuit, et dit
-    (`at_night`)."""
+    (`at_night`). Un modèle qui a déjà sa note chez un autre fournisseur est écarté, et dit
+    (`measured_on`, `measured_elsewhere`) — sauf `remeasure`, le choix explicite."""
     from wama.model_manager.models import AIModel
     model = AIModel.objects.filter(model_key=model_key).first()
     if model is None:
         return {'model': model_key, 'error': 'modèle inconnu du catalogue'}
     entered, skipped = [], []
-    for s in (evaluation_sets() if sets is None else sets):
+    sets = evaluation_sets() if sets is None else sets
+    noted = noted_by_scale(sets)
+    for s in sets:
         if model_key in s.models or not eligible(model, s):
             continue
         if limit and len(entered) >= limit:
             break
+        holder = '' if remeasure else measured_elsewhere(model_key, noted[s.scale])
+        if holder:
+            skipped.append({'set': s.key, 'label': s.label, 'measured_on': holder,
+                            'reason': MEASURED_ELSEWHERE_TEXT.format(holder=holder)})
+            continue
         if not s.replayable:
             skipped.append({'set': s.key, 'label': s.label, 'reason': s.reason})
             continue
@@ -238,7 +270,7 @@ def enroll(model_key: str, *, dry_run: bool = False, limit: int = 0,
             continue
         try:
             outcome = (_enter_lot(model, s) if s.runner == LOTS
-                       else _enter_bench(model, s, deadline))
+                       else _enter_bench(model, s, deadline, remeasure))
         except Exception as e:
             logger.warning('[measures] entrée de %s dans %s : %s', model_key, s.key, e,
                            exc_info=True)

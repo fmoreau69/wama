@@ -57,13 +57,17 @@ def internal_readings(model_keys: Iterable[str]) -> Dict[str, List[dict]]:
     except Exception:
         return {}
     try:
-        evaluated_in = reports_evaluating(internal)
+        # Une note lue chez un jumeau (`measured_on`) se présente dans le rapport de CE jumeau.
+        evaluated_in = reports_evaluating({*internal, *(k for scales in internal.values() for s in scales
+                                                        for k in s.get('measured_on') or ())})
     except Exception:
         evaluated_in = {}
     for key, scales in internal.items():
         for scale in scales:
-            scale['reports'] = [{k: r[k] for k in ('label', 'date', 'url')}
-                                for r in evaluated_in.get(key, ()) if scale['scale'] in r['scales']]
+            found = {r['url']: {k: r[k] for k in ('label', 'date', 'url')}
+                     for one in (key, *(scale.get('measured_on') or ()))
+                     for r in evaluated_in.get(one, ()) if scale['scale'] in r['scales']}
+            scale['reports'] = list(found.values())
     return internal
 
 
@@ -115,7 +119,9 @@ def _internal(m, ctx):
                 f"référence{'s' if s['references'] > 1 else ''}, {round(s['reference_words'])} "
                 f"{unit.get(s.get('unit'), 'mots')}" + rank
                 + (f" — usage {s['family'][len('usage:'):]}" if str(s.get('family') or '').startswith('usage:')
-                   else f" — famille {s['family']}" if s.get('family') else ''))
+                   else f" — famille {s['family']}" if s.get('family') else '')
+                + (f" — mesuré sur {', '.join(s['measured_on'])}, le même modèle chez un autre fournisseur"
+                   if s.get('measured_on') else ''))
         out.append((text, list(s.get('reports') or [])))
     return out
 

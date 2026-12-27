@@ -58,6 +58,9 @@ class EvaluationSet:
     tasks: frozenset
     #: Modèles déjà mesurés (ou en cours de l'être) dans l'ensemble.
     models: set = field(default_factory=set)
+    #: Lot : ceux dont une card est réellement MESURÉE (une card posée ou en échec compte dans `models`,
+    #: pas ici) ; None = tous ceux de `models`, un banc ne range que ses mesures.
+    measured: Optional[frozenset] = None
     label: str = ''
     #: Lot : la surface évaluable, le lot, la card de la configuration de référence.
     surface: str = ''
@@ -89,6 +92,12 @@ class EvaluationSet:
     @property
     def replayable(self) -> bool:
         return not self.reason
+
+    @property
+    def scale(self) -> tuple:
+        """Ce sur quoi une note se lit d'un jeu à l'autre : le rangement et le protocole d'un banc, la
+        surface d'un lot."""
+        return self.runner, self.object_type or self.surface, self.recorded
 
 
 def model_task(model) -> str:
@@ -378,7 +387,7 @@ def _lot_sets() -> List[EvaluationSet]:
                          and normalize_job_status(getattr(c, 'status', '')) == JOB_SUCCESS]
             sets.append(EvaluationSet(
                 key=f'{LOTS}:{surface}:{lot.pk}', runner=LOTS,
-                tasks=compared, models=models,
+                tasks=compared, models=models, measured=frozenset(lot_measured),
                 label=f'lot d’évaluation {surface} #{lot.pk} ({len(cards)} cards)',
                 surface=surface, batch_id=lot.pk, reference_card=first_card[reference_config],
                 entry_seconds=statistics.median(durations) if durations else None))
@@ -426,22 +435,38 @@ def eligible(model, eval_set: EvaluationSet) -> bool:
     return eval_set.runner != LOTS or bool(field_for_task(eval_set.surface, task))
 
 
+def noted_by_scale(sets) -> Dict[tuple, set]:
+    """`{échelle d'un ensemble (`EvaluationSet.scale`): les modèles qui y ont une note, tous jeux compris}` —
+    de quoi refuser une seconde mesure du même modèle (`model_evaluation.measured_elsewhere`). `sets` : TOUS
+    les ensembles, un sous-ensemble ne verrait que ses notes. L'échelle d'un lot est sa surface, plus large
+    que celle où la note se lit (métrique, protocole)."""
+    noted: Dict[tuple, set] = defaultdict(set)
+    for s in sets:
+        noted[s.scale] |= s.models if s.measured is None else s.measured
+    return noted
+
+
 def missing_cells(model_keys=None, *, sets: Optional[List[EvaluationSet]] = None) -> List[dict]:
     """Les cases (modèle, ensemble) que rien n'a encore mesurées : `[{model, set, label,
     replayable, reason}]`. Sans `model_keys` : les modèles LOCAUX installés (un distant se mesure
-    à la demande, il coûte un quota)."""
-    from wama.model_manager.models import AIModel
-    from wama.model_manager.services.model_evaluation import recent_entry
+    à la demande, il coûte un quota). Un distant qui a déjà sa note chez un autre fournisseur n'y manque
+    pas : il la lit (`model_evaluation.measured_elsewhere`, 2026-12-27)."""
+    from wama.model_manager.models import EXECUTION_CLOUD, AIModel
+    from wama.model_manager.services.model_evaluation import measured_elsewhere, recent_entry
     sets = evaluation_sets() if sets is None else sets
     if model_keys is None:
         from wama.model_manager.services.unused_models import installed_local_models
         models = list(installed_local_models())
     else:
         models = list(AIModel.objects.filter(model_key__in=list(model_keys)))
+    noted = noted_by_scale(sets)
     cells = []
     for m in models:
+        # Entre DISTANTS seulement : un modèle local ne pose pas la question (ni sa requête).
+        told = {scale: measured_elsewhere(m.model_key, keys) for scale, keys in noted.items()
+                } if m.execution == EXECUTION_CLOUD else {}
         for s in sets:
-            if m.model_key in s.models or not eligible(m, s):
+            if m.model_key in s.models or told.get(s.scale) or not eligible(m, s):
                 continue
             entry = recent_entry(m, s.key)
             cells.append({'model': m.model_key, 'set': s.key, 'label': s.label,

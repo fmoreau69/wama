@@ -5499,16 +5499,35 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      jamais relancés. Le banc du code lit la même constante.
      ✅ *Ministral et gpt-oss (Albert) : les seules paires avec le français* (fr-en rangée, en-fr en cours) — les
      28 demanderaient environ 35 jours chacun.
-     📏 *Un même modèle ne s'évalue pas chez plusieurs fournisseurs* (Fabien) — suivi à la main (Gemma 4 : ILaaS
-     noté, Albert non), tenu par AUCUN code. `auto_model.same_model_keys` sait reconnaître le même modèle, mais ni
-     le banc, ni l'entrée aux mesures, ni le tirage ne la lisent pour les notes : un jumeau sans note est tiré
-     comme un modèle INCONNU. Déjà mesurés deux fois : LightOnOCR (Albert 42,3 % de tests manqués, Ollama Q8
+     ✅ *Un même modèle ne s'évalue pas chez plusieurs fournisseurs* (Fabien, puis le même jour : *« un refus
+     automatique, mais la possibilité de le faire par décision et choix explicite »* —
+     `note-partagee-entre-fournisseurs`, tranchée). **La note sert ailleurs** : un distant qui n'a RIEN
+     à lui sur une échelle (métrique, protocole) LIT celle du même modèle servi par un autre fournisseur
+     (`internal_quality._with_shared_notes`, par `cloud_models.served_elsewhere`), au tirage comme sur sa
+     fiche, qui dit sur qui elle a été mesurée (`measured_on`). Rien n'est recopié en base ; deux
+     fournisseurs ne se mélangent jamais dans une note (dès qu'un modèle a la sienne, même partielle, il ne lit
+     plus qu'elle) ; plusieurs clés qui lisent une note comptent pour UN modèle, et le tirage exige deux
+     MODÈLES mesurés, pas deux clés ; à égalité, le fournisseur mesuré est tiré. **Le refus** : `run_bench` avec `--record` et l'entrée aux mesures
+     (`enroll`, `missing_cells`) écartent ce modèle en nommant celui qui porte la note ; `--remeasure` le lève,
+     dans `manage.py bench` (avec `--models`) et `measure_models --enroll`, pour des modèles nommés seulement.
+     Compléter sa propre note n'est jamais refusé ; le refus vaut pour toute l'échelle, quel que soit le jeu et
+     même si le porteur n'en a mesuré qu'une partie (les deux paires d'Albert).
+     `asr_eval_corpus --engines` pose les moteurs qu'on lui nomme : un choix explicite, sans refus. Le bouton « Mesurer… » et l'outil de
+     l'assistant ne mesurent que des modèles installés : la question ne s'y pose pas. **Versions locales** :
+     elles gardent leur propre note. Lu sur la base réelle : 13 modèles (1 d'Albert, 12 d'OpenRouter) lisent
+     une note qu'ils n'avaient pas, aucune note existante ne change. Relu à neuf avant commit : partagée
+     référence par référence, la mesure d'un jumeau sur un autre jeu entrait dans une note déjà classée et lui
+     retirait son rang — corrigé. ⚠ Limites connues : le refus ne lit que les notes
+     RANGÉES (un jumeau dont la première mesure est interrompue, ou deux jumeaux posés ensemble dans un lot, se
+     mesurent tous les deux) ; une card évaluée d'un utilisateur donne au modèle sa propre note, donc coupe le
+     partage pour lui (aucun cas : un seul Whisper distant). Déjà mesurés deux fois : LightOnOCR (Albert 42,3 % de tests manqués, Ollama Q8
      42,9 % : le même résultat) et Whisper (Albert, local : trois points d'écart, dus au filtre de parole).
      ⚠ L'identité « même dépôt » confond cinq TAILLES de YOLO de plaques : la règle ne vaut qu'entre
-     fournisseurs. ⏳ `decision:note-partagee-entre-fournisseurs` — la note d'un modèle sert-elle aussi au même
-     modèle servi ailleurs (au tirage, et pour ne pas le réévaluer) ? Et une version quantifiée locale en
-     hérite-t-elle ? Elle suppose de savoir dire « même modèle » : `decision:identite-unique-du-modele`
-     (`PROSPECTION_PIPELINE`, session du 2026-12-24), à trancher avec elle.
+     fournisseurs DISTANTS. « Même modèle » y est le dépôt du Hub déclaré, l'identité du relais ; la question
+     plus large d'une identité unique, bancs publics compris, reste ouverte (`PROSPECTION_PIPELINE`, session du
+     2026-12-24). ⚠ **Sans dépôt déclaré, ni partage ni refus** : 253 des 484 modèles distants
+     (mesuré le 2026-12-27), dont Qwen 3.8 et Mistral Medium d'ILaaS, et tous les modèles d'Anthropic, qu'OpenRouter
+     sert aussi.
      ⏳ Le graphique du rapport de traduction devra comparer autrement : limités au français, les deux modèles
      d'Albert le ramènent pour de bon à deux paires.
      ⏳ Les autres appels distants d'un bloc (`chat_with_catalog_model` sans `on_delta`, le Writer) gardent la

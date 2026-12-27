@@ -214,12 +214,13 @@ def _family_anchors(keyed: dict, family) -> list:
 
 
 def _internal_values(batch, requires=None, family=None, usage=None, item_group='') -> tuple:
-    """Étage MESURE INTERNE — `({id(m): valeur}, paires indiscernables, sens, restriction)` : la valeur (plus
-    haut = mieux) des modèles du lot mesurés par WAMA sur la MÊME échelle et le MÊME jeu de
-    références (`internal_quality.internal_scores`, `reference_set`), `({}, set(), '', '')` si rien ne
+    """Étage MESURE INTERNE — `({id(m): valeur}, paires indiscernables, sens, restriction,
+    empruntées)` : la valeur (plus haut = mieux) des modèles du lot mesurés par WAMA sur la MÊME échelle et le MÊME jeu de
+    références (`internal_quality.internal_scores`, `reference_set`), `({}, set(), '', '', set())` si rien ne
     s'y compare ; les paires `{frozenset({id(a), id(b)})}` que la mesure ne DISTINGUE pas
     (2026-12-01, `internal_quality.indistinguishable_pairs` — cf. `_without_costlier_twins`) ; le
-    sens de l'échelle retenue (`direction`, 2026-12-07 : le seuil de qualité le lit).
+    sens de l'échelle retenue (`direction`, 2026-12-07 : le seuil de qualité le lit) ; et les modèles qui
+    LISENT la note d'un jumeau (`measured_on`, 2026-12-27 : `QualityLadder.borrowed`).
 
     Branché le 2026-10-14 (Q3, `WAMA_QUALITE §4.1`, tranchée par Fabien : générique). Trois règles,
     toutes déjà écrites ailleurs et reprises telles quelles :
@@ -260,7 +261,7 @@ def _internal_values(batch, requires=None, family=None, usage=None, item_group='
         if getattr(m, 'model_key', ''):
             keyed.setdefault(m.model_key, []).append(m)
     if len(keyed) < 2:
-        return {}, set(), '', ''
+        return {}, set(), '', '', set()
     try:
         from wama.common.catalog.measures import group_fallbacks
         from .internal_quality import group_family, internal_scores, usage_tag
@@ -277,14 +278,26 @@ def _internal_values(batch, requires=None, family=None, usage=None, item_group='
         fallbacks = [group_family(family or '', g) for g in wider]
     except Exception:
         logger.debug('[model_selector] mesures internes illisibles', exc_info=True)
-        return {}, set(), '', ''
-    groups = {}
+        return {}, set(), '', '', set()
+    groups, note_of, borrowed = {}, {}, set()
     for key, entries in scores.items():
         for e in entries:
             group = (e['scale'], e['reference_set'], e['direction'], e['metric'], e['protocol'],
                      e.get('requirement') or '', e.get('family') or '')
             groups.setdefault(group, {})[key] = e['value']
-    comparable = [(g, values) for g, values in groups.items() if len(values) >= 2]
+            note_of[(group, key)] = e.get('note_of') or key
+            if e.get('measured_on'):
+                borrowed.add((group, key))
+    # Deux MODÈLES au moins, pas deux clés : le même modèle chez deux fournisseurs lit une seule note
+    # (`internal_quality._with_shared_notes`, 2026-12-27), ou en a deux par choix explicite — dans les deux
+    # cas il ne se compare pas à lui-même.
+    from .cloud_models import served_elsewhere
+    noted = {g: {note_of[(g, key)] for key in values} for g, values in groups.items()}
+    several = {key for keys in noted.values() if len(keys) >= 2 for key in keys}
+    twins_of = served_elsewhere(several, several) if several else {}
+    comparable = [(g, values) for g, values in groups.items()
+                  if sum(1 for key in noted[g]
+                         if not any(other < key for other in twins_of.get(key, set()) & noted[g])) >= 2]
     # Le groupe demandé (la paire d'une traduction), puis la famille demandée, si au moins deux
     # modèles les portent ; sinon l'usage de la card ; sinon les mesures entières.
     tag = usage_tag(usage or '')
@@ -314,20 +327,30 @@ def _internal_values(batch, requires=None, family=None, usage=None, item_group='
         principal = principal_metric(model_task(m) for m in batch)
         comparable = [(g, values) for g, values in comparable if g[3] == principal] or comparable
     if len(comparable) != 1:
-        return {}, set(), '', ''
-    (_scale, _refs, direction, metric, protocol, _requirement, chosen_family), values = comparable[0]
+        return {}, set(), '', '', set()
+    chosen, values = comparable[0]
+    _scale, _refs, direction, metric, protocol, _requirement, chosen_family = chosen
+    readers = {}
+    for key in values:
+        readers.setdefault(note_of[(chosen, key)], []).append(key)
     sign = -1.0 if direction == 'lower' else 1.0
     try:
         from .internal_quality import indistinguishable_pairs
-        twins = indistinguishable_pairs(sorted(values), metric, protocol, direction, chosen_family,
+        twins = indistinguishable_pairs(sorted(readers), metric, protocol, direction, chosen_family,
                                         common=True)
     except Exception:
         logger.debug('[model_selector] comparaison appariée illisible', exc_info=True)
         twins = set()
     ties = {frozenset((id(a), id(b))) for pair in twins
-            for a in keyed[sorted(pair)[0]] for b in keyed[sorted(pair)[1]]}
+            for key_a in readers[sorted(pair)[0]] for key_b in readers[sorted(pair)[1]]
+            for a in keyed[key_a] for b in keyed[key_b]}
+    # … et ceux qui lisent la même note SONT le même modèle : à égalité, par construction.
+    ties |= {frozenset((id(a), id(b))) for keys in readers.values()
+             for position, key_a in enumerate(keys) for key_b in keys[position + 1:]
+             for a in keyed[key_a] for b in keyed[key_b]}
     return ({id(m): sign * value for key, value in values.items() for m in keyed[key]}, ties,
-            direction, chosen_family)
+            direction, chosen_family,
+            {id(m) for key in values if (chosen, key) in borrowed for m in keyed[key]})
 
 
 def _quality_scalars(pool, family=None):
@@ -451,6 +474,9 @@ class QualityLadder(NamedTuple):
     #: par un étage inférieur (`_placed_by_lower_stages`, complément de la cascade du 2026-12-24) ;
     #: None quand le placement n'a pas été demandé (`_quality_ladder(place=True)`).
     placed: Optional[dict] = None
+    #: `{id(m)}` des modèles dont la note est celle du MÊME modèle chez un autre fournisseur : à score égal,
+    #: celui qui a été mesuré passe devant (2026-12-27 — sans cela l'ordre des noms décidait).
+    borrowed: frozenset = frozenset()
 
 
 def _quality_ladder(pool, family=None, requires=None, usage=None, language='',
@@ -625,10 +651,11 @@ def _ladder_stages(batch, family=None, requires=None, usage=None, language='', i
     # Étage MESURE INTERNE — celui qui « primera toujours » (contrainte `qc.py`, ROADMAP §16.5),
     # en tête depuis le 2026-10-14 (Q3) : ce que WAMA a mesuré lui-même, sur une référence,
     # passe devant tout banc tiers et tout a priori (`_internal_values`).
-    internal, ties, direction, restriction = _internal_values(batch, requires, family, usage,
-                                                              item_group)
+    internal, ties, direction, restriction, borrowed = _internal_values(
+        batch, requires, family, usage, item_group)
     if internal:
         yield QualityLadder(internal, False, 'internal', ties=frozenset(ties), direction=direction,
+                            borrowed=frozenset(borrowed),
                             restriction=restriction)
 
     def stage(values, name, bounds=None, restriction='', ties=frozenset()):
@@ -955,7 +982,8 @@ def _best_by_vram(models, budget_gb: Optional[float], family=None, quality_inten
                                              _gap_order(ladder.placed or {}, id(m)),
                                              -costs.get(id(m), worst)))
     else:
-        choice = intent_choice(rankable, values, costs, quality_intent)
+        choice = intent_choice(sorted(rankable, key=lambda m: id(m) in ladder.borrowed), values, costs,
+                               quality_intent)
     if report is not None:
         # Ce que le tirage a fait, pour le DIRE (Q10 marche 2) : l'étage, ses bornes, les modèles
         # comparés et le verdict de chaque modèle sans note — rempli pour l'appelant qui le demande.

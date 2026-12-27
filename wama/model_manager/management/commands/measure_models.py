@@ -8,12 +8,13 @@ Les mesures INTERNES par tâche, et l'ENTRÉE d'un modèle dans celles déjà en
     python manage.py measure_models --enroll <clé> [<clé>…] --dry-run   # ce qui serait posé
     python manage.py measure_models --enroll <clé>        # le faire entrer (cards, passages de banc)
     python manage.py measure_models --enroll-missing      # tous les modèles locaux manquants
+    python manage.py measure_models --enroll <clé> --remeasure   # même déjà mesuré chez un autre fournisseur
 
 Un modèle entre dans un LOT d'évaluation par une card de plus (la configuration de référence du lot,
 son modèle changé, lancée dans la file de l'app) et dans un BANC par un passage de plus sur la même
 référence (file GPU, palier bas). Rien n'est recalculé pour les modèles déjà mesurés.
 """
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
 
 class Command(BaseCommand):
@@ -28,17 +29,24 @@ class Command(BaseCommand):
                             help="Fait entrer tous les modèles locaux qui manquent à un ensemble.")
         parser.add_argument('--dry-run', action='store_true',
                             help="Avec --enroll : dit ce qui serait posé, sans rien poser.")
+        parser.add_argument('--remeasure', action='store_true',
+                            help="Avec --enroll : mesure aussi un modèle déjà mesuré chez un autre "
+                                 "fournisseur (sans cela il est refusé : il lit la même note).")
 
     def handle(self, *args, **o):
         from wama.common.catalog.measures import coverage, evaluation_sets, missing_cells
         from wama.model_manager.services.model_evaluation import enroll
 
+        if o['remeasure'] and not o['enroll']:
+            raise CommandError("--remeasure : avec --enroll et ses modèles nommés seulement")
         if o['enroll'] or o['enroll_missing']:
             keys = list(o['enroll'])
             if o['enroll_missing']:
                 keys += sorted({c['model'] for c in missing_cells() if c['replayable']})
             for key in dict.fromkeys(keys):
-                result = enroll(key, dry_run=o['dry_run'])
+                # Le choix explicite ne vaut que pour les modèles NOMMÉS, jamais pour un rattrapage.
+                result = enroll(key, dry_run=o['dry_run'],
+                                remeasure=o['remeasure'] and key in o['enroll'])
                 if result.get('error'):
                     self.stderr.write(f"{key} : {result['error']}")
                     continue

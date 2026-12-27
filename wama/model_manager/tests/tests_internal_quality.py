@@ -402,6 +402,103 @@ def _upscaler(key, vram_gb):
         capabilities={'task': 'upscale', 'scale': 4})
 
 
+class SharedNoteTest(TestCase):
+    """2026-12-27 (Fabien : « on ne fait pas repasser un même modèle distant ou local sur plusieurs
+    providers ») : the note of a remote model also serves the same model served elsewhere — same declared
+    Hub repository. Its own measure comes first, a compressed local version keeps its own, and one note
+    read by several keys counts for ONE model."""
+
+    SCALE = 'internal_lpips_bicubic_x4_v1'
+
+    def setUp(self):
+        from wama.model_manager.models import EXECUTION_CLOUD, AIModel
+
+        def model(key, repo, execution=EXECUTION_CLOUD, **extra):
+            return AIModel.objects.create(
+                model_key=key, name=key, source=key.split(':')[0], model_type='upscaling',
+                execution=execution, is_available=True, is_downloaded=True,
+                platform_ref=f'huggingface:{repo}', extra_info=extra)
+        model('one:m', 'org/m')
+        model('two:m', 'org/m')
+        model('two:m:batch', 'org/m')
+        model('two:other', 'org/other')
+        model('here:m-q4', 'org/m-gguf', 'local', quantized_base='org/m')
+        model('here:m', 'org/m', 'local')
+        self.lot = ['one:m', 'two:m', 'two:m:batch', 'two:other', 'here:m-q4', 'here:m']
+
+    def test_the_note_serves_the_same_model_elsewhere_and_says_where_it_was_measured(self):
+        from wama.model_manager.models import AIModel
+        from wama.model_manager.services.internal_quality import item_measures
+        from wama.model_manager.services.quality_facts import facts_by_key, quality_facts
+        _bench_row(1, 'one:m', 0.2)
+        _bench_row(2, 'two:other', 0.3)
+        scores = internal_scores(self.lot)
+        self.assertEqual({'one:m', 'two:m', 'two:m:batch', 'two:other'}, set(scores), 'no local version')
+        told = {key: [(e['value'], e['rank'], e['population'], e['note_of'], e['measured_on'])
+                      for e in scores[key]] for key in scores}
+        self.assertEqual([(0.2, 1, 2, 'one:m', [])], told['one:m'])
+        self.assertEqual([(0.2, 1, 2, 'one:m', ['one:m'])], told['two:m'], 'one model in the population')
+        self.assertEqual([(0.3, 2, 2, 'two:other', [])], told['two:other'])
+        # Asked without the model that was measured, the note is still found.
+        alone = internal_scores(['two:m', 'two:m:batch'])
+        self.assertEqual([(0.2, 1, 'two:m')] * 2,
+                         [(e['value'], e['population'], e['note_of']) for k in alone for e in alone[k]])
+        self.assertEqual({'one:m', 'two:other'}, set(internal_scores()), 'the measured ones only')
+        self.assertEqual({'two:m'}, set(item_measures(['two:m'], 'lpips', 'bicubic_x4_v1', 'lower')))
+        sheet = facts_by_key(quality_facts(AIModel.objects.get(model_key='two:m')))
+        self.assertIn('mesuré sur one:m', ' '.join(sheet['internal']))
+
+    def test_its_own_measure_comes_first(self):
+        _bench_row(1, 'one:m', 0.2)
+        _bench_row(2, 'two:m', 0.4)
+        scores = internal_scores(self.lot)
+        self.assertEqual((0.4, [], 'two:m'), tuple(scores['two:m'][0][k] for k in
+                                                   ('value', 'measured_on', 'note_of')))
+        self.assertEqual(0.2, scores['one:m'][0]['value'])
+
+    def test_two_providers_are_never_mixed_into_one_note(self):
+        """Fresh reader of the same day : shared reference by reference, the measure of a twin on ANOTHER
+        set entered the note of a model already ranked, and took its rank and its peer's away."""
+        _bench_row(1, 'one:m', 0.1)
+        _bench_row(2, 'two:other', 0.2)
+        before = {k: (v[0]['value'], v[0]['rank'], v[0]['population']) for k, v in
+                  internal_scores(['one:m', 'two:other']).items()}
+        self.assertEqual({'one:m': (0.1, 1, 2), 'two:other': (0.2, 2, 2)}, before)
+        _bench_row(3, 'two:m', 0.5, reference='another-set')
+        scores = internal_scores(self.lot)
+        self.assertEqual(before, {k: (scores[k][0]['value'], scores[k][0]['rank'], scores[k][0]['population'])
+                                  for k in before})
+        self.assertEqual((0.5, []), (scores['two:m'][0]['value'], scores['two:m'][0]['measured_on']))
+        self.assertEqual(['one:m'], scores['two:m:batch'][0]['measured_on'], 'one holder, not both')
+
+    def test_one_note_read_twice_is_not_a_comparison(self):
+        """The draw needs two MODELS measured : two providers of one model would have compared it to
+        itself, and set aside a model never measured."""
+        from wama.model_manager.models import AIModel
+        from wama.model_manager.services import model_selector
+        _bench_row(1, 'one:m', 0.2)
+        candidates = list(AIModel.objects.filter(model_key__in=self.lot))
+        self.assertFalse(model_selector._internal_values(candidates)[0])
+        # … nor are two notes of ONE model, measured twice by explicit choice.
+        _bench_row(3, 'two:m', 0.4)
+        self.assertFalse(model_selector._internal_values(candidates)[0])
+        ResultEvaluation.objects.filter(model_key='two:m').delete()
+        _bench_row(2, 'two:other', 0.3)
+        values = model_selector._internal_values(candidates)[0]
+        self.assertTrue(values)
+        held = {m.model_key for m in candidates if values.get(id(m)) is not None}
+        self.assertEqual({'one:m', 'two:m', 'two:m:batch', 'two:other'}, held)
+
+    def test_at_equal_note_the_measured_provider_is_drawn(self):
+        """Read on the real draws : Gemma 4 moved from the provider measured to the first by name."""
+        from wama.model_manager.services.model_selector import select_model
+        _bench_row(1, 'two:m', 0.2)
+        _bench_row(2, 'two:other', 0.3)
+        drawn = select_model(model_type='upscaling', quality_intent=100, downloaded_only=False,
+                             cloud_keys={'one:m', 'two:m', 'two:m:batch', 'two:other'})
+        self.assertEqual('two:m', drawn.model_key)
+
+
 def _bench_row(object_id, model_key, value, *, metric='lpips', direction='lower',
                reference='div2k-val', requirement=''):
     return ResultEvaluation.objects.create(
@@ -907,7 +1004,7 @@ class PrincipalScaleTest(TestCase):
 
         from wama.model_manager.services.model_selector import _internal_values
         models = [SimpleNamespace(model_key=k, capabilities={'task': task}) for k in ('asr:a', 'asr:b')]
-        values, _ties, _direction, _restriction = _internal_values(models)
+        values = _internal_values(models)[0]
         return {m.model_key: values.get(id(m)) for m in models}
 
     def test_the_principal_scale_ranks_and_without_it_the_stage_abstains(self):

@@ -268,6 +268,52 @@ class BenchEntryTest(TestCase):
         self.assertTrue(sent['queued'])
         queued.assert_called_once_with(['test:up-new'])
 
+    def test_a_model_measured_at_another_provider_enters_on_explicit_choice_only(self):
+        """2026-12-27 (Fabien : « un refus automatique, mais la possibilité de le faire par décision et
+        choix explicite ») : the same remote model (one declared repository) is not measured twice."""
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        from wama.model_manager.models import EXECUTION_CLOUD
+        AIModel.objects.filter(model_key__in=('test:up-a', 'test:up-new')).update(
+            execution=EXECUTION_CLOUD, platform_ref='huggingface:org/up')
+        self.assertEqual([], [c for c in measures.missing_cells(['test:up-new'])
+                              if c['set'] == self._set().key])
+        out = StringIO()
+        with mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
+            result = evaluation.enroll('test:up-new')
+            call_command('measure_models', enroll=['test:up-new'], stdout=out)
+            delay.assert_not_called()
+            call_command('measure_models', enroll=['test:up-new'], remeasure=True, stdout=out)
+        self.assertEqual(('test:up-a', []), (result['skipped'][0]['measured_on'], result['entered']))
+        self.assertIn('--remeasure', result['skipped'][0]['reason'])
+        delay.assert_called_once_with('upscale', 'upscale_test_v1', 'test:up-new', 40, None,
+                                      entry=self._set().key, remeasure=True)
+        # The replay carries the choice to the bench.
+        from wama.model_manager.tasks import replay_bench_task
+        with mock.patch('wama.model_manager.services.bench.run_bench', return_value=[]) as run:
+            replay_bench_task('upscale', 'upscale_test_v1', 'test:up-new', remeasure=True)
+        self.assertTrue(run.call_args.kwargs['remeasure'])
+        # Two twins entered together : the second is refused at its turn, which is not a failure.
+        said = [{'model': 'test:up-new', 'error': 'déjà mesuré', 'measured_on': 'test:up-a'}]
+        with mock.patch('wama.model_manager.services.bench.replay', return_value=said):
+            replay_bench_task('upscale', 'upscale_test_v1', 'test:up-new', entry=self._set().key)
+        self.assertIsNone(evaluation.recent_entry(AIModel.objects.get(model_key='test:up-new'), self._set().key))
+
+    def test_a_card_that_measured_nothing_does_not_stand_for_a_note(self):
+        """A lot counts the models of its posted and failed cards too (`EvaluationSet.models`, so as not to
+        post them twice) : none of them is a note another provider could read."""
+        import dataclasses
+
+        from wama.model_manager.models import EXECUTION_CLOUD
+        AIModel.objects.filter(model_key__in=('test:up-a', 'test:up-new')).update(
+            execution=EXECUTION_CLOUD, platform_ref='huggingface:org/up')
+        for measured, missing in ((frozenset({'test:up-b'}), 1), (None, 0)):
+            one = dataclasses.replace(self._set(), measured=measured)
+            self.assertEqual(missing, len(measures.missing_cells(['test:up-new'], sets=[one])), measured)
+            self.assertEqual(missing, len(evaluation.enroll('test:up-new', dry_run=True, sets=[one])['entered']))
+
     def test_a_model_already_measured_does_not_enter_again(self):
         with mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
             result = evaluation.enroll('test:up-a')

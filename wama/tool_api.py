@@ -2456,6 +2456,7 @@ def _internal_summary(m, internal=None) -> list:
     internal = internal_readings([m.model_key]) if internal is None else internal
     return [{**{k: s[k] for k in ('scale', 'value', 'direction', 'items', 'unit', 'rank',
                                   'population', 'measured_until')},
+             **({'measured_on': s['measured_on']} if s.get('measured_on') else {}),
              'reports': s.get('reports') or []}
             for s in internal.get(m.model_key) or []]
 
@@ -2473,7 +2474,8 @@ def get_ai_model(user, model_key: str) -> dict:
     applies — `license` is then only the licence of its weights, for information),
     platform_ref, quality_index, `benchmark` (third-party score, or null), `internal_quality`
     (what WAMA measured itself against human references, each scale with the WAMA `reports`
-    that present it — give the user that link), `quality` (the model's QUALITY SHEET in plain
+    that present it — give the user that link; `measured_on`: the note was measured on the SAME
+    model served by another provider), `quality` (the model's QUALITY SHEET in plain
     words, the one the model manager and the model constellation show: what ranks it in an automatic
     draw, WAMA measures, unified-index capacity per family, third-party bench, learned speed, a
     removal proposal with its reason — each {label, text, links?}), states. For the install choices

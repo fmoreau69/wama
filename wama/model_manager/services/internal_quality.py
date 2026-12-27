@@ -481,6 +481,60 @@ def common_items(members: Dict[str, dict], anchors=()) -> tuple:
     return [], []
 
 
+def _scale_of(row) -> tuple:
+    return row.metric, row.protocol, row.direction
+
+
+def _with_shared_notes(base, model_keys) -> list:
+    """`[(clé, ligne)]` — les lignes de mesure de chaque modèle demandé : les siennes ; et, sur une échelle
+    (métrique, protocole) où il n'a RIEN, celles du MÊME modèle servi par un autre fournisseur
+    (`cloud_models.served_elsewhere` ; décision de Fabien, 2026-12-27 : la note d'un modèle sert aussi au même
+    modèle servi ailleurs ; une version locale compressée garde la sienne). Jamais un mélange : la note de
+    deux fournisseurs réunis ne serait celle d'aucun, et changerait la population où il se classe (relecteur
+    neuf du même jour). Quand plusieurs jumeaux ont une note, celui qui a mesuré le plus d'items. Rien ne
+    s'écrit : le partage est une lecture."""
+    from .cloud_models import served_elsewhere
+    keys = list(dict.fromkeys(model_keys))
+    pairs = [(r.model_key, r) for r in base.filter(model_key__in=keys)]
+    twins = served_elsewhere(keys, base.order_by().values('model_key'))
+    if not twins:
+        return pairs
+
+    held: Dict[str, Dict[tuple, list]] = {}
+    for key, row in pairs:
+        held.setdefault(key, {}).setdefault(_scale_of(row), []).append(row)
+    for row in base.filter(model_key__in=set().union(*twins.values()) - set(keys)):
+        held.setdefault(row.model_key, {}).setdefault(_scale_of(row), []).append(row)
+
+    def measured_items(rows):
+        return sum(len((r.detail or {}).get(PER_ITEM_KEY) or ()) or 1 for r in rows)
+
+    for key, others in twins.items():
+        own = held.get(key) or {}
+        for scale in sorted({scale for o in others for scale in held.get(o) or ()} - set(own), key=repr):
+            holder = min((o for o in others if scale in (held.get(o) or {})),
+                         key=lambda o: (-measured_items(held[o][scale]), o))
+            pairs += [(key, row) for row in held[holder][scale]]
+    return pairs
+
+
+def _one_key_per_note(pairs) -> Dict[tuple, str]:
+    """`{(échelle, clé): clé qui la représente}` — les modèles qui lisent exactement les MÊMES lignes sur une
+    échelle (un modèle et ses jumeaux, `_with_shared_notes`) n'y font qu'UN : comptés chacun, ils
+    gonfleraient la population d'un rang, et un modèle seul mesuré se comparerait à lui-même. Le
+    représentant est celui qui a la mesure, s'il est demandé ; sinon le premier par ordre de clé."""
+    read: Dict[tuple, set] = {}
+    owners = set()
+    for key, row in pairs:
+        read.setdefault((_scale_of(row), key), set()).add(row.pk)
+        if row.model_key == key:
+            owners.add((_scale_of(row), key))
+    chosen: Dict[tuple, str] = {}
+    for (scale, key), pks in sorted(read.items(), key=lambda kv: (kv[0] not in owners, repr(kv[0]))):
+        chosen.setdefault((scale, frozenset(pks)), key)
+    return {(scale, key): chosen[(scale, frozenset(pks))] for (scale, key), pks in read.items()}
+
+
 def internal_scores(model_keys: Optional[Iterable[str]] = None,
                     family: str = '', usage: str = '', common: bool = False,
                     anchors=(), group: str = '') -> Dict[str, List[dict]]:
@@ -518,6 +572,10 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None,
     — comparée elle aussi sur ses items communs. La sélection la lit avant la famille entière
     (`model_selector._internal_values`). Plusieurs groupes (une liste) : une part par groupe — la
     paire, puis ses replis (`measures.group_fallbacks`, la même langue cible, décision 5 du même jour).
+    Un modèle DISTANT sans mesure à lui lit celle du même modèle servi ailleurs (`_with_shared_notes`,
+    2026-12-27) : `measured_on` nomme alors qui a été mesuré ([] pour ses propres mesures), et `note_of`
+    est la clé commune à ceux qui lisent la même note — un seul modèle pour un rang, une population, un
+    tirage. Sans `model_keys`, seuls sortent les modèles mesurés eux-mêmes.
     """
     import hashlib
     from wama.common.models import ResultEvaluation
@@ -526,8 +584,6 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None,
     rows = (ResultEvaluation.objects.exclude(model_key='')
             .exclude(model_key__startswith=EXTERNAL_PREFIX)
             .exclude(value__isnull=True))
-    if model_keys is not None:
-        rows = rows.filter(model_key__in=list(model_keys))
 
     groups: Dict[tuple, dict] = {}
 
@@ -555,14 +611,22 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None,
     serving = _UsageRows(usage)
     grouped_parts = [group_family(family, g)
                      for g in ([group] if isinstance(group, str) else list(group or ()))]
-    rows = list(rows.only('model_key', 'metric', 'protocol', 'direction', 'object_type',
-                          'object_id', 'app', 'reference_sha256', 'reference_name', 'detail',
-                          'measured_at'))
+    rows = rows.only('model_key', 'metric', 'protocol', 'direction', 'object_type',
+                     'object_id', 'app', 'reference_sha256', 'reference_name', 'detail', 'measured_at')
+    pairs = ([(r.model_key, r) for r in rows] if model_keys is None
+             else _with_shared_notes(rows, model_keys))
+    stands_for = _one_key_per_note(pairs)
+    measured_on: Dict[tuple, set] = {}
+    for key, r in pairs:
+        measured_on.setdefault((_scale_of(r), key), set()).add(r.model_key)
+    # Une note lue par plusieurs clés se calcule UNE fois, sous celle qui la représente.
+    pairs = [(key, r) for key, r in pairs if stands_for[(_scale_of(r), key)] == key]
+    rows = [r for _key, r in pairs]
     mixed = _mixed_populations(rows) if common else set()
     # (métrique, protocole, sens, part, espace) → {modèle: {'items', 'parts', 'detail', 'rows'}} — les
     # parts d'une ligne comparable sur ses items communs, gardées jusqu'à connaître les autres modèles.
     spaced: Dict[tuple, Dict[str, dict]] = {}
-    for r in rows:
+    for own_key, r in pairs:
         detail = r.detail or {}
         per_item = detail.get(PER_ITEM_KEY)
         per_item = per_item if isinstance(per_item, dict) else None
@@ -589,7 +653,7 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None,
             if space and items:
                 member = spaced.setdefault(
                     (r.metric, r.protocol, r.direction, part_family, space), {}).setdefault(
-                    r.model_key, {'items': {}, 'parts': [], 'detail': detail, 'rows': []})
+                    own_key, {'items': {}, 'parts': [], 'detail': detail, 'rows': []})
                 for name, counts in items.items():
                     try:
                         e, n = float(counts[0] or 0), float(counts[1] or 0)
@@ -601,13 +665,15 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None,
                 member['parts'].append((reference, errors, length, detail, seen))
                 member['rows'].append(seen)
                 continue
-            add(r.model_key, r.metric, r.protocol, r.direction, part_family, reference, errors,
+            add(own_key, r.metric, r.protocol, r.direction, part_family, reference, errors,
                 length, detail, [seen])
 
     # Les lignes d'un même espace déclaré : sur leurs items communs ; un modèle qui ne les recoupe pas assez
     # garde ses parts entières, comme sans `common`.
     for (metric, protocol, direction, part_family, space), members in spaced.items():
-        kept, names = common_items({k: m['items'] for k, m in members.items()}, anchors)
+        kept, names = common_items(
+            {k: m['items'] for k, m in members.items()},
+            {stands_for.get(((metric, protocol, direction), a), a) for a in anchors or ()})
         shared = (f'{SPACE_TAG}{space}:' + hashlib.sha256('\n'.join(names).encode('utf-8'))
                   .hexdigest()[:16]) if kept else ''
         for model_key, member in members.items():
@@ -658,9 +724,16 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None,
             entry['population'] = len(group)
             entry['rank'] = position
 
-    for entries in scales.values():
+    # Chaque clé qui lit une note en reçoit l'échelle, rang compris, et dit sur qui elle a été mesurée.
+    shared: Dict[str, List[dict]] = {}
+    for (scale, key), standing in stands_for.items():
+        for e in scales.get(standing) or ():
+            if (e['metric'], e['protocol'], e['direction']) == scale:
+                shared.setdefault(key, []).append({
+                    **e, 'note_of': standing, 'measured_on': sorted(measured_on[(scale, key)] - {key})})
+    for entries in shared.values():
         entries.sort(key=lambda e: e['scale'])
-    return scales
+    return shared
 
 
 #: Le détail d'une ligne qui porte ses ITEMS (un banc : une ligne par modèle, ses images dedans) —
@@ -682,18 +755,18 @@ def item_measures(model_keys: Iterable[str], metric: str, protocol: str,
     sert cet usage.
     `common` (2026-12-24) : l'item d'une ligne de banc dont la référence vient d'un jeu déclaré se
     nomme par l'espace qu'elle DÉCLARE (`SPACE_TAG`, `ITEM_SPACE_KEY`) au lieu de l'empreinte — deux populations du même
-    jeu partagent alors leurs items communs (`internal_scores(common=True)`)."""
+    jeu partagent alors leurs items communs (`internal_scores(common=True)`).
+    Un distant sans mesure à lui lit celle de son jumeau, comme `internal_scores` (`_with_shared_notes`)."""
     from wama.common.models import ResultEvaluation
 
-    rows = (ResultEvaluation.objects.filter(model_key__in=list(model_keys), metric=metric,
-                                            protocol=protocol, direction=direction)
+    rows = (ResultEvaluation.objects.filter(metric=metric, protocol=protocol, direction=direction)
             .exclude(value__isnull=True).only('model_key', 'metric', 'protocol', 'direction',
                                               'reference_sha256', 'reference_name', 'detail'))
+    pairs = _with_shared_notes(rows, model_keys)
     serving = (_UsageRows(family[len(USAGE_TAG):]) if family.startswith(USAGE_TAG) else None)
-    rows = list(rows)
-    spaced = common and bool(_mixed_populations(rows))
+    spaced = common and bool(_mixed_populations([r for _key, r in pairs]))
     measures: Dict[str, Dict[tuple, List[float]]] = {}
-    for r in rows:
+    for own_key, r in pairs:
         detail = r.detail or {}
         if serving is not None:
             if not serving.serves(r.reference_name):
@@ -711,7 +784,7 @@ def item_measures(model_keys: Iterable[str], metric: str, protocol: str,
             parts = {(origin, str(name)): counts for name, counts in per_item.items()}
         else:
             parts = {(r.reference_sha256,): [detail.get('errors'), detail.get('reference_length')]}
-        own = measures.setdefault(r.model_key, {})
+        own = measures.setdefault(own_key, {})
         for item, counts in parts.items():
             try:
                 errors, length = float(counts[0] or 0), float(counts[1] or 0)

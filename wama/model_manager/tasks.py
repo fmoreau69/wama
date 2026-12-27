@@ -214,7 +214,7 @@ def enroll_models_task(keys):
 
 @shared_task(name='model_manager.replay_bench')
 def replay_bench_task(protocol: str, benchmark: str, model_key: str, limit: int = 0,
-                      threshold=None, entry: str = '', deadline: str = ''):
+                      threshold=None, entry: str = '', deadline: str = '', remeasure: bool = False):
     """
     Rejoue UN protocole du banc pour UN modèle, rangé (`bench.replay`) : l'entrée d'un modèle dans un
     banc déjà passé. Calcul GPU : file `gpu`, palier bas, derrière tout traitement d'utilisateur.
@@ -222,7 +222,8 @@ def replay_bench_task(protocol: str, benchmark: str, model_key: str, limit: int 
     de l'ensemble où il entre — un échec y est TRACÉ (`model_evaluation.note_entry`), dit par la nuit.
     `deadline` (ISO) : l'échéance de la campagne qui l'a posé (C8, 2026-12-21) — passée, le passage
     ne part pas ; un banc joué la nuit s'arrête avant elle. Dans les deux cas son entrée est oubliée
-    (`model_evaluation.forget_entry`) : la nuit suivante le reprend.
+    (`model_evaluation.forget_entry`) : la nuit suivante le reprend. `remeasure` : le choix explicite de
+    mesurer un modèle déjà mesuré chez un autre fournisseur (`bench.run_bench`).
     """
     from django.utils import timezone
     from django.utils.dateparse import parse_datetime
@@ -239,9 +240,13 @@ def replay_bench_task(protocol: str, benchmark: str, model_key: str, limit: int 
     started = time.monotonic()
     try:
         measures = replay(protocol, benchmark, model_key, limit=limit, threshold=threshold,
-                          deadline=until)
+                          deadline=until, **({'remeasure': True} if remeasure else {}))
     except Exception as e:
         measures = [{'model': model_key, 'error': f'{type(e).__name__}: {e}'}]
+    # Refusé parce que son jumeau a été mesuré entre-temps (deux entrés ensemble) : pas un échec.
+    if entry and measures and all(m.get('measured_on') for m in measures):
+        forget_entry(model_key, entry)
+        return [{'model': m['model'], 'error': None, 'measured_on': m['measured_on']} for m in measures]
     failed = '; '.join(str(m['error']) for m in measures if m.get('error'))
     if entry and (failed or not measures):
         note_entry(model_key, entry, failed or "le banc n'a rien rendu")

@@ -1988,7 +1988,7 @@ def recall_candidates(sample: str) -> list:
     return _class_candidates(read_recall_reference(sample)['class'])
 
 
-from .code_bench import (CODE_FIX_OBJECT, CODE_FIX_TASK, bench_code_fix,  # noqa: E402
+from .code_bench import (CODE_FIX_OBJECT, CODE_FIX_PROTOCOL, CODE_FIX_TASK, bench_code_fix,  # noqa: E402
                          code_fix_candidates)
 
 # Un protocole par FAMILLE de tache. Ajouter une tache = ajouter une entree ici, jamais une
@@ -2136,12 +2136,13 @@ def replay_options(protocol: str, reference: str, details: list) -> tuple:
 
 
 def replay(protocol: str, benchmark: str, model_key: str, *, limit: int = 0,
-           threshold: Optional[float] = None, deadline=None) -> list:
+           threshold: Optional[float] = None, deadline=None, remeasure: bool = False) -> list:
     """Rejoue UN protocole rangé pour UN modèle, avec les options de la commande `bench` (le même
     seuil, le même échantillon) et `--record` — l'entrée d'un modèle dans un banc déjà passé.
     `deadline` : l'échéance de la nuit, passée aux bancs joués la nuit (`NIGHT_REPLAY`) qui
-    s'arrêtent avant elle."""
-    options = {}
+    s'arrêtent avant elle. `remeasure` : le choix explicite de mesurer un modèle déjà mesuré chez un
+    autre fournisseur (`run_bench`)."""
+    options = {'remeasure': True} if remeasure else {}
     if deadline is not None and protocol in NIGHT_REPLAY:
         options['deadline'] = deadline
     # Sans seuil rangé, celui de la fonction du banc (son défaut, le même que la commande `bench`).
@@ -2179,13 +2180,38 @@ def available_tasks() -> list:
     return sorted(PROTOCOLS)
 
 
-def run_bench(task: str, sample: str, *, models: Optional[list] = None, **options) -> list:
+#: Les bancs qui mesurent un modèle DISTANT (`ACCOUNT_BOUND`) : où et sous quel protocole ils rangent sa note.
+REMOTE_NOTES = {ModelTask.OCR.value: (OCR_TESTS_OBJECT, OCR_TESTS_PROTOCOL),
+                ModelTask.TRANSLATION.value: (TRANSLATION_OBJECT, TRANSLATION_PROTOCOL),
+                CODE_FIX_TASK: (CODE_FIX_OBJECT, CODE_FIX_PROTOCOL)}
+
+
+def _measured_twin(entry, task: str) -> str:
+    """Le modèle dont la note, sous le protocole ACTUEL de ce banc, sert aussi à `entry` — le même, chez un
+    autre fournisseur (`model_evaluation.measured_elsewhere`) —, '' sans lui. Tous jeux compris : c'est par
+    échelle que la note se partage. Une note d'un ancien protocole ne se lit plus, elle ne refuse rien."""
+    from wama.common.models import ResultEvaluation
+
+    from .model_evaluation import measured_elsewhere
+    if task not in REMOTE_NOTES:
+        return ''
+    kind, protocol = REMOTE_NOTES[task]
+    return measured_elsewhere(entry.model_key, ResultEvaluation.objects.filter(
+        app=RECALL_APP, object_type=kind, protocol=protocol).exclude(model_key='')
+        .values_list('model_key', flat=True))
+
+
+def run_bench(task: str, sample: str, *, models: Optional[list] = None, remeasure: bool = False,
+              **options) -> list:
     """
     Passe chaque modele de `tache` sur `echantillon` et rend des mesures comparables.
 
     Un modele qui echoue n'interrompt pas le banc : il rend son erreur, parce qu'un modele
     illisible (poids TorchScript, format inattendu) est un RESULTAT — c'est ainsi qu'on a
     repere `yolopv2.pt`.
+
+    Une mesure RANGÉE (`record`) d'un modèle que ce banc a déjà mesuré chez un autre fournisseur est
+    refusée, et la ligne le dit (`measured_on`) — sauf `remeasure`, le choix explicite (Fabien, 2026-12-27).
     """
     protocol = PROTOCOLS.get(task)
     if protocol is None:
@@ -2219,9 +2245,16 @@ def run_bench(task: str, sample: str, *, models: Optional[list] = None, **option
     from wama.common.services.source_quota import in_background
     for m in candidates:
         try:
-            with in_background():
-                measure = protocol(m, sample, **options)
-            measure['error'] = None
+            holder = _measured_twin(m, task) if options.get('record') and not remeasure else ''
+            if holder:
+                from .model_evaluation import MEASURED_ELSEWHERE_TEXT
+                measure = {'outputs': None, 'mean_confidence': None, 'load_s': None, 'inference_s': None,
+                           'saturated': False, 'measured_on': holder,
+                           'error': MEASURED_ELSEWHERE_TEXT.format(holder=holder)}
+            else:
+                with in_background():
+                    measure = protocol(m, sample, **options)
+                measure['error'] = None
         except Exception as e:
             measure = {'outputs': None, 'mean_confidence': None, 'load_s': None,
                       'inference_s': None, 'saturated': False, 'error': f"{type(e).__name__}: {e}"}

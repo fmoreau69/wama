@@ -812,6 +812,68 @@ class OcrTestsBenchTest(TestCase):
         self.assertIn("pas un candidat de la tâche 'ocr'", by_model['albert:gemma-4-31b-it'])
 
 
+class MeasuredElsewhereTest(TestCase):
+    """2026-12-27, Fabien : a remote model already noted at another provider is not measured again, except
+    by an explicit choice ; what the refusal must NOT stop : completing one's own note, a measure that is
+    not kept, a note of a former protocol, a local version."""
+
+    def _played(self, key, **options):
+        from wama.model_manager.services import bench
+        folder = tempfile.mkdtemp(prefix='wama_test_elsewhere_')
+        self.addCleanup(shutil.rmtree, folder, True)
+        sample = os.path.join(folder, 'reference.json')
+        with open(sample, 'w', encoding='utf-8') as f:
+            json.dump({'name': 'any_set'}, f)
+        candidates = bench.AIModel.objects.filter(model_key=key)
+        with mock.patch.dict(bench.CANDIDATES, {'translation': lambda sample: list(candidates)}), \
+                mock.patch.dict(bench.PROTOCOLS, {'translation': lambda m, sample, **o: {'outputs': 1}}):
+            measure = bench.run_bench('translation', sample, models=[key], **options)[0]
+        self.assertEqual(measure['outputs'] is None, bool(measure.get('measured_on')))
+        return measure.get('measured_on') or 'played'
+
+    def test_only_an_explicit_choice_measures_it_again(self):
+        from wama.common.models import ResultEvaluation
+        from wama.model_manager.models import EXECUTION_CLOUD, AIModel
+        for key, repo, execution in (('one:m', 'org/m', EXECUTION_CLOUD), ('two:m', 'org/m', EXECUTION_CLOUD),
+                                     ('two:other', 'org/other', EXECUTION_CLOUD), ('here:m', 'org/m', 'local')):
+            AIModel.objects.create(model_key=key, name=key, source=key.split(':')[0], model_type='llm',
+                                   execution=execution, platform_ref=f'huggingface:{repo}')
+        from wama.model_manager.services import bench
+        self.assertEqual(set(bench.ACCOUNT_BOUND), set(bench.REMOTE_NOTES), 'every bench a remote model enters')
+
+        def noted(object_id, key, protocol=bench.TRANSLATION_PROTOCOL):
+            return ResultEvaluation.objects.create(
+                app='model_manager', object_type=bench.TRANSLATION_OBJECT, object_id=object_id, metric='any',
+                value=1.0, model_key=key, direction='lower', protocol=protocol, reference_name='set_v1', detail={})
+        former = noted(1, 'one:m', 'former_v0')
+        self.assertEqual('played', self._played('two:m', record=True), 'a former protocol is read no more')
+        former.delete()
+        noted(1, 'one:m')
+        self.assertEqual('one:m', self._played('two:m', record=True))
+        self.assertEqual(['played'] * 5, [
+            self._played('two:m', record=True, remeasure=True), self._played('two:m'),
+            self._played('one:m', record=True), self._played('two:other', record=True),
+            self._played('here:m', record=True)])
+        # Measured by explicit choice : from then on it completes its OWN note.
+        noted(2, 'two:m')
+        self.assertEqual('played', self._played('two:m', record=True))
+
+    def test_the_command_says_the_refusal_and_asks_for_named_models(self):
+        from io import StringIO
+
+        from django.core.management import CommandError, call_command
+        said = {'model': 'two:m', 'measured_on': 'one:m', 'error': 'déjà mesuré chez « one:m »' + '.' * 120 + 'FIN'}
+        out = StringIO()
+        command = 'wama.model_manager.management.commands.bench'
+        with mock.patch(f'{command}.run_bench', return_value=[said]), \
+                mock.patch(f'{command}.models_for_task', return_value=[mock.Mock()]):
+            with tempfile.NamedTemporaryFile(suffix='.json') as f:
+                call_command('bench', task='upscale', media=f.name, stdout=out)
+                with self.assertRaises(CommandError):
+                    call_command('bench', task='upscale', media=f.name, remeasure=True, record=True, stdout=out)
+        self.assertIn('FIN', out.getvalue(), 'the whole reason, not its first line cut')
+
+
 class TranslationBenchTest(TestCase):
     """2026-12-20 (Fabien : « oui pour la tâche translation et FLORES+ ») : the TRANSLATION of the
     sentences of an aligned set (FLORES+ layout), each through the common translator with the

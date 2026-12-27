@@ -2352,6 +2352,14 @@ pour ce que `themes.py` déclare autrement.
   15 et 22/11 — c'est le point 1 de 11.3, toujours ouvert. Le 22/11, la campagne hebdomadaire a
   aussi eu **406 échecs sur 442** (surtout des erreurs 500 sur les pages des jumelles) ; le
   quotidien du 24/11 en compte 24. Non attribué ici.
+- *2026-12-27, un test qui remplace `celery.result.AsyncResult` AVANT le premier usage de Celery casse
+  tout son processus* (`RouteUniqueDInstallationTest.test_a_second_request…`, `tests.py` du model
+  manager, depuis le 2026-11-11) : la finalisation de l'application Celery lève sur le bouchon
+  (`AttributeError: __name__`), mais Celery se dit déjà finalisé — les tâches suivantes sont
+  `NotRegistered`. Rouge selon l'ORDRE : 6 des 19 tests de cette classe jouée seule, 13 de `tests_measures`
+  placés après elle ; aucun quand un test d'avant a déjà touché une tâche. Prouvé en finalisant Celery avant
+  la suite : les 13 disparaissent. ⏳ Remède proposé, non fait : `current_app.finalize()` dans le lanceur de
+  tests commun (il couvre les neuf autres endroits qui posent ce bouchon).
 
 ⚠ Les limites mesurées ici évoluent : chaque chiffre est daté et se REMESURE à l'ouverture de la
 session dédiée (les rapports nocturnes le permettent sans rien relancer).

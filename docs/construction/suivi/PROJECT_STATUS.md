@@ -57,7 +57,6 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:qualite-auto-amelioration` — gouvernance de l'auto-amélioration : humain toujours pour les consignes ; auto-ajustement borné pour les paramètres numériques ?
   - `decision:qualite-accord-entre-familles` — la consistance de lignée dans M6 : pondérer l'accord par la diversité des familles (deux YOLO ≠ un YOLO + un DETR) — déclarer la famille où…
   - `decision:modele-neuf-face-aux-mesures` — Modèle neuf face aux modèles mesurés — piste de Fabien, ⏳ à discuter : sur les modèles qui ont À LA FOIS une mesure interne et des notes a…
-  - `decision:note-partagee-entre-fournisseurs` — la note d'un modèle sert-elle aussi au même modèle servi ailleurs (au tirage, et pour ne pas le réévaluer) ? Et une version quantifiée…
   - `decision:transcriber-manifeste-translategemma` — Décision de Fabien attendue : ce modèle ne figure plus parmi ceux que les menus du Transcriber proposent — retrait voulu (le manifeste se…
 - **[Harnais d'agents — état de l'art](../ia/WAMA_HARNESS.md)**
   - `decision:assistant-liste-outils-une-fois` — ne plus envoyer la liste d'outils DEUX fois (texte et déclaration native) à un modèle qui reçoit la déclaration
@@ -707,7 +706,7 @@ le commit de ce chantier). Le fichier `cp_index_altered.js`, non suivi à la rac
 → Supprimé le soir (accord de Fabien) : une copie de l'`index.js` du cam_analyzer (`e78665350`), une ligne vidée, reste d'une
 contre-épreuve ; rien ne le lisait.
 
-## §SUITE — 2026-12-26 (soir), « NOTES, ÉVALUATIONS : REPRISE DES MESURES INTERROMPUES, DISPONIBILITÉ PAR FOURNISSEUR » — livré — 🔚 `decision:note-partagee-entre-fournisseurs` (`WAMA_QUALITE §10.13`)
+## §SUITE — 2026-12-26 (soir), « NOTES, ÉVALUATIONS : REPRISE DES MESURES INTERROMPUES, DISPONIBILITÉ PAR FOURNISSEUR » — livré — 🔚 note partagée entre fournisseurs : ✅ tranchée et livrée le 2026-12-27 (`WAMA_QUALITE §10.13`)
 
 Réponses de Fabien au bloc du matin ; détail et avis du concile : `WAMA_QUALITE §10.13`, bloc
 « Évaluations interrompues, disponibilité par fournisseur ».
@@ -801,7 +800,7 @@ la règle est à `CARD_DESIGN` (« un menu sans sa liste garde la valeur enregis
 - **Rouges** (neuf parts, 02 h 20) : les mêmes que ceux nommés au bloc du 26/12, aucun dans ces fichiers.
 - **Contrôles** : `check_docs` 0 cassée, 0 périmée sur 5 566 ; `check_redundancy` 241, aucune dans ces fichiers.
 
-## §CLÔTURE — 2026-12-27, « ÉVALUATIONS : TRADUCTION DISTANTE EN FLUX, RELANCE D'UN MODÈLE LOCAL » — ✅ commité (`bac56025d`, `fbc5ae736`, `1c6ad9b56`), non poussé — 🔚 `decision:note-partagee-entre-fournisseurs`, puis en-fr des deux modèles d'Albert
+## §CLÔTURE — 2026-12-27, « ÉVALUATIONS : TRADUCTION DISTANTE EN FLUX, RELANCE D'UN MODÈLE LOCAL » — ✅ commité (`bac56025d`, `fbc5ae736`, `1c6ad9b56`), non poussé — 🔚 note partagée entre fournisseurs : ✅ tranchée et livrée le 2026-12-27, puis en-fr des deux modèles d'Albert
 
 Décisions de Fabien du jour et détail : `WAMA_QUALITE §10.13`, « Décisions du 2026-12-27 ».
 - ✅ Traduction distante en flux et bornée ; une boucle est comptée au modèle, une panne à sa source. Llama a ses 28 paires.

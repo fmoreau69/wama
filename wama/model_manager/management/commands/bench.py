@@ -122,6 +122,9 @@ class Command(BaseCommand):
         parser.add_argument('--user', default='',
                             help="ocr : le compte (nom d'utilisateur) dont la cle et le profil de "
                                  "confidentialite servent un modele distant.")
+        parser.add_argument('--remeasure', action='store_true',
+                            help="Avec --record et --models : mesure un modele que ce banc a deja mesure chez "
+                                 "un autre fournisseur (sans cela il est refuse : il lit la meme note).")
         parser.add_argument('--pairs', default='',
                             help="translation : les seuls sens mesures (`en-de,de-en`), une mesure "
                                  "par langue qui se reprend langue par langue ; avec --record, la "
@@ -169,6 +172,12 @@ class Command(BaseCommand):
                 raise CommandError("--pairs : protocole translation seulement")
             protocol_options['pairs'] = [p.strip() for p in options['pairs'].split(',') if p.strip()]
 
+        if options['remeasure']:
+            # Un choix explicite nomme ses modeles : jamais toute une tache remesuree d'un coup.
+            if not (options['models'] and options['record']):
+                raise CommandError("--remeasure : avec --record et --models seulement")
+            protocol_options['remeasure'] = True
+
         try:
             measures = run_bench(task, media,
                              models=[m for m in options['models'].split(',') if m.strip()] or None,
@@ -206,6 +215,10 @@ class Command(BaseCommand):
             return (x['error'] is not None, -(x['outputs'] or 0))
 
         for m in sorted(measures, key=_order):
+            if m.get('measured_on'):
+                # Un refus, pas une panne : dit en entier.
+                self.stdout.write(self.style.WARNING(f"  {m['model']} : {m['error']}"))
+                continue
             if m['error']:
                 self.stdout.write(self.style.ERROR(f"  {m['model']:46s} {m['error'][:44]}"))
                 continue
