@@ -111,6 +111,19 @@ class NightlyRegistryLoadsOnFirstReadTest(SimpleTestCase):
         list(nightly_tests.REGISTRY)
         self.assertEqual([1], calls, 'played once')
 
+    def test_every_scenario_file_of_an_app_is_declared(self):
+        """2026-12-27 — the 3D scenario of an app was committed without the line that declares it: the night
+        never played it, and nothing said so."""
+        from django.apps import apps
+        from wama.common.app_registry import APP_CATALOG
+        twins = {f'wama.{app}' for app, said in APP_CATALOG.items() if (said or {}).get('sandbox')}
+        written = {config.name for config in apps.get_app_configs()
+                   if config.name.startswith('wama') and config.name not in twins      # generated, on this machine only
+                   and (Path(config.path) / 'nightly_scenarios.py').is_file()}
+        self.assertGreater(len(written), 3)
+        declared = {r.split('.nightly_scenarios:')[0] for r in self.saved[1] if isinstance(r, str)}
+        self.assertEqual(set(), written - declared)
+
     def test_every_reader_sees_the_scenarios(self):
         nightly_tests.add_registrar(self._witness('t.a'))
         self.assertIn('t.a', {s.id for s in nightly_tests.REGISTRY})

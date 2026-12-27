@@ -6879,7 +6879,7 @@ a désormais son propre MONDE (espaces de noms du noyau, `confined_run.isolate`)
 existent, ses processus seulement, tous arrêtés avec lui, aucun réseau ; un surveillant (`watch`) borne la mémoire
 (20 Go), le disque (12 Go, 50 000 fichiers, 2 Go laissés libres) et les processus. Landlock et seccomp restent, comme
 SECONDE barrière : chacune est éprouvée sans l'autre (`test_each_barrier_holds_without_the_other`). Durée d'une conversion
-inchangée (9 à 10 s, poste chargé). Aussi : la sonde ne dit plus la taille d'un glTF au-delà d'un travail borné (300 Ko
+inchangée (9 à 10 s, poste chargé) ; `converter.object3d` rejoué en service dans ce monde : 7 sur 7. Aussi : la sonde ne dit plus la taille d'un glTF au-delà d'un travail borné (300 Ko
 la tenaient 35 s) au lieu de l'approcher ; deux textures `x` et `x.png` ne se remplacent plus en USDZ ; un passage dont
 le worker est tué laisse un dossier que le suivant retire au bout d'un jour.
 ⏳ Un passage de Blender peut demander 20 Go : rien ne limite combien se jouent à la fois. Pas couvert : un fichier creux

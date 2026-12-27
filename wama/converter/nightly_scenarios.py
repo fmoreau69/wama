@@ -97,9 +97,16 @@ def check_object3d(launch: bool = True, shot: str = ''):
                 verdicts.append((kept == 'm', f"l'unité choisie est gardée ({kept})"))
                 if launch:
                     page.locator('.modal.show .save-and-restart-btn').last.click()
-                    drawn = f'.wama-card[data-id="{pk}"] .wama-object3d img[src]'
+                    # La fin du traitement d'abord : la card dessine déjà l'objet DÉPOSÉ, et la page fermée sur ce
+                    # dessin-là emportait le lancement (2026-12-27).
+                    over = "id => fetch(`/converter/${id}/status/`).then(r => r.json()).then(" \
+                           "j => ['SUCCESS', 'FAILURE'].includes(j.status))"
+                    end = time.monotonic() + 120
+                    while time.monotonic() < end and not page.evaluate(over, pk):
+                        page.wait_for_timeout(1000)
+                    drawn = f'.wama-card[data-id="{pk}"][data-status="SUCCESS"] .wama-object3d img[src]'
                     try:
-                        page.wait_for_selector(drawn, timeout=120000)
+                        page.wait_for_selector(drawn, timeout=30000)
                         verdicts.append((True, 'le résultat est dessiné dans la card'))
                     except Exception:
                         verdicts.append((False, "le résultat n'est pas dessiné dans la card"))

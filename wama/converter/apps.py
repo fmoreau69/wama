@@ -26,6 +26,10 @@ class ConverterConfig(AppConfig):
         from wama.common.services.demo_replay import add_demo_registrar
         add_demo_registrar('wama.converter.demos:register_demos')
 
+        # Ses scénarios nocturnes à elle (les objets 3D), lus au premier usage du registre.
+        from wama.common.services.nightly_tests import add_registrar
+        add_registrar('wama.converter.nightly_scenarios:register_scenarios')
+
         # Invariant « un lot sans membre n'existe pas ». Le converter est la seule app à
         # rattacher par FK DIRECTE (`ConversionJob.batch`) : il n'a pas de modèle de liaison
         # à brancher, et il était donc resté HORS de l'invariant que les neuf autres tiennent
