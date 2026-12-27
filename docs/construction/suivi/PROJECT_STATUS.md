@@ -1100,11 +1100,11 @@ première limite (recharger la page perdait le choix en attente), laisser la sec
 **Restes de ce chantier** (à lui) :
 1. ⏳ les menus écrits à la main : profils du cam_analyzer, réglages d'utilisateur de l'anonymizer (au portage, décision de
    Fabien du 2026-12-26) ;
-2. ⏳ une liste de modèles qui échoue se dit, mais n'empêche pas d'enregistrer la première option du menu (`CARD_DESIGN`) ;
-3. ⚠ deux installations et une question ouverte en même temps : la première finie se dit, sans se poser ;
-4. la jumelle `anonymizer_01` (hors dépôt) garde l'ancien `right_panel.js`, une ligne : à sa prochaine régénération.
+2. ✅ 27/12 (`838e7a354`) une liste de modèles qui échoue n'enregistre plus la première option du menu (`CARD_DESIGN`) ;
+3. ✅ 27/12 (`838e7a354`) une installation finie pendant une question se pose, si la question est refusée ;
+4. ✅ 27/12 la jumelle `anonymizer_01` (hors dépôt) : son `static/` recopié de sa source.
 
-**Relance** (état au 26/12, 23 h 45) : le JavaScript est servi. Le serveur web est à relancer pour une seule chose, la
+**Relance** (✅ faite le 27/12 à 01 h 59 ; état au 26/12, 23 h 45) : le JavaScript est servi. Le serveur web est à relancer pour une seule chose, la
 raison rendue quand un modèle est « déjà installé » (`model_manager/views.py`, `e9372b061`). `/supervision` dit l'état.
 
 **Rouges laissés, par leur nom — aucun dans les fichiers de ce chantier** (1 727 tests, neuf parts, 23 h 30) :
@@ -1126,3 +1126,23 @@ raison rendue quand un modèle est « déjà installé » (`model_manager/views.
   210 s, que le curseur du modèle (30 s) ne montre pas.
 
 **Contrôles attendus** : `check_docs` 0 cassée, 0 périmée sur 5 549 ; `check_redundancy` 241, aucune dans ces fichiers.
+
+## §CLÔTURE — 2026-12-27 (nuit), « UN MENU SANS SA LISTE GARDE LA VALEUR ENREGISTRÉE » — ✅ commité (`838e7a354`), servi, joué en service, non poussé — 🔚 au portage, les menus écrits à la main
+
+Suite et fin du bloc « CHOISIR UN MODÈLE NON INSTALLÉ : LE CHOIX SURVIT AU RECHARGEMENT » du 26/12. Demande de Fabien :
+rejouer les gestes après la relance, corriger les limites restantes. Ses restes 2, 3 et 4 sont refermés sur leurs lignes ;
+la règle est à `CARD_DESIGN` (« un menu sans sa liste garde la valeur enregistrée »).
+
+- **Joués en service, verts** : `common.absent_model.ui`, `common.absent_model_reload.ui`, `transcriber.settings` (plusieurs
+  modèles), `transcriber.batch_actions`, `composer.inspector_actions`, `anonymizer_01.image_video.batch_actions`, et
+  `panel_reflect` d'anonymizer, anonymizer_01, reader, synthesizer, transcriber — le dernier porte un geste neuf, « listes en
+  échec ». L'anonymizer réel ne le mesure pas (sa ⚙ ne porte pas son modèle), sa jumelle si.
+- **Deux relectures à neuf** ; la seconde a relu aussi `6c85dd28a`. Elle a trouvé une régression de la première version : la
+  ⚙ d'une card à plusieurs modèles retombait sur « auto ». Servie de 02 h 17 à 02 h 42, aucun réglage enregistré dans
+  l'intervalle (journal d'accès). Les deux corrections qui ont suivi n'ont pas eu de troisième relecture ; elles ont leur
+  garde, rouge sans elles.
+- **Restes, à ce chantier** : ⏳ menus écrits à la main du cam_analyzer et des réglages d'utilisateur de l'anonymizer (au
+  portage, décision de Fabien) ; ⏳ deux cas de bord rares, à `CARD_DESIGN` (mode changé puis autre card cliquée avant la
+  liste ; serveur à plus de 5 s pour enregistrer).
+- **Rouges** (neuf parts, 02 h 20) : les mêmes que ceux nommés au bloc du 26/12, aucun dans ces fichiers.
+- **Contrôles** : `check_docs` 0 cassée, 0 périmée sur 5 566 ; `check_redundancy` 241, aucune dans ces fichiers.

@@ -49,6 +49,11 @@ au moins — l'une que le motif attrape à coup sûr, l'autre sans aucun de ses 
 lit aussi le détecteur commun (`check_identifier_language.is_french`), dont la liste noire
 s'étend du mot trouvé.
 
+⚠ **Une valeur de test se prend chez son ÉCRIVAIN réel** (vécu le 2026-12-27). Onze contre-épreuves rouges sur « le
+menu garde la valeur enregistrée », toutes avec une valeur simple ; une card à plusieurs modèles la perdait, parce que
+le serveur écrit `["a", "b"]` avec une espace et le menu `["a","b"]` — vu par un relecteur neuf. ✅ La garde appelle la
+fonction qui écrit la valeur (`card_gear._flat`), et essaie chaque FORME que le champ admet (simple, liste, vide).
+
 ⚠ **Une garde qui tient UNE règle écrite en N LIEUX se contre-éprouve en chacun des N** (vécu le
 2026-12-25, banc de traduction, `ae44a60ae` → `ab41782fe`). Le nom d'une paire était construit en
 quatre endroits (échantillon, paires déclarées, contrôle d'inconnu du filtre, filtre) ; la garde
