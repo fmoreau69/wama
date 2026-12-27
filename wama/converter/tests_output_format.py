@@ -14,7 +14,7 @@ from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase
 
-from wama.converter.utils.format_router import (default_output_format, get_output_formats,
+from wama.converter.utils.format_router import (SUPPORTED_CONVERSIONS, default_output_format, get_output_formats,
                                                 last_output_format, output_format_for,
                                                 remember_output_format)
 
@@ -35,7 +35,7 @@ class TheRuleTest(TestCase):
         self.user = User.objects.create_user('fmt_rule', password='x')
 
     def test_the_default_of_a_nature_is_the_first_format_of_its_list(self):
-        for nature in ('image', 'video', 'audio', 'document', 'archive'):
+        for nature in SUPPORTED_CONVERSIONS:
             with self.subTest(nature=nature):
                 self.assertEqual(get_output_formats(nature)[0], default_output_format(nature))
         self.assertEqual('', default_output_format('nope'))

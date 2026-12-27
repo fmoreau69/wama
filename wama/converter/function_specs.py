@@ -19,6 +19,7 @@ Fabien) : `enhance` se rejoue seul (×2 → ×4) sans reconvertir ni retraiter u
 """
 from wama.common.catalog.function_catalog import (Binding, FunctionCategory as FC, FunctionSpec,
                                                   PortSpec, register)
+from wama.common.utils.input_match import work_token_of
 from wama.common.services.process_pipeline import ProcessSpec, register_app_pipeline
 
 _APP = 'converter'
@@ -43,8 +44,6 @@ def conversion_model(job) -> str:
 #: (`format_router.CROSS_APP_OPTIONS`). Un port par nature : un port nomme UN type.
 CONVERTED = ('image', 'video', 'audio', 'document', 'archive', '3d')
 ENHANCED = ('image', 'video', 'audio')
-#: Le jeton de travail d'une nature quand il n'est pas `work_<nature>` (`app_modes.INPUT_TYPES`).
-_WORK_TOKENS = {'3d': 'work_object3d'}
 
 register(FunctionSpec(
     key='converter.convert', name='Converter — convertir',
@@ -52,7 +51,7 @@ register(FunctionSpec(
                 "archive, objet 3D), avec les réglages d'encodage de la card.",
     category=FC.TRANSFORM, binding=Binding.APP, app=_APP, impl=_IMPL,
     tags=['ffmpeg', 'conversion'],
-    inputs=[PortSpec(_WORK_TOKENS.get(nature, f'work_{nature}'), nature, optional=True, group='travail',
+    inputs=[PortSpec(work_token_of(nature), nature, optional=True, group='travail',
                      description=f"Le fichier à convertir ({nature}).") for nature in CONVERTED],
     outputs=[PortSpec(f'converted_{nature}', nature, optional=True,
                       description=f"Le fichier converti ({nature}).") for nature in CONVERTED]))

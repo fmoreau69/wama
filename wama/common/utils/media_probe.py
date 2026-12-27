@@ -318,6 +318,8 @@ def _face_attributes(doc: dict) -> dict:
 
 #: Au-delà, un fichier de géométrie n'est pas lu en entier à l'ajout : il garde son format seul.
 GEOMETRY_READ_LIMIT = 300 * 1024 * 1024
+#: Un format TEXTE se lit ligne à ligne, dans la requête d'une page : au-delà, sa taille n'est pas mesurée.
+GEOMETRY_TEXT_LIMIT = 60 * 1024 * 1024
 #: Les propriétés qu'un sommet de PLY porte quand il est une GAUSSIENNE (3DGS), pas un point.
 GAUSSIAN_PROPERTIES = {'opacity', 'scale_0', 'rot_0'}
 
@@ -412,6 +414,23 @@ def _gltf_geometry(doc: dict) -> str:
     return next((kind for kind in ('mesh', 'gaussians', 'points') if kind in kinds), '')
 
 
+def _text_bounds(path: str, rows) -> tuple:
+    """`(nombre, taille)` des points d'un fichier texte (`rows` : des triplets), au fil de la lecture :
+    une liste de tous les sommets coûtait vingt fois la taille du fichier. `(0, None)` au-delà de la borne."""
+    import os
+    from itertools import islice
+
+    import numpy as np
+    if os.path.getsize(path) > GEOMETRY_TEXT_LIMIT:
+        return 0, None
+    count, low, high = 0, np.full(3, np.inf), np.full(3, -np.inf)
+    rows = iter(rows)
+    while part := list(islice(rows, 50_000)):
+        points = np.array(part, dtype=float)
+        count, low, high = count + len(points), np.minimum(low, points.min(axis=0)), np.maximum(high, points.max(axis=0))
+    return count, high - low if count else None
+
+
 def _stl_facts(path: str) -> dict:
     """Faces et taille d'un STL, binaire ou texte. Sa hauteur est l'axe Z (CAO, impression)."""
     import os
@@ -424,31 +443,32 @@ def _stl_facts(path: str) -> dict:
         rows = np.memmap(path, offset=84, mode='r', shape=(count,),
                          dtype=np.dtype([('n', '<f4', 3), ('v', '<f4', (3, 3)), ('a', '<u2')]))
         points = rows['v'].reshape(-1, 3)
+        size = points.max(axis=0) - points.min(axis=0)
     else:
         with open(path, encoding='utf-8', errors='replace') as f:
-            points = np.array([line.split()[1:4] for line in f if line.lstrip().startswith('vertex')],
-                              dtype=float).reshape(-1, 3)
-        count = len(points) // 3
+            count, size = _text_bounds(path, (line.split()[1:4] for line in f
+                                              if line.lstrip().startswith('vertex')))
+        count //= 3
     if not count:
         return {}
-    size = points.max(axis=0) - points.min(axis=0)
     return {'geometry': 'mesh', 'polygons': count, 'size': (size[0], size[2], size[1])}
 
 
 def _obj_facts(path: str) -> dict:
-    import numpy as np
-    vertices, faces = [], 0
-    with open(path, encoding='utf-8', errors='replace') as f:
-        for line in f:
+    faces = 0
+
+    def vertices(lines):
+        nonlocal faces
+        for line in lines:
             if line.startswith('v '):
-                vertices.append(line.split()[1:4])
+                yield line.split()[1:4]
             elif line.startswith('f '):
                 faces += max(len(line.split()) - 3, 0)
-    if not vertices:
+    with open(path, encoding='utf-8', errors='replace') as f:
+        count, size = _text_bounds(path, vertices(f))
+    if not count:
         return {}
-    points = np.array(vertices, dtype=float)
-    return {'geometry': 'mesh' if faces else 'points', 'polygons': faces,
-            'size': points.max(axis=0) - points.min(axis=0)}
+    return {'geometry': 'mesh' if faces else 'points', 'polygons': faces, 'size': size}
 
 
 def _ply_facts(path: str) -> dict:
@@ -485,13 +505,13 @@ def _ply_facts(path: str) -> dict:
             if layout == 'ascii':
                 columns = [i for i, (prop, _kind) in enumerate(properties) if prop in ('x', 'y', 'z')]
                 rows = (f.readline().split() for _ in range(count))
-                points = np.array([[row[c] for c in columns] for row in rows], dtype=float)
+                out['size'] = _text_bounds(path, ([row[c] for c in columns] for row in rows))[1]
             else:
                 order = '>' if layout == 'binary_big_endian' else '<'
                 rows = np.memmap(path, offset=start, mode='r', shape=(count,),
                                  dtype=np.dtype([(prop, order + types[kind]) for prop, kind in properties]))
-                points = np.stack([rows[axis] for axis in ('x', 'y', 'z')], axis=1)
-            out['size'] = points.max(axis=0) - points.min(axis=0)
+                out['size'] = np.array([float(rows[axis].max()) - float(rows[axis].min())
+                                        for axis in ('x', 'y', 'z')])
         return out
 
 
@@ -522,12 +542,16 @@ def probe_object3d(path: str) -> dict:
         Pour un format sans table des matières lisible ici (fbx, usd…) : le format seul.
         {} si le fichier est illisible (jamais d'exception).
     """
+    try:
+        return _object3d_facts(path)
+    except Exception:                   # une table des matières qui ment : le fichier est illisible
+        return {}
+
+
+def _object3d_facts(path: str) -> dict:
     import os
     from pathlib import Path
-    try:
-        fmt = Path(path).suffix.lower().lstrip('.')
-    except Exception:
-        return {}
+    fmt = Path(path).suffix.lower().lstrip('.')
     attrs = {'format': fmt}
     parts = [fmt.upper()]
     doc = _gltf_document(path) if fmt in ('glb', 'gltf') else None
@@ -776,7 +800,8 @@ def probe_media_cached(path: str, ttl: int = 86400) -> dict:
         return {}
     # `v2` (2026-10-29) : la sonde d'un PDF porte ses attributs de couche texte — une réponse
     # gardée d'avant (sans eux) aurait tu la proposition `needs_ocr` pendant 24 h.
-    key = f"wama:probe:v2:{path}:{mtime}"
+    # `v3` (2026-12-27) : un objet 3D porte sa taille et sa géométrie.
+    key = f"wama:probe:v3:{path}:{mtime}"
     try:
         from django.core.cache import cache
         cached = cache.get(key)

@@ -7,6 +7,9 @@ MIME `model/…`. Trou 3 : la nature déclare son `DataType` inter-mondes, et il
 Le témoin est un CUBE glTF 2.0 fabriqué ici, octet par octet (aucune dépendance) : 8 sommets,
 12 triangles, 1 maillage, 0 rig, 0 animation — des nombres qu'on peut vérifier à la main.
 """
+import re
+from unittest import mock
+
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase
@@ -151,13 +154,21 @@ class ObjectIsPreparedTest(TestCase):
         with mock.patch('wama.common.utils.blender_host.blender_session', side_effect=AssertionError('opened')):
             for name, content in (
                     ('a.glb', glb_from_json({'asset': {'version': '2.0'}, 'buffers': [{'uri': '/etc/passwd'}]})),
+                    # `data:` without `;base64,` is read as a PATH by Blender (seen on 2026-12-27).
+                    ('g.glb', glb_from_json({'asset': {'version': '2.0'},
+                                             'buffers': [{'uri': 'data:/../../../../proc/self/environ'}]})),
+                    ('h.glb', glb_from_json({'asset': {'version': '2.0'},
+                                             'images': [{'uri': 'data:image/png,/../../../a.png'}]})),
+                    ('i.glb', glb_from_json({'asset': {'version': '2.0'}, 'buffers': [{'uri': ['x']}]})),
+                    ('j.glb', glb_from_json({'asset': {'version': '2.0'}, 'meshes': [1]})),
                     ('b.glb', glb_from_json(nested)), ('c.glb', b'not a glb'), ('d.usdz', b'PK'),
                     ('e.ply', witness_geometry('.gaussians.ply')), ('f.ply', witness_geometry('.points.ply'))):
                 with self.assertRaises(Object3dError, msg=name):
                     self._prepared(name, content, 'stl')
 
     def test_an_image_of_the_server_never_enters_the_result(self):
-        """Un OBJ dont la matière désigne une image d'ailleurs : elle est écartée, et c'est dit."""
+        """Un OBJ dont la matière est ailleurs : elle n'est pas ouverte. Un FBX qui désigne une image
+        d'ailleurs : elle est écartée, et c'est dit."""
         from PIL import Image
 
         from wama.common.services.ui_smoke import witness_geometry
@@ -170,7 +181,72 @@ class ObjectIsPreparedTest(TestCase):
             b'\nf ', b'\nusemtl m\nf ', 1)
         facts, _seen = self._prepared('a.obj', content, 'glb')
         self.assertNotIn(b'PNG', (self.folder / 'made.glb').read_bytes())
+        self.assertEqual(0, facts['dropped_images'], 'la bibliothèque de matières a été ouverte')
+
+        from wama.common.utils.blender_host import blender_session
+        script = self.folder / 'witness.py'
+        script.write_text('''import bpy, json, sys
+job = json.load(open(sys.argv[-1]))
+matter = bpy.data.materials.new('m')
+matter.use_nodes = True
+nodes = matter.node_tree.nodes
+picture = nodes.new('ShaderNodeTexImage')
+picture.image = bpy.data.images.load(job['image'])
+shader = next(n for n in nodes if n.type == 'BSDF_PRINCIPLED')
+matter.node_tree.links.new(picture.outputs['Color'], shader.inputs['Base Color'])
+bpy.ops.mesh.primitive_cube_add()
+bpy.context.object.data.materials.append(matter)
+bpy.ops.export_scene.fbx(filepath=job['made'], path_mode='ABSOLUTE')
+json.dump({}, open(job['result'], 'w'))
+''')
+        with blender_session() as session:
+            session.run(script, {'image': str(elsewhere / 'secret.png'), 'made': str(self.folder / 'w.fbx')})
+        facts, _seen = self._prepared('b.fbx', (self.folder / 'w.fbx').read_bytes(), 'glb')
+        self.assertNotIn(b'PNG', (self.folder / 'made.glb').read_bytes())
         self.assertEqual(1, facts['dropped_images'])
+
+    def _gltf(self, count, shapes=False, inline=True):
+        import base64
+        import json as _json
+        import struct
+        points = b''.join(struct.pack('<3f', i % 3, i // 3, i % 2) for i in range(24))
+        accessor = {'componentType': 5126, 'count': count, 'type': 'VEC3', 'min': [0, 0, 0], 'max': [2, 7, 1]}
+        if inline:
+            accessor['bufferView'] = 0
+        primitive = {'attributes': {'POSITION': 0}, **({'targets': [{'POSITION': 0}]} if shapes else {})}
+        return _json.dumps({
+            'asset': {'version': '2.0'}, 'scene': 0, 'scenes': [{'nodes': [0]}], 'nodes': [{'mesh': 0}],
+            'meshes': [{'primitives': [primitive]}], 'accessors': [accessor],
+            'bufferViews': [{'buffer': 0, 'byteLength': len(points)}],
+            'buffers': [{'byteLength': len(points),
+                         'uri': 'data:application/octet-stream;base64,' + base64.b64encode(points).decode()}]}).encode()
+
+    def test_the_reader_itself_opens_no_other_file(self):
+        """The second barrier, once the first one is out of the way: the pass fails, nothing is read."""
+        from wama.common.utils import object3d
+        from wama.common.utils.blender_host import BlenderError
+        (self.folder / 'witness.bin').write_bytes(bytes(288))
+        doc = self._gltf(24).replace(b'data:application/octet-stream;base64,', b'data:/../../../../../..'
+                                     + str(self.folder / 'witness.bin').encode() + b'?')
+        doc = re.sub(rb'witness\.bin\?[^"]*', b'witness.bin', doc)
+        with mock.patch.object(object3d, '_linked_files', lambda node: False):
+            with self.assertRaisesRegex(BlenderError, 'un autre fichier'):
+                self._prepared('a.gltf', doc, 'glb')
+
+    def test_a_shape_that_bears_forms_is_never_lightened_in_silence(self):
+        from wama.common.utils.object3d import Object3dError
+        self.assertEqual(8, self._prepared('a.gltf', self._gltf(24, shapes=True), 'glb')[0]['polygons'])
+        with self.assertRaisesRegex(Object3dError, 'Au moins 8'):
+            self._prepared('a.gltf', self._gltf(24, shapes=True), 'glb', max_faces=5)
+
+    def test_a_tiny_file_announcing_billions_of_points_stops_at_the_memory_bound(self):
+        import time
+
+        from wama.common.utils.blender_host import BlenderError
+        started = time.monotonic()
+        with self.assertRaisesRegex(BlenderError, 'allocate|MemoryError'):
+            self._prepared('a.gltf', self._gltf(3_000_000_000, inline=False), 'glb')
+        self.assertLess(time.monotonic() - started, 60)
 
 
 def glb_from_json(doc: dict) -> bytes:

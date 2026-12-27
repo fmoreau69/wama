@@ -289,9 +289,11 @@ export function mountInline(frame, url, opts) {
   const image = document.createElement('img');
   image.alt = opts.alt || '';
   image.draggable = false;
-  let gone = false;
+  let gone = false, resting = 0;
 
-  const wake = async (event) => {
+  // Un court arrêt sur l'objet, pas un simple passage : le rendre vivant relit le fichier.
+  const wake = (event) => { clearTimeout(resting); resting = setTimeout(() => animate(event), 150); };
+  const animate = async (event) => {
     // Le doigt fait défiler la page : au toucher, la visionneuse (double appui) prend le relais.
     if (gone || (event && event.pointerType === 'touch') || (live && live.frame === frame)) return;
     putToRest();
@@ -303,9 +305,12 @@ export function mountInline(frame, url, opts) {
       mine.viewer = viewer;
       frame.classList.add('is-live');
       watch(mine);
-    } catch (e) { if (live === mine) live = null; }   // l'image fixe reste
+    } catch (e) {                                     // l'image fixe reste
+      if (live === mine) live = null;
+      console.warn('[wama-3d] objet non animé :', url, e);
+    }
   };
-  const rest = () => { if (live && live.frame === frame) putToRest(); };
+  const rest = () => { clearTimeout(resting); if (live && live.frame === frame) putToRest(); };
   // Une card remplacée par le suivi quitte la page sans prévenir : son moteur se rend tout seul.
   const watch = (mine) => {
     if (live !== mine) return;

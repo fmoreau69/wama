@@ -29,8 +29,11 @@ HOST_ENGINE = 'blender'
 LOCAL_REPOSITORY = 'user_default'
 #: Fichier qui fait d'un dossier une extension de Blender (son `id` y est déclaré).
 EXTENSION_MANIFEST = 'blender_manifest.toml'
-#: Variables du processus de WAMA que Blender, qui apporte son propre Python, ne doit pas recevoir.
-FOREIGN_VARIABLES = ('PYTHONPATH', 'PYTHONHOME', 'LD_LIBRARY_PATH', 'VIRTUAL_ENV')
+#: Les SEULES variables du processus de WAMA que Blender reçoit (2026-12-27 ; la liste disait avant ce
+#: qu'on RETIRAIT). L'environnement de WAMA porte ses secrets, et Blender ouvre des fichiers déposés par
+#: n'importe qui ; il apporte aussi son propre Python, que `PYTHONPATH` détournerait.
+KEPT_VARIABLES = ('PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TZ', 'TMPDIR',
+                  'SYSTEMROOT', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP')
 #: Activation des extensions AVEC leurs préférences : `--addons` charge le module sans les créer, et une
 #: extension qui les lit à son enregistrement (MPFB) échoue (mesuré le 2026-12-26, Blender 5.3.1).
 ENABLE = ('import addon_utils\n'
@@ -125,7 +128,7 @@ class BlenderSession:
         if self.modules:
             command += ['--python-expr', ENABLE.format(modules=self.modules)]
         command += ['--python', str(script), '--', str(request)]
-        environment = {key: value for key, value in os.environ.items() if key not in FOREIGN_VARIABLES}
+        environment = {key: value for key, value in os.environ.items() if key.upper() in KEPT_VARIABLES}
         environment['BLENDER_USER_RESOURCES'] = str(self.folder)
         try:
             done = subprocess.run(command, env=environment, cwd=self.folder, capture_output=True, text=True,

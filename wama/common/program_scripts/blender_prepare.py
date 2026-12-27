@@ -21,10 +21,36 @@ FEWEST_FACES = 4
 #: Part gardée au moins des maillages allégeables d'un objet qui en a d'autres : un corps à formes ne se
 #: réduit pas, et tout prendre sur ses vêtements les écraserait.
 LEAST_SHARE = 0.25
+#: Mémoire qu'un objet peut demander EN PLUS de celle de Blender : un fichier de quelques octets peut
+#: annoncer des milliards de sommets.
+MEMORY_BYTES = 16 * 1024 ** 3
 
 
 class TooFew(Exception):
     pass
+
+
+def bound_memory() -> None:
+    try:
+        import resource
+    except ImportError:                 # Windows : le délai du passage seul le borne
+        return
+    with open('/proc/self/statm', encoding='ascii') as handle:
+        used = int(handle.read().split()[0]) * resource.getpagesize()
+    resource.setrlimit(resource.RLIMIT_AS, (used + MEMORY_BYTES, used + MEMORY_BYTES))
+
+
+def read_inline_only() -> None:
+    """L'importateur glTF n'ouvre AUCUN fichier désigné : la seconde barrière, là où il l'ouvrirait
+    (la première, `object3d._linked_files`, refuse avant Blender, avec la phrase pour l'utilisateur)."""
+    from io_scene_gltf2.io.imp.gltf2_io_gltf import glTFImporter
+    inner = glTFImporter.load_uri
+
+    def load_uri(self, uri):
+        if not (uri.startswith('data:') and ';base64,' in uri):
+            raise RuntimeError('ce glTF désigne un autre fichier')
+        return inner(self, uri)
+    glTFImporter.load_uri = load_uri
 
 
 def read_object(path: str, fmt: str, metres: float) -> None:
@@ -101,7 +127,7 @@ def move_everything(matrix: Matrix) -> None:
     """Applique `matrix` à l'objet entier. Une racine ANIMÉE garde ses images clés : c'est un parent neuf
     qui bouge."""
     roots = [o for o in bpy.context.scene.objects if o.parent is None]
-    if any(o.animation_data and o.animation_data.action for o in roots):
+    if any(o.animation_data and (o.animation_data.action or o.animation_data.nla_tracks) for o in roots):
         base = bpy.data.objects.new('base', None)
         bpy.context.scene.collection.objects.link(base)
         for obj in roots:
@@ -119,15 +145,17 @@ def lighten(most: int) -> int:
     kept = sum(triangles(o) for o in shapes() if o.data.shape_keys)
     free = [o for o in shapes() if not o.data.shape_keys]
     total = sum(map(triangles, free))
-    if not total or total + kept <= most:
+    if total + kept <= most:
         return 0
-    ratio = max(most - kept, 0) / total
+    ratio = max(most - kept, 0) / total if total else 0
     if kept and ratio < LEAST_SHARE:
-        raise TooFew(int(kept + LEAST_SHARE * total) + 1)
+        raise TooFew(int(kept + LEAST_SHARE * total) + bool(total))
     for obj in free:
         if obj.data.users > 1:
             obj.data = obj.data.copy()
         weld(obj.data)
+        if not triangles(obj):          # tous ses sommets se confondent : rien à alléger
+            continue
         modifier = obj.modifiers.new('lighten', 'DECIMATE')
         modifier.ratio = max(ratio, min(1.0, FEWEST_FACES / triangles(obj)))
         modifier.use_collapse_triangulate = True
@@ -226,6 +254,8 @@ def prepare(job: dict) -> dict:
 def main():
     with open(sys.argv[sys.argv.index('--') + 1], encoding='utf-8') as handle:
         job = json.load(handle)
+    bound_memory()
+    read_inline_only()
     facts = prepare(job)
     with open(job['result'], 'w', encoding='utf-8') as handle:
         json.dump(facts, handle)

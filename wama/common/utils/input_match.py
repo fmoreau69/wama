@@ -201,8 +201,12 @@ def work_token_for(path: str) -> Optional[str]:
     (`resolve_model_choice`) — plutôt qu'un aiguillage par extension écrit dans chaque app.
     Un fichier sans jeton dédié à sa nature rend None (`work_file`, générique, ne tranche rien)."""
     from wama.common.app_registry import category_of_path
+    return work_token_of(category_of_path(path))
+
+
+def work_token_of(category: str) -> Optional[str]:
+    """Le jeton de travail d'une NATURE (`3d` → `work_object3d`), même règle que `work_token_for`."""
     from wama.common.utils.app_modes import INPUT_TYPES
-    category = category_of_path(path)
     for token, spec in INPUT_TYPES.items():
         if spec.get('port') == 'travail' and spec.get('accept') == category:
             return token

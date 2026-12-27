@@ -6854,6 +6854,13 @@ par l'hôte Blender (`common/utils/blender_host`) : le Modeler, le Converter et 
 Ses choix : un STL se lit en millimètres, un OBJ et un PLY en mètres, sauf si la personne dit l'unité ; un corps ou un
 visage à formes n'est JAMAIS allégé (il perdrait ses expressions) et une demande trop basse est refusée ; un glTF qui
 désigne d'autres fichiers est refusé et une image d'ailleurs écartée, le Converter étant ouvert aux visiteurs.
+🔴 **Relu à neuf le jour même : une adresse `data:` sans `;base64,` est lue par Blender comme un CHEMIN**, et rendait
+donc un fichier du serveur dans le résultat (vérifié sur un témoin, corrigé). Trois barrières depuis : la condition
+exacte de Blender avant lui, l'importateur glTF qui n'ouvre plus aucun fichier désigné (`read_inline_only`), et une
+liste des SEULES variables qu'il reçoit (`blender_host.KEPT_VARIABLES`) au lieu de celles qu'on retirait. La mémoire d'un
+passage est bornée ; la sonde lit un format texte au fil (21 Mo d'OBJ : 24 Mo de mémoire, contre 497).
+⏳ Restes : la collision d'un objet animé sans squelette ne suit pas son mouvement ; l'aperçu ne dit pas POURQUOI un
+fichier ne se dessine pas ; la file des images fixes dessine encore une card retirée.
 ⏳ Restent : `volume fermé` n'est mesuré qu'au passage par Blender, il n'est pas un attribut de la nature `object3d` ; un
 objet fait de plusieurs pièces reçoit une enveloppe par pièce, pas une décomposition fine.
 

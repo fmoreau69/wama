@@ -29,11 +29,28 @@ class Object3dError(ValueError):
     """L'objet ne peut pas être mis en état ; le message se montre tel quel."""
 
 
+def _inline(uri) -> bool:
+    """Le contenu est-il DANS l'adresse ? La condition exacte de l'importateur de Blender (`load_uri`) :
+    `data:` sans `;base64,` y est lu comme un CHEMIN, et `data:/../../x` désigne un fichier du serveur."""
+    return isinstance(uri, str) and uri.startswith('data:') and ';base64,' in uri
+
+
 def _linked_files(node) -> bool:
     if isinstance(node, dict):
-        return any((key == 'uri' and isinstance(value, str) and not value.startswith('data:'))
-                   or _linked_files(value) for key, value in node.items())
+        return any(not _inline(value) if key == 'uri' else _linked_files(value)
+                   for key, value in node.items())
     return isinstance(node, list) and any(map(_linked_files, node))
+
+
+def _copy_alone(source: Path, alone: Path) -> None:
+    """Copie l'objet dans son dossier. Un OBJ y perd ses `mtllib` : un fichier voisin n'est jamais déposé
+    avec lui, et l'adresse, libre, ferait ouvrir n'importe quoi au serveur."""
+    if alone.suffix != '.obj':
+        shutil.copyfile(source, alone)
+        return
+    with open(source, 'rb') as read, open(alone, 'wb') as written:
+        written.writelines(line for line in read
+                           if not line.lstrip(bytes(range(33))).lower().startswith(b'mtllib'))
 
 
 def _checked(path: str, fmt: str) -> None:
@@ -49,7 +66,10 @@ def _checked(path: str, fmt: str) -> None:
         if _linked_files(document):
             raise Object3dError('Ce glTF désigne des fichiers rangés à côté de lui (textures, géométrie) : '
                                 'déposer un .glb, qui les contient.')
-    if probe_object3d(path)['attributes'].get('geometry') in ('points', 'gaussians'):
+    facts = probe_object3d(path)
+    if not facts:
+        raise Object3dError('Ce fichier 3D est illisible.')
+    if facts['attributes'].get('geometry') in ('points', 'gaussians'):
         raise Object3dError(_NO_SURFACE)
 
 
@@ -80,7 +100,7 @@ def prepare_object(input_path, output_path, output_format: str = '', *, unit: st
         folder = session.folder / 'object'                   # seul avec lui-même : rien à côté à lire
         folder.mkdir()
         alone, made = folder / f'source.{read}', session.folder / f'object.{written}'
-        shutil.copyfile(source, alone)
+        _copy_alone(source, alone)
         facts = session.run(SCRIPT, {
             'input': str(alone), 'input_format': read, 'input_metres': UNIT_METRES[said],
             'output': str(made), 'output_format': written,

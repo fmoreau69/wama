@@ -151,6 +151,23 @@ class BlenderPassTest(SimpleTestCase):
         self.assertFalse(Path(first['folder']).exists())
         self.assertEqual('', first['pythonpath'])
 
+    def test_the_program_never_receives_a_secret_of_wama(self):
+        """2026-12-27 — it opens files deposited by anyone, and its environment is itself a file."""
+        seen, real = {}, blender_host.subprocess.run
+
+        def run(command, env=None, **kwargs):
+            if env is None:                         # another program of the pass (tar, git)
+                return real(command, **kwargs)
+            seen.update(env)
+            raise blender_host.subprocess.TimeoutExpired(command, 1)
+        with mock.patch.dict(os.environ, {'DJANGO_SECRET_KEY': 'secret', 'WAMA_DB_PASSWORD': 'secret'}), \
+                mock.patch.object(blender_host.subprocess, 'run', run):
+            with self.assertRaises(blender_host.BlenderError):
+                self._run()
+        self.assertLessEqual({key.upper() for key in seen},
+                             {*blender_host.KEPT_VARIABLES, 'BLENDER_USER_RESOURCES'})
+        self.assertNotIn('secret', seen.values())
+
     def test_the_extension_is_the_one_of_its_commit(self):
         self.assertEqual('blender_manifest.toml', self._run()['files'].strip())
 
