@@ -5780,7 +5780,7 @@ débruitage, génération de texte (une seule note de code).
    ×4,5. Au choix : espacer les tests « hauts » (2 → 4 nuits), alléger la masse (`WAMA_VERIFICATION` T5), ou élargir la plage.
 2. ⏳ ② cases périmées : aucune note ne garde la révision du modèle mesuré (§10.13).
 3. ⏳ T4 : ce qui reste à mesurer et la campagne dans la supervision ; rien à l'écran ne montre une évaluation bloquée.
-4. ⏳ `decision:mesures-taches-sans-ensemble` : 45 modèles locaux au moins n'ont aucune mesure possible — segment (10), text-to-music (7),
+4. ⏳ `decision:mesures-taches-sans-ensemble` : 52 modèles locaux au moins n'ont aucune mesure possible — segment (10), text-to-music (7),
    text-to-speech (7), classify, obb, pose et text-to-image (5 chacun), séparation de sources et amélioration audio (4 chacune).
    La voie LOT n'a qu'une surface, le Transcriber ; un ensemble naît d'un premier passage rangé à la main.
 5. ⏳ Un modèle distant n'est jamais mesuré de lui-même (il coûte un quota) ; `--remeasure` n'existe qu'en ligne de commande.

@@ -960,6 +960,6 @@ file d'envoi en JS. Domiciles : `WAMA_COLLABORATION §2.2, §5.3, §7.0bis` et `
 Demande de Fabien : vérifier en profondeur les lots d'évaluation, les mesures et les tests de nuit. Détail, chiffres et restes : `WAMA_QUALITE §10.14` ; nuit : `WAMA_VERIFICATION §12.13`.
 - ✅ Sept défauts corrigés, dont plusieurs perdaient des mesures en silence ; puis cinq points d'une relecture à neuf (`2f5af16d6`, lui-même non relu).
 - 📏 Contre-épreuves rouges pour chaque garde neuve ; 29 ensembles, 112 cases manquantes, dont 19 pour un modèle sans moteur (Cohere Transcribe 2.0).
-- ⏳ Deux décisions, à leur ligne au §10.14 : la charge des tests dépasse la nuit ; 45 modèles au moins n'ont aucune mesure possible.
+- ⏳ Deux décisions, à leur ligne au §10.14 : la charge des tests dépasse la nuit ; 52 modèles au moins n'ont aucune mesure possible.
 - ⏳ À lire sur le premier rapport de nuit après la relance : `planned.added`, et les 21 cards perdues requalifiées au départ.
 - 🔴 Relancer WAMA (web, workers, beat, service de traduction). Migration 0039 de `model_manager` non commitée ; `imager_01` à régénérer.
