@@ -10,12 +10,10 @@ model manager (2026-10-16, règle « librairies et modèles par la route ») —
 `hf_hub_download` au premier chargement, à côté de la route. Ce backend ne télécharge plus rien :
 la tâche qui l'emploie fait installer le modèle et attend (`model_readiness.ensure_installed`).
 
-⚠ ÉCRIT LE 2026-09-13, NON EXÉCUTÉ : le premier run GPU se fait AVEC Fabien (règle crashs
-hôte). Ce qui est attesté sans GPU : le contrat (flags, moteur, résolution par la clé de
-catalogue), la spec de fonction, le câblage studio. Ce qui ne l'est pas : l'inférence — et en
-particulier l'ORIENTATION des faces après le rabattement sur PyMCubes (la convention d'axes de
-torchmcubes est reproduite par la permutation `[2, 1, 0]` du code amont ; à vérifier sur le
-premier maillage, cf. `patches/triposr_pymcubes_lazy_rembg.diff`).
+Premier maillage le 2026-12-27 (écrit le 2026-09-13) : ~4 s par objet, 2,5 Go au plus fort. L'ORIENTATION était
+fausse, comme on le craignait : PyMCubes rend ses sommets dans l'ordre des axes, torchmcubes à l'envers, et le code
+amont remet à l'endroit ce qui l'était déjà — objet couché, faces retournées (volume négatif), couleurs lues ailleurs.
+Le correctif rend l'ordre de torchmcubes ; ce backend dresse ensuite l'objet (`_UPRIGHT`).
 
 ⚠ Reconstruction PLAUSIBLE, pas métrique (§17ter) : les faces occultées sont HALLUCINÉES.
 Déclaré au catalogue (`capabilities.reconstruction = 'plausible'`), pas en mémoire humaine.
@@ -58,6 +56,10 @@ TRIPOSR_FILES = [
 VENDOR_DIR = Path(getattr(settings, 'BACKEND_VENDOR_DIR', None)
                   or Path(__file__).resolve().parent / 'vendor') / 'triposr'
 
+#: Le repère du modèle (haut +Z, face photographiée vers +X) → celui d'un GLB (haut +Y, face avant +Z) : une
+#: permutation circulaire, donc une rotation — les faces gardent leur sens.
+_UPRIGHT = [1, 2, 0]
+
 
 def _vendored_tsr():
     """Le paquet `tsr` vendorisé, importé depuis SON dossier — jamais installé dans le venv
@@ -75,7 +77,7 @@ class TripoSRBackend(ImageTo3DBackend):
     SUPPORTED_MODELS = ('triposr',)
     # `mcubes` = PyMCubes (wheel), remplace `torchmcubes` (extension CUDA) dans le code vendorisé.
     REQUIRED_PACKAGES = ['torch', 'trimesh', 'mcubes', 'omegaconf', 'einops', 'huggingface_hub']
-    PIP_PACKAGES = ['trimesh==5.1.0', 'PyMCubes==0.1.6']
+    PIP_PACKAGES = ['trimesh==5.2.6', 'PyMCubes==0.1.6']
     recommended_vram_gb = 6.0
     description = ('TripoSR (Stability AI + Tripo, MIT) — reconstruction mono-image → maillage 3D '
                    'en une passe (LRM) ; plausible, non métrique.')
@@ -160,6 +162,8 @@ class TripoSRBackend(ImageTo3DBackend):
         told(60)
         meshes = self._model.extract_mesh(scene_codes, True, resolution=int(resolution))
         Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-        meshes[0].export(output_path)                             # trimesh → GLB par l'extension
+        mesh = meshes[0]
+        mesh.vertices = mesh.vertices[:, _UPRIGHT]
+        mesh.export(output_path)                                  # trimesh → GLB par l'extension
         told(100)
         return output_path

@@ -3,8 +3,8 @@
 La déclaration (spec de fonction, ses ports, son `impl`), le lien modèle ↔ moteur (catalogue →
 `backend_for_key` → `TripoSRBackend`), le contrat du backend, le routage Celery, et le geste
 neuf de l'exécuteur : une fonction app-bound reçoit les FICHIERS de l'amont par port, sans
-jamais recevoir ce que sa tâche n'accepte pas. L'inférence elle-même se valide au premier run
-GPU, avec Fabien.
+jamais recevoir ce que sa tâche n'accepte pas. L'inférence a été jouée le 2026-12-27 ; ce qu'elle
+a montré (l'objet couché, ses faces retournées) est gardé ici sur un volume calculé.
 """
 from unittest import mock
 
@@ -148,6 +148,92 @@ class TheTaskHasItsContractTest(SimpleTestCase):
             self.assertEqual({'work_file': '/x.png', 'output_path': os.path.join(folder, made),
                               'resolution': 128, 'unloaded': True}, seen)
         self.assertTrue(made.endswith('x_3d.glb'))
+
+
+class TheObjectStandsTest(SimpleTestCase):
+    """2026-12-27, first mesh : lying down, faces inside out. Played without the model — a density field we know."""
+
+    def test_the_axes_and_the_faces_of_the_model_reach_the_glb(self):
+        import os
+        import tempfile
+
+        import numpy as np
+        from PIL import Image
+
+        from wama.common.backends.image_to_3d_backend import TripoSRBackend
+        if TripoSRBackend.missing_packages():
+            self.skipTest('TripoSR is not installed here')
+        import torch
+        import trimesh
+        backend = TripoSRBackend()
+        surface = TripoSRBackend.import_vendored('tsr.models.isosurface')
+        helper = surface.MarchingCubeHelper(48)
+        # The model's own frame : 0.8 tall (z), 0.4 deep (x, the photographed side), 0.2 wide (y), its top cut on +x.
+        x, y, z = (helper.grid_vertices - 0.5).T
+        inside = (x.abs() < 0.2) & (y.abs() < 0.1) & (z.abs() < 0.4) & ~((z > 0.2) & (x > 0))
+        vertices, faces = helper(-(inside.float() - 0.5))
+        mesh = trimesh.Trimesh(vertices=vertices.numpy() - 0.5, faces=faces.numpy(), process=False)
+        backend._model = mock.MagicMock()
+        backend._model.extract_mesh.return_value = [mesh]
+        with tempfile.TemporaryDirectory() as folder:
+            photo, made = os.path.join(folder, 'a.png'), os.path.join(folder, 'a.glb')
+            Image.new('RGB', (8, 8)).save(photo)
+            backend.reconstruct_object(photo, made)
+            stood = trimesh.load(made, force='mesh')
+        self.assertGreater(stood.volume, 0, 'faces inside out')
+        np.testing.assert_allclose(stood.extents, [0.2, 0.8, 0.4], atol=0.05)     # wide, tall, deep
+        top = stood.vertices[stood.vertices[:, 1] > 0.3]
+        self.assertLess(top[:, 2].max(), 0.05, 'the photographed side faces +Z')
+        self.assertTrue(torch.is_tensor(vertices))
+
+
+class TheObjectIsCutOutTest(SimpleTestCase):
+    """`studio.cut_out` (2026-12-27) : the described object, alone, before « image → objet 3D »."""
+
+    def _cut(self, masks, **given):
+        import os
+        import tempfile
+
+        import cv2
+        import numpy as np
+
+        from wama.studio import gpu_tasks
+        engine = mock.MagicMock()
+        engine.object_masks.return_value = masks
+        with tempfile.TemporaryDirectory() as folder, override_settings(MEDIA_ROOT=folder), \
+                mock.patch.object(gpu_tasks, '_owner_of', return_value=None), \
+                mock.patch.object(gpu_tasks, '_engine_of', return_value=engine) as draw, \
+                mock.patch('wama.common.utils.app_metadata.process_prompt_for', return_value='white car'), \
+                mock.patch('wama.common.utils.media_paths.resolve_media_file',
+                           return_value=(os.path.join(folder, 'x.png'), 'x.png')):
+            cv2.imwrite(os.path.join(folder, 'x.png'), np.full((60, 80, 3), 90, np.uint8))
+            made = gpu_tasks.cut_out_task.run.__func__(mock.MagicMock(), 'x.png', 7, **given)
+            return cv2.imread(os.path.join(folder, made), cv2.IMREAD_UNCHANGED), made, engine, draw
+
+    def test_the_largest_object_is_kept_on_a_transparent_background(self):
+        import numpy as np
+        near, far = np.zeros((60, 80), np.uint8), np.zeros((60, 80), np.uint8)
+        near[20:50, 10:60], far[2:8, 70:78] = 255, 255
+        image, made, engine, draw = self._cut([(far, 0.99), (near, 0.6)], subject='la voiture blanche')
+        self.assertTrue(made.endswith('x_cut.png'))
+        self.assertEqual(4, image.shape[2])
+        self.assertTrue(28 <= image.shape[0] <= 34 and 48 <= image.shape[1] <= 54, image.shape)
+        self.assertEqual((0, 255), (image[0, 0, 3], image[15, 25, 3]))
+        self.assertEqual('white car', engine.object_masks.call_args.args[1])
+        self.assertEqual(('prompt',), draw.call_args.kwargs['consumes'], 'only a model that reads a description')
+        engine.unload.assert_called_once()
+
+    def test_nothing_asked_and_nothing_found_are_said(self):
+        with self.assertRaisesRegex(ValueError, 'dites quel objet'):
+            self._cut([], subject='  ')
+        with self.assertRaisesRegex(ValueError, 'white car.*pas été trouvé'):
+            self._cut([], subject='la voiture blanche')
+
+    def test_what_it_makes_feeds_the_object_node(self):
+        from wama.common.catalog import function_catalog as fc
+        fc.load_all()
+        cut, build = fc.get('studio.cut_out'), fc.get('studio.image_to_3d')
+        self.assertEqual(cut.outputs[0].data_type, build.inputs[0].data_type)
 
 
 class LeRoutageTest(TestCase):

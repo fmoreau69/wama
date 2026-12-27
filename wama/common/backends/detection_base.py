@@ -197,6 +197,15 @@ class FrameDetectionBackend(DetectionBackend):
         given = kwargs.get('prompt')
         return given if given is not None else (kwargs.get('sam3_prompt') or '')
 
+    def object_masks(self, image, prompt: str) -> list:
+        """Ce que `prompt` désigne sur UNE image (BGR), en `[(masque uint8 0-255, score)]` — pour DÉCOUPER un objet
+        (`studio.cut_out`). Ici le masque se redessine des contours, trous bouchés ; un modèle qui a le sien le rend."""
+        from wama.common.utils.detections import polygons_to_mask
+        self.prepare(prompt=prompt)
+        threshold = self.to_own_score(self.threshold_for())
+        return [(polygons_to_mask(found['polygons'], image.shape), found.get('conf', 1.0))
+                for found in self.detect_frames([image], threshold)[0] if found.get('polygons')]
+
     def output_tag(self) -> str:
         """Le suffixe du fichier produit (`compose_output_name`)."""
         return getattr(self, 'name', '') or self.ENGINE

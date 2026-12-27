@@ -8460,3 +8460,30 @@ Relevé après : Mistral 5 Nano propose Q4_K_M (49,4 Go), BF16 (55,8 Go) et deux
 grisées. **Aucune ne tient sur les 24 Go de la carte** : Ollama en laisserait la moitié en mémoire
 centrale. Gardes : `tests_ollama_hub_gguf` (`WhatIsNotAModelFileTest`, `OllamaLibraryQuantisationTest`),
 geste navigateur `model_manager.install_choice.ui`.
+
+## Session du 2026-12-27 — TripoSR installé par la route, premier objet 3D depuis une photo
+
+Demande de Fabien : *« installe TripoSR et lance le premier objet […] Tout se fait par la route de wama »*.
+
+**Route** : manifestes `trimesh` 5.2.6 et `PyMCubes` 0.1.6 validés, `install_library --allow --apply` (rien de
+rétrogradé), code au commit `107cefd` avec son correctif, poids par le pilote `files`. Trois trous de la route, comblés DANS
+la route :
+- un **correctif qui évolue** : la route lisait l'ancien, posé par elle, comme des modifications faites à la main, et
+  refusait. Elle garde maintenant une copie de ce qu'elle pose (`.git/wama-patch.diff`) et le remplace (`patch_outdated`) ;
+  une ligne écrite à la main bloque toujours ;
+- **« Valider » disait « écrit »** au corpus pour une librairie pas encore installée, sans écrire de fichier
+  (`corpus.follow`) ;
+- le code de TripoSR **tirait du Hub** le `config.json` de `facebook/dino-vitb16` (454 octets) à chaque chargement :
+  écrit dans le correctif.
+
+**Ce que l'essai a montré, qu'aucun test ne disait** : l'objet sortait couché et ses faces retournées (volume signé
+négatif). PyMCubes rend ses sommets en (x, y, z), torchmcubes en (z, y, x) : la permutation « reproduite » était en trop.
+
+**Mesuré** : 3 à 4 s par objet une fois le modèle chargé, 2,5 Go de mémoire vidéo au plus ; à froid, 170 s, dont 129 s pour
+le seul import de `transformers` (ViT) à travers `/mnt/d`. Détourage par SAM 3 : 3,8 Go, 313 s à froid.
+
+**Premier objet réel**, une photo de rue de trois quarts : plaque masquée par l'Anonymizer (le flou laissait deviner la
+forme des caractères ; une roue avait été prise pour un visage, laissée nette par « Ce qu'on floute »), voiture découpée
+(3 voitures trouvées, la plus grande gardée), 106 480 faces, étanche, volume positif. Trop courte d'environ un tiers (boîte orientée ramenée à
+4,20 m : 2,74 × 1,90 m, la vraie 1,73 × 1,51) et penchée de 7° : la mesure à refaire sur chaque candidat. ⏳ La fonction neuve n'a pas été jouée
+par les workers en service (ils ne la connaissent qu'après une relance) : elle l'a été hors d'eux.

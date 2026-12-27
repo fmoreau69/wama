@@ -48,6 +48,12 @@ def follow(key: str, kind: str = 'model', lifted: tuple = ()) -> str:
         written = follow_measured_library(key)
         if written:
             return written
+        # Une librairie VALIDÉE mais pas encore INSTALLÉE : l'extraction lit le paquet, donc ne trouve rien. L'export
+        # n'écrivait aucun fichier et cette porte répondait « écrit » (2026-12-27, trimesh et PyMCubes).
+        from .builtin.library import extract_library
+        validated = system_manifest('library', key)
+        if validated is not None and extract_library(key) is None:
+            return write_library(validated)
     from django.core.management import call_command
     call_command('manifest_export', key, kind=kind, verbosity=0,
                  **({'lifted': list(lifted)} if lifted else {}))

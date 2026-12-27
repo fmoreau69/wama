@@ -134,6 +134,10 @@ PROMPT_TARGETS = {
          'model': 'composer.ComposerGeneration',
          'domain': 'music', 'lyrics': True},
     ],
+    'studio': [
+        # `studio.cut_out` : l'objet à découper, dit en clair → UN groupe nominal anglais (skill `studio-cutout`).
+        {'field': 'subject', 'kind': 'concept', 'domain': 'cutout', 'enrich': True},
+    ],
     'assistant': [
         # Le message chat = intention pour un LLM. Modèle résolu dynamiquement (pas un champ
         # d'instance) → passer `model_id=` à process_prompt_for. LLM assistant multilingue →

@@ -1,8 +1,8 @@
 diff --git a/tsr/models/isosurface.py b/tsr/models/isosurface.py
-index 076321b..820dfda 100644
+index 076321b..e806add 100644
 --- a/tsr/models/isosurface.py
 +++ b/tsr/models/isosurface.py
-@@ -3,7 +3,13 @@ from typing import Callable, Optional, Tuple
+@@ -3,7 +3,14 @@ from typing import Callable, Optional, Tuple
  import numpy as np
  import torch
  import torch.nn as nn
@@ -12,11 +12,41 @@ index 076321b..820dfda 100644
 +
 +
 +def marching_cubes(level, threshold):
++    # torchmcubes rend ses sommets en (z, y, x), que `forward` remet en (x, y, z) ; PyMCubes les rend deja en (x, y, z).
 +    v, t = mcubes.marching_cubes(level.detach().cpu().numpy(), float(threshold))
-+    return torch.from_numpy(v.astype('float32')), torch.from_numpy(t.astype('int64'))
++    return torch.from_numpy(v[:, [2, 1, 0]].astype('float32')), torch.from_numpy(t.astype('int64'))
  
  
  class IsosurfaceHelper(nn.Module):
+diff --git a/tsr/models/tokenizers/image.py b/tsr/models/tokenizers/image.py
+index d4034b2..7aa7dc5 100644
+--- a/tsr/models/tokenizers/image.py
++++ b/tsr/models/tokenizers/image.py
+@@ -3,7 +3,6 @@ from dataclasses import dataclass
+ import torch
+ import torch.nn as nn
+ from einops import rearrange
+-from huggingface_hub import hf_hub_download
+ from transformers.models.vit.modeling_vit import ViTModel
+ 
+ from ...utils import BaseModule
+@@ -19,11 +18,11 @@ class DINOSingleImageTokenizer(BaseModule):
+ 
+     def configure(self) -> None:
+         self.model: ViTModel = ViTModel(
+-            ViTModel.config_class.from_pretrained(
+-                hf_hub_download(
+-                    repo_id=self.cfg.pretrained_model_name_or_path,
+-                    filename="config.json",
+-                )
++            # WAMA : le config.json de facebook/dino-vitb16 (454 octets), ecrit ici plutot que tire du Hub a chaque chargement.
++            ViTModel.config_class(
++                hidden_size=768, num_hidden_layers=12, num_attention_heads=12, intermediate_size=3072,
++                hidden_act="gelu", layer_norm_eps=1e-12, image_size=224, patch_size=16, num_channels=3,
++                hidden_dropout_prob=0.0, attention_probs_dropout_prob=0.0,
+             )
+         )
+ 
 diff --git a/tsr/utils.py b/tsr/utils.py
 index 9758f2e..85aba47 100644
 --- a/tsr/utils.py

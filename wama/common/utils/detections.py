@@ -1647,6 +1647,22 @@ def polygons_to_mask(polygons, shape) -> 'object':
     return mask
 
 
+def cut_out(image, mask, margin: float = 0.03) -> 'object':
+    """L'objet de `mask` (0-255) découpé dans `image` (BGR), en BGRA : fond transparent, cadré sur lui à `margin`
+    près. Le bord est rentré d'un pixel puis adouci : sans cela, un liseré de l'ancien fond reste autour de l'objet."""
+    import cv2
+    import numpy as np
+    solid = (np.asarray(mask) > 127).astype(np.uint8) * 255
+    alpha = cv2.GaussianBlur(cv2.erode(solid, np.ones((3, 3), np.uint8)), (3, 3), 0)
+    rows, cols = np.where(alpha.any(axis=1))[0], np.where(alpha.any(axis=0))[0]
+    if not len(rows):
+        raise ValueError("le masque est vide : il n'y a rien à découper")
+    room = int(round(max(rows[-1] - rows[0], cols[-1] - cols[0]) * margin))
+    y0, y1 = max(0, rows[0] - room), rows[-1] + 1 + room
+    x0, x1 = max(0, cols[0] - room), cols[-1] + 1 + room
+    return np.dstack([image[:, :, :3], alpha])[y0:y1, x0:x1]
+
+
 def box_of_polygons(polygons) -> list:
     """Le rectangle englobant de polygones (x1, y1, x2, y2)."""
     xs = [p[0] for polygon in polygons for p in polygon]

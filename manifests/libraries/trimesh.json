@@ -1,0 +1,37 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [
+      "numpy"
+    ],
+    "entry_points": {
+      "console_scripts": [
+        "trimesh"
+      ]
+    },
+    "identity": {
+      "author": "Michael Dawson-Haggerty <mikedh@kerfed.com>",
+      "license": "MIT License",
+      "repository": "https://github.com/mikedh/trimesh",
+      "role": "processing",
+      "summary": "Import, export, process, analyze and view triangular meshes.",
+      "version": "5.2.6"
+    },
+    "install": {
+      "pip": "trimesh==5.2.6",
+      "requires_python": ">=3.10"
+    }
+  },
+  "description": "Import, export, process, analyze and view triangular meshes.",
+  "key": "trimesh",
+  "manifest_kind": "library",
+  "name": "trimesh",
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "importlib.metadata:trimesh==5.2.6",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

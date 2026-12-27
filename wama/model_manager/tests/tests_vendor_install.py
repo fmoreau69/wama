@@ -185,6 +185,40 @@ class VendorInstallTest(TestCase):
         self.assertEqual(res['plan']['state']['local_changes'], ['other.py'])
         self.assertEqual((self.clone / 'other.py').read_text(), "OTHER = 'hand-made fix'\n")
 
+    def _new_patch(self):
+        """The declared patch evolves : VALUE = 42 becomes VALUE = 43."""
+        patch = self.root / 'patches' / 'fake_local.diff'
+        patch.write_text(patch.read_text(encoding='utf-8').replace('+VALUE = 42', '+VALUE = 43'),
+                         encoding='utf-8', newline='\n')
+
+    def test_a_patch_that_evolves_replaces_the_one_the_route_laid(self):
+        """2026-12-27 (TripoSR) : the clone under yesterday's patch was read as hand-made changes, and blocked."""
+        Library.objects.filter(key='fake_engine').update(is_allowed=True)
+        install_library('fake_engine', apply=True)
+        self._new_patch()
+        res = install_library('fake_engine', apply=True)
+        self.assertTrue(res['ok'], res.get('error'))
+        self.assertEqual(['remove_patch', 'apply_patch'], res['plan']['actions'])
+        self.assertEqual("VALUE = 43\n", (self.clone / 'engine.py').read_text())
+        self.assertEqual([], install_library('fake_engine', apply=True)['plan']['actions'])
+
+    def test_a_hand_made_line_under_an_old_patch_still_blocks(self):
+        Library.objects.filter(key='fake_engine').update(is_allowed=True)
+        for name in ('engine.py', 'other.py'):
+            with self.subTest(file=name):
+                shutil.rmtree(self.clone, ignore_errors=True)
+                install_library('fake_engine', apply=True)
+                before = (self.clone / name).read_text() + 'MINE = 1\n'
+                (self.clone / name).write_text(before, encoding='utf-8', newline='\n')
+                self._new_patch()
+                res = install_library('fake_engine', apply=True)
+                self.assertFalse(res['ok'])
+                self.assertIn(name, res['plan']['state']['local_changes'])
+                self.assertEqual(before, (self.clone / name).read_text())
+                patch = self.root / 'patches' / 'fake_local.diff'
+                patch.write_text(patch.read_text(encoding='utf-8').replace('+VALUE = 43', '+VALUE = 42'),
+                                 encoding='utf-8', newline='\n')
+
     def test_ignored_paths_and_line_endings_do_not_block(self):
         """Contre-épreuve : ni un chemin `ignore` ni une conversion CRLF ne sont des modifications."""
         Library.objects.filter(key='fake_engine').update(is_allowed=True)
@@ -496,6 +530,21 @@ class VendoredEnginesCorpusTest(TestCase):
         self.assertEqual(validate_library_body(extracted['body']), [])
         self.assertEqual(write_back_library(extracted)['would_change'], [],
                          "l'aller-retour registre → manifeste → registre ne change rien")
+
+    def test_a_validated_library_reaches_the_corpus_before_it_is_installed(self):
+        """2026-12-27 (trimesh) : the export reads the INSTALLED package ; it wrote nothing and the gate said « écrit »."""
+        from wama.common.manifests import corpus
+        manifest = {'manifest_kind': 'library', 'key': 'not-installed-lib', 'body': {}}
+        with override_settings(MANIFEST_CORPUS_SYNC=True), \
+                mock.patch.object(corpus, 'system_manifest', return_value=manifest), \
+                mock.patch.object(corpus, 'write_library', return_value='écrit') as write, \
+                mock.patch('django.core.management.call_command') as export:
+            self.assertEqual('écrit', corpus.follow('not-installed-lib', 'library'))
+            write.assert_called_once_with(manifest)
+            export.assert_not_called()
+            with mock.patch('wama.common.manifests.builtin.library.extract_library', return_value=manifest):
+                corpus.follow('not-installed-lib', 'library')
+            export.assert_called_once()                        # installed : the export reads the package
 
     def test_an_authored_pip_library_keeps_what_its_package_does_not_say(self):
         """2026-10-16 : un manifeste PyPI écrit à la main porte `constraints.no_deps` ; ré-extrait du

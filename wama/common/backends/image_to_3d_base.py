@@ -10,6 +10,8 @@ Ce que tout moteur de cette tâche doit tenir :
     des gaussiennes sont un autre résultat, et une autre tâche ;
   • plusieurs photos sont des VUES D'UN SEUL objet, jamais un lot. Un moteur dit combien il en lit (`MOST_VIEWS`) ;
     au-delà il REFUSE : une photo écartée en silence ferait croire qu'elle a servi ;
+  • l'objet est DEBOUT, dans le repère d'un GLB : haut vers +Y, la face photographiée vers +Z, faces tournées vers
+    l'extérieur. Un objet couché se pose mal partout ensuite (collision, impression, simulateur) ;
   • la forme est PLAUSIBLE, sa taille n'est pas mesurée : ce que la photo ne montre pas est inventé.
 """
 from abc import abstractmethod
@@ -50,7 +52,7 @@ class ImageTo3DBackend(BaseModelBackend):
         seed: int = 0,
         progress_callback: Optional[Callable[[int], None]] = None,
     ) -> str:
-        """Écrit l'objet (GLB, un maillage avec ses couleurs) dans `output_path` et rend ce chemin.
+        """Écrit l'objet (GLB, un maillage debout, avec ses couleurs) dans `output_path` et rend ce chemin.
 
         `work_file`         : la photo principale, de préférence détourée (PNG à fond transparent) ;
         `other_views`       : d'autres photos du MÊME objet — à lire par `self.views(…)`, qui refuse le surplus ;

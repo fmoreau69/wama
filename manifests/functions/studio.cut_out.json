@@ -1,0 +1,82 @@
+{
+  "body": {
+    "app": "studio",
+    "binding": "app",
+    "category": "transform",
+    "cost": {
+      "approx_s": 10,
+      "vram_gb": 4
+    },
+    "impl": "studio.gpu_tasks:cut_out_task",
+    "inputs": [
+      {
+        "cardinality": "one",
+        "data_type": "image",
+        "description": "L'image où se trouve l'objet.",
+        "group": "travail",
+        "key": "image",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": []
+      }
+    ],
+    "key": "studio.cut_out",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "image",
+        "description": "L'objet seul, en PNG à fond transparent, rangé chez l’utilisateur (`users/<uid>/studio/output/`).",
+        "key": "cutout",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": []
+      }
+    ],
+    "params": [
+      {
+        "choices": null,
+        "default": "",
+        "description": "Ce qu'il faut garder, en quelques mots : « la voiture blanche ».",
+        "key": "subject",
+        "label": "Objet à découper",
+        "max": null,
+        "min": null,
+        "type": "str",
+        "unit": ""
+      },
+      {
+        "choices": null,
+        "default": "auto",
+        "description": "Le modèle qui trouve et découpe l'objet décrit.",
+        "key": "model",
+        "label": "Modèle de découpe",
+        "max": null,
+        "min": null,
+        "task": "segment",
+        "type": "str",
+        "unit": ""
+      }
+    ],
+    "projects": [],
+    "tags": [
+      "vision",
+      "gpu",
+      "segmentation"
+    ]
+  },
+  "description": "Découpe l'objet décrit (« la voiture blanche ») dans une image : PNG à fond transparent, cadré sur lui. Si plusieurs objets répondent, le plus grand est gardé. À placer avant « Image → objet 3D », ou pour poser un objet sur un autre décor.",
+  "key": "studio.cut_out",
+  "manifest_kind": "function",
+  "name": "Détourer un objet",
+  "owner": null,
+  "projects": [],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:studio.cut_out",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

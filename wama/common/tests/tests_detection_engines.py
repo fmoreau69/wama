@@ -157,6 +157,24 @@ class Sam3DetectorTest(SimpleTestCase):
         self.assertTrue(4 <= x1 <= 6 and 18 <= x2 <= 20 and 4 <= y1 <= 6 and 18 <= y2 <= 20)
         self.assertTrue(found[0]['polygons'])
 
+    def test_an_object_is_cut_by_the_mask_itself_holes_kept(self):
+        """`object_masks` (2026-12-27, `studio.cut_out`) : a contour fills the holes, the mask keeps them."""
+        from wama.common.backends.detection_base import FrameDetectionBackend
+        from wama.common.backends.sam3_processor import SAM3Processor
+        chair = np.zeros((40, 40), np.float32)
+        chair[5:30, 5:30] = 1.0
+        chair[12:22, 12:22] = 0.0
+        engine = SAM3Processor.__new__(SAM3Processor)
+        engine.text_prompt, engine.input_path, engine.confidence_threshold = '', None, 0.3
+        with mock.patch.object(SAM3Processor, '_ensure_image_model'), \
+                mock.patch.object(SAM3Processor, '_segment',
+                                  return_value=([chair, chair], [0.9, 0.1], ['chair', 'chair'])):
+            kept = engine.object_masks(np.zeros((40, 40, 3), np.uint8), 'chair')
+            common = FrameDetectionBackend.object_masks(engine, np.zeros((40, 40, 3), np.uint8), 'chair')
+        self.assertEqual([1, 1], [len(kept), len(common)], 'under the threshold : dropped')
+        self.assertEqual((0, 255), (kept[0][0][17, 17], kept[0][0][8, 8]))
+        self.assertEqual((255, 255), (common[0][0][17, 17], common[0][0][8, 8]))
+
     def test_a_prompt_is_required(self):
         from wama.common.backends.sam3_processor import SAM3Processor
         engine = SAM3Processor.__new__(SAM3Processor)

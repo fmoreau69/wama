@@ -6671,8 +6671,7 @@ approfondir en testant jusqu'où on peut aller (multi-vues, fidélité au véhic
    vocabulaire admis aux ports accepte déjà les natures média
    (`app_registry.known_port_types`) sans fusionner les deux taxonomies. Le futur nœud
    d'insertion (trou 6) attendra donc un port `3d`, pas un type de donnée.
-4. 🔄 **Manifeste `function` « image→3D » + backend — ÉCRIT le 2026-09-13, NON EXÉCUTÉ**
-   (le premier run GPU se fait avec Fabien — règle crashs hôte) :
+4. ✅ **Manifeste `function` « image→3D » + backend — écrit le 2026-09-13, JOUÉ le 2026-12-27** (à la demande de Fabien ; déroulé et mesures : `PROSPECTION_PIPELINE.md`, session de ce jour) :
    - **modèle** : `huggingface:triposr` au catalogue (`_discover_image_to_3d_models`, poids
      `stabilityai/TripoSR` MIT sous `MODEL_PATHS['vision']['triposr']`, moteur `triposr`,
      `capabilities.reconstruction='plausible'` — déclaré, pas en mémoire humaine). Retenu vs
@@ -6693,9 +6692,9 @@ approfondir en testant jusqu'où on peut aller (multi-vues, fidélité au véhic
      app-bound, et reconnaît un résultat-fichier (le nœud « Sortie » le range en médiathèque avec
      ses attributs lus) ;
    - attesté sans GPU : 9 tests (spec, ports, impl, catalogue → backend, contrat, routage,
-     fichiers par port) ; **reste** : `--allow --apply` de `trimesh` + `PyMCubes` par la route
-     `library`, `setup_triposr.sh` (le lancer : il passe par la route `library`), et le premier maillage — vérifier l'ORIENTATION des faces
-     (permutation d'axes de torchmcubes reproduite, non attestée).
+     fichiers par port) ; ✅ *2026-12-27* : `trimesh` et `PyMCubes` installés par la route, premier maillage joué.
+     L'ORIENTATION était fausse, comme on le craignait : l'objet sortait couché, ses faces retournées. Corrigé dans le
+     correctif et le backend (haut +Y, face photographiée +Z), gardé sur un volume calculé (`TheObjectStandsTest`).
 5. **Passerelle virtualib** : APRÈS collecte en médiathèque ; **IMPORT ET EXPORT (décision
    Fabien 18/08)**, export d'abord ; lien inter-mondes déclaré (manifeste), pas de glu ad hoc.
    *Précisé par Fabien le 2026-12-25 : la médiathèque d'objets 3D développée en interne se branche dans les DEUX
@@ -6806,7 +6805,8 @@ Le retour 3D→2D se décompose en DEUX étapes que rien n'oblige à traiter par
   à *fabriquer* des vues quand on n'a pas de 3D ; ici on A la 3D, donc elle est hors sujet.
 
 **PoC sans attendre l'app detector** : SAM3 (déjà prompt-piloté dans l'anonymizer) → crop →
-modèle 2D→3D → GLB. Partie GPU : **avec Fabien uniquement** (règle crashs hôte).
+modèle 2D→3D → GLB. Partie GPU : **avec Fabien uniquement** (règle crashs hôte). ✅ **Joué le 2026-12-27**, à sa demande, sur la voiture VICTOR : la fonction du Studio « Détourer un objet »
+(`studio.cut_out`, l'objet se dit en clair) puis « Image → objet 3D ».
 
 **AVATARS — deux usages déjà prospectés (ne pas re-prospecter)** : la veille complète est
 `docs/construction/archive/PROSPECTION_AVATARS_2026-08-17.md`, **mise à jour le 2026-09-30 par
@@ -6988,7 +6988,12 @@ tierce), SAM 3D Objects (SAM License), PhysX-Anything (objets articulés), MapAn
 (squelette automatique, animaux compris) et son successeur SkinTokens. ✅ La tâche `image-to-3d` a son contrat (2026-12-27,
 `image_to_3d_base`) : un maillage, plusieurs photos = des vues d'UN objet, et un moteur refuse celles qu'il ne lit pas. ⏳
 Le rôle `backend` n'a pas encore d'essai pour lui (`backend_proposals.SMOKES`) : les essais tournent sans carte graphique,
-et plusieurs de ces moteurs l'exigent. ⏳ Installer TripoSR (`trimesh`, `PyMCubes`, son code, ses poids) et jouer le premier objet.
+et plusieurs de ces moteurs l'exigent. ✅ TripoSR installé par
+la route, premier objet joué le 2026-12-27 : la voiture VICTOR, plaque masquée par l'Anonymizer AVANT, puis détourée
+(`studio.cut_out`). Reconnaissable sous tous les angles, phares et calandre fondus : le niveau à battre par les candidats
+ci-dessus. ⏳ Deux défauts mesurés, à traiter avant la marche ③ : elle est trop COURTE d'environ un tiers (à 4,20 m de
+long, 2,74 × 1,90 m au lieu de 1,73 × 1,51) — ses vraies dimensions sont à lui imposer —, et elle sort penchée de 7° et
+tournée comme sur la photo.
 
 **Ordre accepté** (Fabien, 2026-12-27, « on ajustera ») — chaque marche sert seule : ① ✅ le socle (attributs mesurés, mise en état, conversions 3D) ; ② le
 domaine Objets, essayé sur de vraies photos de véhicules, les modèles comparés au même banc ; ③ UNE situation du

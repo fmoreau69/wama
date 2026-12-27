@@ -1,7 +1,8 @@
 """Fonctions du STUDIO déclarées au catalogue commun (`load_all` importe ce module).
 
 `studio.image_to_3d` — ROADMAP §17ter trou 4, la chaîne « photo de véhicule → segmentation →
-reconstruction 3D → médiathèque → virtualib ». Capability-first (§16.6) : un nœud `function`
+reconstruction 3D → médiathèque → virtualib », jouée le 2026-12-27 ; `studio.cut_out` en est la
+segmentation (l'objet décrit, découpé par un modèle de la tâche `segment`). Capability-first (§16.6) : un nœud `function`
 du studio, pas une app de file. `binding=APP` : l'implémentation est une tâche Celery GPU
 (`studio.gpu_tasks:image_to_3d_task`) lancée puis pollée par l'exécuteur, comme les passes du
 cam_analyzer — avec une différence que l'exécuteur porte depuis le 13/09 : le fichier de
@@ -25,10 +26,30 @@ from wama.common.catalog.function_catalog import (Binding, FunctionCategory as F
 from wama.studio.services import builtin_nodes  # noqa: E402,F401
 
 register(FunctionSpec(
+    key='studio.cut_out',
+    name='Détourer un objet',
+    description="Découpe l'objet décrit (« la voiture blanche ») dans une image : PNG à fond transparent, cadré sur "
+                "lui. Si plusieurs objets répondent, le plus grand est gardé. À placer avant « Image → objet 3D », "
+                "ou pour poser un objet sur un autre décor.",
+    category=FC.TRANSFORM,
+    binding=Binding.APP, app='studio',
+    impl='studio.gpu_tasks:cut_out_task',
+    tags=['vision', 'gpu', 'segmentation'],
+    inputs=[PortSpec('image', 'image', description="L'image où se trouve l'objet.")],
+    outputs=[PortSpec('cutout', 'image', description="L'objet seul, en PNG à fond transparent, rangé chez "
+                                                     "l’utilisateur (`users/<uid>/studio/output/`).")],
+    params=[ParamSpec('subject', 'str', '', label='Objet à découper',
+                      description="Ce qu'il faut garder, en quelques mots : « la voiture blanche »."),
+            ParamSpec('model', 'str', 'auto', task='segment', label='Modèle de découpe',
+                      description="Le modèle qui trouve et découpe l'objet décrit.")],
+    cost={'vram_gb': 4, 'approx_s': 10},
+))
+
+register(FunctionSpec(
     key='studio.image_to_3d',
     name='Image → objet 3D',
     description="Reconstruit un maillage 3D texturé (GLB, pivot de la médiathèque) depuis UNE image "
-                "— de préférence détourée (sortie du detector / SAM3). Modèle TripoSR (MIT). "
+                "— détourée d'abord (« Détourer un objet »). Modèle TripoSR (MIT). "
                 "⚠ PLAUSIBLE, pas métrique : les faces occultées sont hallucinées ; un prop de "
                 "simulation, jamais une mesure (§17ter).",
     category=FC.TRANSFORM,

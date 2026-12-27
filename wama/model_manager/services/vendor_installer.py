@@ -32,6 +32,7 @@ import os
 import shutil
 import subprocess
 import tarfile
+import tempfile
 from pathlib import Path
 
 from django.conf import settings
@@ -162,6 +163,7 @@ def vendor_state(vendor: dict, root: Path | None = None) -> dict:
       • 'absent'        — pas de clone ;
       • 'conform'       — au commit déclaré, correctif appliqué (s'il y en a un), rien d'autre ;
       • 'patch_missing' — au commit, propre, mais le correctif déclaré n'est pas appliqué ;
+      • 'patch_outdated' — au commit, avec un correctif que la route a posé et que la déclaration a remplacé ;
       • 'other_commit'  — le clone est à un autre commit ;
       • 'local_changes' — des fichiers suivis diffèrent SANS que la déclaration l'explique.
     Les fins de ligne (CR) ne comptent pas : un clone passé par Windows les convertit, sans
@@ -198,6 +200,10 @@ def vendor_state(vendor: dict, root: Path | None = None) -> dict:
         state['patch_applied'] = rev.returncode == 0
         if state['patch_applied']:
             explained = _patch_files(patch_path)
+        elif _laid_patch_holds(root):
+            # Un correctif qui ÉVOLUE (2026-12-27, TripoSR) : ce que la route a posé n'est pas un travail à la main.
+            state['patch_outdated'] = True
+            explained = _patch_files(root / LAID_PATCH)
     state['local_changes'] = sorted(p for p in changed
                                     if p not in explained and not _ignored(p, ignore))
     porcelain = _git(['status', '--porcelain', '--untracked-files=all'], cwd=root).stdout
@@ -208,6 +214,8 @@ def vendor_state(vendor: dict, root: Path | None = None) -> dict:
         state['verdict'] = 'local_changes'
     elif state['head'] != vendor.get('commit'):
         state['verdict'] = 'other_commit'
+    elif patch and state.get('patch_outdated'):
+        state['verdict'] = 'patch_outdated'
     elif patch and not state['patch_applied']:
         state['verdict'] = 'patch_missing'
     else:
@@ -226,6 +234,8 @@ def _actions_for(state: dict, vendor: dict) -> list:
         actions = ['clone']
     elif verdict == 'other_commit':
         actions = ['fetch', 'checkout']
+    elif verdict == 'patch_outdated':
+        actions = ['remove_patch']
     else:
         actions = []
     if vendor.get('patch') and verdict != 'local_changes':
@@ -308,9 +318,49 @@ def _checkout(vendor: dict, target: Path) -> None:
 
 
 def _apply_patch(vendor: dict, target: Path) -> None:
-    proc = _git(['apply', '--whitespace=nowarn', str(repo_root() / vendor['patch'])], cwd=target)
+    patch = repo_root() / vendor['patch']
+    proc = _git(['apply', '--whitespace=nowarn', str(patch)], cwd=target)
     if proc.returncode != 0:
         raise RuntimeError(f"git apply : {(proc.stderr or proc.stdout).strip()[-500:]}")
+    shutil.copyfile(patch, target / LAID_PATCH)
+
+
+#: Le correctif POSÉ, gardé dans le `.git` du clone : ce qui permet de le retirer quand la déclaration en change.
+LAID_PATCH = '.git/wama-patch.diff'
+
+
+def _reverse_laid_patch(root: Path, *more):
+    return _git(['apply', '--reverse', '--ignore-whitespace', '--whitespace=nowarn', *more, str(root / LAID_PATCH)],
+                cwd=root)
+
+
+def _laid_patch_holds(root: Path) -> bool:
+    """Le correctif que la route a posé est-il en place, et SEUL dans ses fichiers ? Une ligne ajoutée à la main à un
+    fichier corrigé ne s'emporte pas avec lui : une fois le correctif retiré, chaque fichier doit être celui du commit."""
+    if not (root / LAID_PATCH).is_file() or _reverse_laid_patch(root, '--check').returncode != 0:
+        return False
+    with tempfile.TemporaryDirectory() as folder:
+        for name in _patch_files(root / LAID_PATCH):
+            copy = Path(folder) / name
+            if (root / name).is_file():
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(root / name, copy)
+        if _git(['apply', '--reverse', '--ignore-whitespace', '--whitespace=nowarn', str(root / LAID_PATCH)],
+                cwd=folder).returncode != 0:
+            return False
+        for name in _patch_files(root / LAID_PATCH):
+            committed = _git(['show', f'HEAD:{name}'], cwd=root)
+            copy = Path(folder) / name
+            left = copy.read_text(encoding='utf-8', errors='replace') if copy.is_file() else ''
+            if left.replace('\r\n', '\n') != (committed.stdout if committed.returncode == 0 else ''):
+                return False
+    return True
+
+
+def _remove_laid_patch(target: Path) -> None:
+    proc = _reverse_laid_patch(target)
+    if proc.returncode != 0:
+        raise RuntimeError(f"git apply --reverse : {(proc.stderr or proc.stdout).strip()[-500:]}")
 
 
 #: Les librairies dont l'installation est EN COURS dans ce fil — un `requires` circulaire
@@ -528,6 +578,8 @@ def install_vendor(lib, apply: bool = False, via: str = '') -> dict:
                     _clone(vendor, target)
                 elif 'checkout' in plan['actions']:
                     _checkout(vendor, target)
+                if 'remove_patch' in plan['actions']:
+                    _remove_laid_patch(target)
                 if 'apply_patch' in plan['actions']:
                     _apply_patch(vendor, target)
             except (RuntimeError, OSError, subprocess.SubprocessError) as exc:

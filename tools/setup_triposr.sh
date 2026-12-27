@@ -27,5 +27,5 @@ python manage.py apply_manifests --kind library --apply
 python manage.py install_library triposr --allow --apply
 
 echo "  Paquets pip à autoriser par la route library (décision humaine, --allow --apply) :"
-echo "    trimesh==5.1.0  PyMCubes==0.1.6   (omegaconf, einops, huggingface_hub : déjà dans venv_linux)"
+echo "    trimesh==5.2.6  PyMCubes==0.1.6   (omegaconf, einops, huggingface_hub : déjà dans venv_linux)"
 echo "  Premier run GPU : AVEC Fabien (règle crashs hôte) — vérifier l'orientation des faces."

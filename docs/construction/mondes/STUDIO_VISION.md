@@ -247,6 +247,8 @@ générée »** (objet 3D rendu → décor ; avatar détouré → décor : déto
 perspective, harmonisation lumière). Règle du **second consommateur** (cf. ROADMAP §17bis) : la
 première chaîne qui l'implémente le fait dans son app ; la seconde déclenche l'extraction vers
 `common/`. La couture est notée ici pour que ce jour-là ce soit une heure, pas une redécouverte.
+✅ *2026-12-27* : le DÉTOURAGE est fait, une fois pour les deux chaînes — la fonction « Détourer un objet »
+(`studio.cut_out`), écrite pour « photo → objet 3D ». ⏳ Restent placement, perspective et harmonisation lumière.
 
 ## Pourquoi ça colle au modèle studio
 - Chaque étape = un **nœud** (app, fonction ou pipeline — précisé le 2026-09-15, ROUTE §10.6) à **ports typés** (vidéo in/out, audio in/out, **stems**, **prompt**,

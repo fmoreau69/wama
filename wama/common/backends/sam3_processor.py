@@ -462,6 +462,13 @@ class SAM3Processor(FrameDetectionBackend):
             results.append(found)
         return results
 
+    def object_masks(self, image, prompt: str) -> list:
+        """Le masque de SAM3 lui-même : ses trous (entre les pieds d'une chaise) sont perdus dans un contour."""
+        self.prepare(prompt=prompt)
+        masks, scores, _labels = self._segment(Image.fromarray(cv2.cvtColor(image, cv2.COLOR_BGR2RGB)))
+        return [(self._convert_mask_to_numpy(mask, image.shape[:2]), float(score))
+                for mask, score in zip(masks, scores) if float(score) >= self.threshold_for()]
+
     # ── Le SUIVI d'un objet désigné (2026-11-16, la page de correction des détections) ─────────
     #: Ce moteur sait suivre un objet désigné par un point ou une boîte (`track_object`) — le
     #: drapeau qu'une glu lit avant de le demander (patron `supports_text_positions`).
