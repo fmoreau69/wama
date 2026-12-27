@@ -6321,7 +6321,7 @@ def _card_gesture(user, app: str, gesture: str, pk, what: str, route_kind: str, 
 
 
 @tool_effect(DESTROY, approval='Supprimer la card')
-def delete_item(user, app: str, pk: int) -> dict:
+def delete_item(user, app: str, pk: int, with_drawn: bool = False) -> dict:
     """
     Delete ONE of the user's items from an app queue.
 
