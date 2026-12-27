@@ -455,13 +455,36 @@ class DefaultTranslatorTest(SimpleTestCase):
             return 'Hello', None
         text = 'Bonjour ' * 400
         with mock.patch.object(llm_utils, 'drawn_llm', side_effect=['ilaas:loops', 'albert:mistral']), \
-                mock.patch.object(translator.TranslatorService, '_reasons', return_value=False), \
+                mock.patch.object(translator.TranslatorService, '_capabilities', return_value={'thinking': False}), \
                 mock.patch.object(llm_utils, 'chat_with_source', side_effect=source):
             out = self._service(user=_User()).translate(text, 'fr', 'en')
         self.assertEqual((True, 'Hello', 'albert:mistral'), (out['ok'], out['text'], out['model']))
         self.assertTrue(replied(out['relays'][0]['error']), out['relays'])
         self.assertEqual({'ilaas': (len(text) + translator.REMOTE_MARGIN_TOKENS, True),
                           'albert': (len(text) + translator.REMOTE_MARGIN_TOKENS, True)}, seen)
+
+    def test_the_bound_is_wide_unless_no_reasoning_is_declared_and_fits_the_window(self):
+        """Fresh-eyes review, 2026-12-27: a source that says nothing of the reasoning (deepseek at Albert) had
+        the short bound, and a window of 8192 tokens was asked for more than it holds."""
+        text = 'x' * 4000
+        self.assertEqual(
+            [20000, 20000, 7000, 4096],
+            [translator.answer_bound(text, one) for one in (
+                {}, {'thinking': True, 'context_length': 131072}, {'thinking': False},
+                {'thinking': False, 'context_length': 8192})])
+
+    def test_a_local_answer_cut_at_its_length_is_never_a_translation(self):
+        def chat(messages, *, num_predict, outcome, **kw):
+            asked.append(num_predict)
+            outcome['cut'] = True
+            return 'the the the', None
+        for model in (translator.LOCAL_MODEL, 'ollama:other:7b'):
+            asked = []
+            with self.subTest(model), mock.patch.object(llm_utils, 'llm_chat', side_effect=chat), \
+                    mock.patch('wama.common.translation.service_client.translate', return_value=None):
+                out = self._service(model=model, twins=False).translate('mot ' * 1000, 'fr', 'ar')
+            self.assertFalse(out['ok'], out)
+            self.assertGreaterEqual(asked[0], 4000, 'one token a character, 1293 measured for a full chunk')
 
     def test_a_drawn_key_the_caller_says_may_relay_hands_over_and_says_so(self):
         """A key the caller DREW for a card in « auto » (the « Traduction » process, `relay=True`)

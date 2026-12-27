@@ -220,6 +220,13 @@ class OllamaErrorIsNotAnEmptySuccessTests(SimpleTestCase):
         with self.assertRaisesRegex(RuntimeError, 'token repeat limit'):
             self._ask('glm-ocr:latest', None, 'Ollama : token repeat limit reached',
                       {'partial': 'le ' * 400})
+        # An OUTAGE in the middle of the page is no reading (2026-12-27) : truncated, it passed for the page.
+        import httpx
+
+        from wama.common.utils.llm_utils import local_error_text
+        for outage in (httpx.ConnectError('Connection refused'), httpx.ReadTimeout('timed out')):
+            with self.subTest(outage), self.assertRaisesRegex(RuntimeError, 'en échec'):
+                self._ask('glm-ocr:latest', None, local_error_text('glm-ocr', outage), {'partial': reading})
 
     def test_a_page_that_reaches_the_length_limit_is_said(self):
         self.assertEqual(['unfinished'], self._ask('glm-ocr:latest', outcome={'cut': True})[2])

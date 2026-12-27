@@ -5486,7 +5486,8 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      **Décisions du 2026-12-27** (Fabien : *« ok pour tes conseils et pour les traductions en flux avec relance
      automatique »*) :
      ✅ *Toute traduction distante se demande EN FLUX* (`TranslatorService._remote_answer`), bornée à un jeton
-     par caractère plus une marge (3 000 ; 16 000 pour un modèle qui déclare un raisonnement). Une boucle,
+     par caractère plus une marge (`translator.answer_bound` : 16 000, 3 000 pour un modèle déclaré sans
+     raisonnement, jamais plus de la moitié de sa fenêtre). Une boucle,
      reconnue par `litellm` ou arrêtée à la borne, est un échec du MODÈLE (`network_retry.MODEL_ENDLESS_TEXT`) :
      elle ne se relance pas sur lui ; un traducteur tiré passe au suivant, un modèle choisi au même modèle
      servi ailleurs, un banc la compte. D'un bloc, elle écartait en plus TOUT le fournisseur du tirage quelques
@@ -5514,6 +5515,22 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      Gardes : `AWrittenFailureIsReadByTheSameRuleTest.test_a_remote_model_that_never_stops…`,
      `RetryRoundsTest.test_a_local_model_still_late…`, `test_a_remote_answer_is_streamed_and_one_that_never_ends…` ;
      huit contre-épreuves rouges.
+     ✅ *Relue à neuf le jour même* (avec `fbbf379f7`), sept écarts, tous corrigés : la marge courte donnée à
+     un modèle dont la source ne dit pas s'il raisonne (deepseek chez Albert) ; la borne plus grande que la
+     fenêtre du modèle ; une traduction LOCALE coupée à 1 500 jetons rendue comme bonne (un morceau plein
+     vers l'arabe en prend 1 293, mesuré) — 3 000 au moins, et une réponse coupée est un échec
+     (`translator.whole_answer`) ; la boucle d'un traducteur qui masquait la panne des autres dans un texte à
+     plusieurs échecs, donc aucune relance de la card ; une réponse vide redemandée et comptée deux fois
+     (`replied` ne lisait pas le texte que `llm_chat` écrit) ; une page d'OCR local tronquée par une panne
+     rendue comme lue ; une note de banc remplacée sans trace quand ses tentatives avaient été jouées par un
+     passage non rangé. Huit contre-épreuves rouges de plus. Une boucle distante compte aussi désormais au
+     plafond de la clé, et une mesure remplacée garde le nom de son jeu.
+     ⏳ Laissés : une boucle distante écarte son modèle des tirages trois minutes sous le motif
+     « indisponible » (`note_provider_failure` ; l'assistant s'en sert pour passer au suivant) ; quand le JUGE
+     d'un jeu change, une paire non refaite ce jour-là perd le nom de celui qui l'avait notée
+     (`_pair_before`) ; les chrF par paire d'une mesure remplacée en entier dépassent le plafond de
+     l'historique à partir de 45 paires (28 aujourd'hui) ; l'assistant écrit ses propres phrases pour un
+     Ollama arrêté (`assistant_engine`), que la règle commune ne lit pas.
      ⏳ La reprise d'un modèle DISTANT part de la commande `bench` : le rejeu de la nuit
      (`replay_bench_task`) ne porte pas de compte, donc aucun modèle distant.
      Gardes : `TranslationBenchTest.test_an_interrupted_pair_ends_over_the_days_without_asking_twice`,

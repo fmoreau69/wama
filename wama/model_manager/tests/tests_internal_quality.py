@@ -154,9 +154,11 @@ class ABenchKeepsTheMeasuresItReplacesTest(TestCase):
             row = self._write(0.4, {}, played=False)
         self.assertEqual(({'hardware': 'card A'}, False, first.measured_at),
                          (row.detail[iq.CONDITIONS_KEY], iq.EARLIER_KEY in row.detail, row.measured_at))
+        # Nothing played now, but ANOTHER value (attempts played by a pass that did not record) : kept too.
+        self.assertEqual([0.4], [one['value'] for one in self._write(0.5, {}, played=False).detail[iq.EARLIER_KEY]])
         # The same attempts read over ANOTHER set of tasks make another measure : the first one is kept.
         row = self._write(0.6, {}, played=False, reference='b' * 64)
-        self.assertEqual([0.4], [one['value'] for one in row.detail[iq.EARLIER_KEY]])
+        self.assertEqual([0.4, 0.5], [one['value'] for one in row.detail[iq.EARLIER_KEY]])
 
     def test_what_is_too_long_to_keep_is_named(self):
         from wama.model_manager.services import internal_quality as iq

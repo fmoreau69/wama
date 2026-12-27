@@ -1113,6 +1113,9 @@ def llm_chat(
         # Le statut et le type au JOURNAL : « APIError » vide ne disait pas ce qu'ILaaS avait rendu.
         logger.error(f"[llm_utils] LiteLLM error ({provider}/{model}) "
                      f"{type(e).__name__} status={getattr(e, 'status_code', None)}: {e}")
+        from .network_retry import model_answer
+        if model_answer(str(e)):          # une boucle a été SERVIE : elle compte au plafond de la clé
+            _record_served(provider, saturation_scope, model)
         note_provider_failure(provider, e, wait_s, saturation_scope, model)
         _note_too_long(outcome, e)
         return None, provider_error_text(declared.label or provider, model, e)

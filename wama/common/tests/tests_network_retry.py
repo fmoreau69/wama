@@ -145,6 +145,9 @@ class AWrittenFailureIsReadByTheSameRuleTest(SimpleTestCase):
         said = provider_error_text('ILaaS', 'm', loop)
         self.assertEqual(('', '', True), (nr.transient_text_reason(said), nr.transient_reason(loop),
                                           nr.replied(said)), said)
+        # Several models failed (`TranslatorService.translate`): the loop of one hides no outage of another.
+        both = f"aucun traducteur n'a répondu (a : {said} ; b : HTTP 503)"
+        self.assertEqual(('HTTP 503', False), (nr.transient_text_reason(both), nr.replied(both)))
         # Counter-check: the same error without the loop is still the provider's outage.
         outage = provider_error_text('ILaaS', 'm', type('InternalServerError', (Exception,), {'status_code': 500})('x'))
         self.assertTrue(nr.transient_text_reason(outage), outage)
@@ -223,7 +226,8 @@ class RetryRoundsTest(SimpleTestCase):
         self.assertEqual((never_sent, {}, []), (out['held'], out['attempts'], out['unavailable']))
         broke = provider_error_text('Albert', 'm', mock.Mock(status_code=402))
         self.assertTrue(nr.source_refused(broke), broke)
-        for text in ('refus du modèle : « no »', 'réponse vide', 'Ollama HTTP 500: token repeat limit reached'):
+        for text in ('refus du modèle : « no »', 'réponse vide', llm_utils.EMPTY_RESPONSE_ERROR,
+                     'Ollama HTTP 500: token repeat limit reached'):
             self.assertTrue(nr.replied(text), text)
         for text in ('OutOfMemoryError: CUDA out of memory', 'a : HTTP 503 ; b : réponse vide', broke, *never_sent):
             self.assertFalse(nr.replied(text), text)
@@ -243,6 +247,13 @@ class RetryRoundsTest(SimpleTestCase):
                 return llm_utils.ollama_chat([], model='m:1b')[1]
         late, down = said(httpx.ReadTimeout('timed out')), said(httpx.ConnectError('Connection refused'))
         self.assertIn(nr.LOCAL_DOWN_TEXT, down)
+        # Read as it comes (the OCR), the same two failures say the same thing.
+        for error, expected in ((httpx.ReadTimeout('timed out'), late),
+                                (httpx.ConnectError('Connection refused'), down)):
+            with mock.patch.object(llm_utils, 'note_provider_failure'):
+                streamed = llm_utils._stream_chat(mock.Mock(stream=mock.Mock(side_effect=error)), 'u',
+                                                  {'model': 'm:1b'}, {})
+            self.assertEqual((None, expected), streamed)
         state, seen, attempt = self._pass({'late': [late] * 9, 'down': [down] * 9, 'back': [late, '']})
         out = nr.retry_rounds(list(state), attempt, state.get, rounds=2, waits=())
         self.assertEqual({'late': 3, 'down': 3, 'back': 2}, seen)

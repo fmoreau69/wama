@@ -62,10 +62,14 @@ _STEADY = object()
 #: chaque réécriture de la consigne. 2 = langues nommées par code ISO 639-1, source détectée.
 PROMPT_VERSION = 2
 #: Jetons laissés à un traducteur DISTANT en plus d'un jeton par caractère du texte — une borne qu'aucune
-#: traduction n'atteint, pour qu'un modèle en boucle s'arrête (`_remote_answer`) ; celle d'un modèle qui
-#: déclare un raisonnement est plus large, il le prend sur le même budget.
+#: traduction n'atteint, pour qu'un modèle en boucle s'arrête (`answer_bound`) ; plus large pour un modèle
+#: qui raisonne, il le prend sur le même budget.
 REMOTE_MARGIN_TOKENS = 3000
 REMOTE_REASONING_MARGIN_TOKENS = 16000
+#: Le plus petit budget de réponse d'un traducteur LOCAL (Ollama), un jeton par caractère au-delà. C'était
+#: 1 500, et une réponse coupée là passait pour une traduction : un morceau plein (4 000 caractères) vers
+#: l'arabe en prend 1 293 (mesuré le 2026-12-27).
+LOCAL_ANSWER_TOKENS = 3000
 #: Une RÉPONSE qui refuse au lieu de traduire (2026-12-22, relevé à la revérification : un modèle
 #: qui répondait « je ne peux pas… » passait pour une traduction réussie). Deux marques ENSEMBLE :
 #: une ouverture d'excuse ou d'empêchement (`_REFUSAL_OPENING`) ET la tâche ou le modèle nommés
@@ -136,19 +140,47 @@ def drawn_translator(user, report: dict = None, exclude=(), pair: str = '') -> s
     return LOCAL_MODEL if LOCAL_MODEL not in exclude else ''
 
 
+def answer_bound(text: str, capabilities: dict) -> int:
+    """Le budget de réponse d'un traducteur distant pour `text` : la marge du raisonnement, sauf pour un
+    modèle déclaré SANS raisonnement (Albert et ILaaS ne le disent pas toujours : deepseek raisonne sans
+    que sa ligne le porte) ; jamais plus de la moitié de la fenêtre déclarée, la consigne y tient aussi."""
+    margin = REMOTE_MARGIN_TOKENS if capabilities.get('thinking') is False else REMOTE_REASONING_MARGIN_TOKENS
+    window = int(capabilities.get('context_length') or 0)
+    return min(len(text) + margin, window // 2) if window else len(text) + margin
+
+
+def whole_answer(model: str, call) -> tuple:
+    """`(texte, None)` ou `(None, erreur)` de `call(outcome)` — une réponse COUPÉE à sa longueur maximale
+    n'est jamais une traduction : c'est l'échec d'un modèle qui ne s'arrête pas
+    (`network_retry.MODEL_ENDLESS_TEXT`)."""
+    from wama.common.utils.network_retry import MODEL_ENDLESS_TEXT
+    outcome = {}
+    out, err = call(outcome)
+    if outcome.get('cut'):
+        return None, f'{model} {MODEL_ENDLESS_TEXT} (réponse coupée à sa longueur maximale)'
+    return out, err
+
+
+def _ollama_answer(model_id: str, messages: list, temperature, timeout) -> tuple:
+    """Une traduction par un modèle d'Ollama, entière ou en échec (`whole_answer`)."""
+    from wama.common.services.resource_governor import pipeline_keep_alive
+    from wama.common.utils.llm_utils import llm_chat
+    # keep_alive piloté par le gouverneur : '0' en mode dépannage GPU (décharge Ollama sitôt la
+    # réponse — la traduction précède souvent une génération GPU lourde), None sinon (défaut
+    # Ollama, comportement nominal).
+    bound = max([LOCAL_ANSWER_TOKENS] + [len(one['content']) for one in messages])
+    return whole_answer(model_id, lambda outcome: llm_chat(
+        messages=messages, provider='ollama', model=model_id, num_predict=bound, think=False,
+        timeout=timeout, keep_alive=pipeline_keep_alive(), temperature=temperature, outcome=outcome))
+
+
 def local_chat(prompt: str, *, temperature, timeout) -> tuple:
     """La consigne `prompt` traduite par le modèle LOCAL (`LOCAL_MODEL`, Ollama hôte) —
     `(texte, None)` ou `(None, erreur)`. Le seul appel au traducteur local : le service de
     traduction l'exécute, et l'appelant aussi quand le service ne répond pas."""
-    from wama.common.services.resource_governor import pipeline_keep_alive
-    from wama.common.utils.llm_utils import llm_chat
     from wama.common.utils.model_keys import split_key
-    # keep_alive piloté par le gouverneur : '0' en mode dépannage GPU (décharge Ollama sitôt la
-    # réponse — la traduction précède souvent une génération GPU lourde), None sinon (défaut
-    # Ollama, comportement nominal).
-    return llm_chat(messages=[{"role": "user", "content": prompt}], provider='ollama',
-                    model=split_key(LOCAL_MODEL)[1], num_predict=1500, think=False, timeout=timeout,
-                    keep_alive=pipeline_keep_alive(), temperature=temperature)
+    return _ollama_answer(split_key(LOCAL_MODEL)[1], [{"role": "user", "content": prompt}],
+                          temperature, timeout)
 
 
 class TranslatorService:
@@ -331,7 +363,7 @@ class TranslatorService:
 
     # ── interne ──────────────────────────────────────────────────────────────
     def _translate_chunk(self, text, source_lang, target_lang, glossary, timeout):
-        from wama.common.utils.llm_utils import STEADY_TEMPERATURE, llm_chat
+        from wama.common.utils.llm_utils import STEADY_TEMPERATURE
         temperature = STEADY_TEMPERATURE if self.temperature is _STEADY else self.temperature
         gloss_line = ""
         if glossary:
@@ -373,10 +405,7 @@ class TranslatorService:
             out, err = answer if answer is not None else local_chat(
                 prompt, temperature=temperature, timeout=timeout)
         elif source == 'ollama':
-            from wama.common.services.resource_governor import pipeline_keep_alive
-            out, err = llm_chat(messages=messages, provider='ollama', model=model_id,
-                                num_predict=1500, think=False, timeout=timeout,
-                                keep_alive=pipeline_keep_alive(), temperature=temperature)
+            out, err = _ollama_answer(model_id, messages, temperature, timeout)
         else:
             out, err = self._remote_answer(messages, text, timeout, temperature)
         if err or not out:
@@ -392,25 +421,19 @@ class TranslatorService:
         échec du MODÈLE (`network_retry.MODEL_ENDLESS_TEXT`) : le traducteur tiré passe au suivant, un banc
         le compte au modèle."""
         from wama.common.utils.llm_utils import chat_with_catalog_model
-        from wama.common.utils.network_retry import MODEL_ENDLESS_TEXT
-        cap = len(text) + (REMOTE_REASONING_MARGIN_TOKENS if self._reasons() else REMOTE_MARGIN_TOKENS)
-        outcome = {}
-        out, err = chat_with_catalog_model(self.model, messages, user=self.user, think=False,
-                                           timeout=timeout, temperature=temperature, num_predict=cap,
-                                           on_delta=lambda fragment: None, outcome=outcome)
-        if outcome.get('cut'):
-            return None, f'{self.model} {MODEL_ENDLESS_TEXT} (arrêté à {cap} jetons)'
-        return out, err
+        bound = answer_bound(text, self._capabilities())
+        return whole_answer(self.model, lambda outcome: chat_with_catalog_model(
+            self.model, messages, user=self.user, think=False, timeout=timeout, temperature=temperature,
+            num_predict=bound, on_delta=lambda fragment: None, outcome=outcome))
 
-    def _reasons(self) -> bool:
-        """Le modèle déclare-t-il un raisonnement (`capabilities.thinking`) ? Vrai dans le doute : la
-        borne la plus large."""
+    def _capabilities(self) -> dict:
+        """Ce que le catalogue déclare du traducteur, {} sans ligne ou sans base."""
         try:
             from wama.model_manager.models import AIModel
-            declared = AIModel.objects.filter(model_key=self.model).values_list('capabilities', flat=True)
-            return any((one or {}).get('thinking') for one in declared) or not declared
+            row = AIModel.objects.filter(model_key=self.model).values_list('capabilities', flat=True).first()
+            return row or {}
         except Exception:  # noqa: BLE001 — catalogue illisible
-            return True
+            return {}
 
     @staticmethod
     def _chunk(text):

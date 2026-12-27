@@ -94,9 +94,11 @@ def replied(text: str) -> bool:
     """L'échec que dit `text` est-il une RÉPONSE du modèle, à garder comme telle — une boucle
     (`model_answer`), un refus écrit, une réponse vide (`TranslatorService`) ? Ni une panne, ni un refus de
     la source ou de WAMA, ni une erreur de la machine (mémoire de la carte) : ceux-là se redemandent."""
+    from wama.common.utils.llm_utils import EMPTY_RESPONSE_ERROR
     if transient_text_reason(text) or source_refused(text) or held_back(text):
         return False
-    return model_answer(text) or any(said in (text or '') for said in ('refus du modèle', 'réponse vide'))
+    return model_answer(text) or any(said in (text or '') for said in (
+        'refus du modèle', 'réponse vide', EMPTY_RESPONSE_ERROR))
 
 
 def transient_reason(exc) -> str:
@@ -128,7 +130,10 @@ def transient_text_reason(text: str) -> str:
     from wama.common.utils.llm_utils import PROVIDER_RATE_LIMITED_TEXT, PROVIDER_UNAVAILABLE_TEXT
     text = text or ''
     if model_answer(text):
-        return ''
+        # Plusieurs modèles ont échoué (« a : … ; b : … », `TranslatorService.translate`) : la boucle de l'un
+        # ne dit rien de la panne des autres, qui se relance (relecture à neuf du 2026-12-27).
+        others = [part for part in text.split(' ; ') if not model_answer(part)]
+        return transient_text_reason(' ; '.join(others)) if others else ''
     for phrase in (PROVIDER_UNAVAILABLE_TEXT, PROVIDER_RATE_LIMITED_TEXT, LOCAL_DOWN_TEXT, LOCAL_TIMEOUT_TEXT):
         if phrase in text:
             return phrase

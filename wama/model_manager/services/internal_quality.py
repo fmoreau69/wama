@@ -107,7 +107,7 @@ def write_bench_note(where: dict, values: dict, groups: dict = None, completes: 
     sont remplacés, et chacun garde SA date et SES conditions. Sans `groups`, sous un autre protocole, ou
     quand le passage n'a rien REPRIS de la note (`completes` faux), la note entière est remplacée.
     `played` : False quand le passage n'a RIEN rejoué (les tentatives gardées du banc du code) — la même
-    mesure rangée de nouveau n'en remplace aucune et garde sa date."""
+    mesure (valeur et items) rangée de nouveau n'en remplace aucune et garde sa date."""
     import json
 
     from django.db import transaction
@@ -127,11 +127,14 @@ def write_bench_note(where: dict, values: dict, groups: dict = None, completes: 
         earlier = list(old_detail.get(EARLIER_KEY) or [])
         same_protocol = old is not None and old.protocol == values.get('protocol')
         completed = groups is not None and completes and same_protocol
-        repeated = not played and same_protocol and old.reference_sha256 == values.get('reference_sha256')
+        repeated = (not played and same_protocol and old.reference_sha256 == values.get('reference_sha256')
+                    and old.value == values.get('value')
+                    and old_detail.get(PER_ITEM_KEY) == detail.get(PER_ITEM_KEY))
         marks = dict(old_detail.get(GROUP_MARKS_KEY) or {}) if completed else {}
         if old is not None and not repeated:
             kept = {'at': old.measured_at.isoformat(timespec='seconds'), 'replaced_at': now,
-                    'value': old.value, 'protocol': old.protocol, 'reference': old.reference_sha256}
+                    'value': old.value, 'protocol': old.protocol, 'reference': old.reference_sha256,
+                    'reference_name': old.reference_name}
             if completed:
                 again = {group: {**before, **(marks.get(group) or {})}
                          for group, before in groups.items() if before is not None}
