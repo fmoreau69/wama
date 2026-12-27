@@ -3394,9 +3394,13 @@ def _side_tab_gestures(page, open_page, stored, verdict):
     page.click(_side_tab(a))
     page.mouse.move(*middle(_side_tab(a)))
     page.mouse.down()
-    page.mouse.move(*middle(_side_tab(V)), steps=6)
+    clock, tab = "() => performance.now()", middle(_side_tab(V))
+    page.mouse.move(tab[0], tab[1] + 60, steps=6)         # à côté : rien ne s'ouvre encore
+    since = page.evaluate(clock)
+    page.mouse.move(*tab)
     page.wait_for_timeout(200)
     soon = look()['left']['open']
+    waited = page.evaluate(clock) - since                 # une machine chargée a pu le laisser s'attarder déjà
     page.wait_for_timeout(700)
     late = look()['left']['open']
     into = page.evaluate(_AIM_JS, ['my_files', 'title'])
@@ -3405,9 +3409,9 @@ def _side_tab_gestures(page, open_page, stored, verdict):
     shown = page.evaluate(_DROP_SHOWN_JS)
     page.mouse.up()
     now, kept = settle(), page.evaluate('() => window.WamaLayout.show(window.WamaLayout.page().describe().zones.left)')
-    verdict([soon, late] == [a, V] and 'Superposer à « Fichiers »' in shown['chip'] and now['left']['tabs'] == [V, P]
+    verdict(late == V and (soon == a or waited >= 600) and 'Superposer à « Fichiers »' in shown['chip'] and now['left']['tabs'] == [V, P]
             and re.search(rf'tabs\((?:my_files,{a}|{a},my_files)\)', kept) and where() == {},
-            f"attardé sur l'onglet fermé, le glisser l'ouvre et s'y pose ({soon} → {late}, « {shown['chip']} », {kept})")
+            f"attardé sur l'onglet fermé, le glisser l'ouvre et s'y pose ({soon} à {waited:.0f} ms → {late}, « {shown['chip']} », {kept})")
 
     # Au CLAVIER : le bouton « Placer » trouve le même titre.
     call('leaveTab', a)
@@ -3895,6 +3899,143 @@ def _opacity_gestures(page, verdict, frame, kept):
             f"« Par défaut » rend celui de WAMA, au Profil comme aux Agencements ({back})")
 
 
+#: Les TITRES des sections de l'explorateur et leur première ligne, en pixels depuis le bord du titre : [place de la
+#: flèche, son dessin, place et taille de l'icône, place et police du nom], puis ceux de la ligne.
+_EXPLORER_TITLES_JS = """() => {
+    const word = e => { const g = document.createRange(), w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let n;
+        while ((n = w.nextNode())) if (n.textContent.trim()) { g.selectNodeContents(n); return g.getBoundingClientRect(); } };
+    const out = {};
+    for (const box of document.querySelectorAll('#filemanager-sidebar [data-wama-brick]')) {
+        const line = box.querySelector('li[id^="section_"], .wama-explorer-section'); if (!line) continue;
+        const at = line.getBoundingClientRect(), ocl = line.querySelector('.jstree-ocl'), name = line.querySelector('.jstree-anchor');
+        const icon = name.querySelector('.jstree-themeicon'), css = getComputedStyle(icon), font = getComputedStyle(name), text = word(name);
+        const from = e => { const r = e.getBoundingClientRect(); return [r.left - at.left, r.top - at.top, r.width, r.height].map(Math.round); };
+        const kid = box.querySelector('li li .jstree-anchor, .wama-binder-name'), mark = kid && kid.firstElementChild.getBoundingClientRect();
+        const said = kid && word(kid), link = box.querySelector('.wama-title-actions > a'), page = link && link.getAttribute('href').split('?')[0];
+        out[box.dataset.wamaBrick] = {title: [getComputedStyle(ocl).backgroundPosition, ...from(ocl), ...from(icon), css.fontSize, Math.round(text.left - at.left), font.color, font.fontSize].join(' '),
+            row: kid && kid.offsetHeight ? [Math.round(mark.left + mark.width / 2 - at.left), Math.round(said.left - at.left),
+                Math.round(said.top - text.top), getComputedStyle(kid).fontSize].join(' ') : null,
+            color: css.color, menu: [...document.querySelectorAll('.dropdown-menu a')].filter(a => page && a.getAttribute('href') === page)
+                .map(a => getComputedStyle(a.querySelector('i')).color),
+            actions: [...box.querySelectorAll('.wama-title-actions > *')].map(e => { const r = e.getBoundingClientRect();
+                return [e.title, e.getAttribute('href'), Math.round(r.right - box.getBoundingClientRect().right),
+                        r.left >= text.right && r.width >= 20 && Math.abs(r.top + r.height / 2 - text.top - text.height / 2) <= 2]; })};
+    }
+    return out; }"""
+
+
+def _explorer_titles(page, verdict, where):
+    """Les SECTIONS de l'explorateur se lisent toutes pareil (2026-12-27, Fabien : « l'esthétique de Classeurs n'est pas
+    tout à fait consistante ») : même flèche, même retrait, même nom, mêmes lignes ; l'icône à la couleur que le menu donne à sa page ; à droite du titre,
+    ce que la brique DÉCLARE (`UIBrick.adds`, `.page`), sans recouvrir son nom, et sa page s'ouvre."""
+    from wama.common.surfaces import BRICKS, EXPLORER_BRICK
+    seen = page.evaluate(_EXPLORER_TITLES_JS)
+    titles, rows = {t['title'] for t in seen.values()}, {t['row'] for t in seen.values() if t['row']}
+    verdict(list(seen) == list(BRICKS[EXPLORER_BRICK].contains) and len(titles) == 1,
+            f"{where} : les titres des sections ont une seule allure ({ {k: t['title'] for k, t in seen.items()} })")
+    verdict(len(rows) == 1 and sum(bool(t['row']) for t in seen.values()) > 1,
+            f"{where} : leurs lignes ont le même retrait et le même pas ({ {k: t['row'] for k, t in seen.items()} })")
+    verdict(all(t['color'] in t['menu'] for t in seen.values()) and len({t['color'] for t in seen.values()}) == len(seen),
+            f"{where} : l'icône d'un titre a la couleur de sa page au menu ({ {k: (t['color'], t['menu']) for k, t in seen.items()} })")
+    declared = {key: [said for said in (BRICKS[key].adds, *BRICKS[key].page[1:]) if said] for key in seen}
+    offered = {key: [a[0] for a in t['actions']] for key, t in seen.items()}
+    verdict(declared == offered and all(a[3] for t in seen.values() for a in t['actions'])
+            and {t['actions'][-1][2] for t in seen.values() if t['actions']} == {0},
+            f"{where} : chaque titre offre ce que sa brique déclare, au même endroit, à côté de son nom ({ {k: t['actions'] for k, t in seen.items()} })")
+    links = [a[1] for t in seen.values() for a in t['actions'] if a[1]]
+    codes = page.evaluate("urls => Promise.all(urls.map(u => fetch(u).then(r => r.redirected ? r.url : r.status)))", links)
+    verdict(links and set(codes) == {200}, f"{where} : la page d'une section s'ouvre depuis son titre ({dict(zip(links, codes))})")
+
+
+def _title_gestures(page, verdict):
+    """Un clic sur le nom d'une section la replie, un autre la déplie, sa flèche le dit — un arbre comme les classeurs ;
+    le « + » d'un titre fait ce qu'il dit sans la replier."""
+    held = "() => document.querySelector('[data-wama-binders]').open"
+    arrows = """() => [...document.querySelectorAll('#filemanager-sidebar li[id^="section_"], .wama-explorer-section')].map(t => {
+        const kid = t.closest('[data-wama-brick]').querySelector('li li, .wama-binder-row');
+        return [getComputedStyle(t.querySelector('.jstree-ocl')).backgroundPosition, !!kid && kid.checkVisibility()]; })"""
+    names = page.locator('#filemanager-sidebar li[id^="section_"] > .jstree-anchor, .wama-explorer-section > .jstree-anchor')
+    said = [page.evaluate(arrows)]
+    for _turn in range(2):
+        for i in range(names.count()):
+            names.nth(i).click(position={'x': 40, 'y': 12})
+            page.wait_for_timeout(350)
+        said.append(page.evaluate(arrows))
+    opened, shut, again = said
+    chosen = page.evaluate("() => document.querySelectorAll('#filemanager-sidebar li[id^=\"section_\"] > .jstree-clicked').length")
+    verdict(len(opened) == 4 and len({a for a, _k in opened}) == 1 and len({a for a, _k in shut}) == 1 and opened[0][0] != shut[0][0]
+            and not any(kid for _a, kid in shut) and again == opened and not chosen,
+            f"un clic sur chaque titre replie sa section, un autre la déplie, la même flèche partout ({opened} → {shut})")
+    for brick, window in (('mounted_folders', '#mountModal'), ('binders', '.modal.show [data-confirm-input]')):
+        page.click(f'[data-wama-brick="{brick}"] .wama-title-actions button')
+        try:
+            page.wait_for_selector(window, state='visible', timeout=5000)
+            asked = True
+        except Exception:
+            asked = False
+        page.wait_for_timeout(500)
+        page.keyboard.press('Escape')
+        page.wait_for_function("() => !document.querySelector('.modal.show, .modal-backdrop')")
+        verdict(asked and page.evaluate(held), f"le « + » de « {brick} » ouvre sa fenêtre, sa section ne bouge pas ({asked})")
+
+
+#: Ce qui reste du CADRE de la page, et la place du centre.
+_FRAME_JS = """() => { const shown = s => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect();
+        return r.width > 1 && r.height > 1 && getComputedStyle(e).visibility !== 'hidden' && r.right > 0 && r.left < innerWidth; };
+    const main = document.querySelector('body > .container-fluid, body > .container').getBoundingClientRect();
+    return {header: shown('.wama-header'), footer: shown('body > footer'), left: shown('#filemanager-sidebar'), right: shown('#wama-right-panel'),
+            edges: shown('.wama-panel-edge'), leave: shown('.wama-full-screen-leave'), browser: !!document.fullscreenElement,
+            centre: [main.left, innerWidth - main.right].map(Math.round), over: document.documentElement.scrollWidth - innerWidth}; }"""
+
+
+def _display_gestures(page, verdict, stored):
+    """Le MENU d'affichage du bouton des volets (2026-12-27, demande de Fabien) : le plein écran de la zone centrale —
+    ni en-tête, ni volets, ni pied, le navigateur en plein écran, et par le bouton comme par Échap tout revient comme
+    c'était ; la disposition par défaut sans passer par le cadenas — les volets se déploient, ce qu'on avait retaillé
+    s'oublie après question, « Annuler » n'y touche pas."""
+    from .ui_smoke_layout import ANIM_MS
+    frame = lambda: (page.wait_for_timeout(ANIM_MS + 300), page.evaluate(_FRAME_JS))[1]              # noqa: E731
+    choose = lambda what: (page.click('[data-wama-display] .dropdown-toggle-split'),                 # noqa: E731
+                           page.click(f'[data-page-display="{what}"]'))
+    page.evaluate("() => window.WamaPanels.setCollapsed('right', true)")
+    was = frame()
+    for way, leave in (('son bouton', lambda: page.click('.wama-full-screen-leave')),
+                       ('Échap', lambda: page.keyboard.press('Escape'))):
+        choose('full-screen')
+        full = frame()
+        verdict(full['browser'] and full['leave'] and full['centre'] == [0, 0] and full['over'] <= 0
+                and not any(full[k] for k in ('header', 'footer', 'left', 'right', 'edges')),
+                f"« Plein écran » ne laisse que la zone centrale ({full})")
+        leave()
+        back = frame()
+        verdict(back == was, f"{way} en sort, tout revient comme c'était ({back})")
+    choose('reset')
+    plain = frame()
+    verdict(plain['left'] and plain['right'] and not page.query_selector('.wama-confirm'),
+            f"« Disposition par défaut », rien de gardé : les volets se déploient, sans question ({plain})")
+    height = "() => { const L = window.WamaLayout.page(); return L && L.elementOf('binders').offsetHeight; }"
+    first = page.evaluate(height)                      # figée : sans la barre de titre du mode modifiable
+    page.click('#wamaLayoutToggle')
+    page.evaluate(_AT_REST_JS)
+    page.evaluate("() => window.WamaLayout.page().resizeBy('binders', 's', 120)")
+    page.wait_for_timeout(900)
+    page.click('.wama-layout-banner [data-page-layout="freeze"]')
+    page.wait_for_timeout(900)
+    taller, kept = page.evaluate(height), _in_plain_thread(stored)
+    for answer, text in (('[data-confirm-cancel]', 'Annuler'), ('[data-confirm-ok]', 'Remettre par défaut')):
+        choose('reset')
+        page.wait_for_selector('.wama-confirm.show', timeout=5000)
+        page.wait_for_timeout(500)
+        page.click(f'.wama-confirm .modal-footer {answer}')
+        page.wait_for_function("() => !document.querySelector('.wama-confirm')")
+        page.wait_for_timeout(1200)
+        page.evaluate(_AT_REST_JS)
+        now, held = page.evaluate(height), (_in_plain_thread(stored) or {}).get('slots')
+        verdict(taller > first + 60 and (kept or {}).get('slots')
+                and (now == taller and held if text == 'Annuler' else abs(now - first) <= 2 and not held),
+                f"une brique retaillée, puis « Disposition par défaut » et « {text} » ({first} → {taller} → {now} px, gardé : {held})")
+
+
 def check_page_controls(page_hook=None):
     """Les CONTRÔLES DE PAGE de l'en-tête (2026-10-29, décision de Fabien : « une barre de page »)
     — (ok, détail). Sur une page d'app, avec le compte de test : le cadenas et l'aide sont dans
@@ -3903,13 +4044,15 @@ def check_page_controls(page_hook=None):
     l'ouvre pas ; le cadenas rend la disposition modifiable : son bandeau prend la place du logo
     DANS l'en-tête et les gestes s'affichent dessous sans prendre le pointeur ; « Figer » le
     referme et le garde, et chaque brique a l'allure qu'elle avait avant d'ouvrir (2026-12-26 : même cadre,
-    même place) ; le cadre se règle (`_opacity_gestures`). Sur une page sans volet droit (les notifications), le cadenas est celui de
+    même place) ; les sections de l'explorateur ont une seule allure (`_explorer_titles`), agencées ou non ; le menu
+    d'affichage met en plein écran et remet par défaut (`_display_gestures`) ; le cadre se règle (`_opacity_gestures`). Sur une page sans volet droit (les notifications), le cadenas est celui de
     l'explorateur (2026-12-24, marche 5) et l'aide ne liste que ses briques. Les réglages du compte sont
     rendus en sortie. `page_hook(page)` : contre-épreuve. La page sans volet est une page du COMPTE (les notifications, sans volet) : le substrat
     ne cite aucun monde (elle était celle du face_analyzer jusqu'à la revérification du 29/10)."""
     from django.urls import reverse
     from playwright.sync_api import sync_playwright
 
+    from wama.common.services import binders
     from wama.common.services.nightly_tests import SkipScenario
     from wama.common.surfaces import BRICKS
     from wama.common.utils.user_settings import (clear_user_app_settings, get_user_app_setting,
@@ -3960,6 +4103,7 @@ def check_page_controls(page_hook=None):
             save_user_app_settings(account(), 'common', {OPACITY_SETTING: value})
 
     before, hint_before, opacity_before = (_in_plain_thread(read) for read in (stored, hint_seen, opacity))
+    binder = None
     verdicts = []
 
     def verdict(ok, text):
@@ -3970,6 +4114,7 @@ def check_page_controls(page_hook=None):
         _in_plain_thread(restore, None)                # la page part jamais disposée
         _in_plain_thread(restore_hint, None)           # …et la bulle jamais vue
         _in_plain_thread(restore_opacity, None)
+        binder = _in_plain_thread(lambda: binders.create(account(), 'Classeur témoin'))      # une ligne à mesurer
         with sync_playwright() as p:
             browser = p.chromium.launch()
             try:
@@ -4023,6 +4168,12 @@ def check_page_controls(page_hook=None):
                 verdict(not state()['modal'] and typed == '?',
                         f"« ? » tapé dans un champ reste au champ ({typed!r})")
                 page.evaluate(_SECTIONS_SETTLED_JS)
+                page.evaluate("() => { document.querySelector('[data-wama-binders]').open = true; "
+                              "window.FileManager.tree.open_node('section_apps'); }")
+                page.wait_for_timeout(600)
+                _explorer_titles(page, verdict, 'page jamais agencée')
+                _title_gestures(page, verdict)
+                page.evaluate(_SECTIONS_SETTLED_JS)
                 looked = page.evaluate(_LOCKED_LOOK_JS)
                 page.click('#wamaLayoutToggle')
                 page.wait_for_timeout(1500)
@@ -4052,6 +4203,8 @@ def check_page_controls(page_hook=None):
                 verdict(len(looked) > 6 and not moved and all(look[4] == '1px' for look in looked.values()),
                         f"ouvrir puis refermer le cadenas ne change ni le cadre ni la place d'une brique "
                         f"({len(looked)} briques, {moved})")
+                _explorer_titles(page, verdict, 'en briques')
+                _display_gestures(page, verdict, stored)
                 _opacity_gestures(page, verdict, lambda: page.evaluate(_LOCKED_LOOK_JS), opacity)
                 page.goto(BASE_URL.rstrip('/') + _in_plain_thread(reverse, 'common:notifications'),
                           wait_until='load', timeout=45000)
@@ -4073,6 +4226,8 @@ def check_page_controls(page_hook=None):
         _in_plain_thread(restore, before)
         _in_plain_thread(restore_hint, hint_before)
         _in_plain_thread(restore_opacity, opacity_before)
+        if binder is not None:
+            _in_plain_thread(lambda: binder.delete())
         _drop_new_sessions(sessions_before)
     failed = [text for ok, text in verdicts if not ok]
     detail = f"contrôles de page ({label}, notifications) : {len(verdicts) - len(failed)}/{len(verdicts)} gestes"
@@ -5273,7 +5428,7 @@ _EXPLORER_LINES_JS = """() => {
         .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
         .map(e => [e.dataset.panel, line(e.querySelector('.grid-stack-item-content')),
                    [...e.querySelectorAll('[data-fm-section] li[id^="section_"], .wama-binders')].filter(line).length,
-                   [...e.querySelectorAll('[data-fm-section="section_user"]')].some(line)]); }"""
+                   [...e.querySelectorAll('[data-fm-section="section_user"]')].some(s => line(s.parentElement))]); }"""
 
 
 def _explorer_gestures(page, verdict):
@@ -7150,10 +7305,12 @@ def register_surface_scenarios():
                      "qui liste les raccourcis des briques de la page (file, inspecteur, "
                      "visionneuse) et la disposition, mais pas tapé dans un champ ; le cadenas "
                      "met son bandeau dans l'en-tête à la place du logo, les gestes dessous sans "
-                     "prendre le pointeur ; « Figer » le referme et le garde ; une page sans "
+                     "prendre le pointeur ; « Figer » le referme et le garde ; les sections de "
+                     "l'explorateur ont une seule allure ; plein écran de la zone centrale et "
+                     "disposition par défaut depuis l'en-tête ; une page sans "
                      "volet a le cadenas de son explorateur, et l'aide de ses seules briques"),
         run=lambda ctx: check_page_controls(),
-        timeout_s=180, vram_gb=0.0,
+        timeout_s=300, vram_gb=0.0,
     )
     register(
         id='common.brick_keys', app='common', stage='ui',

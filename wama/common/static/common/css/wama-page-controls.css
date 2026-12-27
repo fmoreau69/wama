@@ -16,6 +16,10 @@
 /* À gauche, après « Applications » : la barre reste équilibrée et le logo au centre. */
 .wama-header-left .wama-page-controls { margin-left: .6rem; }
 
+/* Le bouton des volets et le menu d'affichage qu'il ouvre : un seul bouton en deux parts. */
+.wama-header .dropdown-toggle-split { padding: 8px 6px !important; }
+@container wama-header (max-width: 480px) { .wama-header .dropdown-toggle-split { display: none !important; } }
+
 /* Le réglage du cadre des briques (`_brick_opacity.html`), au Profil et à la page Agencements. */
 .wama-brick-opacity { max-width: 320px; }
 

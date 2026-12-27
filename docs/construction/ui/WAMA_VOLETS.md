@@ -4200,7 +4200,9 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
      ce sont des briques UI comme les autres qui doivent avoir les comportements des briques UI. Pourquoi c'est
      différent ? »*, puis son GO — « Les volets sont des briques comme les autres », plus bas ;
   2. **la taille et le bord d'un volet sont gardés par page ET par compte** (4.3), pas une fois pour toutes
-     (Fabien, 2026-12-25 : « je ne suis pas sûr encore ») ;
+     (Fabien, 2026-12-25 : « je ne suis pas sûr encore ») ; ✅ **décidé le 2026-12-27 : par PAGE**, « pour garder la
+     flexibilité » — c'est ce qui est construit. Reste ce que « page » veut dire pour celles qui partagent une clé
+     (`/common/…`, `accounts`, model manager, Studio) : le blocage 1 de la cartographie du portage, plus bas ;
   3. ✅ **la forme de la palette rangée** : tranchée le 2026-12-25, la proposition ci-dessous acceptée et livrée le
      jour même (« La palette est une brique », plus bas). Elle était SOUS l'explorateur (45 % du volet, sans onglet) ;
      avant le 2026-12-24 elle le recouvrait entier. Fabien : *« j'ai peur que ce ne soit pas esthétique […]
@@ -4404,19 +4406,68 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
         ouvert, il reste 5 px de plus, ceux des poignées. Les HAUTEURS diffèrent encore de quelques pixels par brique (la
         grille compte en rangées de 11,5 px) : 17 px de décalage au plus sur le Describer, 37 px au bas du Converter ;
       - dans l'explorateur, les pièces d'une brique sont réunies dès le gabarit (`.wama-brick-part`, `sidebar.html`) : la
-        zone de dépôt et l'adresse avec les fichiers, « Connecter un dossier… » avec les dossiers connectés. La zone de
+        zone de dépôt et l'adresse avec les fichiers, le geste qui connecte un dossier avec les dossiers connectés. La zone de
         dépôt défile donc avec l'arbre sur toute page, comme elle le faisait déjà une fois la page agencée ;
       - **l'opacité se règle** (`volet.brick_opacity`, 0 à 100 %, 35 % par défaut) : au Profil, « Apparence », et sur la
         page Agencements, la même pièce (`_brick_opacity.html`) ; elle se voit pendant qu'on la glisse. UNE valeur pour le
         compte, ni par page ni par brique : la même allure partout. L'assistant l'a (`set_brick_opacity`) ;
       - **les noms des sections** : « Fichiers », « Classeurs », « Dossiers connectés », « Applications » — ce qu'elles
         rangent, sans possessif (un classeur peut avoir été reçu). Le titre affiché est le nom de la brique au registre.
-        Le lien « Mes classeurs », qui se lisait comme un sous-titre, dit « Ouvrir la page des classeurs ».
+        Le lien « Mes classeurs », qui se lisait comme un sous-titre, dit « Ouvrir la page des classeurs » (devenu une icône du titre le 2026-12-27).
     Gardes : `test_the_look_of_a_brick_while_locked_is_one_setting_of_the_account`, l'ordre et les noms dans
     `test_the_left_panel_is_the_explorer_brick_and_every_piece_is_in_one_of_its_bricks` ; au navigateur,
     `common.page_controls` (l'allure avant et après le cadenas, `_opacity_gestures`).
     ⚠ Une page à domaines (Imager, Anonymizer) garde le titre « File d'attente images » entre deux cadres tant qu'elle
     n'est pas montée ; montée, il est dans celui de sa barre.
+  - ✅ **LES QUATRE SECTIONS DE L'EXPLORATEUR SE LISENT PAREIL** (2026-12-27, Fabien : « L'esthétique de Classeur n'est pas
+    tout à fait consistante […] vérifie bien tout ce qui diverge »). Mesuré avant : les Classeurs avaient une flèche de
+    18 × 11 px (24 × 24 ailleurs), un titre 24 px plus à gauche, des lignes plus petites et plus serrées ; trois couleurs
+    d'icône ; trois façons d'ajouter, une seule section qui menait à sa page, un seul titre qui se repliait d'un clic.
+      - **un titre, une géométrie** : les Classeurs prennent les formes de jsTree (`jstree-ocl`, `jstree-anchor`,
+        `jstree-no-dots`), dans tous les thèmes ; une ligne de classeur se tient comme une feuille d'arbre, 24 px par
+        niveau ; l'icône d'un titre a la couleur que le MENU donne à sa page (Fabien, le même jour : « alignées avec leur
+        couleur dans les menus »), lue là où le menu la déclare (`UIBrick.color`) ;
+      - **ce qu'un titre offre est DÉCLARÉ par sa brique** (`UIBrick.adds`, `UIBrick.page`, rendus par
+        `{% brick_title_actions %}`) : un petit « + », puis l'icône qui ouvre la page de gestion, sur la ligne du titre —
+        la médiathèque, les classeurs, les connexions (ouvertes sur la famille des dossiers), les applications. Les lignes « Connecter un
+        dossier… » et « Ouvrir la page des classeurs » sont parties ; sans dossier connecté, la section le dit ;
+      - **un clic sur un titre replie sa section**, partout ; un titre ne se choisit plus ;
+      - ✅ la page de « Fichiers » est la médiathèque (Fabien, 2026-12-27) ; son « + » : bloc suivant.
+  - 🔄 **L'EXPLORATEUR, SUITE — une brique « Fichiers » qui contient les trois sortes de fichiers** (2026-12-27, idée de
+    Fabien : « 3 briques qui contiennent des fichiers, mais une appelée fichiers, l'autre dossiers connectés et la 3ème
+    Applications ») ; proposé, RIEN de construit, ⏳ `decision:brique-fichiers-imbriquee` :
+      - l'ordre : « Classeurs » d'abord, puis « Fichiers », brique COMPOSÉE de « Temporaires », « Dossiers connectés » et
+        « Applications ». Les clés des briques ne changent pas (`my_files` s'affiche « Temporaires ») : les dispositions
+        gardées par les comptes restent lisibles. La racine « Fichiers » de l'arbre n'a qu'un enfant, « Temporaires » :
+        ce niveau de trop disparaît ;
+      - à construire dans l'existant : une composition de départ pour une PAGE — `_PanelDeclaration.nests` l'a, mais
+        `volet.keep_layout` la prend pour le signe d'une card (`always_kept`) — et un NOM à elle pour une brique
+        composée (le panneau écrit aujourd'hui les noms de ses filles à la suite) ;
+      - la médiathèque et les projets sont déjà attendus comme sections (décision du 2026-12-17, 4.4 plus haut) : la
+        médiathèque serait la quatrième fille de « Fichiers », plutôt qu'un onglet des temporaires dans sa page ;
+      - le « + » des Temporaires ouvre le dépôt en fenêtre (zone et adresse, déplacées telles quelles) ; on dépose encore
+        en glissant sur la section ;
+      - le « + » des Applications demande l'accès à une app qu'on n'a pas (`accounts.app_access.request_access` pour le
+        bac à sable, la demande de rôle pour les autres) et s'efface s'il n'y en a aucune ; créer une app est au niveau
+        « Bac à sable », que l'arbre écarte aujourd'hui (`filemanager.views._app_folders_config`), montré aux seuls comptes
+        qui peuvent en créer, avec son « + », le même au sous-menu de l'en-tête (`dev_sandbox`) ;
+      - `filemanager` garde son nom : c'est l'app des fichiers (218 fichiers le citent, des tables et des routes), jamais
+        affiché ; les classeurs et la palette vivent dans `common`, l'explorateur est la brique qui les réunit ;
+      - relevé aussi : la description de `my_files` dit « par application », ce que fait « Applications » ; la page des
+        applications a l'icône `fa-cubes` au menu, sa section `fa-th-large`.
+  - ✅ **LE MENU D'AFFICHAGE du bouton des volets** (2026-12-27, demande de Fabien) : le clic replie toujours les volets, la
+    petite flèche à côté ouvre (`wama-page-controls.js`, `data-page-display`) :
+      - **« Plein écran »** : la zone centrale seule, sans en-tête, volets ni pied de page, et le plein écran du navigateur
+        s'il l'accorde ; Échap ou le bouton du coin en sortent, rien n'est gardé. L'assistant l'a (`show_full_screen`) ;
+      - **« Disposition par défaut »** sans passer par le cadenas : les volets se déploient, et la disposition gardée, s'il y
+        en a une, s'oublie après question. Le moteur la refusait cadenas fermé : elle demande désormais le niveau
+        « retailler » (`WamaLayout.NEEDS.reset`), puisqu'elle ne range rien. L'assistant l'avait (`reset_page_layout`) ;
+      - sur un écran de téléphone la flèche s'efface, faute de place dans l'en-tête ;
+      - ⏳ `decision:menu-affichage-suite` : ce que ce menu pourrait offrir d'autre (un seul volet, la densité des cards, le
+        thème, l'opacité du cadre, la page Agencements).
+    Gardes : `test_the_left_panel_is_the_explorer_brick_and_every_piece_is_in_one_of_its_bricks` (gestes déclarés),
+    `test_the_default_layout_is_asked_only_when_the_account_keeps_one_and_needs_no_padlock` ; au navigateur,
+    `common.page_controls` (`_explorer_titles`, `_title_gestures`, `_display_gestures`).
 - 🧭 **CARTOGRAPHIE : CE QUI N'EST PAS ENCORE EN BRIQUES** (2026-12-26, demande de Fabien ; chaque page ouverte au
   navigateur, cadenas ouvert, ses briques comptées) — **le point d'entrée d'une session neuve sur le portage** :
 

@@ -858,6 +858,28 @@ def fold_side_panels(user, folded: bool = True) -> dict:
 
 @tool_effect(READ, sub_agent=False,
              reason="une action que le chat du PARENT exécute ; l'étape d'un sous-agent n'y arrive pas")
+def show_full_screen(user, on: bool = True) -> dict:
+    """
+    Show the centre of the page full screen, without the header, the side panels and the footer — "mets
+    en plein écran", "quitte le plein écran".
+
+    In the web chat it happens in the user's page (the browser's own full screen may still need the
+    user's click: "Plein écran", in the menu of the panels button). Nothing is kept. On another surface
+    (a channel) there is no page to change: say so.
+
+    Args:
+        on: True to enter, False to leave.
+
+    Returns:
+        {"action": "full_screen", "on", "message"}
+    """
+    on = on not in (False, 'false', 'False', 0, '0')
+    return {'action': 'full_screen', 'on': on,
+            'message': 'Page en plein écran ; Échap en sort.' if on else 'Plein écran quitté.'}
+
+
+@tool_effect(READ, sub_agent=False,
+             reason="une action que le chat du PARENT exécute ; l'étape d'un sous-agent n'y arrive pas")
 def use_hand_mode(user, on: bool = True) -> dict:
     """
     Turn the HAND mode on or off — driving a 3D scene with the hands, through the webcam ("active
@@ -10107,6 +10129,7 @@ TOOL_REGISTRY = {
     'list_media_assets':      list_media_assets,
     'get_media_asset_url':    get_media_asset_url,
     'fold_side_panels':       fold_side_panels,
+    'show_full_screen':       show_full_screen,
     'use_hand_mode':          use_hand_mode,
     'open_page':              open_page,
     # L'INTERFACE d'une page (2026-10-29, `WAMA_VOLETS §3-ter`) : ses briques, leurs raccourcis et
@@ -10178,6 +10201,7 @@ TOOL_APP_OVERRIDE = {
     'manage_user_file':    'filemanager',     # les gestes d'ÉCRITURE de la page, sous sa garde
     'translate_text':      None,
     'fold_side_panels':    None,
+    'show_full_screen':    None,
     # Les mains (2026-10-30) : une préférence de LECTURE de la page, comme les volets ; le droit
     # est celui d'ouvrir une scène 3D, décidé dans le corps (`navigation.scene_pages`).
     'use_hand_mode':       None,

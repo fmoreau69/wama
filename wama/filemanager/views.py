@@ -140,7 +140,8 @@ def build_file_tree(user):
     - Dossiers connectés : user-mounted folders
     - Applications : app-specific input/output folders
     """
-    from wama.common.surfaces import BRICKS       # a section is titled by its brick
+    from wama.common.surfaces import BRICKS       # a section is titled by its brick, in the colour of its page
+    title_color = lambda key: {'style': f'--wama-app-color: {BRICKS[key].color};'}                  # noqa: E731
     media_root = Path(settings.MEDIA_ROOT)
     user_id = user.id
 
@@ -182,7 +183,8 @@ def build_file_tree(user):
         {
             'id': 'section_user',
             'text': BRICKS['my_files'].name,
-            'icon': 'fa fa-home text-body-emphasis',
+            'icon': 'fa fa-home',
+            'a_attr': title_color('my_files'),
             'type': 'section',
             'state': {'opened': True},
             'children': user_children,
@@ -191,7 +193,8 @@ def build_file_tree(user):
         {
             'id': 'section_mounts',
             'text': BRICKS['mounted_folders'].name,
-            'icon': 'fa fa-plug text-info',
+            'icon': 'fa fa-plug',
+            'a_attr': title_color('mounted_folders'),
             'type': 'section',
             'state': {'opened': True},
             'children': mount_children,
@@ -200,7 +203,8 @@ def build_file_tree(user):
         {
             'id': 'section_apps',
             'text': BRICKS['app_files'].name,
-            'icon': 'fa fa-th-large text-secondary',
+            'icon': 'fa fa-th-large',
+            'a_attr': title_color('app_files'),
             'type': 'section',
             'state': {'opened': False},
             'children': app_children,

@@ -2054,11 +2054,11 @@
         // le geste suivant la renverra ; sans réseau, ses places restent aussi dans ce navigateur, reprises
         // à l'ouverture par un compte qui n'a rien au serveur. `layout.mark` : l'empreinte de ce que cette page
         // a lu — le serveur refuse d'écraser ce qu'un autre onglet, ou l'assistant, a gardé depuis.
-        var persistTimer = null, persisting = Promise.resolve();
+        var persistTimer = null, layoutLine = App.sendLine(), persisting = Promise.resolve();
         function sendLayout() {
             clearTimeout(persistTimer);
             persistTimer = null;
-            persisting = persisting.catch(function () {}).then(function () { return postLayout(); });
+            persisting = layoutLine(function () { return postLayout(); });
             persisting.catch(function (e) {
                 if (App.toast) App.toast('Disposition non enregistrée : ' + (e && e.message || e), 'warning');
             });
@@ -2686,6 +2686,7 @@
                         return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, zone: s.zone, dock: s.dock };
                     }),
                     has: has(),
+                    mark: layout.mark || '',         // '' : le compte ne garde rien, la page est celle du défaut
                 };
             },
             /** Pose les cadres, monte les briques (`opts.mount`), reforme compositions et épinglages. */

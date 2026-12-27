@@ -253,28 +253,43 @@
 
 /* === TREE SECTION HEADERS === */
 /* Nodes with type="section" act as collapsible section headers ; `.wama-explorer-section` : the title of
-   a section that is not a file tree (the binders). */
-.wama-explorer-section,
+   a section that is not a file tree (the binders). Une seule allure pour les quatre (2026-12-27) : la flèche des
+   arbres, à la hauteur du titre ; l'icône de la couleur que le menu donne à sa page (`UIBrick.color`) ;
+   à droite, les gestes que déclare la brique (`_brick_title_actions.html`), le titre leur laissant la place. */
+.wama-explorer-section { display: block; height: 31px; line-height: 24px; white-space: nowrap; cursor: pointer; }
+.wama-explorer-section > .jstree-ocl,
+[data-fm-section] li[id^="section_"] > .jstree-ocl { position: relative; top: 3px; }
+.wama-explorer-box { position: relative; }
+.wama-title-actions { position: absolute; top: 3px; right: 0; z-index: 1; display: flex; }
+.wama-title-actions > * {
+    display: flex; align-items: center; justify-content: center; width: 20px; height: 24px; padding: 0; border: 0;
+    background: none; color: var(--wama-text-muted); font-size: .72rem; text-decoration: none; border-radius: 4px;
+}
+.wama-title-actions > *:hover, .wama-title-actions > *:focus-visible { color: var(--wama-text-bright); background: rgba(var(--wama-overlay-rgb), .1); }
+@media (pointer: coarse) { .wama-title-actions > * { width: var(--wama-touch-min, 24px); } }
+.wama-explorer-empty { margin: 0 4px 4px 52px; font-size: .8rem; color: var(--wama-text-label); }
+[data-fm-section]:not(:has(li[id^="section_"].jstree-leaf)) + .wama-explorer-empty { display: none; }
+.wama-explorer-box .wama-explorer-section > .jstree-anchor,
 [data-fm-section] li[id^="section_"] > .jstree-anchor {
     font-weight: 700;
     font-size: 0.7rem;
     text-transform: uppercase;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.05em;
     color: var(--wama-text-muted) !important;
     padding-top: 6px;
     padding-bottom: 4px;
     margin-top: 2px;
 }
-.wama-explorer-section:hover,
+.wama-explorer-box .wama-explorer-section > .jstree-anchor:hover,
 [data-fm-section] li[id^="section_"] > .jstree-anchor:hover {
     color: var(--wama-text-small) !important;
     background: transparent !important;
 }
 /* Une section où la recherche ne trouve rien, quand une autre trouve. */
-[data-fm-section].is-unmatched, .wama-binders.is-unmatched { display: none; }
+#filemanager-sidebar [data-wama-brick].is-unmatched { display: none; }
 /* Ce qui sépare deux sections est le CADRE de leur brique (`wama-brick-rest.css`, 2026-12-26). Un seul trait :
    sous la zone de dépôt, entre elle et l'arbre de la même brique. */
-[data-fm-section="section_user"] { border-top: 1px solid var(--wama-border); margin-top: 4px; padding-top: 2px; }
+.wama-explorer-box:has(> [data-fm-section="section_user"]) { border-top: 1px solid var(--wama-border); margin-top: 6px; }
 
 /* === LEFT SIDEBAR (FILE EXPLORER) - ALWAYS VISIBLE === */
 #filemanager-sidebar {
@@ -475,7 +490,7 @@
 
 .jstree-default-dark .jstree-anchor {
     color: var(--wama-fm-text);
-    padding: 4px 8px;
+    padding: 4px;
     border-radius: 4px;
     transition: background 0.15s, color 0.15s;
     font-size: 0.9rem;
@@ -505,6 +520,7 @@
 }
 
 .jstree-default-dark .jstree-icon.jstree-ocl {
+    margin-right: 0;           /* l'icône suit la flèche : le nom garde la largeur du volet */
     color: var(--wama-text-label);
 }
 

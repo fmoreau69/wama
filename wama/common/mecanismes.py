@@ -4402,6 +4402,9 @@ MECHANISMS = (
                        # l'allure d'une brique cadenas fermé, montée ou non, et son réglage de compte
                        'wama/common/static/common/css/wama-brick-rest.css',
                        'wama/common/templates/common/_brick_opacity.html',
+                       # ce que le titre d'une brique offre : son « + », sa page (`UIBrick.adds`, `.page`)
+                       'wama/common/templatetags/wama_bricks.py',
+                       'wama/common/templates/common/_brick_title_actions.html',
                        'wama/common/services/ui_smoke_layout.py'),
               symbol='WamaPanels'),         # global de base.html : compté par son symbole
     Mechanism('touch', "WAMA au doigt (écrans tactiles)",

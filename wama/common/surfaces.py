@@ -717,6 +717,21 @@ class UIBrick:
     #: {action: [touches]}}` — la forme du préréglage d'une page (`KEYS_OPTION`) : la visionneuse
     #: garde un saut sur ←/→ pendant la lecture. Le réglage d'un compte passe encore par-dessus.
     part_keys: dict = field(default_factory=dict, hash=False, compare=False)
+    #: Ce que son TITRE offre en plus du repli (2026-12-27, `WAMA_VOLETS §3-ter`), dit une fois pour que tout
+    #: titre se lise pareil (`{% brick_title_actions %}`) : le nom de ce que son « + » ajoute, et la page où
+    #: se gère ce qu'elle range, (nom de la route — `?…` compris —, ce que dit l'icône).
+    adds: str = ''
+    page: tuple = ()
+
+    @property
+    def color(self) -> str:
+        """La couleur de l'icône de son titre : celle que le MENU donne à sa page (2026-12-27, Fabien : « alignées
+        avec leur couleur dans les menus ») — une page du compte ou une surface, jamais une couleur écrite ici."""
+        from wama.common.app_registry import account_page_of, surfaces
+        route = self.page[0].partition('?')[0] if self.page else ''
+        entry = account_page_of(route) or next((s for s in surfaces() if route and s['url_name'] == route), {})
+        return entry.get('color') or (f"rgb(var(--bs-{entry['tone']}-rgb))" if entry.get('tone') else '')
+
     #: Ce qu'il lui suffit de trouver pour se poser sur une surface qui ne la DÉCLARE pas — la
     #: palette des briques (2026-12-05, `WAMA_VOLETS §3-ter` marche ③), jugée par `Surface.fit` :
     #:   `fits_reads` : un média lu par la page, d'une de ces NATURES (l'option `role` le nomme) —
@@ -2879,20 +2894,22 @@ EXPLORER_BRICK, CENTRE_BRICK, PANEL_BRICK = 'file_explorer', 'page_centre', 'sid
 #: Les briques MÈRES d'une page (2026-12-21, décision de Fabien : « les briques mères sont les volets et la
 #: zone centrale »), par zone de la disposition : chacune contient ce que sa zone porte par défaut.
 MOTHER_BRICKS = {'grid': CENTRE_BRICK, 'panel': PANEL_BRICK, 'left': EXPLORER_BRICK}
-for _key, _name, _what in (
+for _key, _name, _adds, _page, _what in (
         # Leurs noms (2026-12-26, Fabien : « un peu plus homogènes ») : ce qu'elles rangent, sans possessif — un
         # classeur reçu ou un dossier du réseau ne sont pas « à moi ». La section affichée porte ce nom-là.
-        ('my_files', 'Fichiers',
+        ('my_files', 'Fichiers', '', ('media_library:index', 'Ouvrir la médiathèque'),
          "Les fichiers du compte, par application, et les Temporaires ; la zone où l'on dépose des fichiers, un "
          "dossier ou une adresse. Un fichier se glisse vers une card, son menu l'envoie vers une application."),
-        ('binders', 'Classeurs',
+        ('binders', 'Classeurs', 'Nouveau classeur', ('common:binders', 'Ouvrir la page des classeurs'),
          "Les classeurs du compte : un clic filtre la file, une card ou un classeur s'y dépose."),
-        ('mounted_folders', 'Dossiers connectés',
-         "Les dossiers distants ou du réseau que le compte a connectés, lus à leur place sans copie, et le "
-         "bouton qui en connecte un."),
-        ('app_files', 'Applications',
+        ('mounted_folders', 'Dossiers connectés', 'Connecter un dossier distant ou du réseau, sans copie',
+         ('accounts:connections?family=folder', 'Ouvrir la page des connexions'),
+         "Les dossiers distants ou du réseau que le compte a connectés, lus à leur place sans copie ; le « + » de "
+         "son titre en connecte un."),
+        ('app_files', 'Applications', '', ('common:apps_catalog', 'Ouvrir la page des applications'),
          "Les entrées et les sorties de chaque application, rangées comme leur file.")):
-    register_brick(UIBrick(key=_key, name=_name, description=_what, mount=EXPLORER_MOUNT, declarations=('app',)))
+    register_brick(UIBrick(key=_key, name=_name, description=_what, adds=_adds, page=_page,
+                           mount=EXPLORER_MOUNT, declarations=('app',)))
 
 register_brick(UIBrick(
     key=EXPLORER_BRICK, name='Explorateur',

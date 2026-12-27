@@ -145,6 +145,49 @@
         });
     }
 
+    // ── L'AFFICHAGE de la page (2026-12-27, demande de Fabien) : le menu du bouton des volets, `data-page-display`.
+    /** « Disposition par défaut » sans ouvrir le cadenas : les volets se déploient (un téléphone garde les siens),
+     *  et la disposition gardée, s'il y en a une, s'oublie — après question : ici on ne la modifiait pas. */
+    function defaultDisplay() {
+        var App = global.WamaApp, layout = layoutProvider && call(layoutProvider.layout), kept = !!layout && !!layout.kept().mark;
+        var asked = kept && App && App.ask ? App.ask({ danger: false, okLabel: 'Remettre par défaut',
+            text: 'Remettre cette page dans sa disposition par défaut ? Les places et les tailles que vous y avez choisies seront oubliées.' })
+            : Promise.resolve({ ok: true });
+        return asked.then(function (answer) {
+            if (!answer.ok) return;
+            var panels = global.WamaPanels;
+            if (panels && !panels.isNarrow()) panels.setAll(false);
+            if (kept) resetLayout();
+        });
+    }
+
+    /** Le PLEIN ÉCRAN de la zone centrale : ni en-tête, ni volets, ni pied de page (`body.wama-full-screen`,
+     *  `wama-panel-toggle.css`), et celui du navigateur quand il l'accorde (il faut un geste ; un iPhone le refuse).
+     *  Rien n'est gardé : les volets reviennent comme ils étaient. Échap ou son bouton en sortent. */
+    var leave = null;
+    function isFullScreen() { return document.body.classList.contains('wama-full-screen'); }
+    function setFullScreen(on) {
+        var root = document.documentElement;
+        on = !!on;
+        if (on === isFullScreen()) return;
+        document.body.classList.toggle('wama-full-screen', on);
+        if (on && !leave) {
+            leave = document.createElement('button');
+            leave.type = 'button';
+            leave.className = 'wama-full-screen-leave';
+            leave.title = 'Quitter le plein écran (Échap)';
+            leave.setAttribute('aria-label', leave.title);
+            leave.innerHTML = '<i class="fas fa-minimize"></i>';
+            leave.addEventListener('click', function () { setFullScreen(false); });
+            document.body.appendChild(leave);
+        }
+        if (on && root.requestFullscreen && !document.fullscreenElement) root.requestFullscreen().catch(function () {});
+        if (!on && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () {});
+        setTimeout(function () { global.dispatchEvent(new Event('resize')); }, 260);     // la grille reprend la largeur
+    }
+    // Échap au navigateur en plein écran n'arrive pas à la page : c'est lui qui dit en être sorti.
+    document.addEventListener('fullscreenchange', function () { if (!document.fullscreenElement) setFullScreen(false); });
+
     /** Le BANDEAU de la disposition modifiable. Ses issues (« Disposition par défaut », « Proposer »,
      *  « Figer ») prennent la place du logo DANS l'en-tête : elles ne recouvrent jamais un panneau — posées
      *  sous l'en-tête, elles masquaient les titres qu'on glisse justement (vu au scénario
@@ -431,6 +474,11 @@
         if (lock) lock.addEventListener('click', function () { setFrozen(isOpen()); });
         var help = document.getElementById('wamaPageHelpToggle');
         if (help) help.addEventListener('click', function () { openHelp('keys'); });
+        document.querySelectorAll('[data-page-display]').forEach(function (item) {
+            item.addEventListener('click', function () {
+                if (item.dataset.pageDisplay === 'reset') defaultDisplay(); else setFullScreen(true);
+            });
+        });
         sync();
         setTimeout(maybeHint, 600);
     }
@@ -447,6 +495,13 @@
             return true;
         } });
     }
+    if (global.WamaKeys) {
+        global.WamaKeys.register({ owner: 'page_controls', scope: 'page', handle: function (e) {
+            if (e.key !== 'Escape' || !isFullScreen()) return false;
+            setFullScreen(false);
+            return true;
+        } });
+    }
 
     global.WamaPageControls = {
         offerLayout: function (provider) { layoutProvider = provider; sync(); setTimeout(maybeHint, 600); },
@@ -454,6 +509,7 @@
         addShortcuts: function (fn) { shortcutProviders.push(fn); },
         addHelp: function (fn) { helpProviders.push(fn); },
         openHelp: openHelp,
+        setFullScreen: setFullScreen,
         /** Les raccourcis que l'aide montrerait maintenant (les scénarios les lisent). */
         shortcutGroups: shortcutGroups,
     };

@@ -415,7 +415,7 @@ gardes et relevé non corrigé : `WAMA_VOLETS §3-ter`, « VOLETS ET BRIQUES, RE
    d'une page `/common/…` rangerait celui de toutes ;
 3. premier lot visible : les catalogues à une seule grille ; le Lab reste une session à part (Fabien).
 
-**À trancher par Fabien** : taille et bord d'un volet, par page ou pour toutes. ✅ Tranchés le 2026-12-26 : un cadre
+**À trancher par Fabien** : ~~taille et bord d'un volet, par page ou pour toutes~~ (✅ par page, 2026-12-27). ✅ Tranchés le 2026-12-26 : un cadre
 léger autour des briques, cadenas fermé (livré, `af89d968c`) ; une brique par partie d'un catalogue (blocage 4).
 
 **Autres rouges vus, pas de ce chantier** : `test_the_view_offers_what_the_track_allows_on_the_chosen_segments`,
@@ -564,7 +564,7 @@ chargement et après le cadenas. Détail et mesures : `WAMA_VOLETS §3-ter`, « 
 
 **Décidé par Fabien, pour le portage** : une brique par partie d'un catalogue (blocage 4 de la cartographie). Le point
 d'entrée de la session neuve ne change pas : le bloc « BRIQUES UI : REVÉRIFICATION À NEUF, CARTOGRAPHIE DU PORTAGE ».
-⏳ Pas décidé : taille et bord d'un volet, par page ou pour toutes ; magnétisme.
+✅ Taille et bord d'un volet : par page (Fabien, 2026-12-27). ⏳ Pas décidé : magnétisme.
 
 **Prouvé** : au navigateur, `common.page_controls` 15/15 (quatre contre-épreuves rouges), `describer.layout` 82/82,
 `common.centre_layout` 65/65, `common.panel_layout` 33/33, `common.surface_palette` 25/25, `common.surface_layout` 22/22.

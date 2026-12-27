@@ -46,6 +46,17 @@ body[data-hides~="footer"] { --fm-footer-height: 0px; }
 body[data-hides~="left"],
 body[data-left-tab], body[data-left-window] { --wama-left-room: 0px; }
 body[data-right-tab], body[data-right-window] { --wama-right-room: 0px; }
+/* Le PLEIN ÉCRAN de la zone centrale (`wama-page-controls.js`, 2026-12-27) : le cadre entier rend sa place. */
+body.wama-full-screen { --fm-header-height: 0px; --fm-footer-height: 0px; --wama-left-room: 0px !important; --wama-right-room: 0px !important; }
+body.wama-full-screen > footer, body.wama-full-screen .wama-header, body.wama-full-screen #filemanager-sidebar,
+body.wama-full-screen #wama-right-panel, body.wama-full-screen .wama-panel-edge { display: none !important; }
+.wama-full-screen-leave {
+    display: none; position: fixed; top: 6px; right: 14px; z-index: 1035; width: 32px; height: 32px; border-radius: 8px;
+    align-items: center; justify-content: center; opacity: .55; color: var(--wama-text-ui);
+    background: var(--wama-edge-pill-bg); border: 1px solid rgba(var(--wama-overlay-rgb), .2);
+}
+.wama-full-screen-leave:hover, .wama-full-screen-leave:focus-visible { opacity: 1; }
+body.wama-full-screen .wama-full-screen-leave { display: flex; }
 /* Le bord qu'un volet a quitté se libère… */
 body[data-left-edge="right"], body[data-left-edge="top"], body[data-left-edge="bottom"] { --wama-left-gutter: 0px; }
 body[data-right-edge="left"], body[data-right-edge="top"], body[data-right-edge="bottom"] { --wama-right-gutter: 0px; }

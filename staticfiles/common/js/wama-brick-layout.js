@@ -2686,6 +2686,7 @@
                         return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, zone: s.zone, dock: s.dock };
                     }),
                     has: has(),
+                    mark: layout.mark || '',         // '' : le compte ne garde rien, la page est celle du défaut
                 };
             },
             /** Pose les cadres, monte les briques (`opts.mount`), reforme compositions et épinglages. */

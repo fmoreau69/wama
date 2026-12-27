@@ -350,6 +350,11 @@ class SidePanelsFromTheAssistantTest(SimpleTestCase):
         self.assertEqual({'action': 'panels', 'folded': True, 'message': 'Volets repliés.'},
                          tool_api.fold_side_panels(None))
         self.assertFalse(tool_api.fold_side_panels(None, folded='false')['folded'])
+        # The page full screen, the same way (2026-12-27).
+        self.assertIsNone(tool_api.app_id_for_tool('show_full_screen'), 'transverse')
+        self.assertEqual([('full_screen', True), ('full_screen', False)],
+                         [(said['action'], said['on']) for said in (tool_api.show_full_screen(None),
+                                                                    tool_api.show_full_screen(None, on='false'))])
 
     def _chat(self):
         try:
@@ -369,6 +374,10 @@ class SidePanelsFromTheAssistantTest(SimpleTestCase):
                  "chat.applyActions([{tool: 'fold_side_panels', result: {action: 'panels', folded: true}},"
                  "                   {tool: 'fold_side_panels', result: {action: 'panels', folded: false}}]);")
         self.assertEqual([True, False], list(ctx.eval('asked')))
+        ctx.eval("window.WamaPageControls = {setFullScreen: function (v) { asked.push(v); }};"
+                 "chat.applyActions([{tool: 'show_full_screen', result: {action: 'full_screen', on: true}},"
+                 "                   {tool: 'show_full_screen', result: {action: 'full_screen', on: false}}]);")
+        self.assertEqual([True, False, True, False], list(ctx.eval('asked')))
 
     def test_attach_opens_the_system_picker_then_deposits_like_a_drop(self):
         ctx = self._chat()

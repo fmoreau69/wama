@@ -70,6 +70,7 @@
         reading.delete(t);
         if (again) setTimeout(() => reread(t));       // jsTree finit d'abord la sienne
     }
+    const isSection = node => !!node && String(node.id).startsWith('section_');
     let searchTurn = 0;
     /** La recherche dans ce que la page porte : chaque arbre, et les classeurs. Une section où rien ne répond
      *  se retire quand une autre répond ; seule, elle reste entière (jsTree). Rend si un nom répond. */
@@ -84,8 +85,10 @@
         });
         const binders = window.WamaBinders && WamaBinders.search ? WamaBinders.search(query) : 0;
         const any = binders > 0 || found.some(Boolean);
-        trees.forEach((t, i) => t.element.toggleClass('is-unmatched', any && !found[i]));
-        document.querySelectorAll('[data-wama-binders]').forEach(el => el.classList.toggle('is-unmatched', any && !binders));
+        // C'est la PIÈCE de la brique qui s'efface, son titre et ses gestes avec elle.
+        const piece = (el, gone) => el.closest('[data-wama-brick]').classList.toggle('is-unmatched', gone);
+        trees.forEach((t, i) => piece(t.element[0], any && !found[i]));
+        document.querySelectorAll('[data-wama-binders]').forEach(el => piece(el, any && !binders));
         return any;
     }
     /** Charge, niveau après niveau, les dossiers pas encore lus qui mènent à `paths` ; `done` à la fin. */
@@ -355,11 +358,20 @@
             const ev = data.event;
             if (ev && (ev.ctrlKey || ev.metaKey || ev.shiftKey)) return;
             trees.forEach(t => { if (t !== own && t.get_selected().length) t.deselect_all(); });
+            // Un TITRE de section se replie au clic, comme celui des classeurs (2026-12-27) : il ne se choisit pas.
+            if (ev && ev.type === 'click' && isSection(data.node)) {
+                own.deselect_node(data.node);
+                own.toggle_node(data.node);
+            }
         });
 
         // Event handlers
         bindContextMenu(treeContainer);
         $(treeContainer).on('dblclick.jstree', '.jstree-anchor', handleDoubleClick);
+        // … et deux clics valent deux clics : jsTree en ferait un troisième repli.
+        treeContainer.addEventListener('dblclick', e => {
+            if (isSection(own.get_node(e.target))) e.stopPropagation();
+        }, true);
         $(treeContainer).on('loaded.jstree', handleTreeLoaded);
         $(treeContainer).on('refresh.jstree', handleTreeRefreshed);
 

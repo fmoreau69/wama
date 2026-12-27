@@ -1755,11 +1755,12 @@ class CentreBricksTest(TestCase):
         bar = html[html.index('id="filemanager-sidebar"'):html.index('id="wama-right-panel"')]
         self.assertIn('data-wama-panel-body', bar)
         self.assertEqual({s.kind for s in slots}, set(re.findall(r'data-wama-brick="(\w+)"', bar)))
-        pieces = re.findall(r'<[^>]*(?:data-fm-section|id="filemanager-dropzone"|id="btnAddMount"|id="fmFetchUrlForm"'
-                            r'|data-wama-binders)[^>]*>', bar)
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(bar[bar.index('>') + 1:], 'html.parser')
+        pieces = soup.select('[data-fm-section], #filemanager-dropzone, #btnAddMount, #fmFetchUrlForm, [data-wama-binders]')
         self.assertGreaterEqual(len(pieces), 7, pieces)
         for piece in pieces:
-            self.assertIn('data-wama-brick=', piece)
+            self.assertTrue(piece.get('data-wama-brick') or piece.find_parent(attrs={'data-wama-brick': True}), piece)
         # Not arranged yet, the panel already reads as its bricks (2026-12-26): the pieces of one brick are
         # together, in the order of the bricks, and a section is titled by the name of its brick.
         parts = [re.findall(r'data-wama-brick="(\w+)"', part) for part in bar.split('class="wama-brick-part"')[1:]]
@@ -1767,8 +1768,23 @@ class CentreBricksTest(TestCase):
                          [set(part) - {'brick_palette'} for part in parts])
         from wama.filemanager.views import build_file_tree
         titles = [root['text'] for root in build_file_tree(self.account)]
-        titles += re.findall(r'<summary class="wama-explorer-section">(?:<i[^>]*></i>)*([^<]+)', bar)
+        titles += [title.get_text() for title in soup.select('.wama-explorer-section')]
         self.assertCountEqual([BRICKS[key].name for key in BRICKS[EXPLORER_BRICK].contains], [t.strip() for t in titles])
+        # What a title offers beside the fold is DECLARED by its brick (2026-12-27, Fabien : « tout ce qui diverge
+        # entre ces différentes briques ») : one « + », one icon to its page, on every section alike, and nowhere else.
+        for key in BRICKS[EXPLORER_BRICK].contains:
+            brick, offers = BRICKS[key], soup.select(f'[data-wama-brick="{key}"] > .wama-title-actions > *')
+            self.assertEqual([said for said in (brick.adds, *brick.page[1:]) if said], [o['title'] for o in offers], key)
+            self.assertTrue(all(o['title'] == o['aria-label'] for o in offers), key)
+            for link in (o['href'] for o in offers if o.name == 'a'):
+                self.assertEqual(200, self.client.get(link).status_code, link)
+        # … and its icon wears the colour the MENU gives that page, read where the menu declares it (Fabien, same day).
+        worn = {name.strip(): style for name, style in
+                [(root['text'], root['a_attr']['style']) for root in build_file_tree(self.account)]
+                + [(title.get_text(), title.select_one('.jstree-anchor')['style']) for title in soup.select('.wama-explorer-section')]}
+        colors = {BRICKS[key].name: BRICKS[key].color for key in BRICKS[EXPLORER_BRICK].contains}
+        self.assertEqual({name: f'--wama-app-color: {color};' for name, color in colors.items()}, worn)
+        self.assertTrue(all(colors.values()) and len(set(colors.values())) == len(colors), colors)
 
     def test_the_look_of_a_brick_while_locked_is_one_setting_of_the_account(self):
         """2026-12-26 (Fabien: « un cadre léger partout », and « un réglage pour le modifier manuellement »):
@@ -2047,6 +2063,48 @@ class PageControlsTest(TestCase):
         at = html.index('common/js/wama-page-controls.js')
         self.assertLess(html.index('common/js/wama-keys.js'), at)
         self.assertLess(at, html.index('common/js/wama-panel-layout.js'))
+        # The menu of the panels button (2026-12-27) : what it offers is what the module knows how to do.
+        import re
+        self.assertEqual(['full-screen', 'reset'], re.findall(r'data-page-display="([\w-]+)"', html))
+
+    def test_the_default_layout_is_asked_only_when_the_account_keeps_one_and_needs_no_padlock(self):
+        """2026-12-27 (Fabien : « ça évite de devoir passer par le cadenas ») : played in V8 on the served module
+        and on the common engine rule. Nothing kept : the panels unfold, no question, nothing is reset. A kept
+        layout : a question first, and « Annuler » forgets nothing. A page nobody arranges stays closed to it."""
+        import json
+
+        from py_mini_racer import MiniRacer
+        ctx = MiniRacer()
+        ctx.eval("""var window = globalThis, items = {}, log = [], sure = false, mark = '';
+            function item(n) { return items[n] = { dataset: { pageDisplay: n }, addEventListener: function (t, h) { this.go = h; } }; }
+            var both = [item('full-screen'), item('reset')], classes = {};
+            var document = { readyState: 'complete', documentElement: {}, addEventListener: function () {}, dispatchEvent: function () {},
+                getElementById: function () { return null; }, querySelector: function () { return null; },
+                createElement: function () { return { setAttribute: function () {}, addEventListener: function () {}, dataset: {},
+                    classList: { add: function () {} }, querySelector: function () { return null; }, querySelectorAll: function () { return []; } }; },
+                querySelectorAll: function (s) { return s === '[data-page-display]' ? both : []; },
+                body: { appendChild: function () {}, classList: { contains: function (c) { return !!classes[c]; },
+                    toggle: function (c, on) { classes[c] = on; } } } };
+            function setTimeout() {} function Event() {} function CustomEvent() {} window.addEventListener = window.dispatchEvent = function () {};
+            window.innerWidth = 1500;
+            window.WamaPanels = { isNarrow: function () { return false; }, setAll: function (v) { log.push('panels ' + v); } };
+            window.WamaApp = { ask: function () { log.push('ask'); return Promise.resolve({ ok: sure }); } };""")
+        ctx.eval(self._js('common/js/wama-page-controls.js'))
+        ctx.eval("WamaPageControls.offerLayout({ frozen: function () { return true; }, reset: function () { log.push('reset'); },"
+                 " layout: function () { return { kept: function () { return { mark: mark }; } }; } });")
+        seen = []
+        for state in ("mark = ''", "mark = 'a1'", "sure = true"):
+            ctx.eval(f"log = []; {state}; items.reset.go();")
+            seen.append(json.loads(ctx.eval('JSON.stringify(log)')))
+        self.assertEqual([['panels false'], ['ask'], ['ask', 'panels false', 'reset']], seen)
+        ctx.eval("items['full-screen'].go();")
+        self.assertTrue(ctx.eval("classes['wama-full-screen']"))
+        ctx.eval('WamaPageControls.setFullScreen(false);')
+        self.assertFalse(ctx.eval("classes['wama-full-screen']"))
+        ctx.eval(self._js('common/js/wama-layout.js'))
+        ctx.eval("var may = function (arranging, gesture) { return WamaLayout.may({ frozen: true, arranging: arranging }, gesture); };")
+        self.assertEqual([True, False, False], [ctx.eval(f'may({said})') for said in (
+            "null, 'reset'", "null, 'move'", "{ locked: 'none', open: 'none' }, 'reset'")])
 
     def test_the_panel_and_the_surface_offer_their_layout_to_the_page(self):
         panel = self._js('common/js/wama-panel-layout.js')

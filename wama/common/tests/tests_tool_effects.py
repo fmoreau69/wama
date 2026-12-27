@@ -178,7 +178,7 @@ class SubAgentToolsTest(SimpleTestCase):
         tools = sub_agent_tools()
         excluded = {name: effect_of(name) for name in TOOL_REGISTRY
                     if _effect(name) == READ and not effect_of(name)['sub_agent']}
-        self.assertTrue({'ask_claude_code', 'open_page', 'fold_side_panels'} <= excluded.keys())
+        self.assertTrue({'ask_claude_code', 'open_page', 'fold_side_panels', 'show_full_screen'} <= excluded.keys())
         for name, effect in excluded.items():
             self.assertNotIn(name, tools)
             self.assertTrue(effect['reason'], name)

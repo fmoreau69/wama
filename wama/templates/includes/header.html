@@ -224,12 +224,24 @@
                 {% comment %}Replier / déployer les DEUX volets d'un geste (2026-10-27, décision de
                 Fabien : il remplace le bouton « Simplifié »). Une icône seule, câblée et repeinte par
                 la brique des volets (`wama-panel-toggle.js`, `data-wama-panels-switch`) : chaque volet
-                se rouvre ensuite seul par sa frontière ; les deux rouverts, le bouton reprend sa forme.{% endcomment %}
-                <li class="nav-item">
+                se rouvre ensuite seul par sa frontière ; les deux rouverts, le bouton reprend sa forme.
+                Son MENU (2026-12-27, demande de Fabien) : les options d'affichage de la page, menées par les
+                contrôles de page (`wama-page-controls.js`, `data-page-display`).{% endcomment %}
+                <li class="nav-item dropdown btn-group" data-wama-display>
                     <button type="button" class="btn btn-sm btn-outline-secondary" data-wama-panels-switch
                             title="Replier les volets" aria-label="Replier les volets" aria-pressed="false">
                         <i class="fas fa-table-columns"></i>
                     </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown"
+                            aria-expanded="false" title="Affichage de la page" aria-label="Affichage de la page"></button>
+                    <ul class="dropdown-menu dropdown-menu-end">
+                        <li><button type="button" class="dropdown-item" data-page-display="full-screen"
+                                    title="La zone centrale seule, sans en-tête, volets ni pied de page ; Échap en sort">
+                            <i class="fas fa-maximize me-2"></i>Plein écran</button></li>
+                        <li><button type="button" class="dropdown-item" data-page-display="reset"
+                                    title="Volets déployés, chaque brique à sa place et à sa taille d'origine">
+                            <i class="fas fa-table-cells-large me-2"></i>Disposition par défaut</button></li>
+                    </ul>
                 </li>
                 <!-- Bouton Compte / Login -->
                 {% if user.is_authenticated and user.username != 'anonymous' %}

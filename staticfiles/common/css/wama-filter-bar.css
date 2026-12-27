@@ -19,7 +19,10 @@
     border: 1px solid var(--wama-border-strong);
     color: var(--wama-text-strong);
     font-size: 0.85rem;
+    max-width: 100%;
 }
+/* Un menu dont une entrée est longue ne sort pas d'un téléphone : il passe sous son libellé (2026-12-27). */
+.wama-filter-bar .row > .col-auto { max-width: 100%; }
 
 .wama-filter-bar .filter-select:focus {
     border-color: var(--wama-accent);

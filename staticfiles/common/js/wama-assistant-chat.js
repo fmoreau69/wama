@@ -840,20 +840,19 @@
     var self = this;
     var root = this.root;
     var attach = root.querySelector('[data-assistant-attach]');
-    if (attach) {
-      var picker = document.createElement('input');
-      picker.type = 'file';
-      picker.multiple = true;
-      picker.hidden = true;
-      picker.setAttribute('data-assistant-picker', '');
-      root.appendChild(picker);
-      attach.addEventListener('click', function () { picker.click(); });
-      picker.addEventListener('change', function () {
-        var files = Array.prototype.slice.call(picker.files || []);
-        picker.value = '';
-        self.deposit(files);
-      });
-    }
+    if (!attach) return;             // le chat d'un visiteur sans compte : aucun fichier, par aucun geste
+    var picker = document.createElement('input');
+    picker.type = 'file';
+    picker.multiple = true;
+    picker.hidden = true;
+    picker.setAttribute('data-assistant-picker', '');
+    root.appendChild(picker);
+    attach.addEventListener('click', function () { picker.click(); });
+    picker.addEventListener('change', function () {
+      var files = Array.prototype.slice.call(picker.files || []);
+      picker.value = '';
+      self.deposit(files);
+    });
     // La valeur NOMME l'app qui reçoit (2026-11-17) : « Envoyer vers » livre ici ce qu'on confie
     // à l'assistant (`WamaSendTo.deliver`, app déclarée `receives_designations`).
     root.setAttribute('data-fm-designate', 'assistant');
@@ -1848,6 +1847,7 @@
       var r = step && step.result;
       if (!r) return;
       if (r.action === 'panels' && global.WamaPanels) global.WamaPanels.setAll(!!r.folded);
+      if (r.action === 'full_screen' && global.WamaPageControls) global.WamaPageControls.setFullScreen(!!r.on);
       if (r.action === 'navigate' && isLocalPath(r.url)) self.pendingPage = r.url;
       if (r.action === 'hands') wishHands(!!r.on);
       if (r.action === 'discussion') self.pendingThread = r.thread;

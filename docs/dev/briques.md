@@ -3201,6 +3201,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `search_media_banks(user, query: str='', asset_type: str='', provider: str='', page: int=1) -> dict` — Search the external media banks (Wikimedia, Openverse, Pexels, Freesound…) of the media library.
   - `import_from_media_bank(user, provider: str, provider_id: str, title: str='', asset_type: str='', download_url: str='', license: str='', author: str='', tags: s…` — Import one result of search_media_banks into the user's media library, as the page's
   - `fold_side_panels(user, folded: bool=True) -> dict` — Fold or unfold the two side panels of the page (file explorer on the left, panel on the
+  - `show_full_screen(user, on: bool=True) -> dict` — Show the centre of the page full screen, without the header, the side panels and the footer — "mets
   - `use_hand_mode(user, on: bool=True) -> dict` — Turn the HAND mode on or off — driving a 3D scene with the hands, through the webcam ("active
   - `open_page(user, page: str, domain: str='', tab: str='', item: int=0, view: str='') -> dict` — Take the user to a WAMA page — an application ("emmène-moi sur l'Anonymizer", "ouvre la
   - `get_page_bricks(user, page: str) -> dict` — Describe the BRICKS of a WAMA page: the panels it shows (what each does, and its keyboard
@@ -6355,6 +6356,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `search_media_banks(user, query: str='', asset_type: str='', provider: str='', page: int=1) -> dict` — Search the external media banks (Wikimedia, Openverse, Pexels, Freesound…) of the media library.
   - `import_from_media_bank(user, provider: str, provider_id: str, title: str='', asset_type: str='', download_url: str='', license: str='', author: str='', tags: s…` — Import one result of search_media_banks into the user's media library, as the page's
   - `fold_side_panels(user, folded: bool=True) -> dict` — Fold or unfold the two side panels of the page (file explorer on the left, panel on the
+  - `show_full_screen(user, on: bool=True) -> dict` — Show the centre of the page full screen, without the header, the side panels and the footer — "mets
   - `use_hand_mode(user, on: bool=True) -> dict` — Turn the HAND mode on or off — driving a 3D scene with the hands, through the webcam ("active
   - `open_page(user, page: str, domain: str='', tab: str='', item: int=0, view: str='') -> dict` — Take the user to a WAMA page — an application ("emmène-moi sur l'Anonymizer", "ouvre la
   - `get_page_bricks(user, page: str) -> dict` — Describe the BRICKS of a WAMA page: the panels it shows (what each does, and its keyboard

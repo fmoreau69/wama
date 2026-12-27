@@ -485,13 +485,10 @@
         var host = tree.querySelector('[data-binder-tree]');
         host.textContent = '';
         if (!state.binders.length) {
-            host.appendChild(el('p', 'wama-binder-empty', 'Aucun classeur. Rangez-y cards, lots et éléments sans les déplacer.'));
+            host.appendChild(el('p', 'wama-explorer-empty', 'Aucun classeur. Rangez-y cards, lots et éléments sans les déplacer.'));
             return;
         }
         state.binders.forEach(function (binder) { host.appendChild(treeRow(binder, tree, state)); });
-        var open = el('a', 'wama-binder-open', 'Ouvrir la page des classeurs');
-        open.href = tree.dataset.pageUrl;
-        host.appendChild(open);
         matchTree(tree);
     }
 
@@ -547,8 +544,15 @@
         });
         starting = false;
         $$('[data-wama-binders]').forEach(function (tree) {
+            // La flèche est celle des arbres voisins : jsTree la dessine d'après ces deux noms.
+            var arrow = function () {
+                tree.firstElementChild.classList.toggle('jstree-open', tree.open);
+                tree.firstElementChild.classList.toggle('jstree-closed', !tree.open);
+            };
             tree.open = localStorage.getItem('wama-binders-open') !== '0';
+            arrow();
             tree.addEventListener('toggle', function () {
+                arrow();
                 if (searched) return;                   // dépliée par la recherche, pas par vous
                 localStorage.setItem('wama-binders-open', tree.open ? '1' : '0');
             });

@@ -78,6 +78,17 @@ def _session_keys():
         return set()
 
 
+#: Les médias témoins des lots montés par ce processus (`_source_resolvable`) : ils partent AVEC leurs cards
+#: (`_purge_created`). Effacés dès la création, ils laissaient, le temps du scénario — et pour de bon s'il était
+#: interrompu —, des cards sans fichier, dont chaque page du compte de test recevait des 404 (2026-12-27).
+_LOT_SOURCES = []
+
+
+def _drop_lot_sources():
+    while _LOT_SOURCES:
+        _LOT_SOURCES.pop().unlink(missing_ok=True)
+
+
 def _purge_created(modele, ids) -> int:
     """Efface les cards qu'un scénario a laissées (`ids`), et tout ce qu'elles portent, par la
     purge commune (`retention.purge_element`) : champs fichier, listes de chemins, ports de la
@@ -106,6 +117,7 @@ def _purge_created(modele, ids) -> int:
     if left:
         print(f"[nettoyage] {modele._meta.label} : {len(left)} élément(s) né(s) pendant le passage sous un "
               f"autre compte que ceux de test, laissé(s) — {sorted(left)[:10]}")
+    _drop_lot_sources()                                   # leurs cards viennent de partir
     return purged
 
 
@@ -4871,7 +4883,7 @@ def _source_resolvable(app: str, combien: int = 2):
         body = WITNESS_WRITERS[ext](ext) if ext != '.wav' else None
         rels, cibles = [], []
         for i in range(1, combien + 1):
-            cible = dossier / f'temoin_lot_nocturne_{i}{ext}'
+            cible = dossier / f'wama_temoin_lot_{os.getpid()}_{i}{ext}'     # deux scénarios à la fois : chacun les siens
             cible.write_bytes(body if body is not None else _wav_silence())
             cibles.append(cible)
             rels.append(str(cible.resolve().relative_to(racine)).replace('\\', '/'))
@@ -4979,6 +4991,7 @@ def _monter_un_lot_par_gabarit(page, app: str = ''):
         raise _LotRefuse("montage impossible : aucun média réel n'a pu être déposé pour le "
                          f"compte de test ({_source_resolvable.dernier_echec or 'raison inconnue'})")
     temoin = _temoin_de_lot(texte, sources)
+    _LOT_SOURCES.extend(medias)
     try:
         champ.set_input_files(str(temoin))
         # La barre ne s'ouvre qu'APRÈS l'aperçu SERVEUR : c'est lui qui compte les éléments, et
@@ -5006,12 +5019,7 @@ def _monter_un_lot_par_gabarit(page, app: str = ''):
             pass
         page.wait_for_timeout(1500)
     finally:
-        for _f in [temoin, *medias]:
-            try:
-                if _f:
-                    _f.unlink()
-            except OSError:
-                pass
+        temoin.unlink(missing_ok=True)
 
     lots = page.evaluate(_LOTS_EN_FILE) or []
     nouveaux = [i for i in lots if i not in lots0]
@@ -5176,6 +5184,7 @@ def _garde_de_montage(app: str, etiquette: str, model=None):
             except Exception as _exc:            # ne JAMAIS avaler en silence
                 bilan.append((0, getattr(getattr(_modele, '_meta', None), 'model_name', '?')))
                 print(f"[{etiquette}] nettoyage {app} impossible : {type(_exc).__name__}")
+        _drop_lot_sources()                      # aucune card n'est née : rien d'autre ne les retirerait
 
 
 def _batch_settings_round_trip(page, batch_id, failures) -> tuple:

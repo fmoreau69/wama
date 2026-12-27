@@ -1,6 +1,7 @@
 {% load static %}
 {% load wama_json %}
 {% load wama_static %}
+{% load wama_bricks %}
 {% comment %}
   « Envoyer vers… » ne se calcule plus chez le client (2026-09-14) : le sous-menu interroge le
   résolveur SERVEUR (`common:api_envoyer_vers_chemins`, `common/services/send_to.py`), le même que
@@ -71,7 +72,10 @@
                         <i class="fas fa-link"></i>
                     </button>
                 </form>
-                <div data-fm-section="section_user" data-wama-brick="my_files"></div>
+                <div class="wama-explorer-box" data-wama-brick="my_files">
+                    {% brick_title_actions 'my_files' %}
+                    <div data-fm-section="section_user"></div>
+                </div>
             </div>
             <div class="wama-brick-part">
                 {% comment %}Les CLASSEURS (2026-12-24, `WAMA_COLLABORATION §4.9`), une section comme les autres
@@ -80,24 +84,30 @@
                    file ; une card ou un classeur s'y dépose. `as` : un serveur pas encore relancé lit ce
                    gabarit sans connaître la route, et ne doit pas tomber.{% endcomment %}
                 {% url 'common:binders' as binders_url %}{% if binders_url %}
-                <details class="wama-binders" data-wama-brick="binders" data-wama-binders data-page-url="{{ binders_url }}">
-                    <summary class="wama-explorer-section"><i class="fas fa-caret-down wama-binders-caret"></i><i class="fas fa-folder-tree"></i>Classeurs
-                        <button type="button" class="btn btn-link btn-sm p-0" data-binder-new title="Nouveau classeur"
-                                aria-label="Nouveau classeur"><i class="fas fa-plus"></i></button>
-                    </summary>
-                    <div data-binder-tree></div>
-                </details>{% endif %}
+                {% comment %}Son titre et ses lignes prennent les formes des arbres voisins (`jstree-…`, 2026-12-27) :
+                   même flèche, même retrait, dans tous les thèmes. Les gestes d'un titre sont déclarés par sa
+                   brique (`UIBrick.adds`, `.page`) et posés à côté de lui, jamais dedans.{% endcomment %}
+                <div class="wama-explorer-box jstree-default-dark" data-wama-brick="binders">
+                    {% brick_title_actions 'binders' 'data-binder-new' %}
+                    <details class="wama-binders jstree-no-dots" data-wama-binders data-page-url="{{ binders_url }}">
+                        <summary class="wama-explorer-section jstree-closed"><i class="jstree-icon jstree-ocl"></i><span class="jstree-anchor" style="--wama-app-color: {% brick_color 'binders' %};"><i class="jstree-icon jstree-themeicon jstree-themeicon-custom fa fa-folder-tree"></i>Classeurs</span></summary>
+                        <div data-binder-tree></div>
+                    </details>
+                </div>{% endif %}
             </div>
             <div class="wama-brick-part">
-                <button id="btnAddMount" data-wama-brick="mounted_folders"
-                        class="btn btn-link btn-sm text-muted w-100 text-start px-1"
-                        style="font-size:0.75rem; text-decoration:none;"
-                        title="Connecter un dossier distant ou réseau (aucune copie)">
-                    <i class="fas fa-plug me-1 text-info"></i>Connecter un dossier…
-                </button>
-                <div data-fm-section="section_mounts" data-wama-brick="mounted_folders"></div>
+                <div class="wama-explorer-box" data-wama-brick="mounted_folders">
+                    {% brick_title_actions 'mounted_folders' 'id="btnAddMount"' %}
+                    <div data-fm-section="section_mounts"></div>
+                    <p class="wama-explorer-empty">Aucun dossier connecté. Le « + » en connecte un, sans rien copier.</p>
+                </div>
             </div>
-            <div class="wama-brick-part"><div data-fm-section="section_apps" data-wama-brick="app_files"></div></div>
+            <div class="wama-brick-part">
+                <div class="wama-explorer-box" data-wama-brick="app_files">
+                    {% brick_title_actions 'app_files' %}
+                    <div data-fm-section="section_apps"></div>
+                </div>
+            </div>
             {% comment %}La PALETTE des briques (2026-12-25) : en onglet de ce volet, disposition modifiable
                seulement — `wama-brick-palette.js` la remplit et la montre.{% endcomment %}
             <div data-wama-brick="brick_palette" hidden></div>

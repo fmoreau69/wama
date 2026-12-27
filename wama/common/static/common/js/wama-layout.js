@@ -3752,8 +3752,9 @@
     var LEVELS = ['none', 'resize', 'move', 'all'];
     /** Quand la page n'en dit rien (`surfaces.LOCKED_LEVEL`, une garde les compare). */
     var ARRANGING = { locked: 'resize', open: 'all' };
-    /** Le niveau que demande chaque geste ; ranger (`move`) pour celui qui n'est pas dit. */
-    var NEEDS = { resize: 'resize', resizePart: 'resize',
+    /** Le niveau que demande chaque geste ; ranger (`move`) pour celui qui n'est pas dit. Rendre la page à
+     *  son défaut n'y range rien : permis dès qu'on y retaille, donc sans ouvrir le cadenas (2026-12-27). */
+    var NEEDS = { resize: 'resize', resizePart: 'resize', reset: 'resize',
                   remove: 'all', putBack: 'all', add: 'all', dragIn: 'all' };
     /** Le niveau de la disposition `layout` en ce moment. Pure. */
     function levelOf(layout) {

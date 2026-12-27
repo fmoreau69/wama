@@ -718,7 +718,15 @@ class TheCommonTableKeepsAPortWithoutColumnTest(TestCase):
         with mock.patch.object(post_save, 'send', return_value=[]):
             other = self.model.objects.create(user=self.user)
         store_port_inputs(other, self.port, [designate(library, self.user, self.app)])
+        # The media a scenario's lot points at live as long as its cards (2026-12-27) : deleted at creation, they
+        # left cards without a file, and 404s on every page of the test account.
+        from wama.common.services import nightly_tests, ui_smoke
+        source, = ui_smoke._source_resolvable(self.app, 1)[1]
+        self.assertRegex(source.name, nightly_tests._MOTIF_TEMOIN, 'the sweep knows it, should the run be cut')
+        ui_smoke._LOT_SOURCES.append(source)
+        self.assertTrue(source.is_file())
         self.assertEqual(2, _purge_created(self.model, [self.card.pk, other.pk]))
+        self.assertEqual((False, []), (source.exists(), ui_smoke._LOT_SOURCES))
         self.assertFalse(ElementInput.objects.filter(
             app=self.card._meta.app_label, object_id__in=[str(self.card.pk), str(other.pk)]).exists(),
             'no row is left without its card')
