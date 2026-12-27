@@ -881,3 +881,26 @@ Détail et limites : `WAMA_QUALITE §10.13`, « Décisions du 2026-12-27 » ; la
 - ⚠ La base de test partagée garde un compte `wama_nightly_test` écrit hors transaction le 27/12 à 15:58, origine non
   établie : `TurnWaitTest.test_a_test_account_teaches_nothing` est rouge tant qu'il y est. Le retirer attend l'accord de Fabien.
 - 📏 Rouges vus d'autres chantiers : budget des routes sans outil (94 mesuré, 95 déclaré), copie servie de `wama-app-base.js`.
+
+## §REPRISE — 2026-12-27 (soir), « BRIQUES UI : L'EXPLORATEUR SE LIT D'UNE PIÈCE, LE MENU D'AFFICHAGE » — ✅ commité (`98fb6a720`, `9dc264ab2`, `bcea8edca`), non poussé — 🔚 la brique « Fichiers » imbriquée, dès l'accord de Fabien
+
+Détail, gardes et proposition : `WAMA_VOLETS §3-ter`, « LES QUATRE SECTIONS DE L'EXPLORATEUR SE LISENT PAREIL », « LE MENU
+D'AFFICHAGE », « L'EXPLORATEUR, SUITE ».
+
+- ✅ **Quatre titres, une allure** : flèche, retrait, taille ; un petit « + » et l'icône vers la page, déclarés par la brique ;
+  l'icône à la couleur que le menu donne à cette page ; un clic sur un titre replie.
+- ✅ **Menu du bouton des volets** : plein écran de la zone centrale, disposition par défaut sans cadenas ; outil
+  `show_full_screen`.
+- ✅ **Défauts** : filtre du model manager sur téléphone ; médias témoins des lots de test, effacés avant leurs cards ; barre
+  du haut qui débordait, cadenas laissé ouvert, sur tablette et téléphone ; épingle d'un volet à trois onglets, hors du volet.
+- **Joués, verts** : `common.page_controls` 41/41, `panel_layout` 33/33, `centre_layout` 64/64, `surface_palette` 25/25,
+  `surface_layout` 22/22, `binders` 24/24, `tree_send_to_menus` 10/10, `describer.layout` 82/82, téléphone et tablette. Douze
+  contre-épreuves au navigateur, toutes rouges. `common.layout.screens` (232 pages, 19 min) a montré les deux derniers
+  défauts, corrigés et rejoués à part, pas en entier ; il y reste une étape de card du composer au téléphone (+38 px),
+  dans un bloc qu'une autre session modifie.
+- **Rouges, aucun de ce travail** : `tests_volet` (page des langues, touche écrite dans `brick-segment-list`, page sans
+  section), `tests_ui_bricks_page` (`queue_front` lu dans la visionneuse), `tests_surfaces` (« earlier » / « later »),
+  `tests_identifier_language` (2524 et 136), `tests_tool_api_coverage` (deux, lus sur HEAD seul : base neuve d'un worktree).
+- ⚠ **À la session « visiteur sans compte »** : `98fb6a720` a pris une modification de `wama-assistant-chat.js` (le chat sans
+  bouton de fichier), complète dans ses deux copies ; il n'y a rien à refaire.
+- 🔴 Relancer web, workers, Discord et MCP. ⏳ `decision:brique-fichiers-imbriquee`, `decision:menu-affichage-suite`.
