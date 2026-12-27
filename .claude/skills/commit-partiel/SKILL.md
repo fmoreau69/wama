@@ -517,3 +517,9 @@ qui a arrêté le script avant le commit. L'outil prend désormais plusieurs pr�
   — chaque nom listé est un nom que j'ai écrit ; un nom étranger : recomposer le fichier sans ce
   hunk. (Les formes JS d'objet, `stepBar: function`, et de variable, `var f = function`, ajoutées
   le 2026-12-06 : le motif d'origine ne les voyait pas, relecteur neuf.)
+- 🔴 **Un hunk qui change une ligne `def` porte le nom de la fonction D'AVANT** (vécu le 2026-12-27, `6f6dddadc`,
+  réparé par `c47055abe`). Hunks triés en lisant les en-têtes `@@ … @@ def _card_gesture` : celui-là changeait la
+  signature de `delete_item`, écarté comme étant à autrui. Le fichier compilait, le corps commité lisait un
+  argument que la signature n'avait pas (`NameError` au premier appel). ✅ Trier sur les lignes `+`/`-`, jamais sur
+  l'en-tête ; puis, après TOUT commit partiel d'un `.py`, `same_functions.py <sha d'avant>` (à côté de ce skill) :
+  les fonctions de HEAD qui diffèrent encore de l'arbre testé (celles d'autrui seulement) et les noms indéfinis.

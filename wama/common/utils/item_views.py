@@ -677,10 +677,9 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
             # Ce qui vient d'une card qui va RESTER (partagée, sans reprise possible) reste avec elle :
             # lu avant tout retrait, un maillon parti emporterait ses liens.
             from wama.common.services.card_transfer import removal_notice
-            staying = [e for e in removal_notice(user, leaving, work_model)['stuck'] if e in leaving]
+            staying = removal_notice(user, leaving, work_model)['stuck']
             expected = {e.pk for e in staying}
-            theirs = {(type(o), o.pk) for o in left_to(user, staying)}
-            drawn = [o for o in left_to(user, leaving) if (type(o), o.pk) not in theirs]
+            drawn = left_to(user, leaving, staying=staying)
         for item in leaving:
             try:
                 report = discard_element(item, progress_key=key, on_delete=cleanup)
@@ -699,10 +698,12 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
             for empty in batch_model.objects.filter(user=user, **{f'{items_related}__isnull': True}):
                 release_card_files(empty)
                 empty.delete()
-        if {s['id'] for s in stuck} - expected:     # une card est restée sans qu'on l'ait prévu
-            drawn = []
+        told = {}
+        if drawn and {s['id'] for s in stuck} - expected:   # une card est restée sans qu'on l'ait prévu
+            drawn, told = [], {DRAWN: {'removed': [], 'message': (
+                "une card est restée : ce que vous aviez tiré de vos cards n'a pas été supprimé")}}
         return JsonResponse({'success': True, 'deleted': removed, 'relinquished': relinquished,
-                             'errors': stuck, **drawn_answer(user, drawn),
+                             'errors': stuck, **told, **drawn_answer(user, drawn),
                              **({'message': f"{relinquished} élément(s) partagé(s) : vous vous en "
                                             "dessaisissez, ils restent chez ceux qui les ont reçus."}
                                 if relinquished else {})})

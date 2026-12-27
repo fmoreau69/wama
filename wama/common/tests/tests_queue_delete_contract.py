@@ -442,6 +442,7 @@ class DeletingACardRemovesTheFilesItOwnsTest(TestCase):
     def _post(self, url):
         r = self.client.post(url, data='{}', content_type='application/json')
         self.assertLess(r.status_code, 400, f'{url} : {r.status_code} {r.content[:300]}')
+        return r
 
     def _by_gesture(self, surface, route, account, model, folder):
         """(geste, fichiers témoins) après avoir joué chaque geste de suppression offert."""
@@ -665,12 +666,29 @@ class DeletingACardRemovesTheFilesItOwnsTest(TestCase):
                 between = self._drawn(model, account, stuck)
                 far = self._drawn(model, account, between, asset=True)
                 with mock.patch('wama.common.services.card_transfer._cession_refusal', return_value='busy'):
+                    said = self._question(surface, 'queue')['drawn']
                     r = self.client.post(self._route_for(route, 'clear_all', []), {'drawn': '1'})
+                self.assertEqual([gone.name in name for name in said], [True], 'the window names what goes, only')
                 self.assertEqual(200, r.status_code, r.content[:300])
                 self.assertEqual([True, True, True, False, False],
                                  self._there(stuck, kept, far, plain, gone))
                 self.assertEqual([{'id': stuck.pk, 'error': 'busy'}], r.json()['errors'],
                                  'what stayed is said, with the reason')
+
+    def test_a_card_that_stays_unexpectedly_keeps_everything_drawn_and_it_is_said(self):
+        from unittest import mock
+
+        from wama.common.services.sharing import share_with_person
+        heir = User.objects.create_user('sudden_heir', password='x')
+        surface, route, account, model, _home = next(iter(self._fleet()))
+        _lot, (shared,) = _lot_de(model, account, 1)
+        _other, (plain,) = _lot_de(model, account, 1)
+        share_with_person(account, shared, model, heir, 'read', surface=surface)
+        made = self._drawn(model, account, plain, asset=True)
+        with mock.patch('wama.common.services.card_transfer._cession_refusal', side_effect=['', 'busy']):
+            r = self.client.post(self._route_for(route, 'clear_all', []), {'drawn': '1'})
+        self.assertEqual([True, False, True], self._there(shared, plain, made))
+        self.assertIn("n'a pas été supprimé", r.json()['drawn']['message'])
 
     def test_a_private_card_is_never_handed_over_with_the_shared_one_of_its_lot(self):
         """Sharing ONE card also marks its lot (the queue is read by lots). Its private sister, seen by
@@ -709,7 +727,73 @@ class DeletingACardRemovesTheFilesItOwnsTest(TestCase):
                         ObjectGrant.objects.all().delete()
                         model.objects.filter(pk=shared.pk).delete()
 
+    def test_cards_shared_with_different_people_are_each_offered_to_their_own(self):
+        """The line of the lot carries EVERY recipient of its cards : read for the heirs, it offered a
+        card to someone who had never received it (relecture du 2026-12-27)."""
+        from wama.common.models import ObjectGrant
+        from wama.common.services.sharing import share_with_person
+        people = [User.objects.create_user(f'apart_{i}', password='x') for i in range(2)]
+        for surface, route, account, model, _home in self._fleet():
+            for gesture in ('queue', 'cards', 'lot'):
+                with self.subTest(surface=surface, gesture=gesture):
+                    lot, cards = _lot_de(model, account, 2)
+                    for card, person in zip(cards, people):
+                        share_with_person(account, card, model, person, 'read', surface=surface)
+                    if gesture == 'cards':
+                        for card in cards:
+                            self._delete_card(route, card)
+                    elif gesture == 'lot':
+                        said = self._question(surface, 'lot', lot.pk)['shared']
+                        self.assertEqual((False, ''), (said['partial'], said['refused']))
+                        self.assertIn('pas aux mêmes personnes', said['text'])
+                        self.assertNotIn('supprimées.', said['text'].split('Vous vous en')[1])
+                        answer = self._post(self._route_for(route, 'batch_delete', [lot.pk])).json()
+                        self.assertNotIn('Les autres', answer['message'])
+                    else:
+                        self._post(self._route_for(route, 'clear_all', []))
+                    self.assertEqual([True, True], self._there(*cards))
+                    self.assertEqual({(model._meta.label, c.pk, p.pk) for c, p in zip(cards, people)}, set(
+                        ObjectGrant.objects.filter(level=ObjectGrant.LEVEL_OWN, offered=True)
+                        .values_list('object_type', 'object_id', 'beneficiary_id')))
+                    ObjectGrant.objects.all().delete()
+                    model.objects.filter(pk__in=[c.pk for c in cards]).delete()
+
+    def test_a_card_opened_to_a_scope_leaves_its_private_sister_out_of_the_cession(self):
+        """The scope of ONE card is posted on its lot too (`sharing.partager`)."""
+        from unittest import mock
+
+        from wama.common.models import ScopedVisibility
+        from wama.common.services.sharing import partager
+        heir = User.objects.create_user('scope_heir', password='x', is_staff=True, is_superuser=True)
+        for surface, route, account, model, _home in self._fleet():
+            with self.subTest(surface=surface), mock.patch(
+                    'wama.accounts.permissions.administrators', return_value=[heir]):
+                lot, (opened, private) = _lot_de(model, account, 2)
+                partager(account, opened, ScopedVisibility.VIS_PUBLIC)
+                self.assertTrue(self._question(surface, 'lot', lot.pk)['shared']['partial'])
+                answer = self._post(self._route_for(route, 'batch_delete', [lot.pk])).json()
+                self.assertEqual(['scope_heir'], answer['heirs'])
+                self.assertEqual([True, False], self._there(opened, private))
+
+    def test_a_lot_already_waiting_for_an_answer_is_not_split(self):
+        from wama.common.models import ObjectGrant
+        from wama.common.services.card_transfer import relinquish_lot
+        from wama.common.services.sharing import share_with_person
+        heir = User.objects.create_user('waiting_heir', password='x')
+        surface, _route, account, model, _home = next(iter(self._fleet()))
+        for level in (ObjectGrant.LEVEL_REMOVE, ObjectGrant.LEVEL_OWN):
+            with self.subTest(level=level):
+                lot, cards = _lot_de(model, account, 2)
+                share_with_person(account, cards[0], model, heir, 'read', surface=surface)
+                ObjectGrant.objects.create(
+                    object_type=lot._meta.label, object_id=lot.pk, surface=surface, beneficiary=heir,
+                    level=level, offered=True, state=ObjectGrant.STATE_OFFERED, granted_by=account)
+                self.assertTrue(relinquish_lot(lot, model).get('already'))
+                self.assertEqual({lot.pk}, {batch_of(model.objects.get(pk=c.pk)).pk for c in cards})
+
     def test_a_lot_partly_shared_moves_whole_or_not_at_all(self):
+        from unittest import mock
+
         from wama.common.services.sharing import share_with_person
         heir = User.objects.create_user('refused_heir', password='x')
         for surface, route, account, model, _home in self._fleet():
@@ -721,8 +805,10 @@ class DeletingACardRemovesTheFilesItOwnsTest(TestCase):
                     share_with_person(account, card, model, heir, 'read', surface=surface)
                 model.objects.filter(pk=cards[1].pk).update(status='RUNNING')
                 self.assertIn('arrêtez-le', self._question(surface, 'lot', lot.pk)['shared']['refused'])
-                r = self.client.post(self._route_for(route, 'batch_delete', [lot.pk]))
+                with mock.patch('wama.common.services.sharing._tell_person') as told:
+                    r = self.client.post(self._route_for(route, 'batch_delete', [lot.pk]))
                 self.assertEqual(409, r.status_code)
+                self.assertFalse(told.called, 'nobody is written to about an offer that does not exist')
                 self.assertEqual([True] * 4, self._there(lot, *cards))
                 self.assertEqual({lot.pk}, {batch_of(model.objects.get(pk=c.pk)).pk for c in cards})
 
@@ -741,17 +827,24 @@ class DeletingACardRemovesTheFilesItOwnsTest(TestCase):
                 self.assertIn('traitement en cours', answer['drawn']['message'])
 
     def test_the_window_says_what_will_happen_to_each_drawn_element(self):
+        from wama.common.models import ObjectGrant
         from wama.common.services.sharing import share_with_person
         heir = User.objects.create_user('noted_heir', password='x')
         surface, _route, account, model, _home = next(iter(self._fleet()))
         card = _instance(model, account)
         plain, shared = self._drawn(model, account, card), self._drawn(model, account, card)
-        self._drawn(model, account, card, asset=True)
+        asset = self._drawn(model, account, card, asset=True)
         share_with_person(account, shared, model, heir, 'read', surface=surface)
         names = self._question(surface, 'element', card.pk)['drawn']
         self.assertEqual([0, 1, 1], sorted(n.count('(') for n in names), names)
         self.assertEqual(1, sum('partagé : cédé' in n for n in names))
         self.assertEqual(1, sum('avec son fichier' in n for n in names))
+        self.assertFalse(any('retiré aussi' in n for n in names))
+        ObjectGrant.objects.create(object_type=asset._meta.label, object_id=asset.pk, beneficiary=heir,
+                                   level='read', state=ObjectGrant.STATE_GRANTED, granted_by=account)
+        names = self._question(surface, 'element', card.pk)['drawn']
+        self.assertEqual(1, sum('retiré aussi à ceux' in n for n in names),
+                         'the library deletes a shared asset : the window says so')
         self.assertTrue(plain.pk)
 
     def test_a_shared_track_is_ceded_when_its_source_goes_with_what_was_drawn(self):

@@ -241,11 +241,16 @@ def issued_elements(items, *, limit=None, before=None) -> list:
     return found
 
 
-def left_to(owner, objects, before=None) -> list:
+def left_to(owner, objects, before=None, staying=()) -> list:
     """Ce que `owner` GARDE quand `objects` partent (un effacement, une cession — `ROUTE §10.7.17`,
     marche ④) : ses cards et ses assets qui en sont issus, et ce qui est issu d'eux chez lui. Retirer une
-    source ne retire pas ses pistes (`DerivedCardMixin`) : le geste le DIT, il ne les emporte pas."""
+    source ne retire pas ses pistes (`DerivedCardMixin`) : le geste le DIT, il ne les emporte pas.
+    `staying` : ceux des `objects` qui vont RESTER (`removal_notice`, `stuck`) — ce qui vient d'eux, même
+    par une card qui part, reste avec eux : la question comme le geste de « Tout effacer »."""
     from wama.common.models import owner_id_of
+    if staying:
+        theirs = {(type(o), o.pk) for o in left_to(owner, staying, before)}
+        return [o for o in left_to(owner, objects, before) if (type(o), o.pk) not in theirs]
     seen = {(type(o), o.pk) for o in objects}
     kept, frontier = [], list(objects)
     while frontier:
@@ -281,13 +286,15 @@ def removal_names(kept) -> list:
     quand ce n'est pas une simple suppression — en cours, il reste ; partagé, il est cédé ; asset, son
     fichier part avec lui ; versé au RAG, son document y reste (la règle d'un retrait)."""
     from wama.common.memory.index import rag_documents_from
-    from wama.common.services.card_transfer import ceded_on_removal
+    from wama.common.services.card_transfer import _shared_among, ceded_on_removal
     from wama.media_library.models import UserAsset
     names = []
     for obj in kept:
         asset = isinstance(obj, UserAsset)
         notes = (['traitement en cours : il restera'] if _is_running(obj) else
-                 ['de la médiathèque, avec son fichier'] if asset else
+                 ['de la médiathèque, avec son fichier'
+                  + (' ; partagé : retiré aussi à ceux qui l’ont reçu' if _shared_among([obj]) else '')]
+                 if asset else
                  ['partagé : cédé, pas supprimé'] if ceded_on_removal(obj) else [])
         if rag_documents_from(obj.user, [obj]):
             notes.append('son document reste dans votre RAG')

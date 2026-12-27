@@ -562,6 +562,29 @@ class RelinquishingASharedElementTest(TestCase):
     def _offers(self, **filters):
         return ObjectGrant.objects.filter(level=ObjectGrant.LEVEL_OWN, offered=True, **filters)
 
+    def test_the_removal_of_a_card_asks_those_who_received_it_not_those_of_its_former_sister(self):
+        """Their lot still carries the share of the card that left it."""
+        from wama.common.services.share_removal import request_removal_of_element
+        sister = _job(self.owner, batch=self.batch)
+        other = User.objects.create_user('rq_other', password='x')
+        share_with_person(self.owner, sister, _job_model(), other, 'read')
+        _use(other, sister)
+        _use(self.reader, self.job)
+        self._relinquish()
+        answer = request_removal_of_element(_job_model().objects.get(pk=sister.pk))
+        self.assertEqual([], answer['withdrawn_now'], 'nor is anyone told a card they never had is withdrawn')
+        self.assertEqual({other.pk}, set(ObjectGrant.objects.filter(
+            level=ObjectGrant.LEVEL_REMOVE, offered=True).values_list('beneficiary_id', flat=True)))
+
+    def test_a_removal_for_everyone_that_was_refused_says_the_private_cards_are_gone(self):
+        from wama.common.services.share_removal import _settle
+        private = _job(self.owner, batch=self.batch)
+        _settle(self.owner, self.batch, _job_model())
+        self.assertEqual([self.job.pk], list(_job_model().objects.filter(
+            pk__in=[self.job.pk, private.pk]).values_list('pk', flat=True)))
+        self.assertIn('Les autres sont supprimées',
+                      Notification.objects.get(recipient=self.owner, kind='removal_kept').body)
+
     def _relinquish(self):
         from wama.common.utils.item_views import discard_element
         return discard_element(self.job)
@@ -2003,12 +2026,24 @@ class GdprErasureTest(TestCase):
         request_erasure(self.owner, self.batch, _job_model(), copies=False, drawn=True)
         late = UserAsset.objects.create(user=self.owner, name='ge tardif', asset_type='document', file='')
         lineage.record(late, source=self.job, relation=LineageLink.RELATION_ASSET, user=self.owner)
+        late_card = _job(self.owner)
+        lineage.record(late_card, source=self.job, relation=LineageLink.RELATION_COPY, user=self.owner)
         row = self._erase_rows().get()
         self.client.force_login(self.admin)
         page = self.client.get(reverse('common:access_request', args=[row.pk])).content.decode()
         self.assertIn('2 élément(s), effacés avec lui', page, 'the administrator reads how many')
+        from unittest import mock
+
+        from wama.common import views
+        from wama.common.services import share_removal
+        with mock.patch.object(share_removal, 'copies_by_others', return_value=[]) as counted:
+            row.with_copies = True
+            views._erasure_copies_pending(row, self.batch)
+        self.assertNotIn(late_card, counted.call_args[0][0])
+        self.assertIn(double, counted.call_args[0][0])
         answer_any(self.admin, row, True)
-        self.assertEqual([False, False, False, True], self._left(self.job, double, asset, late))
+        self.assertEqual([False, False, False, True, True],
+                         self._left(self.job, double, asset, late, late_card))
         self.assertIn('ge tardif', Notification.objects.get(recipient=self.owner, kind='erasure_done').body)
 
     def test_what_resists_is_said_and_stops_nothing_else(self):

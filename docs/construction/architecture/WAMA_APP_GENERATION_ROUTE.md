@@ -13568,10 +13568,11 @@ lit aussi (`preview_freed_files`). Une question sans objet n'est pas posée ; to
 | rien de particulier — dont une card qui désigne un fichier qu'une autre card utilise, ou un fichier de son dossier temporaire | « suppression définitive » | rien | la card part ; le fichier reste, il sert ailleurs ou n'est pas à la card |
 | elle est la DERNIÈRE à utiliser un fichier de l'app | idem, et le nom du fichier | supprimer aussi le fichier | le fichier reste, rangé dans « Inutilisés » |
 | un document du RAG vient d'elle | idem, et son nom | le retirer aussi du RAG | il reste au RAG, marqué « source disparue » |
-| on en a TIRÉ quelque chose : piste, extrait, copie, asset, card née de son résultat, et ce qui en vient | idem, et leurs noms, chacun avec ce qui lui arrivera s'il n'est pas simplement supprimé (en cours : il restera ; partagé : cédé ; asset : son fichier part ; au RAG : son document y reste) | les supprimer aussi (`drawn`) | ils restent, leur filiation dit « (retirée) » |
+| on en a TIRÉ quelque chose : piste, extrait, copie, asset, card née de son résultat, et ce qui en vient | idem, et leurs noms, chacun avec ce qui lui arrivera s'il n'est pas simplement supprimé (en cours : il restera ; partagé : cédé ; asset : son fichier part, et ceux qui l'ont reçu le perdent ; au RAG : son document y reste) | les supprimer aussi (`drawn`) | ils restent, leur filiation dit « (retirée) » |
 | elle est PARTAGÉE | elle n'est pas supprimée : on s'en dessaisit, elle reste chez ceux qui l'ont reçue, nommés | s'en dessaisir ; ses fichiers ne sont pas proposés | elle quitte la file, et sa reprise est proposée |
 | elle est partagée et ne peut pas être cédée (traitement en cours, consentement, personne pour la reprendre) | pourquoi, sans question | rien | rien ne change |
 | un LOT dont une partie seulement est partagée | combien de ses cards sont cédées, chez qui | les choix ci-dessus, pour les autres | les partagées sont cédées une à une, les autres supprimées |
+| un LOT dont toutes les cards sont partagées, mais pas aux mêmes personnes | qu'aucune n'est supprimée, chez qui elles restent | s'en dessaisir | chaque card est proposée à ceux qui l'ont reçue, elle et pas une autre |
 | « Tout effacer » qui mêle des cards partagées et d'autres | combien sont cédées, chez qui | les choix ci-dessus, pour les autres | chacune selon son cas ; ce qui n'a pas pu partir est dit, avec son motif (`errors`) |
 | la lecture a échoué (erreur, réseau) | la question ordinaire, et que WAMA n'a pas pu lire ce qui en dépend | rien | la card part |
 
@@ -13583,7 +13584,10 @@ lit aussi (`preview_freed_files`). Une question sans objet n'est pas posée ; to
 - **Ce sont les CARDS qui décident du partage, pas la ligne posée sur leur lot** (`card_transfer._shared_part`,
   relecture à neuf du 2026-12-27). Partager une card marque aussi son lot, parce que la file se lit par les
   lots ; ses sœurs privées ne sont vues de personne. Jusque-là, supprimer le lot — ou la sœur devenue seule
-  dans ce lot — en proposait la propriété à qui avait reçu l'autre card.
+  dans ce lot — en proposait la propriété à qui avait reçu l'autre card. Seconde relecture, même jour : la
+  ligne du lot cumule aussi les destinataires de TOUTES ses cards, et garde ceux d'une card partie ; un lot ne
+  se cède donc d'un bloc que si elle dit la même chose que chacune de ses cards (`_audience`), et des cards
+  cédées une à une sont jugées toutes AVANT la première proposition (`_some_refusal`) : elle s'envoie aussitôt.
 - **« Effacer partout (RGPD) »** porte la même case (`ObjectGrant.with_drawn`, migration `common/0086` ;
   outil `share_item`, `erase_drawn`) : gardée sur la demande, appliquée à la validation ou à l'échéance, à ce
   qui existait le jour de la demande (ce qui a été tiré depuis reste, et l'avis le dit). Si
@@ -13593,9 +13597,13 @@ lit aussi (`preview_freed_files`). Une question sans objet n'est pas posée ; to
   champ au geste « Tout effacer » d'une file FILTRÉE aurait perdu le filtre (`bodyOf`).
 - **Ce qui est tiré part par SON geste** (`lineage.remove_left`) : une card par le retrait de sa file (ses
   fichiers sont libérés, une card partagée est cédée), un asset par la médiathèque ; ce qui résiste reste et
-  se dit, une card EN COURS aussi (la règle de « Tout effacer ») ; ce qui vient d'une card que « Tout effacer » n'a pas pu retirer reste avec elle.
+  se dit, une card EN COURS aussi (la règle de « Tout effacer ») ; ce qui vient d'une card que « Tout effacer » n'a pas pu retirer reste avec elle, et la fenêtre
+  ne le nomme pas (`left_to(staying=…)`, lu par les deux) ; une card restée sans qu'on l'ait prévu garde tout
+  ce qui a été tiré de la file, et la réponse le dit.
 - *Limites dites* : entre la question et le clic, un élément tiré à l'instant part avec la case sans avoir
-  été nommé ; supprimer un FICHIER (gestionnaire) ou un ASSET (médiathèque) propose le RAG mais ne dit pas ce
+  été nommé ; un asset PARTAGÉ n'est pas cédé comme une card, il est retiré à ceux qui l'ont reçu, prévenus
+  (`delete_asset`, le geste de la médiathèque) ⏳ ; une card qui ne dit pas ses coordonnées d'aperçu ouvre la
+  question ordinaire, sans détail (`removalTarget`) ; supprimer un FICHIER (gestionnaire) ou un ASSET (médiathèque) propose le RAG mais ne dit pas ce
   qui en a été tiré ⏳ ; le Lab (cam_analyzer, face_analyzer) supprime ses sessions par ses propres vues, hors
   de cette fenêtre, et le face_analyzer efface les fichiers d'une session sans vérifier qu'ils servent
   ailleurs ⏳ (portage du Lab).

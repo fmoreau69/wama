@@ -2997,7 +2997,7 @@ def _erasure_copies_pending(grant, obj):
         return None
     from wama.common.services.share_removal import _element_model, erasure_copies
     return erasure_copies(grant.granted_by, obj, _element_model(grant),
-                          drawn=getattr(grant, 'with_drawn', False))
+                          drawn=getattr(grant, 'with_drawn', False), before=grant.created_at)
 
 
 def _erasure_drawn_pending(grant, obj):
@@ -3673,7 +3673,7 @@ def api_released_files_preview(request):
     from wama.common.memory.index import rag_documents_from
     return JsonResponse({'files': [{'path': p, 'name': p.rsplit('/', 1)[-1]} for p in paths],
                          'rag': rag_documents_from(request.user, instances, paths),
-                         'drawn': removal_names(left_to(request.user, instances)),
+                         'drawn': removal_names(left_to(request.user, instances, staying=notice['stuck'])),
                          'shared': {k: notice[k] for k in ('text', 'refused', 'partial')}})
 
 

@@ -1021,9 +1021,11 @@ def _settle(owner, entry, element_model) -> None:
     if (report or {}).get('partial'):         # un lot partagé en partie : le reste, lui, est retiré
         discard_entry(entry, element_model)
     notify_in_app([owner], 'removal_kept', f"« {label} » reste chez ceux qui le gardent",
-                  body=(f"{family} : tous n'ont pas consenti à son retrait. Vous vous en dessaisissez : "
-                        f"{', '.join((report or {}).get('heirs') or []) or 'un héritier'} peut le "
-                        "reprendre."),
+                  body=(f"{family} : tous n'ont pas consenti à son retrait. "
+                        + (report['message'] if (report or {}).get('partial') else
+                           "Vous vous en dessaisissez : "
+                           f"{', '.join((report or {}).get('heirs') or []) or 'un héritier'} peut le "
+                           "reprendre.")),
                   url='', app=entry._meta.app_label, item=entry)
 
 
@@ -1190,16 +1192,17 @@ def erasure_drawn(user, entry, element_model) -> list:
     return left_names(_drawn(user, _objects(entry, element_model)))
 
 
-def erasure_copies(user, entry, element_model, drawn: bool = False) -> int:
+def erasure_copies(user, entry, element_model, drawn: bool = False, before=None) -> int:
     """Combien de copies faites par d'autres l'effacement de `entry` emporterait, sa case cochée
     (`copies_by_others`) — ce que la page « Partages » et l'outil de l'assistant disent AVANT le geste.
-    `drawn` : celles faites de ce que son propriétaire en a tiré comptent aussi, si ça part avec lui.
+    `drawn` : celles faites de ce que son propriétaire en a tiré (jusqu'à `before`, le jour d'une demande
+    qui attend : `_drawn`) comptent aussi, si ça part avec lui.
     0 pour qui n'en est pas le propriétaire, et pour un élément qui n'est ni une card ni un lot."""
     from wama.common.models import owner_id_of
     if element_model is None or owner_id_of(entry) != getattr(user, 'pk', None):
         return 0
     objects = _objects(entry, element_model)
-    return len(copies_by_others(objects + (_cards(_drawn(user, objects)) if drawn else []), user))
+    return len(copies_by_others(objects + (_cards(_drawn(user, objects, before=before)) if drawn else []), user))
 
 
 def erasure_kept(user, entry, element_model) -> str:

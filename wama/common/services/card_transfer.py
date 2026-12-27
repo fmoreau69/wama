@@ -412,12 +412,27 @@ def _cession_lines(obj):
                                       level=ObjectGrant.LEVEL_OWN)
 
 
+def _audience(obj) -> tuple:
+    """À qui `obj` est ouvert EN CE MOMENT : sa portée, et chaque personne avec son droit. Un lot ne se cède
+    d'un bloc que si sa ligne dit la même chose que chacune de ses cards : elle garde le partage d'une card
+    qui l'a quitté, et porte celui de chaque card partagée à part (`sharing._person_objects`) — ses
+    héritiers recevraient les cards partagées à d'autres (relecture du 2026-12-27)."""
+    from wama.common.models import ObjectGrant, ScopedVisibility, scope_ids
+    scope = getattr(obj, 'visibility', ScopedVisibility.VIS_PRIVATE)
+    return ((scope, *(scope_ids(obj) if scope != ScopedVisibility.VIS_PRIVATE else ())),
+            frozenset(ObjectGrant.in_force().filter(
+                object_type=obj._meta.label, object_id=obj.pk, beneficiary__isnull=False,
+                level__in=ObjectGrant.VISIBLE_LEVELS).values_list('beneficiary_id', 'level')))
+
+
 def _entry_to_cede(element):
     """Ce que cède le retrait de `element` : son LOT quand il en est la seule card (la file range une
-    card seule dans un lot d'une card), sinon la card — qui sort alors de son lot."""
+    card seule dans un lot d'une card) et qu'il est ouvert aux mêmes (`_audience`), sinon la card — qui
+    sort alors de son lot."""
     from wama.common.utils.batch_common import batch_elements, batch_of
     lot = batch_of(element)
-    if lot is not None and [e.pk for e in batch_elements(lot, type(element))] == [element.pk]:
+    if (lot is not None and [e.pk for e in batch_elements(lot, type(element))] == [element.pk]
+            and _audience(lot) == _audience(element)):
         return lot
     return element
 
@@ -437,14 +452,17 @@ def _shared_among(objects) -> list:
 
 
 def _shared_part(target, objects) -> list:
-    """Ce qui est partagé de `target` et de ce qu'il emporte (`_ceded_objects`) : tout, une partie de ses
+    """Ce qui est cédé de `target` et de ce qu'il emporte (`_ceded_objects`) : tout, certaines de ses
     cards, ou rien ([]). Les CARDS d'un lot décident, pas la ligne posée sur lui : partager UNE card la
     pose aussi sur son lot (`sharing._person_objects`, la file se lit par les lots), et ses sœurs
-    restées privées ne sont vues de personne — les céder les donnerait (relecture du 2026-12-27)."""
+    restées privées ne sont vues de personne — les céder les donnerait (relecture du 2026-12-27). Des
+    cards partagées à des personnes DIFFÉRENTES se cèdent chacune aux siennes, jamais en lot."""
     from wama.common.services.sharing import _porte_la_visibilite
     cards = [o for o in objects if o is not target and _porte_la_visibilite(o)]
     shared = _shared_among(cards or objects)
-    return list(objects) if shared and (not cards or len(shared) == len(cards)) else shared
+    whole = not cards or (len(shared) == len(cards) and (
+        target is None or all(_audience(card) == _audience(target) for card in cards)))
+    return list(objects) if shared and whole else shared
 
 
 def _shared_now(objects) -> bool:
@@ -602,8 +620,6 @@ def _relinquish(target, element_model) -> dict | None:
     shared = _shared_part(target, objects)
     if not shared:
         return None
-    if len(shared) < len(objects):
-        return _relinquish_some(shared, element_model)
     from wama.common.services.share_removal import removal_pending
     if removal_pending(target):               # son retrait pour tous attend des réponses (M2)
         return {'relinquished': True, 'already': True, 'heirs': [],
@@ -613,6 +629,8 @@ def _relinquish(target, element_model) -> dict | None:
         return {'relinquished': True, 'already': True,
                 'heirs': [g.beneficiary.username for g in waiting.select_related('beneficiary')],
                 'message': "Vous vous en êtes déjà dessaisi : sa reprise attend une réponse."}
+    if len(shared) < len(objects):
+        return _relinquish_some(owner, shared, element_model, others=len(objects) - 1 - len(shared))
     refusal = _cession_refusal(objects)
     if refusal:
         raise RefusDePartage(refusal)
@@ -631,17 +649,27 @@ def _relinquish(target, element_model) -> dict | None:
                         f"{names} peut le reprendre (proposition envoyée).")}
 
 
-def _relinquish_some(cards, element_model) -> dict:
-    """D'un lot partagé EN PARTIE, seules `cards` changent de main, chacune sortie du lot ; `partial` dit à
-    l'appelant qu'il lui reste à retirer les autres. Toutes ou aucune : un refus les laisse en place."""
+def _some_refusal(owner, cards) -> str:
+    """Pourquoi `cards`, cédées une à une, ne peuvent pas l'être TOUTES — '' sinon."""
+    return _cession_refusal(cards) or ('' if all(_stages(owner, card) for card in cards) else NO_HEIR)
+
+
+def _relinquish_some(owner, cards, element_model, others: int) -> dict:
+    """D'un lot qui ne se cède pas d'un bloc (`_shared_part`), seules `cards` changent de main, chacune
+    sortie du lot ; `partial` dit à l'appelant de retirer ce qui en reste (`others` cards non partagées).
+    Toutes ou aucune, et jugées AVANT la première proposition : elle prévient son héritier aussitôt, et
+    un refus de la suivante l'aurait laissé avec une demande qui n'existe plus."""
+    refusal = _some_refusal(owner, cards)
+    if refusal:
+        raise RefusDePartage(refusal)
     with transaction.atomic():
         reports = [_relinquish(card, element_model) for card in cards]
     heirs = sorted({heir for report in reports for heir in report['heirs']})
     return {'relinquished': True, 'partial': True, 'heirs': heirs,
             'message': (f"{len(cards)} de ses cards étaient partagées : vous vous en dessaisissez, elles "
                         f"restent chez ceux qui les ont reçues ; {', '.join(heirs[:3])}"
-                        f"{' …' if len(heirs) > 3 else ''} peut les reprendre (proposition envoyée). Les "
-                        "autres sont supprimées.")}
+                        f"{' …' if len(heirs) > 3 else ''} peut les reprendre (proposition envoyée)."
+                        + (" Les autres sont supprimées." if others else ''))}
 
 
 def _ceded_objects(target, element_model) -> list:
@@ -675,11 +703,11 @@ def removal_notice(user, entries, element_model) -> dict:
     Rend `{'ceded': [ce qui est cédé, lots compris], 'stuck': [les entrées qui ne le peuvent pas], 'text',
     'refused', 'partial'}` : `text` ce qui arrivera, '' quand rien n'est partagé ; `refused` le motif quand
     la SEULE entrée visée ne peut pas l'être ; `partial` : un lot dont une partie seulement est partagée —
-    le reste est bien supprimé."""
+    le reste est bien supprimé (toutes partagées, mais à des personnes différentes : rien ne l'est)."""
     from wama.common.services.share_removal import _person_for_owner
     from wama.common.utils.batch_common import batch_model_for
     lot_model = batch_model_for(element_model)
-    ceded, refusals, stuck, kept_by, partial = [], [], [], set(), False
+    ceded, refusals, stuck, kept_by, some, others = [], [], [], set(), False, 0
     if len(entries) > 1:                          # une file : ne décider une à une que les candidates
         maybe = maybe_ceded_ids(element_model._default_manager.filter(
             pk__in=[e.pk for e in entries]), user.pk)
@@ -692,10 +720,11 @@ def removal_notice(user, entries, element_model) -> dict:
         shared = _shared_part(target, objects)
         if not shared:
             continue
-        partial = len(shared) < len(objects)
+        some = len(shared) < len(objects)
+        others = len(objects) - 1 - len(shared) if some else 0
         ceded += shared
-        refusals.append(_cession_refusal(shared) or ('' if all(
-            _stages(user, o) for o in (shared if partial else [target])) else NO_HEIR))
+        refusals.append(_some_refusal(user, shared) if some else
+                        _cession_refusal(shared) or ('' if _stages(user, target) else NO_HEIR))
         if refusals[-1]:
             stuck.append(entry)
         # Nommées comme partout : un partage TRANSMIS avec l'élément ne dit pas à qui.
@@ -704,9 +733,11 @@ def removal_notice(user, entries, element_model) -> dict:
         return {'ceded': [], 'stuck': [], 'text': '', 'refused': '', 'partial': False}
     names = sorted(kept_by)
     who = f" ({', '.join(names[:3])}{' …' if len(names) > 3 else ''})" if names else ''
-    if len(entries) == 1 and partial:
-        text = (f"{len(ceded)} de ses cards sont partagées : elles ne seront pas supprimées. Vous vous en "
-                f"dessaisissez, elles restent chez ceux qui les ont reçues{who} ; les autres sont supprimées.")
+    if len(entries) == 1 and some:
+        text = ((f"{len(ceded)} de ses cards sont partagées : elles" if others else
+                 f"Ses {len(ceded)} cards sont partagées, pas aux mêmes personnes : elles")
+                + " ne seront pas supprimées. Vous vous en dessaisissez, chacune reste chez ceux qui l'ont "
+                + f"reçue{who}" + (" ; les autres sont supprimées." if others else "."))
     elif len(entries) == 1:
         text = (f"Il est partagé : il ne sera pas supprimé. Vous vous en dessaisissez — il quitte votre "
                 f"file, reste chez ceux qui l'ont reçu{who}, et l'un d'eux pourra le reprendre. Pour le "
@@ -718,7 +749,8 @@ def removal_notice(user, entries, element_model) -> dict:
                 + (f" {len(stuck)} d'entre eux ne peuvent pas changer de propriétaire maintenant et "
                    "restent dans votre file." if stuck else ''))
     return {'ceded': ceded, 'stuck': stuck, 'text': text,
-            'refused': refusals[0] if len(entries) == 1 else '', 'partial': len(entries) == 1 and partial}
+            'refused': refusals[0] if len(entries) == 1 else '',
+            'partial': len(entries) == 1 and others > 0}
 
 
 def maybe_ceded_ids(qs, user_id) -> set:
