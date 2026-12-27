@@ -236,9 +236,9 @@ def demo_rows(model):
     return model._default_manager.filter(pk__in=_shown_cards().get(model) or ())
 
 
-def is_demo_card(app_id: str, pk) -> bool:
-    """L'app `app_id` déclare-t-elle une démonstration qui montre sa card `pk` ?"""
-    return any(row.pk == pk for demo in all_demos(app_id) for row in cards_of(demo).values())
+def is_demo_card(model, pk) -> bool:
+    """Une démonstration déclarée montre-t-elle la card `pk` de `model` ?"""
+    return pk in _shown_cards().get(model, ())
 
 
 def is_demo_file(rel: str) -> bool:

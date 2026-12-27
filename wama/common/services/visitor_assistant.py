@@ -98,18 +98,20 @@ def answer(request, message: str) -> dict:
     """`{response}` ou `{response, busy: True}` : la réponse du modèle, ou la phrase qui dit pourquoi il n'y en a pas."""
     from django.core.cache import cache
     from wama.accounts.moderation import client_address
-    from wama.common.services.resource_governor import release_in_progress
+    from wama.common.services.resource_governor import pipeline_keep_alive, release_in_progress
     from wama.common.utils.llm_utils import ollama_chat
     if len(message) > MESSAGE_CHARS:
         return {'response': TOO_LONG, 'busy': True}
     if release_in_progress():
         return {'response': UNAVAILABLE, 'busy': True}
-    if not (_counted(f'address:{client_address(request)}', _limit('WAMA_VISITOR_CHAT_PER_ADDRESS', 10))
-            and _counted('all', _limit('WAMA_VISITOR_CHAT_TOTAL', 60))):
-        return {'response': TOO_MANY, 'busy': True}
-    if not cache.add(_TURN, 1, timeout=REPLY_SECONDS + 30):
+    # `REPLY_SECONDS` borne chaque phase de l'appel (connexion, envoi, réponse), pas leur somme.
+    if not cache.add(_TURN, 1, timeout=3 * REPLY_SECONDS):
         return {'response': BUSY, 'busy': True}
     try:
+        # Compté une fois le tour pris : un message refusé parce qu'on répond à un autre ne ferme rien à personne.
+        if not (_counted(f'address:{client_address(request)}', _limit('WAMA_VISITOR_CHAT_PER_ADDRESS', 10))
+                and _counted('all', _limit('WAMA_VISITOR_CHAT_TOTAL', 60))):
+            return {'response': TOO_MANY, 'busy': True}
         model = _local_model()
         if not model:
             return {'response': UNAVAILABLE, 'busy': True}
@@ -117,7 +119,7 @@ def answer(request, message: str) -> dict:
         said, failure = ollama_chat([{'role': 'system', 'content': instructions()}, *earlier,
                                      {'role': 'user', 'content': message}],
                                     model=model, num_predict=REPLY_TOKENS, think=False, timeout=REPLY_SECONDS,
-                                    temperature=None)
+                                    temperature=None, keep_alive=pipeline_keep_alive())
     finally:
         cache.delete(_TURN)
     said = (said or '').strip()

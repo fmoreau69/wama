@@ -71,9 +71,14 @@ class EveryRouteTest(SimpleTestCase):
 
     def test_reading_opens_the_named_routes_and_nothing_else(self):
         self.assertGreater(len(self.routes), 400)
-        about = {name for name in self._open('GET') if name.split(':')[-1] in middleware.VISITOR_APP_PAGES}
-        self.assertTrue(about)
-        self.assertEqual(set(middleware.VISITOR_ROUTES), self._open('GET') - about)
+        self.assertEqual(set(middleware.VISITOR_ROUTES), self._open('GET'))
+
+    def test_the_state_of_a_card_is_recognised_whatever_the_app_calls_it(self):
+        queues = {route.namespace for route, _p in self.routes if hasattr(route.func, 'work_model')}
+        states = [route for route, _p in self.routes if route.view_name not in middleware.VISITOR_CARD_ROUTES
+                  and middleware._card_read_by(route)[0] is not None]
+        self.assertEqual(queues, {route.namespace for route in states})
+        self.assertGreater(len({route.url_name for route in states}), 1)
 
     def test_no_page_of_the_sandbox_opens(self):
         from wama.common.app_registry import APP_CATALOG
@@ -95,7 +100,7 @@ class EveryRouteTest(SimpleTestCase):
                                 (path, method, asked))
 
     def test_an_account_is_never_held_by_this_rule(self):
-        self.assertEqual([], [p for _r, p in self.routes[:80]
+        self.assertEqual([], [p for _r, p in self.routes
                               if middleware.visitor_refusal(User(username='someone', pk=1), p, 'POST')])
 
 
@@ -124,15 +129,23 @@ class VisitorRequestTest(TestCase):
                                                      side_effect=AssertionError('the file was read')):
                 sent = self.client.post(path, {'file': SimpleUploadedFile('a.bin', big)})
                 self.assertEqual(403, sent.status_code)
-        self.assertEqual(401, self.client.post(reverse('api_v1:api_v1_file_upload'), {'file': SimpleUploadedFile(
-            'a.bin', big)}, HTTP_AUTHORIZATION='Token wrong').status_code)
+
+    def test_only_the_token_of_someone_lets_a_file_through(self):
+        """The view that GIVES a token reads all it is sent: any header at all opened it (2026-12-27)."""
+        from rest_framework.authtoken.models import Token
+        token = Token.objects.create(user=User.objects.create_user('wama_bears_a_token'))
+        path, big = '/api/v1/auth/token/', b'x' * (middleware.VISITOR_BODY_LIMIT + 1)
+        for header, expected in (('x', 403), ('Token wrong', 403), ('Basic eDp4', 403), (f'Token {token.key}', 400)):
+            with self.subTest(header=header):
+                sent = self.client.post(path, {'file': SimpleUploadedFile('a.bin', big)}, HTTP_AUTHORIZATION=header)
+                self.assertEqual(expected, sent.status_code)
 
     def test_the_home_page_offers_neither_file_nor_app(self):
         html = self.client.get('/').content.decode()
         self.assertIn('data-visitor-apps', html)
         self.assertIsNone(re.search(r'<button[^>]*data-assistant-mic', html))
         for closed in ('data-assistant-attach', 'type="file"', 'id="ai-settings-open"', 'systemStats',
-                       reverse('ai_chat'), 'href="/converter/"'):
+                       reverse('ai_chat'), 'href="/converter/"', 'appsDropdown'):
             self.assertNotIn(closed, html)
         self.client.force_login(User.objects.create_user('home_member', password='x'))
         html = self.client.get('/').content.decode()
@@ -207,6 +220,15 @@ class VisitorChatTest(TestCase):
         self.assertEqual(['Bonjour.', 'Bonjour.', visitor_assistant.TOO_MANY, 'Bonjour.', visitor_assistant.TOO_MANY],
                          told)
         self.assertEqual(3, len(self.sent))
+
+    @override_settings(WAMA_VISITOR_CHAT_PER_ADDRESS=1, WAMA_VISITOR_CHAT_TOTAL=1)
+    def test_a_message_turned_away_while_another_is_answered_costs_nothing(self):
+        cache.add(visitor_assistant._TURN, 1)
+        self.assertEqual(visitor_assistant.BUSY, self._ask().json()['response'])
+        cache.delete(visitor_assistant._TURN)
+        self.assertEqual('Bonjour.', self._ask().json()['response'])
+        self.assertEqual(visitor_assistant.TOO_MANY, self._ask().json()['response'])
+        self.assertIsNone(cache.get(visitor_assistant._TURN), 'the turn is given back')
 
     def test_one_turn_at_a_time_and_none_while_the_card_is_being_freed(self):
         cache.add(visitor_assistant._TURN, 1)

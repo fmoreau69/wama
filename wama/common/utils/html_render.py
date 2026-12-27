@@ -110,7 +110,7 @@ def _html_to_pdf_chromium(input_path: str, output_path: str) -> bool:
     except ImportError:
         return False
 
-    # Le HTML est un fichier DÉPOSÉ (le converter est ouvert au visiteur sans compte) : il est
+    # Le HTML est un fichier DÉPOSÉ (par n'importe quel compte) : il est
     # rendu comme un DOCUMENT, jamais comme une page du serveur (audit du 2026-11-06). Il ne vient
     # pas d'une adresse `file://` — depuis une telle origine, un `<iframe>` ou une `<img>` lit tout
     # fichier du serveur (`.env`, les médias d'autrui) et le PDF le porte — mais est posé dans une

@@ -1965,6 +1965,7 @@ scénarios `common.rights_*` en sont extraits pour ne pas compter deux fois).
 
 ⚠ Ne pas « corriger » le rouge `anonymous` en ouvrant `accessible()` à l'anonyme ni en
 vérouillant les index : la décision est le visiteur GUIDÉ, c'est le SCÉNARIO qui se recale.
+*(Décision du 02/09, renversée le 2026-12-27 : les index sont fermés sans compte.)*
 
 
 ### §7bis. Le re-ciblage de `rights_anonymous` — trois versions en une journée, et pourquoi

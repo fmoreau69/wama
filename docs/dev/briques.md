@@ -5042,7 +5042,7 @@ Une card DÉSACTIVÉE reste à sa place avec ses réglages et ses fichiers ; ce 
 
 ### Ce que WAMA ouvre SANS compte
 
-Tout est fermé à un visiteur, routes de demain comprises, sauf ce que l'intergiciel d'accès NOMME : l'accueil, la connexion, les présentations, l'à-propos et l'aide des apps, et les démonstrations rejouées, en lecture seule (`demo_replay.demo_rows`, leurs seules cards et leurs seuls fichiers). Trois écritures : se connecter, s'inscrire, parler à l'assistant. Aucun fichier : au-delà de 16 Ko, l'envoi est refusé avant d'être lu. Une page fermée mène à la connexion, un appel reçoit 403 et sa raison. `is_visitor` = personne n'est connecté, ou ce compte n'est pas celui d'une personne
+Tout est fermé à un visiteur, routes de demain comprises, sauf ce que l'intergiciel d'accès NOMME : l'accueil, la connexion, les présentations, et les démonstrations rejouées, en lecture seule (`demo_replay.demo_rows`, leurs seules cards et leurs seuls fichiers). Trois écritures : se connecter, s'inscrire, parler à l'assistant. Aucun fichier : au-delà de 16 Ko, l'envoi est refusé avant d'être lu (l'API : sauf jeton d'un compte). Une page fermée mène à la connexion, un appel reçoit 403 et sa raison. `is_visitor` = personne n'est connecté, ou ce compte n'est pas celui d'une personne
 
 - **Domicile** : `wama/accounts/middleware.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : AppAccessMiddleware — défense en profondeur des permissions d'app (phase 2).

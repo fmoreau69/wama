@@ -8,6 +8,7 @@
             recharger. À l'écart du logo WAMA : la charte UGE interdit un « nouveau principe
             d'endossement », c'est-à-dire de l'accoler à une autre marque.{% endcomment %}
             {% for t in theme_logos %}<img class="wama-theme-logo" data-theme-logo="{{ t.key }}" src="{% static t.logo %}" alt="{{ t.label }}">{% endfor %}
+            {% if user.is_authenticated %}
             <div class="dropdown">
                 {% comment %}`wama-header-label` : les libellés de la barre. Quand la barre manque de
                 place (volets ouverts sur un écran moyen, tablette), ils s'effacent derrière leur
@@ -94,6 +95,7 @@
                     </li>
                 </ul>
             </div>
+            {% endif %}
             <script>
             /* Sous-menu en CASCADE du menu « Applications » (2026-09-14, retour de Fabien).
                ⚠ Le sous-menu est DÉPLACÉ sous <body> à sa première ouverture : laissé dans le menu,

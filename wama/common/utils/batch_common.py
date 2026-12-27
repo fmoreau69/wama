@@ -450,7 +450,7 @@ def build_batches_list(user, *, batch_model, work_attr, items_related='items',
     # à faire remonter des works dont le contenant, lui, ne serait pas partagé.
     # ⚠ Par `listable_by`, le domicile de la règle de LISTE (2026-11-02) : un compte de VISITEUR ne
     # liste que ce qu'il possède. Lu ici par `visible_to`, un visiteur aurait hérité des lots
-    # publics de tout le parc ; seul le converter (la seule app ouverte aux visiteurs) appliquait
+    # publics de tout le parc ; seul le converter (alors ouvert aux visiteurs) appliquait
     # la règle, dans la file qu'il construisait à la main.
     from wama.common.utils.scoping import listable_by
     base = listable_by(batch_model.objects.all(), user)

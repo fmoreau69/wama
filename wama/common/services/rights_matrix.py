@@ -447,7 +447,7 @@ def _jeton_csrf():
     page publique qui pose le cookie. Sans lui, tout POST anonyme mourrait en 403 CSRF —
     c'est-à-dire AVANT les gardes qu'on veut mesurer : l'instrument rendrait un « refus »
     qui ne prouverait rien sur les droits."""
-    req = urllib.request.Request(f"{BASE_URL.rstrip('/')}/converter/", method='GET')
+    req = urllib.request.Request(f"{BASE_URL.rstrip('/')}/", method='GET')
     try:
         with _OPENER.open(req, timeout=TIMEOUT_S) as r:
             en_tetes = r.headers.get_all('Set-Cookie') or []

@@ -143,6 +143,8 @@ class DemoPageTest(TestCase):
     def test_a_visitor_watches_it_and_reads_nothing_beside_it(self):
         """Fabien, 2026-12-27: « uniquement un accès lecture seule permettant d'accéder aux démos »."""
         from wama.accounts.views import get_or_create_anonymous_user
+        from wama.accounts.tests.tests_visitors import _routes
+        from wama.common.models import owner_field_of
         from wama.tool_api import execute_tool, primary_arg_name
         self.client.logout()
         for demo, rows in self.prepared:
@@ -153,7 +155,7 @@ class DemoPageTest(TestCase):
                 witness = demo_replay._placed(demo.cards[0], self.viewer)
                 execute_tool(adding, {primary_arg_name(adding): witness}, self.viewer)
                 other = demo_replay.demo_rows_of(type(row), self.viewer).order_by('-pk').first()
-                type(row).objects.filter(pk=other.pk).update(user=owner)
+                type(row).objects.filter(pk=other.pk).update(**{owner_field_of(type(row)): owner})
                 beside.append(other)
             self.assertNotIn(beside[0].pk, [r.pk for r in rows.values()])
             page = self.client.get(demo.url)
@@ -161,8 +163,19 @@ class DemoPageTest(TestCase):
             html = page.content.decode()
             for shown in rows.values():
                 self.assertIn(f'data-id="{shown.pk}"', html)
-            for reading in ('common:unified_preview', 'common:unified_detail'):
-                self.assertEqual(200, self.client.get(reverse(reading, args=[surface, row.pk])).status_code, reading)
+            # What the page reads of one card: its preview, its infos, its state. A card that is not of the
+            # demonstration answers as a card that does not exist: nobody counts the cards of others.
+            states = [route.view_name for route, _path in _routes() if 'pk' in route.kwargs
+                      and route.namespaces == [demo.app] and getattr(route.func, 'work_model', None) is type(row)]
+            self.assertTrue(states, demo.app)
+            for reading, args in [('common:unified_preview', [surface]), ('common:unified_detail', [surface]),
+                                  *((state, []) for state in states)]:
+                def answer(pk):
+                    reply = self.client.get(reverse(reading, args=[*args, pk]), HTTP_SEC_FETCH_MODE='cors')
+                    return reply.status_code, reply.content
+                self.assertEqual(200, answer(row.pk)[0], reading)
+                absent = answer(10 ** 9)
+                self.assertEqual(403, absent[0], reading)
                 for other in beside:
                     self.assertEqual(403, self.client.get(reverse(reading, args=[surface, other.pk])).status_code)
             # What its settings window reads, and what the page asks in the background.

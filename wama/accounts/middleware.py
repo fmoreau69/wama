@@ -51,15 +51,11 @@ VISITOR_ROUTES = frozenset({
     'favicon', 'ping', 'static',
     'media',                         # juge chaque fichier : ceux d'une démonstration (`serve_media`)
     'common:calendar_feed_ics',      # porte son propre jeton
-    # Lisent une card désignée, par `scoping` : pour un visiteur, celles des démonstrations.
-    'common:unified_preview', 'common:unified_detail',
 })
+#: Les routes communes qui lisent UNE card désignée : un visiteur y lit celles des démonstrations.
+VISITOR_CARD_ROUTES = frozenset({'common:unified_preview', 'common:unified_detail'})
 #: Espaces de noms qui demandent leur propre preuve d'identité : un jeton d'API, le site d'administration.
 VISITOR_NAMESPACES = ('api_v1', 'admin')
-#: Les pages d'une app qui ne disent que ce qu'elle est : ni file, ni réglage, ni fichier.
-VISITOR_APP_PAGES = ('about', 'help')
-#: Ce que la page d'une démonstration lit d'une de SES cards, par les routes de l'app : son état et ses réglages.
-VISITOR_CARD_READS = ('status',)
 #: Au-delà, ce qu'un visiteur envoie est un FICHIER : refusé avant que rien ne le lise. Se connecter ou poser
 #: une question tient dans quelques centaines d'octets.
 VISITOR_BODY_LIMIT = 16 * 1024
@@ -82,9 +78,21 @@ def is_visitor(user) -> bool:
     return user is None or not user.is_authenticated or is_guest_account(user)
 
 
+def _card_read_by(route):
+    """`(modèle, pk)` de la card que lit cette route : l'aperçu et le détail communs, et l'état d'une card, dont la
+    fabrique dit le modèle (`progress_views`) sous quelque nom que l'app l'ait montée. `(None, None)` sinon."""
+    pk = route.kwargs.get('pk')
+    if route.view_name in VISITOR_CARD_ROUTES:
+        from wama.common.utils.preview_registry import PreviewRegistry
+        return PreviewRegistry.get_model(route.kwargs['app_name']), pk
+    model = getattr(route.func, 'work_model', None)
+    return (model, pk) if model is not None and pk is not None else (None, None)
+
+
 def _open_to_visitors(path: str, writes: bool, demo: str) -> bool:
     from django.urls import Resolver404, resolve
-    from wama.accounts.permissions import app_id_for_path, presented_apps
+    from wama.accounts.permissions import app_id_for_path
+    from wama.common.services.demo_replay import demo_at, is_demo_card
     try:
         route = resolve(path)
     except Resolver404:
@@ -93,14 +101,11 @@ def _open_to_visitors(path: str, writes: bool, demo: str) -> bool:
         return True
     if writes:
         return route.view_name in VISITOR_WRITES
-    app_id = app_id_for_path(path)
-    if app_id is None:
+    model, pk = _card_read_by(route)
+    if model is not None:                              # ici, et pas à la vue : absente ou fermée, même réponse
+        return is_demo_card(model, pk)
+    if app_id_for_path(path) is None:
         return route.view_name in VISITOR_ROUTES
-    if route.url_name in VISITOR_APP_PAGES:
-        return app_id in presented_apps()              # jamais une jumelle du bac à sable
-    from wama.common.services.demo_replay import demo_at, is_demo_card
-    if route.url_name in VISITOR_CARD_READS:
-        return is_demo_card(app_id, route.kwargs.get('pk'))
     return bool(demo) and demo_at(path, demo) is not None
 
 
@@ -117,14 +122,25 @@ def visitor_refusal(user, path: str, method: str = 'GET', demo: str = '') -> str
                 VISITOR_REGISTRIES_REFUSAL if app_id_for_path(path) == 'registries' else VISITOR_REFUSAL)
 
 
+def _bears_a_token(request) -> bool:
+    """Le jeton d'API de cette requête est celui de quelqu'un. Un en-tête quelconque ne suffit pas : la vue qui
+    DONNE un jeton lit tout ce qu'on lui envoie."""
+    from rest_framework.authentication import TokenAuthentication
+    from rest_framework.exceptions import AuthenticationFailed
+    try:
+        found = TokenAuthentication().authenticate(request)
+    except AuthenticationFailed:
+        return False
+    return found is not None and not is_visitor(found[0])
+
+
 def _sends_too_much(request, user) -> bool:
-    """Un visiteur envoie plus qu'un formulaire. Un appel d'API qui porte un jeton se juge à son jeton."""
+    """Un visiteur envoie plus qu'un formulaire. Un appel d'API se juge à son jeton."""
     if request.method in READ_METHODS or not is_visitor(user):
         return False
-    if request.path_info.startswith('/api/v1/') and request.headers.get('Authorization'):
-        return False
     try:
-        return int(request.META.get('CONTENT_LENGTH') or 0) > VISITOR_BODY_LIMIT
+        return (int(request.META.get('CONTENT_LENGTH') or 0) > VISITOR_BODY_LIMIT
+                and not (request.path_info.startswith('/api/v1/') and _bears_a_token(request)))
     except ValueError:
         return True
 
@@ -142,12 +158,12 @@ class AppAccessMiddleware:
             # Un appel de la page (`fetch`) n'est pas une navigation : il suivrait jusqu'à l'accueil entier.
             asks_a_page = request.headers.get('sec-fetch-mode', 'navigate') == 'navigate'
             if (request.method in READ_METHODS and asks_a_page and not wants_json(request)
-                    and not request.path.startswith(VISITOR_CLOSED_PREFIXES)):
+                    and not request.path_info.startswith(VISITOR_CLOSED_PREFIXES)):
                 return redirect_to_login(request.get_full_path())
             return JsonResponse({'error': reason, 'detail': reason, 'login_required': True}, status=403)
         if not is_visitor(user):
             from wama.accounts.permissions import refused_app
-            app_id = refused_app(user, request.path)
+            app_id = refused_app(user, request.path_info)
             if app_id:
                 return self._deny(request, app_id)
         return self.get_response(request)
