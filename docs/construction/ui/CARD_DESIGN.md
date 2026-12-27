@@ -399,7 +399,8 @@ Mesuré avant, sur le compte réel : la page du composer prenait 2,9 à 3,6 s et
   son nom, le réglage et ses deux valeurs, « Durée : 30 → 45 (+1) » ; tout au survol, avec la date, et l'auteur quand
   quelqu'un d'autre que le propriétaire a réglé la card. La comparaison est celle qui a périmé l'étape : la photo de son
   lancement contre les réglages d'aujourd'hui (`AppPipeline.stale_reasons`) ; sans réglage changé, l'étape amont en cause
-  (« à cause de « Partition » », refaite, ou retirée du pipeline). Un changement antérieur à l'historique n'a ni
+  (« à cause de « Partition » », refaite, ou retirée du pipeline). Un réglage sans effet sur cette card (la ⚙ le cache)
+  n'est dit que s'il est seul en cause. Un changement antérieur à l'historique n'a ni
   date ni auteur. Remis à sa valeur, l'étape redevient à jour et le texte disparaît ;
 - **un échec se dit** sur la coquille ; « Réessayer » reprend toutes celles qui ont échoué.
 

@@ -930,3 +930,24 @@ D'AFFICHAGE », « L'EXPLORATEUR, SUITE ».
 - **Contrôles** : `check_docs` 0 cassée, 0 périmée sur 5 583 ; `check_redundancy` aucune dans ces fichiers ; gestes
   `common.released_files` 34/34 et `converter.erase_shared` 20/20 sur serveur jetable (leur premier essai s'arrête parfois
   au délai, machine chargée).
+
+## §PALIER — 2026-12-27 (nuit), « UN RÉGLAGE CHANGÉ SE DIT : DE QUOI À QUOI, QUAND, PAR QUI » — ✅ commité (`5d13814b9` et le suivant), non poussé, à relancer (web + workers) — 🔚 versions collaboratives : le mode « modification » (`WAMA_COLLABORATION §3bis.1`, marche 8b)
+
+Demande de Fabien du 27/12 : dire l'ancien réglage sur une étape périmée ; dater et signer la modification quand la card
+est partagée ; le rappeler sur la page « Partages » ; fermer le cas du dernier réglage doublé par le précédent ; une seule
+file d'envoi en JS. Domiciles : `WAMA_COLLABORATION §2.2, §5.3, §7.0bis` et `CARD_DESIGN`.
+
+- **Livré** : le réglage est un geste de l'historique (`setting_changes`), depuis tous les écrans ; l'étape périmée dit
+  pourquoi ; la tuile de « Partages » dit ce que les autres ont modifié ; `settings_order` + `WamaApp.sendLine`.
+- **Change pour l'utilisateur** : une étape dont le réglage revient à sa valeur du lancement redevient à jour
+  (`settle_back`) ; un curseur de qualité vide rempli de ce qu'il valait déjà ne périme plus rien.
+- **Gestes joués** (serveur jetable) : `.setting_history` vert sur les pages de file réelles et les jumelles (trois pages
+  sans card à régler sautées : médiathèque, model manager, Studio) ; `common.collaboration_cycle` 12/12 ;
+  `common.surface_output_settings`, `common.image_keys`, `common.card_menu_versions`, `composer.stem_mixer`,
+  `transcriber.editor_parity` verts.
+- **Rouges de HEAD, d'autres sessions** : `tests_process_pipeline…exported_manifest…` (converter, imager) ;
+  `tests_surfaces.TrackLanesTest…` (`earlier` / `later`, `02e87df5e`), donc `common.preview_time_zone`. Dans l'arbre
+  seulement : `tests_service_control.EnvironmentsTest…`, `tests_process_pipeline…the_line_keeps…` (`modeler_01`).
+- **Limites** : une card et le lot qui la contient ont deux adresses, donc deux rangs d'envoi ; un onglet ouvert avant la
+  relance garde l'ancien JS jusqu'à son rechargement ; rien d'antérieur à l'historique n'a de date ni d'auteur.
+- ⏳ `decision:lot-563-reglages` rendre au lot n° 563 de l'Anonymizer ses réglages d'avant ? Relevé fait, rien n'est modifié.

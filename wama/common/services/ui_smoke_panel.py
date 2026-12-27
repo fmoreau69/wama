@@ -555,6 +555,12 @@ JS_SAID = """(section) => { const e = document.querySelector(section + ' .wama-g
     return e && e.offsetParent ? e.textContent : ''; }"""
 
 
+#: La surface où vit la card (`enhancer.audio` a sa table), lue sur elle.
+JS_SURFACE = """(id) => { const cards = Array.from((document.querySelector('.tab-pane[data-domain].active') || document)
+        .querySelectorAll('.wama-card[data-id="' + id + '"]')), at = cards.map(c => WamaShare.coordonnees(c)).find(Boolean);
+    return at ? at.surface : ''; }"""
+
+
 def _finished_steps(app, card_id):
     """Les étapes de la card témoin, faites — comme si elle venait d'être traitée. Rend les réglages qu'elles
     lisent, et ses lignes d'avant (rendues à la fin par `_former_steps`) ; `(…, None)` sans étape."""
@@ -595,6 +601,7 @@ def _settled(page, url):
 
 def _setting_said_and_undone(page, url, app, card_id):
     """(faute, ce qui a été vu) — un réglage de la card, changé pour de vrai puis défait par ↶."""
+    app = _evaluate(page, JS_SURFACE, card_id) or app
     watched, former = _in_plain_thread(_finished_steps, app, card_id)
     section = '#history-section'
     try:
@@ -614,12 +621,12 @@ def _setting_said_and_undone(page, url, app, card_id):
             page.wait_for_function("([s, known]) => { const said = (" + JS_SAID + ")(s); return said !== known && said.includes('→'); }",
                                    arg=[section, known], timeout=30000)
             page.wait_for_function("([id, named]) => { const steps = (" + JS_STEPS + ")(id);"
-                                   " return !named || steps.some(s => s.state === 'STALE'); }",
+                                   " return !named || !steps.length || steps.some(s => s.state === 'STALE'); }",
                                    arg=[card_id, changed['name'] in watched], timeout=15000)     # la card se redemande après
         except Exception:
             return f"card #{card_id} : « {changed['name']} » changé au volet, l'historique ne dit pas de quoi à quoi", ''
         stale = [s for s in _evaluate(page, JS_STEPS, card_id) if s['state'] == 'STALE']
-        if changed['name'] in watched and not any('→' in s['why'] for s in stale):
+        if changed['name'] in watched and stale and not any('→' in s['why'] for s in stale):
             return f"card #{card_id} : « {changed['name']} » changé, aucune étape ne dit pourquoi elle est périmée ({stale})", ''
         page.locator(f'{section} [data-step="undo"]').click()
         try:

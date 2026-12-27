@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**297 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**302 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -119,9 +119,9 @@ Un scénario DÉCLARÉ par une app (`<app>/demos.py` : cards, étapes), trois le
   - `demo_of(app: str, demo_id: str) -> Optional[Demo]`
   - `is_demo_account(user) -> bool`
   - `demo_account(create: bool=False)` — Le compte « Démo », ou None. `create` : le fait naître — sans mot de passe utilisable, avec les rôles
-  - `may_watch(user) -> bool` — Qui regarde une démonstration : tout compte connecté ; pas un visiteur.
-  - `demo_rows(model, user)` — Les éléments du compte « Démo » que `user` LIT par leur adresse — aucun pour un visiteur. Lecture seule :
-  - `is_demo_file(rel: str, user) -> bool` — Un fichier du compte « Démo » (médias témoins et leurs résultats) — lisible comme ses cards.
+  - `demo_rows(model)` — Les cards de démonstration que CHACUN lit par leur adresse, visiteur compris (décision de Fabien,
+  - `is_demo_card(model, pk) -> bool` — Une démonstration déclarée montre-t-elle la card `pk` de `model` ?
+  - `is_demo_file(rel: str) -> bool` — Un fichier que porte ou produit une card de démonstration : lisible comme elle.
   - `demo_at(path: str, demo_id: str) -> Optional[Demo]` — La démonstration `demo_id` si `path` est bien la page où elle se joue.
   - `comes_from_a_demo(request) -> bool` — Cette requête part-elle d'une page de démonstration ? Le navigateur donne l'adresse entière de la page à
   - `is_replaying() -> bool` — La page en cours de rendu est-elle une démonstration ? Elle ignore alors ce que le compte a choisi pour SA
@@ -163,7 +163,7 @@ Anti-boucle-de-crash (redélivrance) et réconciliation des tâches orphelines ;
 
 - **Domicile** : `wama/common/utils/process_control.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : Contrôle de process COMMUN — brique transversale (cf. memory project_process_button_lifecycle).
-- **API publique** (29) :
+- **API publique** (31) :
   - `grant_replace(model, pk, user) -> None` — L'utilisateur a CONFIRMÉ qu'il arrête le traitement en cours de cet élément pour le
   - `passes_asked(value) -> int` — Le nombre de passages que demande `value` (un champ de formulaire) ; 1 sans demande. `ValueError`, et
   - `pass_note(item) -> dict` — La NOTE du passage en vol de `item` (`{id, number, total, user, keep, mode}`), posée par son
@@ -182,13 +182,15 @@ Anti-boucle-de-crash (redélivrance) et réconciliation des tâches orphelines ;
   - `stop_instance(instance, *, status_field: str='status', task_field: str='task_id', to_status: str='FAILURE', error_field: str | None=None, error_message: str="I…` — Stoppe le traitement d'un item : révoque la tâche Celery (SIGTERM) et le remet dans un état
   - `is_task_dead(task_id: str) -> bool` — True si la tâche Celery est dans un état terminal (finie/échouée/révoquée). NE classe PAS PENDING
   - `reconcile_if_stuck(instance, *, status_field: str='status', task_field: str='task_id', running_value: str='RUNNING', to_status: str='FAILURE', error_field: str…` — Si l'item est RUNNING mais que sa tâche Celery est dans un état TERMINAL
-  - `collect_worker_snapshot(timeout: float=2.0)` — Photo de la flotte Celery en UNE interrogation :
+  - `collect_worker_snapshot(timeout: float=2.0)` — Photo de la flotte Celery, en deux questions (`reserved`, puis `active`) :
   - `task_owner(task_id: str) -> str | None` — Nom du worker qui exécute la tâche (ex. ``'gpu@fbro-20-026'``), ou None si inconnu.
   - `is_task_orphaned(task_id: str, snapshot) -> bool` — True SEULEMENT si l'on a une PREUVE POSITIVE que la tâche est morte : elle a démarré
   - `is_task_lost(task_id: str, snapshot) -> bool` — True SEULEMENT si la tâche n'est PLUS NULLE PART : état Celery `PENDING`, aucun message
   - `reconcile_orphaned_running(instances, *, snapshot=None, status_field: str='status', task_field: str='task_id', running_value: str='RUNNING', to_status: str='FA…` — Réconcilie une liste d'items RUNNING dont la tâche Celery est TERMINÉE (is_task_dead)
   - `reconcile_queue_of(work_model, user) -> None` — La réconciliation des éléments RUNNING orphelins de la file de `user` — ce que la page
   - `run_child(cmd, *, cwd=None, env=None, timeout=None, heartbeat=None, poll_s: float=CHILD_POLL_S)` — Lance un SOUS-PROCESSUS de calcul (moteur vendorisé : MuseTalk, CodeFormer) que l'arrêt de
+  - `start_ticks(pid) -> int | None` — L'instant de démarrage du processus `pid` selon le noyau (`/proc/<pid>/stat`, champ 22) —
+  - `process_identity(pid) -> str | None` — Ce qui distingue CE processus de tout autre qui porterait un jour son numéro : l'espace de pid où
   - `is_task_on_dead_process(task_id: str, hostname: str, born: str='') -> bool` — PREUVE POSITIVE de mort (2026-09-24) : la tâche a démarré (`STARTED`) sur le worker
   - `work_models()` — Les modèles qu'un worker Celery peut traiter : ceux des apps WAMA qui portent la paire
   - `reconcile_dead_worker_tasks(hostname: str, *, error_message: str="Traitement interrompu : le worker s'est arrêté. Relancer l'élément.") -> list` — Bascule en échec RELANÇABLE chaque élément RUNNING dont la tâche a démarré sur le worker
@@ -357,7 +359,7 @@ UNE ligne par (élément, nœud du pipeline, clé d'instance) : état du process
 
 - **Domicile** : `wama/common/services/process_runs.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Lignes d'exécution des process — la pièce du MOTEUR COMMUN de pipeline qui dit « tel process, pour telle card, dans tel état ». Doc : `WAMA_APP_GENERATION_ROUTE.md §10.6` points 4.1 à 4.5 (marche P3).
-- **API publique** (34) :
+- **API publique** (37) :
   - `address(item) -> dict` — Adresse d'un élément : `{app, object_type, object_id}` — dérivée de l'élément SEUL, pour
   - `lines(item)` — Les lignes d'exécution d'un élément (une requête, ordonnée par nœud).
   - `lines_by_item(items) -> dict` — `{pk (texte): [lignes]}` des éléments d'UN même modèle — UNE requête pour toute une page
@@ -369,6 +371,8 @@ UNE ligne par (élément, nœud du pipeline, clé d'instance) : état du process
   - `rendered_before(row, task_id: str='') -> bool` — La photo de réglages de `row` est-elle celle d'un RENDU (un succès, ou un succès devenu
   - `start(item, node_id: str=MAIN_NODE, *, process_key: str='', kind: str='app', version: str='', instance_key: str='', settings_snapshot: dict | None=None, model_…` — Le process PART : la ligne passe `RUNNING`, sa photo de réglages est prise, l'erreur et
   - `await_resources(item, node_id: str=MAIN_NODE, *, process_key: str='', instance_key: str='', task_id: str='')` — Le tour du process est venu, la VRAM libre ne suffit pas : la ligne le dit, sans effacer
+  - `resume(item, node_id: str=MAIN_NODE, *, instance_key: str='', waited_s: float=0.0)` — La ligne qui attendait (`await_resources`) REPREND dans la même exécution : `RUNNING`, son
+  - `follow_wait(item, node_id: str=MAIN_NODE, *, task_id: str='', on_change=None)` — Le `on_wait(attend)` d'un calcul qui attend sa place SANS rendre son worker
   - `succeed(item, node_id: str=MAIN_NODE, *, instance_key: str='', output_ref: str='', output_summary: dict | None=None, model_key: str | None=None, process_key: s…` — Le process a RENDU son résultat : `SUCCESS`, durée mesurée depuis `start`.
   - `output_lost(row) -> bool` — La ligne désigne une sortie FICHIER (`output_ref`, relatif à `MEDIA_ROOT`) que le disque ne
   - `found_summary(output_type: str, output_ref: str)` — `{FOUND_KEY: {libellé: objets}, FOUND_CONF_KEY: {libellé: {cran: objets}}}` d'une sortie
@@ -391,6 +395,7 @@ UNE ligne par (élément, nœud du pipeline, clé d'instance) : état du process
   - `launch_eta(item) -> float | None` — Durée TOTALE estimée du lancement d'une card à process : la somme de ses process — ceux
   - `stale_nodes(states: dict, depends_on: dict, snapshots: dict | None=None, current: dict | None=None, kept: dict | None=None) -> set` — Nœuds à passer `STALE`, parmi ceux qui sont en `SUCCESS`.
   - `mark_stale(item, node_ids) -> int` — Passe `STALE` les lignes `SUCCESS` des nœuds donnés. Rend le nombre de lignes changées.
+  - `mark_settled(item, node_ids) -> int` — L'inverse : les lignes `STALE` de ces nœuds, redevenues à jour (`AppPipeline.settle_back`).
   - `aggregate(processes) -> str` — État d'une CARD déduit de ses process — la règle du point 4.4, validée telle quelle le
 
 ### Mise en état d'un objet 3D
@@ -465,7 +470,7 @@ Une app DÉCLARE les process de sa card (`ProcessSpec` : amonts, réglages surve
 
 - **Domicile** : `wama/common/services/process_pipeline.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Pipeline DÉCLARÉ d'une app — la pièce du moteur commun qui dit « cette card porte PLUSIEURS process, dans cet ordre, et voici lesquels sont à (re)jouer ». Doc : `WAMA_APP_GENERATION_ROUTE.md §10.6` points 3.2, 4.3 à 4.5 (marche P3, palier B) et décision n°11.
-- **API publique** (26) :
+- **API publique** (27) :
   - `words_segments(words, gap: float=1.2, longest: int=14) -> list` — Des MOTS HORODATÉS (`[{word, start, end}]`, les paroles d'une chanson, un alignement) en
   - `segments_text(segments) -> str` — Des SEGMENTS de parole (`result_format='segments'` : `[{speaker, time_range, text}]`) en
   - `preload(items) -> None` — Lit en UNE requête les lignes d'exécution de tous ces éléments (même modèle) et les pose
@@ -481,6 +486,7 @@ Une app DÉCLARE les process de sa card (`ProcessSpec` : amonts, réglages surve
   - `class AppPipeline` — Le pipeline déclaré d'une app : ses `ProcessSpec`, et ce qui s'en dérive.
   - `register_app_pipeline(app: str, specs, *, label: str, description: str='', source_ref: str='', model_of=None) -> AppPipeline` — Déclare le pipeline d'une app et l'inscrit comme source de manifeste `pipeline` sous la
   - `process_of_function(function_key: str)` — `(pipeline, ProcessSpec)` de l'ÉTAPE de card qu'est la fonction `function_key` — le process
+  - `settle_card(item) -> None` — Une card dont un réglage, une coupe, une image clé vient d'être enregistré, défait ou rétabli : ses étapes
   - `pipeline_of(item) -> AppPipeline | None` — Le pipeline de CETTE card : celui que son app déclare, ÉTENDU de ce que la card lui ajoute
   - `inapplicable_settings(item, rows=None, pipeline=None) -> tuple` — Les réglages SANS OBJET pour cette card (2026-11-17, Fabien : « une card de piste séparée
   - `unread_settings(item, pipeline=None) -> tuple` — Les réglages que RIEN ne lit sur cette card telle qu'elle est réglée : ceux que ne lisent
@@ -551,7 +557,7 @@ Registre déclaratif de scénarios + runner sérialisé VRAM-aware (wired/ui/con
 
 - **Domicile** : `wama/common/services/nightly_tests.py` · **doc** : [docs/construction/suivi/journal/2026-06.md §Tests fonctionnels nocturnes](../construction/suivi/journal/2026-06.md)
 - **Module** : Charpente des tests fonctionnels nocturnes de WAMA. ============================================================================
-- **API publique** (25) :
+- **API publique** (26) :
   - `class SkipScenario(Exception)` — Levée par un `run` quand une dépendance est absente (modèle/lib non installé) :
   - `class Scenario` — Un test fonctionnel déclaratif. `run(ctx) -> (ok: bool, detail: str)` ; peut lever.
   - `class ScenarioResult`
@@ -565,6 +571,7 @@ Registre déclaratif de scénarios + runner sérialisé VRAM-aware (wired/ui/con
   - `is_test_account(user) -> bool` — Un compte de TEST déclaré (`TEST_USERNAMES`) : ce qu'il exécute ne MESURE pas la machine.
   - `tester_ids() -> set` — Les clés des comptes de TEST déclarés (`TEST_USERNAMES`) — la borne de tout nettoyage automatique :
   - `sweep_test_witnesses() -> int` — Efface les FICHIERS témoins restés dans les dossiers média des comptes de TEST.
+  - `remove_proven_witnesses() -> list` — Efface les lignes que des scénarios INTERROMPUS ont laissées, quand TOUTES les preuves sont réunies
   - `witness_leftovers(now=None) -> dict` — Ce que des scénarios INTERROMPUS ont laissé en base — un RELEVÉ, qui n'efface rien (2026-12-25,
   - `free_vram() -> None` — Téardown VRAM best-effort entre scénarios (réutilise le cleaner du model_manager).
   - `scenario_domain(sc: Scenario) -> str` — Le domaine que nomme l'id d'un scénario (`enhancer.audio.preview` → `audio`,
@@ -604,7 +611,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
 
 - **Domicile** : `wama/common/utils/auto_model.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Auto-sélection de modèle — brique COMMUNE (valeur « auto » d'un select de modèle).
-- **API publique** (42) :
+- **API publique** (46) :
   - `read_quality_intent(value) -> int` — Valeur 0-100 SÛRE depuis un POST/JSON : bornée, défaut équilibré, ne lève jamais.
   - `posted_quality_intent(source)` — Curseur POSTÉ (POST ou dict JSON) → entier borné, ou **None** s'il n'est pas posté ou
   - `preset_key_for_intent(intent) -> str` — La POSITION NOMMÉE la plus proche d'une valeur de curseur (`QUALITY_PRESETS` du sélecteur :
@@ -633,6 +640,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
   - `need_candidates(needs: dict, domain: dict)` — Les clés du DOMAINE qui satisfont TOUS les besoins `{capacité: valeur}` — None quand aucun
   - `intent_field_for(app_id: str)` — Nom du champ « curseur » déclaré au schéma de l'app (`type='intent'`), ou None.
   - `quality_intent_of(item=None, app_id=None, user=None) -> int` — La valeur du curseur qui vaut pour CE lancement, en UN endroit (chantier C, 2026-09-20).
+  - `same_intent(app_id: str, item, name: str, before, after) -> bool` — Le curseur `name` de la card, passé de `before` à `after`, vaut-il la MÊME chose ? VIDE (une card d'avant sa
   - `resolve_model_choice(requested, *, app_id=None, spec=None, fallback=None, item=None, user=None, ctx=None, field=None, **overrides)` — Valeur finale du modèle pour un lancement : `requested` explicite, sinon tirage.
   - `group_fallback_said(group: str, report: dict) -> str` — La phrase qui dit qu'un tirage demandé sur le groupe `group` (la paire `en-pl`) a été classé
   - `relieved_by_cloud(key, saturation, domain: dict, ctx=None, item=None, app_id=None)` — Le niveau « cloud si WAMA est saturé » (décision de Fabien du 2026-10-14, `ROADMAP §8d`
@@ -697,10 +705,10 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
   - `protocol_task(protocol: str) -> str` — La tâche de modèle que mesure le protocole `protocol`, '' quand il n'en nomme pas une (une
   - `recorded_protocol(entry, object_type: str)` — Le protocole sous lequel le banc RANGERA la mesure de `entry` pour ce rangement, None quand il
   - `replay_options(protocol: str, reference: str, details: list) -> tuple` — `(échantillon, seuil, refus)` pour rejouer `protocol` sur `reference` COMME les mesures déjà
-  - `replay(protocol: str, benchmark: str, model_key: str, *, limit: int=0, threshold: Optional[float]=None, deadline=None) -> list` — Rejoue UN protocole rangé pour UN modèle, avec les options de la commande `bench` (le même
+  - `replay(protocol: str, benchmark: str, model_key: str, *, limit: int=0, threshold: Optional[float]=None, deadline=None, remeasure: bool=False) -> list` — Rejoue UN protocole rangé pour UN modèle, avec les options de la commande `bench` (le même
   - `translation_pairs_in_common(benchmark: str) -> list` — Les paires de langues que TOUTES les notes rangées sur `benchmark` couvrent — celles qu'un
   - `available_tasks() -> list` — Taches pour lesquelles un protocole existe — les autres restent a ecrire.
-  - `run_bench(task: str, sample: str, *, models: Optional[list]=None, **options) -> list` — Passe chaque modele de `tache` sur `echantillon` et rend des mesures comparables.
+  - `run_bench(task: str, sample: str, *, models: Optional[list]=None, remeasure: bool=False, **options) -> list` — Passe chaque modele de `tache` sur `echantillon` et rend des mesures comparables.
 
 ### Benchmark tiers confronté
 
@@ -939,7 +947,7 @@ Pipeline accept→download→register : télécharge au bon endroit puis enregis
 
 - **Domicile** : `wama/model_manager/services/model_installer.py`
 - **Module** : Pipeline accept→download→register — installation de modèles dans WAMA.
-- **API publique** (94) :
+- **API publique** (95) :
   - `pull_ollama_model(name: str, timeout: int=1800, progress=None)` — Télécharge un modèle Ollama via le démon LOCAL (`POST /api/pull`, stream).
   - `delete_ollama_model(name: str, timeout: int=60) -> dict` — Désinstalle un modèle Ollama (`DELETE /api/delete`) — libère sa place sur le volume.
   - `retrying(call, label: str, meter=None)` — `call()` repris après une panne PASSAGÈRE de la source (`network_retry.with_retries` : deux
@@ -980,6 +988,7 @@ Pipeline accept→download→register : télécharge au bon endroit puis enregis
   - `similar_model_keys(key: str, limit: int=3) -> list[str]` — Les clés du catalogue (propositions comprises) qui désignent le MÊME dépôt ou le même nom
   - `variant_owner_keys(repo: str) -> list[str]` — Les propositions dont `repo` est une VARIANTE quantisée (`prospect.quant_variants`) — la clé
   - `install_weight_gb(row)` — Le poids en Go de ce que l'installation de `row` va TIRER, ou None — un seul calcul pour la
+  - `pull_estimate(row) -> dict | None` — Ce que l'installation de `row` va TIRER et le verdict de LA garde d'espace — le chemin même de
   - `request_install(model_key: str, *, force: bool=False, variant_ref: str='', variant_file: str='', user=None, via: str='') -> dict` — DEMANDE d'installation par CLÉ — corps unique du geste « Installer » : choix de variante,
   - `dispatch_install(task, row, *, user_id=None, via='')` — SEUL point de dispatch des deux tâches d'installation : ouvre l'événement DATÉ du journal,
   - `install_candidate(cand, meter=None, token=None, owner=None) -> dict` — Séquence d'installation d'un CANDIDAT de prospection Ollama — corps unique, appelé par
@@ -1084,19 +1093,21 @@ Le pendant des modèles inutilisés pour les librairies (multi-venv, étape 5 �
 
 ### Mesure interne des modèles
 
-Étage 3 qualité : ce que WAMA a MESURÉ elle-même contre une référence humaine (`ResultEvaluation`), agrégé par modèle — taux de CORPUS, échelle nommée `internal_<métrique>_<protocole>`, sens, rang parmi les modèles mesurés sur les MÊMES références, accumulation dite. RABATTUE À LA LECTURE (jamais écrite au catalogue, `sync_benchmarks` ne peut pas l'effacer) ; premier étage du tri depuis Q3 (2026-10-14, `model_selector._internal_values`). Depuis le 2026-12-01, deux modèles se comparent ITEM par ITEM (`indistinguishable_pairs`, bootstrap apparié de `wama_data.functions.uncertainty`) : de deux modèles indiscernables, le moins coûteux est tiré (`model_selector._without_costlier_twins`). Une mesure dit la capacité qu'elle départage (`requirement`, 2026-12-01) : de plusieurs mesures d'un lot, celle de l'EXIGENCE du tirage compte (les mètres d'une profondeur, l'ordre sinon)
+Étage 3 qualité : ce que WAMA a MESURÉ elle-même contre une référence humaine (`ResultEvaluation`), agrégé par modèle — taux de CORPUS, échelle nommée `internal_<métrique>_<protocole>`, sens, rang parmi les modèles mesurés sur les MÊMES références, accumulation dite. RABATTUE À LA LECTURE (jamais écrite au catalogue, `sync_benchmarks` ne peut pas l'effacer) ; premier étage du tri depuis Q3 (2026-10-14, `model_selector._internal_values`). Depuis le 2026-12-01, deux modèles se comparent ITEM par ITEM (`indistinguishable_pairs`, bootstrap apparié de `wama_data.functions.uncertainty`) : de deux modèles indiscernables, le moins coûteux est tiré (`model_selector._without_costlier_twins`). Une mesure dit la capacité qu'elle départage (`requirement`, 2026-12-01) : de plusieurs mesures d'un lot, celle de l'EXIGENCE du tirage compte (les mètres d'une profondeur, l'ordre sinon). Depuis le 2026-12-27, la note d'un modèle sert au MÊME modèle servi ailleurs (`_with_shared_notes`, `note_of`, `measured_on`), qui ne se remesure que par choix explicite (`model_evaluation.measured_elsewhere`, `--remeasure`) ; `distinct_models` compte les modèles, pas les clés
 
 - **Domicile** : `wama/model_manager/services/internal_quality.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Étage 3 de l'échelle des signaux — la MESURE INTERNE d'un modèle (`WAMA_QUALITE.md §4.1`, ⑧).
-- **API publique** (14) :
+- **API publique** (18) :
   - `scale_name(metric: str, protocol: str) -> str`
   - `write_bench_note(where: dict, values: dict, groups: dict=None, completes: bool=True, played: bool=True) -> None` — Range la note d'un banc (`where` : la ligne ; `values` : ses champs, `detail` compris) en GARDANT la
-  - `earlier_measures(model_keys=None) -> Dict[str, List[dict]]` — `{model_key: [{'metric', 'direction', 'at', 'value', 'groups', …}]}` — les mesures REMPLACÉES des
-  - `fold_failed_attempts(kept: dict, attempts: dict, failures, measured: dict, kept_items: dict=None) -> dict` — Le `FAILED_ATTEMPTS_KEY` d'une note après une mesure : celui que la note portait (`kept`, la
+  - `earlier_measures(model_keys=None) -> Dict[str, List[dict]]` — `{model_key: [{'metric', 'direction', 'at', 'value', 'replaced_groups', …}]}` — les mesures
+  - `failure_split(counts: dict) -> dict` — La part du MODÈLE et celle de sa SOURCE dans les échecs gardés d'un groupe (`FAILED_ATTEMPTS_KEY`)
+  - `fold_failed_attempts(kept: dict, attempts: dict, failures, measured: dict, kept_items: dict=None, provider: dict=None, unavailable=()) -> dict` — Le `FAILED_ATTEMPTS_KEY` d'une note après une mesure : celui que la note portait (`kept`, la
   - `evaluation_failures(model_keys=None) -> Dict[str, dict]` — `{model_key: {'items', 'failed_items', 'attempts', 'recovered'}}` — ce que les notes de banc
   - `group_family(family: str, group: str) -> str` — La part de `family` restreinte au groupe `group` (`GROUP_SEP`), '' sans l'une ou l'autre.
   - `sole_family(detail: dict) -> str` — La famille qui range TOUS les items d'une ligne, quand elle est la seule — '' sinon.
   - `usage_tag(usage: str) -> str`
+  - `distinct_models(keys) -> Dict[str, str]` — `{clé: clé qui représente son modèle}` — un modèle noté chez deux fournisseurs (une mesure refaite par
   - `measured_families(min_models: int=2) -> set` — Les familles qu'au moins `min_models` modèles portent dans leur mesure (`FAMILIES_KEY`) —
   - `group_carriers(family: str) -> Dict[str, set]` — `{groupe: {model_key, …}}` — les GROUPES d'items de `family` (`GROUP_SEP` : les paires de
   - `measured_groups(family: str, min_models: int=2) -> list` — Les groupes de `family` (`group_carriers`) qu'au moins `min_models` modèles portent — ceux sur
@@ -1366,7 +1377,7 @@ Une page d'édition DÉCLARÉE par l'app (emplacements, champs lus, champ écrit
 
 - **Domicile** : `wama/common/surfaces.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : SURFACES et BRIQUES UI — le registre (2026-10-10, ouverture du chantier SURFACES).
-- **API publique** (37) :
+- **API publique** (39) :
   - `grid_factor(columns) -> int` — Le facteur qui porte une place de la GRILLE écrite sur `columns` colonnes dans l'unité du jour
   - `row_factor(row_height) -> int` — Le facteur qui porte un rang ou une hauteur écrits en rangées de `row_height` px dans l'unité
   - `thumbnail_path(key: str)` — Le fichier de la vignette d'une brique (qu'il existe ou non).
@@ -1393,8 +1404,10 @@ Une page d'édition DÉCLARÉE par l'app (emplacements, champs lus, champ écrit
   - `page_slots(declared) -> tuple` — Tous les emplacements que porte la page de `declared` : les siens, et sur une page d'ÉDITION ceux du
   - `clean_layout(surface: Surface, payload) -> dict` — La DISPOSITION d'un utilisateur pour une surface, validée (2026-10-21, demande de Fabien :
   - `declared_layout() -> dict` — La disposition d'un compte qui n'a rien disposé : la DÉCLARÉE, FIGÉE (décision de Fabien du
-  - `side_panel_edge(side_panels: dict, panel: str) -> str` — Le bord où est épinglé le volet `panel` : celui que le compte a choisi, sinon le sien.
-  - `panel_columns(side_panels: dict, zone: str='panel') -> int` — Les colonnes de la zone `zone` d'un volet (celle du droit à défaut) : une, à gauche ou à droite ;
+  - `side_panel_host(docked: dict, panel: str) -> str` — Le volet dont le volet `panel` est un ONGLET (2026-12-25), '' s'il se tient seul — la jumelle de
+  - `inner_side_panel(side_panels: dict, docked: dict=None) -> str` — Les deux volets au même bord : celui qui est du côté du centre ; '' quand ils n'y sont pas — la
+  - `side_panel_edge(side_panels: dict, panel: str, docked: dict=None) -> str` — Le bord où est épinglé le volet `panel` : celui que le compte a choisi, sinon le sien ; en onglet
+  - `panel_columns(side_panels: dict, zone: str='panel', docked: dict=None) -> int` — Les colonnes de la zone `zone` d'un volet (celle du droit à défaut) : une, à gauche ou à droite ;
   - `nest_ids(node: dict) -> list` — Les briques d'une composition, dans l'ordre de lecture.
   - `nest_shape(node: dict) -> dict` — La composition sans l'onglet OUVERT de ses groupes : un état de lecture, pas une disposition.
   - `nest_label(node: dict, title) -> str` — Les briques d'une composition en une ligne, `title(id)` leur nom : « a + b », et « a | b » pour des
@@ -1433,7 +1446,7 @@ Choisit UN modèle : capacités, entrées, priorités, budget VRAM, qualité —
 
 ### Type des pages d'un document
 
-Le TYPE des pages (manuscrit, tableau, graphique…) demandé page par page à un petit modèle de vision LOCAL (la sonde vision, tier rapide), celui du document par la majorité ; un long document sur un échantillon régulier. L'appelant donne ses types, la brique ne connaît aucune app. Né le 2026-12-06 (décision de Fabien : « adapter la sélection automatique du modèle en fonction de ce qu'il fait le mieux ») : le type est la FAMILLE sur laquelle le tirage classe (`select_model(benchmark_family=…)`, la mesure WAMA restreinte aux pages de ce type que le banc de lecture range). Depuis le 2026-12-07, un DÉTECTEUR que le schéma nomme (`options_resolution.detected_by`, `auto_model.FAMILY_DETECTORS` → `card_kind`) : le tirage commun le joue au lancement quand le champ de famille est laissé à « auto » (`resolve_model_choice(ctx=…)`, `auto_model.launch_family`) — le Reader le déclare, aucune glu ne détecte elle-même
+Le TYPE des pages (manuscrit, tableau, graphique…) demandé page par page à un petit modèle de vision — LOCAL (la sonde vision, tier rapide), ou DISTANT quand la lecture le sera (2026-12-25, `auto_model.choice_before_detection`) —, celui du document par la majorité ; un long document sur un échantillon régulier. L'appelant donne ses types, la brique ne connaît aucune app. Né le 2026-12-06 (décision de Fabien : « adapter la sélection automatique du modèle en fonction de ce qu'il fait le mieux ») : le type est la FAMILLE sur laquelle le tirage classe (`select_model(benchmark_family=…)`, la mesure WAMA restreinte aux pages de ce type que le banc de lecture range). Depuis le 2026-12-07, un DÉTECTEUR que le schéma nomme (`options_resolution.detected_by`, `auto_model.FAMILY_DETECTORS` → `card_kind`) : le tirage commun le joue au lancement quand le champ de famille est laissé à « auto » (`resolve_model_choice(ctx=…)`, `auto_model.launch_family`) — le Reader le déclare, aucune glu ne détecte elle-même
 
 - **Domicile** : `wama/common/services/page_kind.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Le TYPE des pages d'un document — manuscrit, tableau, graphique… — demandé à un petit modèle de vision, page par page, et celui du document par la majorité de ses pages.
@@ -1717,7 +1730,7 @@ Attrape la famille de fautes qui a récidivé SEPT fois : le commentaire `{# …
 
 ### Intégrité doc → code
 
-Vérifie que chaque chemin, ligne et renvoi .md cité par la doc ET par les skills existe encore ; gate nocturne sur les CIBLES distinctes, pas sur les références. `--closes <commit>` (ou une plage, ou un message) classe les lignes OUVERTES de toute la doc par ressemblance avec un livrable : celles qu'il vient peut-être de solder
+Vérifie que chaque chemin, ligne et renvoi .md cité par la doc ET par les skills existe encore ; gate nocturne sur les CIBLES distinctes, pas sur les références. `--closes <commit>` (ou une plage, ou un message) classe les lignes OUVERTES de toute la doc par ressemblance avec un livrable : celles qu'il vient peut-être de solder ; un hook git en montre cinq après chaque commit, sans jamais bloquer. Une décision qui attend porte un identifiant (`decision:<nom>`), déclaré à une seule ligne et cité par le commit qui la solde
 
 - **Domicile** : `wama/common/management/commands/check_docs.py` · **doc** : [AGENTS.md §Fichiers de référence](../../AGENTS.md)
 - **Module** : Vérifie MÉCANIQUEMENT que les docs de référence disent vrai sur le code.
@@ -1754,7 +1767,7 @@ Le moteur de l'assistant RELAIE les outils `dev_*` (rôles wama-dev-ai, bac à s
   - `api_key(user) -> str` — Le jeton d'API WAMA du compte — l'identité de tout client MCP (`mcp_server.user_for_token`),
   - `dev_tools_for(user) -> list` — Outils de développement que l'assistant peut ANNONCER à `user` :
   - `dev_surface_unreachable(user) -> bool` — Le compte est développeur et la surface n'a pas répondu à sa dernière lecture
-  - `tools_block(tools: list, unreachable: bool=False) -> str` — Bloc de prompt des outils de dev — MÊME forme que `tool_api.build_tools_list`
+  - `tools_block(tools: list, unreachable: bool=False) -> str` — Bloc de prompt des outils de dev — MÊME ligne d'index que ceux de WAMA (`tool_api.index_line`, le
   - `call_dev_tool(user, name: str, arguments) -> dict` — Relaie UN appel d'outil de dev à la surface, et rend son résultat comme `execute_tool`
   - `result_dict(result) -> dict` — Un résultat d'appel MCP comme `execute_tool` le rend. Une image ou un son n'entre pas au
   - `surface_tool_names(user, surface: str) -> list` — Les noms des outils qu'une surface du serveur ANNONCE à `user`, lus par le protocole MCP
@@ -1774,11 +1787,13 @@ Un serveur MCP écrit par un tiers : DÉCLARÉ au registre des sources externes 
   - `one_session_per_turn(turn)` — Décorateur du moteur : tout le tour sous `turn_sessions`.
   - `list_tools(source: str, refresh: bool=False) -> tuple` — `(outils, erreur)` d'un serveur : ce qu'en dit `_described`, plus `read_only`. La liste est gardée
   - `tools_for(user) -> tuple` — `(outils, serveurs injoignables)` que l'assistant peut ANNONCER à `user` — vide pour qui n'est
-  - `tools_block(tools: list, down: list=()) -> str` — Le bloc du prompt, même forme que `tool_api.build_tools_list`.
+  - `tools_block(tools: list, down: list=()) -> str` — Le bloc du prompt, même ligne d'index que les outils de WAMA (`tool_api.index_line`).
   - `program_of(name: str) -> str` — La clé du programme dont `name` est un outil, '' sinon.
-  - `code_risks(source, code) -> list` — Ce que le code Python `code`, envoyé au programme `source`, ferait de RISQUÉ — [] : rien, il peut
+  - `code_risks(source, code) -> list` — Tout ce qui empêche `code` de partir seul vers `source` : ce qu'il ferait de risqué, et ce qui ne se
   - `approvals_mode(user) -> str` — Le réglage « Accords » de l'assistant (`assistant.params`, 2026-12-25) : 'auto' ou 'always'. Un
+  - `rewrite_reasons(name: str, arguments=None) -> list` — Ce qui ne se lit pas dans le code de cet appel, [] sinon — `call_tool` le rend au modèle au lieu de
   - `approval_reasons(user, name: str, arguments=None) -> list` — POURQUOI cet appel attend l'accord de l'utilisateur — [] : il part sans. LE MODE AUTO des accords
+  - `saved_before(source, removing: str='') -> tuple` — `(nom du fichier, '')` de la COPIE du travail ouvert dans le programme (`mcp_backup`), prise une fois
   - `needs_approval(user, name: str, arguments=None) -> bool` — L'utilisateur doit-il donner son accord ? (`approval_reasons`) Un outil inconnu ou interdit au
   - `look_after(user, steps: list, pictures_for=lambda: None) -> list` — Les VUES prises après les actions accordées de `steps` : une par programme touché dont la source
   - `view_after(user, name: str, result: dict, pictures: list | None) -> dict` — Le résultat d'une action partie SANS accord (mode auto, `approval_reasons`) complété de la vue de son
@@ -1824,7 +1839,7 @@ UNE table (`LineageLink`, décision de Fabien du 2026-12-26, `ROUTE §10.7.17`) 
 
 - **Domicile** : `wama/common/services/lineage.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.7.17](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : La FILIATION — ce qui est issu de quoi, une lecture pour tout WAMA (`ROUTE §10.7.17`).
-- **API publique** (19) :
+- **API publique** (22) :
   - `address(obj) -> dict` — L'adresse d'un élément — celle de `process_runs.address`, la convention commune
   - `record(derived, *, relation, source=None, path='', derived_path='', gesture='', user=None)` — Écrit « `derived` (un élément) ou `derived_path` (un fichier) est issu de `source` (un
   - `replace_sources(derived, relation, wanted, *, user=None, card_of=None) -> None` — Les liens `relation` de `derived` deviennent EXACTEMENT `wanted` (`{(chemin, geste)}`) : une
@@ -1898,14 +1913,14 @@ UN domicile pour « quel modèle a le droit de travailler sur le code » : planc
 
 - **Domicile** : `wama/common/services/development_models.py` · **doc** : [docs/construction/ia/WAMA_LLM.md](../construction/ia/WAMA_LLM.md)
 - **Module** : Modèles de NIVEAU DÉVELOPPEMENT — le bridage « qualité max » du travail sur le code (2026-09-22).
-- **API publique** (15) :
+- **API publique** (16) :
   - `role_measures() -> bool` — Ce process de rôle mesure-t-il le modèle nommé (`ROLE_MEASURES_ENV`) ?
   - `role_user()` — Le compte pour lequel ce process de rôle travaille (`ROLE_USER_ENV`), ou None.
   - `coding_score(model, fresh: bool=False) -> float | None` — Sous-indice coding du banc tiers, ou None s'il n'est pas mesuré. `fresh` : None aussi
   - `rank_floor(user, key: str) -> float` — Le seuil de niveau `key` (`accounts.limits` : `ASSISTANT_RANK_FLOOR`,
   - `is_development_grade(model, rank: float | None=None, floor: float | None=None) -> bool` — Ce modèle a-t-il le niveau développement ? Un score coding FRAIS d'abord, sinon son rang
   - `dev_cloud_keys(user, available_only: bool=True) -> set` — Modèles distants admis au tirage de DÉVELOPPEMENT pour `user` : la règle commune
-  - `launchable(cloud: set, user=None) -> list` — Les modèles de conversation lançables (locaux installés, distants de `cloud`) — le lot
+  - `launchable(cloud: set, user=None, key: str='') -> list` — Les modèles de conversation lançables (locaux installés, distants de `cloud`) — le lot
   - `development_candidates(user, source: str='') -> list` — `model_key` des modèles de conversation de niveau dev que `user` peut lancer : locaux
   - `development_model(user, requested: str=None, source: str='', report: dict=None) -> str | None` — Le modèle de niveau dev pour ce travail — `model_key` complet (`ollama:…`, `albert:…`), ou
   - `development_refusal(user=None, source: str='', requested: str='') -> str` — La raison, lisible, quand aucun modèle de niveau dev n'est disponible — ou quand le modèle
@@ -1918,14 +1933,15 @@ UN domicile pour « quel modèle a le droit de travailler sur le code » : planc
 
 ### Modèles DISTANTS au catalogue
 
-Un modèle servi par une clé d'API entre au catalogue comme les autres (ligne `<source>:<id>`, `execution='cloud'`, le modèle porte son moteur et le fournisseur s'en DÉRIVE) : découverte par la clé de CHAQUE utilisateur (`GET /models` à l'enregistrement), le catalogue porte l'UNION, et `retire_unlisted` MARQUE ce que la source ne liste plus au lieu de le supprimer — une clé qui ne voit plus un modèle ne prouve pas qu'il a disparu. Ces lignes n'entrent au tirage que par `select_model(cloud_keys=…)`. Depuis le 2026-12-02 : après une LECTURE de la liste du fournisseur, la ligne qu'aucune clé n'ouvre reçoit la marque `unlisted_at` et son manifeste SORT du corpus (`models.unlisted_q`, comme une désinstallation) — le retrait d'une clé par son compte ne marque rien ; et un fournisseur qui répond « modèle inconnu » (404) fait relire ses clés tout de suite (`note_unknown_model`, une fois par dix minutes, une fois par jour pour le même modèle) — sans attendre la sonde nocturne. Depuis le 2026-12-14, le niveau « cloud si WAMA est saturé » ouvre ses distants au tirage QUAND le modèle local tiré l'est (`local_is_saturated` : il ne tient pas en VRAM et la carte ne se libère pas dans le délai du compte) — la bascule vit dans le tirage commun (`auto_model.relieved_by_cloud`)
+`served_elsewhere` dit quels modèles sont LE MÊME, servi ailleurs (dépôt du Hub déclaré). Un modèle servi par une clé d'API entre au catalogue comme les autres (ligne `<source>:<id>`, `execution='cloud'`, le modèle porte son moteur et le fournisseur s'en DÉRIVE) : découverte par la clé de CHAQUE utilisateur (`GET /models` à l'enregistrement), le catalogue porte l'UNION, et `retire_unlisted` MARQUE ce que la source ne liste plus au lieu de le supprimer — une clé qui ne voit plus un modèle ne prouve pas qu'il a disparu. Ces lignes n'entrent au tirage que par `select_model(cloud_keys=…)`. Depuis le 2026-12-02 : après une LECTURE de la liste du fournisseur, la ligne qu'aucune clé n'ouvre reçoit la marque `unlisted_at` et son manifeste SORT du corpus (`models.unlisted_q`, comme une désinstallation) — le retrait d'une clé par son compte ne marque rien ; et un fournisseur qui répond « modèle inconnu » (404) fait relire ses clés tout de suite (`note_unknown_model`, une fois par dix minutes, une fois par jour pour le même modèle) — sans attendre la sonde nocturne. Depuis le 2026-12-14, le niveau « cloud si WAMA est saturé » ouvre ses distants au tirage QUAND le modèle local tiré l'est (`local_is_saturated` : il ne tient pas en VRAM et la carte ne se libère pas dans le délai du compte) — la bascule vit dans le tirage commun (`auto_model.relieved_by_cloud`)
 
 - **Domicile** : `wama/model_manager/services/cloud_models.py` · **doc** : [docs/construction/suivi/ROADMAP.md §8d](../construction/suivi/ROADMAP.md)
 - **Module** : Modèles DISTANTS au catalogue — découverte par la clé d'un UTILISATEUR (ROADMAP §8d Phase 3, 4b).
-- **API publique** (31) :
+- **API publique** (32) :
   - `abilities_for(task: str, remote_type: str='') -> dict` — Drapeaux `ModelAbility` qu'une TÂCHE distante garantit — ceux que `select_model(requires=…)`
   - `declared_family(model_key: str) -> dict` — Déclaration de la famille de `model_key` (`FAMILLES_DISTANTES`), ou {}.
   - `served_identity(model_key: str, item: dict)` — L'identité d'un modèle distant : le dépôt que sa liste NOMME (`provenance.cloud_identity`),
+  - `served_elsewhere(model_keys, among) -> dict` — `{clé: {clé, …}}` — pour chaque modèle de `model_keys`, ceux d'`among` (des clés, ou un
   - `class CloudDiscoveryError(RuntimeError)` — Découverte impossible — message lisible par l'utilisateur, jamais la clé.
   - `task_and_type(remote_type: str)` — (tâche NÔTRE, model_type) d'un type annoncé par le fournisseur, ou (None, None).
   - `type_from_modalities(architecture: dict) -> str` — Type (tag HuggingFace) d'un modèle décrit par ses MODALITÉS — la forme d'OpenRouter
@@ -2007,7 +2023,7 @@ Rôles wama-dev-ai (librarian, model, scout, integrator, codegen) et bac à sabl
 
 - **Domicile** : `wama/common/services/dev_tools.py` · **doc** : [docs/construction/suivi/ROADMAP.md §8d](../construction/suivi/ROADMAP.md)
 - **Module** : Outils de DÉVELOPPEMENT de WAMA — la surface du serveur MCP « wama-dev » (ROADMAP §8d Phase 3, étape 3).
-- **API publique** (36) :
+- **API publique** (37) :
   - `class DevToolError(ValueError)` — Refus LISIBLE — rendu comme `{'error': …}`, jamais comme une trace.
   - `base_dir() -> Path`
   - `jobs_dir() -> Path`
@@ -2017,7 +2033,7 @@ Rôles wama-dev-ai (librarian, model, scout, integrator, codegen) et bac à sabl
   - `sandbox_manifest(path: str) -> str` — Le manifeste d'où une app naît DE ZÉRO — un brouillon du corpus (`manifests/app_drafts/`)
   - `sandbox_command(action: str, app: str='', target: str='', owner: str='', manifest: str='') -> list`
   - `regen_check_command(app: str) -> list` — `--force` n'est JAMAIS ajouté : la garde du harnais (refus sur dev/main) reste entière.
-  - `start_job(user, tool: str, argv: list, env: dict=None, shown: list=None) -> dict` — Lance `argv` détaché ; le journal et le code de retour sont écrits à côté de la fiche.
+  - `start_job(user, tool: str, argv: list, env: dict=None, shown: list=None, proves: str='') -> dict` — Lance `argv` détaché ; le journal et le code de retour sont écrits à côté de la fiche.
   - `job_state(job_id: str, with_log: bool=True) -> dict`
   - `cut_with_notice(text: str, limit: int, job_id: str) -> str` — `text` borné à `limit`, la coupure DITE avec le geste qui donne la suite (2026-10-30, fil
   - `failed_tests(log: str) -> list` — Les tests ROUGES d'un journal, chacun avec sa ligne et son erreur — « <test> — <fichier:ligne> :
@@ -2052,7 +2068,7 @@ LE GESTE qui manquait au mécanisme de visibilité : `PROFILES_PERMISSIONS §7.5
 
 - **Domicile** : `wama/common/services/sharing.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : PARTAGE d'un élément de file — la première INTERFACE du mécanisme de visibilité.
-- **API publique** (42) :
+- **API publique** (43) :
   - `share_mode(key: str) -> dict` — La déclaration d'un mode (`SHARE_MODES`), ou celle de la lecture si la clé est inconnue.
   - `instance_registries() -> dict` — `{surface: registre}` des familles qui se partagent par la modale sans être des cards :
   - `instance_models() -> dict` — `{surface: modèle}` des familles d'`instance_registries`.
@@ -2080,6 +2096,7 @@ LE GESTE qui manquait au mécanisme de visibilité : `PROFILES_PERMISSIONS §7.5
   - `consent_subject(element) -> str` — Ce que l'élément porte d'une personne (« la voix d'une personne »), ou '' — DÉCLARÉ par
   - `portees_offrables(user) -> list` — Ce que CET utilisateur peut offrir, avec les cibles réelles de chaque portée.
   - `scope_since(obj)` — Depuis quand `obj` est partagé à sa portée COURANTE, ou None (privé, ou partagé avant que
+  - `shared_since(obj)` — Depuis quand `obj` est partagé, à une portée ou à une personne — le premier partage, même remplacé depuis par un
   - `partager(user, element, visibility, org_unit_id=None, project_id=None, consent: bool=False) -> dict` — Applique la portée à l'élément ET à son lot. Rend un compte-rendu.
   - `moderate_scope(admin, element, visibility, org_unit_id=None, project_id=None) -> dict` — La portée qu'un ADMINISTRATEUR pose en ARBITRE sur un élément qui n'est pas le sien — un
   - `partager_lot(user, lot, modele_element, visibility, org_unit_id=None, project_id=None, consent: bool=False) -> dict` — Partage un LOT ENTIER : le lot et TOUS ses éléments.
@@ -2150,7 +2167,7 @@ D'OÙ vient le fichier qu'une card consomme. La frontière était déjà tracée
 
 - **Domicile** : `wama/common/utils/provenance.py` · **doc** : [docs/construction/exploitation/MEDIA_STORAGE_TIERING.md](../construction/exploitation/MEDIA_STORAGE_TIERING.md)
 - **Module** : PROVENANCE D'UNE ENTRÉE — d'où vient le fichier qu'une card consomme.
-- **API publique** (15) :
+- **API publique** (21) :
   - `sha256_of(chemin, *, limite=SEUIL_EMPREINTE_OCTETS)` — Empreinte d'un fichier, ou `''` s'il est trop gros / illisible. Ne lève jamais. Un
   - `fresh_sha256(path) -> str` — Empreinte relue sur le disque, sans cache ni seuil : pour le geste qu'on ne défait pas (effacer
   - `git_blob_sha1(path) -> str` — Identifiant git d'un fichier — `sha1("blob <taille>\0" + contenu)`, l'empreinte que le Hub
@@ -2162,7 +2179,7 @@ D'OÙ vient le fichier qu'une card consomme. La frontière était déjà tracée
   - `is_own_result(instance, path) -> bool` — `path` est-il un RÉSULTAT que cette card déclare (`send_to.sorties_de`) ? Un résultat n'a pas de
   - `is_own_file(instance, path) -> bool` — `path` est-il à cette card — son résultat (`is_own_result`), ou un fichier qu'elle PORTE et qui vit
   - `input_origins(instance) -> list` — Les traces de cette card qui nomment la source d'une ENTRÉE. `record_origin` en écrivait aussi, à
-  - `sync_input_lineage(instance, user=None) -> None` — La FILIATION des entrées (`ROUTE §10.7.17`, marche ② — 2026-12-26) : les liens « entrée » de
+  - `sync_input_lineage(instance, user=None, *, card_of=None) -> None` — La FILIATION des entrées (`ROUTE §10.7.17`, marche ② — 2026-12-26) : les liens « entrée » de
   - `ref_for(source_path)` — Adresse d'une source : son chemin relatif à `MEDIA_ROOT` s'il y vit, sinon son chemin brut.
   - `record_import(instance, field, source_path, *, kind='temp')` — La moitié complémentaire de `copy_into_app_input`, pour le motif « copier PUIS créer ».
   - `record_origin(copy_path, *, kind, ref, source_path=None)` — La provenance de TOUTES les cards qui portent cette copie, retrouvées par son chemin.
@@ -2201,16 +2218,21 @@ UNE brique pour tout service externe qui limite son débit : la NOTE de saturati
 
 - **Domicile** : `wama/common/services/source_quota.py` · **doc** : [docs/construction/suivi/ROADMAP.md §8d](../construction/suivi/ROADMAP.md)
 - **Module** : Quotas des SERVICES EXTERNES — une seule brique pour tous (`ROADMAP §8d` étape 3, 2026-10-14).
-- **API publique** (12) :
+- **API publique** (17) :
   - `saturation_scope(user, source: str) -> str` — Portée de la limite de `source` pour `user` — elle tient à la CLÉ : la sienne s'il l'a
   - `note_saturation(source: str, *, scope: str, seconds: float, reason: str, model: str='') -> None` — Note `source` saturée pour la portée `scope` (`saturation_scope`, ou `ALL_KEYS` pour une
   - `saturated_sources(scopes: dict) -> dict` — {source: motif} des sources notées saturées — `scopes` : {source: portée de la clé}. Une
   - `saturated_models(keys, scopes: dict) -> dict` — {clé de catalogue: motif} des MODÈLES notés en panne parmi `keys` (`<source>:<modèle>`) —
   - `saturation_reason(user, source: str, model: str='') -> str` — Le motif de saturation de `source` pour `user` (« limite de débit », « indisponible »), ou '' —
+  - `note_refusal(source: str, scope: str, model: str='', *, wait_s: float, reason: str, retry_after_s: float=0.0, headers=None) -> None` — Un refus de DÉBIT réel, noté et appris — UNE règle pour le chat et la transcription : la note
   - `record(source: str, scope: str, model: str='', *, tokens: int=0, now: float=None) -> None` — Compte UN appel servi par `source` (et ses `tokens`, s'ils sont connus).
   - `used(source: str, scope: str, bucket: str, unit: str, window_s: int, now: float=None) -> int` — Ce qui a été servi sur les `window_s` DERNIÈRES secondes — estimation glissante : la
+  - `announced_limits(headers) -> list` — Les plafonds que le service ANNONCE dans ses en-têtes (`x-ratelimit-*`, la forme d'OpenAI) —
+  - `learn_announced(source: str, scope: str, model: str, headers) -> bool` — Retient les plafonds qu'une réponse, servie ou refusée, annonce : le tirage écarte alors le
   - `learn_from_refusal(source: str, scope: str, model: str='', *, retry_after_s: float=0.0, now: float=None) -> int` — Un refus de débit RÉEL : ce qui a été servi sur la fenêtre devient le plafond de cette
   - `exhausted(source: str, scope: str, model: str='', now: float=None) -> str` — '' si `source` peut encore servir `model` à cette clé ; sinon le motif — le plafond (déclaré
+  - `in_background()` — Le temps d'un travail que personne n'attend (un banc) : ses appels passent par
+  - `background_room(source: str, scope, model: str='', *, sleep=time.sleep, clock=time.time) -> bool` — Vrai si l'appel peut partir : toujours hors d'un travail de fond. En fond, un plafond CONNU
   - `pace_interval(source: str) -> float` — L'écart minimal entre deux appels que les plafonds DÉCLARÉS de `source` imposent, en
   - `wait_for_room(source: str, scope: str, model: str='', *, max_wait_s: float=10.0, sleep=time.sleep, clock=time.time) -> bool` — Attend que `source` puisse recevoir un appel de cette clé, au plus `max_wait_s` secondes.
   - `unavailable_keys(keys, scope_of) -> dict` — {model_key: motif} des clés de catalogue `<source>:<modèle>` que le tirage automatique doit
@@ -2236,7 +2258,7 @@ UNE règle pour reprendre un appel à une source externe : ce qui se reprend (co
 
 - **Domicile** : `wama/common/utils/network_retry.py` · **doc** : [wama/model_manager/PROSPECTION_PIPELINE.md](../../wama/model_manager/PROSPECTION_PIPELINE.md)
 - **Module** : Reprendre un appel à une source externe après une panne PASSAGÈRE — une règle, tous les appelants.
-- **API publique** (10) :
+- **API publique** (11) :
   - `status_of(exc)` — Le statut HTTP que porte l'erreur (ou celle qu'elle enveloppe), sinon None.
   - `model_answer(text: str) -> bool` — L'échec que dit `text` est-il ce que le MODÈLE a rendu (`MODEL_ANSWER_SIGNATURES`) ?
   - `replied(text: str) -> bool` — L'échec que dit `text` est-il une RÉPONSE du modèle, à garder comme telle — une boucle
@@ -2445,7 +2467,7 @@ Route unique vers les LLM (tiers déclaratifs, sélection catalogue, Ollama loca
 
 - **Domicile** : `wama/common/utils/llm_utils.py`
 - **Module** : WAMA Common — LLM utilities Shared Ollama client for use in Celery workers (transcriber, describer, ...).
-- **API publique** (36) :
+- **API publique** (37) :
   - `get_describer_model(content_type: str, output_style: str) -> str` — Return the Ollama model name to use for a given (content_type, output_style) pair.
   - `designated_local_model(key: str, role: str='langage', owner: str='Cette application') -> str` — Le nom Ollama d'une clé `ollama:<nom>` ; `ValueError` pour toute autre source.
   - `card_llm(key: str, auto=None, owner: str='Cette application', *, app_id: str=None, field: str='llm_model')` — `(nom, fournisseur)` du modèle de langage qu'une card demande : sous « auto », `auto()`
@@ -2459,6 +2481,7 @@ Route unique vers les LLM (tiers déclaratifs, sélection catalogue, Ollama loca
   - `modele_par_defaut() -> str` — Modèle LLM à utiliser quand l'appelant n'en impose aucun — résolu, jamais figé.
   - `modele_par_tier(tier: str='default', exige=None, priority=None, prefer_loaded: bool=True) -> str` — Résolution PUBLIQUE d'un tier (`heavy`/`default`/`fast`) — même mécanique que
   - `ollama_chat(messages: list, model: str='', num_predict: int=2048, num_ctx: Optional[int]=None, think: bool=True, timeout: float=180.0, keep_alive: Optional[str…` — Send a chat request to the local Ollama server.
+  - `local_error_text(model: str, exc) -> str` — L'échec d'un appel à Ollama, écrit pour que la règle commune le reconnaisse
   - `declared_llm_source(provider: str)` — La source `external_sources` d'un fournisseur DISTANT que `llm_chat` sait appeler, ou None.
   - `openai_compatible_source(provider: str) -> str` — La source `external_sources` d'un fournisseur qui parle le protocole OpenAI depuis une
   - `default_cloud_model(provider: str) -> str` — Modèle par défaut d'un fournisseur cloud : réglage déclaré, sinon celui de sa source
@@ -2467,7 +2490,7 @@ Route unique vers les LLM (tiers déclaratifs, sélection catalogue, Ollama loca
   - `note_provider_failure(provider: str, exc, wait_s: float, scope, model: str='') -> None` — Note le fournisseur saturé quand l'échec le dit (`provider_saturation`) — le tirage
   - `llm_chat(messages: list, model: str=None, provider: str=None, num_predict: int=2048, num_ctx: Optional[int]=None, think: bool=True, timeout: float=180.0, api_k…` — Unified LLM chat function — provider-agnostic entry point.
   - `image_to_b64(image_path: str, max_side: int=0) -> str` — Une image du disque, encodée en base64 pour un appel de modèle. `max_side` : son plus grand
-  - `with_image_parts(messages: list) -> list` — Les messages au format d'un fournisseur DISTANT : les images d'un message (`images`, la clé
+  - `with_image_parts(messages: list, max_bytes: int=0, beside=None) -> list` — Les messages au format d'un fournisseur DISTANT : les images d'un message (`images`, la clé
   - `tool_call_text(name: str, arguments) -> str` — Un appel d'outil NATIF (nom + arguments JSON du fournisseur) rendu dans la forme texte de
   - `chat_with_catalog_model(catalog_key: str, messages: list, *, user=None, num_predict: Optional[int]=None, think: Optional[bool]=None, timeout: Optional[float]=N…` — Un appel LLM désigné par une CLÉ DE CATALOGUE (`ollama:qwen3.8:latest`,
   - `chat_with_source(source: str, model_id: Optional[str], messages: list, *, user=None, num_predict: Optional[int]=None, think: Optional[bool]=None, timeout: Opti…` — Un appel à un fournisseur LLM DÉCLARÉ (`external_sources`, type `llm` : Albert, API
@@ -2510,7 +2533,7 @@ Délègue une tâche de développement au CLI Claude Code en headless — lectur
   - `chemin_cli() -> str` — Chemin du CLI Claude Code, ou lève une erreur explicite.
   - `declared_model_ids() -> tuple` — Identifiants de modèle que l'abonnement DÉCLARE (`ExternalSource.declared_models` de la
   - `wama_mcp_config(user) -> tuple` — `(config JSON, {variable: jeton})` de la surface `wama` du serveur MCP pour `user` — ou
-  - `prepare(prompt: str, *, outils=OUTILS_LECTURE, ecriture: bool=False, user=None, model: str='', mcp: bool=True) -> dict` — La commande du CLI et son environnement, GARDES COMPRISES — `{'argv', 'env'}` ou
+  - `prepare(prompt: str, *, outils=OUTILS_LECTURE, ecriture: bool=False, user=None, model: str='', mcp: bool=True, by_stdin: bool=False) -> dict` — La commande du CLI et son environnement, GARDES COMPRISES — `{'argv', 'env'}` ou
   - `read_output(raw: str) -> dict` — Le résultat d'une sortie `--output-format json` déjà écrite — celle d'une tâche détachée,
   - `demander(prompt: str, *, cwd: str | None=None, delai: int=DELAI_DEFAUT, outils=OUTILS_LECTURE, ecriture: bool=False, user=None, model: str='', mcp: bool=True)…` — Soumet UNE tâche à Claude Code et rend son résultat.
 
@@ -2525,12 +2548,14 @@ Casse et accents repliés, bords retirés (`fold`) : la recherche de fichiers (`
 
 ### Export document
 
-Génère PDF (fpdf2) / DOCX (python-docx) depuis les résultats d'app
+Génère PDF (fpdf2) / DOCX (python-docx) depuis les résultats d'app ; et le rendu de tout texte que WAMA assemble lui-même — titre, en-tête, sections — en Markdown, texte, PDF ou Word (`render_text_document` : une discussion exportée, le document de sortie de l'assistant)
 
 - **Domicile** : `wama/common/utils/document_export.py`
 - **Module** : WAMA — Document Export Utilities Génération de fichiers PDF (fpdf2) et DOCX (python-docx) à partir des résultats des applications Describer et Transcriber.
-- **API publique** (9) :
+- **API publique** (11) :
   - `strip_markdown(text: str) -> str` — Le texte SANS sa mise en forme Markdown, paragraphes gardés — pour le PDF, le DOCX et, depuis
+  - `class DocumentTooLong(ValueError)` — Un texte trop long pour un format mis en page : le message dit sa taille, la borne et les
+  - `render_text_document(title: str, sections, fmt: str='md', meta=()) -> bytes` — UN document de texte rendu dans `fmt` (`TEXT_DOCUMENT_FORMATS`) : son titre, ses lignes
   - `generate_description_pdf(description) -> bytes` — Generate a PDF from a Description instance.
   - `generate_description_docx(description) -> bytes` — Generate a DOCX from a Description instance. Returns raw bytes.
   - `generate_transcript_txt(transcript) -> bytes` — Génère un .txt mis en forme : avant-propos (titre/date/intervenants) + blocs
@@ -2607,11 +2632,11 @@ Encode un texte/URL en PNG/SVG (segno, déterministe) — QR d'appariement de la
 
 ### Historique de conversation (serveur)
 
-L'historique de l'assistant côté SERVEUR — remplace le localStorage web et le dict en mémoire de la passerelle (perdus au changement de navigateur / au redémarrage). COUCHE AU-DESSUS du moteur, jamais une dépendance : run_assistant_turn continue d'accepter un history explicite (moteur sans état, testable sans base). Consommé par la vue web ET la passerelle de canaux (gateway/core, discord_bot) — cf. ROADMAP §19.5. Depuis le 2026-12-04, PLUSIEURS discussions au web : le menu du chat (`ai_chat_threads`) et l'outil de l'assistant jouent `act_on_thread` ; le compte retient celle qui est ouverte (`open_key`). Depuis le 2026-12-06, le MÊME fil partout : un message privé Discord reprend un fil du web par son numéro (`find`, `key_in`), et l'inverse ; chaque tour garde OÙ il a été dit (`place_of`, `said_on`, `address_of`) ; un fil de salon (`shared`) ne se liste ni ne se reprend ; les commandes `/discussions`, `/nouvelle`, `/reprendre`. Depuis le 2026-12-23, une FAMILLE À AUTEUR (registre `discussions`, `user_discussions`) : la page « Mes discussions » sur les briques communes (tuiles, filtre, volet, menu « … »), le partage EN LECTURE par la modale commune (`ScopedVisibility`) — lue, jamais reprise par qui la reçoit (`read_discussion`)
+L'historique de l'assistant côté SERVEUR — remplace le localStorage web et le dict en mémoire de la passerelle (perdus au changement de navigateur / au redémarrage). COUCHE AU-DESSUS du moteur, jamais une dépendance : run_assistant_turn continue d'accepter un history explicite (moteur sans état, testable sans base). Consommé par la vue web ET la passerelle de canaux (gateway/core, discord_bot) — cf. ROADMAP §19.5. Depuis le 2026-12-04, PLUSIEURS discussions au web : le menu du chat (`ai_chat_threads`) et l'outil de l'assistant jouent `act_on_thread` ; le compte retient celle qui est ouverte (`open_key`). Depuis le 2026-12-06, le MÊME fil partout : un message privé Discord reprend un fil du web par son numéro (`find`, `key_in`), et l'inverse ; chaque tour garde OÙ il a été dit (`place_of`, `said_on`, `address_of`) ; un fil de salon (`shared`) ne se liste ni ne se reprend ; les commandes `/discussions`, `/nouvelle`, `/reprendre`. Depuis le 2026-12-23, une FAMILLE À AUTEUR (registre `discussions`, `user_discussions`) : la page « Mes discussions » sur les briques communes (tuiles, filtre, volet, menu « … »), le partage EN LECTURE par la modale commune (`ScopedVisibility`) — lue, jamais reprise par qui la reçoit (`read_discussion`). Depuis le 2026-12-25 : les tours qui COURENT dans une discussion se rangent, un par marque, et disent ce qu'ils font (`turn_running`, `note_running`, `other_turns`) ; une discussion s'EXPORTE entière en fichier, rapports des sous-agents compris (`user_discussions.export`, bouton ⬇ commun), et l'assistant rend un document de sortie dans les fichiers du compte (`write_document`, outil `make_document`). Depuis le 2026-12-26 : ↑ / ↓ du chat rappelle les 100 derniers messages envoyés de la discussion (`sent_messages`), et la question d'un tour tué avec son serveur revient au fil (`record_lost_turns`)
 
 - **Domicile** : `wama/common/services/conversation_store.py` · **doc** : [docs/construction/suivi/ROADMAP.md §19.5](../construction/suivi/ROADMAP.md)
 - **Module** : Store de conversation — l'historique de l'assistant, côté SERVEUR.
-- **API publique** (32) :
+- **API publique** (42) :
   - `thread(user, surface: str='web', thread_key: str='', shared: bool=False) -> Conversation` — Le fil de cet utilisateur pour cette surface — créé au besoin. Une clé `#<numéro>` (`ref_of`)
   - `ref_of(conversation) -> str`
   - `find(user, surface: str='web', thread_key: str='')` — Le fil que cette clé désigne pour cette surface, sans le créer, sinon None : le sien, ou — par
@@ -2632,13 +2657,23 @@ L'historique de l'assistant côté SERVEUR — remplace le localStorage web et l
   - `speaking_place(user) -> tuple` — `(surface, clé du fil, partagé)` du tour en cours — hors d'un tour, la discussion ouverte au web.
   - `history(conversation, limite: int=MAX_TOURS) -> list` — Les derniers tours du fil, au format attendu par `run_assistant_turn`.
   - `record_exchange(conversation, message: str, resultat: dict, place: str='') -> None` — Enregistre le tour utilisateur ET la réponse de l'assistant, en une transaction.
+  - `sent_messages(conversation, limit: int=SENT_LIMIT) -> list` — Ce que l'utilisateur a ENVOYÉ dans cette discussion, du plus ancien au plus récent, tel qu'il
   - `last_loaded_domain(conversation, limite: int=MAX_TOURS) -> str` — Domaine chargé au cours du fil (`charger_competence`, du plus récent au plus ancien), ou ''.
   - `display_entries(conversation, limite: int=60) -> list` — Les derniers tours du fil au format d'AFFICHAGE d'une surface : les étapes d'outils
   - `open_key(user, surface: str='web') -> str` — La clé du fil OUVERT de ce compte sur cette surface ('' = le fil d'origine).
   - `remember_open(user, thread_key: str, surface: str='web') -> str` — Retient le fil ouvert — celui qu'on choisit, et celui où l'on vient d'écrire.
   - `title_of(user, thread_key: str='', surface: str='web') -> str`
-  - `running_message(user, thread_key: str='', surface: str='web') -> str | None` — La question à laquelle l'assistant répond EN CE MOMENT dans cette discussion, sinon None.
-  - `turn_running(user, thread_key: str, message: str, surface: str='web')` — Le temps d'un tour, la discussion dit qu'il COURT (2026-12-04) : quittée ou rechargée en pleine
+  - `running_turns(user, thread_key: str='', surface: str='web') -> list` — Les tours qui COURENT dans cette discussion, du plus ancien au plus récent — chacun
+  - `keep_shown(on_event)` — L'écouteur d'un tour en flux, qui RETIENT ce qu'il montre : `{'said', 'steps'}` — le texte déjà
+  - `shown_by(mark: dict) -> dict` — Ce qu'un tour qui court a DÉJÀ montré (`keep_shown`) : `{'said', 'steps'}`, vide s'il n'a encore
+  - `record_lost_turns(user, thread_key: str='', surface: str='web') -> int` — Écrit au fil les questions dont le tour est mort avec son serveur ; rend leur nombre. L'échange
+  - `running_message(user, thread_key: str='', surface: str='web') -> str | None` — La question à laquelle l'assistant répond EN CE MOMENT dans cette discussion, sinon None —
+  - `turn_running(user, thread_key: str, message: str, surface: str='web', place: str='')` — Le temps d'un tour, la discussion dit qu'il COURT (2026-12-04) : quittée ou rechargée en pleine
+  - `running_slot()` — Le repère du tour en cours, à passer à un fil d'exécution qu'il lance (`note_running(slot=)`).
+  - `note_running(doing: str, *, wave: bool | None=None, slot=None) -> None` — Le tour dit CE QU'IL FAIT (« j'attends l'avis de trois agents », 2026-12-25) : lu par la page
+  - `other_turns(slot=None) -> list` — Les AUTRES tours qui courent dans la discussion du tour en cours — ceux qu'un message parti
+  - `claim_wave(doing: str, slot=None) -> list` — Le tour en cours PREND la vague de sa discussion : rend les vagues que d'AUTRES tours y
+  - `describe_running(mark: dict) -> str` — Un tour qui court, en une phrase — depuis quand, et ce qu'il fait s'il l'a dit.
   - `act_on_thread(user, action: str, thread_key: str='', title: str='', surface: str='web') -> str` — Joue un geste sur une discussion de `user` et rend la clé du fil ensuite OUVERT.
   - `rename(conversation, title: str) -> str` — Donne ce titre à la discussion — le menu du chat, l'assistant et la page des discussions
   - `clear(user, conversation_id: int) -> bool` — Supprime UN fil — uniquement l'un des SIENS.
@@ -2683,10 +2718,14 @@ Chaque étape d'outil porte son verdict (`ok`) et sa durée (`seconds`), écrits
 
 - **Domicile** : `wama/common/services/tool_trace.py` · **doc** : [docs/construction/ia/WAMA_HARNESS.md](../construction/ia/WAMA_HARNESS.md)
 - **Module** : La TRACE des outils de l'assistant devenue une MESURE — `WAMA_HARNESS §9`, chantier 3 (écart 6).
-- **API publique** (7) :
+- **API publique** (11) :
+  - `during_turn(steps)` — Le temps d'un appel d'outil, les étapes déjà jouées du tour se LISENT (`turn_steps`) : elles ne
+  - `turn_steps() -> list` — Les étapes du tour en cours, dans l'ordre joué ; `[]` hors d'un tour.
   - `result_error(result) -> str` — L'erreur que porte le résultat d'un outil, '' s'il a abouti — LA règle (contrat des outils :
   - `step_held(entry: dict) -> bool` — L'étape attend-elle l'accord de l'utilisateur (`pending_actions.hold`) ? Ni faite, ni refusée.
-  - `step(tool: str, args, result, *, started: float | None=None, **extra) -> dict` — Une étape d'outil telle que la trace la garde : `{tool, args, result, ok[, seconds]}` et ce
+  - `output_urls(result) -> list` — Les adresses que le résultat d'un outil désigne comme SES fichiers rendus (`OUTPUT_KEYS`), dans
+  - `rendered_files(result) -> list` — Les fichiers rendus d'un résultat, nommés : `[{'url', 'name'}]` — le nom que l'outil donne à
+  - `step(tool: str, args, result, *, started: float | None=None, **extra) -> dict` — Une étape d'outil telle que la trace la garde : `{tool, args, result, ok[, seconds][, files]}`
   - `step_ok(entry: dict) -> bool` — L'étape a-t-elle abouti ? Son champ `ok` ; pour une étape écrite avant lui, la même règle.
   - `family(tool: str) -> str` — La famille d'un outil : `development` (surface de développement, `dev_*`), `external` (un
   - `callable_tools() -> set` — Les outils que l'assistant peut appeler : le registre, la surface de développement, et le
@@ -2742,25 +2781,27 @@ Boucle agentique multi-surface (prompts, outils tool_api, local/cloud) — la vu
 
 - **Domicile** : `wama/common/services/assistant_engine.py`
 - **Module** : Moteur de l'assistant IA — boucle agentique multi-surface (chantier « passerelle de canaux », étape 0).
-- **API publique** (20) :
+- **API publique** (22) :
   - `web_voice_prompt(user, surface: str) -> str` — La consigne de voix et d'avatar de la surface web, avec l'état de CET utilisateur —
   - `surface_attaches_files(surface: str) -> bool` — La réponse de cette surface est-elle publiée par un ADAPTATEUR qui joint les fichiers ?
   - `turn_model_key(provider, llm_model) -> str` — Clé de CATALOGUE du modèle d'un tour (`albert:…`, `ollama:…`) — '' sans modèle nommé.
   - `expected_wait(model_key: str) -> float` — Attente APPRISE avant le premier texte d'un tour par ce modèle, en secondes — 0 tant
   - `assistant_settings(user) -> dict` — Réglages DURABLES de l'assistant pour `user` (brique commune `user_settings`, app
   - `check_chat_model(user, model_key: str) -> tuple` — Un modèle de conversation est-il CHOISISSABLE par `user` ? `(None, 0)` si oui, sinon
+  - `not_installed_reason(row, user) -> str` — Le refus d'un modèle ABSENT, pour les surfaces sans modale (`!modele`, l'API) : ce que la page
   - `set_chat_model(user, model_key: str) -> dict` — Change le modèle de conversation de `user` — le réglage durable `assistant.model`.
   - `kept_turn_model(key: str) -> str` — Le modèle que l'assistant a tiré sous `key` (cache PARTAGÉ : web, API, canaux, workers),
   - `keep_turn_model(key: str, model_key: str) -> None` — Retient `model_key` comme le modèle tiré sous `key`, pour `KEPT_TURN_MODEL_SECONDS`.
   - `resolve_turn_model(user, provider=None, model=None, domain=None, quality_intent=None, report=None) -> tuple` — (fournisseur, modèle) d'un tour — le fournisseur SE DÉRIVE du modèle, comme partout
   - `thinking_wanted(quality_intent) -> bool` — La réflexion du modèle est-elle demandée pour ce réglage de curseur ?
   - `delegation_wanted(settings: dict) -> bool` — Les sous-agents sont-ils proposés au modèle ? Le geste commun « auto + curseur + manuel » :
-  - `native_tool_list(user, dev_tools: list=(), names=None) -> list` — La liste des outils au format standard (`tools=`) que reçoit un modèle déclaré
+  - `native_tool_list(user, dev_tools: list=(), names=None) -> list` — Les outils déclarés (`tools=`) à un modèle qui perd un appel non déclaré : leur NOM, celui des
   - `turn_modules() -> list` — Les modules de WAMA que le code d'un tour (`_TURN_CODE`) importe À LA DEMANDE (dans une fonction),
   - `warm_up_in_background(log=logger, who: str='', only=None) -> None` — `warm_up` dans un fil démon, dit au journal — pour un processus qui sert tout de suite (bot
   - `warm_up(only=None) -> dict` — Remplit les caches de processus du tour d'assistant — `{étape: secondes | 'erreur : …'}`.
   - `message_with_deposits(text: str, paths) -> str` — Le message d'un tour qui DÉPOSE des fichiers dans l'espace de l'utilisateur — UNE graphie
   - `split_deposits(message: str) -> tuple` — `(en-tête, texte)` d'un message écrit par `message_with_deposits` — `('', message)` sans
+  - `typed_message(message: str) -> tuple` — `(texte, chemins joints)` d'un message tel que l'utilisateur l'avait composé — la lecture inverse
   - `conversation_turn(user, message: str, *, surface: str='web', thread_key: str='', provider: str=None, model: str=None, domain: str=None, on_event=None, page: st…` — UN tour, avec historique PERSISTÉ côté serveur — la voie normale pour une surface.
   - `run_assistant_turn(user, message: str, provider: str=None, model: str=None, history: list=None, domain: str=None, surface: str='web', on_event=None, escalated_…` — UN tour de conversation avec l'assistant WAMA — cœur SANS ÉTAT, commun à toutes les
 
@@ -2837,10 +2878,12 @@ Traduit un texte d'une langue à l'autre : passthrough si source = cible, cache 
 
 - **Domicile** : `wama/common/utils/translator.py` · **doc** : [docs/construction/suivi/ROADMAP.md §10](../construction/suivi/ROADMAP.md)
 - **Module** : TranslatorService (ROADMAP §10.B) — exécute une décision de routing langue ([[lang_routing]]).
-- **API publique** (8) :
+- **API publique** (10) :
   - `refusal_reply(source: str, reply: str) -> bool` — `reply` REFUSE-t-il de traduire `source` ? Vrai quand la réponse s'ouvre sur une excuse ou un
   - `pair_fallback_said(pair: str, report: dict) -> str` — La phrase qui dit qu'un tirage de traducteur pour `pair` s'est rabattu sur un groupe plus large
   - `drawn_translator(user, report: dict=None, exclude=(), pair: str='') -> str` — Le traducteur d'un appel qui n'en désigne aucun : pour un compte CONNU, le tirage commun de
+  - `answer_bound(text: str, capabilities: dict) -> int` — Le budget de réponse d'un traducteur distant pour `text` : la marge du raisonnement, sauf pour un
+  - `whole_answer(model: str, call) -> tuple` — `(texte, None)` ou `(None, erreur)` de `call(outcome)` — une réponse COUPÉE à sa longueur maximale
   - `local_chat(prompt: str, *, temperature, timeout) -> tuple` — La consigne `prompt` traduite par le modèle LOCAL (`LOCAL_MODEL`, Ollama hôte) —
   - `class TranslatorService`
   - `glossary_terms(glossary) -> list` — Les termes d'un glossaire : une liste telle quelle, un TEXTE un terme par ligne (la forme
@@ -3180,8 +3223,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (228) :
-  - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
+- **API publique** (240) :
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
   - `takes_confirm(fn) -> bool` — L'outil prend-il `confirm` — la forme par laquelle il exécute un geste à confirmer, une fois
@@ -3208,7 +3250,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `fold_side_panels(user, folded: bool=True) -> dict` — Fold or unfold the two side panels of the page (file explorer on the left, panel on the
   - `show_full_screen(user, on: bool=True) -> dict` — Show the centre of the page full screen, without the header, the side panels and the footer — "mets
   - `use_hand_mode(user, on: bool=True) -> dict` — Turn the HAND mode on or off — driving a 3D scene with the hands, through the webcam ("active
-  - `open_page(user, page: str, domain: str='', tab: str='', item: int=0, view: str='') -> dict` — Take the user to a WAMA page — an application ("emmène-moi sur l'Anonymizer", "ouvre la
+  - `open_page(user, page: str, domain: str='', tab: str='', item: int=0, view: str='', demo: str='') -> dict` — Take the user to a WAMA page — an application ("emmène-moi sur l'Anonymizer", "ouvre la
   - `get_page_bricks(user, page: str) -> dict` — Describe the BRICKS of a WAMA page: the panels it shows (what each does, and its keyboard
   - `set_brick_keys(user, brick: str, action: str='', keys: list=None) -> dict` — Give keyboard keys to an action of a UI brick, for this user only — what a click on a key
   - `set_overlay_layers(user, layers: dict=None, family: str=None) -> dict` — Show or hide LAYERS of the overlays — what is drawn over an image or a video to look at it
@@ -3222,6 +3264,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `add_page_brick(user, page: str, brick: str) -> dict` — Put a UI brick (a panel) on a page, for this user only — what dropping it from the brick
   - `arrange_page_brick(user, page: str, gesture: str, brick: str, target: str='', side: str='', index: int=None, zone: str='', width: float=0, rows: int=0) -> dict` — Rearrange a page of this user by ONE gesture on one brick, as its title, its border or its menu
   - `set_brick_opacity(user, opacity: int=None) -> dict` — Set how visible the frame and the background of the bricks are on every page of this user while the
+  - `set_card_density(user, density: str) -> dict` — Set how much the cards of every queue of this user show. Whatever the density, the card one touches is shown
   - `get_media_asset_url(user, asset_id: int) -> dict` — Get the file URL of a specific media library asset.
   - `fetch_url_to_my_files(user, url: str) -> dict` — Put the file or page at an http(s) ADDRESS into the user's Temp folder, without creating any
   - `inspect_user_file(user, file_path: str) -> dict` — Ask WAMA what it can do with one of the user's files: which app PORT can take it
@@ -3286,6 +3329,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `memory_recall(user, query: str, k: int=5, include_rag: bool=True, include_memory: bool=True, niveaux: list=None) -> dict` — Cherche dans la mémoire et les documents de l'utilisateur (`WAMA_MEMORY.md`).
   - `search_docs(user, query: str, k: int=5) -> dict` — Search WAMA's OWN documentation — how an app is used, what a setting means, and (for
   - `read_doc(user, doc: str, section: str='') -> dict` — Read one of WAMA's documents: its outline, or one section with its sub-sections.
+  - `describe_tools(user, names: list) -> dict` — The full instructions of the tools you name (a list): what each does, every argument, its accepted values.
   - `charger_competence(user, domaine: str, question: str='') -> dict` — Load a specialised competence (role skill) and the matching laboratory context.
   - `ask_claude_code(user, task: str, write: bool=False, timeout: int=300, model: str='') -> dict` — Delegate a DEVELOPMENT task to Claude Code, running on the owner's subscription.
   - `list_my_items(user, app: str='', limite: int=25, statut: str='all', q: str='') -> dict` — List what the user has produced across ALL apps — one vocabulary instead of ten.
@@ -3371,17 +3415,19 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `set_my_assistant_model(user, model_key: str) -> dict` — Change the model YOU (the assistant) think with for this user — when the user NAMES the model
   - `manage_my_discussion(user, action: str, discussion_id: int=0, title: str='') -> dict` — Start, open, rename or delete one of the user's discussions with you, where they are talking to
   - `read_discussion(user, discussion_id: int, limit: int=40) -> dict` — Read a discussion with you that the user can see — one of theirs, or one someone shared with
+  - `make_document(user, title: str='', text: str='', source: str='', format: str='md', discussion_id: int=0) -> dict` — Hand the user a FILE: a document written into their files, that the chat shows as a link and a
   - `list_my_binders(user) -> dict` — List the user's binders (« classeurs »): what they file cards, batches and other elements in,
   - `list_binder_kinds(user) -> dict` — The kinds a binder can have, and what the user can attach to each: one of their projects, one of the
   - `read_binder(user, binder_id: int) -> dict` — What one of the user's binders, or one they received, contains, grouped by family (an app's cards and batches, datasets,
   - `manage_my_binder(user, action: str, binder_id: int=0, name: str='', parent_id: int=0, tone: str='', kind: str='', subject: str='', consent: bool=False) -> dict` — Create, rename, recolour, move, give a kind to or delete one of the user's binders. Deleting a binder
   - `file_in_binder(user, binder_id: int, family: str, ids: list, nature: str='element', remove: bool=False, consent: bool=False) -> dict` — File elements in one of the user's binders, or take them out. Nothing is moved, copied or deleted: only
+  - `launch_binder(user, binder_id: int, scope: str='') -> dict` — Start the user's cards a binder contains, its sub-binders included, whatever their apps: a filed card
   - `filter_by_binder(user, binder_id: int=0, app: str='', show_all: bool=False) -> dict` — Show only what a binder contains (its sub-binders included) in the user's queues. It narrows the
   - `get_my_calendar(user, start: str='', end: str='', with_instance: bool=False, limit: int=100) -> dict` — Read the user's calendar ("Mon calendrier"): what they ran, what is planned or scheduled,
   - `schedule_items(user, tool: str, item_ids=None, when: str='', at: str='', domain: str='') -> dict` — Schedule the launch of one or more of the user's cards, as the card menu's "Schedule…" does:
   - `reschedule_action(user, schedule_id: int, when: str='', at: str='') -> dict` — Move one of the user's scheduled launches to another placement or date, as the card's
   - `cancel_scheduled_action(user, schedule_id: int) -> dict` — Cancel one of the user's scheduled launches; the card stays in its queue, waiting.
-  - `list_my_notifications(user, unread_only: bool=False, limit: int=20) -> dict` — List the user's notifications in WAMA (the bell): finished or failed tasks, access
+  - `list_my_notifications(user, unread_only: bool=False, limit: int=20, notification_id: int=None) -> dict` — List the user's notifications in WAMA (the bell): finished or failed tasks, access
   - `list_my_shares(user) -> dict` — What the user shared and what was shared with them ("Mes partages"): for each entry its
   - `share_item(user, app: str, pk: int, scope: str='', person: str='', mode: str='read', batch: bool=False, copy_connected: bool=False, consent: bool=False, remove…` — SHARE one of the user's items, or a whole batch, as « Partager… » in its menu does: with a
   - `list_my_rag(user, level: str='', query: str='', limit: int=50) -> dict` — List the documents the user has entrusted to the RAG ("Mon RAG"): each source, at which
@@ -3414,6 +3460,10 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `triad_coverage() -> dict` — `{app: [the tools of its triad that are missing]}` for every app of the catalogue — the
   - `route_coverage() -> dict` — What the assistant's API covers of WAMA's action routes, PAGE by page (a page = the
   - `build_tools_list(names=None) -> str` — Génère la liste des outils (nom + args + description) pour le prompt de l'assistant.
+  - `index_line(name: str, args, description: str, mark: str='') -> str` — La ligne d'index d'UN outil — la même forme pour ceux de WAMA, ceux de la surface de
+  - `build_tools_index(names=None) -> str` — Le pendant COURT de `build_tools_list` : l'existence de chaque outil, une ligne chacun.
+  - `callable_tools(user) -> list` — Les outils du registre que ce compte peut appeler, par ordre alphabétique.
+  - `tool_instructions(user, names, relayed=(), allowed=None) -> dict` — Les modes d'emploi demandés par `describe_tools`. `relayed` : les outils que le tour relaie
 
 ### Les pages d'un PDF en images
 
@@ -3485,8 +3535,8 @@ La glu commune d'un process que la card ajoute (`with_added_glues`), sur le patr
 - **API publique** (12) :
   - `register_work_store(store) -> None` — Le monde qui RANGE une donnée typée s'inscrit (idempotent : le dernier inscrit gagne). Le
   - `work_store()` — Le rangement inscrit, ou None (aucun monde ne range de donnée typée dans ce processus).
-  - `compute_place(spec)` — Le contexte sous lequel une fonction du catalogue CALCULE : une place CPU du gouverneur quand elle
-  - `run_pure_function(spec, frames_by_port: dict, params: dict)` — `spec.fn(premier port, <autres ports par mot-clé>, **params)` — le contrat que
+  - `compute_place(spec, on_wait=None)` — Le contexte sous lequel une fonction du catalogue CALCULE : une place CPU du gouverneur quand elle
+  - `run_pure_function(spec, frames_by_port: dict, params: dict, on_wait=None)` — `spec.fn(premier port, <autres ports par mot-clé>, **params)` — le contrat que
   - `base_of(function, inputs: dict)` — La table d'ENTRÉE d'une fonction qui garde la clé (catégorie déclarée dans
   - `work_file(item, extension: str) -> str` — L'emplacement (relatif à `MEDIA_ROOT`) du fichier de travail de CETTE card : un par card,
   - `is_pure(pipeline, spec) -> bool` — Le process ajouté a-t-il une glu ici ? Une fonction PURE du catalogue, ou un méta-process
@@ -3594,8 +3644,9 @@ Les jeux d'expérimentation, d'entraînement et d'évaluation, lus des manifeste
 
 - **Domicile** : `wama/common/services/datasets.py` · **doc** : [docs/construction/ia/WAMA_APPRENTISSAGE.md](../construction/ia/WAMA_APPRENTISSAGE.md)
 - **Module** : Le REGISTRE DES JEUX de données — une lecture du corpus `manifests/datasets/`, jamais un stockage.
-- **API publique** (21) :
+- **API publique** (22) :
   - `manifests() -> dict` — `{clé: manifeste}` de chaque jeu du corpus.
+  - `manifest_seen_by(key: str, user) -> dict | None` — Le manifeste du jeu `key` tel que `user` le voit — le sien, un jeu partagé avec lui, ou celui du
   - `ancestors(key: str, corpus: dict) -> list` — Tous les jeux dont `key` est fait, de proche en proche ; une boucle ne tourne pas.
   - `license_expression(key: str, corpus: dict) -> str` — La licence qui VAUT pour un jeu, en expression SPDX que `license_audit.qualifier` sait lire.
   - `authors(key: str, corpus: dict) -> str` — Qui citer pour un jeu : son auteur, puis ceux des jeux dont il est fait — un dérivé du labo porte
@@ -3740,7 +3791,7 @@ Les vues `start`, `start_all` et `clear_all` d'une app — `make_item_views` (20
 
 - **Domicile** : `wama/common/utils/item_views.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common — Les vues d'ÉLÉMENT et de FILE : ▶ d'une card, ▶ de la file, 🗑 de la file (`make_item_views`, `WAMA_APP_GENERATION_ROUTE.md §11 #39`) ; puis les autres gestes d'une card, ⏹ ⬇ 🗑 ⧉ ⚙ (2026-11-01, `§11 #42` ④), lus à la déclaration que l'app donne déjà à sa fabrique de lot (`batch_views.element_declaration`) — l'enhancer les écrivait deux fois, une par domaine.
-- **API publique** (13) :
+- **API publique** (16) :
   - `stale_only(queryset)` — Les éléments PÉRIMÉS de `queryset` — réussis dont une ligne de process est périmée : la
   - `narrowed(queryset, scope_filter)` — `queryset` borné par le filtre d'un périmètre — colonnes (dict) ou fonction.
   - `shown_ids(request)` — Les cards que la page montre (`SHOWN` : liste JSON, ou clés séparées par des virgules dans un
@@ -3766,7 +3817,7 @@ Les résultats d'un process deviennent des cards (2026-11-12, demande de Fabien 
 
 - **Domicile** : `wama/common/utils/derived_cards.py` · **doc** : [docs/construction/ui/MODES_QUEUE_UX.md](../construction/ui/MODES_QUEUE_UX.md)
 - **Module** : CARDS DÉRIVÉES — les résultats d'une card deviennent des cards, rangées sous elle.
-- **API publique** (21) :
+- **API publique** (23) :
   - `role_kind(role) -> str` — La SORTE d'une card dérivée, lue sur son rôle : `SEGMENT` (extraite d'un ou plusieurs
   - `variation_role(model_key: str='', settings=None) -> str` — Le rôle d'une variation : `variation:<clé du modèle>`, puis `&<réglage>=<valeur>` pour chaque
   - `segment_role(start: float, end: float) -> str` — Le rôle d'une card extraite du segment `[start, end]` (au millième de seconde).
@@ -3787,6 +3838,7 @@ Les résultats d'un process deviennent des cards (2026-11-12, demande de Fabien 
   - `several_settings(item, schema=None) -> dict` — {nom: [valeurs]} des réglages que `item` tient en PLUSIEURS valeurs — ceux qui le peuvent
   - `varied_settings(card) -> tuple` — Les réglages qui DISTINGUENT une variation de ses sœurs : ceux que sa source tient en plusieurs
   - `variation_parts(source, schema=None, *, user=None) -> list` — `[(rôle, {réglage: valeur})]` — une VARIATION par combinaison des valeurs que `source` tient en
+  - `effective_combination(source, values: dict, model_name=None, first=None) -> tuple` — `(valeurs, réglages non lus)` — ce qu'une combinaison de valeurs du plan d'essais de `source`
   - `derive_variations(source, *, user=None) -> list` — Les VARIATIONS de `source` (`WAMA_QUALITE §10.12.1`, marche 7 de l'ordonnanceur de lot) : une
   - `derive_cards(source, parts, *, field, reset_fields=None)` — Range une card par `(rôle, fichier)` de `parts` dans le lot des cards dérivées de `source`
 
@@ -3802,7 +3854,7 @@ Les fichiers INTERMÉDIAIRES d'un traitement ne vivent pas dans `media/`. Mesur�
 
 ### Duplication et suppression sûres
 
-duplicate_instance(), release_card_files() (retirer une card libère TOUT ce qu'elle porte et prévient : ses champs fichier et ses listes de chemins déclarées, lus par `file_references.listed_paths` ; release_card_file() = le même geste pour un champ) et safe_delete_file() (relance) — fichiers partagés entre items ; la confirmation commune d'un retrait (`WamaApp.ask`) demande d'avance « supprimer aussi le fichier ? », case décochée (`released_files.freed_by`)
+duplicate_instance(), release_card_files() (retirer une card libère TOUT ce qu'elle porte et prévient : ses champs fichier et ses listes de chemins déclarées, lus par `file_references.listed_paths` ; release_card_file() = le même geste pour un champ) et safe_delete_file() (relance) — fichiers partagés entre items ; la confirmation commune d'un retrait (`WamaApp.ask`) demande d'avance « supprimer aussi le fichier ? », case décochée (`released_files.freed_by`) — et « retirer aussi du RAG ? » quand des documents du RAG viennent de ce qui part (2026-12-25, `WAMA_MEMORY §7ter` : `memory.index.rag_documents_from`, `WamaApp.ragRemovalExtras` / `removeFromRag`) ; hors d'une file, le gestionnaire de fichiers et la médiathèque posent la même par `WamaApp.confirmRemoval` (`common:api_rag_from_files`)
 
 - **Domicile** : `wama/common/utils/queue_duplication.py` · **doc** : [docs/construction/architecture/WAMA_APP_CONVENTIONS.md](../construction/architecture/WAMA_APP_CONVENTIONS.md)
 - **Module** : WAMA — Common utilities for queue item duplication and safe file deletion.
@@ -3848,7 +3900,7 @@ Parsing des fichiers batch (txt/csv/pdf/docx) et cycle de vie du lot. Depuis le 
 
 - **Domicile** : `wama/common/utils/batch_parsers.py` · **doc** : [docs/construction/ui/BATCH_FORMAT.md](../construction/ui/BATCH_FORMAT.md)
 - **Module** : WAMA Common — Batch file parsers
-- **API publique** (31) :
+- **API publique** (34) :
   - `batch_file_refusal(filename: str) -> str` — Le motif de refus d'un fichier de lot, ou '' s'il est d'un format de lot.
   - `parse_batch_file_from_request(request, parser: Optional[Callable]=None) -> Tuple[List[Dict], List[str]]` — Extract batch_file from request.FILES, validate extension, parse it, clean up.
   - `add_filename_to_items(items: List[Dict]) -> List[Dict]` — Add a 'filename' key to each item dict derived from item['path'].
@@ -3872,12 +3924,16 @@ Parsing des fichiers batch (txt/csv/pdf/docx) et cycle de vie du lot. Depuis le 
   - `line_file_ports(app_id, line) -> Dict[str, str]` — Les FICHIERS qu'une ligne de lot donne à un élément de `app_id`, rangés dans ses PORTS —
   - `line_file_inputs(user, app_id, files: Dict[str, str], fields: Dict[str, str]=None, *, model)` — Les fichiers d'une ligne (`line_file_ports`) REÇUS comme sur la card — `({champ: entrée
   - `attach_line_inputs(instance, received: Dict, remote: Dict)` — Pose sur l'élément CRÉÉ ce qu'a rendu `line_file_inputs` : chaque fichier reçu dans son champ
-  - `is_csv_header_batch(text: str) -> bool` — True si la 1ʳᵉ ligne utile est un en-tête tableur (délimiteur , ; | ou tab)
-  - `parse_csv_header_batch(text: str) -> Tuple[List[Dict], List[str]]` — Parse un tableur à en-têtes (délimiteur sniffé) → items normalisés (clés des balises).
+  - `is_csv_header_batch(text: str, schema=None) -> bool` — True si la 1ʳᵉ ligne utile est un en-tête tableur (délimiteur , ; | ou tab)
+  - `parse_csv_header_batch(text: str, schema=None) -> Tuple[List[Dict], List[str]]` — Parse un tableur à en-têtes (délimiteur sniffé) → items normalisés (clés des balises).
+  - `settings_batch_parser(schema) -> Callable` — Le lecteur d'un fichier de lot pour une app SANS ENTRÉE (`entry_form` : `settings_only`,
+  - `settings_line_label(line, schema) -> str` — Une ligne de réglages en clair, pour l'aperçu d'un lot : son nom si elle en donne un, sinon ses
+  - `batch_settings_preview_response(request, schema)` — La réponse de `batch_preview` d'une app SANS ENTRÉE — la forme de
   - `is_structured_batch_text(text: str) -> bool` — True si le texte est un batch structuré (CSV à en-têtes OU balises).
   - `build_batch_template(fields, example, *, app_label='', positional=True, notes=())` — Génère le TEMPLATE batch d'une app depuis sa DÉCLARATION de champs (A5-23).
   - `accepted_formats_note(app, domain=None) -> str` — « Formats acceptés : … » — les extensions que l'app DÉCLARE (`input_extensions` du
   - `batch_template_response(app_id, fields, example, *, label='', positional=True, notes=(), app=None, domain=None)` — La RÉPONSE de la vue `batch_template` d'une app : le gabarit de `build_batch_template`,
+  - `settings_template_response(app_id, schema)` — Le gabarit de lot d'une app SANS ENTRÉE (`settings_batch_parser`, 2026-12-26) : une colonne par
   - `apply_indexed_output_names(tasks, source_name, default_ext, *, key='output_filename')` — Nomme les sorties manquantes : ``<stem_du_fichier_batch>_<NN>.<ext>``.
 
 ### Intégrité des médias
@@ -4024,7 +4080,7 @@ Ce qu'un lot jouera, DÉDUIT des déclarations : une étape est COMMUNE aux card
 
 - **Domicile** : `wama/common/services/batch_plan.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Le PLAN D'EXÉCUTION d'un lot et son ORDONNANCEUR — `WAMA_APP_GENERATION_ROUTE §10.6` 4.5 (décisions de Fabien du 2026-12-10 au 2026-12-13).
-- **API publique** (48) :
+- **API publique** (49) :
   - `class LotStep` — Une ÉTAPE DU LOT : UN process, sur les cards où il a lieu, rangées par modèle.
   - `varying(values: list) -> set` — Les réglages dont la valeur DIFFÈRE entre les cards — `values` : un `{réglage: valeur}` par
   - `varies_because(pipeline, changed, model_varies: bool) -> dict` — `{étape: (ce qui la fait varier, …)}` — LA règle de ce qui varie (`WAMA_QUALITE §10.12.1`) :
@@ -4099,7 +4155,9 @@ Tri + filtrage communs de la file unifiée, préférence persistée et PARTAGÉE
 
 - **Domicile** : `wama/common/utils/queue_view.py` · **doc** : [docs/construction/ui/CARD_DESIGN.md](../construction/ui/CARD_DESIGN.md)
 - **Module** : WAMA — Tri + filtrage COMMUNS de la file unifiée (batches_list).
-- **API publique** (1) :
+- **API publique** (3) :
+  - `chosen_statuses(value) -> str` — Les statuts CONNUS de `value` (« running,failure »), ou 'all' : aucun, tous, ou rien de connu.
+  - `defer_cards(entries, whole=WHOLE_CARDS)` — CHARGEMENT PROGRESSIF (2026-12-25) — dit quelles cards d'une longue file partent en COQUILLE :
   - `apply_queue_sort_filter(request, batches_list, *, name_of)` — Applique le tri + filtrage de file (persistés en session) et renvoie
 
 ### Vues de lot (fabrique commune)
@@ -4108,7 +4166,7 @@ Les six ACTIONS de lot en une fabrique — `make_batch_views` : batch_start, bat
 
 - **Domicile** : `wama/common/utils/batch_views.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common — Les VUES DE LOT : fabrique commune (`make_batch_views`).
-- **API publique** (17) :
+- **API publique** (18) :
   - `default_reset(progress_field: str='progress') -> dict` — `DEFAULT_RESET` d'un élément dont la progression porte un autre nom (anonymizer :
   - `read_settings_payload(request, schema=None, schema_names=(), list_names=(), held=None)` — Les RÉGLAGES postés à une vue d'édition — JSON ou formulaire, coercés selon le schéma.
   - `held_settings(items, schema) -> dict` — {nom: valeur} des réglages du schéma que TOUS ces éléments tiennent déjà — une card, ou les
@@ -4118,9 +4176,10 @@ Les six ACTIONS de lot en une fabrique — `make_batch_views` : batch_start, bat
   - `columns_changed(item, before: dict) -> list` — Les colonnes que l'écriture des réglages a CHANGÉES depuis `columns_snapshot` — ce que
   - `element_declaration(work_model)` — La déclaration d'élément de `work_model` (`_ELEMENT_DECLARATIONS`), ou None. Inscrite au
   - `discard_entry(entry, work_model, *, on_delete=None) -> None` — Retirer une ENTRÉE de file — un lot et ses éléments, ou un élément seul : chaque élément par
-  - `settings_saved(item, touched) -> None` — Une fois les réglages d'un élément ENREGISTRÉS — par ses trois écrivains (la ⚙ de sa card,
-  - `write_element_settings(item, data) -> list` — Pose `data` sur l'élément `item` par l'écrivain de réglages DÉCLARÉ de son app — celui de sa
+  - `settings_saved(item, touched, *, before=None, user=None, place: str='settings') -> None` — Une fois les réglages d'un élément ENREGISTRÉS — par ses trois écrivains (la ⚙ de sa card,
+  - `write_element_settings(item, data, *, user=None, place: str='settings') -> list` — Pose `data` sur l'élément `item` par l'écrivain de réglages DÉCLARÉ de son app — celui de sa
   - `element_label(item, item_label=None) -> str` — Le nom LISIBLE d'un élément : celui que l'app déclare (`item_label`), sinon le premier de ses
+  - `own_name(item) -> str` — Le nom que l'utilisateur a DONNÉ à l'élément par un de ses réglages (une colonne de
   - `zip_elements(work_model, items, request, declaration=None)` — Le ZIP des RÉSULTATS de `items` (seuls les éléments réussis y entrent) : `(tampon, format)`.
   - `class ResultArchive` — Les entrées d'un ZIP de RÉSULTATS, nommées sans collision — l'écrivain que partagent le ZIP
   - `export_stem(work_model, item, declaration=None)` — Souche d'une entrée RENDUE : celle que l'app déclare (`output_name`), sinon la règle
@@ -4142,11 +4201,11 @@ Le suivi d'UNE card (`progress`), la barre de FILE (`global_progress`) et le ZIP
 
 ### Agencement des cards d'une file
 
-La card, brique COMPOSÉE de sept parts (Entrée, Réglages, Sortie, État, Actions, Étapes, Aperçu — `CARD_PARTS`), arrangée par les gestes d'une page : une disposition gardée sous la clé de page `card` (`volet.layout_home`), donc partagée, proposée, validée et jouée par l'assistant comme les autres. Vaut pour TOUTES les cards d'une file : le serveur la rend en UNE feuille (`card_css`), jamais card par card. Une densité en est un préréglage (`DENSITY_HIDES`) ; celle que le compte choisit passe devant sans rien perdre (`prefer_density`). Les gestes : `wama-card-layout.js`, sur les fonctions de composition de `wama-layout.js`
+La card, brique COMPOSÉE de sept parts (Entrée, Réglages, Sortie, État, Actions, Étapes, Aperçu — `CARD_PARTS`), arrangée par les gestes d'une page : une disposition gardée sous la clé de page `card` (`volet.layout_home`), donc partagée, proposée, validée et jouée par l'assistant comme les autres. Vaut pour TOUTES les cards d'une file : le serveur la rend en UNE feuille (`card_css`), jamais card par card. Une densité en est un préréglage (`DENSITY_HIDES`) ; celle que le compte choisit passe devant sans rien perdre (`save_density`). Les gestes : `wama-card-layout.js`, sur les fonctions de composition de `wama-layout.js`
 
 - **Domicile** : `wama/common/utils/card_layout.py` · **doc** : [docs/construction/ui/WAMA_VOLETS.md §3-ter](../construction/ui/WAMA_VOLETS.md)
 - **Module** : L'agencement des CARDS d'une file (`WAMA_VOLETS §3-ter`, marche 6 — 2026-12-24).
-- **API publique** (7) :
+- **API publique** (8) :
   - `card_tree(layout: dict) -> dict` — L'arbre des parts d'une disposition gardée (`{'rows': [part, …]}`) : UNE card, donc une seule
   - `canonical(declared, layout: dict) -> dict` — La disposition `layout` de la card, sous sa forme unique : UNE composition, toutes ses parts dedans — une
   - `card_css(layout: dict) -> str` — Les règles qui rendent l'agencement `layout` à toutes les cards d'une file. Large : une grille dont les
@@ -4154,6 +4213,7 @@ La card, brique COMPOSÉE de sept parts (Entrée, Réglages, Sortie, État, Acti
   - `always_kept(user) -> bool` — Un agencement de cards égal au défaut se garde-t-il ? Oui pour un compte d'une autre densité que celle par
   - `card_state(user, page: str | None=None) -> dict` — Ce que la page d'une file lit de ses cards : `design` — la densité du compte, ou `OWN_DESIGN` quand son
   - `prefer_density(user, on: bool) -> None` — `user` choisit une DENSITÉ (`on`) ou son agencement, dans le sélecteur de la file. Rien ne se perd :
+  - `save_density(profile, value: str) -> str` — La densité que `profile` choisit pour ses files, ou `OWN_DESIGN` (son agencement passe devant) : le geste du
 
 ### Ajout à la file (mode attache)
 
@@ -4198,7 +4258,7 @@ Montée par base.html avant ses consommateurs : TOUTE ouverture de la caméra ou
 
 ### Card v3
 
-Dimensionnement déclaratif des pistes de card — dépend de l'app, des actions, des libellés (l'autre moitié vécue de la v3 — densités, pile — vit au front de file : queue_front, qui appelle WamaCardV3.measure)
+Dimensionnement déclaratif des pistes de card — dépend de l'app, des actions, des libellés (l'autre moitié vécue de la v3 — densités, pile — vit au front de file : queue_front, qui appelle WamaCardV3.measure) ; et la RÈGLE des densités : la card touchée se montre entière, celle qu'on garde d'un bouton (`_card_unfold.html`), et « Adaptatif » selon la place de la file et l'étage (§11.6ter)
 
 - **Domicile** : `wama/common/static/common/js/wama-card-v3.js` · **doc** : [docs/construction/ui/CARD_DESIGN.md §11](../construction/ui/CARD_DESIGN.md)
 
@@ -4330,7 +4390,7 @@ Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajo
 
 - **Domicile** : `wama/common/utils/volet.py` · **doc** : [docs/construction/ui/WAMA_VOLETS.md §8](../construction/ui/WAMA_VOLETS.md)
 - **Module** : Déclaration du VOLET DROIT par la page — `WAMA_VOLETS.md §8 n°2`.
-- **API publique** (47) :
+- **API publique** (49) :
   - `volet(*, tete: bool=False, medias: bool=True, parametres: bool=True, actions: bool=True, arrangeable: bool=True, header: bool=True, left: bool=True, footer: bo…` — Déclaration de volet, toujours COMPLÈTE (cf. le pourquoi dans l'en-tête du module) — et, depuis le
   - `class PanelSlot` — Une section du volet comme emplacement de la disposition commune : la COLONNE du volet
   - `card_bricks() -> dict` — Les briques de SURFACE que le volet monte pour la card qu'on y regarde, `{section: brique}` —
@@ -4383,7 +4443,7 @@ Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajo
 
 ### Entrée de file (card seule OU lot)
 
-Décide, pour une entrée de file, si elle s'affiche en card unique ou en card MÈRE avec ses filles repliables — et rend l'un ou l'autre. Le bloc vivait recopié À L'IDENTIQUE dans les gabarits d'app (10 au dernier compte — le partial fait foi) ; il n'a pu être centralisé (2026-08-25) qu'une fois deux verrous levés : `is_unitary` adopté (la décision se lit sur le modèle) et `elem` (les cards filles reçoivent leur élément sous le MÊME nom — avant, 8 graphies). Signature à 3 paramètres : `card_template`, plus `collapse_prefix` et `batch_key` pour la seule app à deux files sur une page (enhancer audio). ⚠ Tout le reste TRAVERSE PAR LE CONTEXTE — les ~9 paramètres de `_batch_card.html` sont fournis par l'app et passent au travers, sinon la signature atteindrait la quinzaine. Apparence uniformisée sur le TRANSCRIBER (référence), conforme à `CARD_DESIGN §11.2` (famille de lot = cyan #0dcaf0) : les 3 couleurs et 2 habillages qui coexistaient étaient des séquelles d'implémentations successives. Depuis le 2026-09-15 l'entrée porte `data-card-url` : quand une suppression réduit un lot à une card, `queue-actions.js` la redemande au serveur et la file se met à jour sans rechargement de la page (la vue dit l'état du lot : `batch_common.batch_state` ; la position d'une card seule : `is_batch_child`)
+Décide, pour une entrée de file, si elle s'affiche en card unique ou en card MÈRE avec ses filles repliables — et rend l'un ou l'autre. Le bloc vivait recopié À L'IDENTIQUE dans les gabarits d'app (10 au dernier compte — le partial fait foi) ; il n'a pu être centralisé (2026-08-25) qu'une fois deux verrous levés : `is_unitary` adopté (la décision se lit sur le modèle) et `elem` (les cards filles reçoivent leur élément sous le MÊME nom — avant, 8 graphies). Signature à 3 paramètres : `card_template`, plus `collapse_prefix` et `batch_key` pour la seule app à deux files sur une page (enhancer audio). ⚠ Tout le reste TRAVERSE PAR LE CONTEXTE — les ~9 paramètres de `_batch_card.html` sont fournis par l'app et passent au travers, sinon la signature atteindrait la quinzaine. Apparence uniformisée sur le TRANSCRIBER (référence), conforme à `CARD_DESIGN §11.2` (famille de lot = cyan #0dcaf0) : les 3 couleurs et 2 habillages qui coexistaient étaient des séquelles d'implémentations successives. Depuis le 2026-09-15 l'entrée porte `data-card-url` : quand une suppression réduit un lot à une card, `queue-actions.js` la redemande au serveur et la file se met à jour sans rechargement de la page (la vue dit l'état du lot : `batch_common.batch_state` ; la position d'une card seule : `is_batch_child`). CHARGEMENT PROGRESSIF (2026-12-25, CARD_DESIGN §3bis-0) : une longue file part avec ses premières cards entières et le reste en coquilles (`queue_view.defer_cards`), complétées au navigateur par groupes (`wama-queue.js`, `card_html?also=…`)
 
 - **Domicile** : `wama/common/templates/common/_queue_entry.html` · **doc** : [docs/construction/ui/CARD_DESIGN.md §11.2](../construction/ui/CARD_DESIGN.md)
 
@@ -4399,7 +4459,7 @@ Vocabulaire commun des formats choisis AU TÉLÉCHARGEMENT (libellé, icône, gr
 
 - **Domicile** : `wama/common/utils/export_formats.py` · **doc** : [docs/construction/architecture/WAMA_APP_CONVENTIONS.md §6.3](../construction/architecture/WAMA_APP_CONVENTIONS.md)
 - **Module** : Vocabulaire COMMUN des formats de TÉLÉCHARGEMENT — libellé, icône et regroupement.
-- **API publique** (28) :
+- **API publique** (29) :
   - `entry(value: str) -> dict` — Décrit UN format. Un format inconnu du vocabulaire reste affichable (repli neutre) —
   - `entries(formats, available=None) -> list[dict]` — Liste ordonnée d'entrées prêtes pour `common/_download_button.html`.
   - `entries_for_app(app_name: str, available=None) -> list[dict]` — Idem, en lisant la déclaration de l'app — l'appelant n'a que son nom à donner.
@@ -4421,7 +4481,8 @@ Vocabulaire commun des formats choisis AU TÉLÉCHARGEMENT (libellé, icône, gr
   - `card_content_entries(item, url: str) -> list` — Les CONTENUS qu'UNE card offre à son ⬇, à côté de son résultat et de ses sorties d'étapes
   - `file_formats(found: dict) -> tuple` — Les formats dans lesquels le fichier `found` (`step_outputs`) s'emporte, le plus lisible d'abord :
   - `step_output_file(found: dict, fmt: str='', title: str='')` — `(nom, donnée)` d'une sortie d'étape (`step_outputs`) : le fichier tel quel (son chemin), ou
-  - `download_links(app_name: str, item) -> list` — Ce que le ⬇ d'une card offre, en données : `[{label, url, formats?}]` — les formats de son
+  - `download_address(app_name: str, item) -> str` — L'adresse du ⬇ d'une card, par sa SURFACE (`enhancer.audio` → `enhancer:audio_download`) ; ''
+  - `download_links(app_name: str, item, plain: bool=False) -> list` — Ce que le ⬇ d'une card offre, en données : `[{label, url, formats?}]` — les formats de son
   - `step_output_entries(item, url: str) -> list` — Les entrées du menu ⬇ d'une card pour ses sorties d'étapes (`step_outputs`) : l'adresse de
   - `result_pages(item) -> list` — Les fichiers résultats DÉCLARÉS de `item` (`send_to.result_paths`, la lecture du ZIP et
   - `combined_formats(app_name: str, items) -> list` — Les formats en lesquels les éléments `items` d'un lot se combinent en UN fichier : ceux du
@@ -4525,7 +4586,7 @@ Un clic sur la cloche ouvre ses notifications SANS quitter la page (2026-10-13) 
 
 - **Domicile** : `wama/common/services/notification_panel.py` · **doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md](../construction/exploitation/WAMA_COLLABORATION.md)
 - **Module** : Ce que le PANNEAU de la cloche montre d'une notification (`WAMA_COLLABORATION.md §2.3`, 2026-10-13, demande de Fabien : *« quand je clique sur la cloche, une petite fenêtre… je veux pouvoir interagir avec les notifications directement dans la petite fenêtre »*).
-- **API publique** (3) :
+- **API publique** (4) :
   - `notification_actions(notification, user) -> list`
   - `shown_body(notification) -> str` — Le texte d'une notification là où la place manque : borné, la coupure DITE avec l'endroit où
   - `notification_payload(notification, user) -> dict` — La notification telle que le panneau la rend : texte, état, style, gestes.
@@ -4650,7 +4711,7 @@ Source unique des réglages d'app : volet droit, modales (item ET lot, `context`
   - `applicable_value(p, value)` — La valeur APPLICABLE la plus proche de `value` sur la grille du réglage `p` (`step` depuis
   - `unapplicable_numeric_values(schema, data) -> dict` — {nom: (valeur_refusée, explication)} pour chaque nombre PRÉSENT que le schéma ne peut
   - `schema_choice_values(app_id, name) -> set` — Valeurs valides d'un param à `choices`, DÉRIVÉES du schéma — jamais recopiées.
-  - `posted_several(data, name)` — Les valeurs d'un choix à valeur UNIQUE posté avec PLUSIEURS valeurs (2026-12-21,
+  - `posted_several(data, name, p=None)` — Les valeurs d'un réglage à valeur UNIQUE posté avec PLUSIEURS valeurs (2026-12-21,
   - `coerce_schema_values(schema, data, only_present: bool=True) -> dict` — Coercition COMPLÈTE d'un mapping selon le schéma : types (booléens) + bornes (numériques).
   - `neutral_choices() -> tuple` — Les valeurs d'un choix NEUTRE — chacune lue chez son domicile, jamais recopiée.
   - `is_neutral(value) -> bool` — Cette valeur ne demande-t-elle RIEN au moteur ? Le vide et `None` (non réglé, ou une donnée
@@ -4683,7 +4744,7 @@ La couche JS commune d'une page d'app — `_app_scripts.html` : formulaires du s
 
 ### Socle JS des apps
 
-Plomberie commune file/cards : csrfFetch, urls et `Poller` — LA boucle d'interrogation du navigateur : jamais deux requêtes en vol, muette en onglet caché (2026-10-13 ; toute boucle des apps passe par lui, garde `tests_poller_js`) ; `loadScript` / `loadStyle` — LE chargement à la demande d'un module ou d'une feuille (2026-10-28 : trois copies privées réunies, garde `tests_script_loader`)
+Plomberie commune file/cards : csrfFetch, urls et `Poller` — LA boucle d'interrogation du navigateur : jamais deux requêtes en vol, muette en onglet caché (2026-10-13 ; toute boucle des apps passe par lui, garde `tests_poller_js`) ; `loadScript` / `loadStyle` — LE chargement à la demande d'un module ou d'une feuille (2026-10-28 : trois copies privées réunies, garde `tests_script_loader`) ; `sendLine` — LA file des enregistrements : un envoi après l'autre, son rang, rien de perdu en quittant la page (2026-12-27 : quatre copies réunies)
 
 - **Domicile** : `wama/common/static/common/js/wama-app-base.js` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 
@@ -5036,9 +5097,9 @@ Une card DÉSACTIVÉE reste à sa place avec ses réglages et ses fichiers ; ce 
   - `active_extracts(cards, user) -> list` — Les EXTRAITS encore actifs des cards `cards` que `user` peut modifier : ce que la désactivation
   - `nothing_to_launch(items) -> str` — Pourquoi un lancement n'a rien lancé quand TOUTES ses cards sont désactivées ; '' sinon. Dit par
   - `forget(lot) -> int` — Le lot disparaît : ce qu'il laissait de côté aussi (appelé avec `batch_settings.forget`).
-  - `set_active(card, active: bool) -> bool` — Active ou désactive la card dans SON contenant. Rend True quand l'état a changé.
-  - `set_many(cards, active: bool) -> int` — Le même geste sur une SÉLECTION : chaque card dans son contenant (les cards d'un même lot en
-  - `keep_only(cards) -> int` — « Activer seulement la sélection » : dans chaque contenant des cards choisies (leur lot, ou
+  - `set_active(card, active: bool, user=None, place: str='settings') -> bool` — Active ou désactive la card dans SON contenant. Rend True quand l'état a changé.
+  - `set_many(cards, active: bool, user=None, place: str='settings') -> int` — Le même geste sur une SÉLECTION : chaque card dans son contenant (les cards d'un même lot en
+  - `keep_only(cards, user=None, place: str='settings') -> int` — « Activer seulement la sélection » : dans chaque contenant des cards choisies (leur lot, ou
 
 ### Ce que WAMA ouvre SANS compte
 
@@ -5100,7 +5161,7 @@ Emplacements canoniques des entrées/sorties par app et par utilisateur (`app_me
 
 ### Classeurs (ranger des éléments sans les déplacer)
 
-Un classeur RANGE, un lot TRAITE (décisions de Fabien, 2026-12-21 et 2026-12-24). Classer n'écrit qu'un LIEN (`BinderEntry` : famille, nature, clé en texte) : un élément peut être dans plusieurs classeurs, l'en retirer ou supprimer le classeur ne le supprime pas. PARTAGER un classeur (`binder_sharing`, 2026-12-26) est le partage de tout WAMA appliqué à ce qu'il contient : même fenêtre, portées, modes, consentement et accord au retrait ; chaque droit donné par lui porte ce classeur (`ObjectGrant.through_binder`), ce qui y entre ensuite suit, ce qui en sort est repris. Un classeur se range dans un autre par la même table (jamais de cycle, `move`). Ce qui se classe se DÉRIVE (`filing_family`) : toute surface de file (card et lot) et tout registre qui déclare `share_modes` ; les médias ont déjà leurs dossiers. La lecture passe par la visibilité de chaque famille (`resolve`). Le FILTRE d'une file ne restreint que l'affichage, la page passe devant le compte (`current_filter`). Page « Mes classeurs », « Classer dans… » des cards, lots, sélections et lignes de registre, pastille, arbre du volet gauche (`wama-binders.js`) ; outils `list_my_binders`, `list_binder_kinds`, `read_binder`, `manage_my_binder`, `file_in_binder`, `filter_by_binder`. Son TYPE (`binder_kinds` : libre, projet, expérimentation) est déclaré une fois et ne change que la FICHE, relue à chaque affichage ; un projet naît de là, à son auteur (`services/projects.py`). ⏳ « Tout lancer »
+Un classeur RANGE, un lot TRAITE (décisions de Fabien, 2026-12-21 et 2026-12-24). Classer n'écrit qu'un LIEN (`BinderEntry` : famille, nature, clé en texte) : un élément peut être dans plusieurs classeurs, l'en retirer ou supprimer le classeur ne le supprime pas. PARTAGER un classeur (`binder_sharing`, 2026-12-26) est le partage de tout WAMA appliqué à ce qu'il contient : même fenêtre, portées, modes, consentement et accord au retrait ; chaque droit donné par lui porte ce classeur (`ObjectGrant.through_binder`), ce qui y entre ensuite suit, ce qui en sort est repris. Un classeur se range dans un autre par la même table (jamais de cycle, `move`). Ce qui se classe se DÉRIVE (`filing_family`) : toute surface de file (card et lot) et tout registre qui déclare `share_modes` ; les médias ont déjà leurs dossiers. La lecture passe par la visibilité de chaque famille (`resolve`). Le FILTRE d'une file ne restreint que l'affichage, la page passe devant le compte (`current_filter`). Page « Mes classeurs », « Classer dans… » des cards, lots, sélections et lignes de registre, pastille, arbre du volet gauche (`wama-binders.js`) ; outils `list_my_binders`, `list_binder_kinds`, `read_binder`, `manage_my_binder`, `file_in_binder`, `filter_by_binder`, `launch_binder`. Son TYPE (`binder_kinds` : libre, projet, expérimentation) est déclaré une fois et ne change que la FICHE, relue à chaque affichage ; un projet naît de là, à son auteur (`services/projects.py`). « TOUT LANCER » (`binder_launch`, 2026-12-26) est un raccourci : chaque file lance SES cards par `item_views.start_queue`, borné à ce que le classeur contient ; le menu compte avant, refaire une card réussie se demande, ce qui ne part pas est dit.
 
 - **Domicile** : `wama/common/services/binders.py` · **doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md](../construction/exploitation/WAMA_COLLABORATION.md)
 - **Module** : Les CLASSEURS — ranger des éléments de WAMA sans les déplacer (`WAMA_COLLABORATION §4.9`, décisions de Fabien des 2026-12-21 et 2026-12-24). Les gestes sont ceux de leur auteur ; un classeur PARTAGÉ se lit (`readable_by`), et ce que ce partage fait de son contenu vit dans `binder_sharing`.
@@ -5200,7 +5261,7 @@ Ce qu'une card MASQUE d'un média sur la zone temporelle de son aperçu sort de 
   - `source_ranges(kept: Iterable[Iterable[float]], start: float, end: Optional[float]=None) -> List[List[float]]` — Les plages de la SOURCE que couvre `[start, end]` de l'axe de ce qui est gardé (`end`
   - `kept_spans(spans: Iterable[Iterable[float]], kept: Iterable[Iterable[float]]) -> List[List[float]]` — Des intervalles de la SOURCE (`[(début, fin)]`, les segments d'un résultat daté) placés sur
   - `kept_frames(capture, kept=None, step: int=1)` — Les images qu'un moteur ANALYSE d'une vidéo ouverte (`cv2.VideoCapture`) : `(rang, image)`,
-  - `read_frames(capture, pick)` — La LECTURE commune d'une vidéo ouverte (`cv2.VideoCapture`) dont un moteur n'analyse que
+  - `read_frames(capture, pick, *, skip_unreadable: bool=False)` — La LECTURE commune d'une vidéo ouverte (`cv2.VideoCapture`) dont un moteur n'analyse que
   - `card_kept(card, port: str, rank: int=0) -> dict` — Ce que la card GARDE de l'entrée du port `port` : `{'kept', 'duration', 'kept_duration'}` —
 
 ### Des lignes datées en sous-titres : SRT, WebVTT
@@ -5209,9 +5270,10 @@ UNE écriture des sous-titres (2026-12-04, décision de Fabien) : `render_subtit
 
 - **Domicile** : `wama/common/utils/subtitles.py` · **doc** : [docs/construction/architecture/WAMA_APP_CONVENTIONS.md](../construction/architecture/WAMA_APP_CONVENTIONS.md)
 - **Module** : Des lignes DATÉES rendues en sous-titres, SRT ou WebVTT — une écriture pour tout WAMA (2026-12-04, décision de Fabien : « est-ce qu'il y aurait du sens à exporter les paroles en srt pour sous-titrer un clip musical », puis « ok » pour un seul rendu commun, que le Transcriber prend aussi).
-- **API publique** (4) :
+- **API publique** (5) :
   - `render_subtitles(cues, fmt: str) -> str` — Le fichier `fmt` (`SUBTITLE_FORMATS`) des répliques `cues`, numérotées dans leur ordre. Le
   - `word_lines(words, gap: float=1.2, longest: int=14) -> list` — Des MOTS HORODATÉS (`[{word, start, end}]`) en lignes lisibles — des listes de mots : une ligne
+  - `unspaced(before: str, after: str) -> bool` — Deux bouts de texte se touchent sans espace : `before` finit et `after` commence par un signe d'une
   - `lyric_cues(words, text: str='') -> list` — Les répliques des mots ENTENDUS `words`. `text` — le contenu que l'utilisateur a relu (le champ
   - `render_timed_words(path, fmt: str, text: str='')` — `(extension, octets)` d'un fichier de mots horodatés au format `fmt` (`TIMED_WORDS_FORMATS`), ou
 
@@ -5314,7 +5376,7 @@ L'instant de chaque temps joué d'un audio, sa première et sa dernière attaque
 
 - **Domicile** : `wama/common/services/card_history.py` · **doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md](../construction/exploitation/WAMA_COLLABORATION.md)
 - **Module** : L'HISTORIQUE d'une card — `card.version.historique` (`WAMA_COLLABORATION §7.0bis`, décisions de Fabien du 2026-12-08/09). UNE liste par card et par version, dans l'ordre du temps, quel que soit le lieu du geste : la table `CardGesture`.
-- **API publique** (31) :
+- **API publique** (33) :
   - `edit_target(field: str) -> str`
   - `text_patch(before: str, after: str) -> dict` — La DIFFÉRENCE entre deux textes, réversible : la seule plage qui change (préfixe et suffixe
   - `patch_text(text: str, patch: dict, *, undo: bool) -> str` — `text` défait (`undo`) ou refait par la différence `patch` — `None` quand `text` n'est pas
@@ -5327,10 +5389,12 @@ L'instant de chaque temps joué d'un audio, sa première et sa dernière attaque
   - `freeze_oldest(card, target: str, limit: int=None, version: int=0) -> int` — Au-delà de `limit` (`LIMIT`) gestes faits sur la cible, les plus anciens se FIGENT : ils restent
   - `drop_oldest(card, target: str, limit: int=None, version: int=0) -> list` — Au-delà de `limit` (`LIMIT`) gestes faits sur la cible, retire de l'historique les plus
   - `counts(card, version: int=0) -> dict` — `{cible: {'undo': n, 'redo': m}}` — combien de gestes chaque cible peut défaire et rétablir.
+  - `edited_fields(card) -> set` — Les champs qu'une page d'édition a écrits — gestes figés et défaits compris (`counts` ne dit pas les figés).
   - `step(card, *, redo: bool=False, target: str=None, count: int=1, every: bool=False, user=None, confirm: bool=False, version: int=0, beyond: int=None) -> dict` — DÉFAIRE (ou, `redo`, RÉTABLIR) — sur toute la card, ou sur la seule cible `target` : `count`
   - `go_to(card, seq: int, *, user=None, confirm: bool=False, version: int=0) -> dict` — Le CLIC SUR UNE LIGNE de la liste — le fonctionnement habituel des historiques des logiciels
   - `gesture_name(gesture: dict) -> str` — Le nom du geste rangé (`add`, `mask`, `write`…) : celui d'une marque est dans son `edit`.
   - `target_labels(card) -> dict` — Ce qu'une ligne de l'historique dit de sa CIBLE, `{cible: libellé}` — le nom que la piste porte
+  - `said_of(card, row) -> str` — Un geste en une phrase courte, hors de la liste (la page « Partages ») : un réglage changé dit ses
   - `entries(card, version: int=0, limit: int=PAGE, offset: int=0) -> dict` — L'historique de la card tel qu'un écran le liste — du plus récent au plus ancien : pour chaque
   - `totals(card, version: int=0) -> dict` — `{'total', 'undo', 'redo'}` de l'historique de la card : combien de gestes, combien se défont
   - `copy(source, target_card) -> int` — La copie d'une card (`duplicate_instance`) porte le même historique que sa source — on défait
@@ -5353,10 +5417,11 @@ Chaque app DÉCLARE son monde (media | data | lab | transverse) et son identité
 
 - **Domicile** : `wama/common/app_registry.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common — Application Registry
-- **API publique** (62) :
+- **API publique** (64) :
   - `register_category_extensions(category, extensions)` — Un MONDE déclare les extensions qu'il POSSÈDE pour une nature de `MEDIA_CATEGORIES`.
   - `media_extensions() -> dict` — Les extensions reconnues, PAR NATURE — `{nature: [ext…]}`, sans le point.
   - `category_of_path(path)` — Catégorie média ('image'|'video'|'audio'|'document'|'archive'|'dataset'|'3d'|'score') d'un chemin
+  - `is_known_file(path) -> bool` — L'extension de `path` est-elle d'une nature déclarée — par le substrat ou par un monde ?
   - `normalize_types(types)` — ['wav','image','srt'] → ['audio','image','document'] (catégories média + jetons de rôle,
   - `known_port_types()` — Vocabulaire ADMIS pour le type d'un port — natures média + jetons de rôle + types de DONNÉE.
   - `app_capabilities(app_id)` — Capacités déclarées d'une app = les drapeaux `conventions` d'APP_CATALOG, retournés à plat.
@@ -5403,6 +5468,7 @@ Chaque app DÉCLARE son monde (media | data | lab | transverse) et son identité
   - `derive_category(entry) -> str` — Catégorie DÉRIVÉE des types déclarés — la déclaration explicite prime, la dérivation
   - `get_app_groups() -> list` — Sections de TOUT ce qui se montre groupé — menu Applications, accueil, `/apps/` : UNE
   - `app_world(app_id: str) -> str | None` — Monde DÉCLARÉ d'une app — `media | data | lab | transverse`, le vocabulaire de
+  - `takes_no_input(entry) -> bool` — L'entrée de catalogue DÉCLARE-t-elle n'avoir aucune entrée (`input_types` vide — une app à
   - `accepts_file(app_name: str, filename: str) -> bool` — Le serveur prend-il ce fichier pour cette app ? — les extensions DÉCLARÉES
   - `declared_extensions(app_name: str) -> list` — Les extensions que l'app DÉCLARE (`input_extensions`), sans point et triées — la forme que
   - `extensions_by_nature(app_name: str) -> list` — Les extensions DÉCLARÉES d'une app rangées par NATURE (`category_of_path`), dans l'ordre de
@@ -5423,7 +5489,7 @@ REGISTRE de capacités de lecture — aucun format privilégié : ajouter un for
 
 - **Domicile** : `wama_data/sources/__init__.py` · **doc** : [docs/construction/mondes/WAMA_DATA_WORLD.md §6.6, §9terdecies](../construction/mondes/WAMA_DATA_WORLD.md)
 - **Module** : Importer UNIVERSEL de WAMA Data — un registre de capacités de lecture, pas un lecteur.
-- **API publique** (13) :
+- **API publique** (14) :
   - `class Timestamper` — Décide l'instant d'un échantillon. Une instance par FLUX, choisie à l'import.
   - `class TimestampTS(Timestamper)` — L'horodatage porté par la donnée. Repli sur l'heure d'émission s'il manque.
   - `class TimeOfIssueTS(Timestamper)` — L'heure d'émission du système d'acquisition, quoi qu'il arrive.
@@ -5436,6 +5502,7 @@ REGISTRE de capacités de lecture — aucun format privilégié : ajouter un for
   - `supported_extensions() -> List[str]`
   - `probe(path) -> SourceInfo` — Inventaire d'une source, quel que soit son format.
   - `load(path, streams=None, timestampers=None, name: str='') -> TemporalReferential` — Lit une source et rend un référentiel temporel prêt à interroger.
+  - `read_window(path, stream: str, t0: Optional[float]=None, t1: Optional[float]=None, buckets: int=1000, columns: Optional[Iterable[str]]=None) -> StreamWindow` — Une fenêtre d'un flux, quel que soit le format — le pendant de `load` pour un TRACÉ.
   - `reader_modules() -> List[str]` — Modules de lecture du paquet — **DÉCOUVERTS, jamais cités**.
 
 ### JSON en ligne dans un script
@@ -5508,7 +5575,7 @@ La langue d'un TEXTE (`langid`, balises de section retirées, verdict peu sûr =
 
 ### Lecture HTTP d'une source déclarée
 
-Le client d'une source du registre `external_sources` : adresse et proxy lus au registre, clé refusée dite en clair (401, 403), refus de débit (429) noté et appris, appel servi compté (`source_quota`), et pour un client `paced` le RALENTISSEUR — chaque appel attend le créneau que les plafonds déclarés lui laissent, réservé dans le cache partagé (`source_quota.wait_for_room`), au plus quelques secondes, sinon il est refusé en le disant au lieu d'être envoyé pour se faire refuser. Les moteurs de recherche et les bases de publications en héritent ; les connecteurs de la médiathèque, en `urllib`, pas encore
+Le client d'une source du registre `external_sources` : adresse et proxy lus au registre, clé refusée dite en clair (401, 403), refus de débit (429) noté et appris, appel servi compté (`source_quota`), et pour un client `paced` le RALENTISSEUR — chaque appel attend le créneau que les plafonds déclarés lui laissent, réservé dans le cache partagé (`source_quota.wait_for_room`), au plus quelques secondes, sinon il est refusé en le disant au lieu d'être envoyé pour se faire refuser. Les moteurs de recherche et les bases de publications en héritent ; les connecteurs de la médiathèque n'en partagent que le transport (`guarded_request`, 2026-12-25)
 
 - **Domicile** : `wama/common/utils/source_client.py` · **doc** : [docs/construction/suivi/ROADMAP.md](../construction/suivi/ROADMAP.md)
 - **Module** : Le client HTTP d'une source DÉCLARÉE au registre des sources externes.
@@ -5624,8 +5691,9 @@ Le runner de tests redirige `MEDIA_ROOT` vers `media_tests/run-<id>/` — dossie
 
 - **Domicile** : `wama/common/runners.py` · **doc** : [docs/construction/exploitation/MEDIA_STORAGE_TIERING.md §①bis](../construction/exploitation/MEDIA_STORAGE_TIERING.md)
 - **Module** : Runner de tests WAMA — isole le média des tests du média de PRODUCTION.
-- **API publique** (3) :
+- **API publique** (4) :
   - `class WamaTestRunner(DiscoverRunner)` — `DiscoverRunner` + `MEDIA_ROOT` redirigé vers un dossier jetable.
+  - `finalize_task_registry(app=None) -> None` — Remplit le registre des tâches Celery AVANT le premier test (accord de Fabien, 2026-12-27).
   - `prune_copied_twin_tests(suite, labels=(), twins=None) -> int` — Retire de `suite` (en place, récursivement) les tests COPIÉS des jumelles du bac à sable,
   - `balayer_runs_orphelins(racine: Path, maintenant: float | None=None) -> int` — Retire de `media_tests/` les exécutions ORPHELINES : dossiers `run-*` vides, ou plus
 
@@ -5839,6 +5907,28 @@ Aligne des flux à cadences INCOMMENSURABLES et répond aux questions temporelle
   - `class Signal` — Un flux temporel : des instants triés + un accès aux valeurs.
   - `class TemporalReferential` — L'ensemble des flux d'une session, alignés sur une même origine.
 
+### Réglage changé : dit, daté, signé, défait
+
+Un réglage changé est un geste de l'historique de la card (`card_history`, cible `settings`) : avant → après, qui, quand, où — rangé par l'écrivain commun des réglages, quel que soit l'écran. Trois lectures : l'historique (`said`), l'étape périmée (`causes_of`), la page « Partages » (`changes_by_others`)
+
+- **Domicile** : `wama/common/services/setting_changes.py` · **doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md](../construction/exploitation/WAMA_COLLABORATION.md)
+- **Module** : Un RÉGLAGE changé est un GESTE de l'historique de sa card (2026-12-27, demande de Fabien : « l'ajout des infos de date et d'utilisateur qui modifie dans ce qu'on retient dans l'historique des gestes »).
+- **API publique** (14) :
+  - `record(item, before: dict, *, user=None, place: str='settings') -> bool` — Range ce que l'écriture des réglages de `item` vient de changer depuis `before` (`batch_views.
+  - `applies(item, gesture: dict, *, undo: bool) -> bool` — La card est-elle encore dans l'état que ce geste attend pour se défaire (ou se rétablir) ?
+  - `settle(item) -> bool` — Un réglage réécrit hors de l'historique (une tâche, une version reprise) : le geste qui ne s'applique plus
+  - `stepped(item, gestures: list, *, undo: bool) -> dict` — `{colonne: valeur}` une fois ces gestes défaits (ou refaits) dans l'ordre, depuis l'état en base. Rien
+  - `by_setting(values: dict) -> dict` — `{réglage: valeur}` de ces colonnes, tel qu'un formulaire de réglages le prend (la page d'édition).
+  - `write(item, values: dict) -> None` — Pose et enregistre ce que `stepped` a rendu, avec ce qu'un réglage entraîne hors de l'élément — la même fin
+  - `shown_pair(item, name: str, old, new, schema: dict=None) -> dict` — `{name, label, before, after}` d'un réglage passé de `old` à `new`, au libellé du schéma et aux valeurs que
+  - `what_changed(item, gesture: dict, schema: dict=None) -> list` — `[{name, label, before, after}]` : ce qu'un geste a changé, tel qu'un écran le dit.
+  - `sentence(changes: list) -> str` — « Flou : 21 → 75 · Format : JPG → Original · +2 ».
+  - `said(item, gesture: dict, schema: dict=None) -> dict` — Ce qu'une ligne de l'historique dit d'un geste de réglage : `{label, said}`.
+  - `preload(items) -> None` — Ces cards (même modèle) se lisent ENSEMBLE : la première étape périmée lit leurs gestes de réglage en UNE
+  - `causes_of(item, taken: dict, now: dict, since=None, schema: dict=None) -> list` — Les réglages dont le changement a périmé une étape : `taken`, la photo de son lancement, contre `now`, celle
+  - `explained(changes: list) -> dict` — Ce qu'une étape périmée dit des réglages qui l'ont périmée : `{short, detail, title}` — le petit texte de la
+  - `changes_by_others(groups, viewer, since=()) -> list` — Pour chaque groupe de cards (une card seule, ou celles d'un lot), ce que quelqu'un d'AUTRE que `viewer` y a
+
 ### Réglages dans le temps (images clés)
 
 Un réglage d'une card peut VARIER dans le temps : sa piste d'IMAGES CLÉS (2026-12-06, idée de Fabien du 2026-12-05). Une image clé porte une valeur à un instant du média SOURCE, la FORME du passage vers la suivante — `hold` (tenu), `linear`, `ease`, `ease_in`, `ease_out`, `ease_in_out` (les Bézier nommées de CSS), `bezier` (poignées libres), `smooth` (lisse sans dépassement, PCHIP — l'« Auto Clamped » de Blender) — et son ORIGINE (`add` posée à la main — l'origine d'une marque ajoutée, `marks.ADDED` —, automatique, Touch / Latch / Write — `WRITE_PASS_MODES`, que le transcriber y lit —, contrôleur ; `with_auto` réécrit les seules automatiques) : une piste de MARQUES (`marks_tracks`, lue par `marks.read_tracks`). La valeur à l'instant t (`value_at`) ou par TRANCHES (`slices`), et son jumeau navigateur `WamaSettingTrack.valueAt` sur n'importe quel axe. Proposée seulement si les DEUX moitiés le déclarent : le schéma (`Param.over_time`) et le process qui l'honore (`ProcessSpec.over_time` : 'frame' ou 'slices') — `services/setting_tracks.trackable`, et pour une card les process de son DOMAINE ; chaque valeur passe la porte des réglages reçus (`refuse_unreadable`). Rangée dans la table commune `SettingTrack` (adressée comme les lignes d'exécution, lue pour une page en une requête, recopiée à la duplication, retirée avec la card et par le balayage des orphelins, gardée, montrée et rendue par les VERSIONS de la card), photographiée par le process (`process_pipeline.TRACKS_KEY`), lue par la glu (`ctx.setting_at`, `ctx.setting_slices`). Premier lecteur : l'intensité du flou de l'Anonymizer, image par image. Écrite par la route `common:api_setting_tracks` et les outils `list_setting_tracks` / `set_setting_track`. À L'ÉCRAN (marche 2, le même jour) : une piste par réglage qui peut varier, ses gestes (`KEY_GESTURES` : poser, retirer, amener, valeur et forme) rangés SUR PLACE par la route d'action des marques (`media_marks.edit_card_track` → `edit_track`, le moteur des marques sur les images clés) ; la zone temporelle de l'aperçu et la ligne de temps commune en dessinent la COURBE et en posent les gestes ; sur la page d'édition, la brique des réglages porte un chronomètre par réglage et son champ suit la courbe. ENREGISTRÉE pendant la lecture (marche 3, 2026-12-07) dans les modes Touch / Latch / Write de `WamaWriteModes` (`wama-write-modes.js`, la conduite sortie de l'écriture du transcriber, que les deux briques empruntent) : une passe remplace la courbe dans sa plage (`write_pass`, geste `write` de la même route) et `with_auto` ne la réécrit plus. L'AUTOMATION (2026-12-07, décisions de Fabien) : chaque piste a un MODE (`AUTOMATION_MODES` — `off` garde la courbe mais rien ne la lit, ni process ni axe ; `read`, Touch, Latch, Write) et un HISTORIQUE (une base, `SettingTrack.history['base']`, et des gestes REJOUÉS — `undo` / `redo`, le DÉCALAGE d'une plage ou de toute la piste, `offset` ; depuis le 2026-12-09 les gestes vivent dans l'historique de la CARD, `card_history`), et une nouvelle passe automatique remplace la base sous les gestes de la main (`set_auto`). La VITESSE DE LECTURE commune (`playback_param`, honorée par l'axe, `PLAYBACK`) s'offre à toute card dont un fichier d'ENTRÉE est une vidéo ou un son (`plays`) ; ses MODES sont pilotés par le TRANSPORT (2026-12-10, `WamaTimeZone.speedDriver`, `axis.setSpeedTrack(…, mode)`) : en Lecture la courbe MÈNE et toucher la vitesse du transport la passe en Off (la consigne s'applique, la courbe en transparence) ; `offset` (`PLAYBACK_MODES`, propre à la vitesse) la multiplie par la consigne ; Touch / Latch / Write y écrivent la vitesse du transport. COPIER / COLLER une automation (2026-12-13, décisions de Fabien) : `excerpt` (toute la piste ou la courbe exacte d'une plage), `paste` (remplace de l'instant à l'instant + la durée copiée), `rescaled` (« proportion des plages » d'un réglage à un autre) ; la copie par la route des marques (`clip=1`, `clip_of`), le collage par le geste `paste` de l'historique ; à l'écran, deux boutons par piste, un geste de la card et des raccourcis, la copie gardée par le presse-papier COMMUN (`wama-clipboard.js`, une copie par nature). ⏳ les contrôleurs, la piste d'un lot
@@ -5857,6 +5947,15 @@ Un réglage d'une card peut VARIER dans le temps : sa piste d'IMAGES CLÉS (2026
   - `rescaled(value, source, target)` — `value` ramenée PROPORTIONNELLEMENT de la plage `source` (`(min, max)` du réglage copié, ou
   - `paste(keys: Iterable[dict], clip: Iterable[dict], at=0.0, span=None, base=None, snap=None) -> List[dict]` — La piste `keys` après un COLLAGE des images clés `clip` (rapportées à 0 s, `excerpt`), posées
   - `slices(keys: list, start: float, end: float, base=None, step: float=SLICE_STEP_S) -> List[list]` — La piste en TRANCHES `[[début, fin, valeur], …]` qui couvrent `[start, end)` — pour un
+
+### Réglages rangés dans l'ordre de leur envoi
+
+Chaque envoi d'un volet porte son rang dans la page (`WamaApp.sendLine`) ; `in_order` écarte celui qu'un plus récent a dépassé (page quittée derrière un serveur lent). Posé par les fabriques communes (élément, lot, compte), jamais par une app. Un pas d'historique passe derrière eux (`WamaApp.stepHistory`)
+
+- **Domicile** : `wama/common/utils/settings_order.py` · **doc** : [docs/construction/ui/CARD_DESIGN.md](../construction/ui/CARD_DESIGN.md)
+- **Module** : Des réglages envoyés DANS L'ORDRE se rangent dans l'ordre (2026-12-27).
+- **API publique** (1) :
+  - `in_order(view)` — La vue d'enregistrement `view`, un envoi à la fois par page et par adresse, jamais un ancien après un
 
 ### Réglages utilisateur par app
 
@@ -5976,7 +6075,7 @@ Durée/codec/dimensions/pages d'un média pour les propriétés de card (via ffm
   - `probe_audio_format(path: str, *, timeout: int=20) -> dict` — Ce que le NAVIGATEUR regarde du premier flux audio : `{container, codec}`, ou {} (pas
   - `probe_audio_encoding(path: str) -> dict` — Ce qu'une CONVERSION doit garder du premier flux audio : `{codec, sample_rate, depth}`, ou
   - `content_nature(path) -> str` — La nature d'un fichier PRÉSENT, par son CONTENU là où l'extension ne tranche pas
-  - `probe_object3d(path: str) -> dict` — Sonde d'un OBJET 3D (ROADMAP §17ter, trou 2) — ce que le fichier DÉCLARE, sans le décoder.
+  - `probe_object3d(path: str) -> dict` — Sonde d'un OBJET 3D (ROADMAP §17ter, trou 2 ; §17ter.1, le socle) — ce que le fichier DIT, sans
   - `probe_media(path: str) -> dict` — Sonde générique TOUS types (dispatch par extension).
   - `input_property(info: dict, name: str, path: str='')` — `{'value', 'note'}` de la propriété `name` sur la sonde `info` (`probe_media`) du fichier
   - `learn_duration(instance, path, field: str='duration', save: bool=True) -> float` — La durée du média `path` (son ou vidéo, par `probe_media`), posée sur le champ `field` de
@@ -6040,10 +6139,11 @@ Source UNIQUE des natures de média (image/video/audio/document/archive/dataset/
 
 - **Domicile** : `wama/common/app_registry.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common — Application Registry
-- **API publique** (62) :
+- **API publique** (64) :
   - `register_category_extensions(category, extensions)` — Un MONDE déclare les extensions qu'il POSSÈDE pour une nature de `MEDIA_CATEGORIES`.
   - `media_extensions() -> dict` — Les extensions reconnues, PAR NATURE — `{nature: [ext…]}`, sans le point.
   - `category_of_path(path)` — Catégorie média ('image'|'video'|'audio'|'document'|'archive'|'dataset'|'3d'|'score') d'un chemin
+  - `is_known_file(path) -> bool` — L'extension de `path` est-elle d'une nature déclarée — par le substrat ou par un monde ?
   - `normalize_types(types)` — ['wav','image','srt'] → ['audio','image','document'] (catégories média + jetons de rôle,
   - `known_port_types()` — Vocabulaire ADMIS pour le type d'un port — natures média + jetons de rôle + types de DONNÉE.
   - `app_capabilities(app_id)` — Capacités déclarées d'une app = les drapeaux `conventions` d'APP_CATALOG, retournés à plat.
@@ -6090,6 +6190,7 @@ Source UNIQUE des natures de média (image/video/audio/document/archive/dataset/
   - `derive_category(entry) -> str` — Catégorie DÉRIVÉE des types déclarés — la déclaration explicite prime, la dérivation
   - `get_app_groups() -> list` — Sections de TOUT ce qui se montre groupé — menu Applications, accueil, `/apps/` : UNE
   - `app_world(app_id: str) -> str | None` — Monde DÉCLARÉ d'une app — `media | data | lab | transverse`, le vocabulaire de
+  - `takes_no_input(entry) -> bool` — L'entrée de catalogue DÉCLARE-t-elle n'avoir aucune entrée (`input_types` vide — une app à
   - `accepts_file(app_name: str, filename: str) -> bool` — Le serveur prend-il ce fichier pour cette app ? — les extensions DÉCLARÉES
   - `declared_extensions(app_name: str) -> list` — Les extensions que l'app DÉCLARE (`input_extensions`), sans point et triées — la forme que
   - `extensions_by_nature(app_name: str) -> list` — Les extensions DÉCLARÉES d'une app rangées par NATURE (`category_of_path`), dans l'ordre de
@@ -6344,8 +6445,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (228) :
-  - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
+- **API publique** (240) :
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
   - `takes_confirm(fn) -> bool` — L'outil prend-il `confirm` — la forme par laquelle il exécute un geste à confirmer, une fois
@@ -6372,7 +6472,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `fold_side_panels(user, folded: bool=True) -> dict` — Fold or unfold the two side panels of the page (file explorer on the left, panel on the
   - `show_full_screen(user, on: bool=True) -> dict` — Show the centre of the page full screen, without the header, the side panels and the footer — "mets
   - `use_hand_mode(user, on: bool=True) -> dict` — Turn the HAND mode on or off — driving a 3D scene with the hands, through the webcam ("active
-  - `open_page(user, page: str, domain: str='', tab: str='', item: int=0, view: str='') -> dict` — Take the user to a WAMA page — an application ("emmène-moi sur l'Anonymizer", "ouvre la
+  - `open_page(user, page: str, domain: str='', tab: str='', item: int=0, view: str='', demo: str='') -> dict` — Take the user to a WAMA page — an application ("emmène-moi sur l'Anonymizer", "ouvre la
   - `get_page_bricks(user, page: str) -> dict` — Describe the BRICKS of a WAMA page: the panels it shows (what each does, and its keyboard
   - `set_brick_keys(user, brick: str, action: str='', keys: list=None) -> dict` — Give keyboard keys to an action of a UI brick, for this user only — what a click on a key
   - `set_overlay_layers(user, layers: dict=None, family: str=None) -> dict` — Show or hide LAYERS of the overlays — what is drawn over an image or a video to look at it
@@ -6386,6 +6486,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `add_page_brick(user, page: str, brick: str) -> dict` — Put a UI brick (a panel) on a page, for this user only — what dropping it from the brick
   - `arrange_page_brick(user, page: str, gesture: str, brick: str, target: str='', side: str='', index: int=None, zone: str='', width: float=0, rows: int=0) -> dict` — Rearrange a page of this user by ONE gesture on one brick, as its title, its border or its menu
   - `set_brick_opacity(user, opacity: int=None) -> dict` — Set how visible the frame and the background of the bricks are on every page of this user while the
+  - `set_card_density(user, density: str) -> dict` — Set how much the cards of every queue of this user show. Whatever the density, the card one touches is shown
   - `get_media_asset_url(user, asset_id: int) -> dict` — Get the file URL of a specific media library asset.
   - `fetch_url_to_my_files(user, url: str) -> dict` — Put the file or page at an http(s) ADDRESS into the user's Temp folder, without creating any
   - `inspect_user_file(user, file_path: str) -> dict` — Ask WAMA what it can do with one of the user's files: which app PORT can take it
@@ -6450,6 +6551,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `memory_recall(user, query: str, k: int=5, include_rag: bool=True, include_memory: bool=True, niveaux: list=None) -> dict` — Cherche dans la mémoire et les documents de l'utilisateur (`WAMA_MEMORY.md`).
   - `search_docs(user, query: str, k: int=5) -> dict` — Search WAMA's OWN documentation — how an app is used, what a setting means, and (for
   - `read_doc(user, doc: str, section: str='') -> dict` — Read one of WAMA's documents: its outline, or one section with its sub-sections.
+  - `describe_tools(user, names: list) -> dict` — The full instructions of the tools you name (a list): what each does, every argument, its accepted values.
   - `charger_competence(user, domaine: str, question: str='') -> dict` — Load a specialised competence (role skill) and the matching laboratory context.
   - `ask_claude_code(user, task: str, write: bool=False, timeout: int=300, model: str='') -> dict` — Delegate a DEVELOPMENT task to Claude Code, running on the owner's subscription.
   - `list_my_items(user, app: str='', limite: int=25, statut: str='all', q: str='') -> dict` — List what the user has produced across ALL apps — one vocabulary instead of ten.
@@ -6535,17 +6637,19 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `set_my_assistant_model(user, model_key: str) -> dict` — Change the model YOU (the assistant) think with for this user — when the user NAMES the model
   - `manage_my_discussion(user, action: str, discussion_id: int=0, title: str='') -> dict` — Start, open, rename or delete one of the user's discussions with you, where they are talking to
   - `read_discussion(user, discussion_id: int, limit: int=40) -> dict` — Read a discussion with you that the user can see — one of theirs, or one someone shared with
+  - `make_document(user, title: str='', text: str='', source: str='', format: str='md', discussion_id: int=0) -> dict` — Hand the user a FILE: a document written into their files, that the chat shows as a link and a
   - `list_my_binders(user) -> dict` — List the user's binders (« classeurs »): what they file cards, batches and other elements in,
   - `list_binder_kinds(user) -> dict` — The kinds a binder can have, and what the user can attach to each: one of their projects, one of the
   - `read_binder(user, binder_id: int) -> dict` — What one of the user's binders, or one they received, contains, grouped by family (an app's cards and batches, datasets,
   - `manage_my_binder(user, action: str, binder_id: int=0, name: str='', parent_id: int=0, tone: str='', kind: str='', subject: str='', consent: bool=False) -> dict` — Create, rename, recolour, move, give a kind to or delete one of the user's binders. Deleting a binder
   - `file_in_binder(user, binder_id: int, family: str, ids: list, nature: str='element', remove: bool=False, consent: bool=False) -> dict` — File elements in one of the user's binders, or take them out. Nothing is moved, copied or deleted: only
+  - `launch_binder(user, binder_id: int, scope: str='') -> dict` — Start the user's cards a binder contains, its sub-binders included, whatever their apps: a filed card
   - `filter_by_binder(user, binder_id: int=0, app: str='', show_all: bool=False) -> dict` — Show only what a binder contains (its sub-binders included) in the user's queues. It narrows the
   - `get_my_calendar(user, start: str='', end: str='', with_instance: bool=False, limit: int=100) -> dict` — Read the user's calendar ("Mon calendrier"): what they ran, what is planned or scheduled,
   - `schedule_items(user, tool: str, item_ids=None, when: str='', at: str='', domain: str='') -> dict` — Schedule the launch of one or more of the user's cards, as the card menu's "Schedule…" does:
   - `reschedule_action(user, schedule_id: int, when: str='', at: str='') -> dict` — Move one of the user's scheduled launches to another placement or date, as the card's
   - `cancel_scheduled_action(user, schedule_id: int) -> dict` — Cancel one of the user's scheduled launches; the card stays in its queue, waiting.
-  - `list_my_notifications(user, unread_only: bool=False, limit: int=20) -> dict` — List the user's notifications in WAMA (the bell): finished or failed tasks, access
+  - `list_my_notifications(user, unread_only: bool=False, limit: int=20, notification_id: int=None) -> dict` — List the user's notifications in WAMA (the bell): finished or failed tasks, access
   - `list_my_shares(user) -> dict` — What the user shared and what was shared with them ("Mes partages"): for each entry its
   - `share_item(user, app: str, pk: int, scope: str='', person: str='', mode: str='read', batch: bool=False, copy_connected: bool=False, consent: bool=False, remove…` — SHARE one of the user's items, or a whole batch, as « Partager… » in its menu does: with a
   - `list_my_rag(user, level: str='', query: str='', limit: int=50) -> dict` — List the documents the user has entrusted to the RAG ("Mon RAG"): each source, at which
@@ -6578,3 +6682,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `triad_coverage() -> dict` — `{app: [the tools of its triad that are missing]}` for every app of the catalogue — the
   - `route_coverage() -> dict` — What the assistant's API covers of WAMA's action routes, PAGE by page (a page = the
   - `build_tools_list(names=None) -> str` — Génère la liste des outils (nom + args + description) pour le prompt de l'assistant.
+  - `index_line(name: str, args, description: str, mark: str='') -> str` — La ligne d'index d'UN outil — la même forme pour ceux de WAMA, ceux de la surface de
+  - `build_tools_index(names=None) -> str` — Le pendant COURT de `build_tools_list` : l'existence de chaque outil, une ligne chacun.
+  - `callable_tools(user) -> list` — Les outils du registre que ce compte peut appeler, par ordre alphabétique.
+  - `tool_instructions(user, names, relayed=(), allowed=None) -> dict` — Les modes d'emploi demandés par `describe_tools`. `relayed` : les outils que le tour relaie

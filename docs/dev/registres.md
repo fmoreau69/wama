@@ -307,7 +307,7 @@ Les cards d'ENTRÉE et de SORTIE d'un pipeline (ni l'une ni l'autre n'est un pro
 - **Doc** : [docs/construction/ia/WAMA_LLM.md](../construction/ia/WAMA_LLM.md)
 - **Citable dans une doc** : `WAMA:FAIT(tools/<clé>/<champ>)`
 
-L'API de l'assistant — la même pour l'API REST, le serveur MCP et le Studio. Chaque outil dit son effet (lecture, écriture, destruction) et son origine : transverse, app de WAMA, jumelle du bac à sable, app née d'un manifeste (en construction), ou surface hors catalogue (Studio, médiathèque, registres…). Les outils du bac à sable n'existent que là où il est installé. Hors de cette liste : les outils de développement (surface à part) et la délégation à des sous-agents (un verbe de la boucle).
+L'API de l'assistant — la même pour l'API REST, le serveur MCP et le Studio. Chaque outil dit son effet (lecture, écriture, destruction) et son origine : transverse, app de WAMA, jumelle du bac à sable, app née d'un manifeste (en construction), ou surface hors catalogue (Studio, médiathèque, registres…), programme externe piloté par MCP (Blender… — dans l'assistant d'un administrateur seulement, ni l'API REST ni le Studio). Les outils du bac à sable n'existent que là où il est installé. Hors de cette liste : les outils de développement (surface à part) et la délégation à des sous-agents (un verbe de la boucle).
 
 ### Pipelines
 
@@ -380,7 +380,7 @@ Les consignes données aux modèles, en cinq familles selon QUI les choisit : le
 - **Doc** : [docs/construction/architecture/WAMA_MECANISMES.md](../construction/architecture/WAMA_MECANISMES.md)
 - **Citable dans une doc** : `WAMA:FAIT(external_sources/<clé>/<champ>)`
 
-Sonde chaque source déclarée : clé d'API de l'instance posée ? adresse joignable (proxy UGE compris) ? Une clé de CHAQUE utilisateur (fournisseurs LLM, banques de médias) se pose au profil, pas ici. La déclaration, elle, ne s'actualise pas — elle vit en code. Réservé au staff : la sonde émet des requêtes sortantes et écrit un rapport.
+Sonde chaque source déclarée : clé d'API de l'instance posée ? adresse joignable (proxy UGE compris) ? Une clé de CHAQUE utilisateur (fournisseurs LLM, banques de médias) se pose sur « Mes connexions », pas ici. La déclaration, elle, ne s'actualise pas — elle vit en code, sauf un serveur MCP, qu'un administrateur peut ajouter sur la page. Réservé au staff : la sonde émet des requêtes sortantes et écrit un rapport.
 
 ### Thèmes
 

@@ -361,20 +361,20 @@ def causes_of(item, taken: dict, now: dict, since=None, schema: dict = None) -> 
     """Les réglages dont le changement a périmé une étape : `taken`, la photo de son lancement, contre `now`, celle
     d'aujourd'hui. `[{name, label, before, after, at, by}]`. `at` et `by` viennent du geste qui a posé la valeur
     présente depuis `since` (le lancement) ; sans lui — un changement d'avant l'historique, ou écrit par une tâche —
-    ils restent vides : rien n'est inventé."""
+    ils restent vides : rien n'est inventé. Un réglage sans effet, avant comme après (la ⚙ ne le montre pas), ne se dit
+    que seul en cause : il a périmé l'étape quand même."""
     from wama.common.utils.param_schema import _show_if_met
-    schema, out = _schema(item) if schema is None else schema, []
+    schema, out, idle = _schema(item) if schema is None else schema, [], []
     for name, old in (taken or {}).items():
         if name.startswith('@') or name not in now or now[name] == old:
             continue
         field = schema.get(name) or {}
-        if field.get('show_if') and not any(_show_if_met(field['show_if'], {**vars(item), **values})
-                                            for values in (taken, now)):
-            continue                              # sans effet, avant comme après : la ⚙ ne le montre pas
+        off = field.get('show_if') and not any(_show_if_met(field['show_if'], {**vars(item), **values})
+                                               for values in (taken, now))
         found = shown_pair(item, name, old, now[name], schema=schema)
         if found:
-            out.append({**found, **_author(item, name, now[name], since)})
-    return out
+            (idle if off else out).append({**found, **_author(item, name, now[name], since)})
+    return out or idle
 
 
 def _author(item, name: str, value, since) -> dict:

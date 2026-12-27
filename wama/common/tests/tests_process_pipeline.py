@@ -1144,6 +1144,17 @@ class WhatTheCardShowsTest(TestCase):
                 rows = {r['key']: r for r in self.pipeline.card_rows(item)}
             self.assertEqual('« Partition » n’en fait plus partie', rows['render']['why']['short'])
 
+    def test_a_setting_without_effect_is_said_only_when_it_is_the_one_cause(self):
+        """2026-12-27, a voice seed on a card that speaks from a file : the ⚙ hides it, the step went stale and was mute."""
+        from wama.common.services.setting_changes import causes_of
+        item = _Element(status=JOB_SUCCESS)
+        item.__dict__['text_content'] = ''
+        schema = {'seed': {'name': 'seed', 'label': 'Graine', 'show_if': 'text_content'},
+                  'duration': {'name': 'duration', 'label': 'Durée'}}
+        said = lambda taken, now: [c['name'] for c in causes_of(item, taken, now, schema=schema)]
+        self.assertEqual(['seed'], said({'seed': 1, 'duration': 30}, {'seed': 2, 'duration': 30}))
+        self.assertEqual(['duration'], said({'seed': 1, 'duration': 30}, {'seed': 2, 'duration': 45}))
+
     def test_a_page_reads_the_changes_of_its_cards_once_and_only_when_a_step_is_stale(self):
         from wama.common.services import setting_changes
         cards = [_Element(status=JOB_SUCCESS) for _ in range(3)]
