@@ -351,7 +351,7 @@ class AccountKeysTest(TestCase):
                 self.assertIn(said, ' ; '.join(response.json()['problems']))
         self.assertEqual({}, user_keymap(self.user))
         self.client.logout()
-        self.assertEqual(302, self._post('media_transport', {'toggle': ['KeyP']}).status_code)
+        self.assertEqual(403, self._post('media_transport', {'toggle': ['KeyP']}).status_code)
 
     def test_the_account_comes_after_the_page_preset_and_the_keyboard_resolves_alike(self):
         """The correction page gives ← to the jump ; the account gives ← back to the axis step :

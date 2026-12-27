@@ -649,7 +649,7 @@ class WholeVersionTest(TestCase):
                 detail = reverse('common:unified_detail', args=[app, card.pk])
 
                 self.client.logout()
-                self.assertEqual(302, self.client.post(keep).status_code)
+                self.assertEqual(403, self.client.post(keep).status_code)
                 self.client.force_login(reader)
                 self.assertEqual([404] * 4, [self.client.post(u).status_code
                                              for u in (keep, keep_all, take_back, delete)])

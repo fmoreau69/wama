@@ -238,6 +238,7 @@ class ASliderThatWritesSettingsTest(TestCase):
 
     def test_the_note_reads_the_common_route_of_the_source(self):
         from django.urls import reverse
+        self.client.force_login(self.user)
         url = reverse('common:intent_effect', args=[self.SOURCE])
         self.assertEqual({'quality': 70, 'flip': True},
                          self.client.get(url, {'nature': 'image', 'position': '70'}).json()['effect'])

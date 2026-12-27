@@ -254,7 +254,7 @@ class JobProgressTest(TestCase):
         self.assertEqual(200, r.status_code)
         self.assertEqual([self.card.pk], [j['id'] for j in r.json()['jobs']])
         self.client.logout()
-        self.assertEqual(401, self.client.get(reverse('ai_chat_jobs')).status_code)
+        self.assertEqual(403, self.client.get(reverse('ai_chat_jobs')).status_code)
 
     def test_the_thread_gives_back_the_line_of_a_job_running_or_over(self):
         """On reload, a result keeps its line (2026-11-04): before, only a job still running got

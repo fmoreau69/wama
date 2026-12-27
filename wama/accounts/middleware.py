@@ -15,7 +15,7 @@ scénarios […] Aucun dépôt de fichier nulle part pour un visiteur sans compt
 cochée dans le tableau des accès suffisait à donner une app, ou l'assistant et ses outils, à n'importe qui.
 
 La règle est donc dans l'autre sens : TOUT est fermé, et ce qui est ouvert se nomme (`VISITOR_ROUTES`,
-`VISITOR_APP_PAGES`, une page de démonstration). Une route ajoutée demain naît fermée. Ce qui ÉCRIT se
+`VISITOR_CARD_ROUTES`, une page de démonstration). Une route ajoutée demain naît fermée. Ce qui ÉCRIT se
 nomme à part (`VISITOR_WRITES`) : se connecter, et parler à l'assistant ; rien n'y reçoit un fichier.
 Domicile UNIQUE de la décision : `visitor_refusal`, que lisent aussi les menus et l'assistant.
 """

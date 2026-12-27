@@ -15,7 +15,7 @@ vaut faux en Django — une déclaration partielle masquerait donc les sections 
 l'inverse exact du défaut voulu. `volet()` rend toujours un dict complet ; `test_dict_complet`
 est là pour qu'on ne « simplifie » pas ça un jour.
 """
-from django.contrib.auth.models import AnonymousUser
+from django.contrib.auth import get_user_model
 from django.template.loader import render_to_string
 from django.test import RequestFactory, TestCase
 
@@ -47,9 +47,10 @@ SANS_VOLET = 'class="wama-sans-volet"'
 
 
 def _rendu(volet_declare=None):
-    """Rend `base.html` comme le ferait une vue — processors compris."""
+    """Rend `base.html` comme le ferait une vue — processors compris —, pour un compte : un visiteur n'a ni
+    gestionnaire de fichiers ni état du serveur (2026-12-27)."""
     requete = RequestFactory().get('/')
-    requete.user = AnonymousUser()
+    requete.user = get_user_model().objects.get_or_create(username='volet_reader')[0]
     contexte = {} if volet_declare is None else {'volet': volet_declare}
     return render_to_string('base.html', contexte, request=requete)
 
@@ -477,6 +478,7 @@ class PagesDAppTest(TestCase):
         from wama.common.app_registry import APP_CATALOG
         from wama.common.services.ui_smoke import discoverable_apps
 
+        self.client.force_login(get_user_model().objects.create_superuser('volet_apps', password='x'))
         vues, detournees = [], []
         for label, chemin in discoverable_apps():
             if label not in APP_CATALOG:
@@ -713,7 +715,7 @@ class PanelBricksTest(TestCase):
         self.assertIsNone(dropped.json()['layout']['slots'], 'une section non déclarée est oubliée')
         self.assertEqual(404, self._post('9-not-a-page', {}).status_code)
         self.client.logout()
-        self.assertEqual(302, self._post('common', {}).status_code)
+        self.assertEqual(403, self._post('common', {}).status_code)
 
     def test_a_removed_brick_is_kept_with_the_layout_and_comes_back_by_default(self):
         """2026-12-01 (`WAMA_VOLETS §3-ter` marche ①, Fabien : « il faut aussi prévoir qu'il puisse

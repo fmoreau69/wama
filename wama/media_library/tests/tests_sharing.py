@@ -95,7 +95,7 @@ class MediaLibrarySharingTest(TestCase):
         from wama.media_library.models import UserAsset
         _asset(self.owner, 'publique_d_autrui', ScopedVisibility.VIS_PUBLIC)
         response = Client().get(reverse('media_library:api_list'), {'scope': 'visible'})
-        self.assertEqual(302, response.status_code, 'un visiteur non connecté est renvoyé')
+        self.assertEqual(403, response.status_code, 'un visiteur non connecté est refusé')
         self.assertFalse(listable_by(UserAsset.objects.all(), get_or_create_anonymous_user()).exists())
 
     # ── Le partage est en LECTURE SEULE ────────────────────────────────────────────────

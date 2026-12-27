@@ -361,7 +361,7 @@ _pv = make_progress_views(
     work_model=ConversionJob, get_user=lambda request: request.user, app_id='converter',
     extra=_progress_extra,
     queryset=lambda user: ConversionJob.objects.filter(user=user, ephemeral=False))
-# Lue aussi sans compte, pour une card de démonstration (`accounts/middleware.VISITOR_CARD_READS`).
+# Lue aussi sans compte, pour une card de démonstration (`accounts/middleware.VISITOR_CARD_ROUTES`).
 status = _pv['progress']
 global_progress = login_required(_pv['global_progress'])
 

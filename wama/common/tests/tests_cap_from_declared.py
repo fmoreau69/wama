@@ -130,6 +130,10 @@ class TheSizesRouteServesTheModelsSizesTest(TestCase):
     """`common:api_model_sizes` — what a « sizes » binding offers, read on the catalogue
     capabilities by the common rule (`model_capabilities.recommended_sizes`, 2026-11-29)."""
 
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        self.client.force_login(get_user_model().objects.create_user('sizes_reader', password='x'))
+
     def _model(self, key, **caps):
         from wama.model_manager.models import AIModel
         AIModel.objects.create(model_key=key, name=key, model_type='diffusion',

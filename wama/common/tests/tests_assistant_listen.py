@@ -41,7 +41,7 @@ class SpeechToTextViewTest(TestCase):
 
     def test_an_anonymous_visitor_is_refused(self):
         self.client.logout()
-        self.assertEqual(401, self._post().status_code)
+        self.assertEqual(403, self._post().status_code)
 
     def test_an_empty_body_is_refused(self):
         self.assertEqual(400, self._post(b'').status_code)
@@ -763,7 +763,7 @@ class EndOfTurnViewTest(TestCase):
 
     def test_an_anonymous_visitor_is_refused(self):
         self.client.logout()
-        self.assertEqual(401, self._post().status_code)
+        self.assertEqual(403, self._post().status_code)
 
     def test_without_the_model_the_listener_is_told_to_stop_asking(self):
         with mock.patch('wama.common.tts.end_of_turn.model_installed', return_value=False), \

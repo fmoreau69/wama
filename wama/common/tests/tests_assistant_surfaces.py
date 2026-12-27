@@ -181,7 +181,7 @@ class DiscussionsTest(TestCase):
         self.assertTrue(Conversation.objects.filter(pk=mine.pk).exists())
         self.assertEqual(400, self._post('ai_chat_threads', action='vider').status_code)
         self.client.logout()
-        self.assertEqual(401, self.client.get(reverse('ai_chat_threads')).status_code)
+        self.assertEqual(403, self.client.get(reverse('ai_chat_threads')).status_code)
 
     def test_a_turn_still_running_is_shown_in_its_discussion_until_it_is_written(self):
         """Le fil n'est écrit qu'à la fin du tour : quittée ou rechargée en pleine réponse, la page
@@ -1409,7 +1409,7 @@ class AvatarPersistantTest(TestCase):
         entries = self.client.get(reverse('ai_chat_thread')).json()['entries']
         self.assertEqual(['salut', 'depuis le volet'], [e.get('content') for e in entries])
         self.client.logout()
-        self.assertEqual(401, self.client.get(reverse('ai_chat_thread')).status_code)
+        self.assertEqual(403, self.client.get(reverse('ai_chat_thread')).status_code)
 
 
 class LatencyLeversTest(TestCase):
