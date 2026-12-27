@@ -6863,9 +6863,17 @@ passage est bornée ; la sonde lit un format texte au fil (21 Mo d'OBJ : 24 Mo d
 un fichier où le déposant voulait (constaté sur un témoin, corrigé). Le nom est nettoyé (`name_images`), l'importateur
 n'ouvre plus d'image désignée, et surtout la dernière barrière n'est plus dans Blender : chaque passage est CONFINÉ par
 le noyau (`common/program_scripts/confined_run.py`, Landlock) — il n'écrit que dans son dossier, ne lit que le système
-et Blender, n'ouvre aucune connexion TCP. Éprouvé dans le vrai Blender : `.env`, `media/`, `$HOME`, `/tmp`, les autres
+et Blender. Éprouvé dans le vrai Blender : `.env`, `media/`, `$HOME`, `/tmp`, les autres
 processus et les ports de WAMA sont refusés. Un noyau sans Landlock ne lance rien. ✅ `converter.object3d` joué en
 service le 2026-12-27 : 7 sur 7.
+🔴 **Troisième relecture à neuf, le confinement avait des trous** (tous confirmés, tous corrigés) : Blender pouvait
+laisser un LIEN symbolique que WAMA suivait en reprenant la sortie (plus aucun lien permis, et `session.take` ne reprend
+qu'un fichier ordinaire) ; les prises locales, l'UDP et `chmod` échappaient à Landlock (seccomp les ferme) ; un noyau
+plus ancien ouvrait une partie en silence (6.12 au moins, sinon rien n'est lancé) ; un petit GLB de mille nœuds sur mille
+morceaux occupait WAMA 14 s et 784 Mo avant même Blender (chaque maillage se lit une fois). Et une RÉGRESSION de la
+correction précédente : un FBX dont l'image s'appelle `wood (1).png` perdait sa texture en USDZ, sans message.
+⏳ Un passage de Blender peut demander 16 Go : rien ne limite combien se jouent à la fois. Un programme confiné peut
+encore savoir si un chemin existe (`stat`).
 ⏳ Restes : la collision d'un objet animé sans squelette ne suit pas son mouvement ; l'aperçu ne dit pas POURQUOI un
 fichier ne se dessine pas ; la file des images fixes dessine encore une card retirée.
 ⏳ Restent : `volume fermé` n'est mesuré qu'au passage par Blender, il n'est pas un attribut de la nature `object3d` ; un

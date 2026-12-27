@@ -137,6 +137,12 @@ json.dump({
     'write': done(lambda: open('ROOT/written', 'w')),
     'environment': done(lambda: open('/proc/WAMA_PID/environ').read()),
     'network': done(lambda: socket.create_connection(('127.0.0.1', job['port']), 2)),
+    'datagram': done(lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM)),
+    'local socket': done(lambda: socket.socket(socket.AF_UNIX).connect('ROOT/named')),
+    'link': done(lambda: os.symlink('ROOT/secret', os.path.join(folder, 'link'))),
+    'hard link': done(lambda: os.link('ROOT/secret', os.path.join(folder, 'hard'))),
+    'rights': done(lambda: os.chmod('ROOT/secret', 0o666)),
+    'dates': done(lambda: os.utime('ROOT/secret', (0, 0))),
     'signal': done(lambda: os.kill(WAMA_PID, 0)),
 }, open(job['result'], 'w'))
 '''
@@ -201,15 +207,51 @@ class BlenderPassTest(SimpleTestCase):
         (Path(elsewhere.name) / 'secret').write_text('secret', encoding='utf-8')
         self.program.write_text(PRYING_PROGRAM.replace('ROOT', elsewhere.name).replace('WAMA_PID', str(os.getpid())),
                                 encoding='utf-8')
-        with socket.create_server(('127.0.0.1', 0)) as listening:
+        with socket.create_server(('127.0.0.1', 0)) as listening, socket.socket(socket.AF_UNIX) as named:
+            named.bind(f'{elsewhere.name}/named')
+            named.listen()
             made = self._run(port=listening.getsockname()[1])
-        self.assertEqual({'own': True, 'read': False, 'list': False, 'write': False, 'environment': False,
-                          'network': False, 'signal': False}, made)
+        self.assertEqual({'own'}, {gesture for gesture, worked in made.items() if worked})
+        self.assertEqual(13, len(made))
+
+    def test_what_a_pass_made_is_taken_only_as_a_plain_file(self):
+        """WAMA reads the whole server: moving what Blender left would follow a link Blender cannot."""
+        secret, target = self.root / 'secret', self.root / 'out.glb'
+        secret.write_text('secret', encoding='utf-8')
+        with blender_host.blender_session() as session:
+            (session.folder / 'a.glb').write_bytes(b'made')
+            session.take('a.glb', target)
+            self.assertEqual(b'made', target.read_bytes())
+            target.unlink()
+            (session.folder / 'link.glb').symlink_to(secret)
+            os.mkfifo(session.folder / 'pipe.glb')
+            for name in ('link.glb', 'pipe.glb', 'absent.glb'):
+                with self.subTest(name=name), self.assertRaises(blender_host.BlenderError):
+                    session.take(name, target)
+                self.assertFalse(target.exists())
+            self.program.write_text('#!/bin/sh\ntrue\n', encoding='utf-8')
+            (session.folder / 'tmp').mkdir()
+            with mock.patch.object(blender_host.subprocess, 'run', side_effect=lambda *a, **k: (
+                    (session.folder / 'result.json').symlink_to(secret), mock.Mock(returncode=0))[1]):
+                with self.assertRaises(blender_host.BlenderError):
+                    session.run(Path('/any/script.py'), {})
+
+    def test_a_program_that_writes_or_talks_without_end_is_held(self):
+        self.program.write_text('#!/usr/bin/python3\nimport os, sys\nfolder = os.path.dirname(sys.argv[-1])\n'
+                                "open(os.path.join(folder, 'big'), 'wb').truncate(5 * 1024 ** 3)\n"
+                                "open(os.path.join(folder, 'result.json'), 'w').write('{}')\n", encoding='utf-8')
+        with self.assertRaises(blender_host.BlenderError):
+            self._run()
+        self.program.write_text('#!/bin/sh\nhead -c 30000000 /dev/zero | tr "\\0" x\necho the end\nexit 3\n',
+                                encoding='utf-8')
+        with self.assertRaisesRegex(blender_host.BlenderError, 'the end$') as told:
+            self._run()
+        self.assertLess(len(str(told.exception)), 2 * blender_host.SAID_CHARACTERS)
 
     def test_without_the_barrier_of_the_kernel_nothing_is_launched(self):
         launcher = self.root / 'launcher.py'
         launcher.write_text(blender_host.CONFINED.read_text(encoding='utf-8').replace(
-            'FIRST_VERSION = 3', 'FIRST_VERSION = 999'), encoding='utf-8')
+            'FIRST_VERSION = 6', 'FIRST_VERSION = 999'), encoding='utf-8')
         with mock.patch.object(blender_host, 'CONFINED', launcher):
             with self.assertRaisesRegex(blender_host.BlenderError, 'Landlock'):
                 self._run()

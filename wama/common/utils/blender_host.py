@@ -10,8 +10,8 @@ requiert `blender`. Elle ne s'« installe » nulle part : chaque passage a son d
 partagent donc rien, et un passage ne laisse rien derrière lui.
 
 Un passage est CONFINÉ (2026-12-27) : il lit le système, Blender et son script, il n'écrit que dans son
-dossier, il n'ouvre aucune connexion (`program_scripts/confined_run.py`). Ce qu'il doit lire se pose donc dans
-`session.folder`, et ce qu'il produit s'y prend.
+dossier, il n'ouvre aucune prise réseau (`program_scripts/confined_run.py`). Ce qu'il doit lire se pose donc dans
+`session.folder`, et ce qu'il produit se reprend par `session.take`, jamais en déplaçant son fichier.
 
 Aucun Django ici hors `settings` : lu par les backends, dans tout processus.
 """
@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -44,6 +45,8 @@ SYSTEM_PATHS = ('/usr', '/bin', '/sbin', '/lib', '/lib64', '/etc/ld.so.cache', '
                 '/sys/devices/system', '/dev/urandom', '/dev/random')
 #: Écrits sans conséquence.
 SYSTEM_SINKS = ('/dev/null',)
+#: Le compte rendu d'un script : quelques mesures.
+RESULT_BYTES = 4 * 1024 ** 2
 CONFINED = Path(__file__).resolve().parent.parent / 'program_scripts' / 'confined_run.py'
 #: Activation des extensions AVEC leurs préférences : `--addons` charge le module sans les créer, et une
 #: extension qui les lit à son enregistrement (MPFB) échoue (mesuré le 2026-12-26, Blender 5.3.1).
@@ -123,6 +126,23 @@ class BlenderSession:
         path.mkdir(parents=True, exist_ok=True)
         return path
 
+    def take(self, name: str, target) -> None:
+        """Reprend le fichier `name` qu'un passage a écrit dans son dossier et le pose à `target`. Un fichier
+        ORDINAIRE seulement : WAMA lit tout le serveur, et suivrait le lien que Blender ne peut pas suivre."""
+        with self._made(name) as made, open(target, 'wb') as kept:
+            shutil.copyfileobj(made, kept, 1 << 20)
+
+    def _made(self, name: str):
+        path = self.folder / name
+        try:
+            handle = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
+        except OSError as exc:
+            raise BlenderError(f"Blender n'a pas écrit {name}") from exc
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            os.close(handle)
+            raise BlenderError(f"{name} n'est pas un fichier ordinaire")
+        return os.fdopen(handle, 'rb')
+
     def run(self, script: Path, job: dict, timeout: int = 900) -> dict:
         """Exécute `script` avec `job` (JSON, chemin passé après `--`) et rend ce qu'il a écrit dans
         `job['result']`. Il ne voit que `self.folder` : un fichier d'ailleurs s'y pose avant, sa sortie s'y prend
@@ -146,15 +166,19 @@ class BlenderSession:
         command += ['--python', str(script), '--', str(request)]
         environment = {key: value for key, value in os.environ.items() if key.upper() in KEPT_VARIABLES}
         environment.update(BLENDER_USER_RESOURCES=str(self.folder), TMPDIR=str(scratch))
-        try:
-            done = subprocess.run(command, env=environment, cwd=self.folder, capture_output=True, text=True,
-                                  errors='replace', timeout=timeout)
-        except subprocess.TimeoutExpired as exc:
-            raise BlenderError(f"Blender n'a pas fini en {timeout} s") from exc
-        if done.returncode != 0 or not result.is_file():
-            said = f'{done.stdout or ""}\n{done.stderr or ""}'.strip()[-SAID_CHARACTERS:]
-            raise BlenderError(f'Blender (code {done.returncode}) : {said}')
-        return json.loads(result.read_text(encoding='utf-8'))
+        result.unlink(missing_ok=True)
+        with tempfile.TemporaryFile() as heard:                  # sur le disque : il peut parler sans fin
+            try:
+                done = subprocess.run(command, env=environment, cwd=self.folder, stdin=subprocess.DEVNULL,
+                                      stdout=heard, stderr=subprocess.STDOUT, timeout=timeout)
+            except subprocess.TimeoutExpired as exc:
+                raise BlenderError(f"Blender n'a pas fini en {timeout} s") from exc
+            if done.returncode != 0 or not os.path.lexists(result):
+                heard.seek(max(0, heard.seek(0, os.SEEK_END) - 4 * SAID_CHARACTERS))
+                said = heard.read().decode('utf-8', 'replace').strip()[-SAID_CHARACTERS:]
+                raise BlenderError(f'Blender (code {done.returncode}) : {said}')
+        with self._made(result.name) as made:
+            return json.loads(made.read(RESULT_BYTES))
 
 
 @contextmanager

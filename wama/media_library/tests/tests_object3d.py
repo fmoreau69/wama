@@ -8,6 +8,7 @@ Le témoin est un CUBE glTF 2.0 fabriqué ici, octet par octet (aucune dépendan
 12 triangles, 1 maillage, 0 rig, 0 animation — des nombres qu'on peut vérifier à la main.
 """
 import re
+import shutil
 from unittest import mock
 
 from django.contrib.auth import get_user_model
@@ -204,6 +205,10 @@ json.dump({}, open(job['result'], 'w'))
             here.write_bytes((elsewhere / 'secret.png').read_bytes())
             session.run(script, {'image': str(here), 'made': str(session.folder / 'w.fbx')})
             named = (session.folder / 'w.fbx').read_bytes()
+        here.parent.mkdir()                                    # the picture the FBX names EXISTS on the server
+        self.addCleanup(shutil.rmtree, here.parent)
+        here.write_bytes((elsewhere / 'secret.png').read_bytes())
+        self.assertIn(str(here).encode(), named)
         facts, _seen = self._prepared('b.fbx', named, 'glb')
         self.assertNotIn(b'PNG', (self.folder / 'made.glb').read_bytes())
         self.assertEqual(1, facts['dropped_images'], 'an absent picture is told')
@@ -267,6 +272,85 @@ json.dump({}, open(job['result'], 'w'))
         kept = [n for n in zipfile.ZipFile(self.folder / 'made.usdz').namelist() if n.startswith('textures/')]
         self.assertEqual(1, len(kept), 'the picture stays with the object, under a name of its own')
         self.assertNotIn('../', kept[0])
+
+    def test_a_picture_keeps_its_place_whatever_it_is_called(self):
+        """The object finds its picture again in the USDZ: the writer names the file and the matter that looks
+        for it after two different names of the picture (`wood (1).png` was lost on 2026-12-27)."""
+        import io
+        import zipfile
+
+        from PIL import Image
+        from wama.common.utils.blender_host import blender_session
+        png = io.BytesIO()
+        Image.new('RGB', (4, 4), 'red').save(png, 'PNG')
+        for name in ('wood', 'wood (1)', 'wood+oak', 'bois été'):
+            with self.subTest(name=name):
+                with blender_session() as session:              # an FBX that BEARS a picture named so
+                    script = self.folder / 'witness.py'
+                    script.write_text("""import bpy, json, sys
+job = json.load(open(sys.argv[-1]))
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.mesh.primitive_plane_add()
+matter = bpy.data.materials.new('m')
+matter.use_nodes = True
+nodes = matter.node_tree.nodes
+picture = nodes.new('ShaderNodeTexImage')
+picture.image = bpy.data.images.load(job['image'])
+shader = next(n for n in nodes if n.type == 'BSDF_PRINCIPLED')
+matter.node_tree.links.new(picture.outputs['Color'], shader.inputs['Base Color'])
+bpy.context.object.data.materials.append(matter)
+bpy.ops.export_scene.fbx(filepath=job['made'], path_mode='COPY', embed_textures=True)
+json.dump({}, open(job['result'], 'w'))
+""", encoding='utf-8')
+                    (session.folder / f'{name}.png').write_bytes(png.getvalue())
+                    session.run(script, {'image': str(session.folder / f'{name}.png'),
+                                         'made': str(session.folder / 'w.fbx')})
+                    borne = (session.folder / 'w.fbx').read_bytes()
+                facts, _seen = self._prepared('b.fbx', borne, 'usdz')
+                self.assertEqual(0, facts['dropped_images'])
+                made = zipfile.ZipFile(self.folder / 'made.usdz')
+                kept = [n for n in made.namelist() if n.startswith('textures/')]
+                self.assertEqual(1, len(kept), made.namelist())
+                scene = made.read(next(n for n in made.namelist() if n.endswith(('.usdc', '.usda'))))
+                # `zipfile` reads a name without its UTF-8 mark as `cp437`: the same bytes.
+                self.assertIn(kept[0].rpartition('/')[2].encode('cp437'), scene, 'the matter names the file that is there')
+
+    def test_what_a_file_says_freely_can_be_recorded(self):
+        """PostgreSQL refuses a null character or half a character: the deposit failed on the name of a
+        movement."""
+        path = self.folder / 'a.glb'
+        said = [{'name': 'a\x00b'}, {'name': '\ud800'}, {'name': float('nan')}, {'name': 'x' * 999}, {}] + [{}] * 300
+        path.write_bytes(glb_from_json({'asset': {'version': '2.0'}, 'animations': said,
+                                        'meshes': [{'extras': {'targetNames': 5}}, {'extras': {'targetNames': [{}]}}]}))
+        facts = probe_object3d(str(path))
+        names = facts['attributes']['animations']
+        self.assertEqual(['ab', 'animation 2', 'animation 3', 'x' * 80, 'animation 5'], names[:5])
+        self.assertEqual(200, len(names))
+        self.assertIn('305 animations', facts['properties'])
+
+    def test_a_small_file_never_holds_the_server(self):
+        """A thousand nodes posing a mesh of a thousand parts: 51 KB took 14 s and 784 MB. Nested without end:
+        a plain refusal."""
+        from wama.common.utils import media_probe
+        from wama.common.utils.object3d import _linked_files
+        many = {'asset': {'version': '2.0'}, 'scenes': [{'nodes': list(range(3000))}],
+                'nodes': [{'mesh': 0, 'translation': [i, 0, 0]} for i in range(3000)],
+                'meshes': [{'primitives': [{'attributes': {'POSITION': 0}}] * 3000}],
+                'accessors': [{'count': 3, 'min': [0, 0, 0], 'max': [1, 2, 3]}]}
+        path = self.folder / 'many.glb'
+        path.write_bytes(glb_from_json(many))
+        kept, read = [], media_probe._mesh_corners
+        with mock.patch.object(media_probe, '_mesh_corners', lambda *a: kept.append(read(*a)) or kept[-1]):
+            self.assertEqual([3000.0, 2.0, 3.0], probe_object3d(str(path))['attributes']['size'])
+        self.assertEqual([8], [len(corners) for corners in kept], 'read once, as one box')
+        deep = {}
+        for _ in range(100_000):
+            deep = {'x': [deep]}
+        self.assertFalse(_linked_files(deep))
+        while deep:                                             # Python frees it without calling itself either
+            deep = deep['x'].pop() if deep.get('x') else None
+        with mock.patch('wama.common.utils.media_probe.GEOMETRY_TEXT_LIMIT', 1000):
+            self.assertEqual({'format': 'glb'}, probe_object3d(str(path))['attributes'])
 
     def test_the_reader_itself_opens_no_picture_either(self):
         from wama.common.utils import object3d

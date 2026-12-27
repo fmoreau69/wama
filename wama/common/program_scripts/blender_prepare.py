@@ -95,10 +95,12 @@ def write_object(path: str, fmt: str, units: float) -> None:
 
 def name_images() -> None:
     """Le nom d'une image vient du fichier déposé, et l'écrivain USD en fait un CHEMIN : `../../x` écrivait
-    n'importe où (constaté le 2026-12-27). Il ne garde ici que ce qui fait un nom ; celui du fichier d'origine,
-    dont l'écrivain se sert d'abord, s'efface."""
+    n'importe où (constaté le 2026-12-27). Il ne garde ici que ce qui fait un nom ; ceux du fichier d'origine
+    s'effacent, dont l'écrivain tirerait un autre nom pour le fichier que pour la matière qui le cherche."""
     for image in bpy.data.images:
         image.name = re.sub(r'[^\w\-. ]+', '_', image.name).strip('. ') or 'image'
+        if image.packed_file:
+            image.filepath_raw = ''
         for packed in image.packed_files:
             packed.filepath = ''
 
@@ -243,7 +245,8 @@ def prepare(job: dict) -> dict:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     read_object(job['input'], job['input_format'], job.get('input_metres') or 1.0)
     dropped = drop_absent_images()
-    name_images()
+    if job['output_format'] == 'usdz':
+        name_images()
     if not shapes():
         return {'error': 'no-surface'}
     if job.get('close'):

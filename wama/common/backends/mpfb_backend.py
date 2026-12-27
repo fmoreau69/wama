@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import json
 import random
-import shutil
 import zipfile
 from pathlib import Path
 from typing import Optional
@@ -198,7 +197,7 @@ class MPFBBackend(CharacterCreationBackend):
             said(15)
             drawn = session.folder / 'character.glb'           # le passage n'écrit que dans son dossier
             made = session.run(SCRIPT, {**wanted, 'rig': 'custom.talkinghead', 'output': str(drawn)})
-            shutil.move(str(drawn), str(output))
+            session.take(drawn.name, output)
         said(100)
         return {'path': str(output), 'employed': played,
                 'label': f"{WORDS[played['gender']]}, {played['age']} ans", **made}

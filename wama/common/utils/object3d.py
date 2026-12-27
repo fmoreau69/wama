@@ -12,7 +12,7 @@ from pathlib import Path
 SCRIPT = Path(__file__).resolve().parent.parent / 'program_scripts' / 'blender_prepare.py'
 
 #: Ce que la mise en état lit et écrit. Le DAE n'a plus de lecteur dans Blender 5 ; l'USD s'écrit et ne se
-#: LIT pas : il peut désigner d'autres fichiers du serveur, et un dépôt vient aussi d'un visiteur.
+#: LIT pas : il peut désigner d'autres fichiers du serveur.
 READ_FORMATS = ('glb', 'gltf', 'fbx', 'obj', 'stl', 'ply')
 WRITTEN_FORMATS = ('glb', 'fbx', 'obj', 'stl', 'ply', 'usdz')
 
@@ -35,11 +35,17 @@ def _inline(uri) -> bool:
     return isinstance(uri, str) and uri.startswith('data:') and ';base64,' in uri
 
 
-def _linked_files(node) -> bool:
-    if isinstance(node, dict):
-        return any(not _inline(value) if key == 'uri' else _linked_files(value)
-                   for key, value in node.items())
-    return isinstance(node, list) and any(map(_linked_files, node))
+def _linked_files(document) -> bool:
+    left = [document]                       # une pile : un fichier s'imbrique plus que Python ne s'appelle
+    while left:
+        node = left.pop()
+        if isinstance(node, dict):
+            if 'uri' in node and not _inline(node['uri']):
+                return True
+            left += [value for key, value in node.items() if key != 'uri']
+        elif isinstance(node, list):
+            left += node
+    return False
 
 
 def _copy_alone(source: Path, alone: Path) -> None:
@@ -56,13 +62,14 @@ def _copy_alone(source: Path, alone: Path) -> None:
 def _checked(path: str, fmt: str) -> None:
     """Ce qui se refuse AVANT d'ouvrir Blender. Un glTF qui DÉSIGNE d'autres fichiers est refusé : leur
     adresse est libre, et leur contenu entrerait dans la sortie."""
-    from .media_probe import _gltf_document, probe_object3d
+    from .media_probe import GEOMETRY_TEXT_LIMIT, _gltf_document, probe_object3d
     if fmt not in READ_FORMATS:
         raise Object3dError(f"Un objet .{fmt} ne se lit pas ici. Formats lus : {', '.join(READ_FORMATS)}.")
     if fmt in ('glb', 'gltf'):
         document = _gltf_document(path)
         if document is None:
-            raise Object3dError('Ce fichier glTF est illisible.')
+            raise Object3dError('Ce fichier glTF est illisible, ou sa description dépasse '
+                                f'{GEOMETRY_TEXT_LIMIT >> 20} Mo (un .gltf qui contient ses textures se dépose en .glb).')
         if _linked_files(document):
             raise Object3dError('Ce glTF désigne des fichiers rangés à côté de lui (textures, géométrie) : '
                                 'déposer un .glb, qui les contient.')
@@ -112,7 +119,7 @@ def prepare_object(input_path, output_path, output_format: str = '', *, unit: st
                                 f"des formes animées, qu'on garde entières. Au moins {facts['fewest']}.")
         if facts.get('error'):
             raise Object3dError(_NO_SURFACE)
-        shutil.move(str(made), str(target))
+        session.take(made.name, target)
     return {**facts, 'unit': out_unit}
 
 

@@ -262,11 +262,15 @@ def content_nature(path) -> str:
 def _gltf_document(path: str):
     """Le document JSON d'un glTF — lu dans le chunk JSON d'un GLB (en-tête binaire 12 octets,
     chunk 0 = JSON, spécification glTF 2.0) ou directement pour un `.gltf`. `None` si illisible.
-    Aucune dépendance : on ne décode PAS la géométrie, on lit la TABLE des matières."""
+    Aucune dépendance : on ne décode PAS la géométrie, on lit la TABLE des matières. Au-delà de
+    `GEOMETRY_TEXT_LIMIT` elle ne se lit pas : dans la mémoire de WAMA, un tel texte en vaut vingt fois plus."""
+    import os
     import struct
     from pathlib import Path
     try:
         if Path(path).suffix.lower() == '.gltf':
+            if os.path.getsize(path) > GEOMETRY_TEXT_LIMIT:
+                return None
             with open(path, 'r', encoding='utf-8') as f:
                 return json.load(f)
         with open(path, 'rb') as f:
@@ -274,7 +278,7 @@ def _gltf_document(path: str):
             if magic != b'glTF':
                 return None
             chunk_len, chunk_type = struct.unpack('<I4s', f.read(8))
-            if chunk_type != b'JSON':
+            if chunk_type != b'JSON' or chunk_len > GEOMETRY_TEXT_LIMIT:
                 return None
             return json.loads(f.read(chunk_len).decode('utf-8'))
     except Exception:
@@ -309,7 +313,8 @@ def _face_attributes(doc: dict) -> dict:
     names = set()
     for mesh in doc.get('meshes') or []:
         extras = mesh.get('extras')                    # libre : une phrase ou une liste y sont permises
-        names.update((extras.get('targetNames') if isinstance(extras, dict) else None) or [])
+        said = extras.get('targetNames') if isinstance(extras, dict) else None
+        names.update(name for name in (said if isinstance(said, list) else ()) if isinstance(name, str))
     out = {}
     if names.issuperset(ARKIT_BLENDSHAPES):
         out['face_rig'] = 'arkit'
@@ -363,10 +368,35 @@ def _first_inverse_bind(path: str, doc: dict, skin: dict):
         return None
 
 
+#: Au-delà, un maillage se mesure par UNE boîte autour de ses morceaux : un petit fichier peut poser mille fois
+#: un maillage de mille morceaux.
+MEASURED_PARTS = 64
+
+
+def _mesh_corners(mesh: dict, accessors: list):
+    """Les coins des boîtes que déclarent les morceaux d'un maillage, `(n, 4)`, ou `None`."""
+    import numpy as np
+    bounds = []
+    for prim in mesh.get('primitives') or []:
+        index = (prim.get('attributes') or {}).get('POSITION')
+        said = accessors[index] if index is not None and index < len(accessors) else {}
+        if said.get('min') and said.get('max'):
+            bounds.append((said['min'][:3], said['max'][:3]))
+    if not bounds:
+        return None
+    bounds = np.array(bounds, dtype=float)
+    if len(bounds) > MEASURED_PARTS:
+        bounds = np.array([[bounds[:, 0].min(axis=0), bounds[:, 1].max(axis=0)]])
+    picks = np.array([[x, y, z] for x in (0, 1) for y in (0, 1) for z in (0, 1)])
+    corners = bounds[:, picks, np.arange(3)].reshape(-1, 3)
+    return np.hstack([corners, np.ones((len(corners), 1))])
+
+
 def _gltf_size(path: str, doc: dict):
     """`[largeur, hauteur, profondeur]` d'un glTF au repos, ou `None` — d'après les bornes que chaque
     maillage déclare et les transformations des nœuds. Un maillage à squelette suit ses OS, pas son
-    nœud (spécification) : la transformation est celle du premier os."""
+    nœud (spécification) : la transformation est celle du premier os. Chaque maillage et chaque squelette se
+    lisent une fois, quel que soit le nombre de nœuds qui les posent."""
     import numpy as np
     nodes, accessors = doc.get('nodes') or [], doc.get('accessors') or []
     world, scenes = {}, doc.get('scenes') or []
@@ -382,30 +412,26 @@ def _gltf_size(path: str, doc: dict):
             continue
         world[i] = parent @ _node_matrix(nodes[i])
         stack += [(c, world[i]) for c in nodes[i].get('children') or []]
-    corners = []
+    meshes, binds, low, high = {}, {}, np.full(3, np.inf), np.full(3, -np.inf)
     for i, matrix in world.items():
         mesh = nodes[i].get('mesh')
         if mesh is None:
             continue
         if nodes[i].get('skin') is not None:
-            skin = doc['skins'][nodes[i]['skin']]
+            number = nodes[i]['skin']
+            skin = doc['skins'][number]
             joint = (skin.get('joints') or [None])[0]
             if joint in world:
-                bind = _first_inverse_bind(path, doc, skin)
+                if number not in binds:
+                    binds[number] = _first_inverse_bind(path, doc, skin)
+                bind = binds[number]
                 matrix = world[joint] @ bind if bind is not None else world[joint]
-        for prim in doc['meshes'][mesh].get('primitives') or []:
-            index = (prim.get('attributes') or {}).get('POSITION')
-            bounds = accessors[index] if index is not None and index < len(accessors) else {}
-            low, high = bounds.get('min'), bounds.get('max')
-            if not low or not high:
-                continue
-            box = np.array([[x, y, z, 1] for x in (low[0], high[0]) for y in (low[1], high[1])
-                            for z in (low[2], high[2])], dtype=float)
-            corners.append((box @ matrix.T)[:, :3])
-    if not corners:
-        return None
-    points = np.concatenate(corners)
-    return points.max(axis=0) - points.min(axis=0)
+        if mesh not in meshes:
+            meshes[mesh] = _mesh_corners(doc['meshes'][mesh], accessors)
+        if meshes[mesh] is not None:
+            points = (meshes[mesh] @ matrix.T)[:, :3]
+            low, high = np.minimum(low, points.min(axis=0)), np.maximum(high, points.max(axis=0))
+    return high - low if (high >= low).all() else None
 
 
 def _gltf_geometry(doc: dict) -> str:
@@ -551,6 +577,17 @@ def probe_object3d(path: str) -> dict:
         return {}
 
 
+#: Animations nommées au plus, et longueur d'un nom : le texte est libre, et s'enregistre.
+NAMED_ANIMATIONS, NAME_CHARACTERS = 200, 80
+
+
+def _said_name(value, otherwise: str) -> str:
+    """Un nom écrit dans un fichier déposé, tel qu'il peut s'enregistrer et s'afficher : PostgreSQL refuse un
+    caractère nul ou une moitié de caractère, et le dépôt échouerait."""
+    said = ''.join(filter(str.isprintable, value[:NAME_CHARACTERS])) if isinstance(value, str) else ''
+    return said.strip() or otherwise
+
+
 def _object3d_facts(path: str) -> dict:
     import os
     from pathlib import Path
@@ -601,8 +638,8 @@ def _object3d_facts(path: str) -> dict:
         attrs['size'] = [round(float(v), 4) for v in facts['size']]
         parts.append(_size_said(attrs['size'], attrs.get('units', '')))
     if doc is not None:
-        animations = [a.get('name') or f'animation {i + 1}'
-                      for i, a in enumerate(doc.get('animations') or [])]
+        animations = [_said_name(a.get('name'), f'animation {i + 1}')
+                      for i, a in enumerate((doc.get('animations') or [])[:NAMED_ANIMATIONS])]
         attrs.update({'rigged': bool(doc.get('skins')), 'animations': animations, **_face_attributes(doc)})
         if attrs['rigged']:
             parts.append('riggé')
@@ -611,7 +648,7 @@ def _object3d_facts(path: str) -> dict:
         if attrs.get('visemes'):
             parts.append('visèmes')
         if animations:
-            parts.append(f"{len(animations)} animation{'s' if len(animations) > 1 else ''}")
+            parts.append(f"{len(doc['animations'])} animation{'s' if len(animations) > 1 else ''}")
     return {'properties': ' • '.join(parts), 'attributes': attrs}
 
 
