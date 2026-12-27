@@ -27,6 +27,7 @@ _PROPS_ICON = {
     # 'text' reste en LECTURE (valeurs historiques en base — describer) ; nature retirée 30/08.
     'text': 'fa-file-lines', 'dataset': 'fa-table',
     'archive': 'fa-file-zipper', 'zip': 'fa-file-zipper',
+    '3d': 'fa-cube',
 }
 
 

@@ -746,8 +746,9 @@ class LotBoutEnBoutTest(TestCase):
 
         ⚠ Témoin CHANGÉ le 2026-08-30 (retrait de `text` des natures) : l'ancien témoin `.md`
         est devenu un `document` légitime du converter — les 3 écarts d'alors ont DISPARU,
-        c'était le bénéfice mesurable du geste. Le nouveau témoin est `.glb` (nature `3d`),
-        que le converter ne déclare pas : l'INVARIANT survit au vocabulaire, pas la valeur.
+        c'était le bénéfice mesurable du geste. Il a encore changé le 2026-12-27 : le converter
+        lit les objets 3D, le `.glb` qui servait depuis y a sa nature. Le témoin est une PARTITION
+        (`.mid`), qu'il ne déclare pas : l'INVARIANT survit au vocabulaire, pas la valeur.
         """
         modele = self._modele_item()
         if modele is None:
@@ -757,9 +758,9 @@ class LotBoutEnBoutTest(TestCase):
         from django.conf import settings as _st
         dossier = os.path.join(_st.MEDIA_ROOT, 'tests_lot')
         os.makedirs(dossier, exist_ok=True)
-        chemin = os.path.join(dossier, 'hors_vocab.glb')
+        chemin = os.path.join(dossier, 'hors_vocab.mid')
         with open(chemin, 'wb') as fh:
-            fh.write(b'glTF fake\n')
+            fh.write(b'MThd fake\n')
         rel = os.path.relpath(chemin, _st.MEDIA_ROOT).replace(os.sep, '/')
         self.addCleanup(lambda: os.path.exists(chemin) and os.remove(chemin))
 

@@ -232,12 +232,12 @@ ABOUT: dict = {
     },
 
     'converter': {
-        'summary': "Converter change le format de vos images, vidéos, sons, documents et "
-                   "archives, avec des réglages d'encodage simples à prendre en main.",
+        'summary': "Converter change le format de vos images, vidéos, sons, documents, archives "
+                   "et objets 3D, avec des réglages simples à prendre en main.",
         'features': [
-            {'title': "Cinq familles de fichiers",
-             'text': "Images, vidéos, audio, documents (livres numériques compris) et archives, "
-                     "chacune avec ses formats d'entrée et de sortie."},
+            {'title': "Six familles de fichiers",
+             'text': "Images, vidéos, audio, documents (livres numériques compris), archives et "
+                     "objets 3D, chacune avec ses formats d'entrée et de sortie."},
             # verified: wama/converter/utils/format_router.py:17 (SUPPORTED_CONVERSIONS)
             {'title': "Un format proposé d'office",
              'text': "Le format de sortie se choisit selon la nature du fichier, et le dernier "
@@ -263,6 +263,11 @@ ABOUT: dict = {
              'text': "Après la conversion, agrandissez ou débruitez une image, ou améliorez le son "
                      "d'un audio ou d'une vidéo."},
             # verified: wama/converter/utils/format_router.py:66 (CROSS_APP_OPTIONS) ; wama/converter/params.py:179
+            {'title': "Objets 3D prêts à servir",
+             'text': "Passez un objet d'un format à l'autre (GLB, FBX, OBJ, STL, PLY, USDZ) à sa "
+                     "vraie taille ; au besoin allégez-le, posez-le au sol, bouchez ses trous pour "
+                     "l'imprimer, ou joignez-lui une forme de collision pour Unreal."},
+            # verified: wama/common/utils/object3d.py (prepare_object) ; wama/converter/params.py (groupe « object3d »)
         ],
         'help': [
             {'title': "Plusieurs fichiers à la fois",

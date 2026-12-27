@@ -41,16 +41,18 @@ def conversion_model(job) -> str:
 
 #: Les natures qu'il convertit (le port `work` de l'app), et celles qu'un post-traitement IA sert
 #: (`format_router.CROSS_APP_OPTIONS`). Un port par nature : un port nomme UN type.
-CONVERTED = ('image', 'video', 'audio', 'document', 'archive')
+CONVERTED = ('image', 'video', 'audio', 'document', 'archive', '3d')
 ENHANCED = ('image', 'video', 'audio')
+#: Le jeton de travail d'une nature quand il n'est pas `work_<nature>` (`app_modes.INPUT_TYPES`).
+_WORK_TOKENS = {'3d': 'work_object3d'}
 
 register(FunctionSpec(
     key='converter.convert', name='Converter — convertir',
     description="Convertit le fichier au format demandé (vidéo, audio, image, document, "
-                "archive), avec les réglages d'encodage de la card.",
+                "archive, objet 3D), avec les réglages d'encodage de la card.",
     category=FC.TRANSFORM, binding=Binding.APP, app=_APP, impl=_IMPL,
     tags=['ffmpeg', 'conversion'],
-    inputs=[PortSpec(f'work_{nature}', nature, optional=True, group='travail',
+    inputs=[PortSpec(_WORK_TOKENS.get(nature, f'work_{nature}'), nature, optional=True, group='travail',
                      description=f"Le fichier à convertir ({nature}).") for nature in CONVERTED],
     outputs=[PortSpec(f'converted_{nature}', nature, optional=True,
                       description=f"Le fichier converti ({nature}).") for nature in CONVERTED]))

@@ -42,6 +42,7 @@ OCR_INPUT_EXTENSIONS = ('.pdf', '.jpg', '.jpeg', '.png', '.tiff', '.tif', '.webp
 # liste était recopiée ici, « = SUPPORTED_BATCH_EXTENSIONS » en commentaire — `REMOVAL_LEDGER R299`).
 from wama.common.utils.batch_parsers import SUPPORTED_BATCH_EXTENSIONS as _LOT_FORMATS  # noqa: E402
 TEXT_EXTENSIONS = tuple('.' + e for e in _LOT_FORMATS)
+from wama.common.utils.object3d import READ_FORMATS  # noqa: E402  (sans Django : des noms de formats)
 
 # Rich text-document + ebook formats (Pandoc + PyMuPDF + Calibre) — generic.
 # Mirrors SUPPORTED_CONVERSIONS['document']['input'] in converter/utils/format_router.py.
@@ -59,6 +60,9 @@ ARCHIVE_EXTENSIONS = ('.zip', '.tar', '.gz', '.tgz', '.bz2', '.tbz2',
 # typage des ports studio / TYPE_GROUPS médiathèque en DÉRIVENT (zéro code par consommateur).
 OBJECT3D_EXTENSIONS = ('.glb', '.gltf', '.obj', '.fbx', '.stl', '.ply',
                        '.usd', '.usdz', '.dae')
+# Ceux que la mise en état commune sait LIRE (`common/utils/object3d.READ_FORMATS`) : l'accueil du
+# Converter. Les autres gardent leur NATURE, sans moteur pour les ouvrir (2026-12-27).
+READABLE_OBJECT3D_EXTENSIONS = tuple(f'.{fmt}' for fmt in READ_FORMATS)
 # Partitions (2026-10-01, demande de Fabien : « transmettre un fichier MIDI tout aussi bien qu'une
 # partition ») — la musique NOTÉE, pas l'audio : ABC (texte, le format que YuE2 planifie), MIDI
 # (événements de notes) et MusicXML (`.mxl` = compressé). Même geste que la 3D : déclarée UNE fois
@@ -1861,15 +1865,15 @@ APP_CATALOG = {
         'world': 'media',  # monde DÉCLARÉ, jamais déduit — cf. app_world()
         'icon':        'fas fa-exchange-alt',
         'url_name':    'converter:index',
-        'description': 'Conversion de formats : image, vidéo, audio, documents, archives.',
+        'description': 'Conversion de formats : image, vidéo, audio, documents, archives, objets 3D.',
         'input_extensions': (IMAGE_EXTENSIONS + VIDEO_EXTENSIONS + AUDIO_EXTENSIONS
-                             + DOCUMENT_EXTENSIONS + ARCHIVE_EXTENSIONS),
-        'input_types': ('image', 'video', 'audio', 'document', 'archive'),
+                             + DOCUMENT_EXTENSIONS + ARCHIVE_EXTENSIONS + READABLE_OBJECT3D_EXTENSIONS),
+        'input_types': ('image', 'video', 'audio', 'document', 'archive', '3d'),
         'batch_type':  'media_list',   # multi-fichiers (par nature) + fichier d'URLs
         'has_batch':   True,
         'has_url_import': True,         # fichier batch d'URLs locales/distantes
         'has_youtube': False,
-        'output_types': ('image', 'video', 'audio', 'document', 'archive'),
+        'output_types': ('image', 'video', 'audio', 'document', 'archive', '3d'),
         'conventions': _conv(
             batch=True,              # ConversionBatch (multi-fichiers groupé par nature + fichier d'URLs) — 2026-06
             download_all=True,       # vue download_all (ZIP global) + slot toolbar (2026-07-11, §31.5)

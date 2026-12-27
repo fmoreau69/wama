@@ -860,7 +860,7 @@ modèle mesuré sur un jeu qu'il a vu.
 | **A-Q1** | que reçoit le simulateur Unreal — politique, jeu de paramètres, distribution de trajectoires ? (§6.1) | Fabien, avant tout export |
 | **A-Q2** | l'axe d'agrégation (→ A5) : nouvelle dimension du frame, ou table annexe au sens de `§9quater.4` ? | après avancement `wama_data` |
 | **A-Q3** | le garde-fou anti-auto-confirmation (§6.2) vit-il dans `ingest()`, dans le `dataset`, ou dans la fonction d'entraînement ? | avec A2 |
-| **A-Q4** | Unreal entre-t-il comme source du **Recorder** ou comme format de l'**Importer** ? (§6.4) | avec D5 |
+| **A-Q4** | Unreal entre-t-il comme source du **Recorder** ou comme format de l'**Importer** ? (§6.4) — su le 2026-12-27 : surcouche du labo dans Unreal, cabines connectées, version à vérifier par Fabien, cible Unreal 5 | avec D5 |
 | **A-Q5** | statistiques : bibliothèque unique (statsmodels/scipy) déclarée en `library`, ou capacité par fonction ? | avant la 1ʳᵉ fonction stat |
 
 ---

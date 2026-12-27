@@ -144,6 +144,12 @@ class ConversionJob(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
                                        db_default=ORIGINAL)
     bit_depth       = models.CharField(max_length=8, blank=True, default=ORIGINAL,
                                        db_default=ORIGINAL)
+    # Objet 3D (2026-12-27, migration 0022) — `params.py`, groupe « Objet 3D ».
+    object_unit      = models.CharField(max_length=8, blank=True, default=AUTO, db_default=AUTO)
+    object_max_faces = models.IntegerField(null=True, blank=True)
+    object_ground    = models.BooleanField(default=False, db_default=False)
+    object_close     = models.BooleanField(default=False, db_default=False)
+    object_collision = models.BooleanField(default=False, db_default=False)
     # Post-traitement cross-app (enhancer inline) — appliqué APRÈS la conversion.
     upscale        = models.CharField(max_length=8, blank=True, default=NONE)
     denoise        = models.BooleanField(default=False)
@@ -169,7 +175,8 @@ class ConversionJob(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
                       'video_quality', 'encoder_preset', 'resolution_cap', 'video_codec',
                       'video_bitrate', 'video_maxrate', 'video_bit_depth', 'fps', 'gif_fps',
                       'gif_width', 'audio_bitrate', 'sample_rate', 'bit_depth', 'channels',
-                      'normalize')
+                      'normalize', 'object_unit', 'object_max_faces', 'object_ground',
+                      'object_close', 'object_collision')
     #: Lues dans la déclaration des post-traitements (`format_router.CROSS_APP_OPTIONS`).
     CHAMPS_CROSS_APP = cross_app_fields()
 

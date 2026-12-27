@@ -858,6 +858,89 @@
                   "expr": "True",
                   "imports": []
                 },
+                "db_default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "max_length": {
+                  "expr": "8",
+                  "imports": []
+                }
+              },
+              "name": "object_unit"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.IntegerField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "null": {
+                  "expr": "True",
+                  "imports": []
+                }
+              },
+              "name": "object_max_faces"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.BooleanField",
+              "kwargs": {
+                "db_default": {
+                  "expr": "False",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "False",
+                  "imports": []
+                }
+              },
+              "name": "object_ground"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.BooleanField",
+              "kwargs": {
+                "db_default": {
+                  "expr": "False",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "False",
+                  "imports": []
+                }
+              },
+              "name": "object_close"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.BooleanField",
+              "kwargs": {
+                "db_default": {
+                  "expr": "False",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "False",
+                  "imports": []
+                }
+              },
+              "name": "object_collision"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.CharField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
                 "default": {
                   "expr": "'none'",
                   "imports": []
@@ -1238,7 +1321,13 @@
         ".xz",
         ".txz",
         ".7z",
-        ".rar"
+        ".rar",
+        ".glb",
+        ".gltf",
+        ".fbx",
+        ".obj",
+        ".stl",
+        ".ply"
       ],
       "url_name": "converter:index",
       "verbose_name": "Converter"
@@ -1292,7 +1381,8 @@
             "video",
             "audio",
             "document",
-            "archive"
+            "archive",
+            "3d"
           ],
           "icon": "fa-right-left",
           "id": "conversion",
@@ -1312,6 +1402,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1355,6 +1446,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1383,6 +1475,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1411,8 +1504,10 @@
               "docx": "Moteur : Pandoc (PDF→DOCX via pdf2docx) ; ebooks via Calibre.",
               "epub": "Moteur : Pandoc (PDF→DOCX via pdf2docx) ; ebooks via Calibre.",
               "fb2": "Moteur : Pandoc (PDF→DOCX via pdf2docx) ; ebooks via Calibre.",
+              "fbx": "Moteur : Blender — unité, allègement, mise au sol, trous, forme de collision.",
               "flac": "Moteur : FFmpeg — débit, normalisation du volume.",
               "gif": "Moteur : Pillow — qualité, redimensionnement, rotations/miroirs.",
+              "glb": "Moteur : Blender — unité, allègement, mise au sol, trous, forme de collision.",
               "html": "Moteur : Pandoc (PDF→DOCX via pdf2docx) ; ebooks via Calibre.",
               "jpg": "Moteur : Pillow — qualité, redimensionnement, rotations/miroirs.",
               "m4a": "Moteur : FFmpeg — débit, normalisation du volume.",
@@ -1422,18 +1517,22 @@
               "mov": "Moteur : FFmpeg — CRF, FPS, rotations ; extraction audio possible.",
               "mp3": "Moteur : FFmpeg — CRF, FPS, rotations ; extraction audio possible.",
               "mp4": "Moteur : FFmpeg — CRF, FPS, rotations ; extraction audio possible.",
+              "obj": "Moteur : Blender — unité, allègement, mise au sol, trous, forme de collision.",
               "odt": "Moteur : Pandoc (PDF→DOCX via pdf2docx) ; ebooks via Calibre.",
               "ogg": "Moteur : FFmpeg — CRF, FPS, rotations ; extraction audio possible.",
               "opus": "Moteur : FFmpeg — débit, normalisation du volume.",
               "pdf": "Moteur : Pillow — qualité, redimensionnement, rotations/miroirs.",
+              "ply": "Moteur : Blender — unité, allègement, mise au sol, trous, forme de collision.",
               "png": "Moteur : Pillow — qualité, redimensionnement, rotations/miroirs.",
               "rtf": "Moteur : Pandoc (PDF→DOCX via pdf2docx) ; ebooks via Calibre.",
+              "stl": "Moteur : Blender — unité, allègement, mise au sol, trous, forme de collision.",
               "tar": "Moteur : zipfile / tarfile / py7zr.",
               "tar.bz2": "Moteur : zipfile / tarfile / py7zr.",
               "tar.gz": "Moteur : zipfile / tarfile / py7zr.",
               "tar.xz": "Moteur : zipfile / tarfile / py7zr.",
               "tiff": "Moteur : Pillow — qualité, redimensionnement, rotations/miroirs.",
               "txt": "Moteur : Pandoc (PDF→DOCX via pdf2docx) ; ebooks via Calibre.",
+              "usdz": "Moteur : Blender — unité, allègement, mise au sol, trous, forme de collision.",
               "wav": "Moteur : FFmpeg — CRF, FPS, rotations ; extraction audio possible.",
               "webm": "Moteur : FFmpeg — CRF, FPS, rotations ; extraction audio possible.",
               "webp": "Moteur : Pillow — qualité, redimensionnement, rotations/miroirs.",
@@ -1463,6 +1562,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1491,6 +1591,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1538,6 +1639,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1574,6 +1676,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1616,6 +1719,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1647,6 +1751,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "Sans métadonnées",
@@ -1690,6 +1795,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1721,6 +1827,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "Sans perte",
@@ -1764,6 +1871,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1805,6 +1913,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1865,6 +1974,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1906,6 +2016,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1949,6 +2060,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1990,6 +2102,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2033,6 +2146,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2074,6 +2188,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2117,6 +2232,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2151,6 +2267,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2194,6 +2311,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2228,6 +2346,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -2288,6 +2407,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2322,6 +2442,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "Miroir H",
@@ -2365,6 +2486,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2399,6 +2521,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "Miroir V",
@@ -2442,6 +2565,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2476,6 +2600,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2519,6 +2644,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2550,6 +2676,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2630,6 +2757,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2661,6 +2789,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2725,6 +2854,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2756,6 +2886,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -2820,6 +2951,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2864,6 +2996,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2940,6 +3073,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2985,6 +3119,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -3061,6 +3196,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -3106,6 +3242,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -3162,6 +3299,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -3206,6 +3344,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -3249,6 +3388,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -3280,6 +3420,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -3323,6 +3464,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -3354,6 +3496,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -3397,6 +3540,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -3428,6 +3572,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -3500,6 +3645,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -3534,6 +3680,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -3610,6 +3757,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -3644,6 +3792,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -3708,6 +3857,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -3753,6 +3903,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -3809,6 +3960,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -3843,6 +3995,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "Normalisation",
@@ -3886,6 +4039,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -3920,6 +4074,418 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
+            "cap_from": null,
+            "chip": true,
+            "chip_label": "",
+            "choices": [
+              [
+                "auto",
+                "Celle d'usage"
+              ],
+              [
+                "mm",
+                "Millimètre"
+              ],
+              [
+                "cm",
+                "Centimètre"
+              ],
+              [
+                "m",
+                "Mètre"
+              ],
+              [
+                "in",
+                "Pouce"
+              ]
+            ],
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "auto",
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "object3d",
+            "help": "Pour un STL, un OBJ ou un PLY, qui ne disent pas la leur (d'usage : le millimètre pour le STL, le mètre pour les deux autres). GLB et FBX disent la leur.",
+            "help_fallback": null,
+            "help_html": "",
+            "help_source": null,
+            "icon": "fa-ruler",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Unité du fichier déposé",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "object_unit",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": false,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_install_first": false,
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": null,
+            "options_resolution": null,
+            "options_source": null,
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "several": false,
+            "show_if": {
+              "equals": "3d",
+              "field": "media_type"
+            },
+            "stales": [
+              "convert"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "select",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "applies_if": null,
+            "auto_combines": false,
+            "cap_from": null,
+            "chip": false,
+            "chip_label": "",
+            "choices": null,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": null,
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "object3d",
+            "help": "Vide = inchangé. Un visage ou un corps animable garde toutes ses faces.",
+            "help_fallback": null,
+            "help_html": "",
+            "help_source": null,
+            "icon": "fa-feather",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Alléger à (faces)",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": 4,
+            "min_label": "",
+            "name": "object_max_faces",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": false,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_install_first": false,
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": null,
+            "options_resolution": null,
+            "options_source": null,
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "several": false,
+            "show_if": {
+              "equals": "3d",
+              "field": "media_type"
+            },
+            "stales": [
+              "convert"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "number",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "applies_if": null,
+            "auto_combines": false,
+            "cap_from": null,
+            "chip": true,
+            "chip_label": "Au sol",
+            "choices": null,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": null,
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "object3d",
+            "help": "",
+            "help_fallback": null,
+            "help_html": "",
+            "help_source": null,
+            "icon": "fa-arrow-down",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Poser au sol, centré",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "object_ground",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": false,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_install_first": false,
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": null,
+            "options_resolution": null,
+            "options_source": null,
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "several": false,
+            "show_if": {
+              "equals": "3d",
+              "field": "media_type"
+            },
+            "stales": [
+              "convert"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "toggle",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "applies_if": null,
+            "auto_combines": false,
+            "cap_from": null,
+            "chip": true,
+            "chip_label": "Trous bouchés",
+            "choices": null,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": null,
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "object3d",
+            "help": "Un volume fermé, ce que demande une impression 3D.",
+            "help_fallback": null,
+            "help_html": "",
+            "help_source": null,
+            "icon": "fa-fill",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Boucher les trous",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "object_close",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": false,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_install_first": false,
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": null,
+            "options_resolution": null,
+            "options_source": null,
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "several": false,
+            "show_if": {
+              "equals": "3d",
+              "field": "media_type"
+            },
+            "stales": [
+              "convert"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "toggle",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "applies_if": null,
+            "auto_combines": false,
+            "cap_from": null,
+            "chip": true,
+            "chip_label": "Collision",
+            "choices": null,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": null,
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "object3d",
+            "help": "Une enveloppe simple autour de chaque pièce, au nom qu'Unreal reconnaît (UCX_).",
+            "help_fallback": null,
+            "help_html": "",
+            "help_source": null,
+            "icon": "fa-car-burst",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Joindre une forme de collision",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "object_collision",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": false,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_install_first": false,
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": null,
+            "options_resolution": null,
+            "options_source": null,
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "several": false,
+            "show_if": {
+              "all": [
+                {
+                  "equals": "3d",
+                  "field": "media_type"
+                },
+                {
+                  "field": "output_format",
+                  "in": [
+                    "fbx"
+                  ]
+                }
+              ]
+            },
+            "stales": [
+              "convert"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "toggle",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -3976,6 +4542,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -4007,6 +4574,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "Débruitage IA",
@@ -4050,6 +4618,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -4081,6 +4650,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -4126,6 +4696,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": {
@@ -4165,6 +4736,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "Restauration audio IA",
@@ -4208,6 +4780,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -4242,6 +4815,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -4287,6 +4861,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": {
@@ -4344,7 +4919,8 @@
             "video",
             "audio",
             "document",
-            "archive"
+            "archive",
+            "3d"
           ]
         }
       ],
@@ -4357,7 +4933,8 @@
             "video",
             "audio",
             "document",
-            "archive"
+            "archive",
+            "3d"
           ]
         }
       ]
@@ -4365,6 +4942,7 @@
     "processing": {
       "anti_race": true,
       "backend_routes": {
+        "3d": "backends.object3d_backend.convert_object3d",
         "archive": "backends.archive_backend.convert_archive",
         "audio": "backends.audio_backend.convert_audio",
         "document": "backends.document_backend.convert_document",
@@ -4505,6 +5083,11 @@
             "bit_depth",
             "channels",
             "normalize",
+            "object_unit",
+            "object_max_faces",
+            "object_ground",
+            "object_close",
+            "object_collision",
             "upscale",
             "denoise",
             "denoise_model",
@@ -4558,6 +5141,11 @@
             "lossless": "toggle — WebP sans perte : la qualité est ignorée. (n'agit que si media_type = \"image\" et output_format = \"webp\")",
             "media_type": "hidden",
             "normalize": "toggle — Normaliser le volume (n'agit que si media_type = \"audio\" | \"video\")",
+            "object_close": "toggle — Un volume fermé, ce que demande une impression 3D. (n'agit que si media_type = \"3d\")",
+            "object_collision": "toggle — Une enveloppe simple autour de chaque pièce, au nom qu'Unreal reconnaît (UCX_). (n'agit que si media_type = \"3d\" et output_format = \"fbx\")",
+            "object_ground": "toggle — Poser au sol, centré (n'agit que si media_type = \"3d\")",
+            "object_max_faces": "number — Vide = inchangé. Un visage ou un corps animable garde toutes ses faces. [4–None] (n'agit que si media_type = \"3d\")",
+            "object_unit": "select — Pour un STL, un OBJ ou un PLY, qui ne disent pas la leur (d'usage : le millimètre pour le STL, le mètre pour les deux autres). GLB et FBX disent la leur. (choix : auto | mm | cm | m | in) (n'agit que si media_type = \"3d\") (défaut : 'auto')",
             "output_format": "select — Format de sortie",
             "pdf_dpi": "number — La taille de la page : une image de 1 500 px fait 10 pouces à 150 ppp. [72–600] (n'agit que si media_type = \"image\" et output_format = \"pdf\") (défaut : 150)",
             "png_compress": "number — 0 = la plus rapide, 9 = le fichier le plus léger. Sans perte dans tous les cas. [0–9] (n'agit que si media_type = \"image\" et output_format = \"png\") (défaut : 6)",
@@ -4578,7 +5166,7 @@
             "video_quality": "number — 0 = sans perte, 23 = défaut, 51 = pire qualité. [0–51] (n'agit que si media_type = \"video\")",
             "work": "str — plusieurs fichiers arrivés ensemble : une LISTE de chemins, un élément par fichier, rangés en un lot comme un dépôt de plusieurs fichiers sur la card"
           },
-          "description": "Ajoute un élément à la file d'attente de Converter (Conversion de formats : image, vidéo, audio, documents, archives) et renvoie son item_id — sans le lancer (`start_<app>`). `work` : un fichier, par son chemin (find_user_files ; `mounts/…` pour un dossier connecté), une adresse http(s) ou le nom d'un asset de la médiathèque."
+          "description": "Ajoute un élément à la file d'attente de Converter (Conversion de formats : image, vidéo, audio, documents, archives, objets 3D) et renvoie son item_id — sans le lancer (`start_<app>`). `work` : un fichier, par son chemin (find_user_files ; `mounts/…` pour un dossier connecté), une adresse http(s) ou le nom d'un asset de la médiathèque."
         },
         "get_converter_status": {
           "args": {},
@@ -4586,10 +5174,12 @@
         },
         "start_converter": {
           "args": {
+            "confirm": "bool (défaut : False)",
             "job_id": "int",
-            "process": "str"
+            "process": "str",
+            "upstreams": "str"
           },
-          "description": "Lance le traitement Converter : l'item indiqué, ou tous ceux en attente si aucun id. Avec `process` et l'id : UNE étape de l'item, comme son ▶ d'étape — les étapes d'amont encore à jour sont reprises, pas rejouées."
+          "description": "Lance le traitement Converter : l'item indiqué, ou tous ceux en attente si aucun id. Avec `process` et l'id : UNE étape de l'item, comme son ▶ d'étape — les étapes d'amont encore à jour sont reprises, pas rejouées. Une étape d'amont périmée et coûteuse n'est jamais rejouée sans accord : l'outil ne lance alors rien et rend la question à poser à l'utilisateur ; `upstreams` porte son choix — « replay » (la rejouer, le défaut) ou « keep » (reprendre ce qu'elle a déjà rendu)."
         }
       },
       "start": "start_converter",
@@ -4621,7 +5211,7 @@
       }
     }
   },
-  "description": "Conversion de formats : image, vidéo, audio, documents, archives.",
+  "description": "Conversion de formats : image, vidéo, audio, documents, archives, objets 3D.",
   "key": "converter",
   "manifest_kind": "app",
   "name": "Converter",

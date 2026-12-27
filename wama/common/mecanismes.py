@@ -134,6 +134,16 @@ MECHANISMS = (
               annexes=('wama/common/program_scripts/mpfb_character.py',
                        'wama/common/tests/tests_character_creation.py'),
               depends_on=('model_installer',)),
+    Mechanism('object3d_prepare', "Mise en état d'un objet 3D",
+              "Lit un objet 3D, le ramène au mètre, bouche ses trous, l'allège, le pose au sol, lui joint une "
+              "forme de collision et l'écrit au format demandé, en un passage du Blender de WAMA ; rend ce "
+              "qui a été MESURÉ (taille, faces, volume fermé). Refuse avant d'ouvrir Blender un glTF qui "
+              "désigne d'autres fichiers et un objet sans surface. 1ᵉʳ consommateur : le Converter "
+              "(2026-12-27)",
+              'wama/common/utils/object3d.py',
+              'docs/construction/suivi/ROADMAP.md §17ter.1',
+              annexes=('wama/common/program_scripts/blender_prepare.py',),
+              depends_on=('blender_host', 'media_probe')),
     Mechanism('runtime_side', "Côté d'exécution (qui met une tâche en file)",
               "Tout passe côté WSL, rien côté Windows, sauf les tests à la demande (règle de "
               "Fabien, 2026-09-29) : sous tests et hors WSL le broker est EN MÉMOIRE, l'envoi "

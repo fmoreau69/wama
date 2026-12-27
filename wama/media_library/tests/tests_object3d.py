@@ -87,6 +87,92 @@ class LaSondeLitLaTableDesMatieresTest(TestCase):
         self.assertEqual(probe_media(self._fichier(cube_glb()))['media_type'], '3d')
 
 
+class ObjectIsPreparedTest(TestCase):
+    """La mise en état commune (`common/utils/object3d`, ROADMAP §17ter.1) : le Blender de WAMA lit
+    l'objet, le ramène au mètre, l'écrit — et la sonde relit le résultat."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        from wama.common.manifests.builtin.library import vendored_executable
+        if vendored_executable('blender') is None:
+            raise cls.skipTest(cls, 'Blender de WAMA non installé')
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def _prepared(self, name, content, written, **settings):
+        from wama.common.utils.object3d import prepare_object
+        source, made = self.folder / name, self.folder / f'made.{written}'
+        source.write_bytes(content)
+        return prepare_object(source, made, written, **settings), probe_object3d(str(made))['attributes']
+
+    def test_a_file_without_unit_comes_out_in_metres_and_standing(self):
+        from wama.common.services.ui_smoke import witness_geometry
+        facts, seen = self._prepared('a.stl', witness_geometry('.stl'), 'glb')
+        self.assertEqual([0.001, 0.002, 0.003], seen['size'], "un STL se lit d'usage en millimètres")
+        self.assertTrue(facts['closed'])
+        facts, seen = self._prepared('a.stl', witness_geometry('.stl'), 'glb', unit='m', ground=True)
+        self.assertEqual(([1.0, 2.0, 3.0], 'm', 12), (seen['size'], seen['units'], seen['polygons']))
+        facts, seen = self._prepared('a.obj', witness_geometry('.obj'), 'stl')
+        self.assertEqual(([1000, 2000, 3000], 'mm'), ([round(v) for v in seen['size']], facts['unit']))
+
+    def test_an_open_shape_is_measured_open_then_closed(self):
+        from wama.common.services.ui_smoke import witness_geometry
+        opened = b'\n'.join(witness_geometry('.obj').strip().split(b'\n')[:-2]) + b'\n'    # two faces less
+        self.assertFalse(self._prepared('a.obj', opened, 'stl')[0]['closed'])
+        self.assertTrue(self._prepared('a.obj', opened, 'stl', close=True)[0]['closed'])
+
+    def test_a_heavy_shape_is_lightened_and_keeps_its_size(self):
+        side = range(21)
+        grid = ''.join(f'v {x / 10} {z / 10} 0\n' for z in side for x in side) + ''.join(
+            f'f {a} {a + 1} {a + 22} {a + 21}\n' for z in range(20) for a in [z * 21 + x + 1 for x in range(20)])
+        facts, seen = self._prepared('a.obj', grid.encode(), 'glb', max_faces=200)
+        self.assertLessEqual(facts['polygons'], 200)
+        self.assertGreater(facts['polygons'], 100)
+        self.assertEqual([2.0, 2.0], seen['size'][:2])
+
+    def test_the_collision_shape_bears_the_name_unreal_looks_for(self):
+        from wama.common.services.ui_smoke import witness_geometry
+        facts, _seen = self._prepared('a.obj', witness_geometry('.obj'), 'fbx', collision=True)
+        self.assertEqual(1, facts['collisions'])
+        self.assertIn(b'UCX_', (self.folder / 'made.fbx').read_bytes())
+
+    def test_a_file_naming_other_files_or_without_surface_is_refused_before_blender(self):
+        from unittest import mock
+
+        from wama.common.services.ui_smoke import witness_geometry
+        from wama.common.utils.object3d import Object3dError
+        nested = {'asset': {'version': '2.0'}, 'extensions': {'X': [{'uri': '../../.env'}]}}
+        with mock.patch('wama.common.utils.blender_host.blender_session', side_effect=AssertionError('opened')):
+            for name, content in (
+                    ('a.glb', glb_from_json({'asset': {'version': '2.0'}, 'buffers': [{'uri': '/etc/passwd'}]})),
+                    ('b.glb', glb_from_json(nested)), ('c.glb', b'not a glb'), ('d.usdz', b'PK'),
+                    ('e.ply', witness_geometry('.gaussians.ply')), ('f.ply', witness_geometry('.points.ply'))):
+                with self.assertRaises(Object3dError, msg=name):
+                    self._prepared(name, content, 'stl')
+
+    def test_an_image_of_the_server_never_enters_the_result(self):
+        """Un OBJ dont la matière désigne une image d'ailleurs : elle est écartée, et c'est dit."""
+        from PIL import Image
+
+        from wama.common.services.ui_smoke import witness_geometry
+        elsewhere = self.folder / 'elsewhere'
+        elsewhere.mkdir()
+        Image.new('RGB', (8, 8), 'red').save(elsewhere / 'secret.png')
+        (elsewhere / 'm.mtl').write_text(f'newmtl m\nmap_Kd {elsewhere / "secret.png"}\n')
+        # The importer reads a path RELATIVE to the file, and lets it climb out of its folder.
+        content = f'mtllib ../../{self.folder.name}/elsewhere/m.mtl\n'.encode() + witness_geometry('.obj').replace(
+            b'\nf ', b'\nusemtl m\nf ', 1)
+        facts, _seen = self._prepared('a.obj', content, 'glb')
+        self.assertNotIn(b'PNG', (self.folder / 'made.glb').read_bytes())
+        self.assertEqual(1, facts['dropped_images'])
+
+
 def glb_from_json(doc: dict) -> bytes:
     """Un GLB réduit à sa table des matières (chunk JSON seul) — c'est tout ce que la sonde lit."""
     import json

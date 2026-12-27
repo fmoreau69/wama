@@ -10,6 +10,8 @@ Source de vérité pour :
 
 from pathlib import Path
 
+from wama.common.utils.object3d import READ_FORMATS, WRITTEN_FORMATS
+
 # ---------------------------------------------------------------------------
 # Conversions supportées par type de média
 # ---------------------------------------------------------------------------
@@ -46,6 +48,12 @@ SUPPORTED_CONVERSIONS = {
                    '.xz', '.txz', '.7z', '.rar'],
         'output': ['zip', 'tar', 'tar.gz', 'tar.bz2', 'tar.xz', '7z'],
         'label':  'Archive',
+    },
+    # Objets 3D (2026-12-27, `ROADMAP §17ter.1`) : ce que la mise en état commune lit et écrit.
+    '3d': {
+        'input':  [f'.{fmt}' for fmt in READ_FORMATS],
+        'output': list(WRITTEN_FORMATS),
+        'label':  'Objet 3D',
     },
 }
 

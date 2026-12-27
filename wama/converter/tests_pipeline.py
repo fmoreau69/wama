@@ -106,6 +106,28 @@ class ConversionRunTest(_Jobs):
         self.assertEqual(b'converted', self._read(job.output_file))
         self.assertFalse(job.converted_file)
 
+    def test_an_object_goes_through_the_real_engine_with_the_settings_of_its_card(self):
+        """2026-12-27 (`ROADMAP §17ter.1`) — no stand-in : the card's columns reach Blender, and what
+        it measured is said in the console of the element."""
+        from wama.common.manifests.builtin.library import vendored_executable
+        from wama.common.services.ui_smoke import witness_geometry
+        from wama.common.utils.media_probe import probe_object3d
+        if vendored_executable('blender') is None:
+            self.skipTest('Blender de WAMA non installé')
+        job = self._job(object_unit='cm', object_ground=True)
+        (self.root / job.input_file.name).with_suffix('.stl').write_bytes(witness_geometry('.stl'))
+        ConversionJob.objects.filter(pk=job.pk).update(
+            input_file=str(Path(job.input_file.name).with_suffix('.stl')), input_filename='cube.stl',
+            media_type='3d', output_format='glb', status='RUNNING')
+        with mock.patch('wama.common.utils.task_skeleton.close_old_connections'), \
+                mock.patch('wama.common.utils.task_skeleton.TaskContext.console') as console:
+            tasks.convert_media_task.run(job.pk)
+        job.refresh_from_db()
+        self.assertEqual('SUCCESS', job.status, job.error_message)
+        seen = probe_object3d(str(self.root / job.output_file.name))['attributes']
+        self.assertEqual(([0.01, 0.02, 0.03], 'm'), (seen['size'], seen['units']))
+        self.assertTrue(any('volume fermé' in str(call.args[0]) for call in console.call_args_list))
+
     def test_a_video_whose_card_masks_a_part_is_converted_without_it(self):
         """2026-11-29 (`ROUTE §10.7.14 ⑱`) — the trade of the converter : it EXPORTS the media as
         the card cut it. Real files, the real backend : a 3 s video, its middle third masked on a

@@ -191,9 +191,11 @@ def _convert(job, ctx):
         # image, défaut 85 — le repli `90` de l'ancien appel n'était jamais pris).
         from wama.common.backends.manager import route_for_nature
         convert = route_for_nature(__package__, job.media_type)
-        convert(input_path, output_path, job.output_format, options=eff_opts,
-                progress_callback=lambda p: ctx.progress(int(p)),
-                **({'kept': kept} if kept else {}))
+        said = convert(input_path, output_path, job.output_format, options=eff_opts,
+                       progress_callback=lambda p: ctx.progress(int(p)),
+                       **({'kept': kept} if kept else {}))
+        if isinstance(said, str):
+            ctx.console(said)
     except Exception:
         # Remove the in-place temp file so no partial output lingers.
         if in_place:

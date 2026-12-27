@@ -6621,6 +6621,9 @@ ET son miroir `DOCUMENT_EXTENSIONS`-like (une entrée `'3d'` d'`input_types`/`ou
 converter), la card/le menu « Envoyer vers » suivent PAR DÉRIVATION. ⚠ Le témoin
 hors-vocabulaire de `tests_codegen_lot` est un `.glb` : il devra changer À NOUVEAU quand le
 converter déclarera `3d` (l'invariant survit, pas le témoin — c'est prévu par son docstring).
+✅ **Fait le 2026-12-27** : GLB, glTF, FBX, OBJ, STL et PLY en entrée ; GLB, FBX, OBJ, STL, PLY et USDZ en sortie, par
+la mise en état commune (17ter.1). Pas l'USD en entrée (il peut désigner d'autres fichiers du serveur), pas le DAE
+(Blender 5 ne le lit plus), pas le `.blend` (il peut porter des scripts), pas encore le 3MF. Le témoin est une partition (`.mid`).
 
 **⚠ Reconstruction PLAUSIBLE, pas métrique** : les faces occultées sont HALLUCINÉES (un véhicule
 partiellement visible sort complet mais inventé). Parfait pour des props de simulation ; EXCLU
@@ -6644,8 +6647,8 @@ approfondir en testant jusqu'où on peut aller (multi-vues, fidélité au véhic
    - **aperçu** : `media-preview.js` ouvre pour `model/…` la visionneuse commune
      `common/js/wama-3d-viewer.js` (module ES, three vendorisé : GLTF/GLB et FBX, cadrage sur la
      boîte englobante, orbite, grille, 1ʳᵉ animation jouée, contexte WebGL libéré à la
-     fermeture), chargée À LA DEMANDE par l'importmap — une page sans importmap retombe sur le
-     téléchargement sans erreur. La médiathèque inclut l'importmap ; obj/stl/ply/usd sont
+     fermeture ; OBJ, STL et PLY depuis le 2026-12-27, et l'objet se voit DANS la card), chargée À LA DEMANDE par l'importmap — une page sans importmap retombe sur le
+     téléchargement sans erreur. La médiathèque inclut l'importmap ; usd et dae sont
      acceptés à l'ingest mais restent au téléchargement (aucun loader vendorisé) ;
    - **attesté** : cube GLB fabriqué octet par octet (tests) → 12 faces, riggé, 1 animation
      lus ; dans le navigateur : card `fa-cube`, `<canvas>` WebGL monté dans la modale, méta
@@ -6816,7 +6819,7 @@ que le trou 2 (preview médiathèque) et que le rendu (a) ci-dessus. Vendoriser 
 fois sert les trois. L'« avatar avancé intégré dans un décor » (chaîne 4 studio) est la
 rencontre des deux chantiers : avatar rendu + insertion dans une scène générée (point 6).
 
-#### 17ter.1 LA 3D DANS WAMA — intentions de Fabien (2026-12-27) et proposition de construction (⏳ rien de construit)
+#### 17ter.1 LA 3D DANS WAMA — intentions de Fabien (2026-12-27) et construction (🔄 le socle, marche ①, est fait)
 
 > 📜 **Fabien, 2026-12-27** : *« La 3D pourrait prendre une place importante dans WAMA. […] passer d'une photo 2D à
 > un objet 3D utilisable en simulation, passer d'une vidéo 2D à une scène 3D utilisable en simulation, […] transformer
@@ -6827,6 +6830,11 @@ rencontre des deux chantiers : avatar rendu + insertion dans une scène génér�
 > imprimantes 3D pour lancer directement les impressions. […] toujours dans l'image d'un LEGO. »* Puis, le même jour, avec une liste de
 > projets repérés (table plus bas) : *« J'aimerais aussi pouvoir jouer un avatar à partir de la vidéo en temps réel et
 > enregistré pour reproduire en simulation aussi. »*
+> **Sa réponse, le même jour** : *« Ok pour ce que tu indiques et tes propositions. Le socle d'abord […] L'ordre me
+> convient. On ajustera ça en fonction de l'avancement. […] certains modèles acceptent plusieurs images ou vidéos pour
+> reconstituer les objets 3D ou reconstituer une scène complète mais Wama sait déjà gérer ses entrées en fonction des
+> capacités des modèles. […] J'aimerais réserver la scénographie pour la génération de scénographies vidéo/éclairage pour
+> du live, mais ce sera pour plus tard. »*
 
 **Le principe proposé : ce qui relie les pièces n'est pas une app, c'est l'OBJET 3D et ce qu'on MESURE de lui.** Le
 mécanisme existe, il a relié le Modeler à l'Avatarizer sans une ligne propre à ce couple : le fichier porte des ATTRIBUTS
@@ -6836,22 +6844,28 @@ usage devient une liste d'exigences :
 | usage | ce qu'il exige de l'objet | aujourd'hui |
 |---|---|---|
 | avatar parlant | squelette, visage ARKit, visèmes | ✅ mesurés |
-| simulation | taille RÉELLE en mètres, axes et pose au sol, nombre de faces, forme de collision, pièces séparées (roues) | ⏳ `units` et `scale` sont DÉCLARÉS par la nature, la sonde ne les mesure pas (`media_probe.probe_object3d`) ; les autres n'existent pas |
+| simulation | taille RÉELLE en mètres, axes et pose au sol, nombre de faces, forme de collision, pièces séparées (roues) | ✅ taille, unité et faces MESURÉES par la sonde ; mètres, sol, allègement et forme de collision posés par la mise en état ; ⏳ pièces séparées, essai DANS Unreal |
 | animation | un squelette, ou des pièces mobiles nommées | 🔄 `rigged` seul |
-| impression | volume fermé, millimètres, tient sur le plateau, épaisseur minimale | ⏳ rien |
+| impression | volume fermé, millimètres, tient sur le plateau, épaisseur minimale | 🔄 volume fermé mesuré et trous bouchés, STL écrit en millimètres (mise en état) ; ⏳ le reste |
 
 La **mise en état** (échelle, axes, sol, allègement, fermeture, collision) est UN process commun et déterministe, joué
 par l'hôte Blender (`common/utils/blender_host`) : le Modeler, le Converter et l'impression l'emploient, aucun ne l'écrit.
+✅ **Elle existe (2026-12-27)** : `common/utils/object3d.prepare_object`, 2 à 9 s par objet, 1ᵉʳ consommateur le Converter.
+Ses choix : un STL se lit en millimètres, un OBJ et un PLY en mètres, sauf si la personne dit l'unité ; un corps ou un
+visage à formes n'est JAMAIS allégé (il perdrait ses expressions) et une demande trop basse est refusée ; un glTF qui
+désigne d'autres fichiers est refusé et une image d'ailleurs écartée, le Converter étant ouvert aux visiteurs.
+⏳ Restent : `volume fermé` n'est mesuré qu'au passage par Blender, il n'est pas un attribut de la nature `object3d` ; un
+objet fait de plusieurs pièces reçoit une enveloppe par pièce, pas une décomposition fine.
 
 **Les pièces, et pourquoi chacune est une app, un domaine ou une fonction** (critère de `app_modes.py` : un domaine
 se justifie quand les RÉGLAGES et le workflow divergent, pas quand la nature de l'objet diverge) :
 
 | pièce | forme | entrée → sortie | s'appuie sur |
 |---|---|---|---|
-| **Modeler** — fabriquer | app, trois DOMAINES : **Personnages** (des réglages ; `character`, ✅), **Objets** (une ou des photos), **Scènes** (une vidéo) | réglages / image / vidéo → `3d` | `create`, `studio.image_to_3d` (écrit le 13/09, jamais exécuté, TripoSR non installé), l'hôte Blender |
+| **Modeler** — fabriquer | app, trois DOMAINES : **Personnages** (des réglages ; `character`, ✅), **Objets** (une ou des photos), **Scènes** (une vidéo) | réglages / une ou plusieurs images / vidéo → `3d`, selon ce que le MODÈLE choisi accepte | `create`, `studio.image_to_3d` (écrit le 13/09, jamais exécuté, TripoSR non installé), l'hôte Blender |
 | **Animator** — donner un mouvement | app | objet `3d` + un MOUVEMENT (caméra en direct, vidéo, texte, images clés) → `3d` animé et sa vidéo | « Jouer un avatar » ci-dessous ; l'axe, les pistes et les images clés (`ROUTE §10.7.15`) ; l'Avatarizer garde la parole filmée |
 | **Printer** — imprimer | app (machine, matière, couches, supports : une surface de réglages à elle) | `3d` → fichier d'impression, puis la machine | un trancheur installé par la route `library`, comme Blender ; les imprimantes en famille de « Mes connexions » (`accounts/connections.register_family`) |
-| **Conversions 3D** | une nature de plus au Converter (intention du 30/08, ci-dessus) | `3d` → `3d` | l'hôte Blender ; `3mf` manque à `OBJECT3D_EXTENSIONS` |
+| **Conversions 3D** ✅ | une nature de plus au Converter (intention du 30/08, ci-dessus) | `3d` → `3d` | l'hôte Blender ; `3mf` manque à `OBJECT3D_EXTENSIONS` |
 | **Situation → scène rejouable** | FONCTION du Lab, pas une app | session du cam_analyzer → une scène | ci-dessous |
 
 **Les catégories (véhicule, animal, mobilier, végétal, bâtiment, signalisation) : un ATTRIBUT de l'objet, pas des
@@ -6860,7 +6874,9 @@ moteur : des onglets demanderaient à la personne de classer ce que la machine r
 le 2026-08-23). La catégorie est PROPOSÉE par la détection, corrigeable (`Attr.on_add`, `Attr.estimate`), puis elle
 sert : taille réelle plausible, pièces à séparer, squelette à poser, filtre de la médiathèque. Un domaine de plus
 s'ouvrira le jour où un moteur aura ses réglages à lui (un véhicule PARAMÉTRIQUE, comme le personnage l'est).
-⏳ `decision:modeler-domaines-par-maniere` les trois domaines ci-dessus, et la catégorie en attribut ?
+✅ Accepté par Fabien (2026-12-27) : les trois domaines ci-dessus, la catégorie en attribut. **Photo → objet se fait dans le
+Modeler** ; l'Imager, au besoin, fabrique l'image de départ et se chaîne devant. ⚠ Plusieurs photos d'UN objet sont une
+seule entrée à plusieurs fichiers, pas un lot : le dépôt doit demander lequel des deux.
 
 **La situation routière rejouable part de MESURES, pas d'un modèle génératif.** Le cam_analyzer a déjà les trajectoires en
 mètres, est/nord (`world_en`), les types stables, les marquages au sol (`cam_analyzer.world_markings`) ; le monde Data a
@@ -6869,7 +6885,9 @@ les POSE ; les véhicules viennent de la médiathèque, par catégorie et dimens
 est PLAT (deux coordonnées, pas de relief), la position porte l'incertitude mesurée (`placement_spread`), ce que les
 caméras n'ont pas vu manque. Formats publics visés : ASAM OpenDRIVE (la route) et OpenSCENARIO (les mouvements),
 qu'esmini rejoue sans simulateur, donc de quoi VÉRIFIER chez nous ; ce que lit le simulateur du labo reste à dire
-(`WAMA_APPRENTISSAGE` A-Q1, A-Q4).
+(`WAMA_APPRENTISSAGE` A-Q1, A-Q4). Su depuis (Fabien, 2026-12-27) : c'est une surcouche du labo DANS Unreal Engine, les
+cabines y sont connectées ; version à vérifier par lui, la cible est Unreal 5. Le FBX convient à la 4 comme à la 5 : sa
+collision s'y reconnaît au nom `UCX_<objet>_NN`, que la mise en état écrit (relu au FBX, pas encore importé dans Unreal).
 Une photo ou une vidéo de rue porte des plaques et des visages : ils finiraient dans la TEXTURE de l'objet — le
 floutage de l'Anonymizer passe avant la reconstruction.
 
@@ -6879,15 +6897,19 @@ comment ils bougent, sur quelle route — il DÉSIGNE les objets, il ne les reco
 parties sont une COMPOSITION, ses mouvements des pistes sur l'axe. ⚠ Ce n'est pas le jumeau `OBJECT_3D` retiré le
 17/09 : une scène et un fichier 3D ne disent pas la même chose. ⚠ Le mot « scène » désigne déjà les vues de données de
 `WAMA_SCENES_3D`.
-⏳ `decision:scene-3d-document` un type de donnée commun pour la scène, et sous quel nom ?
+Principe accepté (Fabien, 2026-12-27) ; reste le NOM. « Scénographie » est RÉSERVÉ par lui au live (vidéo, éclairage) ;
+« scène » nomme déjà les constellations, « décor » sert dans la bible d'un film, « plateau » à l'imprimante.
+⏳ `decision:scene-3d-document` quel nom pour ce document : « mise en scène » ? (rien n'en dépend avant la marche ③)
 
 **Imprimer agit sur une machine réelle** : lancer une impression demande TOUJOURS un accord, réglage « auto » compris
 (plateau libre, matière : rien de cela ne se voit d'ici). Modifier avant d'imprimer : dans WAMA, les gestes simples
 (taille, orientation, coupe, évidement, texte gravé), gardés en liste réversible, la source intacte ; la sculpture
 reste à Blender.
 
-**Noms** : un module Python ne peut pas commencer par un chiffre (`3d_modeler` ne s'importe pas) — clés `modeler`,
-`animator`, `printer`, libellés affichés « Modeler 3D »… Promouvoir le Modeler tel qu'il est ne ferme rien : son domaine est
+**Noms** : un module Python ne peut pas commencer par un chiffre (`3d_modeler` ne s'importe pas) — « 3d » se met
+donc APRÈS (Fabien, 2026-12-27) : clés `modeler_3d`, `animator_3d`, `printer_3d`, affichage « 3D Modeler »… à poser au
+moment de la promotion, où le nom du module se choisit de toute façon. Le menu ne trie pas par ordre alphabétique, il
+range par nature d'opération : pour les voir ensemble, un sous-menu 3D quand il y en aura plusieurs. Promouvoir le Modeler tel qu'il est ne ferme rien : son domaine est
 déjà nommé, les deux autres s'ajouteront à côté.
 
 **Jouer un avatar, en direct ou depuis une vidéo : deux captures, UN mouvement.** Ce qu'on garde est le MOUVEMENT (la
@@ -6901,10 +6923,10 @@ route, et le report sur le squelette. C'est l'intention « contrôleurs corporel
 · **Vers le simulateur** : le fichier animé d'abord ; le flux en direct ensuite (LSL, `WAMA_VISION_COMPLET §11.4`).
 Un mouvement capté reste une donnée de la personne filmée, même sans son image.
 
-**Maillage ou gaussiennes : l'objet doit DIRE lequel il est.** Une bonne part des projets récents rendent des
+**Maillage ou gaussiennes : l'objet DIT lequel il est** (✅ attribut `geometry`, mesuré, 2026-12-27). Une bonne part des projets récents rendent des
 « gaussiennes » (3DGS) : très fidèles à l'image, mais sans surface — ni collision, ni impression, ni squelette. Pour la
 simulation, les objets sont des MAILLAGES ; les gaussiennes peuvent servir de décor lointain. Les deux s'écrivent en
-`.ply`, que la nature `object3d` accepte sans les distinguer : un attribut mesuré de plus à la sonde.
+`.ply`, que la nature `object3d` acceptait sans les distinguer ; sans surface, la mise en état refuse et le dit.
 
 **Les projets repérés, lus à leur dépôt le 2026-12-27** (aucun essayé ; une licence de dépôt ne dit rien des poids ni des
 dépendances, à relire AU FICHIER avant tout manifeste) :
@@ -6929,12 +6951,12 @@ tierce), SAM 3D Objects (SAM License), PhysX-Anything (objets articulés), MapAn
 (squelette automatique, animaux compris) et son successeur SkinTokens. ⚠ La tâche `image-to-3d` n'a pas de contrat dans
 `backend_inventory.TASK_CONTRACTS` : à écrire AVANT le deuxième moteur, sinon le rôle `backend` n'a rien à lire.
 
-**Ordre proposé** — chaque marche sert seule : ① le socle (attributs mesurés, mise en état, conversions 3D) ; ② le
+**Ordre accepté** (Fabien, 2026-12-27, « on ajustera ») — chaque marche sert seule : ① ✅ le socle (attributs mesurés, mise en état, conversions 3D) ; ② le
 domaine Objets, essayé sur de vraies photos de véhicules, les modèles comparés au même banc ; ③ UNE situation du
 cam_analyzer rejouée, d'abord avec des boîtes aux bonnes dimensions, puis avec les véhicules de ② ; ④ Animator,
 en commençant par « jouer un avatar » ;
 ⑤ Printer ; ⑥ le domaine Scènes, le plus proche de la recherche. ③ ne dépend que de ① pour ses formats : elle peut
-passer devant ② ; le direct de ④ ne dépend de rien d'autre que des personnages déjà faits. ⏳ `decision:ordre-du-chantier-3d` cet ordre ?
+passer devant ② ; le direct de ④ ne dépend de rien d'autre que des personnages déjà faits.
 
 ## 18. Réorganisation de l'arbre en MONDES — **1ʳᵉ marche FAITE le 2026-08-22 (monde Data)**
 

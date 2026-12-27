@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**294 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**295 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -360,6 +360,17 @@ UNE ligne par (élément, nœud du pipeline, clé d'instance) : état du process
   - `stale_nodes(states: dict, depends_on: dict, snapshots: dict | None=None, current: dict | None=None, kept: dict | None=None) -> set` — Nœuds à passer `STALE`, parmi ceux qui sont en `SUCCESS`.
   - `mark_stale(item, node_ids) -> int` — Passe `STALE` les lignes `SUCCESS` des nœuds donnés. Rend le nombre de lignes changées.
   - `aggregate(processes) -> str` — État d'une CARD déduit de ses process — la règle du point 4.4, validée telle quelle le
+
+### Mise en état d'un objet 3D
+
+Lit un objet 3D, le ramène au mètre, bouche ses trous, l'allège, le pose au sol, lui joint une forme de collision et l'écrit au format demandé, en un passage du Blender de WAMA ; rend ce qui a été MESURÉ (taille, faces, volume fermé). Refuse avant d'ouvrir Blender un glTF qui désigne d'autres fichiers et un objet sans surface. 1ᵉʳ consommateur : le Converter (2026-12-27)
+
+- **Domicile** : `wama/common/utils/object3d.py` · **doc** : [docs/construction/suivi/ROADMAP.md §17ter.1](../construction/suivi/ROADMAP.md)
+- **Module** : La MISE EN ÉTAT d'un objet 3D — un geste commun et déterministe (`ROADMAP §17ter.1`, le socle).
+- **API publique** (3) :
+  - `class Object3dError(ValueError)` — L'objet ne peut pas être mis en état ; le message se montre tel quel.
+  - `prepare_object(input_path, output_path, output_format: str='', *, unit: str='', max_faces: int=0, ground: bool=False, close: bool=False, collision: bool=False,…` — Met `input_path` en état et l'écrit dans `output_path`.
+  - `said_of(facts: dict) -> str` — Ce que la mise en état a fait, en une phrase pour la console de l'élément.
 
 ### Modèle installé par la route au moment du besoin
 

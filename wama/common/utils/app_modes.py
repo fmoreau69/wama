@@ -417,7 +417,7 @@ APP_MODES = {
         ],
     },
 
-    # ── CONVERTER — UN domaine, cinq natures acceptées ────────────────────────
+    # ── CONVERTER — UN domaine, toutes ses natures acceptées ────────────────────────
     # Déclarait 5 domaines = ses 5 natures d'entrée, et n'a JAMAIS rendu d'onglet (aucun
     # WamaModes dans son gabarit — mesuré 2026-08-23). La déclaration décrivait donc une UI qui
     # n'existait pas, et qu'on ne veut pas : l'utilisateur dépose n'importe quel fichier, le type
@@ -426,7 +426,7 @@ APP_MODES = {
     'converter': {
         'domains': [
             {'id': 'conversion', 'label': 'Conversion', 'icon': 'fa-right-left', 'variant': 'info',
-             'accepts': ('image', 'video', 'audio', 'document', 'archive'),
+             'accepts': ('image', 'video', 'audio', 'document', 'archive', '3d'),
              'inputs': ['work_file'], 'modes': []},
         ],
     },

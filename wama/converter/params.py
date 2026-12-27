@@ -30,6 +30,7 @@ _ENGINE_BY_TYPE = {
     'audio':    "Moteur : FFmpeg — débit, normalisation du volume.",
     'document': "Moteur : Pandoc (PDF→DOCX via pdf2docx) ; ebooks via Calibre.",
     'archive':  "Moteur : zipfile / tarfile / py7zr.",
+    '3d':       "Moteur : Blender — unité, allègement, mise au sol, trous, forme de collision.",
 }
 _FORMAT_HELP = {}
 for _mt, _spec in SUPPORTED_CONVERSIONS.items():
@@ -40,6 +41,7 @@ for _mt, _spec in SUPPORTED_CONVERSIONS.items():
 IMG = {"field": "media_type", "equals": "image"}
 VID = {"field": "media_type", "equals": "video"}
 AUD = {"field": "media_type", "equals": "audio"}
+OBJ3D = {"field": "media_type", "equals": "3d"}
 IMG_VID = {"field": "media_type", "in": ["image", "video"]}
 #: Le SON d'une conversion : un fichier audio, ou la piste d'une vidéo (2026-12-15 — les réglages
 #: du son ne valaient que pour l'audio ; la piste d'une vidéo n'en avait aucun).
@@ -73,6 +75,7 @@ GROUPS = [
     ParamGroup("transform", "Transformations", icon="fa-rotate", columns=2, show_if=IMG_VID),
     ParamGroup("video", "Vidéo", icon="fa-film", columns=2, show_if=VID),
     ParamGroup("audio", "Audio", icon="fa-music", columns=2, show_if=AUD_VID),
+    ParamGroup("object3d", "Objet 3D", icon="fa-cube", columns=2, show_if=OBJ3D),
     ParamGroup("posttraitement", "Post-traitement IA", icon="fa-wand-magic-sparkles", columns=2,
                show_if={"field": "media_type", "in": ["image", "video", "audio"]}),
 ]
@@ -273,6 +276,26 @@ PARAMS = [
           choices=[(ORIGINAL, "Inchangés"), ("1", "Mono"), ("2", "Stéréo")]),
     Param(name="normalize", group="audio", type="toggle", label="Normaliser le volume", icon="fa-wave-square",
           show_if=AUD_VID, contexts=ITEM_BATCH, chip=True, chip_label="Normalisation"),
+
+    # ── Objet 3D (2026-12-27, ROADMAP §17ter.1) : la mise en état commune (`common/utils/object3d`) ──
+    Param(name="object_unit", group="object3d", type="select", label="Unité du fichier déposé", icon="fa-ruler",
+          show_if=OBJ3D, contexts=ITEM_BATCH, default=AUTO, chip=True,
+          choices=[(AUTO, "Celle d'usage"), ("mm", "Millimètre"), ("cm", "Centimètre"), ("m", "Mètre"),
+                   ("in", "Pouce")],
+          help="Pour un STL, un OBJ ou un PLY, qui ne disent pas la leur (d'usage : le millimètre pour le "
+               "STL, le mètre pour les deux autres). GLB et FBX disent la leur."),
+    Param(name="object_max_faces", group="object3d", type="number", label="Alléger à (faces)",
+          icon="fa-feather", min=4, show_if=OBJ3D, contexts=ITEM_BATCH,
+          help="Vide = inchangé. Un visage ou un corps animable garde toutes ses faces."),
+    Param(name="object_ground", group="object3d", type="toggle", label="Poser au sol, centré",
+          icon="fa-arrow-down", show_if=OBJ3D, contexts=ITEM_BATCH, chip=True, chip_label="Au sol"),
+    Param(name="object_close", group="object3d", type="toggle", label="Boucher les trous", icon="fa-fill",
+          show_if=OBJ3D, contexts=ITEM_BATCH, chip=True, chip_label="Trous bouchés",
+          help="Un volume fermé, ce que demande une impression 3D."),
+    Param(name="object_collision", group="object3d", type="toggle", label="Joindre une forme de collision",
+          icon="fa-car-burst", show_if={"all": [OBJ3D, _output_in("fbx")]}, contexts=ITEM_BATCH,
+          chip=True, chip_label="Collision",
+          help="Une enveloppe simple autour de chaque pièce, au nom qu'Unreal reconnaît (UCX_)."),
 ]
 
 

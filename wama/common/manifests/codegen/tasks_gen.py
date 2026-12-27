@@ -802,8 +802,10 @@ def render_tasks(manifest: dict) -> tuple:
                     '    rel, path = ctx.output_place(fmt, source_name=source_name)',
                     '',
                     '    ctx.console(f"Conversion : {source_name} → .{fmt} ({fonc})")',
-                    f'    backend(item.{source_field}.path, path, fmt,',
-                    '            options=opts, progress_callback=ctx.progress)',
+                    f'    said = backend(item.{source_field}.path, path, fmt,',
+                    '                   options=opts, progress_callback=ctx.progress)',
+                    '    if isinstance(said, str):      # ce que le moteur a fait et mesuré',
+                    '        ctx.console(said)',
                     "    return {'fields': {'output_file': rel},",
                     '            \'label\': f".{fmt}"}',
                 ]
