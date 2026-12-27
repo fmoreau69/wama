@@ -148,6 +148,71 @@ class IndexInverseTest(ProvenanceMixin, TestCase):
                           'la dédup ne doit JAMAIS traverser les utilisateurs')
 
 
+class TheTracesOfRemovedCardsTest(ProvenanceMixin, TestCase):
+    """The traces left by cards removed before 2026-12-26 (since, a card takes its own along) : they are
+    counted, copied, then erased — the traces of the cards that exist never are (Fabien, 2026-12-27 :
+    « dis-moi précisément ce qu'on efface »)."""
+
+    def setUp(self):
+        super().setUp()
+        from wama.common.utils.provenance import record_import
+        source = self._fichier('partagee.txt')
+        self.alive, gone = self._element(), self._element()
+        record_import(self.alive, 'input_file', source)
+        record_import(gone, 'input_file', source)
+        type(gone).objects.filter(pk=gone.pk)._raw_delete('default')     # removed, its trace left behind
+        self.gone = gone.pk
+        self.backup = self.racine / 'traces.json'
+
+    def _traces(self):
+        from wama.common.models import InputProvenance
+        return set(InputProvenance.objects.values_list('object_id', flat=True))
+
+    def _run(self, **options):
+        from io import StringIO
+
+        from django.core.management import call_command
+        out = StringIO()
+        call_command('complete_lineage', removed_cards=True, stdout=out, **options)
+        return out.getvalue()
+
+    def test_counting_erases_nothing(self):
+        self.assertIn('1 trace(s) de cards retirées, sur 2', self._run())
+        self.assertEqual({self.alive.pk, self.gone}, self._traces())
+
+    def test_erasing_needs_a_copy_and_takes_only_the_removed_cards(self):
+        import json
+
+        from django.core import serializers
+        from django.core.management.base import CommandError
+
+        from wama.common.utils.file_references import usage
+        from wama.common.utils.provenance import ref_for
+        with self.assertRaises(CommandError):
+            self._run(apply=True)
+        from django.conf import settings
+        inside = settings.BASE_DIR / 'traces_test_not_written.json'
+        self.addCleanup(inside.unlink, missing_ok=True)     # the day the guard fails, nothing stays there
+        with self.assertRaisesRegex(CommandError, 'hors du dépôt'):
+            self._run(apply=True, backup=str(inside))
+        self.assertEqual({self.alive.pk, self.gone}, self._traces(), 'no copy, nothing leaves')
+        self._run(apply=True, backup=str(self.backup))
+        self.assertEqual({self.alive.pk}, self._traces())
+        [row] = json.loads(self.backup.read_text(encoding='utf-8'))
+        self.assertEqual(self.gone, row['fields']['object_id'])
+        for restored in serializers.deserialize('json', self.backup.read_text(encoding='utf-8')):
+            restored.save()
+        self.assertEqual({self.alive.pk, self.gone}, self._traces(), 'the copy puts them back')
+        with self.assertRaises(CommandError):
+            self._run(apply=True, backup=str(self.backup))
+        self.assertEqual({self.alive.pk, self.gone}, self._traces(), 'never over an earlier copy')
+
+    def test_a_trace_whose_model_is_not_installed_is_not_judged(self):
+        from wama.common.models import InputProvenance
+        InputProvenance.objects.filter(object_id=self.gone).update(app='app_not_here')
+        self.assertIn('0 trace(s)', self._run())
+
+
 class RegleDeReferenceTest(ProvenanceMixin, TestCase):
 
     def test_une_source_sous_MEDIA_ROOT_est_designee_par_son_chemin_RELATIF(self):

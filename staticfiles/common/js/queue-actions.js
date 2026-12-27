@@ -299,36 +299,66 @@
         return null;
     }
 
-    // Rend `{files, rag}` : les fichiers que le retrait libérera, et les documents du RAG du compte
-    // tirés de ce qui part (2026-12-25).
+    // Rend `{files, rag, drawn, shared}` : les fichiers que le retrait libérera, les documents du RAG du
+    // compte tirés de ce qui part (2026-12-25), ce qu'il en a tiré et qui reste (`drawn`, des noms) et
+    // ce que dit le partage (`shared` : `{text, refused}` — cédé, pas supprimé) (2026-12-27).
     function previewFreedFiles(target) {
-        const none = { files: [], rag: [] };
+        const none = { files: [], rag: [], drawn: [], shared: {} };
+        const unread = Object.assign({ unread: true }, none);      // la lecture a échoué : la fenêtre le dit
         if (!target) return Promise.resolve(none);
         const q = new URLSearchParams({ surface: target.surface, nature: target.nature, pk: target.pk,
                                         scope: target.scope || '' });
         const address = RELEASED_API + 'preview/?' + q.toString();
         return (target.shown ? post(address, { shown: target.shown.ids })
                              : fetch(address, { credentials: 'same-origin' }))
-            .then(function (r) { return r.ok ? r.json() : none; })
-            .then(function (d) { return { files: d.files || [], rag: d.rag || [] }; })
-            .catch(function () { return none; });
+            .then(function (r) { return r.ok ? r.json() : unread; })
+            .then(function (d) {
+                return { unread: !!d.unread, files: d.files || [], rag: d.rag || [], drawn: d.drawn || [], shared: d.shared || {} };
+            })
+            .catch(function () { return unread; });
     }
 
-    // Rend `{ok, files, deleteFiles, rag, removeRag}` — `files` : ce que le retrait libérera,
+    // La case de ce que l'utilisateur a TIRÉ de ce qui part (pistes, copies, extraits, assets, cards nées
+    // de son résultat) : décochée — laissé tel quel, tout reste à lui (2026-12-27, `lineage.left_to`).
+    // Partagée avec la page « Partages » (« Effacer partout »).
+    function drawnExtras(drawn, verb) {
+        if (!drawn || !drawn.length) return [];
+        return [{ key: 'drawn', checked: false, details: drawn,
+                  label: verb + ' aussi ' + (drawn.length === 1 ? 'l’élément que vous en avez tiré'
+                      : 'les ' + drawn.length + ' éléments que vous en avez tirés') + ' — sinon '
+                      + (drawn.length === 1 ? 'il reste' : 'ils restent') }];
+    }
+
+    // Rend `{ok, files, deleteFiles, rag, removeRag, drawn}` — `files` : ce que le retrait libérera,
     // `deleteFiles` : la case ; `rag` : les documents du RAG tirés de ce qui part, `removeRag` : la
     // seconde case. Décision de Fabien du 2026-12-25 : retirer une card ne retire rien du RAG (c'est
-    // un geste à part) — la confirmation le DIT et DEMANDE, case décochée.
+    // un geste à part) — la confirmation le DIT et DEMANDE, case décochée. `drawn` : la troisième, ce
+    // qu'il en a tiré part aussi. Une entrée PARTAGÉE n'est pas supprimée : la fenêtre dit qu'il s'en
+    // dessaisit, ou pourquoi il ne le peut pas maintenant (elle n'offre alors aucun geste).
     function confirmRemoval(btn, nature, defaultText) {
         const confirmAttr = btn.dataset.confirm;
-        const nothing = { ok: true, files: [], deleteFiles: false, rag: [], removeRag: false };
+        const nothing = { ok: true, files: [], deleteFiles: false, rag: [], removeRag: false, drawn: false };
         if (confirmAttr === 'false') return Promise.resolve(nothing);
         const seen = nature === 'queue' ? shownInQueue(btn) : null;
         const text = (confirmAttr || defaultText) + (seen ? '\n\nSeulement parmi ce que montre '
             + seen.name + ' : ce que le filtre masque reste dans la file.' : '');
         return previewFreedFiles(removalTarget(btn, nature)).then(function (found) {
-            const files = found.files, rag = found.rag;
+            const files = found.files, rag = found.rag, shared = found.shared;
+            // Une entrée est cédée OU supprimée ; une file, ou un lot partagé en partie, font les deux.
+            const alone = nature !== 'queue' && !shared.partial;
+            if (shared.refused) {
+                const why = 'Rien n’est supprimé : ' + shared.refused + '.';
+                if (window.WamaApp && WamaApp.toast) WamaApp.toast(why, 'warning'); else alert(why);
+                return Object.assign({}, nothing, { ok: false });
+            }
+            const question = (!shared.text ? text
+                : alone ? shared.text : text + '\n\n' + shared.text)
+                + (seen && found.drawn.length ? '\n\nLa case ci-dessous, cochée, vaut aussi pour des '
+                    + 'cards que ce filtre masque.' : '')
+                + (found.unread ? '\n\nWAMA n’a pas pu lire ce qui en dépend (partages, fichiers, éléments '
+                    + 'tirés de lui) : dans le doute, annulez et réessayez.' : '');
             if (!(window.WamaApp && WamaApp.ask)) {
-                return Object.assign({}, nothing, { ok: window.confirm(text) });
+                return Object.assign({}, nothing, { ok: window.confirm(question) });
             }
             const one = files.length === 1;
             const option = files.length ? {
@@ -338,12 +368,14 @@
             } : null;
             // La case du RAG : la brique commune (`WamaApp.ragRemovalExtras`), la même que le
             // gestionnaire de fichiers et la médiathèque — elle dit aussi quand il est partagé.
-            const extras = WamaApp.ragRemovalExtras(rag);
-            return WamaApp.ask({ text: text, okLabel: 'Supprimer', option: option, extras: extras,
+            const extras = drawnExtras(found.drawn, 'Supprimer').concat(WamaApp.ragRemovalExtras(rag));
+            return WamaApp.ask({ text: question, okLabel: alone && shared.text ? 'M’en dessaisir' : 'Supprimer',
+                                 option: option, extras: extras,
                                  details: files.map(function (f) { return f.name; }) })
                 .then(function (a) {
                     return { ok: a.ok, files: files, deleteFiles: a.ok && a.option, rag: rag,
-                             removeRag: !!(a.ok && a.extras && a.extras.rag) };
+                             removeRag: !!(a.ok && a.extras && a.extras.rag),
+                             drawn: !!(a.ok && a.extras && a.extras.drawn) };
                 });
         });
     }
@@ -380,6 +412,14 @@
             .catch(function () {});
     }
 
+    // Le champ de la case « aussi ce que vous en avez tiré » (`item_views.DRAWN`), en formulaire : la
+    // seule forme que la vue lit.
+    function drawnField() {
+        const fd = new FormData();
+        fd.append('drawn', '1');
+        return fd;
+    }
+
     // Séquence STANDARD — le DOM commun suffit à la conduire : `.wama-card[data-id]` est porté
     // par les 11 cards du dépôt (vérifié le 2026-08-23), `.batch-group` par tous les lots.
     //
@@ -395,9 +435,28 @@
     let lastRemovalAt = 0;
 
     function standardFollowUp(id, btn, batch) {
+        dropCard(document.querySelector('.wama-card[data-id="' + id + '"]')
+                 || (btn && btn.closest('.wama-card')), id, batch);
+        notifyFileManager();
+    }
+
+    // Ce qui est parti AVEC la card (la case « supprimer aussi ce que vous en avez tiré ») : chaque
+    // élément que cette page montre la quitte comme elle. Il se reconnaît à sa SURFACE et à son numéro —
+    // un même numéro existe dans une autre app, dont la card n'est pas concernée.
+    function dropDrawn(drawn) {
+        if (!drawn) return;
+        (drawn.removed || []).forEach(function (gone) {
+            const hosts = document.querySelectorAll('.wama-card[data-id="' + gone.id + '"]');
+            Array.prototype.forEach.call(hosts, function (card) {
+                const c = window.WamaShare && WamaShare.coordonnees(card);
+                if (c && c.surface === gone.surface) dropCard(card, gone.id, gone.batch);
+            });
+        });
+        if (drawn.message && window.WamaApp && WamaApp.toast) WamaApp.toast(drawn.message, 'info');
+    }
+
+    function dropCard(card, id, batch) {
         lastRemovalAt = Date.now();
-        const card = document.querySelector('.wama-card[data-id="' + id + '"]')
-                  || (btn && btn.closest('.wama-card'));
         // L'enveloppe la plus PROCHE : une card seule rangée sous une fille de lot (`.wama-derived`) est
         // dans SON entrée, pas dans le lot autour — la retirer ne dit rien de ce lot-là (2026-12-24).
         const holder = card && card.closest('.batch-group, .wama-queue-entry');
@@ -411,7 +470,6 @@
         if (group) applyBatchState(group, batch, id);
         if (derived && !derived.querySelector('.wama-card')) derived.remove();
         if (window.WamaEta && WamaEta.reset) WamaEta.reset(id);
-        notifyFileManager();
     }
 
     // Ce que devient un LOT après le retrait d'une de ses cards. `batch` est la réponse du
@@ -818,7 +876,7 @@
         const initialIcon = icon ? icon.className : '';
         if (icon) { icon.className = 'fas fa-spinner fa-spin'; }
 
-        post(url)
+        post(url, answer.drawn ? drawnField() : undefined)
         .then(readResponse)
         .then(function (data) {
             if (data.deleted || data.success || data.status === 'deleted') {
@@ -834,6 +892,7 @@
                 const id = btn.dataset.id;
                 // Sans rechargement de la page, lot compris : `data.batch` dit ce qu'il devient.
                 standardFollowUp(id, btn, data.batch);
+                dropDrawn(data.drawn);
                 // Résidu déclaré par l'app (arrêt du polling, compteur d'en-tête) — voir plus haut
                 // pourquoi ce n'est pas une spécificité mais un mécanisme commun non encore adopté.
                 const followUp = pickFollowUp(btn);
@@ -954,7 +1013,9 @@
             // leur `confirm` natif, inchangé.
             if (options.removal) {
                 confirmRemoval(btn, options.removal, options.confirmText)
-                    .then(function (answer) { if (answer.ok) run(btn, url, iconState(btn), answer); });
+                    .then(function (answer) {
+                        if (answer.ok) run(btn, url, iconState(btn), answer, answer.drawn ? { drawn: '1' } : null);
+                    });
                 return;
             }
             const confirmAttr = btn.dataset.confirm;
@@ -976,7 +1037,12 @@
             if (seen && own instanceof FormData) own.append('shown', seen.ids.join(','));
             else if (seen) own = Object.assign({}, own, { shown: seen.ids });
             if (!extra) return own;
+            // Un corps en objet garde ses champs en passant au formulaire : la file FILTRÉE (`shown`) les
+            // perdait, et le geste aurait valu pour toute la file (2026-12-27).
             const body = own instanceof FormData ? own : new FormData();
+            if (own && own !== body) Object.keys(own).forEach(function (name) {
+                body.append(name, Array.isArray(own[name]) ? own[name].join(',') : own[name]);
+            });
             Object.keys(extra).forEach(function (name) { body.append(name, extra[name]); });
             return body;
         }
@@ -1028,6 +1094,7 @@
                 // Un lot PARTAGÉ ne se retire pas, son propriétaire s'en dessaisit (2026-12-23) :
                 // dit, lui aussi, avant le rechargement.
                 if (data.relinquished && data.message) alert(data.message);
+                if (data.drawn && data.drawn.message) alert(data.drawn.message);
                 // Suite DÉCLARÉE (▶ seulement) : si l'app la fournit, elle remplace le
                 // rechargement — voir pourquoi juste au-dessus de `onBatchStarted`.
                 if (options.followUp) {
@@ -1757,6 +1824,8 @@
                                 // à… », 2026-10-01) : même séquence que la suppression — elle
                                 // part, son lot dit ce qu'il devient, sans rechargement.
                                 removeCard: standardFollowUp,
+                                // La case « aussi ce que vous en avez tiré » (page « Partages »).
+                                drawnExtras: drawnExtras,
                                 onBatchSettings: onBatchSettings,
                                 onBatchStarted: onBatchStarted,
                                 onBatchStartBody: onBatchStartBody,

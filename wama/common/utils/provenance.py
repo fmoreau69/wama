@@ -195,6 +195,49 @@ def forget_all(instance) -> int:
                                           object_id=instance.pk).delete()[0]
 
 
+def removed_cards_traces():
+    """Les traces dont l'élément n'existe PLUS — celles des cards retirées avant le 2026-12-26 (depuis,
+    une card emporte les siennes : `forget_all`). Elles disent d'où venait l'entrée d'une card disparue :
+    ni une mesure, ni une évaluation, ni un résultat. Personne ne les lit plus que pour les écarter, et
+    le gestionnaire de fichiers les comptait encore comme des copies (`file_references.usage`).
+    Un élément dont le MODÈLE n'est pas installé ici (une jumelle retirée) n'est pas jugé."""
+    from django.apps import apps
+
+    from wama.common.models import InputProvenance
+    gone = []
+    kinds = InputProvenance.objects.order_by().values_list('app', 'object_type').distinct()
+    for app, object_type in kinds:
+        try:
+            model = apps.get_model(app, object_type)
+        except LookupError:
+            continue
+        rows = dict(InputProvenance.objects.filter(app=app, object_type=object_type)
+                    .values_list('pk', 'object_id'))
+        alive = {str(pk) for pk in model._default_manager.filter(pk__in=set(rows.values()))
+                 .values_list('pk', flat=True)}
+        gone += [pk for pk, object_id in rows.items() if str(object_id) not in alive]
+    return InputProvenance.objects.filter(pk__in=gone)
+
+
+def forget_removed_cards(backup) -> int:
+    """Efface `removed_cards_traces`, chaque ligne copiée d'abord dans le fichier `backup` (JSON de
+    Django, `manage.py loaddata` les remettrait). Rend combien ; sans copie écrite, rien ne part. La copie
+    nomme des fichiers et des comptes : jamais dans le dépôt, qui est public (`ValueError`)."""
+    from pathlib import Path
+
+    from django.conf import settings
+    from django.core import serializers
+    from django.db import transaction
+    if Path(settings.BASE_DIR).resolve() in Path(backup).resolve().parents:
+        raise ValueError(f'{backup} : la copie va hors du dépôt, qui est public.')
+    with transaction.atomic():
+        rows = removed_cards_traces()
+        pks = list(rows.values_list('pk', flat=True))
+        with open(backup, 'x', encoding='utf-8') as out:          # jamais par-dessus une copie d'avant
+            serializers.serialize('json', rows.order_by('pk'), stream=out)
+        return rows.model.objects.filter(pk__in=pks).delete()[0]
+
+
 def is_own_result(instance, path) -> bool:
     """`path` est-il un RÉSULTAT que cette card déclare (`send_to.sorties_de`) ? Un résultat n'a pas de
     provenance : ce qui l'a produit, c'est sa card."""

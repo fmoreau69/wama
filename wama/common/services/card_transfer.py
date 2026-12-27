@@ -422,19 +422,37 @@ def _entry_to_cede(element):
     return element
 
 
-def _shared_now(objects) -> bool:
-    """Un des `objects` est-il partagé EN CE MOMENT — une portée, ou une personne qui l'a ACCEPTÉ ?
+def _shared_among(objects) -> list:
+    """Ceux des `objects` qui sont partagés EN CE MOMENT — une portée, ou une personne qui l'a ACCEPTÉ.
     Une proposition de partage encore sans réponse ne compte pas : rien n'est vu avant l'accord."""
-    from django.db.models import Q
     from wama.common.models import ObjectGrant, ScopedVisibility
-    if any(getattr(o, 'visibility', ScopedVisibility.VIS_PRIVATE) != ScopedVisibility.VIS_PRIVATE
-           for o in objects):
-        return True
-    q = Q()
-    for o in objects:
-        q |= Q(object_type=o._meta.label, object_id=o.pk)
-    return ObjectGrant.in_force().filter(q, beneficiary__isnull=False,
-                                         level__in=ObjectGrant.VISIBLE_LEVELS).exists()
+    granted = set()
+    for label in {o._meta.label for o in objects}:
+        granted |= {(label, pk) for pk in ObjectGrant.in_force().filter(
+            object_type=label, object_id__in=[o.pk for o in objects if o._meta.label == label],
+            beneficiary__isnull=False, level__in=ObjectGrant.VISIBLE_LEVELS)
+            .values_list('object_id', flat=True)}
+    return [o for o in objects if (o._meta.label, o.pk) in granted or getattr(
+        o, 'visibility', ScopedVisibility.VIS_PRIVATE) != ScopedVisibility.VIS_PRIVATE]
+
+
+def _shared_part(target, objects) -> list:
+    """Ce qui est partagé de `target` et de ce qu'il emporte (`_ceded_objects`) : tout, une partie de ses
+    cards, ou rien ([]). Les CARDS d'un lot décident, pas la ligne posée sur lui : partager UNE card la
+    pose aussi sur son lot (`sharing._person_objects`, la file se lit par les lots), et ses sœurs
+    restées privées ne sont vues de personne — les céder les donnerait (relecture du 2026-12-27)."""
+    from wama.common.services.sharing import _porte_la_visibilite
+    cards = [o for o in objects if o is not target and _porte_la_visibilite(o)]
+    shared = _shared_among(cards or objects)
+    return list(objects) if shared and (not cards or len(shared) == len(cards)) else shared
+
+
+def _shared_now(objects) -> bool:
+    """`objects` — une entrée et ce qu'elle emporte, le lot en tête — porte-t-il un partage en vigueur
+    (`_shared_part`) ?"""
+    from wama.common.models import BatchMixin
+    lot = next((o for o in objects if isinstance(o, BatchMixin)), None)
+    return bool(_shared_part(lot, objects))
 
 
 def _covered_by_level(obj, person) -> bool:
@@ -544,6 +562,28 @@ def _give_back(owner, obj) -> None:
                   url=instance_page(obj) or '', app=obj._meta.app_label, item=obj)
 
 
+#: Le refus d'un dessaisissement que personne ne peut reprendre (`_stages` sans étape).
+NO_HEIR = ("personne d'autre ne peut le reprendre : retirez d'abord ses partages pour le supprimer")
+
+
+def _cession_refusal(objects) -> str:
+    """Pourquoi ces éléments PARTAGÉS ne peuvent changer de propriétaire maintenant — '' quand rien ne
+    s'y oppose. Lu par le geste (`_relinquish`) et, avant lui, par sa confirmation
+    (`removal_notice`)."""
+    from wama.common.services.process_runs import OPEN_STATES
+    if any(getattr(o, 'status', '') in OPEN_STATES for o in objects):
+        # La reprise le TRANSFÈRE (`_check_transferable`) : un traitement en cours ne change pas de
+        # main — l'arrêter d'abord, comme on le ferait avant « Transférer à… ».
+        return ("traitement en cours : arrêtez-le d'abord — partagé, il ne se retire pas, il change "
+                "de propriétaire")
+    subject = next((s for s in (consent_subject(o) for o in objects) if s), '')
+    if subject:
+        return (f"cet élément partagé contient {subject} : il ne change pas de propriétaire sans votre "
+                "consentement — cédez-le par « Transférer à… », ou retirez d'abord ses partages pour le "
+                "supprimer")
+    return ''
+
+
 def _relinquish(target, element_model) -> dict | None:
     """Le propriétaire de `target` (une card, ou un lot de `element_model`) s'en DESSAISIT. None
     quand rien n'est partagé : le retrait ordinaire suit. Sinon un compte-rendu
@@ -559,8 +599,11 @@ def _relinquish(target, element_model) -> dict | None:
         return None
     is_lot = element_model is not None and type(target) is batch_model_for(element_model)
     objects = _ceded_objects(target, element_model)
-    if not _shared_now(objects):
+    shared = _shared_part(target, objects)
+    if not shared:
         return None
+    if len(shared) < len(objects):
+        return _relinquish_some(shared, element_model)
     from wama.common.services.share_removal import removal_pending
     if removal_pending(target):               # son retrait pour tous attend des réponses (M2)
         return {'relinquished': True, 'already': True, 'heirs': [],
@@ -570,31 +613,35 @@ def _relinquish(target, element_model) -> dict | None:
         return {'relinquished': True, 'already': True,
                 'heirs': [g.beneficiary.username for g in waiting.select_related('beneficiary')],
                 'message': "Vous vous en êtes déjà dessaisi : sa reprise attend une réponse."}
-    from wama.common.services.process_runs import OPEN_STATES
-    if any(getattr(o, 'status', '') in OPEN_STATES for o in objects):
-        # La reprise le TRANSFÈRE (`_check_transferable`) : un traitement en cours ne change pas de
-        # main — l'arrêter d'abord, comme on le ferait avant « Transférer à… ».
-        raise RefusDePartage("traitement en cours : arrêtez-le d'abord — partagé, il ne se retire "
-                             "pas, il change de propriétaire")
-    subject = next((s for s in (consent_subject(o) for o in objects) if s), '')
-    if subject:
-        raise RefusDePartage(f"cet élément partagé contient {subject} : il ne change pas de "
-                             "propriétaire sans votre consentement — cédez-le par « Transférer à… », "
-                             "ou retirez d'abord ses partages pour le supprimer")
+    refusal = _cession_refusal(objects)
+    if refusal:
+        raise RefusDePartage(refusal)
     surface = PreviewRegistry.key_of(element_model) if element_model is not None else ''
     with transaction.atomic():
         if not is_lot:
             leave_batch(target)               # une card d'un lot de plusieurs : elle seule part
         heirs = _offer_next(owner, target, surface)
         if not heirs:
-            raise RefusDePartage("personne d'autre ne peut le reprendre : retirez d'abord ses "
-                                 "partages pour le supprimer")
+            raise RefusDePartage(NO_HEIR)
     names = ', '.join(h.username for h in heirs[:3]) + (' …' if len(heirs) > 3 else '')
     logger.info('[relinquish] %s#%s : %s se dessaisit, proposé à %s', target._meta.label,
                 target.pk, owner.username, names)
     return {'relinquished': True, 'heirs': [h.username for h in heirs],
             'message': (f"Partagé : vous vous en dessaisissez. Il reste chez ceux qui l'ont reçu ; "
                         f"{names} peut le reprendre (proposition envoyée).")}
+
+
+def _relinquish_some(cards, element_model) -> dict:
+    """D'un lot partagé EN PARTIE, seules `cards` changent de main, chacune sortie du lot ; `partial` dit à
+    l'appelant qu'il lui reste à retirer les autres. Toutes ou aucune : un refus les laisse en place."""
+    with transaction.atomic():
+        reports = [_relinquish(card, element_model) for card in cards]
+    heirs = sorted({heir for report in reports for heir in report['heirs']})
+    return {'relinquished': True, 'partial': True, 'heirs': heirs,
+            'message': (f"{len(cards)} de ses cards étaient partagées : vous vous en dessaisissez, elles "
+                        f"restent chez ceux qui les ont reçues ; {', '.join(heirs[:3])}"
+                        f"{' …' if len(heirs) > 3 else ''} peut les reprendre (proposition envoyée). Les "
+                        "autres sont supprimées.")}
 
 
 def _ceded_objects(target, element_model) -> list:
@@ -617,6 +664,61 @@ def ceded_on_removal(element) -> bool:
     est-il partagé en ce moment ? La décision de `relinquish_element`, lue AVANT le geste — le
     préavis de la rétention ne nomme pas ce que la purge laissera vivre chez d'autres (2026-12-25)."""
     return _shared_now(_ceded_objects(_entry_to_cede(element), type(element)))
+
+
+def removal_notice(user, entries, element_model) -> dict:
+    """Ce que la confirmation d'un retrait dit du PARTAGE (2026-12-27, demande de Fabien) : la fenêtre
+    annonçait « définitive » la suppression d'une card partagée, que son propriétaire ne fait que CÉDER
+    (`relinquish_element`, `relinquish_lot`). `entries` : ce que le geste retire — une card, un lot, ou
+    les cards de la file, chacune décidée comme le geste la décide.
+
+    Rend `{'ceded': [ce qui est cédé, lots compris], 'stuck': [les entrées qui ne le peuvent pas], 'text',
+    'refused', 'partial'}` : `text` ce qui arrivera, '' quand rien n'est partagé ; `refused` le motif quand
+    la SEULE entrée visée ne peut pas l'être ; `partial` : un lot dont une partie seulement est partagée —
+    le reste est bien supprimé."""
+    from wama.common.services.share_removal import _person_for_owner
+    from wama.common.utils.batch_common import batch_model_for
+    lot_model = batch_model_for(element_model)
+    ceded, refusals, stuck, kept_by, partial = [], [], [], set(), False
+    if len(entries) > 1:                          # une file : ne décider une à une que les candidates
+        maybe = maybe_ceded_ids(element_model._default_manager.filter(
+            pk__in=[e.pk for e in entries]), user.pk)
+        looked = [e for e in entries if e.pk in maybe]
+    else:
+        looked = entries
+    for entry in looked:
+        target = entry if type(entry) is lot_model else _entry_to_cede(entry)
+        objects = _ceded_objects(target, element_model)
+        shared = _shared_part(target, objects)
+        if not shared:
+            continue
+        partial = len(shared) < len(objects)
+        ceded += shared
+        refusals.append(_cession_refusal(shared) or ('' if all(
+            _stages(user, o) for o in (shared if partial else [target])) else NO_HEIR))
+        if refusals[-1]:
+            stuck.append(entry)
+        # Nommées comme partout : un partage TRANSMIS avec l'élément ne dit pas à qui.
+        kept_by.update(_person_for_owner(shared, p) for p in _persons_in_force(shared, exclude=user))
+    if not refusals:
+        return {'ceded': [], 'stuck': [], 'text': '', 'refused': '', 'partial': False}
+    names = sorted(kept_by)
+    who = f" ({', '.join(names[:3])}{' …' if len(names) > 3 else ''})" if names else ''
+    if len(entries) == 1 and partial:
+        text = (f"{len(ceded)} de ses cards sont partagées : elles ne seront pas supprimées. Vous vous en "
+                f"dessaisissez, elles restent chez ceux qui les ont reçues{who} ; les autres sont supprimées.")
+    elif len(entries) == 1:
+        text = (f"Il est partagé : il ne sera pas supprimé. Vous vous en dessaisissez — il quitte votre "
+                f"file, reste chez ceux qui l'ont reçu{who}, et l'un d'eux pourra le reprendre. Pour le "
+                "retirer aussi chez eux : « Supprimer pour tous… » ou « Effacer partout (RGPD)… », sur "
+                "la page « Partages ».")
+    else:
+        text = (f"{len(refusals)} élément(s) partagé(s) ne seront pas supprimés : vous vous en "
+                f"dessaisissez, ils restent chez ceux qui les ont reçus{who}."
+                + (f" {len(stuck)} d'entre eux ne peuvent pas changer de propriétaire maintenant et "
+                   "restent dans votre file." if stuck else ''))
+    return {'ceded': ceded, 'stuck': stuck, 'text': text,
+            'refused': refusals[0] if len(entries) == 1 else '', 'partial': len(entries) == 1 and partial}
 
 
 def maybe_ceded_ids(qs, user_id) -> set:
@@ -649,7 +751,8 @@ def maybe_ceded_ids(qs, user_id) -> set:
 
 
 def relinquish_lot(lot, element_model) -> dict | None:
-    """Le retrait d'un LOT partagé (`batch_views.batch_delete`) : lot et cards ensemble."""
+    """Le retrait d'un LOT partagé (`batch_views.batch_delete`) : lot et cards ensemble — ou ses seules
+    cards partagées, sorties de lui, quand les autres ne le sont pas (`partial`, `_relinquish_some`)."""
     return _relinquish(lot, element_model)
 
 

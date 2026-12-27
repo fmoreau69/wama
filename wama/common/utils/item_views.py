@@ -116,6 +116,25 @@ def shown_ids(request):
     return None if found is None else [str(i) for i in found]
 
 
+#: La case « supprimer aussi ce que vous en avez tiré » de la confirmation d'un retrait (2026-12-27).
+DRAWN = 'drawn'
+
+
+def drawn_too(request) -> bool:
+    """Le geste emporte-t-il aussi ce que l'utilisateur a TIRÉ de ce qu'il retire (`DRAWN`) ? Jamais
+    sans qu'il l'ait coché : un retrait seul ne touche pas à ses pistes, ses copies, ses assets."""
+    return request.POST.get(DRAWN) == '1'
+
+
+def drawn_answer(user, kept) -> dict:
+    """Après le retrait : emporter `kept` (`lineage.left_to`, lu avant lui), et ce que la réponse en
+    dit — `{}` quand il n'y a rien à emporter."""
+    if not kept:
+        return {}
+    from wama.common.services.lineage import remove_left
+    return {DRAWN: remove_left(user, kept)}
+
+
 def only_shown(queryset, shown):
     """`queryset` borné aux cards montrées — inchangé quand la page ne dit rien (`None`)."""
     if shown is None:
@@ -481,6 +500,19 @@ def _lot_waits_on(item):
     return next((card for card in lot_cards(item) if card.pk != item.pk), None)
 
 
+def wake_lot_of(item):
+    """À appeler AVANT de retirer `item` : rend le geste à faire APRÈS — le lot attendait peut-être cette
+    card (un passage suivant, une cession) : son issue se dit sur une card qui reste, comme une fin
+    (`batch_plan.card_left`)."""
+    survivor = _lot_waits_on(item)
+
+    def wake():
+        if survivor is not None:
+            from wama.common.services.batch_plan import card_left
+            card_left(survivor)
+    return wake
+
+
 def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
                     get_user=request_user, reset_on_start=None, startable=None,
                     unstartable_message: str = '', pending=None, pending_exclude=None,
@@ -636,11 +668,24 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
         key = progress_key or f'{app_id}_progress_{{pk}}'
         cleanup = _cleanup()
         from wama.common.services.sharing import RefusDePartage
+        from wama.common.services.lineage import left_to
         removed = relinquished = 0
-        for item in list(declaration.to_clear(user, scope, shown)):
+        stuck = []
+        leaving = list(declaration.to_clear(user, scope, shown))
+        drawn, expected = [], set()
+        if drawn_too(request):
+            # Ce qui vient d'une card qui va RESTER (partagée, sans reprise possible) reste avec elle :
+            # lu avant tout retrait, un maillon parti emporterait ses liens.
+            from wama.common.services.card_transfer import removal_notice
+            staying = [e for e in removal_notice(user, leaving, work_model)['stuck'] if e in leaving]
+            expected = {e.pk for e in staying}
+            theirs = {(type(o), o.pk) for o in left_to(user, staying)}
+            drawn = [o for o in left_to(user, leaving) if (type(o), o.pk) not in theirs]
+        for item in leaving:
             try:
                 report = discard_element(item, progress_key=key, on_delete=cleanup)
-            except RefusDePartage:          # partagé et sans héritier possible : il reste
+            except RefusDePartage as refusal:   # partagé, et il ne peut changer de main : il reste
+                stuck.append({'id': item.pk, 'error': str(refusal)})
                 continue
             if report is None:
                 removed += 1
@@ -654,7 +699,10 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
             for empty in batch_model.objects.filter(user=user, **{f'{items_related}__isnull': True}):
                 release_card_files(empty)
                 empty.delete()
+        if {s['id'] for s in stuck} - expected:     # une card est restée sans qu'on l'ait prévu
+            drawn = []
         return JsonResponse({'success': True, 'deleted': removed, 'relinquished': relinquished,
+                             'errors': stuck, **drawn_answer(user, drawn),
                              **({'message': f"{relinquished} élément(s) partagé(s) : vous vous en "
                                             "dessaisissez, ils restent chez ceux qui les ont reçus."}
                                 if relinquished else {})})
@@ -689,8 +737,10 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
         from wama.common.utils.batch_common import batch_snapshot, batch_state
         item = get_object_or_404(work_model, pk=pk, user=get_user(request))   # son propriétaire
         snapshot = batch_snapshot(item)               # avant : la liaison part avec l'élément
-        survivor = _lot_waits_on(item)
+        wake = wake_lot_of(item)
+        from wama.common.services.lineage import left_to
         from wama.common.services.sharing import RefusDePartage
+        drawn = left_to(get_user(request), [item]) if drawn_too(request) else []     # avant : ses liens
         try:
             # PARTAGÉ (2026-12-23) : il quitte la file de son propriétaire sans être retiré, et le
             # compte-rendu du dessaisissement accompagne la réponse (`discard_element`).
@@ -698,13 +748,10 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
                 item, progress_key=progress_key or f'{app_id}_progress_{{pk}}', on_delete=_cleanup())
         except RefusDePartage as refusal:
             return JsonResponse({'error': str(refusal)}, status=409)
-        if survivor is not None:
-            # Le lot attendait peut-être cette card (un passage suivant, une cession) : son issue se
-            # dit sur une card qui reste, comme une fin (`batch_plan.card_left`).
-            from wama.common.services.batch_plan import card_left
-            card_left(survivor)
+        wake()
         return JsonResponse({'success': True, 'deleted': pk, 'id': pk,
-                             'batch': batch_state(snapshot, work_model), **(relinquished or {})})
+                             'batch': batch_state(snapshot, work_model), **(relinquished or {}),
+                             **drawn_answer(get_user(request), drawn)})
 
     @require_POST
     def duplicate(request, pk):

@@ -724,6 +724,19 @@ class RelinquishingASharedElementTest(TestCase):
         self.assertIsNone(discard_element(job))
         self.assertFalse(_job_model().objects.filter(pk=job.pk).exists())
 
+    def test_the_window_does_not_name_whom_a_transmitted_share_reached(self):
+        """The heir does not learn who received what he took over (2026-12-23) ; the window of its
+        removal named them (relecture du 2026-12-27)."""
+        from wama.common.services.access_requests import answer_any
+        from wama.common.services.card_transfer import removal_notice
+        self.assertIn('rq_reader', removal_notice(self.owner, [self.job], _job_model())['text'])
+        self._relinquish()
+        answer_any(self.collaborator, self._offers(state=ObjectGrant.STATE_OFFERED).get(), True)
+        self.job.refresh_from_db()
+        said = removal_notice(self.collaborator, [self.job], _job_model())['text']
+        self.assertNotIn('rq_reader', said)
+        self.assertIn("une personne qui l'a reçu", said)
+
     def test_a_card_of_a_lot_of_several_leaves_its_lot_and_the_owners_queue(self):
         from wama.common.services.card_transfer import relinquished_element_ids
         from wama.common.utils.batch_common import batch_of
@@ -1896,6 +1909,129 @@ class GdprErasureTest(TestCase):
         self.assertTrue(request_erasure(self.owner, self.batch, _job_model(), copies=False)['erased'])
         self.assertEqual(2, _job_model().objects.filter(pk__in=[double.pk, again.pk]).count())
         self.assertIn(said, Notification.objects.get(recipient=self.owner, kind='erasure_done').body)
+
+    def _made_from_it(self):
+        """Un double du propriétaire, un asset tiré du double, une card sans lien avec eux."""
+        from wama.common.models import LineageLink
+        from wama.common.services import lineage
+        from wama.media_library.models import UserAsset
+        double = self._copy(self.job, self.owner)
+        double.batch = _batch(self.owner)
+        double.save(update_fields=['batch'])
+        asset = UserAsset.objects.create(user=self.owner, name='ge tiré', asset_type='document', file='')
+        lineage.record(asset, source=double, relation=LineageLink.RELATION_ASSET, user=self.owner)
+        return double, asset, _job(self.owner, batch=_batch(self.owner))
+
+    def _left(self, *objects):
+        return [type(o).objects.filter(pk=o.pk).exists() for o in objects]
+
+    def test_what_the_owner_made_from_it_is_erased_too_when_ticked(self):
+        """2026-12-27 (Fabien) : the box of « Effacer partout », unticked by default. What the owner
+        drew goes with its element, nothing else, in ONE notice that counts it."""
+        double, asset, other = self._made_from_it()
+        self.client.force_login(self.owner)
+        url = reverse('common:api_partage', args=['converter', 'lot', self.batch.pk])
+        self.assertEqual(2, len(self.client.get(url).json()['drawn']), 'the box names them')
+        answer = self.client.post(url, {'erase': '1', 'drawn': '1'}).json()
+        self.assertTrue(answer['erased'], answer)
+        self.assertEqual([False, False, False, True], self._left(self.job, double, asset, other))
+        notice = Notification.objects.get(recipient=self.owner, kind='erasure_done')
+        self.assertIn('2 élément(s) que vous en aviez tirés', notice.body)
+        self.assertNotIn('restent à vous', notice.body)
+
+    def test_the_box_left_alone_keeps_what_the_owner_made(self):
+        double, asset, _other = self._made_from_it()
+        self.client.force_login(self.owner)
+        url = reverse('common:api_partage', args=['converter', 'lot', self.batch.pk])
+        for body in ({'erase': '1', 'drawn': '0'},):
+            self.assertTrue(self.client.post(url, body).json()['erased'])
+        self.assertEqual([False, True, True], self._left(self.job, double, asset))
+
+    def test_only_its_owner_reads_what_was_drawn(self):
+        from wama.common.services.share_removal import erasure_drawn
+        self._made_from_it()
+        self._copy(self.job, self.bob)              # his own : he is not offered the erasure of the item
+        self.assertEqual(2, len(erasure_drawn(self.owner, self.batch, _job_model())))
+        self.assertEqual([], erasure_drawn(self.bob, self.batch, _job_model()))
+
+    def test_a_drawn_element_another_person_used_waits_for_an_administrator(self):
+        """The element itself was never shared : what was drawn from it was, and served — erasing it
+        everywhere takes it back from somebody, an administrator decides ; the box is kept on the
+        request, applied when accepted."""
+        from wama.common.services.access_requests import answer_any
+        from wama.common.services.share_removal import request_erasure
+        double, asset, _other = self._made_from_it()
+        share_with_person(self.owner, double, _job_model(), self.bob)
+        _use(self.bob, double)
+        answer = request_erasure(self.owner, self.batch, _job_model(), copies=False, drawn=True)
+        self.assertEqual((True, False, 2),
+                         (answer['erasure_requested'], answer['erased'], answer['drawn']))
+        self.assertEqual([True, True, True], self._left(self.job, double, asset))
+        row = self._erase_rows().get()
+        self.assertTrue(row.with_drawn)
+        self.client.force_login(self.admin)
+        page = self.client.get(reverse('common:access_request', args=[row.pk])).content.decode()
+        self.assertIn('data-request-drawn', page, 'the administrator reads what goes')
+        answer_any(self.admin, row, True)
+        self.assertEqual([False, False, False], self._left(self.job, double, asset))
+
+    def test_a_request_left_a_month_applies_the_box_it_was_made_with(self):
+        from wama.common.services.share_removal import _expire_erasure, request_erasure
+        for ticked in (True, False):
+            with self.subTest(ticked=ticked):
+                self.batch = _batch(self.owner)
+                self.job = _job(self.owner, batch=self.batch)
+                double, asset, _other = self._made_from_it()
+                share_with_person(self.owner, self.job, _job_model(), self.bob)
+                _use(self.bob, self.job)
+                request_erasure(self.owner, self.batch, _job_model(), copies=False, drawn=ticked)
+                row = self._erase_rows(object_id=self.batch.pk).get()
+                self.assertEqual(ticked, row.with_drawn)
+                _expire_erasure(row, self.batch)
+                self.assertEqual([False, not ticked, not ticked], self._left(self.job, double, asset))
+
+    def test_what_was_made_after_the_request_is_not_erased_and_is_said(self):
+        """A request may wait a month : it erases what its window named, not what was born since."""
+        from wama.common.models import LineageLink
+        from wama.common.services import lineage
+        from wama.common.services.access_requests import answer_any
+        from wama.common.services.share_removal import request_erasure
+        from wama.media_library.models import UserAsset
+        double, asset, _other = self._made_from_it()
+        share_with_person(self.owner, self.job, _job_model(), self.bob)
+        _use(self.bob, self.job)
+        request_erasure(self.owner, self.batch, _job_model(), copies=False, drawn=True)
+        late = UserAsset.objects.create(user=self.owner, name='ge tardif', asset_type='document', file='')
+        lineage.record(late, source=self.job, relation=LineageLink.RELATION_ASSET, user=self.owner)
+        row = self._erase_rows().get()
+        self.client.force_login(self.admin)
+        page = self.client.get(reverse('common:access_request', args=[row.pk])).content.decode()
+        self.assertIn('2 élément(s), effacés avec lui', page, 'the administrator reads how many')
+        answer_any(self.admin, row, True)
+        self.assertEqual([False, False, False, True], self._left(self.job, double, asset, late))
+        self.assertIn('ge tardif', Notification.objects.get(recipient=self.owner, kind='erasure_done').body)
+
+    def test_what_resists_is_said_and_stops_nothing_else(self):
+        from unittest import mock
+
+        from wama.common.services.share_removal import request_erasure
+        double, asset, _other = self._made_from_it()
+        with mock.patch('wama.media_library.services.delete_asset', side_effect=RuntimeError('busy')):
+            answer = request_erasure(self.owner, self.batch, _job_model(), drawn=True)
+        self.assertTrue(answer['erased'])
+        self.assertEqual([False, False, True], self._left(self.job, double, asset))
+        self.assertIn("n'ont pas pu être effacés", answer['message'])
+        self.assertIn('ge tiré', answer['message'])
+
+    def test_the_assistant_erases_what_was_drawn_only_when_asked(self):
+        from wama.tool_api import execute_tool
+        double, asset, _other = self._made_from_it()
+        ask = {'app': 'converter', 'pk': self.batch.pk, 'batch': True}
+        self.assertEqual(2, len(execute_tool('share_item', ask, self.owner)['drawn']))
+        done = execute_tool('share_item', {**ask, 'erase': True, 'erase_drawn': True, 'confirm': True},
+                            self.owner)
+        self.assertNotIn('error', done)
+        self.assertEqual([False, False, False], self._left(self.job, double, asset))
 
     def _kept_of(self, person):
         from wama.common.services.share_removal import erasure_kept

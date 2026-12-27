@@ -989,6 +989,9 @@ class ObjectGrant(models.Model):
     #: l'élément (2026-12-24, décision de Fabien : une case au geste, cochée par défaut) — gardé sur la
     #: demande jusqu'à la décision (`share_removal.erase`).
     with_copies = models.BooleanField(default=False, db_default=False)
+    #: …et ce que SON AUTEUR en a tiré — pistes, extraits, copies, assets (2026-12-27, décision de
+    #: Fabien : une case au geste, décochée par défaut ; `share_removal._erase_drawn`).
+    with_drawn = models.BooleanField(default=False, db_default=False)
     #: Le CLASSEUR par lequel ce droit a été donné (2026-12-26, `services/binder_sharing`) : partager un
     #: classeur partage ce qu'il contient, et retirer ce partage ne reprend que ces lignes-là. Vide : un
     #: partage donné sur l'élément lui-même.

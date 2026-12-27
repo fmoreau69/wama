@@ -1311,18 +1311,24 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
         # Un lot PARTAGÉ ne part pas (2026-12-23, marche M1 de `WAMA_COLLABORATION §4.8`) : son
         # propriétaire s'en dessaisit, lot et cards ensemble (`card_transfer.relinquish_lot`).
         from wama.common.services.card_transfer import relinquish_lot
+        from wama.common.services.lineage import left_to
         from wama.common.services.sharing import RefusDePartage
+        from wama.common.utils.item_views import drawn_answer, drawn_too
+        owner = get_user(request)
+        drawn = left_to(owner, [b, *batch_elements(b, work_model)]) if drawn_too(request) else []
         try:
             relinquished = relinquish_lot(b, work_model)
         except RefusDePartage as refusal:
             return JsonResponse({'error': str(refusal)}, status=409)
-        if relinquished is not None:
-            return JsonResponse({'success': True, 'deleted': True, 'batch_id': pk, **relinquished})
+        if relinquished is not None and not relinquished.get('partial'):
+            return JsonResponse({'success': True, 'deleted': True, 'batch_id': pk, **relinquished,
+                                 **drawn_answer(owner, drawn)})
         # Sa référence de réglages, son nom et ce qu'il laissait de côté partent avec lui
         # (`BatchMixin.delete`, quel que soit le déclencheur).
         # Chaque élément par LE geste de retrait, puis le lot resté sans élément (`discard_entry`).
         discard_entry(b, work_model, on_delete=on_delete)
-        return JsonResponse({'success': True, 'deleted': True, 'batch_id': pk})
+        return JsonResponse({'success': True, 'deleted': True, 'batch_id': pk, **(relinquished or {}),
+                             **drawn_answer(owner, drawn)})
 
     @require_POST
     def batch_duplicate(request, pk):

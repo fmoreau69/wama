@@ -1018,6 +1018,8 @@ def _settle(owner, entry, element_model) -> None:
                             f"de main ({refusal}). Il est de nouveau dans votre file."),
                       url=element_url(entry), app=entry._meta.app_label, item=entry)
         return
+    if (report or {}).get('partial'):         # un lot partagé en partie : le reste, lui, est retiré
+        discard_entry(entry, element_model)
     notify_in_app([owner], 'removal_kept', f"« {label} » reste chez ceux qui le gardent",
                   body=(f"{family} : tous n'ont pas consenti à son retrait. Vous vous en dessaisissez : "
                         f"{', '.join((report or {}).get('heirs') or []) or 'un héritier'} peut le "
@@ -1159,18 +1161,45 @@ def _expire_erasure(grant, obj) -> bool:
         close_request(grant, grant.granted_by, ObjectGrant.STATE_GRANTED)
         _close_admin_notices(obj, (ERASURE_KIND, ERASURE_REMINDER_KIND))
         erase(grant.granted_by, obj, _element_model(grant), expired=True,
-              copies=getattr(grant, 'with_copies', False))
+              copies=getattr(grant, 'with_copies', False), drawn=getattr(grant, 'with_drawn', False),
+              asked_at=grant.created_at)
     return True
 
 
-def erasure_copies(user, entry, element_model) -> int:
+def _drawn(owner, objects, before=None) -> list:
+    """Ce que `owner` a tiré de `objects` et que la case « effacer aussi » emporterait
+    (`lineage.left_to`) : ses cards et ses assets. `before` : tiré avant cette date — une demande qui a
+    attendu n'emporte que ce qu'elle nommait, pas ce qui est né depuis."""
+    from wama.common.services.lineage import left_to
+    return left_to(owner, objects, before=before)
+
+
+def _cards(objects) -> list:
+    """Les seules CARDS de `objects` : un asset part par le geste de la médiathèque."""
+    from wama.common.utils.batch_views import element_declaration
+    return [o for o in objects if element_declaration(type(o)) is not None]
+
+
+def erasure_drawn(user, entry, element_model) -> list:
+    """Les noms de ce que `user` a tiré de `entry` — la case « effacer aussi » de « Effacer partout »
+    les liste, [] pour qui n'en est pas le propriétaire (2026-12-27)."""
+    from wama.common.models import owner_id_of
+    from wama.common.services.lineage import left_names
+    if element_model is None or owner_id_of(entry) != getattr(user, 'pk', None):
+        return []
+    return left_names(_drawn(user, _objects(entry, element_model)))
+
+
+def erasure_copies(user, entry, element_model, drawn: bool = False) -> int:
     """Combien de copies faites par d'autres l'effacement de `entry` emporterait, sa case cochée
     (`copies_by_others`) — ce que la page « Partages » et l'outil de l'assistant disent AVANT le geste.
+    `drawn` : celles faites de ce que son propriétaire en a tiré comptent aussi, si ça part avec lui.
     0 pour qui n'en est pas le propriétaire, et pour un élément qui n'est ni une card ni un lot."""
     from wama.common.models import owner_id_of
     if element_model is None or owner_id_of(entry) != getattr(user, 'pk', None):
         return 0
-    return len(copies_by_others(_objects(entry, element_model), user))
+    objects = _objects(entry, element_model)
+    return len(copies_by_others(objects + (_cards(_drawn(user, objects)) if drawn else []), user))
 
 
 def erasure_kept(user, entry, element_model) -> str:
@@ -1189,15 +1218,17 @@ def erasure_pending(obj) -> bool:
     return _open(_lines(obj, ObjectGrant.LEVEL_ERASE)).exists()
 
 
-def request_erasure(user, entry, element_model, copies: bool = True) -> dict:
+def request_erasure(user, entry, element_model, copies: bool = True, drawn: bool = False) -> dict:
     """Le propriétaire de `entry` (une card, ou un lot de `element_model`) en demande l'EFFACEMENT
     RGPD (art. 17) — partout, sans l'accord de ceux qui l'ont reçu (décision de Fabien du
     2026-12-24). Aussitôt quand il est administrateur, quand l'élément n'est plus partagé, ou quand
     personne d'autre ne s'en est servi (`used_by_others`) ; sinon UNE demande, qu'un administrateur
     valide (`answer_removal`) — l'élément quitte sa file en attendant. `copies` : emporter aussi les
     copies faites par d'autres (`copies_by_others`, case cochée par défaut, décision de Fabien du
-    2026-12-24) — une copie compte comme un usage par autrui : un administrateur valide. Rend
-    `{'erasure_requested', 'erased', 'copies', 'message'}` ; lève `RefusDePartage` en disant pourquoi
+    2026-12-24) — une copie compte comme un usage par autrui : un administrateur valide. `drawn` :
+    emporter aussi ce que l'auteur en a TIRÉ (`_drawn`, case décochée par défaut, décision de Fabien du
+    2026-12-27) — si quelqu'un d'autre s'en est servi, un administrateur valide aussi. Rend
+    `{'erasure_requested', 'erased', 'copies', 'drawn', 'message'}` ; lève `RefusDePartage` en disant pourquoi
     rien n'est demandé."""
     from wama.accounts.permissions import is_admin_tier
     from wama.common.models import ObjectGrant, owner_id_of
@@ -1218,27 +1249,33 @@ def request_erasure(user, entry, element_model, copies: bool = True) -> dict:
     if any(getattr(o, 'status', '') in OPEN_STATES for o in objects):
         raise RefusDePartage("traitement en cours : arrêtez-le d'abord")
     admin, shared = is_admin_tier(user), _shared_now(objects)
-    found = len(copies_by_others(objects, user)) if copies else 0
-    if admin or not (found or (shared and used_by_others(objects, user))):
-        report = erase(user, entry, element_model, copies=bool(found))
+    mine = _drawn(user, objects) if drawn else []
+    found = len(copies_by_others([*objects, *_cards(mine)], user)) if copies else 0
+    used = ((shared and used_by_others(objects, user))
+            or (bool(mine) and _shared_now(mine) and used_by_others(mine, user)))
+    if admin or not (found or used):
+        report = erase(user, entry, element_model, copies=bool(found), drawn=bool(mine))
         why = ("vous êtes administrateur" if admin else "il n'est plus partagé" if not shared
                else "personne d'autre ne s'en était servi")
         return {'erasure_requested': True, 'erased': True, **report,
-                'message': f"Effacé partout ({why})."}
+                'message': f"Effacé partout ({why})." + (f" {report['kept']}" if mine and report['kept'] else '')}
     with transaction.atomic():
         grant = ObjectGrant.objects.create(
             object_type=entry._meta.label, object_id=entry.pk,
             surface=PreviewRegistry.key_of(element_model), beneficiary=None,
             level=ObjectGrant.LEVEL_ERASE, offered=True, state=ObjectGrant.STATE_REQUESTED,
-            answered_at=timezone.now(), granted_by=user, with_copies=bool(copies))
+            answered_at=timezone.now(), granted_by=user, with_copies=bool(copies),
+            with_drawn=bool(drawn))
     told = _tell_arbiters(grant, entry, '')
     logger.info('[erasure] %s#%s : %s demande l\'effacement (RGPD), %d administrateur(s) prévenu(s)',
                 entry._meta.label, entry.pk, user.username, told)
     days = _days(_arbitration_key(grant))
-    with_them = f" avec les {found} copie(s) faites par d'autres" if found else ''
+    with_them = (f" avec les {found} copie(s) faites par d'autres" if found else '')
+    if mine:
+        with_them += f"{' et' if with_them else ' avec'} les {len(mine)} élément(s) que vous en avez tirés"
     # Sans administrateur pour la valider, la demande reste posée : son échéance l'exécute — le droit
     # de la personne ne dépend pas de l'existence d'un tiers.
-    return {'erasure_requested': True, 'erased': False, 'copies': found,
+    return {'erasure_requested': True, 'erased': False, 'copies': found, 'drawn': len(mine),
             'message': ((f"Demande d'effacement envoyée aux administrateurs : il quitte votre file, et "
                          f"sera effacé partout{with_them} dès qu'un administrateur l'aura validé (au "
                          f"plus tard sous {days} jours).") if told else
@@ -1278,7 +1315,9 @@ def _answer_erasure(user, grant, accept: bool, reason: str = '') -> dict:
         # Validé, l'effacement se fait dans la même transaction : un échec laisse la demande ouverte,
         # jamais « accordée » sur un élément encore là.
         report = (erase(owner, obj, _element_model(grant), by=user,
-                        copies=getattr(grant, 'with_copies', False)) if accept else None)
+                        copies=getattr(grant, 'with_copies', False),
+                        drawn=getattr(grant, 'with_drawn', False),
+                        asked_at=grant.created_at) if accept else None)
     logger.info('[erasure] %s#%s : %s %s l\'effacement', obj._meta.label, obj.pk, user.username,
                 'valide' if accept else 'refuse')
     if accept:
@@ -1290,8 +1329,8 @@ def _answer_erasure(user, grant, accept: bool, reason: str = '') -> dict:
     return {'state': grant.state, 'erased': False}
 
 
-def erase(owner, entry, element_model, *, by=None, expired=False, copies=False,
-          origin: str = '', stopped: bool = False) -> dict:
+def erase(owner, entry, element_model, *, by=None, expired=False, copies=False, drawn=False,
+          origin: str = '', stopped: bool = False, told: bool = True, asked_at=None) -> dict:
     """EFFACER `entry` partout (2026-12-24) : les demandes qui l'attendaient se closent ; chacun de
     ceux qui l'avaient le perd et en est prévenu ; les documents du RAG tirés de lui partent chez
     tout le monde (`memory.index.erase_items_from_rag`) ; l'entrée part par le geste de retrait de
@@ -1305,14 +1344,17 @@ def erase(owner, entry, element_model, *, by=None, expired=False, copies=False,
     (`_forget_notifications`) — seuls restent les avis de cet effacement. `copies` : les copies faites
     par d'autres (`copies_by_others`) sont effacées ensuite, chacune par ce même geste, au nom de
     l'élément d'origine (`origin`) ; une copie qui résiste se dit au journal ; `stopped` : la copie
-    était en cours, son traitement a été arrêté (`_erase_copies`). Rend
-    `{'erased', 'persons', 'rag_documents', 'files', 'copies', 'kept'}` — `kept` : la phrase de ce que
-    `owner` en avait tiré et garde (`lineage.left_to`), dite aussi dans son avis."""
+    était en cours, son traitement a été arrêté (`_erase_copies`). `drawn` : ce que `owner` en avait tiré
+    est effacé ensuite, chacun par ce même geste (`_erase_drawn`, 2026-12-27) ; `told=False` : l'un
+    d'eux — l'avis de l'élément d'origine le compte, son propriétaire n'en reçoit pas un par piste.
+    `asked_at` : le jour de la demande — ce qui a été tiré de lui depuis reste, et se dit. Rend
+    `{'erased', 'persons', 'rag_documents', 'files', 'copies', 'drawn', 'kept'}` — `kept` : la phrase de
+    ce que `owner` en avait tiré et garde (`lineage.left_to`), dite aussi dans son avis."""
     from wama.common.memory.index import erase_items_from_rag
     from wama.common.models import ObjectGrant
     from wama.common.services.access_requests import _label, withdraw_offers
     from wama.common.services.card_transfer import _cession_lines, _persons_in_force
-    from wama.common.services.lineage import left_text, left_to
+    from wama.common.services.lineage import left_text
     from wama.common.services.released_files import delete_released, freed_by
     from wama.common.services.sharing import _family_label
     from wama.common.utils.batch_common import batch_model_for, leave_batch
@@ -1328,13 +1370,16 @@ def erase(owner, entry, element_model, *, by=None, expired=False, copies=False,
         if type(entry) is not batch_model_for(element_model):
             leave_batch(entry)                # une card d'un lot de plusieurs : elle seule part
         objects = _objects(entry, element_model)
-        others = copies_by_others(objects, owner) if copies else []
+        made = _drawn(owner, objects)            # avant : ses liens disent ce qui en vient
+        mine = _drawn(owner, objects, before=asked_at) if drawn else []
+        named = {(type(o), o.pk) for o in mine}
+        others = copies_by_others([*objects, *_cards(mine)], owner) if copies else []
         persons = _persons_in_force(objects, exclude=owner)
         for person in persons:
             _withdraw_person(objects, person, owner)
         _withdraw_scope(objects, owner)
         files = freed_by(objects)
-        kept = left_text(left_to(owner, objects))
+        kept = left_text([o for o in made if (type(o), o.pk) not in named])
         # Le texte gardé par « Garder aussi dans mon RAG » part aussi (Q1, 2026-12-25) : lu sur
         # ses fichiers, avant qu'ils partent.
         rag = erase_items_from_rag(objects, paths=files, owner=owner)
@@ -1350,6 +1395,11 @@ def erase(owner, entry, element_model, *, by=None, expired=False, copies=False,
                          ', '.join(map(str, files)))
         deleted = []
     erased_copies = _erase_copies(others, label)
+    erased_mine, resisting = _erase_drawn(owner, mine) if drawn else (0, [])
+    if resisting:
+        kept = (f"{kept} " if kept else '') + (
+            f"{len(resisting)} élément(s) que vous en avez tirés n'ont pas pu être effacés : "
+            f"{', '.join(resisting[:3])}{' …' if len(resisting) > 3 else ''}.")
     asker = (f"l'auteur de « {origin} », dont c'était une copie" if origin else "son propriétaire")
     if persons:
         notify_in_app(persons, 'access_revoked', f"« {label} » a été effacé",
@@ -1367,25 +1417,79 @@ def erase(owner, entry, element_model, *, by=None, expired=False, copies=False,
                         + (f' {kept}' if kept else '')),
                       url='', app=app)
         return {'erased': True, 'persons': len(persons), 'rag_documents': rag,
-                'files': len(deleted), 'copies': 0, 'kept': kept}
+                'files': len(deleted), 'copies': 0, 'drawn': 0, 'kept': kept}
     how = (f"validé par {_who(by)}, administrateur" if by is not None
            else "faute de décision d'un administrateur dans le délai" if expired else "")
     # Une copie qui a résisté se DIT (relecture du 2026-12-24) : elle reste chez son titulaire.
     left = len(others) - erased_copies
     resisted = (f" {left} copie(s) n'ont pas pu être effacées : elles restent chez leur titulaire."
                 if left else '')
-    notify_in_app([owner], ERASURE_DONE_KIND, f"« {label} » est effacé partout",
-                  body=(f"{family} : effacé" + (f" ({how})" if how else '') + f" — chez "
-                        f"{len(persons)} personne(s) qui l'avaient reçu, {erased_copies} copie(s) "
-                        f"faite(s) par d'autres, {rag} document(s) du RAG, {len(deleted)} fichier(s). "
-                        "Seule reste la trace de ses partages (qui, quand), sans contenu." + resisted
-                        + (f' {kept}' if kept else '')),
-                  url='', app=app)
+    with_mine = f"{erased_mine} élément(s) que vous en aviez tirés, " if erased_mine else ''
+    if told:
+        notify_in_app([owner], ERASURE_DONE_KIND, f"« {label} » est effacé partout",
+                      body=(f"{family} : effacé" + (f" ({how})" if how else '') + f" — chez "
+                            f"{len(persons)} personne(s) qui l'avaient reçu, {erased_copies} copie(s) "
+                            f"faite(s) par d'autres, {with_mine}{rag} document(s) du RAG, "
+                            f"{len(deleted)} fichier(s). "
+                            "Seule reste la trace de ses partages (qui, quand), sans contenu." + resisted
+                            + (f' {kept}' if kept else '')),
+                      url='', app=app)
     logger.info('[erasure] %s#%s effacé (%s) : %d personne(s), %d copie(s), %d document(s) RAG, '
                 '%d fichier(s)', entry._meta.label, entry.pk, how or 'aussitôt', len(persons),
                 erased_copies, rag, len(deleted))
     return {'erased': True, 'persons': len(persons), 'rag_documents': rag, 'files': len(deleted),
-            'copies': erased_copies, 'kept': kept, **({'copies_left': left} if left else {})}
+            'copies': erased_copies, 'drawn': erased_mine, 'kept': kept,
+            **({'copies_left': left} if left else {})}
+
+
+def _stop_first(element) -> bool:
+    """Arrête `element` s'il est en attente ou EN COURS, par le geste ⏹ (`item_views.stop_element`) — sa
+    tâche ne survit pas à son effacement ; vrai si quelque chose a été arrêté. La tâche n'est tuée qu'à la
+    VALIDATION de la transaction (`stop_instance`) : un élément qui résiste garde la sienne (relecture
+    du 2026-12-24). PENDING est l'état d'une card neuve ou dupliquée, au repos : elle n'a rien en cours
+    sauf si une tâche lui est confiée (seconde relecture du 2026-12-24)."""
+    from wama.common.models import JOB_PENDING
+    from wama.common.services.process_runs import OPEN_STATES
+    from wama.common.utils.item_views import stop_element
+    before = getattr(element, 'status', '')
+    busy = before in OPEN_STATES or (before == JOB_PENDING and bool(getattr(element, 'task_id', None)))
+    return busy and stop_element(element) != before
+
+
+def _erase_drawn(owner, mine) -> tuple:
+    """Efface ce que `owner` avait tiré d'un élément effacé (la case du geste, 2026-12-27) : une card par
+    le geste d'effacement (partagée comprise — « partout » le vaut aussi pour elle), un asset par le
+    retrait de la médiathèque, ses documents du RAG avec lui. Chacun dans sa transaction : ce qui résiste
+    se dit et n'arrête pas les autres. Rend `(combien sont partis, [noms de ce qui reste])`."""
+    from wama.common.memory.index import erase_items_from_rag
+    from wama.common.models import owner_id_of
+    from wama.common.services.lineage import left_names
+    from wama.common.utils.batch_views import element_declaration
+    from wama.media_library.models import UserAsset
+    from wama.media_library.services import delete_asset, freed_file
+    done, resisting = 0, []
+    for before in mine:
+        model, [name] = type(before), left_names([before])
+        obj = model._default_manager.filter(pk=before.pk).first()       # parti avec un autre
+        if obj is None or owner_id_of(obj) != owner.pk:
+            continue
+        try:
+            with transaction.atomic():
+                if element_declaration(model) is not None:
+                    _stop_first(obj)
+                    erase(owner, obj, model, told=False)
+                elif isinstance(obj, UserAsset):
+                    erase_items_from_rag([obj], paths=[p for p in [freed_file(obj)] if p], owner=owner)
+                    _forget_notifications([obj])
+                    delete_asset(obj)
+                else:
+                    resisting.append(name)
+                    continue
+            done += 1
+        except Exception:
+            logger.exception('[erasure] %s, tiré de l\'élément effacé, non effacé', name)
+            resisting.append(name)
+    return done, resisting
 
 
 def _erase_copies(copies, origin: str) -> int:
@@ -1393,9 +1497,7 @@ def _erase_copies(copies, origin: str) -> int:
     au nom de son titulaire, chacune dans sa transaction : une copie qui résiste se dit au journal et
     n'arrête pas les autres. Rend combien sont parties."""
     from django.contrib.auth import get_user_model
-    from wama.common.models import JOB_PENDING, owner_id_of
-    from wama.common.services.process_runs import OPEN_STATES
-    from wama.common.utils.item_views import stop_element
+    from wama.common.models import owner_id_of
     done = 0
     for copy in copies:
         holder = get_user_model().objects.filter(pk=owner_id_of(copy)).first()
@@ -1403,17 +1505,8 @@ def _erase_copies(copies, origin: str) -> int:
             continue
         try:
             with transaction.atomic():
-                # Une copie en attente ou EN COURS s'arrête d'abord, par le geste ⏹
-                # (`item_views.stop_element`) : sa tâche ne survit pas à son élément, et son titulaire
-                # le lit. La tâche n'est tuée qu'à la VALIDATION (`stop_instance`) : une copie qui
-                # résiste garde la sienne (relecture du 2026-12-24).
-                # PENDING est l'état d'une card neuve ou dupliquée, au repos : elle n'a rien en cours
-                # sauf si une tâche lui est confiée (seconde relecture du 2026-12-24).
-                before = getattr(copy, 'status', '')
-                busy = before in OPEN_STATES or (before == JOB_PENDING
-                                                 and bool(getattr(copy, 'task_id', None)))
-                running = busy and stop_element(copy) != before
-                erase(holder, copy, type(copy), origin=origin, stopped=running)
+                # Une copie en cours s'arrête d'abord, et son titulaire le lit.
+                erase(holder, copy, type(copy), origin=origin, stopped=_stop_first(copy))
             done += 1
         except Exception:
             logger.exception('[erasure] copie %s#%s de « %s » non effacée', copy._meta.label, copy.pk,

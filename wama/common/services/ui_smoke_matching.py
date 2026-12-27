@@ -881,7 +881,10 @@ def check_erase_shared():
     second compte, le niveau administrateur prêté le temps du geste, ouvre la demande et clique
     « Accepter » : elle est effacée partout, sa copie avec elle. Une troisième, REFUSÉE : sans motif
     le refus ne passe pas ; motivé, la card revient et son propriétaire reçoit le motif (RGPD art.
-    12.4). Aucune personne réelle n'est prévenue : les arbitres d'un compte de test sont des comptes
+    12.4). Le propriétaire a TIRÉ un double de la première et un de la seconde : la modale propose
+    « Effacer aussi ce que vous en avez tiré » (2026-12-27) — laissée, le double reste ; cochée, il part
+    avec la validation ; la troisième, dont rien n'est tiré, ne propose rien.
+    Aucune personne réelle n'est prévenue : les arbitres d'un compte de test sont des comptes
     de test (`administrators(like=…)`, 2026-12-24)."""
     from django.core.files.base import ContentFile
     from playwright.sync_api import sync_playwright
@@ -892,13 +895,14 @@ def check_erase_shared():
     from wama.common.utils.queue_duplication import duplicate_instance
     from wama.converter.models import ConversionBatch, ConversionJob
 
-    from .ui_smoke import _in_plain_thread, accept_dialogs, open_session, set_delete_files
+    from .ui_smoke import (_in_plain_thread, accept_dialogs, open_session, set_confirm_extra,
+                           set_delete_files)
 
     owner, admin = get_test_user(), get_test_dev_user()
     if owner is None or admin is None or owner.pk == admin.pk:
         raise SkipScenario('il faut deux comptes de test distincts')
     cards, copies, sessions, verdicts, rows = [], [], [], [], []
-    mine = []                       # le double que le propriétaire garde de la première
+    mine = []                       # les doubles du propriétaire : de la première, de la seconde
     previous_tier = user_tier(admin)
 
     def exists(card):
@@ -924,10 +928,11 @@ def check_erase_shared():
         mark_used(admin, cards[1])
         copies.append(duplicate_instance(cards[1], reset_fields={'status': 'PENDING'}, for_user=admin))
         mark_used(admin, cards[2])
-        # Le propriétaire a DUPLIQUÉ la première : la modale lui dit que ce double reste à lui (la
-        # filiation, `ROUTE §10.7.17` marche ④, 2026-12-27) ; les deux autres n'en disent rien.
-        mine.append(duplicate_instance(cards[0], reset_fields={
-            'status': 'PENDING', 'batch': ConversionBatch.objects.create(user=owner, total=1)}))
+        # Le propriétaire a DUPLIQUÉ les deux premières : la modale propose d'effacer aussi ce double
+        # (la filiation, `ROUTE §10.7.17`, 2026-12-27) ; la troisième n'en dit rien.
+        for card in cards[:2]:
+            mine.append(duplicate_instance(card, reset_fields={
+                'status': 'PENDING', 'batch': ConversionBatch.objects.create(user=owner, total=1)}))
         # Le niveau administrateur est prêté AVANT le geste : les arbitres d'un compte de test sont
         # des comptes de test, la demande le prévient lui.
         set_account_tier(admin, 'admin')
@@ -949,17 +954,19 @@ def check_erase_shared():
                               f'[data-nature="element"][data-pk="{card.pk}"])')
                     # La case des copies, COCHÉE : la seule card copiée est la seconde.
                     set_delete_files(page, True)
+                    set_confirm_extra(page, 'drawn', card.pk == cards[1].pk)
                     page.wait_for_selector(button, state='attached', timeout=30000)
                     page.locator(button).first.click(timeout=15000)
                     page.wait_for_selector(button, state='detached', timeout=30000)
                     toast = page.locator('.wama-toast').all_inner_texts()
                     verdicts.append((any(said in t for t in toast), f'la page dit « {said} » ({toast[:1]})'))
                     page.locator('.wama-toast').evaluate_all('(ts) => ts.forEach((t) => t.remove())')
-                asked = [seen['text'] for seen in page.evaluate('() => window.__wamaConfirmSeen || []')]
-                told_kept = ['restent à vous' in text for text in asked]
-                verdicts.append((told_kept == [True, False, False],
-                                 f'la modale dit ce qui reste à son auteur, où il en reste ({told_kept})'))
-                verdicts.append((_in_plain_thread(exists, mine[0]), 'le double du propriétaire reste'))
+                asked = [seen.get('extras') or [] for seen
+                         in page.evaluate('() => window.__wamaConfirmSeen || []')]
+                verdicts.append((asked == [['drawn'], ['drawn'], []],
+                                 f'la modale propose d’effacer ce qui en est tiré, où il y en a ({asked})'))
+                verdicts.append((_in_plain_thread(exists, mine[0]),
+                                 'case laissée : le double du propriétaire reste'))
                 verdicts.append((not errors, f'erreurs JS (propriétaire) : {errors[:1]}'))
                 verdicts.append((not _in_plain_thread(exists, cards[0]),
                                  'jamais utilisée par qui l’a reçue : effacée aussitôt'))
@@ -967,6 +974,8 @@ def check_erase_shared():
                 verdicts.append((row is not None and row.state == ObjectGrant.STATE_REQUESTED
                                  and _in_plain_thread(exists, cards[1]),
                                  'utilisée : la demande attend un administrateur, rien n’est effacé'))
+                verdicts.append((row is not None and row.with_drawn and _in_plain_thread(exists, mine[1]),
+                                 'case cochée, gardée sur la demande : le double attend lui aussi'))
                 verdicts.append((row is not None and row.with_copies,
                                  'la case des copies, cochée, est gardée sur la demande'))
                 refused = _in_plain_thread(request_of, cards[2])
@@ -987,6 +996,8 @@ def check_erase_shared():
                                     wait_until='domcontentloaded')
                     shown = admin_page.locator('dl').first.inner_text()
                     verdicts.append(('RGPD' in shown, 'la page de la demande dit l’effacement'))
+                    verdicts.append((admin_page.locator('[data-request-drawn]').count() == 1,
+                                     'et ce qui part avec : ce que son auteur en a tiré'))
                     with admin_page.expect_navigation(timeout=15000):
                         admin_page.click('[data-request-answer="1"]')
                     if refused is not None:
@@ -1011,6 +1022,8 @@ def check_erase_shared():
                          'validée par un administrateur : effacée partout'))
         verdicts.append((not _in_plain_thread(lambda: ConversionJob.objects.filter(
                              pk=copies[0].pk).exists()), 'sa copie, faite par qui l’a reçue, avec elle'))
+        verdicts.append((not _in_plain_thread(exists, mine[1]) and _in_plain_thread(exists, mine[0]),
+                         'le double du propriétaire part avec elle, celui de l’autre card reste'))
         verdicts.append((_in_plain_thread(exists, cards[2]) and _in_plain_thread(
                              lambda: Notification.objects.filter(
                                  recipient=owner, kind='erasure_refused',

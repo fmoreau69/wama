@@ -34,7 +34,7 @@ from django.test import SimpleTestCase, TestCase
 from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 
-from wama.common.utils.batch_common import (batch_model_for, batch_snapshot, batch_state,
+from wama.common.utils.batch_common import (batch_model_for, batch_of, batch_snapshot, batch_state,
                                             is_batch_child)
 
 User = get_user_model()
@@ -518,6 +518,271 @@ class DeletingACardRemovesTheFilesItOwnsTest(TestCase):
                 self.assertEqual([], self._lost(files))
                 self.assertEqual([], self._not_released(files),
                                  'la dernière card partie, le fichier n’est pas signalé comme libéré')
+
+    # ── Ce que la fenêtre de suppression DIT et PROPOSE, cas par cas (2026-12-27) ────────────────
+    #
+    # Fabien : « selon les filiations, les partages, etc, la modale de suppression propose les choix
+    # […] s'assurer que tout fonctionne correctement dans les différents cas de figure ». La fenêtre lit
+    # UNE réponse (`api_released_files_preview`) : ces tests la lisent sur CHAQUE app, puis jouent le
+    # geste — ce qui est annoncé est ce qui arrive.
+
+    def _question(self, surface, nature, pk=''):
+        r = self.client.get(reverse('common:api_released_files_preview'),
+                            {'surface': surface, 'nature': nature, 'pk': pk})
+        self.assertEqual(200, r.status_code, r.content[:300])
+        return r.json()
+
+    def _drawn(self, model, account, source, asset=False):
+        """Ce que `account` a tiré de `source` : une copie (une card de la même app), ou un asset."""
+        from wama.common.models import LineageLink
+        from wama.common.services import lineage
+        from wama.media_library.models import UserAsset
+        if asset:
+            made = UserAsset.objects.create(user=account, name=f'tiré de {source._meta.label} {source.pk}',
+                                            asset_type='document', file='')
+        else:
+            made = _instance(model, account)
+        lineage.record(made, source=source, user=account,
+                       relation=LineageLink.RELATION_ASSET if asset else LineageLink.RELATION_COPY)
+        return made
+
+    def _there(self, *objects):
+        return [type(o)._default_manager.filter(pk=o.pk).exists() for o in objects]
+
+    def test_a_card_whose_source_another_card_uses_asks_the_plain_question(self):
+        """The example of Fabien (2026-12-27) : it only POINTS at a file another card uses, nothing
+        drawn from it, not shared — no box, no choice : one plain question."""
+        for surface, route, account, model, _home in self._fleet():
+            with self.subTest(surface=surface):
+                card, files = self._witness(model, account, f'users/{account.id}/temp')
+                other = _instance(model, account)
+                for f in model._meta.concrete_fields:
+                    if isinstance(f, models.FileField):
+                        setattr(other, f.name, getattr(card, f.name))
+                other.save()
+                self.assertEqual({'files': [], 'rag': [], 'drawn': [],
+                                  'shared': {'text': '', 'refused': '', 'partial': False}},
+                                 self._question(surface, 'element', card.pk))
+                self._delete_card(route, card)
+                self.assertEqual([False, True], self._there(card, other))
+                self.assertEqual([], self._lost(files))
+
+    def test_what_was_drawn_from_a_card_is_named_and_goes_only_when_ticked(self):
+        for surface, route, account, model, _home in self._fleet():
+            with self.subTest(surface=surface):
+                card = _instance(model, account)
+                copy, asset = self._drawn(model, account, card), self._drawn(model, account, card, asset=True)
+                self.assertEqual(2, len(self._question(surface, 'element', card.pk)['drawn']))
+                self._delete_card(route, card)
+                self.assertEqual([False, True, True], self._there(card, copy, asset),
+                                 'the box left alone : what was made from it stays')
+
+                card = _instance(model, account)
+                lot, (copy, sister) = _lot_de(model, account, 2)
+                from wama.common.models import LineageLink
+                from wama.common.services import lineage
+                lineage.record(copy, source=card, relation=LineageLink.RELATION_COPY, user=account)
+                asset = self._drawn(model, account, copy, asset=True)      # drawn from what was drawn
+                r = self.client.post(reverse(route, args=[card.pk]), {'drawn': '1'})
+                self.assertEqual(200, r.status_code, r.content[:300])
+                self.assertEqual([False, False, False, True], self._there(card, copy, asset, sister),
+                                 'ticked : they go, and nothing else')
+                gone = {(g['id'], (g['batch'] or {}).get('total')) for g in r.json()['drawn']['removed']}
+                self.assertEqual({(copy.pk, 1), (asset.pk, None)}, gone, 'the page removes them in place')
+                self.assertIn('2 élément(s)', r.json()['drawn']['message'])
+
+    def test_a_lot_and_a_queue_take_what_was_drawn_from_them_only_when_ticked(self):
+        for surface, route, account, model, _home in self._fleet():
+            for ticked in (False, True):
+                with self.subTest(surface=surface, ticked=ticked):
+                    body = {'drawn': '1'} if ticked else {}
+                    lot, (card, _sister) = _lot_de(model, account, 2)
+                    asset = self._drawn(model, account, card, asset=True)
+                    self.assertEqual(1, len(self._question(surface, 'lot', lot.pk)['drawn']))
+                    r = self.client.post(self._route_for(route, 'batch_delete', [lot.pk]), body)
+                    self.assertEqual((200, [False, not ticked]),
+                                     (r.status_code, self._there(card, asset)), r.content[:300])
+                    card = _instance(model, account)
+                    asset = self._drawn(model, account, card, asset=True)
+                    self.assertEqual(1, len(self._question(surface, 'queue')['drawn']))
+                    r = self.client.post(self._route_for(route, 'clear_all', []), body)
+                    self.assertEqual((200, [False, not ticked]),
+                                     (r.status_code, self._there(card, asset)), r.content[:300])
+
+    def test_a_shared_card_is_said_ceded_not_deleted_and_keeps_its_files(self):
+        """The window said « définitive » of a card its owner only RELINQUISHES, and offered to delete
+        files its next owner keeps."""
+        from wama.common.services.sharing import share_with_person
+        from wama.common.utils.batch_common import batch_model_for
+        heir = User.objects.create_user('ceded_heir', password='x')
+        for surface, route, account, model, app_home in self._fleet():
+            with self.subTest(surface=surface):
+                lot, (card,) = _lot_de(model, account, 1)
+                card, files = self._witness(model, account, app_home, el=card)
+                before = self._question(surface, 'element', card.pk)
+                self.assertEqual((bool(files), ''), (bool(before['files']), before['shared']['text']),
+                                 'witness : not shared, its files are offered')
+                share_with_person(account, card, model, heir, 'read', surface=surface)
+                for nature, pk in (('element', card.pk), ('lot', lot.pk)):
+                    said = self._question(surface, nature, pk)
+                    self.assertEqual([], said['files'], nature)
+                    self.assertIn('ne sera pas supprimé', said['shared']['text'], nature)
+                    self.assertIn('ceded_heir', said['shared']['text'], 'who keeps it')
+                    self.assertEqual('', said['shared']['refused'], nature)
+                # A queue : it says HOW MANY are ceded, and offers the files of the others only.
+                plain, plain_files = self._witness(model, account, app_home)
+                queue = self._question(surface, 'queue')
+                self.assertIn('1 élément(s) partagé(s)', queue['shared']['text'])
+                rels = {p.relative_to(self.tmp).as_posix() for p in files}
+                self.assertFalse(rels & {f['path'] for f in queue['files']})
+                self.assertEqual({p.relative_to(self.tmp).as_posix() for p in plain_files},
+                                 {f['path'] for f in queue['files']}
+                                 & {p.relative_to(self.tmp).as_posix() for p in plain_files})
+                # Running : the refusal is said BEFORE the gesture, in the words of the gesture.
+                if any(f.name == 'status' for f in model._meta.concrete_fields):
+                    model.objects.filter(pk=card.pk).update(status='RUNNING')
+                    refused = self._question(surface, 'element', card.pk)['shared']['refused']
+                    r = self.client.post(reverse(route, args=[card.pk]), {'drawn': '1'})
+                    self.assertEqual((409, refused), (r.status_code, r.json().get('error')))
+                    self.assertIn('arrêtez-le', refused)
+                    model.objects.filter(pk=card.pk).update(status='SUCCESS')
+                self.assertTrue(batch_model_for(model).objects.filter(pk=lot.pk).exists())
+                self._post(self._route_for(route, 'clear_all', []))
+                self.assertEqual([True, False], self._there(card, plain), 'ceded, and deleted')
+
+    def test_a_queue_keeps_what_was_drawn_from_the_card_it_could_not_remove(self):
+        from unittest import mock
+
+        from wama.common.services.sharing import share_with_person
+        heir = User.objects.create_user('stuck_heir', password='x')
+        for surface, route, account, model, _home in self._fleet():
+            with self.subTest(surface=surface):
+                _lot, (stuck,) = _lot_de(model, account, 1)
+                _other, (plain,) = _lot_de(model, account, 1)
+                share_with_person(account, stuck, model, heir, 'read', surface=surface)
+                kept, gone = (self._drawn(model, account, c, asset=True) for c in (stuck, plain))
+                # Through a card of the queue, which leaves : its link to the stuck one leaves with it.
+                between = self._drawn(model, account, stuck)
+                far = self._drawn(model, account, between, asset=True)
+                with mock.patch('wama.common.services.card_transfer._cession_refusal', return_value='busy'):
+                    r = self.client.post(self._route_for(route, 'clear_all', []), {'drawn': '1'})
+                self.assertEqual(200, r.status_code, r.content[:300])
+                self.assertEqual([True, True, True, False, False],
+                                 self._there(stuck, kept, far, plain, gone))
+                self.assertEqual([{'id': stuck.pk, 'error': 'busy'}], r.json()['errors'],
+                                 'what stayed is said, with the reason')
+
+    def test_a_private_card_is_never_handed_over_with_the_shared_one_of_its_lot(self):
+        """Sharing ONE card also marks its lot (the queue is read by lots). Its private sister, seen by
+        nobody, was offered to the recipient once alone in that lot — while the window said « deleted »
+        (relecture du 2026-12-27). Both orders, the queue, the card alone and the lot."""
+        from wama.common.models import ObjectGrant
+        from wama.common.services.sharing import share_with_person
+        heir = User.objects.create_user('mixed_heir', password='x')
+        for surface, route, account, model, _home in self._fleet():
+            for shared_first in (True, False):
+                for gesture in ('queue', 'cards', 'lot'):
+                    with self.subTest(surface=surface, shared_first=shared_first, gesture=gesture):
+                        lot, cards = _lot_de(model, account, 2)
+                        shared, private = cards if shared_first else reversed(cards)
+                        share_with_person(account, shared, model, heir, 'read', surface=surface)
+                        if gesture == 'cards':
+                            self._delete_card(route, shared)
+                            self.assertEqual('', self._question(surface, 'element', private.pk)['shared']['text'])
+                            self._delete_card(route, private)
+                        elif gesture == 'lot':
+                            said = self._question(surface, 'lot', lot.pk)['shared']
+                            self.assertTrue(said['partial'], said)
+                            self.assertIn('1 de ses cards', said['text'])
+                            r = self.client.post(self._route_for(route, 'batch_delete', [lot.pk]))
+                            self.assertEqual((200, ['mixed_heir']), (r.status_code, r.json().get('heirs')))
+                        else:
+                            self._post(self._route_for(route, 'clear_all', []))
+                        self.assertEqual([True, False], self._there(shared, private))
+                        # The private one gone first, the shared card is alone in its lot : both are offered.
+                        whole = gesture == 'queue' and not shared_first
+                        offered = shared if not whole else lot
+                        self.assertEqual({(offered._meta.label, offered.pk)}, set(
+                            ObjectGrant.objects.filter(level=ObjectGrant.LEVEL_OWN, offered=True,
+                                                       object_id__in=[shared.pk, lot.pk])
+                            .values_list('object_type', 'object_id')), 'the shared card is offered, nothing else')
+                        ObjectGrant.objects.all().delete()
+                        model.objects.filter(pk=shared.pk).delete()
+
+    def test_a_lot_partly_shared_moves_whole_or_not_at_all(self):
+        from wama.common.services.sharing import share_with_person
+        heir = User.objects.create_user('refused_heir', password='x')
+        for surface, route, account, model, _home in self._fleet():
+            if not any(f.name == 'status' for f in model._meta.concrete_fields):
+                continue
+            with self.subTest(surface=surface):
+                lot, cards = _lot_de(model, account, 3)
+                for card in cards[:2]:
+                    share_with_person(account, card, model, heir, 'read', surface=surface)
+                model.objects.filter(pk=cards[1].pk).update(status='RUNNING')
+                self.assertIn('arrêtez-le', self._question(surface, 'lot', lot.pk)['shared']['refused'])
+                r = self.client.post(self._route_for(route, 'batch_delete', [lot.pk]))
+                self.assertEqual(409, r.status_code)
+                self.assertEqual([True] * 4, self._there(lot, *cards))
+                self.assertEqual({lot.pk}, {batch_of(model.objects.get(pk=c.pk)).pk for c in cards})
+
+    def test_what_was_drawn_and_is_running_stays_and_the_window_said_so(self):
+        for surface, route, account, model, _home in self._fleet():
+            if not any(f.name == 'status' for f in model._meta.concrete_fields):
+                continue
+            with self.subTest(surface=surface):
+                card = _instance(model, account)
+                copy = self._drawn(model, account, card)
+                model.objects.filter(pk=copy.pk).update(status='RUNNING')
+                [name] = self._question(surface, 'element', card.pk)['drawn']
+                self.assertIn('en cours : il restera', name)
+                answer = self.client.post(reverse(route, args=[card.pk]), {'drawn': '1'}).json()
+                self.assertEqual([False, True], self._there(card, copy))
+                self.assertIn('traitement en cours', answer['drawn']['message'])
+
+    def test_the_window_says_what_will_happen_to_each_drawn_element(self):
+        from wama.common.services.sharing import share_with_person
+        heir = User.objects.create_user('noted_heir', password='x')
+        surface, _route, account, model, _home = next(iter(self._fleet()))
+        card = _instance(model, account)
+        plain, shared = self._drawn(model, account, card), self._drawn(model, account, card)
+        self._drawn(model, account, card, asset=True)
+        share_with_person(account, shared, model, heir, 'read', surface=surface)
+        names = self._question(surface, 'element', card.pk)['drawn']
+        self.assertEqual([0, 1, 1], sorted(n.count('(') for n in names), names)
+        self.assertEqual(1, sum('partagé : cédé' in n for n in names))
+        self.assertEqual(1, sum('avec son fichier' in n for n in names))
+        self.assertTrue(plain.pk)
+
+    def test_a_shared_track_is_ceded_when_its_source_goes_with_what_was_drawn(self):
+        from wama.common.services.sharing import share_with_person
+        heir = User.objects.create_user('drawn_heir', password='x')
+        surface, route, account, model, _home = next(iter(self._fleet()))
+        card = _instance(model, account)
+        _lot, (copy,) = _lot_de(model, account, 1)
+        from wama.common.models import LineageLink
+        from wama.common.services import lineage
+        lineage.record(copy, source=card, relation=LineageLink.RELATION_COPY, user=account)
+        share_with_person(account, copy, model, heir, 'read', surface=surface)
+        answer = self.client.post(reverse(route, args=[card.pk]), {'drawn': '1'}).json()
+        self.assertEqual([False, True], self._there(card, copy), 'what others received lives on')
+        self.assertIn('dessaisissez', answer['drawn']['message'])
+
+    def test_the_assistant_reads_the_same_question_and_ticks_the_same_box(self):
+        from wama.tool_api import execute_tool
+        surface, _route, account, model, _home = next(iter(self._fleet()))
+        card = _instance(model, account)
+        copy, asset = self._drawn(model, account, card), self._drawn(model, account, card, asset=True)
+        said = execute_tool('preview_freed_files', {'app': surface, 'pk': card.pk}, account)
+        self.assertEqual((2, ''), (len(said['drawn']), said['shared']['text']), said)
+        done = execute_tool('delete_item', {'app': surface, 'pk': card.pk, 'with_drawn': True}, account)
+        self.assertEqual((True, 2), (done.get('deleted'), done['drawn']['removed']), done)
+        self.assertEqual([False, False, False], self._there(card, copy, asset))
+        lot, (card,) = _lot_de(model, account, 1)
+        asset = self._drawn(model, account, card, asset=True)
+        done = execute_tool('delete_batch', {'app': surface, 'batch_id': lot.pk, 'confirm': True}, account)
+        self.assertNotIn('drawn', done)
+        self.assertEqual([False, True], self._there(card, asset), 'not asked, not taken')
 
     def _designated_by(self, card, files):
         """Les témoins que `card` désigne encore (ses champs fichier)."""
@@ -2043,6 +2308,113 @@ class APollSaysTheLotOfItsElementTest(TestCase):
         self.assertLess(tick.index('const sentAt = Date.now()'), tick.index('fetch(url)'),
                         'dated before the request leaves')
         self.assertIn('sentAt: sentAt', tick[tick.index("'wama:poll-data'"):])
+
+
+    #: The window of a removal, answered by the test : what it was asked, what was posted.
+    _WINDOW_V8 = """
+        var asked = [], posted = [], toasts = [], preview = {}, reply = {ok: true, extras: {}}, deleted = {};
+        function URLSearchParams(q) { this.q = q; }
+        URLSearchParams.prototype.toString = function () { return JSON.stringify(this.q); };
+        URLSearchParams.prototype.get = function () { return ''; };
+        function URL() { this.searchParams = new URLSearchParams({}); }
+        FormData = function () { this.fields = {}; };
+        FormData.prototype.append = function (k, v) { this.fields[k] = v; };
+        var WamaApp = window.WamaApp = {
+            ask: function (o) { asked.push(o); return Promise.resolve(reply); },
+            toast: function (m) { toasts.push(m); }, ragRemovalExtras: function () { return []; }};
+        var WamaShare = window.WamaShare = {
+            coordonnees: function (c) { return {surface: c.surface || 'enhancer', pk: c.dataset.id}; },
+            coordonneesDuLot: function () { return {surface: 'enhancer', pk: '9'}; }};
+        fetch = function (url, o) {
+            var read = url.indexOf('/released-files/preview/') !== -1;
+            if (!read) posted.push([url, o.body instanceof FormData ? o.body.fields : JSON.parse(o.body || '{}')]);
+            return Promise.resolve({status: 200, ok: true, json: function () {
+                return Promise.resolve(read ? preview : deleted); }});
+        };
+        delete btn.dataset.confirm;
+        group.children.forEach(function (c) { c.querySelectorAll = function () { return []; }; });
+        document.querySelectorAll = function (s) { var m = /data-id="(\\d+)"/.exec(s);
+            return m ? group.children.filter(function (c) { return c.dataset.id === m[1]; }) : []; };
+    """
+
+    def _window(self):
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv')
+        v8 = MiniRacer()
+        v8.eval(self._QUEUE_V8)
+        v8.eval(self._WINDOW_V8)
+        js = Path(__file__).parent.parent / 'static/common/js'
+        v8.eval((js / 'queue-actions.js').read_text(encoding='utf-8'))
+        return v8
+
+    def _click(self, v8, setup):
+        v8.eval(setup)
+        v8.eval("fire('click', {target: btn});")
+        for _ in range(6):                                    # one promise settles per `eval`
+            v8.eval('1')
+        return json.loads(v8.eval('JSON.stringify({asked: asked, posted: posted, toasts: toasts})'))
+
+    def test_the_window_says_each_case_and_posts_what_was_ticked(self):
+        answered = "deleted = {deleted: true, batch: {id: 9, total: 2}};"
+        with self.subTest('nothing to say : the plain question, no box'):
+            seen = self._click(self._window(), answered)
+            self.assertEqual(1, len(seen['asked']))
+            self.assertIn('définitive', seen['asked'][0]['text'])
+            self.assertEqual(([], None), (seen['asked'][0]['extras'], seen['asked'][0]['option']))
+            self.assertEqual([['/enhancer/delete/1/', {}]], seen['posted'])
+        with self.subTest('drawn, box left : named, nothing more posted'):
+            seen = self._click(self._window(), answered + "preview = {drawn: ['Composer #3', 'Reader #2']};")
+            [extra] = seen['asked'][0]['extras']
+            self.assertEqual(('drawn', False, ['Composer #3', 'Reader #2']),
+                             (extra['key'], extra['checked'], extra['details']))
+            self.assertEqual([['/enhancer/delete/1/', {}]], seen['posted'])
+        with self.subTest('drawn, ticked : posted, and the cards of THIS surface leave the page'):
+            v8 = self._window()
+            seen = self._click(v8, "preview = {drawn: ['a', 'b']}; reply = {ok: true, extras: {drawn: true}};"
+                               "c3.surface = 'composer';"
+                               "deleted = {deleted: true, batch: {id: 9, total: 2}, drawn: {message: 'parti',"
+                               " removed: [{surface: 'enhancer', id: 2, batch: {id: 9, total: 1}},"
+                               "           {surface: 'enhancer', id: 3, batch: null}]}};")
+            self.assertEqual([['/enhancer/delete/1/', {'drawn': '1'}]], seen['posted'])
+            self.assertEqual(['3'], list(v8.eval('group.children.map(function (c) { return c.dataset.id; })')),
+                             'card 3 is the one of another app that bears the same number')
+            self.assertIn('parti', seen['toasts'])
+        with self.subTest('shared : ceded, not « définitive »'):
+            seen = self._click(self._window(), answered + "preview = {shared: {text: 'Il est partagé.'}};")
+            self.assertEqual('Il est partagé.', seen['asked'][0]['text'])
+            self.assertIn('dessaisir', seen['asked'][0]['okLabel'])
+        with self.subTest('shared and stuck : said, nothing asked, nothing posted'):
+            seen = self._click(self._window(), "preview = {shared: {text: 'x', refused: 'traitement en cours'}};")
+            self.assertEqual(([], []), (seen['asked'], seen['posted']))
+            self.assertIn('traitement en cours', seen['toasts'][0])
+        with self.subTest('a lot partly shared : deleted AND ceded, both said'):
+            seen = self._click(self._window(), answered
+                               + "preview = {shared: {text: '1 de ses cards', partial: true}};")
+            self.assertIn('définitive', seen['asked'][0]['text'])
+            self.assertIn('1 de ses cards', seen['asked'][0]['text'])
+            self.assertEqual('Supprimer', seen['asked'][0]['okLabel'])
+        with self.subTest('the reading failed : the window says it does not know'):
+            seen = self._click(self._window(), answered + "preview = {unread: true};")
+            self.assertIn('n’a pas pu lire', seen['asked'][0]['text'])
+
+    def test_a_filtered_queue_cleared_with_what_was_drawn_keeps_its_filter(self):
+        """The answer of the window turns the body into a form : the cards SHOWN went missing from it,
+        and « Tout effacer » under a filter would have cleared the whole queue (2026-12-27)."""
+        v8 = self._window()
+        seen = self._click(v8, """
+            var clear = {dataset: {}, querySelector: function () { return null; },
+                getAttribute: function (a) { return a === 'data-queue-clear-url' ? '/enhancer/clear/' : ''; },
+                closest: function (s) { return s === '[data-queue-clear-url]' ? clear : null; }};
+            btn = clear;
+            document.querySelectorAll = function (s) { return s === '[data-wama-dnd]' ? [{closest: function () { return null; }}]
+                : s.indexOf('data-preview-url') !== -1 ? [c1] : []; };
+            window.WamaQueue = {narrowedBy: function () { return ['la recherche']; }, visibleCards: function () { return ['1', '3']; }};
+            var WamaQueue = window.WamaQueue;
+            preview = {drawn: ['a']}; reply = {ok: true, extras: {drawn: true}}; deleted = {success: true};""")
+        self.assertEqual(('/enhancer/clear/', {'shown': '1,3', 'drawn': '1'}), tuple(seen['posted'][-1]))
+        self.assertIn('que ce filtre masque', seen['asked'][0]['text'], 'the box reaches past the filter')
 
 
 # ── La grille : les critères qui tiennent ce palier ───────────────────────────────────────────

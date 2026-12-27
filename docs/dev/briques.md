@@ -1832,9 +1832,12 @@ UNE table (`LineageLink`, décision de Fabien du 2026-12-26, `ROUTE §10.7.17`) 
   - `card_born(card, source, *, relation='', user=None) -> None` — `card` vient de naître de `source` (`queue_duplication.duplicate_instance`). Rangée SOUS une card
   - `complete(apply=False) -> dict` — Écrit les liens qui MANQUENT aux écritures d'avant eux (`ROUTE §10.7.17` marche ⑤, 2026-12-27) : la
   - `issued_from(instances=(), paths=(), *, model=None)` — Les liens dont la SOURCE est l'un de ces éléments ou l'un de ces fichiers — ce qui en est
-  - `issued_elements(items, *, limit=None) -> list` — `[(relation, élément)]` — les CARDS et les ASSETS issus de `items`, chacun une fois, d'après les liens.
-  - `left_to(owner, objects) -> list` — Ce que `owner` GARDE quand `objects` partent (un effacement, une cession — `ROUTE §10.7.17`,
+  - `issued_elements(items, *, limit=None, before=None) -> list` — `[(relation, élément)]` — les CARDS et les ASSETS issus de `items`, chacun une fois, d'après les liens.
+  - `left_to(owner, objects, before=None) -> list` — Ce que `owner` GARDE quand `objects` partent (un effacement, une cession — `ROUTE §10.7.17`,
   - `left_text(kept) -> str` — La phrase d'un geste qui laisse `kept` (`left_to`) à son auteur — '' quand rien ne reste.
+  - `left_names(kept) -> list` — Les noms de `kept` (`left_to`), un par élément — la liste que montre la case « aussi ».
+  - `removal_names(kept) -> list` — `left_names` pour la case d'une SUPPRESSION (`remove_left`) : chacun avec ce qui lui arrivera
+  - `remove_left(owner, kept) -> dict` — Retirer AUSSI ce que `owner` avait tiré de ce qui vient de partir (`left_to`, lu AVANT le
   - `origins(derived_model, ids)` — `{id de l'issu (texte): [liens]}` — d'où vient chacun de ces éléments, en une requête.
   - `source_alive(link) -> bool` — La source de ce lien vit-elle encore ? Un élément se cherche ; une origine sans élément (un
   - `still_issued(links, leaving=()) -> list` — Parmi `links` (les origines d'UN issu), celles qui le portent encore quand les liens
@@ -2154,6 +2157,8 @@ D'OÙ vient le fichier qu'une card consomme. La frontière était déjà tracée
   - `record_provenance(instance, field, *, kind, ref='', original_name='', source_path=None, user=None)` — Enregistre d'où vient `instance.<field>`. Remplace la trace existante, ne l'empile pas.
   - `forget_provenance(instance, field, *, ranks: bool=False) -> int` — Oublie la trace de `instance.<field>` : son entrée est REMPLACÉE par un fichier sans source
   - `forget_all(instance) -> int` — La card part : ses traces partent avec elle (`queue_duplication.forget_traces`, 2026-12-26) — une
+  - `removed_cards_traces()` — Les traces dont l'élément n'existe PLUS — celles des cards retirées avant le 2026-12-26 (depuis,
+  - `forget_removed_cards(backup) -> int` — Efface `removed_cards_traces`, chaque ligne copiée d'abord dans le fichier `backup` (JSON de
   - `is_own_result(instance, path) -> bool` — `path` est-il un RÉSULTAT que cette card déclare (`send_to.sorties_de`) ? Un résultat n'a pas de
   - `is_own_file(instance, path) -> bool` — `path` est-il à cette card — son résultat (`is_own_result`), ou un fichier qu'elle PORTE et qui vit
   - `input_origins(instance) -> list` — Les traces de cette card qui nomment la source d'une ENTRÉE. `record_origin` en écrivait aussi, à
@@ -3301,7 +3306,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `restore_item_version(user, app: str, pk: int, number: int, keep_present: bool=True) -> dict` — TAKE BACK a kept version of an item: its result, settings and prompt become the item's again and
   - `delete_item_version(user, app: str, pk: int, number: int, confirm: bool=False) -> dict` — DELETE one kept version of an item (not undoable): its content goes, the item and its present
   - `get_file_marks(user, file_path: str, track: str='', start: float=None, end: float=None, within_track: str='', within_mark: int=None, limit: int=MARKS_LIMIT, of…` — Read the marks WAMA detects by itself in one of the user's media files, as segments on the
-  - `delete_item(user, app: str, pk: int) -> dict` — Delete ONE of the user's items from an app queue.
+  - `delete_item(user, app: str, pk: int, with_drawn: bool=False) -> dict` — Delete ONE of the user's items from an app queue.
   - `duplicate_item(user, app: str, pk: int) -> dict` — Duplicate ONE of the user's items, so it can be re-run with different settings.
   - `stop_item(user, app: str, pk: int) -> dict` — Stop ONE of the user's items that is waiting or running — the stop button of its card.
   - `update_item_settings(user, app: str, pk: int, settings: dict=None) -> dict` — Change the settings of ONE of the user's items — the settings button of its card.
@@ -3316,7 +3321,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `start_process_on_batch(user, app: str, batch_id: int, process: str, upstreams: str='', confirm: bool=False) -> dict` — Run ONE step on every item of one of the user's batches — the ▶ of a step in the band of the
   - `update_batch_settings(user, app: str, batch_id: int, settings: dict=None, promote_from: int=None, realign: bool=False, scope: str='', replace_own: list=None) -…` — Set the settings of a whole batch — ONE of three gestures:
   - `duplicate_batch(user, app: str, batch_id: int) -> dict` — Duplicate one of the user's batches with all its items, to run it again with other
-  - `delete_batch(user, app: str, batch_id: int, confirm: bool=False) -> dict` — Delete one of the user's batches AND all its items. Destructive and not undoable: say how
+  - `delete_batch(user, app: str, batch_id: int, confirm: bool=False, with_drawn: bool=False) -> dict` — Delete one of the user's batches AND all its items. Destructive and not undoable: say how
   - `reorder_batch_items(user, app: str, batch_id: int, item_ids: list=None) -> dict` — Put the items of one of the user's batches in a new order — the drag and drop inside a batch
   - `reorder_my_queue(user, app: str, batch_ids: list=None) -> dict` — Put the entries of the user's queue of an app in a new order — the drag and drop between
   - `move_item_to_batch(user, app: str, pk: int, batch_id: int) -> dict` — Move ONE of the user's items into another of their batches of the same app — dropping a card
@@ -3344,7 +3349,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `get_supervision_state(user) -> dict` — The STATE OF AFFAIRS of WAMA's processes for the user — what failed recently and WHY, what is
   - `decide_pending(user, kind: str, item_id: str, accept: bool, confirm: bool=False) -> dict` — VALIDATE or REFUSE one item of list_pending_decisions — the user's decision, never yours: call
   - `list_role_requests(user) -> dict` — List the requests for a business role: your own with their state, and for an administrator
-  - `clear_my_queue(user, app: str, confirm: bool=False) -> dict` — Empty the user's WHOLE queue for one app — every item, at once.
+  - `clear_my_queue(user, app: str, confirm: bool=False, with_drawn: bool=False) -> dict` — Empty the user's WHOLE queue for one app — every item, at once.
   - `add_item_to_media_library(user, app: str, pk: int, asset_type: str='', name: str='', output_format: str='') -> dict` — Keep the RESULT of one of the user's items in their media library, so it can be reused as
   - `add_file_to_rag(user, path: str, level: str='', org_unit: str='', project: str='') -> dict` — Add one of the user's FILES to their RAG, so `memory_recall` (and the lab context of every
   - `set_rag_document_level(user, source_id: str, level: str, org_unit: str='', project: str='') -> dict` — Change the level of one document already in the user's RAG — private ('user'), shared with
@@ -3739,6 +3744,8 @@ Les vues `start`, `start_all` et `clear_all` d'une app — `make_item_views` (20
   - `stale_only(queryset)` — Les éléments PÉRIMÉS de `queryset` — réussis dont une ligne de process est périmée : la
   - `narrowed(queryset, scope_filter)` — `queryset` borné par le filtre d'un périmètre — colonnes (dict) ou fonction.
   - `shown_ids(request)` — Les cards que la page montre (`SHOWN` : liste JSON, ou clés séparées par des virgules dans un
+  - `drawn_too(request) -> bool` — Le geste emporte-t-il aussi ce que l'utilisateur a TIRÉ de ce qu'il retire (`DRAWN`) ? Jamais
+  - `drawn_answer(user, kept) -> dict` — Après le retrait : emporter `kept` (`lineage.left_to`, lu avant lui), et ce que la réponse en
   - `only_shown(queryset, shown)` — `queryset` borné aux cards montrées — inchangé quand la page ne dit rien (`None`).
   - `queue_scopes(action: str) -> list` — Les entrées du menu ▾ d'une action de file (`start` | `clear`) : `{key, label, counter}` —
   - `class ItemStart` — Ce qu'une app déclare de son ▶ — lu par les vues ET par l'outil de l'assistant.
@@ -3748,6 +3755,7 @@ Les vues `start`, `start_all` et `clear_all` d'une app — `make_item_views` (20
   - `start_queue(declaration, user, *, settings=None, apply_settings=None, on_queue_settings=None, scope: str='', shown=None)` — « Tout lancer » : chaque élément que la déclaration retient, par le geste du ▶.
   - `make_card_view(*, work_model, template: str, decorate=None, get_user=request_user)` — La vue `card_html(request, pk)` d'une app : la card d'UN élément rendue par le serveur
   - `discard_element(item, *, progress_key='', on_delete=None)` — Retirer UN élément de la file : révoquer sa tâche en file, ce que l'app sait de lui
+  - `wake_lot_of(item)` — À appeler AVANT de retirer `item` : rend le geste à faire APRÈS — le lot attendait peut-être cette
   - `make_item_views(*, work_model, app_id: str, task=None, task_for=None, get_user=request_user, reset_on_start=None, startable=None, unstartable_message: str='',…` — Les vues `start(request, pk)`, `start_all(request)` et `clear_all(request)` d'une app.
 
 ## File d'attente & lots
@@ -6456,7 +6464,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `restore_item_version(user, app: str, pk: int, number: int, keep_present: bool=True) -> dict` — TAKE BACK a kept version of an item: its result, settings and prompt become the item's again and
   - `delete_item_version(user, app: str, pk: int, number: int, confirm: bool=False) -> dict` — DELETE one kept version of an item (not undoable): its content goes, the item and its present
   - `get_file_marks(user, file_path: str, track: str='', start: float=None, end: float=None, within_track: str='', within_mark: int=None, limit: int=MARKS_LIMIT, of…` — Read the marks WAMA detects by itself in one of the user's media files, as segments on the
-  - `delete_item(user, app: str, pk: int) -> dict` — Delete ONE of the user's items from an app queue.
+  - `delete_item(user, app: str, pk: int, with_drawn: bool=False) -> dict` — Delete ONE of the user's items from an app queue.
   - `duplicate_item(user, app: str, pk: int) -> dict` — Duplicate ONE of the user's items, so it can be re-run with different settings.
   - `stop_item(user, app: str, pk: int) -> dict` — Stop ONE of the user's items that is waiting or running — the stop button of its card.
   - `update_item_settings(user, app: str, pk: int, settings: dict=None) -> dict` — Change the settings of ONE of the user's items — the settings button of its card.
@@ -6471,7 +6479,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `start_process_on_batch(user, app: str, batch_id: int, process: str, upstreams: str='', confirm: bool=False) -> dict` — Run ONE step on every item of one of the user's batches — the ▶ of a step in the band of the
   - `update_batch_settings(user, app: str, batch_id: int, settings: dict=None, promote_from: int=None, realign: bool=False, scope: str='', replace_own: list=None) -…` — Set the settings of a whole batch — ONE of three gestures:
   - `duplicate_batch(user, app: str, batch_id: int) -> dict` — Duplicate one of the user's batches with all its items, to run it again with other
-  - `delete_batch(user, app: str, batch_id: int, confirm: bool=False) -> dict` — Delete one of the user's batches AND all its items. Destructive and not undoable: say how
+  - `delete_batch(user, app: str, batch_id: int, confirm: bool=False, with_drawn: bool=False) -> dict` — Delete one of the user's batches AND all its items. Destructive and not undoable: say how
   - `reorder_batch_items(user, app: str, batch_id: int, item_ids: list=None) -> dict` — Put the items of one of the user's batches in a new order — the drag and drop inside a batch
   - `reorder_my_queue(user, app: str, batch_ids: list=None) -> dict` — Put the entries of the user's queue of an app in a new order — the drag and drop between
   - `move_item_to_batch(user, app: str, pk: int, batch_id: int) -> dict` — Move ONE of the user's items into another of their batches of the same app — dropping a card
@@ -6499,7 +6507,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `get_supervision_state(user) -> dict` — The STATE OF AFFAIRS of WAMA's processes for the user — what failed recently and WHY, what is
   - `decide_pending(user, kind: str, item_id: str, accept: bool, confirm: bool=False) -> dict` — VALIDATE or REFUSE one item of list_pending_decisions — the user's decision, never yours: call
   - `list_role_requests(user) -> dict` — List the requests for a business role: your own with their state, and for an administrator
-  - `clear_my_queue(user, app: str, confirm: bool=False) -> dict` — Empty the user's WHOLE queue for one app — every item, at once.
+  - `clear_my_queue(user, app: str, confirm: bool=False, with_drawn: bool=False) -> dict` — Empty the user's WHOLE queue for one app — every item, at once.
   - `add_item_to_media_library(user, app: str, pk: int, asset_type: str='', name: str='', output_format: str='') -> dict` — Keep the RESULT of one of the user's items in their media library, so it can be reused as
   - `add_file_to_rag(user, path: str, level: str='', org_unit: str='', project: str='') -> dict` — Add one of the user's FILES to their RAG, so `memory_recall` (and the lab context of every
   - `set_rag_document_level(user, source_id: str, level: str, org_unit: str='', project: str='') -> dict` — Change the level of one document already in the user's RAG — private ('user'), shared with

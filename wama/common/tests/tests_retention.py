@@ -283,8 +283,8 @@ class TempFolderRetentionTest(TestCase):
     def test_the_notice_counts_every_card_with_no_ceiling(self):
         """The notice read at most `EXPIRATIONS_READ_MAX` cards per model: an account with more heard
         that ceiling announced (2026-12-25). It now counts them all, and decides one by one only the
-        cards that CAN be ceded (`card_transfer.maybe_ceded_ids`) — a card alone in a SHARED lot
-        included, which its removal cedes with the lot."""
+        cards that CAN be ceded (`card_transfer.maybe_ceded_ids`). A PRIVATE card left in a shared lot is
+        announced : nobody sees it, the purge deletes it (2026-12-27 — it was handed over with the lot)."""
         from unittest import mock
 
         from wama.common.models import ScopedVisibility
@@ -304,8 +304,8 @@ class TempFolderRetentionTest(TestCase):
             counted = retention.upcoming_expirations(3)[self.user.pk]
             named = retention._announced(Description, {'model': 'describer.Description'},
                                          self.user.pk, None, timezone.now() - timedelta(days=7))
-        self.assertEqual([('describer.Description', 2)], counted)
-        self.assertEqual({cards[0].pk, cards[3].pk}, {c.pk for c in named})
+        self.assertEqual([('describer.Description', 3)], counted)
+        self.assertEqual({cards[0].pk, cards[2].pk, cards[3].pk}, {c.pk for c in named})
 
     def test_saving_one_duration_keeps_the_other(self):
         import json

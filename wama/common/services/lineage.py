@@ -209,9 +209,10 @@ def issued_from(instances=(), paths=(), *, model=None):
     return _of_model(qs, model, 'derived') if model is not None else qs
 
 
-def issued_elements(items, *, limit=None) -> list:
+def issued_elements(items, *, limit=None, before=None) -> list:
     """`[(relation, élément)]` — les CARDS et les ASSETS issus de `items`, chacun une fois, d'après les liens.
-    Une lecture par modèle, quel que soit le nombre d'éléments. `limit` borne les liens lus (une vue)."""
+    Une lecture par modèle, quel que soit le nombre d'éléments. `limit` borne les liens lus (une vue) ;
+    `before` : ceux qui existaient à cette date."""
     from django.apps import apps
 
     from wama.common.models import LineageLink as L
@@ -223,7 +224,8 @@ def issued_elements(items, *, limit=None) -> list:
             seen.add((type(obj), str(obj.pk)))
             found.append((relation, obj))
     links = list(issued_from(items).exclude(derived_object_id='').filter(relation__in=(
-        L.RELATION_COPY, *CUTS, L.RELATION_INPUT, L.RELATION_ASSET)).order_by('pk')[:limit])
+        L.RELATION_COPY, *CUTS, L.RELATION_INPUT, L.RELATION_ASSET),
+        **({'created_at__lte': before} if before is not None else {})).order_by('pk')[:limit])
     wanted = {}
     for link in links:
         wanted.setdefault((link.derived_app, link.derived_object_type), set()).add(link.derived_object_id)
@@ -239,7 +241,7 @@ def issued_elements(items, *, limit=None) -> list:
     return found
 
 
-def left_to(owner, objects) -> list:
+def left_to(owner, objects, before=None) -> list:
     """Ce que `owner` GARDE quand `objects` partent (un effacement, une cession — `ROUTE §10.7.17`,
     marche ④) : ses cards et ses assets qui en sont issus, et ce qui est issu d'eux chez lui. Retirer une
     source ne retire pas ses pistes (`DerivedCardMixin`) : le geste le DIT, il ne les emporte pas."""
@@ -247,7 +249,7 @@ def left_to(owner, objects) -> list:
     seen = {(type(o), o.pk) for o in objects}
     kept, frontier = [], list(objects)
     while frontier:
-        born = [obj for _relation, obj in issued_elements(frontier)
+        born = [obj for _relation, obj in issued_elements(frontier, before=before)
                 if (type(obj), obj.pk) not in seen and owner_id_of(obj) == owner.pk]
         seen.update((type(obj), obj.pk) for obj in born)
         kept += born
@@ -262,6 +264,97 @@ def left_text(kept) -> str:
     names = ', '.join(f'« {_label(obj)} »' for obj in kept[:3]) + (' …' if len(kept) > 3 else '')
     return (f"{len(kept)} élément(s) que vous en avez tiré(s) restent à vous ({names}) : "
             "retirez-les à part si besoin.")
+
+
+def left_names(kept) -> list:
+    """Les noms de `kept` (`left_to`), un par élément — la liste que montre la case « aussi »."""
+    return [_label(obj) for obj in kept]
+
+
+def _is_running(obj) -> bool:
+    from wama.common.services.process_runs import OPEN_STATES
+    return getattr(obj, 'status', '') in OPEN_STATES
+
+
+def removal_names(kept) -> list:
+    """`left_names` pour la case d'une SUPPRESSION (`remove_left`) : chacun avec ce qui lui arrivera
+    quand ce n'est pas une simple suppression — en cours, il reste ; partagé, il est cédé ; asset, son
+    fichier part avec lui ; versé au RAG, son document y reste (la règle d'un retrait)."""
+    from wama.common.memory.index import rag_documents_from
+    from wama.common.services.card_transfer import ceded_on_removal
+    from wama.media_library.models import UserAsset
+    names = []
+    for obj in kept:
+        asset = isinstance(obj, UserAsset)
+        notes = (['traitement en cours : il restera'] if _is_running(obj) else
+                 ['de la médiathèque, avec son fichier'] if asset else
+                 ['partagé : cédé, pas supprimé'] if ceded_on_removal(obj) else [])
+        if rag_documents_from(obj.user, [obj]):
+            notes.append('son document reste dans votre RAG')
+        names.append(_label(obj) + (f" ({' ; '.join(notes)})" if notes else ''))
+    return names
+
+
+def remove_left(owner, kept) -> dict:
+    """Retirer AUSSI ce que `owner` avait tiré de ce qui vient de partir (`left_to`, lu AVANT le
+    retrait) — la case décochée de la confirmation (décision de Fabien du 2026-12-27 : la fenêtre
+    « propose les choix de suppression »). Chacun par SON geste : une card par le retrait de sa file
+    (`batch_views.discard_entry` : ses fichiers sont libérés, une card partagée est cédée), un asset
+    par celui de la médiathèque (`delete_asset`). Ce qui résiste reste, et se dit — une card EN COURS
+    aussi : on ne retire pas sous une tâche qui écrit encore, la règle de « Tout effacer ».
+
+    Rend `{'removed': [{'surface', 'id', 'batch'}], 'message'}` — `batch` : ce que devient le lot de
+    la card (`batch_common.batch_state`), pour que la page la retire en place."""
+    from django.db import transaction
+
+    from wama.common.models import owner_id_of
+    from wama.common.services.sharing import RefusDePartage
+    from wama.common.utils.batch_common import batch_snapshot, batch_state
+    from wama.common.utils.batch_views import discard_entry, element_declaration
+    from wama.common.utils.item_views import wake_lot_of
+    from wama.common.utils.preview_registry import PreviewRegistry
+    from wama.media_library.models import UserAsset
+    from wama.media_library.services import delete_asset
+    removed, ceded, left = [], 0, []
+    for before in kept:
+        model, name = type(before), _label(before)
+        obj = model._default_manager.filter(pk=before.pk).first()    # parti entre-temps, avec un autre
+        if obj is None or owner_id_of(obj) != owner.pk:
+            continue
+        if _is_running(obj):
+            left.append(f'{name} (traitement en cours)')
+            continue
+        wake = wake_lot_of(obj) if element_declaration(model) is not None else None
+        try:
+            with transaction.atomic():
+                if isinstance(obj, UserAsset):
+                    snapshot = None
+                    delete_asset(obj)
+                elif element_declaration(model) is not None:
+                    snapshot = batch_snapshot(obj)
+                    discard_entry(obj, model)
+                else:
+                    left.append(name)
+                    continue
+        except RefusDePartage as refusal:
+            left.append(f'{name} ({refusal})')
+            continue
+        except Exception:
+            logger.exception('[lineage] %s non retiré avec sa source', name)
+            left.append(name)
+            continue
+        if wake is not None:
+            wake()
+        if model._default_manager.filter(pk=before.pk).exists():
+            ceded += 1                                   # partagé : cédé, il a quitté la file
+        removed.append({'surface': PreviewRegistry.key_of(model), 'id': before.pk,
+                        'batch': batch_state(snapshot, model)})
+    parts = [f"{len(removed) - ceded} élément(s) tiré(s) de lui supprimé(s)"] if len(removed) > ceded else []
+    if ceded:
+        parts.append(f"{ceded} partagé(s) : vous vous en dessaisissez")
+    if left:
+        parts.append("non supprimé(s) : " + ', '.join(left[:3]) + (' …' if len(left) > 3 else ''))
+    return {'removed': removed, 'message': ' ; '.join(parts)}
 
 
 def origins(derived_model, ids):

@@ -2667,12 +2667,14 @@ def api_partage(request, surface: str, nature: str, pk: int):
         # `copies` (2026-12-24) : les copies faites par d'autres que « Effacer partout (RGPD)… »
         # emporterait, sa case cochée — la page les compte avant de demander.
         # `kept` (2026-12-27) : ce que son propriétaire en a tiré et garderait, à dire avant le geste.
-        from wama.common.services.share_removal import erasure_copies, erasure_kept
+        # `drawn` (même jour) : ces éléments-là, nommés — la case décochée qui les efface aussi.
+        from wama.common.services.share_removal import erasure_copies, erasure_drawn, erasure_kept
         return JsonResponse({'ok': True, 'surface': surface, 'nature': nature, 'pk': pk,
                              'label': _label(cible), 'etat': etat(cible),
                              'connected': connected_inputs(cible, modele_element, nature),
                              'copies': erasure_copies(request.user, cible, modele_element),
                              'kept': erasure_kept(request.user, cible, modele_element),
+                             'drawn': erasure_drawn(request.user, cible, modele_element),
                              'portees': offered_scopes(request.user, declared),
                              'modes': offered_modes(declared)})
 
@@ -2729,9 +2731,11 @@ def api_partage(request, surface: str, nature: str, pk: int):
             # EFFACER PARTOUT (RGPD, 2026-12-24) : un administrateur le valide, sauf quand rien ne
             # l'exige (`share_removal.request_erasure`). `copies=0` : garder les copies faites par
             # d'autres (case décochée) ; absente, elles partent avec lui (cochée par défaut).
+            # `drawn=1` : ce que l'auteur en a tiré aussi (case décochée par défaut, 2026-12-27).
             from wama.common.services.share_removal import request_erasure
             return JsonResponse({'ok': True, **request_erasure(
-                request.user, cible, modele_element, copies=request.POST.get('copies') != '0')})
+                request.user, cible, modele_element, copies=request.POST.get('copies') != '0',
+                drawn=request.POST.get('drawn') == '1')})
         if request.POST.get('remove_for_all') == '1':
             # RETIRER POUR TOUS (2026-12-23, marche M2) : une demande d'accord par partage.
             from wama.common.services.share_removal import request_removal
@@ -2992,7 +2996,18 @@ def _erasure_copies_pending(grant, obj):
             or grant.state != ObjectGrant.STATE_REQUESTED or not getattr(grant, 'with_copies', False)):
         return None
     from wama.common.services.share_removal import _element_model, erasure_copies
-    return erasure_copies(grant.granted_by, obj, _element_model(grant))
+    return erasure_copies(grant.granted_by, obj, _element_model(grant),
+                          drawn=getattr(grant, 'with_drawn', False))
+
+
+def _erasure_drawn_pending(grant, obj):
+    """Combien d'éléments que son propriétaire en avait tirés l'effacement en ATTENTE `grant` emporterait
+    (case cochée, ce qui existait à la demande) ; `None` hors de ce cas."""
+    from wama.common.models import ObjectGrant
+    if obj is None or grant.state != ObjectGrant.STATE_REQUESTED or not getattr(grant, 'with_drawn', False):
+        return None
+    from wama.common.services.share_removal import _drawn, _element_model, _objects
+    return len(_drawn(grant.granted_by, _objects(obj, _element_model(grant)), before=grant.created_at))
 
 
 @login_required
@@ -3069,6 +3084,7 @@ def access_request_page(request, pk: int):
             # Combien de copies d'autrui un effacement en attente emporterait : l'arbitre le lit
             # avant de valider (relecture du 2026-12-24) ; `None` hors de ce cas.
             'erase_copies': _erasure_copies_pending(grant, obj),
+            'erase_drawn': _erasure_drawn_pending(grant, obj),
             'volet': VOLET_AUCUN,
         })
     is_owner = obj is not None and getattr(obj, 'user_id', None) == request.user.pk
@@ -3584,9 +3600,16 @@ def api_released_files_keep(request):
 
 @login_required
 def api_released_files_preview(request):
-    """GET `surface`, `nature` ∈ {element, lot, queue}, `pk` — les fichiers que ce retrait LIBÉRERAIT
-    (possédés, désignés par rien d'autre ensuite). La confirmation de suppression ne propose
-    « Supprimer aussi le fichier » que s'il y en a (décision de Fabien, 2026-10-01).
+    """GET `surface`, `nature` ∈ {element, lot, queue}, `pk` — TOUT ce que la confirmation d'un retrait
+    a à dire, lu d'avance ; la page et l'assistant (`preview_freed_files`) lisent la même réponse, et
+    ne proposent un choix que s'il existe :
+      * `files` : les fichiers que ce retrait LIBÉRERAIT (possédés, désignés par rien d'autre ensuite)
+        — « Supprimer aussi le fichier » (décision de Fabien, 2026-10-01) ;
+      * `rag` : les documents de son RAG qui en viennent — « l'en retirer aussi » (2026-12-25) ;
+      * `drawn` : ce qu'il en a TIRÉ et qui reste — ses pistes, copies, extraits, assets, cards nées de
+        son résultat (`lineage.left_to`) — « supprimer aussi » (2026-12-27) ;
+      * `shared` : partagé, il est CÉDÉ et non supprimé (`card_transfer.removal_notice`) : `text` ce
+        qui arrivera, `refused` pourquoi il ne peut pas l'être (2026-12-27).
 
     Mêmes coordonnées que le partage (`api_partage`) : la SURFACE de `PreviewRegistry` — l'enhancer
     en a deux — et un pk cherché DANS LE PÉRIMÈTRE DE L'UTILISATEUR (404 sinon). `queue` = toute la
@@ -3604,13 +3627,14 @@ def api_released_files_preview(request):
     if model is None or nature not in ('element', 'lot', 'queue'):
         return JsonResponse({'error': 'cible inconnue'}, status=404)
     batch_model = batch_model_for_app(surface)
+    entries = None                     # ce que le geste retire, une décision de partage chacune
     if nature == 'element':
         instances = [get_object_or_404(model, pk=request.GET.get('pk'), user=request.user)]
     elif nature == 'lot':
         if batch_model is None:
             return JsonResponse({'error': f"{surface} n'a pas de modèle de lot"}, status=404)
         lot = get_object_or_404(batch_model, pk=request.GET.get('pk'), user=request.user)
-        instances = [lot, *batch_elements(lot, model)]
+        instances, entries = [lot, *batch_elements(lot, model)], [lot]
     else:
         # « Tout effacer » : la MÊME sélection que la vue (`item_views.ItemStart.to_clear` — hors
         # vol, et le périmètre `scope` choisi au menu ▾, 2026-10-29), et les lots qu'elle VIDE.
@@ -3636,12 +3660,21 @@ def api_released_files_preview(request):
             instances = list(model.objects.filter(user=request.user))
             if batch_model is not None:
                 instances += list(batch_model.objects.filter(user=request.user))
-    paths = freed_by(instances)
+    if entries is None:
+        entries = [i for i in instances if type(i) is model]
+    from wama.common.services.card_transfer import removal_notice
+    from wama.common.services.lineage import left_to, removal_names
+    notice = removal_notice(request.user, entries, model)
+    # Ce qui est cédé garde ses fichiers : ils changent de propriétaire avec lui, rien à proposer.
+    ceded = {(type(o), o.pk) for o in notice['ceded']}
+    paths = freed_by([i for i in instances if (type(i), i.pk) not in ceded])
     # Les documents du RAG tirés de ce qui part : la confirmation demande s'il faut les retirer
     # aussi, case décochée (décision de Fabien du 2026-12-25 — un retrait ne les retire pas seul).
     from wama.common.memory.index import rag_documents_from
     return JsonResponse({'files': [{'path': p, 'name': p.rsplit('/', 1)[-1]} for p in paths],
-                         'rag': rag_documents_from(request.user, instances, paths)})
+                         'rag': rag_documents_from(request.user, instances, paths),
+                         'drawn': removal_names(left_to(request.user, instances)),
+                         'shared': {k: notice[k] for k in ('text', 'refused', 'partial')}})
 
 
 @login_required

@@ -560,6 +560,12 @@ def preview_freed_files(user, app: str, pk: int = None, batch_id: int = None,
     file added for itself, the text kept by « Garder aussi dans mon RAG »): removing never takes
     them out of the RAG — tell the user and ask; remove_from_rag does it if they want.
 
+    `drawn` names what the user made FROM it and would keep (its tracks, extracts, duplicates, library
+    assets, items born of its result): ask whether they should go too — `with_drawn=true` of
+    delete_item, delete_batch or clear_my_queue. `shared.text`, when not empty, says the target is
+    SHARED: it is relinquished, not deleted — tell the user that instead; `shared.refused` says why it
+    cannot be right now.
+
     Args:
         app:         the app (or domain key, e.g. 'enhancer.audio') the item belongs to.
         pk:          an item id.
@@ -568,7 +574,8 @@ def preview_freed_files(user, app: str, pk: int = None, batch_id: int = None,
         scope:       with whole_queue, the « Tout effacer » scope chosen in its ▾ menu.
 
     Returns:
-        {"files": [{"path", "name"}], "rag": [{"source_id", "name", "shared"}]} or {"error"} —
+        {"files": [{"path", "name"}], "rag": [{"source_id", "name", "shared"}], "drawn": [names],
+        "shared": {"text", "refused"}} or {"error"} —
         `shared` says with whom a document is shared ('' if private): removing it takes it from
         them too.
     """
@@ -588,7 +595,22 @@ def preview_freed_files(user, app: str, pk: int = None, batch_id: int = None,
     failure, payload = _page_view(user, 'common:api_released_files_preview',
                                   'Fichiers libérés par un retrait', method='get',
                                   data={'surface': app, **query})
-    return failure or {'files': payload.get('files', []), 'rag': payload.get('rag', [])}
+    return failure or {'files': payload.get('files', []), 'rag': payload.get('rag', []),
+                       'drawn': payload.get('drawn', []), 'shared': payload.get('shared', {})}
+
+
+def _drawn_data(with_drawn) -> dict:
+    """Le champ de la case « supprimer aussi ce que vous en avez tiré » (`item_views.DRAWN`), posté comme
+    la page le poste."""
+    from wama.common.utils.item_views import DRAWN
+    return {DRAWN: '1'} if _truthy(with_drawn) else {}
+
+
+def _drawn_said(payload) -> dict:
+    """Ce que la vue dit de ce qui est parti AVEC la cible — `{}` quand rien n'était demandé."""
+    drawn = (payload or {}).get('drawn')
+    return {'drawn': {'removed': len(drawn.get('removed') or []), 'message': drawn.get('message', '')}} \
+        if drawn else {}
 
 
 @tool_effect(WRITE, approval='Supprimer les fichiers inutilisés',
@@ -6311,22 +6333,26 @@ def delete_item(user, app: str, pk: int) -> dict:
     the item alone used stay on disk as unused files: preview_freed_files names them beforehand, and
     manage_unused_files deletes them if the user wants them gone too. The same preview names the
     user's RAG documents drawn from the item: they stay in the RAG — say so and ask;
-    remove_from_rag takes them out.
+    remove_from_rag takes them out. What the user made from the item (its tracks, duplicates, library
+    assets — `drawn` in the preview) stays too, unless they ask for it to go: `with_drawn=true`.
 
     A SHARED item is not removed: its owner relinquishes it — it leaves their queue, lives on for
     those who received it, and one of them is offered to take it over (`relinquished`, `heirs`,
     `message`: say so to the user, never « deleted »).
 
     Args:
-        app: app id the item belongs to.
-        pk:  item id.
+        app:        app id the item belongs to.
+        pk:         item id.
+        with_drawn: also delete what the user made from it (only when they asked for it).
 
     Returns:
-        {"deleted": true, "app", "id"}, {"deleted": false, "relinquished": true, "heirs",
-        "message", "app", "id"} or {"error"}
+        {"deleted": true, "app", "id", "drawn"?: {"removed", "message"}}, {"deleted": false,
+        "relinquished": true, "heirs", "message", "app", "id"} or {"error"}
     """
-    failure, payload = _card_gesture(user, app, 'delete', pk, 'Suppression', 'de suppression')
-    return failure or {'deleted': True, 'app': app, 'id': pk, **_relinquished_answer(payload)}
+    failure, payload = _card_gesture(user, app, 'delete', pk, 'Suppression', 'de suppression',
+                                     data=_drawn_data(with_drawn))
+    return failure or {'deleted': True, 'app': app, 'id': pk, **_relinquished_answer(payload),
+                       **_drawn_said(payload)}
 
 
 def _relinquished_answer(payload) -> dict:
@@ -6334,7 +6360,8 @@ def _relinquished_answer(payload) -> dict:
     `WAMA_COLLABORATION §4.8`) : rien n'est retiré, son propriétaire s'en dessaisit."""
     if not (payload or {}).get('relinquished'):
         return {}
-    return {'deleted': False, 'relinquished': True, 'heirs': payload.get('heirs') or [],
+    # `partial` : un lot dont une partie seulement était partagée — le reste est supprimé.
+    return {'deleted': bool(payload.get('partial')), 'relinquished': True, 'heirs': payload.get('heirs') or [],
             'message': payload.get('message', '')}
 
 
@@ -6924,13 +6951,16 @@ def duplicate_batch(user, app: str, batch_id: int) -> dict:
 
 
 @tool_effect(DESTROY)
-def delete_batch(user, app: str, batch_id: int, confirm: bool = False) -> dict:
+def delete_batch(user, app: str, batch_id: int, confirm: bool = False,
+                 with_drawn: bool = False) -> dict:
     """
     Delete one of the user's batches AND all its items. Destructive and not undoable: say how
     many items will go (`get_batch_state`), get the user's explicit agreement, then call again
     with confirm=true.
 
     A SHARED batch is not removed: its owner relinquishes it, like a shared item (`delete_item`).
+    What the user made from its items stays unless they ask for it to go (`with_drawn=true`):
+    preview_freed_files names it.
 
     Returns:
         {"deleted": true, "app", "batch_id"}, {"deleted": false, "relinquished": true, "heirs",
@@ -6942,9 +6972,10 @@ def delete_batch(user, app: str, batch_id: int, confirm: bool = False) -> dict:
                                 app=app, batch_id=batch_id))
     if refusal := _batch_write_refusal(user, app):
         return refusal
-    failure, payload = _batch_view(user, app, 'batch_delete', batch_id, 'Suppression')
+    failure, payload = _batch_view(user, app, 'batch_delete', batch_id, 'Suppression',
+                                   data=_drawn_data(with_drawn))
     return failure or {'deleted': True, 'app': app, 'batch_id': batch_id,
-                       **_relinquished_answer(payload)}
+                       **_relinquished_answer(payload), **_drawn_said(payload)}
 
 
 # Les gestes de la FILE et du RÉSULTAT d'une card (2026-12-01, `WAMA_HARNESS §9` T2 — décision de
@@ -7939,7 +7970,7 @@ def list_role_requests(user) -> dict:
 
 
 @tool_effect(DESTROY)
-def clear_my_queue(user, app: str, confirm: bool = False) -> dict:
+def clear_my_queue(user, app: str, confirm: bool = False, with_drawn: bool = False) -> dict:
     """
     Empty the user's WHOLE queue for one app — every item, at once.
 
@@ -7948,11 +7979,15 @@ def clear_my_queue(user, app: str, confirm: bool = False) -> dict:
     `list_my_items(app=...)` and report the count), then ask.
 
     Args:
-        app:     app id whose queue should be emptied.
-        confirm: must be true; the refusal is deliberate, not a formality.
+        app:        app id whose queue should be emptied.
+        confirm:    must be true; the refusal is deliberate, not a formality.
+        with_drawn: also delete what the user made from these items elsewhere (tracks, library
+                    assets… — `drawn` in preview_freed_files), only when they asked for it.
 
     Returns:
-        {"cleared": true, "app", "items_before"} or {"error"}
+        {"cleared": true, "app", "items_before", "relinquished"?, "message"?, "left"?, "drawn"?} or
+        {"error"} — `relinquished`: how many were SHARED, therefore handed over instead of deleted;
+        `left`: [{"id", "error"}], those that stayed in the queue and why — say it.
     """
     from wama.common.manifests.codegen.urls_gen import served_route
     from wama.common.utils.app_modes import surface_routes
@@ -7971,12 +8006,17 @@ def clear_my_queue(user, app: str, confirm: bool = False) -> dict:
     # dire ce qu'il a emporté.
     avant = list_my_items(user, app=app, limite=1).get('total')
     try:
-        statut, charge = _poster_vue(user, base, route, [])
+        statut, charge = _poster_vue(user, base, route, [], data=_drawn_data(with_drawn))
     except Exception as e:
         logger.warning(f"[tool_api] clear_my_queue {app} : {e}")
         return {'error': f"Vidage impossible pour '{app}' : {e}"}
     mauvais = _verdict(statut, charge, f"Vidage de la file '{app}'")
-    return mauvais or {'cleared': True, 'app': app, 'items_before': avant}
+    shared = ({'relinquished': charge['relinquished'], 'message': charge.get('message', '')}
+              if isinstance(charge, dict) and charge.get('relinquished') else {})
+    if isinstance(charge, dict) and charge.get('errors'):
+        shared['left'] = charge['errors']
+    return mauvais or {'cleared': True, 'app': app, 'items_before': avant, **shared,
+                       **_drawn_said(charge if isinstance(charge, dict) else {})}
 
 
 @tool_effect(WRITE)
@@ -9394,7 +9434,7 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
                batch: bool = False, copy_connected: bool = False, consent: bool = False,
                remove_for_all: bool = False, confirm: bool = False, unshare: str = '',
                until: str = '', cancel_request: str = '', erase: bool = False,
-               erase_copies: bool = True) -> dict:
+               erase_copies: bool = True, erase_drawn: bool = False) -> dict:
     """
     SHARE one of the user's items, or a whole batch, as « Partager… » in its menu does: with a
     scope ('private' takes it back, 'public', 'unit:<id>', 'project:<id>') or with ONE person. The
@@ -9420,8 +9460,9 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
     others made from it (duplicating the received item, sending it to another app — `copies` in the
     reading) go with it unless `erase_copies=false`; erasing them always needs an administrator. Say
     so, ask whether to erase the copies too, get the user's agreement, then call with confirm=true. What the
-    user made from the item themselves (its tracks, their duplicates) stays theirs: `kept` in the
-    reading says it — tell them BEFORE the gesture.
+    user made from the item themselves (its tracks, their duplicates, library assets) stays theirs:
+    `kept` and `drawn` in the reading say it — tell them BEFORE the gesture, and ask whether it should
+    be erased too (`erase_drawn=true`).
 
     Taking a share BACK is asked too (« Retirer le partage », 2026-12-23): `unshare='all'` asks every
     share, `unshare='<username>'` one person, `unshare='grant:<id>'` one share line as list_my_shares
@@ -9451,13 +9492,14 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
         confirm:        the user agreed to `remove_for_all` or `erase`.
         erase:          erase the item everywhere (GDPR right to erasure, with confirm=true).
         erase_copies:   with `erase`, erase the copies others made from it too (default true).
+        erase_drawn:    with `erase`, erase what the user made from it too (default false).
         unshare:        take shares back: 'all', the username of ONE person it is shared with, or
                         'grant:<id>' for one share line.
         until:          end date of a share to `person`, 'YYYY-MM-DD' (none: no end).
         cancel_request: take back a waiting removal request: 'all', or 'grant:<id>'.
 
     Returns:
-        {"app","id","batch","label","state","scopes","modes","connected","copies","kept"} when only reading;
+        {"app","id","batch","label","state","scopes","modes","connected","copies","kept","drawn"} when only reading;
         {"app","id","batch","ok","removal_requested","parties","message"} for `remove_for_all`;
         {"app","id","batch","ok","erasure_requested","erased","copies","message"} for `erase`;
         {"app","id","batch","ok","withdrawn","unshare_requested","parties","message"} for `unshare`
@@ -9478,7 +9520,8 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
                                 app=app, id=pk)
         failure, payload = _page_view(user, 'common:api_partage', 'Effacement (RGPD)',
                                       args=[app, nature, pk],
-                                      data={'erase': '1', 'copies': '1' if _truthy(erase_copies) else '0'})
+                                      data={'erase': '1', 'copies': '1' if _truthy(erase_copies) else '0',
+                                            'drawn': '1' if _truthy(erase_drawn) else '0'})
         if failure:
             return failure
         payload = payload or {}
@@ -9553,7 +9596,7 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
         return {**head, 'label': payload.get('label'), 'state': payload.get('etat'),
                 'scopes': flat_scopes(payload.get('portees')), 'modes': payload.get('modes'),
                 'connected': payload.get('connected'), 'copies': payload.get('copies', 0),
-                'kept': payload.get('kept', '')}
+                'kept': payload.get('kept', ''), 'drawn': payload.get('drawn', [])}
     data = {'person': person, 'mode': mode or 'read'} if person else {}
     if person and until:
         data['until'] = until

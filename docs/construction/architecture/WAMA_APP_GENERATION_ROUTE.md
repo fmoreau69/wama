@@ -13524,9 +13524,9 @@ la base (`une_partie_a_un_parent`, contrainte partielle).
   une provenance sur la card qui avait PRODUIT le fichier, qui se disait issue d'elle-même
   (`provenance.is_own_result`).
 - Limites dites : les copies ⧉ et les cards du Studio d'avant la marche n'ont pas de lien (rien ne les
-  désignait) ; les traces de cards déjà retirées restent en base (6 198 lignes sur 6 787 mesurées le
-  2026-12-27 ; la vue ne les lit plus depuis la marche ⑤ ; ⏳ `decision:traces-de-cards-retirees` — les
-  effacer ?) ; ✅ corrigé le 2026-12-27 : l'ENTRÉE d'une card envoyée telle quelle à une autre app écrivait
+  désignait) ; les traces de cards déjà retirées restent en base (mesure plus bas ; la
+  vue ne les lit plus depuis la marche ⑤ ; ⏳ `decision:traces-de-cards-retirees` — les effacer ? accord de principe de Fabien le 2026-12-27, qui a demandé le détail avant : plus bas,
+  « Les traces des cards retirées ») ; ✅ corrigé le 2026-12-27 : l'ENTRÉE d'une card envoyée telle quelle à une autre app écrivait
   sur la première son propre fichier pour source, à la place de sa vraie origine (`provenance.is_own_file`).
 - Contrôles : `tests_queue_delete_contract` (⧉ et retrait, chaque app), `tests_process_pipeline`
   (`VariationsOfACardTest`), `tests_send_to`, `tests_node_states` ; geste `<app>.family_gestures`.
@@ -13542,7 +13542,7 @@ la base (`une_partie_a_un_parent`, contrainte partielle).
 - ce que l'auteur en a TIRÉ (pistes, extraits, doubles, assets, et ce qui en est issu) reste à lui et le
   geste le DIT : avant, dans « Effacer partout », « Supprimer pour tous » et l'outil `share_item` (`kept`) ;
   après, dans l'avis d'effacement et le message d'une cession (`lineage.left_to`, `left_text`).
-  ⏳ `decision:effacement-et-ce-qui-en-est-tire` : proposer aussi de les effacer, par une case ?
+  Les effacer aussi, par une case décochée : décidé par Fabien et livré le 2026-12-27 (ci-dessous).
 
 **✅ Marche ⑤ livrée le 2026-12-27** (`b2def91c4`) — le lien seul fait foi. Les vues (`of_file`, `of_card`) ne lisent plus
 `derived_from`, les traces ni `UserAsset.source_app` comme filiation ; ces champs restent ce qu'ils servent
@@ -13556,6 +13556,61 @@ aucun lien manquant). Un fichier libéré avant les liens garde sa note
   `tests_provenance`, `tests_released_files` ; gestes `converter.erase_shared`, `common.card_transfer`,
   `common.batch_transfer`, `composer.family_gestures` et `common.released_files`, joués verts sur un
   serveur jetable portant ce code.
+
+**SUPPRIMER : ce que la fenêtre dit et propose, cas par cas** (2026-12-27, demande de Fabien : *« selon les
+filiations, les partages, etc, la modale de suppression propose les choix de suppression »*). Une seule
+fenêtre pour une card, un lot et « Tout effacer », dans toutes les files du monde Médias
+(`queue-actions.js`, `confirmRemoval`) ; elle lit UNE réponse du serveur (`common:api_released_files_preview`), que l'assistant
+lit aussi (`preview_freed_files`). Une question sans objet n'est pas posée ; toute case est DÉCOCHÉE.
+
+| ce qui est retiré | ce que dit la fenêtre | ce qu'elle propose | sans rien cocher |
+|---|---|---|---|
+| rien de particulier — dont une card qui désigne un fichier qu'une autre card utilise, ou un fichier de son dossier temporaire | « suppression définitive » | rien | la card part ; le fichier reste, il sert ailleurs ou n'est pas à la card |
+| elle est la DERNIÈRE à utiliser un fichier de l'app | idem, et le nom du fichier | supprimer aussi le fichier | le fichier reste, rangé dans « Inutilisés » |
+| un document du RAG vient d'elle | idem, et son nom | le retirer aussi du RAG | il reste au RAG, marqué « source disparue » |
+| on en a TIRÉ quelque chose : piste, extrait, copie, asset, card née de son résultat, et ce qui en vient | idem, et leurs noms, chacun avec ce qui lui arrivera s'il n'est pas simplement supprimé (en cours : il restera ; partagé : cédé ; asset : son fichier part ; au RAG : son document y reste) | les supprimer aussi (`drawn`) | ils restent, leur filiation dit « (retirée) » |
+| elle est PARTAGÉE | elle n'est pas supprimée : on s'en dessaisit, elle reste chez ceux qui l'ont reçue, nommés | s'en dessaisir ; ses fichiers ne sont pas proposés | elle quitte la file, et sa reprise est proposée |
+| elle est partagée et ne peut pas être cédée (traitement en cours, consentement, personne pour la reprendre) | pourquoi, sans question | rien | rien ne change |
+| un LOT dont une partie seulement est partagée | combien de ses cards sont cédées, chez qui | les choix ci-dessus, pour les autres | les partagées sont cédées une à une, les autres supprimées |
+| « Tout effacer » qui mêle des cards partagées et d'autres | combien sont cédées, chez qui | les choix ci-dessus, pour les autres | chacune selon son cas ; ce qui n'a pas pu partir est dit, avec son motif (`errors`) |
+| la lecture a échoué (erreur, réseau) | la question ordinaire, et que WAMA n'a pas pu lire ce qui en dépend | rien | la card part |
+
+- **Toujours une question.** Supprimer ne s'annule pas (`WAMA_COLLABORATION`, « Pas d'historique de la
+  FILE ») : la fenêtre reste, en un clic, même dans le cas simple. Elle ne s'allonge que s'il y a un choix.
+- **Ce qui part toujours avec une card** : ses exécutions, ses ajouts de pipeline, ses versions, ses pistes
+  de réglage, l'historique de ses gestes, ses partages, ses liens et ses traces de provenance. **Ce qui
+  reste toujours** : les mesures de qualité (`ResultEvaluation`).
+- **Ce sont les CARDS qui décident du partage, pas la ligne posée sur leur lot** (`card_transfer._shared_part`,
+  relecture à neuf du 2026-12-27). Partager une card marque aussi son lot, parce que la file se lit par les
+  lots ; ses sœurs privées ne sont vues de personne. Jusque-là, supprimer le lot — ou la sœur devenue seule
+  dans ce lot — en proposait la propriété à qui avait reçu l'autre card.
+- **« Effacer partout (RGPD) »** porte la même case (`ObjectGrant.with_drawn`, migration `common/0086` ;
+  outil `share_item`, `erase_drawn`) : gardée sur la demande, appliquée à la validation ou à l'échéance, à ce
+  qui existait le jour de la demande (ce qui a été tiré depuis reste, et l'avis le dit). Si
+  quelqu'un d'autre s'est servi d'un de ces éléments, un administrateur valide.
+- **Défauts trouvés à la lecture et corrigés** : la fenêtre annonçait « définitive » la suppression d'une
+  card partagée, et proposait d'en supprimer le fichier que son prochain propriétaire garde ; ajouter un
+  champ au geste « Tout effacer » d'une file FILTRÉE aurait perdu le filtre (`bodyOf`).
+- **Ce qui est tiré part par SON geste** (`lineage.remove_left`) : une card par le retrait de sa file (ses
+  fichiers sont libérés, une card partagée est cédée), un asset par la médiathèque ; ce qui résiste reste et
+  se dit, une card EN COURS aussi (la règle de « Tout effacer ») ; ce qui vient d'une card que « Tout effacer » n'a pas pu retirer reste avec elle.
+- *Limites dites* : entre la question et le clic, un élément tiré à l'instant part avec la case sans avoir
+  été nommé ; supprimer un FICHIER (gestionnaire) ou un ASSET (médiathèque) propose le RAG mais ne dit pas ce
+  qui en a été tiré ⏳ ; le Lab (cam_analyzer, face_analyzer) supprime ses sessions par ses propres vues, hors
+  de cette fenêtre, et le face_analyzer efface les fichiers d'une session sans vérifier qu'ils servent
+  ailleurs ⏳ (portage du Lab).
+- Contrôles : `tests_queue_delete_contract` (la question, puis le geste, sur chaque app — sauf l'outil de
+  l'assistant et les noms annotés, briques communes éprouvées sur une ; la page sous V8),
+  `tests_person_sharing.GdprErasureTest` ; gestes `common.released_files` (⑨ à ⑬) et `converter.erase_shared`.
+
+**Les traces des cards retirées** (`InputProvenance`, mesurées le 2026-12-27) : 6 191 lignes sur 6 783
+disent d'où venait le fichier d'ENTRÉE d'une card supprimée avant le 2026-12-26 — adresse, empreinte, taille,
+nom d'origine, compte, date. 6 171 sont aux deux comptes de test, 20 à quatre autres comptes. Ce ne sont ni
+des mesures, ni des évaluations, ni des fichiers, ni des réglages, et rien n'y renvoie. Leur seul effet :
+pour 16 fichiers encore présents, le gestionnaire de fichiers compte des copies qui n'existent plus.
+`manage.py complete_lineage --removed-cards` les compte ; `--apply --backup <fichier>` les copie puis les
+efface (`provenance.forget_removed_cards` ; la copie se recharge, et va hors du dépôt, qui est public). Rien n'est effacé tant que Fabien ne l'a
+pas confirmé.
 
 ### §10.8 — LA SUPERVISION DES PROCESS ET DES ROUTES : un état des lieux, des échecs qui disent leur cause, un assistant qui en est prévenu (plan acté le 2026-12-09 ; 🔄 S1 et S2 amorcés le 2026-12-10, S3 à S5 ⏳ — état au 10.8.8)
 

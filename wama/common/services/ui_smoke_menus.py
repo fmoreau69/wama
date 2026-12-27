@@ -894,7 +894,15 @@ def check_released_files():
       ⑥ idem, case RAG laissée → le document RESTE au RAG (un retrait seul n'y touche pas) ;
       ⑦ ce fichier supprimé dans le GESTIONNAIRE DE FICHIERS → la même question (Q2 de
         `WAMA_MEMORY §7ter`, 2026-12-25), case laissée : le document reste ;
-      ⑧ « Mon RAG » le marque « source disparue », « Retirer » à côté (Q3) — et « Retirer » le sort.
+      ⑧ « Mon RAG » le marque « source disparue », « Retirer » à côté (Q3) — et « Retirer » le sort ;
+      ⑨ card qui DÉSIGNE le fichier d'une autre, sans filiation ni partage → la question simple, rien à
+        cocher, le fichier et l'autre card intacts (l'exemple de Fabien, 2026-12-27) ;
+      ⑩ card dont un double a été tiré → case « supprimer aussi ce que vous en avez tiré », laissée :
+        le double reste ; ⑪ idem, cochée : il part avec elle, et quitte la page sans la recharger ;
+      ⑫ card PARTAGÉE → la fenêtre dit qu'elle n'est pas supprimée mais cédée, ne propose pas son
+        fichier ; elle vit chez qui l'a reçue ;
+      ⑬ LOT dont une seule card est partagée → la fenêtre dit les deux ; l'autre card est supprimée,
+        jamais donnée avec elle.
     Les cards sans document au RAG (① à ③) ne proposent pas la seconde case.
     """
     from django.contrib.auth import get_user_model
@@ -902,11 +910,13 @@ def check_released_files():
     from playwright.sync_api import sync_playwright
 
     from wama.common.memory.index import add_file_to_rag, remove_from_rag
-    from wama.common.models import RagDocument, ReleasedFile
-    from wama.common.services.nightly_tests import SkipScenario
+    from wama.common.models import Notification, ObjectGrant, RagDocument, ReleasedFile
+    from wama.common.services.nightly_tests import SkipScenario, get_test_dev_user
+    from wama.common.services.sharing import share_with_person
     from wama.common.utils.media_paths import app_media_dir
+    from wama.common.utils.queue_duplication import duplicate_instance
     from wama.common.utils.video_compat import derived_rel, drop_playback_copy
-    from wama.converter.models import ConversionJob
+    from wama.converter.models import ConversionBatch, ConversionJob
 
     session_token, uid = _test_session_key('converter'), _test_account_id('converter')
     if not (session_token and uid):
@@ -948,7 +958,50 @@ def check_released_files():
         rag_sources.append(added.get('source_id') or '')
     ((gone_job, gone_path, _r1), (kept_job, kept_path, kept_rel),
      (ref_job, ref_path, _r3), (direct_job, direct_path, _r4),
-     (rag_gone_job, _p5, _r5), (rag_kept_job, rag_kept_path, rag_kept_rel)) = witnesses
+     (rag_gone_job, _p5, _r5), (rag_kept_job, rag_kept_path, rag_kept_rel)) = witnesses[:6]
+    # ⑨ à ⑫ : chacune dans son lot d'une ligne, sur un fichier du temp (rien à libérer).
+    heir = get_test_dev_user()
+    if heir is None or heir.pk == user.pk:
+        raise SkipScenario('il faut deux comptes de test distincts')
+
+    def family(name):
+        path = _temoin(temp, name, '.mp4')
+        job = ConversionJob.objects.create(
+            user=user, input_filename=name, media_type='video', output_format='', status='PENDING',
+            batch=ConversionBatch.objects.create(user=user, total=1))
+        job.input_file.name = f'users/{uid}/temp/{name}'
+        job.save(update_fields=['input_file'])
+        witnesses.append((job, path, job.input_file.name))
+        return job
+
+    def double(job):
+        made = duplicate_instance(job, reset_fields={
+            'status': 'PENDING', 'batch': ConversionBatch.objects.create(user=user, total=1)})
+        doubles.append(made)
+        return made
+    doubles = []
+    same_job, left_job, taken_job, shared_job = (family(f'wama_temoin_{n}.mp4') for n in (
+        'meme_source', 'tire_laisse', 'tire_coche', 'partage'))
+    neighbour = ConversionJob.objects.create(
+        user=user, input_filename=same_job.input_filename, media_type='video', output_format='',
+        status='PENDING', batch=ConversionBatch.objects.create(user=user, total=1),
+        input_file=same_job.input_file.name)
+    doubles.append(neighbour)
+    left_double, taken_double = double(left_job), double(taken_job)
+    # Son fichier est à l'app : seul le partage explique qu'il ne soit pas proposé.
+    owned = _temoin(folder, 'wama_temoin_partage_possede.mp4', '.mp4')
+    shared_job.input_file.name = f'{home}/{owned.name}'
+    shared_job.save(update_fields=['input_file'])
+    witnesses.append((shared_job, owned, f'{home}/{owned.name}'))
+    share_with_person(user, shared_job, ConversionJob, heir, 'read', surface='converter')
+    mixed_lot = ConversionBatch.objects.create(user=user, total=2)
+    mixed_shared, mixed_private = (family(f'wama_temoin_{n}.mp4') for n in ('lot_partage', 'lot_prive'))
+    for row, job in enumerate((mixed_private, mixed_shared)):
+        single, job.batch, job.batch_row_index = job.batch, mixed_lot, row
+        job.save(update_fields=['batch', 'batch_row_index'])
+        ConversionBatch.objects.filter(pk=single.pk).delete()
+    share_with_person(user, mixed_shared, ConversionJob, heir, 'read', surface='converter')
+    exists = (lambda job: _in_plain_thread(lambda: ConversionJob.objects.filter(pk=job.pk).exists()))
     in_rag = (lambda source: _in_plain_thread(
         lambda: RagDocument.objects.filter(user=user, source_id=source).exists()))
     before, verdicts = _session_keys(), []
@@ -1082,6 +1135,54 @@ def check_released_files():
                 verdicts.append((in_rag(rag_sources[1]),
                                  'case RAG laissée : le document reste au RAG (un retrait n’y touche pas)'))
 
+                # ⑨ Le fichier d'une AUTRE card, ni filiation ni partage : la question simple.
+                set_delete_files(page, True)
+                page.evaluate(remove, same_job.pk)
+                removed(page, same_job.pk)
+                asked = page.evaluate(seen)
+                verdicts.append((len(asked) == 1 and not asked[0]['option'] and not asked[0].get('extras')
+                                 and 'définitive' in asked[0]['text'],
+                                 f'source d’une autre card : la question simple, rien à cocher ({asked})'))
+                verdicts.append((exists(neighbour) and (temp / same_job.input_filename).exists(),
+                                 'l’autre card et le fichier sont intacts'))
+
+                # ⑩ Un double en a été tiré, case laissée.
+                page.evaluate(remove, left_job.pk)
+                removed(page, left_job.pk)
+                asked = page.evaluate(seen)
+                verdicts.append((len(asked) == 1 and asked[0].get('extras') == ['drawn'],
+                                 f'un double tiré d’elle : la fenêtre propose de le supprimer aussi ({asked})'))
+                verdicts.append((exists(left_double) and not exists(left_job), 'case laissée : le double reste'))
+
+                # ⑪ Case cochée : le double part, et sa card quitte la page EN PLACE.
+                set_confirm_extra(page, 'drawn', True)
+                page.evaluate('() => { window.__wamaSamePage = true; }')
+                page.evaluate(remove, taken_job.pk)
+                removed(page, taken_job.pk)
+                page.evaluate(seen)
+                verdicts.append((not exists(taken_double) and not exists(taken_job),
+                                 'case cochée : le double part avec elle'))
+                verdicts.append((page.locator(f".wama-card[data-id='{taken_double.pk}']").count() == 0
+                                 and page.locator(f".wama-card[data-id='{left_double.pk}']").count() > 0
+                                 and page.evaluate('() => window.__wamaSamePage === true'),
+                                 'sa card quitte la page sans la recharger, celle d’à côté reste'))
+                set_confirm_extra(page, 'drawn', False)
+
+                # ⑫ Card PARTAGÉE : cédée, pas supprimée ; son fichier n'est pas proposé.
+                page.evaluate(remove, shared_job.pk)
+                removed(page, shared_job.pk)
+                asked = page.evaluate(seen)
+                verdicts.append((len(asked) == 1 and 'ne sera pas supprimé' in asked[0]['text']
+                                 and not asked[0]['option'],
+                                 f'partagée : la fenêtre dit qu’elle est cédée, sans son fichier ({asked})'))
+                now = _in_plain_thread(lambda: ConversionJob.objects.filter(pk=shared_job.pk).first())
+                offered = _in_plain_thread(lambda: ObjectGrant.objects.filter(
+                    beneficiary=heir, level=ObjectGrant.LEVEL_OWN, object_type=ConversionBatch._meta.label,
+                    object_id=shared_job.batch_id, state=ObjectGrant.STATE_OFFERED).exists())
+                verdicts.append((now is not None and owned.exists() and offered,
+                                 'elle vit, avec son fichier, proposée à qui l’a reçue '
+                                 f'(card {now is not None}, fichier {owned.exists()}, proposée {offered})'))
+
                 # ⑦ Le même fichier, supprimé dans le gestionnaire de fichiers : la confirmation pose la
                 # même question (Q2 de `WAMA_MEMORY §7ter`, 2026-12-25) ; case laissée, il reste au RAG.
                 page.evaluate('(path) => FileManager.deleteFile(path)', rag_kept_rel)
@@ -1093,6 +1194,23 @@ def check_released_files():
                                  f'gestionnaire de fichiers : la confirmation propose de l’en retirer ({asked})'))
                 verdicts.append((not rag_kept_path.exists() and in_rag(rag_sources[1]),
                                  'fichier supprimé, case laissée : le document reste au RAG'))
+
+                # ⑬ Un lot partagé EN PARTIE. La page se recharge après un lot : ce que la fenêtre a dit est
+                # gardé hors d'elle.
+                page.evaluate('''() => { const heard = window.__wamaConfirmSeen = window.__wamaConfirmSeen || [];
+                    const push = heard.push.bind(heard);
+                    heard.push = (x) => { sessionStorage.setItem('wama_temoin_lot', x.text); return push(x); }; }''')
+                page.evaluate("(pk) => document.querySelector("
+                              "`.batch-delete-btn[data-batch-delete-url*='/${pk}/']`)?.click()", mixed_lot.pk)
+                _until(lambda: not exists(mixed_private), page)
+                page.wait_for_timeout(1500)
+                said = page.evaluate("() => sessionStorage.getItem('wama_temoin_lot') || ''")
+                verdicts.append(('1 de ses cards' in said and not exists(mixed_private) and exists(mixed_shared),
+                                 f'lot partagé en partie : la partagée est cédée, l’autre supprimée ({said!r})'))
+                offered = _in_plain_thread(lambda: list(ObjectGrant.objects.filter(
+                    beneficiary=heir, level=ObjectGrant.LEVEL_OWN, object_type=ConversionJob._meta.label,
+                    object_id__in=[mixed_shared.pk, mixed_private.pk]).values_list('object_id', flat=True)))
+                verdicts.append((offered == [mixed_shared.pk], f'elle seule est proposée ({offered})'))
 
                 # ⑧ « Mon RAG » le MARQUE « source disparue », « Retirer » à côté (Q3) — sans le retirer.
                 row = f'.rag-doc[data-source-id="{rag_sources[1]}"]'
@@ -1109,11 +1227,20 @@ def check_released_files():
                 nav.close()
     finally:
         _drop_new_sessions(before)
+        lots = ({j.batch_id for j, _p, _r in witnesses if j.batch_id} | {j.batch_id for j in doubles}
+                | {mixed_lot.pk})
+        for made in doubles:
+            ConversionJob.objects.filter(pk=made.pk).delete()
+        for model, pks in ((ConversionJob, [shared_job.pk, mixed_shared.pk]), (ConversionBatch, lots)):
+            ObjectGrant.objects.filter(object_type=model._meta.label, object_id__in=pks).delete()
+            Notification.objects.filter(app='converter', object_type=model.__name__,
+                                        object_id__in=[str(pk) for pk in pks]).delete()
         for job, path, rel in witnesses:
             ConversionJob.objects.filter(pk=job.pk).delete()
             ReleasedFile.objects.filter(path=rel).delete()
             path.unlink(missing_ok=True)
             drop_playback_copy(rel)
+        ConversionBatch.objects.filter(pk__in=lots, user__in=(user, heir)).delete()
         for source in filter(None, rag_sources):
             remove_from_rag(user, source)
     return _bilan(verdicts)
