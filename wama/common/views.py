@@ -2666,11 +2666,13 @@ def api_partage(request, surface: str, nature: str, pk: int):
         from wama.common.services.sharing import connected_inputs
         # `copies` (2026-12-24) : les copies faites par d'autres que « Effacer partout (RGPD)… »
         # emporterait, sa case cochée — la page les compte avant de demander.
-        from wama.common.services.share_removal import erasure_copies
+        # `kept` (2026-12-27) : ce que son propriétaire en a tiré et garderait, à dire avant le geste.
+        from wama.common.services.share_removal import erasure_copies, erasure_kept
         return JsonResponse({'ok': True, 'surface': surface, 'nature': nature, 'pk': pk,
                              'label': _label(cible), 'etat': etat(cible),
                              'connected': connected_inputs(cible, modele_element, nature),
                              'copies': erasure_copies(request.user, cible, modele_element),
+                             'kept': erasure_kept(request.user, cible, modele_element),
                              'portees': offered_scopes(request.user, declared),
                              'modes': offered_modes(declared)})
 

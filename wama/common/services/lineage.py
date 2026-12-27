@@ -122,6 +122,67 @@ def card_born(card, source, *, relation='', user=None) -> None:
                gesture='card.duplicate', user=user)
 
 
+#: Les relations d'une card DÉCOUPÉE d'une autre : sa partie, sa variation, son extrait (`_cut_relation`).
+CUTS = ('part', 'variation', 'extract')
+
+
+def complete(apply=False) -> dict:
+    """Écrit les liens qui MANQUENT aux écritures d'avant eux (`ROUTE §10.7.17` marche ⑤, 2026-12-27) : la
+    famille d'une card (`derived_from`), l'entrée d'une card (ses traces), l'asset rangé depuis une card
+    (`source_app`). Ces champs ne sont plus lus comme filiation : le lien seul fait foi, et chaque geste
+    l'écrit avec eux. N'écrit que ce qui manque ; rend `{'family', 'input', 'asset'}`, combien."""
+    from functools import lru_cache
+
+    from django.apps import apps
+
+    from wama.common.models import DerivedCardMixin, InputProvenance
+    from wama.common.models import LineageLink as L
+    from wama.common.utils.detail_registry import DetailRegistry
+    from wama.common.utils.provenance import input_origins, sync_input_lineage
+    from wama.media_library.models import UserAsset
+
+    def linked(relations):
+        return set(L.objects.filter(relation__in=relations).values_list(
+            'derived_app', 'derived_object_type', 'derived_object_id'))
+
+    def bare(objects, known):
+        return [obj for obj in objects if tuple(_side('derived', obj).values()) not in known]
+    known = linked(CUTS)
+    family = [card for model in apps.get_models() if issubclass(model, DerivedCardMixin)
+              for card in bare(model._default_manager.exclude(derived_from=None)
+                               .select_related('derived_from'), known)]
+    assets = [(asset, DetailRegistry.get(asset.source_app)) for asset in bare(
+        UserAsset.objects.exclude(source_app='').exclude(source_pk=None), linked([L.RELATION_ASSET]))]
+    assets = [(asset, entry['model']._default_manager.filter(pk=asset.source_pk).first())
+              for asset, entry in assets if entry]
+    known, fed = linked([L.RELATION_INPUT]), []
+    for app, object_type in InputProvenance.objects.exclude(ref='').order_by().values_list(
+            'app', 'object_type').distinct():
+        try:
+            model = apps.get_model(app, object_type)
+        except LookupError:
+            continue                                        # le modèle d'une jumelle retirée
+        pks = InputProvenance.objects.filter(app=app, object_type=object_type).values_list(
+            'object_id', flat=True)
+        fed += [card for card in bare(model._default_manager.filter(pk__in=list(pks)), known)
+                if input_origins(card)]
+    done = {'family': len(family), 'input': len(fed),
+            'asset': len([1 for _asset, source in assets if source is not None])}
+    if not apply:
+        return done
+    for card in family:
+        record(card, relation=_cut_relation(card), source=card.derived_from, gesture='card.derive',
+               user=getattr(card, 'user', None))
+    card_of = lru_cache(maxsize=None)(card_of_output)       # des centaines de cards, peu de fichiers
+    for card in fed:
+        sync_input_lineage(card, card_of=card_of)
+    for asset, source in assets:
+        if source is not None:
+            record(asset, relation=L.RELATION_ASSET, source=source, gesture='library.add_output',
+                   user=asset.user)
+    return done
+
+
 def _of_model(qs, model, prefix):
     meta = model._meta
     return qs.filter(**{f'{prefix}_app': meta.app_label, f'{prefix}_object_type': meta.object_name})
@@ -133,15 +194,74 @@ def issued_from(instances=(), paths=(), *, model=None):
     from django.db.models import Q
 
     from wama.common.models import LineageLink
-    where = Q(pk__in=[])
+    where, by_model = Q(pk__in=[]), {}
     for obj in instances:
         if obj is not None and obj.pk is not None:
-            where |= Q(**_side('source', obj))
+            side = _side('source', obj)
+            by_model.setdefault((side['source_app'], side['source_object_type']), set()).add(
+                side['source_object_id'])
+    for (app, object_type), ids in by_model.items():
+        where |= Q(source_app=app, source_object_type=object_type, source_object_id__in=sorted(ids))
     refs = sorted({str(p) for p in paths if p})
     if refs:
         where |= Q(source_path__in=refs)
     qs = LineageLink.objects.filter(where)
     return _of_model(qs, model, 'derived') if model is not None else qs
+
+
+def issued_elements(items, *, limit=None) -> list:
+    """`[(relation, élément)]` — les CARDS et les ASSETS issus de `items`, chacun une fois, d'après les liens.
+    Une lecture par modèle, quel que soit le nombre d'éléments. `limit` borne les liens lus (une vue)."""
+    from django.apps import apps
+
+    from wama.common.models import LineageLink as L
+    items = [item for item in items if item is not None and item.pk is not None]
+    seen, found = {(type(item), str(item.pk)) for item in items}, []
+
+    def add(relation, obj):
+        if obj is not None and (type(obj), str(obj.pk)) not in seen:
+            seen.add((type(obj), str(obj.pk)))
+            found.append((relation, obj))
+    links = list(issued_from(items).exclude(derived_object_id='').filter(relation__in=(
+        L.RELATION_COPY, *CUTS, L.RELATION_INPUT, L.RELATION_ASSET)).order_by('pk')[:limit])
+    wanted = {}
+    for link in links:
+        wanted.setdefault((link.derived_app, link.derived_object_type), set()).add(link.derived_object_id)
+    loaded = {}
+    for (app, object_type), ids in wanted.items():
+        try:
+            model = apps.get_model(app, object_type)
+        except LookupError:
+            continue                                        # le modèle d'une jumelle retirée
+        loaded.update({(app, object_type, str(obj.pk)): obj for obj in model._default_manager.filter(pk__in=ids)})
+    for link in links:
+        add(link.relation, loaded.get((link.derived_app, link.derived_object_type, link.derived_object_id)))
+    return found
+
+
+def left_to(owner, objects) -> list:
+    """Ce que `owner` GARDE quand `objects` partent (un effacement, une cession — `ROUTE §10.7.17`,
+    marche ④) : ses cards et ses assets qui en sont issus, et ce qui est issu d'eux chez lui. Retirer une
+    source ne retire pas ses pistes (`DerivedCardMixin`) : le geste le DIT, il ne les emporte pas."""
+    from wama.common.models import owner_id_of
+    seen = {(type(o), o.pk) for o in objects}
+    kept, frontier = [], list(objects)
+    while frontier:
+        born = [obj for _relation, obj in issued_elements(frontier)
+                if (type(obj), obj.pk) not in seen and owner_id_of(obj) == owner.pk]
+        seen.update((type(obj), obj.pk) for obj in born)
+        kept += born
+        frontier = born
+    return kept
+
+
+def left_text(kept) -> str:
+    """La phrase d'un geste qui laisse `kept` (`left_to`) à son auteur — '' quand rien ne reste."""
+    if not kept:
+        return ''
+    names = ', '.join(f'« {_label(obj)} »' for obj in kept[:3]) + (' …' if len(kept) > 3 else '')
+    return (f"{len(kept)} élément(s) que vous en avez tiré(s) restent à vous ({names}) : "
+            "retirez-les à part si besoin.")
 
 
 def origins(derived_model, ids):
@@ -353,9 +473,10 @@ def of_file(path, user) -> dict:
     la copie qu'une card en porte, la card d'où un asset a été rangé, la card qui l'a libéré) et CE
     QUI EN EST ISSU (les cards dont l'entrée en a été copiée, ses assets, les documents de son RAG, ce
     que WAMA en a tiré pour l'aperçu).
-    `others` : les issus qui appartiennent à d'autres comptes — comptés, jamais nommés. Lit les liens
-    de filiation, et les écritures d'avant eux quand aucun lien ne les double (le lecteur d'abord)."""
-    from wama.common.models import InputProvenance, LineageLink, ReleasedFile
+    `others` : les issus qui appartiennent à d'autres comptes — comptés, jamais nommés. Le lien seul fait
+    foi (marche ⑤), sauf la note d'un fichier libéré avant les liens (`ReleasedFile.origin`, un libellé) et
+    les fichiers d'aperçu que le disque nomme."""
+    from wama.common.models import LineageLink, ReleasedFile
     from wama.common.utils.file_references import direct_references
     path = _norm(path)
     origins, issued, others = [], [], 0
@@ -368,10 +489,9 @@ def of_file(path, user) -> dict:
         holder = _element(*ref['label'].split('.', 1), ref['pk'])
         if not _visible(holder, user):
             continue
-        links = list(LineageLink.objects.filter(
-            **_side('derived', holder),
-            relation__in=[LineageLink.RELATION_INPUT, LineageLink.RELATION_ASSET]))
-        for link in links:
+        for link in LineageLink.objects.filter(
+                **_side('derived', holder),
+                relation__in=[LineageLink.RELATION_INPUT, LineageLink.RELATION_ASSET]):
             if link.relation == LineageLink.RELATION_INPUT and link.source_object_id:
                 origins.append(_line(link.relation, 'Résultat de ', link, 'source', user))
             elif link.relation == LineageLink.RELATION_INPUT and link.source_path != path:
@@ -385,18 +505,6 @@ def of_file(path, user) -> dict:
                 origins.append({'relation': link.relation, 'text': 'Rangé depuis ' + (
                     _label(source) if source is not None
                     else link.source_path or 'une card retirée')})
-        if links:
-            continue
-        # Écritures d'avant la marche ② : la trace de l'entrée, l'origine de l'asset.
-        row = InputProvenance.objects.filter(
-            app=holder._meta.app_label, object_type=type(holder).__name__, object_id=holder.pk,
-            field=ref['field']).exclude(ref='').exclude(ref=path).first()
-        if row is not None:
-            origins.append({'relation': LineageLink.RELATION_INPUT,
-                            'text': _input_text(row.kind, row.ref, user)})
-        if getattr(holder, 'source_app', '') and getattr(holder, 'source_pk', None):
-            origins.append({'relation': LineageLink.RELATION_ASSET,
-                            'text': f'Rangé depuis {holder.source_app} #{holder.source_pk}'})
     released = list(LineageLink.objects.filter(derived_path=path,
                                                relation=LineageLink.RELATION_RELEASED))
     for link in released:
@@ -416,25 +524,15 @@ def of_file(path, user) -> dict:
     # Deux cards qui portent ce fichier disent la même origine : une ligne.
     origins = list({line['text']: line for line in origins}.values())
 
-    # CE QUI EN EST ISSU — par les liens, puis les traces d'avant eux.
-    seen = set()
+    # CE QUI EN EST ISSU — par les liens.
     aside = [*in_rag, LineageLink.RELATION_PREVIEW]
     for link in issued_from(paths=[path]).exclude(relation__in=aside)[:VIEW_LIMIT]:
         obj = _element(link.derived_app, link.derived_object_type, link.derived_object_id)
-        seen.add((link.derived_app, link.derived_object_type, link.derived_object_id))
         if not _visible(obj, user):
             others += obj is not None
             continue
         verb = 'Entrée de ' if link.relation == LineageLink.RELATION_INPUT else 'Rangé en '
         issued.append({'relation': link.relation, 'text': verb + _label(obj)})
-    for row in InputProvenance.objects.filter(ref=path).order_by('app', 'object_id')[:VIEW_LIMIT]:
-        if (row.app, row.object_type, str(row.object_id)) in seen:
-            continue
-        if row.user_id != user.pk:
-            others += 1
-            continue
-        issued.append({'relation': LineageLink.RELATION_INPUT,
-                       'text': 'Entrée de ' + _label(None, row.app, row.object_type, row.object_id)})
     from wama.common.memory.index import rag_documents_from
     for doc in rag_documents_from(user, [], [path]):
         issued.append({'relation': LineageLink.RELATION_RAG,
@@ -451,14 +549,11 @@ def of_card(item, user) -> dict:
     produite, celle dont son entrée est le résultat, l'adresse ou le dossier de cette entrée) et CE QUI
     EN EST ISSU (copies, parties, cards qui ont reçu son résultat, assets, documents de votre RAG).
     Les lignes sont celles que `user` peut voir nommées (`_line`) ; `others` : les issus d'autres
-    comptes, comptés. Les écritures d'avant les liens (`derived_from`, traces, `UserAsset.source_app`) se
-    lisent là où elles sont quand aucun lien ne les double."""
+    comptes, comptés. Le lien seul fait foi (marche ⑤, 2026-12-27 : `complete` a écrit ceux d'avant)."""
     from wama.common.models import LineageLink as L
-    from wama.common.utils.provenance import input_origins
     from_card = {L.RELATION_COPY: 'Copie de ', L.RELATION_PART: 'Partie de ',
                  L.RELATION_VARIATION: 'Variation de ', L.RELATION_EXTRACT: 'Extrait de ',
                  L.RELATION_OUTPUT: 'Produite par '}
-    cuts = (L.RELATION_PART, L.RELATION_VARIATION, L.RELATION_EXTRACT)
     origins, issued, others = [], [], 0
     if item is None or item.pk is None or user is None:
         return {'origins': origins, 'issued': issued, 'others': others}
@@ -466,46 +561,24 @@ def of_card(item, user) -> dict:
     links = list(L.objects.filter(**_side('derived', item)).order_by('pk'))
     origins += [_line(link.relation, from_card[link.relation], link, 'source', user)
                 for link in links if link.relation in from_card]
-    parent = getattr(item, 'derived_from', None)
-    if parent is not None and not any(link.relation in cuts for link in links):
-        relation = _cut_relation(item)
-        origins.insert(0, _own_line(relation, from_card[relation], parent) if _visible(parent, user)
-                       else _unnamed(relation, from_card[relation]))
-    inputs = [link for link in links if link.relation == L.RELATION_INPUT]
-    said = [(link.gesture.partition('.')[2], link.source_path, link) for link in inputs]
-    if not inputs:
-        said = [(row.kind, row.ref, None) for row in input_origins(item)]
-    for kind, ref, link in said[:VIEW_LIMIT]:
-        if link is not None and link.source_object_id:
+    cut = any(link.relation in CUTS for link in links)
+    for link in [link for link in links if link.relation == L.RELATION_INPUT][:VIEW_LIMIT]:
+        kind = link.gesture.partition('.')[2]
+        if link.source_object_id:
             origins.append(_line(L.RELATION_INPUT, 'Son entrée est le résultat de ', link, 'source', user))
-        elif not (kind == 'app' and parent is not None):      # une partie : déjà dite par sa card
-            text = _input_text(kind, ref, user)
+        elif not (kind == 'app' and cut):                     # une partie : déjà dite par sa card
+            text = _input_text(kind, link.source_path, user)
             origins.append({'relation': L.RELATION_INPUT, 'text': f'Son entrée : {text[0].lower()}{text[1:]}'})
 
     to_card = {L.RELATION_COPY: 'Copie : ', L.RELATION_PART: 'Partie : ', L.RELATION_VARIATION: 'Variation : ',
                L.RELATION_EXTRACT: 'Extrait : ', L.RELATION_INPUT: 'Entrée de ', L.RELATION_ASSET: 'Rangée en '}
-    seen = set()
-
-    def told(relation, obj):
-        nonlocal others
-        if obj is None or (type(obj), obj.pk) in seen:
-            return
-        seen.add((type(obj), obj.pk))
+    for relation, obj in issued_elements([item], limit=VIEW_LIMIT):
         if not _visible(obj, user):
             others += 1
-            return
-        name = getattr(obj, 'derived_label', '') if relation in cuts else ''
+            continue
+        name = getattr(obj, 'derived_label', '') if relation in CUTS else ''
         issued.append(_own_line(relation, to_card[relation], obj, f' — {name}' if name else ''))
-    for link in issued_from([item]).filter(relation__in=list(to_card)).order_by('pk')[:VIEW_LIMIT]:
-        told(link.relation, _element(link.derived_app, link.derived_object_type, link.derived_object_id))
-    if hasattr(type(item), 'derived_from'):
-        for card in type(item).objects.filter(derived_from=item).order_by('pk')[:VIEW_LIMIT]:
-            told(_cut_relation(card), card)
     from wama.common.memory.index import rag_documents_from
-    from wama.common.utils.detail_registry import DetailRegistry
-    from wama.media_library.services import assets_of_item
-    for asset in assets_of_item(user, DetailRegistry.surface_of(type(item)) or '', item.pk):
-        told(L.RELATION_ASSET, asset)
     issued += [{'relation': L.RELATION_RAG, 'text': f"Document de votre RAG : {doc['name']}"}
                for doc in rag_documents_from(user, [item])]
     return {'origins': origins, 'issued': issued, 'others': others}

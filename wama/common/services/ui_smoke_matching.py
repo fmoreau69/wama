@@ -898,6 +898,7 @@ def check_erase_shared():
     if owner is None or admin is None or owner.pk == admin.pk:
         raise SkipScenario('il faut deux comptes de test distincts')
     cards, copies, sessions, verdicts, rows = [], [], [], [], []
+    mine = []                       # le double que le propriétaire garde de la première
     previous_tier = user_tier(admin)
 
     def exists(card):
@@ -923,6 +924,10 @@ def check_erase_shared():
         mark_used(admin, cards[1])
         copies.append(duplicate_instance(cards[1], reset_fields={'status': 'PENDING'}, for_user=admin))
         mark_used(admin, cards[2])
+        # Le propriétaire a DUPLIQUÉ la première : la modale lui dit que ce double reste à lui (la
+        # filiation, `ROUTE §10.7.17` marche ④, 2026-12-27) ; les deux autres n'en disent rien.
+        mine.append(duplicate_instance(cards[0], reset_fields={
+            'status': 'PENDING', 'batch': ConversionBatch.objects.create(user=owner, total=1)}))
         # Le niveau administrateur est prêté AVANT le geste : les arbitres d'un compte de test sont
         # des comptes de test, la demande le prévient lui.
         set_account_tier(admin, 'admin')
@@ -950,6 +955,11 @@ def check_erase_shared():
                     toast = page.locator('.wama-toast').all_inner_texts()
                     verdicts.append((any(said in t for t in toast), f'la page dit « {said} » ({toast[:1]})'))
                     page.locator('.wama-toast').evaluate_all('(ts) => ts.forEach((t) => t.remove())')
+                asked = [seen['text'] for seen in page.evaluate('() => window.__wamaConfirmSeen || []')]
+                told_kept = ['restent à vous' in text for text in asked]
+                verdicts.append((told_kept == [True, False, False],
+                                 f'la modale dit ce qui reste à son auteur, où il en reste ({told_kept})'))
+                verdicts.append((_in_plain_thread(exists, mine[0]), 'le double du propriétaire reste'))
                 verdicts.append((not errors, f'erreurs JS (propriétaire) : {errors[:1]}'))
                 verdicts.append((not _in_plain_thread(exists, cards[0]),
                                  'jamais utilisée par qui l’a reçue : effacée aussitôt'))
@@ -1012,6 +1022,9 @@ def check_erase_shared():
             from wama.common.models import Notification
             set_account_tier(admin, previous_tier)
             # Les fichiers des témoins qui restent (un geste interrompu) : la card de test et sa copie.
+            for double in mine:
+                ConversionJob.objects.filter(pk=double.pk).delete()
+                ConversionBatch.objects.filter(pk=double.batch_id).delete()
             for job in ConversionJob.objects.filter(pk__in=[c.pk for c in cards + copies]):
                 if job.input_file:
                     job.input_file.delete(save=False)

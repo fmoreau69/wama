@@ -1652,7 +1652,10 @@ MECHANISMS = (
               "(`of_file`). Marche ③ : les cards — copie ⧉, partie (UN parent, contrainte partielle), variation, "
               "extrait, écrits à la naissance (`card_born`, appelé par `duplicate_instance`) ; la card dont une "
               "entrée est le résultat (`card_of_output`), la card née d'un run du Studio ; la vue "
-              "« Filiation » du menu d'une card et de `get_item_detail` (`of_card`)",
+              "« Filiation » du menu d'une card et de `get_item_detail` (`of_card`). Marche ④ : une cession "
+              "coupe la famille à la frontière des comptes (`derived_cards.cut_families`), un effacement "
+              "retrouve par le lien les copies sans fichier, et ce que l'auteur garde se dit (`left_to`). "
+              "Marche ⑤ : le lien seul fait foi (`complete`, `manage.py complete_lineage`)",
               'wama/common/services/lineage.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.7.17',
               depends_on=('file_references',)),

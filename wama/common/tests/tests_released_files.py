@@ -632,6 +632,33 @@ class UnusedListTest(TestCase):
         self.assertEqual(sorted(kept), sorted(f['path'] for f in listed['files']))
         self.assertEqual(len(one), len(four), 'the number of queries follows the number of files')
 
+    def test_many_are_deleted_by_packets_and_the_reused_one_is_kept(self):
+        """2026-12-27 : `delete_released` relisait tout le dépôt pour CHAQUE fichier. Un paquet se
+        vérifie d'un coup, juste avant de partir ; un fichier repris entre-temps reste, dans n'importe
+        quel paquet."""
+        from unittest import mock
+
+        from wama.common.utils import file_references
+
+        def checks(n, prefix):
+            names = [self._release(f'{prefix}_{i}.wav') for i in range(n)]
+            with mock.patch.object(file_references, 'referenced_outside',
+                                   wraps=file_references.referenced_outside) as read:
+                done = released_files.delete_released(self.user, paths=[rel for rel, _p in names])
+            self.assertEqual(sorted(rel for rel, _p in names), sorted(done['deleted']))
+            self.assertFalse(any(path.exists() for _rel, path in names))
+            return read.call_count
+        with mock.patch.object(released_files, 'DELETE_CHUNK', 3):
+            self.assertEqual((1, 2), (checks(3, 'one'), checks(4, 'two')))
+            files = [self._release(f'mixed_{i}.wav') for i in range(5)]
+            reused, reused_path = files[4]
+            again = VoiceSynthesis.objects.create(user=self.user, text_file='t.txt')
+            VoiceSynthesis.objects.filter(pk=again.pk).update(audio_output=reused)
+            done = released_files.delete_released(self.user, paths=[rel for rel, _p in files])
+        self.assertEqual(([reused], 4), (done['kept'], len(done['deleted'])))
+        self.assertTrue(reused_path.exists())
+        self.assertFalse(ReleasedFile.objects.filter(user=self.user, path=reused).exists())
+
     def test_among_many_only_the_reused_and_the_lost_leave_the_list(self):
         reused, _ = self._release('reused.wav')
         lost, lost_path = self._release('lost.wav')

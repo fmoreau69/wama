@@ -164,7 +164,7 @@ _ANSWER_COMMON_CONFIRM = """(tick) => {
         // Ce que la confirmation a PROPOSÉ, relu par les gestes qui en font leur objet.
         (window.__wamaConfirmSeen = window.__wamaConfirmSeen || []).push(
             {option: !!box, extras: extras.map((b) => b.getAttribute('data-confirm-extra')),
-             text: (modal.innerText || '').slice(0, 300)});
+             text: (modal.innerText || '').slice(0, 1500)});
         if (box) box.checked = !!window.__wamaConfirmTick;
         extras.forEach((b) => {
             b.checked = !!(window.__wamaConfirmExtras || {})[b.getAttribute('data-confirm-extra')];

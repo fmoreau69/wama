@@ -617,7 +617,7 @@
                 }
                 var what = res.nature === 'lot' ? 'Lot (' + res.cards + ' card(s)) transféré' : 'Card transférée';
                 WamaApp.toast(what + ' à ' + res.to + ' (' + res.moved + ' fichier(s) déplacé(s), '
-                              + res.copied + ' copié(s))', 'success');
+                              + res.copied + ' copié(s))' + (res.kept ? '. ' + res.kept : ''), 'success');
                 if (res.nature === 'lot') {
                     // Le lot part en entier : son groupe quitte la file, rien à recalculer.
                     var group = document.querySelector('.batch-group[data-batch-id="' + c.pk + '"]');

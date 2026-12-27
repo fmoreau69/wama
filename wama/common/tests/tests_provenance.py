@@ -235,6 +235,29 @@ class AnAddressReachesTheCardThroughTheSasTest(ProvenanceMixin, TestCase):
         row = provenance_of(card, 'input_file')
         self.assertEqual(('url', self.URL, 'Mon titre.mp3'), (row.kind, row.ref, row.original_name))
 
+    def test_sending_an_input_file_as_is_leaves_its_card_its_true_origin(self):
+        """2026-12-27 : l'ENTRÉE d'une card, envoyée telle quelle à une autre app qui la pointe, est portée
+        par les deux. L'envoi écrivait « vient de ce fichier » sur la première, à la place de son
+        adresse : elle se disait issue d'elle-même. Celle qui la reçoit, elle, en vient bien."""
+        from django.core.files.base import ContentFile
+        from wama.common.utils.provenance import (input_origins, provenance_of, record_origin,
+                                                  record_provenance)
+        first, received = self._element(), self._element()
+        first.input_file.save('sent.txt', ContentFile(b'x'), save=True)
+        self.addCleanup(lambda: first.input_file.storage.delete(first.input_file.name))
+        rel = first.input_file.name
+        record_provenance(first, 'input_file', kind='url', ref=self.URL)
+        self.assertEqual(0, record_origin(rel, kind='app', ref=rel))
+        self.assertEqual(('url', self.URL), (provenance_of(first, 'input_file').kind,
+                                             provenance_of(first, 'input_file').ref))
+        # Une trace écrite à tort avant ce jour ne se lit plus comme une origine.
+        record_provenance(first, 'input_file', kind='app', ref=rel)
+        self.assertEqual([], list(input_origins(first)))
+        # Contre-épreuve : un fichier venu d'AILLEURS laisse sa trace à la card qui le porte.
+        type(received).objects.filter(pk=received.pk).update(input_file='users/0/temp/elsewhere.txt')
+        self.assertEqual(1, record_origin('users/0/temp/elsewhere.txt', kind='temp',
+                                          ref='users/0/temp/elsewhere.txt'))
+
     def test_a_sas_file_with_no_origin_keeps_its_path(self):
         """Counter-check : the inheritance reads the sas file's OWN trace, never a guess."""
         from django.conf import settings

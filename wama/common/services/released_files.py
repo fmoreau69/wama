@@ -47,12 +47,6 @@ def _norm(path) -> str:
     return str(path or '').replace('\\', '/').strip().lstrip('/')
 
 
-def still_used(path) -> bool:
-    """Une card (ou un asset de médiathèque) appelle-t-elle ce fichier ? — mesuré, jamais supposé."""
-    from wama.common.utils.file_references import is_referenced_elsewhere
-    return is_referenced_elsewhere(_norm(path))
-
-
 def release_path(path, user, origin: str = '', card=None):
     """Note que plus aucune card n'appelle `path` (relatif à MEDIA_ROOT). Ne touche pas au fichier.
     `card` : celle qui le libère — le fichier en est ISSU, la filiation l'écrit (`ROUTE §10.7.17`,
@@ -228,14 +222,24 @@ def keep_released(user, ids=None, paths=None) -> int:
         .update(announced_at=timezone.now())
 
 
+#: Combien de fichiers `delete_released` vérifie d'un coup, juste avant de les effacer.
+DELETE_CHUNK = 25
+
+
 def delete_released(user, ids=None, paths=None) -> dict:
     """LE geste explicite : supprimer des fichiers libérés (désignés par leur ligne ou leur chemin).
     Chacun est REVÉRIFIÉ — appartenance, toujours inutilisé — juste avant ; un fichier repris par
-    une card entre-temps est GARDÉ."""
+    une card entre-temps est GARDÉ. La vérification se fait par PETITS PAQUETS (`DELETE_CHUNK`), chacun
+    juste avant de l'effacer : une lecture par fichier tenait la requête des minutes pour des centaines
+    (2026-12-27)."""
     from django.conf import settings
+    from wama.common.utils.file_references import referenced_outside
     deleted, kept = [], []
-    for row in _rows_for(user, ids, paths):
-        if still_used(row.path):
+    rows, used = list(_rows_for(user, ids, paths)), set()
+    for n, row in enumerate(rows):
+        if n % DELETE_CHUNK == 0:
+            used = referenced_outside([r.path for r in rows[n:n + DELETE_CHUNK]], set())
+        if _norm(row.path) in used:
             kept.append(row.path)
             row.delete()
             continue

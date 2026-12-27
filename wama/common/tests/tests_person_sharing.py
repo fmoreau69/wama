@@ -1840,6 +1840,67 @@ class GdprErasureTest(TestCase):
         for kept in (own_double, from_double):
             self.assertTrue(_job_model().objects.filter(pk=kept.pk).exists(), kept.pk)
 
+    def test_a_copy_without_any_file_is_found_by_its_lineage(self):
+        """La filiation (`ROUTE §10.7.17` marche ④, 2026-12-27) : une card sans fichier d'entrée n'a pas
+        de provenance, sa copie chez un autre restait introuvable. La copie qu'un autre a faite d'un DOUBLE
+        que le propriétaire garde reste la sienne ; une card qui a un fichier se lit par lui seul."""
+        from django.core.files.base import ContentFile
+        from wama.common.models import InputProvenance, LineageLink
+        from wama.common.services import lineage
+        from wama.common.services.access_requests import answer_any
+        from wama.common.services.share_removal import erasure_copies
+        _job_model().objects.filter(pk=self.job.pk).update(input_file='')
+        self.job.refresh_from_db()
+        double = self._copy(self.job, self.owner)
+        double.batch = _batch(self.owner)
+        double.save(update_fields=['batch'])
+        bob_copy, from_double = self._copy(self.job, self.bob), self._copy(double, self.bob)
+        eve_copy = self._copy(bob_copy, self.eve)
+        self.assertFalse(InputProvenance.objects.filter(object_id=bob_copy.pk).exists(), 'no file')
+        self.assertEqual(2, erasure_copies(self.owner, self.batch, _job_model()), "Bob's and Eve's")
+        self._erase()
+        answer_any(self.admin, self._erase_rows().get(), True)
+        left = set(_job_model().objects.values_list('pk', flat=True))
+        self.assertEqual({double.pk, from_double.pk}, left & {double.pk, from_double.pk, bob_copy.pk,
+                                                              eve_copy.pk, self.job.pk})
+        # L'ENTRÉE d'une card d'un autre est le résultat de celle-ci : le lien suffit, et part avec elle.
+        lot = _batch(self.owner)
+        source = _job(self.owner, batch=lot)
+        source.input_file.save('again.png', ContentFile(b'again'), save=True)
+        fed = _job(self.bob)
+        lineage.record(fed, relation=LineageLink.RELATION_INPUT, source=source, path='users/x/out.wav')
+        self.assertEqual(1, erasure_copies(self.owner, lot, _job_model()))
+
+    def test_what_the_owner_made_from_it_stays_and_is_told_before_and_after(self):
+        """Marche ④ : retirer une source ne retire pas ce que son propriétaire en a tiré — la page et
+        l'assistant le DISENT avant le geste, l'avis d'effacement après. Rien tiré : rien n'est dit."""
+        from wama.common.services.lineage import _label
+        from wama.tool_api import execute_tool
+        self.client.force_login(self.owner)
+        url = reverse('common:api_partage', args=['converter', 'lot', self.batch.pk])
+        self.assertEqual('', self.client.get(url).json()['kept'])
+        double = self._copy(self.job, self.owner)
+        double.batch = _batch(self.owner)
+        double.save(update_fields=['batch'])
+        again = self._copy(double, self.owner)                  # issu de ce qui en est issu
+        again.batch = double.batch
+        again.save(update_fields=['batch'])
+        self._copy(self.job, self.bob)                          # à un autre : compté parmi les copies
+        said = self.client.get(url).json()['kept']
+        self.assertTrue(said.startswith('2 élément(s) que vous en avez tiré(s) restent à vous'), said)
+        self.assertIn(_label(double), said)
+        self.assertEqual(said, execute_tool('share_item', {'app': 'converter', 'pk': self.batch.pk,
+                                                           'batch': True}, self.owner)['kept'])
+        self.assertEqual('', self._kept_of(self.bob), 'only its owner is told')
+        from wama.common.services.share_removal import request_erasure
+        self.assertTrue(request_erasure(self.owner, self.batch, _job_model(), copies=False)['erased'])
+        self.assertEqual(2, _job_model().objects.filter(pk__in=[double.pk, again.pk]).count())
+        self.assertIn(said, Notification.objects.get(recipient=self.owner, kind='erasure_done').body)
+
+    def _kept_of(self, person):
+        from wama.common.services.share_removal import erasure_kept
+        return erasure_kept(person, self.batch, _job_model())
+
     def test_a_copy_that_came_back_to_the_eraser_stays_theirs(self):
         from wama.common.services.share_removal import erasure_copies
         share_with_person(self.owner, self.job, _job_model(), self.bob)

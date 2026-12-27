@@ -311,8 +311,12 @@ def transfer_card(user, element, recipient, consent: bool = False, *,
     _check_transferable(user, [element])
     subjects = _consent(user, [element], recipient, consent)
 
+    from wama.common.services.lineage import left_text, left_to
+    from wama.common.utils.derived_cards import cut_families
+    kept = left_text(left_to(user, [element]))           # lu AVANT que la card change de mains
     with transaction.atomic():
         _bring_inputs_back([element])
+        cut_families([element], recipient)
         lot = leave_batch(element)
         handed = _hand_over_files([element], recipient)
         key = (element._meta.label, element.pk)
@@ -331,7 +335,7 @@ def transfer_card(user, element, recipient, consent: bool = False, *,
     logger.info('[transfer] %s#%s : %s → %s (%d déplacé(s), %d copié(s))', element._meta.label,
                 element.pk, user.username, recipient.username, handed['moved'], handed['copied'])
     return {'to': recipient.username, 'moved': handed['moved'], 'copied': handed['copied'],
-            'lot': lot.pk if lot is not None else None}
+            'lot': lot.pk if lot is not None else None, 'kept': kept}
 
 
 def transfer_lot(user, lot, element_model, recipient, consent: bool = False, *,
@@ -349,8 +353,12 @@ def transfer_lot(user, lot, element_model, recipient, consent: bool = False, *,
     _check_transferable(user, objects)
     subjects = _consent(user, objects, recipient, consent)
 
+    from wama.common.services.lineage import left_text, left_to
+    from wama.common.utils.derived_cards import cut_families
+    kept = left_text(left_to(user, objects))
     with transaction.atomic():
         _bring_inputs_back(elements)
+        cut_families(objects, recipient)
         handed = _hand_over_files(objects, recipient)
         for obj in objects:
             key = (obj._meta.label, obj.pk)
@@ -371,7 +379,7 @@ def transfer_lot(user, lot, element_model, recipient, consent: bool = False, *,
                 lot._meta.label, lot.pk, len(elements), user.username, recipient.username,
                 handed['moved'], handed['copied'])
     return {'to': recipient.username, 'moved': handed['moved'], 'copied': handed['copied'],
-            'cards': len(elements)}
+            'cards': len(elements), 'kept': kept}
 
 
 # ── SE DESSAISIR d'un élément PARTAGÉ (2026-12-23, marche M1 de `WAMA_COLLABORATION §4.8`) ───────

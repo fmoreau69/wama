@@ -230,11 +230,19 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
   }
   gesture('[data-cancel-grant]', function (b) { cancelGrant(b, null); });
   // SUPPRIMER POUR TOUS (2026-12-23, `share_removal`) : rien ne part sans l'accord de chaque partage.
+  // Ce que le geste LAISSE se dit avant (2026-12-27, la filiation : `copies`, `kept` de la route).
+  function readShare(b) {
+    return fetch(shareUrl(b), { headers: { 'Accept': 'application/json' } })
+      .then(function (r) { return r.json(); }).catch(function () { return {}; })
+      .then(function (read) { return { copies: (read && read.copies) || 0, kept: (read && read.kept) || '' }; });
+  }
   gesture('[data-remove-for-all]', function (b) {
-    WamaApp.ask({ text: "Demander à chacun de ceux qui l'ont reçu d'accepter qu'il soit supprimé ? "
+    readShare(b).then(function (read) { return WamaApp.ask({ text: "Demander à chacun de ceux qui l'ont reçu d'accepter qu'il soit supprimé ? "
                   + "Il quitte votre file dès maintenant ; il ne sera supprimé que si chaque partage "
-                  + "y consent (un niveau par ses responsables), sinon il restera chez ceux qui le gardent.",
-                  okLabel: 'Demander le retrait' }).then(function (answer) {
+                  + "y consent (un niveau par ses responsables), sinon il restera chez ceux qui le gardent."
+                  + (read.copies ? ' Les ' + read.copies + " copie(s) faite(s) par d'autres à partir de lui leur restent." : '')
+                  + (read.kept ? ' ' + read.kept : ''),
+                  okLabel: 'Demander le retrait' }); }).then(function (answer) {
       if (!answer.ok) return;
       post(shareUrl(b), { remove_for_all: '1' }).then(function (res) {
         if (res && res.ok) { b.closest('.wama-cat-card').remove(); say(res.message, 'success'); }
@@ -247,13 +255,13 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
   // faites par d'autres (même jour, décision de Fabien) : comptées d'abord (la lecture de la route,
   // `copies`), proposées par une case COCHÉE — décochée, elles restent à ceux qui les ont faites.
   gesture('[data-erase]', function (b) {
-    fetch(shareUrl(b), { headers: { 'Accept': 'application/json' } })
-      .then(function (r) { return r.json().catch(function () { return {}; }); })
+    readShare(b)
       .then(function (read) {
-        const copies = (read && read.copies) || 0;
+        const copies = read.copies;
         return WamaApp.ask({ text: "Effacer cet élément PARTOUT (droit à l'effacement, RGPD) ? Il disparaît de chez "
                       + "tous ceux qui l'ont reçu, du RAG, avec ses fichiers — chacun en est prévenu. Un "
-                      + "administrateur valide la demande, sauf si personne d'autre ne s'en est servi.",
+                      + "administrateur valide la demande, sauf si personne d'autre ne s'en est servi."
+                      + (read.kept ? ' ' + read.kept : ''),
                       okLabel: "Demander l'effacement",
                       option: copies ? { label: 'Effacer aussi les ' + copies + " copie(s) faite(s) par d'autres "
                                          + "à partir de lui (un administrateur valide alors)", checked: true } : null })

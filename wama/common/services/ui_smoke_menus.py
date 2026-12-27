@@ -2898,6 +2898,11 @@ def check_card_transfer():
     item.input_file.name = f'{home}/{name}'
     item.save(update_fields=['input_file'])
     _wrap_description_in_batch(item)
+    # Le double que l'ancien propriétaire garde : le geste le DIT (`ROUTE §10.7.17` marche ④, 2026-12-27).
+    # Sans fichier : partagé, le témoin serait COPIÉ au lieu d'être déplacé.
+    from wama.common.utils.queue_duplication import duplicate_instance
+    double = duplicate_instance(item, clear_fields=['input_file'])
+    _wrap_description_in_batch(double)
     card = f".wama-card[data-id='{item.pk}']"
     before, verdicts = _session_keys(), []
     try:
@@ -2925,6 +2930,8 @@ def check_card_transfer():
                 page.wait_for_selector(card, state='detached', timeout=15000)
                 verdicts.append((page.evaluate("() => window.__wamaNoReload") == 'meme-page',
                                  'la card quitte la file sans rechargement'))
+                toast = ' '.join(page.locator('.wama-toast').all_inner_texts())
+                verdicts.append(('restent à vous' in toast, f'le double qui reste est dit ({toast[-120:]})'))
                 verdicts.append(_console(errors))
             finally:
                 nav.close()
@@ -2943,8 +2950,8 @@ def check_card_transfer():
         fresh = Description.objects.filter(pk=item.pk).first()
         if fresh is not None and fresh.input_file:
             (Path(settings.MEDIA_ROOT) / fresh.input_file.name).unlink(missing_ok=True)
-        BatchDescription.objects.filter(items__description=item).delete()
-        Description.objects.filter(pk=item.pk).delete()
+        BatchDescription.objects.filter(items__description__in=[item, double]).delete()
+        Description.objects.filter(pk__in=[item.pk, double.pk]).delete()
         source.unlink(missing_ok=True)
     return _bilan(verdicts)
 

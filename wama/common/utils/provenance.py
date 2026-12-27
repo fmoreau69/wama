@@ -204,22 +204,34 @@ def is_own_result(instance, path) -> bool:
     return bool(surface) and str(path or '').replace('\\', '/') in sorties_de(surface, instance)
 
 
+def is_own_file(instance, path) -> bool:
+    """`path` est-il à cette card — son résultat (`is_own_result`), ou un fichier qu'elle PORTE et qui vit
+    dans son domicile (`owns_file` : son entrée) ? Il n'est pas sa propre source (2026-12-27)."""
+    from wama.common.utils.file_references import card_files
+    from wama.common.utils.queue_duplication import owns_file
+    rel = str(path or '').replace('\\', '/')
+    return is_own_result(instance, rel) or (
+        owns_file(instance, rel) and rel in {name for _field, name in card_files(instance)})
+
+
 def input_origins(instance) -> list:
     """Les traces de cette card qui nomment la source d'une ENTRÉE. `record_origin` en écrivait aussi, à
-    tort, sur la card qui avait PRODUIT le fichier envoyé (jusqu'au 2026-12-26) : elles n'en sont pas."""
+    tort, sur la card d'où partait le fichier envoyé — son résultat (jusqu'au 2026-12-26) ou son entrée
+    (jusqu'au 2026-12-27) : elles n'en sont pas."""
     from wama.common.models import InputProvenance
     return [row for row in InputProvenance.objects.filter(
         app=instance._meta.app_label, object_type=type(instance).__name__,
-        object_id=instance.pk).exclude(ref='') if row.kind != 'app' or not is_own_result(instance, row.ref)]
+        object_id=instance.pk).exclude(ref='') if row.kind != 'app' or not is_own_file(instance, row.ref)]
 
 
-def sync_input_lineage(instance, user=None) -> None:
+def sync_input_lineage(instance, user=None, *, card_of=None) -> None:
     """La FILIATION des entrées (`ROUTE §10.7.17`, marche ② — 2026-12-26) : les liens « entrée » de
     la card sont EXACTEMENT les sources de ses traces, une par adresse (`lineage.replace_sources`) ; une
     trace remplacée ou oubliée emporte son lien. Le geste est celui de la trace (`input.<kind>`), d'où
     la vue de filiation dit « téléchargé depuis », « copié du dossier connecté »… Le fichier d'une app
     nomme aussi la CARD dont il est le résultat (« Envoyer vers », le nœud d'amont du Studio, marche ③) ;
-    pas pour une card découpée d'une autre, que son propre lien relie déjà. Ne lève jamais."""
+    pas pour une card découpée d'une autre, que son propre lien relie déjà. `card_of(chemin, compte)` : la
+    recherche de cette card, quand l'appelant la partage entre plusieurs. Ne lève jamais."""
     try:
         from wama.common.models import LineageLink
         from wama.common.services import lineage
@@ -228,7 +240,7 @@ def sync_input_lineage(instance, user=None) -> None:
         cut = getattr(instance, 'derived_from_id', None) is not None
         lineage.replace_sources(instance, LineageLink.RELATION_INPUT,
                                 {(ref, f'input.{kind}') for ref, kind in rows}, user=owner,
-                                card_of=lambda ref, gesture: lineage.card_of_output(ref, owner)
+                                card_of=lambda ref, gesture: (card_of or lineage.card_of_output)(ref, owner)
                                 if gesture == 'input.app' and not cut else None)
     except Exception as exc:                       # cf. l'avertissement en tête de module
         logger.debug('sync_input_lineage ignoré (%s#%s) : %s', type(instance).__name__,
@@ -272,16 +284,19 @@ def record_origin(copy_path, *, kind, ref, source_path=None):
     pour tous, jumelles comprises. Aucune logique propre : l'index des références directes
     retrouve les cards, `record_provenance` écrit. Ne lève jamais ; rend le nombre de traces.
 
-    Un fichier POINTÉ (la copie EST la source) est aussi porté par la card qui l'a PRODUIT : elle n'en
-    vient pas, elle ne reçoit pas de trace (2026-12-26 — elle se disait issue d'elle-même).
+    Un fichier POINTÉ (la copie EST la source) est aussi porté par la card d'où il part — son résultat ou
+    son entrée : elle n'en vient pas, elle ne reçoit pas de trace (2026-12-26 — elle se disait issue
+    d'elle-même ; pour une entrée, 2026-12-27 — l'envoi EFFAÇAIT la vraie origine, une adresse par ex.).
     """
     try:
         from django.apps import apps as django_apps
         from wama.common.utils.file_references import direct_references
         written = 0
+        ref_is_path = str(ref or '').replace('\\', '/') == str(copy_path or '').replace('\\', '/')
         for r in direct_references(copy_path):
             instance = django_apps.get_model(r['label']).objects.filter(pk=r['pk']).first()
-            if instance is not None and not is_own_result(instance, copy_path) and record_provenance(
+            own = instance is not None and ref_is_path and is_own_file(instance, copy_path)
+            if instance is not None and not own and record_provenance(
                     instance, r['field'], kind=kind, ref=ref,
                     original_name=Path(source_path).name if source_path else '',
                     source_path=source_path) is not None:

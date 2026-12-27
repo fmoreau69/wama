@@ -4013,11 +4013,51 @@ class VariationsOfACardTest(TestCase):
                     'derived_role', flat=True) if d.role_kind(role) == d.VARIATION]
                 self.assertEqual(len(set(roles)), len(roles), 'two variations under one role')
 
-                LineageLink.objects.all().delete()                    # a family born before the links
+                self._no_family_across_accounts(model, user, other, d)
+
+                # A family born before the links: `complete` writes them, once — the field is no longer
+                # read as lineage (marche ⑤, 2026-12-27).
+                LineageLink.objects.all().delete()
+                self.assertEqual([[], [], []], [relations(card) for card in (part, variation, extract)])
+                missing = lineage.complete()['family']
+                self.assertTrue(missing)
+                self.assertFalse(LineageLink.objects.exists(), 'counting wrote something')
+                self.assertEqual(missing, lineage.complete(apply=True)['family'])
+                self.assertEqual({'family': 0, 'input': 0, 'asset': 0}, lineage.complete())
                 self.assertEqual([['part'], ['variation'], ['extract']],
                                  [relations(card) for card in (part, variation, extract)])
                 self.assertIn(part.pk, {row['pk'] for row in lineage.of_card(source, user)['issued']})
         self.assertTrue(tried, 'no app derives cards: nothing is guarded')
+
+    def _no_family_across_accounts(self, model, user, other, d):
+        """A ceded card leaves its family (2026-12-27, `derived_cards.cut_families`): `derive_cards` finds
+        the parts of a source whoever owns them — relaunching a ceded source rewrote the parts its
+        previous owner kept, and the other way round. Its lineage still says where it comes from; a card
+        whose source is already at the new owner keeps it."""
+        from wama.common.services import lineage
+        from wama.common.services.card_transfer import transfer_card
+        source = _instance(model, user)
+        kept, ceded = d.derive_cards(source, [('drums', None), ('bass', None)], field=None)
+        transfer_card(user, ceded, other, consent=True)
+        ceded.refresh_from_db()
+        self.assertEqual((other.pk, None), (ceded.user_id, ceded.derived_from_id))
+        self.assertEqual(["Partie d'une card d'un autre compte"], [
+            row['text'] for row in lineage.of_card(ceded, other)['origins'] if row['relation'] == 'part'])
+        (again,) = d.derive_cards(source, [('bass', None)], field=None)
+        self.assertNotEqual(ceded.pk, again.pk, 'the relaunch wrote in the card of another account')
+
+        report = transfer_card(user, source, other, consent=True)
+        self.assertIn('2 élément(s) que vous en avez tiré(s) restent à vous', report['kept'])
+        source.refresh_from_db()
+        kept.refresh_from_db()
+        self.assertEqual((user.pk, None), (kept.user_id, kept.derived_from_id))
+        (theirs,) = d.derive_cards(source, [('drums', None)], field=None)
+        self.assertEqual((other.pk, True), (theirs.user_id, theirs.pk != kept.pk))
+        model.objects.filter(pk=kept.pk).update(derived_from=source)       # it joins its source
+        kept.refresh_from_db()
+        transfer_card(user, kept, other, consent=True)
+        kept.refresh_from_db()
+        self.assertEqual((other.pk, source.pk), (kept.user_id, kept.derived_from_id))
 
     def test_a_source_hands_over_to_its_variations_which_wake_it_once(self):
         """Palier 3 (2026-12-21, `WAMA_QUALITE §10.12.1` points 5-6): the source does not play the

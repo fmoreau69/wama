@@ -13328,7 +13328,7 @@ brique (`by_frame` nomme la clé d'identité ; `_links` relie d'abord par elle, 
 place, avec son seuil), sans effet par défaut — détail : `CAM_ANALYZER_CHAINE_TRAITEMENT.md`, « Repris
 le 2026-12-17 », point 2. Elle s'écrit avec son premier consommateur, pas avant.
 
-#### 10.7.17 La FILIATION — ce qui est issu de quoi, une lecture pour tout WAMA (cartographie du 2026-12-25 ; ✅ décidée le 2026-12-26 — une seule table — ; 🔄 marches ① à ③ livrées, ④ et ⑤ ⏳)
+#### 10.7.17 La FILIATION — ce qui est issu de quoi, une lecture pour tout WAMA (cartographie du 2026-12-25 ; ✅ décidée le 2026-12-26 — une seule table — ; ✅ marches ① à ⑤ livrées le 2026-12-27)
 
 **La demande (Fabien, 2026-12-25)** : *« Ne faut-il pas faire un mécanisme universel, global et commun
 dans tout WAMA pour les éléments dérivés afin de tracer ce qui est dérivé via le RAG, etc. […] Toutes
@@ -13396,7 +13396,7 @@ les copies, ni le RAG, ni les fichiers qui en sont issus, ni rien d'un dossier c
 5. ✅ par la marche ③ (2026-12-26, les trois points). **⧉ ne garde aucune parenté** (V2) ; une copie d'une piste garde le `derived_from` de l'original
    (`composer/views.py:220`, relevé, non éprouvé) ; une copie d'une card REÇUE garde un `derived_from`
    vers la card d'un autre compte (`queue_duplication._make_own`).
-6. **L'effacement RGPD, le partage et la cession ignorent les éléments issus** du même propriétaire
+6. ✅ par la marche ④ (2026-12-27). **L'effacement RGPD, le partage et la cession ignorent les éléments issus** du même propriétaire
    (pistes d'un morceau effacé, assets) : `share_removal` ne lit ni `derived_from` ni `UserAsset`.
 7. ✅ par la marche ③ (2026-12-26). **Les provenances ne s'oublient jamais** (absentes de `forget_traces`).
 
@@ -13418,7 +13418,7 @@ lecture.
   tables distinctes » (une partie a UN parent, une entrée en nourrit plusieurs) : la contrainte
   partielle tient les deux dans une seule ; à trancher.
   ↳ *(relevé du 2026-12-26 : tranché le 26/12, une seule table (`776c8b839`, `LineageLink`) ; marches ①
-  à ③ livrées (`4110f4a3f`), ④ et ⑤ à faire.)*
+  à ③ livrées (`4110f4a3f`), ④ et ⑤ le 2026-12-27.)*
 - **Écrite au geste** par les dix écrivains existants (chacun, une ligne : `lineage.record(...)`),
   sans retirer leurs champs d'abord : le lecteur d'abord, les tables ensuite (la règle de 10.7.11).
 - **Lue par UNE brique** (un service commun du substrat, à côté de `file_references`) : *ce qui est issu de X* (transitivement,
@@ -13524,10 +13524,35 @@ la base (`une_partie_a_un_parent`, contrainte partielle).
   une provenance sur la card qui avait PRODUIT le fichier, qui se disait issue d'elle-même
   (`provenance.is_own_result`).
 - Limites dites : les copies ⧉ et les cards du Studio d'avant la marche n'ont pas de lien (rien ne les
-  désignait) ; les traces de cards déjà retirées restent en base ; l'ENTRÉE d'une card envoyée telle
-  quelle à une autre app laisse encore une trace sur la première (son propre fichier pour source).
+  désignait) ; les traces de cards déjà retirées restent en base (6 198 lignes sur 6 787 mesurées le
+  2026-12-27 ; la vue ne les lit plus depuis la marche ⑤ ; ⏳ `decision:traces-de-cards-retirees` — les
+  effacer ?) ; ✅ corrigé le 2026-12-27 : l'ENTRÉE d'une card envoyée telle quelle à une autre app écrivait
+  sur la première son propre fichier pour source, à la place de sa vraie origine (`provenance.is_own_file`).
 - Contrôles : `tests_queue_delete_contract` (⧉ et retrait, chaque app), `tests_process_pipeline`
   (`VariationsOfACardTest`), `tests_send_to`, `tests_node_states` ; geste `<app>.family_gestures`.
+
+**✅ Marche ④ livrée le 2026-12-27** — la cession, l'effacement et le partage lisent le lien.
+- la CESSION : une famille ne reste pas à cheval sur deux comptes (`derived_cards.cut_families`). Défaut
+  trouvé à la lecture : `derive_cards` retrouve les pistes d'une source par `derived_from`, sans regarder
+  leur propriétaire ; relancer un morceau cédé aurait réécrit les pistes restées chez l'ancien, et
+  l'inverse (aucun cas en base ce jour-là). Le rangement est coupé dans les deux sens, sauf entre cards
+  cédées ensemble ou déjà chez le nouveau ; le lien de filiation, lui, reste ;
+- l'EFFACEMENT : la copie qu'un autre a faite d'une card SANS fichier d'entrée est retrouvée par son lien,
+  comme la card dont l'entrée est le résultat de celle qu'on efface (`share_removal._copies_by_link`) ;
+- ce que l'auteur en a TIRÉ (pistes, extraits, doubles, assets, et ce qui en est issu) reste à lui et le
+  geste le DIT : avant, dans « Effacer partout », « Supprimer pour tous » et l'outil `share_item` (`kept`) ;
+  après, dans l'avis d'effacement et le message d'une cession (`lineage.left_to`, `left_text`).
+  ⏳ `decision:effacement-et-ce-qui-en-est-tire` : proposer aussi de les effacer, par une case ?
+
+**✅ Marche ⑤ livrée le 2026-12-27** — le lien seul fait foi. Les vues (`of_file`, `of_card`) ne lisent plus
+`derived_from`, les traces ni `UserAsset.source_app` comme filiation ; ces champs restent ce qu'ils servent
+par ailleurs (le rangement d'une famille dans la file, l'index inverse des provenances, le drapeau « déjà
+rangé »), écrits au même geste que le lien. Les éléments d'avant les liens sont complétés par
+`manage.py complete_lineage --apply` (compte sans `--apply` ; à rejouer après une restauration plus
+ancienne) : 43 familles et 571 entrées ce jour-là. Un fichier libéré avant les liens garde sa note
+(`ReleasedFile.origin` est un libellé, pas une adresse).
+- Contrôles : `tests_person_sharing.GdprErasureTest`, `tests_process_pipeline.VariationsOfACardTest`,
+  `tests_provenance`, `tests_released_files` ; gestes `converter.erase_shared` et `common.card_transfer`.
 
 ### §10.8 — LA SUPERVISION DES PROCESS ET DES ROUTES : un état des lieux, des échecs qui disent leur cause, un assistant qui en est prévenu (plan acté le 2026-12-09 ; 🔄 S1 et S2 amorcés le 2026-12-10, S3 à S5 ⏳ — état au 10.8.8)
 

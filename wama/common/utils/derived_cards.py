@@ -322,6 +322,29 @@ def family_lot(source, derived):
     return None
 
 
+def cut_families(objects, new_owner) -> int:
+    """`objects` passent à `new_owner` (`card_transfer`) : une famille ne reste pas à cheval sur deux
+    comptes (2026-12-27). `derive_cards` retrouve les cards d'une source par `derived_from`, quel que soit
+    leur propriétaire : relancer une source cédée réécrivait les pistes restées chez l'ancien, et
+    l'inverse. Le lien de FAMILLE est coupé dans les deux sens, sauf entre cards cédées ensemble ou déjà
+    chez le nouveau ; son lien de FILIATION, lui, reste et dit d'où la card vient. Rend combien."""
+    inside = {(type(o), o.pk) for o in objects}
+    cut = set()
+    for obj in objects:
+        model = type(obj)
+        if not hasattr(model, 'derived_from'):
+            continue
+        parent = obj.derived_from if obj.derived_from_id else None
+        if parent is not None and (model, parent.pk) not in inside and parent.user_id != new_owner.pk:
+            cut.add((model, obj.pk))
+        for child in model._default_manager.filter(derived_from=obj).exclude(user=new_owner):
+            if (model, child.pk) not in inside:
+                cut.add((model, child.pk))
+    for model, pk in cut:
+        model._default_manager.filter(pk=pk).update(derived_from=None)
+    return len(cut)
+
+
 def family_in_one_lot(lot, model):
     """`(source, [cards dérivées])` quand `lot` est une famille rangée ENSEMBLE — une seule card
     qui ne dérive de rien, et des cards qui dérivent toutes d'elle : la forme d'avant le

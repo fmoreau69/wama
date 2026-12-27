@@ -238,8 +238,8 @@ def copies_by_others(objects, owner) -> list:
     copies de ces copies : « Dupliquer » une card reçue, « Envoyer vers » une autre app. Retrouvées
     par la PROVENANCE de leurs fichiers (`InputProvenance`, `kind='app'` : la copie garde l'adresse du
     fichier d'origine, `queue_duplication._copy_files_to`, `media_paths.copy_into_app_input`), lue
-    par son index inverse (`provenance.referenced_by`) — seul lien que WAMA écrit entre une copie et
-    sa source : une copie sans fichier ne se retrouve pas. Une entrée de la table commune des ports
+    par son index inverse (`provenance.referenced_by`) — et par la FILIATION (`_copies_by_link`,
+    2026-12-27) : une copie sans fichier n'a pas de provenance. Une entrée de la table commune des ports
     se retrouve aussi (`port_fields.copy_inputs` écrit sa provenance sous `port_provenance_field`,
     2026-12-24), et l'oublie quand elle est remplacée (`port_fields.forget_port_provenance`).
     La recherche ne part que des fichiers que l'effacement LIBÈRE (`released_files.freed_by`) : un
@@ -253,26 +253,49 @@ def copies_by_others(objects, owner) -> list:
     from wama.common.utils.provenance import referenced_by
     seen = {(o._meta.label, o.pk) for o in objects}
     found = []
-    frontier = [(freed_by(objects), owner.pk)]
+    frontier = [(objects, owner.pk)]
     while frontier:
-        paths, source_owner = frontier.pop()
+        sources, source_owner = frontier.pop()
         # L'index inverse des provenances (`provenance.referenced_by`), chemin par chemin.
-        for row in (r for rel in paths for r in referenced_by('app', rel)
-                    if r.user_id != source_owner):
+        named = [(r.app, r.object_type, r.object_id) for rel in freed_by(sources)
+                 for r in referenced_by('app', rel) if r.user_id != source_owner]
+        for app, object_type, pk in named + _copies_by_link(sources):
             try:
-                model = apps.get_model(row.app, row.object_type)
+                model = apps.get_model(app, object_type)
             except LookupError:
                 continue
-            if (model._meta.label, row.object_id) in seen:
+            if (model._meta.label, pk) in seen:
                 continue
-            seen.add((model._meta.label, row.object_id))
-            copy = model._default_manager.filter(pk=row.object_id).first()
+            seen.add((model._meta.label, pk))
+            copy = model._default_manager.filter(pk=pk).first()
             holder = owner_id_of(copy) if copy is not None else None
             if holder is None or holder in (source_owner, owner.pk):
                 continue
             found.append(copy)
-            frontier.append((freed_by([copy]), holder))
+            frontier.append(([copy], holder))
     return found
+
+
+def _copies_by_link(sources) -> list:
+    """`[(app, type, clé)]` — les cards que la FILIATION dit copiées de `sources` et que les fichiers ne
+    disent pas (`ROUTE §10.7.17`, marche ④) : celle dont l'ENTRÉE est le résultat d'une de ces cards (le
+    lien part quand l'entrée est remplacée, `provenance.sync_input_lineage`), et la copie d'une card SANS
+    fichier d'entrée. Une card qui en a un se lit par ses fichiers : sa copie dont l'entrée a été
+    remplacée n'en est plus une."""
+    from django.db.models import Q
+    from wama.common.models import LineageLink
+    from wama.common.services import lineage
+    from wama.common.utils.file_references import card_files
+    from wama.common.utils.port_fields import input_rows
+    from wama.common.utils.provenance import is_own_result
+    bare = [s for s in sources if not input_rows(s)
+            and all(is_own_result(s, name) for _field, name in card_files(s))]
+    links = lineage.issued_from(sources).filter(relation=LineageLink.RELATION_INPUT)
+    if bare:
+        links = links | lineage.issued_from(bare).filter(
+            Q(relation=LineageLink.RELATION_COPY) | Q(relation=LineageLink.RELATION_EXTRACT))
+    return [(link.derived_app, link.derived_object_type, int(link.derived_object_id))
+            for link in links.order_by('pk') if link.derived_object_id.isdigit()]
 
 
 def _level_answerer(managers: bool) -> str:
@@ -1150,6 +1173,16 @@ def erasure_copies(user, entry, element_model) -> int:
     return len(copies_by_others(_objects(entry, element_model), user))
 
 
+def erasure_kept(user, entry, element_model) -> str:
+    """Ce que l'effacement — ou le retrait pour tous — de `entry` laisse à son propriétaire
+    (`lineage.left_to`), dit AVANT le geste ; '' quand rien ne reste."""
+    from wama.common.models import owner_id_of
+    from wama.common.services.lineage import left_text, left_to
+    if element_model is None or owner_id_of(entry) != getattr(user, 'pk', None):
+        return ''
+    return left_text(left_to(user, _objects(entry, element_model)))
+
+
 def erasure_pending(obj) -> bool:
     """L'effacement RGPD de `obj` attend-il la validation d'un administrateur ?"""
     from wama.common.models import ObjectGrant
@@ -1273,11 +1306,13 @@ def erase(owner, entry, element_model, *, by=None, expired=False, copies=False,
     par d'autres (`copies_by_others`) sont effacées ensuite, chacune par ce même geste, au nom de
     l'élément d'origine (`origin`) ; une copie qui résiste se dit au journal ; `stopped` : la copie
     était en cours, son traitement a été arrêté (`_erase_copies`). Rend
-    `{'erased', 'persons', 'rag_documents', 'files', 'copies'}`."""
+    `{'erased', 'persons', 'rag_documents', 'files', 'copies', 'kept'}` — `kept` : la phrase de ce que
+    `owner` en avait tiré et garde (`lineage.left_to`), dite aussi dans son avis."""
     from wama.common.memory.index import erase_items_from_rag
     from wama.common.models import ObjectGrant
     from wama.common.services.access_requests import _label, withdraw_offers
     from wama.common.services.card_transfer import _cession_lines, _persons_in_force
+    from wama.common.services.lineage import left_text, left_to
     from wama.common.services.released_files import delete_released, freed_by
     from wama.common.services.sharing import _family_label
     from wama.common.utils.batch_common import batch_model_for, leave_batch
@@ -1299,6 +1334,7 @@ def erase(owner, entry, element_model, *, by=None, expired=False, copies=False,
             _withdraw_person(objects, person, owner)
         _withdraw_scope(objects, owner)
         files = freed_by(objects)
+        kept = left_text(left_to(owner, objects))
         # Le texte gardé par « Garder aussi dans mon RAG » part aussi (Q1, 2026-12-25) : lu sur
         # ses fichiers, avant qu'ils partent.
         rag = erase_items_from_rag(objects, paths=files, owner=owner)
@@ -1327,10 +1363,11 @@ def erase(owner, entry, element_model, *, by=None, expired=False, copies=False,
                       f"« {label} », votre copie de « {origin} », a été effacée",
                       body=(f"{family} : « {label} » était une copie de « {origin} », dont l'auteur a "
                             "demandé l'effacement (RGPD), copies comprises. Elle n'existe plus dans "
-                            "WAMA." + (" Son traitement en cours a été arrêté." if stopped else '')),
+                            "WAMA." + (" Son traitement en cours a été arrêté." if stopped else '')
+                        + (f' {kept}' if kept else '')),
                       url='', app=app)
         return {'erased': True, 'persons': len(persons), 'rag_documents': rag,
-                'files': len(deleted), 'copies': 0}
+                'files': len(deleted), 'copies': 0, 'kept': kept}
     how = (f"validé par {_who(by)}, administrateur" if by is not None
            else "faute de décision d'un administrateur dans le délai" if expired else "")
     # Une copie qui a résisté se DIT (relecture du 2026-12-24) : elle reste chez son titulaire.
@@ -1341,13 +1378,14 @@ def erase(owner, entry, element_model, *, by=None, expired=False, copies=False,
                   body=(f"{family} : effacé" + (f" ({how})" if how else '') + f" — chez "
                         f"{len(persons)} personne(s) qui l'avaient reçu, {erased_copies} copie(s) "
                         f"faite(s) par d'autres, {rag} document(s) du RAG, {len(deleted)} fichier(s). "
-                        "Seule reste la trace de ses partages (qui, quand), sans contenu." + resisted),
+                        "Seule reste la trace de ses partages (qui, quand), sans contenu." + resisted
+                        + (f' {kept}' if kept else '')),
                   url='', app=app)
     logger.info('[erasure] %s#%s effacé (%s) : %d personne(s), %d copie(s), %d document(s) RAG, '
                 '%d fichier(s)', entry._meta.label, entry.pk, how or 'aussitôt', len(persons),
                 erased_copies, rag, len(deleted))
     return {'erased': True, 'persons': len(persons), 'rag_documents': rag, 'files': len(deleted),
-            'copies': erased_copies, **({'copies_left': left} if left else {})}
+            'copies': erased_copies, 'kept': kept, **({'copies_left': left} if left else {})}
 
 
 def _erase_copies(copies, origin: str) -> int:
