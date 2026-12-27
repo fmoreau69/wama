@@ -6597,7 +6597,7 @@ commune) — à tirer de la déclaration de l'app quand le Detector la reprendra
 29,6 s par image sur une foule — réservé aux concepts qu'aucun détecteur dédié ne couvre, et la
 vidéo attend D (suivi par SAM3 entre images-clés).
 
-### 17ter. Reconstruction 2D→3D + chaîne objets 3D (consigné 2026-08-18 — NON ouvert)
+### 17ter. Reconstruction 2D→3D + chaîne objets 3D (consigné 2026-08-18 ; 🔄 ouvert — l'ensemble de la 3D : 17ter.1)
 
 > Cas d'usage moteur (Fabien 18/08, domicile = `STUDIO_VISION.md` chaîne 3) : photo de véhicule(s)
 > → segmentation (detector §17bis) → reconstruction 3D → médiathèque → passerelle **virtualib**
@@ -6815,6 +6815,126 @@ direct et sous-exploité** : (b) rend un GLB dans le navigateur — c'est le MÊ
 que le trou 2 (preview médiathèque) et que le rendu (a) ci-dessus. Vendoriser three.js une
 fois sert les trois. L'« avatar avancé intégré dans un décor » (chaîne 4 studio) est la
 rencontre des deux chantiers : avatar rendu + insertion dans une scène générée (point 6).
+
+#### 17ter.1 LA 3D DANS WAMA — intentions de Fabien (2026-12-27) et proposition de construction (⏳ rien de construit)
+
+> 📜 **Fabien, 2026-12-27** : *« La 3D pourrait prendre une place importante dans WAMA. […] passer d'une photo 2D à
+> un objet 3D utilisable en simulation, passer d'une vidéo 2D à une scène 3D utilisable en simulation, […] transformer
+> des situations routières analysées dans le cam analyzer en scènes 3D rejouables en simulation de conduite, […]
+> animer des objets (3d_Animator ?). Le Modeler (3d_Modeler) n'est qu'une pièce du puzzle. D'ailleurs doit-il avoir
+> des domaines par catégorie d'objets 3D ? Par exemple personnages, animaux, véhicules, décors […] un 3d_Printer pour
+> passer d'un objet 3D à une version imprimable et éditable directement dans WAMA, qui pourrait être connecté à des
+> imprimantes 3D pour lancer directement les impressions. […] toujours dans l'image d'un LEGO. »* Puis, le même jour, avec une liste de
+> projets repérés (table plus bas) : *« J'aimerais aussi pouvoir jouer un avatar à partir de la vidéo en temps réel et
+> enregistré pour reproduire en simulation aussi. »*
+
+**Le principe proposé : ce qui relie les pièces n'est pas une app, c'est l'OBJET 3D et ce qu'on MESURE de lui.** Le
+mécanisme existe, il a relié le Modeler à l'Avatarizer sans une ligne propre à ce couple : le fichier porte des ATTRIBUTS
+(`natures.py`, nature `object3d`), le consommateur déclare ce qu'il EXIGE, `input_attribute_verdict` tranche. Chaque
+usage devient une liste d'exigences :
+
+| usage | ce qu'il exige de l'objet | aujourd'hui |
+|---|---|---|
+| avatar parlant | squelette, visage ARKit, visèmes | ✅ mesurés |
+| simulation | taille RÉELLE en mètres, axes et pose au sol, nombre de faces, forme de collision, pièces séparées (roues) | ⏳ `units` et `scale` sont DÉCLARÉS par la nature, la sonde ne les mesure pas (`media_probe.probe_object3d`) ; les autres n'existent pas |
+| animation | un squelette, ou des pièces mobiles nommées | 🔄 `rigged` seul |
+| impression | volume fermé, millimètres, tient sur le plateau, épaisseur minimale | ⏳ rien |
+
+La **mise en état** (échelle, axes, sol, allègement, fermeture, collision) est UN process commun et déterministe, joué
+par l'hôte Blender (`common/utils/blender_host`) : le Modeler, le Converter et l'impression l'emploient, aucun ne l'écrit.
+
+**Les pièces, et pourquoi chacune est une app, un domaine ou une fonction** (critère de `app_modes.py` : un domaine
+se justifie quand les RÉGLAGES et le workflow divergent, pas quand la nature de l'objet diverge) :
+
+| pièce | forme | entrée → sortie | s'appuie sur |
+|---|---|---|---|
+| **Modeler** — fabriquer | app, trois DOMAINES : **Personnages** (des réglages ; `character`, ✅), **Objets** (une ou des photos), **Scènes** (une vidéo) | réglages / image / vidéo → `3d` | `create`, `studio.image_to_3d` (écrit le 13/09, jamais exécuté, TripoSR non installé), l'hôte Blender |
+| **Animator** — donner un mouvement | app | objet `3d` + un MOUVEMENT (caméra en direct, vidéo, texte, images clés) → `3d` animé et sa vidéo | « Jouer un avatar » ci-dessous ; l'axe, les pistes et les images clés (`ROUTE §10.7.15`) ; l'Avatarizer garde la parole filmée |
+| **Printer** — imprimer | app (machine, matière, couches, supports : une surface de réglages à elle) | `3d` → fichier d'impression, puis la machine | un trancheur installé par la route `library`, comme Blender ; les imprimantes en famille de « Mes connexions » (`accounts/connections.register_family`) |
+| **Conversions 3D** | une nature de plus au Converter (intention du 30/08, ci-dessus) | `3d` → `3d` | l'hôte Blender ; `3mf` manque à `OBJECT3D_EXTENSIONS` |
+| **Situation → scène rejouable** | FONCTION du Lab, pas une app | session du cam_analyzer → une scène | ci-dessous |
+
+**Les catégories (véhicule, animal, mobilier, végétal, bâtiment, signalisation) : un ATTRIBUT de l'objet, pas des
+domaines du Modeler.** Une photo de voiture et une photo de chien prennent la même entrée, les mêmes réglages et le même
+moteur : des onglets demanderaient à la personne de classer ce que la machine reconnaît (l'erreur corrigée au Converter
+le 2026-08-23). La catégorie est PROPOSÉE par la détection, corrigeable (`Attr.on_add`, `Attr.estimate`), puis elle
+sert : taille réelle plausible, pièces à séparer, squelette à poser, filtre de la médiathèque. Un domaine de plus
+s'ouvrira le jour où un moteur aura ses réglages à lui (un véhicule PARAMÉTRIQUE, comme le personnage l'est).
+⏳ `decision:modeler-domaines-par-maniere` les trois domaines ci-dessus, et la catégorie en attribut ?
+
+**La situation routière rejouable part de MESURES, pas d'un modèle génératif.** Le cam_analyzer a déjà les trajectoires en
+mètres, est/nord (`world_en`), les types stables, les marquages au sol (`cam_analyzer.world_markings`) ; le monde Data a
+les routes (`osm_road_map`, `ign_road_map`) et les bâtiments avec hauteur et altitudes (`geo/ign_vector.py`). La scène
+les POSE ; les véhicules viennent de la médiathèque, par catégorie et dimensions. Limites à dire dans la scène : `world_en`
+est PLAT (deux coordonnées, pas de relief), la position porte l'incertitude mesurée (`placement_spread`), ce que les
+caméras n'ont pas vu manque. Formats publics visés : ASAM OpenDRIVE (la route) et OpenSCENARIO (les mouvements),
+qu'esmini rejoue sans simulateur, donc de quoi VÉRIFIER chez nous ; ce que lit le simulateur du labo reste à dire
+(`WAMA_APPRENTISSAGE` A-Q1, A-Q4).
+Une photo ou une vidéo de rue porte des plaques et des visages : ils finiraient dans la TEXTURE de l'objet — le
+floutage de l'Anonymizer passe avant la reconstruction.
+
+**Ce que serait une « scène ».** Un fichier de géométrie reste un média `3d`. Une scène est un DOCUMENT : quels objets, où,
+comment ils bougent, sur quelle route — il DÉSIGNE les objets, il ne les recopie pas (précédent : le document de
+`detections`, `common/utils/detections.py`). Il vit au commun, parce que le Lab le produit et que les Médias le lisent ; ses
+parties sont une COMPOSITION, ses mouvements des pistes sur l'axe. ⚠ Ce n'est pas le jumeau `OBJECT_3D` retiré le
+17/09 : une scène et un fichier 3D ne disent pas la même chose. ⚠ Le mot « scène » désigne déjà les vues de données de
+`WAMA_SCENES_3D`.
+⏳ `decision:scene-3d-document` un type de donnée commun pour la scène, et sous quel nom ?
+
+**Imprimer agit sur une machine réelle** : lancer une impression demande TOUJOURS un accord, réglage « auto » compris
+(plateau libre, matière : rien de cela ne se voit d'ici). Modifier avant d'imprimer : dans WAMA, les gestes simples
+(taille, orientation, coupe, évidement, texte gravé), gardés en liste réversible, la source intacte ; la sculpture
+reste à Blender.
+
+**Noms** : un module Python ne peut pas commencer par un chiffre (`3d_modeler` ne s'importe pas) — clés `modeler`,
+`animator`, `printer`, libellés affichés « Modeler 3D »… Promouvoir le Modeler tel qu'il est ne ferme rien : son domaine est
+déjà nommé, les deux autres s'ajouteront à côté.
+
+**Jouer un avatar, en direct ou depuis une vidéo : deux captures, UN mouvement.** Ce qu'on garde est le MOUVEMENT (la
+pose du squelette et du visage dans le temps), pas la vidéo ; il se rejoue sur n'importe quel personnage, et part en
+simulation. Il se lit sur l'axe, se coupe et se corrige comme toute piste.
+· **En direct** : dans le navigateur, l'image ne quitte pas le poste. La librairie MediaPipe déjà vendorisée, celle des
+gestes de la main, porte aussi le corps et le visage, formes d'expression comprises (`PoseLandmarker`, `FaceLandmarker`
+dans `vision_bundle.mjs`) ; les personnages du Modeler portent le visage ARKit. Manquent les deux modèles, par la
+route, et le report sur le squelette. C'est l'intention « contrôleurs corporels » de `WAMA_VISION_COMPLET §11.4`.
+· **Depuis une vidéo** : une tâche GPU, plus juste — FlowHMR (table), exporté en NPZ ou FBX.
+· **Vers le simulateur** : le fichier animé d'abord ; le flux en direct ensuite (LSL, `WAMA_VISION_COMPLET §11.4`).
+Un mouvement capté reste une donnée de la personne filmée, même sans son image.
+
+**Maillage ou gaussiennes : l'objet doit DIRE lequel il est.** Une bonne part des projets récents rendent des
+« gaussiennes » (3DGS) : très fidèles à l'image, mais sans surface — ni collision, ni impression, ni squelette. Pour la
+simulation, les objets sont des MAILLAGES ; les gaussiennes peuvent servir de décor lointain. Les deux s'écrivent en
+`.ply`, que la nature `object3d` accepte sans les distinguer : un attribut mesuré de plus à la sonde.
+
+**Les projets repérés, lus à leur dépôt le 2026-12-27** (aucun essayé ; une licence de dépôt ne dit rien des poids ni des
+dépendances, à relire AU FICHIER avant tout manifeste) :
+
+| projet | ce qu'il fait | licence du dépôt | sa place ici |
+|---|---|---|---|
+| **FlowHMR** (`flowhmr/flowhmr`) | vidéo → mouvement 3D d'une personne, choisi parmi plusieurs ; jugé par un simulateur physique | Apache 2.0 ; dépend de SAM 3D Body et du corps SMPL-H (inscription, licence à lire) | **Animator**, vidéo. 6 à 11 Go en caméra fixe, 17 à 32 Go en caméra mobile (leurs mesures, A100) |
+| **SAM 3D Body** | image → corps entier, mains et pieds | SAM License | brique de FlowHMR ; pose d'un piéton sur une photo |
+| **MAVE** | plan filmé → `.blend` ÉDITABLE en volumes simples : mesurer, construire par un agent, vérifier | MIT | **la méthode du domaine Scènes** : c'est notre document de scène, et l'assistant a déjà Blender et le regard à quatre vues |
+| **UniForge3D** | quelques photos sans pose → objet complet | MIT (`xibushu/UniForge3D`, l'original ; le lien donné en est une copie) | **Modeler, Objets**, à plusieurs photos ; bâti sur TRELLIS.2 |
+| **Idol** | une photo → gaussiennes, 7,2 Go, moins de 2 s annoncés | Apache 2.0 ; emploie le VAE de FLUX.2-dev et DINOv3, à accès contrôlé | aperçu ou décor ; pas de maillage |
+| **InfiniSplat v3** | N images, rues comprises → gaussiennes, points et caméras | licence à ENREGISTREMENT : libre pour la recherche ; projet d'un organisme à déclarer | **Modeler, Scènes** : le décor autour d'une situation |
+| **Hi3D v1.0** | affine un maillage grossier d'après une photo | licence propre, usage commercial sous conditions | étape facultative d'Objets ; validé sur une carte de 96 Go, le reste n'est pas mesuré |
+| **HairDeck** | image → cheveux animables, style ANIME, sortie VRM | Apache 2.0 ; DINOv3 et SAM 3 | coiffures stylisées ; ne règle pas la mèche de nos personnages réalistes |
+| **Open Reality View** | caméras autour d'une voiture → monde 3D | NON COMMERCIAL ; LiDAR et boîtes du jeu de données ; 55 à 60 Go ; 0,2 image/s | à LIRE pour le cam_analyzer (même montage), pas à intégrer |
+| **WeVisOne-VL 4B** | détecte, désigne, compte, détoure sur consigne | Apache 2.0 | pas de la 3D : le Detector (§17bis), et le détourage AVANT photo → objet |
+| **Reshoot 4D** | refilme une vidéo d'une autre caméra | AGPL 3.0, nœuds ComfyUI | pas un objet 3D : vidéo → vidéo, une idée pour l'Imager ; ~30 min par plan sur 24 Go |
+| **Steppe** | agrandit dans l'espace latent de Wan 2.1 et H3-Video | non lue | pas de la 3D : prospection Imager / Enhancer |
+
+Lus par la recherche seule, à comparer au même banc : TRELLIS.2 (MIT, maillage GLB et matières ; 24 Go selon une fiche
+tierce), SAM 3D Objects (SAM License), PhysX-Anything (objets articulés), MapAnything (Apache 2.0, métrique), UniRig
+(squelette automatique, animaux compris) et son successeur SkinTokens. ⚠ La tâche `image-to-3d` n'a pas de contrat dans
+`backend_inventory.TASK_CONTRACTS` : à écrire AVANT le deuxième moteur, sinon le rôle `backend` n'a rien à lire.
+
+**Ordre proposé** — chaque marche sert seule : ① le socle (attributs mesurés, mise en état, conversions 3D) ; ② le
+domaine Objets, essayé sur de vraies photos de véhicules, les modèles comparés au même banc ; ③ UNE situation du
+cam_analyzer rejouée, d'abord avec des boîtes aux bonnes dimensions, puis avec les véhicules de ② ; ④ Animator,
+en commençant par « jouer un avatar » ;
+⑤ Printer ; ⑥ le domaine Scènes, le plus proche de la recherche. ③ ne dépend que de ① pour ses formats : elle peut
+passer devant ② ; le direct de ④ ne dépend de rien d'autre que des personnages déjà faits. ⏳ `decision:ordre-du-chantier-3d` cet ordre ?
 
 ## 18. Réorganisation de l'arbre en MONDES — **1ʳᵉ marche FAITE le 2026-08-22 (monde Data)**
 

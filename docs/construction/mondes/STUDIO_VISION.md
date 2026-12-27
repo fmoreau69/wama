@@ -201,7 +201,7 @@ aussi grosse qu'un générateur de films n'ajoute qu'un port.
 > (D1) ; rien n'en est construit : ce que porte chaque étage,
 > la page de montage simplifiée et les décisions sont en `ROUTE §10.7`.
 
-### 3. Chaîne OBJETS 3D — de la photo au prop de simulation (idée Fabien 2026-08-18)
+### 3. Chaîne OBJETS 3D — de la photo au prop de simulation (idée Fabien 2026-08-18 ; l'ensemble de la 3D : `ROADMAP §17ter.1`)
 **Cas d'usage** : image contenant un/des véhicules → **segmentation** (future app **detector**,
 YOLO/SAM3 — périmètre = ROADMAP §17bis) → **reconstruction 2D→3D** (modèle mono-image → mesh
 texturé) → objet 3D collecté dans la **médiathèque WAMA**, puis **passerelle vers virtualib**

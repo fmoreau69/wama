@@ -709,7 +709,7 @@ L'objectif n'est jamais « générer une image » mais une **création contrôl�
 références, contraintes, provenance conservée. Cohérence de personnages inter-scènes et direction
 artistique persistante : entre `[INGÉNIERIE]` et `[RECHERCHE]` — prototyper avant de promettre.
 *(2026-10-26 : image → objet 3D écrit, non exécuté, 2026-09-13 ; l'avatar 3D de l'assistant est en
-médiathèque, 2026-10-21.)*
+médiathèque, 2026-10-21.)* *(⏳ 2026-12-27 : la place de la 3D dans WAMA — modeler, animer, imprimer, rejouer une situation, jouer un avatar : `ROADMAP §17ter.1`.)*
 
 ## 6.2 Médiathèque créative ✅ (socle) 🔄 (sémantique)
 
