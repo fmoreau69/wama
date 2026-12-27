@@ -13,7 +13,7 @@ from django.contrib.auth.models import Group, User
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
-from wama.accounts import directory, directory_consent, role_requests
+from wama.accounts import directory, directory_consent, role_requests, welcome
 from wama.accounts import ldap as account_ldap
 from wama.accounts.ldap_backend import WamaLDAPBackend
 from wama.accounts.models import AccessGrant
@@ -272,20 +272,88 @@ class DirectoryConsentTests(TestCase):
         landed = self._login(zoe, next='/converter/')
         self.assertEqual(f"{reverse('accounts:profile')}?welcome=1&next=%2Fconverter%2F", landed['Location'])
         page = self.client.get(landed['Location']).content.decode()
-        self.assertIn('id="directoryWelcomeModal"', page)
+        self.assertIn('id="welcomeModal"', page)
         self.assertIn('data-next="/converter/"', page)
-        self.assertEqual(2, page.count('data-directory-consent'), "la carte du profil et le panneau")
+        self.assertEqual(2, page.count('data-directory-consent'), "la carte du profil et la fenêtre")
         self.assertIn('accounts/js/directory-consent.js', page)
         # Une adresse du dehors glissée dans `next` ne sort pas de l'instance.
         forged = self.client.get(reverse('accounts:profile'), {'welcome': 1, 'next': 'https://evil.example/'})
         self.assertIn('data-next=""', forged.content.decode())
+        # « Terminer » répond aux deux questions : la fenêtre ne revient plus.
         self._post({'acknowledge': True})
+        self.client.post(reverse('accounts:welcome-done'))
         self.client.logout()
         again = self._login(User.objects.get(pk=zoe.pk), next='/converter/')
         self.assertEqual('/converter/', again['Location'])
         calm = self.client.get(reverse('accounts:profile'), {'welcome': 1}).content.decode()
-        self.assertNotIn('id="directoryWelcomeModal"', calm)
+        self.assertNotIn('id="welcomeModal"', calm)
         self.assertEqual(1, calm.count('data-directory-consent'))
+
+    def _step_keys(self, user, **kwargs):
+        return [step['key'] for step in welcome.steps(User.objects.get(pk=user.pk), **kwargs)]
+
+    def test_skipping_the_presentation_does_not_answer_the_directory_question(self):
+        """Décision du 2026-12-26 : deux questions, deux réponses — dans les DEUX sens."""
+        zoe = self._came('zoe.martin')
+        self.assertEqual(['directory'], self._step_keys(zoe),
+                         "un compte d'avant l'accueil ne revoit que la question restée ouverte")
+        self._login(zoe)
+        self.assertEqual([step['key'] for step in welcome.STEPS], self._step_keys(zoe))
+        self.assertTrue(self.client.post(reverse('accounts:welcome-done')).json()['success'])
+        self.assertEqual(['directory'], self._step_keys(zoe))
+        self.assertTrue(directory_consent.pending(User.objects.get(pk=zoe.pk)))
+        page = self.client.get(reverse('accounts:profile'), {'welcome': 1}).content.decode()
+        modal = page[page.index('id="welcomeModal"'):]
+        self.assertIn('data-consent-roles', modal, "sans l'étape des applications, le métier se demande ici")
+        self.assertNotIn('data-welcome-skip', modal, "rien à passer : il ne reste que la question")
+        # L'autre sens : répondre à l'annuaire ne fait pas disparaître la présentation.
+        welcome.save_user_app_settings(zoe, welcome.SETTING_APP, {welcome.SETTING_NAME: True})
+        self._post({'acknowledge': True})
+        self.assertTrue(welcome.pending(User.objects.get(pk=zoe.pk)))
+
+    def test_only_a_person_who_never_came_is_greeted_and_anyone_can_open_it_again(self):
+        from django.utils import timezone
+        came = User.objects.create_user('came.before', password='x', last_login=timezone.now())
+        self.client.post(reverse('accounts:login'), {'username': 'came.before', 'password': 'x'})
+        self.assertFalse(welcome.pending(came), "un compte d'avant n'est pas interrompu")
+        self.client.logout()
+        new = User.objects.create_user('ana.new', password='x')
+        landed = self.client.post(reverse('accounts:login'), {'username': 'ana.new', 'password': 'x'})
+        self.assertEqual(f"{reverse('accounts:profile')}?welcome=1", landed['Location'], 'un compte LOCAL aussi')
+        self.assertEqual(['start', 'apps', 'look'], self._step_keys(new))
+        robot = User.objects.create_user('wama_robot_x', password='x')
+        welcome.greet(robot)
+        self.assertFalse(welcome.pending(robot), "un compte de test n'est pas une personne")
+        self.client.force_login(came)
+        page = self.client.get(reverse('accounts:profile')).content.decode()
+        self.assertNotIn('id="welcomeModal"', page)
+        self.assertIn('?welcome=again', page)
+        self.assertIn('id="welcomeModal"',
+                      self.client.get(reverse('accounts:profile'), {'welcome': 'again'}).content.decode())
+        # Un compte LOCAL n'a pas d'étape d'annuaire, donc pas son composant dans la fenêtre.
+        self.assertEqual(['start', 'apps', 'look'], self._step_keys(came, again=True))
+
+    def test_the_welcome_offers_exactly_the_applications_the_person_may_open(self):
+        """Le droit d'abord, la préférence ensuite : une app masquée y reste, décochée."""
+        from wama.accounts.permissions import accessible_apps, all_gated_apps
+        from wama.common.services.subscriptions import definir
+        ana = User.objects.create_user('ana.local', password='x')
+        ana.groups.add(Group.objects.get_or_create(name=f'{GROUP_PREFIX}recherche')[0])
+        allowed = set(accessible_apps(ana, all_gated_apps()))
+        offered = {app['id']: app for group in welcome.app_choices(ana) for app in group['apps']}
+        self.assertTrue(offered)
+        self.assertLessEqual(set(offered), allowed)
+        self.assertTrue(all(app['subscribed'] for app in offered.values()))
+        # Une icône sans sa famille (« fa-… » seul) se dessine en carré vide : vu à l'écran le 2026-12-27.
+        self.assertEqual([], [key for key, app in offered.items() if len(app['icon'].split()) < 2])
+        hidden = sorted(offered)[0]
+        definir(ana, 'app', hidden, False)
+        after = {app['id']: app['subscribed'] for group in welcome.app_choices(ana) for app in group['apps']}
+        self.assertEqual(set(offered), set(after))
+        self.assertEqual([hidden], [key for key, on in after.items() if not on])
+        self.client.force_login(ana)
+        page = self.client.get(reverse('accounts:profile'), {'welcome': 'again'}).content.decode()
+        self.assertEqual(len(offered), page.count('data-abo-toggle'))
 
     # ── Un rôle métier se demande ───────────────────────────────────────────────────────────
 

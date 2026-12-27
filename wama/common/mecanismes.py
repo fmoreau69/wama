@@ -5511,6 +5511,18 @@ MECHANISMS = (
               annexes=('wama/accounts/role_requests.py',
                        'wama/accounts/static/accounts/js/directory-consent.js',
                        'wama/accounts/tests/tests_directory_consent.py')),
+    Mechanism('welcome', "Accueil d'un nouvel utilisateur",
+              "La fenêtre à étapes de la première connexion : une étape = une entrée de `STEPS` et son "
+              "gabarit (présentation, données d'annuaire, applications, préférences). Elle ne garde aucun "
+              "réglage : chaque étape montre un contrôle existant (demande de métier, abonnement au menu, "
+              "jumeaux des contrôles du profil par `data-mirror`). Deux états distincts — la présentation "
+              "(`waiting`, posée par `greet` avant la toute première connexion d'une personne, levée par "
+              "`dismiss`) et la question des données d'annuaire, à laquelle passer ne répond pas ; se "
+              "rouvre depuis « Mon profil »",
+              'wama/accounts/welcome.py',
+              'docs/construction/exploitation/PROFILES_PERMISSIONS.md',
+              annexes=('wama/accounts/static/accounts/js/welcome.js',),
+              depends_on=('directory_consent',)),
     # Rattaché le 2026-08-27 : c'est le POINT UNIQUE DE DÉCISION de l'accès aux apps (tier ×
     # rôles), et il n'était sur aucune carte. Son absence s'est payée — la fermeture du compte de
     # service `anonymous` avait été faite à la main sur la base vivante, donc défaite par toute

@@ -590,9 +590,177 @@ def check_profile_digest():
     return (not faults), ' · '.join(faults or steps)
 
 
+#: L'étape des données d'annuaire n'existe que pour un compte d'annuaire, que les comptes de test ne sont
+#: pas : l'onglet est ajouté à la page servie, avec une adresse qui compte les réponses.
+WELCOME_PROBE_PATH = '/__directory_probe/'
+WELCOME_PROBE_TAB = ('<li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="pill" '
+                     'data-bs-target="#welcome-start" data-welcome-step="directory">Sonde</button></li>')
+
+
+def check_welcome_window():
+    """(ok, détail) de la fenêtre d'accueil d'un nouvel utilisateur (`accounts/welcome.py`, 2026-12-27).
+
+    1. rien n'attend : la page ne s'ouvre pas sur elle ; la présentation attend : ses étapes se montrent ;
+    2. « Mes applications » : une bascule masque l'app du menu, en base, puis la rend ;
+    3. « Mes préférences » : un thème choisi là s'applique à la page et s'enregistre, la réponse se lit
+       DANS la fenêtre ; « Terminer » n'est offert qu'à la dernière étape ;
+    4. « Plus tard » ne répond à rien ; « Passer » lève la présentation et ne répond PAS aux données
+       d'annuaire ; « Terminer » n'y répond que si leur étape a été VUE ;
+    5. « Revoir l'accueil » la rouvre ; au téléphone, elle ne déborde pas.
+    Thème, applications et présentation d'avant rétablis ; zéro erreur JS."""
+    from django.contrib.auth import get_user_model
+    from django.urls import reverse
+    from playwright.sync_api import sync_playwright
+
+    from wama.accounts import welcome
+    from wama.common.models import ElementPreference
+    from wama.common.services.nightly_tests import SkipScenario
+    from wama.common.services.subscriptions import masques
+    from wama.common.themes import save_theme_choice, theme_choice
+    from wama.common.utils.user_settings import save_user_app_settings
+
+    user = get_user_model().objects.filter(username=ACCOUNT, is_active=True).first()
+    if user is None:
+        raise SkipScenario(f"compte de test `{ACCOUNT}` absent")
+    was_waiting, theme_before, hidden_before = welcome.waiting(user), theme_choice(user), masques(user, 'app')
+    url = f"{BASE_URL.rstrip('/')}{reverse('accounts:profile')}"
+    sessions_before = _session_keys()
+    session = open_session(user)
+    faults, steps, js_errors, answered = [], [], [], []
+
+    def expose():
+        save_user_app_settings(user, welcome.SETTING_APP, {welcome.SETTING_NAME: True})
+
+    def expect(condition, fault):
+        if not condition:
+            faults.append(fault)
+
+    def with_directory_step(route):
+        response = route.fetch()
+        body = response.text().replace('data-welcome-url="', f'data-url="{WELCOME_PROBE_PATH}" data-welcome-url="', 1)
+        start = body.find('id="welcome-tab-start"')
+        cut = body.find('</li>', start) + len('</li>') if start >= 0 else 0
+        route.fulfill(response=response, body=body[:cut] + WELCOME_PROBE_TAB + body[cut:] if cut else body)
+
+    def answer_directory(route):
+        answered.append(route.request.post_data or '')
+        route.fulfill(json={'success': True})
+
+    try:
+        welcome.dismiss(user)
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                ctx = browser.new_context(viewport={'width': 1500, 'height': 950})
+                ctx.add_cookies(_cookie(session.session_key))
+                page = ctx.new_page()
+                page.on('pageerror', lambda e: js_errors.append(f"pageerror: {e}"[:200]))
+
+                def arrive(query='?welcome=1'):
+                    resp = page.goto(url + query, wait_until='domcontentloaded', timeout=PAGE_TIMEOUT_MS)
+                    return _exiger_la_page(page, resp, url)
+
+                def opened():
+                    page.wait_for_selector('#welcomeModal.show', timeout=15000)
+                    page.wait_for_timeout(400)
+
+                def leave(selector):
+                    with page.expect_navigation(timeout=PAGE_TIMEOUT_MS):
+                        page.click(selector)
+
+                # 1. Rien n'attend, puis la présentation attend.
+                if wrong := arrive():
+                    return wrong
+                expect(page.locator('#welcomeModal').count() == 0, "la fenêtre s'ouvre alors que rien n'attend")
+                _in_plain_thread(expose)
+                arrive()
+                opened()
+                tabs = page.eval_on_selector_all('[data-welcome-step]', 'els => els.map(e => e.dataset.welcomeStep)')
+                expect(tabs == ['start', 'apps', 'look'], f"étapes montrées : {tabs}")
+                steps.append(f"{len(tabs)} étapes")
+
+                # 2. Une application masquée, puis rendue.
+                page.click('[data-welcome-next]')
+                toggle = page.locator('#welcome-apps [data-abo-toggle]:checked').first
+                toggle.wait_for(state='visible', timeout=10000)
+                app = toggle.get_attribute('data-abo-id')
+                switch = page.locator(f'#welcome-app-{app}')
+                for wanted in (False, True):
+                    with page.expect_response(lambda r: r.request.method == 'POST', timeout=15000):
+                        switch.set_checked(wanted)
+                    expect((app in _in_plain_thread(lambda: masques(user, 'app'))) is not wanted,
+                           f"{app} : bascule à {wanted}, non suivie en base")
+                steps.append(f"{app} masquée puis rendue")
+
+                # 3. Un thème choisi dans la fenêtre.
+                expect(not page.locator('[data-welcome-done]').is_visible(), "« Terminer » avant la dernière étape")
+                page.click('[data-welcome-next]')
+                other = page.locator('#welcome-look [data-mirror="#themeSelect"] '
+                                     '[data-value]:not(.active):not([data-value="auto"])').first
+                other.wait_for(state='visible', timeout=10000)
+                chosen = other.get_attribute('data-value')
+                before = page.evaluate('document.documentElement.outerHTML.split(">")[0]')
+                other.click()
+                page.wait_for_function("() => document.querySelector('[data-welcome-message]').textContent.trim()",
+                                       timeout=15000)
+                stored = _in_plain_thread(lambda: theme_choice(user))
+                expect(stored == chosen, f"thème choisi {chosen}, gardé {stored}")
+                expect(page.input_value('#themeSelect') == chosen, "le réglage du profil n'a pas suivi")
+                expect(page.evaluate('document.documentElement.outerHTML.split(">")[0]') != before,
+                       "la page n'a pas changé de thème")
+                expect(page.locator('#welcomeLanguage option').count() > 1, "aucune langue proposée")
+                expect(page.locator('[data-welcome-done]').is_visible(), "pas de « Terminer » à la dernière étape")
+                steps.append(f"thème {chosen} appliqué")
+
+                # 4. Les trois sorties.
+                page.click('#welcomeModal [data-bs-dismiss="modal"]')
+                page.wait_for_selector('#welcomeModal', state='hidden', timeout=10000)
+                expect(_in_plain_thread(lambda: welcome.waiting(user)), "« Plus tard » a répondu à la présentation")
+                page.route(f'**{WELCOME_PROBE_PATH}', answer_directory)
+                page.route('**/profile/?welcome=1', with_directory_step)
+                for seen, leaving, answers in ((False, 'skip', 0), (False, 'done', 0), (True, 'skip', 0), (True, 'done', 1)):
+                    _in_plain_thread(expose)
+                    arrive()
+                    opened()
+                    if seen:
+                        page.click('[data-welcome-step="directory"]')
+                        page.wait_for_timeout(300)
+                    if leaving == 'done':
+                        page.click('[data-welcome-step="look"]')
+                        page.wait_for_selector('[data-welcome-done]', state='visible', timeout=10000)
+                    answered.clear()
+                    leave(f'[data-welcome-{leaving}]')
+                    case = f"{'vue' if seen else 'non vue'}, {leaving}"
+                    expect(len(answered) == answers, f"données d'annuaire ({case}) : {len(answered)} réponse(s)")
+                    expect(not _in_plain_thread(lambda: welcome.waiting(user)), f"présentation encore en attente ({case})")
+                steps.append("trois sorties justes")
+
+                # 5. Rouverte depuis le profil ; au téléphone.
+                page.click('#welcomeAgain')
+                opened()
+                page.set_viewport_size({'width': 390, 'height': 780})
+                page.wait_for_timeout(400)
+                over = page.evaluate("() => { const m = document.querySelector('#welcomeModal .modal-content');"
+                                     " return Math.max(m.scrollWidth - m.clientWidth, m.getBoundingClientRect().right - innerWidth); }")
+                expect(over <= 1, f"au téléphone, la fenêtre déborde de {over} px")
+                steps.append('rouverte, tient au téléphone')
+            finally:
+                browser.close()
+    finally:
+        (expose if was_waiting else lambda: welcome.dismiss(user))()
+        save_theme_choice(user, theme_before)
+        ElementPreference.objects.filter(user=user, kind='app', subscribed=False).exclude(
+            element_id__in=hidden_before).delete()
+        session.delete()
+        _drop_new_sessions(sessions_before)
+    if js_errors:
+        faults.append(f"erreurs JS : {js_errors[:4]}")
+    return (not faults), ' · '.join(faults or steps)
+
+
 def register_account_scenarios():
-    """Enregistre `accounts.constellation.ui`, `accounts.user_edit.ui`, `accounts.usage_limits.ui` et
-    `accounts.profile_digest.ui`."""
+    """Enregistre `accounts.constellation.ui`, `accounts.user_edit.ui`, `accounts.usage_limits.ui`,
+    `accounts.profile_digest.ui` et `accounts.welcome.ui`."""
     from wama.common.services.nightly_tests import register
     register(
         id="accounts.usage_limits.ui", app="accounts", stage="ui",
@@ -628,4 +796,13 @@ def register_account_scenarios():
                      "base et montré au rechargement — zéro erreur JS ; le réglage d'avant rétabli"),
         run=lambda ctx: check_profile_digest(),
         timeout_s=120, vram_gb=0.0,
+    )
+    register(
+        id="accounts.welcome.ui", app="accounts", stage="ui",
+        description=("Fenêtre d'accueil d'un nouvel utilisateur : étapes montrées quand elle attend, app "
+                     "masquée puis rendue, thème choisi et appliqué, « Plus tard » / « Passer » / "
+                     "« Terminer » (les données d'annuaire n'ont de réponse que vues), rouverte depuis le "
+                     "profil, téléphone — zéro erreur JS ; réglages d'avant rétablis"),
+        run=lambda ctx: check_welcome_window(),
+        timeout_s=180, vram_gb=0.0,
     )

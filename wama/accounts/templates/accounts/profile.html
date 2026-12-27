@@ -129,6 +129,12 @@
                     <a href="{% url 'accounts:user-edit' %}" class="btn btn-outline-primary btn-sm">
                         <i class="fas fa-pen me-1"></i> Modifier le profil
                     </a>
+                    {% url 'accounts:welcome-done' as welcome_route %}
+                    {% if welcome_route %}
+                    <a href="{% url 'accounts:profile' %}?welcome=again" class="btn btn-outline-secondary btn-sm" id="welcomeAgain">
+                        <i class="fas fa-hand-sparkles me-1"></i> Revoir l'accueil
+                    </a>
+                    {% endif %}
                 </div>
             </div>
 
@@ -712,49 +718,52 @@
 
 {# Au niveau du <body> (`base.html`, bloc `extra_modals`) : logée dans le contenu, la modale passe sous son voile #}
 {% block extra_modals %}
-{% comment %}Panneau d'ACCUEIL de la première connexion d'un compte d'annuaire (2026-11-25) : la
-personne apprend ce que WAMA garde d'elle, choisit ce que l'annuaire y ajoute, et dit son métier.
-Le MÊME composant que la carte « Mes données d'annuaire » du profil. « Plus tard » ne choisit
-rien : le panneau reviendra à la prochaine connexion.{% endcomment %}
+{% comment %}L'ACCUEIL d'un nouvel utilisateur (`accounts/welcome.py`, 2026-12-27) : une fenêtre, une étape
+par entrée de `welcome.STEPS`. Elle étend le panneau des données d'annuaire (2026-11-25), qui en est une
+étape et garde sa propre réponse. « Plus tard » ne choisit rien : la fenêtre reviendra. Les adresses en
+forme `as` : un gabarit relu avant le code qui déclare ses routes ne rend rien, au lieu d'échouer.{% endcomment %}
 {% url 'accounts:directory-consent' as welcome_consent_url %}
 {% url 'accounts:role-request' as welcome_role_url %}
-{% if directory_welcome and welcome_consent_url %}
-<div class="modal fade" id="directoryWelcomeModal" tabindex="-1" aria-labelledby="directoryWelcomeTitle"
-     aria-hidden="true" data-bs-backdrop="static">
+{% url 'accounts:welcome-done' as welcome_done_url %}
+{% if welcome_steps and welcome_done_url %}
+<div class="modal fade" id="welcomeModal" tabindex="-1" aria-labelledby="welcomeTitle"
+     aria-hidden="true" data-bs-backdrop="static" data-welcome-url="{{ welcome_done_url }}" data-next="{{ welcome_next }}"
+     {% if directory_data %}data-directory-consent data-url="{{ welcome_consent_url }}" data-role-url="{{ welcome_role_url }}"{% endif %}>
     <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
-        <div class="modal-content bg-body text-body-emphasis border-secondary"
-             data-directory-consent data-url="{{ welcome_consent_url }}" data-role-url="{{ welcome_role_url }}">
-            <div class="modal-header border-secondary">
-                <h5 class="modal-title" id="directoryWelcomeTitle"><i class="fas fa-hand-sparkles me-2"></i>Bienvenue dans WAMA, {{ request.user.first_name|default:request.user.username }}</h5>
+        <div class="modal-content bg-body text-body-emphasis border-secondary">
+            <div class="modal-header border-secondary flex-wrap">
+                <h5 class="modal-title" id="welcomeTitle"><i class="fas fa-hand-sparkles me-2"></i>Bienvenue dans WAMA, {{ request.user.first_name|default:request.user.username }}</h5>
+                {% if welcome_steps|length > 1 %}
+                <ul class="nav nav-pills nav-fill w-100 mt-3" role="tablist">
+                    {% for step in welcome_steps %}
+                    <li class="nav-item" role="presentation">
+                        <button type="button" class="nav-link {% if forloop.first %}active{% endif %}" role="tab" id="welcome-tab-{{ step.key }}"
+                                data-bs-toggle="pill" data-bs-target="#welcome-{{ step.key }}" data-welcome-step="{{ step.key }}"
+                                aria-controls="welcome-{{ step.key }}" aria-selected="{{ forloop.first|yesno:'true,false' }}">
+                            <i class="fas {{ step.icon }} me-1"></i>{{ step.label }}</button>
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% else %}<span hidden data-welcome-step="{{ welcome_steps.0.key }}"></span>{% endif %}
             </div>
-            <div class="modal-body">
-                <p class="mb-2">
-                    Votre compte porte votre identifiant, votre nom et votre adresse : ils lui sont
-                    nécessaires. L'annuaire de l'établissement propose d'y ajouter ce qui suit —
-                    <strong>c'est vous qui choisissez</strong>, donnée par donnée, et vous pourrez
-                    changer d'avis à tout moment depuis votre profil.
-                </p>
-                <div class="d-flex gap-2 mb-2">
-                    <button type="button" class="btn btn-sm btn-success" data-consent-all="accept">Tout ajouter</button>
-                    <button type="button" class="btn btn-sm btn-outline-secondary" data-consent-all="decline">Ne rien ajouter</button>
+            <div class="modal-body tab-content">
+                {% for step in welcome_steps %}
+                <div class="tab-pane {% if forloop.first %}show active{% endif %}" id="welcome-{{ step.key }}" role="tabpanel" aria-labelledby="welcome-tab-{{ step.key }}">
+                    {% include step.template %}
                 </div>
-                <div data-consent-list>
-                    <div class="text-body-secondary small"><i class="fas fa-spinner fa-spin me-1"></i>Lecture…</div>
-                </div>
-                <div class="small text-body-emphasis mt-2" data-consent-message></div>
-                <h6 class="mt-3 mb-1"><i class="fas fa-briefcase me-1"></i>Quel est votre métier ?</h6>
-                <p class="small text-body-secondary mb-2">
-                    Un rôle ouvre les applications de ce métier. Demandez le vôtre (plusieurs si
-                    besoin) : un administrateur valide.
-                </p>
-                <div data-consent-roles></div>
+                {% endfor %}
+                {% if directory_data %}<div class="small text-body-emphasis mt-2" data-consent-message></div>{% endif %}
+                <div class="small mt-2" data-welcome-message role="status" aria-live="polite"></div>
             </div>
             <div class="modal-footer border-secondary">
-                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal"
-                        title="Rien n'est changé ; ce panneau reviendra à votre prochaine connexion">Plus tard</button>
-                <button type="button" class="btn btn-primary" data-consent-done data-next="{{ welcome_next }}">
-                    <i class="fas fa-check me-1"></i>Terminer
-                </button>
+                {% if welcome_steps|length > 1 %}
+                <button type="button" class="btn btn-link text-body-secondary me-auto" data-welcome-skip
+                        title="La présentation ne reviendra pas ; elle se rouvre depuis « Mon profil »">Passer</button>
+                {% endif %}
+                <button type="button" class="btn btn-outline-secondary text-body-emphasis" data-bs-dismiss="modal"
+                        title="Rien n'est répondu ; cette fenêtre reviendra à votre prochaine connexion">Plus tard</button>
+                <button type="button" class="btn btn-primary" data-welcome-next>Suivant<i class="fas fa-arrow-right ms-1"></i></button>
+                <button type="button" class="btn btn-primary" data-welcome-done hidden><i class="fas fa-check me-1"></i>Terminer</button>
             </div>
         </div>
     </div>
@@ -825,6 +834,8 @@ rien : le panneau reviendra à la prochaine connexion.{% endcomment %}
 {% block extra_js %}
 <script src="{% static_v 'common/js/wama-promotion.js' %}"></script>  {# « Demander la promotion » : la route commune (§29 6a) #}
 {% if directory_data %}<script src="{% static_v 'accounts/js/directory-consent.js' %}"></script>{% endif %}  {# Mes données d'annuaire : carte du profil + panneau d'accueil #}
+{% if welcome_steps %}<script src="{% static_v 'common/js/wama-subscription.js' %}"></script>
+<script src="{% static_v 'accounts/js/welcome.js' %}"></script>{% endif %}  {# La fenêtre d'accueil #}
 <script>
 const LANGUAGE_URL       = "{% url 'accounts:profile-language' %}";
 const UNITS_URL          = "{% url 'accounts:profile-units' %}";

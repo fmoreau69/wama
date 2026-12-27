@@ -89,14 +89,15 @@ def login_view(request):
     if request.method == 'POST':
         if form.is_valid():
             user = form.get_user()
+            from . import welcome
+            welcome.greet(user)      # avant `login`, qui date la connexion : la première seule compte
             login(request, user)
             messages.success(request, "Successfully logged in!")
             next_url = _safe_next(request, request.POST.get('next') or '')
-            # PREMIÈRE venue d'un compte d'annuaire : le panneau d'accueil d'abord — ce que
-            # l'annuaire propose d'ajouter à son profil, et son métier (`directory_consent`).
-            # La destination demandée suit, et le panneau y renvoie.
-            from . import directory_consent
-            if directory_consent.pending(user):
+            # PREMIÈRE venue : la fenêtre d'accueil d'abord (`welcome`) — la présentation, et ce
+            # que l'annuaire propose d'ajouter au profil (`directory_consent`). La destination
+            # demandée suit, et la fenêtre y renvoie.
+            if welcome.pending(user):
                 from urllib.parse import urlencode
                 query = {'welcome': 1, **({'next': next_url} if next_url else {})}
                 return redirect(f"{reverse('accounts:profile')}?{urlencode(query)}")
@@ -263,6 +264,13 @@ def profile_view(request):
     from wama.common.tts.constants import LANGUAGE_CHOICES
 
     from . import directory_consent as directory_consent_module
+    from . import welcome
+
+    # `?welcome=1` : la connexion y mène, la fenêtre montre ce qui attend encore ;
+    # `?welcome=again` : la personne rouvre la présentation depuis son profil.
+    asked = request.GET.get('welcome')
+    welcome_steps = welcome.steps(request.user, again=asked == 'again') if asked in ('1', 'again') else []
+    welcome_apps_shown = any(step['key'] == 'apps' for step in welcome_steps)
 
     token_obj, _ = Token.objects.get_or_create(user=request.user)
     profile, _ = UserProfile.objects.get_or_create(user=request.user)
@@ -294,12 +302,13 @@ def profile_view(request):
         'is_ldap': _is_ldap_user(request),
         'rattachement': rattachement_institutionnel(profile),
         # Mes données d'annuaire (`directory_consent`) : la carte n'existe que pour un compte
-        # d'annuaire ; elle lit son état par sa route. `welcome` : première venue, le panneau
-        # d'accueil s'ouvre ; `welcome_next` : où la personne allait (déjà validé à la connexion,
-        # revalidé ici — l'adresse vient du client).
+        # d'annuaire ; elle lit son état par sa route.
         'directory_data': directory_consent_module.applies(request.user),
-        'directory_welcome': (request.GET.get('welcome') == '1'
-                              and directory_consent_module.pending(request.user)),
+        # La fenêtre d'accueil (`welcome.STEPS`) ; `welcome_next` : où la personne allait (déjà
+        # validé à la connexion, revalidé ici — l'adresse vient du client).
+        'welcome_steps': welcome_steps,
+        'welcome_apps_shown': welcome_apps_shown,
+        'welcome_apps': welcome.app_choices(request.user) if welcome_apps_shown else [],
         'welcome_next': _safe_next(request, request.GET.get('next') or ''),
         # Ses DERNIERS accès, refus compris : c'est lui qui sait si une ligne n'est pas de lui.
         'recent_access': recent_access(request.user),
@@ -1715,6 +1724,16 @@ def directory_data(request):
         rows = consent.state(user)
     return JsonResponse({'success': True, 'data': rows, 'roles': requestable_roles(user),
                          'answered': not consent.pending(user)})
+
+
+@login_required
+@require_POST
+def welcome_done(request):
+    """POST — la personne a terminé ou passé la présentation (`welcome.dismiss`). Ses données
+    d'annuaire ont leur propre réponse (`directory_data`)."""
+    from . import welcome
+    welcome.dismiss(request.user)
+    return JsonResponse({'success': True})
 
 
 @login_required

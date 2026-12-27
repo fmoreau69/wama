@@ -47,6 +47,7 @@ urlpatterns = [
     path('role-request/', views.role_request, name='role-request'),
     # Mes données d'annuaire (2026-11-25) : les lire, choisir lesquelles WAMA garde.
     path('profile/directory-data/', views.directory_data, name='directory-consent'),
+    path('profile/welcome/', views.welcome_done, name='welcome-done'),
     path('profile/token/regenerate/', views.token_regenerate, name='token-regenerate'),
     # Passerelle de canaux (ROADMAP §19) — l'écran qui SCELLE l'appariement : c'est cette
     # session authentifiée qui apporte la preuve d'identité, pas le canal.

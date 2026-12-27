@@ -1,0 +1,23 @@
+<p class="mb-2">
+    Votre compte porte votre identifiant, votre nom et votre adresse : ils lui sont
+    nécessaires. L'annuaire de l'établissement propose d'y ajouter ce qui suit —
+    <strong>c'est vous qui choisissez</strong>, donnée par donnée, et vous pourrez
+    changer d'avis à tout moment depuis votre profil.
+</p>
+<div class="d-flex gap-2 mb-2">
+    <button type="button" class="btn btn-sm btn-success" data-consent-all="accept">Tout ajouter</button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-consent-all="decline">Ne rien ajouter</button>
+</div>
+<div data-consent-list>
+    <div class="text-body-secondary small"><i class="fas fa-spinner fa-spin me-1"></i>Lecture…</div>
+</div>
+{% comment %}Le métier se demande à l'étape « Mes applications », qu'il ouvre. Quand cette étape n'est pas
+montrée (présentation déjà passée), il se demande ici, comme depuis le 2026-11-25.{% endcomment %}
+{% if not welcome_apps_shown %}
+<h6 class="mt-3 mb-1"><i class="fas fa-briefcase me-1"></i>Quel est votre métier ?</h6>
+<p class="small text-body-secondary mb-2">
+    Un rôle ouvre les applications de ce métier. Demandez le vôtre (plusieurs si
+    besoin) : un administrateur valide.
+</p>
+<div data-consent-roles></div>
+{% endif %}

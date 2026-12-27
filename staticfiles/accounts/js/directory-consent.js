@@ -1,6 +1,7 @@
 /*
  * Mes données d'annuaire — LE composant, monté à deux endroits de la page de profil : la carte
- * du profil et le panneau d'accueil de la première connexion (2026-11-25).
+ * du profil et la fenêtre d'accueil de la première connexion (2026-11-25), dont il est une étape :
+ * l'ouvrir, la passer et la terminer reviennent à `welcome.js` (2026-12-27).
  *
  * Chaque donnée que l'annuaire propose est une pastille : la personne l'ajoute ou la retire, une
  * par une ou d'un geste. Les rôles métier se demandent au même endroit. La page ne porte aucune
@@ -137,15 +138,6 @@
         choose(mount, button.dataset.consentAll === 'accept' ? { accept: keys } : { decline: keys });
       });
     });
-    // « Terminer » : la personne a vu le panneau ; ses choix restent ce qu'ils sont.
-    root.querySelectorAll('[data-consent-done]').forEach(function (button) {
-      button.addEventListener('click', function () {
-        send(mount.url, { acknowledge: true }).then(function () {
-          const next = button.dataset.next;
-          if (next) { window.location.assign(next); } else { window.location.assign(window.location.pathname); }
-        });
-      });
-    });
     return mount;
   }
 
@@ -153,8 +145,6 @@
     const mounted = Array.from(document.querySelectorAll('[data-directory-consent]'))
       .map(mountOn).filter(Boolean);
     if (mounted.length) { load(mounted[0]); }
-    const welcome = document.getElementById('directoryWelcomeModal');
-    if (welcome && window.bootstrap) { window.bootstrap.Modal.getOrCreateInstance(welcome).show(); }
   });
 
   window.WamaDirectoryConsent = { kept: kept };

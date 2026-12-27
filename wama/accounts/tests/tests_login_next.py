@@ -15,12 +15,15 @@ Lancer : `python manage.py test wama.accounts.tests.tests_login_next` (venv WSL)
 from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 
 class LoginNextTests(TestCase):
 
     def setUp(self):
-        User.objects.create_user('alice', password='s3cret-de-test')
+        # Déjà venue : à sa TOUTE première connexion, la fenêtre d'accueil passe d'abord
+        # (`accounts/welcome.py`, 2026-12-27) — le cas a sa garde plus bas.
+        User.objects.create_user('alice', password='s3cret-de-test', last_login=timezone.now())
 
     def _login(self, **extra):
         return self.client.post(reverse('accounts:login'),

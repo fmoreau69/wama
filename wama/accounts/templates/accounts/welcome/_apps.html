@@ -1,0 +1,37 @@
+{% comment %}Deux gestes présentés comme un seul : le MÉTIER ouvre des applications (demande de rôle),
+la BASCULE choisit celles que montre le menu (abonnement, brique `wama-subscription.js`).{% endcomment %}
+{% if directory_data %}
+<h6 class="mb-1"><i class="fas fa-briefcase me-1"></i>Quel est votre métier ?</h6>
+<p class="small text-body-secondary mb-2">
+    Il ouvre les applications de ce métier. Demandez le vôtre (plusieurs si besoin) : un administrateur
+    valide, et vous êtes prévenu.
+</p>
+<div class="mb-3" data-consent-roles></div>
+{% endif %}
+<div data-abo="app" data-abo-url="{% url 'common:api_subscription' %}">
+    <h6 class="mb-1"><i class="fas fa-table-cells-large me-1"></i>Ce que montre votre menu
+        {% if welcome_apps %}<span class="fw-normal small text-body-secondary">— <span data-abo-compte></span></span>{% endif %}</h6>
+    {% if welcome_apps %}
+    <p class="small text-body-secondary mb-2">
+        Tout ce qui vous est ouvert est montré. Décochez ce qui ne vous sert pas : vous le retrouverez dans
+        « Toutes les applications ».
+    </p>
+    {% for group in welcome_apps %}
+    <div class="small fw-semibold text-body-secondary mt-2 mb-1">{{ group.meta.label }}</div>
+    <div class="row g-2">
+        {% for app in group.apps %}
+        <div class="col-md-6">
+            <div class="form-check form-switch" title="{{ app.description }}">
+                <input class="form-check-input" type="checkbox" role="switch" id="welcome-app-{{ app.id }}"
+                       data-abo-toggle data-abo-id="{{ app.id }}" {% if app.subscribed %}checked{% endif %}>
+                <label class="form-check-label" for="welcome-app-{{ app.id }}">
+                    <i class="{{ app.icon }} fa-fw me-1"{% if app.color %} style="color: {{ app.color }}"{% endif %}></i>{{ app.label }}</label>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% endfor %}
+    {% else %}
+    <p class="small text-body-secondary mb-0">Aucune application ne vous est encore ouverte : elles le seront avec votre métier.</p>
+    {% endif %}
+</div>
