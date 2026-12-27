@@ -55,7 +55,7 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:qualite-auto-amelioration` — gouvernance de l'auto-amélioration : humain toujours pour les consignes ; auto-ajustement borné pour les paramètres numériques ?
   - `decision:qualite-accord-entre-familles` — la consistance de lignée dans M6 : pondérer l'accord par la diversité des familles (deux YOLO ≠ un YOLO + un DETR) — déclarer la famille où…
   - `decision:modele-neuf-face-aux-mesures` — Modèle neuf face aux modèles mesurés — piste de Fabien, ⏳ à discuter : sur les modèles qui ont À LA FOIS une mesure interne et des notes a…
-  - `decision:lots-evaluation-termines` — proposé à Fabien : garder les cards des lots terminés (rien n'est supprimé aujourd'hui)…
+  - `decision:note-partagee-entre-fournisseurs` — la note d'un modèle sert-elle aussi au même modèle servi ailleurs (au tirage, et pour ne pas le réévaluer) ? Et une version quantifiée…
   - `decision:transcriber-manifeste-translategemma` — Décision de Fabien attendue : ce modèle ne figure plus parmi ceux que les menus du Transcriber proposent — retrait voulu (le manifeste se…
 - **[Harnais d'agents — état de l'art](../ia/WAMA_HARNESS.md)**
   - `decision:assistant-liste-outils-une-fois` — ne plus envoyer la liste d'outils DEUX fois (texte et déclaration native) à un modèle qui reçoit la déclaration
@@ -1148,3 +1148,18 @@ la règle est à `CARD_DESIGN` (« un menu sans sa liste garde la valeur enregis
   liste ; serveur à plus de 5 s pour enregistrer).
 - **Rouges** (neuf parts, 02 h 20) : les mêmes que ceux nommés au bloc du 26/12, aucun dans ces fichiers.
 - **Contrôles** : `check_docs` 0 cassée, 0 périmée sur 5 566 ; `check_redundancy` 241, aucune dans ces fichiers.
+
+## §CLÔTURE — 2026-12-27, « ÉVALUATIONS : TRADUCTION DISTANTE EN FLUX, RELANCE D'UN MODÈLE LOCAL » — ✅ commité (`bac56025d`, `fbc5ae736`, `1c6ad9b56`), non poussé — 🔚 `decision:note-partagee-entre-fournisseurs`, puis en-fr des deux modèles d'Albert
+
+Décisions de Fabien du jour et détail : `WAMA_QUALITE §10.13`, « Décisions du 2026-12-27 ».
+- ✅ Traduction distante en flux et bornée ; une boucle est comptée au modèle, une panne à sa source. Llama a ses 28 paires.
+- ✅ Modèle local en délai : relancé, puis compté au modèle ; Ollama arrêté : jamais.
+- ✅ Une réponse coupée (traduction locale) ou une page interrompue par une panne (OCR local) n'est plus rendue comme bonne.
+- 📏 Deux relectures à neuf : treize écarts, onze corrigés, dont deux que la première correction avait introduits. `1c6ad9b56`
+  n'est pas relu à neuf. 21 contre-épreuves rouges. Restes nommés au domicile.
+- ⏳ Albert, en-fr : 850 phrases sur 1 012 pour Ministral, gpt-oss en cours ; le plafond du jour arrête la passe, et
+  la commande `bench` se relance à la main le lendemain : elle reprend où elle en était.
+- ⏳ « Un modèle, une évaluation » n'est tenu par aucun code : la décision ci-dessus l'attend.
+- 🔴 Relancer WAMA (web, workers, service de traduction) : le code servi est celui d'avant.
+- 📏 Rouges vus, aucun dans ces fichiers : `tests_temperature` (4), `AdjustmentBasisTest`, budget des noms de classes de
+  test (136 > 135). `check_docs` : 0 cassée, 0 périmée sur 5 568.
