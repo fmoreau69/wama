@@ -904,3 +904,29 @@ D'AFFICHAGE », « L'EXPLORATEUR, SUITE ».
 - ⚠ **À la session « visiteur sans compte »** : `98fb6a720` a pris une modification de `wama-assistant-chat.js` (le chat sans
   bouton de fichier), complète dans ses deux copies ; il n'y a rien à refaire.
 - 🔴 Relancer web, workers, Discord et MCP. ⏳ `decision:brique-fichiers-imbriquee`, `decision:menu-affichage-suite`.
+
+## §CLÔTURE — 2026-12-27 (soir), « SUPPRIMER : CE QUE LA FENÊTRE DIT ET PROPOSE, CAS PAR CAS » — ✅ commité (`6f6dddadc`, `c47055abe`, `4382ba41e`, `e68ec0b31`), non poussé, à relancer — 🔚 réponse de Fabien sur `decision:traces-de-cards-retirees`, puis la médiathèque et le gestionnaire de fichiers (ils ne disent pas ce qui a été tiré d'un fichier)
+- **Demande de Fabien** : *« selon les filiations, les partages, etc, la modale de suppression propose les choix de
+  suppression […] il faut bien ajouter tous les tests nécessaires »*. La table des cas vit à `ROUTE §10.7.17`.
+- **Neuf** : la fenêtre nomme ce qui a été tiré d'une card et propose de le supprimer aussi (décoché) ; elle dit qu'une
+  card partagée est cédée, pas supprimée ; « Effacer partout (RGPD) » porte la même case (migration `common/0086`,
+  APPLIQUÉE à la base réelle) ; l'assistant lit la même question.
+- **Défauts anciens, corrigés** : une card privée pouvait être proposée à qui avait reçu sa sœur de lot (depuis le
+  23/12) ; deux cards d'un lot partagées à des personnes différentes, l'une pouvait recevoir celle de l'autre ; la fenêtre
+  annonçait « définitive » la suppression d'une card partagée et offrait d'en supprimer le fichier. Aucun cas en base :
+  aucune cession n'a jamais attendu de réponse au moment de la mesure.
+- **Trois relectures à neuf** : chaque correction a ramené des écarts ; la troisième n'en a rendu aucun bloquant. Les
+  corrections qu'elle a demandées (`e68ec0b31`) ne sont PAS relues à neuf ; leurs sept mutations rougissent.
+- **Traces des cards retirées** : 6 191 lignes comptées, RIEN n'est effacé — `complete_lineage --removed-cards --apply
+  --backup <fichier hors du dépôt>` attend le oui de Fabien.
+- **Restes, à ce chantier** (`ROUTE §10.7.17`, « Limites dites ») : un asset partagé est retiré à ceux qui l'ont reçu au
+  lieu d'être cédé ; la médiathèque et le gestionnaire ne disent pas ce qui a été tiré d'un fichier ; glisser une card hors
+  d'un lot laisse la ligne du lot ; le Lab supprime hors de cette fenêtre.
+- **Rouges de HEAD, sur un arbre isolé à `4382ba41e`, d'autres sessions** : `tests_send_to…reveals_the_section…`
+  (`WamaPanels.reveal`, `6bed3a8bb`) ; `tests_tool_api_coverage…an_address_the_card_keeps…` (`add_to_avatarizer`) ;
+  `tests_process_pipeline…exported_manifest…` (imager, converter : corpus à régénérer) ; `tests_surfaces.TrackLanesTest…`
+  (`earlier` / `later`). `…every_file_port_of_every_creator…` n'est qu'un effet de l'arbre isolé (jumelles absentes).
+  Dans l'arbre de travail seulement : `tests_retention…recent_copy…` (`modeler_01`, sans entrée).
+- **Contrôles** : `check_docs` 0 cassée, 0 périmée sur 5 583 ; `check_redundancy` aucune dans ces fichiers ; gestes
+  `common.released_files` 34/34 et `converter.erase_shared` 20/20 sur serveur jetable (leur premier essai s'arrête parfois
+  au délai, machine chargée).
