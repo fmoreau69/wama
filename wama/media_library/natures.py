@@ -218,7 +218,19 @@ ASSET_NATURES: Dict[str, Nature] = {
         attributes={
             'format':     Attr('str', "format natif du fichier ('glb', 'fbx'…) — le pivot est glb"),
             'rigged':     Attr('bool', 'squelette d\'animation présent'),
-            'units':      Attr('str', 'unité des coordonnées', ('m', 'cm', 'mm')),
+            # Le socle de la 3D (2026-12-27, ROADMAP §17ter.1) : ce qu'une simulation ou une
+            # impression doit savoir de l'objet AVANT de l'accepter, mesuré par la même sonde.
+            'geometry':   Attr('str', "ce que le fichier contient : 'mesh' = une surface (se heurte, "
+                                      "s'imprime, s'anime) ; 'points' = un nuage de points ; "
+                                      "'gaussians' = des gaussiennes (3DGS), fidèles à l'image et sans "
+                                      "surface", ('mesh', 'points', 'gaussians'), label='Géométrie',
+                               labels={'mesh': 'Surface', 'points': 'Nuage de points',
+                                       'gaussians': 'Gaussiennes'}),
+            'size':       Attr('list', "[largeur, hauteur, profondeur] au repos, dans l'unité `units` ; "
+                                       "sans `units`, le fichier ne dit pas son unité",
+                               label='Largeur, hauteur, profondeur'),
+            'units':      Attr('str', 'unité des coordonnées : dite seulement si le format la fixe '
+                                      '(glTF : le mètre)', ('m', 'cm', 'mm')),
             'scale':      Attr('float', "facteur d'échelle vers l'unité déclarée ; 1.0 = déjà à l'échelle"),
             'polygons':   Attr('int', 'nombre de faces (indicatif)'),
             'animations': Attr('list', "noms des animations embarquées"),

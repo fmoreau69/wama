@@ -879,3 +879,22 @@
 #wamaMediaPreviewModal .wama-versions-face .wama-compare img,
 #wamaMediaPreviewModal .wama-versions-face .wama-compare video { max-height: 60vh; }
 @media (max-width: 575.98px) { .wama-versions-row { grid-template-columns: minmax(0, 1fr); } }
+
+/* ── Un OBJET 3D dans une card ou un volet (2026-12-27, `wama-3d-viewer.js` `mountInline`) : son
+   image fixe, et par-dessus, sous la souris, sa vue vivante. La hauteur est celle des autres médias
+   de l'aperçu en ligne ; elle ne bouge pas quand l'objet s'anime. */
+.wama-object3d {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 220px;
+    border-radius: 6px;
+    overflow: hidden;
+}
+.wama-object3d > :is(img, canvas) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.wama-object3d > canvas { cursor: grab; }
+.wama-object3d > canvas:active { cursor: grabbing; }
+.wama-object3d.is-live > img, .wama-object3d.is-drawn > .wama-object3d-mark { visibility: hidden; }
+.wama-object3d-mark { font-size: 2rem; opacity: .35; }
+.wama-object3d.is-link { height: auto; }

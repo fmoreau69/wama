@@ -18,6 +18,7 @@
   version au chemin, ce qui est correct pour un fichier mais casse un PRÉFIXE de dossier
   (`three/addons/`), qui doit rester nu pour que la concaténation du navigateur tombe juste.
 
+  `wama/3d-viewer` : la visionneuse d'objets, un FICHIER, donc `static_v` elle aussi (2026-12-27).
   `wama/constellation` (2026-10-21) : la brique commune des scènes de proximité, importée par nom
   par chaque adaptateur de scène — un FICHIER, donc `static_v` (son empreinte casse le cache quand
   la brique change ; un adaptateur qui l'importerait par chemin garderait l'ancienne).
@@ -38,7 +39,7 @@
     "three": "{% static 'vendors/three-0.180.0/build/three.module.js' %}",
     "three/addons/": "{% static 'vendors/three-0.180.0/addons/' %}",
     "talkinghead": "{% static 'vendors/talkinghead-1.7/talkinghead.mjs' %}",
-    "wama/3d-viewer": "{% static 'common/js/wama-3d-viewer.js' %}",
+    "wama/3d-viewer": "{% static_v 'common/js/wama-3d-viewer.js' %}",
     "wama/constellation": "{% static_v 'common/js/wama-constellation.js' %}",
     "wama/hands": "{% static_v 'common/js/wama-hands.js' %}",
     "wama/hands-ui": "{% static_v 'common/js/wama-hands-ui.js' %}",

@@ -718,6 +718,7 @@
         if (!host || !host.querySelectorAll) return;
         _faceArrived(host);
         _dropAxes(host);
+        _dropObjects(host);
         host.querySelectorAll('video, audio').forEach(function (m) { try { m.pause(); } catch (e) {} });
         const player = host.querySelector('.wama-audio-player[id^="audioPlayer_"]');
         if (player && window.WamaAudioPlayer && window.WamaAudioPlayer.release
@@ -819,6 +820,45 @@
         poller.start('peaks');
     }
 
+    /** Un OBJET 3D quitte `container` : son contexte WebGL se rend (un navigateur n'en accorde
+     *  qu'une poignée). La même sortie pour la visionneuse et l'aperçu en ligne. */
+    function _dropObjects(container) {
+        container.querySelectorAll('[data-wama-3d]').forEach(function (h) { h._gone = true; if (h._dispose) h._dispose(); });
+    }
+
+    /** L'extension d'un fichier montré, sans point — ce qui choisit le lecteur d'un objet 3D. */
+    function _formatOf(data) {
+        const m = String(data.name || '').match(/\.([a-z0-9]+)$/i) || String(data.url || '').match(/\.([a-z0-9]+)(?:[?#]|$)/i);
+        return m ? m[1].toLowerCase() : '';
+    }
+
+    /** L'OBJET 3D dans une card ou un volet (2026-12-27, demande de Fabien : « que la preview
+     *  puisse montrer l'objet 3D directement sur la card ») : son image, vivante sous la souris
+     *  (`wama-3d-viewer.js`, `mountInline`). Un format que la visionneuse ne lit pas, ou un
+     *  navigateur sans WebGL : le lien « Ouvrir » d'avant. */
+    function _objectInline(data) {
+        const frame = document.createElement('div');
+        frame.className = 'wama-object3d';
+        frame.setAttribute('data-wama-3d', '');
+        frame.innerHTML = '<i class="fas ' + tileIcon(data.mime_type) + ' wama-object3d-mark"></i>';
+        import('wama/3d-viewer')
+            .then(function (mod) {
+                return mod.mountInline(frame, data.url, { format: _formatOf(data), alt: data.name || '' });
+            })
+            .then(function (shown) {
+                if (!shown) return;
+                frame._dispose = shown.dispose;
+                if (frame._gone) shown.dispose();
+                else frame.classList.add('is-drawn');
+            })
+            .catch(function () {
+                frame.innerHTML = '<a href="' + escapeHtml(data.url || '') + '" target="_blank" rel="noopener" ' +
+                    'class="btn btn-sm btn-outline-info"><i class="fas fa-external-link-alt"></i> Ouvrir</a>';
+                frame.classList.add('is-link');
+            });
+        return frame;
+    }
+
     // Rendu INLINE compact d'un aperçu média (≠ visionneuse). Données = JSON de
     // common:unified_preview {name, url, mime_type, …}. autoplay gated par le profil (jamais de
     // génération : on n'affiche que l'existant — CARD_DESIGN §10.6 / décision Fabien).
@@ -882,6 +922,11 @@
             media = '<audio src="' + u + '" controls ' + (autoplay ? 'autoplay ' : '') + 'style="width:100%;"></audio>';
         } else if (mime === 'application/pdf') {
             media = '<embed src="' + u + '" type="application/pdf" style="width:100%;height:220px;border-radius:6px;">';
+        } else if (mime.indexOf('model/') === 0) {
+            host.innerHTML = '';
+            host.appendChild(_objectInline(data));
+            _previewCaption(host, name, data);
+            return;
         } else if (mime === 'text/html') {
             // HTML : le cadre isolé (`documentFrameHtml`). Dans une CARD, le cadre ne prend pas les
             // gestes (2026-10-13) : un double-clic tombait dans le document encadré, qui ne le rend
@@ -2291,8 +2336,7 @@
         _dropAxes(container);
         container.querySelectorAll('video, audio').forEach(function (m) { try { m.pause(); } catch (e) {} });
         if (window.WamaAudioPlayer) window.WamaAudioPlayer.destroy('modal-audio');
-        // Visionneuse 3D : libérer le contexte WebGL (un navigateur n'en accorde qu'une poignée).
-        container.querySelectorAll('[data-wama-3d]').forEach(function (h) { if (h._dispose) h._dispose(); });
+        _dropObjects(container);
     }
 
     function _display(data) {
@@ -3256,9 +3300,8 @@
             status.className = 'text-muted small text-center p-3';
             status.textContent = 'Chargement de l’objet 3D…';
             wrapper.appendChild(status);
-            const format = (String(data.name || data.url || '').match(/\.([a-z0-9]+)(?:[?#]|$)/i) || [])[1];
             import('wama/3d-viewer')
-                .then((mod) => mod.mount(wrapper, data.url, { format: format }))
+                .then((mod) => mod.mount(wrapper, data.url, { format: _formatOf(data) }))
                 .then((viewer) => {
                     status.remove();
                     wrapper._dispose = viewer.dispose;

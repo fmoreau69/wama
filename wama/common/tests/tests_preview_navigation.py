@@ -1345,4 +1345,17 @@ class OnePreviewBrickTest(SimpleTestCase):
         from wama.common.services import nightly_tests
         from wama.common.services.ui_smoke_preview import register_preview_scenarios
         register_preview_scenarios()
-        self.assertIn('common.preview_navigation', {s.id for s in nightly_tests.REGISTRY})
+        self.assertLessEqual({'common.preview_navigation', 'common.preview_object3d'},
+                             {s.id for s in nightly_tests.REGISTRY})
+
+    def test_the_object_gesture_sees_each_way_a_card_can_fail(self):
+        from wama.common.services.ui_smoke_preview import object_cards_fault
+        still = {'painted': 40, 'live': 0}
+        good = {'object1': still, 'object2': still, 'object3': still, 'object4': {'link': True}}
+        self.assertEqual('', object_cards_fault(good))
+        self.assertEqual('', object_cards_fault({**good, 'object1': {'painted': 40, 'live': 1}}, ('object1',)))
+        for broken, live in (({'object1': {'painted': 0, 'live': 0}}, ()),       # an empty card
+                             ({'object2': {'painted': 40, 'live': 1}}, ()),      # still alive once left
+                             ({}, ('object1',)),                                 # never came alive
+                             ({'object4': {'link': False}}, ())):
+            self.assertTrue(object_cards_fault({**good, **broken}, live), broken)

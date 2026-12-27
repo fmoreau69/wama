@@ -322,6 +322,9 @@ class VendoringTest(TestCase):
                     'three-0.180.0/build/three.core.js',
                     'three-0.180.0/addons/loaders/GLTFLoader.js',
                     'three-0.180.0/addons/loaders/FBXLoader.js',
+                    'three-0.180.0/addons/loaders/OBJLoader.js',
+                    'three-0.180.0/addons/loaders/STLLoader.js',
+                    'three-0.180.0/addons/loaders/PLYLoader.js',
                     'three-0.180.0/addons/controls/OrbitControls.js',
                     'three-0.180.0/addons/libs/fflate.module.js',   # dépendance TRANSITIVE
                     'talkinghead-1.7/talkinghead.mjs',

@@ -316,28 +316,228 @@ def _face_attributes(doc: dict) -> dict:
     return out
 
 
+#: Au-delà, un fichier de géométrie n'est pas lu en entier à l'ajout : il garde son format seul.
+GEOMETRY_READ_LIMIT = 300 * 1024 * 1024
+#: Les propriétés qu'un sommet de PLY porte quand il est une GAUSSIENNE (3DGS), pas un point.
+GAUSSIAN_PROPERTIES = {'opacity', 'scale_0', 'rot_0'}
+
+
+def _node_matrix(node: dict):
+    """La matrice locale d'un nœud glTF (`matrix`, en colonnes, ou translation / rotation / échelle)."""
+    import numpy as np
+    if node.get('matrix'):
+        return np.array(node['matrix'], dtype=float).reshape(4, 4).T
+    x, y, z, w = node.get('rotation') or (0, 0, 0, 1)
+    turned = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                       [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                       [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+    matrix = np.eye(4)
+    matrix[:3, :3] = turned * np.array(node.get('scale') or (1, 1, 1), dtype=float)
+    matrix[:3, 3] = node.get('translation') or (0, 0, 0)
+    return matrix
+
+
+def _first_inverse_bind(path: str, doc: dict, skin: dict):
+    """La matrice inverse de pose du premier os d'un squelette, lue dans le GLB ; `None` si elle n'y
+    est pas (elle vaut alors l'identité, spécification glTF 2.0)."""
+    import struct
+
+    import numpy as np
+    index = skin.get('inverseBindMatrices')
+    if index is None:
+        return None
+    try:
+        accessor = doc['accessors'][index]
+        view = doc['bufferViews'][accessor['bufferView']]
+        with open(path, 'rb') as f:
+            f.seek(12)
+            table = struct.unpack('<I', f.read(4))[0]
+            f.seek(12 + 8 + table + 8 + (view.get('byteOffset') or 0) + (accessor.get('byteOffset') or 0))
+            return np.frombuffer(f.read(64), dtype='<f4').astype(float).reshape(4, 4).T
+    except Exception:
+        return None
+
+
+def _gltf_size(path: str, doc: dict):
+    """`[largeur, hauteur, profondeur]` d'un glTF au repos, ou `None` — d'après les bornes que chaque
+    maillage déclare et les transformations des nœuds. Un maillage à squelette suit ses OS, pas son
+    nœud (spécification) : la transformation est celle du premier os."""
+    import numpy as np
+    nodes, accessors = doc.get('nodes') or [], doc.get('accessors') or []
+    world, scenes = {}, doc.get('scenes') or []
+    if scenes:
+        roots = scenes[doc.get('scene') or 0].get('nodes') or []
+    else:
+        children = {c for n in nodes for c in n.get('children') or []}
+        roots = [i for i in range(len(nodes)) if i not in children]
+    stack = [(i, np.eye(4)) for i in roots]
+    while stack:
+        i, parent = stack.pop()
+        if i in world or i >= len(nodes):
+            continue
+        world[i] = parent @ _node_matrix(nodes[i])
+        stack += [(c, world[i]) for c in nodes[i].get('children') or []]
+    corners = []
+    for i, matrix in world.items():
+        mesh = nodes[i].get('mesh')
+        if mesh is None:
+            continue
+        if nodes[i].get('skin') is not None:
+            skin = doc['skins'][nodes[i]['skin']]
+            joint = (skin.get('joints') or [None])[0]
+            if joint in world:
+                bind = _first_inverse_bind(path, doc, skin)
+                matrix = world[joint] @ bind if bind is not None else world[joint]
+        for prim in doc['meshes'][mesh].get('primitives') or []:
+            index = (prim.get('attributes') or {}).get('POSITION')
+            bounds = accessors[index] if index is not None and index < len(accessors) else {}
+            low, high = bounds.get('min'), bounds.get('max')
+            if not low or not high:
+                continue
+            box = np.array([[x, y, z, 1] for x in (low[0], high[0]) for y in (low[1], high[1])
+                            for z in (low[2], high[2])], dtype=float)
+            corners.append((box @ matrix.T)[:, :3])
+    if not corners:
+        return None
+    points = np.concatenate(corners)
+    return points.max(axis=0) - points.min(axis=0)
+
+
+def _gltf_geometry(doc: dict) -> str:
+    kinds = set()
+    for mesh in doc.get('meshes') or []:
+        for prim in mesh.get('primitives') or []:
+            splats = any('gaussian_splatting' in name for name in prim.get('extensions') or {})
+            kinds.add('gaussians' if splats else 'points' if prim.get('mode') == 0 else 'mesh')
+    return next((kind for kind in ('mesh', 'gaussians', 'points') if kind in kinds), '')
+
+
+def _stl_facts(path: str) -> dict:
+    """Faces et taille d'un STL, binaire ou texte. Sa hauteur est l'axe Z (CAO, impression)."""
+    import os
+
+    import numpy as np
+    with open(path, 'rb') as f:
+        head = f.read(84)
+    count = int.from_bytes(head[80:84], 'little') if len(head) == 84 else 0
+    if count and os.path.getsize(path) == 84 + 50 * count:
+        rows = np.memmap(path, offset=84, mode='r', shape=(count,),
+                         dtype=np.dtype([('n', '<f4', 3), ('v', '<f4', (3, 3)), ('a', '<u2')]))
+        points = rows['v'].reshape(-1, 3)
+    else:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            points = np.array([line.split()[1:4] for line in f if line.lstrip().startswith('vertex')],
+                              dtype=float).reshape(-1, 3)
+        count = len(points) // 3
+    if not count:
+        return {}
+    size = points.max(axis=0) - points.min(axis=0)
+    return {'geometry': 'mesh', 'polygons': count, 'size': (size[0], size[2], size[1])}
+
+
+def _obj_facts(path: str) -> dict:
+    import numpy as np
+    vertices, faces = [], 0
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            if line.startswith('v '):
+                vertices.append(line.split()[1:4])
+            elif line.startswith('f '):
+                faces += max(len(line.split()) - 3, 0)
+    if not vertices:
+        return {}
+    points = np.array(vertices, dtype=float)
+    return {'geometry': 'mesh' if faces else 'points', 'polygons': faces,
+            'size': points.max(axis=0) - points.min(axis=0)}
+
+
+def _ply_facts(path: str) -> dict:
+    """Ce qu'un PLY dit : une surface, des points, ou des GAUSSIENNES — trois choses qu'une même
+    extension recouvre, et dont la première seule se heurte, s'imprime et s'anime."""
+    import numpy as np
+    types = {'char': 'i1', 'int8': 'i1', 'uchar': 'u1', 'uint8': 'u1', 'short': 'i2', 'int16': 'i2',
+             'ushort': 'u2', 'uint16': 'u2', 'int': 'i4', 'int32': 'i4', 'uint': 'u4', 'uint32': 'u4',
+             'float': 'f4', 'float32': 'f4', 'double': 'f8', 'float64': 'f8'}
+    elements, layout = [], ''
+    with open(path, 'rb') as f:
+        if f.readline().strip() != b'ply':
+            return {}
+        for _ in range(500):
+            words = f.readline().decode('ascii', 'replace').split()
+            if not words or words[0] == 'end_header':
+                break
+            if words[0] == 'format':
+                layout = words[1]
+            elif words[0] == 'element':
+                elements.append((words[1], int(words[2]), []))
+            elif words[0] == 'property' and elements:
+                elements[-1][2].append((words[-1], words[1]))
+        start = f.tell()
+        counts = {name: count for name, count, _properties in elements}
+        name, count, properties = elements[0] if elements else ('', 0, [])
+        names = {prop for prop, _kind in properties}
+        if name != 'vertex' or not count:
+            return {}
+        out = {'polygons': counts.get('face', 0),
+               'geometry': 'gaussians' if GAUSSIAN_PROPERTIES <= names
+               else 'mesh' if counts.get('face') else 'points'}
+        if {'x', 'y', 'z'} <= names and all(kind in types for _prop, kind in properties):
+            if layout == 'ascii':
+                columns = [i for i, (prop, _kind) in enumerate(properties) if prop in ('x', 'y', 'z')]
+                rows = (f.readline().split() for _ in range(count))
+                points = np.array([[row[c] for c in columns] for row in rows], dtype=float)
+            else:
+                order = '>' if layout == 'binary_big_endian' else '<'
+                rows = np.memmap(path, offset=start, mode='r', shape=(count,),
+                                 dtype=np.dtype([(prop, order + types[kind]) for prop, kind in properties]))
+                points = np.stack([rows[axis] for axis in ('x', 'y', 'z')], axis=1)
+            out['size'] = points.max(axis=0) - points.min(axis=0)
+        return out
+
+
+_GEOMETRY_READERS = {'stl': _stl_facts, 'obj': _obj_facts, 'ply': _ply_facts}
+_GEOMETRY_SAID = {'points': 'nuage de points', 'gaussians': 'gaussiennes, sans surface'}
+
+
+def _length_said(value: float) -> str:
+    digits = 0 if value >= 100 else 2 if value >= 1 else 3
+    text = f'{value:.{digits}f}'
+    return (text.rstrip('0').rstrip('.') if '.' in text else text).replace('.', ',') or '0'
+
+
+def _size_said(size, units: str) -> str:
+    return ' × '.join(map(_length_said, size)) + (f' {units}' if units else ' (unité non dite)')
+
+
 def probe_object3d(path: str) -> dict:
-    """Sonde d'un OBJET 3D (ROADMAP §17ter, trou 2) — ce que le fichier DÉCLARE, sans le décoder.
+    """Sonde d'un OBJET 3D (ROADMAP §17ter, trou 2 ; §17ter.1, le socle) — ce que le fichier DIT, sans
+    l'ouvrir dans un programme 3D.
 
     Returns:
-        {'properties': 'GLB • 3 maillages • 1 234 faces • riggé • 2 animations',
-         'attributes': {format, polygons, rigged, animations[, face_rig, visemes]}}
-        ← clés de la nature `object3d` (les deux dernières seulement si le jeu est complet)
-        Pour un format sans table des matières lisible ici (obj, stl, fbx…) : le format seul.
+        {'properties': 'GLB • 3 maillages • 1 234 faces • 0,53 × 1,75 × 0,31 m • riggé',
+         'attributes': {format, geometry, polygons, size, units, scale, rigged, animations
+                        [, face_rig, visemes]}}
+        ← clés de la nature `object3d`, chacune posée seulement si elle est mesurée. L'unité n'est
+        dite que si le FORMAT la fixe (glTF : le mètre) ; un STL, un OBJ ou un PLY n'en porte aucune.
+        Pour un format sans table des matières lisible ici (fbx, usd…) : le format seul.
         {} si le fichier est illisible (jamais d'exception).
     """
+    import os
     from pathlib import Path
     try:
         fmt = Path(path).suffix.lower().lstrip('.')
     except Exception:
         return {}
     attrs = {'format': fmt}
+    parts = [fmt.upper()]
     doc = _gltf_document(path) if fmt in ('glb', 'gltf') else None
     if doc is not None:
         accessors = doc.get('accessors') or []
         faces = 0
         for mesh in doc.get('meshes') or []:
             for prim in mesh.get('primitives') or []:
+                if prim.get('mode', 4) != 4:
+                    continue
                 idx = prim.get('indices')
                 if idx is not None and idx < len(accessors):
                     faces += int(accessors[idx].get('count') or 0) // 3
@@ -345,17 +545,38 @@ def probe_object3d(path: str) -> dict:
                     pos = (prim.get('attributes') or {}).get('POSITION')
                     if pos is not None and pos < len(accessors):
                         faces += int(accessors[pos].get('count') or 0) // 3
+        try:
+            size = _gltf_size(path, doc)
+        except Exception:
+            size = None
+        facts = {'geometry': _gltf_geometry(doc), 'polygons': faces, 'size': size}
+        n_meshes = len(doc.get('meshes') or [])
+        parts.append(f"{n_meshes} maillage{'s' if n_meshes > 1 else ''}")
+        attrs.update(units='m', scale=1.0)
+    else:
+        reader, facts = _GEOMETRY_READERS.get(fmt), {}
+        try:
+            if reader and os.path.getsize(path) <= GEOMETRY_READ_LIMIT:
+                facts = reader(path)
+        except Exception:
+            facts = {}
+        if not facts:
+            return {'properties': fmt.upper(), 'attributes': attrs}
+    faces = facts['polygons']
+    attrs['polygons'] = faces
+    if facts['geometry']:
+        attrs['geometry'] = facts['geometry']
+    if facts['geometry'] in _GEOMETRY_SAID:
+        parts.append(_GEOMETRY_SAID[facts['geometry']])
+    if faces or facts['geometry'] not in _GEOMETRY_SAID:
+        parts.append(f"{faces:,} face{'s' if faces > 1 else ''}".replace(',', ' '))
+    if facts.get('size') is not None:
+        attrs['size'] = [round(float(v), 4) for v in facts['size']]
+        parts.append(_size_said(attrs['size'], attrs.get('units', '')))
+    if doc is not None:
         animations = [a.get('name') or f'animation {i + 1}'
                       for i, a in enumerate(doc.get('animations') or [])]
-        attrs.update({
-            'polygons': faces,
-            'rigged': bool(doc.get('skins')),
-            'animations': animations,
-            **_face_attributes(doc),
-        })
-        n_meshes = len(doc.get('meshes') or [])
-        parts = [fmt.upper(), f"{n_meshes} maillage{'s' if n_meshes > 1 else ''}",
-                 f"{faces:,} face{'s' if faces > 1 else ''}".replace(',', ' ')]
+        attrs.update({'rigged': bool(doc.get('skins')), 'animations': animations, **_face_attributes(doc)})
         if attrs['rigged']:
             parts.append('riggé')
         if attrs.get('face_rig'):
@@ -364,8 +585,7 @@ def probe_object3d(path: str) -> dict:
             parts.append('visèmes')
         if animations:
             parts.append(f"{len(animations)} animation{'s' if len(animations) > 1 else ''}")
-        return {'properties': ' • '.join(parts), 'attributes': attrs}
-    return {'properties': fmt.upper(), 'attributes': attrs}
+    return {'properties': ' • '.join(parts), 'attributes': attrs}
 
 
 def probe_media(path: str) -> dict:

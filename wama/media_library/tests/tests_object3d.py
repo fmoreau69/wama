@@ -31,12 +31,50 @@ class LaSondeLitLaTableDesMatieresTest(TestCase):
 
     def test_un_cube_glb_donne_ses_faces_son_rig_et_ses_animations(self):
         info = probe_object3d(self._fichier(cube_glb()))
-        self.assertEqual(info['attributes'], {'format': 'glb', 'polygons': 12, 'rigged': False, 'animations': []})
-        self.assertEqual(info['properties'], 'GLB • 1 maillage • 12 faces')
+        self.assertEqual(info['attributes'], {'format': 'glb', 'geometry': 'mesh', 'polygons': 12,
+                                              'size': [1.0, 1.0, 1.0], 'units': 'm', 'scale': 1.0,
+                                              'rigged': False, 'animations': []})
+        self.assertEqual(info['properties'], 'GLB • 1 maillage • 12 faces • 1 × 1 × 1 m')
         anime = probe_object3d(self._fichier(cube_glb(animated=True)))
         self.assertEqual(anime['attributes']['animations'], ['tourne'])
         self.assertTrue(anime['attributes']['rigged'])
         self.assertIn('riggé', anime['properties'])
+
+    def test_a_geometry_file_says_its_size_and_never_an_unit_it_does_not_carry(self):
+        from wama.common.services.ui_smoke import witness_geometry
+        from wama.media_library.natures import normalize_attributes
+        for ext, geometry, faces in (('.stl', 'mesh', 12), ('.obj', 'mesh', 12), ('.ply', 'mesh', 12),
+                                     ('.points.ply', 'points', 0), ('.gaussians.ply', 'gaussians', 0)):
+            info = probe_object3d(self._fichier(witness_geometry(ext), 'x' + ext[ext.rfind('.'):]))
+            attrs = info['attributes']
+            self.assertEqual((geometry, faces, [1.0, 2.0, 3.0]),
+                             (attrs['geometry'], attrs['polygons'], attrs['size']), ext)
+            self.assertNotIn('units', attrs, ext)
+            self.assertIn('unité non dite', info['properties'], ext)
+            self.assertEqual(attrs, normalize_attributes('object3d', attrs), ext)
+
+    def test_a_consumer_can_refuse_what_has_no_surface(self):
+        from wama.common.services.ui_smoke import witness_geometry
+        from wama.common.utils.input_match import input_attribute_verdict
+        needs = {'input_attributes': {'work_object3d': {'require': {'geometry': 'mesh'}}}}
+        verdicts = {ext: input_attribute_verdict(
+            needs, 'work_object3d', self._fichier(witness_geometry(ext), 'x.ply'))[0]
+            for ext in ('.ply', '.points.ply', '.gaussians.ply')}
+        self.assertEqual({'.ply': 'compatible', '.points.ply': 'incompatible',
+                          '.gaussians.ply': 'incompatible'}, verdicts)
+
+    def test_the_size_follows_the_nodes_and_for_a_character_its_bones(self):
+        cube = {'asset': {'version': '2.0'}, 'meshes': [{'primitives': [{'attributes': {'POSITION': 0}}]}],
+                'accessors': [{'count': 3, 'min': [0, 0, 0], 'max': [1, 2, 3]}], 'scenes': [{'nodes': [0]}]}
+        size = lambda nodes, **more: probe_object3d(self._fichier(   # noqa: E731
+            glb_from_json({**cube, 'nodes': nodes, **more})))['attributes']['size']
+        self.assertEqual([10.0, 20.0, 30.0], size([{'scale': [10, 10, 10], 'children': [1]}, {'mesh': 0}]))
+        quarter = 2 ** -0.5                                          # a quarter turn around X : y <-> z
+        self.assertEqual([1.0, 3.0, 2.0], size([{'rotation': [quarter, 0, 0, quarter], 'mesh': 0}]))
+        # A skinned mesh ignores its own node, and follows its first bone.
+        self.assertEqual([0.5, 1.0, 1.5], size(
+            [{'children': [1, 2]}, {'scale': [9, 9, 9], 'mesh': 0, 'skin': 0}, {'scale': [.5, .5, .5]}],
+            skins=[{'joints': [2]}]))
 
     def test_un_format_sans_table_des_matieres_ne_dit_que_son_format(self):
         self.assertEqual(probe_object3d(self._fichier(b'solid x\nendsolid x\n', 'a.stl')),
@@ -123,7 +161,9 @@ class UnDepotDeGlbEstUnAssetObject3dTest(TestCase):
         self.assertEqual(r.status_code, 200, r.content[:200])
         d = r.json()
         self.assertEqual(d['asset_type'], 'object3d')
-        self.assertEqual(d['attributes'], {'format': 'glb', 'polygons': 12, 'rigged': True, 'animations': ['tourne']})
+        self.assertEqual(d['attributes'], {'format': 'glb', 'geometry': 'mesh', 'polygons': 12,
+                                           'size': [1.0, 1.0, 1.0], 'units': 'm', 'scale': 1.0,
+                                           'rigged': True, 'animations': ['tourne']})
         self.assertEqual(d['mime_type'], 'model/gltf-binary')
 
     def test_ce_que_l_utilisateur_saisit_prime_sur_la_sonde(self):

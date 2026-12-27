@@ -152,6 +152,9 @@ THREE_ADDONS=(
   loaders/GLTFLoader.js
   loaders/DRACOLoader.js
   loaders/FBXLoader.js
+  loaders/OBJLoader.js
+  loaders/STLLoader.js
+  loaders/PLYLoader.js
   libs/meshopt_decoder.module.js
   libs/stats.module.js
   libs/fflate.module.js

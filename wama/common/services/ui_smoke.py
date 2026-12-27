@@ -980,6 +980,35 @@ def witness_glb(animated: bool = True) -> bytes:
             + struct.pack('<I4s', len(bin_chunk), b'BIN\0') + bin_chunk)
 
 
+def witness_geometry(kind: str) -> bytes:
+    """Le même volume que `witness_glb` (un parallélépipède de 1 × 2 × 3) dans un format SANS table des
+    matières : `.stl`, `.obj`, `.ply` (une surface), `.points.ply`, `.gaussians.ply` (une extension,
+    trois choses — la sonde doit les distinguer, la visionneuse les montrer)."""
+    import struct
+    verts = [(x, 2 * y, 3 * z) for x in (0, 1) for y in (0, 1) for z in (0, 1)]
+    faces = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1),
+             (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)]
+    if kind == '.stl':
+        # L'axe Z d'un STL est sa hauteur : le même volume, debout.
+        return b'\0' * 80 + struct.pack('<I', len(faces)) + b''.join(
+            struct.pack('<12fH', 0, 0, 0, *(c for i in f for c in (verts[i][0], -verts[i][2], verts[i][1])), 0)
+            for f in faces)
+    if kind == '.obj':
+        return ('\n'.join('v {} {} {}'.format(*v) for v in verts) + '\n'
+                + '\n'.join('f {} {} {}'.format(*(i + 1 for i in f)) for f in faces) + '\n').encode()
+    extra = {'.gaussians.ply': ['f_dc_0', 'f_dc_1', 'f_dc_2', 'opacity', 'scale_0', 'rot_0']}.get(kind, [])
+    if kind == '.ply':
+        head = ['format ascii 1.0', f'element vertex {len(verts)}', 'property float x', 'property float y',
+                'property float z', f'element face {len(faces)}', 'property list uchar int vertex_indices']
+        body = '\n'.join([*(' '.join(map(str, v)) for v in verts),
+                          *('3 ' + ' '.join(map(str, f)) for f in faces)]).encode() + b'\n'
+    else:
+        head = ['format binary_little_endian 1.0', f'element vertex {len(verts)}',
+                *(f'property float {name}' for name in ['x', 'y', 'z', *extra])]
+        body = b''.join(struct.pack(f'<{3 + len(extra)}f', *v, *([1.0] * len(extra))) for v in verts)
+    return ('\n'.join(['ply', *head, 'end_header']) + '\n').encode() + body
+
+
 def witness_sample(kind: str, beside=()) -> tuple:
     """Le CONTENU témoin d'un champ fichier de surface (`Surface.witness`) — `(octets, extension)`.
 

@@ -3184,6 +3184,173 @@ def check_face_bricks(surface, faces, page_hook=None):
     return True, ' → '.join(steps)
 
 
+#: Les objets témoins du geste 3D : nom de fichier → type. Trois sont lus par la visionneuse, le
+#: quatrième (USD) ne l'est pas — il garde le lien « Ouvrir ».
+_OBJECT_FILES = {1: ('cube.glb', 'model/gltf-binary'), 2: ('cube.stl', 'model/stl'),
+                 3: ('nuage.ply', 'model/ply'), 4: ('objet.usdz', 'model/vnd.usdz+zip')}
+_OBJECT_ITEM = '/common/preview/object_probe/'
+
+JS_OBJECT_CARDS = """(hosts) => {
+    const pane = document.createElement('div');
+    pane.className = 'tab-pane active';
+    pane.id = 'wamaObjectProbe';
+    pane.style.cssText = 'position:fixed;left:25%;top:70px;width:420px;z-index:1040;background:#234;padding:8px;';
+    pane.innerHTML = hosts.map((h, i) =>
+        `<div class="wama-card" data-id="object${i + 1}" data-status="SUCCESS">${h}</div>`).join('');
+    document.body.prepend(pane);
+}"""
+
+#: Ce que montre chaque card : son image (les pixels ÉCLAIRÉS — plus clairs que la grille du sol, sinon
+#: un objet noir ou absent passerait pour dessiné), ses vues vivantes, son lien.
+JS_OBJECT_STATE = """async () => {
+    const out = {};
+    for (const card of document.querySelectorAll('#wamaObjectProbe .wama-card')) {
+        const img = card.querySelector('.wama-object3d > img');
+        let painted = 0;
+        if (img && img.src) {
+            await img.decode();
+            const c = document.createElement('canvas');
+            c.width = img.naturalWidth; c.height = img.naturalHeight;
+            const g = c.getContext('2d');
+            g.drawImage(img, 0, 0);
+            const px = g.getImageData(0, 0, c.width, c.height).data;
+            for (let i = 0; i < px.length; i += 4)
+                if (px[i + 3] > 200 && Math.min(px[i], px[i + 1], px[i + 2]) > 110) painted += 1;
+        }
+        const frame = card.querySelector('.wama-object3d');
+        out[card.dataset.id] = {painted: painted, src: img ? img.src.length + img.src.slice(-60) : '',
+            live: card.querySelectorAll('.wama-object3d canvas').length,
+            link: !!card.querySelector('.wama-object3d a'), height: frame ? frame.clientHeight : 0,
+            selected: card.dataset.clicked || ''};
+    }
+    return out;
+}"""
+
+
+def object_cards_fault(state: dict, live=()) -> str:
+    """Le défaut des cards d'objets 3D, '' s'il n'y en a pas ; `live` : celles qui doivent vivre."""
+    for card in ('object1', 'object2', 'object3'):
+        seen = state.get(card) or {}
+        if (seen.get('painted') or 0) < 10:
+            return f"{card} : objet absent ou noir dans la card ({seen})"
+        if seen.get('live') != (1 if card in live else 0):
+            return f"{card} : {seen.get('live')} vue(s) vivante(s), attendu {int(card in live)}"
+    if not (state.get('object4') or {}).get('link'):
+        return "format non lu : le lien « Ouvrir » a disparu"
+    return ''
+
+
+def check_preview_object3d(shot: str = ''):
+    """L'objet 3D se voit DANS la card (2026-12-27) : une image par card, un seul objet vivant à la
+    fois, sous la souris ; on l'oriente sans sélectionner la card ; le double-clic ouvre toujours la
+    visionneuse. Éléments fictifs servis par la page. (ok, détail)."""
+    import json
+    import re
+    import shutil
+
+    from playwright.sync_api import sync_playwright
+
+    from .nightly_tests import SkipScenario
+    from .ui_smoke import witness_geometry
+    from .ui_smoke_accounts import GL_ARGS
+
+    apps = list(discoverable_apps())
+    token = _test_session_key(apps[0][0]) if apps else None
+    if not token:
+        raise SkipScenario("aucun compte de test disponible (wama_nightly_test / wama_ui_smoke_v3)")
+    folder, base = _witness_folder(token, 'smoke_preview_object3d')
+    os.makedirs(folder, exist_ok=True)
+    contents = {'cube.glb': witness_glb(animated=False), 'cube.stl': witness_geometry('.stl'),
+                'nuage.ply': witness_geometry('.points.ply'), 'objet.usdz': b'PK'}
+    for name, data in contents.items():
+        with open(os.path.join(folder, name), 'wb') as out:
+            out.write(data)
+
+    def served(route):
+        name, mime = _OBJECT_FILES[int(re.search(r'object_probe/(\d+)/', route.request.url).group(1))]
+        route.fulfill(content_type='application/json', body=json.dumps(
+            {'url': base + name, 'mime_type': mime, 'name': name, 'side': 'output',
+             'sides': {'has_input': False, 'has_output': True}}))
+
+    faults = []
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(args=GL_ARGS)
+            try:
+                context = browser.new_context(viewport={'width': 1400, 'height': 1200})
+                context.add_cookies(_cookie(token))
+                page = context.new_page()
+                errors = []
+                page.on('pageerror', lambda e: errors.append(str(e)[:160]))
+                page.route(f'**{_OBJECT_ITEM}**', served)
+                page.goto(f"{BASE_URL.rstrip('/')}{apps[0][1]}", wait_until='networkidle',
+                          timeout=PAGE_TIMEOUT_MS)
+                page.mouse.move(5, 5)
+                hosts = [_in_plain_thread(_card_host_html, 'object_probe', pk) for pk in _OBJECT_FILES]
+                page.evaluate(JS_OBJECT_CARDS, hosts)
+
+                def state_of(live=(), wait_ms=15000):
+                    for _ in range(wait_ms // 300):
+                        state = page.evaluate(JS_OBJECT_STATE)
+                        fault = object_cards_fault(state, live)
+                        if not fault:
+                            break
+                        page.wait_for_timeout(300)
+                    return state, fault
+
+                def step(what, fault):
+                    if fault:
+                        faults.append(f'{what} : {fault}')
+
+                drawn, fault = state_of()
+                step('à l’arrivée', fault)
+                if shot:
+                    page.screenshot(path=shot)
+                if not faults:
+                    first = page.locator('[data-id="object1"] .wama-object3d')
+                    second = page.locator('[data-id="object2"] .wama-object3d')
+                    first.hover()
+                    step('sous la souris', state_of(('object1',))[1])
+                    page.evaluate("""() => { const c = document.querySelector('[data-id="object1"]');
+                        c.addEventListener('click', () => { c.dataset.clicked = 'oui'; }); }""")
+                    box = first.bounding_box()
+                    x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+                    page.mouse.move(x, y)
+                    page.mouse.down()
+                    page.mouse.move(x + 90, y + 10, steps=6)
+                    page.mouse.up()
+                    if shot:
+                        page.screenshot(path=shot.replace('.png', '_live.png'))
+                    if page.evaluate(JS_OBJECT_STATE)['object1']['selected']:
+                        faults.append("orienter l'objet sélectionne la card")
+                    second.hover()
+                    state, fault = state_of(('object2',))
+                    step('d’une card à l’autre', fault)
+                    if state['object1']['src'] == drawn['object1']['src']:
+                        faults.append("l'image ne garde pas l'angle laissé")
+                    if state['object1']['height'] != drawn['object1']['height']:
+                        faults.append("la card change de hauteur quand l'objet s'anime")
+                    page.mouse.move(5, 5)
+                    step('souris partie', state_of()[1])
+                    first.dblclick()
+                    try:
+                        page.wait_for_selector('#wamaMediaPreviewModal.show [data-wama-3d] canvas', timeout=15000)
+                    except Exception:
+                        faults.append("le double-clic n'ouvre pas la visionneuse sur l'objet")
+                    _close(page)
+                if errors:
+                    faults.append(f"JS en erreur : {' | '.join(errors)}")
+            finally:
+                browser.close()
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    if faults:
+        return False, ' ; '.join(faults)
+    return True, ("GLB, STL et nuage de points dessinés dans leur card, un format non lu garde son lien ; "
+                  "sous la souris un seul objet vivant, d'une card à l'autre ; orienter ne sélectionne pas ; "
+                  "l'image garde l'angle laissé, la card sa hauteur ; double-clic → visionneuse")
+
+
 def register_preview_scenarios():
     """Enregistre un scénario `<app>.preview` par app disposant d'un index, la matrice de mise
     en page de la visionneuse (`common.preview_layout`) et ses gestes de navigation
@@ -3198,6 +3365,14 @@ def register_preview_scenarios():
                      "les flèches de navigation ne le recouvrent pas non plus"),
         run=lambda ctx: check_preview_layout(),
         timeout_s=240, vram_gb=0.0,
+    )
+    register(
+        id="common.preview_object3d", app="common", stage="ui",
+        description=("Card : un objet 3D s'y voit sans ouvrir la visionneuse — une image par card, un seul "
+                     "objet vivant à la fois, sous la souris ; l'orienter ne sélectionne pas la card ; un "
+                     "format non lu garde son lien — éléments fictifs servis par la page"),
+        run=lambda ctx: check_preview_object3d(),
+        timeout_s=180, vram_gb=0.0,
     )
     register(
         id="common.preview_navigation", app="common", stage="ui",
