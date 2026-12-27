@@ -86,11 +86,11 @@ def _ocr_image(model: str, image_path: str, language_hint: str = '', on_cut=None
         # Ce qui est PERDU n'est que la fin (2026-12-04) : Ollama arrête un modèle qui ne sait pas
         # s'arrêter, APRÈS qu'il a lu la page entière (mesuré sur glm-ocr, deux notes). Le texte déjà
         # reçu est la lecture ; la pastille dit de la vérifier. Rien de lisible reçu : l'échec, dit.
-        # Seul l'arrêt d'un modèle laisse une lecture ; une PANNE au milieu d'une page (Ollama arrêté, muet
-        # au-delà du délai) laisse une page tronquée, que rien ne relançait (2026-12-27).
-        from wama.common.utils.network_retry import transient_text_reason
+        # Seul l'arrêt d'un modèle laisse une lecture ; une PANNE au milieu d'une page (Ollama arrêté ou muet,
+        # carte en erreur) laisse une page tronquée, que rien ne relançait (2026-12-27).
+        from wama.common.utils.network_retry import model_answer
         kept = strip_stuck_tail(outcome.get('partial') or '')
-        if transient_text_reason(error) or len(re.findall(r'\w{2,}', kept)) < MIN_KEPT_WORDS:
+        if not model_answer(error) or len(re.findall(r'\w{2,}', kept)) < MIN_KEPT_WORDS:
             raise RuntimeError(f"OCR {model} en échec : {error} — essayer un autre moteur.")
         logger.warning(f"[GlmOcr] {error} — la lecture reçue est gardée ({len(kept)} caractères) : "
                        f"{image_path}")

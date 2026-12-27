@@ -474,7 +474,8 @@ class DefaultTranslatorTest(SimpleTestCase):
                 {'thinking': False, 'context_length': 8192})])
 
     def test_a_local_answer_cut_at_its_length_is_never_a_translation(self):
-        def chat(messages, *, num_predict, outcome, **kw):
+        def chat(messages, *, num_predict, outcome, stream, **kw):
+            self.assertFalse(stream, 'the delay bounds the whole generation : the service answers for it')
             asked.append(num_predict)
             outcome['cut'] = True
             return 'the the the', None
@@ -484,7 +485,10 @@ class DefaultTranslatorTest(SimpleTestCase):
                     mock.patch('wama.common.translation.service_client.translate', return_value=None):
                 out = self._service(model=model, twins=False).translate('mot ' * 1000, 'fr', 'ar')
             self.assertFalse(out['ok'], out)
-            self.assertGreaterEqual(asked[0], 4000, 'one token a character, 1293 measured for a full chunk')
+            self.assertGreaterEqual(asked[0], 7000, 'one token a character and a margin')
+            # What was kept before, cut at 1500 tokens, is not served again ; a remote key does not change.
+            self.assertNotEqual(model, self._service(model=model)._tagged())
+        self.assertEqual('ilaas:m', self._service(model='ilaas:m')._tagged())
 
     def test_a_drawn_key_the_caller_says_may_relay_hands_over_and_says_so(self):
         """A key the caller DREW for a card in « auto » (the « Traduction » process, `relay=True`)

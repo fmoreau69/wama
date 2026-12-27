@@ -433,6 +433,7 @@ def ollama_chat(
     seed: Optional[int] = None,
     top_p: Optional[float] = None,
     outcome: Optional[dict] = None,
+    stream: bool = True,
 ) -> tuple[Optional[str], Optional[str]]:
     """
     Send a chat request to the local Ollama server.
@@ -466,6 +467,9 @@ def ollama_chat(
                      Ollama ne rend que l'erreur, et tout ce que le modèle avait écrit est perdu
                      (2026-12-04, glm-ocr arrêté APRÈS avoir lu la page entière). `timeout` mesure
                      alors un silence, pas la génération entière.
+        stream:      Faux : `outcome` se remplit d'un appel D'UN BLOC — `cut`, jamais `partial` — et
+                     `timeout` borne la génération ENTIÈRE. Pour qui n'a que faire d'un texte partiel
+                     et dont l'appelant attend (la traduction locale, 2026-12-27).
         messages[i]['images']: images base64 d'un message (modèle qui voit) — la sonde de
                      vision passe par ici (`vision_probe`, 2026-10-21).
 
@@ -517,9 +521,11 @@ def ollama_chat(
     if keep_alive is not None:
         payload["keep_alive"] = keep_alive
 
+    streamed = outcome is not None and stream
+
     def post():
         with httpx.Client(timeout=timeout, trust_env=False) as client:
-            if outcome is not None:
+            if streamed:
                 return _stream_chat(client, url, payload, outcome)
             return client.post(url, json=payload)
 
@@ -528,13 +534,14 @@ def ollama_chat(
         # (`measure_ollama_load`, 2026-10-20) : `/api/ps` sous-compte, et le pilote vu de WSL ne
         # voit rien de l'hôte.
         resp = measured_load(model, post, keep_alive=keep_alive)
-        if outcome is not None:
+        if streamed:
             text, error = resp
             return (text, None) if not error else (None, error)
         if resp.status_code != 200:
             return None, f"Ollama HTTP {resp.status_code}: {resp.text[:200]}"
         reply = resp.json()
         learn_load(model, reply)
+        _note_finish(outcome, reply.get('done_reason'))
         text = reply.get("message", {}).get("content", "") or ""
         if not text.strip():
             logger.warning(f"[llm_utils] Ollama returned empty content for model={model}")
@@ -575,7 +582,9 @@ def _stream_chat(client, url: str, payload: dict, outcome: dict) -> tuple:
                     continue
                 data = json.loads(line)
                 if data.get('error'):
-                    error = f"Ollama : {str(data['error'])[:200]}"
+                    # La même forme qu'hors flux : sans le statut, une panne de la carte en cours de
+                    # réponse passait pour une réponse du modèle (relecture à neuf du 2026-12-27).
+                    error = f"Ollama HTTP 500: {str(data['error'])[:200]}"
                     break
                 pieces.append((data.get('message') or {}).get('content') or '')
                 if data.get('done'):
@@ -875,6 +884,7 @@ def llm_chat(
     rate_limit_wait: bool = True,
     saturation_scope='instance',
     outcome: Optional[dict] = None,
+    stream: bool = True,
 ) -> tuple[Optional[str], Optional[str]]:
     """
     Unified LLM chat function — provider-agnostic entry point.
@@ -936,6 +946,7 @@ def llm_chat(
                     longueur (`finish_reason == 'length'` — `num_predict` atteint, réflexion
                     comprise). Mesuré le 2026-11-04 (council) : deux rapports coupés au plafond de
                     4 096 jetons de l'assistant passaient pour des avis complets.
+        stream:     Ollama only (cf. `ollama_chat`) : Faux = `outcome` sans flux.
 
     Returns:
         (text, None) on success · (None, error_string) on failure
@@ -961,6 +972,7 @@ def llm_chat(
             seed=seed,
             top_p=top_p,
             outcome=outcome,
+            stream=stream,
         )
 
     # ── Phase 2: cloud provider via LiteLLM ───────────────────────────────────

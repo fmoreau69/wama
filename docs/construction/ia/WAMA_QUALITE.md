@@ -5518,14 +5518,24 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      ✅ *Relue à neuf le jour même* (avec `fbbf379f7`), sept écarts, tous corrigés : la marge courte donnée à
      un modèle dont la source ne dit pas s'il raisonne (deepseek chez Albert) ; la borne plus grande que la
      fenêtre du modèle ; une traduction LOCALE coupée à 1 500 jetons rendue comme bonne (un morceau plein
-     vers l'arabe en prend 1 293, mesuré) — 3 000 au moins, et une réponse coupée est un échec
+     vers l'arabe en prend 1 293, mesuré) — une réponse coupée est désormais un échec
      (`translator.whole_answer`) ; la boucle d'un traducteur qui masquait la panne des autres dans un texte à
      plusieurs échecs, donc aucune relance de la card ; une réponse vide redemandée et comptée deux fois
      (`replied` ne lisait pas le texte que `llm_chat` écrit) ; une page d'OCR local tronquée par une panne
      rendue comme lue ; une note de banc remplacée sans trace quand ses tentatives avaient été jouées par un
      passage non rangé. Huit contre-épreuves rouges de plus. Une boucle distante compte aussi désormais au
      plafond de la clé, et une mesure remplacée garde le nom de son jeu.
-     ⏳ Laissés : une boucle distante écarte son modèle des tirages trois minutes sous le motif
+     ✅ *Cette correction relue à neuf à son tour* : six écarts, quatre corrigés, dont deux qu'elle avait
+     introduits. Une panne de la carte EN COURS de réponse d'Ollama arrivait sans statut, donc lue comme une
+     réponse du modèle (note à zéro, page d'OCR tronquée gardée) ; le délai d'une traduction locale ne bornait
+     plus la génération entière, et l'appelant du service la refaisait pendant qu'elle tournait — elle se
+     redemande d'un bloc (`ollama_chat(stream=False)`), la coupe lue quand même ; le cache resservait les
+     traductions locales coupées d'avant ; la marge locale est la même que la distante. Cinq contre-épreuves
+     rouges ; essai réel : un morceau plein vers l'arabe, entier. Ces dernières corrections ne sont pas
+     relues à neuf.
+     ⏳ Laissés : un flux distant clos avant la fin sans raison passe pour complet (`litellm` écrit « stop »
+     à sa place ; lu dans le code, jamais observé) ; une note du banc du code rangée sans rien rejouer mais
+     d'une autre valeur prend la date du jour ; une boucle distante écarte son modèle des tirages trois minutes sous le motif
      « indisponible » (`note_provider_failure` ; l'assistant s'en sert pour passer au suivant) ; quand le JUGE
      d'un jeu change, une paire non refaite ce jour-là perd le nom de celui qui l'avait notée
      (`_pair_before`) ; les chrF par paire d'une mesure remplacée en entier dépassent le plafond de

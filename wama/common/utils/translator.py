@@ -66,8 +66,8 @@ PROMPT_VERSION = 2
 #: qui raisonne, il le prend sur le même budget.
 REMOTE_MARGIN_TOKENS = 3000
 REMOTE_REASONING_MARGIN_TOKENS = 16000
-#: Le plus petit budget de réponse d'un traducteur LOCAL (Ollama), un jeton par caractère au-delà. C'était
-#: 1 500, et une réponse coupée là passait pour une traduction : un morceau plein (4 000 caractères) vers
+#: Jetons laissés à un traducteur LOCAL (Ollama) en plus d'un jeton par caractère de la consigne. C'était
+#: 1 500 en tout, et une réponse coupée là passait pour une traduction : un morceau plein (4 000 caractères) vers
 #: l'arabe en prend 1 293 (mesuré le 2026-12-27).
 LOCAL_ANSWER_TOKENS = 3000
 #: Une RÉPONSE qui refuse au lieu de traduire (2026-12-22, relevé à la revérification : un modèle
@@ -168,10 +168,11 @@ def _ollama_answer(model_id: str, messages: list, temperature, timeout) -> tuple
     # keep_alive piloté par le gouverneur : '0' en mode dépannage GPU (décharge Ollama sitôt la
     # réponse — la traduction précède souvent une génération GPU lourde), None sinon (défaut
     # Ollama, comportement nominal).
-    bound = max([LOCAL_ANSWER_TOKENS] + [len(one['content']) for one in messages])
+    bound = LOCAL_ANSWER_TOKENS + sum(len(one['content']) for one in messages)
     return whole_answer(model_id, lambda outcome: llm_chat(
         messages=messages, provider='ollama', model=model_id, num_predict=bound, think=False,
-        timeout=timeout, keep_alive=pipeline_keep_alive(), temperature=temperature, outcome=outcome))
+        timeout=timeout, keep_alive=pipeline_keep_alive(), temperature=temperature, outcome=outcome,
+        stream=False))          # le délai borne la génération entière : le service en répond à l'appelant
 
 
 def local_chat(prompt: str, *, temperature, timeout) -> tuple:
@@ -346,8 +347,10 @@ class TranslatorService:
 
     def _tagged(self) -> str:
         # Une température RÉGLÉE entre dans la clé (deux températures ne rendent pas la même
-        # traduction) ; sans réglage, la clé d'avant — le cache existant reste valable.
-        return self.model if self.temperature is _STEADY else f"{self.model}@t={self.temperature}"
+        # traduction) ; sans réglage, la clé d'avant — le cache existant reste valable. Sauf en local :
+        # le cache d'avant le 2026-12-27 garde des traductions coupées à 1 500 jetons (« entière »).
+        tag = f'{self.model}@whole' if self.model.startswith('ollama:') else self.model
+        return tag if self.temperature is _STEADY else f"{tag}@t={self.temperature}"
 
     def translate_input(self, routing, text, input_lang, **kw):
         """Traduit l'entrée AVANT le run si la décision l'exige ([[lang_routing]])."""

@@ -224,9 +224,11 @@ class OllamaErrorIsNotAnEmptySuccessTests(SimpleTestCase):
         import httpx
 
         from wama.common.utils.llm_utils import local_error_text
-        for outage in (httpx.ConnectError('Connection refused'), httpx.ReadTimeout('timed out')):
+        for outage in (local_error_text('glm-ocr', httpx.ConnectError('Connection refused')),
+                       local_error_text('glm-ocr', httpx.ReadTimeout('timed out')),
+                       'Ollama HTTP 500: an error was encountered while running the model: CUDA error'):
             with self.subTest(outage), self.assertRaisesRegex(RuntimeError, 'en échec'):
-                self._ask('glm-ocr:latest', None, local_error_text('glm-ocr', outage), {'partial': reading})
+                self._ask('glm-ocr:latest', None, outage, {'partial': reading})
 
     def test_a_page_that_reaches_the_length_limit_is_said(self):
         self.assertEqual(['unfinished'], self._ask('glm-ocr:latest', outcome={'cut': True})[2])

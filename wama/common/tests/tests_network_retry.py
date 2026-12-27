@@ -232,6 +232,39 @@ class RetryRoundsTest(SimpleTestCase):
         for text in ('OutOfMemoryError: CUDA out of memory', 'a : HTTP 503 ; b : réponse vide', broke, *never_sent):
             self.assertFalse(nr.replied(text), text)
 
+    def test_ollama_says_a_failure_and_a_cut_alike_streamed_or_not(self):
+        """Fresh-eyes review, 2026-12-27: the card failing in the middle of a streamed answer lost its status,
+        and was read as what the model had answered. Real text of `logs/dev_jobs`, 2026-11-10."""
+        import json
+
+        from wama.common.utils import llm_utils
+        broken = 'an error was encountered while running the model: CUDA error: an illegal memory access'
+
+        def client(*lines, status=200):
+            answer = mock.MagicMock(status_code=status, text=json.dumps({'error': broken}))
+            answer.iter_lines.return_value = [json.dumps(line) for line in lines]
+            answer.json.return_value = lines[-1]
+            opened = mock.MagicMock()
+            opened.stream.return_value.__enter__.return_value = opened.post.return_value = answer
+            opened.__enter__.return_value = opened
+            return opened
+
+        def ask(opened, stream, outcome):
+            with mock.patch('httpx.Client', return_value=opened), \
+                    mock.patch('wama.common.utils.ollama_host.learn_load'), \
+                    mock.patch('wama.common.utils.ollama_host.measured_load', side_effect=lambda m, post, **k: post()):
+                return llm_utils.ollama_chat([], model='m:1b', outcome=outcome, stream=stream)
+        start = {'message': {'content': 'half a page'}}
+        for opened, stream in ((client(start, {'error': broken}), True), (client({}, status=500), False)):
+            with self.subTest(stream=stream):
+                said = ask(opened, stream, {})[1]
+                self.assertEqual(('HTTP 500', False), (nr.transient_text_reason(said), nr.replied(said)), said)
+        for stream in (True, False):
+            outcome = {}
+            whole = {**start, 'done': True, 'done_reason': 'length'}
+            self.assertEqual(('half a page', None), ask(client(whole), stream, outcome))
+            self.assertTrue(outcome.get('cut'), stream)
+
     @mock.patch('time.sleep')
     def test_a_local_model_still_late_after_every_round_has_failed_itself_a_stopped_ollama_has_not(self, sleep):
         """Decision of Fabien, 2026-12-27: a LOCAL model past its delay is asked again, then counted to the
