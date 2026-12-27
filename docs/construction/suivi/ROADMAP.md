@@ -5225,6 +5225,11 @@ frame par frame*, plus le **suivi de piste et l'interpolation**. C'est exactemen
 objet **déplacé** ou un feu **changé** de façon cohérente d'une frame à l'autre. La couture est
 nette : **une fonction qui rend, par frame, l'image et les zones — l'appelant décide quoi en
 faire.** L'anonymizer floute ; le Detector remplace.
+↳ **Le DÉTOURAGE est un geste du Detector** (Fabien, 2026-12-27 : *« je me demandais si ce ne serait pas le rôle de la future
+appli Detector sur la base du fonctionnement de l'Anonymizer »*) : oui, c'est « retirer un objet » vu de l'autre côté — on garde
+l'objet, on jette le reste. La fonction `studio.cut_out` (même jour) n'est bâtie que sur le commun (`object_masks` du contrat de
+détection, `detections.cut_out`) : le Detector la reprendra avec ce que l'Anonymizer offre déjà (rang, couleur, zone,
+correction à la main), et le Modeler l'enchaînera avant photo → objet sans passer par l'app.
 ✅ *Couture posée le 2026-10-04* (`82a82606`), sans attendre le Detector : la détection rend un
 document `detections` commun (`common/utils/detections.py`) que le floutage relit.
 
@@ -6915,6 +6920,52 @@ s'ouvrira le jour où un moteur aura ses réglages à lui (un véhicule PARAMÉT
 Modeler** ; l'Imager, au besoin, fabrique l'image de départ et se chaîne devant. ⚠ Plusieurs photos d'UN objet sont une
 seule entrée à plusieurs fichiers, pas un lot : le dépôt doit demander lequel des deux.
 
+**Domaines, animation, collision, décor : quatre questions différentes** (proposition du 2026-12-27, à valider par Fabien :
+*« qu'est-ce qui différencie un personnage d'un autre objet que l'on peut animer comme un animal […] où place-t-on un
+objet sans squelette […] ne faut-il pas distinguer mouvant et animable de statique ? »*). L'ambiguïté vient d'un nom :
+« Personnages » dit CE QU'EST l'objet, là où les deux autres domaines disent COMMENT on l'obtient. Chaque question a son lieu :
+
+| question | réponse | où elle se range |
+|---|---|---|
+| Comment le fabrique-t-on ? | sans rien à reproduire (des réglages) · un objet à reproduire (photos) · un lieu à reproduire (vidéo) | le DOMAINE du Modeler |
+| Qu'est-ce que c'est ? | personne, animal, véhicule, mobilier, végétal… | attribut, proposé puis corrigeable |
+| Ses parties bougent-elles entre elles ? | non · pièces mobiles (porte, roue) · squelette (corps qui se plie) ; le visage à part | attribut MESURÉ de l'objet |
+| Bouge-t-il dans CETTE scène ? | immobile · déplacé sur une trajectoire · soumis à la physique | la SCÈNE, jamais l'objet |
+
+- **Mouvant n'est pas animable.** La même voiture est un décor quand elle est garée et un mobile quand elle roule. OpenUSD
+  range ainsi : une forme de collision seule est un objet immobile ; un corps qui suit une trajectoire imposée est
+  « cinématique » ; un corps livré au simulateur est dynamique.
+- **Le squelette n'est pas nécessaire aux collisions** : la forme de collision est à part (déjà écrite par la mise en
+  état). Il ne sert qu'à ce que la collision suive un corps qui se plie ; une porte ou une roue se décrivent par une
+  articulation (charnière, glissière). Unreal ne suit pas tout à fait : ses véhicules prennent un os par roue — c'est un
+  profil d'EXPORT, pas la nature de l'objet.
+- **Un squelette s'ajoute** (UniRig, SkinTokens : humains, animaux, objets) : ce n'est donc pas un domaine, c'est une étape,
+  offerte là où un usage l'exige (l'Animator). Un objet sans squelette est un objet complet : il va à la médiathèque et se
+  pose dans une scène.
+- **Personne et animal** : un humain réglable vient de MPFB, un quadrupède réglable viendrait d'un modèle comme SMAL,
+  construit sur le même principe. Même geste, autre moteur, autres réglages — donc UN domaine, dont le premier réglage est la
+  famille et dont les suivants viennent du modèle choisi (`cap_from`). Un animal en PHOTO passe, lui, par Objets.
+- ⏳ `decision:modeler-domaine-sur-mesure` renommer le domaine « Personnages » en « Sur mesure » (clé `character` → `custom`)
+  avant la promotion, tant que l'app est au bac à sable ? Cela remplacerait « un domaine de plus le jour d'un véhicule
+  paramétrique » (ci-dessus) : il n'y en aurait plus jamais à ajouter par famille.
+- ⏳ À écrire avec la marche ②, si accepté : l'attribut des parties mobiles (`rigged` ne dit aujourd'hui que le squelette) et
+  celui de la collision. Un `.glb` ne porte pas d'articulation dans sa norme de base : où les garder reste à choisir.
+
+**Une page d'édition, pas une par famille** (même proposition). Une vue 3D, et autour des briques DÉCLARÉES
+(`surfaces.py`), montrées selon ce que l'objet a : des réglages de forme si son moteur en a, des poignées de pose s'il a un
+squelette, une liste de pièces s'il en a, taille, coupe et orientation pour tous. Le temps réel façon MakeHuman n'est pas à
+dessiner : MPFB livre déjà 234 curseurs déclarés en 23 groupes (nez, menton, bras…), dans
+`mpfb/data/targets/target.json`, dont une douzaine de réglages d'ensemble seulement sont offerts aujourd'hui. Chemin : la
+déformation se voit tout de suite dans le navigateur, Blender refait l'objet propre à l'enregistrement.
+
+**Retoucher par pincement** : envisageable, le mode main existe (`WAMA_SCENES_3D §3.6`) mais le pincement n'y sait que
+CLIQUER ; il lui manque « tenir et tirer ». Trois niveaux, du plus sûr au plus libre : ① pincer une zone règle le curseur de
+cette zone (tirer le ventre règle le ventre) : réversible, reproductible, et l'objet reste réglable ; ② sur un objet sans
+curseurs, tirer une zone souple autour du point saisi, chaque geste gardé dans une liste qu'on peut défaire ; ③ la
+sculpture fine reste à Blender. Le même geste doit marcher à la souris et au doigt, les mains n'étant qu'une entrée de
+plus. ⚠ Une webcam lit mal la profondeur et tremble : on tire dans le plan de l'écran, et on tourne l'objet pour le reste.
+Aucune étude trouvée sur la précision obtenue : à mesurer sur un prototype du niveau ①.
+
 **La situation routière rejouable part de MESURES, pas d'un modèle génératif.** Le cam_analyzer a déjà les trajectoires en
 mètres, est/nord (`world_en`), les types stables, les marquages au sol (`cam_analyzer.world_markings`) ; le monde Data a
 les routes (`osm_road_map`, `ign_road_map`) et les bâtiments avec hauteur et altitudes (`geo/ign_vector.py`). La scène
@@ -6991,7 +7042,11 @@ Le rôle `backend` n'a pas encore d'essai pour lui (`backend_proposals.SMOKES`) 
 et plusieurs de ces moteurs l'exigent. ✅ TripoSR installé par
 la route, premier objet joué le 2026-12-27 : la voiture VICTOR, plaque masquée par l'Anonymizer AVANT, puis détourée
 (`studio.cut_out`). Reconnaissable sous tous les angles, phares et calandre fondus : le niveau à battre par les candidats
-ci-dessus. ⏳ Deux défauts mesurés, à traiter avant la marche ③ : elle est trop COURTE d'environ un tiers (à 4,20 m de
+ci-dessus. 🔄 **La chaîne entière en UN graphe du Studio** (photo → Anonymizer → détourage → objet 3D → médiathèque, run
+#161 du 2026-12-27) : 8 min 13 s, même objet que pas à pas. Elle a montré deux défauts, corrigés : aucun worker ne
+chargeait `studio/gpu_tasks.py` (`celery.TASK_MODULES`, garde `tests_runtime_side`), et le nœud Sortie rangeait l'objet
+sans ses attributs mesurés (`builtin_nodes._shelve`). ⏳ Les deux étapes GPU ont été jouées hors du worker : à rejouer en
+service après une relance. ⏳ Deux défauts mesurés, à traiter avant la marche ③ : elle est trop COURTE d'environ un tiers (à 4,20 m de
 long, 2,74 × 1,90 m au lieu de 1,73 × 1,51) — ses vraies dimensions sont à lui imposer —, et elle sort penchée de 7° et
 tournée comme sur la photo.
 

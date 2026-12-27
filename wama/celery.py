@@ -21,12 +21,16 @@ app.config_from_object('django.conf:settings', namespace='CELERY')
 
 # Auto-discover tasks across ALL installed apps — no manual list to maintain.
 # A new app's Celery tasks are picked up automatically as long as they live in
-# a `tasks.py` or a `workers.py` module (the two conventions used in WAMA).
+# one of the modules named here (the conventions used in WAMA).
 #   tasks.py   : anonymizer, composer, converter, enhancer, imager,
 #                model_manager, reader, cam_analyzer, face_analyzer, …
 #   workers.py : avatarizer, describer, synthesizer, transcriber, …
-app.autodiscover_tasks()
-app.autodiscover_tasks(related_name='workers')
+#   gpu_tasks.py : studio — ses fonctions GPU, routées sur la file `gpu` par le NOM du module. Absent d'ici du
+#                13/09 au 27/12/2026 : le worker refusait « Image → objet 3D » (« unregistered task »).
+# Une tâche écrite dans un autre module n'existe pour aucun worker : `tests_runtime_side.TaskRegistryTest`.
+TASK_MODULES = ('tasks', 'workers', 'gpu_tasks')
+for _module in TASK_MODULES:
+    app.autodiscover_tasks(related_name=_module)
 
 
 # ---------------------------------------------------------------------------

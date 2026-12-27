@@ -202,6 +202,33 @@ class TheAvatarSpeaksFromTheStudioTest(TestCase):
 
 class TheOutputNodeFilesByWhatItReceivesTest(TestCase):
 
+    def test_what_the_file_says_is_measured_as_for_any_other_addition(self):
+        """Run #161 (2026-12-27) : the 3D object of a chain was filed with no attribute at all, so nothing
+        downstream could tell a surface from a cloud. Every sink goes through the common probe."""
+        import tempfile
+        from pathlib import Path
+
+        from django.contrib.auth import get_user_model
+        from django.test import override_settings
+
+        from wama.media_library.models import UserAsset
+        from wama.media_library.tests.tests_object3d import cube_glb
+        from wama.studio.services.builtin_nodes import _sink_media_library
+        user = get_user_model().objects.create_user('sink_probe')
+        with tempfile.TemporaryDirectory() as root, override_settings(MEDIA_ROOT=root):
+            home = Path(root) / 'users' / str(user.pk) / 'studio' / 'output'
+            home.mkdir(parents=True)
+            (home / 'cube.glb').write_bytes(cube_glb())
+            path = f'users/{user.pk}/studio/output/cube.glb'
+            _sink_media_library(user, [{'value': path, 'is_text': False}], {'asset_name': 'Cube'}, 1)
+            _sink_media_library(user, [{'value': 'bonjour', 'is_text': True}], {'asset_name': 'Mot'}, 1)
+            self.assertTrue((home / 'cube.glb').is_file(), 'the output stays in its own place')
+        cube, word = (UserAsset.objects.get(user=user, name=n) for n in ('Cube', 'Mot'))
+        self.assertEqual(('object3d', 'mesh', False),
+                         (cube.asset_type, cube.attributes.get('geometry'), cube.attributes.get('rigged')))
+        self.assertTrue(cube.file_size and word.file_size and cube.mime_type)
+        self.assertEqual('text/plain', word.mime_type)
+
     def test_automatic_takes_the_category_of_the_file(self):
         from wama.studio.services.builtin_nodes import _asset_type_for
         self.assertEqual('image', _asset_type_for({}, 'out.png'))

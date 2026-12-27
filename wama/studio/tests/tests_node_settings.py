@@ -219,6 +219,8 @@ class EveryShownSettingReachesTheElementTest(TestCase):
         if conf.get('primary_input') == 'prompt' and (not domain or 'prompt' in accepts):
             return {'prompt': 'wama node setting'}
         kinds = list(conf.get('input_kinds') or [a for a in accepts if a != 'prompt'])
+        if not kinds and not conf.get('primary_input'):
+            return {}      # an app made of its settings alone (the Modeler, 2026-12-27) takes nothing from upstream
         taken = lambda ext: (accepts_file(owner, 'witness' + ext)
                              and (not domain or file_nature(owner, domain, 'witness' + ext)))
         found = next(((k, _WITNESSES[k][0]) for k in kinds

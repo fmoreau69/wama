@@ -71,6 +71,33 @@ class TaskRegistryTest(SimpleTestCase):
                 pass
         return set(whole.tasks) - set(app.tasks)
 
+    def _out_of_reach(self, task_modules):
+        """The files of the installed apps that hold a Celery task, in a module no worker discovers."""
+        import re
+        from pathlib import Path
+
+        from django.apps import apps
+        found = []
+        for config in apps.get_app_configs():
+            if config.name.split('.')[0] in ('wama', 'wama_lab', 'wama_data'):
+                found += [f'{config.name}.{path.stem}' for path in Path(config.path).glob('*.py')
+                          if path.stem not in task_modules
+                          and re.search(r'^@(shared_task|app\.task)\b', path.read_text(encoding='utf-8'), re.M)]
+        return [name for name in found if name != 'wama.celery']
+
+    def test_every_task_is_written_where_a_worker_discovers_it(self):
+        """2026-12-27 : the GPU functions of the Studio were in `gpu_tasks`, that no worker loaded — launched
+        for the first time in service, « unregistered task ». What a function of the catalogue launches counts too."""
+        from wama.celery import TASK_MODULES
+        from wama.common.catalog import function_catalog as fc
+        self.assertEqual([], self._out_of_reach(TASK_MODULES))
+        self.assertEqual(['wama.studio.gpu_tasks'], self._out_of_reach(('tasks', 'workers')), 'the check sees it')
+        fc.load_all()
+        jobs = {fc.resolve_impl(s['impl']) for s in fc.catalog_dict().values()
+                if s.get('binding') == 'app' and s.get('impl')}
+        names = {j.name.rsplit('.', 2)[-2] for j in jobs if hasattr(j, 'apply_async')}
+        self.assertTrue(names and names <= set(TASK_MODULES), names)
+
     def test_a_mocked_result_no_longer_cuts_the_registry(self):
         from wama.common.runners import finalize_task_registry
         self.assertEqual(set(), self._missing_under_a_mocked_result(finalize_task_registry))

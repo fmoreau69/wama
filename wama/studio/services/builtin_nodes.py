@@ -150,6 +150,16 @@ def _asset_type_for(params, filename) -> str:
     return asset_type
 
 
+def _shelve(asset, filename, content) -> None:
+    """Range le fichier et ce que la sonde commune en LIT (type, taille, durée, attributs), comme tout ajout à la
+    médiathèque. Les trois variantes ci-dessous ne posaient que la taille : l'objet 3D d'une chaîne arrivait sans
+    aucun attribut, donc sans rien à confronter aux exigences du nœud suivant (run #161, 2026-12-27)."""
+    from wama.media_library.services import enrich_asset_from_file
+    asset.file.save(filename, content, save=False)
+    enrich_asset_from_file(asset)
+    asset.save()
+
+
 def _sink_text_to_media_library(user, text, params, run_id):
     """Variante TEXTE du nœud Sortie : écrit un .txt et le range en médiathèque (document)."""
     from django.core.files.base import ContentFile
@@ -158,12 +168,7 @@ def _sink_text_to_media_library(user, text, params, run_id):
     asset_type = _asset_type_for(params, f"{base}.txt")
     name = _unique_asset_name(user, base, asset_type)
     asset = UserAsset(user=user, name=name, asset_type=asset_type, mime_type='text/plain')
-    asset.file.save(f"{base}.txt", ContentFile(text.encode('utf-8')), save=False)
-    try:
-        asset.file_size = asset.file.size
-    except Exception:
-        pass
-    asset.save()
+    _shelve(asset, f"{base}.txt", ContentFile(text.encode('utf-8')))
     return f"médiathèque : « {name} » (texte, {len(text)} car.)"
 
 
@@ -176,13 +181,7 @@ def _sink_frame_to_media_library(user, frame, params, run_id):
     asset_type = _asset_type_for(params, f"{base}.csv")
     name = _unique_asset_name(user, base, asset_type)
     asset = UserAsset(user=user, name=name, asset_type=asset_type, mime_type='text/csv')
-    asset.file.save(f"{base}.csv", ContentFile(frame.df.to_csv(index=False).encode('utf-8')),
-                    save=False)
-    try:
-        asset.file_size = asset.file.size
-    except Exception:
-        pass
-    asset.save()
+    _shelve(asset, f"{base}.csv", ContentFile(frame.df.to_csv(index=False).encode('utf-8')))
     return f"médiathèque : « {name} » ({frame.data_type}, {len(frame.df)} ligne(s))"
 
 
@@ -191,7 +190,6 @@ def _sink_file_to_media_library(user, value, params):
     d'app reste dans sa file ; l'asset est autonome, supprimable indépendamment)."""
     import os
     from django.core.files import File
-    from wama.common.utils.mime_utils import guess_mime_type
     from wama.media_library.models import UserAsset
     from .entries import checked_file
     # Le fichier DISQUE de ce qu'il reçoit : une sortie d'app, ou un fichier désigné en amont — un
@@ -200,15 +198,9 @@ def _sink_file_to_media_library(user, value, params):
     asset_type = _asset_type_for(params, os.path.basename(value))
     base = (params.get('asset_name') or '').strip() or os.path.splitext(os.path.basename(value))[0]
     name = _unique_asset_name(user, base, asset_type)
-    asset = UserAsset(user=user, name=name, asset_type=asset_type,
-                      mime_type=guess_mime_type(value) or '')
+    asset = UserAsset(user=user, name=name, asset_type=asset_type)
     with open(src_abs, 'rb') as fh:
-        asset.file.save(os.path.basename(value), File(fh), save=False)
-    try:
-        asset.file_size = asset.file.size
-    except Exception:
-        pass
-    asset.save()
+        _shelve(asset, os.path.basename(value), File(fh))
     return f"médiathèque : « {name} » ({asset_type})"
 
 
