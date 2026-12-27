@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**292 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**294 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -2794,6 +2794,16 @@ Traduit un texte d'une langue à l'autre : passthrough si source = cible, cache 
   - `translate_text(text: str, source_language: str, target_language: str, *, model: str='', user=None, glossary=None, on_chunk=None, timeout: int=120) -> str` — La traduction de `text`. `model` : une clé de catalogue (vide = le tirage de la tâche pour le compte, `drawn_translator`) ;
   - `translate_document(path, out_path, source_language: str, target_language: str, *, model: str='', user=None, glossary=None, on_chunk=None, progress_callback=Non…` — Le document `path` TRADUIT dans `out_path`, sa forme d'origine conservée (même format :
 
+### Un texte coupé là où la place manque
+
+`cut_text(texte, borne, suite)` : le début du texte (au dernier saut de ligne ou au dernier espace, jamais moins de la moitié de la place), un bloc de code ouvert refermé, puis la phrase qui dit où lire la suite — une coupe n'est jamais muette. `open_fence` dit le bloc encore ouvert. Lue par la cloche, les canaux, l'historique resservi au modèle et les outils
+
+- **Domicile** : `wama/common/utils/text_cut.py` · **doc** : [docs/construction/ia/WAMA_LLM.md](../construction/ia/WAMA_LLM.md)
+- **Module** : Un texte coupé là où la place manque — UNE règle, pour qui l'affiche, le publie ou le ressert à un modèle (2026-12-27).
+- **API publique** (2) :
+  - `open_fence(text: str) -> str` — L'ouverture du bloc de code encore OUVERT à la fin de `text` (« ```python »), ou ''. Une ligne
+  - `cut_text(text: str, limit: int, rest) -> str` — `text` entier s'il tient dans `limit` ; sinon son début — au dernier saut de ligne, au dernier
+
 ## Manifestes & registres
 
 ### Adoption des mécanismes
@@ -4459,8 +4469,9 @@ Un clic sur la cloche ouvre ses notifications SANS quitter la page (2026-10-13) 
 - **Module** : Ce que le PANNEAU de la cloche montre d'une notification (`WAMA_COLLABORATION.md §2.3`, 2026-10-13, demande de Fabien : *« quand je clique sur la cloche, une petite fenêtre… je veux pouvoir interagir avec les notifications directement dans la petite fenêtre »*).
 - **API publique** (3) :
   - `notification_actions(notification, user) -> list`
+  - `shown_body(notification) -> str` — Le texte d'une notification là où la place manque : borné, la coupure DITE avec l'endroit où
   - `notification_payload(notification, user) -> dict` — La notification telle que le panneau la rend : texte, état, style, gestes.
-  - `notification_list(user, *, unread_only: bool=False, limit: int=20) -> dict` — Les notifications de `user`, les plus récentes d'abord : `{'unread', 'total', 'items'}`.
+  - `notification_list(user, *, unread_only: bool=False, limit: int=20, only=None) -> dict` — Les notifications de `user`, les plus récentes d'abord : `{'unread', 'total', 'items'}`.
 
 ### Preview unifiée
 
@@ -4744,6 +4755,20 @@ PRÉFÉRENCE d'affichage, appliquée APRÈS le droit et seulement à l'affichage
   - `definir(user, kind, element_id, abonne)` — Pose ou lève un masquage. Retourne l'état effectif (bool).
   - `definir_lot(user, kind, element_ids, abonne)` — Sélecteur TOUT / RIEN. Retourne le nombre d'éléments effectivement concernés.
   - `resume(user, kind, element_ids)` — `{'total', 'abonnes', 'masques'}` sur un ensemble d'éléments AUTORISÉS — de quoi rendre
+
+### Accueil d'un nouvel utilisateur
+
+La fenêtre à étapes de la première connexion : une étape = une entrée de `STEPS` et son gabarit (présentation, données d'annuaire, applications, préférences). Elle ne garde aucun réglage : chaque étape montre un contrôle existant (demande de métier, abonnement au menu, jumeaux des contrôles du profil par `data-mirror`). Deux états distincts — la présentation (`waiting`, posée par `greet` avant la toute première connexion d'une personne, levée par `dismiss`) et la question des données d'annuaire, à laquelle passer ne répond pas ; se rouvre depuis « Mon profil »
+
+- **Domicile** : `wama/accounts/welcome.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
+- **Module** : L'accueil d'un NOUVEL utilisateur : une fenêtre à étapes, à sa première connexion (2026-12-27, intention de Fabien du 2026-12-26 — `PROFILES_PERMISSIONS.md §1.12`).
+- **API publique** (6) :
+  - `waiting(user) -> bool` — La présentation attend-elle encore cette personne ?
+  - `greet(user) -> None` — La toute première connexion d'une PERSONNE : la présentation l'attend. À appeler AVANT
+  - `dismiss(user) -> None` — La personne a terminé ou passé la présentation. Ne répond PAS aux données d'annuaire.
+  - `pending(user) -> bool` — La fenêtre doit-elle s'ouvrir à cette connexion ?
+  - `steps(user, *, again: bool=False) -> list` — Les étapes à montrer : toutes tant que la présentation attend (ou quand la personne la
+  - `app_choices(user) -> list` — Les applications que la personne PEUT ouvrir, groupées comme le menu :
 
 ### Accès aux éléments (apps aujourd'hui)
 

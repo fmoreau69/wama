@@ -11261,8 +11261,8 @@ au moment venu.
 MODES plutôt que deux domaines, si leurs réglages divergent (`WAMA_QUALITE §0`, à rapprocher de
 `composer/utils/model_choice.py:13-14`).
 
-**30.5 La page de présentation et les vidéos de démonstration** — 💡 intention de Fabien (2026-12-26),
-rien de décidé, « des intentions à confronter au réel ». Elle prend de §30.3 la seule PRÉSENTATION, qui
+**30.5 La page de présentation et les démonstrations** — 💡 intention de Fabien (2026-12-26 ; les vidéos
+deviennent des scénarios REJOUÉS le 2026-12-27), « des intentions à confronter au réel ». Elle prend de §30.3 la seule PRÉSENTATION, qui
 ne dépend pas de la notation (vision `WAMA_VISION_COMPLET §10.4`).
 - **La page** : *« une page web d'accueil et de présentation de WAMA avec des cards par app stylisées
   (image d'illustration de chaque app à construire), des vidéos de démonstration et tutoriels, etc. et qui
@@ -11284,6 +11284,39 @@ ne dépend pas de la notation (vision `WAMA_VISION_COMPLET §10.4`).
   manque la requête à l'assistant, le cas d'usage DÉCLARÉ par app et le montage dans l'Editor. Rejouées
   par la même route, elles se refont quand l'interface change.
 - **À ne pas confondre** avec les vidéos qui ENSEIGNENT (§32.2, vision §6.4).
+- **Des scénarios rejoués plutôt que des vidéos** (Fabien, 2026-12-27) ⏳ plan, rien de construit : *« ne
+  serait-il pas plus judicieux de programmer des scénarios qui se joueraient sur des medias et données
+  témoins ? […] une session dédiée aux démo, qui porterait les cards déjà préparées et le scénario ne ferait
+  que faire la démonstration de ce qui aurait déjà été processé […] un classeur "Demo" partagé en public […]
+  un point d'entrée de mes présentations sans avoir à figer une vidéo […] gérer la vitesse d'exécution des
+  scénarios avec le Transport et les raccourcis claviers »*. L'exécution, elle, ne peut pas être Playwright :
+  il pilote un navigateur du SERVEUR, jamais celui de la personne qui regarde. Donc UN scénario déclaré,
+  trois lecteurs :
+  1. **dans la page**, un lecteur léger : un pointeur visible, une légende, la page réelle. Le temps est celui
+     de l'axe (`wama-axis.js`, seule horloge), les commandes celles du Transport (`wama-transport.js` : lecture,
+     pause, pas à pas, vitesse, J/K/L) et du clavier commun (`wama-keys.js`) ;
+  2. **la nuit**, Playwright joue le même scénario : une démonstration que l'interface a dépassée rougit au
+     matin, au lieu de vieillir comme une vidéo ;
+  3. **en fichier**, le skill `video-gestes` le filme quand il faut vraiment une vidéo.
+  - *Ce que déclare une étape* : la cible (l'attribut que lisent déjà les scénarios nocturnes, jamais une
+    position à l'écran), le geste, la légende, la durée. Un scénario par app, à côté de ce qu'elle déclare déjà.
+  - *Le rejeu ne lance ni n'écrit rien* : les cards du compte « Démo » sont déjà traitées, et le lecteur
+    bloque toute requête qui n'est pas une lecture. Un traitement « en cours » se montre en rejouant les
+    étapes enregistrées, et se DIT accéléré.
+  - *Le compte « Démo »* : médias témoins sous licence libre, hors des statistiques et de la rétention, cards
+    rangées dans un classeur partagé en public.
+  - *Mesuré :* la présentation sait déjà charger une page réelle dans une diapositive (`?embed=1`,
+    constellation des utilisateurs, `wama_presentation.html:533`). Mais un visiteur sans compte ne lit
+    aujourd'hui ni la card ni le média d'autrui, même publics (`PROFILES_PERMISSIONS §1.4`).
+  - ⏳ `decision:demo-visiteur-sans-compte` Un visiteur SANS compte peut-il lire le classeur « Démo » (ses
+    cards et ses médias seuls, par une règle nommée), ou les démonstrations demandent-elles un compte ?
+  - *Ordre proposé* : ① le lecteur et UN scénario (Transcriber ou Anonymizer), joué connecté et la nuit ;
+    ② le compte et le classeur « Démo » ; ③ une démonstration par app, ouverte de sa card, de l'accueil d'un
+    nouvel utilisateur et de la présentation ; ④ la diapositive des gestes nocturnes rejoue trois ou quatre
+    gestes, et `wama_gestes_nocturnes.mp4` (32 Mo, plus sa copie servie) quitte le dépôt.
+  - ⚠ Retirer cette vidéo allège les copies de travail, pas l'historique : elle est déjà publiée
+    (`af608fb2b`), et `.git` la garde. L'en ôter demanderait de réécrire l'historique — décision à part, que
+    32 Mo sur 1 Go ne justifient pas à eux seuls.
 
 ## 31. EXPLOITER et DÉVELOPPER WAMA depuis WAMA — idées consignées, rien de décidé (ouvert le 2026-11-12, Fabien) 💡
 
@@ -11520,12 +11553,13 @@ Les questions posées, telles quelles :
   capteurs, contrôleurs MIDI…).
 - **Une page « Personnalisation » dans « Mon atelier »**, qui centraliserait l'accès à toutes les
   pages de personnalisation — la crainte de Fabien : qu'à force de personnalisations, l'utilisateur ne
-  s'y retrouve plus. *Mesuré :* « Mon atelier » compte trois pages (Skills, Prononciations, Fonctions) ;
-  le reste de ce qui se personnalise est ailleurs (« Mon profil », « Briques UI », dispositions de
-  page — `reset_page_layout` —, thèmes `UserTheme`, pipelines du Studio `StudioPipeline`).
+  s'y retrouve plus. *Mesuré :* « Mon atelier » compte six pages (Skills, Prononciations, Agencements, Thèmes, Fonctions,
+  Pipelines — *corrigé le 2026-12-27, la ligne en disait trois*) ; le reste de ce qui se personnalise est
+  ailleurs (« Mon profil », « Briques UI »).
 - **Une porte d'ENTRÉE vers ces mêmes réglages : l'accueil d'un nouvel utilisateur** (Fabien, 2026-12-26) —
   un moment, la première connexion, et non une seconde page : il lit les mêmes déclarations que la page
   ci-dessus. Détail : `PROFILES_PERMISSIONS §1.12`, « Intention — l'accueil d'un nouvel utilisateur ».
+  ✅ La fenêtre est livrée le 2026-12-27 (`accounts/welcome.py`) ; ses restes y sont listés.
 - **La cartographie COMPLÈTE**, actuelle et à venir — Studio (pipelines réorganisés par chacun) et la
   future application de création d'interfaces par assemblage de briques UI (`WAMA_VOLETS §3-ter`)
   compris —, pour vérifier que tout ce qui touche à la personnalisation suit le même fonctionnement
