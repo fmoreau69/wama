@@ -6904,7 +6904,7 @@ se justifie quand les RÉGLAGES et le workflow divergent, pas quand la nature de
 
 | pièce | forme | entrée → sortie | s'appuie sur |
 |---|---|---|---|
-| **Modeler** — fabriquer | app, trois DOMAINES : **Personnages** (des réglages ; `character`, ✅), **Objets** (une ou des photos), **Scènes** (une vidéo) | réglages / une ou plusieurs images / vidéo → `3d`, selon ce que le MODÈLE choisi accepte | `create`, `studio.image_to_3d` (écrit le 13/09, jamais exécuté, TripoSR non installé), l'hôte Blender |
+| **Modeler** — fabriquer | app ; 🔁 UN domaine proposé depuis le 27/12 au soir (`decision:modeler-domaine-unique`), avant : trois DOMAINES : **Personnages** (des réglages ; `character`, ✅), **Objets** (une ou des photos), **Scènes** (une vidéo) | réglages / une ou plusieurs images / vidéo → `3d`, selon ce que le MODÈLE choisi accepte | `create`, `studio.image_to_3d` (écrit le 13/09, jamais exécuté, TripoSR non installé), l'hôte Blender |
 | **Animator** — donner un mouvement | app | objet `3d` + un MOUVEMENT (caméra en direct, vidéo, texte, images clés) → `3d` animé et sa vidéo | « Jouer un avatar » ci-dessous ; l'axe, les pistes et les images clés (`ROUTE §10.7.15`) ; l'Avatarizer garde la parole filmée |
 | **Printer** — imprimer | app (machine, matière, couches, supports : une surface de réglages à elle) | `3d` → fichier d'impression, puis la machine | un trancheur installé par la route `library`, comme Blender ; les imprimantes en famille de « Mes connexions » (`accounts/connections.register_family`) |
 | **Conversions 3D** ✅ | une nature de plus au Converter (intention du 30/08, ci-dessus) | `3d` → `3d` | l'hôte Blender ; `3mf` manque à `OBJECT3D_EXTENSIONS` |
@@ -6916,18 +6916,18 @@ moteur : des onglets demanderaient à la personne de classer ce que la machine r
 le 2026-08-23). La catégorie est PROPOSÉE par la détection, corrigeable (`Attr.on_add`, `Attr.estimate`), puis elle
 sert : taille réelle plausible, pièces à séparer, squelette à poser, filtre de la médiathèque. Un domaine de plus
 s'ouvrira le jour où un moteur aura ses réglages à lui (un véhicule PARAMÉTRIQUE, comme le personnage l'est).
-✅ Accepté par Fabien (2026-12-27) : les trois domaines ci-dessus, la catégorie en attribut. **Photo → objet se fait dans le
+✅ Accepté par Fabien (2026-12-27) : la catégorie en attribut ; les trois domaines aussi, ROUVERTS par lui le soir même (ci-dessous). **Photo → objet se fait dans le
 Modeler** ; l'Imager, au besoin, fabrique l'image de départ et se chaîne devant. ⚠ Plusieurs photos d'UN objet sont une
 seule entrée à plusieurs fichiers, pas un lot : le dépôt doit demander lequel des deux.
 
 **Domaines, animation, collision, décor : quatre questions différentes** (proposition du 2026-12-27, à valider par Fabien :
 *« qu'est-ce qui différencie un personnage d'un autre objet que l'on peut animer comme un animal […] où place-t-on un
 objet sans squelette […] ne faut-il pas distinguer mouvant et animable de statique ? »*). L'ambiguïté vient d'un nom :
-« Personnages » dit CE QU'EST l'objet, là où les deux autres domaines disent COMMENT on l'obtient. Chaque question a son lieu :
+« Personnages » disait CE QU'EST l'objet, là où les deux autres domaines disaient COMMENT on l'obtient. Chaque question a son lieu :
 
 | question | réponse | où elle se range |
 |---|---|---|
-| Comment le fabrique-t-on ? | sans rien à reproduire (des réglages) · un objet à reproduire (photos) · un lieu à reproduire (vidéo) | le DOMAINE du Modeler |
+| Comment le fabrique-t-on ? | des réglages · une photo · une vidéo · un objet repris | ce qu'on DÉPOSE et le modèle choisi (un seul domaine, ci-dessous) |
 | Qu'est-ce que c'est ? | personne, animal, véhicule, mobilier, végétal… | attribut, proposé puis corrigeable |
 | Ses parties bougent-elles entre elles ? | non · pièces mobiles (porte, roue) · squelette (corps qui se plie) ; le visage à part | attribut MESURÉ de l'objet |
 | Bouge-t-il dans CETTE scène ? | immobile · déplacé sur une trajectoire · soumis à la physique | la SCÈNE, jamais l'objet |
@@ -6943,11 +6943,32 @@ objet sans squelette […] ne faut-il pas distinguer mouvant et animable de stat
   offerte là où un usage l'exige (l'Animator). Un objet sans squelette est un objet complet : il va à la médiathèque et se
   pose dans une scène.
 - **Personne et animal** : un humain réglable vient de MPFB, un quadrupède réglable viendrait d'un modèle comme SMAL,
-  construit sur le même principe. Même geste, autre moteur, autres réglages — donc UN domaine, dont le premier réglage est la
-  famille et dont les suivants viennent du modèle choisi (`cap_from`). Un animal en PHOTO passe, lui, par Objets.
-- ⏳ `decision:modeler-domaine-sur-mesure` renommer le domaine « Personnages » en « Sur mesure » (clé `character` → `custom`)
-  avant la promotion, tant que l'app est au bac à sable ? Cela remplacerait « un domaine de plus le jour d'un véhicule
-  paramétrique » (ci-dessus) : il n'y en aurait plus jamais à ajouter par famille.
+  construit sur le même principe : même geste, autre modèle, et ses réglages le suivent (`cap_from`). Un animal en photo
+  passe par le même chemin que la voiture.
+- 🔁 **UN SEUL domaine au Modeler** — révision du 2026-12-27 au soir, sur l'objection de Fabien : *« la carte d'entrée s'adapte,
+  les modèles aussi avec le filtrage bi-directionnel entrées/capacités modèles […] en quoi ça nécessite un nouveau
+  domaine ? […] un seul domaine bien construit peut suffire et on verra à l'usage si ça se justifie. Ce sont les attributs
+  qui mettront à jour les paramètres disponibles »*. Il a raison contre les trois domaines : c'est le cas du Converter
+  (cinq natures ramenées à un domaine le 2026-08-23), et les domaines par point de départ demandaient à la personne de classer
+  ce que la card sait déjà. La card du Modeler devient :
+  · **entrée** facultative : rien, une ou des photos, une vidéo qui tourne autour de l'objet, ou un objet `3d` à reprendre ;
+  · **étapes** : ① *Fabriquer*, dont les modèles sont filtrés par l'entrée (rien → réglages d'un corps ; photo → objet,
+    précédée au besoin du détourage) ; ② *Retoucher* ; ③ *Mettre en état* (mètres, sol, allègement, collision). Le résultat de ①
+    est intermédiaire, chaque étape se rejoue seule, comme sur toute card ;
+  · **réglages** selon ce que l'objet EST devenu. ⚠ Ceux de ① et de ② ne sont les mêmes que si l'objet garde sa RECETTE (un corps MPFB
+    a un âge, une corpulence) ; un objet tiré d'une photo n'est qu'une surface : taille, coupe, lissage, couleur, matière. « Réglable »
+    est donc un attribut de plus. Passer d'une photo à un corps RÉGLABLE est un autre modèle (piste : SAM 3D Body), pas un autre domaine.
+  Un domaine unique est quand même déclaré et nommé (`app_modes.py`), mais aucun onglet ne s'affiche : `conversion`,
+  `composition`, `lecture`… Ici : clé `modeling`, libellé « Modélisation », à la place de `character` / « Personnages ».
+  ⏳ `decision:modeler-domaine-unique` l'appliquer avant la promotion du Modeler ? (remplace l'idée « Sur mesure » du même jour, abandonnée.)
+- **Un objet par card, et la frontière est là.** Le Modeler rend UN objet ; une vidéo d'un LIEU rend plusieurs objets placés, donc une
+  scène : elle sort du Modeler. Un lot de cards sert à fabriquer (organisation, variations), il n'est pas la scène : la même voiture
+  garée douze fois est UN objet EMPLOYÉ douze fois (`WAMA_CONCEPTS`, « emploi » : une source, des pointages, jamais une copie).
+- **L'objet porte ce que chaque app lui ajoute.** Le fichier d'abord (le `.glb` contient surface, matières, squelette, formes du visage,
+  animations), les attributs mesurés ensuite, et la FILIATION (`LineageLink`) dit de quoi il est issu : l'Animator rend une version
+  de plus, liée à celle du Modeler. Ne tiennent pas dans un `.glb` de base : la recette, les articulations — à garder à côté.
+- **Pas une app « 3D » à domaines Modélisation, Animation, Impression** (Fabien : *« un risque à ranger des choses potentiellement
+  incohérentes »*) : entrées, réglages, résultats et droits diffèrent. Des apps, réunies par un sous-menu 3D.
 - ⏳ À écrire avec la marche ②, si accepté : l'attribut des parties mobiles (`rigged` ne dit aujourd'hui que le squelette) et
   celui de la collision. Un `.glb` ne porte pas d'articulation dans sa norme de base : où les garder reste à choisir.
 
@@ -6987,7 +7008,29 @@ parties sont une COMPOSITION, ses mouvements des pistes sur l'axe. ⚠ Ce n'est 
 `WAMA_SCENES_3D`.
 Principe accepté (Fabien, 2026-12-27) ; reste le NOM. « Scénographie » est RÉSERVÉ par lui au live (vidéo, éclairage) ;
 « scène » nomme déjà les constellations, « décor » sert dans la bible d'un film, « plateau » à l'imprimante.
-⏳ `decision:scene-3d-document` quel nom pour ce document : « mise en scène » ? (rien n'en dépend avant la marche ③)
+✅ **Le nom : « Scène 3D », clé `scene_3d`** (Fabien, 2026-12-27 : *« le terme scène englobe déjà différents types de scènes. […]
+Ce qui est plus spécifique, c'est les constellations. […] Ne faut-il pas distinguer avec scene et 3d_scene ? »* ; le « 3d » se met
+après, comme pour les apps). Ce qui les sépare n'est pas la technique — une constellation est aussi de la vraie 3D, dessinée par
+three.js — mais ce qu'elles SONT : une constellation est une VUE de données, sans mètres ni objet à garder ; une scène 3D est un
+document qu'on compose, qu'on enregistre et qu'on exporte. Le registre `common/scenes.py` garde son nom.
+**Sa forme : une composition d'EMPLOIS.** Chaque emploi pointe vers un objet de la médiathèque et porte sa place, son
+orientation, son échelle, et au besoin sa trajectoire (une piste sur l'axe). Corriger l'objet le corrige partout où il sert.
+**Où la composer** (Fabien : *« un Composer 3D […] si c'est vraiment utile de le faire dans WAMA »*) : pas d'app tout de suite. Le DOCUMENT est
+nécessaire de toute façon (marche ③, situation rejouable) ; on l'écrit, on le montre, on l'exporte. La composition à la main reste à Blender ou
+Unreal, menée par l'assistant comme pour le traîneau du père Noël. Cet essai dit ce qui manque : la scène ne vit que dans le Blender de
+la personne, WAMA ne garde aucune liste des objets placés, donc rien à rejouer ni à exporter ailleurs. ⏳ `decision:composer-3d` une app pour composer une scène dans WAMA ? à rouvrir
+quand la marche ③ aura montré ce qu'on corrige à la main.
+
+**Matières et textures, Virtualib** (Fabien, 2026-12-27 : *« il faut aussi pouvoir gérer les textures 3d »*). Lu dans son rapport de
+fin de projet (2022) : trois collections — objets 3D, textures et matériaux, sons —, chaque élément ayant PLUSIEURS versions
+téléchargeables (format, qualité), des thèmes, des mots-clés, et des champs propres à certaines catégories. Confronté à WAMA :
+· objets et sons ont leur nature (`natures.py`) ; **les matières n'en ont pas**. Une matière est un JEU d'images (couleur, relief, rugosité,
+  métal…) avec la taille réelle qu'elle couvre et « se répète sans raccord » ; un asset n'a aujourd'hui qu'un fichier ;
+· leurs versions par élément valent nos versions et variantes (`WAMA_COLLABORATION §7`), leurs champs par catégorie nos attributs ;
+· une API y était PRÉVUE : rien ne dit qu'elle existe. Une partie des objets a été ACHETÉE : leur licence (plusieurs utilisateurs) se lit avant
+  toute copie dans WAMA. Nos fournisseurs ne savent que chercher et télécharger (`BaseProvider`) : déposer reste à écrire.
+⏳ `decision:nature-matiere` une nature « Matière » à la médiathèque, et sous quelle forme (plusieurs fichiers, ou un seul `.glb` qui la contient) ?
+⏳ `decision:virtualib-acces` le service tourne-t-il encore, a-t-il une API, qui en décide l'accès ?
 
 **Imprimer agit sur une machine réelle** : lancer une impression demande TOUJOURS un accord, réglage « auto » compris
 (plateau libre, matière : rien de cela ne se voit d'ici). Modifier avant d'imprimer : dans WAMA, les gestes simples
@@ -7042,11 +7085,12 @@ Le rôle `backend` n'a pas encore d'essai pour lui (`backend_proposals.SMOKES`) 
 et plusieurs de ces moteurs l'exigent. ✅ TripoSR installé par
 la route, premier objet joué le 2026-12-27 : la voiture VICTOR, plaque masquée par l'Anonymizer AVANT, puis détourée
 (`studio.cut_out`). Reconnaissable sous tous les angles, phares et calandre fondus : le niveau à battre par les candidats
-ci-dessus. 🔄 **La chaîne entière en UN graphe du Studio** (photo → Anonymizer → détourage → objet 3D → médiathèque, run
+ci-dessus. ✅ **La chaîne entière en UN graphe du Studio** (photo → Anonymizer → détourage → objet 3D → médiathèque, run
 #161 du 2026-12-27) : 8 min 13 s, même objet que pas à pas. Elle a montré deux défauts, corrigés : aucun worker ne
 chargeait `studio/gpu_tasks.py` (`celery.TASK_MODULES`, garde `tests_runtime_side`), et le nœud Sortie rangeait l'objet
-sans ses attributs mesurés (`builtin_nodes._shelve`). ⏳ Les deux étapes GPU ont été jouées hors du worker : à rejouer en
-service après une relance. ⏳ Deux défauts mesurés, à traiter avant la marche ③ : elle est trop COURTE d'environ un tiers (à 4,20 m de
+sans ses attributs mesurés (`builtin_nodes._shelve`). ✅ Rejouée ENTIÈREMENT en service le soir même (run #162) :
+5 min 14 s, objet rangé avec ses attributs. ⏳ Sur les 3 min 54 s du détourage, 2 min 20 s se passent à attendre Albert, injoignable, pour
+traduire « la voiture blanche » : le worker GPU est tenu pendant qu'un modèle distant ne répond pas. ⏳ Deux défauts mesurés, à traiter avant la marche ③ : elle est trop COURTE d'environ un tiers (à 4,20 m de
 long, 2,74 × 1,90 m au lieu de 1,73 × 1,51) — ses vraies dimensions sont à lui imposer —, et elle sort penchée de 7° et
 tournée comme sur la photo.
 
@@ -7054,7 +7098,7 @@ tournée comme sur la photo.
 domaine Objets, essayé sur de vraies photos de véhicules, les modèles comparés au même banc ; ③ UNE situation du
 cam_analyzer rejouée, d'abord avec des boîtes aux bonnes dimensions, puis avec les véhicules de ② ; ④ Animator,
 en commençant par « jouer un avatar » ;
-⑤ Printer ; ⑥ le domaine Scènes, le plus proche de la recherche. ③ ne dépend que de ① pour ses formats : elle peut
+⑤ Printer ; ⑥ vidéo d'un lieu → scène 3D, le plus proche de la recherche (hors du Modeler si le domaine unique est retenu). ③ ne dépend que de ① pour ses formats : elle peut
 passer devant ② ; le direct de ④ ne dépend de rien d'autre que des personnages déjà faits.
 
 ## 18. Réorganisation de l'arbre en MONDES — **1ʳᵉ marche FAITE le 2026-08-22 (monde Data)**
