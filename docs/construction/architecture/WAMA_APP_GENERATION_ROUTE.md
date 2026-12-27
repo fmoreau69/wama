@@ -13531,7 +13531,7 @@ la base (`une_partie_a_un_parent`, contrainte partielle).
 - Contrôles : `tests_queue_delete_contract` (⧉ et retrait, chaque app), `tests_process_pipeline`
   (`VariationsOfACardTest`), `tests_send_to`, `tests_node_states` ; geste `<app>.family_gestures`.
 
-**✅ Marche ④ livrée le 2026-12-27** — la cession, l'effacement et le partage lisent le lien.
+**✅ Marche ④ livrée le 2026-12-27** (`b2def91c4`) — la cession, l'effacement et le partage lisent le lien.
 - la CESSION : une famille ne reste pas à cheval sur deux comptes (`derived_cards.cut_families`). Défaut
   trouvé à la lecture : `derive_cards` retrouve les pistes d'une source par `derived_from`, sans regarder
   leur propriétaire ; relancer un morceau cédé aurait réécrit les pistes restées chez l'ancien, et
@@ -13544,15 +13544,18 @@ la base (`une_partie_a_un_parent`, contrainte partielle).
   après, dans l'avis d'effacement et le message d'une cession (`lineage.left_to`, `left_text`).
   ⏳ `decision:effacement-et-ce-qui-en-est-tire` : proposer aussi de les effacer, par une case ?
 
-**✅ Marche ⑤ livrée le 2026-12-27** — le lien seul fait foi. Les vues (`of_file`, `of_card`) ne lisent plus
+**✅ Marche ⑤ livrée le 2026-12-27** (`b2def91c4`) — le lien seul fait foi. Les vues (`of_file`, `of_card`) ne lisent plus
 `derived_from`, les traces ni `UserAsset.source_app` comme filiation ; ces champs restent ce qu'ils servent
 par ailleurs (le rangement d'une famille dans la file, l'index inverse des provenances, le drapeau « déjà
 rangé »), écrits au même geste que le lien. Les éléments d'avant les liens sont complétés par
 `manage.py complete_lineage --apply` (compte sans `--apply` ; à rejouer après une restauration plus
-ancienne) : 43 familles et 571 entrées ce jour-là. Un fichier libéré avant les liens garde sa note
+ancienne) : 43 familles et 571 entrées manquaient ce jour-là, écrites dans la base le jour même (plus
+aucun lien manquant). Un fichier libéré avant les liens garde sa note
 (`ReleasedFile.origin` est un libellé, pas une adresse).
 - Contrôles : `tests_person_sharing.GdprErasureTest`, `tests_process_pipeline.VariationsOfACardTest`,
-  `tests_provenance`, `tests_released_files` ; gestes `converter.erase_shared` et `common.card_transfer`.
+  `tests_provenance`, `tests_released_files` ; gestes `converter.erase_shared`, `common.card_transfer`,
+  `common.batch_transfer`, `composer.family_gestures` et `common.released_files`, joués verts sur un
+  serveur jetable portant ce code.
 
 ### §10.8 — LA SUPERVISION DES PROCESS ET DES ROUTES : un état des lieux, des échecs qui disent leur cause, un assistant qui en est prévenu (plan acté le 2026-12-09 ; 🔄 S1 et S2 amorcés le 2026-12-10, S3 à S5 ⏳ — état au 10.8.8)
 
