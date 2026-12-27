@@ -80,8 +80,10 @@
   // La question est posée ; un oui renvoie le même corps avec `confirm: true`, un non ne fait rien.
   // `onDone(réponse)` (facultatif) : lit ce que le serveur a rendu d'un geste abouti — la card
   // NÉE d'une extraction de segment (2026-12-10) —, avant que la promesse ne rende `true`.
-  function postSettings(url, body, onDone) {
-    return csrfFetch(url, csrfToken(), { method: 'POST', body: body, credentials: 'same-origin' })
+  // `outlives` : l'envoi survit à la page quittée avant la réponse (`keepalive`, 64 Ko au plus en tout : à
+  // l'appelant de le demander pour un petit corps).
+  function postSettings(url, body, onDone, outlives) {
+    return csrfFetch(url, csrfToken(), { method: 'POST', body: body, credentials: 'same-origin', keepalive: !!outlives })
       .then(function (r) {
         return r.json().catch(function () { return {}; })
           .then(function (d) { return { ok: r.ok, status: r.status, data: d || {} }; });

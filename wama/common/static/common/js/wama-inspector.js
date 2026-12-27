@@ -661,6 +661,30 @@
       acting = card;
       fillActions(cfg.renderItemActions, card);
     }
+    /** Les mêmes boutons, repris de la card rendue à neuf : un menu qu'on y avait ouvert (⬇ ▾) le reste, le clavier
+     *  garde sa place — sur le bouton de même rang et de même rôle (ses classes) ; sinon ni l'un ni l'autre. */
+    function actAgain() {
+      const host = $(ids.actions), Dropdown = global.bootstrap && global.bootstrap.Dropdown;
+      const all = function (what) { return host ? Array.from(host.querySelectorAll(what)) : []; };
+      const MENUS = '[data-bs-toggle="dropdown"]', KEYS = 'button, a, input, select, textarea';
+      const same = function (was, now, i) {
+        return (now.length === was.length && now[i] && now[i].className === was[i].className) ? now[i] : null;
+      };
+      const list = function (menu) { return menu.parentElement && menu.parentElement.querySelector('.dropdown-menu'); };
+      const active = document.activeElement, keys = all(KEYS), menus = all(MENUS);
+      const roles = keys.map(function (k) { return { className: k.className }; });
+      const held = Dropdown ? menus.map(function (m) { return m.classList.contains('show') && Dropdown.getInstance(m); }) : [];
+      const open = held.findIndex(Boolean), at = keys.indexOf(active);
+      const scrolled = open >= 0 && list(menus[open]) ? list(menus[open]).scrollTop : 0;
+      if (open >= 0) { held[open].hide(); held[open].dispose(); }
+      const closed = menus.map(function (m) { return { className: m.className }; });
+      actOn(acting);
+      const menu = open >= 0 ? same(closed, all(MENUS), open) : null;
+      if (menu) Dropdown.getOrCreateInstance(menu).show();
+      if (menu && scrolled && list(menu)) list(menu).scrollTop = scrolled;
+      const back = at >= 0 ? same(roles, all(KEYS), at) : (menu ? active : null);     // ouvrir un menu prend le clavier
+      if (back && back.focus) back.focus({ preventScroll: true });
+    }
     if (global.MutationObserver) {
       new global.MutationObserver(function (changes) {
         // POSÉE À SA PLACE par le même geste, jamais retrouvée par son numéro : deux partages portent le même
@@ -672,7 +696,7 @@
             return n.dataset && n.dataset.id === acting.dataset.id;
           }) || acting;
         });
-        if (acting !== was) actOn(acting);
+        if (acting !== was) actAgain();
       }).observe(qc, { childList: true, subtree: true });
     }
 
@@ -1527,21 +1551,62 @@
         function (p) { return p.options_source === 'catalog'; });
     }
 
+    // UN ENVOI À LA FOIS, dans l'ordre des gestes : chacun porte TOUT le volet, deux envois arrivés dans le
+    // désordre remettraient la valeur d'avant. Les réglages du compte ont LEUR file (2026-12-27) : ils ne font pas
+    // attendre une card. Un envoi survit à la page (`outlives`), et la quitter fait partir ce qui attend encore, le
+    // réglage à peine touché compris : sans cela, le dernier ne partirait jamais derrière un serveur lent.
+    let held = [];
+    // Le navigateur refuse au-delà de 64 Ko en route : un très long texte part sans survivre à la page.
+    function outlives(values) { return JSON.stringify(values || {}).length < 15000; }
+    function line() {
+      let last = null;
+      return function (url, send) {
+        const one = { url: url, start: function () {
+          held = held.filter(function (h) { return h !== one; });
+          return one.sent || (one.sent = send());
+        } };
+        if (last) held.push(one);
+        const mine = last ? last.then(one.start, one.start) : one.start();
+        const over = function () { if (last === mine) last = null; };
+        last = mine;
+        mine.then(over, over);
+        return mine;
+      };
+    }
+    const cardLine = line(), accountLine = line();
+    // `beforeunload` peut être ANNULÉ (un ⬇ le déclenche aussi) : il avance le réglage à peine touché, sans rompre
+    // l'ordre. Le départ réel, `pagehide`, n'a plus le temps d'attendre une réponse : de ce qui attend, le DERNIER
+    // envoi à chaque adresse part seul (il porte tout le volet), deux ensemble pourraient se croiser. Derrière un
+    // serveur lent, la page rouverte aussitôt peut encore montrer le réglage d'avant, le bon étant enregistré.
+    function leave(event) {
+      flush();
+      if (event.type !== 'pagehide') return;
+      const latest = {};
+      held.slice().reverse().forEach(function (one) {
+        const newer = latest[one.url] = latest[one.url] || one;
+        one.sent = newer === one ? null : newer.sent;
+        one.start();
+      });
+    }
+    if (global.addEventListener) ['beforeunload', 'pagehide'].forEach(function (when) { global.addEventListener(when, leave); });
+
     // Préférences de l'UTILISATEUR (rien d'inspecté) — COMMUN (2026-09-27). `saveGlobalUrl` =
     // la route de la brique serveur `user_settings.make_panel_settings_views` ; le volet est lu
     // par le lecteur DÉRIVÉ du schéma (jamais tout le conteneur : il porte aussi des widgets hors
     // schéma, dont les valeurs brutes se glissaient dans l'enregistrement). Le transcriber et
     // l'anonymizer écrivaient chacun ce `fetch`.
     function saveUserValues(values) {
-      return fetch(cfg.saveGlobalUrl, {
-        method: 'POST', body: JSON.stringify(values || {}),
-        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': _cookie('csrftoken') },
-      }).then(function (r) {
-        return r.json().then(function (d) {
-          // Un réglage REFUSÉ (illisible, hors choix) se dit, comme à la ⚙ : rien n'est enregistré.
-          if (!r.ok && d && d.error && global.WamaApp && WamaApp.toast) WamaApp.toast(d.error, 'error');
-          return d;
-        });
+      const body = JSON.stringify(values || {});
+      return accountLine(cfg.saveGlobalUrl, function () {
+        return fetch(cfg.saveGlobalUrl, {
+          method: 'POST', body: body, keepalive: outlives(values),
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': _cookie('csrftoken') },
+        }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); });
+      }).then(function (res) {
+        const d = res.data;
+        // Un réglage REFUSÉ (illisible, hors choix) se dit, comme à la ⚙ : rien n'est enregistré.
+        if (!res.ok && d && d.error && global.WamaApp && WamaApp.toast) WamaApp.toast(d.error, 'error');
+        return d;
       });
     }
     const saveGlobal = cfg.saveGlobal ||
@@ -1568,16 +1633,8 @@
           body.append(k, v === true ? 'true' : v === false ? 'false' : (v == null ? '' : v));
         });
       });
-      // Un envoi à la fois, dans l'ordre des gestes : chacun porte TOUT le volet, deux envois arrivés dans
-      // le désordre remettraient la valeur d'avant.
-      const send = function () { return app.postSettings(url, body); };
-      const mine = posting ? posting.then(send, send) : send();
-      const over = function () { if (posting === mine) posting = null; };
-      posting = mine;
-      mine.then(over, over);
-      return mine;
+      return cardLine(url, function () { return app.postSettings(url, body, null, outlives(values)); });
     }
-    let posting = null;
     function cardOf(id) {
       return qc.querySelector((cfg.cardSelector || '.wama-card[data-id]') + '[data-id="' + id + '"]');
     }
@@ -1650,11 +1707,12 @@
       api.save();
     }
     function saveSoon() { clearTimeout(timer); timer = setTimeout(saveNow, 250); }
+    function flush() { if (timer !== null) saveNow(); }
     const api = init(Object.assign({}, cfg, { panel: panel, cardSettings: cardSettings, saveGlobal: saveGlobal,
                                               saveItem: function (id) { return land({ item: id }, saveItem(id)); },
                                               saveBatch: function (bid) { return land({ batch: bid }, saveBatch(bid)); },
                                               landing: function () { return landing; },
-                                              flush: function () { if (timer !== null) saveNow(); } }));
+                                              flush: flush }));
 
     // `autoSave` : un réglage changé au volet s'enregistre là où il doit (élément, lot ou
     // préférences — `save()` route). Seuls les gestes RÉELS comptent (`isTrusted`) : l'inspecteur
@@ -1684,7 +1742,8 @@
     // route, appelable par l'app pour un geste à elle (« enregistrer et relancer »).
     api.saveItem = saveItem;
     api.saveBatch = saveBatch;
-    // Pour les widgets HORS schéma d'un volet (classes à flouter de l'anonymizer) : même route.
+    // Pour les widgets HORS schéma d'un volet (classes à flouter de l'anonymizer) : même route. `values` = TOUT ce
+    // que le volet enregistre : au départ de la page, seul le dernier envoi qui attend part (`leave`).
     if (cfg.saveGlobalUrl) api.saveUserValues = saveUserValues;
     return api;
   }

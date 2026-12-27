@@ -20,7 +20,7 @@ CE QU'IL MESURE, sans connaître aucun schéma : les champs GÉNÉRÉS du volet 
      et renvoyée telle quelle ;
   6. un réglage touché puis une AUTRE card choisie aussitôt (2026-12-27) : elle n'attend pas ; la première,
      re-choisie, attend sa réponse, si longue soit-elle ; les boutons du volet agissent encore, sa card rendue à
-     neuf ; et le modèle qu'un mode remplace part à la bonne card ;
+     neuf, et un menu qu'on y avait ouvert le reste ; et le modèle qu'un mode remplace part à la bonne card ;
   7. un LOT choisi après une card montre les réglages de ses cards, pas ceux d'avant (2026-12-27).
 ⚠ Il ne MODIFIE aucun réglage : changer un champ du volet écrirait les préférences du compte de
 test chez les apps qui enregistrent au geste. La card témoin porte donc les réglages de file —
@@ -312,6 +312,23 @@ JS_ACTION_REACHES = """() => {
     window.removeEventListener('click', stop, true);
     return reached;
 }"""
+#: Donne à la card `id`, DANS CE NAVIGATEUR, un menu déroulant dans ses boutons, et à celles que le serveur rend :
+#: une card témoin n'a pas de résultat, donc pas de ⬇ ▾.
+JS_GIVE_MENU = """(id) => {
+    const give = card => {
+        const actions = card && card.querySelector('.btn-group-actions');
+        if (actions && !actions.querySelector('[data-temoin-menu]')) actions.insertAdjacentHTML('beforeend',
+            '<div class="btn-group btn-group-sm" data-temoin-menu><button type="button" class="btn btn-outline-info dropdown-toggle" '
+            + 'data-bs-toggle="dropdown">témoin</button><ul class="dropdown-menu"><li><a class="dropdown-item" href="#">témoin</a></li></ul></div>');
+        return card;
+    };
+    const fetchCard = WamaApp.fetchCard;
+    WamaApp.fetchCard = function () { return fetchCard.apply(this, arguments).then(give); };
+    return !!give(document.querySelector('.wama-card[data-id="' + id + '"]:not(.is-batch):not(.wama-card-shell)'));
+}"""
+#: Le menu témoin du volet : marqué avant que la card soit rendue à neuf, relu après.
+JS_MARK_MENU = "() => { document.querySelector('#wama-right-panel [data-temoin-menu]').dataset.avant = '1'; }"
+JS_MENU_REPLACED = "() => !!document.querySelector('#wama-right-panel [data-temoin-menu]:not([data-avant])')"
 #: Un lot dont les cards partagent un réglage (curseur, nombre, case) que le volet montre : {batch, card, field, value}.
 JS_BATCH_FIELD = """() => {
     const panel = document.getElementById('wama-right-panel');
@@ -351,6 +368,55 @@ def _batch_shows_its_cards(page):
         return (f"lot #{at['batch']} choisi : « {at['field']} » montre {shown}, la valeur d'avant, quand ses cards "
                 f"ont {at['value']}"), True
     return '', True
+
+
+def _menu_stays_open(page, card_id, other):
+    """La faute — un menu ouvert dans les Actions du volet pendant qu'un réglage s'enregistre : la card rendue à
+    neuf, il reste ouvert, sur les nouveaux boutons, et le clavier y est encore."""
+    if not _evaluate(page, JS_GIVE_MENU, card_id):
+        return ''
+    _evaluate(page, JS_CLICK_CARD, other)          # ses boutons sont repris au volet quand on la choisit
+    _evaluate(page, JS_CLICK_CARD, card_id)
+    page.wait_for_timeout(500)
+    menu = page.locator('#wama-right-panel [data-temoin-menu]')
+    if not menu.count():
+        return f"card #{card_id} : le volet ne reprend pas tous ses boutons"
+    held, freed = [], []
+
+    def of_the_card(address):
+        return f'/{card_id}/' in address
+
+    def hold(route):
+        if route.request.method != 'POST':
+            return route.fallback()
+        return route.fulfill(json={'success': True}) if freed else held.append(route)
+
+    page.route(of_the_card, hold)
+    try:
+        _evaluate(page, JS_TOUCH)
+        for _ in range(20):
+            if held:
+                break
+            page.wait_for_timeout(250)
+        if not held:
+            return f"card #{card_id} : un réglage touché au volet ne part pas"
+        menu.locator('button').click()
+        _evaluate(page, JS_MARK_MENU)
+        freed.append(True)
+        for route in held:
+            route.fulfill(json={'success': True})
+        page.wait_for_function(JS_MENU_REPLACED, timeout=PAGE_TIMEOUT_MS)
+        page.wait_for_timeout(500)
+        if not menu.locator('.dropdown-item').is_visible():
+            return f"card #{card_id} rendue à neuf : le menu ouvert dans les Actions du volet s'est refermé"
+        if not menu.locator('button').evaluate('b => b === document.activeElement'):
+            return f"card #{card_id} rendue à neuf : le clavier a quitté le menu ouvert du volet"
+        menu.locator('button').click()             # refermé comme on l'a ouvert
+        if menu.locator('.dropdown-item').is_visible():
+            return f"card #{card_id} rendue à neuf : le menu du volet ne se referme plus"
+        return ''
+    finally:
+        page.unroute(of_the_card)
 
 
 def _left_for_another(page, url, card_id):
@@ -406,6 +472,9 @@ def _left_for_another(page, url, card_id):
         page.wait_for_function(f"() => !({JS_INERT})()", timeout=PAGE_TIMEOUT_MS)
         if _evaluate(page, JS_ACTION_REACHES) is False:
             return f"card #{card_id} rendue à neuf après un réglage : les boutons d'Actions du volet n'agissent plus", True
+        fault = _menu_stays_open(page, card_id, other)
+        if fault:
+            return fault, True
         saves.clear()
         page.route(asked, lambda route: lists.append(route))
         try:

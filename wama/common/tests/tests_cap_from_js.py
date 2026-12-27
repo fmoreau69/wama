@@ -1452,7 +1452,7 @@ class InspectorSavesThroughTheCommonPathTest(SimpleTestCase):
         # BORN of a segment's extraction).
         self.assertIn('return postSettings(url, JSON.stringify(Object.assign(asked, { confirm: true })), onDone);', base)
         inspector = (JS / 'wama-inspector.js').read_text(encoding='utf-8')
-        self.assertIn('app.postSettings(url, body)', inspector)
+        self.assertIn('app.postSettings(url, body', inspector)
         self.assertNotIn("'Réglage refusé", inspector)
 
 

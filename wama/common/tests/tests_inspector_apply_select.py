@@ -360,6 +360,121 @@ class InspectorApplySelectTest(SimpleTestCase):
         self.v8.eval("api.deselect(); moved([[[c], [b]]]);")
         self.assertEqual(2, self.v8.eval('shown.length'), 'no card is chosen any more')
 
+    def test_a_menu_open_in_the_panel_stays_open_when_its_card_is_rendered_again(self):
+        """2026-12-27 : a setting changed, the ⬇ menu opened meanwhile, the card given back — the menu closed."""
+        self._real_panel("""
+            var changed = [], drawn = 0, twin = 'btn dl', count = 3;
+            function button(cls, menu) {
+              var list = {scrollTop: 0};
+              var b = {cls: cls, menu: menu, shown: false, list: list, parentElement: {querySelector: function () { return list; }},
+                focus: function () { if (cls !== 'item' || buttons.some(function (o) { return o.shown; })) document.activeElement = b; }};
+              b.classList = {contains: function (c) { return c === 'show' && b.shown; }};
+              Object.defineProperty(b, 'className', {get: function () { return b.cls + (b.shown ? ' show' : ''); }});
+              return b;
+            }
+            var buttons = [], box = {style: {}, classList: cards[1].classList, addEventListener: function () {},
+              querySelector: function () { return null; },
+              querySelectorAll: function (s) { return buttons.filter(function (b) { return s.indexOf('dropdown') < 0 || b.menu; }); }};
+            var instances = new Map();
+            function Menu(b) { this.show = function () { b.shown = true; b.focus(); };
+              this.hide = function () { b.shown = false; }; this.dispose = function () { instances.delete(b); }; }
+            window.bootstrap = {Dropdown: {getInstance: function (b) { return instances.get(b) || null; },
+              getOrCreateInstance: function (b) { if (!instances.has(b)) instances.set(b, new Menu(b)); return instances.get(b); }}};
+            window.MutationObserver = function (f) { this.observe = function () { changed.push(f); }; };
+            var byId = document.getElementById;
+            document.getElementById = function (id) { return id === 'acts' ? box : byId.call(document, id); };
+            cfg.ids = {actions: 'acts'};
+            cfg.renderItemActions = function () { drawn += 1;
+              buttons = [button('btn gear'), button(twin, true), button('item')].slice(0, count); };
+            function again() { var was = cards[1], next = card('1', 'b'); cards[1] = next;
+              changed.forEach(function (f) { f([{removedNodes: [was], addedNodes: [next]}]); }); }
+            function press(n) { document.activeElement = null; var b = buttons[n];
+              if (b.menu) window.bootstrap.Dropdown.getOrCreateInstance(b).show(); b.focus(); }
+            function state() { return JSON.stringify([drawn, buttons.filter(function (b) { return b.shown; }).length,
+              buttons.indexOf(document.activeElement), instances.size]); }""")
+        for gesture, expected, why in (
+                ('again();', [2, 0, -1, 0], 'nothing was open: nothing opens'),
+                ('press(1); again();', [3, 1, 1, 1], 'the menu, on the new buttons'),
+                ('buttons[2].focus(); again();', [4, 1, 2, 1], 'the keyboard was inside it'),
+                ("twin = 'btn other'; again();", [5, 0, -1, 0], 'another button now: its menu was not asked for'),
+                ('press(1); count = 2; again();', [6, 1, 1, 1], 'a button less, the menu is still there')):
+            with self.subTest(why):
+                self.v8.eval(gesture)
+                self.assertEqual(expected, json.loads(self.v8.eval('state()')))
+        self.v8.eval('buttons[1].list.scrollTop = 40; again();')
+        self.assertEqual(40, self.v8.eval('buttons[1].list.scrollTop'), 'a long menu stays where it was read')
+
+    #: The account's settings and a card's, each answered when the test says so ; `page` holds what a page listens to.
+    SLOW_SERVER = """
+        var posts = [], page = {};
+        function FormData() { this.append = function (k, v) { if (k === 'tts_model') this.value = v; }; }
+        window.addEventListener = function (type, f) { page[type] = f; };
+        function sent(what, survives) { return new Promise(function (done) {
+          posts.push({what: what, survives: !!survives, answer: function () { var read = 0; done({ok: true, json: function () { read += 1;
+              return read > 1 ? Promise.reject(new Error('read twice')) : Promise.resolve({saved: true}); }}); }}); }); }
+        function fetch(url, opts) { return sent('account=' + JSON.parse(opts.body).tts_model.slice(0, 9), opts.keepalive); }
+        var WamaApp = window.WamaApp = {fetchCard: function (u, id) { return Promise.resolve(card(id, 'b')); },
+          postSettings: function (url, body, onDone, outlives) { return sent('card=' + body.value, outlives).then(function () { return true; }); }};
+        cards[2].closest = function () { return {dataset: {settingsUrl: '/s/0/', cardUrl: '/c/0/'}}; };
+        cfg.saveGlobalUrl = '/account/';
+        var api = window.WamaInspector.initFromSchema(cfg);
+        function touch(value) { change(value); wait(250); }
+        function list() { return JSON.stringify(posts.map(function (p) { return p.what + (p.survives ? '' : ' LOST IF LEFT'); })); }"""
+
+    def _slow_server(self):
+        self.setUp()
+        self.v8.eval(self.REAL_PANEL + self.SLOW_SERVER)
+
+    def _posts(self):
+        return json.loads(self.v8.eval('list()'))
+
+    def test_two_settings_of_the_account_leave_one_after_the_other(self):
+        """2026-12-27 : each carries the whole panel; arriving the wrong way round, the first one won."""
+        self._slow_server()
+        self.v8.eval("touch('b'); touch('c');")
+        self.assertEqual(['account=b'], self._posts())
+        self.v8.eval("api.selectItem('2'); touch('a');")
+        self.assertEqual(['account=b', 'card=a'], self._posts(), 'a card does not wait for the account')
+        self.v8.eval('posts[0].answer();')
+        self.v8.eval('0')
+        self.assertEqual(['account=b', 'card=a', 'account=c'], self._posts())
+
+    def test_leaving_the_page_loses_no_setting(self):
+        for gesture, expected, then, why in (
+                ("change('b'); page.beforeunload({type: 'beforeunload'});", ['account=b'], [], 'barely touched'),
+                ("touch('b'); touch('c'); page.beforeunload({type: 'beforeunload'});", ['account=b'], ['account=c'],
+                 'a download announces a departure too: the order holds'),
+                ("touch('b'); touch('c'); page.pagehide({type: 'pagehide'});", ['account=b', 'account=c'], [], 'really left'),
+                ("touch('b'); touch('a'); touch('c'); page.pagehide({type: 'pagehide'});", ['account=b', 'account=c'], [],
+                 'of those that wait, the last one: together they could cross'),
+                ("api.selectItem('2'); touch('b'); change('a'); page.pagehide({type: 'pagehide'});",
+                 ['card=b', 'card=a'], [], 'a card likewise'),
+                ("touch('b'); touch('c'); api.selectItem('2'); touch('b'); touch('a'); page.pagehide({type: 'pagehide'});",
+                 ['account=b', 'card=b', 'card=a', 'account=c'], [], 'each address its own')):
+            with self.subTest(why):
+                self._slow_server()
+                self.v8.eval(gesture)
+                self.assertEqual(expected, self._posts())
+                self.v8.eval('posts[0].answer();')
+                self.v8.eval('0')
+                self.v8.eval('0')
+                self.assertEqual(expected + then, self._posts(), 'and nothing leaves twice')
+
+    def test_each_save_of_the_account_hears_the_answer_even_when_one_carries_the_other(self):
+        """A page left then shown again by the browser: the answer of the one that left is read once, told to both."""
+        self._slow_server()
+        self.v8.eval("""var heard = []; ['a', 'b', 'c'].forEach(function (v) {
+            api.saveUserValues({tts_model: v}).then(function (d) { heard.push(d.saved); }, function (e) { heard.push(e.message); }); });
+            page.pagehide({type: 'pagehide'}); posts[0].answer(); posts[1].answer();""")
+        self.v8.eval('0')
+        self.assertEqual([True, True, True], json.loads(self.v8.eval('JSON.stringify(heard)')))
+
+    def test_a_very_long_setting_is_saved_all_the_same(self):
+        """The browser REFUSES a request meant to outlive its page beyond 64 KB."""
+        self._slow_server()
+        self.v8.eval("menu.options.push({value: 'x'.repeat(20000)}); touch('x'.repeat(20000));")
+        self.assertEqual(['account=xxxxxxxxx LOST IF LEFT'], self._posts())
+
     def test_a_card_the_server_does_not_give_back_is_said(self):
         for answer, said in (('null', 1), ("card('1', 'b')", 0)):
             with self.subTest(answer=answer):
