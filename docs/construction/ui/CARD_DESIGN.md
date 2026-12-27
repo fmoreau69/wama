@@ -369,8 +369,9 @@ Mesuré avant, sur le compte réel : la page du composer prenait 2,9 à 3,6 s et
   (`wama-inspector.js`, `tied`). Les envois partent un par un, dans l'ordre des gestes ; ceux du COMPTE aussi, dans leur
   propre file (✅ 2026-12-27) : ils ne font pas attendre une card. **Quitter la page n'en perd aucun** (même jour) : un envoi
   survit à la page, le réglage à peine touché part, et de ceux qui attendent, le dernier à chaque adresse (`leave`). Deux
-  limites : un texte de plus de 15 000 caractères ne survit pas à la page ; derrière un serveur lent, la page rouverte
-  aussitôt peut encore montrer le réglage d'avant, le bon étant enregistré. **Un choix fait par un bouton du volet
+  limites : un volet de plus de 20 Ko (un très long texte) ne survit pas à la page ; derrière un serveur lent, le dernier
+  réglage part au départ sans attendre celui déjà en route — la page rouverte aussitôt peut montrer celui d'avant, et, s'ils
+  se croisent au serveur, c'est celui d'avant qui reste (le fermer demanderait un ordre lu par le serveur). **Un choix fait par un bouton du volet
   s'enregistre aussi** (`wama-params.js::tellChoice`, ou `wama:user-edit`) : la graine tirée par le 🎲, une voix prise
   ou retirée, un fichier de la médiathèque se montraient sans partir à la card ;
 - **un menu sans sa liste garde la valeur enregistrée** (✅ 2026-12-27, demande de Fabien ; la limite écrite ici la
@@ -388,7 +389,8 @@ Mesuré avant, sur le compte réel : la page du composer prenait 2,9 à 3,6 s et
 - **les boutons d'Actions du volet suivent la card rendue à neuf** (✅ 2026-12-27) : ils cliquent les siens, et la card
   retirée ne répondait plus — après un réglage, ⚙ ▶ 🗑 du volet ne faisaient rien. Seule la card posée À SA PLACE est
   suivie, jamais un homonyme (`actOn`). Un menu ouvert à cet instant dans le volet le reste, à la même hauteur, et le
-  clavier garde sa place (`actAgain`) ; si le bouton a changé de rôle entre-temps, il ne se rouvre pas ;
+  clavier garde sa place (`actAgain`) ; si le bouton a changé de rôle, ou si la card a gagné ou perdu un menu, il ne se
+  rouvre pas ;
 - **un échec se dit** sur la coquille ; « Réessayer » reprend toutes celles qui ont échoué.
 
 Décidé en UN endroit, à la fin du tri commun (`apply_queue_sort_filter`) : ni les dix apps, ni le générateur, ni les

@@ -1556,8 +1556,11 @@
     // attendre une card. Un envoi survit à la page (`outlives`), et la quitter fait partir ce qui attend encore, le
     // réglage à peine touché compris : sans cela, le dernier ne partirait jamais derrière un serveur lent.
     let held = [];
-    // Le navigateur refuse au-delà de 64 Ko en route : un très long texte part sans survivre à la page.
-    function outlives(values) { return JSON.stringify(values || {}).length < 15000; }
+    // Le navigateur refuse au-delà de 64 Ko en route, tous envois compris : un volet de plus de 20 Ko (OCTETS : une
+    // lettre accentuée en prend deux) part sans survivre à la page.
+    function outlives(values) {
+      return encodeURIComponent(JSON.stringify(values || {})).replace(/%../g, '.').length < 20000;
+    }
     function line() {
       let last = null;
       return function (url, send) {
@@ -1576,8 +1579,8 @@
     const cardLine = line(), accountLine = line();
     // `beforeunload` peut être ANNULÉ (un ⬇ le déclenche aussi) : il avance le réglage à peine touché, sans rompre
     // l'ordre. Le départ réel, `pagehide`, n'a plus le temps d'attendre une réponse : de ce qui attend, le DERNIER
-    // envoi à chaque adresse part seul (il porte tout le volet), deux ensemble pourraient se croiser. Derrière un
-    // serveur lent, la page rouverte aussitôt peut encore montrer le réglage d'avant, le bon étant enregistré.
+    // envoi à chaque adresse part seul (il porte tout le volet), deux ensemble pourraient se croiser. Il peut encore
+    // croiser celui déjà EN ROUTE : fermer ce cas demanderait un ordre lu par le serveur (`CARD_DESIGN`).
     function leave(event) {
       flush();
       if (event.type !== 'pagehide') return;
@@ -1607,6 +1610,9 @@
         // Un réglage REFUSÉ (illisible, hors choix) se dit, comme à la ⚙ : rien n'est enregistré.
         if (!res.ok && d && d.error && global.WamaApp && WamaApp.toast) WamaApp.toast(d.error, 'error');
         return d;
+      }, function () {                         // coupure, ou réponse illisible : dite, comme pour une card
+        if (global.WamaApp && WamaApp.toast) WamaApp.toast('Erreur réseau', 'error');
+        return {};
       });
     }
     const saveGlobal = cfg.saveGlobal ||
@@ -1742,8 +1748,8 @@
     // route, appelable par l'app pour un geste à elle (« enregistrer et relancer »).
     api.saveItem = saveItem;
     api.saveBatch = saveBatch;
-    // Pour les widgets HORS schéma d'un volet (classes à flouter de l'anonymizer) : même route. `values` = TOUT ce
-    // que le volet enregistre : au départ de la page, seul le dernier envoi qui attend part (`leave`).
+    // Pour un widget HORS schéma d'un volet (aucun appelant au 2026-12-27) : même route. `values` = TOUT ce que le
+    // volet enregistre : au départ de la page, seul le dernier envoi qui attend part (`leave`).
     if (cfg.saveGlobalUrl) api.saveUserValues = saveUserValues;
     return api;
   }

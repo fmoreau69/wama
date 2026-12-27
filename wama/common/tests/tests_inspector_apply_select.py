@@ -471,9 +471,21 @@ class InspectorApplySelectTest(SimpleTestCase):
 
     def test_a_very_long_setting_is_saved_all_the_same(self):
         """The browser REFUSES a request meant to outlive its page beyond 64 KB."""
+        for text, survives in (("'x'.repeat(19900)", True), ("'x'.repeat(20000)", False), ("'é'.repeat(10000)", False)):
+            with self.subTest(text=text):
+                self._slow_server()
+                self.v8.eval(f"menu.options.push({{value: {text}}}); touch({text});")
+                (post,) = self._posts()
+                self.assertEqual(survives, not post.endswith('LOST IF LEFT'), 'bytes, not letters')
+
+    def test_a_setting_of_the_account_the_network_loses_is_said_and_the_next_one_leaves(self):
         self._slow_server()
-        self.v8.eval("menu.options.push({value: 'x'.repeat(20000)}); touch('x'.repeat(20000));")
-        self.assertEqual(['account=xxxxxxxxx LOST IF LEFT'], self._posts())
+        self.v8.eval("""var told = [], cut = true, through = fetch;
+            WamaApp.toast = function (m) { told.push(m); };
+            fetch = function (u, o) { return cut ? Promise.reject(new Error('cut')) : through(u, o); };
+            touch('b'); cut = false; touch('c');""")
+        self.v8.eval('0')
+        self.assertEqual((['Erreur réseau'], ['account=c']), (json.loads(self.v8.eval('JSON.stringify(told)')), self._posts()))
 
     def test_a_card_the_server_does_not_give_back_is_said(self):
         for answer, said in (('null', 1), ("card('1', 'b')", 0)):
