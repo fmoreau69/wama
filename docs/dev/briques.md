@@ -320,8 +320,8 @@ Le registre `IMPORTERS` EST le dispatch ET la source du résolveur SERVEUR « En
   - `api_fetch_url(request)` — Une ADRESSE déposée dans le sas (Temp), sans créer de card — téléchargée HORS de la requête,
   - `api_upload(request)` — Upload file(s) to user's temp folder, preserving folder structure if provided.
   - `sanitize_relative_path(path)` — Sanitize a relative path to prevent directory traversal attacks.
-  - `api_delete(request)` — Delete a file.
-  - `api_delete_all(request)` — Delete all files in a folder and its subfolders.
+  - `api_delete(request)` — Delete a file — and, `drawn`, what its owner made from it (`lineage.left_to`, 2026-12-27).
+  - `api_delete_all(request)` — Delete all files in a folder and its subfolders — and, `drawn`, what their owner made from the
   - `api_rename(request)` — Rename a file.
   - `api_move(request)` — Move a file or folder to a different location (only within temp folder).
   - `api_mkdir(request)` — Create a new subfolder in the user's temp directory.
@@ -1743,11 +1743,12 @@ Tout ce qu'il a lancé, toutes apps — DÉRIVÉ de detail_registry, aucune lign
 
 - **Domicile** : `wama/common/services/journal.py` · **doc** : [docs/construction/ia/WAMA_MEMORY.md §9bis](../construction/ia/WAMA_MEMORY.md)
 - **Module** : Journal de l'utilisateur — agrégat transversal de ce qu'il a lancé dans WAMA. Doc : `WAMA_MEMORY.md §9bis`.
-- **API publique** (9) :
+- **API publique** (10) :
   - `class SourceJournal` — Un modèle dont les items entrent au journal.
   - `app_queue_url(app)` — Page de file d'une app, `''` si elle n'en déclare pas.
   - `family_queue_url(family, model=None)` — La page de file où vit un élément de la FAMILLE `family` (clé du `DetailRegistry`), `model`
   - `enregistrer_source(app, model, *, champ_date=None, champ_user='user')` — Ajoute une source hors `detail_registry` — point d'extension des mondes lab/data/transverse.
+  - `element_model(app)` — Le modèle dont une ligne est UNE card de `app`, pour un monde sans inspecteur (une session du Lab).
   - `sources()` — Toutes les sources du journal. Dérivées de `detail_registry` + les inscriptions explicites.
   - `class Entree` — Un item au journal. Volontairement MINCE — le détail vient des endpoints transversaux.
   - `entrees(user, *, mondes=None, apps=None, depuis=None, jusqu_a=None, limite=50, offset=0, avec_gestes=True, tri='recent', statut='all', q='')` — Rend `(liste d'Entree triée, total)`.
@@ -1847,8 +1848,8 @@ UNE table (`LineageLink`, décision de Fabien du 2026-12-26, `ROUTE §10.7.17`) 
   - `card_born(card, source, *, relation='', user=None) -> None` — `card` vient de naître de `source` (`queue_duplication.duplicate_instance`). Rangée SOUS une card
   - `complete(apply=False) -> dict` — Écrit les liens qui MANQUENT aux écritures d'avant eux (`ROUTE §10.7.17` marche ⑤, 2026-12-27) : la
   - `issued_from(instances=(), paths=(), *, model=None)` — Les liens dont la SOURCE est l'un de ces éléments ou l'un de ces fichiers — ce qui en est
-  - `issued_elements(items, *, limit=None, before=None) -> list` — `[(relation, élément)]` — les CARDS et les ASSETS issus de `items`, chacun une fois, d'après les liens.
-  - `left_to(owner, objects, before=None, staying=()) -> list` — Ce que `owner` GARDE quand `objects` partent (un effacement, une cession — `ROUTE §10.7.17`,
+  - `issued_elements(items, *, limit=None, before=None, paths=()) -> list` — `[(relation, élément)]` — les CARDS et les ASSETS issus de `items` (et des fichiers `paths`), chacun une
+  - `left_to(owner, objects, before=None, staying=(), paths=()) -> list` — Ce que `owner` GARDE quand `objects` partent (un effacement, une cession — `ROUTE §10.7.17`,
   - `left_text(kept) -> str` — La phrase d'un geste qui laisse `kept` (`left_to`) à son auteur — '' quand rien ne reste.
   - `left_names(kept) -> list` — Les noms de `kept` (`left_to`), un par élément — la liste que montre la case « aussi ».
   - `removal_names(kept) -> list` — `left_names` pour la case d'une SUPPRESSION (`remove_left`) : chacun avec ce qui lui arrivera
@@ -2385,7 +2386,7 @@ Range le RÉSULTAT d'un élément comme asset, lu au schéma canonique du détai
 
 - **Domicile** : `wama/media_library/services.py` · **doc** : [docs/construction/ui/CARD_DESIGN.md §2bis](../construction/ui/CARD_DESIGN.md)
 - **Module** : Le GESTE « ranger une sortie d'app dans ma médiathèque » — brique COMMUNE.
-- **API publique** (25) :
+- **API publique** (28) :
   - `enrich_asset_from_file(asset) -> None` — Ce que le FICHIER dit de l'asset — MIME, taille, et les `attributes` que la sonde commune
   - `candidate_asset_types(nom_fichier: str) -> list` — Rôles d'asset admissibles pour cette extension, dans l'ordre de `ASSET_TYPES`.
   - `class LibraryAddRefused(ValueError)` — Ajout refusé (nature inconnue, format non admis, nom déjà pris, déplacement impossible) —
@@ -2399,10 +2400,13 @@ Range le RÉSULTAT d'un élément comme asset, lu au schéma canonique du détai
   - `export_item_to_library(user, app: str, pk: int, asset_type: str='', name: str='', output_format: str='') -> dict` — Range le RÉSULTAT d'un élément d'app dans la médiathèque de son propriétaire.
   - `move_into_library(asset, source, nom_fichier: str)` — DÉPLACE `source` dans le domicile de la médiathèque et fait SUIVRE tous ses porteurs.
   - `assets_of_item(user, app: str, pk: int)` — Les assets de `user` rangés depuis l'élément `app#pk` — par la PROVENANCE, jamais par le nom
+  - `leave_owner(asset, new_owner) -> None` — `asset` quitte son propriétaire (`UserAsset.change_hands`, 2026-12-27). Sa card d'origine reste à
   - `freed_file(asset) -> str` — Le fichier (relatif à `MEDIA_ROOT`) que `delete_asset` SUPPRIMERA avec `asset` — '' quand il
+  - `leaving_files(asset) -> list` — Les fichiers qui partent si l'on retire `asset` : le sien (`freed_file`), ou aucun quand il est CÉDÉ
+  - `name_taken(user, name: str, asset_type: str, but=None) -> str` — Pourquoi `user` ne peut pas donner ce nom à un asset de ce type — '' quand il est libre
   - `delete_asset(asset) -> None` — Supprime un asset ET son fichier, puis libère le drapeau d'app si plus rien n'en provient.
   - `in_library_by_choice(user, app: str, pk: int) -> dict` — Ce qui est DÉJÀ rangé depuis `app#pk`, indexé par la CLÉ de choix du menu — le rôle
-  - `remove_item_from_library(user, app: str, pk: int, asset_type: str='', output_format: str='') -> dict` — Retire de la médiathèque ce qui a été rangé depuis `app#pk` (un rôle, un format, ou tout).
+  - `remove_item_from_library(user, app: str, pk: int, asset_type: str='', output_format: str='', with_drawn: bool=False) -> dict` — Retire de la médiathèque ce qui a été rangé depuis `app#pk` (un rôle, un format, ou tout).
   - `gallery_assets()` — Les avatars de la galerie partagée, actifs, dans l'ordre d'affichage.
   - `gallery_entries() -> list` — `[{'name', 'url'}]` — ce dont les gabarits ont besoin, sans composer d'URL.
   - `gallery_path(name: str)` — Chemin ABSOLU de l'avatar nommé, ou `None` s'il n'existe pas (le worker en a besoin).
@@ -3239,7 +3243,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `find_user_files(user, query: str, limit: int=20) -> dict` — Find the user's files BY NAME everywhere the File Manager shows them: the temporary folder,
   - `sam3_examples() -> dict` — Return recommended SAM3 text prompt examples.
   - `list_media_assets(user, asset_type: str='', q: str='', origin: str='', page: int=1) -> dict` — List the media-library assets the user can USE: their own, those shared with them (lab,
-  - `manage_media_asset(user, action: str, asset_id: int, name: str='', description: str=None, tags: str=None, attributes: dict=None) -> dict` — Edit or delete one of the user's OWN media-library assets, as the media library page does —
+  - `manage_media_asset(user, action: str, asset_id: int, name: str='', description: str=None, tags: str=None, attributes: dict=None, with_drawn: bool=False) -> dict` — Edit or delete one of the user's OWN media-library assets, as the media library page does —
   - `list_unused_files(user) -> dict` — List the user's UNUSED files — those that removed items left behind and that no item uses
   - `preview_freed_files(user, app: str, pk: int=None, batch_id: int=None, whole_queue: bool=False, scope: str='') -> dict` — Say which of the user's files removing an item, a batch or a whole queue would FREE — the files
   - `manage_unused_files(user, action: str, ids: list=None, paths: list=None) -> dict` — Delete, keep or renew some of the user's unused files, as the media library and the deletion
@@ -3268,7 +3272,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `get_media_asset_url(user, asset_id: int) -> dict` — Get the file URL of a specific media library asset.
   - `fetch_url_to_my_files(user, url: str) -> dict` — Put the file or page at an http(s) ADDRESS into the user's Temp folder, without creating any
   - `inspect_user_file(user, file_path: str) -> dict` — Ask WAMA what it can do with one of the user's files: which app PORT can take it
-  - `manage_user_file(user, action: str, path: str='', new_name: str='', destination: str='', even_if_used: bool=False) -> dict` — Rename, move or delete one of the user's files or folders, create a folder, or empty a folder,
+  - `manage_user_file(user, action: str, path: str='', new_name: str='', destination: str='', even_if_used: bool=False, with_drawn: bool=False) -> dict` — Rename, move or delete one of the user's files or folders, create a folder, or empty a folder,
   - `look_at_image(user, file_path: str, question: str='') -> dict` — Look at ONE of the user's images: SHOWN to you if you can see pictures, described otherwise.
   - `pictures_shown(attached: list | None)` — Le temps d'un appel d'outil, une image regardée est JOINTE à `attached` au lieu d'être décrite par
   - `add_to_media_library(user, file_path: str, asset_type: str, name: str='', description: str='') -> dict` — Register one of the user's files as a media-library asset with an EXPLICIT role.
@@ -3854,16 +3858,18 @@ Les fichiers INTERMÉDIAIRES d'un traitement ne vivent pas dans `media/`. Mesur�
 
 ### Duplication et suppression sûres
 
-duplicate_instance(), release_card_files() (retirer une card libère TOUT ce qu'elle porte et prévient : ses champs fichier et ses listes de chemins déclarées, lus par `file_references.listed_paths` ; release_card_file() = le même geste pour un champ) et safe_delete_file() (relance) — fichiers partagés entre items ; la confirmation commune d'un retrait (`WamaApp.ask`) demande d'avance « supprimer aussi le fichier ? », case décochée (`released_files.freed_by`) — et « retirer aussi du RAG ? » quand des documents du RAG viennent de ce qui part (2026-12-25, `WAMA_MEMORY §7ter` : `memory.index.rag_documents_from`, `WamaApp.ragRemovalExtras` / `removeFromRag`) ; hors d'une file, le gestionnaire de fichiers et la médiathèque posent la même par `WamaApp.confirmRemoval` (`common:api_rag_from_files`)
+duplicate_instance(), release_card_files() (retirer une card libère TOUT ce qu'elle porte et prévient : ses champs fichier et ses listes de chemins déclarées, lus par `file_references.listed_paths` ; release_card_file() = le même geste pour un champ) et safe_delete_file() (relance) — fichiers partagés entre items ; la confirmation commune d'un retrait (`WamaApp.ask`) demande d'avance « supprimer aussi le fichier ? », case décochée (`released_files.freed_by`) — et « retirer aussi du RAG ? » quand des documents du RAG viennent de ce qui part (2026-12-25, `WAMA_MEMORY §7ter` : `memory.index.rag_documents_from`, `WamaApp.ragRemovalExtras` / `removeFromRag`) ; hors d'une file, le gestionnaire de fichiers et la médiathèque posent la même par `WamaApp.confirmRemoval` (`common:api_rag_from_files`, ce qui en a été tiré compris), une session du Lab aussi (`removal_parts` : les lignes à fichiers qu'elle emporte) ; une card effacée sans son geste emporte ses traces (`follow_deletions`)
 
 - **Domicile** : `wama/common/utils/queue_duplication.py` · **doc** : [docs/construction/architecture/WAMA_APP_CONVENTIONS.md](../construction/architecture/WAMA_APP_CONVENTIONS.md)
 - **Module** : WAMA — Common utilities for queue item duplication and safe file deletion.
-- **API publique** (12) :
+- **API publique** (14) :
   - `owns_file(instance, file_name: str) -> bool` — Le fichier vit-il dans le DOMICILE de l'app de cette card (`users/<uid>/<app>/…`) ?
   - `safe_delete_file(instance, field_name: str) -> bool` — ⚠ Depuis le 2026-09-30, RÉSERVÉ au REMPLACEMENT d'un fichier par SA card (l'ancien rendu
   - `release_card_file(instance, field_name: str) -> bool` — Une card que l'utilisateur RETIRE (supprimer, tout effacer, lot) LIBÈRE son fichier : il
+  - `removal_parts_of(instance) -> list` — Les lignes qu'un retrait emporte AVEC `instance` et qui portent leurs propres fichiers — ce que son
   - `release_card_files(instance) -> int` — Le retrait à l'échelle de la CARD : elle libère TOUT ce qu'elle porte, lu de ses
   - `forget_traces(instance) -> None` — Ce qu'une card emporte avec elle et qui n'est PAS un fichier — par son retrait
+  - `follow_deletions(model) -> None` — Tout élément de `model` effacé, et tout lot, emporte ce que WAMA en retient ailleurs. Appelé quand la
   - `release_held_file(instance, file_name: str, *, holder, holder_field: str, origin: str) -> bool` — LIBÈRE un fichier que la card `instance` porte AILLEURS que dans un de ses `FileField` — une
   - `is_shared_elsewhere(instance, field_name: str, file_name: str) -> bool` — Une AUTRE ligne désigne-t-elle ce fichier — DANS N'IMPORTE QUEL MODÈLE ?
   - `set_aside_shared(instance, field_names) -> dict` — Avant qu'un passage RÉÉCRIVE les sorties `field_names` de sa card : chaque fichier de sortie que la
@@ -4951,7 +4957,7 @@ Deux chemins NOMMÉS pour lire un objet partageable depuis une vue (possédé / 
   - `can_view(instance, user, owner_field: str='') -> bool` — `user` peut-il VOIR cet objet DÉJÀ CHARGÉ ? Son propriétaire, le staff, ou quiconque peut le
   - `owned_or_404(model, user, **kwargs)` — Objet que `user` a le droit de MODIFIER — aujourd'hui : le sien, point.
   - `editable_or_404(model, user, *, trace: str='', **kwargs)` — Objet que `user` peut ÉDITER : le sien, ou un élément sur lequel il COLLABORE.
-  - `can_edit(user, obj) -> bool` — Même règle qu'`editable_or_404`, pour un objet déjà en main (cards, gabarits, tâches).
+  - `can_edit(user, obj) -> bool` — Même règle qu'`editable_or_404`, pour un objet déjà en main (cards, gabarits, tâches) — sa visibilité
   - `duplicable_or_404(model, user, **kwargs)` — Objet que `user` peut DUPLIQUER : tout ce qu'il peut voir (le sien, ou partagé avec lui).
 
 ### Activité vocale (le VAD garde-t-il la parole ?)
@@ -6461,7 +6467,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `find_user_files(user, query: str, limit: int=20) -> dict` — Find the user's files BY NAME everywhere the File Manager shows them: the temporary folder,
   - `sam3_examples() -> dict` — Return recommended SAM3 text prompt examples.
   - `list_media_assets(user, asset_type: str='', q: str='', origin: str='', page: int=1) -> dict` — List the media-library assets the user can USE: their own, those shared with them (lab,
-  - `manage_media_asset(user, action: str, asset_id: int, name: str='', description: str=None, tags: str=None, attributes: dict=None) -> dict` — Edit or delete one of the user's OWN media-library assets, as the media library page does —
+  - `manage_media_asset(user, action: str, asset_id: int, name: str='', description: str=None, tags: str=None, attributes: dict=None, with_drawn: bool=False) -> dict` — Edit or delete one of the user's OWN media-library assets, as the media library page does —
   - `list_unused_files(user) -> dict` — List the user's UNUSED files — those that removed items left behind and that no item uses
   - `preview_freed_files(user, app: str, pk: int=None, batch_id: int=None, whole_queue: bool=False, scope: str='') -> dict` — Say which of the user's files removing an item, a batch or a whole queue would FREE — the files
   - `manage_unused_files(user, action: str, ids: list=None, paths: list=None) -> dict` — Delete, keep or renew some of the user's unused files, as the media library and the deletion
@@ -6490,7 +6496,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `get_media_asset_url(user, asset_id: int) -> dict` — Get the file URL of a specific media library asset.
   - `fetch_url_to_my_files(user, url: str) -> dict` — Put the file or page at an http(s) ADDRESS into the user's Temp folder, without creating any
   - `inspect_user_file(user, file_path: str) -> dict` — Ask WAMA what it can do with one of the user's files: which app PORT can take it
-  - `manage_user_file(user, action: str, path: str='', new_name: str='', destination: str='', even_if_used: bool=False) -> dict` — Rename, move or delete one of the user's files or folders, create a folder, or empty a folder,
+  - `manage_user_file(user, action: str, path: str='', new_name: str='', destination: str='', even_if_used: bool=False, with_drawn: bool=False) -> dict` — Rename, move or delete one of the user's files or folders, create a folder, or empty a folder,
   - `look_at_image(user, file_path: str, question: str='') -> dict` — Look at ONE of the user's images: SHOWN to you if you can see pictures, described otherwise.
   - `pictures_shown(attached: list | None)` — Le temps d'un appel d'outil, une image regardée est JOINTE à `attached` au lieu d'être décrite par
   - `add_to_media_library(user, file_path: str, asset_type: str, name: str='', description: str='') -> dict` — Register one of the user's files as a media-library asset with an EXPLICIT role.

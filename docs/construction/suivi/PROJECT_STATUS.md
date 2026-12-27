@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**97** décision(s) en attente.
+**96** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -27,7 +27,6 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:ocr-positionne` — Restent de B, chacun une question avant le code : l'OCR positionné (anonymizer, translator, page de partition —…
   - `decision:coupe-mode-conserver` — décision de Fabien sur le mode « Conserver » et la note. Revérification du 2026-12-02 (relecteur neuf, après la relance) — ramené : ① les…
   - `decision:piste-de-reglage-d-un-lot` — la piste de réglage d'un LOT, à trancher : aujourd'hui un réglage qui varie dans le temps se pose sur une card, pas sur un lot
-  - `decision:traces-de-cards-retirees` — les effacer ? accord de principe de Fabien le 2026-12-27, qui a demandé le détail avant : plus bas, « Les traces des cards retirées ») ; ✅…
 - **[Formalisme de card](../ui/CARD_DESIGN.md)**
   - `decision:contenu-de-la-page-direct` — CE QUE PORTE DIRECT, À REPENSER — question de Fabien du 2026-12-13 : « La page Direct sert à une card seule (unique). La preview n'y…
   - `decision:vitesse-et-hauteur-du-son` — Constat à trancher (Fabien) : la « vitesse » change aussi la HAUTEUR, contrairement à sa docstring (« sans changer le pitch ») — c'est vrai…
@@ -908,7 +907,7 @@ D'AFFICHAGE », « L'EXPLORATEUR, SUITE ».
   bouton de fichier), complète dans ses deux copies ; il n'y a rien à refaire.
 - 🔴 Relancer web, workers, Discord et MCP. ⏳ `decision:brique-fichiers-imbriquee`, `decision:menu-affichage-suite`.
 
-## §CLÔTURE — 2026-12-27 (soir), « SUPPRIMER : CE QUE LA FENÊTRE DIT ET PROPOSE, CAS PAR CAS » — ✅ commité (`6f6dddadc`, `c47055abe`, `4382ba41e`, `e68ec0b31`), non poussé, à relancer — 🔚 réponse de Fabien sur `decision:traces-de-cards-retirees`, puis la médiathèque et le gestionnaire de fichiers (ils ne disent pas ce qui a été tiré d'un fichier)
+## §CLÔTURE — 2026-12-27 (soir), « SUPPRIMER : CE QUE LA FENÊTRE DIT ET PROPOSE, CAS PAR CAS » — ✅ commité (`6f6dddadc`, `c47055abe`, `4382ba41e`, `e68ec0b31`), non poussé, à relancer — ✅ restes soldés le soir même (`bbd0aba17`)
 - **Demande de Fabien** : *« selon les filiations, les partages, etc, la modale de suppression propose les choix de
   suppression […] il faut bien ajouter tous les tests nécessaires »*. La table des cas vit à `ROUTE §10.7.17`.
 - **Neuf** : la fenêtre nomme ce qui a été tiré d'une card et propose de le supprimer aussi (décoché) ; elle dit qu'une
@@ -921,10 +920,10 @@ D'AFFICHAGE », « L'EXPLORATEUR, SUITE ».
 - **Trois relectures à neuf** : chaque correction a ramené des écarts ; la troisième n'en a rendu aucun bloquant. Les
   corrections qu'elle a demandées (`e68ec0b31`) ne sont PAS relues à neuf ; leurs sept mutations rougissent.
 - **Traces des cards retirées** : 6 191 lignes comptées, RIEN n'est effacé — `complete_lineage --removed-cards --apply
-  --backup <fichier hors du dépôt>` attend le oui de Fabien.
+  --backup <fichier hors du dépôt>` attend le oui de Fabien. → ✅ *donné et joué le 2026-12-27 (nuit) : 6 195 lignes.*
 - **Restes, à ce chantier** (`ROUTE §10.7.17`, « Limites dites ») : un asset partagé est retiré à ceux qui l'ont reçu au
   lieu d'être cédé ; la médiathèque et le gestionnaire ne disent pas ce qui a été tiré d'un fichier ; glisser une card hors
-  d'un lot laisse la ligne du lot ; le Lab supprime hors de cette fenêtre.
+  d'un lot laisse la ligne du lot ; le Lab supprime hors de cette fenêtre. → ✅ *les quatre soldés, `bbd0aba17`.*
 - **Rouges de HEAD, sur un arbre isolé à `4382ba41e`, d'autres sessions** : `tests_send_to…reveals_the_section…`
   (`WamaPanels.reveal`, `6bed3a8bb`) ; `tests_tool_api_coverage…an_address_the_card_keeps…` (`add_to_avatarizer`) ;
   `tests_process_pipeline…exported_manifest…` (imager, converter : corpus à régénérer) ; `tests_surfaces.TrackLanesTest…`
@@ -963,3 +962,36 @@ Demande de Fabien : vérifier en profondeur les lots d'évaluation, les mesures 
 - ⏳ Deux décisions, à leur ligne au §10.14 : la charge des tests dépasse la nuit ; 52 modèles au moins n'ont aucune mesure possible.
 - ⏳ À lire sur le premier rapport de nuit après la relance : `planned.added`, et les 21 cards perdues requalifiées au départ.
 - 🔴 Relancer WAMA (web, workers, beat, service de traduction). Migration 0039 de `model_manager` non commitée ; `imager_01` à régénérer.
+
+## §CLÔTURE — 2026-12-27 (nuit), « SUPPRIMER : LES QUATRE LIMITES SOLDÉES, LES TRACES EFFACÉES » — ✅ commité (`bbd0aba17`), non poussé, à relancer (web, workers, beat, Discord, MCP) — 🔚 rien d'ouvert à ce chantier, sauf la limite « une seule portée par lot » (`ROUTE §10.7.17`)
+- **Demande de Fabien** : *« Il faut régler les limites que tu indiques et tu peux effacer les traces inutiles »*. Solde les
+  quatre restes du bloc « SUPPRIMER : CE QUE LA FENÊTRE DIT ET PROPOSE » du même jour ; domicile `ROUTE §10.7.17`.
+- **Livré** : médiathèque et gestionnaire de fichiers disent ce qui a été tiré de ce qui part ; un asset partagé est cédé,
+  plus retiré ; les sessions du Lab passent par la fenêtre commune ; la ligne de partage d'un lot suit ses cards. Au passage :
+  « Modifier » et « Supprimer » de la page médiathèque répondaient 404 depuis le 17/03.
+- **Le droit de collaborer** vit sur les cards que la personne voit ; collaborer sur une card ouvrait ses sœurs de lot. En
+  base, huit lots partagés en collaboration, aucun touché. La file dit, dans un lot reçu, quelle card se modifie.
+- **Traces des cards retirées** : 6 195 effacées avec l'accord de Fabien, copiées avant dans
+  `_backup_provenance_2026-12-27` (à côté du dépôt) ; mesures de qualité et filiations inchangées, comptées avant et après.
+- **Relectures à neuf** : cinq. Les quatre premières ont ramené des défauts de droits, tous corrigés avant ce commit ; la
+  cinquième, aucun de droit, quatre d'affichage ou de coût. Leur correction n'est PAS relue à neuf ; ses contre-épreuves
+  rougissent et ses gestes sont rejoués.
+- **Gestes joués** (serveur jetable) : `common.removal_outside_queues` 13/13 (neuf), `common.collaboration_cycle` 17/17,
+  `common.released_files` 34/34, `converter.erase_shared` 20/20, et les sept autres cycles de partage et de transfert.
+- **Tests** : l'effacement qui emporte ses traces (`follow_deletions`) rendait cinq gardes d'orphelins rouges ou vides ;
+  elles fabriquent maintenant leur orphelin sous l'ORM. Quatre rouges intermittents de `tests_kept_revision_outputs`
+  élucidés et soldés : deux modèles de l'Enhancer au même numéro partageaient le fichier témoin.
+- **Contrôles** : le périmètre rejoué sur un arbre isolé de `bbd0aba17` (1 899 tests), médiathèque et gestionnaire sur l'arbre
+  principal (369) : aucun rouge de ce chantier ; 66 modules de plus qui effacent quelque chose, joués avant le commit (2 728 tests). `check_docs` 0 cassée, 0 périmée ; `check_redundancy`
+  rien dans ces fichiers ; budget de langue 2522 → 2520. 45 contre-épreuves, dont 30 mutations rouges.
+- **Rouges de HEAD, d'autres sessions, laissés** — `tests_tool_api_coverage` : budget des routes sans outil 95 contre 94, et sa
+  mesure à la page (`b812ce1cf`), `…an_address_the_card_keeps…` (`add_to_avatarizer`) ; `tests_login_required` de la médiathèque
+  (15 routes : 403 au lieu de 302), `tests_media_index…signed_in_account`, `tests_vocals…a_visitor_is_refused` (tous trois : la
+  fermeture aux visiteurs) ; `tests_sharing…chaque_gabarit_de_card…` (`_cards.html`, `2b7bc07cf`) ;
+  `tests_process_pipeline…manifest…corpus` (imager, converter) ; `tests_codegen_lot…stale_instance` ;
+  `tests_manifest_proposals…measured_constraints…` (`e08006228`) ; `tests_task_skeleton_contract…no_glue…` (`_restore_face`,
+  avatarizer) ; `tests_surfaces.TrackLanesTest…` (`02e87df5e`). Par les jumelles de l'arbre seulement :
+  `…common_step_that_draws…` (`transcriber_01`), `…line_keeps_what_was_applied…` et `tests_retention…recent_copy…`
+  (`modeler_01`), `tests_voice_refs…through_the_door` (`avatarizer_01`).
+- ⚠ `media_library.tests.tests_object3d` ferme la connexion à la base sur un arbre isolé et fait tomber tout ce qui le suit
+  (137 erreurs, vu aussi sur le commit parent) : le jouer à part.
