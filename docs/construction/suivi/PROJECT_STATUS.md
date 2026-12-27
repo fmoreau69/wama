@@ -1170,18 +1170,48 @@ Demande de Fabien : corriger les deux cas rares restants du bloc « UN MENU SANS
 
 - ✅ **Les deux cas** : un mode changé puis une autre card cliquée ; un enregistrement de plus de 5 s.
 - ✅ **Trouvés en route, hors demande, corrigés parce qu'ils faussaient la même chose** : le volet d'un LOT gardait les
-  réglages de la sélection d'avant, que le réglage suivant écrivait sur tout le lot (depuis juillet ; anonymizer, composer,
-  converter, describer, reader, transcriber) ; les boutons d'Actions du volet ne faisaient plus rien après un réglage
+  réglages de la sélection d'avant, que le réglage suivant écrivait sur tout le lot (anonymizer et transcriber depuis le
+  27/09, les autres depuis le 12/12 seulement : leur volet n'enregistrait rien avant — corrigé à la mesure le 27/12) ; les boutons d'Actions du volet ne faisaient plus rien après un réglage
   enregistré (introduit le 26/12 par `6c85dd28a`). ⚠ Des lots réglés au volet avant ce jour ont pu recevoir une valeur
-  qui n'était pas la leur ; non recherché dans les données.
+  qui n'était pas la leur : ✅ recherché le 27/12, un seul lot possible (bloc « MENU GARDÉ OUVERT »).
 - **Deux relectures à neuf** : la première a trouvé les deux défauts ci-dessus ; la seconde, trois défauts de la première
   correction (le volet passait à un partage HOMONYME après un retrait). Leur correction n'a pas été relue une troisième
   fois ; elle est gardée, rouge sans elle. Rien n'a été servi avant ces relectures.
 - **Joués en service, verts, onze** : `panel_reflect` d'anonymizer, transcriber, reader, converter, describer, synthesizer ;
   `transcriber.settings`, `transcriber.batch_actions`, `composer.inspector_actions`, `common.absent_model.ui`,
   `common.absent_model_reload.ui`. `composer.panel_reflect` reste rouge (card de test de 210 s, curseur à 30 : dit le 26/12).
-- **Restes** : ⏳ menus écrits à la main du cam_analyzer et des réglages d'utilisateur de l'anonymizer (au portage) ; un menu
-  ouvert dans le volet se referme quand la card est rendue à neuf ; deux réglages du COMPTE envoyés coup sur coup peuvent
-  arriver dans le désordre (ceux d'une card ou d'un lot, non).
+- **Restes** : ⏳ menus écrits à la main du cam_analyzer et des réglages d'utilisateur de l'anonymizer (au portage) ; ✅ 27/12
+  (`86bd7502d`) le menu ouvert dans le volet et l'ordre des réglages du COMPTE.
 - **Rouges** (neuf parts, 03 h 46) : les mêmes que ceux nommés au bloc du 26/12, aucun dans ces fichiers.
 - **Contrôles** : `check_docs` 0 cassée, 0 périmée sur 5 568 ; `check_redundancy` 241, aucune dans ces fichiers.
+
+## §CLÔTURE — 2026-12-27 (après-midi), « MENU GARDÉ OUVERT, RÉGLAGES DU COMPTE DANS L'ORDRE, LOTS RELEVÉS » — ✅ commité (`86bd7502d`, `00fb14a4f`), servi, joué en service, non poussé — 🔚 au portage, les menus écrits à la main
+
+Demande de Fabien : chercher les lots qui ont reçu une mauvaise valeur, corriger les deux limites du bloc « CHAQUE RÉGLAGE À
+SA CARD », revérifier, clore. Règles à `CARD_DESIGN`.
+
+- ✅ **Menu ouvert dans les Actions du volet** : il le reste quand sa card est rendue à neuf, le clavier à sa place.
+- ✅ **Réglages du compte** : un envoi à la fois, dans leur propre file, sans faire attendre une card.
+- ✅ **Trouvé en route** : un réglage touché moins d'un quart de seconde avant de quitter la page était perdu ; il part.
+  Mesuré dans un vrai Chromium devant un serveur lent, avant et après.
+- 📏 **Lots relevés, en lecture seule** : 30 références de lot depuis le 14/10, 26 de lots disparus (surtout ceux des tests de
+  nuit) ; sur 4 restants, un seul peut avoir reçu les réglages d'une autre sélection, le lot n° 563 de l'Anonymizer (15/10,
+  trois cards). Résultats intacts : ils datent d'avant ; seule une relance lirait les nouvelles valeurs, et les anciennes
+  sont retrouvées pour les trois. Un geste voulu n'est pas exclu. ⏳ Question posée à Fabien : les remettre ? Rien
+  n'a été modifié. Angles morts : rien n'est tracé avant le 30/09, ni pour un lot supprimé ; un seul réglage changé
+  depuis le résultat n'est pas compté.
+- **Trois relectures à neuf** : neuf écarts corrigés. `00fb14a4f` (une coupure réseau dite, la taille comptée en octets) n'est
+  pas relu à neuf ; ses deux cas sont gardés, rouges sans lui.
+- **Joués en service, verts, huit** : `panel_reflect` d'anonymizer, anonymizer_01, transcriber, reader, describer,
+  synthesizer ; `transcriber.settings`, `composer.inspector_actions`. L'ordre des envois et le départ de page n'ont pas de
+  geste nocturne : tests V8, et la mesure ci-dessus.
+- **Restes, à ce chantier** : ⏳ menus écrits à la main du cam_analyzer et des réglages d'utilisateur de l'anonymizer (au
+  portage, décision de Fabien) ; ⏳ page quittée derrière un serveur lent : le dernier réglage peut croiser celui déjà en
+  route (il faudrait un ordre lu par le serveur) ; ⏳ « un envoi après l'autre » est écrit trois fois en JS (`wama-inspector`,
+  `wama-brick-layout`, `wama-card-layout`), candidat à une brique commune.
+- **Rouges** (neuf parts, 15 h, aucun dans ces fichiers) : `tests_temperature` (3), `tests_display_format` (durée écrite à la
+  main), `tests_preview_entry` (`wama-queue`), `tests_queue_dnd` (« Filiation » au menu), `tests_volet` (3 : page des
+  langues, touche écrite dans `brick-segment-list`, page sans section), `tests_inspecteur_registre` (`_supervision`),
+  `tests_settings_surfaces` (2), `tests_theme` (`wama-demo`), `tests_identifier_language` (budgets 2524 et 136, rien de ces
+  fichiers), `tests_node_settings` (avatarizer, modeler_01).
+- **Contrôles** : `check_docs` 0 cassée, 0 périmée sur 5 566 ; `check_redundancy` 246, aucune dans ces fichiers.
