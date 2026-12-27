@@ -5758,9 +5758,9 @@ lecture en profondeur du tirage qui avait placé Gemma 4 31B QAT en légende d'i
 
 | ce qui n'allait pas | mesuré | corrigé |
 |---|---|---|
-| la synchro du catalogue (toutes les deux heures) effaçait la trace des entrées : échec, durée, délai de reprise — et la proposition de désinstaller, et le « Garder » d'un administrateur | aucune trace en base, `qwen3.5:4b` pourtant posé les 23 et 26/12 | `ENTRIES_KEY`, `UNUSED_KEY`, `KEPT_KEY` gardées (`model_sync`, `_sticky`) |
-| une card de lot ÉCHOUÉE tenait la place de son modèle : ni mesurée, ni reposée, ni dite | 20 cards du 20/12 | `EvaluationSet.broken` : son échec est dit chaque nuit, puis la MÊME card est relancée après `ENTRY_RETRY_DAYS` ; une card jamais partie est due aussitôt |
-| une card dont la tâche a disparu restait « en cours » : seule l'ouverture de sa file la requalifie, et le compte d'évaluation n'ouvre jamais la sienne | 21 cards du 23/12 | `model_evaluation.settle_lots`, au début du rattrapage |
+| la synchro du catalogue (toutes les deux heures) effaçait la trace des entrées : échec, durée, délai de reprise — et la proposition de désinstaller, et le « Garder » d'un administrateur | aucune trace en base, `qwen3.5:4b` pourtant posé les 23 et 26/12 | `ENTRIES_KEY`, `UNUSED_KEY`, `KEPT_KEY` gardées (`model_sync`, `_sticky`), et tenues hors des manifestes publics (`manifest_export`) |
+| une card de lot ÉCHOUÉE tenait la place de son modèle : ni mesurée, ni reposée, ni dite | 20 cards du 20/12 | `EvaluationSet.broken` : son échec est dit chaque nuit, puis la MÊME card est relancée après `ENTRY_RETRY_DAYS` ; une card jamais partie est due aussitôt. L'échec se date aussi de la ligne d'exécution (un worker tué n'écrit qu'elle), et la relance se trace : un modèle qui fait tomber la machine ne repart pas chaque nuit |
+| une card dont la tâche a disparu restait « en cours » : seule l'ouverture de sa file la requalifie, et le compte d'évaluation n'ouvre jamais la sienne | 21 cards du 23/12 | `model_evaluation.settle_lots`, au DÉPART de la campagne (`nightly_plan.start_if_due`) : pendant qu'elle joue, son propre worker ne répond pas et rien ne se prouve ; mesuré hors d'elle, les 21 sont prouvées perdues |
 | un modèle sans moteur était posé, puis échouait | Cohere Transcribe 2.0, 19 lots | dit « sans moteur dans WAMA », jamais posé (`missing_cells`, `no_engine`) |
 | un modèle entrait dans un lot par sa tâche PRINCIPALE, alors qu'il y est admis par toute tâche qu'il exerce | lecture du code | `_enter_lot` lit `entry_task` |
 | une nuit finie avant sa plage s'arrêtait | nuit du 27/12 : 155 min jouées sur 273 prévues, fin à 08:04 pour une plage jusqu'à 10:00, 528 éléments reportés | la plage se complète (`run_all(refill=…)`, `WAMA_VERIFICATION §12.13`) |
@@ -5787,7 +5787,9 @@ débruitage, génération de texte (une seule note de code).
 6. ⏳ Lab et Data non raccordés ; sorties des bancs non gardées (③) ; diagnostic et A/B d'un levier (⑩ ⑪) ; `ENTRY_RETRY_DAYS`
    et `NIGHTLY_ENTRIES` hors de « Seuils et limites » ; rapports générés absents pour la lecture de documents, la profondeur,
    l'agrandissement, le débruitage et le code.
-7. ⏳ Cohere Transcribe 2.0 est installé sans moteur déclaré : à mener par `/route-modele`, ou à retirer.
+7. ⏳ Une card RÉUSSIE sans aucune mesure tient encore la place de son modèle sans être dite (aucun cas en base) ; le rapport d'une
+   nuit complétée garde dans `planned.minutes` la durée du premier plan (aucun lecteur).
+8. ⏳ Cohere Transcribe 2.0 est installé sans moteur déclaré : à mener par `/route-modele`, ou à retirer.
 
 ---
 

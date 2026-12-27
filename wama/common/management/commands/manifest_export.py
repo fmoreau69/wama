@@ -292,6 +292,9 @@ _EXTRA_INFO_ETAT_MACHINE = frozenset({
     # `components_for_spec`. *Une clé collante neuve n'est pas automatiquement du déclaratif :
     # la liste noire ne la connaît pas, et c'est à son auteur de l'y inscrire.*
     'weights',
+    # Ce que WAMA a DÉCIDÉ de cet exemplaire (gardé par la synchro, `model_sync`) : passages de mesure
+    # datés, proposition de désinstaller, « Garder » d'un administrateur — qui porte son nom de compte
+    'measure_entries', 'unused', 'kept_installed',
 })
 
 

@@ -553,13 +553,15 @@ class PlacementTest(SimpleTestCase):
         from unittest import mock
         from django.core.cache import cache
         from wama.common import tasks
-        tz, morning = self.plan._tz(), date(2026, 12, 16)
+        tz, morning, order = self.plan._tz(), date(2026, 12, 16), []
         begins = datetime.combine(morning, time(4, 10), tz)
         ends = datetime.combine(morning, time(8), tz)
         cache.delete(self.plan._night_mark(morning))
         self.addCleanup(cache.delete, self.plan._night_mark(morning))
         with mock.patch.object(self.plan, '_cached_window', return_value=(begins, ends)), \
                 mock.patch.object(self.plan, 'held_by', return_value=''), \
+                mock.patch('wama.model_manager.services.model_evaluation.settle_lots',
+                           side_effect=lambda: order.append(start.called)), \
                 mock.patch.object(tasks.run_nightly_tests_task, 'apply_async') as start:
             early = self.plan.start_if_due(datetime.combine(morning, time(3), tz))
             first = self.plan.start_if_due(datetime.combine(morning, time(4, 20), tz))
@@ -570,6 +572,8 @@ class PlacementTest(SimpleTestCase):
         self.assertIn('already', again)
         self.assertIn('closed', late)
         start.assert_called_once_with(kwargs={'night': '2026-12-16'}, task_id=mock.ANY)
+        # Before the campaign leaves: its own worker answers nothing while it plays (2026-12-27).
+        self.assertEqual([False], order)
 
     def test_a_night_of_development_starts_its_campaign_when_calm_returns_or_near_the_end(self):
         """Held, it has not started: a restart of WAMA during the wait loses nothing."""
@@ -677,14 +681,15 @@ class PlacementTest(SimpleTestCase):
             self.assertEqual((window.begins.isoformat(), {'commit': 170}), (planned['begins'], planned['waited']))
             self.assertEqual(process_identity(os.getpid()) or '', cache.get(mark)['process'])
         self.assertEqual(60, seen['window'].minutes, 'one hour is left, not the whole window')
-        # The campaign done early is completed on what is left of the window, minus what is kept.
+        # The campaign done early is completed on what is left of the window, minus what is kept and
+        # the minute its own plan takes (`REFILL_MARGIN`).
         with mock.patch.object(timezone, 'now', return_value=datetime.combine(morning, time(7, 30), tz)), \
                 mock.patch.object(nightly_tests, 'REGISTRY', [killer, page]), \
                 mock.patch.object(self.plan, 'last_nights', side_effect=lambda rows: {s.id: morning for s in rows}), \
                 mock.patch.object(self.plan, 'plan_nights') as again:
             run_all.call_args.kwargs['refill']({'t.killer'}, {'t.page'}, 10)
         asked = again.call_args.kwargs
-        self.assertEqual((20, ['t.page'], {}, False),
+        self.assertEqual((19, ['t.page'], {}, False),
                          (asked['windows'](morning).minutes, [s.id for s in asked['scenarios']],
                           asked['last'], asked['pull_forward']))
 

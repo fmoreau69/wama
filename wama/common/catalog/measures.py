@@ -59,11 +59,12 @@ class EvaluationSet:
     #: Modèles déjà mesurés (ou en cours de l'être) dans l'ensemble.
     models: set = field(default_factory=set)
     #: Lot : ceux dont une card est réellement MESURÉE (une card en file ou en cours compte dans `models`,
-    #: pas ici ; une card échouée n'est ni dans l'un ni dans l'autre, `broken`) ; None = tous ceux de `models`, un banc ne range que ses mesures.
+    #: pas ici ; une card échouée n'est ni dans l'un ni dans l'autre, `broken`) ; None = tous ceux de
+    #: `models`, un banc ne range que ses mesures.
     measured: Optional[frozenset] = None
     #: Lot : les entrées qui n'ont rien mesuré et ne tournent plus — `{modèle: {card, at, error}}`, la forme
-    #: d'une trace de banc (`model_evaluation.ENTRIES_KEY`). `at` vide : la card n'a pas échoué d'elle-même
-    #: (jamais lancée, ou interrompue), rien ne fait attendre sa reprise.
+    #: d'une trace de banc (`model_evaluation.ENTRIES_KEY`). `at` vide : aucun échec
+    #: daté (jamais lancée, ou sans trace), rien ne fait attendre sa reprise.
     broken: Dict[str, dict] = field(default_factory=dict)
     label: str = ''
     #: Lot : la surface évaluable, le lot, la card de la configuration de référence.
@@ -329,17 +330,27 @@ def _hashable(value):
 
 
 def _stopped_entry(surface: str, card) -> dict:
-    """L'entrée d'une card qui n'a rien mesuré et ne tourne plus : son échec DATÉ, lu du fait que le
-    squelette écrit (`RunOutcome` `echec`) ; sans lui, elle n'est jamais partie ou a été interrompue."""
-    from wama.common.models import RunOutcome
+    """L'entrée d'une card qui n'a rien mesuré et ne tourne plus : son dernier échec DATÉ, lu du fait
+    que le squelette écrit (`RunOutcome` `echec`) et de sa ligne d'exécution — un worker tombé n'écrit
+    que la seconde. Ni l'un ni l'autre : elle n'est jamais partie, ou n'a laissé aucune trace."""
+    from wama.common.models import JOB_FAILURE, RunOutcome
+    from wama.common.services import process_runs
     from wama.common.utils.app_modes import surface_app
     fact = (RunOutcome.objects.filter(signal='echec', app=surface_app(surface),
                                       object_type=type(card).__name__, object_id=card.pk)
             .order_by('-occurred_at').values('occurred_at', 'detail').first())
-    if fact is None:
+    line = (process_runs.lines(card).filter(status=JOB_FAILURE, finished_at__isnull=False)
+            .order_by('-finished_at').values('finished_at', 'error_message').first())
+    told = []
+    if fact:
+        told.append((fact['occurred_at'], str((fact['detail'] or {}).get('erreur') or '')))
+    if line:
+        told.append((line['finished_at'], line['error_message']))
+    told.sort(reverse=True)
+    if not told:
         return {'card': card.pk, 'at': '', 'error': ''}
-    return {'card': card.pk, 'at': fact['occurred_at'].isoformat(),
-            'error': str((fact['detail'] or {}).get('erreur') or 'échec')[:300]}
+    return {'card': card.pk, 'at': told[0][0].isoformat(),
+            'error': next((error for _at, error in told if error), 'échec')[:300]}
 
 
 def _lot_sets() -> List[EvaluationSet]:
@@ -492,9 +503,10 @@ def noted_by_scale(sets) -> Dict[tuple, set]:
 def missing_cells(model_keys=None, *, sets: Optional[List[EvaluationSet]] = None) -> List[dict]:
     """Les cases (modèle, ensemble) que rien n'a encore mesurées : `[{model, set, label,
     replayable, reason, no_engine}]`. `no_engine` : pourquoi WAMA ne sait pas exécuter ce modèle
-    (`backends.manager.backend_missing`), '' s'il le sait — la case attend un moteur, pas une nuit. Sans `model_keys` : les modèles LOCAUX installés (un distant se mesure
-    à la demande, il coûte un quota). Un modèle déjà noté là où il est servi ailleurs n'y manque
-    pas : il lit cette note (`model_evaluation.measured_elsewhere`, 2026-12-27)."""
+    (`backends.manager.backend_missing`), '' s'il le sait — la case attend un moteur, pas une nuit.
+    Sans `model_keys` : les modèles LOCAUX installés (un distant se mesure à la demande, il coûte un
+    quota). Un modèle déjà noté là où il est servi ailleurs n'y manque pas : il lit cette note
+    (`model_evaluation.measured_elsewhere`, 2026-12-27)."""
     from wama.common.backends.manager import backend_missing
     from wama.model_manager.models import AIModel
     from wama.model_manager.services.cloud_models import served_elsewhere

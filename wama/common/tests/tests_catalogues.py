@@ -342,6 +342,12 @@ class CorpusNePorteQueDuDeclaratifTest(TestCase):
             if vues:
                 fautifs.append(f"{f.name} : {sorted(vues)}")
         self.assertEqual(fautifs, [], "état machine dans le corpus")
+        # 2026-12-27: what the sync keeps because WAMA decided it never enters a public corpus.
+        from wama.common.management.commands.manifest_export import _sans_etat_machine
+        from wama.model_manager.services.model_evaluation import ENTRIES_KEY
+        from wama.model_manager.services.unused_models import KEPT_KEY, UNUSED_KEY
+        decided = {key: {'by': 'someone'} for key in (ENTRIES_KEY, UNUSED_KEY, KEPT_KEY)}
+        self.assertEqual({'other': 1}, _sans_etat_machine(dict(decided, other=1)))
 
     def test_deux_cles_qui_ne_different_que_par_la_casse_sont_refusees(self):
         """Sous Windows et macOS elles donneraient UN seul fichier : le 2026-09-18, l'export

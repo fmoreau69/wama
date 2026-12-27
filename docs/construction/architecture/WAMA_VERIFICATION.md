@@ -2717,7 +2717,7 @@ Mesuré : départ à 05:26 pour une plage 04:10-10:00, 273 min prévues, **155 j
 mesures reportés. Un test jamais mesuré compte pour son délai déclaré (40 min pour une suite), bien plus que ce qu'il dure.
 ✅ Quand les tests du plan sont finis et que la plage ne l'est pas, la campagne refait un plan sur le temps restant
 (`run_all(refill=…)`, donné par `run_planned_night`) : les tests en attente et les mesures dues y concourent ensemble, sans
-avancer ce qui n'est pas dû (`plan_nights(pull_forward=False)`). Elle recommence jusqu'à ce que plus rien n'entre, et avant le
+avancer ce qui n'est pas dû (`plan_nights(pull_forward=False)`), à une minute de la fin près (`REFILL_MARGIN`). Elle recommence jusqu'à ce que plus rien n'entre, et avant le
 scénario qui ferme la nuit, joué une seule fois avec le travail replacé. Le rapport dit ce qui s'est ajouté (`planned.added`).
 Essai sur le registre réel, 90 min de libres : 3 tests et 72 mesures y entrent (jamais jouées, donc les plus urgentes).
 ⏳ À vérifier sur le premier rapport qui portera `planned.added`. ⏳ La charge dépasse la plage : `decision:nuit-charge-des-tests`

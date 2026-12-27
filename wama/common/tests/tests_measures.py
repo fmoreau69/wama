@@ -556,6 +556,20 @@ class LotEntryTest(TestCase):
                     evaluation.enroll(case['newcomer'], sets=self._set_of(case))
                 copy.assert_not_called()
                 start.assert_called_once_with(self.user, card.pk)
+                # Started again and fallen without a word (killed worker) : not again tomorrow.
+                (cell,) = self._cells(case)
+                self.assertEqual((True, 'CUDA out of memory'), (cell['pending'], cell['failed']))
+
+    def test_a_card_whose_worker_died_is_dated_by_its_execution_line(self):
+        """No `echec` fact there : undated, it was started again every night, the crash with it."""
+        from wama.common.services import process_runs
+        for case in self.cases:
+            with self.subTest(surface=case['surface']):
+                card = self._stopped(case)
+                process_runs.start(card, process_key=case['surface'])
+                process_runs.close_open(card, message='dead worker')
+                (cell,) = self._cells(case)
+                self.assertEqual((True, 'dead worker'), (cell['pending'], cell['failed']))
 
     def test_a_card_never_started_is_due_unless_its_lot_moves(self):
         for case in self.cases:
@@ -566,7 +580,7 @@ class LotEntryTest(TestCase):
                 case['model'].objects.filter(pk=case['cards'][0].pk).update(status='RUNNING')
                 self.assertEqual([], self._cells(case))
 
-    def test_the_catch_up_settles_the_lost_cards_of_the_evaluation_account(self):
+    def test_the_lost_cards_of_the_evaluation_account_are_settled(self):
         """That account never opens its queue : its lost cards stayed « running » (21, 2026-12-23)."""
         from wama.common.utils import process_control
         for case in self.cases:

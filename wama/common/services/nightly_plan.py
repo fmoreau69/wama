@@ -514,6 +514,9 @@ WINDOW_CACHE_S = 1800
 #: Retenue par le développement, la campagne part au plus tard à cette marge de la fin de plage : les
 #: tests critiques (24 min mesurées le 2026-12-26) y tiennent, et passent quoi qu'il arrive.
 HELD_START_MARGIN = timedelta(hours=1)
+#: Un complément de nuit se calcule en 10 à 25 s (mesuré le 2026-12-27) : sans cette marge, le dernier
+#: test qu'il place, au ras de la fin, était reporté aussitôt.
+REFILL_MARGIN = timedelta(minutes=1)
 #: La marque « cette nuit a eu sa campagne », posée une seule fois (`cache.add`).
 NIGHT_MARK_S = 36 * 3600
 #: Une campagne coupée reprend au plus ce nombre de fois dans la nuit : un test qui tue son worker ne
@@ -640,6 +643,11 @@ def start_if_due(now: Optional[datetime] = None) -> dict:
     if cut:
         cache.set(_night_mark(morning), fresh, NIGHT_MARK_S)
     cache.delete(waiting)
+    try:
+        from wama.model_manager.services.model_evaluation import settle_lots
+        settle_lots()
+    except Exception:                       # une card mal rangée ne retient pas la nuit
+        logger.exception("[nightly] cards du compte d'évaluation non réconciliées")
     from wama.common.tasks import run_nightly_tests_task
     run_nightly_tests_task.apply_async(kwargs={'night': morning.isoformat()}, task_id=fresh['task'])
     logger.info("[nightly] campagne de la nuit du %s %s (plage %s → %s)", morning,
@@ -677,7 +685,8 @@ def run_planned_night(morning: date, plans=None) -> dict:
         def refill(done, closing, kept):
             from .nightly_tests import REGISTRY
             now = timezone.now()
-            room = replace(plan.window, begins=now, ends=max(now, deadline - timedelta(minutes=kept)))
+            room = replace(plan.window, begins=now,
+                           ends=max(now, deadline - REFILL_MARGIN - timedelta(minutes=kept)))
             scenarios = [s for s in REGISTRY if s.id not in done]
             last = {k: v for k, v in last_nights(scenarios).items() if k not in closing}
             return plan_nights(1, first=morning, scenarios=scenarios, last=last, pull_forward=False,

@@ -78,7 +78,13 @@ def _enter_lot(model, eval_set: EvaluationSet) -> dict:
         return {'error': f"aucun outil start_{surface}"}
     stopped = eval_set.broken.get(model.model_key)
     if stopped:
-        return _started(start(user, stopped['card']), stopped['card'])
+        # Tracée AVANT le ▶, comme un passage de banc : une card qui retombe sans rien écrire (worker
+        # tué, modèle refusé par la carte) serait relancée chaque nuit (relecture à neuf du 2026-12-27).
+        note_entry(model.model_key, eval_set.key)
+        result = _started(start(user, stopped['card']), stopped['card'])
+        if result.get('error'):
+            note_entry(model.model_key, eval_set.key, result['error'])
+        return result
     model_field = field_for_task(surface, entry_task(model, eval_set))
     copied = tool_api.duplicate_item(user, surface, eval_set.reference_card)
     if copied.get('error') or not copied.get('new_id'):
@@ -153,11 +159,13 @@ def forget_entry(model_key: str, set_key: str) -> None:
 
 
 def entry_of(model, eval_set: EvaluationSet) -> dict:
-    """L'entrée sans note de `model` dans `eval_set`, `{at, error, …}`, {} sans elle : la card échouée
-    d'un lot (`EvaluationSet.broken`), la trace d'un passage de banc (`note_entry`)."""
-    return (eval_set.broken.get(model.model_key)
-            or ((getattr(model, 'extra_info', None) or {}).get(ENTRIES_KEY) or {}).get(eval_set.key)
-            or {})
+    """L'entrée sans note de `model` dans `eval_set`, `{at, error, …}`, {} sans elle : la plus récente
+    de la card échouée d'un lot (`EvaluationSet.broken`) et de la trace d'un passage de banc ou d'une
+    card relancée (`note_entry`) ; muette, elle garde le dernier échec dit."""
+    stopped = eval_set.broken.get(model.model_key) or {}
+    trace = ((getattr(model, 'extra_info', None) or {}).get(ENTRIES_KEY) or {}).get(eval_set.key) or {}
+    latest = max(stopped, trace, key=lambda entry: str(entry.get('at') or ''))
+    return dict(latest, error=latest.get('error') or stopped.get('error', '')) if latest else {}
 
 
 def recent_entry(model, eval_set: EvaluationSet) -> Optional[dict]:
@@ -308,7 +316,9 @@ NIGHTLY_ENTRIES = 20
 
 def settle_lots() -> None:
     """Réconcilie les cards « en cours » du compte d'évaluation (`process_control.reconcile_queue_of`) :
-    chaque compte le fait en ouvrant sa file, celui-ci n'en ouvre aucune."""
+    chaque compte le fait en ouvrant sa file, celui-ci n'en ouvre aucune. Appelée au DÉPART de la
+    campagne (`nightly_plan.start_if_due`), jamais depuis elle : la preuve demande que tous les workers
+    répondent, et le sien se tait pendant qu'il la joue ; et le plan compte alors ce qu'elle libère."""
     from wama.common.services.result_evaluation import evaluable_surfaces
     from wama.common.utils.preview_registry import PreviewRegistry
     from wama.common.utils.process_control import reconcile_queue_of
@@ -328,9 +338,7 @@ def catch_up(budget: int = NIGHTLY_ENTRIES, deadline=None, work=None) -> dict:
     et ouvre ceux qui ne se jouent que la nuit (`EvaluationSet.night_only`).
     Rend `{entered, models, errors, not_replayable, no_engine, failed, left, later}` ; `no_engine` : les
     modèles que WAMA ne sait pas exécuter ; `later` : les entrées dues que le plan n'a pas placées,
-    laissées aux nuits suivantes. D'abord, les cards du compte d'évaluation dont la tâche a disparu
-    sont dites interrompues : personne n'ouvre sa file à sa place."""
-    settle_lots()
+    laissées aux nuits suivantes."""
     sets = evaluation_sets()
     cells = missing_cells(sets=sets)
     open_cells = [c for c in cells if c['replayable'] and not c['pending']]
