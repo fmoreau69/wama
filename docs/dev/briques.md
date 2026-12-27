@@ -1833,7 +1833,7 @@ UNE table (`LineageLink`, décision de Fabien du 2026-12-26, `ROUTE §10.7.17`) 
   - `complete(apply=False) -> dict` — Écrit les liens qui MANQUENT aux écritures d'avant eux (`ROUTE §10.7.17` marche ⑤, 2026-12-27) : la
   - `issued_from(instances=(), paths=(), *, model=None)` — Les liens dont la SOURCE est l'un de ces éléments ou l'un de ces fichiers — ce qui en est
   - `issued_elements(items, *, limit=None, before=None) -> list` — `[(relation, élément)]` — les CARDS et les ASSETS issus de `items`, chacun une fois, d'après les liens.
-  - `left_to(owner, objects, before=None) -> list` — Ce que `owner` GARDE quand `objects` partent (un effacement, une cession — `ROUTE §10.7.17`,
+  - `left_to(owner, objects, before=None, staying=()) -> list` — Ce que `owner` GARDE quand `objects` partent (un effacement, une cession — `ROUTE §10.7.17`,
   - `left_text(kept) -> str` — La phrase d'un geste qui laisse `kept` (`left_to`) à son auteur — '' quand rien ne reste.
   - `left_names(kept) -> list` — Les noms de `kept` (`left_to`), un par élément — la liste que montre la case « aussi ».
   - `removal_names(kept) -> list` — `left_names` pour la case d'une SUPPRESSION (`remove_left`) : chacun avec ce qui lui arrivera
