@@ -89,6 +89,9 @@ automatiquement. **Ne plus** maintenir de liste explicite dans `celery.py`.
 > Symptôme si oublié dans une autre archi : `Received unregistered task of type …`
 > dans `celery-default.log` → vérifier le nom du module (doit être `tasks` ou
 > `workers`) et **redémarrer le worker**.
+>
+> *(2026-12-27 : les noms admis se lisent dans `celery.TASK_MODULES`, `gpu_tasks` compris pour les fonctions GPU du
+> Studio ; une tâche écrite ailleurs fait rougir `tests_runtime_side.TaskRegistryTest`.)*
 
 ### La tâche d'item — trois obligations (2026-10-02 ; règles : `WAMA_APP_GENERATION_ROUTE §10.6`)
 
