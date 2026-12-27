@@ -319,8 +319,6 @@ def discard_entry(entry, work_model, *, on_delete=None) -> None:
     if type(entry) is not batch_model_for(work_model):
         discard_element(entry, progress_key=progress_key, on_delete=on_delete)
         return
-    if entry.pk is None:                          # vidé juste avant : chacune de ses cards a été cédée
-        return
     for item in batch_elements(entry, work_model):
         discard_element(item, progress_key=progress_key, on_delete=on_delete)
     lot_model = type(entry)

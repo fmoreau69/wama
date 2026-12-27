@@ -745,18 +745,46 @@ class DeletingACardRemovesTheFilesItOwnsTest(TestCase):
                     elif gesture == 'lot':
                         said = self._question(surface, 'lot', lot.pk)['shared']
                         self.assertEqual((False, ''), (said['partial'], said['refused']))
-                        self.assertIn('pas aux mêmes personnes', said['text'])
+                        self.assertIn('pas de la même façon', said['text'])
                         self.assertNotIn('supprimées.', said['text'].split('Vous vous en')[1])
                         answer = self._post(self._route_for(route, 'batch_delete', [lot.pk])).json()
                         self.assertNotIn('Les autres', answer['message'])
+                        self.assertFalse(answer['partial'], 'nothing is deleted : the assistant must not say so')
                     else:
                         self._post(self._route_for(route, 'clear_all', []))
                     self.assertEqual([True, True], self._there(*cards))
-                    self.assertEqual({(model._meta.label, c.pk, p.pk) for c, p in zip(cards, people)}, set(
+                    # One by one, the last card is alone in its lot, which then says what it says.
+                    offered = cards if gesture == 'lot' else [cards[0], lot]
+                    self.assertEqual({(o._meta.label, o.pk, p.pk) for o, p in zip(offered, people)}, set(
                         ObjectGrant.objects.filter(level=ObjectGrant.LEVEL_OWN, offered=True)
                         .values_list('object_type', 'object_id', 'beneficiary_id')))
                     ObjectGrant.objects.all().delete()
                     model.objects.filter(pk__in=[c.pk for c in cards]).delete()
+
+    def test_a_lot_forgets_the_share_of_a_card_that_left_it(self):
+        """A lot shared as ONE, one of its cards shared with someone else too : that card gone, the lot is
+        ceded as one again, and nobody hears of a lot that holds nothing of theirs."""
+        from wama.common.models import ObjectGrant, ScopedVisibility
+        from wama.common.services.sharing import partager, share_with_person
+        first, extra = (User.objects.create_user(f'left_{i}', password='x') for i in range(2))
+        for surface, route, account, model, _home in self._fleet():
+            with self.subTest(surface=surface):
+                lot, cards = _lot_de(model, account, 3)
+                for card in cards:
+                    share_with_person(account, card, model, first, 'read', surface=surface)
+                share_with_person(account, cards[2], model, extra, 'read', surface=surface)
+                partager(account, cards[2], ScopedVisibility.VIS_PUBLIC)
+                self._delete_card(route, cards[2])
+                lot.refresh_from_db()
+                self.assertEqual(ScopedVisibility.VIS_PRIVATE, lot.visibility)
+                self.assertEqual({first.pk}, set(ObjectGrant.in_force().filter(
+                    object_type=lot._meta.label, object_id=lot.pk, beneficiary__isnull=False)
+                    .values_list('beneficiary_id', flat=True)))
+                self._post(self._route_for(route, 'batch_delete', [lot.pk]))
+                self.assertEqual([(lot._meta.label, lot.pk)], list(ObjectGrant.objects.filter(
+                    level=ObjectGrant.LEVEL_OWN, beneficiary=first, object_id__in=[lot.pk, *(c.pk for c in cards[:2])])
+                    .values_list('object_type', 'object_id')))
+                ObjectGrant.objects.all().delete()                 # the ids of the next app are the same
 
     def test_a_card_opened_to_a_scope_leaves_its_private_sister_out_of_the_cession(self):
         """The scope of ONE card is posted on its lot too (`sharing.partager`)."""
@@ -777,7 +805,7 @@ class DeletingACardRemovesTheFilesItOwnsTest(TestCase):
 
     def test_a_lot_already_waiting_for_an_answer_is_not_split(self):
         from wama.common.models import ObjectGrant
-        from wama.common.services.card_transfer import relinquish_lot
+        from wama.common.services.card_transfer import relinquish_element, relinquish_lot
         from wama.common.services.sharing import share_with_person
         heir = User.objects.create_user('waiting_heir', password='x')
         surface, _route, account, model, _home = next(iter(self._fleet()))
@@ -789,6 +817,7 @@ class DeletingACardRemovesTheFilesItOwnsTest(TestCase):
                     object_type=lot._meta.label, object_id=lot.pk, surface=surface, beneficiary=heir,
                     level=level, offered=True, state=ObjectGrant.STATE_OFFERED, granted_by=account)
                 self.assertTrue(relinquish_lot(lot, model).get('already'))
+                self.assertTrue(relinquish_element(cards[0]).get('already'), 'nor by the retention, card by card')
                 self.assertEqual({lot.pk}, {batch_of(model.objects.get(pk=c.pk)).pk for c in cards})
 
     def test_a_lot_partly_shared_moves_whole_or_not_at_all(self):

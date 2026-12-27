@@ -13572,7 +13572,7 @@ lit aussi (`preview_freed_files`). Une question sans objet n'est pas posée ; to
 | elle est PARTAGÉE | elle n'est pas supprimée : on s'en dessaisit, elle reste chez ceux qui l'ont reçue, nommés | s'en dessaisir ; ses fichiers ne sont pas proposés | elle quitte la file, et sa reprise est proposée |
 | elle est partagée et ne peut pas être cédée (traitement en cours, consentement, personne pour la reprendre) | pourquoi, sans question | rien | rien ne change |
 | un LOT dont une partie seulement est partagée | combien de ses cards sont cédées, chez qui | les choix ci-dessus, pour les autres | les partagées sont cédées une à une, les autres supprimées |
-| un LOT dont toutes les cards sont partagées, mais pas aux mêmes personnes | qu'aucune n'est supprimée, chez qui elles restent | s'en dessaisir | chaque card est proposée à ceux qui l'ont reçue, elle et pas une autre |
+| un LOT dont toutes les cards sont partagées, mais pas de la même façon (d'autres personnes, un autre droit) | qu'aucune n'est supprimée, chez qui elles restent | s'en dessaisir | chaque card est proposée à ceux qui l'ont reçue, elle et pas une autre |
 | « Tout effacer » qui mêle des cards partagées et d'autres | combien sont cédées, chez qui | les choix ci-dessus, pour les autres | chacune selon son cas ; ce qui n'a pas pu partir est dit, avec son motif (`errors`) |
 | la lecture a échoué (erreur, réseau) | la question ordinaire, et que WAMA n'a pas pu lire ce qui en dépend | rien | la card part |
 
@@ -13588,6 +13588,10 @@ lit aussi (`preview_freed_files`). Une question sans objet n'est pas posée ; to
   ligne du lot cumule aussi les destinataires de TOUTES ses cards, et garde ceux d'une card partie ; un lot ne
   se cède donc d'un bloc que si elle dit la même chose que chacune de ses cards (`_audience`), et des cards
   cédées une à une sont jugées toutes AVANT la première proposition (`_some_refusal`) : elle s'envoie aussitôt.
+  Troisième relecture : une card qui SORT de son lot remet la ligne du lot à ce que disent celles qui restent
+  (`leave_lot`) — ses destinataires étaient sinon prévenus du retrait d'un lot qui ne contient plus rien à
+  eux ; un lot partagé autrement pendant qu'il attend revient à son propriétaire au lieu d'aller au suivant
+  (`_offer_next`), et une card d'un lot qui attend n'en sort pas par la rétention.
 - **« Effacer partout (RGPD) »** porte la même case (`ObjectGrant.with_drawn`, migration `common/0086` ;
   outil `share_item`, `erase_drawn`) : gardée sur la demande, appliquée à la validation ou à l'échéance, à ce
   qui existait le jour de la demande (ce qui a été tiré depuis reste, et l'avis le dit). Si
@@ -13603,7 +13607,8 @@ lit aussi (`preview_freed_files`). Une question sans objet n'est pas posée ; to
 - *Limites dites* : entre la question et le clic, un élément tiré à l'instant part avec la case sans avoir
   été nommé ; un asset PARTAGÉ n'est pas cédé comme une card, il est retiré à ceux qui l'ont reçu, prévenus
   (`delete_asset`, le geste de la médiathèque) ⏳ ; une card qui ne dit pas ses coordonnées d'aperçu ouvre la
-  question ordinaire, sans détail (`removalTarget`) ; supprimer un FICHIER (gestionnaire) ou un ASSET (médiathèque) propose le RAG mais ne dit pas ce
+  question ordinaire, sans détail (`removalTarget`) ; glisser une card hors d'un lot ne remet pas la ligne du
+  lot à jour (`queue_manipulation`), `_audience` la juge au retrait ; supprimer un FICHIER (gestionnaire) ou un ASSET (médiathèque) propose le RAG mais ne dit pas ce
   qui en a été tiré ⏳ ; le Lab (cam_analyzer, face_analyzer) supprime ses sessions par ses propres vues, hors
   de cette fenêtre, et le face_analyzer efface les fichiers d'une session sans vérifier qu'ils servent
   ailleurs ⏳ (portage du Lab).

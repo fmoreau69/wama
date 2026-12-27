@@ -564,17 +564,42 @@ class RelinquishingASharedElementTest(TestCase):
 
     def test_the_removal_of_a_card_asks_those_who_received_it_not_those_of_its_former_sister(self):
         """Their lot still carries the share of the card that left it."""
-        from wama.common.services.share_removal import request_removal_of_element
+        from wama.common.services.share_removal import request_removal, request_removal_of_element
         sister = _job(self.owner, batch=self.batch)
         other = User.objects.create_user('rq_other', password='x')
         share_with_person(self.owner, sister, _job_model(), other, 'read')
         _use(other, sister)
         _use(self.reader, self.job)
         self._relinquish()
-        answer = request_removal_of_element(_job_model().objects.get(pk=sister.pk))
+        # Both ways in : the page asks for the LOT (`sharing.entry_of`), the service for the card.
+        answer = request_removal(self.owner, self.batch, _job_model())
         self.assertEqual([], answer['withdrawn_now'], 'nor is anyone told a card they never had is withdrawn')
         self.assertEqual({other.pk}, set(ObjectGrant.objects.filter(
             level=ObjectGrant.LEVEL_REMOVE, offered=True).values_list('beneficiary_id', flat=True)))
+        ObjectGrant.objects.filter(level=ObjectGrant.LEVEL_REMOVE).delete()
+        # A line gone stale another way (a card dragged out of its lot) names nobody either.
+        ObjectGrant.objects.create(object_type=self.batch._meta.label, object_id=self.batch.pk, level='read',
+                                   beneficiary=self.reader, state=ObjectGrant.STATE_GRANTED, granted_by=self.owner)
+        answer = request_removal_of_element(_job_model().objects.get(pk=sister.pk))
+        self.assertEqual([], answer['withdrawn_now'])
+        self.assertEqual({other.pk}, set(ObjectGrant.objects.filter(
+            level=ObjectGrant.LEVEL_REMOVE, offered=True).values_list('beneficiary_id', flat=True)))
+
+    def test_a_lot_shared_otherwise_while_it_waited_comes_back_instead_of_going_to_the_next(self):
+        """Its next heir would have received the card that was never shared with them."""
+        from wama.common.services.access_requests import answer_any
+        sister = _job(self.owner, batch=self.batch)
+        for person, mode in ((self.reader, 'read'), (self.collaborator, 'collaborate')):
+            share_with_person(self.owner, sister, _job_model(), person, mode)
+        from wama.common.services.card_transfer import relinquish_lot
+        relinquish_lot(self.batch, _job_model())
+        late = User.objects.create_user('rq_late', password='x')
+        share_with_person(self.owner, sister, _job_model(), late, 'collaborate')
+        offer = self._offers(state=ObjectGrant.STATE_OFFERED).get()
+        self.assertEqual(self.batch.pk, offer.object_id)
+        answer_any(offer.beneficiary, offer, False)
+        self.assertFalse(self._offers(state=ObjectGrant.STATE_OFFERED).exists())
+        self.assertTrue(Notification.objects.filter(recipient=self.owner, kind='ownership_returned').exists())
 
     def test_a_removal_for_everyone_that_was_refused_says_the_private_cards_are_gone(self):
         from wama.common.services.share_removal import _settle

@@ -473,7 +473,8 @@ def request_removal(user, entry, element_model) -> dict:
     from wama.common.services.card_transfer import _cession_lines, _shared_now
     from wama.common.services.process_runs import OPEN_STATES
     from wama.common.services.sharing import RefusDePartage, _family_label, scope_label
-    from wama.common.utils.batch_common import batch_model_for, leave_batch
+    from wama.common.services.card_transfer import leave_lot
+    from wama.common.utils.batch_common import batch_model_for
     from wama.common.utils.preview_registry import PreviewRegistry
     if owner_id_of(entry) is None or owner_id_of(entry) != getattr(user, 'pk', None):
         raise RefusDePartage("seul son propriétaire en demande le retrait pour tous")
@@ -502,7 +503,7 @@ def request_removal(user, entry, element_model) -> dict:
         _open(_lines(entry, ObjectGrant.LEVEL_UNSHARE)).update(state=ObjectGrant.STATE_REVOKED,
                                                                 answered_at=timezone.now())
         if element_model is not None and type(entry) is not batch_model_for(element_model):
-            leave_batch(entry)                # une card d'un lot de plusieurs : elle seule part
+            leave_lot(entry, user)           # une card d'un lot de plusieurs : elle seule part
         for person in quiet:
             _withdraw_person(objects, person, user, told=True)
             immediate.append(_person_for_owner(objects, person))
@@ -1022,10 +1023,7 @@ def _settle(owner, entry, element_model) -> None:
         discard_entry(entry, element_model)
     notify_in_app([owner], 'removal_kept', f"« {label} » reste chez ceux qui le gardent",
                   body=(f"{family} : tous n'ont pas consenti à son retrait. "
-                        + (report['message'] if (report or {}).get('partial') else
-                           "Vous vous en dessaisissez : "
-                           f"{', '.join((report or {}).get('heirs') or []) or 'un héritier'} peut le "
-                           "reprendre.")),
+                        f"{(report or {}).get('message') or 'Vous vous en dessaisissez.'}"),
                   url='', app=entry._meta.app_label, item=entry)
 
 
@@ -1360,7 +1358,8 @@ def erase(owner, entry, element_model, *, by=None, expired=False, copies=False, 
     from wama.common.services.lineage import left_text
     from wama.common.services.released_files import delete_released, freed_by
     from wama.common.services.sharing import _family_label
-    from wama.common.utils.batch_common import batch_model_for, leave_batch
+    from wama.common.services.card_transfer import leave_lot
+    from wama.common.utils.batch_common import batch_model_for
     from wama.common.utils.batch_views import discard_entry
     from wama.common.utils.notifications import notify_in_app
     label, family, app = _label(entry), _family_label(entry), entry._meta.app_label
@@ -1371,7 +1370,7 @@ def erase(owner, entry, element_model, *, by=None, expired=False, copies=False, 
         opened.update(state=ObjectGrant.STATE_REVOKED, answered_at=timezone.now())
         _close_admin_notices(entry, ASKING_KINDS)
         if type(entry) is not batch_model_for(element_model):
-            leave_batch(entry)                # une card d'un lot de plusieurs : elle seule part
+            leave_lot(entry, owner)          # une card d'un lot de plusieurs : elle seule part
         objects = _objects(entry, element_model)
         made = _drawn(owner, objects)            # avant : ses liens disent ce qui en vient
         mine = _drawn(owner, objects, before=asked_at) if drawn else []
