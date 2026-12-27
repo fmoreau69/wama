@@ -22,7 +22,11 @@ CE QU'IL MESURE, sans connaître aucun schéma : les champs GÉNÉRÉS du volet 
      re-choisie, attend sa réponse, si longue soit-elle ; les boutons du volet agissent encore, sa card rendue à
      neuf, et un menu qu'on y avait ouvert le reste ; et le modèle qu'un mode remplace part à la bonne card ;
   7. un LOT choisi après une card montre les réglages de ses cards, pas ceux d'avant (2026-12-27).
-⚠ Il ne MODIFIE aucun réglage : changer un champ du volet écrirait les préférences du compte de
+
+Un second scénario, `<app>.setting_history` (2026-12-27), change POUR DE VRAI un réglage de la card témoin :
+l'historique du volet dit « avant → après » ; l'étape qui le lit, déjà faite, dit pourquoi elle est périmée ; ↶ rend
+la valeur, au volet aussi, et l'étape est de nouveau à jour.
+⚠ Le premier ne MODIFIE aucun réglage : changer un champ du volet écrirait les préférences du compte de
 test chez les apps qui enregistrent au geste. La card témoin porte donc les réglages de file —
 la mesure dit qu'une valeur est APPLIQUÉE et RENDUE, pas qu'elle diffère. Le cas « card ≠ file »
 a été mesuré au portage par une sonde qui posait les colonnes en base.
@@ -30,7 +34,7 @@ a été mesuré au portage par une sonde qui posait les colonnes en base.
 Module à part d'`ui_smoke.py` (même raison qu'`ui_smoke_states`) ; il en réutilise les briques et
 ne redéfinit rien. ⚠ Tout l'ORM est HORS du contexte Playwright (`SynchronousOnlyOperation`).
 """
-from .ui_smoke import (BASE_URL, _clic_de_deselection, _exiger_la_page, _garde_de_montage,
+from .ui_smoke import (BASE_URL, _clic_de_deselection, _exiger_la_page, _garde_de_montage, _in_plain_thread,
                        _monter_un_lot, _motif_skip, _test_session_key, _total_nettoye,
                        discoverable_apps, discoverable_pages)
 from .ui_smoke_matching import _cookie
@@ -515,6 +519,126 @@ def _seed_drawn_is_saved(page, card_id):
     return '', True
 
 
+#: Change un réglage du volet : le premier des `names` (sinon n'importe lequel) qu'on puisse faire varier sans rien
+#: choisir d'autre — une case, un nombre, une liste courte écrite au schéma. `host` : une ⚙ ouverte. Rend `{name, was}`.
+JS_CHANGE = """([names, host]) => {
+    host = host || '#wama-right-panel'; const named = e => e.dataset.param || e.name;
+    const seen = e => e.type === 'hidden' ? false : !!(e.offsetParent && !e.disabled);
+    const fields = Array.from(document.querySelectorAll(host + ' [data-param], ' + host + ' [name]')).filter(e => seen(e) && !e.closest('[inert]'));
+    const mine = fields.filter(e => names.includes(named(e)));
+    for (const e of mine.length ? mine : fields) {
+        const name = named(e), was = e.type === 'checkbox' ? String(e.checked) : e.value;
+        if (e.type === 'checkbox') e.checked = !e.checked;
+        else if (e.type === 'range' || e.type === 'number') {
+            const step = Number(e.step) || 1, low = e.min === '' ? 0 : Number(e.min);
+            e.value = Number(e.value || low) - step >= low ? Number(e.value) - step : Number(e.value || low) + step;
+        } else if (e.tagName === 'SELECT' && !e.multiple && !/model|voice|language/.test(name)) {
+            const other = Array.from(e.options).find(o => o.value && !o.disabled && o.value !== e.value);
+            if (!other) continue;
+            e.value = other.value;
+        } else continue;
+        if ((e.type === 'checkbox' ? String(e.checked) : e.value) === was) continue;
+        ['input', 'change'].forEach(t => e.dispatchEvent(new Event(t, {bubbles: true})));
+        e.dispatchEvent(new CustomEvent('wama:user-edit', {bubbles: true}));      // un geste, pas un remplissage
+        return {name: name, was: was};
+    }
+    return null;
+}"""
+
+JS_STEPS = """(id) => Array.from((document.querySelector('.tab-pane[data-domain].active') || document).querySelectorAll('.wama-card[data-id="' + id + '"] .wcv3-proc[data-process]'))
+    .map(e => ({key: e.dataset.process, state: e.querySelector('.wama-status-dot').dataset.s,
+                why: (e.querySelector('.wcv3-proc-why') || {}).textContent || ''}))"""
+
+
+#: Le dernier geste que dit l'historique affiché au volet ('' : aucun).
+JS_SAID = """(section) => { const e = document.querySelector(section + ' .wama-gesture-said');
+    return e && e.offsetParent ? e.textContent : ''; }"""
+
+
+def _finished_steps(app, card_id):
+    """Les étapes de la card témoin, faites — comme si elle venait d'être traitée. Rend les réglages qu'elles
+    lisent, et ses lignes d'avant (rendues à la fin par `_former_steps`) ; `(…, None)` sans étape."""
+    from wama.common.services import process_runs
+    from wama.common.services.process_pipeline import pipeline_of
+    from wama.common.utils.preview_registry import PreviewRegistry
+    item = PreviewRegistry.get_model(app).objects.get(pk=card_id)
+    pipeline = pipeline_of(item)
+    if pipeline is None:
+        return [], None
+    former = list(process_runs.lines(item))
+    specs = pipeline.steps_to_run(item)
+    for spec in specs:
+        process_runs.start(item, spec.key, settings_snapshot=pipeline.snapshot(spec, item))
+        process_runs.succeed(item, spec.key)
+    return sorted({name for spec in specs for name in pipeline.watched_of(spec)}), former
+
+
+def _former_steps(app, card_id, former):
+    from wama.common.services import process_runs
+    from wama.common.utils.preview_registry import PreviewRegistry
+    item = PreviewRegistry.get_model(app).objects.filter(pk=card_id).first()
+    if item is None or former is None:
+        return
+    process_runs.lines(item).delete()
+    process_runs.lines(item).model.objects.bulk_create(former)
+
+
+def _settled(page, url):
+    """La page, chargée et à peu près au repos — une requête qui dure ne retient pas la mesure."""
+    resp = page.goto(url, wait_until='load', timeout=PAGE_TIMEOUT_MS)
+    try:
+        page.wait_for_load_state('networkidle', timeout=20000)
+    except Exception:
+        pass
+    return resp
+
+
+def _setting_said_and_undone(page, url, app, card_id):
+    """(faute, ce qui a été vu) — un réglage de la card, changé pour de vrai puis défait par ↶."""
+    watched, former = _in_plain_thread(_finished_steps, app, card_id)
+    section = '#history-section'
+    try:
+        _settled(page, url)
+        page.wait_for_timeout(1500)
+        if not _evaluate(page, JS_CLICK_CARD, card_id):
+            return '', ''
+        # Ses réglages au volet : INERTE tant que ses listes n'y sont pas (un script, lui, y écrirait), puis son
+        # historique d'avant, relu au serveur (2026-12-27 : 1,5 s ne suffisait pas sur un serveur qui démarre).
+        page.wait_for_function("() => !(" + JS_INERT + ")()", timeout=30000)
+        page.wait_for_load_state('networkidle', timeout=20000)
+        known = _evaluate(page, JS_SAID, section)               # un geste d'avant ne répond pas pour celui-ci
+        changed = _evaluate(page, JS_CHANGE, [watched, ''])
+        if not changed:
+            return '', ''
+        try:
+            page.wait_for_function("([s, known]) => { const said = (" + JS_SAID + ")(s); return said !== known && said.includes('→'); }",
+                                   arg=[section, known], timeout=30000)
+            page.wait_for_function("([id, named]) => { const steps = (" + JS_STEPS + ")(id);"
+                                   " return !named || steps.some(s => s.state === 'STALE'); }",
+                                   arg=[card_id, changed['name'] in watched], timeout=15000)     # la card se redemande après
+        except Exception:
+            return f"card #{card_id} : « {changed['name']} » changé au volet, l'historique ne dit pas de quoi à quoi", ''
+        stale = [s for s in _evaluate(page, JS_STEPS, card_id) if s['state'] == 'STALE']
+        if changed['name'] in watched and not any('→' in s['why'] for s in stale):
+            return f"card #{card_id} : « {changed['name']} » changé, aucune étape ne dit pourquoi elle est périmée ({stale})", ''
+        page.locator(f'{section} [data-step="undo"]').click()
+        try:
+            page.wait_for_function("([n, was]) => { const e = Array.from(document.querySelectorAll('#wama-right-panel [data-param=\"' + n"
+                                   " + '\"], #wama-right-panel [name=\"' + n + '\"]')).find(x => x.type !== 'hidden' && x.offsetParent);"
+                                   " return e && (e.type === 'checkbox' ? String(e.checked) : e.value) === was; }",
+                                   arg=[changed['name'], changed['was']], timeout=20000)
+        except Exception:
+            return f"card #{card_id} : « {changed['name']} » défait par ↶, le volet montre encore la valeur défaite", ''
+        page.wait_for_timeout(1000)
+        late = [s for s in _evaluate(page, JS_STEPS, card_id) if s['state'] == 'STALE' or s['why']]
+        if late:
+            return f"card #{card_id} : « {changed['name']} » revenu à sa valeur, l'étape reste périmée ({late})", ''
+        return '', (f"« {changed['name']} » changé : dit dans l'historique"
+                    + (f", {len(stale)} étape(s) disent pourquoi" if stale else '') + ', défait par ↶')
+    finally:
+        _in_plain_thread(_former_steps, app, card_id, former)
+
+
 def check_app_panel_reflect(app: str, url_path: str, page_hook=None):
     """Card sélectionnée → ses réglages au volet ; ✕ → les réglages de file ; puis la même card choisie
     avant l'arrivée des listes. (ok, détail). `page_hook(page)` : contre-épreuve, dans ce navigateur."""
@@ -628,6 +752,68 @@ def check_app_panel_reflect(app: str, url_path: str, page_hook=None):
     if cleaned:
         detail += f" ; {_total_nettoye(cleaned)} objet(s) de montage nettoyé(s)"
     return True, detail
+
+
+def check_setting_history(app: str, url_path: str, page_hook=None):
+    """(ok, détail) — un réglage de la card témoin changé, dit, puis défait (`_setting_said_and_undone`)."""
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.services.nightly_tests import SkipScenario
+    url = f"{BASE_URL.rstrip('/')}{url_path}"
+    token = _test_session_key(app)
+    if not token:
+        raise SkipScenario("aucun compte de test disponible (wama_nightly_test / wama_ui_smoke_v3)")
+    with _garde_de_montage(app, 'setting_history') as cleaned:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                context = browser.new_context(viewport={'width': 1600, 'height': 1000})
+                context.add_cookies(_cookie(token))
+                page = context.new_page()
+                if page_hook:
+                    page_hook(page)
+                js_errors = []
+                page.on('pageerror', lambda e: js_errors.append(str(e)[:160]))
+                resp = _settled(page, url)
+                wrong_page = _exiger_la_page(page, resp, url)
+                if wrong_page:
+                    return wrong_page
+                selection = _evaluate(page, JS_SELECT, [])
+                if not selection:
+                    _monter_un_lot(page, app, n=2)
+                    page.wait_for_timeout(2500)              # l'app recharge sa page d'elle-même
+                    _settled(page, url)
+                    selection = _evaluate(page, JS_SELECT, [])
+                if not selection:
+                    raise SkipScenario("aucune card à sélectionner, même après le montage")
+                fault, seen = _setting_said_and_undone(page, url, app, selection['id'])
+                if fault or js_errors:
+                    return False, fault or f"JS en erreur : {' | '.join(js_errors)}"
+                if not seen:
+                    raise SkipScenario("aucun réglage du volet à faire varier sans rien choisir d'autre")
+            except SkipScenario:
+                raise
+            except Exception as exc:
+                if 'Timeout' in type(exc).__name__ and 'goto' in str(exc):
+                    raise SkipScenario(_motif_skip(exc))
+                raise
+            finally:
+                browser.close()
+    return True, f"card #{selection['id']} : {seen} ; {_total_nettoye(cleaned)} objet(s) de montage nettoyé(s)"
+
+
+def register_setting_history_scenarios():
+    """Enregistre un scénario `<app>.setting_history` par app disposant d'un index."""
+    from wama.common.services.nightly_tests import register
+
+    for label, path, key in discoverable_pages():
+        register(
+            id=f"{key}.setting_history", app=label, stage="ui",
+            description=(f"Réglage d'une card {label} : dit « avant → après » dans son historique et sur l'étape qu'il "
+                         f"périme, défait par ↶"),
+            run=(lambda p=path, a=label: (lambda ctx: check_setting_history(a, p)))(),
+            timeout_s=180, vram_gb=0.0,
+        )
 
 
 def register_panel_reflect_scenarios():

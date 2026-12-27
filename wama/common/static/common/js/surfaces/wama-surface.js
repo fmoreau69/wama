@@ -289,20 +289,40 @@
         // La route commune des réglages d'UN élément (`update_settings`), en JSON : la même qui
         // sert la modale ⚙ — un réglage écrit ici se relit partout. Ce n'est pas la valeur éditée :
         // ni cran d'annulation, ni empreinte de conflit (la règle de la modale).
+        // Un envoi après l'autre, avec son rang (`WamaApp.sendLine`, 2026-12-27), et un pas de l'historique prend sa place
+        // dans la même file. Chaque brique envoie SES réglages (le formulaire, les niveaux, les noms) : la clé les nomme.
+        var settingsLine = null;
+        function inLine(send, key) { return (settingsLine = settingsLine || App.sendLine())(send, key); }
+        var saves = [];                    // les réglages en route : `{refused, done}`
+        global.addEventListener('pagehide', function () {
+            emit('flush');
+            if (settingsLine) settingsLine.leave();
+        });
         function saveSettings(values) {
             if (!ctx.canEdit || !config.settings_url) return Promise.resolve(false);
+            var body = JSON.stringify(values || {});
             Object.keys(values || {}).forEach(function (k) { state.settings.values[k] = values[k]; });
             emit('settings', state.settings.values);
-            return App.csrfFetch(config.settings_url, App.csrfToken(), {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(values || {}),
-            }).then(App.jsonOrExplain).then(function (res) {
-                if (res && res.error) throw new Error(res.error);
-                return true;
-            }).catch(function (e) {
-                if (App.toast) App.toast('Réglage non enregistré : ' + e.message, 'danger');
-                return false;
-            });
+            var mine = { refused: false };
+            saves.push(mine);
+            // Le verdict est rendu AVANT que la file passe au suivant : un pas d'historique le lit.
+            return (mine.done = inLine(function (order) {
+                return App.csrfFetch(config.settings_url, App.csrfToken(), {
+                    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Wama-Order': order },
+                    body: body, keepalive: App.outlives(body),
+                }).then(App.jsonOrExplain).then(function (res) {
+                    if (res && res.error) throw new Error(res.error);
+                    return true;
+                }).catch(function (e) {
+                    if (App.toast) App.toast('Réglage non enregistré : ' + e.message, 'danger');
+                    mine.refused = true;
+                    return false;
+                });
+            }, 'settings ' + Object.keys(values || {}).sort().join(' ')).then(function (ok) {
+                saves = saves.filter(function (s) { return s !== mine; });
+                if (ok) emit('gesture');   // un geste de plus dans l'historique de la card (2026-12-27)
+                return ok;
+            }));
         }
 
         // ── Suivi du process rejoué ───────────────────────────────────────────────────────
@@ -352,7 +372,8 @@
         }
 
         return { saveSettings: saveSettings, launch: launch, run: run, track: track,
-                 askUpstreams: askUpstreams };
+                 askUpstreams: askUpstreams, inLine: inLine,
+                 saves: function () { return saves.slice(); } };
     }
 
     /** Monte la brique `key` dans `body` ; rend ce qu'elle rend (`{}` au pire). Une brique non
@@ -411,12 +432,35 @@
                 saveSettings: acts.saveSettings,
                 run: acts.run,
             });
+            followSteps(config, state, ctx, acts, bus.emit);
         }
         (spec.slots || []).forEach(function (slot) {
             var brick = mountOne(slot.brick, slot.body, ctx, slot.options);
             if (brick.tools && slot.head) slot.head.appendChild(brick.tools);
         });
         return ctx;
+    }
+
+    /** Hors de la page d'édition, le pas de l'historique (↶ ↷) part d'AILLEURS : du volet, de la zone temporelle
+     *  (`WamaApp.stepHistory`, 2026-12-27). Les réglages que ces briques n'ont pas encore envoyés passent d'abord,
+     *  et elles reprennent les valeurs que le pas a remises — dans la page, `historyStep` fait les deux. */
+    function followSteps(config, state, ctx, acts, emit) {
+        var stepping = 0, tail = '/card/' + config.app + '/' + config.pk + '/history/';
+        function ours(e) { var url = (e.detail && e.detail.url) || ''; return url.slice(-tail.length) === tail; }
+        ctx.stepping = function () { return stepping > 0; };
+        document.addEventListener('wama:card-step', function (e) {
+            if (!ours(e)) return;
+            emit('flush');
+            acts.saves().forEach(function (s) { e.detail.wait.push(s.done); });
+            stepping++;
+            e.detail.over.then(function () { stepping--; });
+        });
+        document.addEventListener('wama:card-settings', function (e) {
+            if (!ours(e) || !e.detail.settings) return;
+            Object.assign(state.settings.values, e.detail.settings);
+            emit('settings', state.settings.values);
+            emit('history', { targets: [], settings: e.detail.settings });
+        });
     }
 
     function mount(root, config) {
@@ -436,6 +480,7 @@
         var axis = null;
         var conflicted = false;
         var inFlight = null, queued = false, finishing = false;
+        var stepping = 0;                   // pas de l'historique en route (`historyStep`)
         var autosaveTimer = null;
         var target = '';                    // le champ édité : '' = le principal de la surface
         var AUTOSAVE_MS = 800;              // la pause de l'enregistrement automatique de l'éditeur
@@ -494,15 +539,27 @@
             if (!ctx.canEdit || conflicted || !App.postSettings || !config.history_url) return Promise.resolve(false);
             history.endBurst();
             clearTimeout(autosaveTimer);
+            emit('flush');                     // un réglage à peine touché part d'abord : c'est lui, le dernier geste
+            stepping++;
+            var before = acts.saves();
+            var settings = null;                // les réglages que le pas a changés : le formulaire les reprend
+            function answered(d) { settings = d && d.settings_changed; if (onDone) onDone(d); }
             return (dirty() ? save() : Promise.resolve(true)).then(function (ok) {
-                return ok ? App.postSettings(config.history_url, JSON.stringify(payload), onDone) : false;
+                return ok ? acts.inLine(function () {
+                    if (before.some(function (s) { return s.refused; })) return App.nothingUndone();
+                    return App.postSettings(config.history_url, JSON.stringify(payload), answered, true);
+                }, {}) : false;             // chacun compte : un pas ne porte pas les autres
             }).then(function (done) {
                 if (!done) return false;
                 return recount().then(function (moved) {
-                    emit('history', { targets: moved });
+                    if (settings && state.settings) {
+                        Object.assign(state.settings.values, settings);
+                        emit('settings', state.settings.values);       // les briques qui les lisent (segments, suivi…)
+                    }
+                    emit('history', { targets: moved, settings: settings });
                     return moved.indexOf('edit:' + state.field) >= 0 ? reread().then(function () { return true; }) : true;
                 });
-            });
+            }).finally(function () { stepping--; });
         }
 
         /** Un bandeau au-dessus de la grille (conflit, verrou doux) — un seul par nature. */
@@ -623,6 +680,8 @@
             /** UN pas de l'historique de la CARD (`{action: undo|redo, count?, every?}`, `{action: to,
              *  seq}`) : la brique « Historique » le fait par ici, la valeur relue s'il l'a touchée. */
             historyStep: historyStep,
+            // Un pas est en route : le formulaire des réglages montre encore les valeurs d'avant, il n'en envoie rien.
+            stepping: function () { return stepping > 0; },
             save: save, apply: apply, run: run, resetLayout: resetLayout,
             /** Le champ édité : '' = le principal, sinon l'un des `also_edits` de la surface. */
             target: function () { return target; },

@@ -1643,13 +1643,14 @@ def check_collaboration_cycle():
     Propriétaire (compte DÉVELOPPEUR, pages communes) : la notification surgit, « Accepter ».
     Destinataire : la pastille dit « Collaboration », ⚙ s'ouvre EN ÉDITION (pas de bandeau de
     consultation, « Enregistrer » visible), 🗑 garde l'encart (la suppression reste au
-    propriétaire). Propriétaire : « Mes partages » → « retirer ». Destinataire : de nouveau en
-    lecture seule (E5 : effet immédiat).
+    propriétaire) ; un réglage qu'il y change se lit, chez le propriétaire, sur la tuile de « Mes partages »
+    (qui, de quoi à quoi), le détail au volet (2026-12-27). Propriétaire : « retirer ». Destinataire : de
+    nouveau en lecture seule (E5 : effet immédiat).
     """
     from django.contrib.auth import get_user_model
     from playwright.sync_api import sync_playwright
 
-    from wama.common.models import Notification, ObjectGrant, ReceivedEntry
+    from wama.common.models import CardGesture, Notification, ObjectGrant, ReceivedEntry
     from wama.common.services.nightly_tests import SkipScenario, get_test_dev_user
     from wama.common.services.sharing import partager
     from wama.common.utils.media_paths import app_media_dir
@@ -1730,8 +1731,10 @@ def check_collaboration_cycle():
                     verdicts.append((page.locator('.modal.show [data-wama-ro-banner]').count() == 0
                                      and page.locator('.modal.show .save-settings-btn:visible').count() >= 1,
                                      '⚙ s’ouvre en ÉDITION (« Enregistrer » visible)'))
-                    page.locator('.modal.show [data-bs-dismiss="modal"]').first.click()
-                    page.wait_for_selector('.modal.show', state='detached', timeout=10000)
+                    from .ui_smoke_panel import JS_CHANGE
+                    touched = page.evaluate(JS_CHANGE, [[], '.modal.show'])
+                    page.locator('.modal.show .save-settings-btn:visible').first.click()
+                    page.wait_for_selector('.modal.show', state='detached', timeout=20000)
                     page.locator(f'{card} .delete-btn').first.click()
                     notice = page.locator('.wama-readonly-notice')
                     verdicts.append((notice.count() == 1 and 'Suppression réservée' in notice.inner_text(),
@@ -1746,6 +1749,19 @@ def check_collaboration_cycle():
                 nav, page, errors = _ouvrir(p, owner_token)
                 try:
                     page.goto(BASE_URL + '/common/shares/', wait_until='networkidle', timeout=60000)
+                    tile = page.locator(f'[data-preview-url]:has([data-person="{grant.pk}"])').first
+                    told = tile.locator('[data-others-changes]')
+                    told = told.first.inner_text() if told.count() else ''
+                    verdicts.append((bool(touched) and requester.username in told and '→' in told,
+                                     f'« Mes partages » dit ce que l’autre a modifié ({told!r})'))
+                    tile.locator('h4').first.click()
+                    said = page.locator('#history-section .wama-gesture-said')
+                    try:
+                        said.first.wait_for(timeout=15000)
+                    except Exception:
+                        pass
+                    verdicts.append((said.count() >= 1 and '→' in said.first.inner_text(),
+                                     'le détail est au volet, dans l’historique'))
                     page.click(f'[data-revoke="{grant.pk}"]')
                     # Le retrait d'une collaboration en vigueur se DEMANDE (2026-12-23).
                     page.wait_for_selector(f'[data-person="{grant.pk}"] [data-unshare-pending]',
@@ -1773,6 +1789,7 @@ def check_collaboration_cycle():
                                     kind__in=['access_request', 'access_granted',
                                               'access_revoked', *UNSHARE_KINDS]).delete()
         ReceivedEntry.objects.filter(recipient=requester, object_id=owner_batch.pk).delete()
+        CardGesture.objects.filter(app='describer', object_type='Description', object_id=str(item.pk)).delete()
         Description.objects.filter(pk=item.pk).delete()
         BatchDescription.objects.filter(pk=owner_batch.pk).delete()
         source.unlink(missing_ok=True)

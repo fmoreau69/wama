@@ -275,6 +275,10 @@ def stop_element(item, declaration=None):
     return status
 
 
+#: Les colonnes que « Tout lancer » a changées sur une card, telles qu'elles étaient (`_reset_with`).
+LAID = '_settings_laid'
+
+
 def _reset_with(declaration, settings=None, apply_settings=None, on_queue_settings=None):
     """La remise à zéro du lancement : les réglages postés d'abord (la fonction de réglage de
     l'app, puis ses gestes à effets), puis la remise à zéro qu'elle déclare — sous le verrou de
@@ -282,9 +286,13 @@ def _reset_with(declaration, settings=None, apply_settings=None, on_queue_settin
     base = declaration.reset_on_start
     if settings is None or apply_settings is None:
         return base
+    from wama.common.utils.batch_views import columns_changed, columns_snapshot
 
     def reset(item):
+        before = columns_snapshot(item)
         apply_settings(item, dict(settings))
+        # Ce que le volet vient de changer sur cette card : un geste de son historique (`start_queue`).
+        item.__dict__[LAID] = {name: before[name] for name in columns_changed(item, before) if name in before}
         if on_queue_settings is not None:
             on_queue_settings(item, dict(settings))
         if callable(base):
@@ -383,6 +391,10 @@ def start_queue(declaration, user, *, settings=None, apply_settings=None, on_que
         if err:                                       # sa version n'a pas pu être gardée : dit
             errors.append({'id': candidate.pk, 'error': err})
             continue
+        laid = item.__dict__.pop(LAID, None)
+        if laid:                                      # avant l'envoi : le résultat prendra ces valeurs
+            from wama.common.services import setting_changes
+            setting_changes.record(item, laid, user=user)
         _purge_traces(declaration, item.pk)
         try:
             _launch(declaration, item)
@@ -889,7 +901,8 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
             from wama.common.utils import batch_views
             saved_hook = getattr(batch_views, 'settings_saved', None)   # un service lancé avant elle
             if saved_hook is not None:
-                saved_hook(item, updated)
+                saved_hook(item, updated, before=before, user=user,
+                           place=getattr(request, 'gesture_place', 'settings'))
         if received:
             received[0].record(item, settings_file)
         # Les réglages tels qu'ENREGISTRÉS, lus au schéma de l'élément (le contrat du describer).
@@ -897,6 +910,7 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
         saved = {name: json_safe(getattr(item, name)) for name in names if hasattr(item, name)}
         return JsonResponse({**saved, 'success': True, 'updated': updated, **_state(item)})
 
+    from wama.common.utils.settings_order import in_order
     return {'start': start, 'start_all': start_all, 'clear_all': clear_all,
             'stop': stop, 'delete': delete, 'duplicate': duplicate, 'download': download,
-            'update_settings': update_settings}
+            'update_settings': in_order(update_settings)}

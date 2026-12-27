@@ -1030,7 +1030,7 @@ def _register_builtin() -> None:
                                                             register_voice_library_scenarios)
         from wama.common.services.ui_smoke_menus import register_menu_scenarios
         from wama.common.services.ui_smoke_states import register_state_color_scenarios
-        from wama.common.services.ui_smoke_panel import register_panel_reflect_scenarios
+        from wama.common.services.ui_smoke_panel import register_panel_reflect_scenarios, register_setting_history_scenarios
         from wama.common.services.ui_smoke_layout import register_layout_scenarios
         from wama.common.services.ui_smoke_editor import register_editor_scenarios
         from wama.common.services.ui_smoke_preview import register_preview_scenarios
@@ -1164,6 +1164,7 @@ def _register_builtin() -> None:
         # ceux de la file. Né du portage des volets générés (avatarizer, synthesizer, enhancer) : une
         # liste du catalogue liée deux fois y retombait sur « auto » sans la moindre erreur.
         register_panel_reflect_scenarios()
+        register_setting_history_scenarios()
         # 2026-09-06 — gestes 8/9/10/12 : DÉMARRER → PROGRESSER → RÉUSSIR → TÉLÉCHARGER. Le
         # premier scénario du harnais qui va jusqu'au RÉSULTAT sur une app de file. Sa VRAM est
         # DÉRIVÉE du catalogue (`AIModel.source`), donc le mode sans GPU l'écarte partout où l'app

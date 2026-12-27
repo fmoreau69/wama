@@ -406,27 +406,125 @@ class InspectorApplySelectTest(SimpleTestCase):
 
     #: The account's settings and a card's, each answered when the test says so ; `page` holds what a page listens to.
     SLOW_SERVER = """
-        var posts = [], page = {};
+        var posts = [], page = {}, ranks = [];
         function FormData() { this.append = function (k, v) { if (k === 'tts_model') this.value = v; }; }
         window.addEventListener = function (type, f) { page[type] = f; };
         function sent(what, survives) { return new Promise(function (done) {
           posts.push({what: what, survives: !!survives, answer: function () { var read = 0; done({ok: true, json: function () { read += 1;
               return read > 1 ? Promise.reject(new Error('read twice')) : Promise.resolve({saved: true}); }}); }}); }); }
-        function fetch(url, opts) { return sent('account=' + JSON.parse(opts.body).tts_model.slice(0, 9), opts.keepalive); }
-        var WamaApp = window.WamaApp = {fetchCard: function (u, id) { return Promise.resolve(card(id, 'b')); },
-          postSettings: function (url, body, onDone, outlives) { return sent('card=' + body.value, outlives).then(function () { return true; }); }};
+        function fetch(url, opts) { ranks.push(opts.headers['X-Wama-Order']); return sent('account=' + JSON.parse(opts.body).tts_model.slice(0, 9), opts.keepalive); }
+        var WamaApp = window.WamaApp = {sendLine: sendLine, outlives: outlives, fetchCard: function (u, id) { return Promise.resolve(card(id, 'b')); },
+          postSettings: function (url, body, onDone, outlives, order) { ranks.push(order); return sent('card=' + body.value, outlives).then(function () { return true; }); }};
         cards[2].closest = function () { return {dataset: {settingsUrl: '/s/0/', cardUrl: '/c/0/'}}; };
         cfg.saveGlobalUrl = '/account/';
         var api = window.WamaInspector.initFromSchema(cfg);
         function touch(value) { change(value); wait(250); }
         function list() { return JSON.stringify(posts.map(function (p) { return p.what + (p.survives ? '' : ' LOST IF LEFT'); })); }"""
 
+    @staticmethod
+    def _send_line():
+        """The REAL line of `wama-app-base.js` (`WamaApp.sendLine`), never a copy."""
+        source = (JS / 'wama-app-base.js').read_text(encoding='utf-8')
+        return source[source.index('  const PAGE = '):source.index("  // Lit une réponse JSON en DISANT")]
+
     def _slow_server(self):
         self.setUp()
-        self.v8.eval(self.REAL_PANEL + self.SLOW_SERVER)
+        self.v8.eval(self._send_line() + self.REAL_PANEL + self.SLOW_SERVER)
 
     def _posts(self):
         return json.loads(self.v8.eval('list()'))
+
+    def test_a_step_of_the_history_takes_its_place_behind_the_settings_on_their_way(self):
+        """Fresh review, 2026-12-27 : ↶ sent before a setting still travelling was written over by it — each carries
+        the whole panel — and a setting touched before the panel had read the card again did the same."""
+        self.setUp()
+        self.v8.eval(self._send_line() + self.REAL_PANEL + """
+            var told = [], reads = [], kept = true; function toast(m) { told.push(m); }
+            var heard = {}, steps = [], undone = {}, info = {style: {}, querySelector: function () { return null; }};
+            function CustomEvent(type, opts) { this.type = type; this.detail = opts.detail; }
+            document.addEventListener = function (type, f) { (heard[type] = heard[type] || []).push(f); };
+            document.dispatchEvent = function (e) { (heard[e.type] || []).forEach(function (f) { f(e); }); };
+            var byId = document.getElementById;
+            document.getElementById = function (id) { return id === 'inspectorInfo' ? info : byId.call(document, id); };
+            document.querySelectorAll = function () { return []; };
+            function known(c) { c.querySelector = function (s) { return /preview-url/.test(s) ? {getAttribute: function () { return '/preview/1/'; }} : null; }; return c; }
+            known(cards[1]);
+            queue.querySelectorAll = function (s) { return /data-id="1"/.test(s) ? [cards[1]] : []; };
+            function fetch() { return Promise.resolve({ok: true, json: function () { return Promise.resolve({history: {url: '/h/'}}); }}); }
+            function postSettings(url, body, onDone) { steps.push(menu.value); onDone(undone);
+              if (undone.settings_changed) document.dispatchEvent(new CustomEvent('wama:card-settings', {detail: {url: url}}));
+              return Promise.resolve(true); }
+            var WamaApp = window.WamaApp = {};
+            cfg.saveItem = function (id) { saves.push(id + '=' + menu.value); return new Promise(function (done) { land = function () { done(kept); }; }); };
+            var api = window.WamaInspector.initFromSchema(cfg);
+            api.selectItem('1');""")
+        turns = lambda: [self.v8.eval('0') for _ in range(8)]
+        state = lambda: tuple(json.loads(self.v8.eval('JSON.stringify([saves, steps.length, !!panel.inert, menu.value])')))
+        turns()
+        self.v8.eval("change('b'); stepHistory('/h/', {action: 'undo'}); 0")
+        turns()
+        self.assertEqual((['1=b'], 0, True, 'b'), state(), 'barely touched : it leaves first, and the step waits for it')
+        self.v8.eval("undone = {settings_changed: {tts_model: 'c'}}; cards[1].stored = 'c'; land();")
+        turns()
+        self.assertEqual((['1=b'], 1, False, 'c'), state(), 'the panel shows the undone value before it can be touched')
+        self.v8.eval("undone = {}; stepHistory('/h/', {action: 'undo'}); var held = !!panel.inert; 0")
+        self.assertTrue(self.v8.eval('held'))
+        turns()
+        self.assertEqual((['1=b'], 2, False, 'c'), state(), 'a step that changed no setting gives the panel back')
+        self.v8.eval("stepHistory('/another/', {action: 'undo'}); held = !!panel.inert; 0")
+        self.assertFalse(self.v8.eval('held'), 'the history of another card')
+        # The card is read again by the server : the panel waits for IT, and a second step for the first.
+        self.v8.eval("""undone = {settings_changed: {tts_model: 'b'}}; known(cards[2]);
+            function kin(c) { known(c).closest = function (s) { return /card-url/.test(s) ? {dataset: {cardUrl: '/c/0/'}} : null; }; return c; }
+            function give(stored) { reads.shift()(kin(card('1', stored))); }
+            kin(cards[1]);
+            WamaApp.fetchCard = function () { return new Promise(function (done) { reads.push(done); }); };
+            stepHistory('/h/', {action: 'undo'}); stepHistory('/h/', {action: 'undo'}); 0""")
+        turns()
+        self.v8.eval("api.selectItem('1'); 0")
+        turns()
+        self.assertEqual((['1=b'], 4, True, 'c'), state(), 'chosen again meanwhile : still the values of before')
+        self.v8.eval("give('b'); 0")
+        turns()
+        self.assertEqual((['1=b'], 5, True), state()[:3], 'the second one leaves, the panel is still held')
+        self.v8.eval("give('a'); 0")
+        turns()
+        self.assertEqual((['1=b'], 5, False, 'a'), state())
+        # Another card chosen while the history shown is still the one of the first : its panel is not held.
+        self.v8.eval("""fetch = function () { return new Promise(function () {}); };
+            api.selectItem('2'); stepHistory('/h/', {action: 'undo'}); 0""")
+        turns()
+        self.assertEqual((['1=b'], 6, False, 'c'), state())
+        self.v8.eval("give('b'); 0")
+        turns()
+        self.assertEqual(('b', 'c'), (self.v8.eval('cards[1].stored'), self.v8.eval('menu.value')), 'read again in the queue')
+        # A setting the server refuses : the step would undo the gesture BEFORE it.
+        self.v8.eval("""fetch = function () { return Promise.resolve({ok: true, json: function () { return Promise.resolve({history: {url: '/h/'}}); }}); };
+            api.selectItem('1'); kept = false; 0""")
+        turns()
+        self.v8.eval("change('a'); stepHistory('/h/', {action: 'undo'}); 0")
+        turns()
+        self.v8.eval('land(); 0')
+        turns()
+        self.assertEqual((6, 1, False), (self.v8.eval('steps.length'), self.v8.eval('told.length'), self.v8.eval('!!panel.inert')))
+        # The panel still waits for the values of the card chosen : a step that changes none does not give it back with
+        # those of the card before.
+        self.v8.eval("""kept = true; undone = {}; cards[1].stored = 'b'; change('a'); api.selectItem('2'); api.selectItem('1');
+            stepHistory('/h/', {action: 'undo'}); 0""")
+        turns()
+        self.assertEqual((6, True), (self.v8.eval('steps.length'), self.v8.eval('!!panel.inert')))
+        self.v8.eval('land(); 0')
+        turns()
+        self.assertEqual((7, False, 'b'), (self.v8.eval('steps.length'), self.v8.eval('!!panel.inert'), self.v8.eval('menu.value')))
+        # The viewer moved to the next card and undid ITS gesture : that card is read again, though not the one chosen.
+        self.v8.eval("""undone = {settings_changed: {tts_model: 'a'}}; kin(cards[2]);
+            var WamaShare = window.WamaShare = {coordonnees: function (c) { return {surface: 'x', pk: c.dataset.id}; }};
+            stepHistory('/api/card/y/2/history/', {action: 'undo'}); 0""")
+        turns()
+        self.assertEqual(0, self.v8.eval('reads.length'), 'the card of another queue')
+        self.v8.eval("stepHistory('/api/card/x/2/history/', {action: 'undo'}); 0")
+        turns()
+        self.assertEqual((1, False), (self.v8.eval('reads.length'), self.v8.eval('!!panel.inert')))
 
     def test_two_settings_of_the_account_leave_one_after_the_other(self):
         """2026-12-27 : each carries the whole panel; arriving the wrong way round, the first one won."""
@@ -459,6 +557,12 @@ class InspectorApplySelectTest(SimpleTestCase):
                 self.v8.eval('0')
                 self.v8.eval('0')
                 self.assertEqual(expected + then, self._posts(), 'and nothing leaves twice')
+                # What the server reads when two of them cross (`settings_order.in_order`).
+                ranks = [stamp.split('.') for stamp in json.loads(self.v8.eval('JSON.stringify(ranks)'))]
+                addresses = {post.split('=')[0] for post in expected + then}
+                self.assertEqual(len(addresses), len({page for page, _rank in ranks}), 'one rank per address')
+                self.assertEqual(len(ranks), len({int(rank) for _page, rank in ranks}))
+                self.assertRegex('.'.join(ranks[0]), r'^[a-z0-9]{8,40}\.\d+$')
 
     def test_each_save_of_the_account_hears_the_answer_even_when_one_carries_the_other(self):
         """A page left then shown again by the browser: the answer of the one that left is read once, told to both."""
@@ -578,10 +682,10 @@ class InspectorApplySelectTest(SimpleTestCase):
         for late in ('first', 'second'):
             with self.subTest(answers_last=late):
                 self.setUp()
-                self.v8.eval(self.REAL_PANEL + """
+                self.v8.eval(self._send_line() + self.REAL_PANEL + """
                     function FormData() { this.append = function (k, v) { if (k === 'tts_model') this.value = v; }; }
                     var server = 'a', posts = [], fetches = [], entry = {dataset: {settingsUrl: '/s/0/', cardUrl: '/c/0/'}};
-                    var WamaApp = window.WamaApp = {
+                    var WamaApp = window.WamaApp = {sendLine: sendLine,
                       postSettings: function (url, body) { return new Promise(function (done) {
                         posts.push(function () { server = body.value; done(true); }); }); },
                       fetchCard: function (url, id) { return new Promise(function (done) {

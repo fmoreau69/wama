@@ -1113,6 +1113,71 @@ class WhatTheCardShowsTest(TestCase):
         rows = {r['key']: r['state'] for r in self.pipeline.card_rows(item)}
         self.assertEqual({'plan': 'na', 'render': 'active'}, rows)
 
+    def _changed(self, item, **values):
+        """The settings of `item` moved after its steps were played."""
+        item.__dict__.update(values)
+        self.pipeline.refresh(item)
+        return {r['key']: r for r in self.pipeline.card_rows(item)}
+
+    def test_a_stale_step_says_which_setting_changed_and_from_what(self):
+        """2026-12-27, Fabien : « indiquer les anciens réglages appliqués à un sous-process périmé […] un petit texte
+        minimaliste au bon endroit ». Who and when come from the history alone : without it, nothing is invented."""
+        from django.template.loader import render_to_string
+        item = _Element(status=JOB_SUCCESS)
+        self._played(item, 'plan')
+        self._played(item, 'render')
+        schema = {'prompt': {'name': 'prompt', 'label': 'Consigne'}, 'duration': {'name': 'duration', 'label': 'Durée'}}
+        with mock.patch('wama.common.services.setting_changes._schema', return_value=schema):
+            self.assertEqual({'plan': {}, 'render': {}},
+                             {r['key']: r['why'] or {} for r in self.pipeline.card_rows(item)}, 'nothing is stale')
+            rows = self._changed(item, duration=45)
+            self.assertEqual({}, rows['plan']['why'] or {})
+            self.assertEqual(('Durée : 30 → 45', ''), (rows['render']['why']['short'], rows['render']['why']['detail']))
+            html = render_to_string('common/_card_processes.html', {'processes': list(rows.values()), 'card_id': 7})
+            self.assertIn('>Durée : 30 → 45</small>', html)
+            rows = self._changed(item, duration=30, prompt='a loud piano')
+            self.assertIn('Consigne', rows['plan']['why']['short'])
+            self.assertEqual('à cause de « Partition »', rows['render']['why']['short'])
+            # The step above is turned off : it accuses nobody any more, and its ABSENCE is what is said.
+            item.duration = 30
+            with mock.patch.object(AppPipeline, 'still_counts', lambda self, spec, *a, **k: spec.key != 'plan'):
+                rows = {r['key']: r for r in self.pipeline.card_rows(item)}
+            self.assertEqual('« Partition » n’en fait plus partie', rows['render']['why']['short'])
+
+    def test_a_page_reads_the_changes_of_its_cards_once_and_only_when_a_step_is_stale(self):
+        from wama.common.services import setting_changes
+        cards = [_Element(status=JOB_SUCCESS) for _ in range(3)]
+        for rank, card in enumerate(cards):
+            card.pk = card.id = 9000 + rank
+            self._played(card, 'render')
+        schema = {'duration': {'name': 'duration', 'label': 'Durée'}}
+        with mock.patch.object(setting_changes, '_schema', return_value=schema), \
+                mock.patch.object(setting_changes, '_changes_by_item', return_value={}) as read:
+            setting_changes.preload(cards)
+            for card in cards:
+                self.pipeline.card_rows(card)
+            self.assertEqual(0, read.call_count)
+            for card in cards:
+                self._changed(card, duration=45)
+            self.assertEqual(1, read.call_count)
+
+    def test_a_setting_back_to_its_launch_value_makes_its_step_up_to_date_again(self):
+        """2026-12-27 : by hand or by Ctrl+Z, the result on the card IS the one of these settings."""
+        item = _Element(status=JOB_SUCCESS)
+        self._played(item, 'plan')
+        self._played(item, 'render')
+        self.assertEqual(JOB_STALE, self._changed(item, prompt='a loud piano', duration=45)['render']['status'])
+        item.prompt = 'a calm piano'
+        self.assertEqual({'plan'}, self.pipeline.settle_back(item), 'the render still has another duration')
+        item.duration, item.status = 30, JOB_RUNNING
+        self.assertEqual(set(), self.pipeline.settle_back(item), 'not while the card runs')
+        item.status = JOB_SUCCESS
+        with mock.patch('wama.common.services.card_history.edited_fields', return_value={'duration'}):
+            self.assertEqual(set(), self.pipeline.settle_back(item), 'a file rewritten in place keeps its path')
+        self.assertEqual({'render'}, self.pipeline.settle_back(item))
+        self.assertEqual({'plan': JOB_SUCCESS, 'render': JOB_SUCCESS},
+                         {r['key']: r['status'] for r in self.pipeline.card_rows(item)})
+
     def test_each_row_says_what_its_process_watches_for_its_own_gear(self):
         """⚙ par process (P5) : the gear of a row shows the settings the process WATCHES — read
         from the declaration, never a list written in a template."""
@@ -2140,17 +2205,22 @@ class WhatTheCardShowsTest(TestCase):
                  / 'wama-app-base.js').read_text(encoding='utf-8'))
         shown = json.loads(v8.eval('''
             var notes = {plan: fakeNote(), render: fakeNote()};
+            var whys = {plan: {dataset: {}, textContent: 'old'}, render: {dataset: {}}};
             var card = {querySelector: function (s) {
               var key = /data-process="([^"]+)"/.exec(s);
               return key ? {querySelector: function (q) {
-                return q === '.wcv3-proc-note' ? notes[key[1]] : {dataset: {}}; }} : null; }};
+                return q === '.wcv3-proc-note' ? notes[key[1]] : q === '.wcv3-proc-why' ? whys[key[1]] : {dataset: {}}; }} : null; }};
+            window.WamaApp.updateProcessRows(card, [
+              {key: 'render', status: 'STALE', why: {short: 'Durée : 30 → 45', detail: 'par X', title: 'tout'}}]);
+            var stale = [whys.render.textContent, whys.render.dataset.detail, whys.render.title];
             window.WamaApp.updateProcessRows(card, [
               {key: 'plan', status: 'SUCCESS', duration_s: 12, duration_text: '12 s', lost: true},
               {key: 'render', status: 'SUCCESS', duration_s: 7.4, duration_text: '7 s', lost: false}]);
             JSON.stringify([notes.plan.textContent, notes.plan.classList.contains('text-warning'),
-                            notes.render.textContent, notes.render.classList.contains('text-warning')]);
+                            notes.render.textContent, notes.render.classList.contains('text-warning'),
+                            stale, whys.plan.textContent, whys.render.textContent]);
         '''))
-        self.assertEqual(['sortie perdue', True, '7 s', False], shown,
+        self.assertEqual(['sortie perdue', True, '7 s', False, ['Durée : 30 → 45', 'par X', 'tout'], '', ''], shown,
                          'the duration as the server wrote it (`duration_text`, 2026-11-19)')
 
 

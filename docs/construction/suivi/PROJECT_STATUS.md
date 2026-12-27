@@ -856,9 +856,9 @@ SA CARD », revérifier, clore. Règles à `CARD_DESIGN`.
   synthesizer ; `transcriber.settings`, `composer.inspector_actions`. L'ordre des envois et le départ de page n'ont pas de
   geste nocturne : tests V8, et la mesure ci-dessus.
 - **Restes, à ce chantier** : ⏳ menus écrits à la main du cam_analyzer et des réglages d'utilisateur de l'anonymizer (au
-  portage, décision de Fabien) ; ⏳ page quittée derrière un serveur lent : le dernier réglage peut croiser celui déjà en
-  route (il faudrait un ordre lu par le serveur) ; ⏳ « un envoi après l'autre » est écrit trois fois en JS (`wama-inspector`,
-  `wama-brick-layout`, `wama-card-layout`), candidat à une brique commune.
+  portage, décision de Fabien) ; ✅ 27/12 (demande suivante) page quittée derrière un serveur lent : le plus récent reste
+  (`utils/settings_order`) ; ✅ 27/12 « un envoi après l'autre », écrit quatre fois en JS, l'est une fois
+  (`WamaApp.sendLine`).
 - **Rouges** (neuf parts, 15 h, aucun dans ces fichiers) : `tests_temperature` (3), `tests_display_format` (durée écrite à la
   main), `tests_preview_entry` (`wama-queue`), `tests_queue_dnd` (« Filiation » au menu), `tests_volet` (3 : page des
   langues, touche écrite dans `brick-segment-list`, page sans section), `tests_inspecteur_registre` (`_supervision`),

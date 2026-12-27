@@ -553,6 +553,12 @@
 .wcv3-proc--na > :not(.wcv3-proc-toggle):not(.wcv3-proc-name):not(.wcv3-proc-note) { opacity: .45; }
 .wcv3-proc--na .wcv3-proc-name { color: var(--wama-text-label); font-weight: 400;
     text-decoration: underline dotted; text-underline-offset: 2px; }
+/* Pourquoi une étape est périmée (2026-12-27) : un réglage, ancienne valeur → nouvelle. Abrégé sur la ligne ;
+   dépliée, l'étape dit aussi quand et par qui. */
+.wcv3-proc-why { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; }
+.wcv3-proc-why:empty { display: none; }
+.wcv3-processes.is-unfolded .wcv3-proc-why { max-width: none; overflow: visible; }
+.wcv3-processes.is-unfolded .wcv3-proc-why:not([data-detail=""])::after { content: ' · ' attr(data-detail); }
 .wcv3-proc-toggle { margin: 0; width: .85rem; height: .85rem; cursor: pointer; }
 .wcv3-proc-toggle:disabled { cursor: not-allowed; }
 .wcv3-proc-sep { font-size: .7rem; color: var(--wama-text-label); }
@@ -567,6 +573,7 @@
 /* Card étroite (mosaïque, téléphone) : la ligne est aux étapes ; leur titre et « + n sans objet » se déplient. */
 @container (max-width: 430px) {
   .wcv3-processes:not(.is-unfolded) > :is(.wcv3-lbl, .wcv3-proc-more) { display: none; }
+  .wcv3-processes:not(.is-unfolded) .wcv3-proc-why { display: none; }
   .wcv3-processes:has(> .wcv3-proc-more) > .wcv3-proc-unfold { display: inline-block; }
   .wcv3-processes.is-unfolded { flex-wrap: wrap; }
 }

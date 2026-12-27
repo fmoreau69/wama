@@ -25,6 +25,9 @@ depuis sa base et ses gestes faits, rejoués dans l'ordre (`_rebuild`) :
     write_edited`), sans rien reconstruire depuis une base — la différence se vérifie d'abord sur
     l'état présent (`patch_text`), et un champ réécrit hors de l'historique (un process relancé) refuse
     de se défaire plutôt que d'abîmer le texte.
+  • les RÉGLAGES d'une card (`settings`, 2026-12-27) : chaque enregistrement est un geste, ses valeurs avant
+    et après (`setting_changes`) ; défaire réécrit celles d'avant, et l'étape que le changement avait
+    périmée ne l'est plus.
 
 Une table absente (migration `common/0066` pas encore passée) : les gestes s'appliquent comme avant,
 sans historique, et défaire le dit (`ready`).
@@ -44,6 +47,8 @@ PLACES = {
     'direct': "Direct",
     'assistant': "Assistant",
     'studio': "Studio",
+    'settings': "Réglages",
+    'batch': "Réglages du lot",
     'migrated': "Avant l'historique",
 }
 #: Les lieux qu'une PAGE peut dire d'elle-même ; les autres se posent côté serveur (l'assistant, le
@@ -247,6 +252,14 @@ def counts(card, version: int = 0) -> dict:
     return out
 
 
+def edited_fields(card) -> set:
+    """Les champs qu'une page d'édition a écrits — gestes figés et défaits compris (`counts` ne dit pas les figés)."""
+    if not ready():
+        return set()
+    return {target[len(EDIT_PREFIX):] for target in
+            _rows(card).filter(target__startswith=EDIT_PREFIX).values_list('target', flat=True).distinct()}
+
+
 def step(card, *, redo: bool = False, target: str = None, count: int = 1, every: bool = False,
          user=None, confirm: bool = False, version: int = 0, beyond: int = None) -> dict:
     """DÉFAIRE (ou, `redo`, RÉTABLIR) — sur toute la card, ou sur la seule cible `target` : `count`
@@ -315,6 +328,9 @@ def step(card, *, redo: bool = False, target: str = None, count: int = 1, every:
         for row in picked:
             if row.target.startswith(EDIT_PREFIX):
                 edits.setdefault(row.target, []).append(row.gesture)
+        from wama.common.services import setting_changes
+        changes = [row.gesture for row in picked if row.target == setting_changes.TARGET]
+        changes = setting_changes.stepped(card, changes, undo=not redo) if changes else {}
         rewritten = []
         if edits:
             from wama.common import surface_views
@@ -333,8 +349,14 @@ def step(card, *, redo: bool = False, target: str = None, count: int = 1, every:
             _rebuild(card, one, version)
         for found, field, value in rewritten:
             surface_views.write_edited(found, card, field, value, user, record=False)
+        if changes:
+            setting_changes.write(card, changes)
+    if not version and touched != [setting_changes.TARGET]:      # une coupe, une image clé : les réglages, `write` l'a fait
+        from wama.common.services.process_pipeline import settle_card
+        settle_card(type(card)._base_manager.get(pk=card.pk))
     return {'action': 'redo' if redo else 'undo', 'count': len(picked), 'targets': touched,
-            'counts': counts(card, version), 'settled': rewritten_fields}
+            'counts': counts(card, version), 'settled': rewritten_fields,
+            **({'settings_changed': setting_changes.by_setting(changes)} if changes else {})}
 
 
 def go_to(card, seq: int, *, user=None, confirm: bool = False, version: int = 0) -> dict:
@@ -378,9 +400,11 @@ def go_to(card, seq: int, *, user=None, confirm: bool = False, version: int = 0)
             warning = (f"{undone.get('count', 0)} geste(s) défait(s), mais les gestes à rétablir ne l'ont "
                        f"pas été : {refused}")
     touched = list(dict.fromkeys([*(undone or {}).get('targets', ()), *(redone or {}).get('targets', ())]))
+    settings = {**(undone or {}).get('settings_changed', {}), **(redone or {}).get('settings_changed', {})}
     return {'action': 'to', 'seq': seq, 'undone': (undone or {}).get('count', 0),
             'redone': (redone or {}).get('count', 0), 'targets': touched, 'counts': counts(card, version),
             'settled': [*(undone or {}).get('settled', ()), *(redone or {}).get('settled', ())],
+            **({'settings_changed': settings} if settings else {}),
             **({'warning': warning} if warning else {})}
 
 
@@ -394,13 +418,15 @@ def _settle_rewritten(card, version: int = 0) -> list:
     from wama.common.utils.media_marks import EditRefused
     if not ready():
         return []
+    from wama.common.services import setting_changes
+    settings = ["Réglages"] if not version and setting_changes.settle(card) else []
     last = {}
     for row in (_rows(card, version).filter(target__startswith=EDIT_PREFIX,
                                             state__in=(CardGesture.DONE, CardGesture.UNDONE))
                 .order_by('acted')):
         last.setdefault(row.target, {})[row.state] = row
     if not last:
-        return []
+        return settings
     from wama.common import surface_views
     gone = []
     for target, held in last.items():
@@ -417,7 +443,7 @@ def _settle_rewritten(card, version: int = 0) -> list:
                 continue                    # la page refuse la valeur : `step` le dira, rien à figer
     if gone:
         settle(card, gone, version=version)
-    return [target[len(EDIT_PREFIX):] for target in gone]
+    return [target[len(EDIT_PREFIX):] for target in gone] + settings
 
 
 def _rebuild(card, target: str, version: int = 0) -> None:
@@ -425,9 +451,9 @@ def _rebuild(card, target: str, version: int = 0) -> None:
     fichier qui n'a plus de quoi se reconstruire (son entrée retirée) n'a rien à montrer : le pas se
     fait quand même — sans quoi le geste le plus récent de la card bloquerait Ctrl+Z pour de bon
     (relecture du 2026-12-09)."""
-    if target.startswith(EDIT_PREFIX):
-        return                              # réécrit par `step` (`surface_views.write_edited`)
-    from wama.common.services import setting_tracks
+    from wama.common.services import setting_changes, setting_tracks
+    if target.startswith(EDIT_PREFIX) or target == setting_changes.TARGET:
+        return                              # réécrit par `step` (`write_edited`, `setting_changes.write`)
     from wama.common.utils import media_marks
     gestures = done(card, target, version)
     if setting_tracks.owns(target):
@@ -465,11 +491,21 @@ def target_labels(card) -> dict:
     return out
 
 
+def said_of(card, row) -> str:
+    """Un geste en une phrase courte, hors de la liste (la page « Partages ») : un réglage changé dit ses
+    valeurs, un autre geste dit sa cible."""
+    from wama.common.services import setting_changes
+    if row.target == setting_changes.TARGET:
+        return setting_changes.sentence(setting_changes.what_changed(card, row.gesture)) or 'Réglages'
+    return target_labels(card).get(row.target, row.target)
+
+
 def entries(card, version: int = 0, limit: int = PAGE, offset: int = 0) -> dict:
     """L'historique de la card tel qu'un écran le liste — du plus récent au plus ancien : pour chaque
     geste son rang, sa cible et ce qu'elle se nomme (`target_labels`), son lieu, son auteur, sa date,
     son état et son nom. C'est ce qui RELIE chaque geste de la liste UNIQUE à la zone où il a été fait
-    (`WAMA_COLLABORATION §7.0bis`, décision 2 : « chaque ligne dit OÙ le geste a été fait »). Rend
+    (`WAMA_COLLABORATION §7.0bis`, décision 2 : « chaque ligne dit OÙ le geste a été fait »). Un réglage
+    changé dit en plus ses valeurs, avant → après (`said`). Rend
     `{'entries', 'total', 'undo', 'redo'}` ; une liste vide sans table."""
     found = totals(card, version)
     if not found['total']:
@@ -477,8 +513,16 @@ def entries(card, version: int = 0, limit: int = PAGE, offset: int = 0) -> dict:
     rows = _rows(card, version)
     out = []
     labels = target_labels(card)
+    from wama.common.services import setting_changes
+    schema = None
     for row in rows.select_related('user').order_by('-seq')[offset:offset + max(1, limit)]:
-        out.append({'seq': row.seq, 'target': row.target, 'target_label': labels.get(row.target, row.target),
+        told = {}
+        if row.target == setting_changes.TARGET:
+            schema = setting_changes._schema(card) if schema is None else schema
+            told = setting_changes.said(card, row.gesture, schema)
+        out.append({'seq': row.seq, 'target': row.target,
+                    'target_label': told.get('label') or labels.get(row.target, row.target),
+                    **({'said': told['said']} if told.get('said') else {}),
                     'place': row.place,
                     'place_label': PLACES.get(row.place, ''), 'by': row.user.username if row.user_id else '',
                     'at': row.created_at.isoformat(timespec='seconds') if row.created_at else '',
@@ -526,11 +570,13 @@ def copy(source, target_card) -> int:
             field = target[len(EDIT_PREFIX):]
             return getattr(target_card, field, None) == getattr(source, field, None)
 
+        kept = [row for row in CardGesture.objects.filter(**address(source), version=0) if same(row.target)]
+        dates = [row.created_at for row in kept]     # un geste garde sa date : elle se montre (2026-12-27)
         rows = [CardGesture(**address(target_card), version=0, seq=row.seq, acted=row.acted,
                             target=row.target, place=row.place, user_id=row.user_id,
                             state=row.state, gesture=moved(row.target, row.gesture))
-                for row in CardGesture.objects.filter(**address(source), version=0) if same(row.target)]
-        CardGesture.objects.bulk_create(rows)
+                for row in kept]
+        _dated(CardGesture.objects.bulk_create(rows), dates)
         return len(rows)
     except Exception:
         logger.warning("[card_history] historique de %s non recopié", address(source), exc_info=True)
@@ -562,19 +608,30 @@ def forget(card, prefix: str = '', version: int = None) -> int:
 
 def carried(target: str) -> bool:
     """La cible est-elle de celles qu'une VERSION emporte et rend : une piste de réglage, un champ
-    qu'une page d'édition écrit — ce que `revisions.keep_version` garde. Les pistes des FICHIERS
+    qu'une page d'édition écrit, ses réglages (2026-12-27) — ce que `revisions.keep_version` garde. Les pistes des FICHIERS
     D'ENTRÉE restent à la card, comme ses fichiers d'entrée (`revisions._restored_facts`) : leurs gestes
     ne changent pas avec la version reprise."""
+    from wama.common.services.setting_changes import TARGET
     from wama.common.services.setting_tracks import TRACK_PREFIX
-    return str(target).startswith((TRACK_PREFIX, EDIT_PREFIX))
+    return str(target).startswith((TRACK_PREFIX, EDIT_PREFIX)) or target == TARGET
 
 
 def _carried_rows(card, version: int):
     from django.db.models import Q
 
+    from wama.common.services.setting_changes import TARGET
     from wama.common.services.setting_tracks import TRACK_PREFIX
-    return _rows(card, version).filter(Q(target__startswith=TRACK_PREFIX)
+    return _rows(card, version).filter(Q(target__startswith=TRACK_PREFIX) | Q(target=TARGET)
                                        | Q(target__startswith=EDIT_PREFIX))
+
+
+def _dated(made, dates) -> None:
+    """Rend à des gestes recopiés leur DATE : `auto_now_add` a posé l'instant de la copie."""
+    from wama.common.models import CardGesture
+    for new, date in zip(made, dates):
+        new.created_at = date
+    if made and all(new.pk for new in made):
+        CardGesture.objects.bulk_update(made, ['created_at'])
 
 
 def _copied(card, rows, version: int, *, seq: int = 0, acted: int = 0) -> int:
@@ -585,10 +642,7 @@ def _copied(card, rows, version: int, *, seq: int = 0, acted: int = 0) -> int:
         CardGesture(**address(card), version=version, seq=row.seq + seq, acted=row.acted + acted,
                     target=row.target, place=row.place, user_id=row.user_id, state=row.state,
                     gesture=row.gesture) for row in rows])
-    for new, row in zip(made, rows):
-        new.created_at = row.created_at     # `auto_now_add` a posé l'instant de la copie
-    if made and all(new.pk for new in made):
-        CardGesture.objects.bulk_update(made, ['created_at'])
+    _dated(made, [row.created_at for row in rows])
     return len(made)
 
 

@@ -155,6 +155,10 @@ def preload(items) -> None:
     # Les PISTES des réglages (2026-12-06) : une requête pour la page, seulement pour une app dont
     # un process honore un réglage qui varie dans le temps.
     tracked = _tracked_items(items)
+    # Pourquoi une étape est PÉRIMÉE (2026-12-27) : les réglages changés, en une requête pour la page, à la
+    # première qui l'est.
+    from wama.common.services import setting_changes
+    setting_changes.preload(items)
     for item in items:
         setattr(item, PRELOADED, grouped.get(str(item.pk), []))
         item.__dict__.setdefault(APPLIES_MEMO, {})
@@ -214,8 +218,9 @@ def release(item) -> None:
     """Referme la fenêtre de `preload` sur cet élément : une instance gardée par l'appelant (un
     test, une vue qui écrit ensuite) ne relira ni des lignes, ni des réponses, ni un pipeline de
     card périmés."""
-    from wama.common.services import card_pipelines
+    from wama.common.services import card_pipelines, setting_changes
     item.__dict__.pop(PRELOADED, None)
+    item.__dict__.pop(setting_changes.MEMO, None)
     item.__dict__.pop(APPLIES_MEMO, None)
     item.__dict__.pop(CUTS_MEMO, None)
     item.__dict__.pop(TRACKS_MEMO, None)
@@ -1712,7 +1717,7 @@ class AppPipeline:
             return set()
         known = [spec for spec in self.specs if spec.key in rows]
         current = self._current_photos(item, known, rows)
-        self._settle_same_models(item, known, rows, current)
+        self._settle_same_values(item, [spec for spec in known if rows[spec.key].status == JOB_SUCCESS], rows, current)
         stale = process_runs.stale_nodes(
             states={spec.key: rows[spec.key].status for spec in known},
             depends_on={spec.key: [d for d in self.read_upstreams(spec, item) if d in rows]
@@ -1724,6 +1729,67 @@ class AppPipeline:
             for key in stale:             # les lignes déjà lues (préchargées) disent la même chose
                 rows[key].status = JOB_STALE
         return stale
+
+    def settle_back(self, item) -> set:
+        """L'inverse de `refresh`, APRÈS un réglage enregistré, défait ou rétabli (2026-12-27) : une ligne
+        périmée que la même règle (`process_runs.stale_nodes`) dirait à jour aujourd'hui — le réglage est
+        revenu à sa valeur du lancement, ses amonts sont à jour — redevient `SUCCESS`. Rend ses clés.
+        Restent périmées celles dont un fichier d'entrée surveillé a été écrit par une page d'édition :
+        réécrit en place, il garde son chemin, la photo ne dit pas s'il a changé (`surface_views.write_edited`)."""
+        if (getattr(item, 'version_shown', None) or getattr(item, 'status', None) in process_runs.OPEN_STATES
+                or not process_runs.lines(item).filter(status=JOB_STALE).exists()):
+            return set()
+        from wama.common.services import card_history
+        rows = self._live_rows(item)
+        known = [spec for spec in self.specs if spec.key in rows]
+        written = card_history.edited_fields(item)
+        held = {spec.key for spec in known if rows[spec.key].status == JOB_STALE
+                and not written & set(self.watched_of(spec))}
+        current = self._current_photos(item, known, rows)
+        self._settle_same_values(item, [spec for spec in known if spec.key in held], rows, current)
+        still = process_runs.stale_nodes(
+            states={spec.key: JOB_SUCCESS if spec.key in held else rows[spec.key].status for spec in known},
+            depends_on={spec.key: [d for d in self.read_upstreams(spec, item) if d in rows] for spec in known},
+            snapshots={spec.key: rows[spec.key].settings_snapshot or {} for spec in known},
+            current=current, kept=self._kept(rows))
+        back = held - still
+        process_runs.mark_settled(item, back)
+        return back
+
+    #: Ce qui, hors d'un réglage de la card, a périmé une étape (les clés en `@` de sa photo).
+    OTHER_CAUSES = ((CUT_KEY, 'coupe changée'), (TRACKS_KEY, 'images clés changées'), (NODE_KEY, 'réglages de l’étape changés'),
+                    (MEMBERS_KEY, 'variations changées'))
+
+    def stale_reasons(self, item, rows: dict) -> dict:
+        """`{étape périmée: {short, detail, title}}` — le petit texte qui dit POURQUOI (2026-12-27, demande de
+        Fabien) : les réglages changés depuis son lancement, de quelle valeur à quelle autre, quand et par qui
+        (`setting_changes`) ; sinon l'amont en cause. Une étape dont rien n'explique l'état n'en a pas."""
+        from wama.common.services import setting_changes
+        if not any(row.status == JOB_STALE for row in rows.values()):
+            return {}
+        rows = self._live_rows(item)            # comme `refresh` : une étape qui ne compte plus n'explique rien
+        specs = [spec for spec in self.specs if spec.key in rows and rows[spec.key].status == JOB_STALE]
+        photos, out, schema = self._current_photos(item, specs, rows), {}, setting_changes._schema(item)
+        for spec in specs:
+            row = rows[spec.key]
+            taken, now = row.settings_snapshot or {}, photos.get(spec.key) or {}
+            found = setting_changes.explained(
+                setting_changes.causes_of(item, taken, now, row.started_at or row.finished_at,
+                                          schema)) if taken else {}
+            if not found:
+                late = [self._by_key[up].label or up for up in self.read_upstreams(spec, item)
+                        if up in rows and rows[up].status == JOB_STALE]
+                was, new = taken.get(UPSTREAM_KEY) or {}, now.get(UPSTREAM_KEY) or {}
+                moved = [up for up in self._by_key if process_runs._fingerprints_changed(
+                    {k: v for k, v in was.items() if k == up}, {k: v for k, v in new.items() if k == up})] if taken else []
+                redone = [f"« {self._by_key[up].label or up} » " + ('a changé' if up in new else 'n’en fait plus partie')
+                          for up in moved]
+                other = next((said for key, said in self.OTHER_CAUSES if taken and taken.get(key) != now.get(key)), '')
+                text = (f"à cause de « {late[0]} »" if late else redone[0] if redone else other)
+                found = {'short': text, 'detail': '', 'title': f'Périmé : {text}'} if text else {}
+            if found:
+                out[spec.key] = found
+        return out
 
     @staticmethod
     def _run_mark(row) -> str:
@@ -1758,7 +1824,7 @@ class AppPipeline:
                 held[key] = still
         return held
 
-    def _settle_same_models(self, item, known, rows, current) -> None:
+    def _settle_same_values(self, item, known, rows, current) -> None:
         """Un select de MODÈLE dont la valeur ÉCRITE a changé sans que le modèle change ne périme
         pas son étape (décision de Fabien du 2026-11-19, « un réglage repassé sur "auto" qui tire le
         même modèle ne périme pas l'étape » — vécu sur le lot 904 : sa ⚙ a écrit
@@ -1766,21 +1832,21 @@ class AppPipeline:
         sur le modèle RÉSOLU (`_same_model`). Quand c'est le même, la PHOTO de la ligne prend la
         valeur d'aujourd'hui (la forme de `process_runs.settle_setting`) : un seul tirage, et la
         ligne se lit ensuite comme rendue sous cette valeur — ce qu'elle serait si elle avait été
-        lancée ainsi. Les selects de modèle ne sont cherchés que pour une ligne en succès dont un
-        réglage a bougé : la lecture d'une card à jour ne paie rien."""
+        lancée ainsi. Les selects de modèle ne sont cherchés que pour une ligne dont un réglage a
+        bougé : la lecture d'une card à jour ne paie rien. De même un curseur rapide/qualité laissé
+        VIDE, écrit à la valeur qu'il valait déjà (`auto_model.same_intent`, 2026-12-27)."""
+        from wama.common.utils.auto_model import same_intent
         for spec in known:
             row = rows[spec.key]
             taken, now = row.settings_snapshot or {}, current.get(spec.key) or {}
-            if row.status != JOB_SUCCESS:
-                continue
             moved = [name for name in taken
                      if not name.startswith('@') and name in now and taken[name] != now[name]]
             if not moved:
                 continue
             selects = self.model_settings(spec)
-            settled = {name: now[name] for name in moved if name in selects
-                       and self._same_model(item, row, name, taken[name], now[name],
-                                            alone=len(selects) == 1)}
+            settled = {name: now[name] for name in moved
+                       if (self._same_model(item, row, name, taken[name], now[name], alone=len(selects) == 1)
+                           if name in selects else same_intent(self.app, item, name, taken[name], now[name]))}
             if settled:
                 row.settings_snapshot = {**taken, **settled}
                 process_runs.safely(row.save, update_fields=['settings_snapshot'])
@@ -2177,6 +2243,7 @@ class AppPipeline:
         rows = self.rows(item)
         held = self._held(self._live_rows(item))
         thresholds = item_thresholds(self.app, item)
+        reasons = self.stale_reasons(item, rows)
         out = []
         for spec in self.ordered():
             row = rows.get(spec.key)
@@ -2222,6 +2289,8 @@ class AppPipeline:
                               if row is not None and row.model_key else '',
                 'output_label': summary.get('label') or '',
                 'error': (row.error_message or '') if row is not None else '',
+                # Périmée : pourquoi (`stale_reasons`) — `{}` sinon.
+                'why': reasons.get(spec.key, {}),
                 # Les réglages que CE process surveille : ce que son ⚙ montre (P5, 5.1).
                 'watched': list(self.watched_of(spec)),
                 # Ce que sa ⚙ montre : ce qu'il surveille, puis ce qu'il écrit (`step_settings`).
@@ -2415,6 +2484,14 @@ def process_of_function(function_key: str):
             if pipeline.function_key(spec) == function_key:
                 return pipeline, spec
     return None, None
+
+
+def settle_card(item) -> None:
+    """Une card dont un réglage, une coupe, une image clé vient d'être enregistré, défait ou rétabli : ses étapes
+    revenues à l'état de leur lancement ne sont plus périmées (`AppPipeline.settle_back`). Ne lève jamais."""
+    pipeline = process_runs.safely(pipeline_of, item)
+    if pipeline is not None:
+        process_runs.safely(pipeline.settle_back, item)
 
 
 def pipeline_of(item) -> AppPipeline | None:

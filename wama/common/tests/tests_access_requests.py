@@ -238,6 +238,51 @@ class CollaborationTest(TestCase):
         self.assertIn('collab_owner', self.client.get('/common/shares/').content.decode())
 
 
+    def test_the_shares_page_says_what_the_others_changed_never_oneself(self):
+        """2026-12-27, Fabien : « rappeler ces informations des modifications apportées par les autres utilisateurs
+        sur la card de partage avec le détail au volet droit »."""
+        from django.contrib.auth.models import Group
+        from django.urls import reverse
+        from wama.accounts.permissions import GROUP_PREFIX
+        from wama.common.services.sharing import shares_overview
+        from wama.common.tests.tests_item_settings_contract import _posted, _writable_fields
+        from wama.common.utils.param_schema import schema_for_app
+        self._grant()
+        role, _ = Group.objects.get_or_create(name=GROUP_PREFIX + 'recherche')      # the app opens to it
+        for user in (self.owner, self.collaborator):
+            user.groups.add(role)
+        name, values = _writable_fields(type(self.card), schema_for_app('describer'))[0]
+
+        def change(user):
+            self.card.refresh_from_db()
+            self.client.force_login(user)
+            target = next(v for v in values if v != getattr(self.card, name))
+            url = reverse('describer:update_settings', args=[self.card.pk])
+            self.assertEqual(200, self.client.post(url, {name: _posted(target)}).status_code)
+
+        from datetime import timedelta
+        from django.utils import timezone
+        from wama.common.models import CardGesture
+        # A gesture from BEFORE the share (a copied card carries those of its origin) is no common work.
+        CardGesture.objects.create(app='describer', object_type=type(self.card).__name__, object_id=str(self.card.pk),
+                                   seq=1, acted=1, target='settings', user=self.collaborator, gesture={})
+        CardGesture.objects.update(created_at=timezone.now() - timedelta(days=9))
+        change(self.owner)
+        (mine,) = shares_overview(self.owner)['shared']
+        self.assertNotIn('changes', mine, 'nobody else touched it')
+        change(self.collaborator)
+        (mine,) = shares_overview(self.owner)['shared']
+        self.assertEqual((1, 'collab_member'), (mine['changes']['count'], mine['changes']['by']))
+        self.assertIn('→', mine['changes']['said'])
+        self.assertIn(f'/{self.card.pk}', mine['preview_url'], 'the detail : the history of that card, in the panel')
+        theirs = [r for r in shares_overview(self.collaborator)['received'] if r['pk'] == mine['pk']][0]
+        self.assertEqual('collab_owner', theirs['changes']['by'])
+        self.client.force_login(self.owner)
+        page = self.client.get('/common/shares/')
+        self.assertContains(page, 'data-others-changes', 1)
+        self.assertContains(page, 'modifié par <b>collab_member</b>')
+
+
 class CollaborationAcrossTheFleetTest(TestCase):
     """Sur CHAQUE app : un collaborateur enregistre les réglages d'une card (route de convention
     `update_settings`) ; un simple lecteur ne le peut pas ; personne d'autre que le propriétaire ne

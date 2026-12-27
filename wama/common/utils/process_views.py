@@ -354,7 +354,7 @@ def start_on_selection(work_model, ids, process, *, user):
                   else spec.from_selection)
         taken = chosen(origin, [card.derived_role for card in cards])
         if spec.toggle and not getattr(origin, spec.toggle, True):
-            write_element_settings(origin, {spec.toggle: True})
+            write_element_settings(origin, {spec.toggle: True}, user=user)
     except (ValueError, LookupError) as error:
         return None, None, (400, str(error))
     return start_one_process(work_model, origin.pk, process, user=user,

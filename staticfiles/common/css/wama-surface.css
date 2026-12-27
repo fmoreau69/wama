@@ -428,6 +428,7 @@ body.wama-panel-arranged > .container {
 .wama-gesture-what { display: flex; flex-direction: column; min-width: 0; }
 .wama-gesture-what b { font-size: .8rem; color: var(--wama-edit-text, var(--bs-body-color)); }
 .wama-gesture-what small { font-size: .72rem; color: var(--wama-edit-meta, var(--bs-secondary-color)); }
+.wama-gesture-said { font-size: .75rem; color: var(--wama-edit-text, var(--bs-body-color)); overflow-wrap: anywhere; }
 .wama-gesture-row[data-state="undone"] .wama-gesture-what b { text-decoration: line-through; opacity: .7; }
 .wama-gesture-row[data-state="frozen"] { opacity: .65; }
 /* Le clic sur une ligne (2026-12-21) : la card revient à l'état juste après ce geste. */

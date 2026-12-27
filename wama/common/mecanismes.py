@@ -3868,7 +3868,9 @@ MECHANISMS = (
               "d'interrogation du navigateur : jamais deux requêtes en vol, muette en onglet caché "
               "(2026-10-13 ; toute boucle des apps passe par lui, garde `tests_poller_js`) ; "
               "`loadScript` / `loadStyle` — LE chargement à la demande d'un module ou d'une feuille "
-              "(2026-10-28 : trois copies privées réunies, garde `tests_script_loader`)",
+              "(2026-10-28 : trois copies privées réunies, garde `tests_script_loader`) ; `sendLine` — LA file "
+              "des enregistrements : un envoi après l'autre, son rang, rien de perdu en quittant la page "
+              "(2026-12-27 : quatre copies réunies)",
               'wama/common/static/common/js/wama-app-base.js', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               symbol='WamaApp'),            # global de base.html : compté par son symbole
     Mechanism('state_presentation', "Présentation des états",
@@ -5390,6 +5392,19 @@ MECHANISMS = (
               annexes=('wama/common/history_views.py',),
               depends_on=('setting_tracks', 'media_marks', 'process_runs', 'surfaces', 'history',
                           'queue_front')),
+    Mechanism('setting_changes', "Réglage changé : dit, daté, signé, défait",
+              "Un réglage changé est un geste de l'historique de la card (`card_history`, cible `settings`) : avant → "
+              "après, qui, quand, où — rangé par l'écrivain commun des réglages, quel que soit l'écran. Trois lectures : "
+              "l'historique (`said`), l'étape périmée (`causes_of`), la page « Partages » (`changes_by_others`)",
+              'wama/common/services/setting_changes.py',
+              'docs/construction/exploitation/WAMA_COLLABORATION.md',
+              depends_on=('card_history', 'process_pipeline', 'param_schema')),
+    Mechanism('settings_order', "Réglages rangés dans l'ordre de leur envoi",
+              "Chaque envoi d'un volet porte son rang dans la page (`WamaApp.sendLine`) ; `in_order` écarte celui qu'un "
+              "plus récent a dépassé (page quittée derrière un serveur lent). Posé par les fabriques communes "
+              "(élément, lot, compte), jamais par une app. Un pas d'historique passe derrière eux (`WamaApp.stepHistory`)",
+              'wama/common/utils/settings_order.py', 'docs/construction/ui/CARD_DESIGN.md',
+              depends_on=('cache_entry_writer', 'app_base_js')),
     Mechanism('card_activity', 'Card désactivée (active / inactive dans ce qui la contient)',
               "Une card DÉSACTIVÉE reste à sa place avec ses réglages et ses fichiers ; ce que sa "
               "card source COMPOSE se fait sans elle, la réactiver la rend (2026-12-01, décision "

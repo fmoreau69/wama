@@ -82,8 +82,10 @@
   // NÉE d'une extraction de segment (2026-12-10) —, avant que la promesse ne rende `true`.
   // `outlives` : l'envoi survit à la page quittée avant la réponse (`keepalive`, 64 Ko au plus en tout : à
   // l'appelant de le demander pour un petit corps).
-  function postSettings(url, body, onDone, outlives) {
-    return csrfFetch(url, csrfToken(), { method: 'POST', body: body, credentials: 'same-origin', keepalive: !!outlives })
+  // `order` : le rang de l'envoi dans la page (`sendLine`), que le serveur lit (`utils/settings_order.py`).
+  function postSettings(url, body, onDone, outlives, order) {
+    return csrfFetch(url, csrfToken(), { method: 'POST', body: body, credentials: 'same-origin', keepalive: !!outlives,
+                                         headers: order ? { 'X-Wama-Order': order } : {} })
       .then(function (r) {
         return r.json().catch(function () { return {}; })
           .then(function (d) { return { ok: r.ok, status: r.status, data: d || {} }; });
@@ -105,10 +107,88 @@
           toast(res.data.error || 'Réglage refusé par le serveur', 'error');
           return false;
         }
+        // Un pas de l'historique a changé des RÉGLAGES (`card_history.step`, 2026-12-27) : la card et son
+        // volet se relisent, quelle que soit la page d'où le pas est parti.
+        if (res.data.settings_changed) {
+          document.dispatchEvent(new CustomEvent('wama:card-settings',
+            { detail: { url: url, settings: res.data.settings_changed } }));
+        }
         if (onDone) onDone(res.data);
         return true;
       })
       .catch(function () { toast('Erreur réseau', 'error'); return false; });
+  }
+
+  // UN ENVOI APRÈS L'AUTRE (2026-12-27) — la file que quatre briques écrivaient chacune : le volet de
+  // l'inspecteur, l'agencement des cards, celui des briques, les réglages dans le temps. `sendLine()` rend
+  // `line(send, key)` : `send(order)` part quand le précédent est fini, réussi ou non ; tout de suite s'il
+  // n'y en a pas. Rend la promesse de CET envoi, refus compris. `order` : son rang parmi ceux de même `key`, à
+  // joindre à la requête (`postSettings`) — le serveur écarte alors un ancien envoi qui arriverait après un plus
+  // récent. Une MÊME `key` = les mêmes réglages à la même adresse : le dernier remplace ceux d'avant. Des réglages
+  // différents prennent deux clés, sinon l'un ferait écarter l'autre.
+  // `line.leave()`, au départ de la page : on n'attend plus de réponse ; de ce qui attend, le DERNIER envoi de
+  // chaque `key` part seul (il porte tout), dans l'ordre où ils ont été demandés.
+  const PAGE = (Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/[^a-z0-9]/g, '').slice(0, 24);
+  let sendRank = 0;
+  const sendKeys = [];
+  function rankOf(key) {
+    if (sendKeys.indexOf(key) < 0) sendKeys.push(key);
+    return PAGE + sendKeys.indexOf(key).toString(36) + '.' + (++sendRank);
+  }
+  function sendLine() {
+    let last = null, waiting = [];
+    function line(send, key) {
+      const order = rankOf(key);
+      const one = { key: key, start: function () {
+        waiting = waiting.filter(function (w) { return w !== one; });
+        if (!one.sent) {
+          try { one.sent = Promise.resolve(send(order)); } catch (e) { one.sent = Promise.reject(e); }
+        }
+        return one.sent;
+      } };
+      if (last) waiting.push(one);
+      const mine = last ? last.then(one.start, one.start) : one.start();
+      const over = function () { if (last === mine) last = null; };
+      last = mine;
+      mine.then(over, over);
+      return mine;
+    }
+    line.leave = function () {
+      const left = waiting.slice(), latest = new Map();
+      left.forEach(function (one) { latest.set(one.key, one); });
+      left.forEach(function (one) { if (latest.get(one.key) === one) one.start(); });
+      left.forEach(function (one) { one.sent = latest.get(one.key).sent; one.start(); });
+    };
+    return line;
+  }
+
+  // Un PAS de l'historique d'une card (↶ ↷, le clic sur une ligne), d'où qu'il parte (2026-12-27). Il prend sa place
+  // DERRIÈRE les réglages encore en route : parti avant eux, il aurait été défait par le leur, qui porte tout le
+  // volet. `wama:card-step` l'annonce : qui a de quoi faire attendre pose sa promesse dans `wait` (rendue `false` : refusé) ; `over` finit avec
+  // le pas, vrai s'il a changé des réglages (le volet, lui, les relit avant de se laisser toucher).
+  /** Le réglage d'avant le pas vient d'être refusé : le pas déferait le geste d'AVANT lui, il ne part pas. */
+  function nothingUndone() {
+    toast('Le dernier réglage n’a pas été enregistré : rien n’a été défait.', 'warning');
+    return false;
+  }
+  function stepHistory(url, payload, onDone) {
+    const wait = [];
+    let end, changed = false;
+    const over = new Promise(function (resolve) { end = resolve; });
+    document.dispatchEvent(new CustomEvent('wama:card-step', { detail: { url: url, wait: wait, over: over } }));
+    return Promise.all(wait).then(function (landed) {
+      if (landed.indexOf(false) >= 0) return nothingUndone();
+      return postSettings(url, JSON.stringify(payload), function (data) {
+        changed = !!data.settings_changed;
+        if (onDone) onDone(data);
+      }, true);
+    }).finally(function () { end(changed); });
+  }
+
+  // Un envoi peut-il survivre à la page (`keepalive`) ? Le navigateur refuse au-delà de 64 Ko en route, tous envois
+  // compris : 20 Ko par envoi, en OCTETS (une lettre accentuée en prend deux).
+  function outlives(text) {
+    return encodeURIComponent(text).replace(/%../g, '.').length < 20000;
   }
 
   // Lit une réponse JSON en DISANT ce qui s'est passé quand ce n'en est pas.
@@ -2141,6 +2221,14 @@
         note.classList.toggle('text-warning', !!row.lost);
         note.classList.toggle('text-body-secondary', !row.lost);
       }
+      // Périmée : POURQUOI (`row.why`, 2026-12-27) ; relancée, la raison s'efface avec l'état.
+      const why = el.querySelector('.wcv3-proc-why');
+      if (why) {
+        const said = (row.status === 'STALE' && row.why) || {};
+        why.textContent = said.short || '';
+        why.title = said.title || '';
+        why.dataset.detail = said.detail || '';
+      }
     });
   }
 
@@ -2324,6 +2412,10 @@
     csrfHeaders: csrfHeaders,
     csrfFetch: csrfFetch,
     postSettings: postSettings,
+    sendLine: sendLine,
+    stepHistory: stepHistory,
+    outlives: outlives,
+    nothingUndone: nothingUndone,
     csrfToken: csrfToken,
     jsonOrExplain: jsonOrExplain,
     jsonOrReason: jsonOrReason,

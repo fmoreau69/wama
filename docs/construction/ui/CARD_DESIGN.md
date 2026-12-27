@@ -368,10 +368,14 @@ Mesuré avant, sur le compte réel : la page du composer prenait 2,9 à 3,6 s et
   sa valeur d'avant, que le réglage suivant réécrivait. De même un lot et ses cards ; une autre card n'attend pas
   (`wama-inspector.js`, `tied`). Les envois partent un par un, dans l'ordre des gestes ; ceux du COMPTE aussi, dans leur
   propre file (✅ 2026-12-27) : ils ne font pas attendre une card. **Quitter la page n'en perd aucun** (même jour) : un envoi
-  survit à la page, le réglage à peine touché part, et de ceux qui attendent, le dernier à chaque adresse (`leave`). Deux
-  limites : un volet de plus de 20 Ko (un très long texte) ne survit pas à la page ; derrière un serveur lent, le dernier
-  réglage part au départ sans attendre celui déjà en route — la page rouverte aussitôt peut montrer celui d'avant, et, s'ils
-  se croisent au serveur, c'est celui d'avant qui reste (le fermer demanderait un ordre lu par le serveur). **Un choix fait par un bouton du volet
+  survit à la page, le réglage à peine touché part, et de ceux qui attendent, le dernier à chaque adresse (`leave`). Derrière un
+  serveur lent, le dernier réglage part au départ sans attendre celui déjà en route ; s'ils se croisent, **le plus récent
+  reste** (✅ 2026-12-27) : chaque envoi porte son rang dans la page, le serveur écarte celui qu'un plus récent a dépassé
+  (`utils/settings_order.in_order`). Une file d'envoi, écrite une fois (`WamaApp.sendLine`) : volet, disposition d'une page,
+  densité des cards, page d'édition (chaque brique y envoie SES réglages : le rang ne vaut qu'entre envois des mêmes).
+  Limites : un volet de plus de 20 Ko (un très long texte) ne survit pas à la page ; la
+  page rouverte aussitôt peut montrer la valeur d'avant ; une card et le lot qui la contient ont deux adresses, donc deux
+  rangs. **Un choix fait par un bouton du volet
   s'enregistre aussi** (`wama-params.js::tellChoice`, ou `wama:user-edit`) : la graine tirée par le 🎲, une voix prise
   ou retirée, un fichier de la médiathèque se montraient sans partir à la card ;
 - **un menu sans sa liste garde la valeur enregistrée** (✅ 2026-12-27, demande de Fabien ; la limite écrite ici la
@@ -391,6 +395,12 @@ Mesuré avant, sur le compte réel : la page du composer prenait 2,9 à 3,6 s et
   suivie, jamais un homonyme (`actOn`). Un menu ouvert à cet instant dans le volet le reste, à la même hauteur, et le
   clavier garde sa place (`actAgain`) ; si le bouton a changé de rôle, ou si la card a gagné ou perdu un menu, il ne se
   rouvre pas ;
+- **une étape périmée dit POURQUOI** (✅ 2026-12-27, idée de Fabien : *« un petit texte minimaliste au bon endroit »*) : sous
+  son nom, le réglage et ses deux valeurs, « Durée : 30 → 45 (+1) » ; tout au survol, avec la date, et l'auteur quand
+  quelqu'un d'autre que le propriétaire a réglé la card. La comparaison est celle qui a périmé l'étape : la photo de son
+  lancement contre les réglages d'aujourd'hui (`AppPipeline.stale_reasons`) ; sans réglage changé, l'étape amont en cause
+  (« à cause de « Partition » », refaite, ou retirée du pipeline). Un changement antérieur à l'historique n'a ni
+  date ni auteur. Remis à sa valeur, l'étape redevient à jour et le texte disparaît ;
 - **un échec se dit** sur la coquille ; « Réessayer » reprend toutes celles qui ont échoué.
 
 Décidé en UN endroit, à la fin du tri commun (`apply_queue_sort_filter`) : ni les dix apps, ni le générateur, ni les

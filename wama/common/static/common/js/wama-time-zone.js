@@ -708,8 +708,8 @@
          *  confirme), puis relit les pistes dont le compte a changé. Promesse de vrai, faux si refusé. */
         function step(key, body) {
             var App = global.WamaApp;
-            if (!App || !App.postSettings || !marks.history_url) return Promise.resolve(false);
-            return App.postSettings(marks.history_url, JSON.stringify(Object.assign({ target: key || '' }, body)))
+            if (!App || !App.stepHistory || !marks.history_url) return Promise.resolve(false);
+            return App.stepHistory(marks.history_url, Object.assign({ target: key || '' }, body))
                 .then(function (done) {
                     if (!done) return false;
                     return recount().then(function (changed) {

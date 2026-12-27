@@ -202,6 +202,152 @@ class ItemSettingsRouteContractTest(TestCase):
             self.assertEqual(getattr(item, other[0]), other_before,
                              f'`{other[0]}` changed although it was not posted')
 
+    def test_a_setting_saved_is_a_gesture_of_its_card_and_undone_the_card_is_whole_again(self):
+        """2026-12-27, Fabien : « l'ajout des infos de date et d'utilisateur qui modifie dans ce qu'on retient dans
+        l'historique des gestes ». Every setting of every app: one gesture, by whom and from where; undone, EVERY
+        column the app's own writer had moved is back, not the setting alone; done again, likewise."""
+        from wama.common.models import CardGesture
+        from wama.common.services import card_history, setting_changes
+        from wama.common.services.revisions import RUN_FIELDS
+        for app, model, schema in _surfaces():
+            for name, values in _writable_fields(model, schema):
+                with self.subTest(app=app, setting=name):
+                    user = self._login_for(app)
+                    item = _instance(model, user)
+                    columns = setting_changes._fields(model)
+                    self.assertEqual(set(), set(RUN_FIELDS) & set(columns), 'the run of a card is no setting')
+
+                    def held():
+                        item.refresh_from_db()
+                        return {n: setting_changes._value(item, f) for n, f in columns.items()}
+
+                    before = held()
+                    target = next(v for v in values if v != getattr(item, name))
+                    self.client.post(reverse(f'{app}:update_settings', args=[item.pk]), {name: _posted(target)})
+                    after = held()
+                    (row,) = CardGesture.objects.filter(app=model._meta.app_label, object_id=str(item.pk),
+                                                        object_type=model.__name__)
+                    self.assertEqual((setting_changes.TARGET, user.pk, 'settings'), (row.target, row.user_id, row.place))
+                    self.assertEqual({n for n in before if before[n] != after[n]}, set(row.gesture['values']))
+                    self.assertTrue(card_history.step(item, redo=False, user=user)['settings_changed'])
+                    self.assertEqual(before, held(), 'undone')
+                    card_history.step(item, redo=True, user=user)
+                    self.assertEqual(after, held(), 'done again')
+
+    def test_a_cursor_left_empty_and_filled_with_what_it_stood_for_is_no_change(self):
+        """2026-12-27, seen in the browser : a panel posts all it shows, so on a card whose quality cursor is EMPTY
+        (535 of the 538 of the transcriber) any setting, or ⚙ saved untouched, said « — → 50 » by whoever opened it,
+        and staled a result nothing had changed."""
+        from wama.common.services.process_runs import JOB_STALE, JOB_SUCCESS
+        from wama.common.models import CardGesture
+        from wama.common.services import process_runs, setting_changes
+        from wama.common.services.process_pipeline import pipeline_of
+        from wama.common.utils.auto_model import intent_field_for, quality_intent_of
+        measured, staled = set(), set()
+        for app, model, schema in _surfaces():
+            name = intent_field_for(app)
+            if name not in dict(_writable_fields(model, schema)) or not model._meta.get_field(name).null:
+                continue
+            with self.subTest(app=app):
+                user = self._login_for(app)
+                item = _instance(model, user, **{name: None, 'status': JOB_SUCCESS})
+                pipeline = pipeline_of(item)
+                watching = [s for s in (pipeline.steps_to_run(item) if pipeline else ()) if name in pipeline.watched_of(s)]
+                for spec in watching:
+                    process_runs.start(item, spec.key, settings_snapshot=pipeline.snapshot(spec, item))
+                    process_runs.succeed(item, spec.key)
+                gestures = CardGesture.objects.filter(app=model._meta.app_label, object_id=str(item.pk),
+                                                      object_type=model.__name__)
+
+                def post(value):
+                    self.assertEqual(200, self.client.post(reverse(f'{app}:update_settings', args=[item.pk]),
+                                                           {name: value}).status_code)
+                    item.refresh_from_db()
+                    if pipeline is not None:
+                        pipeline_of(item).refresh(item)
+                    self.assertEqual(value, getattr(item, name), 'written all the same')
+                    return process_runs.lines(item).filter(status=JOB_STALE).exists(), gestures.count()
+
+                stood = quality_intent_of(item, app)
+                self.assertEqual((False, 0), post(stood))
+                stale, told = post(stood - 20)
+                self.assertEqual((bool(watching), 1), (stale, told), 'counter-proof : a cursor MOVED')
+                # Filled in the same save as a real change : that change alone is said.
+                said = lambda value: [c['name'] for c in setting_changes.what_changed(item, {'values': {name: [None, value]}})]
+                self.assertEqual(([], [name]), (said(stood), said(stood - 20)))
+                measured.add(app)
+                staled |= {app} if watching else set()
+        self.assertGreaterEqual(len(measured), 5, measured)
+        self.assertTrue(staled)
+
+    def test_an_older_save_that_arrives_last_does_not_win(self):
+        """2026-12-27 : leaving the page behind a slow server, the last setting can overtake the one before. Each
+        save carries its rank in the page (`WamaApp.sendLine`); every settings route reads it."""
+        measured = {'item': set(), 'batch': set()}
+        for app, model, schema in _surfaces():
+            postable = _batch_postable(schema)
+            fields = [(n, v) for n, v in _writable_fields(model, schema) if len(v) > 1 and v[0] != v[1]]
+            name, (first, second) = min(((n, v[:2]) for n, v in fields), key=lambda one: one[0] not in postable)
+            route = next((r for a, _m, _s, r in _batch_surfaces() if a == app), None)
+            for kind in ('item', 'batch') if route and name in postable else ('item',):
+                with self.subTest(app=app, kind=kind):
+                    user = self._login_for(app)
+                    if kind == 'item':
+                        item = _instance(model, user)
+                        url = reverse(f'{app}:update_settings', args=[item.pk])
+                    else:
+                        from wama.common.tests.tests_queue_delete_contract import _lot_de
+                        lot, (item, _other) = _lot_de(model, user, 2)
+                        url = reverse(route, args=[lot.pk])
+
+                    def post(value, order=''):
+                        return self.client.post(url, {name: _posted(value)},
+                                                **({'HTTP_X_WAMA_ORDER': order} if order else {}))
+
+                    def held():
+                        item.refresh_from_db()
+                        return getattr(item, name)
+
+                    post(first, 'pageaaaa.5')
+                    self.assertEqual(first, held())
+                    measured[kind].add(app)
+                    self.assertEqual(200, post(second, 'pageaaaa.7').status_code)
+                    self.assertTrue(post(first, 'pageaaaa.6').json()['superseded'])
+                    self.assertEqual(second, held())
+                    # Counter-proofs : a later one, another page, an unmarked one are all written.
+                    post(first, 'pageaaaa.8')
+                    self.assertEqual(first, held())
+                    post(second, 'pagebbbb.1')
+                    self.assertEqual(second, held())
+                    post(first)
+                    self.assertEqual(first, held())
+        self.assertEqual({app for app, _m, _s in _surfaces()}, measured['item'])
+        self.assertEqual({app for app, _m, _s, _r in _batch_surfaces()}, measured['batch'])
+
+    def test_the_settings_of_the_account_keep_the_order_too(self):
+        from django.http import JsonResponse
+        from django.test import RequestFactory
+        from wama.common.utils import user_settings
+        from wama.common.utils.settings_order import in_order
+        user = self._login_for('converter')
+        params = [{'name': 'witness', 'type': 'number', 'default': 1, 'min': 0, 'max': 9, 'contexts': ['panel'],
+                   'dom_id': 'witness'}]
+        _read, save = user_settings.make_panel_settings_views('order_witness', params)
+
+        def post(view, value, order):
+            request = RequestFactory().post('/x/save/', json.dumps({'witness': value}),
+                                            content_type='application/json', HTTP_X_WAMA_ORDER=order)
+            request.user = user
+            return view(request)
+
+        post(save, 5, 'pageaaaa.2')
+        self.assertTrue(json.loads(post(save, 3, 'pageaaaa.1').content)['superseded'])
+        self.assertEqual(5, user_settings.read_panel_settings(user, 'order_witness', params)['witness'])
+        # A save turned down wrote nothing : the one before it still counts.
+        answers = iter([400, 201])
+        view = in_order(lambda request: JsonResponse({}, status=next(answers)))
+        self.assertEqual([400, 201], [post(view, 0, f'pagecccc.{rank}').status_code for rank in (2, 1)])
+
     def test_the_page_shows_a_card_holding_several_values(self):
         """What the route writes, the app page renders (2026-12-23, livrable 5): a card holding a
         LIST of models (the trial plan) made the transcriber's page answer 500 — its lot meta
@@ -637,6 +783,23 @@ class BatchSettingsFollowTheItemRouteTest(TestCase):
         self.assertEqual(sorted(with_batches), sorted({app for app, _name in measured}),
                          'apps with batches where NO setting could be compared')
         self.assertEqual([], needless, 'exemptions no longer needed — remove them')
+
+    def test_a_setting_of_the_batch_is_a_gesture_of_each_daughter(self):
+        from wama.common.models import CardGesture
+        from wama.common.tests.tests_queue_delete_contract import _lot_de
+        for app, model, schema, route in _batch_surfaces():
+            postable = _batch_postable(schema)
+            name, values = next((n, v) for n, v in _writable_fields(model, schema) + _numeric_fields(model, schema)
+                                if n in postable)
+            with self.subTest(app=app, setting=name):
+                user = self._login_for(app)
+                lot, daughters = _lot_de(model, user, 2)
+                self.client.post(reverse(route, args=[lot.pk]),
+                                 {name: _posted(next(v for v in values if v != getattr(daughters[0], name)))})
+                rows = CardGesture.objects.filter(app=model._meta.app_label, object_type=model.__name__,
+                                                  object_id__in=[str(d.pk) for d in daughters])
+                self.assertEqual([('settings', 'batch', user.pk)] * 2,
+                                 [(r.target, r.place, r.user_id) for r in rows])
 
     def test_a_value_the_item_route_turns_down_is_turned_down_by_the_batch(self):
         measured, _needless = self._compare(

@@ -60,7 +60,8 @@
         var shown = {};
         schema.forEach(function (p) { shown[p.name] = true; });
         var lanes = [], tracks = {}, editUrl = '', timeline = null, handsOff = {}, postTimer = {};
-        var queued = {};               // réglage → le geste en vol : un second attend sa fin (`typed`)
+        var lines = {};                // réglage → SA file de gestes : un second attend la fin du premier (`typed`)
+        function inLine(name, send) { return (lines[name] = lines[name] || App.sendLine())(send); }
         var section = el('div', 'wama-brick-keyframes mt-2', { 'data-keyframes': '' });
         // Le volet est étroit : le titre ne se coupe pas, les outils passent à la ligne (vu au
         // navigateur le 2026-12-07 : « Dans le temps » sur trois lignes, les outils hors du volet).
@@ -163,7 +164,8 @@
         }
         // Un pas de l'historique de la card a touché une piste de réglage : ses images clés se relisent.
         if (ctx.on) ctx.on('history', function (said) {
-            if (((said && said.targets) || []).some(function (t) { return String(t).indexOf('setting:') === 0; })) load();
+            if (((said && said.targets) || []).some(function (t) { return String(t).indexOf('setting:') === 0; })
+                || (said && said.settings)) load();     // la valeur de la card, celle qu'on lit sous la courbe
         });
         // ── ENREGISTRER pendant la lecture (marche 3) ───────────────────────────────────────────
         // Une passe par réglage (`WamaWriteModes.writer`) : armée, elle LIT la valeur du champ à
@@ -210,7 +212,7 @@
                     // Un geste à la fois par réglage (la file de `typed`) : la passe se range sur la
                     // piste relue après le geste précédent. Ce qu'elle a lu cesse d'être exclu de la
                     // card une fois le geste rangé ou refusé (le refus est dit).
-                    queued[name] = (queued[name] || Promise.resolve()).then(function () {
+                    inLine(name, function () {
                         if (end - start >= MIN_PASS_S) {
                             return act(lane.key, { gesture: 'write', start: start, end: end,
                                                    set: { origin: origin, samples: read } });
@@ -384,7 +386,7 @@
                 var t = now(), value = global.WamaParams.read(form)[name];
                 // Un geste à la fois par réglage : poser ou changer se décide sur la piste RELUE après
                 // le précédent — deux « poser » au même instant seraient refusés.
-                queued[name] = (queued[name] || Promise.resolve()).then(function () {
+                inLine(name, function () {
                     return place(name, t, value);
                 }).catch(function () { return false; });
             }, POST_AFTER_MS);
@@ -452,6 +454,8 @@
 
         var timer = null;
         function save() {
+            timer = null;
+            if (ctx.stepping && ctx.stepping()) { later(); return; }
             // Un réglage qui VARIE dans le temps ne s'écrit pas sur la card : sa valeur à l'instant
             // montré est une image clé (`keyframes`), la valeur de la card reste celle d'avant la
             // première.
@@ -460,6 +464,14 @@
             if (Object.keys(out).length) ctx.saveSettings(out);
         }
         function later() { clearTimeout(timer); timer = setTimeout(save, SAVE_AFTER_MS); }
+        // Un pas de l'historique a changé des réglages de la card (2026-12-27) : le formulaire les montre — sans
+        // cela, le prochain réglage touché ici les renverrait à la valeur défaite.
+        if (ctx.on) ctx.on('history', function (said) {
+            var values = Object.assign({}, said && said.settings), varying = animated ? animated.names() : {};
+            Object.keys(varying).forEach(function (name) { delete values[name]; });
+            if (Object.keys(values).length) global.WamaParams.apply(form, values);
+        });
+        if (ctx.on) ctx.on('flush', function () { if (timer !== null) { clearTimeout(timer); save(); } });
         form.addEventListener('input', later);
         form.addEventListener('change', later);
 

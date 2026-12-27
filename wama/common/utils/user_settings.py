@@ -492,6 +492,8 @@ def make_panel_settings_views(app, params, *, key=None, extra=None, clean=None, 
     from django.http import JsonResponse
     from django.views.decorators.http import require_POST
 
+    from wama.common.utils.settings_order import in_order
+
     def _user(request):
         if request.user.is_authenticated:
             return request.user
@@ -503,6 +505,7 @@ def make_panel_settings_views(app, params, *, key=None, extra=None, clean=None, 
                                                 key=key, extra=extra, domain=domain))
 
     @require_POST
+    @in_order
     def save_view(request):
         from wama.common.utils.param_schema import SettingsRefused
         user = _user(request)

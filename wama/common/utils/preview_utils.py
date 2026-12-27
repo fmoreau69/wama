@@ -1361,8 +1361,8 @@ def card_active(request, app_name: str, pk):
             return JsonResponse({'error': "Attendu : active = true ou false, ou only = true."},
                                 status=400)
         try:
-            changed = (card_activity.keep_only(cards) if only
-                       else card_activity.set_many(cards, active))
+            changed = (card_activity.keep_only(cards, user=_viewer(request)) if only
+                       else card_activity.set_many(cards, active, user=_viewer(request)))
         except RuntimeError as refused:
             return JsonResponse({'app': app_name, 'error': str(refused)}, status=400)
         return JsonResponse({'app': app_name, 'ids': [c.pk for c in cards], 'only': bool(only),
@@ -1374,7 +1374,7 @@ def card_active(request, app_name: str, pk):
         return JsonResponse({'error': "Attendu : active = true ou false."}, status=400)
     result = {'app': app_name, 'id': instance.pk}
     try:
-        changed = card_activity.set_active(instance, active)
+        changed = card_activity.set_active(instance, active, user=_viewer(request))
     except RuntimeError as refused:
         # Rien ne compose cette card : une demande sans objet, pas une panne (le 503 datait de la
         # table de la première forme, qui pouvait manquer avant une relance).

@@ -612,6 +612,19 @@ def quality_intent_of(item=None, app_id=None, user=None) -> int:
     return INTENT_DEFAULT
 
 
+def same_intent(app_id: str, item, name: str, before, after) -> bool:
+    """Le curseur `name` de la card, passé de `before` à `after`, vaut-il la MÊME chose ? VIDE (une card d'avant sa
+    colonne — 535 des 538 du transcriber, mesuré le 2026-12-27), il valait déjà `quality_intent_of` ; un volet, qui poste
+    tout ce qu'il montre, y écrit cette valeur sans que personne n'y ait touché. Ni un changement, ni une péremption."""
+    empty = [value is None or str(value).strip() == '' for value in (before, after)]
+    if empty[0] == empty[1] or name != intent_field_for(app_id):
+        return False
+    import copy
+    blank = copy.copy(item)
+    setattr(blank, name, None)
+    return read_quality_intent(after if empty[0] else before) == quality_intent_of(blank, app_id)
+
+
 def resolve_model_choice(requested, *, app_id=None, spec=None, fallback=None, item=None,
                          user=None, ctx=None, field=None, **overrides):
     """Valeur finale du modèle pour un lancement : `requested` explicite, sinon tirage.

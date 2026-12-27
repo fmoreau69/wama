@@ -8,10 +8,12 @@ Aucun module existant ne gardait ce contrat : il naît ici.
 import json
 import types
 from pathlib import Path
+from unittest import mock
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
+from django.utils import timezone
 
 from wama.common.utils import setting_tracks as S
 
@@ -1478,6 +1480,99 @@ class CardHistoryTest(TestCase):
         stranger = get_user_model().objects.create_user('history_stranger', password='x')
         self.assertEqual(404, self._history({'action': 'undo'}, user=stranger).status_code)
         self.assertEqual(400, self._history({'action': 'erase'}).status_code)
+
+    def _set(self, user=None, **values):
+        from django.urls import reverse
+        self.client.force_login(user or self.me)
+        answer = self.client.post(reverse('anonymizer:update_settings', args=[self.media.pk]), values)
+        self.assertEqual(200, answer.status_code, answer.content[:300])
+
+    def _blur(self):
+        self.media.refresh_from_db()
+        return self.media.blur_ratio
+
+    def test_a_setting_is_said_from_what_to_what_among_the_other_gestures(self):
+        """2026-12-27 : ONE list for the card. A setting takes its place in it: said, undone, done again."""
+        self._add(self.first, 1)
+        self._set(blur_ratio=31)
+        entry = self._history().json()['entries'][0]
+        self.assertEqual(('settings', 'set', 'Réglages', 'history_me'),
+                         (entry['target'], entry['gesture'], entry['place_label'], entry['by']))
+        self.assertIn('5 → 31', entry['said'])
+        went = self._history({'action': 'undo'}).json()
+        self.assertEqual(5, went['settings_changed']['blur_ratio'], 'what the form of the edit page takes back')
+        self.assertEqual((5, 1), (self._blur(), self._count(self.first)))
+        self._history({'action': 'redo'})
+        self.assertEqual(31, self._blur())
+        self.assertEqual(2, self._history().json()['total'], 'a step is not one gesture more')
+
+    def test_a_slider_dragged_is_one_gesture_and_brought_back_none(self):
+        for value in (11, 21, 31):
+            self._set(blur_ratio=value)
+        (entry,) = self._history().json()['entries']
+        self.assertIn('5 → 31', entry['said'])
+        self._set(blur_ratio=5)
+        from wama.common.models import CardGesture
+        self.assertEqual([], [r.gesture for r in CardGesture.objects.all()], 'back where it started')
+        # Another setting, or another moment : another gesture.
+        from datetime import timedelta
+        self._set(blur_ratio=11)
+        CardGesture.objects.update(created_at=timezone.now() - timedelta(minutes=5))
+        self._set(blur_ratio=21)
+        self.assertEqual(2, self._history().json()['total'])
+
+    def test_a_launch_between_two_changes_keeps_them_apart(self):
+        """The result took the value of that moment : joined, it would be nowhere in the history."""
+        from wama.common.services import process_runs
+        self._set(blur_ratio=31)
+        process_runs.start(self.media, 'blur')
+        process_runs.succeed(self.media, 'blur')
+        self._set(blur_ratio=51)
+        self.assertEqual(['31 → 51', '5 → 31'],
+                         [e['said'].split(' : ')[-1] for e in self._history().json()['entries']])
+        self._history({'action': 'undo'})
+        self.assertEqual(31, self._blur())
+
+    def test_a_change_joined_to_the_last_one_leaves_nothing_to_do_again(self):
+        self._add(self.first, 1)
+        self._set(blur_ratio=11)
+        from datetime import timedelta
+        from wama.common.models import CardGesture
+        CardGesture.objects.update(created_at=timezone.now() - timedelta(minutes=5))
+        self._set(blur_ratio=21)
+        for action in ('undo', 'undo', 'redo'):              # 11 is back, 11 → 21 waits to be done again
+            self._history({'action': action})
+        CardGesture.objects.filter(state='done', target='settings').update(created_at=timezone.now())
+        self.assertEqual((11, 1), (self._blur(), self._history().json()['redo']))
+        self._set(blur_ratio=15)                             # joined to 5 → 11
+        self.assertEqual(0, self._history().json()['redo'])
+        self.assertEqual(15, self._blur())
+
+    def test_a_step_undone_on_a_track_makes_its_process_up_to_date_again(self):
+        with mock.patch('wama.common.services.process_pipeline.settle_card') as settled:
+            self._add(self.first, 1)
+            settled.reset_mock()
+            self._history({'action': 'undo'})
+        self.assertEqual([self.media.pk], [call.args[0].pk for call in settled.call_args_list])
+
+    def test_a_setting_rewritten_outside_the_history_is_never_undone_over(self):
+        from wama.anonymizer.models import Media
+        self._set(blur_ratio=31)
+        Media.objects.filter(pk=self.media.pk).update(blur_ratio=77)              # a task, a version taken back
+        self._history({'action': 'undo'})
+        self.assertEqual(77, self._blur())
+        self.assertEqual(['frozen'], [e['state'] for e in self._history().json()['entries']])
+
+    def test_a_copy_keeps_who_changed_what_and_when(self):
+        from datetime import timedelta
+        from wama.common.models import CardGesture
+        from wama.common.utils.queue_duplication import duplicate_instance
+        self._set(blur_ratio=31)
+        then = timezone.now() - timedelta(days=3)
+        CardGesture.objects.update(created_at=then)
+        copy = duplicate_instance(self.media)
+        (row,) = CardGesture.objects.filter(app='anonymizer', object_id=str(copy.pk))
+        self.assertEqual((then, self.me.pk, [5, 31]), (row.created_at, row.user_id, row.gesture['values']['blur_ratio']))
 
     def test_the_assistant_reads_and_walks_the_same_history(self):
         from wama import tool_api as T

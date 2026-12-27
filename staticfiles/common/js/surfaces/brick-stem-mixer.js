@@ -202,8 +202,24 @@
             levels[key] = g;
             listenLive();
             hearAll();
-            if (canWrite) { clearTimeout(timer); timer = setTimeout(save, SAVE_AFTER_MS); }
+            if (canWrite) later();
         }
+        // Un pas de l'historique en route : les niveaux montrés sont ceux d'avant lui, rien ne part.
+        function later() {
+            clearTimeout(timer);
+            timer = setTimeout(function () {
+                if (ctx.stepping && ctx.stepping()) later(); else save();
+            }, SAVE_AFTER_MS);
+        }
+        // Un pas de l'historique a changé les niveaux (2026-12-27) : le mixeur les montre et les joue, sinon la prochaine
+        // piste touchée renverrait les niveaux défaits. Le niveau à peine touché part d'abord (`flush`), page quittée comprise.
+        if (ctx.on) ctx.on('history', function (said) {
+            var back = ((said && said.settings) || {})[options.levels];
+            if (back === undefined) return;
+            data.tracks.forEach(function (t) { levels[t.key] = back && t.key in back ? Number(back[t.key]) : 1; });
+            hearAll();
+        });
+        if (ctx.on) ctx.on('flush', function () { if (timer) save(); });
         function toggleSolo(key) {
             solo[key] = !solo[key];
             listenLive();
@@ -239,7 +255,6 @@
                 say(ok ? 'Mixage en cours d’écriture : il arrivera dans l’onglet de son étape.' : '', ok ? 'ok' : '');
             }).then(function () { render.disabled = false; });
         });
-        global.addEventListener('pagehide', function () { if (timer) save(); });
 
         return { help: 'Mixage : glisser un curseur, double-clic = 100 % · S = solo (écoute seule, ne s’écrit pas) · haut-parleur = couper' };
     }

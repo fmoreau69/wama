@@ -269,7 +269,7 @@ def _run_app_process(pipeline, process, spec, params: dict, user, save_state, de
     decided = {k: v for k, v in params.items() if k in names and v not in (None, '')}
     if decided:
         try:
-            write_element_settings(item, decided)
+            write_element_settings(item, decided, user=user, place='studio')
         except (LookupError, ValueError) as exc:
             raise ValueError(f"{spec.key} : réglages refusés — {exc}")
     tool = f'start_{app}'

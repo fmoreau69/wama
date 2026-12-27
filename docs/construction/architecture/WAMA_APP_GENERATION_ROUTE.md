@@ -6699,14 +6699,18 @@ panneau parle `JOB_*`).
 >   relu le 2026-12-24 ».
 >   ✅ **2026-12-24 (suite) — (a) et (b) livrés.**
 >   **(a)** `AppPipeline.refresh` compare le MODÈLE RÉSOLU d'un select de modèle dont la valeur
->   écrite a changé (`_settle_same_models`, `_same_model`) : repassé sur « auto », ce que le tirage
+>   écrite a changé (`_settle_same_values`, `_same_model`) : repassé sur « auto », ce que le tirage
 >   rend aujourd'hui pour la card (`auto_model.launch_key`) ; d'« auto » vers un modèle nommé, celui
 >   que la ligne a employé (étape à un seul select de modèle). Le même : la photo de la ligne prend
 >   la valeur d'aujourd'hui (la forme de `process_runs.settle_setting`) — un seul tirage, pas un par
 >   lecture. Un tirage muet ou en échec ne dit rien : le réglage a changé, comme avant. Mesuré en
 >   lecture seule sur les 1 364 lignes réelles : 12 portent un select de modèle changé, aucune ne
 >   résout au même modèle — rien ne change d'état ce jour-là, la règle vaut pour les changements à
->   venir. Une ligne DÉJÀ périmée ne redevient pas à jour (`mark_stale` reste à sens unique).
+>   venir. ~~Une ligne DÉJÀ périmée ne redevient pas à jour (`mark_stale` reste à sens unique).~~
+>   → **2026-12-27 : elle le redevient quand un réglage enregistré, défait ou rétabli la remet dans l'état de son
+>   lancement** (`AppPipeline.settle_back`, la même règle lue dans l'autre sens), ses amonts à jour ; jamais
+>   pendant que la card tourne, ni quand une page d'édition a réécrit un fichier qu'elle surveille. Son texte
+>   dit entre-temps quel réglage l'a périmée (`stale_reasons`, `CARD_DESIGN`).
 >   **(b)** le ▶ d'une étape le DEMANDE avant. `AppPipeline.upstream_question` : les amonts périmés
 >   qu'il rejouerait et pourrait reprendre (rendus, sortie présente), quand rejouer l'un d'eux
 >   durerait au moins le seuil `upstream_ask_seconds` (page « Seuils et limites », 10 s par défaut,

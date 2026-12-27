@@ -145,6 +145,7 @@ class ItemViewsTest(_ItemViewsFixture):
             if data.get('quality_mode') == 'impossible':
                 raise ValueError('mode refusé')
             job.quality_mode = data['quality_mode']
+            job.use_enhancer = data['quality_mode'] == 'quality'
 
         views = make_item_views(
             work_model=AvatarJob, app_id='avatarizer', task=self.task,
@@ -158,6 +159,11 @@ class ItemViewsTest(_ItemViewsFixture):
         code, body = self._post(views['start_all'], data={'quality_mode': 'quality'})
         self.assertEqual(sorted([first.pk, second.pk]), sorted(body['started']))
         self.assertEqual({'quality'}, set(AvatarJob.objects.values_list('quality_mode', flat=True)))
+        # 2026-12-27 : what it changed on each card is a gesture of that card; what the launch resets is not.
+        from wama.common.models import CardGesture
+        changed = {'quality_mode': [first.quality_mode, 'quality'], 'use_enhancer': [False, True]}
+        self.assertEqual({str(first.pk): changed, str(second.pk): changed},
+                         {g.object_id: g.gesture['values'] for g in CardGesture.objects.filter(user=self.user)})
 
     def test_clear_all_keeps_the_running_cards_and_drops_the_emptied_batches(self):
         batch = BatchAvatarJob.objects.create(user=self.user, total=2)

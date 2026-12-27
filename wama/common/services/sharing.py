@@ -224,20 +224,35 @@ def shares_overview(user, limit: int = 200) -> dict:
     from wama.common.services.journal import app_queue_url
     from wama.common.utils.detail_registry import DetailRegistry
 
-    def _shown_element(entry, is_lot, element_model):
-        """L'élément dont le volet montre l'aperçu et le détail : l'élément lui-même, ou pour un
-        LOT son premier élément que `user` voit — les lectures de la file (`batch_elements`,
-        `visible_members`) ; dans une app, le lot se lit par ses cards présentes dans la page."""
+    held = []                                      # (ligne, ses cards, partagée depuis), pour `_tell_changes`
+
+    def _members(entry, is_lot, element_model):
+        """Les cards que `user` voit dans l'entrée : l'élément lui-même, ou celles du LOT — les lectures
+        de la file (`batch_elements`, `visible_members`). Le volet montre l'aperçu et le détail de la
+        première ; dans une app, le lot se lit par ses cards présentes dans la page."""
         if not is_lot:
-            return entry
+            return [entry]
         from wama.common.utils.batch_common import batch_elements, visible_members
-        members = visible_members(user, entry, batch_elements(entry, element_model))
-        return members[0] if members else None
+        return list(visible_members(user, entry, batch_elements(entry, element_model)))
+
+    def _tell_changes():
+        """Ce que les AUTRES ont modifié sur ce qui est partagé, lu à l'historique des cards (2026-12-27,
+        demande de Fabien) : combien, et le dernier geste. Le détail est au volet, dans l'historique de la
+        card — celle du lot qu'ils ont touchée en dernier."""
+        from wama.common.services.setting_changes import changes_by_others
+        told = changes_by_others([cards for _row, cards, _since in held], user, [since for _row, _cards, since in held])
+        for (row, members, _since), changes in zip(held, told):
+            if not changes:
+                continue
+            item = changes.pop('item')
+            row['changes'] = {**changes, 'on': _label(item) if row['nature'] == 'lot' else ''}
+            if len(members) > 1:
+                row['preview_url'] = DetailRegistry.preview_url(row['surface'], item.pk)
 
     def describe(entry, surface, element_model, mine):
         is_lot = entry._meta.model is batch_model_for(element_model)
         app = entry._meta.app_label
-        shown = _shown_element(entry, is_lot, element_model)
+        members = _members(entry, is_lot, element_model)
         # Une instance hors des files (`instance_registries`) se dit par sa famille et sa page —
         # lue sur la ligne : plusieurs familles partagent le magasin des manifestes.
         family = instance_registry(entry)
@@ -250,7 +265,9 @@ def shares_overview(user, limit: int = 200) -> dict:
                # pour un ÉLÉMENT, le crochet de l'inspecteur commun : le volet montre son
                # aperçu et son détail comme dans la file (`DetailRegistry.preview_url`).
                'url': instance_page(entry) if family is not None else app_queue_url(app),
-               'preview_url': DetailRegistry.preview_url(surface, shown.pk) if shown else ''}
+               'preview_url': DetailRegistry.preview_url(surface, members[0].pk) if members else ''}
+        if family is None:
+            held.append((row, members, shared_since(entry)))
         if mine:
             # Les PERSONNES (partage nominatif, ou collaboration accordée sur demande) : une
             # par personne, son mode, depuis quand — et de quoi la retirer (E5).
@@ -310,6 +327,7 @@ def shares_overview(user, limit: int = 200) -> dict:
             if key not in seen:
                 seen.add(key)
                 bucket.append(describe(entry, surface, model, is_mine))
+    _tell_changes()
 
     incoming, outgoing = pending_requests(user)
     # Les éléments de CATALOGUE qu'un compte possède (skills de prompt, thèmes de charte,
@@ -757,6 +775,21 @@ def scope_since(obj):
                     visibility=vis, scope_org_unit_id=unit_id, scope_project_id=project_id)
             .order_by('-created_at').first())
     return (line.answered_at or line.created_at) if line is not None else None
+
+
+def shared_since(obj):
+    """Depuis quand `obj` est partagé, à une portée ou à une personne — le premier partage, même remplacé depuis par un
+    autre : passer d'une équipe à tous n'efface pas ce que l'équipe a fait. None quand sa portée n'a pas de date
+    (`scope_since`) : on ne l'invente pas."""
+    from django.db.models import Min
+    from wama.common.models import ObjectGrant
+    private = getattr(obj, 'visibility', ScopedVisibility.VIS_PRIVATE) == ScopedVisibility.VIS_PRIVATE
+    if not private and scope_since(obj) is None:
+        return None
+    return ObjectGrant.objects.filter(
+        object_type=obj._meta.label, object_id=obj.pk,
+        state__in=(ObjectGrant.STATE_GRANTED, ObjectGrant.STATE_REVOKED)).aggregate(
+        first=Min('created_at'))['first']
 
 
 def _offered_scope(element, visibility):

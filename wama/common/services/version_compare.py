@@ -21,7 +21,7 @@ def _cut(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit - 1].rstrip() + '…'
 
 
-def _pair(before, after, limit: int) -> tuple:
+def texts_apart(before, after, limit: int) -> tuple:
     """Deux textes coupés à `limit` ; deux longs textes au même début se montrent là où ils divergent."""
     import posixpath
     texts = [' '.join(str(text).split()) for text in (before, after)]
@@ -32,7 +32,7 @@ def _pair(before, after, limit: int) -> tuple:
     return shown
 
 
-def _shown(field: dict, value, item, limit: int) -> str:
+def shown_value(field: dict, value, item, limit: int) -> str:
     """La valeur d'un réglage comme la card la montre (`card_chips.display_value`)."""
     if value in (None, '', [], {}):
         return '—'
@@ -127,15 +127,15 @@ def _differences(app_id: str, item, before: dict, after: dict, limit: int) -> li
             continue
         if not any(_show_if_met(field.get('show_if'), values) for values in (old, new)):
             continue                # sans effet d'un côté comme de l'autre : la ⚙ ne le montre pas
-        shown = [_shown(field, values[name], item, limit) for values in (old, new)]
+        shown = [shown_value(field, values[name], item, limit) for values in (old, new)]
         if shown == models and rows:
             continue                # le choix du modèle : la ligne « Modèle » vient de le dire
         if shown[0] == shown[1] and all(len(str(values[name])) > limit for values in (old, new)):
-            shown = _pair(old[name], new[name], limit)
+            shown = texts_apart(old[name], new[name], limit)
         add(name, field.get('label') or name, *shown)
     written = {r['key'] for r in rows}
     if not written & set(instruction_fields(type(item)).values()):
-        add('instruction', 'Consigne', *_pair(before['instruction'], after['instruction'], limit))
+        add('instruction', 'Consigne', *texts_apart(before['instruction'], after['instruction'], limit))
     for port in dict.fromkeys([*before['inputs'], *after['inputs']]):
         add(f'input:{port}', (INPUT_TYPES.get(port) or {}).get('label') or 'Entrée',
             *(_cut(', '.join(s['inputs'].get(port) or ()) or '—', limit) for s in (before, after)))

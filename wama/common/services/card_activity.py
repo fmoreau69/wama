@@ -237,12 +237,12 @@ def forget(lot) -> int:
         return 0
 
 
-def set_active(card, active: bool) -> bool:
+def set_active(card, active: bool, user=None, place: str = 'settings') -> bool:
     """Active ou désactive la card dans SON contenant. Rend True quand l'état a changé.
       • card dérivée dont la source compose ses parties : son nom retiré du réglage déclaré de la
         source, ou ajouté — par l'écrivain de réglages DÉCLARÉ de l'app, celui de sa ⚙, de son lot,
         du Studio et de la sélection (`batch_views.write_element_settings`), avec ses règles et ses
-        refus ;
+        refus ; `user`, `place` : qui, et d'où, pour l'historique de la source ;
       • card d'un lot : son identifiant retiré de ce que le lot laisse de côté, ou ajouté.
     Lève `RuntimeError` en le disant quand rien ne contient cette card (hors de tout lot), ou que
     l'app refuse la valeur."""
@@ -273,14 +273,14 @@ def set_active(card, active: bool) -> bool:
         try:
             # Vide compris : pour un réglage de texte, le vide est une valeur
             # (`param_schema.emptied_values`) — la dernière partie réactivée vide le réglage.
-            write_element_settings(fresh, {setting: value})
+            write_element_settings(fresh, {setting: value}, user=user, place=place)
         except (ValueError, LookupError) as refused:
             raise RuntimeError(str(refused)) from refused
     setattr(source, setting, value)          # la source déjà chargée par l'appelant suit
     return True
 
 
-def set_many(cards, active: bool) -> int:
+def set_many(cards, active: bool, user=None, place: str = 'settings') -> int:
     """Le même geste sur une SÉLECTION : chaque card dans son contenant (les cards d'un même lot en
     UNE écriture). Rend le nombre de cards dont l'état a changé ; une card sans contenant est
     passée (elle ne se désactive pas), les autres reçoivent le geste."""
@@ -288,7 +288,7 @@ def set_many(cards, active: bool) -> int:
     by_lot, changed = {}, 0
     for card in cards or ():
         if composing_setting(card)[1]:
-            changed += int(set_active(card, active))
+            changed += int(set_active(card, active, user=user, place=place))
             continue
         lot = _lot_of(card)
         if lot is not None:
@@ -298,7 +298,7 @@ def set_many(cards, active: bool) -> int:
     return changed
 
 
-def keep_only(cards) -> int:
+def keep_only(cards, user=None, place: str = 'settings') -> int:
     """« Activer seulement la sélection » : dans chaque contenant des cards choisies (leur lot, ou
     la source qui compose leurs parties), les cards choisies s'activent, les AUTRES se désactivent.
     Un geste à part, jamais l'effet d'un autre geste sur la sélection. Rend le nombre de cards dont
@@ -318,7 +318,7 @@ def keep_only(cards) -> int:
             seen.add(key)
             if _container_key(member) in held_in:
                 others.append(member)
-    return set_many(cards, True) + set_many(others, False)
+    return set_many(cards, True, user, place) + set_many(others, False, user, place)
 
 
 def _container_key(card):

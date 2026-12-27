@@ -327,7 +327,7 @@ def discard_entry(entry, work_model, *, on_delete=None) -> None:
         lot_model._default_manager.filter(pk=entry.pk).delete()
 
 
-def settings_saved(item, touched) -> None:
+def settings_saved(item, touched, *, before=None, user=None, place: str = 'settings') -> None:
     """Une fois les réglages d'un élément ENREGISTRÉS — par ses trois écrivains (la ⚙ de sa card,
     celle de son lot, une étape du Studio) : ce qu'un réglage entraîne HORS de l'élément, que la
     fonction de réglage ne peut pas faire (elle sert aussi à vérifier, sans rien écrire). Le
@@ -341,18 +341,26 @@ def settings_saved(item, touched) -> None:
     CHANGÉ. `touched=None` (« tous les champs », sans dire lesquels ont changé) n'est jamais une
     saisie : le fichier présent se garde, la règle d'un process (relevé par le relecteur au
     contexte neuf — la ⚙ d'un lot aurait remplacé un document versé par son texte nettoyé).
+    Avec `before` (les colonnes d'avant, `columns_snapshot`), ce qui a changé est un GESTE de l'historique de la
+    card : qui, quand, où, de quelle valeur à quelle autre (`setting_changes.record`, 2026-12-27). Une version
+    reprise ne le passe pas : elle n'entre jamais dans l'historique.
     Ne lève jamais : les réglages sont enregistrés, un écart se journalise."""
+    if before is not None:
+        from wama.common.services import setting_changes
+        setting_changes.record(item, before, user=user, place=place)
     from wama.common.utils import port_fields
     follow = getattr(port_fields, 'follow_typed_content', None)   # un service lancé avant elle
-    if follow is None:
-        return
     try:
         changed = None if touched is None else list(touched)
-        follow(item, changed, typed=changed is not None and _content_is_a_setting(item))
+        if follow is not None:
+            follow(item, changed, typed=changed is not None and _content_is_a_setting(item))
     except Exception:
         import logging
         logging.getLogger(__name__).warning('[réglages] contenu texte de %s non suivi', item,
                                             exc_info=True)
+    # Un réglage revenu à sa valeur du lancement : l'étape qu'il avait périmée ne l'est plus (2026-12-27).
+    from wama.common.services.process_pipeline import settle_card
+    settle_card(item)
 
 
 def _content_is_a_setting(item) -> bool:
@@ -367,13 +375,13 @@ def _content_is_a_setting(item) -> bool:
     return cache in {p.get('name') for p in (schema or []) if isinstance(p, dict)}
 
 
-def write_element_settings(item, data) -> list:
+def write_element_settings(item, data, *, user=None, place: str = 'settings') -> list:
     """Pose `data` sur l'élément `item` par l'écrivain de réglages DÉCLARÉ de son app — celui de sa
     ⚙ — puis le sauve. Les valeurs sont coercées par le schéma (une chaîne de formulaire comme une
     valeur typée) ; un champ du schéma laissé VIDE veut dire « ne pas toucher ». Rend les champs
     écrits — ceux que l'écrivain a CHANGÉS quand il ne les nomme pas (`columns_changed`). Lève `ValueError`
     sur un refus de l'app (rien n'est sauvé), `LookupError` si aucune fabrique n'a inscrit
-    d'écrivain pour ce modèle."""
+    d'écrivain pour ce modèle. `user`, `place` : qui, et d'où — ce que l'historique en garde."""
     writer = _SETTINGS_WRITERS.get(type(item))
     if writer is None:
         raise LookupError(f"aucun écrivain de réglages déclaré pour {type(item).__name__}")
@@ -383,7 +391,7 @@ def write_element_settings(item, data) -> list:
         touched = columns_changed(item, before)
     if touched:
         item.save(update_fields=list(touched))
-        settings_saved(item, touched)
+        settings_saved(item, touched, before=before, user=user, place=place)
     return touched
 
 
@@ -1111,7 +1119,7 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
         désigne (« remplacer aussi », choisi ligne par ligne) — 2026-11-05, décision de Fabien.
         La référence d'avant le geste dit ce qui est personnalisé."""
         reference = batch_settings.stored(b)
-        pending = []                              # (élément, champs touchés ; None = tous)
+        pending = []                              # (élément, champs touchés ; None = tous, changés, colonnes d'avant)
         pipelines = []                            # (élément, ajout à son pipeline)
         for item in _members(request, b):
             if item.pk in skip or getattr(item, 'status', '') == 'RUNNING':
@@ -1160,17 +1168,18 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
                 # Ce que l'écriture a CHANGÉ (un écrivain qui rend None ne le dit pas) : c'est ce
                 # que lit `settings_saved` — la règle de `write_element_settings`.
                 pending.append((item, touched,
-                                columns_changed(item, before) if touched is None else touched))
-        for item, touched, changed in pending:
+                                columns_changed(item, before) if touched is None else touched, before))
+        for item, touched, changed, before in pending:
             if touched is None:
                 item.save()
             else:
                 item.save(update_fields=touched)
-            settings_saved(item, changed)
+            settings_saved(item, changed, before=before, user=get_user(request),
+                           place=getattr(request, 'gesture_place', 'batch'))
         for item, body in pipelines:
             card_pipelines.set_added_body(item, body or None,
                                           source={'type': 'batch', 'ref': str(b.pk)})
-        return len({i.pk for i, _t, _c in pending} | {i.pk for i, _b in pipelines}), None
+        return len({row[0].pk for row in pending} | {i.pk for i, _b in pipelines}), None
 
     def _schema_of(item):
         """Le schéma de CET élément, lu UNE fois par geste (retenu sur l'instance) : les réglages
@@ -1211,6 +1220,8 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
             return {**data, **coerce_schema_values(_schema_of(item), data)}
         except Exception:
             return data
+
+    from wama.common.utils.settings_order import in_order
 
     def _payload_of(item):
         """Ce que CETTE fille promeut — déclaré par l'app, sinon ses réglages selon le schéma."""
@@ -1451,7 +1462,7 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
 
     views = {
         'batch_start': batch_start,
-        'batch_update': batch_update,
+        'batch_update': in_order(batch_update),
         'batch_delete': batch_delete,
         'batch_duplicate': batch_duplicate,
         'batch_download': batch_download,

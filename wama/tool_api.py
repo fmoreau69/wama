@@ -5737,7 +5737,8 @@ def edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int
 def get_item_history(user, app: str, pk: int, limit: int = 50, offset: int = 0) -> dict:
     """
     The HISTORY of an item: the gestures made on it, most recent first — on the tracks of its
-    input files (masks, cuts, labels…), on the keyframes of its settings that vary in time, and each
+    input files (masks, cuts, labels…), on the keyframes of its settings that vary in time, each
+    SETTING changed (target `settings`, `said`: « before → after »), and each
     save of its editing page (target `edit:<field>`, a corrected text or data) —, wherever they were
     made (preview, editing page, Direct, assistant). An editing-page save undone rewrites the field as
     it was; it is refused when the field was rewritten since (a process run again). An UNDONE gesture stays in
@@ -5753,8 +5754,8 @@ def get_item_history(user, app: str, pk: int, limit: int = 50, offset: int = 0) 
         offset: how many of the most recent to skip.
 
     Returns:
-        {"app","id","entries":[{"seq","target": the track,"place","by","at","state": "done"|
-        "undone"|"frozen","gesture"}],"total","undo": gestures that can be undone,"redo": that can be
+        {"app","id","entries":[{"seq","target": the track,"said": what it changed, in words,"place","by","at",
+        "state": "done"|"undone"|"frozen","gesture"}],"total","undo": gestures that can be undone,"redo": that can be
         redone,"targets":{track: {"undo","redo"}}} or {"error"}
     """
     if refusal := _signed_in_refusal(user):
@@ -5868,13 +5869,13 @@ def set_card_active(user, app: str, pk=0, active: bool = True, ids: list = None,
         cards.append(instance)
     try:
         if ids:
-            changed = (card_activity.keep_only(cards) if only
-                       else card_activity.set_many(cards, bool(active)))
+            changed = (card_activity.keep_only(cards, user, 'assistant') if only
+                       else card_activity.set_many(cards, bool(active), user, 'assistant'))
             result = {'app': app, 'ids': [c.pk for c in cards], 'only': bool(only),
                       'active': True if only else bool(active), 'changed': changed}
         else:
             result = {'app': app, 'id': pk, 'active': bool(active),
-                      'changed': card_activity.set_active(cards[0], bool(active))}
+                      'changed': card_activity.set_active(cards[0], bool(active), user=user, place='assistant')}
     except RuntimeError as refused:
         return {'app': app, 'id': pk, 'error': str(refused)}
     left = [] if active or only else card_activity.active_extracts(cards, user)
@@ -6243,6 +6244,7 @@ def _call_view(user, view, args=(), kwargs=None, *, url: str = '/', method: str 
     else:
         request = factory.post(url, data or {})
     request.user = user
+    request.gesture_place = 'assistant'      # ce que l'historique de la card en dit (`card_history.PLACES`)
     from wama.common.utils.param_schema import SettingsRefused
     try:
         response = view(request, *args, **(kwargs or {}))

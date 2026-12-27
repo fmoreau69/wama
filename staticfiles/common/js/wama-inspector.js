@@ -604,18 +604,21 @@
     }
     /** Un enregistrement en route de `of` change-t-il les réglages de la sélection ? Le même élément, le même
      *  lot, ou un lot et l'une de ses cards. */
-    function tied(of) {
-      if (of.item && itemId) return String(of.item) === String(itemId);
-      if (of.batch && batchId) return String(of.batch) === String(batchId);
-      const group = qc.querySelector(BATCH_SEL + '[data-batch-id="' + (of.batch || batchId) + '"]');
-      return !!group && cardsOf(group).some(function (c) { return c.dataset.id === String(of.item || itemId); });
+    function tied(of) { return about(of, itemId, batchId); }
+    function about(of, item, batch) {
+      if (of.item && item) return String(of.item) === String(item);
+      if (of.batch && batch) return String(of.batch) === String(batch);
+      const group = qc.querySelector(BATCH_SEL + '[data-batch-id="' + (of.batch || batch) + '"]');
+      return !!group && cardsOf(group).some(function (c) { return c.dataset.id === String(of.item || item); });
     }
+    let steps = [];                          // les pas d'historique en route : {of: {item}, url, done}
+    function landing() { return (cfg.landing && cfg.landing()) || []; }
     function settings(gesture) {
       const mine = ++turn;
       // Relu à chaque étape : une liste qui arrive peut elle-même enregistrer un réglage (`saveLaid`).
       const step = function () {
         if (mine !== turn) return;
-        const saves = ((cfg.landing && cfg.landing()) || []).filter(function (s) { return tied(s.of); });
+        const saves = landing().concat(steps).filter(function (s) { return tied(s.of); });
         if (saves.length) {
           hold(true);
           Promise.all(saves.map(function (s) { return s.done; })).then(step);
@@ -696,7 +699,12 @@
             return n.dataset && n.dataset.id === acting.dataset.id;
           }) || acting;
         });
-        if (acting !== was) actAgain();
+        if (acting === was) return;
+        actAgain();
+        // Rendue à neuf après un réglage : un geste de plus dans son HISTORIQUE — la liste se relit ; au tout
+        // premier, la brique paraît.
+        if (historyUrl) document.dispatchEvent(new CustomEvent('wama:card-history', { detail: { url: historyUrl } }));
+        else fillDetail(acting, shownVersion);
       }).observe(qc, { childList: true, subtree: true });
     }
 
@@ -720,7 +728,11 @@
     // ce que chacune montre sous la clé de sa section (`versions`, `history`) ; sans rien à montrer, la
     // section reste masquée. `mounted` : une sélection plus récente l'emporte sur un montage en route.
     var mounted = 0;
+    var historyUrl = '';            // la route de l'historique de la card regardée ('' : aucun geste encore)
+    var historyOf = null;           // … et cette card : l'historique affiché peut encore être celui de la précédente
     function fillCardBricks(card, d, version) {
+      historyUrl = (d && d.history && d.history.url) || '';
+      historyOf = card ? card.dataset.id : null;
       var turn = ++mounted;
       var bricks = d && d.bricks;
       document.querySelectorAll('[data-card-brick]').forEach(function (host) {
@@ -753,7 +765,9 @@
       });
     }
     // `version` (2026-12-03) : la card telle qu'elle était à cette version gardée ('' : telle qu'elle est).
+    var shownVersion = '';
     function fillDetail(card, version) {
+      shownVersion = version || '';
       if (!infoHost || !card) { hideDetail(); return; }
       var link = (card.matches && card.matches('[data-preview-url]')) ? card : card.querySelector('[data-preview-url]');
       var purl = link && link.getAttribute('data-preview-url');
@@ -1207,13 +1221,20 @@
     const db = $(ids.deselect);
     if (db) db.addEventListener('click', deselect);
     // La card est REDEMANDÉE au serveur et reste choisie : son résultat et ses réglages ont changé.
+    // Deux relectures qui se suivent : la dernière demandée seule compte, sur la card de la file à CET instant.
+    const rereads = {};
+    let reread = Promise.resolve();          // la dernière : sa card est posée dans la file
     function rereadCard(card) {
+      const id = card.dataset.id, mine = rereads[id] = (rereads[id] || 0) + 1;
       const holder = card.closest('[data-card-url]');
       const fetched = holder && global.WamaApp && WamaApp.fetchCard
         ? WamaApp.fetchCard(holder.dataset.cardUrl, card.dataset.id) : Promise.resolve(null);
-      fetched.then(function (fresh) {
-        if (fresh && card.isConnected) { card.replaceWith(fresh); card = fresh; }
-        if (String(itemId) === String(card.dataset.id)) selectItem(itemId, card);
+      reread = fetched.catch(function () { return null; }).then(function (fresh) {
+        if (mine !== rereads[id]) return;
+        const chosen = String(itemId) === String(id), now = (chosen && inspectedCard()) || card;
+        if (fresh && now.isConnected) now.replaceWith(fresh);
+        else if (holder && !fresh && WamaApp.toast) WamaApp.toast('La file montre encore les réglages précédents : rechargez la page.', 'warning');
+        if (chosen) selectItem(itemId, fresh || now);
       });
     }
 
@@ -1232,10 +1253,49 @@
     document.addEventListener('wama:card-history', function () {
       const section = document.getElementById('history-section');
       if (itemId == null || !section || section.style.display !== 'none') return;
-      const card = Array.prototype.filter.call(
+      const card = inspectedCard();
+      if (card) fillDetail(card, '');
+    });
+    function inspectedCard() {
+      return Array.prototype.filter.call(
         qc.querySelectorAll(CARD_SEL + '[data-id="' + itemId + '"]'),
         function (c) { return c.classList.contains(HL); })[0];
-      if (card) fillDetail(card, '');
+    }
+    /** La card de la file dont `url` est l'historique (`/api/card/<surface>/<pk>/history/`) — celle du volet, ou une
+     *  autre : la visionneuse passée à la voisine défait les gestes de la voisine. */
+    function cardOfHistory(url) {
+      const named = function (id) { return qc.querySelector(CARD_SEL + '[data-id="' + id + '"]'); };
+      if (url && url === historyUrl && historyOf != null) {
+        return (String(historyOf) === String(itemId) && inspectedCard()) || named(historyOf);
+      }
+      const at = /\/card\/([^/]+)\/(\d+)\/history\//.exec(url || ''), card = at && named(at[2]);
+      const its = card && global.WamaShare && WamaShare.coordonnees(card);
+      return its && its.surface === at[1] ? card : null;
+    }
+    // Un pas de l'historique a changé ses RÉGLAGES (`WamaApp.postSettings`, 2026-12-27) : la card, sa bande
+    // d'étapes et les valeurs du volet se relisent.
+    document.addEventListener('wama:card-settings', function (e) {
+      const url = (e.detail && e.detail.url) || '', step = steps.filter(function (s) { return s.url === url; })[0];
+      const card = step ? (String(step.of.item) === String(itemId) && inspectedCard())
+                          || qc.querySelector(CARD_SEL + '[data-id="' + step.of.item + '"]') : cardOfHistory(url);
+      if (card) rereadCard(card);
+    });
+
+    // Un pas de l'historique d'une card de la file (`WamaApp.stepHistory`) : le réglage à peine touché et ceux en route
+    // passent d'abord. Il compte comme un enregistrement en route (`settings`) jusqu'à la card relue : le volet ne se
+    // laisse pas toucher tant qu'il montre les valeurs d'avant — le réglage suivant porterait tout, et les remettrait.
+    document.addEventListener('wama:card-step', function (e) {
+      const url = (e.detail && e.detail.url) || '', card = cardOfHistory(url);
+      if (!card) return;
+      flush();
+      const id = card.dataset.id, mine = { of: { item: id }, url: url };
+      landing().concat(steps).forEach(function (s) { if (about(s.of, id, null)) e.detail.wait.push(s.done); });
+      mine.done = e.detail.over.then(function (changed) { return changed ? reread : null; }).then(function () {
+        steps = steps.filter(function (s) { return s !== mine; });
+      });
+      steps.push(mine);
+      // Déjà en attente : la pose des réglages de la sélection relit `steps`, et ne se remplace pas par rien.
+      if (tied(mine.of) && !waiting) settings(function () {});
     });
 
     // La visionneuse refermée sur une AUTRE card que celle d'où on l'a ouverte la désigne
@@ -1555,41 +1615,20 @@
     // désordre remettraient la valeur d'avant. Les réglages du compte ont LEUR file (2026-12-27) : ils ne font pas
     // attendre une card. Un envoi survit à la page (`outlives`), et la quitter fait partir ce qui attend encore, le
     // réglage à peine touché compris : sans cela, le dernier ne partirait jamais derrière un serveur lent.
-    let held = [];
-    // Le navigateur refuse au-delà de 64 Ko en route, tous envois compris : un volet de plus de 20 Ko (OCTETS : une
-    // lettre accentuée en prend deux) part sans survivre à la page.
+    // Un volet de plus de 20 Ko part sans survivre à la page (`WamaApp.outlives`).
     function outlives(values) {
-      return encodeURIComponent(JSON.stringify(values || {})).replace(/%../g, '.').length < 20000;
+      return !!(global.WamaApp && WamaApp.outlives) && WamaApp.outlives(JSON.stringify(values || {}));
     }
-    function line() {
-      let last = null;
-      return function (url, send) {
-        const one = { url: url, start: function () {
-          held = held.filter(function (h) { return h !== one; });
-          return one.sent || (one.sent = send());
-        } };
-        if (last) held.push(one);
-        const mine = last ? last.then(one.start, one.start) : one.start();
-        const over = function () { if (last === mine) last = null; };
-        last = mine;
-        mine.then(over, over);
-        return mine;
-      };
-    }
-    const cardLine = line(), accountLine = line();
+    // La file commune (`WamaApp.sendLine`) ; sans elle (une page qui ne charge pas la base), chacun part aussitôt.
+    const newLine = (global.WamaApp && WamaApp.sendLine)
+      || function () { return Object.assign(function (send) { return send(''); }, { leave: function () {} }); };
+    const cardLine = newLine(), accountLine = newLine();
     // `beforeunload` peut être ANNULÉ (un ⬇ le déclenche aussi) : il avance le réglage à peine touché, sans rompre
-    // l'ordre. Le départ réel, `pagehide`, n'a plus le temps d'attendre une réponse : de ce qui attend, le DERNIER
-    // envoi à chaque adresse part seul (il porte tout le volet), deux ensemble pourraient se croiser. Il peut encore
-    // croiser celui déjà EN ROUTE : fermer ce cas demanderait un ordre lu par le serveur (`CARD_DESIGN`).
+    // l'ordre. Le départ réel, `pagehide`, n'a plus le temps d'attendre une réponse : ce qui attend part (`leave`).
+    // Il peut croiser l'envoi déjà EN ROUTE : le serveur lit leur rang et écarte l'ancien (`settings_order.py`).
     function leave(event) {
       flush();
-      if (event.type !== 'pagehide') return;
-      const latest = {};
-      held.slice().reverse().forEach(function (one) {
-        const newer = latest[one.url] = latest[one.url] || one;
-        one.sent = newer === one ? null : newer.sent;
-        one.start();
-      });
+      if (event.type === 'pagehide') [cardLine, accountLine].forEach(function (line) { line.leave(); });
     }
     if (global.addEventListener) ['beforeunload', 'pagehide'].forEach(function (when) { global.addEventListener(when, leave); });
 
@@ -1600,12 +1639,12 @@
     // l'anonymizer écrivaient chacun ce `fetch`.
     function saveUserValues(values) {
       const body = JSON.stringify(values || {});
-      return accountLine(cfg.saveGlobalUrl, function () {
+      return accountLine(function (order) {
         return fetch(cfg.saveGlobalUrl, {
           method: 'POST', body: body, keepalive: outlives(values),
-          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': _cookie('csrftoken') },
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': _cookie('csrftoken'), 'X-Wama-Order': order },
         }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); });
-      }).then(function (res) {
+      }, cfg.saveGlobalUrl).then(function (res) {
         const d = res.data;
         // Un réglage REFUSÉ (illisible, hors choix) se dit, comme à la ⚙ : rien n'est enregistré.
         if (!res.ok && d && d.error && global.WamaApp && WamaApp.toast) WamaApp.toast(d.error, 'error');
@@ -1639,7 +1678,7 @@
           body.append(k, v === true ? 'true' : v === false ? 'false' : (v == null ? '' : v));
         });
       });
-      return cardLine(url, function () { return app.postSettings(url, body, null, outlives(values)); });
+      return cardLine(function (order) { return app.postSettings(url, body, null, outlives(values), order); }, url);
     }
     function cardOf(id) {
       return qc.querySelector((cfg.cardSelector || '.wama-card[data-id]') + '[data-id="' + id + '"]');
@@ -1702,8 +1741,8 @@
     function land(of, sent) {
       if (!sent || !sent.then) return sent;
       const one = { of: of };
-      const over = function () { landing = landing.filter(function (s) { return s !== one; }); };
-      one.done = sent.then(over, over);
+      const over = function (ok) { landing = landing.filter(function (s) { return s !== one; }); return ok; };
+      one.done = sent.then(over, function () { return over(false); });
       landing.push(one);
       return sent;
     }

@@ -891,6 +891,14 @@ def mark_stale(item, node_ids) -> int:
     return lines(item).filter(node_id__in=node_ids, status=JOB_SUCCESS).update(status=JOB_STALE)
 
 
+def mark_settled(item, node_ids) -> int:
+    """L'inverse : les lignes `STALE` de ces nœuds, redevenues à jour (`AppPipeline.settle_back`)."""
+    node_ids = list(node_ids)
+    if not node_ids:
+        return 0
+    return lines(item).filter(node_id__in=node_ids, status=JOB_STALE).update(status=JOB_SUCCESS)
+
+
 # ── Agrégation (point 4.4) ───────────────────────────────────────────────────────────────────
 
 def aggregate(processes) -> str:

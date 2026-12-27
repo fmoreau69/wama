@@ -33,7 +33,7 @@
     state.parts.forEach(function (p) { parts[p.id] = p; });
     var asked = false, unlocked = false;                 // par le menu des densités ; par le cadenas de la page
     var near = null, layer = null, chips = {}, hint = null, bar = null, dragging = null, frame = 0;
-    var sending = Promise.resolve();
+    var line = App.sendLine();
     function may(level) { return !state.may || state.may[level] !== false; }
 
     function lay() { return global.WamaLayout; }
@@ -107,7 +107,7 @@
      *  rapprochés partaient du même état, et le second défaisait le premier. Il rend l'agencement voulu, ou null
      *  si la card a changé entre-temps ; le serveur le garde et rend la feuille de toutes les cards. */
     function keep(change, said) {
-        sending = sending.then(function () {
+        return line(function () {
             var card = current(), next = card && change(starting(card), card);
             if (!next) throw new Error('la card a changé entre-temps, refaites le geste.');
             var tree = lay().nestRoot(next.tree), nests = {};
@@ -121,7 +121,6 @@
                 if (bar) bar.said.textContent = said || '';
             });
         }).catch(function (e) { App.toast('Agencement non gardé : ' + (e && e.message || e), 'danger'); });
-        return sending;
     }
     function adopt(card) {
         Object.assign(state, card);
@@ -138,7 +137,7 @@
     }
     /** « Par défaut » : l'agencement validé pour tous, sinon la densité du compte — le serveur le dit. */
     function reset() {
-        sending = sending.then(function () {
+        return line(function () {
             var body = new FormData();
             body.append('page', 'card');
             return App.csrfFetch(state.reset_url, App.csrfToken(), {
@@ -149,7 +148,6 @@
                 if (bar) bar.said.textContent = 'Les cards ont repris leur disposition.';
             });
         }).catch(function (e) { App.toast('Échec : ' + (e && e.message || e), 'danger'); });
-        return sending;
     }
 
     // ── Les gestes ─────────────────────────────────────────────────────────────────────────────

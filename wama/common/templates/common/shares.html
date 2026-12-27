@@ -98,6 +98,8 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
                 data-surface="{{ s.surface }}" data-nature="{{ s.nature }}" data-pk="{{ s.pk }}"
                 title="Reprendre la demande : rien n'est retiré, ceux qu'elle sollicitait sont prévenus">Annuler la demande</button>{% endif %}
       </div>
+      {% comment %}Ce que les AUTRES y ont modifié (2026-12-27) : le dernier geste ; tout est au volet, dans l'historique.{% endcomment %}
+      {% if s.changes %}<div class="wama-cat-meta" data-others-changes title="{{ s.changes.count }} modification{{ s.changes.count|pluralize }} faite{{ s.changes.count|pluralize }} par d'autres : le détail est dans l'historique, au volet"><i class="fas fa-pen" aria-hidden="true"></i> modifié par <b>{{ s.changes.by }}</b> le {{ s.changes.at|date:'d/m à H:i' }}{% if s.changes.on %} sur « {{ s.changes.on }} »{% endif %} · {{ s.changes.said }}{% if s.changes.count > 1 %} · {{ s.changes.count }} modifications{% endif %}</div>{% endif %}
       {# La rangée d'une tuile de registre = celle d'une card (`.btn-group-actions`, CARD_DESIGN §4bis) :
          le menu commun et le volet la lisent (revérification du 2026-12-08 : la page était restée hors du portage). #}
       <div class="wama-cat-actions btn-group-actions">

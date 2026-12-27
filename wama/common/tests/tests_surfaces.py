@@ -457,6 +457,129 @@ class RegistryTest(SimpleTestCase):
         self.assertEqual('Lecture seule', status_after('', False))
         self.assertEqual('Copie perdue — lecture seule', status_after('Copie perdue', False))
 
+    def test_a_setting_undone_comes_back_in_the_form_and_in_what_the_bricks_read(self):
+        """2026-12-27 : a setting changed is a gesture of the card, so ↶ undoes it. The form of the editing page still
+        showed the undone value, and the next setting touched there wrote it again. The REAL kernel and brick, in V8."""
+        from py_mini_racer import MiniRacer
+        engine = MiniRacer()
+        base = _js('common/js/wama-app-base.js')
+        line = base[base.index('  const PAGE = '):base.index('  // Lit une réponse JSON en DISANT')]
+        engine.eval(self._FAKE_DOM + line + """var listeners = {}, element = el; el = function (tag) { var e = element(tag);
+                e.querySelectorAll = function () { return []; }; e.querySelector = function () { return null; };
+                e.addEventListener = function (type, f) { if (f.name === 'later') listeners[type] = f; };
+                e.closest = function () { return null; }; e.classList.contains = function () { return false; };
+                return e; };
+            document.createElement = el; document.querySelector = function () { return null; };
+            document.querySelectorAll = function () { return []; }; document.addEventListener = function () {};
+            var setTimeout = function () { return 1; }, clearTimeout = function () {}, applied = [], heard = [], ctx;
+            var leaves = [], pages = {};
+            window.addEventListener = function (type, f) { if (type === 'pagehide') leaves.push(f); };
+            window.WamaHistory = {create: function () { return {reset: function () {}, endBurst: function () {},
+                syncButtons: function () {}}; }};
+            window.WamaLayout = {explorerBricks: function () { return null; }};
+            window.WamaBrickLayout = {create: function () { return {build: function () {}}; }};
+            window.WamaParams = {render: function () {}, read: function () { return {}; },
+                                 apply: function (form, values) { applied.push(values); }};
+            var sent = [], answer = null, tempo = 120, due = null;
+            setTimeout = function (f) { due = f; return 1; }; clearTimeout = function () { due = null; };
+            window.WamaParams.read = function () { return {tempo: tempo, style: 'jazz'}; };
+            var told = 0;
+            window.WamaApp = {sendLine: sendLine, outlives: outlives, csrfToken: function () {},
+              nothingUndone: function () { told++; return false; },
+              jsonOrExplain: function (r) { return r.json(); },
+              csrfFetch: function (url, token, o) { pages[o.headers['X-Wama-Order'].split('.')[0]] = 1;
+                sent.push(Object.values(JSON.parse(o.body))[0] + (o.keepalive ? '' : ' LOST IF LEFT')
+                  + (/^[a-z0-9]{8,40}[.]\\d+$/.test(o.headers['X-Wama-Order']) ? '' : ' NO RANK'));
+                return new Promise(function (done) { answer = function (no) { done({json: function () { return Promise.resolve(no ? {error: 'no'} : {}); }}); }; }); },
+              postSettings: function (url, body, onDone) { sent.push('undo'); return new Promise(function (done) {
+                answer = function () { onDone({success: true, settings_changed: {tempo: 90}}); done(true); }; }); }};
+            var page = {can_edit: true, value: {}, history: {},
+                        settings: {schema: [{name: 'tempo'}, {name: 'style'}], values: {tempo: 120, style: 'jazz'}}};
+            var fetch = function (url) { return Promise.resolve({ok: true, status: 200,
+                headers: {get: function () { return 'application/json'; }},
+                json: function () { return Promise.resolve(url === '/d' ? page : {targets: {settings: {undo: 0}}}); }}); };
+            """ + _js('common/js/surfaces/wama-surface.js') + """
+            window.WamaSurface.registerBrick = (function (register) { return function (name, brick) {
+                window.held = brick; return register(name, brick); }; })(window.WamaSurface.registerBrick);
+            """ + _js('common/js/surfaces/brick-item-settings.js') + """
+            ctx = window.WamaSurface.mount(el('div'), {pk: 1, data_url: '/d', history_url: '/h', settings_url: '/s',
+                                                       surface: {app: 'x', slots: []}}); 0""")
+        engine.eval("""window.held.mount(el('div'), ctx, {});
+            ctx.on('settings', function (values) { heard.push(Object.assign({}, values)); }); 0""")
+        # Touched, then ↶ at once : the setting leaves first, the step waits for it, and what is touched meanwhile
+        # does not leave before the form has taken the undone value back.
+        turns = lambda: [engine.eval('0') for _ in range(8)]
+        sent = lambda: json.loads(engine.eval('JSON.stringify(sent)'))
+        engine.eval("tempo = 100; listeners.input(); ctx.historyStep({action: 'undo'}); 0")
+        turns()
+        self.assertEqual(['100'], sent())
+        engine.eval('answer(); 0')
+        turns()
+        self.assertEqual(['100', 'undo'], sent())
+        engine.eval('listeners.input(); due(); 0')
+        self.assertEqual(['100', 'undo'], sent(), 'the form still shows the value before the step')
+        engine.eval('heard = []; answer(); 0')
+        turns()
+        engine.eval('tempo = applied[0].tempo; due(); 0')
+        self.assertEqual(['100', 'undo', '90'], sent())
+        said = json.loads(engine.eval(
+            "JSON.stringify({applied: applied, heard: heard, kept: ctx.settings().values, errors: window.errors})"))
+        self.assertEqual([{'tempo': 90}], said['applied'], said)
+        self.assertEqual({'tempo': 90, 'style': 'jazz'}, said['kept'])
+        self.assertEqual({'tempo': 90, 'style': 'jazz'}, said['heard'][0])
+        # Refused : the step would undo the gesture BEFORE it. The next one is not held by an old refusal.
+        engine.eval("sent = []; ctx.historyStep({action: 'undo'}); answer(true); 0")
+        turns()
+        self.assertEqual(([], 1), (sent(), engine.eval('told')))
+        engine.eval("ctx.historyStep({action: 'undo'}); 0")
+        turns()
+        self.assertEqual((['undo'], 1), (sent(), engine.eval('told')))
+        engine.eval('answer(); 0')
+        turns()
+        engine.eval("ctx.saveSettings({tempo: 90}); 0")
+        # Leaving behind a slow server : each brick sent ITS settings, none carries the others, none is lost.
+        engine.eval("""sent = []; pages = {}; tempo = 70; ctx.saveSettings({title: 'A'}); ctx.saveSettings({title: 'B'});
+            ctx.saveSettings({names: 'Ada'}); listeners.input(); leaves.forEach(function (f) { f(); }); 0""")
+        self.assertEqual((['B', 'Ada', '70'], 3), (sent(), engine.eval('Object.keys(pages).length')),
+                         'in the order they were asked, and an older one is set aside by ITS successor alone')
+
+    def test_a_brick_that_holds_its_own_values_takes_back_an_undone_setting(self):
+        """2026-12-27 : levels of the tracks and names of the speakers are settings of the card. Undone, the brick kept
+        them, and its next gesture — which writes them all — brought them back."""
+        from py_mini_racer import MiniRacer
+        engine = MiniRacer()
+        engine.eval(self._FAKE_DOM + """
+            function deep() { var e = el('div'), found = {}, on = {}; e.on = on; e.dataset = {track: 'drums'};
+                e.classList.contains = function () { return false; }; e.closest = function () { return e; };
+                e.querySelector = function (s) { return found[s] = found[s] || deep(); }; e.querySelectorAll = function () { return []; };
+                e.addEventListener = function (type, f) { on[type] = f; }; return e; }
+            document.createElement = deep; window.addEventListener = function () {};
+            var due = null, setTimeout = function (f) { due = f; return 1; }, clearTimeout = function () { due = null; };
+            var bricks = {}, heard = {}, sent = [], stepping = false, gains = {}, drawn = [], stored = {names: {A: 'Ada'}};
+            window.WamaSurface = {registerBrick: function (key, brick) { bricks[key] = brick; }};
+            window.WamaStemMix = {create: function () { return {gains: function () { return gains; },
+                setGain: function (k, g) { gains[k] = g; }, media: {}}; }};
+            window.WamaSegments = {speakers: function () { return ['A']; }};
+            window.WamaParams = {render: function (h, p, o) { drawn.push(o.values.names.A); }};
+            var ctx = {canEdit: true, config: {}, value: function () { return []; },
+                context: function () { return {tracks: {tracks: [{key: 'drums', label: 'D'}, {key: 'bass', label: 'B', gain: 0.5}]}}; },
+                settings: function () { return {schema: [{name: 'names'}], values: stored}; }, addSource: function () {},
+                source: function () { return {key: ''}; }, setSource: function () {}, stepping: function () { return stepping; },
+                on: function (type, f) { (heard[type] = heard[type] || []).push(f); },
+                saveSettings: function (v) { sent.push(v.levels); return Promise.resolve(true); }};
+            function say(type, what) { (heard[type] || []).forEach(function (f) { f(what); }); }
+            """ + _js('common/js/surfaces/brick-stem-mixer.js') + _js('common/js/surfaces/brick-speaker-names.js') + """
+            var mixer = deep(); bricks.stem_mixer.mount(mixer, ctx, {levels: 'levels'});
+            bricks.speaker_names.mount(deep(), ctx, {setting: 'names'});
+            function move(percent) { var row = deep(); row.value = percent; mixer.querySelector('.wama-mixer-rows').on.input({target: row}); } 0""")
+        engine.eval("move(30); say('flush'); stepping = true; move(40); due(); 0")
+        read = lambda name: json.loads(engine.eval(f'JSON.stringify({name})'))
+        self.assertEqual([{'drums': '0.3', 'bass': '0.5'}], read('sent'), 'touched just before the step, then during it')
+        engine.eval("stepping = false; stored = {names: {A: 'Eve'}}; say('history', {settings: {levels: {bass: '0.8'}, names: stored.names}}); due(); 0")
+        self.assertEqual(({'bass': '0.8'}, {'drums': 1, 'bass': 0.8}), (read('sent')[-1], read('gains')))
+        engine.eval("say('history', {settings: {tempo: 90}}); 0")
+        self.assertEqual((['Ada', 'Eve'], {'drums': 1, 'bass': 0.8}), (read('drawn'), read('gains')), 'another setting : nothing moves')
+
     def test_the_blur_watches_the_corrections_not_the_detection(self):
         from wama.anonymizer.function_specs import PIPELINE
         self.assertIn('detection_corrections', PIPELINE.watched_of(PIPELINE.spec('blur')))
@@ -8410,10 +8533,14 @@ class BricksOutsideThePageWriteOnlyWhenDeclaredTest(SimpleTestCase):
             """ % json.dumps(answer))
         else:
             engine.eval('var asked = null;')
-        engine.eval("""var window = this, posted = [];
+        base = (self.SERVED.parent.parent / 'wama-app-base.js').read_text(encoding='utf-8')
+        engine.eval(base[base.index('  const PAGE = '):base.index('  // Lit une réponse JSON en DISANT')]
+                    + """var window = this, posted = [], heard = {}, addEventListener = function () {};
+            var document = {addEventListener: function (name, f) { (heard[name] = heard[name] || []).push(f); }};
             var setTimeout = function () { return 0; }, clearTimeout = function () {};
             var fetch = function () { return new Promise(function () {}); };
-            window.WamaApp = {csrfToken: function () { return 't'; },
+            window.WamaApp = {csrfToken: function () { return 't'; }, sendLine: sendLine, outlives: outlives,
+                nothingUndone: function () { return false; },
                 csrfFetch: function (url, token, opts) { posted.push([url, (opts || {}).body || null]);
                     return Promise.resolve({}); },
                 jsonOrExplain: function () { return {}; }, toast: function () {}};
@@ -8427,6 +8554,7 @@ class BricksOutsideThePageWriteOnlyWhenDeclaredTest(SimpleTestCase):
                 slots: [{brick: 'probe', body: {}}]});
             if (seen.saveSettings) { seen.saveSettings({remix_levels: {drums: '0.5'}}); }
             if (seen.run) { seen.run('remix'); }""" % ('true' if edit else 'false'))
+        self.engine = engine
         return json.loads(engine.eval("""JSON.stringify({canEdit: !!seen.canEdit,
             save: typeof seen.saveSettings, run: typeof seen.run, posted: posted, asked: asked,
             settings: seen.settings ? seen.settings().values : null})"""))
@@ -8453,6 +8581,28 @@ class BricksOutsideThePageWriteOnlyWhenDeclaredTest(SimpleTestCase):
                          'the box is ticked first (it changes what takes place), then nothing goes')
         kernel = self.SERVED.read_text(encoding='utf-8')
         self.assertIn('acts.askUpstreams(surface.reruns)', kernel, 'the ▶ of the page bar asks too')
+
+    def test_a_step_of_the_history_made_elsewhere_passes_behind_the_tab_and_comes_back_to_it(self):
+        """Fresh review, 2026-12-27 : a level moved in the tab, then ↶ in the panel : the level left AFTER the step and
+        wrote the undone value again."""
+        self._ctx(edit=True)
+        read = lambda name: json.loads(self.engine.eval(f'JSON.stringify({name})'))
+        for _ in range(8):
+            self.engine.eval('0')
+        self.engine.eval("""posted = []; var told = [], wait = [], end = null;
+            seen.on('flush', function () { seen.saveSettings({remix_levels: {drums: '0.2'}}); });
+            seen.on('history', function (said) { told.push(said.settings); });
+            function step(pk) { heard['wama:card-step'].forEach(function (f) { f({detail: {wait: wait,
+                url: '/common/api/card/composer/' + pk + '/history/', over: new Promise(function (r) { end = r; })}}); }); }
+            step(17); 0""")
+        self.assertEqual((0, 0, False), (read('posted.length'), read('wait.length'), read('seen.stepping()')), 'another card')
+        self.engine.eval('step(7); 0')
+        self.assertEqual((['/set/7/'], 1, True), ([u for u, _b in read('posted')], read('wait.length'), read('seen.stepping()')))
+        self.engine.eval("""heard['wama:card-settings'].forEach(function (f) { f({detail: {settings: {remix_levels: {drums: '0.9'}},
+            url: '/common/api/card/composer/7/history/'}}); }); end(true); 0""")
+        self.engine.eval('0')
+        self.assertEqual(([{'remix_levels': {'drums': '0.9'}}], {'drums': '0.9'}, False),
+                         (read('told'), read('seen.settings().values.remix_levels'), read('seen.stepping()')))
 
     def test_without_its_host_saying_so_a_brick_outside_the_page_only_reads(self):
         out = self._ctx(edit=False)

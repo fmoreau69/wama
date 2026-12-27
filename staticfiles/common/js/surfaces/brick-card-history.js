@@ -43,6 +43,7 @@
 
     /** L'icône et ce que fait un geste rangé, d'après les outils de la ligne de temps qui le font. */
     function gestureOf(name) {
+        if (name === 'set') return { icon: 'fa-sliders', said: 'réglage changé' };
         var tools = Timeline.EDIT_TOOLS || [];
         for (var i = 0; i < tools.length; i++) if (tools[i][0] === name) return { icon: tools[i][1], said: tools[i][2] };
         return { icon: 'fa-pen', said: name || 'geste' };
@@ -60,10 +61,12 @@
         var g = gestureOf(entry.gesture);
         var meta = [entry.place_label, entry.by, when(entry.at), STATES[entry.state] || ''].filter(Boolean);
         var title = clickable ? 'Revenir à l’état juste après ce geste' : g.said;
+        if (entry.said) title = entry.said + ' — ' + title;      // un réglage : avant → après (2026-12-27)
         return '<li class="wama-gesture-row" data-state="' + esc(entry.state) + '" data-target="' + esc(entry.target) +
             '" data-seq="' + esc(entry.seq) + '"' + (clickable ? ' role="button" tabindex="0"' : '') +
             (current ? ' data-current="1"' : '') + ' title="' + esc(title) + '"><i class="fas ' + esc(g.icon) + '"></i>' +
             '<span class="wama-gesture-what"><b>' + esc(entry.target_label || entry.target) + '</b>' +
+            (entry.said ? '<span class="wama-gesture-said">' + esc(entry.said) + '</span>' : '') +
             '<small>' + esc(meta.join(' · ')) + '</small></span></li>';
     }
 
@@ -178,7 +181,7 @@
         var history = ctx.config.card, url = history.url;
         build(body, { url: url, editable: !!history.editable, page: false, step: function (payload) {
             var App = global.WamaApp;
-            return App && App.postSettings ? App.postSettings(url, JSON.stringify(payload), warnOf) : false;
+            return App && App.stepHistory ? App.stepHistory(url, payload, warnOf) : false;
         } });
         return {};
     }
@@ -189,9 +192,9 @@
         var brick = build(body, { url: url, editable: !!ctx.canEdit && !!url, page: true,
                                   step: function (payload) { return ctx.historyStep(payload, warnOf); } });
         ctx.history.syncButtons();
-        // Relue à chaque pas de la page (`history`) et à chaque écriture (`saved`, un geste de plus),
+        // Relue à chaque pas de la page (`history`) et à chaque geste de plus (`saved`, le texte ; `gesture`, un réglage),
         // et annoncée aux autres vues de la card.
-        ['history', 'saved'].forEach(function (name) {
+        ['history', 'saved', 'gesture'].forEach(function (name) {
             ctx.on(name, function () { brick.reload(); announce(url, body); });
         });
         return { refresh: function () { ctx.history.syncButtons(); } };

@@ -97,6 +97,10 @@
                 });
         });
 
+        // Un pas de l'historique a changé les noms (2026-12-27) : les champs les montrent, sinon « Appliquer » les remettrait.
+        if (ctx.on) ctx.on('history', function (said) {
+            if (said && said.settings && key in said.settings) { shown = null; build(); }
+        });
         build();
         return { refresh: build };
     }
