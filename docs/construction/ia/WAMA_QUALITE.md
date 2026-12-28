@@ -3366,7 +3366,9 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     meilleure moitié.
 >     **Mesure finale (18 audios à référence, sans 008a)** : trois moteurs, **0,3215** contre 0,3451
 >     (Whisper) et 0,3453 (Qwen3-ASR) seuls, soit 7 % d'erreurs en moins ; tous les moteurs (6 à 9),
->     **0,3083**. À DEUX versions, rien ne départage : le résultat est celui du pivot. Limite : 5 655 des
+>     **0,3083**. À DEUX versions, rien ne départage : le résultat est celui du pivot —
+>     mais le GUIDAGE y vaut autant qu'à trois, pour moins de propositions (`TRANSCRIBER_CORRECTION §8.5`,
+>     qui porte aussi le défaut de « Tout accepter »). Limite : 5 655 des
 >     7 789 erreurs restantes sont des mots absents de la version retenue (« euh », « ouais »…).
 >     ⏳ Jamais joué de bout en bout en service au 28/12 (aucune card à plusieurs modèles en base).
 >     ⚠ D'anciennes cards de `008a_EARH`, réunion ÉCARTÉE (§ ci-dessus), portent encore des mesures.

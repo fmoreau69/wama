@@ -626,6 +626,30 @@ meilleure version de trois moteurs ; script en lecture seule, mots faux ou en tr
   minute). Elles portent sur les seuls mots qui diffèrent (2 en médiane), `error` pour les 40 % qui
   touchent un mot rouge. ⏳ À juger par Fabien sur la page d'édition : faut-il ne montrer d'abord que
   les rouges ?
+- 🧭 **Ce n'est pas le WER de la version votée qui juge ce lot, ou pas lui seul** (Fabien, 2026-12-28, dans
+  la session des lots d'évaluation : *« L'intérêt du lot de comparaison/fusion n'est pas seulement
+  d'améliorer le résultat avec la meilleure version, mais de guider la correction manuelle. »*). Se
+  comptent aussi la part à relire, les erreurs trouvées et le nombre de propositions à traiter.
+- **À DEUX moteurs, le guidage tient, et coûte moins** (même jour, mêmes audios, Whisper et Qwen3-ASR) — le
+  texte est celui du pivot, tout désaccord est rouge :
+
+| | 2 moteurs | 3 moteurs |
+|---|---|---|
+| WER du texte proposé | 0,345 | 0,322 |
+| part à relire | 26 % | 30 % |
+| mots faux trouvés | 79 % | 80 % |
+| précision | 54 % | 30 % (rouge seul : 54 %, 45 % des mots faux) |
+| confiance de Whisper, même part | 69 % trouvés, précision 47 % | 74 % trouvés, précision 44 % |
+| propositions par minute | 16 | 26 |
+| WER si le relecteur prend toujours la meilleure alternative | 0,280 | 0,279 |
+
+- ⚠ ⏳ `decision:tout-accepter-les-variantes` — **« Tout accepter » abîme le texte voté** : le bouton
+  (`brick-text-proposals.js`, `all`) applique aussi les mots des autres versions, contre la majorité.
+  Rejoué sur les 18 audios : à trois moteurs, 0,322 → **0,390** (pire que Whisper seul), les rouges
+  seules 0,344 ; à deux, 0,345 → 0,345 (on échange un texte pour l'autre). À trancher par Fabien :
+  l'exclure de la source `variation`, dont chaque proposition se décide une à une (recommandé).
+- ⚠ Une proposition d'un mot répété dans un long passage peut viser la mauvaise occurrence : 9 sur 2 868
+  (`widened` n'élargit que de quelques mots) ; relevé, non corrigé.
 - La confiance et le désaccord ne sont pas encore croisés ; la cohérence LLM n'est pas mesurée ici.
 
 ## 9. Corriger une transcription — le guide
