@@ -106,6 +106,10 @@ python manage.py test <tes modules>      # ciblé, quelques secondes
 > (⚠ sans `--` devant le motif : il fait lire `--include` comme un chemin).
 > Récidive le 2026-11-10 (`tests_mecanismes`, ajouté de mémoire à une liste de modules : 1 erreur
 > sur 1785 tests). ✅ Avant d'envoyer une liste de modules : `ls` de chaque fichier nommé.
+> 🔴 **Un livrable qui agit sur TOUT un geste (un signal `post_delete`, une règle du retrait) ne se cherche pas par
+> son symbole** (vécu le 2026-12-27) : aucun test ne nommait `follow_deletions`, et cinq gardes d'orphelins étaient
+> rouges ou passaient à VIDE dans des modules jamais joués. ✅ Greper le GESTE (`.delete()`, le nom du geste), puis
+> `comm -13` contre les modules déjà vus dans les journaux de la session.
 >
 > Ciblé suffit ici (`/reprise` lance la suite complète à l'ouverture) ; ce qui compte est que
 > **le chiffre reporté au §4 soit MESURÉ dans cette session**, pas recopié du handoff précédent.
@@ -158,7 +162,9 @@ python manage.py test <tes modules>      # ciblé, quelques secondes
 > session). Dans un dépôt à quatre instances, « ce n'est pas moi » est une hypothèse, pas un fait.
 > **Quatre gestes, du moins cher au plus cher — s'arrêter dès que l'un tranche :**
 > 1. **rejouer le test EN ISOLÉ.** Vert isolé + rouge en suite = dépendance d'ORDRE ou course,
->    pas un défaut du code testé ;
+>    pas un défaut du code testé — ou deux COMPTEURS de clés primaires qui coïncident ce jour-là (vécu le
+>    2026-12-27 : `kept_<pk>.md` partagé par deux modèles d'une app) : les aligner par `setval` sur une base de test
+>    À SOI le prouve en un passage ;
 > 2. **rejouer le contrôle sur HEAD sans ses propres modifications** — `git stash push <mes seuls
 >    fichiers>`, mesurer, `git stash pop`. S'il échoue pareil, il **préexiste** : c'est la preuve,
 >    pas l'intuition ;
