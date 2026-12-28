@@ -612,6 +612,56 @@ def _versions(ed, checks):
     ed.release_focus()
 
 
+#: La brique Propositions telle qu'on la voit : ses lignes, le bouton des petits écarts.
+JS_PROPOSALS = """() => {
+    const b = document.querySelector('.wama-proposals-tools [aria-pressed]');
+    return {rows: [...document.querySelectorAll('.wama-proposal')].map(r => {
+                const n = r.querySelector('.wama-proposal-text ins'); return n ? n.textContent.trim() : ''; }),
+            minors: b && !b.classList.contains('d-none') ? b.textContent.trim() : '',
+            pressed: b ? b.getAttribute('aria-pressed') : null}; }"""
+
+
+def _proposals(ed, checks, transcript):
+    """Les PETITS ÉCARTS entre versions (2026-12-28) : un verbatim les montre, le bouton les masque et les
+    rend ; une card à LIRE (`coherence_rewording`) s'ouvre sans eux ; « Tout accepter » n'applique que ce
+    qui se voit. Joué en dernier : la page se recharge."""
+    from .ui_smoke import _in_plain_thread
+    page, button = ed.page, '.wama-proposals-tools [aria-pressed]'
+    read = lambda: page.evaluate(JS_PROPOSALS)
+    seen = read()
+    checks.append((len(seen['rows']) == 2 and seen['minors'] == '1 petit écart' and seen['pressed'] == 'true',
+                   f"verbatim : tout est montré ({seen})"))
+    page.click(button)
+    page.wait_for_timeout(SETTLE_MS)
+    hidden = read()
+    checks.append((len(hidden['rows']) == 1 and hidden['pressed'] == 'false', f"petit écart masqué ({hidden})"))
+    page.click(button)
+    page.wait_for_timeout(SETTLE_MS)
+    checks.append((read() == seen, "remontré par le même bouton"))
+    model = type(transcript)
+    _in_plain_thread(lambda: model.objects.filter(pk=transcript.pk).update(coherence_rewording=True))
+    page.reload(wait_until='networkidle', timeout=45000)
+    page.wait_for_selector('.wama-proposal', timeout=30000)
+    page.wait_for_timeout(800)
+    opened = read()
+    checks.append((len(opened['rows']) == 1 and opened['pressed'] == 'false', f"card à lire : masqué d'emblée ({opened})"))
+    page.click('.wama-proposals-tools .btn-outline-success')
+    page.wait_for_timeout(SETTLE_MS)
+    texts = ' '.join(ed.state()['texts'])
+    checks.append(('euh' not in texts and 'treize' in texts, f"« Tout accepter » laisse le masqué ({texts})"))
+
+
+def _with_proposals(transcript):
+    """Deux désaccords entre versions sur le témoin : une hésitation, et un mot qui change le sens."""
+    from wama.common.services import text_proposals
+    type(transcript).objects.filter(pk=transcript.pk).update(language='fr', coherence_rewording=False)
+    transcript.refresh_from_db()
+    value = transcript.corrected_segments_json or transcript.segments_json
+    text_proposals.replace(transcript, 'variation', [
+        text_proposals.proposal(s['start_time'], word, other) for s in value
+        for word, other in (('deux', 'euh deux'), ('trois', 'treize')) if word in s['text']])
+
+
 def _with_a_leveled_version(transcript):
     """Le témoin reçoit la sortie du process `level` : une copie de son audio, rangée comme une
     sortie de la card (`leveled_audio`), le nivellement demandé. Rend le chemin à retirer."""
@@ -633,6 +683,7 @@ def check_editor_parity(form=None):
     from django.urls import reverse
     from playwright.sync_api import sync_playwright
 
+    from wama.common.services import text_proposals
     from wama.common.services.nightly_tests import SkipScenario
     from wama.transcriber.workers import WRITE_TTL, write_channel
     from .ui_smoke import _garde_de_montage, _test_account_id, _test_session_key, _total_nettoye
@@ -648,6 +699,7 @@ def check_editor_parity(form=None):
         made = _mount_transcripts(uid, count=1, gap=True, corrected=True)
         pk = made[0].pk
         leveled = _with_a_leveled_version(made[0])
+        _with_proposals(made[0])
         name, extra = selectors.pop('url')
         url = BASE_URL.rstrip('/') + reverse(name, args=[*extra, pk])
         selectors['player'] = selectors['player'].format(pk=pk)
@@ -672,10 +724,11 @@ def check_editor_parity(form=None):
                             page.wait_for_timeout(800)
                             ed = _Editor(page, selectors)
                             parts = (_transport, _shuttle, _keys_after_click, _navigation, _editing, _bornes,
-                                     _toggles, lambda e, c: _writing(e, c, seed), _panel, _views, _versions)
+                                     _toggles, lambda e, c: _writing(e, c, seed), _panel, _views, _versions,
+                                     lambda e, c: _proposals(e, c, made[0]))
                             labels = ('Transport', 'Shuttle', 'Clavier après un clic', 'Navigation', 'Édition',
                                       'Bornes', 'Bascules',
-                                      "Modes d'écriture", 'Volet', 'Vues', 'Versions')
+                                      "Modes d'écriture", 'Volet', 'Vues', 'Versions', 'Propositions')
                             for part, label in zip(parts, labels):
                                 checks = []
                                 try:
@@ -697,6 +750,7 @@ def check_editor_parity(form=None):
             cache.delete(results_key)
             _drop_new_sessions(sessions_before)
             for t in made:
+                text_proposals.forget(t)
                 try:
                     t.audio.delete(save=False)
                 except Exception:
@@ -720,7 +774,8 @@ def register_editor_scenarios():
                      "en saisie, Tab, modes Navigation/Édition, coupe, "
                      "fusions, compactage, locuteur, relecture, enregistrement, terminer, outil Bornes, "
                      "modes d'écriture et propositions, titre, intervenants, dernière transcription, "
-                     "onde, minimap, carte de chaleur, ▶ de segment, surlignage — sondé par l'audio, "
+                     "onde, minimap, carte de chaleur, ▶ de segment, surlignage, petits écarts "
+                     "entre versions masqués ou montrés — sondé par l'audio, "
                      "le DOM et le corps des écritures refusées"),
         run=lambda ctx: check_editor_parity(),
         timeout_s=480, vram_gb=0.0,

@@ -11,6 +11,9 @@
  *   • ✗ écarte : dit au serveur, remis d'un clic tant que la page est ouverte.
  *   • un clic montre le passage : `passage` (texte) ou `select` et la lecture (segments).
  *   • une proposition sans remplacement ne fait que SIGNALER : on corrige à la main, ou on écarte.
+ *   • les PETITS ÉCARTS (hésitations, répétitions, ponctuation : `minor`, dit par le serveur) : montrés pour un
+ *     verbatim, masqués pour un texte à lire (`coherent_reading` du contexte de la page), et un bouton
+ *     passe de l'un à l'autre. Masqués, ils ne sont ni effacés ni emportés par « Tout accepter ».
  *   • « Demander » : une consigne sur tout le texte, la section ou le segment choisi. La page
  *     s'enregistre d'abord — le serveur travaille sur le texte qu'on lit.
  */
@@ -50,7 +53,12 @@
         var all = el('button', 'btn btn-xs btn-outline-success', 'Tout accepter');
         all.type = 'button';
         all.title = 'Appliquer toutes les propositions qui remplacent — un seul cran, Ctrl+Z annule tout';
+        // `null` : la personne n'a pas choisi sur cette page, la card décide.
+        var minorHidden = null;
+        var minors = el('button', 'btn btn-xs btn-outline-secondary d-none');
+        minors.type = 'button';
         tools.appendChild(count);
+        tools.appendChild(minors);
         tools.appendChild(all);
 
         var list = el('div', 'wama-proposal-list');
@@ -142,12 +150,25 @@
             return node;
         }
 
+        function hides() {
+            return minorHidden === null ? !!((ctx.context && ctx.context()) || {}).coherent_reading : minorHidden;
+        }
+        function masked(p) { return !!p.minor && hides(); }
+
         function render() {
-            var value = ctx.value(), shown = [];
+            var value = ctx.value(), shown = [], small = 0;
             items.forEach(function (p) {
                 var place = Rules.pending(value, p);
-                if (place) shown.push([p, place]);
+                if (!place) return;
+                if (p.minor) small += 1;
+                if (!masked(p)) shown.push([p, place]);
             });
+            minors.classList.toggle('d-none', !small);
+            minors.textContent = small + (small > 1 ? ' petits écarts' : ' petit écart');
+            minors.setAttribute('aria-pressed', String(!hides()));
+            minors.classList.toggle('active', !hides());
+            minors.title = (hides() ? 'Montrer' : 'Masquer') + ' les écarts d’hésitation, de répétition ou de ponctuation : ' +
+                'ils comptent pour un verbatim, pas pour le sens. Masquer n’efface rien.';
             var open = shown.filter(function (s) { return !refused[s[0].id]; });
             count.textContent = String(open.length);
             count.title = open.length + ' passage(s) à décider';
@@ -158,6 +179,7 @@
             if (!shown.length) {
                 list.appendChild(el('div', 'wama-revision-empty',
                     !url ? 'Propositions indisponibles ici.' : !loaded ? 'Chargement…'
+                        : small ? 'Il ne reste que des petits écarts, masqués.'
                         : items.length ? 'Tout est décidé.' : 'Aucune proposition sur ce texte.'));
             }
             list.scrollTop = kept;
@@ -200,8 +222,9 @@
             else show(p);
         });
         all.addEventListener('click', function () {
-            accept(items.filter(function (p) { return !refused[p.id]; }));
+            accept(items.filter(function (p) { return !refused[p.id] && !masked(p); }));
         });
+        minors.addEventListener('click', function () { minorHidden = !hides(); render(); });
 
         // ── Lire, et suivre une demande ─────────────────────────────────────────────────────
         function busy(on) { send.disabled = on; wish.disabled = on; }

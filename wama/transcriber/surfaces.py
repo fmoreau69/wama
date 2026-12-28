@@ -116,7 +116,10 @@ register_surface(Surface(
     # Le ✎ de la card dit brouillon / corrigé d'après l'état que la correction PORTE — sans lire
     # les segments, que la file ne charge pas (`Transcript.QUEUE_DEFERRED_FIELDS`).
     edit_state=lambda t: t.correction_status if t.correction_status in ('draft', 'done') else 'none',
-    context={'corrected': lambda t: bool(t.corrected_segments_json), 'facts': _facts},
+    # `coherent_reading` : la card demande-t-elle un texte à LIRE (réunion, compte rendu) ou un verbatim ?
+    # Le réglage qui le dit déjà (`coherence_rewording`) choisit ce que les propositions montrent d'abord.
+    context={'corrected': lambda t: bool(t.corrected_segments_json), 'facts': _facts,
+             'coherent_reading': lambda t: bool(t.coherence_rewording)},
     # L'élément témoin des vignettes du catalogue des briques (nocturne) : un audio et trois
     # segments, une transcription réussie — rien n'est lancé.
     witness={'audio': '.wav', 'status': 'SUCCESS',

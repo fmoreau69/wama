@@ -6636,8 +6636,9 @@ def list_text_proposals(user, app: str, pk: int) -> dict:
         pk:  item id.
 
     Returns:
-        {"proposals": [{"id", "passage", "replacement", "reason", "source_label"}], "total",
-         "request", "page": url of the edit page} or {"error"}
+        {"proposals": [{"id", "passage", "replacement", "reason", "source_label", "minor"}], "total",
+         "request", "page": url of the edit page} or {"error"} — `minor`: only hesitations,
+        repetitions or punctuation differ (it matters for a verbatim, not for the meaning).
     """
     if refusal := _signed_in_refusal(user, 'Lecture') or _app_closed(user, app):
         return refusal
@@ -6651,7 +6652,7 @@ def list_text_proposals(user, app: str, pk: int) -> dict:
     from wama.common.surfaces import surfaces_of
     key = next(s.key for s in surfaces_of(app) if s.proposes)
     left = [p for p in payload['proposals'] if pending(page['value'], p)]
-    return {'proposals': [{k: p[k] for k in ('id', 'passage', 'replacement', 'reason', 'source_label')}
+    return {'proposals': [{k: p[k] for k in ('id', 'passage', 'replacement', 'reason', 'source_label', 'minor')}
                           for p in left[:40]],
             'total': len(left), 'request': payload.get('request') or {},
             'page': f'/common/surface/{app}/{key}/{pk}/'}

@@ -42,6 +42,10 @@ import re
 SOURCES = {'coherence': 'Contrôle de cohérence', 'second_reading': 'Seconde lecture',
            'request': 'Votre demande', 'propagation': 'Corrigé ailleurs',
            'variation': 'Autre version'}
+
+#: Les producteurs dont une proposition est un simple DÉSACCORD entre deux sorties — pas une correction
+#: raisonnée : eux seuls se trient par la nature de la différence (`minor`, 2026-12-28).
+DISAGREEMENTS = ('second_reading', 'variation')
 SEVERITIES = ('warn', 'error')
 #: Une proposition plus longue que ceci n'est plus une correction : le producteur a dérivé.
 MAX_PASSAGE = 8000
@@ -432,14 +436,26 @@ def add(item, source: str, proposals, *, model_key: str = '') -> int:
     return len(fresh) + again
 
 
+def minor(source: str, passage: str, replacement: str, language: str) -> bool:
+    """Un PETIT ÉCART : un désaccord fait de seules hésitations ou répétitions (`error_nature`), ou des
+    MÊMES mots écrits autrement (ponctuation, « 6 » pour « six » : nature vide) — ce que la lecture
+    « cohérence » ne montre pas, et que « verbatim » garde. Dans une langue sans vocabulaire déclaré,
+    une hésitation ne se reconnaît pas : elle reste montrée."""
+    from wama.common.services.error_nature import MINOR_NATURES, difference_nature
+    return source in DISAGREEMENTS and difference_nature(passage, replacement, language) in ('', *MINOR_NATURES)
+
+
 def rows(item) -> list:
     """Les propositions de l'élément telles que la page et l'assistant les lisent, dans l'ordre du
     texte. Les écartées n'y sont plus ; les acceptées y restent : annulées, elles redeviennent
-    proposées (la page les retrouve par leur passage)."""
+    proposées (la page les retrouve par leur passage). `minor` se calcule à la lecture : rien n'en est
+    gardé, une liste de mots complétée vaut aussitôt pour les propositions déjà faites."""
     from wama.common.models import TextProposal
+    language = getattr(item, 'language', '') or ''
     return [{'id': line.pk, 'source': line.source, 'source_label': SOURCES.get(line.source, line.source),
              'at': line.at, 'passage': line.passage, 'replacement': line.replacement,
-             'reason': line.reason, 'severity': line.severity, 'state': line.state}
+             'reason': line.reason, 'severity': line.severity, 'state': line.state,
+             'minor': minor(line.source, line.passage, line.replacement, language)}
             for line in _lines(item).exclude(state=TextProposal.REJECTED).order_by('at', 'pk')]
 
 

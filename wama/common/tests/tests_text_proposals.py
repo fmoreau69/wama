@@ -9,7 +9,9 @@ What these guards hold, whatever the app :
     page is saved ;
   • every coherence check has a page where its proposals are applied ;
   • a word corrected by hand is proposed where it comes back, in the text and in the batch ;
-  • the judge of two readings answers for each proposal, whichever order it was shown in.
+  • the judge of two readings answers for each proposal, whichever order it was shown in ;
+  • a disagreement made of hesitations, repetitions or punctuation alone is said `minor` : hidden for a text to read,
+    kept for a verbatim, never applied while hidden.
 """
 import json
 from pathlib import Path
@@ -179,6 +181,23 @@ class ReviewTest(SimpleTestCase):
         self.assertIn(f'{silent} désaccord(s) sur 30', notes[0]['title'])
 
 
+class MinorDifferencesTest(SimpleTestCase):
+
+    def test_only_a_disagreement_that_changes_no_meaning_is_minor(self):
+        said = [tp.minor(*case) for case in (
+            ('variation', 'je pense', 'euh je pense', 'fr'), ('variation', 'euh', '', 'fr'),
+            ('second_reading', 'je je pense', 'je pense', 'fr'),
+            ('variation', '. Non,', 'non', 'fr'), ('variation', 'civis,', '« civis »', 'fr'),   # the same word
+            ('variation', 'ne vient pas', 'ne vient', 'fr'),       # a lost « pas » turns the meaning round
+            ('variation', 'oui', '', 'fr'),                        # a « oui » may be an answer
+            ('coherence', 'euh je pense', 'je pense', 'fr'),       # a reasoned correction, not a disagreement
+            ('variation', 'je pense', 'euh je pense', 'xx'), ('variation', 'je pense', 'euh je pense', ''))]
+        self.assertEqual([True] * 5 + [False] * 5, said)
+
+    def test_every_disagreement_source_is_a_known_producer(self):
+        self.assertLessEqual(set(tp.DISAGREEMENTS), set(tp.SOURCES))
+
+
 class StoredProposalsTest(TestCase):
 
     @classmethod
@@ -252,6 +271,7 @@ class StoredProposalsTest(TestCase):
         seen = T.list_text_proposals(self.owner, 'describer', self.item.pk)
         self.assertNotIn('error', seen, seen)
         self.assertEqual((2, [self.wrong, self.doubtful]), (seen['total'], [p['id'] for p in seen['proposals']]))
+        self.assertEqual([False, False], [p['minor'] for p in seen['proposals']])
         got = T.decide_text_proposals(self.owner, 'describer', self.item.pk,
                                       accept=[self.wrong, self.doubtful], reject=[self.doubtful])
         self.assertEqual(([self.wrong], 1), (got.get('accepted'), got.get('rejected')), got)

@@ -552,9 +552,16 @@ Mesuré sur trois réunions (13 584 mots) : Whisper 28,9 % → 24,5 %, VibeVoice
 tableau entier est dans le rapport (`/reports/transcription/`), généré de la base. Bornes : listes de mots
 provisoires, français et anglais seulement ; « cohérence » ne se compare qu'à « cohérence ». Mesures
 d'avant : complétées sans être refaites (`measure_checks --natures`, 398 classées, 98 sans vocabulaire).
-⏳ Le même tri dans les propositions de la page (`difference_nature`, `MINOR_NATURES` : en cohérence les petits
-écarts sont masqués, jamais effacés ; en verbatim ils restent proposés), et le choix du taux par l'usage de
-la card (entretien ou réunion).
+✅ **Le même tri dans les propositions de la page** (2026-12-28, `text_proposals.minor`, calculé à la lecture) :
+un désaccord entre deux sorties (`DISAGREEMENTS` : autres versions, seconde lecture) fait de seules hésitations,
+répétitions ou ponctuations est un « petit écart ». Un bouton de la brique les masque ou les montre, avec leur
+nombre ; masqués, ils ne sont ni effacés ni emportés par « Tout accepter ». D'emblée : montrés (verbatim), sauf
+quand la card demande un texte à lire — `coherence_rewording`, le réglage qui le dit déjà. L'assistant les
+reçoit marqués (`minor`). Geste : `transcriber.editor_parity`, « Propositions ».
+⚠ **L'effet mesuré est petit** (18 audios, 117 min, trois moteurs) : 26,2 → 24,2 propositions par minute (238 masquées sur 3 072) ; à deux moteurs, 18,9 → 17,8 (112 sur 1 853). La moitié du
+reste porte sur des mots qui changent le sens, un cinquième sur des mots de liaison, que la règle garde : ce qui
+allégera la relecture est leur ORDRE (les rouges d'abord), pas un masque plus large.
+⏳ Le choix du TAUX (verbatim ou cohérence) par l'usage de la card (entretien ou réunion).
 ⚠ Le contrat de `common/prompt_skills/` est explicitement « enrichissement de prompt génératif,
 sortie = le prompt enrichi seul » : un skill de contrôle qualité **n'y entre pas tel quel** — le
 traiter comme un `kind` distinct plutôt que de le faire rentrer au chausse-pied.
