@@ -458,14 +458,16 @@ class AccountsPageTests(TestCase):
         directory.preregister(['zoe.martin'])
         zoe = User.objects.get(username='zoe.martin')
         before = User.objects.count()
-        for client_user in (None, self.plain):
+        # Un geste SANS session est refusé avant la vue (403, `AppAccessMiddleware`) depuis qu'aucune app ne
+        # s'ouvre sans compte (2026-12-27) ; un compte sans le droit, lui, est renvoyé par la vue.
+        for client_user, refused in ((None, 403), (self.plain, 302)):
             if client_user is not None:
                 self.client.force_login(client_user)
-            self.assertEqual(302, self._post('accounts:users-activate', {'ids': [zoe.pk]}).status_code)
+            self.assertEqual(refused, self._post('accounts:users-activate', {'ids': [zoe.pk]}).status_code)
             self.assertEqual(302, self.client.get(reverse('accounts:directory-lookup'),
                                                   {'q': 'LAB-A'}).status_code)
-            self.assertEqual(302, self._post('accounts:directory-preregister',
-                                             {'usernames': ['lea.roux']}).status_code)
+            self.assertEqual(refused, self._post('accounts:directory-preregister',
+                                                 {'usernames': ['lea.roux']}).status_code)
         zoe.refresh_from_db()
         self.assertFalse(zoe.is_active)
         self.assertEqual(before, User.objects.count())
