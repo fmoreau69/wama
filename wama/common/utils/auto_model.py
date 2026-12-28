@@ -625,6 +625,18 @@ def same_intent(app_id: str, item, name: str, before, after) -> bool:
     return read_quality_intent(after if empty[0] else before) == quality_intent_of(blank, app_id)
 
 
+def usage_unread(app_id: str, item, name: str) -> bool:
+    """Le réglage `name` de la card est-il un USAGE que rien ne lit au lancement ? Il ne fait que CLASSER les
+    modèles d'un tirage « auto » (`options_resolution.usage`) : quand chaque select qui le nomme désigne un
+    modèle, le changer ne change aucun résultat (2026-12-28 — l'usage reste réglable alors, il propose la
+    fidélité). Faux pour tout autre réglage."""
+    selects = [f.get('name') for f in catalog_fields(app_id)
+               if (f.get('options_resolution') or {}).get('usage') == name]
+    named = [value for select in selects
+             for value in several_values(getattr(item, select, None)) or [getattr(item, select, None)]]
+    return bool(named) and not any(is_auto(value) for value in named)
+
+
 def resolve_model_choice(requested, *, app_id=None, spec=None, fallback=None, item=None,
                          user=None, ctx=None, field=None, **overrides):
     """Valeur finale du modèle pour un lancement : `requested` explicite, sinon tirage.

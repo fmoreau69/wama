@@ -7801,6 +7801,17 @@ class TrackLanesTest(SimpleTestCase):
         self.assertEqual(out[2][0], out[2][2])
         self.assertNotEqual(out[2][0], out[2][1], 'no stated attribute : two tones, to see the cuts')
         self.assertEqual(self._eval('return T.SEVERITY_COLORS;'), out[3][:3])
+        # The first notch has two shades (`shade_by`, 2026-12-28) ; the others, and a mark that does not
+        # say it, keep theirs ; a track that states no shade never shows the pale one.
+        frank, pale, unsaid, orange, unstated = self._eval('''
+            var t = {color_by: 'level', scale: 'severity', steps: ['ok', 'warn', 'error'], shade_by: 'same'};
+            return [T.colorOf(t, {level: 'ok', same: true}), T.colorOf(t, {level: 'ok', same: false}),
+                    T.colorOf(t, {level: 'ok'}), T.colorOf(t, {level: 'warn', same: false}),
+                    T.colorOf({color_by: 'level', scale: 'severity', steps: t.steps}, {level: 'ok', same: false})];
+        ''')
+        self.assertEqual([frank, frank, frank], [out[3][0], unsaid, unstated])
+        self.assertEqual(out[3][1], orange)
+        self.assertNotIn(pale, out[3])
         self.assertEqual(out[3][3], out[4], 'out of the steps, or no value : unknown')
         calm, critical, middle, beyond = out[5]
         self.assertEqual(('hsl(120, 70%, 42%)', 'hsl(0, 70%, 42%)', 'hsl(60, 70%, 42%)', calm),

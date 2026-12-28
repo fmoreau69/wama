@@ -66,7 +66,7 @@ class CorrectionIsADeclaredSurfaceTest(SimpleTestCase):
         self.assertEqual('Terminer la correction', found.finish)
         # + the version listened to, kept on the card (`sources_setting`, 2026-10-22), read and
         # written with them without being said twice (`page_settings`, 2026-10-27).
-        self.assertEqual(('title', 'meeting_date', 'speaker_map'), found.settings)
+        self.assertEqual(('title', 'meeting_date', 'fidelity', 'speaker_map'), found.settings)
         self.assertEqual(found.settings + ('listened_sources',), found.page_settings())
         self.assertEqual({'retime', 'write_cursor', 'write_results', 'suggest_speakers'}, set(found.routes))
 
@@ -197,7 +197,7 @@ class CorrectionSurfaceEndToEndTest(TestCase):
         self.assertEqual('bonjour', data['value'][0]['text'])
         self.assertEqual('SPEAKER_00', data['value'][0]['speaker_id'], 'speakers in canonical form')
         self.assertEqual('bonjour', data['reads']['latest'][0]['text'], 'the ASR output, read beside')
-        self.assertEqual({'title', 'meeting_date', 'speaker_map', 'listened_sources'},
+        self.assertEqual({'title', 'meeting_date', 'fidelity', 'speaker_map', 'listened_sources'},
                          {p['name'] for p in data['settings']['schema']})
 
     def test_finishing_marks_the_correction_done_and_rebuilds_the_rows(self):
@@ -224,6 +224,22 @@ class CorrectionSurfaceEndToEndTest(TestCase):
         self.item.refresh_from_db()
         self.assertEqual('done', self.item.correction_status)
         self.assertEqual(['bonjour à tous'], [s.text for s in self.item.segments.order_by('order')])
+
+    def test_the_fidelity_is_set_on_the_page_and_relaunches_nothing(self):
+        """2026-12-28 (Fabien : « sélectionnable par l'utilisateur dans les réglages et sur la page
+        d'édition ») : one setting, both places ; it reads a result, it never makes one."""
+        from wama.common.surfaces import surface
+        from wama.common.utils.param_schema import schema_for_app
+        page = surface('transcriber', 'correct')
+        self.assertIn('fidelity', page.settings)
+        document = next(slot for slot in page.slots if slot.id == 'document')
+        self.assertIn('fidelity', document.options['fields'])
+        field = next(p for p in schema_for_app('transcriber') if p['name'] == 'fidelity')
+        self.assertFalse(field.get('stales'))
+        self.assertEqual(['auto', 'verbatim', 'coherence'], [c[0] for c in field['choices']])
+        for usage, expected in (('interview', 'verbatim'), ('meeting', 'coherence'), ('auto', 'coherence')):
+            self.item.usage = usage
+            self.assertEqual(expected, page.context['usage_fidelity'](self.item))
 
     def test_title_date_and_names_go_through_the_common_settings_route(self):
         answer = self.client.post(f'/transcriber/settings/{self.item.pk}/', json.dumps({

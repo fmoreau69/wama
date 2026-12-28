@@ -528,6 +528,22 @@ class WhatALaunchReplaysTest(TestCase):
         item.engine = 'demo:small'
         self.assertEqual({'render'}, pipeline.refresh(item))
 
+    def test_an_usage_nothing_reads_stales_nothing(self):
+        """2026-12-28 : the usage only ranks an « auto » draw. Always on screen since it also proposes the
+        fidelity, it must not ask to redo a transcription made by a model the card NAMES."""
+        field = [{'name': 'engine', 'options_resolution': {'usage': 'usage'}}]
+        for engine, staled in (('demo:big', set()), (['demo:big', 'demo:small'], set()),
+                               ('auto', {'render'}), (['auto'], {'render'})):
+            with self.subTest(engine=engine), \
+                    mock.patch('wama.common.utils.auto_model.catalog_fields', return_value=field):
+                pipeline = AppPipeline('demo_pipeline', (
+                    ProcessSpec('plan', watched=('prompt',)),
+                    ProcessSpec('render', depends_on=('plan',), watched=('engine', 'usage'))), label='Demo')
+                item = _Element(engine=engine, usage='auto')
+                self._both_played(pipeline, item)
+                item.usage = 'interview'
+                self.assertEqual(staled, pipeline.refresh(item))
+
     def test_another_setting_that_moved_is_never_settled_by_the_model_rule(self):
         pipeline, item = self._with_an_engine('demo:big')
         self._drawing('demo:big')

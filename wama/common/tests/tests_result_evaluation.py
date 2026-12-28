@@ -11,7 +11,7 @@ import tempfile
 
 from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 
 from wama.common.services import result_evaluation as evaluation
 
@@ -242,13 +242,61 @@ class SpokenResultTest(_WitnessSurface):
         self.assertEqual({'hesitation': 1, 'repetition': 1, 'link': 1},
                          {n['key']: n['errors'] for n in view['natures']['natures'] if n['errors']})
         self.assertEqual(round(1 / 6, 4), view['natures']['coherence']['rate'])
-        self.assertIn('cohérence : 16.7 %', evaluation.evaluation_text(view))
+        said = evaluation.evaluation_text(view)
+        self.assertLess(said.index('Verbatim (mot à mot) : 37.5 %'), said.index('Cohérence (le sens) : 16.7 %'), said)
         summary = evaluation.batch_evaluation(SURFACE, items)
         self.assertEqual((37.5, 16.7), (summary['models'][0]['primary_percent'],
                                         summary['models'][0]['coherence_percent']))
         from django.template.loader import render_to_string
         line = render_to_string('common/_batch_evaluation_line.html', {'batch_info': {'evaluation': summary}})
-        self.assertIn('wama-batch-evaluation-coherence', line)
+        self.assertIn('data-fidelity="coherence"', line)
+
+    def test_the_rate_put_forward_is_the_one_the_cards_ask_for(self):
+        """2026-12-28 (Fabien) : verbatim for an interview, coherence for everything else, « Auto »
+        included, and the person's own choice first. It orders the line of the lot ; the metric it is
+        measured by, and the spread, stay the verbatim's."""
+        from types import SimpleNamespace
+        from wama.common.manifests.builtin.dataset import fidelity_of
+        asked = [(usage, own, fidelity_of(SimpleNamespace(usage=usage, fidelity=own)))
+                 for usage, own in (('auto', 'auto'), ('interview', 'auto'), ('meeting', 'auto'),
+                                    ('meeting', 'verbatim'), ('interview', 'coherence'), ('', ''))]
+        self.assertEqual(['coherence', 'verbatim', 'coherence', 'verbatim', 'coherence', 'coherence'],
+                         [found for *_asked, found in asked], asked)
+        self.assertEqual('verbatim', fidelity_of(SimpleNamespace()), 'a card without the setting : as before')
+
+        # The first says the sense and drops the hesitations ; the second is word for word, but one wrong word.
+        faithful, exact = 'le chat dort sur le tapis', 'euh le le chat dort sur le tapir'
+        cards = [self._item(faithful, model='sense'), self._item(exact, model='letter')]
+        self._measured(items=cards)
+
+        def lot(*fidelities):
+            for card, fidelity in zip(cards, fidelities):
+                card.fidelity = fidelity
+            return evaluation.batch_evaluation(SURFACE, cards)
+        self.assertEqual(('verbatim', ['composer:letter', 'composer:sense']),
+                         (lot('verbatim', 'verbatim')['front'],
+                          [m['model_key'] for m in lot('verbatim', 'verbatim')['models']]))
+        self.assertEqual(('coherence', ['composer:sense', 'composer:letter']),
+                         (lot('coherence', 'coherence')['front'],
+                          [m['model_key'] for m in lot('coherence', 'coherence')['models']]))
+        self.assertEqual('verbatim', lot('coherence', 'verbatim')['front'], 'cards that disagree : the strict one')
+        for fidelity in ('verbatim', 'coherence'):
+            cards[0].fidelity = fidelity
+            view = evaluation.item_evaluation(SURFACE, cards[0])
+            self.assertEqual(fidelity, view['front'][0]['fidelity'])
+            self.assertEqual({'verbatim': 0.25, 'coherence': 0.0},
+                             {rate['fidelity']: rate['value'] for rate in view['front']})
+            self.assertEqual(['wer', 'cer'], [m['metric'] for m in view['metrics']], 'the metrics keep their order')
+
+    def test_the_line_of_the_lot_shows_the_asked_rate_first_and_the_other_beside(self):
+        from django.template.loader import render_to_string
+        import re
+        for fidelity, shown in (('verbatim', ['verbatim', 'coherence']), ('coherence', ['coherence', 'verbatim'])):
+            items = self._measured(items=[self._item('le chat dort sous le tapis')])
+            items[0].fidelity = fidelity
+            line = render_to_string('common/_batch_evaluation_line.html', {
+                'batch_info': {'evaluation': evaluation.batch_evaluation(SURFACE, items)}})
+            self.assertEqual(shown, re.findall(r'data-fidelity="(\w+)"', line)[:2], line)
 
     def test_a_lot_with_one_element_that_has_no_coherence_shows_none(self):
         """A rate over part of the corpus would be read next to a WER over all of it."""
@@ -289,8 +337,12 @@ class SpokenResultTest(_WitnessSurface):
         self.assertIn('1 à remesurer', out.getvalue().splitlines()[0])
 
     def test_a_language_without_vocabulary_keeps_its_wer_alone(self):
-        view = evaluation.item_evaluation(SURFACE, self._measured(language='nl')[0])
+        items = self._measured(language='nl')
+        items[0].fidelity = 'coherence'
+        view = evaluation.item_evaluation(SURFACE, items[0])
         self.assertIsNone(view['natures'])
+        self.assertIsNone(view['front'], 'one rate only : nothing to put forward')
+        self.assertEqual('verbatim', evaluation.batch_evaluation(SURFACE, items)['front'])
         self.assertIsNotNone(view['metrics'][0]['value'])
 
     def test_the_common_renderer_draws_the_natures(self):
@@ -312,6 +364,48 @@ class SpokenResultTest(_WitnessSurface):
         self.assertIn('data-nature="hesitation"', html)
         self.assertIn('16.7 %', html)
         self.assertNotIn('data-nature', drawn({**view, 'natures': None}))
+        # Two rates, the asked one first ; the errors under the common terms, their own words on hover.
+        self.assertLess(html.index('data-fidelity="verbatim"'), html.index('data-fidelity="coherence"'))
+        asked = drawn({**view, 'front': list(reversed(view['front']))})
+        self.assertLess(asked.index('data-fidelity="coherence"'), asked.index('data-fidelity="verbatim"'))
+        self.assertNotIn('data-fidelity', drawn({**view, 'front': None}))
+        self.assertIn('Faux négatifs', html)
+        self.assertIn('data-outcome="false_negative" title="mots oubliés', html)
+
+
+class CommonOutcomesTest(SimpleTestCase):
+    """2026-12-28 (Fabien : « ce qui est général à tout process sont les vrais/faux positifs/négatifs. On
+    spécialise par app et avec les usages ») — `catalog/outcomes` READS the counts each measure already
+    keeps, by its unit, and says them in the same four terms."""
+
+    def test_every_measure_of_text_and_speakers_is_said_in_the_common_terms(self):
+        from wama.common.catalog.outcomes import outcomes
+        from wama.common.services.diarization_metrics import DiarizationRate
+        from wama.common.services.text_metrics import word_error_rate
+        words = outcomes(word_error_rate('le chat dort sur le tapis', 'le chien dort le tapis rouge').as_dict())
+        self.assertEqual((4, 1, 1, 1, None), tuple(words[k] for k in (
+            'true_positive', 'false_negative', 'false_positive', 'confusion', 'true_negative')))
+        self.assertEqual((0.6667, 0.6667), (words['precision'], words['recall']))
+        speech = outcomes(DiarizationRate(unit='second', rate=0.6, missed=2.0, false_alarm=1.0, confusion=3.0,
+                                          reference_length=10.0, collar=0.0).as_dict())
+        self.assertEqual((5.0, 2.0, 1.0, 3.0, ' s'), tuple(speech[k] for k in (
+            'true_positive', 'false_negative', 'false_positive', 'confusion', 'symbol')))
+
+    def test_a_result_without_text_is_said_in_the_same_terms(self):
+        """Boxes against a truth, as the detection bench keeps them : no text anywhere."""
+        from wama.common.catalog.outcomes import outcomes, words_of
+        found = outcomes({'unit': 'object', 'errors': 3, 'false_positives': 2, 'reference_length': 10})
+        self.assertEqual((7, 3, 2, 0), tuple(found[k] for k in (
+            'true_positive', 'false_negative', 'false_positive', 'confusion')))
+        self.assertEqual((round(7 / 9, 4), 0.7), (found['precision'], found['recall']))
+        self.assertIn('objets', words_of('object')['false_negative'])
+
+    def test_what_a_measure_does_not_count_is_never_invented(self):
+        from wama.common.catalog.outcomes import outcomes, words_of
+        self.assertIsNone(outcomes(None))
+        self.assertIsNone(outcomes({'unit': 'word', 'errors': 1, 'reference_length': 10}), 'counts missing')
+        self.assertIsNone(outcomes({'unit': 'unknown', 'reference_length': 10}))
+        self.assertEqual({}, words_of('unknown'))
 
 
 class ReferenceFileTest(_WitnessSurface):

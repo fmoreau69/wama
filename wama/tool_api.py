@@ -6731,8 +6731,11 @@ def list_text_proposals(user, app: str, pk: int) -> dict:
 
     Returns:
         {"proposals": [{"id", "passage", "replacement", "reason", "source_label", "minor"}], "total",
-         "request", "page": url of the edit page} or {"error"} — `minor`: only hesitations,
+         "request", "page": url of the edit page, "to_review"} or {"error"} — `minor`: only hesitations,
         repetitions or punctuation differ (it matters for a verbatim, not for the meaning).
+        `to_review` (an item whose text was fused from several versions): {"left", "passages":
+        [{"start_time", "text", "level"}]}, what the user has not reviewed yet where the versions
+        differ, the worst first — `divergence` before `attention`.
     """
     if refusal := _signed_in_refusal(user, 'Lecture') or _app_closed(user, app):
         return refusal
@@ -6749,7 +6752,25 @@ def list_text_proposals(user, app: str, pk: int) -> dict:
     return {'proposals': [{k: p[k] for k in ('id', 'passage', 'replacement', 'reason', 'source_label', 'minor')}
                           for p in left[:40]],
             'total': len(left), 'request': payload.get('request') or {},
-            'page': f'/common/surface/{app}/{key}/{pk}/'}
+            'page': f'/common/surface/{app}/{key}/{pk}/', **_left_to_review(user, app, pk, page['value'])}
+
+
+def _left_to_review(user, app: str, pk, value) -> dict:
+    """`{'to_review': …}` d'une page qui liste des segments dont plusieurs versions ont été fusionnées — la
+    lecture de sa liste (`surface_agreement`) ; {} sinon."""
+    from wama.common.surfaces import surfaces_of
+    if not next(s for s in surfaces_of(app) if s.proposes).lists_segments:
+        return {}
+    failure, payload = _text_page(user, app, pk, 'Accord des versions', 'surface_agreement',
+                                  data={'segments': value})
+    marks = [] if failure else payload.get('segments') or []
+    if not any(marks):
+        return {}
+    from wama_data.functions.fusion.versions import ATTENTION, DIVERGENCE
+    found = [{'start_time': segment.get('start_time'), 'text': segment.get('text'), 'level': level}
+             for level in (DIVERGENCE, ATTENTION) for segment, mark in zip(value, marks)
+             if mark and mark['level'] == level and not segment.get('reviewed')]
+    return {'to_review': {'left': len(found), 'passages': found[:40]}}
 
 
 @tool_effect(WRITE, approval='Trancher les modifications proposées sur le texte')

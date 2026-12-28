@@ -5371,7 +5371,8 @@ BATCH_PASSES_JS = """(id) => {
             maxPasses: parseInt(start.getAttribute('data-max-passes') || '0', 10) || 0,
             versions: start.hasAttribute('data-kept-versions'),
             measured: !!group.querySelector('.wama-batch-evaluation[data-measured]'),
-            coherence: ((group.querySelector('.wama-batch-evaluation-coherence') || {}).textContent || '').trim(),
+            rates: [...group.querySelectorAll('.wama-batch-evaluation [data-fidelity]')]
+                .map((r) => [r.dataset.fidelity, r.textContent.trim()]).slice(0, 2),
             cards: [...group.querySelectorAll('.wama-card[data-id]:not(.is-batch)')].map((c) => c.dataset.id)};
 }"""
 
@@ -5407,9 +5408,9 @@ def _lot_measures_forgotten(row_ids) -> int:
     return ResultEvaluation.objects.filter(pk__in=list(row_ids)).delete()[0]
 
 
-def _natures_shown(page, batch_id, seen) -> tuple:
-    """(what is said, what is broken) : a lot measured on SPOKEN text shows the « cohérence » rate beside
-    the other one, and the viewer of its first card, face « Évaluation », the errors by NATURE (2026-12-28).
+def _natures_shown(page, app, batch_id, seen) -> tuple:
+    """(what is said, what is broken) : a lot measured on SPOKEN text shows its two rates, first the one
+    its cards ask for (their setting « Fidélité », 2026-12-28), and the viewer of its first card, face « Évaluation », the errors by NATURE (2026-12-28).
     A surface that keeps no nature says nothing."""
     from wama.common.models import ResultEvaluation
     from wama.common.services.result_evaluation import NATURES
@@ -5418,9 +5419,14 @@ def _natures_shown(page, batch_id, seen) -> tuple:
         reference_name='ui_smoke', object_id__in=seen['cards']).values_list('detail', flat=True)))
     if not any((d or {}).get(NATURES) for d in kept):
         return '', ''
-    if 'cohérence' not in seen.get('coherence', ''):
-        return '', (f"lot #{batch_id} mesuré sur de la parole : la ligne « Évaluation » de sa card mère ne dit "
-                    "pas le taux « cohérence » (`.wama-batch-evaluation-coherence`)")
+    from wama.common.manifests.builtin.dataset import COHERENCE, VERBATIM, fidelity_of
+    asked = _in_plain_thread(lambda: {fidelity_of(card) for card in _element_model(app).objects.filter(
+        pk__in=seen['cards'])})
+    first = asked.pop() if len(asked) == 1 else VERBATIM
+    expected = [first, COHERENCE if first == VERBATIM else VERBATIM]
+    if [fidelity for fidelity, _text in seen.get('rates') or ()] != expected:
+        return '', (f"lot #{batch_id} mesuré sur de la parole : la ligne « Évaluation » de sa card mère montre "
+                    f"{seen.get('rates')}, attendu {expected} dans cet ordre (`[data-fidelity]`)")
     card = f'.wama-card[data-id="{seen["cards"][0]}"]:not(.is-batch)'
     viewer = '#wamaMediaPreviewModal.show'
     if not page.query_selector(f'{card}:visible'):
@@ -5438,7 +5444,8 @@ def _natures_shown(page, batch_id, seen) -> tuple:
                     f"visionneuse ne montre pas le tableau des erreurs par nature ({str(exc)[:140]})")
     if sorted(key for key, count in natures if count != '0') != ['content', 'hesitation']:
         return '', f"card #{seen['cards'][0]} : natures montrées {natures}, attendu une hésitation et un mot de sens"
-    return f" ; {seen['coherence']} dit au lot, erreurs par nature dans la visionneuse", ''
+    return (f" ; {' puis '.join(text for _fidelity, text in seen['rates'])} au lot, erreurs par nature "
+            "dans la visionneuse"), ''
 
 
 def _batch_passes_round_trip(page, app: str, batch_id) -> tuple:
@@ -5463,7 +5470,7 @@ def _batch_passes_round_trip(page, app: str, batch_id) -> tuple:
         if not seen.get('measured'):
             return '', (f"lot #{batch_id} mesuré ({len(rows)} cards) : sa card mère ne montre pas la ligne "
                         "« Évaluation » (`.wama-batch-evaluation[data-measured]`)")
-        shown, broken = _natures_shown(page, batch_id, seen)
+        shown, broken = _natures_shown(page, app, batch_id, seen)
         if broken:
             return '', broken
         if not seen.get('maxPasses'):

@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**309 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**311 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -620,7 +620,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
 
 - **Domicile** : `wama/common/utils/auto_model.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Auto-sélection de modèle — brique COMMUNE (valeur « auto » d'un select de modèle).
-- **API publique** (48) :
+- **API publique** (49) :
   - `read_quality_intent(value) -> int` — Valeur 0-100 SÛRE depuis un POST/JSON : bornée, défaut équilibré, ne lève jamais.
   - `posted_quality_intent(source)` — Curseur POSTÉ (POST ou dict JSON) → entier borné, ou **None** s'il n'est pas posté ou
   - `preset_key_for_intent(intent) -> str` — La POSITION NOMMÉE la plus proche d'une valeur de curseur (`QUALITY_PRESETS` du sélecteur :
@@ -650,6 +650,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
   - `intent_field_for(app_id: str)` — Nom du champ « curseur » déclaré au schéma de l'app (`type='intent'`), ou None.
   - `quality_intent_of(item=None, app_id=None, user=None) -> int` — La valeur du curseur qui vaut pour CE lancement, en UN endroit (chantier C, 2026-09-20).
   - `same_intent(app_id: str, item, name: str, before, after) -> bool` — Le curseur `name` de la card, passé de `before` à `after`, vaut-il la MÊME chose ? VIDE (une card d'avant sa
+  - `usage_unread(app_id: str, item, name: str) -> bool` — Le réglage `name` de la card est-il un USAGE que rien ne lit au lancement ? Il ne fait que CLASSER les
   - `resolve_model_choice(requested, *, app_id=None, spec=None, fallback=None, item=None, user=None, ctx=None, field=None, **overrides)` — Valeur finale du modèle pour un lancement : `requested` explicite, sinon tirage.
   - `group_fallback_said(group: str, report: dict) -> str` — La phrase qui dit qu'un tirage demandé sur le groupe `group` (la paire `en-pl`) a été classé
   - `relieved_by_cloud(key, saturation, domain: dict, ctx=None, item=None, app_id=None)` — Le niveau « cloud si WAMA est saturé » (décision de Fabien du 2026-10-14, `ROADMAP §8d`
@@ -1601,6 +1602,12 @@ Déclare les docs de référence (famille, AUDIENCE, journal) et les rend lisibl
   - `render_doc(doc: Doc, admin: bool=True) -> dict` — `{'html', 'toc'}` du doc, tel que le lit un administrateur ou non — les liens vers une doc
   - `render_markdown(text: str, source_path: str='', visible=None) -> dict` — Markdown → `{'html', 'toc'}`. `source_path` sert à résoudre les liens relatifs ;
 
+### Ce qu'il reste à revoir (accord des versions)
+
+Le pur d'une revue guidée : une marque `{level, exact}` par morceau (une phrase, une proposition, demain une détection), trois crans de filtre (les rouges, rouges et orange, tout), le prochain morceau à revoir, combien il en reste, sa couleur (celle de l'échelle de sévérité, deux verts) et ce qu'elle dit. Le cran de départ suit la FIDÉLITÉ que la card demande (`dataset.fidelity_of`) : un verbatim montre tout, un texte à lire laisse les petits écarts. Lue par la liste des segments (liseré, mots soulignés, touche N) et par les propositions d'une page d'édition ; l'accord des segments du moment vient de `common:surface_agreement`
+
+- **Domicile** : `wama/common/static/common/js/wama-agreement.js` · **doc** : [wama/transcriber/TRANSCRIBER_CORRECTION.md §8.5](../../wama/transcriber/TRANSCRIBER_CORRECTION.md)
+
 ### Certificat https servi
 
 Lit le certificat présenté par une vraie poignée de main avec le frontal et rougit à moins de 30 jours de son expiration : le port 80 redirige vers https, il n'y a plus de voie de secours en clair
@@ -2081,16 +2088,18 @@ Distance d'une sortie texte à sa RÉFÉRENCE (port `reference_result`) : substi
 
 ### Nature d'une erreur de mot, et le taux « cohérence »
 
-Range chaque erreur du WER sous UNE nature (hésitation, répétition, acquiescement, écrit autrement, liaison, passage manquant, boucle du moteur, mot porteur de sens) — le taux « verbatim » ne change pas — et rend le second taux, « cohérence » : sans hésitations ni répétitions, des DEUX côtés. `difference_nature` dit la nature d'une proposition de correction. Vocabulaire fr et en ; une autre langue rend None, rien n'est masqué. Gardée dans le détail de la mesure (`EvaluationSpec.spoken`), jamais une échelle de plus
+Range chaque erreur du WER sous UNE nature (hésitation, répétition, acquiescement, écrit autrement, liaison, passage manquant, boucle du moteur, mot porteur de sens) — le taux « verbatim » ne change pas — et rend le second taux, « cohérence » : sans hésitations ni répétitions, des DEUX côtés. `difference_nature` dit la nature d'une proposition de correction, `only_minor` LA règle du petit écart (propositions et accord des versions). Vocabulaire fr et en ; une autre langue rend None, rien n'est masqué. Gardée dans le détail de la mesure (`EvaluationSpec.spoken`), jamais une échelle de plus
 
 - **Domicile** : `wama/common/services/error_nature.py` · **doc** : [wama/transcriber/TRANSCRIBER_CORRECTION.md §8.4](../../wama/transcriber/TRANSCRIBER_CORRECTION.md)
 - **Module** : De quoi une erreur par mot est FAITE — sa nature, et le taux « cohérence » à côté du « verbatim ».
-- **API publique** (5) :
+- **API publique** (7) :
   - `class Vocabulary` — Les mots d'une langue qui ne portent pas, seuls, le sens d'une phrase. Écrits comme
   - `vocabulary_of(language: Optional[str]) -> Optional[Vocabulary]` — Le vocabulaire déclaré d'une langue (« fr », « fr-FR »), None si elle n'en a pas.
   - `coherent_words(words: Sequence[str], vocabulary: Vocabulary) -> List[str]` — Les mots que « cohérence » compare : sans hésitations ni onomatopées, une répétition immédiate
   - `error_natures(reference: str, result: str, language: Optional[str]) -> Optional[dict]` — La décomposition du WER de `result` contre `reference`, et le taux « cohérence » ; None quand
   - `difference_nature(before: str, after: str, language: Optional[str]) -> Optional[str]` — La nature de ce qui change de `before` à `after` — la plus GRAVE quand il y en a plusieurs.
+  - `only_minor(before: str, after: str, language: Optional[str]) -> bool` — Un PETIT ÉCART (ou aucun) : de `before` à `after` ne changent que des hésitations ou des
+  - `minor_word(words: Sequence[str], at: int, language: Optional[str]) -> bool` — Le mot `at` ne porte-t-il, seul, qu'un petit écart : une hésitation, ou l'une des deux fois
 
 ### Outils de DÉVELOPPEMENT (surface MCP « wama-dev »)
 
@@ -2531,6 +2540,17 @@ Range le RÉSULTAT d'un élément comme asset, lu au schéma canonique du détai
   - `register_system_asset_name_holder(asset_type: str, holder) -> None` — Déclare une référence PAR NOM à un asset système d'une nature donnée.
   - `return_system_asset(asset, user, *, apply: bool=False) -> dict` — Rend l'asset système `asset` à `user` : un `UserAsset` privé, fichier déplacé chez lui.
 
+### Vrais et faux, positifs et négatifs
+
+Les quatre mots communs de tout résultat comparé à une RÉFÉRENCE, lus des comptes que chaque mesure porte déjà, par son unité (mot, caractère, seconde, objet) : rien n'est recompté. Un vrai négatif ne se compte pas (None, jamais zéro) ; entre deux versions sans référence, on dit « accord », pas « vrai »
+
+- **Domicile** : `wama/common/catalog/outcomes.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
+- **Module** : VRAIS ET FAUX, POSITIFS ET NÉGATIFS — la terminologie commune de tout résultat comparé à une RÉFÉRENCE (2026-12-28, demande de Fabien : « ce qui est général à tout process sont les vrais/faux positifs/négatifs. On spécialise par app et avec les usages »).
+- **API publique** (3) :
+  - `class OutcomeUnit` — Comment une unité de compte se lit. `counts` : le détail d'une mesure → (faux négatifs, faux
+  - `outcomes(detail: Optional[dict]) -> Optional[dict]` — Le détail d'une mesure, dit dans les termes communs — `{unit, symbol, true_positive, false_negative,
+  - `words_of(unit: str) -> Dict[str, str]` — Ce que chaque erreur est, dans les mots de cette unité ; {} pour une unité inconnue.
+
 ### Vulnérabilités des dépendances
 
 CVE des paquets INSTALLÉS du venv courant via l'API OSV.dev (pas les requirements, qui sont des bornes basses). Contrat-cliquet : la dette connue vit dans une baseline versionnée par venv, toute vulnérabilité nouvelle est rouge
@@ -2549,7 +2569,7 @@ Une app DÉCLARE son évaluation (`register_evaluation` : champ de la référenc
 
 - **Domicile** : `wama/common/services/result_evaluation.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Évaluation d'un résultat contre sa RÉFÉRENCE — la brique commune que chaque app adopte par une DÉCLARATION (`register_evaluation`), jamais par du code d'évaluation à elle.
-- **API publique** (28) :
+- **API publique** (29) :
   - `metric_label(metric: str) -> str` — Le nom affiché d'une métrique, sa clé si elle n'est plus connue.
   - `class EvaluationSpec` — Ce qu'une surface déclare pour être évaluable. Voir l'en-tête du module.
   - `register_evaluation(spec: EvaluationSpec) -> None` — Appelé depuis le `apps.py:ready()` de l'app — le registre ne connaît jamais ses apps.
@@ -2563,6 +2583,7 @@ Une app DÉCLARE son évaluation (`register_evaluation` : champ de la référenc
   - `version_evaluation(surface: str, version) -> Optional[dict]` — La mesure d'une VERSION (`revisions.item_at`) contre la référence que la card porte aujourd'hui,
   - `has_reference(surface: str, item) -> bool` — La card porte-t-elle une référence contre laquelle la mesurer ?
   - `best_versions(items) -> set` — Les pk des éléments qui portent la MEILLEURE VERSION de leurs variations (`WAMA_QUALITE
+  - `front_fidelity(spec: EvaluationSpec, items: Iterable) -> str` — La fidélité dont le taux se met EN AVANT pour ces éléments (2026-12-28) : celle qu'ils demandent
   - `item_evaluation(surface: str, item) -> Optional[dict]` — La mesure d'un élément, prête pour l'onglet « Évaluation » ; None s'il n'y en a pas.
   - `evaluation_text(measure: dict) -> str` — La mesure d'`item_evaluation` en TEXTE — ce que Copier emporte de la face « Évaluation »
   - `class Check` — Une mesure sans référence de la sortie d'un process. `measure(app_id, item, pipeline,
@@ -3686,7 +3707,7 @@ La glu commune d'un process que la card ajoute (`with_added_glues`), sur le patr
 
 ### Process « Meilleure version » d'une card
 
-L'étape COMMUNE de fusion des VARIATIONS d'une card (2026-12-21, marche 7 palier 4 ; décisions de Fabien du 09/12 « combinaison et fusion ne font qu'UN » et du 21/12 « un mécanisme unifié qui tire les fonctions adaptées »), sur le patron d'`ocr_process` : `fusion_step(keep)` (la glu) prend les membres (`batch_plan.fusion_members`), lit leur résultat par ce que l'app déclare déjà (son évaluation pour un texte horodaté, le port de sortie de l'amont de la fusion pour un document typé — `process_runs.typed_output`), tire la sous-fonction du TYPE DE DONNÉE dans un registre que le monde qui sait fusionner remplit (`register_fusion` ; un texte horodaté : le vote de `wama_data/functions/fusion/versions`, accord MOT À MOT, niveaux de `divergence.SEUILS`, nuance `exact` ; des détections : l'UNION de `detection_ensemble`, inscrite par le substrat), fait des alternatives des propositions (source `variation`) et range l'analyse ; l'app ne dit que ce qu'elle GARDE (`keep`). Adoptée par le Transcriber et l'Anonymizer. L'analyse d'un texte nourrit les pistes COMMUNES « Accord des versions » (`agreement_tracks` : passages et mots, colorés par leur niveau sur l'échelle de sévérité). ⏳ la refusion des parties (`composes_derived`) sous la même étape — WAMA_QUALITE §10.12.1
+L'étape COMMUNE de fusion des VARIATIONS d'une card (2026-12-21, marche 7 palier 4 ; décisions de Fabien du 09/12 « combinaison et fusion ne font qu'UN » et du 21/12 « un mécanisme unifié qui tire les fonctions adaptées »), sur le patron d'`ocr_process` : `fusion_step(keep)` (la glu) prend les membres (`batch_plan.fusion_members`), lit leur résultat par ce que l'app déclare déjà (son évaluation pour un texte horodaté, le port de sortie de l'amont de la fusion pour un document typé — `process_runs.typed_output`), tire la sous-fonction du TYPE DE DONNÉE dans un registre que le monde qui sait fusionner remplit (`register_fusion` ; un texte horodaté : le vote de `wama_data/functions/fusion/versions`, accord MOT À MOT, niveaux de `divergence.SEUILS`, nuance `exact` ; des détections : l'UNION de `detection_ensemble`, inscrite par le substrat), fait des alternatives des propositions (source `variation`) et range l'analyse ; l'app ne dit que ce qu'elle GARDE (`keep`). Adoptée par le Transcriber et l'Anonymizer. L'analyse d'un texte nourrit les pistes COMMUNES « Accord des versions » (`agreement_tracks` : passages et mots, colorés par leur niveau sur l'échelle de sévérité, deux verts), relues sur le découpage que la personne corrige, sans refusionner (`versions.projected`, 2026-12-28). ⏳ la refusion des parties (`composes_derived`) sous la même étape — WAMA_QUALITE §10.12.1
 
 - **Domicile** : `wama/common/services/fusion_process.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md §10.12.1](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Le process « MEILLEURE VERSION » d'une card — l'étape COMMUNE de fusion de ses variations.
@@ -3695,7 +3716,7 @@ L'étape COMMUNE de fusion des VARIATIONS d'une card (2026-12-21, marche 7 palie
   - `fusion_methods(kind: str) -> dict` — `{méthode: fonction}` inscrites pour `kind`, dans l'ordre d'inscription.
   - `fusion_method(kind: str, method: str='')` — La sous-fonction de `kind` : `method` si elle est nommée, sinon la première inscrite. Lève, en le
   - `fusion_analysis(item) -> dict` — L'ANALYSE de la dernière fusion réussie de la card — le fichier JSON de la ligne de son process
-  - `agreement_passages(item) -> list` — Les PASSAGES de l'analyse, chacun avec ses mots — la source de la piste « Accord des versions ».
+  - `agreement_passages(item, segments=None) -> list` — L'accord des versions, chacun de ses passages avec ses mots — la source de la piste « Accord des
   - `agreement_tracks(key: str='agreement') -> tuple` — Les deux PISTES « Accord des versions » d'une card qui fusionne ses variations (décision de
   - `proposals_of(passages: list, names: dict) -> list` — Les ALTERNATIVES d'une analyse de texte devenues propositions : là où la meilleure version
   - `fused_label(fused: dict, members: int, set_aside: int) -> str` — Le libellé de la ligne : les versions fusionnées et, pour un texte, ses passages par niveau
@@ -5838,7 +5859,7 @@ Durées de conservation, nombre de versions gardées, demain les quotas (2026-12
 
 ### Marques temporelles (pistes de segments et d'événements d'une card)
 
-Les événements et les segments d'une card lus sous UN vocabulaire dans les trois mondes (2026-11-24, Fabien : « aligner tout le fonctionnement temporel de WAMA ») : une app DÉCLARE ses pistes (`register_tracks`, dans son `ready()`), un seul lecteur les rend (`read_tracks`) — `start`, `end` (absent = segment ouvert) ou `time`, `origin`, et `parent`, le rang de la marque parente : l'imbrication des marques, sans borne d'étages, écrite en document (`within`), par référence (`parent_ref`) ou retrouvée par contenance ; une piste peut être CALCULÉE (`runs_of` : les tours de parole, suites de phrases d'un locuteur). Aucun stockage ne change : le Transcriber garde `start_time`, le cam_analyzer `t_enter`. Ce qu'il rend a la forme que lisent les opérations du Segmenter (`within`, `overlapping`). Contraintes déclarées (inclusion, partition) vérifiables (`violations`). La déclaration est une facette du manifeste d'app (`inspector.tracks`), rejouée par `apps_gen`. 1ᵉʳˢ déclarants : transcriber (tours, phrases, mots) et cam_analyzer (fenêtres, conflits, situations). Un porteur qu'aucune app ne déclare se lit par le MÊME lecteur avec des pistes dites sur place (`read_tracks(porteur, pistes)`) : les flux d'événements et de segments d'un fichier de données (`.wdat`, `.trip`) sont dits par le fichier (`wama_data.frames.referential_tracks`). Les pistes déclarées se lisent au registre `tracks`. Une piste dit AUSSI ce que l'écran et les gestes ont à savoir (`§10.7.14`) : si elle est la piste PRINCIPALE de la card (`main`, celle de sa ligne segmentée), l'attribut qui colore ses marques et l'échelle (`color_by`, `scale`, `steps` : catégorie, sévérité, intensité), les gestes qu'elle permet (`gestures`) et où ils vont (`edits` : une piste dérivée, ou elle-même) — une marque mesurée d'un fichier ne se déplace ni ne se supprime, ses gestes vont dans une piste dérivée. La PISTE DÉRIVÉE (marche 1ter) : une piste source + la liste ordonnée des gestes faits dessus (scinder, fusionner, masquer, étiqueter, ajouter ; retailler, déplacer, réordonner, supprimer là où la piste le permet), REJOUÉE par le lecteur (`read_derived`, `apply_edits`) — la source n'est jamais modifiée. Un geste désigne sa cible par sa PLACE (`was`, ses bornes au moment du geste), au seuil de recouvrement des corrections humaines de détections (`utils/detections.CORRECTION_MIN_IOU`, mesure `utils/intervals.overlap_ratio`) : il survit à une piste remesurée ; le rejeu rend un compte rendu des gestes SAUTÉS (cible disparue, geste non déclaré) et de ceux faits sur une marque qui a bougé. Un geste entre dans la liste par `extend_edits`, qui le refuse s'il ne peut pas se faire ; `effective_line` rend ce qui reste après les masques, chaque segment à sa place. Aucun attribut ne se lit sous un nom que le lecteur écrit (`RESERVED`). La PLAGE (marche 1quater) : la « plage active » d'une card côté serveur — `read_span` la pose par ses bornes ou par UNE marque et rend, pour chaque piste, les marques qui y sont ou la traversent (`bounded` : leur rang, la marque telle quelle, `inside`), jamais rognées ; une marque qui ne fait que toucher la plage n'y est pas ; posée par une marque, elle suit la PARENTÉ déclarée avant le temps (ses marques filles, sa marque parente). `outline` rend l'index des pistes d'une card (ce que chacune dit d'elle-même — `describe`, que lit aussi le registre `tracks` —, le nombre de ses marques, leur étendue). L'assistant les lit par `get_item_marks` (`tool_api`), pour toute app qui déclare des pistes
+Les événements et les segments d'une card lus sous UN vocabulaire dans les trois mondes (2026-11-24, Fabien : « aligner tout le fonctionnement temporel de WAMA ») : une app DÉCLARE ses pistes (`register_tracks`, dans son `ready()`), un seul lecteur les rend (`read_tracks`) — `start`, `end` (absent = segment ouvert) ou `time`, `origin`, et `parent`, le rang de la marque parente : l'imbrication des marques, sans borne d'étages, écrite en document (`within`), par référence (`parent_ref`) ou retrouvée par contenance ; une piste peut être CALCULÉE (`runs_of` : les tours de parole, suites de phrases d'un locuteur). Aucun stockage ne change : le Transcriber garde `start_time`, le cam_analyzer `t_enter`. Ce qu'il rend a la forme que lisent les opérations du Segmenter (`within`, `overlapping`). Contraintes déclarées (inclusion, partition) vérifiables (`violations`). La déclaration est une facette du manifeste d'app (`inspector.tracks`), rejouée par `apps_gen`. 1ᵉʳˢ déclarants : transcriber (tours, phrases, mots) et cam_analyzer (fenêtres, conflits, situations). Un porteur qu'aucune app ne déclare se lit par le MÊME lecteur avec des pistes dites sur place (`read_tracks(porteur, pistes)`) : les flux d'événements et de segments d'un fichier de données (`.wdat`, `.trip`) sont dits par le fichier (`wama_data.frames.referential_tracks`). Les pistes déclarées se lisent au registre `tracks`. Une piste dit AUSSI ce que l'écran et les gestes ont à savoir (`§10.7.14`) : si elle est la piste PRINCIPALE de la card (`main`, celle de sa ligne segmentée), l'attribut qui colore ses marques et l'échelle (`color_by`, `scale`, `steps` : catégorie, sévérité — `shade_by`, la nuance de son premier repère —, intensité), les gestes qu'elle permet (`gestures`) et où ils vont (`edits` : une piste dérivée, ou elle-même) — une marque mesurée d'un fichier ne se déplace ni ne se supprime, ses gestes vont dans une piste dérivée. La PISTE DÉRIVÉE (marche 1ter) : une piste source + la liste ordonnée des gestes faits dessus (scinder, fusionner, masquer, étiqueter, ajouter ; retailler, déplacer, réordonner, supprimer là où la piste le permet), REJOUÉE par le lecteur (`read_derived`, `apply_edits`) — la source n'est jamais modifiée. Un geste désigne sa cible par sa PLACE (`was`, ses bornes au moment du geste), au seuil de recouvrement des corrections humaines de détections (`utils/detections.CORRECTION_MIN_IOU`, mesure `utils/intervals.overlap_ratio`) : il survit à une piste remesurée ; le rejeu rend un compte rendu des gestes SAUTÉS (cible disparue, geste non déclaré) et de ceux faits sur une marque qui a bougé. Un geste entre dans la liste par `extend_edits`, qui le refuse s'il ne peut pas se faire ; `effective_line` rend ce qui reste après les masques, chaque segment à sa place. Aucun attribut ne se lit sous un nom que le lecteur écrit (`RESERVED`). La PLAGE (marche 1quater) : la « plage active » d'une card côté serveur — `read_span` la pose par ses bornes ou par UNE marque et rend, pour chaque piste, les marques qui y sont ou la traversent (`bounded` : leur rang, la marque telle quelle, `inside`), jamais rognées ; une marque qui ne fait que toucher la plage n'y est pas ; posée par une marque, elle suit la PARENTÉ déclarée avant le temps (ses marques filles, sa marque parente). `outline` rend l'index des pistes d'une card (ce que chacune dit d'elle-même — `describe`, que lit aussi le registre `tracks` —, le nombre de ses marques, leur étendue). L'assistant les lit par `get_item_marks` (`tool_api`), pour toute app qui déclare des pistes
 
 - **Domicile** : `wama/common/catalog/marks.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.7](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : MARQUES — les événements et les segments d'une card, lus sous UN vocabulaire, dans les trois mondes.

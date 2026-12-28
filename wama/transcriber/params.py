@@ -32,6 +32,9 @@ PARAMS = derive_from_model(
         # L'usage de l'enregistrement (2026-12-19, `WAMA_QUALITE §10.13` M5 marche 2) : le tirage
         # « auto » classe sur la mesure WAMA des jeux qui le servent (`options_resolution.usage`).
         "usage",
+        # Verbatim ou cohérence (2026-12-28) : ce que l'usage propose, et que l'utilisateur change ici ou
+        # sur la page de correction. Ne relance rien.
+        "fidelity",
         "hotwords",
         "clean_mode",
         "preprocess_audio",
@@ -131,10 +134,19 @@ PARAMS = derive_from_model(
         ),
         "usage": dict(
             type="select", label="Usage de l'enregistrement", icon="fa-people-group",
-            help="Réunion, entretien, conférence… : le modèle « auto » est choisi sur ce que WAMA "
-                 "a mesuré pour des enregistrements de ce genre, quand il en a mesuré ; sinon sur "
-                 "toute sa mesure. « Auto » : toute la mesure.",
-            show_if={"field": "backend", "equals": "auto"}, stales=("transcribe",)),
+            # Toujours visible depuis le 2026-12-28 (il ne se montrait qu'avec le modèle « auto ») : il
+            # propose aussi la fidélité. Avec un modèle nommé, le changer ne périme rien
+            # (`auto_model.usage_unread`).
+            help="Réunion, entretien, conférence… Il propose la fidélité ci-dessous, et guide le "
+                 "modèle « auto » : choisi sur ce que WAMA a mesuré pour des enregistrements de ce "
+                 "genre, quand il en a mesuré ; sinon sur toute sa mesure.",
+            stales=("transcribe",)),
+        "fidelity": dict(
+            type="select", label="Fidélité", icon="fa-quote-right",
+            help="Verbatim : chaque mot compte, hésitations et répétitions comprises. Cohérence : seul "
+                 "le sens compte. « Selon l'usage » : verbatim pour un entretien, cohérence pour tout le "
+                 "reste. Choisit le taux d'erreur mis en avant et les petits écarts montrés à la "
+                 "correction ; ne relance pas la transcription."),
         "hotwords": dict(
             chip=True,
             type="textarea", label="Mots-clés contextuels", icon="fa-tags",

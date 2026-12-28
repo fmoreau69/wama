@@ -118,7 +118,7 @@
             })
                 .map(function (l) {
                     var keys = keysOf(l.setting.name);
-                    return { key: l.key, label: l.label, kind: l.kind, color_by: l.color_by, scale: l.scale,
+                    return { key: l.key, label: l.label, kind: l.kind, color_by: l.color_by, scale: l.scale, shade_by: l.shade_by,
                              steps: l.steps, entries: keys.map(function (m, i) { return { rank: i, mark: m }; }),
                              gestures: editUrl && l.editable ? (l.gestures || []) : [], edits: l.edits,
                              setting: l.setting, total: keys.length, edited: 0, until: null, note: '' };

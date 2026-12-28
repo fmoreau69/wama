@@ -556,14 +556,21 @@ d'avant : complétées sans être refaites (`measure_checks --natures`, 398 clas
 nature dans la visionneuse).
 ✅ **Le même tri dans les propositions de la page** (2026-12-28, `text_proposals.minor`, calculé à la lecture) :
 un désaccord entre deux sorties (`DISAGREEMENTS` : autres versions, seconde lecture) fait de seules hésitations,
-répétitions ou ponctuations est un « petit écart ». Un bouton de la brique les masque ou les montre, avec leur
-nombre ; masqués, ils ne sont ni effacés ni emportés par « Tout accepter ». D'emblée : montrés (verbatim), sauf
-quand la card demande un texte à lire — `coherence_rewording`, le réglage qui le dit déjà. L'assistant les
-reçoit marqués (`minor`). Geste : `transcriber.editor_parity`, « Propositions ».
+répétitions ou ponctuations est un « petit écart ». Un filtre à trois crans (les rouges, rouges et orange,
+tout) les masque ou les montre, avec leur nombre ; masqués, ils ne sont ni effacés ni emportés par « Tout
+accepter ». Le cran de départ suit la fidélité de la card (ci-dessous). L'assistant les reçoit marqués
+(`minor`). Geste : `transcriber.editor_parity`, « Propositions ».
 ⚠ **L'effet mesuré est petit** (18 audios, 117 min, trois moteurs) : 26,2 → 24,2 propositions par minute (238 masquées sur 3 072) ; à deux moteurs, 18,9 → 17,8 (112 sur 1 853). La moitié du
 reste porte sur des mots qui changent le sens, un cinquième sur des mots de liaison, que la règle garde : ce qui
 allégera la relecture est leur ORDRE (les rouges d'abord), pas un masque plus large.
-⏳ Le choix du TAUX (verbatim ou cohérence) par l'usage de la card (entretien ou réunion).
+✅ **Le réglage « Fidélité »** (2026-12-28, décision de Fabien : *« verbatim pour un entretien, mais cohérence pour
+tout le reste […] ce n'est qu'une proposition par défaut sélectionnable par l'utilisateur dans les réglages et sur
+la page d'édition »*) : « Selon l'usage » / « Verbatim » / « Cohérence », champ `fidelity` de la card (migration
+`transcriber/0044`). Chaque usage déclare la sienne (`dataset.USAGE_PROFILES`, lue par `fidelity_of`) ; un usage
+laissé sur « Auto » vaut cohérence. Elle choisit le taux mis en AVANT, l'autre restant à côté
+(`result_evaluation._front`), donc l'ordre et la couronne de la ligne du lot ; un lot ne passe à la cohérence que
+si toutes ses cards la demandent et que toutes la mesurent. Elle ne relance rien et ne touche à aucun tirage de
+modèle. « Usage » se montre désormais toujours ; avec un modèle nommé, le changer ne périme rien.
 ⚠ Le contrat de `common/prompt_skills/` est explicitement « enrichissement de prompt génératif,
 sortie = le prompt enrichi seul » : un skill de contrôle qualité **n'y entre pas tel quel** — le
 traiter comme un `kind` distinct plutôt que de le faire rentrer au chausse-pied.
@@ -650,12 +657,25 @@ meilleure version de trois moteurs ; script en lecture seule, mots faux ou en tr
   autre version les a entendus.
 - **Son coût** : 3 072 propositions pour 117 min (26 par minute), 8 459 avec tous les moteurs (74 par
   minute). Elles portent sur les seuls mots qui diffèrent (2 en médiane), `error` pour les 40 % qui
-  touchent un mot rouge. ⏳ À juger par Fabien sur la page d'édition : faut-il ne montrer d'abord que
-  les rouges ?
+  touchent un mot rouge. ✅ Jugé par Fabien le 2026-12-28 : un filtre, pas un tri (l'ordre du temps est gardé),
+  et une touche « passage suivant à revoir » — voir ci-dessous.
 - 🧭 **Ce n'est pas le WER de la version votée qui juge ce lot, ou pas lui seul** (Fabien, 2026-12-28, dans
   la session des lots d'évaluation : *« L'intérêt du lot de comparaison/fusion n'est pas seulement
   d'améliorer le résultat avec la meilleure version, mais de guider la correction manuelle. »*). Se
   comptent aussi la part à relire, les erreurs trouvées et le nombre de propositions à traiter.
+- ✅ **Le guidage dans la page de correction** (2026-12-28, cinq points validés par Fabien) :
+  - **deux verts** : franc quand les versions sont identiques, clair quand il n'y a que des petits écarts
+    (`error_nature.only_minor` ; un acquiescement n'en est pas un) — la nuance d'une piste, `marks.Track.shade_by` ;
+  - **dans le texte** : un liseré par segment et les mots en désaccord soulignés, aux couleurs de la piste ; un
+    segment revu s'estompe. Sans plusieurs versions, le liseré prend la cohérence ou la confiance et le dit ;
+  - **sur le découpage de la personne** : les passages du vote étaient ceux d'un moteur ; l'accord est relu sur les
+    phrases qu'elle scinde, fusionne ou réécrit (`versions.projected`, sans refusionner). Un mot qu'elle a écrit n'a pas
+    de couleur, le segment garde la sienne pendant qu'elle corrige. Vérifié sur 6 lots réels (jusqu'à 4 101 mots) :
+    au même découpage, les niveaux sont ceux du vote, 275 passages sur 275, en moins de 0,2 s ;
+  - **« À revoir (n) »**, touche `N` (`Maj+N` en arrière) : le passage suivant au cran du filtre, sans ceux déjà revus.
+  Une fusion périmée guide encore : le texte montré est le sien. Le pur est commun et ne sait rien d'un texte
+  (`wama-agreement.js`) : l'Anonymizer pourra s'en servir sur des détections. L'assistant répond « que reste-t-il à
+  revoir ? » (`list_text_proposals`, `to_review`). Geste : `transcriber.editor_parity`, « Accord ».
 - **À DEUX moteurs, le guidage tient, et coûte moins** (même jour, mêmes audios, Whisper et Qwen3-ASR) — le
   texte est celui du pivot, tout désaccord est rouge :
 
@@ -712,6 +732,7 @@ touches servent à taper ; `Échap` revient à la navigation.
 | `Tab` · `Maj+Tab` | la lecture saute au segment suivant · précédent | champ suivant · précédent |
 | `Alt+↑` · `Alt+↓` | segment précédent · suivant | segment précédent · suivant |
 | `Alt+L` | verrouille ou libère le suivi de lecture | idem |
+| `N` · `Maj+N` | passage suivant · précédent à revoir | avec `Alt` : `Alt+N` · `Alt+Maj+N` |
 | `Ctrl+Entrée` | coupe le segment à la tête de lecture | coupe le segment à l'endroit du curseur |
 | `C` | outil **Bornes** (voir ci-dessous) ; `Échap` pour le quitter | — |
 | `Suppr` en fin de texte | — | fusionne avec le segment suivant |
@@ -762,13 +783,24 @@ demandée, la couleur vient de l'IA et le survol affiche sa remarque ; sinon, el
 confiance de la reconnaissance vocale. Un clic sur une zone y place la lecture et sélectionne le
 segment.
 
+Quand la transcription est la **meilleure version** de plusieurs modèles, chaque segment porte aussi un trait de
+couleur à sa gauche : vert si les versions sont identiques, vert clair si elles ne diffèrent que par une hésitation,
+une répétition ou la ponctuation, orange si elles diffèrent un peu, rouge si elles divergent. Les mots en désaccord
+sont soulignés. **À revoir** (ou la touche `N`) mène au passage suivant qui le demande ; corriger un segment, ou le
+cocher ✓, le compte comme revu. Des versions d'accord peuvent se tromper ensemble : le vert n'est pas une garantie.
+
+Le réglage **Fidélité** du panneau Document dit ce qui compte : **Verbatim** (chaque mot, hésitations comprises) ou
+**Cohérence** (le sens : les petits écarts ne sont plus à revoir). **Selon l'usage** choisit pour vous : verbatim pour
+un entretien, cohérence pour tout le reste. Le changer ne relance pas la transcription.
+
 ### 9.2bis Les propositions
 
 Si la vérification de cohérence a été demandée, le panneau **Propositions** liste les passages
 relevés, avec la raison de chacun. Un clic place la lecture sur le passage. ✓ applique le
 remplacement proposé — Ctrl+Z l'annule, comme une frappe —, ✗ écarte la proposition, **Tout
 accepter** applique celles qui ont un remplacement. Une proposition sans remplacement signale un
-passage à réécouter : à vous de le corriger. Par défaut l'IA ne fait que signaler ; pour qu'elle
+passage à réécouter : à vous de le corriger. Le filtre en tête du panneau montre **les rouges**, **rouges et
+orange** ou **tout** ; ce qu'il masque n'est ni effacé ni appliqué par **Tout accepter**. Par défaut l'IA ne fait que signaler ; pour qu'elle
 propose aussi des reformulations (une réunion, un compte rendu), activez **Proposer des
 reformulations** dans les réglages de la card.
 

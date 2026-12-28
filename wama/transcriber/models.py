@@ -9,7 +9,7 @@ from wama.common.models import (JOB_STATUS_CHOICES, DerivedCardMixin, KeptOutput
 from wama.common.backends.pyannote_diarizer import (
     DEFAULT_MODEL as DEFAULT_DIARIZATION_MODEL, pipeline_choices,
 )
-from wama.common.manifests.builtin.dataset import usage_choices
+from wama.common.manifests.builtin.dataset import fidelity_choices, usage_choices
 
 
 # `DerivedCardMixin` (2026-12-21, `WAMA_QUALITE §10.12.1`, marche 7 de l'ordonnanceur de lot) : les
@@ -102,6 +102,10 @@ class Transcript(DerivedCardMixin, KeptOutputsMixin, ProcessingTimeMixin, Scoped
     # sont les usages déclarés (`manifests.builtin.dataset.usage_choices`), jamais recopiés ici.
     # `db_default` : le code en service avant le redémarrage insère sans elle.
     usage = models.CharField(max_length=16, choices=usage_choices, default='auto', db_default='auto')
+    # La FIDÉLITÉ attendue (2026-12-28, décision de Fabien) — verbatim ou cohérence, « selon l'usage » par
+    # défaut (`dataset.fidelity_of`) : quel taux d'erreur se met en avant, quels petits écarts se montrent
+    # à la correction. Ne change ni le modèle ni le résultat : rien ne se périme.
+    fidelity = models.CharField(max_length=16, choices=fidelity_choices, default='auto', db_default='auto')
 
     # VibeVoice-specific options
     hotwords = models.TextField(blank=True, default='')  # Domain-specific terms

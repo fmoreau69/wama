@@ -224,6 +224,60 @@ class VoteTimedTextTest(SimpleTestCase):
                          [(w['start'], w['level']) for w in out['passages'][0]['words']])
 
 
+class ProjectedAgreementTest(SimpleTestCase):
+    """The stored analysis read again on the cutting the PERSON sees (header, point 4), without fusing."""
+
+    VERSIONS = {'a': [{'start_time': 0, 'end_time': 4, 'text': 'Bonjour à tous. Il est sorti hier.'},
+                      {'start_time': 4, 'end_time': 6, 'text': 'Merci beaucoup.'}],
+                'b': [{'start_time': 0, 'end_time': 4, 'text': 'Bonjour à tous. Il est parti hier.'},
+                      {'start_time': 4, 'end_time': 6, 'text': 'Merci beaucoup.'}]}
+
+    def setUp(self):
+        from wama_data.functions.fusion.versions import projected, vote_timed_text
+        self.passages = vote_timed_text(self.VERSIONS)['passages']
+        self.projected = projected
+
+    def _shown(self, *texts, language=None):
+        rows = [{'start_time': i, 'end_time': i + 1, 'text': text} for i, text in enumerate(texts)]
+        return self.projected(self.passages, rows, language)
+
+    def test_the_same_cutting_says_what_the_passages_say(self):
+        shown = self._shown(*(p['text'] for p in self.passages))
+        self.assertEqual([(p['level'], p['exact'], p['divergence'], p['status']) for p in self.passages],
+                         [(p['level'], p['exact'], p['divergence'], p['status']) for p in shown])
+        self.assertEqual([p['words'] for p in self.passages], [p['words'] for p in shown])
+
+    def test_a_split_leaves_the_gap_in_the_only_sentence_that_has_it(self):
+        shown = self._shown('Bonjour à tous.', 'Il est sorti hier.', 'Merci beaucoup.')
+        self.assertEqual([(AGREEMENT, True), (DIVERGENCE, False), (AGREEMENT, True)],
+                         [(p['level'] if p['level'] != ATTENTION else DIVERGENCE, p['exact']) for p in shown])
+        text = 'Il est sorti hier.'
+        self.assertEqual([('Il', AGREEMENT), ('est', AGREEMENT), ('sorti', DIVERGENCE), ('hier', AGREEMENT)],
+                         [(text[a:b], level) for a, b, level, _same in shown[1]['places']])
+        # Joined back, the sentences share their gap again.
+        self.assertEqual([False], [p['exact'] for p in self._shown(
+            'Bonjour à tous. Il est sorti hier. Merci beaucoup.')])
+
+    def test_a_word_the_person_wrote_has_no_level_and_the_sentence_keeps_its_own(self):
+        before = self._shown('Bonjour à tous.', 'Il est sorti hier.', 'Merci beaucoup.')
+        after = self._shown('Bonjour à tous.', 'Il est vraiment rentré hier.', 'Merci beaucoup.')
+        self.assertEqual([p['level'] for p in before], [p['level'] for p in after], 'stable while correcting')
+        text = 'Il est vraiment rentré hier.'
+        self.assertEqual(['Il', 'est', 'hier'], [text[a:b] for a, b, _level, _same in after[1]['places']])
+
+    def test_a_sentence_added_by_hand_is_out_of_the_scale_and_nothing_is_lost(self):
+        shown = self._shown('Bonjour à tous.', 'Il est sorti hier.', 'Une phrase inventée ici.', 'Merci beaucoup.')
+        self.assertEqual([0, 1, 2, 3], [p['segment'] for p in shown])
+        self.assertEqual(shown[3]['level'], AGREEMENT)
+        silent = [{'start_time': 9, 'end_time': 10, 'text': '', 'status': 'untranscribed', 'roles': [],
+                   'alternatives': [], 'level': None, 'exact': False, 'divergence': None, 'words': []}]
+        rows = [{'start_time': 0, 'end_time': 4, 'text': 'Bonjour à tous.'}]
+        kept = self.projected(self.passages + silent, rows)
+        self.assertEqual([0, None], [p['segment'] for p in kept], 'what was heard and not kept stays shown')
+        covered = self.projected(self.passages + silent, rows + [{'start_time': 9, 'end_time': 10, 'text': 'Zzz'}])
+        self.assertEqual([0, 1], [p['segment'] for p in covered], '… until the person wrote something there')
+
+
 class AgreementTest(SimpleTestCase):
     """The AGREEMENT of the versions on the kept text, word by word (header, point 3) — the names of
     `divergence.SEUILS`, green only when all say the same WORDS; `exact` is the strict verbatim nuance."""
@@ -251,6 +305,24 @@ class AgreementTest(SimpleTestCase):
         found = agreement({'a': 'un deux', 'b': 'trois quatre', 'c': 'cinq six'}, 'un deux')
         self.assertEqual(DIVERGENCE, found['level'])
         self.assertEqual([DIVERGENCE, DIVERGENCE], [w['level'] for w in found['words']])
+
+    def test_a_gap_that_changes_no_meaning_stays_green_when_the_language_is_known(self):
+        """2026-12-28 : the pale green. Hesitations, repetitions, punctuation ; an acknowledgement or a
+        real word never. Without a language (the vote, its kept passages) nothing changes."""
+        kept = 'euh je je pense que oui'
+        said = {'a': kept, 'b': 'Je pense que oui.', 'c': kept}
+        shown, stored = agreement(said, kept, language='fr'), agreement(said, kept)
+        self.assertEqual((AGREEMENT, False), (shown['level'], shown['exact']))
+        self.assertEqual({AGREEMENT}, {w['level'] for w in shown['words']})
+        self.assertEqual([('euh', False), ('pense', True)],
+                         [(w['word'], w['exact']) for w in shown['words'] if w['word'] in ('euh', 'pense')])
+        self.assertEqual(ATTENTION, stored['level'])
+        for other in ('je pense que', 'je pense que non', ''):
+            self.assertNotEqual(AGREEMENT, agreement({'a': kept, 'b': other}, kept, language='fr')['level'], other)
+        # In a passage that does differ, the hesitation alone stays pale : the eye goes to the real gap.
+        found = agreement({'a': 'euh il est sorti', 'b': 'il est parti'}, 'euh il est sorti', language='fr')
+        self.assertEqual([(AGREEMENT, False), (AGREEMENT, True), (AGREEMENT, True), (DIVERGENCE, False)],
+                         [(w['level'], w['exact']) for w in found['words']])
 
     def test_nothing_kept_is_out_of_the_scale(self):
         self.assertEqual((None, []), tuple(agreement({'a': '', 'b': 'hum'}, '')[k] for k in ('level', 'words')))

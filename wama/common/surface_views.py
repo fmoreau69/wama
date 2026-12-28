@@ -246,6 +246,8 @@ def surface_page(request, app: str, key: str, pk: int):
             'history_url': _history_url(found, item, request.user),
             'revisions_url': base + 'revisions/',
             'proposals_url': base + 'proposals/' if found.proposes else '',
+            # L'accord des versions sur les segments de la page — une card qui en a fusionné seulement.
+            'agreement_url': base + 'agreement/' if found.lists_segments and _has_agreement(item) else '',
             # La page de l'app telle que son IDENTITÉ la déclare (2026-10-29) : `<app>:index` ne
             # se résout pas pour une app du Lab, montée sous `wama_lab:`.
             'back_url': _url(_home_of(app)),
@@ -605,6 +607,34 @@ def surface_revision_value(request, app: str, key: str, pk: int, number: int):
     except (OSError, ValueError):
         raise Http404("version illisible")
     return JsonResponse({'number': number, 'value': value})
+
+
+def _has_agreement(item) -> bool:
+    from wama.common.services.fusion_process import fusion_analysis
+    return bool(fusion_analysis(item).get('passages'))
+
+
+@login_required
+@require_POST
+def surface_agreement(request, app: str, key: str, pk: int):
+    """L'ACCORD DES VERSIONS sur les segments que la page montre EN CE MOMENT (`segments` : `{start_time,
+    end_time, text}`, corrections non enregistrées comprises) : pour chacun, dans son ordre, `{level, exact,
+    places}` (`fusion_process.agreement_passages`). Une lecture : rien n'est écrit."""
+    from wama.common.services.fusion_process import agreement_passages
+    found = _surface_or_404(app, key)
+    if not found.lists_segments:
+        raise Http404("cette page ne liste pas de segments")
+    item = _readable_or_404(found, request.user, pk)
+    try:
+        shown = [{'start_time': float(s.get('start_time') or 0), 'end_time': float(s.get('end_time') or 0),
+                  'text': str(s.get('text') or '')} for s in json.loads(request.body or b'{}').get('segments') or []]
+    except (ValueError, TypeError, AttributeError) as error:
+        return JsonResponse({'error': str(error)}, status=400)
+    out = [None] * len(shown)
+    for entry in agreement_passages(item, shown) if shown else ():
+        if entry.get('segment') is not None:
+            out[entry['segment']] = {key: entry[key] for key in ('level', 'exact', 'places')}
+    return JsonResponse({'segments': out})
 
 
 @login_required

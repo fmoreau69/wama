@@ -3601,7 +3601,9 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     SAM3…) : des comparaisons faites à l'œil, sans référence ni mesure — l'Anonymizer n'a pas
 >     d'`EvaluationSpec`. ⏳ Pour qu'un lot de comparaison REPRODUISE ces campagnes : une
 >     `EvaluationSpec` de détection (rappel par contenant contre une référence portée par la source,
->     le protocole du banc) ; la meilleure version (l'union) mesurée comme une variation ; la référence
+>     le protocole du banc) — ses comptes se diront dans les termes communs, unité `object`, déjà lue par
+>     `catalog/outcomes` (2026-12-28 : vrais et faux, positifs et négatifs) ; la meilleure version (l'union)
+>     mesurée comme une variation ; la référence
 >     plaques des caméras du labo rangée par sa recette ; puis la conversion de ces lots (décision (3)
 >     du 2026-12-08). Rien n'est changé au tirage tant que la mesure par lot ne retrouve pas celle du
 >     banc.
@@ -4300,10 +4302,11 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   pendant l'écriture) ne le sont plus — il ne reste que `reader:doctr`. ✅ marche 2 (2026-12-20) :
   les USAGES d'une card se déclarent comme COMBINAISONS de ces contraintes, jamais un vocabulaire de
   plus (`dataset.USAGE_PROFILES` — réunion, entretien, conférence, podcast, téléphone ; la fidélité
-  n'y entre pas, c'est le type de la référence) ; un jeu sert un usage quand il déclare, pour chaque
+  n'y entrait pas, c'est le type de la référence — depuis le 2026-12-28, un usage la PROPOSE à la card,
+  `dataset.usage_fidelity`, sans qu'elle serve à choisir un jeu ni un modèle) ; un jeu sert un usage quand il déclare, pour chaque
   contrainte posée, une valeur admise (`measures.serves_usage` / `usage_datasets`). La card du
   Transcriber porte le réglage `usage` (choix lus de `dataset.usage_choices`, migration additive
-  `transcriber/0040`, jouée le jour même), visible quand le modèle est « auto », nommé par le select
+  `transcriber/0040`, jouée le jour même), visible quand le modèle est « auto » (toujours, depuis le 2026-12-28), nommé par le select
   (`options_resolution.usage`) ; l'affinage `usage` rejoint `auto_model.RESOLUTION_KEYS` (lu sur
   l'élément au lancement, envoyé par le navigateur pour la prévision — `FIELD_REFINEMENTS`). Le
   tirage le passe jusqu'à `_internal_values`, où la part de mesure de l'usage

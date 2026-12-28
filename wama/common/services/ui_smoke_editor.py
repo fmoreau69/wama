@@ -612,39 +612,84 @@ def _versions(ed, checks):
     ed.release_focus()
 
 
-#: La brique Propositions telle qu'on la voit : ses lignes, le bouton des petits écarts.
+#: Ce que chaque segment montre de l'accord des versions, et les mots soulignés dans la page.
+JS_AGREEMENT = """() => ({
+    rows: [...document.querySelectorAll('.seg-row')].map(r => [r.querySelector('.seg-text').textContent.trim(),
+        r.dataset.level || '', r.dataset.exact || '', getComputedStyle(r, '::before').backgroundColor]),
+    marked: ['divergence', 'attention', 'minor'].map(k => [...(CSS.highlights.get('wama-agreement-' + k) || [])]
+        .map(range => range.toString())),
+    left: (document.querySelector('[data-segments="review-next"]') || {}).textContent || ''})"""
+
+
+def _agreement(ed, checks):
+    """L'accord des versions DANS le texte corrigé (2026-12-28, Fabien : « guider la correction manuelle ») :
+    un liseré par segment, le mot en désaccord souligné, « passage suivant à revoir » ; une correction garde
+    la couleur du passage. La page est rechargée : les gestes d'avant n'ont rien enregistré."""
+    page = ed.page
+    page.reload(wait_until='networkidle', timeout=45000)
+    page.wait_for_selector('.seg-row[data-level]', timeout=30000)
+    _wait_player(page)
+    seen = page.evaluate(JS_AGREEMENT)
+    checks.append(([r[1:3] for r in seen['rows']] == [['accord', 'true'], ['accord', 'false'], ['divergence', 'false']],
+                   f"identique, petit écart, divergence ({seen['rows']})"))
+    checks.append((len({r[3] for r in seen['rows']}) == 3 and 'rgba(0, 0, 0, 0)' not in [r[3] for r in seen['rows']],
+                   "trois couleurs de liseré, dont deux verts"))
+    checks.append((seen['marked'] == [['trois'], [], []], f"mots soulignés ({seen['marked']})"))
+    checks.append(('(2)' in seen['left'], f"un verbatim compte le petit écart ({seen['left'].strip()})"))
+    ed.goto('0:01')
+    first, second, third = ed.key('n'), ed.key('n'), ed.key('Shift+N')
+    checks.append(([s['selected'] for s in (first, second, third)] == [1, 2, 1] and _near(second['t'], 40, 0.6),
+                   f"N, N, Maj+N : segments {[s['selected'] for s in (first, second, third)]}, à {second['t']} s"))
+    page.click('.seg-row[data-i="2"] .seg-text')
+    page.keyboard.press('End')
+    page.keyboard.type(' chats')
+    page.wait_for_timeout(1500)
+    after = page.evaluate(JS_AGREEMENT)
+    checks.append((after['rows'][2][:2] == ['trois chats', 'divergence'] and after['marked'][0] == ['trois'],
+                   f"corrigé, le passage garde sa couleur, le mot ajouté n'en a pas ({after['rows'][2]}, {after['marked'][0]})"))
+    checks.append(('(1)' in after['left'], f"corrigé vaut revu ({after['left'].strip()})"))
+    ed.key('Escape')
+    ed.release_focus()
+
+
+#: La brique Propositions telle qu'on la voit : ses lignes, le cran de son filtre et ce que chacun dit.
 JS_PROPOSALS = """() => {
-    const b = document.querySelector('.wama-proposals-tools [aria-pressed]');
+    const f = document.querySelector('.wama-proposals-filter');
     return {rows: [...document.querySelectorAll('.wama-proposal')].map(r => {
                 const n = r.querySelector('.wama-proposal-text ins'); return n ? n.textContent.trim() : ''; }),
-            minors: b && !b.classList.contains('d-none') ? b.textContent.trim() : '',
-            pressed: b ? b.getAttribute('aria-pressed') : null}; }"""
+            offered: f && !f.classList.contains('d-none') ? [...f.options].map(o => o.textContent) : [],
+            filter: f ? f.value : null}; }"""
 
 
-def _proposals(ed, checks, transcript):
-    """Les PETITS ÉCARTS entre versions (2026-12-28) : un verbatim les montre, le bouton les masque et les
-    rend ; une card à LIRE (`coherence_rewording`) s'ouvre sans eux ; « Tout accepter » n'applique que ce
-    qui se voit. Joué en dernier : la page se recharge."""
-    from .ui_smoke import _in_plain_thread
-    page, button = ed.page, '.wama-proposals-tools [aria-pressed]'
-    read = lambda: page.evaluate(JS_PROPOSALS)
+def _proposals(ed, checks):
+    """Le FILTRE des propositions et la FIDÉLITÉ de la card (2026-12-28) : un verbatim montre tout ; un cran
+    plus haut laisse les petits écarts, « les rouges » n'en garde aucune ici ; « Cohérence », choisie dans
+    « Document », masque les petits écarts SANS recharger et s'enregistre ; « Tout accepter » n'applique
+    que ce qui se voit. Joué en dernier : la page se recharge."""
+    page, box = ed.page, '.wama-proposals-filter'
+
+    def read():
+        page.wait_for_timeout(SETTLE_MS)
+        return page.evaluate(JS_PROPOSALS)
     seen = read()
-    checks.append((len(seen['rows']) == 2 and seen['minors'] == '1 petit écart' and seen['pressed'] == 'true',
-                   f"verbatim : tout est montré ({seen})"))
-    page.click(button)
-    page.wait_for_timeout(SETTLE_MS)
+    checks.append((len(seen['rows']) == 2 and seen['filter'] == 'all' and [t[-3:] for t in seen['offered']]
+                   == ['(0)', '(1)', '(2)'], f"verbatim : tout est montré ({seen})"))
+    page.select_option(box, 'doubts')
     hidden = read()
-    checks.append((len(hidden['rows']) == 1 and hidden['pressed'] == 'false', f"petit écart masqué ({hidden})"))
-    page.click(button)
-    page.wait_for_timeout(SETTLE_MS)
-    checks.append((read() == seen, "remontré par le même bouton"))
-    model = type(transcript)
-    _in_plain_thread(lambda: model.objects.filter(pk=transcript.pk).update(coherence_rewording=True))
+    checks.append((len(hidden['rows']) == 1 and hidden['filter'] == 'doubts', f"petit écart masqué ({hidden})"))
+    page.select_option(box, 'errors')
+    checks.append((not read()['rows'], "« les rouges » : rien ici"))
+    page.select_option(box, 'all')
+    checks.append((read() == seen, "remontrées par le même filtre"))
     page.reload(wait_until='networkidle', timeout=45000)
     page.wait_for_selector('.wama-proposal', timeout=30000)
-    page.wait_for_timeout(800)
+    n = ed.state()['posted']
+    page.select_option('[data-settings] [name="fidelity"]', 'coherence')
+    saved = ed.wait_posted(n, '"fidelity":"coherence"')
     opened = read()
-    checks.append((len(opened['rows']) == 1 and opened['pressed'] == 'false', f"card à lire : masqué d'emblée ({opened})"))
+    checks.append((len(opened['rows']) == 1 and opened['filter'] == 'doubts',
+                   f"« Cohérence » choisie sur la page : masqué sans recharger ({opened})"))
+    checks.append((saved is not None, f"le choix part à l'enregistrement ({(saved or {}).get('url')})"))
     page.click('.wama-proposals-tools .btn-outline-success')
     page.wait_for_timeout(SETTLE_MS)
     texts = ' '.join(ed.state()['texts'])
@@ -654,12 +699,34 @@ def _proposals(ed, checks, transcript):
 def _with_proposals(transcript):
     """Deux désaccords entre versions sur le témoin : une hésitation, et un mot qui change le sens."""
     from wama.common.services import text_proposals
-    type(transcript).objects.filter(pk=transcript.pk).update(language='fr', coherence_rewording=False)
+    type(transcript).objects.filter(pk=transcript.pk).update(language='fr', fidelity='verbatim')
     transcript.refresh_from_db()
     value = transcript.corrected_segments_json or transcript.segments_json
     text_proposals.replace(transcript, 'variation', [
         text_proposals.proposal(s['start_time'], word, other) for s in value
         for word, other in (('deux', 'euh deux'), ('trois', 'treize')) if word in s['text']])
+
+
+def _with_a_fusion(transcript):
+    """Le témoin porte la fusion de deux versions : « un » identique, une hésitation sur « deux », un autre
+    mot pour « trois ». Rend le chemin de l'analyse, à retirer."""
+    import json
+    from django.conf import settings
+    from wama.common.models import JOB_SUCCESS, ProcessRun
+    from wama.common.services.fusion_process import FUSION_KEY
+    from wama.common.services.process_runs import address
+    from wama.common.utils.media_paths import app_media_dir
+    from wama_data.functions.fusion.versions import vote_timed_text
+    value = transcript.segments_json
+    other = [dict(s, text={'deux': 'deux euh', 'trois': 'treize'}.get(s['text'], s['text'])) for s in value]
+    rel = f"{app_media_dir('transcriber', transcript.user_id, 'output')}/wama_temoin_fusion_{transcript.pk}.json"
+    target = os.path.join(settings.MEDIA_ROOT, rel)
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    with open(target, 'w', encoding='utf-8') as handle:
+        json.dump(vote_timed_text({'a': value, 'b': other}), handle)
+    ProcessRun.objects.create(**address(transcript), node_id=FUSION_KEY, process_key=FUSION_KEY,
+                              status=JOB_SUCCESS, output_ref=rel)
+    return target
 
 
 def _with_a_leveled_version(transcript):
@@ -683,7 +750,8 @@ def check_editor_parity(form=None):
     from django.urls import reverse
     from playwright.sync_api import sync_playwright
 
-    from wama.common.services import text_proposals
+    from wama.common.services import process_runs, text_proposals
+    from wama.common.services.fusion_process import FUSION_KEY
     from wama.common.services.nightly_tests import SkipScenario
     from wama.transcriber.workers import WRITE_TTL, write_channel
     from .ui_smoke import _garde_de_montage, _test_account_id, _test_session_key, _total_nettoye
@@ -700,6 +768,7 @@ def check_editor_parity(form=None):
         pk = made[0].pk
         leveled = _with_a_leveled_version(made[0])
         _with_proposals(made[0])
+        fused = _with_a_fusion(made[0])
         name, extra = selectors.pop('url')
         url = BASE_URL.rstrip('/') + reverse(name, args=[*extra, pk])
         selectors['player'] = selectors['player'].format(pk=pk)
@@ -725,10 +794,11 @@ def check_editor_parity(form=None):
                             ed = _Editor(page, selectors)
                             parts = (_transport, _shuttle, _keys_after_click, _navigation, _editing, _bornes,
                                      _toggles, lambda e, c: _writing(e, c, seed), _panel, _views, _versions,
-                                     lambda e, c: _proposals(e, c, made[0]))
+                                     _agreement, _proposals)
                             labels = ('Transport', 'Shuttle', 'Clavier après un clic', 'Navigation', 'Édition',
                                       'Bornes', 'Bascules',
-                                      "Modes d'écriture", 'Volet', 'Vues', 'Versions', 'Propositions')
+                                      "Modes d'écriture", 'Volet', 'Vues', 'Versions', 'Accord',
+                                      'Propositions')
                             for part, label in zip(parts, labels):
                                 checks = []
                                 try:
@@ -751,12 +821,14 @@ def check_editor_parity(form=None):
             _drop_new_sessions(sessions_before)
             for t in made:
                 text_proposals.forget(t)
+                process_runs.lines(t).filter(node_id=FUSION_KEY).delete()
                 try:
                     t.audio.delete(save=False)
                 except Exception:
                     pass
-            if os.path.exists(leveled):
-                os.remove(leveled)
+            for own in (leveled, fused):
+                if os.path.exists(own):
+                    os.remove(own)
     if cleaned:
         steps.append(f"{_total_nettoye(cleaned)} objet(s) de montage retiré(s)")
     if faults:
@@ -774,7 +846,8 @@ def register_editor_scenarios():
                      "en saisie, Tab, modes Navigation/Édition, coupe, "
                      "fusions, compactage, locuteur, relecture, enregistrement, terminer, outil Bornes, "
                      "modes d'écriture et propositions, titre, intervenants, dernière transcription, "
-                     "onde, minimap, carte de chaleur, ▶ de segment, surlignage, petits écarts "
+                     "onde, minimap, carte de chaleur, ▶ de segment, surlignage, accord des versions "
+                     "dans le texte et passage suivant à revoir, petits écarts "
                      "entre versions masqués ou montrés — sondé par l'audio, "
                      "le DOM et le corps des écritures refusées"),
         run=lambda ctx: check_editor_parity(),

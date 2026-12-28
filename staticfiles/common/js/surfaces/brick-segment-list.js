@@ -16,6 +16,11 @@
  *     gardant les corrections (`WamaSegments.restoreCut`, 2026-12-10) ; ✓ marque « revu » (aussi à l'édition) et la progression suit ;
  *   • les noms des intervenants (un RÉGLAGE de l'élément, `options.names`) s'affichent sous leur
  *     libellé ; « Charger la dernière transcription » reprend un rôle lu (`options.latest`).
+ *   • ce qu'il reste À REVOIR (2026-12-28, `WamaAgreement`) : un liseré par segment, aux couleurs de la
+ *     piste « Accord des versions », et les mots en désaccord soulignés — lus au serveur sur les segments
+ *     du moment (`agreement_url`), sans toucher au texte édité (surlignages du navigateur). Une card
+ *     sans versions comparées prend la cohérence ou la confiance, et le dit. « Passage suivant à
+ *     revoir » (N, Maj+N ; Alt+N en édition) suit le cran du filtre des propositions.
  * Chaque geste passe par `ctx.edit` : l'annuler/rétablir est celui de WAMA. Une frappe modifie la
  * valeur EN PLACE et ne fait qu'un cran par rafale ; « revu » ne fait pas de cran (la règle de la
  * page d'origine).
@@ -36,6 +41,8 @@
         'Alt+ArrowUp': 'step_previous', 'Alt+ArrowDown': 'step_next',
         'Ctrl+Alt+ArrowUp': 'step_previous', 'Ctrl+Alt+ArrowDown': 'step_next',
         'Alt+KeyL': 'toggle_follow',
+        'KeyN': 'review_next', 'Shift+KeyN': 'review_previous',
+        'Alt+KeyN': 'review_next', 'Alt+Shift+KeyN': 'review_previous',
     };
 
     function esc(t) {
@@ -45,7 +52,7 @@
 
     function mount(body, ctx, options) {
         options = options || {};
-        var Seg = global.WamaSegments, Axis = global.WamaAxis;
+        var Seg = global.WamaSegments, Axis = global.WamaAxis, Agreement = global.WamaAgreement;
         var axis = ctx.axis();
         var routes = ctx.config.routes || {};
         body.classList.add('wama-brick-segments');
@@ -80,6 +87,12 @@
             off: 'Suivre la lecture (la liste suit l\'audio même en édition)' });
         follow.button.dataset.segments = 'follow';
         tools.appendChild(follow.button);
+
+        var reviewBtn = document.createElement('button');
+        reviewBtn.type = 'button';
+        reviewBtn.className = 'btn btn-sm btn-outline-emphasis py-0';
+        reviewBtn.dataset.segments = 'review-next';
+        tools.insertBefore(reviewBtn, tools.querySelector('[data-segments="compact"]'));
 
         var activeIndex = -1, selIndex = -1, quiet = false, renderedSig = null;
 
@@ -120,9 +133,114 @@
             var a = activeIndex; activeIndex = -1; highlight(a, true);
             if (selIndex >= 0 && !editing()) markSelected(selIndex);
             updateReviewProgress();
+            paint();
+        }
+
+        // ── Ce qu'il reste à revoir : l'accord des versions, segment par segment ──────────────
+        // `known` garde la réponse par segment (sa place et son texte) : ce qui n'a pas changé garde sa
+        // couleur pendant que la suivante se lit.
+        var agreementUrl = ctx.config.agreement_url || '';
+        var known = {}, asked = null, asking = null, round = 0, chosenFilter = null;
+        var UNDERLINES = { attention: 'wama-agreement-attention', divergence: 'wama-agreement-divergence',
+                           minor: 'wama-agreement-minor' };
+        var SEVERITY_RANK = { ok: 0, warn: 1, error: 2 };
+
+        function identity(s) { return [s.start_time, s.end_time, s.text || ''].join('|'); }
+        function filter() { return chosenFilter || Agreement.filterFor(Agreement.fidelity(ctx)); }
+        /** La marque d'un segment sur l'échelle commune, `null` si rien n'en dit rien. */
+        function markOf(s) {
+            if (agreementUrl) return known[identity(s)] || null;
+            var rank = SEVERITY_RANK[Seg.severity(s)];
+            return rank == null ? null : { level: Agreement.LEVELS[rank], exact: true, places: [] };
+        }
+        function saidOf(s, i, mark) {
+            return agreementUrl ? Agreement.said(mark)
+                : Seg.tooltip(s, i) + '\n(une seule version : couleur de la ' +
+                  (s.coh_severity ? 'cohérence' : 'confiance du modèle') + ', pas d’un accord)';
+        }
+
+        function paint() {
+            var ranges = { attention: [], divergence: [], minor: [] }, small = filter() === 'all';
+            segsOf().forEach(function (s, i) {
+                var row = rowAt(i), mark = markOf(s);
+                if (!row) return;
+                if (!mark || !mark.level) { delete row.dataset.level; return; }
+                row.dataset.level = mark.level;
+                row.dataset.exact = String(!!mark.exact);
+                row.style.setProperty('--seg-level', Agreement.color(mark));
+                row.querySelector('.seg-time').title = saidOf(s, i, mark);
+                var node = row.querySelector('.seg-text').firstChild;
+                if (!node || node.nodeType !== 3) return;
+                (mark.places || []).forEach(function (p) {
+                    var kind = p[2] === Agreement.LEVELS[0] ? (p[3] || !small ? '' : 'minor') : p[2];
+                    if (!ranges[kind] || p[1] > node.length) return;
+                    var range = document.createRange();
+                    range.setStart(node, p[0]); range.setEnd(node, p[1]);
+                    ranges[kind].push(range);
+                });
+            });
+            // Un surlignage du navigateur ne change rien au texte édité ; sans lui, le liseré suffit.
+            if (global.CSS && CSS.highlights && global.Highlight) {
+                Object.keys(UNDERLINES).forEach(function (kind) {
+                    var marks = new Highlight();
+                    ranges[kind].forEach(function (range) { marks.add(range); });
+                    CSS.highlights.set(UNDERLINES[kind], marks);
+                });
+            }
+            showLeft();
+        }
+
+        function reviewMarks() {
+            return segsOf().map(function (s) {
+                var mark = markOf(s);
+                return mark ? { level: mark.level, exact: mark.exact, reviewed: !!s.reviewed } : null;
+            });
+        }
+        function showLeft() {
+            var marks = reviewMarks(), left = Agreement.left(marks, filter());
+            reviewBtn.classList.toggle('d-none', !marks.some(Boolean));
+            reviewBtn.innerHTML = '<i class="fas fa-forward-step"></i> À revoir (' + left + ')';
+            reviewBtn.disabled = !left;
+            reviewBtn.title = left ? 'Passage suivant à revoir (N ; Maj+N : le précédent)'
+                : 'Plus rien à revoir à ce niveau du filtre';
+        }
+        function goReview(way) {
+            var from = selIndex >= 0 ? selIndex : activeIndex >= 0 ? activeIndex : (way > 0 ? -1 : 0);
+            var at = Agreement.next(reviewMarks(), from, filter(), way);
+            if (at < 0) {
+                if (global.WamaApp) WamaApp.toast('Plus rien à revoir à ce niveau.', 'success');
+                return;
+            }
+            if (document.activeElement && editing()) document.activeElement.blur();
+            selectSeg(at);
+            axis.seek(segsOf()[at].start_time || 0);
+        }
+        reviewBtn.addEventListener('click', function () { goReview(1); });
+
+        /** Lire l'accord des segments du moment, une fois la frappe posée. */
+        function askAgreement(wait) {
+            if (!agreementUrl) return;
+            var shown = segsOf().map(function (s) {
+                return { start_time: s.start_time, end_time: s.end_time, text: s.text || '' };
+            }), body = JSON.stringify({ segments: shown });
+            if (body === asked) return;
+            clearTimeout(asking);
+            asking = setTimeout(function () {
+                var mine = ++round;
+                asked = body;
+                WamaApp.csrfFetch(agreementUrl, WamaApp.csrfToken(), {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body,
+                }).then(WamaApp.jsonOrExplain).then(function (res) {
+                    if (mine !== round) return;                 // une lecture plus récente est partie
+                    known = {};
+                    shown.forEach(function (s, i) { known[identity(s)] = (res.segments || [])[i]; });
+                    paint();
+                }).catch(function () { if (mine === round) asked = null; });   // la prochaine reprend
+            }, wait || 0);
         }
 
         function refresh() {
+            askAgreement(quiet ? 700 : 150);
             if (quiet) { renderedSig = signature(); return; }
             if (signature() !== renderedSig) render();
             else updateReviewProgress();
@@ -159,6 +277,7 @@
             tools.querySelector('[data-segments="review-count"]').textContent = done + ' / ' + all.length;
             tools.querySelector('[data-segments="review-fill"]').style.width =
                 (all.length ? done / all.length * 100 : 0) + '%';
+            showLeft();
         }
 
         // ── Gestes d'édition ────────────────────────────────────────────────────────────────
@@ -394,6 +513,10 @@
             // Navigation elle déplace la sélection ou la lecture.
             var act = global.WamaKeys.action(e, 'segment_list', SEGMENT_KEYS);
             if (act === 'toggle_follow') { follow.toggle(); return true; }
+            if ((act === 'review_next' || act === 'review_previous') && (e.altKey || !inField)) {
+                goReview(act === 'review_next' ? 1 : -1);
+                return true;
+            }
             if (e.key === 'Escape') {
                 if (!inField) return false;
                 document.activeElement.blur();
@@ -440,7 +563,8 @@
             if (p.id == null || p.id < 0) return;
             if (p.focus) enterEdit(p.id); else selectSeg(p.id);
         });
-        ctx.on('settings', function () { if (signature() !== renderedSig) render(); });
+        ctx.on('settings', function () { if (signature() !== renderedSig) render(); else paint(); });
+        ctx.on('review_filter', function (p) { chosenFilter = p.value; paint(); });
         axis.subscribe(function (st) {
             var i = Seg.indexAt(segsOf(), st.time);
             highlight(i);
@@ -449,11 +573,13 @@
         });
 
         render();
+        askAgreement();
         showBanner();
         return {
             tools: tools,
             refresh: refresh,
-            help: 'Segments : ⋮⋮ glissé = fusionner une plage · ✓ = revu · « Compacter » = un segment par tour de parole'
+            help: 'Segments : ⋮⋮ glissé = fusionner une plage · ✓ = revu · N = passage suivant à revoir (liseré et mots '
+                + 'soulignés : là où les versions diffèrent) · « Compacter » = un segment par tour de parole'
                 + (options.latest ? ' · « Découpe d\'origine » = revenir à la découpe de la transcription, corrections gardées' : ''),
         };
     }

@@ -12,7 +12,7 @@
  * Ce qu'elle reçoit (`cfg`) :
  *   marks     l'index des pistes de la face, dit par l'aperçu (`media_marks.card_face_marks`) :
  *             `{main, held, url, edit_url?, tracks: [{key, label, kind, count?, status?,
- *             on_demand?, color_by, scale, steps, gestures, bars, editable?, edited?}]}` — `bars` :
+ *             on_demand?, color_by, scale, steps, shade_by, gestures, bars, editable?, edited?}]}` — `bars` :
  *             la piste porte les MESURES du média, que la zone pose sur son axe une fois lues
  *             (`poseBars`, 2026-12-06) ; `setting` : la piste est celle d'un RÉGLAGE qui peut
  *             varier (ses images clés, `setting_tracks.face_entries`, 2026-12-06) — la vue la
@@ -204,7 +204,7 @@
             var read = (rows && rows[t.key]) || {};
             var state = read.status ? { status: read.status, on_demand: t.on_demand } : (read.entries ? {} : t);
             return {
-                key: t.key, label: t.label, kind: t.kind, color_by: t.color_by, scale: t.scale,
+                key: t.key, label: t.label, kind: t.kind, color_by: t.color_by, scale: t.scale, shade_by: t.shade_by,
                 steps: t.steps, entries: read.entries || [],
                 gestures: writable && t.editable ? (t.gestures || []) : [],
                 // Où vont ses gestes (`in_place` : rangés sur la card ; défaire et rétablir passent

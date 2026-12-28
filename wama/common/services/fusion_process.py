@@ -113,14 +113,14 @@ def _reader(surface: str, kind: str):
 def fusion_analysis(item) -> dict:
     """L'ANALYSE de la dernière fusion réussie de la card — le fichier JSON de la ligne de son process
     (`output_ref`) ; {} sans fusion, ou si le fichier manque. Lue par la piste d'accord et par qui doit
-    dire où les versions s'accordent."""
+    dire où les versions s'accordent. Une fusion PÉRIMÉE compte (2026-12-28) : un réglage touché depuis
+    n'efface pas le texte qu'elle a rendu, la card le montre encore et la personne le corrige encore."""
     import os
     from django.conf import settings
-    from wama.common.models import JOB_SUCCESS
-    from wama.common.services.process_runs import lines
+    from wama.common.services.process_runs import RENDERED_STATES, lines
     if getattr(item, 'pk', None) is None:
         return {}                   # une card qui n'est pas rangée n'a pas de ligne : aucune requête
-    row = lines(item).filter(node_id=FUSION_KEY, status=JOB_SUCCESS).exclude(output_ref='').first()
+    row = lines(item).filter(node_id=FUSION_KEY, status__in=RENDERED_STATES).exclude(output_ref='').first()
     if row is None:
         return {}
     try:
@@ -131,9 +131,26 @@ def fusion_analysis(item) -> dict:
     return found if isinstance(found, dict) else {}
 
 
-def agreement_passages(item) -> list:
-    """Les PASSAGES de l'analyse, chacun avec ses mots — la source de la piste « Accord des versions »."""
-    return [p for p in fusion_analysis(item).get('passages') or () if isinstance(p, dict)]
+def agreement_passages(item, segments=None) -> list:
+    """L'accord des versions, chacun de ses passages avec ses mots — la source de la piste « Accord des
+    versions ». Relu sur le découpage que la personne voit et corrige (2026-12-28, `versions.projected`) :
+    `segments`, ou à défaut la piste PRINCIPALE que l'app déclare ; sans texte à montrer, les passages du vote."""
+    passages = [p for p in fusion_analysis(item).get('passages') or () if isinstance(p, dict)]
+    if not passages:
+        return []
+    segments = _shown_segments(item) if segments is None else segments
+    if not any(segment.get('text') for segment in segments):
+        return passages
+    from wama_data.functions.fusion.versions import projected
+    return projected(passages, segments, getattr(item, 'language', '') or None)
+
+
+def _shown_segments(item) -> list:
+    """Les segments de texte que l'app montre de cette card : sa piste principale déclarée, si elle en a."""
+    from wama.common.catalog.marks import read_track, tracks_of
+    main = next((track for track in tracks_of(item) if track.main and 'text' in track.carried()), None)
+    return [{'start_time': mark.get('start'), 'end_time': mark.get('end'), 'text': mark.get('text')}
+            for mark in (read_track(item, main.key) if main else ())]
 
 
 def _levels() -> tuple:
@@ -148,7 +165,8 @@ def agreement_tracks(key: str = 'agreement') -> tuple:
     Fabien du 2026-12-21 : une piste DÉDIÉE, pas une couleur sur une piste existante — une piste n'a
     qu'un `color_by`, et ses phrases ont déjà leur sévérité) : les passages, et leurs mots en piste
     fille ; colorées par leur niveau d'accord sur l'échelle de sévérité, du vert au rouge — ce qui
-    n'est pas transcrit n'a pas de niveau, hors de l'échelle. L'app les ajoute à ses pistes
+    n'est pas transcrit n'a pas de niveau, hors de l'échelle ; le vert a deux nuances (`shade_by`) :
+    franc quand les versions sont identiques, clair pour de petits écarts. L'app les ajoute à ses pistes
     (`marks.register_tracks`) ; la source est l'analyse rangée par l'étape (`agreement_passages`)."""
     from wama.common.catalog.marks import SEVERITY, Track
     levels = _levels()
@@ -156,10 +174,10 @@ def agreement_tracks(key: str = 'agreement') -> tuple:
         Track(key, 'Accord des versions', source=f'{__name__}:agreement_passages',
               fields=(('start', 'start_time'), ('end', 'end_time')),
               attributes=('text', 'status', 'level', 'exact', 'composed', 'divergence'), origin='fusion',
-              color_by='level', scale=SEVERITY, steps=levels),
+              color_by='level', scale=SEVERITY, steps=levels, shade_by='exact'),
         Track(f'{key}_words', 'Accord mot à mot', within='words', parent=key,
-              attributes=(('text', 'word'), 'support', 'level'), origin='fusion',
-              color_by='level', scale=SEVERITY, steps=levels),
+              attributes=(('text', 'word'), 'support', 'level', 'exact'), origin='fusion',
+              color_by='level', scale=SEVERITY, steps=levels, shade_by='exact'),
     )
 
 

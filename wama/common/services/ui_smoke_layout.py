@@ -222,13 +222,16 @@ BLOCK_WRITES = """(() => {
     // qu'une page enregistre sans que le serveur en voie rien.
     window.__wamaBodies = [];
     const write = m => !['GET', 'HEAD'].includes(String(m || 'GET').toUpperCase());
+    // Une LECTURE dont la question tient dans un corps (l'accord des versions sur les segments du
+    // moment, `surface_agreement`) : rien ne s'y écrit, elle passe.
+    const reads = u => /\\/agreement\\/$/.test(u);
     const keep = (u, b) => { window.__wamaPosted.push(u); window.__wamaBodies.push({url: u, body: typeof b === 'string' ? b : ''}); };
     // Une réponse REFUSÉE (503), pas une promesse rejetée : la page la traite comme un refus du
     // serveur, sans erreur non rattrapée qui se lirait comme un défaut de la page.
     const fetch0 = window.fetch;
     window.fetch = function (u, o) {
         const m = (o && o.method) || (u && u.method);
-        if (write(m)) {
+        if (write(m) && !reads(String((u && u.url) || u))) {
             keep(String((u && u.url) || u), o && o.body);
             return Promise.resolve(new Response('{"blocked": true}', {status: 503, headers: {'Content-Type': 'application/json'}}));
         }

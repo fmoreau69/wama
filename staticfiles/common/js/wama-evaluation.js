@@ -10,7 +10,7 @@
  * `fill(surface, pk, container, tabButton)` reste pour un conteneur à remplir soi-même.
  *
  * Ce qui est montré, et pourquoi : le TAUX ne suffit pas à juger une mesure. On montre aussi
- * ses comptes (substitutions, suppressions, insertions, longueurs) et ce que la lecture de la
+ * ses comptes (faux négatifs, faux positifs, confusions, longueurs) et ce que la lecture de la
  * référence a ÉCARTÉ (titres, en-têtes d'export) — sans quoi un taux surprenant ne s'explique
  * pas. Le geste pour poser ou retirer la référence est dans le menu de la card (« … »).
  */
@@ -61,25 +61,52 @@
         }).join('') + '</ul>';
     }
 
+    /** Les erreurs dans les termes COMMUNS à toute mesure contre une référence (`catalog/outcomes`,
+     *  2026-12-28) : un oubli, un ajout, un remplacement — d'un mot, d'une seconde de parole, d'un objet. */
+    var ERRORS = [['false_negative', 'Faux négatifs', 'attendus par la référence, absents du résultat'],
+                  ['false_positive', 'Faux positifs', 'présents dans le résultat, absents de la référence'],
+                  ['confusion', 'Confusions', 'attendus, mais rendus autrement (un mot pour un autre)']];
+
+    function errorHeads() {
+        return ERRORS.map(function (e) { return '<th title="' + e[2] + '">' + e[1] + '</th>'; }).join('');
+    }
+
+    /** Les cellules d'erreurs d'UNE mesure : ses comptes, et au survol ce qu'ils sont dans ses mots. */
+    function errorCells(m) {
+        var counts = m.outcomes;
+        return ERRORS.map(function (e) {
+            var word = (m.words || {})[e[0]] || '';
+            return '<td data-outcome="' + e[0] + '"' + (word ? ' title="' + escape(word) + '"' : '') + '>'
+                + (counts ? escape(counts[e[0]]) + escape(counts.symbol) : '') + '</td>';
+        }).join('');
+    }
+
+    /** Les deux taux d'erreur par mot d'une parole transcrite, celui que la card demande d'abord
+     *  (`item.front`, son réglage « Fidélité », 2026-12-28). '' quand la mesure n'en a qu'un. */
+    function frontHtml(front) {
+        if (!front || !front.length) return '';
+        return '<p class="text-body-emphasis mb-2 wama-evaluation-front">Erreurs par mot — ' + front.map(function (r, i) {
+            return '<span data-fidelity="' + escape(r.fidelity) + '">' + escape(r.label) + ' : '
+                + (i ? percent(r.value) : '<strong class="wama-evaluation-rate">' + percent(r.value) + '</strong>') + '</span>';
+        }).join(' · ') + '</p>';
+    }
+
     /** De quoi sont faites les erreurs par mot d'une transcription (`item.natures`,
      *  `error_nature.error_natures`, 2026-12-28) : le taux « cohérence », puis une ligne par nature,
-     *  de la plus bénigne à la plus grave. '' quand la mesure n'en porte pas. */
+     *  de la plus bénigne à la plus grave. '' quand la mesure n'en porte pas. Le taux lui-même est dit
+     *  en tête (`frontHtml`) quand la mesure a les deux. */
     function naturesHtml(found) {
         if (!found || !(found.natures || []).length) return '';
         var total = found.natures.reduce(function (sum, n) { return sum + n.errors; }, 0);
-        var coherence = found.coherence || {};
-        return '<p class="text-body-emphasis mb-2">' + escape(coherence.label) + ' : <strong class="wama-evaluation-rate">'
-            + percent(coherence.rate) + '</strong> — hésitations, onomatopées et répétitions retirées des deux côtés ; '
-            + 'les acquiescements y restent comptés.</p>'
+        return '<p class="text-body-secondary small mb-2">Cohérence : hésitations, onomatopées et répétitions retirées '
+            + 'des deux côtés ; les acquiescements y restent comptés.</p>'
             + '<table class="wama-evaluation-metrics wama-evaluation-natures"><thead><tr>'
             + '<th>De quoi sont faites les erreurs par mot</th><th>Erreurs</th><th>Part</th>'
-            + '<th title="mots remplacés">Substitutions</th>'
-            + '<th title="dits dans la référence, absents du résultat">Suppressions</th>'
-            + '<th title="présents dans le résultat, absents de la référence">Insertions</th>'
+            + errorHeads()
             + '</tr></thead><tbody>' + found.natures.map(function (n) {
                 return '<tr data-nature="' + escape(n.key) + '"><td>' + escape(n.label) + '</td><td>' + escape(n.errors)
-                    + '</td><td>' + (total ? percent(n.errors / total) : '—') + '</td><td>' + escape(n.substitutions)
-                    + '</td><td>' + escape(n.deletions) + '</td><td>' + escape(n.insertions) + '</td></tr>';
+                    + '</td><td>' + (total ? percent(n.errors / total) : '—') + '</td><td>' + escape(n.deletions)
+                    + '</td><td>' + escape(n.insertions) + '</td><td>' + escape(n.substitutions) + '</td></tr>';
             }).join('') + '</tbody></table>';
     }
 
@@ -102,8 +129,7 @@
         var rows = (item.metrics || []).map(function (m) {
             return '<tr><td>' + escape(m.label) + '</td>'
                 + '<td class="wama-evaluation-rate">' + percent(m.value) + '</td>'
-                + '<td>' + escape(m.substitutions) + '</td><td>' + escape(m.deletions) + '</td>'
-                + '<td>' + escape(m.insertions) + '</td><td>' + escape(m.reference_length) + '</td>'
+                + errorCells(m) + '<td>' + escape(m.reference_length) + '</td>'
                 + '<td>' + escape(m.hypothesis_length) + '</td></tr>';
         }).join('');
         var measured = item.measured_at ? new Date(item.measured_at).toLocaleString() : '';
@@ -111,10 +137,9 @@
             '<p class="text-body-emphasis mb-2"><i class="fas fa-scale-balanced text-info"></i> '
             + '<strong>' + escape(item.model_label) + '</strong> comparé à '
             + '<strong>' + escape(item.reference_name) + '</strong></p>'
+            + frontHtml(item.front)
             + '<table class="wama-evaluation-metrics"><thead><tr>'
-            + '<th>Mesure</th><th>Taux</th><th title="mots remplacés">Substitutions</th>'
-            + '<th title="dits dans la référence, absents du résultat">Suppressions</th>'
-            + '<th title="présents dans le résultat, absents de la référence">Insertions</th>'
+            + '<th>Mesure</th><th>Taux</th>' + errorHeads()
             + '<th>Longueur de la référence</th><th>Longueur du résultat</th>'
             + '</tr></thead><tbody>' + rows + '</tbody></table>'
             + naturesHtml(item.natures)

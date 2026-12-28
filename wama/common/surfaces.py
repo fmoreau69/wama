@@ -903,6 +903,10 @@ def brick_height(key: str) -> str:
 #: présence ouvre leur route et leur suivi à l'enregistrement (`Surface.proposes`).
 PROPOSALS_BRICK = 'text_proposals'
 
+#: La brique qui liste des segments à corriger : sa présence ouvre la lecture de l'accord des versions sur
+#: ces segments-là (`Surface.lists_segments`, 2026-12-28).
+SEGMENTS_BRICK = 'segment_list'
+
 
 @dataclass(frozen=True)
 class BrickSlot:
@@ -1340,6 +1344,11 @@ class Surface:
     def proposes(self) -> bool:
         """La page montre-t-elle les propositions faites sur son texte (`text_proposals`) ?"""
         return any(slot.brick == PROPOSALS_BRICK for slot in self.slots)
+
+    @property
+    def lists_segments(self) -> bool:
+        """La page liste-t-elle des segments à corriger (`segment_list`) ?"""
+        return any(slot.brick == SEGMENTS_BRICK for slot in self.slots)
 
     # ── La PALETTE des briques (2026-12-05, `WAMA_VOLETS §3-ter`, marche ③) ──────────────────
     def media_roles(self) -> dict:
@@ -2440,7 +2449,7 @@ register_brick(UIBrick(
                 "en fait naître d'autres, sur tout le texte ou sur la section choisie. Un texte ou "
                 "une suite de segments ; l'original n'est jamais touché.",
     script='common/js/surfaces/brick-text-proposals.js',
-    requires=('common/js/wama-text-proposals.js',),
+    requires=('common/js/wama-text-proposals.js', 'common/js/wama-timeline.js', 'common/js/wama-agreement.js'),
     consumes=('document', 'segments'), emits=('document', 'segments')))
 
 # ── Le TEMPS d'une surface, en quatre niveaux (2026-10-21, redécoupage décidé par Fabien —
@@ -2623,7 +2632,8 @@ register_brick(UIBrick(
                 "plage au glisser, compactage par locuteur, relecture (✓ et progression), verrou "
                 "« suivre la lecture », noms des intervenants, reprise d'une version lue.",
     script='common/js/surfaces/brick-segment-list.js',
-    requires=('common/js/wama-axis.js', 'common/js/wama-segments.js', 'common/js/wama-follow.js'),
+    requires=('common/js/wama-axis.js', 'common/js/wama-segments.js', 'common/js/wama-follow.js',
+              'common/js/wama-timeline.js', 'common/js/wama-agreement.js'),
     consumes=('segments',), emits=('segments',),
     # La Navigation écoute toute la page (hors saisie) : sa portée DIT ce qui est ; l'ordre de
     # passage d'une brique qui a la main est l'étape suivante (`WAMA_VOLETS §3-ter`).
@@ -2641,6 +2651,10 @@ register_brick(UIBrick(
                         names=('step_previous', 'step_next', 'step_previous', 'step_next')),
                Shortcut(('Alt+KeyL',), 'suivre la lecture : verrouiller / libérer', 'page',
                         targets=('[data-segments="follow"]',), names=('toggle_follow',)),
+               Shortcut(('KeyN', 'Shift+KeyN', 'Alt+KeyN', 'Alt+Shift+KeyN'),
+                        'passage suivant / précédent à revoir (Alt : même en édition)', 'page',
+                        targets=('[data-segments="review-next"]',),
+                        names=('review_next', 'review_previous', 'review_next', 'review_previous')),
                Shortcut(('Tab', 'Shift+Tab'), 'champ suivant / précédent', 'field'),
                Shortcut(('Ctrl+Enter',), 'scinder au curseur', 'field'),
                Shortcut(('Delete',), 'en fin de texte : fusionner avec le suivant', 'field'),

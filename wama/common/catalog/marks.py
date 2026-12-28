@@ -163,6 +163,10 @@ class Track:
       • `color_by` + `scale` (+ `steps`) — l'attribut qui colore ses marques et l'échelle : pour
         `severity`, ses trois valeurs de la plus bénigne à la plus grave ; pour `intensity`, ses
         deux bornes, de la calme à la critique (dans cet ordre, croissant ou non) ;
+      • `shade_by` — sur l'échelle `severity`, l'attribut booléen qui donne sa NUANCE au premier
+        repère (2026-12-28, Fabien : « deux nuances de vert […] au commun ») : vrai, le vert franc
+        (rien ne diffère) ; faux, le vert clair (des écarts sans conséquence). Les deux autres
+        repères n'en ont pas ;
       • `gestures` — ce qu'on peut y faire ; `edits` — où vont les gestes qui la changent ;
       • `bars` — ses marques sont les MESURES de son média (un segment par mesure, son numéro
         `number` compté depuis 1 et son chiffrage `meter`, `BAR_*`) : une vue qui la montre les
@@ -189,6 +193,7 @@ class Track:
     color_by: str = ''
     scale: str = ''
     steps: Tuple[Any, ...] = ()
+    shade_by: str = ''
     gestures: Tuple[str, ...] = ()
     edits: str = ''
     bars: bool = False
@@ -232,8 +237,8 @@ def track_to_dict(track: Track) -> dict:
                             f"range pas dans un manifeste — la nommer par 'module:fonction'")
     data = {'key': track.key, 'label': track.label}
     for name in ('source', 'kind', 'axis', 'parent', 'constraint', 'within', 'parent_ref',
-                 'runs_of', 'by', 'origin', 'origin_field', 'main', 'color_by', 'scale', 'edits',
-                 'bars'):
+                 'runs_of', 'by', 'origin', 'origin_field', 'main', 'color_by', 'scale', 'shade_by',
+                 'edits', 'bars'):
         value = getattr(track, name)
         if value != getattr(_DEFAULTS, name):
             data[name] = value
@@ -260,7 +265,8 @@ def describe(track: Track) -> dict:
         'constraint': track.constraint,
         'rows': 'computed' if track.runs_of else 'nested' if track.within else 'stored',
         'main': track.main, 'color_by': track.color_by, 'scale': track.scale,
-        'steps': list(track.steps), 'gestures': list(track.gestures), 'edits': track.edits,
+        'steps': list(track.steps), 'shade_by': track.shade_by,
+        'gestures': list(track.gestures), 'edits': track.edits,
         'bars': track.bars,
     }
 
@@ -299,6 +305,9 @@ def _display_problems(track: Track) -> List[str]:
         problems.append(f"échelle « {track.scale} » inconnue ({', '.join(SCALES)})")
     if track.color_by and track.color_by not in track.carried():
         problems.append(f"colorée par « {track.color_by} », que ses marques ne portent pas")
+    if track.shade_by and (track.scale != SEVERITY or track.shade_by not in track.carried()):
+        problems.append(f"nuancée par « {track.shade_by} » : l'échelle « {SEVERITY} » seule a une nuance, "
+                        "et ses marques doivent porter cet attribut")
     if len(track.steps) != STEPS.get(track.scale, 0):
         problems.append(f"l'échelle « {track.scale or 'aucune'} » demande "
                         f"{STEPS.get(track.scale, 0)} repère(s), {len(track.steps)} déclaré(s)")

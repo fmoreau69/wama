@@ -102,6 +102,8 @@ urlpatterns = [
     path('surface/<str:app>/<str:key>/<item:pk>/revisions/<int:number>/',
          surface_views.surface_revision_value, name='surface_revision_value'),
     # Les PROPOSITIONS faites sur le texte édité (2026-12-04, `services/text_proposals`).
+    path('surface/<str:app>/<str:key>/<item:pk>/agreement/', surface_views.surface_agreement,
+         name='surface_agreement'),
     path('surface/<str:app>/<str:key>/<item:pk>/proposals/', surface_views.surface_proposals,
          name='surface_proposals'),
     # La DISPOSITION de chacun (2026-10-21) : places des panneaux et état figé, par compte.

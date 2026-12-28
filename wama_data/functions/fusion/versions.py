@@ -52,6 +52,12 @@ texte, union de détections pour l'Anonymizer) ». Ce module porte la part COMMU
      • `divergence` (rouge) — au-delà ;
      • aucun niveau — rien de retenu là (non transcrit) : hors de l'échelle.
    Un mot : `accord` si toutes l'ont, `attention` si une majorité, `divergence` sinon.
+   Quand la LANGUE est donnée (2026-12-28), un écart fait de seules hésitations, répétitions ou
+   ponctuation (`error_nature.only_minor`, la règle des propositions) reste un `accord`, non `exact` :
+   le vert clair. Le vote et ses passages rangés ne la donnent pas ; ce qu'on MONTRE, si.
+4. **Le montrer sur le découpage de l'UTILISATEUR** (`projected`, 2026-12-28) : les passages du vote
+   sont ceux d'un moteur ; la personne corrige des phrases qu'elle a scindées, fusionnées, réécrites.
+   L'analyse rangée est relue sur ces phrases-là, sans rejouer la fusion.
 
 Ce module ne dit JAMAIS qu'une version est juste : il dit où elles s'accordent (même précaution que
 `divergence.py`). Il ne lit aucune base ; il reçoit des listes de segments `{start_time, end_time,
@@ -67,6 +73,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from wama.common.services.divergence import SEUILS, _facing_index, divergence_texte
+from wama.common.services.error_nature import minor_word, only_minor
 from wama.common.services.text_metrics import comparable_words
 
 #: Au-delà de tant d'écarts-types au-dessus de l'isolement moyen, une version ne vote pas. MESURÉ le
@@ -358,10 +365,11 @@ def word_level(support: int, voters: int):
     return ATTENTION if 2 * support > voters else DIVERGENCE
 
 
-def _word_marks(tokens: list, support: list, voters: int, timed) -> list:
-    """Les mots du texte retenu et leur accord. Avec ses mots HORODATÉS (`{word, start, end, …}`) quand
-    ils redonnent exactement ses mots comparables — un mot qui en couvre plusieurs (« aujourd'hui ») prend
-    l'accord le plus bas des siens ; sinon les mots comparables, sans temps."""
+def _word_marks(tokens: list, agreed: list, timed) -> list:
+    """Les mots du texte retenu et leur accord (`agreed` : `(soutien, niveau, identique)` de chacun). Avec
+    ses mots HORODATÉS (`{word, start, end, …}`) quand ils redonnent exactement ses mots comparables — un
+    mot qui en couvre plusieurs (« aujourd'hui ») prend l'accord le plus bas des siens ; sinon les mots
+    comparables, sans temps."""
     marks, at = [], 0
     for word in timed or ():
         if not isinstance(word, dict):
@@ -373,26 +381,32 @@ def _word_marks(tokens: list, support: list, voters: int, timed) -> list:
         if tokens[at:at + len(own)] != own:
             marks = []
             break
-        least = min(support[at:at + len(own)])
+        support, levels, same = zip(*agreed[at:at + len(own)])
         marks.append({'word': word.get('word'), 'start': word.get('start'), 'end': word.get('end'),
-                      'support': least, 'level': word_level(least, voters)})
+                      'support': min(support), 'level': max(levels, key=LEVELS.index), 'exact': all(same)})
         at += len(own)
     if marks and at == len(tokens):
         return marks
-    return [{'word': token, 'support': count, 'level': word_level(count, voters)}
-            for token, count in zip(tokens, support)]
+    return [{'word': token, 'support': support, 'level': level, 'exact': same}
+            for token, (support, level, same) in zip(tokens, agreed)]
 
 
-def agreement(texts: dict, chosen: str, timed=None) -> dict:
+def agreement(texts: dict, chosen: str, timed=None, language=None) -> dict:
     """L'ACCORD des versions sur le texte retenu d'un passage, établi MOT À MOT (en-tête, point 3).
 
     `texts` : `{nom: texte}` des versions qui votent (vide = rien entendu là) ; `chosen` : le texte
-    retenu ; `timed` : ses mots horodatés, s'il en a. Rend `{'level', 'exact', 'divergence', 'words'}` —
-    `divergence` : le désaccord moyen du texte retenu avec chaque version (`divergence_texte`, 0..1) ;
-    `words` : `[{word, support, level[, start, end]}]`."""
+    retenu ; `timed` : ses mots horodatés, s'il en a ; `language` : donnée, un petit écart reste un accord.
+    Rend `{'level', 'exact', 'divergence', 'words'}` — `divergence` : le désaccord moyen du texte retenu
+    avec chaque version (`divergence_texte`, 0..1) ; `words` : `[{word, support, level, exact[, start, end]}]`."""
+    found, tokens, agreed = _agreed(texts, chosen, language)
+    return {**found, 'words': _word_marks(tokens, agreed, timed)}
+
+
+def _agreed(texts: dict, chosen: str, language) -> tuple:
+    """`({level, exact, divergence}, mots comparables retenus, [(soutien, niveau, identique)] de chacun)`."""
     tokens, voters = comparable_words(chosen or ''), len(texts)
     if not tokens or not voters:
-        return {'level': None, 'exact': False, 'divergence': None, 'words': []}
+        return {'level': None, 'exact': False, 'divergence': None}, [], []
     support = [0] * len(tokens)
     for text in texts.values():
         for rank in _matched(tokens, comparable_words(text or '')):
@@ -401,12 +415,131 @@ def agreement(texts: dict, chosen: str, timed=None) -> dict:
         level, spread = AGREEMENT, 0.0
     else:
         spread = round(statistics.mean(divergence_texte(chosen, text or '') for text in texts.values()), 4)
-        # Des mots diffèrent : le passage n'est jamais « en accord », même sous le premier seuil.
+        # Des mots diffèrent : le passage n'est jamais « en accord », même sous le premier seuil — sauf,
+        # la langue connue, quand ce ne sont que des petits écarts.
         level = next(name for bound, name in SEUILS if spread < bound)
         level = ATTENTION if level == AGREEMENT else level
+        if language and all(only_minor(chosen, text or '', language) for text in texts.values()):
+            level = AGREEMENT
     exact = level == AGREEMENT and len({' '.join((text or '').split()) for text in texts.values()}) == 1
-    return {'level': level, 'exact': exact, 'divergence': spread,
-            'words': _word_marks(tokens, support, voters, timed)}
+    agreed = []
+    for at, count in enumerate(support):
+        own = word_level(count, voters)
+        if own != AGREEMENT and language and (level == AGREEMENT or minor_word(tokens, at, language)):
+            own = AGREEMENT
+        agreed.append((count, own, count >= voters))
+    return {'level': level, 'exact': exact, 'divergence': spread}, tokens, agreed
+
+
+def _cuts(own: list, other: list) -> list:
+    """Où couper `other` pour suivre une coupe d'`own` : à chaque rang de mot d'`own` (et à sa fin), le rang
+    correspondant dans `other`. Ce qu'`other` a de plus reste avec le mot qui le précède."""
+    from rapidfuzz.distance import Levenshtein
+    cuts = [0] * (len(own) + 1)
+    for op in Levenshtein.opcodes([t.word for t in own], [t.word for t in other]):
+        for shift in range(op.src_end - op.src_start):
+            cuts[op.src_start + shift] = op.dest_start + (0 if op.tag == 'delete' else shift)
+    cuts[0], cuts[-1] = 0, len(other)
+    return cuts
+
+
+def projected(passages: list, segments: list, language=None) -> list:
+    """L'accord des versions relu sur `segments` (`[{start_time, end_time, text}]`, ce que la personne voit
+    et corrige) au lieu des passages du vote (en-tête, point 4). `passages` : ceux de l'analyse rangée.
+
+    Les mots des segments sont alignés sur ceux de la meilleure version ; chaque mot retenu revient au
+    segment où il se lit, et le texte de CHAQUE version est coupé aux mêmes endroits — l'accord d'un segment
+    est alors celui de tout passage (`agreement`), sur ces textes. Un mot que la personne a écrit n'a pas de
+    niveau : aucune version ne l'a dit. Un segment garde le sien pendant qu'on le corrige (il se lit sur ce
+    que les versions ont dit, pas sur la correction).
+
+    Rend, dans l'ordre du temps, une entrée par segment — `{start_time, end_time, text, status, composed,
+    level, exact, divergence, words, segment, places}`, `segment` son rang et `places` ses mots alignés,
+    `[[début, fin, niveau, identique]]` en caractères de son texte —, et les passages NON TRANSCRITS que
+    n'occupe aucun segment écrit par la personne seule (`segment` None)."""
+    from rapidfuzz.distance import Levenshtein
+    runs = [_tokens(passage.get('text')) for passage in passages]
+    fused = [(rank, at) for rank, run in enumerate(runs) for at in range(len(run))]
+    written = [(rank, match) for rank, segment in enumerate(segments)
+               for match in _WORD.finditer(segment.get('text') or '')]
+    holder, twins = [None] * len(fused), {}
+    for op in Levenshtein.opcodes([runs[rank][at].word for rank, at in fused],
+                                  [match.group().lower() for _rank, match in written]):
+        if op.tag == 'insert':
+            continue
+        for shift in range(op.src_end - op.src_start):
+            if op.tag != 'delete':
+                holder[op.src_start + shift] = written[op.dest_start + shift][0]
+            if op.tag == 'equal':
+                twins[op.dest_start + shift] = op.src_start + shift
+    # Un mot retiré par la personne reste avec ce qui le précède (au début : avec ce qui le suit).
+    last = next((held for held in holder if held is not None), None)
+    shares = [[] for _ in segments]
+    for place, held in enumerate(holder):
+        last = held if held is not None else last
+        if last is not None:
+            shares[last].append(place)
+
+    marks, cut = {}, {}
+
+    def said_by(rank: int) -> list:
+        """`[(mots, coupes, versions)]` de chaque texte dit dans ce passage."""
+        if rank not in cut:
+            passage = passages[rank]
+            texts = [(passage.get('text'), passage.get('roles') or [])] + [
+                (other.get('text'), other.get('roles') or []) for other in passage.get('alternatives') or ()]
+            cut[rank] = [(tokens, _cuts(runs[rank], tokens), names)
+                         for tokens, names in ((_tokens(text), names) for text, names in texts) if names]
+        return cut[rank]
+
+    def timed_of(rank: int, low: int, high: int) -> list:
+        at, found = 0, []
+        for word in passages[rank].get('words') or ():
+            size = len(comparable_words(str(word.get('word') or '')))
+            if low <= at and at + size <= high and size and word.get('start') is not None:
+                found.append(word)
+            at += size
+        return found
+
+    # Les segments dont aucune version n'a dit un seul mot : la personne y a écrit elle-même.
+    heard = {written[place][0] for place in twins}
+    out, silent = [], []
+    for rank, (segment, share) in enumerate(zip(segments, shares)):
+        texts, chosen, timed, spans = {}, [], [], {}
+        for place in share:
+            passage, at = fused[place]
+            low, _high = spans.get(passage, (at, at))
+            spans[passage] = (low, at + 1)
+        for passage, (low, high) in spans.items():
+            chosen.append(_written(runs[passage][low:high]))
+            timed += timed_of(passage, low, high)
+            for tokens, cuts, names in said_by(passage):
+                piece = _written(tokens[cuts[low]:cuts[high]])
+                for name in names:
+                    texts[name] = f"{texts.get(name, '')} {piece}".strip()
+        found, tokens, agreed = _agreed(texts, ' '.join(chosen), language)
+        if rank not in heard:
+            silent.append(_span(segment))
+        out.append({
+            'start_time': segment.get('start_time') or 0, 'end_time': segment.get('end_time') or 0,
+            'text': segment.get('text') or '',
+            'status': max((passages[p].get('status') for p in spans if passages[p].get('status') in STATUSES),
+                          key=STATUSES.index, default=None),
+            'composed': any(passages[p].get('composed') for p in spans), **found,
+            'words': _word_marks(tokens, agreed, timed if len(tokens) == len(share) else None),
+            'segment': rank, 'places': []})
+        marks[rank] = (share[0] if share else 0, agreed if len(agreed) == len(share) else [])
+    for place, (rank, match) in enumerate(written):
+        first, agreed = marks[rank]
+        at = twins.get(place, -1) - first
+        if 0 <= at < len(agreed):
+            _support, level, same = agreed[at]
+            out[rank]['places'].append([match.start(), match.end(), level, same])
+    for passage, run in zip(passages, runs):
+        start, end = _span(passage)
+        if not run and not any(a < end and b > start for a, b in silent):
+            out.append({**passage, 'segment': None, 'places': []})
+    return sorted(out, key=_span)
 
 
 #: Les champs d'un segment qui décrivent SON texte (minutage des mots, confiance du moteur) : ils ne

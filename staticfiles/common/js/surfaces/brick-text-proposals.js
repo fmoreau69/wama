@@ -11,9 +11,11 @@
  *   • ✗ écarte : dit au serveur, remis d'un clic tant que la page est ouverte.
  *   • un clic montre le passage : `passage` (texte) ou `select` et la lecture (segments).
  *   • une proposition sans remplacement ne fait que SIGNALER : on corrige à la main, ou on écarte.
- *   • les PETITS ÉCARTS (hésitations, répétitions, ponctuation : `minor`, dit par le serveur) : montrés pour un
- *     verbatim, masqués pour un texte à lire (`coherent_reading` du contexte de la page), et un bouton
- *     passe de l'un à l'autre. Masqués, ils ne sont ni effacés ni emportés par « Tout accepter ».
+ *   • un FILTRE par gravité (2026-12-28, `WamaAgreement`) : les rouges, rouges et orange, tout — ce dernier
+ *     cran ajoute les PETITS ÉCARTS (hésitations, répétitions, ponctuation : `minor`, dit par le serveur).
+ *     Sans choix de la personne, la fidélité de la card décide : tout pour un verbatim, sans les petits
+ *     écarts pour un texte à lire. L'ordre reste celui du temps. Ce qui est masqué n'est ni effacé ni
+ *     emporté par « Tout accepter ».
  *   • « Demander » : une consigne sur tout le texte, la section ou le segment choisi. La page
  *     s'enregistre d'abord — le serveur travaille sur le texte qu'on lit.
  */
@@ -53,12 +55,16 @@
         var all = el('button', 'btn btn-xs btn-outline-success', 'Tout accepter');
         all.type = 'button';
         all.title = 'Appliquer toutes les propositions qui remplacent — un seul cran, Ctrl+Z annule tout';
+        var Agreement = global.WamaAgreement;
         // `null` : la personne n'a pas choisi sur cette page, la card décide.
-        var minorHidden = null;
-        var minors = el('button', 'btn btn-xs btn-outline-secondary d-none');
-        minors.type = 'button';
+        var chosen = null;
+        var filter = el('select', 'form-select form-select-sm wama-proposals-filter d-none');
+        filter.setAttribute('aria-label', 'Quelles propositions montrer');
+        filter.title = 'Ce que la liste montre, et ce que « passage suivant à revoir » parcourt. ' +
+            'Les petits écarts (hésitation, répétition, ponctuation) comptent pour un verbatim, pas pour le sens. ' +
+            'Masquer n’efface rien.';
         tools.appendChild(count);
-        tools.appendChild(minors);
+        tools.appendChild(filter);
         tools.appendChild(all);
 
         var list = el('div', 'wama-proposal-list');
@@ -109,9 +115,10 @@
         }
 
         function row(p, place) {
-            var node = el('div', 'wama-proposal' + (p.severity === 'error' ? ' is-error' : '') +
-                                 (refused[p.id] ? ' is-refused' : ''));
+            var node = el('div', 'wama-proposal' + (refused[p.id] ? ' is-refused' : ''));
             node.dataset.id = p.id;
+            node.dataset.level = markOf(p).level;
+            if (!refused[p.id]) node.style.borderLeftColor = Agreement.color(markOf(p));
             var text = el('div', 'wama-proposal-text');
             if (p.replacement) {
                 var d = Rules.difference(p.passage, p.replacement);
@@ -150,25 +157,35 @@
             return node;
         }
 
-        function hides() {
-            return minorHidden === null ? !!((ctx.context && ctx.context()) || {}).coherent_reading : minorHidden;
+        /** La marque d'une proposition, sur l'échelle commune : un petit écart est vert clair. */
+        function markOf(p) {
+            return { level: Agreement.LEVELS[p.minor ? 0 : p.severity === 'error' ? 2 : 1], exact: false };
         }
-        function masked(p) { return !!p.minor && hides(); }
+        function wanted() { return chosen || Agreement.filterFor(Agreement.fidelity(ctx)); }
+        function masked(p) { return !Agreement.wants(wanted(), markOf(p)); }
+
+        /** Les crans et ce que chacun montrerait ; rien à filtrer (un seul niveau) : pas de filtre. */
+        function showFilter(marks) {
+            var kinds = {};
+            marks.forEach(function (m) { kinds[m.level] = true; });
+            filter.classList.toggle('d-none', Object.keys(kinds).length < 2 && marks.every(function (m) {
+                return Agreement.wants(wanted(), m); }));
+            filter.innerHTML = '';
+            Agreement.FILTERS.forEach(function (f) {
+                filter.appendChild(new Option(f[1] + ' (' + Agreement.left(marks, f[0]) + ')', f[0]));
+            });
+            filter.value = wanted();
+        }
 
         function render() {
-            var value = ctx.value(), shown = [], small = 0;
+            var value = ctx.value(), shown = [], there = [];
             items.forEach(function (p) {
                 var place = Rules.pending(value, p);
                 if (!place) return;
-                if (p.minor) small += 1;
+                if (!refused[p.id]) there.push(markOf(p));
                 if (!masked(p)) shown.push([p, place]);
             });
-            minors.classList.toggle('d-none', !small);
-            minors.textContent = small + (small > 1 ? ' petits écarts' : ' petit écart');
-            minors.setAttribute('aria-pressed', String(!hides()));
-            minors.classList.toggle('active', !hides());
-            minors.title = (hides() ? 'Montrer' : 'Masquer') + ' les écarts d’hésitation, de répétition ou de ponctuation : ' +
-                'ils comptent pour un verbatim, pas pour le sens. Masquer n’efface rien.';
+            showFilter(there);
             var open = shown.filter(function (s) { return !refused[s[0].id]; });
             count.textContent = String(open.length);
             count.title = open.length + ' passage(s) à décider';
@@ -179,7 +196,7 @@
             if (!shown.length) {
                 list.appendChild(el('div', 'wama-revision-empty',
                     !url ? 'Propositions indisponibles ici.' : !loaded ? 'Chargement…'
-                        : small ? 'Il ne reste que des petits écarts, masqués.'
+                        : there.length ? 'Rien à ce niveau : ' + there.length + ' proposition(s) masquée(s) par le filtre.'
                         : items.length ? 'Tout est décidé.' : 'Aucune proposition sur ce texte.'));
             }
             list.scrollTop = kept;
@@ -187,8 +204,8 @@
 
         function byId(id) { return items.filter(function (p) { return String(p.id) === String(id); })[0]; }
 
-        function accept(chosen) {
-            var result = Rules.apply(ctx.value(), chosen);
+        function accept(some) {
+            var result = Rules.apply(ctx.value(), some);
             if (!result.done.length) return;
             ctx.edit(function () { return result.value; });
             ctx.status(result.done.length > 1 ? result.done.length + ' propositions appliquées'
@@ -224,7 +241,13 @@
         all.addEventListener('click', function () {
             accept(items.filter(function (p) { return !refused[p.id] && !masked(p); }));
         });
-        minors.addEventListener('click', function () { minorHidden = !hides(); render(); });
+        filter.addEventListener('change', function () {
+            chosen = filter.value;
+            ctx.emit('review_filter', { value: chosen });       // « passage suivant » suit le même cran
+            render();
+        });
+        // La fidélité se change dans « Document » : la liste suit, sans rien recharger.
+        ctx.on('settings', render);
 
         // ── Lire, et suivre une demande ─────────────────────────────────────────────────────
         function busy(on) { send.disabled = on; wish.disabled = on; }

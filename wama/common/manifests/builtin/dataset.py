@@ -96,13 +96,16 @@ USAGE_CONSTRAINTS = {
 #: pour chaque contrainte que l'usage pose, il déclare au moins une des valeurs admises
 #: (`common/catalog/measures.usage_datasets`). Le tirage « auto » d'une card classe sur la mesure de
 #: son usage quand WAMA en a une, sinon sur toute sa mesure (`model_selector._internal_values`). La
-#: FIDÉLITÉ n'y entre pas : c'est le type de la référence, donc de la métrique, pas une situation
-#: d'enregistrement.
+#: FIDÉLITÉ n'entre pas dans ses contraintes : c'est le type de la référence, donc de la métrique, pas
+#: une situation d'enregistrement. Un usage dit en revanche, à part, celle qu'on en ATTEND par défaut
+#: (`fidelity`, 2026-12-28, décision de Fabien : « verbatim pour un entretien, mais cohérence pour tout
+#: le reste ») — ce qui choisit la lecture d'un résultat, jamais le modèle.
 USAGE_PROFILES = {
     'meeting': {'label': 'Réunion', 'constraints': {'speakers': ['few', 'many'],
                                                     'overlap': ['some']}},
     'interview': {'label': 'Entretien', 'constraints': {'speakers': ['few'],
-                                                        'sound': ['field', 'close_talk', 'room']}},
+                                                        'sound': ['field', 'close_talk', 'room']},
+                  'fidelity': 'verbatim'},
     'lecture': {'label': 'Conférence, cours', 'constraints': {'speakers': ['one'],
                                                               'sound': ['room', 'close_talk']}},
     'podcast': {'label': 'Podcast', 'constraints': {'speakers': ['one', 'few'],
@@ -116,6 +119,32 @@ def usage_choices():
     usages déclarés ci-dessus — un callable, comme `pyannote_diarizer.pipeline_choices` : le modèle
     ne les recopie pas, et un usage neuf n'appelle pas de migration."""
     return [('auto', 'Auto')] + [(key, profile['label']) for key, profile in USAGE_PROFILES.items()]
+
+
+#: Les deux fidélités (`USAGE_CONSTRAINTS['fidelity']`) : STRICTE, tout écart compte ; TOLÉRANTE, un
+#: écart qui ne change pas le sens ne compte pas.
+VERBATIM, COHERENCE = 'verbatim', 'coherence'
+
+
+def fidelity_choices():
+    """Les choix du champ de fidélité d'une card : « Selon l'usage », puis les fidélités déclarées."""
+    return [('auto', "Selon l'usage")] + list(USAGE_CONSTRAINTS['fidelity'].items())
+
+
+def usage_fidelity(usage) -> str:
+    """La fidélité qu'un usage attend par défaut : celle qu'il déclare, sinon la cohérence — « Auto »
+    compris (décision de Fabien, 2026-12-28)."""
+    return (USAGE_PROFILES.get(str(usage or '')) or {}).get('fidelity') or COHERENCE
+
+
+def fidelity_of(item) -> str:
+    """La fidélité demandée à CETTE card : son réglage `fidelity`, sinon celle de son `usage`. Une card
+    qui n'a pas ce réglage se lit au plus strict, comme avant lui."""
+    if not hasattr(item, 'fidelity'):
+        return VERBATIM
+    asked = str(item.fidelity or '')
+    return asked if asked in USAGE_CONSTRAINTS['fidelity'] else usage_fidelity(getattr(item, 'usage', ''))
+
 
 #: L'état de la source PUBLIQUE, pas de notre copie. `withdrawn` : retirée par ses auteurs — elle
 #: survit par ses copies et ses dérivés, et ne se cite plus comme un jeu disponible.

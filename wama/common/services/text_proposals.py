@@ -441,8 +441,8 @@ def minor(source: str, passage: str, replacement: str, language: str) -> bool:
     MÊMES mots écrits autrement (ponctuation, « 6 » pour « six » : nature vide) — ce que la lecture
     « cohérence » ne montre pas, et que « verbatim » garde. Dans une langue sans vocabulaire déclaré,
     une hésitation ne se reconnaît pas : elle reste montrée."""
-    from wama.common.services.error_nature import MINOR_NATURES, difference_nature
-    return source in DISAGREEMENTS and difference_nature(passage, replacement, language) in ('', *MINOR_NATURES)
+    from wama.common.services.error_nature import only_minor
+    return source in DISAGREEMENTS and only_minor(passage, replacement, language)
 
 
 def rows(item) -> list:

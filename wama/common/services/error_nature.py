@@ -245,3 +245,23 @@ def difference_nature(before: str, after: str, language: Optional[str]) -> Optio
     found = {nature for _tag, nature in _operations(
         comparable_words(before, language), comparable_words(after, language), vocabulary)}
     return max(found, key=_GRAVITY.get) if found else ''
+
+
+def only_minor(before: str, after: str, language: Optional[str]) -> bool:
+    """Un PETIT ÉCART (ou aucun) : de `before` à `after` ne changent que des hésitations ou des
+    répétitions, ou l'écriture des MÊMES mots (casse, ponctuation, « 6 » pour « six »). La seule règle,
+    pour les propositions comme pour l'accord des versions. Dans une langue sans vocabulaire déclaré,
+    une hésitation ne se reconnaît pas : seuls les mêmes mots en sont un."""
+    if comparable_words(before) == comparable_words(after):
+        return True
+    return difference_nature(before, after, language) in ('', *MINOR_NATURES)
+
+
+def minor_word(words: Sequence[str], at: int, language: Optional[str]) -> bool:
+    """Le mot `at` ne porte-t-il, seul, qu'un petit écart : une hésitation, ou l'une des deux fois
+    d'une répétition ? Un acquiescement (« oui », « d'accord ») n'en est jamais un."""
+    vocabulary = vocabulary_of(language)
+    if vocabulary is None:
+        return False
+    return words[at] in vocabulary.hesitations or (
+        words[at] not in vocabulary.acknowledgements and _repeated(words, at, vocabulary))

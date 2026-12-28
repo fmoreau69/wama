@@ -1822,6 +1822,30 @@ MECHANISMS = (
                        'wama/common/static/common/js/surfaces/brick-text-proposals.js',
                        'wama/common/tests/tests_text_proposals.py'),
               depends_on=('item_revisions',)),
+    # 2026-12-28 (Fabien : « guider la correction manuelle ») : ce qu'il reste à revoir, sans rien savoir d'un texte.
+    Mechanism('agreement_review', "Ce qu'il reste à revoir (accord des versions)",
+              "Le pur d'une revue guidée : une marque `{level, exact}` par morceau (une phrase, une "
+              "proposition, demain une détection), trois crans de filtre (les rouges, rouges et orange, "
+              "tout), le prochain morceau à revoir, combien il en reste, sa couleur (celle de l'échelle de "
+              "sévérité, deux verts) et ce qu'elle dit. Le cran de départ suit la FIDÉLITÉ que la card "
+              "demande (`dataset.fidelity_of`) : un verbatim montre tout, un texte à lire laisse les petits "
+              "écarts. Lue par la liste des segments (liseré, mots soulignés, touche N) et par les "
+              "propositions d'une page d'édition ; l'accord des segments du moment vient de "
+              "`common:surface_agreement`",
+              'wama/common/static/common/js/wama-agreement.js',
+              'wama/transcriber/TRANSCRIBER_CORRECTION.md §8.5',
+              annexes=('wama/common/static/common/js/surfaces/brick-segment-list.js',
+                       'wama/common/tests/tests_text_proposals.py'),
+              depends_on=('fusion_process', 'marks', 'error_nature')),
+    # 2026-12-28 (Fabien : « ce qui est général à tout process sont les vrais/faux positifs/négatifs »).
+    Mechanism('outcomes', 'Vrais et faux, positifs et négatifs',
+              "Les quatre mots communs de tout résultat comparé à une RÉFÉRENCE, lus des comptes que "
+              "chaque mesure porte déjà, par son unité (mot, caractère, seconde, objet) : rien n'est "
+              "recompté. Un vrai négatif ne se compte pas (None, jamais zéro) ; entre deux versions sans "
+              "référence, on dit « accord », pas « vrai »",
+              'wama/common/catalog/outcomes.py', 'docs/construction/ia/WAMA_QUALITE.md',
+              annexes=('wama/common/tests/tests_result_evaluation.py',),
+              depends_on=('text_metrics', 'diarization_metrics')),
     Mechanism('divergence', 'Divergence inter-systèmes',
               "Désaccord entre deux sorties du même travail — signal objectif, sans avis de modèle",
               'wama/common/services/divergence.py',
@@ -1843,7 +1867,8 @@ MECHANISMS = (
               "autrement, liaison, passage manquant, boucle du moteur, mot porteur de sens) — le taux "
               "« verbatim » ne change pas — et rend le second taux, « cohérence » : sans hésitations ni "
               "répétitions, des DEUX côtés. `difference_nature` dit la nature d'une proposition de "
-              "correction. Vocabulaire fr et en ; une autre langue rend None, rien n'est masqué. Gardée "
+              "correction, `only_minor` LA règle du petit écart (propositions et accord des versions). "
+              "Vocabulaire fr et en ; une autre langue rend None, rien n'est masqué. Gardée "
               "dans le détail de la mesure (`EvaluationSpec.spoken`), jamais une échelle de plus",
               'wama/common/services/error_nature.py', 'wama/transcriber/TRANSCRIBER_CORRECTION.md §8.4',
               annexes=('scripts/reports/build_transcription_natures.py',),
@@ -2959,7 +2984,8 @@ MECHANISMS = (
               "alternatives des propositions (source `variation`) et range l'analyse ; l'app ne dit que "
               "ce qu'elle GARDE (`keep`). Adoptée par le Transcriber et l'Anonymizer. L'analyse d'un texte "
               "nourrit les pistes COMMUNES « Accord des versions » (`agreement_tracks` : passages et mots, "
-              "colorés par leur niveau sur l'échelle de sévérité). ⏳ la refusion des parties "
+              "colorés par leur niveau sur l'échelle de sévérité, deux verts), relues sur le découpage que "
+              "la personne corrige, sans refusionner (`versions.projected`, 2026-12-28). ⏳ la refusion des parties "
               "(`composes_derived`) sous la même étape — WAMA_QUALITE §10.12.1",
               'wama/common/services/fusion_process.py',
               'docs/construction/ia/WAMA_QUALITE.md §10.12.1',
@@ -4961,7 +4987,7 @@ MECHANISMS = (
               "`tracks`. Une piste dit AUSSI ce que l'écran et les gestes ont à savoir (`§10.7.14`) : "
               "si elle est la piste PRINCIPALE de la card (`main`, celle de sa ligne segmentée), "
               "l'attribut qui colore ses marques et l'échelle (`color_by`, `scale`, `steps` : "
-              "catégorie, sévérité, intensité), les gestes qu'elle permet (`gestures`) et où ils "
+              "catégorie, sévérité — `shade_by`, la nuance de son premier repère —, intensité), les gestes qu'elle permet (`gestures`) et où ils "
               "vont (`edits` : une piste dérivée, ou elle-même) — une marque mesurée d'un fichier "
               "ne se déplace ni ne se supprime, ses gestes vont dans une piste dérivée. La PISTE "
               "DÉRIVÉE (marche 1ter) : une piste source + la liste ordonnée des gestes faits dessus "

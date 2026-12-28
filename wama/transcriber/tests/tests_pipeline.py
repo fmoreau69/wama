@@ -1089,6 +1089,35 @@ class TheBestVersionFusesTheVariationsTest(_Pipeline):
                           ('hier', 'attention', 1)],
                          [(m['text'], m['level'], m['parent'])
                           for m in read_track(item, 'agreement_words')])
+        # Read on the cutting the person makes (2026-12-28) : a sentence split on the page has its own
+        # colour, before anything is saved ; the page is told where to ask, a card without versions is not.
+        self.client.force_login(item.user)
+        base = f'/common/surface/transcriber/correct/{item.pk}/'
+        cut = [{'start_time': 0, 'end_time': 2, 'text': 'bonjour à tous'},
+               {'start_time': 2, 'end_time': 3, 'text': 'il est'},
+               {'start_time': 3, 'end_time': 4, 'text': 'sorti hier'}]
+        from wama.accounts.permissions import GROUP_PREFIX
+        item.user.groups.add(Group.objects.get_or_create(name=f'{GROUP_PREFIX}recherche')[0])
+        answer = self.client.post(base + 'agreement/', {'segments': cut}, content_type='application/json')
+        self.assertEqual(200, answer.status_code, answer.content[:300])
+        told = answer.json()['segments']
+        self.assertEqual(['accord', 'accord'], [s['level'] for s in told[:2]])
+        self.assertNotEqual('accord', told[2]['level'])
+        self.assertEqual([[0, 5], [6, 10]], [p[:2] for p in told[2]['places']])
+        self.assertEqual(400, self.client.post(base + 'agreement/', {'segments': [3]},
+                                               content_type='application/json').status_code)
+        self.assertIn(base + 'agreement/', self.client.get(base).content.decode())
+        # The assistant answers « what is left to review ? » from the same reading ; a setting touched
+        # since (the line gone stale) does not take the text away, nor its guidance.
+        ProcessRun.objects.filter(**address(item), node_id='best_version').update(status='STALE')
+        Transcript.objects.filter(pk=item.pk).update(status='SUCCESS')
+        from wama import tool_api
+        left = tool_api.list_text_proposals(item.user, 'transcriber', item.pk)
+        self.assertIn('to_review', left, left)
+        self.assertEqual((1, ['il est sorti hier']),
+                         (left['to_review']['left'], [p['text'] for p in left['to_review']['passages']]), left)
+        self.assertNotIn(f'{cards[0].pk}/agreement/', self.client.get(
+            f'/common/surface/transcriber/correct/{cards[0].pk}/').content.decode())
         # The process takes place on the source only ; summary and coherence follow it there.
         keys = [s.key for s in PIPELINE.applicable(item)]
         self.assertLess(keys.index('best_version'), keys.index('summarize'))

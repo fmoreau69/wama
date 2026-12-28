@@ -4,24 +4,29 @@ Ligne FINE de la card mère : la comparaison des modèles du lot contre leur ré
 Données : `batch_info.evaluation` (`result_evaluation.batch_evaluation`, posé par
 `build_batches_list` pour toute surface qui DÉCLARE son évaluation — aucune app n'a de gabarit à
 écrire). Les modèles sont déjà classés, le meilleur en tête ; le taux est celui du CORPUS
-(Σ erreurs / Σ mots de référence). Le détail d'un élément (substitutions, suppressions,
-insertions, lecture de la référence) est dans l'onglet « Évaluation » de sa card.
+(Σ erreurs / Σ mots de référence). Une parole transcrite en a deux, verbatim et cohérence : `front` dit
+lequel vient en tête et ordonne la ligne — celui que demandent les cards —, l'autre reste à côté. Le
+détail d'un élément (faux négatifs, faux positifs, confusions, lecture de la référence) est dans
+l'onglet « Évaluation » de sa card.
 `comparable` faux = les modèles n'ont pas été mesurés sur les MÊMES références : on le dit, un
 classement entre corpus différents ne voudrait rien dire.
 {% endcomment %}
 {% with ev=batch_info.evaluation %}
-<div class="wama-batch-evaluation" data-measured title="{{ ev.primary_label }} — taux du corpus du lot, le plus bas est le meilleur ; détail dans l'onglet « Évaluation » de chaque élément">
+<div class="wama-batch-evaluation" data-measured title="{{ ev.primary_label }}{% if ev.front_label %} — {{ ev.front_label }} en tête, d'après le réglage « Fidélité » des cards{% endif %} — taux du corpus du lot, le plus bas est le meilleur ; détail dans l'onglet « Évaluation » de chaque élément">
     <span class="wama-batch-evaluation-title"><i class="fas fa-scale-balanced"></i> Évaluation</span>
     {% for m in ev.models %}
     <span class="wama-batch-evaluation-model{% if forloop.first and ev.comparable and ev.models|length > 1 %} is-best{% endif %}"
           title="{{ m.model_label }} — {{ m.items }} élément{{ m.items|pluralize }} mesuré{{ m.items|pluralize }}">
         {{ m.model_label }}
-        <strong>{% if m.primary_percent is not None %}{{ m.primary_percent|floatformat:1 }} %{% else %}—{% endif %}</strong>
-        {% if m.coherence_percent is not None %}<span class="wama-batch-evaluation-coherence" title="Taux « cohérence » : hésitations, onomatopées et répétitions retirées des deux côtés. Il ne classe pas les modèles.">cohérence {{ m.coherence_percent|floatformat:1 }} %</span>{% endif %}
-        {% if m.spread %}<span class="wama-batch-evaluation-spread" title="Le taux est celui du dernier passage. Sur les {{ m.spread.passes }} derniers passages aux mêmes réglages : de {{ m.spread.low|floatformat:1 }} à {{ m.spread.high|floatformat:1 }} %{% if m.spread.deviation is not None %}, écart-type {{ m.spread.deviation|floatformat:1 }}{% endif %} ; {% if m.spread.same_conditions %}mêmes conditions (machine, librairies, quantification){% else %}conditions différentes (machine, librairies ou quantification){% endif %}.">{{ m.spread.low|floatformat:1 }}–{{ m.spread.high|floatformat:1 }}{% if m.spread.deviation is not None %} ±{{ m.spread.deviation|floatformat:1 }}{% endif %} · {{ m.spread.passes }} passages</span>{% endif %}
+        {% if ev.front == 'coherence' %}<strong data-fidelity="coherence" title="Taux « cohérence » : hésitations, onomatopées et répétitions retirées des deux côtés.">{{ m.coherence_percent|floatformat:1 }} %</strong>
+        {% if m.primary_percent is not None %}<span class="wama-batch-evaluation-other" data-fidelity="verbatim" title="Taux « verbatim » : tous les mots comptent, hésitations et répétitions comprises.">verbatim {{ m.primary_percent|floatformat:1 }} %</span>{% endif %}
+        {% else %}<strong{% if ev.front_label %} data-fidelity="verbatim"{% endif %}>{% if m.primary_percent is not None %}{{ m.primary_percent|floatformat:1 }} %{% else %}—{% endif %}</strong>
+        {% if m.coherence_percent is not None %}<span class="wama-batch-evaluation-other" data-fidelity="coherence" title="Taux « cohérence » : hésitations, onomatopées et répétitions retirées des deux côtés.">cohérence {{ m.coherence_percent|floatformat:1 }} %</span>{% endif %}
+        {% endif %}
+        {% if m.spread %}<span class="wama-batch-evaluation-spread" title="{% if ev.front == 'coherence' %}Du taux « verbatim ». {% endif %}Le taux est celui du dernier passage. Sur les {{ m.spread.passes }} derniers passages aux mêmes réglages : de {{ m.spread.low|floatformat:1 }} à {{ m.spread.high|floatformat:1 }} %{% if m.spread.deviation is not None %}, écart-type {{ m.spread.deviation|floatformat:1 }}{% endif %} ; {% if m.spread.same_conditions %}mêmes conditions (machine, librairies, quantification){% else %}conditions différentes (machine, librairies ou quantification){% endif %}.">{{ m.spread.low|floatformat:1 }}–{{ m.spread.high|floatformat:1 }}{% if m.spread.deviation is not None %} ±{{ m.spread.deviation|floatformat:1 }}{% endif %} · {{ m.spread.passes }} passages</span>{% endif %}
     </span>
     {% endfor %}
-    <span class="wama-batch-evaluation-count">{{ ev.evaluated_items }}/{{ ev.total_items }} mesuré{{ ev.evaluated_items|pluralize }} · {{ ev.primary|upper }}</span>
+    <span class="wama-batch-evaluation-count">{{ ev.evaluated_items }}/{{ ev.total_items }} mesuré{{ ev.evaluated_items|pluralize }} · {{ ev.primary|upper }}{% if ev.front == 'coherence' %} cohérence{% endif %}</span>
     {% if not ev.comparable %}
     <span class="wama-batch-evaluation-warning" title="Les modèles n'ont pas été mesurés sur les mêmes références : leur classement ne compare pas le même corpus.">
         <i class="fas fa-triangle-exclamation"></i> références différentes

@@ -19,6 +19,7 @@ ITEM_ROUTES = {
     'surface_data': ['anonymizer', 'review'],
     'surface_save': ['anonymizer', 'review'],
     'surface_revisions': ['transcriber', 'correct'],
+    'surface_agreement': ['transcriber', 'correct'],
     'api_envoyer_vers': ['anonymizer'],
     'api_result_reference': ['anonymizer', 'element'],
     'api_result_import': ['anonymizer'],

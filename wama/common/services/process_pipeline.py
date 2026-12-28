@@ -1834,8 +1834,9 @@ class AppPipeline:
         ligne se lit ensuite comme rendue sous cette valeur — ce qu'elle serait si elle avait été
         lancée ainsi. Les selects de modèle ne sont cherchés que pour une ligne dont un réglage a
         bougé : la lecture d'une card à jour ne paie rien. De même un curseur rapide/qualité laissé
-        VIDE, écrit à la valeur qu'il valait déjà (`auto_model.same_intent`, 2026-12-27)."""
-        from wama.common.utils.auto_model import same_intent
+        VIDE, écrit à la valeur qu'il valait déjà (`auto_model.same_intent`, 2026-12-27), et un usage
+        changé quand le modèle est nommé (`auto_model.usage_unread`, 2026-12-28)."""
+        from wama.common.utils.auto_model import same_intent, usage_unread
         for spec in known:
             row = rows[spec.key]
             taken, now = row.settings_snapshot or {}, current.get(spec.key) or {}
@@ -1846,7 +1847,8 @@ class AppPipeline:
             selects = self.model_settings(spec)
             settled = {name: now[name] for name in moved
                        if (self._same_model(item, row, name, taken[name], now[name], alone=len(selects) == 1)
-                           if name in selects else same_intent(self.app, item, name, taken[name], now[name]))}
+                           if name in selects else same_intent(self.app, item, name, taken[name], now[name])
+                           or usage_unread(self.app, item, name))}
             if settled:
                 row.settings_snapshot = {**taken, **settled}
                 process_runs.safely(row.save, update_fields=['settings_snapshot'])

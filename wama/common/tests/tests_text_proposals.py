@@ -183,6 +183,41 @@ class ReviewTest(SimpleTestCase):
 
 class MinorDifferencesTest(SimpleTestCase):
 
+    def test_the_page_filters_and_walks_by_level_without_knowing_any_text(self):
+        """`wama-agreement.js` (2026-12-28) in V8, on the SERVED files : three notches, the fidelity
+        decides when nobody chose, « next » skips what was reviewed and comes round — on marks alone,
+        so that boxes are walked like sentences."""
+        import json
+        from pathlib import Path
+
+        from django.conf import settings
+        from py_mini_racer import MiniRacer
+
+        from wama.common.services.divergence import SEUILS
+        engine, served = MiniRacer(), Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js'
+        engine.eval('var window = {};')
+        for name in ('wama-timeline.js', 'wama-agreement.js'):
+            engine.eval((served / name).read_text(encoding='utf-8'))
+        run = lambda code: json.loads(engine.eval(
+            '(function () { var A = window.WamaAgreement; return JSON.stringify(%s); })()' % code))
+        self.assertEqual([name for _bound, name in SEUILS], run('A.LEVELS'), 'one vocabulary of levels')
+        marks = ('[{level:"accord",exact:true},{level:"accord",exact:false},{level:"attention"},'
+                 '{level:"divergence"},{},{level:"divergence",reviewed:true}]')
+        self.assertEqual({'errors': [3, 5], 'doubts': [2, 3, 5], 'all': [1, 2, 3, 5]}, run(
+            '["errors","doubts","all"].reduce(function (o, f) { o[f] = %s.map(function (m, i) {'
+            ' return A.wants(f, m) ? i : -1; }).filter(function (i) { return i >= 0; }); return o; }, {})' % marks))
+        self.assertEqual([1, 2, 3], run('["errors","doubts","all"].map(function (f) { return A.left(%s, f); })' % marks))
+        self.assertEqual([3, 3, 2, 1, 2], run(
+            '[A.next({0}, 0, "errors", 1), A.next({0}, 3, "errors", 1), A.next({0}, 3, "doubts", 1),'
+            ' A.next({0}, 3, "all", 1), A.next({0}, 3, "all", -1)]'.format(marks)))
+        self.assertEqual(-1, run('A.next([{level:"accord",exact:true}], 0, "all", 1)'))
+        page = ('A.fidelity({settings: function () { return {values: {fidelity: %s}}; },'
+                ' context: function () { return {usage_fidelity: %s}; }})')
+        self.assertEqual(['coherence', 'verbatim', 'coherence', 'verbatim'], [run(page % pair) for pair in (
+            ('"auto"', '"coherence"'), ('"verbatim"', '"coherence"'), ('"coherence"', '"verbatim"'),
+            ('""', 'null'))])
+        self.assertEqual(['all', 'doubts'], run('[A.filterFor("verbatim"), A.filterFor("coherence")]'))
+
     def test_only_a_disagreement_that_changes_no_meaning_is_minor(self):
         said = [tp.minor(*case) for case in (
             ('variation', 'je pense', 'euh je pense', 'fr'), ('variation', 'euh', '', 'fr'),

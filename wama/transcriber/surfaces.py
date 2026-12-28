@@ -16,6 +16,7 @@ l'outil Bornes). Titre, date et noms sont des RÉGLAGES de la card, écrits par 
 Parité attestée geste par geste par le scénario `transcriber.editor_parity` (formes « editor »
 et « surface »).
 """
+from wama.common.manifests.builtin.dataset import usage_fidelity
 from wama.common.surfaces import BrickSlot, Surface, register_surface
 
 #: Plafond de validation : une transcription de plusieurs heures reste sous quelques milliers.
@@ -95,7 +96,7 @@ register_surface(Surface(
            BrickSlot('writing', 'playback_writing', 0, 64, 48, 12),
            BrickSlot('actions', 'card_history', 0, 0, 1, 24, zone='panel'),
            BrickSlot('document', 'item_settings', 0, 24, 1, 20,
-                     {'title': 'Document', 'fields': ['title', 'meeting_date'], 'facts': 'facts'},
+                     {'title': 'Document', 'fields': ['title', 'meeting_date', 'fidelity'], 'facts': 'facts'},
                      zone='panel'),
            BrickSlot('speakers', 'speaker_names', 0, 44, 1, 24,
                      {'setting': 'speaker_map', 'suggest': 'suggest_speakers'}, zone='panel'),
@@ -107,7 +108,7 @@ register_surface(Surface(
     value=_segments,
     finish='Terminer la correction', saved=_saved,
     # wama:redondance-ok — les réglages que la page de correction montre : une sélection, pas une copie
-    settings=('title', 'meeting_date', 'speaker_map'),
+    settings=('title', 'meeting_date', 'fidelity', 'speaker_map'),
     # « Écouter » (original, nivellement, débruitage) se retrouve à la prochaine ouverture.
     sources_setting='listened_sources',
     routes={'retime': 'retime_segments', 'write_cursor': 'write_cursor',
@@ -116,10 +117,10 @@ register_surface(Surface(
     # Le ✎ de la card dit brouillon / corrigé d'après l'état que la correction PORTE — sans lire
     # les segments, que la file ne charge pas (`Transcript.QUEUE_DEFERRED_FIELDS`).
     edit_state=lambda t: t.correction_status if t.correction_status in ('draft', 'done') else 'none',
-    # `coherent_reading` : la card demande-t-elle un texte à LIRE (réunion, compte rendu) ou un verbatim ?
-    # Le réglage qui le dit déjà (`coherence_rewording`) choisit ce que les propositions montrent d'abord.
+    # `usage_fidelity` : la fidélité que l'usage de la card propose — ce que vaut « Selon l'usage » sur la
+    # page (`WamaFidelity`), le réglage `fidelity` s'y changeant sans la recharger (2026-12-28).
     context={'corrected': lambda t: bool(t.corrected_segments_json), 'facts': _facts,
-             'coherent_reading': lambda t: bool(t.coherence_rewording)},
+             'usage_fidelity': lambda t: usage_fidelity(t.usage)},
     # L'élément témoin des vignettes du catalogue des briques (nocturne) : un audio et trois
     # segments, une transcription réussie — rien n'est lancé.
     witness={'audio': '.wav', 'status': 'SUCCESS',

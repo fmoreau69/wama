@@ -447,10 +447,10 @@ body.wama-panel-arranged > .container {
 .wama-brick-proposals { display: flex; flex-direction: column; overflow: hidden; }
 .wama-proposals-tools { display: inline-flex; align-items: center; gap: .35rem; cursor: default; }
 .wama-proposals-tools .btn { font-size: .72rem; }
+.wama-proposals-tools .wama-proposals-filter { width: auto; font-size: .72rem; padding: .1rem 1.6rem .1rem .4rem; }
 .wama-proposal-list { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .wama-proposal { display: flex; align-items: flex-start; gap: .5rem; padding: .4rem .55rem; cursor: pointer;
   border-bottom: 1px solid var(--wama-edit-border); border-left: 3px solid var(--wama-accent); }
-.wama-proposal.is-error { border-left-color: var(--wama-tx-warning-point); }
 .wama-proposal.is-refused { border-left-color: transparent; opacity: .6; }
 .wama-proposal:hover { background: rgba(var(--wama-overlay-rgb), .04); }
 .wama-proposal-main { flex: 1 1 auto; min-width: 0; }
@@ -519,6 +519,16 @@ body.wama-panel-arranged > .container {
   transition: width .2s; }
 .wama-segments .seg-row { display: flex; gap: .5rem; padding: .4rem .5rem; border-radius: .4rem;
   border: 1px solid transparent; align-items: flex-start; }
+/* Ce qu'il reste à revoir (2026-12-28) : un liseré à la couleur de l'accord des versions (`WamaAgreement`),
+   hors du cadre de la ligne — la sélection et le segment joué gardent les leurs. */
+.wama-segments .seg-row { position: relative; }
+.wama-segments .seg-row[data-level]::before { content: ''; position: absolute; left: -6px; top: 2px; bottom: 2px; width: 4px;
+  border-radius: 2px; background: var(--seg-level); }
+/* … et les mots en désaccord : des surlignages du NAVIGATEUR, le texte édité n'est pas touché. */
+::highlight(wama-agreement-divergence) { text-decoration: underline 2px var(--wama-tx-warning-point);
+  background-color: rgba(var(--wama-tx-warning-point-rgb), .14); }
+::highlight(wama-agreement-attention) { text-decoration: underline 2px var(--wama-tx-attention); }
+::highlight(wama-agreement-minor) { text-decoration: underline 1px var(--wama-tx-reviewed); }
 .wama-segments .seg-row:hover { background: rgba(var(--wama-overlay-rgb), 0.03); }
 .wama-segments .seg-row.seg-active { background: rgba(var(--wama-accent-rgb), 0.12); border-color: var(--wama-accent); }
 /* Sélection en Navigation (barre ambre à gauche) ; segment en cours d'édition, distinct des deux */

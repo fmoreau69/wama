@@ -29,7 +29,7 @@
  * Les PISTES (2026-11-28, `ROUTE §10.7.14` — la zone temporelle d'une card, E1 et E2) : avec
  * `cfg.tracks()` la vue dessine UNE LIGNE PAR PISTE de marques sous les noms communs (`start`,
  * `end` — nul = ouvert —, ou `time` ; `catalog/marks`), colorées selon ce que la piste DÉCLARE
- * (`color_by`, `scale`, `steps` : catégorie, sévérité, intensité — `colorOf`), sur la même fenêtre
+ * (`color_by`, `scale`, `steps`, `shade_by` : catégorie, sévérité et sa nuance, intensité — `colorOf`), sur la même fenêtre
  * que l'onde. Un clic sur un segment le CHOISIT et y place la lecture ; Ctrl+clic (ou sa CASE,
  * `checks`) l'ajoute ou le retire, Maj+clic prend la plage depuis le précédent ; la sélection
  * est celle de l'AXE (`axis.setSelection`), que la boucle parcourt. Sur une AUTRE piste, Ctrl+clic
@@ -150,6 +150,8 @@
     var CATEGORY_COLORS = ['#4e79a7', '#f28e2b', '#e15759', '#76b7b2', '#59a14f',
                            '#edc948', '#b07aa1', '#ff9da7', '#9c755f', '#bab0ac'];
     var SEVERITY_COLORS = ['#22c55e', '#f59e0b', '#ef4444'];
+    /** La NUANCE du premier repère (`shade_by` de la piste, 2026-12-28) : des écarts sans conséquence. */
+    var SEVERITY_PALE = '#a3e9bd';
     var UNKNOWN_COLOR = '#3a3a42';
     /** Une piste sans attribut coloré (des plans) : deux tons alternés, pour voir où l'un finit. */
     var PLAIN_COLORS = ['#4e79a7', '#6f93bb'];
@@ -167,6 +169,7 @@
         var steps = track.steps || [];
         if (track.scale === 'severity') {
             var level = steps.map(String).indexOf(String(value));
+            if (level === 0 && track.shade_by && mark[track.shade_by] === false) return SEVERITY_PALE;
             return level < 0 || level > 2 ? UNKNOWN_COLOR : SEVERITY_COLORS[level];
         }
         if (track.scale === 'intensity') {

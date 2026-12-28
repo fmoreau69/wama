@@ -328,7 +328,7 @@ def version_evaluation(surface: str, version) -> Optional[dict]:
     now = timezone.now()
     return _measure_view(spec, [ResultEvaluation(metric=metric, measured_at=now, **fields)
                                 for metric, fields in measures], checks=[],
-                         best=version.pk in best_versions([version]))
+                         best=version.pk in best_versions([version]), fidelity=front_fidelity(spec, [version]))
 
 
 def has_reference(surface: str, item) -> bool:
@@ -509,6 +509,29 @@ def _configurations(spec: EvaluationSpec, items: list) -> Dict[int, Tuple[str, s
     return out
 
 
+def front_fidelity(spec: EvaluationSpec, items: Iterable) -> str:
+    """La fidélité dont le taux se met EN AVANT pour ces éléments (2026-12-28) : celle qu'ils demandent
+    (`dataset.fidelity_of` : leur réglage, sinon leur usage), la stricte quand ils n'en demandent pas tous
+    la même, ou quand le résultat n'est pas de la parole."""
+    from wama.common.manifests.builtin.dataset import VERBATIM, fidelity_of
+    asked = {fidelity_of(item) for item in items} if spec.spoken else set()
+    return asked.pop() if len(asked) == 1 else VERBATIM
+
+
+def _front(rows: list, natures: Optional[dict], fidelity: str) -> Optional[dict]:
+    """Les deux taux d'erreur par mot d'une parole transcrite, celui que la card demande d'abord :
+    `[{fidelity, label, value}, …]`. None quand la mesure n'en a qu'un."""
+    from wama.common.manifests.builtin.dataset import COHERENCE, USAGE_CONSTRAINTS, VERBATIM
+    coherence = ((natures or {}).get('coherence') or {}).get('rate')
+    verbatim = next((r.value for r in rows if r.metric == 'wer'), None)
+    if coherence is None or verbatim is None:
+        return None
+    labels = USAGE_CONSTRAINTS['fidelity']
+    shown = [{'fidelity': key, 'label': labels[key], 'value': value}
+             for key, value in ((VERBATIM, verbatim), (COHERENCE, coherence))]
+    return sorted(shown, key=lambda rate: rate['fidelity'] != fidelity)
+
+
 def item_evaluation(surface: str, item) -> Optional[dict]:
     """La mesure d'un élément, prête pour l'onglet « Évaluation » ; None s'il n'y en a pas.
     `checks` : ses mesures SANS référence (`item_checks`), présentes même sans référence."""
@@ -525,16 +548,23 @@ def item_evaluation(surface: str, item) -> Optional[dict]:
             return {'reference_name': os.path.basename(reference.name), 'metrics': [],
                     'pending': True, 'checks': checks}
         return _checks_only(checks)
-    return _measure_view(spec, rows, checks, best=item.pk in best_versions([item]))
+    return _measure_view(spec, rows, checks, best=item.pk in best_versions([item]),
+                         fidelity=front_fidelity(spec, [item]))
 
 
-def _measure_view(spec: EvaluationSpec, rows: list, checks: list, best: bool = False) -> dict:
+def _measure_view(spec: EvaluationSpec, rows: list, checks: list, best: bool = False,
+                  fidelity: str = '') -> dict:
     """Des lignes de mesure (`ResultEvaluation`, gardées ou non) à ce que dessine la face « Évaluation ».
-    `best` : l'élément porte la meilleure version de ses variations (`best_versions`) — nommée comme telle."""
+    `best` : l'élément porte la meilleure version de ses variations (`best_versions`) — nommée comme telle.
+    `fidelity` : celle dont le taux vient en tête (`front_fidelity`). Les erreurs de chaque mesure se
+    disent dans les termes communs (`catalog/outcomes` : faux négatifs, faux positifs, confusions)."""
+    from wama.common.catalog.outcomes import outcomes, words_of
     # Le modèle de la card est celui des mesures de TEXTE ; une mesure de diarisation est rangée
     # sous le diariseur (`segment_model_key`) et ne doit pas renommer la card.
     first = next((r for r in rows if r.metric in _text_metrics()), rows[0])
+    natures = next((r.detail[NATURES] for r in rows if (r.detail or {}).get(NATURES)), None)
     return {
+        'front': _front(rows, natures, fidelity),
         'reference_name': first.reference_name,
         'reference_sha256': first.reference_sha256,
         'model_key': first.model_key,
@@ -545,6 +575,7 @@ def _measure_view(spec: EvaluationSpec, rows: list, checks: list, best: bool = F
         'metrics': [{'metric': r.metric, 'label': metric_label(r.metric),
                      'value': r.value, 'direction': r.direction,
                      'model_key': r.model_key, 'protocol': r.protocol,
+                     'outcomes': outcomes(r.detail), 'words': words_of((r.detail or {}).get('unit')),
                      **{k: (r.detail or {}).get(k) for k in (
                          'substitutions', 'deletions', 'insertions', 'errors',
                          'reference_length', 'hypothesis_length', 'unit',
@@ -553,7 +584,7 @@ def _measure_view(spec: EvaluationSpec, rows: list, checks: list, best: bool = F
                                     if r.metric in spec.metrics else 99)],
         'pending': False,
         'checks': checks,
-        NATURES: next((r.detail[NATURES] for r in rows if (r.detail or {}).get(NATURES)), None),
+        NATURES: natures,
     }
 
 
@@ -568,21 +599,27 @@ def _checks_only(checks: list) -> Optional[dict]:
 def evaluation_text(measure: dict) -> str:
     """La mesure d'`item_evaluation` en TEXTE — ce que Copier emporte de la face « Évaluation »
     de la visionneuse (le dessin est `WamaEvaluation.renderItem`)."""
+    from wama.common.catalog.outcomes import ERRORS, LABELS
+
+    def said(rate):
+        return '—' if rate is None else f'{rate * 100:.1f} %'
     lines = []
     if measure.get('pending'):
         lines.append(f"Référence {measure.get('reference_name')} posée — la mesure suivra le "
                      f"prochain résultat.")
     elif measure.get('metrics'):
         lines.append(f"{measure.get('model_label')} comparé à {measure.get('reference_name')}")
+    if measure.get('front'):
+        lines.append("Erreurs par mot — " + ' · '.join(
+            f"{rate['label']} : {said(rate['value'])}" for rate in measure['front']))
     for m in measure.get('metrics') or ():
-        rate = '—' if m.get('value') is None else f"{m['value'] * 100:.1f} %"
-        lines.append(f"{m.get('label')} : {rate} (substitutions {m.get('substitutions')}, "
-                     f"suppressions {m.get('deletions')}, insertions {m.get('insertions')})")
+        counts = m.get('outcomes')
+        errors = ' (' + ', '.join(f"{LABELS[key].lower()} {counts[key]}{counts['symbol']}"
+                                  for key in ERRORS) + ')' if counts else ''
+        lines.append(f"{m.get('label')} : {said(m.get('value'))}{errors}")
     found = measure.get(NATURES)
     if found:
-        rate = found['coherence'].get('rate')
-        lines.append(f"{found['coherence']['label']} : {'—' if rate is None else f'{rate * 100:.1f} %'} "
-                     f"(sans hésitations, onomatopées ni répétitions, des deux côtés)")
+        lines.append("Cohérence : sans hésitations, onomatopées ni répétitions, des deux côtés")
         total = sum(n['errors'] for n in found['natures'])
         lines += [f"  {n['label']} : {n['errors']} ({100 * n['errors'] / total:.1f} % des erreurs)"
                   for n in found['natures'] if n['errors']]
@@ -804,7 +841,7 @@ def _spread(histories: list) -> Optional[dict]:
 
 def _coherence_percent(found: list) -> Optional[float]:
     """Le taux « cohérence » du corpus d'une configuration, en pour cent. None dès qu'un élément n'en a
-    pas : il se lirait à côté d'un verbatim qui, lui, les compte tous. Il ne classe rien."""
+    pas : il se lirait à côté d'un verbatim qui, lui, les compte tous. Aucun tirage de modèle ne le lit."""
     if not found or not all(found):
         return None
     length = sum(c['reference_length'] for c in found)
@@ -821,6 +858,10 @@ def batch_evaluation(surface: str, items: Iterable) -> Optional[dict]:
 
     Le taux est celui du DERNIER passage de chaque card ; `spread` dit de combien il bouge d'un passage à
     l'autre quand les cards ont été relancées telles quelles (`_spread`).
+
+    `front` : la fidélité dont le taux vient en tête ET ordonne la ligne (2026-12-28) — la cohérence quand
+    toutes les cards la demandent et que chaque modèle en a le taux ; sinon la métrique principale. L'ordre
+    est celui de l'ÉCRAN : le classement des modèles (`internal_quality`) ne lit que la métrique.
     """
     spec = evaluation_spec(surface)
     if spec is None:
@@ -869,12 +910,19 @@ def batch_evaluation(surface: str, items: Iterable) -> Optional[dict]:
                        'coherence_percent': _coherence_percent(entry['coherence']),
                        'spread': _spread([passes.get(pk, []) for pk in entry['items']]),
                        'reference_set': sorted(entry['references'])})
-    models.sort(key=lambda m: (m['rates'].get(primary) is None, m['rates'].get(primary) or 0))
+    from wama.common.manifests.builtin.dataset import COHERENCE, USAGE_CONSTRAINTS, VERBATIM
+    front = front_fidelity(spec, items)
+    if any(m['coherence_percent'] is None for m in models):
+        front = VERBATIM
+    models.sort(key=lambda m: (m['rates'].get(primary) is None,
+                               m['coherence_percent'] if front == COHERENCE else 0,
+                               m['rates'].get(primary) or 0))
     comparable = len({tuple(m['reference_set']) for m in models}) <= 1
     for m in models:
         del m['reference_set']
     labels = _all_metrics()
     return {'primary': primary, 'primary_label': labels[primary][0], 'models': models,
+            'front': front, 'front_label': USAGE_CONSTRAINTS['fidelity'][front] if spec.spoken else '',
             'comparable': comparable, 'evaluated_items': len({r.object_id for r in rows}),
             'total_items': len(items)}
 

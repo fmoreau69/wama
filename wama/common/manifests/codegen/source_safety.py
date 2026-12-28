@@ -216,7 +216,7 @@ DECLARED_VALUES = (
                'inspector.tracks*[].parent_ref', 'inspector.tracks*[].runs_of',
                'inspector.tracks*[].by', 'inspector.tracks*[].origin',
                'inspector.tracks*[].origin_field', 'inspector.tracks*[].color_by',
-               'inspector.tracks*[].scale', 'inspector.tracks*[].edits',
+               'inspector.tracks*[].scale', 'inspector.tracks*[].shade_by', 'inspector.tracks*[].edits',
                'inspector.tracks*[].gestures*', 'inspector.tracks*[].steps*',
                'inspector.tracks*[].fields{}',
                'inspector.tracks*[].fields*', 'inspector.tracks*[].attributes{}',
