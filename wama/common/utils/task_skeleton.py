@@ -1298,14 +1298,19 @@ def _missing_room_gb(ctx, process_key) -> float:
     return float((ctx.recall(OOM_ROOM) or {}).get(process_key) or 0.0)
 
 
-def _room_would_help(model_key, asked_gb) -> bool:
-    """D'autres modèles occupent la carte, et sans eux ce modèle et la place refusée y tiendraient."""
+def _fits_with(model_key, asked_gb) -> tuple:
+    """`(ce modèle et la place refusée tiendraient seuls sur la carte, Go tenus par d'autres modèles)`."""
     from wama.common.backends.manager import served_by_for_key
     from wama.common.services import resource_governor as gov
     own = gov.served_resident_gb(model_key, served_by_for_key(model_key)) if model_key else 0.0
-    others = sum(gov.reservations().values()) - own
     whole = (model_vram_need(model_key) or 0.0 if model_key else 0.0) + own + asked_gb
-    return others > 0.5 and gov.fits_alone(whole) is not False
+    return gov.fits_alone(whole) is not False, sum(gov.reservations().values()) - own
+
+
+def _room_would_help(model_key, asked_gb) -> bool:
+    """D'autres modèles occupent la carte, et sans eux ce modèle et la place refusée y tiendraient."""
+    fits, others = _fits_with(model_key, asked_gb)
+    return others > 0.5 and fits
 
 
 def _retry_with_room(task, ctx, item, model, item_id, app_id, error_field, exc, *, node, process_key,
@@ -2576,7 +2581,9 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                 missed = dict(ctx.recall(OOM_ROOM) or {})
                 if process_key in missed:          # reparti avec cette place, il en a manqué encore
                     attempt = wait.max_attempts + 1
-                ctx.remember(OOM_ROOM, {**missed, process_key: wait.room_gb})
+                # Demander plus que la carte ne peut faire serait un refus : la reprise tente alors sa chance.
+                fits, _others = _fits_with(ctx.step_models[-1] if ctx.step_models else resolved_key, wait.room_gb)
+                ctx.remember(OOM_ROOM, {**missed, process_key: wait.room_gb if fits else 0.0})
         msg = (f"{wait} — nouvelle tentative dans {wait.countdown} s "
                f"({attempt}/{wait.max_attempts})")
         if _has_field(model, error_field):

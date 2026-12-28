@@ -460,6 +460,8 @@ class EnveloppeTest(_AvecRegistre):
                     return self._charger(0, 11.0), learned.called
                 except ServiceNotReady as wait:
                     self.assertIn('16 Go', str(wait))
+                    from wama.common.utils.task_skeleton import oom_room_gb
+                    self.assertEqual(4.0, oom_room_gb(wait), 'read by a bench, outside the skeleton')
                     self.assertEqual(4.0, wait.room_gb, 'what `device_map="auto"` leaves out of the free room')
                     given.assert_called_once_with()
                     return 'waits', learned.called

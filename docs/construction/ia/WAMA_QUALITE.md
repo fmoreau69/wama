@@ -5907,6 +5907,12 @@ débruitage, génération de texte (une seule note de code).
      (`model_evaluation.enroll`, `retry`) ; une entrée en file, jamais. Un modèle local en délai, lui, ne se reprend plus de lui-même
      qu'une fois (il rejouait son banc toutes les heures sans borne). ⏳ Une mesure reprise de jour part sans échéance : commencée, elle
      garde la carte jusqu'à sa fin, même si une personne arrive juste après.
+  10. *Seconde relecture à neuf* (même soir), corrigée : la place retenue après un chargement à moitié ne dépasse plus ce que la carte peut
+     faire (`task_skeleton._fits_with`) ; cette attente ne s'écrit plus comme une erreur sur la card, et ne compte plus contre un backend
+     à l'essai (`backend_proposals._load_refusal`). ⏳ Relevé, non corrigé : « deux relevés de suite » (`_never_fits`) ne vérifie pas que
+     les relevés se suivent ; « faire de la place » a deux formes, celle du gouverneur (`make_room`) et celle, plus ancienne, de
+     `MemoryManager` (`ensure_free_vram`, `reessayer_apres_liberation`), à réunir ; le modèle « auto » se tire avant que la durée manquante
+     d'une card soit lue (aucun tirage ne la lit aujourd'hui).
 
 ---
 

@@ -50,6 +50,7 @@ class _Pipeline(TestCase):
         asr.name = 'fake'
         asr.supports_vad_filter = False
         asr.supports_diarization = native_diarization
+        asr.max_audio_seconds = None           # no length limit : a mock would answer « one », of no value
         asr.load.return_value = True
         asr.transcribe.side_effect = lambda **kw: TranscriptionResult(
             success=True, text='bonjour à tous', language='fr',

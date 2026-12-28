@@ -523,6 +523,8 @@ class LibraryEnvironmentsManifestTest(TestCase):
                          [m['body']['install']['environments'] for m in manifests])
         new = manifests[1]
         self.assertEqual([], library.validate_library_body(new['body']))
+        self.assertEqual(['engine', 'engine'], [m['body']['identity']['role'] for m in manifests],
+                         'the corpus takes no library without a role')
         self.assertEqual(('MIT', 'https://example.org/new', ['idna'], '>=3.10'),
                          (new['body']['identity']['license'], new['body']['identity']['repository'],
                           new['body']['dependencies'], new['body']['install']['requires_python']))
@@ -569,6 +571,12 @@ class LibraryEnvironmentsManifestTest(TestCase):
         with patch.object(model_installer, 'environment_answer',
                           return_value={**answer, 'refusal': 'no stack', 'note': 'why'}):
             self.assertEqual(([], ['why']), library.apart_manifests('env-probe==3.0'))
+        with self._corpus({corpus['key']: corpus}), patch.object(library, 'extract_library', return_value=None), \
+                patch.object(library, 'published_manifest', return_value=None), \
+                patch.object(model_installer, 'environment_answer', return_value=answer):
+            held, notes = library.apart_manifests('env-probe==3.0')
+        self.assertEqual([], held, 'the build would refuse the package nothing declares')
+        self.assertIn('shared-lib==3.0', notes[-1])
 
         key = manifests[0]['key']
         lib = Library.objects.create(

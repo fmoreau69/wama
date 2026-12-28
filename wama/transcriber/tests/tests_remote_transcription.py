@@ -163,7 +163,7 @@ class AlbertProtocolTest(TestCase):
         self.backend.authorize('personal-key')
 
     def _post(self, status=200, payload=VERBOSE_JSON):
-        response = mock.Mock(status_code=status, text='', json=mock.Mock(return_value=payload))
+        response = mock.Mock(status_code=status, text='', headers={}, json=mock.Mock(return_value=payload))
         return mock.patch('requests.post', return_value=response)
 
     def test_the_verbose_json_answer_becomes_timed_segments(self):
@@ -194,7 +194,7 @@ class AlbertProtocolTest(TestCase):
     def test_the_rate_limit_is_waited_out_not_reported_as_a_failure(self):
         """Albert plafonne à 10 requêtes par minute : un 429 se patiente (2026-10-01)."""
         busy = mock.Mock(status_code=429, text='', headers={'Retry-After': '0'})
-        done = mock.Mock(status_code=200, text='', json=mock.Mock(return_value=VERBOSE_JSON))
+        done = mock.Mock(status_code=200, text='', headers={}, json=mock.Mock(return_value=VERBOSE_JSON))
         with mock.patch('requests.post', side_effect=[busy, done]) as post, \
                 mock.patch('time.sleep') as slept:
             result = self.backend.transcribe(audio_path=self.audio)
@@ -227,7 +227,7 @@ class AlbertProtocolTest(TestCase):
             payload = dict(VERBOSE_JSON, segments=[
                 {'text': ' un', 'start': 0.5, 'end': 0.9}, {'text': ' deux', 'start': 1.2,
                                                            'end': 1.8}])
-            return mock.Mock(status_code=200, text='', json=mock.Mock(return_value=payload))
+            return mock.Mock(status_code=200, text='', headers={}, json=mock.Mock(return_value=payload))
 
         with self._speech_at([{'start': 16000, 'end': 32000}, {'start': 48000, 'end': 64000}]), \
                 mock.patch('requests.post', side_effect=capture):

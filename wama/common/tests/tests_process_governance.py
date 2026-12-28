@@ -765,6 +765,9 @@ class TheDrawDecidesWhoHoldsTheCardTest(_Base):
         self.assertEqual(('SUCCESS', 2, 2), (item.status, len(sent), computed), '14 GB is not enough, 16 is')
         item, sent, computed = self._exhausted('spill_twice', others=0.0, deliveries=2, spilled=True)
         self.assertEqual(('FAILURE', 1, 2), (item.status, len(sent), computed), 'once per step')
+        with mock.patch.object(gov, 'fits_alone', side_effect=lambda gb: gb < 10):
+            item, sent, computed = self._exhausted('spill_no_more', others=0.0, free=(20.0, 14.0), rises=1, spilled=True)
+        self.assertEqual(('SUCCESS', 1, 2), (item.status, len(sent), computed), 'never more than the card can make')
 
     def test_a_remote_model_named_by_the_glue_waits_for_no_room(self):
         processes = self._step_naming(self.REMOTE)

@@ -466,9 +466,11 @@ def _wrap_load(func):
             # Un modèle réparti forme des cycles (les crochets d'accelerate) : le cache que `unload` vient
             # de vider ne contenait pas encore ses poids.
             release_cached_vram()
-            said = f"la carte n'avait plus la place du modèle entier ({spilled:.0f} Go) : chargé à moitié, il a été rendu"
+            # « out of memory » : la forme que relisent un banc (`oom_room_gb`) et la classe d'un échec.
+            said = (f"la carte n'avait plus la place du modèle entier ({spilled:.0f} Go, out of memory) : chargé à "
+                    "moitié, il a été rendu")
             raise ServiceNotReady(said, countdown=60, room_gb=_spill_room_gb(spilled),
-                                  gave_up=f'{said}, deux fois de suite (out of memory)')
+                                  gave_up=f'{said} — la place a encore manqué à la reprise')
         if result is not False and not no_local:
             _learn_switch_time(self, 'load', time.monotonic() - started, held_before,
                                noted=outermost)

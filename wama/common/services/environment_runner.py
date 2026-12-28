@@ -31,8 +31,8 @@ d'import, le contexte par ce que le squelette y a posé ; le retour de la glu (`
 from __future__ import annotations
 
 import json
-import sys
 import logging
+import sys
 
 logger = logging.getLogger(__name__)
 

@@ -681,6 +681,7 @@ def _load_refusal(backend, model_key: str):
     (`BaseModelBackend.load -> bool`) veut True : le message dit ce que `load()` a VRAIMENT rendu —
     « a rendu False » se lisait pour un `None`, celui d'un `load(...) -> None` qui avait pourtant
     tout chargé (ACE-Step, 2026-11-10, trois passages), et le rôle ne pouvait pas s'en corriger."""
+    from wama.common.utils.task_skeleton import ServiceNotReady
     # La clé posée sur l'instance, comme la porte commune le fait avant tout chargement
     # (`manager.backend_instance`) : l'essai charge dans les conditions du service.
     backend.catalogue_key = model_key
@@ -693,6 +694,8 @@ def _load_refusal(backend, model_key: str):
     module_logger.addHandler(handler)
     try:
         loaded = backend.load(model_id_of(model_key))
+    except ServiceNotReady as wait:          # la carte, ou un service : rien n'est dit de ce backend
+        return {'ran': False, 'reason': str(wait)}
     finally:
         module_logger.removeHandler(handler)
     if loaded:

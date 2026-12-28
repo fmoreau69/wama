@@ -13,6 +13,7 @@ from django.db import close_old_connections
 
 from .models import Transcript, TranscriptSegment
 from wama.common.utils.console_utils import push_console_line
+from wama.common.utils.task_skeleton import ServiceNotReady
 
 # Import backend system
 try:
@@ -972,6 +973,9 @@ def _transcribe_step(t, ctx):
             'models': [t.model_key] if t.model_key else None,
             'output_fingerprint': _transcript_fingerprint(t),
         }
+    except ServiceNotReady as wait:            # une ATTENTE, pas une erreur : la tâche revient
+        _set_partial_text(t.id, f"⏳ {wait}")
+        raise
     except Exception as e:
         ctx.reset_progress()
         _set_partial_text(t.id, f"❌ Erreur lors de la transcription:\n\n{e}")

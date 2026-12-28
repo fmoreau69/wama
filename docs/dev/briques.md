@@ -252,7 +252,7 @@ Arbitre la VRAM entre process : réservation, résidence, attente, libération ;
   - `task_started(app_id: str, item_id, needed_gb: float=0.0, *, max_s: float | None=None, process: str='') -> str` — Déclare une tâche GPU EN COURS ; rend son jeton. Posé par le squelette commun autour de
   - `task_finished(token: str) -> None`
   - `task_extend(token: str, seconds: float) -> bool` — Prolonge de `seconds` la ligne « tâche en cours » de `token` : un modèle s'est chargé
-  - `release_cached_vram() -> bool` — Rend à la carte ce que l'allocateur CUDA de CE process garde en cache sans s'en servir —
+  - `release_cached_vram(error=None) -> bool` — Rend à la carte ce que l'allocateur CUDA de CE process garde en cache sans s'en servir —
   - `running_tasks() -> list[dict]` — Tâches GPU en cours, tous process confondus — lignes expirées purgées, ET lignes dont le
   - `mark_busy(tenant: str | None=None) -> bool` — Un tenant se déclare OCCUPÉ (le service TTS quand son verrou de synthèse est pris).
   - `clear_busy(tenant: str | None=None) -> None`
@@ -1158,7 +1158,7 @@ La version que PyPI publie (`library_index.published_release`, la lecture que le
 
 - **Domicile** : `wama/model_manager/services/library_updates.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : MISES À JOUR DES LIBRAIRIES — la version que PyPI publie, SIMULÉE dans chaque environnement où la librairie se déclare, puis PROPOSÉE à un administrateur (multi-venv, étape 4 — accord de Fabien du 2026-12-08 : « ligne mise à jour » de la supervision, « Appliquer » écrit la version au registre et au corpus puis installe par la route).
-- **API publique** (17) :
+- **API publique** (18) :
   - `applicable(mark: dict) -> bool` — « Mettre à jour » s'offre-t-il ? — la règle de `decide`, lue par la supervision et la fiche.
   - `state_label(mark: dict) -> str` — Le mot de `UPDATE_STATE_LABELS` d'une marque ; le socle se dit simulé, quel que soit son verdict.
   - `mark_note(mark: dict) -> str` — Ce que dit une marque de mise à jour, à la supervision comme sur la fiche : son verdict, et
@@ -1169,6 +1169,7 @@ La version que PyPI publie (`library_index.published_release`, la lecture que le
   - `check(now=None, budget_s: float=SIMULATION_BUDGET_S, release_of=None, keys=None) -> dict` — Le relevé de nuit : MARQUE chaque mise à jour (`extra_info['update'][environnement]`), retire la
   - `classes_update_known(key: str, names) -> dict` — Ce que la base SAIT déjà de la mise à jour de `key` qui porterait les classes `names` — LECTURE
   - `request_classes_measure(key: str, names) -> bool` — Demande la mesure `update_for_classes(key, names)` à une tâche de fond — une seule à la fois par
+  - `apart_state(key: str, names) -> tuple` — `(état, environnement, version)` d'une version de `key` qui définit une des classes `names`
   - `update_for_classes(key: str, names, now=None, release_of=None) -> dict` — La MISE À JOUR de la librairie `key` qui apporterait des classes qu'aucun environnement
   - `unignored(info: dict, marks: dict) -> dict` — `marks` moins celles qu'un administrateur a IGNORÉES dans `info` (relu sous verrou) : une
   - `pending() -> list` — `[(librairie, environnement, marque)]` des mises à jour relevées.

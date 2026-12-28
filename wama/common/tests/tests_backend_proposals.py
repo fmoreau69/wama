@@ -78,6 +78,12 @@ class LoadRefusalTest(SimpleTestCase):
     def test_a_loaded_backend_passes(self):
         self.assertIsNone(self._refusal(True))
 
+    def test_a_card_without_room_says_nothing_of_the_backend(self):
+        from wama.common.utils.task_skeleton import ServiceNotReady
+        backend = mock.Mock()
+        backend.load.side_effect = ServiceNotReady('no room', room_gb=4.0)
+        self.assertEqual({'ran': False, 'reason': 'no room'}, bp._load_refusal(backend, 'huggingface:Org/X'))
+
     def test_the_verdict_carries_what_the_load_logged_as_an_error(self):
         """A `load()` that catches its exception and returns False said nothing else
         (VibeVoice-ASR-HF, 2026-12-09: the model class did not import, the role retried blind)."""

@@ -832,6 +832,10 @@ def companion_manifests(settled: dict) -> tuple:
         install['environments'] = {**(install.get('environments') or {}),
                                    environment: f"{install.get('pip', '').split('==')[0] or distribution}"
                                                 f"=={pin.split('==', 1)[1]}"}
+        # Sans rôle connu, celui que la spec donne aux DÉPENDANCES d'un moteur (`WAMA_MANIFEST_SPEC §6bis.2`) :
+        # « Valider » l'écrit au corpus, où chaque librairie en déclare un.
+        identity = manifest['body'].setdefault('identity', {})
+        identity['role'] = identity.get('role') or 'engine'
         manifest['source'] = {**(manifest.get('source') or {}), 'type': 'authored'}
         manifests.append(manifest)
     return manifests, notes
@@ -843,15 +847,16 @@ def apart_manifests(spec: str) -> tuple:
     mesurée (`environment_answer`). Le manifeste est celui du corpus, augmenté de cet environnement :
     les versions déclarées ailleurs restent. Le rôle ordinaire mesure d'abord dans la RÉFÉRENCE, et
     peut répondre des contraintes pour elle, que « Valider » poserait sur la version qui y vit
-    (2026-12-28, cohere-transcribe-2.0). Pile refusée : aucun manifeste, la note dit pourquoi."""
+    (2026-12-28, cohere-transcribe-2.0). Pile refusée, ou dont un paquet ne se déclare pas (la construction
+    la refuserait) : aucun manifeste, les notes disent pourquoi."""
     from wama.model_manager.services.model_installer import environment_answer
     answer = environment_answer(spec, {})
     if answer.get('refusal'):
         return [], [answer['note']]
-    manifests, notes = companion_manifests(
-        {'environment': {**answer, 'companions': [spec, *(answer.get('companions') or ())]}})
+    stack = [spec, *(answer.get('companions') or ())]
+    manifests, notes = companion_manifests({'environment': {**answer, 'companions': stack}})
     own = spec_distribution(spec)
-    if not manifests or spec_distribution(
+    if len(manifests) < len(stack) or spec_distribution(
             ((manifests[0].get('body') or {}).get('install') or {}).get('pip') or '') != own:
         return [], [answer['note'], *notes]
     return manifests, [answer['note'], *notes]
