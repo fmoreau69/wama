@@ -331,6 +331,7 @@ def add_environment(name: str, folder: str = '') -> bool:
             out.write(updated)
         shutil.copymode(script, temporary)
         os.replace(temporary, script)
+        _SCRIPT_TEXT.clear()      # relu tout de suite : le même ajout refait dans les 5 s s'écrivait deux fois
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
         raise
