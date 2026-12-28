@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**303 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**304 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -1657,7 +1657,7 @@ Une étape planifiée part à la FIN d'une autre (`after('<entrée>')` dans CELE
 
 - **Domicile** : `wama/common/services/beat_chain.py` · **doc** : [docs/construction/architecture/WAMA_VERIFICATION.md §12.14](../construction/architecture/WAMA_VERIFICATION.md)
 - **Module** : L'ENCHAÎNEMENT de la nuit — une étape planifiée part à la FIN d'une autre (2026-12-28). ================================================================================
-- **API publique** (16) :
+- **API publique** (17) :
   - `class after(schedule)` — Le planning d'une étape qui part à la fin de l'entrée `entry`. `every` : elle a AUSSI un
   - `is_step(entry) -> bool` — Une étape à rendez-vous : une heure, ou la fin d'une autre — pas un battement.
   - `named(entries: dict) -> dict` — Le planning dont chaque étape porte son NOM dans son message.
@@ -1670,7 +1670,8 @@ Une étape planifiée part à la FIN d'une autre (`after('<entrée>')` dans CELE
   - `step_started(request) -> None`
   - `shortfall(state, result) -> str` — Ce qui MANQUE à une étape finie, '' si elle est complète : son échec, ou ce qu'elle en dit
   - `step_ended(request, state, result) -> None` — La fin d'une étape : sa durée s'apprend, la suite part. Un passage en échec ou incomplet
-  - `incomplete_before(name) -> dict` — `{étape: ce qui lui manque}` pour les étapes de CE passage qui précèdent `name`. Une étape encore
+  - `is_planned_run(request) -> bool` — La tâche a-t-elle été lancée par le planning — et non par un bouton, une commande, un test ?
+  - `incomplete_before(name, running=False) -> dict` — `{étape: ce qui lui manque}` pour les étapes de CE passage qui précèdent `name`. Une étape encore
   - `redo_incomplete(name) -> dict` — Refait les étapes incomplètes qui précèdent `name`, par tours espacés (`retry_rounds`). Rend
   - `resume() -> list` — Le filet : fait partir la suite d'une étape finie sans l'avoir lancée, morte avec son
   - `standing(name) -> str` — Où en est le passage qui mène à `name` : 'running' (une étape avant elle n'a pas rendu la
@@ -2048,6 +2049,19 @@ Distance d'une sortie texte à sa RÉFÉRENCE (port `reference_result`) : substi
   - `class ErrorRate` — Le compte d'une comparaison sortie ↔ référence, et son taux.
   - `word_error_rate(reference: str, hypothesis: str, language: Optional[str]=None) -> ErrorRate` — WER — taux d'erreur par MOT de `hypothesis` (la sortie) contre `reference`.
   - `character_error_rate(reference: str, hypothesis: str, language: Optional[str]=None) -> ErrorRate` — CER — taux d'erreur par CARACTÈRE, sur le même texte normalisé que le WER (mots séparés
+
+### Nature d'une erreur de mot, et le taux « cohérence »
+
+Range chaque erreur du WER sous UNE nature (hésitation, répétition, acquiescement, écrit autrement, liaison, passage manquant, boucle du moteur, mot porteur de sens) — le taux « verbatim » ne change pas — et rend le second taux, « cohérence » : sans hésitations ni répétitions, des DEUX côtés. `difference_nature` dit la nature d'une proposition de correction. Vocabulaire fr et en ; une autre langue rend None, rien n'est masqué. Gardée dans le détail de la mesure (`EvaluationSpec.spoken`), jamais une échelle de plus
+
+- **Domicile** : `wama/common/services/error_nature.py` · **doc** : [wama/transcriber/TRANSCRIBER_CORRECTION.md §8.4](../../wama/transcriber/TRANSCRIBER_CORRECTION.md)
+- **Module** : De quoi une erreur par mot est FAITE — sa nature, et le taux « cohérence » à côté du « verbatim ».
+- **API publique** (5) :
+  - `class Vocabulary` — Les mots d'une langue qui ne portent pas, seuls, le sens d'une phrase. Écrits comme
+  - `vocabulary_of(language: Optional[str]) -> Optional[Vocabulary]` — Le vocabulaire déclaré d'une langue (« fr », « fr-FR »), None si elle n'en a pas.
+  - `coherent_words(words: Sequence[str], vocabulary: Vocabulary) -> List[str]` — Les mots que « cohérence » compare : sans hésitations ni onomatopées, une répétition immédiate
+  - `error_natures(reference: str, result: str, language: Optional[str]) -> Optional[dict]` — La décomposition du WER de `result` contre `reference`, et le taux « cohérence » ; None quand
+  - `difference_nature(before: str, after: str, language: Optional[str]) -> Optional[str]` — La nature de ce qui change de `before` à `after` — la plus GRAVE quand il y en a plusieurs.
 
 ### Outils de DÉVELOPPEMENT (surface MCP « wama-dev »)
 
@@ -2468,7 +2482,7 @@ Une app DÉCLARE son évaluation (`register_evaluation` : champ de la référenc
 
 - **Domicile** : `wama/common/services/result_evaluation.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Évaluation d'un résultat contre sa RÉFÉRENCE — la brique commune que chaque app adopte par une DÉCLARATION (`register_evaluation`), jamais par du code d'évaluation à elle.
-- **API publique** (27) :
+- **API publique** (28) :
   - `metric_label(metric: str) -> str` — Le nom affiché d'une métrique, sa clé si elle n'est plus connue.
   - `class EvaluationSpec` — Ce qu'une surface déclare pour être évaluable. Voir l'en-tête du module.
   - `register_evaluation(spec: EvaluationSpec) -> None` — Appelé depuis le `apps.py:ready()` de l'app — le registre ne connaît jamais ses apps.
@@ -2477,6 +2491,7 @@ Une app DÉCLARE son évaluation (`register_evaluation` : champ de la référenc
   - `evaluable_surface_of(element_model) -> Optional[str]` — La surface ÉVALUABLE dont `element_model` est le modèle d'élément, None sinon.
   - `clear(surface: str, item) -> None` — Retire la mesure d'un élément (référence retirée, résultat disparu).
   - `evaluate(surface: str, item) -> List` — Mesure le résultat COURANT de `item` contre sa référence ; rend les lignes écrites.
+  - `complete_natures(surface: str, *, apply: bool=False) -> dict` — La nature des erreurs, AJOUTÉE aux mesures par mot déjà gardées (2026-12-28) — jamais une mesure
   - `measured(rows) -> dict` — Les lignes qu'`evaluate` vient d'écrire, sous la forme que garde le PASSAGE (`ItemRevision.measures`) :
   - `version_evaluation(surface: str, version) -> Optional[dict]` — La mesure d'une VERSION (`revisions.item_at`) contre la référence que la card porte aujourd'hui,
   - `has_reference(surface: str, item) -> bool` — La card porte-t-elle une référence contre laquelle la mesurer ?
