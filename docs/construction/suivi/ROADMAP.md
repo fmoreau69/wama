@@ -6904,7 +6904,7 @@ se justifie quand les RÉGLAGES et le workflow divergent, pas quand la nature de
 
 | pièce | forme | entrée → sortie | s'appuie sur |
 |---|---|---|---|
-| **Modeler** — fabriquer | app ; ✅ UN domaine, « Modélisation » (`modeling`, 2026-12-28) : rien → un personnage de ses réglages, une photo → l'objet ; ⏳ vidéo autour d'un objet, objet `3d` à reprendre | réglages / une ou plusieurs images / vidéo → `3d`, selon ce que le MODÈLE choisi accepte | `create`, `studio.image_to_3d` (même contrat, même moteur), l'hôte Blender |
+| **Modeler** — fabriquer | app ; ✅ UN domaine, « Modélisation » (`modeling`, 2026-12-28) : rien → un objet PARAMÉTRIQUE, fabriqué de ses réglages (le personnage est le premier, pas le seul prévu), une photo → l'objet ; ⏳ vidéo autour d'un objet, objet `3d` à reprendre | réglages / une ou plusieurs images / vidéo → `3d`, selon ce que le MODÈLE choisi accepte | `create`, `studio.image_to_3d` (même contrat, même moteur), l'hôte Blender |
 | **Animator** — donner un mouvement | app | objet `3d` + un MOUVEMENT (caméra en direct, vidéo, texte, images clés) → `3d` animé et sa vidéo | « Jouer un avatar » ci-dessous ; l'axe, les pistes et les images clés (`ROUTE §10.7.15`) ; l'Avatarizer garde la parole filmée |
 | **Printer** — imprimer | app (machine, matière, couches, supports : une surface de réglages à elle) | `3d` → fichier d'impression, puis la machine | un trancheur installé par la route `library`, comme Blender ; les imprimantes en famille de « Mes connexions » (`accounts/connections.register_family`) |
 | **Conversions 3D** ✅ | une nature de plus au Converter (intention du 30/08, ci-dessus) | `3d` → `3d` | l'hôte Blender ; `3mf` manque à `OBJECT3D_EXTENSIONS` |
@@ -6914,8 +6914,9 @@ se justifie quand les RÉGLAGES et le workflow divergent, pas quand la nature de
 domaines du Modeler.** Une photo de voiture et une photo de chien prennent la même entrée, les mêmes réglages et le même
 moteur : des onglets demanderaient à la personne de classer ce que la machine reconnaît (l'erreur corrigée au Converter
 le 2026-08-23). La catégorie est PROPOSÉE par la détection, corrigeable (`Attr.on_add`, `Attr.estimate`), puis elle
-sert : taille réelle plausible, pièces à séparer, squelette à poser, filtre de la médiathèque. Un domaine de plus
-s'ouvrira le jour où un moteur aura ses réglages à lui (un véhicule PARAMÉTRIQUE, comme le personnage l'est).
+sert : taille réelle plausible, pièces à séparer, squelette à poser, filtre de la médiathèque. ~~Un domaine de plus
+s'ouvrira le jour où un moteur aura ses réglages à lui~~ → non (2026-12-28) : un moteur de plus est un modèle de plus du
+domaine unique (« Fabriquer par réglages », ci-dessous).
 ✅ Accepté par Fabien (2026-12-27) : la catégorie en attribut ; les trois domaines aussi, ROUVERTS par lui le soir même (ci-dessous). **Photo → objet se fait dans le
 Modeler** ; l'Imager, au besoin, fabrique l'image de départ et se chaîne devant. ⚠ Plusieurs photos d'UN objet sont une
 seule entrée à plusieurs fichiers, pas un lot : le dépôt doit demander lequel des deux.
@@ -6952,7 +6953,7 @@ objet sans squelette […] ne faut-il pas distinguer mouvant et animable de stat
   (cinq natures ramenées à un domaine le 2026-08-23), et les domaines par point de départ demandaient à la personne de classer
   ce que la card sait déjà. La card du Modeler devient :
   · **entrée** facultative : rien, une ou des photos, une vidéo qui tourne autour de l'objet, ou un objet `3d` à reprendre ;
-  · **étapes** : ① *Fabriquer*, dont les modèles sont filtrés par l'entrée (rien → réglages d'un corps ; photo → objet,
+  · **étapes** : ① *Fabriquer*, dont les modèles sont filtrés par l'entrée (rien → les réglages d'un générateur ; photo → objet,
     précédée au besoin du détourage) ; ② *Retoucher* ; ③ *Mettre en état* (mètres, sol, allègement, collision). Le résultat de ①
     est intermédiaire, chaque étape se rejoue seule, comme sur toute card ;
   · **réglages** selon ce que l'objet EST devenu. ⚠ Ceux de ① et de ② ne sont les mêmes que si l'objet garde sa RECETTE (un corps MPFB
@@ -6971,6 +6972,26 @@ objet sans squelette […] ne faut-il pas distinguer mouvant et animable de stat
   · plusieurs photos déposées font plusieurs cards. ⏳ Plusieurs VUES d'un même objet (`other_views` du contrat) attendent un moteur
     qui les lise ; ⏳ le détourage avant l'objet reste une étape à part (`studio.cut_out`), le futur Detector le portera.
   Le générateur l'a appris pour toute app : `ROUTE §10.5`, « réglages suffisants, entrée facultative ».
+- **Fabriquer par réglages : le personnage n'est que le PREMIER générateur** (Fabien, 2026-12-28 : *« on va compléter les modélisations
+  paramétriques/générations procédurales petit à petit avec les animaux, les plantes, les objets, etc. »*). « Sans entrée = un
+  personnage » décrit l'état du jour, pas l'app.
+  · **Un générateur de plus = une déclaration** : sa tâche et son contrat (`TASK_CONTRACTS`, `OUTPUT_FORMAT = 'glb'`), son modèle par la route
+    `library`, ses réglages au schéma. Vérifié en mémoire le 2026-12-28 : une troisième tâche « plantes » ajoutée au brouillon, la table
+    et la tâche de la jumelle se génèrent sans trou et sans une ligne propre à l'app.
+  · ⏳ **À poser AVEC le deuxième générateur, pas avant** (un choix à une seule valeur serait un faux choix) : un réglage « Quoi » (personnage, animal,
+    plante, objet…), qui est l'attribut catégorie choisi au lieu d'être proposé. Sans lui, « auto » sans photo tirerait un arbre
+    ou une personne selon leur note de qualité, et la card montrerait les réglages de tous à la fois. Les pièces existent : `options_resolution.needs`
+    borne le tirage, `show_if` ne montre que les réglages de la catégorie. ⚠ `needs` ne lit qu'UNE valeur par modèle : un modèle qui part d'une
+    photo sert toutes les catégories, « Quoi » ne doit donc borner que les cards sans photo.
+  · **Pistes lues le 2026-12-28, rien d'installé ni essayé** :
+
+| quoi | piste | licence | ce qu'on sait, ce qui manque |
+|---|---|---|---|
+| plantes | [Modular Tree](https://github.com/GoodPie/modular_tree), sinon [Sapling](https://extensions.blender.org/add-ons/sapling-tree-gen/) | GPL 3 (cœur MIT) ; GPL 2 ou plus | extensions de Blender, la route de MPFB. À vérifier d'abord : se pilotent-elles sans fenêtre ? |
+| objets, plantes, rochers | [Infinigen](https://infinigen.cs.princeton.edu/docs/latest/) | BSD 3 | un élément à la fois possible ; sort en OBJ, FBX, USDC, pas en GLB (l'hôte Blender convertit) ; 2.0 en alpha |
+| animaux | [SMAL](https://smal.is.tue.mpg.de/license.html) | recherche NON COMMERCIALE | aucun équivalent libre trouvé. Les créatures d'Infinigen animées : export « non testé » selon leur doc. En attendant : photo → objet, puis UniRig |
+
+  Ordre proposé : les plantes d'abord (immobiles, sans squelette, utiles au décor des situations de la marche ③).
 - **Un objet par card, et la frontière est là.** Le Modeler rend UN objet ; une vidéo d'un LIEU rend plusieurs objets placés, donc une
   scène : elle sort du Modeler. Un lot de cards sert à fabriquer (organisation, variations), il n'est pas la scène : la même voiture
   garée douze fois est UN objet EMPLOYÉ douze fois (`WAMA_CONCEPTS`, « emploi » : une source, des pointages, jamais une copie).
@@ -7058,14 +7079,29 @@ sinon, on peut aussi connecter plusieurs médiathèques »*). Dépôts relus le 
 | **[Phrasea](https://github.com/alchemy-fr/phrasea)** | image, vidéo, audio | la 3D par défaut ; lourd à héberger | 5.1.1 du 23/12, MIT | complète |
 | **[CollectiveAccess](https://github.com/collectiveaccess/providence)** | tout, du point de vue d'un musée ; OBJ, PLY, STL visibles | GLB non reconnu | 2.0.14 du 27/12, GPL 3 | GraphQL |
 | **[Kitsu / Zou](https://github.com/cgwire/zou)** | le SUIVI d'une production | n'est pas une médiathèque | actif, AGPL 3 | complète |
-| **Virtualib** | objets 3D, matières ET sons, avec leurs versions ; déjà remplie par le labo | la vidéo, les rushs ; mainteneur à trouver | 2022, propre au labo | à construire |
+| **Virtualib** | objets 3D, matières ET sons, avec leurs formats ; déjà remplie par le labo | la vidéo, les rushs ; versions prévues, pas en service ; mainteneur à trouver | 2022, propre au labo | à construire |
 
-Recommandation : **deux médiathèques, pas une.** ResourceSpace pour l'image, la vidéo, l'audio et les rushs. Pour la 3D, garder Virtualib
-et lui donner une API courte (chercher, lire une fiche, télécharger, déposer, une clé par personne) : c'est la seule à tenir matières et
-versions, et ses objets y sont déjà. Manyfold si personne ne peut l'entretenir. Ne pas étendre Virtualib à la vidéo. Côté WAMA, UN contrat de
-connecteur quel que soit le produit : `BaseProvider` cherche et télécharge déjà, il lui manque le dépôt.
-⚠ Non vérifié : tenue avec de gros rushs, timecode, temps d'installation, nombre d'objets réels de Virtualib et leurs licences d'achat.
-⏳ `decision:virtualib-acces` avant toute connexion : essayer ResourceSpace et Manyfold côte à côte sur les mêmes éléments réels, et qui entretiendrait Virtualib ?
+~~Recommandation : deux médiathèques, Virtualib gardée pour la 3D avec une API à écrire.~~ → **RÉVISÉE le jour même, son code lu** (Fabien : *« voici une
+copie du dépôt pour avis »*) :
+· **Le catalogue est précieux, le logiciel ne l'est plus.** Environ 1 250 objets 3D, 260 matières et textures, 6 pages de voitures (pages du
+  site comptées le 2026-12-28 ; une sauvegarde de 2021 en comptait 475, 261 et 35 sons). Le mobilier urbain (206 en 2021), les bâtiments
+  et les voitures sont ce qu'aucun générateur libre ne donne, et ce qu'attend la marche ③.
+· **Le code** : 6 500 lignes, 292 commits dont 276 d'une personne, dernier en novembre 2022 ; Django 3.1 et Python 3.8, tous deux hors
+  support ; aucun test ; ni migrations ni liste de dépendances complète dans le dépôt (il en manque au moins cinq) : il ne se réinstalle pas tel quel.
+  Les versions par dépôt git y sont écrites et jamais appelées. Lui donner une API demanderait de le remettre à niveau AVANT.
+· **La médiathèque de WAMA tient déjà ce que son modèle de données décrit** : objet, matière et son sont des natures ; licence, auteur, page
+  d'origine, mots-clés, visibilité par labo existent (`UserAsset`). Ses multiples formats d'un même objet (8 à 9 fichiers par objet en 2021) deviennent UN
+  GLB, que le Converter ressort au besoin. Manquent : la CATÉGORIE de l'objet (l'attribut décidé plus haut ; ses 14 thèmes et 122 familles en
+  sont un vocabulaire de départ), l'axe du haut et l'axe de face (déclarés par fichier chez elle).
+· **Avis : reprendre son CONTENU dans la médiathèque de WAMA, ne pas s'y connecter ni l'étendre.** Virtualib reste consultable le temps de la
+  reprise. Un essai sur une dizaine d'objets d'abord (taille réelle, axes, textures), puis le reste par lots, sans rien écrire chez elle.
+· ⚠ **Les licences passent avant** : une grande partie des objets vient de bibliothèques achetées. Le site en dit certains « Individual », d'autres
+  « Multi users », parfois pour le même fournisseur : c'est le contrat d'achat qui tranche, et il dit qui peut les voir dans WAMA. Les textures d'une banque en ligne aussi.
+ResourceSpace reste la piste pour l'image, la vidéo, l'audio et les rushs ; Manyfold n'a plus d'objet si la reprise se fait. Un seul contrat de
+connecteur : `BaseProvider` cherche et télécharge déjà, il lui manque le dépôt.
+⚠ Non vérifié : la tenue de ResourceSpace avec de gros rushs, le timecode ; le poids actuel de Virtualib (111 Go déclarés en 2021, dont 25 pour le seul
+format que tous les objets ont).
+⏳ `decision:virtualib-acces` reprendre le contenu de Virtualib dans la médiathèque de WAMA plutôt que s'y connecter ? Et que disent les contrats d'achat des objets ?
 
 **Imprimer agit sur une machine réelle** : lancer une impression demande TOUJOURS un accord, réglage « auto » compris
 (plateau libre, matière : rien de cela ne se voit d'ici). Modifier avant d'imprimer : dans WAMA, les gestes simples
