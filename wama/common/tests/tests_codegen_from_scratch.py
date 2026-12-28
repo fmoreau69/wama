@@ -491,11 +491,26 @@ class ABornAppRegeneratesItsModelLikeAtItsCreationTest(SimpleTestCase):
         self.assertIn('data', render_payload(manifest, 'models', born=False)['body'])
 
 
-class AnAppWithoutInputIsGeneratedTest(SimpleTestCase):
-    """An app whose manifest DECLARES no input port (`entry_form`, `settings_only`, 2026-12-26 — the
-    modeller of characters) is born whole : an element is its settings. Read on every such draft, no app
-    named : no invented input column, a view that takes no file, a lot of settings, a card that asks for
-    nothing, a task without a glue hole."""
+def _without_input(manifest):
+    """The same draft, declaring no input port at all."""
+    bare = copy.deepcopy(manifest)
+    body = bare['body']
+    body['ports']['inputs'] = []
+    for domain in body['modes']['domains']:
+        domain.update(accepts=[], inputs=[])
+    body['identity']['input_extensions'] = []
+    body['inspector'].pop('port_fields', None)
+    body['inspector'].get('detail_spec', {}).pop('source_file', None)
+    body['processing']['model_spec']['item'].pop('input_field', None)
+    return bare
+
+
+class AnAppWhoseSettingsSufficeIsGeneratedTest(SimpleTestCase):
+    """An app whose settings are enough to make an element (`entry_form`, `settings_suffice`) is born whole.
+    Read on every such draft, no app named, in BOTH shapes : its input OPTIONAL (2026-12-28 — a photo, or
+    nothing) and no input at all (`settings_only`, 2026-12-26 — the same draft without its port) : no invented
+    input column, a view that never demands a file, a lot of settings, a card that asks for nothing, a task
+    without a glue hole."""
 
     @classmethod
     def setUpClass(cls):
@@ -503,12 +518,22 @@ class AnAppWithoutInputIsGeneratedTest(SimpleTestCase):
         cls.drafts = []
         for path in sorted((Path(settings.BASE_DIR) / 'manifests' / 'app_drafts').glob('*.json')):
             manifest = json.loads(path.read_text(encoding='utf-8'))
-            ports = (manifest.get('body') or {}).get('ports') or {}
-            if manifest.get('manifest_kind') == 'app' and ports.get('inputs') == []:
+            if manifest.get('manifest_kind') != 'app' or not cls._entry(manifest)['settings_suffice']:
+                continue
+            if cls._entry(manifest)['settings_only']:
                 cls.drafts.append((path.name, manifest))
+            else:
+                cls.drafts += [(f'{path.name}, optional input', manifest),
+                               (f'{path.name}, no input', _without_input(manifest))]
+
+    @staticmethod
+    def _entry(manifest):
+        from wama.common.manifests.codegen.views_gen import card_entry
+        return card_entry(manifest['body'])
 
     def setUp(self):
-        self.assertTrue(self.drafts, 'a draft without input is read')
+        self.assertEqual({True, False}, {self._entry(m)['settings_only'] for _n, m in self.drafts},
+                         'both shapes are read')
 
     def _item(self, manifest):
         return manifest['body']['processing']['model_spec']['item']['name']
@@ -543,7 +568,11 @@ class AnAppWithoutInputIsGeneratedTest(SimpleTestCase):
                 item = next(m for m in self._born(manifest)['body']['data']['models']
                             if m['name'] == self._item(manifest))
                 files = {f['name'] for f in item['fields'] if f['class'].endswith('.FileField')}
-                self.assertEqual({manifest['body']['processing']['backend_result']['field']}, files)
+                asked = set() if self._entry(manifest)['settings_only'] else {'input_file'}
+                self.assertEqual({manifest['body']['processing']['backend_result']['field']} | asked, files)
+                name_body = src.split('def filename')[1].split('@property')[0]
+                self.assertIn('verbose_name', name_body, 'an element without a file has a name')
+                self.assertEqual(bool(asked), 'self.input_file' in name_body)
 
     def test_the_views_take_settings_alone_and_a_lot_line_is_a_line_of_settings(self):
         from wama.common.manifests.codegen.views_gen import render_views
@@ -552,12 +581,28 @@ class AnAppWithoutInputIsGeneratedTest(SimpleTestCase):
                 src, reason = render_views(self._born(manifest))
                 self.assertIsNotNone(src, reason)
                 bodies = {n.name: ast.unparse(n) for n in ast.parse(src).body if isinstance(n, ast.FunctionDef)}
-                self.assertIn('request.FILES', bodies['upload'], 'a file is answered, not dropped in silence')
-                self.assertIn('status=400', bodies['upload'])
-                self.assertNotIn('received_port', src)
+                self.assertIn('status=400', bodies['upload'], 'a refused file is answered, never dropped')
+                if self._entry(manifest)['settings_only']:
+                    self.assertIn('request.FILES', bodies['upload'])
+                    self.assertNotIn('received_port', src)
+                else:
+                    self.assertIn('if f is None and received.refusal:', bodies['upload'],
+                                  'nothing given is an element of its settings')
+                    self.assertIn('attach_line_inputs(item, *given)', bodies['batch_create'])
                 self.assertIn('settings_batch_parser', bodies['batch_create'])
                 self.assertIn('batch_settings_preview_response', bodies['batch_preview'])
                 self.assertIn('settings_template_response', bodies['batch_template'])
+
+    def test_the_models_of_its_select_open_its_optional_port(self):
+        """An app born of a manifest has no model of its own : unless its select says that ITS models open the
+        ports (`options_ports`), the card and the Studio node fall back on a port that no longer says
+        « optional » — the node then asked for the photo (2026-12-28)."""
+        for name, manifest in self.drafts:
+            if self._entry(manifest)['settings_only']:
+                continue
+            selects = [p for s in manifest['body']['params']['schemas'].values() for p in s if p.get('options_query')]
+            with self.subTest(draft=name):
+                self.assertTrue(selects and all(p.get('options_ports') for p in selects), selects)
 
     def test_the_page_asks_for_nothing(self):
         from wama.common.manifests.codegen.templates_gen import render_index
@@ -579,3 +624,5 @@ class AnAppWithoutInputIsGeneratedTest(SimpleTestCase):
                 self.assertNotIn('TROU DE GLU', src)
                 self.assertNotIn('NotImplementedError', src)
                 self.assertIn('user_file_name(name)', src, 'a typed name may hold a slash : « AC/DC »')
+                self.assertEqual(not self._entry(manifest)['settings_only'], 'entry_refusal(' in src,
+                                 'a named model that cannot read what is given is refused before any work')

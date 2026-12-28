@@ -81,7 +81,7 @@ class CharacterRecipeTest(SimpleTestCase):
         from django.conf import settings
         folder = Path(settings.BASE_DIR) / 'manifests/app_drafts'
         drafts = {path.stem: path.read_text(encoding='utf-8') for path in sorted(folder.glob('*.json'))}
-        drafts = {key: json.loads(text) for key, text in drafts.items() if '"character-creation"' in text}
+        drafts = {key: json.loads(text) for key, text in drafts.items() if 'character-creation' in text}
         self.assertTrue(drafts, "aucun brouillon n'emploie cette tâche")
         for key, draft in drafts.items():
             with self.subTest(app=key):
@@ -95,9 +95,13 @@ class CharacterRecipeTest(SimpleTestCase):
             self.assertEqual({'', *made}, {value for value, _label in schema[name]['choices']}, name)
         self.assertEqual((mpfb_backend.ADULT_AGE, mpfb_backend.OLDEST_AGE),
                          (schema['age']['min'], schema['age']['max']))
-        import inspect
         from wama.common.backends.character_creation_base import CharacterCreationBackend
-        read = set(inspect.signature(CharacterCreationBackend.create_character).parameters)
+        from wama.common.backends.manager import work_method_accepts
+        from wama.common.manifests.codegen.tasks_gen import _task_contract
+        # Un select peut réunir plusieurs tâches (2026-12-28) : chaque réglage est lu par l'un des contrats.
+        tasks = schema['model']['options_query']['task'].split(',')
+        self.assertIs(CharacterCreationBackend, _task_contract('character-creation'))
+        read = {name for name in schema for task in tasks if work_method_accepts(_task_contract(task), name)}
         # Le nom est celui de la card ; le modèle et le curseur Rapide ↔ Qualité servent au tirage.
         self.assertEqual({'name', 'model', 'quality_intent'}, set(schema) - read,
                          'un réglage que le moteur ne lit pas')

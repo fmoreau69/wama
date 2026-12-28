@@ -516,9 +516,21 @@ class AppCatalogConformiteTest(TestCase):
                 # Les trois catégories sont DÉRIVABLES des types. (`data`, `lab` et `platform`,
                 # qui ne l'étaient pas, ont quitté `APP_CATEGORIES` le 2026-10-02 : c'étaient
                 # des mondes — `WORLD_SECTIONS`.)
+                if self._optional_input(nom):
+                    continue        # ses types ne disent pas ce qu'elle exige : sa déclaration la range
                 if categorie in self.CATEGORIES_DERIVABLES:
                     self.assertEqual(categorie, derive_category(spec),
                                      "la catégorie déclarée contredit les types déclarés")
+
+    @staticmethod
+    def _optional_input(app):
+        """Toutes les entrées de ses process sont-elles FACULTATIVES (2026-12-28) ? Lu sur ses fonctions
+        déclarées : la base de test n'a pas les modèles dont ses ports dérivent."""
+        from wama.common.catalog import function_catalog
+        function_catalog.load_all()
+        inputs = [port for spec in function_catalog.FUNCTION_CATALOG.values() if spec.app == app
+                  for port in spec.inputs]
+        return bool(inputs) and all(port.optional for port in inputs)
 
     def test_what_takes_nothing_creates_and_what_says_nothing_does_not(self):
         from wama.common.app_registry import derive_category, takes_no_input
@@ -2336,6 +2348,14 @@ class EntryFormComesFromThePortsTest(TestCase):
         for port in (self._port('prompt', 'prompt', False), self._port('work', 'travail'),
                      self._port('reference_style', 'reference', False)):
             self.assertFalse(self._form(port)[1]['settings_only'], port['id'])
+        # `settings_suffice` (2026-12-28) : un port de travail FACULTATIF crée lui aussi l'élément, sans
+        # être exigé ; un port exigé, ou l'un OU l'autre, l'exige toujours.
+        optional = self._form(self._port('work_image', 'travail', False))[1]
+        self.assertEqual((True, [], ['work_image'], True), (entry['settings_suffice'], optional['needs'],
+                                                            optional['creating'], optional['settings_suffice']))
+        for ports in ([self._port('work_image', 'travail', True)], [self._port('work', 'travail')],
+                      [self._port('prompt', 'prompt', False), self._port('work_file', 'travail', False, ['prompt'])]):
+            self.assertFalse(self._form(*ports)[1]['settings_suffice'], ports)
 
     def test_only_stating_no_input_closes_the_door_to_every_file(self):
         """`accepts_file` : une app qui DÉCLARE n'avoir aucune entrée refuse tout fichier ; une app

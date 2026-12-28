@@ -477,7 +477,9 @@ TASK_DEFAULT_INPUTS = {
     ModelTask.FACE_ANALYSIS:      (('image', 'video'),             ('work_file',),            ()),
     ModelTask.FACE_LANDMARK_DETECTION: (('image', 'video'),        ('work_file',),            ()),
     ModelTask.FACE_RESTORATION:   (('image', 'video'),             ('work_file',),            ()),
-    ModelTask.IMAGE_TO_3D:        (('image',),                     ('work_file',),            ()),
+    # La PHOTO d'un objet (`work_image`, le mot des autres tâches qui partent d'une image) : l'app qui la
+    # reçoit à côté d'un objet 3D à reprendre ne les confond pas (2026-12-28).
+    ModelTask.IMAGE_TO_3D:        (('image',),                     ('work_image',),           ()),
     ModelTask.TRANSCRIPTION:      (('audio',),                     ('work_audio',),           ()),
     ModelTask.DIARIZATION:        (('audio',),                     ('work_audio',),           ()),
     ModelTask.ALIGNMENT:          (('audio', 'text'),              ('work_audio', 'work_result'), ()),

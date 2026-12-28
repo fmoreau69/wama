@@ -4,15 +4,26 @@
     "binding": "app",
     "category": "transform",
     "cost": {},
-    "impl": "modeler.tasks:create_character_task",
-    "inputs": [],
+    "impl": "modeler.tasks:create_object_task",
+    "inputs": [
+      {
+        "cardinality": "one",
+        "data_type": "image",
+        "description": "La photo de l’objet, facultative : sans elle, l’objet naît de ses réglages.",
+        "group": "travail",
+        "key": "work_image",
+        "optional": true,
+        "produced_fields": [],
+        "required_fields": []
+      }
+    ],
     "key": "modeler.create",
     "outputs": [
       {
         "cardinality": "one",
         "data_type": "3d",
-        "description": "Le personnage 3D animable (GLB).",
-        "key": "character",
+        "description": "L’objet 3D (GLB) : le personnage animable, ou l’objet reconstruit de sa photo.",
+        "key": "object",
         "optional": false,
         "produced_fields": [],
         "required_fields": []
@@ -24,14 +35,14 @@
     "tags": [
       "3d",
       "character",
-      "avatar"
+      "object"
     ],
     "visibility": "public"
   },
-  "description": "Assemble un personnage 3D adulte, habillé et animable depuis ses réglages ; ce qui n'est pas réglé est tiré de la graine.",
+  "description": "Fabrique un objet 3D : un personnage adulte, habillé et animable depuis ses réglages (ce qui n’est pas réglé est tiré de la graine), ou l’objet d’une photo.",
   "key": "modeler.create",
   "manifest_kind": "function",
-  "name": "Modeler — fabriquer un personnage",
+  "name": "Modeler — fabriquer un objet",
   "owner": null,
   "projects": [],
   "schema_version": "1.0",

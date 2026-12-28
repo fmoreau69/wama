@@ -189,7 +189,8 @@ def _is_django_model(path: str) -> bool:
 
 def _render_from_data(app_id: str, data: dict, ingest: dict = None,
                       item_name: str = '', params_symbol: str = '', input_field: str = '',
-                      ingests: dict = None, settings_only: bool = False) -> str:
+                      ingests: dict = None, settings_only: bool = False,
+                      optional_entry: bool = False) -> str:
     """Rendu FIDÈLE depuis la facette `data` (marche S2) : chaque modèle avec ses champs tels
     que les migrations les sérialisent (`MigrationWriter.serialize` à l'extraction) — la
     fidélité de schéma est PAR CONSTRUCTION, verdict mesurable = makemigrations « No
@@ -280,7 +281,7 @@ def _render_from_data(app_id: str, data: dict, ingest: dict = None,
                     'input_file' if not settings_only else ''),
                 (ingest or {}).get('name_field') or '',
                 has_field=any(f.get('name') == 'filename' for f in m.get('fields') or []),
-                columns=[f.get('name') for f in m.get('fields') or []])
+                columns=[f.get('name') for f in m.get('fields') or []], optional_entry=optional_entry)
         meta = m.get('meta') or {}
         if meta:
             corps.append('')
@@ -396,13 +397,14 @@ def _gear_data_lines(params_symbol: str, has_options: bool) -> list:
 
 
 def _spine_name_lines(item_name: str, input_field: str, name_field: str,
-                      has_field: bool = False, columns=()) -> list:
+                      has_field: bool = False, columns=(), optional_entry: bool = False) -> list:
     """`__str__` et la propriété `filename` de l'élément — le nom affiché : le champ de nom de
     l'ingest s'il est rempli, sinon celui du fichier d'entrée. UNE émission pour les deux chemins
     de rendu (introspecté et squelette, 2026-11-10). `has_field` : le modèle porte un CHAMP
     `filename`, la propriété ne s'émet pas. Sans champ d'entrée (`input_field` vide : une app à
     RÉGLAGES seuls, 2026-12-26), l'élément porte le nom que ses réglages lui donnent (parmi `columns`,
-    un champ de `batch_views.LABEL_FIELDS`), sinon son numéro."""
+    un champ de `batch_views.LABEL_FIELDS`), sinon son numéro. `optional_entry` (2026-12-28) : un
+    fichier d'entrée FACULTATIF — le nom réglé, sinon celui du fichier, sinon le numéro."""
     lines = ['',
              '    def __str__(self):',
              f'        return f"{item_name} {{self.id}} ({{self.filename}})"']
@@ -411,15 +413,27 @@ def _spine_name_lines(item_name: str, input_field: str, name_field: str,
     lines += ['', '    @property', '    def filename(self):', '        import os']
     if name_field:
         lines += [f'        if self.{name_field}:', f'            return self.{name_field}']
-    if not input_field:
+    if not input_field or optional_entry:
         from wama.common.utils.batch_views import LABEL_FIELDS
         own = next((n for n in LABEL_FIELDS if n in columns), '')
-        lines.remove('        import os')
-        lines.append(f"        return {f'self.{own} or ' if own else ''}f'{{self._meta.verbose_name}} {{self.pk}}'")
+        numbered = f"{f'self.{own} or ' if own else ''}f'{{self._meta.verbose_name}} {{self.pk}}'"
+        if input_field:
+            lines += [f'        if self.{input_field}{f" and not self.{own}" if own else ""}:',
+                      f'            return os.path.basename(self.{input_field}.name)']
+        else:
+            lines.remove('        import os')
+        lines.append(f'        return {numbered}')
         return lines
     lines.append(f"        return os.path.basename(self.{input_field}.name) "
                  f"if self.{input_field} else ''")
     return lines
+
+
+def _optional_entry(body: dict) -> bool:
+    """L'app déclare-t-elle une entrée FACULTATIVE (`views_gen.card_entry` : un port, des réglages qui suffisent) ?"""
+    from .views_gen import card_entry
+    form = card_entry(body)
+    return form['settings_suffice'] and not form['settings_only']
 
 
 def _settings_only(body: dict) -> bool:
@@ -462,7 +476,7 @@ def render_models(manifest: dict) -> tuple:
             ingest=ingest, ingests=ingests,
             item_name=((proc.get('model_spec') or {}).get('item') or {}).get('name') or '',
             input_field=((proc.get('model_spec') or {}).get('item') or {}).get('input_field') or '',
-            settings_only=_settings_only(body),
+            settings_only=_settings_only(body), optional_entry=_optional_entry(body),
             params_symbol=(((body.get('params') or {}).get('schemas') or {}) and
                            ((body.get('params') or {}).get('primary') or 'PARAMS_JSON')) or '',
         ), None
@@ -631,7 +645,8 @@ def render_models(manifest: dict) -> tuple:
           f'        ordering = {list(ordering)!r}']
     if item.get('verbose_name'):                 # le nom de l'élément à l'écran, s'il est déclaré
         l += [f"        verbose_name = {item['verbose_name']!r}"]
-    l += _spine_name_lines(nom_item, input_field, name_field, columns=options)
+    l += _spine_name_lines(nom_item, input_field, name_field, columns=options,
+                           optional_entry=_optional_entry(body))
     # Le ⚙ de la card, comme le chemin introspecté (2026-11-06) : une app NÉE d'un manifeste
     # passe par ce squelette, et sa card n'avait aucun data-* de réglage (`card_gear` rouge sur
     # writer_01 et translator_01) — deux rendus, deux comportements.

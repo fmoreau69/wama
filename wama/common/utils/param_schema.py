@@ -610,6 +610,23 @@ CAP_FROM_MODES = ('range', 'fixed', 'note', 'reads', 'min', 'voices', 'sizes', '
 MODEL_PRESET_MODES = ('sizes',)
 
 
+def unread_settings(schema, caps) -> set:
+    """Les réglages que le modèle de capacités `caps` ne LIT pas — ceux que l'écran grise (`cap_from`, mode
+    `reads` : le nom absent de la liste, ou une capacité booléenne fausse ; une capacité que le modèle ne
+    déclare pas ne dit rien). 2026-12-28 : un process qui joue tour à tour des modèles de tâches différentes
+    n'envoie, et ne dit employés, que les réglages que le sien lit."""
+    unread = set()
+    for p in schema or ():
+        for binding in cap_bindings(p):
+            read = (caps or {}).get(binding.get('capability'))
+            if binding.get('mode') != 'reads' or read is None:
+                continue
+            wanted = binding.get('param') or _pget(p, 'name')
+            if (wanted not in read) if isinstance(read, (list, tuple)) else not read:
+                unread.add(_pget(p, 'name'))
+    return unread
+
+
 def model_presets(schema, values) -> dict:
     """Ce que le modèle CHOISI (dans `values`) pose dans les réglages du schéma liés à lui —
     jumeau serveur des liaisons `cap_from` qui écrivent une valeur à l'écran (2026-12-01) :

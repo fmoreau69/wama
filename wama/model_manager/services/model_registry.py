@@ -2438,7 +2438,9 @@ class ModelRegistry:
                 extra_info={'install_dir': str(root), 'declared_files': TRIPOSR_FILES,
                             'size_bytes': sum(f['size'] for f in TRIPOSR_FILES)},
                 capabilities={'task': 'image-to-3d', 'modalities': ['image'],
-                              'inputs_required': ['work_file'],
+                              'inputs_required': ['work_image'],
+                              # Les réglages qu'il LIT (`param_schema.cap_from`, mode `reads`).
+                              'params': ['resolution'],
                               # Déclaré en MÉTADONNÉE, pas en mémoire humaine (§17ter) :
                               'reconstruction': 'plausible'},
             )
@@ -2473,8 +2475,13 @@ class ModelRegistry:
                 extra_info={'install_dir': str(root), 'declared_files': MAKEHUMAN_FILES,
                             'size_bytes': sum(f['size'] for f in MAKEHUMAN_FILES),
                             'license': 'cc0-1.0'},
-                # `params` : la graine le concerne — ce qui n'est pas réglé en est tiré.
-                capabilities={'task': 'character-creation', 'modalities': ['3d'], 'params': ['seed']},
+                # `params` : les réglages qu'il LIT — ce qui n'est pas réglé est tiré de la graine.
+                # `inputs_required` vide est une DÉCLARATION (« il part de rien »), pas un oubli : c'est
+                # elle qui dit, dans une app dont un autre modèle part d'une photo, que l'entrée est
+                # facultative (`app_registry.app_input_ports`, 2026-12-28).
+                capabilities={'task': 'character-creation', 'modalities': ['3d'], 'inputs_required': [],
+                              'params': ['seed', 'gender', 'origin', 'age', 'height', 'weight', 'muscle',
+                                         'hair', 'outfit']},
             )
         except Exception as e:
             self.discovery_errors.append(f'character-creation: {e}')

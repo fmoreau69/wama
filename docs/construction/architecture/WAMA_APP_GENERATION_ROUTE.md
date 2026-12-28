@@ -5336,9 +5336,17 @@ n'est écrit que par `manifests/builtin/app.py` (l'extraction d'une app EXISTANT
 >   « Envoyer vers ». **La tâche se compose sans trou** quand le contrat de tâche du modèle dit le format qu'il
 >   écrit (`OUTPUT_FORMAT`) et reçoit `output_path` (`tasks_gen.created_file_lines`) : graine tirée au lancement, valeurs
 >   jouées gardées par la ligne d'exécution. Un pipeline déclaré à UN process passe par le moteur commun.
->   Gardes : `tests_codegen_from_scratch.AnAppWithoutInputIsGeneratedTest`, `tests_batch_line_files.ALotOfSettingsTest`.
+>   Gardes : `tests_codegen_from_scratch.AnAppWhoseSettingsSufficeIsGeneratedTest`, `tests_batch_line_files.ALotOfSettingsTest`.
 > - ✅ **Même jour — une app née d'un manifeste n'est pas une COPIE** (`sandbox.twins_with_copied_views`) : tant qu'aucune
 >   de ses vues n'avait été régénérée, tous les contrats génériques l'écartaient.
+> - ✅ **2026-12-28 — réglages suffisants, entrée FACULTATIVE** (le Modeler reçoit une photo) : tous les ports de
+>   travail déclarés `required: false` → `entry_form` rend `settings_suffice` (sans entrée du tout : `settings_only`,
+>   qui l'implique). En dérivent, sans nom d'app : la card qui ne demande rien et prend un fichier, le lot dont une ligne
+>   donne son fichier ou ses réglages (`settings_batch_parser(entry=)`), le nœud du Studio jouable sans rien de relié.
+>   **Un process peut réunir plusieurs TÂCHES** (`character-creation,image-to-3d`) : chaque modèle joue la sienne
+>   (`auto_model.task_played`), ne reçoit que les réglages qu'il lit (`param_schema.unread_settings`), et un modèle nommé qui ne
+>   peut pas lire l'entrée est refusé avant tout calcul (`auto_model.entry_refusal`). ⚠ Une app née d'un manifeste n'a
+>   aucun modèle à elle : son select doit porter `options_ports`, sans quoi card et nœud ne savent pas que le port est facultatif.
 > - ✅ **2026-12-04 — l'app née HÉRITE de la route de ses modèles** : `app_sandbox create --from-manifest`,
 >   demandé par un compte (`--owner`), installe ce que le manifeste REQUIERT et mène la route de chaque
 >   modèle qui ne sert pas encore. Une seule lecture du manifeste (`corpus.app_manifest`), un seul

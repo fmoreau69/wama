@@ -678,7 +678,10 @@ def app_input_ports(app_id, domain=None):
             # mécanisme existe pour supprimer.
             if dom is not None and dom not in vises:
                 continue
-        if caps.get('inputs_required') or caps.get('inputs_optional'):
+        # Un modèle qui DÉCLARE n'exiger rien (`inputs_required: []`, 2026-12-28 : MakeHuman, à côté de
+        # TripoSR qui exige une photo) compte dans l'union : l'entrée des autres n'est alors due à
+        # personne. Une clé absente reste un silence — il n'en dit rien, il n'entre pas.
+        if caps.get('inputs_required') is not None or caps.get('inputs_optional'):
             meta[i] = caps
 
     if not meta:
@@ -1013,7 +1016,10 @@ def entry_form(ports) -> dict:
         d'un nœud du Studio) ; `work` — l'id du port de travail principal ('' sans port de travail) ;
       • `settings_only` (2026-12-26, la modélisation de personnages) — AUCUN port : l'élément se décrit
         par ses seuls RÉGLAGES. Rien n'est exigé (`needs` vide, « Ajouter » toujours actif), rien ne se
-        dépose ; une ligne de lot est une ligne de réglages (`batch_parsers.settings_batch_parser`).
+        dépose ; une ligne de lot est une ligne de réglages (`batch_parsers.settings_batch_parser`) ;
+      • `settings_suffice` (2026-12-28, « Modélisation » du Modeler) — les réglages SUFFISENT à créer
+        l'élément : aucun port (`settings_only`), ou des ports tous déclarés FACULTATIFS. Un fichier
+        donné y change ce qui se fabrique (une photo : l'objet qu'elle montre), il n'est jamais dû.
     Mesuré sur les dix apps le 2026-10-19 (catalogue réel) : la forme déduite est celle que leurs
     pages écrivaient à la main.
 
@@ -1068,7 +1074,7 @@ def entry_form(ports) -> dict:
             groups.append(group)
     return {'creating': creating, 'work_suffices': work_suffices, 'work': work,
             'prompt': prompt if prompt and (prompt in creating or not work_suffices) else '',
-            'needs': groups, 'settings_only': not by_id}
+            'needs': groups, 'settings_only': not by_id, 'settings_suffice': not groups}
 
 
 def principal_entry(ports) -> dict:
@@ -1627,7 +1633,8 @@ def derive_category(entry) -> str:
     """Catégorie DÉRIVÉE des types déclarés — la déclaration explicite prime, la dérivation
     sert de défaut ET de garde-fou manifeste (une app qui sort du texte = Comprendre ;
     qui prend du texte en entrée, ou qui DÉCLARE ne rien prendre (`entry_form`, `settings_only`,
-    2026-12-26) = Créer ; média→média = Transformer)."""
+    2026-12-26) = Créer ; média→média = Transformer). Une app dont l'entrée est FACULTATIVE se range
+    par sa déclaration (`category`) : ses types ne disent pas ce qu'elle exige."""
     outs = {str(t).lower() for t in (entry.get('output_types') or ())}
     ins = {str(t).lower() for t in (entry.get('input_types') or ())}
     if outs and outs <= _DOCUMENT_OUTPUTS:

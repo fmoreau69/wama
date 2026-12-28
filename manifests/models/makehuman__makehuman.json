@@ -1,6 +1,7 @@
 {
   "body": {
     "capabilities": {
+      "inputs_required": [],
       "modalities": [
         "3d"
       ],

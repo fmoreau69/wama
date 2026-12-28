@@ -128,7 +128,7 @@ INPUT_TYPES = {
     'work_file':       {'label': 'Fichier de travail', 'kind': 'file', 'multi': True, 'port': 'travail',
                         'description': "Le fichier que l'app TRAITE : c'est de lui que part le résultat (transformé, décrit, lu…)."},
     'work_image':      {'label': 'Image de travail', 'kind': 'file', 'accept': 'image', 'multi': True, 'port': 'travail',
-                        'description': "L'image à ÉDITER ou à animer : le modèle part d'elle (img2img, in/outpainting, image-to-video)."},
+                        'description': "L'image à ÉDITER, à animer ou à mettre en volume : le modèle part d'elle (img2img, in/outpainting, image-to-video, image-to-3d)."},
     'work_audio':      {'label': 'Audio de travail', 'kind': 'file', 'accept': 'audio', 'multi': True, 'port': 'travail',
                         'description': "L'audio que l'app TRAITE : c'est de lui que part le résultat (transcrit, amélioré, animé, repris en cover…)."},
     # Objets 3D (2026-09-30, décision de Fabien) : le vocabulaire des rôles suit les NATURES de

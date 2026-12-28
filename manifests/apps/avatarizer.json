@@ -2114,7 +2114,7 @@
           ]
         },
         {
-          "description": "L'image à ÉDITER ou à animer : le modèle part d'elle (img2img, in/outpainting, image-to-video).",
+          "description": "L'image à ÉDITER, à animer ou à mettre en volume : le modèle part d'elle (img2img, in/outpainting, image-to-video, image-to-3d).",
           "group": "travail",
           "id": "work_image",
           "label": "Image de travail",

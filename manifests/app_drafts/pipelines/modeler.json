@@ -23,10 +23,10 @@
       }
     ]
   },
-  "description": "Pipeline AUTORÉ (brouillon) de l'app Modeler : un seul process, sans entrée — les réglages de l'élément sont tout ce qu'il lit.",
+  "description": "Pipeline AUTORÉ (brouillon) de l’app Modeler : un seul process — les réglages de l’élément, et sa photo quand il en a une.",
   "key": "modeler",
   "manifest_kind": "pipeline",
-  "name": "Modeler — fabriquer le personnage",
+  "name": "Modeler — fabriquer l’objet",
   "owner": null,
   "projects": [],
   "schema_version": "1.0",

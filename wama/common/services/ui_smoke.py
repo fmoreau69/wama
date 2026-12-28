@@ -1516,7 +1516,8 @@ def check_app_import(app: str, url_path: str):
             let needs = [];
             try { needs = JSON.parse(carteDepot.getAttribute('data-wama-needs') || '[]'); } catch (e) { needs = []; }
             const port = pane && pane.getAttribute('data-port-pane');
-            if (port && needs.length && needs.every(g => g.indexOf(port) >= 0)) {
+            // Aucune obligation (entrée FACULTATIVE, 2026-12-28) : le port déposé suffit aussi.
+            if (port && needs.every(g => g.indexOf(port) >= 0)) {
                 ajout = carteDepot.querySelector('[data-entry-add="page"]');
             }
         }

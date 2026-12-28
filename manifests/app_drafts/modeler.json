@@ -3,8 +3,13 @@
     "identity": {
       "category": "create",
       "color": "#8a5a9e",
-      "icon": "fas fa-person",
-      "input_extensions": [],
+      "icon": "fas fa-cube",
+      "input_extensions": [
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".webp"
+      ],
       "url_name": "modeler:index",
       "verbose_name": "Modeler"
     },
@@ -23,12 +28,25 @@
       "streaming": false
     },
     "ports": {
-      "inputs": [],
+      "inputs": [
+        {
+          "id": "work_image",
+          "description": "Facultative. Une photo nette d’un seul objet, bien détaché du fond : un modèle en imagine le volume, faces cachées comprises — une forme plausible, jamais une mesure. Sans photo, l’objet naît de ses réglages.",
+          "group": "travail",
+          "label": "Photo de l’objet",
+          "multi": true,
+          "one_of": [],
+          "required": false,
+          "types": [
+            "image"
+          ]
+        }
+      ],
       "outputs": [
         {
           "id": "out",
-          "description": "Le personnage : corps, visage expressif, vêtements et squelette, animable par l’Avatarizer.",
-          "label": "Personnage 3D",
+          "description": "L’objet (GLB) : un personnage habillé, expressif et animable par l’Avatarizer, ou l’objet reconstruit de sa photo.",
+          "label": "Objet 3D",
           "types": [
             "3d"
           ]
@@ -38,11 +56,15 @@
     "modes": {
       "domains": [
         {
-          "accepts": [],
-          "icon": "fa-person",
-          "id": "character",
-          "inputs": [],
-          "label": "Personnages",
+          "accepts": [
+            "image"
+          ],
+          "icon": "fa-cube",
+          "id": "modeling",
+          "inputs": [
+            "work_image"
+          ],
+          "label": "Modélisation",
           "modes": []
         }
       ]
@@ -59,7 +81,7 @@
               "panel"
             ],
             "default": "",
-            "help": "Le nom du personnage : celui de sa card et de son fichier.",
+            "help": "Le nom de l’objet : celui de sa card et de son fichier.",
             "icon": "fa-tag",
             "label": "Nom",
             "name": "name",
@@ -104,6 +126,15 @@
             ],
             "line_names": [
               "genre"
+            ],
+            "cap_from": [
+              {
+                "field": "model",
+                "capability": "params",
+                "mode": "reads",
+                "param": "gender",
+                "reason": "Un réglage de personnage : ce modèle n’en fabrique pas."
+              }
             ]
           },
           {
@@ -143,6 +174,15 @@
             ],
             "line_names": [
               "traits"
+            ],
+            "cap_from": [
+              {
+                "field": "model",
+                "capability": "params",
+                "mode": "reads",
+                "param": "origin",
+                "reason": "Un réglage de personnage : ce modèle n’en fabrique pas."
+              }
             ]
           },
           {
@@ -169,6 +209,15 @@
             "chip_label": "ans",
             "line_names": [
               "âge"
+            ],
+            "cap_from": [
+              {
+                "field": "model",
+                "capability": "params",
+                "mode": "reads",
+                "param": "age",
+                "reason": "Un réglage de personnage : ce modèle n’en fabrique pas."
+              }
             ]
           },
           {
@@ -195,6 +244,15 @@
             "group": "body",
             "line_names": [
               "taille"
+            ],
+            "cap_from": [
+              {
+                "field": "model",
+                "capability": "params",
+                "mode": "reads",
+                "param": "height",
+                "reason": "Un réglage de personnage : ce modèle n’en fabrique pas."
+              }
             ]
           },
           {
@@ -221,6 +279,15 @@
             "group": "body",
             "line_names": [
               "corpulence"
+            ],
+            "cap_from": [
+              {
+                "field": "model",
+                "capability": "params",
+                "mode": "reads",
+                "param": "weight",
+                "reason": "Un réglage de personnage : ce modèle n’en fabrique pas."
+              }
             ]
           },
           {
@@ -247,6 +314,15 @@
             "group": "body",
             "line_names": [
               "musculature"
+            ],
+            "cap_from": [
+              {
+                "field": "model",
+                "capability": "params",
+                "mode": "reads",
+                "param": "muscle",
+                "reason": "Un réglage de personnage : ce modèle n’en fabrique pas."
+              }
             ]
           },
           {
@@ -315,6 +391,15 @@
             "group": "look",
             "line_names": [
               "coiffure"
+            ],
+            "cap_from": [
+              {
+                "field": "model",
+                "capability": "params",
+                "mode": "reads",
+                "param": "hair",
+                "reason": "Un réglage de personnage : ce modèle n’en fabrique pas."
+              }
             ]
           },
           {
@@ -383,6 +468,15 @@
             "group": "look",
             "line_names": [
               "tenue"
+            ],
+            "cap_from": [
+              {
+                "field": "model",
+                "capability": "params",
+                "mode": "reads",
+                "param": "outfit",
+                "reason": "Un réglage de personnage : ce modèle n’en fabrique pas."
+              }
             ]
           },
           {
@@ -393,7 +487,7 @@
               "panel"
             ],
             "default": "auto",
-            "help": "Le moteur qui fabrique le personnage (Auto = tirage au lancement).",
+            "help": "Le moteur qui fabrique l’objet (Auto = tirage au lancement, parmi ceux qui lisent la photo quand il y en a une, sinon ceux qui partent des réglages).",
             "icon": "fa-microchip",
             "label": "Modèle",
             "name": "model",
@@ -404,8 +498,9 @@
             "type": "select",
             "group": "modele",
             "options_auto": true,
+            "options_ports": true,
             "options_query": {
-              "task": "character-creation"
+              "task": "character-creation,image-to-3d"
             },
             "options_source": "catalog"
           },
@@ -418,7 +513,7 @@
             ],
             "default": 50,
             "group": "modele",
-            "help": "Guide le choix automatique : à gauche un modèle léger et rapide, à droite le meilleur modèle même s'il faut attendre des ressources.",
+            "help": "Guide le choix automatique : à gauche un modèle léger et rapide, à droite le meilleur modèle même s’il faut attendre des ressources.",
             "icon": "fa-gauge-high",
             "label": "Rapide ↔ Qualité",
             "max": 100,
@@ -442,8 +537,42 @@
               "batch",
               "panel"
             ],
+            "default": 256,
+            "help": "Le détail du volume tiré d’une photo : plus il est fin, plus le fichier est lourd et le calcul long.",
+            "icon": "fa-border-all",
+            "label": "Finesse du maillage",
+            "name": "resolution",
+            "section": "settings",
+            "stales": [
+              "create"
+            ],
+            "type": "range",
+            "min": 64,
+            "max": 512,
+            "step": 32,
+            "group": "modele",
+            "cap_from": [
+              {
+                "field": "model",
+                "capability": "params",
+                "mode": "reads",
+                "param": "resolution",
+                "reason": "Ce modèle a son propre maillage."
+              }
+            ],
+            "line_names": [
+              "finesse"
+            ]
+          },
+          {
+            "chip": false,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
             "default": null,
-            "help": "Ce qui n'est pas réglé en est tiré. Vide : un personnage neuf à chaque lancement ; la même graine et les mêmes réglages refont le même.",
+            "help": "Ce qui n’est pas réglé en est tiré. Vide : un objet neuf à chaque lancement ; la même graine et les mêmes réglages refont le même.",
             "icon": "fa-dice",
             "label": "Graine",
             "name": "seed",
@@ -474,16 +603,23 @@
     "inspector": {
       "detail_registered": true,
       "detail_spec": {
-        "result_file": "output_file"
+        "result_file": "output_file",
+        "source_file": "input_file"
       },
       "preview": {
         "file_field": "output_file",
         "user_field": "user"
       },
-      "preview_registered": true
+      "preview_registered": true,
+      "port_fields": {
+        "ModelerObject": {
+          "work_image": "input_file"
+        }
+      }
     },
     "models": {
       "catalog_keys": [
+        "huggingface:triposr",
         "makehuman:makehuman"
       ]
     },
@@ -540,21 +676,21 @@
           "view": "views.start_process"
         }
       ],
-      "item_model": "ModelerCharacter",
+      "item_model": "ModelerObject",
       "model_spec": {
         "batch": {
           "link_batch_field": "batch",
           "link_batch_related": "items",
-          "link_item_field": "character",
+          "link_item_field": "object_3d",
           "link_item_related": "batch_item",
           "link_name": "ModelerBatchItem",
           "name": "ModelerBatch",
           "user_related_name": "modeler_batches",
-          "verbose_name": "Lot de personnages",
-          "verbose_name_plural": "Lots de personnages"
+          "verbose_name": "Lot d’objets",
+          "verbose_name_plural": "Lots d’objets"
         },
         "item": {
-          "name": "ModelerCharacter",
+          "name": "ModelerObject",
           "ordering": [
             "-created_at"
           ],
@@ -570,10 +706,12 @@
             "outfit",
             "model",
             "quality_intent",
+            "resolution",
             "seed"
           ],
-          "user_related_name": "modeler_characters",
-          "verbose_name": "Personnage"
+          "user_related_name": "modeler_objects",
+          "verbose_name": "Objet 3D",
+          "input_field": "input_file"
         }
       },
       "processing_time": true,
@@ -588,7 +726,7 @@
       "tasks": [
         {
           "file": "tasks.py",
-          "function": "create_character_task",
+          "function": "create_object_task",
           "lifecycle": true,
           "task_name": null
         }
@@ -606,9 +744,9 @@
     },
     "tool_api": {
       "triad_spec": {
-        "model": "wama.modeler.models.ModelerCharacter",
-        "id_kwarg": "character_id",
-        "empty_msg": "Aucun personnage en attente.",
+        "model": "wama.modeler.models.ModelerObject",
+        "id_kwarg": "object_id",
+        "empty_msg": "Aucun objet en attente.",
         "status_order": "-created_at",
         "status_fields": {
           "id": "id",
@@ -622,6 +760,7 @@
           "hair": "hair",
           "outfit": "outfit",
           "model": "model",
+          "resolution": "resolution",
           "seed": "seed",
           "status": "status",
           "progress": "progress",
@@ -640,12 +779,16 @@
       }
     }
   },
-  "description": "Fabrique des modèles 3D — des personnages d'abord : un adulte habillé et animable (GLB), décrit par ses réglages, ou tiré d'une graine. Un lot en fabrique une population ; chaque sortie dit qu'elle est synthétique et garde les réglages qui la refont.",
+  "description": "Fabrique des objets 3D (GLB) : un personnage adulte, habillé et animable, décrit par ses réglages ou tiré d’une graine — ou l’objet d’une photo, dont un modèle imagine le volume. Un lot en fabrique une série ; chaque sortie dit qu’elle est synthétique et garde les réglages qui la refont.",
   "key": "modeler",
   "manifest_kind": "app",
   "name": "Modeler",
   "projects": [],
   "requires": [
+    {
+      "key": "huggingface:triposr",
+      "kind": "model"
+    },
     {
       "key": "makehuman:makehuman",
       "kind": "model"

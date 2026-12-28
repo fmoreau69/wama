@@ -530,6 +530,12 @@ class ANodeWithoutPortTest(SimpleTestCase):
         self.assertEqual(5, created)
         self.assertEqual(('add_to_demo', {'age': 30}, None), tool.call_args.args)
 
+    def test_an_optional_port_asks_for_nothing_either(self):
+        """2026-12-28 : its settings suffice, a photo may come or not (`settings_suffice`)."""
+        created, _tool = self._create([{'id': 'work_image', 'group': 'travail', 'types': ['image'],
+                                        'required': False}])
+        self.assertEqual(5, created)
+
     def test_a_node_with_a_port_still_asks_for_its_input(self):
         with self.assertRaises(ValueError):
             self._create([{'id': 'work_image', 'group': 'travail', 'types': ['image'], 'required': True}])

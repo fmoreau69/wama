@@ -127,9 +127,9 @@ class TripoSRBackend(ImageTo3DBackend):
             pass
 
     # ── Métier ─────────────────────────────────────────────────────────────────────────
-    def reconstruct_object(self, work_file, output_path, other_views=None, resolution=256, seed=0,
+    def reconstruct_object(self, work_image, output_path, other_views=None, resolution=256, seed=0,
                            progress_callback=None, foreground_ratio: float = 0.85,
-                           remove_background: bool = False) -> str:
+                           remove_background: bool = False) -> dict:
         """Le contrat (`image_to_3d_base`) : UNE photo, et rien de tiré au hasard (`seed` sans effet).
 
         `foreground_ratio` : la part du cadre que l'objet occupe après recadrage (image à fond transparent).
@@ -141,7 +141,7 @@ class TripoSRBackend(ImageTo3DBackend):
         import numpy as np
         import torch
 
-        (image_path,) = self.views(work_file, other_views)
+        (image_path,) = self.views(work_image, other_views)
         told = progress_callback or (lambda percent: None)
         self.load()
         told(20)
@@ -166,4 +166,4 @@ class TripoSRBackend(ImageTo3DBackend):
         mesh.vertices = mesh.vertices[:, _UPRIGHT]
         mesh.export(output_path)                                  # trimesh → GLB par l'extension
         told(100)
-        return output_path
+        return {'path': str(output_path), 'employed': {'resolution': int(resolution)}}

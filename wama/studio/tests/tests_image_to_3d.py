@@ -133,10 +133,10 @@ class TheTaskHasItsContractTest(SimpleTestCase):
             def unload(self):
                 seen['unloaded'] = True
 
-            def reconstruct_object(self, work_file, output_path, other_views=None, resolution=256, seed=0,
+            def reconstruct_object(self, work_image, output_path, other_views=None, resolution=256, seed=0,
                                    progress_callback=None):
-                seen.update(work_file=work_file, output_path=output_path, resolution=resolution)
-                return output_path
+                seen.update(work_image=work_image, output_path=output_path, resolution=resolution)
+                return {'path': output_path, 'employed': {}}
 
         with tempfile.TemporaryDirectory() as folder, override_settings(MEDIA_ROOT=folder), \
                 mock.patch('django.contrib.auth.get_user_model'), \
@@ -145,7 +145,7 @@ class TheTaskHasItsContractTest(SimpleTestCase):
                 mock.patch('wama.common.utils.model_readiness.ensure_installed'), \
                 mock.patch('wama.common.backends.manager.backend_for_key', return_value=Probe):
             made = gpu_tasks.image_to_3d_task.run.__func__(mock.MagicMock(), 'x.png', 7, resolution='128')
-            self.assertEqual({'work_file': '/x.png', 'output_path': os.path.join(folder, made),
+            self.assertEqual({'work_image': '/x.png', 'output_path': os.path.join(folder, made),
                               'resolution': 128, 'unloaded': True}, seen)
         self.assertTrue(made.endswith('x_3d.glb'))
 

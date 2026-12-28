@@ -955,6 +955,45 @@ def play_model_choice(requested, play, *, console=None, missing='', **draw):
                             play_and_keep, console=console, missing=missing)
 
 
+def task_played(model_key: str, tasks) -> str:
+    """Celle de `tasks` que `model_key` exerce — sa tâche principale d'abord ; '' pour un modèle inconnu du
+    catalogue ou d'une autre tâche. Pour un select qui en réunit plusieurs (« Modélisation » : créer un
+    personnage, ou l'objet d'une photo), chacune avec son contrat."""
+    from wama.common.utils.model_capabilities import catalog_capabilities
+    from wama.model_manager.models import canonical_task, does_task
+    caps = catalog_capabilities(model_key) or {}
+    wanted = [canonical_task(t) for t in tasks or ()]
+    own = canonical_task(caps.get('task') or '')
+    return own if own in wanted else next((t for t in wanted if does_task(caps, t)), '')
+
+
+def entry_refusal(model_key: str, given, ports: dict, task: str = '') -> str:
+    """Pourquoi `model_key` ne peut pas jouer un élément qui donne les entrées `given` (ids de port) — '' s'il
+    le peut. Le jugement est celui du sélecteur (`task_inputs`, la lecture de `matches_inputs`) ; la phrase
+    nomme les ports de l'app (`ports` : `{id: libellé}`) et l'issue.
+
+    2026-12-28 : « auto » ne tire qu'un modèle qui convient (`available_inputs`, `consumes`), mais un modèle
+    NOMMÉ est rendu sans être jugé (`resolve_model_choice`) — la photo d'un objet donnée à un modèle qui
+    part de réglages seuls était ignorée en silence. À dire AVANT tout calcul et toute installation."""
+    from wama.model_manager.models import AIModel, task_inputs
+    row = AIModel.objects.filter(model_key=model_key).only('name', 'capabilities').first()
+    if row is None:
+        return ''
+    required, optional = (set(names) for names in task_inputs(row.capabilities, task))
+    given = set(given or ())
+
+    def said(names):
+        return ', '.join(f'« {ports.get(n) or n} »' for n in sorted(names))
+    unread, missing = given - required - optional, required - given
+    if unread:
+        return (f"{row.name} ne lit pas l'entrée {said(unread)} : la retirer, ou choisir « auto » "
+                "ou un modèle qui la lit.")
+    if missing:
+        return (f"{row.name} part de l'entrée {said(missing)}, qui n'est pas donnée : la joindre, ou choisir "
+                "« auto » ou un modèle qui s'en passe.")
+    return ''
+
+
 def launch_model_choice(requested, **draw):
     """Le modèle d'un select DANS un process : sous « auto », celui que le lancement a retenu pour ce
     select (`ctx.setting_model(field)` — tiré une fois, celui sur lequel le squelette a choisi la

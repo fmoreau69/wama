@@ -518,7 +518,8 @@ def build_generic_runner(app_id):
         # réglages suffisent à créer l'élément. Des ports INCONNUS ne sont pas « aucun port ».
         from wama.common.app_registry import entry_form, node_ports
         declared = node_ports(app_id)
-        settings_only = declared is not None and entry_form(declared.get('inputs'))['settings_only']
+        form = entry_form(declared.get('inputs')) if declared is not None else {}
+        settings_only = bool(form.get('settings_only'))
         if settings_only:
             primary = ''
         elif conf.get('primary_input') == 'prompt':
@@ -539,7 +540,8 @@ def build_generic_runner(app_id):
             # « L'un OU l'autre », comme pour le prompt ci-dessus : un autre port branché peut
             # apporter l'entrée (avatarizer : l'audio OU le texte à dire — l'outil DÉRIVE son mode
             # des entrées, et dit lui-même ce qui manque).
-            if not primary and not extra:
+            # Une entrée FACULTATIVE (`settings_suffice`, 2026-12-28) : ses réglages suffisent.
+            if not primary and not extra and not form.get('settings_suffice'):
                 raise ValueError(f"Nœud {app_id} : aucune entrée "
                                  f"({' / '.join(conf['input_kinds'])}).")
         # Params du nœud : on écarte ceux qui ont SERVI à construire l'entrée principale, et
@@ -557,8 +559,10 @@ def build_generic_runner(app_id):
 
         # L'entrée principale est passée PAR NOM, celui de son port (`primary_argument`). Plus de
         # position à deviner, et l'appel devient un appel d'outil normal.
-        kwarg = '' if settings_only else primary_argument(app_id)
-        if not kwarg and not settings_only:
+        # Sans entrée donnée à une app dont les réglages suffisent, il n'y a rien à nommer.
+        bare = not primary and bool(form.get('settings_suffice'))
+        kwarg = '' if bare else primary_argument(app_id)
+        if not kwarg and not bare:
             raise ValueError(f"{app_id} : {tool} n'expose aucun paramètre d'entrée (contrat).")
         call_args.update(extra)
         if primary:

@@ -71,7 +71,10 @@ def card_entry(body: dict, fields=None) -> dict:
      'settings_only': l'app DÉCLARE n'avoir aucun port d'entrée (`ports.inputs` vide — une facette
                       absente est un silence, pas une déclaration) : l'élément se décrit par ses
                       seuls réglages, la card a son bouton « Ajouter », rien ne s'y dépose
-                      (2026-12-26, la modélisation de personnages)}.
+                      (2026-12-26, la modélisation de personnages) ;
+     'settings_suffice': les réglages suffisent, AVEC ou sans port : aucun, ou tous déclarés
+                      facultatifs (2026-12-28, « Modélisation » : une photo, ou rien) — la card a son
+                      bouton « Ajouter », et une ligne de lot peut ne porter que des réglages}.
     `fields` : les colonnes de l'élément, pour ne rendre qu'un champ qui existe (None = ne pas
     vérifier).
 
@@ -83,8 +86,10 @@ def card_entry(body: dict, fields=None) -> dict:
     ports = body.get('ports') or {}
     form = entry_form(ports.get('inputs') or [])
     settings_only = 'inputs' in ports and form['settings_only']
+    settings_suffice = 'inputs' in ports and form['settings_suffice']
     return {'work_suffices': form['work_suffices'], 'settings_only': settings_only,
-            'adds': (bool(form['prompt']) or settings_only
+            'settings_suffice': settings_suffice,
+            'adds': (bool(form['prompt']) or settings_suffice
                      or (bool(form['work']) and not form['work_suffices'])),
             'prompt_field': prompt_port_field(body, fields) if form['prompt'] else '',
             # La saisie de la card est-elle un CONTENU ? Alors son texte devient un `.txt` sur ce
@@ -664,6 +669,8 @@ def _render_element(manifest: dict, surface: str = '', prefix: str = '',
     # Nom de fichier pour les propriétés d'ENTRÉE de la card (input_props_for) : le champ
     # nom déclaré, sinon le nom du FileField lui-même.
     settings_only = d['entry']['settings_only']
+    # Une entrée FACULTATIVE (2026-12-28) : un port, et des réglages qui suffisent sans lui.
+    optional_entry = d['entry']['settings_suffice'] and not settings_only
     nom_pour_props = (f"getattr(item, '{d['name_field']}', '') or ''" if d['name_field']
                       else "''" if not d['input_field']
                       else f"(item.{d['input_field']}.name if item.{d['input_field']} else '')")
@@ -1053,6 +1060,8 @@ def upload(request):
                      if has_url else '')
         if has_url:
             vide += " and not kwargs.get('source_url')"
+        if optional_entry:
+            vide = 'received.refusal'      # rien donné = ses réglages suffisent ; un fichier refusé se dit
         # Ports secondaires : rangés une fois l'élément créé, chacun sous son nom de port, par le
         # geste commun des vues écrites à la main (`port_fields.store_received_ports`, 2026-12-03 —
         # cette vue en tenait sa propre boucle, sans « garder aussi dans mon RAG » ni réserve par
@@ -1199,13 +1208,15 @@ def batch_preview(request):
     """Aperçu d'un fichier de lot AVANT création — brique commune, zéro code d'app."""
     from wama.common.utils.batch_parsers import batch_media_list_preview_response
     return batch_media_list_preview_response(request)'''
-    if settings_only:
+    line_entry = ', entry=True' if optional_entry else ''
+    if d['entry']['settings_suffice']:
         vues['batch_preview'] = f'''@require_POST
 def batch_preview(request):
-    """Aperçu d'un fichier de lot AVANT création — une ligne est une ligne de RÉGLAGES (l'app n'a
-    pas d'entrée) : brique commune, zéro code d'app."""
+    """Aperçu d'un fichier de lot AVANT création — une ligne est une ligne de RÉGLAGES ({
+        "le fichier d'entrée y est facultatif" if optional_entry else "l'app n'a pas d'entrée"})
+    : brique commune, zéro code d'app."""
     from wama.common.utils.batch_parsers import batch_settings_preview_response{bc_domain_import}
-    return batch_settings_preview_response(request, {settings_schema})'''
+    return batch_settings_preview_response(request, {settings_schema}{line_entry})'''
 
     # CRÉATION DE LOT — conventionnelle, plus un stub (trou 22, 2026-08-22). L'aperçu marchait,
     # le bouton ne produisait rien : le dernier maillon bouchonné du chemin de lot. Rien de
@@ -1373,6 +1384,43 @@ def {_nom_bc}(request):
     born = born_lines(lines, request.POST, schema,
                       lambda posted, _line: {'_element_settings(user, post=posted)' if _noms_schema else '{}'}, warnings)
     created = [{item}.objects.create(user=user, **settings) for _line, settings in born]
+    batches = consolidate_arrival({item}, [o.id for o in created], user)
+    return JsonResponse({{'success': True, 'count': len(created),
+                         'batches': len(batches), 'warnings': warnings}})'''
+        elif optional_entry:
+            # La même ligne de réglages, qui peut DONNER le fichier de l'élément : reçu par les briques des
+            # vues écrites à la main (`line_file_ports` → `line_file_inputs` → `attach_line_inputs`, comme le
+            # composer), jugé avec les réglages, AVANT toute création.
+            born_settings = '_element_settings(user, post=posted)' if _noms_schema else '{}'
+            nature_line = (f"\n        if line.get('input'):\n            settings['{nature_champ}'] = _nature(line['input'])"
+                           if nature_champ else '')
+            vues[_nom_bc] = f'''@require_POST
+def {_nom_bc}(request):
+    """Crée un élément par ligne d'un fichier de lot — ses RÉGLAGES, et le fichier qu'elle donne s'il y en a
+    un (l'entrée est facultative) —, puis les regroupe : briques communes."""
+    from wama.common.utils.batch_parsers import (attach_line_inputs, born_lines, line_file_inputs,
+                                                 line_file_ports, parse_batch_file_from_request,
+                                                 settings_batch_parser)
+    from wama.common.utils.queue_manipulation import consolidate_arrival{bc_domain_import}
+
+    user = _user(request)
+    schema = {settings_schema}
+    try:
+        lines, warnings = parse_batch_file_from_request(request, parser=settings_batch_parser(schema, entry=True))
+    except ValueError as e:
+        return JsonResponse({{'error': str(e)}}, status=400)
+    if not lines:
+        return JsonResponse({{'error': ' · '.join(warnings) or 'Aucune ligne dans le fichier'}}, status=400)
+{bc_judged}
+    def _born(posted, line):
+        settings = {born_settings}{nature_line}
+        return settings, line_file_inputs(user, '{app}', line_file_ports('{app}', line), model={item})
+
+    created = []
+    for _line, (settings, given) in born_lines(lines, request.POST, schema, _born, warnings):
+        item = {item}.objects.create(user=user, **settings)
+        attach_line_inputs(item, *given)
+        created.append(item)
     batches = consolidate_arrival({item}, [o.id for o in created], user)
     return JsonResponse({{'success': True, 'count': len(created),
                          'batches': len(batches), 'warnings': warnings}})'''
@@ -1615,10 +1663,10 @@ card_html = make_card_view(work_model={item}, template='{card_template}',
     return batch_template_response(
         '{surface}', ['fichier'], {{'fichier': 'https://example.com/exemple{ext_exemple}'}},
         label='{app} (un chemin local ou une URL par ligne)'{batch_scope})'''
-    if settings_only:
+    if d['entry']['settings_suffice']:
         vues['batch_template'] = f'''def batch_template(request):
     from wama.common.utils.batch_parsers import settings_template_response
-    return settings_template_response('{surface}', _SCHEMA)'''
+    return settings_template_response('{surface}', _SCHEMA{line_entry})'''
 
     batch_extra_kw = (f"""
     batch_extra=lambda w: {{'{d['batch_extra']}': w.{d['batch_extra']}}},""" if d['batch_extra'] else '')

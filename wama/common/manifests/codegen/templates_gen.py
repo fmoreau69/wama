@@ -554,9 +554,11 @@ def render_index(manifest: dict, element: tuple = None) -> tuple:
         # `wama-instant.js`) : sans l'hôte nommé, la frappe ne voyait que les réglages enregistrés.
         instant_bits = (f" instant_params_id='{PID}PanelParams'"
                         if (body.get('capabilities') or {}).get('instant_preview') else '')
-        typed_bits = ('' if settings_only else f" prompt_input_id='{PID}Prompt'"
+        # Sans port de saisie (aucune entrée, ou une seule entrée fichier facultative), rien ne s'écrit.
+        typed = bool(entry['text_port'])
+        typed_bits = ('' if not typed else f" prompt_input_id='{PID}Prompt'"
                       f" prompt_placeholder='{placeholder}' prompt_rows=3")
-        typed_js = ('' if settings_only else
+        typed_js = ('' if not typed else
                     f"\n        prompt:       {{ inputId: '{PID}Prompt', field: '{prompt_field or 'prompt'}' }},")
         attach_bits = (f"{typed_bits}{instant_bits}"
                        f" primary_btn_id='{PID}AddBtn' primary_btn_label='Ajouter à la file d’attente'"
@@ -874,10 +876,11 @@ document.addEventListener('DOMContentLoaded', function () {{
                    % source_text if source_text.isidentifier()
                    else '{{ elem.input_filename|default:elem.id }}')
     # Sans entrée, la section dit ce que l'élément EST : son nom, aucune entrée à ouvrir.
-    if settings_only:
-        entry_face = (f'''<span class="wcv3-in-name">{entry_label}</span>
+    bare_face = (f'''<span class="wcv3-in-name">{entry_label}</span>
             <span class="wcv3-in-props">sans entrée : ses réglages</span>''')
-        entry_icon = '<i class="fas fa-sliders text-info"></i>'
+    bare_icon = '<i class="fas fa-sliders text-info"></i>'
+    if settings_only:
+        entry_face, entry_icon = bare_face, bare_icon
     else:
         entry_face = f'''{{% comment %}}Geste COMMUN d'aperçu de l'entrée, TOUJOURS posé (règle des cards réelles du
             2026-10-12) : la face Entrée de l'aperçu unifié décide de ce qu'elle montre — le fichier de
@@ -888,6 +891,12 @@ document.addEventListener('DOMContentLoaded', function () {{
             <span class="wcv3-in-props">{{{{ elem.media_type|default:'—' }}}}{{% for p in elem.input_props %}} · {{{{ p }}}}{{% endfor %}}</span>'''
         entry_icon = ('''<i class="fas fa-file{% if elem.media_type == 'video' %}-video{% elif elem.media_type == 'audio' %}'''
                       '''-audio{% elif elem.media_type == 'image' %}-image{% endif %} text-info"></i>''')
+        if entry['settings_suffice']:
+            # Entrée FACULTATIVE (2026-12-28) : la card sans fichier dit ce qu'elle est, comme ci-dessus.
+            spec = ((body.get('processing') or {}).get('model_spec') or {}).get('item') or {}
+            given = f"elem.{spec.get('input_field') or 'input_file'}"
+            entry_face = f'{{% if {given} %}}{entry_face}{{% else %}}{bare_face}{{% endif %}}'
+            entry_icon = f'{{% if {given} %}}{entry_icon}{{% else %}}{bare_icon}{{% endif %}}'
 
     card = f'''{{% load wama_actions %}}{{% comment %}}{mark} — _generic_card.html GÉNÉRÉ.
 CARD v3 « sections × chips » (CARD_DESIGN §11) émise DEPUIS LE MANIFESTE — recadrage Fabien

@@ -131,7 +131,10 @@ class ABatchLineGivesItsFilesTest(TestCase):
                 head = f'-i "https://example.org/{self.SOURCES[nature]}"'
                 if hasattr(probe, 'media_type'):
                     probe.media_type = nature
-            if any('3d' in (p.get('types') or []) for p in ports):        # a talking head : its line names a face
+            # A talking head : it WEARS a 3D object, its line names a face. What also RETURNS 3D objects (a
+            # converter, 2026-12-28) takes them as its matter.
+            made = ((studio_node_ports(app) or {}).get('output') or {}).get('types') or []
+            if '3d' not in made and any('3d' in (p.get('types') or []) for p in ports):
                 head = '-p "words" -r "face.png"'
             yield surface, f'{app}:{route}', model, element_schema(probe), head
 
@@ -234,14 +237,29 @@ class ALotOfSettingsTest(SimpleTestCase):
               {'name': 'age', 'label': 'Âge', 'type': 'model_range', 'min': 20, 'max': 90, 'unit': 'ans'},
               {'name': 'seed', 'label': 'Graine', 'type': 'seed', 'min': 0, 'max': 99}]
 
-    def _read(self, text, suffix='.csv'):
+    def _read(self, text, suffix='.csv', **options):
         import tempfile
         from wama.common.utils.batch_parsers import line_settings, settings_batch_parser
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / f'lot{suffix}'
             path.write_text(text, encoding='utf-8')
-            lines, warnings = settings_batch_parser(self.SCHEMA)(str(path))
+            lines, warnings = settings_batch_parser(self.SCHEMA, **options)(str(path))
+        self.given = [line.get('input') for line in lines]
         return [line_settings(line, self.SCHEMA) for line in lines], warnings
+
+    def test_an_optional_input_is_given_by_its_line_or_not_at_all(self):
+        """`entry` (2026-12-28) : the file of a line beside its settings, a column of files alone, a plain
+        list of files — and a line without any stays a line of settings."""
+        from wama.common.utils.batch_parsers import settings_line_label
+        read, warnings = self._read('fichier;age\nphotos/a.png;\n;30\n', entry=True)
+        self.assertEqual(([{}, {'age': '30'}], []), (read, warnings))
+        self.assertEqual(['photos/a.png', None], [given or None for given in self.given])
+        self.assertEqual('a.png', settings_line_label({'input': 'photos/a.png', 'options': {}}, self.SCHEMA))
+        for text, suffix in (('fichier\na.png\nb.png\n', '.csv'), ('a.png\nb.png\n', '.txt')):
+            self._read(text, suffix, entry=True)
+            self.assertEqual(['a.png', 'b.png'], self.given, text)
+        _read, warnings = self._read('fichier;prompt;age\na.png;un texte;30\n', entry=True)
+        self.assertEqual((['a.png'], 1), (self.given, len(warnings)), 'an instruction is still said aside')
 
     def test_a_table_names_its_settings_and_an_empty_cell_is_not_given(self):
         read, warnings = self._read('nom;genre;Âge;seed\nPaul;a;;12\n;b;40;\n')
@@ -268,6 +286,14 @@ class ALotOfSettingsTest(SimpleTestCase):
         self.assertEqual([{'kind': 'a', 'age': '55'}], read, 'an example inside the bounds, no fixed seed')
         refuse_unreadable(self.SCHEMA, read[0])
         self.assertIn('a (Premier)', text, 'what a column of choices accepts is written')
+
+    def test_the_template_names_the_file_column_of_an_optional_input_only(self):
+        from wama.common.utils.batch_parsers import settings_template_response
+        for entry in (True, False):
+            text = settings_template_response('demo', self.SCHEMA, entry=entry).content.decode('utf-8')
+            self.assertEqual(entry, 'fichier : facultatif' in text)
+            read, _warnings = self._read(text, '.txt', entry=entry)
+            self.assertEqual([{'kind': 'a', 'age': '55'}], read)
 
     def test_an_app_with_inputs_reads_its_lots_as_before(self):
         from wama.common.utils.batch_parsers import is_csv_header_batch

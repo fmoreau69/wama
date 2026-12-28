@@ -62,7 +62,7 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
 
         <div class="d-flex flex-wrap align-items-center gap-2 mb-2 small text-body-secondary"{% if collapsible %} data-nic-toggle role="button" title="Déplier / replier les options d'import"{% endif %}>
             <i class="fas fa-plus-circle text-info"></i> <strong>Nouvel élément</strong>
-            <span class="text-muted">{% if ports.entry.prompt %}— décrivez, glissez ou collez{% elif ports.entry.settings_only %}— rien à fournir : ses réglages, au volet, suffisent{% else %}— glissez un fichier{% endif %}</span>
+            <span class="text-muted">{% if ports.entry.prompt %}— décrivez, glissez ou collez{% elif ports.entry.settings_only %}— rien à fournir : ses réglages, au volet, suffisent{% elif ports.entry.settings_suffice %}— glissez un fichier, ou rien : ses réglages, au volet, suffisent{% else %}— glissez un fichier{% endif %}</span>
             {% comment %}Une card qui ne LANCE rien (« Mon RAG », 2026-12-03) n'a pas de réglages à signaler.{% endcomment %}{% if start_url %}{% include 'common/_settings_hint.html' %}{% endif %}
             {% if collapsible %}<i class="fas fa-chevron-down ms-auto wama-nic-chevron"></i>{% endif %}
         </div>

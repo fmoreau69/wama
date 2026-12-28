@@ -116,7 +116,7 @@ def image_to_3d_task(self, image, user_id: int, resolution: int = 256, foregroun
     out, rel = _new_output(user_id, f"{(asset_name or '').strip() or os.path.splitext(os.path.basename(src))[0]}_3d.glb")
     try:
         be.load()
-        run_contract(be, work_file=src, output_path=out, resolution=int(resolution),
+        run_contract(be, work_image=src, output_path=out, resolution=int(resolution),
                      foreground_ratio=float(foreground_ratio))
     finally:
         be.unload()

@@ -118,7 +118,10 @@ def model_route(manifest: dict):
 
     Une app SANS ENTRÉE (`views_gen.card_entry` : `settings_only`, 2026-12-26) se compose aussi quand
     le contrat CRÉE un fichier : il déclare le format qu'il écrit (`OUTPUT_FORMAT`) et reçoit
-    `output_path` ; `port` est alors vide et `output_format` posé."""
+    `output_path` ; `port` est alors vide et `output_format` posé. Une app dont l'entrée est FACULTATIVE
+    (`settings_suffice`, 2026-12-28 : « Modélisation », une photo ou rien) de même, et son select peut
+    réunir PLUSIEURS tâches : chacune a son contrat, tous écrivent le même format, et le modèle joué dit
+    laquelle. `files` : ses ports, `{id: libellé}`, chacun lu par un contrat au moins."""
     body = manifest.get('body') or {}
     params = body.get('params') or {}
     primary = params.get('primary') or ''
@@ -128,35 +131,19 @@ def model_route(manifest: dict):
     if select is None:
         return None
     tasks = [t.strip() for t in str(select['options_query']['task']).split(',') if t.strip()]
+    created = _created_file_route(body, schema, primary, select, tasks)
+    if created is not None:
+        return created
     if len(tasks) != 1:
         return None                     # plusieurs tâches = plusieurs contrats : pas un corps unique
-    import importlib
-    from wama.common.services.backend_inventory import TASK_CONTRACTS
-    spec = TASK_CONTRACTS.get(tasks[0])
-    if not spec:
-        return None
-    try:
-        contract = getattr(importlib.import_module(f'wama.common.backends.{spec[0]}'), spec[1])
-    except Exception:
+    contract = _task_contract(tasks[0])
+    if contract is None:
         return None
     port = next((p.get('id') for p in ((body.get('ports') or {}).get('inputs') or [])
                  if isinstance(p, dict) and p.get('group') == 'travail' and p.get('id')), '')
     from wama.common.backends.manager import work_method_accepts
     proc = body.get('processing') or {}
     from .models_gen import declared_result_fields
-    from .views_gen import card_entry
-    output_format = getattr(contract, 'OUTPUT_FORMAT', '')
-    if (card_entry(body)['settings_only'] and output_format and primary
-            and work_method_accepts(contract, 'output_path')):
-        file_field = next((n for n, kind in declared_result_fields(body) if kind == 'file'), '')
-        if not file_field:
-            return None
-        return {'param': select['name'], 'task': tasks[0], 'schema': primary,
-                'domain': dict(select['options_query']), 'port': '', 'output_format': output_format,
-                'result_field': file_field,
-                'seeds': [p['name'] for p in schema if p.get('type') == 'seed'],
-                'params_fields': list(((proc.get('model_spec') or {}).get('item') or {})
-                                      .get('params_fields') or [])}
     if not port or not work_method_accepts(contract, port):
         return None
     item = ((proc.get('model_spec') or {}).get('item') or {})
@@ -168,6 +155,44 @@ def model_route(manifest: dict):
     return {'param': select['name'], 'task': tasks[0], 'schema': primary,
             'domain': dict(select['options_query']), 'port': port,
             'input_field': input_field, 'result_field': text_field,
+            'params_fields': list(item.get('params_fields') or [])}
+
+
+def _task_contract(task: str):
+    """La classe de CONTRAT de `task` (`backend_inventory.TASK_CONTRACTS`), None sans contrat."""
+    import importlib
+    from wama.common.services.backend_inventory import TASK_CONTRACTS
+    spec = TASK_CONTRACTS.get(task)
+    try:
+        return getattr(importlib.import_module(f'wama.common.backends.{spec[0]}'), spec[1]) if spec else None
+    except Exception:
+        return None
+
+
+def _created_file_route(body: dict, schema: list, primary: str, select: dict, tasks: list):
+    """La route d'un process qui CRÉE un fichier (`model_route`), ou None : les réglages suffisent
+    (`views_gen.card_entry`), le contrat de CHAQUE tâche écrit le même format à la place qu'on lui donne, et
+    chaque port de l'app est lu par l'un d'eux — un fichier que rien ne lirait n'a pas de corps."""
+    from wama.common.backends.manager import work_method_accepts
+    from .models_gen import declared_result_fields
+    from .views_gen import card_entry
+    contracts = [_task_contract(task) for task in tasks]
+    if not (card_entry(body)['settings_suffice'] and primary and tasks and all(contracts)):
+        return None
+    formats = {getattr(contract, 'OUTPUT_FORMAT', '') for contract in contracts}
+    files = {p['id']: p.get('label') or p['id'] for p in ((body.get('ports') or {}).get('inputs') or [])
+             if isinstance(p, dict) and p.get('id')}
+    item = (((body.get('processing') or {}).get('model_spec') or {}).get('item') or {})
+    input_field = item.get('input_field') or ('input_file' if files else '')
+    file_field = next((n for n, kind in declared_result_fields(body, input_field) if kind == 'file'), '')
+    if (len(formats) != 1 or not all(formats) or not file_field
+            or not all(work_method_accepts(contract, 'output_path') for contract in contracts)
+            or not all(any(work_method_accepts(contract, port) for contract in contracts) for port in files)):
+        return None
+    return {'param': select['name'], 'task': ','.join(tasks), 'tasks': tasks, 'schema': primary,
+            'domain': dict(select['options_query']), 'port': '', 'files': files,
+            'output_format': formats.pop(), 'result_field': file_field,
+            'seeds': [p['name'] for p in schema if p.get('type') == 'seed'],
             'params_fields': list(item.get('params_fields') or [])}
 
 
@@ -234,47 +259,68 @@ def declared_settings_and_draw(manifest: dict) -> str:
 
 
 def created_file_lines(route: dict, app_id: str) -> list:
-    """Le corps d'un process qui CRÉE un fichier des seuls réglages de l'élément (`model_route` sans
-    port, 2026-12-26) : le modèle choisi ou tiré, la porte commune, la méthode de travail du contrat
-    avec les réglages par leur nom et la place de sortie du squelette. La graine laissée vide est tirée
+    """Le corps d'un process qui CRÉE un fichier des réglages de l'élément (`model_route` sans
+    port, 2026-12-26), et de l'entrée FACULTATIVE qu'il donne (`files`, 2026-12-28 : elle borne le tirage aux
+    modèles qui la lisent, et un modèle nommé qui ne la lit pas se refuse avant tout calcul) : le modèle
+    choisi ou tiré, la porte commune, la méthode de travail du contrat avec les réglages par leur nom et la place de sortie du squelette. La graine laissée vide est tirée
     ICI (`seed_for_launch`), et ce que le moteur a réellement joué revient par `employed` : la ligne
     d'exécution le garde, la card reste telle que l'utilisateur l'a réglée."""
     r = route
+    files, several = r.get('files') or {}, len(r.get('tasks') or ()) > 1
+    task = 'task' if several else repr(r['task'])
+    auto_names = ', '.join(sorted([*(['entry_refusal'] if files else []), 'play_model_choice',
+                                   *(['task_played'] if several else [])]))
     return [
         '    from wama.common.backends.manager import backend_instance_for_key, run_contract',
-        '    from wama.common.utils.auto_model import play_model_choice',
+        f'    from wama.common.utils.auto_model import {auto_names}',
         '    from wama.common.utils.batch_views import own_name',
+        '    from wama.common.utils.model_capabilities import catalog_capabilities',
         '    from wama.common.utils.output_naming import user_file_name',
         *(['    from wama.common.utils.generated_media import mark_as_synthetic']
           if r['output_format'] == 'glb' else []),
         ('    from wama.common.utils.param_schema import effective_settings'
-         + (', seed_for_launch' if r['seeds'] else '')),
+         + (', seed_for_launch' if r['seeds'] else '') + ', unread_settings'),
+        *(['    from pathlib import Path',
+           '    from wama.common.utils.port_fields import port_files'] if files else []),
         f'    from .params import {r["schema"]} as _SCH',
         '',
         *settings_and_draw_lines(r['params_fields']),
         *[f"    opts['{n}'] = seed_for_launch(opts.get('{n}'))" for n in r['seeds']],
         f"    choice = opts.pop('{r['param']}', '')",
-        "    name = own_name(item)",
+        *([f'    ports = {files!r}',
+           '    files = {port: found[0].path for port in ports if (found := port_files(item, port))}',
+           '    name = own_name(item) or next((Path(path).stem for path in files.values()), "")'] if files
+          else ['    name = own_name(item)']),
         f"    source = f'{{user_file_name(name)}}.{r['output_format']}' if name else ''",
         '',
         '    def _play(key):',
+        *([f'        task = task_played(key, {r["tasks"]!r})'] if several else []),
+        *([f'        refusal = entry_refusal(key, files, ports, task={task})',
+           '        if refusal:',
+           '            raise ValueError(refusal)'] if files else []),
         '        ctx.console(f"Modèle : {key}")',
         '        ctx.ensure_model(key)',
-        f'        engine = backend_instance_for_key(key, user=item.user, task={r["task"]!r})',
+        '        unread = unread_settings(_SCH, catalog_capabilities(key))',
+        '        read = {name: value for name, value in opts.items() if name not in unread}',
+        f'        engine = backend_instance_for_key(key, user=item.user, task={task})',
         f"        rel, path = ctx.output_place({r['output_format']!r}, source_name=source)",
-        '        made = run_contract(engine, output_path=path, progress_callback=ctx.progress, **opts)',
+        f"        made = run_contract(engine, output_path=path, progress_callback=ctx.progress, "
+        f"{'**files, ' if files else ''}**read)",
+        "        made['employed'] = {**read, **(made.get('employed') or {})}",
         # Un objet 3D créé garde la mention « synthétique » et les réglages qui le refont.
         *(['        mark_as_synthetic(path, app=ctx.app_id, model=key,',
-           "                          settings=made.get('employed') or opts)"] if r['output_format'] == 'glb' else []),
+           "                          settings=made['employed'])"] if r['output_format'] == 'glb' else []),
         '        return key, rel, made',
         '',
         f'    key, rel, made = play_model_choice(choice, _play, console=ctx.console, app_id={app_id!r},',
         f"                                       spec={dict(r['domain'] or {})!r}, field={r['param']!r},",
-        '                                       item=item, ctx=ctx,',
+        '                                       item=item, ctx=ctx,'
+        + (' available_inputs=list(files), consumes=list(files),' if files else ''),
         '                                       missing='
-        + repr(f'aucun modèle de la tâche « {r["task"]} » au catalogue') + ')',
+        + repr('aucun modèle installé ne part de ce que cet élément donne' if files
+               else f'aucun modèle de la tâche « {r["task"]} » au catalogue') + ')',
         f"    return {{'fields': {{'{r['result_field']}': rel}}, 'output_ref': rel, 'models': [key],",
-        "            'employed': {**opts, **(made.get('employed') or {})}, 'label': made.get('label') or ''}",
+        "            'employed': made['employed'], 'label': made.get('label') or ''}",
     ]
 
 
@@ -583,7 +629,7 @@ def render_tasks(manifest: dict) -> tuple:
             from wama.common.manifests.codegen.pipeline_decl import COMMON_PROCESSES
             for s in _steps:
                 if len(_steps) == 1 and by_model and by_model.get('output_format'):
-                    # Le seul process d'une app SANS ENTRÉE dont le contrat crée un fichier : son corps
+                    # Le seul process d'une app dont les RÉGLAGES SUFFISENT et dont le contrat crée un fichier : son corps
                     # se compose en entier, aucune glu à écrire.
                     lignes.extend([
                         '',
@@ -591,8 +637,10 @@ def render_tasks(manifest: dict) -> tuple:
                         f'def _process_{fn}_{s["key"]}(item, ctx):',
                         f'    """CORPS COMPOSÉ {mark} — process `{s["key"]}` ({s["label"] or s["key"]}) : le',
                         f'    select `{by_model["param"]}` choisit un modèle de la tâche `{by_model["task"]}`, le',
-                        '    CONTRAT de cette tâche crée le fichier à partir des réglages de l\'élément (aucune',
-                        '    entrée). La tâche lit les COLONNES (modèle événementiel §23.2quater)."""',
+                        '    CONTRAT de cette tâche crée le fichier à partir des réglages de l\'élément ('
+                        + ('et de' if by_model.get('files') else 'aucune'),
+                        ('    son entrée facultative' if by_model.get('files') else '    entrée')
+                        + '). La tâche lit les COLONNES (modèle événementiel §23.2quater)."""',
                         *created_file_lines(by_model, app_id),
                     ])
                     continue
