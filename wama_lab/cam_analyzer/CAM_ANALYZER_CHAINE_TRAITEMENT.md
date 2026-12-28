@@ -1117,7 +1117,7 @@ passage en passe). Gauche et arrière, écart médian (m) :
 
 Lecture : sous la pose de la chaîne, les QUATRE caméras placent leurs passages proches à 0,6-1,7 m
 (médiane), sans croissance avec la portée là où il y a des passages ; la pose GPS seule est moins bonne
-partout. La gauche ne voit aucun passage au-delà de 12 m ; l'arrière garde un radial de −1 m à 2-5 m
+partout, sauf l'arrière à 12-20 m (1,44 contre 1,53 m — corrigé le 2026-12-28). La gauche ne voit aucun passage au-delà de 12 m ; l'arrière garde un radial de −1 m à 2-5 m
 (place trop loin) et la gauche de +0,6/+0,7 m à 5-12 m (trop près). La gauche ne porte pas le biais
 miroir de celui de la droite sous la pose GPS (+0,1 à +0,6 m contre −2 à −3 m) — non expliqué : ses
 passages sont vus à d'autres instants, où l'erreur du GPS peut différer (non vérifié). ⏳ inchangé : la
@@ -1377,7 +1377,7 @@ leurs nombres, et les 8 insertions et 3 « inséré » qui changent sont tous da
 ⚠ **Le tracking relit sa propre sortie** (revu le 2026-12-26 : une relance sans autre changement a porté la
 gauche de 20 à 24°, la droite de 19 à 24°, et l'accord avant→gauche à 10-15 m de 0,75 à 0,61 — ce que ⚑
 `stable_ground_calib` empêche) : chaque calcul mesure l'inclinaison des caméras par
-l'écartement des garés et l'enregistre (`tasks.py`, `_cfg['offset_pitch']`), le suivant l'applique
+l'écartement des garés et l'enregistre (`tasks.py`, `config['offset_pitch']`), le suivant l'applique
 (`multicam_tracker`, ⚑ offset_pitch_calib). Mesuré : 10:50 a appliqué arrière 16,25° / avant 13,05°
 (29/10) et mesuré 15,75° / 13,55° (droite 19,0° stable). Deux calculs de suite ne se comparent donc
 JAMAIS directement : le tracking du worker (inclinaison du 29/10) et un rejeu à l'identique (inclinaison
@@ -1494,14 +1494,97 @@ bascules et relancer la chaîne (photo avant/après). ✅ `stable_ground_calib` 
 (accord de Fabien), calibration d'origine remise, six passes relancées : chiffres au CHANGELOG du jour.
 ⏳ `decision:cam-deux-bascules-de-calibration` Fabien : cocher aussi `marking_pitch` sur `4da52df3`.
 
-⏳ `decision:cam-mesures-apprises-figees` Fabien : figer aussi, par une bascule, les deux mesures que chaque
-tracking garde pour le suivant (inclinaison par l'écartement des garés `offset_pitch`, courbes de distance
-`range_bias`). Mesuré le 2026-12-26 par rejeux sans écrire : elles ne se posent pas d'un calcul à l'autre
-(droite 19 → 20 → 19,25°, arrière 15,75 → 16,5°), et un tracking relancé sans rien changer déplace garés
-(615 → 658) et mobiles hors chaussée (8,9 → 12,7 % à 15-25 m). ⚠ La config garde déjà la valeur du calcul
-SUIVANT (droite 20°) : figer l'état d'aujourd'hui demande de reprendre celles que ce calcul a APPLIQUÉES
-(avant 13,55°, arrière 15,75°, droite 19,0°, et les courbes de la config d'avant, gardées).
+✅ **Tranché le 2026-12-28 (Fabien : « construis la bascule et coche-la sur 4da52df3 ») — ⚑
+`stable_learned_measures`** (défaut OFF) : les deux mesures que chaque tracking garde pour le suivant
+(inclinaison par l'écartement des garés `offset_pitch`, courbes de distance `range_bias`) servent et restent
+tant que la calibration sous laquelle elles ont été apprises est en service. Chaque mesure porte son
+ORIGINE (`config['learned_basis'][mesure]` : par caméra, tangage et hauteur de `ground_calib`, géométrie en
+service — `homography_estimator.learned_measures_basis`) ; si l'origine ne correspond plus, elle n'est ni
+servie ni gardée : ce calcul la réapprend, l'ancienne reste au résumé (`learned_measures.previous`). La mesure
+du calcul du jour est toujours faite et dite, comme contrôle. Ce qui l'avait motivée : le 26/12, rejeux sans
+écrire, elles ne se posaient pas (droite 19 → 20 → 19,25°, arrière 15,75 → 16,5°) et un tracking relancé sans
+rien changer déplaçait garés (615 → 658) et mobiles hors chaussée (8,9 → 12,7 % à 15-25 m).
+⚠ Garder n'est pas CHOISIR la meilleure valeur : c'est rendre deux calculs comparables. Et ce qui est gardé sur
+`4da52df3` est lui-même un mélange : courbes apprises à 16,25° (arrière) et 13,05° (avant), appliquées avec des
+inclinaisons de 15,75° et 13,55° — ce que ⚑ `range_curve_same_pitch` (éteinte) corrige.
 ↳ *(relevé du 2026-12-26 : il part du seuil du profil depuis le 26/12 (`65ee29642`).)*
+
+**Le point sur les 68 bascules, et comment chercher la meilleure combinaison (2026-12-28)**
+
+> Question de Fabien : *« J'ai l'impression que […] l'on mélange des calibrations et mesures plus ou moins
+> périmées à de nouvelles et que ce mélange introduit des défauts. […] comment trouver la meilleure
+> combinaison possible sur l'ensemble des bascules, sachant que certaines demandent des recalculs et
+> redétections ? […] isoler les améliorations sûres de celles qui seraient à rejouer. »* Relevé sur
+> `4da52df3` ; les chiffres viennent du CHANGELOG et de ce document, rien n'a été recalculé pour ce point.
+
+**1. Le mélange est réel — ce que lit la chaîne aujourd'hui, et de quand cela date**
+
+| entrée | jouée le | ce qui a changé depuis | effet |
+|---|---|---|---|
+| « Cap visuel » (`visual_yaw`) | 30/09 | focale de l'avant mesurée à nouveau le 07/10 (247,1 → 256,0 px) | **mesuré le 28/12** : la rotation vue vaut 1,049 fois celle du GPS [1,004 ; 1,072], 35 virages ; refaite avec la focale en service : ≈ 1,01 |
+| « Champ des caméras » (`camera_intrinsics`) | 07/10 | les fixes GPS répétés ne sont écartés que depuis le 13/10 | non mesuré |
+| « Recalage ortho » (`ortho_recalage`) | 01/10 | SAM3 refait le 24/12 | périmée au panneau ; effet non mesuré |
+| « Contrôle des caméras », « Correction ortho » | 23/12 | SAM3 refait le 24/12 | périmées au panneau ; inclinaisons rejouées : avant 12,28 → 11,74°, arrière 16,8 → 16,71° |
+| « Segments temporels » | 28/09 | ⚑ `split_reused_track_ids` (26/12) | non rejoués |
+| courbes de distance | tracking du 24/12 | appliquées sous d'autres inclinaisons que celles où elles ont été apprises | arrière jusqu'à 36 % trop loin (mesuré le 20/12) ; corrigé par ⚑ `range_curve_same_pitch`, éteinte |
+
+⚠ **Le panneau ne dit qu'une partie de cet âge** : « Cap visuel » s'affiche à jour. La péremption suit les
+dépendances déclarées, les réglages surveillés et les bascules photographiées au lancement ; une ligne
+d'avant le 13/10 n'a pas de photo, un amont recalculé APRÈS elle ne la périme pas, et aucune ne dit sous
+quel code elle a tourné. ⏳ `decision:cam-peremption-amont-plus-recent` Fabien : marquer périmée une passe dont
+un amont déclaré a été recalculé après elle (sur `4da52df3` : « Cap visuel »).
+
+**2. Aucune bascule ne demande de redétecter les véhicules** (registre `features.FEATURES`, champ
+`processes`) : 9 d'affichage pur, 2 lues par la passe SAM3, le reste par des passes de calcul. Les bascules de
+géométrie et de pose touchent aussi « Recalage ortho » (GPU). Seule réserve : ⚑ `sam3_homography`, dont les
+distances d'analyse ne suivraient qu'une nouvelle détection — profil à géométrie activée uniquement.
+
+**3. Le tri** (68 = 9 + 11 + 2 + 26 + 3 + 6 + 11)
+
+| groupe | bascules | pourquoi |
+|---|---|---|
+| **Affichage seul (9)** — hors du problème | `heading_ratio`, `server_heading`, `anchor_heading`, `weak_large_boxes` (éteinte), `track_speed_unified` (éteinte), `display_ema`, `sam3_interp`, `map_buildings`, `map_road_zones` | ne changent aucun résultat calculé |
+| **Acquis (11)** — à garder, inutile de les rejouer en premier | `measured_camera_fov`, `lane_map_recalage`, `gps_bias_kalman`, `split_reused_track_ids`, `stitch_one_to_one`, `same_camera_exclusion`, `class_family_gate`, `ghost_on_smoothed`, `ghost_hermite`, `parked_twin_merge`, `sam3_shared_encoding` | effet isolé, grand, jugé par un repère extérieur (IGN, validation croisée) ou par le défaut lui-même compté avant et après |
+| **Socle (2)** — condition de toute comparaison | `stable_ground_calib`, `stable_learned_measures` | n'améliorent pas : empêchent un calcul de se régler sur le précédent |
+| **Allumées, gain à confirmer (26)** | pose : `shuttle_filter`, `imu_command`, `visual_heading`, `ortho_correction`, `abeam_anchors` · caméras : `measured_camera_yaw`, `lens_distortion`, `measured_lens_distortion`, `auto_ground_calib`, `depth_estimation`, `offset_pitch_calib`, `range_correction`, `vehicle_center_placement`, `cut_box_inner_edge`, `marking_axis_snap` · suivi : `chain_lock_priority`, `birth_same_camera_guard`, `trajectory_twin_merge`, `duplicate_chain_merge`, `stitch_bidirectional` · garés : `parked_off_road`, `parked_motion_guard`, `parked_speed_floor`, `parked_intersection_median`, `parked_long_exposure` · `prediction_kalman` | mesurées, mais avant un changement en amont, ou par la grandeur qu'elles servent à annuler, ou avec une contrepartie |
+| **Éteintes, gain mesuré (3)** | `range_curve_same_pitch`, `far_object_height`, `heading_row_spacing` | candidates : voir 5 |
+| **Éteintes, sans gain établi (6)** | `object_dimensions`, `parked_motion_vs_shuttle`, `abeam_front_fallback`, `marking_pitch`, `prediction_ground`, `prediction_offset_pitch` | à laisser éteintes tant qu'un repère indépendant ne dit pas autre chose |
+| **Allumées, effet jamais isolé (11)** | `fov_dist_correction`, `mount_lever_arm`, `antenna_lever`, `gps_latency`, `artifact_filter`, `sam3_homography`, `sam3_label_arbitration`, `world_markings`, `learned_branches`, `heading_cluster`, `prediction_causal_smoothing` | justifiées par un raisonnement ou un constat, aucun avant/après chiffré |
+
+Contreparties écrites, à regarder d'abord : `measured_lens_distortion` (doublons 26 → 36, étalement des garés
+1,00 → 1,16 m), `lens_distortion` (relais ratés 42 → 54), `offset_pitch_calib` (doublons 21 → 34, l'arrière
+dérive), `range_correction` (doublons 21 → 35, garés 698 → 661), `visual_heading` (cap médian 4,8 → 5,2°, mais
+pires cas 23,0 → 19,5°), `far_object_height` (caméra droite 48 → 60 % hors chaussée à 25-40 m).
+
+**4. Les bascules qui se tiennent — les seules à essayer ensemble**
+(a) *distance* : `offset_pitch_calib` × `range_correction` × `range_curve_same_pitch` × `far_object_height`. Les gains
+des deux dernières à l'arrière (25-40 m : 17,9 → 6,3-10 % et 18,3 → 7,8 %) se recouvrent probablement et ne
+s'additionnent pas : jamais mesurées ensemble. (b) *latérales* : `measured_camera_yaw` × `lens_distortion` ×
+`measured_lens_distortion` × `cut_box_inner_edge` × `offset_pitch_calib` (la distorsion mesurée rendait
+l'inclinaison corrigée presque inutile : gauche +3,5 → +0,25°). (c) *inclinaison* : `marking_pitch` exige
+`stable_ground_calib` et passe avant `offset_pitch_calib`. (d) *garés* : les cinq `parked_*` allumées, `parked_twin_merge`.
+(e) *doublons* : `trajectory_twin_merge`, `duplicate_chain_merge`, `stitch_*`, `chain_lock_priority`, `birth_same_camera_guard`.
+
+**5. La méthode proposée — pas toutes les combinaisons (68 interrupteurs : hors de portée)**
+1. *Mettre l'amont à neuf, dans l'ordre, une fois* : Champ des caméras → Cap visuel → Recalage voie + carte →
+   Recalage ortho → Contrôle → Correction ortho, photo avant/après à chaque étape. Tant qu'il est mêlé, on
+   choisirait les bascules qui compensent ses défauts. ⚠ Si « Champ des caméras » rend une autre géométrie, le
+   tracking suivant recalibre le sol et réapprend les deux mesures (voulu : c'est la règle du socle).
+2. *Figer* (le socle ci-dessus) et poser une RÉFÉRENCE : l'état du jour. Bruit nul prouvé à entrées égales.
+3. *Retirer ou ajouter UNE bascule à la fois*, en rejeu sans écrire : une trentaine ne touchent que le tracking,
+   4 à 11 min chacune, trois en parallèle — une nuit suffit.
+4. *Croiser seulement à l'intérieur des groupes de 4* : 16 essais au plus pour cinq bascules (plan
+   fractionnaire), au lieu de 32.
+5. *Juger sur un tableau fixe, écrit d'avance*, fait de mesures qu'aucune bascule essayée ne sert à annuler :
+   passages piétons de l'orthophoto (#8, sauf pour `marking_pitch`), mobiles hors chaussée (#7, #9), continuité
+   (#3 avec les allers-retours), accord entre caméras (#5). L'étalement des garés (#1), le résiduel de distance (#4) et
+   l'écartement (#6) se lisent, mais ne décident pas : ils sont ce que ces corrections règlent.
+6. *Choisir sur une moitié de la session, confirmer sur l'autre*, puis sur une autre session, avec un
+   intervalle (rééchantillonnage par intersection). Règle : on garde ce qui gagne au-delà de l'intervalle sans
+   rien dégrader au-delà ; à égalité, éteint.
+⚠ Limite : sans position vraie de véhicules, on trouve la combinaison la plus COHÉRENTE avec l'IGN, pas la plus
+juste. Quelques véhicules relevés sur le terrain (question Navya) vaudraient plus que toute autre mesure.
+⏳ `decision:cam-campagne-des-bascules` Fabien : lancer l'étape 1 (elle réécrit des passes), puis la campagne 3-4.
 
 **Les dimensions de la navette et la position de l'antenne (2026-12-23, question de Fabien)** — « on utilise
 des dimensions approximatives ; l'antenne est peut-être 50 cm plus vers le centre (courbure, carrosserie) ».

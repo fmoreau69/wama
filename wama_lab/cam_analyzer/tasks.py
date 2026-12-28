@@ -2908,6 +2908,21 @@ def _run_global_tracking(session):
                          + "(angle estimé — voir ⚑ Calibration sol auto / ⚑ Profondeur)")
         except Exception:
             logger.warning('store_ground_calib failed (non-blocking)', exc_info=True)
+        # ⚑ stable_learned_measures (2026-12-28) : les deux mesures que chaque tracking apprend pour le
+        # suivant sont gardées tant que la calibration sous laquelle elles ont été apprises est en service ;
+        # sinon écartées. En mémoire seulement : si ce calcul échoue, la config en base n'a pas bougé.
+        from .utils.homography_estimator import (LEARNED_MEASURES, learned_measures_basis,
+                                                 learned_measures_states, with_learned_measures,
+                                                 without_outdated_measures)
+        _basis = learned_measures_basis(session)
+        _measure_states = learned_measures_states(
+            session.config, _basis, keep=_features_seen.get('stable_learned_measures', False))
+        _outdated = {k: session.config[k] for k in LEARNED_MEASURES if _measure_states[k] == 'outdated'}
+        if _outdated:
+            session.config = without_outdated_measures(session.config, _measure_states)
+            _console(session.user_id, "Mesures apprises écartées (inclinaison par l'écartement des garés, courbes "
+                     "de distance) : la calibration des caméras a changé depuis. Ce calcul les réapprend, le "
+                     "suivant les appliquera (⚑ Mesures apprises gardées d'un tracking à l'autre).")
         _gt = annotate_global_tracks(session)
         if not isinstance(_gt, dict):          # 0 = prérequis manquants (GPS…)
             mark_failed(session, 'global_tracking', 'prérequis manquants (GPS/détections)')
@@ -2928,15 +2943,21 @@ def _run_global_tracking(session):
         # calcul SUIVANT — rien à saisir pour une nouvelle vue caméra. Le rapport complet (dont le
         # résiduel corrigé, contrôle automatique) va au résumé ; une ligne par caméra en console.
         _rb = _gt.get('range_bias') or {}
-        _config_changed = False
+        # sous ⚑ stable_learned_measures, une mesure gardée n'est pas remplacée : celle de ce calcul reste au
+        # résumé et en console, comme contrôle
+        _op = _gt.get('offset_pitch') or {}
+        _config_next = with_learned_measures(session.config, _basis, _measure_states, {
+            'range_bias': {p: {k: v[k] for k in ('ground', 'box', 'objects', 'reference', 'pitch_deg') if k in v}
+                           for p, v in _rb.items()},
+            'offset_pitch': _op})
+        _config_changed = bool(_outdated) or _config_next != (session.config or {})
+        session.config = _config_next
+        rs['learned_measures'] = {'states': _measure_states, **({'previous': _outdated} if _outdated else {})}
+        if 'kept' in _measure_states.values():
+            _console(session.user_id, "Mesures apprises gardées (⚑ Mesures apprises gardées d'un tracking à "
+                     "l'autre) : celles que dit ce calcul sont un contrôle, le suivant ne les appliquera pas.")
         if _rb:
             rs['range_bias'] = _rb
-            _cfg = dict(session.config or {})
-            _cfg['range_bias'] = {p: {k: v[k] for k in ('ground', 'box', 'objects', 'reference', 'pitch_deg')
-                                      if k in v}
-                                  for p, v in _rb.items()}
-            session.config = _cfg
-            _config_changed = True
 
             def _fmt(curve):
                 return ' / '.join(f"{b['ratio']:.2f}" if b.get('ratio') else '—' for b in (curve or []))
@@ -2970,13 +2991,8 @@ def _run_global_tracking(session):
                         if _ca.get('scales') else ''))
         # Tangage qui annule l'écart d'écartement des garés avec l'ancre (2026-10-05) : persisté dans la
         # config pour que ⚑ offset_pitch_calib l'applique au calcul SUIVANT, comme le biais par portée.
-        _op = _gt.get('offset_pitch') or {}
         if _op:
             rs['offset_pitch'] = _op
-            _cfg = dict(session.config or {})
-            _cfg['offset_pitch'] = _op
-            session.config = _cfg
-            _config_changed = True
             _console(session.user_id, "Inclinaison qui annule l'écart d'écartement des garés : " + " · ".join(
                 f"{p} {v['from_deg']}° → {v['pitch_deg']}° (écart {v['gap_before_m']:+.2f} → "
                 f"{v['gap_after_m']:+.2f} m, {v['objects']} garés, réf. {v['anchor']})" for p, v in _op.items()))

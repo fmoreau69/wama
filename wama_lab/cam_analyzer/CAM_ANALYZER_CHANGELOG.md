@@ -119,6 +119,12 @@ pas de tests destructifs (user id=1 = Fabien réel, `transaction.atomic()`) · p
 
 ---
 
+## 2026-12-28
+
+| Commit | Quoi | Pourquoi | Validation/annulation |
+|---|---|---|---|
+| (ce commit) | **⚑ `stable_learned_measures` (OFF) : les deux mesures que chaque tracking 360° apprend pour le suivant servent et RESTENT tant que leur calibration est en service.** `offset_pitch` et `range_bias` portent chacune leur origine (`config['learned_basis']` : tangage et hauteur de `ground_calib`, géométrie en service, par caméra) ; règle pure dans `homography_estimator` (`learned_measures_basis`, `learned_measures_states`, `without_outdated_measures`, `with_learned_measures`), un seul point d'écriture dans `tasks._run_global_tracking` (les deux écritures séparées sont remplacées). Origine changée : ni servie ni gardée, réapprise, l'ancienne au résumé (`learned_measures.previous`). La mesure du calcul reste au résumé et en console, comme contrôle. Corrigé aussi quatre descriptions de bascules aux chiffres dépassés (`chain_lock_priority`, `birth_same_camera_guard`, `stitch_one_to_one`, `parked_twin_merge`). CHAINE : « Le point sur les 68 bascules ». | Fabien, 2026-12-28 : « Oui, construis la bascule et coche-la sur 4da52df3 ». Un tracking relancé sans rien changer déplaçait 615 → 658 garés. | **Cochée sur `4da52df3`** avec les valeurs que le tracking du 26/12 avait APPLIQUÉES (arrière 15,75°, avant 13,55°, droite 19,0° ; courbes apprises à 16,25° / 13,05° / 19° / 20°) : seules `features`, `offset_pitch`, `range_bias`, `learned_basis` ont changé, résumé et statuts des passes intacts, aucun recalcul. **Vraie tâche rejouée, écritures bloquées : configuration inchangée, résultats IDENTIQUES à ceux en base** (garés, hors chaussée, accord entre caméras, continuité). Tests : `StableLearnedMeasuresTest` (+8, dont la vraie tâche au calcul simulé) ; contre-épreuves : 9 mutations rouges, gardes saines vertes. Éteinte = règle historique. Annulation : décocher (le tracking suivant réapprend) ; configuration d'avant copiée hors dépôt. ⚠ Relancer les workers AVANT tout tracking sur cette session : l'ancien code remplacerait les mesures gardées. |
+
 ## 2026-12-26
 
 | Commit | Quoi | Pourquoi | Validation/annulation |

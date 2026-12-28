@@ -88,6 +88,61 @@ def ground_calib_refresh_needed(calib, desired, stale, keep_fallbacks=False):
     return bool(sources - {desired})
 
 
+#: Mesures que chaque tracking 360° APPREND sur ses garés et range dans la config pour le SUIVANT :
+#: l'inclinaison par l'écartement des garés (⚑ offset_pitch_calib) et les courbes de distance
+#: (⚑ range_correction).
+LEARNED_MEASURES = ('offset_pitch', 'range_bias')
+
+
+def learned_measures_basis(session):
+    """Ce sous quoi les mesures apprises valent : par caméra, l'inclinaison et la hauteur de la calibration
+    sol, et la géométrie EN SERVICE. Rangé avec elles (`config['learned_basis']`)."""
+    from .prediction_adapter import camera_geometry
+    calib = (session.config or {}).get('ground_calib') or {}
+    return {pos: {'pitch_deg': (calib.get(pos) or {}).get('pitch_deg'),
+                  'height_m': (calib.get(pos) or {}).get('height_m'),
+                  'geometry': calibration_geometry(g)}
+            for pos, g in camera_geometry(session).items()}
+
+
+def learned_measures_states(config, basis, keep=False):
+    """{mesure: que faire de celle d'un tracking précédent}. `keep` = ⚑ stable_learned_measures.
+    - 'learn' : règle historique — elle sert, puis ce calcul la remplace. Bascule éteinte, rien d'appris
+      encore, ou apprise sans dire sous quelle calibration (avant le 2026-12-28) ;
+    - 'kept' : apprise sous la calibration en service (`basis`) — elle sert et RESTE ;
+    - 'outdated' : apprise sous une autre — la servir mélangerait une mesure périmée à une calibration
+      neuve : écartée, ce calcul en apprend une autre."""
+    config = config or {}
+    learned_under = config.get('learned_basis') or {}
+    out = {}
+    for key in LEARNED_MEASURES:
+        if not keep or not config.get(key) or not learned_under.get(key):
+            out[key] = 'learn'
+        else:
+            out[key] = 'kept' if learned_under[key] == basis else 'outdated'
+    return out
+
+
+def without_outdated_measures(config, states):
+    """La config servie à CE calcul : sans les mesures apprises sous une autre calibration."""
+    gone = {k for k, state in states.items() if state == 'outdated'}
+    out = {k: v for k, v in (config or {}).items() if k not in gone}
+    if gone:
+        out['learned_basis'] = {k: v for k, v in (out.get('learned_basis') or {}).items() if k not in gone}
+    return out
+
+
+def with_learned_measures(config, basis, states, measured):
+    """La config laissée au calcul SUIVANT : chaque mesure de ce calcul (`measured`) remplace la précédente
+    et dit sous quelle calibration elle a été apprise — sauf une mesure gardée, qui ne bouge pas."""
+    out = dict(config or {})
+    for key in LEARNED_MEASURES:
+        if measured.get(key) and states.get(key) != 'kept':
+            out[key] = measured[key]
+            out['learned_basis'] = {**(out.get('learned_basis') or {}), key: basis}
+    return out
+
+
 def _collect_static_obs(session, position, max_gids=40, max_per_gid=120):
     """Observations bas-de-bbox des immobiles de RÉFÉRENCE sur une caméra : (u, v, t_gps,
     dist_pinhole). La référence est `calibration_reference_gids` (immobiles compacts) et non les

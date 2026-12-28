@@ -241,7 +241,9 @@ class RangeCorrectionWiringTest(SimpleTestCase):
         self.assertIn("range_fix(e, _rb_applied.get((pos, 'box')))", src)   # dans `_box_ego` (2026-12-19)
         from wama_lab.cam_analyzer import tasks
         task_src = inspect.getsource(tasks._run_global_tracking)
-        self.assertIn("_cfg['range_bias']", task_src)
+        # rangée par la règle commune aux deux mesures apprises (⚑ stable_learned_measures, 2026-12-28)
+        self.assertIn('with_learned_measures(session.config, _basis, _measure_states, {', task_src)
+        self.assertIn("'range_bias': {p: {k: v[k]", task_src)
         self.assertIn("'config'] if _config_changed", task_src)
 
     # ⚑ range_curve_same_pitch (2026-12-20) : une courbe sol apprise sous un autre tangage s'applique au
@@ -546,7 +548,7 @@ class OffsetPitchCalibTest(SimpleTestCase):
         self.assertNotIn('_projector_for(', control)
         self.assertIn('marking_control', f.processes, 'la bascule périme le contrôle qu\'elle change')
         from wama_lab.cam_analyzer import tasks
-        self.assertIn("_cfg['offset_pitch']", inspect.getsource(tasks._run_global_tracking))
+        self.assertIn("'offset_pitch': _op})", inspect.getsource(tasks._run_global_tracking))
 
 
 class MarkingPitchTest(SimpleTestCase):
@@ -737,6 +739,149 @@ class StableGroundCalibTest(SimpleTestCase):
         self.assertIn('stable_ground_calib', {fam.key: fam for fam in FEATURE_FAMILIES}['camera_geometry'].features)
         self.assertIn("keep_fallbacks=_ff0.get('stable_ground_calib', False)",
                       inspect.getsource(tasks._run_global_tracking))
+
+
+class StableLearnedMeasuresTest(SimpleTestCase):
+    """⚑ stable_learned_measures (2026-12-28, Fabien : « on mélange des calibrations et mesures plus ou moins
+    périmées à de nouvelles ») : l'inclinaison par l'écartement des garés et les courbes de distance, apprises
+    par un tracking pour le suivant, restent tant que leur calibration est en service — et ne servent plus
+    dès qu'elle change."""
+    BASIS = {'front': {'pitch_deg': 13.05, 'height_m': 2.4, 'geometry': {'k1': 0.69}}}
+    OTHER = {'front': {'pitch_deg': 14.0, 'height_m': 2.4, 'geometry': {'k1': 0.69}}}
+    OLD = {'offset_pitch': {'front': {'pitch_deg': 13.55}}, 'range_bias': {'front': {'objects': 245}}}
+    NEW = {'offset_pitch': {'front': {'pitch_deg': 13.3}}, 'range_bias': {'front': {'objects': 273}}}
+
+    def _config(self, **stamps):
+        return {'features': {}, **self.OLD, **({'learned_basis': stamps} if stamps else {})}
+
+    def _run(self, config, basis, keep, measured=NEW):
+        """Ce que fait un tracking : la config qu'il SERT à son calcul, puis celle qu'il laisse."""
+        from wama_lab.cam_analyzer.utils import homography_estimator as he
+        states = he.learned_measures_states(config, basis, keep=keep)
+        served = he.without_outdated_measures(config, states)
+        return served, he.with_learned_measures(served, basis, states, measured)
+
+    def test_switched_off_every_tracking_serves_the_previous_measures_then_replaces_them(self):
+        """Le comportement d'avant, quelle que soit la calibration sous laquelle elles ont été apprises."""
+        for stamps in ({}, dict.fromkeys(self.OLD, self.BASIS), dict.fromkeys(self.OLD, self.OTHER)):
+            served, left = self._run(self._config(**stamps), self.BASIS, keep=False)
+            for key in self.OLD:
+                self.assertEqual(served[key], self.OLD[key])
+                self.assertEqual(left[key], self.NEW[key])
+                self.assertEqual(left['learned_basis'][key], self.BASIS, 'dit sous quoi elle a été apprise')
+
+    def test_kept_two_trackings_in_a_row_serve_the_same_measures(self):
+        config = self._config(**dict.fromkeys(self.OLD, self.BASIS))
+        served, left = self._run(config, self.BASIS, keep=True)
+        self.assertEqual((served, left), (config, config))
+        self.assertEqual(self._run(left, self.BASIS, keep=True), (config, config))
+
+    def test_a_measure_learned_under_another_calibration_is_neither_served_nor_kept(self):
+        config = self._config(offset_pitch=self.OTHER, range_bias=self.BASIS)
+        served, left = self._run(config, self.BASIS, keep=True)
+        self.assertNotIn('offset_pitch', served)
+        self.assertEqual(served['range_bias'], self.OLD['range_bias'], 'chaque mesure se juge à part')
+        self.assertEqual((left['offset_pitch'], left['range_bias']),
+                         (self.NEW['offset_pitch'], self.OLD['range_bias']))
+        self.assertEqual(self._run(left, self.BASIS, keep=True), (left, left), 'réapprise, elle reste')
+
+    def test_a_measure_this_tracking_could_not_relearn_does_not_come_back_as_current(self):
+        config = self._config(**dict.fromkeys(self.OLD, self.OTHER))
+        _served, left = self._run(config, self.BASIS, keep=True, measured={'range_bias': self.NEW['range_bias']})
+        self.assertNotIn('offset_pitch', left)
+        self.assertEqual(left['learned_basis'], {'range_bias': self.BASIS})
+        # bascule éteinte, l'ancienne reste — sous SA calibration, pas sous la neuve
+        _served, left = self._run(config, self.BASIS, keep=False, measured={'range_bias': self.NEW['range_bias']})
+        self.assertEqual(left['learned_basis'], {'offset_pitch': self.OTHER, 'range_bias': self.BASIS})
+
+    def test_a_new_session_learns_first_then_keeps(self):
+        served, left = self._run({}, self.BASIS, keep=True)
+        self.assertEqual(served, {})
+        self.assertEqual({k: left[k] for k in self.NEW}, self.NEW)
+        self.assertEqual(self._run(left, self.BASIS, keep=True, measured=self.OLD), (left, left))
+        # des mesures d'avant la bascule ne disent pas sous quoi elles valent : réapprises une fois
+        self.assertEqual(self._run(self._config(), self.BASIS, keep=True)[1]['range_bias'], self.NEW['range_bias'])
+
+    def test_the_basis_follows_the_calibration_and_the_geometry_in_service(self):
+        from types import SimpleNamespace
+        from wama_lab.cam_analyzer.utils.homography_estimator import learned_measures_basis
+        def basis(**config):
+            return learned_measures_basis(SimpleNamespace(config=config, results_summary={}))
+        calib = {'front': {'pitch_deg': 13.05, 'height_m': 2.4}}
+        ref = basis(ground_calib=calib)
+        self.assertEqual(ref, basis(ground_calib=calib, range_bias={'front': {}}))
+        self.assertNotEqual(ref, basis(ground_calib={'front': {'pitch_deg': 13.05, 'height_m': 2.5}}))
+        self.assertNotEqual(ref, basis(ground_calib={'front': {'pitch_deg': 14.0, 'height_m': 2.4}}))
+        self.assertNotEqual(ref, basis(ground_calib=calib, camera_yaw={'left': -60.0}),
+                            'la géométrie en service, même sans recalibration')
+        import json
+        self.assertEqual(ref, json.loads(json.dumps(ref)), 'relue de la base, elle se compare telle quelle')
+
+    def test_declared_off_and_wired_around_the_computation(self):
+        from wama_lab.cam_analyzer import tasks
+        from wama_lab.cam_analyzer.utils.features import FEATURE_FAMILIES
+        f = {x.key: x for x in FEATURES}['stable_learned_measures']
+        self.assertFalse(f.default)
+        self.assertEqual((f.scope, f.processes), ('compute', ('global_tracking',)))
+        self.assertIsNone(f.legacy, 'la cocher ne périme pas un tracking fait : elle ne change que ce qu\'il laisse')
+        family = {fam.key: fam for fam in FEATURE_FAMILIES}['camera_geometry'].features
+        self.assertEqual(family[family.index('stable_ground_calib') + 1], 'stable_learned_measures')
+        for key in ('range_bias', 'offset_pitch', 'learned_basis'):
+            self.assertNotIn(f"_cfg['{key}']", inspect.getsource(tasks._run_global_tracking),
+                             'une seule règle range les mesures apprises')
+
+    def _track(self, config):
+        """La VRAIE tâche, le calcul du suivi seul simulé : (config servie, session, champs enregistrés, console)."""
+        import copy
+        from types import SimpleNamespace
+        from unittest import mock
+        from wama_lab.cam_analyzer import tasks
+        from wama_lab.cam_analyzer.utils import pass_tracking
+        served, saved, said = [], [], []
+        session = SimpleNamespace(
+            id='s', pk='s', user_id=1, profile=None, config=copy.deepcopy(config), results_summary={},
+            gps_track=[], intersection_windows=[], cameras=mock.MagicMock(), save=lambda **kw: saved.extend(kw.get('update_fields') or []))
+
+        def compute(s):
+            served.append(copy.deepcopy(s.config))
+            return {'tracks': 0, 'offset_pitch': {'front': {'from_deg': 13.55, 'pitch_deg': 13.3, 'gap_before_m': 0.1,
+                                               'gap_after_m': 0.0, 'objects': 100, 'anchor': 'left'}},
+                    'range_bias': {'front': {'objects': 273, 'ground': [], 'box': [], 'reference': 'ground'}}}
+        with mock.patch.object(tasks, '_console', lambda _u, msg, *a, **k: said.append(msg)), \
+                mock.patch.object(mt, 'annotate_global_tracks', compute), \
+                mock.patch.object(pass_tracking, 'mark_started'), \
+                mock.patch.object(pass_tracking, 'mark_completed'), \
+                mock.patch.object(pass_tracking, 'mark_failed'):
+            tasks._run_global_tracking(session)
+        return served[0], session, saved, said
+
+    def test_the_task_serves_and_leaves_the_measures_the_rule_says(self):
+        from types import SimpleNamespace
+        from wama_lab.cam_analyzer.utils.homography_estimator import learned_measures_basis
+        config = {'features': {'stable_learned_measures': True, 'gps_latency': False}, **self.OLD}
+        basis = learned_measures_basis(SimpleNamespace(config=config, results_summary={}))
+        config['learned_basis'] = {k: basis for k in self.OLD}
+        # gardées : servies telles quelles, la config ne bouge pas, la mesure du jour reste au résumé
+        served, session, saved, said = self._track(config)
+        self.assertEqual((served, session.config), (config, config))
+        self.assertNotIn('config', saved)
+        self.assertEqual(session.results_summary['offset_pitch']['front']['pitch_deg'], 13.3)
+        self.assertEqual(session.results_summary['learned_measures']['states'],
+                         {'offset_pitch': 'kept', 'range_bias': 'kept'})
+        self.assertTrue([m for m in said if m.startswith('Mesures apprises gardées')])
+        # la calibration a changé : ni servies ni perdues, réapprises pour le suivant
+        served, session, saved, said = self._track({**config, 'ground_calib': {'front': {
+            'pitch_deg': 14.0, 'height_m': 2.4}}})
+        self.assertFalse(set(self.OLD) & set(served))
+        self.assertEqual(session.config['offset_pitch']['front']['pitch_deg'], 13.3)
+        self.assertEqual(session.results_summary['learned_measures']['previous'], self.OLD)
+        self.assertIn('config', saved)
+        self.assertTrue([m for m in said if m.startswith('Mesures apprises écartées')])
+        # bascule éteinte : la règle historique
+        served, session, saved, _said = self._track({**config, 'features': {'gps_latency': False}})
+        self.assertEqual(served['offset_pitch'], self.OLD['offset_pitch'])
+        self.assertEqual(session.config['offset_pitch']['front']['pitch_deg'], 13.3)
+        self.assertIn('config', saved)
 
 
 class ParkedLongExposureTest(SimpleTestCase):

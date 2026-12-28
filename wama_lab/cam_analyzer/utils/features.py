@@ -118,6 +118,21 @@ FEATURES = [
             "calcul à l'autre : elle est refusée quand la hauteur de calibration a changé depuis la mesure.",
             default=False, scope='compute',
             processes=TRACKING),
+    Feature('stable_learned_measures', "Mesures apprises gardées d'un tracking à l'autre",
+            "Chaque tracking 360° apprend sur ses garés deux mesures qu'il range pour le SUIVANT : "
+            "l'inclinaison des caméras (⚑ Inclinaison des caméras par l'écartement des garés) et les courbes "
+            "de distance (⚑ Distances corrigées par la portée). Deux calculs de suite ne donnaient donc "
+            "jamais le même résultat, sans que rien d'autre ne change. Mesuré le 2026-12-26 sur ENA_CASA, "
+            "sans rien écrire : le calcul suivant aurait compté 658 garés au lieu de 615 et 12,7 % de mobiles "
+            "à plus de 3 m de la chaussée au lieu de 8,9 % (à 15-25 m). Cochée, les mesures en place servent "
+            "et restent ; celles de chaque calcul sont dites en console et au résumé, comme contrôle. Elles "
+            "ne valent que sous la calibration où elles ont été apprises : si la calibration sol ou la "
+            "géométrie d'une caméra change, elles sont écartées, puis réapprises. Garder n'est pas choisir "
+            "la meilleure valeur : c'est rendre deux calculs comparables. Sous « Profondeur monoculaire », "
+            "cocher aussi « Calibration sol gardée d'un tracking à l'autre », sinon elles sont écartées à "
+            "chaque calcul. Pour les réapprendre : décocher, relancer, recocher.",
+            default=False, scope='compute',
+            processes=TRACKING),
     Feature('ortho_correction', 'Recalage GPS par marquages ortho',
             "Applique à la trajectoire l'offset mesuré à l'étape 2b (passages piétons de "
             "l'orthophoto IGN vs caméra) — l'ÉCHELLE/POSITION absolue que 2a ne peut pas "
@@ -189,7 +204,8 @@ FEATURES = [
             "nouvelle détection traitée en premier pouvait prendre le numéro d'un véhicule suivi, qui "
             "devait alors en changer : un même véhicule éclaté sur plusieurs numéros. A/B : "
             "« Continuité du suivi » en console (chaînes éclatées, doublons, recollement). "
-            "Mesuré sur ENA_CASA (2026-10-01) : chaînes éclatées 867 → 724, sans fusion abusive.",
+            "Mesuré sur ENA_CASA (2026-10-01) : chaînes éclatées 867 → 724. À remesurer : ce jour-là, "
+            "aucun compteur ne voyait deux véhicules fondus sous un même numéro (compté depuis le 03/10).",
             default=True, scope='compute',
             processes=TRACKING),
     Feature('birth_same_camera_guard', 'Tracking : un véhicule déjà vu par la caméra ne s\'absorbe pas',
@@ -199,7 +215,8 @@ FEATURES = [
             "fondait, puis les deux se disputaient le numéro. Une boîte qui recouvre la dernière de "
             "l'autre trajectoire reste permise (le détecteur a changé de numéro pour le même véhicule). "
             "Mesuré sur ENA_CASA avec la précédente (2026-10-01) : chaînes éclatées 867 → 597, doublons "
-            "28 → 25, relais ratés 39 → 38, aucune fusion abusive. A/B : « Continuité du suivi ».",
+            "28 → 25, relais ratés 39 → 38 ; à remesurer comme la précédente (véhicules fondus sous un "
+            "même numéro, comptés depuis le 03/10 seulement). A/B : « Continuité du suivi ».",
             default=True, scope='compute',
             processes=TRACKING),
     Feature('split_reused_track_ids', 'Un numéro de piste repris plus loin = un autre véhicule',
@@ -286,7 +303,8 @@ FEATURES = [
             "caméras, ou au cours d'un même passage de la navette (observations à moins d'une minute) ; "
             "jamais deux boîtes d'une même image (deux voitures côte à côte), jamais deux garés vus seulement "
             "à des passages différents. Chaque membre d'un groupe doit être proche de tous les autres : une file "
-            "de garés ne s'enchaîne pas. Mesuré le 2026-10-14 sur ENA_CASA : 109 suspects sur 333 paires. "
+            "de garés ne s'enchaîne pas. Mesuré le 2026-10-28 sur ENA_CASA : 35 suspects sur 336 "
+            "paires, 31 garés réunis, 3 suspects restants. "
             "Mesure : « garés en double » (suspects). Tracking à rejouer.",
             default=False, scope='compute',
             processes=TRACKING),
@@ -323,7 +341,7 @@ FEATURES = [
             "Le recollement des morceaux de trajectoire (un objet coupé en deux, par exemple en "
             "zone aveugle) ne prolonge une fin de trajectoire qu'UNE fois, et jamais vers un groupe "
             "dont un membre est présent au même moment. Sans cela, des recollements en chaîne "
-            "fusionnaient des dizaines de véhicules en un seul (mesuré le 2026-10-03 : 93 000 "
+            "fusionnaient des dizaines de véhicules en un seul (mesuré le 2026-10-03 : 46 478 "
             "allers-retours entre objets distincts sous un même numéro, 581 avec la bascule ; doublons "
             "et relais ratés inchangés). ON par défaut : c'est la correction d'un défaut, pas une option.",
             default=True, scope='compute',
@@ -701,7 +719,8 @@ FEATURE_FAMILIES = (
     FeatureFamily('camera_geometry', 'Géométrie des caméras',
                   ('fov_dist_correction', 'mount_lever_arm', 'measured_camera_fov',
                    'measured_camera_yaw', 'lens_distortion', 'measured_lens_distortion',
-                   'auto_ground_calib', 'stable_ground_calib', 'offset_pitch_calib', 'marking_pitch',
+                   'auto_ground_calib', 'stable_ground_calib', 'stable_learned_measures',
+                   'offset_pitch_calib', 'marking_pitch',
                    'sam3_homography'),
                   "Où sont les caméras sur la navette, ce qu'elles voient et comment elles regardent le sol."),
     FeatureFamily('object_placement', 'Distances et placement des objets',
