@@ -44,7 +44,7 @@
 | **Calculator** | Calcule des COLONNES DÉRIVÉES (moyenne glissante, dérivée, cumul) et des INDICATEURS PAR SEGMENT qu'il adjoint aux segments | signal → signal enrichi · `segments` + signal → colonnes d'indicateurs | 🔶 | 3/3 | 2 | 8/0 | §6.7 |
 | **Visualizer** | Vues synchronisées sur l'axe partagé (plugins) | référentiel → plugins co-chargés | ⏳ | — | — | — | §4, §8.2 |
 | **Exporter** | Exporte TOUT le contenu d'un trip de façon configurable — données, méta-infos, événements, situations et leurs indicateurs : sélection ordonnée de colonnes, identité, contexte, regroupement | données/méta/`events`/`segments` + sélection → fichiers (concaténation, jamais pivot) | ✅ | 2/2 | 2 | 6/2 | §9ter.5, §9ter.6 C |
-| **Recorder** | Enregistre depuis une source temps réel | flux LSL/RTMaps/ROS → `dataset` | ⏳ | — | — | — | §7 |
+| **Recorder** | Enregistre plusieurs sources à la fois, média et données | caméras, micros, écran, flux LSL/RTMaps/ROS → une card, une piste par source | ⏳ | — | — | — | §7 |
 | **Analyzer** | L'app-file du monde Data : ses cards (unitaires ou lots) portent chacune un pipeline — entrées, process, sorties | card (source + manifeste `pipeline`, vide ou composé) → process exécutés par le moteur commun | ⏳ | — | — | — | §11.8, §9bis.2 |
 
 <details><summary>⚠ <b>10 module(s) avec un blocage déclaré</b> — ce qui empêche d'avancer, en une ligne</summary>
@@ -57,7 +57,7 @@
 - **Calculator** — MOTEUR écrit et éprouvé (49 tests — 32 sur le cœur pur, 17 sur la frontière pandas) : reste son emploi sur un corpus RÉEL, qui dépend de l'Importer — sans flux aligné, il n'y a rien à calculer
 - **Visualizer** — vue déclarative = verrou §7ter point 3 ; écrire 2-3 plugins AVANT d'extraire
 - **Exporter** — MOTEUR écrit et éprouvé le 2026-08-23 (49 tests — 37 sur le cœur pur, 12 sur la frontière pandas) sur le modèle RÉEL cette fois : une DÉCLARATION sérialisable, DEUX axes de regroupement au lieu des quatre branches recopiées, l'aperçu qui EST l'export borné. ⚠ Il n'est PAS au catalogue de fonctions et ce n'est pas un oubli : un puits n'a pas de `FunctionCategory` honnête. ⚠ MAIS SON BLOCAGE A CHANGÉ DE NATURE le 2026-08-24 : **D13 est TRANCHÉE** (§9undecies.2 — un seul kind `pipeline`, étendu d'un nœud `function`). Ce n'est donc plus une décision qu'on attend, c'est une IMPLÉMENTATION qui manque, et l'abstention de `functions/io/export.py` — écrite « tant que D13 n'est pas tranchée » — doit être relue à cette lumière. Le nœud `function` du kind est CODÉ depuis le 2026-09-09 (corrigé le 2026-09-15). Forme PRÉCISÉE par Fabien le 2026-09-15 (§11.8 ⑨ ; ~~« décision ouverte 6 »~~ corrigé le 2026-10-11) : l'export est un NŒUD DE SORTIE qui porte sa `Declaration` — N exports (tables, événements, situations) = N nœuds de sortie — et un pipeline SANS process (entrée → sortie) doit être accepté. ✅ LIVRÉ le 2026-10-11 : nœud de sortie `data_export` (`functions/io/export.export_lots`), pipeline sans process accepté par `studio/services/launch.py` (`WAMA_APP_GENERATION_ROUTE §10.6` point 3.6). Restent : l'ÉDITEUR des déclarations (famille → tables → colonnes ordonnées → aperçu, §11.1 — saisie JSON en attendant), les formats `xlsx`/`mat` (refusés explicitement, pas écrits), et l'app qui le pilote (l'Analyzer)
-- **Recorder** — périmètre v1 non tranché (D5)
+- **Recorder** — l'app reste à créer (D5 tranchée le 2026-12-28 : UNE app média et données, `ROADMAP §32.8`) ; la brique de capture du navigateur est livrée, aucun flux LSL/RTMaps/ROS n'est lu en direct
 - **Analyzer** — D13 TRANCHÉE le 2026-08-24 (§9undecies.2) et CODÉE le 2026-09-09 : le kind `pipeline` accepte le nœud `function`, l'exécuteur du Studio (`studio/tasks.py`) dispatche sur le kind — app = job de file asynchrone, fonction pure = transformation typée synchrone, fonction app-bound = `impl` pollée — et le registre `cam_analyzer.PASSES` s'exporte en manifeste `pipeline` (`manifests/pipelines/`). Depuis, le moteur commun est LIVRÉ (P3, P5, P6 : `ProcessRun`, états communs dont `STALE`, bande des process de la card, promotion fille ↔ mère, dix apps Médias dessus). Ce qui manque à l'Analyzer (relevé le 2026-10-11) : l'APP-FILE elle-même (entrée au catalogue sous le monde `data`, décidée le 2026-09-15) ; les réglages d'un nœud `ParamSpec` rendus dans l'Analyzer lui-même (le Studio les rend déjà par `WamaParams`, depuis `f1c3d4e1`, marche R1 — route tous mondes : `WAMA_APP_GENERATION_ROUTE §10.6` 3.3bis, marche P7a) ; ~~un pipeline porté PAR LA CARD~~ (✅ moteur le 2026-11-11, `ROUTE §10.6` 3.2bis marches 2-3 : la card porte ce qu'elle ajoute, méta-process compris, joué par la glu commune dans son `.wdat` de travail — reste le GESTE à l'écran, marche 5) ; ~~l'export en nœuds de sortie et le pipeline sans process~~ (✅ 2026-10-11) ; l'empreinte des entrées connectées ; la porte d'ingestion d'un manifeste de pipeline (marche E) — séquence : `WAMA_APP_GENERATION_ROUTE §10.6` marche P7
 
 </details>
@@ -776,7 +776,7 @@ Enfin, les vidéos sont bien rattachées avec un **offset négatif sub-seconde**
 
 | nom | rôle | origine BIND |
 |---|---|---|
-| **Recorder** | enregistrement depuis LSL, RTMaps, ROS | — |
+| **Recorder** | enregistrement depuis LSL, RTMaps, ROS — et caméras, micros, écran (une app à lui, Fabien, 2026-12-28 : `ROADMAP §32.8`) | — |
 | **Importer** | LSL `.xdf`, RTMaps `.rec`, rosbag `.ros`, dataframes `.dt`, fichiers `.xlsx/.csv/.txt` | `rec2trip` (pynd) |
 | **Exporter** | export tables complètes / table personnalisée | BIND_GUI (implémenté) |
 | **Connector** | connexion à une base SQLite | `.trip` |
@@ -870,7 +870,8 @@ temporelle et la couche plugins ne le sont pas. Elles se rebâtissent, elles ne 
 | **G** | **Extraire la vue déclarative** de ces 2-3 plugins | remplace les 18 configurateurs de BIND par de la génération | F | ⏳ |
 | **H** | Segmenter, Calculator, Visualizer, Analyzer | deviennent minces une fois A→D en place | A, C | 🔶 moteurs Segmenter / Calculator livrés, UI absente ; Visualizer et Analyzer ⏳ (§0) |
 
-**Non planifié, à trancher avant d'y toucher** : Recorder temps réel (LSL/RTMaps/ROS) — **D5** ;
+**Non planifié, à trancher avant d'y toucher** : ~~Recorder temps réel (LSL/RTMaps/ROS) — **D5**~~ tranché le
+2026-12-28 (`ROADMAP §32.8`) ;
 conteneur de vues détachables — après F (~~détacher en vraie fenêtre~~ : fait au noyau commun le
 2026-10-28, `§8.2 ⑤`).
 
@@ -1099,7 +1100,7 @@ ou deux avant d'extraire quoi que ce soit) :
 
 | module | consomme → produit | brique commune | app/UI |
 |---|---|---|---|
-| **Recorder** | flux temps réel → `dataset` | ⏳ (LSL/RTMaps/ROS) | app — **D5, différable** |
+| **Recorder** | flux temps réel → `dataset` | 🔶 capture du navigateur livrée ; ⏳ LSL/RTMaps/ROS | app — D5 tranchée le 2026-12-28 (`ROADMAP §32.8`) |
 | **Importer** | fichiers + `dataset` → référentiel | ✅ `wama_data/sources/` (registre `READERS`, `sources/__init__.py:190` ; corrigé le 2026-10-31, ex-`wama/common/data/`) | app |
 | **Connector** | base existante → référentiel | ✅ lecteur `.trip` (cas particulier) | module |
 | **Explorer** | référentiel → vues table/graphe | ~~⏳~~ 🔶 cœur livré (`frames.py`, `view.py`), graphe et sa route livrés le 2026-12-25, page absente | app |
@@ -1116,6 +1117,9 @@ ou deux avant d'extraire quoi que ce soit) :
 > porté par ses cards : Importer/Connector (Recorder) = **entrées** ; Segmenter, Calculator =
 > **process** ; Exporter = **nœuds de sortie** ; Explorer, Visualizer = **surfaces** (page dédiée),
 > sans état d'exécution.
+> ⚠ **Précisé le 2026-12-28 (Fabien)** — le **Recorder** fait exception : c'est une app à lui, l'enregistrement
+> multi-sources média ET données (`ROADMAP §32.8`). Sa prise ENTRE ensuite dans une card de l'Analyzer, comme dans
+> toute autre app.
 
 **Le découpage brique/app est le même que côté média** : le traitement vit dans `wama_data/`, l'app
 n'est qu'une surface. Un module qui code sa logique dans son app est hors-route.
@@ -3341,7 +3345,8 @@ batch** — voir **D26** (§10).
 **⑨ Précisé le 2026-09-15 (Fabien) — la card du Data Analyzer porte un PIPELINE.** Le modèle commun à
 tous les mondes vit dans **`WAMA_APP_GENERATION_ROUTE.md §10.6`** ; il ne remplace rien de ① à ⑧, il
 dit ce que la card PORTE. Une card (unitaire ou lot) = **entrées + 0..N process + sorties** :
-- **entrées** = Importer / Connector (Recorder), portés par la **card d'entrée** — l'**Importer**
+- **entrées** = Importer / Connector (~~Recorder~~ : une app à lui depuis le 2026-12-28, sa prise entre ici
+  comme un fichier, `ROADMAP §32.8`), portés par la **card d'entrée** — l'**Importer**
   rassemble des fichiers volants dans un nouveau `.wdat`, le **Connector** connecte une base déjà
   constituée (`.wdat`, `.trip`…) sans la copier (§7, §11.5). ~~La différence connecter/importer
   reste à décider, décision ouverte 5 de §10.6.~~ Corrigé le 2026-10-11 (relevé de Fabien) : elle
@@ -5332,7 +5337,7 @@ Mermaid / script du pipeline (§9bis.3) reste une intention.
 | D2 | ⏳ `decision:data-magneto` le magneto : une brique à deux chromes, ou brique + plugin distincts ? — 🔄 *appliqué de fait (constaté le 2026-10-31)* : une brique de commandes, `WamaTransport.mount(hôte, cfg)`, montable partout (`wama-transport.js:5-8`), position « une brique, deux présentations » de §5bis ; le magnéto du monde Data n'est pas encore monté | après passe 2 |
 | ~~D3~~ | ✅ **TRANCHÉE 2026-08-23 (§9quater.2)** — `.trip` reste un format **importé, en lecture seule** ; WAMA a un conteneur **natif distinct**. ⚠ D3 a tranché le PRINCIPE et proposé le nom `.wrec` ; **le nom est repris par D17** (2026-08-24) — lire les deux ensemble, D3 seule est périmée sur ce point. `TripReader` garde son nom : il lit le format de BIND, pas le nôtre | Fabien |
 | D4 | quels 2-3 plugins écrire en premier (pour extraire la vue déclarative ensuite) ? — 🔄 *constaté le 2026-12-19* : deux sont écrits, les briques d'interface `timeseries_chart` (uPlot) et `video_view` (2026-10-29, `common/surfaces.py`, une seule surface les monte : `face_analyzer.analysis`) ; reste le 3ᵉ (vue tableau ou valeur à l'instant, §8.4) avant d'extraire les réglages typés (marche G) | après passe 3 |
-| D5 | ⏳ `decision:data-enregistreur-direct` Recorder temps réel (LSL/RTMaps/ROS) : dans le périmètre v1 ou différé ? | Fabien |
+| D5 | ✅ Recorder temps réel (LSL/RTMaps/ROS) : **tranché le 2026-12-28** — UNE app Recorder, média et données, la capture du navigateur d'abord, les flux ensuite (`ROADMAP §32.8`) | Fabien |
 | D6 | ⏳ `decision:data-interpolation-affichage` reprendre le « **jamais d'interpolation** » de BIND ? (position pressentie : oui pour la VALEUR, interpolation autorisée en option d'AFFICHAGE seulement) — 🔄 *appliqué pour la VALEUR (constaté le 2026-10-31)* : `core/temporal.py:17-41` (« On n'interpole JAMAIS une valeur », politiques `NEAREST` / `PREVIOUS` / `EXACT`, pas d'`INTERPOLATE`) ; reste l'option d'AFFICHAGE, et la ratification | Fabien, §3bis |
 | ~~D7~~ | ✅ **TRANCHÉE de fait le 2026-10-15** (§8.4) — ~~le curseur appartient-il au **jeu de données** (choix BIND : un trip = une horloge) ou à la **session** (plusieurs sources hétérogènes) ?~~ → à la SESSION : un axe par PAGE (`wama-axis.js`) | après passe 2 |
 | ~~D8~~ | ✅ **TRANCHÉE** (constaté le 2026-10-31) — ~~type « **intervalle** » dans `data_types.py` : nouveau `DataType.INTERVALS`, ou sous-type d'`EVENTS` avec durée ?~~ → `DataType.SEGMENTS` (`data_types.py:42`, ex-`SECTIONS` renommé le 2026-08-20) | après passe 3 |

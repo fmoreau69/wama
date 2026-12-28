@@ -1237,6 +1237,7 @@ def external_sources_view(request, kind=''):
             'api_key_label': s.api_key_label, 'api_key_help_url': s.api_key_help_url,
             'attribution': s.attribution,
             'terms_url': s.terms_url,
+            'download_page': s.download_page,
             'sonde': sondes.get(s.key),
             'availability': availability.get(s.key),
             # Clé de l'INSTANCE (2026-10-07) : d'où elle vient ('stored' = posée sur cette page,

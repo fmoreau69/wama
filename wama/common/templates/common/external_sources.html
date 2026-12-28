@@ -133,6 +133,7 @@ smoke.{% endcomment %}
       </div>
       {% if l.attribution %}<div class="xs-attrib">Attribution : {{ l.attribution }}</div>{% endif %}
       {% if l.terms_url %}<div class="xs-attrib">Conditions d'usage : <a href="{{ l.terms_url }}" target="_blank" rel="noopener">{{ l.terms_url }}</a></div>{% endif %}
+      {% if l.download_page %}<div class="xs-attrib">À installer sur le poste, depuis le site de son éditeur : <a href="{{ l.download_page }}" target="_blank" rel="noopener">{{ l.download_page }}</a></div>{% endif %}
       <div class="xs-sonde">
         {% if l.sonde %}
           {% if l.sonde.reachable %}
@@ -240,6 +241,7 @@ document.addEventListener('DOMContentLoaded', function () {
         { section: 'Licence & documentation', rows: [
             { k: 'Attribution exigée', field: 'attribution' },
             { k: 'Conditions d’usage', field: 'terms_url' },
+            { k: 'Page de téléchargement', field: 'download_page' },
             { k: 'Document', field: 'doc', code: true },
         ] },
     ];

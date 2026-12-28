@@ -1218,7 +1218,11 @@ auditabilité), gouvernance des accès (profils, quotas, journalisation).
 - Domicile probable : un registre des périphériques à côté des sources externes
   (`common/external_sources.py`) — à vérifier contre les registres (`registries.overview()`) au
   moment de concevoir, comme toute famille neuve.
-- **Capture, régie et direct** (OBS Studio, serveur de flux) : étude du 2026-12-27 en `ROADMAP §32.8`.
+- **Capture, régie et direct** (OBS Studio, serveur de flux) : étude du 2026-12-27 en `ROADMAP §32.8` ;
+  l'app est le **Recorder**, média et données (Fabien, 2026-12-28), et la voie directe du navigateur sait
+  enregistrer plusieurs sources à la fois.
+- **Un registre des contrôleurs ET des périphériques, ou un de chaque** : *« je ne suis pas encore sûr »* (Fabien,
+  2026-12-07). Un même appareil peut être les deux (un clavier MIDI s'enregistre et commande une vitesse).
 
 ---
 

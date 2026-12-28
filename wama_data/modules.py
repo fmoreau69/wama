@@ -228,10 +228,12 @@ MODULES: Tuple[ModuleData, ...] = (
                    "pilote (l'Analyzer)",
     ),
     ModuleData(
-        'recorder', 'Recorder', "Enregistre depuis une source temps réel",
-        "flux LSL/RTMaps/ROS → `dataset`",
+        'recorder', 'Recorder', "Enregistre plusieurs sources à la fois, média et données",
+        "caméras, micros, écran, flux LSL/RTMaps/ROS → une card, une piste par source",
         doc='§7',
-        bloque_par="périmètre v1 non tranché (D5)",
+        bloque_par="l'app reste à créer (D5 tranchée le 2026-12-28 : UNE app média et données, "
+                   "`ROADMAP §32.8`) ; la brique de capture du navigateur est livrée, aucun flux "
+                   "LSL/RTMaps/ROS n'est lu en direct",
     ),
     ModuleData(
         # ⚠ Précisé le 2026-09-15 (Fabien) : l'Analyzer n'est PAS le moteur d'exécution — c'est

@@ -1,4 +1,5 @@
-"""La CAPTURE caméra / micro, brique commune `common/js/wama-capture.js` (2026-10-26).
+"""La CAPTURE caméra / micro / écran, brique commune `common/js/wama-capture.js` (2026-10-26 ; l'écran et
+plusieurs sources à la fois, 2026-12-28).
 
 Trois gardes :
   1. la brique servie (`staticfiles/`), exécutée dans V8 avec un faux navigateur : refus expliqués,
@@ -28,10 +29,10 @@ var window = this;
 var listeners = {};
 window.addEventListener = function (name, fn) { (listeners[name] = listeners[name] || []).push(fn); };
 window.isSecureContext = true;
-var asked = [], answers = [], found = [], stopped = 0, applied = [];
+var asked = [], answers = [], found = [], stopped = 0, applied = [], recorders = [];
 function Track(kind) {
   this.kind = kind;
-  this.getSettings = function () { return { width: 1920, height: 1080, echoCancellation: true }; };
+  this.getSettings = function () { return { width: 1920, height: 1080, echoCancellation: true, displaySurface: this.surface }; };
   this.getCapabilities = function () { return kind === 'video' ? { zoom: { min: 1, max: 4, step: 0.1 } } : {}; };
   this.applyConstraints = function (c) { applied.push(c); return Promise.resolve(); };
   this.readyState = 'live';
@@ -53,14 +54,25 @@ var navigator = { mediaDevices: {
     return Promise.resolve(new Stream(c));
   },
   enumerateDevices: function () { return Promise.resolve(found); },
+  getDisplayMedia: function (c) {
+    asked.push({ screen: c });
+    var name = answers.shift();
+    if (name) { var e = new Error('refus simulé'); e.name = name; return Promise.reject(e); }
+    var s = new Stream(c);
+    s.getVideoTracks()[0].surface = 'window';
+    s.getVideoTracks()[0].label = 'window:123:0';
+    return Promise.resolve(s);
+  },
 }, permissions: { query: function (d) { return Promise.resolve({ state: d.name === 'camera' ? 'granted' : 'prompt' }); } } };
 var Blob = function (parts, opts) { this.parts = parts; this.type = (opts || {}).type; this.size = parts.length; };
 function MediaRecorder(stream) {
   var self = this;
   this.state = 'inactive';
   this.mimeType = 'audio/ogg';
-  this.start = function () { self.state = 'recording'; };
+  recorders.push(this);
+  this.start = function (slice) { self.slice = slice; self.state = 'recording'; };
   this.stop = function () {
+    if (self.state === 'inactive') throw new Error('déjà arrêté');
     self.state = 'inactive';
     self.ondataavailable({ data: { size: 3 } });
     self.onstop();
@@ -250,6 +262,96 @@ class CaptureBrickTest(SimpleTestCase):
         self.assertTrue(self._js(ctx, 'out.same'), 'un second stop() rend la même fin')
         self.assertEqual('audio/ogg', self._js(ctx, 'out.blob.type'))
 
+    def test_a_device_that_leaves_does_not_take_its_recording_away(self):
+        """Le micro débranché arrête l'enregistreur de lui-même : `stop()` rendait null (jusqu'au
+        2026-12-28), et tout ce qui avait été dit avant était perdu."""
+        ctx = self._ctx()
+        ctx.eval("""
+            WamaCapture.open({ audio: true }).then(function (s) {
+              var r = WamaCapture.record(s);
+              recorders[0].stop();                 // le navigateur, pas la page
+              r.over.then(keep('over'));
+              r.stop().then(keep('blob'));
+            });
+        """)
+        self.assertEqual([3, True], self._js(ctx, '[out.blob.parts[0].size, out.over === out.blob]'))
+        self.assertIsNone(self._js(ctx, 'recorders[0].slice || null'), 'une prise simple reste d\'un bloc')
+
+    def test_a_screen_refusal_is_said_in_its_own_words(self):
+        ctx = self._ctx()
+        self.assertTrue(self._js(ctx, "WamaCapture.available('screen')"))
+        for name, said in {'NotAllowedError': 'annulé ou refusé', 'InvalidStateError': 'se demande par un clic',
+                           'NotFoundError': 'Aucun écran', 'NotReadableError': 'Le système de ce poste',
+                           'AbortError': "Partage d'écran indisponible : refus simulé"}.items():
+            with self.subTest(name):
+                ctx.eval("answers = [%r]; WamaCapture.openScreen().catch(keepError('err'));" % name)
+                self.assertIn(said, self._js(ctx, 'out.err.message'))
+                self.assertNotIn('undefined', self._js(ctx, 'out.err.message'))
+        ctx.eval("delete navigator.mediaDevices.getDisplayMedia; WamaCapture.openScreen().catch(keepError('err'));")
+        self.assertIn('ne sait pas partager', self._js(ctx, 'out.err.message'))
+        self.assertEqual([False, True], self._js(ctx, "[WamaCapture.available('screen'), WamaCapture.available()]"),
+                         "sans partage d'écran, la caméra et le micro restent offerts")
+        insecure = self._ctx(secure=False)
+        insecure.eval("WamaCapture.openScreen().catch(keepError('err'));")
+        self.assertIn("Le partage d'écran n'est disponible qu'en connexion sécurisée", self._js(insecure, 'out.err.message'))
+
+    #: Trois sources, l'écran demandé EN DERNIER par la page.
+    THREE = ("WamaCapture.session([{ kind: 'microphone' }, { kind: 'camera', id: 'face', label: 'Visage' },"
+             " { kind: 'screen', sound: true }], { onLost: function (s) { (out.lost = out.lost || []).push(s); } })")
+
+    def test_several_sources_are_recorded_each_in_its_own_file(self):
+        ctx = self._ctx()
+        ctx.eval(self.THREE + ".then(keep('s'));")
+        self.assertEqual({'screen': {'video': True, 'audio': True}}, self._js(ctx, 'asked[0]'),
+                         "l'écran d'abord : le navigateur ne le donne que dans le clic")
+        self.assertEqual([['microphone-1', 'Micro'], ['face', 'Visage'], ['screen-3', 'Fenêtre']],
+                         self._js(ctx, 'out.s.sources().map(function (x) { return [x.id, x.label]; })'),
+                         "l'ordre de la page est gardé, et un écran se nomme par ce qui a été choisi")
+        self.assertEqual(['ready', 0], self._js(ctx, '[out.s.state(), recorders.length]'), 'ouvrir ne lance rien')
+        ctx.eval("out.s.start(); out.s.start();")
+        self.assertEqual(['recording', 3], self._js(ctx, '[out.s.state(), recorders.length]'))
+        self.assertTrue(self._js(ctx, 'recorders.every(function (r) { return r.slice > 0; })'), 'par morceaux')
+        ctx.eval("var first = out.s.stop(); out.same = first === out.s.stop(); first.then(keep('files'));")
+        files = self._js(ctx, 'out.files')
+        self.assertEqual(['microphone-1', 'face', 'screen-3'], [f['id'] for f in files])
+        self.assertTrue(all(f['blob']['size'] and not f['lost'] and f['seconds'] >= 0 for f in files), files)
+        self.assertTrue(self._js(ctx, 'out.same'))
+        self.assertEqual(4, self._js(ctx, 'stopped'), "tout est rendu : micro, caméra, écran et son de l'écran")
+
+    def test_one_refused_source_closes_the_others_and_is_named(self):
+        ctx = self._ctx()
+        ctx.eval("answers = [null, null, 'NotReadableError'];" + self.THREE
+                 + ".then(keep('s'), function (e) { out.err = { source: e.source, message: e.message }; });")
+        self.assertEqual({'source': 'face', 'message': 'La caméra est utilisée par une autre application.'},
+                         self._js(ctx, 'out.err'))
+        self.assertIsNone(self._js(ctx, 'out.s || null'))
+        self.assertEqual(3, self._js(ctx, 'stopped'), "l'écran, son son et le micro ouverts avant le refus")
+
+    def test_a_source_that_leaves_is_said_once_and_the_others_go_on(self):
+        ctx = self._ctx()
+        ctx.eval(self.THREE + ".then(function (s) { out.s = s; s.start(); recorders[2].stop(); });")
+        self.assertEqual([{'id': 'screen-3', 'kind': 'screen', 'label': 'Fenêtre'}], self._js(ctx, 'out.lost'))
+        self.assertEqual(['recording', 'recording', 'recording'],
+                         self._js(ctx, '[out.s.state(), recorders[0].state, recorders[1].state]'))
+        ctx.eval("out.s.stop().then(keep('files'));")
+        self.assertEqual([[False, 1], [False, 1], [True, 1]],
+                         self._js(ctx, 'out.files.map(function (f) { return [f.lost, f.blob.size]; })'),
+                         'ce que la source partie avait enregistré est gardé')
+        self.assertEqual(1, self._js(ctx, 'out.lost.length'), "l'arrêt demandé n'est pas une perte")
+
+    def test_giving_up_returns_the_devices_and_no_file(self):
+        ctx = self._ctx()
+        ctx.eval(self.THREE + ".then(function (s) { out.s = s; s.close(); s.stop().then(keep('files')); s.start(); });")
+        self.assertEqual([[], 4, 0, 'stopped'],
+                         self._js(ctx, '[out.files, stopped, recorders.length, out.s.state()]'))
+
+    def test_a_browser_without_recorder_says_so_and_returns_the_devices(self):
+        ctx = self._ctx()
+        ctx.eval("window.MediaRecorder = undefined;" + self.THREE
+                 + ".then(function (s) { try { s.start(); } catch (e) { out.err = [e.source, e.message]; } });")
+        self.assertEqual(['microphone-1', 'Ce navigateur ne sait pas enregistrer « Micro ».'], self._js(ctx, 'out.err'))
+        self.assertEqual(4, self._js(ctx, 'stopped'))
+
     def test_no_recorder_means_no_recording(self):
         ctx = self._ctx()
         ctx.eval("window.MediaRecorder = undefined;"
@@ -298,7 +400,7 @@ class NoDeviceAccessOutsideTheBrickTest(SimpleTestCase):
     n'enregistre sans `WamaCapture` : c'est elle qui vérifie le contexte sécurisé, explique un
     refus et rend les pistes."""
 
-    PATTERN = re.compile(r'\bgetUserMedia\s*\(|\benumerateDevices\s*\(|\bMediaRecorder\s*\('
+    PATTERN = re.compile(r'\bgetUserMedia\s*\(|\bgetDisplayMedia\s*\(|\benumerateDevices\s*\(|\bMediaRecorder\s*\('
                          r'|permissions\.query\s*\(')
     HOME = 'wama/common/static/common/js/wama-capture.js'
 
@@ -318,8 +420,9 @@ class NoDeviceAccessOutsideTheBrickTest(SimpleTestCase):
         self.assertEqual([], found)
 
     def test_the_guard_sees_a_direct_access(self):
-        """Contre-épreuve : le motif reconnaît les quatre formes qu'il interdit."""
+        """Contre-épreuve : le motif reconnaît les cinq formes qu'il interdit."""
         for line in ("navigator.mediaDevices.getUserMedia({ video: true })",
+                     "navigator.mediaDevices.getDisplayMedia({ video: true })",
                      "await navigator.mediaDevices.enumerateDevices()",
                      "new MediaRecorder(stream)",
                      "navigator.permissions.query({ name: 'microphone' })"):

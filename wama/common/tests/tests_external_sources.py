@@ -61,6 +61,18 @@ class RegistreTest(SimpleTestCase):
                 self.assertTrue(s.usage.strip(), "usage vide — la carte serait muette")
                 self.assertTrue(s.label.strip())
 
+    def test_a_download_page_is_a_page_of_a_program_wama_can_link(self):
+        """On propose le LIEN de l'éditeur (Fabien, 2026-12-28), jamais un fichier : une adresse de
+        fichier ferait de WAMA le distributeur d'une version figée. Et pour un programme qu'on sait
+        relier : un lien vers un logiciel que rien ne lie promettrait une connexion absente."""
+        offered = [s for s in es.SOURCES if s.download_page]
+        self.assertIn('blender', [s.key for s in offered])
+        for s in offered:
+            with self.subTest(source=s.key):
+                self.assertTrue(s.download_page.startswith('https://'), s.download_page)
+                self.assertNotRegex(s.download_page, r'\.(exe|msi|zip|dmg|pkg|gz|xz|deb|AppImage)$')
+                self.assertEqual((es.LOCAL, 'mcp'), (s.scope, s.kind))
+
     def test_une_source_inconnue_nomme_les_sources_connues(self):
         """Un message qui ne dit que « inconnue » oblige à rouvrir le registre pour rien."""
         with self.assertRaises(KeyError) as ctx:
@@ -241,6 +253,11 @@ class RegistreSondeTest(TestCase):
         self.assertEqual(len(r.context['lignes']), len(es.SOURCES))
         # Sans rapport écrit, la page le DIT — elle ne sonde jamais elle-même.
         self.assertContains(r, 'jamais sond')
+        # Un programme à installer : son lien officiel, sur sa carte et nulle part ailleurs.
+        offered = [s for s in es.SOURCES if s.download_page]
+        for s in offered:
+            self.assertContains(r, f'<a href="{s.download_page}" target="_blank" rel="noopener">')
+        self.assertContains(r, 'À installer sur le poste', count=len(offered))
 
     def test_la_page_filtre_par_type_et_inspecte_au_clic(self):
         """2026-09-02 (Fabien) : « je ne peux filtrer que par local/externe, et le volet

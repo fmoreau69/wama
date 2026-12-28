@@ -2288,7 +2288,7 @@ comme `?app=<nom_app>` à l'endpoint `{% url 'common:console' %}`.
 
 Mesurée : critère `console` de la grille, sur `/apps/` (`manage.py check_app_conformity`).
 
-### 12.5 Caméra et micro — une seule brique (`WamaCapture`, 2026-10-26)
+### 12.5 Caméra, micro et écran — une seule brique (`WamaCapture`, 2026-10-26)
 
 Toute page qui ouvre la caméra ou le micro passe par `common/js/wama-capture.js`, montée par
 `base.html` avant ses consommateurs. Jusque-là quatre sites le faisaient chacun à sa façon et
@@ -2308,16 +2308,21 @@ Analyzer. Ce que la brique porte, pour tous :
   REFERMÉE aussitôt (le Face Analyzer ouvrait la caméra deux fois) ;
 - ce que la piste a **réellement accordé** (taille, annulation d'écho), le **nom du périphérique ouvert** (2026-10-27 :
   l'écoute de l'assistant le dit — ce n'est pas toujours le micro où l'on parle), le **zoom matériel** ;
-- l'**enregistrement** (`MediaRecorder`) et la **permission** lue sans rien demander ;
+- l'**enregistrement** (`MediaRecorder`) et la **permission** lue sans rien demander ; un périphérique
+  débranché en cours de route garde ce qui était déjà enregistré (2026-12-28 : c'était perdu) ;
+- l'**écran** (`openScreen`, 2026-12-28), à demander DANS le clic ; absent des téléphones et des tablettes
+  (`available('screen')`) ;
+- **plusieurs sources à la fois** (`session`, 2026-12-28) : un fichier par source, tous commençant au même
+  instant ; une source refusée referme les autres et se nomme, une source qui part n'arrête pas les autres ;
 - les pistes **rendues** à l'arrêt et en quittant la page (`pagehide`).
 
-Ce qu'une page ne fait plus : appeler `getUserMedia`, `enumerateDevices`, `MediaRecorder` ou
+Ce qu'une page ne fait plus : appeler `getUserMedia`, `getDisplayMedia`, `enumerateDevices`, `MediaRecorder` ou
 `permissions.query` elle-même — `tests_capture.NoDeviceAccessOutsideTheBrickTest` le refuse dans
 `wama/`, `wama_lab/` et `wama_data/`. Ce que la brique ne fait pas : traiter le flux (le découpage
 de la parole reste à l'écoute, la reconnaissance des gestes aux mains).
 
 Les consommateurs sont rejoués chaque nuit sur les périphériques simulés de Chromium :
-`common.capture.ui` (dictée de l'assistant, Speak du transcriber, Face Analyzer — un seul flux
+`common.capture.ui` (trois sources à la fois, dictée de l'assistant, Speak du transcriber, Face Analyzer — un seul flux
 chacun, rendu à l'arrêt ; `wama/common/services/ui_smoke_capture.py`), `<app>.voice_library_pick`
 (l'enregistrement de la médiathèque, jusqu'au WAV) et `common.scene.<clé>.ui` (les mains).
 

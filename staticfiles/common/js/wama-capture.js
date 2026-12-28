@@ -1,5 +1,5 @@
 /*
- * WamaCapture — la CAPTURE caméra / micro du navigateur, brique commune (montée par base.html).
+ * WamaCapture — la CAPTURE caméra / micro / écran du navigateur, brique commune (montée par base.html).
  *
  * POURQUOI (2026-10-26, décision de Fabien : « la brique commune, méticuleusement, sans rien
  * casser, sans rien perdre »). Quatre pages ouvraient la caméra ou le micro, chacune à sa façon —
@@ -27,7 +27,32 @@
  *   trackLabel(stream, kind)    le nom du périphérique ouvert ('' si le navigateur le tait).
  *   zoomRange(stream)           le zoom MATÉRIEL de la caméra {min, max, step}, ou null.
  *   setZoom(stream, value)      → Promise ; borné à la plage, sans effet si la caméra refuse.
- *   record(stream, {type})      → {state(), stop() → Promise<Blob|null>}, ou null sans MediaRecorder.
+ *   record(stream, {type, slice}) → {state(), stop() → Promise<Blob|null>, seconds(), over}, ou null
+ *                               sans MediaRecorder. `over` : la promesse de la fin, que la page l'ait
+ *                               demandée ou que le périphérique soit parti (débranché, partage arrêté)
+ *                               — ce qui a été enregistré avant est GARDÉ. `slice` (ms) : rend
+ *                               l'enregistrement par morceaux au lieu de tout tenir jusqu'à la fin.
+ *   available('screen'), openScreen({sound}) → le PARTAGE D'ÉCRAN (écran, fenêtre ou onglet : c'est la
+ *                               personne qui choisit, dans la fenêtre du navigateur). À appeler DANS le
+ *                               clic. `sound` : le son de l'écran, quand le navigateur l'offre.
+ *   session([{kind, id, label, constraints, sound}]) → Promise<Session> : PLUSIEURS sources à la fois
+ *                               (`kind` 'camera' | 'microphone' | 'screen'), CHACUNE dans SON fichier,
+ *                               pour que la mise en page et le mixage se fassent après (2026-12-28,
+ *                               `ROADMAP §32.8` ①). Tout ou rien : une source refusée referme les
+ *                               autres, et l'erreur la nomme (`err.source`).
+ *     .sources()                [{id, kind, label, stream}] — de quoi les montrer avant de lancer.
+ *     .state()                  'ready' | 'recording' | 'stopped'
+ *     .start()                  tous les enregistreurs dans le même geste.
+ *     .stop()                   → Promise<[{id, kind, label, blob, seconds, lost}]>, et rend les
+ *                               périphériques. Tous les fichiers COMMENCENT AU MÊME INSTANT : aucun
+ *                               décalage n'est à appliquer (mesuré le 2026-12-28 sous Chromium, un
+ *                               éclair et un bip simultanés dans deux fichiers : 7 à 25 ms d'écart sur
+ *                               douze prises, moins d'une image ; corriger par l'événement `start` des
+ *                               enregistreurs, en retard de 55 ms, l'aggravait à 62). Reste le retard
+ *                               propre à chaque appareil réel, que seul le contenu peut dire.
+ *                               `lost` : la source s'est arrêtée avant les autres (`seconds` plus court).
+ *     .close()                  renonce : rien n'est rendu, les périphériques le sont.
+ *     `opts.onLost(source)`     dit à la page qu'une source vient de s'arrêter ; les autres continuent.
  *   explain(err, kind)          le message lisible d'un refus (celui d'`open` rendu tel quel).
  * Et en quittant la page (`pagehide`), tout flux ouvert par la brique est rendu : une page gardée
  * en cache par le navigateur ne garde pas la caméra allumée.
@@ -43,6 +68,15 @@
               remote: 'rediriger la webcam', used: 'La caméra est utilisée', input: 'videoinput', unnamed: 'Caméra' },
     microphone: { noun: 'Le micro', short: 'Micro', refused: 'Micro refusé : autorisez-le', none: 'Aucun micro détecté sur ce poste',
                   remote: "activer l'enregistrement audio à distance", used: 'Le micro est utilisé', input: 'audioinput', unnamed: 'Micro' },
+    // L'écran n'est pas un périphérique que l'on autorise une fois : la personne le choisit à chaque
+    // fois, et peut renoncer. Ses refus ont donc leurs propres phrases.
+    screen: { noun: "Le partage d'écran", short: "Partage d'écran", unnamed: 'Écran', said: {
+      NotAllowedError: "Partage d'écran annulé ou refusé : choisissez un écran, une fenêtre ou un onglet, puis « Partager ».",
+      InvalidStateError: "Le partage d'écran se demande par un clic : recommencez.",
+      NotFoundError: 'Aucun écran à partager sur ce poste.',
+      NotReadableError: 'Le système de ce poste empêche de capturer cet écran.',
+      unsupported: "Ce navigateur ne sait pas partager l'écran (c'est le cas des téléphones et des tablettes).",
+    } },
   };
   // L'adresse sécurisée de l'instance, dite dans le message quand la page est servie en http : son
   // adresse PUBLIQUE déclarée (`WAMA_PUBLIC_URL`, posée par base.html sur cette balise), si elle
@@ -54,10 +88,12 @@
   var open_ = [];                         // les flux ouverts par la brique, rendus au `pagehide`
 
   function words(kind) { return WORDS[kind] || WORDS.camera; }
+  function now() { return (global.performance && performance.now) ? performance.now() : Date.now(); }
   function kindOf(constraints) { return constraints && constraints.video ? 'camera' : 'microphone'; }
 
-  function available() {
-    return !!(global.isSecureContext && global.navigator && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  function available(kind) {
+    var need = kind === 'screen' ? 'getDisplayMedia' : 'getUserMedia';
+    return !!(global.isSecureContext && global.navigator && navigator.mediaDevices && navigator.mediaDevices[need]);
   }
 
   function explain(err, kind) {
@@ -67,13 +103,14 @@
       return w.noun + " n'est disponible qu'en connexion sécurisée : https" +
         (SECURE_ADDRESS ? ' (' + SECURE_ADDRESS + ')' : '') + " ou l'adresse localhost.";
     }
-    if (name === 'NotAllowedError' || name === 'SecurityError') {
+    if (w.said && w.said[name]) return w.said[name];
+    if (w.refused && (name === 'NotAllowedError' || name === 'SecurityError')) {
       return w.refused + " pour ce site (cadenas de la barre d'adresse › " + w.short + ').';
     }
-    if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+    if (w.none && (name === 'NotFoundError' || name === 'OverconstrainedError')) {
       return w.none + ' (en bureau à distance : ' + w.remote + ').';
     }
-    if (name === 'NotReadableError') return w.used + ' par une autre application.';
+    if (w.used && name === 'NotReadableError') return w.used + ' par une autre application.';
     return w.short + ' indisponible : ' + ((err && err.message) || name || 'erreur inconnue');
   }
 
@@ -121,11 +158,12 @@
     });
   }
 
+  function keep(stream) { open_.push(stream); return stream; }
+
   function open(constraints, opts) {
     opts = opts || {};
     var kind = kindOf(constraints);
     if (!available()) return Promise.reject(failure({ reason: 'insecure' }, kind));
-    var keep = function (stream) { open_.push(stream); return stream; };
     return navigator.mediaDevices.getUserMedia(constraints).then(keep, function (err) {
       var refused = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
       if (!opts.fallback || refused || !chose(constraints)) throw failure(err, kind);
@@ -134,6 +172,14 @@
         throw failure(again, kind);
       });
     });
+  }
+
+  function openScreen(opts) {
+    if (!available('screen')) {
+      return Promise.reject(failure({ reason: global.isSecureContext ? 'unsupported' : 'insecure' }, 'screen'));
+    }
+    return navigator.mediaDevices.getDisplayMedia({ video: true, audio: !!(opts && opts.sound) })
+      .then(keep, function (err) { throw failure(err, 'screen'); });
   }
 
   function devices(kind, opts) {
@@ -169,8 +215,13 @@
     return (t && t.getSettings) ? t.getSettings() : {};
   }
 
+  // Un écran partagé se nomme par ce que la personne a choisi : le navigateur ne donne qu'un
+  // identifiant technique (« screen:0:0 »).
+  var SURFACES = { monitor: 'Écran', window: 'Fenêtre', browser: 'Onglet' };
+
   function trackLabel(stream, kind) {
     var t = track(stream, kind || 'camera');
+    if (kind === 'screen') return SURFACES[trackSettings(stream, kind).displaySurface] || '';
     return (t && t.label) || '';
   }
 
@@ -188,26 +239,118 @@
   }
 
   function record(stream, opts) {
+    opts = opts || {};
     if (!stream || !global.MediaRecorder) return null;
-    var recorder, chunks = [];
+    var recorder, chunks = [], asked = false, began = now(), stopped = null, finish;
+    var over = new Promise(function (resolve) { finish = resolve; });
     try { recorder = new global.MediaRecorder(stream); } catch (_) { return null; }
     recorder.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
-    try { recorder.start(); } catch (_) { return null; }
-    var ended = null;
+    // Demandée ou non : un micro débranché arrête l'enregistreur de lui-même, et ce qu'il avait
+    // enregistré se perdait (`stop()` rendait null sur un enregistreur déjà arrêté, jusqu'au 2026-12-28).
+    recorder.onstop = function () {
+      stopped = now();
+      finish(asked || chunks.length
+        ? new Blob(chunks, { type: recorder.mimeType || opts.type || 'audio/webm' }) : null);
+    };
+    try { if (opts.slice) recorder.start(opts.slice); else recorder.start(); } catch (_) { return null; }
     return {
       state: function () { return recorder.state; },
+      seconds: function () { return ((stopped === null ? now() : stopped) - began) / 1000; },
+      over: over,
       stop: function () {
-        if (ended) return ended;
-        ended = new Promise(function (resolve) {
-          if (recorder.state === 'inactive') { resolve(null); return; }
-          recorder.onstop = function () {
-            resolve(new Blob(chunks, { type: recorder.mimeType || (opts && opts.type) || 'audio/webm' }));
-          };
-          recorder.stop();
-        });
-        return ended;
+        if (!asked && recorder.state !== 'inactive') { asked = true; recorder.stop(); }
+        return over;
       },
     };
+  }
+
+  // Un morceau par seconde : le navigateur range les morceaux hors de la mémoire de la page, qui sans
+  // cela tiendrait tout un cours filmé jusqu'à son dernier instant.
+  var SESSION_SLICE_MS = 1000;
+
+  function openSource(source) {
+    if (source.kind === 'screen') return openScreen({ sound: source.sound });
+    var wanted = source.constraints || true;
+    return open(source.kind === 'microphone' ? { audio: wanted } : { video: wanted });
+  }
+
+  function session(wanted, opts) {
+    opts = opts || {};
+    var sources = wanted.map(function (s, i) {
+      return { id: s.id || (s.kind + '-' + (i + 1)), kind: s.kind, label: s.label || '', ask: s,
+               stream: null, take: null, lost: false };
+    });
+    var state = 'ready';
+    function closeAll() { sources.forEach(function (s) { close(s.stream); }); }
+
+    // Les écrans D'ABORD, et le premier dans l'appel même : le navigateur ne les donne que dans le clic,
+    // que la question posée pour la caméra ou le micro laisserait expirer.
+    var order = sources.filter(function (s) { return s.kind === 'screen'; })
+      .concat(sources.filter(function (s) { return s.kind !== 'screen'; }));
+    function openFrom(i) {
+      if (i === order.length) return Promise.resolve();
+      var s = order[i];
+      return openSource(s.ask).then(function (stream) {
+        s.stream = stream;
+        s.label = s.label || trackLabel(stream, s.kind) || words(s.kind).unnamed;
+        return openFrom(i + 1);
+      }, function (err) {
+        closeAll();
+        err.source = s.id;
+        throw err;
+      });
+    }
+
+    function start() {
+      if (state !== 'ready') return;
+      sources.forEach(function (s) { s.take = record(s.stream, { slice: SESSION_SLICE_MS }); });
+      var mute = sources.filter(function (s) { return !s.take; })[0];
+      if (mute) {
+        state = 'stopped';
+        closeAll();
+        var err = new Error('Ce navigateur ne sait pas enregistrer « ' + mute.label + ' ».');
+        err.source = mute.id;
+        err.explained = true;
+        throw err;
+      }
+      state = 'recording';
+      sources.forEach(function (s) {
+        s.take.over.then(function () {
+          if (state !== 'recording') return;
+          close(s.stream);
+          if (opts.onLost) { try { opts.onLost({ id: s.id, kind: s.kind, label: s.label }); } catch (_) {} }
+        });
+      });
+    }
+
+    var ended = null;
+    function stop() {
+      if (ended) return ended;
+      if (state !== 'recording') { close_(); return Promise.resolve([]); }
+      state = 'stopped';
+      sources.forEach(function (s) { if (s.take.state() === 'inactive') s.lost = true; });
+      ended = Promise.all(sources.map(function (s) { return s.take.stop(); })).then(function (blobs) {
+        closeAll();
+        return sources.map(function (s, i) {
+          return { id: s.id, kind: s.kind, label: s.label, blob: blobs[i], seconds: s.take.seconds(), lost: s.lost };
+        });
+      });
+      return ended;
+    }
+
+    function close_() { state = 'stopped'; closeAll(); }
+
+    return openFrom(0).then(function () {
+      return {
+        sources: function () {
+          return sources.map(function (s) { return { id: s.id, kind: s.kind, label: s.label, stream: s.stream }; });
+        },
+        state: function () { return state; },
+        start: start,
+        stop: stop,
+        close: close_,
+      };
+    });
   }
 
   if (global.addEventListener) {
@@ -217,6 +360,7 @@
   global.WamaCapture = {
     available: available,
     open: open,
+    openScreen: openScreen,
     close: close,
     devices: devices,
     permission: permission,
@@ -225,6 +369,7 @@
     zoomRange: zoomRange,
     setZoom: setZoom,
     record: record,
+    session: session,
     explain: explain,
   };
 })(window);

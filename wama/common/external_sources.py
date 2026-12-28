@@ -520,6 +520,10 @@ class ExternalSource:
     #: Fabien, 2026-11-15), lues par l'audit des licences (`license_audit.service_terms`). N'y
     #: écrire qu'une adresse VÉRIFIÉE sur le site du service ; '' = conditions non établies.
     terms_url: str = ''
+    #: Un PROGRAMME que la personne installe sur son poste : la page de téléchargement de son éditeur
+    #: (Fabien, 2026-12-28 : « on propose juste le lien, l'utilisateur installe et WAMA se connecte »).
+    #: WAMA ne télécharge ni n'installe rien. À déclarer seulement pour un programme que WAMA sait relier.
+    download_page: str = ''
     #: Document portant l'intention, quand elle est écrite quelque part.
     doc: str = ''
 
@@ -728,6 +732,7 @@ SOURCES: tuple[ExternalSource, ...] = (
                  "with it: find a shader node by its `type` ('BSDF_PRINCIPLED'), never by its name, and "
                  "raise an error when something is missing instead of skipping it",
         when_off="L'assistant répond normalement, sans pouvoir piloter Blender.",
+        download_page='https://www.blender.org/download/',
         doc='docs/construction/suivi/ROADMAP.md'),
 
     # ── Fournisseurs LLM distants ───────────────────────────────────────────────────────

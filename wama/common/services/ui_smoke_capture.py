@@ -1,4 +1,4 @@
-"""Scénario nocturne `ui` — la CAPTURE caméra / micro (`common/js/wama-capture.js`, 2026-10-26).
+"""Scénario nocturne `ui` — la CAPTURE caméra / micro / écran (`common/js/wama-capture.js`, 2026-10-26).
 
 Pourquoi au navigateur : la brique n'agit que dans une page servie, sur un vrai périphérique. Ses
 tests V8 (`tests_capture`) tiennent le contrat ; ce scénario tient les CONSOMMATEURS, avec la caméra
@@ -8,7 +8,9 @@ et le micro SIMULÉS de Chromium :
      de la card sans rien envoyer, « Ajouter à la file » envoie l'audio à `save_realtime` (geste
      explicite, 2026-11-29) — envoi intercepté et refusé : aucune card n'est créée ;
   3. le temps réel du FACE ANALYZER liste les caméras par leur nom, s'y connecte avec UN seul flux
-     (la demande des noms ne reste plus ouverte) et le rend en quittant la page (`pagehide`).
+     (la demande des noms ne reste plus ouverte) et le rend en quittant la page (`pagehide`) ;
+  4. PLUSIEURS SOURCES à la fois (2026-12-28) : micro, caméra et partage d'écran RÉEL du navigateur, un
+     fichier lisible par source, de même durée, et tout rendu à l'arrêt.
 Les transcriptions sont rendues vides sans atteindre le service vocal. Zéro erreur JS.
 L'enregistrement de la médiathèque est gardé par `synthesizer.voice_library_pick` (jusqu'au WAV) et
 les mains par `common.scene.<clé>.ui` : ils ne se répètent pas ici.
@@ -27,6 +29,26 @@ JS_COUNT_STREAMS = """(() => {
     live: () => streams.flatMap(s => s.getTracks()).filter(t => t.readyState === 'live').length };
   md.getUserMedia = c => { window.__wamaStreams.calls++; return real(c).then(s => { streams.push(s); return s; }); };
 })()"""
+#: Une session de trois sources ; chaque fichier est RELU par le navigateur (une image décodée, un son
+#: décodé) : un fichier qui a une taille peut être illisible.
+JS_SESSION = """async () => {
+  const s = await WamaCapture.session([{kind: 'microphone'}, {kind: 'camera'}, {kind: 'screen'}]);
+  const streams = s.sources().map(x => x.stream);
+  s.start(); await new Promise(r => setTimeout(r, 2500));
+  const files = await s.stop();
+  const read = async f => {
+    if (f.kind === 'microphone') {
+      const audio = await new AudioContext().decodeAudioData(await f.blob.arrayBuffer());
+      return audio.duration > 1;
+    }
+    const v = document.createElement('video'); v.muted = true; v.src = URL.createObjectURL(f.blob);
+    await new Promise((ok, ko) => { v.onloadeddata = ok; v.onerror = () => ko(new Error(f.id + ' illisible')); });
+    return v.videoWidth > 0;
+  };
+  const out = [];
+  for (const f of files) out.push({id: f.id, label: f.label, seconds: f.seconds, lost: f.lost, readable: await read(f)});
+  return {files: out, live: streams.flatMap(x => x.getTracks()).filter(t => t.readyState === 'live').length};
+}"""
 JS_STREAMS = "window.__wamaStreams ? {calls: window.__wamaStreams.calls, live: window.__wamaStreams.live()} : null"
 
 
@@ -89,6 +111,17 @@ def check_capture():
                     faults.append(f"dictée : état {state}, flux {during} puis {after}")
                 else:
                     steps.append('dictée : un micro ouvert puis rendu')
+
+                # 4. Plusieurs sources à la fois, sur la même page.
+                took = page.evaluate(JS_SESSION)
+                files = took['files']
+                spread = max(f['seconds'] for f in files) - min(f['seconds'] for f in files)
+                if [f['id'] for f in files] != ['microphone-1', 'camera-2', 'screen-3'] or took['live'] \
+                        or spread > 0.25 or any(f['lost'] or not f['readable'] or not f['label'] for f in files):
+                    faults.append(f"plusieurs sources : {took}")
+                else:
+                    steps.append(f"trois sources à la fois ({', '.join(f['label'] for f in files)}), "
+                                 f"un fichier lisible chacune, {round(spread * 1000)} ms d'écart de durée")
                 page.close()
 
                 # 2. Le Speak du transcriber : écouter, enregistrer — l'arrêt REMPLIT le port « En
@@ -157,7 +190,8 @@ def register_capture_scenarios():
     from wama.common.services.nightly_tests import register
     register(
         id='common.capture.ui', app='common', stage='ui',
-        description=("Capture caméra / micro (brique commune) : la dictée de l'assistant, le Speak du "
+        description=("Capture caméra / micro / écran (brique commune) : trois sources à la fois, un fichier "
+                     "lisible chacune ; la dictée de l'assistant, le Speak du "
                      "transcriber (l'arrêt remplit la card, « Ajouter à la file » envoie) et le Face "
                      "Analyzer ouvrent leur "
                      "périphérique simulé et le rendent — un seul flux chacun, zéro erreur JS"),

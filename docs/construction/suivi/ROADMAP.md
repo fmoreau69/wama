@@ -11806,7 +11806,20 @@ formats et qualités.
   réimplémenter OBS Studio dans WAMA […] Je vois plusieurs voies : intégration complète sous forme d'app,
   intégration sous forme de plugin, connexion MCP »* ; usages visés : pistes, périphériques, flux partout dans
   WAMA, direct, cours en ligne, tutoriels). Étude faite, rien de construit.
-  ⏳ `decision:capture-regie-obs` — retenir l'ordre ① à ④ ci-dessous, et l'app de capture est-elle le Recorder de Data (D5) ?
+  ✅ **Décidé par Fabien le 2026-12-28** (ex-question « capture-regie-obs ») : l'ordre ① à ④ ci-dessous est retenu, et
+  l'app de capture EST le **Recorder** : *« l'application d'enregistrement multi-sources média et data »*, UNE app.
+  Elle referme son hésitation du 2026-12-07, restée sans trace : *« il y aura une app Recording et une app Streaming.
+  Recording pour enregistrer directement de la donnée, Streaming pour récupérer les flux de données depuis LSL,
+  RTMaps, UnrealEngine, etc. Ou peut-être Recording et Streaming dans la même app, pas encore décidé »*. Ce qui en
+  découle des décisions déjà écrites :
+  - *un seul domaine* : capture directe et flux sont deux natures de SOURCE d'un même déroulé, pas deux déroulés
+    (`MODES_QUEUE_UX §2bis`) ; deux domaines interdiraient d'enregistrer une caméra et un flux LSL sur le même axe ;
+  - *une prise = UNE card*, une piste par source (`WAMA_QUALITE` D-g, 2026-12-08), jamais une card par fichier ;
+  - *le direct entre par le port « En direct »* de la card d'entrée et la page « Direct » (`CARD_DESIGN`) : rien ne
+    devient une card sans « Ajouter à la file » ;
+  - *un logiciel tiers à installer* (OBS, Blender, LSL, RTMaps) : WAMA propose le LIEN officiel, la personne installe,
+    WAMA se connecte (Fabien, même jour). ✅ Le champ vit au registre des sources (`ExternalSource.download_page`),
+    affiché sur « Sources externes » ; déclaré pour Blender seul, le seul que WAMA sache relier aujourd'hui.
   - *Lu à la source le 2026-12-27* : OBS 33.0.3, GPL-2.0 ou ultérieure (en-tête d'`obs-main.cpp`), donc
     compatible avec l'AGPL-3.0 de WAMA. Une API complète y est DÉJÀ incluse depuis la version 28 (`obs-websocket`,
     port 4455, mot de passe) : environ 150 requêtes (scènes, sources, périphériques, pistes, filtres,
@@ -11817,7 +11830,36 @@ formats et qualités.
   - *Pas d'OBS embarqué* : c'est un logiciel de bureau (C++, Qt). Les caméras et les micros sont sur le poste de
     l'utilisateur, pas sur le serveur ; son moteur ne tourne pas sans écran de façon prise en charge, ses liaisons
     Node ne visent que Windows et macOS (`obs-studio-node`), et l'embarquer ferait de WAMA le mainteneur d'une copie.
-  - *Ordre proposé* : ① la capture SIMPLE, sans rien installer : `WamaCapture` apprend l'écran
+  - **Avis du concile du 2026-12-28** (4 agents, relecture croisée, sous le compte de Fabien ; `gemma-4-31b` deux fois,
+    le couloir Albert de `critique` étant indisponible, `gpt-oss-120b`, `qwen4` local — le mieux classé ; arbitre
+    `qwen-3.8-27b`). Quatre questions ouvertes, son avis, puis ce que la confrontation au code en laisse :
+    ⏳ `decision:recorder-registre-appareils` — UN registre des appareils, le rôle (source, commande, les deux) porté par chaque PISTE ?
+    Unanime. Le rôle sur la piste et non sur l'appareil répond au clavier MIDI, qui s'enregistre ET commande. Reste à
+    vérifier qu'un appareil garde un identifiant stable d'une visite à l'autre dans le navigateur.
+    ⏳ `decision:recorder-flux-du-poste` — flux LSL, RTMaps, Unreal : import après coup en première version, direct ensuite par ② ?
+    Unanime. L'outil habituel enregistre, WAMA importe et aligne ; un relais au poste, s'il s'écrit un jour, parle le
+    protocole du serveur de flux de ②, jamais un format à lui. `.rec` et `.wdat` se lisent déjà, `.xdf` (LSL) est à
+    écrire. Le décalage réel entre un enregistreur tiers et une prise du navigateur n'est pas mesuré.
+    ⏳ `decision:recorder-monde` — le Recorder se range-t-il sous « Données » ou sous « Transversal » dans le menu ?
+    Unanime pour « Données » (la finalité est l'acquisition, `WAMA_MANIFEST_SPEC §1.1`). ⚠ L'arbitre craint une file
+    sans lots dans ce monde : faux, le monde ne décide que du menu, des couleurs et des droits (lecteurs
+    d'`app_registry.app_world`), la file est commune. Réserve de la session : quelqu'un qui filme un cours ne
+    cherchera pas sous « Données ». Sortie, unanime moins une voix : une card, ses médias en fichiers, ses données en
+    `.wdat`, un seul axe — pas de conteneur unique.
+    ⏳ `decision:recorder-longues-prises` — garder la prise sur le poste au fil de l'eau ET l'envoyer par petits morceaux, dès la première version ?
+    Partagé (trois voix pour écrire sur le disque du poste puis envoyer à la fin, une pour tout garder dans le
+    navigateur en limitant la durée, suivie par l'arbitre). ⚠ Tous écartent l'envoi progressif parce que le serveur
+    coupe à 120 s : l'argument est à l'envers, c'est UN gros envoi final qui bute sur cette limite, pas des morceaux de
+    quelques secondes. Et aucun n'a vu le stockage privé du navigateur (OPFS) : sans installation ni autorisation à
+    demander, présent dans les trois navigateurs depuis mars 2023. Proposition de la session : l'employer en secours
+    (un onglet fermé ne perd plus rien) et envoyer pendant la prise.
+  - *État de ①* : ✅ la BRIQUE, le 2026-12-28 (`WamaCapture.openScreen`, `WamaCapture.session`) : écran, caméras et
+    micros à la fois, un fichier par source, tous commençant au même instant ; une source qui s'arrête garde ce
+    qu'elle a enregistré et n'arrête pas les autres. Mesuré sous Chromium, un éclair et un bip simultanés dans deux
+    fichiers : 7 à 25 ms d'écart ; aucun décalage à appliquer. Rejoué chaque nuit (`common.capture.ui`).
+    ⏳ L'APP elle-même (route du bac à sable, `ROUTE §10.5`), et l'envoi au serveur PENDANT la prise : aujourd'hui un
+    onglet fermé perd l'enregistrement. Le partage d'écran n'existe pas sur téléphone ni tablette.
+  - *Ordre retenu* : ① la capture SIMPLE, sans rien installer : `WamaCapture` apprend l'écran
     (`getDisplayMedia`) et plusieurs sources à la fois, chacune gardée sur SA piste de l'axe commun, la mise en
     page se faisant après, donc modifiable. ② Un serveur de flux par la route `library` : MediaMTX (MIT ; reçoit
     WHIP, RTMP, SRT, RTSP ; rend WebRTC et HLS ; enregistre ; demande ses droits à WAMA par HTTP) : c'est LUI
