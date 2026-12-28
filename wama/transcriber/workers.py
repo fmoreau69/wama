@@ -239,6 +239,10 @@ def _transcribe_maybe_chunked(backend, audio_path: str, duration: float, kwargs:
     if kept:
         return _transcribe_kept(backend, audio_path, kwargs, kept)
     cap = getattr(backend, 'max_audio_seconds', None)
+    if cap and not duration:
+        # Durée INCONNUE n'est pas « court » (2026-12-28) : 26 min passées d'un bloc à un moteur de 30 s.
+        from wama.common.utils.audio_decode import probe_duration_seconds
+        duration = probe_duration_seconds(audio_path)
     if not cap or not duration or duration <= cap:
         return backend.transcribe(audio_path=audio_path, **kwargs)
 

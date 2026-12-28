@@ -435,6 +435,35 @@ class IngestFilledFieldsTest(SimpleTestCase):
         self.assertAlmostEqual(2.0, item.duration, delta=0.05)
         self.assertIn('duration', item.saved)
 
+    def test_an_entry_already_there_has_its_missing_duration_read_at_launch(self):
+        """2026-12-28 : an evaluation card born of a copy carried 0 s ; its 26 minutes went to the engine
+        in one piece."""
+        from types import SimpleNamespace
+        target = SimpleNamespace(name='a.wav', path='/x/a.wav')
+        for held, expected in ((0.0, 2.0), (7.0, 7.0)):
+            item = SimpleNamespace(pk=1, source_url='', input_file=target, duration=held,
+                                   save=mock.Mock())
+            spec = {'target': 'input_file', 'duration_field': 'duration'}
+            with mock.patch.object(source_ingest, '_spec', return_value=spec), \
+                    mock.patch('wama.common.utils.media_probe.probe_media',
+                               return_value={'duration': 2.0}):
+                self.assertIsNone(source_ingest.ensure_local_input(item))
+            self.assertEqual(expected, item.duration)
+            self.assertEqual(not held, item.save.called)
+
+    def test_a_copy_keeps_the_duration_its_model_declares(self):
+        """A copy has the same media : its duration is a fact of the input, never of the result."""
+        from wama.common.utils.batch_views import element_declaration
+        checked = 0
+        for model in django_apps.get_models():
+            field = (getattr(model, 'WAMA_INGEST', None) or {}).get('duration_field')
+            declared = element_declaration(model) if field else None
+            if declared and not model._meta.app_label[-3:-2] == '_':
+                checked += 1
+                with self.subTest(model=model._meta.label):
+                    self.assertNotIn(field, declared.get('reset_on_duplicate') or {})
+        self.assertGreaterEqual(checked, 2, 'no declared duration : this check would pass on nothing')
+
     def test_without_the_key_the_duration_is_left_alone(self):
         item = self._ingest({'source': 'source_url', 'target': 'input_file', 'mode': 'audio'})
         self.assertEqual(0.0, item.duration)

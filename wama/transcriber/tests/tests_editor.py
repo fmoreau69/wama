@@ -236,6 +236,7 @@ class TranscriptionTaskOnSkeletonTest(TestCase):
         asr.name = 'fake'
         # Une capacité se DÉCLARE : un MagicMock répondrait « vrai » à toute question.
         asr.supports_vad_filter = False
+        asr.max_audio_seconds = None
         asr.load.return_value = True
         asr.transcribe.return_value = TranscriptionResult(
             success=not fail, text='bonjour à tous', language='fr', error='boom' if fail else None,
@@ -492,6 +493,29 @@ class TranscriptionTaskOnSkeletonTest(TestCase):
         self.assertEqual('pass 1\npass 2', result.text)
         self.assertAlmostEqual(1.0, ratios[-1])
         self.assertAlmostEqual(0.6, ratios[0], msg='the first pass is 1.5 s of 2.5 s kept')
+
+    def test_an_unknown_duration_is_read_never_taken_for_a_short_one(self):
+        """2026-12-28 : a card at 0 s sent 26 minutes in one piece to an engine bounded at 30 s."""
+        import tempfile
+        from types import SimpleNamespace
+
+        import numpy as np
+        import soundfile as sf
+        from wama.common.backends.speech_to_text_base import TranscriptionResult
+        from wama.transcriber import workers
+        heard = []
+
+        def transcribe(audio_path, **kwargs):
+            heard.append(sf.info(audio_path).duration)
+            return TranscriptionResult(True, 'x', language='fr', segments=[])
+        backend = SimpleNamespace(max_audio_seconds=30, transcribe=transcribe)
+        with tempfile.TemporaryDirectory() as folder:
+            path = f'{folder}/seventy.wav'
+            sf.write(path, np.zeros(70 * 8000, dtype='float32'), 8000)
+            workers._transcribe_maybe_chunked(backend, path, 0.0, {})
+        self.assertGreaterEqual(len(heard), 3)
+        self.assertLessEqual(max(heard), 30.01)
+        self.assertAlmostEqual(70.0, sum(heard), delta=0.1)
 
     def test_long_audio_is_cut_in_a_pause_not_at_a_fixed_interval(self):
         """2026-10-02: fixed 30 s cuts sliced a word at every limit; LinTO, trained on utterances

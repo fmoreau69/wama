@@ -83,7 +83,7 @@ def transcribe_audio(
         user:            Celui pour qui un modèle DISTANT est appelé (sa clé, ses droits) — un
                          distant sans utilisateur est refusé : il partirait avec la clé de l'instance.
         duration:        Durée de l'audio (s) : au-delà de ce qu'un moteur accepte, l'audio est
-                         découpé (règle du transcriber). 0 = inconnue, pas de découpage.
+                         découpé (règle du transcriber). 0 = inconnue : elle se lit du fichier.
         kept:            La coupe d'une card en POINTAGES sur `audio_path` (`[[début, fin], …]`,
                          `TaskContext.kept_ranges`) : seules ces plages sont entendues, par la
                          route du transcriber sous une coupe (`workers._transcribe_maybe_chunked`), et les
@@ -120,6 +120,9 @@ def transcribe_audio(
         # règle du transcriber, reprise telle quelle (un moteur illimité — Whisper — passe en direct).
         from wama.transcriber.workers import (_transcribe_maybe_chunked, language_options,
                                               language_plan)
+        if not duration and getattr(backend, 'max_audio_seconds', None):
+            from wama.common.utils.audio_decode import probe_duration_seconds
+            duration = probe_duration_seconds(audio_path)
         if not language and ctx is not None and getattr(backend, 'max_audio_seconds', None):
             kwargs.update(language_options(language_plan(
                 audio_path, backend, duration=float(duration or 0), kept=kept,

@@ -5886,6 +5886,13 @@ débruitage, génération de texte (une seule note de code).
      modèle gardent leur place à la nuit.
   Mesuré en lecture seule sur les échecs écrits : 21 deviennent dus sans délai (16 VibeVoice-ASR-HF, 4 Fluid Speech, 1 LinTO), 19 non
   (Cohere Transcribe 2.0, qu'aucun moteur ne sert).
+  7. *Une durée à 0 n'est pas « court »* (même jour, vu à la reprise des mesures) : les cards des lots, nées d'un import ou d'un double,
+     portaient 0 s, et le découpage du Transcriber prenait 0 pour un audio court. Cinq passes ont manqué de mémoire (26 min d'un bloc,
+     22,8 Go demandés). La durée se lit désormais en tête de tâche (`source_ingest._learn_missing_duration`, champ déclaré `duration_field`),
+     un double garde la sienne, et les deux découpages la lisent du fichier si elle manque. Gardes : `tests_source_ingest`, `tests_editor`.
+     ⏳ `decision:notes-sans-decoupage` : 49 notes RÉUSSIES depuis le 20/12 ont été prises d'un seul bloc au-delà de la borne du moteur
+     (Qwen3-ASR 0.6B 19, Parakeet 15, Kyutai 8, LinTO 7, dont deux textes vides) ; elles sous-notent ces moteurs. Les remesurer remplace
+     des notes en base : accord de Fabien. Whisper et FrWhisper, sans borne, ne sont pas touchés.
 
 ---
 

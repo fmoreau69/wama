@@ -136,8 +136,8 @@ _bv = make_batch_views(
     params_fields=SETTINGS_FIELDS, schema=_SCHEMA,
     item_model=BatchTranscriptItem, fk_name='transcript',
     reset_on_start=_reset_and_clear_progress,
+    # Ni la durée ni les propriétés de l'audio : le double a le même (2026-12-28, `WAMA_QUALITE §10.14`).
     reset_on_duplicate={**DEFAULT_RESET, 'language': '', 'text': '', 'used_backend': '',
-                        'properties': '', 'duration_seconds': 0, 'duration_display': '',
                         'summary': '', 'coherence_notes': '', 'coherence_suggestion': '',
                         # La CORRECTION est celle du résultat de la source, que la copie n'a pas :
                         # gardée, elle masquait la transcription du double une fois relancé (lot

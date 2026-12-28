@@ -302,6 +302,20 @@ def _wait_for_running_download(instance, spec):
     return target.name if target and target.name else None
 
 
+def _learn_missing_duration(instance, spec) -> None:
+    """La durée DÉCLARÉE (`duration_field`) d'une entrée déjà là, quand personne ne l'a lue — une card née
+    d'un double, d'un import dont la page n'a jamais été ouverte. Le découpage d'un audio, l'avancement et la
+    durée max en dépendent (2026-12-28 : 112 cards d'évaluation à 0 s). Ne lève jamais."""
+    field = spec.get('duration_field')
+    if not field or getattr(instance, field, None):
+        return
+    try:
+        from wama.common.utils.media_probe import learn_duration
+        learn_duration(instance, getattr(instance, spec['target']).path, field)
+    except Exception as exc:
+        logger.warning("[source_ingest] durée de %s illisible : %s", instance.pk, exc)
+
+
 def ensure_local_input(instance, *, console=None, derive=None):
     """Si `instance` déclare `WAMA_INGEST` et a une URL dans son champ source mais
     pas de fichier dans son champ target, télécharge et sauve. No-op sinon.
@@ -323,7 +337,10 @@ def ensure_local_input(instance, *, console=None, derive=None):
     target_field = spec['target']
     mode = spec.get('mode', 'media')
     url = _source_url(instance, spec)
-    if _has_target(instance, spec) or not url:
+    if _has_target(instance, spec):
+        _learn_missing_duration(instance, spec)
+        return None
+    if not url:
         return None
 
     from django.core.cache import cache
