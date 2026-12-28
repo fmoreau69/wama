@@ -767,7 +767,7 @@ def _forget_job(job):
     from wama.common.utils.work_dir import purge_job_dir
     cache.delete(f"avatarizer_progress_{job.id}")
     freed = purge_job_dir(
-        Path(settings.MEDIA_ROOT) / app_media_dir('avatarizer', job.user_id, 'output'), job.pk)
+        Path(settings.MEDIA_ROOT) / app_media_dir('avatarizer', job.user_id, 'output'), job.pk, card=job)
     if freed:
         logger.info("[avatarizer] job_%s : %.1f Mo de fichiers de job libérés", job.pk, freed / 1048576)
 

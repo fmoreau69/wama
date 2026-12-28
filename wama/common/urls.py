@@ -211,6 +211,8 @@ urlpatterns = [
     path('api/access/', views.api_access, name='api_access'),
     path('api/lineage/', views.api_lineage, name='api_lineage'),
     path('api/access/request/', views.api_access_request, name='api_access_request'),
+    # « Créer ma version » d'une card reçue en « Modification » (`services/forks.py`, 2026-12-28).
+    path('api/own-version/', views.api_own_version, name='api_own_version'),
     path('requests/<int:pk>/', views.access_request_page, name='access_request'),
     path('requests/<int:pk>/answer/', views.api_access_request_answer, name='access_request_answer'),
     # VERROU DOUX d'une card en collaboration (E4, 2026-10-03).

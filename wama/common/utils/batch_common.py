@@ -509,6 +509,8 @@ def build_batches_list(user, *, batch_model, work_attr, items_related='items',
             # recompté EN MÉMOIRE (jamais sauvé) — un lot réduit à une card s'affiche alors en card
             # seule (`is_unitary`), sans toucher aux gabarits.
             shown = {e.pk for e in visible_members(user, batch, [it.elem for it in items if it.elem])}
+            # … moins celles que la version de la personne remplace (mode « Modification », `services/forks.py`).
+            shown -= arrangement.get('replaced_cards') or set()
             items = [it for it in items if it.elem and it.elem.pk in shown]
             if not items:
                 continue

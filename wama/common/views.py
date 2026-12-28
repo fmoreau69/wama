@@ -2905,7 +2905,7 @@ def api_replace_grant(request):
     étape que le pipeline de la card ne connaît pas n'obtient rien."""
     from wama.common.utils.preview_registry import PreviewRegistry
     from wama.common.utils.process_control import grant_kept_upstreams, grant_replace
-    from wama.common.utils.scoping import editable_or_404
+    from wama.common.utils.scoping import can_edit, changeable_or_404
 
     surface = request.POST.get('surface') or ''
     model = PreviewRegistry.get_model(surface)
@@ -2914,12 +2914,13 @@ def api_replace_grant(request):
     pk = request.POST.get('pk')
     if not str(pk or '').isdigit():
         return JsonResponse({'error': 'pk manquant'}, status=400)
-    card = editable_or_404(model, request.user, pk=int(pk))
     process = str(request.POST.get('keep_upstreams') or '')
+    card = changeable_or_404(model, request.user, pk=int(pk))
     # L'accord d'ARRÊT ne se donne qu'à sa propre confirmation : un POST qui porte la réponse
     # « ne pas rejouer » vient d'une card vue hors traitement — partie entre-temps, son ▶ est
     # refusé « déjà en cours », comme avant (relecteur neuf du 2026-12-24).
-    running = getattr(card, 'status', None) == 'RUNNING' and not process
+    # En « Modification », la version de la personne partira à côté : rien de l'originale ne s'arrête.
+    running = getattr(card, 'status', None) == 'RUNNING' and not process and can_edit(request.user, card)
     if running:
         grant_replace(model, card.pk, request.user)
     kept = False
@@ -2987,6 +2988,23 @@ def api_access_request(request):
     except AccessRequestRefused as exc:
         return JsonResponse({'requested': False, 'reason': str(exc)})
     return JsonResponse({'requested': True, 'id': grant.pk})
+
+
+@login_required
+@require_POST
+def api_own_version(request):
+    """POST `surface`, `pk` — « Créer ma version » d'une card reçue en mode « Modification » (`services/forks.py`,
+    2026-12-28) : celle que son premier changement créerait, demandée d'avance. `{own}` : la sienne, neuve ou non."""
+    from wama.common.services.forks import writable
+    from wama.common.utils.preview_registry import PreviewRegistry
+    from wama.common.utils.scoping import changeable_or_404
+    model, pk = PreviewRegistry.get_model(request.POST.get('surface') or ''), request.POST.get('pk') or ''
+    if model is None or not pk.isdigit():
+        return JsonResponse({'error': 'élément introuvable'}, status=404)
+    own = writable(request.user, changeable_or_404(model, request.user, pk=pk))
+    if own.pk == int(pk):
+        return JsonResponse({'error': 'vous modifiez déjà cette card directement'}, status=409)
+    return JsonResponse({'success': True, 'original': int(pk), 'own': own.pk})
 
 
 def _erasure_copies_pending(grant, obj):
@@ -3872,7 +3890,7 @@ def api_setting_tracks(request, surface: str, pk: int):
     from wama.common.services.card_history import page_place
     from wama.common.utils import setting_tracks as brick
     from wama.common.utils.preview_registry import PreviewRegistry
-    from wama.common.utils.scoping import editable_or_404, visible_or_404
+    from wama.common.utils.scoping import changeable_or_404, visible_or_404
 
     if request.method not in ('GET', 'POST'):
         return JsonResponse({'error': 'GET ou POST'}, status=405)
@@ -3880,15 +3898,17 @@ def api_setting_tracks(request, surface: str, pk: int):
     if element_model is None:
         return JsonResponse({'error': f"surface inconnue : {surface}"}, status=404)
     if request.method == 'POST':
-        item = editable_or_404(element_model, request.user, pk=pk)
+        from wama.common.services.forks import writing
+        item = changeable_or_404(element_model, request.user, pk=pk)
         try:
             body = json.loads(request.body or b'{}')
         except ValueError:
             return JsonResponse({'error': 'corps JSON illisible'}, status=400)
         try:
-            keys = setting_tracks.set_track(item, str(body.get('name') or ''), body.get('keys') or [],
-                                            user=request.user,
-                                            place=page_place(body.get('place'), default=''))
+            with writing(request.user, item) as own:   # en « Modification » : sa version, sauf piste refusée
+                keys = setting_tracks.set_track(own, str(body.get('name') or ''),
+                                                body.get('keys') or [], user=request.user,
+                                                place=page_place(body.get('place'), default=''))
         except ValueError as refusal:
             return JsonResponse({'error': str(refusal)}, status=400)
         return JsonResponse({'success': True, 'name': body.get('name'), 'keys': keys})
@@ -3902,7 +3922,7 @@ def api_setting_tracks(request, surface: str, pk: int):
         settings_[name] = {'label': label, 'honoured': how,
                            'base': json_safe(setting_tracks.base_of(item, name))}
     from django.urls import reverse
-    from wama.common.utils.scoping import can_edit
+    from wama.common.utils.scoping import can_change
     # Les LIGNES d'un éditeur de pistes (la page d'édition, `brick-item-settings.js`, 2026-12-06,
     # `ROUTE §10.7.15` ②) : celles que l'aperçu dit à sa zone temporelle (`face_entries`) — et, pour
     # qui peut modifier la card, où poser un geste : la route d'action des marques, la même.
@@ -3912,7 +3932,7 @@ def api_setting_tracks(request, surface: str, pk: int):
                          'lanes': setting_tracks.face_entries(item),
                          **({'edit_url': reverse('common:api_marks_edit', args=[surface, pk]),
                              'history_url': reverse('common:api_card_history', args=[surface, pk])}
-                            if allowed and can_edit(request.user, item) else {})})
+                            if allowed and can_change(request.user, item) else {})})
 
 
 @login_required

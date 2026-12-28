@@ -62,11 +62,18 @@ def owns_file(instance, file_name: str) -> bool:
     une fois, pour toutes les apps. Le domicile vient de `app_media_dir` — jamais recomposé.
     """
     owner = _owner_id(instance)
-    if owner is None or not file_name:
-        return False
+    return owner is not None and home_owner(instance, file_name) == owner
+
+
+def home_owner(instance, file_name: str):
+    """L'identifiant du compte chez qui vit `file_name`, dans l'app de `instance` ; None hors de chez l'app. La version
+    d'une personne (`services/forks.py`) désigne les fichiers de l'originale, rangés chez SON propriétaire."""
     from wama.common.utils.media_paths import app_media_dir
-    home = app_media_dir(instance._meta.app_label, owner, '')
-    return file_name.replace('\\', '/').startswith(home)
+    name = str(file_name or '').replace('\\', '/')
+    owner = next((part for part in name.split('/') if part.isdigit()), None)
+    if owner is None or not name.startswith(app_media_dir(instance._meta.app_label, int(owner), '')):
+        return None
+    return int(owner)
 
 
 def safe_delete_file(instance, field_name: str) -> bool:
@@ -101,7 +108,10 @@ def safe_delete_file(instance, field_name: str) -> bool:
         return False
 
     file_name = field.name          # relative path stored in the DB column
-    if not owns_file(instance, file_name) or is_shared_elsewhere(instance, field_name, file_name):
+    if not owns_file(instance, file_name):
+        release_card_file(instance, field_name)      # celui d'une originale partie : libéré pour son propriétaire
+        return False
+    if is_shared_elsewhere(instance, field_name, file_name):
         return False
     try:
         from wama.common.services.light_inputs import drop_pointer
@@ -129,7 +139,8 @@ def release_card_file(instance, field_name: str) -> bool:
     (décision de Fabien, 2026-09-30 — `common/services/released_files.py`).
 
     Mêmes deux règles que `safe_delete_file`, qui décident si le fichier DEVIENT orphelin :
-      * il appartient à la card (`owns_file`) — un fichier qu'elle ne faisait que RÉFÉRENCER
+      * il vit chez l'app (`home_owner`), et c'est à qui il appartient qu'il est annoncé : la dernière version
+        d'une card retirée libère le fichier de l'ORIGINALE pour le propriétaire de celle-ci — un fichier qu'elle ne faisait que RÉFÉRENCER
         (temp, médiathèque, montage) reste à sa place et n'est pas signalé : il a son propre maître ;
       * aucune autre ligne, d'aucun modèle, ne le porte (`is_shared_elsewhere`).
     Rend `True` si le fichier vient d'être libéré (noté, à annoncer), `False` sinon. Ne lève jamais.
@@ -139,7 +150,7 @@ def release_card_file(instance, field_name: str) -> bool:
         return False
     file_name = field.name
     try:
-        if not owns_file(instance, file_name) or is_shared_elsewhere(instance, field_name, file_name):
+        if home_owner(instance, file_name) is None or is_shared_elsewhere(instance, field_name, file_name):
             return False
         return _note_released(instance, field_name, file_name)
     except Exception:
@@ -150,7 +161,7 @@ def _note_released(instance, field_name: str, file_name: str) -> bool:
     """Note le fichier comme libéré par cette card (qui, quand, d'où) ; le fichier n'est pas touché."""
     from django.contrib.auth import get_user_model
     from wama.common.services.released_files import release_path
-    owner = _owner_id(instance)
+    owner = home_owner(instance, file_name) or _owner_id(instance)
     user = get_user_model().objects.filter(pk=owner).first() if owner else None
     return release_path(file_name, user, card=instance,
                         origin=f'{instance._meta.label}#{instance.pk} · {field_name}') is not None
@@ -168,8 +179,8 @@ def release_card_files(instance) -> int:
     déclarations — jamais d'une liste de champs écrite dans la vue (2026-10-01).
 
       * chacun de ses `FileField` (`release_card_file`) — la même énumération que l'aperçu de la
-        confirmation (`released_files.freed_by`) et que la purge de rétention : le geste ne peut
-        donc plus libérer autre chose que ce que son aperçu a annoncé ;
+        confirmation (`released_files.freed_by`) et que la purge de rétention : ce que le geste libère de
+        plus que son aperçu est à quelqu'un d'autre, et c'est à lui qu'il est annoncé ;
       * chaque entrée de ses LISTES DE CHEMINS déclarées (`file_references.listed_paths`), sous
         les deux mêmes règles : elle vit chez l'app de la card, et aucun champ fichier du dépôt
         ne la désigne.
@@ -265,12 +276,12 @@ def release_held_file(instance, file_name: str, *, holder, holder_field: str, or
     """LIBÈRE un fichier que la card `instance` porte AILLEURS que dans un de ses `FileField` — une
     entrée d'une liste de chemins déclarée (le porteur est la card elle-même), une ligne de la table
     commune des entrées (`ElementInput`, son champ `file`). La règle de tout retrait : le fichier
-    appartient à la card (`owns_file`), et aucune AUTRE ligne du dépôt ne le désigne — le porteur
+    vit chez l'app (`home_owner`), et aucune AUTRE ligne du dépôt ne le désigne — le porteur
     lui-même ne se compte pas. Noté comme libéré, jamais effacé. Rend `True` s'il vient d'être
     libéré ; ne lève jamais."""
     from wama.common.utils.file_references import is_referenced_elsewhere
     try:
-        return bool(file_name and owns_file(instance, file_name)
+        return bool(file_name and home_owner(instance, file_name) is not None
                     and not is_referenced_elsewhere(file_name, label=holder._meta.label,
                                                     pk=holder.pk, field=holder_field)
                     and _note_released(instance, origin, file_name))
@@ -311,6 +322,42 @@ def is_shared_elsewhere(instance, field_name: str, file_name: str) -> bool:
 #: Le dossier, à côté d'un résultat, où se range un fichier mis de côté (`set_aside_shared`) — celui des
 #: copies de versions d'avant le 2026-12-21 (`revisions.KEPT_FOLDER`), qui les lit toujours.
 SET_ASIDE_FOLDER = 'revisions'
+
+
+def bring_home(card, field_names=None, *, copied=None, shared=False) -> dict:
+    """Les fichiers que la card désigne CHEZ UN AUTRE (la version d'une personne, `services/forks.py`), copiés chez elle ;
+    elle seule les désigne là, l'originale garde les siens. Deux moments où pointer ne suffit plus : un passage va
+    RÉÉCRIRE ces sorties (`field_names`, le squelette), ou l'originale est effacée sans ses versions
+    (`share_removal.erase`). `shared` : sa propre sortie aussi, quand une autre ligne la désigne — le process de sortie
+    repart du fichier et en écrit un autre, il lui en faut un à lui. `copied` : `{(compte, chemin): copie}`, partagé entre les cards d'un même geste.
+    Rend `{ancien: nouveau}` ; LÈVE si une copie échoue — continuer écrirait sur le fichier d'un autre."""
+    import os
+    from wama.common.services.light_inputs import read_path
+    from django.db import transaction
+    from wama.common.utils.file_references import card_files, is_referenced_elsewhere, repoint_card
+    from wama.common.utils.media_paths import copies_undone_on_failure, copy_into_app_input, in_user_home
+    from wama.common.utils.port_fields import input_rows
+    fresh, owner, app = type(card)._base_manager.get(pk=card.pk), _owner_id(card), card._meta.app_label
+    names = [(field, rel) for field, rel in card_files(fresh) if field_names is None or field in field_names]
+    if field_names is None:
+        names += [('', row.file.name) for row in input_rows(fresh) if row.file]
+    copied, moved = {} if copied is None else copied, {}
+    with copies_undone_on_failure(), transaction.atomic():
+        for field, rel in names:
+            rel = rel.replace('\\', '/')
+            if owner is None or rel in moved or not os.path.isfile(read_path(rel)):
+                continue
+            theirs = rel.startswith('users/') and not in_user_home(rel, owner)      # son app, sa médiathèque, son temp
+            if not theirs and not (shared and is_referenced_elsewhere(rel, label=card._meta.label, pk=card.pk, field=field)):
+                continue
+            if (owner, rel) not in copied:
+                _path, copied[(owner, rel)] = copy_into_app_input(
+                    read_path(rel), app, owner, subfolder=copy_subfolder(rel, app))
+            repoint_card(card, rel, copied[(owner, rel)], fields=field_names)
+            moved[rel] = copied[(owner, rel)]
+            if theirs:
+                release_held_file(card, rel, holder=card, holder_field='', origin='version')   # l'originale déjà partie
+    return moved
 
 
 def set_aside_shared(instance, field_names) -> dict:
@@ -398,7 +445,8 @@ def is_received(instance, user) -> bool:
     return owner is not None and getattr(user, 'pk', None) is not None and owner != user.pk
 
 
-def duplicate_instance(instance, reset_fields=None, clear_fields=None, *, for_user=None, relation=''):
+def duplicate_instance(instance, reset_fields=None, clear_fields=None, *, for_user=None, relation='',
+                       with_results=False):
     """
     Create a new DB row that shares the same input file(s) as the original.
 
@@ -424,6 +472,10 @@ def duplicate_instance(instance, reset_fields=None, clear_fields=None, *, for_us
         relation:     what the new card is to `instance` in the LINEAGE when the gesture says it better
                       than « a copy » (`LineageLink.RELATION_EXTRACT`) ; a card cut out of another
                       (`derived_from`) says it by its role (`lineage.card_born`).
+        with_results: the new card keeps what the source RENDERED (`services/forks.py`).
+
+    The own version of a person in « Modification » (`RELATION_FORK`) POINTS at the received card's files instead
+    of copying them (2026-12-21's rule) ; an input only the owner's connected folder holds is still copied.
 
     Returns:
         The new, saved model instance.
@@ -472,7 +524,7 @@ def duplicate_instance(instance, reset_fields=None, clear_fields=None, *, for_us
     # résultat de la card source : une copie repart sans résultat, donc sans eux — pour toute app
     # qui hérite le champ, sans une ligne par app.
     from wama.common.utils.output_formats import NATIVE_FIELD
-    if hasattr(obj, NATIVE_FIELD):
+    if hasattr(obj, NATIVE_FIELD) and not with_results:
         setattr(obj, NATIVE_FIELD, [])
     # De même les fichiers de RÉVISION gardés (`KeptOutputsMixin`, 2026-10-13) : les révisions
     # sont celles de la card source, la copie n'en a aucune.
@@ -484,7 +536,7 @@ def duplicate_instance(instance, reset_fields=None, clear_fields=None, *, for_us
     # partage des fichiers ci-dessus reste le contrat —, jamais un résultat de la source. Les
     # vues le recopiaient dans `clear_fields`, en deux exemplaires par app, et en oubliaient.
     from wama.common.services.process_pipeline import pipeline_of
-    pipeline = pipeline_of(obj)
+    pipeline = None if with_results else pipeline_of(obj)
     if pipeline is not None:
         source = model_class.objects.get(pk=instance.pk)
         declared = {f.name: f for f in obj._meta.concrete_fields}
@@ -495,16 +547,22 @@ def duplicate_instance(instance, reset_fields=None, clear_fields=None, *, for_us
     obj.save()
     # Elle dit de quelle card elle est née (la FILIATION, `ROUTE §10.7.17` marche ③).
     from wama.common.services.process_runs import safely
-    safely(_note_birth, obj, instance, relation, for_user or getattr(obj, 'user', None))
-    if received:
-        _copy_files_to(obj, for_user)
+    from wama.common.models import LineageLink
+    born = (obj, instance, relation, for_user or getattr(obj, 'user', None))
+    if relation == LineageLink.RELATION_FORK:
+        _note_birth(*born)               # c'est ce lien qui en fait une version : sans lui, elle ne naît pas
     else:
+        safely(_note_birth, *born)
+    pointed = received and relation == LineageLink.RELATION_FORK
+    if received:
+        _copy_files_to(obj, for_user, only=_not_in_media if pointed else None)
+    if pointed or not received:
         from wama.common.utils.provenance import copy_provenance
         copy_provenance(instance, obj)
     # Ses entrées gardées hors colonne (table commune, `port_fields`, 2026-11-25) : le MÊME fichier,
     # partagé comme une colonne — recopié chez son nouveau propriétaire pour une card reçue.
     from wama.common.utils.port_fields import copy_inputs
-    copy_inputs(instance, obj, own_files=received)
+    copy_inputs(instance, obj, own_files=_not_in_media if pointed else received)
     # La copie porte le MÊME pipeline : ce que la card source y ajoutait (`card_pipelines`, ROUTE
     # §10.6 3.2bis marche 2) — le pipeline, pas ses résultats : elle n'a aucune ligne d'exécution.
     from wama.common.services import card_pipelines
@@ -536,9 +594,19 @@ def _make_own(obj, user):
             setattr(obj, f.name, None)
 
 
-def _copy_files_to(obj, user):
+def _not_in_media(rel: str) -> bool:
+    """Ce fichier ne vit-il que dans le dossier connecté de son propriétaire (`light_inputs`) ? Le désigner
+    ferait dépendre la card d'un dossier que son nouveau propriétaire ne tient pas."""
+    import os
+    from django.conf import settings
+    from wama.common.services.light_inputs import is_linked
+    return is_linked(rel) or not os.path.isfile(os.path.join(settings.MEDIA_ROOT, rel))
+
+
+def _copy_files_to(obj, user, only=None):
     """Chaque fichier que la copie désigne est COPIÉ chez `user` (dossier d'entrée de l'app), et la
-    copie le désigne là. La provenance (`kind='app'`) garde l'adresse de l'original."""
+    copie le désigne là. La provenance (`kind='app'`) garde l'adresse de l'original. `only` : ne copier que
+    les fichiers dont cette fonction dit vrai, les autres restant désignés où ils sont."""
     import os
     from django.conf import settings
     from django.db import models as dj_models
@@ -550,7 +618,7 @@ def _copy_files_to(obj, user):
             continue
         name = getattr(getattr(obj, f.name, None), 'name', '') or ''
         source = read_path(name) if name else ''        # l'entrée d'une card déposée : dans son dossier
-        if not name or not os.path.isfile(source):
+        if not name or not os.path.isfile(source) or (only is not None and not only(name)):
             continue
         try:
             _dest, rel = copy_into_app_input(source, obj._meta.app_label, user.pk,
@@ -568,7 +636,7 @@ def _copy_files_to(obj, user):
     mapping = {}
     for field, rel in listed_paths(obj):
         source = os.path.join(settings.MEDIA_ROOT, rel)
-        if rel in mapping.get(field, {}) or not os.path.isfile(source):
+        if rel in mapping.get(field, {}) or not os.path.isfile(source) or (only is not None and not only(rel)):
             continue
         try:
             _dest, new = copy_into_app_input(source, obj._meta.app_label, user.pk,

@@ -1019,7 +1019,7 @@ class BinderSharingTest(TestCase):
         card = self._card()
         box = self._box(card)
         read = tool_api.share_item(self.me, 'binders', box.pk)
-        self.assertEqual({'read', 'collaborate'}, {m['key'] for m in read['modes']})
+        self.assertEqual({'read', 'fork', 'collaborate'}, {m['key'] for m in read['modes']})
         self.assertTrue(tool_api.share_item(self.me, 'binders', box.pk, person=self.other.username).get('ok'))
         self.assertEqual([True, True], self._sees(self.other, box, card))
         # Filing in it is then a share : the same agreement of the user as `share_item`.

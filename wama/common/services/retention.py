@@ -104,7 +104,7 @@ def purge_element(obj):
     (`ui_smoke`) efface par lui les cards que ses scénarios laissent — il les effaçait par
     `QuerySet.delete()` et des `unlink` à la main, sans la règle de propriété et sans la table."""
     from wama.common.utils.file_references import is_referenced_elsewhere, listed_paths
-    from wama.common.utils.queue_duplication import forget_traces, owns_file, safe_delete_file
+    from wama.common.utils.queue_duplication import forget_traces, owns_file, release_held_file, safe_delete_file
     # 1) FileField/ImageField découverts automatiquement → EFFACÉS (propriété + partage respectés).
     for f in obj._meta.fields:
         if isinstance(f, models.FileField):  # ImageField hérite de FileField
@@ -120,8 +120,12 @@ def purge_element(obj):
     #    au retrait d'une card (`queue_duplication.release_card_files`) — une lecture, deux gestes.
     #    L'index des références lit les listes (2026-10-02) : l'élément purgé s'EXCLUT lui-même,
     #    sans quoi sa propre liste le ferait passer pour encore utilisé.
+    #    Le fichier d'une originale partie, que la dernière version désignait, est LIBÉRÉ pour son propriétaire
+    #    (`release_held_file`, 2026-12-28 ; `safe_delete_file` le fait pour les champs).
     for field, rel in listed_paths(obj):
-        if owns_file(obj, rel) and not is_referenced_elsewhere(
+        if not owns_file(obj, rel):
+            release_held_file(obj, rel, holder=obj, holder_field=field, origin=field)
+        elif not is_referenced_elsewhere(
                 rel, label=obj._meta.label, pk=obj.pk, field=field):
             _delete_path(rel)
     # 2bis) Les fichiers de ses ports SANS colonne (table commune des entrées, `port_fields`,
@@ -130,7 +134,9 @@ def purge_element(obj):
     from wama.common.utils.port_fields import input_rows
     for row in input_rows(obj):
         rel = row.file.name
-        if rel and owns_file(obj, rel) and not is_referenced_elsewhere(
+        if rel and not owns_file(obj, rel):
+            release_held_file(obj, rel, holder=row, holder_field='file', origin='file')
+        elif rel and not is_referenced_elsewhere(
                 rel, label=row._meta.label, pk=row.pk, field='file'):
             _delete_path(rel)
         row.delete()

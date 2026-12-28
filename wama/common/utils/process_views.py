@@ -77,14 +77,14 @@ def start_one_process(work_model, pk, process, *, user, task_for,
     Refusé : étape inconnue — le message nomme celles du pipeline, c'est ce qui les apprend à
     l'assistant (400) ; étape qui n'a pas lieu pour cette card (400) ; élément déjà en cours
     (409). Un élément introuvable ou non modifiable par `user` LÈVE `Http404`
-    (`editable_or_404`), comme la vue l'a toujours fait ; l'outil le traduit."""
+    (`changeable_or_404`), comme la vue l'a toujours fait ; l'outil le traduit."""
     from wama.common.services.process_pipeline import pipeline_of
     from wama.common.utils.process_control import (begin_processing, launch_refusal,
                                                    take_keep_grant)
-    from wama.common.utils.scoping import editable_or_404
+    from wama.common.utils.scoping import changeable_or_404
 
-    item = editable_or_404(work_model, user, pk=pk)
-    granted = take_keep_grant(work_model, pk, user, process)
+    item = changeable_or_404(work_model, user, pk=pk)
+    granted = take_keep_grant(work_model, item.pk, user, process)
     if keep_upstreams is None:
         keep_upstreams = granted
     pipeline = pipeline_of(item)
@@ -111,7 +111,12 @@ def start_one_process(work_model, pk, process, *, user, task_for,
             keep_upstreams = False
     reset = ((lambda element: reset_for_process(element, process))
              if reset_for_process is not None else reset_on_start)
-    item, err = begin_processing(work_model, pk, user=user, reset=reset, process=process,
+    from wama.common.services.forks import ForkRefused, writable
+    try:
+        own = writable(user, item)                     # en « Modification » : sa version, née ici au besoin
+    except ForkRefused as refusal:
+        return None, None, (400, str(refusal))
+    item, err = begin_processing(work_model, own.pk, user=user, reset=reset, process=process,
                                  keep_upstreams=keep_upstreams, launch_settings=launch_settings)
     if err:
         return None, None, launch_refusal(err)

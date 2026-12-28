@@ -130,6 +130,33 @@ class SettingsRefusedMiddleware:
         return None
 
 
+class OwnVersionMiddleware:
+    """Un geste sur une card partagée en mode « Modification » va à la version de la personne (`services/forks.py`,
+    2026-12-28) : la réponse le dit par un en-tête, que la page lit quelle que soit la route — la card de
+    la file laisse alors sa place à la version, sans une ligne par app. Un ÉCHEC après
+    sa naissance (tâche non envoyée) le dit aussi : elle existe. Une version qui ne peut pas naître : 400, avec son
+    motif (409 dit « déjà en cours », ou demande une confirmation)."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if request.method in ('GET', 'HEAD'):
+            return self.get_response(request)
+        from .services.forks import HEADER, told
+        with told() as cards:
+            response = self.get_response(request)
+        if cards:
+            response[HEADER] = ','.join(f'{surface}:{original}:{own}' for surface, original, own in cards)
+        return response
+
+    def process_exception(self, request, exception):
+        from django.http import JsonResponse
+
+        from .services.forks import ForkRefused
+        return JsonResponse({'error': str(exception)}, status=400) if isinstance(exception, ForkRefused) else None
+
+
 class RunOutcomeCaptureMiddleware:
     """Enregistre telecharge / supprime / relance depuis les routes de file, sans code par app."""
 
@@ -201,6 +228,9 @@ class RunOutcomeCaptureMiddleware:
         if not entree:
             return          # app sans inspecteur : rien à quoi rattacher le geste
         model = entree['model']
+        if str(pk).isdigit():       # allé à la version de la personne : ni trace ni annulation sur l'originale
+            from .services.forks import landed
+            pk = landed(model, pk)
 
         # ⚠ Une suppression a DÉJÀ eu lieu quand on arrive ici : l'objet n'existe plus. On
         # enregistre donc à partir du type et de la pk, sans le relire.

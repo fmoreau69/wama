@@ -74,6 +74,29 @@ def output_sources(item, field) -> list:
     return kept or rendered_files(item, field)
 
 
+def own_sources(item, field) -> list:
+    """`output_sources`, en fichiers que la card a pour ELLE SEULE : le process de sortie les renomme et écrit à côté.
+    Celui qu'une autre ligne désigne — l'originale dont la card est la version, sa version à elle, un double, une card
+    qui l'a reçu — est copié ; le rendu d'avant, s'il est pointé, est mis de côté avec ses liens."""
+    from wama.common.services.revisions import KEPT_FIELD
+    from wama.common.utils.queue_duplication import bring_home, set_aside_shared
+    kept = NATIVE_FIELD if getattr(item, NATIVE_FIELD, None) else field
+    changed = bring_home(item, [kept], shared=True)
+    if set_aside_shared(item, [field]) or changed:
+        columns = {f.name for f in item._meta.concrete_fields}
+        item.refresh_from_db(fields=[n for n in {field, NATIVE_FIELD, KEPT_FIELD} if n in columns])
+    return output_sources(item, field)
+
+
+def _let_go(item, field, paths) -> None:
+    """La card ne se servira plus de `paths` : ceux qui vivent chez un AUTRE et que plus rien ne désigne sont libérés pour
+    lui (la version survivait à l'originale)."""
+    from wama.common.utils.queue_duplication import home_owner, owns_file, release_held_file
+    for rel in map(relative_to_media, paths):
+        if rel and home_owner(item, rel) is not None and not owns_file(item, rel):
+            release_held_file(item, rel, holder=item, holder_field=field, origin=field)
+
+
 def files_fingerprint(paths) -> str:
     """Empreinte de ce que le moteur a écrit — DÉCLARÉE à la ligne d'exécution (`output_fingerprint`
     du retour de glu) plutôt que lue d'un chemin : le process de sortie déplace l'original, un
@@ -125,6 +148,8 @@ def drop_previous_outputs(item, field, keep=(), natives: bool = True) -> None:
             continue
         if _replaceable(item, path, holder):
             os.remove(path)
+        else:
+            _let_go(item, holder, [path])
 
 
 def generated(paths, **result) -> dict:
@@ -188,6 +213,8 @@ def output_step(field, *, domain, app_id: str, console=None, extra_fields=None,
         if not sources or not all(os.path.isfile(p) for p in sources):
             raise RuntimeError(f"{what} : fichier d'origine introuvable — relancer "
                                "le traitement.")
+        before = rendered_files(item, name)
+        sources = own_sources(item, name)
         ctx.progress(10)
         say = (lambda message: console(item, message)) if console else ctx.console
         nature = domain(item) if callable(domain) else domain
@@ -208,6 +235,7 @@ def output_step(field, *, domain, app_id: str, console=None, extra_fields=None,
         except Exception as exc:
             ctx.reset_progress()
             raise RuntimeError(f"{what} : {exc}") from exc
+        _let_go(item, name, before)
         listed = isinstance(getattr(item, name, None), (list, tuple))
         fields = {NATIVE_FIELD: [relative_to_media(p) for p in natives],
                   name: list(finals) if listed else relative_to_media(finals[0])}

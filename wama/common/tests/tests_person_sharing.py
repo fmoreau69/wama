@@ -171,8 +171,6 @@ class SharingWithAPersonTest(TestCase):
         with self.assertRaises(RefusDePartage):
             share_with_person(self.owner, job, _job_model(), self.owner)     # soi-même
         with self.assertRaises(RefusDePartage):
-            share_with_person(self.owner, job, _job_model(), self.bob, 'fork')   # pas construit
-        with self.assertRaises(RefusDePartage):
             share_with_person(self.owner, job, _job_model(), self.bob, 'own')    # pas un mode
         self.assertFalse(_sees(self.bob, job))
 
@@ -1717,6 +1715,74 @@ class GdprErasureTest(TestCase):
         self.assertNotIn('arrêté', Notification.objects.get(recipient=self.bob, title=told).body)
         self.assertIn("2 copie(s)", Notification.objects.get(recipient=self.owner,
                                                              kind='erasure_done').body)
+
+    def _versions(self):
+        """Eve's own version (« Modification »), and Bob's version of hers : both point at the original's file."""
+        from wama.common.services.forks import take
+        share_with_person(self.owner, self.job, _job_model(), self.eve, 'fork')
+        hers = take(self.eve, self.job)
+        share_with_person(self.eve, hers, _job_model(), self.bob, 'fork')
+        his = take(self.bob, hers)
+        self.assertEqual({self.job.input_file.name}, {hers.input_file.name, his.input_file.name})
+        return hers, his
+
+    def test_the_versions_of_others_do_not_hold_the_file_of_what_is_erased(self):
+        import os
+
+        from wama.common.models import RagChunk
+        from wama.common.services.access_requests import answer_any
+        from wama.common.services.share_removal import erasure_copies
+        share_with_person(self.owner, self.job, _job_model(), self.bob)
+        copy = self._copy(self.job, self.bob)                 # found by its file, which the versions point at
+        path, versions = self._file(), self._versions()
+        RagChunk.objects.create(content='texte du fichier', content_hash='geforks', source_kind='doc',
+                                source_id='file:ge:forks', source_ref=self.job.input_file.name,
+                                user=self.owner, ordinal=0)
+        self.assertEqual(3, erasure_copies(self.owner, self.batch, _job_model()))
+        self.assertFalse(self._erase()['erased'], 'others work on their version : an administrator validates')
+        report = answer_any(self.admin, self._erase_rows().get(), True)
+        self.assertEqual((3, 1), (report['copies'], report['files']))
+        self.assertFalse(_job_model().objects.filter(pk__in=[self.job.pk, copy.pk, *(v.pk for v in versions)]).exists())
+        self.assertFalse(os.path.isfile(path), 'erased everywhere means the file too')
+        self.assertFalse(RagChunk.objects.filter(source_id='file:ge:forks').exists())
+
+    def test_the_duplicate_of_a_version_goes_too_and_does_not_hold_the_file(self):
+        import os
+
+        from wama.common.services.access_requests import answer_any
+        path, (hers, _his) = self._file(), self._versions()
+        double = self._copy(hers, self.eve)              # her own card: the duplicate points at the same file
+        self.assertEqual(self.job.input_file.name, double.input_file.name)
+        self._erase()
+        report = answer_any(self.admin, self._erase_rows().get(), True)
+        self.assertEqual((3, 0, 1), (report['copies'], report.get('copies_left', 0), report['files']))
+        self.assertFalse(_job_model().objects.filter(pk=double.pk).exists())
+        self.assertFalse(os.path.isfile(path))
+
+    def test_unchecked_the_versions_receive_their_file_and_the_owner_s_goes(self):
+        import os
+
+        from django.conf import settings
+
+        from wama.common.services.access_requests import answer_any
+        from wama.common.services.share_removal import request_erasure
+        from wama.common.models import RagChunk
+        path, versions = self._file(), self._versions()
+        for person in (self.owner, self.eve):
+            RagChunk.objects.create(content='texte du fichier', content_hash=f'gekept{person.pk}', source_kind='doc',
+                                    source_id=f'file:ge:{person.pk}', source_ref=self.job.input_file.name,
+                                    user=person, ordinal=0)
+        request_erasure(self.owner, self.batch, _job_model(), copies=False)
+        answer_any(self.admin, self._erase_rows().get(), True)
+        self.assertFalse(_job_model().objects.filter(pk=self.job.pk).exists())
+        self.assertFalse(os.path.isfile(path), 'nothing of the owner stays')
+        for own in versions:
+            own.refresh_from_db()
+            self.assertTrue(own.input_file.name.startswith(f'users/{own.user_id}/'), own.input_file.name)
+            self.assertTrue(os.path.isfile(os.path.join(settings.MEDIA_ROOT, own.input_file.name)))
+        self.assertFalse(RagChunk.objects.filter(source_id=f'file:ge:{self.owner.pk}').exists())
+        self.assertEqual(versions[0].input_file.name,
+                         RagChunk.objects.get(source_id=f'file:ge:{self.eve.pk}').source_ref, 'what she indexed follows')
 
     def test_a_copy_whose_entry_lives_in_the_port_table_is_found_too(self):
         """Décision de Fabien du 2026-12-24 : la recopie d'une entrée de la TABLE des ports chez le

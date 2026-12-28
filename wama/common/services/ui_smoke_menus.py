@@ -1532,7 +1532,8 @@ def check_received_card_visible():
 
     from wama.common.services.nightly_tests import SkipScenario, get_test_dev_user
     from wama.common.services.sharing import partager
-    from wama.converter.models import ConversionJob
+    from wama.converter.models import ConversionBatch, ConversionJob
+    from wama.converter.views import _auto_wrap_orphans
 
     page_path = '/converter/'
     session_token, uid = _test_session_key('converter'), _test_account_id('converter')
@@ -1540,6 +1541,8 @@ def check_received_card_visible():
     if not (session_token and uid and owner) or owner.pk == uid:
         raise SkipScenario('deux comptes de test distincts sont nécessaires')
     job, output = _sortie_converter(owner.pk, 'wama_temoin_card_recue_converter.png')
+    _auto_wrap_orphans(owner)            # dans son lot, comme toute card que son propriétaire a vue : la file part des lots
+    job.refresh_from_db()
     partager(owner, job, 'public')
     card = f".wama-card[data-id='{job.pk}']"
     fetch_status = """([url, method]) => {
@@ -1582,6 +1585,7 @@ def check_received_card_visible():
         _drop_new_sessions(before)
         still_there = ConversionJob.objects.filter(pk=job.pk).exists()
         ConversionJob.objects.filter(pk=job.pk).delete()
+        ConversionBatch.objects.filter(pk=job.batch_id, user=owner).delete()
         output.unlink(missing_ok=True)
     verdicts.append((still_there, 'la card du propriétaire est intacte'))
     return _bilan(verdicts)
@@ -1682,7 +1686,7 @@ def check_received_card_readonly_and_request():
 
     Destinataire (compte de test, sur le describer) : la pastille dit « Lecture seule » ; ▶ et 🗑
     ouvrent l'encart au lieu d'agir ; ⚙ s'ouvre en CONSULTATION (bandeau, rien à enregistrer) ;
-    « Mon accès » coche la lecture, grise les modes à venir, et la demande de propriété part.
+    « Mon accès » coche la lecture, propose les modes plus larges, et la demande de propriété part.
     Propriétaire (compte de test DÉVELOPPEUR, pages communes) : la notification surgit en bas à
     droite ; « Ouvrir » mène à la demande ; « Accepter » lui cède la card.
     """
@@ -1747,8 +1751,9 @@ def check_received_card_readonly_and_request():
                                        timeout=15000)
                 texts = page.locator('.wama-cm-sous .wama-cm-item').all_inner_texts()
                 verdicts.append((any('Lecture seule' in t and 'votre accès' in t for t in texts)
-                                 and any('bientôt' in t for t in texts),
-                                 f'« Mon accès » : lecture cochée, modes à venir grisés ({texts})'))
+                                 and all(any(f'Demander : {m}' in t for t in texts)
+                                         for m in ('Modification', 'Collaboration')),
+                                 f'« Mon accès » : lecture cochée, modes plus larges à demander ({texts})'))
                 page.locator('.wama-cm-sous .wama-cm-item:has-text("Demander à en devenir")').first.click()
                 page.wait_for_timeout(1500)
                 verdicts.append(_console(errors))
@@ -1981,6 +1986,143 @@ def check_collaboration_cycle():
         Description.objects.filter(pk=item.pk).delete()
         BatchDescription.objects.filter(pk=owner_batch.pk).delete()
         source.unlink(missing_ok=True)
+    return _bilan(verdicts)
+
+
+def check_own_version_cycle(neutralize: str = ''):
+    """Le mode MODIFICATION (2026-12-28, `services/forks.py`), chez le destinataire, sur le describer. (ok, detail)
+
+    Un lot de trois cards partagé en « Modification ». 🗑 d'une card et ▶ du lot gardent l'encart ; ⚙ s'ouvre en
+    édition et dit où va le changement ; fermée sans rien changer, aucune version n'est née. Un réglage enregistré
+    crée SA version : elle prend la place de la card, SANS rechargement, le reste du lot demeure. « Créer ma
+    version » du menu fait la même chose d'avance. L'originale garde ses réglages ; après rechargement, la file est
+    la même ; chez le propriétaire, ses trois cards. La file est FILTRÉE par un classeur de la personne qui tient le
+    lot : sa version y entre, donc y paraît. `neutralize` : la contre-épreuve (`page`, la file ignore la
+    réponse)."""
+    from django.contrib.auth import get_user_model
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.models import LineageLink, Notification, ObjectGrant, ReceivedEntry
+    from wama.common.services import binders
+    from wama.common.services.forks import forks_of
+    from wama.common.services.nightly_tests import SkipScenario, get_test_dev_user
+    from wama.common.services.sharing import share_with_person
+    from wama.describer.models import BatchDescription, BatchDescriptionItem, Description
+
+    from .ui_smoke_panel import JS_CHANGE
+    token, uid, owner = _test_session_key('describer'), _test_account_id('describer'), get_test_dev_user()
+    if not (token and uid and owner) or owner.pk == uid:
+        raise SkipScenario('deux comptes de test distincts sont nécessaires')
+    person = get_user_model().objects.get(pk=uid)
+    if binders.current_filter(person, 'describer'):
+        raise SkipScenario('la file du compte de test est déjà filtrée')
+    lot, before, verdicts = BatchDescription.objects.create(user=owner, total=3), _session_keys(), []
+    cards = [Description.objects.create(user=owner, filename=f'wama_temoin_version_{n}.txt') for n in range(3)]
+    pks = [c.pk for c in cards]
+    kept = {c.pk: Description.objects.filter(pk=c.pk).values().get() for c in cards}
+    owned, box = {}, None
+    try:
+        for row, card in enumerate(cards):
+            BatchDescriptionItem.objects.create(batch=lot, description=card, row_index=row)
+        share_with_person(owner, lot, Description, person, 'fork', nature='lot', surface='describer')
+        box = binders.create(person, 'wama_temoin_version')
+        binders.file(person, box.pk, [('describer', binders.BATCH, lot.pk)])
+        binders.set_filter(person, box.pk, surface='describer')
+        with sync_playwright() as p:
+            nav, page, errors = _ouvrir(p, token)
+            try:
+                if neutralize == 'page':
+                    page.add_init_script("document.addEventListener('wama:own-version', e => "
+                                         "e.stopImmediatePropagation(), true)")
+                resp = page.goto(BASE_URL + '/describer/', wait_until='networkidle', timeout=60000)
+                refused_page = _exiger_la_page(page, resp, '/describer/')
+                if refused_page:
+                    return refused_page
+                page.evaluate("window.__sameWamaPage = true")
+                group = page.locator(f'.batch-group[data-batch-id="{lot.pk}"]')
+                label = group.evaluate("g => getComputedStyle(g.querySelector('.is-batch'), '::before').content")
+                verdicts.append(('Modification' in label, f'la pastille du lot dit le mode ({label})'))
+                group.locator('.collapse').first.evaluate("c => c.classList.add('show')")
+                first = group.locator(f'.wama-card[data-id="{pks[0]}"]')
+                notice = page.locator('.wama-readonly-notice')
+                dim = "b => parseFloat(getComputedStyle(b).opacity) < 0.6"
+                verdicts.append((not first.locator('.wama-cycle-btn').first.evaluate(dim), '▶ de la card est actif'))
+                for spot, what in ((first.locator('.delete-btn'), '🗑 d’une card'),
+                                   (group.locator('.is-batch .wama-cycle-btn, .is-batch .batch-start-btn'), '▶ du lot')):
+                    spot.first.click()
+                    verdicts.append((notice.count() == 1 and 'Modification' in notice.inner_text(),
+                                     f'{what} reste au propriétaire (encart)'))
+                    page.keyboard.press('Escape')
+                    page.wait_for_timeout(150)
+
+                def settings(change):
+                    first.locator('.settings-btn').first.click()
+                    page.wait_for_selector('.modal.show [data-wama-own-banner]', timeout=15000)
+                    page.wait_for_timeout(800)
+                    touched = page.evaluate(JS_CHANGE, [[], '.modal.show']) if change else True
+                    page.locator('.modal.show .save-settings-btn:visible' if change
+                                 else '.modal.show [data-bs-dismiss="modal"]').first.click()
+                    page.wait_for_selector('.modal.show', state='detached', timeout=20000)
+                    return touched
+                settings(False)
+                verdicts.append((not forks_of(person, Description, pks), '⚙ ouverte puis fermée : aucune version'))
+                touched = settings(True)
+
+                def appeared(original):
+                    for _ in range(60):
+                        own = forks_of(person, Description, [original]).get(original)
+                        if own and page.locator(f'.wama-card[data-id="{own}"]').count():
+                            break
+                        page.wait_for_timeout(250)
+                    own = forks_of(person, Description, [original]).get(original)
+                    return own, bool(own) and page.locator(f'.wama-card[data-id="{own}"]').count() >= 1
+                own, shown = appeared(pks[0])
+                verdicts.append((bool(touched) and bool(own), 'un réglage enregistré crée sa version'))
+                verdicts.append((shown and page.locator(f'.wama-card[data-id="{pks[0]}"]').count() == 0,
+                                 'elle prend la place de la card dans la file'))
+                mine = page.locator(f'.wama-card[data-id="{own or 0}"]').first
+                for _ in range(20):
+                    if mine.locator('.wama-binder-chip').count():
+                        break
+                    page.wait_for_timeout(250)
+                verdicts.append((mine.is_visible() and mine.locator('.wama-binder-chip').count() == 1,
+                                 'elle est dans le classeur qui filtre la file, et le dit'))
+                verdicts.append((page.locator(f'.wama-card[data-id="{pks[1]}"]').count() >= 1
+                                 and page.evaluate("window.__sameWamaPage === true"),
+                                 'le reste du lot demeure, la page n’a pas été rechargée'))
+                group.locator('.collapse').first.evaluate("c => c.classList.add('show')")
+                group.locator(f'.wama-card[data-id="{pks[1]}"]').first.click(button='right')
+                page.locator('.wama-card-menu .wama-cm-item:has-text("Créer ma version")').first.click()
+                second, shown = appeared(pks[1])
+                verdicts.append((shown, '« Créer ma version » du menu'))
+                page.reload(wait_until='networkidle', timeout=60000)
+                there = [page.locator(f'.wama-card[data-id="{pk}"]').count() > 0
+                         for pk in (own or 0, second or 0, pks[2], pks[0], pks[1])]
+                verdicts.append((there == [True, True, True, False, False], f'après rechargement, la même file ({there})'))
+                verdicts.append(_console(errors))
+            finally:
+                nav.close()
+        now = {pk: Description.objects.filter(pk=pk).values().get() for pk in pks}
+        verdicts.append((now == kept, 'les originales n’ont pas bougé'))
+    finally:
+        _drop_new_sessions(before)
+        binders.set_filter(person, surface='describer')
+        if box is not None:
+            binders.delete(person, box.pk)
+        owned = forks_of(person, Description, pks)
+        BatchDescription.objects.filter(items__description__in=owned.values()).delete()
+        Description.objects.filter(pk__in=owned.values()).delete()
+        LineageLink.objects.filter(relation='fork', source_object_type='Description',
+                                   source_object_id__in=[str(pk) for pk in pks]).delete()
+        everything = [lot.pk, *pks]
+        ObjectGrant.objects.filter(beneficiary=person, object_type__startswith='describer.',
+                                   object_id__in=everything).delete()
+        ReceivedEntry.objects.filter(recipient=person, object_type__startswith='describer.',
+                                     object_id__in=everything).delete()
+        Notification.objects.filter(recipient__in=[owner, person], kind__in=['share_received', 'own_version'],
+                                    title__contains='wama_temoin_version').delete()
+        Description.objects.filter(pk__in=pks).delete()
+        BatchDescription.objects.filter(pk=lot.pk).delete()
     return _bilan(verdicts)
 
 
@@ -3488,6 +3630,10 @@ def register_menu_scenarios():
              description="Collaboration de bout en bout : demandée par « Mon accès », acceptée par "
                          "le propriétaire, ⚙ en édition, 🗑 réservée, retirée depuis « Mes partages »",
              run=lambda ctx: check_collaboration_cycle(), timeout_s=360)
+    register(id='common.own_version_cycle', app='common', stage='ui',
+             description="Lot reçu en « Modification » : le premier réglage enregistré crée la version de la "
+                         "personne, qui prend la place de la card sans rechargement ; l'originale ne bouge pas",
+             run=lambda ctx: check_own_version_cycle(), timeout_s=300)
     register(id='common.person_share_cycle', app='common', stage='ui',
              description="Partager à UNE PERSONNE depuis la card : le destinataire est prévenu, la "
                          "voit dans sa file ; « Mes partages » dit depuis quand, et le retrait la "

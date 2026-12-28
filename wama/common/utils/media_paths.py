@@ -10,6 +10,7 @@ This ensures:
 - Easy migration path for existing apps
 """
 
+import contextvars
 import logging
 import os
 import uuid
@@ -261,6 +262,37 @@ def _free_path(dest_dir: Path, name: str) -> Path:
     return dest_path
 
 
+#: Les copies faites par le geste en cours (`copies_undone_on_failure`), en chemins relatifs à `MEDIA_ROOT`.
+_copies_made = contextvars.ContextVar('copies_made', default=None)
+
+
+def note_copy(rel: str) -> None:
+    made = _copies_made.get()
+    if made is not None and rel:
+        made.append(rel)
+
+
+@contextmanager
+def copies_undone_on_failure():
+    """La base annule ses lignes quand un geste échoue, pas les fichiers qu'il a copiés : ceux que plus rien ne désigne
+    partent ici. À poser AUTOUR de la transaction du geste."""
+    made, token = [], None
+    try:
+        token = _copies_made.set(made)
+        yield
+    except Exception:
+        _copies_made.reset(token)
+        token = None
+        from wama.common.services.sharing import drop_orphan_copies
+        drop_orphan_copies(made)
+        raise
+    finally:
+        if token is not None:
+            _copies_made.reset(token)
+            for rel in made:
+                note_copy(rel)
+
+
 def copy_into_app_input(source_path, app_name: str, user_id, subfolder: str = 'input',
                         allowed_exts=None, *, for_instance=None, field=None,
                         provenance_kind='temp', provenance_ref=None):
@@ -302,6 +334,7 @@ def copy_into_app_input(source_path, app_name: str, user_id, subfolder: str = 'i
 
     shutil.copy2(src, dest_path)
     relative_path = get_relative_media_path(app_name, user_id, subfolder, dest_path.name)
+    note_copy(relative_path)
 
     if for_instance is not None and field:
         # ⚠ L'adresse de la SOURCE, pas celle de la copie : c'est ce qui permet de retrouver

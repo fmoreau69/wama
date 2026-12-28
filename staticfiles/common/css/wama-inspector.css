@@ -205,6 +205,9 @@ body.wama-right-collapsed .wama-settings-hint--collapsed { display: inline; }
     { opacity: var(--wama-owner-dim, .38); cursor: var(--wama-owner-cursor, not-allowed); }
 :is(.wama-queue-entry, .batch-group)[data-received-from] :is(.delete-btn, .batch-delete-btn)
     { opacity: .38; cursor: not-allowed; }
+/* Reçue en « Modification » (2026-12-28) : ▶ et ⚙ d'une CARD font naître la version de la personne ; ceux du lot
+   agiraient sur les originales, ils restent à leur propriétaire. */
+[data-received-from][data-share-mode="fork"] .wama-card:not(.is-batch) { --wama-owner-dim: 1; --wama-owner-cursor: pointer; }
 /* ⚙ en consultation : la modale marquée par `armerConsultation` n'enregistre rien. */
 .modal[data-wama-readonly] :is(.save-settings-btn, .save-and-restart-btn) { display: none !important; }
 .wama-readonly-notice {
@@ -212,6 +215,8 @@ body.wama-right-collapsed .wama-settings-hint--collapsed { display: inline; }
     background: var(--wama-collab-notice-bg); color: var(--wama-collab-text-strong); border: 1px solid rgba(var(--wama-collab-rgb), .55);
     border-radius: .5rem; box-shadow: 0 6px 24px rgba(var(--wama-shadow-rgb), .45); font-size: .8rem;
 }
+.wama-own-version-banner { background: rgba(var(--wama-collab-mid-rgb), .15); color: var(--wama-collab-text-strong);
+    border: 1px solid rgba(var(--wama-collab-rgb), .45); border-radius: .5rem; }
 .wama-readonly-notice .btn-link { color: var(--wama-collab-link); padding: 0; font-size: .8rem; vertical-align: baseline; }
 
 /* ── Désempilage batch (solitaire) : les cartes « fan out » en cascade à l'ouverture. ───── */

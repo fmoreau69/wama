@@ -170,7 +170,7 @@ def take_unannounced(user) -> list:
     return [_as_dict(r) for r in rows]
 
 
-def freed_by(instances) -> list:
+def freed_by(instances, along=()) -> list:
     """AVANT de retirer `instances` (une card, un lot et ses éléments, toute une file) : les
     fichiers qu'elles POSSÈDENT et que plus rien d'autre ne désignera ensuite — ceux que le retrait
     va libérer, donc ceux sur lesquels on peut demander « supprimer aussi le fichier ? ».
@@ -180,12 +180,20 @@ def freed_by(instances) -> list:
     DÉCOCHÉE par défaut. Mêmes règles que `release_card_file` (propriété par `owns_file`, partage
     dans TOUT le dépôt), mais sur l'ENSEMBLE retiré : un fichier partagé entre deux cards d'un même
     lot est libéré quand le lot part, alors que la question posée card par card dirait « partagé ».
+
+    Le geste, lui, libère AUSSI le fichier d'un autre compte que la dernière version d'une card désignait
+    (`queue_duplication.home_owner`, 2026-12-28) : annoncé à son propriétaire, il n'est pas proposé ici.
+    `along` : les cards qui partent AVEC `instances` sans que leurs propres fichiers soient demandés — les versions
+    des autres, dans un effacement : elles désignent les fichiers de l'originale et ne les gardent pas.
     """
     from django.conf import settings
     from wama.common.services.light_inputs import is_linked
     from wama.common.utils.file_references import card_files, referenced_outside
     from wama.common.utils.queue_duplication import owns_file, removal_parts_of
+    from wama.common.utils.port_fields import input_rows
     inside, candidates = set(), set()
+    for obj in [row for obj in along for row in (obj, *removal_parts_of(obj))]:
+        inside |= {(obj._meta.label, obj.pk), *((row._meta.label, row.pk) for row in input_rows(obj))}
     for obj in [row for obj in instances for row in (obj, *removal_parts_of(obj))]:
         inside.add((obj._meta.label, obj.pk))
         # Ce que la card PORTE : ses champs fichier, et les entrées de ses listes de chemins
@@ -193,7 +201,6 @@ def freed_by(instances) -> list:
         names = [rel for _field, rel in card_files(obj)]
         # … et les fichiers de ses ports sans colonne (table commune des entrées, `port_fields`,
         # 2026-11-25) : leurs lignes partent avec la card, elles ne comptent pas comme porteurs.
-        from wama.common.utils.port_fields import input_rows
         for row in input_rows(obj):
             inside.add((row._meta.label, row.pk))
             names.append(row.file.name)

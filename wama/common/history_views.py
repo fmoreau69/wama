@@ -28,16 +28,17 @@ def history_panel(app_name: str, item, user) -> dict:
     2026-12-08 : « deux briques au volet droit, contextuelles […] la card cliquée montre les siennes ») :
     `{url, total, undo, redo, editable}`, et `{}` pour une card sans geste — la brique de l'historique
     ne paraît qu'une fois un geste fait. La liste elle-même se lit à `url` (la route de l'historique),
-    comme la ligne de temps ; défaire et rétablir y restent à qui peut MODIFIER la card."""
+    comme la ligne de temps ; défaire et rétablir y restent à qui peut CHANGER la card, elle ou sa
+    version (mode « Modification »)."""
     from django.urls import reverse
 
     from wama.common.services import card_history
-    from wama.common.utils.scoping import can_edit
+    from wama.common.utils.scoping import can_change
     found = card_history.totals(item)
     if not found['total']:
         return {}
     return {'url': reverse('common:api_card_history', args=[app_name, item.pk]), 'total': found['total'],
-            'undo': found['undo'], 'redo': found['redo'], 'editable': bool(can_edit(user, item))}
+            'undo': found['undo'], 'redo': found['redo'], 'editable': bool(can_change(user, item))}
 
 
 def _upstream_question(item, process: str) -> dict:
@@ -63,12 +64,14 @@ def card_history(request, app_name: str, pk):
     seq, confirm?}` : le clic sur une ligne de la liste, la card revenue à l'état juste après ce geste
     (`card_history.go_to`) ; `{action:
     settle, targets, confirm?}` : la remise à zéro ciblée d'avant une relance (`card_history.settle`). Il faut
-    pouvoir MODIFIER la card (`editable_or_404`). 409 et `confirm` quand le geste est celui d'un autre
+    pouvoir CHANGER la card (`changeable_or_404` : en « Modification », le geste va à sa version). 409 et `confirm` quand le geste est celui d'un autre
     compte ; 400 et la raison quand il n'y a rien à faire."""
     from wama.common.services import card_history as history
     from wama.common.utils.media_marks import EditRefused
     from wama.common.utils.preview_utils import _viewed_item
-    from wama.common.utils.scoping import editable_or_404
+    from wama.common.services.access_requests import record_collaborator_gesture
+    from wama.common.services.forks import writing
+    from wama.common.utils.scoping import can_edit, changeable_or_404
     from wama.common.version_views import _model_or_404
     if request.method == 'GET':
         item, refusal = _viewed_item(request, app_name, pk)
@@ -85,35 +88,39 @@ def card_history(request, app_name: str, pk):
         listed = history.entries(item, limit=_int(request.GET.get('limit'), history.PAGE) or history.PAGE,
                                  offset=_int(request.GET.get('offset'), 0))
         return JsonResponse({'app': app_name, 'id': item.pk, **listed, 'targets': history.counts(item)})
-    item = editable_or_404(_model_or_404(app_name), request.user, trace='regle', pk=pk)
+    item = changeable_or_404(_model_or_404(app_name), request.user, pk=pk)
+    if can_edit(request.user, item):
+        record_collaborator_gesture(request.user, item, 'regle')
     try:
         asked = json.loads(request.body or b'{}')
     except ValueError:
         asked = None
     if isinstance(asked, dict) and asked.get('action') == 'settle' and isinstance(asked.get('targets'), list):
         try:
-            settled = history.settle(item, [str(t) for t in asked['targets']], user=request.user,
-                                     confirm=bool(asked.get('confirm')))
+            with writing(request.user, item) as own:
+                settled = history.settle(own, [str(t) for t in asked['targets']], user=request.user,
+                                         confirm=bool(asked.get('confirm')))
         except history.NeedsConfirm as asking:
             return JsonResponse({'app': app_name, 'id': item.pk, 'confirm': str(asking),
                                  'authors': asking.authors}, status=409)
-        return JsonResponse({'app': app_name, 'id': item.pk, 'settled': settled,
-                             'counts': history.counts(item)})
+        return JsonResponse({'app': app_name, 'id': own.pk, 'settled': settled,
+                             'counts': history.counts(own)})
     if not isinstance(asked, dict) or asked.get('action') not in ('undo', 'redo', 'to'):
         return JsonResponse({'error': "Corps attendu : {action: undo|redo, target?, count?, every?}, "
                                       "{action: to, seq} ou {action: settle, targets}."}, status=400)
     try:
-        if asked['action'] == 'to':
-            done = history.go_to(item, _int(asked.get('seq'), 0), user=request.user,
-                                 confirm=bool(asked.get('confirm')))
-        else:
-            done = history.step(item, redo=asked['action'] == 'redo', target=str(asked.get('target') or ''),
-                                count=_int(asked.get('count'), 1) or 1, every=bool(asked.get('every')),
-                                user=request.user, confirm=bool(asked.get('confirm')))
+        with writing(request.user, item) as own:        # refusé : aucune version ne naît pour lui
+            if asked['action'] == 'to':
+                done = history.go_to(own, _int(asked.get('seq'), 0), user=request.user,
+                                     confirm=bool(asked.get('confirm')))
+            else:
+                done = history.step(own, redo=asked['action'] == 'redo', target=str(asked.get('target') or ''),
+                                    count=_int(asked.get('count'), 1) or 1, every=bool(asked.get('every')),
+                                    user=request.user, confirm=bool(asked.get('confirm')))
     except history.NeedsConfirm as asking:
         return JsonResponse({'app': app_name, 'id': item.pk, 'confirm': str(asking),
                              'authors': asking.authors}, status=409)
     except (EditRefused, ValueError) as refused:
         # Une reconstruction refusée par sa porte (une image clé hors des bornes du réglage) se DIT.
         return JsonResponse({'app': app_name, 'id': item.pk, 'error': str(refused)}, status=400)
-    return JsonResponse({'app': app_name, 'id': item.pk, **done})
+    return JsonResponse({'app': app_name, 'id': own.pk, **done})

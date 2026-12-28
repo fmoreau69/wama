@@ -2979,6 +2979,8 @@ class LineageLink(models.Model):
     RELATION_VARIATION = 'variation'
     RELATION_EXTRACT = 'extract'
     RELATION_OUTPUT = 'output'
+    #: La version d'une personne en mode « Modification » (`services/forks.py`, 2026-12-28).
+    RELATION_FORK = 'fork'
     RELATIONS = (
         (RELATION_RAG, 'Versé au RAG'),
         (RELATION_KEPT_TEXT, "Texte gardé au RAG au dépôt d'une card"),
@@ -2991,6 +2993,7 @@ class LineageLink(models.Model):
         (RELATION_VARIATION, "Variation d'une card"),
         (RELATION_EXTRACT, "Extrait d'une card"),
         (RELATION_OUTPUT, "Sortie d'une card ou d'une exécution du Studio"),
+        (RELATION_FORK, "Version d'une personne, d'une card partagée en modification"),
     )
 
     source_app = models.CharField(max_length=50, blank=True, default='')

@@ -980,9 +980,12 @@ def _discard(item, rel: str, field: str) -> bool:
     from django.conf import settings
 
     from wama.common.utils.file_references import is_referenced_elsewhere
-    from wama.common.utils.queue_duplication import owns_file
+    from wama.common.utils.queue_duplication import owns_file, release_held_file
     from wama.common.utils.video_compat import drop_playback_copy
-    if not rel or not owns_file(item, rel) or is_referenced_elsewhere(
+    if rel and not owns_file(item, rel):          # celui d'une originale partie : libéré pour son propriétaire
+        release_held_file(item, rel, holder=item, holder_field=field, origin=field)
+        return False
+    if not rel or is_referenced_elsewhere(
             rel, label=item._meta.label, pk=item.pk, field=field):
         return False
     try:

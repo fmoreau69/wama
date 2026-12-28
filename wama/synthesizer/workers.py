@@ -227,7 +227,10 @@ def _synthesize(synthesis, ctx):
         ctx.progress(30)
 
         # Créer le fichier de sortie temporaire
-        output_dir = os.path.dirname(synthesis.text_file.path)
+        # Chez l'utilisateur de la card, jamais « à côté du texte » : la version d'une personne désigne celui d'un autre.
+        from wama.common.utils.media_paths import get_app_media_path
+        output_dir = str(get_app_media_path('synthesizer', synthesis.user_id, 'input'))
+        os.makedirs(output_dir, exist_ok=True)
         temp_output = os.path.join(output_dir, f"synthesis_{synthesis.id}_temp.wav")
 
         # (L'ingestion d'une voix de référence donnée par URL — `VoiceSynthesis.WAMA_INGEST` —

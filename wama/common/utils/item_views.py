@@ -333,16 +333,19 @@ def start_one_item(declaration, pk, *, user, reset=None, passes=None, batch_mode
     (`batch_plan._next_pass`)."""
     from wama.common.utils.process_control import begin_processing, launch_refusal
     model = declaration.work_model
-    if declaration.startable is not None:
-        from wama.common.utils.scoping import editable_or_404
-        from django.http import Http404
-        try:
-            current = editable_or_404(model, user, pk=pk)
-        except Http404:
-            return None, None, (404, 'Élément introuvable')
-        if not declaration.startable(current):
+    from wama.common.services.forks import ForkRefused, writable
+    from wama.common.utils.scoping import changeable_or_404
+    from django.http import Http404
+    try:
+        current = changeable_or_404(model, user, pk=pk)
+        if declaration.startable is not None and not declaration.startable(current):
             return None, None, (400, declaration.unstartable_message
                                 or 'Élément non lançable en l’état')
+        pk = writable(user, current).pk                # en « Modification » : sa version, née ici au besoin
+    except Http404:
+        return None, None, (404, 'Élément introuvable')
+    except ForkRefused as refusal:
+        return None, None, (400, str(refusal))         # 409 dit « déjà en cours »
     item, err = begin_processing(model, pk, user=user,
                                  reset=declaration.reset_on_start if reset is None else reset,
                                  **({'passes': passes} if passes else {}),
@@ -873,9 +876,10 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
     def update_settings(request, pk):
         from wama.common.utils.batch_views import (columns_changed, columns_snapshot, held_settings,
                                                    read_settings_payload)
-        from wama.common.utils.scoping import editable_or_404
+        from wama.common.services.forks import writable
+        from wama.common.utils.scoping import changeable_or_404
         user = get_user(request)
-        item = editable_or_404(work_model, user, pk=pk)   # le sien, ou en collaboration
+        item = changeable_or_404(work_model, user, pk=pk)   # le sien, en collaboration, ou en « Modification »
         found = _element()
         schema = found['schema'](item) if callable(found['schema']) else found['schema']
         names = [p['name'] for p in (schema or []) if isinstance(p, dict) and p.get('name')]
@@ -895,12 +899,19 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
             (item_settings or found['write'])(item, data)
         except ValueError as refusal:
             return JsonResponse({'error': str(refusal)}, status=400)
+        updated = columns_changed(item, before)
+        if updated or received:
+            own = writable(user, item)                # en « Modification » : sa version, née de CE changement
+            if own is not item:
+                for name in updated:
+                    setattr(own, name, getattr(item, name))
+                item = own
         if received:
             # Le fichier reçu remplace l'ancien, LIBÉRÉ — comme « tout lancer » (`on_queue_settings`).
             from wama.common.utils.queue_duplication import release_card_file
             release_card_file(item, settings_file)
             setattr(item, settings_file, received[0].value)
-        updated = columns_changed(item, before)
+            updated = list(dict.fromkeys([*updated, settings_file]))
         if updated:
             item.save(update_fields=updated)
             # Ce qu'un réglage enregistré entraîne hors de l'élément (le fichier d'un contenu texte).

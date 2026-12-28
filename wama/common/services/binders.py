@@ -400,6 +400,21 @@ def file(user, pk, coords, *, consent: bool = False) -> dict:
             'shared': binder_sharing.audiences([binder]).get(binder.pk, '')}
 
 
+def file_beside(user, surface, original, lot, own) -> list:
+    """La version d'une personne (`forks.take`) entre dans SES classeurs qui tiennent l'originale, ou son lot :
+    sans quoi sa file filtrée par classeur la cacherait. Pas dans un classeur PARTAGÉ : y classer donne à voir,
+    et cela se demande (`binder_sharing.notice`). Rend ceux-là : l'appelant le DIT."""
+    from .binder_sharing import sharing_binders
+    held = [(ELEMENT, original.pk)] + ([(BATCH, lot.pk)] if lot is not None else [])
+    boxes = {row.binder for nature, pk in held for row in BinderEntry.objects.filter(
+        binder__in=binders_of(user), family=surface, nature=nature, element_id=str(pk)).select_related('binder')}
+    shared = [box for box in boxes if sharing_binders(box)]
+    BinderEntry.objects.bulk_create(
+        [BinderEntry(binder=box, family=surface, nature=ELEMENT, element_id=str(own.pk))
+         for box in boxes if box not in shared], ignore_conflicts=True)
+    return shared
+
+
 def unfile(user, pk, coords) -> dict:
     """RETIRER ces éléments du classeur — le lien part, et ce que le classeur en donnait à voir :
     `{removed, still_shared}`, chez qui un partage reste (`binder_sharing.left`)."""

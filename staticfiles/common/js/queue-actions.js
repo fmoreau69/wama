@@ -788,6 +788,56 @@
         }).catch(function () { return false; });
     }
 
+    // MA VERSION d'une card reçue en « Modification » (`services/forks.py`, 2026-12-28) : née d'un geste sur
+    // l'originale, elle prend sa place dans la file. Les deux se lisent dans la page redemandée (`askPage`) :
+    // l'entrée de la version, et ce qu'il reste du lot reçu. Ce qui ne se pose pas juste (une version en cours,
+    // dont l'app ne démarre le suivi qu'au chargement) recharge la page, la version mise en avant.
+    const shownOwn = {};
+    function receivedCard(surface, id) {
+        return Array.prototype.find.call(
+            document.querySelectorAll('[data-received-from] .wama-card[data-id="' + id + '"]'), function (card) {
+                const coords = window.WamaShare && WamaShare.coordonnees(card);
+                return !!coords && coords.surface === surface;
+            });
+    }
+
+    function showOwnVersion(detail) {
+        const key = detail.surface + ':' + detail.own;
+        const card = receivedCard(detail.surface, detail.original);
+        if (!card || shownOwn[key]) return Promise.resolve(false);
+        shownOwn[key] = true;
+        const owner = card.closest('[data-received-from]').getAttribute('data-received-from');
+        if (window.WamaApp && WamaApp.toast) {
+            WamaApp.toast('Votre version de cette card est créée : vos changements y vont, celle de ' + owner
+                          + ' ne bouge pas.', 'success');
+        }
+        return askPage().then(function (page) {
+            const original = receivedCard(detail.surface, detail.original), holder = holderOf(original);
+            if (!holder) return true;
+            const url = holder.dataset.cardUrl || '';
+            const born = page && entryIn(page, detail.own, url);
+            const open = window.WamaApp && WamaApp.isCardOpen;
+            if (!born || (open && Array.prototype.some.call(born.querySelectorAll('.wama-card[data-id]'), open))
+                || holder.matches('.wama-depth-root') || holder.querySelector('.wama-depth-root')) {
+                if (window.WamaQueue && WamaQueue.markFocus) WamaQueue.markFocus(detail.own, true);
+                location.reload();
+                return true;
+            }
+            const lot = holder.dataset.batchId || holder.dataset.entryBatchId;
+            const left = lot && page.querySelector('[data-received-from][data-batch-id="' + lot + '"], '
+                + '[data-received-from][data-entry-batch-id="' + lot + '"]');
+            const own = document.importNode(born, true);
+            holder.insertAdjacentElement('beforebegin', own);
+            if (left && (left.dataset.cardUrl || '') === url) holder.replaceWith(document.importNode(left, true));
+            else holder.remove();
+            if (window.WamaQueue && WamaQueue.initPiles) WamaQueue.initPiles();
+            notifyFileManager();
+            if (window.WamaInspector && WamaInspector.selectItem) WamaInspector.selectItem(detail.own);
+            return true;
+        });
+    }
+    document.addEventListener('wama:own-version', function (e) { showOwnVersion(e.detail || {}); });
+
     // Une card qu'on RÉPÈTE (`passes` du suivi, 2026-12-04) dit où elle en est, à côté de son état.
     document.addEventListener('wama:poll-data', function (e) {
         const data = (e.detail || {}).data || {};
@@ -1798,6 +1848,8 @@
             settleThenReplay(btn, coords);
             return;
         }
+        // Reçue en « Modification » : sa version partira à côté, rien de l'originale ne s'arrête.
+        if (window.WamaCardMenu && WamaCardMenu.makesOwnVersion && WamaCardMenu.makesOwnVersion(card)) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         const step = btn.dataset.process ? ' à partir de cette étape' : '';

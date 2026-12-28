@@ -1138,6 +1138,9 @@
         var selectionRecue = cibles.some(recueDe);
         var dansUnLot = (estLot || recue) ? [] : cibles.filter(lotDe);
 
+        if (!estLot && cibles.length === 1 && makesOwnVersion(card)) {
+            entrees.push({ icone: 'fas fa-pen', libelle: 'Créer ma version', agir: function () { createOwnVersion(card); } });
+        }
         if (recue && cibles.length === 1 && global.WamaShare) {
             entrees.push(entreeMonAcces(card, estLot));
             entrees.push(entreeRetirerDeMaFile(card, recue, estLot));
@@ -2000,6 +2003,26 @@
             .indexOf(card.getAttribute('data-id')) >= 0;
     }
 
+    // Reçue en « Modification » (2026-12-28, `services/forks.py`) : la changer fait naître SA version. Vrai d'une
+    // CARD — la mère d'un lot n'en a pas, ses gestes agiraient sur les originales.
+    function makesOwnVersion(el) {
+        var enveloppe = el && el.closest && el.closest('[data-received-from]');
+        var card = el && el.closest && el.closest('.wama-card');
+        if (!enveloppe || !card || card.classList.contains('is-batch')) return false;
+        return enveloppe.getAttribute('data-share-mode') === 'fork'
+            || (enveloppe.getAttribute('data-fork-cards') || '').split(' ').indexOf(card.getAttribute('data-id')) >= 0;
+    }
+
+    /** « Créer ma version », demandée d'avance : la réponse porte l'en-tête que la file lit
+     *  (`queue-actions.js::showOwnVersion`), comme pour un premier changement. */
+    function createOwnVersion(card) {
+        var c = coordonneesRecues(card, false);
+        if (!c) return;
+        poster('/common/api/own-version/', { surface: c.surface, pk: c.pk }).then(function (res) {
+            if (!res || !res.own) dire('Version impossible — ' + ((res && res.error) || 'refusée'), 'error');
+        });
+    }
+
     function fermerEncart() {
         if (notice) { notice.remove(); notice = null; }
     }
@@ -2015,6 +2038,12 @@
         var titre = enCollaboration(enveloppe, btn)
             ? '<b>Suppression réservée</b> — vous collaborez sur cette ' + (estMere ? 'série' : 'card')
               + ' de ' + echapperTexte(owner) + ' : la supprimer reste à son propriétaire.'
+            : makesOwnVersion(btn)
+            ? '<b>Modification</b> — card de ' + echapperTexte(owner) + ' : la supprimer reste à son propriétaire. '
+              + 'Vos changements vont à votre propre version.'
+            : enveloppe.getAttribute('data-share-mode') === 'fork'
+            ? '<b>Modification</b> — lot de ' + echapperTexte(owner) + ' : chaque card se change à part, par ses '
+              + 'propres boutons ; ceux du lot agiraient sur les siennes.'
             : '<b>Lecture seule</b> — ' + (estMere ? 'lot' : 'card') + ' de ' + echapperTexte(owner) + '.';
         notice.innerHTML = '<div class="mb-1"><i class="fas fa-lock me-1"></i>' + titre + '</div>'
             + '<div class="mb-1">Pour en avoir une à vous : <button type="button" class="btn btn-link" '
@@ -2049,7 +2078,8 @@
     // le pk, pas l'enveloppe) est marquée `data-wama-readonly` : la CSS commune masque ses boutons
     // d'enregistrement, ses champs sont désactivés, un bandeau dit à qui sont ces réglages. Le
     // marquage est défait à la fermeture : un même élément de modale sert aussi aux cards à soi.
-    function armerConsultation(owner) {
+    // `ownVersion` : reçue en « Modification », la modale enregistre — le bandeau dit où ça va.
+    function armerConsultation(owner, ownVersion) {
         var expire = setTimeout(desarmer, 6000);
         function desarmer() {
             clearTimeout(expire);
@@ -2064,8 +2094,19 @@
         function surOuverture(ev) {
             var modal = ev.target;
             desarmer();
-            modal.setAttribute('data-wama-readonly', '');
             var body = modal.querySelector('.modal-body');
+            if (ownVersion) {
+                if (body && !body.querySelector('[data-wama-own-banner]')) {
+                    body.insertAdjacentHTML('afterbegin', '<div class="wama-own-version-banner small py-2 px-3 mb-3" '
+                        + 'data-wama-own-banner><i class="fas fa-pen me-1"></i>Card de <b>' + echapperTexte(owner)
+                        + '</b> : un changement enregistré ici va à votre propre version, la sienne ne bouge pas.</div>');
+                }
+                modal.addEventListener('hidden.bs.modal', function () {
+                    modal.querySelectorAll('[data-wama-own-banner]').forEach(function (b) { b.remove(); });
+                }, { once: true });
+                return;
+            }
+            modal.setAttribute('data-wama-readonly', '');
             if (body && !body.querySelector('[data-wama-ro-banner]')) {
                 body.insertAdjacentHTML('afterbegin', '<div class="alert small py-2 mb-3" '
                     + 'data-wama-ro-banner style="background:rgba(139,92,246,.15);color:#ede9fe;'
@@ -2156,8 +2197,8 @@
         if (reglages && enCommun) armerVerrou(reglages.closest('.wama-card') || reglages);
         var enveloppe = ev.target.closest('[data-received-from]');
         if (!enveloppe) return;
-        var collab = enCollaboration(enveloppe, ev.target);
-        var btn = ev.target.closest(collab ? OWNER_ONLY_COLLAB : OWNER_ONLY);
+        var collab = enCollaboration(enveloppe, ev.target), ownVersion = makesOwnVersion(ev.target);
+        var btn = ev.target.closest(collab || ownVersion ? OWNER_ONLY_COLLAB : OWNER_ONLY);
         if (btn) {
             ev.preventDefault();
             ev.stopImmediatePropagation();
@@ -2165,7 +2206,7 @@
             return;
         }
         if (!collab && ev.target.closest('.settings-btn[data-id]')) {
-            armerConsultation(enveloppe.getAttribute('data-received-from') || '');
+            armerConsultation(enveloppe.getAttribute('data-received-from') || '', ownVersion);
         }
     }, true);
     // Échap referme l'encart « lecture seule » — et rien d'autre. Une COUCHE NON BLOQUANTE du clavier
@@ -2211,6 +2252,8 @@
         NOMINAL: NOMINAL,
         // Le verrou doux d'un élément édité (E4), pour les pages d'édition longues (2026-10-07).
         holdEditLock: holdEditLock,
+        // Changer cette card fait-il naître MA version (mode « Modification », 2026-12-28) ?
+        makesOwnVersion: makesOwnVersion,
         // Lire l'état d'une file, et le relire quand des cards y arrivent (`wama-binders.js`).
         followQueue: followQueue,
     };

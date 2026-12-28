@@ -48,13 +48,17 @@ PORTEES = dict(ScopedVisibility.VIS_CHOICES)
 #: une seule déclaration, lue par la pastille de la card, le menu « … » (« Mon accès ») et la
 #: modale « Partager… ». `available` : ce que le code SAIT faire ; un mode non construit est
 #: montré GRISÉ (« bientôt ») — décision de Fabien, 2026-10-03. La COLLABORATION existe depuis le
-#: même jour (E1-E5 tranchées : accordée à une PERSONNE, sur demande acceptée) ; la MODIFICATION
-#: attend les variantes (marche 8b).
+#: même jour (E1-E5 tranchées : accordée à une PERSONNE, sur demande acceptée), la MODIFICATION depuis le
+#: 2026-12-28 (`services/forks.py`). `may` : ce que la personne peut faire, dit dans ses notifications.
 #: L'icône n'est pas décorative : le niveau se lit au mot ET au signe, jamais à la seule couleur.
 SHARE_MODES = (
-    {'key': 'read', 'label': 'Lecture seule', 'icon': '👁', 'available': True},
-    {'key': 'fork', 'label': 'Modification', 'icon': '✎', 'available': False},
-    {'key': 'collaborate', 'label': 'Collaboration', 'icon': '👥', 'available': True},
+    {'key': 'read', 'label': 'Lecture seule', 'icon': '👁', 'available': True,
+     'may': "vous pouvez le voir, le télécharger et le dupliquer"},
+    {'key': 'fork', 'label': 'Modification', 'icon': '✎', 'available': True,
+     'may': "vous pouvez en changer les réglages et le relancer : à votre premier changement, WAMA crée votre "
+            "propre version, l'original ne bouge pas"},
+    {'key': 'collaborate', 'label': 'Collaboration', 'icon': '👥', 'available': True,
+     'may': "vous pouvez en modifier les réglages et le relancer ; la suppression reste à son propriétaire"},
 )
 
 
@@ -1078,12 +1082,13 @@ def share_with_person(user, target, element_model, recipient, level: str = 'read
 
     what = ("vous voyez ce qu'il contient" + (", et pouvez en modifier les réglages et le relancer ; le "
                                               "rangement et la suppression restent à son propriétaire"
-                                              if level == ObjectGrant.LEVEL_COLLABORATE else '')
+                                              if level == ObjectGrant.LEVEL_COLLABORATE else
+                                              ", et pouvez en changer les cards : au premier changement de chacune, "
+                                              "WAMA crée votre propre version, l'original ne bouge pas"
+                                              if level == ObjectGrant.LEVEL_FORK else '')
             if followed else
-            "vous pouvez en modifier les réglages et le relancer ; la suppression reste à son "
-            "propriétaire" if level == ObjectGrant.LEVEL_COLLABORATE else
-            "vous pouvez le consulter" if instance_registry(target) is not None else
-            "vous pouvez le voir, le télécharger et le dupliquer")
+            "vous pouvez le consulter" if (level == ObjectGrant.LEVEL_READ
+                                           and instance_registry(target) is not None) else mode['may'])
     # Un MODE qui change (collaborer → lire, ou l'inverse) vaut aussitôt ; la personne le lit comme
     # un changement, pas comme un partage de plus (revérification du 2026-12-23, point 5).
     title = (f"{user.username} change votre accès à « {_label(target)} » : {mode['label']}"
@@ -1263,17 +1268,18 @@ def persons_of(obj) -> list:
     # propriétaire ne voit pas qui l'a reçu — ni nom, ni identifiant ; il en demande le retrait par
     # la ligne (`grant`), comme pour tout partage en vigueur. `unshare_pending` : un retrait de ce
     # partage attend son accord (`share_removal.request_unshare`).
-    from wama.common.services.access_requests import collaborators_of, transmitted
+    from wama.common.services.access_requests import people_at, transmitted
     from wama.common.services.share_removal import unshare_pending
-    # Qui ne fait que LIRE ce lot peut collaborer sur l'une de ses cards (`card_transfer.align_lot`).
-    partly = {u.pk for u in collaborators_of(obj)} if best else set()
+    # Un droit plus large sur l'une des cards d'un lot que sur le lot (`card_transfer.align_lot`).
+    inside = people_at(obj, ObjectGrant.LEVEL_FORK, ObjectGrant.LEVEL_COLLABORATE) if best else {}
     asked = {g.beneficiary_id for g in unshare_pending(obj) if not g.visibility}
     rows = []
     for g in best.values():
         hidden = transmitted(g, obj)
-        mode, some = share_mode(g.level), (g.beneficiary_id in partly and g.level != ObjectGrant.LEVEL_COLLABORATE)
+        mode, wider = share_mode(g.level), inside.get(g.beneficiary_id)
+        some = wider is not None and rank[wider] > rank[g.level]
         if some:
-            mode = {**mode, 'label': f"{mode['label']}, collaboration sur certaines cards"}
+            mode = {**mode, 'label': f"{mode['label']}, {share_mode(wider)['label'].lower()} sur certaines cards"}
         rows.append({'grant': g.pk, 'user_id': None if hidden else g.beneficiary_id,
                      'name': 'une personne (partage transmis)' if hidden else g.beneficiary.username,
                      'transmitted': hidden,
@@ -1350,14 +1356,14 @@ def copy_connected_inputs(target, element_model, nature: str) -> int:
         except InputUnreachable as exc:
             raise RefusDePartage(str(exc)) from exc
         if not type(card)._base_manager.filter(pk=card.pk).exists():
-            _drop_copies_of_a_vanished_card(done)
+            drop_orphan_copies(done)
             continue
         copied += len(done)
     return copied
 
 
-def _drop_copies_of_a_vanished_card(rels) -> None:
-    """Les copies qu'on vient de faire pour une card retirée pendant la copie : chacune que plus rien ne
+def drop_orphan_copies(rels) -> None:
+    """Les copies qu'on vient de faire pour une card retirée pendant la copie, ou pas née (`forks.writing`) : chacune que plus rien ne
     désigne part — la copie de WAMA, jamais le fichier de l'utilisateur, resté dans son dossier."""
     from wama.common.utils.file_references import is_referenced_elsewhere
     from wama.common.utils.media_paths import resolve_under_media_root

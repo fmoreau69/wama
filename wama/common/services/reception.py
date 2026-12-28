@@ -100,22 +100,26 @@ def entry_arrangement(user, entry, lines):
     `share_label` (2026-10-03) — la PASTILLE du niveau de partage, des DEUX côtés : « Reçue de X ·
     👁 Lecture seule » chez le destinataire, « Partagée · LESCOT · 👁 Lecture seule » chez le
     propriétaire d'une entrée partagée ; absente d'une entrée privée."""
-    from wama.common.services.access_requests import collaborators_of
+    from wama.common.services.access_requests import people_at
     from wama.common.services.sharing import CURRENT_SHARE_MODE, persons_of, scope_label, share_mode
-    from wama.common.models import owner_id_of
+    from wama.common.models import ObjectGrant, owner_id_of
     read = f"{CURRENT_SHARE_MODE['icon']} {CURRENT_SHARE_MODE['label']}"
     if owner_id_of(entry) == getattr(user, 'pk', None):
         scope = scope_label(entry)
         persons = persons_of(entry)
-        n = len(collaborators_of(entry)) if persons else 0      # rien de plus à lire pour une entrée privée
-        # Les personnes nommées en LECTURE (2026-10-06) ; celles qui collaborent sont comptées à part.
-        readers = sum(1 for p in persons if p['mode']['key'] != 'collaborate' and not p['partly'])
-        if not scope and not n and not readers:
+        # rien de plus à lire pour une entrée privée
+        levels = list(people_at(entry, *ObjectGrant.VISIBLE_LEVELS[1:]).values()) if persons else []
+        n, forks = levels.count(ObjectGrant.LEVEL_COLLABORATE), levels.count(ObjectGrant.LEVEL_FORK)
+        # Les personnes nommées en LECTURE (2026-10-06) ; celles qui peuvent plus sont comptées à part.
+        readers = sum(1 for p in persons if p['mode']['key'] == 'read' and not p['partly'])
+        if not scope and not n and not forks and not readers:
             return {}
         label = f'Partagée · {scope} · {read}' if scope else 'Partagée'
         if readers:
             label += f" · {read} à {readers} personne{'s' if readers > 1 else ''}"
-        collab = share_mode('collaborate')
+        collab, fork = share_mode('collaborate'), share_mode('fork')
+        if forks:
+            label += f" · {fork['icon']} {fork['label']} à {forks} personne{'s' if forks > 1 else ''}"
         if n:
             label += f" · {collab['icon']} {n} collaborateur{'s' if n > 1 else ''}"
         return {'share_label': css_safe(label), 'collaborators': n}
@@ -123,27 +127,47 @@ def entry_arrangement(user, entry, lines):
     if line is not None and line.hidden_at is not None:
         return None
     sender = owner_label(entry)
-    mode, worked = received_mode(user, entry)
-    return {'received_from': sender, 'share_mode': 'read' if worked else mode['key'], 'worked_cards': worked,
+    mode, worked, forkable, own = received_mode(user, entry)
+    from wama.common.services.card_transfer import lots_among
+    if entry.pk in own and not lots_among([entry]):     # une entrée SANS LOT, que sa version remplace (`own` : des cards)
+        return None
+    return {'received_from': sender, 'share_mode': 'read' if worked or forkable else mode['key'],
+            'worked_cards': worked, 'fork_cards': forkable, 'replaced_cards': own,
             'share_label': css_safe(f"Reçue de {sender} · {mode['icon']} {mode['label']}"),
             'queue_index': line.queue_index if line is not None else 0}
 
 
 def received_mode(user, entry) -> tuple:
-    """`(mode, cards)` d'une entrée REÇUE : son mode, et celles de ses cards où `user` collabore quand il ne
-    collabore pas sur tout ce qu'il en voit (la file déverrouille celles-là, et le dit). Un lot dont il ne voit
-    qu'UNE card s'affiche en card seule (`batch_common.visible_members`) : son mode est celui de cette card."""
+    """`(mode, collaborées, modifiables, remplacées)` d'une entrée REÇUE : son mode, puis des cards d'un lot,
+    quand il ne dit pas la même chose de toutes : celles où `user` collabore, celles qu'il a en « Modification »
+    (la file déverrouille celles-là, et le dit). `remplacées` : celles dont il a déjà SA version, qui tient leur
+    place dans sa file (`services/forks.py`) — elles ne comptent plus dans le reste. Un lot dont il ne voit qu'UNE
+    card s'affiche en card seule (`batch_common.visible_members`) : son mode est celui de cette card."""
     from wama.common.services.access_requests import cards_worked_on, collaboration_grant
+    from wama.common.services.forks import fork_grant, forks_of
     from wama.common.services.sharing import share_mode
     if collaboration_grant(user, entry) is not None:
-        return share_mode('collaborate'), set()
-    worked, seen = cards_worked_on(user, entry)
-    if not worked:
-        return share_mode('read'), set()
-    mode = share_mode('collaborate')
-    if len(seen) == 1:
-        return mode, set()
-    return {**mode, 'label': f"{mode['label']} sur {len(worked)} card{'s' if len(worked) > 1 else ''}"}, worked
+        return share_mode('collaborate'), set(), set(), set()
+    worked, forkable, seen = cards_worked_on(user, entry)
+    if not worked and not forkable:
+        if fork_grant(user, entry) is None:
+            return share_mode('read'), set(), set(), set()
+        return share_mode('fork'), set(), set(), set(forks_of(user, type(entry), [entry.pk]))
+    own = set()
+    if forkable:
+        from wama.common.services.card_transfer import lots_among
+        own = set(forks_of(user, lots_among([entry])[0][1], forkable))
+        if seen != own:                          # toutes remplacées : l'entrée ne se montre plus, son mode reste
+            forkable, seen = forkable - own, seen - own
+    for level, cards in (('collaborate', worked), ('fork', forkable)):
+        if cards == seen:
+            return share_mode(level), set(), set(), own
+    said = [(share_mode(level), cards) for level, cards in (('collaborate', worked), ('fork', forkable)) if cards]
+    if not said:
+        return share_mode('read'), set(), set(), own
+    label = ' · '.join(f"{mode['icon'] + ' ' if i else ''}{mode['label']} sur {len(cards)} card"
+                       f"{'s' if len(cards) > 1 else ''}" for i, (mode, cards) in enumerate(said))
+    return {**said[0][0], 'label': label}, worked, forkable, own
 
 
 def css_safe(text: str) -> str:

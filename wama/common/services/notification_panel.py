@@ -32,6 +32,9 @@ STYLE_BY_KIND = {
     'share_offered': ('fa-share-alt', 'info'),
     'share_accepted': ('fa-user-check', 'success'),
     'share_declined': ('fa-user-times', 'warning'),
+    # Une personne en mode « Modification » a commencé SA version d'une card qu'on lui a partagée
+    # (`forks.take`, 2026-12-28) : à son propriétaire.
+    'own_version': ('fa-pen', 'info'),
     # Un propriétaire se DESSAISIT d'un élément partagé (2026-12-23, `card_transfer.relinquish`) :
     # la proposition de le reprendre, sa relance, son délai dépassé ; puis, à l'ancien propriétaire,
     # sa reprise ou son retour faute d'héritier.

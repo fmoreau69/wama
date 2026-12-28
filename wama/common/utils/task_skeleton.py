@@ -662,6 +662,17 @@ def _set_aside_outputs(app_id: str, item, spec) -> None:
                        getattr(item, 'pk', '?'), exc_info=True)
 
 
+def _bring_outputs_home(item, spec) -> None:
+    """La version d'une personne désigne les résultats de l'originale (`services/forks.py`) : ceux que l'étape `spec` va
+    réécrire sont d'abord copiés chez elle (la « Sortie » le fait elle-même, `output_process.own_sources`). Un échec ARRÊTE l'étape : elle écrirait sur le fichier d'un autre."""
+    from wama.common.services.revisions import _result_names
+    from wama.common.utils.queue_duplication import bring_home
+    names = set(spec.outputs if spec is not None else _result_names(item._meta.app_label, item))
+    fields = [f.name for f in item._meta.concrete_fields if f.name in names]
+    if bring_home(item, fields):
+        item.refresh_from_db(fields=fields)
+
+
 def _place_outputs(model, item_id: int) -> None:
     """Demande le dépôt des sorties auprès du fichier d'entrée, quand la card vient d'un dossier
     connecté qui le demande (`output_placement`, 2026-12-02) — toutes les apps du squelette.
@@ -2084,6 +2095,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                 # Ce que l'étape va réécrire et qu'autre chose POINTE (une version, une card qui l'a
                 # reçu) est mis de côté, ses liens le suivent : le passage écrit un nouveau fichier,
                 # jamais par-dessus un fichier pointé (`queue_duplication.set_aside_shared`, 2026-12-21).
+                _bring_outputs_home(item, spec)
                 _set_aside_outputs(app_id, item, spec)
                 t_step = time.time()
                 # Le chargement de modèle VÉCU par l'étape (ici, dans un service, par Ollama) : sa

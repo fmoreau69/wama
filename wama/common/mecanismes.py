@@ -1540,11 +1540,16 @@ MECHANISMS = (
               "(`models.owner_field_of` / `owner_id_of`), et le bouton « Partager… » d'une ligne "
               "est délégué (`[data-wama-share]`, qui émet `wama:share-closed` à la fermeture). "
               "Retirer une ligne ferme ce qui la visait (`access_requests.close_all` : partages "
-              "révoqués, offres et demandes closes, personnes nommées prévenues)",
+              "révoqués, offres et demandes closes, personnes nommées prévenues). "
+              "Depuis le 2026-12-28 : le mode MODIFICATION (`forks`) — au premier changement accepté, la "
+              "personne obtient SA version, reliée à l'originale par la filiation, fichiers pointés ; le "
+              "geste se juge sur `scoping.changeable_or_404`, s'écrit sur `forks.writable`, et la "
+              "réponse dit où il est allé (`OwnVersionMiddleware`)",
               'wama/common/services/sharing.py', 'docs/construction/exploitation/PROFILES_PERMISSIONS.md',
               annexes=('wama/common/static/common/js/wama-share.js',
                        'wama/common/services/card_transfer.py',
                        'wama/common/services/reception.py',
+                       'wama/common/services/forks.py',
                        'wama/common/services/access_requests.py',
                        # « Demander la promotion » d'un élément d'auteur : la demande est une
                        # ligne `ObjectGrant` de niveau `system` (ROADMAP §29 6a, 20/10).

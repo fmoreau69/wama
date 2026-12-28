@@ -532,6 +532,8 @@ class OriginalIsTheInputFormatTest(SimpleTestCase):
                                side_effect=lambda p: os.path.basename(str(p))), \
                     mock.patch('wama.common.services.output_process.output_sources',
                                return_value=[engine]), \
+                    mock.patch('wama.common.services.output_process.own_sources',      # a card without a row
+                               return_value=[engine]), \
                     mock.patch('wama.common.services.output_process.rendered_files',
                                return_value=[]):
                 result = output_step('audio_output', domain='audio', app_id='probe')(card, ctx)

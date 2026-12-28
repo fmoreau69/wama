@@ -152,7 +152,7 @@ def _hand_over_files(objects, new_owner) -> dict:
     from wama.common.utils.file_references import (card_files, listed_paths, referenced_outside,
                                                    repoint)
     from wama.common.utils.media_paths import copy_into_app_input
-    from wama.common.utils.queue_duplication import copy_subfolder, owns_file
+    from wama.common.utils.queue_duplication import _note_released, copy_subfolder, home_owner, owns_file
 
     def files_of(obj):
         """(champ, chemin, listé ?) pour chaque fichier que la ligne porte et qui existe — lus
@@ -165,7 +165,7 @@ def _hand_over_files(objects, new_owner) -> dict:
     inside = {(o._meta.label, o.pk) for o in objects}
     owned = {name for o in objects for _f, name, _l in files_of(o) if owns_file(o, name)}
     outside = referenced_outside(owned, inside)
-    fields, lists, moved_to, copied_to, moved, copied = {}, {}, {}, {}, 0, 0
+    fields, lists, moved_to, copied_to, moved, copied, theirs = {}, {}, {}, {}, 0, 0, {}
     for obj in objects:
         app = obj._meta.app_label
         key = (obj._meta.label, obj.pk)
@@ -194,11 +194,18 @@ def _hand_over_files(objects, new_owner) -> dict:
                             for_instance=obj, field=field,
                             provenance_kind='app', provenance_ref=name)
                     copied += 1
+                if home_owner(obj, name) is not None and not owns_file(obj, name):
+                    theirs.setdefault(name, (obj, field))
                 new = copied_to[(app, name)]
                 if listed:
                     lists.setdefault(key, {}).setdefault(field, {})[name] = new
                     continue
             fields.setdefault(key, {})[field] = new
+    # Une version cédée : sa copie suit, le fichier de l'originale reste à qui il est — libéré pour lui si plus rien,
+    # hors de l'ensemble cédé, ne le désigne.
+    for name in set(theirs) - referenced_outside(theirs, inside):
+        obj, field = theirs[name]
+        _note_released(obj, field, name)
     return {'fields': fields, 'lists': lists, 'moved': moved, 'copied': copied}
 
 
@@ -211,7 +218,7 @@ def _hand_over_inputs(obj, new_owner):
     from wama.common.utils.file_references import is_referenced_elsewhere
     from wama.common.utils.media_paths import copy_into_app_input
     from wama.common.utils.port_fields import input_rows
-    from wama.common.utils.queue_duplication import owns_file
+    from wama.common.utils.queue_duplication import owns_file, release_held_file
     for row in input_rows(obj):
         name = row.file.name
         source = os.path.join(settings.MEDIA_ROOT, name)
@@ -224,6 +231,8 @@ def _hand_over_inputs(obj, new_owner):
                 shutil.move(source, target)
             else:
                 _dest, new = copy_into_app_input(source, row.app, new_owner.pk)
+                if not owns_file(obj, name):
+                    release_held_file(obj, name, holder=row, holder_field='file', origin='file')
             row.file.name = new
         row.user = new_owner
         row.save(update_fields=['file', 'user'])
@@ -541,15 +550,15 @@ def leave_lot(element, owner=None):
     lot quitté."""
     from wama.common.utils.batch_common import batch_of, leave_batch
     if (held := batch_of(element)) is not None:
-        carry_collaboration([held], type(element))
+        carry_rights([held], type(element))
     lot = leave_batch(element)
     if lot is not None and (left := type(lot)._default_manager.filter(pk=lot.pk).first()) is not None:
         align_lot(left, type(element), owner)
     return lot
 
 
-def carry_collaboration(lots, model, but=(), taken=None, spare=None) -> None:
-    """Le droit de COLLABORER porté par un LOT s'écrit sur chacune de ses cards que la personne VOIT — partager un
+def carry_rights(lots, model, but=(), taken=None, spare=None) -> None:
+    """Le droit de CHANGER (modification, collaboration) porté par un LOT s'écrit sur chacune de ses cards que la personne VOIT — partager un
     lot, c'est partager ses cards : une card le garde quand elle change de lot, et le lot peut ensuite dire moins
     sans rien reprendre. `but` : les cards qui viennent d'y entrer — ce lot ne leur donne rien ; `taken` :
     `(personne, card)`, celle qu'on est en train de lui retirer ; `spare` : une ligne à laisser
@@ -561,10 +570,11 @@ def carry_collaboration(lots, model, but=(), taken=None, spare=None) -> None:
         return
     for line in ObjectGrant.in_force().filter(
             object_type=next(iter(by_pk.values()))._meta.label, object_id__in=by_pk,
-            level=ObjectGrant.LEVEL_COLLABORATE, beneficiary__isnull=False).exclude(pk=spare).select_related('beneficiary'):
+            level__in=(ObjectGrant.LEVEL_FORK, ObjectGrant.LEVEL_COLLABORATE),
+            beneficiary__isnull=False).exclude(pk=spare).select_related('beneficiary'):
         inside = [c.pk for c in batch_elements(by_pk[line.object_id], model)
                   if c.pk not in but and (line.beneficiary_id, c.pk) != taken]
-        _write_collaboration(line, model, seen_by(line.beneficiary, model, inside))
+        _write_right(line, model, seen_by(line.beneficiary, model, inside))
 
 
 def seen_by(person, model, pks) -> list:
@@ -572,10 +582,11 @@ def seen_by(person, model, pks) -> list:
     return sorted(listable_by(model._default_manager.all(), person).filter(pk__in=pks).values_list('pk', flat=True))
 
 
-def _write_collaboration(line, model, pks) -> None:
-    """Écrit sur les cards `pks` de `model` le droit de collaborer de `line` — jamais au-delà de ce droit, ni du
+def _write_right(line, model, pks) -> None:
+    """Écrit sur les cards `pks` de `model` le droit de `line` (son niveau) — jamais au-delà de ce droit, ni du
     partage que la personne a de la card."""
     from wama.common.models import ObjectGrant
+    rank = ObjectGrant.VISIBLE_LEVELS.index
     held: dict = {}
     for row in ObjectGrant.in_force().filter(
             object_type=model._meta.label, object_id__in=pks, beneficiary_id=line.beneficiary_id,
@@ -586,15 +597,15 @@ def _write_collaboration(line, model, pks) -> None:
         ends = [end for end in (line.expires_at, _farthest(rows) if rows else None) if end is not None]
         until = min(ends, default=None)
         own = [row for row in rows if row.through_binder_id == line.through_binder_id]
-        if any(row.level == ObjectGrant.LEVEL_COLLABORATE
+        if any(rank(row.level) >= rank(line.level)
                and (row.expires_at is None or (until is not None and row.expires_at >= until)) for row in own):
             continue
         if (same := next((row for row in own if row.expires_at == until), None)) is not None:
-            ObjectGrant.objects.filter(pk=same.pk).update(level=ObjectGrant.LEVEL_COLLABORATE)
+            ObjectGrant.objects.filter(pk=same.pk).update(level=line.level)
             continue
         ObjectGrant.objects.create(
             object_type=model._meta.label, object_id=pk, surface=line.surface, beneficiary_id=line.beneficiary_id,
-            level=ObjectGrant.LEVEL_COLLABORATE, state=ObjectGrant.STATE_GRANTED, granted_by_id=line.granted_by_id,
+            level=line.level, state=ObjectGrant.STATE_GRANTED, granted_by_id=line.granted_by_id,
             answered_at=timezone.now(), expires_at=until, through_binder_id=line.through_binder_id)
 
 
@@ -609,11 +620,11 @@ def lots_among(objects) -> list:
 @contextmanager
 def lots_kept_true(objects, owner=None):
     """Autour d'un geste qui écrit la même chose sur une card et sur son lot (un partage, une portée) : ce que le
-    lot SEUL donnait s'écrit d'abord sur ses cards (`carry_collaboration`) ; après, il redit ce qu'elles disent
+    lot SEUL donnait s'écrit d'abord sur ses cards (`carry_rights`) ; après, il redit ce qu'elles disent
     (`align_lot`) — une sœur garde ainsi ce qu'elle avait, et rien ne s'ouvre qu'on n'ait donné."""
     lots = lots_among(objects)
     for lot, model in lots:
-        carry_collaboration([lot], model)
+        carry_rights([lot], model)
     yield
     for lot, model in lots:
         align_lot(lot, model, owner)
@@ -627,8 +638,8 @@ def seen_in(obj, person) -> list:
     return seen_by(person, type(obj), [obj.pk])
 
 
-def settle_collaboration(grant, obj, owner) -> list:
-    """Une collaboration ACCORDÉE sur demande (`access_requests.answer`), sur `obj` — un lot, l'entrée de file, ou
+def settle_right(grant, obj, owner) -> list:
+    """Une collaboration, ou une modification, ACCORDÉE sur demande (`access_requests.answer`), sur `obj` — un lot, l'entrée de file, ou
     une card. Elle vaut pour les cards que la personne voit, aussi longtemps qu'elle les voit : si le lot en
     porte d'autres, la ligne se pose sur les premières, et le lot n'en dit rien — rend alors ces cards."""
     from wama.common.models import ObjectGrant
@@ -639,9 +650,9 @@ def settle_collaboration(grant, obj, owner) -> list:
     seen = seen_in(obj, grant.beneficiary) if is_lot else [obj.pk]
     whole = is_lot and len(seen) == len(batch_elements(obj, model))
     if is_lot or lot is not obj:
-        carry_collaboration([lot], model, spare=None if whole else grant.pk)
+        carry_rights([lot], model, spare=None if whole else grant.pk)
     if is_lot and not whole:
-        _write_collaboration(grant, model, seen[1:])
+        _write_right(grant, model, seen[1:])
         grant.object_type, grant.object_id = model._meta.label, seen[0]
     if not whole:
         rows = ObjectGrant.in_force().filter(
@@ -662,7 +673,7 @@ def _requests_follow(lots, model) -> None:
     for lot in lots:
         waiting = ObjectGrant.objects.filter(
             object_type=lot._meta.label, object_id=lot.pk, state=ObjectGrant.STATE_REQUESTED, offered=False,
-            level__in=(ObjectGrant.LEVEL_COLLABORATE, ObjectGrant.LEVEL_OWN))
+            level__in=(ObjectGrant.LEVEL_FORK, ObjectGrant.LEVEL_COLLABORATE, ObjectGrant.LEVEL_OWN))
         if waiting.exists() and len(inside := list(batch_elements(lot, model))) == 1:
             waiting.update(object_type=model._meta.label, object_id=inside[0].pk)
 
@@ -671,7 +682,7 @@ def _requests_follow(lots, model) -> None:
 def lots_follow(cards, owner=None):
     """Le temps d'un RANGEMENT de `cards` (sortir d'un lot, déplacer, fusionner, regrouper à l'arrivée) : les
     lots qu'elles quittent et ceux qui les reçoivent disent ensuite ce que disent leurs cards (`align_lot`),
-    chacune gardant le droit de collaborer qu'elle avait (`carry_collaboration`). D'un bloc : un geste qui
+    chacune gardant le droit de collaborer qu'elle avait (`carry_rights`). D'un bloc : un geste qui
     échoue ne laisse ni droit déplacé, ni lot mal dit."""
     from wama.common.utils.batch_common import batch_of, prefetch_batches
     cards = list(cards)
@@ -686,11 +697,11 @@ def lots_follow(cards, owner=None):
         return {lot.pk: lot for lot in map(batch_of, rows) if lot is not None}
     with transaction.atomic():
         before = lots_now()
-        carry_collaboration(before.values(), model)
+        carry_rights(before.values(), model)
         _requests_follow(before.values(), model)
         yield
         after = lots_now()
-        carry_collaboration([lot for pk, lot in after.items() if pk not in before], model, but=moved)
+        carry_rights([lot for pk, lot in after.items() if pk not in before], model, but=moved)
         lots = {**before, **after}
         if lots:                                  # relus : le geste a pu en vider un, donc l'effacer
             for lot in type(next(iter(lots.values())))._default_manager.filter(pk__in=lots):
@@ -790,7 +801,7 @@ def _stages(owner, obj) -> list:
               .filter(object_type=obj._meta.label, object_id=obj.pk, beneficiary__isnull=False,
                       level__in=ObjectGrant.VISIBLE_LEVELS)
               .select_related('beneficiary').order_by('created_at'))
-    for share in sorted(shares, key=lambda g: g.level != ObjectGrant.LEVEL_COLLABORATE):
+    for share in sorted(shares, key=lambda g: -ObjectGrant.VISIBLE_LEVELS.index(g.level)):
         person = share.beneficiary
         if person.pk not in excluded and person.pk not in seen and person.is_active:
             seen.add(person.pk)

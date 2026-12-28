@@ -8,10 +8,10 @@ modification", notification à l'utilisateur qui a partagé ; idem pour la colla
 La demande vit dans `common.ObjectGrant` — *la demande ET le droit sont la même ligne*
 (`WAMA_COLLABORATION §4.3`) : `requested`, puis `granted` ou `refused` par le propriétaire.
 
-Ce qui est HONORABLE aujourd'hui : la seule PROPRIÉTÉ — l'accepter déclenche « Transférer à… »
-(`card_transfer`, ses gardes et son consentement compris). Modification et collaboration sont
-déclarées (`sharing.SHARE_MODES`, `available=False`) et refusées ici avec leur motif : une demande
-que le propriétaire ne pourrait pas accorder serait un faux choix.
+Ce qui s'accorde : la PROPRIÉTÉ — l'accepter déclenche « Transférer à… » (`card_transfer`, ses gardes et son
+consentement compris) — et les MODES de `sharing.SHARE_MODES`, collaboration (2026-10-03) et modification
+(2026-12-28). Un mode déclaré `available=False` est refusé ici avec son motif : une demande que le
+propriétaire ne pourrait pas accorder serait un faux choix.
 
 Coordonnées : celles du partage (`surface` + pk + `nature` élément | lot). Prévenir : une
 notification DANS WAMA (`notify_in_app`) — la cloche de l'en-tête et la fenêtre en bas à droite.
@@ -73,19 +73,22 @@ def collaboration_grant(user, obj):
 
 
 def cards_worked_on(user, lot) -> tuple:
-    """`(les cards de `lot` où `user` collabore, celles qu'il voit)`, en identifiants — `(∅, ∅)` si `lot` n'en est
-    pas un, ou s'il n'y collabore sur aucune. Le lot ne dit « collaborer » que si TOUTES ses cards le donnent
-    (`card_transfer.align_lot`) : ceci dit lesquelles, quand ce n'est pas le cas."""
+    """`(celles de `lot` où `user` collabore, celles qu'il a en « Modification », celles qu'il voit)`, en
+    identifiants — trois ensembles vides si `lot` n'est pas un lot, ou s'il ne fait que tout y lire. Le lot ne dit
+    un droit que si TOUTES ses cards le donnent (`card_transfer.align_lot`) : ceci dit lesquelles."""
     from wama.common.services.card_transfer import lots_among, seen_by
     from wama.common.utils.batch_common import batch_elements
     for _lot, model in lots_among([lot]):
-        given = set(ObjectGrant.in_force().filter(
-            object_type=model._meta.label, beneficiary=user,
-            level=ObjectGrant.LEVEL_COLLABORATE).values_list('object_id', flat=True))
-        if given and given & (inside := {card.pk for card in batch_elements(lot, model)}):
+        given: dict = {}
+        for pk, level in ObjectGrant.in_force().filter(
+                object_type=model._meta.label, beneficiary=user,
+                level__in=(ObjectGrant.LEVEL_FORK, ObjectGrant.LEVEL_COLLABORATE)).values_list('object_id', 'level'):
+            given.setdefault(level, set()).add(pk)
+        if given and set().union(*given.values()) & (inside := {card.pk for card in batch_elements(lot, model)}):
             seen = set(seen_by(user, model, inside))
-            return given & seen, seen
-    return set(), set()
+            shared = given.get(ObjectGrant.LEVEL_COLLABORATE, set()) & seen
+            return shared, (given.get(ObjectGrant.LEVEL_FORK, set()) & seen) - shared, seen
+    return set(), set(), set()
 
 
 def record_collaborator_gesture(user, obj, signal: str, detail=None) -> None:
@@ -104,10 +107,9 @@ def record_collaborator_gesture(user, obj, signal: str, detail=None) -> None:
         pass
 
 
-def collaborators_of(obj) -> list:
-    """Les personnes qui COLLABORENT sur cet élément (droit accordé sur lui ou sur son entrée ; d'un LOT, sur
-    l'une de ses cards — cherché seulement s'il est partagé : sa ligne suit celles de ses cards)."""
-    from django.contrib.auth import get_user_model
+def people_at(obj, *levels) -> dict:
+    """`{personne: le plus large de `levels` qu'elle a}` sur cet élément (droit accordé sur lui ou sur son entrée ;
+    d'un LOT, sur l'une de ses cards — cherché seulement s'il est partagé : sa ligne suit celles de ses cards)."""
     from django.db.models import Q
     from wama.common.services.card_transfer import lots_among
     from wama.common.utils.batch_common import batch_elements
@@ -118,9 +120,15 @@ def collaborators_of(obj) -> list:
     elif ObjectGrant.in_force().filter(q, level__in=ObjectGrant.VISIBLE_LEVELS, beneficiary__isnull=False).exists():
         for lot, model in lots_among([obj]):
             q |= Q(object_type=model._meta.label, object_id__in=[c.pk for c in batch_elements(lot, model)])
-    ids = (ObjectGrant.in_force().filter(q, level=ObjectGrant.LEVEL_COLLABORATE)
-           .values_list('beneficiary_id', flat=True))
-    return list(get_user_model().objects.filter(pk__in=set(ids)))
+    held = ObjectGrant.in_force().filter(q, level__in=levels, beneficiary__isnull=False)
+    return dict(sorted(held.values_list('beneficiary_id', 'level'),
+                       key=lambda row: ObjectGrant.VISIBLE_LEVELS.index(row[1])))
+
+
+def collaborators_of(obj) -> list:
+    """Les personnes qui COLLABORENT sur cet élément (`people_at`)."""
+    from django.contrib.auth import get_user_model
+    return list(get_user_model().objects.filter(pk__in=people_at(obj, ObjectGrant.LEVEL_COLLABORATE)))
 
 
 def pending_for(user, obj) -> dict:
@@ -136,8 +144,10 @@ def access_state(user, obj) -> dict:
     déclarés (grisés s'ils n'existent pas encore), et les demandes déjà en attente."""
     from wama.common.services.reception import owner_label
     from wama.common.services.sharing import CURRENT_SHARE_MODE, SHARE_MODES
+    from wama.common.services.forks import fork_grant, held
     mode = (ObjectGrant.LEVEL_COLLABORATE if collaboration_grant(user, obj) is not None
-            else CURRENT_SHARE_MODE['key'])
+            else ObjectGrant.LEVEL_FORK if fork_grant(user, obj) is not None else CURRENT_SHARE_MODE['key'])
+    own = held(user, obj) if mode == ObjectGrant.LEVEL_FORK else None
     pending = pending_for(user, obj)
     entry = entry_of(obj)
     if entry is not obj:                       # une demande de collaboration vise l'entrée
@@ -145,8 +155,10 @@ def access_state(user, obj) -> dict:
     return {
         'owner': owner_label(obj),
         'mode': mode,
-        'modes': [dict(m) for m in SHARE_MODES],
+        # Un accès comprend ceux d'en dessous : ils ne se demandent pas.
+        'modes': [dict(m) for m in SHARE_MODES[[m['key'] for m in SHARE_MODES].index(mode):]],
         'pending': pending,
+        'own_version': own.pk if own is not None else None,
     }
 
 
@@ -165,10 +177,13 @@ def request_access(user, obj, level: str, surface: str = '') -> ObjectGrant:
         _check_received(user, obj)
     except NotReceived as exc:
         raise AccessRequestRefused(str(exc)) from exc
-    if level == ObjectGrant.LEVEL_COLLABORATE:
+    if level in (ObjectGrant.LEVEL_FORK, ObjectGrant.LEVEL_COLLABORATE):
+        from wama.common.services.forks import fork_grant
         if collaboration_grant(user, obj) is not None:
             raise AccessRequestRefused('vous collaborez déjà sur cet élément')
-        obj = entry_of(obj)                    # la collaboration se donne à l'ENTRÉE (le lot)
+        if level == ObjectGrant.LEVEL_FORK and fork_grant(user, obj) is not None:
+            raise AccessRequestRefused('vous avez déjà cet élément en modification')
+        obj = entry_of(obj)                    # un mode se donne à l'ENTRÉE (le lot)
     object_type, object_id = target_of(obj)
     existing = ObjectGrant.objects.filter(beneficiary=user, object_type=object_type,
                                           object_id=object_id, level=level,
@@ -178,6 +193,7 @@ def request_access(user, obj, level: str, surface: str = '') -> ObjectGrant:
     grant = ObjectGrant.objects.create(object_type=object_type, object_id=object_id,
                                        surface=surface, beneficiary=user, level=level)
     what = ('en devenir propriétaire' if level == ObjectGrant.LEVEL_OWN
+            else 'travailler sur sa propre version (mode « Modification »)' if level == ObjectGrant.LEVEL_FORK
             else f"collaborer (mode « {_mode(level)['label']} »)")
     notify_in_app([obj.user], 'access_request',
                   f"{user.username} demande à {what}",
@@ -194,6 +210,10 @@ def target(grant):
     except (LookupError, ValueError):
         return None
     return model._default_manager.filter(pk=grant.object_id).first()
+
+
+#: Les modes qui s'accordent sur demande et s'écrivent sur les cards (`card_transfer.settle_right`).
+SETTLED = (ObjectGrant.LEVEL_FORK, ObjectGrant.LEVEL_COLLABORATE)
 
 
 def answer(owner, grant: ObjectGrant, accept: bool, consent: bool = False) -> dict:
@@ -223,7 +243,7 @@ def answer(owner, grant: ObjectGrant, accept: bool, consent: bool = False) -> di
                 report = transfer_card(owner, obj, grant.beneficiary, consent=consent)
         elif mode is None or not mode['available']:
             raise AccessRequestRefused("ce mode n'existe pas encore : la demande ne peut être accordée")
-        elif grant.level == ObjectGrant.LEVEL_COLLABORATE:
+        elif grant.level in SETTLED:
             from wama.common.services.card_transfer import seen_in
             if not seen_in(obj, grant.beneficiary):
                 raise AccessRequestRefused(f"« {_label(obj)} » n'est plus partagé avec {grant.beneficiary.username} : "
@@ -233,24 +253,22 @@ def answer(owner, grant: ObjectGrant, accept: bool, consent: bool = False) -> di
         grant.granted_by = owner
         grant.answered_at = timezone.now()
         grant.save(update_fields=['state', 'granted_by', 'answered_at'])
-        if accept and grant.level == ObjectGrant.LEVEL_COLLABORATE:
-            from wama.common.services.card_transfer import settle_collaboration
+        if accept and grant.level in SETTLED:
+            from wama.common.services.card_transfer import settle_right
             from wama.common.services.sharing import follow_content
-            worked = settle_collaboration(grant, obj, owner)
+            worked = settle_right(grant, obj, owner)
             follow_content(obj, grant.beneficiary)
     if not accept:
         notify_in_app([grant.beneficiary], 'access_request_refused',
                       f"{owner.username} a refusé votre demande",
                       body=f"« {_label(obj)} » ({obj._meta.app_label}) reste à {owner.username}.",
                       url=_job_url(obj))
-    elif grant.level == ObjectGrant.LEVEL_COLLABORATE:
+    elif grant.level in SETTLED:
         notify_in_app([grant.beneficiary], 'access_granted',
-                      f"{owner.username} vous a accordé la collaboration",
-                      body=((f"« {_label(obj)} » ({obj._meta.app_label}), les {len(worked)} cards que vous en "
-                             "voyez : vous pouvez en modifier les réglages et les relancer. "
-                             if len(worked) > 1 else
-                             f"« {_label(target(grant) or obj)} » ({obj._meta.app_label}) : vous pouvez en modifier "
-                             "les réglages et le relancer. ") + "La suppression reste au propriétaire."),
+                      f"{owner.username} vous a accordé la {_mode(grant.level)['label'].lower()}",
+                      body=(f"« {_label(obj if len(worked) > 1 else target(grant) or obj)} » ({obj._meta.app_label})"
+                            + (f", les {len(worked)} cards que vous en voyez" if len(worked) > 1 else '')
+                            + f" : {_mode(grant.level)['may']}."),
                       url=_job_url(obj))
     return {'state': grant.state, **report}
 
@@ -448,9 +466,9 @@ def revoke(owner, grant: ObjectGrant, *, notify: bool = True, consented: bool = 
     now, lot = timezone.now(), entry_of(obj)
     with transaction.atomic():
         if lot is not obj:
-            from wama.common.services.card_transfer import align_lot, carry_collaboration
+            from wama.common.services.card_transfer import align_lot, carry_rights
             # Ce que le lot seul donnait reste aux autres cards — pas à celle qu'on lui retire.
-            carry_collaboration([lot], type(obj), taken=(grant.beneficiary_id, obj.pk))
+            carry_rights([lot], type(obj), taken=(grant.beneficiary_id, obj.pk))
         covered = _covered_lines(grant, obj)
         grant.state = ObjectGrant.STATE_REVOKED
         grant.answered_at = now

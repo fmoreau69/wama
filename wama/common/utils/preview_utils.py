@@ -9,7 +9,7 @@ import os
 import mimetypes
 import logging
 
-from django.http import HttpResponseForbidden, HttpResponseNotFound, JsonResponse
+from django.http import Http404, HttpResponseForbidden, HttpResponseNotFound, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.utils.encoding import iri_to_uri
 from django.views.decorators.http import require_POST
@@ -1259,14 +1259,14 @@ def unified_marks_edit(request, app_name: str, pk):
     import json
 
     from . import media_marks
-    from .scoping import editable_or_404
+    from .scoping import changeable_or_404
     if not PreviewRegistry.is_registered(app_name):
         return HttpResponseNotFound(f"App '{app_name}' not registered for preview")
     model_class = PreviewRegistry.get_model(app_name)
     if not model_class:
         return HttpResponseNotFound(f"Model not found for app '{app_name}'")
     viewer = _viewer(request)
-    instance = editable_or_404(model_class, viewer, pk=pk)
+    instance = changeable_or_404(model_class, viewer, pk=pk)
     try:
         asked = json.loads(request.body or b'{}')
     except ValueError:
@@ -1274,18 +1274,23 @@ def unified_marks_edit(request, app_name: str, pk):
     if not isinstance(asked, dict) or not asked.get('track') or not asked.get('gesture'):
         return JsonResponse({'error': "Corps attendu : {track, gesture, …}."}, status=400)
     from wama.common.services.card_history import NeedsConfirm, page_place
+    from wama.common.services.forks import ForkRefused, writing
     result = {'app': app_name, 'id': instance.pk}
     details = {name: asked[name] for name in media_marks.EDIT_FIELDS if name in asked}
     try:
-        done = media_marks.edit_card_track(
-            instance, str(asked['track']), str(asked['gesture']), asked.get('mark'),
-            user=viewer, place=page_place(asked.get('place')), confirm=bool(asked.get('confirm')),
-            **details)
+        with writing(viewer, instance) as instance:     # en « Modification » : sa version, sauf geste refusé
+            done = media_marks.edit_card_track(
+                instance, str(asked['track']), str(asked['gesture']), asked.get('mark'),
+                user=viewer, place=page_place(asked.get('place')), confirm=bool(asked.get('confirm')),
+                **details)
+        result['id'] = instance.pk
     except NeedsConfirm as asking:
         # Le geste à défaire est celui d'un autre compte (une card en collaboration) : à confirmer.
         return JsonResponse({**result, 'confirm': str(asking), 'authors': asking.authors}, status=409)
-    except media_marks.EditRefused as refused:
+    except (media_marks.EditRefused, ForkRefused) as refused:
         return JsonResponse({**result, 'error': str(refused)}, status=400)
+    except Http404:                                     # le droit retiré entre la lecture et l'écriture
+        raise
     except Exception as e:
         logger.error(f"Error editing marks for {app_name}/{pk}: {e}")
         return JsonResponse({**result, 'error': str(e)}, status=500)
@@ -1516,9 +1521,9 @@ def unified_preview(request, app_name: str, pk: int):
                 # Où la page lit leurs lignes — et, pour qui peut MODIFIER l'élément, où elle pose
                 # un geste : l'adresse se DIT, la page ne la reconstruit pas.
                 from django.urls import reverse
-                from .scoping import can_edit
+                from .scoping import can_change
                 marks['url'] = reverse('common:unified_marks', args=[app_name, pk])
-                if can_edit(_viewer(request), instance):
+                if can_change(_viewer(request), instance):      # sur elle, ou sur sa version
                     marks['edit_url'] = reverse('common:api_marks_edit', args=[app_name, pk])
                     # …et où défaire / rétablir ses gestes : l'historique de la card (2026-12-09).
                     marks['history_url'] = reverse('common:api_card_history', args=[app_name, pk])

@@ -13640,7 +13640,7 @@ lit aussi (`preview_freed_files`). Une question sans objet n'est pas posée ; to
     Une card partagée glissée dans un autre lot disparaissait de la file de qui l'avait reçue ;
   - **le droit de COLLABORER** (trouvé par cinq relectures à neuf le même soir) vit sur les CARDS : une demande
     acceptée s'écrit sur celles que la personne voit, aussi longtemps qu'elle les voit
-    (`card_transfer.settle_collaboration`) ; un lot ne le dit que si TOUTES ses cards le donnent, jusqu'à la
+    (`card_transfer.settle_right`, le mode modification compris depuis le 2026-12-28) ; un lot ne le dit que si TOUTES ses cards le donnent, jusqu'à la
     première qui cesse (`_lot_rights`) ; et il ne vaut que pour une card que la personne VOIT
     (`scoping.can_edit`). Collaborer sur une card, ou par un classeur qui n'en tient qu'une, n'ouvre donc plus ses
     sœurs ; retirer une card, ou une autre personne, ne le reprend pas. La file le dit card par card

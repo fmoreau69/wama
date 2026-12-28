@@ -73,7 +73,7 @@ def work_dir(prefix: str = 'wama_work'):
             shutil.rmtree(chemin, ignore_errors=True)
 
 
-def purge_job_dir(base_dir, job_id, *, prefix: str = 'job_') -> int:
+def purge_job_dir(base_dir, job_id, *, prefix: str = 'job_', card=None) -> int:
     """Supprime le dossier de job `<base_dir>/<prefix><job_id>/`. Rend le nombre d'octets libérés.
 
     ⚠ Répond au SECOND défaut mesuré le 2026-08-25 : `avatarizer/views.delete()` ne retirait que
@@ -99,6 +99,15 @@ def purge_job_dir(base_dir, job_id, *, prefix: str = 'job_') -> int:
         return 0
     if not cible.name.startswith(prefix) or not cible.is_dir():
         return 0
+
+    # `card` : celle qui part. Un fichier d'ici qu'une AUTRE card désigne (la version d'une personne, `forks`)
+    # garde le dossier : il ne s'efface pas sous elle. Quand elle part, ce qu'elle désignait est libéré ; le reste
+    # d'un ancien dossier de job demeure (l'app n'en écrit plus : `avatarizer/workers.py`).
+    if card is not None:
+        from wama.common.utils.file_references import referenced_outside
+        inside = {p.relative_to(media).as_posix() for p in cible.rglob('*') if p.is_file()}
+        if referenced_outside(inside, {(card._meta.label, card.pk)}):
+            return 0
 
     octets = 0
     try:

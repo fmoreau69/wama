@@ -39,6 +39,24 @@
     document.addEventListener('hidden.bs.dropdown', function (e) { topLayer(e, false); });
   }
 
+  // UN GESTE ALLÉ À LA VERSION DE LA PERSONNE (mode « Modification », `services/forks.py`, 2026-12-28) : la
+  // réponse le dit par un en-tête (`OwnVersionMiddleware`), quelle que soit la route et qui l'a appelée. Lu ici
+  // une fois, il devient un événement ; la file remplace alors la card (`queue-actions.js`).
+  if (typeof global.fetch === 'function') {
+    const plainFetch = global.fetch;
+    global.fetch = function () {
+      return plainFetch.apply(this, arguments).then(function (response) {
+        const told = response && response.headers && response.headers.get && response.headers.get('X-Wama-Own-Version');
+        (told ? told.split(',') : []).forEach(function (line) {
+          const part = line.split(':');
+          document.dispatchEvent(new CustomEvent('wama:own-version',
+            { detail: { surface: part[0], original: part[1], own: part[2] } }));
+        });
+        return response;
+      });
+    };
+  }
+
   // ── Helpers sans état ────────────────────────────────────────────────
   function escapeHtml(str) {
     // Toute valeur, pas seulement une chaîne (2026-11-11) : un identifiant NUMÉRIQUE levait ici

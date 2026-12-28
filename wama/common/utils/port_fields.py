@@ -526,26 +526,29 @@ def forget_port_provenance(element, port) -> int:
     return forget_provenance(element, port, ranks=True)
 
 
-def copy_inputs(source, target, *, own_files: bool = False) -> int:
+def copy_inputs(source, target, *, own_files=False) -> int:
     """La copie d'une card (`duplicate_instance`) porte les mêmes entrées : chaque ligne recopiée sur
     la copie — le MÊME fichier, partagé comme celui d'une colonne ; `own_files` (la copie d'une card
     REÇUE) : le fichier est recopié chez le propriétaire de la copie, qui ne désigne plus que les
-    siens. Rend le nombre de lignes recopiées ; ne lève jamais."""
+    siens ; une fonction `(chemin) -> bool` ne recopie que ceux dont elle dit vrai. Rend le nombre de
+    lignes recopiées ; ne lève jamais."""
     copied = 0
     try:
         from django.core.files import File
         from wama.common.models import ElementInput
         from wama.common.services.light_inputs import read_path
         from wama.common.services.process_runs import address
+        from wama.common.utils.media_paths import note_copy
         for row in input_rows(source):
             # La copie garde l'EMPLOI : le fichier et ce que la card en fait (ses gestes).
             new = ElementInput(**address(target), port=row.port, rank=row.rank,
                                original_name=row.original_name, user_id=target.user_id,
                                edits=dict(row.edits or {}))
-            if own_files and row.file:
+            if row.file and (own_files(row.file.name) if callable(own_files) else own_files):
                 with open(read_path(row.file.name), 'rb') as handle:
                     new.file.save(row.original_name or row.file.name.rsplit('/', 1)[-1],
                                   File(handle), save=False)
+                note_copy(new.file.name)
                 # Le fichier est recopié sous un autre nom : ses gestes le suivent.
                 if new.edits.get('file') == row.file.name:
                     new.edits['file'] = new.file.name

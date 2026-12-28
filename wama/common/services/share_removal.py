@@ -196,24 +196,29 @@ USED_SIGNALS = ('telecharge', 'corrige', 'relance', 'regle', 'depose')
 
 
 def _uses(objects) -> tuple:
-    """Les traces d'USAGE de `objects` (une entrée et ses éléments) : `(faits, gestes)`, deux
-    requêtes — le journal des faits (`RunOutcome`, ses gestes d'usage) et l'historique des gestes
-    d'une card (`CardGesture`). Se servir du CONTENU qu'un élément emporte (un classeur, 2026-12-26),
+    """Les traces d'USAGE de `objects` (une entrée et ses éléments) : `(faits, gestes, versions)`, trois
+    requêtes — le journal des faits (`RunOutcome`, ses gestes d'usage), l'historique des gestes
+    d'une card (`CardGesture`) et la filiation d'une version (`LineageLink`, mode « Modification » : le geste
+    s'écrit chez elle, l'originale n'en garde aucune trace, 2026-12-28). Se servir du CONTENU qu'un élément emporte (un classeur, 2026-12-26),
     c'est se servir de lui."""
     from django.db.models import Q
-    from wama.common.models import CardGesture, RunOutcome
+    from wama.common.models import CardGesture, LineageLink, RunOutcome
+    from wama.common.services import lineage
     from wama.common.services.sharing import content_of
     keys: dict = {}
+    everything = []
     for o in objects:
         module = content_of(o)
         for each in (o, *(module.carried_objects(o) if module is not None else ())):
             keys.setdefault(each._meta.object_name, set()).add(each.pk)
+            everything.append(each)
     runs, gestures = Q(pk__in=[]), Q(pk__in=[])
     for name, pks in keys.items():
         runs |= Q(object_type=name, object_id__in=pks)
         gestures |= Q(object_type=name, object_id__in=[str(pk) for pk in pks])
     return (RunOutcome.objects.filter(runs, signal__in=USED_SIGNALS),
-            CardGesture.objects.filter(gestures))
+            CardGesture.objects.filter(gestures),
+            lineage.issued_from(everything).filter(relation=LineageLink.RELATION_FORK))
 
 
 def used_by(objects, person) -> bool:
@@ -223,8 +228,7 @@ def used_by(objects, person) -> bool:
     possible »). Ouvrir un aperçu n'est tracé nulle part : ce n'est pas un usage ici."""
     if person is None or not objects:
         return False
-    runs, gestures = _uses(objects)
-    return runs.filter(user=person).exists() or gestures.filter(user=person).exists()
+    return any(traces.filter(user=person).exists() for traces in _uses(objects))
 
 
 def used_by_others(objects, owner) -> bool:
@@ -232,9 +236,8 @@ def used_by_others(objects, owner) -> bool:
     RGPD n'enlève rien à personne et se fait aussitôt (2026-12-24)."""
     if not objects:
         return False
-    runs, gestures = _uses(objects)
     return any(q.exclude(user_id=owner.pk).filter(user__isnull=False).exists()
-               for q in (runs, gestures))
+               for q in _uses(objects))
 
 
 def copies_by_others(objects, owner) -> list:
@@ -255,14 +258,18 @@ def copies_by_others(objects, owner) -> list:
     from wama.common.models import owner_id_of
     from wama.common.services.released_files import freed_by
     from wama.common.utils.provenance import referenced_by
+    from wama.common.services.forks import holders_of
     seen = {(o._meta.label, o.pk) for o in objects}
     found = []
     frontier = [(objects, owner.pk)]
     while frontier:
         sources, source_owner = frontier.pop()
-        # L'index inverse des provenances (`provenance.referenced_by`), chemin par chemin.
-        named = [(r.app, r.object_type, r.object_id) for rel in freed_by(sources)
-                 for r in referenced_by('app', rel) if r.user_id != source_owner]
+        # Celles qui DÉSIGNENT les fichiers de `sources` (les versions, 2026-12-28), puis l'index inverse des
+        # provenances (`provenance.referenced_by`), chemin par chemin.
+        holders = holders_of(sources, kept_by=(source_owner, owner.pk))
+        named = [(c._meta.app_label, c._meta.object_name, c.pk) for c in holders]
+        named += [(r.app, r.object_type, r.object_id) for rel in freed_by(sources, along=holders)
+                  for r in referenced_by('app', rel) if r.user_id != source_owner]
         for app, object_type, pk in named + _copies_by_link(sources):
             try:
                 model = apps.get_model(app, object_type)
@@ -294,7 +301,9 @@ def _copies_by_link(sources) -> list:
     from wama.common.utils.provenance import is_own_result
     bare = [s for s in sources if not input_rows(s)
             and all(is_own_result(s, name) for _field, name in card_files(s))]
-    links = lineage.issued_from(sources).filter(relation=LineageLink.RELATION_INPUT)
+    # La version d'une personne en « Modification » désigne les fichiers MÊMES de l'originale : son lien le dit.
+    links = lineage.issued_from(sources).filter(
+        relation__in=(LineageLink.RELATION_INPUT, LineageLink.RELATION_FORK))
     if bare:
         links = links | lineage.issued_from(bare).filter(
             Q(relation=LineageLink.RELATION_COPY) | Q(relation=LineageLink.RELATION_EXTRACT))
@@ -1266,7 +1275,7 @@ def request_erasure(user, entry, element_model, copies: bool = True, drawn: bool
         why = ("vous êtes administrateur" if admin else "il n'est plus partagé" if not shared
                else "personne d'autre ne s'en était servi")
         return {'erasure_requested': True, 'erased': True, **report,
-                'message': f"Effacé partout ({why})." + (f" {report['kept']}" if mine and report['kept'] else '')}
+                'message': f"Effacé partout ({why})." + (f" {report['kept']}" if (mine or not copies) and report['kept'] else '')}
     with transaction.atomic():
         grant = ObjectGrant.objects.create(
             object_type=entry._meta.label, object_id=entry.pk,
@@ -1362,15 +1371,18 @@ def erase(owner, entry, element_model, *, by=None, expired=False, copies=False, 
     from wama.common.models import ObjectGrant
     from wama.common.services.access_requests import _label, withdraw_offers
     from wama.common.services.card_transfer import _cession_lines, _persons_in_force
+    from wama.common.services.forks import holders_of
     from wama.common.services.lineage import left_text
     from wama.common.services.released_files import delete_released, freed_by
     from wama.common.services.sharing import _family_label
     from wama.common.services.card_transfer import leave_lot
     from wama.common.utils.batch_common import batch_model_for
     from wama.common.utils.batch_views import discard_entry
+    from wama.common.utils.media_paths import copies_undone_on_failure
     from wama.common.utils.notifications import notify_in_app
+    from wama.common.utils.queue_duplication import bring_home
     label, family, app = _label(entry), _family_label(entry), entry._meta.app_label
-    with transaction.atomic():
+    with copies_undone_on_failure(), transaction.atomic():
         withdraw_offers(_cession_lines(entry))
         opened = (_open(_lines(entry)) | _open(_lines(entry, ObjectGrant.LEVEL_UNSHARE)))
         _read_asking(entry, set(opened.values_list('beneficiary_id', flat=True)) - {None})
@@ -1387,8 +1399,17 @@ def erase(owner, entry, element_model, *, by=None, expired=False, copies=False, 
         for person in persons:
             _withdraw_person(objects, person, owner)
         _withdraw_scope(objects, owner)
-        files = freed_by(objects)
+        # Les versions des autres DÉSIGNENT ces fichiers : elles partent aussi (`copies`), ou reçoivent d'abord les leurs —
+        # l'élément s'efface en entier dans les deux cas.
+        served, brought = 0, {}
+        for card in holders_of(objects, kept_by=(owner.pk,)) if not copies else ():
+            served += 1
+            bring_home(card, copied=brought)
+        files = freed_by(objects, along=others)
         kept = left_text([o for o in made if (type(o), o.pk) not in named])
+        if served:
+            kept = (f"{kept} " if kept else '') + (f"{served} card(s) d'autres personnes, nées de votre partage, en gardent "
+                                                   "le contenu : vous aviez choisi de les leur laisser.")
         # Le texte gardé par « Garder aussi dans mon RAG » part aussi (Q1, 2026-12-25) : lu sur
         # ses fichiers, avant qu'ils partent.
         rag = erase_items_from_rag(objects, paths=files, owner=owner)
@@ -1398,6 +1419,8 @@ def erase(owner, entry, element_model, *, by=None, expired=False, copies=False, 
     # fait pas revenir un élément à moitié effacé (`delete_released` revérifie qu'aucune card ne
     # s'en sert).
     # Un asset a supprimé le sien par son propre geste (`UserAsset.discard`) : on compte ce qui n'est plus là.
+    # Après les copies : une version désigne les fichiers de l'originale jusqu'à ce qu'elle parte.
+    erased_copies = _erase_copies(others, label)
     try:
         if files:
             delete_released(owner, paths=files)
@@ -1405,7 +1428,6 @@ def erase(owner, entry, element_model, *, by=None, expired=False, copies=False, 
         logger.exception('[erasure] %s#%s : fichiers non supprimés (%s)', entry._meta.label, entry.pk,
                          ', '.join(map(str, files)))
     deleted = [f for f in files if not os.path.lexists(os.path.join(settings.MEDIA_ROOT, f))]
-    erased_copies = _erase_copies(others, label)
     erased_mine, resisting = _erase_drawn(owner, mine) if drawn else (0, [])
     if resisting:
         kept = (f"{kept} " if kept else '') + (
@@ -1506,11 +1528,12 @@ def _erase_drawn(owner, mine) -> tuple:
 def _erase_copies(copies, origin: str) -> int:
     """Efface chacune des `copies` d'un élément effacé (`copies_by_others`) par le geste d'effacement,
     au nom de son titulaire, chacune dans sa transaction : une copie qui résiste se dit au journal et
-    n'arrête pas les autres. Rend combien sont parties."""
+    n'arrête pas les autres. La dernière trouvée d'abord : une version part avant la copie dont elle désigne les
+    fichiers. Rend combien sont parties."""
     from django.contrib.auth import get_user_model
     from wama.common.models import owner_id_of
     done = 0
-    for copy in copies:
+    for copy in reversed(copies):
         holder = get_user_model().objects.filter(pk=owner_id_of(copy)).first()
         if holder is None:
             continue

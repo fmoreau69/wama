@@ -350,7 +350,7 @@ register(Registry(
     count=_count_binders,
     url_name='common:binders', permission='auth', account_page=True,
     provenance=OWNED, owner_model='common.Binder', owner_key='name',
-    gestures='wama.common.services.binder_sharing', share_modes=('read', 'collaborate'),
+    gestures='wama.common.services.binder_sharing', share_modes=('read', 'fork', 'collaborate'),
     doc='docs/construction/exploitation/WAMA_COLLABORATION.md',
     description="Vos classeurs : ranger des cards, des lots et des éléments de toute famille — jeux de "
                 "données, fonctions, discussions — sans les déplacer. Un élément peut être dans plusieurs "

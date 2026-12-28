@@ -5730,18 +5730,20 @@ def edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int
     if refusal:
         return refusal
     from wama.common.utils import media_marks
-    from wama.common.utils.scoping import can_edit
-    if not can_edit(user, instance):
+    from wama.common.utils.scoping import can_change
+    if not can_change(user, instance):
         return {'error': 'forbidden',
                 'hint': "Cet élément n'est pas modifiable par ce compte."}
     from wama.common.services.card_history import NeedsConfirm
+    from wama.common.services.forks import writing
     # Tout retirer défait tout le travail fait sur la piste (il se rétablit) : à confirmer.
     if gesture == media_marks.RESET and not confirm:
         return _unconfirmed("Retirer tous les gestes de la piste", app=app, id=pk, track=track)
     try:
-        done = media_marks.edit_card_track(
-            instance, track, gesture, mark, user=user, place='assistant', confirm=confirm,
-            at=at, count=count, set=values, start=start, end=end, time=time, to=to, note=note)
+        with writing(user, instance) as own:
+            done = media_marks.edit_card_track(
+                own, track, gesture, mark, user=user, place='assistant', confirm=confirm,
+                at=at, count=count, set=values, start=start, end=end, time=time, to=to, note=note)
     except NeedsConfirm as asking:
         return _unconfirmed(str(asking), app=app, id=pk, track=track)
     except media_marks.EditRefused as refused:
@@ -6008,6 +6010,32 @@ def keep_item_version(user, app: str, pk: int) -> dict:
     except ValueError as refused:
         return {'app': app, 'id': pk, 'error': str(refused)}
     return {'app': app, 'id': pk, 'kept': kept.number, 'versions': version_rows(app, item)}
+
+
+@tool_effect(WRITE)
+def make_own_version(user, app: str, pk: int) -> dict:
+    """
+    Create the USER'S OWN VERSION of an item someone shared with them in « Modification » mode — a
+    card of theirs, in the original's present state, linked to it; the original never changes.
+
+    Not needed before a change: update_item_settings, a start tool or a mark on such an item already
+    go to the user's version, created on the first change (`own_version` in their answer: go on with
+    that id). Use it when the user asks for their version without changing anything yet. An item
+    shared for reading only is duplicated instead (`duplicate_item`).
+
+    Args:
+        app: app id the item belongs to.
+        pk:  item id of the ORIGINAL.
+
+    Returns:
+        {"app","id": the original,"own_version": id of the user's version} or {"error"}
+    """
+    from wama.common.utils.app_modes import surface_routes
+    if refusal := _refus_app(user, surface_routes(app)[0]):
+        return refusal
+    status_code, payload = _route_view(user, 'common:api_own_version', data={'surface': app, 'pk': pk})
+    return _verdict(status_code, payload, f"Votre version de {app}#{pk}") or {
+        'app': app, 'id': pk, 'own_version': payload.get('own')}
 
 
 @tool_effect(WRITE)
@@ -9949,6 +9977,8 @@ TOOL_REGISTRY = {
     'list_item_versions': list_item_versions,
     'compare_item_versions': compare_item_versions,
     'keep_item_version': keep_item_version,
+    # SA version d'une card reçue en « Modification » (2026-12-28, `common/services/forks.py`).
+    'make_own_version': make_own_version,
     # L'INTERRUPTEUR des versions d'une card (2026-12-13).
     'set_item_versions': set_item_versions,
     'keep_batch_versions': keep_batch_versions,
@@ -12521,7 +12551,11 @@ def execute_tool(tool_name: str, args: dict, user, *, model_call: bool = False) 
         sig = _tool_signature(fn)
         if sig is not None and 'user' in sig.parameters:
             clean['user'] = user
-        result = fn(**clean)
+        from wama.common.services.forks import explain, told
+        with told() as own_versions:
+            result = fn(**clean)
+        if isinstance(result, dict):
+            result = {**result, **explain(own_versions, failed=bool(result.get('error')))}
         if ignored and isinstance(result, dict):
             result = {**result, **_ignored_arguments_answer(tool_name, ignored)}
         return _local_times(result) if model_call else result
@@ -12700,6 +12734,7 @@ ROUTE_TOOLS = {
     # « retirer » ONE share from the shares page (2026-12-23) : both sides ask the recipient's consent
     # through `share_removal.request_unshare` (`share_item(unshare=<person>)`).
     'common:api_grant_revoke': 'share_item',
+    'common:api_own_version': 'make_own_version',               # the tool posts the page's view
     'common:api_card_version_keep': 'keep_item_version',        # both : `revisions.keep_version`
     'common:api_card_versions_switch': 'set_item_versions',     # both : `revisions.set_versions`
     'common:api_card_version_delete': 'delete_item_version',    # both : `revisions.delete_version`

@@ -65,7 +65,8 @@ def _final_place(job, ctx):
         numeric suffix on collision.
       - otherwise → the user's home, the card's output place (`ctx.output_place`)."""
     from django.conf import settings
-    in_place = bool(job.dest_dir)
+    from wama.common.utils.media_paths import in_user_home
+    in_place = bool(job.dest_dir) and in_user_home(job.dest_dir, job.user_id)   # la copie d'une card reçue : chez elle
     if in_place:
         rel_dir = job.dest_dir if job.dest_dir.endswith('/') else job.dest_dir + '/'
         out_dir = settings.MEDIA_ROOT / rel_dir

@@ -225,7 +225,7 @@ def issued_elements(items, *, limit=None, before=None, paths=()) -> list:
             seen.add((type(obj), str(obj.pk)))
             found.append((relation, obj))
     links = list(issued_from(items, paths).exclude(derived_object_id='').filter(relation__in=(
-        L.RELATION_COPY, *CUTS, L.RELATION_INPUT, L.RELATION_ASSET),
+        L.RELATION_COPY, L.RELATION_FORK, *CUTS, L.RELATION_INPUT, L.RELATION_ASSET),
         **({'created_at__lte': before} if before is not None else {})).order_by('pk')[:limit])
     wanted = {}
     for link in links:
@@ -658,12 +658,15 @@ def of_card(item, user) -> dict:
     Les lignes sont celles que `user` peut voir nommées (`_line`) ; `others` : les issus d'autres
     comptes, comptés. Le lien seul fait foi (marche ⑤, 2026-12-27 : `complete` a écrit ceux d'avant)."""
     from wama.common.models import LineageLink as L
-    from_card = {L.RELATION_COPY: 'Copie de ', L.RELATION_PART: 'Partie de ',
+    from_card = {L.RELATION_COPY: 'Copie de ', L.RELATION_FORK: 'Votre version de ', L.RELATION_PART: 'Partie de ',
                  L.RELATION_VARIATION: 'Variation de ', L.RELATION_EXTRACT: 'Extrait de ',
                  L.RELATION_OUTPUT: 'Produite par '}
     origins, issued, others = [], [], 0
     if item is None or item.pk is None or user is None:
         return {'origins': origins, 'issued': issued, 'others': others}
+    from wama.common.models import owner_id_of
+    if owner_id_of(item) != user.pk:                 # lue par quelqu'un d'autre : ce n'est pas la sienne
+        from_card[L.RELATION_FORK] = 'Version de '
 
     links = list(L.objects.filter(**_side('derived', item)).order_by('pk'))
     origins += [_line(link.relation, from_card[link.relation], link, 'source', user)
@@ -677,7 +680,8 @@ def of_card(item, user) -> dict:
             text = _input_text(kind, link.source_path, user)
             origins.append({'relation': L.RELATION_INPUT, 'text': f'Son entrée : {text[0].lower()}{text[1:]}'})
 
-    to_card = {L.RELATION_COPY: 'Copie : ', L.RELATION_PART: 'Partie : ', L.RELATION_VARIATION: 'Variation : ',
+    to_card = {L.RELATION_COPY: 'Copie : ', L.RELATION_FORK: 'Version en modification : ',
+               L.RELATION_PART: 'Partie : ', L.RELATION_VARIATION: 'Variation : ',
                L.RELATION_EXTRACT: 'Extrait : ', L.RELATION_INPUT: 'Entrée de ', L.RELATION_ASSET: 'Rangée en '}
     for relation, obj in issued_elements([item], limit=VIEW_LIMIT):
         if not _visible(obj, user):

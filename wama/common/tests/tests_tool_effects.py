@@ -240,7 +240,7 @@ DIRECT_WRITES = {
     'set_batch_order',
     'start_process_on_items', 'request_text_changes', 'update_item_settings', 'update_batch_settings', 'set_card_active',
     'set_setting_track',
-    'keep_item_version', 'keep_batch_versions', 'set_item_versions',
+    'keep_item_version', 'keep_batch_versions', 'set_item_versions', 'make_own_version',
     'reorder_batch_items', 'reorder_my_queue', 'move_item_to_batch', 'remove_item_from_batch',
     'merge_items_into_batch', 'set_item_result_file', 'add_item_to_media_library',
     # sa médiathèque : l'import d'une banque (le bouton « Importer », sans confirmation) reste

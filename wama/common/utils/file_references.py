@@ -547,6 +547,47 @@ def repoint(old_path, new_path, *, folder=False) -> dict:
     return counts
 
 
+def repoint_card(card, old_path, new_path, *, fields=None) -> None:
+    """`repoint` pour UNE card : elle seule désigne désormais `new_path`, les autres gardent l'ancien (la version d'une
+    personne, à qui l'on ramène un fichier de l'originale — `queue_duplication.bring_home`). `fields` : ces champs seuls,
+    et ni ses entrées, ni ses gestes, ni ses versions gardées, qui continuent de lire l'ancien contenu."""
+    from django.db import models as dj_models
+    from wama.common.models import CardGesture, ElementInput, ItemRevision, ProcessRun, RagChunk, RagDocument
+    from wama.common.services.process_runs import address
+    from wama.common.utils.detail_registry import DetailRegistry
+    old, new = _normalized(old_path), _normalized(new_path)
+    model, at, whole = type(card), address(card), fields is None
+    with transaction.atomic():
+        row = model._base_manager.get(pk=card.pk)
+        changed = {}
+        for name in {n for n, rel in card_files(row) if _normalized(rel) == old and (whole or n in fields)}:
+            if isinstance(model._meta.get_field(name), dj_models.FileField):
+                changed[name] = new
+            else:
+                changed[name] = [_entry_moved(e, new) if _normalized(_entry_rel(e)) == old else e
+                                 for e in getattr(row, name)]
+        if changed:
+            model._base_manager.filter(pk=card.pk).update(**changed)
+        ProcessRun.objects.filter(output_ref=old, **at).update(output_ref=new)
+        if not whole:
+            return
+        for holder, name in ((ElementInput, 'edits'), (CardGesture, 'gesture')):
+            for line in holder.objects.filter(**{f'{name}__file': old}, **at):
+                holder.objects.filter(pk=line.pk).update(**{name: {**getattr(line, name), 'file': new}})
+        ElementInput.objects.filter(file=old, **at).update(file=new)
+        apps = {model._meta.app_label, DetailRegistry.surface_or_label(model)}
+        for line in ItemRevision.objects.filter(app__in=apps, object_type=model.__name__, object_id=card.pk):
+            outputs = [_entry_moved(e, new) if _normalized(_entry_rel(e)) == old else e for e in line.outputs or []]
+            kept = line.kept
+            if isinstance(kept, dict):
+                kept = {key: _renamed(value, old, False, lambda _name: new) if key in _KEPT_NAMING else value
+                        for key, value in kept.items()}
+            if (outputs, kept) != (line.outputs or [], line.kept):
+                ItemRevision.objects.filter(pk=line.pk).update(outputs=outputs, kept=kept)
+        for indexed in (RagDocument, RagChunk):            # ce que son propriétaire en a versé dans SON RAG
+            indexed.objects.filter(source_ref=old, user_id=getattr(row, 'user_id', None) or 0).update(source_ref=new)
+
+
 def detach(path, *, folder=False) -> int:
     """Le fichier a été supprimé (après confirmation) : les cards qui le désignaient restent,
     leur champ est VIDÉ — elles n'annoncent plus un fichier qui n'existe pas, et

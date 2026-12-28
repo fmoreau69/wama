@@ -142,6 +142,36 @@ def can_edit(user, obj) -> bool:
             and listable_by(type(obj)._default_manager.all(), user).filter(pk=obj.pk).exists())
 
 
+def can_change(user, obj) -> bool:
+    """`user` peut-il CHANGER cette card, sur elle-même (`can_edit`) ou sur SA version (mode « Modification ») ?
+    Ce que lit une PAGE pour offrir un geste. Jamais une permission d'écrire sur `obj` : `forks.writable` rend
+    l'objet à écrire."""
+    if can_edit(user, obj):
+        return True
+    from wama.common.services.forks import fork_grant
+    return (fork_grant(user, obj) is not None
+            and listable_by(type(obj)._default_manager.all(), user).filter(pk=obj.pk).exists())
+
+
+def changeable_or_404(model, user, **kwargs):
+    """La card que `user` veut CHANGER, à LIRE pour juger son geste (est-il lançable ? le réglage est-il valide ?) :
+    la sienne, celle où il collabore, SA version d'une card qu'il a en « Modification », ou cette originale
+    tant qu'il n'en a pas. Ne crée rien (`WAMA_COLLABORATION §3bis.1`, 2026-12-28).
+    ⚠ On n'écrit pas sur ce qu'elle rend : `forks.writable(user, card)`, au moment d'écrire, rend l'objet à
+    toucher — c'est là que naît sa version, au premier changement accepté."""
+    from django.http import Http404
+    from wama.common.services import forks
+    obj = get_object_or_404(listable_by(model.objects.all(), user), **kwargs)
+    if can_edit(user, obj):
+        return obj
+    if forks.fork_grant(user, obj) is None:
+        raise Http404('élément non modifiable')
+    own = forks.held(user, obj)
+    if own is not None:
+        forks.redirected(obj, own)
+    return own or obj
+
+
 def duplicable_or_404(model, user, **kwargs):
     """
     Objet que `user` peut DUPLIQUER : tout ce qu'il peut voir (le sien, ou partagé avec lui).
