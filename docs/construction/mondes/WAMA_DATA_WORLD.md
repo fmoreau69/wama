@@ -1100,7 +1100,7 @@ ou deux avant d'extraire quoi que ce soit) :
 
 | module | consomme → produit | brique commune | app/UI |
 |---|---|---|---|
-| **Recorder** | flux temps réel → `dataset` | 🔶 capture du navigateur livrée ; ⏳ LSL/RTMaps/ROS | app — D5 tranchée le 2026-12-28 (`ROADMAP §32.8`) |
+| **Recorder** | flux temps réel → `dataset` | 🔶 app née au bac à sable le 2026-12-28 (caméras, écran, micros) ; ⏳ LSL/RTMaps/ROS | app — D5 tranchée le 2026-12-28 (`ROADMAP §32.8`) |
 | **Importer** | fichiers + `dataset` → référentiel | ✅ `wama_data/sources/` (registre `READERS`, `sources/__init__.py:190` ; corrigé le 2026-10-31, ex-`wama/common/data/`) | app |
 | **Connector** | base existante → référentiel | ✅ lecteur `.trip` (cas particulier) | module |
 | **Explorer** | référentiel → vues table/graphe | ~~⏳~~ 🔶 cœur livré (`frames.py`, `view.py`), graphe et sa route livrés le 2026-12-25, page absente | app |

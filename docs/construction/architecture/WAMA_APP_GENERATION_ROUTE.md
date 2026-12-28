@@ -10016,7 +10016,9 @@ fausses mesurées dans le corpus : transcriber, reader et describer en `data`, c
 >   `WORLD_LABELS` et la clé `world` posée sur les sections à la 2ᵉ pièce ; `category_surfaces`
 >   et `category_color` sont retirés (`surfaces(monde)`, `world_color(monde)`).
 > - **`get_app_groups()`** : par MONDE dans l'ordre, et dans un monde par catégorie pour ses apps
->   du catalogue, plus une section au nom du monde pour ses surfaces hors catalogue. Le menu
+>   du catalogue, plus une section au nom du monde pour ses surfaces hors catalogue *(depuis le
+>   2026-12-28 : la catégorie ne découpe que le monde Médias ; tout autre monde est UNE section, ses
+>   apps puis ses surfaces — le Recorder, première app Transversale du catalogue)*. Le menu
 >   (processeur de contexte) et `/apps/` la lisent tous deux — `apps_catalog_view` refaisait le
 >   groupage à la main. Elle remplace `get_apps_by_category()`.
 > - **L'accueil est DÉRIVÉ** : les blocs Studio et Lab écrits en dur dans `home.html` sont retirés,

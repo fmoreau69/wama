@@ -1220,9 +1220,10 @@ auditabilité), gouvernance des accès (profils, quotas, journalisation).
   moment de concevoir, comme toute famille neuve.
 - **Capture, régie et direct** (OBS Studio, serveur de flux) : étude du 2026-12-27 en `ROADMAP §32.8` ;
   l'app est le **Recorder**, média et données (Fabien, 2026-12-28), et la voie directe du navigateur sait
-  enregistrer plusieurs sources à la fois.
-- **Un registre des contrôleurs ET des périphériques, ou un de chaque** : *« je ne suis pas encore sûr »* (Fabien,
-  2026-12-07). Un même appareil peut être les deux (un clavier MIDI s'enregistre et commande une vitesse).
+  enregistrer plusieurs sources à la fois. ✅ Née au bac à sable le même jour : une prise = une card, un média en sortie ;
+  ⏳ flux de mesure, `.wdat`, serveur de flux, OBS.
+- **Un registre des contrôleurs ET des périphériques, ou un de chaque** : ✅ UN SEUL, avec tri, filtre et recherche comme les
+  autres pages de registre (Fabien, 2026-12-28 ; il disait *« je ne suis pas encore sûr »* le 2026-12-07) ; ⏳ à écrire. Un même appareil peut être les deux (un clavier MIDI s'enregistre et commande une vitesse).
 
 ---
 
