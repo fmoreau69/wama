@@ -413,6 +413,41 @@ def catch_up(budget: int = NIGHTLY_ENTRIES, deadline=None, work=None) -> dict:
             'later': later}
 
 
+#: Minutes entre un empêchement de la machine et sa reprise : la carte ou le service ont le temps de revenir,
+#: et une panne qui dure ne relance pas la même entrée à chaque battement.
+HELD_RETRY_MIN = 60
+
+
+def resume_held(now=None) -> dict:
+    """Remet en file, DE JOUR COMME DE NUIT, ce que la machine a empêché (`held_by_the_machine`) il y a plus de
+    `HELD_RETRY_MIN` minutes : sans elle, une entrée due attendait la campagne de la nuit suivante (2026-12-28,
+    Fabien : « pourquoi ne pas les faire passer dès que le GPU est disponible »). Au palier des mesures, après
+    toute personne. Le reste — un modèle neuf, un échec du modèle — garde sa place à la nuit.
+    Battement `resume-held-measures`. Rend `{entered: [identifiants], errors}`."""
+    from datetime import timedelta
+    from django.utils import timezone
+    from django.utils.dateparse import parse_datetime
+    from wama.model_manager.models import AIModel
+    settle_lots()                       # une card coupée avec son worker est « en cours » jusque-là
+    latest = (now or timezone.now()) - timedelta(minutes=HELD_RETRY_MIN)
+    sets = {s.key: s for s in evaluation_sets()}
+    cells = [c for c in missing_cells(sets=list(sets.values())) if c['replayable'] and not c['pending']]
+    models = {m.model_key: m for m in AIModel.objects.filter(model_key__in={c['model'] for c in cells})}
+    entered, errors = [], []
+    for cell in cells:
+        entry = entry_of(models[cell['model']], sets[cell['set']])
+        at = parse_datetime(str(entry.get('at') or ''))
+        if at is None or at > latest or not held_by_the_machine(entry):
+            continue
+        result = enroll(cell['model'], sets=[sets[cell['set']]])
+        entered += [work_id(cell['model'], e['set']) for e in result.get('entered') or []]
+        errors += [f"{work_id(cell['model'], s['set'])} : {s['error']}"
+                   for s in result.get('skipped') or [] if s.get('error')]
+    if entered or errors:
+        logger.info('[measures] reprises : %s ; en erreur : %s', entered, errors)
+    return {'entered': entered, 'errors': errors}
+
+
 def queue_enrollment(keys) -> list:
     """Met en file l'entrée IMMÉDIATE des modèles `keys` — l'installation, le bouton « Mesurer… »,
     l'outil de l'assistant. Best-effort, comme le banc tiers."""

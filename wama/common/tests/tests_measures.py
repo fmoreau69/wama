@@ -144,6 +144,34 @@ class BenchEntryTest(TestCase):
         unit = next(u for u in evaluation.queued_work() if u.id == evaluation.work_id(model, key))
         self.assertEqual(timezone.localdate(at), unit.since)
 
+    def test_what_the_machine_held_back_does_not_wait_for_the_night(self):
+        """2026-12-28 : after the fix, 21 measures were due and none left before the night. Only what the machine
+        held back, and not at once : a card still busy would take the same entry again at every beat."""
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from wama.common.services.process_supervision import CARD_HELD_TEXT
+        key, model = self._set().key, 'test:up-new'
+        soon, later = (timezone.now() + timedelta(minutes=evaluation.HELD_RETRY_MIN + gap) for gap in (-5, 5))
+        for error, now, resumed in ((None, later, []), (CARD_HELD_TEXT, soon, []), ('shapes do not match', later, []),
+                                    (CARD_HELD_TEXT, later, [evaluation.work_id(model, key)])):
+            with self.subTest(error=error, now=now), \
+                    mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
+                if error:
+                    evaluation.note_entry(model, key, error)
+                self.assertEqual({'entered': resumed, 'errors': []}, evaluation.resume_held(now))
+                self.assertEqual(len(resumed), delay.call_count)
+                self.assertEqual([], evaluation.resume_held(now)['entered'], 'queued : not twice')
+        # An old failure of the MODEL is due again, at its place in the night.
+        evaluation.note_entry(model, key, 'shapes do not match')
+        row = AIModel.objects.get(model_key=model)
+        row.extra_info[evaluation.ENTRIES_KEY][key]['at'] = (
+            timezone.now() - timedelta(days=evaluation.ENTRY_RETRY_DAYS + 1)).isoformat()
+        AIModel.objects.filter(pk=row.pk).update(extra_info=row.extra_info)
+        self.assertIn(evaluation.work_id(model, key), {u.id for u in evaluation.queued_work()})
+        self.assertEqual([], evaluation.resume_held(later)['entered'])
+
     def test_a_replay_waits_for_the_card_before_it_measures(self):
         from wama.model_manager.tasks import replay_bench_task
         with mock.patch('wama.common.utils.task_skeleton.wait_for_the_card',

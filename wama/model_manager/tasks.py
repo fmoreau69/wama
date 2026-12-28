@@ -212,6 +212,16 @@ def enroll_models_task(keys):
     return [enroll(key) for key in (keys or [])]
 
 
+@shared_task(name='model_manager.resume_held_measures')
+def resume_held_measures_task():
+    """
+    Reprend les mesures que la MACHINE a empêchées (carte occupée, worker coupé, service absent), sans attendre
+    la nuit (`services/model_evaluation.resume_held`). Ne calcule rien lui-même — d'où la file `default`.
+    """
+    from .services.model_evaluation import resume_held
+    return resume_held()
+
+
 @shared_task(bind=True, name='model_manager.replay_bench')
 def replay_bench_task(self, protocol: str, benchmark: str, model_key: str, limit: int = 0,
                       threshold=None, entry: str = '', deadline: str = '', remeasure: bool = False,

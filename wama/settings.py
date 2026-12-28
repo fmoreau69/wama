@@ -1077,6 +1077,13 @@ if ENABLE_CELERY:
             'schedule': 3600.0,
             'options': {'queue': 'default'},
         },
+        # Mesures que la MACHINE a empêchées (carte occupée, worker coupé) → reprises sans attendre la nuit
+        # (2026-12-28, demande de Fabien), au palier le plus bas. Lecture ORM ; le calcul part sur `gpu`.
+        'resume-held-measures': {
+            'task': 'model_manager.resume_held_measures',
+            'schedule': 1800.0,
+            'options': {'queue': 'default'},
+        },
         # Actions PROGRAMMÉES (calendrier, étape 3 — ROUTE §10.6 point 13) : UNE entrée pour
         # toutes, qui lance ce qui est dû par `tool_api`. Pas de `DatabaseScheduler` : les
         # programmations vivent dans `ScheduledAction`, beat ne fait que battre la minute.

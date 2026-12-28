@@ -5879,6 +5879,10 @@ débruitage, génération de texte (une seule note de code).
   5. *Mémoire épuisée EN PLEIN calcul* derrière d'autres modèles : le besoin annoncé était trop court (12,5 Go refusés à une longue
      transcription qui en annonçait 2,5). La tâche repart une fois en demandant aussi la place qui a manqué
      (`task_skeleton._retry_with_room`) ; le second échec est celui du calcul.
+  6. *Dû n'est pas parti* (même jour, vu en service après la relance : 21 mesures dues, aucune en file). Seules la campagne de nuit,
+     l'installation et le geste « Mesurer » posent une entrée. Ce que la machine a empêché se reprend désormais aussi le jour, une heure
+     après l'empêchement (`model_evaluation.resume_held`, battement `resume-held-measures`, toutes les 30 min) ; un modèle neuf et un échec du
+     modèle gardent leur place à la nuit.
   Mesuré en lecture seule sur les échecs écrits : 21 deviennent dus sans délai (16 VibeVoice-ASR-HF, 4 Fluid Speech, 1 LinTO), 19 non
   (Cohere Transcribe 2.0, qu'aucun moteur ne sert).
 
