@@ -5320,6 +5320,7 @@ BATCH_PASSES_JS = """(id) => {
             maxPasses: parseInt(start.getAttribute('data-max-passes') || '0', 10) || 0,
             versions: start.hasAttribute('data-kept-versions'),
             measured: !!group.querySelector('.wama-batch-evaluation[data-measured]'),
+            coherence: ((group.querySelector('.wama-batch-evaluation-coherence') || {}).textContent || '').trim(),
             cards: [...group.querySelectorAll('.wama-card[data-id]:not(.is-batch)')].map((c) => c.dataset.id)};
 }"""
 
@@ -5337,11 +5338,15 @@ def _lot_measured(app: str, ids) -> list:
     spec = result_evaluation.evaluation_spec(surface) if surface else None
     if spec is None:
         return []
+    detail = {'errors': 1, 'reference_length': 10}
+    if spec.spoken:                    # what the measure of a spoken text also keeps (2026-12-28)
+        from wama.common.services.error_nature import error_natures
+        detail[result_evaluation.NATURES] = error_natures(
+            'euh nous voyons la petite maison bleue du port', 'nous voyons la petite maison verte du port', 'fr')
     return [ResultEvaluation.objects.create(
                 app=surface, object_type=model.__name__, object_id=card.pk, user_id=card.user_id,
                 metric=spec.metrics[0], value=0.1, protocol=spec.protocol,
-                reference_sha256='0' * 64, reference_name='ui_smoke',
-                detail={'errors': 1, 'reference_length': 10}).pk
+                reference_sha256='0' * 64, reference_name='ui_smoke', detail=detail).pk
             for card in model.objects.filter(pk__in=ids)]
 
 
@@ -5349,6 +5354,40 @@ def _lot_measures_forgotten(row_ids) -> int:
     """Undo `_lot_measured` : the lines it wrote, by their ids."""
     from wama.common.models import ResultEvaluation
     return ResultEvaluation.objects.filter(pk__in=list(row_ids)).delete()[0]
+
+
+def _natures_shown(page, batch_id, seen) -> tuple:
+    """(what is said, what is broken) : a lot measured on SPOKEN text shows the « cohérence » rate beside
+    the other one, and the viewer of its first card, face « Évaluation », the errors by NATURE (2026-12-28).
+    A surface that keeps no nature says nothing."""
+    from wama.common.models import ResultEvaluation
+    from wama.common.services.result_evaluation import NATURES
+    from wama.common.services.ui_smoke_preview import _close
+    kept = _in_plain_thread(lambda: list(ResultEvaluation.objects.filter(
+        reference_name='ui_smoke', object_id__in=seen['cards']).values_list('detail', flat=True)))
+    if not any((d or {}).get(NATURES) for d in kept):
+        return '', ''
+    if 'cohérence' not in seen.get('coherence', ''):
+        return '', (f"lot #{batch_id} mesuré sur de la parole : la ligne « Évaluation » de sa card mère ne dit "
+                    "pas le taux « cohérence » (`.wama-batch-evaluation-coherence`)")
+    card = f'.wama-card[data-id="{seen["cards"][0]}"]:not(.is-batch)'
+    viewer = '#wamaMediaPreviewModal.show'
+    if not page.query_selector(f'{card}:visible'):
+        _deplier_autour(page, card)
+    try:
+        # The card shows the face as TEXT (an excerpt) ; the table is the drawing of the viewer.
+        page.locator(f'{card} .preview-media-link[data-preview-url]').first.click(timeout=8000)
+        page.locator(f'{viewer} .wama-modal-sides button', has_text='Évaluation').first.click(timeout=12000)
+        page.wait_for_selector(f'{viewer} tr[data-nature]', timeout=8000)
+        natures = page.evaluate("(s) => [...document.querySelectorAll(s)].map(r => [r.dataset.nature, r.cells[1].textContent.trim()])",
+                                f'{viewer} tr[data-nature]')
+        _close(page)
+    except Exception as exc:
+        return '', (f"card #{seen['cards'][0]} mesurée sur de la parole : la face « Évaluation » de sa "
+                    f"visionneuse ne montre pas le tableau des erreurs par nature ({str(exc)[:140]})")
+    if sorted(key for key, count in natures if count != '0') != ['content', 'hesitation']:
+        return '', f"card #{seen['cards'][0]} : natures montrées {natures}, attendu une hésitation et un mot de sens"
+    return f" ; {seen['coherence']} dit au lot, erreurs par nature dans la visionneuse", ''
 
 
 def _batch_passes_round_trip(page, app: str, batch_id) -> tuple:
@@ -5373,6 +5412,9 @@ def _batch_passes_round_trip(page, app: str, batch_id) -> tuple:
         if not seen.get('measured'):
             return '', (f"lot #{batch_id} mesuré ({len(rows)} cards) : sa card mère ne montre pas la ligne "
                         "« Évaluation » (`.wama-batch-evaluation[data-measured]`)")
+        shown, broken = _natures_shown(page, batch_id, seen)
+        if broken:
+            return '', broken
         if not seen.get('maxPasses'):
             return '', f"lot #{batch_id} mesuré : son ▶ ne porte pas la borne des passages (`data-max-passes`)"
         posted = []
@@ -5419,7 +5461,7 @@ def _batch_passes_round_trip(page, app: str, batch_id) -> tuple:
             return '', (f"lot #{batch_id} : des cards {'à' if seen.get('versions') else 'sans'} versions, et le "
                         f"dialogue {'offre' if asked.get('option') else 'offre pas'} de garder chaque passage, "
                         f"le lancement {'porte' if 'keep_versions' in posted[0] else 'ne porte pas'} `keep_versions`")
-        said = (f" ; passages : dialogue du menu du lot mesuré, {count} passages postés"
+        said = shown + (f" ; passages : dialogue du menu du lot mesuré, {count} passages postés"
                 + (' avec le choix des versions' if seen.get('versions') else ''))
     finally:
         _in_plain_thread(_lot_measures_forgotten, rows)

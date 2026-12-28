@@ -2361,6 +2361,12 @@ schémas explicatifs ») ; garde `wama/common/tests/tests_app_about.ReportSchema
 | `scripts/reports/` (générateur + enveloppe de la page) | la GRAINE : rendu, graphiques HTML/CSS, enveloppe |
 
 **Ce qui a été fait à la main, et qu'il faut transformer en briques** :
+0. 🔄 **Première part GÉNÉRÉE du rapport de transcription (2026-12-28, demande de Fabien : le tableau de nature
+   des erreurs)** — `scripts/reports/build_transcription_natures.py` écrit de la base deux blocs repérés de la
+   page (le tableau et ses deux taux ; une mise à jour en tête : VibeVoice-ASR-HF, 26,6 % en moyenne, passe
+   devant Whisper, 28,8 %) et sa date ; la graine le relance après elle. Il choisit la PREMIÈRE card aux réglages
+   d'origine par moteur et par réunion, et retombe sur les chiffres publiés en octobre (28,8 / 30,8 / 37,0 %).
+   ⏳ Les graphiques et les classements de la page restent ceux d'octobre.
 1. **Agrégat d'une CAMPAGNE** (plusieurs lots) : moyenne par enregistrement, par corpus × modèle ×
    configuration, et décomposition omis / mal reconnus / ajoutés (`detail` des mesures). N'existe
    qu'à l'échelle d'un lot (`batch_evaluation`) → `campaign_evaluation(surface, lots)` dans
@@ -3977,8 +3983,9 @@ sur décision ; toutes les apps recensées, seules les ADOPTANTES transformées)
 >      retour à une valeur) ; le contrat des réglages élargi à tout réglage qui tient plusieurs
 >      valeurs, dans son type (`tests_item_settings_contract._held_values`, `4d447de13`) ; trois
 >      contre-épreuves rouges. Le geste navigateur « Essayer avec et sans » est ÉCRIT au scénario
->      nocturne de la ⚙ (`ui_smoke._both_states_gesture`, `5b2fae045`), **pas joué** : aucun
->      interrupteur ne tient plusieurs valeurs avant le changement ;
+>      nocturne de la ⚙ (`ui_smoke._both_states_gesture`, `5b2fae045`) ; ✅ JOUÉ en service le
+>      2026-12-28 (`transcriber.settings` vert : `[true, false]` en base, relu, valeur remise ;
+>      `6e13abab8` corrige l'instrument, qui visait la card en cours d'une autre session) ;
 >    - *trouvé en chemin* — un créateur de l'assistant qui recevait une liste de modèles levait une
 >      erreur depuis le 21/12 (`tool_api._domain_settings` lisait la liste comme une clé ; corrigé,
 >      `4d447de13`) ; et `default=bool` sur une colonne JSON est refusé par le manifeste de l'app
@@ -3998,10 +4005,9 @@ sur décision ; toutes les apps recensées, seules les ADOPTANTES transformées)
 >    ne figure plus parmi ceux que les menus du Transcriber proposent — retrait voulu (le manifeste
 >    se régénère en l'acceptant), ou perte à corriger à sa source ? Les huit retraits voulus du
 >    changement de type, eux, sont levés un à un (`--lifted`).
->    ⏳ `reste:transcriber-colonnes-plusieurs-valeurs` L'application : `l3_apply.sh` (`check`,
->    `files`, `migrate`, `manifest`, `undo`), qui n'agit que WAMA arrêté, au signal de Fabien ; tout
->    processus qui charge `Transcript` se relance ensuite (serveur, workers, beat, passerelle
->    Discord, serveurs MCP).
+>    ✅ `reste:transcriber-colonnes-plusieurs-valeurs` APPLIQUÉ le 2026-12-28, WAMA arrêté par Fabien
+>    (`6236797c6`, migration `transcriber/0043`) : 602 lignes, 3 010 valeurs relues, aucune
+>    différence ; servi depuis la relance de 13:24.
 >    Ensuite : outil de l'assistant, générateur et jumelles, `align_variation_lots`,
 >    `asr_eval_corpus` sur le plan, `EvaluationSpec.config_params` ramené à la déduction, le libellé
 >    d'une variation (`role_label` dit encore `level_speech=True`), l'interrupteur de la bande de

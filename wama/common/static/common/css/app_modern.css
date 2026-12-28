@@ -1238,6 +1238,7 @@ small.form-text {
 .wama-batch-evaluation-model.is-best strong { color: var(--wama-eval-best-text); }
 .wama-batch-evaluation-count,
 .wama-batch-evaluation-spread  { color: var(--wama-eval-muted); }
+.wama-batch-evaluation-coherence { color: var(--wama-eval-text); margin-left: .35rem; }
 .wama-batch-evaluation-warning { color: var(--wama-eval-warning-text); }
 /* Lot SANS référence : le moteur le plus isolé est SIGNALÉ (ambre), jamais déclaré mauvais. */
 .wama-batch-evaluation-model.is-isolated { border-color: var(--wama-eval-warning); background: var(--wama-eval-isolated-bg); }

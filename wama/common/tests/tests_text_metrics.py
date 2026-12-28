@@ -88,3 +88,81 @@ class OneTokenizerForEveryQualitySignalTest(SimpleTestCase):
 
     def test_the_tokenizer_itself(self):
         self.assertEqual(['l', 'été', 'm', 'appelle'], comparable_words("L'été m’appelle !"))
+
+
+class ErrorNatureTest(SimpleTestCase):
+    """What a word error is MADE OF, and the « cohérence » rate (`services/error_nature.py`,
+    2026-12-28) — the WER itself never moves."""
+
+    def _errors(self, reference, result, language='fr'):
+        from wama.common.services.error_nature import error_natures
+        found = error_natures(reference, result, language)
+        return found, {n['key']: n['errors'] for n in found['natures'] if n['errors']}
+
+    def test_each_error_goes_under_one_nature(self):
+        for reference, result, expected in (
+                ('oui euh je crois', 'oui je crois', {'hesitation': 1}),
+                ('ouais je crois', 'je crois', {'acknowledgement': 1}),
+                ('je je crois', 'je crois', {'repetition': 1}),
+                ("c'est c'est vrai", "c'est vrai", {'repetition': 2}),
+                ('il va dans la maison', 'il va la maison', {'link': 1}),
+                ('le chat dort', 'le chien dort', {'content': 1}),
+                ('les tables rouges', 'les table rouges', {'spelling': 1}),
+                ('bonjour alors demain matin nous partirons ensemble vers Paris', 'bonjour',
+                 {'missing_passage': 8}),
+                ('je crois', 'euh je crois', {'hesitation': 1})):
+            with self.subTest(reference=reference):
+                self.assertEqual(expected, self._errors(reference, result)[1])
+
+    def test_the_natures_add_up_to_the_errors_of_the_wer(self):
+        reference = "euh oui oui on on n'a pas euh fini le projet de recherche alors c'est c'est long"
+        result = "on a fini les projets recherche c'est très très long voilà"
+        found, counts = self._errors(reference, result)
+        wer = word_error_rate(reference, result, language='fr')
+        self.assertEqual(wer.errors, sum(counts.values()))
+        self.assertEqual(wer.reference_length, found['reference_length'])
+        self.assertEqual((wer.substitutions, wer.deletions, wer.insertions), tuple(
+            sum(n[k] for n in found['natures']) for k in ('substitutions', 'deletions', 'insertions')))
+
+    def test_coherence_forgets_hesitations_and_repetitions_on_both_sides_only(self):
+        found, _ = self._errors('euh je je crois que que oui', 'je crois que hum oui')
+        self.assertEqual((0.0, 4), (found['coherence']['rate'], found['coherence']['reference_length']))
+        # An acknowledgement may answer a question, a lost « pas » reverses the meaning : both stay.
+        for reference, result in (('ouais je crois', 'je crois'), ('je ne crois pas', 'je crois')):
+            with self.subTest(reference=reference):
+                self.assertGreater(self._errors(reference, result)[0]['coherence']['rate'], 0)
+
+    def test_an_engine_that_LOOPS_is_never_taken_for_a_speaker_who_repeats(self):
+        """Measured 2026-12-28 : « la » written 391 times in a row by an engine — « cohérence » hid it."""
+        for looped in ('la ' * 30, "c'est pas " * 12):
+            with self.subTest(looped=looped[:12]):
+                found, counts = self._errors('je vois la maison', f'je vois {looped} la maison')
+                self.assertNotIn('repetition', counts)
+                self.assertGreater(counts['loop'], 25)
+                self.assertGreater(found['coherence']['rate'], 5)
+        found, counts = self._errors('non je ne veux pas', 'non non non non non non je ne veux pas')
+        self.assertEqual(({'repetition': 5}, 0.0), (counts, found['coherence']['rate']))
+
+    def test_grammar_and_numbers_are_not_repetitions(self):
+        for reference, result in (('nous nous sommes vus', 'nous sommes vus'), ('le 2 2 3', 'le 2 3')):
+            with self.subTest(reference=reference):
+                self.assertNotIn('repetition', self._errors(reference, result)[1])
+
+    def test_a_language_without_vocabulary_is_not_classified(self):
+        from wama.common.services.error_nature import difference_nature, error_natures
+        self.assertIsNone(error_natures('ja ja', 'ja', 'nl'))
+        self.assertIsNone(error_natures('oui', 'oui', ''))
+        self.assertIsNone(difference_nature('ja ja', 'ja', 'nl'))
+        self.assertIsNotNone(error_natures('oui euh', 'oui', 'fr-FR'))
+
+    def test_a_difference_carries_its_GRAVEST_nature(self):
+        """What the correction page reads to sort its proposals : same names, one function."""
+        from wama.common.services.error_nature import MINOR_NATURES, NATURE_LABELS, difference_nature
+        for before, after, expected in (
+                ('Oui, je crois.', 'oui je crois', ''), ('euh je crois', 'je crois', 'hesitation'),
+                ('je je crois', 'je crois', 'repetition'), ('je ne crois pas', 'je crois', 'link'),
+                ('euh le chat', 'le chien', 'content')):
+            with self.subTest(before=before):
+                self.assertEqual(expected, difference_nature(before, after, 'fr'))
+        self.assertLessEqual(set(MINOR_NATURES), set(NATURE_LABELS))
+        self.assertNotIn('link', MINOR_NATURES)

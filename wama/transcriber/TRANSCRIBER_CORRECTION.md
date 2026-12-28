@@ -538,6 +538,23 @@ interview, ne donneront pas le même résultat pour un même modèle »*) — me
 les réunions, 4ᵉ sur l'audio multilingue, où Qwen3-ASR est 1ᵉʳ. Chantier à part :
 `WAMA_QUALITE §4.4` (registre déclaré + condition acoustique mesurée ; corpus, tirage et défauts
 par catégorie).
+🔄 **« Qu'est-ce qu'une erreur » se MESURE, sous deux taux** (Fabien, 2026-12-28 : *« Comment distinguer un
+vrai mot manquant d'un mot de liaison, une hésitation, une onomatopée, etc pour la distinction
+verbatim/cohérence ? »*, puis *« Ok pour les deux taux et le tri »*) — `common/services/error_nature.py` :
+- **« verbatim »** : le WER d'avant, inchangé (`text_v2`), tout compte ;
+- **« cohérence »** : sans hésitations, onomatopées ni répétitions immédiates, retirées des DEUX textes. Les
+  acquiescements restent comptés (un « oui » peut répondre), les mots de liaison aussi (un « pas » perdu
+  inverse le sens) ; un moteur qui BOUCLE (dix fois de suite et plus) n'est pas quelqu'un qui se répète ;
+- chaque erreur a UNE nature, gardée avec la mesure (`ResultEvaluation.detail['natures']`), jamais une
+  échelle de plus : ni le classement des moteurs ni leur tirage n'en dépendent.
+
+Mesuré sur trois réunions (13 584 mots) : Whisper 28,9 % → 24,5 %, VibeVoice-ASR-HF 26,6 % → 24,0 %. Le
+tableau entier est dans le rapport (`/reports/transcription/`), généré de la base. Bornes : listes de mots
+provisoires, français et anglais seulement ; « cohérence » ne se compare qu'à « cohérence ». Mesures
+d'avant : complétées sans être refaites (`measure_checks --natures`, 398 classées, 98 sans vocabulaire).
+⏳ Le même tri dans les propositions de la page (`difference_nature`, `MINOR_NATURES` : en cohérence les petits
+écarts sont masqués, jamais effacés ; en verbatim ils restent proposés), et le choix du taux par l'usage de
+la card (entretien ou réunion).
 ⚠ Le contrat de `common/prompt_skills/` est explicitement « enrichissement de prompt génératif,
 sortie = le prompt enrichi seul » : un skill de contrôle qualité **n'y entre pas tel quel** — le
 traiter comme un `kind` distinct plutôt que de le faire rentrer au chausse-pied.
@@ -785,6 +802,11 @@ comparé ; titres, en-têtes et notes sont écartés.
 L'onglet **Évaluation** de la card affiche alors le taux d'erreur par mot (WER) et par caractère
 (CER), avec le détail : mots remplacés, oubliés, ajoutés. Les hésitations (« euh ») comptent : ce
 sont des paroles. La casse et la ponctuation ne comptent pas.
+
+En français et en anglais, un second taux s'affiche à côté : **cohérence**. Il laisse de côté les
+hésitations, les onomatopées et les répétitions ; c'est lui qui compte pour un compte rendu. Un tableau
+dit de quoi sont faites les erreurs : hésitations, acquiescements, mots de liaison, passages manquants,
+mots porteurs de sens. Un passage manquant se réécoute en premier.
 
 Pour **comparer plusieurs moteurs** sur le même audio : dupliquez la card dans son lot (« Dupliquer
 dans le batch »), choisissez un autre moteur sur le double, relancez, puis posez la référence sur

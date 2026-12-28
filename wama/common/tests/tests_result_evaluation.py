@@ -213,6 +213,107 @@ class SpeakerMetricsTest(_WitnessSurface):
                 model_key=str, metrics=('wer', 'cpwer')))
 
 
+class SpokenResultTest(_WitnessSurface):
+    """2026-12-28 : a surface whose result is SPEECH (`EvaluationSpec.spoken`) also says what its word
+    errors are made of, and its « cohérence » rate — kept in the detail of the WER, never a metric."""
+
+    REFERENCE = 'euh le le chat dort sur le tapis'
+
+    def _measured(self, spoken=True, language='fr', items=None):
+        import dataclasses
+        evaluation.register_evaluation(dataclasses.replace(
+            _spec(), spoken=spoken, language=lambda item: language))
+        items = items or [self._item('le chat dort sous le tapis')]
+        evaluation.attach_reference(SURFACE, items, self._upload(self.REFERENCE))
+        return items
+
+    def test_the_wer_and_the_metrics_are_the_same_with_and_without(self):
+        seen = []
+        for spoken in (False, True):
+            view = evaluation.item_evaluation(SURFACE, self._measured(spoken)[0])
+            seen.append([(m['metric'], m['value'], m['errors'], m['protocol']) for m in view['metrics']])
+            self.assertEqual(spoken, bool(view['natures']))
+        self.assertEqual(seen[0], seen[1])
+        self.assertEqual(['wer', 'cer'], [m[0] for m in seen[1]])
+
+    def test_the_face_its_text_and_the_lot_say_both_rates(self):
+        items = self._measured()
+        view = evaluation.item_evaluation(SURFACE, items[0])
+        self.assertEqual({'hesitation': 1, 'repetition': 1, 'link': 1},
+                         {n['key']: n['errors'] for n in view['natures']['natures'] if n['errors']})
+        self.assertEqual(round(1 / 6, 4), view['natures']['coherence']['rate'])
+        self.assertIn('cohérence : 16.7 %', evaluation.evaluation_text(view))
+        summary = evaluation.batch_evaluation(SURFACE, items)
+        self.assertEqual((37.5, 16.7), (summary['models'][0]['primary_percent'],
+                                        summary['models'][0]['coherence_percent']))
+        from django.template.loader import render_to_string
+        line = render_to_string('common/_batch_evaluation_line.html', {'batch_info': {'evaluation': summary}})
+        self.assertIn('wama-batch-evaluation-coherence', line)
+
+    def test_a_lot_with_one_element_that_has_no_coherence_shows_none(self):
+        """A rate over part of the corpus would be read next to a WER over all of it."""
+        from wama.common.models import ResultEvaluation
+        items = self._measured(items=[self._item(), self._item()])
+        self.assertIsNotNone(evaluation.batch_evaluation(SURFACE, items)['models'][0]['coherence_percent'])
+        row = ResultEvaluation.objects.get(app=SURFACE, object_id=items[1].pk, metric='wer')
+        row.detail.pop('natures')
+        row.save()
+        summary = evaluation.batch_evaluation(SURFACE, items)
+        self.assertIsNone(summary['models'][0]['coherence_percent'])
+        self.assertIsNotNone(summary['models'][0]['primary_percent'])
+
+    def test_kept_measures_receive_their_natures_and_nothing_else_moves(self):
+        """`measure_checks --natures` : a measure made before 2026-12-28 is completed, never redone."""
+        from io import StringIO
+        from unittest import mock
+        from django.core.management import call_command
+        from wama.common.models import ResultEvaluation
+        from wama.common.utils.preview_registry import PreviewRegistry
+        items = self._measured(items=[self._item(), self._item()])
+        words = ResultEvaluation.objects.filter(app=SURFACE, metric='wer').order_by('object_id')
+        for row in words:
+            words.filter(pk=row.pk).update(detail={k: v for k, v in row.detail.items() if k != 'natures'})
+        # The second card changed since its measure : its count no longer matches, it is left alone.
+        type(items[1]).objects.filter(pk=items[1].pk).update(prompt='le chat')
+        kept = list(ResultEvaluation.objects.order_by('pk').values_list('pk', 'value', 'measured_at', 'model_key'))
+        out = StringIO()
+        with mock.patch.object(PreviewRegistry, 'get_model', return_value=type(items[0])):
+            call_command('measure_checks', '--natures', '--app', SURFACE, stdout=out)
+            self.assertFalse(any('natures' in r.detail for r in words.all()), 'without --apply : counted only')
+            call_command('measure_checks', '--natures', '--app', SURFACE, '--apply', stdout=out)
+            call_command('measure_checks', '--natures', '--app', SURFACE, '--apply', stdout=out)
+        self.assertEqual([True, False], ['natures' in r.detail for r in words.all()])
+        self.assertEqual(kept, list(ResultEvaluation.objects.order_by('pk').values_list(
+            'pk', 'value', 'measured_at', 'model_key')))
+        self.assertIn('1 déjà complète(s)', out.getvalue().splitlines()[-1])
+        self.assertIn('1 à remesurer', out.getvalue().splitlines()[0])
+
+    def test_a_language_without_vocabulary_keeps_its_wer_alone(self):
+        view = evaluation.item_evaluation(SURFACE, self._measured(language='nl')[0])
+        self.assertIsNone(view['natures'])
+        self.assertIsNotNone(view['metrics'][0]['value'])
+
+    def test_the_common_renderer_draws_the_natures(self):
+        """`WamaEvaluation.renderItem` in V8, on the SERVED file."""
+        import json
+        from pathlib import Path
+        from django.conf import settings
+        from py_mini_racer import MiniRacer
+        engine = MiniRacer()
+        engine.eval('var window = {};' + (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js'
+                                          / 'wama-evaluation.js').read_text(encoding='utf-8'))
+        view = evaluation.item_evaluation(SURFACE, self._measured()[0])
+
+        def drawn(measure):
+            return json.loads(engine.eval(
+                'var c = {innerHTML: "", querySelectorAll: function () { return []; }};'
+                'window.WamaEvaluation.renderItem(c, %s); JSON.stringify(c.innerHTML)' % json.dumps(measure)))
+        html = drawn(view)
+        self.assertIn('data-nature="hesitation"', html)
+        self.assertIn('16.7 %', html)
+        self.assertNotIn('data-nature', drawn({**view, 'natures': None}))
+
+
 class ReferenceFileTest(_WitnessSurface):
 
     def test_one_reference_for_a_whole_batch_is_stored_ONCE(self):

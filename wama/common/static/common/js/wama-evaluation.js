@@ -61,6 +61,28 @@
         }).join('') + '</ul>';
     }
 
+    /** De quoi sont faites les erreurs par mot d'une transcription (`item.natures`,
+     *  `error_nature.error_natures`, 2026-12-28) : le taux « cohérence », puis une ligne par nature,
+     *  de la plus bénigne à la plus grave. '' quand la mesure n'en porte pas. */
+    function naturesHtml(found) {
+        if (!found || !(found.natures || []).length) return '';
+        var total = found.natures.reduce(function (sum, n) { return sum + n.errors; }, 0);
+        var coherence = found.coherence || {};
+        return '<p class="text-body-emphasis mb-2">' + escape(coherence.label) + ' : <strong class="wama-evaluation-rate">'
+            + percent(coherence.rate) + '</strong> — hésitations, onomatopées et répétitions retirées des deux côtés ; '
+            + 'les acquiescements y restent comptés.</p>'
+            + '<table class="wama-evaluation-metrics wama-evaluation-natures"><thead><tr>'
+            + '<th>De quoi sont faites les erreurs par mot</th><th>Erreurs</th><th>Part</th>'
+            + '<th title="mots remplacés">Substitutions</th>'
+            + '<th title="dits dans la référence, absents du résultat">Suppressions</th>'
+            + '<th title="présents dans le résultat, absents de la référence">Insertions</th>'
+            + '</tr></thead><tbody>' + found.natures.map(function (n) {
+                return '<tr data-nature="' + escape(n.key) + '"><td>' + escape(n.label) + '</td><td>' + escape(n.errors)
+                    + '</td><td>' + (total ? percent(n.errors / total) : '—') + '</td><td>' + escape(n.substitutions)
+                    + '</td><td>' + escape(n.deletions) + '</td><td>' + escape(n.insertions) + '</td></tr>';
+            }).join('') + '</tbody></table>';
+    }
+
     /** Remplit `container` avec la mesure `item` ; rend false s'il n'y a rien à montrer. */
     function renderItem(container, item) {
         if (!container) return false;
@@ -95,6 +117,7 @@
             + '<th title="présents dans le résultat, absents de la référence">Insertions</th>'
             + '<th>Longueur de la référence</th><th>Longueur du résultat</th>'
             + '</tr></thead><tbody>' + rows + '</tbody></table>'
+            + naturesHtml(item.natures)
             + '<dl class="wama-evaluation-meta row mb-0">'
             + readingRows(item.reading)
             + '<dt>Modèle (clé catalogue)</dt><dd>' + escape(item.model_key || '—') + '</dd>'

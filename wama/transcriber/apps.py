@@ -172,6 +172,9 @@ class TranscriberConfig(AppConfig):
             # Langue ENTENDUE par le moteur (posée par le worker) : `text_v2` y écrit les nombres
             # en chiffres des deux côtés (« vingt_quatre » d'un corpus contre « 24 »).
             language=lambda item: item.language or '',
+            # De la parole : ses erreurs se décomposent par nature, et le taux « cohérence » se lit à
+            # côté du verbatim (`error_nature`, accord de Fabien du 2026-12-28).
+            spoken=True,
         ))
 
         # Détail inspecteur (schéma canonique INSPECTOR_DETAIL_FIELDS.md).

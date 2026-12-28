@@ -19,6 +19,7 @@ What is held :
   6. the published REPORTS about an app (`common/reports.py`) are linked from its About tab, with
      the date their generator wrote in the page (Fabien, 2026-11-03).
 """
+import html
 import json
 import re
 from pathlib import Path
@@ -316,6 +317,19 @@ class ReportsStateWhatTheyEvaluateTest(SimpleTestCase):
         self.assertEqual(set(REPORTS), {'transcription', 'anonymizer', 'cam-analyzer', 'cam-analyzer-exports',
                                         'licensing', 'translation'},
                          'a new report : say here whether it evaluates models')
+
+    def test_the_transcription_report_says_what_its_errors_are_made_of(self):
+        """2026-12-28 (Fabien : le tableau de nature des erreurs dans le rapport) : the generated block names
+        EVERY nature as the measure does, both rates, and what « cohérence » must not be compared to."""
+        from wama.common.reports import REPORTS
+        from wama.common.services.error_nature import NATURE_LABELS
+        page = (ROOT / 'wama' / 'templates' / REPORTS['transcription']['template']).read_text(encoding='utf-8')
+        block = re.search(r'<!-- GENERATED:natures -->(.*?)<!-- /GENERATED:natures -->', page, re.S)
+        self.assertIsNotNone(block, 'scripts/reports/build_transcription_natures.py')
+        said = html.unescape(block.group(1))
+        self.assertEqual([], [label for label in NATURE_LABELS.values() if f'<td>{label}</td>' not in said])
+        for needed in ('« verbatim »', '« cohérence »', 'provisoires', "banc extérieur"):
+            self.assertIn(needed, said)
 
     def test_a_table_with_gaps_is_compared_extent_by_extent(self):
         """2026-12-28 : one chart on what EVERY model measured was down to a single pair of languages out of

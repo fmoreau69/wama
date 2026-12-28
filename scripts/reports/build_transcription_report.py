@@ -169,3 +169,6 @@ page = fill_shell(
     body=rendered, evaluations=EVALUATIONS)
 OUT.write_text(page, encoding='utf-8')
 print('written', OUT, len(page), 'bytes')
+# La part GÉNÉRÉE depuis la base (nature des erreurs, 2026-12-28), que cette réécriture vient d'effacer.
+import runpy  # noqa: E402
+runpy.run_path(str(HERE / 'build_transcription_natures.py'), run_name='__wama_report__')

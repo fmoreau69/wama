@@ -59,6 +59,11 @@ EXTERNAL_PREFIX = 'external:'
 #: rien n'est restreint, et le détail le dit.
 COVERED_SPANS = 'covered_spans'
 
+#: Clé du détail d'une mesure WER : la nature de ses erreurs et le taux « cohérence »
+#: (`error_nature.error_natures`) ; None dans une langue sans vocabulaire, absente d'une mesure
+#: faite avant le 2026-12-28 ou d'un résultat qui n'est pas de la parole.
+NATURES = 'natures'
+
 
 def _within_spans(segment: dict, spans: list) -> bool:
     middle = (segment['start_time'] + segment['end_time']) / 2
@@ -158,6 +163,10 @@ class EvaluationSpec:
     #: prêterait à Whisper la qualité de pyannote. None = `model_key`.
     segment_model_key: Optional[Callable[[object], str]] = None
     segment_protocol: str = DIARIZATION_PROTOCOL
+    #: Le résultat est de la PAROLE transcrite (2026-12-28) : ses erreurs par mot se décomposent par
+    #: nature, et le taux « cohérence » s'affiche à côté du verbatim (`error_nature`). Jamais une
+    #: métrique de plus : une métrique est une échelle, que le classement des modèles lirait.
+    spoken: bool = False
 
 
 _REGISTRY: Dict[str, EvaluationSpec] = {}
@@ -250,6 +259,52 @@ def evaluate(surface: str, item) -> List:
         return []
 
 
+def complete_natures(surface: str, *, apply: bool = False) -> dict:
+    """La nature des erreurs, AJOUTÉE aux mesures par mot déjà gardées (2026-12-28) — jamais une mesure
+    refaite : la ligne ne la reçoit que si le compte refait est EXACTEMENT celui qu'elle garde (même
+    référence, mêmes erreurs, même longueur) ; ni son taux ni sa date ne bougent. Rend les comptes :
+    `added`, `unclassified` (langue sans vocabulaire), `different` (à remesurer), `unreadable`, et
+    `present` (l'avait déjà, sous le vocabulaire du moment). Rejouable : ne reprend que ce qui manque."""
+    import dataclasses
+
+    from wama.common.models import ResultEvaluation
+    from wama.common.services.error_nature import VOCABULARY_VERSION
+    counts = dict.fromkeys(('added', 'unclassified', 'different', 'unreadable', 'present'), 0)
+    spec = evaluation_spec(surface)
+    if spec is None or not spec.spoken or 'wer' not in spec.metrics:
+        return counts
+    words = dataclasses.replace(spec, metrics=('wer',))
+    from wama.common.utils.preview_registry import PreviewRegistry
+    model = PreviewRegistry.get_model(surface)
+    for row in ResultEvaluation.objects.filter(app=surface, object_type=model.__name__, metric='wer',
+                                               protocol=spec.protocol).order_by('pk'):
+        detail = row.detail or {}
+        if NATURES in detail and (detail[NATURES] or {}).get('vocabulary', VOCABULARY_VERSION) == VOCABULARY_VERSION:
+            counts['present'] += 1
+            continue
+        item = model._base_manager.filter(pk=row.object_id).first()
+        try:
+            found = (_measures(words, item) if item is not None else None) or None
+        except Exception as exc:
+            logger.debug('[evaluation] %s#%s illisible : %s', surface, row.object_id, exc)
+            found = None
+        if not found:
+            counts['unreadable'] += 1
+            continue
+        again = found[0][1]
+        if again['reference_sha256'] != row.reference_sha256 or any(
+                again['detail'].get(k) != detail.get(k) for k in
+                ('substitutions', 'deletions', 'insertions', 'reference_length', 'hypothesis_length')):
+            counts['different'] += 1
+            continue
+        counts['added' if again['detail'][NATURES] else 'unclassified'] += 1
+        if apply:
+            # Sous condition de sa date : une mesure refaite entre-temps par un worker garde la sienne.
+            ResultEvaluation.objects.filter(pk=row.pk, measured_at=row.measured_at).update(
+                detail={**detail, NATURES: again['detail'][NATURES]})
+    return counts
+
+
 def measured(rows) -> dict:
     """Les lignes qu'`evaluate` vient d'écrire, sous la forme que garde le PASSAGE (`ItemRevision.measures`) :
     de quoi refaire un taux de corpus, et savoir à quels autres passages le comparer."""
@@ -280,6 +335,17 @@ def has_reference(surface: str, item) -> bool:
     """La card porte-t-elle une référence contre laquelle la mesurer ?"""
     spec = evaluation_spec(surface)
     return bool(spec and getattr(getattr(item, spec.reference_field, None), 'name', ''))
+
+
+def _natures(spec: EvaluationSpec, item, reference_text, hypothesis, language) -> Optional[dict]:
+    """De quoi sont faites les erreurs par mot (`error_nature.error_natures`) — un complément de la
+    mesure : son échec ne l'emporte pas."""
+    from wama.common.services.error_nature import error_natures
+    try:
+        return error_natures(reference_text, hypothesis, language)
+    except Exception as exc:
+        logger.warning('[evaluation] nature des erreurs %s#%s impossible : %s', spec.surface, item.pk, exc)
+        return None
 
 
 def _measures(spec: EvaluationSpec, item) -> Optional[list]:
@@ -316,6 +382,8 @@ def _measures(spec: EvaluationSpec, item) -> Optional[list]:
             defaults = {**common, 'model_key': model_key, 'protocol': spec.protocol,
                         'detail': {**measure.as_dict(), 'reading': reading,
                                    'language': language}}
+            if metric == 'wer' and spec.spoken:
+                defaults['detail'][NATURES] = _natures(spec, item, reference_text, hypothesis, language)
         else:
             # Une métrique à segments qui échoue n'emporte pas les autres (best-effort).
             try:
@@ -485,6 +553,7 @@ def _measure_view(spec: EvaluationSpec, rows: list, checks: list, best: bool = F
                                     if r.metric in spec.metrics else 99)],
         'pending': False,
         'checks': checks,
+        NATURES: next((r.detail[NATURES] for r in rows if (r.detail or {}).get(NATURES)), None),
     }
 
 
@@ -509,6 +578,14 @@ def evaluation_text(measure: dict) -> str:
         rate = '—' if m.get('value') is None else f"{m['value'] * 100:.1f} %"
         lines.append(f"{m.get('label')} : {rate} (substitutions {m.get('substitutions')}, "
                      f"suppressions {m.get('deletions')}, insertions {m.get('insertions')})")
+    found = measure.get(NATURES)
+    if found:
+        rate = found['coherence'].get('rate')
+        lines.append(f"{found['coherence']['label']} : {'—' if rate is None else f'{rate * 100:.1f} %'} "
+                     f"(sans hésitations, onomatopées ni répétitions, des deux côtés)")
+        total = sum(n['errors'] for n in found['natures'])
+        lines += [f"  {n['label']} : {n['errors']} ({100 * n['errors'] / total:.1f} % des erreurs)"
+                  for n in found['natures'] if n['errors']]
     for check in measure.get('checks') or ():
         lines.append(f"{check.get('process_label')} — {check.get('label')} : {check.get('message')}")
     return '\n'.join(lines)
@@ -725,6 +802,15 @@ def _spread(histories: list) -> Optional[dict]:
                                    for h in histories for k in range(depth))}
 
 
+def _coherence_percent(found: list) -> Optional[float]:
+    """Le taux « cohérence » du corpus d'une configuration, en pour cent. None dès qu'un élément n'en a
+    pas : il se lirait à côté d'un verbatim qui, lui, les compte tous. Il ne classe rien."""
+    if not found or not all(found):
+        return None
+    length = sum(c['reference_length'] for c in found)
+    return round(100 * sum(c['errors'] for c in found) / length, 1) if length else None
+
+
 def batch_evaluation(surface: str, items: Iterable) -> Optional[dict]:
     """Comparaison des modèles d'un lot — le résumé de la ligne de la card mère.
 
@@ -757,7 +843,7 @@ def batch_evaluation(surface: str, items: Iterable) -> Optional[dict]:
         # diarisation est rangée sous le diariseur.
         entry = per_model.setdefault(key, {'model_key': key.split('|', 1)[0], 'model_label': label,
                                            'items': set(), 'references': set(),
-                                           'metrics': {}})
+                                           'metrics': {}, 'coherence': []})
         entry['items'].add(r.object_id)
         entry['references'].add(r.reference_sha256)
         d = r.detail or {}
@@ -765,6 +851,8 @@ def batch_evaluation(surface: str, items: Iterable) -> Optional[dict]:
         # Flottants : le DER compte des SECONDES (un `int` tronquait chaque élément).
         agg['errors'] += float(d.get('errors') or 0)
         agg['reference_length'] += float(d.get('reference_length') or 0)
+        if r.metric == spec.metrics[0]:
+            entry['coherence'].append((d.get(NATURES) or {}).get('coherence'))
 
     primary = spec.metrics[0]
     passes = _measured_passes(surface, type(items[0]).__name__, [r for r in rows if r.metric == primary])
@@ -778,6 +866,7 @@ def batch_evaluation(surface: str, items: Iterable) -> Optional[dict]:
                        # Le taux de la métrique PRINCIPALE, en pour cent — ce qu'affiche la ligne.
                        'primary_percent': (round(rates[primary] * 100, 1)
                                            if rates.get(primary) is not None else None),
+                       'coherence_percent': _coherence_percent(entry['coherence']),
                        'spread': _spread([passes.get(pk, []) for pk in entry['items']]),
                        'reference_set': sorted(entry['references'])})
     models.sort(key=lambda m: (m['rates'].get(primary) is None, m['rates'].get(primary) or 0))
