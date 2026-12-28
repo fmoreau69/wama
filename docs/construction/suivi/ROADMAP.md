@@ -11802,10 +11802,10 @@ formats et qualités.
   lecteur dessine par-dessus le média) en sont un troisième (session « Anonymizer : édition vidéo et audio »). La
   palette des briques, qui devait venir avant, est livrée le même jour (`WAMA_VOLETS §3-ter`, marches ② à ⑤ :
   remettre, ajouter, dans sa propre fenêtre, et les pages disposées d'un compte à rétablir). Reste la page vierge.
-- **32.8 Capture, régie et direct — la question d'OBS Studio** ⏳ (Fabien, 2026-12-27 : *« intégrer ou
+- **32.8 Capture, régie et direct — la question d'OBS Studio** 🔄 (Fabien, 2026-12-27 : *« intégrer ou
   réimplémenter OBS Studio dans WAMA […] Je vois plusieurs voies : intégration complète sous forme d'app,
   intégration sous forme de plugin, connexion MCP »* ; usages visés : pistes, périphériques, flux partout dans
-  WAMA, direct, cours en ligne, tutoriels). Étude faite, rien de construit.
+  WAMA, direct, cours en ligne, tutoriels). Étude du 2026-12-27 ; brique de capture livrée le 2026-12-28 (`8e0b5fa14`).
   ✅ **Décidé par Fabien le 2026-12-28** (ex-question « capture-regie-obs ») : l'ordre ① à ④ ci-dessous est retenu, et
   l'app de capture EST le **Recorder** : *« l'application d'enregistrement multi-sources média et data »*, UNE app.
   Elle referme son hésitation du 2026-12-07, restée sans trace : *« il y aura une app Recording et une app Streaming.
