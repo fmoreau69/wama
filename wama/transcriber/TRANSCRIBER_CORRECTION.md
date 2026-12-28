@@ -490,6 +490,7 @@ externe : 2 passes ASR (modèles différents, ou même modèle à paramètres di
 >    et la version humaine 106 (regroupés) : comparer chaque segment fin au gros segment qui le
 >    contient rendait **72 %** pour un texte identique. La brique échange donc les rôles quand un
 >    côté est plus de 2× plus fin, et le signale (`reference_echangee`). Après correction : **0 %**.
+>    *(2026-12-28 : l'échange oubliait ce que le côté fin avait entendu SEUL ; il compte désormais.)*
 >
 > ⚠ **Conséquence sur le protocole §8.5** : comparer l'ASR à la correction humaine ne mesure PAS
 > la même chose que comparer deux ASR. La correction réécrit le découpage et l'horodatage
@@ -604,6 +605,28 @@ par la règle « jamais de bascule sur impression visuelle seule ».
 ✅ **Pas de nouvelle table nécessaire pour la 1re boucle** : `corrected_segments_json` (migration 0010)
 contient déjà la version humaine. Il manque le diff et le scoring par-dessus. C'est aussi la 1re
 instance concrète de la brique `RunOutcome`/`ResultFeedback` visée en ROADMAP §16.7.
+
+✅ **Mesuré le 2026-12-28 pour le signal « autre version »** (18 audios à référence, 117 min, la
+meilleure version de trois moteurs ; script en lecture seule, mots faux ou en trop de la version) :
+
+| couleur du mot | part des mots | précision (mots réellement faux) | rappel |
+|---|---|---|---|
+| vert (toutes d'accord) | 69,8 % | 3,1 % | 19,0 % |
+| orange (une majorité) | 20,3 % | 19,7 % | 35,3 % |
+| rouge (ni l'un ni l'autre) | 9,5 % | 53,6 % | 44,8 % |
+
+- **Ce qu'il apporte** : relire 30 % du texte trouve 80 % des mots faux. À part égale surlignée, la
+  confiance de Whisper sur son propre texte en trouve 74 % (précision 44 % contre 30 %) : le signal n'est
+  donc pas nettement meilleur pour TROUVER une erreur ; il apporte la CORRECTION. Prendre à chaque
+  passage la meilleure alternative ferait passer le WER de 0,322 à 0,279 (borne haute : un relecteur
+  parfait).
+- **Ce qu'il ne voit pas** : les mots que la version retenue n'a pas (73 % des erreurs), sauf si une
+  autre version les a entendus.
+- **Son coût** : 3 072 propositions pour 117 min (26 par minute), 8 459 avec tous les moteurs (74 par
+  minute). Elles portent sur les seuls mots qui diffèrent (2 en médiane), `error` pour les 40 % qui
+  touchent un mot rouge. ⏳ À juger par Fabien sur la page d'édition : faut-il ne montrer d'abord que
+  les rouges ?
+- La confiance et le désaccord ne sont pas encore croisés ; la cohérence LLM n'est pas mesurée ici.
 
 ## 9. Corriger une transcription — le guide
 <!-- WAMA:SECTION(audience=utilisateur; type=guide; nature=constat; etat=✅; porte=apps/transcriber) -->

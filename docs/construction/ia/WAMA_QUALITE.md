@@ -3351,6 +3351,25 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     d'ailleurs. ⚠ Au grain du SEGMENT, pas du mot : l'alignement mot à mot (ROVER proprement dit) reste ⏳.
 >     *(Le jour même, plus bas : l'ACCORD est établi mot à mot ; le VOTE reste au grain du segment, et
 >     les champs du texte viennent désormais de la version qui l'a dit.)*
+>     ✅ **Le vote se fait MOT À MOT depuis le 2026-12-28** — le vote par segment était faux sur de vraies
+>     sorties : un segment long était rendu à chaque passage qu'il recouvrait, donc répété (jusqu'à
+>     32 fois ; WER de la meilleure version 0,717 sur 18 audios, contre 0,345 pour le meilleur moteur
+>     seul). Règle en tête de `fusion/versions.py` : chaque version alignée au pivot sur TOUT
+>     l'enregistrement, vote à chaque place, un silence pesant 0,7 (`SILENCE_WEIGHT`, mesuré). Un passage
+>     `composed` est une phrase qu'aucune version n'a dite telle quelle ; `agree` = exactement les mêmes
+>     mots. Et l'ISOLEMENT était faux pour une sortie tronquée (`divergence_segments`, rôles échangés : ce
+>     que le côté fin avait entendu seul ne comptait pas) : 11 s transcrites sur 1 210 devenaient le
+>     pivot de la réunion 007a. Corrigé ; sur 19 lots réels, 3 changent : 007a, WER de la fusion
+>     0,796 → 0,277 ; 012c, 0,280 → 0,279 ; « Bonneuil » 0,623 → 0,802, où trois des quatre
+>     transcriptions n'ont que le quart du texte (la quatrième, à 0,404, reste minoritaire : un vote
+>     ne rattrape pas une majorité qui se tait). Le seuil d'écart 2,0 tient : 9 écartées, aucune de la
+>     meilleure moitié.
+>     **Mesure finale (18 audios à référence, sans 008a)** : trois moteurs, **0,3215** contre 0,3451
+>     (Whisper) et 0,3453 (Qwen3-ASR) seuls, soit 7 % d'erreurs en moins ; tous les moteurs (6 à 9),
+>     **0,3083**. À DEUX versions, rien ne départage : le résultat est celui du pivot. Limite : 5 655 des
+>     7 789 erreurs restantes sont des mots absents de la version retenue (« euh », « ouais »…).
+>     ⏳ Jamais joué de bout en bout en service au 28/12 (aucune card à plusieurs modèles en base).
+>     ⚠ D'anciennes cards de `008a_EARH`, réunion ÉCARTÉE (§ ci-dessus), portent encore des mesures.
 >   - **Le Transcriber, premier adoptant** : process `best_version` (« Meilleure version »), après les
 >     locuteurs ; résumé et cohérence en dépendent. Glu `workers._best_version_step` *(remplacée le jour
 >     même par l'étape commune, plus bas — l'app n'y garde que `_keep_best_version`)* : la card porte la
@@ -3991,7 +4010,8 @@ sur décision ; toutes les apps recensées, seules les ADOPTANTES transformées)
 5 — le Transcriber (vote mot à mot horodaté ; ⚠ un verbatim ne reçoit que des SIGNAUX,
 `text_proposals.py:27-28`, `TRANSCRIBER_CORRECTION §8.4` : à trancher) ; 6 — la version lisible.
 ↳ *(relevé du 2026-12-26 : livré le 21/12 en vote par PASSAGE, accord établi mot à mot et alternatives
-en propositions (`7306c29a0`, `fusion/versions.py`) ; reste le vote mot à mot.)*
+en propositions (`7306c29a0`, `fusion/versions.py`) ; reste le vote mot à mot.)* ✅ *(fait le
+2026-12-28 : §10.12.1, « Le vote se fait MOT À MOT ».)*
 
 **À la livraison** : `WAMA_CONCEPTS`, `WAMA_COLLABORATION §7.2`, `ROUTE §10.7.1 / §10.7.11`,
 `MODES_QUEUE_UX §5quater`, `mecanismes.py`, jumelles régénérées (`reader_01`, puis `transcriber_01`).

@@ -1174,6 +1174,28 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
   par page) et le périmètre du Compact une ligne (file du volet seule ?). Classeur qui range / lot
   qui traite : le partage tient pour tous les chapeaux (une card dans un seul lot, le classeur en
   appartenance multiple, sans réglages ni étapes) — à traiter en dernier, comme Fabien l'a voulu.
+  🧭 **La forme de la card unique, telle que Fabien l'a décrite le 2026-12-23** (13:20, avant le
+  concile ; retrouvée le 2026-12-28 dans l'échange, elle n'était écrite ici que par ses trois noms) :
+  - *« En-tête = zone haute à sections ; Corps = pipeline + briques empilées à onglets ; Pied = zone
+    de lot »*. Le pied reçoit la card mère du lot, FONDUE dans la card source : *« n'avoir qu'une card
+    qui s'adapterait, y compris la card d'entrée »*.
+  - **En-tête** : les sections Entrée, Réglages, Sortie, État, Actions ; un bouton sur la card la passe
+    d'une ligne (Compact) à la zone normale (Réduit).
+  - **Corps** : le pipeline, puis les onglets **« Éléments d'entrée | Prévisualisation »**, chacun
+    repliable. Le premier porte la card d'entrée actuelle (ajouter, retirer, remplacer les fichiers).
+    Pas d'onglet Réglages : la modale ⚙ reste (précision du même jour, 16:35).
+  - **Card d'entrée** = la même card en attente de fichiers : l'entrée sur toute la largeur, les autres
+    sections réduites à leur titre en bande verticale, aucune zone basse ; toujours première, toujours
+    visible en pile. Ses fichiers posés, elle devient « prête » et reprend la forme courante ; un clic ou
+    un dépôt rouvre la zone d'entrée.
+  - **Densités** = replis de cette card : Détaillé, Affiné (prévisualisation repliée), Réduit (tout
+    replié, pipeline compris), Compact (une ligne) — ✅ construites, §11.6ter.
+  - Contraintes du pied (session Data Analyzer, même jour) : garder l'identité du lot ; lire si ▶ et ⚙
+    visent la card ou le lot ; une fille s'affiche sans sa source ; un lot sans source a la même forme.
+  - ⏳ `decision:card-pied-de-lot` — à trancher par Fabien, sur maquettes : ce que le pied montre et où (ligne
+    d'évaluation, meilleure version, actions du lot) ; la forme d'un lot SANS source ; le repli gardé par
+    card ou par page.
+
   🧭 **Décisions de Fabien du 2026-12-23, après le concile** :
   - **Profondeur en mosaïque — DÉCIDÉ** : le niveau porté par la ligne de continuité, le lien
     source → mère du lot rangé, et un fil d'Ariane. **Pas de vue centrée** : *« La vue centrée n'est
