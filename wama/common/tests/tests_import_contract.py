@@ -272,8 +272,9 @@ class ContratUploadDesAppsPorteesTest(TestCase):
     def test_no_app_reads_its_work_files_beside_the_common_gate(self):
         """The switch lives in the common readers (`received_work`, `received_port`, `received_content`) :
         an app that reads a WORK port through `received_inputs` keeps the first file of « une seule card »
-        and loses the others in silence (the composer's covers, 2026-12-28). Only a literal field that is
-        no work port may be read that way (the synthesizer's reference voice)."""
+        and loses the others in silence (the composer's covers, 2026-12-28). Only a NAMED field that is no
+        work port may be read that way (the synthesizer's reference voice) : a literal, or the variable of a
+        loop over literals (what the generator writes for the other ports)."""
         import ast
         from wama.common.utils.app_modes import INPUT_TYPES
         root, beside, read = Path(__file__).resolve().parents[3], [], 0
@@ -285,14 +286,19 @@ class ContratUploadDesAppsPorteesTest(TestCase):
                 source = path.read_text(encoding='utf-8')
                 if 'received_inputs' not in source:
                     continue
-                for node in ast.walk(ast.parse(source)):
+                nodes = list(ast.walk(ast.parse(source)))
+                loops = [({n.id for n in ast.walk(loop.target) if isinstance(n, ast.Name)},
+                          [n.value for n in ast.walk(loop.iter) if isinstance(n, ast.Constant)])
+                         for loop in nodes if isinstance(loop, ast.For)]
+                for node in nodes:
                     if not (isinstance(node, ast.Call) and getattr(node.func, 'id', getattr(
                             node.func, 'attr', '')) == 'received_inputs'):
                         continue
                     read += 1
                     field = next((k.value for k in node.keywords if k.arg == 'field'), None)
-                    name = field.value if isinstance(field, ast.Constant) else None
-                    if not name or (INPUT_TYPES.get(name) or {}).get('port') == 'travail':
+                    names = [field.value] if isinstance(field, ast.Constant) else [
+                        value for targets, values in loops if getattr(field, 'id', '') in targets for value in values]
+                    if not names or any((INPUT_TYPES.get(n) or {}).get('port') == 'travail' for n in names):
                         beside.append(f'{relative}:{node.lineno}')
         self.assertTrue(read, 'nothing read : the guard would be empty')
         self.assertEqual([], beside)
