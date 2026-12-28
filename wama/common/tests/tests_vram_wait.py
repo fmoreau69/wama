@@ -59,10 +59,12 @@ class _Base(TestCase):
     def _ctx(self):
         return TaskContext('synthesizer', self.model, self.item)
 
-    def _defer(self, needed, free=1.0, essais=0):
+    def _defer(self, needed, free=1.0, essais=0, launch='', process=''):
+        ctx = self._ctx()
+        ctx.launch = launch
         with mock.patch.object(gov, 'effective_free_gb', return_value=free):
-            return _differer_faute_de_vram(_task(essais), self._ctx(), self.item, self.model,
-                                           self.item.pk, 'synthesizer', needed, 'error_message')
+            return _differer_faute_de_vram(_task(essais), ctx, self.item, self.model,
+                                           self.item.pk, 'synthesizer', needed, 'error_message', process_key=process)
 
     def _status(self):
         self.item.refresh_from_db()
@@ -87,6 +89,129 @@ class ThreeCasesTest(_Base):
         self.assertEqual(self._status(), 'FAILURE')
         self.assertIn('libérer au mieux 20.3', self.item.error_message)
         self.assertIn("ce qu'une libération ne rend pas", self.item.error_message)
+
+    def test_what_holds_the_card_is_confirmed_before_a_refusal(self):
+        """2026-12-28 : sixteen cards of 15.5 GB refused for good on ONE reading (10.5 GB « at best ») ; an
+        hour later the card gave 22. Within a launch the reading must last ; one good reading starts the
+        count again. Bigger than the whole card : at once. A measure of a model, that nobody waits for,
+        waits for hours."""
+        from django.core.cache import cache
+
+        from wama.common.catalog.measures import EVALUATION_USERNAME
+        from wama.common.models import RunOutcome
+        from wama.common.utils import task_skeleton as skeleton
+        cache.clear()
+        self.addCleanup(cache.clear)
+        clock = [1_000_000.0]
+        held = mock.patch(SYSTEM_MONITOR, return_value=[{'memory_free_gb': 10.5, 'memory_used_gb': 13.5}])
+        with mock.patch.object(skeleton.time, 'time', side_effect=lambda: clock[0]):
+            for wait in (0, skeleton.NEVER_FITS_CONFIRM_S - 1):
+                clock[0] += wait
+                with held, self.assertRaises(_Retry):
+                    self._defer(15.5, launch='held-1')
+                self.assertEqual('AWAITING_RESOURCES', self._status())
+            with self.assertRaises(_Retry):
+                self._defer(15.5, launch='held-1')               # the card is itself again : counted anew
+            with held, self.assertRaises(_Retry):
+                self._defer(15.5, launch='held-1')
+            clock[0] += skeleton.NEVER_FITS_CONFIRM_S
+            self.assertFalse(self._defer(15.5, free=16.0, launch='held-1'), 'a step that starts clears it too')
+            for wait in (2, skeleton.NEVER_FITS_CONFIRM_S - 1):
+                clock[0] += wait
+                with held, self.assertRaises(_Retry):
+                    self._defer(15.5, launch='held-1')
+            clock[0] += 1
+            with held:
+                self.assertTrue(self._defer(15.5, launch='held-1'))
+            self.assertEqual('FAILURE', self._status())
+            with held, self.assertRaises(_Retry, msg='each process has its own reading'):
+                self._defer(15.5, launch='held-1', process='the_next_one')
+            # Said as a failure in passing : the end of the lot's pass starts it again.
+            fact = RunOutcome.objects.get(signal='echec', object_id=self.item.pk)
+            self.assertEqual(('transient', 'held-1'), (fact.detail['classe'], fact.detail['lancement']))
+            self.assertTrue(self._defer(32.5, launch='too-big'), 'bigger than the whole card')
+            self.assertEqual(1, RunOutcome.objects.filter(signal='echec', object_id=self.item.pk).count())
+            get_user_model().objects.filter(pk=self.user.pk).update(username=EVALUATION_USERNAME)
+            self.item = self.model.objects.get(pk=self.item.pk)
+            for wait, refused in ((0, False), (3 * 3600, False), (skeleton.MEASURE_CONFIRM_S, True)):
+                clock[0] += wait
+                with held, self.subTest(wait=wait):
+                    if refused:
+                        self.assertTrue(self._defer(15.5, launch='measure'))
+                    else:
+                        with self.assertRaises(_Retry):
+                            self._defer(15.5, launch='measure')
+
+    def test_what_nobody_uses_leaves_and_the_card_starts_at_once(self):
+        """2026-12-28 : cards of 2.5 GB waited behind 21 GB of models no task was using. The room is asked
+        for the need, its own model spared ; made, the card starts without waiting 45 s."""
+        with mock.patch.object(gov, 'make_room', return_value=(True, 21.0)) as room, \
+                mock.patch.object(gov, 'effective_free_gb', return_value=1.0):
+            self.assertFalse(_differer_faute_de_vram(
+                _task(), self._ctx(), self.item, self.model, self.item.pk, 'synthesizer', 20.0,
+                'error_message', keep=('its:model',), since=5.0))
+        self.assertEqual((20.0, ('its:model',), 5.0),
+                         (room.call_args.args[0], room.call_args.kwargs['keep'], room.call_args.kwargs['since']))
+
+    def test_a_step_never_sends_away_the_models_it_holds(self):
+        from wama.common.utils.task_skeleton import _await_vram_for_step
+        ctx = self._ctx()
+        ctx.model_key, ctx.step_models = 'card:model', ['first:secondary']
+        with mock.patch.object(gov, 'make_room', return_value=(True, 21.0)) as room, \
+                mock.patch.object(gov, 'effective_free_gb', return_value=1.0):
+            _await_vram_for_step(_task(), ctx, self.item, self.model, self.item.pk, 'synthesizer',
+                                 'error_message', 20.0, 'second:secondary', since=5.0)
+        self.assertEqual({'second:secondary', 'card:model', 'first:secondary'}, set(room.call_args.kwargs['keep']))
+        self.assertEqual(5.0, room.call_args.kwargs['since'])
+
+    def test_a_replay_waits_for_its_place_like_a_card(self):
+        """`wait_for_the_card`, for a computation outside the skeleton (a bench) : no place, sent again ;
+        its place made, a model served elsewhere or a distant one, a direct call : it starts."""
+        from wama.common.utils import task_skeleton as skeleton
+        clock = [time.time()]
+
+        def play(room=(False, 1.0), fits=True, retries=0, need=8.0, served='', cloud=False, direct=False,
+                 after=0, someone=''):
+            task = _task(retries)
+            clock[0] += after
+            task.request.called_directly = direct
+            with mock.patch.object(gov, 'make_room', return_value=room) as made, \
+                    mock.patch.object(gov, 'fits_alone', return_value=fits), \
+                    mock.patch.object(skeleton, 'model_vram_need', return_value=need), \
+                    mock.patch('time.time', side_effect=lambda: clock[0]), \
+                    mock.patch('wama.common.services.global_queue.someone_waits', return_value=someone), \
+                    mock.patch('wama.common.backends.manager.served_by_for_key', return_value=served), \
+                    mock.patch('wama.model_manager.services.cloud_models.is_cloud_key', return_value=cloud):
+                try:
+                    skeleton.wait_for_the_card(task, 'test:bench')
+                    waited = False
+                except _Retry:
+                    waited = True
+            if made.called:
+                self.assertEqual(('test:bench',), made.call_args.kwargs['keep'])
+            return waited
+        self.assertLess(skeleton.MEASURE_CONFIRM_S, skeleton.LAUNCH_TTL_S, 'its count would be forgotten first')
+        day = skeleton.MEASURE_CONFIRM_S + 1
+        self.assertTrue(play())
+        self.assertTrue(play(retries=9, after=10 * day), 'fits alone : no ceiling')
+        self.assertEqual('', skeleton.card_refusal(_task()))
+        self.assertTrue(play(fits=False), 'one reading does not settle it')
+        self.assertIn('tenu par', skeleton.card_refusal(_task()), 'its deadline will say why')
+        skeleton.cache.clear()
+        self.assertFalse(play(fits=None), 'no readable card : tried, as before')
+        self.assertTrue(play(fits=False))
+        self.assertFalse(play(room=(True, 9.0)))
+        self.assertEqual('', skeleton.card_refusal(_task()), 'the place was made : the old reading is over')
+        self.assertTrue(play(fits=False))
+        self.assertTrue(play(room=(True, 9.0), someone='queue'), 'people pass, even at its first delivery')
+        self.assertEqual('', skeleton.card_refusal(_task()), 'it waits for a person, not for the card')
+        self.assertTrue(play(room=(True, 9.0), someone='card'), 'one try for the card that waits')
+        self.assertFalse(play(room=(True, 9.0), someone='card'), 'then its own turn')
+        self.assertTrue(play(fits=False))
+        self.assertFalse(play(fits=False, after=day), 'held for hours : tried, and its failure says it')
+        for case in ({'room': (True, 9.0)}, {'need': 40.0},
+                     {'need': None}, {'served': 'tts'}, {'cloud': True}, {'direct': True}):
+            self.assertFalse(play(**case), case)
 
     def test_what_fits_alone_but_not_now_waits_without_a_ceiling_and_says_who_holds(self):
         gov.reserve_vram('wama.x.Big:1#imager:qwen-image-2', 18.0)

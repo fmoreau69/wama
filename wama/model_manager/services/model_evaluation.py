@@ -80,8 +80,8 @@ def _enter_lot(model, eval_set: EvaluationSet) -> dict:
     stopped = eval_set.broken.get(model.model_key)
     if stopped:
         # Tracée AVANT le ▶, comme un passage de banc : une card qui retombe sans rien écrire (worker
-        # tué, modèle refusé par la carte) serait relancée chaque nuit (relecture à neuf du 2026-12-27).
-        note_entry(model.model_key, eval_set.key)
+        # tué) serait relancée chaque nuit (relecture à neuf du 2026-12-27).
+        note_entry(model.model_key, eval_set.key, after=stopped.get('error') or '')
         result = _started(start(user, stopped['card']), stopped['card'])
         if result.get('error'):
             note_entry(model.model_key, eval_set.key, result['error'])
@@ -119,14 +119,34 @@ def _started(answer, card: int) -> dict:
 #: elle, une entrée en file ou en échec était remise en file à chaque nuit, à chaque installation
 #: et à chaque clic, sans que rien ne dise l'échec.
 ENTRIES_KEY = 'measure_entries'
-#: Jours pendant lesquels une entrée posée n'est pas reposée (en file, ou en échec dit).
+#: Jours pendant lesquels une entrée posée n'est pas reposée (en file, ou en échec dit) — un échec du
+#: MODÈLE ; ce que la machine a empêché se reprend sans délai (`held_by_the_machine`).
 ENTRY_RETRY_DAYS = 7
 
 
+def _unsettled(error) -> bool:
+    from wama.common.services.process_supervision import UNSETTLED
+    return bool(UNSETTLED.search(str(error or '')))
+
+
+def held_by_the_machine(entry: dict) -> bool:
+    """L'échec de cette entrée vient-il d'ailleurs que du modèle (2026-12-28, Fabien : « pourquoi ne pas
+    les faire passer dès que le GPU est disponible ») ? La carte occupée, une panne passagère
+    (`process_supervision.failure_class`) : oui. Coupée avec son worker, ou mémoire de la carte épuisée :
+    oui, une fois — reprise et retombée (`again`), c'est elle."""
+    from wama.common.services.process_supervision import TRANSIENT, failure_class
+    error = entry.get('own_error') or ''
+    if _unsettled(error):
+        return not entry.get('again')
+    return bool(error) and failure_class(error) == TRANSIENT
+
+
 def note_entry(model_key: str, set_key: str, error: str = '',
-               seconds: Optional[float] = None) -> None:
+               seconds: Optional[float] = None, after: str = '') -> None:
     """Trace l'entrée de `model_key` dans `set_key` — posée (`error` vide) ou en échec ; `seconds` :
-    la durée du passage FINI, que le budget de la nuit lit (`entry_durations`)."""
+    la durée du passage FINI, que le budget de la nuit lit (`entry_durations`) ; `after` : l'échec de la
+    card qu'on relance. Reprise après un échec qui ne dit pas d'où il vient, l'entrée le retient jusqu'à
+    ce qu'elle finisse (`again`, `held_by_the_machine`)."""
     from django.db import transaction
     from django.utils import timezone
     from wama.model_manager.models import AIModel
@@ -135,9 +155,12 @@ def note_entry(model_key: str, set_key: str, error: str = '',
         if model is None:
             return
         info = dict(model.extra_info or {})
+        before = (info.get(ENTRIES_KEY) or {}).get(set_key) or {}
         trace = {'at': timezone.now().isoformat(), 'error': str(error or '')[:300]}
         if seconds:
             trace['seconds'] = round(float(seconds), 1)
+        elif before.get('again') or _unsettled(before.get('error')) or _unsettled(after):
+            trace['again'] = True
         info.setdefault(ENTRIES_KEY, {})[set_key] = trace
         AIModel.objects.filter(pk=model.pk).update(extra_info=info)
 
@@ -162,21 +185,24 @@ def forget_entry(model_key: str, set_key: str) -> None:
 def entry_of(model, eval_set: EvaluationSet) -> dict:
     """L'entrée sans note de `model` dans `eval_set`, `{at, error, …}`, {} sans elle : la plus récente
     de la card échouée d'un lot (`EvaluationSet.broken`) et de la trace d'un passage de banc ou d'une
-    card relancée (`note_entry`) ; muette, elle garde le dernier échec dit."""
+    card relancée (`note_entry`) ; muette, elle garde le dernier échec dit (`own_error` : le sien seul)."""
     stopped = eval_set.broken.get(model.model_key) or {}
     trace = ((getattr(model, 'extra_info', None) or {}).get(ENTRIES_KEY) or {}).get(eval_set.key) or {}
     latest = max(stopped, trace, key=lambda entry: str(entry.get('at') or ''))
-    return dict(latest, error=latest.get('error') or stopped.get('error', '')) if latest else {}
+    return dict(latest, error=latest.get('error') or stopped.get('error', ''),
+                own_error=latest.get('error') or '', again=bool(trace.get('again'))) if latest else {}
 
 
 def recent_entry(model, eval_set: EvaluationSet) -> Optional[dict]:
-    """L'entrée de moins de `ENTRY_RETRY_DAYS` jours de `model` dans `eval_set`, ou None."""
+    """L'entrée de moins de `ENTRY_RETRY_DAYS` jours de `model` dans `eval_set`, ou None — None aussi
+    quand la machine l'a empêchée (`held_by_the_machine`) : elle est due."""
     from datetime import timedelta
     from django.utils import timezone
     from django.utils.dateparse import parse_datetime
     entry = entry_of(model, eval_set)
     at = parse_datetime(str(entry.get('at') or ''))
-    if at is None or timezone.now() - at > timedelta(days=ENTRY_RETRY_DAYS):
+    if (at is None or timezone.now() - at > timedelta(days=ENTRY_RETRY_DAYS)
+            or held_by_the_machine(entry)):
         return None
     return entry
 
@@ -223,9 +249,9 @@ def queued_work(now=None) -> list:
     Sa durée : la durée MESURÉE d'une entrée de l'ensemble (`EvaluationSet.entry_seconds`), sinon
     rien — le planificateur prend alors la médiane des autres (`nightly_plan.queued_work`). Sa nuit
     d'échéance : l'installation du modèle, ou la fin du délai de reprise d'une entrée en échec
-    (`ENTRY_RETRY_DAYS`). Un banc qui sait s'arrêter (`bench.STOPS_AT_DEADLINE`) se REPREND d'une nuit
-    à l'autre : il prend ce qui reste (décision C8). Une case en attente (posée, ou en échec récent)
-    n'est pas due ; une case non rejouable non plus."""
+    (`ENTRY_RETRY_DAYS`, aucun délai pour ce que la machine a empêché). Un banc qui sait s'arrêter
+    (`bench.STOPS_AT_DEADLINE`) se REPREND d'une nuit à l'autre : il prend ce qui reste (décision C8).
+    Une case en attente (posée, ou en échec récent) n'est pas due ; une case non rejouable non plus."""
     from datetime import timedelta
     from django.utils import timezone
     from django.utils.dateparse import parse_datetime
@@ -242,9 +268,11 @@ def queued_work(now=None) -> list:
     for cell in cells:
         model, eval_set = models.get(cell['model']), sets[cell['set']]
         since = timezone.localdate(model.created_at) if getattr(model, 'created_at', None) else today
-        failed_at = parse_datetime(str(entry_of(model, eval_set).get('at') or ''))
+        entry = entry_of(model, eval_set)
+        failed_at = parse_datetime(str(entry.get('at') or ''))
         if failed_at is not None:
-            since = max(since, timezone.localdate(failed_at + timedelta(days=ENTRY_RETRY_DAYS)))
+            wait = 0 if held_by_the_machine(entry) else ENTRY_RETRY_DAYS
+            since = max(since, timezone.localdate(failed_at + timedelta(days=wait)))
         seconds = eval_set.entry_seconds
         units.append(Work(work_id(cell['model'], eval_set.key),
                           None if seconds is None else seconds / 60.0, min(since, today),

@@ -675,6 +675,87 @@ class TheDrawDecidesWhoHoldsTheCardTest(_Base):
         from wama.common.models import JOB_AWAITING_RESOURCES
         self.assertEqual({'diarize': JOB_AWAITING_RESOURCES}, self._states(item))
 
+    def test_a_measure_lets_the_waiting_people_pass(self):
+        """First delivered or woken by its delay : behind the queue it goes back into it, without a delay ; to a
+        card that waits for its place it leaves one try before each of its own."""
+        from django.core.cache import cache
+
+        from wama.common.catalog.measures import EVALUATION_USERNAME
+        from wama.common.utils.task_skeleton import DIFFEREMENT_DELAI_S
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self._one_step_reading()
+        waits = mock.patch('wama.common.services.global_queue.someone_waits', side_effect=lambda queue: who)
+        item = self._element(EVALUATION_USERNAME)
+        with waits:
+            for who, retries, countdown in (('queue', 0, 0), ('queue', 1, 0), ('card', 2, DIFFEREMENT_DELAI_S + 5),
+                                            ('card', 3, None)):
+                with self.subTest(who=who, retries=retries):
+                    self.calls.clear()
+                    self.model.objects.filter(pk=item.pk).update(status='RUNNING')
+                    task, sent = _task('gpu', retries=retries)
+                    if countdown is None:
+                        self.assertEqual('SUCCESS', self._run(item, task).status, 'its turn')
+                        continue
+                    with self.assertRaises(_Resent):
+                        self._run(item, task)
+                    self.assertEqual((countdown, gov.TIER_VALUES['basse'], []),
+                                     (sent[0]['countdown'], sent[0]['priority'], self.calls))
+                    self.assertEqual('AWAITING_RESOURCES', self.model.objects.get(pk=item.pk).status)
+            who = 'queue'
+            self.assertEqual('SUCCESS', self._run(self._element('person'), _task('gpu')[0]).status)
+
+    def _exhausted(self, name, *, others, foreign=False, free=20.0, deliveries=1, rises=9):
+        """A step whose computation finds the card full (12.5 GB refused), `rises` times ; `others` : the GB
+        other models hold. Rend l'élément, les re-livraisons et le nombre de calculs."""
+        from wama.common.utils.task_skeleton import run_item_task
+        self.pipeline = AppPipeline(self.app, (
+            ProcessSpec('diarize', gpu=True, card_model=not foreign),), label='Demo')
+        item, (task, sent) = self._element(name), _task('gpu')
+        computed = []
+
+        def glue(element, ctx):
+            if foreign:
+                ctx.ensure_model('pyannote:diarization-test')
+            computed.append(1)
+            if len(computed) <= rises:
+                raise RuntimeError('CUDA out of memory. Tried to allocate 12.50 GiB. GPU 0 has a total capacity')
+            return {}
+        frees = list(free) if isinstance(free, (list, tuple)) else [free] * deliveries
+        for room in frees:
+            with self._selector(), mock.patch.object(gov, 'effective_free_gb', return_value=room), \
+                    mock.patch.object(gov, 'card_ceiling_gb', return_value=22.0), \
+                    mock.patch.object(gov, 'reservations', return_value={'wama.x.M:6000': others} if others else {}), \
+                    mock.patch.object(gov, 'make_room', side_effect=lambda need, **kw: (room >= need, room)), \
+                    mock.patch.object(gov, 'release_granted', return_value=None), \
+                    mock.patch.object(gov, 'holders_summary', return_value=''), \
+                    mock.patch('wama.common.utils.task_skeleton._vram_need', return_value=2.5), \
+                    mock.patch('wama.common.utils.model_readiness.ensure_installed'):
+                try:
+                    run_item_task(task, app_id=self.app, model=self.model, item_id=item.pk,
+                                  pipeline=self.pipeline, processes={'diarize': glue}, model_key=self.LOCAL)
+                except (_Resent, RuntimeError):
+                    pass
+        return self.model.objects.get(pk=item.pk), sent, len(computed)
+
+    def test_a_card_exhausted_behind_other_models_starts_again_with_the_room_it_missed(self):
+        """2026-12-28 : a long transcription announced 2.5 GB, asked 12.5 more in the middle of its
+        computation, and failed behind 20 GB of models nobody used. It waits for 15 GB and starts again."""
+        for foreign in (False, True):
+            with self.subTest(foreign=foreign):
+                item, sent, computed = self._exhausted(f'oom_waits_{foreign}', others=20.0, foreign=foreign)
+                self.assertEqual(('AWAITING_RESOURCES', 1, 1), (item.status, len(sent), computed))
+                item, sent, computed = self._exhausted(f'oom_room_{foreign}', others=20.0, foreign=foreign,
+                                                       free=(20.0, 14.0, 16.0), rises=1)
+                self.assertEqual(('SUCCESS', 2, 2), (item.status, len(sent), computed),
+                                 '14 GB free is not enough for 2.5 + 12.5, 16 is')
+
+    def test_a_card_exhausted_twice_or_alone_is_a_failure(self):
+        item, sent, computed = self._exhausted('oom_twice', others=20.0, deliveries=2)
+        self.assertEqual(('FAILURE', 1, 2), (item.status, len(sent), computed), 'once per step')
+        item, sent, computed = self._exhausted('oom_alone', others=0.0)
+        self.assertEqual(('FAILURE', 0, 1), (item.status, len(sent), computed), 'no one to wait for')
+
     def test_a_remote_model_named_by_the_glue_waits_for_no_room(self):
         processes = self._step_naming(self.REMOTE)
         item = self._element('step_remote_model')
@@ -703,6 +784,7 @@ class TheDrawDecidesWhoHoldsTheCardTest(_Base):
                 with self._selector(), mock.patch.object(gov, 'effective_free_gb',
                                                          return_value=0.5), \
                         mock.patch.object(gov, 'fits_alone', return_value=False), \
+                        mock.patch.object(gov, 'total_vram_gb', return_value=1.0), \
                         mock.patch('wama.common.utils.model_readiness.ensure_installed'):
                     try:
                         run_item_task(task, app_id=self.app, model=self.model, item_id=item.pk,

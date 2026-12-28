@@ -3396,6 +3396,8 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     d'un calcul réussi (`task_skeleton`, `release_cached_vram` n'est appelé qu'après un échec), puis
 >     attend la place qu'il tient lui-même. À faire : mesurer mémoire réservée et allouée du worker après
 >     une réussite, puis vider ce cache avant de différer une card (`_differer_faute_de_vram`).
+>     ✅ *Fait le même jour (§10.14, « La carte occupée n'est pas un échec du modèle ») : 13,4 Go de mémoire vide mesurés au worker
+>     sans tâche ; vidée à la fin de chaque process GPU et avant toute attente, et les modèles inutilisés laissent la place.*
 >     ⚠ D'anciennes cards de `008a_EARH`, réunion ÉCARTÉE (§ ci-dessus), portent encore des mesures.
 >   - **Le Transcriber, premier adoptant** : process `best_version` (« Meilleure version »), après les
 >     locuteurs ; résumé et cohérence en dépendent. Glu `workers._best_version_step` *(remplacée le jour
@@ -5855,11 +5857,30 @@ débruitage, génération de texte (une seule note de code).
 7. ⏳ Une card RÉUSSIE sans aucune mesure tient encore la place de son modèle sans être dite (aucun cas en base) ; le rapport d'une
    nuit complétée garde dans `planned.minutes` la durée du premier plan (aucun lecteur).
 8. ⏳ Cohere Transcribe 2.0 est installé sans moteur déclaré : à mener par `/route-modele`, ou à retirer.
-- ⏳ **Un refus « ne tiendra jamais » peut n'être que du moment** (relevé le 2026-12-28 après la relance) : les 16 cards de
-  VibeVoice-ASR-HF des lots FLEURS ont été refusées à 14:07 (15,5 Go demandés, 10,5 « au mieux ») ; à 15:00 la même mesure
-  (`resource_governor.card_ceiling_gb`) rend 22,0. Rien n'est perdu : échec récent, reprise d'office au bout de
-  `ENTRY_RETRY_DAYS` (7 jours). À faire : un besoin qui tient sur la carte VIDE s'attend, il ne s'échoue pas
-  (`task_skeleton._differer_faute_de_vram`, cas (a) contre (b)). ⚠ Ce qui tenait les 11,5 Go à 14:07 n'est pas établi.
+- ✅ **La carte occupée n'est pas un échec du modèle** (2026-12-28, Fabien : *« Pourquoi 7 jours avant la reprise ? Pourquoi ne
+  pas les faire passer dès que le GPU est disponible sans changer son niveau de priorité »*). Relevé : 16 cards de VibeVoice-ASR-HF
+  refusées pour de bon à 14:07 (15,5 Go demandés, 10,5 « au mieux ») alors qu'à 15:00 la carte en rendait 22,0 ; puis des cards de
+  2,5 Go en attente derrière 21 Go de modèles que plus rien n'employait. Deux causes : le worker GPU gardait 13,4 Go de mémoire vide
+  depuis des tâches RÉUSSIES (seul un échec la rendait), et aucun modèle d'un worker ne partait jamais de lui-même.
+  1. *La place se fait* : chaque process GPU rend sa mémoire vide à sa fin ; avant d'attendre, les modèles inutilisés partent un par un
+     (`resource_governor.make_room`, `ROADMAP`, gouverneur, cas (b)). La voix gardée chaude et un modèle en service restent.
+  2. *Un refus se confirme* : plus que la carte entière, aussitôt ; sinon cinq minutes de constat, douze heures pour une mesure, que
+     personne n'attend (`task_skeleton._never_fits`). Le message ne dit plus « jamais » de ce qui tient sur la carte.
+  3. *Les 7 jours ne valent que pour un échec du MODÈLE* (`model_evaluation.held_by_the_machine`) : place refusée, panne passagère, la
+     mesure est due aussitôt, au même palier bas ; coupée avec son worker ou mémoire épuisée, l'écrit ne dit pas à qui la faute : une
+     reprise, puis le délai. La fin de passe d'un lot relance aussi ces cards (`batch_plan.retake_failures`).
+  4. Un passage de banc attend sa place comme une card (`task_skeleton.wait_for_the_card`), jusqu'à l'échéance de sa nuit ; si la
+     carte ne pouvait toujours pas la faire, il le dit et reste dû.
+     Avant de prendre la carte, une mesure laisse passer tout traitement d'une personne qui attend dans la file, et laisse un essai à la
+     card qui attend la place de son modèle (`task_skeleton._turn_to_give`) : la file seule ne suffit pas (l'imager, le composer et
+     l'avatarizer sont au même palier, un message différé ne relit pas les paliers). ⚠ Reste : la place libérée juste après cet
+     essai peut aller à la mesure ; la card passe alors après elle.
+  Gardes : `tests_vram_wait`, `tests_vram_governance`, `tests_measures`, `tests_supervision`, `tests_task_skeleton_contract`.
+  5. *Mémoire épuisée EN PLEIN calcul* derrière d'autres modèles : le besoin annoncé était trop court (12,5 Go refusés à une longue
+     transcription qui en annonçait 2,5). La tâche repart une fois en demandant aussi la place qui a manqué
+     (`task_skeleton._retry_with_room`) ; le second échec est celui du calcul.
+  Mesuré en lecture seule sur les échecs écrits : 21 deviennent dus sans délai (16 VibeVoice-ASR-HF, 4 Fluid Speech, 1 LinTO), 19 non
+  (Cohere Transcribe 2.0, qu'aucun moteur ne sert).
 
 ---
 

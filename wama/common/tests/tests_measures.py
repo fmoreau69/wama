@@ -93,13 +93,66 @@ class BenchEntryTest(TestCase):
         from wama.common.nightly_scenarios import _run_measures_catch_up
         from wama.model_manager.tasks import replay_bench_task
         with mock.patch('wama.model_manager.services.bench.replay',
-                        return_value=[{'model': 'test:up-new', 'error': 'CUDA out of memory'}]):
+                        return_value=[{'model': 'test:up-new', 'error': 'shapes do not match'}]):
             replay_bench_task('upscale', 'upscale_test_v1', 'test:up-new', entry=self._set().key)
         with mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
             ok, detail = _run_measures_catch_up(None)
         delay.assert_not_called()
         self.assertFalse(ok)
-        self.assertIn('CUDA out of memory', detail)
+        self.assertIn('shapes do not match', detail)
+
+    def test_what_the_machine_held_back_is_due_at_once_and_a_doubt_only_once(self):
+        """Fabien, 2026-12-28 : « Pourquoi 7 jours avant la reprise ? Pourquoi ne pas les faire passer dès que
+        le GPU est disponible ». The seven days are for a failure of the MODEL. An error that does not say
+        whose fault it is (worker gone, memory exhausted) is taken again once ; fallen again, it waits."""
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from wama.common.services.process_supervision import CARD_HELD_TEXT
+        key, model = self._set().key, 'test:up-new'
+
+        def due():
+            cell = next(c for c in measures.missing_cells([model]) if c['set'] == key)
+            units = {u.id: u.since for u in evaluation.queued_work()}
+            self.assertEqual(not cell['pending'], evaluation.work_id(model, key) in units)
+            if units:
+                self.assertLessEqual(max(units.values()), timezone.localdate())
+            return not cell['pending']
+        for error, expected in ((CARD_HELD_TEXT, [True, True]), ('HTTP 503', [True, True]),
+                                ('shapes do not match', [False, False]),
+                                ('CUDA out of memory', [True, False]),
+                                ("Traitement interrompu (worker arrêté)", [True, False])):
+            with self.subTest(error), mock.patch('wama.model_manager.tasks.replay_bench_task.delay'):
+                evaluation.forget_entry(model, key)
+                seen = []
+                for _ in expected:
+                    evaluation.enroll(model)
+                    self.assertFalse(due(), 'queued : not twice')
+                    evaluation.note_entry(model, key, error)
+                    seen.append(due())
+                self.assertEqual(expected, seen)
+        evaluation.note_entry(model, key, seconds=5)
+        evaluation.note_entry(model, key, 'CUDA out of memory')
+        self.assertTrue(due(), 'a finished passage clears the doubt')
+        # Due since the night it was held back : the planner serves the oldest first.
+        row = AIModel.objects.get(model_key=model)
+        at = timezone.now() - timedelta(days=3)
+        row.extra_info[evaluation.ENTRIES_KEY][key]['at'] = at.isoformat()
+        AIModel.objects.filter(pk=row.pk).update(extra_info=row.extra_info,
+                                                 created_at=timezone.now() - timedelta(days=30))
+        unit = next(u for u in evaluation.queued_work() if u.id == evaluation.work_id(model, key))
+        self.assertEqual(timezone.localdate(at), unit.since)
+
+    def test_a_replay_waits_for_the_card_before_it_measures(self):
+        from wama.model_manager.tasks import replay_bench_task
+        with mock.patch('wama.common.utils.task_skeleton.wait_for_the_card',
+                        side_effect=ConnectionError('sent again')) as place, \
+                mock.patch('wama.model_manager.services.bench.replay') as replay:
+            with self.assertRaises(ConnectionError):
+                replay_bench_task('upscale', 'upscale_test_v1', 'test:up-new', entry=self._set().key)
+        self.assertEqual('test:up-new', place.call_args.args[1])
+        replay.assert_not_called()
 
     def test_the_nightly_catch_up_stops_at_its_budget_and_says_what_is_left(self):
         _model('test:up-new2', 'upscale', scale=4)
@@ -167,6 +220,13 @@ class BenchEntryTest(TestCase):
             replay_bench_task('upscale', 'upscale_test_v1', 'test:up-new', entry=key, deadline=past)
         replay.assert_not_called()
         self.assertIsNone(evaluation.recent_entry(AIModel.objects.get(model_key='test:up-new'), self._set()))
+        # The card could not make the place all night : said, and due again at once.
+        with mock.patch('wama.common.utils.task_skeleton.card_refusal',
+                        return_value="le reste est tenu par ce qu'une libération ne rend pas"):
+            replay_bench_task('upscale', 'upscale_test_v1', 'test:up-new', entry=key, deadline=past)
+        model = AIModel.objects.get(model_key='test:up-new')
+        self.assertIn('tenu par', evaluation.entry_of(model, self._set())['error'])
+        self.assertIsNone(evaluation.recent_entry(model, self._set()))
         with mock.patch('wama.model_manager.tasks.replay_bench_task.delay'):
             evaluation.enroll('test:up-new')
         future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
@@ -213,6 +273,21 @@ class BenchEntryTest(TestCase):
                 {'model': 'test:up-new', 'error': None, 'resumed': 9, 'inference_s': 7200.0}]):
             replay_bench_task('upscale', 'upscale_test_v1', 'test:up-new', entry=key)
         self.assertEqual(7200.0, self._set().entry_seconds)
+
+    def test_a_replay_that_found_the_card_full_starts_again_once_with_the_room_it_missed(self):
+        from wama.common.utils import task_skeleton as skeleton
+        from wama.model_manager.tasks import replay_bench_task
+        key, asked = self._set().key, []
+        full = [{'model': 'test:up-new', 'error': 'CUDA out of memory. Tried to allocate 12.50 GiB.'}]
+        kwargs = {'entry': key}
+        with mock.patch('wama.model_manager.services.bench.replay', return_value=full), \
+                mock.patch.object(skeleton, 'wait_for_the_card',
+                                  side_effect=lambda task, model, room: asked.append(room)):
+            # Eager : Celery replays the retry itself, with its arguments. It had already waited five times.
+            replay_bench_task.apply(args=('upscale', 'upscale_test_v1', 'test:up-new'), kwargs=kwargs, retries=5)
+        self.assertEqual([0.0, 12.5], asked)
+        self.assertIn('out of memory', evaluation.entry_of(
+            AIModel.objects.get(model_key='test:up-new'), self._set())['error'])
 
     def test_a_measure_says_its_model_and_its_measured_duration_in_the_queue(self):
         """2026-12-28 : fourteen measures waited in the GPU queue as « Tâche système », five minutes
@@ -605,9 +680,9 @@ class LotEntryTest(TestCase):
                 card = self._stopped(case)
                 fact = RunOutcome.objects.create(
                     app=surface_app(surface), object_type=case['model'].__name__, object_id=card.pk,
-                    user=self.user, signal='echec', detail={'erreur': 'CUDA out of memory'})
+                    user=self.user, signal='echec', detail={'erreur': 'shapes do not match'})
                 (cell,) = self._cells(case)
-                self.assertEqual((True, 'CUDA out of memory'), (cell['pending'], cell['failed']))
+                self.assertEqual((True, 'shapes do not match'), (cell['pending'], cell['failed']))
                 RunOutcome.objects.filter(pk=fact.pk).update(
                     occurred_at=timezone.now() - timedelta(days=evaluation.ENTRY_RETRY_DAYS + 1))
                 (cell,) = self._cells(case)
@@ -620,7 +695,29 @@ class LotEntryTest(TestCase):
                 start.assert_called_once_with(self.user, card.pk)
                 # Started again and fallen without a word (killed worker) : not again tomorrow.
                 (cell,) = self._cells(case)
-                self.assertEqual((True, 'CUDA out of memory'), (cell['pending'], cell['failed']))
+                self.assertEqual((True, 'shapes do not match'), (cell['pending'], cell['failed']))
+
+    def test_a_card_the_machine_held_back_is_due_at_once_and_a_doubt_only_once(self):
+        """2026-12-28 : sixteen cards refused by a card held by nothing, left for seven days."""
+        from wama import tool_api
+        from wama.common.models import RunOutcome
+        from wama.common.services.process_supervision import CARD_HELD_TEXT
+        from wama.common.utils.app_modes import surface_app
+        for case in self.cases:
+            surface, card = case['surface'], self._stopped(case)
+            for error, expected in ((CARD_HELD_TEXT, [True, True]), ('CUDA out of memory', [True, False])):
+                with self.subTest(surface=surface, error=error):
+                    seen = []
+                    for _ in expected:
+                        RunOutcome.objects.create(
+                            app=surface_app(surface), object_type=case['model'].__name__, object_id=card.pk,
+                            user=self.user, signal='echec', detail={'erreur': error})
+                        (cell,) = self._cells(case)
+                        seen.append(not cell['pending'])
+                        with mock.patch.object(tool_api, f'start_{surface}', create=True,
+                                               return_value={'started': True}):
+                            evaluation.enroll(case['newcomer'], sets=self._set_of(case))
+                    self.assertEqual(expected, seen)
 
     def test_a_card_whose_worker_died_is_dated_by_its_execution_line(self):
         """No `echec` fact there : undated, it was started again every night, the crash with it."""

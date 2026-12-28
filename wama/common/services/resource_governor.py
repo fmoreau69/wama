@@ -1454,8 +1454,8 @@ def wait_for_free_vram(needed_gb: float, *, timeout_s: float = 180.0,
     """
     Attend que `effective_free_gb()` atteigne `needed_gb`, puis rend (True, mesure).
     À l'épuisement du délai : (False, dernière mesure) — au CALLER de refuser EN LE
-    DISANT (jamais un défaut silencieux). Ne décharge rien : l'attente laisse les
-    résidences expirer d'elles-mêmes (keep_alive Ollama, TTL des réservations).
+    DISANT (jamais un défaut silencieux). Ne décharge rien : un modèle de l'Ollama hôte part
+    de lui-même (keep_alive), celui d'un worker ou d'un service non (`make_room` les fait partir).
     """
     import time
     fin = time.monotonic() + max(0.0, timeout_s)
@@ -1481,7 +1481,7 @@ def wait_for_free_vram(needed_gb: float, *, timeout_s: float = 180.0,
 # ---------------------------------------------------------------------------
 # Décisions de Fabien (16/09, reformulées le 20/09 — `ROADMAP §Gouvernance`, bloc B1/B2/B3) :
 # une tâche qui ne tient pas dans la VRAM libre ATTEND (illimité) que les résidences se
-# libèrent d'elles-mêmes ; libérer TOUTE la carte n'intervient que sur ACCORD EXPLICITE de
+# libèrent d'elles-mêmes (`make_room`, depuis le 2026-12-28 : jusque-là aucune ne le faisait) ; libérer TOUTE la carte n'intervient que sur ACCORD EXPLICITE de
 # l'utilisateur ; un service (TTS, worker, retranscription live à venir) se DÉCLARE au
 # gouverneur — nom, occupé ?, décharger, recharger — rien n'est câblé en dur ; le gouverneur
 # décide, tous les chemins passent par lui.
@@ -1727,7 +1727,9 @@ def release_cached_vram() -> bool:
     les activations d'un calcul fini ou interrompu. Les poids des modèles gardés chargés restent :
     seuls les blocs LIBRES repartent. Rend True quand le cache a été vidé.
 
-    Appelé par le squelette à l'issue d'une tâche en échec (2026-12-16, Fabien : « vide le cache
+    Appelé par le squelette à la fin de CHAQUE process GPU, et avant de juger la place qui manque
+    (`make_room`) : 2026-12-28, 13,4 Go gardés 48 min après des réussites, que rien ne rendait. Il ne
+    l'était d'abord qu'à l'issue d'une tâche en échec (2026-12-16, Fabien : « vide le cache
     CUDA dans le squelette »). Mesuré le jour même : une card de l'Enhancer tombée en « CUDA out of
     memory » laissait 22 Go au worker GPU, sans tâche en cours — la carte restait pleine pour tous
     jusqu'à une demande de libération. Chaque backend vidait le cache à sa façon après SON travail,
@@ -2075,6 +2077,90 @@ def unload_resident(model_key: str, *, timeout_s: float = 15.0, poll_s: float = 
             time.sleep(poll_s)
     finally:
         close_release_request(request_id)
+
+
+#: Un modèle d'un AUTRE process ne part pour faire de la place qu'inutilisé depuis ce délai (celui
+#: d'`idle_models`) ; ceux du process qui demande n'ont pas de délai : entre deux tâches, ils ne servent à rien.
+ROOM_IDLE_S = 300
+
+
+def _settled_free_gb(needed_gb: float, timeout_s: float = 10.0, poll_s: float = 1.0) -> float:
+    """Le libre une fois la mémoire RENDUE par le pilote : jusqu'à `needed_gb`, ou deux relevés de
+    suite qui ne montent plus (une seconde ou deux, `obtain_vram`)."""
+    import time
+    end, free = time.monotonic() + timeout_s, effective_free_gb()
+    while free < needed_gb and time.monotonic() < end:
+        time.sleep(poll_s)
+        seen = effective_free_gb()
+        if seen <= free + 0.05:
+            return max(seen, free)
+        free = seen
+    return free
+
+
+def _leaving_models(keep=(), since: float | None = None) -> list[dict]:
+    """Les modèles résidents qui peuvent partir pour faire de la place, du plus longtemps inutilisé au
+    plus récent : `[{key, gb, mine}]`. Jamais une voix gardée chaude (`keep_resident`), ni un modèle de
+    `keep`, ni ce que ce process a chargé ou employé depuis `since` (l'étape en cours s'en sert), ni
+    celui d'un process au travail ou qui n'écoute pas les demandes, ni l'Ollama hôte (son keep_alive)."""
+    from wama.common.backends.manager import backend_for_key
+    me, now = tenant_id(), _now()
+    at_work = busy_tenants() | {str(task.get('tenant')) for task in running_tasks()}
+    listening = _listening_tenants() or set()
+    spared, found = {line_owner for line_owner in reservations()
+                     if set(model_keys_of(line_owner)) & set(keep)}, {}
+    idle = idle_models(0)
+    # Tenu aussi ailleurs, un modèle que l'étape en cours emploie se déchargerait ICI d'abord (`unload_resident`).
+    in_use = set() if since is None else {
+        line['model_key'] for line in idle
+        if tenant_of_owner(line['owner']) == me and now - line['idle_seconds'] >= since - 1}
+    for line in idle:
+        owner, key, idle_s = line['owner'], line['model_key'], line['idle_seconds']
+        tenant = tenant_of_owner(owner)
+        if tenant is None or owner in spared or owner in found or key in in_use:
+            continue
+        if getattr(backend_for_key(key), 'keep_resident', False):
+            spared.add(owner)                 # un même poids peut être servi sous plusieurs clés
+            continue
+        if tenant != me and (idle_s < ROOM_IDLE_S or tenant in at_work or tenant not in listening):
+            continue
+        found[owner] = {'key': key, 'gb': line['vram_gb'], 'mine': tenant == me}
+    return list(found.values())
+
+
+def make_room(needed_gb: float, *, keep=(), since: float | None = None,
+              console=None) -> tuple[bool, float]:
+    """Fait la place de `needed_gb` avec ce que plus personne n'emploie, et rien d'autre → `(obtenu,
+    libre mesuré)`. D'abord la mémoire que ce process garde vide (`release_cached_vram`), puis les
+    modèles inactifs, un par un, le plus longtemps inutilisé d'abord (`_leaving_models`) — aucun si,
+    ensemble, ils ne suffisent pas.
+
+    C'est le cas (b) de Fabien (20/09) : « les résidences se libèrent d'elles-mêmes ». Rien ne le
+    faisait pour un worker (mesuré le 2026-12-28 : 13,4 Go de mémoire vide gardés 48 min par un worker
+    sans tâche, puis des cards de 2,5 Go en attente derrière 21 Go de modèles inactifs) : le battement des
+    lignes les tient vivantes, et le nettoyeur, dans le serveur web, n'atteint pas les workers. Libérer
+    TOUTE la carte, voix et modèles en service compris, reste le cas (c), sur accord (`obtain_vram`)."""
+    release_cached_vram()
+    free = effective_free_gb()
+    if free >= needed_gb:
+        return True, free
+    leaving = _leaving_models(keep, since)
+    if free + sum(model['gb'] for model in leaving) < needed_gb:
+        return False, free
+    from wama.model_manager.services.memory_manager import MemoryManager
+    for model in leaving:
+        key = model['key']
+        gone = MemoryManager.unload_model(key) if model['mine'] else unload_resident(key)[0]
+        if not gone:
+            continue
+        free = _settled_free_gb(needed_gb)
+        msg = f"Place faite sur la carte : {key} déchargé (inutilisé), {free:.1f} Go libres."
+        logger.info("[ResourceGovernor] %s", msg)
+        if console:
+            console(msg)
+        if free >= needed_gb:
+            return True, free
+    return False, free
 
 
 def holders_summary(limit: int = 4) -> str:
@@ -2432,12 +2518,11 @@ def requester_tier(account) -> str:
     (`catalog.measures.EVALUATION_USERNAME`, à qui appartiennent les lots d'évaluation où un modèle
     entre) passent après toute tâche d'une personne. Une personne — un visiteur aussi — garde le
     palier de l'app : son lot qui compare plusieurs modèles est une TÂCHE, jamais reléguée."""
-    username = getattr(account, 'username', None)
-    if not username:
+    if not getattr(account, 'username', None):
         return ''
-    from wama.common.catalog.measures import EVALUATION_USERNAME
+    from wama.common.catalog.measures import is_evaluation_account
     from wama.common.services.nightly_tests import is_test_account
-    return 'basse' if username == EVALUATION_USERNAME or is_test_account(account) else ''
+    return 'basse' if is_evaluation_account(account) or is_test_account(account) else ''
 
 
 def celery_priority_for(app_label: str, account=None) -> int:

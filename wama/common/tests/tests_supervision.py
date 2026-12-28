@@ -771,8 +771,17 @@ class TheStateOfAffairsTest(TestCase):
 
     def test_the_signatures_wama_already_writes_sign_the_class(self):
         """A step of a route that refuses is a route defect ; a request turned down (`[task]`), an
-        account without a development model, the GPU room : not."""
-        from wama.common.services.process_supervision import failure_class
+        account without a development model, the GPU room : not. A card the graphics card held back is
+        in passing too (2026-12-28) ; a model bigger than the whole card is not."""
+        from wama.common.services import resource_governor as gov
+        from wama.common.services.process_supervision import WAIT_CUT_TEXT, failure_class
+        from wama.common.utils.task_skeleton import _never_fits_message
+        with mock.patch.object(gov, 'total_vram_gb', return_value=24.0), \
+                mock.patch.object(gov, 'card_ceiling_gb', return_value=10.5):
+            held, too_big = _never_fits_message(15.5), _never_fits_message(32.0)
+        self.assertEqual(['transient', 'transient', 'unknown'],
+                         [failure_class(text) for text in (held, f'{WAIT_CUT_TEXT} après 3 essais', too_big)])
+        self.assertNotIn('jamais', held)
         self.assertEqual(['route', 'unknown', 'unknown', 'transient', 'unknown'],
                          [failure_class(text) for text in (
                              "[manifest-gen app:imager] corps de backend non généré (marche B)",

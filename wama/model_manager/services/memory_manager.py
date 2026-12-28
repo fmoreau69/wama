@@ -576,9 +576,9 @@ class MemoryManager:
                     logger.info(f"[MemoryManager] Released VRAM via unloader: {name}")
             except Exception as e:
                 logger.warning(f"[MemoryManager] Unloader '{name}' failed: {e}")
-        if freed:
-            from wama.common.services.resource_governor import release_cached_vram
-            release_cached_vram()
+        # Même sans modèle déchargé : un process peut ne garder que de la mémoire vide (2026-12-28).
+        from wama.common.services.resource_governor import release_cached_vram
+        release_cached_vram()
         return freed
 
     @staticmethod

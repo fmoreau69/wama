@@ -198,11 +198,11 @@ Anti-boucle-de-crash (redélivrance) et réconciliation des tâches orphelines ;
 
 ### Gouverneur de ressources
 
-Arbitre la VRAM entre process : réservation, résidence, attente, libération ; priorités de file ; places CPU, bornées par la mémoire vive. Il choisit la PRÉCISION de chargement parmi celles qu'un moteur déclare (`chosen_precision`, 2026-11-05), juge sur ce que la carte peut libérer (`card_ceiling_gb`) et compte un modèle résident là où il est SERVI (`served_resident_gb`) ; il ne choisit ni le modèle (`model_selector`) ni le déchargement (`memory_manager`). Une ligne de réservation ou de tâche dont le process écrivain est MORT (même espace de pid) sort sans attendre son TTL (29/09 : 4 lignes sur 8 après une relance, ~24 Go fantômes retranchés du tirage). Une ligne « tâche en cours » vaut pour UN process GPU de la card depuis le 2026-10-14 ; `resident_here_gb` dit ce que CE process tient déjà d'un modèle (un rechargement idempotent n'est pas un besoin). Le libre d'une décision se lit à la CARTE (`card_free_gb`, 2026-11-04) : sous WSL2 `mem_get_info` ne voit que son process. Vider le cache de l'allocateur CUDA d'un process est UN geste, `release_cached_vram` (2026-12-16 : le squelette l'appelle à l'issue d'une tâche en échec ou arrêtée à sa durée max ; la libération après déchargement, le bouton « Clear GPU » et le nettoyeur du model manager y passent). PLACES CPU depuis le 2026-12-20 (`cpu_place`, décision de Fabien) : un calcul qui déclare `cost={'cpu_bound': True}` prend une place partagée (Redis) avant de tourner et attend sans place libre — par la porte des fonctions du catalogue (`function_process.run_pure_function`) ; places = `WAMA_CPU_PLACES`, sinon les cœurs moins `CPU_RESERVED_CORES`. Une place est un champ numéroté pris par `HSETNX` (deux candidats ne prennent jamais la même) ; un détenteur au pid mort la rend sans attendre le TTL (`_dead_in_space`, la règle du registre VRAM). Mémoire vive haute (`ram_is_high`, 2026-12-25) : un seul calcul à la fois, jamais zéro
+Arbitre la VRAM entre process : réservation, résidence, attente, libération ; priorités de file ; places CPU, bornées par la mémoire vive. Il choisit la PRÉCISION de chargement parmi celles qu'un moteur déclare (`chosen_precision`, 2026-11-05), juge sur ce que la carte peut libérer (`card_ceiling_gb`) et compte un modèle résident là où il est SERVI (`served_resident_gb`) ; il ne choisit ni le modèle (`model_selector`) ni le déchargement (`memory_manager`). Une ligne de réservation ou de tâche dont le process écrivain est MORT (même espace de pid) sort sans attendre son TTL (29/09 : 4 lignes sur 8 après une relance, ~24 Go fantômes retranchés du tirage). Une ligne « tâche en cours » vaut pour UN process GPU de la card depuis le 2026-10-14 ; `resident_here_gb` dit ce que CE process tient déjà d'un modèle (un rechargement idempotent n'est pas un besoin). Le libre d'une décision se lit à la CARTE (`card_free_gb`, 2026-11-04) : sous WSL2 `mem_get_info` ne voit que son process. Vider le cache de l'allocateur CUDA d'un process est UN geste, `release_cached_vram` (2026-12-16 ; le squelette l'appelle à la fin de chaque process GPU depuis le 2026-12-28 ; la libération après déchargement, le bouton « Clear GPU » et le nettoyeur du model manager y passent). FAIRE DE LA PLACE est `make_room` (2026-12-28) : les modèles que plus rien n'emploie partent un par un, le plus longtemps inutilisé d'abord, jamais la voix gardée chaude ni un modèle en service — le squelette avant d'attendre, un banc par `task_skeleton.wait_for_the_card`. PLACES CPU depuis le 2026-12-20 (`cpu_place`, décision de Fabien) : un calcul qui déclare `cost={'cpu_bound': True}` prend une place partagée (Redis) avant de tourner et attend sans place libre — par la porte des fonctions du catalogue (`function_process.run_pure_function`) ; places = `WAMA_CPU_PLACES`, sinon les cœurs moins `CPU_RESERVED_CORES`. Une place est un champ numéroté pris par `HSETNX` (deux candidats ne prennent jamais la même) ; un détenteur au pid mort la rend sans attendre le TTL (`_dead_in_space`, la règle du registre VRAM). Mémoire vive haute (`ram_is_high`, 2026-12-25) : un seul calcul à la fois, jamais zéro
 
 - **Domicile** : `wama/common/services/resource_governor.py` · **doc** : [docs/construction/suivi/journal/2026-07.md §0](../construction/suivi/journal/2026-07.md)
 - **Module** : Gouvernance des ressources WAMA (GPU / CPU / RAM) — POINT D'ENTRÉE UNIQUE.
-- **API publique** (80) :
+- **API publique** (81) :
   - `configure_cuda_process() -> bool` — Plafonne l'allocateur CUDA de CE process à `ALLOCATOR_CAP_FRACTION` de la
   - `configure_cuda_process_when_torch_loads() -> None` — Le plafond CUDA du processus, posé au PREMIER IMPORT de torch plutôt qu'au démarrage
   - `capped_child_env(env: dict | None=None) -> dict` — L'environnement d'un SOUS-PROCESSUS Python qui charge torch, avec le plafond CUDA du
@@ -270,6 +270,7 @@ Arbitre la VRAM entre process : réservation, résidence, attente, libération ;
   - `obtain_vram(needed_gb: float, requester: str, *, reason: str='', timeout_s: float=120.0, poll_s: float=2.0, console=None, stop_once_answered: bool=False) -> tu…` — Demande la libération, puis ATTEND que la SONDE rende `needed_gb` (bornée : le pilote
   - `release_in_progress() -> bool` — Une libération est en cours (au moins une demande vivante). L'assistant le lit pour rester
   - `unload_resident(model_key: str, *, timeout_s: float=15.0, poll_s: float=0.5) -> tuple[bool, str]` — Décharge un modèle RÉSIDENT, où qu'il vive → `(déchargé, ce qu'il faut dire à l'utilisateur)`.
+  - `make_room(needed_gb: float, *, keep=(), since: float | None=None, console=None) -> tuple[bool, float]` — Fait la place de `needed_gb` avec ce que plus personne n'emploie, et rien d'autre → `(obtenu,
   - `holders_summary(limit: int=4) -> str` — Une phrase pour l'utilisateur : QUI tient QUOI — modèles résidents (Go) et tâches en cours.
   - `other_holders() -> dict[str, float]` — Ce qui tient de la VRAM SANS être un modèle du catalogue — nom lisible → Go : un
   - `class TaskTimeRule` — La règle de la durée max d'une étape, lue une fois par lancement (`task_time_rule`).
@@ -533,7 +534,7 @@ Enchaînement commun des tâches Celery d'item : gardes, progress, statuts, ETA.
 
 - **Domicile** : `wama/common/utils/task_skeleton.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Squelette COMMUN des tâches Celery d'item (brique F5 — marche A2 de la route §10.3).
-- **API publique** (16) :
+- **API publique** (19) :
   - `class LaunchSuperseded(BaseException)` — Le lancement n'est plus celui de l'élément : l'utilisateur l'a ARRÊTÉ (⏹ — l'élément n'est
   - `set_console_domain(app_id: str, item) -> None` — Les lignes de console de la tâche en cours portent le domaine de son élément ('' pour une app
   - `class TaskContext` — Poignées offertes à la glu : progress + console. `progress_fn` permet à une app de
@@ -549,6 +550,9 @@ Enchaînement commun des tâches Celery d'item : gardes, progress, statuts, ETA.
   - `queue_of(spec, gpu: bool=None) -> str | None` — La FILE Celery où se joue ce process : la file GPU pour un process qui sollicite la carte
   - `send_options(item, process: str='') -> dict` — Les options d'ENVOI de la tâche d'une card (▶, lot, étape) : le palier de son compte
   - `model_vram_need(model_key)` — Le besoin VRAM que le squelette retiendra pour `model_key` (`_vram_need`, sans élément ni
+  - `oom_room_gb(error) -> float` — La place (Go) qu'un calcul a demandée en vain, lue de son erreur « out of memory » ; 0 sinon.
+  - `card_refusal(task) -> str` — Ce que la carte répondait encore à la tâche hors squelette qui l'attendait (`wait_for_the_card`), ou
+  - `wait_for_the_card(task, model_key, extra_gb: float=0.0) -> None` — HORS squelette, la place d'un modèle que CE worker va charger (un passage de banc,
   - `run_item_task(task, *, app_id: str, model, item_id: int, process=None, vram_needed=None, model_key=None, error_field: str='error_message', notify_label: str=No…` — Exécute la glu `process` dans le squelette conventionnel. Voir le contrat en tête de
 
 ### Tests nocturnes
@@ -1308,7 +1312,7 @@ Le volet droit du model manager et l'outil `control_service` montrent l'état de
 
 - **Domicile** : `wama/common/utils/service_supervision.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : Ce qu'un processus Python dit à la surveillance des services (`scripts/worker_watchdog.sh`), et ce qu'il lit de leur état.
-- **API publique** (27) :
+- **API publique** (29) :
   - `ask_for_service(service: str) -> None` — Le service est éteint et quelqu'un en a besoin : la surveillance le relancera.
   - `note_stopped_on_purpose(service: str) -> None` — Le service s'arrête parce qu'on le lui demande, pas parce qu'il est tombé.
   - `declared_services() -> list` — Les services que la surveillance connaît : la liste du script qui les lance, seule déclaration,
@@ -1333,6 +1337,8 @@ Le volet droit du model manager et l'outil `control_service` montrent l'état de
   - `declared_companions() -> list` — La passerelle et les serveurs MCP que la surveillance sait relancer : la liste du script.
   - `declared_workers() -> list` — Les processus Celery que la surveillance connaît : la liste du script qui les lance.
   - `needs_password(key: str, action: str) -> bool` — Le geste COUPE-t-il un travail en cours ? Alors l'administrateur redonne son mot de passe
+  - `note_beat_sent() -> None` — Le planning vient d'envoyer une tâche (`wama/celery.py`, dans le seul processus de `beat`).
+  - `beat_is_silent() -> bool` — Le planning n'envoie plus rien. Sans son signe (jamais posé), on ne conclut rien.
   - `processes_overview() -> list` — Les workers (un par un, et tous d'un geste), la passerelle et les serveurs MCP, le serveur
   - `control_process(key: str, action: str) -> tuple` — Dépose l'ordre de relancer un worker, le serveur web ou WAMA entier → (accepté ?, message).
   - `control_service(service: str, action: str) -> tuple` — Dépose l'ordre `start`, `stop` ou `restart` → (accepté ?, message à montrer).
@@ -1674,7 +1680,7 @@ Une étape planifiée part à la FIN d'une autre (`after('<entrée>')` dans CELE
   - `incomplete_before(name) -> dict` — `{étape: ce qui lui manque}` pour les étapes de CE passage qui précèdent `name`. Une étape encore
   - `redo_incomplete(name) -> dict` — Refait les étapes incomplètes qui précèdent `name`, par tours espacés (`retry_rounds`). Rend
   - `resume() -> list` — Le filet : fait partir la suite d'une étape finie sans l'avoir lancée, morte avec son
-  - `standing(name) -> str` — Où en est le passage qui mène à `name` : 'running' (une étape avant elle n'a pas rendu la
+  - `standing(name, belongs=None) -> str` — Où en est le passage qui mène à `name` : 'running' (une étape avant elle n'a pas rendu la
 
 ### Envoyer vers (chaînage progressif, hors studio)
 
@@ -1725,9 +1731,10 @@ Lue, jamais devinée : ce qui tourne au gouverneur, ce que le worker GPU TIENT a
 
 - **Domicile** : `wama/common/services/global_queue.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : La FILE GLOBALE de WAMA — où en est chaque traitement GPU, pour tous (calendrier, étape 4). Doc : `WAMA_APP_GENERATION_ROUTE.md §10.6` point 13.8 ; la vue : `WAMA_MEMORY.md §9bis.1`.
-- **API publique** (13) :
+- **API publique** (14) :
   - `class QueueEntry`
   - `broker_messages(queue=GPU_QUEUE, client=None) -> list[dict]` — Messages en ATTENTE sur `queue`, dans l'ordre où le worker les prendra.
+  - `someone_waits(queue=GPU_QUEUE, messages=None, held=None) -> str` — Le traitement d'une PERSONNE attend-il sur `queue` ? 'queue' : dans la file ; 'card' : déjà pris par le
   - `held_messages(queue=GPU_QUEUE, client=None, *, keys=('unacked', 'unacked_index')) -> list[dict]` — Messages DÉLIVRÉS à un worker de `queue` et pas encore confirmés — la table `unacked`.
   - `note_consumer_ready(queues, at=None) -> None` — Note l'instant où un worker consommant `queues` est PRÊT (`wama/celery.py`, `worker_ready`).
   - `consumer_ready_at(queue=GPU_QUEUE)` — Instant de démarrage du worker de `queue`, ou None s'il n'est pas connu (cache perdu,
@@ -3194,7 +3201,7 @@ Les environnements où un modèle PEUT s'exécuter (`executing_environments` : l
 
 - **Domicile** : `wama/common/utils/service_supervision.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : Ce qu'un processus Python dit à la surveillance des services (`scripts/worker_watchdog.sh`), et ce qu'il lit de leur état.
-- **API publique** (27) :
+- **API publique** (29) :
   - `ask_for_service(service: str) -> None` — Le service est éteint et quelqu'un en a besoin : la surveillance le relancera.
   - `note_stopped_on_purpose(service: str) -> None` — Le service s'arrête parce qu'on le lui demande, pas parce qu'il est tombé.
   - `declared_services() -> list` — Les services que la surveillance connaît : la liste du script qui les lance, seule déclaration,
@@ -3219,6 +3226,8 @@ Les environnements où un modèle PEUT s'exécuter (`executing_environments` : l
   - `declared_companions() -> list` — La passerelle et les serveurs MCP que la surveillance sait relancer : la liste du script.
   - `declared_workers() -> list` — Les processus Celery que la surveillance connaît : la liste du script qui les lance.
   - `needs_password(key: str, action: str) -> bool` — Le geste COUPE-t-il un travail en cours ? Alors l'administrateur redonne son mot de passe
+  - `note_beat_sent() -> None` — Le planning vient d'envoyer une tâche (`wama/celery.py`, dans le seul processus de `beat`).
+  - `beat_is_silent() -> bool` — Le planning n'envoie plus rien. Sans son signe (jamais posé), on ne conclut rien.
   - `processes_overview() -> list` — Les workers (un par un, et tous d'un geste), la passerelle et les serveurs MCP, le serveur
   - `control_process(key: str, action: str) -> tuple` — Dépose l'ordre de relancer un worker, le serveur web ou WAMA entier → (accepté ?, message).
   - `control_service(service: str, action: str) -> tuple` — Dépose l'ordre `start`, `stop` ou `restart` → (accepté ?, message à montrer).

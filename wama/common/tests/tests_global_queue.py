@@ -63,6 +63,41 @@ class BrokerOrderTest(SimpleTestCase):
         self.assertEqual(Q.broker_messages('gpu', client=Broken()), [])
 
 
+class SomeoneWaitsTest(TestCase):
+    """2026-12-28 : a measure woken by its delay is run by the worker without reading the tiers again — it
+    asks whether a person waits. Fabien : « sans changer son niveau de priorité par rapport à des tâches
+    utilisateur »."""
+
+    def test_a_person_s_task_is_told_from_the_background_ones(self):
+        from datetime import timedelta
+        from types import SimpleNamespace
+
+        from django.utils import timezone
+
+        from wama.common.catalog.measures import EVALUATION_USERNAME
+        cards = {name: (None, SimpleNamespace(user=SimpleNamespace(username=name, pk=1), status=status))
+                 for name, status in (('someone', 'AWAITING_RESOURCES'), ('installing', 'RUNNING'),
+                                      (EVALUATION_USERNAME, 'AWAITING_RESOURCES'))}
+
+        def waits(*messages, held=()):
+            rows = [{'task_id': task, 'priority': tier, 'eta': eta} for task, tier, eta in messages]
+            with mock.patch.object(Q, '_items_by_task', side_effect=lambda ids: {
+                    i: cards[i] for i in ids if i in cards}):
+                return Q.someone_waits(messages=rows, held=[{'task_id': task} for task in held])
+        later = timezone.now() + timedelta(minutes=5)
+        self.assertFalse(waits())
+        self.assertTrue(waits(('any', 6, None)), 'above the lowest tier, always someone')
+        self.assertTrue(waits(('someone', 9, None)), 'an app of the lowest tier serves people too')
+        self.assertFalse(waits((EVALUATION_USERNAME, 9, None), ('a_bench', 9, None)))
+        self.assertFalse(waits(('any', 3, later)), 'its hour has not come')
+        self.assertEqual('queue', waits(('someone', 9, None), held=['someone']))
+        self.assertEqual('card', waits(held=['someone']), 'already taken by the worker, it waits for its place')
+        self.assertEqual('', waits(held=['installing', EVALUATION_USERNAME]))
+        with mock.patch.object(Q, '_items_by_task', side_effect=RuntimeError('base')), \
+                self.assertLogs(Q.logger, 'WARNING'):
+            self.assertEqual('', Q.someone_waits(messages=[{'task_id': 'x', 'priority': 9}], held=[]))
+
+
 class SnapshotTest(TestCase):
 
     @classmethod

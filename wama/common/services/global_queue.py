@@ -109,10 +109,16 @@ class QueueEntry:
 
 # ── Lecture du broker ────────────────────────────────────────────────────────────────────────
 
+def _priority_steps() -> list:
+    from django.conf import settings
+    options = getattr(settings, 'CELERY_BROKER_TRANSPORT_OPTIONS', {}) or {}
+    return sorted(options.get('priority_steps') or [0])
+
+
 def _queue_keys(queue):
     from django.conf import settings
     options = getattr(settings, 'CELERY_BROKER_TRANSPORT_OPTIONS', {}) or {}
-    steps = sorted(options.get('priority_steps') or [0])
+    steps = _priority_steps()
     sep = options.get('sep', '\x06\x16')
     return [queue if not step else f'{queue}{sep}{step}' for step in steps]
 
@@ -167,7 +173,7 @@ def _call(message) -> dict:
 def broker_messages(queue=GPU_QUEUE, client=None) -> list[dict]:
     """Messages en ATTENTE sur `queue`, dans l'ordre où le worker les prendra.
 
-    `[{task_id, task_name, eta, args, kwargs}]` ; vide si le broker est injoignable (le calendrier retombe alors
+    `[{task_id, task_name, eta, priority, args, kwargs}]` (`priority` : son palier) ; vide si le broker est injoignable (le calendrier retombe alors
     sur ce que disent les items eux-mêmes — une file qu'on ne peut pas lire n'est pas une file vide,
     mais on ne l'invente pas).
     """
@@ -175,7 +181,7 @@ def broker_messages(queue=GPU_QUEUE, client=None) -> list[dict]:
         with _broker() as (client, _channel):
             return broker_messages(queue, client=client) if client is not None else []
     out = []
-    for key in _queue_keys(queue):
+    for step, key in zip(_priority_steps(), _queue_keys(queue)):
         try:
             raw = client.lrange(key, 0, -1) or []
         except Exception:
@@ -189,8 +195,37 @@ def broker_messages(queue=GPU_QUEUE, client=None) -> list[dict]:
                 continue
             if headers.get('id'):
                 out.append({'task_id': headers['id'], 'task_name': headers.get('task', ''),
-                            'eta': _eta(headers), **_call(message)})
+                            'eta': _eta(headers), 'priority': step, **_call(message)})
     return out
+
+
+def someone_waits(queue=GPU_QUEUE, messages=None, held=None) -> str:
+    """Le traitement d'une PERSONNE attend-il sur `queue` ? 'queue' : dans la file ; 'card' : déjà pris par le
+    worker, il attend la place de son modèle ; '' : personne. Une mesure le demande avant de prendre la carte
+    (2026-12-28) : la file seule ne suffit pas — au palier le plus bas, des apps de personnes passent à l'ancienneté,
+    et un message différé s'exécute à son échéance sans relire les paliers.
+    Au-dessus du palier le plus bas, tout est à quelqu'un ; au plus bas, la card d'un compte ordinaire
+    (`requester_tier`). File ou base illisible : '' — la mesure se joue, comme avant."""
+    from django.utils import timezone
+
+    from wama.common.models import JOB_AWAITING_RESOURCES
+
+    from .resource_governor import TIER_VALUES, requester_tier
+
+    def people(rows) -> list:
+        found = _items_by_task([m['task_id'] for m in rows]) if rows else {}
+        return [obj for _source, obj in found.values() if not requester_tier(getattr(obj, 'user', None))]
+    try:
+        now = timezone.now()
+        ready = [m for m in (broker_messages(queue) if messages is None else messages)
+                 if not (m.get('eta') and m['eta'] > now)]
+        if any(m['priority'] < TIER_VALUES['basse'] for m in ready) or people(ready):
+            return 'queue'
+        waiting = people(held_messages(queue) if held is None else held)
+        return 'card' if any(getattr(obj, 'status', '') == JOB_AWAITING_RESOURCES for obj in waiting) else ''
+    except Exception:
+        logger.warning('[global_queue] qui attend sur %s : illisible', queue, exc_info=True)
+        return ''
 
 
 def held_messages(queue=GPU_QUEUE, client=None, *, keys=('unacked', 'unacked_index')) -> list[dict]:

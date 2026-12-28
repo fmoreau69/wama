@@ -71,8 +71,17 @@ ROUTE_GAP_SIGNATURES = (
     re.compile(r'\[(?!gpu\]|task\])[\w-]+\] REFUS\b'),
     re.compile(r'non généré \(marche B\)'),
 )
-#: Le refus du gouverneur de VRAM d'un rôle (`role_utils.local_llm_guard`) : la place manquait.
-GPU_BUSY = re.compile(r'\[gpu\] REFUS\b')
+#: Ce que WAMA écrit d'une card que la CARTE a empêchée, pas son modèle (2026-12-28) : la place tenue par
+#: autre chose que des modèles (`task_skeleton._never_fits_message`), une attente qui ne se re-livre plus.
+CARD_HELD_TEXT = "ce qu'une libération ne rend pas"
+WAIT_CUT_TEXT = 'Attente de ressources interrompue'
+#: La place manquait : le refus du gouverneur de VRAM d'un rôle (`role_utils.local_llm_guard`), et ces deux textes.
+GPU_BUSY = re.compile(rf'\[gpu\] REFUS\b|{re.escape(CARD_HELD_TEXT)}|{re.escape(WAIT_CUT_TEXT)}')
+
+#: Deux échecs dont l'écrit ne dit pas s'ils viennent du travail ou de la machine : coupé avec son worker
+#: (`process_control` : WAMA relancé, ou un worker que ce travail a fait tomber) ; mémoire de la carte
+#: épuisée (trop gros, ou un autre process venait de charger).
+UNSETTLED = re.compile(r'Traitement interrompu\b|out of memory', re.I)
 
 
 def failure_class(text: str) -> str:

@@ -42,6 +42,14 @@ logger = logging.getLogger(__name__)
 #: Fabien du 30/09 — `nightly_tests.TEST_USERNAMES` ne le compte pas).
 EVALUATION_USERNAME = 'wama_evaluation'
 
+
+
+def is_evaluation_account(user) -> bool:
+    """Le compte qui mesure les modèles : personne n'attend ses cards, elles passent après tout le monde
+    (`resource_governor.requester_tier`) et patientent (`task_skeleton._never_fits`)."""
+    return getattr(user, 'username', None) == EVALUATION_USERNAME
+
+
 LOTS, BENCH = 'lots', 'bench'
 
 #: Modèles mesurés qu'il faut à un lot pour COMPARER une tâche — la règle du rang

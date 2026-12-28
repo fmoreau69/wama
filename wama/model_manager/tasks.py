@@ -212,9 +212,10 @@ def enroll_models_task(keys):
     return [enroll(key) for key in (keys or [])]
 
 
-@shared_task(name='model_manager.replay_bench')
-def replay_bench_task(protocol: str, benchmark: str, model_key: str, limit: int = 0,
-                      threshold=None, entry: str = '', deadline: str = '', remeasure: bool = False):
+@shared_task(bind=True, name='model_manager.replay_bench')
+def replay_bench_task(self, protocol: str, benchmark: str, model_key: str, limit: int = 0,
+                      threshold=None, entry: str = '', deadline: str = '', remeasure: bool = False,
+                      room_gb: float = 0.0):
     """
     Rejoue UN protocole du banc pour UN modèle, rangé (`bench.replay`) : l'entrée d'un modèle dans un
     banc déjà passé. Calcul GPU : file `gpu`, palier bas, derrière tout traitement d'utilisateur.
@@ -223,31 +224,47 @@ def replay_bench_task(protocol: str, benchmark: str, model_key: str, limit: int 
     `deadline` (ISO) : l'échéance de la campagne qui l'a posé (C8, 2026-12-21) — passée, le passage
     ne part pas ; un banc qui sait s'arrêter (`bench.STOPS_AT_DEADLINE`) le fait avant elle. Dans les deux cas son entrée est oubliée
     (`model_evaluation.forget_entry`) : la nuit suivante le reprend. `remeasure` : le choix explicite de
-    mesurer un modèle déjà mesuré chez un autre fournisseur (`bench.run_bench`).
+    mesurer un modèle déjà mesuré chez un autre fournisseur (`bench.run_bench`). Une carte occupée n'est
+    pas un échec du modèle (2026-12-28) : le passage attend sa place (`task_skeleton.wait_for_the_card`),
+    et part dès qu'elle vient, après tout traitement d'une personne ; la carte épuisée en plein calcul, il repart une fois
+    en demandant la place qui a manqué (`room_gb`).
     """
     from django.utils import timezone
     from django.utils.dateparse import parse_datetime
 
     import time
 
+    from wama.common.services.resource_governor import release_cached_vram
+    from wama.common.utils.task_skeleton import (
+        WAIT_RETRIES_UNLIMITED, card_refusal, oom_room_gb, wait_for_the_card)
+
     from .services.bench import replay
     from .services.model_evaluation import forget_entry, note_entry
     until = parse_datetime(deadline) if deadline else None
     if until is not None and timezone.now() >= until:
-        if entry:
+        held = card_refusal(self)         # la carte ne pouvait toujours pas : dit, et dû dès la nuit suivante
+        if entry and held:
+            note_entry(model_key, entry, held)
+        elif entry:
             forget_entry(model_key, entry)
-        return [{'model': model_key, 'error': None, 'deferred': True}]
+        return [{'model': model_key, 'error': held or None, 'deferred': True}]
+    wait_for_the_card(self, model_key, room_gb)
     started = time.monotonic()
     try:
         measures = replay(protocol, benchmark, model_key, limit=limit, threshold=threshold,
                           deadline=until, **({'remeasure': True} if remeasure else {}))
     except Exception as e:
         measures = [{'model': model_key, 'error': f'{type(e).__name__}: {e}'}]
+    release_cached_vram()
     # Refusé parce que son jumeau a été mesuré entre-temps (deux entrés ensemble) : pas un échec.
     if entry and measures and all(m.get('measured_on') for m in measures):
         forget_entry(model_key, entry)
         return [{'model': m['model'], 'error': None, 'measured_on': m['measured_on']} for m in measures]
     failed = '; '.join(str(m['error']) for m in measures if m.get('error'))
+    missing = 0.0 if room_gb or self.request.called_directly else oom_room_gb(failed)
+    if missing:
+        raise self.retry(kwargs={**(self.request.kwargs or {}), 'room_gb': missing}, countdown=5,
+                         max_retries=WAIT_RETRIES_UNLIMITED)
     if entry and (failed or not measures):
         note_entry(model_key, entry, failed or "le banc n'a rien rendu")
     elif entry and any(m.get('unfinished') for m in measures):

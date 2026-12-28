@@ -906,6 +906,10 @@ Fabien avant d'activer `vram_needed` ; détail et mesures : `PROJECT_STATUS §PA
     EXPLICITES de l'utilisateur** depuis la card en attente (« Libérer la carte et lancer »), jamais
     d'office — la saturation PROPOSE, elle n'autorise plus ; en prod un réglage d'instance restreint
     qui a ce bouton. *Le geste qui pouvait couper la voix de l'assistant à un collègue disparaît.*
+    ✅ *(b) tenu en entier depuis le 2026-12-28* : jusque-là, aucun modèle d'un worker ne partait de lui-même, et une card attendait
+    derrière 21 Go que plus rien n'employait. `resource_governor.make_room` les fait partir un par un, le plus longtemps inutilisé
+    d'abord ; la voix gardée chaude et un modèle en service restent au (c). Le refus (a) d'un besoin qui tient sur la carte
+    entière se confirme dans la durée (`task_skeleton._never_fits`) — `WAMA_QUALITE §10.14`.
     - **B1 — le socle (✅ LIVRÉ le 20/09 pour le commun — détail `PROJECT_STATUS §PALIER 2026-09-20
       « GOUVERNEUR B1 »` ; reste l'ADOPTION : ~~`vram_needed` imager vidéo/composer~~ ✅ dérivé
       (`5cc7ab57`), `app`/`pk` à l'include de card, ~~champ « durée max » du PROFIL (la durée par

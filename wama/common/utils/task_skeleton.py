@@ -471,9 +471,7 @@ class TaskContext:
         if room and self.await_vram is not None and model_key:
             from wama.model_manager.services.cloud_models import is_cloud_key
             if not is_cloud_key(model_key):
-                need = _vram_need(self.item, None, model_key, self)
-                if need:
-                    self.await_vram(need)
+                self.await_vram(_vram_need(self.item, None, model_key, self) or 0.0, model_key)
         return model_key
 
     def enter_step(self, step, start_pct: float, end_pct: float) -> None:
@@ -1234,8 +1232,209 @@ def _launch_done(pipeline, item, task_ref: str, steps) -> tuple[int, float, list
     return shares, seconds, models
 
 
-def _await_vram_for_step(task, ctx, item, model, item_id, app_id, error_field, need_gb, *,
-                         node=None, process_key=''):
+#: Un relevé de la carte qui dit « jamais » se CONFIRME sur cette durée avant de refuser (2026-12-28) :
+#: seize cards de 15,5 Go refusées pour de bon à 14:07 tenaient à 15:00.
+NEVER_FITS_CONFIRM_S = 300
+#: Pour une MESURE de modèle, que personne n'attend : elle part dès que la carte se dégage, fût-ce des
+#: heures après (Fabien, 2026-12-28 : « pourquoi ne pas les faire passer dès que le GPU est disponible »).
+#: Moins que la mémoire du lancement, qui garde le début du constat (`LAUNCH_TTL_S`).
+MEASURE_CONFIRM_S = 12 * 3600
+#: Depuis quand (mémoire du lancement) la carte dit ne pas pouvoir faire la place : `{process: instant}`.
+NEVER_FITS_SINCE = 'never_fits_since'
+
+
+def _never_fits(ctx, need_gb, process_key='') -> bool:
+    """Le cas (a) est-il ÉTABLI ? Plus que la carte entière : oui, aussitôt. Sinon ce que la carte peut
+    libérer est un relevé de l'INSTANT (un autre programme, de la mémoire pas encore rendue) : il doit le
+    dire `NEVER_FITS_CONFIRM_S` de suite (`MEASURE_CONFIRM_S` pour une mesure de modèle), l'élément attend
+    entre-temps. Chaque process a son constat. Hors d'un lancement, rien ne garde ce temps : le relevé tranche."""
+    from wama.common.catalog.measures import is_evaluation_account
+    from wama.common.services import resource_governor as gov
+    if gov.fits_alone(need_gb) is not False:
+        _the_card_can(ctx, process_key)
+        return False
+    if need_gb > gov.total_vram_gb() or not ctx.launch:
+        return True
+    known, now = dict(ctx.recall(NEVER_FITS_SINCE) or {}), time.time()
+    since = known.get(process_key)
+    if not since:
+        ctx.remember(NEVER_FITS_SINCE, {**known, process_key: now})
+        return False
+    measure = is_evaluation_account(getattr(ctx.item, 'user', None))
+    return now - since >= (MEASURE_CONFIRM_S if measure else NEVER_FITS_CONFIRM_S)
+
+
+def _the_card_can(ctx, process_key='') -> None:
+    """La carte fait la place, ou le pourrait : le constat contraire repart de zéro."""
+    known = dict(ctx.recall(NEVER_FITS_SINCE) or {})
+    if known.pop(process_key, None):
+        ctx.remember(NEVER_FITS_SINCE, known)
+
+
+#: Ce que la mémoire du lancement garde d'une carte épuisée EN COURS de calcul : `{process: Go refusés}`.
+OOM_ROOM = 'oom_room'
+#: Au moins cette place en plus : une petite allocation refusée ne dit pas ce qui manquait en tout.
+OOM_ROOM_GB = 4.0
+
+
+def oom_room_gb(error) -> float:
+    """La place (Go) qu'un calcul a demandée en vain, lue de son erreur « out of memory » ; 0 sinon."""
+    import re
+    text = str(error or '')
+    if 'out of memory' not in text.lower():
+        return 0.0
+    found = re.search(r'Tried to allocate ([\d.]+) (GiB|MiB)', text)
+    asked = float(found.group(1)) / (1 if found.group(2) == 'GiB' else 1024) if found else 0.0
+    return max(asked, OOM_ROOM_GB)
+
+
+def _missing_room_gb(ctx, process_key) -> float:
+    """La place qui a manqué à ce process plus tôt dans ce lancement : elle s'ajoute à son besoin."""
+    return float((ctx.recall(OOM_ROOM) or {}).get(process_key) or 0.0)
+
+
+def _room_would_help(model_key, asked_gb) -> bool:
+    """D'autres modèles occupent la carte, et sans eux ce modèle et la place refusée y tiendraient."""
+    from wama.common.backends.manager import served_by_for_key
+    from wama.common.services import resource_governor as gov
+    own = gov.served_resident_gb(model_key, served_by_for_key(model_key)) if model_key else 0.0
+    others = sum(gov.reservations().values()) - own
+    whole = (model_vram_need(model_key) or 0.0 if model_key else 0.0) + own + asked_gb
+    return others > 0.5 and gov.fits_alone(whole) is not False
+
+
+def _retry_with_room(task, ctx, item, model, item_id, app_id, error_field, exc, *, node, process_key,
+                     model_key) -> None:
+    """La carte s'est épuisée PENDANT un calcul alors que d'autres modèles l'occupaient : le besoin connu
+    était trop court, le modèle n'y est pour rien (2026-12-28 : 12,5 Go refusés à une longue
+    transcription qui en annonçait 2,5, derrière 20 Go de modèles inutilisés). Le lancement retient la place
+    qui a manqué et la tâche repart en l'attendant (`_differer_faute_de_vram`) — UNE fois par process : le
+    second échec est celui du calcul. Rend la main quand ce n'est pas le cas."""
+    import traceback
+
+    from wama.common.services import resource_governor as gov
+    asked = oom_room_gb(exc)
+    known = dict(ctx.recall(OOM_ROOM) or {})
+    if not asked or not ctx.launch or process_key in known:
+        return
+    try:
+        if not _room_would_help(model_key, asked):
+            return
+    except Exception:
+        logger.warning("[%s] item #%s : place après une carte épuisée illisible", app_id, item_id, exc_info=True)
+        return
+    ctx.remember(OOM_ROOM, {**known, process_key: asked})
+    # L'erreur retient les tenseurs du calcul, donc la mémoire que les autres attendent.
+    held = exc
+    while held is not None:               # un moteur l'enveloppe parfois (`raise … from exc`)
+        traceback.clear_frames(held.__traceback__)
+        held = held.__cause__ or held.__context__
+    gov.release_cached_vram()
+    try:
+        _wait_for_room(task, ctx, item, model, item_id, app_id, error_field, node=node, process_key=process_key,
+                       msg=(f"La carte était trop pleine pour ce calcul ({asked:.1f} Go de plus demandés) : il "
+                            f"reprend dans {DIFFEREMENT_DELAI_S} s, quand la place sera faite."))
+    except _HandOver:
+        raise
+    except Exception as signal:           # le report : `task.retry`
+        raise _HandOver(signal) from None
+    raise _StepRefused()
+
+
+#: Une mesure a laissé essayer les cards des personnes qui attendent la carte : son tour est le prochain.
+TURN_GIVEN_KEY = 'wama:turn_given:{}'
+
+
+def _turn_to_give(task, queue) -> int | None:
+    """Dans combien de secondes une mesure revient, si elle doit céder son tour à une personne ; None : elle
+    peut partir. Derrière la FILE, tout de suite : elle y rentre, sans échéance, et le worker l'y reprend dans
+    l'ordre. Une card qui attend la PLACE de son modèle réessaie toutes les `DIFFEREMENT_DELAI_S` : la mesure
+    lui laisse un essai avant chacun des siens, puis ne prend que ce qu'elle n'a pas pu prendre — sans quoi une
+    card qui attend un accord bloquerait toutes les mesures."""
+    from wama.common.services.global_queue import someone_waits
+    key, who = TURN_GIVEN_KEY.format(task.request.id), someone_waits(queue)
+    if who == 'queue':
+        return 0
+    if who == 'card' and not cache.get(key):
+        cache.set(key, True, 3600)
+        return DIFFEREMENT_DELAI_S + 5
+    cache.delete(key)
+    return None
+
+
+def _give_way(task, ctx, item, model, item_id, app_id, error_field, *, node, process_key) -> None:
+    """La card d'une MESURE (ou de test) cède son tour au traitement d'une personne (`_turn_to_give`), avant
+    chacune de ses étapes sur la carte. Rien pour une card ordinaire."""
+    from wama.common.services.resource_governor import celery_priority_for, requester_tier
+    account, delivered = getattr(item, 'user', None), _delivered_on(task)
+    if not delivered or not requester_tier(account):
+        return
+    delay = _turn_to_give(task, delivered)
+    if delay is None:
+        return
+    try:
+        _wait_for_room(task, ctx, item, model, item_id, app_id, error_field, node=node, process_key=process_key,
+                       msg="Cette mesure laisse passer les traitements qui attendent.", countdown=delay,
+                       priority=celery_priority_for(item._meta.app_label, account))
+    except _HandOver:
+        raise
+    except Exception as signal:           # le report : `task.retry`
+        raise _HandOver(signal) from None
+    raise _StepRefused()
+
+
+#: Ce qu'une attente HORS squelette garde de la carte qui ne peut pas : `{since, message}`, par tâche.
+CARD_WAIT_KEY = 'wama:card_wait:{}'
+
+
+def card_refusal(task) -> str:
+    """Ce que la carte répondait encore à la tâche hors squelette qui l'attendait (`wait_for_the_card`), ou
+    '' : son échéance passée, elle le DIT au lieu de recommencer chaque nuit sans un mot."""
+    return (cache.get(CARD_WAIT_KEY.format(task.request.id)) or {}).get('message', '')
+
+
+def wait_for_the_card(task, model_key, extra_gb: float = 0.0) -> None:
+    """HORS squelette, la place d'un modèle que CE worker va charger (un passage de banc,
+    2026-12-28) : ce qui ne sert plus lui laisse la place (`resource_governor.make_room`), sinon la tâche
+    est re-livrée jusqu'à ce qu'elle vienne. Elle laisse passer les traitements des personnes
+    (`_turn_to_give`). Rien pour un modèle distant ou servi hors du worker, sans carte lisible, ni pour un besoin
+    plus grand que la carte : l'essai le dira.
+    `extra_gb` : la place qui a manqué à un premier essai (`oom_room_gb`)."""
+    from wama.common.backends.manager import served_by_for_key
+    from wama.common.services import resource_governor as gov
+    from wama.common.services.global_queue import GPU_QUEUE
+    from wama.model_manager.services.cloud_models import is_cloud_key
+    if task.request.called_directly or not model_key or is_cloud_key(model_key):
+        return
+    memo = CARD_WAIT_KEY.format(task.request.id)
+    delay = _turn_to_give(task, GPU_QUEUE)
+    if delay is not None:
+        cache.delete(memo)                # c'est une personne qu'elle attend, plus la carte
+        raise task.retry(countdown=delay, max_retries=WAIT_RETRIES_UNLIMITED,
+                         priority=gov.celery_priority_for('_measure_replay'))
+    try:
+        need = None if served_by_for_key(model_key) else (model_vram_need(model_key) or 0.0) + extra_gb
+        if not need or gov.make_room(need, keep=(model_key,))[0]:
+            cache.delete(memo)
+            return
+        fits = gov.fits_alone(need)
+        if fits is None or need > gov.total_vram_gb():
+            return
+        if fits:
+            cache.delete(memo)
+        else:
+            since = (cache.get(memo) or {}).get('since') or time.time()
+            if time.time() - since >= MEASURE_CONFIRM_S:
+                return
+            cache.set(memo, {'since': since, 'message': _never_fits_message(need)}, LAUNCH_TTL_S)
+    except Exception:
+        logger.warning("place de %s illisible — on tente", model_key, exc_info=True)
+        return
+    raise task.retry(countdown=DIFFEREMENT_DELAI_S, max_retries=WAIT_RETRIES_UNLIMITED)
+
+
+def _await_vram_for_step(task, ctx, item, model, item_id, app_id, error_field, need_gb,
+                         model_key='', *, node=None, process_key='', since=None):
     """`ctx.await_vram` d'un process qui n'emploie pas le modèle de la card : la même attente que
     celle du squelette (`_differer_faute_de_vram`), pour le modèle que sa glu va charger. Elle sort
     de la glu par un signal que la boucle des process laisse passer — une attente n'est jamais
@@ -1245,17 +1444,26 @@ def _await_vram_for_step(task, ctx, item, model, item_id, app_id, error_field, n
     tout échec de glu (revérification du 2026-12-11) : la boucle des process décide — un process
     requis fait échouer la card, un optionnel (locuteurs, cohérence) échoue seul et le reste
     continue (règle 4.4). Le cas (a) de `_differer_faute_de_vram` écrit l'échec de la CARD : il
-    reste celui du modèle de la card."""
+    reste celui du modèle de la card.
+
+    `since` : le début de l'étape. Ce qu'elle a chargé ou employé depuis, le modèle de la card et ceux
+    qu'elle a déjà demandés ne partent pas pour faire de la place au suivant (`resource_governor.make_room`) :
+    la glu les tient, même résidents d'avant."""
     from wama.common.services import resource_governor as gov
+    need_gb += _missing_room_gb(ctx, process_key)
+    if not need_gb:
+        return
     try:
-        never_fits = gov.fits_alone(need_gb) is False
+        gov.release_cached_vram()
+        never_fits = _never_fits(ctx, need_gb, process_key)
     except Exception:
         never_fits = False                 # sonde indisponible → on tente, comme avant
     if never_fits:
         raise RuntimeError(_never_fits_message(need_gb))
     try:
         refused = _differer_faute_de_vram(task, ctx, item, model, item_id, app_id, need_gb,
-                                          error_field, node=node, process_key=process_key)
+                                          error_field, node=node, process_key=process_key,
+                                          keep=(model_key, ctx.model_key, *ctx.step_models), since=since)
     except _HandOver:
         raise
     except Exception as signal:           # le report : `task.retry`
@@ -1265,34 +1473,39 @@ def _await_vram_for_step(task, ctx, item, model, item_id, app_id, error_field, n
 
 
 def _never_fits_message(need_gb) -> str:
-    """Ce que dit un besoin de VRAM que la carte ne couvrira jamais, même vide."""
+    """Ce que dit un besoin de VRAM que la carte ne couvre pas, même vidée de WAMA : jamais, s'il passe
+    son total ; sinon pas tant que ce que WAMA ne sait pas libérer la tient — le modèle n'y est pour
+    rien, et l'échec est passager (`process_supervision.GPU_BUSY`)."""
     from wama.common.services import resource_governor as gov
+    from wama.common.services.process_supervision import CARD_HELD_TEXT
     total = gov.total_vram_gb()
     room = gov.card_ceiling_gb()
-    # Le reste n'est PAS « hors de WAMA » (mesuré le 2026-12-22, `resource_governor.card_ceiling_gb`) :
-    # surtout les contextes CUDA de ses processus, que décharger un modèle ne rend pas.
-    held = (f" (sur {total:.1f}, le reste est tenu par ce qu'une libération ne rend pas : "
-            f"contextes des processus, bureau)"
-            if room is not None and room < total else '')
-    return (f"Ce traitement demande {need_gb:.1f} Go de VRAM et la carte peut en libérer au "
-            f"mieux {room if room is not None else total:.1f}{held} : il ne tiendra jamais, "
-            f"même seul — choisir un modèle plus léger ou baisser l'exigence de qualité.")
+    if room is not None and need_gb <= total:
+        return (f"Ce traitement demande {need_gb:.1f} Go de VRAM et la carte peut en libérer au "
+                f"mieux {room:.1f} (sur {total:.1f}, le reste est tenu par {CARD_HELD_TEXT} : "
+                f"contextes des processus, bureau, autre programme) — choisir un modèle plus léger, "
+                f"ou relancer quand la carte sera dégagée.")
+    return (f"Ce traitement demande {need_gb:.1f} Go de VRAM et la carte entière en a "
+            f"{total:.1f} : il ne tiendra jamais, même seul — choisir un modèle plus léger ou "
+            f"baisser l'exigence de qualité.")
 
 
 def _differer_faute_de_vram(task, ctx, item, model, item_id, app_id, besoin_gb,
-                            error_field, *, node=None, process_key=''):
+                            error_field, *, node=None, process_key='', keep=(), since=None):
     """Trois cas (Fabien, 20/09), jamais un échec muet. Rend True si l'item ne part pas.
 
-    (a) `besoin_gb` ne tient pas sur la carte VIDE → REFUS immédiat et dit : aucune attente ne
-        changera la taille de la carte (le filtre du tirage l'écarte en amont ; ici c'est la garde
-        d'un choix manuel).
-    (b) tient seul, pas maintenant → `AWAITING_RESOURCES`, re-livraison dans
-        `DIFFEREMENT_DELAI_S`, SANS plafond ; la card dit qui tient quoi (`holders_summary`).
+    (a) `besoin_gb` ne tient pas sur la carte VIDE → REFUS dit, aussitôt s'il dépasse la carte
+        entière, confirmé sur `NEVER_FITS_CONFIRM_S` s'il tient à ce qui l'occupe (`_never_fits`) — le
+        filtre du tirage l'écarte en amont ; ici c'est la garde d'un choix manuel.
+    (b) tient seul, pas maintenant → les modèles que plus rien n'emploie partent et l'item suit
+        aussitôt (`resource_governor.make_room` ; `keep`, `since` : ce qui ne part pas) ; sinon
+        `AWAITING_RESOURCES`, re-livraison dans `DIFFEREMENT_DELAI_S`, SANS plafond ; la card dit qui
+        tient quoi (`holders_summary`).
     (c) l'utilisateur a ACCORDÉ la libération de toute la carte (`grant_release`, bouton de la
         card) → une fois les tâches des autres process finies (`gpu_is_busy`), demande aux tenants
         (`obtain_vram`), et l'item part dès que la sonde le permet ; l'accord vaut jusqu'au départ
         de l'item, à travers ses tentatives (2026-12-22), puis se retire — un refus (a) le retire
-        aussi. Jamais de déchargement d'office.
+        aussi. Jamais d'office : la voix gardée chaude et les modèles en service ne partent qu'ainsi.
 
     ⚠ Pourquoi pas `wait_for_free_vram()` ici : elle DORT dans la tâche, donc elle immobilise
     un worker Celery — N items en attente = N workers bloqués. On rend le worker : l'attente
@@ -1306,8 +1519,6 @@ def _differer_faute_de_vram(task, ctx, item, model, item_id, app_id, besoin_gb,
     se décidait avant le premier process, et une card à pipeline n'écrivait aucune ligne — « on
     ne sait pas quel process partira le premier ».
     """
-    from celery.exceptions import MaxRetriesExceededError
-    from wama.common.models import JOB_AWAITING_RESOURCES
     from wama.common.services import process_runs
     from wama.common.services import resource_governor as gov
     from wama.common.utils.process_control import end_passes
@@ -1316,16 +1527,20 @@ def _differer_faute_de_vram(task, ctx, item, model, item_id, app_id, besoin_gb,
     process_key = process_key or app_id
     try:
         libre = gov.effective_free_gb()
-    except Exception:
-        return False                      # sonde indisponible → on tente, comme avant
+        if libre < besoin_gb:
+            _made, libre = gov.make_room(besoin_gb, keep=keep, since=since, console=ctx.console)
+    except Exception:                     # on tente, comme avant — en le disant
+        logger.warning("[%s] item #%s : place sur la carte illisible — on tente", app_id, item_id, exc_info=True)
+        return False
     if libre >= besoin_gb:
         # L'item part sans l'accord : il ne survit pas à ce lancement (« l'accord sert une fois »).
         # Il restait valable 24 h (`GRANT_TTL_S`) et aurait vidé la carte, sans nouvel accord, à
         # une relance du même item (constat du 2026-11-02, accord de la génération #1261).
         gov.revoke_grant(app_id, item_id)
+        _the_card_can(ctx, process_key)
         return False
 
-    if gov.fits_alone(besoin_gb) is False:
+    if _never_fits(ctx, besoin_gb, process_key):
         gov.revoke_grant(app_id, item_id)     # l'item ne partira pas : son accord non plus
         msg = _never_fits_message(besoin_gb)
         champs = {'status': 'FAILURE'}
@@ -1334,6 +1549,7 @@ def _differer_faute_de_vram(task, ctx, item, model, item_id, app_id, besoin_gb,
         model.objects.filter(pk=item_id).update(**champs)
         process_runs.safely(process_runs.fail, item, node, msg, process_key=process_key)
         ctx.console(f"✗ {msg}", level='error')
+        _signal_the_card(item, app_id, ctx, msg)
         end_passes(item)
         _notify(item, app_id.title(), _item_label(item, item_id), False, detail=msg, app_id=app_id)
         return True
@@ -1363,6 +1579,19 @@ def _differer_faute_de_vram(task, ctx, item, model, item_id, app_id, besoin_gb,
     msg = (f"En attente de ressources : {libre:.1f} Go libres, {besoin_gb:.1f} Go requis"
            + (f" — {who}" if who else '')
            + f" (nouvelle tentative dans {DIFFEREMENT_DELAI_S} s)")
+    return _wait_for_room(task, ctx, item, model, item_id, app_id, error_field, msg=msg, node=node,
+                          process_key=process_key)
+
+
+def _wait_for_room(task, ctx, item, model, item_id, app_id, error_field, *, msg, node, process_key,
+                   countdown=DIFFEREMENT_DELAI_S, **options) -> bool:
+    """L'élément attend la carte, dit pourquoi (`msg`), et la tâche se re-livre (`task.retry`, `options`). Rend
+    True quand elle ne peut plus l'être : l'attente est alors un échec DIT."""
+    from celery.exceptions import MaxRetriesExceededError
+    from wama.common.models import JOB_AWAITING_RESOURCES
+    from wama.common.services import process_runs
+    from wama.common.services.process_supervision import WAIT_CUT_TEXT
+    from wama.common.utils.process_control import end_passes
     champs = {'status': JOB_AWAITING_RESOURCES}
     if _has_field(model, error_field):
         champs[error_field] = ''          # ce n'est pas une erreur : on n'en laisse pas la trace
@@ -1372,11 +1601,11 @@ def _differer_faute_de_vram(task, ctx, item, model, item_id, app_id, besoin_gb,
     ctx.console(msg, level='info')
     logger.info("[%s] item #%s différé — %s", app_id, item_id, msg)
     try:
-        raise task.retry(countdown=DIFFEREMENT_DELAI_S, max_retries=WAIT_RETRIES_UNLIMITED)
+        raise task.retry(countdown=countdown, max_retries=WAIT_RETRIES_UNLIMITED, **options)
     except MaxRetriesExceededError:
         # Filet : une attente qui ne peut plus être re-livrée est un ÉCHEC DIT, jamais un élément
         # abandonné « en attente de ressources » sans tâche derrière lui.
-        msg = (f"Attente de ressources interrompue après {_deliveries_so_far(task)} re-livraisons : "
+        msg = (f"{WAIT_CUT_TEXT} après {_deliveries_so_far(task)} re-livraisons : "
                f"relancer quand la carte sera libre.")
         champs = {'status': 'FAILURE'}
         if _has_field(model, error_field):
@@ -1384,9 +1613,19 @@ def _differer_faute_de_vram(task, ctx, item, model, item_id, app_id, besoin_gb,
         model.objects.filter(pk=item_id).update(**champs)
         process_runs.safely(process_runs.fail, item, node, msg, process_key=process_key)
         ctx.console(f"✗ {msg}", level='error')
+        _signal_the_card(item, app_id, ctx, msg)
         end_passes(item)
         _notify(item, app_id.title(), _item_label(item, item_id), False, detail=msg, app_id=app_id)
         return True
+
+
+def _signal_the_card(item, app_id, ctx, msg) -> None:
+    """Le signal `echec` d'une card que la CARTE a empêchée (échec passager) : la fin de passe de son
+    lot la relance (`batch_plan.retake_failures`), une mesure se reprend sans délai. Un modèle plus
+    gros que la carte n'en laisse pas : ce n'est ni un échec de son calcul, ni une panne qui passe."""
+    models, detail = _failure(ctx, '', msg)
+    if detail['classe'] == 'transient':
+        _signal(item, app_id, 'echec', models, detail)
 
 
 def _deliveries_so_far(task) -> int:
@@ -2044,6 +2283,9 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                 delivered = _delivered_on(task)
                 if queue and delivered and delivered != queue:
                     _hand_over_to(task, app_id, queue, ctx)
+                if gpu:
+                    _give_way(task, ctx, item, model, item_id, app_id, error_field, node=node,
+                              process_key=process_key)
                 ctx.change_queue = functools.partial(
                     _follow_the_model, task, ctx, pipeline, spec, gpu)
                 # Le besoin VRAM d'un process qui emploie le modèle de la card est celui de ce
@@ -2054,14 +2296,17 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                 # (`vram_needed`) vaut pour tous ses process GPU, comme avant.
                 need = (_vram_need(item, vram_needed, None if foreign else resolved_key, ctx)
                         if gpu else None)
+                if gpu and not foreign:
+                    need = (need or 0.0) + _missing_room_gb(ctx, process_key) or None
                 ctx.await_vram = (functools.partial(
                     _await_vram_for_step, task, ctx, item, model, item_id, app_id, error_field,
-                    node=node, process_key=process_key) if gpu and foreign else None)
+                    node=node, process_key=process_key, since=time.time()) if gpu and foreign else None)
                 if need:
                     try:
                         refused = _differer_faute_de_vram(
                             task, ctx, item, model, item_id, app_id, need, error_field,
-                            node=node, process_key=process_key)
+                            node=node, process_key=process_key,
+                            keep=() if foreign else (resolved_key,))
                     except Exception as signal:       # le report : `task.retry`
                         raise _HandOver(signal) from None
                     if refused:
@@ -2118,6 +2363,11 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                     # l'aurait lu comme un résumé en échec).
                     raise
                 except Exception as exc:
+                    if gpu:
+                        _retry_with_room(
+                            task, ctx, item, model, item_id, app_id, error_field, exc, node=node,
+                            process_key=process_key,
+                            model_key=(ctx.step_models[-1] if ctx.step_models else '') if foreign else resolved_key)
                     # Le degré EFFECTIF : un optionnel que le modèle de ce lancement IMPOSE
                     # (`required_by`) est requis — la partition réduite que YuE2 doit suivre.
                     if spec is None or pipeline.degree_of(spec, resolved_key) != process_runs.OPTIONAL:
@@ -2140,6 +2390,8 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                     if token:
                         gov.task_finished(token)
                         token = None
+                        # Ce que son calcul garde sans s'en servir est à la carte (2026-12-28).
+                        gov.release_cached_vram()
                 # Entre deux étapes, le plancher : ce qui suit (écritures, ligne, ETA) ne court pas
                 # sur le reste de l'étape finie (revérification du 2026-12-23).
                 guard.rearm(time_rule.between_s)

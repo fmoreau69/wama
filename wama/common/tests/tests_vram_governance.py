@@ -301,6 +301,74 @@ class ReleaseChannelTest(_WithRegistry):
         self.assertIn("n'est pas chargé", message)
         self.assertEqual({}, gov.pending_release_requests(), 'nothing was asked of anyone')
 
+    # ── Faire de la place avec ce que plus personne n'emploie (2026-12-28) ─────────────────────
+
+    def _room(self, needed, lines, *, free=1.0, **options):
+        """`lines` : `{key: (tenant, gb, idle seconds)}` ; each unloading gives its GB back."""
+        from wama.model_manager.services.memory_manager import MemoryManager
+        left, gone = {'free': free}, []
+        rows = [{'owner': f'wama.x.M:{tenant}#{key}' if tenant else f'ollama#{key}', 'model_key': key,
+                 'vram_gb': gb, 'idle_seconds': idle} for key, (tenant, gb, idle) in lines.items()]
+
+        def unload(key):
+            gone.append(key)
+            left['free'] += lines[key][1]
+            return True
+        kept_warm = mock.Mock(keep_resident=True)
+        with mock.patch.object(gov, 'idle_models', side_effect=lambda after: sorted(
+                (r for r in rows if r['idle_seconds'] >= after), key=lambda r: -r['idle_seconds'])), \
+                mock.patch.object(gov, 'reservations', return_value={r['owner']: r['vram_gb'] for r in rows}), \
+                mock.patch.object(gov, 'model_keys_of', side_effect=lambda owner: [owner.split('#')[1]]), \
+                mock.patch.object(gov, 'effective_free_gb', side_effect=lambda: left['free']), \
+                mock.patch.object(gov, '_listening_tenants', return_value={'4242', '6000', '7000'}), \
+                mock.patch.object(gov, 'release_cached_vram') as emptied, \
+                mock.patch('wama.common.backends.manager.backend_for_key',
+                           side_effect=lambda key: kept_warm if key == 'voice' else None), \
+                mock.patch.object(MemoryManager, 'unload_model', side_effect=unload), \
+                mock.patch.object(gov, 'unload_resident', side_effect=lambda key: (unload(key), '')), \
+                mock.patch('time.sleep'):
+            made, _free = gov.make_room(needed, **options)
+        self.assertTrue(emptied.called, 'the memory this process keeps empty goes first')
+        return made, gone
+
+    def test_the_longest_unused_models_leave_one_by_one_until_the_place_is_made(self):
+        lines = {'recent': ('6000', 4.0, 400), 'oldest': ('6000', 3.0, 9000), 'middle': ('4242', 5.0, 2000)}
+        self.assertEqual((True, ['oldest']), self._room(4.0, lines))
+        self.assertEqual((True, ['oldest', 'middle']), self._room(8.0, lines))
+        self.assertEqual((False, []), self._room(20.0, lines), 'not enough together : nobody leaves')
+        self.assertEqual((True, []), self._room(4.0, lines, free=5.0))
+
+    def test_what_serves_never_leaves(self):
+        """The voice kept warm, the model asked for, the host Ollama, a process at work or that does not
+        listen, a model just used elsewhere, and what the running step has loaded."""
+        ours = {'loaded_by_the_step': ('4242', 9.0, 30), 'before_the_step': ('4242', 3.0, 600)}
+        self.assertEqual((True, ['before_the_step']), self._room(4.0, ours, since=self.t - 60))
+        self.assertEqual((False, []), self._room(12.0, ours, since=self.t - 60))
+        self.assertEqual((True, ['before_the_step', 'loaded_by_the_step']), self._room(12.0, ours),
+                         'between two tasks, all of its own models may leave')
+        for case, lines, options in (
+                ('the voice', {'voice': ('6000', 9.0, 9000)}, {}),
+                ('the model asked for', {'mine': ('4242', 9.0, 9000)}, {'keep': ('mine',)}),
+                ('the host', {'host': (None, 9.0, 9000)}, {}),
+                ('just used elsewhere', {'warm': ('6000', 9.0, gov.ROOM_IDLE_S - 1)}, {}),
+                ('nobody listens', {'deaf': ('9999', 9.0, 9000)}, {})):
+            with self.subTest(case):
+                self.assertEqual((False, []), self._room(5.0, lines, **options))
+        # Held here by the running step AND idle elsewhere : asking for it would unload ours first.
+        both = [{'owner': f'wama.x.M:{tenant}#twin', 'model_key': 'twin', 'vram_gb': 9.0, 'idle_seconds': idle}
+                for tenant, idle in (('4242', 1), ('6000', 9000))]
+        with mock.patch.object(gov, 'idle_models', return_value=both), \
+                mock.patch.object(gov, '_listening_tenants', return_value={'6000'}), \
+                mock.patch('wama.common.backends.manager.backend_for_key', return_value=None):
+            self.assertEqual([], gov._leaving_models(since=self.t - 60))
+            self.assertEqual(2, len(gov._leaving_models()))
+        elsewhere = {'other': ('6000', 9.0, 9000)}
+        self.assertEqual((True, ['other']), self._room(5.0, elsewhere))
+        with mock.patch.object(gov, 'busy_tenants', return_value={'6000'}):
+            self.assertEqual((False, []), self._room(5.0, elsewhere))
+        with mock.patch.object(gov, 'running_tasks', return_value=[{'tenant': 6000}]):
+            self.assertEqual((False, []), self._room(5.0, elsewhere))
+
     #: Les services déclarés qui ne tiennent AUCUN poids, et pourquoi.
     SERVICES_WITHOUT_WEIGHTS = {
         'wama.common.vectors.service': "Ollama tient ses modèles ; le client réserve par espace",

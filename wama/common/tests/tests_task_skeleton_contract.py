@@ -727,7 +727,7 @@ class TaskSkeletonOutcomeContractTest(TestCase):
         allowed = {
             # Placed NEXT TO the copy the output brick hands it (`output_process.output_step`,
             # `apply`) : the brick decides where an output's transformation lives.
-            ('wama/avatarizer/workers.py', '_codeformer'),
+            ('wama/avatarizer/workers.py', '_restore_face'),
         }
         found = set()
         for folder in ('wama', 'wama_lab', 'wama_data'):
@@ -842,10 +842,11 @@ class TaskSkeletonOutcomeContractTest(TestCase):
             produced = RunOutcome.objects.filter(signal='produit', object_id=done.pk).latest('occurred_at')
             self.assertEqual(list(fact.model_keys or []), list(produced.model_keys or []))
 
-    def test_a_failed_task_gives_the_card_back_what_its_computation_held(self):
+    def test_every_task_gives_the_card_back_what_its_computation_held(self):
         """2026-12-16 : a card of the Enhancer ended in « CUDA out of memory » and the GPU worker
-        kept 22 GB with no task running — the card stayed full for everyone. A failure empties the
-        CUDA cache of the process once the error is let go ; a success leaves it to the backend."""
+        kept 22 GB with no task running — the card stayed full for everyone. Every step empties the CUDA
+        cache of the process at its end (2026-12-28 : 13.4 GB kept 48 min after successes, sixteen cards
+        refused meanwhile), and a failure once more, when the error that held it is let go."""
         from wama.common.utils.task_skeleton import TaskTimeLimitExceeded
 
         def broken(item, ctx):
@@ -858,11 +859,11 @@ class TaskSkeletonOutcomeContractTest(TestCase):
             with self.subTest(app=app), mock.patch(
                     'wama.common.services.resource_governor.release_cached_vram') as release:
                 self._run(app, model, broken)
-                self.assertEqual(1, release.call_count)
+                self.assertEqual(2, release.call_count, 'the step, then the error let go')
                 self._run(app, model, lambda item, ctx: {})
-                self.assertEqual(1, release.call_count, 'a success emptied the cache')
+                self.assertEqual(3, release.call_count, 'a success left the cache full')
                 self._run(app, model, too_long)
-                self.assertEqual(2, release.call_count, 'the maximum duration left the cache full')
+                self.assertEqual(5, release.call_count, 'the maximum duration left the cache full')
 
     def test_the_cache_is_emptied_only_where_cuda_was_started(self):
         """The release never imports torch, and does nothing in a process that never started
@@ -900,8 +901,8 @@ class TaskSkeletonOutcomeContractTest(TestCase):
         with mock.patch('wama.common.services.resource_governor.release_cached_vram') as release, \
                 mock.patch.dict('sys.modules', {'torch': torch}), \
                 mock.patch.object(MemoryManager, '_unload_all_backends'), \
-                mock.patch('wama.common.backends.base.unload_live_backends', return_value=1):
-            MemoryManager.release_vram()
+                mock.patch('wama.common.backends.base.unload_live_backends', return_value=0):
+            MemoryManager.release_vram()                 # nothing to unload : its empty blocks still go
             MemoryManager.clear_gpu_memory()
             WAMAMemoryCleaner.clear_gpu_cache(mock.Mock())
         self.assertEqual(3, release.call_count)
