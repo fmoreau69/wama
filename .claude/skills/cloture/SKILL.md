@@ -111,6 +111,10 @@ python manage.py test <tes modules>      # ciblé, quelques secondes
 > rouges ou passaient à VIDE dans des modules jamais joués. ✅ Greper le GESTE (`.delete()`, le nom du geste), puis
 > `comm -13` contre les modules déjà vus dans les journaux de la session.
 >
+> 🔴 **Un commit qui touche `wama/<app>/` se joue sur la suite ENTIÈRE de l'app** (`manage.py test wama.<app>`, vécu le 2026-12-28) : une
+> règle de durée changée dans `transcriber/workers.py`, jouée sur les seuls `tests_editor` et `tests_source_ingest`, avait rougi une
+> trentaine de tests de `tests_pipeline` (un faux moteur en `MagicMock`, sans l'attribut que la règle lit). Vus quatre commits plus tard.
+>
 > Ciblé suffit ici (`/reprise` lance la suite complète à l'ouverture) ; ce qui compte est que
 > **le chiffre reporté au §4 soit MESURÉ dans cette session**, pas recopié du handoff précédent.
 > ⚠ Et lire les **NOMS** des rouges, jamais le seul compte — un total identique peut recouvrir
