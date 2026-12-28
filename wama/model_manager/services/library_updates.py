@@ -322,6 +322,33 @@ def request_classes_measure(key: str, names) -> bool:
     return True
 
 
+def apart_state(key: str, names) -> tuple:
+    """`(état, environnement, version)` d'une version de `key` qui définit une des classes `names`
+    (mesuré, `RELEASE_CLASSES_KEY`) dans un environnement À PART : `declared` quand un administrateur
+    l'a validée et qu'il reste à l'y installer — ce qui construit l'environnement —, `proposed` quand
+    sa proposition attend, `('', '', '')` sinon. Lecture seule, comme `classes_update_known`."""
+    from wama.common.manifests import proposals
+    from wama.common.models import Library
+    lib = Library.objects.filter(key=key).first() if key else None
+    if lib is None:
+        return '', '', ''
+    versions = {version for version, known in ((lib.extra_info or {}).get(RELEASE_CLASSES_KEY) or {}).items()
+                if any((known or {}).get(name) for name in names or ())}
+
+    def found(specs):
+        return next(((environment, spec.partition('==')[2]) for environment, spec in sorted(specs.items())
+                     if spec.partition('==')[2] in versions), None)
+    here = lib.targets()
+    if declared := found({e: s for e, s in here.items() if lib.installed_in(e) != s.partition('==')[2]}):
+        return ('declared', *declared)
+    waiting = next((o for o in proposals.pending('library') if o.key == lib.key), None)
+    install = ((waiting.body if waiting else None) or {}).get('install') or {}
+    specs = install.get('environments') or {}
+    if proposed := found({e: s for e, s in specs.items() if here.get(e) != s}):
+        return ('proposed', *proposed)
+    return '', '', ''
+
+
 def update_for_classes(key: str, names, now=None, release_of=None) -> dict:
     """La MISE À JOUR de la librairie `key` qui apporterait des classes qu'aucun environnement
     d'exécution ne porte — ce que nomme le `config.json` d'un modèle (la route d'un modèle,

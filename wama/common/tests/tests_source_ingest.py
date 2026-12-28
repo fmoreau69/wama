@@ -451,7 +451,7 @@ class IngestFilledFieldsTest(SimpleTestCase):
             self.assertEqual(expected, item.duration)
             self.assertEqual(not held, item.save.called)
 
-    def test_a_copy_keeps_the_duration_its_model_declares(self):
+    def test_a_copy_keeps_the_duration_of_its_model(self):
         """A copy has the same media : its duration is a fact of the input, never of the result."""
         from wama.common.utils.batch_views import element_declaration
         checked = 0

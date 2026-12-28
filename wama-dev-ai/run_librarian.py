@@ -104,6 +104,35 @@ def sources_dist(dist_name, version=''):
             f'\n\n===== requires =====\n{deps}', None)
 
 
+def propose_apart(dist, version):
+    """`--apart` : la version d'une librairie DÉJÀ au corpus, dans un environnement à part — mesurée et
+    proposée sans modèle de langage : tout y est un fait (`library.apart_manifests`)."""
+    from wama.common.manifests.builtin.library import apart_manifests
+    from wama.common.manifests.ingest import validate
+    from wama.common.manifests.proposals import propose
+    manifests, notes = apart_manifests(f'{dist}=={version}')
+    for note in notes:
+        print(f'[librarian] canal : {note}')
+    if not manifests:
+        raise SystemExit(f"{dist} {version} : aucun environnement à part ne se propose — "
+                         + ' ; '.join(notes))
+    manifest, companions = manifests[0], manifests[1:]
+    OUTPUTS.mkdir(exist_ok=True)
+    stamp = datetime.now().strftime('%Y-%m-%d_%H-%M')
+    output = OUTPUTS / f"library_{manifest['key'].replace('/', '_')}_{stamp}.json"
+    output.write_text(json.dumps({
+        'status': 'PENDING_HUMAN_VALIDATION', 'role': 'librarian', 'provider': '', 'model': '',
+        'provenance': f'pypi:{dist}=={version}', 'validation_errors': list(validate(manifest) or []),
+        'install_channel_notes': notes, 'manifest': manifest, 'companions': companions,
+    }, ensure_ascii=False, indent=2), encoding='utf-8')
+    origin = str(output.relative_to(REPO_ROOT))
+    print(f'[librarian] → {origin}')
+    for rank, item in enumerate(manifests):
+        obj = propose(item, origin=origin + (f" (pile de {manifest['key']})" if rank else ''))
+        print(f'[librarian] proposition en attente de validation : {obj.manifest_kind}:{obj.key}'
+              + (f' ({len(obj.errors)} erreur(s))' if obj.errors else ''))
+
+
 def main():
     ap = argparse.ArgumentParser()
     g = ap.add_mutually_exclusive_group(required=True)
@@ -115,8 +144,15 @@ def main():
     ap.add_argument('--version', default='',
                     help="--dist : la version à déclarer (celle qu'une autre librairie requiert, "
                          "dite par sa proposition) ; défaut : l'installée, sinon la dernière publiée")
+    ap.add_argument('--apart', action='store_true',
+                    help="--dist et --version : déclarer cette version dans un environnement À PART, "
+                         "sans toucher à celles que la librairie déclare déjà")
     add_llm_arguments(ap, role='dev')
     args = ap.parse_args()
+    if args.apart:
+        if not (args.dist and args.version):
+            ap.error('--apart demande --dist et --version')
+        return propose_apart(args.dist, args.version)
 
     branch, packaging, published_facts = None, [], None
     if args.repo:

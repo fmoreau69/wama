@@ -3999,10 +3999,25 @@ def _classes_update_step(cause: str, path) -> tuple:
     d'un environnement à part. La route ne décide rien de plus que le relevé hebdomadaire.
     Le plan LIT (`classes_update_known`) : il se calcule dans une requête web ; ce qui reste à mesurer
     part en tâche de fond (`request_classes_measure`), et la route l'attend."""
-    from wama.model_manager.services.library_updates import (CLEAN, MOVES, classes_update_known,
+    from wama.model_manager.services.library_updates import (CLEAN, MOVES, apart_state,
+                                                             classes_update_known,
                                                              request_classes_measure)
     from wama.model_manager.services.model_registry import snapshot_classes
     library, names = snapshot_classes(path)
+    state, environment, version = apart_state(library, names)
+    if state == 'proposed':
+        return (cause + f" ; {library} {version}, qui les définit, est proposée dans l'environnement "
+                        f"à part « {environment} »",
+                "un administrateur relit et Valide la proposition de la librairie, et celles de sa pile "
+                "(propositions à valider) — une décision humaine",
+                {'do': 'decide', 'what': 'library'})
+    if state == 'declared':
+        return (cause + f" ; {library} {version}, qui les définit, est validée dans l'environnement "
+                        f"à part « {environment} », où elle n'est pas installée",
+                f"un administrateur l'y installe (fiche de {library}, « Installer » dans "
+                f"« {environment} ») : c'est ce qui construit l'environnement",
+                {'do': 'decide', 'what': 'library_environment', 'library': library,
+                 'environment': environment, 'version': version})
     offer = classes_update_known(library, names) if library else {}
     if offer.get('due') and request_classes_measure(library, names):
         return (cause + f" ; la dernière version publiée de {library} se mesure (tâche de fond : sa "
@@ -4033,13 +4048,19 @@ def _classes_update_step(cause: str, path) -> tuple:
                 f"un administrateur l'applique : supervision, « Mise à jour de librairie » {library} "
                 f"dans « {environment} », « Mettre à jour » — une décision humaine",
                 {'do': 'decide', 'what': 'library_update', **where})
-    if verdict == MOVES:
+    if verdict == MOVES and not mark.get('settled'):
         return (cause + defines + f", mais sa mise à jour dans « {environment} » : {note}",
                 f"« Chercher les contraintes (librarian) », fiche de {library} (un administrateur) ; "
                 f"si rien ne la fait entrer seule, {_CLASSES_DECISION}",
                 {'do': 'decide', 'what': 'library_settle', **where})
+    # Les contraintes cherchées ne la font pas entrer (ou rien ne le ferait) : la route MESURE un
+    # environnement à part et le PROPOSE. Elle redemandait la même recherche, sans fin (2026-12-28).
+    note = (mark.get('settled') or {}).get('note') or note
     return (cause + defines + f", mais sa mise à jour dans « {environment} » : {note}",
-            _CLASSES_DECISION, {'do': 'environment'})
+            f"rôle `librarian` (dev_run_role, args={{dist: \"{library}\", version: \"{release}\", "
+            "apart: true}) : il mesure un environnement à part et le propose ; un administrateur Valide",
+            {'do': 'role', 'role': 'librarian',
+             'args': {'dist': library, 'version': release, 'apart': True}})
 
 
 @tool_effect(READ)

@@ -60,7 +60,7 @@ logger = logging.getLogger(__name__)
 #: soulignés ; `bool` = option sans valeur.
 ROLES = {
     'librarian':  {'script': 'run_librarian.py',
-                   'args': {'dist': str, 'repo': str, 'version': str}},
+                   'args': {'dist': str, 'repo': str, 'version': str, 'apart': bool}},
     'model':      {'script': 'run_model_manifest.py',
                    'args': {'catalog': str, 'hf': str, 'force': bool}},
     # `seed_candidate` / `candidate` (2026-09-29) : les deux options qui branchent le scout et
@@ -662,7 +662,8 @@ def start_job_watcher() -> None:
 def dev_run_role(user, role: str, args: dict = None, provider: str = '', model: str = '') -> dict:
     """Lance un rôle wama-dev-ai en tâche de fond ; il écrit une PROPOSITION en attente de validation, n'applique rien.
 
-    role : librarian (args dist | repo), model (catalog | hf, force), scout (hf, dry_run),
+    role : librarian (args dist | repo ; dist + version + apart: that version of a library WAMA
+        already carries, proposed in an environment of its own), model (catalog | hf, force), scout (hf, dry_run),
     integrator (manifest | candidate, need, dry_run), codegen (app = id d'une app du catalogue, task = NOM
     de sa tâche Celery comme read_document_task, truth = module:fonction de référence — écrit la
     GLU de cette seule tâche ; ce n'est PAS un rôle de modification générale du code : pour cela,

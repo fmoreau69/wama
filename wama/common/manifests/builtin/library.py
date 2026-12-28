@@ -805,6 +805,26 @@ def companion_manifests(settled: dict) -> tuple:
     return manifests, notes
 
 
+def apart_manifests(spec: str) -> tuple:
+    """`(manifestes, notes)` qui déclarent `spec` (`nom==version`), une librairie que WAMA porte DÉJÀ
+    à d'autres versions, dans un environnement À PART — le sien d'abord, puis le reste de la pile
+    mesurée (`environment_answer`). Le manifeste est celui du corpus, augmenté de cet environnement :
+    les versions déclarées ailleurs restent. Le rôle ordinaire mesure d'abord dans la RÉFÉRENCE, et
+    peut répondre des contraintes pour elle, que « Valider » poserait sur la version qui y vit
+    (2026-12-28, cohere-transcribe-2.0). Pile refusée : aucun manifeste, la note dit pourquoi."""
+    from wama.model_manager.services.model_installer import environment_answer
+    answer = environment_answer(spec, {})
+    if answer.get('refusal'):
+        return [], [answer['note']]
+    manifests, notes = companion_manifests(
+        {'environment': {**answer, 'companions': [spec, *(answer.get('companions') or ())]}})
+    own = spec_distribution(spec)
+    if not manifests or spec_distribution(
+            ((manifests[0].get('body') or {}).get('install') or {}).get('pip') or '') != own:
+        return [], [answer['note'], *notes]
+    return manifests, [answer['note'], *notes]
+
+
 def write_back_library(manifest: dict, *, apply: bool = False) -> dict:
     """Projette un manifeste `library` vers le registre `Library`. Retourne le plan (dry-run)
     ou le résultat appliqué. Idempotent : re-projeter un manifeste inchangé ne change rien."""

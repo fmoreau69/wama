@@ -443,6 +443,30 @@ class EnveloppeTest(_AvecRegistre):
         self.assertEqual(list(self._ligne().values()), [8.0])
         self.assertEqual(gov.unseen_reserved_gb('card'), 0.0)
 
+    def test_a_model_spilled_by_another_one_is_given_back_and_waits_for_its_room(self):
+        """2026-12-28 : VibeVoice loaded while another model took the card — half on the processor, it
+        served every next card that way, and its footprint was learned too small. A model larger than
+        the card is spread on purpose : kept. So is a whole one."""
+        from types import SimpleNamespace
+        from wama.common.utils.task_skeleton import ServiceNotReady
+
+        def load(size_gb, **places):
+            self.b.network = SimpleNamespace(hf_device_map=places,
+                                             get_memory_footprint=lambda: size_gb * 1024 ** 3)
+            with mock.patch.object(gov, 'total_vram_gb', return_value=24.0), \
+                    mock.patch.object(gov, 'record_measured_vram') as learned:
+                try:
+                    return self._charger(0, 11.0), learned.called
+                except ServiceNotReady as wait:
+                    self.assertIn('16 Go', str(wait))
+                    return 'waits', learned.called
+        self.assertEqual(('waits', False), load(16.0, encoder=0, decoder='cpu'))
+        self.assertFalse(self.b.is_loaded)
+        self.assertEqual({}, self._ligne())
+        self.assertEqual((True, True), load(16.0, encoder=0, decoder=0))
+        self.b.unload()
+        self.assertEqual((True, True), load(38.0, encoder=0, decoder='cpu'))
+
     def test_la_valeur_declaree_est_publiee_comme_ANNONCE(self):
         self.b.device = 'cuda'
         self._charger(0, 0.0)

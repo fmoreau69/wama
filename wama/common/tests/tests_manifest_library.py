@@ -529,6 +529,49 @@ class LibraryEnvironmentsManifestTest(TestCase):
         self.assertIn('--dist ghost-dist --version 1.0', notes[0])
         self.assertIn('other-dist==2.0', notes[1])
 
+    def test_a_version_apart_is_added_without_losing_the_other_ones(self):
+        """`apart_manifests` (2026-12-28) : the version of a library WAMA already carries goes to an
+        environment of its own ; the versions declared elsewhere stay, its stack comes beside. A
+        refused stack proposes nothing and says why. Then `library_updates.apart_state` reads where
+        that version stands : proposed, declared there, installed."""
+        from unittest.mock import patch
+        from wama.common.manifests.builtin import library
+        from wama.common.manifests.proposals import propose
+        from wama.common.models import Library
+        from wama.model_manager.services import library_updates, model_installer
+        corpus = self._manifest({'side': 'env-probe==2.5'})
+        answer = {'environment': 'probe_2', 'new': True, 'note': 'measured',
+                  'companions': ['shared-lib==3.0']}
+        shared = {'manifest_kind': 'library', 'key': 'shared-lib',
+                  'body': {'install': {'pip': 'shared-lib==1.0'}}}
+        with self._corpus({corpus['key']: corpus, 'shared-lib': shared}), \
+                patch.object(model_installer, 'environment_answer', return_value=answer):
+            manifests, notes = library.apart_manifests('env-probe==3.0')
+        self.assertEqual([{'side': 'env-probe==2.5', 'probe_2': 'env-probe==3.0'},
+                          {'probe_2': 'shared-lib==3.0'}],
+                         [m['body']['install']['environments'] for m in manifests])
+        self.assertEqual(corpus['body']['install']['pip'], manifests[0]['body']['install']['pip'])
+        self.assertEqual(['measured'], notes)
+        with patch.object(model_installer, 'environment_answer',
+                          return_value={**answer, 'refusal': 'no stack', 'note': 'why'}):
+            self.assertEqual(([], ['why']), library.apart_manifests('env-probe==3.0'))
+
+        key = manifests[0]['key']
+        lib = Library.objects.create(
+            key=key, name=key, pip_spec='env-probe==2.0', environment_specs={'side': 'env-probe==2.5'},
+            extra_info={library_updates.RELEASE_CLASSES_KEY: {'3.0': {'NewForTask': True}}})
+        state = lambda *names: library_updates.apart_state(key, names)  # noqa: E731
+        self.assertEqual(('', '', ''), state('NewForTask'))
+        propose(manifests[0], origin='probe')
+        self.assertEqual(('proposed', 'probe_2', '3.0'), state('NewForTask'))
+        self.assertEqual(('', '', ''), state('AnotherClass'))
+        lib.environment_specs = manifests[0]['body']['install']['environments']
+        lib.save()
+        self.assertEqual(('declared', 'probe_2', '3.0'), state('NewForTask'))
+        lib.installed_versions = {'probe_2': '3.0'}
+        lib.save()
+        self.assertEqual(('', '', ''), state('NewForTask'))
+
     def test_a_validated_library_not_installed_yet_resolves_for_the_one_that_requires_it(self):
         """`ingest.resolve_requires` → `corpus.system_manifest(validated=True)` (2026-12-24): what
         an administrator validated is read at the store until its package is installed —

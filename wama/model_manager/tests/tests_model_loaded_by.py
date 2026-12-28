@@ -217,8 +217,13 @@ class LoadedByTest(TestCase):
                   'decide', 'library_update', route_run.WAIT, "applique la mise à jour"),
                  ('moves', {'defines': True, 'marks': {'transformers': {**mark, 'verdict': 'moves'}}},
                   'decide', 'library_settle', route_run.WAIT, 'cherche les contraintes'),
+                 # 2026-12-28 : contraintes cherchées sans issue, la route redemandait la même recherche ;
+                 # elle lance la mesure d'un environnement à part, que le rôle propose.
+                 ('settled', {'defines': True, 'marks': {'transformers': {
+                     **mark, 'verdict': 'moves', 'settled': {'note': 'ni no_deps ni versions figées'}}}},
+                  'role', None, route_run.LAUNCH, 'rôle « librarian »'),
                  ('breaks', {'defines': True, 'marks': {'transformers': {**mark, 'verdict': 'breaks'}}},
-                  'environment', None, route_run.STOP, 'environnement à part'),
+                  'role', None, route_run.LAUNCH, 'rôle « librarian »'),
                  ('absent', {'defines': False, 'marks': {}},
                   'environment', None, route_run.STOP, 'environnement à part'),
                  ('measuring', {'defines': None, 'marks': {}, 'due': True},
@@ -245,9 +250,22 @@ class LoadedByTest(TestCase):
                     self.assertEqual(('transformers', 'transformers', '5.27.0'),
                                      tuple(plan['action'][k] for k in ('library', 'environment',
                                                                       'version')))
+                if do == 'role':
+                    self.assertEqual({'dist': 'transformers', 'version': '5.27.0', 'apart': True},
+                                     plan['action']['args'])
                 run = mock.Mock(history=[], requested_by=None)
                 self.assertEqual(move, route_run.next_move(run, plan)[0])
                 self.assertIn(said, route_run.next_move(run, plan)[1])
+                # Proposée à part puis validée, la version ATTEND un administrateur, quoi que disent
+                # les marques de la mise à jour.
+                for state, what, awaited in (('proposed', 'library', 'Valide la proposition'),
+                                             ('declared', 'library_environment', 'installe « transformers »')):
+                    with mock.patch('wama.model_manager.services.library_updates.apart_state',
+                                    return_value=(state, 'transformers_2', '5.27.0')):
+                        plan = plan_model_integration(None, row.model_key)
+                    self.assertEqual(('decide', what), (plan['action']['do'], plan['action']['what']))
+                    self.assertEqual(route_run.WAIT, route_run.next_move(run, plan)[0])
+                    self.assertIn(awaited, route_run.next_move(run, plan)[1])
 
     def test_a_missing_library_of_a_loader_gets_the_library_gesture(self):
         """Sans backend, « installer les paquets du backend » n'a pas de sens : le geste est celui

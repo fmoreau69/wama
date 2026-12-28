@@ -5893,6 +5893,10 @@ débruitage, génération de texte (une seule note de code).
      ⏳ `decision:notes-sans-decoupage` : 49 notes RÉUSSIES depuis le 20/12 ont été prises d'un seul bloc au-delà de la borne du moteur
      (Qwen3-ASR 0.6B 19, Parakeet 15, Kyutai 8, LinTO 7, dont deux textes vides) ; elles sous-notent ces moteurs. Les remesurer remplace
      des notes en base : accord de Fabien. Whisper et FrWhisper, sans borne, ne sont pas touchés.
+  8. *Un modèle à moitié chargé se rend* (même jour) : VibeVoice s'est chargé pendant qu'un autre modèle prenait la carte (15 min de
+     chargement, 11 Go sur 15,5, le reste sur le processeur). L'enveloppe commune des chargements le rend désormais et la tâche attend sa
+     place (`common/backends/base._spilled_gb`), sauf s'il est plus grand que la carte ; son empreinte ne s'apprend plus trop petite.
+     Garde : `tests_vram_ledger`. ⚠ Limite : seul un modèle réparti par `device_map` se voit ; un moteur qui déborde autrement, non.
 
 ---
 

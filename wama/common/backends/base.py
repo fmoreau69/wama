@@ -115,6 +115,8 @@ _GOV_ALLOC = "_wama_governor_allocated"
 # En dessous, la mesure est jugée non concluante (chargement paresseux) et l'on
 # retombe sur `recommended_vram_gb`.
 _MEASURE_FLOOR_GB = 0.1
+#: Ce qu'un modèle garde de la carte pour CALCULER : à moins de cette marge du total, il est réparti exprès.
+_SPILL_MARGIN_GB = 2.0
 
 
 # ── Registre des backends RÉSIDENTS (source du reclaim VRAM cross-app) ───────────
@@ -405,6 +407,24 @@ def weights_loading(instance=None, *, model=None, keys=None):
         _learn_switch_time(instance, 'load', model_loads._now() - started, model=model, keys=keys)
 
 
+def _spilled_gb(instance) -> Optional[float]:
+    """La taille (Go) d'un modèle que son chargement vient de RÉPARTIR entre la carte et la mémoire
+    centrale (`device_map="auto"`) alors qu'il tient seul sur la carte : un autre lui a pris sa place entre
+    la vérification et le chargement. None s'il est entier, ou plus grand que la carte (réparti exprès)."""
+    try:
+        for value in list(vars(instance).values()):
+            spread = getattr(value, 'hf_device_map', None)
+            if not isinstance(spread, dict) or not {'cpu', 'disk'} & {str(p) for p in spread.values()}:
+                continue
+            from wama.common.services.resource_governor import total_vram_gb
+            size = value.get_memory_footprint() / 1024 ** 3
+            if size < total_vram_gb() - _SPILL_MARGIN_GB:
+                return size
+    except Exception:
+        logger.debug("Répartition du modèle illisible", exc_info=True)
+    return None
+
+
 def _wrap_load(func):
     """Déclare l'empreinte VRAM au gouverneur après un chargement réussi, et apprend sa durée."""
     if getattr(func, _WRAPPED, False):
@@ -429,6 +449,14 @@ def _wrap_load(func):
         from wama.common.utils import model_loads
         with model_loads.loading() as outermost:
             result = func(self, *args, **kwargs)
+        spilled = None if result is False or no_local else _spilled_gb(self)
+        if spilled:
+            # Gardé ainsi, il servait à moitié sur le processeur toutes les cards suivantes, et son
+            # empreinte s'apprenait trop petite (2026-12-28, VibeVoice : 11 Go sur 20, une heure par card).
+            from wama.common.utils.task_skeleton import ServiceNotReady
+            self.unload()
+            raise ServiceNotReady(f"la place du modèle ({spilled:.0f} Go) a été prise sur la carte pendant "
+                                  "son chargement : la tâche l'attend", countdown=60)
         if result is not False and not no_local:
             _learn_switch_time(self, 'load', time.monotonic() - started, held_before,
                                noted=outermost)
