@@ -1013,6 +1013,16 @@ class SeveralValuesOfAnySettingTest(SimpleTestCase):
         self.assertTrue(_holds(item, 'gate', ['on', 'off']))
         self.assertFalse(_holds(item, 'mode', ['on', 'off']), 'a text column keeps one value')
 
+    def test_the_nightly_gesture_compares_several_values_as_a_list_not_as_a_text(self):
+        """2026-12-28 : the ⚙ shows `["a","b"]`, the card holds `["a", "b"]` — one same setting. The
+        gesture `<app>.settings` called it a mismatch as soon as the first card held several models."""
+        from wama.common.services.ui_smoke import _same_shown_value
+        self.assertTrue(_same_shown_value('["a","b"]', '["a", "b"]'))
+        self.assertTrue(_same_shown_value('[true,false]', '[true, false]'))
+        self.assertFalse(_same_shown_value('["a","b"]', '["a", "c"]'), 'another value stays a mismatch')
+        self.assertFalse(_same_shown_value('["a"]', '["a", "b"]'), 'a value lost on the way stays one')
+        self.assertFalse(_same_shown_value('["a"', '["a"]'))
+
 
 class IntervalCoercionTest(SimpleTestCase):
     """`param_schema._coerce_interval` (2026-11-28, the `interval` type — a slider with two

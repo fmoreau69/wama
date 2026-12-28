@@ -1355,6 +1355,21 @@ def _add_after_deposit(page, field) -> bool:
         if (!b || b.disabled) return false; b.click(); return true; }"""))
 
 
+def _read_across_reload(page, js: str):
+    """What `js` reads on the page, or None when the page was RELOADING under the reading (a finished
+    card, a deposit) — then waits for the new page, so that the next reading is a true one."""
+    try:
+        return page.evaluate(js)
+    except Exception as exc:
+        if 'context was destroyed' not in str(exc):
+            raise
+        try:
+            page.wait_for_load_state('load', timeout=30000)
+        except Exception:
+            pass
+        return None
+
+
 def _cards_after_mount(page, ids_js: str, floor_ms: int = 4500, deadline_s: float = 45.0) -> list:
     """Les cards à l'écran après un dépôt de MONTAGE (`_add_after_deposit`), relues jusqu'à ce qu'il y
     en ait une, ou l'échéance. La card arrive par un POST puis, selon l'app, par un rechargement de la
@@ -1365,16 +1380,7 @@ def _cards_after_mount(page, ids_js: str, floor_ms: int = 4500, deadline_s: floa
     page.wait_for_timeout(floor_ms)
     waited = floor_ms / 1000
     while True:
-        try:
-            ids = page.evaluate(ids_js) or []
-        except Exception as exc:
-            if 'context was destroyed' not in str(exc):
-                raise
-            ids = []
-            try:
-                page.wait_for_load_state('load', timeout=30000)
-            except Exception:
-                pass
+        ids = _read_across_reload(page, ids_js) or []
         if ids or waited >= deadline_s:
             return ids
         page.wait_for_timeout(1000)
@@ -4001,11 +4007,23 @@ _JS_EMPTY_SELECTS = """() => {
 }"""
 
 
+#: Les cards EN COURS de la page, par leur id.
+RUNNING_CARDS_JS = """() => [...document.querySelectorAll('.wama-card[data-id][data-status="RUNNING" i]')]
+    .map(c => c.dataset.id)"""
+
+
 def _same_shown_value(shown, stored):
-    """Display equality: '1.0' and '1' are one number, 'True' and 'true' one boolean."""
+    """Display equality: '1.0' and '1' are one number, 'True' and 'true' one boolean, and a setting
+    held in SEVERAL values is one list whatever the spaces of its JSON (2026-12-28)."""
     a, b = str(shown), str(stored)
     if a == b or a.lower() == b.lower():
         return True
+    if a.startswith('[') and b.startswith('['):
+        import json
+        try:
+            return json.loads(a) == json.loads(b)
+        except ValueError:
+            return False
     try:
         return float(a) == float(b)
     except ValueError:
@@ -4431,7 +4449,10 @@ def check_app_settings(app: str, url_path: str):
     url = f"{BASE_URL.rstrip('/')}{url_path}"
     # The cards of the domain tab ON SCREEN: a card of a hidden tab is no element whose gear the
     # user can open, and it must not spare the mount (`IN_SHOWN_PANE_JS`).
-    IDS = IDS_SHOWN_CARDS_JS
+    # Nor is a card that RUNS : it may be another session's (2026-12-28 : a witness of the fusion, alone in
+    # the queue of the test account, was the target three times) — with none at rest, one is mounted.
+    IDS = f"""() => {{ const running = new Set(({RUNNING_CARDS_JS})());
+        return ({IDS_SHOWN_CARDS_JS}).filter((id) => !running.has(String(id))); }}"""
 
     try:
         from wama.common.utils.preview_registry import PreviewRegistry
@@ -4528,16 +4549,14 @@ def check_app_settings(app: str, url_path: str):
                     return False, (f"{len(ids0)} élément(s) en file : le ⚙ existe au contrat "
                                    "commun mais AUCUN n'est visible (card dans un lot replié, "
                                    "ou masquée) — le geste est hors de portée de l'utilisateur")
-                # Une card EN COURS refuse ses réglages à bon droit (400 « en cours ») — et c'est
-                # un état LÉGITIME du compte de test pendant une campagne (2026-10-03 : #282 du
-                # composer, génération YuE2 en file derrière 25 transcriptions, a fait rougir ce
-                # geste deux fois). On vise donc d'abord une card qui n'est pas en cours
-                # (`data-status`, attribut uniforme des dix cards) ; s'il n'y en a aucune, la
-                # première reste la cible et le refus sera dit tel quel.
+                # Une card EN COURS refuse ses réglages à bon droit (400 « en cours »), et peut être
+                # celle d'une autre session : on ne vise que les cards au repos (`IDS`).
                 SEL_IDLE = ('.wama-card[data-id]:not([data-status="RUNNING" i]) '
                             '.settings-btn[data-id]')
-                if page.query_selector(f'{SEL_IDLE}:visible'):
+                if page.query_selector(SEL_IDLE):
                     SEL_GEAR = SEL_IDLE
+                if not page.query_selector(f'{SEL_GEAR}:visible'):
+                    _deplier_autour(page, SEL_GEAR)
 
                 avant = page.evaluate("document.querySelectorAll('.modal.show').length")
                 # Locator VISIBLE et non ElementHandle — deux corrections du 2026-08-23, chacune
@@ -4610,6 +4629,9 @@ def check_app_settings(app: str, url_path: str):
                         demi = (" ; ⚠ MOITIÉ — pas de bouton « Enregistrer » au contrat du pied "
                                 "commun (`_settings_modal_footer.html`)")
                     else:
+                        # Une card d'AUTRUI peut déjà tourner dans la file du compte de test (le témoin
+                        # de fusion d'une autre session, 2026-12-28) : seul compte ce qui a DÉMARRÉ ici.
+                        deja = set(page.evaluate(RUNNING_CARDS_JS))
                         bouton.click(timeout=8000)
                         try:
                             # `doSave` ferme la modale au succès : attendre l'ÉTAT.
@@ -4622,12 +4644,13 @@ def check_app_settings(app: str, url_path: str):
                                            f"({echecs[0]}) — la modale poste dans le vide")
                         # Le geste ne doit RIEN avoir lancé (contrat du pied : seul
                         # `.btn-success` démarre). On le VÉRIFIE au lieu de s'y fier.
-                        lances = page.evaluate(
-                            "() => document.querySelectorAll("
-                            "'.wama-card[data-status=\\\"RUNNING\\\"]').length")
+                        en_cours = _read_across_reload(page, RUNNING_CARDS_JS)
+                        if en_cours is None:       # rechargée sous la lecture : relire la page neuve
+                            en_cours = page.evaluate(RUNNING_CARDS_JS)
+                        lances = sorted(set(en_cours) - deja)
                         if lances:
                             return False, (
-                                f"« Enregistrer » a lancé un traitement ({lances} card(s) "
+                                f"« Enregistrer » a lancé un traitement (card(s) {', '.join(lances)} "
                                 "RUNNING) — le contrat du pied commun est rompu : seul "
                                 "« Enregistrer & démarrer » doit démarrer. C'est aussi un "
                                 "risque GPU pour ce harnais (WAMA_VERIFICATION §4)")
