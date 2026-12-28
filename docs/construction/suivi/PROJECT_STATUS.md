@@ -868,7 +868,7 @@ SA CARD », revérifier, clore. Règles à `CARD_DESIGN`.
   fichiers), `tests_node_settings` (avatarizer, modeler_01).
 - **Contrôles** : `check_docs` 0 cassée, 0 périmée sur 5 566 ; `check_redundancy` 246, aucune dans ces fichiers.
 
-## §CLÔTURE — 2026-12-27 (soir), « ÉVALUATIONS : NOTE PARTAGÉE ENTRE FOURNISSEURS, QUATRE RELECTURES À NEUF, TESTS SANS ORDRE » — ✅ commité (`8b79b357c`, `cd896a97a`, `0b3b031c7`), non poussé — 🔚 finir en-fr des deux modèles d'Albert, puis le graphique du rapport de traduction
+## §CLÔTURE — 2026-12-27 (soir), « ÉVALUATIONS : NOTE PARTAGÉE ENTRE FOURNISSEURS, QUATRE RELECTURES À NEUF, TESTS SANS ORDRE » — ✅ commité (`8b79b357c`, `cd896a97a`, `0b3b031c7`), non poussé — ✅ fini le 2026-12-28 : en-fr des deux modèles d'Albert, graphique du rapport de traduction
 
 Détail et limites : `WAMA_QUALITE §10.13`, « Décisions du 2026-12-27 » ; lanceur de tests : `WAMA_VERIFICATION §11.4`.
 - ✅ La note d'un modèle sert au même modèle servi ailleurs ; le remesurer est refusé, sauf choix explicite (`--remeasure`).
@@ -954,7 +954,7 @@ file d'envoi en JS. Domiciles : `WAMA_COLLABORATION §2.2, §5.3, §7.0bis` et `
   relance garde l'ancien JS jusqu'à son rechargement ; rien d'antérieur à l'historique n'a de date ni d'auteur.
 - ⏳ `decision:lot-563-reglages` rendre au lot n° 563 de l'Anonymizer ses réglages d'avant ? Relevé fait, rien n'est modifié.
 
-## §PALIER — 2026-12-27 (nuit), « ÉVALUATIONS : CARTOGRAPHIE DE L'ENSEMBLE » — ✅ commité (`6ad1bf1bb`, `2f5af16d6`), non poussé — 🔚 finir en-fr des deux modèles d'Albert, puis le graphique du rapport de traduction
+## §PALIER — 2026-12-27 (nuit), « ÉVALUATIONS : CARTOGRAPHIE DE L'ENSEMBLE » — ✅ commité (`6ad1bf1bb`, `2f5af16d6`), non poussé — ✅ fini le 2026-12-28 : en-fr des deux modèles d'Albert, graphique du rapport de traduction
 
 Demande de Fabien : vérifier en profondeur les lots d'évaluation, les mesures et les tests de nuit. Détail, chiffres et restes : `WAMA_QUALITE §10.14` ; nuit : `WAMA_VERIFICATION §12.13`.
 - ✅ Sept défauts corrigés, dont plusieurs perdaient des mesures en silence ; puis cinq points d'une relecture à neuf (`2f5af16d6`, lui-même non relu).
@@ -1014,3 +1014,19 @@ l'originale n'est jamais touchée. Règles, table des classeurs, effacement et l
   `synthesizer…BarkIsInstalledByTheRouteTest` ; `composer…TheWriteButtonLivesOnTheFieldTest` (401 au lieu de 403).
 - **Restent** : étape 2 (suivre l'originale ; se détacher quand le partage est retiré ou l'originale supprimée) ; étape 3
   (consulter et comparer les versions entre tous les participants, en reprendre une) ; `decision:lot-563-reglages` inchangée.
+
+## §CLÔTURE — 2026-12-28 (après-midi), « ÉVALUATIONS ET NUIT ENCHAÎNÉE : DEUX RELECTURES À NEUF » — ✅ commité (`eec6fb7e3`, `f9e29853a`, `3763780df`, `182ad72fd`, `8977cc29d`, `506ec6f77`), non poussé — 🔴 relancer WAMA (beat ET workers) avant la nuit — 🔚 lire la première nuit enchaînée
+
+- 🔴 **Le planning en service est ARRÊTÉ depuis 14:27:48** (défaut de `eec6fb7e3`, corrigé par `8977cc29d`, observé dans `logs/celery-beat.log`) : sans relance,
+  ni sauvegarde, ni purge, ni tests, ni action programmée. Relancé avant 01:30, la nuit suit son cours ; après, l'enchaînement part aussitôt.
+- ✅ **Nuit** (`WAMA_VERIFICATION §12.14`) : sauvegardes → relance des incomplètes → purge → tests ; la purge exige la preuve que médias et base sont
+  sauvegardés dans son passage, sinon elle est reportée à la nuit suivante et le dit (décisions de Fabien du jour).
+- ✅ **Mesures** (`WAMA_QUALITE §10.14`) : une mesure s'arrête à l'échéance, reprend la nuit suivante, garde son rang parmi les tests dus, se nomme dans la file.
+- 📏 **Traduction** : 12 modèles au rapport, dont 7 sur les 28 paires ; Albert terminé. Restent quatre modèles locaux, une paire chacun, posés par les nuits :
+  qwen4, qwen3.8, Gemma 4 31B QAT, Muse-Glimmer. Autres mesures dues : quatre lectures de pages, sept bancs du code, un lot du Transcriber.
+- **Preuves** : 22 contre-épreuves rouges sur ces trois derniers commits. ⚠ `506ec6f77` n'est pas relu à neuf (ses gardes seules le tiennent).
+- **Rouges connus, laissés** : `tests_tool_api_coverage` (2 : budget des routes sans outil 95 contre 94) ; `tests_limits.LimitsPageTest` (4) et
+  `tests_media_tests_hygiene` (4), par le compte `wama_nightly_test` resté dans la base de TEST le 27/12 — Fabien : à la session qui l'a créé.
+- ⏳ À lire après la première nuit : heures des étapes (`[chain]`), mesures placées. ⏳ Restes à leur ligne : témoin de vie de `beat`, calendrier de la purge
+  reportée (`§12.14`) ; `decision:mesures-taches-sans-ensemble`, cases périmées, supervision des mesures (`§10.14`).
+- 🔴 Héritage : migration 0039 de `model_manager` non commitée (Fabien : on ne commite pas les migrations) ; `imager_01` à régénérer.
