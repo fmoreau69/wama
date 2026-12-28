@@ -3348,7 +3348,7 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     la bande). Statuts du point 7 : `agree`, `resolved` (majorité stricte), `conflict` (pas de majorité :
 >     la moins isolée est gardée), `untranscribed` (la majorité n'a rien transcrit là ; rien n'est gardé).
 >     Les champs propres au texte d'un segment (`words`, `confidence`) ne suivent pas un texte venu
->     d'ailleurs. ⚠ Au grain du SEGMENT, pas du mot : l'alignement mot à mot (ROVER proprement dit) reste ⏳.
+>     d'ailleurs. ⚠ Au grain du SEGMENT, pas du mot (mot à mot ✅ le 2026-12-28, `cb1855b59`, ci-dessous).
 >     *(Le jour même, plus bas : l'ACCORD est établi mot à mot ; le VOTE reste au grain du segment, et
 >     les champs du texte viennent désormais de la version qui l'a dit.)*
 >     ✅ **Le vote se fait MOT À MOT depuis le 2026-12-28** — le vote par segment était faux sur de vraies
