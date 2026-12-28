@@ -351,6 +351,10 @@ commit de code, citer son verdict ; sinon le refaire.
   RÉSERVÉE des tests nocturnes, tâche connue de Celery). ⚠ Vécu 03→04/10 : une purge horaire
   posée en `crontab(minute=20)` est restée rouge deux jours sans être vue — le contrôle
   existait, la suite n'avait pas été lancée. Un battement fréquent se déclare en INTERVALLE.
+  🔴 **Un TYPE de rendez-vous neuf se prouve par l'ordonnanceur, pas par son `is_due`** (vécu le 2026-12-28) : une étape
+  « après une autre » rendait « pas due, revoir dans 3600 s » ; au bout d'une heure elle passait en tête de la liste de `beat`
+  et arrêtait TOUT le planning, 201 tests verts. ✅ Faire tourner le vrai `Scheduler.tick()` sur le vrai planning, heure simulée
+  sur plus d'un jour ; et relire à neuf AVANT de demander la relance, pas après.
 - Un REGISTRE NUMÉROTÉ partagé a reçu des entrées (décisions `D<n>` de `WAMA_DATA_WORLD`,
   trous, `R<n>` de `REMOVAL_LEDGER`) → **vérifier l'unicité des numéros** :
   `grep -o "^| ~*D[0-9]*~*" <fichier> | sort | uniq -d` doit être vide.
