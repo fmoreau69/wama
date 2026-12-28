@@ -2221,9 +2221,10 @@ def api_model_measure(request):
         return JsonResponse({'success': False, 'error': "modèle non installé : rien à mesurer"},
                             status=400)
     if data.get('dry_run'):
-        return JsonResponse({'success': True, 'dry_run': True, **enroll(model.model_key, dry_run=True)})
+        return JsonResponse({'success': True, 'dry_run': True,
+                             **enroll(model.model_key, dry_run=True, retry=True)})
     return JsonResponse({'success': True, 'model': model.model_key,
-                         'queued': bool(queue_enrollment([model.model_key]))})
+                         'queued': bool(queue_enrollment([model.model_key], retry=True))})
 
 
 @login_required

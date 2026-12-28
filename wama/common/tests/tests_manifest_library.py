@@ -505,13 +505,27 @@ class LibraryEnvironmentsManifestTest(TestCase):
         from wama.common.manifests.builtin import library
         corpus = {'manifest_kind': 'library', 'key': 'huggingface_hub', 'body': {
             'install': {'pip': 'huggingface_hub==0.36.2'}}, 'source': {'type': 'extracted'}}
-        settled = {'environment': {'environment': 'flux', 'new': True,
-                                   'companions': ['huggingface-hub==1.33.0', 'ghost-dist==1.0']}}
+        settled = {'environment': {'environment': 'flux', 'new': True, 'companions': [
+            'huggingface-hub==1.33.0', 'new-dist==2.0', 'ghost-dist==1.0']}}
+        # 2026-12-28 : a package installed nowhere is declared from what PyPI publishes of THAT
+        # version — four of the eleven of a measured stack were only said, and the build refused them.
+        published = {'name': 'new-dist', 'version': '2.0', 'info': {
+            'license_expression': 'MIT', 'summary': 'New', 'requires_python': '>=3.10',
+            'project_urls': {'Source': 'https://example.org/new'},
+            'requires_dist': ['idna>=3', "extra-lib; extra == 'all'"]}}
         with self._corpus({'huggingface_hub': corpus}), \
-                patch.object(library, 'extract_library', return_value=None):
+                patch.object(library, 'extract_library', return_value=None), \
+                patch('wama.common.services.library_index.published_release',
+                      side_effect=lambda dist, version='': published if (dist, version)
+                      == ('new-dist', '2.0') else None):
             manifests, notes = library.companion_manifests(settled)
-        self.assertEqual([{'flux': 'huggingface_hub==1.33.0'}],
+        self.assertEqual([{'flux': 'huggingface_hub==1.33.0'}, {'flux': 'new-dist==2.0'}],
                          [m['body']['install']['environments'] for m in manifests])
+        new = manifests[1]
+        self.assertEqual([], library.validate_library_body(new['body']))
+        self.assertEqual(('MIT', 'https://example.org/new', ['idna'], '>=3.10'),
+                         (new['body']['identity']['license'], new['body']['identity']['repository'],
+                          new['body']['dependencies'], new['body']['install']['requires_python']))
         self.assertEqual('huggingface_hub==0.36.2', manifests[0]['body']['install']['pip'],
                          'the reference keeps its own version')
         self.assertEqual('authored', manifests[0]['source']['type'])

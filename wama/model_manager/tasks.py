@@ -201,7 +201,7 @@ def flag_unused_models_task():
 
 
 @shared_task(name='model_manager.enroll_models')
-def enroll_models_task(keys):
+def enroll_models_task(keys, retry: bool = False):
     """
     Fait ENTRER des modèles dans les mesures déjà en place de leur tâche (`WAMA_QUALITE §10.13`,
     M2) : une card de plus dans chaque lot d'évaluation, un passage de plus de chaque banc rangé
@@ -209,7 +209,7 @@ def enroll_models_task(keys):
     leur app, les bancs sur la file GPU (`replay_bench_task`) — d'où la file `default`.
     """
     from .services.model_evaluation import enroll
-    return [enroll(key) for key in (keys or [])]
+    return [enroll(key, retry=retry) for key in (keys or [])]
 
 
 @shared_task(name='model_manager.resume_held_measures')

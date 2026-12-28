@@ -46,7 +46,8 @@ class Command(BaseCommand):
             for key in dict.fromkeys(keys):
                 # Le choix explicite ne vaut que pour les modèles NOMMÉS, jamais pour un rattrapage.
                 result = enroll(key, dry_run=o['dry_run'],
-                                remeasure=o['remeasure'] and key in o['enroll'])
+                                remeasure=o['remeasure'] and key in o['enroll'],
+                                retry=key in o['enroll'])
                 if result.get('error'):
                     self.stderr.write(f"{key} : {result['error']}")
                     continue

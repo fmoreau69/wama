@@ -84,8 +84,17 @@ class BenchEntryTest(TestCase):
             evaluation.enroll('test:up-new')
             again = evaluation.enroll('test:up-new')
             night = evaluation.catch_up()
-        self.assertEqual(delay.call_count, 1)
+            # Asked for by a person, it is still queued once…
+            asked = evaluation.enroll('test:up-new', retry=True)
+            self.assertEqual(delay.call_count, 1)
+            # … but what FAILED runs again when they ask, never by itself before its delay (2026-12-28 :
+            # six measures failed on a defect fixed the same day, and « Mesurer » refused them a week).
+            evaluation.note_entry('test:up-new', self._set().key, 'shapes do not match')
+            self.assertEqual([], evaluation.enroll('test:up-new')['entered'])
+            self.assertEqual(1, len(evaluation.enroll('test:up-new', retry=True)['entered']))
+        self.assertEqual(delay.call_count, 2)
         self.assertEqual(again['entered'], [])
+        self.assertEqual(asked['entered'], [])
         self.assertTrue(again['skipped'][0]['pending'])
         self.assertEqual(night['entered'], 0)
 
@@ -431,7 +440,7 @@ class BenchEntryTest(TestCase):
                                     content_type='application/json').json()
         self.assertEqual([e['set'] for e in preview['entered']], [self._set().key])
         self.assertTrue(sent['queued'])
-        queued.assert_called_once_with(['test:up-new'])
+        queued.assert_called_once_with(['test:up-new'], retry=True)
 
     def test_a_model_measured_at_another_provider_enters_on_explicit_choice_only(self):
         """2026-12-27 (Fabien : « un refus automatique, mais la possibilité de le faire par décision et

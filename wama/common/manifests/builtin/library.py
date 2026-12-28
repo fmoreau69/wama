@@ -596,7 +596,42 @@ def extract_library(key: str) -> Optional[dict]:
     if dist is None:
         return None
 
-    meta = dist.metadata
+    role = declared_role(dist.name) or declared_role(key)
+    if not role and corpus_manifest(key) is None and corpus_manifest(dist.name) is None:
+        role = registry_role(key)
+    return _manifest_of_metadata(
+        dist.metadata, dist.name, dist.version, dist.requires, role=role,
+        console=sorted(ep.name for ep in dist.entry_points if ep.group == 'console_scripts'),
+        ref=f'importlib.metadata:{dist.name}=={dist.version}')
+
+
+def published_manifest(pin: str) -> Optional[dict]:
+    """Le manifeste d'une distribution qui n'est installée NULLE PART, d'après ce que PyPI en publie à la
+    version de `pin` (`library_index.published_release`) : les mêmes faits, extraits de la même façon
+    que d'un paquet installé (`extract_library`). None si PyPI ne répond pas."""
+    from email.message import Message
+
+    from wama.common.services.library_index import published_release
+    release = published_release(spec_distribution(pin), version=pin.partition('==')[2])
+    if release is None:
+        return None
+    info, meta = release['info'], Message()
+    for header, field in (('License-Expression', 'license_expression'), ('License', 'license'),
+                          ('Author', 'author'), ('Author-email', 'author_email'), ('Summary', 'summary'),
+                          ('Home-page', 'home_page'), ('Requires-Python', 'requires_python')):
+        if info.get(field):
+            meta[header] = str(info[field])
+    for name, url in (info.get('project_urls') or {}).items():
+        meta['Project-URL'] = f'{name}, {url}'
+    for classifier in info.get('classifiers') or ():
+        meta['Classifier'] = classifier
+    return _manifest_of_metadata(meta, release['name'], release['version'], info.get('requires_dist'),
+                                 ref=f"pypi:{release['name']}=={release['version']}")
+
+
+def _manifest_of_metadata(meta, name: str, version: str, requires, *, ref: str, role: str = '',
+                          console=()) -> dict:
+    """Le manifeste que disent les métadonnées d'une distribution, installée ou publiée."""
     urls = {}
     for ligne in (meta.get_all('Project-URL') or []):
         nom, _, url = ligne.partition(',')
@@ -605,15 +640,11 @@ def extract_library(key: str) -> Optional[dict]:
              or meta.get('Home-page') or None)
 
     from wama.common.services.library_index import measured_world
-    role = declared_role(dist.name) or declared_role(key)
-    if not role and corpus_manifest(key) is None and corpus_manifest(dist.name) is None:
-        role = registry_role(key)
-    console = sorted(ep.name for ep in dist.entry_points if ep.group == 'console_scripts')
-    deps = dependency_names(dist.requires)
+    deps = dependency_names(requires)
 
     body = {
         'identity': {
-            'version': dist.version,
+            'version': version,
             'license': licence_courte(meta),
             # `Author` est souvent vide au profit de `Author-email` (« Nom <a@b.c> ») dans les
             # métadonnées PyPI modernes : on prend le premier des deux qui est renseigné plutôt
@@ -627,10 +658,10 @@ def extract_library(key: str) -> Optional[dict]:
             **({'role': role} if role else {}),
         },
         'install': {
-            'pip': f"{dist.name}=={dist.version}",
+            'pip': f"{name}=={version}",
             'requires_python': meta.get('Requires-Python') or None,
         },
-        'entry_points': {'console_scripts': console} if console else {},
+        'entry_points': {'console_scripts': list(console)} if console else {},
         'dependencies': deps,
         # Non extractible mécaniquement (GPU/OS/points d'entrée sémantiques) : rempli par
         # le rôle wama-dev-ai (§7.4-4), jamais inventé ici.
@@ -639,16 +670,16 @@ def extract_library(key: str) -> Optional[dict]:
 
     return {
         'manifest_kind': 'library',
-        'key': dist.name,
+        'key': name,
         'schema_version': '1.0',
-        'name': dist.name,
+        'name': name,
         'description': (meta.get('Summary') or '')[:500],
         # Le monde du code qui l'importe, MESURÉ (`library_index.measured_world`, 2026-11-17) :
         # `transverse` dès que le substrat ou plusieurs mondes s'en servent.
-        'world': measured_world(dist.name),
+        'world': measured_world(name),
         'visibility': 'public',
         'projects': [],
-        'source': {'type': 'extract', 'ref': f'importlib.metadata:{dist.name}=={dist.version}'},
+        'source': {'type': 'extract', 'ref': ref},
         'body': body,
     }
 
@@ -756,8 +787,9 @@ def companion_manifests(settled: dict) -> tuple:
     """Les manifestes des AUTRES librairies de la pile d'un environnement neuf (`environment_answer`,
     `companions`) — chacune déclarée dans cet environnement, à la version mesurée : `(manifestes,
     notes)`. Le manifeste est celui du corpus quand il existe, sinon celui que la route extrait du
-    paquet installé dans la référence (`extract_library`, comme `manifest_export`) ; une distribution
-    que la référence ne porte pas n'a pas de manifeste à extraire — la note le dit, et la
+    paquet installé dans la référence (`extract_library`, comme `manifest_export`), et pour une
+    distribution qu'elle ne porte pas, celui que PyPI publie (`published_manifest`, 2026-12-28 : quatre
+    des onze paquets de la pile de Cohere) ; sans réponse de PyPI, la note le dit, et la
     construction refusera de l'écrire tant qu'elle n'est pas déclarée. Comme une dorsale vient avec
     son adaptateur : chacune se valide, et sans elles la pile ne se construit pas."""
     import copy
@@ -789,11 +821,11 @@ def companion_manifests(settled: dict) -> tuple:
         manifest = copy.deepcopy(by_distribution.get(distribution))
         if manifest is None:
             try:
-                manifest = extract_library(distribution)
+                manifest = extract_library(distribution) or published_manifest(pin)
             except Exception:  # noqa: BLE001 — la note dit ce qui manque, rien n'est deviné
                 manifest = None
         if not manifest:
-            notes.append(f"{pin} : aucune librairie au corpus ni paquet dans la référence — à "
+            notes.append(f"{pin} : aucune librairie au corpus, ni paquet dans la référence, ni fiche lue sur PyPI — à "
                          f"proposer (run_librarian) avant de construire « {environment} »")
             continue
         install = manifest.setdefault('body', {}).setdefault('install', {})

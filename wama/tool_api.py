@@ -2707,7 +2707,8 @@ def measure_model(user, model_key: str, dry_run: bool = False) -> dict:
     (same reference, same sample, same threshold). Only this model's processing is paid; it gains
     its internal quality score AND its learned speed, which the automatic choice and the
     fast/quality slider read. Installing a model already does it by itself: use this tool when the
-    user asks to measure, re-measure or compare a model that is installed.
+    user asks to measure, re-measure or compare a model that is installed. A measure that FAILED is
+    run again by this call, on its own card; the scores already taken are never redone.
 
     Args:
         model_key: catalogue key of the installed model (as list_ai_models gives it).

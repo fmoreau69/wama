@@ -282,13 +282,15 @@ def queued_work(now=None) -> list:
 
 def enroll(model_key: str, *, dry_run: bool = False, limit: int = 0,
            sets: Optional[List[EvaluationSet]] = None, deadline=None,
-           remeasure: bool = False) -> dict:
+           remeasure: bool = False, retry: bool = False) -> dict:
     """Fait ENTRER `model_key` dans chaque ensemble de sa tâche qui ne l'a pas encore mesuré.
     Rend `{model, entered: [...], skipped: [...]}` ; `dry_run` : ce qui serait fait, sans geste ;
     `limit` : au plus autant d'entrées, 0 = toutes ; `deadline` : l'échéance de la campagne de
     nuit — sans elle, un banc joué la nuit seulement (`night_only`) est laissé à la nuit, et dit
     (`at_night`). Un modèle déjà noté là où il est servi ailleurs est écarté, et dit
-    (`measured_on`, `measured_elsewhere`) — sauf `remeasure`, le choix explicite."""
+    (`measured_on`, `measured_elsewhere`) — sauf `remeasure`, le choix explicite. `retry` : une
+    personne le DEMANDE — ce qui a échoué se rejoue sans attendre `ENTRY_RETRY_DAYS` (sa cause a pu
+    être corrigée) ; une entrée en file, jamais."""
     from wama.model_manager.models import AIModel
     model = AIModel.objects.filter(model_key=model_key).first()
     if model is None:
@@ -316,7 +318,7 @@ def enroll(model_key: str, *, dry_run: bool = False, limit: int = 0,
                             'reason': s.night_only})
             continue
         entry = recent_entry(model, s)
-        if entry is not None:
+        if entry is not None and not (retry and entry.get('error')):
             skipped.append({'set': s.key, 'label': s.label, 'pending': True,
                             'reason': (f"échec du {entry['at'][:10]} : {entry['error']}"
                                        if entry.get('error')
@@ -448,15 +450,16 @@ def resume_held(now=None) -> dict:
     return {'entered': entered, 'errors': errors}
 
 
-def queue_enrollment(keys) -> list:
+def queue_enrollment(keys, retry: bool = False) -> list:
     """Met en file l'entrée IMMÉDIATE des modèles `keys` — l'installation, le bouton « Mesurer… »,
-    l'outil de l'assistant. Best-effort, comme le banc tiers."""
+    l'outil de l'assistant ; `retry` : ces deux-là, une demande explicite (`enroll`). Best-effort,
+    comme le banc tiers."""
     keys = [k for k in (keys or []) if k]
     if not keys:
         return []
     try:
         from wama.model_manager.tasks import enroll_models_task
-        enroll_models_task.delay(keys)
+        enroll_models_task.delay(keys, **({'retry': True} if retry else {}))
         return keys
     except Exception as e:
         logger.warning('[measures] entrée non mise en file après installation : %s', e,
