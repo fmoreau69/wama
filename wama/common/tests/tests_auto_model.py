@@ -1245,6 +1245,20 @@ class MultiTaskDomainDrawTest(TestCase):
             self.assertEqual('FALLBACK', resolve_model_choice(
                 'auto', spec={'task': 'image-to-3d,text-to-music'}, fallback='FALLBACK'))
 
+    def test_an_input_no_model_of_the_tasks_reads_never_opens_their_category(self):
+        """2026-12-28 — a photo given to « create a character, or an object from a photo » while no
+        installed model read a photo : a DEPTH model was drawn, of the same category. Nothing fits
+        → the fallback; a model whose inputs fit is still drawn."""
+        for given, expected in ((['work_image'], 'FALLBACK'), ([], 'enhancer:up2')):
+            for task in ('upscale,inpainting', 'upscale'):
+                AIModel.objects.filter(model_key='enhancer:up2').update(
+                    capabilities={'task': 'upscale', 'inputs_required': []})
+                AIModel.objects.filter(model_key='enhancer:up4').delete()
+                with self.subTest(given=given, task=task):
+                    self.assertEqual(expected, resolve_model_choice(
+                        'auto', spec={'task': task}, fallback='FALLBACK',
+                        available_inputs=given, consumes=given))
+
 
 class DeclaredNeedsTest(TestCase):
     """2026-10-14 — the element's NEED (`options_resolution.needs`, {capability: field}) bounds

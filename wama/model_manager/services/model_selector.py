@@ -1700,8 +1700,11 @@ def select_model_id(source: Optional[str] = None, requires=None,
             if mt:
                 kwargs['model_type'] = mt
         if modality or task or consumes or available_inputs is not None:
+            # Par capacité, le listage est STRICT (2026-12-28) : une photo à mettre en volume, aucun
+            # modèle de la tâche pour la lire → un modèle de PROFONDEUR tiré à la place (même
+            # catégorie, « vision »).
             ids = [d['id'] for d in get_registry_models(
-                source, modality=modality, task=task,
+                source, modality=modality, task=task, strict=not source,
                 available_inputs=available_inputs, consumes=consumes,
                 model_type=kwargs.get('model_type'),
                 cloud_keys=kwargs.get('cloud_keys'), user=kwargs.get('user'))[1]]
@@ -1791,7 +1794,8 @@ def get_registry_models(source: Optional[str] = None, allowed_ids=None,
                         downloaded_only: bool = False,
                         requires=None, modality: Optional[str] = None,
                         task: Optional[str] = None, available_inputs=None, consumes=None,
-                        model_type: Optional[str] = None, cloud_keys=None, user=None):
+                        model_type: Optional[str] = None, cloud_keys=None, user=None,
+                        strict: bool = False):
     """
     (choices, info) pour le <select> d'une app, PILOTÉ par le registre AIModel (verrou n°1).
 
@@ -1799,6 +1803,8 @@ def get_registry_models(source: Optional[str] = None, allowed_ids=None,
     aucun modèle distant n'est listé, comme avant le verrou levé.
     `user` : le compte qui regarde — seuls les modèles qu'il voit sont listés (même contrat que
     `select_model`, `ROADMAP §29` étape 3).
+    `strict` (2026-12-28) : rien ne convient → une liste VIDE, jamais la liste non filtrée. Un menu
+    s'accommode de la seconde ; un tirage (`select_model_id`) va CHARGER ce qu'on lui rend.
 
     - choices : [(model_id, nom)]  — model_id = model_key sans le préfixe "source:"
     - info    : [{id, name, description, vram, capabilities, downloaded}]
@@ -1905,7 +1911,8 @@ def get_registry_models(source: Optional[str] = None, allowed_ids=None,
               and _supports(m, requires, None)
               and (modality is None or modality in ((m.capabilities or {}).get('modalities') or []))
               and matches_inputs(m, available_inputs, task, consumes)]
-    if (requires or modality or tasks or consumes or available_inputs is not None) and not models:
+    if (not strict and not models
+            and (requires or modality or tasks or consumes or available_inputs is not None)):
         # Le catalogue n'a pas (encore) les capacités — typiquement avant le premier
         # `sync_models` qui suit un enrichissement de l'ingest. On sert la liste NON filtrée
         # plutôt qu'un <select> vide : dégrader la précision, jamais la disponibilité.

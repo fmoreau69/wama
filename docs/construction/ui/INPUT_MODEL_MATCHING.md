@@ -501,6 +501,10 @@ RÉSULTAT —, ouverte par une CAPACITÉ d'app :
   restriction » pour `select_model`) ; mesuré : `musetalk-v1.0`. `select_model_id` rend
   désormais le repli. Touche toute app qui tire par entrées (imager img2vid, composer…).
   Garde `EmptyDrawFallsBackTest`, contre-épreuve faite.
+  🔴 **Le même défaut restait ouvert au tirage PAR CAPACITÉ** (2026-12-28) : quand rien ne convient, le listage rend une
+  liste NON filtrée — juste pour un menu, faux pour un tirage qui va charger le modèle. Vécu : une photo d'objet sans
+  modèle pour la lire tirait un modèle de PROFONDEUR (même catégorie, « vision »). `get_registry_models(strict=True)`
+  sans app nommée ; 1 075 tirages par tâche et 480 d'apps comparés, aucun ne change (aucune app ne tire plus par app nommée).
 
 ### 6.9 Partitions, et les modèles du SELECT qui ouvrent des ports (2026-10-01)
 
