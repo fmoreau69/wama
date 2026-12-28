@@ -5836,13 +5836,13 @@ débruitage, génération de texte (une seule note de code).
 7. ⏳ Une card RÉUSSIE sans aucune mesure tient encore la place de son modèle sans être dite (aucun cas en base) ; le rapport d'une
    nuit complétée garde dans `planned.minutes` la durée du premier plan (aucun lecteur).
 8. ⏳ Cohere Transcribe 2.0 est installé sans moteur déclaré : à mener par `/route-modele`, ou à retirer.
-
----
 - ⏳ **Un refus « ne tiendra jamais » peut n'être que du moment** (relevé le 2026-12-28 après la relance) : les 16 cards de
   VibeVoice-ASR-HF des lots FLEURS ont été refusées à 14:07 (15,5 Go demandés, 10,5 « au mieux ») ; à 15:00 la même mesure
   (`resource_governor.card_ceiling_gb`) rend 22,0. Rien n'est perdu : échec récent, reprise d'office au bout de
   `ENTRY_RETRY_DAYS` (7 jours). À faire : un besoin qui tient sur la carte VIDE s'attend, il ne s'échoue pas
   (`task_skeleton._differer_faute_de_vram`, cas (a) contre (b)). ⚠ Ce qui tenait les 11,5 Go à 14:07 n'est pas établi.
+
+---
 
 ## Voir aussi
 - `docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F4b` — le plan acté de la
