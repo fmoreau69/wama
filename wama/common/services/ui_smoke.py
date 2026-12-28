@@ -3454,7 +3454,11 @@ _ATTACH_PORTS = """(() => {
     if (!card || !window.WamaInputSlots) return null;
     return { card: card.id, ports: WamaInputSlots.filePorts(card).map(p => {
         const input = document.getElementById(p.inputId);
+        const pane = document.querySelector('[data-port-input="' + p.inputId + '"]');
+        const box = pane && pane.querySelector('[data-one-card-box]');
         return { id: p.id, input: p.inputId, multiple: input.multiple,
+                 several: !!(pane && pane.hasAttribute('data-port-several')),
+                 sets: box ? (box.getAttribute('data-one-card-sets') || '') : null,
                  accept: input.getAttribute('accept') || '' }; }) };
 })()"""
 _DROP_ON_PORT = """([input, files]) => { const dt = new DataTransfer();
@@ -3473,6 +3477,10 @@ def check_app_attach_lot(app: str, url_path: str):
     `.batch_actions` ne pouvait pas le voir, il monte son lot par le fichier de lot sur ces cards.
     Le `drop` part sur la zone, avec de vrais `File` : tout ce qui suit est le code de production.
     Ne démarre AUCUN traitement ; le verdict se lit en BASE (deux éléments, un seul lot de 2).
+
+    Puis, là où la zone montre « Une seule card » (2026-12-28, `gathered_files`), le même dépôt
+    l'interrupteur posé : UN élément, sans lot de 2. Un port dont le témoin ne se réunit pas (une
+    image là où seules les vidéos vont ensemble) ne le montre pas : il est DIT, pas compté.
     """
     import base64
     import mimetypes
@@ -3499,8 +3507,9 @@ def check_app_attach_lot(app: str, url_path: str):
 
     # CHAQUE port qui prend plusieurs fichiers (2026-11-18, Fabien : « plusieurs partitions » — le
     # port secondaire du composer comme son principal), une page fraîche chacun.
-    def deposit(rank):
-        """(ok, détail, nombre de ports multiples) — le lot déposé sur le `rank`-ième d'entre eux."""
+    def deposit(rank, together=False):
+        """(ok, détail, nombre de ports multiples) — le lot déposé sur le `rank`-ième d'entre eux ;
+        `together` : l'interrupteur « Une seule card » posé."""
         known = set(model.objects.values_list('id', flat=True))
         errors = []
         with sync_playwright() as p:
@@ -3517,7 +3526,9 @@ def check_app_attach_lot(app: str, url_path: str):
                 if not card:
                     raise SkipScenario("la card ne déclare pas `data-wama-depot=attache` : un dépôt y "
                                        "crée lui-même ses éléments (`.import`, `.batch_actions`)")
-                several = [port for port in card['ports'] if port['multiple']]
+                # Un port de CONTEXTE prend plusieurs fichiers POUR une card (`data-port-several`) : il ne
+                # fait jamais de lot (relevé le 2026-12-28 : `describer.attach_lot` rouge depuis son ajout).
+                several = [port for port in card['ports'] if port['multiple'] and not port['several']]
                 if not several:
                     raise SkipScenario("aucun port `multiple` sur cette card")
                 main = several[rank]
@@ -3534,10 +3545,31 @@ def check_app_attach_lot(app: str, url_path: str):
                                      main['input'])
                 if held != 2:
                     return False, f"2 fichiers déposés sur « {main['id']} », le port en garde {held}", len(several)
+                # L'interrupteur se montre SI ET SEULEMENT SI les fichiers vont ensemble (`sets`, la
+                # déclaration servie) ; il se manie sur la card dépliée, comme par l'utilisateur.
+                suffix = files[0].suffix.lower()
+                goes = main['sets'] is not None and (not main['sets'] or any(
+                    suffix in found.split(',') for found in main['sets'].split(';')))
+                switch = page.locator(f"[data-port-input='{main['input']}'] [data-one-card]")
+                if goes or switch.count():
+                    tab = page.locator(f"#{card['card']} [data-port-tab='{main['id']}']")
+                    _deplier_autour(page, f"#{card['card']} [data-port-tab]" if tab.count()
+                                    else f"[data-port-input='{main['input']}'] [data-files-meta]")
+                    if tab.count():
+                        tab.first.click()
+                shown = bool(switch.count()) and switch.is_visible()
+                if shown != goes:
+                    return False, (f"« {main['id']} » : interrupteur « Une seule card » "
+                                   f"{'montré' if shown else 'absent'} pour deux {suffix}"), len(several)
+                if shown:
+                    switch.set_checked(together)
+                elif together:
+                    return None, f"« {main['id']} » : deux {suffix} ne se réunissent pas, une card chacun", len(several)
                 meta = page.evaluate("(id) => document.querySelector('[data-port-input=\"' + id + '\"] "
                                      "[data-files-meta]').textContent", main['input'])
-                if 'un lot de 2' not in meta:
-                    return False, f"« {main['id']} » : la card n'annonce pas le lot : « {meta} »", len(several)
+                said = 'une seule card' if together else 'un lot de 2'
+                if said not in meta:
+                    return False, f"« {main['id']} » : la card n'annonce pas « {said} » : « {meta} »", len(several)
                 prompt = page.locator(f"#{card['card']} textarea")
                 if prompt.count():
                     prompt.first.fill('witness')    # sans consigne, l'imager décrirait chaque image
@@ -3550,8 +3582,19 @@ def check_app_attach_lot(app: str, url_path: str):
                 if not button.is_enabled():
                     raise SkipScenario(f"bouton grisé : {button.get_attribute('title') or 'entrée requise'}")
                 try:
-                    with page.expect_navigation(timeout=90000):
-                        button.click()
+                    if together:
+                        # Une card s'insère sans rechargement, et l'app peut GARDER ses fichiers au port
+                        # (le Composer : plusieurs variations d'un même morceau) : la réponse fait foi.
+                        with page.expect_response(
+                                lambda r: r.request.method == 'POST' and 'multipart/form-data'
+                                in (r.request.headers.get('content-type') or ''), timeout=90000) as added:
+                            button.click()
+                        if added.value.status >= 400:
+                            return False, (f"« {main['id']} », une seule card : refusé "
+                                           f"({added.value.text()[:200]})"), len(several)
+                    else:
+                        with page.expect_navigation(timeout=90000):
+                            button.click()
                 except PlaywrightTimeout:
                     stalled = True
                 else:
@@ -3568,6 +3611,10 @@ def check_app_attach_lot(app: str, url_path: str):
                 return None, f"« {main['id']} » non mesuré : le témoin ne remplit pas ce que le port exige ({unfit})", len(several)
             return False, f"« {main['id']} » : 2 fichiers, aucun élément ajouté (la page n'a pas rechargé)", len(several)
         created = list(model.objects.filter(id__in=_born_since(model, known)).order_by('id'))
+        if together:
+            ok = len(created) == 1 and not errors
+            return ok, (f"« {main['id']} », une seule card : 2 fichiers → {len(created)} élément(s)"
+                        + (f" ; erreur de page : {errors[0][:200]}" if errors else '')), len(several)
         if len(created) != 2:
             return False, f"« {main['id']} » : 2 fichiers → {len(created)} élément(s) en base", len(several)
         # Le lot de chaque élément par la lecture commune (`batch_of`) : la liaison `batch_item`
@@ -3591,6 +3638,10 @@ def check_app_attach_lot(app: str, url_path: str):
                 details.append(detail)
                 if ok is False:
                     break
+            for rank in range(count if False not in verdicts else 0):
+                ok, detail, _count = deposit(rank, together=True)
+                verdicts.append(ok)
+                details.append(detail)
             # Vert : aucun port en échec et au moins un port mesuré ; un port non mesuré est DIT.
             ok = False not in verdicts and True in verdicts
             return ok, ('2 fichiers par port multiple : ' if ok else '') + ' ; '.join(details)
@@ -3609,7 +3660,7 @@ def register_attach_lot_scenarios():
             id=f"{key}.attach_lot", app=label, stage="ui",
             description=f"Card d'entrée {label} : plusieurs fichiers déposés sur un port font un lot",
             run=(lambda p=path, a=label: (lambda ctx: check_app_attach_lot(a, p)))(),
-            timeout_s=240, vram_gb=0.0,
+            timeout_s=480, vram_gb=0.0,      # deux dépôts par port depuis le 2026-12-28, trois ports au composer
         )
 
 

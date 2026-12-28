@@ -112,6 +112,10 @@ def validate_app_body(body: dict) -> list[str]:
     if caps.get('instant_preview') and 'instant' not in ((proc or {}).get('endpoints') or []):
         errs.append("capabilities.instant_preview exige la route `instant` dans "
                     "processing.endpoints")
+    from wama.common.services.live_takes import KINDS
+    unknown = [k for k in caps.get('live_sources') or [] if k not in KINDS]
+    if unknown:
+        errs.append(f"capabilities.live_sources : {unknown} hors de {sorted(KINDS)} (`live_takes.KINDS`)")
     if proc and isinstance(proc, dict):
         st = proc.get('statuses')
         vocab = _status_vocab()
@@ -411,6 +415,8 @@ def _capabilities(cat: dict, app_id: str) -> dict:
             caps[c] = True
     if cat.get('arranging'):
         caps['arranging'] = cat['arranging']
+    if cat.get('live_sources'):
+        caps['live_sources'] = list(cat['live_sources'])
     # Accesseur PARTAGÉ app_capabilities(app_id) = point de bascule UNIQUE (contrat multi-instances,
     # REPRISE_2026-07-22) — plus de lecture directe de `conventions`. Repli défensif si indisponible.
     try:
@@ -1201,7 +1207,7 @@ CATALOG_FIELD_ORDER = ('label', 'category', 'world', 'icon', 'url_name', 'descri
                        'input_extensions', 'input_types', 'batch_type', 'has_batch',
                        'has_url_import', 'has_youtube', 'has_result_import',
                        'has_reference_result', 'has_live_input', 'instant_preview',
-                       'has_text_file_input', 'arranging', 'output_types')
+                       'has_text_file_input', 'arranging', 'live_sources', 'output_types')
 IDENTITY_FIELDS = ('label', 'category', 'world', 'icon', 'url_name', 'description',
                    'input_extensions')
 PORTS_FIELDS = ('input_types', 'output_types')
@@ -1220,8 +1226,9 @@ RESULT_CAPABILITY_FIELDS = ('has_result_import', 'has_reference_result')
 DECLARED_ONLY_CAPABILITY_FIELDS = RESULT_CAPABILITY_FIELDS + ('has_live_input', 'instant_preview',
                                                               'has_text_file_input')
 #: Et ce que la page de l'app laisse faire de ses briques (`arranging`, 2026-12-24 ; un niveau de
-#: `surfaces.ARRANGE_LEVELS`) : absent, tout.
-CAPABILITY_FIELDS = (('has_batch', 'batch_type', 'has_url_import', 'has_youtube', 'arranging')
+#: `surfaces.ARRANGE_LEVELS`) : absent, tout. Et les sources qu'elle enregistre en direct
+#: (`live_sources`, 2026-12-28 ; des sortes de `live_takes.KINDS`) : absent, aucune.
+CAPABILITY_FIELDS = (('has_batch', 'batch_type', 'has_url_import', 'has_youtube', 'arranging', 'live_sources')
                      + DECLARED_ONLY_CAPABILITY_FIELDS)
 _GEN_MARK = '[manifest-gen app:{app_id}]'
 
@@ -1269,6 +1276,7 @@ def _capabilities_target(manifest: dict) -> dict:
         'has_url_import': bool(caps.get('has_url_import')),
         'has_youtube': bool(caps.get('has_youtube')),
         'arranging': caps.get('arranging'),
+        'live_sources': tuple(caps.get('live_sources') or ()) or None,
         **{c: bool(caps.get(c)) for c in DECLARED_ONLY_CAPABILITY_FIELDS},
     }
 

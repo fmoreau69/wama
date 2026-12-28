@@ -1,0 +1,54 @@
+{
+  "body": {
+    "app": "recorder",
+    "binding": "app",
+    "category": "transform",
+    "cost": {},
+    "impl": "recorder.tasks:assemble_take_task",
+    "inputs": [
+      {
+        "cardinality": "many",
+        "data_type": "video",
+        "description": "Les sources prises ensemble, image ou son.",
+        "group": "travail",
+        "key": "work_file",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": []
+      }
+    ],
+    "key": "recorder.assembly",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "video",
+        "description": "L'enregistrement : toutes les pistes dans un seul fichier.",
+        "key": "recording",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": []
+      }
+    ],
+    "owner": "",
+    "params": [],
+    "projects": [],
+    "tags": [
+      "recording",
+      "media"
+    ],
+    "visibility": "public"
+  },
+  "description": "Réunit les sources d'une prise en un seul fichier, une piste nommée par source, sans réencoder.",
+  "key": "recorder.assembly",
+  "manifest_kind": "function",
+  "name": "Recorder — assembler une prise",
+  "owner": null,
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "manifests/app_drafts/functions/recorder.assembly.json",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

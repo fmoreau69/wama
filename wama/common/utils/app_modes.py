@@ -275,7 +275,11 @@ INPUT_TYPES = {
 
 # ── Schéma par app : domaines → modes ────────────────────────────────────────
 # domaine = {id, label, icon, variant?, accepts, params_schema?, route_prefix?, mode_param?,
-#            inputs?, library_natures?, extension_natures?, modes:[…]}
+#            inputs?, library_natures?, extension_natures?, one_card?, keeps_files?, modes:[…]}
+#           `one_card: True` : plusieurs fichiers déposés d'un coup font d'office UNE card — le défaut de
+#           l'interrupteur de la zone de dépôt (`gathered_files`) ; sans lui, une card par fichier.
+#           `keeps_files: ('<port>', …)` : les ports de travail dont le traitement lit TOUS les fichiers ;
+#           la card les garde alors côte à côte, au lieu de les réunir en un seul.
 # mode    = {id, label, icon, variant?, realtime?, inputs:[input_type_id]}
 APP_MODES = {
     # ── IMAGER (app de référence — le plus de modes) ─────────────────────────

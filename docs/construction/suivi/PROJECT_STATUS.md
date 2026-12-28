@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**107** décision(s) en attente.
+**104** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -135,10 +135,7 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:licence-web-de-la-police` — TT Norms reste nommée, servie seulement par un poste qui l'a (Fabien se renseigne sur une licence web)
   - `decision:vitrine-instance-ou-site` — La présentation est-elle une page de l'instance (l'accueil des visiteurs, enrichi) ou une partie du site séparé de §30.3, qui n'expose pas…
   - `decision:vitrine-ouvrir-une-app` — « Ouvrir » une app depuis sa card : son onglet Direct (il faut un compte), ou l'app PUBLIÉE à sa propre adresse (WAMA_VOLETS §3-ter, dont…
-  - `decision:recorder-registre-appareils` — UN registre des appareils, le rôle (source, commande, les deux) porté par chaque PISTE ? Unanime. Le rôle sur la piste et non sur…
-  - `decision:recorder-flux-du-poste` — flux LSL, RTMaps, Unreal : import après coup en première version, direct ensuite par ② ? Unanime. L'outil habituel enregistre, WAMA importe…
-  - `decision:recorder-monde` — le Recorder se range-t-il sous « Données » ou sous « Transversal » dans le menu ? Unanime pour « Données » (la finalité est l'acquisition,…
-  - `decision:recorder-longues-prises` — garder la prise sur le poste au fil de l'eau ET l'envoyer par petits morceaux, dès la première version ? Partagé (trois voix pour écrire…
+  - `decision:data-registres-page` — les entrées et sorties du monde Data (registres data_readers, data_export_formats, data_containers) : une page à elles, et un manifeste par…
   - `decision:bibliographer-connecteurs` — troisième famille de connecteurs
   - `decision:bibliographer-lecture-fine-des-pdf` — lecture fine des PDF (GROBID : en-tête, références, financeurs ; service Java à héberger)
   - `decision:editor-retouche-de-zone` — Retouche d'une zone : Editor, Imager ou Detector ? Le §17bis sépare ce qui FABRIQUE un support montré à des participants (modification…
@@ -1096,3 +1093,24 @@ Brique `common/services/fork_follow.py` ; règles et limites : `WAMA_COLLABORATI
 - ⏳ **À Fabien** : `decision:menu-faire-entrer` et `decision:place-des-projets` (avis du concile et cartographie au domicile). Rien n'est construit.
 - **Rouges d'autres sessions, laissés** : `tests_check_templates` (`shares.html:103`), `tests_surfaces` (`…says_its_key…`, `…the_page_fills…`, `…read_from_the_code…`,
   `TrackLanesTest…`), `tests_volet.test_une_page_sans_section…`, budget des routes sans outil (95 contre 94).
+
+## PALIER 2026-12-28 (soir) — le Recorder, et « Une seule card » dans toute app
+
+- **Le Recorder** (`ROADMAP §32.8`, quatre questions fermées par Fabien) : une prise de plusieurs caméras, écrans et
+  micros est UNE card de la file ; ▶ en fait UN fichier média sans réencodage (`services/assembly_process.py`). Rien
+  n'attend la fin pour être à l'abri : un morceau par seconde, gardé sur le poste et envoyé dans l'ordre
+  (`services/live_takes.py`, `wama-live-take.js`) ; page fermée, la prise se reprend. Toute app l'offre en déclarant
+  `live_sources`. App née au bac à sable depuis `manifests/app_drafts/recorder.json`, sans glu écrite à la main.
+- **« Une seule card / une card par fichier »** (`WAMA_QUALITE`, décidé le 2026-12-08) : l'interrupteur du Reader est devenu
+  commun (`common/utils/gathered_files.py`), montré quand les fichiers déposés vont ensemble, lu du port déclaré.
+- **Générateur** : une card qui garde tous ses fichiers (`keeps_files`) n'a plus de colonne `input_file`, ses fichiers
+  vont à la table commune. Rendu des dix apps identique avant et après.
+- **Menu, accueil, `/apps/`** : une section par monde hors Médias, ses apps puis ses pages (`get_app_groups`).
+- **Défaut trouvé et corrigé** : le Composer perdait en silence tous les fichiers sauf le premier d'un dépôt réuni sur
+  une card ; garde commune `test_no_app_reads_its_work_files_beside_the_common_gate`.
+- **Rouges antérieurs, sans mes changements aussi** : route `visitor_chat` sans outil (95 ≠ 94, `tests_tool_api_coverage`
+  ×2) ; `composer.tests_vocals` (401 ≠ 403 pour un visiteur) ; `tests_codegen_lot.…stale_instance` ; `tests_volet` ×3 ;
+  `tests_account_tier.…django_flag` (`draw_snapshot.py:265`) ; `tests_surfaces.TrackLanesTest` (gestes `earlier`/`later`).
+- ⏳ Registre des appareils avec sa page ; lecteur LSL `.xdf` et liaison RTMaps ; sortie `.wdat` quand une piste de données
+  entre dans la prise ; dossier distant des enregistrements ; `decision:data-registres-page`.
+- 🔴 Relancer WAMA (gunicorn, workers), puis juger `recorder_01` et le promouvoir.

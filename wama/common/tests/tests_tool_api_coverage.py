@@ -926,6 +926,25 @@ class EveryCreatorTakesAnAddressTest(TestCase):
                 seen_text_only |= not file_ports
         self.assertTrue(seen_file and seen_text_only, 'both kinds of creator must be read')
 
+    def test_one_card_keeps_the_files_in_one_call_and_posts_the_choice(self):
+        """« Une seule card » (2026-12-28) from the assistant : the switch of the deposit zone, on every
+        creator whose card shows it ; without it, one element per file, as before."""
+        from wama.common.utils.gathered_files import gathering
+        creators = {n: T.TOOL_REGISTRY[n].wama_ports for n in T.TOOL_REGISTRY
+                    if getattr(T.TOOL_REGISTRY[n], 'wama_ports', None)}
+        offered = [n for n in creators if 'one_card' in T.tool_arg_names(n)]
+        self.assertTrue(offered)
+        for name, ports in creators.items():
+            with self.subTest(tool=name):
+                expected = any(gathering(name[len('add_to_'):], p) and not T._is_text_port(p) for p in ports)
+                self.assertEqual(expected, name in offered)
+        name = offered[0]
+        port = next(iter(T.arrival_arguments(name)))
+        together = {port: ['a', 'b'], 'one_card': True}
+        self.assertIsNone(T._arrival(name, together))
+        self.assertEqual(['a', 'b'], together[port])
+        self.assertEqual((port, ['a', 'b']), T._arrival(name, {port: ['a', 'b']}))
+
     def test_a_path_is_left_alone_and_an_address_follows_the_mode_of_its_app(self):
         from wama.common.utils import source_ingest
         user = mock.Mock()
@@ -971,13 +990,14 @@ class EveryCreatorTakesAnAddressTest(TestCase):
         import inspect
 
         from wama.common.utils.app_modes import INPUT_TYPES
+        from wama.common.utils.gathered_files import ONE_CARD_FIELD
         user = _account('address_user', 'admin')
         seen = []
         for name, tool in sorted(T.TOOL_REGISTRY.items()):
             if not name.startswith('add_to_') or name in self.DECLARED_GAPS:
                 continue
             ports = [p for p, spec in inspect.signature(tool).parameters.items()
-                     if p not in ('user', 'domain') and spec.kind is spec.KEYWORD_ONLY
+                     if p not in ('user', 'domain', ONE_CARD_FIELD) and spec.kind is spec.KEYWORD_ONLY
                      and (INPUT_TYPES.get(p) or {}).get('kind') != 'text']
             for port in ports:
                 if _kept_by_the_card(name, tool, port, self.URL):

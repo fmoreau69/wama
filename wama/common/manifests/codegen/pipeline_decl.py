@@ -37,6 +37,7 @@ from wama.common.services.ocr_process import OCR_KEY, OCR_LABEL
 from wama.common.services.translation_process import TRANSLATION_KEY, TRANSLATION_LABEL
 from wama.common.services.instruction_process import INSTRUCTION_KEY, INSTRUCTION_LABEL
 from wama.common.services.fusion_process import FUSION_KEY, FUSION_LABEL
+from wama.common.services.assembly_process import ASSEMBLY_KEY, ASSEMBLY_LABEL
 
 #: Les process COMMUNS — un process dont la GLU est une BRIQUE (2026-10-29, à leur 2ᵉ occurrence,
 #: `ROUTE §S` ③ : la « Sortie » des apps de rendu, puis l'« OCR » du Translator — scans et images).
@@ -96,6 +97,16 @@ COMMON_PROCESSES = {
                 "modèle ne la comprend pas, enrichies selon la déclaration ; ce qui part au modèle "
                 "est gardé (`prompt_trace`) et montré sur la face du process",
         'renders': ('wama.common.services.instruction_process', 'instruction_step', ()),
+    },
+    # L'« Assemblage » (2026-12-28, le Recorder) : une card qui GARDE plusieurs fichiers pris ensemble en
+    # rend un seul, toutes pistes comprises.
+    ASSEMBLY_KEY: {
+        'label': ASSEMBLY_LABEL,
+        'spec': '',
+        'glue': "assembly_process.assembly_step(<sortie déclarée>)(item, ctx)",
+        'does': "les fichiers que la card a reçus réunis en UN, une piste nommée par source, sans réencoder, "
+                "dans le conteneur le plus simple qui les porte toutes",
+        'renders': ('wama.common.services.assembly_process', 'assembly_step', ('output',)),
     },
     # La « Meilleure version » (2026-12-21, marche 7 palier 4) : l'étape commune de fusion des
     # VARIATIONS d'une card, qui tire la sous-fonction du type de son résultat (`register_fusion`).

@@ -758,6 +758,7 @@ CAPABILITIES = (
     ('has_url_import', 'fas fa-link', 'Import depuis une adresse'),
     ('has_youtube', 'fab fa-youtube', 'Vidéos YouTube'),
     ('has_live_input', 'fas fa-microphone', 'Saisie en direct'),
+    ('live_sources', 'fas fa-video', 'Enregistrement en direct'),
     ('instant_preview', 'fas fa-bolt', 'Résultat pendant la frappe'),
     ('has_text_file_input', 'fas fa-file-lines', 'Fichier texte en entrée'),
     ('has_result_import', 'fas fa-file-import', 'Import d\'un résultat existant'),

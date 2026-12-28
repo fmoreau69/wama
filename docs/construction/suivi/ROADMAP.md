@@ -1775,7 +1775,7 @@ STANDARD comme toutes les apps, `filemanager` → `import_to_converter` ; `queue
 | **Rotation** (90°/180°/270° + flip H/V) | ✅ Phase 6 (2026-05-16) | PIL `Image.Transpose` / ffmpeg `transpose,hflip,vflip` |
 | **Crop de zone** (image + vidéo, UI canvas) | ⏳ Phase 7 | Vision initiale — canvas JS overlay + ffmpeg crop |
 | Extraction de frames vidéo | 🔄 Phase 8 | Intervalle fixe ou détection de scène ~~(PySceneDetect)~~ — ✅ 2026-11-25 la DÉTECTION des plans, par ffmpeg (filtre `scdet`, aucune librairie de plus) : fonction `converter.shots`, piste « Plans » rangée une fois par fichier (`ROUTE §10.7.14 ⑲`) · ⏳ l'extraction d'images (une par plan, ou à intervalle fixe) |
-| Concaténation (N fichiers → 1) | 🔄 Phase 9 | ✅ 2026-11-10 images / PDF → UN PDF (`common/utils/pdf_pages.pages_to_pdf`) : le fichier unique de tout lot dont les résultats sont des pages, et les textes d'un lot en un document (`WAMA_APP_CONVENTIONS §9.10`) et le dépôt « un seul document » du Reader · ⏳ vidéo / audio (FFmpeg concat demuxer) |
+| Concaténation (N fichiers → 1) | 🔄 Phase 9 | ✅ 2026-11-10 images / PDF → UN PDF (`common/utils/pdf_pages.pages_to_pdf`) : le fichier unique de tout lot dont les résultats sont des pages, et les textes d'un lot en un document (`WAMA_APP_CONVENTIONS §9.10`) · ✅ 2026-12-28 au DÉPÔT, dans toute app : « Une seule card » réunit pages, textes, sons, et les vidéos du même format (`common/utils/gathered_files.py`) · ⏳ vidéos de formats différents (ré-encodage à l'image et à la cadence communes), et le fichier unique d'un LOT déjà en file pour l'audio et la vidéo |
 | Time-lapse / slow-motion (interpolation RIFE/DAIN) | ⏳ Phase 10 | Modèle ~500 MB, deps lourdes |
 | **Watermarking invisible** (stéganographie) | ⏳ Phase 11 | Vision initiale (Claude) — lib `stegano` ou DWT |
 | **Shell integration OS** (Win .reg / macOS Service / Linux .desktop) | ⏳ Phase 12 | Vision initiale — accès depuis explorateur natif |
@@ -6948,7 +6948,8 @@ s'ouvrira le jour où un moteur aura ses réglages à lui~~ → non (2026-12-28)
 domaine unique (« Fabriquer par réglages », ci-dessous).
 ✅ Accepté par Fabien (2026-12-27) : la catégorie en attribut ; les trois domaines aussi, ROUVERTS par lui le soir même (ci-dessous). **Photo → objet se fait dans le
 Modeler** ; l'Imager, au besoin, fabrique l'image de départ et se chaîne devant. ⚠ Plusieurs photos d'UN objet sont une
-seule entrée à plusieurs fichiers, pas un lot : le dépôt doit demander lequel des deux.
+seule entrée à plusieurs fichiers, pas un lot : le dépôt doit demander lequel des deux. ✅ le choix existe dans toute app
+(« Une seule card », 2026-12-28) ; ⏳ le Modeler le reçoit en déclarant `keeps_files` quand son moteur lira plusieurs photos.
 
 **Domaines, animation, collision, décor : quatre questions différentes** (proposition du 2026-12-27, à valider par Fabien :
 *« qu'est-ce qui différencie un personnage d'un autre objet que l'on peut animer comme un animal […] où place-t-on un
@@ -11933,20 +11934,26 @@ formats et qualités.
   - **Avis du concile du 2026-12-28** (4 agents, relecture croisée, sous le compte de Fabien ; `gemma-4-31b` deux fois,
     le couloir Albert de `critique` étant indisponible, `gpt-oss-120b`, `qwen4` local — le mieux classé ; arbitre
     `qwen-3.8-27b`). Quatre questions ouvertes, son avis, puis ce que la confrontation au code en laisse :
-    ⏳ `decision:recorder-registre-appareils` — UN registre des appareils, le rôle (source, commande, les deux) porté par chaque PISTE ?
+    ✅ Décidé par Fabien le 2026-12-28 (ex-question « recorder-registre-appareils ») : *« Oui un seul registre, c'était ce qui était
+    prévu avec tri/filtre/recherche comme les autres pages registre »* ; le rôle (source, commande, les deux) est porté par la piste. ⏳ à écrire.
     Unanime. Le rôle sur la piste et non sur l'appareil répond au clavier MIDI, qui s'enregistre ET commande. Reste à
     vérifier qu'un appareil garde un identifiant stable d'une visite à l'autre dans le navigateur.
-    ⏳ `decision:recorder-flux-du-poste` — flux LSL, RTMaps, Unreal : import après coup en première version, direct ensuite par ② ?
+    ✅ Décidé par Fabien le 2026-12-28 (ex-question « recorder-flux-du-poste ») : oui, l'import d'abord, *« le flux streaming se fera
+    ensuite »* ; il manque *« de le relier au Recorder et les interfaces du monde data »*, celles-ci avec le Data Analyzer. ⏳ la liaison.
     Unanime. L'outil habituel enregistre, WAMA importe et aligne ; un relais au poste, s'il s'écrit un jour, parle le
     protocole du serveur de flux de ②, jamais un format à lui. `.rec` et `.wdat` se lisent déjà, `.xdf` (LSL) est à
     écrire. Le décalage réel entre un enregistreur tiers et une prise du navigateur n'est pas mesuré.
-    ⏳ `decision:recorder-monde` — le Recorder se range-t-il sous « Données » ou sous « Transversal » dans le menu ?
+    ✅ Décidé par Fabien le 2026-12-28 (ex-question « recorder-monde ») : *« plutôt Transversal »*, à déplacer plus tard s'il le faut
+    (*« c'est uniquement de l'agencement »*). Son idée pour un menu qui s'allonge : un sous-menu par monde (médias, données, labo, transversal).
     Unanime pour « Données » (la finalité est l'acquisition, `WAMA_MANIFEST_SPEC §1.1`). ⚠ L'arbitre craint une file
     sans lots dans ce monde : faux, le monde ne décide que du menu, des couleurs et des droits (lecteurs
     d'`app_registry.app_world`), la file est commune. Réserve de la session : quelqu'un qui filme un cours ne
     cherchera pas sous « Données ». Sortie, unanime moins une voix : une card, ses médias en fichiers, ses données en
     `.wdat`, un seul axe — pas de conteneur unique.
-    ⏳ `decision:recorder-longues-prises` — garder la prise sur le poste au fil de l'eau ET l'envoyer par petits morceaux, dès la première version ?
+    ✅ Décidé par Fabien le 2026-12-28 (ex-question « recorder-longues-prises ») : *« l'acquisition doit être locale sur le pc distant +
+    streaming vers WAMA pour être sûr de ne rien perdre »*, par petits paquets, sans saturer le navigateur ; à ajuster à l'usage. Il veut
+    aussi que l'enregistrement aille *« dans un dossier distant sur serveur »* et non sur le disque de WAMA : ⏳, en attendant une prise
+    s'arrête en le disant sous 20 Go libres (`live_takes.FREE_MIN`).
     Partagé (trois voix pour écrire sur le disque du poste puis envoyer à la fin, une pour tout garder dans le
     navigateur en limitant la durée, suivie par l'arbitre). ⚠ Tous écartent l'envoi progressif parce que le serveur
     coupe à 120 s : l'argument est à l'envers, c'est UN gros envoi final qui bute sur cette limite, pas des morceaux de
@@ -11957,8 +11964,23 @@ formats et qualités.
     micros à la fois, un fichier par source, tous commençant au même instant ; une source qui s'arrête garde ce
     qu'elle a enregistré et n'arrête pas les autres. Mesuré sous Chromium, un éclair et un bip simultanés dans deux
     fichiers : 7 à 25 ms d'écart ; aucun décalage à appliquer. Rejoué chaque nuit (`common.capture.ui`).
-    ⏳ L'APP elle-même (route du bac à sable, `ROUTE §10.5`), et l'envoi au serveur PENDANT la prise : aujourd'hui un
-    onglet fermé perd l'enregistrement. Le partage d'écran n'existe pas sur téléphone ni tablette.
+    ✅ L'ENVOI PENDANT LA PRISE, le même jour (`services/live_takes.py`, `common/js/wama-live-take.js`) : un morceau par
+    seconde, gardé sur le poste (OPFS) et envoyé dans l'ordre ; le réseau tombe, l'enregistrement continue ; la page
+    se ferme, la prise est proposée à la visite suivante. Toute app l'offre en déclarant `live_sources`. Le partage
+    d'écran n'existe pas sur téléphone ni tablette.
+    🔄 L'APP elle-même, née au bac à sable (brouillon `manifests/app_drafts/recorder.json`, `ROUTE §10.5`), à juger puis
+    promouvoir par Fabien ; rejouée au navigateur par `<app>.live_sources` (ajouter, nommer, enregistrer, mettre en
+    file, page fermée en pleine prise, prise reprise). Une prise est une card, le résultat est UN fichier média sans réencodage (process commun « Assemblage »,
+    `services/assembly_process.py`) : le média lui-même pour une source, une vidéo avec son pour une image et un
+    micro, un Matroska aux pistes nommées au-delà. ⏳ Le `.wdat` quand une piste de données entre dans la prise :
+    aucune n'y entre aujourd'hui. La règle qui rend la sortie universelle sans contraindre : le format suit ce que la
+    card PORTE, l'utilisateur ne choisit rien ; du média seul donne un média, une piste de données donnera un `.wdat`
+    qui encapsule la vidéo. Le `.wds` agrège des prises, il n'est jamais la sortie d'une seule.
+    ⏳ Relier les imports du monde Data : RTMaps `.rec` se lit (`wama_data/sources/rtmaps.py`) ; le lecteur LSL `.xdf`
+    reste à écrire (`sources/tabular.py`, en-tête).
+    ⏳ `decision:data-registres-page` — les entrées et sorties du monde Data (registres `data_readers`,
+    `data_export_formats`, `data_containers`) : une page à elles, et un manifeste par format ? (Fabien : à rediscuter
+    à la fin du chantier Recorder.)
   - *Ordre retenu* : ① la capture SIMPLE, sans rien installer : `WamaCapture` apprend l'écran
     (`getDisplayMedia`) et plusieurs sources à la fois, chacune gardée sur SA piste de l'axe commun, la mise en
     page se faisant après, donc modifiable. ② Un serveur de flux par la route `library` : MediaMTX (MIT ; reçoit

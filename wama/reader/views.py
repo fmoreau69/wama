@@ -310,36 +310,6 @@ def _deposit_settings(user, post, inputs=None):
     return new_reading_settings(user, post=post, inputs=inputs)
 
 
-def _joined_pages(post, files):
-    """Les fichiers reçus, où plusieurs IMAGES arrivées ensemble deviennent UN PDF de ces pages
-    quand l'utilisateur l'a choisi AU DÉPÔT (la case « un seul document » de la brique d'import,
-    `join_pages` — un choix du dépôt, pas un réglage d'élément) : une seule card lit alors le
-    document entier (2026-11-10). Le PDF suit l'ordre du dépôt ; il est NEUF (ni téléversé ni
-    désigné, il n'a pas de provenance à retenir). Un PDF, une seule image, la case décochée : rien
-    ne change."""
-    from contextlib import ExitStack
-
-    from django.core.files.base import ContentFile
-
-    from wama.common.app_registry import category_of_path
-    from wama.common.utils.media_paths import ReceivedInput
-    from wama.common.utils.param_schema import TRUTHY
-    from wama.common.utils.pdf_pages import pages_to_pdf
-    from wama.common.utils.work_dir import work_dir
-    images = [f for f in files if category_of_path(f.name) == 'image']
-    # Ce que poste la case « un seul document » de la brique d'import (`WamaImport`, `joinPages`),
-    # lu par la règle d'un interrupteur du schéma.
-    if len(images) < 2 or str(post.get('join_pages', '')).strip().lower() not in TRUTHY:
-        return files
-    with work_dir('reader_join') as folder, ExitStack() as stack:
-        paths = [stack.enter_context(f.readable_path()) for f in images]
-        stem = os.path.splitext(images[0].name)[0]
-        target = pages_to_pdf(paths, str(folder / f'{stem}.pdf'))
-        from pathlib import Path
-        joined = ReceivedInput(f'{stem}.pdf', ContentFile(Path(target).read_bytes(), name=f'{stem}.pdf'))
-    return [joined] + [f for f in files if f not in images]
-
-
 @require_POST
 def upload(request):
     """Upload one or more files to the reading queue."""
@@ -354,7 +324,6 @@ def upload(request):
 
     # Tous les réglages, ceux du pipeline compris, par la cascade COMMUNE d'un dépôt.
     reading = _deposit_settings(user, request.POST)
-    files = _joined_pages(request.POST, files)
 
     from wama.common.app_registry import accepts_file
     from wama.common.utils.user_settings import inputs_by_port

@@ -30,7 +30,6 @@
  *     consolidateUrl: APP.urls.consolidate,         // optionnel : regroupe N dépôts en lot
  *     consolidateField: 'ids',                      // le champ que lit la fabrique commune
  *     multiple:       false,                        // true : N fichiers en UNE requête (champ `files`)
- *     joinPages:      false,                        // true (ou un libellé) : case « un seul document » → `join_pages=1`
  *     fieldName:      'file',                       // nom du champ POST (défaut : l'id du port de la card, sinon file / files)
  *     attach:         ['melodyInput'],               // optionnel : ATTACHE au 1er input dont l'accept admet le fichier
  *                                                    //   — ou 'card' : les ports de la card, si un dépôt y JOINT
@@ -214,7 +213,6 @@
         else fd.append(champ, f);
       });
       if (typeof cfg.extraFields === 'function') cfg.extraFields(fd, fichiers[0], fichiers);
-      if (joinPagesWanted()) fd.append('join_pages', '1');
       var afficher = (typeof cfg.onProgress === 'function') ? cfg.onProgress : progressionCommune;
       try {
         // TOUJOURS par XHR (08/09) : la progression d'envoi est un retour COMMUN, pas une
@@ -412,43 +410,11 @@
     }
 
     /**
-     * « UN SEUL DOCUMENT » (2026-11-10, décision de Fabien : « proposer à l'ajout de plusieurs
-     * images […] de les fusionner en 1 seul fichier pdf ») — un choix du DÉPÔT, pas un réglage
-     * d'élément : l'app le DÉCLARE (`joinPages: true`, ou le libellé), la brique pose la case
-     * DANS la zone, sous son texte, et poste `join_pages=1` avec les fichiers. Le serveur réunit
-     * les images en UN PDF, une seule card (`reader/views._joined_pages`, brique
-     * `pdf_pages.pages_to_pdf`). Dans la zone et non à côté (vu au navigateur le 2026-11-10) : la
-     * zone est une TUILE d'une rangée flex, une sœur devenait une tuile de plus et l'écrasait. Son
-     * clic n'ouvre pas le sélecteur : la garde du clic laisse passer les libellés.
-     */
-    var JOIN_PAGES_LABEL = 'Un seul document (PDF)';
-    var JOIN_PAGES_TITLE = 'Les images déposées ensemble deviennent un seul document PDF, une seule card';
-    function joinPagesBox() { return cfg.dropZoneId ? el(cfg.dropZoneId + 'JoinPages') : null; }
-    function joinPagesWanted() { var box = joinPagesBox(); return !!(box && box.checked); }
-    function placeJoinPagesBox(dz) {
-      if (!cfg.joinPages || !dz || joinPagesBox()) return;
-      var wrap = document.createElement('div');
-      wrap.className = 'form-check small mb-0';
-      wrap.title = JOIN_PAGES_TITLE;
-      var box = document.createElement('input');
-      box.type = 'checkbox';
-      box.className = 'form-check-input';
-      box.id = cfg.dropZoneId + 'JoinPages';
-      var label = document.createElement('label');
-      label.className = 'form-check-label';
-      label.htmlFor = box.id;
-      label.textContent = (typeof cfg.joinPages === 'string') ? cfg.joinPages : JOIN_PAGES_LABEL;
-      wrap.appendChild(box);
-      wrap.appendChild(label);
-      dz.appendChild(wrap);
-    }
-
-    /**
      * « Ajouter à la file » et « Lancer » d'une card d'entrée dont la page ne câble pas l'ajout
      * (`data-entry-add="import"`) — par la brique commune `WamaApp.addToQueue`, avec CE QUE
      * l'instance envoyait au dépôt : sa vue d'upload, ses champs (`extraFields`), le champ du
-     * fichier (`fileField` : l'id du port), l'envoi en une requête (`multiple`), la case « un
-     * seul document », le regroupement en lot et sa suite (`afterImport`). Le moment change, pas
+     * fichier (`fileField` : l'id du port), l'envoi en une requête (`multiple`), le regroupement en
+     * lot et sa suite (`afterImport`). Le moment change, pas
      * l'envoi (geste explicite, 2026-11-25).
      */
     function wireEntryButtons() {
@@ -463,7 +429,6 @@
         consolidateUrl: cfg.consolidateUrl, together: !!cfg.multiple,
         extraFields: function (fd) {
           if (typeof cfg.extraFields === 'function') cfg.extraFields(fd);
-          if (joinPagesWanted()) fd.append('join_pages', '1');
         },
         afterAdded: function (ids, reponses) {
           if (typeof cfg.afterImport === 'function') cfg.afterImport(ids, reponses);
@@ -475,7 +440,6 @@
     function brancher() {
       var dz = el(cfg.dropZoneId);
       var fi = el(cfg.fileInputId);
-      placeJoinPagesBox(dz);
       wireEntryButtons();
 
       if (dz) {
@@ -501,8 +465,7 @@
           // ÉMET.* Le geste nocturne ne pouvait pas le voir : il vérifie que l'`onclick`
           // cite l'input, puis pilote l'input DIRECTEMENT (`set_input_files`) — il
           // n'emprunte jamais le chemin humain.
-          // Les LIBELLÉS (2026-11-10) : celui de la case « un seul document » (`joinPages`), posée
-          // dans la zone — son clic coche la case, il n'ouvre pas le sélecteur.
+          // Un LIBELLÉ posé dans la zone coche sa case, il n'ouvre pas le sélecteur (2026-11-10).
           if (fi) dz.addEventListener('click', function (e) {
             if (e.target && e.target.closest && e.target.closest('a, input, label')) return;
             fi.click();

@@ -374,7 +374,11 @@ def studio_node_ports(app_id):
         own, rest = own + [whole], []
     inputs = []
     if rest:
-        inputs.append({'id': 'work', 'label': 'Entrée', 'group': 'travail',
+        # Un domaine qui GARDE les fichiers d'un jeton de travail sans nature propre (`keeps_files` :
+        # `work_file`, le Recorder, 2026-12-28) nomme ce port : c'est sous ce nom que ses fichiers se
+        # rangent et se relisent. Les autres apps gardent `work`, l'id que portent leurs graphes du Studio.
+        named = _kept_generic_port(app_id)
+        inputs.append({'id': named or 'work', 'label': 'Entrée', 'group': 'travail',
                        'types': rest, 'multi': True})
     # Le texte de l'app est son CONTENU quand un domaine le déclare (`work_text`, le synthesizer,
     # 2026-11-26) — la forme que ses modèles donnent à la card —, sinon la consigne. Un contenu
@@ -440,6 +444,15 @@ def _domain_work_ports(app_id) -> list:
              'types': normalize_types([spec['accept']]), 'multi': bool(spec.get('multi'))}
             for token, spec in _domain_tokens(app_id)
             if spec.get('port') == 'travail' and spec.get('kind') != 'text' and spec.get('accept')]
+
+
+def _kept_generic_port(app_id) -> str:
+    """Le jeton de TRAVAIL sans nature propre dont un domaine de l'app garde les fichiers côte à côte
+    (`keeps_files`), ou '' — le nom que prend alors le port générique du repli."""
+    from wama.common.utils.app_modes import get_domains
+    kept = {port for domain in get_domains(app_id) for port in domain.get('keeps_files') or ()}
+    return next((token for token, spec in _domain_tokens(app_id)
+                 if token in kept and spec.get('port') == 'travail' and not spec.get('accept')), '')
 
 
 def _domain_text_port(app_id):
@@ -809,6 +822,17 @@ def app_has_live_input(app_id) -> bool:
     jumelle porte la capacité si son manifeste la projette, comme `app_result_ports`.
     """
     return bool((APP_CATALOG.get(app_id) or {}).get('has_live_input'))
+
+
+def app_live_sources(app_id) -> tuple:
+    """Les SOURCES que l'app enregistre en direct (2026-12-28, le Recorder) : des sortes de
+    `services/live_takes.KINDS`, dans l'ordre des boutons ; () sans capture.
+
+    La sœur de `has_live_input`, pas la même chose : là, le micro et ce que l'app en fait pendant qu'on
+    parle sont écrits par l'app (le Speak du Transcriber). Ici rien n'est à écrire : la card d'entrée
+    offre les sources (`common/js/wama-live-sources.js`), et la prise arrive sur le port de TRAVAIL
+    comme des fichiers désignés. Littérale pour une jumelle, que son manifeste projette."""
+    return tuple((APP_CATALOG.get(app_id) or {}).get('live_sources') or ())
 
 
 def app_instant_preview(app_id) -> bool:
@@ -1650,8 +1674,10 @@ def get_app_groups() -> list:
 
     Rend `[{'id', 'world', 'meta', 'apps': [(nom, entrée), …], 'links': [surface, …]}, …]`,
     dans l'ordre des mondes (`WORLD_SECTIONS`) :
-      • les apps du CATALOGUE d'un monde, une section par catégorie (`meta` = la catégorie) ;
-      • ses surfaces HORS catalogue, une section au nom du monde (`meta` = le monde).
+      • le monde MÉDIAS, une section par catégorie (`meta` = la catégorie) : c'est leur découpage ;
+      • tout autre monde, UNE section à son nom (`meta` = le monde) : ses apps du catalogue, puis ses
+        surfaces hors catalogue (2026-12-28, le Recorder : par catégorie, le menu montrait un second
+        « Créer » à côté de « Transversal »).
     Une section vide n'est pas rendue. Le droit et la préférence d'affichage ne sont PAS
     appliqués ici : ils dépendent de l'utilisateur, donc de l'appelant.
 
@@ -1668,14 +1694,15 @@ def get_app_groups() -> list:
     groups = []
     for world, section in sorted(WORLD_SECTIONS.items(), key=lambda kv: kv[1]['order']):
         by_category = by_world.get(world) or {}
-        for cid in sorted(by_category,
-                          key=lambda c: (APP_CATEGORIES.get(c) or {}).get('order', 99)):
-            groups.append({'id': cid, 'world': world, 'meta': APP_CATEGORIES.get(cid) or section,
-                           'apps': by_category[cid], 'links': []})
+        ordered = sorted(by_category, key=lambda c: (APP_CATEGORIES.get(c) or {}).get('order', 99))
+        if world == 'media':
+            for cid in ordered:
+                groups.append({'id': cid, 'world': world, 'meta': APP_CATEGORIES.get(cid) or section,
+                               'apps': by_category[cid], 'links': []})
+        apps = [] if world == 'media' else [app for cid in ordered for app in by_category[cid]]
         links = surfaces(world)
-        if links:
-            groups.append({'id': world, 'world': world, 'meta': section,
-                           'apps': [], 'links': links})
+        if apps or links:
+            groups.append({'id': world, 'world': world, 'meta': section, 'apps': apps, 'links': links})
     return groups
 
 

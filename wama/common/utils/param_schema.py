@@ -1726,7 +1726,7 @@ def schema_choice_values(app_id, name) -> set:
 
 
 #: Ce qu'un formulaire poste pour « coché » — la règle d'un interrupteur du schéma, lue aussi par
-#: un choix de dépôt hors schéma (la case « un seul document » du Reader, 2026-11-10).
+#: un choix de dépôt hors schéma (« Une seule card », `gathered_files`, 2026-12-28).
 TRUTHY = ('1', 'true', 'on', 'oui', 'yes')
 
 

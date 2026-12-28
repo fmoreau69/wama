@@ -727,7 +727,8 @@ def designate(path, user, app_name: str, subfolder: str = 'input') -> ReceivedIn
     """
     source, rel = _designated_source(path, user)
     local, value = reference_or_copy(source, app_name, user.id, subfolder, user=user)
-    return ReceivedInput(Path(source).name, value, local_path=str(local), designation=rel)
+    from wama.common.services.live_takes import shown_name
+    return ReceivedInput(shown_name(source), value, local_path=str(local), designation=rel)
 
 
 def _designated_source(path, user):
@@ -821,7 +822,28 @@ def received_port(request, user, app_name: str, port: str, *legacy: str,
         if received or received.refusal:
             break
         received = received_inputs(request, user, app_name, field=name, subfolder=subfolder)
-    return received
+    return _on_one_card(request, app_name, port, received)
+
+
+def _on_one_card(request, app_name: str, port: str, received: ReceivedInputs,
+                 domain: str = None) -> ReceivedInputs:
+    """« Une seule card » (`gathered_files`, l'interrupteur de la zone de dépôt, 2026-12-28) : PLUSIEURS
+    fichiers reçus sur un port de TRAVAIL se réunissent quand l'utilisateur l'a demandé — gardés tels
+    quels par une card dont l'entrée en tient plusieurs, réunis en un seul sinon. Lu ici, à la lecture
+    commune du dépôt : aucune vue ne le connaît. Un refus se range dans `refusal` et ne laisse RIEN :
+    la vue répond comme pour une désignation refusée."""
+    if len(received) < 2:
+        return received
+    from wama.common.utils.app_modes import INPUT_TYPES
+    from wama.common.utils.gathered_files import GatherRefused, gather, wants_one_card
+    if (INPUT_TYPES.get(port) or {}).get('port', 'travail') != 'travail' or not wants_one_card(request.POST):
+        return received
+    try:
+        return gather(app_name, port, received, domain or '')
+    except GatherRefused as refused:
+        none = ReceivedInputs()
+        none.refusal = str(refused)
+        return none
 
 
 def received_work(request, user, app_name: str, *legacy: str, domain: str = None,
@@ -831,12 +853,14 @@ def received_work(request, user, app_name: str, *legacy: str, domain: str = None
     des MODÈLES de l'app : `work_file`, `work_audio`…, `work` sans catalogue), sinon sous un nom
     historique (`legacy`, `file`). Une vue ne nomme donc jamais l'id d'un port qui dépend du
     catalogue : un modèle qui apporte un port de travail de plus y entre sans une ligne."""
-    received = ReceivedInputs()
-    for name in (*_work_ports(app_name, domain), *legacy):
+    received, port = ReceivedInputs(), ''
+    ports = _work_ports(app_name, domain)
+    for name in (*ports, *legacy):
         if received or received.refusal:
             break
         received = received_inputs(request, user, app_name, field=name, subfolder=subfolder)
-    return received
+        port = name if name in ports else (ports or [''])[0]
+    return _on_one_card(request, app_name, port, received, domain)
 
 
 def _work_ports(app_name: str, domain: str = None) -> list:
@@ -866,11 +890,13 @@ def received_content(request, user, app_name: str, *legacy: str, domain: str = N
     `received_work` : les ports de contenu que la card DÉCLARE, puis ceux du vocabulaire, puis les
     noms historiques — une vue ne nomme jamais l'id d'un port."""
     received = ReceivedInputs()
+    port = ''
     for name in (*_content_ports(app_name, domain), *legacy):
         if received or received.refusal:
             break
         received = received_inputs(request, user, app_name, field=name, subfolder=subfolder)
-    return received
+        port = name
+    return _on_one_card(request, app_name, port, received, domain)
 
 
 def _content_ports(app_name: str, domain: str = None) -> list:

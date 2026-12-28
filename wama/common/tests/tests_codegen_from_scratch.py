@@ -10,6 +10,7 @@ import ast
 import copy
 import json
 from pathlib import Path
+from unittest import mock
 
 from django.conf import settings
 from django.test import SimpleTestCase
@@ -503,6 +504,58 @@ def _without_input(manifest):
     body['inspector'].get('detail_spec', {}).pop('source_file', None)
     body['processing']['model_spec']['item'].pop('input_field', None)
     return bare
+
+
+class ACardThatKeepsItsFilesIsGeneratedTest(SimpleTestCase):
+    """A domain that KEEPS the files of its work port (`keeps_files`, 2026-12-28 : one take, one file per
+    source), read on every such draft, no app named : a single file column would keep the first and lose the
+    others in silence."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        from wama.common.manifests.codegen.models_gen import kept_work_port
+        drafts = [json.loads(p.read_text(encoding='utf-8')) for p in sorted(
+            (Path(settings.BASE_DIR) / 'manifests' / 'app_drafts').glob('*.json'))]
+        cls.drafts = [(m, kept_work_port(m['body'])) for m in drafts
+                      if m.get('manifest_kind') == 'app' and kept_work_port(m['body'])]
+
+    def test_every_file_goes_to_the_common_table_and_none_to_a_column(self):
+        from wama.common.manifests.codegen.models_gen import render_models
+        from wama.common.manifests.codegen.views_gen import render_views
+        self.assertTrue(self.drafts, 'no draft keeps its files : the guard would be empty')
+        for manifest, port in self.drafts:
+            with self.subTest(app=manifest['key']):
+                models, reason = render_models(manifest)
+                self.assertIsNone(reason)
+                item = next(n for n in ast.parse(models).body if isinstance(n, ast.ClassDef)
+                            and n.name == manifest['body']['processing']['model_spec']['item']['name'])
+                columns = {n.targets[0].id for n in item.body if isinstance(n, ast.Assign)}
+                self.assertFalse(columns & {'input_file', port}, 'a column holds one file')
+                self.assertIn('input_file', {n.name for n in item.body if isinstance(n, ast.FunctionDef)},
+                              'the common readers still find the first file')
+                born = AnAppWhoseSettingsSufficeIsGeneratedTest._born(self, manifest)
+                views, reason = render_views(born)
+                self.assertIsNone(reason)
+                self.assertIn(f"store_port_inputs(item, '{port}', received)", views)
+                self.assertIn(f"store_port_inputs(obj, '{port}', [designate(", views, 'a lot line too')
+                self.assertNotIn("'input_file': f.value", views)
+
+    def test_its_page_receives_them_under_the_declared_port(self):
+        """An app without a model gets a generic `work` port : its files would be kept under a name the
+        card's process never reads."""
+        from wama.common.app_registry import APP_CATALOG, studio_node_ports
+        from wama.common.utils import app_modes
+        from wama.common.utils.gathered_files import gathering
+        for manifest, port in self.drafts:
+            body = manifest['body']
+            types = tuple(body['ports']['inputs'][0]['types'])
+            with self.subTest(app=manifest['key']), \
+                    mock.patch.dict(APP_CATALOG, {'kept_probe': {'input_types': types, 'output_types': types}}), \
+                    mock.patch.object(app_modes, 'get_app_modes', return_value=body['modes']):
+                ports = [p for p in studio_node_ports('kept_probe')['inputs'] if p['group'] == 'travail']
+                self.assertEqual([port], [p['id'] for p in ports])
+                self.assertEqual('kept', gathering('kept_probe', ports[0]).get('how'))
 
 
 class AnAppWhoseSettingsSufficeIsGeneratedTest(SimpleTestCase):

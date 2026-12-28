@@ -323,6 +323,13 @@ def _donnees(manifest: dict) -> dict:
     # « le dépôt crée » : la 1ʳᵉ app consigne-d'abord née de zéro (le Writer) n'avait aucun moyen
     # d'ajouter un élément (relevé par Fabien).
     d['entry'] = card_entry(body, champs)
+    # La card GARDE tous les fichiers de son port de travail (`keeps_files`, 2026-12-28, le Recorder) :
+    # ils vivent dans la table commune, et `input_file` n'est qu'une lecture (`models_gen.kept_work_port`).
+    from .models_gen import kept_work_port
+    d['kept_port'] = kept_work_port(body)
+    if d['kept_port'] and d['entry']['adds']:
+        return {'_raison': f"`{d['kept_port']}` garde plusieurs fichiers (keeps_files) et l'entrée est facultative "
+                           "ou accompagnée d'une consigne : cette forme n'est pas écrite"}
     # Ports FICHIER SECONDAIRES (2026-10-05, le Writer : `reference_layout` à côté de
     # `reference_document`) — chacun posté sous le nom de son PORT, comme au composer
     # (`addToQueue(ports: 'card')`). Le port principal se reçoit sous le sien, `file` en repli
@@ -639,7 +646,7 @@ def _render_element(manifest: dict, surface: str = '', prefix: str = '',
     # (`_iv['delete']` → `discard_element` → `release_card_files(item)`, qui lit ce que la card
     # porte : ses champs fichier, ses listes de chemins déclarées) — la liste ne sert plus qu'à
     # dériver les SORTIES (`output_fields` de `_bv`, que le ⧉ vide).
-    champs_fichiers = ([d['input_field']] if d['input_field'] else []) + [
+    champs_fichiers = ([d['input_field']] if d['input_field'] and not d['kept_port'] else []) + [
         n for n in d['file_fields'] if n != d['input_field']]
     # Les PORTS d'entrée sont des ENTRÉES, pas des sorties : une copie les garde (2026-10-05 — le
     # port `reference_layout` du Writer, une colonne du même nom, aurait été vidé à la duplication).
@@ -1016,6 +1023,26 @@ index = IndexView.as_view()   # la même vue sous forme de FONCTION (route `view
         return ("\n    from wama.common.utils.port_fields import store_received_ports"
                 f"\n    _avert = ' ; '.join(filter(None, (_avert, store_received_ports("
                 f"\n        request, user, item, '{app}', ports={tuple(ports)!r}))))")
+    # Le fichier reçu se pose dans SA colonne ; ceux qu'une card garde ensemble, à leur rang dans la table.
+    up_given = '' if d['kept_port'] else f", '{d['input_field']}': f.value"
+    up_stored = (f"""from wama.common.utils.port_fields import store_port_inputs
+    store_port_inputs(item, '{d['kept_port']}', received)   # tous les fichiers de la card, dans l'ordre"""
+                 if d['kept_port'] else f"f.record(item, '{d['input_field']}')   # provenance d'un fichier DÉSIGNÉ")
+    bc_stored = (f"""obj = {item}.objects.create(**kwargs)
+                from wama.common.utils.media_paths import designate
+                from wama.common.utils.port_fields import store_port_inputs
+                store_port_inputs(obj, '{d['kept_port']}', [designate(src, user, '{app}')])""" if d['kept_port'] else
+                 f"""# Un fichier DÉJÀ dans l'arbre de l'utilisateur est POINTÉ, jamais recopié (règle de
+                # Fabien, 2026-09-23 puis 2026-12-21) : la brique décide, le site ne sait rien.
+                _dest, rel = reference_or_copy(absolu, '{app}', user.id, 'input')
+                {f"kwargs['{d['name_field']}'] = _dest.name" if d['name_field'] else "pass"}
+                obj = {item}.objects.create(**kwargs)
+                obj.{d['input_field']}.name = rel
+                obj.save(update_fields=['{d['input_field']}'])
+                # Provenance : l'entrée se souvient de sa source (brique commune, 2026-09-23 —
+                # le lot généré était le dernier site de copie sans trace, D20/D21).
+                from wama.common.utils.provenance import kind_of, record_origin
+                record_origin(rel, kind=kind_of(_rel_src), ref=_rel_src, source_path=str(absolu))""")
     if settings_only:
         # Aucun port d'entrée : l'élément naît de ses SEULS réglages, par la même cascade que partout
         # (`_deposit_settings`). Un fichier posté ici n'a pas de place : il se refuse, il ne se perd pas.
@@ -1038,11 +1065,11 @@ def upload(request):
     if not received:
         return JsonResponse({{'error': received.refusal or 'Aucun fichier fourni'}}, status=400)
     f = received[0]
-    kwargs = {{'user': user, '{d['input_field']}': f.value}}
+    kwargs = {{'user': user{up_given}}}
     {f"kwargs['{d['name_field']}'] = f.name" if d['name_field'] else ''}
     {up_nature}{up_reglages}
     item = {item}.objects.create(**kwargs){up_wrap}
-    f.record(item, '{d['input_field']}')   # provenance d'un fichier DÉSIGNÉ{stored_ports(d['reference_ports'])}
+    {up_stored}{stored_ports(d['reference_ports'])}
     return JsonResponse({{'id': item.id, 'status': item.status, 'warning': _avert}})'''
     if d['entry']['adds'] and not settings_only:
         # Formes ATTACHE et MIXTE : la consigne et les réglages arrivent par la cascade (POST >
@@ -1240,7 +1267,6 @@ def batch_preview(request):
     bc_nom_url = (f"""if nom:
                     obj.{_nom} = nom
                     obj.save(update_fields=['{_nom}'])""" if _nom else "pass")
-    bc_nom_fichier = f"kwargs['{_nom}'] = _dest.name" if _nom else "pass"
     # La nature et les réglages d'une ligne se jugent AVANT de copier son fichier (2026-12-04).
     # L'adresse d'abord ; le nom de fichier que la ligne donne tranche quand elle ne dit rien.
     # Une nature encore inconnue ('') n'est ni écrite ni signalée : le `derive` de l'ingest la
@@ -1332,17 +1358,7 @@ def {_nom_bc}(request):
                     avertissements.append('Introuvable ou inaccessible : ' + src)
                     continue
                 {bc_nature_fichier}{bc_reglages}
-                # Un fichier DÉJÀ dans l'arbre de l'utilisateur est POINTÉ, jamais recopié (règle de
-                # Fabien, 2026-09-23 puis 2026-12-21) : la brique décide, le site ne sait rien.
-                _dest, rel = reference_or_copy(absolu, '{app}', user.id, 'input')
-                {bc_nom_fichier}
-                obj = {item}.objects.create(**kwargs)
-                obj.{d['input_field']}.name = rel
-                obj.save(update_fields=['{d['input_field']}'])
-                # Provenance : l'entrée se souvient de sa source (brique commune, 2026-09-23 —
-                # le lot généré était le dernier site de copie sans trace, D20/D21).
-                from wama.common.utils.provenance import kind_of, record_origin
-                record_origin(rel, kind=kind_of(_rel_src), ref=_rel_src, source_path=str(absolu))
+                {bc_stored}
             crees.append(obj)
         except Exception as e:                 # un réglage de la ligne refusé compris : elle est écartée
             avertissements.append(src + ' : ' + str(e))

@@ -373,11 +373,13 @@ def generate(request):
     # leur nom (`melody_reference`, `reference_score`).
     # Reçus AVANT la création (2026-10-13) : une désignation REFUSÉE (fichier d'un autre) était
     # ignorée en silence — la card naissait sans le morceau, sans un mot. Elle refuse désormais
-    # l'ajout avec son motif, comme l'imager et l'avatarizer, et rien n'est créé.
-    from wama.common.utils.media_paths import received_inputs
+    # l'ajout avec son motif, comme l'imager et l'avatarizer, et rien n'est créé. Par `received_port`
+    # (2026-12-28) : c'est là que « une seule card » réunit les fichiers — lus par `received_inputs`,
+    # tous sauf le premier se perdaient.
+    from wama.common.utils.media_paths import received_port
     covers = []
     for port, _what in COVER_PORTS:
-        received = received_inputs(request, user, 'composer', field=port)
+        received = received_port(request, user, 'composer', port)
         if received:
             covers.append((port, received[0]))
         elif received.refusal:

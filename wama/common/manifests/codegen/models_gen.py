@@ -157,6 +157,16 @@ def declared_port_caches(body: dict, item: str = '') -> dict:
     return dict(((body.get('inspector') or {}).get('port_caches') or {}).get(_declared_item(body, item)) or {})
 
 
+def kept_work_port(body: dict, item: str = '') -> str:
+    """Le port de TRAVAIL dont la card garde TOUS les fichiers (`modes.domains[].keeps_files`) et que
+    l'app range dans la table commune (2026-12-28, le Recorder), ou ''. L'élément n'a alors pas de colonne
+    d'entrée : `input_file` se LIT (le premier fichier) et s'écrit par `port_fields.store_port_inputs`."""
+    tabled = declared_port_storage(body, item)[1]
+    kept = {port for domain in (body.get('modes') or {}).get('domains') or [] for port in domain.get('keeps_files') or ()}
+    return next((p['id'] for p in ((body.get('ports') or {}).get('inputs') or [])
+                 if p.get('group') == 'travail' and p.get('id') in tabled & kept), '')
+
+
 def _declared_item(body: dict, item: str = '') -> str:
     """Le modèle d'élément que nomment les déclarations des ports : `item`, sinon
     `processing.item_model`, sinon `model_spec.item.name`."""
@@ -190,7 +200,7 @@ def _is_django_model(path: str) -> bool:
 def _render_from_data(app_id: str, data: dict, ingest: dict = None,
                       item_name: str = '', params_symbol: str = '', input_field: str = '',
                       ingests: dict = None, settings_only: bool = False,
-                      optional_entry: bool = False) -> str:
+                      optional_entry: bool = False, kept_port: str = '') -> str:
     """Rendu FIDÈLE depuis la facette `data` (marche S2) : chaque modèle avec ses champs tels
     que les migrations les sérialisent (`MigrationWriter.serialize` à l'extraction) — la
     fidélité de schéma est PAR CONSTRUCTION, verdict mesurable = makemigrations « No
@@ -281,7 +291,8 @@ def _render_from_data(app_id: str, data: dict, ingest: dict = None,
                     'input_file' if not settings_only else ''),
                 (ingest or {}).get('name_field') or '',
                 has_field=any(f.get('name') == 'filename' for f in m.get('fields') or []),
-                columns=[f.get('name') for f in m.get('fields') or []], optional_entry=optional_entry)
+                columns=[f.get('name') for f in m.get('fields') or []], optional_entry=optional_entry,
+                kept_port=kept_port)
         meta = m.get('meta') or {}
         if meta:
             corps.append('')
@@ -397,17 +408,31 @@ def _gear_data_lines(params_symbol: str, has_options: bool) -> list:
 
 
 def _spine_name_lines(item_name: str, input_field: str, name_field: str,
-                      has_field: bool = False, columns=(), optional_entry: bool = False) -> list:
+                      has_field: bool = False, columns=(), optional_entry: bool = False,
+                      kept_port: str = '') -> list:
     """`__str__` et la propriété `filename` de l'élément — le nom affiché : le champ de nom de
     l'ingest s'il est rempli, sinon celui du fichier d'entrée. UNE émission pour les deux chemins
     de rendu (introspecté et squelette, 2026-11-10). `has_field` : le modèle porte un CHAMP
     `filename`, la propriété ne s'émet pas. Sans champ d'entrée (`input_field` vide : une app à
     RÉGLAGES seuls, 2026-12-26), l'élément porte le nom que ses réglages lui donnent (parmi `columns`,
     un champ de `batch_views.LABEL_FIELDS`), sinon son numéro. `optional_entry` (2026-12-28) : un
-    fichier d'entrée FACULTATIF — le nom réglé, sinon celui du fichier, sinon le numéro."""
+    fichier d'entrée FACULTATIF — le nom réglé, sinon celui du fichier, sinon le numéro. `kept_port`
+    (même jour) : la card garde plusieurs fichiers dans la table commune (`kept_work_port`)."""
     lines = ['',
              '    def __str__(self):',
              f'        return f"{item_name} {{self.id}} ({{self.filename}})"']
+    if kept_port:
+        from wama.common.utils.batch_views import LABEL_FIELDS
+        own = next((f'self.{n} or ' for n in LABEL_FIELDS if n in columns), '')
+        lines += ['', '    @property', f'    def {input_field}(self):',
+                  f'        """Le premier fichier de `{kept_port}` : la card les garde TOUS, dans la table commune."""',
+                  '        from wama.common.utils.port_fields import port_files',
+                  f"        return next(iter(port_files(self, '{kept_port}')), None)"]
+        if not has_field:
+            lines += ['', '    @property', '    def filename(self):',
+                      '        from wama.common.utils.port_fields import files_label',
+                      f"        return {own}files_label(self, '{kept_port}')"]
+        return lines
     if has_field:
         return lines
     lines += ['', '    @property', '    def filename(self):', '        import os']
@@ -477,6 +502,7 @@ def render_models(manifest: dict) -> tuple:
             item_name=((proc.get('model_spec') or {}).get('item') or {}).get('name') or '',
             input_field=((proc.get('model_spec') or {}).get('item') or {}).get('input_field') or '',
             settings_only=_settings_only(body), optional_entry=_optional_entry(body),
+            kept_port=kept_work_port(body),
             params_symbol=(((body.get('params') or {}).get('schemas') or {}) and
                            ((body.get('params') or {}).get('primary') or 'PARAMS_JSON')) or '',
         ), None
@@ -559,7 +585,7 @@ def render_models(manifest: dict) -> tuple:
     rn = item.get('user_related_name') or f'{app_id}_items'
     l += [f"    user = models.ForeignKey(User, on_delete=models.CASCADE, "
           f"related_name='{rn}')"]
-    if input_field:
+    if input_field and not kept_work_port(body):
         l += [f"    {input_field} = models.FileField(upload_to=upload_to_user_input('{app_id}'), "
               f"max_length=500, blank=True, null=True)"]
     if name_field:
@@ -646,7 +672,7 @@ def render_models(manifest: dict) -> tuple:
     if item.get('verbose_name'):                 # le nom de l'élément à l'écran, s'il est déclaré
         l += [f"        verbose_name = {item['verbose_name']!r}"]
     l += _spine_name_lines(nom_item, input_field, name_field, columns=options,
-                           optional_entry=_optional_entry(body))
+                           optional_entry=_optional_entry(body), kept_port=kept_work_port(body))
     # Le ⚙ de la card, comme le chemin introspecté (2026-11-06) : une app NÉE d'un manifeste
     # passe par ce squelette, et sa card n'avait aucun data-* de réglage (`card_gear` rouge sur
     # writer_01 et translator_01) — deux rendus, deux comportements.

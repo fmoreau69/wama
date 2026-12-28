@@ -185,9 +185,150 @@ def check_capture():
     return (not faults), ' · '.join(faults or steps)
 
 
+SOURCES_TAB = '[data-port-tab="sources"]'
+#: Les fichiers que tient le port de travail désigné par l'onglet « En direct ».
+JS_HELD = """() => WamaApp.inputEntries(document.getElementById(
+  document.querySelector('[data-live-sources]').dataset.liveTarget)).map(e => e.name)"""
+
+
+def _record_twice(url, session, kinds, names, faults, js_errors):
+    """Le parcours navigateur de `check_live_sources` : une prise ajoutée à la file, puis une prise dont la page
+    se ferme et que l'on reprend. Rend le verdict d'arrivée quand la page n'est pas la bonne, sinon None."""
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.services import live_takes
+
+    from .ui_smoke import _deplier_autour
+    with sync_playwright() as p:
+        browser = p.chromium.launch(args=GL_ARGS + FAKE_CAMERA_ARGS)
+        try:
+            ctx = browser.new_context(viewport={'width': 1500, 'height': 950}, permissions=['camera', 'microphone'])
+            ctx.add_cookies(_cookie(session.session_key))
+            ctx.add_init_script(JS_COUNT_STREAMS)
+
+            def open_page():
+                page = ctx.new_page()
+                page.on('pageerror', lambda e: js_errors.append(f'pageerror: {e}'[:200]))
+                response = page.goto(url, wait_until='load', timeout=PAGE_TIMEOUT_MS)
+                wrong = _exiger_la_page(page, response, url)
+                if not wrong:
+                    page.wait_for_selector('[data-live-sources][data-sources-wired]', state='attached')
+                return page, wrong
+
+            def sources_tab(page):
+                _deplier_autour(page, SOURCES_TAB)
+                page.locator(SOURCES_TAB).first.click()
+
+            def recording(page):
+                sources_tab(page)
+                for kind, name in zip(kinds, names):
+                    held = page.locator('[data-sources-list] [data-source]').count()
+                    page.click(f'[data-source-add="{kind}"]')
+                    page.locator('[data-sources-list] [data-source]').nth(held).wait_for(timeout=15000)
+                    page.locator('[data-source-name]').nth(held).fill(name)
+                page.click('[data-take-record]')
+                page.wait_for_function("() => document.querySelector('.wama-source.is-recording') && "
+                                       "/ sur WAMA/.test(document.querySelector('[data-take-note]').textContent)",
+                                       timeout=20000)
+                page.wait_for_timeout(2500)
+
+            page, wrong = open_page()
+            if wrong:
+                return wrong
+            recording(page)
+            page.click('[data-take-record]')
+            page.wait_for_function(f'() => ({JS_HELD})().length === {len(kinds)}', timeout=30000)
+            with page.expect_response(lambda r: r.request.method == 'POST' and 'multipart/form-data'
+                                      in (r.request.headers.get('content-type') or ''), timeout=60000) as added:
+                page.locator('[data-entry-add]').first.click()
+            if added.value.status != 200:
+                faults.append(f"« Ajouter à la file » refusé : {added.value.text()[:200]}")
+            page.wait_for_timeout(1500)
+            # La page se ferme en pleine prise : ce que WAMA a reçu se retrouve à la réouverture.
+            page, _wrong = open_page()
+            recording(page)
+            page.close(run_before_unload=False)
+            page, _wrong = open_page()
+            sources_tab(page)
+            line = page.locator('[data-takes-kept] [data-take]')
+            if line.count():
+                faults.append('une prise encore écrite il y a un instant est proposée')
+            page.wait_for_timeout(1000 * (live_takes.STILL_WRITING_S + 1))
+            page.reload(wait_until='load')
+            sources_tab(page)
+            line.first.wait_for(timeout=15000)
+            line.first.get_by_text('Reprendre').click()
+            page.wait_for_function(f'() => ({JS_HELD})().length === {len(kinds)}', timeout=30000)
+        finally:
+            browser.close()
+    return None
+
+
+def check_live_sources(app):
+    """(ok, détail) — une app qui ENREGISTRE des sources (`app_registry.app_live_sources`, 2026-12-28), du
+    premier clic à la card : deux sources ajoutées et nommées, enregistrées ensemble, désignées sur le port de
+    travail, « Ajouter à la file » → UNE card qui porte les deux fichiers ; puis la page FERMÉE en pleine prise,
+    et la prise retrouvée à la réouverture (« Reprendre »)."""
+    from pathlib import Path
+
+    from django.urls import reverse
+
+    from wama.common.app_registry import app_live_sources
+    from wama.common.services import live_takes
+    from wama.common.services.nightly_tests import SkipScenario
+    from wama.common.utils.port_fields import card_inputs
+    from wama.common.utils.preview_registry import PreviewRegistry
+
+    from .ui_smoke import _born_since, _garde_de_montage
+
+    sessions_before, granted = _session_keys(), _admin_session()
+    if granted is None:
+        raise SkipScenario('compte de test absent')
+    user, previous_tier, session = granted
+    model, url = PreviewRegistry.get_model(app), BASE_URL.rstrip('/') + reverse(f'{app}:index')
+    known = set(model.objects.values_list('id', flat=True))
+    takes_before = {t['take'] for t in live_takes.takes_of(user)}
+    kinds = [k for k in app_live_sources(app) if k != 'screen'][:2]       # l'écran se choisit au navigateur
+    names, faults, js_errors = [f'Témoin {k}' for k in kinds], [], []
+    try:
+        with _garde_de_montage(app, 'live_sources', model=model):
+            wrong = _record_twice(url, session, kinds, names, faults, js_errors)
+            if wrong:
+                return wrong
+            # La card se lit une fois Playwright refermé (l'ORM refuse de tourner dans sa boucle).
+            born = list(model.objects.filter(id__in=_born_since(model, known)))
+            files = [[Path(v.name).stem for _port, v in card_inputs(card) if hasattr(v, 'path')] for card in born]
+            if len(files) != 1 or len(files[0]) != len(kinds) or not all(
+                    any(kind in name for name in files[0]) for kind in kinds):
+                faults.append(f'une prise de {len(kinds)} sources → {files}')
+    finally:
+        from wama.accounts.permissions import set_account_tier
+        for take in live_takes.takes_of(user):
+            if take['take'] not in takes_before:
+                live_takes.discard_take(user, take['take'])
+        set_account_tier(user, previous_tier)
+        session.delete()
+        _drop_new_sessions(sessions_before)
+    if js_errors:
+        faults.append(f'erreurs JS : {js_errors[:4]}')
+    return (not faults), ' · '.join(faults or [
+        f'{len(kinds)} sources enregistrées ensemble → une card de {len(kinds)} fichiers ; page fermée en pleine '
+        'prise, prise reprise'])
+
+
 def register_capture_scenarios():
-    """Enregistre `common.capture.ui`."""
+    """Enregistre `common.capture.ui`, et `<app>.live_sources` pour chaque app qui enregistre des sources."""
+    from wama.common.app_registry import APP_CATALOG, app_live_sources
     from wama.common.services.nightly_tests import register
+    for app in APP_CATALOG:
+        if app_live_sources(app):
+            register(
+                id=f'{app}.live_sources', app=app, stage='ui',
+                description=("Sources enregistrées en direct : ajoutées, nommées, enregistrées ensemble, une seule "
+                             "card qui porte un fichier par source ; page fermée en pleine prise, prise retrouvée"),
+                run=lambda ctx, app=app: check_live_sources(app),
+                timeout_s=240, vram_gb=0.0,
+            )
     register(
         id='common.capture.ui', app='common', stage='ui',
         description=("Capture caméra / micro / écran (brique commune) : trois sources à la fois, un fichier "

@@ -1,0 +1,292 @@
+{
+  "body": {
+    "identity": {
+      "category": "create",
+      "color": "#c0504d",
+      "icon": "fas fa-circle-dot",
+      "input_extensions": [
+        ".mp4",
+        ".webm",
+        ".mkv",
+        ".avi",
+        ".mov",
+        ".flv",
+        ".mpg",
+        ".mpeg",
+        ".qt",
+        ".3gp",
+        ".wmv",
+        ".ts",
+        ".m4v",
+        ".mp3",
+        ".wav",
+        ".flac",
+        ".ogg",
+        ".m4a",
+        ".aac",
+        ".opus",
+        ".wma",
+        ".aiff",
+        ".aif"
+      ],
+      "url_name": "recorder:index",
+      "verbose_name": "Recorder"
+    },
+    "capabilities": {
+      "accepts_url": false,
+      "anti_race": true,
+      "batch_type": "pipe",
+      "during_preview": false,
+      "has_batch": true,
+      "has_url_import": false,
+      "has_youtube": false,
+      "inspector": true,
+      "layout": true,
+      "multi_format_download": null,
+      "settings_modal_item": true,
+      "streaming": false,
+      "live_sources": [
+        "camera",
+        "microphone",
+        "screen"
+      ]
+    },
+    "ports": {
+      "inputs": [
+        {
+          "id": "work_file",
+          "label": "Sources",
+          "group": "travail",
+          "multi": true,
+          "one_of": [],
+          "required": true,
+          "types": [
+            "video",
+            "audio"
+          ],
+          "description": "Ce qui a été pris ensemble : les sources enregistrées ici, ou des fichiers venus d'ailleurs. Une piste par fichier, toutes au même départ."
+        }
+      ],
+      "outputs": [
+        {
+          "id": "out",
+          "label": "Enregistrement",
+          "types": [
+            "video",
+            "audio"
+          ],
+          "description": "Un seul fichier qui porte toutes les pistes, sans réencodage."
+        }
+      ]
+    },
+    "modes": {
+      "domains": [
+        {
+          "id": "recording",
+          "label": "Enregistrement",
+          "icon": "fa-circle-dot",
+          "accepts": [
+            "video",
+            "audio"
+          ],
+          "inputs": [
+            "work_file"
+          ],
+          "one_card": true,
+          "keeps_files": [
+            "work_file"
+          ],
+          "modes": []
+        }
+      ]
+    },
+    "params": {
+      "primary": "PARAMS_JSON",
+      "schemas": {
+        "PARAMS_JSON": [
+          {
+            "chip": false,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "",
+            "help": "Le nom de la prise : celui de sa card et de son fichier.",
+            "icon": "fa-tag",
+            "label": "Nom",
+            "name": "name",
+            "section": "settings",
+            "stales": [],
+            "type": "text",
+            "line_names": [
+              "nom"
+            ],
+            "remember": false
+          }
+        ]
+      }
+    },
+    "inspector": {
+      "detail_registered": true,
+      "detail_spec": {
+        "result_file": "output_file"
+      },
+      "preview_registered": true,
+      "preview": {
+        "file_field": "output_file",
+        "user_field": "user"
+      },
+      "port_table": {
+        "RecorderTake": [
+          "work_file"
+        ]
+      }
+    },
+    "processing": {
+      "anti_race": true,
+      "backend_result": {
+        "field": "output_file",
+        "kind": "file"
+      },
+      "batch_link_model": "RecorderBatchItem",
+      "endpoints": [
+        "about",
+        "batch_create",
+        "batch_delete",
+        "batch_download",
+        "batch_duplicate",
+        "batch_preview",
+        "batch_start",
+        "batch_template",
+        "batch_update",
+        "card_html",
+        "clear_all",
+        "consolidate",
+        "console",
+        "delete",
+        "download",
+        "download_all",
+        "duplicate",
+        "global_progress",
+        "help",
+        "index",
+        "merge",
+        "move_to_batch",
+        "progress",
+        "remove_from_batch",
+        "reorder",
+        "reorder_queue",
+        "start",
+        "start_all",
+        "start_process",
+        "stop",
+        "update_settings",
+        "upload"
+      ],
+      "extra_routes": [
+        {
+          "name": "update_settings",
+          "pattern": "settings/<int:pk>/",
+          "view": "views.update_settings"
+        },
+        {
+          "name": "start_process",
+          "pattern": "start/<int:pk>/<str:process>/",
+          "view": "views.start_process"
+        }
+      ],
+      "item_model": "RecorderTake",
+      "model_spec": {
+        "batch": {
+          "link_batch_field": "batch",
+          "link_batch_related": "items",
+          "link_item_field": "take",
+          "link_item_related": "batch_item",
+          "link_name": "RecorderBatchItem",
+          "name": "RecorderBatch",
+          "user_related_name": "recorder_batches",
+          "verbose_name": "Lot de prises",
+          "verbose_name_plural": "Lots de prises"
+        },
+        "item": {
+          "name": "RecorderTake",
+          "ordering": [
+            "-created_at"
+          ],
+          "params_fields": [
+            "name"
+          ],
+          "user_related_name": "recorder_takes",
+          "verbose_name": "Prise",
+          "verbose_name_plural": "Prises"
+        }
+      },
+      "processing_time": true,
+      "revisions": {},
+      "statuses": [
+        "PENDING",
+        "AWAITING_RESOURCES",
+        "RUNNING",
+        "SUCCESS",
+        "FAILURE"
+      ],
+      "tasks": [
+        {
+          "file": "tasks.py",
+          "function": "assemble_take_task",
+          "lifecycle": true,
+          "task_name": null
+        }
+      ]
+    },
+    "access": {
+      "min_tier": null,
+      "public": false,
+      "roles": []
+    },
+    "studio": {
+      "params_attr": "PARAMS_JSON",
+      "params_module": "wama.recorder.params",
+      "runnable": true
+    },
+    "tool_api": {
+      "triad_spec": {
+        "model": "wama.recorder.models.RecorderTake",
+        "id_kwarg": "take_id",
+        "empty_msg": "Aucune prise en attente.",
+        "status_order": "-created_at",
+        "status_fields": {
+          "id": "id",
+          "filename": "filename",
+          "status": "status",
+          "progress": "progress",
+          "error_message": {
+            "attr": "error_message",
+            "or_none": true
+          },
+          "output_url": {
+            "attr": "output_file",
+            "url": true,
+            "when": {
+              "status": "SUCCESS"
+            }
+          }
+        }
+      }
+    }
+  },
+  "description": "Enregistre ensemble plusieurs sources (caméras, écran, micros), ou réunit des fichiers pris ensemble : une prise est UNE card, une piste par source sur le même axe. Le résultat est un seul fichier, sans perte : le média lui-même pour une source, une vidéo avec son pour une image et un micro, un Matroska aux pistes nommées au-delà.",
+  "key": "recorder",
+  "manifest_kind": "app",
+  "name": "Recorder",
+  "projects": [],
+  "requires": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "ROADMAP.md §32.8",
+    "type": "authored"
+  },
+  "visibility": "private",
+  "world": "transverse"
+}

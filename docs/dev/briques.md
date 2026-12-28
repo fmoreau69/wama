@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**304 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**307 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -2803,7 +2803,7 @@ Où se range la valeur d'un port d'entrée sur un élément : `register_port_fie
 
 - **Domicile** : `wama/common/utils/port_fields.py` · **doc** : [docs/construction/ui/INPUT_MODEL_MATCHING.md](../construction/ui/INPUT_MODEL_MATCHING.md)
 - **Module** : OÙ SE RANGE LA VALEUR D'UN PORT — le lecteur commun des entrées d'un élément (2026-11-24).
-- **API publique** (36) :
+- **API publique** (37) :
   - `register_port_fields(model, mapping: dict, *, table=(), legacy: dict=None, aliases: dict=None, caches: dict=None) -> None` — Déclare, pour le modèle d'élément `model` (classe, instance ou `'app.Modèle'`), le champ des
   - `registered_caches() -> dict` — Les caches texte déclarés des contenus, par étiquette de modèle (`_CACHES`).
   - `registered_aliases() -> dict` — Les anciens noms des ports renommés, par étiquette de modèle (`_ALIASES`).
@@ -2821,6 +2821,7 @@ Où se range la valeur d'un port d'entrée sur un élément : `register_port_fie
   - `port_value(element, port: str)` — La valeur de `port` sur `element` : le fichier (`FieldFile`) ou le texte du champ qui le
   - `input_rows(element, port=None) -> list` — Les lignes de la table commune des entrées de cette card (d'un port, ou de tous), par port
   - `port_files(element, port: str) -> list` — Les fichiers de `port` sur `element` : celui de sa colonne quand il en a une (0 ou 1 fichier,
+  - `files_label(element, port: str) -> str` — Le nom d'une card qui GARDE plusieurs fichiers sur `port` (`keeps_files`, 2026-12-28) : celui du
   - `instruction_fields(model) -> dict` — `{port: champ}` des CONSIGNES que le modèle d'élément garde en base : les ports de rôle
   - `holds_table_input(element) -> bool` — Une ligne de la table commune des entrées porte-t-elle un FICHIER pour cette card ? UNE
   - `card_inputs(element) -> list` — Ce que la card a REÇU, port par port : `[(port, valeur)]` — un fichier par rang pour un port
@@ -3538,7 +3539,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 ### Les pages d'un PDF en images
 
-Une image par page, rendue à la résolution demandée dans un dossier FOURNI par l'appelant (son `work_dir`, qui le supprime quoi qu'il advienne) ; PyMuPDF, `pdf2image` en repli, la rotation de la page appliquée. Née le 2026-11-06 de deux copies privées, dans les moteurs d'OCR GLM-OCR et olmOCR (portés), quand la lecture de partition (copisteria, qui appelait poppler, absent de l'hôte) en demandait une troisième. Le 2026-11-10 (décision de Fabien), l'INVERSE : `pages_to_pdf`, des pages (images, PDF) en UN PDF — une image à 150 ppp (la règle du converter pour une image → PDF), un JPEG posé tel quel, l'EXIF appliqué — lue par le fichier fichier unique d'un lot de pages (`export_formats.combine_lot`), le dépôt « un seul document » du Reader, et `ocr_base.upright_document` (les pages d'un PDF redressées et mises d'aplomb comme une photo, avant tout moteur — le contrat OCR l'applique à chaque `run`, jumelles générées comprises). Le 2026-11-19 (demande de Fabien), une VIDÉO JOUABLE dans une page (`embed_videos`) : le fichier embarqué à sa place, en annotation Screen + action Rendition (le multimédia normalisé du PDF), jouée à l'affichage de la page et au clic, l'image de la page restant dessous — lue par l'export PDF des présentations (`html_render.render_page_to_pdf`), qui y pose toute `<video>` qu'une étape contient, sans une ligne par vidéo. Le 2026-12-06, les seules pages demandées (`pages`, l'échantillon du type des pages) et le compte des pages (`pdf_page_count`, sorti du Reader)
+Une image par page, rendue à la résolution demandée dans un dossier FOURNI par l'appelant (son `work_dir`, qui le supprime quoi qu'il advienne) ; PyMuPDF, `pdf2image` en repli, la rotation de la page appliquée. Née le 2026-11-06 de deux copies privées, dans les moteurs d'OCR GLM-OCR et olmOCR (portés), quand la lecture de partition (copisteria, qui appelait poppler, absent de l'hôte) en demandait une troisième. Le 2026-11-10 (décision de Fabien), l'INVERSE : `pages_to_pdf`, des pages (images, PDF) en UN PDF — une image à 150 ppp (la règle du converter pour une image → PDF), un JPEG posé tel quel, l'EXIF appliqué — lue par le fichier fichier unique d'un lot de pages (`export_formats.combine_lot`), les fichiers réunis sur une card (`gathered_files`), et `ocr_base.upright_document` (les pages d'un PDF redressées et mises d'aplomb comme une photo, avant tout moteur — le contrat OCR l'applique à chaque `run`, jumelles générées comprises). Le 2026-11-19 (demande de Fabien), une VIDÉO JOUABLE dans une page (`embed_videos`) : le fichier embarqué à sa place, en annotation Screen + action Rendition (le multimédia normalisé du PDF), jouée à l'affichage de la page et au clic, l'image de la page restant dessous — lue par l'export PDF des présentations (`html_render.render_page_to_pdf`), qui y pose toute `<video>` qu'une étape contient, sans une ligne par vidéo. Le 2026-12-06, les seules pages demandées (`pages`, l'échantillon du type des pages) et le compte des pages (`pdf_page_count`, sorti du Reader)
 
 - **Domicile** : `wama/common/utils/pdf_pages.py` · **doc** : [wama/model_manager/PROSPECTION_PIPELINE.md](../../wama/model_manager/PROSPECTION_PIPELINE.md)
 - **Module** : Les PAGES d'un PDF en images — une par page, écrites dans un dossier FOURNI par l'appelant ; et l'inverse, des pages (images, PDF) en UN PDF (`pages_to_pdf`, 2026-11-10) ; et une VIDÉO jouable posée dans une page (`embed_videos`, 2026-11-19 : l'export de la présentation).
@@ -4298,6 +4299,18 @@ Bouton « Ajouter à la file » de la card d'entrée : consigne + réglages du v
 
 - **Domicile** : `wama/common/static/common/js/wama-app-base.js` · **doc** : [docs/construction/ui/CARD_DESIGN.md](../construction/ui/CARD_DESIGN.md)
 
+### Assemblage de pistes prises ensemble (process commun)
+
+Les fichiers qu'une card porte côte à côte deviennent UN fichier, sans réencodage, dans le conteneur le plus simple qui les porte : le média lui-même pour une source, une vidéo avec son pour une image et un son, un Matroska aux pistes NOMMÉES au-delà. Une app le reçoit en le nommant dans son pipeline (`codegen/pipeline_decl.COMMON_PROCESSES`) : la glu s'écrit seule
+
+- **Domicile** : `wama/common/services/assembly_process.py` · **doc** : [docs/construction/suivi/ROADMAP.md](../construction/suivi/ROADMAP.md)
+- **Module** : Le process « Assemblage » d'une card — commun à toute app dont la card GARDE plusieurs fichiers pris ensemble (2026-12-28, le Recorder d'abord ; `ROADMAP §32.8`) : ses pistes deviennent UN fichier.
+- **API publique** (4) :
+  - `container_for(tracks) -> str` — L'extension du résultat pour `tracks` = `[(nature 'v'|'a', codec)]`, toutes sources confondues.
+  - `track_name(name) -> str` — Le nom d'une piste, tel que la personne a nommé sa source : le fichier sans son rang ni son
+  - `assemble(sources, target) -> None` — Écrit dans `target` les pistes de `sources` = `[(chemin, nom de la piste, pistes)]`, sans réencoder.
+  - `assembly_step(output: str='output_file')` — La GLU du process au contrat du squelette : les fichiers que la card a reçus, dans leur ordre, en un
+
 ### Axe de temps partagé (transport commun)
 
 L'AXE auquel les vues s'abonnent et que le magnéto pilote — jamais une vue (`WAMA_DATA_WORLD §5bis`) : lecture, pause, aller, sauts, vitesse signée, shuttle ; l'axe est la SEULE horloge (2026-11-02, Fabien : le modèle de BIND, fin du « média maître ») — les médias attachés, autant qu'il en faut, le SUIVENT, recalés par une vitesse à peine corrigée puis un repositionnement (seuils réglables), muets en arrière — sauf un média qui DÉCLARE un lecteur à rebours (`attach(el, {reverse})`, `wama-reverse-audio.js` : le son décodé une fois, retourné, joué à la vitesse du recul ; 2026-11-18, Fabien : « je veux entendre le son à l'envers en lecture inversée […] tous les logiciels audiovisuels lisent l'audio à reculon ») : le lecteur audio commun et les lecteurs du mixage le déclarent ; un média qui joue et attend ses données retient l'axe le temps qu'elles arrivent (2026-11-08, `SYNC.hold`) ; un geste sur un média est une commande ; le pas va d'un TEMPS dès qu'une vue a posé ceux de ce qu'on joue (Alt : d'une mesure — 2026-12-06, Fabien), sinon de la cadence la plus fine déclarée ; sous charge les avis s'espacent, jamais le temps ; vitesse CHOISIE distincte du cran de shuttle ; une SÉLECTION de plages de son temps, posée par une vue (les segments choisis), et la lecture EN BOUCLE qui la parcourt, sinon tout l'axe (2026-11-26, Fabien : « ça servira partout » — bouton sur tout transport, Maj+L) ; ses TEMPS et le MÉTRONOME qui les fait entendre (2026-12-05, Fabien : « un métronome accessible partout où il y a de la lecture ») — la grille qu'une vue pose sous sa clé (`setBeats` : la partition, ses repères de mesure, `WamaScore.beatsOf`), sinon le tempo réglé au champ ou en tapant le rythme, une grille se lisant aussi par sa clé (`beats(de, à, clé)`, `grids()` — 2026-12-06) ; le métronome qui les bat est un mécanisme à part (`metronome`) ; les MESURES de ce qu'on entend (2026-12-05, « calé mesure par mesure » en lecture) — `measures` : les premiers temps, de rang écrit, d'une grille posée comme ENTENDUE par sa vue, sur lesquels une autre partition pose les siennes ; changer de lecture en garde la place musicale ; une mesure en ses temps par UNE règle (`barBeats`), que suivent les repères d'une partition et les MESURES d'un audio analysé — une piste que son producteur déclare telle (`Track.bars`, glu `common/catalog`), posée par la zone temporelle qui la montre (2026-12-06) ; la CONSIGNE DE TEMPO (2026-12-05, Fabien : « ajuster la vitesse de lecture à partir d'une consigne de tempo ») — la vitesse réglée en bpm (`nudgeTempo`, `tempoTarget`) sur le tempo LOCAL du morceau (la grille entendue, sinon le tempo réglé qu'on a donné), « vitesse fixe » ou « tempo fixe » — TENU à chaque mesure entendue (`TEMPO_MODES`), au clavier comme J/K/L la vitesse (U / O, Maj, I, Alt+I ; T tape le tempo par la suite du bouton « Tap ») ; la PISTE DE VITESSE (2026-12-07, `setSpeedTrack(keys, owner)` : UNE par axe, la vitesse jouée = la choisie × ses images clés au temps source — le réglage commun `playback_speed` d'une card, posé au montage de sa face comme la coupe ; le transport dit la vitesse jouée) ; clavier du magnéto. Né le 2026-10-15 avec la partition du composer ; l'éditeur du transcriber y est porté le 2026-10-20 (parité geste par geste, `transcriber.editor_parity`), les vidéos de l'APERÇU le 2026-11-05 (une vitesse choisie sur un média devient une commande, un média que l'axe n'a pas tu n'est jamais relancé, `keys` rend le magnéto sans l'inscrire — pour une couche du clavier comme la visionneuse) ; le cam_analyzer reste à porter (matrice de parité). Le 2026-10-21 : le TRANSPORT commun montable partout (`wama-transport.js`), les règles des SEGMENTS sans DOM (`wama-segments.js`) et les PICS FINS d'un média au commun (`waveform.dense_peaks`, fichier dérivé au dossier caché comme la copie de lecture). Le même jour, REDÉCOUPAGE décidé par Fabien — quatre niveaux, aucun ne connaît les autres : l'axe (le temps), le transport (ses COMMANDES seulement), les VUES qui le regardent (la ligne de temps `wama-timeline.js` : onde fenêtrée et couches, bande de qualité, minimap, zoom, outil Bornes) et les OUTILS DE DOMAINE (l'écriture à la lecture, brique `playback_writing`) ; un « aller à » se dit aux abonnés (`seek(t, 'goto')`)
@@ -4682,6 +4695,21 @@ Registre d'adaptateurs par modèle : la preview des cards vient du commun, pas d
   - `class PreviewRegistry` — Central registry for preview adapters.
   - `create_simple_adapter(file_field: str='input_file', duration_field: str=None, width_field: str=None, height_field: str=None, properties_field: str=None)` — Create a simple adapter function for common model patterns.
 
+### Prise de sources en direct (caméras, écran, micros)
+
+Une app DÉCLARE les sources qu'elle enregistre (`live_sources` d'`APP_CATALOG`, des sortes de `live_takes.KINDS`) et sa card d'entrée les offre, sans une ligne chez elle : sources ajoutées, nommées, vues avant la prise (`wama-live-sources.js`), enregistrées ensemble, un fichier par source. Rien n'attend la fin pour être à l'abri (`wama-live-take.js`) : un morceau par seconde, gardé sur le poste (OPFS) ET envoyé dans l'ordre ; le réseau tombe, l'enregistrement continue ; la page se ferme, la prise se reprend à la visite suivante. La prise finie est DÉSIGNÉE sur le port de travail de la card (`designateInto`) : une card, ses fichiers à leur rang (`gathered_files`, `keeps_files`). S'arrête en le disant sous `FREE_MIN` de disque libre. Un appareil de mesure sera une sorte de plus
+
+- **Domicile** : `wama/common/services/live_takes.py` · **doc** : [docs/construction/suivi/ROADMAP.md](../construction/suivi/ROADMAP.md)
+- **Module** : Une PRISE en direct écrite sur le serveur PENDANT qu'elle a lieu, par petits paquets (2026-12-28, Fabien : « la méthode habituelle des buffers avec écriture par paquets », « l'acquisition doit être locale sur le pc distant + streaming vers WAMA pour être sûr de ne rien perdre » ; `ROADMAP §32.8`).
+- **API publique** (7) :
+  - `class TakeRefused(ValueError)` — Un refus que la personne peut lire ; `expected` : la taille où le prochain paquet doit s'écrire.
+  - `shown_name(path) -> str` — Le nom d'un fichier tel qu'une card le montre : celui d'une prise sans le rang qui l'ordonne au dossier
+  - `open_take(user, sources) -> dict` — Une prise de plus : `sources` = `[{kind, label, extension}]`, dans l'ordre de la personne. Rend
+  - `write_packet(user, token, rank, offset: int, data: bytes) -> int` — Écrit un paquet à sa place et rend la taille du fichier.
+  - `finish_take(user, token, partial: bool=False) -> dict` — La prise est complète : ses fichiers, prêts à être désignés sur le port d'une card. Une source qui n'a rien
+  - `discard_take(user, token) -> None` — La personne renonce à cette prise. Un fichier qu'une card utilise reste où il est.
+  - `takes_of(user) -> list` — Les prises gardées qu'aucune card n'a encore prises — une page fermée en plein enregistrement se retrouve
+
 ### Progression & ETA (front)
 
 Moteur ETA par débit observé + barres aux 3 niveaux : card, batch, globale — la globale lit son adresse de la déclaration (`queue_context`) et démarre seule, une par domaine (2026-11-01). Le bloc d'une card RENDU EN JS (`WamaApp.progressBlockHtml` / `paintProgress`, 2026-11-06) : la ligne d'un job dans l'échange de l'assistant et la card d'un modèle en cours d'installation
@@ -4885,6 +4913,20 @@ Les thèmes DÉCLARÉS (`THEMES` : clé, libellé, mode natif de Bootstrap), pas
   - `declared_for_pages(choice: str) -> dict` — Ce que lit `wama-theme.js` : le choix, le mode de Bootstrap de chaque thème, et le thème que
   - `theme_for(request) -> Theme` — Le thème que le serveur pose pour une requête (le choix du compte connecté).
 
+### Une seule card / une card par fichier
+
+Plusieurs fichiers déposés sur un port de travail : un LOT (une card chacun, le défaut) ou UNE card, au choix de l'utilisateur — l'interrupteur « Une seule card » de la zone, montré seulement quand CES fichiers vont ensemble (`gathering`, lu du port déclaré : aucune app n'est nommée). Deux façons : l'app les GARDE tous, à leur rang (`keeps_files` du domaine), ou ils sont RÉUNIS en un fichier dans l'ordre reçu — pages en PDF, textes à la suite, sons (recopiés, ou ré-encodés quand ils diffèrent), vidéos du même format recopiées ; des vidéos différentes sont refusées en renvoyant au Converter, jamais ré-encodées en silence. Lu à la réception (`media_paths.received_port`, `received_work`, `received_content`), donc par les vues, les jumelles et l'assistant (`one_card` des outils d'ajout). `one_card` du domaine en est le défaut
+
+- **Domicile** : `wama/common/utils/gathered_files.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
+- **Module** : UNE SEULE CARD POUR PLUSIEURS FICHIERS — le choix de l'utilisateur AU DÉPÔT, pour toute app.
+- **API publique** (6) :
+  - `class GatherRefused(ValueError)` — Des fichiers qui ne se réunissent pas — la raison se dit à l'utilisateur.
+  - `wants_one_card(post) -> bool` — L'interrupteur est-il posé dans ce dépôt ? (la règle de lecture d'un interrupteur du schéma).
+  - `gathering(app: str, port: dict, domain: str='') -> dict` — Comment `port` met plusieurs fichiers sur UNE card : `{'how': 'kept' | 'joined', 'sets': […]}`,
+  - `one_card_default(app: str, domain: str='') -> bool` — L'interrupteur est-il posé d'office ? Déclaré par le domaine (`one_card`, `app_modes`) ; sans
+  - `gather(app: str, port_id: str, received, domain: str='')` — Ce que la vue de dépôt reçoit quand l'utilisateur veut UNE card : la même liste quand la card
+  - `join_files(files, takes)` — UN `ReceivedInput` NEUF fait de `files` (une même famille), dans l'ordre — ni téléversé ni
+
 ### Vocabulaire des capacités
 
 Canonicalise capabilities (tâche, modalités, entrées) — source du filtrage UI ; `category` (vocabulaire fermé `CATEGORY_LABELS`) range un select de modèle en optgroups (`options_group="category"`, 2026-09-29) ; bornes de TAILLE (`native_resolution`/`min_resolution`/`max_resolution`, `resolution_bounds`) pour l'image comme la vidéo — les tailles proposées en dérivent (2026-09-30), règle COMMUNE depuis le 2026-11-29 (`IMAGE_SIZE_PRESETS`, `size_config`, `recommended_sizes`, route `common:api_model_sizes`) que lit le choix de taille d'un couple largeur × hauteur du schéma (`cap_from` de mode `sizes`) ; les pas et le guidage RECOMMANDÉS (`recommended_steps`/`_guidance`), que VIDE désigne dans une plage laissée au modèle (type `model_range`, `cap_from` de mode `recommended`) et que le lancement lit sur le modèle réellement tiré (`param_schema.model_owned_values`, 2026-12-03) — la valeur appliquée reste sur la ligne du process (`process_pipeline.applied_settings`, 2026-12-04), dite au volet et gardée par une version ; la taille que l'écran montre (`size_choice`), préréglage de la naissance (`param_schema.model_presets`) ; les AUTRES réglages qu'un moteur dit lire (`reads_settings` → `params`, `_engine_settings`, 2026-12-01 — le dialogue de Higgs) ou qu'il dit régler par un booléen (`ENGINE_SETTING_FLAGS`, 2026-12-06 — la DURÉE, que YuE2 ne règle pas), que lit le mode `reads` ; la TEMPÉRATURE d'un modèle qui tire, quel que soit son type (2026-10-21) : `params` ∋ `temperature`, `recommended_temperature` (Ollama : son fichier de modèle), `max_temperature` ; la graine et le top_p (2026-10-22) : `params` ∋ `seed` / `top_p`, `recommended_top_p`, déclarés par le moteur (`reads_seed`, `default_top_p`)
@@ -4924,7 +4966,7 @@ Canonicalise capabilities (tâche, modalités, entrées) — source du filtrage 
 
 ### Voie d'import (front)
 
-Envoi d'un fichier vers l'endpoint upload de l'app (dépôt, clic), délégation du LOT à batch_import, consolidation et rafraîchissement — agnostique du monde (ni MIME ni extension). ⭐ Depuis le 2026-09-28 elle DÉSIGNE aussi (`handleDesignations` : médiathèque, arbre — `<champ>__designated`, pointé par le serveur) et se retrouve par l'id de sa zone ou de son input (`forElement`). Depuis le 2026-11-10 l'app peut déclarer `joinPages` : une case « un seul document » dans la zone, `join_pages=1` posté — un choix du DÉPÔT (le Reader réunit alors les images en UN PDF, une card), jamais un réglage d'élément
+Envoi d'un fichier vers l'endpoint upload de l'app (dépôt, clic), délégation du LOT à batch_import, consolidation et rafraîchissement — agnostique du monde (ni MIME ni extension). ⭐ Depuis le 2026-09-28 elle DÉSIGNE aussi (`handleDesignations` : médiathèque, arbre — `<champ>__designated`, pointé par le serveur) et se retrouve par l'id de sa zone ou de son input (`forElement`). La case « un seul document » que le Reader y déclarait (`joinPages`, 2026-11-10) est devenue l'interrupteur de TOUTE card (`gathered_files`, 2026-12-28)
 
 - **Domicile** : `wama/common/static/common/js/wama-import.js` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 
@@ -5013,12 +5055,13 @@ Résolution centralisée du binaire et des conversions (échappatoire FFMPEG_BIN
 
 - **Domicile** : `wama/common/utils/ffmpeg_utils.py`
 - **Module** : Résolution CENTRALISÉE de l'exécutable ffmpeg/ffprobe — brique commune WAMA.
-- **API publique** (5) :
+- **API publique** (6) :
   - `is_wsl() -> bool` — True si on tourne sous WSL (Windows Subsystem for Linux).
   - `get_ffmpeg_exe() -> str` — Chemin d'un ffmpeg QUI FONCTIONNE (jamais None).
   - `get_ffprobe_exe() -> str` — Chemin de ffprobe. On le prend de PRÉFÉRENCE à côté du ffmpeg retenu (même install
   - `test_pattern_video(path: str, *, size: str='64x48', rate: int=20, seconds: float=3, audio_codec: str=None, video_filter: str=None, faststart: bool=False) -> str` — Une vidéo RÉELLE de mire (`testsrc`) en H.264, écrite à `path` par l'ffmpeg que WAMA
   - `adapt_path_for_ffmpeg(path: str, ffmpeg_exe: str=None) -> str` — Adapte un chemin pour ffmpeg quand on utilise un ffmpeg WINDOWS (.exe) depuis WSL :
+  - `run_ffmpeg(arguments, timeout: float=600) -> None` — Joue ffmpeg sur ces arguments — chemins absolus adaptés au binaire trouvé, sortie écrasée. Lève
 
 ### Accès scopé aux objets
 
@@ -5504,7 +5547,7 @@ Chaque app DÉCLARE son monde (media | data | lab | transverse) et son identité
 
 - **Domicile** : `wama/common/app_registry.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common — Application Registry
-- **API publique** (64) :
+- **API publique** (65) :
   - `register_category_extensions(category, extensions)` — Un MONDE déclare les extensions qu'il POSSÈDE pour une nature de `MEDIA_CATEGORIES`.
   - `media_extensions() -> dict` — Les extensions reconnues, PAR NATURE — `{nature: [ext…]}`, sans le point.
   - `category_of_path(path)` — Catégorie média ('image'|'video'|'audio'|'document'|'archive'|'dataset'|'3d'|'score') d'un chemin
@@ -5523,6 +5566,7 @@ Chaque app DÉCLARE son monde (media | data | lab | transverse) et son identité
   - `app_model_capabilities(app_id) -> list` — Les capacités des modèles DE l'app — l'inventaire UNIQUE dont dérivent ses ports
   - `app_input_ports(app_id, domain=None)` — Ports d'entrée d'une app DÉRIVÉS DES CAPACITÉS DE SES MODÈLES — l'auto-adaptation.
   - `app_has_live_input(app_id) -> bool` — L'app capte-t-elle EN DIRECT (Speak) ? — le port `live` de la card d'entrée.
+  - `app_live_sources(app_id) -> tuple` — Les SOURCES que l'app enregistre en direct (2026-12-28, le Recorder) : des sortes de
   - `app_instant_preview(app_id) -> bool` — L'app montre-t-elle son résultat PENDANT la frappe (le Translator « à la DeepL ») ?
   - `app_own_input_ports(app_id)` — Ports d'entrée que l'APP consomme elle-même — aucun modèle ne les déclare (2026-09-30).
   - `ports_for_domain(app_id, domain, ports)` — Les ports d'une card, restreints à un DOMAINE de l'app (2026-09-30, card v4 multi-domaine).
@@ -6155,12 +6199,13 @@ Durée/codec/dimensions/pages d'un média pour les propriétés de card (via ffm
 
 - **Domicile** : `wama/common/utils/media_probe.py` · **doc** : [docs/construction/suivi/ROADMAP.md §17ter](../construction/suivi/ROADMAP.md)
 - **Module** : WAMA Common — Sonde média (durée / codec / dimensions / pages / entrées).
-- **API publique** (11) :
+- **API publique** (12) :
   - `probe_audio(path: str) -> dict` — Sonde le premier flux audio d'un fichier.
   - `probe_video(path: str) -> dict` — Sonde le premier flux vidéo : codec • L×H • fps, + durée (stream puis format).
   - `probe_video_format(path: str, *, timeout: int=20) -> dict` — Ce que le NAVIGATEUR regarde du premier flux vidéo : `{container, codec, profile,
   - `probe_audio_format(path: str, *, timeout: int=20) -> dict` — Ce que le NAVIGATEUR regarde du premier flux audio : `{container, codec}`, ou {} (pas
   - `probe_audio_encoding(path: str) -> dict` — Ce qu'une CONVERSION doit garder du premier flux audio : `{codec, sample_rate, depth}`, ou
+  - `stream_layout(path: str) -> list` — Ce que deux fichiers doivent avoir en commun pour se suivre SANS réencoder : `[(codec, taille,
   - `content_nature(path) -> str` — La nature d'un fichier PRÉSENT, par son CONTENU là où l'extension ne tranche pas
   - `probe_object3d(path: str) -> dict` — Sonde d'un OBJET 3D (ROADMAP §17ter, trou 2 ; §17ter.1, le socle) — ce que le fichier DIT, sans
   - `probe_media(path: str) -> dict` — Sonde générique TOUS types (dispatch par extension).
@@ -6226,7 +6271,7 @@ Source UNIQUE des natures de média (image/video/audio/document/archive/dataset/
 
 - **Domicile** : `wama/common/app_registry.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common — Application Registry
-- **API publique** (64) :
+- **API publique** (65) :
   - `register_category_extensions(category, extensions)` — Un MONDE déclare les extensions qu'il POSSÈDE pour une nature de `MEDIA_CATEGORIES`.
   - `media_extensions() -> dict` — Les extensions reconnues, PAR NATURE — `{nature: [ext…]}`, sans le point.
   - `category_of_path(path)` — Catégorie média ('image'|'video'|'audio'|'document'|'archive'|'dataset'|'3d'|'score') d'un chemin
@@ -6245,6 +6290,7 @@ Source UNIQUE des natures de média (image/video/audio/document/archive/dataset/
   - `app_model_capabilities(app_id) -> list` — Les capacités des modèles DE l'app — l'inventaire UNIQUE dont dérivent ses ports
   - `app_input_ports(app_id, domain=None)` — Ports d'entrée d'une app DÉRIVÉS DES CAPACITÉS DE SES MODÈLES — l'auto-adaptation.
   - `app_has_live_input(app_id) -> bool` — L'app capte-t-elle EN DIRECT (Speak) ? — le port `live` de la card d'entrée.
+  - `app_live_sources(app_id) -> tuple` — Les SOURCES que l'app enregistre en direct (2026-12-28, le Recorder) : des sortes de
   - `app_instant_preview(app_id) -> bool` — L'app montre-t-elle son résultat PENDANT la frappe (le Translator « à la DeepL ») ?
   - `app_own_input_ports(app_id)` — Ports d'entrée que l'APP consomme elle-même — aucun modèle ne les déclare (2026-09-30).
   - `ports_for_domain(app_id, domain, ports)` — Les ports d'une card, restreints à un DOMAINE de l'app (2026-09-30, card v4 multi-domaine).

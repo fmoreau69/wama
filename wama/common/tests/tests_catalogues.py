@@ -525,8 +525,12 @@ class AppCatalogConformiteTest(TestCase):
     @staticmethod
     def _optional_input(app):
         """Toutes les entrées de ses process sont-elles FACULTATIVES (2026-12-28) ? Lu sur ses fonctions
-        déclarées : la base de test n'a pas les modèles dont ses ports dérivent."""
+        déclarées : la base de test n'a pas les modèles dont ses ports dérivent. Une app qui ENREGISTRE ses
+        sources (`live_sources`) n'exige aucun fichier non plus."""
+        from wama.common.app_registry import app_live_sources
         from wama.common.catalog import function_catalog
+        if app_live_sources(app):
+            return True
         function_catalog.load_all()
         inputs = [port for spec in function_catalog.FUNCTION_CATALOG.values() if spec.app == app
                   for port in spec.inputs]
@@ -758,6 +762,13 @@ class DeclaredWorldsTest(TestCase):
         self.assertEqual([(g['id'], g['world']) for g in groups],
                          [('understand', 'media'), ('create', 'media'), ('transform', 'media'),
                           ('lab', 'lab'), ('transverse', 'transverse')])
+        from unittest import mock
+        from wama.common.app_registry import APP_CATALOG
+        with mock.patch.dict(APP_CATALOG, {'probe': {'label': 'Probe', 'category': 'create', 'world': 'transverse'}}):
+            beside = get_app_groups()
+        self.assertEqual([g['id'] for g in groups], [g['id'] for g in beside], 'one heading for a world, not two')
+        self.assertIn('probe', [name for name, _spec in beside[-1]['apps']])
+        self.assertIn('studio', [s['app'] for s in beside[-1]['links']])
         by_id = {g['id']: g for g in groups}
         self.assertIn('transcriber', [name for name, _spec in by_id['understand']['apps']])
         self.assertEqual(by_id['understand']['links'], [])
@@ -1944,6 +1955,42 @@ class LivePortComesFromAnAppCapabilityTest(TestCase):
         self.assertTrue(declared['has_live_input'])
         self.assertNotIn('has_live_input', silent)
         self.assertIs(True, _capabilities_target({'body': {'capabilities': declared}})['has_live_input'])
+
+    def test_an_app_that_records_sources_offers_them_first_and_owes_nothing_more(self):
+        """`live_sources` (2026-12-28): the tab holds nothing itself — the take is DESIGNATED on the work
+        port of this very card —, so what the card needs before « Ajouter à la file » does not change."""
+        from django.template.loader import render_to_string
+        from wama.common.app_registry import studio_node_ports
+        from wama.common.templatetags import wama_actions
+        context = {'app_id': self.APP, 'card_id': 'nc', 'file_input_id': 'fi'}
+        with self._catalog():
+            needs = wama_actions.input_slots(self.APP).entry['needs']
+            silent = render_to_string('common/_new_item_card_v4.html', context)
+        with self._catalog(live_sources=('screen', 'microphone')):
+            slots = wama_actions.input_slots(self.APP)
+            declared = render_to_string('common/_new_item_card_v4.html', context)
+            nodes = [p['id'] for p in studio_node_ports(self.APP)['inputs']]
+        self.assertEqual(('sources', ['screen', 'microphone']),
+                         (slots[0]['id'], [s['kind'] for s in slots[0]['sources']]))
+        self.assertEqual(needs, slots.entry['needs'])
+        self.assertNotIn('sources', nodes, 'nothing is recorded inside a pipeline')
+        for mark in ('data-source-add="screen"', 'data-source-add="microphone"', 'data-live-target="fi"',
+                     'data-sources-list', 'wama-live-take.js', 'wama-live-sources.js'):
+            with self.subTest(mark=mark):
+                self.assertIn(mark, declared)
+                self.assertNotIn(mark, silent)
+        self.assertNotIn('data-source-add="camera"', declared)
+
+    def test_the_manifest_carries_the_recorded_sources_and_rejects_an_unknown_one(self):
+        from wama.common.manifests.builtin.app import _capabilities, _capabilities_target, validate_app_body
+        declared = _capabilities({'live_sources': ('camera',)}, self.APP)
+        self.assertEqual(['camera'], declared['live_sources'])
+        self.assertEqual(('camera',), _capabilities_target({'body': {'capabilities': declared}})['live_sources'])
+        self.assertNotIn('live_sources', _capabilities({}, self.APP))
+        self.assertIsNone(_capabilities_target({'body': {'capabilities': {}}})['live_sources'])
+        said = [e for e in validate_app_body({'capabilities': {'live_sources': ['camera', 'radio']}}) if 'live_sources' in e]
+        self.assertEqual(1, len(said), said)
+        self.assertIn('radio', said[0])
 
     def test_the_transcriber_carries_it_and_its_page_posts_no_literal_any_more(self):
         from pathlib import Path

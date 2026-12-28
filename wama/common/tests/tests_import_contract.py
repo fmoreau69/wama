@@ -42,7 +42,9 @@ User = get_user_model()
 #: format de sortie (c'est son `beforeFile`).
 UPLOAD_QUIRKS = {
     'reader': {'field': 'files'},
-    'converter': {'post': {'output_format': 'png'}},
+    # Des images réunies sur UNE card font un PDF (`gathered_files`) : un format de sortie d'image ne
+    # lui va plus — la vue le refuse en le disant.
+    'converter': {'post': {'output_format': 'png'}, 'one_card_post': {'output_format': 'docx'}},
 }
 
 #: Un témoin VALIDE par NATURE d'entrée (`input_types` du catalogue). La nature d'abord, pas
@@ -223,6 +225,78 @@ class ContratUploadDesAppsPorteesTest(TestCase):
                     self.assertGreaterEqual(rep.status_code, 400,
                                             f'{app} : {name} a été accepté ({rep.content[:150]!r})')
 
+    def test_files_put_on_one_card_make_one_element_or_nothing(self):
+        """« Une seule card » (decision of 2026-12-08, made common on 2026-12-28 : `gathered_files`),
+        whatever the app : files that go together make ONE element ; files that do not are refused
+        with the reason, and leave NOTHING behind — never a card that lost its other files."""
+        from wama.common.templatetags.wama_actions import input_slots
+        from wama.common.utils.port_fields import card_inputs
+        from wama.common.utils.preview_registry import PreviewRegistry
+        joined = refused = 0
+        for app, roles, champ, ext, contenu, extra in PORTEES:
+            with self.subTest(app=app):
+                user = self._utilisateur(app, roles)
+                self.client.force_login(user)
+                held = PreviewRegistry.get_model(app).objects.filter(user=user)
+                sets = [found for slot in input_slots(app)
+                        for found in (slot.get('gathering') or {}).get('sets') or ()]
+                goes = any(ext in found for found in sets)
+
+                def deposit(*names):
+                    files = [SimpleUploadedFile(n, contenu(), content_type='application/octet-stream')
+                             for n in names]
+                    return self.client.post(reverse(f'{app}:upload'),
+                                            {champ: files, 'one_card': '1', **extra,
+                                             **UPLOAD_QUIRKS.get(app, {}).get('one_card_post', {})})
+                rep = deposit(f'wama_temoin_a{ext}', f'wama_temoin_b{ext}')
+                if goes:
+                    self.assertEqual(200, rep.status_code, rep.content[:300])
+                    self.assertEqual(1, held.count(), f'{app} : two files, one card')
+                    # A view that keeps the FIRST file only also makes one card : read what it holds.
+                    kept = [value for _port, value in card_inputs(held.get()) if hasattr(value, 'path')]
+                    self.assertTrue(kept, app)
+                    self.assertNotIn(len(contenu()), [Path(v.path).stat().st_size for v in kept],
+                                     f'{app} : the card holds one file alone, the other is lost')
+                    joined += 1
+                else:
+                    self.assertGreaterEqual(rep.status_code, 400, rep.content[:300])
+                    self.assertEqual(0, held.count(), f'{app} : refused, nothing left')
+                    self.assertIn('une card par fichier', rep.json().get('error', ''))
+                    refused += 1
+                before = held.count()
+                rep = deposit(f'wama_temoin_a{ext}', 'wama_temoin_b.zzz')
+                self.assertGreaterEqual(rep.status_code, 400, 'files that do not go together')
+                self.assertEqual(before, held.count())
+        self.assertTrue(joined, 'no app joins its files : the contract would be empty')
+
+    def test_no_app_reads_its_work_files_beside_the_common_gate(self):
+        """The switch lives in the common readers (`received_work`, `received_port`, `received_content`) :
+        an app that reads a WORK port through `received_inputs` keeps the first file of « une seule card »
+        and loses the others in silence (the composer's covers, 2026-12-28). Only a literal field that is
+        no work port may be read that way (the synthesizer's reference voice)."""
+        import ast
+        from wama.common.utils.app_modes import INPUT_TYPES
+        root, beside, read = Path(__file__).resolve().parents[3], [], 0
+        for world in ('wama', 'wama_lab', 'wama_data'):
+            for path in (root / world).glob('*/**/*.py'):
+                relative = path.relative_to(root).as_posix()
+                if relative.startswith('wama/common/') or 'test' in path.name or '/migrations/' in relative:
+                    continue
+                source = path.read_text(encoding='utf-8')
+                if 'received_inputs' not in source:
+                    continue
+                for node in ast.walk(ast.parse(source)):
+                    if not (isinstance(node, ast.Call) and getattr(node.func, 'id', getattr(
+                            node.func, 'attr', '')) == 'received_inputs'):
+                        continue
+                    read += 1
+                    field = next((k.value for k in node.keywords if k.arg == 'field'), None)
+                    name = field.value if isinstance(field, ast.Constant) else None
+                    if not name or (INPUT_TYPES.get(name) or {}).get('port') == 'travail':
+                        beside.append(f'{relative}:{node.lineno}')
+        self.assertTrue(read, 'nothing read : the guard would be empty')
+        self.assertEqual([], beside)
+
     def test_un_depot_sans_fichier_est_refuse_et_non_pas_avale(self):
         """La brique affiche `data.error` ou `statusText` : la vue doit DIRE le refus, pas 200 vide."""
         for app, roles, champ, _ext, _contenu, extra in PORTEES:
@@ -230,6 +304,81 @@ class ContratUploadDesAppsPorteesTest(TestCase):
                 self.client.force_login(self._utilisateur(app, roles))
                 rep = self.client.post(reverse(f'{app}:upload'), dict(extra))
                 self.assertGreaterEqual(rep.status_code, 400, f'{app} : un dépôt vide a été accepté')
+
+
+class FilesJoinedIntoOneTest(SimpleTestCase):
+    """What the join WRITES (`gathered_files.join_files`) : every file is in the result, in the order
+    received — read on the result itself, never on the fact that a file came out."""
+
+    def setUp(self):
+        import tempfile
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def _sound(self, name, seconds, codec=()):
+        import subprocess
+        from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe
+        path = self.folder / name
+        subprocess.run([get_ffmpeg_exe(), '-y', '-loglevel', 'error', '-f', 'lavfi', '-i',
+                        f'sine=frequency=440:sample_rate=16000:duration={seconds}', *codec, str(path)],
+                       check=True, timeout=60)
+        return path
+
+    def _video(self, name, **options):
+        from wama.common.utils.ffmpeg_utils import test_pattern_video
+        return Path(test_pattern_video(str(self.folder / name), seconds=1, **options))
+
+    def _joined(self, *paths, takes=lambda name: True):
+        from wama.common.utils.gathered_files import join_files
+        from wama.common.utils.media_paths import ReceivedInput
+        files = [ReceivedInput(p.name, SimpleUploadedFile(p.name, p.read_bytes())) for p in paths]
+        out = join_files(files, takes)
+        self.addCleanup(out.value.close)
+        self.assertEqual(paths[0].stem, Path(out.name).stem, 'named after the first')
+        return out, out.value.temporary_file_path()
+
+    def test_sounds_of_one_format_follow_each_other_as_they_are(self):
+        from wama.common.utils.media_probe import probe_audio
+        out, path = self._joined(self._sound('a.wav', 1), self._sound('b.wav', 2))
+        self.assertTrue(out.name.endswith('.wav'))
+        self.assertAlmostEqual(3, probe_audio(path)['duration'], delta=0.1)
+
+    def test_sounds_of_two_formats_are_written_without_loss_when_the_entry_takes_it(self):
+        from wama.common.utils.media_probe import probe_audio
+        sounds = self._sound('a.wav', 1), self._sound('b.mp3', 2)
+        out, path = self._joined(*sounds)
+        self.assertTrue(out.name.endswith('.flac'))
+        self.assertAlmostEqual(3, probe_audio(path)['duration'], delta=0.15)
+        out, _path = self._joined(*sounds, takes=lambda name: name.endswith('.mp3'))
+        self.assertTrue(out.name.endswith('.mp3'), 'the first format the entry takes')
+
+    def test_videos_of_one_format_follow_each_other_with_their_sound(self):
+        from wama.common.tests.helpers import media_streams
+        _out, path = self._joined(self._video('a.mp4', audio_codec='aac'), self._video('b.mp4', audio_codec='aac'))
+        _container, streams = media_streams(path)
+        for kind in ('video', 'audio'):
+            self.assertAlmostEqual(2, float(streams[kind]['duration']), delta=0.2, msg=kind)
+
+    def test_videos_that_differ_are_refused_with_the_way_out(self):
+        from wama.common.utils.gathered_files import GatherRefused
+        with self.assertRaises(GatherRefused) as refused:
+            self._joined(self._video('a.mp4'), self._video('b.mp4', size='128x96'))
+        self.assertIn('Converter', str(refused.exception))
+
+    def test_texts_and_pages_keep_the_order_received(self):
+        import fitz
+        from PIL import Image
+        for name in ('2.txt', '1.txt'):
+            (self.folder / name).write_text(f'texte {name}', encoding='utf-8')
+        _out, path = self._joined(self.folder / '2.txt', self.folder / '1.txt')
+        self.assertEqual('texte 2.txt\n\ntexte 1.txt\n', Path(path).read_text(encoding='utf-8'))
+        for name, size in (('wide.png', (80, 40)), ('tall.png', (40, 80))):
+            Image.new('RGB', size, 'white').save(self.folder / name)
+        out, path = self._joined(self.folder / 'wide.png', self.folder / 'tall.png')
+        self.assertTrue(out.name.endswith('.pdf'))
+        with fitz.open(path, filetype='pdf') as pdf:
+            self.assertEqual([True, False], [page.rect.width > page.rect.height for page in pdf])
 
 
 class UploadViewsReceiveDesignationsTest(TestCase):

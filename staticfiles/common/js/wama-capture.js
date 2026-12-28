@@ -32,6 +32,10 @@
  *                               demandée ou que le périphérique soit parti (débranché, partage arrêté)
  *                               — ce qui a été enregistré avant est GARDÉ. `slice` (ms) : rend
  *                               l'enregistrement par morceaux au lieu de tout tenir jusqu'à la fin.
+ *                               `onPacket(blob)` : chaque morceau est REMIS à la page au lieu d'être gardé
+ *                               (`stop()` rend alors null) ; `format` : celui de `format(kind)`.
+ *   format(kind)                {mime, extension} de ce que CE navigateur enregistre pour cette sorte de
+ *                               source, ou null — à dire avant le premier morceau (`wama-live-take.js`).
  *   available('screen'), openScreen({sound}) → le PARTAGE D'ÉCRAN (écran, fenêtre ou onglet : c'est la
  *                               personne qui choisit, dans la fenêtre du navigateur). À appeler DANS le
  *                               clic. `sound` : le son de l'écran, quand le navigateur l'offre.
@@ -42,7 +46,9 @@
  *                               autres, et l'erreur la nomme (`err.source`).
  *     .sources()                [{id, kind, label, stream}] — de quoi les montrer avant de lancer.
  *     .state()                  'ready' | 'recording' | 'stopped'
- *     .start()                  tous les enregistreurs dans le même geste.
+ *     .start({onPacket})        tous les enregistreurs dans le même geste. `onPacket(source, blob)` : les
+ *                               morceaux au fil de l'eau, les fichiers de `stop()` étant alors vides.
+ *     Une source peut arriver OUVERTE (`stream`) : la page qui la montrait la garde, et la refermera.
  *     .stop()                   → Promise<[{id, kind, label, blob, seconds, lost}]>, et rend les
  *                               périphériques. Tous les fichiers COMMENCENT AU MÊME INSTANT : aucun
  *                               décalage n'est à appliquer (mesuré le 2026-12-28 sous Chromium, un
@@ -243,13 +249,19 @@
     if (!stream || !global.MediaRecorder) return null;
     var recorder, chunks = [], asked = false, began = now(), stopped = null, finish;
     var over = new Promise(function (resolve) { finish = resolve; });
-    try { recorder = new global.MediaRecorder(stream); } catch (_) { return null; }
-    recorder.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+    try {
+      recorder = opts.format ? new global.MediaRecorder(stream, { mimeType: opts.format.mime })
+                             : new global.MediaRecorder(stream);
+    } catch (_) { return null; }
+    recorder.ondataavailable = function (e) {
+      if (!e.data || !e.data.size) return;
+      if (opts.onPacket) opts.onPacket(e.data); else chunks.push(e.data);
+    };
     // Demandée ou non : un micro débranché arrête l'enregistreur de lui-même, et ce qu'il avait
     // enregistré se perdait (`stop()` rendait null sur un enregistreur déjà arrêté, jusqu'au 2026-12-28).
     recorder.onstop = function () {
       stopped = now();
-      finish(asked || chunks.length
+      finish(!opts.onPacket && (asked || chunks.length)
         ? new Blob(chunks, { type: recorder.mimeType || opts.type || 'audio/webm' }) : null);
     };
     try { if (opts.slice) recorder.start(opts.slice); else recorder.start(); } catch (_) { return null; }
@@ -262,6 +274,19 @@
         return over;
       },
     };
+  }
+
+  // Ce que les navigateurs savent écrire, dans l'ordre : Chrome et Firefox, puis Safari.
+  var FORMATS = {
+    video: [['video/webm', '.webm'], ['video/mp4', '.mp4']],
+    audio: [['audio/webm', '.weba'], ['audio/ogg', '.ogg'], ['audio/mp4', '.m4a']],
+  };
+
+  function format(kind) {
+    var known = global.MediaRecorder && global.MediaRecorder.isTypeSupported;
+    var found = known && FORMATS[kind === 'microphone' ? 'audio' : 'video']
+      .filter(function (f) { return global.MediaRecorder.isTypeSupported(f[0]); })[0];
+    return found ? { mime: found[0], extension: found[1] } : null;
   }
 
   // Un morceau par seconde : le navigateur range les morceaux hors de la mémoire de la page, qui sans
@@ -278,10 +303,10 @@
     opts = opts || {};
     var sources = wanted.map(function (s, i) {
       return { id: s.id || (s.kind + '-' + (i + 1)), kind: s.kind, label: s.label || '', ask: s,
-               stream: null, take: null, lost: false };
+               stream: s.stream || null, given: !!s.stream, take: null, lost: false };
     });
     var state = 'ready';
-    function closeAll() { sources.forEach(function (s) { close(s.stream); }); }
+    function closeAll() { sources.forEach(function (s) { if (!s.given) close(s.stream); }); }
 
     // Les écrans D'ABORD, et le premier dans l'appel même : le navigateur ne les donne que dans le clic,
     // que la question posée pour la caméra ou le micro laisserait expirer.
@@ -290,7 +315,7 @@
     function openFrom(i) {
       if (i === order.length) return Promise.resolve();
       var s = order[i];
-      return openSource(s.ask).then(function (stream) {
+      return (s.given ? Promise.resolve(s.stream) : openSource(s.ask)).then(function (stream) {
         s.stream = stream;
         s.label = s.label || trackLabel(stream, s.kind) || words(s.kind).unnamed;
         return openFrom(i + 1);
@@ -301,9 +326,14 @@
       });
     }
 
-    function start() {
+    function start(how) {
       if (state !== 'ready') return;
-      sources.forEach(function (s) { s.take = record(s.stream, { slice: SESSION_SLICE_MS }); });
+      var onPacket = how && how.onPacket;
+      sources.forEach(function (s) {
+        s.take = record(s.stream, onPacket ? { slice: SESSION_SLICE_MS, format: format(s.kind),
+                                               onPacket: function (blob) { onPacket(s, blob); } }
+                                           : { slice: SESSION_SLICE_MS });
+      });
       var mute = sources.filter(function (s) { return !s.take; })[0];
       if (mute) {
         state = 'stopped';
@@ -317,7 +347,7 @@
       sources.forEach(function (s) {
         s.take.over.then(function () {
           if (state !== 'recording') return;
-          close(s.stream);
+          if (!s.given) close(s.stream);
           if (opts.onLost) { try { opts.onLost({ id: s.id, kind: s.kind, label: s.label }); } catch (_) {} }
         });
       });
@@ -369,6 +399,7 @@
     zoomRange: zoomRange,
     setZoom: setZoom,
     record: record,
+    format: format,
     session: session,
     explain: explain,
   };

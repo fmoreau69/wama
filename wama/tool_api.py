@@ -11127,9 +11127,13 @@ def _card_creator(label: str):
 
     from wama.common.app_registry import holds_several, studio_node_ports
     from wama.common.utils.app_modes import get_domains
+    from wama.common.utils.gathered_files import ONE_CARD_FIELD, gathering
 
     ports = [p for p in ((studio_node_ports(label) or {}).get('inputs') or []) if p.get('id')]
     several = len(get_domains(label)) > 1
+    # « Une seule card » (`gathered_files`, 2026-12-28) : l'interrupteur de la zone de dépôt, offert dès
+    # qu'un port de travail prend plusieurs fichiers ; la vue dit elle-même ce qui ne se réunit pas.
+    gathers = any(gathering(label, p) and not _is_text_port(p) for p in ports)
 
     @tool_effect(WRITE)
     def creator(user, **kwargs) -> dict:
@@ -11145,6 +11149,8 @@ def _card_creator(label: str):
                                   "its file's nature designates)" if several else "")
         + "".join(f"; `{p['id']}` takes SEVERAL files for this one element (a list)"
                   for p in ports if holds_several(p))
+        + ("; `one_card=true` puts the several files given to a work port on ONE element (kept side "
+           "by side, or joined into one file), instead of one element per file" if gathers else "")
         + f". It is NOT started: call `start_<surface>` (the `surface` returned).")
     creator.__signature__ = inspect.Signature(
         [inspect.Parameter('user', inspect.Parameter.POSITIONAL_OR_KEYWORD)]
@@ -11152,6 +11158,8 @@ def _card_creator(label: str):
            for p in ports]
         + ([inspect.Parameter('domain', inspect.Parameter.KEYWORD_ONLY, default='', annotation=str)]
            if several else [])
+        + ([inspect.Parameter(ONE_CARD_FIELD, inspect.Parameter.KEYWORD_ONLY, default=False,
+                              annotation=bool)] if gathers else [])
         + [inspect.Parameter('params', inspect.Parameter.VAR_KEYWORD)],
         return_annotation=dict)
     return creator
@@ -11413,10 +11421,14 @@ def _deposit_on_card(user, app: str, ports: list, kwargs: dict) -> dict:
     if domain and domain not in served:
         return {'error': f"Domaine inconnu : '{domain}'. Domaines : {', '.join(served)}"}
     from wama.common.app_registry import holds_several
+    from wama.common.utils.gathered_files import ONE_CARD_FIELD, wants_one_card
+    one_card = wants_one_card({ONE_CARD_FIELD: kwargs.pop(ONE_CARD_FIELD, '')})
     try:
         # Un port qui tient plusieurs fichiers POUR l'élément (le contexte, `holds_several`) les
-        # prend en liste ; tout autre port, une valeur.
-        given = {p['id']: (_values(kwargs.pop(p['id'], None)) if holds_several(p)
+        # prend en liste, un port de travail aussi quand on veut UNE card ; tout autre port, une valeur.
+        given = {p['id']: (_values(kwargs.pop(p['id'], None))
+                           if holds_several(p) or (one_card and p.get('group') == 'travail' and p.get('multi')
+                                                   and not _is_text_port(p))
                            else _single(kwargs.pop(p['id'], None), p.get('label') or p['id']))
                  for p in ports}
     except ValueError as e:
@@ -11461,8 +11473,9 @@ def _deposit_on_card(user, app: str, ports: list, kwargs: dict) -> dict:
         return {'error': f"{', '.join(by_id[p].get('label') or p for p in results)} : ce port porte "
                          f"sur le résultat d'un élément — donnez aussi le fichier à traiter."}
     if not domain:
-        # Le domaine se tire du fichier de l'ÉLÉMENT, jamais d'un port qui en tient plusieurs.
-        first = next((v for v in files.values() if not isinstance(v, list)), None)
+        # Le domaine se tire du fichier de l'ÉLÉMENT, jamais d'un port de contexte.
+        first = next((v[0] if isinstance(v, list) else v for pid, v in files.items()
+                      if v and not holds_several(by_id[pid])), None)
         domain = (app_modes.arrival_domain(app, first) if first else None) or (served[0] if served else '')
     domain_ports = {p['id']: p for p in ports_for_domain(app, domain, ports)}
     posted = {}
@@ -11497,6 +11510,8 @@ def _deposit_on_card(user, app: str, ports: list, kwargs: dict) -> dict:
     if refused:
         return {'error': refused}
     posted.update(_form_settings(settings))
+    if one_card:
+        posted[ONE_CARD_FIELD] = '1'
     birth = app_modes.domain_birth_field(app, domain) if domain else None
     if birth and birth[0] not in posted:
         posted[birth[0]] = birth[1]
@@ -12575,10 +12590,13 @@ def _arrival(tool_name: str, args: dict):
     la liste (la règle de `decode_structured_args`). Lève ValueError quand deux arguments portent
     chacun plusieurs fichiers (rien ne dit comment les apparier), ou quand un port qui prend UN
     fichier (`single_file_arguments` : une référence, un résultat existant) en reçoit plusieurs —
-    la règle de l'`input` de la card, pour toute app, réelle ou née d'un manifeste (2026-11-18)."""
+    la règle de l'`input` de la card, pour toute app, réelle ou née d'un manifeste (2026-11-18).
+    « Une seule card » (`one_card`, 2026-12-28) : les fichiers restent dans UN appel."""
     lists = {}
     if tool_role(tool_name) != 'add':
         return None
+    from wama.common.utils.gathered_files import ONE_CARD_FIELD, wants_one_card
+    one_card = wants_one_card(args) and ONE_CARD_FIELD in tool_arg_names(tool_name)
     from wama.studio.services.generic_runner import single_file_arguments
     arrivals = arrival_arguments(tool_name)
     for name in (arrivals | single_file_arguments(tool_name[len('add_to_'):])) & set(args):
@@ -12595,7 +12613,9 @@ def _arrival(tool_name: str, args: dict):
             raise ValueError(f"'{name}' prend un seul fichier par élément ({len(files)} reçus)"
                              + (f" ; plusieurs fichiers vont sur {', '.join(sorted(arrivals))}, un "
                                 f"élément chacun." if arrivals else '.'))
-        if len(files) > 1:
+        if len(files) > 1 and one_card:
+            args[name] = files
+        elif len(files) > 1:
             lists[name] = files
         elif files:
             args[name] = files[0]
@@ -12684,6 +12704,10 @@ PAGE_ONLY_ROUTES = {
     'filemanager:api_mount_login_flow_poll': "l'attente d'une connexion accordée dans le navigateur",
     'filemanager:api_upload': "l'envoi des octets d'un fichier par le navigateur",
     'filemanager:api_preview': "l'aperçu affiché par la page",
+    'common:api_takes': "la page qui tient la caméra ou le micro ouvre sa prise",
+    'common:api_take_packet': "les octets d'une prise, envoyés par la page qui tient l'appareil",
+    'common:api_take_finish': "la page qui tient l'appareil dit que la prise est complète",
+    'common:api_take_discard': "la page qui tient l'appareil renonce à sa prise",
     'media_library:api_counts': "les compteurs des onglets de la page",
     'media_library:api_estimate': "les attributs proposés dans la fenêtre d'ajout, avant l'ajout",
     'studio:api_entry_card': "la card d'entrée rendue dans la fenêtre d'une entrée du Studio",

@@ -4076,7 +4076,7 @@ en propositions (`7306c29a0`, `fusion/versions.py`) ; reste le vote mot à mot.)
   audios glissés d'UN seul geste rejoignent chacun le port de sa nature, par la détection qui existe
   (`app_registry.file_ports_for:455` ; `batch_parsers.line_to_ports`, gardé par
   `tests_batch_line_files:33`). « Une card » ou « une card par fichier » reste au CHOIX de
-  l'utilisateur au dépôt (aucune app n'empile aujourd'hui ; l'Editor voudra les deux) — le défaut
+  l'utilisateur au dépôt (✅ 2026-12-28, toute app : `gathered_files`) — le défaut
   actuel ne change pas. Le dépôt sur une card de la FILE est déjà consigné (`ROUTE §10.7`, l. 10711),
   mais comme un REMPLACEMENT (« il remplace l'entrée, donc il périme ») : ⏳ y ajouter l'AJOUT (un port
   qui en tient plusieurs), le remplacement restant celui d'un port à un seul fichier.
@@ -4124,7 +4124,8 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
     VERSION de card (`revisions`, déjà là) ; Maj au dépôt se DÉCLARE au clavier commun (décision du
     2026-12-08, « tout doit être déclaré »).
   - ✅ (Fabien) : « une card / une card par fichier » se choisit par un INTERRUPTEUR sur la zone de
-    dépôt, défaut de chaque app ; l'ordre est celui REÇU ; ⏳ option « ordonner par date de prise de
+    dépôt, défaut de chaque app ; l'ordre est celui REÇU (✅ livré le 2026-12-28 dans toute app :
+    `common/utils/gathered_files.py`, clés de domaine `one_card` et `keeps_files`) ; ⏳ option « ordonner par date de prise de
     vue » (métadonnées). ⚠ Le tri de la file (`queue_view.apply_queue_sort_filter:26`, récent /
     ancien / nom…) est une VUE ; en série, le rang EST le montage : une vue triée ne le réécrit jamais,
     seul un geste explicite (« ordonner par date de prise de vue ») l'écrit, une fois, annulable.

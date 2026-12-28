@@ -595,6 +595,7 @@ def input_slots(app, domain=None):
 
     from wama.common.app_registry import entry_form, port_accept
     from wama.common.utils.app_modes import library_nature_for
+    from wama.common.utils.gathered_files import gathering, one_card_default
     from wama.common.utils.source_ingest import port_url_source
     slots = CardSlots()
     # La forme d'entrée se lit sur les ports de CETTE card, avec l'obligation de son domaine — celle
@@ -688,6 +689,10 @@ def input_slots(app, domain=None):
             # Plusieurs fichiers POUR l'élément (`app_registry.holds_several`) : ils partent ensemble
             # avec lui, jamais en lot (`data-port-several`, lu par `WamaApp.addToQueue`).
             'holds_several': holds_several(port),
+            # « Une seule card » (2026-12-28) : comment ce port réunit plusieurs fichiers de travail,
+            # déduit de l'app (`gathered_files.gathering`, vide = pas d'interrupteur).
+            'gathering': gathering(app, port, domain or '') if node is None else {},
+            'one_card': one_card_default(app, domain or '') if node is None else False,
         })
     if node is not None:
         slots.entry = dict(slots.entry, work_suffices=False)
@@ -716,6 +721,19 @@ def input_slots(app, domain=None):
         if work:
             slots.entry = dict(slots.entry, needs=[group + ['live'] if work in group else group
                                                    for group in slots.entry.get('needs') or []])
+    # LES SOURCES qu'on enregistre ici (`live_sources`, 2026-12-28, le Recorder) — le premier geste d'une
+    # app qui les déclare. L'onglet ne tient rien : la prise arrive sur le port de TRAVAIL, désignée,
+    # donc aucune obligation ne change.
+    from wama.common.app_registry import app_live_sources
+    kinds = app_live_sources(app) if node is None else ()
+    if kinds:
+        from wama.common.services.live_takes import KINDS
+        slots.insert(0, {
+            'id': 'sources', 'kind': 'sources', 'label': 'En direct', 'group': 'sources',
+            'accept': '', 'library_type': 'all', 'multi': False, 'required': False,
+            'description': "Choisissez vos sources, réglez-les, enregistrez : la prise remplit la card.",
+            'sources': [{'kind': k, 'label': KINDS[k]['label'], 'icon': KINDS[k]['icon']} for k in kinds],
+        })
     return slots
 
 

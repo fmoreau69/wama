@@ -76,7 +76,8 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
         résultat en direct garde sa card d'avant : le conteneur ne change rien à son rendu.{% endcomment %}
         {% instant_result_url app_id as instant_url %}
         {% ports_have_group ports 'live' as has_live %}
-        <div class="wama-entry-split{% if not compose_only %}{% if instant_url or has_live %} has-result{% endif %}{% endif %}">
+        {% ports_have_group ports 'sources' as has_sources %}
+        <div class="wama-entry-split{% if not compose_only %}{% if instant_url or has_live or has_sources %} has-result{% endif %}{% endif %}">
         <div class="wama-entry-in">
         {% if ports.entry.prompt %}
         {% comment %}Le PROMPT est un port lui aussi (`group='prompt'`) — NON-FICHIER : il reste
@@ -98,7 +99,7 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
         {% for p in ports %}
             <span class="wama-port-tab{% if forloop.first %} is-active{% endif %}{% if p.required %} is-required{% endif %}{% if p.one_of %} is-required-one-of{% endif %}"
                   role="tab" data-port-tab="{{ p.id }}" title="{{ p.label }}{% if p.required %} — requis{% elif p.one_of %} — requis, ou {{ p.one_of|join:', ' }}{% endif %}">
-                {% if p.kind == 'live' %}🎙{% elif p.group == 'reference' %}📎{% else %}🎞{% endif %}
+                {% if p.kind == 'live' or p.kind == 'sources' %}🎙{% elif p.group == 'reference' %}📎{% else %}🎞{% endif %}
                 {% comment %}« requis · ou … » : l'un des ports du groupe suffit (`app_input_ports`, 2026-09-30).{% endcomment %}
                 {{ p.label }}{% if p.required %}<span class="wama-port-k">requis</span>{% elif p.one_of %}<span class="wama-port-k" title="L'un ou l'autre suffit">requis · ou {{ p.one_of|join:', ' }}</span>{% endif %}
                 <span class="wama-port-n" data-port-count></span>
@@ -134,6 +135,23 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
                             <small id="{{ live_hint_id|default:'liveHint' }}">{{ live_hint|default:'Le clic arme ; ▶ démarre.' }}</small>
                         </div>
                     </div>
+                </div>
+            </div>
+            {% elif p.kind == 'sources' %}
+            {% comment %}LES SOURCES EN DIRECT (2026-12-28) : ajouter, régler, enregistrer. Leur aperçu et leurs
+            réglages sont dans le volet du résultat (`[data-sources-list]`) ; la prise terminée se désigne sur
+            le port de travail de CETTE card (`wama-live-sources.js`).{% endcomment %}
+            <div class="wama-port-pane{% if forloop.first %} is-active{% endif %}" data-port-pane="{{ p.id }}" data-port-kind="sources"
+                 data-live-sources data-live-target="{{ file_input_id }}">
+                <div class="wama-port-face wama-port-face-mods is-active" data-port-face="mods">
+                    <div class="wama-sources-bar">
+                        {% for s in p.sources %}
+                        <button type="button" class="btn btn-outline-info btn-sm" data-source-add="{{ s.kind }}"><i class="{{ s.icon }}" aria-hidden="true"></i> {{ s.label }}</button>
+                        {% endfor %}
+                        <button type="button" class="btn btn-danger btn-sm ms-auto" data-take-record disabled><i class="fas fa-circle" aria-hidden="true"></i> <span>Enregistrer</span></button>
+                    </div>
+                    <small class="wama-sources-note" data-take-note aria-live="polite">Ajoutez vos sources : chacune aura son fichier.</small>
+                    <div class="wama-sources-kept" data-takes-kept></div>
                 </div>
             </div>
             {% elif p.group == 'travail' and not p.primary or p.secondary_reference %}
@@ -174,6 +192,7 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
                 <div class="wama-port-face wama-port-face-files" data-port-face="files">
                     <div class="wama-files-head"><span class="wama-files-back" data-files-back>‹ modalités</span> · <span data-files-title>fichier</span></div>
                     <div class="wama-files-list" data-files-list></div>
+                    {% if p.gathering %}{% include 'common/_one_card_switch.html' %}{% endif %}
                     <div class="wama-files-meta" data-files-meta></div>
                 </div>
             </div>
@@ -259,6 +278,7 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
                 <div class="wama-port-face wama-port-face-files" data-port-face="files">
                     <div class="wama-files-head"><span class="wama-files-back" data-files-back>‹ modalités</span> · <span data-files-title>fichiers</span></div>
                     <div class="wama-files-list" data-files-list></div>
+                    {% if p.gathering %}{% include 'common/_one_card_switch.html' %}{% endif %}
                     <div class="wama-files-meta" data-files-meta></div>
                 </div>
             </div>
@@ -424,6 +444,14 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
             <div class="wama-live-text" data-live-output aria-live="polite">Appuyez sur {{ live_label|default:'Speak' }} puis parlez : le texte apparaît ici, en direct.</div>
             {% endif %}
         </section>
+        {% endif %}
+        {% if has_sources and not compose_only %}
+        <section class="wama-entry-out is-idle" data-sources-zone aria-label="Sources en direct">
+            <div class="wama-entry-out-head"><span>Sources</span><small class="ms-auto" data-take-clock></small></div>
+            <div class="wama-sources-list" data-sources-list></div>
+        </section>
+        <script src="{% static_v 'common/js/wama-live-take.js' %}"></script>
+        <script src="{% static_v 'common/js/wama-live-sources.js' %}"></script>
         {% endif %}
         </div>{# wama-entry-split #}
 

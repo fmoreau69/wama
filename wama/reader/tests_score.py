@@ -318,11 +318,11 @@ class ThePagesDroppedTogetherFormOneLotTest(TestCase):
 
     def test_images_dropped_together_become_one_document_when_asked(self):
         """2026-11-10, Fabien : « proposer à l'ajout de plusieurs images dans le reader, de les
-        fusionner en 1 seul fichier pdf » — a choice of the DEPOSIT, the box of the import brick
-        (`WamaImport` `joinPages`, posted `join_pages`), never a setting of an element."""
+        fusionner en 1 seul fichier pdf » — a choice of the DEPOSIT, common to every app since
+        2026-12-28 (`gathered_files`, posted `one_card`), never a setting of an element."""
         import fitz
         from wama.reader.models import ReadingItem
-        data = self._post('p1.png', 'p2.png', join_pages='true')
+        data = self._post('p1.png', 'p2.png', one_card='true')
         (item,) = ReadingItem.objects.filter(user=self.user)
         self.assertNotIn('multi', data, 'one card, no lot')
         self.assertTrue(item.input_file.name.endswith('.pdf'))
@@ -331,7 +331,7 @@ class ThePagesDroppedTogetherFormOneLotTest(TestCase):
             self.assertEqual(2, pdf.page_count, 'the pages in the order of the drop')
         self.assertEqual(2, item.page_count)
         ReadingItem.objects.filter(user=self.user).delete()
-        self.assertTrue(self._post('p1.png', 'p2.png', join_pages='false')['multi'],
+        self.assertTrue(self._post('p1.png', 'p2.png', one_card='false')['multi'],
                         'unticked : a lot, one card per image, as before')
 
     def test_two_pages_form_one_lot_in_the_order_of_the_drop(self):

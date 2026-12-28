@@ -1,0 +1,39 @@
+{
+  "body": {
+    "layout": {},
+    "links": [],
+    "nodes": [
+      {
+        "app": null,
+        "function": "recorder.assembly",
+        "id": "assembly",
+        "kind": "function",
+        "params": {},
+        "process": {
+          "card_model": false,
+          "degree": "required",
+          "gpu": false,
+          "label": "Assemblage",
+          "outputs": [
+            "output_file"
+          ],
+          "share": 1,
+          "watched": []
+        }
+      }
+    ]
+  },
+  "description": "Pipeline AUTORÉ (brouillon) de l'app Recorder : un seul process, l'assemblage des sources de la prise.",
+  "key": "recorder",
+  "manifest_kind": "pipeline",
+  "name": "Recorder — assembler la prise",
+  "owner": null,
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "manifests/app_drafts/pipelines/recorder.json",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

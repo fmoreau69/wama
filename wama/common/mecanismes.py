@@ -2956,8 +2956,8 @@ MECHANISMS = (
               "troisième. Le 2026-11-10 (décision de Fabien), l'INVERSE : `pages_to_pdf`, des "
               "pages (images, PDF) en UN PDF — une image à 150 ppp (la règle du converter pour "
               "une image → PDF), un JPEG posé tel quel, l'EXIF appliqué — lue par le fichier "
-              "fichier unique d'un lot de pages (`export_formats.combine_lot`), le dépôt « un seul "
-              "document » du Reader, et `ocr_base.upright_document` (les pages d'un PDF "
+              "fichier unique d'un lot de pages (`export_formats.combine_lot`), les fichiers réunis "
+              "sur une card (`gathered_files`), et `ocr_base.upright_document` (les pages d'un PDF "
               "redressées et mises d'aplomb comme une photo, avant tout moteur — le contrat OCR "
               "l'applique à chaque `run`, jumelles générées comprises). Le 2026-11-19 (demande de "
               "Fabien), une VIDÉO JOUABLE dans une page (`embed_videos`) : le fichier embarqué à sa "
@@ -4297,6 +4297,21 @@ MECHANISMS = (
               annexes=('wama/common/manifests/codegen/templates_gen.py',
                        'wama/common/manifests/codegen/views_gen.py'),
               symbol='addToQueue'),
+    # Décidé le 2026-12-08, construit le 2026-12-28 (Fabien : « universaliser ça à toutes les apps »).
+    Mechanism('gathered_files', "Une seule card / une card par fichier",
+              "Plusieurs fichiers déposés sur un port de travail : un LOT (une card chacun, le défaut) "
+              "ou UNE card, au choix de l'utilisateur — l'interrupteur « Une seule card » de la zone, "
+              "montré seulement quand CES fichiers vont ensemble (`gathering`, lu du port déclaré : "
+              "aucune app n'est nommée). Deux façons : l'app les GARDE tous, à leur rang "
+              "(`keeps_files` du domaine), ou ils sont RÉUNIS en un fichier dans l'ordre reçu — pages "
+              "en PDF, textes à la suite, sons (recopiés, ou ré-encodés quand ils diffèrent), vidéos "
+              "du même format recopiées ; des vidéos différentes sont refusées en renvoyant au "
+              "Converter, jamais ré-encodées en silence. Lu à la réception (`media_paths.received_port`, "
+              "`received_work`, `received_content`), donc par les vues, les jumelles et l'assistant "
+              "(`one_card` des outils d'ajout). `one_card` du domaine en est le défaut",
+              'wama/common/utils/gathered_files.py', 'docs/construction/ia/WAMA_QUALITE.md',
+              annexes=('wama/common/templates/common/_one_card_switch.html',),
+              depends_on=('new_item_card', 'pdf_pages')),
     # Ajouté le 2026-10-16 (le Translator « à la DeepL », décision de Fabien).
     Mechanism('instant_result', 'Résultat instantané de la saisie',
               "Dans la zone du résultat en direct de la card d'entrée (`[data-wama-live-result]`, "
@@ -4323,10 +4338,9 @@ MECHANISMS = (
               "LOT à batch_import, consolidation et rafraîchissement — agnostique du monde (ni "
               "MIME ni extension). ⭐ Depuis le 2026-09-28 elle DÉSIGNE aussi "
               "(`handleDesignations` : médiathèque, arbre — `<champ>__designated`, pointé par le "
-              "serveur) et se retrouve par l'id de sa zone ou de son input (`forElement`). Depuis "
-              "le 2026-11-10 l'app peut déclarer `joinPages` : une case « un seul document » dans "
-              "la zone, `join_pages=1` posté — un choix du DÉPÔT (le Reader réunit alors "
-              "les images en UN PDF, une card), jamais un réglage d'élément",
+              "serveur) et se retrouve par l'id de sa zone ou de son input (`forElement`). La case "
+              "« un seul document » que le Reader y déclarait (`joinPages`, 2026-11-10) est devenue "
+              "l'interrupteur de TOUTE card (`gathered_files`, 2026-12-28)",
               'wama/common/static/common/js/wama-import.js', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               annexes=('wama/common/templates/common/_app_scripts.html',),
               # ⚠ SYMBOLE, pas nom de fichier (2026-09-06) : une brique chargée GLOBALEMENT
@@ -4506,6 +4520,31 @@ MECHANISMS = (
               'docs/construction/architecture/WAMA_APP_CONVENTIONS.md',
               annexes=('wama/common/tests/tests_capture.py', 'wama/common/services/ui_smoke_capture.py'),
               symbol='WamaCapture'),        # global de base.html : compté par son symbole
+    # Ajoutés le 2026-12-28 avec le Recorder (décision de Fabien : « l'acquisition doit être locale sur
+    # le pc distant + streaming vers WAMA pour être sûr de ne rien perdre »).
+    Mechanism('live_takes', "Prise de sources en direct (caméras, écran, micros)",
+              "Une app DÉCLARE les sources qu'elle enregistre (`live_sources` d'`APP_CATALOG`, des sortes "
+              "de `live_takes.KINDS`) et sa card d'entrée les offre, sans une ligne chez elle : sources "
+              "ajoutées, nommées, vues avant la prise (`wama-live-sources.js`), enregistrées ensemble, un "
+              "fichier par source. Rien n'attend la fin pour être à l'abri (`wama-live-take.js`) : un "
+              "morceau par seconde, gardé sur le poste (OPFS) ET envoyé dans l'ordre ; le réseau tombe, "
+              "l'enregistrement continue ; la page se ferme, la prise se reprend à la visite suivante. La "
+              "prise finie est DÉSIGNÉE sur le port de travail de la card (`designateInto`) : une card, "
+              "ses fichiers à leur rang (`gathered_files`, `keeps_files`). S'arrête en le disant sous "
+              "`FREE_MIN` de disque libre. Un appareil de mesure sera une sorte de plus",
+              'wama/common/services/live_takes.py', 'docs/construction/suivi/ROADMAP.md',
+              annexes=('wama/common/take_views.py', 'wama/common/static/common/js/wama-live-take.js',
+                       'wama/common/static/common/js/wama-live-sources.js',
+                       'wama/common/tests/tests_live_takes.py'),
+              depends_on=('media_capture', 'gathered_files', 'new_item_card')),
+    Mechanism('assembly_process', "Assemblage de pistes prises ensemble (process commun)",
+              "Les fichiers qu'une card porte côte à côte deviennent UN fichier, sans réencodage, dans le "
+              "conteneur le plus simple qui les porte : le média lui-même pour une source, une vidéo avec "
+              "son pour une image et un son, un Matroska aux pistes NOMMÉES au-delà. Une app le reçoit en "
+              "le nommant dans son pipeline (`codegen/pipeline_decl.COMMON_PROCESSES`) : la glu s'écrit "
+              "seule",
+              'wama/common/services/assembly_process.py', 'docs/construction/suivi/ROADMAP.md',
+              annexes=('wama/common/tests/tests_assembly_process.py',)),
     Mechanism('card_menu', "Menu contextuel de card/lot + débordement « … »",
               "Clic droit = la liste COMPLÈTE des actions (+ celles de la SÉLECTION MULTIPLE) ; "
               "le « … » de la rangée = le DÉBORDEMENT SEUL, au-delà des 6 actions nominales "

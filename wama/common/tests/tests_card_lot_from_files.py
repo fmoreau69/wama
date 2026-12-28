@@ -126,10 +126,9 @@ class DepositOnAPortTest(SimpleTestCase):
         self.assertEqual(['x.abc'], self._held(ctx, 'score'))
 
 
-class JoinPagesBoxInTheZoneTest(SimpleTestCase):
-    """The « un seul document » box of `WamaImport` (`joinPages`, 2026-11-10), seen in the browser
-    after the restart : set NEXT to the zone, it became one more tile of the flex row and crushed
-    the zone to 79 px. It lives IN the zone now, and its label ticks it without opening the picker."""
+class LabelInTheZoneTest(SimpleTestCase):
+    """A label placed in a deposit zone ticks its box ; it never opens the picker (seen in the browser
+    with the Reader's former « un seul document » box, 2026-11-10)."""
 
     FAKE_DOM = """
     var window = this; var picked = 0; var handlers = {};
@@ -141,33 +140,71 @@ class JoinPagesBoxInTheZoneTest(SimpleTestCase):
         for (var n = this; n; n = n.parent) { if (tags.indexOf(n.tagName) >= 0) return n; } return null; },
       click: function () { if (this.id === 'work') picked += 1; } }; }
     var elements = { zone: node('div', 'zone'), work: node('input', 'work') };
-    function find(n, id) { if (n.id === id) return n;
-      for (var i = 0; i < n.children.length; i++) { var f = find(n.children[i], id); if (f) return f; } return null; }
     var document = { readyState: 'complete', createElement: function (t) { return node(t); },
-      getElementById: function (id) { return elements[id] || find(elements.zone, id); },
+      getElementById: function (id) { return elements[id] || null; },
       addEventListener: function () {}, querySelectorAll: function () { return []; },
       querySelector: function () { return null; } };
     """
 
-    def _zone(self):
+    def _picked(self, tag):
         ctx = _mini_racer(self)
         ctx.eval(self.FAKE_DOM)
         ctx.eval((SERVED / 'common/js/wama-import.js').read_text(encoding='utf-8'))
-        ctx.eval("WamaImport({csrfToken: 't', dropZoneId: 'zone', fileInputId: 'work', joinPages: true});"
-                 "var box = document.getElementById('zoneJoinPages');")
-        return ctx
+        ctx.eval("WamaImport({csrfToken: 't', dropZoneId: 'zone', fileInputId: 'work'});"
+                 f"handlers['zone:click']({{target: elements.zone.appendChild(node('{tag}'))}});")
+        return ctx.eval('picked')
 
-    def test_the_box_is_in_the_zone_and_its_label_does_not_open_the_picker(self):
-        ctx = self._zone()
-        self.assertTrue(ctx.eval("box.parent.parent === elements.zone"), 'inside the zone, not a tile')
-        ctx.eval("handlers['zone:click']({target: box.parent.children[1]});")
-        self.assertEqual(0, ctx.eval('picked'), 'the label ticks the box, the picker stays shut')
+    def test_a_label_does_not_open_the_picker_and_the_zone_still_does(self):
+        self.assertEqual(0, self._picked('label'))
+        self.assertEqual(1, self._picked('span'), 'the guard lets the labels through, not the zone')
 
-    def test_a_click_on_the_zone_still_opens_the_picker(self):
-        """Counter-proof : the guard lets the labels through, not the zone."""
-        ctx = self._zone()
-        ctx.eval("handlers['zone:click']({target: elements.zone.appendChild(node('span'))});")
-        self.assertEqual(1, ctx.eval('picked'))
+
+class OneCardSwitchTest(SimpleTestCase):
+    """« Une seule card », the switch of the deposit zone (`_one_card_switch.html`, 2026-12-28)."""
+
+    def _wants(self, sets, names, checked=True):
+        """What the real brick answers for a port holding `names`, its switch drawn by its own render."""
+        ctx = _mini_racer(self)
+        ctx.eval(FAKE_ENV)
+        ctx.eval((SERVED / 'common/js/wama-input-slots.js').read_text(encoding='utf-8'))
+        ctx.eval("""
+        var hidden = true;
+        var input = {checked: %s};
+        var box = {getAttribute: function () { return %s; }, querySelector: function () { return input; },
+          classList: {toggle: function (c, on) { hidden = on; }, contains: function () { return hidden; }}};
+        var pane = {querySelector: function (s) { return s === '[data-one-card-box]' ? box : null; }};
+        box.classList.toggle('d-none', !WamaInputSlots.goTogether(box, %s));
+        """ % (json.dumps(checked), json.dumps(sets), json.dumps([{'name': n} for n in names])))
+        return ctx.eval('WamaInputSlots.wantsOneCard(pane)')
+
+    def test_only_files_that_go_together_may_make_one_card(self):
+        sets = '.jpg,.pdf,.png;.mp4'
+        self.assertTrue(self._wants(sets, ['a.PNG', 'b.pdf']))
+        self.assertFalse(self._wants(sets, ['a.png', 'b.mp4']), 'two families : the switch is not shown')
+        self.assertFalse(self._wants(sets, ['a.png', 'b.pdf'], checked=False))
+        self.assertTrue(self._wants('', ['a.glb', 'b.mp4']), 'a card that keeps its files takes them all')
+
+    def test_each_card_shows_the_switch_exactly_where_its_port_gathers(self):
+        """Every app and domain, on the RENDERED card : a port that gathers has its switch, no other."""
+        from django.template.loader import render_to_string
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.templatetags.wama_actions import input_slots
+        from wama.common.utils.app_modes import get_domains
+        shown = hidden = 0
+        for app in APP_CATALOG:
+            for domain in [d['id'] for d in get_domains(app)] or ['']:
+                with self.subTest(app=app, domain=domain):
+                    slots = [s for s in input_slots(app, domain=domain) if s['group'] == 'travail']
+                    page = render_to_string('common/_new_item_card_v4.html', {
+                        'app_id': app, 'domain': domain, 'file_input_id': 'f', 'drop_zone_id': 'z',
+                        'folder_input_id': 'd', 'formats_label': 'x', 'batch_template_url': '/tpl/'})
+                    expected = sum(bool(s['gathering']) for s in slots)
+                    self.assertEqual(expected, page.count('data-one-card-box'))
+                    self.assertEqual(sum(bool(s['gathering'] and s['one_card']) for s in slots),
+                                     page.count('data-one-card checked'))
+                    shown += expected
+                    hidden += len(slots) - expected
+        self.assertTrue(shown and hidden, 'both cases must be read')
 
 
 class AddToQueueTest(SimpleTestCase):
@@ -330,6 +367,18 @@ class AddToQueueTest(SimpleTestCase):
         calls = self._calls(self._submit(self.TWO_FILES, self.LOT + ", together: true"))
         self.assertEqual(['/add/'], [c[0] for c in calls])
         self.assertEqual(['FILE:a.mp3', 'FILE:b.mp3'], [v for k, v in calls[0][1] if k == 'work_audio'])
+
+    def test_one_card_sends_every_file_together_and_says_so(self):
+        """« Une seule card » (2026-12-28) : one request, the choice posted, no lot — even for an app
+        whose files would otherwise be created one by one."""
+        switch = "window.WamaInputSlots = {wantsOneCard: function () { return %s; }, heldLive: function () {}};"
+        calls = self._calls(self._submit(switch % 'true' + self.TWO_FILES, self.LOT))
+        self.assertEqual(['/add/'], [c[0] for c in calls])
+        self.assertEqual(['FILE:a.mp3', 'FILE:b.mp3'], [v for k, v in calls[0][1] if k == 'work_audio'])
+        self.assertEqual('1', dict(map(tuple, calls[0][1])).get('one_card'))
+        calls = self._calls(self._submit(switch % 'false' + self.TWO_FILES, self.LOT))
+        self.assertEqual(['/add/', '/add/', '/lot/'], [c[0] for c in calls], 'switch off : the lot, as before')
+        self.assertNotIn('one_card', dict(map(tuple, calls[0][1])))
 
     # ── LE PORT « EN DIRECT » (2026-11-29) : la capture que la card tient part à SA route ─────────
     LIVE = ("var fakeCard = {dataset: {}, querySelector: function () { return null; }};"

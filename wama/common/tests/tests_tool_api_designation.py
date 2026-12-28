@@ -52,8 +52,9 @@ def _file_tools():
     from wama.studio.services.generic_runner import GENERIC_APPS, primary_argument
     for name, fn in sorted(tool_api.TOOL_REGISTRY.items()):
         app = name[len('add_to_'):]
+        entry = APP_CATALOG.get(app) or {}
         if not name.startswith('add_to_') or app not in GENERIC_APPS \
-                or (APP_CATALOG.get(app) or {}).get('generated_from'):
+                or entry.get('generated_from') or entry.get('sandbox'):
             continue
         port = primary_argument(app)
         # La forme d'entrée lue sur les ports de L'OUTIL (`wama_ports`, ceux de sa signature).

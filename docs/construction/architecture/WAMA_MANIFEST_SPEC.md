@@ -209,7 +209,7 @@ body:                                   # (sous l'enveloppe commune)
     # has_realtime/instant_preview et que le bouton de cycle ▶/⏹/↻. Plan détaillé preview = doc dédié.
     # ⚠ `capabilities.streaming` disait la MÊME chose sans aucun lecteur propre : RETIRÉ le 2026-10-06
     # (REMOVAL_LEDGER) ; la déclaration est tenue par `tests_during_preview_declared` (déclaré ⇔ émis).
-  capabilities: {has_realtime, has_edit_page, instant_preview, batch,
+  capabilities: {has_realtime, has_edit_page, instant_preview, live_sources, batch,
                  export_binding: late|early, supports_profiles, has_url_import, has_youtube}
   # SURFACES (2026-10-13, 2ᵉ surface du chantier SURFACES : le fond du Writer) — les pages
   # d'édition de l'app, COMPOSÉES de briques universelles (`common/surfaces.py`, registre
@@ -250,7 +250,8 @@ body:                                   # (sous l'enveloppe commune)
   # réécrite par `_project_modes` au write-back — renvoi corrigé le 2026-10-31) ;
   # les modes y sont DÉCLARÉS, et aucune liste `settings` n'y a de lecteur (retirées, MODES_QUEUE_UX §3).
   modes: {domains: [{id, label, icon, variant?, accepts, params_schema?, route_prefix?, mode_param?,
-                     inputs?, library_natures?, modes: [{id, label, icon, variant?, realtime?, inputs}]}]}
+                     inputs?, library_natures?, one_card?, keeps_files?,
+                     modes: [{id, label, icon, variant?, realtime?, inputs}]}]}
 
   # F3 UI / INSTANCIATION  [params.py PARAMS_JSON — déjà source unique, inchangé]
   params: [ Param{name,type,label,icon,default,choices,options_source,show_if,

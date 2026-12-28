@@ -148,3 +148,14 @@ def adapt_path_for_ffmpeg(path: str, ffmpeg_exe: str = None) -> str:
         if m:
             return f"{m.group(1).upper()}:\\{m.group(2).replace('/', chr(92))}"
     return path
+
+
+def run_ffmpeg(arguments, timeout: float = 600) -> None:
+    """Joue ffmpeg sur ces arguments — chemins absolus adaptés au binaire trouvé, sortie écrasée. Lève
+    `subprocess.TimeoutExpired`, `subprocess.CalledProcessError` (son `stderr` dit pourquoi) ou `OSError` :
+    l'appelant sait ce qu'il dit à la personne (2026-12-28 : fichiers réunis, prises en direct)."""
+    import subprocess
+    exe = get_ffmpeg_exe()
+    arguments = [adapt_path_for_ffmpeg(a, exe) if os.path.isabs(a) else a for a in map(str, arguments)]
+    subprocess.run([exe, '-hide_banner', '-loglevel', 'error', '-y', *arguments],
+                   check=True, capture_output=True, text=True, timeout=timeout)

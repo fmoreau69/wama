@@ -14,6 +14,7 @@ from . import surface_views
 from . import version_views
 from . import history_views
 from . import binder_views
+from . import take_views
 from . import mcp_views
 from . import oauth_views
 from . import views
@@ -63,6 +64,11 @@ urlpatterns = [
     # Les CLASSEURS (2026-12-24, `WAMA_COLLABORATION §4.9`) : leur page, l'état d'une file, les coches de
     # « Classer dans… », les gestes. Jumeaux des outils `list_my_binders`, `read_binder`,
     # `manage_my_binder`, `file_in_binder` et `launch_binder`.
+    # Une PRISE en direct, écrite par paquets pendant qu'elle a lieu (2026-12-28, `services/live_takes.py`).
+    path('api/takes/', take_views.takes, name='api_takes'),
+    path('api/takes/<slug:take>/<int:rank>/', take_views.take_packet, name='api_take_packet'),
+    path('api/takes/<slug:take>/finish/', take_views.take_finish, name='api_take_finish'),
+    path('api/takes/<slug:take>/discard/', take_views.take_discard, name='api_take_discard'),
     path('binders/', binder_views.binders_page, name='binders'),
     path('binders/<int:pk>/', binder_views.binders_page, name='binder'),
     path('api/binders/', binder_views.state, name='api_binders'),

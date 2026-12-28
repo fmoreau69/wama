@@ -1,0 +1,10 @@
+{% comment %}« UNE SEULE CARD » — l'interrupteur de la zone de dépôt (décision de Fabien du 2026-12-08,
+universalisé le 2026-12-28, `common/utils/gathered_files.py`). Montré par `wama-input-slots.js` dès que le port tient
+plusieurs fichiers qui vont ensemble (`data-one-card-sets`) ; lu à l'envoi par `WamaApp.addToQueue`. `p` : le port de
+la card (`input_slots`).{% endcomment %}
+<label class="wama-one-card form-check form-switch d-none" data-one-card-box
+       data-one-card-sets="{% for set in p.gathering.sets %}{{ set|join:',' }}{% if not forloop.last %};{% endif %}{% endfor %}"
+       title="{% if p.gathering.how == 'kept' %}Une seule card garde tous ces fichiers, dans leur ordre{% else %}Les fichiers sont réunis en un seul, dans leur ordre : une seule card{% endif %}">
+    <input type="checkbox" role="switch" class="form-check-input" data-one-card{% if p.one_card %} checked{% endif %}>
+    <span>Une seule card</span>
+</label>

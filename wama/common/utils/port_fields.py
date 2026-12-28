@@ -285,6 +285,14 @@ def port_files(element, port: str) -> list:
     return [value] if value else []
 
 
+def files_label(element, port: str) -> str:
+    """Le nom d'une card qui GARDE plusieurs fichiers sur `port` (`keeps_files`, 2026-12-28) : celui du
+    premier, tel que la personne l'a donné, et le nombre des autres (« vue-de-face.webm + 2 »)."""
+    import os
+    names = [row.original_name or os.path.basename(row.file.name) for row in input_rows(element, port) if row.file]
+    return f'{names[0]} + {len(names) - 1}' if len(names) > 1 else ''.join(names)
+
+
 def instruction_fields(model) -> dict:
     """`{port: champ}` des CONSIGNES que le modèle d'élément garde en base : les ports de rôle
     `prompt` (`app_modes.INPUT_TYPES`) qu'il range (`port_field` : déclaré, sinon homonyme) — sauf

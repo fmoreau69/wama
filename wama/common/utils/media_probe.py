@@ -231,6 +231,19 @@ def probe_audio_encoding(path: str) -> dict:
     return {'codec': codec, 'sample_rate': int(info.get('sample_rate') or 0), 'depth': depth}
 
 
+def stream_layout(path: str) -> list:
+    """Ce que deux fichiers doivent avoir en commun pour se suivre SANS réencoder : `[(codec, taille,
+    format d'image, cadence), (codec, fréquence, canaux)]` du premier flux image et du premier flux son
+    — [] sans flux lisible (2026-12-28, `gathered_files`). Fail-safe."""
+    layout = []
+    for select, fields in (('v:0', 'codec_name,width,height,pix_fmt,r_frame_rate'),
+                           ('a:0', 'codec_name,sample_rate,channels')):
+        info = _first_stream_format(str(path), select, fields, 20)
+        if info:
+            layout.append((select, *(info[name] for name in fields.split(','))))
+    return layout
+
+
 def content_nature(path) -> str:
     """La nature d'un fichier PRÉSENT, par son CONTENU là où l'extension ne tranche pas
     (2026-12-03) : un conteneur vidéo (`.webm`, `.mp4`, `.mkv`…) sans flux d'image est un `audio` —

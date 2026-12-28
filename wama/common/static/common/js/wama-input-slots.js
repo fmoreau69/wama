@@ -129,6 +129,28 @@
         });
     }
 
+    /** Ces fichiers vont-ils sur UNE card ? Leurs extensions tiennent dans un même ensemble déclaré par
+     *  le port (`gathered_files.gathering` : des images et des PDF, des sons…) ; aucun ensemble = toutes. */
+    function goTogether(box, files) {
+        var sets = (box.getAttribute('data-one-card-sets') || '').split(';').filter(Boolean);
+        if (!sets.length) return true;
+        return sets.some(function (set) {
+            var extensions = set.split(',');
+            return files.every(function (f) {
+                var name = String(f.name || '').toLowerCase();
+                return extensions.some(function (e) { return name.slice(-e.length) === e; });
+            });
+        });
+    }
+
+    /** « Une seule card » : l'interrupteur de la zone du port (`_one_card_switch.html`) est-il montré et
+     *  posé ? Faux pour un port qui n'en a pas. LA lecture, partagée avec l'envoi (`WamaApp.addToQueue`). */
+    function wantsOneCard(pane) {
+        var box = pane && pane.querySelector ? pane.querySelector('[data-one-card-box]') : null;
+        var input = box && box.querySelector('[data-one-card]');
+        return !!(input && input.checked && !box.classList.contains('d-none'));
+    }
+
     /** Liste des fichiers attachés au port — ou l'aperçu quand il n'y en a qu'UN (§11.11 E).
      *  La règle vit ici et nulle part ailleurs : une preview de MÉDIA n'a de sens qu'à un
      *  fichier ; à N, c'est une liste retirable qui défile, même cadre, même hauteur. */
@@ -163,10 +185,14 @@
         });
         if (title) title.textContent = files.length === 1 ? files[0].name : files.length + ' fichiers';
         // Un fichier DÉSIGNÉ n'a pas de taille côté navigateur : il est pointé, pas téléversé.
-        // Plusieurs : le dire ICI, avant le geste — c'est un LOT que la card va créer (§11.11 G).
+        // Plusieurs : le dire ICI, avant le geste — un LOT, ou UNE card quand l'interrupteur de la
+        // zone le demande (§11.11 G ; « Une seule card », 2026-12-28).
+        var box = pane.querySelector('[data-one-card-box]');
+        if (box) box.classList.toggle('d-none', files.length < 2 || !goTogether(box, files));
         if (meta) meta.textContent = files.length + ' fichier(s) · ' + (designation
             ? 'désigné (pointé, non copié)' : (total / 1048576).toFixed(1) + ' Mio')
-            + (files.length > 1 ? ' · un lot de ' + files.length + ' éléments' : '');
+            + (files.length > 1 ? (pane.hasAttribute('data-port-several') || wantsOneCard(pane) ? ' · une seule card'
+                                   : ' · un lot de ' + files.length + ' éléments') : '');
         showFace(pane, 'files');
     }
 
@@ -265,6 +291,8 @@
         if (input) {
             input.addEventListener('change', function () { renderFiles(card, pane); });
         }
+        var oneCard = pane.querySelector('[data-one-card]');
+        if (oneCard) oneCard.addEventListener('change', function () { renderFiles(card, pane); });
         var back = pane.querySelector('[data-files-back]');
         if (back) back.addEventListener('click', function () { showFace(pane, 'mods'); });
     }
@@ -562,6 +590,6 @@
     global.WamaInputSlots = { renderFiles: renderFiles, showFace: showFace, activate: activate,
                               filePorts: filePorts, wire: wire, restrict: restrict,
                               refresh: refresh, checkReady: checkReady, hold: hold,
-                              holdLive: holdLive, heldLive: heldLive,
+                              holdLive: holdLive, heldLive: heldLive, wantsOneCard: wantsOneCard, goTogether: goTogether,
                               resultZone: resultZone, wakeResult: wakeResult };
 })(window);

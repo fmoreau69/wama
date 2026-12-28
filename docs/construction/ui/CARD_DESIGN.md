@@ -2949,7 +2949,7 @@ dépôt en masse n'y coûte qu'un clic. La règle « par port » ne disparaît p
   `import` : la voie d'import de la card (`WamaImport`, sans `attach` déclaré) joint le dépôt aux
   ports et câble les deux boutons sur `addToQueue` avec CE QU'ELLE ENVOYAIT au dépôt — sa vue
   d'upload, ses champs (`extraFields`), le champ du fichier, l'envoi en une requête du reader
-  (`multiple` → `together`), « un seul document », le regroupement en lot et sa suite
+  (`multiple` → `together`), le regroupement en lot et sa suite
   (`afterImport`). Les huit apps dont le dépôt créait n'ont donc rien changé, leurs jumelles
   générées non plus ;
 - `WamaApp.addToQueue` gagne « Lancer » (`launchButton`, `startUrl`, `startCreated` : le ▶ de

@@ -276,7 +276,9 @@ io = {
 `set(B.input.types) ∩ set(A.output.types) ≠ ∅` (vérif systématique côté méta-app).
 
 ### 2bis.3 Capacités d'APP — drapeaux (pilotent l'UI générique + l'agent)
-`has_live_input` (capture en direct, Speak — `app_registry.py:597`), page d'édition = **surface
+`has_live_input` (capture en direct, Speak — `app_registry.app_has_live_input`), `live_sources` (2026-12-28 :
+les sources que l'app ENREGISTRE — `('camera', 'microphone', 'screen')`, `services/live_takes.KINDS` ; la card
+d'entrée fait tout, la prise arrive sur le port de travail), page d'édition = **surface
 déclarée** (`<app>/surfaces.py`, `common/surfaces.py:764 register_surface` ; bouton ✏ déduit par
 `wama_actions.surface_button`, `wama_actions.py:484`), `instant_preview`,
 `batch`, `export_binding` (`'late'` = format choisi à l'export / `'early'` = format figé à la
@@ -2015,10 +2017,12 @@ reçoit avec le ZIP (`get_batch_result` → `combined`).
   chacun sous son nom. Un élément sans texte (page blanche) est sauté ; un texte qu'on ne sait pas
   rendre refuse le tout. Partitions et pages d'abord : ces formats ne servent que si les deux
   règles précédentes ne s'appliquent pas.
-- **Au DÉPÔT, côté Reader** (même décision) : la case « Images déposées ensemble : un seul
-  document (PDF) » de la brique d'import (`WamaImport`, option `joinPages` déclarée par l'app, case
-  posée à côté de la zone, `join_pages=1` posté) réunit les images d'un même dépôt en UN PDF
-  (`pdf_pages.pages_to_pdf`), lu par UNE card au lieu d'un lot. Un choix du DÉPÔT, pas un réglage
+- **Au DÉPÔT, dans toute app** (2026-12-28, Fabien : « universaliser ça à toutes les apps » ; née au
+  Reader le 2026-11-10, sa case `joinPages` est retirée) : l'interrupteur « Une seule card » de la
+  zone, `one_card=1` posté. Il n'apparaît que si les fichiers déposés vont ensemble
+  (`common/utils/gathered_files.gathering`, lu du port) ; rien à écrire dans l'app. Le domaine
+  déclare au besoin `one_card: True` (le défaut) et `keeps_files: ('<port>',)` (sa card garde les
+  fichiers à leur rang au lieu d'un fichier réuni). Un choix du DÉPÔT, pas un réglage
   d'élément : rangé d'abord au schéma (volet seul), il faisait rougir `tests_settings_surfaces`
   (« un réglage vit sur les deux surfaces ») — et n'avait pas de sens dans la ⚙ d'une card. Les
   pages de ce PDF sont redressées et mises d'aplomb comme une photo (`ocr_base.upright_document`,

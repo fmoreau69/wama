@@ -1689,7 +1689,7 @@
    *    startUrl:     la route ▶ d'un élément (id factice `0`) ; défaut : le `data-start-url` de la
    *                  card (`entry_start_url`) ;
    *    together:     PLUSIEURS fichiers d'un port en UNE requête, sous le champ du port (le reader :
-   *                  son serveur range le lot, et les pages d'un seul document s'y réunissent) ;
+   *                  son serveur range le lot) ;
    *    afterAdded:   function (ids, réponses) — la suite propre à l'app après un ajout (la voie
    *                  d'import y passe la sienne, `afterImport`) ; prime sur `onAdded`.
    *    — LE PORT « EN DIRECT » (2026-11-29) : la capture que la card tient (`WamaInputSlots.holdLive`)
@@ -1734,7 +1734,14 @@
     };
     const holdsSeveral = function (port) {
       const pane = paneOf(port);
-      return !!(pane && pane.hasAttribute('data-port-several'));
+      return !!(pane && pane.hasAttribute('data-port-several')) || oneCard(port);
+    };
+    // « UNE SEULE CARD » (décision de Fabien du 2026-12-08, universalisée le 2026-12-28) : l'interrupteur
+    // de la zone de ce port (`WamaInputSlots.wantsOneCard`) — ses fichiers partent alors ensemble, avec
+    // `one_card=1` ; le serveur les garde ou les réunit (`common/utils/gathered_files.py`).
+    const oneCard = function (port) {
+      const slots = global.WamaInputSlots;
+      return !!(slots && slots.wantsOneCard && slots.wantsOneCard(paneOf(port)));
     };
     const promptValue = function (el) {
       const enrich = global.WamaPromptEnrich && global.WamaPromptEnrich.get
@@ -1780,9 +1787,11 @@
           });
         } else if (holdsSeveral(port)) {
           posted = false;
-          inputEntries(input).forEach(function (entry) {
+          const entries = inputEntries(input);
+          entries.forEach(function (entry) {
             posted = appendFile(fd, port.field || 'file', entry) || posted;
           });
+          if (entries.length > 1 && oneCard(port)) fd.append('one_card', '1');
         } else {
           posted = appendInput(fd, input, port.field || 'file');
         }
