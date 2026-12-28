@@ -267,6 +267,7 @@ class NightChainTest(TestCase):
         step = settings.CELERY_BEAT_SCHEDULE['purge-expired-media']['schedule']
         tests = settings.CELERY_BEAT_SCHEDULE['nightly-tests']['schedule']
         self.assertFalse(step.is_due(long_ago).is_due)
+        self.assertGreater(step.is_due(long_ago).next, 365 * 24 * 3600, 'longer than any life of beat')
         self.assertTrue(tests.is_due(long_ago).is_due, 'the tests keep their beat')
         for planned in (step, tests):
             self.assertEqual(planned, pickle.loads(pickle.dumps(planned)))
@@ -440,13 +441,6 @@ class NightChainTest(TestCase):
         from wama.common.services.notification_panel import STYLE_BY_KIND
         self.assertIn(kind, STYLE_BY_KIND)
         self.assertEqual('common.purge_expired_media', self.sent[-1][0])
-        self.assertIn('purge des médias expirés est reportée', body)
-        # A copy of the models keeps nothing the purge deletes: it does not hold it.
-        self.sent.clear()
-        with mock.patch('wama.common.utils.notifications.notify_admins') as told, \
-                mock.patch('wama.common.utils.network_retry.failed_retries', return_value=0):
-            self._backups({'backup-models-daily': ['NAS down']})
-        self.assertNotIn('reportée', told.call_args.args[2])
 
     def test_the_purge_deletes_nothing_while_a_backup_is_missing(self):
         """Fabien, 2026-12-28 : « Oui, reporte la purge à la nuit suivante dans ce cas » — whatever it deletes ;
@@ -462,14 +456,17 @@ class NightChainTest(TestCase):
         run = build_tracer(purge.name, purge, app=current_app, eager=True)
         message = self._message('purge-expired-media')
         media, late, saved = 'backup-media-daily', {'missing': '', 'ended': None}, {'missing': '', 'ended': 'z'}
+        lost, base = {**saved, 'run': 'another night'}, 'backup-db-daily'
         for case, step, state, planned, held in (
                 ('still missing', media, {}, True, True), ('by hand', media, {}, False, False),
                 ('still running past its ceiling', media, late, True, True),
-                ('all saved', media, saved, True, False),
+                ('no trace of this night', media, lost, True, True),
+                ('all saved', media, {**saved, 'run': message[self.chain.RUN_HEADER]}, True, False),
+                ('the database is missing', base, {'missing': 'x'}, True, True), ('saved', base, saved, True, False),
                 ('only the models are missing', 'backup-models-daily', {'missing': 'x', 'ended': 'z'}, True, False)):
             self.chain._note(step, **state)
             request = {**(message if planned else {'id': 'hand'}), 'args': (), 'kwargs': {}, 'task': purge.name}
-            with self.subTest(case), \
+            with self.subTest(case), mock.patch('wama.common.utils.notifications.notify_admins') as told, \
                     mock.patch(retention + 'purge_expired_media', side_effect=lambda dry_run: {}) as cards, \
                     mock.patch(retention + 'purge_expired_temp') as temp, \
                     mock.patch(released + 'purge_expired_released', return_value={'deleted': 1}) as files, \
@@ -478,7 +475,8 @@ class NightChainTest(TestCase):
                 self.assertEqual((held, held, not held), (cards.call_args.kwargs['dry_run'],
                                                           temp.call_args.kwargs['dry_run'], files.called))
                 self.assertTrue(notices.called)
-                self.assertEqual(held, bool(self.chain.shortfall('SUCCESS', result)))
+                self.assertEqual((held, held), (bool(self.chain.shortfall('SUCCESS', result)), told.called),
+                                 'a purge held is always told, whatever holds it')
         self.assertIn('common.start_planned_tests', [task for task, _options in self.sent])
 
     def test_the_planned_duration_shrinks_and_grows_by_steps(self):

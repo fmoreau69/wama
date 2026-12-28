@@ -309,6 +309,7 @@ class DatabaseCopyTest(SimpleTestCase):
             local, remote = Path(tmp) / 'local', Path(tmp) / 'nas'
 
             def dump(command, **_options):
+                self.assertNotEqual('.dump', Path(command[-1]).suffix, 'killed midway, it would count in the rotation')
                 Path(command[-1]).write_bytes(b'dump')
                 return type('Done', (), {'returncode': 0, 'stderr': ''})()
             with patch.object(backup_db, 'LOCAL_DIR', local), \

@@ -14,6 +14,7 @@ Exemples :
 import os
 import shutil
 import subprocess
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -23,6 +24,8 @@ from django.core.management.base import BaseCommand, CommandError
 LOCAL_DIR = Path(settings.BASE_DIR) / "backups" / "db"
 PREFIX = "wama_db_"
 SUFFIX = ".dump"
+PARTIAL = ".part"
+DUMP_TIMEOUT_S = 3600
 
 
 def _default_remote_dir() -> str:
@@ -82,6 +85,12 @@ class Command(BaseCommand):
         LOCAL_DIR.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y-%m-%d_%H%M")
         local_file = LOCAL_DIR / f"{PREFIX}{stamp}{SUFFIX}"
+        # Sous un nom provisoire jusqu'au bout : coupé ou tué avec son worker, il ne prend pas une place dans
+        # la rotation. Ce qu'un dump tué a laissé s'efface au suivant, passé le délai d'un dump.
+        partial = local_file.with_name(local_file.name + PARTIAL)
+        for left in LOCAL_DIR.glob(f"{PREFIX}*{SUFFIX}{PARTIAL}"):
+            if time.time() - left.stat().st_mtime > 2 * DUMP_TIMEOUT_S:
+                left.unlink(missing_ok=True)
 
         # --format=custom : compressé et restaurable sélectivement via pg_restore.
         #
@@ -95,22 +104,23 @@ class Command(BaseCommand):
         cmd = [
             "pg_dump", "--format=custom", "--no-owner", "--no-acl",
             "-h", db["HOST"], "-p", str(db["PORT"]), "-U", db["USER"],
-            "-d", db["NAME"], "-f", str(local_file),
+            "-d", db["NAME"], "-f", str(partial),
         ]
         env = {**os.environ, "PGPASSWORD": db["PASSWORD"]}
 
         self.stdout.write(f"Dump de {db['NAME']} → {local_file.name} …")
         try:
-            proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=3600)
+            proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=DUMP_TIMEOUT_S)
         except FileNotFoundError:
             raise CommandError("pg_dump introuvable (installer postgresql-client côté exécution)")
         except subprocess.TimeoutExpired:
-            local_file.unlink(missing_ok=True)      # tronqué, il prendrait une place dans la rotation
+            partial.unlink(missing_ok=True)
             raise CommandError("pg_dump : délai dépassé (1 h)")
 
         if proc.returncode != 0:
-            local_file.unlink(missing_ok=True)
+            partial.unlink(missing_ok=True)
             raise CommandError(f"pg_dump a échoué : {proc.stderr.strip()[:500]}")
+        partial.replace(local_file)
 
         size_mb = local_file.stat().st_size / 1e6
         self.stdout.write(self.style.SUCCESS(f"✓ Dump local : {local_file} ({size_mb:.1f} Mo)"))

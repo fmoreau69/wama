@@ -1670,8 +1670,8 @@ Une étape planifiée part à la FIN d'une autre (`after('<entrée>')` dans CELE
   - `step_started(request) -> None`
   - `shortfall(state, result) -> str` — Ce qui MANQUE à une étape finie, '' si elle est complète : son échec, ou ce qu'elle en dit
   - `step_ended(request, state, result) -> None` — La fin d'une étape : sa durée s'apprend, la suite part. Un passage en échec ou incomplet
-  - `is_planned_run(request) -> bool` — La tâche a-t-elle été lancée par le planning — et non par un bouton, une commande, un test ?
-  - `incomplete_before(name, running=False) -> dict` — `{étape: ce qui lui manque}` pour les étapes de CE passage qui précèdent `name`. Une étape encore
+  - `unproven(request, steps) -> dict` — `{étape: pourquoi}` pour celles de `steps` dont rien ne PROUVE qu'elles ont abouti dans le passage qui a
+  - `incomplete_before(name) -> dict` — `{étape: ce qui lui manque}` pour les étapes de CE passage qui précèdent `name`. Une étape encore
   - `redo_incomplete(name) -> dict` — Refait les étapes incomplètes qui précèdent `name`, par tours espacés (`retry_rounds`). Rend
   - `resume() -> list` — Le filet : fait partir la suite d'une étape finie sans l'avoir lancée, morte avec son
   - `standing(name) -> str` — Où en est le passage qui mène à `name` : 'running' (une étape avant elle n'a pas rendu la

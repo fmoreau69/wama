@@ -257,15 +257,27 @@ def _is_dead(state) -> bool:
     return is_task_on_dead_process(state['task'], task_owner(state['task']), state.get('process') or '')
 
 
-def is_planned_run(request) -> bool:
-    """La tâche a-t-elle été lancée par le planning — et non par un bouton, une commande, un test ?"""
-    return _step_of(request)[0] is not None
+def unproven(request, steps) -> dict:
+    """`{étape: pourquoi}` pour celles de `steps` dont rien ne PROUVE qu'elles ont abouti dans le passage qui a
+    lancé cette tâche : en échec, incomplète, interrompue, encore en cours, ou sans trace (état oublié, WAMA
+    arrêté entre-temps). Vide pour une tâche que le planning n'a pas lancée. Ce qui efface pour de bon
+    s'appuie sur elle, jamais sur l'absence d'un échec."""
+    from django.core.cache import cache
+    name, run = _step_of(request)
+    found = {}
+    for step in [s for s in steps if s in _beat()] if name else ():
+        state = cache.get(_state_key(step)) or {}
+        lack = ('sans trace dans ce passage' if state.get('run') != run else
+                state.get('missing') if state.get('ended') else
+                'interrompue' if _is_dead(state) else 'encore en cours')
+        if lack:
+            found[step] = lack
+    return found
 
 
-def incomplete_before(name, running=False) -> dict:
+def incomplete_before(name) -> dict:
     """`{étape: ce qui lui manque}` pour les étapes de CE passage qui précèdent `name`. Une étape encore
-    en cours, laissée derrière par son plafond, n'y est qu'avec `running` : elle ne se refait pas, mais
-    ce qu'elle devait faire ne l'est pas non plus."""
+    en cours, laissée derrière par son plafond, n'y est pas : elle travaille toujours."""
     from django.core.cache import cache
     run = (cache.get(_state_key(name)) or {}).get('run')
     found = {}
@@ -273,8 +285,7 @@ def incomplete_before(name, running=False) -> dict:
         state = cache.get(_state_key(step)) or {}
         if not run or state.get('run') != run:
             continue
-        lack = (state.get('missing') if state.get('ended') else 'interrompue' if _is_dead(state)
-                else 'encore en cours' if running else '')
+        lack = state.get('missing') if state.get('ended') else _is_dead(state) and 'interrompue'
         if lack:
             found[step] = lack
     return found

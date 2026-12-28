@@ -420,11 +420,13 @@ def entry_durations() -> Dict[str, list]:
 DURATIONS_CACHE_S = 300
 
 
-def bench_queue_entry(protocol, benchmark, model_key, *_, entry: str = '', **__) -> tuple:
-    """`(titre, secondes ou None)` d'une mesure dans la file (`global_queue.register_system_task`) : le
+def bench_queue_entry(protocol, benchmark, model_key, *_, entry: str = '', deadline: str = '', **__) -> tuple:
+    """`(titre, secondes ou None, arrêt ou None)` d'une mesure dans la file (`global_queue.register_system_task`) : le
     modèle, ce qu'il passe, et la durée MESURÉE d'une entrée de ce banc quand il y en a une."""
     from django.core.cache import cache
+    from django.utils.dateparse import parse_datetime
     from wama.model_manager.models import AIModel, ModelTask
+    from wama.model_manager.services.bench import STOPS_AT_DEADLINE
     from wama.model_manager.services.code_bench import CODE_FIX_TASK
     durations = cache.get_or_set('model_manager:entry_durations', lambda: dict(entry_durations()),
                                  DURATIONS_CACHE_S)
@@ -432,4 +434,5 @@ def bench_queue_entry(protocol, benchmark, model_key, *_, entry: str = '', **__)
     name = (AIModel.objects.filter(model_key=model_key).values_list('name', flat=True).first()
             or model_key)
     task = {**dict(ModelTask.choices), CODE_FIX_TASK: 'correction de code'}.get(protocol, protocol)
-    return f'Mesure de {name} : {task} ({benchmark})', statistics.median(seconds) if seconds else None
+    return (f'Mesure de {name} : {task} ({benchmark})', statistics.median(seconds) if seconds else None,
+            parse_datetime(deadline) if deadline and protocol in STOPS_AT_DEADLINE else None)

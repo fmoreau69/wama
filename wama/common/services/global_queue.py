@@ -363,17 +363,17 @@ def _running_entry(row, src_obj, started, now, cache):
     derrière le dit (`_start_unknown`), et l'assistant ne donne plus d'heure."""
     from .calendar import _progress_of, predicted_end
 
-    title = ''
+    title, stops_at = '', None
     if src_obj:
         seconds, source = typical_seconds(src_obj[0].model, cache)
     elif row.get('task_name'):
-        title, seconds, source = _system_task(row)
+        title, seconds, source, stops_at = _system_task(row)
     else:
         seconds, source = float(DEFAULT_TASK_SECONDS), 'declared'
     end = predicted_end(started, _progress_of(src_obj[0].app, src_obj[1]), now) if src_obj else None
     overrun = False
     if end is None:
-        typical_end = _within_deadline(row, started, started + timedelta(seconds=seconds))
+        typical_end = _until(started, seconds, stops_at)
         overrun = typical_end < now
         end = max(now + timedelta(minutes=1), typical_end)
     else:
@@ -441,12 +441,12 @@ def snapshot(now=None, *, running=None, queued=None, held=None, ready_at=None) -
             message, start = ready.pop(0), cursor
         position += 1
         src_obj = by_task.get(message['task_id'])
-        title = ''
+        title, stops_at = '', None
         if src_obj:
             seconds, source = typical_seconds(src_obj[0].model, cache)
         else:
-            title, seconds, source = _system_task(message)
-        end = _within_deadline(message, start, start + timedelta(seconds=seconds))
+            title, seconds, source, stops_at = _system_task(message)
+        end = _until(start, seconds, stops_at)
         entry = _entry(position, 'queued', message, src_obj, start, end, source, title=title)
         if message.get('eta') and message['eta'] > now:
             entry.extra['deferred_until'] = message['eta']
@@ -462,37 +462,32 @@ _SYSTEM_TASKS: dict = {}
 def register_system_task(name: str, describe: str = '', *, title: str = '') -> None:
     """Une app déclare (dans son `ready()`) comment sa tâche `name` se montre dans la file : un `title`
     fixe, ou `describe`, le chemin d'une fonction qui reçoit les arguments de la tâche et rend `(titre,
-    secondes ou None)`. La file ne connaît pas ses producteurs (2026-12-28 : quatorze mesures s'y
+    secondes ou None, heure où elle s'arrête d'elle-même ou None)`. La file ne connaît pas ses producteurs (2026-12-28 : quatorze mesures s'y
     appelaient toutes « Tâche système », cinq minutes chacune)."""
     _SYSTEM_TASKS[name] = (title, describe)
 
 
 def _system_task(row) -> tuple:
-    """`(titre, secondes, source)` d'une tâche sans élément ; rien de déclaré ou d'illisible : « Tâche
+    """`(titre, secondes, source, arrêt)` d'une tâche sans élément ; rien de déclaré ou d'illisible : « Tâche
     système », durée déclarée. La campagne de tests nocturnes n'est plus dans cette file depuis le
     2026-10-13 : elle a sa file, `nightly` (`settings.py`) — sa plage réservée reste lue par le
     calendrier (`calendar.reserved_windows`)."""
     from django.utils.module_loading import import_string
     title, describe = _SYSTEM_TASKS.get(row.get('task_name', ''), ('', ''))
-    seconds = None
+    seconds = stops_at = None
     if describe:
         try:
-            title, seconds = import_string(describe)(*row.get('args') or (), **row.get('kwargs') or {})
+            title, seconds, stops_at = import_string(describe)(*row.get('args') or (), **row.get('kwargs') or {})
         except Exception:
             logger.debug('[global_queue] %s ne se décrit pas', row.get('task_name'), exc_info=True)
     return (title or 'Tâche système', float(seconds or DEFAULT_TASK_SECONDS),
-            'measured' if seconds else 'declared')
+            'measured' if seconds else 'declared', stops_at)
 
 
-def _within_deadline(row, start, end):
-    """La fin prévue d'une tâche qui porte une ÉCHÉANCE (`deadline`, une mesure de nuit) : elle s'arrête à
-    cette heure-là et reprend la nuit suivante, ce qui attend derrière n'attend pas sa durée entière."""
-    from django.utils.dateparse import parse_datetime
-    try:
-        deadline = parse_datetime(str((row.get('kwargs') or {}).get('deadline') or ''))
-    except ValueError:
-        deadline = None
-    return end if deadline is None else max(start, min(end, deadline))
+def _until(start, seconds, stops_at):
+    """La fin prévue ; une tâche qui s'arrête d'elle-même à `stops_at` ne fait pas attendre sa durée entière."""
+    end = start + timedelta(seconds=seconds)
+    return end if stops_at is None else max(start, min(end, stops_at))
 
 
 def _entry(position, state, row, src_obj, start, end, source, started_at=None, title=''):

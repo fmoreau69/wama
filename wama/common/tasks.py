@@ -62,8 +62,6 @@ def backup_config_task(keep: int = 10):
     return {**result, 'success': not result['errors']}
 
 
-#: L'étape qui refait les sauvegardes incomplètes ; ce qui la précède est ce que la purge attend.
-BACKUPS_RETRY_ENTRY = 'retry-backups-daily'
 #: Les sauvegardes qui gardent ce que la purge efface : des fichiers de `media/` et des lignes de la base.
 #: Une copie de modèles ou de configuration incomplète ne la retient pas (relecture à neuf du 2026-12-28).
 PURGE_NEEDS = ('backup-media-daily', 'backup-db-daily')
@@ -73,22 +71,20 @@ PURGE_NEEDS = ('backup-media-daily', 'backup-db-daily')
 def retry_backups_task():
     """Refait les sauvegardes de la nuit qui n'ont pas abouti, avant la purge (entrée beat
     `retry-backups-daily`, `beat_chain.redo_incomplete`). Ce qui manque encore après les relances se dit
-    aux administrateurs ; la purge attend la nuit suivante si elle en dépend (`PURGE_NEEDS`)."""
+    aux administrateurs ; la purge qui en dépend attend, et le dit elle-même (`PURGE_NEEDS`)."""
     from wama.common.services.beat_chain import redo_incomplete
     from wama.common.services.calendar import BEAT_WINDOWS
 
-    result = redo_incomplete(BACKUPS_RETRY_ENTRY)
+    result = redo_incomplete('retry-backups-daily')
     if result['redone']:
         logger.info("[retry_backups] rattrapées : %s", ', '.join(result['redone']))
     if result['missing']:
         from wama.common.utils.notifications import notify_admins
         lines = [f"{BEAT_WINDOWS[step]['label']} : {lack}" for step, lack in result['missing'].items()]
         logger.error("[retry_backups] toujours incomplètes : %s", ' | '.join(lines))
-        held = any(step in PURGE_NEEDS for step in result['missing'])
         notify_admins('backup_incomplete',
                       f"{len(lines)} sauvegarde(s) incomplète(s) cette nuit",
                       f"Après {result['rounds']} relance(s), il manque encore :\n" + '\n'.join(lines)
-                      + ("\n\nLa purge des médias expirés est reportée à la nuit suivante." if held else '')
                       + "\n\nLe reste de la nuit continue. La sauvegarde repart d'elle-même la nuit suivante, ou "
                         "depuis le gestionnaire de modèles une fois la cause levée.")
     return result
@@ -569,20 +565,22 @@ def purge_expired_media_task(self, dry_run=False):
     Purge des médias expirés selon la rétention par utilisateur. Planifiée par Celery beat (quotidien).
     Avant la purge, envoie un pré-avis aux utilisateurs dont des médias expirent sous peu.
 
-    REPORTÉE à la nuit suivante quand la sauvegarde des médias ou de la base (`PURGE_NEEDS`) manque
-    encore après ses relances (2026-12-28, décision de Fabien) : elle effacerait ce qui n'est archivé nulle part. Les préavis
+    REPORTÉE à la nuit suivante, et dite aux administrateurs, quand rien ne prouve que la sauvegarde des
+    médias et de la base (`PURGE_NEEDS`) a abouti cette nuit (2026-12-28, décision de Fabien) : elle effacerait ce qui n'est archivé nulle part. Les préavis
     partent, rien n'est supprimé ni cédé, et la suite de la nuit continue.
     """
-    from wama.common.services.beat_chain import incomplete_before, is_planned_run
+    from wama.common.services.beat_chain import unproven
     from wama.common.services.retention import purge_expired_media, upcoming_expirations
     from django.conf import settings
 
-    unsaved = {}
-    if is_planned_run(self.request):
-        unsaved = {step: lack for step, lack in incomplete_before(BACKUPS_RETRY_ENTRY, running=True).items()
-                   if step in PURGE_NEEDS}
+    unsaved = unproven(self.request, PURGE_NEEDS)
     if unsaved:
+        from wama.common.services.calendar import BEAT_WINDOWS
+        from wama.common.utils.notifications import notify_admins
         logger.warning("[retention] purge reportée à la nuit suivante, sauvegardes incomplètes : %s", unsaved)
+        notify_admins('backup_incomplete', "Purge des médias reportée à la nuit suivante",
+                      "Rien n'est effacé tant que ces sauvegardes n'ont pas abouti :\n"
+                      + '\n'.join(f"{BEAT_WINDOWS[step]['label']} : {lack}" for step, lack in unsaved.items()))
 
     # LIMITES IMPOSÉES (2026-12-02) : les règles posées par un administrateur avancent leur préavis
     # AVANT toute purge — aucune ne supprime rien qu'elle n'ait annoncé. Si ce passage échoue, la
@@ -605,7 +603,8 @@ def purge_expired_media_task(self, dry_run=False):
 
     res = purge_expired_media(dry_run=dry_run or bool(unsaved))
     if unsaved:
-        res.update(success=False, errors=[f"reportée, {step} : {lack}" for step, lack in unsaved.items()])
+        res.update(success=False, deleted=0, postponed=res.get('deleted', 0),
+                   errors=[f"reportée, {step} : {lack}" for step, lack in unsaved.items()])
     logger.info("[retention] %s", res)
     # DOSSIER TEMPORAIRE (2026-10-02, D9) : le second réglage du profil, même plafond admin. Défaut
     # illimité ; un fichier qu'une card ou un asset désigne n'est jamais supprimé. Pré-avis d'abord.

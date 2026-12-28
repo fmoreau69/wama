@@ -243,13 +243,16 @@ class BenchEntryTest(TestCase):
         running, = global_queue.snapshot(running=[], queued=[],
                                          held=global_queue.held_messages('gpu', client=client))
         self.assertEqual(('running', waiting.title), (running.state, running.title))
-        # It stops at its deadline : what waits behind does not wait for its whole duration.
-        now = timezone.now()
-        measure, behind = global_queue.snapshot(now=now, running=[], held=[], queued=[
-            {**rows['queued'][0], 'kwargs': {'entry': key, 'deadline': (now + timedelta(minutes=10)).isoformat()}},
-            {'task_id': 'next', 'task_name': 'unknown.task'}])
-        self.assertEqual(now + timedelta(minutes=10), measure.expected_end)
-        self.assertEqual(measure.expected_end, behind.expected_start)
+        # A bench that stops at its deadline does not make what waits behind wait for its whole duration ;
+        # one that goes to its end does.
+        from wama.model_manager.services import bench
+        now, whole = timezone.now(), timedelta(seconds=5400)
+        stop = {**rows['queued'][0], 'kwargs': {'entry': key, 'deadline': (now + timedelta(minutes=10)).isoformat()}}
+        for stopping, ends in (((), whole), (('upscale',), timedelta(minutes=10))):
+            with mock.patch.object(bench, 'STOPS_AT_DEADLINE', stopping):
+                measure, behind = global_queue.snapshot(now=now, running=[], held=[], queued=[
+                    stop, {'task_id': 'next', 'task_name': 'unknown.task'}])
+            self.assertEqual((ends, ends), (measure.expected_end - now, behind.expected_start - now), stopping)
         self.assertIn(' : correction de code (', evaluation.bench_queue_entry('code-fix', 'b', 'test:up-a')[0])
         with mock.patch.object(global_queue, '_system_task', wraps=global_queue._system_task) as described:
             global_queue.snapshot(running=[], held=[], **rows)

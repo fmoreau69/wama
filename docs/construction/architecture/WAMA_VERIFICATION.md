@@ -2759,16 +2759,18 @@ journal, compte désormais comme incomplète. Ce qui manque encore est notifié 
 Gardes : `NightChainTest`, `tests_mirror_sync.DatabaseCopyTest`.
 Les 11 copies en échec du 28/12 : les noms que garde le journal sont des témoins de tests, effacés pendant la copie.
 ✅ **Et s'il en manque encore APRÈS ses relances, la purge est reportée à la nuit suivante** (2026-12-28, Fabien : *« Oui, reporte
-la purge à la nuit suivante dans ce cas »*). L'étape de purge lit elle-même ce qui la précède (`beat_chain.incomplete_before(…,
-running=True)` : une sauvegarde encore en cours, laissée derrière par son plafond, compte aussi) : les préavis partent, rien n'est
-supprimé ni cédé — éléments expirés, dossiers temporaires, fichiers libérés —, et les tests suivent sans retard. Elle ne retient que
-la purge du planning (`is_planned_run`), pas celle qu'on lance à la main. Seules les sauvegardes qui gardent ce qu'elle efface la
-retiennent (`tasks.PURGE_NEEDS` : les médias et la base) : une copie de modèles incomplète, non. Garde : `NightChainTest`, contre-épreuves.
-⚠ Une sauvegarde des médias qui échoue chaque nuit reporte donc la purge chaque nuit ; la notification le redit chaque matin.
+la purge à la nuit suivante dans ce cas »*). La purge exige la PREUVE que la sauvegarde des médias et celle de la base ont abouti dans son
+passage (`beat_chain.unproven`, `tasks.PURGE_NEEDS`) : en échec, interrompue, encore en cours ou sans trace, elle est reportée. Les
+préavis partent, rien n'est supprimé ni cédé — éléments expirés, dossiers temporaires, fichiers libérés —, et les tests suivent sans
+retard. Une copie de modèles ou de configuration incomplète ne la retient pas ; une purge lancée à la main non plus. C'est la purge
+qui prévient les administrateurs, chaque nuit où elle est reportée. Garde : `NightChainTest`, contre-épreuves.
+⏳ Le calendrier de l'utilisateur garde la purge à la nuit reportée (`calendar.py`, événement « Purge »), pas à la suivante.
 🔴 **Le planning entier s'arrêtait une heure après le départ de `beat`** (trouvé par une relecture à neuf, le jour même ; `eec6fb7e3`
 servi de 13:26 à la relance suivante). `beat` ne lit que la TÊTE de sa liste (`celery/beat.py`, `tick`) : une étape enchaînée y
 arrivait au bout de son délai de 3 600 s, répondait « pas due », et plus rien ne passait derrière. ✅ Son rendez-vous est à dix ans
 (`beat_chain.NEVER_S`). Garde : `test_a_chained_step_never_stops_the_clock_behind_it` fait tourner le vrai ordonnanceur sur le vrai
 planning pendant 26 h simulées ; l'ancienne ne lisait qu'`is_due`. *Une entrée de planning se prouve par l'horloge qui la lit.*
+⏳ Le témoin de vie de `beat` (`worker_seen.beat`) était encore rafraîchi à 14:30, planning arrêté : il dit que le processus vit, pas
+qu'il lance. La supervision n'aurait rien signalé.
 ⏳ L'état « enchaînement fini » vit 12 h sans porter sa nuit : sans effet tant que la plage des tests commence après 01:30.
 ⏳ À lire après la première nuit : les heures réelles des étapes (journal, `[chain]`).
