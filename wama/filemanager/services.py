@@ -66,13 +66,15 @@ def resoudre_chemin_lisible(user, path: str):
 
     Returns: (chemin_absolu, None) si lisible · (None, (message, code_http)) sinon.
     """
+    from wama.common.utils.media_paths import in_user_home
     from .views import is_path_allowed, resolve_mount_path
 
     path = (path or '').replace('\\', '/').lstrip('/')
     if not path:
         return None, ("Paramètre 'path' manquant.", 400)
 
-    if not is_path_allowed(path, user):
+    # Son propre arbre se lit en entier, sa médiathèque comprise : l'explorateur la montre (2026-12-28).
+    if not (is_path_allowed(path, user) or in_user_home(path, user.id)):
         return None, ("Accès refusé à ce chemin.", 403)
 
     if path.startswith('mounts/'):

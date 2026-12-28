@@ -333,8 +333,12 @@ def find_user_files(user, query: str, *, limit: int = 20) -> dict:
         if not complete:
             incomplete.append({'location': root['location'], **({'error': error} if error else {})})
     library = _library_matches(user, terms)
-    held = {file['path'] for file in library}             # un asset qui POINTE la sortie d'une app : une ligne
-    found = [file for file in found if file['path'] not in held] + library
+    # Un asset qui POINTE la sortie d'une app : une ligne, celle de l'app, qui dit aussi sa branche de médiathèque.
+    kept = {file['path']: file for file in library}
+    for file in found:
+        if file['path'] in kept:
+            file['holder'] = kept.pop(file['path'])['holder']
+    found += kept.values()
 
     wanted = fold(' '.join((query or '').split()))
     found.sort(key=lambda f: f['modified'], reverse=True)

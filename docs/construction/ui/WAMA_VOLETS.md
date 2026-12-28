@@ -4456,7 +4456,14 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
         Modeler »*) ; « Temporaires », qui n'a pas de page, déclare sa teinte (`UIBrick.tone`) ;
       - lire et modifier sont deux droits : l'explorateur lit ce que la personne peut désigner
         (`filemanager.is_path_readable`), il ne modifie que ses fichiers (`is_path_allowed`) ;
-      - trouvé par le geste du navigateur : le titre de la mère était un `button`, que la grille refuse de tirer.
+      - trouvé par le geste du navigateur : le titre de la mère était un `button`, que la grille refuse de tirer ;
+      - **relu à neuf le soir même**, corrigé avant toute mise en service : le droit de LIRE se jugeait sur un chemin et en
+        ouvrait un autre (un administrateur lisait hors de `media/` ; « Envoyer vers » l'avait avant) ; l'arbre insérait les
+        noms en HTML (`force_text`, qui vaut pour toutes les sections) ; « Ajouter au RAG » refusait un fichier de sa
+        médiathèque ; un fichier à la fois sortie d'app et média gardé se retrouve de nouveau dans ses deux sections. Gardes :
+        `test_no_account_reads_outside_the_media_tree`, et trois gestes de `media_library.explorer` ;
+      - ⏳ vu en route, antérieur et non corrigé : la card du **Composer** déborde de l'écran sur tablette et téléphone (les
+        puces de process facultatifs, de 45 à 199 px, `common.layout.screens`) ; les vingt-huit autres pages tiennent.
     Gardes : `test_the_left_panel_is_the_explorer_brick_and_every_piece_is_in_one_of_its_bricks`,
     `test_a_mother_brick_keeps_its_name_while_two_of_its_daughters_are_together`,
     `test_the_media_library_is_a_section_read_and_never_changed_from_here`, `test_one_window_says_all_that_is_left_to_ask`,

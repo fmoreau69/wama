@@ -28,7 +28,7 @@
             $.getJSON(config.apiSearchUrl, { q: query }).done(said => {
                 if (turn !== searchTurn) return;
                 // Un fichier de la médiathèque est rangé par nature : sa branche se dit (`holder`), son chemin non.
-                loadHolders(said.results.map(file => file.holder ? file.holder + '/' : file.path), new Set(), () => {
+                loadHolders(said.results.flatMap(file => file.holder ? [file.holder + '/', file.path] : [file.path]), new Set(), () => {
                     if (turn !== searchTurn) return;
                     const all = searchLoaded(query), out = (said.incomplete || []).map(root => root.location);
                     saySearch([
@@ -71,6 +71,9 @@
         reading.delete(t);
         if (again) setTimeout(() => reread(t));       // jsTree finit d'abord la sienne
     }
+    /** Le nom qu'on cherche : celui affiché, et pour un fichier de la médiathèque celui du fichier aussi, comme le
+     *  serveur (`user_files._library_matches`). */
+    const searchedName = node => node.text + (node.data && node.data.asset ? ' ' + node.data.path.split('/').pop() : '');
     const isSection = node => !!node && String(node.id).startsWith('section_');
     /** Un DOSSIER qu'on ouvre d'un clic droit : « Temporaires » en est un, tout titre de section qu'il soit. */
     const isFolder = node => node.type === 'folder' || (isSection(node) && !!(node.data && node.data.path));
@@ -194,9 +197,9 @@
                 const box = document.createElement('span'), button = document.createElement('button');
                 box.className = 'wama-title-actions';
                 button.type = 'button';
-                button.title = adds;
-                button.setAttribute('aria-label', adds);
-                button.setAttribute('data-wama-create-sandbox', '');
+                button.title = adds.label;
+                button.setAttribute('aria-label', adds.label);
+                button.setAttribute(adds.gesture, '');
                 button.innerHTML = '<i class="fas fa-plus"></i>';
                 box.appendChild(button);
                 el.appendChild(box);
@@ -226,6 +229,7 @@
         }
         $(treeContainer).jstree({
             'core': {
+                'force_text': true,     // un nom de fichier ou de média est du texte, jamais du HTML
                 'themes': {
                     'name': 'default-dark',
                     // Au doigt : la variante « large » de jsTree (lignes de 32 px au lieu de 24),
@@ -351,7 +355,7 @@
                 'error':   { 'icon': 'fa fa-exclamation-triangle text-warning' },
             },
             'search': {
-                'search_callback': (query, node) => WamaApp.nameAnswers(node.text, query),
+                'search_callback': (query, node) => WamaApp.nameAnswers(searchedName(node), query),
                 'show_only_matches': true,
                 'show_only_matches_children': true
             },
@@ -1248,7 +1252,7 @@
 
     function isPreviewable(node) {
         // Check if file extension is previewable
-        const name = node.text || '';
+        const name = (node.data && node.data.path) || node.text || '';     // un média gardé porte un nom sans extension
         const ext = name.split('.').pop()?.toLowerCase();
         const previewableExts = [
             // Images

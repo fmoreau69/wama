@@ -241,13 +241,18 @@ class SurfacesTest(_Sandbox):
     def test_the_sandbox_has_its_own_level_in_the_explorer(self):
         """2026-12-28 : apart from the apps in service, and there for a developer even when empty — its « + » creates."""
         from wama.common.app_registry import APP_CATALOG
-        from wama.filemanager.views import _app_folders_config
+        from wama.filemanager.views import _app_folders_config, build_file_tree
         entry = {**APP_CATALOG['reader'], 'label': 'Notes', 'sandbox': True}
         with mock.patch.dict(APP_CATALOG, {APP: entry}):
             level = lambda user: next((n for n in _app_folders_config(user.pk, user) if n['id'] == 'world_sandbox'), None)  # noqa: E731
             self.assertIsNone(level(self.plain))
             for user, held in ((self.creator, [APP]), (self.dev, [])):
                 self.assertEqual((held, True), ([n['id'] for n in level(user)['children']], bool(level(user).get('adds'))), user)
+            # The tree SERVED says the words of the « + » and the gesture it carries, not that there is one.
+            (served,) = [n for root in build_file_tree(self.dev) if root['id'] == 'section_apps'
+                         for n in root['children'] if n['id'] == 'world_sandbox']
+            self.assertEqual({'label', 'gesture'}, set(served['adds']))
+            self.assertIn('bac à sable', served['adds']['label'])
 
     def test_the_shares_page_lists_the_opened_app_and_revokes_it(self):
         from wama.common.services.sharing import shares_overview

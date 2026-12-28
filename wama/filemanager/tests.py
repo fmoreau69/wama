@@ -17,6 +17,7 @@ import re
 from pathlib import Path
 from unittest.mock import patch
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
 
@@ -519,8 +520,34 @@ class DerivedAppTreeTests(TestCase):
                           for asset in (mine_asset, other_asset)])
         self.assertEqual([200, 403], [self.client.get(reverse('filemanager:api_info'), {'path': asset.file.name}).status_code
                                       for asset in (mine_asset, other_asset)])
-        found = self.client.get(reverse('filemanager:api_search'), {'q': 'voix temoin'}).json()['results']
-        self.assertEqual([(mine_asset.name, 'library/voice')], [(one['name'], one['holder']) for one in found])
+        found = lambda words: [(one['name'], one['path'], one.get('holder')) for one in self.client.get(     # noqa: E731
+            reverse('filemanager:api_search'), {'q': words}).json()['results']]
+        self.assertEqual([(mine_asset.name, mine_asset.file.name, 'library/voice')], found('voix temoin'))
+        # An asset that POINTS an app's output keeps the line of the app, which says its branch of the library too.
+        from wama.common.services.user_files import search_roots
+        output = next(r['path'] for r in search_roots(mine) if r['path'].endswith('/output')) + '/pointed_witness.wav'
+        (Path(settings.MEDIA_ROOT) / output).parent.mkdir(parents=True, exist_ok=True)
+        (Path(settings.MEDIA_ROOT) / output).write_bytes(b'RIFF')
+        UserAsset.objects.create(user=mine, name='pointed_witness', asset_type='voice', file=output)
+        self.assertEqual([('pointed_witness.wav', output, 'library/voice')], found('pointed_witness'))
+        # What the tree shows of one's library, every reading of one's files takes it (RAG, API, Studio) — not another's.
+        from wama.filemanager.services import resoudre_chemin_lisible
+        self.assertEqual([None, 403], [refused and refused[1] for _path, refused in (
+            resoudre_chemin_lisible(mine, asset.file.name) for asset in (mine_asset, other_asset))])
+
+    def test_no_account_reads_outside_the_media_tree(self):
+        """2026-12-28 : an administrator reads all of `media/`, never the disk of the server — the path judged is the one opened."""
+        from django.urls import reverse
+        from wama.filemanager.views import is_path_readable
+        chief = get_user_model().objects.create_superuser('chief', 'chief@test.local', 'x')
+        outside = Path(settings.MEDIA_ROOT).parent / 'outside_witness.txt'
+        self.assertTrue(is_path_readable('users/999/reader/output/a.txt', chief), 'the witness: inside, an administrator reads')
+        self.client.force_login(chief)
+        for path in (outside.as_posix(), str(outside), '//' + outside.as_posix().lstrip('/'), 'C:/Windows/win.ini', 'C:win.ini',
+                     '\\\\server\\share\\a.txt', f'users/{chief.pk}/temp/../../../../outside_witness.txt'):
+            self.assertFalse(is_path_readable(path, chief), path)
+            for route in ('api_info', 'api_preview'):
+                self.assertEqual(403, self.client.get(reverse(f'filemanager:{route}'), {'path': path}).status_code, (route, path))
 
     def test_the_search_of_the_panel_reads_the_folders_the_tree_has_not_opened(self):
         """`api_search` est la recherche de l'assistant (`find_user_files`), dans les seuls dossiers du

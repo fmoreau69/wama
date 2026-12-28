@@ -12,6 +12,7 @@ Module à part d'`ui_smoke.py` (même raison qu'`ui_smoke_matching`) ; il en ré
 ne redéfinit rien. ⚠ Tout l'ORM est HORS du contexte Playwright (`SynchronousOnlyOperation`).
 """
 import json
+import re
 import time
 import uuid
 from contextlib import nullcontext
@@ -619,9 +620,50 @@ def check_access_windows():
     return _bilan(verdicts)
 
 
+#: Le nom d'un média gardé est du texte libre, parfois celui que lui donne une banque : celui-ci en ferait une balise.
+HOSTILE_NAME = '<img src=x onerror="window.wamaInjected = 1"> témoin'
+
+
+def _library_names_verdicts(page, held) -> list:
+    """Ce que l'arbre fait du NOM d'un média gardé (2026-12-28, relecture) : il l'écrit, sans jamais l'exécuter ; la
+    recherche le trouve aussi par son FICHIER ; son aperçu se parcourt avec ses voisins, même sans extension au nom."""
+    line = f'#asset_{held.pk}_anchor'
+    page.evaluate("() => FileManager.tree.open_node('section_library')")
+    page.wait_for_function("() => !!FileManager.tree.get_node('library_image')", timeout=15000)
+    page.evaluate("() => FileManager.tree.open_node('library_image')")
+    page.wait_for_selector(line, state='visible', timeout=15000)
+    page.wait_for_timeout(500)
+    said = page.evaluate("s => { const a = document.querySelector(s);"
+                         " return [a.textContent.trim(), a.querySelectorAll('img').length, !!window.wamaInjected]; }", line)
+    out = [(said == [HOSTILE_NAME, 0, False], f"un nom de média s'écrit tel quel, sans devenir du HTML ({said})")]
+    stem = Path(held.file.name).stem
+    page.fill('#filemanager-tree-filter', stem)
+    page.wait_for_timeout(1500)
+    found = [page.locator(line).is_visible(), page.locator('#filemanager-search-said').inner_text().strip()]
+    page.fill('#filemanager-tree-filter', '')
+    page.wait_for_timeout(900)
+    out.append((found == [True, ''], f'cherché par le nom de son fichier, il est trouvé ({found})'))
+    page.evaluate("id => FileManager.tree.open_node(id)", 'library_image')
+    page.locator(line).dblclick(position={'x': 30, 'y': 10})         # le nom long dépasse du volet
+    counter = page.locator('.wama-preview-counter:visible').first
+    try:
+        counter.wait_for(state='visible', timeout=10000)
+        walk = counter.inner_text().strip()
+    except Exception:
+        walk = ''
+    for _turn in range(10):                              # une fenêtre qui s'ouvre encore ignore Échap
+        page.wait_for_timeout(500)
+        if not page.locator('.modal.show, .modal-backdrop').count():
+            break
+        page.keyboard.press('Escape')
+    out.append((bool(re.fullmatch(r'\d+ / (?!1$)\d+', walk)), f'son aperçu se parcourt avec ses voisins (« {walk} »)'))
+    return out
+
+
 def check_explorer_library():
-    """La médiathèque dans l'explorateur, geste par geste (`_library_verdicts`). (ok, detail) — ce qu'il crée (deux
+    """La médiathèque dans l'explorateur, geste par geste (`_library_verdicts`). (ok, detail) — ce qu'il crée (quatre
     assets, une card) est retiré, les fichiers du compte d'avant intacts."""
+    from django.core.files.base import ContentFile
     from playwright.sync_api import sync_playwright
     from wama.common.services.nightly_tests import SkipScenario
     from wama.converter.models import ConversionJob
@@ -633,10 +675,15 @@ def check_explorer_library():
     folder = Path(settings.MEDIA_ROOT) / f'users/{uid}/temp'
     folder.mkdir(parents=True, exist_ok=True)
     witness = _temoin(folder, f'{DROPPED}_image.png', '.png')
+    for left in UserAsset.objects.filter(user_id=uid, file__contains=f'/{DROPPED}_'):      # un passage coupé : ses témoins
+        _retirer(left)
     assets = set(UserAsset.objects.filter(user_id=uid).values_list('id', flat=True))
     jobs = set(ConversionJob.objects.filter(user_id=uid).values_list('id', flat=True))
     before, verdicts = _session_keys(), []
     try:
+        held = [UserAsset.objects.create(user_id=uid, asset_type='image', name=name,
+                                         file=ContentFile(witness.read_bytes() + stem.encode(), name=f'{DROPPED}_{stem}.png'))   # autres octets : aucun doublon
+                for name, stem in ((HOSTILE_NAME, 'rec0412'), ('voisin', 'rec0413'))]
         with sync_playwright() as p:
             nav, page, errors = _ouvrir(p, token)
             try:
@@ -645,6 +692,7 @@ def check_explorer_library():
                 if refused:
                     return refused
                 _arbre_pret(page, [witness.name])
+                verdicts += _library_names_verdicts(page, held[0])
                 cards = lambda: page.locator('.wama-card[data-id]:not(.is-batch)').count()      # noqa: E731
                 verdicts += _library_verdicts(page, witness.name, cards)
                 verdicts.append(_console(errors))

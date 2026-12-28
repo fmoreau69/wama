@@ -601,8 +601,6 @@
     margin-bottom: 10px;
 }
 
-/* Dans l'arbre, la brique qui la porte lui donne sa marge. */
-
 /* === TOGGLE BUTTON - HIDDEN (sidebar always visible) === */
 #filemanager-toggle {
     display: none;

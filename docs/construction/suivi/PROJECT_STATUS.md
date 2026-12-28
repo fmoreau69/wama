@@ -1089,6 +1089,9 @@ Brique `common/services/fork_follow.py` ; règles et limites : `WAMA_COLLABORATI
 - **Preuves** : dix contre-épreuves rouges ; scénarios `common.access_windows` (neuf) 10/10, `binders` 24/24, `page_controls` 43/43, `centre_layout` 64/64,
   `panel_layout` 33/33, `surface_layout` 26/26, `surface_palette` 25/25, `tree_send_to_menus` 12/12, `describer.layout` 86/86.
 - **Défaut trouvé par le geste joué, corrigé** : le titre de « Mes fichiers », un bouton, ne se tirait pas.
+- **Relu à neuf, corrigé avant la mise en service** : lecture hors de `media/` par un administrateur, noms de l'arbre insérés en HTML, et cinq défauts
+  d'usage de la médiathèque dans l'arbre. ⚠ Cette seconde passe n'est pas relue à neuf : ses gardes et leurs contre-épreuves la tiennent.
+- ⏳ Antérieur, vu en route : le Composer déborde de l'écran sur tablette et téléphone (`common.layout.screens`, 28 pages sur 29).
 - ⚠ Une disposition gardée AVANT garde ses briques séparées (trois, deux comptes) : « Disposition par défaut » les réunit.
 - ⏳ **À Fabien** : `decision:menu-faire-entrer` et `decision:place-des-projets` (avis du concile et cartographie au domicile). Rien n'est construit.
 - **Rouges d'autres sessions, laissés** : `tests_check_templates` (`shares.html:103`), `tests_surfaces` (`…says_its_key…`, `…the_page_fills…`, `…read_from_the_code…`,

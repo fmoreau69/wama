@@ -144,7 +144,8 @@ def _app_folders_config(user_id, user=None):
     if sandbox or may_create:
         config.append({'id': 'world_sandbox', 'text': 'Bac à sable', 'icon': 'fa fa-flask text-warning',
                        'is_category': True, 'world_node': True, 'children': sandbox,
-                       **({'adds': 'Créer une application au bac à sable'} if may_create else {})})
+                       **({'adds': {'label': 'Créer une application au bac à sable',
+                                    'gesture': 'data-wama-create-sandbox'}} if may_create else {})})
     return config
 
 
@@ -280,10 +281,10 @@ def build_folder_node(config, media_root, user_id):
     }
     # Nœud d'APP ou de MONDE : le client les reconnaît à ces drapeaux (`node.original`) au lieu de
     # tenir sa propre table d'identifiants — c'est par là qu'il ouvre le dossier de l'app courante.
-    # `adds` : ce que son « + » crée.
+    # `adds` : ce que son « + » crée, et le geste qu'il porte (`{'label', 'gesture'}`).
     for flag in ('app_node', 'world_node', 'adds'):
         if config.get(flag):
-            node[flag] = True
+            node[flag] = config[flag]
     # Couleur d'IDENTITÉ de l'app (CARD_DESIGN §9), la même que dans le menu : portée par une
     # variable CSS sur l'ancre, lue par `filemanager.css`.
     if config.get('color'):
@@ -1226,8 +1227,14 @@ def is_path_readable(path, user):
     """Ce que l'explorateur LIT (télécharger, informations, aperçu, envoyer vers) : ce qu'il peut modifier
     (`is_path_allowed`), OU ce que la personne peut DÉSIGNER comme entrée (`media_paths.readable_by`, la règle qui sert
     aussi `/media/`) : sa médiathèque, que l'arbre montre depuis le 2026-12-28 et qui se renomme et se vide chez elle, un
-    asset partagé, la sortie d'une card reçue."""
+    asset partagé, la sortie d'une card reçue.
+    Un chemin absolu ou qui remonte est refusé à tous : `readable_by` le juge sans sa racine, l'appelant l'ouvre tel quel —
+    un administrateur, qui lit tout `media/`, aurait lu le disque du serveur."""
+    from pathlib import PureWindowsPath
     from wama.common.utils.media_paths import readable_by
+    asked = PureWindowsPath(path)                     # lit les deux graphies : « / » en tête, lecteur, « \\ »
+    if asked.anchor or '..' in asked.parts:
+        return False
     return is_path_allowed(path, user) or readable_by(path, user)
 
 
