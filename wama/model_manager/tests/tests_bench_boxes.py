@@ -787,6 +787,57 @@ class OcrTestsBenchTest(TestCase):
         read('albert:over_days', 10)
         self.assertEqual({'good.pdf': 2, 'bad.pdf': 1}, calls)
 
+    def test_a_reading_stopped_at_the_deadline_ranges_nothing_and_ends_the_next_night(self):
+        """2026-12-28 : a reading placed in the night was still running at noon — only its START was
+        bounded. A page starts if it would end in time ; the others wait, neither read nor failed, the
+        note is ranged by the pass that ends, and what was read is not read again."""
+        from datetime import datetime, timedelta, timezone
+        from types import SimpleNamespace
+
+        from wama.common.models import ResultEvaluation
+        from wama.model_manager.services import bench
+
+        class Test:
+            def __init__(self, **row):
+                self.id, self.type, self.category = row.get('id'), row.get('type'), 'forms'
+
+            def run(self, text):
+                return text == 'read', ''
+        for name in ('a', 'b', 'c'):
+            self._page('forms', name, [{'type': 'present', 'text': 'x'}])
+        reference = os.path.join(self.root, 'reference.json')
+        with open(reference, 'w', encoding='utf-8') as f:
+            json.dump({'name': 'ocr_night', 'format': 'olmocr_tests', 'root': '.'}, f)
+        calls = []
+
+        def night(minutes, page_seconds):
+            calls.clear()
+            clock = iter(range(0, 10 ** 6, page_seconds))
+            until = datetime.now(timezone.utc) + timedelta(minutes=minutes)
+            with mock.patch('wama.common.backends.manager.backend_instance_for_key', return_value=mock.Mock()), \
+                    mock.patch('wama.common.backends.manager.run_contract',
+                               side_effect=lambda _e, work_file, **_: calls.append(work_file) or 'read'), \
+                    mock.patch.object(bench, 'ocr_scorer', return_value=SimpleNamespace(
+                        load_single_test=lambda row: Test(**row), BaselineTest=Test)), \
+                    mock.patch.object(bench, 'time', SimpleNamespace(perf_counter=lambda: next(clock))), \
+                    mock.patch('wama.common.services.resource_governor.gpu_safe_mode', return_value=False), \
+                    mock.patch('wama.model_manager.services.eta_estimator.record_run'):
+                return bench._bench_ocr(mock.Mock(model_key='ollama:slow', pk=21, execution='local'),
+                                        reference, record=True, deadline=until)
+        noted = ResultEvaluation.objects.filter(model_key='ollama:slow')
+        first = night(10, 900)                    # the first page took longer than what is left
+        self.assertEqual((1, 2, 2, {}), (len(calls), first['stopped'], first['unfinished'], first['failures']))
+        self.assertFalse(noted.exists(), 'a part of the pages is not the note')
+        late = night(-1, 1)
+        self.assertEqual(([], 1, 2), (calls, late['resumed'], late['unfinished']),
+                         'past the deadline nothing starts')
+        last = night(60, 1)
+        self.assertEqual((2, 1, 0), (len(calls), last['resumed'], last['unfinished']))
+        note = noted.get()
+        self.assertEqual((0.0, {'forms': 3}), (note.value, {
+            group: counts['measured'] for group, counts in note.detail[bench.FAILED_ATTEMPTS_KEY].items()}),
+            'each page counted once')
+
     def test_the_ocr_bench_measures_the_remote_readers_too(self):
         from wama.model_manager.models import EXECUTION_CLOUD
         from wama.model_manager.services import bench
@@ -1248,6 +1299,54 @@ class TranslationBenchTest(TestCase):
         run('albert:changed')
         self.assertEqual({'Le chien dort.', 'Il pleut à Paris.'}, set(asked))
 
+    def test_a_translation_stopped_at_the_deadline_ends_the_next_night(self):
+        """2026-12-28 : stopped before its FIRST note, a pass ranges none of its pairs, even a complete
+        one — the model would no longer be due, its pairs would become those all have in common ; a model
+        that already has a note completes it with the pairs that ended."""
+        try:
+            import sacrebleu  # noqa: F401
+        except ImportError:
+            self.skipTest('sacrebleu is not installed')
+        from datetime import datetime, timedelta, timezone
+
+        from wama.common.models import ResultEvaluation
+        from wama.model_manager.services import bench
+        asked = []
+
+        class Service:
+            def __init__(self, **_):
+                pass
+
+            def translate(self, text, source_lang, target_lang, **_):
+                asked.append(text)
+                return {'ok': True, 'text': text}
+
+        def night(key, sentences=None, pairs=()):
+            """A pass whose deadline falls after `sentences` sentences."""
+            asked.clear()
+            with mock.patch('wama.common.utils.translator.TranslatorService', Service), \
+                    mock.patch('wama.common.utils.network_retry.ends_after', side_effect=lambda until, *_:
+                               until is not None and sentences is not None and len(asked) >= sentences), \
+                    mock.patch('wama.model_manager.services.eta_estimator.record_run'):
+                return bench._bench_translation(
+                    mock.Mock(model_key=key, pk=len(key), execution='cloud'), self.reference,
+                    user=mock.Mock(), record=True, pairs=pairs,
+                    deadline=datetime.now(timezone.utc) + timedelta(hours=1))
+
+        def scores(key):
+            return [sorted(d['scores']) for d in ResultEvaluation.objects.filter(
+                model_key=key).values_list('detail', flat=True)]
+        first = night('albert:first', sentences=3)
+        self.assertEqual((3, 1, 1, {}), (len(asked), first['stopped'], first['unfinished'], first['failures']))
+        self.assertEqual([], scores('albert:first'))
+        last = night('albert:first')
+        self.assertEqual((1, 3, 0), (len(asked), last['resumed'], last['unfinished']))
+        self.assertEqual([['en-fr', 'fr-en']], scores('albert:first'))
+        done, other = list(first['unranged'])
+        night('albert:completed', pairs=[done])
+        night('albert:completed', sentences=1, pairs=[other])
+        self.assertEqual([[done]], scores('albert:completed'), 'the note in place stays')
+
     def test_the_note_keeps_the_failures_of_each_pair_recovered_or_not(self):
         """2026-12-25 (Fabien : « garder l'information de l'échec […] conserver la connaissance des
         échecs pour ajouter une mesure de nombre d'échecs des modèles ») : the note keeps, per pair,
@@ -1684,7 +1783,8 @@ class CodeFixBenchTest(TestCase):
             self.assertIn(cb.CODE_FIX_TASK, table)
         self.assertEqual(cb.CODE_FIX_TASK, bench.REPLAY[cb.CODE_FIX_OBJECT])
         # Replayed by the per-task measures, at NIGHT only (décision C8 of Fabien, 2026-12-21 : « file
-        # de nuit ») : the replay is open, and the deadline of the night reaches the code bench alone.
+        # de nuit ») : the replay is open. The deadline of the night reaches every bench that knows how
+        # to stop (2026-12-28 : the reading of pages ran on for hours after it), and those alone.
         with mock.patch.object(bench, 'benchmark_reference', return_value=self._reference()):
             _limit, _threshold, reason = bench.replay_options(cb.CODE_FIX_TASK, 'code_set', [{}])
         self.assertEqual('', reason)
@@ -1692,8 +1792,10 @@ class CodeFixBenchTest(TestCase):
         until = mock.sentinel.deadline
         with mock.patch.object(bench, 'run_bench') as run, \
                 mock.patch.object(bench, 'benchmark_reference', return_value='ref'):
-            bench.replay(cb.CODE_FIX_TASK, 'code_set', 'ollama:m', deadline=until)
-            self.assertIs(until, run.call_args.kwargs['deadline'])
+            for protocol in (cb.CODE_FIX_TASK, ModelTask.OCR.value, ModelTask.TRANSLATION.value):
+                bench.replay(protocol, 'a_set', 'ollama:m', deadline=until)
+                self.assertIs(until, run.call_args.kwargs['deadline'], protocol)
+            self.assertEqual({cb.CODE_FIX_TASK}, set(bench.NIGHT_REPLAY), 'the others enter by day too')
             bench.replay(bench.ModelTask.UPSCALE.value, 'div2k', 'enhancer:m', deadline=until)
             self.assertNotIn('deadline', run.call_args.kwargs, 'a short bench gets no deadline')
         self.assertEqual(ModelTask.TEXT_GENERATION.value, bench.MODEL_TASK_OF[cb.CODE_FIX_TASK])

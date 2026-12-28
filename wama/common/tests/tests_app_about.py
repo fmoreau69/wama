@@ -317,6 +317,15 @@ class ReportsStateWhatTheyEvaluateTest(SimpleTestCase):
                                         'licensing', 'translation'},
                          'a new report : say here whether it evaluates models')
 
+    def test_a_table_with_gaps_is_compared_extent_by_extent(self):
+        """2026-12-28 : one chart on what EVERY model measured was down to a single pair of languages out of
+        28 — each extent has its own, with every model that covers it ; a model alone compares to nobody."""
+        import runpy
+        groups = runpy.run_path(str(Path(settings.BASE_DIR) / 'scripts/reports/shell_page.py'))['coverage_groups']
+        self.assertEqual([(['a', 'b', 'c'], ['m1', 'm2']), (['a'], ['m1', 'm2', 'm3', 'm4'])], groups({
+            'm1': dict.fromkeys('abc'), 'm2': dict.fromkeys('abc'), 'm3': dict.fromkeys('ad'),
+            'm4': dict.fromkeys('a'), 'none': {}}))
+
     def test_a_report_that_reads_a_scale_is_rebuilt_by_its_declared_builder(self):
         """2026-12-24 (Fabien : un rapport « qui se complète au fur et à mesure ») : le banc régénère
         les rapports qui LISENT l'échelle qu'il vient de ranger — par leur générateur déclaré, qui

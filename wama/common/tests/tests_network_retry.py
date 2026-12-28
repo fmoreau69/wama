@@ -207,6 +207,27 @@ class RetryRoundsTest(SimpleTestCase):
         self.assertEqual([mock.call(60), mock.call(120), mock.call(120)], sleep.call_args_list,
                          'the last wait repeats')
 
+    @mock.patch('time.sleep')
+    def test_no_round_starts_after_the_deadline_and_what_it_cuts_judges_nothing(self, sleep):
+        """2026-12-28 : a measure of the night stops at its deadline, its rounds included ; a LOCAL model
+        whose time ran out and that did not get its rounds is not yet its failure."""
+        from datetime import datetime, timedelta, timezone
+        from wama.common.utils.network_retry import LOCAL_TIMEOUT_TEXT
+        plan = {'slow': [LOCAL_TIMEOUT_TEXT] * 9, 'refused': ['refus du modèle']}
+        now = datetime.now(timezone.utc)
+        for waits, minutes, asked in (((600,), 5, 1), ((0,), -1, 1), ((0,), 60, 3)):
+            state, seen, attempt = self._pass(plan)
+            out = nr.retry_rounds(list(state), attempt, state.get, rounds=2, waits=waits,
+                                  deadline=now + timedelta(minutes=minutes))
+            self.assertEqual((asked, [] if asked == 3 else ['slow'], []),
+                             (seen['slow'], out['left'], out['unavailable']), (waits, minutes))
+        sleep.assert_not_called()
+        # The deadline falls INSIDE a round : the next element is not asked.
+        state, seen, attempt = self._pass({'a': [LOCAL_TIMEOUT_TEXT] * 9, 'b': [LOCAL_TIMEOUT_TEXT] * 9})
+        with mock.patch.object(nr, 'ends_after', side_effect=lambda _until, wait=0: seen['a'] > 1):
+            out = nr.retry_rounds(list(state), attempt, state.get, rounds=2, waits=(0,), deadline=now)
+        self.assertEqual(({'a': 2, 'b': 1}, ['a', 'b']), (seen, out['left']))
+
     def test_what_left_the_question_without_an_answer_is_never_the_model_s(self):
         """2026-12-26, two fresh-eyes reviews : an exhausted credit (HTTP 402) is the source's, an absent key
         or an access WAMA does not open is a call that never left — each text taken from the code that

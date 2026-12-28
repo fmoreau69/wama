@@ -614,6 +614,7 @@ def bench_code_fix(entry, sample: str, *, record: bool = False, limit: int = 0, 
     rangé, et la nuit suivante reprend où celle-ci s'arrête."""
     import hashlib
     from wama.common.services.resource_governor import gpu_safe_mode
+    from wama.common.utils.network_retry import ends_after
     from wama.model_manager.models import EXECUTION_CLOUD
 
     if entry.execution != EXECUTION_CLOUD and gpu_safe_mode():
@@ -628,8 +629,8 @@ def bench_code_fix(entry, sample: str, *, record: bool = False, limit: int = 0, 
         # passage suivant (revérification du 2026-12-21 — gardée, elle empêchait à jamais de ranger).
         # Un DÉLAI local (`timeout`) est gardé pour être rejoué UNE fois : le second juge le modèle.
         if result is None or result.get('verdict') in REPLAYED:
-            if deadline is not None and (datetime.now(timezone.utc) + timedelta(
-                    seconds=expected_seconds(_load_attempts(), entry.model_key)) > deadline):
+            if deadline is not None and ends_after(
+                    deadline, expected_seconds(_load_attempts(), entry.model_key)):
                 unfinished += 1
                 continue
             previous = result

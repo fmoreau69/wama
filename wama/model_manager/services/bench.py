@@ -1330,10 +1330,13 @@ def ocr_candidates(sample: str) -> list:
 
 
 def _bench_ocr(entry: AIModel, sample: str, *, record: bool = False, limit: int = 0, user=None,
-               mode: str = 'auto', language: str = 'fr', keep_texts: bool = False, **_) -> dict:
+               mode: str = 'auto', language: str = 'fr', keep_texts: bool = False, deadline=None,
+               **_) -> dict:
     """Les tests d'un banc de lecture passés par UN modèle d'OCR (cf. `OCR_TESTS_PROTOCOL`).
     `user` : le compte dont la clé et le profil de confidentialité servent un modèle distant.
-    `keep_texts` : rend aussi le texte lu de chaque page (pour combiner deux lecteurs après coup)."""
+    `keep_texts` : rend aussi le texte lu de chaque page (pour combiner deux lecteurs après coup).
+    `deadline` : l'échéance de la nuit (`STOPS_AT_DEADLINE`) — une page ne part que si elle finirait avant
+    (la durée de la précédente) ; les autres attendent la nuit suivante, comme celles qu'une panne laisse."""
     import hashlib
 
     from wama.common.backends.manager import backend_instance_for_key, run_contract
@@ -1375,15 +1378,20 @@ def _bench_ocr(entry: AIModel, sample: str, *, record: bool = False, limit: int 
         if pending and path not in failures:
             pending.keep(path, prints[path], {'raw': raws[path] or ''}, seconds[path])
 
+    from wama.common.utils.network_retry import ends_after, retry_rounds
+    stopped = set()
     try:
-        for path in to_read:
+        for index, path in enumerate(to_read):
+            if ends_after(deadline, seconds[to_read[index - 1]] if index else 0):
+                stopped = set(to_read[index:])
+                break
             attempt(path)
         # Une page tombée sur une PANNE passagère (un lecteur distant saturé ou injoignable) se REFAIT
         # en fin de passe, avant la note — la règle de toute évaluation (`network_retry.retry_rounds`,
         # décision 3 de Fabien du 2026-12-25 : « n'importe quelle évaluation de n'importe quel type »).
-        from wama.common.utils.network_retry import retry_rounds
-        taken_up = retry_rounds(to_read, attempt, lambda path: failures.get(path, ''),
-                                label=entry.model_key)
+        taken_up = retry_rounds([path for path in to_read if path not in stopped], attempt,
+                                lambda path: failures.get(path, ''), label=entry.model_key,
+                                deadline=deadline)
     finally:
         unload = getattr(backend, 'unload', None)
         if callable(unload):
@@ -1391,8 +1399,8 @@ def _bench_ocr(entry: AIModel, sample: str, *, record: bool = False, limit: int 
     # Une page restée en PANNE du lecteur distant après tous les tours, ou que WAMA n'a pas envoyée
     # (`held` : le plafond du jour de la clé, gardé aux échanges), n'a pas été lue : elle n'est ni notée
     # ni chronométrée — la règle de la traduction (relecture à neuf du 2026-12-26 : ces pages comptaient
-    # comme du texte vide dans le score affiché).
-    held = set(taken_up['held'])
+    # comme du texte vide dans le score affiché). De même une page que l'échéance de la nuit a laissée.
+    held = set(taken_up['held']) | stopped | (set(taken_up['left']) - set(taken_up['unavailable']))
     unavailable = list(taken_up['unavailable']) + sorted(held)
     lost = set(unavailable)
     # Le temps d'une page : sa DERNIÈRE tentative — une panne refaite ne paie pas la vitesse du modèle.
@@ -1483,7 +1491,7 @@ def _bench_ocr(entry: AIModel, sample: str, *, record: bool = False, limit: int 
            'retried': len(taken_up['retried']), 'recovered': len(taken_up['recovered']),
            'failed_attempts': sum(taken_up['attempts'].values()),
            'provider_attempts': sum(taken_up['provider'].values()), 'unavailable': unavailable,
-           'held': len(held), 'resumed': len(resumed), 'unfinished': len(lost),
+           'held': len(held), 'stopped': len(stopped), 'resumed': len(resumed), 'unfinished': len(lost),
            'waiting': sum(1 for path in by_path if path in pending.items) if record and lost else 0,
            'rounds': taken_up['rounds'],
            's_per_page': round(elapsed / (len(entries) - len(lost)), 2) if len(entries) > len(lost) else None}
@@ -1584,7 +1592,7 @@ def translation_candidates(sample: str) -> list:
 
 
 def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, limit: int = 0,
-                       user=None, pairs=(), **_) -> dict:
+                       user=None, pairs=(), deadline=None, **_) -> dict:
     """Les phrases d'une référence de traduction passées par UN modèle (cf. `TRANSLATION_PROTOCOL`).
     `user` : le compte dont la clé et le profil de confidentialité servent un modèle distant. Une
     phrase refusée ou en erreur est un résultat : une traduction vide, donc un chrF nul.
@@ -1593,7 +1601,11 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
     RANGÉE depuis le 2026-12-24 (Fabien : un rapport « qui se complète au fur et à mesure des
     traductions ») : la note du modèle se COMPLÈTE paire par paire (`_merged_translation_line`) ;
     sa population est l'ensemble des phrases mesurées, donc deux modèles ne se comparent que sur les
-    mêmes paires (`internal_quality`, une population = une empreinte)."""
+    mêmes paires (`internal_quality`, une population = une empreinte).
+    `deadline` : l'échéance de la nuit (`STOPS_AT_DEADLINE`) — une phrase ne part que si elle finirait
+    avant (la durée de la précédente) ; les autres attendent la nuit suivante. Une PREMIÈRE note arrêtée
+    ainsi ne range aucune paire : le modèle ne serait plus dû, et ses paires seules deviendraient celles
+    que tous ont en commun (`translation_pairs_in_common`)."""
     import hashlib
 
     from sacrebleu.metrics import CHRF
@@ -1655,7 +1667,7 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
 
     # Les phrases déjà traduites par un passage que sa source a interrompu ne se refont pas : la paire
     # finit au fil des jours d'une source à plafond (Fabien, 2026-12-26 ; `pending_passes`).
-    from wama.common.utils.network_retry import replied
+    from wama.common.utils.network_retry import ends_after, replied
     from wama.common.utils.translator import PROMPT_VERSION
 
     from .pending_passes import PendingPass, fingerprint
@@ -1665,9 +1677,13 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
     resumed = pending.answered(prints) if pending else {}
     answers = {path: kept_answer['answer'] for path, kept_answer in resumed.items()}
     seconds.update({path: kept_answer['seconds'] for path, kept_answer in resumed.items()})
-    for item in entries:
-        if item['path'] not in resumed:
-            answers[item['path']] = attempt(item)
+    to_ask = [item for item in entries if item['path'] not in resumed]
+    stopped = set()
+    for index, item in enumerate(to_ask):
+        if ends_after(deadline, seconds[to_ask[index - 1]['path']] if index else 0):
+            stopped = {left['path'] for left in to_ask[index:]}
+            break
+        answers[item['path']] = attempt(item)
     # Les phrases tombées sur une PANNE du fournisseur (503, limite de débit, délai) se REFONT avant
     # que la note se calcule (Fabien, 2026-12-25 : « refais les phrases en échec avant de ranger la
     # note ») — une panne n'est pas une traduction ratée. Par tours espacés, en fin de passage : une
@@ -1688,8 +1704,8 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
     def failure_of(path):
         res = answers[path]
         return '' if res.get('ok') else str(res.get('error') or 'échec sans message')
-    taken_up = retry_rounds([path for path in by_path if path not in resumed], retake, failure_of,
-                            label=entry.model_key)
+    taken_up = retry_rounds([item['path'] for item in to_ask if item['path'] not in stopped], retake,
+                            failure_of, label=entry.model_key, deadline=deadline)
     retried, recovered = taken_up['retried'], len(taken_up['recovered'])
     # Une paire dont une phrase est restée en PANNE du fournisseur après tous les tours ne se range
     # pas (Fabien, 2026-12-26 : « si fournisseur en cause, on ne range pas la note […] on signale
@@ -1698,12 +1714,16 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
     # reste ; ses échecs, eux, se gardent (la disponibilité de la source, `fold_failed_attempts`).
     # Une phrase que WAMA n'a pas envoyée (`held`, le plafond du jour de la clé gardé aux échanges) n'a
     # pas de résultat non plus : sa paire ne se range pas, mais elle n'est ni mesurée ni comptée à la
-    # source — l'appel n'est pas parti (relecture à neuf du 2026-12-26).
-    held = set(taken_up['held'])
+    # source — l'appel n'est pas parti (relecture à neuf du 2026-12-26). De même une phrase que
+    # l'échéance de la nuit a laissée (2026-12-28).
+    held = set(taken_up['held']) | stopped | (set(taken_up['left']) - set(taken_up['unavailable']))
     lasting = list(taken_up['unavailable']) + sorted(held)
     unranged = {}
     for path in lasting:
         unranged[by_path[path]['group']] = unranged.get(by_path[path]['group'], 0) + 1
+    if deadline is not None and lasting and record and not kept:
+        for item in entries:
+            unranged.setdefault(item['group'], 0)
     ranged = [item for item in entries if item['group'] not in unranged]
     # Les tentatives en échec du jour ; une phrase en panne PUIS retenue par WAMA a bien été appelée.
     attempts = _attempts_of_the_day(taken_up, resumed, {path: failure_of(path) for path in resumed
@@ -1714,8 +1734,8 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
     elapsed = sum(seconds[item['path']] for item in ranged)
     chars = sum(len(item['source']) for item in ranged)
     for item in entries:
-        res = answers[item['path']]
-        if not res.get('ok'):
+        res = answers.get(item['path'])
+        if res is not None and not res.get('ok'):
             failures[item['path']] = str(res.get('error') or '')[:300]
     for item in ranged:
         res = answers[item['path']]
@@ -1812,7 +1832,8 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
             'retried': len(retried), 'recovered': recovered,
             'failed_attempts': sum(taken_up['attempts'].values()),
             'provider_attempts': sum(taken_up['provider'].values()),
-            'unranged': dict(sorted(unranged.items())), 'held': len(held), 'resumed': len(resumed),
+            'unranged': dict(sorted(unranged.items())), 'held': len(held), 'stopped': len(stopped),
+            'resumed': len(resumed),
             'unfinished': len(lasting), 'waiting': len(waiting), 'rounds': taken_up['rounds'],
             's_per_sentence': round(elapsed / len(ranged), 2) if ranged else None}
 
@@ -2082,6 +2103,12 @@ ACCOUNT_BOUND = (ModelTask.OCR.value, ModelTask.TRANSLATION.value, CODE_FIX_TASK
 NIGHT_REPLAY = {CODE_FIX_TASK: "banc du code : joué la nuit, dans la plage des tests, par le "
                                "rattrapage des mesures (un passage s'étale sur plusieurs nuits)"}
 
+#: Protocoles qui savent s'ARRÊTER à une échéance et reprendre où ils en étaient (2026-12-28) : ceux qui
+#: gardent chaque réponse au fur et à mesure (`pending_passes`, les tentatives du banc du code). Savoir
+#: s'arrêter ne veut pas dire « la nuit seulement » (`NIGHT_REPLAY`) : une lecture de pages entre aussi à
+#: l'installation et par le bouton, sans échéance. Les autres sont courts, ou recommencent à zéro.
+STOPS_AT_DEADLINE = (ModelTask.OCR.value, ModelTask.TRANSLATION.value, CODE_FIX_TASK)
+
 #: Ce que le banc a RANGÉ (`ResultEvaluation.object_type`) → le protocole qui le REJOUE (2026-12-19,
 #: `WAMA_QUALITE §10.13` M2) : les mesures par tâche (`common/catalog/measures.py`) y font ENTRER un
 #: modèle installé, sur la même référence, le même échantillon et le même seuil. L'étalonnage
@@ -2139,11 +2166,11 @@ def replay(protocol: str, benchmark: str, model_key: str, *, limit: int = 0,
            threshold: Optional[float] = None, deadline=None, remeasure: bool = False) -> list:
     """Rejoue UN protocole rangé pour UN modèle, avec les options de la commande `bench` (le même
     seuil, le même échantillon) et `--record` — l'entrée d'un modèle dans un banc déjà passé.
-    `deadline` : l'échéance de la nuit, passée aux bancs joués la nuit (`NIGHT_REPLAY`) qui
-    s'arrêtent avant elle. `remeasure` : le choix explicite de mesurer un modèle déjà mesuré chez un
+    `deadline` : l'échéance de la nuit, passée aux bancs qui savent s'arrêter avant elle
+    (`STOPS_AT_DEADLINE`). `remeasure` : le choix explicite de mesurer un modèle déjà mesuré chez un
     autre fournisseur (`run_bench`)."""
     options = {'remeasure': True} if remeasure else {}
-    if deadline is not None and protocol in NIGHT_REPLAY:
+    if deadline is not None and protocol in STOPS_AT_DEADLINE:
         options['deadline'] = deadline
     # Sans seuil rangé, celui de la fonction du banc (son défaut, le même que la commande `bench`).
     if threshold is not None and protocol not in (ModelTask.TEXT_GENERATION.value,

@@ -181,8 +181,14 @@ def failed_retries() -> int:
         return max(0, int(getattr(settings, 'WAMA_FAILED_RETRIES', 3) or 0))
 
 
+def ends_after(deadline, seconds: float = 0) -> bool:
+    """Ce qui durerait `seconds` finirait après `deadline` (un instant conscient) ; faux sans échéance."""
+    from datetime import datetime, timedelta, timezone
+    return deadline is not None and datetime.now(timezone.utc) + timedelta(seconds=seconds) > deadline
+
+
 def retry_rounds(keys, attempt, failure_of, *, label: str = '', rounds=None,
-                 waits=RATE_LIMIT_WAITS_S, on_round=None) -> dict:
+                 waits=RATE_LIMIT_WAITS_S, on_round=None, deadline=None) -> dict:
     """Refaire, à la FIN d'une passe, les éléments d'un ensemble — phrases d'un banc, pages, problèmes,
     cards d'un lot — tombés sur une panne PASSAGÈRE, par tours espacés : une règle, tout WAMA
     (décision de Fabien, 2026-12-25 : « un mécanisme universel, commun, servi partout et réutilisable
@@ -210,7 +216,9 @@ def retry_rounds(keys, attempt, failure_of, *, label: str = '', rounds=None,
     encore en délai au dernier tour, c'est son échec. Un refus de WAMA lui-même (`held_back` : le
     plafond du jour de la clé, gardé aux échanges) n'est pas un appel : il ne compte ni en `attempts` ni
     en `provider`, ne se reprend pas dans la passe, et ses clés vont en `held` — sans résultat, à
-    relancer quand le plafond se rouvre."""
+    relancer quand le plafond se rouvre.
+    `deadline` : aucune relance ne part après elle ; les échecs passagers qu'elle empêche de reprendre
+    vont en `left` (2026-12-28) — un délai local compris : il n'a pas eu ses tours, il ne juge rien."""
     rounds = failed_retries() if rounds is None else max(0, int(rounds))
     keys = list(keys)
 
@@ -225,12 +233,15 @@ def retry_rounds(keys, attempt, failure_of, *, label: str = '', rounds=None,
         return (bool(transient_text_reason(text)) or source_refused(text)) and not held_back(text)
     attempts = {key: 1 for key in keys if failure_of(key) and not held_back(failure_of(key))}
     provider = {key: 1 for key in attempts if lost(failure_of(key) or '')}
-    retried, played = [], 0
+    retried, played, cut = [], 0, False
     for index in range(rounds):
         again = [key for key in keys if again_later(failure_of(key) or '')]
         if not again:
             break
         wait = waits[min(index, len(waits) - 1)] if waits else 0
+        if ends_after(deadline, wait):
+            cut = True
+            break
         logger.info('[network_retry] %s : %d élément(s) en échec passager, tour %d/%d dans %g s',
                     label, len(again), index + 1, rounds, wait)
         if on_round is not None:
@@ -238,6 +249,9 @@ def retry_rounds(keys, attempt, failure_of, *, label: str = '', rounds=None,
         if wait:
             time.sleep(wait)
         for key in again:
+            if ends_after(deadline):
+                cut = True
+                break
             if key not in retried:
                 retried.append(key)
             attempt(key)
@@ -247,11 +261,14 @@ def retry_rounds(keys, attempt, failure_of, *, label: str = '', rounds=None,
                 if lost(failure):
                     provider[key] = provider.get(key, 0) + 1
         played += 1
+        if cut:
+            break
     failed = {key: failure_of(key) for key in keys if failure_of(key)}
     return {'retried': retried, 'recovered': [key for key in retried if key not in failed],
             'attempts': attempts, 'provider': provider, 'failed': failed,
             'unavailable': [key for key, failure in failed.items() if lost(failure)],
             'held': [key for key, failure in failed.items() if held_back(failure)],
+            'left': [key for key, failure in failed.items() if cut and again_later(failure)],
             'rounds': played}
 
 

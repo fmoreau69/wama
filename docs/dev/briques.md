@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**302 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**303 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -1516,14 +1516,16 @@ Le journal sur l'axe du TEMPS — mêmes sources (Médias, Lab, Studio), interva
 
 - **Domicile** : `wama/common/services/calendar.py` · **doc** : [docs/construction/ia/WAMA_MEMORY.md §9bis.1](../construction/ia/WAMA_MEMORY.md)
 - **Module** : Calendrier — l'activité de WAMA posée sur l'axe du TEMPS. Doc : `WAMA_MEMORY.md §9bis.1` (la vue) ; plan d'ensemble — trois natures de temps, actions programmées, placement — : `WAMA_APP_GENERATION_ROUTE.md §10.6` point 13 (« le QUAND »).
-- **API publique** (18) :
+- **API publique** (20) :
   - `class CalendarEvent` — Un événement du calendrier. Volontairement MINCE, comme l'entrée du journal : le détail
   - `predicted_end(started_at, progress, now) -> datetime | None` — Fin prévue par le DÉBIT OBSERVÉ — la même règle que `wama-eta.js` côté navigateur :
   - `observed_events(user, start, end, *, now=None, queue=None) -> list[CalendarEvent]` — Items de l'utilisateur dont le dépôt, l'exécution ou la fin tombe dans `[start, end)`, plus
   - `batch_events(user, start, end) -> list[CalendarEvent]` — La création des LOTS de l'utilisateur dans `[start, end)`.
   - `expiry_events(user, start, end) -> list[CalendarEvent]` — Les purges de rétention qui toucheront l'utilisateur dans `[start, end)`.
-  - `window_minutes(entry_name) -> tuple[int, str]` — Durée réservée pour une entrée beat : `(minutes, 'measured' | 'declared')`. Celle de la
-  - `maintenance_windows(start, end, entry_name=None, *, planned=True) -> list[CalendarEvent]` — Occurrences des entrées beat À HORAIRE (`crontab`) dans `[start, end)` — de la seule
+  - `step_minutes(names) -> dict` — `{entrée: (minutes, 'measured' | 'declared')}` — les durées apprises lues en UNE requête.
+  - `step_occurrences(name, start, end, tz, minutes)` — Les passages d'une étape dans `[start, end)` : ceux de son `crontab`, ou, pour une étape
+  - `window_minutes(entry_name, learned=None) -> tuple[int, str]` — Durée réservée pour une entrée beat : `(minutes, 'measured' | 'declared')` — apprise de ses
+  - `maintenance_windows(start, end, entry_name=None, *, planned=True) -> list[CalendarEvent]` — Occurrences des entrées beat À RENDEZ-VOUS dans `[start, end)` — une heure (`crontab`), ou la
   - `next_occurrence(entry_name, now=None)` — Le prochain passage de l'entrée beat `entry_name` (à horaire), ou None si elle n'est pas
   - `reserved_windows(start, end, resource=None) -> list[CalendarEvent]` — Fenêtres qui RÉSERVENT une ressource (`gpu`, `cpu`), ou toutes si `resource` est `None`.
   - `reserved_window_conflicts(start, end) -> list[tuple[CalendarEvent, CalendarEvent]]` — Paires `(fenêtre réservée, autre entrée planifiée qui la chevauche)` dans `[start, end)`.
@@ -1648,6 +1650,27 @@ Un PLAN déclaré dans le catalogue des docs (extraits de sections marquées + f
   - `excerpt_markdown(texte: str, section: str, audience: str, source_path: str, target_path: str, title: str='', gate: Optional[Callable[[str], Optional[str]]]=Non…` — Les lignes markdown d'UN extrait : la section (et ses sous-sections destinées au même
   - `build(doc) -> str` — Le `.md` complet d'une doc dérivée, tel que son plan le produit AUJOURD'HUI.
 
+### Enchaînement des étapes de la nuit
+
+Une étape planifiée part à la FIN d'une autre (`after('<entrée>')` dans CELERY_BEAT_SCHEDULE) : sauvegardes → purge → tests. La fin de l'étape lance la suivante, réussie ou non ; un filet laisse passer une étape morte ou trop longue ; les durées prévues s'apprennent des passages réussis (moyenne mobile des ETA)
+
+- **Domicile** : `wama/common/services/beat_chain.py` · **doc** : [docs/construction/architecture/WAMA_VERIFICATION.md §12.14](../construction/architecture/WAMA_VERIFICATION.md)
+- **Module** : L'ENCHAÎNEMENT de la nuit — une étape planifiée part à la FIN d'une autre (2026-12-28). ================================================================================
+- **API publique** (13) :
+  - `class after(schedule)` — Le planning d'une étape qui part à la fin de l'entrée `entry`. `every` : elle a AUSSI un
+  - `is_step(entry) -> bool` — Une étape à rendez-vous : une heure, ou la fin d'une autre — pas un battement.
+  - `named(entries: dict) -> dict` — Le planning dont chaque étape porte son NOM dans son message.
+  - `followers(name) -> list`
+  - `chain_of(name) -> list` — Les étapes qui mènent à `name`, la première d'abord, `name` compris.
+  - `in_chain(name) -> bool`
+  - `learned_minutes(names) -> dict` — `{entrée: minutes prévues}` pour celles qui ont déjà tourné — une requête pour toutes.
+  - `ceiling_minutes(name) -> int` — Au-delà, la suite n'attend plus : la durée déclarée, ou l'apprise quand elle la dépasse.
+  - `launch_followers(name, run) -> list` — Lance ce qui attend `name`, UNE fois par passage : la fin de l'étape et le filet peuvent se
+  - `step_started(request) -> None`
+  - `step_ended(request, state, result) -> None` — La fin d'une étape : sa durée s'apprend, la suite part. Un passage en échec, ou qui se dit
+  - `resume() -> list` — Le filet : fait partir la suite d'une étape finie sans l'avoir lancée, morte avec son
+  - `standing(name) -> str` — Où en est le passage qui mène à `name` : 'running' (une étape avant elle n'a pas rendu la
+
 ### Envoyer vers (chaînage progressif, hors studio)
 
 La SORTIE d'une card devient l'ENTRÉE d'une autre app, sans passer par le studio. RÉSOLVEUR en lecture seule : il rend les chemins de sortie (clé canonique `result_file`/`result_files` du schéma de détail), les apps ÉLIGIBLES et l'URL de l'endpoint. L'envoi lui-même passe par `filemanager:api_import` — celui qui sert déjà « Envoyer vers… » — donc aucun second dispatch et aucune garde de chemin recopiée. ⚠ Les destinations sont DÉRIVÉES de trois conditions (importeur, extension déclarée, accès) et jamais listées : c'est la leçon du Geste 14, où le menu offrait trois apps que le serveur refusait. Une app qui ne prendrait qu'une PARTIE des fichiers n'est pas offerte — un envoi partiel silencieux ferait croire le résultat entier transmis. Une app SANS PAGE qui déclare recevoir des fichiers DÉSIGNÉS (`register_pageless_tool(receives_designations=True)` — l'assistant, 2026-11-17) est offerte par déclaration, accès et règle de la désignation (`check_designation`) : la page lui livre les chemins par l'événement du glisser (`filemanager:designate`), rien n'est importé. Une app qu'un fichier seul ne lance pas, mais dont la card le PREND (`attaching_apps`, 2026-12-26 — l'Avatarizer attend un son, le Composer une consigne), est offerte pour le JOINDRE : sa page s'ouvre, le fichier désigné sur le port de sa nature (`WamaImport.arrive`), rien n'est copié ni créé. Porte aussi l'INVERSE (2026-09-18) : `item_for_output_path` — de quel élément un chemin de `media/` est la SORTIE (candidats par requête, CONFIRMATION par l'adapter), route `api/element-pour-chemin/` — ce qui donne à l'arbre les gestes d'élément
@@ -1697,7 +1720,7 @@ Lue, jamais devinée : ce qui tourne au gouverneur, ce que le worker GPU TIENT a
 
 - **Domicile** : `wama/common/services/global_queue.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : La FILE GLOBALE de WAMA — où en est chaque traitement GPU, pour tous (calendrier, étape 4). Doc : `WAMA_APP_GENERATION_ROUTE.md §10.6` point 13.8 ; la vue : `WAMA_MEMORY.md §9bis.1`.
-- **API publique** (12) :
+- **API publique** (13) :
   - `class QueueEntry`
   - `broker_messages(queue=GPU_QUEUE, client=None) -> list[dict]` — Messages en ATTENTE sur `queue`, dans l'ordre où le worker les prendra.
   - `held_messages(queue=GPU_QUEUE, client=None, *, keys=('unacked', 'unacked_index')) -> list[dict]` — Messages DÉLIVRÉS à un worker de `queue` et pas encore confirmés — la table `unacked`.
@@ -1705,6 +1728,7 @@ Lue, jamais devinée : ce qui tourne au gouverneur, ce que le worker GPU TIENT a
   - `consumer_ready_at(queue=GPU_QUEUE)` — Instant de démarrage du worker de `queue`, ou None s'il n'est pas connu (cache perdu,
   - `typical_seconds(model, _cache=None) -> tuple[float, str]` — Durée TYPIQUE d'un traitement de `model` : `(secondes, 'measured' | 'declared')`.
   - `snapshot(now=None, *, running=None, queued=None, held=None, ready_at=None) -> list[QueueEntry]` — La file GPU telle qu'elle s'exécutera : en cours, puis en attente, avec des heures PRÉVUES.
+  - `register_system_task(name: str, describe: str='', *, title: str='') -> None` — Une app déclare (dans son `ready()`) comment sa tâche `name` se montre dans la file : un `title`
   - `free_at(now=None, entries=None)` — Instant où la file GPU sera VIDE, d'après l'instantané.
   - `visible_items(viewer, keys) -> set` — `{(model_label, str(id))}` des éléments que `viewer` peut VOIR parmi `keys`
   - `start_unknown(entry, entries) -> bool` — Le début de `entry` ne se prévoit pas : elle ATTEND derrière une tâche qui a dépassé sa durée typique
@@ -2264,7 +2288,7 @@ UNE règle pour reprendre un appel à une source externe : ce qui se reprend (co
 
 - **Domicile** : `wama/common/utils/network_retry.py` · **doc** : [wama/model_manager/PROSPECTION_PIPELINE.md](../../wama/model_manager/PROSPECTION_PIPELINE.md)
 - **Module** : Reprendre un appel à une source externe après une panne PASSAGÈRE — une règle, tous les appelants.
-- **API publique** (11) :
+- **API publique** (12) :
   - `status_of(exc)` — Le statut HTTP que porte l'erreur (ou celle qu'elle enveloppe), sinon None.
   - `model_answer(text: str) -> bool` — L'échec que dit `text` est-il ce que le MODÈLE a rendu (`MODEL_ANSWER_SIGNATURES`) ?
   - `replied(text: str) -> bool` — L'échec que dit `text` est-il une RÉPONSE du modèle, à garder comme telle — une boucle
@@ -2273,7 +2297,8 @@ UNE règle pour reprendre un appel à une source externe : ce qui se reprend (co
   - `held_back(text: str) -> bool` — L'échec que dit `text` est-il un refus de WAMA LUI-MÊME — la part du plafond de la clé qu'il garde
   - `source_refused(text: str) -> bool` — L'échec que dit `text` est-il un REFUS du fournisseur qui ne tient pas au modèle — la clé refusée,
   - `failed_retries() -> int` — Combien de fois un échec PASSAGER se relance à la fin d'une passe — le réglage d'instance
-  - `retry_rounds(keys, attempt, failure_of, *, label: str='', rounds=None, waits=RATE_LIMIT_WAITS_S, on_round=None) -> dict` — Refaire, à la FIN d'une passe, les éléments d'un ensemble — phrases d'un banc, pages, problèmes,
+  - `ends_after(deadline, seconds: float=0) -> bool` — Ce qui durerait `seconds` finirait après `deadline` (un instant conscient) ; faux sans échéance.
+  - `retry_rounds(keys, attempt, failure_of, *, label: str='', rounds=None, waits=RATE_LIMIT_WAITS_S, on_round=None, deadline=None) -> dict` — Refaire, à la FIN d'une passe, les éléments d'un ensemble — phrases d'un banc, pages, problèmes,
   - `asked_wait_s(exc)` — L'attente que la source DEMANDE (`Retry-After`, en secondes), plafonnée — None si elle ne dit rien.
   - `with_retries(call, label: str, *, waits=RETRY_WAITS_S, on_retry=None, retry_if=None, max_wait_s: float=MAX_WAIT_S)` — `call()`, repris après chaque attente de `waits` tant que l'échec est PASSAGER ; la dernière
 

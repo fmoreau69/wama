@@ -77,6 +77,11 @@ class ModelManagerConfig(AppConfig):
         register_instance_layer(install_history.CALENDAR_LAYER,
                                 label=install_history.CALENDAR_LAYER_LABEL, app='model_manager',
                                 events=install_history.calendar_events)
+        # Ses tâches sans card dans la file GPU : leur titre et leur durée (2026-12-28).
+        from wama.common.services.global_queue import register_system_task
+        register_system_task('model_manager.replay_bench',
+                             'wama.model_manager.services.model_evaluation.bench_queue_entry')
+        register_system_task('model_manager.assess_proposed', title='Évaluation de modèles')
         # Une INSTALLATION est un élément suivi (2026-11-06) : sa ligne dans l'échange de
         # l'assistant et sa fin racontée au fil (`job_families` ne connaît pas ses producteurs).
         from wama.common.services.job_families import JobFamily, register

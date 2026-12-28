@@ -24,7 +24,7 @@ from wama.model_manager.services.internal_quality import scale_name
 HERE = Path(settings.BASE_DIR) / 'scripts' / 'reports'
 if str(HERE) not in sys.path:      # rejoué par le banc dans un processus long : une fois suffit
     sys.path.insert(0, str(HERE))
-from shell_page import date_fr, esc, fill_shell, nb, num  # noqa: E402
+from shell_page import coverage_groups, date_fr, esc, fill_shell, nb, num  # noqa: E402
 
 OUT = HERE.parents[1] / 'wama/templates/includes/wama_rapport_translation.html'
 SCALE = scale_name(bench.TRANSLATION_METRIC, bench.TRANSLATION_PROTOCOL)
@@ -73,26 +73,31 @@ def section(reference, lines):
     declared = sorted({p for r in lines for p in (r.detail or {}).get('pairs_declared') or []}
                       or {p for r in lines for p in (r.detail or {}).get('scores') or {}})
     measured = {r.model_key: (r.detail or {}).get('scores') or {} for r in lines}
-    common = sorted(set.intersection(*(set(s) for s in measured.values()))) if measured else []
-    # Classement : la moyenne du chrF par paire sur les paires mesurées par TOUS — la seule comparaison
-    # juste (la note interne ne compare, elle aussi, que des populations identiques).
-    ranked = sorted(lines, key=lambda r: -(mean([measured[r.model_key][p]['chrf'] for p in common]) or 0))
-    best = ranked[0].model_key if ranked and common else ''
+
+    def average(r, pairs):
+        return mean([measured[r.model_key][p]['chrf'] for p in pairs]) or 0
+    # Colonnes : les modèles qui ont mesuré le plus de paires d'abord, puis leur moyenne.
+    ranked = sorted(lines, key=lambda r: (-len(measured[r.model_key]), -average(r, measured[r.model_key])))
     out = [f'<h2>{esc(reference)}</h2>',
            f'<p>{len(lines)} modèle(s) mesuré(s) ; {len(declared)} paires de langues déclarées par la '
-           f'référence, {len(common)} mesurées par tous les modèles.</p>']
-    if common:
-        lo = min(mean([measured[r.model_key][p]['chrf'] for p in common]) for r in ranked)
+           f'référence.</p>']
+    # Un graphique par ÉTENDUE mesurée (2026-12-28) : deux modèles ne se comparent que sur les mêmes paires, et
+    # certains n'en mesurent que deux — un seul graphique, sur ce que TOUS ont mesuré, n'en gardait qu'une.
+    for common, keys in coverage_groups(measured):
+        compared = sorted((r for r in lines if r.model_key in keys), key=lambda r: -average(r, common))
+        lo = average(compared[-1], common)
         bars = []
-        for r in ranked:
-            value = mean([measured[r.model_key][p]['chrf'] for p in common])
-            cls = ' best' if r.model_key == best else ''
+        for r in compared:
+            value = average(r, common)
+            cls = ' best' if r is compared[0] else ''
             width = max(4.0, (value - max(0.0, lo - 10)) / (100 - max(0.0, lo - 10)) * 100)
             bars.append(f'<div class="br{cls}"><span class="lab">{esc(catalog[r.model_key].name if r.model_key in catalog else r.model_key)}'
                         f'</span><span class="cell"><span class="bar"><i style="width:{width:.1f}%"></i>'
                         f'<b>{num(value, 2)}</b></span></span><span class="lab">{esc(where(r.model_key))}</span></div>')
-        out.append('<figure class="chart"><figcaption><strong>chrF moyen par paire, sur les '
-                   f'{len(common)} paires mesurées par tous</strong><span>Plus haut = mieux. Le chrF d\'une '
+        what = (f'chrF moyen sur {len(common)} paires' if len(common) > 2
+                else 'chrF ' + ' et '.join(pair_label(p) for p in common))
+        out.append(f'<figure class="chart"><figcaption><strong>{esc(what)} — {len(compared)} modèles</strong>'
+                   '<span>Plus haut = mieux. Le chrF d\'une '
                    'paire est celui du corpus (toutes ses phrases), comme le publient les bancs.</span>'
                    f'</figcaption><div class="bars2">{"".join(bars)}</div></figure>')
     head = ''.join(f'<th>{esc(catalog[r.model_key].name if r.model_key in catalog else r.model_key)}</th>'
@@ -104,7 +109,7 @@ def section(reference, lines):
         top = max((v for v in values.values() if v is not None), default=None)
         for r in ranked:
             v = values[r.model_key]
-            cells.append('<td>en attente</td>' if v is None else
+            cells.append('<td>—</td>' if v is None else
                          f'<td>{"<strong>" if v == top else ""}{num(v, 2)}{"</strong>" if v == top else ""}</td>')
         body.append(f'<tr><td>{esc(pair_label(pair))}</td>{"".join(cells)}</tr>')
     totals = []
@@ -126,7 +131,8 @@ intro = (
     '<p>Ce rapport se complète au fil des mesures : le banc de traduction de WAMA (<code>bench --task '
     'translation --record</code>) traduit une paire de langues après l\'autre, par le service commun de '
     'traduction — le même que celui des apps —, et la page se régénère après chaque paire rangée. Une case '
-    '« en attente » est une paire pas encore mesurée pour ce modèle.</p>'
+    '« — » est une paire que ce modèle n\'a pas mesurée. Deux modèles ne se comparent que sur les mêmes '
+    'paires : il y a un graphique par étendue mesurée.</p>'
     '<p>La référence est FLORES+ (découpage devtest, 1012 phrases par langue, traduites par des '
     'professionnels), l\'anglais en pivot. Chaque phrase traduite est comparée à la traduction publiée par '
     'chrF (sacrebleu) : la proximité des caractères, de 0 à 100, plus haut = mieux. La note rangée est '

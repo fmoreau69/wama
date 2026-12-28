@@ -221,7 +221,7 @@ def replay_bench_task(protocol: str, benchmark: str, model_key: str, limit: int 
     Chaque passage apprend aussi la vitesse du modèle (`eta_estimator.record_run`). `entry` : la clé
     de l'ensemble où il entre — un échec y est TRACÉ (`model_evaluation.note_entry`), dit par la nuit.
     `deadline` (ISO) : l'échéance de la campagne qui l'a posé (C8, 2026-12-21) — passée, le passage
-    ne part pas ; un banc joué la nuit s'arrête avant elle. Dans les deux cas son entrée est oubliée
+    ne part pas ; un banc qui sait s'arrêter (`bench.STOPS_AT_DEADLINE`) le fait avant elle. Dans les deux cas son entrée est oubliée
     (`model_evaluation.forget_entry`) : la nuit suivante le reprend. `remeasure` : le choix explicite de
     mesurer un modèle déjà mesuré chez un autre fournisseur (`bench.run_bench`).
     """
@@ -254,8 +254,10 @@ def replay_bench_task(protocol: str, benchmark: str, model_key: str, limit: int 
         forget_entry(model_key, entry)
     elif entry:
         # Fini : sa durée est la mesure d'une entrée dans ce banc, que lit le planificateur de la
-        # nuit (`model_evaluation.queued_work`, 2026-12-22).
-        note_entry(model_key, entry, seconds=time.monotonic() - started)
+        # nuit (`model_evaluation.queued_work`, 2026-12-22). Fini en plusieurs nuits, il vaut tout son
+        # calcul (`inference_s`, réponses reprises comprises), pas sa dernière nuit.
+        note_entry(model_key, entry, seconds=max(
+            time.monotonic() - started, sum(float(m.get('inference_s') or 0) for m in measures)))
     return [{'model': m.get('model'), 'error': m.get('error'),
              'unfinished': m.get('unfinished') or 0} for m in measures]
 

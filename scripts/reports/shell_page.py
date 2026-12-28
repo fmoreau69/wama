@@ -51,3 +51,13 @@ def fill_shell(*, title, kicker, sub, comment, foot, body, evaluations=None):
         assert field in page, field
         page = page.replace(field, value)
     return page
+
+
+def coverage_groups(measured):
+    """Les comparaisons JUSTES d'un tableau à trous : `[(éléments, modèles)]`, un groupe par étendue mesurée,
+    la plus large d'abord — `measured` = `{modèle: {élément: …}}`. Chaque groupe porte tous les modèles qui
+    ont mesuré TOUS ses éléments ; un modèle seul ne se compare à personne."""
+    extents = {frozenset(items) for items in measured.values() if items}
+    groups = [(sorted(items), [m for m, own in measured.items() if items <= set(own)])
+              for items in sorted(extents, key=lambda e: (-len(e), sorted(e)))]
+    return [(items, models) for items, models in groups if len(models) > 1]

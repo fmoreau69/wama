@@ -208,6 +208,45 @@ class BenchEntryTest(TestCase):
         # Posée, l'entrée n'est plus due ; l'autre modèle déclare la durée mesurée.
         self.assertNotIn(evaluation.work_id('test:up-new', key), units)
         self.assertEqual(10.0, units[evaluation.work_id('test:up-new2', key)].minutes)
+        # Ended over several nights, an entry is worth its whole computation, not its last night.
+        with mock.patch('wama.model_manager.services.bench.replay', return_value=[
+                {'model': 'test:up-new', 'error': None, 'resumed': 9, 'inference_s': 7200.0}]):
+            replay_bench_task('upscale', 'upscale_test_v1', 'test:up-new', entry=key)
+        self.assertEqual(7200.0, self._set().entry_seconds)
+
+    def test_a_measure_says_its_model_and_its_measured_duration_in_the_queue(self):
+        """2026-12-28 : fourteen measures waited in the GPU queue as « Tâche système », five minutes
+        each. The app DECLARES how its task shows ; the queue reads the arguments of the message."""
+        import base64
+        import json
+        from types import SimpleNamespace
+
+        from django.core.cache import cache
+
+        from wama.common.services import global_queue
+        key = self._set().key
+        evaluation.note_entry('test:up-a', key, seconds=5400)
+        cache.clear()
+        call = [['upscale', 'upscale_test_v1', 'test:up-new', 40, None], {'entry': key}, {}]
+        message = {'headers': {'id': 't1', 'task': 'model_manager.replay_bench'},
+                   'body': base64.b64encode(json.dumps(call).encode()).decode()}
+        client = SimpleNamespace(
+            lrange=lambda name, *_: [json.dumps(message)] if name == 'gpu' else [],
+            hgetall=lambda _name: {'tag': json.dumps([message, '', 'gpu'])}, zrange=lambda *_a, **_k: [])
+        rows = {'queued': global_queue.broker_messages('gpu', client=client)}
+        waiting, = global_queue.snapshot(running=[], held=[], **rows)
+        self.assertEqual(('Mesure de test:up-new : Agrandissement (upscale_test_v1)', 5400.0, 'measured'),
+                         (waiting.title, (waiting.expected_end - waiting.expected_start).total_seconds(),
+                          waiting.duration_source))
+        running, = global_queue.snapshot(running=[], queued=[],
+                                         held=global_queue.held_messages('gpu', client=client))
+        self.assertEqual(('running', waiting.title), (running.state, running.title))
+        # Unreadable arguments, or a task nobody declares : the queue still answers.
+        for task, title in (('model_manager.assess_proposed', 'Évaluation de modèles'),
+                            ('unknown.task', 'Tâche système'),
+                            ('model_manager.replay_bench', 'Tâche système')):
+            entry, = global_queue.snapshot(running=[], held=[], queued=[{'task_id': 't', 'task_name': task}])
+            self.assertEqual((title, 'declared'), (entry.title, entry.duration_source))
 
     def test_a_planned_night_posts_only_the_entries_its_plan_placed(self):
         """The campaign hands the scenario the entries the plan placed (`ctx['work']`): those alone
@@ -228,10 +267,11 @@ class BenchEntryTest(TestCase):
         self.assertIn('1 laissée(s) aux nuits suivantes', detail)
 
     def test_a_night_bench_entry_resumes_from_one_night_to_the_next(self):
-        """Decision C8: a bench the night alone replays stops before the deadline and resumes the
-        next night — its entry is declared RESUMABLE, so the planner gives it what is left."""
+        """Decision C8: a bench that knows how to stop (`bench.STOPS_AT_DEADLINE`) does so before the
+        deadline and resumes the next night — its entry is declared RESUMABLE, so the planner gives it
+        what is left."""
         from wama.model_manager.services import bench
-        with mock.patch.dict(bench.NIGHT_REPLAY, {'upscale': 'joué la nuit'}):
+        with mock.patch.object(bench, 'STOPS_AT_DEADLINE', ('upscale',)):
             units = {u.id: u for u in evaluation.queued_work()}
         self.assertTrue(units[evaluation.work_id('test:up-new', self._set().key)].resumable)
 

@@ -5502,7 +5502,7 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      pour la passerelle, il tronquerait un long passage de document.
      ⏳ Le graphique du rapport de traduction ne compare que les paires mesurées par TOUS les modèles : il
      n'en reste qu'une depuis que Ministral et gpt-oss y entrent avec une seule paire chacun. Le rapport
-     régénéré le 26/12 n'est pas commité pour cette raison.
+     régénéré le 26/12 n'est pas commité pour cette raison. → ✅ 2026-12-28, un graphique par étendue (plus bas).
      **Décisions du 2026-12-27** (Fabien : *« ok pour tes conseils et pour les traductions en flux avec relance
      automatique »*) :
      ✅ *Toute traduction distante se demande EN FLUX* (`TranslatorService._remote_answer`), bornée à un jeton
@@ -5517,7 +5517,7 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      tour ; Ollama arrêté se relance aussi, et la mesure reste non rangée. `llm_utils.local_error_text` écrit
      les deux ; jusque-là « timed out » et « Connection refused » n'étaient reconnus par personne, donc
      jamais relancés. Le banc du code lit la même constante.
-     ✅ *Ministral et gpt-oss (Albert) : les seules paires avec le français* (fr-en, puis en-fr le 2026-12-28 : 71,91 et 67,02) — les
+     ✅ *Ministral et gpt-oss (Albert) : les seules paires avec le français* (fr-en, puis en-fr le 2026-12-28 : 66,81 et 71,69) — les
      28 demanderaient environ 35 jours chacun.
      ✅ *Un même modèle ne s'évalue pas chez plusieurs fournisseurs* (Fabien, puis le même jour : *« un refus
      automatique, mais la possibilité de le faire par décision et choix explicite »* —
@@ -5558,8 +5558,9 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      par nom. ⏳ Laissé : à égalité, un porteur facturé passe avant son jumeau gratuit, pour un compte qui admet
      les facturés en automatique (aucun porteur facturé à ce jour).
      Gardes : `SharedNoteTest`, `MeasuredElsewhereTest`, `LotEntryTest.test_one_model_served_twice…`.
-     ⏳ Le graphique du rapport de traduction devra comparer autrement : limités au français, les deux modèles
-     d'Albert le ramènent pour de bon à deux paires.
+     ✅ Le graphique du rapport de traduction compare autrement depuis le 2026-12-28 : un graphique par ÉTENDUE
+     mesurée (`shell_page.coverage_groups`), chacun avec tous les modèles qui la couvrent — 28 paires pour 7
+     modèles, anglais ↔ français pour 9, français → anglais pour 12. Une paire non mesurée s'écrit « — ».
      ⏳ Les autres appels distants d'un bloc (`chat_with_catalog_model` sans `on_delta`, le Writer) gardent la
      coupure d'ILaaS sur une réponse longue (mesuré : 1 500 jetons passent, 2 000 non).
      Gardes : `AWrittenFailureIsReadByTheSameRuleTest.test_a_remote_model_that_never_stops…`,
@@ -5801,6 +5802,14 @@ débruitage, génération de texte (une seule note de code).
    réel : retard résorbé dès la troisième nuit, intervalles inchangés. ⏳ À confirmer sur les rapports des nuits suivantes. La maintenance
    occupait une vingtaine de minutes réelles pour 2 h 10 tenues : ✅ ses étapes s'enchaînent depuis le 2026-12-28 et lancent
    les tests à leur fin (`WAMA_VERIFICATION §12.14`).
+   ✅ *Une mesure s'arrête à l'échéance* (2026-12-28 : une lecture de pages posée dans la nuit tournait encore à midi,
+   seul son DÉPART était borné). `bench.STOPS_AT_DEADLINE` — lecture de pages, traduction, code : ceux qui gardent chaque
+   réponse —, à part de `NIGHT_REPLAY` (« la nuit seulement »). Un élément ne part que s'il finirait avant, une relance
+   non plus (`network_retry.retry_rounds(deadline=)`) ; rien de partiel ne se range, l'entrée est reprise la nuit
+   suivante là où elle s'était arrêtée. Une traduction arrêtée avant sa PREMIÈRE note garde aussi ses paires finies en
+   attente : rangées, elles auraient sorti le modèle des entrées dues.
+   ✅ *Les mesures se nomment dans la file* : quatorze s'y appelaient « Tâche système », cinq minutes chacune. L'app déclare
+   sa tâche (`global_queue.register_system_task`), la file en lit les arguments : le modèle, la tâche, la durée mesurée.
 2. ⏳ ② cases périmées : aucune note ne garde la révision du modèle mesuré (§10.13).
 3. ⏳ T4 : ce qui reste à mesurer et la campagne dans la supervision ; rien à l'écran ne montre une évaluation bloquée.
 4. ⏳ `decision:mesures-taches-sans-ensemble` : 52 modèles locaux au moins n'ont aucune mesure possible — segment (10), text-to-music (7),
@@ -5861,3 +5870,5 @@ débruitage, génération de texte (une seule note de code).
   dominés, LLM par la même route) ; plan M1-M9.
 - **2026-12-27** — §10.14 : cartographie de l'ensemble (demande de Fabien) ; sept défauts corrigés, dont quatre par
   lesquels une mesure se perdait sans être dite ; restes ordonnés, deux décisions ouvertes.
+- **2026-12-28** — §10.14 : une mesure s'arrête à l'échéance de la nuit, et se nomme dans la file ; anglais → français
+  mesuré chez Albert (gpt-oss-120b 71,69 ; Ministral-3-8b 66,81, chrF de la paire) ; rapport de traduction par étendue.

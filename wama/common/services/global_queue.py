@@ -44,6 +44,7 @@ depuis le 2026-10-13 l'API de l'assistant (`place_of`, appelée par `get_<app>_s
 """
 from __future__ import annotations
 
+import base64
 import json
 import logging
 from contextlib import contextmanager
@@ -154,10 +155,19 @@ def _eta(headers):
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=dt_timezone.utc)
 
 
+def _call(message) -> dict:
+    """`{'args', 'kwargs'}` d'un message Celery (corps JSON, en base64) ; vides s'il ne se lit pas."""
+    try:
+        args, kwargs, _embed = json.loads(base64.b64decode(message['body']))
+        return {'args': list(args), 'kwargs': dict(kwargs)}
+    except (KeyError, TypeError, ValueError):
+        return {'args': [], 'kwargs': {}}
+
+
 def broker_messages(queue=GPU_QUEUE, client=None) -> list[dict]:
     """Messages en ATTENTE sur `queue`, dans l'ordre où le worker les prendra.
 
-    `[{task_id, task_name, eta}]` ; vide si le broker est injoignable (le calendrier retombe alors
+    `[{task_id, task_name, eta, args, kwargs}]` ; vide si le broker est injoignable (le calendrier retombe alors
     sur ce que disent les items eux-mêmes — une file qu'on ne peut pas lire n'est pas une file vide,
     mais on ne l'invente pas).
     """
@@ -173,19 +183,20 @@ def broker_messages(queue=GPU_QUEUE, client=None) -> list[dict]:
             return []
         for message in reversed(raw):              # la tête de consommation est à DROITE
             try:
-                headers = json.loads(message).get('headers') or {}
+                message = json.loads(message)
+                headers = message.get('headers') or {}
             except (TypeError, ValueError):
                 continue
             if headers.get('id'):
                 out.append({'task_id': headers['id'], 'task_name': headers.get('task', ''),
-                            'eta': _eta(headers)})
+                            'eta': _eta(headers), **_call(message)})
     return out
 
 
 def held_messages(queue=GPU_QUEUE, client=None, *, keys=('unacked', 'unacked_index')) -> list[dict]:
     """Messages DÉLIVRÉS à un worker de `queue` et pas encore confirmés — la table `unacked`.
 
-    `[{task_id, task_name, since, eta}]`, du plus ancien au plus récent ; `since` = l'instant de la
+    `[{task_id, task_name, since, eta, args, kwargs}]`, du plus ancien au plus récent ; `since` = l'instant de la
     délivrance (`unacked_index`). Vide si le broker est injoignable. Ce que chacun EST (en cours,
     orphelin, différé) se décide dans `_classify_held` — cf. l'en-tête du module.
     """
@@ -215,7 +226,7 @@ def held_messages(queue=GPU_QUEUE, client=None, *, keys=('unacked', 'unacked_ind
         out.append({'task_id': headers['id'], 'task_name': headers.get('task', ''),
                     'since': (datetime.fromtimestamp(float(score), tz=dt_timezone.utc)
                               if score is not None else None),
-                    'eta': _eta(headers)})
+                    'eta': _eta(headers), **_call(message)})
     return sorted(out, key=lambda m: m['since'] or datetime.max.replace(tzinfo=dt_timezone.utc))
 
 
@@ -355,7 +366,7 @@ def _running_entry(row, src_obj, started, now, cache):
     if src_obj:
         seconds, source = typical_seconds(src_obj[0].model, cache)
     elif row.get('task_name'):
-        seconds, source = _system_task_seconds(row['task_name'])
+        _title, seconds, source = _system_task(row)
     else:
         seconds, source = float(DEFAULT_TASK_SECONDS), 'declared'
     end = predicted_end(started, _progress_of(src_obj[0].app, src_obj[1]), now) if src_obj else None
@@ -432,7 +443,7 @@ def snapshot(now=None, *, running=None, queued=None, held=None, ready_at=None) -
         if src_obj:
             seconds, source = typical_seconds(src_obj[0].model, cache)
         else:
-            seconds, source = _system_task_seconds(message['task_name'])
+            _title, seconds, source = _system_task(message)
         end = start + timedelta(seconds=seconds)
         entry = _entry(position, 'queued', message, src_obj, start, end, source)
         if message.get('eta') and message['eta'] > now:
@@ -442,11 +453,33 @@ def snapshot(now=None, *, running=None, queued=None, held=None, ready_at=None) -
     return entries
 
 
-def _system_task_seconds(task_name):
-    """Une tâche sans élément (prospection) : sa durée déclarée. La campagne de tests nocturnes
-    n'est plus dans cette file depuis le 2026-10-13 : elle a sa file, `nightly` (`settings.py`) —
-    sa plage réservée reste lue par le calendrier (`calendar.reserved_windows`)."""
-    return float(DEFAULT_TASK_SECONDS), 'declared'
+#: Les tâches SANS élément qui passent par la file : `{nom de tâche: (titre, description)}`.
+_SYSTEM_TASKS: dict = {}
+
+
+def register_system_task(name: str, describe: str = '', *, title: str = '') -> None:
+    """Une app déclare (dans son `ready()`) comment sa tâche `name` se montre dans la file : un `title`
+    fixe, ou `describe`, le chemin d'une fonction qui reçoit les arguments de la tâche et rend `(titre,
+    secondes ou None)`. La file ne connaît pas ses producteurs (2026-12-28 : quatorze mesures s'y
+    appelaient toutes « Tâche système », cinq minutes chacune)."""
+    _SYSTEM_TASKS[name] = (title, describe)
+
+
+def _system_task(row) -> tuple:
+    """`(titre, secondes, source)` d'une tâche sans élément ; rien de déclaré ou d'illisible : « Tâche
+    système », durée déclarée. La campagne de tests nocturnes n'est plus dans cette file depuis le
+    2026-10-13 : elle a sa file, `nightly` (`settings.py`) — sa plage réservée reste lue par le
+    calendrier (`calendar.reserved_windows`)."""
+    from django.utils.module_loading import import_string
+    title, describe = _SYSTEM_TASKS.get(row.get('task_name', ''), ('', ''))
+    seconds = None
+    if describe:
+        try:
+            title, seconds = import_string(describe)(*row.get('args') or (), **row.get('kwargs') or {})
+        except Exception:
+            logger.debug('[global_queue] %s ne se décrit pas', row.get('task_name'), exc_info=True)
+    return (title or 'Tâche système', float(seconds or DEFAULT_TASK_SECONDS),
+            'measured' if seconds else 'declared')
 
 
 def _entry(position, state, row, src_obj, start, end, source, started_at=None):
@@ -458,13 +491,9 @@ def _entry(position, state, row, src_obj, start, end, source, started_at=None):
         duration_source=source, app=src.app if src else (row.get('app') or ''),
         item_id=obj.pk if obj is not None else None,
         user_id=getattr(obj, f'{src.champ_user}_id', None) if src else None,
-        title=str(obj) if obj is not None else _system_title(row.get('task_name', '')),
+        title=str(obj) if obj is not None else _system_task(row)[0],
         started_at=started_at,
         model_label=obj._meta.label_lower if obj is not None else '')
-
-
-def _system_title(task_name):
-    return {'model_manager.assess_proposed': 'Évaluation de modèles'}.get(task_name, 'Tâche système')
 
 
 def free_at(now=None, entries=None):

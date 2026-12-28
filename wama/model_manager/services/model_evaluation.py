@@ -28,6 +28,7 @@ Best-effort : une entrée manquée se dit, ne lève pas.
 from __future__ import annotations
 
 import logging
+import statistics
 from collections import defaultdict
 from typing import Dict, List, Optional
 
@@ -182,7 +183,7 @@ def recent_entry(model, eval_set: EvaluationSet) -> Optional[dict]:
 
 def _enter_bench(model, eval_set: EvaluationSet, deadline=None, remeasure: bool = False) -> dict:
     """Un passage de banc en file ; `deadline` (l'échéance de la campagne de nuit) le BORNE : il ne
-    part pas après elle, et un banc joué la nuit s'arrête avant elle (`replay_bench_task`)."""
+    part pas après elle, et un banc qui sait s'arrêter le fait avant elle (`bench.STOPS_AT_DEADLINE`)."""
     from wama.model_manager.tasks import replay_bench_task
     # L'échéance n'est passée que si elle existe : un worker qui sert encore le code d'avant reçoit
     # alors l'appel qu'il connaît (installation, bouton).
@@ -222,14 +223,15 @@ def queued_work(now=None) -> list:
     Sa durée : la durée MESURÉE d'une entrée de l'ensemble (`EvaluationSet.entry_seconds`), sinon
     rien — le planificateur prend alors la médiane des autres (`nightly_plan.queued_work`). Sa nuit
     d'échéance : l'installation du modèle, ou la fin du délai de reprise d'une entrée en échec
-    (`ENTRY_RETRY_DAYS`). Un banc joué la nuit seulement (`night_only`) se REPREND d'une nuit à
-    l'autre : il prend ce qui reste (décision C8). Une case en attente (posée, ou en échec récent)
+    (`ENTRY_RETRY_DAYS`). Un banc qui sait s'arrêter (`bench.STOPS_AT_DEADLINE`) se REPREND d'une nuit
+    à l'autre : il prend ce qui reste (décision C8). Une case en attente (posée, ou en échec récent)
     n'est pas due ; une case non rejouable non plus."""
     from datetime import timedelta
     from django.utils import timezone
     from django.utils.dateparse import parse_datetime
     from wama.common.services.nightly_plan import Work
     from wama.model_manager.models import AIModel
+    from wama.model_manager.services.bench import STOPS_AT_DEADLINE
     sets = {s.key: s for s in evaluation_sets()}
     cells = [c for c in missing_cells(sets=list(sets.values()))
              if c['replayable'] and not c['pending']]
@@ -246,7 +248,7 @@ def queued_work(now=None) -> list:
         seconds = eval_set.entry_seconds
         units.append(Work(work_id(cell['model'], eval_set.key),
                           None if seconds is None else seconds / 60.0, min(since, today),
-                          resumable=bool(eval_set.night_only)))
+                          resumable=eval_set.protocol in STOPS_AT_DEADLINE))
     return units
 
 
@@ -412,3 +414,21 @@ def entry_durations() -> Dict[str, list]:
             if isinstance(seconds, (int, float)) and seconds > 0:
                 found[set_key].append(float(seconds))
     return found
+
+
+#: Combien de temps la file globale garde les durées mesurées des bancs : elle se relit à chaque sondage.
+DURATIONS_CACHE_S = 300
+
+
+def bench_queue_entry(protocol, benchmark, model_key, *_, entry: str = '', **__) -> tuple:
+    """`(titre, secondes ou None)` d'une mesure dans la file (`global_queue.register_system_task`) : le
+    modèle, ce qu'il passe, et la durée MESURÉE d'une entrée de ce banc quand il y en a une."""
+    from django.core.cache import cache
+    from wama.model_manager.models import AIModel, ModelTask
+    durations = cache.get_or_set('model_manager:entry_durations', lambda: dict(entry_durations()),
+                                 DURATIONS_CACHE_S)
+    seconds = durations.get(entry)
+    name = (AIModel.objects.filter(model_key=model_key).values_list('name', flat=True).first()
+            or model_key)
+    task = dict(ModelTask.choices).get(protocol, protocol)
+    return f'Mesure de {name} : {task} ({benchmark})', statistics.median(seconds) if seconds else None
