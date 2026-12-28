@@ -1760,6 +1760,8 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         # Une fin AVANT le premier process est une issue aussi : une card du lot qui a cédé
         # attendait peut-être celle-ci (`ROUTE §10.6` 4.5, marche 4).
         batch_plan.card_issue(item, app_id, 'ended', model_key)
+        from wama.common.services import fork_follow, process_runs
+        process_runs.safely(fork_follow.ended, item)
         return
 
     # RELANCE (RunOutcome, §16.7) — un item DÉJÀ en SUCCESS qu'on relance est le signal négatif
@@ -2269,6 +2271,8 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
             ctx.console(following)
             return
         _place_outputs(model, item_id)
+        from wama.common.services import fork_follow
+        process_runs.safely(fork_follow.ended, item)         # les versions qui la suivent reçoivent ce résultat
         # La notification nomme la CARD, pas le dernier process (2026-12-04 : « Reader — « Markdown »
         # terminé », deux fois, pour deux images) ; sans nom à elle, ce que le process a rendu.
         from wama.common.utils.batch_views import element_label
@@ -2377,3 +2381,6 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
             # Toute autre issue — échec, arrêt, durée max, refus, re-livraison — va aussi à
             # l'ordonnanceur : une card qui s'arrête ou attend libère le tour des autres.
             batch_plan.card_issue(item, app_id, 'continues' if continues else 'ended', model_key)
+            if not continues:
+                from wama.common.services import fork_follow
+                process_runs.safely(fork_follow.ended, item)     # une version reçoit ce qui attendait son passage

@@ -1054,6 +1054,7 @@ def attach_reference(surface: str, targets: List, uploaded) -> dict:
         detach_reference(surface, targets)
         raise ReferenceRefused(f"référence illisible : {exc}")
 
+    from wama.common.services import fork_follow
     from wama.common.services.revisions import note_measures
     count = 0
     for target in targets:
@@ -1061,6 +1062,7 @@ def attach_reference(surface: str, targets: List, uploaded) -> dict:
         if rows:
             count += 1
             note_measures(surface, target, measured(rows))
+        fork_follow.changed(target)
     return {'reference_name': os.path.basename(stored), 'targets': len(targets), 'measured': count}
 
 
@@ -1088,6 +1090,8 @@ def attach_result(surface: str, item, uploaded) -> dict:
         detach_result(surface, item)
         raise ReferenceRefused(f"résultat illisible : {exc}")
     evaluate(surface, item)
+    from wama.common.services import fork_follow
+    fork_follow.changed(item)
     return {'result_name': os.path.basename(getattr(item, spec.result_field).name)}
 
 
@@ -1102,6 +1106,8 @@ def detach_result(surface: str, item) -> int:
         return 0
     setattr(item, spec.result_field, None)
     item.save(update_fields=[spec.result_field])
+    from wama.common.services import fork_follow
+    fork_follow.changed(item)
     probe = copy.copy(item)
     setattr(probe, spec.result_field, name)
     safe_delete_file(probe, spec.result_field)
@@ -1112,6 +1118,7 @@ def detach_reference(surface: str, targets: List) -> int:
     """Retire la référence d'éléments — et de la famille de chacun quand il est d'un plan d'essais
     (`reference_family`) ; le fichier n'est supprimé que s'il n'est plus désigné."""
     import copy
+    from wama.common.services import fork_follow
     from wama.common.utils.queue_duplication import safe_delete_file
     spec = evaluation_spec(surface)
     if spec is None:
@@ -1128,6 +1135,7 @@ def detach_reference(surface: str, targets: List) -> int:
         setattr(item, spec.reference_field, None)
         item.save(update_fields=[spec.reference_field])
         clear(surface, item)
+        fork_follow.changed(item)
     # Supprimer APRÈS avoir tout détaché : sinon le partage garderait le fichier en vie par une
     # card qu'on s'apprête justement à détacher. La règle reste celle de `safe_delete_file` —
     # propriété (fichier chez l'app) ET plus aucune autre ligne ne le désigne. La copie garde

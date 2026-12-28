@@ -3015,6 +3015,9 @@ class LineageLink(models.Model):
     user = models.ForeignKey('auth.User', null=True, blank=True, on_delete=models.SET_NULL,
                              related_name='lineage_links')
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    #: Pour une VERSION seulement : ce qu'elle a reçu de l'originale en dernier — ce qui en diffère chez elle est à la
+    #: personne, le reste suit (`services/fork_follow.py`, 2026-12-28).
+    received = models.JSONField(null=True, blank=True)
 
     class Meta:
         verbose_name = 'Lien de filiation'

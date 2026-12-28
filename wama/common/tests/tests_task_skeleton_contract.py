@@ -64,14 +64,30 @@ class TaskSkeletonOutcomeContractTest(TestCase):
     def test_a_glue_that_returns_ends_in_success(self):
         for app, model in _adopters():
             with self.subTest(app=app):
-                item = self._run(app, model, lambda item, ctx: {})
+                with mock.patch('wama.common.services.fork_follow.changed') as told:
+                    item = self._run(app, model, lambda item, ctx: {})
                 self.assertEqual('SUCCESS', item.status)
+                self.assertIn(item.pk, [call.args[0].pk for call in told.call_args_list],
+                              'its versions are told of the new result')
                 if hasattr(item, 'progress'):
                     self.assertEqual(100, item.progress)
                 # What the skeleton promises (`task_skeleton.py:40`): the processing time, when
                 # the model carries it. An app's own end stamp (`finished_at`…) is its glue's.
                 if hasattr(item, 'processing_seconds'):
                     self.assertIsNotNone(item.processing_seconds, 'processing time not recorded')
+
+    def test_a_run_that_ends_badly_lets_what_waited_come_down(self):
+        """A version being run takes nothing from its original : its end, whatever it is, says so."""
+        def broken(item, ctx):
+            raise RuntimeError('no')
+        app, model = _adopters()[0]
+        with mock.patch('wama.common.services.fork_follow.ended') as told:
+            try:
+                self._run(app, model, broken)
+            except RuntimeError:
+                pass
+        self.assertEqual(1, told.call_count)
+        self.assertEqual('FAILURE', type(told.call_args.args[0]).objects.get(pk=told.call_args.args[0].pk).status)
 
     def test_a_success_asks_for_its_outputs_to_be_placed_beside_their_source(self):
         """2026-12-02 : in every app, a card born from a connected folder that asks for it sends its

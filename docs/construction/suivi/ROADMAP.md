@@ -4632,6 +4632,31 @@ quand même trahirait celui de l'utilisateur.
   la repasser (les pseudonymes y restent) ; un moteur d'app qui envoie de l'AUDIO à un fournisseur
   (`backends/manager.py`, `authorize(cloud_access…)`) n'est pas couvert — ni texte, ni porte.
 
+**⏳ La PROTECTION d'un élément — idée de Fabien, 2026-12-28 (intention, rien de construit).** *« Pouvoir marquer une card
+comme portant des données sensibles ou privées pour imposer ni lecture ni modification par un modèle non souverain, ni sortie
+vers l'extérieur, que Claude soit interdit aussi de la lire sauf demande explicite, ni partage […] un sous-menu déroulant
+« Protection » […] ça surchargerait individuellement le comportement d'une card, sans que l'utilisateur n'ait besoin de
+modifier ses réglages de compte. »* Puis : *« ne devrait-il pas accompagner d'autres éléments comme les fonctions, certains
+manifestes, etc ? »*
+- **Aujourd'hui** ces choix sont au COMPTE seul (`UserProfile.cloud_policy`, `cloud_hosting_max`, `cloud_privacy`), admis par
+  `cloud_models.allowed_cloud_keys` ; un élément n'a que sa visibilité (`ScopedVisibility`), dont le niveau « privé » veut
+  dire « visible par moi seul » — d'où un autre mot pour la protection : « Verrouillée ».
+- **Deux niveaux.** Verrouillée : ni partage, ni sortie de WAMA, ni lecture par Claude sans demande explicite. Données
+  sensibles : tout cela, et aucun modèle au-delà d'un hébergement souverain (ces modèles grisés, la raison dite).
+- **La règle** : le plus strict du compte et de l'élément gagne, et la protection SUIT la donnée — copie, version, partie,
+  piste, résultat, « Envoyer vers », médiathèque, RAG, souvenir (la filiation, `LineageLink`, dit les liens) ; un lot, un
+  classeur, un projet protègent ce qu'ils contiennent ; seul le propriétaire la lève.
+- **Sur quoi** : ce qui porte une DONNÉE prend les deux niveaux (cards, lots, médias, documents du RAG, souvenirs,
+  discussions, jeux de données, projets) ; ce qui porte un SAVOIR-FAIRE (fonction, consigne, prononciation, pipeline), le
+  verrou seul ; un modèle, une librairie, une app, aucun. Domicile proposé : `ScopedVisibility`, que ces familles partagent
+  déjà, chacune déclarant les niveaux qu'elle offre ; les manifestes, dans leur enveloppe (`manifests/envelope.py`).
+- **Où elle se vérifie** : l'admission d'un modèle distant, la porte `privacy/gate`, le partage, les sorties, les outils de
+  l'assistant et du serveur MCP. ⚠ Une session de développement lit le DISQUE sans passer par ces portes : il y faut aussi un
+  hook de lecture.
+- ⏳ `decision:protection-local-seul` « Données sensibles » s'arrête-t-il aux hébergements souverains, ou un troisième niveau « sur cette machine seulement » est-il offert ?
+- ⏳ `decision:protection-partages-donnes` protéger un élément déjà partagé : proposer de retirer ses partages par le geste existant, ou refuser tant qu'il en a ?
+- ⏳ `decision:protection-familles` le partage ci-dessus (deux niveaux pour une donnée, le verrou seul pour un savoir-faire) et le mot « Verrouillée » conviennent-ils ?
+
 ### Transcriber — exports + archétype d'export (2026-06-19)
 - **Bugs export corrigés** : DOCX (`HttpResponse` non importé dans `views.py`), PDF (curseur `multi_cell` qui dérive → `new_x="LMARGIN"` ; texte FR), diarisation rendue conditionnellement (labels si `speaker_id`, sinon timecode seul).
 - **PDF = police Unicode DejaVuSans** bundlée (`wama/common/assets/fonts/`) enregistrée dans `_make_pdf` → français préservé (fini le `_sanitize_for_latin1` lossy, désormais passthrough quand DejaVu actif). Fallback Helvetica+sanitize si police absente.

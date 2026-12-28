@@ -993,6 +993,9 @@ def write_edited(found, item, field: str, value, user, *, finished: bool = False
                 stale = sorted(({found.reruns} if rewritten else set()) | pipeline.refresh(item))
         except Exception:
             stale = []
+    if changed or finished:             # « Terminer » refait les lignes de l'app sans que le texte ait bougé
+        from wama.common.services import fork_follow
+        fork_follow.changed(item)
     return {'value': value, 'stale': stale, 'finished': finished,
             'token': edit_lock.state_token(value), 'field': field, 'propagated': propagated,
             'history': card_history.counts(item)}

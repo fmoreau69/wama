@@ -1039,6 +1039,7 @@ def share_with_person(user, target, element_model, recipient, level: str = 'read
     if family is not None and getattr(family, 'share_needs_acceptance', False):
         return _offer_to_person(user, target, recipient, mode, surface, family, until=until)
     changed = None                      # le mode d'avant, quand un partage en vigueur change de mode
+    from wama.common.services import fork_follow
     from wama.common.services.card_transfer import lots_kept_true
     with transaction.atomic(), lots_kept_true(objects, user):   # collaborer sur une card n'ouvre pas ses sœurs
         for obj in objects:
@@ -1079,6 +1080,8 @@ def share_with_person(user, target, element_model, recipient, level: str = 'read
             if subjects.get(obj.pk):
                 _record_consent(user, obj, PERSON_SCOPE, None, None, subjects[obj.pk])
         followed = follow_content(target, recipient)
+        if level != ObjectGrant.LEVEL_READ:
+            fork_follow.right_given(objects)
 
     what = ("vous voyez ce qu'il contient" + (", et pouvez en modifier les réglages et le relancer ; le "
                                               "rangement et la suppression restent à son propriétaire"

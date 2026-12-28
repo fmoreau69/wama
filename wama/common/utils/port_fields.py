@@ -389,6 +389,7 @@ def store_port_inputs(element, port: str, received) -> int:
             # Le fichier du port est REMPLACÉ : les gestes posés sur l'ancien (sa ligne d'emploi,
             # sans fichier) n'ont plus d'objet.
             _rows(element, canonical_port(element, port)).delete()
+            _followed(element)
         return 1 if received else 0
     from wama.common.models import ElementInput
     from wama.common.services.process_runs import address
@@ -414,7 +415,14 @@ def store_port_inputs(element, port: str, received) -> int:
             # La PROVENANCE d'un fichier désigné, sous le nom du PORT (rien pour un téléversement :
             # il n'a pas de source dans WAMA) — comme `ReceivedInput.assign` pour une colonne.
             item.record(element, port_provenance_field(port, rank))
+    _followed(element)
     return len(received)
+
+
+def _followed(element) -> None:
+    """L'entrée de `element`, ou un geste posé sur elle, vient de changer : ses versions la suivent (`fork_follow`)."""
+    from wama.common.services import fork_follow
+    fork_follow.changed(element)
 
 
 def store_received_ports(request, user, element, app_name: str, ports=None) -> str:
@@ -526,12 +534,12 @@ def forget_port_provenance(element, port) -> int:
     return forget_provenance(element, port, ranks=True)
 
 
-def copy_inputs(source, target, *, own_files=False) -> int:
+def copy_inputs(source, target, *, own_files=False, port=None) -> int:
     """La copie d'une card (`duplicate_instance`) porte les mêmes entrées : chaque ligne recopiée sur
     la copie — le MÊME fichier, partagé comme celui d'une colonne ; `own_files` (la copie d'une card
     REÇUE) : le fichier est recopié chez le propriétaire de la copie, qui ne désigne plus que les
-    siens ; une fonction `(chemin) -> bool` ne recopie que ceux dont elle dit vrai. Rend le nombre de
-    lignes recopiées ; ne lève jamais."""
+    siens ; une fonction `(chemin) -> bool` ne recopie que ceux dont elle dit vrai. `port` : celui-là seul.
+    Rend le nombre de lignes recopiées ; ne lève jamais."""
     copied = 0
     try:
         from django.core.files import File
@@ -539,7 +547,7 @@ def copy_inputs(source, target, *, own_files=False) -> int:
         from wama.common.services.light_inputs import read_path
         from wama.common.services.process_runs import address
         from wama.common.utils.media_paths import note_copy
-        for row in input_rows(source):
+        for row in input_rows(source, port):
             # La copie garde l'EMPLOI : le fichier et ce que la card en fait (ses gestes).
             new = ElementInput(**address(target), port=row.port, rank=row.rank,
                                original_name=row.original_name, user_id=target.user_id,
@@ -771,6 +779,7 @@ def store_port_edits(element, port: str, track: str, edits, rank: int = 0) -> di
     if not name:
         raise ValueError(f"le port « {port} » ne porte aucun fichier au rang {rank}")
     with transaction.atomic():
+        _followed(element)                            # à l'enregistrement de cette transaction
         kept = port_edits(element, port, rank)        # des gestes périmés ne se reportent pas
         kept.pop(str(track), None)
         if edits:

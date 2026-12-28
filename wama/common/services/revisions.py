@@ -311,6 +311,9 @@ def record_revision(app_id: str, item, *, origin: str = 'process', user=None, ou
             logger.warning("[revisions] numéro introuvable pour %s", target)
             return None
         apply_limit(app_id, item)
+        if origin != ItemRevision.ORIGIN_PROCESS:            # un passage : le squelette le dit une fois la card rendue
+            from wama.common.services import fork_follow
+            fork_follow.changed(item)
         return revision
     except Exception as exc:
         logger.debug("[revisions] révision non enregistrée (%s: %s)", type(exc).__name__, exc)

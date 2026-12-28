@@ -1402,6 +1402,57 @@ class InspectorSavesThroughTheCommonPathTest(SimpleTestCase):
         self.assertNotIn('duration', body, 'a held line is not posted')
         self.assertEqual('quality_intent', body.get('replace_own'), 'the line-by-line choice travels')
 
+    def test_only_what_the_person_touched_leaves_a_card_once_shown(self):
+        """2026-12-28 : a page opened a while ago shows values that changed since — a version follows its original
+        (`fork_follow`), a card is worked on by two. Posting them all put the former ones back, in her name."""
+        def touched(now, shown, held=None):
+            sides = ', '.join(json.dumps(side) for side in (now, shown, held or shown))
+            return self.v8.eval(f'JSON.parse(JSON.stringify(window.WamaParams.touched({sides})))')
+        self.v8.eval((JS / 'wama-params.js').read_text(encoding='utf-8'))
+        now = {'model': 'a', 'steps': 9, 'kinds': ['x', 'y'], 'on': False}
+        self.assertEqual({'steps': 9}, dict(touched(now, {**now, 'steps': 1})))
+        self.assertEqual({'kinds'}, set(dict(touched(now, {**now, 'kinds': ['x']}))))
+        self.assertEqual({}, dict(touched(now, now)))
+        self.assertEqual(set(now), set(dict(touched(now, None))), 'nothing known of what was shown : all of it')
+        self.assertEqual({'on'}, set(dict(touched(now, {k: v for k, v in now.items() if k != 'on'}))))
+        # What the card holds is read as text ; a menu that fell back on another value than the card's is sent.
+        self.assertEqual({}, dict(touched(now, now, {'model': 'a', 'steps': '9', 'kinds': '["x", "y"]', 'on': 'False'})))
+        self.assertEqual({'model': 'a'}, dict(touched(now, now, {**now, 'model': 'gone'})))
+        inspector, params = ((JS / name).read_text(encoding='utf-8') for name in ('wama-inspector.js', 'wama-params.js'))
+        self.assertIn('if (cfg.filled) cfg.filled(id, held);', inspector)
+        self.assertIn('if (card) shown = read(host);', params)
+        # The state of a two-state prompt is nothing without its text : back to one's own, unchanged, it leaves too.
+        self.assertIn('if (t.name in all) fd.set(t.name, all[t.name]);', params)
+
+    def test_the_panel_sends_what_changed_since_it_showed_the_card(self):
+        self.v8.eval((JS / 'wama-params.js').read_text(encoding='utf-8'))
+        read = lambda shown: ('panel: {read: function () { return Object.assign({}, now); }, '  # noqa: E731
+                              'apply: function () {}}, cardSettings: function () { return ' + shown + '; },')
+        self.v8.eval("var now = {model: 'a', quality_intent: 40};")
+        self.assertEqual({'model', 'quality_intent'}, set(dict(self._save('saveItem(7)', own=read('{}'))[0]['body'])))
+        out = self.v8.eval(f"""(function () {{
+            sent.length = 0;
+            var page = savePage(), card = page.queue.querySelector('[data-id="7"]');
+            window.WamaApp.sendLine = function () {{           // each leaves at once : what it carries is measured
+              return Object.assign(function (send) {{ return send(''); }}, {{leave: function () {{}}}}); }};
+            card.dataset = {{id: '7'}};
+            card.classList = {{add: function () {{}}, remove: function () {{}}, contains: function () {{ return false; }}}};
+            card.querySelectorAll = function () {{ return []; }}; card.querySelector = function () {{ return null; }};
+            page.queue.contains = function () {{ return true; }};
+            var api = window.WamaInspector.initFromSchema({{
+              queueContainer: page.queue, panelContainer: page.panel, {read("{model: 'a', quality_intent: '40'}")}
+              schema: [{{name: 'model'}}, {{name: 'quality_intent'}}]}});
+            api.selectItem(7);
+            api.saveItem(7);
+            var nothing = sent.length;
+            now.quality_intent = 70;
+            api.saveItem(7);
+            now.model = 'b';
+            api.saveItem(7);                         // the former is not confirmed : everything leaves
+            return JSON.stringify([nothing, sent.map(function (s) {{ return s.body; }})]);
+        }})()""")
+        self.assertEqual([0, [[['quality_intent', '70']], [['model', 'b'], ['quality_intent', '70']]]], json.loads(out))
+
     def test_a_batch_is_saved_on_the_route_of_its_mother(self):
         sent = self._save('saveBatch(12)')
         self.assertEqual(['/composer/batch/12/update/'], [s['url'] for s in sent])
@@ -1446,8 +1497,9 @@ class InspectorSavesThroughTheCommonPathTest(SimpleTestCase):
         base = (JS / 'wama-app-base.js').read_text(encoding='utf-8')
         self.assertEqual(1, base.count("'Réglage refusé par le serveur'"))
         # Its definition, its two callers, and its OWN retry once the 409 question is answered
-        # (2026-12-09, a gesture of another account : `confirm`) — no other caller posts by hand.
-        self.assertEqual(4, base.count('postSettings('), 'its definition, its retry and its two callers')
+        # (2026-12-09, a gesture of another account : `confirm`), and a step of the history (2026-12-27) — no other
+        # caller posts by hand.
+        self.assertEqual(5, base.count('postSettings('), 'its definition, its retry, the history and its two callers')
         # …the retry keeps what reads the answer of a gesture done (`onDone`, 2026-12-10 : the card
         # BORN of a segment's extraction).
         self.assertIn('return postSettings(url, JSON.stringify(Object.assign(asked, { confirm: true })), onDone);', base)

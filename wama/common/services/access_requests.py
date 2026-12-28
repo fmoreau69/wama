@@ -254,10 +254,12 @@ def answer(owner, grant: ObjectGrant, accept: bool, consent: bool = False) -> di
         grant.answered_at = timezone.now()
         grant.save(update_fields=['state', 'granted_by', 'answered_at'])
         if accept and grant.level in SETTLED:
+            from wama.common.services import fork_follow
             from wama.common.services.card_transfer import settle_right
             from wama.common.services.sharing import follow_content
             worked = settle_right(grant, obj, owner)
             follow_content(obj, grant.beneficiary)
+            fork_follow.right_given([obj])
     if not accept:
         notify_in_app([grant.beneficiary], 'access_request_refused',
                       f"{owner.username} a refusé votre demande",

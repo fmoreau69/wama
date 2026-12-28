@@ -243,13 +243,16 @@ def _born(user, original):
     from wama.common.utils.detail_registry import DetailRegistry
     for box in file_beside(user, DetailRegistry.surface_or_label(type(original)), original, batch_of(original), fork):
         _tell_left_out(user, original, fork, box)
+    from wama.common.services import fork_follow
+    fork_follow.photograph(original, type(fork)._base_manager.get(pk=fork.pk))
     return fork
 
 
-def _carry_results(original, fork) -> None:
+def _carry_results(original, fork, *, trace: bool = True) -> None:
     """Ce qui fait d'un résultat autre chose qu'une valeur : ses lignes de process, les lignes qui n'existent
     que pour lui (les tours de parole), et la trace du passage qui l'a rendu — sans elle, une version gardée
-    prendrait les réglages d'après le changement pour ceux qui l'ont produit (`revisions.keep_version`)."""
+    prendrait les réglages d'après le changement pour ceux qui l'ont produit (`revisions.keep_version`). `trace` : ce
+    passage est neuf pour la version (`fork_follow` : une correction en cours de l'originale n'en est pas un de plus)."""
     from wama.common.models import ProcessRun
     from wama.common.services import process_runs, revisions
     from wama.common.utils.detail_registry import DetailRegistry
@@ -262,7 +265,7 @@ def _carry_results(original, fork) -> None:
             revisions._row_from(rel.related_model, revisions._row_data(row, ()), {rel.field.name: fork})
             for row in getattr(original, rel.get_accessor_name()).all()])
     surface = DetailRegistry.surface_or_label(type(original))
-    last = revisions.current_revision(surface, original)
+    last = revisions.current_revision(surface, original) if trace else None
     if last is not None:
         revisions.record_revision(surface, fork, origin=last.origin, user=last.user, model_keys=last.model_keys,
                                   instruction=last.instruction, settings=last.settings)

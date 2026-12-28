@@ -361,6 +361,8 @@ def settings_saved(item, touched, *, before=None, user=None, place: str = 'setti
     # Un réglage revenu à sa valeur du lancement : l'étape qu'il avait périmée ne l'est plus (2026-12-27).
     from wama.common.services.process_pipeline import settle_card
     settle_card(item)
+    from wama.common.services import fork_follow
+    fork_follow.changed(item)
 
 
 def _content_is_a_setting(item) -> bool:

@@ -50,7 +50,11 @@ PLACES = {
     'settings': "Réglages",
     'batch': "Réglages du lot",
     'migrated': "Avant l'historique",
+    'original': "L'originale",
 }
+#: Le lieu d'un geste DESCENDU de l'originale dans la version d'une personne (`fork_follow`, 2026-12-28) : fait par
+#: quelqu'un d'autre, ailleurs — il est figé, ↶ ne défait que ce que la personne a fait chez elle.
+ORIGINAL = 'original'
 #: Les lieux qu'une PAGE peut dire d'elle-même ; les autres se posent côté serveur (l'assistant, le
 #: Studio, l'adoption) — une page ne se fait pas passer pour eux.
 PAGE_PLACES = ('preview', 'edit', 'direct')
@@ -156,15 +160,19 @@ def _user(user):
 def record(card, target: str, gesture: dict, *, user=None, place: str = '', version: int = 0):
     """Range un geste FAIT sur la cible `target` — ce qu'on y avait défait ne se rétablit plus (les
     autres cibles gardent le leur). À appeler dans la transaction de l'écriture, la card verrouillée.
+    Un geste descendu de l'originale (`ORIGINAL`) entre FIGÉ, et laisse rétablir ce que la personne a défait.
     Rend la ligne, None quand la table n'est pas encore là."""
     from wama.common.models import CardGesture
     if not ready():
         return None
-    _rows(card, version).filter(target=target, state=CardGesture.UNDONE).delete()
+    descended = place == ORIGINAL
+    if not descended:
+        _rows(card, version).filter(target=target, state=CardGesture.UNDONE).delete()
     rank = _next(card, version)
     return CardGesture.objects.create(
         **address(card), version=version, seq=rank, acted=rank, target=target,
-        place=place if place in PLACES else '', user=_user(user), gesture=gesture)
+        place=place if place in PLACES else '', user=_user(user), gesture=gesture,
+        **({'state': CardGesture.FROZEN} if descended else {}))
 
 
 #: Ce que l'historique garde de gestes FAITS par cible (Fabien, 2026-12-09 : « 1000 gestes me
@@ -354,6 +362,9 @@ def step(card, *, redo: bool = False, target: str = None, count: int = 1, every:
     if not version and touched != [setting_changes.TARGET]:      # une coupe, une image clé : les réglages, `write` l'a fait
         from wama.common.services.process_pipeline import settle_card
         settle_card(type(card)._base_manager.get(pk=card.pk))
+    if not redo and not version:
+        from wama.common.services import fork_follow
+        fork_follow.given_back(card, picked)       # son propre geste défait : ce qu'il touchait suit de nouveau l'originale
     return {'action': 'redo' if redo else 'undo', 'count': len(picked), 'targets': touched,
             'counts': counts(card, version), 'settled': rewritten_fields,
             **({'settings_changed': setting_changes.by_setting(changes)} if changes else {})}
@@ -541,6 +552,39 @@ def totals(card, version: int = 0) -> dict:
             'redo': rows.filter(state=CardGesture.UNDONE).count()}
 
 
+def _moved(source, target_card):
+    """`(cible, geste) -> geste` : un geste d'une piste de fichier désigne, sur la copie, le fichier qu'elle porte."""
+    from wama.common.utils.media_marks import PLACE_SEP, use_files
+    before, after = use_files(source), use_files(target_card)
+
+    def moved(target, gesture):
+        place = target.split(PLACE_SEP, 1)[0]
+        if (isinstance(gesture, dict) and before.get(place) and gesture.get('file') == before[place]
+                and after.get(place) and after[place] != before[place]):
+            return dict(gesture, file=after[place])
+        return gesture
+    return moved
+
+
+def descend(source, target_card, targets) -> int:
+    """L'état de ces cibles vient de descendre de l'originale `source` : leurs gestes, sur la version `target_card`,
+    sont désormais les siens — figés, au lieu `ORIGINAL`, à leur date et sous leur auteur. À appeler sous le verrou
+    de la version. Rend leur nombre."""
+    from wama.common.models import CardGesture
+    targets = list(targets)
+    if not ready() or not targets:
+        return 0
+    _rows(target_card).filter(target__in=targets).delete()
+    kept = list(_rows(source).filter(target__in=targets).exclude(state=CardGesture.UNDONE).order_by('seq'))
+    moved, rank = _moved(source, target_card), _next(target_card)
+    made = CardGesture.objects.bulk_create([
+        CardGesture(**address(target_card), version=0, seq=rank + n, acted=rank + n, target=row.target,
+                    place=ORIGINAL, user_id=row.user_id, state=CardGesture.FROZEN,
+                    gesture=moved(row.target, row.gesture)) for n, row in enumerate(kept)])
+    _dated(made, [row.created_at for row in kept])
+    return len(made)
+
+
 def copy(source, target_card) -> int:
     """La copie d'une card (`duplicate_instance`) porte le même historique que sa source — on défait
     sur la copie ce qu'on aurait défait sur la source, comme ses pistes. Un geste d'une piste de
@@ -551,18 +595,10 @@ def copy(source, target_card) -> int:
     champ écrit (`edit:<champ>`) ne la suit que si le champ y est le même — un résultat vidé par la
     copie (elle rejoue tout) n'a plus de quoi se défaire (2026-12-12). Ne lève jamais."""
     from wama.common.models import CardGesture
-    from wama.common.utils.media_marks import PLACE_SEP, use_files
     if not ready():
         return 0
     try:
-        before, after = use_files(source), use_files(target_card)
-
-        def moved(target, gesture):
-            place = target.split(PLACE_SEP, 1)[0]
-            if (isinstance(gesture, dict) and before.get(place) and gesture.get('file') == before[place]
-                    and after.get(place) and after[place] != before[place]):
-                return dict(gesture, file=after[place])
-            return gesture
+        moved = _moved(source, target_card)
 
         def same(target):
             if not target.startswith(EDIT_PREFIX):

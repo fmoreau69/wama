@@ -127,8 +127,9 @@ def _merged(item, values: dict, user, place: str) -> bool:
     from django.utils import timezone
     from wama.common.models import CardGesture
     from wama.common.services import card_history
-    last = card_history._rows(item).order_by('-acted').first()
-    if (last is None or last.target != TARGET or last.state != CardGesture.DONE or last.place != place
+    last, descended = card_history._rows(item).order_by('-acted').first(), place == card_history.ORIGINAL
+    if (last is None or last.target != TARGET or last.place != place
+            or last.state != (CardGesture.FROZEN if descended else CardGesture.DONE)
             or last.user_id != getattr(card_history._user(user), 'pk', None)
             or (timezone.now() - last.created_at).total_seconds() > MERGE_SECONDS
             or _launched_since(item, last.created_at)):
@@ -145,7 +146,8 @@ def _merged(item, values: dict, user, place: str) -> bool:
                 joined[name] = (start, now)
     except (KeyError, ValueError):
         return False                       # la colonne a changé entre-temps, hors de l'historique
-    card_history._rows(item).filter(target=TARGET, state=CardGesture.UNDONE).delete()     # la règle d'un geste neuf
+    if not descended:
+        card_history._rows(item).filter(target=TARGET, state=CardGesture.UNDONE).delete()     # la règle d'un geste neuf
     if not _tells(item, joined):
         last.delete()
         return True
@@ -434,7 +436,8 @@ def changes_by_others(groups, viewer, since=()) -> list:
     for model, held in by_model.items():
         where = {k: v for k, v in address(next(iter(held.values()))).items() if k != 'object_id'}
         for row in (CardGesture.objects.filter(**where, object_id__in=list(held), version=0, user__isnull=False)
-                    .exclude(user_id=viewer.pk).exclude(state=CardGesture.UNDONE).exclude(place='migrated')
+                    .exclude(user_id=viewer.pk).exclude(state=CardGesture.UNDONE)
+                    .exclude(place__in=('migrated', card_history.ORIGINAL))      # pas un travail fait sur CETTE card
                     .values_list('object_id', 'created_at', 'seq', 'pk')):
             found.setdefault((model, row[0]), []).append(row[1:])
     out = []

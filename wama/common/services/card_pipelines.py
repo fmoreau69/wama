@@ -171,6 +171,8 @@ def set_added(item, graph: dict | None, *, source: dict | None = None):
             **address(item), defaults={'body': body, 'source': dict(source or {})})
     item.__dict__[ADDED_ATTR] = body or None
     item.__dict__[BUILT_ATTR] = built
+    from wama.common.services import fork_follow
+    fork_follow.changed(item)
     return built
 
 

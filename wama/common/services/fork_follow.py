@@ -1,0 +1,610 @@
+"""
+Une VERSION suit l'originale (`WAMA_COLLABORATION §3bis.4`, étape 2, 2026-12-28 ; règle M1 de Fabien) : ce que la
+personne n'a pas changé chez elle continue de descendre — un réglage, une entrée, une piste, un résultat —, ce qu'elle
+a changé est à elle, un résultat qu'elle a relancé aussi, même si son passage échoue ou s'arrête. C'est la règle de la
+mère et de ses filles d'un lot (`batch_settings.own_settings`) : une valeur est PROPRE quand elle diffère de la référence ; celle que l'originale
+rejoint cesse de l'être.
+
+La référence est la PHOTO de ce que la version a reçu en dernier (`LineageLink.received`), prise à sa naissance
+(`photograph`) et remise à jour à chaque descente — même pour une valeur propre : la personne qui choisit exprès
+l'ancienne valeur de l'originale la garde. Défaire son propre geste, lui, rend la valeur au suivi (`given_back`).
+
+`changed(card)` se pose après toute écriture d'une card, là où chacune finit : les réglages
+(`batch_views.settings_saved`), les pistes (`setting_tracks._save`), les entrées et leurs gestes (`port_fields`), les
+étapes ajoutées (`card_pipelines.set_added`), une page d'édition (`surface_views.write_edited`), un résultat importé
+(`result_evaluation`), une révision hors passage, la fin d'un passage (`task_skeleton`). Rien n'est à écrire par app.
+La descente compare des ÉTATS : la rejouer ne change rien. Pendant qu'une version est traitée rien ne descend : son
+passage finirait sur une autre entrée que celle qu'il a commencée ; sa fin la rattrape.
+
+Se DÉTACHER : la version ne suit que tant que la personne peut encore changer l'originale (`scoping.can_change`). Partage
+retiré, originale effacée ou version cédée : elle reste, dans son état ; le droit rendu, elle rattrape."""
+from __future__ import annotations
+
+import logging
+from functools import partial
+
+from django.db import transaction
+
+logger = logging.getLogger(__name__)
+
+
+# ── Lire l'état d'une card ─────────────────────────────────────────────────────────────
+
+def _surface(card) -> str:
+    from wama.common.utils.detail_registry import DetailRegistry
+    return DetailRegistry.surface_or_label(type(card))
+
+
+def _fingerprint(value) -> str:
+    import json
+    from wama.common.services.revisions import json_safe, text_fingerprint
+    return text_fingerprint(json.dumps(json_safe(value), sort_keys=True, ensure_ascii=False))
+
+
+def _input_columns(model) -> set:
+    """Les colonnes FICHIER où la card range une entrée (`port_fields` : déclarées, ou homonymes d'un port)."""
+    from django.db.models import FileField
+    from wama.common.utils.app_modes import INPUT_TYPES
+    from wama.common.utils.port_fields import port_field_map
+    names = {*port_field_map(model).values(), *INPUT_TYPES}
+    return {f.name for f in model._meta.concrete_fields if f.name in names and isinstance(f, FileField)}
+
+
+def _result_columns(card) -> list:
+    """Les colonnes du résultat, corrections à la main comprises (ce qu'une page d'édition écrit, `Surface`)."""
+    from wama.common import surfaces
+    from wama.common.services import revisions
+    from wama.common.utils.output_formats import NATIVE_FIELD
+    model = type(card)
+    edited = [name for found in surfaces.surfaces_of(model._meta.app_label)
+              if found.model.lower() == model._meta.label_lower for name in (*found.fields, *found.also_edits)]
+    names = dict.fromkeys([*revisions._result_names(_surface(card), card), NATIVE_FIELD, *edited])
+    return [name for name in names if name in revisions._columns(model) and name not in _input_columns(model)]
+
+
+def _settings(card) -> dict:
+    """`{colonne ou option: valeur}` de tout ce que la card tient hors de ses fichiers et de son résultat : ses réglages
+    (`_setting_names`), qui descendent dès qu'ils changent, et ses FAITS (nom, durée, titre…), qui descendent avec
+    l'entrée ou le résultat dont ils parlent (`_descend_facts`). Jamais ce qu'une copie ne reçoit pas : sa visibilité,
+    son rôle, ses versions."""
+    from wama.common.services import revisions
+    from wama.common.services.setting_changes import _fields, _value
+    from wama.common.utils.port_fields import instruction_fields
+    aside = {*_result_columns(card), revisions.VERSIONS_FIELD, revisions.KEPT_FIELD, 'visibility', 'derived_role',
+             *(revisions._restored_facts(card) - set(instruction_fields(type(card)).values()))}
+    values = {name: _value(card, field) for name, field in _fields(type(card)).items() if name not in aside}
+    options = values.pop(revisions.OPTIONS_CONTAINER, None)
+    return {**(options if isinstance(options, dict) else {}), **values}
+
+
+def _gesture_rows(card):
+    from wama.common.services import card_history
+    from wama.common.services.setting_changes import TARGET
+    return card_history._rows(card).filter(target=TARGET) if card_history.ready() else ()
+
+
+def _setting_names(original) -> set:
+    """Ce qu'un réglage DÉCLARÉ nomme : le schéma de la card, ses options, ses consignes, le texte saisi — et ce qu'un
+    enregistrement de réglages a changé avec eux (la marque interne d'une app suit le réglage qui l'a posée)."""
+    from wama.common.services import revisions
+    from wama.common.services.setting_changes import _named
+    from wama.common.utils.port_fields import instruction_fields, typed_content_cache
+    model = type(original)
+    names = {*revisions.settings_snapshot(_surface(original), original), *instruction_fields(model).values(),
+             typed_content_cache(model)}
+    options = getattr(original, revisions.OPTIONS_CONTAINER, None)
+    names |= set(options) if isinstance(options, dict) else set()
+    for row in _gesture_rows(original):
+        names |= set(_named(row.gesture))
+    return names
+
+
+def _inputs(card) -> dict:
+    """`{colonne ou port de la table: [fichiers]}`."""
+    from wama.common.utils.port_fields import input_rows, table_ports
+    found = {name: [rel] if (rel := getattr(getattr(card, name), 'name', '') or '') else []
+             for name in _input_columns(type(card))}
+    rows = input_rows(card)
+    return {**found, **{port: [row.file.name for row in rows if row.port == port and row.file]
+                        for port in table_ports(card)}}
+
+
+def _tracks(card) -> dict:
+    """`{réglage: empreinte}` de ses pistes : courbe, mode, base."""
+    from wama.common.models import SettingTrack
+    from wama.common.services.process_runs import address
+    return {name: _fingerprint([keys, mode, history]) for name, keys, mode, history in
+            SettingTrack.objects.filter(**address(card)).values_list('name', 'keys', 'mode', 'history')}
+
+
+def _edits(card) -> dict:
+    """`{cible de l'historique: (port, rang, piste, gestes)}` — ce que la card fait des pistes de ses fichiers."""
+    from wama.common.utils.media_marks import PLACE_SEP, card_uses
+    from wama.common.utils.port_fields import input_rows, port_edits
+    if not any(row.edits for row in input_rows(card)):
+        return {}
+    return {f"{use['place']}{PLACE_SEP}{track}": (use['port'], use['rank'], track, edits)
+            for use in card_uses(card) if use['port'] is not None
+            for track, edits in port_edits(card, use['port'], use['rank']).items()}
+
+
+def _added(card) -> str:
+    """L'empreinte des étapes que la card ajoute au pipeline de son app. '' : aucune."""
+    from wama.common.services.card_pipelines import _rows
+    body = (_rows([card]).get(str(card.pk)) or (None, None))[0]
+    return _fingerprint(body) if body else ''
+
+
+def _files(card, names) -> dict:
+    """`{fichier: champ}` des résultats de la card."""
+    from wama.common.services import revisions
+    found = {}
+    for name in names:
+        value = getattr(card, name, None)
+        for rel in ([value.name] if getattr(value, 'name', '') else revisions._listed(card, name)):
+            found.setdefault(rel, name)
+    return found
+
+
+def _result(card, *, own: bool) -> dict:
+    """L'état du résultat : ses textes, ses lignes rattachées (tours de parole), ses fichiers — un fichier renommé ou mis
+    de côté l'est aussi dans la photo (`file_references.repoint`). Pour l'originale (`own` faux), son passage et ce que
+    son app dit de lui aussi (« correction terminée ») ; garder une version de la sienne n'est pas en changer."""
+    from wama.common.services import revisions
+    from wama.common.utils.batch_views import element_declaration
+    from wama.common.utils.port_fields import instruction_fields
+    names, last = _result_columns(card), None if own else revisions.current_revision(_surface(card), card)
+    linked = [[revisions._row_data(row, ()) for row in getattr(card, rel.get_accessor_name()).order_by('pk')]
+              for rel in revisions.linked_rows(type(card))]
+    facts = () if own else (set((element_declaration(type(card)) or {}).get('reset_on_duplicate') or ())
+                            - {*names, *instruction_fields(type(card)).values(), *revisions.RUN_FIELDS})
+    return {'number': last.number if last is not None else None,
+            'linked': _fingerprint(linked) if any(linked) else '',
+            'facts': _fingerprint({name: str(getattr(card, name, None)) for name in facts}) if facts else '',
+            'values': {name: _fingerprint(getattr(card, name, None)) for name in names
+                       if not revisions._carries_files(card, name)},
+            'files': sorted(_files(card, names))}
+
+
+def _differs(now: dict, got: dict) -> bool:
+    values = got.get('values') or {}
+    return (any(now[name] != got.get(name) for name in ('number', 'linked', 'facts'))
+            or bool(set(now['files']) - set(got.get('files') or ()))
+            or any(name in values and values[name] != held for name, held in now['values'].items()))
+
+
+# ── La photo ───────────────────────────────────────────────────────────────────
+
+def _photo(original, version, got: dict = None) -> dict:
+    """Ce que la version a reçu de l'originale telle qu'elle est ; `got` : la photo d'avant, dont on garde ce qui ne
+    descend pas (une colonne qu'aucun réglage ne nommait encore, un résultat qui n'est pas descendu)."""
+    names, settings = _setting_names(original), _settings(original)
+    source, own = _inputs(original), _inputs(version)
+    return {
+        'settings': settings if got is None else {
+            **settings, **{name: value for name, value in (got.get('settings') or {}).items() if name not in names}},
+        'inputs': {unit: {'own': own.get(unit) or [], 'source': files} for unit, files in source.items()},
+        'tracks': _tracks(original),
+        'edits': {target: _fingerprint(held[3]) for target, held in _edits(original).items()},
+        'pipeline': _added(original),
+        'result': {'own': _result(version, own=True), 'source': _result(original, own=False)} if got is None
+        else got.get('result')}
+
+
+def photograph(original, version) -> None:
+    """À la naissance de la version : elle vient de tout recevoir."""
+    from wama.common.services.forks import _links
+    _links(type(version), [version.pk], side='derived').update(received=_photo(original, version))
+
+
+# ── Ce qui est à la personne ───────────────────────────────────────────────────────────
+
+def _own(original, version, got: dict) -> dict:
+    """Ce que la personne a changé dans SA version, par nature. Une valeur égale à celle de l'originale n'est pas une
+    valeur propre, d'où qu'elle vienne."""
+    from wama.common.services import process_runs
+    present, here, held = _settings(original), _settings(version), got.get('settings') or {}
+    settings = {name for name in _setting_names(original) if name in here
+                and here[name] != present.get(name) and (name not in held or here[name] != held[name])}
+
+    def hers(now, source, received):
+        return now != received and now != source
+    tracks_here, tracks_there = _tracks(version), _tracks(original)
+    tracks = {name for name in {*tracks_here, *tracks_there}
+              if hers(tracks_here.get(name), tracks_there.get(name), (got.get('tracks') or {}).get(name))}
+    edits_here, edits_there = ({target: (line[0], _fingerprint(line[3])) for target, line in _edits(card).items()}
+                               for card in (version, original))
+    edits = {target for target in {*edits_here, *edits_there}
+             if hers(edits_here.get(target, (0, None))[1], edits_there.get(target, (0, None))[1],
+                     (got.get('edits') or {}).get(target))}
+    # Un fichier dont elle a marqué les pistes est à elle.
+    marked = {(edits_here.get(target) or edits_there[target])[0] for target in edits}
+    now, there, inputs = _inputs(version), _inputs(original), set()
+    for unit, files in now.items():
+        received = (got.get('inputs') or {}).get(unit) or {}
+        if unit in marked or _column_of(version, marked, unit) or (
+                files != (received.get('own') or []) and files != there.get(unit)):
+            inputs.add(unit)
+    result = (getattr(version, 'status', None) in process_runs.OPEN_STATES
+              or process_runs.lines(version).exclude(task_id='').exists()
+              or _differs(_result(version, own=True), (got.get('result') or {}).get('own') or {}))
+    added = _added(version)
+    return {'settings': settings, 'tracks': tracks, 'edits': edits, 'inputs': inputs, 'result': result,
+            'pipeline': added != (got.get('pipeline') or '') and added != _added(original)}
+
+
+def _column_of(card, ports, unit) -> bool:
+    from wama.common.utils.port_fields import port_field
+    return any(port_field(card, port) == unit for port in ports)
+
+
+# ── Descendre ───────────────────────────────────────────────────────────────────
+
+def changed(card) -> None:
+    """`card` vient d'être écrite : ses versions la suivent, une fois l'écriture enregistrée. Ne lève jamais : le geste
+    est fait, une descente qui échoue se journalise et se rattrape au changement suivant."""
+    if getattr(card, 'pk', None) is not None:
+        transaction.on_commit(partial(_followed_by_versions, type(card), card.pk), robust=True)
+
+
+def ended(card) -> None:
+    """Le passage de `card` a pris fin : ce qui attendait pendant qu'elle tournait descend, puis ses versions suivent."""
+    from wama.common.services.forks import _links
+    for link in _links(type(card), [card.pk], side='derived').values_list('pk', flat=True):
+        transaction.on_commit(partial(_caught_up, link), robust=True)
+    changed(card)
+
+
+def right_given(objects) -> None:
+    """Le droit de changer ces cards — ou celles de ces lots — vient d'être donné, par quelque porte que ce soit : la
+    version que la personne avait gardée rattrape. Une fois le droit enregistré, et sans jamais le défaire."""
+    transaction.on_commit(partial(_right_given, list(objects)), robust=True)
+
+
+def _right_given(objects) -> None:
+    from wama.common.services.card_transfer import lots_among
+    from wama.common.utils.batch_common import batch_elements
+    for card in [*objects, *(card for lot, model in lots_among(objects) for card in batch_elements(lot, model))]:
+        changed(card)
+
+
+def _followed_by_versions(model, pk) -> None:
+    from wama.common.services.forks import _links
+    for link in _links(model, [pk], side='source').order_by('pk').values_list('pk', flat=True):
+        _caught_up(link)
+
+
+def _caught_up(link_pk) -> None:
+    try:
+        catch_up(link_pk)
+    except Exception:
+        logger.warning('[versions] la version du lien %s ne suit pas l\'originale', link_pk, exc_info=True)
+
+
+def _both(link):
+    """`(originale, version)` tant que la version suit : les deux cards existent, elle est à qui l'a créée, et cette
+    personne peut encore changer l'originale. `(None, version)` sinon."""
+    from django.apps import apps
+    from wama.common.models import owner_id_of
+    from wama.common.utils.scoping import can_change
+    try:
+        model = apps.get_model(link.derived_app, link.derived_object_type)
+        found = model._base_manager.in_bulk([int(link.source_object_id), int(link.derived_object_id)])
+    except (LookupError, ValueError):
+        return None, None
+    original, version = found.get(int(link.source_object_id)), found.get(int(link.derived_object_id))
+    if version is None or original is None or link.user is None or owner_id_of(version) != link.user_id \
+            or not can_change(link.user, original):
+        return None, version
+    return original, version
+
+
+def catch_up(link_pk) -> bool:
+    """La version de ce lien reçoit ce que l'originale a de neuf, sauf ce qui est à la personne. Rend vrai si elle a
+    changé."""
+    from wama.common.models import LineageLink
+    from wama.common.services.process_runs import OPEN_STATES
+    from wama.common.utils.media_paths import copies_undone_on_failure
+    gone, moved = {}, []
+    with copies_undone_on_failure(), transaction.atomic():
+        link = LineageLink.objects.select_for_update(of=('self',)).select_related('user').filter(pk=link_pk).first()
+        original, version = _both(link) if link is not None else (None, None)
+        if original is None:
+            return False
+        version = type(version)._base_manager.select_for_update().get(pk=version.pk)
+        if getattr(version, 'status', None) in OPEN_STATES:
+            return False                # `ended` la rattrape
+        got = link.received
+        if got is None:                 # une version d'avant le suivi : elle suit à partir d'aujourd'hui
+            photograph(original, version)
+            return False
+        own = _own(original, version, got)
+        waiting = {}                    # ce qui n'a pas pu descendre se retente au changement suivant
+        moved += _descend_inputs(original, version, got, own, waiting)
+        moved += _descend_settings(original, version, own)
+        moved += _descend_tracks(original, version, own)
+        moved += _descend_edits(original, version, own, waiting)
+        moved += _descend_pipeline(original, version, own)
+        photo = _photo(original, version, got)
+        # Une entrée à elle garde la photo de ce qu'elle a remplacé : c'est à cela que la sienne se compare.
+        for nature, name in [*waiting, *(('inputs', unit) for unit in own['inputs'])]:
+            photo[nature].pop(name, None)
+            if name in (got.get(nature) or {}):
+                photo[nature][name] = got[nature][name]
+        if not own['result'] and _result_ready(original, got):
+            gone = _descend_result(original, version, got)
+            photo['result'] = {'own': _result(version, own=True), 'source': _result(original, own=False)}
+            moved.append('result')
+        laid = 'result' in moved or any(unit in photo['inputs'] for unit in moved)
+        if laid:
+            photo['settings'].update(_descend_facts(original, version, got))
+        if photo != got:
+            LineageLink.objects.filter(pk=link.pk).update(received=photo)
+    if moved:
+        _settled(version, gone, measured=laid)
+        changed(version)                # sa version peut en avoir, elle aussi
+    return bool(moved)
+
+
+def _descend_inputs(original, version, got, own, waiting) -> list:
+    """Les entrées remplacées chez l'originale. Le fichier que la version lâche est libéré pour qui il appartient ; un
+    fichier que rien ne lit (dossier connecté coupé), ou dont la copie échoue, attend."""
+    from wama.common.utils.media_paths import copies_undone_on_failure
+    there, moved = _inputs(original), []
+    for unit, files in there.items():
+        received = (got.get('inputs') or {}).get(unit) or {}
+        if unit in own['inputs'] or files == received.get('source', []):
+            continue
+        if not all(map(_readable, files)):
+            waiting['inputs', unit] = True
+            continue
+        try:
+            with copies_undone_on_failure(), transaction.atomic():
+                _lay_input(original, version, unit, files)
+        except OSError as failed:
+            logger.warning('[versions] entrée %s de %s non descendue : %s', unit, version.pk, failed)
+            waiting['inputs', unit] = True
+            if unit in _input_columns(type(version)):       # la base est revenue à son fichier, l'instance aussi
+                version.refresh_from_db(fields=[unit])
+            continue
+        moved.append(unit)
+    return moved
+
+
+def _lay_input(original, version, unit, files) -> None:
+    from wama.common.utils import port_fields, queue_duplication
+    from wama.common.utils.provenance import copy_provenance, forget_provenance
+    named = {unit}
+    if unit in _input_columns(type(version)):
+        queue_duplication.release_card_file(version, unit)
+        setattr(version, unit, files[0] if files else '')
+        version.save(update_fields=[unit])
+        forget_provenance(version, unit)
+        queue_duplication._copy_files_to(version, version.user, only=lambda rel: (
+            rel in files and queue_duplication._not_in_media(rel)))
+        if any(map(queue_duplication._not_in_media, _inputs(version)[unit])):
+            raise OSError('ce fichier n\'a pas pu être recopié')
+    else:
+        rows = list(port_fields.input_rows(original, unit))
+        named = {port_fields.port_provenance_field(row.port, row.rank) for row in rows}
+        port_fields.release_inputs(version, unit)
+        port_fields.forget_port_provenance(version, unit)
+        if port_fields.copy_inputs(original, version, own_files=queue_duplication._not_in_media,
+                                   port=unit) < len(rows):
+            raise OSError('les fichiers de ce port n\'ont pas tous pu être recopiés')
+    copy_provenance(original, version, fields=named)
+
+
+def _descend_pipeline(original, version, own) -> list:
+    from wama.common.services import card_pipelines
+    if own['pipeline'] or _added(original) == _added(version):
+        return []
+    if not card_pipelines.copy(original, version):
+        card_pipelines.forget(version)
+    return ['pipeline']
+
+
+def _readable(rel: str) -> bool:
+    import os
+    from wama.common.services.light_inputs import read_path
+    return os.path.isfile(read_path(rel))
+
+
+def _descend_settings(original, version, own) -> list:
+    from wama.common.services import card_history
+    from wama.common.services.revisions import OPTIONS_CONTAINER
+    from wama.common.services.setting_changes import _fields
+    from wama.common.utils.batch_views import columns_snapshot, settings_saved
+    present, here, fields = _settings(original), _settings(version), _fields(type(version))
+    laid = {name: present[name] for name in _setting_names(original) - own['settings']
+            if name in present and here.get(name) != present[name]}
+    if not laid:
+        return []
+    before, names, options = columns_snapshot(version), [], {}
+    for name, value in laid.items():
+        if name in fields:
+            setattr(version, name, fields[name].to_python(value))
+            names.append(fields[name].name)
+        else:
+            options[name] = value
+    if options:
+        setattr(version, OPTIONS_CONTAINER, {**(getattr(version, OPTIONS_CONTAINER, None) or {}), **options})
+        names.append(OPTIONS_CONTAINER)
+    version.save(update_fields=names)
+    last = _gesture_rows(original).select_related('user').order_by('-acted').first() if card_history.ready() else None
+    settings_saved(version, names, before=before, place=card_history.ORIGINAL,
+                   user=last.user if last is not None and last.user else original.user)
+    return sorted(laid)
+
+
+def _descend_facts(original, version, got) -> dict:
+    """Le nom, la durée, les dimensions, le titre… de ce qui vient de descendre : la même règle, colonne par colonne —
+    un titre que la personne a changé reste le sien. Écrits sans signal : rien n'est à refaire pour eux. Rend ce que
+    l'originale en dit, pour la photo."""
+    from wama.common.services.setting_changes import _fields
+    held, here, present = got.get('settings') or {}, _settings(version), _settings(original)
+    fields = _fields(type(version))
+    names = {name for name in set(present) - _setting_names(original)
+             if name in fields and present[name] != held.get(name)}
+    laid = {name: fields[name].to_python(present[name]) for name in names if here.get(name) == held.get(name)}
+    if laid:
+        type(version)._base_manager.filter(pk=version.pk).update(**laid)
+        version.refresh_from_db(fields=[fields[name].name for name in laid])
+    return {name: present[name] for name in names}
+
+
+def _descend_tracks(original, version, own) -> list:
+    from wama.common.services import card_history, setting_tracks
+    here, there = _tracks(version), _tracks(original)
+    moved = [name for name in {*here, *there} if name not in own['tracks'] and here.get(name) != there.get(name)]
+    for name in moved:
+        setting_tracks.descend(original, version, name)
+    targets = [f'{setting_tracks.TRACK_PREFIX}{name}' for name in moved]
+    card_history.descend(original, version, targets)
+    return targets
+
+
+def _descend_edits(original, version, own, waiting) -> list:
+    from wama.common.services import card_history
+    from wama.common.utils.port_fields import store_port_edits
+    here, there, moved = _edits(version), _edits(original), []
+    for target in {*here, *there} - own['edits']:
+        edits = there[target][3] if target in there else []
+        if edits == (here[target][3] if target in here else []):
+            continue
+        port, rank, track = (there.get(target) or here[target])[:3]
+        try:
+            store_port_edits(version, port, track, edits, rank)
+        except ValueError:              # la personne a une autre entrée sur ce port, ou l'entrée attend
+            waiting['edits', target] = True
+            continue
+        moved.append(target)
+    card_history.descend(original, version, moved)
+    return moved
+
+
+def _result_ready(original, got) -> bool:
+    return (getattr(original, 'status', None) == 'SUCCESS'
+            and _differs(_result(original, own=False), (got.get('result') or {}).get('source') or {}))
+
+
+def _descend_result(original, version, got):
+    """Le résultat neuf de l'originale devient celui de la version, comme à sa naissance : pointé, avec ses lignes de
+    process et la trace du passage. Rien n'est gardé de celui qu'il remplace : la personne n'y avait pas touché, et ses
+    versions gardées n'ont pas à céder leur place aux brouillons d'un autre. Rend `{fichier lâché: champ}`."""
+    from django.db.models import FileField
+    from wama.common.services import card_history, process_runs, revisions
+    from wama.common.services.forks import _carry_results
+    from wama.common.utils.port_fields import instruction_fields
+    model, surface = type(version), _surface(version)
+    columns = revisions._columns(model)
+    names = list(dict.fromkeys([*_result_columns(original), *_result_columns(version)]))
+    before = _files(version, names)
+    facts = revisions._restored_facts(original) - set(instruction_fields(model).values())
+    copied = [name for name in dict.fromkeys([*names, *facts, 'status', 'progress', 'error_message'])
+              if name in columns and name not in _input_columns(model)]
+    values = {name: columns[name].value_from_object(original) for name in copied}
+    for name in copied:
+        if isinstance(columns[name], FileField):                 # pointé, jamais recopié
+            values[name] = getattr(values[name], 'name', '') or (None if columns[name].null else '')
+    model._base_manager.filter(pk=version.pk).update(**values)
+    version.refresh_from_db()
+    process_runs.lines(version).delete()
+    for rel in revisions.linked_rows(model):
+        rel.related_model._default_manager.filter(**{rel.field.name: version}).delete()
+    number = (((got.get('result') or {}).get('source')) or {}).get('number')
+    last = revisions.current_revision(surface, original)
+    _carry_results(original, version, trace=last is not None and last.number != number)
+    card_history.descend(original, version, [f'{card_history.EDIT_PREFIX}{name}' for name in names])
+    after = _files(version, names)
+    return {rel: name for rel, name in before.items() if rel not in after}
+
+
+def _settled(version, gone: dict, *, measured: bool) -> None:
+    """Une fois la descente enregistrée : les étapes revenues à leur lancement ne sont plus périmées, le résultat se
+    mesure contre la référence du moment (`measured`), et les fichiers que plus rien ne désigne partent. Ceux de
+    l'originale sont un résultat qu'ELLE a remplacé — mis de côté pour cette seule version —, pas un fichier à annoncer."""
+    from wama.common.services.process_pipeline import settle_card
+    from wama.common.services.result_evaluation import evaluate
+    from wama.common.utils.queue_duplication import drop_replaced
+    for rel, field in gone.items():
+        drop_replaced(version, rel, field)
+    settle_card(version)
+    if measured:
+        evaluate(_surface(version), version)
+
+
+def given_back(card, undone) -> None:
+    """La personne vient de DÉFAIRE ses gestes `undone` sur sa version : ce qu'aucun autre geste à elle ne touche suit de
+    nouveau l'originale. Un geste reçu à la naissance qu'elle défait est, lui, un choix de sa part."""
+    from wama.common.models import CardGesture
+    from wama.common.services import card_history
+    from wama.common.services.forks import _links
+    from wama.common.services.setting_changes import TARGET, _named
+    link = _links(type(card), [card.pk], side='derived').first()
+    if link is None:
+        return
+
+    def touched(row):
+        return set(_named(row.gesture)) if row.target == TARGET else {row.target}
+
+    def hers(row):
+        return row.place not in (card_history.ORIGINAL, 'migrated') and row.created_at > link.created_at
+    given = set().union(*(touched(row) for row in undone if hers(row)))
+    for row in card_history._rows(card).filter(target__in={row.target for row in undone}):
+        if row.place != card_history.ORIGINAL and hers(row) == (row.state != CardGesture.UNDONE):
+            given -= touched(row)       # un geste à elle encore fait, ou un geste reçu qu'elle a défait
+    from wama.common.utils.port_fields import port_field, typed_content_cache, typed_content_port
+    if typed_content_cache(card) in given:      # le texte saisi est le fichier de son port : l'un et l'autre reviennent
+        port = typed_content_port(card)
+        given |= {port, port_field(card, port)} - {None, ''}
+    if given:       # une fois le geste enregistré : la descente verrouille le lien avant la card, défaire l'inverse
+        transaction.on_commit(partial(_followed_again, link.pk, given), robust=True)
+
+
+def _followed_again(link_pk, given) -> None:
+    """Ce que la version porte de `given` passe pour REÇU, dans sa photo : cela suit de nouveau, dès maintenant, ou plus
+    tard si elle est en cours ou si le droit est retiré."""
+    from wama.common.models import LineageLink
+    with transaction.atomic():
+        link = LineageLink.objects.select_for_update(of=('self',)).select_related('user').filter(pk=link_pk).first()
+        version = _both(link)[1] if link is not None else None
+        if version is None or link.received is None:
+            return
+        photo = link.received
+        now = {'settings': _settings(version),
+               'tracks': {f'setting:{name}': held for name, held in _tracks(version).items()},
+               'edits': {target: _fingerprint(line[3]) for target, line in _edits(version).items()}}
+        photo['settings'].update({name: now['settings'][name] for name in given if name in now['settings']})
+        photo['inputs'].update({unit: {'own': files, 'source': None} for unit, files in _inputs(version).items()
+                                if unit in given})
+        for nature in ('tracks', 'edits'):
+            for target in given:
+                name = target.removeprefix('setting:') if nature == 'tracks' else target
+                photo[nature].pop(name, None)
+                if target in now[nature]:
+                    photo[nature][name] = now[nature][target]
+        LineageLink.objects.filter(pk=link_pk).update(received=photo)
+    _caught_up(link_pk)
+
+
+# ── Le dire ────────────────────────────────────────────────────────────────────
+
+def said(link) -> str:
+    """Ce que « Filiation » ajoute à « Votre version de … » : si elle suit, et ce qui est à la personne. '' sans photo."""
+    from wama.common.services.setting_changes import _schema
+    from wama.common.utils.media_marks import _place_label
+    from wama.common.utils.port_fields import port_field_map
+    original, version = _both(link)
+    if version is None or link.received is None:
+        return ''
+    if original is None:
+        return 'ne suit plus l\'originale'
+    own, schema = _own(original, version, link.received), _schema(version)
+    ports = {field: port for port, field in port_field_map(version).items()}
+    names = [schema[name].get('label') or name for name in schema
+             if name in own['settings'] or name in own['tracks']]
+    names += ['les étapes ajoutées'] if own['pipeline'] else []
+    names += [_place_label(version, ports.get(unit, unit)) for unit in sorted(own['inputs'])]
+    names += ['le résultat'] if own['result'] else []
+    return 'suit l\'originale' + (f", sauf : {', '.join(dict.fromkeys(names))}" if names else '')

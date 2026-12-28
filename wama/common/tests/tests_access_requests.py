@@ -6,6 +6,7 @@ collaboration ouvre l'originale, la MODIFICATION donne à chacun sa version (202
 """
 import shutil
 import tempfile
+from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
@@ -390,6 +391,11 @@ class OwnVersionAcrossTheFleetTest(TestCase):
                 self.assertEqual(404, self.client.post(reverse(delete_route, args=[card.pk])).status_code)
                 checked += 1
         self.assertGreaterEqual(checked, 10, f'too few apps measured: {checked}')
+
+
+def fork_follow_link(own):
+    from wama.common.services.forks import _links
+    return _links(type(own), [own.pk], side='derived').get()
 
 
 class OwnVersionTest(TestCase):
@@ -792,6 +798,7 @@ class OwnVersionTest(TestCase):
     def test_the_trace_of_what_made_the_result_is_born_with_it(self):
         from wama.common.models import ProcessRun
         from wama.common.services import process_runs, revisions
+        from wama.common.models import ItemRevision
         from wama.common.services.forks import take
         for node, status in (('main', 'SUCCESS'), ('summary', 'RUNNING')):
             ProcessRun.objects.create(**process_runs.address(self.card), node_id=node, process_key='describer',
@@ -949,6 +956,616 @@ class OwnVersionTest(TestCase):
             request_access(self.anna, self.card, 'fork', surface='describer')
         (mine,) = self._queue(self.owner)
         self.assertIn('Modification', mine['share_label'])
+
+    # ── What they have not changed keeps following the original (`services/fork_follow.py`) ─────────────
+
+    def _born(self, card=None, person=None):
+        from wama.common.services.forks import take
+        card, person = card or self.card, person or self.anna
+        self._share(card, person)
+        return take(person, card)
+
+    def _by(self, user, card, **values):
+        """A settings gesture through the route, what waits for the end of the transaction included."""
+        with self.captureOnCommitCallbacks(execute=True):
+            self._change(user, card, **values)
+
+    def _names(self):
+        from wama.common.tests.tests_item_settings_contract import _writable_fields
+        from wama.common.utils.param_schema import schema_for_app
+        found = _writable_fields(self.model, schema_for_app('describer'))
+        self.assertGreater(len(found), 1, 'two settings are needed')
+        return found[:2]
+
+    def _said(self, own):
+        from wama.common.services import lineage
+        return next(line['text'] for line in lineage.of_card(own, own.user)['origins'] if line['relation'] == 'fork')
+
+    def test_a_setting_they_have_not_changed_follows_and_theirs_stays(self):
+        (one, ones), (two, twos) = self._names()
+        own = self._born()
+        self.assertIn('suit l\'originale', self._said(own))
+        mine = next(v for v in ones if v != getattr(self.card, one))
+        self._by(self.anna, own, **{one: mine})
+        for name, values in ((one, ones), (two, twos)):
+            self.card.refresh_from_db()
+            self._by(self.owner, self.card, **{name: next(v for v in values if v not in (getattr(self.card, name), mine))
+                                               if len(values) > 2 or name == two else getattr(self.card, name)})
+        own.refresh_from_db(), self.card.refresh_from_db()
+        self.assertEqual((mine, getattr(self.card, two)), (getattr(own, one), getattr(own, two)))
+        self.assertIn('sauf', self._said(own))
+
+    def test_the_old_value_chosen_on_purpose_stays_theirs_and_undone_it_follows_again(self):
+        from wama.common.services import card_history
+        name, values = max(self._names(), key=lambda found: len(set(found[1])))
+        own, old = self._born(), getattr(self.card, name)
+        new = next(v for v in values if v != old)
+        self._by(self.owner, self.card, **{name: new})
+        own.refresh_from_db()
+        self.assertEqual(new, getattr(own, name))
+        self.assertEqual({}, card_history.counts(own), 'what came down is not theirs to undo')
+        self._by(self.anna, own, **{name: old})                  # on purpose
+        own.refresh_from_db()
+        from wama.common.services import fork_follow
+        fork_follow.catch_up(fork_follow_link(own).pk)
+        own.refresh_from_db()
+        self.assertEqual(old, getattr(own, name))
+        # The original has moved on since : undone — even while their version runs —, their value gives way to today's,
+        # not to the one it replaced.
+        last = next(v for v in values if v not in (old, new))
+        self.card.refresh_from_db()
+        self._by(self.owner, self.card, **{name: last})
+        own.refresh_from_db()
+        self.assertEqual(old, getattr(own, name))
+        self.model.objects.filter(pk=own.pk).update(status='RUNNING')
+        with self.captureOnCommitCallbacks(execute=True):
+            card_history.step(own, user=self.anna)
+        own.refresh_from_db()
+        self.assertEqual(new, getattr(own, name))
+        self.model.objects.filter(pk=own.pk).update(status='SUCCESS')
+        self._follow(self.card)
+        own.refresh_from_db()
+        self.assertEqual(last, getattr(own, name))
+
+    def _finish(self, card, text, user):
+        """What a run leaves : the result, its line, its record, then the skeleton's word."""
+        from wama.common.services import fork_follow, process_runs, revisions
+        with self.captureOnCommitCallbacks(execute=True):
+            self.model.objects.filter(pk=card.pk).update(status='SUCCESS', result_text=text)
+            card.refresh_from_db()
+            process_runs.lines(card).delete()
+            process_runs.succeed(card, 'main', output_ref='')
+            process_runs.lines(card).update(task_id=f't-{text}')
+            revisions.record_revision('describer', card, user=user, settings={})
+            fork_follow.changed(card)
+
+    def test_a_result_follows_until_they_have_run_their_own(self):
+        from wama.common.services import process_runs, revisions
+        from wama.common.models import ItemRevision
+        own = self._born()
+        self._finish(self.card, 'second', self.owner)
+        own.refresh_from_db()
+        self.assertEqual(('second', 'SUCCESS'), (own.result_text, own.status))
+        self.assertEqual([''], list(process_runs.lines(own).values_list('task_id', flat=True)))
+        ItemRevision.objects.filter(**revisions._target("describer", own)).update(number=7)   # her records are numbered apart
+        revisions.keep_version('describer', own, user=self.anna)
+        own.refresh_from_db()
+        self.assertNotIn('sauf', self._said(own), 'keeping a version of it changes nothing in it')
+        number = revisions.current_revision('describer', own).number
+        self._by(self.owner, self.card)                           # a setting : no result, so no record more
+        self.assertEqual(number, revisions.current_revision('describer', own).number)
+        self._finish(own, 'mine', self.anna)
+        self._finish(self.card, 'third', self.owner)
+        own.refresh_from_db()
+        self.assertEqual('mine', own.result_text)
+        self.assertIn('le résultat', self._said(own))
+
+    def test_a_result_being_made_waits_on_either_side(self):
+        own = self._born()
+        self.model.objects.filter(pk=own.pk).update(status='RUNNING')
+        self._finish(self.card, 'second', self.owner)
+        first, second = own.input_file.name, self._file(self.card, 'input_file', 'second.txt')
+        self.model.objects.filter(pk=self.card.pk).update(input_file=second)
+        self._follow(self.card)
+        own.refresh_from_db()
+        self.assertEqual(('RUNNING', 'a finished description', first), (own.status, own.result_text, own.input_file.name))
+        # Stopped before its run had begun : what waited comes down.
+        from wama.common.services import process_runs
+        from wama.common.utils.process_control import _mark_reconciled, stop_instance
+        with self.captureOnCommitCallbacks(execute=True):
+            stop_instance(own)
+        own.refresh_from_db()
+        self.assertEqual(('SUCCESS', 'second', second), (own.status, own.result_text, own.input_file.name))
+        # A run of theirs that had begun, and died : the inputs come down, the result stays theirs.
+        run = process_runs.lines(own).first()
+        type(run).objects.filter(pk=run.pk).update(task_id='theirs')
+        self.model.objects.filter(pk=own.pk).update(status='RUNNING')
+        third = self._file(self.card, 'input_file', 'third.txt')
+        self.model.objects.filter(pk=self.card.pk).update(input_file=third)
+        self._finish(self.card, 'third', self.owner)
+        own.refresh_from_db()
+        with self.captureOnCommitCallbacks(execute=True):
+            _mark_reconciled(own, 'status', 'task_id', 'FAILURE', 'error_message', 'dead')
+        own.refresh_from_db()
+        self.assertEqual(('FAILURE', 'second', third), (own.status, own.result_text, own.input_file.name))
+        self.assertIn('le résultat', self._said(own))
+        type(run).objects.filter(pk=run.pk).update(task_id='')
+        self.model.objects.filter(pk=own.pk).update(status='SUCCESS', result_text='second', error_message='')
+        self._finish(self.card, 'second', self.owner)
+        self.model.objects.filter(pk=self.card.pk).update(status='RUNNING', result_text='')
+        self._follow(self.card)
+        own.refresh_from_db()
+        self.assertEqual(('SUCCESS', 'second'), (own.status, own.result_text))
+
+    def _follow(self, card):
+        from wama.common.services import fork_follow
+        with self.captureOnCommitCallbacks(execute=True):
+            fork_follow.changed(card)
+
+    def test_an_input_replaced_at_the_original_comes_down_unless_theirs_is_another(self):
+        from wama.common.models import ReleasedFile
+        own, theirs = self._born(), self._born(person=self.bilal)
+        kept = self._file(theirs, 'input_file', 'theirs.txt')
+        self.model.objects.filter(pk=theirs.pk).update(input_file=kept)
+        first = self.card.input_file.name
+        second = self._file(self.card, 'input_file', 'second.txt')
+        self.model.objects.filter(pk=self.card.pk).update(input_file=second)
+        # A reference is an input too : the result is measured again, and a step back to its launch is no longer stale.
+        with mock.patch('wama.common.services.result_evaluation.evaluate') as measured, \
+                mock.patch('wama.common.services.process_pipeline.settle_card') as settled:
+            self._follow(self.card)
+        self.assertEqual(([own.pk], [own.pk]), ([call.args[1].pk for call in measured.call_args_list],
+                                                [call.args[0].pk for call in settled.call_args_list]))
+        own.refresh_from_db(), theirs.refresh_from_db()
+        self.assertEqual((second, kept), (own.input_file.name, theirs.input_file.name))
+        self.assertEqual([self.owner.pk], list(ReleasedFile.objects.filter(path=first).values_list('user_id', flat=True)))
+        # A file that cannot be read is not taken ; it comes down at the next change.
+        self.model.objects.filter(pk=self.card.pk).update(input_file=f'users/{self.owner.pk}/describer/input/later.txt')
+        self._follow(self.card)
+        own.refresh_from_db()
+        self.assertEqual(second, own.input_file.name)
+        later = self._file(self.card, 'input_file', 'later.txt')
+        self._follow(self.card)
+        own.refresh_from_db(), theirs.refresh_from_db()
+        self.assertEqual((later, kept), (own.input_file.name, theirs.input_file.name), 'theirs, change after change')
+
+    def test_a_copy_that_fails_is_tried_again_and_leaves_nothing_behind(self):
+        from wama.common.services import card_pipelines
+        from wama.common.utils import port_fields
+        from wama.common.utils.media_paths import designate
+        own = self._born()
+        name = self._file(self.model(), 'input_file', 'a.md')
+        with mock.patch.object(port_fields, 'copy_inputs', return_value=0), self.captureOnCommitCallbacks(execute=True):
+            port_fields.store_port_inputs(self.card, 'context_document', [designate(name, self.owner, 'describer')])
+        self.assertEqual([], list(port_fields.input_rows(own, 'context_document')))
+        self._follow(self.card)
+        self.assertEqual([name], [row.file.name for row in port_fields.input_rows(own, 'context_document')])
+        self.assertIsNone(card_pipelines.added(own))
+        # A file of the owner's connected folder is copied, or waits ; no other file of theirs is touched.
+        from wama.common.utils import media_paths, queue_duplication
+        own.refresh_from_db()
+        first, second = own.input_file.name, self._file(self.card, 'input_file', 'far.txt')
+        self.model.objects.filter(pk=self.card.pk).update(input_file=second)
+        mine, copied = self._file(own, 'result_file', 'mine.txt'), []
+        self.model.objects.filter(pk=own.pk).update(result_file=mine)
+
+        def copy(source, app, person, *, field=None, **_kwargs):
+            copied.append(field)
+            return source, 'copied.txt'
+        far = mock.patch.object(queue_duplication, '_not_in_media', lambda rel: rel in (second, name, mine))
+        with far, mock.patch.object(media_paths, 'copy_into_app_input', side_effect=OSError('full')):
+            self._follow(self.card)
+        own.refresh_from_db()
+        self.assertEqual(first, own.input_file.name)
+        with far, mock.patch.object(media_paths, 'copy_into_app_input', copy):
+            self._follow(self.card)
+        own.refresh_from_db()
+        self.assertEqual(('copied.txt', ['input_file']), (own.input_file.name, copied))
+
+    def _versions(self, original, surface, *persons):
+        """The version of `original` — a card of any app — of each person."""
+        from wama.common.services.forks import take
+        from wama.common.services.sharing import share_with_person
+        for person in persons:
+            share_with_person(self.owner, original, type(original), person, 'fork', surface=surface)
+        return [take(person, original) for person in persons]
+
+    def test_a_correction_finished_brings_its_lines_whatever_the_text(self):
+        """« Finish » rewrites the lines and the state of the correction ; the text was already saved."""
+        from wama.transcriber.models import Transcript
+        original = Transcript.objects.create(user=self.owner, status='SUCCESS', text='one two')
+        original.segments.create(text='one too', start_time=0, end_time=1)
+        own, theirs = self._versions(original, 'transcriber', self.anna, self.bilal)
+        self.assertEqual(['one too'], [line.text for line in own.segments.all()])
+        theirs.segments.update(text='their words')
+        original.segments.update(text='one two')
+        self._follow(original)
+        self.assertEqual((['one two'], ['their words']), tuple([line.text for line in card.segments.all()]
+                                                               for card in (own, theirs)))
+        Transcript.objects.filter(pk=original.pk).update(correction_status='done')
+        self._follow(original)
+        own.refresh_from_db()
+        self.assertEqual('done', own.correction_status)
+
+    def test_a_result_imported_at_the_original_comes_down(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from wama.common.services import fork_follow
+        from wama.common.services.result_evaluation import attach_reference, attach_result, detach_reference
+        from wama.transcriber.models import Transcript
+        original = Transcript.objects.create(user=self.owner, status='PENDING')
+        (own,) = self._versions(original, 'transcriber', self.anna)
+        srt = b'1\n00:00:00,000 --> 00:00:01,000\nthe cat sleeps\n'
+        with self.captureOnCommitCallbacks(execute=True):
+            attach_result('transcriber', original, SimpleUploadedFile('other.srt', srt))
+        own.refresh_from_db()
+        self.assertEqual(('SUCCESS', 1), (own.status, own.segments.count()))
+        self.assertIn('the cat sleeps', own.text)
+        for write in (lambda: attach_reference('transcriber', [original], SimpleUploadedFile('ref.srt', srt)),
+                      lambda: detach_reference('transcriber', [original])):
+            with mock.patch.object(fork_follow, 'changed') as told:
+                write()
+            self.assertIn(original.pk, [call.args[0].pk for call in told.call_args_list])
+
+    def test_a_typed_text_undone_follows_again_with_its_file(self):
+        from wama.common.services import card_history
+        from wama.common.utils.batch_views import columns_snapshot, settings_saved
+        from wama.common.utils.port_fields import card_inputs, store_typed_content, typed_content_cache
+        from wama.composer.models import ComposerGeneration
+        cache = typed_content_cache(ComposerGeneration)
+        original = ComposerGeneration.objects.create(user=self.owner, status='PENDING', **{cache: 'as born'})
+        store_typed_content(original, 'as born')
+        (own,) = self._versions(original, 'composer', self.anna)
+
+        def write(user, card, text):
+            card.refresh_from_db()
+            before = columns_snapshot(card)
+            setattr(card, cache, text)
+            with self.captureOnCommitCallbacks(execute=True):
+                card.save(update_fields=[cache])
+                settings_saved(card, [cache], before=before, user=user, place='settings')
+
+        def files(card):
+            return [row['path'] if isinstance(row, dict) else row for row in card_inputs(card)]
+        write(self.anna, own, 'her words')
+        write(self.owner, original, 'his words')
+        own.refresh_from_db(), original.refresh_from_db()
+        self.assertEqual(('her words', 'his words'), (getattr(own, cache), getattr(original, cache)))
+        with self.captureOnCommitCallbacks(execute=True):
+            card_history.step(own, user=self.anna)
+        own.refresh_from_db()
+        self.assertEqual(('his words', files(original)), (getattr(own, cache), files(own)))
+
+    def test_an_option_the_original_did_not_have_yet_can_be_theirs(self):
+        """A generated app keeps its settings in one column : an option absent at birth is in no photo."""
+        from wama.common.services import fork_follow
+        own = self._born()
+        got = fork_follow_link(own).received
+        present = fork_follow._settings(self.card)
+        with mock.patch.object(fork_follow, '_setting_names', return_value={'late'}), \
+                mock.patch.object(fork_follow, '_settings', side_effect=lambda card: {
+                    **present, 'late': 'hers' if card.pk == own.pk else 'default'}):
+            self.assertEqual({'late'}, fork_follow._own(self.card, own, got)['settings'])
+
+    def test_steps_added_to_the_original_come_down_and_theirs_stay(self):
+        from wama.common.models import PipelineExtension
+        from wama.common.services.process_runs import address
+        own, theirs = self._born(), self._born(person=self.bilal)
+
+        def lay(card, key):
+            PipelineExtension.objects.update_or_create(**address(card), defaults={'body': {'nodes': [{'id': key}]}})
+
+        def held(card):
+            return [row.body['nodes'][0]['id'] for row in PipelineExtension.objects.filter(**address(card))]
+        lay(theirs, 'mine'), lay(self.card, 'more')
+        self._follow(self.card)
+        self.assertEqual((['more'], ['mine']), (held(own), held(theirs)))
+        self.assertIn('les étapes ajoutées', self._said(theirs))
+        PipelineExtension.objects.filter(**address(self.card)).delete()
+        self._follow(self.card)
+        self.assertEqual(([], ['mine']), (held(own), held(theirs)))
+
+    def test_the_origin_of_an_input_of_theirs_is_not_the_original_s(self):
+        from wama.common.models import InputProvenance
+        from wama.common.utils.media_paths import designate
+        from wama.common.utils.port_fields import store_port_inputs
+        own = self._born()
+        store_port_inputs(own, 'context_document', [designate(
+            self._file(self.model(), 'input_file', 'mine.md'), self.owner, 'describer')])
+        at = {'app': 'describer', 'object_type': self.model.__name__, 'field': 'context_document'}
+        InputProvenance.objects.filter(object_id=own.pk, **at).delete()
+        InputProvenance.objects.update_or_create(object_id=self.card.pk, **at, defaults={
+            'kind': 'app', 'ref': 'a/b.md', 'user': self.owner})
+        self.model.objects.filter(pk=self.card.pk).update(input_file=self._file(self.card, 'input_file', 'second.txt'))
+        self._follow(self.card)
+        self.assertFalse(InputProvenance.objects.filter(object_id=own.pk, **at).exists())
+
+    def test_a_file_that_changes_name_is_still_the_one_received(self):
+        import os
+        from wama.common.utils.file_references import repoint
+        own, first = self._born(), self.card.input_file.name
+        renamed = first.replace(os.path.basename(first), 'renamed.txt')
+        os.rename(os.path.join(self.tmp, first), os.path.join(self.tmp, renamed))
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        with CaptureQueriesContext(connection) as asked:
+            repoint(first, renamed)
+        said = [query['sql'] for query in asked.captured_queries]
+        locked = next(i for i, sql in enumerate(said) if 'lineagelink' in sql and 'FOR UPDATE' in sql)
+        written = next(i for i, sql in enumerate(said) if sql.startswith('UPDATE "describer_description"'))
+        self.assertLess(locked, written, 'the link is locked before the cards, as a descent does')
+        second = self._file(self.card, 'input_file', 'second.txt')
+        self.model.objects.filter(pk=self.card.pk).update(input_file=second)
+        self._follow(self.card)
+        own.refresh_from_db()
+        self.assertEqual(second, own.input_file.name)
+
+    def test_a_curve_comes_down_with_its_history_and_theirs_stays(self):
+        from wama.common.models import SettingTrack
+        from wama.common.services import card_history
+        from wama.common.services.process_runs import address
+        own, theirs = self._born(), self._born(person=self.bilal)
+
+        def lay(card, value):
+            SettingTrack.objects.update_or_create(**address(card), name='max_length', defaults={
+                'keys': [{'time': 0, 'value': value}], 'history': {}})
+            card_history.record(card, 'setting:max_length', {'keys': [{'time': 0, 'value': value}]}, user=card.user)
+        lay(theirs, 5)
+        lay(self.card, 9)
+        self._follow(self.card)
+        held = {card.pk: SettingTrack.objects.get(**address(card), name='max_length').keys[0]['value']
+                for card in (own, theirs)}
+        self.assertEqual({own.pk: 9, theirs.pk: 5}, held)
+        (row,) = card_history._rows(own).filter(target='setting:max_length')
+        self.assertEqual((card_history.ORIGINAL, self.owner.pk, 'frozen'), (row.place, row.user_id, str(row.state).lower()))
+        SettingTrack.objects.filter(**address(self.card)).delete()
+        self._follow(self.card)
+        self.assertEqual({theirs.pk}, {int(pk) for pk in SettingTrack.objects.filter(
+            app='describer').values_list('object_id', flat=True)})
+
+    def test_withdrawn_it_stands_alone_and_given_back_it_catches_up(self):
+        from wama.common.models import ObjectGrant
+        (_o, _v), (name, values) = self._names()
+        own, old = self._born(), getattr(self.card, name)
+        new = next(v for v in values if v != old)
+        ObjectGrant.objects.filter(beneficiary=self.anna).delete()
+        self._by(self.owner, self.card, **{name: new})
+        own.refresh_from_db()
+        self.assertEqual(old, getattr(own, name))
+        self.assertIn('ne suit plus', self._said(own))
+        with self.captureOnCommitCallbacks(execute=True):
+            self._share(self.card, self.anna)
+        own.refresh_from_db()
+        self.assertEqual(new, getattr(own, name))
+        # Asked for and accepted, or given by a binder : the same.
+        from wama.common.services.access_requests import answer, request_access
+
+        def asked():
+            self._share(self.card, self.anna, 'read')
+            answer(self.owner, request_access(self.anna, self.card, 'fork', surface='describer'), True)
+        for give in (asked, lambda: self._share_binder(self._binder(self.owner, ('element', self.card)), self.anna, 'fork')):
+            with self.subTest(give=give.__name__):
+                ObjectGrant.objects.filter(beneficiary=self.anna).delete()
+                own.refresh_from_db()
+                new = next(v for v in values if v != getattr(own, name))
+                self.card.refresh_from_db()
+                self._by(self.owner, self.card, **{name: new})
+                with self.captureOnCommitCallbacks(execute=True):
+                    give()
+                own.refresh_from_db()
+                self.assertEqual(new, getattr(own, name))
+        # Given to somebody else, it is no longer the version of who made it.
+        self.model.objects.filter(pk=own.pk).update(user=self.bilal)
+        self.card.refresh_from_db()
+        self._by(self.owner, self.card, **{name: next(v for v in values if v != new)})
+        own.refresh_from_db()
+        self.assertEqual(new, getattr(own, name))
+        self.card.delete()
+        own.refresh_from_db()
+        self.assertEqual((new, 'a finished description'), (getattr(own, name), own.result_text))
+
+    def test_a_version_of_a_version_follows_and_nothing_goes_up(self):
+        from wama.common.services.forks import take
+        from wama.common.services.sharing import share_with_person
+        (_o, _v), (name, values) = self._names()
+        own, old = self._born(), getattr(self.card, name)
+        share_with_person(self.anna, own, self.model, self.bilal, 'fork', surface='describer')
+        below = take(self.bilal, own)
+        new = next(v for v in values if v != old)
+        self._by(self.bilal, below, **{name: new})
+        self.card.refresh_from_db(), own.refresh_from_db()
+        self.assertEqual((old, old), (getattr(self.card, name), getattr(own, name)))
+        (other, others), _two = self._names()
+        changed = next(v for v in others if v != getattr(self.card, other))
+        self._by(self.owner, self.card, **{other: changed})
+        second = self._file(self.card, 'input_file', 'second.txt')
+        self.model.objects.filter(pk=self.card.pk).update(input_file=second)
+        self._follow(self.card)
+        below.refresh_from_db()
+        self.assertEqual((changed, new, second), (getattr(below, other), getattr(below, name), below.input_file.name))
+
+    def test_what_describes_the_file_comes_with_it_and_a_name_they_gave_stays(self):
+        own, theirs = self._born(), self._born(person=self.bilal)
+        self.model.objects.filter(pk=theirs.pk).update(filename='renamed by them')
+        second = self._file(self.card, 'input_file', 'second.txt')
+        self.model.objects.filter(pk=self.card.pk).update(input_file=second, filename='second.txt', visibility='public')
+        self._follow(self.card)
+        own.refresh_from_db(), theirs.refresh_from_db()
+        self.assertEqual(('second.txt', 'renamed by them'), (own.filename, theirs.filename))
+        self.assertEqual('private', own.visibility, 'a public original makes nobody else\'s card public')
+
+    def test_a_hand_correction_follows_and_theirs_makes_the_result_theirs(self):
+        from wama.anonymizer.models import Media
+        from wama.common.services.forks import take
+        from wama.common.services.sharing import share_with_person
+        original = Media.objects.create(user=self.owner, status='SUCCESS')
+        owns = []
+        for person in (self.anna, self.bilal):
+            share_with_person(self.owner, original, Media, person, 'fork', surface='anonymizer')
+            owns.append(take(person, original))
+        mine = {'removed': [{'i': 0, 'box': [1.0, 1.0, 2.0, 2.0]}]}
+        added = {'added': [{'i': 0, 'box': [3.0, 3.0, 4.0, 4.0], 'label': 'face'}]}
+        Media.objects.filter(pk=owns[1].pk).update(detection_corrections=mine)
+        Media.objects.filter(pk=original.pk).update(detection_corrections=added)
+        original.refresh_from_db()
+        self._follow(original)
+        for card in owns:
+            card.refresh_from_db()
+        self.assertEqual([added, mine], [card.detection_corrections for card in owns])
+
+    def test_the_files_of_a_result_follow_and_the_replaced_one_goes(self):
+        import os
+        from wama.common.models import Notification, ReleasedFile
+        from wama.common.services import fork_follow
+        from wama.common.services.forks import take
+        from wama.common.services.sharing import share_with_person
+        from wama.common.utils.queue_duplication import set_aside_shared
+        from wama.imager.models import ImageGeneration
+
+        def drawn(name):
+            rel = f'users/{self.owner.pk}/imager/output/image/{name}'
+            os.makedirs(os.path.dirname(os.path.join(self.tmp, rel)), exist_ok=True)
+            with open(os.path.join(self.tmp, rel), 'w') as out:
+                out.write(name)
+            return rel
+        original = ImageGeneration.objects.create(user=self.owner, prompt='x', status='SUCCESS',
+                                                  generated_images=[drawn('x.png')])
+        share_with_person(self.owner, original, ImageGeneration, self.anna, 'fork', surface='imager')
+        own = take(self.anna, original)
+        set_aside_shared(original, ['generated_images'])            # what the skeleton does before a run rewrites
+        own.refresh_from_db()
+        (aside,) = own.generated_images
+        self.assertIn('/revisions/', aside)
+        fork_follow.changed(original)
+        self.assertFalse(fork_follow._own(original, own, fork_follow_link(own).received)['result'],
+                         'set aside by the original : not a change of theirs')
+        second = drawn('x.png')
+        ImageGeneration.objects.filter(pk=original.pk).update(generated_images=[second], prompt='y')
+        original.refresh_from_db()
+        ReleasedFile.objects.all().delete(), Notification.objects.all().delete()
+        from wama.common.services import revisions
+        revisions.record_revision('imager', original, user=self.owner, settings={})
+        self._follow(original)
+        own.refresh_from_db()
+        self.assertEqual(([second], 'y'), (own.generated_images, own.prompt))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, aside)), 'nothing points at it any more')
+        self.assertEqual((0, 0), (ReleasedFile.objects.count(), Notification.objects.count()), 'and nobody is told')
+        self.assertTrue(os.path.isfile(os.path.join(self.tmp, second)))
+
+    def test_what_follows_never_takes_the_place_of_the_versions_they_kept(self):
+        from wama.common.models import ItemRevision
+        from wama.common.services import revisions
+        own = self._born()
+        revisions.record_revision('describer', own, user=self.anna, settings={})
+        self.model.objects.filter(pk=own.pk).update(versions_enabled=True)
+        from wama.common.services import fork_follow
+        from wama.common.services.forks import _links
+        own.refresh_from_db()
+        _links(self.model, [own.pk], side='derived').update(received=None)
+        fork_follow.photograph(self.card, own)
+        self._finish(self.card, 'second', self.owner)
+        own.refresh_from_db()
+        self.assertEqual('second', own.result_text)
+        self.assertEqual([], [row.number for row in ItemRevision.objects.filter(app='describer', object_id=own.pk)
+                              if row.kept])
+
+    def test_the_marks_laid_on_a_file_follow_it_and_theirs_make_it_theirs(self):
+        from wama.common.utils.media_marks import card_uses
+        from wama.common.utils.port_fields import port_edits, store_port_edits
+        self._file(self.card, 'input_file', 'in.wav')
+        self.card.save()
+        own, theirs = self._born(), self._born(person=self.bilal)
+        (use,) = [found for found in card_uses(self.card) if found['port']]
+        port = use['port']
+        store_port_edits(theirs, port, 'segments', [{'gesture': 'cut', 'at': 1}])
+        with self.captureOnCommitCallbacks(execute=True):
+            store_port_edits(self.card, port, 'segments', [{'gesture': 'cut', 'at': 7}])
+        self.assertEqual(([{'gesture': 'cut', 'at': 7}], [{'gesture': 'cut', 'at': 1}]),
+                         tuple(port_edits(card, port, 0)['segments'] for card in (own, theirs)))
+        first, second = self.card.input_file.name, self._file(self.card, 'input_file', 'second.wav')
+        self.model.objects.filter(pk=self.card.pk).update(input_file=second)
+        self._follow(self.card)
+        own.refresh_from_db(), theirs.refresh_from_db()
+        self.assertEqual((second, first), (own.input_file.name, theirs.input_file.name))
+
+    def test_files_attached_to_a_port_of_the_table_follow(self):
+        from wama.common.utils.media_paths import designate
+        from wama.common.utils.port_fields import input_rows, store_port_inputs
+        own = self._born()
+        names = [self._file(self.model(), 'input_file', name) for name in ('a.md', 'b.md')]
+        with self.captureOnCommitCallbacks(execute=True):
+            store_port_inputs(self.card, 'context_document',
+                              [designate(name, self.owner, 'describer') for name in names])
+        self.assertEqual(names, [row.file.name for row in input_rows(own, 'context_document')])
+        self.assertEqual({self.anna.pk}, {row.user_id for row in input_rows(own, 'context_document')})
+        store_port_inputs(own, 'context_document', [])                       # theirs from now on : none
+        with self.captureOnCommitCallbacks(execute=True):
+            store_port_inputs(self.card, 'context_document', [designate(names[0], self.owner, 'describer')])
+        self.assertEqual([], list(input_rows(own, 'context_document')))
+
+    def test_every_way_of_writing_a_card_tells_its_versions(self):
+        from django.urls import reverse
+        from wama.common import surface_views, surfaces
+        from wama.common.services import card_pipelines, fork_follow, revisions, setting_tracks
+        from wama.common.utils import item_views
+        from wama.common.utils.media_marks import card_uses
+        from wama.common.utils.media_paths import designate
+        from wama.common.utils.port_fields import store_port_edits, store_port_inputs
+        card = self.card
+        self._file(card, 'input_file', 'in.wav')
+        card.save()
+        port = next(use['port'] for use in card_uses(card) if use['port'])
+        page = next(found for found in surfaces.surfaces_of('describer') if 'result_text' in found.fields)
+        (name, values), _two = self._names()
+
+        def start():
+            self.model.objects.filter(pk=card.pk).update(status='PENDING')
+            card.refresh_from_db()
+            with mock.patch('wama.common.utils.item_views._launch', return_value=mock.Mock(id='t')):
+                item_views.start_queue(item_views.declaration_for(self.model), self.owner,
+                                       apply_settings=lambda item, laid: [setattr(item, k, v) for k, v in laid.items()],
+                                       settings={name: next(v for v in values if v != getattr(card, name))})
+
+        def route():
+            self.client.force_login(self.owner)
+            self.client.post(reverse('describer:update_settings', args=[card.pk]), self._another(card))
+        ways = {
+            'a settings route': route,
+            'a page of edition': lambda: surface_views.write_edited(page, card, 'result_text', 'by hand', self.owner),
+            'a correction kept as a record': lambda: revisions.record_revision(
+                'describer', card, user=self.owner, settings={}, origin='manual'),
+            'a curve': lambda: setting_tracks._save(card, 'max_length', [{'time': 0, 'value': 500}]),
+            'a curve taken away': lambda: setting_tracks._save(card, 'max_length', []),
+            'the curves of a version taken back': lambda: setting_tracks.restore(card, {}),
+            'an input': lambda: store_port_inputs(card, port, [designate(card.input_file.name, self.owner, 'describer')]),
+            'attached files': lambda: store_port_inputs(card, 'context_document', []),
+            'marks': lambda: store_port_edits(card, port, 'segments', [{'gesture': 'cut', 'at': 1}]),
+            'the queue launched with settings': start,
+            'steps added to its pipeline': lambda: card_pipelines.set_added(card, None),
+            '« finished » on a text already written': lambda: surface_views.write_edited(
+                page, card, 'result_text', type(card).objects.get(pk=card.pk).result_text, self.owner, finished=True),
+        }
+        for way, write in ways.items():
+            with self.subTest(way=way), mock.patch.object(fork_follow, 'changed') as told:
+                write()
+                self.assertIn(card.pk, [call.args[0].pk for call in told.call_args_list])
+
+    def test_every_card_model_can_be_photographed_and_follows_itself(self):
+        """The contract, for all the apps : a card describes its state, and a version that has just received
+        everything has nothing of its own and nothing left to receive."""
+        from wama.common.services import fork_follow
+        from wama.common.utils.detail_registry import DetailRegistry
+        seen = set()
+        for surface in DetailRegistry.registered_apps():
+            model = DetailRegistry.get(surface)['model']
+            if model in seen or not hasattr(model, 'status'):
+                continue
+            seen.add(model)
+            with self.subTest(surface=surface):
+                card, twin = (model(user=self.owner, pk=pk) for pk in (900001, 900002))
+                photo = fork_follow._photo(card, twin)
+                own = fork_follow._own(card, twin, photo)
+                self.assertEqual((set(), set(), set(), set(), False, False), tuple(own.values()))
+        self.assertGreater(len(seen), 9)
 
 
 class GestureLogAppNameTest(TestCase):

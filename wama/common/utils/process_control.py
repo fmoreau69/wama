@@ -465,6 +465,7 @@ def stop_instance(instance, *, status_field: str = "status", task_field: str = "
     from wama.common.services.batch_plan import card_left, stop_variations
     transaction.on_commit(lambda stopped=shallow_copy(instance): card_left(stopped, stopped=True),
                           robust=True)
+    _versions_told(instance)
     # La SOURCE d'un plan d'essais arrêtée arrête ses variations en cours (`WAMA_QUALITE §10.12.1`).
     try:
         stop_variations(instance, status_field=status_field, task_field=task_field,
@@ -483,6 +484,14 @@ def _close_process_lines(instance, to_status, message):
     rien. Sans effet pour un élément qui n'a pas de ligne ouverte ; ne lève jamais."""
     from wama.common.services import process_runs
     process_runs.safely(process_runs.close_open, instance, to_status, message)
+
+
+def _versions_told(instance):
+    """Une fin que la tâche n'annonce pas elle-même : une version (`fork_follow`) reçoit ce qui attendait pendant qu'elle
+    tournait, et les siennes la suivent."""
+    from wama.common.services import fork_follow, process_runs
+    if instance.pk is not None:
+        process_runs.safely(fork_follow.ended, instance)
 
 
 def is_task_dead(task_id: str) -> bool:
@@ -526,6 +535,7 @@ def _mark_reconciled(instance, status_field, task_field, to_status, error_field,
     # cards du lot qui lui avaient cédé le tour repartent (marche 4).
     from wama.common.services.batch_plan import card_left
     card_left(instance)
+    _versions_told(instance)
 
 
 def reconcile_if_stuck(instance, *, status_field: str = "status", task_field: str = "task_id",

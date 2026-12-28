@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**98** décision(s) en attente.
+**106** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -28,10 +28,13 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:coupe-mode-conserver` — décision de Fabien sur le mode « Conserver » et la note. Revérification du 2026-12-02 (relecteur neuf, après la relance) — ramené : ① les…
   - `decision:piste-de-reglage-d-un-lot` — la piste de réglage d'un LOT, à trancher : aujourd'hui un réglage qui varie dans le temps se pose sur une card, pas sur un lot
 - **[Formalisme de card](../ui/CARD_DESIGN.md)**
+  - `decision:card-pied-de-lot` — à trancher par Fabien, sur maquettes : ce que le pied montre et où (ligne d'évaluation, meilleure version, actions du lot) ; la forme d'un…
   - `decision:contenu-de-la-page-direct` — CE QUE PORTE DIRECT, À REPENSER — question de Fabien du 2026-12-13 : « La page Direct sert à une card seule (unique). La preview n'y…
   - `decision:vitesse-et-hauteur-du-son` — Constat à trancher (Fabien) : la « vitesse » change aussi la HAUTEUR, contrairement à sa docstring (« sans changer le pitch ») — c'est vrai…
 - **[Volets gauche et droit](../ui/WAMA_VOLETS.md)**
   - `decision:volet-panneaux-de-reglages` — Décision ouverte, pour Fabien : « Paramètres du volet » et « Réglages de l'élément » (brique de SURFACE) sont de même nature — une seule…
+  - `decision:brique-fichiers-imbriquee` — 
+  - `decision:menu-affichage-suite` — ce que ce menu pourrait offrir d'autre (un seul volet, la densité des cards, le thème, l'opacité du cadre, la page Agencements). Gardes :…
 - **[Vues 3D : tri et proximité](../ui/WAMA_SCENES_3D.md)**
   - `decision:architecture-en-constellation` — à concevoir avec Fabien avant d'écrire. Le risque est la pelote : 212 mécanismes, des dizaines d'apps, des centaines de modèles d'un coup.…
   - `decision:constellation-des-cards-par-texte` — La proximité sémantique des cards : vectoriser aussi leur TEXTE (transcriptions, descriptions) dans l'espace text, et calculer les voisins…
@@ -56,6 +59,7 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:qualite-accord-entre-familles` — la consistance de lignée dans M6 : pondérer l'accord par la diversité des familles (deux YOLO ≠ un YOLO + un DETR) — déclarer la famille où…
   - `decision:modele-neuf-face-aux-mesures` — Modèle neuf face aux modèles mesurés — piste de Fabien, ⏳ à discuter : sur les modèles qui ont À LA FOIS une mesure interne et des notes a…
   - `decision:transcriber-manifeste-translategemma` — Décision de Fabien attendue : ce modèle ne figure plus parmi ceux que les menus du Transcriber proposent — retrait voulu (le manifeste se…
+  - `decision:mesures-taches-sans-ensemble` — 52 modèles locaux au moins n'ont aucune mesure possible — segment (10), text-to-music (7), text-to-speech (7), classify, obb, pose et…
 - **[Harnais d'agents — état de l'art](../ia/WAMA_HARNESS.md)**
   - `decision:assistant-liste-outils-une-fois` — ne plus envoyer la liste d'outils DEUX fois (texte et déclaration native) à un modèle qui reçoit la déclaration
   - `decision:assistant-suite-d-une-tache` — faut-il qu'une fin de tâche RAPPELLE le modèle quand l'utilisateur a demandé une suite (« confronte », « puis résume ») ? Un tour de plus…
@@ -79,8 +83,11 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:cam-dimensions-des-objets` — Décision de Fabien : l'allumer sur la session (droite à part), et la caméra droite, qui décroche avec les deux méthodes. 🔄 Diagnostic de la…
   - `decision:cam-repli-des-ancres` — Fabien : cocher ou non abeam_front_fallback sur 4da52df3. ⚠ Le tracking relit sa propre sortie (revu le 2026-12-26 : une relance sans autre…
   - `decision:cam-deux-bascules-de-calibration` — Fabien : cocher aussi marking_pitch sur 4da52df3
-  - `decision:cam-mesures-apprises-figees` — Fabien : figer aussi, par une bascule, les deux mesures que chaque tracking garde pour le suivant (inclinaison par l'écartement des garés…
+  - `decision:cam-peremption-amont-plus-recent` — Fabien : marquer périmée une passe dont un amont déclaré a été recalculé après elle (sur 4da52df3 : « Cap visuel »)
+  - `decision:cam-campagne-des-bascules` — Fabien : lancer l'étape 1 (elle réécrit des passes), puis la campagne 3-4
   - `decision:cam-filtre-reflets-fixes` — Fabien : revoir ou retirer ce critère
+- **[Transcriber — correction assistée](../../../wama/transcriber/TRANSCRIBER_CORRECTION.md)**
+  - `decision:tout-accepter-les-variantes` — « Tout accepter » abîme le texte voté : le bouton (brick-text-proposals.js, all) applique aussi les mots des autres versions, contre la…
 - **[Profils, permissions, rétention](../exploitation/PROFILES_PERMISSIONS.md)**
   - `decision:registres-role-ingenierie` — Mesuré le 2026-11-15, et à trancher (Fabien) : sur l'instance en service, la POLITIQUE des Registres en base (AppAccessPolicy, registries)…
   - `decision:compte-envoi-des-mails` — Reste une décision d'exploitation : le mot de passe du compte d'envoi (wama-noreply@, DSI) à poser dans .env (WAMA_EMAIL_PASSWORD) — sans…
@@ -109,6 +116,9 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:reclassement-distant` — Confier le RECLASSEMENT des passages retrouvés à un modèle distant, ou le garder local
   - `decision:abonnement-claude-conservation` — DÉCISION : l'abonnement Claude est déclaré hébergé third_party (« sans conservation »). Ce sont les conditions d'un abonnement GRAND PUBLIC…
   - `decision:retouche-video` — Retouche vidéo dans l'Imager : le contrat (D-c) et le choix du moteur (D-d)
+  - `decision:protection-local-seul` — « Données sensibles » s'arrête-t-il aux hébergements souverains, ou un troisième niveau « sur cette machine seulement » est-il offert ?
+  - `decision:protection-partages-donnes` — protéger un élément déjà partagé : proposer de retirer ses partages par le geste existant, ou refuser tant qu'il en a ?
+  - `decision:protection-familles` — le partage ci-dessus (deux niveaux pour une donnée, le verrou seul pour un savoir-faire) et le mot « Verrouillée » conviennent-ils ?
   - `decision:filtre-par-forme` — FILTRE PAR FORME — idée de Fabien (2026-12-04), rien de construit, « on verra plus tard » : choisir des objets par leur forme (rond,…
   - `decision:seuil-sous-inverser` — Le seuil sous « Inverser », à trancher par Fabien (vu en service le 2026-12-05) : un seuil bas est prudent quand on floute ce qu'on trouve,…
   - `decision:etalonnage-au-floutage` — ③ L'APPLICATION change ce qui est flouté : elle exige la PROVENANCE de chaque boîte (le modèle qui l'a vue, aujourd'hui absente d'une…
@@ -952,7 +962,7 @@ file d'envoi en JS. Domiciles : `WAMA_COLLABORATION §2.2, §5.3, §7.0bis` et `
   seulement : `tests_service_control.EnvironmentsTest…`, `tests_process_pipeline…the_line_keeps…` (`modeler_01`).
 - **Limites** : une card et le lot qui la contient ont deux adresses, donc deux rangs d'envoi ; un onglet ouvert avant la
   relance garde l'ancien JS jusqu'à son rechargement ; rien d'antérieur à l'historique n'a de date ni d'auteur.
-- ⏳ `decision:lot-563-reglages` rendre au lot n° 563 de l'Anonymizer ses réglages d'avant ? Relevé fait, rien n'est modifié.
+- ✅ Lot n° 563 de l'Anonymizer : ses réglages restent tels quels (« rien à faire », Fabien, 2026-12-28).
 
 ## §PALIER — 2026-12-27 (nuit), « ÉVALUATIONS : CARTOGRAPHIE DE L'ENSEMBLE » — ✅ commité (`6ad1bf1bb`, `2f5af16d6`), non poussé — ✅ fini le 2026-12-28 : en-fr des deux modèles d'Albert, graphique du rapport de traduction
 
@@ -996,7 +1006,7 @@ Demande de Fabien : vérifier en profondeur les lots d'évaluation, les mesures 
 - ⚠ `media_library.tests.tests_object3d` ferme la connexion à la base sur un arbre isolé et fait tomber tout ce qui le suit
   (137 erreurs, vu aussi sur le commit parent) : le jouer à part.
 
-## §PALIER — 2026-12-28 (nuit), « MODE MODIFICATION, ÉTAPE 1 : CHACUN SA VERSION » — ✅ commité (`74d4b90d4`), non poussé, à relancer (web + workers, migration `common/0087`, choix seuls) — 🔚 jouer les gestes en service, puis l'étape 2 (ce qui n'est pas changé suit l'originale)
+## §PALIER — 2026-12-28 (nuit), « MODE MODIFICATION, ÉTAPE 1 : CHACUN SA VERSION » — ✅ commité (`74d4b90d4`), non poussé, à relancer (web + workers, migration `common/0087`, choix seuls) — ✅ gestes joués en service le 2026-12-28, étape 2 faite le même jour
 
 **Fait** : la personne qui a reçu une card en « Modification » obtient SA version au premier réglage qu'elle change ;
 l'originale n'est jamais touchée. Règles, table des classeurs, effacement et limites : `WAMA_COLLABORATION §3bis.4`.
@@ -1013,7 +1023,7 @@ l'originale n'est jamais touchée. Règles, table des classeurs, effacement et l
   (3) ; `tests_codegen_lot` (instance périmée) ; `tests_tool_api_coverage` (4) ; `avatarizer…SilentAutoTest` ;
   `synthesizer…BarkIsInstalledByTheRouteTest` ; `composer…TheWriteButtonLivesOnTheFieldTest` (401 au lieu de 403).
 - **Restent** : étape 2 (suivre l'originale ; se détacher quand le partage est retiré ou l'originale supprimée) ; étape 3
-  (consulter et comparer les versions entre tous les participants, en reprendre une) ; `decision:lot-563-reglages` inchangée.
+  (consulter et comparer les versions entre tous les participants, en reprendre une). ✅ *étape 2 faite le même jour ; le lot n° 563, rien à faire (Fabien).*
 
 ## §CLÔTURE — 2026-12-28 (après-midi), « ÉVALUATIONS ET NUIT ENCHAÎNÉE : DEUX RELECTURES À NEUF » — ✅ commité (`eec6fb7e3`, `f9e29853a`, `3763780df`, `182ad72fd`, `8977cc29d`, `506ec6f77`), non poussé — 🔴 relancer WAMA (beat ET workers) avant la nuit — 🔚 lire la première nuit enchaînée
 
@@ -1030,3 +1040,24 @@ l'originale n'est jamais touchée. Règles, table des classeurs, effacement et l
 - ⏳ À lire après la première nuit : heures des étapes (`[chain]`), mesures placées. ⏳ Restes à leur ligne : témoin de vie de `beat`, calendrier de la purge
   reportée (`§12.14`) ; `decision:mesures-taches-sans-ensemble`, cases périmées, supervision des mesures (`§10.14`).
 - 🔴 Héritage : migration 0039 de `model_manager` non commitée (Fabien : on ne commite pas les migrations) ; `imager_01` à régénérer.
+
+## §PALIER — 2026-12-28 (après-midi), « MODE MODIFICATION, ÉTAPE 2 : CE QU'ON N'A PAS CHANGÉ SUIT L'ORIGINALE » — ✅ commité, non poussé, à relancer (web + workers, migration `common/0088`, additive) — 🔚 jouer `common.own_version_cycle` en service, puis l'étape 3 (consulter, comparer, reprendre)
+
+**Fait** : la version d'une personne reçoit ce que l'originale a de neuf — réglages, entrées, pistes, étapes ajoutées,
+résultat —, sauf ce que la personne a changé chez elle. Partage retiré ou originale supprimée : elle reste, seule.
+Brique `common/services/fork_follow.py` ; règles et limites : `WAMA_COLLABORATION §3bis.4`.
+- **Étape 1 jouée en service** : `received_card_visible` 7/7, `received_child_alone` 6/6, `collaboration_cycle` 17/17, `binders`
+  24/24, `person_share_cycle` 23/23. `own_version_cycle` rougissait par le scénario lui-même (base lue sous Playwright) : corrigé.
+- **La ⚙ et le volet n'envoient plus que ce qu'on y a CHANGÉ**, dans toutes les apps (`WamaParams.touched`) : une page ouverte
+  depuis un moment remettait les anciennes valeurs, au nom de la personne.
+- **Preuves** : `common.own_version_cycle` 19/19 sur serveur jetable (contre-épreuve `neutralize='follow'` rouge) ; `<app>.settings` et `<app>.setting_history` rejoués sur sept apps : deux rouges, rouges aussi sans ce travail (`converter.settings`, 49 montré 50 ; `composer.setting_history`, étape « plan » restée périmée) ;
+  49 contre-épreuves rouges ; périmètre large en cinq parts. Trois relectures à neuf ; les corrections de la troisième (texte
+  d'un prompt « le mien », menu retombé sur une autre valeur, ordre des verrous d'un renommage) tenues par leurs tests seuls.
+- **Cinq rouges de `tests_cap_from_js` étaient les miens** (`5d13814b9`), dits antérieurs à tort : réparés.
+- **Rouges antérieurs, établis sur le commit nu `3763780df`** : `tests_auto_model` (6), `tests_process_governance` (4),
+  `test_no_glue_composes_its_output_place_by_hand`, `tests_media_tests_hygiene.LesTemoins…` (4), `tests_surfaces.TrackLanesTest…`,
+  manifestes imager et converter (`tests_process_pipeline`), `tests_tool_api_coverage` (4), `tests_volet` (3),
+  `tests_sharing…chaque_gabarit_de_card…`, `composer…TheWriteButtonLivesOnTheFieldTest…`.
+- **Lot n° 563 de l'Anonymizer** : rien à faire (Fabien, 2026-12-28).
+- **Idée de Fabien, consignée, pas commencée** : la PROTECTION d'un élément (« Données sensibles », « Verrouillée ») —
+  `ROADMAP §16.4bis`, trois questions pour lui.

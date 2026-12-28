@@ -405,9 +405,9 @@ def provenance_of(instance, field):
         return None
 
 
-def copy_provenance(source, copy):
+def copy_provenance(source, copy, *, fields=None):
     """La copie d'une card partage les fichiers de la première : elle en garde l'origine, champ par
-    champ, là où elle désigne encore le MÊME fichier (2026-12-02). Ne lève jamais."""
+    champ, là où elle désigne encore le MÊME fichier (2026-12-02). `fields` : ces entrées seules. Ne lève jamais."""
     try:
         from wama.common.models import InputProvenance
 
@@ -415,7 +415,8 @@ def copy_provenance(source, copy):
             value = getattr(card, field, None)
             return getattr(value, 'name', value) or ''
         for row in InputProvenance.objects.filter(
-                app=source._meta.app_label, object_type=type(source).__name__, object_id=source.pk):
+                app=source._meta.app_label, object_type=type(source).__name__, object_id=source.pk,
+                **({} if fields is None else {'field__in': fields})):
             if hasattr(copy, row.field) and named(copy, row.field) != named(source, row.field):
                 continue
             InputProvenance.objects.get_or_create(

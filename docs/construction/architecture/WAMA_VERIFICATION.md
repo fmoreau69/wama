@@ -1275,9 +1275,10 @@ file du describer se construit à partir des LOTS.
 
 ### La COLLABORATION de bout en bout (2026-10-03)
 
-Scénario **`common.own_version_cycle`** (`ui_smoke_menus.py`, 2026-12-28), **13/13** sur serveur jetable : un lot partagé en
+Scénario **`common.own_version_cycle`** (`ui_smoke_menus.py`, 2026-12-28), **19/19** sur serveur jetable : un lot partagé en
 « Modification », sa version née d'un réglage et par le menu, sans rechargement, dans la file filtrée par un classeur ;
-contre-épreuve `neutralize='page'` : 3 rouges.
+puis le propriétaire change deux réglages : l'un descend, celui de la personne reste, sa page ouverte d'avant n'écrase rien
+(volet et ⚙), « Filiation » le dit. Contre-épreuves `neutralize='page'` (3 rouges) et `'follow'` (4 rouges).
 
 Scénario **`common.collaboration_cycle`** (`ui_smoke_menus.py`), **9/9 sur le LIVE** après la
 relance (le 8011 tombait en 500 sur un champ d'une autre instance non migré). Destinataire :

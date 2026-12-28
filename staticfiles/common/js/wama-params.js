@@ -4554,6 +4554,23 @@
     });
   }
 
+  // Ce que la personne a CHANGÉ de `values` : un champ qui montre encore ce qu'il montrait (`shown`) ET ce que la card
+  // tenait (`held`) ne part pas ; un menu retombé sur une autre valeur que celle de la card, si. Une page ouverte depuis un moment montre des valeurs qui ont pu changer ailleurs — sa version a suivi l'originale
+  // (`fork_follow.py`), une card en collaboration : les renvoyer toutes les remettrait en son nom.
+  function touched(values, shown, held) {
+    const text = function (v) {
+      const said = v == null ? '' : String(fieldText(v));       // « True », « ["a", "b"] », « 1.0 » d'un `data-*`
+      try { return JSON.stringify(JSON.parse(/^(true|false)$/i.test(said) ? said.toLowerCase() : said)); } catch (e) { return said; }
+    };
+    const kept = {};
+    Object.keys(values || {}).forEach(function (name) {
+      const still = shown && held && name in shown && name in held
+        && text(values[name]) === text(shown[name]) && text(values[name]) === text(held[name]);
+      if (!still) kept[name] = values[name];
+    });
+    return kept;
+  }
+
   function settingsModal(cfg) {
     cfg = scopedConfig(cfg || {}, takeScope());
     const toast = function (m, t) {
@@ -4586,17 +4603,17 @@
 
     // Enregistre — après avoir GARDÉ la version, quand la case le demande avant une relance. Une version
     // non gardée est dite par `keep` : on n'enregistre ni ne relance rien.
-    function keepThenSave(modal, host, data, restart) {
+    function keepThenSave(modal, host, data, restart, shown) {
       const choice = restart && modal.querySelector('.wama-keep-version');
       const box = choice && choice.querySelector('input');
-      if (!box || !box.checked) { doSave(modal, host, data, restart); return; }
+      if (!box || !box.checked) { doSave(modal, host, data, restart, shown); return; }
       // Le temps de la copie, un second clic garderait une seconde version.
       const button = modal.querySelector('.save-and-restart-btn');
       button.disabled = true;
       WamaCardVersions.keep(choice._coords).then(function () {
         box.checked = false;
         button.disabled = false;
-        doSave(modal, host, data, restart);
+        doSave(modal, host, data, restart, shown);
       }, function () { button.disabled = false; });
     }
 
@@ -4608,11 +4625,13 @@
         optionsResolver: cfg.optionsResolver, processFocus: cfg.processFocus,
       });
       const modal = res.modal, host = res.host;
+      let shown = null;                    // les réglages d'une card de la file : seuls ceux qu'on change partent
       modal.dataset.wamaItemId = cfg.id;
       graftFooter(modal);
       if (cfg.context !== 'batch' && cfg.id != null) {
         const card = document.querySelector('.wama-card[data-id="' + String(cfg.id) + '"]');
         const group = card && card.closest ? card.closest('.batch-group[data-batch-id]') : null;
+        if (card) shown = read(host);
         // Depuis la ⚙ d'une étape (`processFocus`), le geste du lot se borne à ses réglages.
         if (group) batchAlignment(host, group, card, cfg.processFocus
           ? (cfg.schema || []).filter(function (p) { return p.type !== 'hidden'; })
@@ -4628,7 +4647,7 @@
       modal.addEventListener('click', function (e) {
         const save = e.target.closest('.save-settings-btn');
         const restart = e.target.closest('.save-and-restart-btn');
-        if (save || restart) keepThenSave(modal, host, data || {}, !!restart);
+        if (save || restart) keepThenSave(modal, host, data || {}, !!restart, shown);
       });
 
       // Fermée, la modale QUITTE la page (2026-10-21, card 1532 de l'avatarizer). Ses champs
@@ -4646,9 +4665,9 @@
       return res;
     }
 
-    function doSave(modal, host, data, restart) {
+    function doSave(modal, host, data, restart, shown) {
       const fd = new FormData();
-      const vals = read(host);
+      const all = read(host), vals = touched(all, shown, data);
       Object.keys(vals).forEach(function (k) { fd.append(k, vals[k]); });
       if (cfg.idField) fd.append(cfg.idField, cfg.id);
       if (cfg.csrf) fd.append('csrfmiddlewaretoken', cfg.csrf);
@@ -4660,6 +4679,8 @@
       host.querySelectorAll('textarea[data-prompt-state][name]').forEach(function (t) {
         const ctrl = global.WamaPromptEnrich && WamaPromptEnrich.get(t);
         fd.set(t.name + '_state', ctrl ? ctrl.snapshot().state : t.dataset.promptState);
+        // L'état ne s'applique qu'avec son texte : revenir au sien, inchangé, vide l'enrichi.
+        if (t.name in all) fd.set(t.name, all[t.name]);
       });
       if (typeof cfg.collect === 'function') cfg.collect(fd, host, data, restart);
 
@@ -4759,7 +4780,7 @@
     return vals;
   }
 
-  global.WamaParams = { render: render, read: read, apply: apply, placeInterval: placeInterval, placeBoxSvg: placeBoxSvg,
+  global.WamaParams = { render: render, read: read, touched: touched, apply: apply, placeInterval: placeInterval, placeBoxSvg: placeBoxSvg,
                         applyDefaults: applyDefaults,
                         fillFromBatch: fillFromBatch, holdBatchDivergences: holdBatchDivergences,
                         releaseFields: releaseFields,

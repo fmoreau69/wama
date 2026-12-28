@@ -397,6 +397,7 @@ def _save(item, name: str, keys: list, base: list = None, mode: str = None) -> N
         if not ready or kept_mode in (None, '', tracks_brick.READ):
             SettingTrack.objects.filter(**address(item), name=name).delete()
             _release(item)
+            _followed(item)
             return
     defaults = {'keys': keys}
     if ready:
@@ -405,6 +406,12 @@ def _save(item, name: str, keys: list, base: list = None, mode: str = None) -> N
             defaults['mode'] = mode
     SettingTrack.objects.update_or_create(**address(item), name=name, defaults=defaults)
     _release(item)
+    _followed(item)
+
+
+def _followed(item) -> None:
+    from wama.common.services import fork_follow
+    fork_follow.changed(item)
 
 
 def _base_kept(item, name: str) -> list:
@@ -518,6 +525,19 @@ def copy(source_item, target_item) -> int:
         return 0
 
 
+def descend(source_item, target_item, name: str) -> None:
+    """La piste `name` de l'originale devient celle de la version — courbe, mode, base —, ou part avec elle
+    (`fork_follow`). L'historique de la cible descend à côté (`card_history.descend`)."""
+    from wama.common.models import SettingTrack
+    row = SettingTrack.objects.filter(**address(source_item), name=name).first()
+    if row is None:
+        SettingTrack.objects.filter(**address(target_item), name=name).delete()
+    else:
+        SettingTrack.objects.update_or_create(**address(target_item), name=name, defaults={
+            'keys': row.keys, 'mode': row.mode, 'history': row.history})
+    _release(target_item)
+
+
 def bases_of(item) -> dict:
     """`{réglage: base}` des pistes de la card qui en gardent une (`history['base']`) — ce qu'une
     VERSION garde avec ses courbes pour que l'historique qu'elle emporte se rejoue à sa reprise
@@ -554,6 +574,7 @@ def restore(item, tracks: dict, bases: dict = None) -> None:
         else:
             SettingTrack.objects.filter(**address(item), name=name).delete()
     _release(item)
+    _followed(item)
 
 
 #: La clé d'une piste de réglage parmi les pistes de marques d'une card : `setting:<réglage>`.

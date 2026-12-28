@@ -14,6 +14,7 @@ ne redéfinit rien. ⚠ Tout l'ORM est HORS du contexte Playwright (`Synchronous
 import json
 import time
 import uuid
+from contextlib import nullcontext
 from pathlib import Path
 
 from django.conf import settings
@@ -1989,6 +1990,95 @@ def check_collaboration_cycle():
     return _bilan(verdicts)
 
 
+#: Choisit une autre langue de sortie dans la ⚙ ouverte, comme la personne.
+JS_OTHER_LANGUAGE = """() => {
+  const s = document.querySelector('.modal.show select[name="output_language"], .modal.show [id^="settingsOutputLanguage"]');
+  const other = s && Array.from(s.options || []).find(o => o.value && o.value !== s.value);
+  if (!other) return '';
+  s.value = other.value;
+  s.dispatchEvent(new Event('change', { bubbles: true }));
+  return s.value;
+}"""
+
+
+def _versions_follow(page, owner, pks, owned, hers, neutralize='') -> list:
+    """Le propriétaire change, sur ses deux premières cards, la longueur et le format ; la personne n'a changé que
+    `hers` sur la première. Sa page rechargée : ce qui a suivi, ce qui est resté, ce que « Filiation » en dit."""
+    from unittest import mock
+
+    from wama.common.utils.batch_views import columns_snapshot, settings_saved
+    from wama.describer.models import Description
+    names = ('max_length', 'output_style')
+    if hers not in names or not all(owned):
+        return [(False, f'le réglage changé par la personne ({hers}) ne se suit pas ici')]
+
+    def read(pk):
+        return dict(zip(names, Description.objects.values_list(*names).get(pk=pk)))
+
+    def owner_changes():
+        styles = [value for value, _label in Description._meta.get_field('output_style').choices]
+        before = read(owned[0])
+        for pk in pks[:2]:
+            card = Description.objects.get(pk=pk)
+            was = columns_snapshot(card)
+            card.max_length = 1250
+            card.output_style = next(v for v in styles if v not in (card.output_style, before['output_style']))
+            card.save(update_fields=names)
+            settings_saved(card, list(names), before=was, user=owner)
+        return before, [read(pk) for pk in (pks[0], *owned)]
+
+    def language(pk):
+        return Description.objects.get(pk=pk).output_language
+    # Sa page reste OUVERTE pendant ce temps, la deuxième version choisie : volet et file montrent les valeurs d'avant.
+    page.locator(f'.wama-card[data-id="{owned[1]}"]:not(.is-batch):visible').first.click(position={'x': 6, 'y': 6})
+    page.wait_for_timeout(1200)
+    with mock.patch('wama.common.services.fork_follow.changed') if neutralize == 'follow' else nullcontext():
+        before, (original, first, second) = _in_plain_thread(owner_changes)
+    other = next(name for name in names if name != hers)
+    was = _in_plain_thread(lambda: language(owned[1]))
+    page.focus('#output_language')
+    page.keyboard.press('ArrowUp' if page.evaluate(
+        "() => { const s = document.getElementById('output_language'); return s.selectedIndex === s.options.length - 1; }")
+        else 'ArrowDown')
+    page.wait_for_timeout(2500)
+    by_panel, heard = _in_plain_thread(lambda: (read(owned[1]), language(owned[1])))
+    late = page.locator(f'.wama-card[data-id="{owned[0]}"]:not(.is-batch):visible').first
+    late.locator('.settings-btn').first.click()
+    page.wait_for_selector('.modal.show .modal-body', timeout=15000)
+    page.wait_for_timeout(800)
+    chosen = page.evaluate(JS_OTHER_LANGUAGE)
+    page.locator('.modal.show .save-settings-btn').first.click()
+    page.wait_for_selector('.modal.show', state='detached', timeout=20000)
+    by_gear, spoken = _in_plain_thread(lambda: (read(owned[0]), language(owned[0])))
+    verdicts = [(heard != was and by_panel == original,
+                 f'une page ouverte d’avant : le volet n’enregistre que ce qu’on y change ({was} → {heard}, {by_panel})'),
+                (bool(chosen) and spoken == chosen and by_gear == first,
+                 f'… et la ⚙ aussi ({chosen} → {spoken}, {by_gear})'),
+                (first == {hers: before[hers], other: original[other]},
+                 f'son réglage ({hers}) reste le sien, l’autre suit l’originale'),
+                (second == original, 'une version où rien n’est changé suit tout')]
+    page.reload(wait_until='networkidle', timeout=60000)
+    page.evaluate("document.querySelectorAll('.batch-group .collapse').forEach(c => c.classList.add('show'))")
+    card = page.locator(f'.wama-card[data-id="{owned[1]}"]:not(.is-batch):visible').first
+    card.locator('.settings-btn').first.click()
+    page.wait_for_selector('.modal.show .modal-body', timeout=15000)
+    page.wait_for_timeout(800)
+    seen = page.evaluate("() => Array.from(document.querySelectorAll('.modal.show input, .modal.show select'))"
+                         ".filter(e => /max_?length/i.test([e.id, e.name, e.dataset.param].join(' '))).map(e => e.value)")
+    verdicts.append(('1250' in seen, f'sa ⚙ montre la valeur descendue ({seen})'))
+    page.locator('.modal.show [data-bs-dismiss="modal"]').first.click()
+    page.wait_for_selector('.modal.show', state='detached', timeout=20000)
+    page.locator(f'.wama-card[data-id="{owned[0]}"]:not(.is-batch):visible').first.click(
+        button='right', position={'x': 6, 'y': 6})
+    page.hover('.wama-card-menu .wama-cm-item:has-text("Filiation")')
+    page.wait_for_function("() => { const s = document.querySelector('.wama-cm-sous'); "
+                           "return !!s && !s.querySelector('.fa-spinner') && /version/.test(s.textContent); }", timeout=10000)
+    line = page.locator('.wama-cm-sous').first.inner_text()
+    verdicts.append(('suit l\'originale, sauf' in line, f'« Filiation » dit qu’elle suit, et ce qui est à elle ({line[:160]})'))
+    _fermer_menus(page)
+    return verdicts
+
+
 def check_own_version_cycle(neutralize: str = ''):
     """Le mode MODIFICATION (2026-12-28, `services/forks.py`), chez le destinataire, sur le describer. (ok, detail)
 
@@ -1997,8 +2087,10 @@ def check_own_version_cycle(neutralize: str = ''):
     crée SA version : elle prend la place de la card, SANS rechargement, le reste du lot demeure. « Créer ma
     version » du menu fait la même chose d'avance. L'originale garde ses réglages ; après rechargement, la file est
     la même ; chez le propriétaire, ses trois cards. La file est FILTRÉE par un classeur de la personne qui tient le
-    lot : sa version y entre, donc y paraît. `neutralize` : la contre-épreuve (`page`, la file ignore la
-    réponse)."""
+    lot : sa version y entre, donc y paraît. Puis la version SUIT (étape 2, `services/fork_follow.py`) : le
+    propriétaire change deux réglages ; celui que la personne n'a pas touché descend dans ses versions, le sien reste,
+    et « Filiation » le dit. `neutralize` : la contre-épreuve (`page`, la file ignore la réponse ; `follow`, rien ne
+    descend)."""
     from django.contrib.auth import get_user_model
     from playwright.sync_api import sync_playwright
 
@@ -2019,8 +2111,8 @@ def check_own_version_cycle(neutralize: str = ''):
     lot, before, verdicts = BatchDescription.objects.create(user=owner, total=3), _session_keys(), []
     cards = [Description.objects.create(user=owner, filename=f'wama_temoin_version_{n}.txt') for n in range(3)]
     pks = [c.pk for c in cards]
-    kept = {c.pk: Description.objects.filter(pk=c.pk).values().get() for c in cards}
-    owned, box = {}, None
+    originals = lambda: {pk: Description.objects.filter(pk=pk).values().get() for pk in pks}  # noqa: E731
+    kept, owned, box = originals(), {}, None
     try:
         for row, card in enumerate(cards):
             BatchDescriptionItem.objects.create(batch=lot, description=card, row_index=row)
@@ -2059,22 +2151,23 @@ def check_own_version_cycle(neutralize: str = ''):
                     first.locator('.settings-btn').first.click()
                     page.wait_for_selector('.modal.show [data-wama-own-banner]', timeout=15000)
                     page.wait_for_timeout(800)
-                    touched = page.evaluate(JS_CHANGE, [[], '.modal.show']) if change else True
+                    touched = page.evaluate(JS_CHANGE, [['output_style'], '.modal.show']) if change else True
                     page.locator('.modal.show .save-settings-btn:visible' if change
                                  else '.modal.show [data-bs-dismiss="modal"]').first.click()
                     page.wait_for_selector('.modal.show', state='detached', timeout=20000)
                     return touched
                 settings(False)
-                verdicts.append((not forks_of(person, Description, pks), '⚙ ouverte puis fermée : aucune version'))
+                verdicts.append((not _in_plain_thread(forks_of, person, Description, pks),
+                                 '⚙ ouverte puis fermée : aucune version'))
                 touched = settings(True)
 
                 def appeared(original):
                     for _ in range(60):
-                        own = forks_of(person, Description, [original]).get(original)
+                        own = _in_plain_thread(forks_of, person, Description, [original]).get(original)
                         if own and page.locator(f'.wama-card[data-id="{own}"]').count():
                             break
                         page.wait_for_timeout(250)
-                    own = forks_of(person, Description, [original]).get(original)
+                    own = _in_plain_thread(forks_of, person, Description, [original]).get(original)
                     return own, bool(own) and page.locator(f'.wama-card[data-id="{own}"]').count() >= 1
                 own, shown = appeared(pks[0])
                 verdicts.append((bool(touched) and bool(own), 'un réglage enregistré crée sa version'))
@@ -2099,11 +2192,11 @@ def check_own_version_cycle(neutralize: str = ''):
                 there = [page.locator(f'.wama-card[data-id="{pk}"]').count() > 0
                          for pk in (own or 0, second or 0, pks[2], pks[0], pks[1])]
                 verdicts.append((there == [True, True, True, False, False], f'après rechargement, la même file ({there})'))
+                verdicts.append((_in_plain_thread(originals) == kept, 'les originales n’ont pas bougé'))
+                verdicts += _versions_follow(page, owner, pks, (own, second), (touched or {}).get('name'), neutralize)
                 verdicts.append(_console(errors))
             finally:
                 nav.close()
-        now = {pk: Description.objects.filter(pk=pk).values().get() for pk in pks}
-        verdicts.append((now == kept, 'les originales n’ont pas bougé'))
     finally:
         _drop_new_sessions(before)
         binders.set_filter(person, surface='describer')

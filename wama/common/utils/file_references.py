@@ -485,6 +485,14 @@ def repoint(old_path, new_path, *, folder=False) -> dict:
     # c'est exactement le défaut mesuré sur lui (20 lignes vers des fichiers disparus). Les vues du
     # gestionnaire le mettent déjà à jour de leur côté : réécrire la même valeur est sans effet.
     with transaction.atomic():
+        # Ce qu'une VERSION a reçu de l'originale (`fork_follow`) : un fichier renommé n'est pas un choix de la personne.
+        # Ces liens se verrouillent AVANT les cards, dans l'ordre d'une descente : l'inverse les bloquerait l'un l'autre,
+        # et une photo lue sans verrou effacerait celle d'une descente enregistrée entre-temps.
+        from django.db.models import TextField
+        from django.db.models.functions import Cast
+        from wama.common.models import LineageLink
+        received = list(LineageLink.objects.filter(received__isnull=False).annotate(
+            said=Cast('received', TextField())).filter(said__contains=old).order_by('pk').select_for_update())
         for model, fields in file_field_models():
             for field in fields:
                 rows = _tolerated(lambda: list(model.objects.filter(**_lookup(field.name, old, folder))
@@ -542,6 +550,8 @@ def repoint(old_path, new_path, *, folder=False) -> dict:
         # ce qui en est issu se lit à sa nouvelle adresse.
         from wama.common.services import lineage
         counts['lineage'] = lineage.follow(old, new, folder=folder)
+        for link in received:
+            LineageLink.objects.filter(pk=link.pk).update(received=_renamed(link.received, old, folder, _moved))
     from wama.common.utils.video_compat import move_derived
     counts['derived'] = move_derived(old, new, folder=folder)
     return counts

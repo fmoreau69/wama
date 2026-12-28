@@ -1121,7 +1121,9 @@
         // Rendue à neuf pendant l'attente (son résultat arrivé) : ses réglages se lisent sur la neuve.
         const now = (card.isConnected === false && qc.querySelector(CARD_SEL + '[data-id="' + id + '"]')) || card;
         if (panel.idle) panel.idle(now);
-        if (panel.apply && cfg.cardSettings) panel.apply(cfg.cardSettings(now));
+        const held = cfg.cardSettings ? cfg.cardSettings(now) : null;
+        if (panel.apply && held) panel.apply(held);
+        if (cfg.filled) cfg.filled(id, held);
         // Une FILLE d'un lot : « faire de ses réglages la référence du lot », à côté de ses réglages.
         if (panel.align) panel.align(now.closest ? now.closest(BATCH_SEL) : null, now);
       });
@@ -1611,16 +1613,16 @@
         function (p) { return p.options_source === 'catalog'; });
     }
 
-    // UN ENVOI À LA FOIS, dans l'ordre des gestes : chacun porte TOUT le volet, deux envois arrivés dans le
-    // désordre remettraient la valeur d'avant. Les réglages du compte ont LEUR file (2026-12-27) : ils ne font pas
+    // UN ENVOI À LA FOIS, dans l'ordre des gestes : tant que le précédent n'est pas confirmé, le suivant porte TOUT le
+    // volet, et deux envois arrivés dans le désordre remettraient la valeur d'avant. Les réglages du compte ont LEUR file (2026-12-27) : ils ne font pas
     // attendre une card. Un envoi survit à la page (`outlives`), et la quitter fait partir ce qui attend encore, le
     // réglage à peine touché compris : sans cela, le dernier ne partirait jamais derrière un serveur lent.
     // Un volet de plus de 20 Ko part sans survivre à la page (`WamaApp.outlives`).
     function outlives(values) {
-      return !!(global.WamaApp && WamaApp.outlives) && WamaApp.outlives(JSON.stringify(values || {}));
+      return !!(global.WamaApp && global.WamaApp.outlives) && global.WamaApp.outlives(JSON.stringify(values || {}));
     }
     // La file commune (`WamaApp.sendLine`) ; sans elle (une page qui ne charge pas la base), chacun part aussitôt.
-    const newLine = (global.WamaApp && WamaApp.sendLine)
+    const newLine = (global.WamaApp && global.WamaApp.sendLine)
       || function () { return Object.assign(function (send) { return send(''); }, { leave: function () {} }); };
     const cardLine = newLine(), accountLine = newLine();
     // `beforeunload` peut être ANNULÉ (un ⬇ le déclenche aussi) : il avance le réglage à peine touché, sans rompre
@@ -1705,13 +1707,22 @@
       if ([].concat(read).indexOf(false) < 0 || !global.WamaApp.toast) return;
       global.WamaApp.toast('Réglages enregistrés, mais la file montre encore les précédents : rechargez la page.', 'warning');
     }
+    // Ce que le volet montrait de la card `id`, et ce qu'elle tenait, quand il l'a posée ou depuis son dernier
+    // enregistrement réussi : seul ce que la personne a changé part (`WamaParams.touched`). Un envoi en route, ou
+    // échoué : le suivant porte tout.
+    let filled = { id: null, values: null, held: null };
     const saveItem = cfg.saveItem || function (id) {
       const card = cardOf(id);
       const entry = card && card.closest('[data-settings-url]');
       if (!entry) return Promise.resolve(false);
-      const holder = card.closest('[data-card-url]');
-      return postSettings(entry.dataset.settingsUrl.replace('/0/', '/' + id + '/'), panel.read())
+      const holder = card.closest('[data-card-url]'), values = panel.read();
+      const its = String(filled.id) === String(id) ? filled : {};
+      const sent = WP && WP.touched ? WP.touched(values, its.values, its.held) : values;
+      if (!Object.keys(sent).length) return Promise.resolve(true);
+      const mine = filled = { id: id, values: null, held: null };
+      return postSettings(entry.dataset.settingsUrl.replace('/0/', '/' + id + '/'), sent)
         .then(function (ok) {
+          if (ok && filled === mine) filled = { id: id, values: values, held: values };
           return ok && holder ? renew(holder.dataset.cardUrl, id).then(sayUnread).then(function () { return ok; }) : ok;
         });
     };
@@ -1756,6 +1767,7 @@
     const api = init(Object.assign({}, cfg, { panel: panel, cardSettings: cardSettings, saveGlobal: saveGlobal,
                                               saveItem: function (id) { return land({ item: id }, saveItem(id)); },
                                               saveBatch: function (bid) { return land({ batch: bid }, saveBatch(bid)); },
+                                              filled: function (id, held) { filled = { id: id, values: panel.read(), held: held }; },
                                               landing: function () { return landing; },
                                               flush: flush }));
 

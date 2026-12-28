@@ -398,6 +398,8 @@ def start_queue(declaration, user, *, settings=None, apply_settings=None, on_que
         if laid:                                      # avant l'envoi : le résultat prendra ces valeurs
             from wama.common.services import setting_changes
             setting_changes.record(item, laid, user=user)
+            from wama.common.services import fork_follow
+            fork_follow.changed(item)
         _purge_traces(declaration, item.pk)
         try:
             _launch(declaration, item)

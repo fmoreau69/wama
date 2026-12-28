@@ -396,6 +396,9 @@ def _give_person(binder, objects, line, withheld=frozenset()) -> int:
     # Une sœur de lot hors du classeur n'est pas donnée : lire n'ouvre rien, collaborer si.
     with lots_kept_true(objects if line.level != ObjectGrant.LEVEL_READ else (), binder.user):
         ObjectGrant.objects.bulk_create(born, batch_size=500)
+    if born and line.level != ObjectGrant.LEVEL_READ:
+        from wama.common.services.fork_follow import right_given
+        right_given(objects)
     return out
 
 

@@ -413,6 +413,24 @@ def set_aside_shared(instance, field_names) -> dict:
     return moved
 
 
+def drop_replaced(instance, file_name: str, field: str) -> bool:
+    """Un RÉSULTAT que la card vient de lâcher parce qu'un autre l'a remplacé — le sien, ou celui de l'originale que sa
+    version désignait (`services/fork_follow.py`) — et que plus aucune ligne ne désigne : il part, comme l'ancien rendu
+    qu'une relance régénère (`safe_delete_file`). Chez une app seulement, jamais ailleurs. Rend vrai s'il est parti."""
+    import os
+    from django.conf import settings
+    from wama.common.utils.file_references import is_referenced_elsewhere
+    if not file_name or home_owner(instance, file_name) is None or is_referenced_elsewhere(
+            file_name, label=instance._meta.label, pk=instance.pk, field=field):
+        return False
+    try:
+        os.remove(os.path.join(settings.MEDIA_ROOT, file_name))
+    except OSError:
+        return False
+    _drop_playback_copy(file_name)
+    return True
+
+
 def delete_file_unless_shared(instance, field_name: str) -> bool:
     """Suppression VOULUE du fichier d'un objet — mais jamais s'il en reste un porteur.
 

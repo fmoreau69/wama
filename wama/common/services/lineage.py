@@ -671,6 +671,11 @@ def of_card(item, user) -> dict:
     links = list(L.objects.filter(**_side('derived', item)).order_by('pk'))
     origins += [_line(link.relation, from_card[link.relation], link, 'source', user)
                 for link in links if link.relation in from_card]
+    for link, line in zip([link for link in links if link.relation in from_card], origins):
+        if link.relation == L.RELATION_FORK and owner_id_of(item) == user.pk:
+            from wama.common.services import fork_follow, process_runs
+            follows = process_runs.safely(fork_follow.said, link)
+            line['text'] += f' — {follows}' if follows else ''
     cut = any(link.relation in CUTS for link in links)
     for link in [link for link in links if link.relation == L.RELATION_INPUT][:VIEW_LIMIT]:
         kind = link.gesture.partition('.')[2]
