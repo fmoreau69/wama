@@ -993,6 +993,8 @@ if ENABLE_CELERY:
     # Intervalle paramétrable (secondes) — modifiable ici ou via la variable d'env.
     MODEL_SYNC_INTERVAL_SECONDS = int(os.environ.get('MODEL_SYNC_INTERVAL_SECONDS', 2 * 3600))
     from celery.schedules import crontab
+    # `after('<entrée>')` : l'étape part à la FIN d'une autre, sans heure à elle (2026-12-28).
+    from wama.common.services.beat_chain import after, named
     CELERY_BEAT_SCHEDULE = {
         'model-manager-reconcile': {
             'task': 'model_manager.sync_models',
@@ -1061,7 +1063,7 @@ if ENABLE_CELERY:
         # déclare, proposée à la supervision. Réseau + CPU, aucun modèle ; HEBDOMADAIRE comme la
         # précédente. Budget de 40 min (`library_updates.SIMULATION_BUDGET_S`), lectures de PyPI
         # comprises : la dernière simulation partie dans le budget peut le dépasser de 300 s au plus
-        # (`simuler_installation`) — fin vers 03:25, avant la sauvegarde de la base (03:30).
+        # (`simuler_installation`) — fin vers 03:25.
         'check-library-updates': {
             'task': 'model_manager.check_library_updates',
             'schedule': crontab(hour=2, minute=40, day_of_week='sat'),
@@ -1168,35 +1170,37 @@ if ENABLE_CELERY:
             'schedule': crontab(hour=2, minute=5),
         },
         # Rétention : purge quotidienne des médias expirés (no-op si aucun user n'a de rétention).
+        # APRÈS les sauvegardes : les médias qui expirent sont archivés, et la base sauvegardée dans
+        # un état antérieur à la purge.
         'purge-expired-media': {
             'task': 'common.purge_expired_media',
-            'schedule': crontab(hour=4, minute=0),
+            'schedule': after('backup-db-daily'),
             'options': {'queue': 'default'},  # I/O disque, pas de GPU
         },
         # Sauvegarde quotidienne de la base (pg_dump + copie NAS + rotation keep-10).
         # La brique `backup_db` existait depuis le 27/07 mais n'était câblée à AUCUN
         # ordonnanceur : un seul dump (29/07) pour 7 coupures d'alimentation de l'hôte.
-        # 03:30 = avant la purge de 04:00, pour sauvegarder un état ANTÉRIEUR à elle.
         'backup-db-daily': {
             'task': 'model_manager.backup_db',
-            'schedule': crontab(hour=3, minute=30),
+            'schedule': after('backup-media-daily'),
             'options': {'queue': 'default'},  # pg_dump = CPU/IO, jamais de GPU la nuit
         },
-        # Miroir quotidien des médias vers le NAS. 02:30, donc AVANT la purge de
-        # rétention de 04:00 : les médias sur le point d'expirer sont archivés avant
-        # de disparaître — c'est tout l'intérêt d'un distant cumulatif. Incrémental
-        # (les fichiers déjà présents sont sautés), sens unique, aucune suppression.
+        # Miroir quotidien des médias vers le NAS, AVANT la purge de rétention : les médias
+        # sur le point d'expirer sont archivés avant de disparaître — c'est tout l'intérêt
+        # d'un distant cumulatif. Incrémental (les fichiers déjà présents sont sautés),
+        # sens unique, aucune suppression.
         'backup-media-daily': {
             'task': 'common.backup_media',
-            'schedule': crontab(hour=2, minute=30),
+            'schedule': after('backup-config-daily'),
             'options': {'queue': 'default'},  # I/O réseau, jamais de GPU la nuit
         },
         # Miroir quotidien des MODÈLES (2026-09-30, décision de Fabien) : il ne partait qu'au
         # bouton, et sa ligne d'état s'effaçait 24 h après — un modèle installé dans la journée
         # n'était sauvegardé que si quelqu'un y pensait. Incrémental : une nuit sans nouveau
-        # modèle ne fait qu'un parcours. 01:30 = avant config (02:20), médias (02:30) et base
-        # (03:30), pour ne pas se disputer le NAS ; une grosse installation peut déborder, le
-        # verrou de la tâche empêche deux passes simultanées.
+        # modèle ne fait qu'un parcours.
+        # PREMIÈRE ÉTAPE de l'enchaînement de la nuit (2026-12-28, `services/beat_chain.py`) : elle
+        # seule a une heure. Chaque étape finie lance la suivante — modèles → configuration →
+        # médias → base → purge → tests —, donc une seule écrit sur le NAS à la fois.
         'backup-models-daily': {
             'task': 'model_manager.backup_all_models',
             'schedule': crontab(hour=1, minute=30),
@@ -1207,7 +1211,14 @@ if ENABLE_CELERY:
         # besoin s'y trouve. Quasi gratuit : ne copie que si le contenu a changé.
         'backup-config-daily': {
             'task': 'common.backup_config',
-            'schedule': crontab(hour=2, minute=20),
+            'schedule': after('backup-models-daily'),
+            'options': {'queue': 'default'},
+        },
+        # Le filet de cet enchaînement : une étape morte avec son worker, ou plus longue que son
+        # plafond (`calendar.BEAT_WINDOWS`), laisse partir la suivante. Lecture de Redis seule.
+        'resume-beat-chain': {
+            'task': 'common.resume_beat_chain',
+            'schedule': 600.0,
             'options': {'queue': 'default'},
         },
     }
@@ -1328,11 +1339,14 @@ if ENABLE_CELERY:
     # `NIGHTLY_TESTS_ENABLED=0` la retire (interrupteur d'exploitation). La cohérence (docs↔code,
     # secrets, CVE) y entre comme test critique : elle passe chaque nuit, sur la file `nightly`.
     if os.environ.get('NIGHTLY_TESTS_ENABLED', '1') != '0':
+        # Depuis le 2026-12-28 elle part aussi à la FIN de la purge ; le battement reste, pour la
+        # plage pas encore ouverte, le développement en cours et une campagne à reprendre.
         CELERY_BEAT_SCHEDULE['nightly-tests'] = {
             'task': 'common.start_planned_tests',
-            'schedule': 600.0,                   # un battement : rien ne se dessine au calendrier
+            'schedule': after('purge-expired-media', every=600.0),
             'options': {'queue': 'default'},     # lit la plage ; la campagne part sur `nightly`
         }
+    named(CELERY_BEAT_SCHEDULE)                  # chaque étape porte son nom jusqu'à sa fin
 
     # Logging : les loggers wama.* propagent vers le handler Celery (logfile)
     # worker_hijack_root_logger=True (défaut) → Celery prend en charge le root logger

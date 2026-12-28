@@ -67,14 +67,15 @@ MAINTENANCE_COLOR = '#6c757d'
 # par le NOM de l'entrée, et `tests_calendar` vérifie que chaque nom désigne une entrée réelle
 # (même garde que `Registry.periodic`).
 #
-# `minutes` = durée DÉCLARÉE. (Une `measure` la remplaçait par la durée médiane des campagnes de
-# tests dans leurs rapports : retirée le 2026-12-15 avec ces campagnes, la plage des tests étant
-# désormais réglée — `planned`.) `reserves` = ressources que la fenêtre retient : rien ne doit y
+# `minutes` = durée DÉCLARÉE, celle d'une étape qui n'a pas encore tourné ; ensuite sa durée APPRISE la
+# remplace (`beat_chain.learned_minutes`, 2026-12-28 : moyenne mobile des passages réussis, plus une
+# marge). La déclarée reste le PLAFOND au-delà duquel l'étape suivante n'attend plus. `reserves` = ressources que la fenêtre retient : rien ne doit y
 # être placé (étape 3), et aucune autre entrée beat ne doit la chevaucher (garde de test).
 #
 # Décision de Fabien (2026-09-28) : la plage des tests nocturnes est RÉSERVÉE — une tâche qui s'y
 # superpose rallonge les tests et fausse leurs durées.
 BEAT_WINDOWS = {
+    'backup-models-daily': {'label': 'Miroir des modèles vers le NAS', 'minutes': 50},
     'backup-config-daily': {'label': 'Sauvegarde de la configuration', 'minutes': 5},
     'backup-media-daily': {'label': 'Miroir des médias vers le NAS', 'minutes': 60},
     'backup-db-daily': {'label': 'Sauvegarde de la base', 'minutes': 20},
@@ -455,13 +456,13 @@ def expiry_events(user, start, end) -> list[CalendarEvent]:
     from .journal import app_queue_url
     from .retention import expirations_for
 
-    purge = (getattr(settings, 'CELERY_BEAT_SCHEDULE', {}) or {}).get('purge-expired-media')
-    tz = _beat_timezone()
+    beat, tz = getattr(settings, 'CELERY_BEAT_SCHEDULE', {}) or {}, _beat_timezone()
+    minutes = step_minutes(beat)
     groups = {}
     for item in expirations_for(user, start - timedelta(days=2), end):
         at = item['expires_at']
-        if purge is not None:
-            at = next(_crontab_occurrences(purge['schedule'], at, at + timedelta(days=32), tz), at)
+        if 'purge-expired-media' in beat:
+            at = next(step_occurrences('purge-expired-media', at, at + timedelta(days=32), tz, minutes), at)
         if start <= at < end:
             groups.setdefault((item['app'], at), []).append(item['id'])
     events = []
@@ -506,20 +507,50 @@ def _crontab_occurrences(schedule, start, end, tz):
         day += timedelta(days=1)
 
 
-def window_minutes(entry_name) -> tuple[int, str]:
-    """Durée réservée pour une entrée beat : `(minutes, 'measured' | 'declared')`. Celle de la
+def step_minutes(names) -> dict:
+    """`{entrée: (minutes, 'measured' | 'declared')}` — les durées apprises lues en UNE requête."""
+    from .beat_chain import learned_minutes
+    names = list(names)
+    learned = learned_minutes([n for n in names if not (BEAT_WINDOWS.get(n) or {}).get('planned')])
+    return {n: window_minutes(n, learned) for n in names}
+
+
+def step_occurrences(name, start, end, tz, minutes):
+    """Les passages d'une étape dans `[start, end)` : ceux de son `crontab`, ou, pour une étape
+    enchaînée, ceux de la première étape décalés des durées de celles qui la précèdent."""
+    from celery.schedules import crontab
+    from django.conf import settings
+
+    from .beat_chain import chain_of
+    path = chain_of(name)
+    root = settings.CELERY_BEAT_SCHEDULE[path[0]]['schedule'] if path else None
+    if not isinstance(root, crontab):
+        return
+    shift = timedelta(minutes=sum(minutes[before][0] for before in path[:-1]))
+    for at in _crontab_occurrences(root, start - shift, end - shift, tz):
+        yield at + shift
+
+
+def window_minutes(entry_name, learned=None) -> tuple[int, str]:
+    """Durée réservée pour une entrée beat : `(minutes, 'measured' | 'declared')` — apprise de ses
+    passages, sinon déclarée (`learned` : la lecture de `step_minutes`). Celle de la
     campagne planifiée est sa durée MAXIMALE (`nightly_plan.campaign_cap`) : aucune plage ne la
     rallonge au-delà du délai de redélivrance."""
     spec = BEAT_WINDOWS.get(entry_name) or {}
     if spec.get('planned'):
         from .nightly_plan import campaign_cap
         return int(campaign_cap().total_seconds() // 60), 'declared'
+    if learned is None:
+        from .beat_chain import learned_minutes
+        learned = learned_minutes([entry_name])
+    if entry_name in learned:
+        return learned[entry_name], 'measured'
     return int(spec.get('minutes') or POINT_MINUTES), 'declared'
 
 
 def maintenance_windows(start, end, entry_name=None, *, planned=True) -> list[CalendarEvent]:
-    """Occurrences des entrées beat À HORAIRE (`crontab`) dans `[start, end)` — de la seule
-    `entry_name` quand elle est donnée.
+    """Occurrences des entrées beat À RENDEZ-VOUS dans `[start, end)` — une heure (`crontab`), ou la
+    fin d'une autre étape (`beat_chain.after`) — de la seule `entry_name` quand elle est donnée.
 
     Les entrées à INTERVALLE (toutes les 10 min, toutes les heures) sont écartées : ce sont des
     battements de fond, pas des rendez-vous — les dessiner noierait la grille sans rien dire. Un
@@ -532,26 +563,31 @@ def maintenance_windows(start, end, entry_name=None, *, planned=True) -> list[Ca
     from celery.schedules import crontab
     from django.conf import settings
 
+    from .beat_chain import chain_of, in_chain, is_step
+
     tz = _beat_timezone()
+    beat = getattr(settings, 'CELERY_BEAT_SCHEDULE', {}) or {}
+    steps = [name for name, entry in beat.items() if is_step(entry)
+             and not (isinstance(entry['schedule'], crontab) and len(entry['schedule'].hour) == 24
+                      and entry_name is None)]
+    if entry_name is not None:
+        steps = [name for name in chain_of(entry_name) if name in steps]
+    durations = step_minutes(steps)
     events = []
-    for name, entry in (getattr(settings, 'CELERY_BEAT_SCHEDULE', {}) or {}).items():
-        schedule = entry.get('schedule')
-        if not isinstance(schedule, crontab) or entry_name not in (None, name):
+    for name in steps:
+        if entry_name not in (None, name):
             continue
-        if entry_name is None and len(schedule.hour) == 24:
-            continue
-        spec = BEAT_WINDOWS.get(name) or {}
-        minutes, duration_source = window_minutes(name)
-        for at in _crontab_occurrences(schedule, start, end, tz):
+        entry, spec = beat[name], BEAT_WINDOWS.get(name) or {}
+        minutes, duration_source = durations[name]
+        for at in step_occurrences(name, start, end, tz, durations):
             events.append(CalendarEvent(
                 key=f'beat:{name}:{at.isoformat()}', title=spec.get('label') or name,
                 start=at, end=at + timedelta(minutes=minutes), nature=NATURE_PREDICTED,
                 scope=SCOPE_INSTANCE, color=MAINTENANCE_COLOR,
                 reserves=tuple(spec.get('reserves') or ()), duration_source=duration_source,
-                extra={'beatEntry': name, 'task': entry.get('task', '')},
+                extra={'beatEntry': name, 'task': entry.get('task', ''), 'chained': in_chain(name)},
             ))
     if planned:
-        beat = getattr(settings, 'CELERY_BEAT_SCHEDULE', {}) or {}
         for name, spec in BEAT_WINDOWS.items():
             if not spec.get('planned') or name not in beat or entry_name not in (None, name):
                 continue

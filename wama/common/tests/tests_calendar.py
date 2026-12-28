@@ -12,6 +12,7 @@ import os
 import re
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest import mock
 from zoneinfo import ZoneInfo
 
 from celery.schedules import crontab
@@ -171,7 +172,8 @@ class ReservedNightlyWindowTest(TestCase):
 
     def test_counter_proof_maintenance_moved_into_the_window_pushes_the_tests_back(self):
         """Avancer ou reculer la maintenance déplace la plage des tests d'elle-même (décision 2 du
-        `WAMA_VERIFICATION §12.9`) : une sauvegarde de 20 min mise à 04:20 la fait commencer à 04:40."""
+        `WAMA_VERIFICATION §12.9`) : une sauvegarde de 20 min mise à 04:20 la fait commencer à 04:40, et
+        la purge, qui la suit, à 04:50."""
         from datetime import time
         schedule = dict(settings.CELERY_BEAT_SCHEDULE)
         schedule['backup-db-daily'] = dict(schedule['backup-db-daily'],
@@ -182,7 +184,7 @@ class ReservedNightlyWindowTest(TestCase):
         self.assertEqual([], [(r.title, o.title) for r, o in conflicts])
         self.assertEqual(7, len(windows))
         for w in windows:
-            self.assertGreaterEqual(w.start.astimezone(PARIS).time(), time(4, 40))
+            self.assertGreaterEqual(w.start.astimezone(PARIS).time(), time(4, 50))
 
     def test_interval_entries_are_background_beats_not_appointments(self):
         keys = {w.extra['beatEntry'] for w in cal.maintenance_windows(*_week())}
@@ -197,7 +199,8 @@ class ReservedNightlyWindowTest(TestCase):
             entries = {w.extra['beatEntry'] for w in cal.maintenance_windows(*_week())}
             windows = self._tests_windows()
         self.assertNotIn('t-hourly', entries)
-        self.assertEqual({(4, 10)}, {(w.start.astimezone(PARIS).hour, w.start.astimezone(PARIS).minute)
+        # Nothing learned here: 01:30, then the DECLARED durations of the five steps (50+5+60+20+10).
+        self.assertEqual({(3, 55)}, {(w.start.astimezone(PARIS).hour, w.start.astimezone(PARIS).minute)
                                      for w in windows})
 
     def test_occurrences_follow_the_beat_timezone(self):
@@ -206,7 +209,164 @@ class ReservedNightlyWindowTest(TestCase):
         self.assertEqual(len(windows), 7)
         for w in windows:
             local = w.start.astimezone(PARIS)
-            self.assertEqual((local.hour, local.minute), (4, 0))
+            self.assertEqual((local.hour, local.minute), (3, 45))   # the end of the four backups
+
+
+class NightChainTest(TestCase):
+    """One step of the night starts at the END of another (`beat_chain`, asked by Fabien on 2026-12-28:
+    « sauvegarder → trigger → purges → trigger → tests »), and the durations are learned."""
+
+    PATH = ['backup-models-daily', 'backup-config-daily', 'backup-media-daily', 'backup-db-daily',
+            'purge-expired-media', 'nightly-tests']
+
+    def setUp(self):
+        from django.core.cache import cache
+        from wama.common.services import beat_chain
+        self.chain, self.sent = beat_chain, []
+        if 'nightly-tests' not in settings.CELERY_BEAT_SCHEDULE:
+            self.skipTest('tests automatiques retirés par l’exploitation (NIGHTLY_TESTS_ENABLED=0)')
+        cache.clear()
+        self.addCleanup(cache.clear)
+        sending = mock.patch('celery.current_app.send_task',
+                             side_effect=lambda task, **options: self.sent.append((task, options)))
+        sending.start()
+        self.addCleanup(sending.stop)
+        self.now = datetime(2026, 12, 29, 1, 30, tzinfo=PARIS)
+        clock = mock.patch.object(beat_chain, '_now', side_effect=lambda: self.now)
+        clock.start()
+        self.addCleanup(clock.stop)
+
+    def _message(self, name):
+        """What a worker reads: the headers beat, or the step before, has put on the message."""
+        if self.sent:
+            options = self.sent[-1][1]
+            return {'id': options['task_id'], **options['headers']}
+        return {'id': 'root', **settings.CELERY_BEAT_SCHEDULE[name]['options']['headers']}
+
+    def _play(self, name, minutes=1, state='SUCCESS', result=None):
+        request = self._message(name)
+        self.chain.step_started(request)
+        self.now += timedelta(minutes=minutes)
+        self.chain.step_ended(request, state, result)
+        return request
+
+    def test_every_chained_step_leads_back_to_an_hour(self):
+        for name, entry in settings.CELERY_BEAT_SCHEDULE.items():
+            if not isinstance(entry['schedule'], self.chain.after):
+                continue
+            with self.subTest(entry=name):
+                root = self.chain.chain_of(name)[0]
+                self.assertIsInstance(settings.CELERY_BEAT_SCHEDULE[root]['schedule'], crontab)
+                self.assertIn(name, cal.BEAT_WINDOWS, 'its declared duration is its ceiling')
+        self.assertEqual(self.PATH, self.chain.chain_of('nightly-tests'),
+                         'everything is saved before anything is purged, then the tests')
+
+    def test_beat_itself_never_starts_a_chained_step_and_can_store_it(self):
+        import pickle
+        long_ago = datetime(2026, 1, 1, tzinfo=PARIS)
+        step = settings.CELERY_BEAT_SCHEDULE['purge-expired-media']['schedule']
+        tests = settings.CELERY_BEAT_SCHEDULE['nightly-tests']['schedule']
+        self.assertFalse(step.is_due(long_ago).is_due)
+        self.assertTrue(tests.is_due(long_ago).is_due, 'the tests keep their beat')
+        for planned in (step, tests):
+            self.assertEqual(planned, pickle.loads(pickle.dumps(planned)))
+        self.assertNotEqual(step, tests)
+
+    def test_the_end_of_each_step_starts_the_next_one_once(self):
+        for position, name in enumerate(self.PATH[:-1]):
+            self.assertEqual('running' if position else '', self.chain.standing('nightly-tests'))
+            request = self._play(name, state='FAILURE' if name == 'backup-db-daily' else 'SUCCESS')
+            self.chain.step_ended(request, 'SUCCESS', None)          # and the safety net crosses it
+            self.assertEqual([], self.chain.resume())
+        self.assertEqual([settings.CELERY_BEAT_SCHEDULE[n]['task'] for n in self.PATH[1:]],
+                         [task for task, _options in self.sent])
+        self.assertEqual('done', self.chain.standing('nightly-tests'))
+
+    def test_a_backup_started_by_hand_starts_nothing(self):
+        for request in ({'id': 'button'}, {'id': 'x', self.chain.ENTRY_HEADER: 'dispatch-scheduled-actions'}):
+            self.chain.step_started(request)
+            self.chain.step_ended(request, 'SUCCESS', None)
+        self.assertEqual([], self.sent)
+
+    def test_the_worker_signals_carry_the_name_of_the_step(self):
+        """The real path of a task in a worker, not the functions called by hand."""
+        from celery import current_app
+        from celery.app.trace import build_tracer
+        current_app.loader.import_default_modules()
+        task = current_app.tasks['common.resume_beat_chain']
+        for headers, launched in (({}, 0), ({self.chain.ENTRY_HEADER: 'backup-config-daily'}, 1)):
+            request = {'id': 'signal', 'args': (), 'kwargs': {}, 'task': task.name, **headers}
+            build_tracer(task.name, task, app=current_app)('signal', (), {}, request)
+            self.assertEqual(launched, len(self.sent), headers)
+
+    def test_a_dead_or_endless_step_lets_the_next_one_go(self):
+        from django.core.cache import cache
+        ceiling = self.chain.ceiling_minutes('backup-models-daily')
+        for name, minutes, dead, launched in (
+                ('within its ceiling', ceiling - 1, False, 0), ('past it', ceiling + 1, False, 1),
+                ('killed with its worker', 1, True, 1)):
+            cache.clear()
+            self.sent.clear()
+            self.chain.step_started(self._message('backup-models-daily'))
+            self.now += timedelta(minutes=minutes)
+            with self.subTest(name), mock.patch(
+                    'wama.common.utils.process_control.is_task_on_dead_process',
+                    side_effect=lambda task, *_owner: dead and task == 'root'):
+                self.assertEqual(launched, len(self.chain.resume()))
+                self.assertEqual([], self.chain.resume(), 'once only')
+        # A relay lost between the end of the step and the sending of the next one.
+        cache.clear()
+        self.sent.clear()
+        with mock.patch.object(self.chain, 'launch_followers', return_value=[]):
+            self._play('backup-models-daily')
+        self.assertEqual(['backup-config-daily'], self.chain.resume())
+
+    def test_the_planned_duration_shrinks_and_grows_by_steps(self):
+        """Fabien: « la plage se réduit d'elle-même progressivement si elle est trop longue et réaugmente
+        progressivement si elle devient trop courte avec toujours une marge »."""
+        name, seen = 'backup-models-daily', []
+        self.assertEqual((50, 'declared'), cal.window_minutes(name))
+        for minutes in (30, 4, 4, 4, 4, 4, 4, 4, 40, 40, 40, 40):
+            self.sent.clear()
+            self._play(name, minutes)
+            seen.append(cal.window_minutes(name)[0])
+        self.assertEqual('measured', cal.window_minutes(name)[1])
+        shrinking, growing = seen[:8], seen[7:]
+        self.assertEqual(sorted(shrinking, reverse=True), shrinking)
+        self.assertEqual(sorted(growing), growing)
+        self.assertGreater(seen[1], 4 * 2, 'one short night does not close the window')
+        self.assertTrue(4 < seen[7] <= 10, seen)
+        self.assertGreaterEqual(seen[-1], 40, 'the margin covers the new pace')
+        self.assertGreaterEqual(self.chain.ceiling_minutes(name), 50)
+        before = cal.window_minutes(name)
+        self.sent.clear()
+        self._play(name, 1, result={'success': False})
+        self.sent.clear()
+        self._play(name, 1, state='FAILURE')
+        self.assertEqual(before, cal.window_minutes(name), 'an incomplete pass teaches nothing')
+
+    def test_what_is_learned_moves_every_following_step_on_the_calendar(self):
+        def hours():
+            return {w.extra['beatEntry']: w.start.astimezone(PARIS).strftime('%H:%M')
+                    for w in cal.maintenance_windows(*_week()) if w.extra.get('chained')}
+        self.assertEqual('02:25', hours()['backup-media-daily'])
+        self._play('backup-models-daily', 4)
+        after = hours()
+        self.assertEqual(('01:30', '01:40', '01:45'), tuple(after[n] for n in self.PATH[:3]))
+        self.assertEqual('01:45', cal.next_occurrence('backup-media-daily', _week()[0])
+                         .astimezone(PARIS).strftime('%H:%M'), 'one entry alone is placed the same')
+
+    def test_the_campaign_follows_the_real_end_not_the_planned_one(self):
+        from wama.common.services import nightly_plan
+        at_three = datetime(2026, 12, 29, 3, 0, tzinfo=PARIS)
+        self.assertIn('waiting', nightly_plan.start_if_due(at_three), 'planned until 03:55')
+        for name in self.PATH[:-1]:
+            self._play(name)
+            if name == 'backup-media-daily':
+                late = nightly_plan.start_if_due(datetime(2026, 12, 29, 4, 30, tzinfo=PARIS))
+                self.assertIn('en cours', late['waiting'], 'planned to be over, and it is not')
+        with mock.patch.object(nightly_plan, 'held_by', return_value='commit'):
+            self.assertEqual('commit', nightly_plan.start_if_due(at_three).get('held'))
 
 
 class BrokerTransportOptionsTest(SimpleTestCase):
@@ -468,14 +628,15 @@ class BatchAndExpiryEventsTest(TestCase):
         profile.media_retention_days = 10
         profile.save()
         item = Transcript.objects.create(user=self.user, audio='transcriber/x.wav')
-        # Créé le 20/09 à 10:00 → expire le 30/09 à 10:00 → effacé au passage de 04:00 le 01/10.
+        # Créé le 20/09 à 10:00 → expire le 30/09 à 10:00 → effacé au passage de 03:45 le 01/10, après
+        # les quatre sauvegardes à leur durée déclarée (01:30 + 50 + 5 + 60 + 20).
         Transcript.objects.filter(pk=item.pk).update(
             created_at=datetime(2026, 9, 20, 10, 0, tzinfo=PARIS))
         with override_settings(WAMA_MAX_RETENTION_DAYS=0):
             events = cal.expiry_events(self.user, *_week())
         self.assertEqual(len(events), 1, [e.title for e in events])
         purge = events[0]
-        self.assertEqual(purge.start.astimezone(PARIS), datetime(2026, 10, 1, 4, 0, tzinfo=PARIS))
+        self.assertEqual(purge.start.astimezone(PARIS), datetime(2026, 10, 1, 3, 45, tzinfo=PARIS))
         self.assertEqual(purge.nature, cal.NATURE_PREDICTED)
         self.assertIn(item.pk, purge.extra['itemIds'])
 

@@ -1704,6 +1704,14 @@ MECHANISMS = (
               'wama/common/services/calendar.py', 'docs/construction/ia/WAMA_MEMORY.md §9bis.1',
               annexes=('wama/common/static/common/js/wama-calendar.js',
                        'wama/common/tests/tests_calendar.py')),
+    Mechanism('beat_chain', "Enchaînement des étapes de la nuit",
+              "Une étape planifiée part à la FIN d'une autre (`after('<entrée>')` dans "
+              "CELERY_BEAT_SCHEDULE) : sauvegardes → purge → tests. La fin de l'étape lance la "
+              "suivante, réussie ou non ; un filet laisse passer une étape morte ou trop longue ; "
+              "les durées prévues s'apprennent des passages réussis (moyenne mobile des ETA)",
+              'wama/common/services/beat_chain.py',
+              'docs/construction/architecture/WAMA_VERIFICATION.md §12.14',
+              depends_on=('calendar',)),
     Mechanism('scheduled_actions', "Actions programmées (le QUAND)",
               "Programmer le lancement d'une card, d'une sélection ou d'un lot — menu commun, "
               "pastille sur la card, fichier batch (`--when`/`--at`) — depuis UN schéma "

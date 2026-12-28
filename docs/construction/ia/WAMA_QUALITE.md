@@ -5517,7 +5517,7 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      tour ; Ollama arrêté se relance aussi, et la mesure reste non rangée. `llm_utils.local_error_text` écrit
      les deux ; jusque-là « timed out » et « Connection refused » n'étaient reconnus par personne, donc
      jamais relancés. Le banc du code lit la même constante.
-     ✅ *Ministral et gpt-oss (Albert) : les seules paires avec le français* (fr-en rangée, en-fr en cours) — les
+     ✅ *Ministral et gpt-oss (Albert) : les seules paires avec le français* (fr-en, puis en-fr le 2026-12-28 : 71,91 et 67,02) — les
      28 demanderaient environ 35 jours chacun.
      ✅ *Un même modèle ne s'évalue pas chez plusieurs fournisseurs* (Fabien, puis le même jour : *« un refus
      automatique, mais la possibilité de le faire par décision et choix explicite »* —
@@ -5799,7 +5799,8 @@ débruitage, génération de texte (une seule note de code).
    (règle posée dans « Seuils et limites »). La plage réglée de 6 h n'en laissait que 230 min : les tests partent après la maintenance de la
    nuit (04:10). Les intervalles demandent 229 min, sans les mesures ; 337 des 467 tests « hauts » étaient en retard. Simulé sur le registre
    réel : retard résorbé dès la troisième nuit, intervalles inchangés. ⏳ À confirmer sur les rapports des nuits suivantes. La maintenance
-   occupe une vingtaine de minutes réelles (médias 8 à 15, base 2 à 10) pour 2 h 10 tenues : la resserrer rendrait une heure environ.
+   occupait une vingtaine de minutes réelles pour 2 h 10 tenues : ✅ ses étapes s'enchaînent depuis le 2026-12-28 et lancent
+   les tests à leur fin (`WAMA_VERIFICATION §12.14`).
 2. ⏳ ② cases périmées : aucune note ne garde la révision du modèle mesuré (§10.13).
 3. ⏳ T4 : ce qui reste à mesurer et la campagne dans la supervision ; rien à l'écran ne montre une évaluation bloquée.
 4. ⏳ `decision:mesures-taches-sans-ensemble` : 52 modèles locaux au moins n'ont aucune mesure possible — segment (10), text-to-music (7),

@@ -2572,6 +2572,7 @@ Décisions de Fabien, le 2026-12-15 (*« ok pour toutes tes propositions »*) :
 2. **La maintenance** : les tests commencent APRÈS celle qui tombe dans la plage (lue au
    calendrier, `nightly_plan.maintenance_between` : 04:10 aujourd'hui, après la purge) ; avancer la
    maintenance leur rendrait la place d'elle-même, sans rien changer au planificateur.
+   → *Depuis le 2026-12-28 la fin de la purge LANCE les tests (§12.14).*
 3. **Les intervalles** : critique 1 nuit, haute 2, normale 7, basse 30.
 4. **La criticité** : la table du 12.4. Déclarées pour s'en écarter : les deux matrices de droits
    (`rights_matrix.register_rights_scenarios`) et la suite des comptes
@@ -2724,5 +2725,29 @@ mesures reportés. Un test jamais mesuré compte pour son délai déclaré (40 m
 avancer ce qui n'est pas dû (`plan_nights(pull_forward=False)`), à une minute de la fin près (`REFILL_MARGIN`). Elle recommence jusqu'à ce que plus rien n'entre, et avant le
 scénario qui ferme la nuit, joué une seule fois avec le travail replacé. Le rapport dit ce qui s'est ajouté (`planned.added`).
 Essai sur le registre réel, 90 min de libres : 3 tests et 72 mesures y entrent (jamais jouées, donc les plus urgentes).
-⏳ À vérifier sur le premier rapport qui portera `planned.added`. ✅ La charge dépassait la plage : elle finit à 10 h
+✅ Vérifié sur la nuit du 28/12 : 59 scénarios ajoutés (`planned.added`), campagne finie d'elle-même à 07:58. ✅ La charge dépassait la plage : elle finit à 10 h
 en semaine aussi depuis le 2026-12-28 (`WAMA_QUALITE §10.14`, reste 1).
+
+### 12.14 Les étapes de la nuit s'enchaînent, et leurs durées s'apprennent (2026-12-28)
+
+Demande de Fabien : *« sauvegarder → trigger → purges → trigger → tests »*, et *« un ajustement automatique en apprenant et
+en lissant la plage réelle de travail […] avec toujours une marge de fonctionnement »*. Mesuré du 24 au 28/12 : les quatre
+étapes de 02:20 à 04:10 travaillaient 10 à 25 min ; leurs heures et leurs durées étaient écrites à la main.
+
+- **La déclaration** est dans le planning (`settings.CELERY_BEAT_SCHEDULE`) : `'schedule': after('<entrée>')`. Seule la première
+  étape garde une heure (01:30) : modèles → configuration → médias → base → purge → tests.
+- **Le déclencheur** (`common/services/beat_chain.py`, branché par `wama/celery.py`) : la fin d'une étape, réussie ou non, lance la
+  suivante, une fois par passage. Une étape lancée par le planning porte son nom dans son message ; le même travail lancé
+  par un bouton n'enchaîne rien.
+- **Rien ne bloque** : une étape morte avec son worker, ou plus longue que son plafond (sa durée déclarée dans
+  `calendar.BEAT_WINDOWS`, ou l'apprise si elle la dépasse), laisse partir la suivante (`resume`, toutes les dix minutes).
+- **Les durées s'apprennent** par la moyenne mobile des ETA (`eta_estimator`, clé `beat:<entrée>`), plus la moitié en marge,
+  arrondies à 5 min ; un passage en échec ou incomplet n'apprend rien. Elles servent à PRÉVOIR — calendrier, plan des nuits,
+  actions programmées — pour toute étape planifiée ; le départ réel suit la fin réelle.
+- **La plage des tests reste**, pour trois choses qu'un déclencheur ne dit pas : l'heure où ils doivent avoir fini, le temps
+  que le plan se partage, et ce que le calendrier réserve. Elle s'ouvre à l'heure réglée au plus tôt.
+
+Lu sur la base réelle avant tout apprentissage : enchaînement fini, les tests partent à 02:25 (après « modèles inutilisés »,
+02:10) au lieu de 04:10. Gardes : `tests_calendar.NightChainTest`, onze contre-épreuves rouges.
+⚠ Comme avant, la purge part même si une sauvegarde a échoué : ⏳ `decision:purge-apres-sauvegarde-en-echec`.
+⏳ À lire après la première nuit : les heures réelles des étapes (journal, `[chain]`).

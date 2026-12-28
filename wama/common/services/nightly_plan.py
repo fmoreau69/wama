@@ -114,19 +114,25 @@ class NightWindow:
         return max(0, int((self.ends - self.begins).total_seconds() // 60))
 
 
-def maintenance_between(start: datetime, end: datetime) -> list:
+#: L'entrée du planning qui démarre la campagne, au bout de l'enchaînement de la nuit.
+BEAT_ENTRY = 'nightly-tests'
+
+
+def maintenance_between(start: datetime, end: datetime, chain_done: bool = False) -> list:
     """`[(libellé, début, fin)]` de la maintenance planifiée qui chevauche `[start, end)` — hors des
     campagnes de tests elles-mêmes (T2 les remplace). Ce qui a commencé avant et y déborde compte.
-    Lu une fois pour toutes les nuits d'un plan : la durée de chaque fenêtre se mesure dans les
-    rapports (`calendar.window_minutes`)."""
+    Lu une fois pour toutes les nuits d'un plan ; la durée de chaque étape s'apprend de ses passages
+    (`calendar.step_minutes`). `chain_done` : l'enchaînement de cette nuit a fini (`beat_chain`) — ses
+    étapes ne comptent plus, quoi qu'en disait la prévision."""
     from .calendar import maintenance_windows
     return sorted(((w.title, w.start, w.end)
                    for w in maintenance_windows(start - timedelta(hours=6), end, planned=False)
                    if (w.extra or {}).get('task') != 'common.run_nightly_tests'
+                   and not (chain_done and (w.extra or {}).get('chained'))
                    and w.end > start and w.start < end), key=lambda row: row[1])
 
 
-def night_window(morning: date, rules=None, maintenance=None) -> NightWindow:
+def night_window(morning: date, rules=None, maintenance=None, chain_done: bool = False) -> NightWindow:
     """La plage de la nuit dont `morning` est le matin. Le début et la fin viennent des réglages
     d'instance ; le samedi et le dimanche matin prennent la fin du week-end. Les tests commencent
     après toute maintenance planifiée qui tombe dans la plage (sauvegardes, purge — décision 2 du
@@ -149,7 +155,7 @@ def night_window(morning: date, rules=None, maintenance=None) -> NightWindow:
     end = datetime.combine(morning, time(end_hour), tz)
     held = []
     if end > start:
-        held = [row for row in (maintenance_between(start, end) if maintenance is None
+        held = [row for row in (maintenance_between(start, end, chain_done) if maintenance is None
                                 else maintenance) if row[2] > start and row[1] < end]
     begins = min(max([start] + [row[2] for row in held]), end)
     return NightWindow(morning=morning, start=start, end=end, begins=begins, ends=max(begins, end),
@@ -585,15 +591,20 @@ def cut_scenarios(morning: date) -> set:
     return found - {None, ''}
 
 
-def _cached_window(morning: date) -> tuple:
+def _chain_standing() -> str:
+    from .beat_chain import standing
+    return standing(BEAT_ENTRY)
+
+
+def _cached_window(morning: date, chain_done: bool = False) -> tuple:
     """`(début effectif, fin effective)` de la plage de la nuit, gardés `WINDOW_CACHE_S` : le
     battement passe toutes les dix minutes, la plage ne change pas d'un battement à l'autre."""
     from django.core.cache import cache
-    key = f'wama:nightly:window:{morning.isoformat()}'
+    key = f"wama:nightly:window:{morning.isoformat()}{':released' if chain_done else ''}"
     found = cache.get(key)
     if found:
         return tuple(found)
-    window = night_window(morning)
+    window = night_window(morning, chain_done=chain_done)
     found = (window.begins, window.ends)
     cache.set(key, found, WINDOW_CACHE_S)
     return found
@@ -601,7 +612,8 @@ def _cached_window(morning: date) -> tuple:
 
 def start_if_due(now: Optional[datetime] = None) -> dict:
     """Le battement : démarre la campagne de la nuit, UNE fois, si sa plage est ouverte. Sinon il ne
-    fait que le dire (`waiting` : l'heure d'ouverture ; `closed` : la plage est passée ; `already` :
+    fait que le dire (`waiting` : l'heure d'ouverture, ou l'enchaînement sauvegardes → purge qui
+    n'a pas fini — sa fin rappelle cette fonction, `beat_chain` ; `closed` : la plage est passée ; `already` :
     la campagne de cette nuit est partie ; `held` : du développement est en cours). Retenue, elle
     n'est PAS partie : une campagne qui attendait dans son worker était perdue à la première relance
     de WAMA, et ces nuits-là on relance (relecture à neuf du 2026-12-26).
@@ -615,8 +627,11 @@ def start_if_due(now: Optional[datetime] = None) -> dict:
 
     now = now or timezone.now()
     morning = night_of(now)
-    begins, ends = _cached_window(morning)
+    chain = _chain_standing()
+    begins, ends = _cached_window(morning, chain == 'done')
     answer = {'night': morning.isoformat()}
+    if chain == 'running' and now < ends:
+        return dict(answer, waiting='sauvegardes et purge en cours')
     if now < begins:
         return dict(answer, waiting=begins.isoformat())
     if now >= ends:
@@ -674,7 +689,7 @@ def run_planned_night(morning: date, plans=None) -> dict:
 
     started, mark, refill, live = timezone.now(), _note_process(morning), None, plans is None
     if live:
-        whole = night_window(morning)
+        whole = night_window(morning, chain_done=_chain_standing() == 'done')
         left = replace(whole, begins=min(max(whole.begins, started), whole.ends))
         plans, opens = plan_nights(1, first=morning, windows=lambda _morning: left), whole.begins
     else:

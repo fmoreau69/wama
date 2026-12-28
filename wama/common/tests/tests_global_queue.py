@@ -226,20 +226,20 @@ class AutoPlacementTest(TestCase):
         self.assertEqual(run_at, _at(1, 22))
 
     def test_no_task_overflows_onto_a_reserved_window(self):
-        # 03:40 + 1 h déborderait sur la plage des tests (04:10, après la purge) : repoussé après
+        # 03:30 + 1 h déborderait sur la plage des tests (03:55, après la purge) : repoussé après
         # TOUTES les plages.
-        run_at, _ = S.place('asap', None, _at(1, 3, 40), seconds=3600)
+        run_at, _ = S.place('asap', None, _at(1, 3, 30), seconds=3600)
         self.assertIsNone(S.overlapping_window(run_at, run_at + timedelta(hours=1)))
         # After the LAST window of that night, read from the calendar — not a fixed hour: the
         # windows follow their measures (the daily one ended at 07:00 sharp on 2026-10-13).
         from wama.common.services.calendar import reserved_windows
-        night = [w for w in reserved_windows(_at(1, 0), _at(1, 12)) if w.start >= _at(1, 4)]
+        night = [w for w in reserved_windows(_at(1, 0), _at(1, 12)) if w.start >= _at(1, 3, 30)]
         self.assertTrue(night, 'no reserved window that night: nothing measured')
         self.assertGreaterEqual(run_at, max(w.end for w in night))
 
     def test_a_manual_time_whose_duration_overflows_is_refused(self):
         _run_at, conflict = S.place('manual', _at(1, 4, 0), _at(1, 0), seconds=3600)
-        self.assertIsNotNone(conflict, '04:00 + 1 h touche la plage des tests, ouverte à 04:10')
+        self.assertIsNotNone(conflict, '04:00 + 1 h touche la plage des tests, ouverte à 03:55')
 
     def test_hours_label_reads_contiguous_ranges_across_midnight(self):
         self.assertEqual(S.hours_label({22, 23, 0, 1}), '22 h – 02 h')

@@ -26,7 +26,7 @@ def backup_media_task(self, overwrite: bool = False):
     SENS UNIQUE : rien n'est jamais supprimé à distance — le dossier `~Archives` du NAS,
     qui n'existe pas en local, est préservé par construction (voir `media_backup`).
 
-    Planifiée AVANT la purge de rétention de 04:00 : les médias sur le point d'expirer
+    Enchaînée AVANT la purge de rétention (`beat_chain`) : les médias sur le point d'expirer
     sont ainsi archivés avant disparition, ce qui est précisément l'intérêt d'un distant
     cumulatif.
     """
@@ -224,10 +224,18 @@ def refresh_registry(key: str):
     return res.as_dict()
 
 
+@shared_task(name='common.resume_beat_chain')
+def resume_beat_chain_task():
+    """Le filet de l'enchaînement de la nuit (toutes les 10 min) : une étape morte ou trop longue
+    laisse partir la suivante (`beat_chain.resume`)."""
+    from wama.common.services.beat_chain import resume
+    return {'launched': resume()}
+
+
 @shared_task(name='common.start_planned_tests')
 def start_planned_tests_task():
-    """Le battement de la campagne nocturne (entrée beat `nightly-tests`, toutes les 10 min) : il
-    la démarre UNE fois par nuit, quand la plage réglée est ouverte (`nightly_plan.start_if_due`).
+    """Le battement de la campagne nocturne (entrée beat `nightly-tests`, à la fin de la purge puis
+    toutes les 10 min) : il la démarre UNE fois par nuit, quand la plage réglée est ouverte (`nightly_plan.start_if_due`).
     Hors de la plage, il ne fait que lire l'heure."""
     from wama.common.services.nightly_plan import start_if_due
     return start_if_due()

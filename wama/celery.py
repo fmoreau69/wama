@@ -8,6 +8,7 @@ https://github.com/czue/celery-progress
 # import eventlet
 # eventlet.monkey_patch()
 
+import logging
 import os
 from celery import Celery
 
@@ -141,12 +142,37 @@ def _wama_warn_undispatched(sender=None, **_kwargs):
         from django.conf import settings
         if getattr(settings, 'WAMA_TASKS_DISPATCHED', True) or settings.WAMA_RUNNING_TESTS:
             return
-        import logging
         logging.getLogger('wama.celery').warning(
             "Tâche %s NON envoyée : ce processus tourne côté Windows, où WAMA ne met rien en file "
             "(les workers vivent dans WSL). La relancer depuis WSL.", sender)
     except Exception:
         pass
+
+
+# ---------------------------------------------------------------------------
+# La fin d'une étape de la nuit lance la suivante (2026-12-28)
+# ---------------------------------------------------------------------------
+# sauvegardes → purge → tests : `services/beat_chain.py`. Une tâche que le planning n'a pas lancée ne
+# porte pas de nom d'étape : ces deux lectures ne lui coûtent rien, et n'enchaînent rien.
+from celery.signals import task_postrun, task_prerun  # noqa: E402
+
+
+@task_prerun.connect
+def _wama_step_started(task=None, **_kwargs):
+    try:
+        from wama.common.services.beat_chain import step_started
+        step_started(task.request)
+    except Exception:                   # jamais bloquant pour la tâche ; le filet relance la suite
+        logging.getLogger('wama.celery').exception("début d'étape non noté")
+
+
+@task_postrun.connect
+def _wama_step_ended(task=None, state=None, retval=None, **_kwargs):
+    try:
+        from wama.common.services.beat_chain import step_ended
+        step_ended(task.request, state, retval)
+    except Exception:
+        logging.getLogger('wama.celery').exception("fin d'étape non relayée")
 
 
 @app.task(bind=True)
