@@ -410,12 +410,14 @@ def check_card_menu_versions(shot: str = '', mutations: dict = None):
     (Fabien, 2026-12-08, `CARD_DESIGN` : deux gestes sur la même chose ne se suivent pas dans un menu).
     Désactivées (une card neuve, 2026-12-13), le sous-menu n'offre que « Activer les versions » ; le
     geste joué, il offre « Garder cette version » (et « … et relancer ») puis « Désactiver les
-    versions », que le scénario rejoue pour rendre la card comme il l'a trouvée. (ok, detail) —
+    versions », que le scénario rejoue pour rendre la card comme il l'a trouvée. Puis la corbeille d'UNE
+    version, au volet (2026-12-28) : elle seule part, avec son fichier ; l'autre et la card restent. (ok, detail) —
     `mutations` `{script: (old, new)}` : une contre-épreuve jouée dans la page seule ; `shot` : une
     capture du sous-menu ouvert, versions activées."""
     import re
 
     from playwright.sync_api import sync_playwright
+    from wama.common.services import revisions
     from wama.common.services.nightly_tests import SkipScenario
     from wama.converter.models import ConversionJob
 
@@ -423,6 +425,21 @@ def check_card_menu_versions(shot: str = '', mutations: dict = None):
     if not (jeton and uid):
         raise SkipScenario('aucun compte de test disponible')
     job, output = _sortie_converter(uid, 'wama_temoin_menu_versions.png')
+    second = output.with_name('wama_temoin_menu_versions_2.png')
+
+    def keep_two():
+        """Deux versions, chacune son fichier : la première gardée, le résultat remplacé, puis gardé."""
+        card = ConversionJob.objects.get(pk=job.pk)
+        first = revisions.keep_version('converter', card).number
+        second.write_bytes(output.read_bytes() + b'2')
+        card.refresh_from_db()
+        card.output_file.name = second.relative_to(settings.MEDIA_ROOT).as_posix()
+        card.save(update_fields=['output_file'])
+        return first, revisions.keep_version('converter', card).number
+
+    def card_state():
+        card = ConversionJob.objects.filter(pk=job.pk).first()
+        return card and (Path(card.output_file.path).name, card.status)
     carte = f'.wama-card[data-id="{job.id}"]:not(.is-batch)'
     before, verdicts = _session_keys(), []
     try:
@@ -477,6 +494,26 @@ def check_card_menu_versions(shot: str = '', mutations: dict = None):
                             play('Désactiver les versions')
                             verdicts.append((submenu() == ['Activer les versions'],
                                              'désactivées de nouveau : seulement « Activer »'))
+                gone, stays = _in_plain_thread(keep_two)
+                page.reload(wait_until='networkidle')
+                page.locator(f'{carte} .wcv3-head').first.click()
+                bin_of = '.wama-version-delete[data-version="%s"]'
+                page.wait_for_selector(bin_of % gone, timeout=15000)
+                before_click = _in_plain_thread(card_state)
+                page.evaluate("() => { window.__wamaConfirmSeen = []; }")
+                with page.expect_response(lambda r: '/versions/' in r.url and r.request.method == 'POST',
+                                          timeout=10000) as answered:
+                    page.click(bin_of % gone)
+                page.wait_for_timeout(1500)
+                asked = [s['text'] for s in page.evaluate("() => window.__wamaConfirmSeen")]
+                verdicts.append((len(asked) == 1 and f'Supprimer la version {gone} ?' in asked[0],
+                                 f'la corbeille de la version {gone} demande avant d’effacer ({asked})'))
+                left = [page.locator(bin_of % n).count() for n in (gone, stays)]
+                verdicts.append((answered.value.ok and left == [0, 1],
+                                 f'version {gone} supprimée : elle seule quitte la liste ({left})'))
+                verdicts.append((not output.exists() and second.exists()
+                                 and _in_plain_thread(card_state) == before_click,
+                                 'son fichier part ; celui de l’autre version et la card ne bougent pas'))
                 verdicts.append(_console(errors))
             finally:
                 nav.close()
@@ -484,6 +521,7 @@ def check_card_menu_versions(shot: str = '', mutations: dict = None):
         _drop_new_sessions(before)
         ConversionJob.objects.filter(pk=job.pk).delete()
         output.unlink(missing_ok=True)
+        second.unlink(missing_ok=True)
     return _bilan(verdicts)
 
 
