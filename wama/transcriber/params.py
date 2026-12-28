@@ -163,6 +163,10 @@ PARAMS = derive_from_model(
                       "reason": "Ce modèle ne rend qu'une transcription verbatim."},
         ),
         "preprocess_audio": dict(
+            # `type` et `default` DÉCLARÉS (2026-12-26) : la colonne garde plusieurs valeurs (JSON),
+            # son type ne se dérive plus du champ — comme `backend`. Même règle pour `level_speech`,
+            # `denoise_model`, `vad_mode` et `language_mode` (`default`).
+            type="toggle", default=False,
             label="Prétraitement audio", icon="fa-wand-magic-sparkles",
             dom_id={"panel": "preprocessingToggle", "item": "settingsPreprocess"},
             # Risque MESURÉ (2026-09-25, lot #443 ; banc des prétraitements 2026-10-01,
@@ -188,6 +192,7 @@ PARAMS = derive_from_model(
             options_query={"task": DENOISE_TASK},
             options_auto=True,
             options_resolution=DENOISE_RESOLUTION,
+            default="auto",
             help_source="transcriber",
             help_fallback={"auto": "Choisi au lancement : DeepFilterNet, mesuré le plus sûr avant "
                                    "une transcription, sinon le meilleur modèle installé."},
@@ -195,6 +200,7 @@ PARAMS = derive_from_model(
             stales=("denoise",),
         ),
         "level_speech": dict(
+            type="toggle", default=False,
             label="Nivellement de la parole", icon="fa-sliders",
             help="Amène chaque voix au même niveau tout au long de l'audio (les voix faibles sont "
                  "remontées, les fortes rabaissées, sans remonter le bruit des silences). Appliqué "
@@ -214,14 +220,14 @@ PARAMS = derive_from_model(
             # réglage surveillé : changer de source périme la transcription par la photo de ses
             # amonts, seulement si un audio préparé existe.
         "vad_mode": dict(
-            type="select", label="Filtre de parole (VAD)", icon="fa-wave-square",
+            type="select", default="auto", label="Filtre de parole (VAD)", icon="fa-wave-square",
             help="Whisper et Albert sautent les passages jugés sans parole. « Auto » vérifie "
                  "d'abord que le filtre "
                  "ne rejette pas une parole lointaine (entretien enregistré à distance) et le "
                  "désactive alors. « Désactivé » garde tout, au risque de texte inventé dans les "
                  "longs silences.", stales=("transcribe",)),
         "language_mode": dict(
-            type="select", label="Langues parlées", icon="fa-language",
+            type="select", default="auto", label="Langues parlées", icon="fa-language",
             help="« Auto » écoute plusieurs passages de l'audio avant de transcrire : s'il entend "
                  "plusieurs langues, chaque passage est transcrit dans la sienne. « Une seule » "
                  "garde la même langue partout (évite qu'un passage bruité soit traduit). "

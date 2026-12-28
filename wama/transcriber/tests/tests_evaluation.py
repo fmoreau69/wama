@@ -623,7 +623,7 @@ class TranscriberEvaluationTest(TestCase):
         """2026-12-26 (several values of a pre-processing, « la voie 1 »): the source of a trial plan
         holds a LIST in the setting — before its best version exists it is a configuration like
         another, named « oui + non »; the list was looked up as a key of the choices (TypeError).
-        Held in memory here: the column changes type at the third step."""
+        The list is read back from the card's own column (JSON since migration 0043)."""
         from wama.common.services.result_evaluation import _configurations, evaluation_spec
         from wama.transcriber.management.commands.asr_eval_corpus import _held
         from wama.transcriber.views import _task_for
@@ -631,7 +631,8 @@ class TranscriberEvaluationTest(TestCase):
         audio = 'users/0/transcriber/input/meme_audio_plan.wav'
         source = self._transcript(audio=audio)
         plain = self._transcript(audio=audio)
-        source.__dict__['preprocess_audio'] = [True, False]
+        type(source).objects.filter(pk=source.pk).update(preprocess_audio=[True, False])
+        source.refresh_from_db()
         labels = {pk: label for pk, (_key, label) in _configurations(
             evaluation_spec('transcriber'), [source, plain]).items()}
         self.assertTrue(labels[source.pk].endswith('Prétraitement audio : oui + non'), labels)

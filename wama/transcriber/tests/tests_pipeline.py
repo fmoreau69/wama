@@ -803,6 +803,36 @@ class ThePreparationIsDeclaredTest(_Pipeline):
         self.item.refresh_from_db()
         self.assertFalse(self.item.use_prepared_audio, 'the route does not write it')
 
+    def test_a_preparation_tried_with_and_without_is_held_by_the_card_and_makes_its_variations(self):
+        """2026-12-26, « la voie 1 » (Fabien: several values live IN the setting's own column, on the
+        card's row): the ⚙ route writes the list the switch posts, the card reads it back as written,
+        each combination of what it holds in several values is ONE variation that holds single
+        values of the same types — filtered by the ORM as before —, and a single value posted again
+        takes the place of the list."""
+        from wama.common.utils.derived_cards import derive_variations, several_settings, varied_settings
+        url = reverse('transcriber:update_settings', args=[self.item.pk])
+        response = self._client().post(url, {'preprocess_audio': '[true,false]',
+                                             'vad_mode': '["auto","off"]'})
+        self.assertEqual(200, response.status_code, response.content[:200])
+        self.item.refresh_from_db()
+        self.assertEqual({'preprocess_audio': [True, False], 'vad_mode': ['auto', 'off']},
+                         several_settings(self.item))
+        self.assertEqual((False, 'auto'), (self.item.level_speech, self.item.language_mode),
+                         'a setting left alone keeps its single value')
+        cards = derive_variations(self.item)
+        self.assertEqual({(True, 'auto'), (True, 'off'), (False, 'auto'), (False, 'off')},
+                         {(card.preprocess_audio, card.vad_mode) for card in cards})
+        self.assertEqual(4, len({card.derived_role for card in cards}))
+        self.assertEqual({'preprocess_audio', 'vad_mode'},
+                         set(varied_settings(Transcript.objects.get(pk=cards[0].pk))))
+        mine = Transcript.objects.filter(derived_from=self.item)
+        self.assertEqual((2, 2), (mine.filter(preprocess_audio=True).count(),
+                                  mine.filter(vad_mode='off').count()))
+        self._client().post(url, {'preprocess_audio': 'false', 'vad_mode': 'auto'})
+        self.item.refresh_from_db()
+        self.assertEqual((False, 'auto', {}), (self.item.preprocess_audio, self.item.vad_mode,
+                                               several_settings(self.item)))
+
     def test_the_skeleton_measures_how_much_speech_the_transcription_covers(self):
         """The declared measure (`ProcessSpec.checks`) is played by the skeleton at the end of the
         launch, on the audio the transcription HEARD — here the leveled one —, and kept on its
@@ -960,7 +990,8 @@ class TheBestVersionFusesTheVariationsTest(_Pipeline):
         step reads ONE value (`_vad_filter_for`, `denoiser`, `_level_step`…). Measured on the declared
         pipeline: whichever of these settings the source holds as a list, every step that reads it —
         its switch, its watched settings, what it imposes — is played by the variations, which hold
-        one value each; the source never plays it. Held in memory: the columns change type later."""
+        one value each; the source never plays it. Since the columns hold several values (JSON,
+        migration 0043), the schema itself says which settings can: nothing is simulated."""
         from wama.common.services.batch_plan import variation_steps
         lists = {'preprocess_audio': [True, False], 'level_speech': [True, False],
                  'vad_mode': ['auto', 'off'], 'language_mode': ['auto', 'multi'],
@@ -968,23 +999,19 @@ class TheBestVersionFusesTheVariationsTest(_Pipeline):
         for name, values in lists.items():
             with self.subTest(setting=name):
                 source = Transcript(preprocess_audio=False, level_speech=False)
-                source.__dict__[name] = values
+                setattr(source, name, values)
                 readers = {spec.key for spec in PIPELINE.ordered()
                            if spec.toggle == name or name in PIPELINE.watched_of(spec)}
                 self.assertTrue(readers, 'a setting no step reads would vary nothing')
-                with mock.patch('wama.common.utils.derived_cards.several_settings',
-                                return_value={name: values}):
-                    aside = variation_steps(PIPELINE, source)
+                aside = variation_steps(PIPELINE, source)
                 self.assertLessEqual(readers, aside)
                 self.assertNotIn('best_version', aside)
         # « With AND without » the denoising: the leveling it imposes follows the variations, unless
         # the card levels anyway.
-        source = Transcript(preprocess_audio=False, level_speech=False)
-        with mock.patch('wama.common.utils.derived_cards.several_settings',
-                        return_value={'preprocess_audio': [True, False]}):
-            self.assertIn('level', variation_steps(PIPELINE, source))
-            source.level_speech = True
-            self.assertNotIn('level', variation_steps(PIPELINE, source))
+        source = Transcript(preprocess_audio=[True, False], level_speech=False)
+        self.assertIn('level', variation_steps(PIPELINE, source))
+        source.level_speech = True
+        self.assertNotIn('level', variation_steps(PIPELINE, source))
 
     def _variations(self):
         from wama.common.utils.derived_cards import variation_role

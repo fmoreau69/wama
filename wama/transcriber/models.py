@@ -3,7 +3,7 @@ from functools import cached_property
 from django.db import models
 from django.contrib.auth.models import User
 from wama.common.utils.media_paths import upload_to_user_input, upload_to_user_output
-from wama.common.utils.model_keys import auto_default
+from wama.common.utils.model_keys import auto_default, off_default
 from wama.common.models import (JOB_STATUS_CHOICES, DerivedCardMixin, KeptOutputsMixin, ProcessingTimeMixin,
                                 ScopedManager, ScopedVisibility)
 from wama.common.backends.pyannote_diarizer import (
@@ -40,7 +40,15 @@ class Transcript(DerivedCardMixin, KeptOutputsMixin, ProcessingTimeMixin, Scoped
     created_at = models.DateTimeField(auto_now_add=True)
 
     # Options
-    preprocess_audio = models.BooleanField(default=False)
+    # PLUSIEURS VALEURS d'un réglage de pré-traitement (2026-12-26, `WAMA_QUALITE §10.12.1`, voie 1
+    # décidée par Fabien : dans la colonne du réglage, sur la ligne de la card, comme `backend` le
+    # 21/12) : cette colonne et quatre autres (`denoise_model`, `level_speech`, `vad_mode`,
+    # `language_mode`) gardent une LISTE à la place de la valeur — « avec et sans » = `[true, false]`
+    # —, dont chaque combinaison devient au lancement une VARIATION de la card. Une valeur unique y
+    # reste ce qu'elle était (`true`, `"auto"`), lue comme avant. Migration 0043 (`to_jsonb`).
+    # `off_default` : faux, par une fonction nommée — Django n'admet pas de valeur partagée pour
+    # une colonne JSON (`fields.E010`), et le manifeste de l'app n'admet pas `bool`.
+    preprocess_audio = models.JSONField(default=off_default, blank=True)
     # Le MODÈLE de ce débruitage (2026-12-14, `ROUTE §10.6` 5.5) : une clé de catalogue de la tâche
     # `audio-enhance`, ou « auto » — le tirage commun, DeepFilterNet d'abord (mesuré). Le process le
     # nommait en dur. `db_default` : le code en service insère sans cette colonne.
@@ -49,12 +57,13 @@ class Transcript(DerivedCardMixin, KeptOutputsMixin, ProcessingTimeMixin, Scoped
         help_text="Modèle qui écoute les langues parlées (tâche « language-identification ») — "
                   "« auto » = tiré parmi les installés (2026-12-14, ROUTE §10.6 5.5). `db_default` : "
                   "la colonne est créée AVANT ce champ (migration 0039 appliquée d'abord).")
-    denoise_model = models.CharField(max_length=200, blank=True, default='auto', db_default='auto',
-                                     help_text="Clé de catalogue du modèle de débruitage, ou « auto ».")
+    denoise_model = models.JSONField(default=auto_default, blank=True,
+                                     help_text="Clé de catalogue du modèle de débruitage, ou « auto » "
+                                               "— ou une liste : plusieurs modèles comparés.")
     # Nivellement de la parole (`common/utils/speech_leveling.py`), EN PREMIER — et imposé quand
     # le débruitage est demandé (banc du 2026-10-01, `ProcessSpec.required_by_steps` du process
     # `level`). Optionnel, coupé par défaut.
-    level_speech = models.BooleanField(default=False, db_default=False)
+    level_speech = models.JSONField(default=off_default, blank=True)
     # Sorties des process `level` et `denoise` (préparation de l'audio, 2026-10-21) : l'audio
     # nivelé, puis débruité, que la transcription et les locuteurs ÉCOUTENT — gardés comme toute
     # sortie de process (sans eux, la ligne de la préparation n'aurait plus rien à reprendre),
@@ -113,14 +122,12 @@ class Transcript(DerivedCardMixin, KeptOutputsMixin, ProcessingTimeMixin, Scoped
     # champ lointain dont 66-79 % était actif, et Whisper y rendait 113 mots au lieu de 411.
     # « auto » compare le VAD à l'énergie du signal avant de transcrire (`speech_activity`).
     VAD_MODE_CHOICES = [('auto', 'Auto'), ('on', 'Actif'), ('off', 'Désactivé')]
-    vad_mode = models.CharField(max_length=8, choices=VAD_MODE_CHOICES, default='auto',
-                                db_default='auto')  # le code en service avant le redémarrage insère sans elle
+    vad_mode = models.JSONField(choices=VAD_MODE_CHOICES, default=auto_default, blank=True)
     # Langues parlées (2026-09-29) : un audio peut changer de langue. « auto » écoute des fenêtres
     # réparties sur tout l'audio avant de transcrire (`spoken_language.probe_languages`) ;
     # « single » fixe UNE langue ; « multi » la redécide passage par passage.
     LANGUAGE_MODE_CHOICES = [('auto', 'Auto'), ('single', 'Une seule'), ('multi', 'Plusieurs')]
-    language_mode = models.CharField(max_length=8, choices=LANGUAGE_MODE_CHOICES, default='auto',
-                                     db_default='auto')
+    language_mode = models.JSONField(choices=LANGUAGE_MODE_CHOICES, default=auto_default, blank=True)
 
     # Advanced parameters (optional)
     temperature = models.FloatField(default=0.0)

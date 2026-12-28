@@ -31,6 +31,14 @@ def auto_default() -> str:
     return AUTO
 
 
+def off_default() -> bool:
+    """« éteint » comme DÉFAUT d'une colonne JSON d'interrupteur — celle qui garde ses deux états
+    (2026-12-26, `WAMA_QUALITE §10.12.1`, voie 1). Une fonction NOMMÉE plutôt que `bool` : le
+    manifeste d'une app n'admet en tête d'expression que `dict`, `list` ou un chemin `wama.…`
+    (`manifests/codegen/source_safety.EXPRESSION_ROOTS`), et ses jumelles en naissent."""
+    return False
+
+
 def auto_task(value) -> str:
     """La tâche d'un « auto » borné (`auto:text-to-music` → `text-to-music`), sinon ''."""
     value = (value or '').strip()
