@@ -2720,5 +2720,5 @@ mesures reportés. Un test jamais mesuré compte pour son délai déclaré (40 m
 avancer ce qui n'est pas dû (`plan_nights(pull_forward=False)`), à une minute de la fin près (`REFILL_MARGIN`). Elle recommence jusqu'à ce que plus rien n'entre, et avant le
 scénario qui ferme la nuit, joué une seule fois avec le travail replacé. Le rapport dit ce qui s'est ajouté (`planned.added`).
 Essai sur le registre réel, 90 min de libres : 3 tests et 72 mesures y entrent (jamais jouées, donc les plus urgentes).
-⏳ À vérifier sur le premier rapport qui portera `planned.added`. ⏳ La charge dépasse la plage : `decision:nuit-charge-des-tests`
-(`WAMA_QUALITE §10.14`).
+⏳ À vérifier sur le premier rapport qui portera `planned.added`. ✅ La charge dépassait la plage : elle finit à 10 h
+en semaine aussi depuis le 2026-12-28 (`WAMA_QUALITE §10.14`, reste 1).

@@ -5775,9 +5775,11 @@ la note de la tâche ; un seul planificateur place tests et mesures.
 débruitage, génération de texte (une seule note de code).
 
 **Ce qui reste, par ordre proposé** :
-1. ⏳ `decision:nuit-charge-des-tests` La charge des tests dépasse la nuit : les intervalles demandent 229 min en moyenne pour 230 min de plage en semaine, sans
-   compter les mesures (une heure environ) ; 337 des 467 tests de criticité « haute » (prévus toutes les 2 nuits) sont en retard, au plus de
-   ×4,5. Au choix : espacer les tests « hauts » (2 → 4 nuits), alléger la masse (`WAMA_VERIFICATION` T5), ou élargir la plage.
+1. ✅ `decision:nuit-charge-des-tests` rendue le 2026-12-28 (Fabien) : la plage s'élargit, elle finit à 10 h en semaine comme le week-end
+   (règle posée dans « Seuils et limites »). La plage réglée de 6 h n'en laissait que 230 min : les tests partent après la maintenance de la
+   nuit (04:10). Les intervalles demandent 229 min, sans les mesures ; 337 des 467 tests « hauts » étaient en retard. Simulé sur le registre
+   réel : retard résorbé dès la troisième nuit, intervalles inchangés. ⏳ À confirmer sur les rapports des nuits suivantes. La maintenance
+   occupe une vingtaine de minutes réelles (médias 8 à 15, base 2 à 10) pour 2 h 10 tenues : la resserrer rendrait une heure environ.
 2. ⏳ ② cases périmées : aucune note ne garde la révision du modèle mesuré (§10.13).
 3. ⏳ T4 : ce qui reste à mesurer et la campagne dans la supervision ; rien à l'écran ne montre une évaluation bloquée.
 4. ⏳ `decision:mesures-taches-sans-ensemble` : 52 modèles locaux au moins n'ont aucune mesure possible — segment (10), text-to-music (7),
