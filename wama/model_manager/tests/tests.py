@@ -2310,22 +2310,14 @@ class _SourcesFactices:
         def aa():
             return dict(par_categorie), {}
 
-        def arena():
-            raise bs.SourceUnavailable('arena non sollicitée par ce test')
+        def unavailable(*_args, **_kwargs):
+            raise bs.SourceUnavailable('source non sollicitée par ce test')
 
-        def open_asr():
-            raise bs.SourceUnavailable('open asr non sollicité par ce test')
-
-        def mteb():
-            raise bs.SourceUnavailable('mteb non sollicité par ce test')
-
-        def hf_benchmarks():
-            raise bs.SourceUnavailable('classements HF non sollicités par ce test')
-
-        # ⚠ TOUTE source du registre se patche ici : une source ajoutée à `SOURCES` sans
-        # ligne ici irait au RÉSEAU depuis la suite (c'est ce que le 3ᵉ banc a failli faire).
-        return patch.multiple(bs, load_aa=aa, load_arena=arena, load_open_asr=open_asr,
-                              load_mteb=mteb, load_hf_benchmarks=hf_benchmarks)
+        # TOUTE source du registre, lue DANS le registre (2026-12-28) : la liste écrite ici à la main avait
+        # laissé quatre sources neuves aller au RÉSEAU depuis la suite (252 fichiers demandés à chaque test).
+        loaders = {name for source in bs.SOURCES for name in source['loader'].__code__.co_names}
+        assert 'load_aa' in loaders and all(name.startswith('load_') for name in loaders), loaders
+        return patch.multiple(bs, **{**dict.fromkeys(loaders, unavailable), 'load_aa': aa})
 
     def _entree(self, nom, identite, valeur=42.0, echelle='aa_elo_text_to_image'):
         return {'name': nom, 'slug': nom.lower().replace(' ', '-'), 'identity': identite,
