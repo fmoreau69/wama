@@ -1061,3 +1061,17 @@ Brique `common/services/fork_follow.py` ; règles et limites : `WAMA_COLLABORATI
 - **Lot n° 563 de l'Anonymizer** : rien à faire (Fabien, 2026-12-28).
 - **Idée de Fabien, consignée, pas commencée** : la PROTECTION d'un élément (« Données sensibles », « Verrouillée ») —
   `ROADMAP §16.4bis`, trois questions pour lui.
+
+## §PALIER — 2026-12-28 (fin d'après-midi), « LA CARTE OCCUPÉE N'EST PLUS UN ÉCHEC, LE PLANNING MUET SE VOIT » — ✅ commité (`c1773ec2c`, `cc5d3c77c`, `bf1e0d199`), non poussé — 🔴 relancer WAMA (web, TOUS les workers, beat) — 🔚 lire la première nuit enchaînée
+
+- ✅ **Carte graphique** (`WAMA_QUALITE §10.14`, `ROADMAP` gouverneur cas (b)) : chaque process GPU rend sa mémoire vide ; avant d'attendre, les modèles
+  inutilisés partent un par un, jamais la voix gardée chaude ni un modèle en service ; « ne tient pas » se confirme dans la durée ; une mémoire épuisée derrière
+  d'autres modèles relance une fois.
+- ✅ **Mesures** : le délai de 7 jours ne vaut plus que pour un échec du MODÈLE. Empêchée par la machine, une mesure est due aussitôt, attend la carte, et
+  passe après les personnes, dans la file comme derrière une card qui attend sa place. Relevé en lecture seule : 16 de VibeVoice-ASR-HF, 4 de Fluid Speech, 1 de LinTO.
+- ✅ **Planning** (`WAMA_VERIFICATION §12.14`) : `beat` muet dix minutes est dit arrêté et relancé ; une purge reportée se lit à sa nuit au calendrier.
+- ✅ Trouvé en route, antérieur : un environnement ajouté deux fois en cinq secondes s'écrivait deux fois (`bf1e0d199`).
+- ⚠ Change aussi pour une card ordinaire : un refus dû à d'AUTRES modèles attend cinq minutes avant d'être dit, et devient passager (repris dans un lot).
+- **Preuves** : deux relectures à neuf (un bloquant, sept corrections) ; contre-épreuves toutes rouges. ⚠ Les corrections de la SECONDE relecture (le tour cédé) ne sont pas relues à neuf.
+- ⏳ À voir en service après la relance : les mesures repartent au palier bas ; `logs/beat_sent` avance ; la carte se libère devant une card qui attend.
+- ⏳ Limite écrite : la place libérée juste après l'essai d'une card qui attend peut aller à une mesure ; la card passe alors après elle.
