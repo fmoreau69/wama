@@ -821,7 +821,7 @@ class ArrivalWhileTheBellPanelIsOpenTest(SimpleTestCase):
         from py_mini_racer import MiniRacer
         from wama.common.tests.tests_cap_from_js import FAKE_DOM
         from wama.common.tests.tests_poller_js import HARNESS, JS
-        v8 = MiniRacer()
+        v8 = self.v8 = MiniRacer()
         v8.eval(FAKE_DOM + HARNESS)
         v8.eval((JS / 'wama-app-base.js').read_text(encoding='utf-8'))
         v8.eval(self.STUBS)
@@ -833,6 +833,18 @@ class ArrivalWhileTheBellPanelIsOpenTest(SimpleTestCase):
 
     def test_closed_panel_the_arrival_pops_up_bottom_right(self):
         self.assertEqual((1, ['wama:notifications']), self._arrive(panel_open=False))
+
+    def test_cards_moved_elsewhere_are_announced_and_the_next_call_says_since_when(self):
+        """2026-12-28 : a version that followed its original while the page was open (`fork_follow.moved_since`)."""
+        self.STUBS = self.STUBS.replace('fetch = window.fetch = function () {', '''var urls = [];
+            window.performance = {now: function () { return 4200; }}; var performance = window.performance;
+            fetch = window.fetch = function (url) { urls.push(url);''').replace(
+            'last_id: 6,', "last_id: 6, moved: {at: 12.5, cards: [{surface: 'describer', pk: 3}]},")
+        self.v8 = None
+        self.assertEqual(['wama:cards-moved', 'wama:notifications'], self._arrive(panel_open=True)[1])
+        self.v8.eval('window.WamaApp.checkNotifications();')
+        urls = list(self.v8.eval('JSON.parse(JSON.stringify(urls))'))
+        self.assertEqual([(True, False), (False, True)], [('age=5' in url, 'moved=12.5' in url) for url in urls])
 
     def test_open_panel_the_arrival_is_not_said_twice(self):
         self.assertEqual((0, ['wama:notifications']), self._arrive(panel_open=True))

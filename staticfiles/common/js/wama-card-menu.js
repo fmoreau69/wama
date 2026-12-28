@@ -2099,7 +2099,8 @@
                 if (body && !body.querySelector('[data-wama-own-banner]')) {
                     body.insertAdjacentHTML('afterbegin', '<div class="wama-own-version-banner small py-2 px-3 mb-3" '
                         + 'data-wama-own-banner><i class="fas fa-pen me-1"></i>Card de <b>' + echapperTexte(owner)
-                        + '</b> : un changement enregistré ici va à votre propre version, la sienne ne bouge pas.</div>');
+                        + '</b> : un changement enregistré ici va à votre propre version, que cette personne et celles qui '
+                        + 'modifient aussi la card peuvent regarder ; la sienne ne bouge pas.</div>');
                 }
                 modal.addEventListener('hidden.bs.modal', function () {
                     modal.querySelectorAll('[data-wama-own-banner]').forEach(function (b) { b.remove(); });

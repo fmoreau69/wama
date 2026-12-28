@@ -359,6 +359,41 @@ class VersionsInThePanelTest(SimpleTestCase):
         self.assertEqual(1, html.count('Depuis v1 : Pas : 20 → &lt;30> · '))
         self.assertIn('et 2 de plus', html)
 
+    def test_the_versions_of_the_others_are_listed_even_without_one_of_its_own(self):
+        """2026-12-28 (`services/fork_review.py`) : each is looked at and compared ; taken back by the owner alone."""
+        people = [{'pk': 4, 'label': 'Version de <A>', 'said': 'suit l\'originale, sauf : Pas', 'take': '/t/'},
+                  {'pk': 5, 'label': 'L\'originale de B', 'said': '', 'take': ''}]
+        html = self._render({'rows': [], 'people': people})
+        self.assertIn('Version de &lt;A>', html)
+        self.assertNotIn('Résultat présent', html)
+        self.assertEqual([2, 2, 1, 1], [html.count(f'wama-people-{k}') for k in ('look', 'compare', 'take')]
+                         + [html.count('sauf : Pas')])
+        both = self._render({'rows': [{'number': 1}], 'people': people})
+        self.assertLess(both.index('Résultat présent'), both.index('Versions des autres'))
+
+    def test_taking_a_version_back_asks_first_and_says_which(self):
+        self.v8.eval("""
+            var sent = [], done = 0, clicks = {}, answer = {ok: true, option: true}, asked = [];
+            function FormData() { this.append = function (k, v) { sent.push(k + '=' + v); }; }
+            var WamaApp = window.WamaApp;
+            WamaApp.csrfToken = function () { return ''; }; WamaApp.toast = function () {};
+            WamaApp.ask = function (q) { asked.push(q.text); return Promise.resolve(answer); };
+            WamaApp.csrfFetch = function (url) { sent.push(url);
+                return Promise.resolve({ok: true, status: 200, json: function () { return Promise.resolve({taken: 4}); }}); };
+            var host = {querySelectorAll: function (which) {
+                var kind = (/wama-people-(\\w+)/.exec(which) || [])[1];
+                return kind ? [{dataset: {personCard: '4'}, addEventListener: function (n, f) { clicks[kind] = f; }}] : []; }};
+            window.WamaCardVersions.bind(host, {rows: [], people: [{pk: 4, label: 'Version de A', take: '/t/', keeps: true, unkept: ['vos coupes']}]},
+                                         {restored: function () { done++; }});
+            answer.ok = false; clicks.take();""")
+        self.assertEqual((0, 0), (self.v8.eval('sent.length'), self.v8.eval('done')), 'refused : nothing leaves')
+        self.v8.eval('answer.ok = true; clicks.take();')
+        self.v8.eval('1')
+        self.assertEqual('version=4,keep_present=true,/t/', self.v8.eval('sent.join()'))
+        self.v8.eval('1')
+        self.assertEqual((1, 'Version de A'), (self.v8.eval('done'), self.v8.eval("asked[0].match(/« (.*) »/)[1]")))
+        self.assertIn('sans être gardés : vos coupes', self.v8.eval('asked[0]'))
+
     def test_keeping_is_done_only_when_the_server_says_so(self):
         """A session that ended answers 200 with the login page: the relaunch that follows `keep` must not
         happen (2026-12-04)."""

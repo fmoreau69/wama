@@ -61,9 +61,10 @@ def _received(item, files: dict, rows) -> dict:
     return {port: [posixpath.basename(str(p)) for p in paths] for port, paths in found.items()}
 
 
-def _state(app_id: str, item, revision) -> dict:
+def _state(app_id: str, item, revision, *, as_set: bool = False) -> dict:
     """Ce qu'un état de la card dit de lui : une version (`revision.kept`), ou le résultat présent — le
-    dernier passage, puisque les réglages de la card ont pu être changés depuis."""
+    dernier passage, puisque les réglages de la card ont pu être changés depuis. `as_set` : ses réglages d'AUJOURD'HUI, relancés
+    ou non — ce que la version d'une personne a de différent est d'abord ce qu'elle y a réglé."""
     from django.db.models import FileField
 
     from wama.common.services import revisions
@@ -83,15 +84,15 @@ def _state(app_id: str, item, revision) -> dict:
     # La référence de mesure n'est pas une entrée du traitement : c'est celle de la card, pour toutes.
     spec = evaluation_spec(app_id)
     columns = {f.name for f in item._meta.concrete_fields if isinstance(f, FileField)}
-    settings = revision.settings if revision is not None else revisions.settings_snapshot(app_id, item)
+    settings = revision.settings if revision is not None and not as_set else revisions.settings_snapshot(app_id, item)
     # La consigne : celle que le passage a notée, sinon celle de la card à ce moment-là.
-    held = (revision.kept or {}).get('facts') if revision is not None else None
+    held = (revision.kept or {}).get('facts') if revision is not None and not as_set else None
     asked = [(held or {}).get(name, '') if held is not None else getattr(item, name, '')
              for name in instruction_fields(type(item)).values()]
     return {
         'settings': {name: value for name, value in (settings or {}).items() if name not in columns},
         'models': list(revision.model_keys or []) if revision is not None else [],
-        'instruction': (revision.instruction if revision is not None else '') or ' '.join(filter(None, asked)),
+        'instruction': (revision.instruction if revision is not None and not as_set else '') or ' '.join(filter(None, asked)),
         'measures': (revision.measures if revision is not None else None) or {},
         'inputs': _received(item, {n: v for n, v in files.items() if n in columns
                                      and not (spec and n == spec.reference_field)}, rows),
@@ -187,22 +188,34 @@ def compared(app_id: str, item, first: int, second: int, request) -> dict:
     (`_score_pairs`), à graver l'une au-dessus de l'autre.
     Lève `LookupError` pour une version qui n'existe pas, `ValueError` pour deux fois le même état."""
     from wama.common.services import revisions
-    from wama.common.utils.preview_utils import (_add_server_peaks, _output_preview_data, score_faces,
-                                                 with_playback_copy)
-    from wama.common.utils.text_diff import aligned_rows
     if first == second:
         raise ValueError("Choisir deux versions différentes.")
     # Dans l'ordre du temps : le résultat présent est le dernier.
     numbers = sorted((first, second), key=lambda n: (n == PRESENT, n))
-    sides, states, items = [], [], []
-    for number in numbers:
-        shown = item if number == PRESENT else revisions.item_at(app_id, item, number)
-        ready = number != PRESENT or getattr(item, 'status', 'SUCCESS') == 'SUCCESS'
-        face = _output_preview_data(app_id, shown, request) if ready else None
-        sides.append({'number': number, 'face': face,
-                      'label': 'Résultat présent' if number == PRESENT else f'Version {number}'})
-        states.append(_state(app_id, item, None if number == PRESENT else shown.version_shown))
-        items.append(shown)
+    shown = [item if number == PRESENT else revisions.item_at(app_id, item, number) for number in numbers]
+    return _facing(app_id, item, request, [
+        {'number': number, 'item': one, 'ready': number != PRESENT or getattr(item, 'status', 'SUCCESS') == 'SUCCESS',
+         'label': 'Résultat présent' if number == PRESENT else f'Version {number}',
+         'state': _state(app_id, item, None if number == PRESENT else one.version_shown)}
+        for number, one in zip(numbers, shown)])
+
+
+def compared_cards(app_id: str, named: list, request) -> dict:
+    """DEUX CARDS en regard — la version d'une personne et l'originale, ou deux versions (`fork_review.facing` : `[(card,
+    libellé), (card, libellé)]`) — sous la même forme que deux états d'une card (`compared`)."""
+    return _facing(app_id, named[0][0], request, [
+        {'number': f'card-{card.pk}', 'item': card, 'label': label, 'state': _state(app_id, card, None, as_set=True),
+         'ready': getattr(card, 'status', 'SUCCESS') == 'SUCCESS'} for card, label in named])
+
+
+def _facing(app_id: str, item, request, shown: list) -> dict:
+    """Les deux états `shown` — `{number, label, item, state, ready}` —, sous la forme que lit la visionneuse."""
+    from wama.common.utils.preview_utils import (_add_server_peaks, _output_preview_data, score_faces,
+                                                 with_playback_copy)
+    from wama.common.utils.text_diff import aligned_rows
+    sides = [{'number': one['number'], 'label': one['label'],
+              'face': _output_preview_data(app_id, one['item'], request) if one['ready'] else None} for one in shown]
+    states, items = [one['state'] for one in shown], [one['item'] for one in shown]
     texts = [_text_of(side['face']) for side in sides]
     for side in sides:
         if side['face']:
@@ -213,8 +226,8 @@ def compared(app_id: str, item, first: int, second: int, request) -> dict:
               'same': bool(states[0]['shas']) and states[0]['shas'] == states[1]['shas']}
     if None not in texts:
         result['text'] = aligned_rows(*texts)
-    scores = _score_pairs(*[score_faces(app_id, shown, request, side['face']) if side['face'] else []
-                            for shown, side in zip(items, sides)])
+    scores = _score_pairs(*[score_faces(app_id, held, request, side['face']) if side['face'] else []
+                            for held, side in zip(items, sides)])
     if scores:
         result['scores'] = scores
     return result

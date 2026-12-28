@@ -4657,9 +4657,17 @@ manifestes, etc ? »*
 - **Où elle se vérifie** : l'admission d'un modèle distant, la porte `privacy/gate`, le partage, les sorties, les outils de
   l'assistant et du serveur MCP. ⚠ Une session de développement lit le DISQUE sans passer par ces portes : il y faut aussi un
   hook de lecture.
-- ⏳ `decision:protection-local-seul` « Données sensibles » s'arrête-t-il aux hébergements souverains, ou un troisième niveau « sur cette machine seulement » est-il offert ?
-- ⏳ `decision:protection-partages-donnes` protéger un élément déjà partagé : proposer de retirer ses partages par le geste existant, ou refuser tant qu'il en a ?
-- ⏳ `decision:protection-familles` le partage ci-dessus (deux niveaux pour une donnée, le verrou seul pour un savoir-faire) et le mot « Verrouillée » conviennent-ils ?
+- ✅ **Décidé par Fabien le 2026-12-28** (les trois questions posées le jour même ; la construction reste ⏳) :
+  - **Jusqu'où** : les hébergements SOUVERAINS, dans ce que les réglages du compte permettent déjà ; pas de niveau « sur cette
+    machine seulement » — les serveurs souverains évitent de surcharger WAMA et ne réutilisent rien. Ce que la protection
+    garantit : une donnée sensible ne sort jamais du souverain, et n'est lue ni par Claude ni par un autre modèle qui
+    agirait dans le code de WAMA.
+  - **Un élément déjà partagé** garde ses partages, et la protection y vaut POUR TOUS : la règle de traitement s'impose à
+    chaque destinataire. Un désaccord se règle entre les personnes concernées, pas par WAMA.
+  - **Les familles** : deux niveaux pour une donnée, le verrou seul pour un savoir-faire, le mot « Verrouillée ».
+  - **« Verrouillée » = non partageable, sauf geste explicite** *(réponse proposée à sa question)* : le partage reste possible
+    au seul propriétaire, par un geste qui nomme le verrou et demande confirmation ; jamais par ricochet — un classeur ou un
+    projet partagé ne l'emporte pas.
 
 ### Transcriber — exports + archétype d'export (2026-06-19)
 - **Bugs export corrigés** : DOCX (`HttpResponse` non importé dans `views.py`), PDF (curseur `multi_cell` qui dérive → `new_x="LMARGIN"` ; texte FR), diarisation rendue conditionnellement (labels si `speaker_id`, sinon timecode seul).
@@ -10020,7 +10028,7 @@ développeur CALCULÉES à la lecture (`common/dev_docs.py`) — un amorçage, p
 
 | # | pièce | état |
 |---|---|---|
-| ① | **Faits en ligne** : `<!-- WAMA:FAIT(registre/clé/champ) -->valeur<!-- /WAMA:FAIT -->`, résolus depuis `Registry.entries`, régénérés par `doc_facts`, confrontés par `--check` (`common/fact_tags.py`). Le registre des registres en compte aujourd'hui <!-- WAMA:FAIT(registres) -->30<!-- /WAMA:FAIT --> | 🔄 livré le 2026-09-11 ; fiches déclarées pour quelques registres, les autres à suivre |
+| ① | **Faits en ligne** : `<!-- WAMA:FAIT(registre/clé/champ) -->valeur<!-- /WAMA:FAIT -->`, résolus depuis `Registry.entries`, régénérés par `doc_facts`, confrontés par `--check` (`common/fact_tags.py`). Le registre des registres en compte aujourd'hui <!-- WAMA:FAIT(registres) -->31<!-- /WAMA:FAIT --> | 🔄 livré le 2026-09-11 ; fiches déclarées pour quelques registres, les autres à suivre |
 | ② | **Marquage des sections** de la doc de construction — par SECTION, pas par paragraphe (le coût connu de DITA) : `<!-- WAMA:SECTION(audience=developpeur,utilisateur; type=guide; nature=constat; etat=✅) -->` sur la ligne qui suit le titre ; une sous-section sans balise hérite. `type` ∈ tutoriel · guide · reference · explication (Diátaxis). **Double vérification** (Fabien) : `nature=constat` ⇒ ✅, `nature=intention` ⇒ 🔄 ou ⏳ — `check_docs` refuse les incohérences (`common/doc_sections.py`) | 🔄 livré le 2026-09-11 (syntaxe validée par Fabien) : marquage, contrôle, extraction ; pilote : `AGENTS.md §Trois docs` ; les docs de fond seront marqués à la révision (§25.2) |
 | ③ | **Plans des docs dérivées** : un plan déclaré dans `docs_catalog.py` (étapes `Excerpt` = section marquée de la doc de construction, `Facts` = bloc calculé depuis un registre) → `.md` écrit par `doc_facts`, lisible hors WAMA (`common/doc_plans.py`). Refusé : source ou section introuvable, section non marquée pour ce public | 🔄 livré le 2026-09-11 ; pilote `docs/dev/registres.md` (« Les registres de WAMA ») |
 | ④ | **Confrontation doc → doc** | ✅ **gratuite** : la dérivation étant MÉCANIQUE, une source modifiée change le fichier produit et `doc_facts --check` le voit. Une empreinte des sources ne servirait que si un humain ou un modèle réécrivait le texte |

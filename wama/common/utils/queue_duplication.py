@@ -324,11 +324,11 @@ def is_shared_elsewhere(instance, field_name: str, file_name: str) -> bool:
 SET_ASIDE_FOLDER = 'revisions'
 
 
-def bring_home(card, field_names=None, *, copied=None, shared=False) -> dict:
+def bring_home(card, field_names=None, *, copied=None, shared=False, home_of=None) -> dict:
     """Les fichiers que la card désigne CHEZ UN AUTRE (la version d'une personne, `services/forks.py`), copiés chez elle ;
-    elle seule les désigne là, l'originale garde les siens. Deux moments où pointer ne suffit plus : un passage va
-    RÉÉCRIRE ces sorties (`field_names`, le squelette), ou l'originale est effacée sans ses versions
-    (`share_removal.erase`). `shared` : sa propre sortie aussi, quand une autre ligne la désigne — le process de sortie
+    elle seule les désigne là, l'originale garde les siens. Trois moments où pointer ne suffit plus : un passage va
+    RÉÉCRIRE ces sorties (`field_names`, le squelette), l'originale est effacée sans ses versions
+    (`share_removal.erase`), ou elle reprend la version d'un autre (`fork_review.take_back`, `home_of` : ceux de ce compte). `shared` : sa propre sortie aussi, quand une autre ligne la désigne — le process de sortie
     repart du fichier et en écrit un autre, il lui en faut un à lui. `copied` : `{(compte, chemin): copie}`, partagé entre les cards d'un même geste.
     Rend `{ancien: nouveau}` ; LÈVE si une copie échoue — continuer écrirait sur le fichier d'un autre."""
     import os
@@ -347,7 +347,8 @@ def bring_home(card, field_names=None, *, copied=None, shared=False) -> dict:
             rel = rel.replace('\\', '/')
             if owner is None or rel in moved or not os.path.isfile(read_path(rel)):
                 continue
-            theirs = rel.startswith('users/') and not in_user_home(rel, owner)      # son app, sa médiathèque, son temp
+            theirs = (rel.startswith('users/') and not in_user_home(rel, owner)     # son app, sa médiathèque, son temp
+                      and (home_of is None or in_user_home(rel, home_of)))
             if not theirs and not (shared and is_referenced_elsewhere(rel, label=card._meta.label, pk=card.pk, field=field)):
                 continue
             if (owner, rel) not in copied:

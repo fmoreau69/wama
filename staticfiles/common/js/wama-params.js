@@ -4678,6 +4678,8 @@
       // (`snapshot`) : l'attribut n'est posé qu'au rendu, pas à la frappe.
       host.querySelectorAll('textarea[data-prompt-state][name]').forEach(function (t) {
         const ctrl = global.WamaPromptEnrich && WamaPromptEnrich.get(t);
+        // Une card de la file : ni touché ni changé d'état, il ne part pas, comme un autre réglage (`touched`).
+        if (shown && ctrl && ctrl.changed && !ctrl.changed()) { fd.delete(t.name); return; }
         fd.set(t.name + '_state', ctrl ? ctrl.snapshot().state : t.dataset.promptState);
         // L'état ne s'applique qu'avec son texte : revenir au sien, inchangé, vide l'enrichi.
         if (t.name in all) fd.set(t.name, all[t.name]);

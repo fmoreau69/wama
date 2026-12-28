@@ -248,7 +248,7 @@ def _born(user, original):
     return fork
 
 
-def _carry_results(original, fork, *, trace: bool = True) -> None:
+def _carry_results(original, fork, *, trace: bool = True, origin: str = '') -> None:
     """Ce qui fait d'un résultat autre chose qu'une valeur : ses lignes de process, les lignes qui n'existent
     que pour lui (les tours de parole), et la trace du passage qui l'a rendu — sans elle, une version gardée
     prendrait les réglages d'après le changement pour ceux qui l'ont produit (`revisions.keep_version`). `trace` : ce
@@ -267,7 +267,7 @@ def _carry_results(original, fork, *, trace: bool = True) -> None:
     surface = DetailRegistry.surface_or_label(type(original))
     last = revisions.current_revision(surface, original) if trace else None
     if last is not None:
-        revisions.record_revision(surface, fork, origin=last.origin, user=last.user, model_keys=last.model_keys,
+        revisions.record_revision(surface, fork, origin=origin or last.origin, user=last.user, model_keys=last.model_keys,
                                   instruction=last.instruction, settings=last.settings)
 
 
@@ -289,7 +289,8 @@ def _tell_owner(user, original, fork) -> None:
     notify_in_app([owner], 'own_version',
                   f"{user.username} travaille sur sa version de « {_label(original)} »",
                   body="Vous lui avez partagé cette card en mode Modification : ses changements vont à sa "
-                       "version, la vôtre ne bouge pas.",
+                       "version, la vôtre ne bouge pas. Sa version se regarde, se compare et se reprend au volet de "
+                       "votre card, sous « Versions ».",
                   url=_job_url(original), app=original._meta.app_label, item=original)
 
 

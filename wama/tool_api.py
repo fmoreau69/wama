@@ -5107,13 +5107,11 @@ def _queue_places(viewer, items) -> dict:
 
 
 def _foreign_item(user, instance, owner_field: str = 'user'):
-    """`None` si `user` peut LIRE cet élément (le sien, ou un compte du palier administrateur),
-    sinon le refus à rendre. C'est la règle d'ownership de `unified_detail`
-    (`detail_registry.py`), écrite UNE fois pour toutes les lectures d'un élément : si deux portes
-    divergeaient, l'assistant verrait plus (ou moins) que l'inspecteur."""
-    from wama.accounts.permissions import is_admin_tier
-    owner = getattr(instance, owner_field, None)
-    if owner is not None and owner != user and not is_admin_tier(user):
+    """`None` si `user` peut LIRE cet élément, sinon le refus à rendre. La règle de `unified_detail`
+    elle-même (`scoping.can_view`) : si deux portes divergeaient, l'assistant verrait plus (ou moins)
+    que l'inspecteur — il refusait encore une card REÇUE, que le volet montre (2026-12-28)."""
+    from wama.common.utils.scoping import can_view
+    if not can_view(instance, user, owner_field):
         return {'error': 'forbidden', 'detail': "Cet élément appartient à un autre utilisateur."}
     return None
 
@@ -5924,6 +5922,10 @@ def list_item_versions(user, app: str, pk: int) -> dict:
     someone keeps one — a relaunch alone keeps nothing. Look at one with
     `get_item_preview(version=…)` or `get_item_detail(version=…)`.
 
+    `people`: for an item shared for modification, the original and the versions of the OTHER people
+    working on it — items of their own that the user may read. Look at one with `get_item_preview` or
+    `get_item_detail` on its `id`; compare with `compare_item_versions(other=<id>)`.
+
     Args:
         app: app id the item belongs to.
         pk:  item id.
@@ -5931,7 +5933,9 @@ def list_item_versions(user, app: str, pk: int) -> dict:
     Returns:
         {"app","id","versions":[{"number","created_at","origin_label","user","models",
         "published","current": whether it is the item's present result,
-        "since": {"from": the version before, "changes":[{"label","before","after"}], "same"}}]}
+        "since": {"from": the version before, "changes":[{"label","before","after"}], "same"}}],
+        "people":[{"id","label","said": what differs,"can_take": may the user take it back,
+        "not_kept": what taking it back would replace WITHOUT keeping it: say it before doing so}]}
         or {"error"}
     """
     if refusal := _signed_in_refusal(user):
@@ -5939,8 +5943,12 @@ def list_item_versions(user, app: str, pk: int) -> dict:
     item, refusal = _versioned_item(user, app, pk, write=False)
     if refusal:
         return refusal
+    from wama.common.services import fork_review
     from wama.common.services.revisions import version_rows
-    return {'app': app, 'id': pk, 'versions': version_rows(app, item)}
+    return {'app': app, 'id': pk, 'versions': version_rows(app, item),
+            'people': [{'id': row['pk'], 'label': row['label'], 'said': row['said'], 'can_take': bool(row['take']),
+                        'not_kept': row['unkept']}
+                       for row in fork_review.rows(app, item, user)]}
 
 
 #: Lignes de texte différentes que `compare_item_versions` rend au plus à l'assistant.
@@ -5948,7 +5956,7 @@ COMPARED_LINES = 60
 
 
 @tool_effect(READ)
-def compare_item_versions(user, app: str, pk: int, first: int, second: int = 0) -> dict:
+def compare_item_versions(user, app: str, pk: int, first: int = 0, second: int = 0, other: int = 0) -> dict:
     """
     COMPARE two kept versions of an item, or one with its present result: the settings, models,
     prompt, inputs and measures that changed, and — for a text result — the lines that differ.
@@ -5959,6 +5967,8 @@ def compare_item_versions(user, app: str, pk: int, first: int, second: int = 0) 
         pk:     item id.
         first:  version number, as `list_item_versions` gives it.
         second: another version number; 0 (default) = the item's present result.
+        other:  instead of `first`/`second`, the id of ANOTHER PERSON'S version of the same item (or of
+                the original), as `list_item_versions` gives it in `people`.
 
     Returns:
         {"app","id","first","second": {"number","label","face"} (oldest first),"same": same result?,
@@ -5971,7 +5981,8 @@ def compare_item_versions(user, app: str, pk: int, first: int, second: int = 0) 
     if refusal:
         return refusal
     status_code, payload = _route_view(user, 'common:api_card_versions_compare', [app, item.pk], method='get',
-                                       data={'first': int(first or 0), 'second': int(second or 0)})
+                                       data={'with': int(other)} if other else
+                                       {'first': int(first or 0), 'second': int(second or 0)})
     if failure := _verdict(status_code, payload, 'Comparaison de versions'):
         return failure
     payload = _url_relative(payload)
@@ -6124,6 +6135,33 @@ def restore_item_version(user, app: str, pk: int, number: int, keep_present: boo
         return {'app': app, 'id': pk, 'error': str(refused)}
     item.refresh_from_db()
     return {'app': app, 'id': pk, 'restored': int(number), 'versions': version_rows(app, item)}
+
+
+@tool_effect(WRITE, approval="Reprendre la version d'une autre personne à la place de la vôtre")
+def take_person_version(user, app: str, pk: int, version_id: int, keep_present: bool = True) -> dict:
+    """
+    TAKE BACK another person's version into the user's ORIGINAL: the original becomes what that version
+    is (settings, inputs, steps, result). For the owner of the original only; the person keeps their
+    version. By default the original's present result is first kept as a version; its input, cuts and added
+    steps are not (`not_kept` of `list_item_versions`: offer to duplicate the item first).
+    Compare them first (`compare_item_versions(other=…)`) unless the user already chose.
+
+    Args:
+        app:          app id the item belongs to.
+        pk:           item id of the user's ORIGINAL.
+        version_id:   id of the person's version, as `list_item_versions` gives it in `people`.
+        keep_present: false to drop the present result, only when the user says so.
+
+    Returns:
+        {"app","id","taken": id of the version taken} or {"error"}
+    """
+    from wama.common.utils.app_modes import surface_routes
+    if refusal := _refus_app(user, surface_routes(app)[0]):
+        return refusal
+    status_code, payload = _route_view(user, 'common:api_card_version_take', [app, pk], data={
+        'version': int(version_id), 'keep_present': 'true' if _truthy(keep_present) else 'false'})
+    return _verdict(status_code, payload, f"Reprise de la version {version_id}") or {
+        'app': app, 'id': pk, 'taken': payload.get('taken')}
 
 
 @tool_effect(DESTROY)
@@ -9984,6 +10022,8 @@ TOOL_REGISTRY = {
     'set_item_versions': set_item_versions,
     'keep_batch_versions': keep_batch_versions,
     'restore_item_version': restore_item_version,
+    # La version d'une AUTRE personne, reprise dans l'originale (2026-12-28, `common/services/fork_review.py`).
+    'take_person_version': take_person_version,
     'delete_item_version': delete_item_version,
     # VERBES DE CYCLE — premières ÉCRITURES. 🔴 Transverses par leur nom, donc NI `tool_accessible`
     # NI `AppAccessMiddleware` ne les gardent : la garde d'app est écrite DANS leurs corps
@@ -12760,6 +12800,7 @@ ROUTE_TOOLS = {
     # « retirer » ONE share from the shares page (2026-12-23) : both sides ask the recipient's consent
     # through `share_removal.request_unshare` (`share_item(unshare=<person>)`).
     'common:api_grant_revoke': 'share_item',
+    'common:api_card_version_take': 'take_person_version',      # the tool posts the page's view
     'common:api_own_version': 'make_own_version',               # the tool posts the page's view
     'common:api_card_version_keep': 'keep_item_version',        # both : `revisions.keep_version`
     'common:api_card_versions_switch': 'set_item_versions',     # both : `revisions.set_versions`

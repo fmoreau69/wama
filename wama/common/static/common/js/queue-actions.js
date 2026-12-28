@@ -809,7 +809,7 @@
         const owner = card.closest('[data-received-from]').getAttribute('data-received-from');
         if (window.WamaApp && WamaApp.toast) {
             WamaApp.toast('Votre version de cette card est créée : vos changements y vont, celle de ' + owner
-                          + ' ne bouge pas.', 'success');
+                          + ' ne bouge pas. ' + owner + ' et les personnes qui la modifient aussi peuvent la regarder.', 'success');
         }
         return askPage().then(function (page) {
             const original = receivedCard(detail.surface, detail.original), holder = holderOf(original);

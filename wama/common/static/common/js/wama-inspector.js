@@ -1226,7 +1226,7 @@
     // Deux relectures qui se suivent : la dernière demandée seule compte, sur la card de la file à CET instant.
     const rereads = {};
     let reread = Promise.resolve();          // la dernière : sa card est posée dans la file
-    function rereadCard(card) {
+    function rereadCard(card, busy) {     // `busy(card)` : elle vient d'être prise en main, cette lecture attendra
       const id = card.dataset.id, mine = rereads[id] = (rereads[id] || 0) + 1;
       const holder = card.closest('[data-card-url]');
       const fetched = holder && global.WamaApp && WamaApp.fetchCard
@@ -1234,6 +1234,7 @@
       reread = fetched.catch(function () { return null; }).then(function (fresh) {
         if (mine !== rereads[id]) return;
         const chosen = String(itemId) === String(id), now = (chosen && inspectedCard()) || card;
+        if (busy && busy(now, fresh)) return;
         if (fresh && now.isConnected) now.replaceWith(fresh);
         else if (holder && !fresh && WamaApp.toast) WamaApp.toast('La file montre encore les réglages précédents : rechargez la page.', 'warning');
         if (chosen) selectItem(itemId, fresh || now);
@@ -1248,6 +1249,47 @@
         function (c) { return c.classList.contains(HL); })[0];
       const at = card && global.WamaShare && WamaShare.coordonnees(card);
       if (at && at.surface === e.detail.surface && e.detail.pks.indexOf(at.pk) >= 0) showVersion(card, '');
+    });
+
+    // Une version a suivi son originale pendant que la page était ouverte (`wama:cards-moved`, 2026-12-28) : sa card est
+    // redemandée, sans recharger la page. Jamais sous les mains de la personne — sa ⚙ ouverte, un champ du volet en
+    // cours de saisie, un son ou une vidéo qui joue : elle attend, et se relit dès que c'est fini.
+    const behind = {};
+    let again = null;
+    function inHand(card) {
+      const at = document.activeElement;
+      const typing = at && (card.contains(at) || (String(itemId) === String(card.dataset.id) && !qc.contains(at)))
+        && (at.isContentEditable || (/^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName) && !/^(checkbox|radio|button)$/.test(at.type)));
+      return !!document.querySelector('.modal.show') || typing || !!(global.WamaApp && WamaApp.isAudioPlaying && WamaApp.isAudioPlaying())
+        || Array.prototype.some.call(document.querySelectorAll('video'), function (m) { return !m.paused && !m.ended && !m.loop; });
+    }
+    function readMoved() {
+      Object.keys(behind).forEach(function (key) {
+        const at = behind[key];
+        const card = Array.prototype.filter.call(qc.querySelectorAll(CARD_SEL + '[data-id="' + at.pk + '"]'), function (c) {
+          const its = !c.classList.contains('is-batch') && global.WamaShare && WamaShare.coordonnees(c);
+          return its && its.surface === at.surface;
+        })[0];
+        if (card && inHand(card)) return;
+        delete behind[key];
+        if (card) rereadCard(card, function (now, fresh) {
+          // Pas de réponse (WAMA relancé) : on redemande quelques fois, de plus en plus tard, avant de le dire.
+          if (!fresh && (at.tries = (at.tries || 0) + 1) > 5) return false;
+          if (fresh && !inHand(now)) return false;
+          behind[key] = at;
+          waitMoved(fresh ? 0 : at.tries);
+          return true;
+        });
+      });
+      waitMoved();
+    }
+    function waitMoved(tries) {
+      clearTimeout(again);
+      if (Object.keys(behind).length) again = setTimeout(readMoved, 2000 * Math.pow(2, tries || 0));
+    }
+    document.addEventListener('wama:cards-moved', function (e) {
+      e.detail.cards.forEach(function (at) { behind[at.surface + ':' + at.pk] = at; });
+      readMoved();
     });
 
     // Un PREMIER geste sur la card regardée (la zone temporelle de l'aperçu l'annonce,

@@ -271,6 +271,7 @@ def item_for_output_path(user, chemin: str, *, visible: bool = False, carried: b
     ce sont les coordonnées qu'une card porte (`data-preview-url`), celles que partage,
     médiathèque et RAG consomment.
     """
+    from wama.common.services.fork_review import consultable_among
     from wama.common.utils.detail_registry import DetailRegistry
     from wama.common.utils.preview_registry import PreviewRegistry
 
@@ -297,6 +298,8 @@ def item_for_output_path(user, chemin: str, *, visible: bool = False, carried: b
             else:
                 found = model._default_manager.filter(q, user=user)
             candidats = list(found.order_by('-pk')[:_CANDIDATS_MAX])
+            if visible:             # la version d'un autre, qu'aucune liste ne montre
+                candidats += consultable_among(user, model._default_manager.filter(q), _CANDIDATS_MAX)
         except Exception:
             continue
         for instance in candidats:

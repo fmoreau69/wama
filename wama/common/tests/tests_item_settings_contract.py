@@ -234,6 +234,33 @@ class ItemSettingsRouteContractTest(TestCase):
                     card_history.step(item, redo=True, user=user)
                     self.assertEqual(after, held(), 'done again')
 
+    def test_an_option_of_a_generated_app_is_undone_alone(self):
+        """2026-12-28 : a generated app keeps all its settings in one column. Another option changed since — by the original
+        a version follows, by someone else — neither stops the undo of this one, nor is undone with it."""
+        from types import SimpleNamespace
+        from unittest import mock
+        from wama.common.services import setting_changes
+        pair = setting_changes._pair('options', {'a': 1, 'b': 2}, {'a': 5, 'b': 2, 'c': 3})
+        self.assertEqual([{'a': 1}, {'a': 5, 'c': 3}], pair, 'what it changed, and that alone')
+        now = {'a': 5, 'b': 9, 'c': 3}
+        self.assertEqual({'a': 1, 'b': 9}, setting_changes._step('options', pair, now, undo=True))
+        self.assertEqual(now, setting_changes._step('options', pair, {'a': 1, 'b': 9}, undo=False))
+        # A gesture recorded before that day holds the whole column.
+        whole = [{'a': 1, 'b': 2}, {'a': 5, 'b': 2}]
+        self.assertEqual({'a': 1, 'b': 9}, setting_changes._step('options', whole, {'a': 5, 'b': 9}, undo=True))
+        for held, moved in ((pair, {**now, 'a': 7}), (pair, {'b': 9, 'c': 3})):
+            with self.assertRaises(ValueError):
+                setting_changes._step('options', held, moved, undo=True)
+        with mock.patch.object(setting_changes, '_fields', return_value={'options': None}), \
+                mock.patch.object(setting_changes, '_value', side_effect=lambda item, field: item.options):
+            told = [setting_changes.applies(SimpleNamespace(options=options), {'values': {'options': pair}}, undo=True)
+                    for options in (now, {**now, 'a': 7})]
+        self.assertEqual([True, False], told)
+        # Any other column holding a dictionary is one value.
+        self.assertEqual([{'a': 1}, {'a': 2}], setting_changes._pair('zones', {'a': 1}, {'a': 2}))
+        with self.assertRaises(ValueError):
+            setting_changes._step('zones', [{'a': 1}, {'a': 2}], {'a': 2, 'b': 1}, undo=True)
+
     def test_a_cursor_left_empty_and_filled_with_what_it_stood_for_is_no_change(self):
         """2026-12-27, seen in the browser : a panel posts all it shows, so on a card whose quality cursor is EMPTY
         (535 of the 538 of the transcriber) any setting, or ⚙ saved untouched, said « — → 50 » by whoever opened it,

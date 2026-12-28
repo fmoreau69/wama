@@ -49,6 +49,7 @@ from __future__ import annotations
 import json
 import logging
 from contextlib import contextmanager
+from contextvars import ContextVar
 
 logger = logging.getLogger(__name__)
 
@@ -687,9 +688,31 @@ def kept_versions_limit(owner) -> int:
     return by_user(KEPT_VERSIONS, only=owner).get(owner.pk, 0) if owner is not None else 0
 
 
+#: Les limites retenues par `limits_after`, `{(app, pk): (app, card)}` ; None hors d'un tel bloc.
+_HELD_LIMITS = ContextVar('held_version_limits', default=None)
+
+
+@contextmanager
+def limits_after():
+    """Les limites demandées dans ce bloc s'appliquent à sa SORTIE, jamais s'il échoue : élaguer efface des fichiers, qu'une
+    transaction annulée ne rend pas. À ouvrir AUTOUR de la transaction. Rend les limites retenues : en ôter une l'épargne."""
+    held = {}
+    token = _HELD_LIMITS.set(held)
+    try:
+        yield held
+    finally:
+        _HELD_LIMITS.reset(token)
+    for app_id, item in held.values():
+        apply_limit(app_id, item)
+
+
 def apply_limit(app_id: str, item) -> None:
     """Applique à `item` la limite de versions de son PROPRIÉTAIRE (`accounts.limits`) — son choix
     et celle qu'un administrateur lui impose. 0 : sans limite, rien ne part. Best-effort."""
+    held = _HELD_LIMITS.get()
+    if held is not None:
+        held[app_id, item.pk] = (app_id, item)
+        return
     try:
         keep = kept_versions_limit(getattr(item, 'user', None))
         if keep:

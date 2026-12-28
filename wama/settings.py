@@ -947,6 +947,8 @@ if ENABLE_CELERY:
         # La copie dans WAMA des fichiers de dossier connecté d'un élément partagé (2026-12-22,
         # `sharing.copy_in_background`) : copie de fichiers, réseau compris — jamais la file GPU.
         'common.copy_connected_inputs': {'queue': 'default'},
+        # Les versions des personnes suivent l'originale (2026-12-28, `fork_follow`) : base de données seule.
+        'common.follow_original': {'queue': 'default'},
         # Passe LLM de la prospection : GPU (Ollama hôte = même carte) en --pool=solo →
         # SÉRIALISÉE derrière tout traitement utilisateur, jamais en concurrence (2026-08-19).
         'model_manager.assess_proposed': {'queue': 'gpu', 'priority': _prio('_prospect_assess')},

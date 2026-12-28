@@ -20,17 +20,20 @@ from wama.common.utils.export_formats import download_address
 
 
 def version_panel(app_name: str, item, user) -> dict:
-    """Ce que le volet montre des versions de `item` : `{rows, editable, deletable, url, compare, download}` ; `{}`
-    pour une card qui n'en a pas — rien ne change pour elle. Supprimer reste au propriétaire (E2)."""
+    """Ce que le volet montre des versions de `item` : `{rows, editable, deletable, url, compare, download}` — celles
+    qu'on en a gardées —, et `people`, celles des AUTRES en mode « Modification » (`fork_review.rows`). `{}` pour une card
+    qui n'a ni les unes ni les autres — rien ne change pour elle. Supprimer reste au propriétaire (E2)."""
     from django.urls import reverse
 
+    from wama.common.services import fork_review
     from wama.common.services.revisions import version_rows, versions_on
     from wama.common.utils.scoping import can_edit
     # Désactivées, les versions ne se montrent pas (2026-12-13) : elles restent, réactiver les rend.
     rows = version_rows(app_name, item) if versions_on(app_name, item) else []
+    people = fork_review.rows(app_name, item, user)
     if not rows:
-        return {}
-    return {'rows': rows, 'editable': can_edit(user, item),
+        return {'rows': [], 'people': people} if people else {}
+    return {'rows': rows, 'people': people, 'editable': can_edit(user, item),
             'compare': reverse('common:api_card_versions_compare', args=[app_name, item.pk]),
             'deletable': getattr(item, 'user_id', None) == getattr(user, 'pk', None),
             'url': reverse('common:api_card_version_keep', args=[app_name, item.pk]),
@@ -49,13 +52,22 @@ def _model_or_404(app_name: str):
 def compare_card_versions(request, app_name: str, pk):
     """Deux états de la card en regard — `?first=2&second=5` ; 0 : son résultat présent. Ce qui change de
     l'un à l'autre et leurs deux résultats (`version_compare.compared`), pour la visionneuse commune.
+    `?with=<pk>` : une AUTRE card autour de la même originale — la version d'une personne (`fork_review.facing`).
     Jumelle de l'outil `compare_item_versions`."""
-    from wama.common.services.version_compare import compared
+    from wama.common.services import fork_review
+    from wama.common.services.version_compare import compared, compared_cards
     from wama.common.utils.preview_utils import _viewed_item
     item, refusal = _viewed_item(request, app_name, pk)
     if refusal is not None:
         return refusal
+    other = None
+    if request.GET.get('with'):
+        other, refusal = _viewed_item(request, app_name, request.GET['with'])
+        if refusal is not None:
+            return refusal
     try:
+        if other is not None:
+            return JsonResponse(compared_cards(app_name, fork_review.facing(request.user, item, other), request))
         first, second = (int(request.GET.get(name) or 0) for name in ('first', 'second'))
         return JsonResponse(compared(app_name, item, first, second, request))
     except LookupError as refused:
@@ -148,6 +160,25 @@ def restore_card_version(request, app_name: str, pk, number: int):
         return JsonResponse({'error': str(refused)}, status=409)
     item.refresh_from_db()
     return JsonResponse({'restored': number, 'versions': version_rows(app_name, item)})
+
+
+@login_required
+@require_POST
+def take_card_version(request, app_name: str, pk):
+    """REPRENDRE la version d'une autre personne (`version`, sa card) : l'originale devient ce qu'elle est — `keep_present`
+    garde d'abord son résultat présent. Au propriétaire seul. Jumelle de l'outil `take_person_version`."""
+    from wama.common.services.fork_review import take_back
+    from wama.common.utils.scoping import owned_or_404
+    item, version = owned_or_404(_model_or_404(app_name), request.user, pk=pk), request.POST.get('version') or ''
+    if not version.isdigit():
+        return JsonResponse({'error': "Dire `version` : la card de la personne."}, status=400)
+    try:
+        take_back(request.user, item, int(version), keep_present=request.POST.get('keep_present') == 'true')
+    except LookupError as refused:
+        return JsonResponse({'error': str(refused)}, status=404)
+    except ValueError as refused:
+        return JsonResponse({'error': str(refused)}, status=409)
+    return JsonResponse({'taken': int(version)})
 
 
 @login_required

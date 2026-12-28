@@ -8,7 +8,8 @@ il y manquait le geste le plus courant. C'est le « réglage avant → après »
 comme les autres.
 
 UN geste = UN enregistrement (la ⚙, le volet, le lot, le Studio, l'assistant) : `{'gesture': 'set', 'values':
-{colonne: [avant, après]}}`. Ce sont les COLONNES que l'écrivain de l'app a changées, pas les seuls réglages du
+{colonne: [avant, après]}}`. Une colonne d'OPTIONS (une app générée les range toutes en une) se compare, se défait et se rétablit
+option par option (`_step`, 2026-12-28) : le geste ne garde que celles qu'il a changées. Ce sont les COLONNES que l'écrivain de l'app a changées, pas les seuls réglages du
 schéma : défaire rend aussi ce qu'il en a dérivé. Un fichier n'y entre pas (l'ancien est libéré, il ne
 reviendrait pas), ni un lien vers une autre ligne.
 
@@ -50,7 +51,19 @@ def _value(item, field):
     return json_safe(field.value_from_object(item))
 
 
-def _pair(old, new):
+def _by_option(name: str, *values) -> bool:
+    from wama.common.services.revisions import OPTIONS_CONTAINER
+    return name == OPTIONS_CONTAINER and all(isinstance(value, dict) for value in values)
+
+
+def _changed_options(old: dict, new: dict) -> list:
+    return [key for key in {**old, **new} if (key in old, old.get(key)) != (key in new, new.get(key))]
+
+
+def _pair(name, old, new):
+    if _by_option(name, old, new):
+        changed = _changed_options(old, new)
+        return [{key: held[key] for key in changed if key in held} for held in (old, new)]
     if isinstance(old, str) and isinstance(new, str) and max(len(old), len(new)) > LONG_TEXT:
         from wama.common.services.card_history import text_patch
         return {'patch': text_patch(old, new)}
@@ -70,6 +83,23 @@ def _stepped(held, present, *, undo: bool):
     if present != (new if undo else old):
         raise ValueError
     return old if undo else new
+
+
+def _step(name: str, held, present, *, undo: bool):
+    """`_stepped` d'une colonne ; celle des options, une option à la fois : ce qu'un AUTRE geste, ou l'originale, a changé
+    dans la même colonne n'empêche pas de défaire celui-ci, et n'est pas défait avec lui."""
+    if not (isinstance(held, (list, tuple)) and _by_option(name, present, *held)):
+        return _stepped(held, present, undo=undo)
+    here, there = (held[1], held[0]) if undo else held
+    out = dict(present)
+    for key in _changed_options(here, there):
+        if (key in out, out.get(key)) != (key in here, here.get(key)):
+            raise ValueError
+        if key in there:
+            out[key] = there[key]
+        else:
+            out.pop(key, None)
+    return out
 
 
 def _tells(item, values: dict) -> bool:
@@ -109,7 +139,7 @@ def record(item, before: dict, *, user=None, place: str = 'settings') -> bool:
             for name, field in changed.items():
                 old, new = json_safe(before[name]), _value(saved, field)
                 if old != new:
-                    values[name] = _pair(old, new)
+                    values[name] = _pair(name, old, new)
             if not _tells(saved, values):
                 return False
             if not _merged(saved, values, user, place):
@@ -135,13 +165,14 @@ def _merged(item, values: dict, user, place: str) -> bool:
             or _launched_since(item, last.created_at)):
         return False
     held, fields, joined = last.gesture.get('values') or {}, _fields(type(item)), {}
-    if not (set(held) <= set(values) or set(values) <= set(held)):       # le premier a pu entraîner une colonne de plus
+    ours, theirs = (set(_named({'values': found})) for found in (values, held))
+    if not (theirs <= ours or ours <= theirs):                           # le premier a pu entraîner une colonne de plus
         return False
     try:
         for name in {**held, **values}:
             start = now = _value(item, fields[name])
             for step in (values, held):
-                start = _stepped(step[name], start, undo=True) if name in step else start
+                start = _step(name, step[name], start, undo=True) if name in step else start
             if start != now:
                 joined[name] = (start, now)
     except (KeyError, ValueError):
@@ -153,7 +184,7 @@ def _merged(item, values: dict, user, place: str) -> bool:
         return True
     CardGesture.objects.filter(pk=last.pk).update(
         created_at=timezone.now(),
-        gesture={'gesture': GESTURE, 'values': {name: _pair(*both) for name, both in joined.items()}})
+        gesture={'gesture': GESTURE, 'values': {name: _pair(name, *both) for name, both in joined.items()}})
     return True
 
 
@@ -172,7 +203,7 @@ def applies(item, gesture: dict, *, undo: bool) -> bool:
     fields = _fields(type(item))
     try:
         for name, held in (gesture.get('values') or {}).items():
-            _stepped(held, _value(item, fields[name]), undo=undo)
+            _step(name, held, _value(item, fields[name]), undo=undo)
     except (KeyError, ValueError):
         return False
     return True
@@ -207,7 +238,7 @@ def stepped(item, gestures: list, *, undo: bool) -> dict:
         for gesture in gestures:
             for name, held in (gesture.get('values') or {}).items():
                 present = out[name] if name in out else _value(fresh, fields[name])
-                out[name] = _stepped(held, present, undo=undo)
+                out[name] = _step(name, held, present, undo=undo)
     except (KeyError, ValueError):
         raise EditRefused("Un réglage a été réécrit entre ces gestes, hors de l'historique : ils ne se "
                           f"{'défont' if undo else 'rétablissent'} pas d'un coup sans perdre cette écriture.")
@@ -437,7 +468,7 @@ def changes_by_others(groups, viewer, since=()) -> list:
         where = {k: v for k, v in address(next(iter(held.values()))).items() if k != 'object_id'}
         for row in (CardGesture.objects.filter(**where, object_id__in=list(held), version=0, user__isnull=False)
                     .exclude(user_id=viewer.pk).exclude(state=CardGesture.UNDONE)
-                    .exclude(place__in=('migrated', card_history.ORIGINAL))      # pas un travail fait sur CETTE card
+                    .exclude(place__in=('migrated', card_history.ORIGINAL, card_history.TAKEN))      # pas un travail fait sur CETTE card
                     .values_list('object_id', 'created_at', 'seq', 'pk')):
             found.setdefault((model, row[0]), []).append(row[1:])
     out = []

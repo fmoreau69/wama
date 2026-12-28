@@ -9,6 +9,10 @@
  * le volet (`wama-inspector.js`) la pose sous ses sections. Regarder une version = relire l'aperçu et les
  * infos communs avec `?version=N` ; rien d'autre ne la dessine.
  *
+ * Sous elles, les versions des AUTRES (2026-12-28, mode « Modification », `services/fork_review.py`) :
+ * l'originale et la version de chaque personne — la regarder, la comparer à celle qu'on a sous les yeux,
+ * et, pour le propriétaire de l'originale, la reprendre.
+ *
  * API : WamaCardVersions.keep(coords) · keepBatch(coords) · address(url, number) · render(versions)
  *       · bind(host, versions, hooks)
  */
@@ -135,7 +139,8 @@
   /** Le contenu de la section « Versions » du volet ; '' pour une card qui n'en a pas — pure. */
   function render(versions) {
     const rows = (versions && versions.rows) || [];
-    if (!rows.length) return '';
+    const others = peopleOf((versions && versions.people) || []);
+    if (!rows.length) return others;
     const shown = versions.shown || '';
     return '<div class="wama-version-list">'
       + row('', shown, 'Résultat présent', '')
@@ -146,29 +151,51 @@
                       v.user, gestures, v.current ? 'le résultat présent' : '', v.published ? 'publiée' : ''];
         return row(v.number, shown, 'v' + v.number, meta.filter(Boolean).join(' · '), actions(v, versions))
           + sinceLine(v.since);
+      }).join('') + '</div>' + others;
+  }
+
+  /** Les versions des AUTRES (`fork_review.rows`), chacune avec ce qu'elle a de différent ; '' sans aucune — pure. */
+  function peopleOf(people) {
+    if (!people.length) return '';
+    return '<div class="wama-version-people"><span class="wama-insp-sec-lbl">Versions des autres</span>'
+      + people.map(function (p) {
+        const button = function (kind, title, icon, color) {
+          return '<button type="button" class="btn btn-sm btn-link ' + color + ' p-0 wama-people-' + kind
+            + '" data-person-card="' + escapeHtml(p.pk) + '" title="' + title + '"><i class="fas ' + icon + '"></i></button>';
+        };
+        return '<div class="wama-version-row"><button type="button" class="wama-version-pick wama-people-look" '
+          + 'data-person-card="' + escapeHtml(p.pk) + '" title="Regarder"><b>' + escapeHtml(p.label) + '</b></button>'
+          + button('compare', 'Comparer avec la card regardée', 'fa-right-left', 'text-body-secondary')
+          + (p.take ? button('take', 'Reprendre cette version dans la vôtre', 'fa-clock-rotate-left', 'text-info') : '')
+          + '</div>' + (p.said ? '<div class="wama-version-since">' + escapeHtml(p.said) + '</div>' : '');
       }).join('') + '</div>';
+  }
+
+  /** Ouvre la comparaison qu'une adresse rend (`compare_card_versions`) dans la visionneuse. */
+  function openCompared(url, button) {
+    button.disabled = true;
+    return fetch(url, { credentials: 'same-origin' })
+      .then(WamaApp.jsonOrExplain)
+      .then(function (d) {
+        if (!d.first) throw new Error(d.error || 'réponse inattendue du serveur');
+        WamaMediaPreview.show({ name: d.first.label + ' ↔ ' + d.second.label, versions: d });
+      })
+      .catch(function (error) { toast('Comparaison impossible — ' + error.message, 'error'); })
+      .then(function () { button.disabled = false; });
   }
 
   /** Branche la section posée dans `host`. `hooks.show(number)` : regarder ('' = l'état présent) ;
    *  `hooks.changed(number)` : une version supprimée, la liste est à relire ; `hooks.restored()` : une
    *  version est redevenue le résultat de la card. */
   function bind(host, versions, hooks) {
-    host.querySelectorAll('.wama-version-pick').forEach(function (b) {
+    host.querySelectorAll('.wama-version-pick[data-version]').forEach(function (b) {
       b.addEventListener('click', function () { hooks.show(b.dataset.version); });
     });
+    bindPeople(host, versions.people || [], hooks);
     host.querySelectorAll('.wama-version-compare').forEach(function (b) {
       b.addEventListener('click', function () {
         const v = versions.rows.filter(function (r) { return String(r.number) === b.dataset.version; })[0];
-        b.disabled = true;
-        fetch(versions.compare + '?first=' + v.number + '&second=' + against(v, versions.shown),
-              { credentials: 'same-origin' })
-          .then(WamaApp.jsonOrExplain)
-          .then(function (d) {
-            if (!d.first) throw new Error(d.error || 'réponse inattendue du serveur');
-            WamaMediaPreview.show({ name: d.first.label + ' ↔ ' + d.second.label, versions: d });
-          })
-          .catch(function (error) { toast('Comparaison impossible — ' + error.message, 'error'); })
-          .then(function () { b.disabled = false; });
+        openCompared(versions.compare + '?first=' + v.number + '&second=' + against(v, versions.shown), b);
       });
     });
     host.querySelectorAll('.wama-version-restore').forEach(function (b) {
@@ -209,6 +236,38 @@
             });
           })
           .catch(function (error) { toast('Suppression impossible — ' + error.message, 'error'); });
+      });
+    });
+  }
+
+  function bindPeople(host, people, hooks) {
+    const each = function (kind, act) {
+      host.querySelectorAll('.wama-people-' + kind).forEach(function (b) {
+        const person = people.filter(function (p) { return String(p.pk) === b.dataset.personCard; })[0];
+        b.addEventListener('click', function () { act(person, b); });
+      });
+    };
+    each('look', function (person) { WamaMediaPreview.open(person.preview); });
+    each('compare', function (person, b) { openCompared(person.compare, b); });
+    each('take', function (person, b) {
+      WamaApp.ask({
+        text: 'Reprendre « ' + person.label + ' » ? Votre card devient ce qu’elle est : ses réglages, ses entrées et son '
+            + 'résultat, à la place des vôtres. Les autres versions suivront la vôtre, comme après un de vos changements.'
+            + ((person.unkept || []).length ? ' Seront remplacés sans être gardés : ' + person.unkept.join(', ')
+                + '. Pour les retrouver, dupliquez d’abord votre card.' : ''),
+        okLabel: 'Reprendre',
+        option: person.keeps ? { label: 'Garder d’abord votre résultat présent comme version', checked: true } : null,
+      }).then(function (answer) {
+        if (!answer.ok) return;
+        b.disabled = true;
+        return post(person.take, 'taken', { version: person.pk, keep_present: answer.option ? 'true' : 'false' })
+          .then(function () {
+            toast(person.label + ' : reprise dans votre card.', 'success');
+            hooks.restored();
+          });
+      }).catch(function (error) {
+        b.disabled = false;
+        toast('Reprise impossible — ' + error.message, 'error');
       });
     });
   }

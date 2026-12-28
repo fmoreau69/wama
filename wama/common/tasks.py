@@ -178,6 +178,16 @@ def copy_connected_inputs_task(surface, nature, pk, user_id):
     return copy_in_background(surface, nature, pk, user_id)
 
 
+@shared_task(name='common.follow_original')
+def follow_original_task(links):
+    """Les versions de ces liens reçoivent ce que leur originale a de neuf (mode « Modification »,
+    `fork_follow.changed`, 2026-12-28) : au-delà de la première, hors de la requête de qui l'a
+    changée. Lectures et écritures en base, jamais la file GPU. Idempotente."""
+    from wama.common.services.fork_follow import _caught_up
+    for link in links:
+        _caught_up(link)
+
+
 @shared_task(name='common.make_dense_peaks')
 def make_dense_peaks_task(rel):
     """PICS FINS de l'onde d'un média (`waveform.make_dense_peaks`, 2026-10-21) — ceux que lit

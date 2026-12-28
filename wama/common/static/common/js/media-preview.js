@@ -3648,7 +3648,7 @@
         soundWithStrip: _soundWithStrip, faceAxis: _faceAxis,
         isRunningCard: isRunningCard, cardOfPreview: cardOfPreview, cardElement: cardElement,
         // visionneuse et navigation
-        show: showPreviewModal, showWithNav: showPreviewModalWithNav,
+        open: openPreview, show: showPreviewModal, showWithNav: showPreviewModalWithNav,
         openSequence: openSequence, openForCard: openForCard, cardSequence: cardSequence,
         addressSequence: addressSequence,
     };

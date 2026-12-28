@@ -1424,6 +1424,31 @@ class InspectorSavesThroughTheCommonPathTest(SimpleTestCase):
         # The state of a two-state prompt is nothing without its text : back to one's own, unchanged, it leaves too.
         self.assertIn('if (t.name in all) fd.set(t.name, all[t.name]);', params)
 
+    def test_a_two_state_prompt_leaves_only_when_touched(self):
+        """2026-12-28 : its text or its state (back to one's own, unchanged, is a change) — else the original's new prompt,
+        come down since the page was opened, was put back by any other setting saved."""
+        source = (JS / 'wama-prompt-enrich.js').read_text(encoding='utf-8')
+        told = self.v8.eval("""(function () {
+            var made = function () { return {style: {}, dataset: {}, classList: {add: function () {}, toggle: function () {}},
+                addEventListener: function () {}, insertAdjacentElement: function () {}, focus: function () {}, setAttribute: function () {},
+                querySelector: function () { return null; }, querySelectorAll: function () { return []; }}; };
+            var was = document.createElement; document.createElement = made;
+            var win = {setTimeout: function () {}, requestAnimationFrame: function () {}, addEventListener: function () {}};
+            (new Function('window', 'global', %s))(win, win);
+            var field = made(); field.value = 'mine'; field.name = 'prompt';
+            var c = win.WamaPromptEnrich.attach(field, {original: 'mine', processed: 'better'});
+            var out = [c.changed()];
+            field.value = 'better still'; out.push(c.changed());
+            c = win.WamaPromptEnrich.attach(field, {original: 'mine', processed: 'better'}); out.push(c.changed());
+            c.revert(); out.push(c.changed(), field.value);
+            c = win.WamaPromptEnrich.attach(made(), {original: 'same', processed: 'same'}); c.revert(); out.push(c.changed());
+            document.createElement = was;
+            return JSON.stringify(out);
+        })()""" % json.dumps(source))
+        self.assertEqual([False, True, False, True, 'mine', True], json.loads(told))
+        self.assertIn('if (shown && ctrl && ctrl.changed && !ctrl.changed()) { fd.delete(t.name); return; }',
+                      (JS / 'wama-params.js').read_text(encoding='utf-8'))
+
     def test_the_panel_sends_what_changed_since_it_showed_the_card(self):
         self.v8.eval((JS / 'wama-params.js').read_text(encoding='utf-8'))
         read = lambda shown: ('panel: {read: function () { return Object.assign({}, now); }, '  # noqa: E731

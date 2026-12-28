@@ -3530,7 +3530,10 @@ def api_notifications_recent(request):
     bas à droite (2026-10-03). Sans `after`, rend seulement le compte et le dernier id.
 
     `sound` (2026-10-06) : le son que la page JOUE pour chaque nouvelle notification — décidé ICI
-    (type sonore + préférence du profil, `notifications.notification_sound`), jamais par le JS."""
+    (type sonore + préférence du profil, `notifications.notification_sound`), jamais par le JS.
+
+    `moved` (2026-12-28) : les versions de la personne où quelque chose est descendu de l'originale depuis
+    `moved` (l'heure rendue à l'appel d'avant), ou depuis `age` secondes au premier appel d'une page — la page ouverte relit ces cards (`fork_follow.moved_since`)."""
     from wama.common.models import Notification
     from wama.common.services.notification_panel import shown_body
     from wama.common.utils.notifications import notification_sound
@@ -3543,7 +3546,15 @@ def api_notifications_recent(request):
         items = [{'id': n.pk, 'kind': n.kind, 'title': n.title, 'body': shown_body(n), 'url': n.url,
                   'sound': notification_sound(n, request.user)}
                  for n in unread.filter(pk__gt=int(after)).order_by('pk')[:5]]
-    return JsonResponse({'unread': unread.count(), 'last_id': last, 'items': items})
+    import time
+
+    from wama.common.services.fork_follow import moved_since
+    try:
+        since = float(request.GET['moved']) if 'moved' in request.GET else time.time() - float(request.GET['age'])
+    except (KeyError, ValueError):
+        since = None
+    return JsonResponse({'unread': unread.count(), 'last_id': last, 'items': items,
+                         'moved': moved_since(request.user, since)})
 
 
 @login_required

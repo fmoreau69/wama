@@ -51,10 +51,14 @@ PLACES = {
     'batch': "Réglages du lot",
     'migrated': "Avant l'historique",
     'original': "L'originale",
+    'taken': "Version reprise",
 }
 #: Le lieu d'un geste DESCENDU de l'originale dans la version d'une personne (`fork_follow`, 2026-12-28) : fait par
 #: quelqu'un d'autre, ailleurs — il est figé, ↶ ne défait que ce que la personne a fait chez elle.
 ORIGINAL = 'original'
+#: Le lieu de ce que le propriétaire a REPRIS de la version d'un autre (`fork_review.take_back`) : ses réglages sont un geste
+#: à lui, qu'il défait ; les gestes que la version portait (pistes, texte corrigé) arrivent figés, sous leur auteur.
+TAKEN = 'taken'
 #: Les lieux qu'une PAGE peut dire d'elle-même ; les autres se posent côté serveur (l'assistant, le
 #: Studio, l'adoption) — une page ne se fait pas passer pour eux.
 PAGE_PLACES = ('preview', 'edit', 'direct')
@@ -566,9 +570,9 @@ def _moved(source, target_card):
     return moved
 
 
-def descend(source, target_card, targets) -> int:
+def descend(source, target_card, targets, *, place: str = '') -> int:
     """L'état de ces cibles vient de descendre de l'originale `source` : leurs gestes, sur la version `target_card`,
-    sont désormais les siens — figés, au lieu `ORIGINAL`, à leur date et sous leur auteur. À appeler sous le verrou
+    sont désormais les siens — figés, au lieu `place` (`ORIGINAL`), à leur date et sous leur auteur. À appeler sous le verrou
     de la version. Rend leur nombre."""
     from wama.common.models import CardGesture
     targets = list(targets)
@@ -579,7 +583,7 @@ def descend(source, target_card, targets) -> int:
     moved, rank = _moved(source, target_card), _next(target_card)
     made = CardGesture.objects.bulk_create([
         CardGesture(**address(target_card), version=0, seq=rank + n, acted=rank + n, target=row.target,
-                    place=ORIGINAL, user_id=row.user_id, state=CardGesture.FROZEN,
+                    place=place or ORIGINAL, user_id=row.user_id, state=CardGesture.FROZEN,
                     gesture=moved(row.target, row.gesture)) for n, row in enumerate(kept)])
     _dated(made, [row.created_at for row in kept])
     return len(made)

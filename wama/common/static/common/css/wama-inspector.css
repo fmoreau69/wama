@@ -357,6 +357,7 @@ body.wama-right-collapsed .wama-settings-hint--collapsed { display: inline; }
 .wama-version-pick b { color: var(--bs-emphasis-color); }
 .wama-version-since { padding: 0 .4rem .25rem; font-size: .7rem; color: var(--bs-secondary-color);
   overflow-wrap: anywhere; }
+.wama-version-list + .wama-version-people { margin-top: .5rem; }
 .wama-insp-sec-lbl {
   display: block;
   font-size: .62rem;

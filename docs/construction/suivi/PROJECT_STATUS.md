@@ -117,9 +117,6 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:reclassement-distant` — Confier le RECLASSEMENT des passages retrouvés à un modèle distant, ou le garder local
   - `decision:abonnement-claude-conservation` — DÉCISION : l'abonnement Claude est déclaré hébergé third_party (« sans conservation »). Ce sont les conditions d'un abonnement GRAND PUBLIC…
   - `decision:retouche-video` — Retouche vidéo dans l'Imager : le contrat (D-c) et le choix du moteur (D-d)
-  - `decision:protection-local-seul` — « Données sensibles » s'arrête-t-il aux hébergements souverains, ou un troisième niveau « sur cette machine seulement » est-il offert ?
-  - `decision:protection-partages-donnes` — protéger un élément déjà partagé : proposer de retirer ses partages par le geste existant, ou refuser tant qu'il en a ?
-  - `decision:protection-familles` — le partage ci-dessus (deux niveaux pour une donnée, le verrou seul pour un savoir-faire) et le mot « Verrouillée » conviennent-ils ?
   - `decision:filtre-par-forme` — FILTRE PAR FORME — idée de Fabien (2026-12-04), rien de construit, « on verra plus tard » : choisir des objets par leur forme (rond,…
   - `decision:seuil-sous-inverser` — Le seuil sous « Inverser », à trancher par Fabien (vu en service le 2026-12-05) : un seuil bas est prudent quand on floute ce qu'on trouve,…
   - `decision:etalonnage-au-floutage` — ③ L'APPLICATION change ce qui est flouté : elle exige la PROVENANCE de chaque boîte (le modèle qui l'a vue, aujourd'hui absente d'une…
@@ -1039,7 +1036,7 @@ l'originale n'est jamais touchée. Règles, table des classeurs, effacement et l
   reportée (`§12.14`) ; `decision:mesures-taches-sans-ensemble`, cases périmées, supervision des mesures (`§10.14`).
 - 🔴 Héritage : migration 0039 de `model_manager` non commitée (Fabien : on ne commite pas les migrations) ; `imager_01` à régénérer.
 
-## §PALIER — 2026-12-28 (après-midi), « MODE MODIFICATION, ÉTAPE 2 : CE QU'ON N'A PAS CHANGÉ SUIT L'ORIGINALE » — ✅ commité, non poussé, à relancer (web + workers, migration `common/0088`, additive) — 🔚 jouer `common.own_version_cycle` en service, puis l'étape 3 (consulter, comparer, reprendre)
+## §PALIER — 2026-12-28 (après-midi), « MODE MODIFICATION, ÉTAPE 2 : CE QU'ON N'A PAS CHANGÉ SUIT L'ORIGINALE » — ✅ commité (`e3659707d`), relancé, joué en service 19/19 — migration `common/0088` appliquée à la main le jour même : « relancer » depuis WAMA ne joue PAS les migrations (seuls `start_wama_prod.sh` et `start_wama_dev.sh` le font)
 
 **Fait** : la version d'une personne reçoit ce que l'originale a de neuf — réglages, entrées, pistes, étapes ajoutées,
 résultat —, sauf ce que la personne a changé chez elle. Partage retiré ou originale supprimée : elle reste, seule.
@@ -1114,3 +1111,19 @@ Brique `common/services/fork_follow.py` ; règles et limites : `WAMA_COLLABORATI
 - ⏳ Registre des appareils avec sa page ; lecteur LSL `.xdf` et liaison RTMaps ; sortie `.wdat` quand une piste de données
   entre dans la prise ; dossier distant des enregistrements ; `decision:data-registres-page`.
 - 🔴 Relancer WAMA (gunicorn, workers), puis juger `recorder_01` et le promouvoir.
+
+## §PALIER — 2026-12-28 (soir), « MODE MODIFICATION, ÉTAPE 3 : CONSULTER, COMPARER, REPRENDRE » — ✅ commité, non poussé — 🔴 relancer WAMA (web + workers, aucune migration) — 🔚 jouer `common.own_version_cycle` en service
+
+**Fait** : au volet d'une card partagée en « Modification », « Versions des autres » : on les regarde, on les compare à la sienne ;
+le propriétaire en reprend une. Brique `common/services/fork_review.py` ; règles et limites : `WAMA_COLLABORATION §3bis.4`.
+- **Les quatre limites de l'étape 2 sont levées** : page ouverte tenue à jour sans rechargement, prompt à deux états envoyé
+  seulement s'il est touché, option d'une app générée défaite seule, une seule version suivie dans la requête (les autres par tâche).
+- **PROTECTION d'un élément** : les trois questions sont décidées (`ROADMAP §16.4bis`) ; rien n'est construit.
+- **Preuves** : `common.own_version_cycle` 26/26 sur serveur jetable (rouge sous ses quatre neutralisations), `common.collaboration_cycle` 17/17 ; contre-épreuves rouges, sauf trois où un second contrôle tient la même règle ; périmètre large en
+  cinq parts, aucun rouge nouveau. **Trois relectures à neuf**, trois bloquants corrigés : après une reprise, le résultat suivant
+  de l'originale aurait effacé le fichier de la personne ; un changement pas encore descendu passait pour reçu, et la reprise
+  suivante aurait défait celui du propriétaire ; la limite de versions effaçait des fichiers avant que le geste soit enregistré.
+  La troisième, sans bloquant : une coupe de l'originale se posait sur le fichier que la personne avait mis à la place (étape 2).
+- ⚠ « Relancer » depuis WAMA ne joue PAS les migrations : une migration commitée se joue par `start_wama_prod.sh` ou à la main.
+- **Rouges antérieurs** : ceux du palier « étape 2 », mêmes noms. Au navigateur, antérieurs aussi : `converter.settings` (qualité 50
+  montrée 49), `composer.setting_history` (« plan » reste périmée), `common.card_menu_versions` et `imager.prompt_enrich_trigger` (404 en console).

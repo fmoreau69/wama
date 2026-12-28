@@ -43,7 +43,15 @@
         this.keywords = cfg.keywords || [];
         this._build();
         this.render();
+        this._opened();
     }
+
+    /** Ce que le champ montre à cet instant : la référence de `changed()`. */
+    Ctrl.prototype._opened = function () { this.opened = {state: this.state(), text: this.field.value}; };
+    /** La personne y a-t-elle touché — au texte, ou à l'état (revenir au sien, inchangé, en est un) ? */
+    Ctrl.prototype.changed = function () {
+        return this.state() !== this.opened.state || this.field.value !== this.opened.text;
+    };
 
     Ctrl.prototype._build = function () {
         var bar = document.createElement('div');
@@ -213,6 +221,7 @@
                 existing.keywords = cfg.keywords || [];
                 existing.cfg = Object.assign(existing.cfg, cfg);
                 existing.render();
+                existing._opened();
                 return existing;
             }
             var c = new Ctrl(field, cfg || {});

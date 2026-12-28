@@ -2661,10 +2661,16 @@
     try { localStorage.setItem(NOTIF_KEY, String(id)); } catch (e) { /* stockage indisponible */ }
   }
 
+  // Les cards qui ont reçu quelque chose ailleurs (sa version suit l'originale, `fork_follow.moved_since`) depuis la
+  // réponse d'avant : la file les relit (`wama-inspector.js`).
+  let movedAt = '';
   function checkNotifications() {
     if (!notifBell() || !global.fetch) return;
     const seen = readLastSeen();
-    const q = isFinite(seen) ? ('?after=' + seen) : '';
+    // Au premier appel, depuis que la page a été demandée : ce qui est descendu pendant qu'elle se chargeait compte aussi.
+    const age = global.performance && performance.now ? ['age=' + Math.ceil(performance.now() / 1000)] : [];
+    const asked = (isFinite(seen) ? ['after=' + seen] : []).concat(movedAt ? ['moved=' + movedAt] : age);
+    const q = asked.length ? '?' + asked.join('&') : '';
     fetch('/common/api/notifications/recent/' + q, { headers: { 'Accept': 'application/json' } })
       .then(function (r) {
         const type = r.headers.get('content-type') || '';
@@ -2684,6 +2690,12 @@
           if (chime.sound && claimChime(chime.lastId)) ringUnlessPlaying(chime.sound);
         }
         writeLastSeen(Math.max(d.last_id || 0, isFinite(seen) ? seen : 0));
+        if (d.moved) {
+          movedAt = d.moved.at;
+          if (d.moved.cards.length && document.dispatchEvent && global.CustomEvent) {
+            document.dispatchEvent(new CustomEvent('wama:cards-moved', { detail: d.moved }));
+          }
+        }
         // Ce qui vient d'arriver, pour qui l'écoute (le panneau de la cloche se relit).
         if (d.items && d.items.length && document.dispatchEvent && global.CustomEvent) {
           document.dispatchEvent(new CustomEvent('wama:notifications', { detail: d }));
