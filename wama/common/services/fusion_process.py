@@ -155,7 +155,7 @@ def agreement_tracks(key: str = 'agreement') -> tuple:
     return (
         Track(key, 'Accord des versions', source=f'{__name__}:agreement_passages',
               fields=(('start', 'start_time'), ('end', 'end_time')),
-              attributes=('text', 'status', 'level', 'exact', 'divergence'), origin='fusion',
+              attributes=('text', 'status', 'level', 'exact', 'composed', 'divergence'), origin='fusion',
               color_by='level', scale=SEVERITY, steps=levels),
         Track(f'{key}_words', 'Accord mot à mot', within='words', parent=key,
               attributes=(('text', 'word'), 'support', 'level'), origin='fusion',
@@ -165,24 +165,52 @@ def agreement_tracks(key: str = 'agreement') -> tuple:
 
 def proposals_of(passages: list, names: dict) -> list:
     """Les ALTERNATIVES d'une analyse de texte devenues propositions : là où la meilleure version
-    garde un texte, ce que d'autres versions y ont entendu ; là où elle ne garde rien, ce qui a été
-    entendu s'accroche au passage précédent. Un conflit est une erreur à revoir, le reste un signal."""
-    from wama.common.services.text_proposals import proposal
-    from wama_data.functions.fusion.versions import CONFLICT
+    garde un texte, ce que d'autres versions y ont entendu, sur les seuls MOTS qui diffèrent
+    (`text_proposals.changes`, la même comparaison que deux lectures du Reader — un passage peut faire
+    cent mots) ; là où elle ne garde rien, ce qui a été entendu s'accroche au passage précédent.
+    Une erreur à revoir : des mots qu'aucune majorité ne soutient, ou un passage que la majorité a
+    entendu sans s'accorder ; le reste est un signal."""
+    from wama.common.services.text_proposals import changes, proposal
+    from wama_data.functions.fusion.versions import CONFLICT, DIVERGENCE
 
     def voices(roles):
         return ', '.join(names.get(role, role) for role in roles)
 
+    def local(passage) -> list:
+        """Une proposition par endroit et par remplacement, les versions qui le disent réunies."""
+        text, offered = passage['text'], {}
+        # Où est chaque mot sans majorité : les mots de l'accord suivent ceux du texte.
+        red, at = [], 0
+        for word in passage.get('words') or ():
+            own = str(word.get('word') or '').strip()
+            place = text.lower().find(own.lower(), at)
+            if place < 0:
+                continue
+            at = place + len(own)
+            if word.get('level') == DIVERGENCE:
+                red.append((place, at))
+        for other in passage['alternatives']:
+            for change in (changes(text, other['text']) if other['text'] else
+                           [{'at': 0, 'passage': text, 'replacement': ''}]):
+                key = (change['at'], change['passage'], change['replacement'])
+                offered.setdefault(key, []).extend(other['roles'])
+        made = []
+        for (start, cited, replacement), roles in sorted(offered.items(), key=lambda pair: pair[0][:2]):
+            end = start + len(cited)
+            doubtful = any(low < end and start < high for low, high in red)
+            made.append(proposal(
+                passage['start_time'], cited, replacement,
+                f"{voices(roles)} : « {replacement} »" if replacement else f"{voices(roles)} : rien entendu ici",
+                'error' if doubtful else 'warn'))
+        return made
+
     found, previous = [], None
     for passage in passages:
         severity = 'error' if passage['status'] == CONFLICT else 'warn'
-        for other in passage['alternatives']:
-            if passage['text']:
-                reason = (f"{voices(other['roles'])} : « {other['text']} »" if other['text']
-                          else f"{voices(other['roles'])} : rien entendu ici")
-                found.append(proposal(passage['start_time'], passage['text'], other['text'], reason,
-                                      severity))
-            elif other['text'] and previous:
+        if passage['text']:
+            found += local(passage)
+        for other in () if passage['text'] else passage['alternatives']:
+            if other['text'] and previous:
                 found.append(proposal(
                     previous['start_time'], previous['text'], f"{previous['text']} {other['text']}",
                     f"{voices(other['roles'])} a entendu ensuite : « {other['text']} »", severity))

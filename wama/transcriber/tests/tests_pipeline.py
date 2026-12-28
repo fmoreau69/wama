@@ -1028,7 +1028,8 @@ class TheBestVersionFusesTheVariationsTest(_Pipeline):
                          [(s['speaker_id'], s['text']) for s in item.segments_json])
         self.assertEqual(('', ''), (item.model_key, item.used_backend), 'the version of no model')
         rows = text_proposals.rows(item)
-        self.assertEqual([('variation', 'il est sorti hier', 'il est parti')],
+        # The proposal bears on the words that differ, not on the whole passage (2026-12-28).
+        self.assertEqual([('variation', 'sorti hier', 'parti')],
                          [(r['source'], r['passage'], r['replacement']) for r in rows])
         with open(place, encoding='utf-8') as handle:
             analysis = json.load(handle)
@@ -1053,8 +1054,8 @@ class TheBestVersionFusesTheVariationsTest(_Pipeline):
         self.assertEqual([], read_track(item, 'agreement'), 'no fusion line, no mark')
         ProcessRun.objects.create(**address(item), node_id='best_version', process_key='best_version',
                                   status=JOB_SUCCESS, output_ref=out['output_ref'])
-        self.assertEqual([('accord', True), ('attention', False)],
-                         [(m['level'], m['exact']) for m in read_track(item, 'agreement')])
+        self.assertEqual([('accord', True, False), ('attention', False, False)],
+                         [(m['level'], m['exact'], m['composed']) for m in read_track(item, 'agreement')])
         self.assertEqual([('bonjour', 'accord', 0), ('à', 'accord', 0), ('tous', 'accord', 0),
                           ('il', 'accord', 1), ('est', 'accord', 1), ('sorti', 'attention', 1),
                           ('hier', 'attention', 1)],

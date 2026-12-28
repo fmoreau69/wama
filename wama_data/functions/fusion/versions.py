@@ -12,20 +12,31 @@ texte, union de détections pour l'Anonymizer) ». Ce module porte la part COMMU
    `SET_ASIDE_SIGMAS` écarts-types ne vote pas. Écarter n'est pas désactiver : la card reste active,
    son texte reste une alternative lisible. À deux versions, rien ne s'écarte — un désaccord n'y
    désigne personne, il fait un conflit.
-2. **Voter un texte horodaté** (`vote_timed_text`), passage par passage — la voie du VERBATIM
-   (`TRANSCRIBER_CORRECTION §8.2-8.3`), méthode connue sous le nom de ROVER, ici au grain du
-   segment : le découpage du PIVOT (la version la moins isolée) fait les passages ; ce que lui n'a pas
-   entendu et que d'autres ont entendu en fait d'autres. En face de chaque passage, le texte de chaque
-   version (`divergence._facing_index`, appariement sur le TEMPS) ; les textes en accord
-   (`divergence_texte` sous le premier seuil de `divergence.SEUILS`) font un groupe. Statuts
-   (`WAMA_QUALITE §10.12.1` point 7, les couleurs de la forme visée) :
-     • `agree` (vert) — toutes les versions disent la même chose ;
-     • `resolved` (orange) — un désaccord, tranché par une MAJORITÉ stricte ;
-     • `conflict` (rouge) — aucune majorité : le pivot est gardé, les autres restent proposés ;
+2. **Voter un texte horodaté** (`vote_timed_text`), MOT PAR MOT — la voie du VERBATIM
+   (`TRANSCRIBER_CORRECTION §8.2-8.3`), méthode connue sous le nom de ROVER. Chaque version est alignée
+   sur le PIVOT (la moins isolée) mot à mot et SUR TOUT L'ENREGISTREMENT, pas passage par passage : les
+   moteurs ne découpent ni ne datent pareil (segment médian de 1,5 s chez l'un, 30 s chez l'autre), et
+   un appariement par le temps répète ou perd du texte. MESURÉ le 2026-12-28 sur 18 enregistrements
+   à référence, trois moteurs (WER, mélanges de langues / réunions) : vote par segment 0,400 / 0,297,
+   vote au mot aligné par le temps 0,399 / 0,291, aligné sur tout le texte 0,367 / 0,285 — meilleur
+   moteur seul en moyenne 0,391 / 0,289. À chaque place (`_settled`) :
+     • des versions y ont un mot, d'autres RIEN : le silence l'emporte s'il pèse plus, à `SILENCE_WEIGHT`
+       par version — les moteurs se trompent par oubli, presque jamais par ajout ;
+     • un mot y est : celui de la MAJORITÉ stricte de celles qui ont parlé, écrit comme la moins isolée
+       qui l'a ; sans majorité, celui de la moins isolée qui a parlé (le pivot, s'il a parlé).
+   À deux versions, rien ne départage : le résultat est toujours celui du pivot.
+   Le découpage du pivot fait les PASSAGES ; ce qu'il n'a pas entendu et que d'autres ont entendu en
+   fait d'autres. Statuts (`WAMA_QUALITE §10.12.1` point 7, les couleurs de la forme visée) :
+     • `agree` (vert) — toutes les versions disent les MÊMES MOTS (un verbatim ne tait aucun mot qui
+       diffère : la tolérance de 15 % du vote par segment cachait un mot sur sept) ;
+     • `resolved` (orange) — des désaccords, tous tranchés par une MAJORITÉ stricte ;
+     • `conflict` (rouge) — au moins une place sans majorité ;
      • `untranscribed` (noir) — une version a entendu ce que la majorité n'a pas transcrit : pas faux,
        non transcrit ; la meilleure version n'en garde rien, ce qui a été entendu reste proposé.
-   Chaque passage porte ses ALTERNATIVES (texte + versions qui le soutiennent) : l'étape commune de
-   fusion en fait des propositions (`fusion_process`, `text_proposals`, source `variation`).
+   ⚠ Un passage peut être COMPOSÉ (`composed`) : chacun de ses mots a été entendu, mais aucune version
+   n'a dit la phrase telle quelle. Chaque passage porte ses ALTERNATIVES (texte + versions qui le
+   soutiennent) : l'étape commune de fusion en fait des propositions (`fusion_process`,
+   `text_proposals`, source `variation`).
 3. **L'ACCORD, établi mot à mot** (`agreement`, décision de Fabien du 2026-12-21) — distinct du statut :
    le statut dit comment le vote a TRANCHÉ, le niveau dit à quel point les versions DIFFÈRENT. Chaque
    mot du texte retenu compte les versions qui l'ont aussi (alignement des mots, `difflib`, sur le
@@ -46,7 +57,11 @@ text, …}` et rend des dictionnaires.
 from __future__ import annotations
 
 import difflib
+import re
 import statistics
+from collections import Counter
+from dataclasses import dataclass
+from typing import Optional
 
 from wama.common.services.divergence import SEUILS, _facing_index, divergence_texte
 from wama.common.services.text_metrics import comparable_words
@@ -59,12 +74,14 @@ from wama.common.services.text_metrics import comparable_words
 #: six versions (le maximum vaut √(n−1)).
 SET_ASIDE_SIGMAS = 2.0
 
-#: Deux textes d'un même passage sont « en accord » sous ce désaccord — le premier seuil de lecture de
-#: la divergence (`divergence.SEUILS`, « accord »), le même qui colore la bande d'accord.
-AGREE_BELOW = SEUILS[0][0]
-
 AGREE, RESOLVED, CONFLICT, UNTRANSCRIBED = 'agree', 'resolved', 'conflict', 'untranscribed'
 STATUSES = (AGREE, RESOLVED, CONFLICT, UNTRANSCRIBED)
+
+#: Ce que pèse, contre un mot entendu, une version qui n'a RIEN à cette place. MESURÉ le 2026-12-28 (WER
+#: de la fusion, 15 mélanges de langues / 3 réunions) : sans effet à trois versions ; de quatre à quatorze,
+#: 1 → 0,369 / 0,277, 0,7 → 0,359 / 0,269, 0,5 → 0,363 / 0,264, 0,2 → 0,374 / 0,267. À 0,5 et moins, deux
+#: silences sur trois ne suffisent plus et trois versions y perdent (0,287 → 0,319).
+SILENCE_WEIGHT = 0.7
 
 #: Les NIVEAUX d'accord, du plus bénin au plus grave — les noms de `divergence.SEUILS`, un seul
 #: vocabulaire pour la bande d'accord d'un lot et la piste d'accord d'une meilleure version.
@@ -89,76 +106,201 @@ def _span(segment) -> tuple:
     return float(segment.get('start_time') or 0), float(segment.get('end_time') or 0)
 
 
-def _text(segments) -> str:
-    return ' '.join((s.get('text') or '').strip() for s in segments).strip()
+#: Un mot comparable là où il est écrit — le découpage de `text_metrics.comparable_words` (apostrophe et
+#: soulignement séparent), dont on garde ici la PLACE dans le texte.
+_WORD = re.compile(r'[^\W_]+')
 
 
-def _passages(versions: dict, order: list) -> list:
-    """Les passages du vote : `[(gabarit, {nom: [segments]})]`, dans l'ordre du temps. Le gabarit est
-    le segment qui donne au passage ses bornes et ses autres champs (orateur…) : celui du pivot, ou,
-    pour ce que le pivot n'a pas entendu, le premier segment de la grappe."""
-    pivot, others = order[0], order[1:]
-    facing = {name: _facing_index(versions[name]) for name in others}
-    used = {name: set() for name in others}
-    out = []
-    for segment in versions[pivot]:
-        members = {pivot: [segment]}
-        for name in others:
-            found = facing[name](segment)
-            members[name] = found
-            used[name].update(id(s) for s in found)
-        out.append((segment, members))
-    # Ce que le pivot n'a pas entendu : les segments restés sans vis-à-vis, en grappes qui se recouvrent.
-    left = sorted(((s, name) for name in others for s in versions[name] if id(s) not in used[name]),
-                  key=lambda pair: _span(pair[0]))
-    cluster, start, end = [], 0.0, 0.0
-    for segment, name in left + [(None, None)]:
-        # Deux segments laissés par le pivot font une même grappe dès qu'ils se chevauchent.
-        if segment is not None and cluster and _span(segment)[0] < end:
-            cluster.append((segment, name))
-            end = max(end, _span(segment)[1])
+@dataclass(eq=False)
+class _Token:
+    """Un mot d'une version : comparable (`word`) et tel qu'écrit (`shown`, sa ponctuation avec lui)."""
+    word: str
+    shown: str
+    glued: bool                     # collé au mot précédent dans son texte (« c'|est », « peux-|tu »)
+    version: str
+    segment: Optional[dict]
+    place: int                      # son rang dans sa version
+    timed: Optional[dict] = None    # le mot horodaté qui le porte…
+    part: tuple = (0, 1)            # … et sa part de ce mot (rang, nombre)
+
+
+def _tokens(text: str, version: str = '', segment: dict = None, first: int = 0) -> list:
+    """Les mots de `text`, avec l'horodatage de ceux de `segment` quand ils redonnent son texte."""
+    text = text or ''
+    found = list(_WORD.finditer(text))
+    cuts, glued = [0], [False]
+    for left, right in zip(found, found[1:]):
+        between = text[left.end():right.start()]
+        spaces = [k for k, char in enumerate(between) if char.isspace()]
+        # La ponctuation suit son mot, sauf celle qui ouvre le suivant (« ( ») ; sans blanc, collés.
+        cuts.append(left.end() + spaces[-1] + 1 if spaces else right.start())
+        glued.append(not spaces)
+    cuts.append(len(text))
+    tokens = [_Token(match.group().lower(), ' '.join(text[cuts[k]:cuts[k + 1]].split()), glued[k],
+                     version, segment, first + k) for k, match in enumerate(found)]
+    timed = (segment or {}).get('words')
+    if isinstance(timed, list) and timed and all(isinstance(word, dict) for word in timed):
+        own = [comparable_words(str(word.get('word') or '')) for word in timed]
+        if [word for words in own for word in words] == [token.word for token in tokens]:
+            at = 0
+            for word, words in zip(timed, own):
+                for rank in range(len(words)):
+                    tokens[at].timed, tokens[at].part = word, (rank, len(words))
+                    at += 1
+    return tokens
+
+
+def _written(tokens: list) -> str:
+    """Le texte de `tokens`, qui peuvent venir de plusieurs versions : une espace entre deux mots, sauf
+    collés dans leur texte, ou après une apostrophe."""
+    text, previous = '', None
+    for token in tokens:
+        together = previous is not None and (
+            (token.glued and token.version == previous.version and token.place == previous.place + 1)
+            or previous.shown.endswith(("'", '’')))
+        text += token.shown if previous is None or together else f' {token.shown}'
+        previous = token
+    return text
+
+
+def _slots(runs: dict, order: list, apart: set = frozenset()) -> list:
+    """Les PLACES du vote, dans l'ordre du texte : `[{version: mot}]` — une version absente d'une place
+    n'y a rien entendu. Chaque version est alignée sur la première de l'ordre qui parle ; ce que celle-ci
+    n'a pas est aligné de même entre les autres. `apart` : les segments (`id`) que le pivot n'a pas
+    entendus — leurs mots ne prennent jamais la place d'un AUTRE mot de lui, dit ailleurs dans le temps."""
+    from rapidfuzz.distance import Levenshtein
+    base = next((name for name in order if runs.get(name)), None)
+    if base is None:
+        return []
+    own = [token.word for token in runs[base]]
+    held, gaps = [{base: token} for token in runs[base]], [{} for _ in range(len(own) + 1)]
+    for name in order:
+        tokens = runs.get(name)
+        if name == base or not tokens:
             continue
-        if cluster:
-            template = dict(cluster[0][0], start_time=start, end_time=end)
-            members = {pivot: []}
-            for seg, owner in cluster:
-                members.setdefault(owner, []).append(seg)
-            out.append((template, members))
-        if segment is not None:
-            cluster, (start, end) = [(segment, name)], _span(segment)
-    out.sort(key=lambda pair: _span(pair[0]))
+        for op in Levenshtein.opcodes(own, [token.word for token in tokens]):
+            said = tokens[op.dest_start:op.dest_end]
+            if op.tag == 'insert':
+                gaps[op.src_start].setdefault(name, []).extend(said)
+            else:                                   # `equal`, `replace` ; un `delete` n'a rien dit
+                for shift, token in enumerate(said):
+                    if op.tag == 'replace' and id(token.segment) in apart:
+                        gaps[op.src_start + shift].setdefault(name, []).append(token)
+                    else:
+                        held[op.src_start + shift][name] = token
+    out = []
+    for at, gap in enumerate(gaps):
+        out += _slots(gap, order)
+        if at < len(held):
+            out.append(held[at])
     return out
 
 
-def vote(texts: dict, order: list) -> dict:
-    """Le vote d'UN passage : `{nom: texte}` (texte vide = la version n'a rien entendu là) et l'ordre
-    des versions (la moins isolée d'abord). Rend `{status, text, roles, alternatives}` — `roles` : les
-    versions qui soutiennent le texte retenu ; `alternatives` : `[{text, roles}]` des autres groupes."""
-    groups = []                                   # [(texte représentatif, [noms])], ordre de formation
+def _settled(slot: dict, order: list) -> tuple:
+    """`(mot retenu ou None, tranché ?)` d'une place — la règle de l'en-tête, point 2. Tranché : une majorité
+    stricte de TOUTES les versions y dit ce mot, ou n'y dit rien."""
+    voters, heard = len(order), len(slot)
+    silent = voters - heard
+    word, support = Counter(token.word for token in slot.values()).most_common(1)[0]
+    if 2 * support > voters:
+        return next(slot[name] for name in order if name in slot and slot[name].word == word), True
+    if voters == 2:
+        return slot.get(order[0]), False
+    if SILENCE_WEIGHT * silent > heard:
+        return None, True
+    if 2 * support <= heard:
+        word = next(slot[name].word for name in order if name in slot)
+    return next(slot[name] for name in order if name in slot and slot[name].word == word), False
+
+
+def _clock(token: _Token, slot: dict, order: list) -> Optional[_Token]:
+    """Qui donne son TEMPS à un mot retenu : la version qui l'écrit, sinon la première qui l'a dit à la même
+    place avec un horodatage — un moteur sans mots horodatés écrit, un autre dit quand."""
+    said = (token, *(slot[name] for name in order if name in slot and slot[name].word == token.word))
+    return next((other for other in said if other.timed and other.timed.get('start') is not None), None)
+
+
+def _voted(slots: list, order: list) -> tuple:
+    """Le vote d'UN passage, fait de ses places : `(résultat, [(mot retenu, le mot qui donne son temps ou
+    None)], {version: son texte})`."""
+    runs = {name: [(slot[name], slot) for slot in slots if name in slot] for name in order}
+    words = {name: [token.word for token, _slot in run] for name, run in runs.items()}
+    texts = {name: _written([token for token, _slot in run]) for name, run in runs.items()}
+    decided = [_settled(slot, order) for slot in slots]
+    picked = [(token, slot) for (token, _sure), slot in zip(decided, slots) if token is not None]
+    kept = [token.word for token, _slot in picked]
+    roles = [name for name in order if words[name] == kept]
+    if roles:
+        picked = runs[roles[0]]                 # elle a dit ces mots-là : son écriture entière
+    chosen, others = _written([token for token, _slot in picked]), {}
     for name in order:
-        if name not in texts:
-            continue
-        text = (texts[name] or '').strip()
-        for group in groups:
-            if (not text and not group[0]) or (
-                    text and group[0] and divergence_texte(group[0], text) < AGREE_BELOW):
-                group[1].append(name)
-                break
-        else:
-            groups.append((text, [name]))
-    if not groups:
-        return {'status': UNTRANSCRIBED, 'text': '', 'roles': [], 'alternatives': []}
-    voters = sum(len(names) for _text_, names in groups)
-    largest = max(groups, key=lambda group: len(group[1]))       # à égalité, le premier formé
-    if len(groups) == 1:
-        status, chosen = (AGREE if largest[0] else UNTRANSCRIBED), largest
-    elif 2 * len(largest[1]) > voters:
-        status, chosen = (RESOLVED if largest[0] else UNTRANSCRIBED), largest
+        if name not in roles:
+            others.setdefault(tuple(words[name]), (texts[name], []))[1].append(name)
+    sure = all(done for _token, done in decided)
+    if not chosen:
+        status = UNTRANSCRIBED if sure else CONFLICT
+    elif not others:
+        status = AGREE
     else:
-        status, chosen = CONFLICT, groups[0]                     # le groupe de la moins isolée
-    return {'status': status, 'text': chosen[0], 'roles': list(chosen[1]),
-            'alternatives': [{'text': group[0], 'roles': list(group[1])}
-                             for group in groups if group is not chosen]}
+        status = RESOLVED if sure else CONFLICT
+    return {'status': status, 'text': chosen, 'roles': roles,
+            'composed': bool(kept) and not roles,
+            'alternatives': [{'text': text, 'roles': names} for text, names in others.values()]}, [
+                (token, _clock(token, slot, order)) for token, slot in picked], texts
+
+
+def vote(texts: dict, order: list) -> dict:
+    """Le vote d'UN passage sans temps : `{nom: texte}` (texte vide = la version n'a rien entendu là) et
+    l'ordre des versions (la moins isolée d'abord). Rend `{status, text, roles, composed, alternatives}` —
+    `roles` : les versions qui disent le texte retenu ; `composed` : aucune ne l'a dit tel quel ;
+    `alternatives` : `[{text, roles}]`, ce que les autres ont dit."""
+    order = [name for name in order if name in texts]
+    return _voted(_slots({name: _tokens(texts[name], name) for name in order}, order), order)[0]
+
+
+def _unheard(pivot: list, tokens: list, facing) -> set:
+    """Les segments (`id`) d'une version que le pivot n'a PAS entendus : aucun vis-à-vis dans le TEMPS, et
+    moins de la moitié de leurs mots alignés sur les siens — les horodatages de deux moteurs dérivent, le
+    temps seul dirait « rien en face » de paroles que le pivot a."""
+    from rapidfuzz.distance import Levenshtein
+    said, shared, segments = Counter(), Counter(), {}
+    for token in tokens:
+        said[id(token.segment)] += 1
+        segments[id(token.segment)] = token.segment
+    for op in Levenshtein.opcodes([token.word for token in pivot], [token.word for token in tokens]):
+        if op.tag == 'equal':
+            shared.update(id(token.segment) for token in tokens[op.dest_start:op.dest_end])
+    return {key for key, segment in segments.items()
+            if 2 * shared[key] < said[key] and not facing(segment)}
+
+
+def _passages(versions: dict, order: list) -> list:
+    """Les passages du vote : `[(gabarit, [places])]`, dans l'ordre du temps. Le gabarit est le segment
+    qui donne au passage ses bornes et ses autres champs (orateur…) : celui du pivot, ou, pour ce que le
+    pivot n'a pas entendu (`_unheard`), celui de la moins isolée qui l'a dit."""
+    pivot, runs, apart = order[0], {}, set()
+    facing = _facing_index(versions[pivot])
+    for name in order:
+        runs[name] = []
+        for segment in sorted(versions[name], key=_span):
+            runs[name] += _tokens(segment.get('text'), name, segment, len(runs[name]))
+        if name != pivot:
+            apart |= _unheard(runs[pivot], runs[name], facing)
+    slots = _slots(runs, order, apart)
+    # Un mot que le pivot n'a pas suit ce qui le précède : le passage du pivot (le premier, au début), ou
+    # celui que des mots inouïs de lui ont ouvert — un autre moteur peut les tenir dans un long segment.
+    template = next((slot[pivot].segment for slot in slots if pivot in slot), None)
+    out = {}
+    for slot in slots:
+        if pivot in slot:
+            template = slot[pivot].segment
+        else:
+            template = next((slot[name].segment for name in order
+                             if name in slot and id(slot[name].segment) in apart), template)
+        if template is None:                        # le pivot n'a rien dit du tout
+            template = next(slot[name].segment for name in order if name in slot)
+        out.setdefault(id(template), (template, []))[1].append(slot)
+    return sorted(out.values(), key=lambda pair: _span(pair[0]))
 
 
 def _matched(chosen: list, other: list) -> set:
@@ -232,16 +374,41 @@ def agreement(texts: dict, chosen: str, timed=None) -> dict:
 TEXT_FIELDS = ('words', 'confidence')
 
 
-def _from_version(segment: dict, said: list) -> dict:
-    """Le segment de la meilleure version quand son texte vient d'une AUTRE version que son gabarit :
-    les champs de ce texte sont ceux de la version qui l'a dit (`said`, ses segments du passage) — ses
-    mots horodatés mis bout à bout s'ils en ont tous, sa confiance si elle l'a dit d'un seul segment."""
-    for name in TEXT_FIELDS:
-        segment.pop(name, None)
-    if said and all(isinstance(s.get('words'), list) and s['words'] for s in said):
-        segment['words'] = [word for s in said for word in s['words']]
-    if len(said) == 1 and said[0].get('confidence') is not None:
-        segment['confidence'] = said[0]['confidence']
+def _timed_words(kept: list) -> Optional[list]:
+    """Les mots retenus avec leur temps (`_clock`) ; None dès qu'un mot n'en a pas. Un mot horodaté dont une
+    part seulement est retenue garde son temps et n'écrit que sa part ; les temps ne reculent jamais d'un
+    mot au suivant, même venus de deux versions."""
+    if not kept or any(clock is None for _token, clock in kept):
+        return None
+    out, at, reached = [], 0, None
+    while at < len(kept):
+        timed, size = kept[at][1].timed, 1
+        while at + size < len(kept) and kept[at + size][1].timed is timed:
+            size += 1
+        shown = _written([token for token, _clock_ in kept[at:at + size]])
+        word = timed if shown == str(timed.get('word') or '').strip() else {**timed, 'word': shown}
+        start = word['start']
+        if reached is not None and start < reached:
+            word = {**word, 'start': reached, 'end': max(word.get('end') or reached, reached)}
+        reached = word['start']
+        out.append(word)
+        at += size
+    return out
+
+
+def _fused_segment(template: dict, text: str, kept: list) -> dict:
+    """Le segment de la meilleure version quand son texte n'est pas celui de son gabarit : les champs du
+    texte viennent des versions qui l'ont dit — les mots horodatés de chacun, la confiance si un seul
+    segment l'a dit en entier."""
+    segment = {key: value for key, value in template.items() if key not in TEXT_FIELDS}
+    segment['text'] = text
+    words, sources = _timed_words(kept), {id(token.segment): token.segment for token, _clock_ in kept}
+    if words:
+        segment['words'] = words
+    if len(sources) == 1:
+        confidence = next(iter(sources.values())).get('confidence')
+        if confidence is not None:
+            segment['confidence'] = confidence
     return segment
 
 
@@ -250,12 +417,12 @@ def vote_timed_text(versions: dict, order: list = None) -> dict:
     votent ; `order` : leurs noms, la moins isolée d'abord (le PIVOT, dont le découpage fait les
     passages) — par défaut l'ordre de `versions`.
 
-    Rend `{'pivot', 'versions', 'passages': [{start_time, end_time, status, text, roles,
+    Rend `{'pivot', 'versions', 'passages': [{start_time, end_time, status, text, roles, composed,
     alternatives, level, exact, divergence, words}], 'segments': [segments de la meilleure version],
     'text', 'counts': {statut: n}, 'seconds': {statut: durée}, 'levels': {niveau: n}}` — la FORME
     COMMUNE d'une analyse de fusion d'un texte horodaté (`WAMA_QUALITE §10.12.1` point 7). Un passage
     retenu vide ne fait pas de segment ; un segment garde les champs de son gabarit (orateur…), et ceux
-    de son texte (`TEXT_FIELDS`) viennent de la version qui l'a dit (`_from_version`)."""
+    de son texte (`TEXT_FIELDS`) viennent des versions qui l'ont dit (`_fused_segment`)."""
     order = [name for name in (order or list(versions)) if name in versions]
     if not order:
         return {'pivot': '', 'versions': [], 'passages': [], 'segments': [], 'text': '',
@@ -264,18 +431,17 @@ def vote_timed_text(versions: dict, order: list = None) -> dict:
     passages, segments = [], []
     counts, seconds = {s: 0 for s in STATUSES}, {s: 0.0 for s in STATUSES}
     levels = {level: 0 for level in LEVELS}
-    for template, members in _passages(versions, order):
-        texts = {name: _text(members.get(name) or []) for name in order}
-        result = vote(texts, order)
+    for template, slots in _passages(versions, order):
+        result, kept, texts = _voted(slots, order)
         start, end = _span(template)
         counts[result['status']] += 1
         seconds[result['status']] += max(0.0, end - start)
         segment = None
         if result['text']:
-            segment = dict(template, start_time=start, end_time=end, text=result['text'])
-            if result['text'] != (template.get('text') or '').strip():
-                segment = _from_version(segment, members.get(result['roles'][0]) or [])
-            segments.append(segment)
+            own = ' '.join((template.get('text') or '').split())
+            segment = (dict(template, text=own) if result['text'] == own and template.get('words')
+                       else _fused_segment(template, result['text'], kept))
+            segments.append(dict(segment, start_time=start, end_time=end))
         found = agreement(texts, result['text'], (segment or {}).get('words'))
         if found['level']:
             levels[found['level']] += 1

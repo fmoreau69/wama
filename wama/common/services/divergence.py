@@ -188,7 +188,28 @@ def divergence_segments(reference, comparaison) -> dict:
             'texte_reference': seg.get('text') or '', 'texte_comparaison': texte_b,
         })
 
-    compares = len(reference) - orphelins
+    # Rôles échangés : ce que le côté FIN (la référence de l'appelant) a entendu et que le grossier n'a pas
+    # n'a pas encore été vu — la boucle parcourt le grossier. Sans lui, l'appel dans l'autre sens rend le
+    # même oubli, et une sortie tronquée passe pour la moins isolée du lot (2026-12-28 : 11 s transcrites
+    # sur 1 210, le plus bas désaccord de neuf moteurs, donc le pivot de leur fusion).
+    if echange:
+        en_face = _facing_index(reference)
+        for i, seg in enumerate(comparaison):
+            if en_face(seg):
+                continue
+            duree = max(0.0, float(seg.get('end_time') or 0) - float(seg.get('start_time') or 0))
+            orphelins += 1
+            duree_totale += duree
+            somme_ponderee += duree
+            lignes.append({
+                'index': len(reference) + i,
+                'start_time': seg.get('start_time'), 'end_time': seg.get('end_time'),
+                'divergence': None, 'niveau': 'sans_vis_a_vis',
+                'texte_reference': '', 'texte_comparaison': seg.get('text') or '',
+            })
+        lignes.sort(key=lambda ligne: float(ligne['start_time'] or 0))
+
+    compares = len(lignes) - orphelins
     return {
         'segments': lignes,
         #: reference/comparaison en nombre de segments. Loin de 1 = les deux systèmes ne
@@ -200,7 +221,7 @@ def divergence_segments(reference, comparaison) -> dict:
         # secondes de parole ne pèse pas comme un désaccord sur un « oui » d'une demi-seconde.
         'divergence_globale': round(somme_ponderee / duree_totale, 4) if duree_totale else None,
         'segments_sans_vis_a_vis': orphelins,
-        'couverture': round(compares / len(reference), 4) if reference else 0.0,
+        'couverture': round(compares / len(lignes), 4) if lignes else 0.0,
     }
 
 

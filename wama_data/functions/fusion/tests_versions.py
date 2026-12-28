@@ -1,5 +1,5 @@
-"""The fusion of VERSIONS (`versions.py`, 2026-12-21) — synthetic truths, one test per rule of its
-header: what is set aside, and the four statuses of a passage of timed text."""
+"""The fusion of VERSIONS (`versions.py`, 2026-12-21; the vote word by word, 2026-12-28) — synthetic
+truths, one test per rule of its header: what is set aside, the word vote, the four statuses."""
 from django.test import SimpleTestCase
 
 from .versions import (AGREE, AGREEMENT, ATTENTION, CONFLICT, DIVERGENCE, LEVELS, RESOLVED,
@@ -49,6 +49,52 @@ class VoteTest(SimpleTestCase):
     def test_two_versions_that_differ_make_a_conflict_that_keeps_the_pivot(self):
         both = vote({'a': 'oui', 'b': 'non merci beaucoup'}, ['a', 'b'])
         self.assertEqual((CONFLICT, 'oui'), (both['status'], both['text']))
+        # Whatever the second says, more or less: two versions never outvote the pivot.
+        for other in ('oui oui merci', '', 'oui'):
+            self.assertEqual('oui', vote({'a': 'oui', 'b': other}, ['a', 'b'])['text'], other)
+        silent = vote({'a': '', 'b': 'merci'}, ['a', 'b'])
+        self.assertEqual((CONFLICT, ''), (silent['status'], silent['text']))
+
+    def test_each_word_is_voted_and_a_sentence_no_version_said_is_told_composed(self):
+        """Two errors in two versions, never the same: the majority corrects both. The sentence kept was
+        said by none of them: the passage says so, and what each one said stays readable."""
+        out = vote({'a': 'il est parti hier soir à Lyon', 'b': 'il est sorti hier soir à Lyon',
+                    'c': 'il est sorti mercredi soir à Dijon'}, ['a', 'b', 'c'])
+        self.assertEqual(('il est sorti hier soir à Lyon', False, ['b']),
+                         (out['text'], out['composed'], out['roles']))
+        # One word in seven differs: never hidden, whatever the length of the passage.
+        self.assertIn('il est parti hier soir à Lyon', [other['text'] for other in out['alternatives']])
+        out = vote({'a': 'il est parti hier soir à Lyon', 'b': 'il est sorti mercredi soir à Lyon',
+                    'c': 'il est sorti hier soir à Dijon'}, ['a', 'b', 'c'])
+        self.assertEqual(('il est sorti hier soir à Lyon', True, RESOLVED),
+                         (out['text'], out['composed'], out['status']))
+        self.assertEqual(['a', 'b', 'c'], sorted(out['roles'] + [
+            role for other in out['alternatives'] for role in other['roles']]))
+
+    def test_where_the_pivot_is_silent_what_most_versions_heard_is_never_dropped_silently(self):
+        """Two of three heard something there and disagree: no majority, but keeping the pivot's silence
+        would lose it without a word (a whole meeting, 2026-12-28)."""
+        out = vote({'a': '', 'b': 'bonjour tout le monde', 'c': 'au revoir les amis'}, ['a', 'b', 'c'])
+        self.assertEqual((CONFLICT, 'bonjour tout le monde'), (out['status'], out['text']))
+        self.assertIn('au revoir les amis', [other['text'] for other in out['alternatives']])
+
+    def test_a_silence_weighs_less_than_a_word_heard(self):
+        """Engines err by omission, hardly ever by addition: three of seven that heard the same word are
+        kept against four silent ones; two against five are not. With three versions, two silences win."""
+        def kept(heard, silent):
+            texts = {f'v{i}': 'oui euh merci' if i < heard else 'oui merci' for i in range(heard + silent)}
+            out = vote(texts, sorted(texts, reverse=True))
+            return out['text'], out['status']
+        self.assertEqual(('oui euh merci', CONFLICT), kept(3, 4))
+        self.assertEqual(('oui merci', RESOLVED), kept(2, 5))
+        self.assertEqual(('oui merci', RESOLVED), kept(1, 2))
+
+    def test_the_writing_is_kept_apostrophes_hyphens_and_punctuation(self):
+        text = "Peux-tu (vraiment) l'écrire : « aujourd'hui » ?"
+        self.assertEqual(text, vote({'a': text, 'b': 'peux tu vraiment l écrire aujourd hui'}, ['a', 'b'])['text'])
+        # A word replaced inside a hyphenated or elided group stays glued only where it was written so.
+        out = vote({'a': "c'est l'autre.", 'b': "c'était l'autre", 'c': 'c était l’autre'}, ['a', 'b', 'c'])
+        self.assertEqual("c'était l'autre", out['text'])
 
 
 class VoteTimedTextTest(SimpleTestCase):
@@ -64,7 +110,7 @@ class VoteTimedTextTest(SimpleTestCase):
         self.assertEqual([AGREE, RESOLVED, RESOLVED], [p['status'] for p in out['passages']])
         # The pivot's segmentation and fields are kept; the third passage is the one it missed.
         self.assertEqual([(0.0, 2.0, 'bonjour à tous', 'S1'), (2.0, 4.0, 'il est sorti hier', None),
-                          (6.0, 7.5, 'merci', None)],
+                          (6.0, 7.0, 'merci', None)],
                          [(s['start_time'], s['end_time'], s['text'], s.get('speaker'))
                           for s in out['segments']])
         self.assertEqual('bonjour à tous il est sorti hier merci', out['text'])
@@ -79,6 +125,69 @@ class VoteTimedTextTest(SimpleTestCase):
         self.assertEqual([AGREE, UNTRANSCRIBED], [p['status'] for p in out['passages']])
         self.assertEqual(['oui'], [s['text'] for s in out['segments']])
         self.assertEqual([{'text': 'hum', 'roles': ['c']}], out['passages'][1]['alternatives'])
+
+    def test_a_long_segment_is_shared_between_the_passages_it_faces_and_never_repeated(self):
+        """Engines cut differently (measured 2026-12-28: 1.5 s for one, 30 s for another). Two long-cut
+        versions had the majority on EVERY short passage of the pivot: the best version repeated their
+        whole text each time (a meeting of 4 600 words came out with 13 700)."""
+        short = [_seg(0, 1, 'bonjour à tous'), _seg(1, 2, 'on commence la réunion'), _seg(2, 3, 'merci')]
+        long = [_seg(0, 3, 'Bonjour à tous, on commence la séance. Merci !')]
+        for order in (['a', 'b', 'c'], ['b', 'a', 'c']):
+            out = vote_timed_text({'a': short, 'b': long, 'c': [dict(s) for s in long]}, order)
+            self.assertEqual(1, out['text'].lower().count('bonjour'), order)
+            self.assertEqual(1, out['text'].lower().count('merci'), order)
+        out = vote_timed_text({'a': short, 'b': long, 'c': [dict(s) for s in long]}, ['a', 'b', 'c'])
+        self.assertEqual(['bonjour à tous', 'on commence la séance.', 'merci'],
+                         [s['text'] for s in out['segments']], 'each word faces ONE passage')
+        self.assertEqual([AGREE, RESOLVED, AGREE], [p['status'] for p in out['passages']])
+
+    def test_a_shared_segment_takes_its_timed_words_along_and_loses_none(self):
+        words = [{'word': w, 'start': i / 2, 'end': i / 2 + 0.4}
+                 for i, w in enumerate([' il', ' est', ' sorti', ' hier', ' soir'])]
+        long = [_seg(0, 3, 'il est sorti hier soir', words=words)]
+        out = vote_timed_text({'a': [_seg(0, 1.5, 'il est parti'), _seg(1.5, 3, 'hier')],
+                               'b': long, 'c': [dict(s) for s in long]}, ['a', 'b', 'c'])
+        self.assertEqual(['il est sorti', 'hier soir'], [s['text'] for s in out['segments']])
+        self.assertEqual(words, [w for s in out['segments'] for w in s['words']])
+
+    def test_what_the_pivot_did_not_hear_gathers_a_long_segment_and_short_ones(self):
+        """The pivot missed a stretch that one version holds inside a long segment and another in short
+        ones: they vote TOGETHER, in a passage of its own, in the order of the time."""
+        out = vote_timed_text({
+            'a': [_seg(0, 2, 'bonjour à tous'), _seg(20, 22, 'on commence')],
+            'b': [_seg(0, 22, 'bonjour à tous merci de votre venue on commence')],
+            'c': [_seg(0, 2, 'bonjour à tous'), _seg(8, 11, 'merci de votre venue'),
+                  _seg(20, 22, 'on commence')]}, ['a', 'b', 'c'])
+        self.assertEqual([(0, 'bonjour à tous'), (8, 'merci de votre venue'), (20, 'on commence')],
+                         [(s['start_time'], s['text']) for s in out['segments']])
+
+    def test_a_word_said_elsewhere_in_time_never_replaces_a_word_of_the_pivot(self):
+        out = vote_timed_text({'a': [_seg(0, 2, 'il est parti')],
+                               'b': [_seg(0, 2, 'il est'), _seg(9, 10, 'merci')],
+                               'c': [_seg(0, 2, 'il est'), _seg(9, 10, 'merci')]}, ['a', 'b', 'c'])
+        self.assertEqual([(0, 'il est'), (9, 'merci')],
+                         [(s['start_time'], s['text']) for s in out['segments']])
+
+    def test_a_drifting_clock_does_not_double_what_was_heard(self):
+        """An engine dates the same words elsewhere: they are still the pivot's words."""
+        out = vote_timed_text({'a': [_seg(0, 2, 'bonjour à tous'), _seg(2, 4, 'on commence')],
+                               'b': [_seg(5, 7, 'bonjour à tous'), _seg(7, 9, 'on commence')],
+                               'c': [_seg(0, 2, 'bonjour à tous'), _seg(2, 4, 'on commence')]},
+                              ['a', 'b', 'c'])
+        self.assertEqual('bonjour à tous on commence', out['text'])
+        self.assertEqual([AGREE, AGREE], [p['status'] for p in out['passages']])
+        # And they still vote against his: a word that differs takes the place of the word it faces.
+        out = vote_timed_text({'a': [_seg(0, 2, 'bonjour à tous')], 'b': [_seg(5, 7, 'bonjour à vous')],
+                               'c': [_seg(0, 2, 'bonjour à vous')]}, ['a', 'b', 'c'])
+        self.assertEqual([(0, 'bonjour à vous')], [(s['start_time'], s['text']) for s in out['segments']])
+
+    def test_a_version_without_timed_words_takes_the_time_of_another_that_said_them(self):
+        words = [{'word': 'il', 'start': 0.0, 'end': 0.2}, {'word': 'est', 'start': 0.2, 'end': 0.4},
+                 {'word': 'sorti', 'start': 0.4, 'end': 0.9}]
+        out = vote_timed_text({'a': [_seg(0, 1, 'Il est sorti.')],
+                               'b': [_seg(0, 1, 'il est sorti', words=words)]}, ['a', 'b'])
+        self.assertEqual([('Il', 0.0), ('est', 0.2), ('sorti.', 0.4)],
+                         [(w['word'], w['start']) for w in out['segments'][0]['words']])
 
     def test_nothing_to_fuse_gives_an_empty_version(self):
         out = vote_timed_text({})
