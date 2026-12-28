@@ -552,6 +552,8 @@ Mesuré sur trois réunions (13 584 mots) : Whisper 28,9 % → 24,5 %, VibeVoice
 tableau entier est dans le rapport (`/reports/transcription/`), généré de la base. Bornes : listes de mots
 provisoires, français et anglais seulement ; « cohérence » ne se compare qu'à « cohérence ». Mesures
 d'avant : complétées sans être refaites (`measure_checks --natures`, 398 classées, 98 sans vocabulaire).
+✅ Affichage joué en service le 2026-12-28 (`transcriber.batch_actions` : le taux dit au lot, le tableau par
+nature dans la visionneuse).
 ✅ **Le même tri dans les propositions de la page** (2026-12-28, `text_proposals.minor`, calculé à la lecture) :
 un désaccord entre deux sorties (`DISAGREEMENTS` : autres versions, seconde lecture) fait de seules hésitations,
 répétitions ou ponctuations est un « petit écart ». Un bouton de la brique les masque ou les montre, avec leur
