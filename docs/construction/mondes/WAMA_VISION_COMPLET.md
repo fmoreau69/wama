@@ -299,6 +299,14 @@ prompts…).
 Le monde classe la **finalité** d'une brique ; sa capacité vit dans ses ports et ses kinds. Une
 classification de monde discutable est cosmétique, jamais structurelle.
 
+⏳ `decision:dossiers-de-code-par-nature` — question de Fabien, 2026-12-28 : des apps deviennent inter-mondes, un rangement du
+code par monde a-t-il encore un sens ? Mesuré : le monde se lit déjà d'une DÉCLARATION (`app_registry.app_world`), jamais du
+dossier ; le Recorder (Transversal) vit dans `wama/` ; le substrat importe `wama_data` (`common/utils/detections.py`) comme une
+bibliothèque. Proposé : le dossier dit la NATURE du code, le monde est une étiquette d'affichage — `wama/` toutes les apps et
+le socle, `wama_data/` la bibliothèque de données (sans app), `wama_lab/` le code métier d'un projet de recherche ; aucun
+déplacement, le Data Analyzer naît dans `wama/` et déclare le monde `data`. Si oui : récrire la règle d'`AGENTS.md` « un monde
+n'est pas un sous-dossier du substrat » et la ligne « monde » de `WAMA_CONCEPTS`.
+
 ## 2.3 Accès : tier × rôles × appartenance organisationnelle ✅ (socle) 🔄 (gating par monde)
 
 L'accès réutilise le modèle de profils et permissions existant, sur trois axes :
