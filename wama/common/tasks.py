@@ -59,6 +59,29 @@ def backup_config_task(keep: int = 10):
     result = backup_config(keep=keep)
     if result['errors']:
         logger.warning("[backup_config] %s", result['errors'])
+    return {**result, 'success': not result['errors']}
+
+
+@shared_task(name='common.retry_backups')
+def retry_backups_task():
+    """Refait les sauvegardes de la nuit qui n'ont pas abouti, avant la purge (entrée beat
+    `retry-backups-daily`, `beat_chain.redo_incomplete`). Ce qui manque encore après les relances se dit
+    aux administrateurs ; la purge part quand même."""
+    from wama.common.services.beat_chain import redo_incomplete
+    from wama.common.services.calendar import BEAT_WINDOWS
+
+    result = redo_incomplete('retry-backups-daily')
+    if result['redone']:
+        logger.info("[retry_backups] rattrapées : %s", ', '.join(result['redone']))
+    if result['missing']:
+        from wama.common.utils.notifications import notify_admins
+        lines = [f"{BEAT_WINDOWS[step]['label']} : {lack}" for step, lack in result['missing'].items()]
+        logger.error("[retry_backups] toujours incomplètes : %s", ' | '.join(lines))
+        notify_admins('backup_incomplete',
+                      f"{len(lines)} sauvegarde(s) incomplète(s) cette nuit",
+                      f"Après {result['rounds']} relance(s), il manque encore :\n" + '\n'.join(lines)
+                      + "\n\nLe reste de la nuit a continué, purge comprise. Relancer la sauvegarde depuis "
+                        "le gestionnaire de modèles une fois la cause levée.")
     return result
 
 

@@ -9,6 +9,7 @@ Exemples :
     python manage.py backup_db                  # dump local + copie distante + rotation
     python manage.py backup_db --no-remote      # dump local seulement
     python manage.py backup_db --keep 20        # garde les 20 plus récents de chaque côté
+    python manage.py backup_db --dump <nom>     # recopie un dump local déjà fait, sans le refaire
 """
 import os
 import shutil
@@ -48,6 +49,10 @@ def _rotate(directory: Path, keep: int) -> list[str]:  # wama:redondance-ok — 
 class Command(BaseCommand):
     help = "Sauvegarde la base WAMA (pg_dump format custom) et la copie sur l'espace distant."
 
+    #: Lus par la tâche planifiée : le dump de ce passage, et pourquoi sa copie distante manque.
+    dump_name = ''
+    remote_error = ''
+
     def add_arguments(self, parser):
         parser.add_argument("--no-remote", action="store_true",
                             help="Ne pas copier vers l'espace de sauvegarde distant")
@@ -55,8 +60,21 @@ class Command(BaseCommand):
                             help="Répertoire distant (défaut : WAMA_DB_BACKUP_PATH ou la convention DEEP_LEARNING/DB)")
         parser.add_argument("--keep", type=int, default=10,
                             help="Nombre de sauvegardes à conserver de chaque côté (défaut 10)")
+        parser.add_argument("--dump", default="",
+                            help="Nom d'un dump local déjà fait : il est recopié, la base n'est pas relue")
 
     def handle(self, *args, **opts):
+        if opts["dump"]:
+            local_file = LOCAL_DIR / Path(opts["dump"]).name
+            if not local_file.is_file():
+                raise CommandError(f"Dump local introuvable : {local_file}")
+        else:
+            local_file = self._dump(opts["keep"])
+        self.dump_name = local_file.name
+        if not opts["no_remote"]:
+            self._copy_to_remote(local_file, opts)
+
+    def _dump(self, keep) -> Path:
         db = settings.DATABASES["default"]
         if "postgresql" not in db["ENGINE"]:
             raise CommandError(f"Moteur non supporté : {db['ENGINE']} (postgresql attendu)")
@@ -96,12 +114,11 @@ class Command(BaseCommand):
         size_mb = local_file.stat().st_size / 1e6
         self.stdout.write(self.style.SUCCESS(f"✓ Dump local : {local_file} ({size_mb:.1f} Mo)"))
 
-        for name in _rotate(LOCAL_DIR, opts["keep"]):
+        for name in _rotate(LOCAL_DIR, keep):
             self.stdout.write(f"  rotation locale : {name} supprimé")
+        return local_file
 
-        if opts["no_remote"]:
-            return
-
+    def _copy_to_remote(self, local_file, opts):
         remote_dir = Path(opts["remote_dir"] or _default_remote_dir())
         try:
             remote_dir.mkdir(parents=True, exist_ok=True)
@@ -110,8 +127,10 @@ class Command(BaseCommand):
             # Vérification de taille avant de considérer la copie fiable (même garde que offload_file).
             if remote_file.stat().st_size != local_file.stat().st_size:
                 remote_file.unlink(missing_ok=True)
-                raise CommandError(f"Copie distante incomplète, annulée : {remote_file}")
+                self.remote_error = f"Copie distante incomplète, annulée : {remote_file}"
+                raise CommandError(self.remote_error)
         except OSError as exc:
+            self.remote_error = f"Copie distante impossible ({remote_dir}) : {exc}"
             self.stderr.write(self.style.WARNING(
                 f"⚠ Copie distante impossible ({remote_dir}) : {exc}\n"
                 f"  Le dump local reste valide : {local_file}"))

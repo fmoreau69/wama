@@ -175,6 +175,13 @@ class RetryRoundsTest(SimpleTestCase):
         return state, seen, attempt
 
     @mock.patch('time.sleep')
+    def test_the_caller_can_say_what_is_taken_up(self, _sleep):
+        state, seen, attempt = self._pass({'ok': [''], 'full': ['no space left', '']})
+        self.assertEqual([], nr.retry_rounds(list(state), attempt, state.get, rounds=1)['retried'])
+        out = nr.retry_rounds(list(state), attempt, state.get, rounds=1, retry_if=bool)
+        self.assertEqual((['full'], {'ok': 1, 'full': 2}), (out['recovered'], seen))
+
+    @mock.patch('time.sleep')
     def test_only_a_transient_failure_is_taken_up_and_the_count_is_kept(self, sleep):
         from wama.common.services.source_quota import LEFT_TO_EXCHANGES
         from wama.common.utils.llm_utils import PROVIDER_KEY_REFUSED_TEXT, PROVIDER_RATE_LIMITED_TEXT

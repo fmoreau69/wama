@@ -173,7 +173,7 @@ class ReservedNightlyWindowTest(TestCase):
     def test_counter_proof_maintenance_moved_into_the_window_pushes_the_tests_back(self):
         """Avancer ou reculer la maintenance déplace la plage des tests d'elle-même (décision 2 du
         `WAMA_VERIFICATION §12.9`) : une sauvegarde de 20 min mise à 04:20 la fait commencer à 04:40, et
-        la purge, qui la suit, à 04:50."""
+        leur relance puis la purge, qui la suivent, à 05:35."""
         from datetime import time
         schedule = dict(settings.CELERY_BEAT_SCHEDULE)
         schedule['backup-db-daily'] = dict(schedule['backup-db-daily'],
@@ -184,7 +184,7 @@ class ReservedNightlyWindowTest(TestCase):
         self.assertEqual([], [(r.title, o.title) for r, o in conflicts])
         self.assertEqual(7, len(windows))
         for w in windows:
-            self.assertGreaterEqual(w.start.astimezone(PARIS).time(), time(4, 50))
+            self.assertGreaterEqual(w.start.astimezone(PARIS).time(), time(5, 35))
 
     def test_interval_entries_are_background_beats_not_appointments(self):
         keys = {w.extra['beatEntry'] for w in cal.maintenance_windows(*_week())}
@@ -199,8 +199,8 @@ class ReservedNightlyWindowTest(TestCase):
             entries = {w.extra['beatEntry'] for w in cal.maintenance_windows(*_week())}
             windows = self._tests_windows()
         self.assertNotIn('t-hourly', entries)
-        # Nothing learned here: 01:30, then the DECLARED durations of the five steps (50+5+60+20+10).
-        self.assertEqual({(3, 55)}, {(w.start.astimezone(PARIS).hour, w.start.astimezone(PARIS).minute)
+        # Nothing learned here: 01:30, then the DECLARED durations of the six steps (50+5+60+20+45+10).
+        self.assertEqual({(4, 40)}, {(w.start.astimezone(PARIS).hour, w.start.astimezone(PARIS).minute)
                                      for w in windows})
 
     def test_occurrences_follow_the_beat_timezone(self):
@@ -209,7 +209,7 @@ class ReservedNightlyWindowTest(TestCase):
         self.assertEqual(len(windows), 7)
         for w in windows:
             local = w.start.astimezone(PARIS)
-            self.assertEqual((local.hour, local.minute), (3, 45))   # the end of the four backups
+            self.assertEqual((local.hour, local.minute), (4, 30))   # the four backups, then their retry
 
 
 class NightChainTest(TestCase):
@@ -217,7 +217,7 @@ class NightChainTest(TestCase):
     « sauvegarder → trigger → purges → trigger → tests »), and the durations are learned."""
 
     PATH = ['backup-models-daily', 'backup-config-daily', 'backup-media-daily', 'backup-db-daily',
-            'purge-expired-media', 'nightly-tests']
+            'retry-backups-daily', 'purge-expired-media', 'nightly-tests']
 
     def setUp(self):
         from django.core.cache import cache
@@ -321,6 +321,103 @@ class NightChainTest(TestCase):
             self._play('backup-models-daily')
         self.assertEqual(['backup-config-daily'], self.chain.resume())
 
+    #: What each backup of the night runs, and what it renders when complete.
+    WORK = {'backup-models-daily': 'wama.model_manager.services.remote_backup.RemoteBackupService.backup_all_models',
+            'backup-config-daily': 'wama.common.services.config_backup.backup_config',
+            'backup-media-daily': 'wama.common.services.media_backup.backup_all_media'}
+
+    def _backups(self, plan, dead=()):
+        """Plays the backups with `plan` = `{step: [what it lacks at each attempt]}`, then the step that takes
+        them up. Returns `(its result, {step: attempts}, the waits)`. The tasks are the real ones."""
+        from celery import current_app
+        from wama.common.services.mirror_sync import new_summary
+        current_app.loader.import_default_modules()
+        seen = {name: 0 for name in self.PATH[:4]}
+
+        def work(step):
+            def run(*_args, **_kwargs):
+                lacks = plan.get(step) or ['']
+                lack = lacks[min(seen[step], len(lacks) - 1)]
+                seen[step] += 1
+                if lack == 'boom':
+                    raise RuntimeError(lack)
+                errors = [lack] if lack else []
+                if step == 'backup-config-daily':          # it only lists its errors: its task concludes
+                    return {'copied': [], 'unchanged': [], 'errors': errors}
+                return {**new_summary('/nas'), 'success': not lack, 'errors': errors}
+            return run
+
+        def database(command, **options):
+            result = work('backup-db-daily')()
+            self.dumps.append(options['dump'])
+            command.dump_name = 'tonight.dump'
+            command.remote_error = result['errors'][0] if result['errors'] else ''
+        self.dumps = []
+        patches = [mock.patch(path, side_effect=work(step)) for step, path in self.WORK.items()]
+        patches += [mock.patch('django.core.management.call_command', side_effect=database),
+                    mock.patch('wama.common.utils.process_control.is_task_on_dead_process',
+                               side_effect=lambda task, *_owner: task in self.killed)]
+        self.killed = []
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        for name in self.PATH[:4]:
+            request = self._message(name)
+            self.chain.step_started(request)
+            if name in dead:
+                self.killed.append(request['id'])
+                self.chain.resume()
+                continue
+            done = current_app.tasks[settings.CELERY_BEAT_SCHEDULE[name]['task']].apply(throw=False)
+            self.chain.step_ended(request, done.state, done.result)
+        with mock.patch('time.sleep') as sleep:
+            request = self._message('retry-backups-daily')
+            self.chain.step_started(request)
+            done = current_app.tasks['common.retry_backups'].apply(throw=False)
+            self.chain.step_ended(request, done.state, done.result)
+        return done.result, seen, [call.args[0] for call in sleep.call_args_list]
+
+    def test_the_backups_that_failed_are_done_again_before_the_purge(self):
+        """Fabien, 2026-12-28 : « relancer automatiquement les sauvegardes manquantes en cas d'échec avant la
+        purge ». Whatever the way it failed ; a complete one is not done twice."""
+        result, seen, waits = self._backups(
+            {'backup-models-daily': ['boom', ''], 'backup-config-daily': ['NAS down', 'NAS down', ''],
+             'backup-db-daily': ['remote copy refused', '']})
+        self.assertEqual({'backup-models-daily': 2, 'backup-config-daily': 3, 'backup-media-daily': 1,
+                          'backup-db-daily': 2}, seen)
+        self.assertEqual((True, {}), (result['success'], result['missing']), result)
+        self.assertEqual([60, 120], waits, 'the waits of the common rule')
+        self.assertEqual(['', 'tonight.dump'], self.dumps, 'a dump already made here is copied, not made again')
+        self.assertEqual('common.purge_expired_media', self.sent[-1][0], 'and only then the purge')
+        self.assertEqual(5, len(self.sent), 'a step done again starts nothing by itself')
+
+    def test_nothing_missing_costs_nothing(self):
+        result, seen, waits = self._backups({})
+        self.assertEqual(({1}, [], 0), (set(seen.values()), waits, result['rounds']))
+
+    def test_a_backup_killed_with_its_worker_is_done_again_and_one_still_running_is_left(self):
+        name = 'backup-media-daily'
+        _result, seen, _waits = self._backups({}, dead=(name,))
+        self.assertEqual(1, seen[name], 'the only real run is the one of the retry')
+        self.killed.clear()
+        for state, lacks in (({'missing': 'x', 'ended': None}, {}), ({'missing': 'x', 'ended': 'z'}, {name: 'x'}),
+                             ({'missing': 'x', 'ended': 'z', 'run': 'last night'}, {})):
+            with self.subTest(state):
+                self.chain._note(name, **state)
+                self.assertEqual(lacks, self.chain.incomplete_before('retry-backups-daily'))
+
+    def test_what_is_still_missing_after_the_retries_is_told_and_the_night_goes_on(self):
+        with mock.patch('wama.common.utils.notifications.notify_admins') as told, \
+                mock.patch('wama.common.utils.network_retry.failed_retries', return_value=2):
+            result, seen, _waits = self._backups({'backup-media-daily': ['NAS down']})
+        self.assertEqual(3, seen['backup-media-daily'], 'the instance setting « failed_retries » decides')
+        self.assertEqual({'backup-media-daily': 'NAS down'}, result['missing'])
+        kind, _subject, body = told.call_args.args
+        self.assertIn('Miroir des médias vers le NAS : NAS down', body)
+        from wama.common.services.notification_panel import STYLE_BY_KIND
+        self.assertIn(kind, STYLE_BY_KIND)
+        self.assertEqual('common.purge_expired_media', self.sent[-1][0])
+
     def test_the_planned_duration_shrinks_and_grows_by_steps(self):
         """Fabien: « la plage se réduit d'elle-même progressivement si elle est trop longue et réaugmente
         progressivement si elle devient trop courte avec toujours une marge »."""
@@ -359,11 +456,11 @@ class NightChainTest(TestCase):
     def test_the_campaign_follows_the_real_end_not_the_planned_one(self):
         from wama.common.services import nightly_plan
         at_three = datetime(2026, 12, 29, 3, 0, tzinfo=PARIS)
-        self.assertIn('waiting', nightly_plan.start_if_due(at_three), 'planned until 03:55')
+        self.assertIn('waiting', nightly_plan.start_if_due(at_three), 'planned until 04:40')
         for name in self.PATH[:-1]:
             self._play(name)
             if name == 'backup-media-daily':
-                late = nightly_plan.start_if_due(datetime(2026, 12, 29, 4, 30, tzinfo=PARIS))
+                late = nightly_plan.start_if_due(datetime(2026, 12, 29, 5, 30, tzinfo=PARIS))
                 self.assertIn('en cours', late['waiting'], 'planned to be over, and it is not')
         with mock.patch.object(nightly_plan, 'held_by', return_value='commit'):
             self.assertEqual('commit', nightly_plan.start_if_due(at_three).get('held'))
@@ -628,15 +725,15 @@ class BatchAndExpiryEventsTest(TestCase):
         profile.media_retention_days = 10
         profile.save()
         item = Transcript.objects.create(user=self.user, audio='transcriber/x.wav')
-        # Créé le 20/09 à 10:00 → expire le 30/09 à 10:00 → effacé au passage de 03:45 le 01/10, après
-        # les quatre sauvegardes à leur durée déclarée (01:30 + 50 + 5 + 60 + 20).
+        # Créé le 20/09 à 10:00 → expire le 30/09 à 10:00 → effacé au passage de 04:30 le 01/10, après
+        # les quatre sauvegardes et leur relance à leur durée déclarée (01:30 + 50 + 5 + 60 + 20 + 45).
         Transcript.objects.filter(pk=item.pk).update(
             created_at=datetime(2026, 9, 20, 10, 0, tzinfo=PARIS))
         with override_settings(WAMA_MAX_RETENTION_DAYS=0):
             events = cal.expiry_events(self.user, *_week())
         self.assertEqual(len(events), 1, [e.title for e in events])
         purge = events[0]
-        self.assertEqual(purge.start.astimezone(PARIS), datetime(2026, 10, 1, 3, 45, tzinfo=PARIS))
+        self.assertEqual(purge.start.astimezone(PARIS), datetime(2026, 10, 1, 4, 30, tzinfo=PARIS))
         self.assertEqual(purge.nature, cal.NATURE_PREDICTED)
         self.assertIn(item.pk, purge.extra['itemIds'])
 

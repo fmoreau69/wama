@@ -297,3 +297,31 @@ class LastRunKeptTest(SimpleTestCase):
         from django.conf import settings
         entry = settings.CELERY_BEAT_SCHEDULE.get('backup-models-daily') or {}
         self.assertEqual('model_manager.backup_all_models', entry.get('task'))
+
+
+class DatabaseCopyTest(SimpleTestCase):
+    """2026-12-28 : a dump whose remote copy failed is INCOMPLETE, and taken up by its copy alone."""
+
+    def test_a_missed_remote_copy_is_taken_up_without_dumping_again(self):
+        from wama.model_manager.management.commands import backup_db
+        from wama.model_manager.tasks import backup_db_task
+        with tempfile.TemporaryDirectory() as tmp:
+            local, remote = Path(tmp) / 'local', Path(tmp) / 'nas'
+
+            def dump(command, **_options):
+                Path(command[-1]).write_bytes(b'dump')
+                return type('Done', (), {'returncode': 0, 'stderr': ''})()
+            with patch.object(backup_db, 'LOCAL_DIR', local), \
+                    patch.object(backup_db.subprocess, 'run', side_effect=dump) as dumped, \
+                    patch.dict(os.environ, {'WAMA_DB_BACKUP_PATH': str(remote)}):
+                with patch.object(backup_db.shutil, 'copy2', side_effect=OSError('NAS down')):
+                    missed = backup_db_task()
+                self.assertFalse(missed['success'])
+                self.assertIn('NAS down', missed['errors'][0])
+                name = missed['redo']['dump']
+                self.assertTrue((local / name).is_file(), 'the local dump is kept')
+                self.assertTrue(backup_db_task(**missed['redo'])['success'])
+                self.assertEqual(b'dump', (remote / name).read_bytes())
+                self.assertEqual(1, dumped.call_count)
+                with self.assertRaises(backup_db.CommandError):
+                    backup_db_task(dump='gone.dump')

@@ -188,7 +188,7 @@ def ends_after(deadline, seconds: float = 0) -> bool:
 
 
 def retry_rounds(keys, attempt, failure_of, *, label: str = '', rounds=None,
-                 waits=RATE_LIMIT_WAITS_S, on_round=None, deadline=None) -> dict:
+                 waits=RATE_LIMIT_WAITS_S, on_round=None, deadline=None, retry_if=None) -> dict:
     """Refaire, à la FIN d'une passe, les éléments d'un ensemble — phrases d'un banc, pages, problèmes,
     cards d'un lot — tombés sur une panne PASSAGÈRE, par tours espacés : une règle, tout WAMA
     (décision de Fabien, 2026-12-25 : « un mécanisme universel, commun, servi partout et réutilisable
@@ -218,11 +218,15 @@ def retry_rounds(keys, attempt, failure_of, *, label: str = '', rounds=None,
     en `provider`, ne se reprend pas dans la passe, et ses clés vont en `held` — sans résultat, à
     relancer quand le plafond se rouvre.
     `deadline` : aucune relance ne part après elle ; les échecs passagers qu'elle empêche de reprendre
-    vont en `left` (2026-12-28) — un délai local compris : il n'a pas eu ses tours, il ne juge rien."""
+    vont en `left` (2026-12-28) — un délai local compris : il n'a pas eu ses tours, il ne juge rien.
+    `retry_if(texte) -> bool` : la règle de l'appelant à la place de « passager », comme dans `with_retries`
+    — une sauvegarde incomplète se refait quelle qu'en soit la cause (`beat_chain.redo_incomplete`)."""
     rounds = failed_retries() if rounds is None else max(0, int(rounds))
     keys = list(keys)
 
     def again_later(text):
+        if retry_if is not None:
+            return bool(retry_if(text))
         return bool(transient_text_reason(text)) and not held_back(text)
 
     def lost(text):

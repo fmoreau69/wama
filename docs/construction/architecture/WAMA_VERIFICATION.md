@@ -2735,7 +2735,7 @@ en lissant la plage réelle de travail […] avec toujours une marge de fonction
 étapes de 02:20 à 04:10 travaillaient 10 à 25 min ; leurs heures et leurs durées étaient écrites à la main.
 
 - **La déclaration** est dans le planning (`settings.CELERY_BEAT_SCHEDULE`) : `'schedule': after('<entrée>')`. Seule la première
-  étape garde une heure (01:30) : modèles → configuration → médias → base → purge → tests.
+  étape garde une heure (01:30) : modèles → configuration → médias → base → relance des incomplètes → purge → tests.
 - **Le déclencheur** (`common/services/beat_chain.py`, branché par `wama/celery.py`) : la fin d'une étape, réussie ou non, lance la
   suivante, une fois par passage. Une étape lancée par le planning porte son nom dans son message ; le même travail lancé
   par un bouton n'enchaîne rien.
@@ -2749,5 +2749,14 @@ en lissant la plage réelle de travail […] avec toujours une marge de fonction
 
 Lu sur la base réelle avant tout apprentissage : enchaînement fini, les tests partent à 02:25 (après « modèles inutilisés »,
 02:10) au lieu de 04:10. Gardes : `tests_calendar.NightChainTest`, onze contre-épreuves rouges.
-⚠ Comme avant, la purge part même si une sauvegarde a échoué : ⏳ `decision:purge-apres-sauvegarde-en-echec`.
+✅ **Une sauvegarde qui n'a pas abouti se refait avant la purge** (2026-12-28, Fabien : *« relancer automatiquement les
+sauvegardes manquantes en cas d'échec avant la purge […] en suivant les systèmes de relance déjà en place »*). L'étape
+`retry-backups-daily`, entre la base et la purge, lit ce que chaque sauvegarde du passage a laissé (`beat_chain.shortfall` :
+en échec, incomplète, morte avec son worker) et refait les seules incomplètes par la règle commune (`network_retry.retry_rounds`) :
+le réglage « nombre de relances » (3), 1, 2 puis 3 min d'attente. Un miroir ne recopie que ce qui manque ; un dump de la base
+déjà fait se recopie sans être refait (`backup_db --dump`). Une copie distante manquée de la base ou de la configuration, dite jusque-là au seul
+journal, compte désormais comme incomplète. Ce qui manque encore est notifié aux administrateurs (`backup_incomplete`).
+Gardes : `NightChainTest`, `tests_mirror_sync.DatabaseCopyTest`.
+Les 11 copies en échec du 28/12 : les noms que garde le journal sont des témoins de tests, effacés pendant la copie.
+⚠ La purge part quand même si une sauvegarde manque encore APRÈS ses relances : ⏳ `decision:purge-apres-sauvegarde-en-echec`.
 ⏳ À lire après la première nuit : les heures réelles des étapes (journal, `[chain]`).

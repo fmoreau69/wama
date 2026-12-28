@@ -79,6 +79,9 @@ BEAT_WINDOWS = {
     'backup-config-daily': {'label': 'Sauvegarde de la configuration', 'minutes': 5},
     'backup-media-daily': {'label': 'Miroir des médias vers le NAS', 'minutes': 60},
     'backup-db-daily': {'label': 'Sauvegarde de la base', 'minutes': 20},
+    # Ne dure que si une sauvegarde a échoué : trois relances du miroir des médias (12 min au plus,
+    # mesuré du 26 au 28/12) et leurs attentes tiennent dans ce plafond.
+    'retry-backups-daily': {'label': 'Relance des sauvegardes incomplètes', 'minutes': 45},
     'purge-expired-media': {'label': 'Purge des médias expirés', 'minutes': 10},
     # Vectorisation du RAG et des souvenirs (2026-10-16). Mesuré : 6 654 fragments de doc en 79 s ;
     # une nuit ordinaire n'en a que les nouveaux.

@@ -1174,8 +1174,15 @@ if ENABLE_CELERY:
         # un état antérieur à la purge.
         'purge-expired-media': {
             'task': 'common.purge_expired_media',
-            'schedule': after('backup-db-daily'),
+            'schedule': after('retry-backups-daily'),
             'options': {'queue': 'default'},  # I/O disque, pas de GPU
+        },
+        # Les sauvegardes qui n'ont pas abouti se refont AVANT la purge (2026-12-28, Fabien) : elle
+        # efface ce qu'elles devaient archiver. Rien ne manque : elle ne fait que lire l'état.
+        'retry-backups-daily': {
+            'task': 'common.retry_backups',
+            'schedule': after('backup-db-daily'),
+            'options': {'queue': 'default'},
         },
         # Sauvegarde quotidienne de la base (pg_dump + copie NAS + rotation keep-10).
         # La brique `backup_db` existait depuis le 27/07 mais n'était câblée à AUCUN
@@ -1200,7 +1207,8 @@ if ENABLE_CELERY:
         # modèle ne fait qu'un parcours.
         # PREMIÈRE ÉTAPE de l'enchaînement de la nuit (2026-12-28, `services/beat_chain.py`) : elle
         # seule a une heure. Chaque étape finie lance la suivante — modèles → configuration →
-        # médias → base → purge → tests —, donc une seule écrit sur le NAS à la fois.
+        # médias → base → relance des incomplètes → purge → tests —, donc une seule écrit sur le
+        # NAS à la fois.
         'backup-models-daily': {
             'task': 'model_manager.backup_all_models',
             'schedule': crontab(hour=1, minute=30),

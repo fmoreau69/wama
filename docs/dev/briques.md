@@ -776,8 +776,9 @@ UNE lecture de `<source>:<identifiant>` pour tout WAMA : seul le PREMIER segment
 
 - **Domicile** : `wama/common/utils/model_keys.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F4b](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Clé de CATALOGUE d'un modèle ↔ identifiant dans sa source — UNE sémantique pour tout WAMA.
-- **API publique** (7) :
+- **API publique** (8) :
   - `auto_default() -> str` — « auto » comme DÉFAUT d'une colonne JSON de modèle — celle qui garde plusieurs valeurs
+  - `off_default() -> bool` — « éteint » comme DÉFAUT d'une colonne JSON d'interrupteur — celle qui garde ses deux états
   - `auto_task(value) -> str` — La tâche d'un « auto » borné (`auto:text-to-music` → `text-to-music`), sinon ''.
   - `split_key(value: str) -> tuple` — `(source, identifiant)` — source vide quand la valeur n'est pas une clé de catalogue.
   - `model_id(value: str) -> str` — L'identifiant DANS sa source : `imager:hunyuan-image-2.1` → `hunyuan-image-2.1`. Une
@@ -1652,11 +1653,11 @@ Un PLAN déclaré dans le catalogue des docs (extraits de sections marquées + f
 
 ### Enchaînement des étapes de la nuit
 
-Une étape planifiée part à la FIN d'une autre (`after('<entrée>')` dans CELERY_BEAT_SCHEDULE) : sauvegardes → purge → tests. La fin de l'étape lance la suivante, réussie ou non ; un filet laisse passer une étape morte ou trop longue ; les durées prévues s'apprennent des passages réussis (moyenne mobile des ETA)
+Une étape planifiée part à la FIN d'une autre (`after('<entrée>')` dans CELERY_BEAT_SCHEDULE) : sauvegardes → purge → tests. La fin de l'étape lance la suivante, réussie ou non ; les sauvegardes incomplètes se refont avant la purge (`redo_incomplete`) ; un filet laisse passer une étape morte ou trop longue ; les durées prévues s'apprennent des passages réussis (moyenne mobile des ETA)
 
 - **Domicile** : `wama/common/services/beat_chain.py` · **doc** : [docs/construction/architecture/WAMA_VERIFICATION.md §12.14](../construction/architecture/WAMA_VERIFICATION.md)
 - **Module** : L'ENCHAÎNEMENT de la nuit — une étape planifiée part à la FIN d'une autre (2026-12-28). ================================================================================
-- **API publique** (13) :
+- **API publique** (16) :
   - `class after(schedule)` — Le planning d'une étape qui part à la fin de l'entrée `entry`. `every` : elle a AUSSI un
   - `is_step(entry) -> bool` — Une étape à rendez-vous : une heure, ou la fin d'une autre — pas un battement.
   - `named(entries: dict) -> dict` — Le planning dont chaque étape porte son NOM dans son message.
@@ -1667,7 +1668,10 @@ Une étape planifiée part à la FIN d'une autre (`after('<entrée>')` dans CELE
   - `ceiling_minutes(name) -> int` — Au-delà, la suite n'attend plus : la durée déclarée, ou l'apprise quand elle la dépasse.
   - `launch_followers(name, run) -> list` — Lance ce qui attend `name`, UNE fois par passage : la fin de l'étape et le filet peuvent se
   - `step_started(request) -> None`
-  - `step_ended(request, state, result) -> None` — La fin d'une étape : sa durée s'apprend, la suite part. Un passage en échec, ou qui se dit
+  - `shortfall(state, result) -> str` — Ce qui MANQUE à une étape finie, '' si elle est complète : son échec, ou ce qu'elle en dit
+  - `step_ended(request, state, result) -> None` — La fin d'une étape : sa durée s'apprend, la suite part. Un passage en échec ou incomplet
+  - `incomplete_before(name) -> dict` — `{étape: ce qui lui manque}` pour les étapes de CE passage qui précèdent `name`. Une étape encore
+  - `redo_incomplete(name) -> dict` — Refait les étapes incomplètes qui précèdent `name`, par tours espacés (`retry_rounds`). Rend
   - `resume() -> list` — Le filet : fait partir la suite d'une étape finie sans l'avoir lancée, morte avec son
   - `standing(name) -> str` — Où en est le passage qui mène à `name` : 'running' (une étape avant elle n'a pas rendu la
 
@@ -2298,7 +2302,7 @@ UNE règle pour reprendre un appel à une source externe : ce qui se reprend (co
   - `source_refused(text: str) -> bool` — L'échec que dit `text` est-il un REFUS du fournisseur qui ne tient pas au modèle — la clé refusée,
   - `failed_retries() -> int` — Combien de fois un échec PASSAGER se relance à la fin d'une passe — le réglage d'instance
   - `ends_after(deadline, seconds: float=0) -> bool` — Ce qui durerait `seconds` finirait après `deadline` (un instant conscient) ; faux sans échéance.
-  - `retry_rounds(keys, attempt, failure_of, *, label: str='', rounds=None, waits=RATE_LIMIT_WAITS_S, on_round=None, deadline=None) -> dict` — Refaire, à la FIN d'une passe, les éléments d'un ensemble — phrases d'un banc, pages, problèmes,
+  - `retry_rounds(keys, attempt, failure_of, *, label: str='', rounds=None, waits=RATE_LIMIT_WAITS_S, on_round=None, deadline=None, retry_if=None) -> dict` — Refaire, à la FIN d'une passe, les éléments d'un ensemble — phrases d'un banc, pages, problèmes,
   - `asked_wait_s(exc)` — L'attente que la source DEMANDE (`Retry-After`, en secondes), plafonnée — None si elle ne dit rien.
   - `with_retries(call, label: str, *, waits=RETRY_WAITS_S, on_retry=None, retry_if=None, max_wait_s: float=MAX_WAIT_S)` — `call()`, repris après chaque attente de `waits` tant que l'échec est PASSAGER ; la dernière
 

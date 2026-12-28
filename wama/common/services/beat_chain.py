@@ -23,6 +23,11 @@ TROIS RÈGLES :
   3. chaque passage réussi APPREND sa durée, par la moyenne mobile des ETA (`eta_estimator`). Elle ne
      sert qu'à PRÉVOIR (calendrier, plan des nuits) ; le départ réel, lui, suit la fin réelle.
 
+CE QUI N'A PAS ABOUTI SE REFAIT AVANT LA PURGE (même jour, Fabien : *« relancer automatiquement les
+sauvegardes manquantes en cas d'échec avant la purge »*). Une étape dit ce qui lui manque (`shortfall`) ;
+celle déclarée entre les sauvegardes et la purge (`retry-backups-daily`) refait les incomplètes par la
+règle commune des relances (`network_retry.retry_rounds`), réglage « nombre de relances » compris.
+
 Ce module est importé par `settings` : aucun import de Django ni de WAMA en tête.
 """
 from __future__ import annotations
@@ -202,9 +207,26 @@ def step_started(request) -> None:
               process=process_identity(os.getpid()) or '')
 
 
+def shortfall(state, result) -> str:
+    """Ce qui MANQUE à une étape finie, '' si elle est complète : son échec, ou ce qu'elle en dit
+    elle-même (`success: False`, un miroir qui n'a pas tout copié)."""
+    if state != 'SUCCESS':
+        return str(result or state)[:300]
+    if isinstance(result, dict) and result.get('success') is False:
+        return ' ; '.join(str(e) for e in (result.get('errors') or [])[:3])[:300] or 'incomplète'
+    return ''
+
+
+def _outcome(state, result) -> dict:
+    """Ce qu'une étape finie laisse à qui la refera : ce qui manque, et les arguments à ajouter
+    (`redo` — la base déjà sauvegardée ici se recopie, elle ne se refait pas)."""
+    return {'missing': shortfall(state, result),
+            'redo': (result.get('redo') if isinstance(result, dict) else None) or {}}
+
+
 def step_ended(request, state, result) -> None:
-    """La fin d'une étape : sa durée s'apprend, la suite part. Un passage en échec, ou qui se dit
-    incomplet (`success: False`, un miroir qui n'a pas tout copié), n'apprend rien."""
+    """La fin d'une étape : sa durée s'apprend, la suite part. Un passage en échec ou incomplet
+    (`shortfall`) n'apprend rien."""
     from django.core.cache import cache
     name, run = _step_of(request)
     if not name or state == 'RETRY':
@@ -212,9 +234,9 @@ def step_ended(request, state, result) -> None:
     seen = cache.get(_state_key(name)) or {}
     # Un passage plus ancien, dépassé puis fini : la suite est partie, l'état est celui d'un autre.
     if seen.get('run') == run:
-        _note(name, ended=_now().isoformat())
-        incomplete = isinstance(result, dict) and result.get('success') is False
-        if state == 'SUCCESS' and not incomplete and seen.get('since'):
+        outcome = _outcome(state, result)
+        _note(name, ended=_now().isoformat(), **outcome)
+        if not outcome['missing'] and seen.get('since'):
             from wama.model_manager.services.eta_estimator import record_run
             record_run(_learned_key(name), 1.0, 'item',
                        (_now() - datetime.fromisoformat(seen['since'])).total_seconds())
@@ -223,12 +245,55 @@ def step_ended(request, state, result) -> None:
     launch_followers(name, run)
 
 
+def _is_dead(state) -> bool:
+    from wama.common.utils.process_control import is_task_on_dead_process, task_owner
+    return is_task_on_dead_process(state['task'], task_owner(state['task']), state.get('process') or '')
+
+
+def incomplete_before(name) -> dict:
+    """`{étape: ce qui lui manque}` pour les étapes de CE passage qui précèdent `name`. Une étape encore
+    en cours, laissée derrière par son plafond, n'y est pas : elle travaille toujours."""
+    from django.core.cache import cache
+    run = (cache.get(_state_key(name)) or {}).get('run')
+    found = {}
+    for step in chain_of(name)[:-1]:
+        state = cache.get(_state_key(step)) or {}
+        if not run or state.get('run') != run:
+            continue
+        lack = state.get('missing') if state.get('ended') else _is_dead(state) and 'interrompue'
+        if lack:
+            found[step] = lack
+    return found
+
+
+def _redo(step) -> str:
+    """Refait l'étape dans ce processus, sans son nom : elle n'enchaîne rien. Rend ce qui manque encore."""
+    from celery import current_app
+    from django.core.cache import cache
+    entry = _beat()[step]
+    kwargs = {**(entry.get('kwargs') or {}), **((cache.get(_state_key(step)) or {}).get('redo') or {})}
+    done = current_app.tasks[entry['task']].apply(args=entry.get('args'), kwargs=kwargs, throw=False)
+    return _note(step, ended=_now().isoformat(), **_outcome(done.state, done.result))['missing']
+
+
+def redo_incomplete(name) -> dict:
+    """Refait les étapes incomplètes qui précèdent `name`, par tours espacés (`retry_rounds`). Rend
+    `{'success', 'redone': [étapes rattrapées], 'missing': {étape: ce qui manque encore}, 'rounds'}`."""
+    from wama.common.utils.network_retry import retry_rounds
+    lacking = incomplete_before(name)
+
+    def attempt(step):
+        lacking[step] = _redo(step)
+    out = retry_rounds(list(lacking), attempt, lacking.get, label=name, retry_if=bool)
+    return {'success': not out['failed'], 'redone': out['recovered'], 'missing': out['failed'],
+            'rounds': out['rounds']}
+
+
 def resume() -> list:
     """Le filet : fait partir la suite d'une étape finie sans l'avoir lancée, morte avec son
     processus, ou plus longue que son plafond."""
     from django.core.cache import cache
 
-    from wama.common.utils.process_control import is_task_on_dead_process, task_owner
     launched = []
     # Les états lus d'abord : une étape que ce passage vient de lancer n'est pas jugée par lui.
     states = {name: cache.get(_state_key(name)) for name, entry in _beat().items()
@@ -238,8 +303,7 @@ def resume() -> list:
             continue
         waited = _now() - datetime.fromisoformat(state['since'])
         if not state.get('ended'):
-            dead = is_task_on_dead_process(state['task'], task_owner(state['task']),
-                                           state.get('process') or '')
+            dead = _is_dead(state)
             if not dead and waited < timedelta(minutes=ceiling_minutes(name)):
                 continue
         sent = launch_followers(name, state['run'])
