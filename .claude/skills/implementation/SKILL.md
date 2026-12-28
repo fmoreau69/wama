@@ -118,6 +118,9 @@ Une frontière voulue de la route se lit comme une réponse, jamais comme un tro
   (`manage.py check_identifier_language --detail --test-names`, filtré sur ses fichiers).
 - **Tests par `manage.py test` seul**, sous WSL (`venv_linux`), `--keepdb` ; jamais un autre lanceur
   (`AGENTS.md` § UN TEST NE TOURNE QUE PAR LE LANCEUR WAMA).
+- 🔴 **Un livrable de plus d'une heure sur des modules SERVIS s'écrit dans un worktree** (vécu le 2026-12-28 : un arrêt du
+  service en pleine nuit, des fichiers à moitié écrits dans l'arbre que les processus relisent à la demande). Worktree créé sous
+  WSL ; il n'atteint l'arbre principal que testé, fusionné à trois voies sur la branche du moment, commité ; puis relance.
 - **Patch de venv** → `patches/apply_patches.py` ; **migration** → additive, le code en service la
   lit sans casser.
 - **Un geste ou un rendu NEUF de l'interface a son geste NAVIGATEUR, dans le même livrable** —

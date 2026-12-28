@@ -185,6 +185,9 @@ print('COUNTERPROOF <nom>: failures =', failures,
      `None(…)` — `TypeError` aussi, garde verte. ✅ Une garde d'échec vérifie le MESSAGE propre au
      défaut (ici la forme d'appel enregistrée, `args=(0.5, 'Generating')`), jamais le seul type
      d'exception ; et le faux n'exerce que ce qu'on lui donne (`if progress_callback:`).
+  5. le test FABRIQUE la déclaration au lieu de lire la vraie — vécu le 2026-12-28 : la garde de la « Sortie » d'une version
+     construisait une étape avec `outputs=[…]` ; la vraie (`output_spec`) n'en déclare aucun, et le geste échouait à chaque fois,
+     test vert. Vu par un relecteur neuf. ✅ Prendre la déclaration là où l'app la lit (`PIPELINE.spec('output')`).
 
 ## 4. Pièges VÉCUS du harnais de contre-épreuve
 

@@ -995,3 +995,22 @@ Demande de Fabien : vérifier en profondeur les lots d'évaluation, les mesures 
   (`modeler_01`), `tests_voice_refs…through_the_door` (`avatarizer_01`).
 - ⚠ `media_library.tests.tests_object3d` ferme la connexion à la base sur un arbre isolé et fait tomber tout ce qui le suit
   (137 erreurs, vu aussi sur le commit parent) : le jouer à part.
+
+## §PALIER — 2026-12-28 (nuit), « MODE MODIFICATION, ÉTAPE 1 : CHACUN SA VERSION » — ✅ commité (`74d4b90d4`), non poussé, à relancer (web + workers, migration `common/0087`, choix seuls) — 🔚 jouer les gestes en service, puis l'étape 2 (ce qui n'est pas changé suit l'originale)
+
+**Fait** : la personne qui a reçu une card en « Modification » obtient SA version au premier réglage qu'elle change ;
+l'originale n'est jamais touchée. Règles, table des classeurs, effacement et limites : `WAMA_COLLABORATION §3bis.4`.
+- **Question de Fabien (card partagée à une personne ET rangée dans un classeur partagé avec elle et d'autres)** : le droit
+  direct n'est jamais abaissé, chacun a le plus large des siens, le classeur retiré ne reprend que ce qu'il a donné ; un
+  classeur se partage aussi en « Modification » ; une version n'entre pas d'elle-même dans un classeur que la personne partage.
+- **Preuves** : périmètre en neuf parts sur l'arbre fusionné ; 52 contre-épreuves rouges ; `common.own_version_cycle` 13/13,
+  `received_card_duplicate` 6/6, `received_child_alone` 6/6 sur serveur jetable. Quatre relectures à neuf ; la correction de la
+  quatrième (« Sortie » d'une version, `output_process.own_sources`) n'a PAS été relue à neuf, ses tests seuls la tiennent.
+- **Pas joués en service** : `own_version_cycle`, `received_card_visible`, `received_child_alone`, `collaboration_cycle`,
+  `binders`, `person_share_cycle` (les trois derniers rougissent sur le serveur jetable AVEC et SANS ce travail).
+- **Rouges antérieurs, établis sur HEAD nu (`b9bce8580`)** : `tests_output_formats…test_the_denoiser_is_drawn_by_its_task…` ;
+  `tests_task_skeleton_contract…test_no_glue_composes_its_output_place_by_hand` (avatarizer, `_restore_face`) ; `tests_volet`
+  (3) ; `tests_codegen_lot` (instance périmée) ; `tests_tool_api_coverage` (4) ; `avatarizer…SilentAutoTest` ;
+  `synthesizer…BarkIsInstalledByTheRouteTest` ; `composer…TheWriteButtonLivesOnTheFieldTest` (401 au lieu de 403).
+- **Restent** : étape 2 (suivre l'originale ; se détacher quand le partage est retiré ou l'originale supprimée) ; étape 3
+  (consulter et comparer les versions entre tous les participants, en reprendre une) ; `decision:lot-563-reglages` inchangée.

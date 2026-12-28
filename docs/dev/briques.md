@@ -187,7 +187,7 @@ Anti-boucle-de-crash (redélivrance) et réconciliation des tâches orphelines ;
   - `is_task_orphaned(task_id: str, snapshot) -> bool` — True SEULEMENT si l'on a une PREUVE POSITIVE que la tâche est morte : elle a démarré
   - `is_task_lost(task_id: str, snapshot) -> bool` — True SEULEMENT si la tâche n'est PLUS NULLE PART : état Celery `PENDING`, aucun message
   - `reconcile_orphaned_running(instances, *, snapshot=None, status_field: str='status', task_field: str='task_id', running_value: str='RUNNING', to_status: str='FA…` — Réconcilie une liste d'items RUNNING dont la tâche Celery est TERMINÉE (is_task_dead)
-  - `reconcile_queue_of(work_model, user) -> None` — La réconciliation des éléments RUNNING orphelins de la file de `user` — ce que la page
+  - `reconcile_queue_of(work_model, user, wait: bool=False) -> None` — La réconciliation des éléments RUNNING orphelins de la file de `user` — ce que la page
   - `run_child(cmd, *, cwd=None, env=None, timeout=None, heartbeat=None, poll_s: float=CHILD_POLL_S)` — Lance un SOUS-PROCESSUS de calcul (moteur vendorisé : MuseTalk, CodeFormer) que l'arrêt de
   - `start_ticks(pid) -> int | None` — L'instant de démarrage du processus `pid` selon le noyau (`/proc/<pid>/stat`, champ 22) —
   - `process_identity(pid) -> str | None` — Ce qui distingue CE processus de tout autre qui porterait un jour son numéro : l'espace de pid où
@@ -611,7 +611,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
 
 - **Domicile** : `wama/common/utils/auto_model.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Auto-sélection de modèle — brique COMMUNE (valeur « auto » d'un select de modèle).
-- **API publique** (46) :
+- **API publique** (48) :
   - `read_quality_intent(value) -> int` — Valeur 0-100 SÛRE depuis un POST/JSON : bornée, défaut équilibré, ne lève jamais.
   - `posted_quality_intent(source)` — Curseur POSTÉ (POST ou dict JSON) → entier borné, ou **None** s'il n'est pas posté ou
   - `preset_key_for_intent(intent) -> str` — La POSITION NOMMÉE la plus proche d'une valeur de curseur (`QUALITY_PRESETS` du sélecteur :
@@ -650,6 +650,8 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
   - `draw_several(values, *, app_id=None, field=None, item=None, user=None, **overrides) -> list` — Les clés de modèle des VARIATIONS que `values` demande (`several_values`), dans l'ordre : les
   - `play_drawn_model(draw, play, console=None, missing='')` — Joue un process dont le modèle est TIRÉ, et passe au modèle SUIVANT quand il échoue.
   - `play_model_choice(requested, play, *, console=None, missing='', **draw)` — Joue un process avec le modèle de son select : un modèle CHOISI se joue tel quel (il échoue en
+  - `task_played(model_key: str, tasks) -> str` — Celle de `tasks` que `model_key` exerce — sa tâche principale d'abord ; '' pour un modèle inconnu du
+  - `entry_refusal(model_key: str, given, ports: dict, task: str='') -> str` — Pourquoi `model_key` ne peut pas jouer un élément qui donne les entrées `given` (ids de port) — '' s'il
   - `launch_model_choice(requested, **draw)` — Le modèle d'un select DANS un process : sous « auto », celui que le lancement a retenu pour ce
   - `same_model_keys(model_key: str) -> list` — Les clés de catalogue qui SONT le modèle de `model_key` servi ailleurs — même dépôt du Hub,
   - `chosen_model_relays(model_key: str, user=None) -> list` — Les clés par lesquelles un modèle CHOISI se joue, dans l'ordre : `model_key`, puis le MÊME
@@ -1540,11 +1542,12 @@ Middleware : telecharge/supprime/relance lus de resolver_match — zéro ligne p
 
 - **Domicile** : `wama/common/middleware.py` · **doc** : [docs/construction/ia/WAMA_MEMORY.md §7bis](../construction/ia/WAMA_MEMORY.md)
 - **Module** : Captation GÉNÉRIQUE des gestes utilisateur vers `RunOutcome`. Doc : `WAMA_MEMORY.md §7bis`.
-- **API publique** (5) :
+- **API publique** (6) :
   - `app_of(match) -> str` — L'app d'une route résolue, sous le nom que connaissent les registres (`DetailRegistry`).
   - `class RequestMemoMiddleware` — Une page qui se LIT ne pose pas deux fois la même question à la base (`utils/request_memo`,
   - `class SecureCookiesOnHttpsMiddleware` — Tout cookie émis pour une requête venue en https ne repartira qu'en https.
   - `class SettingsRefusedMiddleware` — Des réglages que le schéma ne peut pas appliquer (`param_schema.SettingsRefused`) : 400, avec
+  - `class OwnVersionMiddleware` — Un geste sur une card partagée en mode « Modification » va à la version de la personne (`services/forks.py`,
   - `class RunOutcomeCaptureMiddleware` — Enregistre telecharge / supprime / relance depuis les routes de file, sans code par app.
 
 ### Catalogue & lecteur de docs
@@ -2065,11 +2068,11 @@ Rôles wama-dev-ai (librarian, model, scout, integrator, codegen) et bac à sabl
 
 ### Partage d'un élément ou d'un lot (1ʳᵉ interface)
 
-LE GESTE qui manquait au mécanisme de visibilité : `PROFILES_PERMISSIONS §7.5` disait « il n'existe AUCUNE interface de partage » (il fallait l'admin Django). Écrit `visibility` + son scope sur l'élément ET son lot — ou sur le lot ET ses éléments : les DEUX sens sont exigés, le filtre de lecture s'appliquant aux deux niveaux (un lot partagé aux éléments privés s'affiche VIDE chez le destinataire). Portées OFFRABLES dérivées de l'utilisateur (unités qui le couvrent, projets dont il est membre) : une portée sans cible réelle n'est pas proposée. Lecture seule par construction — l'écriture est le jalon S3 `AccessGrant`, et la modale le DIT. Depuis le 2026-10-01 : « Dupliquer » une card reçue (`scoping.duplicable_or_404`) et « Transférer à… » (`card_transfer` : possédés déplacés, désignés copiés). Depuis le 2026-10-02 : le RANGEMENT chez le destinataire (`reception`, §3bis.2) — « Retirer de ma file » ≠ supprimer, « Réafficher », SON ordre manuel ; une ligne par destinataire et par ENTRÉE de file (`ReceivedEntry`), qui ne porte aucun droit. Depuis le 2026-10-03 : la card reçue en LECTURE SEULE (pastille des deux côtés, ▶ 🗑 → encart, ⚙ en consultation), les MODES déclarés (`SHARE_MODES`, deux grisés) et les DEMANDES d'accès (`ObjectGrant` : la demande et le droit sont la même ligne ; la propriété s'accorde, elle cède la card). Puis la COLLABORATION (E1-E5) : `scoping.editable_or_404` / `can_edit` (lancement, réglages, arrêt, correction — jamais la suppression), fin notifiée aux deux, verrou doux (`edit_lock`), réglages tracés au journal, retrait depuis « Mes partages ». Depuis le 2026-10-06 : le partage À UNE PERSONNE (`share_with_person` — une ligne `ObjectGrant` accordée, lue par `scoped_visible_q(…, model=)` en extension des portées ; mode lecture ou collaboration) et le destinataire PRÉVENU (N1 : `share_received` ; membres d'un projet aussi, unité et public non) ; chaque partage par portée DATÉ par une ligne `ObjectGrant` sans bénéficiaire (mémoire, jamais lue pour décider qui voit). Depuis le 2026-10-07 : une fille partagée arrive SEULE (`batch_common.visible_members`) ; l'enregistrement préparé sur un état PÉRIMÉ est refusé (`edit_lock.state_token` / `stale_edit`, 409) et le verrou doux tient aussi la page de correction (`WamaCardMenu.holdEditLock`). Depuis le 2026-12-01 : une famille hors des files se partage par la même modale quand son REGISTRE le déclare (`share_modes`, `share_scopes` ; `sharing.instance_registries`) — le document du RAG (registre `rag`, ligne `RagDocument`), « Mes partages » compris. Depuis le 2026-12-05 : la portée d'une ligne sous ses DEUX formes, lue par `models.scope_ids` et écrite par `models.scope_values` — des clés sur une ligne `ScopedVisibility`, des CODES sur un manifeste (`Manifest`) ; et une famille portée par le magasin des manifestes n'en lit que son kind (`registries.family_rows`). Depuis le 2026-12-07 (D1, `WAMA_COLLABORATION §4.8`) : UN geste de partage — toute famille portée dont l'auteur partage se partage par la modale (skills, prononciations, jeux de données, agencements, mots-clés, thèmes), personne comprise ; le propriétaire `user` ou `owner` se lit au modèle (`models.owner_field_of` / `owner_id_of`), et le bouton « Partager… » d'une ligne est délégué (`[data-wama-share]`, qui émet `wama:share-closed` à la fermeture). Retirer une ligne ferme ce qui la visait (`access_requests.close_all` : partages révoqués, offres et demandes closes, personnes nommées prévenues)
+LE GESTE qui manquait au mécanisme de visibilité : `PROFILES_PERMISSIONS §7.5` disait « il n'existe AUCUNE interface de partage » (il fallait l'admin Django). Écrit `visibility` + son scope sur l'élément ET son lot — ou sur le lot ET ses éléments : les DEUX sens sont exigés, le filtre de lecture s'appliquant aux deux niveaux (un lot partagé aux éléments privés s'affiche VIDE chez le destinataire). Portées OFFRABLES dérivées de l'utilisateur (unités qui le couvrent, projets dont il est membre) : une portée sans cible réelle n'est pas proposée. Lecture seule par construction — l'écriture est le jalon S3 `AccessGrant`, et la modale le DIT. Depuis le 2026-10-01 : « Dupliquer » une card reçue (`scoping.duplicable_or_404`) et « Transférer à… » (`card_transfer` : possédés déplacés, désignés copiés). Depuis le 2026-10-02 : le RANGEMENT chez le destinataire (`reception`, §3bis.2) — « Retirer de ma file » ≠ supprimer, « Réafficher », SON ordre manuel ; une ligne par destinataire et par ENTRÉE de file (`ReceivedEntry`), qui ne porte aucun droit. Depuis le 2026-10-03 : la card reçue en LECTURE SEULE (pastille des deux côtés, ▶ 🗑 → encart, ⚙ en consultation), les MODES déclarés (`SHARE_MODES`, deux grisés) et les DEMANDES d'accès (`ObjectGrant` : la demande et le droit sont la même ligne ; la propriété s'accorde, elle cède la card). Puis la COLLABORATION (E1-E5) : `scoping.editable_or_404` / `can_edit` (lancement, réglages, arrêt, correction — jamais la suppression), fin notifiée aux deux, verrou doux (`edit_lock`), réglages tracés au journal, retrait depuis « Mes partages ». Depuis le 2026-10-06 : le partage À UNE PERSONNE (`share_with_person` — une ligne `ObjectGrant` accordée, lue par `scoped_visible_q(…, model=)` en extension des portées ; mode lecture ou collaboration) et le destinataire PRÉVENU (N1 : `share_received` ; membres d'un projet aussi, unité et public non) ; chaque partage par portée DATÉ par une ligne `ObjectGrant` sans bénéficiaire (mémoire, jamais lue pour décider qui voit). Depuis le 2026-10-07 : une fille partagée arrive SEULE (`batch_common.visible_members`) ; l'enregistrement préparé sur un état PÉRIMÉ est refusé (`edit_lock.state_token` / `stale_edit`, 409) et le verrou doux tient aussi la page de correction (`WamaCardMenu.holdEditLock`). Depuis le 2026-12-01 : une famille hors des files se partage par la même modale quand son REGISTRE le déclare (`share_modes`, `share_scopes` ; `sharing.instance_registries`) — le document du RAG (registre `rag`, ligne `RagDocument`), « Mes partages » compris. Depuis le 2026-12-05 : la portée d'une ligne sous ses DEUX formes, lue par `models.scope_ids` et écrite par `models.scope_values` — des clés sur une ligne `ScopedVisibility`, des CODES sur un manifeste (`Manifest`) ; et une famille portée par le magasin des manifestes n'en lit que son kind (`registries.family_rows`). Depuis le 2026-12-07 (D1, `WAMA_COLLABORATION §4.8`) : UN geste de partage — toute famille portée dont l'auteur partage se partage par la modale (skills, prononciations, jeux de données, agencements, mots-clés, thèmes), personne comprise ; le propriétaire `user` ou `owner` se lit au modèle (`models.owner_field_of` / `owner_id_of`), et le bouton « Partager… » d'une ligne est délégué (`[data-wama-share]`, qui émet `wama:share-closed` à la fermeture). Retirer une ligne ferme ce qui la visait (`access_requests.close_all` : partages révoqués, offres et demandes closes, personnes nommées prévenues). Depuis le 2026-12-28 : le mode MODIFICATION (`forks`) — au premier changement accepté, la personne obtient SA version, reliée à l'originale par la filiation, fichiers pointés ; le geste se juge sur `scoping.changeable_or_404`, s'écrit sur `forks.writable`, et la réponse dit où il est allé (`OwnVersionMiddleware`)
 
 - **Domicile** : `wama/common/services/sharing.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : PARTAGE d'un élément de file — la première INTERFACE du mécanisme de visibilité.
-- **API publique** (43) :
+- **API publique** (44) :
   - `share_mode(key: str) -> dict` — La déclaration d'un mode (`SHARE_MODES`), ou celle de la lecture si la clé est inconnue.
   - `instance_registries() -> dict` — `{surface: registre}` des familles qui se partagent par la modale sans être des cards :
   - `instance_models() -> dict` — `{surface: modèle}` des familles d'`instance_registries`.
@@ -2109,6 +2112,7 @@ LE GESTE qui manquait au mécanisme de visibilité : `PROFILES_PERMISSIONS §7.5
   - `is_shared(element) -> bool` — L'élément est-il partagé — une portée au-delà du privé, ou une personne (accordée ou proposée) ?
   - `connected_inputs(target, element_model, nature: str) -> dict` — Ce que le partage laisserait dans les dossiers connectés du propriétaire — nombre et poids des
   - `copy_connected_inputs(target, element_model, nature: str) -> int` — COPIER DANS WAMA ce que les cards d'un partage ne lisent que dans un dossier connecté du
+  - `drop_orphan_copies(rels) -> None` — Les copies qu'on vient de faire pour une card retirée pendant la copie, ou pas née (`forks.writing`) : chacune que plus rien ne
   - `check_connected_copy(target, element_model, nature: str) -> int` — AVANT de partager, la copie demandée est-elle possible ? Chaque fichier à copier doit se lire
   - `launch_connected_copy(user, surface: str, nature: str, pk) -> None` — Met en file la copie dans WAMA des fichiers de dossier connecté d'un élément ou d'un lot partagé
   - `copy_in_background(surface: str, nature: str, pk, user_id) -> dict` — Le corps de la tâche `common.copy_connected_inputs` : copie, puis PRÉVIENT le propriétaire —
@@ -2197,7 +2201,7 @@ L'index des cards qui DÉSIGNENT un chemin, et les deux gestes qui le tiennent �
 
 - **Domicile** : `wama/common/utils/file_references.py` · **doc** : [docs/construction/exploitation/MEDIA_STORAGE_TIERING.md](../construction/exploitation/MEDIA_STORAGE_TIERING.md)
 - **Module** : QUI DÉSIGNE CE FICHIER ? — l'index des cards qui utilisent un chemin, et les deux gestes qui le tiennent à jour quand le fichier bouge ou disparaît.
-- **API publique** (14) :
+- **API publique** (15) :
   - `file_field_models()` — `[(modèle, [FileField…])]` pour tout le dépôt — UNE énumération, plusieurs lecteurs
   - `path_list_fields()` — (modèle, champ) portant une LISTE de chemins (JSON) hors `FileField` — lus dans la
   - `relative_to_media(path) -> str` — Chemin relatif à MEDIA_ROOT (la forme que `owns_file` compare) ; '' s'il est HORS de
@@ -2211,6 +2215,7 @@ L'index des cards qui DÉSIGNENT un chemin, et les deux gestes qui le tiennent �
   - `source_references(path, *, folder=False) -> list` — Les provenances dont la SOURCE est ce chemin (ou un chemin sous ce dossier).
   - `usage(path, *, folder=False) -> dict` — Ce que le gestionnaire de fichiers doit savoir AVANT de supprimer.
   - `repoint(old_path, new_path, *, folder=False) -> dict` — Le fichier (ou le dossier) a bougé : chaque lien suit, directs, sources et lignes
+  - `repoint_card(card, old_path, new_path, *, fields=None) -> None` — `repoint` pour UNE card : elle seule désigne désormais `new_path`, les autres gardent l'ancien (la version d'une
   - `detach(path, *, folder=False) -> int` — Le fichier a été supprimé (après confirmation) : les cards qui le désignaient restent,
 
 ### Quotas des services externes
@@ -2768,7 +2773,7 @@ Où se range la valeur d'un port d'entrée sur un élément : `register_port_fie
   - `release_inputs(element, port=None) -> int` — La card part (ou un port est remplacé) : ses lignes de la table s'oublient, et chacun de
   - `port_provenance_field(port: str, rank: int) -> str` — L'adresse, dans la provenance (`InputProvenance.field`), d'une entrée de la TABLE des ports —
   - `forget_port_provenance(element, port) -> int` — Oublie les traces de provenance des entrées du port `port` de `element` (tous rangs) : elles
-  - `copy_inputs(source, target, *, own_files: bool=False) -> int` — La copie d'une card (`duplicate_instance`) porte les mêmes entrées : chaque ligne recopiée sur
+  - `copy_inputs(source, target, *, own_files=False) -> int` — La copie d'une card (`duplicate_instance`) porte les mêmes entrées : chaque ligne recopiée sur
   - `typed_content_port(model) -> str` — Le port de CONTENU texte (jeton de `kind: 'text'`, rôle `travail` — `app_modes.INPUT_TYPES`)
   - `typed_content_cache(model) -> str` — Le champ TEXTE où l'élément garde le texte de son contenu — un CACHE dérivé de son fichier :
   - `typed_content_text(element)` — Le texte que DIT le fichier du port de contenu de `element` (lu en UTF-8, blancs de bord
@@ -3070,7 +3075,7 @@ Les objets détectés d'un média, frame par frame (boîte, contour en polygones
 
 - **Domicile** : `wama/common/utils/detections.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Les DÉTECTIONS d'un média, sur disque — le type de donnée commun `detections` (`common/catalog/data_types.DataType.DETECTIONS` : objets détectés par frame — frame, bbox, classe, piste).
-- **API publique** (65) :
+- **API publique** (66) :
   - `floor_of(doc: dict)` — Le plancher auquel le document a été détecté (`conf_floor`), ou None pour un document
   - `render_mode_choices()` — Les choix d'un champ de modèle qui garde un mode (Django les lit à la demande).
   - `new_document(*, media: str, width: int, height: int, fps: float=0.0, frame_count: int=1, engine: str='', models=(), classes=(), prompt: str='') -> dict` — Un document vide, prêt à recevoir ses frames (`add`).
@@ -3123,6 +3128,7 @@ Les objets détectés d'un média, frame par frame (boîte, contour en polygones
   - `result_mask_polygons(masks, index: int, box, orig_shape) -> list | None` — Le contour de l'objet `index` d'un résultat de SEGMENTATION ultralytics (`result.masks.data`),
   - `attach_polygons(stored, found, *, min_iou: float=0.5, box_key: str='box', label_key: str='label') -> list` — Accroche à des détections DÉJÀ rangées (`stored`, dicts — clés de boîte et de classe du document
   - `polygons_to_mask(polygons, shape) -> 'object'` — Le masque (uint8, 0/255) que dessinent des polygones sur une image de forme `shape`.
+  - `cut_out(image, mask, margin: float=0.03) -> 'object'` — L'objet de `mask` (0-255) découpé dans `image` (BGR), en BGRA : fond transparent, cadré sur lui à `margin`
   - `box_of_polygons(polygons) -> list` — Le rectangle englobant de polygones (x1, y1, x2, y2).
   - `valid_box(box, shape, min_size: int=5)` — Le rectangle ramené dans l'image ; None s'il est vide ou plus petit que `min_size`.
   - `fit_polygons(polygons, from_box, to_box) -> list` — Des polygones posés dans `from_box`, portés dans `to_box` (déplacés, mis à l'échelle, en
@@ -3227,7 +3233,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (240) :
+- **API publique** (241) :
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
   - `takes_confirm(fn) -> bool` — L'outil prend-il `confirm` — la forme par laquelle il exécute un geste à confirmer, une fois
@@ -3349,6 +3355,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `list_item_versions(user, app: str, pk: int) -> dict` — List the VERSIONS of an item: the results the user chose to keep. An item has none until
   - `compare_item_versions(user, app: str, pk: int, first: int, second: int=0) -> dict` — COMPARE two kept versions of an item, or one with its present result: the settings, models,
   - `keep_item_version(user, app: str, pk: int) -> dict` — KEEP the item's present result as a version — its files, texts, intermediate outputs, settings
+  - `make_own_version(user, app: str, pk: int) -> dict` — Create the USER'S OWN VERSION of an item someone shared with them in « Modification » mode — a
   - `set_item_versions(user, app: str, pk: int, on: bool) -> dict` — TURN ON or OFF the versions of an item. On: its kept versions show in the side panel and its
   - `keep_batch_versions(user, app: str, batch_id: int) -> dict` — KEEP a version of the present result of EVERY finished item of a batch — `keep_item_version`,
   - `restore_item_version(user, app: str, pk: int, number: int, keep_present: bool=True) -> dict` — TAKE BACK a kept version of an item: its result, settings and prompt become the item's again and
@@ -3603,10 +3610,11 @@ Le second temps de toute app qui rend un fichier, en process À PART : `output_s
 
 - **Domicile** : `wama/common/services/output_process.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Le process « SORTIE » d'une card — commun à toutes les apps qui rendent un fichier.
-- **API publique** (8) :
+- **API publique** (9) :
   - `output_spec(depends_on, *, key: str=OUTPUT_KEY, label: str=OUTPUT_LABEL, share: int=1, **spec)` — Le `ProcessSpec` du process de sortie : il surveille les réglages de sortie communs
   - `rendered_files(item, field) -> list` — Les rendus que la card porte aujourd'hui dans `field`, en chemins absolus — un champ
   - `output_sources(item, field) -> list` — Ce dont le process de sortie REPART : les originaux gardés quand il y en a (le rendu a
+  - `own_sources(item, field) -> list` — `output_sources`, en fichiers que la card a pour ELLE SEULE : le process de sortie les renomme et écrit à côté.
   - `files_fingerprint(paths) -> str` — Empreinte de ce que le moteur a écrit — DÉCLARÉE à la ligne d'exécution (`output_fingerprint`
   - `drop_previous_outputs(item, field, keep=(), natives: bool=True) -> None` — Le moteur REJOUE : les originaux gardés et les rendus de la fois d'avant qu'il n'a pas
   - `generated(paths, **result) -> dict` — Le retour d'une glu de MOTEUR, complété de ce que la brique attend d'elle : plus aucun
@@ -3854,7 +3862,7 @@ Les fichiers INTERMÉDIAIRES d'un traitement ne vivent pas dans `media/`. Mesur�
 - **Module** : Dossier de TRAVAIL jetable — les fichiers intermédiaires ne vivent pas dans `media/`.
 - **API publique** (2) :
   - `work_dir(prefix: str='wama_work')` — Crée un dossier de travail jetable et le supprime À LA SORTIE, même sur exception.
-  - `purge_job_dir(base_dir, job_id, *, prefix: str='job_') -> int` — Supprime le dossier de job `<base_dir>/<prefix><job_id>/`. Rend le nombre d'octets libérés.
+  - `purge_job_dir(base_dir, job_id, *, prefix: str='job_', card=None) -> int` — Supprime le dossier de job `<base_dir>/<prefix><job_id>/`. Rend le nombre d'octets libérés.
 
 ### Duplication et suppression sûres
 
@@ -3862,8 +3870,9 @@ duplicate_instance(), release_card_files() (retirer une card libère TOUT ce qu'
 
 - **Domicile** : `wama/common/utils/queue_duplication.py` · **doc** : [docs/construction/architecture/WAMA_APP_CONVENTIONS.md](../construction/architecture/WAMA_APP_CONVENTIONS.md)
 - **Module** : WAMA — Common utilities for queue item duplication and safe file deletion.
-- **API publique** (14) :
+- **API publique** (16) :
   - `owns_file(instance, file_name: str) -> bool` — Le fichier vit-il dans le DOMICILE de l'app de cette card (`users/<uid>/<app>/…`) ?
+  - `home_owner(instance, file_name: str)` — L'identifiant du compte chez qui vit `file_name`, dans l'app de `instance` ; None hors de chez l'app. La version
   - `safe_delete_file(instance, field_name: str) -> bool` — ⚠ Depuis le 2026-09-30, RÉSERVÉ au REMPLACEMENT d'un fichier par SA card (l'ancien rendu
   - `release_card_file(instance, field_name: str) -> bool` — Une card que l'utilisateur RETIRE (supprimer, tout effacer, lot) LIBÈRE son fichier : il
   - `removal_parts_of(instance) -> list` — Les lignes qu'un retrait emporte AVEC `instance` et qui portent leurs propres fichiers — ce que son
@@ -3872,10 +3881,11 @@ duplicate_instance(), release_card_files() (retirer une card libère TOUT ce qu'
   - `follow_deletions(model) -> None` — Tout élément de `model` effacé, et tout lot, emporte ce que WAMA en retient ailleurs. Appelé quand la
   - `release_held_file(instance, file_name: str, *, holder, holder_field: str, origin: str) -> bool` — LIBÈRE un fichier que la card `instance` porte AILLEURS que dans un de ses `FileField` — une
   - `is_shared_elsewhere(instance, field_name: str, file_name: str) -> bool` — Une AUTRE ligne désigne-t-elle ce fichier — DANS N'IMPORTE QUEL MODÈLE ?
+  - `bring_home(card, field_names=None, *, copied=None, shared=False) -> dict` — Les fichiers que la card désigne CHEZ UN AUTRE (la version d'une personne, `services/forks.py`), copiés chez elle ;
   - `set_aside_shared(instance, field_names) -> dict` — Avant qu'un passage RÉÉCRIVE les sorties `field_names` de sa card : chaque fichier de sortie que la
   - `delete_file_unless_shared(instance, field_name: str) -> bool` — Suppression VOULUE du fichier d'un objet — mais jamais s'il en reste un porteur.
   - `is_received(instance, user) -> bool` — La card appartient-elle à QUELQU'UN D'AUTRE que `user` (une card qu'on lui a partagée) ?
-  - `duplicate_instance(instance, reset_fields=None, clear_fields=None, *, for_user=None, relation='')` — Create a new DB row that shares the same input file(s) as the original.
+  - `duplicate_instance(instance, reset_fields=None, clear_fields=None, *, for_user=None, relation='', with_results=False)` — Create a new DB row that shares the same input file(s) as the original.
   - `copy_subfolder(rel: str, app: str) -> str` — Le sous-dossier d'app où COPIER `rel` chez un autre propriétaire : sa place relative dans le
 
 ### Identité d'un lot (titre, ce qui varie, nom donné)
@@ -3930,16 +3940,16 @@ Parsing des fichiers batch (txt/csv/pdf/docx) et cycle de vie du lot. Depuis le 
   - `line_file_ports(app_id, line) -> Dict[str, str]` — Les FICHIERS qu'une ligne de lot donne à un élément de `app_id`, rangés dans ses PORTS —
   - `line_file_inputs(user, app_id, files: Dict[str, str], fields: Dict[str, str]=None, *, model)` — Les fichiers d'une ligne (`line_file_ports`) REÇUS comme sur la card — `({champ: entrée
   - `attach_line_inputs(instance, received: Dict, remote: Dict)` — Pose sur l'élément CRÉÉ ce qu'a rendu `line_file_inputs` : chaque fichier reçu dans son champ
-  - `is_csv_header_batch(text: str, schema=None) -> bool` — True si la 1ʳᵉ ligne utile est un en-tête tableur (délimiteur , ; | ou tab)
+  - `is_csv_header_batch(text: str, schema=None, entry: bool=False) -> bool` — True si la 1ʳᵉ ligne utile est un en-tête tableur (délimiteur , ; | ou tab)
   - `parse_csv_header_batch(text: str, schema=None) -> Tuple[List[Dict], List[str]]` — Parse un tableur à en-têtes (délimiteur sniffé) → items normalisés (clés des balises).
-  - `settings_batch_parser(schema) -> Callable` — Le lecteur d'un fichier de lot pour une app SANS ENTRÉE (`entry_form` : `settings_only`,
-  - `settings_line_label(line, schema) -> str` — Une ligne de réglages en clair, pour l'aperçu d'un lot : son nom si elle en donne un, sinon ses
-  - `batch_settings_preview_response(request, schema)` — La réponse de `batch_preview` d'une app SANS ENTRÉE — la forme de
+  - `settings_batch_parser(schema, entry: bool=False) -> Callable` — Le lecteur d'un fichier de lot pour une app dont les RÉGLAGES SUFFISENT (`entry_form` :
+  - `settings_line_label(line, schema) -> str` — Une ligne de réglages en clair, pour l'aperçu d'un lot : son nom si elle en donne un, sinon celui de
+  - `batch_settings_preview_response(request, schema, entry: bool=False)` — La réponse de `batch_preview` d'une app dont les réglages suffisent (`settings_batch_parser`, et son
   - `is_structured_batch_text(text: str) -> bool` — True si le texte est un batch structuré (CSV à en-têtes OU balises).
   - `build_batch_template(fields, example, *, app_label='', positional=True, notes=())` — Génère le TEMPLATE batch d'une app depuis sa DÉCLARATION de champs (A5-23).
   - `accepted_formats_note(app, domain=None) -> str` — « Formats acceptés : … » — les extensions que l'app DÉCLARE (`input_extensions` du
   - `batch_template_response(app_id, fields, example, *, label='', positional=True, notes=(), app=None, domain=None)` — La RÉPONSE de la vue `batch_template` d'une app : le gabarit de `build_batch_template`,
-  - `settings_template_response(app_id, schema)` — Le gabarit de lot d'une app SANS ENTRÉE (`settings_batch_parser`, 2026-12-26) : une colonne par
+  - `settings_template_response(app_id, schema, entry: bool=False)` — Le gabarit de lot d'une app dont les réglages suffisent (`settings_batch_parser`, 2026-12-26 ; `entry` :
   - `apply_indexed_output_names(tasks, source_name, default_ext, *, key='output_filename')` — Nomme les sorties manquantes : ``<stem_du_fichier_batch>_<NN>.<ext>``.
 
 ### Intégrité des médias
@@ -4662,7 +4672,7 @@ Source unique des réglages d'app : volet droit, modales (item ET lot, `context`
 
 - **Domicile** : `wama/common/utils/param_schema.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Schéma de paramètres WAMA — source unique pour rendre les réglages d'une app dans TOUTES les surfaces (modale item/batch, volet inspecteur card/batch/file) depuis une seule description, au lieu de markup dupliqué par template (cause des divergences).
-- **API publique** (66) :
+- **API publique** (67) :
   - `class Param` — Description d'UN paramètre, indépendante de la surface de rendu.
   - `format_display(value, display_format: str) -> Optional[str]` — La valeur dans le FORMAT déclaré (`Param.display_format`), None si le format est inconnu
   - `derive_from_model(model_class, include: List[str], overrides: dict=None) -> List[Param]` — Construit la liste de `Param` d'une app à partir des champs d'un modèle Django.
@@ -4670,6 +4680,7 @@ Source unique des réglages d'app : volet droit, modales (item ET lot, `context`
   - `groups_to_dicts(groups: List[ParamGroup]) -> List[dict]` — Sérialise les groupes pour le front (JSON) / un template.
   - `schema_to_dicts(params: List[Param]) -> List[dict]` — Sérialise un schéma pour le front (JSON) / un template.
   - `cap_bindings(p) -> List[dict]` — Les liaisons `cap_from` d'un réglage, toujours en LISTE (un dict seul, la forme d'avant
+  - `unread_settings(schema, caps) -> set` — Les réglages que le modèle de capacités `caps` ne LIT pas — ceux que l'écran grise (`cap_from`, mode
   - `model_presets(schema, values) -> dict` — Ce que le modèle CHOISI (dans `values`) pose dans les réglages du schéma liés à lui —
   - `own_value(p, caps)` — La valeur que le modèle de fiche `caps` applique quand le réglage `p` est laissé VIDE (2026-12-04) :
   - `model_owned_values(schema, source, model_key) -> dict` — `{réglage: valeur}` des réglages `model_range` de `schema` pour UN lancement sous le modèle
@@ -4951,13 +4962,15 @@ Deux chemins NOMMÉS pour lire un objet partageable depuis une vue (possédé / 
 
 - **Domicile** : `wama/common/utils/scoping.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : Accès à un objet partageable depuis une vue — DEUX chemins nommés, et deux seulement.
-- **API publique** (7) :
+- **API publique** (9) :
   - `visible_or_404(model, user, **kwargs)` — Objet que `user` a le droit de VOIR : le sien, ou partagé avec lui (unité/projet/public, ou
   - `listable_by(queryset, user)` — Ce que `user` a le droit de LISTER : `visible_to`, sauf pour un compte de visiteur (le
   - `can_view(instance, user, owner_field: str='') -> bool` — `user` peut-il VOIR cet objet DÉJÀ CHARGÉ ? Son propriétaire, le staff, ou quiconque peut le
   - `owned_or_404(model, user, **kwargs)` — Objet que `user` a le droit de MODIFIER — aujourd'hui : le sien, point.
   - `editable_or_404(model, user, *, trace: str='', **kwargs)` — Objet que `user` peut ÉDITER : le sien, ou un élément sur lequel il COLLABORE.
   - `can_edit(user, obj) -> bool` — Même règle qu'`editable_or_404`, pour un objet déjà en main (cards, gabarits, tâches) — sa visibilité
+  - `can_change(user, obj) -> bool` — `user` peut-il CHANGER cette card, sur elle-même (`can_edit`) ou sur SA version (mode « Modification ») ?
+  - `changeable_or_404(model, user, **kwargs)` — La card que `user` veut CHANGER, à LIRE pour juger son geste (est-il lançable ? le réglage est-il valide ?) :
   - `duplicable_or_404(model, user, **kwargs)` — Objet que `user` peut DUPLIQUER : tout ce qu'il peut voir (le sien, ou partagé avec lui).
 
 ### Activité vocale (le VAD garde-t-il la parole ?)
@@ -5125,7 +5138,7 @@ Emplacements canoniques des entrées/sorties par app et par utilisateur (`app_me
 
 - **Domicile** : `wama/common/utils/media_paths.py` · **doc** : [docs/construction/exploitation/MEDIA_STORAGE_TIERING.md](../construction/exploitation/MEDIA_STORAGE_TIERING.md)
 - **Module** : WAMA Common - Media Path Utilities
-- **API publique** (38) :
+- **API publique** (40) :
   - `get_app_media_path(app_name: str, user_id: Union[int, str], subfolder: str='input') -> Path` — Get the absolute path for an app's user-specific media folder.
   - `class OutsideMediaRoot(ValueError)` — Le chemin demandé sort de MEDIA_ROOT (traversée `..`, dossier frère, absolu étranger).
   - `resolve_under_media_root(candidate, *, must_exist: bool=True)` — Résout un chemin — absolu, ou RELATIF à MEDIA_ROOT — et GARANTIT qu'il y reste.
@@ -5136,6 +5149,8 @@ Emplacements canoniques des entrées/sorties par app et par utilisateur (`app_me
   - `get_unique_filename(folder: Union[str, Path], filename: str) -> str` — Generate a unique filename in a folder.
   - `app_media_dir(app_name: str, user_id: Union[int, str], subfolder: str='input') -> str` — Dossier média d'une app, RELATIF à `MEDIA_ROOT` — la FORME du chemin, en un seul endroit.
   - `get_relative_media_path(app_name: str, user_id: Union[int, str], subfolder: str, filename: str) -> str` — Get the relative path for storing in Django FileField.
+  - `note_copy(rel: str) -> None`
+  - `copies_undone_on_failure()` — La base annule ses lignes quand un geste échoue, pas les fichiers qu'il a copiés : ceux que plus rien ne désigne
   - `copy_into_app_input(source_path, app_name: str, user_id, subfolder: str='input', allowed_exts=None, *, for_instance=None, field=None, provenance_kind='temp', p…` — Copy a source file into an app's media folder with collision-safe naming.
   - `in_user_home(rel_path, user_id) -> bool` — Ce chemin (relatif à `MEDIA_ROOT`) est-il DANS l'arbre de CET utilisateur ?
   - `reference_or_copy(source_path, app_name: str, user_id, subfolder: str='input', allowed_exts=None, *, for_instance=None, field=None, provenance_kind=None, prove…` — POINTER le fichier s'il est déjà dans l'arbre de l'utilisateur, le COPIER sinon.
@@ -5171,7 +5186,7 @@ Un classeur RANGE, un lot TRAITE (décisions de Fabien, 2026-12-21 et 2026-12-24
 
 - **Domicile** : `wama/common/services/binders.py` · **doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md](../construction/exploitation/WAMA_COLLABORATION.md)
 - **Module** : Les CLASSEURS — ranger des éléments de WAMA sans les déplacer (`WAMA_COLLABORATION §4.9`, décisions de Fabien des 2026-12-21 et 2026-12-24). Les gestes sont ceux de leur auteur ; un classeur PARTAGÉ se lit (`readable_by`), et ce que ce partage fait de son contenu vit dans `binder_sharing`.
-- **API publique** (25) :
+- **API publique** (26) :
   - `class BinderRefused(Refused)` — Refus MOTIVÉ — le motif est destiné à l'utilisateur ; `status` est le code HTTP de la vue.
   - `binders_of(user)` — Les classeurs du compte ; aucun pour un visiteur.
   - `binder_of(user, pk) -> Binder`
@@ -5191,6 +5206,7 @@ Un classeur RANGE, un lot TRAITE (décisions de Fabien, 2026-12-21 et 2026-12-24
   - `filing_family(key) -> FilingFamily | None` — La famille classable `key` — une surface de file, ou un registre partageable ; None sinon.
   - `resolve(user, coords) -> dict` — `{(famille, nature, clé): objet}` — ce que le compte VOIT parmi ces coordonnées. Une famille
   - `file(user, pk, coords, *, consent: bool=False) -> dict` — CLASSER ces éléments : `{added, already, shared}` — `shared` : qui les voit désormais, le classeur
+  - `file_beside(user, surface, original, lot, own) -> list` — La version d'une personne (`forks.take`) entre dans SES classeurs qui tiennent l'originale, ou son lot :
   - `unfile(user, pk, coords) -> dict` — RETIRER ces éléments du classeur — le lien part, et ce que le classeur en donnait à voir :
   - `filed_in(user, coords) -> dict` — `{(famille, nature, clé): [classeurs]}` — où ces éléments sont DÉJÀ classés, par le compte.
   - `contents(user, pk) -> list` — Ce que le classeur contient et que le compte VOIT, rangé par famille : `[{family, label,
@@ -6451,7 +6467,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (240) :
+- **API publique** (241) :
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
   - `takes_confirm(fn) -> bool` — L'outil prend-il `confirm` — la forme par laquelle il exécute un geste à confirmer, une fois
@@ -6573,6 +6589,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `list_item_versions(user, app: str, pk: int) -> dict` — List the VERSIONS of an item: the results the user chose to keep. An item has none until
   - `compare_item_versions(user, app: str, pk: int, first: int, second: int=0) -> dict` — COMPARE two kept versions of an item, or one with its present result: the settings, models,
   - `keep_item_version(user, app: str, pk: int) -> dict` — KEEP the item's present result as a version — its files, texts, intermediate outputs, settings
+  - `make_own_version(user, app: str, pk: int) -> dict` — Create the USER'S OWN VERSION of an item someone shared with them in « Modification » mode — a
   - `set_item_versions(user, app: str, pk: int, on: bool) -> dict` — TURN ON or OFF the versions of an item. On: its kept versions show in the side panel and its
   - `keep_batch_versions(user, app: str, batch_id: int) -> dict` — KEEP a version of the present result of EVERY finished item of a batch — `keep_item_version`,
   - `restore_item_version(user, app: str, pk: int, number: int, keep_present: bool=True) -> dict` — TAKE BACK a kept version of an item: its result, settings and prompt become the item's again and
